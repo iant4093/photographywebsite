@@ -120,16 +120,16 @@ function createRetentionObserver() {
         const oldest = recent.values().next().value
         if (oldest) timer = window.setTimeout(prune, Math.max(0, oldest.expiresAt - now))
     }
-    const notify = (entries, viewport = false) => {
-        const visibility = viewport ? 'inViewport' : 'visible'
+    const notify = (entries, visibility = 'visible') => {
         // Protect returning images before making room for newly distant ones.
         for (const entry of entries) {
             const record = records.get(entry.target)
             if (!record) continue
             record[visibility] = entry.isIntersecting
-            if (viewport) record.viewportKnown = true
+            if (visibility === 'inViewport') record.viewportKnown = true
             if (!entry.isIntersecting) continue
             forget(entry.target)
+            if (visibility === 'inRetentionRange') continue
             if (record.viewportFirst && !record.resident) priorityWaiting.add(entry.target)
             else if (record.near && !record.resident) waiting.add(entry.target)
             else {
@@ -144,7 +144,7 @@ function createRetentionObserver() {
             if (!record || record.visible || record.inViewport) continue
             waiting.delete(entry.target)
             priorityWaiting.delete(entry.target)
-            if (record.eager || !record.resident || recent.has(entry.target)) continue
+            if (record.inRetentionRange || record.eager || !record.resident || recent.has(entry.target)) continue
             record.expiresAt = Date.now() + RECENT_IMAGE_LIFETIME_MS
             recent.set(entry.target, record)
             recentBytes += record.bytes
@@ -162,6 +162,11 @@ function createRetentionObserver() {
         }))
         return observers.get(near)
     }
+    // Keep mobile covers and photos mounted through quick reversals and
+    // toolbar height changes. The wider buffer doesn't start new downloads.
+    const retentionObserver = touch ? new IntersectionObserver(entries => notify(entries, 'inRetentionRange'), {
+        rootMargin: '640px 0px', scrollMargin: '0px 320px', threshold: 0,
+    }) : null
     const hidden = () => {
         if (!document.hidden) { pump(); return }
         for (const element of recent.keys()) evict(element)
@@ -175,12 +180,14 @@ function createRetentionObserver() {
             viewportFirst ||= touch
             const observer = observerFor(near)
             records.set(element, { change, near, observer, viewportFirst, eager,
-                viewportKnown: false, inViewport: false, visible: false, resident: eager, bytes: UNKNOWN_IMAGE_BYTES })
+                viewportKnown: false, inViewport: false, visible: false, inRetentionRange: false,
+                resident: eager, bytes: UNKNOWN_IMAGE_BYTES })
             if (viewportFirst) {
-                viewportObserver ??= new IntersectionObserver(entries => notify(entries, true), { rootMargin: '0px', threshold: 0 })
+                viewportObserver ??= new IntersectionObserver(entries => notify(entries, 'inViewport'), { rootMargin: '0px', threshold: 0 })
                 if (eager) priorityLoading.add(element)
                 viewportObserver.observe(element)
             }
+            retentionObserver?.observe(element)
             observer.observe(element)
         },
         loaded(element, image) {
@@ -197,6 +204,7 @@ function createRetentionObserver() {
             forget(element)
             records.get(element)?.observer.unobserve?.(element)
             if (records.get(element)?.viewportFirst) viewportObserver?.unobserve(element)
+            retentionObserver?.unobserve(element)
             records.delete(element)
             releaseLoad(element)
             prune()
@@ -207,6 +215,7 @@ function createRetentionObserver() {
             if (loadFrame !== null) cancelAnimationFrame(loadFrame)
             observers.forEach(observer => observer.disconnect())
             viewportObserver?.disconnect()
+            retentionObserver?.disconnect()
             waiting.clear()
             loading.clear()
             priorityWaiting.clear()

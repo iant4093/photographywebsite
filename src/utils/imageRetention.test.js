@@ -244,6 +244,35 @@ describe('album viewport loading priority', () => {
         expect(secondNearby.change).toHaveBeenCalledWith(true)
     })
 
+    it('keeps loaded mobile images beyond the preload window without starting new downloads there', () => {
+        vi.stubGlobal('matchMedia', query => ({ matches: query === '(pointer: coarse)' }))
+        const returning = register(), distant = register(), unloaded = register()
+        const images = [returning, distant, unloaded]
+        notify('0px', images.map(item => [item.element, item !== unloaded]))
+        notify('360px 0px', images.map(item => [item.element, item !== unloaded]))
+        notify('640px 0px', images.map(item => [item.element, true]))
+        vi.advanceTimersByTime(20)
+        for (const item of [returning, distant]) {
+            expect(item.change).toHaveBeenCalledWith(true)
+            item.loaded({ ...image, naturalWidth: 3000, naturalHeight: 3000 })
+        }
+        expect(unloaded.change).not.toHaveBeenCalled()
+
+        notify('0px', [[returning.element, false], [distant.element, false]])
+        notify('360px 0px', [[returning.element, false], [distant.element, false]])
+        notify('640px 0px', [[distant.element, false]])
+        expect(distant.change).toHaveBeenLastCalledWith(false)
+        vi.advanceTimersByTime(RECENT_IMAGE_LIFETIME_MS)
+        expect(returning.change).not.toHaveBeenCalledWith(false)
+        expect(unloaded.change).not.toHaveBeenCalled()
+
+        notify('0px', [[returning.element, true]])
+        expect(returning.change).not.toHaveBeenCalledWith(false)
+        notify('640px 0px', [[returning.element, false]])
+        notify('0px', [[returning.element, false]])
+        expect(returning.change).toHaveBeenLastCalledWith(false)
+    })
+
     it.each([
         [{ downlink: 10, rtt: 50 }, 2],
         [{ downlink: 1.5 }, 1],
