@@ -203,6 +203,24 @@ describe('album viewport loading priority', () => {
         expect(below.change).toHaveBeenCalledWith(true)
     })
 
+    it('keeps an image in the viewport when the preload observer drops it during eviction', () => {
+        const [visible, ...offscreen] = Array.from({ length: 4 }, () => register())
+        const images = [visible, ...offscreen]
+        notify('800px', images.map(item => [item.element, true]))
+        notify('0px', images.map(item => [item.element, item === visible]))
+        for (const item of images) {
+            vi.advanceTimersByTime(20)
+            item.loaded({ ...image, naturalWidth: 2000, naturalHeight: 2000 })
+        }
+        notify('800px', images.map(item => [item.element, false]))
+        expect(offscreen[0].change).toHaveBeenLastCalledWith(false)
+        expect(visible.change).not.toHaveBeenCalledWith(false)
+
+        notify('0px', [[visible.element, false]])
+        vi.advanceTimersByTime(RECENT_IMAGE_LIFETIME_MS)
+        expect(visible.change).toHaveBeenLastCalledWith(false)
+    })
+
     it('loads visible cards first on phones and only starts one nearby image at a time', () => {
         vi.stubGlobal('matchMedia', query => ({ matches: query === '(pointer: coarse)' }))
         const list = Array.from({ length: 3 }, () => {

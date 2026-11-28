@@ -120,12 +120,15 @@ function createRetentionObserver() {
         const oldest = recent.values().next().value
         if (oldest) timer = window.setTimeout(prune, Math.max(0, oldest.expiresAt - now))
     }
-    const notify = entries => {
+    const notify = (entries, viewport = false) => {
+        const visibility = viewport ? 'inViewport' : 'visible'
         // Protect returning images before making room for newly distant ones.
         for (const entry of entries) {
             const record = records.get(entry.target)
-            if (!record || !entry.isIntersecting) continue
-            record.visible = true
+            if (!record) continue
+            record[visibility] = entry.isIntersecting
+            if (viewport) record.viewportKnown = true
+            if (!entry.isIntersecting) continue
             forget(entry.target)
             if (record.viewportFirst && !record.resident) priorityWaiting.add(entry.target)
             else if (record.near && !record.resident) waiting.add(entry.target)
@@ -136,8 +139,9 @@ function createRetentionObserver() {
         }
         for (const entry of entries) {
             const record = records.get(entry.target)
-            if (!record || entry.isIntersecting) continue
-            record.visible = false
+            // The toolbar can make the two observers report in different
+            // frames. Keep the image while either one still sees it.
+            if (!record || record.visible || record.inViewport) continue
             waiting.delete(entry.target)
             priorityWaiting.delete(entry.target)
             if (record.eager || !record.resident || recent.has(entry.target)) continue
@@ -149,7 +153,7 @@ function createRetentionObserver() {
         pump()
     }
     const observerFor = near => {
-        if (!observers.has(near)) observers.set(near, new IntersectionObserver(notify, {
+        if (!observers.has(near)) observers.set(near, new IntersectionObserver(entries => notify(entries), {
             rootMargin: near ? '120px 0px' : touch ? '360px 0px' : '800px',
             // Touch galleries and the featured strip keep a narrower window.
             // All policies still share the decoded-memory retention cap.
@@ -173,15 +177,7 @@ function createRetentionObserver() {
             records.set(element, { change, near, observer, viewportFirst, eager,
                 viewportKnown: false, inViewport: false, visible: false, resident: eager, bytes: UNKNOWN_IMAGE_BYTES })
             if (viewportFirst) {
-                viewportObserver ??= new IntersectionObserver(entries => {
-                    for (const entry of entries) {
-                        const record = records.get(entry.target)
-                        if (!record) continue
-                        record.viewportKnown = true
-                        record.inViewport = entry.isIntersecting
-                    }
-                    pump()
-                }, { rootMargin: '0px', threshold: 0 })
+                viewportObserver ??= new IntersectionObserver(entries => notify(entries, true), { rootMargin: '0px', threshold: 0 })
                 if (eager) priorityLoading.add(element)
                 viewportObserver.observe(element)
             }

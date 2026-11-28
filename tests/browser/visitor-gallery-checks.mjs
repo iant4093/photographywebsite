@@ -990,6 +990,12 @@ async function mobileToolbarLayoutCase() {
         await page.addStyleTag({ content: '.linen-back-to-top { animation: none }' })
         const card = page.locator('.catalog-section .album-card').first()
         await card.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }))
+        const cover = card.locator('.album-card-image')
+        const image = cover.locator('img.progressive-image-ready')
+        await image.waitFor()
+        await cover.evaluate(element => scrollBy({ top: element.getBoundingClientRect().top - innerHeight + 50, behavior: 'instant' }))
+        assert.equal(await cover.evaluate(element => getComputedStyle(element).contentVisibility), 'visible',
+            'Mobile covers stay paintable at the viewport edge')
         const button = page.locator('.linen-back-to-top')
         const rail = page.getByRole('scrollbar', { name: 'Page scroll position' })
         await button.waitFor()
@@ -1000,13 +1006,11 @@ async function mobileToolbarLayoutCase() {
                 return { top, bottom, height, width }
             }
             const button = document.querySelector('.linen-back-to-top').getBoundingClientRect()
-            const bottomEdge = document.querySelector('.linen-browser-bottom-edge').getBoundingClientRect()
             return {
                 cover: box(document.querySelector('.linen-hero')),
                 heading: box(document.getElementById('photo-albums')),
                 card: box(element),
                 button: { bottomGap: innerHeight - button.bottom, rightGap: innerWidth - button.right },
-                bottomEdge: { bottomGap: innerHeight - bottomEdge.bottom, height: bottomEdge.height, width: bottomEdge.width },
                 rail: box(document.querySelector('.editorial-progress')),
                 scroll: { top: scrollY, height: document.documentElement.scrollHeight },
             }
@@ -1016,16 +1020,20 @@ async function mobileToolbarLayoutCase() {
         const before = await positions()
         assert.ok(before.rail.bottom < expandedHeight, 'The rail fits above the expanded toolbar')
         assert.deepEqual(before.button, { bottomGap: 24, rightGap: 24 }, 'Back to Top starts in the visible bottom-right corner')
-        assert.deepEqual(before.bottomEdge, { bottomGap: 0, height: 12, width }, 'The solid edge stays flush with the toolbar')
+        assert.equal(await page.locator('.linen-browser-bottom-edge').count(), 0, 'No fixed strip covers gallery photos')
+        const loadedImage = await image.elementHandle()
         for (const height of [900, expandedHeight, 900]) {
             await page.setViewportSize({ width, height })
             await paint()
             const current = await positions()
+            assert.ok(await loadedImage.evaluate(node => node.isConnected && node.complete && node.naturalWidth > 0),
+                'The same cover remains loaded through toolbar height changes')
             for (const [name, geometry] of Object.entries(before)) {
                 assert.ok(Object.keys(geometry).every(key => Math.abs(geometry[key] - current[name][key]) < 1),
                     `${name} holds steady during a height change (${JSON.stringify(geometry)} vs ${JSON.stringify(current[name])})`)
             }
         }
+        await card.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }))
         const navbar = page.locator('.linen-nav')
         await page.locator('.linen-nav:not([data-navbar-visible])').waitFor({ state: 'attached' })
         const { start, navbarStates } = await page.evaluate(async () => {
@@ -1045,20 +1053,16 @@ async function mobileToolbarLayoutCase() {
         const navbarSurface = () => navbar.evaluate(element => {
             const surface = getComputedStyle(element).backgroundColor
             const extension = getComputedStyle(element, '::before')
-            const bottomEdge = getComputedStyle(document.querySelector('.linen-browser-bottom-edge'))
             return { surface, extension: extension.backgroundColor,
-                extensionHeight: parseFloat(extension.height), bottom: bottomEdge.backgroundColor,
-                bottomPointerEvents: bottomEdge.pointerEvents, expected: getComputedStyle(element.closest('.linen-site')).backgroundColor }
+                extensionHeight: parseFloat(extension.height), expected: getComputedStyle(element.closest('.linen-site')).backgroundColor }
         })
         const light = await navbarSurface()
         await navbar.getByRole('button', { name: 'Switch to dark mode' }).click()
         const dark = await navbarSurface()
-        for (const { surface, extension, extensionHeight, bottom, bottomPointerEvents, expected } of [light, dark]) {
+        for (const { surface, extension, extensionHeight, expected } of [light, dark]) {
             assert.equal(surface, expected, 'The mobile navbar has an opaque, theme-matched surface')
             assert.equal(extension, surface, 'The same surface extends behind the phone status bar')
             assert.ok(extensionHeight >= 62)
-            assert.equal(bottom, expected, 'The toolbar samples the same solid surface in both themes')
-            assert.equal(bottomPointerEvents, 'none', 'The bottom edge does not intercept taps')
         }
         assert.notEqual(dark.surface, light.surface)
         await page.evaluate(top => scrollTo({ top, behavior: 'instant' }), start + 8)
@@ -1118,6 +1122,8 @@ async function mobileMediaMotionCase() {
         const dialog = page.locator('.linen-photo-lightbox')
         const photo = dialog.locator('.is-loaded:not(.is-outgoing) img.linen-lightbox-edited')
         const tile = page.locator('main [data-lightbox-item]').first()
+        assert.equal(await tile.evaluate(element => getComputedStyle(element).contentVisibility), 'visible',
+            'Mobile album tiles stay paintable at the viewport edge')
         await tile.tap()
         assert.ok(await dialog.evaluate(opacityOnly), 'The phone opens the live photo viewer with an opacity fade')
         assert.equal(await flight.count(), 0)

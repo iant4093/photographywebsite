@@ -282,16 +282,15 @@ html.editorial-scrollbar-active body::-webkit-scrollbar {
   content-visibility: visible;
 }
 
-/* Only skip the fixed-ratio cover contents, never a row or its text. The
-   browser can reveal these synchronously on fast swipes without remounting
-   cards or changing scroll geometry. Observers keep their existing preload
-   distances; titles, links, keyboard focus and find-in-page stay available. */
+/* Only skip the fixed-ratio cover contents, never a row or its text. */
 .visitor-photo-catalog .album-card-image,
 .album-photo-tile {
   content-visibility: auto;
 }
 
-@media print {
+/* On touch browsers, keep nearby images paintable as the browser toolbar
+   changes the visible area. The image observer still limits downloads. */
+@media print, (pointer: coarse) {
   .album-photo-tile,
   .visitor-photo-catalog .album-card-image {
     content-visibility: visible;
