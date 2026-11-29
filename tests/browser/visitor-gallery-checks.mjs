@@ -1065,13 +1065,37 @@ async function mobileToolbarLayoutCase() {
             assert.ok(extensionHeight >= 62)
         }
         assert.notEqual(dark.surface, light.surface)
+        const beforeMenu = await positions()
+        await navbar.getByRole('button', { name: 'Open menu' }).tap()
+        await paint()
+        for (const height of [900, expandedHeight, 900]) {
+            await page.setViewportSize({ width, height })
+            await paint()
+            const current = await positions()
+            for (const name of ['heading', 'card', 'scroll']) {
+                assert.ok(Object.keys(beforeMenu[name]).every(key => Math.abs(beforeMenu[name][key] - current[name][key]) < 1),
+                    `${name} holds its position under the open menu (${JSON.stringify(beforeMenu[name])} vs ${JSON.stringify(current[name])})`)
+            }
+        }
+        await navbar.getByRole('button', { name: 'Close menu' }).tap()
+        await paint()
+        assert.deepEqual((await positions()).scroll, beforeMenu.scroll)
         await page.evaluate(top => scrollTo({ top, behavior: 'instant' }), start + 8)
         await page.locator('.linen-nav:not([data-navbar-visible])').waitFor({ state: 'attached' })
         await button.tap()
         await page.waitForFunction(() => scrollY < 1)
         await page.setViewportSize({ width: 430, height: 840 })
         await page.waitForFunction(() => document.documentElement.style.getPropertyValue('--linen-viewport-small-height') === '840px')
-        const result = { engine, width, check: 'mobile viewport and direction changes keep the catalog and controls steady', passed: true }
+        await page.goto(origin + '/search?q=portraits')
+        const search = page.getByRole('searchbox', { name: 'Search the archive' })
+        await search.waitFor()
+        assert.equal(await search.inputValue(), 'portraits')
+        assert.equal(await search.evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)',
+            'Dark-mode search uses a single surface behind the icon, input, and Clear action')
+        await page.getByRole('button', { name: 'Clear search' }).tap()
+        await page.getByRole('button', { name: 'Clear search' }).waitFor({ state: 'detached' })
+        assert.equal(await search.inputValue(), '')
+        const result = { engine, width, check: 'mobile viewport changes and menu keep the catalog steady, and dark search uses one field surface', passed: true }
         outcomes.push(result); console.log(JSON.stringify(result))
     } finally { await context.close() }
 }

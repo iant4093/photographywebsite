@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect, useRef } from 'react'
+import { lazy, Suspense, useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, useLocation } from 'react-router'
 import { useAuth } from '../context/auth'
 import useMediaQuery from '../hooks/useMediaQuery'
@@ -129,28 +129,27 @@ function Navbar({ theme = 'light', onToggleTheme = () => {}, showThemeToggle = t
     }, [])
 
     // Keep touch scrolling inside the menu while preserving the page underneath.
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!isMenuOpen) return undefined
         const body = document.body
         const root = document.documentElement
         const scrollPosition = { left: window.scrollX, top: window.scrollY }
-        const bodyStyles = Object.fromEntries(
-            ['overflow', 'overscrollBehavior', 'position', 'top', 'left', 'right', 'width']
-                .map(property => [property, body.style[property]]),
-        )
+        const bodyStyles = { overflow: body.style.overflow, overscrollBehavior: body.style.overscrollBehavior }
         const rootStyles = { overflow: root.style.overflow, overscrollBehavior: root.style.overscrollBehavior }
         const previousLock = root.getAttribute('data-menu-scroll-lock')
         root.setAttribute('data-menu-scroll-lock', '')
-        Object.assign(root.style, { overflow: 'hidden', overscrollBehavior: 'none' })
-        Object.assign(body.style, {
-            overflow: 'hidden', overscrollBehavior: 'none', position: 'fixed',
-            top: `-${scrollPosition.top}px`, left: `-${scrollPosition.left}px`, right: '0', width: '100%',
-        })
+        // Keep the document itself at its current offset so card and title
+        // timelines use the same scroll position while the menu is open.
+        const lock = { overflow: 'hidden', overscrollBehavior: 'none' }
+        Object.assign(root.style, lock)
+        Object.assign(body.style, lock)
         if (menuRef.current) menuRef.current.scrollTop = 0
         return () => {
             Object.assign(body.style, bodyStyles)
             Object.assign(root.style, rootStyles)
-            window.scrollTo({ ...scrollPosition, behavior: 'instant' })
+            if (window.scrollX !== scrollPosition.left || window.scrollY !== scrollPosition.top) {
+                window.scrollTo({ ...scrollPosition, behavior: 'instant' })
+            }
             if (previousLock === null) root.removeAttribute('data-menu-scroll-lock')
             else root.setAttribute('data-menu-scroll-lock', previousLock)
             if (scrollHomeAfterMenu.current) {
@@ -165,7 +164,7 @@ function Navbar({ theme = 'light', onToggleTheme = () => {}, showThemeToggle = t
         const closeOnEscape = (event) => {
             if (event.key !== 'Escape') return
             setIsMenuOpen(false)
-            menuToggleRef.current?.focus()
+            menuToggleRef.current?.focus({ preventScroll: true })
         }
         const closeOnHistory = () => setIsMenuOpen(false)
         window.addEventListener('keydown', closeOnEscape)

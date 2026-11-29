@@ -18,13 +18,14 @@ export default function useStableMobileViewport() {
         let width
         let angle
         const measure = () => {
-            if (width === root.clientWidth && angle === orientation?.angle) return
+            const layoutWidth = window.innerWidth
+            if (width === layoutWidth && angle === orientation?.angle) return
             const large = probe.getBoundingClientRect().height
-            if (!large) return
             const small = parseFloat(getComputedStyle(probe).height)
+            if (!large || !Number.isFinite(small) || small <= 0) return
             // Toolbar and keyboard changes can report a new height during a
             // scroll. Keep the document geometry until the screen changes.
-            width = root.clientWidth
+            width = layoutWidth
             angle = orientation?.angle
             root.style.setProperty('--linen-viewport-small-height', `${small}px`)
             root.style.setProperty('--linen-viewport-large-height', `${large}px`)

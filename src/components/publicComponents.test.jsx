@@ -93,6 +93,7 @@ describe('navigation and metadata', () => {
   })
 
   it('restores existing page styles and scroll position after closing or unmounting the menu', () => {
+    window.scrollTo.mockClear()
     document.body.style.overflow = 'clip'
     document.body.style.position = 'relative'
     document.body.style.width = '95%'
@@ -104,8 +105,9 @@ describe('navigation and metadata', () => {
     menu.scrollTop = 240
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
     expect(menu.scrollTop).toBe(0)
-    expect(document.body.style.position).toBe('fixed')
-    expect(document.body.style.top).toBe('-320px')
+    expect(document.body.style.position).toBe('relative')
+    expect(document.body.style.width).toBe('95%')
+    expect(window.scrollY).toBe(320)
     expect(document.documentElement.style.overflow).toBe('hidden')
     expect(document.documentElement).toHaveAttribute('data-menu-scroll-lock')
     menu.scrollTop = 480
@@ -116,7 +118,7 @@ describe('navigation and metadata', () => {
     expect(document.documentElement.style.overflow).toBe('auto')
     expect(document.documentElement.style.overscrollBehavior).toBe('contain')
     expect(document.documentElement).not.toHaveAttribute('data-menu-scroll-lock')
-    expect(window.scrollTo).toHaveBeenLastCalledWith({ left: 0, top: 320, behavior: 'instant' })
+    expect(window.scrollTo).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
     expect(menu.scrollTop).toBe(0)

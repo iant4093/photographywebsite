@@ -312,7 +312,7 @@
   .linen-site .linen-menu-list > a:not(.linen-menu-action) {
     min-height: 44px;
     padding-block: 0.5rem;
-    font-size: clamp(1.65rem, 4.5dvh, 2rem);
+    font-size: clamp(1.65rem, calc(var(--linen-mobile-height, 100dvh) * 0.045), 2rem);
     line-height: 1.1;
   }
 

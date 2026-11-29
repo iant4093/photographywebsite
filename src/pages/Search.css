@@ -1,6 +1,6 @@
 /* Complete public archive search, loaded only with the search route. */
 .linen-site .archive-search-page {
-  min-height: 78vh;
+  min-height: calc(var(--linen-viewport-large-height, 100vh) * 0.78);
 }
 
 .linen-site .archive-search-header .linen-section-heading {
@@ -54,12 +54,17 @@
 }
 
 .linen-site .archive-search-input-wrap input {
+  appearance: none;
   min-width: 0;
   padding: 0.85rem 0;
   border: 0;
   color: var(--color-charcoal);
   background: transparent;
   font: 400 1rem/1.3 var(--font-sans);
+}
+
+.linen-site .archive-search-input-wrap input::-webkit-search-cancel-button {
+  appearance: none;
 }
 
 .linen-site .archive-search-input-wrap input:focus {
@@ -193,6 +198,10 @@
 
 .linen-site[data-theme="dark"]:not(.linen-admin) .archive-search-input-wrap {
   background: rgba(45, 41, 35, 0.78);
+}
+
+.linen-site[data-theme="dark"] .archive-search-input-wrap input {
+  background: transparent;
 }
 
 .linen-site[data-theme="dark"]:where(:not(.linen-admin)) .archive-search-filter-grid .site-select-control {
