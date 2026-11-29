@@ -51,7 +51,19 @@ export default function AccessibleLightbox({
         ).matches === true
         const trigger = document.activeElement
         const releaseLayer = registerLightboxLayer(dialog)
-        const releaseMotion = mountLightboxMotion(dialog, () => motionRef.current, trigger)
+        const clearOpenState = () => { delete dialog.dataset.lightboxOpen }
+        dialog.addEventListener('lightboxclosing', clearOpenState)
+        const releaseMotion = mountLightboxMotion(dialog, () => {
+            const config = motionRef.current
+            if (!config) return config
+            return {
+                ...config,
+                onOpened() {
+                    dialog.dataset.lightboxOpen = ''
+                    config.onOpened?.()
+                },
+            }
+        }, trigger)
 
         const initialFocus = focusDialog
             ? dialog
@@ -117,7 +129,9 @@ export default function AccessibleLightbox({
         window.addEventListener('keydown', handleKeyDown)
         return () => {
             window.removeEventListener('keydown', handleKeyDown)
+            dialog.removeEventListener('lightboxclosing', clearOpenState)
             releaseMotion?.()
+            clearOpenState()
             releaseLayer()
         }
     }, [explicitTabOrder])

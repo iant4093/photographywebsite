@@ -314,6 +314,26 @@ html[data-lightbox-scroll-lock] .linen-back-to-top {
       max(0.5rem, env(safe-area-inset-left)) !important;
   }
 
+  @media (pointer: coarse) {
+    :root { --linen-lightbox-mobile-surface: #2c2926; }
+
+    :is(.linen-photo-lightbox, .linen-video-lightbox) {
+      background-color: var(--linen-lightbox-mobile-surface);
+    }
+
+    /* Safari can expose the document beyond the fixed viewer. Use the same
+       color there once the viewer has faded in, without changing page layout. */
+    html[data-lightbox-scroll-lock]:has(> body > .linen-lightbox:is(.linen-photo-lightbox, .linen-video-lightbox)[data-lightbox-open]:not([inert])) {
+      &, & > body {
+        background-color: var(--linen-lightbox-mobile-surface);
+      }
+
+      & > body > :is(#root, .linen-lightbox[inert]) {
+        opacity: 0;
+      }
+    }
+  }
+
   :is(.linen-photo-lightbox, .linen-video-lightbox) .linen-lightbox-close {
     position: static !important;
     grid-area: 1 / 1;

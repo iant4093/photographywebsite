@@ -1122,6 +1122,7 @@ async function mobileMediaMotionCase() {
         const dialog = page.locator('.linen-photo-lightbox')
         const photo = dialog.locator('.is-loaded:not(.is-outgoing) img.linen-lightbox-edited')
         const tile = page.locator('main [data-lightbox-item]').first()
+        const galleryOpacity = () => page.evaluate(() => getComputedStyle(document.getElementById('root')).opacity)
         assert.equal(await tile.evaluate(element => getComputedStyle(element).contentVisibility), 'visible',
             'Mobile album tiles stay paintable at the viewport edge')
         await tile.tap()
@@ -1135,6 +1136,18 @@ async function mobileMediaMotionCase() {
             })
             await Promise.allSettled(node.getAnimations().map(animation => animation.finished))
         })
+        await dialog.and(page.locator('[data-lightbox-open]')).waitFor()
+        const surface = await dialog.evaluate(node => {
+            // Model Safari painting the fixed dialog short of the document edge.
+            node.style.setProperty('max-height', 'calc(100dvh - 48px)', 'important')
+            const colors = [node, document.body, document.documentElement].map(element => getComputedStyle(element).backgroundColor)
+            const gap = innerHeight - node.getBoundingClientRect().bottom
+            node.style.removeProperty('max-height')
+            return { colors, gap }
+        })
+        assert.ok(surface.gap >= 47, 'The test exposes document paint below the fixed viewer')
+        assert.deepEqual(surface.colors, Array(3).fill('rgb(44, 41, 38)'), 'The exposed document matches the opaque viewer')
+        assert.equal(await galleryOpacity(), '0', 'The gallery cannot show through the gap while the viewer is open')
         releasePreview()
         await page.waitForFunction(() => window.__visitor.photoRoseIntoPlace)
         const checkSize = async () => {
@@ -1154,6 +1167,7 @@ async function mobileMediaMotionCase() {
         await checkSize()
         await dialog.getByRole('button', { name: 'Close photo viewer' }).tap()
         assert.ok(await dialog.evaluate(opacityOnly), 'Closing uses the same opacity-only path')
+        assert.equal(await galleryOpacity(), '1', 'The gallery is restored for the closing fade')
         assert.equal(await flight.count(), 0)
         await dialog.waitFor({ state: 'detached' })
 
