@@ -2008,11 +2008,8 @@ async function pageFadeCase(width) {
         await page.evaluate(() => scrollTo({ top: 38, behavior: 'instant' }))
         await page.waitForFunction(() => Math.abs(scrollY - 38) <= 1)
         if (!desktop) await page.getByRole('button', { name: 'Open menu' }).click()
-        const scroll = await page.evaluate(() => {
-            const frozen = document.documentElement.hasAttribute('data-menu-scroll-lock')
-            return frozen ? -parseFloat(document.body.style.top) : scrollY
-        })
-        assert.ok(scroll > 0)
+        const scroll = await page.evaluate(() => scrollY)
+        assert.ok(Math.abs(scroll - 38) <= 1, 'Opening the menu keeps the current page scroll position')
         // A cold page must fade on arrival even if its module briefly shows a fallback.
         await page.route(/\/Apps-[^/]+\.js$/, async route => {
             await new Promise(done => setTimeout(done, 450))
