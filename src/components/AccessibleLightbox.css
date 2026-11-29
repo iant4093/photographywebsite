@@ -141,6 +141,10 @@ html[data-lightbox-scroll-lock] .linen-back-to-top {
   font-variant-numeric: tabular-nums;
 }
 
+.linen-lightbox-page-backdrop {
+  display: none;
+}
+
 .linen-photo-lightbox .linen-lightbox-action-buttons {
   flex-wrap: wrap;
 }
@@ -315,21 +319,23 @@ html[data-lightbox-scroll-lock] .linen-back-to-top {
   }
 
   @media (pointer: coarse) {
-    :root { --linen-lightbox-mobile-surface: #2c2926; }
-
-    :is(.linen-photo-lightbox, .linen-video-lightbox) {
-      background-color: var(--linen-lightbox-mobile-surface);
-    }
-
-    /* Safari can expose the document beyond the fixed viewer. Use the same
-       color there once the viewer has faded in, without changing page layout. */
-    html[data-lightbox-scroll-lock]:has(> body > .linen-lightbox:is(.linen-photo-lightbox, .linen-video-lightbox)[data-lightbox-open]:not([inert])) {
-      &, & > body {
-        background-color: var(--linen-lightbox-mobile-surface);
+    @supports selector(body:has(> .linen-lightbox-page-backdrop)) {
+      /* The page continues beneath Safari's chrome when the fixed viewer ends. */
+      body:has(> .linen-lightbox-page-backdrop) {
+        position: relative;
       }
 
-      & > body > :is(#root, .linen-lightbox[inert]) {
-        opacity: 0;
+      .linen-lightbox-page-backdrop {
+        display: block;
+        position: absolute;
+        inset: 0;
+        z-index: 1000;
+        background-color: rgba(44, 41, 38, 0.94);
+        pointer-events: none;
+      }
+
+      .linen-lightbox-page-backdrop + :is(.linen-photo-lightbox, .linen-video-lightbox) {
+        background-color: transparent;
       }
     }
   }

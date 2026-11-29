@@ -1144,13 +1144,23 @@ async function mobileMediaMotionCase() {
         await viewportFade.waitFor({ state: 'detached' })
 
         const dialog = page.locator('.linen-photo-lightbox')
+        const backdrop = page.locator('.linen-lightbox-page-backdrop')
         const photo = dialog.locator('.is-loaded:not(.is-outgoing) img.linen-lightbox-edited')
         const tile = page.locator('main [data-lightbox-item]').first()
-        const galleryOpacity = () => page.evaluate(() => getComputedStyle(document.getElementById('root')).opacity)
+        const readDocumentPaint = () => [document.documentElement, document.body].map(node => getComputedStyle(node).backgroundColor)
+        const documentPaint = await page.evaluate(readDocumentPaint)
         assert.equal(await tile.evaluate(element => getComputedStyle(element).contentVisibility), 'visible',
             'Mobile album tiles stay paintable at the viewport edge')
+        const checkBackdropFade = () => dialog.evaluate(node => {
+            const fade = element => element.getAnimations().find(animation =>
+                animation.effect.getKeyframes().every(frame => 'opacity' in frame && !('transform' in frame)))
+            const viewerFade = fade(node)
+            const backdropFade = fade(node.previousElementSibling)
+            return Boolean(viewerFade && backdropFade && viewerFade.startTime === backdropFade.startTime
+                && viewerFade.effect.getTiming().duration === backdropFade.effect.getTiming().duration)
+        })
         await tile.tap()
-        assert.ok(await dialog.evaluate(opacityOnly), 'The phone opens the live photo viewer with an opacity fade')
+        assert.ok(await checkBackdropFade(), 'The translucent backdrop and viewer fade together on open')
         assert.equal(await flight.count(), 0)
         await dialog.evaluate(async node => {
             node.addEventListener('transitionrun', event => {
@@ -1160,18 +1170,25 @@ async function mobileMediaMotionCase() {
             })
             await Promise.allSettled(node.getAnimations().map(animation => animation.finished))
         })
-        await dialog.and(page.locator('[data-lightbox-open]')).waitFor()
-        const surface = await dialog.evaluate(node => {
-            // Model Safari painting the fixed dialog short of the document edge.
+        const coverage = await dialog.evaluate(node => {
+            // Model Safari exposing some of the document beyond the fixed viewer.
             node.style.setProperty('max-height', 'calc(100dvh - 48px)', 'important')
-            const colors = [node, document.body, document.documentElement].map(element => getComputedStyle(element).backgroundColor)
-            const gap = innerHeight - node.getBoundingClientRect().bottom
+            const panelEdge = node.getBoundingClientRect().bottom
+            const backdrop = node.previousElementSibling
+            const { top, bottom } = backdrop.getBoundingClientRect()
+            const color = getComputedStyle(backdrop).backgroundColor
+            const panelColor = getComputedStyle(node).backgroundColor
             node.style.removeProperty('max-height')
-            return { colors, gap }
+            return { top, bottom, panelEdge, height: innerHeight, color, panelColor }
         })
-        assert.ok(surface.gap >= 47, 'The test exposes document paint below the fixed viewer')
-        assert.deepEqual(surface.colors, Array(3).fill('rgb(44, 41, 38)'), 'The exposed document matches the opaque viewer')
-        assert.equal(await galleryOpacity(), '0', 'The gallery cannot show through the gap while the viewer is open')
+        assert.ok(coverage.panelEdge < coverage.height - 47, 'The test exposes the document below the fixed panel')
+        assert.ok(coverage.top <= 0 && coverage.bottom >= coverage.height - 1, 'The translucent backdrop covers the exposed area')
+        assert.equal(coverage.color, 'rgba(44, 41, 38, 0.94)', 'The mobile viewer keeps its original transparency')
+        assert.equal(coverage.panelColor, 'rgba(0, 0, 0, 0)', 'The page is dimmed once')
+        assert.equal(await page.locator('#root').evaluate(node => getComputedStyle(node).opacity), '1',
+            'The gallery stays visible through the backdrop')
+        assert.deepEqual(await page.evaluate(readDocumentPaint), documentPaint,
+            'Opening the viewer does not paint the document edge')
         releasePreview()
         await page.waitForFunction(() => window.__visitor.photoRoseIntoPlace)
         const checkSize = async () => {
@@ -1190,10 +1207,10 @@ async function mobileMediaMotionCase() {
         await dialog.getByText('2 / 2', { exact: true }).waitFor()
         await checkSize()
         await dialog.getByRole('button', { name: 'Close photo viewer' }).tap()
-        assert.ok(await dialog.evaluate(opacityOnly), 'Closing uses the same opacity-only path')
-        assert.equal(await galleryOpacity(), '1', 'The gallery is restored for the closing fade')
+        assert.ok(await checkBackdropFade(), 'The translucent backdrop and viewer fade together on close')
         assert.equal(await flight.count(), 0)
         await dialog.waitFor({ state: 'detached' })
+        await backdrop.waitFor({ state: 'detached' })
 
         await page.goBack()
         await returning.waitFor({ state: 'attached' })

@@ -21,19 +21,29 @@ export function preloadLightboxMotion() {
 
 // Touch viewers fade the actual dialog at its final size. No image copy needs
 // to be decoded, measured or resized in the first frames of a tap.
-function mountMediaFade(dialog, { kind, onOpened }) {
-    const content = kind === 'video' ? dialog.querySelector('.linen-lightbox-content') : null
+function mountMediaFade(dialog, { kind, onOpened }, backdrop, reduced) {
+    const content = kind === 'video' && !reduced ? dialog.querySelector('.linen-lightbox-content') : null
     const rest = 'translateY(0px) scale(1)'
     const offset = 'translateY(12px) scale(.985)'
-    const enter = { duration: 310, easing: 'cubic-bezier(.25,.55,.35,1)', fill: 'both' }
-    const exit = { duration: 260, easing: 'ease-in-out', fill: 'both' }
-    let animation = dialog.animate([{ opacity: 0 }, { opacity: 1 }], enter)
+    const enter = { duration: reduced ? 110 : 310, easing: 'cubic-bezier(.25,.55,.35,1)', fill: 'both' }
+    const exit = { duration: reduced ? 110 : 260, easing: 'ease-in-out', fill: 'both' }
+    let backdropAnimation
+    const fade = (frames, timing) => {
+        const dialogAnimation = dialog.animate(frames, timing)
+        backdropAnimation = backdrop?.animate(frames, timing)
+        if (backdropAnimation && document.timeline?.currentTime != null) {
+            dialogAnimation.startTime = backdropAnimation.startTime = document.timeline.currentTime
+        }
+        return dialogAnimation
+    }
+    let animation = fade([{ opacity: 0 }, { opacity: 1 }], enter)
     let movement = content?.animate([{ transform: offset }, { transform: rest }], enter)
     let closing = false
     const cancel = () => {
         animation?.cancel()
+        backdropAnimation?.cancel()
         movement?.cancel()
-        animation = movement = null
+        animation = backdropAnimation = movement = null
     }
     const settle = () => {
         if (!animation || closing) return
@@ -50,7 +60,7 @@ function mountMediaFade(dialog, { kind, onOpened }) {
             const opacity = Number(getComputedStyle(dialog).opacity)
             const pose = movement && content.isConnected ? getComputedStyle(content).transform : rest
             cancel()
-            animation = dialog.animate([{ opacity }, { opacity: 0 }], exit)
+            animation = fade([{ opacity }, { opacity: 0 }], exit)
             if (content?.isConnected) movement = content.animate([{ transform: pose }, { transform: offset }], exit)
             animation.finished.then(close, () => {})
         },
@@ -61,15 +71,16 @@ function mountMediaFade(dialog, { kind, onOpened }) {
     }
 }
 
-export function mountLightboxMotion(dialog, config, trigger) {
+export function mountLightboxMotion(dialog, config, trigger, backdrop) {
     const motion = config()
     if (!motion) return undefined
     if (!dialog?.animate) {
         motion.onOpened?.()
         return undefined
     }
-    if (usesTouchMediaFade(motion.kind) && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-        return mountMediaFade(dialog, motion)
+    if (usesTouchMediaFade(motion.kind)) {
+        const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        if (!reduced || backdrop) return mountMediaFade(dialog, motion, backdrop, reduced)
     }
     if (installer) return installer(dialog, config, trigger)
     const photoCard = motion.kind === 'photo' && motion.origin?.kind === 'photo' && motion.origin.rect

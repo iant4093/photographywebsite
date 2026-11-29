@@ -35,6 +35,7 @@ export default function AccessibleLightbox({
     motion,
 }) {
     const dialogRef = useRef(null)
+    const backdropRef = useRef(null)
     const callbacksRef = useRef({ onClose, onNext, onPrevious })
     const motionRef = useRef(motion)
     const portalTarget = typeof document === 'undefined' ? null : document.body
@@ -51,19 +52,7 @@ export default function AccessibleLightbox({
         ).matches === true
         const trigger = document.activeElement
         const releaseLayer = registerLightboxLayer(dialog)
-        const clearOpenState = () => { delete dialog.dataset.lightboxOpen }
-        dialog.addEventListener('lightboxclosing', clearOpenState)
-        const releaseMotion = mountLightboxMotion(dialog, () => {
-            const config = motionRef.current
-            if (!config) return config
-            return {
-                ...config,
-                onOpened() {
-                    dialog.dataset.lightboxOpen = ''
-                    config.onOpened?.()
-                },
-            }
-        }, trigger)
+        const releaseMotion = mountLightboxMotion(dialog, () => motionRef.current, trigger, backdropRef.current)
 
         const initialFocus = focusDialog
             ? dialog
@@ -129,16 +118,14 @@ export default function AccessibleLightbox({
         window.addEventListener('keydown', handleKeyDown)
         return () => {
             window.removeEventListener('keydown', handleKeyDown)
-            dialog.removeEventListener('lightboxclosing', clearOpenState)
             releaseMotion?.()
-            clearOpenState()
             releaseLayer()
         }
     }, [explicitTabOrder])
 
     if (!portalTarget) return null
 
-    return createPortal(
+    const dialog = (
         <div
             ref={dialogRef}
             role="dialog"
@@ -162,7 +149,16 @@ export default function AccessibleLightbox({
             }}
         >
             {children}
-        </div>,
+        </div>
+    )
+
+    return createPortal(
+        <>
+            {(motion?.kind === 'photo' || motion?.kind === 'video') && (
+                <div ref={backdropRef} className="linen-lightbox-page-backdrop" aria-hidden="true" />
+            )}
+            {dialog}
+        </>,
         portalTarget,
     )
 }
