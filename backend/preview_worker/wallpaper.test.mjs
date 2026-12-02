@@ -2,14 +2,17 @@ import assert from 'node:assert/strict'
 import { isDeepStrictEqual } from 'node:util'
 import { test } from 'node:test'
 import sharp from 'sharp'
+import exifr from 'exifr'
 import { S3Client } from '@aws-sdk/client-s3'
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb'
 
 import { PREVIEW_WIDTHS, mediaIdForKey } from './contract.mjs'
 import {
+    WALLPAPER_EXIF_VERSION,
     WALLPAPER_JPEG_OPTIONS,
     WALLPAPER_VERSION,
     WALLPAPER_WIDTHS,
+    cameraExif,
     committedWallpaperKeys,
     generateWallpaperOutputs,
     isCompleteWallpaperState,
@@ -68,12 +71,18 @@ test('tiers are chosen by oriented width and never upscale', () => {
     for (const visibility of ['private', 'unlisted', undefined]) assert.equal(wantsWallpapers({ visibility }), false)
 })
 
-test('encoding auto-orients, embeds only sRGB ICC, strips metadata and uses q92 progressive mozjpeg', async () => {
+test('encoding auto-orients, embeds only sRGB ICC and camera settings, strips other metadata and uses q92 progressive mozjpeg', async () => {
     // Stored 4200x3000 with orientation 6 is a 3000-wide portrait: only 2560 fits.
     const source = await solidJpeg(4200, 3000, {
         orientation: 6,
         icc: 'p3',
-        exif: { IFD0: { Make: 'SyntheticCam', Model: 'Model X', Copyright: 'someone' }, IFD2: { BodySerialNumber: 'SERIAL-123456' } },
+        exif: {
+            IFD0: { Make: 'SyntheticCam', Model: 'Model X', Copyright: 'someone', Artist: 'Owner Name', Software: 'Editor 9' },
+            IFD2: {
+                BodySerialNumber: 'SERIAL-123456', ExposureTime: '1/125', FNumber: '63/10', ISOSpeedRatings: '100',
+                FocalLength: '12/1', LensModel: 'RF-S 10-18mm', DateTimeOriginal: '2026:01:02 03:04:05',
+            },
+        },
     })
     const input = await sharp(source).metadata()
     assert.ok(input.exif && input.icc)
@@ -89,10 +98,22 @@ test('encoding auto-orients, embeds only sRGB ICC, strips metadata and uses q92 
     assert.equal(metadata.height, output.height)
     assert.equal(metadata.space, 'srgb')
     assert.equal(metadata.isProgressive, true)
-    assert.equal(metadata.exif, undefined)
+    assert.ok(metadata.exif, 'camera settings EXIF is embedded')
+    const tags = await exifr.parse(output.bytes, { tiff: true, exif: true, gps: true, xmp: true, iptc: true, translateValues: false })
+    assert.equal(tags.Make, 'SyntheticCam')
+    assert.equal(tags.Model, 'Model X')
+    assert.equal(tags.LensModel, 'RF-S 10-18mm')
+    assert.equal(tags.ExposureTime, 0.008)
+    assert.equal(tags.FNumber, 6.3)
+    assert.equal(tags.ISO, 100)
+    assert.equal(tags.FocalLength, 12)
+    for (const absent of ['Copyright', 'Artist', 'Software', 'BodySerialNumber', 'DateTimeOriginal', 'latitude', 'GPSLatitude']) {
+        assert.equal(tags[absent], undefined, absent)
+    }
     assert.equal(metadata.xmp, undefined)
     assert.equal(metadata.iptc, undefined)
-    assert.equal(metadata.orientation, undefined)
+    // Pixels are already rotated, so any written orientation is the identity.
+    assert.ok([undefined, 1].includes(metadata.orientation))
     assert.ok(metadata.icc, 'sRGB ICC profile is embedded')
     // The ICC description is a UTF-16 "sRGB" and the profile is sharp's own sRGB.
     assert.ok(metadata.icc.includes(Buffer.from('\u0000s\u0000R\u0000G\u0000B', 'latin1')))
@@ -101,15 +122,35 @@ test('encoding auto-orients, embeds only sRGB ICC, strips metadata and uses q92 
     assert.ok(metadata.icc.equals(srgb))
     assert.ok(!metadata.icc.equals(input.icc))
     assert.equal(output.bytes.includes(Buffer.from('SERIAL-123456')), false)
-    assert.equal(output.bytes.includes(Buffer.from('SyntheticCam')), false)
+    for (const secret of ['someone', 'Owner Name', 'Editor 9', '2026:01:02']) assert.equal(output.bytes.includes(Buffer.from(secret)), false, secret)
     // The encoder settings are exactly the contract: q92, mozjpeg, progressive.
     assert.deepEqual({ ...WALLPAPER_JPEG_OPTIONS }, { quality: 92, mozjpeg: true, progressive: true })
     const reference = await sharp(source).rotate().toColourspace('srgb').resize({ width: 2560, kernel: 'lanczos3' })
-        .withIccProfile('srgb').jpeg({ quality: 92, mozjpeg: true, progressive: true }).toBuffer()
+        .withIccProfile('srgb').withExif(await cameraExif(source)).jpeg({ quality: 92, mozjpeg: true, progressive: true }).toBuffer()
     assert.ok(reference.equals(output.bytes))
     assert.ok(!(await wallpaperPipeline(source, 2560).toBuffer()).equals(
         await sharp(source).rotate().resize({ width: 2560 }).jpeg({ quality: 80 }).toBuffer(),
     ))
+})
+
+test('camera EXIF keeps only shooting settings as reduced rationals', async () => {
+    assert.equal(WALLPAPER_EXIF_VERSION, 1)
+    assert.equal(await cameraExif(await solidJpeg(64, 64)), null)
+    assert.equal(await cameraExif(Buffer.from('not an image')), null)
+    const settings = await cameraExif(await solidJpeg(64, 64, { exif: {
+        IFD0: { Make: '  Canon ', Model: 'Canon EOS R7', Artist: 'Owner Name' },
+        IFD2: { ExposureTime: '1/250', FNumber: '28/10', ISOSpeedRatings: '6400', FocalLength: '50/1', BodySerialNumber: 'SERIAL-1' },
+    } }))
+    assert.deepEqual(settings, {
+        IFD0: { Make: 'Canon', Model: 'Canon EOS R7' },
+        IFD2: { ExposureTime: '1/250', FNumber: '14/5', ISOSpeedRatings: '6400', FocalLength: '50/1' },
+    })
+    // Long exposures are kept; blank or oversized text and nonsense values are dropped.
+    const odd = await cameraExif(await solidJpeg(64, 64, { exif: {
+        IFD0: { Make: '   ', Model: 'X'.repeat(80) },
+        IFD2: { ExposureTime: '30/1', FNumber: '0/1', ISOSpeedRatings: '0' },
+    } }))
+    assert.deepEqual(odd, { IFD2: { ExposureTime: '30/1' } })
 })
 
 test('small sources produce no tiers; oversize tiers are skipped; bad sources fail', async () => {
@@ -132,6 +173,7 @@ test('complete, tracked and committed wallpaper state is validated against the e
     const complete = {
         sourceSha256: SHA,
         wallpaperVersion: 1,
+        wallpaperExifVersion: 1,
         wallpaperSourceSha256: SHA,
         wallpaperKeys: { 2560: candidates['2560'] },
         wallpaperDimensions: { 2560: { width: 2560, height: 1707 } },
@@ -141,6 +183,8 @@ test('complete, tracked and committed wallpaper state is validated against the e
     for (const change of [
         { wallpaperVersion: 2 },
         { wallpaperVersion: undefined },
+        { wallpaperExifVersion: undefined },
+        { wallpaperExifVersion: 0 },
         { wallpaperSourceSha256: 'b'.repeat(64) },
         { sourceSha256: undefined, wallpaperSourceSha256: undefined },
         { wallpaperKeys: undefined },

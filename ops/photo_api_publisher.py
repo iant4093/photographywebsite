@@ -32,6 +32,8 @@ CATALOG_FORMAT_VERSION = "derivatives-v1"
 PREVIEW_VERSION = 3
 PREVIEW_WIDTHS = ("640", "960", "1440", "1920")
 WALLPAPER_VERSION = 1
+# Wallpaper JPEGs carry a camera-settings EXIF subset from this revision on.
+WALLPAPER_EXIF_VERSION = 1
 WALLPAPER_WIDTHS = ("2560", "3840", "5120")
 # The selector's TIERS list uses this order. The first tier is the default and supplies the base counts.
 TIERS = ("jpeg/3840", "jpeg/2560", "jpeg/5120", "webp/640", "webp/960", "webp/1440", "webp/1920")
@@ -136,6 +138,7 @@ def tier_descriptors(album_id, media_id, row, source_hash):
             row.get("wallpaperSourceSha256") == source_hash):
         tiers += [("jpeg", width, f"albums/{album_id}/wallpaper/v{WALLPAPER_VERSION}/{media_id}-w{width}.jpg",
                    row.get("wallpaperKeys"), row.get("wallpaperDimensions")) for width in WALLPAPER_WIDTHS]
+    exif_version = integer(row.get("wallpaperExifVersion"))
     result = {}
     for kind, width, expected, keys, sizes in tiers:
         if not isinstance(keys, dict) or not isinstance(sizes, dict) or keys.get(width) != expected:
@@ -145,7 +148,9 @@ def tier_descriptors(album_id, media_id, row, source_hash):
             continue
         height = dimensions(size, "height")
         if height:
-            result[f"{kind}/{width}"] = [expected, height, source_hash]
+            # A regenerated JPEG changes the album digest, so its catalog bytes refresh.
+            result[f"{kind}/{width}"] = [expected, height, source_hash] + (
+                [int(exif_version or 0)] if kind == "jpeg" else [])
     return result
 
 
@@ -159,7 +164,8 @@ def preview_descriptors(ddb, table, album_id, images):
                 ddb, TableName=table, KeyConditionExpression="albumId = :album",
                 ExpressionAttributeValues={":album": {"S": album_id}},
                 ProjectionExpression=("mediaId,#status,previewVersion,previewKeys,dimensions,sourceSha256,"
-                                      "wallpaperVersion,wallpaperKeys,wallpaperDimensions,wallpaperSourceSha256"),
+                                      "wallpaperVersion,wallpaperKeys,wallpaperDimensions,wallpaperSourceSha256,"
+                                      "wallpaperExifVersion"),
                 ExpressionAttributeNames={"#status": "status"},
             )
         }
@@ -178,7 +184,8 @@ def preview_descriptors(ddb, table, album_id, images):
         if not isinstance(source_hash, str) or not SHA256.fullmatch(source_hash):
             continue
         if (integer(row.get("wallpaperVersion")) != WALLPAPER_VERSION or
-                row.get("wallpaperSourceSha256") != source_hash):
+                row.get("wallpaperSourceSha256") != source_hash or
+                integer(row.get("wallpaperExifVersion")) != WALLPAPER_EXIF_VERSION):
             wallpaper_jobs.append(key)
         tiers = tier_descriptors(album_id, media_id, row, source_hash)
         if tiers:
@@ -256,7 +263,7 @@ def base_photo(slug, image):
 
 def build_derivative(s3, bucket, domain, secret, photo, tier, descriptor):
     """HEAD one derivative and return (catalog photo or None, whether the album should be retried)."""
-    key, height, source_hash = descriptor
+    key, height, source_hash = descriptor[:3]
     kind, width = tier.split("/")
     try:
         metadata = head_image(s3, bucket, key)
