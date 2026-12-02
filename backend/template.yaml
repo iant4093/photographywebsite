@@ -1547,7 +1547,7 @@ Resources:
       AutoPublish: true
       Name: !Sub 'IanTruongPhotography-PrivateMedia-${Stage}'
       FunctionConfig:
-        Comment: Strictly map signed private-media paths to album objects and album ZIPs
+        Comment: Strictly map signed-cookie private-media paths to album objects
         Runtime: cloudfront-js-2.0
       FunctionCode: |
         function handler(event) {
