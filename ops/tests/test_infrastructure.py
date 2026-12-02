@@ -971,6 +971,11 @@ PRIVATE_MEDIA_SIGNERS = (
     "AddImagesFunction",
     "UpdateImageFunction",
 )
+# Functions that sign single-object download URLs (originals and album ZIPs).
+SIGNED_DOWNLOAD_SIGNERS = (
+    "GetDownloadUrlFunction",
+    "CreateZipFunction",
+)
 
 
 class PrivateMediaEdgeTests(unittest.TestCase):
@@ -1022,7 +1027,16 @@ class PrivateMediaEdgeTests(unittest.TestCase):
         self.assertIn("Effect: Allow", body)
         self.assertIn("Service: cloudfront.amazonaws.com", body)
         self.assertIn("Action: s3:GetObject\n", body)
-        self.assertIn("Resource: !Sub '${ImagesBucket.Arn}/albums/*'", body)
+        # Album ZIPs are reachable only through exact single-object signed
+        # URLs (the behavior trusts only PrivateMediaKeyGroup); temporary ZIP
+        # state and every other namespace stay unreadable.
+        self.assertIn(
+            "Resource:\n              - !Sub '${ImagesBucket.Arn}/albums/*'\n"
+            "              - !Sub '${ImagesBucket.Arn}/album-zips/*'\n            Condition:",
+            body,
+        )
+        self.assertNotIn("temp-zips", body)
+        self.assertEqual(body.count("${ImagesBucket.Arn}/"), 2)
         self.assertIn(
             "AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B'",
             body,
@@ -1063,8 +1077,40 @@ class PrivateMediaEdgeTests(unittest.TestCase):
                 self.assertIn("media_signing.py", sources)
                 deps = re.search(rf"(?m)^DEPS_{logical_id} := (.+)$", MAKEFILE).group(1).split()
                 self.assertIn("cryptography==50.0.0", deps)
-        self.assertEqual(TEMPLATE.count("private-media-signing-key'"), 10)
+        self.assertEqual(
+            TEMPLATE.count("private-media-signing-key'"),
+            2 * (len(PRIVATE_MEDIA_SIGNERS) + len(SIGNED_DOWNLOAD_SIGNERS)),
+        )
         self.assertEqual(TEMPLATE.count("PRIVATE_MEDIA_DELIVERY:"), len(PRIVATE_MEDIA_SIGNERS))
+
+    def test_download_signers_issue_signed_urls_with_exact_key_parameter_access(self) -> None:
+        parameter_arn = (
+            "Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}"
+            ":parameter/ian-website/${Stage}/private-media-signing-key'"
+        )
+        for logical_id in SIGNED_DOWNLOAD_SIGNERS:
+            with self.subTest(function=logical_id):
+                block = resource_block(logical_id)
+                self.assertIn("SIGNED_DOWNLOAD_DELIVERY: 'true'\n", block)
+                self.assertNotIn("PRIVATE_MEDIA_DELIVERY", block)
+                self.assertIn("PRIVATE_MEDIA_BASE_URL: !Sub '${FrontendUrl}/private-media'", block)
+                self.assertIn("PRIVATE_MEDIA_KEY_PAIR_ID: !Ref PrivateMediaPublicKey", block)
+                self.assertIn(
+                    "PRIVATE_MEDIA_SIGNING_KEY_PARAMETER: !Sub '/ian-website/${Stage}/private-media-signing-key'",
+                    block,
+                )
+                self.assertIn(f"Action: ssm:GetParameter\n              {parameter_arn}", block)
+                sources = re.search(rf"(?m)^SOURCES_{logical_id} := (.+)$", MAKEFILE).group(1).split()
+                self.assertIn("media_signing.py", sources)
+                deps = re.search(rf"(?m)^DEPS_{logical_id} := (.+)$", MAKEFILE).group(1).split()
+                self.assertIn("cryptography==50.0.0", deps)
+        self.assertEqual(TEMPLATE.count("SIGNED_DOWNLOAD_DELIVERY:"), len(SIGNED_DOWNLOAD_SIGNERS))
+        self.assertIn("SIGNED_DOWNLOAD_TTL_SECONDS: '120'\n", resource_block("GetDownloadUrlFunction"))
+        # The ZIP issuer updates only after album-zips/ is mapped and granted.
+        self.assertIn(
+            "DependsOn:\n      - PrivateMediaRewriteFunction\n      - ImagesBucketPolicy\n",
+            resource_block("CreateZipFunction"),
+        )
 
     def test_private_media_outputs_expose_edge_identifiers(self) -> None:
         outputs = TEMPLATE.split("\nOutputs:\n", 1)[1]
@@ -1078,7 +1124,7 @@ class PrivateMediaEdgeTests(unittest.TestCase):
         ):
             self.assertRegex(outputs, rf"(?m)^  {name}:\n    Description: .+\n    Value: {re.escape(value)}$")
 
-    def test_private_media_rewrite_accepts_only_album_objects(self) -> None:
+    def test_private_media_rewrite_accepts_only_album_objects_and_album_zips(self) -> None:
         node = shutil.which("node")
         if not node:
             self.skipTest("node is required to execute the CloudFront Function regression")
@@ -1088,6 +1134,7 @@ class PrivateMediaEdgeTests(unittest.TestCase):
         source = textwrap.dedent(block.split("      FunctionCode: |\n", 1)[1])
         album_id = "11111111-1111-4111-8111-111111111111"
         hex_name = "0123456789abcdef0123456789abcdef"
+        zip_version = "0123456789abcdef0123"
         accepted = [
             ("GET", f"/private-media/albums/{album_id}/original/photo%20one.jpg", f"/albums/{album_id}/original/photo%20one.jpg"),
             ("HEAD", f"/private-media/albums/{album_id}/preview/v3/abc-w640.webp", f"/albums/{album_id}/preview/v3/abc-w640.webp"),
@@ -1102,6 +1149,9 @@ class PrivateMediaEdgeTests(unittest.TestCase):
              f"/albums/legacy.album_2019/original/{hex_name}.jpg"),
             ("GET", f"/private-media/albums/{album_id}/original/{hex_name}.jpg", f"/albums/{album_id}/original/{hex_name}.jpg"),
             ("GET", f"/private-media/albums/{album_id}/thumbnail/{hex_name}.jpg", f"/albums/{album_id}/thumbnail/{hex_name}.jpg"),
+            # Album ZIPs, reachable only with a single-object signed URL.
+            ("GET", f"/private-media/album-zips/{album_id}/{zip_version}.zip", f"/album-zips/{album_id}/{zip_version}.zip"),
+            ("HEAD", f"/private-media/album-zips/{album_id}/{zip_version}.zip", f"/album-zips/{album_id}/{zip_version}.zip"),
         ]
         rejected = [
             ("POST", f"/private-media/albums/{album_id}/photo.jpg"),
@@ -1119,6 +1169,28 @@ class PrivateMediaEdgeTests(unittest.TestCase):
             ("GET", "/private-media/site/hero/current.jpg"),
             ("GET", f"/albums/{album_id}/photo.jpg"),
             ("GET", f"/private-mediax/albums/{album_id}/photo.jpg"),
+            ("GET", f"/private-media/temp-zips/{album_id}/{zip_version}.failed.json"),
+            ("GET", f"/private-media/temp-zips/{album_id}/{zip_version}.zip"),
+            ("POST", f"/private-media/album-zips/{album_id}/{zip_version}.zip"),
+            ("GET", f"/private-media/album-zips/{album_id}/{zip_version}.zip/"),
+            ("GET", f"/private-media/album-zips/{album_id}/{zip_version}.ZIP"),
+            ("GET", f"/private-media/album-zips/{album_id}/{zip_version}.json"),
+            ("GET", f"/private-media/album-zips/{album_id}/archive.zip"),
+            ("GET", f"/private-media/album-zips/{album_id}/.zip"),
+            ("GET", f"/private-media/album-zips/{album_id}/nested/{zip_version}.zip"),
+            ("GET", f"/private-media/album-zips/{album_id}"),
+            ("GET", f"/private-media/album-zips/{album_id}/"),
+            ("GET", f"/private-media/album-zips/ABCDEF01-1111-4111-8111-111111111111/{zip_version}.zip"),
+            ("GET", f"/private-media/album-zips/legacy.album_2019/{zip_version}.zip"),
+            ("GET", f"/private-media/album-zips/{album_id}/../../albums/{album_id}/x.zip"),
+            ("GET", f"/private-media/album-zips/{album_id}/%2e%2e/{zip_version}.zip"),
+            ("GET", f"/private-media/album-zips/{album_id}%2F{zip_version}.zip"),
+            ("GET", f"/private-media/album-zips/{album_id}/{zip_version}%2ezip"),
+            ("GET", f"/private-media/album-zips/{album_id}/{zip_version}.zip%5c"),
+            ("GET", f"/private-media/album-zips/{album_id}//{zip_version}.zip"),
+            ("GET", f"/private-media/albums/{album_id}/../../album-zips/{album_id}/{zip_version}.zip"),
+            ("GET", f"/private-media/album-zips/../temp-zips/{album_id}/{zip_version}.zip"),
+            ("GET", f"/album-zips/{album_id}/{zip_version}.zip"),
         ]
         requests = [{"method": method, "uri": uri, "headers": {}, "querystring": {}}
                     for method, uri, *_ in accepted + rejected]
@@ -1176,9 +1248,10 @@ class IdentityAndSecretTests(unittest.TestCase):
             TEMPLATE.count("RATE_LIMIT_HASH_PARAMETER: !Sub '/ian-website/${Stage}/rate-limit-hash'"),
             7,
         )
-        # 20 pre-existing reads, the five private-media cookie signers, and the
-        # read-only raw photo viewer's Google credential.
-        self.assertEqual(TEMPLATE.count("Action: ssm:GetParameter"), 25)
+        # 20 pre-existing reads, the five private-media cookie signers, the two
+        # signed-download URL signers, and the read-only raw photo viewer's
+        # Google credential.
+        self.assertEqual(TEMPLATE.count("Action: ssm:GetParameter"), 27)
 
     def test_cognito_client_has_no_public_password_or_srp_flow(self) -> None:
         client = resource_block("UserPoolClient")

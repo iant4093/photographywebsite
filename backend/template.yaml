@@ -1010,15 +1010,6 @@ Resources:
             Prefix: albums/
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 1
-          # Drain historical print references left by the retired integration.
-          - Id: ExpireFotomotoReferences
-            Status: Enabled
-            Prefix: fotomoto/references/
-            ExpirationInDays: 30
-            NoncurrentVersionExpiration:
-              NoncurrentDays: 1
-            AbortIncompleteMultipartUpload:
-              DaysAfterInitiation: 1
       CorsConfiguration:
         CorsRules:
           - AllowedHeaders:
@@ -1091,14 +1082,18 @@ Resources:
           # The frontend distribution is managed outside this stack; its ID is
           # the same literal the cache-invalidation worker is scoped to. Its
           # private-media/* behavior requires PrivateMediaKeyGroup, so this read
-          # is reachable only with a valid album-scoped signed cookie. Nothing
-          # outside albums/ (zips, hero, public previews) is granted.
+          # is reachable only with a valid album-scoped signed cookie or a
+          # single-object signed download URL. PrivateMediaRewriteFunction maps
+          # only albums/ and exact album-zips/<album id>/<version>.zip objects;
+          # temp-zips/, hero, and public previews are never granted here.
           - Sid: AllowFrontendDistributionPrivateMediaReads
             Effect: Allow
             Principal:
               Service: cloudfront.amazonaws.com
             Action: s3:GetObject
-            Resource: !Sub '${ImagesBucket.Arn}/albums/*'
+            Resource:
+              - !Sub '${ImagesBucket.Arn}/albums/*'
+              - !Sub '${ImagesBucket.Arn}/album-zips/*'
             Condition:
               StringEquals:
                 AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B'
@@ -1109,7 +1104,6 @@ Resources:
             Action: s3:GetObject
             Resource:
               - !Sub '${ImagesBucket.Arn}/albums/*'
-              - !Sub '${ImagesBucket.Arn}/fotomoto/*'
               - !Sub '${ImagesBucket.Arn}/main-image/*'
               - !Sub '${ImagesBucket.Arn}/site/hero/*'
             Condition:
@@ -1544,14 +1538,16 @@ Resources:
 
   # The album segment pattern is media_access.LEGACY_PREFIX_SEGMENT, which
   # canonical UUID prefixes also satisfy. Anything outside one album's object
-  # namespace is rejected before it can reach the origin.
+  # namespace is rejected before it can reach the origin. Album ZIPs are
+  # mapped only as album-zips/<album uuid>/<hex version>.zip (zip_helpers.zip_keys),
+  # the exact objects media_signing.signed_url_for_key will sign.
   PrivateMediaRewriteFunction:
     Type: AWS::CloudFront::Function
     Properties:
       AutoPublish: true
       Name: !Sub 'IanTruongPhotography-PrivateMedia-${Stage}'
       FunctionConfig:
-        Comment: Strictly map signed-cookie private-media paths to album objects
+        Comment: Strictly map signed private-media paths to album objects and album ZIPs
         Runtime: cloudfront-js-2.0
       FunctionCode: |
         function handler(event) {
@@ -1559,12 +1555,19 @@ Resources:
           var uri = request.uri;
           var parts = uri.split('/');
           var segmentPattern = /^[a-z0-9](?:[a-z0-9._-]{0,198}[a-z0-9])?$/;
+          var uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+          var zipNamePattern = /^[0-9a-f]{1,64}\.zip$/;
+          var albumObject = parts.length >= 5
+            && parts[2] === 'albums'
+            && segmentPattern.test(parts[3]);
+          var albumZip = parts.length === 5
+            && parts[2] === 'album-zips'
+            && uuidPattern.test(parts[3])
+            && zipNamePattern.test(parts[4]);
           var valid = (request.method === 'GET' || request.method === 'HEAD')
-            && parts.length >= 5
             && parts[0] === ''
             && parts[1] === 'private-media'
-            && parts[2] === 'albums'
-            && segmentPattern.test(parts[3])
+            && (albumObject || albumZip)
             && !/%2e|%2f|%5c|\\/i.test(uri);
           for (var index = 4; valid && index < parts.length; index++) {
             // Empty parts cover both '//' and a trailing slash.
@@ -1695,98 +1698,120 @@ Resources:
           ViewerProtocolPolicy: redirect-to-https
           AllowedMethods: [GET, HEAD, OPTIONS]
           CachedMethods: [GET, HEAD, OPTIONS]
-          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
-          OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-          ResponseHeadersPolicyId: !Ref MediaResponseHeadersPolicy
+          # Redirect-only mode answers every request from the viewer-request
+          # function, so it uses only AWS-managed policies (Free flat-rate plan).
+          CachePolicyId: !If
+            - ProtectLegacyMediaDistribution
+            - 658327ea-f89d-4fab-a63d-7e88639e58f6
+            - 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: !If
+            - ProtectLegacyMediaDistribution
+            - 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
+            - !Ref AWS::NoValue
+          ResponseHeadersPolicyId: !If
+            - ProtectLegacyMediaDistribution
+            - !Ref MediaResponseHeadersPolicy
+            - !Ref AWS::NoValue
           Compress: true
           FunctionAssociations: !If
             - ServeLegacyMediaDirectly
             - !Ref AWS::NoValue
             - - EventType: viewer-request
                 FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-        CacheBehaviors:
-          - PathPattern: 'public-previews/*'
-            TargetOriginId: S3Origin
-            ViewerProtocolPolicy: redirect-to-https
-            AllowedMethods: [GET, HEAD, OPTIONS]
-            CachedMethods: [GET, HEAD, OPTIONS]
-            CachePolicyId: !Ref PublicPreviewCachePolicy
-            OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-            ResponseHeadersPolicyId: !Ref PublicPreviewResponseHeadersPolicy
-            Compress: false
-            FunctionAssociations:
-              - EventType: viewer-request
-                FunctionARN: !If
-                  - ServeLegacyMediaDirectly
-                  - !GetAtt PublicPreviewRewriteFunction.FunctionMetadata.FunctionARN
-                  - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-          - PathPattern: 'site/hero/versions/*'
-            TargetOriginId: S3Origin
-            ViewerProtocolPolicy: redirect-to-https
-            AllowedMethods: [GET, HEAD, OPTIONS]
-            CachedMethods: [GET, HEAD, OPTIONS]
-            CachePolicyId: !Ref PreviewMediaCachePolicy
-            OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-            ResponseHeadersPolicyId: !Ref PreviewMediaResponseHeadersPolicy
-            Compress: false
-            FunctionAssociations: !If
-              - ServeLegacyMediaDirectly
-              - !Ref AWS::NoValue
-              - - EventType: viewer-request
-                  FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-          - PathPattern: 'site/hero/*'
-            TargetOriginId: S3Origin
-            ViewerProtocolPolicy: redirect-to-https
-            AllowedMethods: [GET, HEAD, OPTIONS]
-            CachedMethods: [GET, HEAD, OPTIONS]
-            CachePolicyId: !Ref HeroMediaCachePolicy
-            OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-            ResponseHeadersPolicyId: !Ref HeroMediaResponseHeadersPolicy
-            Compress: false
-            FunctionAssociations: !If
-              - ServeLegacyMediaDirectly
-              - !Ref AWS::NoValue
-              - - EventType: viewer-request
-                  FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-          - PathPattern: 'albums/*/preview/v3/*'
-            TargetOriginId: S3Origin
-            ViewerProtocolPolicy: redirect-to-https
-            AllowedMethods: [GET, HEAD, OPTIONS]
-            CachedMethods: [GET, HEAD, OPTIONS]
-            CachePolicyId: !Ref PreviewMediaCachePolicy
-            OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-            ResponseHeadersPolicyId: !Ref PreviewMediaResponseHeadersPolicy
-            Compress: false
-            FunctionAssociations: !If
-              - ServeLegacyMediaDirectly
-              - !Ref AWS::NoValue
-              - - EventType: viewer-request
-                  FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-          - PathPattern: 'albums/*/preview/v2/*'
-            TargetOriginId: S3Origin
-            ViewerProtocolPolicy: redirect-to-https
-            AllowedMethods: [GET, HEAD, OPTIONS]
-            CachedMethods: [GET, HEAD, OPTIONS]
-            CachePolicyId: !Ref PreviewMediaCachePolicy
-            OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-            ResponseHeadersPolicyId: !Ref PreviewMediaResponseHeadersPolicy
-            Compress: false
-            FunctionAssociations: !If
-              - ServeLegacyMediaDirectly
-              - !Ref AWS::NoValue
-              - - EventType: viewer-request
-                  FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-        Logging:
-          Bucket: !GetAtt MediaAccessLogsBucket.DomainName
-          IncludeCookies: false
-          Prefix: media/
-        PriceClass: PriceClass_100
-        # Keep the shared ACL during redirect verification; the last stage
-        # leaves the legacy host with a redirect but no media origin grant.
+        # Every legacy path runs the same redirect function, so redirect-only
+        # mode needs just the default behavior (Free plan allows five).
+        CacheBehaviors: !If
+          - ProtectLegacyMediaDistribution
+          -
+            - PathPattern: 'public-previews/*'
+              TargetOriginId: S3Origin
+              ViewerProtocolPolicy: redirect-to-https
+              AllowedMethods: [GET, HEAD, OPTIONS]
+              CachedMethods: [GET, HEAD, OPTIONS]
+              CachePolicyId: !Ref PublicPreviewCachePolicy
+              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
+              ResponseHeadersPolicyId: !Ref PublicPreviewResponseHeadersPolicy
+              Compress: false
+              FunctionAssociations:
+                - EventType: viewer-request
+                  FunctionARN: !If
+                    - ServeLegacyMediaDirectly
+                    - !GetAtt PublicPreviewRewriteFunction.FunctionMetadata.FunctionARN
+                    - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
+            - PathPattern: 'site/hero/versions/*'
+              TargetOriginId: S3Origin
+              ViewerProtocolPolicy: redirect-to-https
+              AllowedMethods: [GET, HEAD, OPTIONS]
+              CachedMethods: [GET, HEAD, OPTIONS]
+              CachePolicyId: !Ref PreviewMediaCachePolicy
+              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
+              ResponseHeadersPolicyId: !Ref PreviewMediaResponseHeadersPolicy
+              Compress: false
+              FunctionAssociations: !If
+                - ServeLegacyMediaDirectly
+                - !Ref AWS::NoValue
+                - - EventType: viewer-request
+                    FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
+            - PathPattern: 'site/hero/*'
+              TargetOriginId: S3Origin
+              ViewerProtocolPolicy: redirect-to-https
+              AllowedMethods: [GET, HEAD, OPTIONS]
+              CachedMethods: [GET, HEAD, OPTIONS]
+              CachePolicyId: !Ref HeroMediaCachePolicy
+              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
+              ResponseHeadersPolicyId: !Ref HeroMediaResponseHeadersPolicy
+              Compress: false
+              FunctionAssociations: !If
+                - ServeLegacyMediaDirectly
+                - !Ref AWS::NoValue
+                - - EventType: viewer-request
+                    FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
+            - PathPattern: 'albums/*/preview/v3/*'
+              TargetOriginId: S3Origin
+              ViewerProtocolPolicy: redirect-to-https
+              AllowedMethods: [GET, HEAD, OPTIONS]
+              CachedMethods: [GET, HEAD, OPTIONS]
+              CachePolicyId: !Ref PreviewMediaCachePolicy
+              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
+              ResponseHeadersPolicyId: !Ref PreviewMediaResponseHeadersPolicy
+              Compress: false
+              FunctionAssociations: !If
+                - ServeLegacyMediaDirectly
+                - !Ref AWS::NoValue
+                - - EventType: viewer-request
+                    FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
+            - PathPattern: 'albums/*/preview/v2/*'
+              TargetOriginId: S3Origin
+              ViewerProtocolPolicy: redirect-to-https
+              AllowedMethods: [GET, HEAD, OPTIONS]
+              CachedMethods: [GET, HEAD, OPTIONS]
+              CachePolicyId: !Ref PreviewMediaCachePolicy
+              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
+              ResponseHeadersPolicyId: !Ref PreviewMediaResponseHeadersPolicy
+              Compress: false
+              FunctionAssociations: !If
+                - ServeLegacyMediaDirectly
+                - !Ref AWS::NoValue
+                - - EventType: viewer-request
+                    FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
+          - !Ref AWS::NoValue
+        # The Free plan has no access logs. Redirects (307) never counted toward
+        # album bandwidth, so redirect-only mode drops this CDN's logs.
+        Logging: !If
+          - ProtectLegacyMediaDistribution
+          - Bucket: !GetAtt MediaAccessLogsBucket.DomainName
+            IncludeCookies: false
+            Prefix: media/
+          - !Ref AWS::NoValue
+        PriceClass: !If [ProtectLegacyMediaDistribution, PriceClass_100, PriceClass_All]
+        # Keep the shared ACL during redirect verification. Redirect-only mode
+        # uses the dedicated LegacyMedia ACL from ops/waf_front_door_template.yaml
+        # (a flat-rate plan ACL may serve only this distribution), which the
+        # WAF stack then subscribes, with this CDN, to the Free plan.
         WebACLId: !If
           - ProtectLegacyMediaDistribution
           - !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-FrontDoor-${Stage}/f65f8e2d-edf5-4853-9b16-64e43cd0554a'
-          - ''
+          - !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-LegacyMedia-${Stage}/dea1f91b-b4d3-4886-bd0a-b36b9e3821fa'
       Tags:
         - Key: Feature
           Value: public-delivery
@@ -2516,7 +2541,7 @@ Resources:
         BoundedReconciliation:
           Type: Schedule
           Properties:
-            Schedule: rate(15 minutes)
+            Schedule: rate(1 hour)
             Enabled: true
 
   RandomPhotoPoolBuilderFunction:
@@ -3816,7 +3841,7 @@ Resources:
       Tags:
         Feature: media-processing
       CodeUri: ./
-      Runtime: nodejs22.x
+      Runtime: nodejs24.x
       Handler: index.handler
       Architectures:
         - x86_64
@@ -3872,6 +3897,16 @@ Resources:
                 - s3:GetObjectTagging
                 - s3:PutObjectTagging
               Resource: !Sub '${ImagesBucket.Arn}/albums/*/preview/v3/*'
+            # Wallpaper JPEGs are overwritten when a source changes, and a tier
+            # the new source no longer fills is deleted. Album media itself
+            # stays undeletable by this worker.
+            - Effect: Allow
+              Action:
+                - s3:PutObject
+                - s3:GetObjectTagging
+                - s3:PutObjectTagging
+                - s3:DeleteObject
+              Resource: !Sub '${ImagesBucket.Arn}/albums/*/wallpaper/v1/*'
             - Effect: Allow
               Action:
                 - s3:GetObject
@@ -4036,6 +4071,11 @@ Resources:
 
   CreateZipFunction:
     Type: AWS::Serverless::Function
+    # Signed ZIP links resolve only once the rewrite function maps album-zips/
+    # and the frontend distribution may read it; update both first.
+    DependsOn:
+      - PrivateMediaRewriteFunction
+      - ImagesBucketPolicy
     Metadata: *SafePythonBuild
     Properties:
       Tags:
@@ -4054,8 +4094,23 @@ Resources:
           RATE_LIMIT_TABLE: !Ref RateLimitTable
           RATE_LIMIT_HASH_PARAMETER: !Sub '/ian-website/${Stage}/rate-limit-hash'
           ZIP_QUEUE_URL: !Ref ZipPreparationQueue
+          # Originals and album ZIPs download through the frontend distribution's
+          # private-media/* behavior with single-object CloudFront signed URLs
+          # (WAF-counted, edge-cached). Set to 'false' to return to short
+          # presigned S3 URLs immediately (ops/API_FRONT_DOOR.md).
+          SIGNED_DOWNLOAD_DELIVERY: 'true'
+          PRIVATE_MEDIA_BASE_URL: !Sub '${FrontendUrl}/private-media'
+          PRIVATE_MEDIA_KEY_PAIR_ID: !Ref PrivateMediaPublicKey
+          PRIVATE_MEDIA_SIGNING_KEY_PARAMETER: !Sub '/ian-website/${Stage}/private-media-signing-key'
       Policies:
         - !Ref FrontDoorOriginSecretReadPolicy
+        # CloudFront URL-signing key. Like rate-limit-hash it is a SecureString
+        # under the AWS-managed aws/ssm key, so SSM decrypts it without a
+        # separate kms:Decrypt grant.
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ian-website/${Stage}/private-media-signing-key'
         - Statement:
             - Effect: Allow
               Action: dynamodb:GetItem
@@ -4358,6 +4413,15 @@ Resources:
           RATE_LIMIT_HASH_PARAMETER: !Sub '/ian-website/${Stage}/rate-limit-hash'
           COGNITO_USER_POOL_ID: !Ref UserPool
           COGNITO_CLIENT_ID: !Ref UserPoolClient
+          SIGNED_DOWNLOAD_TTL_SECONDS: '120'
+          # Originals and album ZIPs download through the frontend distribution's
+          # private-media/* behavior with single-object CloudFront signed URLs
+          # (WAF-counted, edge-cached). Set to 'false' to return to short
+          # presigned S3 URLs immediately (ops/API_FRONT_DOOR.md).
+          SIGNED_DOWNLOAD_DELIVERY: 'true'
+          PRIVATE_MEDIA_BASE_URL: !Sub '${FrontendUrl}/private-media'
+          PRIVATE_MEDIA_KEY_PAIR_ID: !Ref PrivateMediaPublicKey
+          PRIVATE_MEDIA_SIGNING_KEY_PARAMETER: !Sub '/ian-website/${Stage}/private-media-signing-key'
       Policies:
         - Statement:
             - Effect: Allow
@@ -4367,6 +4431,13 @@ Resources:
               Action: s3:GetObject
               Resource: !Sub '${OriginalPreviewBucket.Arn}/before/*'
         - !Ref FrontDoorOriginSecretReadPolicy
+        # CloudFront URL-signing key. Like rate-limit-hash it is a SecureString
+        # under the AWS-managed aws/ssm key, so SSM decrypts it without a
+        # separate kms:Decrypt grant.
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ian-website/${Stage}/private-media-signing-key'
         - Statement:
             - Effect: Allow
               Action: dynamodb:GetItem

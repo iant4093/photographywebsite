@@ -1,4 +1,4 @@
-"""CloudFront signed cookies for protected album media on the site origin.
+"""CloudFront signed cookies and signed download URLs on the site origin.
 
 Protected media can be served by the frontend distribution's
 ``private-media/*`` behavior, which trusts only the stack's private-media key
@@ -6,6 +6,10 @@ group. A cookie triple is scoped to one album media prefix, so an authorized
 viewer of one album never receives access to another. The policy expiry equals
 the presigned URL lifetime, which keeps revocation bounds and the frontend's
 ``expiresAt``-driven refresh unchanged.
+
+Downloads of originals and album ZIPs use single-object signed URLs instead
+(``signed_url_for_key``), so the bytes leave through the same distribution and
+web ACL rather than as presigned S3 egress.
 
 This module never imports ``media_access`` at import time: ``media_access``
 is bundled into many functions that do not sign cookies, and the build
@@ -16,6 +20,7 @@ import base64
 import json
 import logging
 import os
+import re
 import time
 import urllib.parse
 from typing import NamedTuple
@@ -111,6 +116,87 @@ def _key_pair_id():
     if not value or not value.isalnum():
         raise RuntimeError("Private media key pair is not configured")
     return value
+
+
+def signed_downloads_enabled():
+    """Rollout switch for CloudFront-signed download URLs (originals and ZIPs)."""
+    return os.environ.get("SIGNED_DOWNLOAD_DELIVERY", "false").strip().lower() == "true"
+
+
+_ALBUM_ZIP_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_ALBUM_ZIP_NAME = re.compile(r"[0-9a-f]{1,64}\.zip")
+
+
+def _signable_download_key(key):
+    """Return the normalized key, or raise if the edge function would reject it.
+
+    PrivateMediaRewriteFunction maps only one album's object namespace and the
+    exact ``album-zips/<album uuid>/<version>.zip`` layout. Refusing anything
+    else here keeps a stored key from producing a dead (or broader) signed URL;
+    callers fall back to a presigned S3 URL instead.
+    """
+    from media_access import LEGACY_PREFIX_SEGMENT, normalize_object_key
+
+    key = normalize_object_key(key)
+    parts = key.split("/")
+    if parts[0] == "albums":
+        valid = len(parts) >= 3 and bool(LEGACY_PREFIX_SEGMENT.fullmatch(parts[1]))
+    elif parts[0] == "album-zips":
+        valid = (
+            len(parts) == 3
+            and bool(_ALBUM_ZIP_ID.fullmatch(parts[1]))
+            and bool(_ALBUM_ZIP_NAME.fullmatch(parts[2]))
+        )
+    else:
+        valid = False
+    if not valid or any(part in {"", ".", ".."} for part in parts):
+        raise ValueError("Key is outside the signed download namespace")
+    return key
+
+
+def signed_url_for_key(key, ttl_seconds, now=None):
+    """Return a CloudFront signed URL that grants exactly one object.
+
+    The custom policy's Resource is the full object URL with no wildcard and
+    no query string, so the signature cannot be replayed against any other
+    album object or archive. CloudFront checks the expiry only when a request
+    starts; a long download that began in time is not cut off.
+    """
+    base = private_media_base_url()
+    key_pair_id = _key_pair_id()
+    ttl = int(ttl_seconds)
+    if ttl <= 0:
+        raise ValueError("Signed URL lifetime must be positive")
+    encoded = urllib.parse.quote(_signable_download_key(key), safe="/~")
+    resource = f"{base}/{encoded}"
+    policy = build_policy(resource, int(time.time() if now is None else now) + ttl)
+    query = urllib.parse.urlencode({
+        "Policy": cloudfront_safe_b64(policy),
+        "Signature": sign_policy(policy),
+        "Key-Pair-Id": key_pair_id,
+    })
+    return f"{resource}?{query}"
+
+
+def signed_download_url(key, *, ttl_seconds, operation):
+    """Return a signed CloudFront URL for one download, or None to fall back.
+
+    None means the caller issues its short presigned S3 URL: either the
+    rollout switch is off, or signing failed (missing configuration, SSM
+    outage, a key the edge function would not serve). A download never fails
+    just because the CDN path is unavailable.
+    """
+    if not signed_downloads_enabled():
+        return None
+    try:
+        return signed_url_for_key(key, ttl_seconds)
+    except Exception as error:
+        # As in private_media_delivery, the exception text is never logged.
+        logger.warning(
+            "signed_download_url_failed operation=%s error_type=%s",
+            operation, type(error).__name__,
+        )
+        return None
 
 
 def signed_cookies_for_prefixes(prefixes, *, ttl_seconds, now=None):

@@ -6,7 +6,9 @@ at `https://iantruongphotography.com/private-media/albums/<albumId>/...`
 instead of per-object presigned S3 URLs. Signed-cookie delivery was enabled on
 2026-09-30 (commit `45e33fc`). CloudFront checks album-scoped signed cookies on
 each request, and S3 stays private behind origin access control. Public albums
-keep their media CDN URLs.
+keep their media CDN URLs. Original and album ZIP downloads use single-object
+signed URLs on the same behavior
+([API_FRONT_DOOR.md](API_FRONT_DOOR.md#signed-downloads)).
 
 ## Access controls
 
@@ -31,17 +33,20 @@ keep their media CDN URLs.
   compression off, and has no origin request policy. Viewer cookies and headers
   are not forwarded to S3.
 - Its only viewer-request function is `PrivateMediaRewriteFunction`. It returns
-  `404` for anything outside one album's object namespace (encoded separators,
-  dot segments, empty segments, other methods) and strips the `/private-media`
-  prefix so the origin key is `albums/<albumId>/...`. The frontend `www`
+  `404` for anything outside one album's object namespace or one exact album
+  ZIP (`album-zips/<album uuid>/<hex version>.zip`): encoded separators, dot
+  segments, empty segments, other methods. It strips the `/private-media`
+  prefix so the origin key is `albums/<albumId>/...` or `album-zips/...`. The frontend `www`
   redirect function is not attached to this behavior.
 - The origin is the media bucket's regional REST endpoint
   (`<bucket>.s3.<region>.amazonaws.com`) with origin ID
   `ian-photography-private-media-v1` and its own
   `PrivateMediaOriginAccessControl` (SigV4, always sign). The bucket policy
   statement `AllowFrontendDistributionPrivateMediaReads` gives the frontend
-  distribution `s3:GetObject` on `albums/*` only. ZIPs, hero media and public
-  previews can't be reached through this path.
+  distribution `s3:GetObject` on `albums/*` and `album-zips/*` only. Album
+  cookies are scoped to `albums/<albumId>/`, so a ZIP needs its own signed
+  URL. Temporary ZIP state (`temp-zips/`), hero media and public previews can't
+  be reached through this path.
 - Responses carry `Cache-Control: private, max-age=600, must-revalidate` and
   hardening headers from `PrivateMediaResponseHeadersPolicy`, so downstream
   shared caches must not store them. The service worker leaves
@@ -64,7 +69,7 @@ attaches them.
 | `PrivateMediaOriginAccessControl` | `AWS::CloudFront::OriginAccessControl` | S3 SigV4 signing for the frontend distribution's media origin |
 | `PrivateMediaCachePolicy` | `AWS::CloudFront::CachePolicy` | Edge caching (1-day default TTL) keyed on the path only |
 | `PrivateMediaResponseHeadersPolicy` | `AWS::CloudFront::ResponseHeadersPolicy` | Private browser caching and hardening headers |
-| `PrivateMediaRewriteFunction` | `AWS::CloudFront::Function` | Path validation and prefix rewrite |
+| `PrivateMediaRewriteFunction` | `AWS::CloudFront::Function` | Path validation and prefix rewrite (album objects and album ZIPs) |
 
 Stack outputs expose each ID (`PrivateMediaPublicKeyId`,
 `PrivateMediaKeyGroupId`, `PrivateMediaOriginAccessControlId`,
@@ -81,7 +86,9 @@ other value, or unset) at runtime. Those handlers also get
 `PRIVATE_MEDIA_SIGNING_KEY_PARAMETER`. `PrivateMediaEdgeTests` in
 `ops/tests/test_infrastructure.py` asserts this wiring, the single key in the
 key group and the `'true'` literal, so any change to them needs a matching test
-change.
+change. The two signed-download issuers (`GetDownloadUrlFunction`,
+`CreateZipFunction`) get the same three variables and grant but use their own
+switch, `SIGNED_DOWNLOAD_DELIVERY`.
 
 ## Frontend distribution behavior
 
@@ -284,4 +291,5 @@ compromised public key from the key group and deploy.
   they return only `403` or `404`. The helper never deletes them. Removing them
   is a separate distribution change, followed by an edge-contract update.
 - Never remove the key-group requirement, attach an origin request policy, or
-  widen the bucket grant beyond `albums/*` as a rollback shortcut.
+  widen the bucket grant beyond `albums/*` and `album-zips/*` as a rollback
+  shortcut.

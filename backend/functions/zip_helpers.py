@@ -14,7 +14,14 @@ from boto3.dynamodb.conditions import Key
 dynamodb = boto3.resource("dynamodb")
 PUBLIC_ZIP_PREBUILD_AGE = timedelta(days=90)
 ON_DEMAND_ZIP_AGE = timedelta(days=30)
+# Upper bound on any issued archive link. Expired on-demand archives get this
+# much grace before cleanup so a link handed out just before expiry still works.
 ZIP_LINK_SECONDS = 600
+# A link only has to start the download: CloudFront and S3 check expiry when a
+# request begins, not while bytes stream. The presigned S3 fallback is shorter
+# because its bytes bypass the CDN and the web ACL.
+ZIP_SIGNED_LINK_SECONDS = 300
+ZIP_FALLBACK_LINK_SECONDS = 60
 
 
 def is_on_demand_zip(album):

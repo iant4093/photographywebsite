@@ -2,7 +2,10 @@
 const crypto = require('crypto');
 const snapshot = null; // Replaced by the catalog publisher.
 const PAGE_SIZE = 200;
-const PREVIEW_WIDTHS = ['640', '960', '1440', '1920'];
+// Tier 0 is the default and supplies each pool's base counts.
+const TIERS = ['jpeg/3840', 'jpeg/2560', 'jpeg/5120', 'webp/640', 'webp/960', 'webp/1440', 'webp/1920'];
+// Only versioned public derivatives can be served. Signed original-file URLs from earlier catalogs stop here.
+const IMAGE_KEY = /^albums\/[a-z0-9](?:[a-z0-9._-]{0,198}[a-z0-9])?\/(?:preview\/v3\/[a-f0-9]{24}-w(?:640|960|1440|1920)\.webp|wallpaper\/v1\/[a-f0-9]{24}-w(?:2560|3840|5120)\.jpg)$/;
 
 function error(statusCode, code, retryAfter) {
     const headers = {
@@ -17,58 +20,59 @@ function error(statusCode, code, retryAfter) {
 function parseFilter(query, allowCursor) {
     const allowed = ['album', 'featured', 'preview', 'width'];
     if (allowCursor) allowed.push('cursor');
-    const names = Object.keys(query);
-    if (names.some(name => !allowed.includes(name) || query[name].multiValue)) {
+    if (Object.keys(query).some(name => !allowed.includes(name) || query[name].multiValue)) {
         return error(400, 'invalid_parameters');
     }
     const slug = query.album && query.album.value;
     const featured = query.featured ? query.featured.value : 'false';
-    const width = query.preview ? (query.width ? query.width.value : '960') : '';
+    const preview = query.preview && query.preview.value;
+    const width = query.width ? query.width.value : query.preview ? '960' : '3840';
+    const tier = TIERS.indexOf((query.preview ? 'webp/' : 'jpeg/') + width);
     const rawCursor = allowCursor && query.cursor ? query.cursor.value : '0';
     if ((query.album && (slug.length > 60 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))) ||
-        !['true', 'false'].includes(featured) ||
-        (query.preview && (query.preview.value !== 'webp' || !PREVIEW_WIDTHS.includes(width))) ||
-        (query.width && !query.preview) ||
+        !['true', 'false'].includes(featured) || (query.preview && preview !== 'webp') || tier < 0 ||
         !/^(?:0|[1-9][0-9]*)$/.test(rawCursor)) {
         return error(400, 'invalid_parameters');
     }
-    return { slug: query.album ? slug : null, featured: featured === 'true', width, page: Number(rawCursor) };
+    return { slug: query.album ? slug : null, featured: featured === 'true', tier, page: Number(rawCursor) };
 }
 
-function catalogPath(version, pool, width, file) {
-    return '/catalog/' + version + '/' + (width ? 'webp/' + width + '/' : '') + pool + '/' + file + '.json';
+function catalogPath(version, pool, tier, file) {
+    return '/catalog/' + version + '/' + TIERS[tier] + '/' + pool + '/' + file + '.json';
 }
 
+// A pool is "version,all,featured[,tier1..tier6]". An empty tier token reuses the base counts.
 function poolCount(entry, tier, index) {
     if (!entry) return 0;
-    if (tier < 0) return entry[index + 1];
-    const counts = entry[3] && entry[3].split(',')[tier];
-    if (counts === '*') return entry[index + 1];
-    return counts ? Number(counts.split(':')[index]) : 0;
+    const counts = tier && entry[2 + tier] ? entry[2 + tier].split(':') : [entry[1], entry[2]];
+    return Number(counts[index] || 0);
 }
 
 function photoPath(query, isList) {
     const filter = parseFilter(query, isList);
     if (filter.statusCode) return filter;
 
-    const tier = PREVIEW_WIDTHS.indexOf(filter.width);
+    const tier = filter.tier;
     const index = filter.featured ? 1 : 0;
     const pool = filter.featured ? 'featured' : 'all';
+    // Albums are space-separated "<first 8 hex of sha256(slug)><pool>" entries.
+    const entries = snapshot.albums ? snapshot.albums.split(' ') : [];
+    const albums = entries.map(entry => entry.slice(8).split(','));
     if (filter.slug !== null) {
-        const album = Object.prototype.hasOwnProperty.call(snapshot.albums, filter.slug) && snapshot.albums[filter.slug];
+        const key = crypto.createHash('sha256').update(filter.slug).digest('hex').slice(0, 8);
+        const album = albums[entries.findIndex(entry => entry.slice(0, 8) === key)];
         const all = poolCount(album, tier, 0);
         if (!all) return error(404, 'no_photos');
         const count = filter.featured ? poolCount(album, tier, index) : all;
         return poolPath(album[0], count || all, count ? pool : 'fallback', filter, isList);
     }
     if (isList) {
-        const globalPool = snapshot.global;
+        const globalPool = snapshot.global && snapshot.global.split(',');
         const count = poolCount(globalPool, tier, index);
         if (!count) return error(404, 'no_photos');
         return poolPath(globalPool[0], count, pool, filter, isList);
     }
 
-    const albums = Object.values(snapshot.albums);
     const count = albums.reduce((total, album) => total + poolCount(album, tier, index), 0);
     if (!count) return error(404, 'no_photos');
     let position = Math.floor(Math.random() * count);
@@ -76,7 +80,7 @@ function photoPath(query, isList) {
         const album = albums[albumIndex];
         const length = poolCount(album, tier, index);
         if (position < length) {
-            return catalogPath(album[0], pool, filter.width, position);
+            return catalogPath(album[0], pool, tier, position);
         }
         position -= length;
     }
@@ -84,9 +88,9 @@ function photoPath(query, isList) {
 }
 
 function poolPath(version, count, pool, filter, isList) {
-    if (!isList) return catalogPath(version, pool, filter.width, Math.floor(Math.random() * count));
+    if (!isList) return catalogPath(version, pool, filter.tier, Math.floor(Math.random() * count));
     if (filter.page >= Math.ceil(count / PAGE_SIZE)) return error(400, 'invalid_parameters');
-    return catalogPath(version, pool, filter.width, 'page-' + filter.page);
+    return catalogPath(version, pool, filter.tier, 'page-' + filter.page);
 }
 
 function imagePath(request) {
@@ -100,13 +104,8 @@ function imagePath(request) {
     if (difference) return error(404, 'image_not_found');
 
     const key = Buffer.from(match[2].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
-    const parts = key.split('/');
-    if (!key.startsWith('albums/') || !/\.(?:jpe?g|png|webp)$/i.test(key) ||
-        // eslint-disable-next-line no-control-regex -- Reject control characters in origin keys.
-        parts.some(part => !part || part === '.' || part === '..' || /[\\\u0000-\u001f\u007f]/.test(part))) {
-        return error(404, 'image_not_found');
-    }
-    return '/' + parts.map(encodeURIComponent).join('/');
+    // The pattern admits only URL-safe characters, so the key is already a canonical S3 path.
+    return IMAGE_KEY.test(key) ? '/' + key : error(404, 'image_not_found');
 }
 
 // eslint-disable-next-line no-unused-vars -- CloudFront invokes the named entry point.

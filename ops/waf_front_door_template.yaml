@@ -2,8 +2,8 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Retained us-east-1 CloudFront-scope WAF for the photography website front door and
   media CDN. High-confidence managed rules block known-bad and reputation-listed traffic,
-  while per-IP rate rules bound single-source API and media request floods. API Gateway
-  stage and route throttles already cap aggregate origin traffic.
+  while a site-wide per-IP rate rule and a signed-download rule bound single-source
+  request floods. API Gateway stage and route throttles already cap aggregate origin traffic.
 
 Parameters:
   Stage:
@@ -11,10 +11,6 @@ Parameters:
     Default: prod
     AllowedPattern: '^[a-z0-9-]+$'
   FrontendDistributionId:
-    Type: String
-    Default: ''
-    AllowedPattern: '^$|^[A-Z0-9]{12,20}$'
-  MediaDistributionId:
     Type: String
     Default: ''
     AllowedPattern: '^$|^[A-Z0-9]{12,20}$'
@@ -32,31 +28,39 @@ Parameters:
     Default: ''
     AllowedPattern: '^(|arn:[A-Za-z0-9-]+:kms:[A-Za-z0-9-]+:[0-9]{12}:key/[A-Fa-f0-9-]+)$'
     Description: Optional existing KMS key whose policy already permits CloudWatch Logs in us-east-1.
-  ApiPerIpRequestLimit:
+  LegacyMediaDistributionId:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^[A-Z0-9]{12,20}$'
+    Description: Redirect-only legacy media CDN that gets its own web ACL for the CloudFront Free flat-rate plan.
+  LegacyMediaFreePlan:
+    Type: String
+    Default: disabled
+    AllowedValues: [disabled, acl-only, subscribed]
+    Description: >-
+      acl-only creates the legacy CDN's dedicated web ACL so the main stack can
+      attach it; subscribed then puts the CDN and that ACL on the Free flat-rate
+      plan, which never bills overage.
+  SitePerIpRequestLimit:
     Type: Number
-    Default: 3000
-    MinValue: 10
-    MaxValue: 2000000000
-    Description: Maximum API requests tracked per viewer IP during each five-minute window.
-  ExplorePerIpRequestLimit:
-    Type: Number
-    Default: 600
-    MinValue: 10
-    MaxValue: 2000000000
-    Description: Maximum Explore API requests tracked per viewer IP during each five-minute window.
-  MediaPerIpRequestLimit:
-    Type: Number
-    Default: 4000
+    Default: 5000
     MinValue: 10
     MaxValue: 2000000000
     Description: >-
-      Maximum media CDN requests tracked per viewer IP during each five-minute window.
-      The busiest real viewer peaked near 1,800 (2026-09-16 to 2026-10-16 access logs).
-  MediaHostName:
-    Type: String
-    Default: d1twwtwfz1yeo4.cloudfront.net
-    AllowedPattern: '^[a-z0-9.-]+$'
-    Description: Exact Host header counted alongside the canonical public media path during migration.
+      Maximum requests per viewer IP in each five-minute window across the whole
+      site (pages, API, public media, and signed-cookie gallery media). The
+      busiest real media viewer peaked near 1,800 (2026-09-16 to 2026-10-16
+      access logs). API Gateway throttles still cap aggregate origin traffic.
+  SignedDownloadPerIpRequestLimit:
+    Type: Number
+    Default: 30
+    MinValue: 10
+    MaxValue: 2000000000
+    Description: >-
+      Maximum CloudFront signed-URL downloads (originals and album ZIPs under
+      /private-media/ with a Signature query parameter) per viewer IP in each
+      five-minute window. Signed-cookie gallery browsing carries no query string
+      and is not counted.
 
 Rules:
   MustDeployInEdgeRegion:
@@ -65,9 +69,14 @@ Rules:
         AssertDescription: CloudFront and WAF metrics exist in us-east-1.
 Conditions:
   HasFrontendDistribution: !Not [!Equals [!Ref FrontendDistributionId, '']]
-  HasMediaDistribution: !Not [!Equals [!Ref MediaDistributionId, '']]
   HasSecurityEventBus: !Not [!Equals [!Ref SecurityEventBusArn, '']]
   HasLogsKmsKey: !Not [!Equals [!Ref LogsKmsKeyArn, '']]
+  HasLegacyMediaAcl: !And
+    - !Not [!Equals [!Ref LegacyMediaDistributionId, '']]
+    - !Not [!Equals [!Ref LegacyMediaFreePlan, disabled]]
+  SubscribeLegacyMediaFreePlan: !And
+    - !Condition HasLegacyMediaAcl
+    - !Equals [!Ref LegacyMediaFreePlan, subscribed]
 
 Resources:
   FrontDoorWebAcl:
@@ -85,82 +94,57 @@ Resources:
         MetricName: !Sub 'IanPhotographyFrontDoor-${Stage}'
         SampledRequestsEnabled: false
       Rules:
-        - Name: ExplorePerIpRateLimit
+        # One site-wide per-IP limit replaces the former API, Explore, and media
+        # rules, none of which blocked a request from 2026-09 to 2026-11. Each
+        # rate rule costs $1/month; API Gateway throttles bound origin cost.
+        - Name: SitePerIpRateLimit
           Priority: 0
           Action:
             Block: {}
           Statement:
             RateBasedStatement:
-              Limit: !Ref ExplorePerIpRequestLimit
+              Limit: !Ref SitePerIpRequestLimit
               EvaluationWindowSec: 300
               AggregateKeyType: IP
-              ScopeDownStatement:
-                ByteMatchStatement:
-                  SearchString: /api/public/explore
-                  FieldToMatch:
-                    UriPath: {}
-                  PositionalConstraint: EXACTLY
-                  TextTransformations:
-                    - Priority: 0
-                      Type: NONE
           VisibilityConfig:
             CloudWatchMetricsEnabled: true
-            MetricName: ExplorePerIpRateLimit
+            MetricName: SitePerIpRateLimit
             SampledRequestsEnabled: false
-        - Name: ApiPerIpRateLimit
+        # Signed download URLs (originals and album ZIPs) are the only
+        # /private-media/ requests with a Signature query parameter; gallery
+        # browsing authenticates with cookies and is not counted here. Every
+        # Range request from a download manager counts as one request.
+        - Name: SignedDownloadPerIpRateLimit
           Priority: 10
           Action:
             Block: {}
           Statement:
             RateBasedStatement:
-              Limit: !Ref ApiPerIpRequestLimit
+              Limit: !Ref SignedDownloadPerIpRequestLimit
               EvaluationWindowSec: 300
               AggregateKeyType: IP
               ScopeDownStatement:
-                ByteMatchStatement:
-                  SearchString: /api/
-                  FieldToMatch:
-                    UriPath: {}
-                  PositionalConstraint: STARTS_WITH
-                  TextTransformations:
-                    - Priority: 0
-                      Type: NONE
-          VisibilityConfig:
-            CloudWatchMetricsEnabled: true
-            MetricName: ApiPerIpRateLimit
-            SampledRequestsEnabled: false
-        - Name: MediaPerIpRateLimit
-          Priority: 15
-          Action:
-            Block: {}
-          Statement:
-            RateBasedStatement:
-              Limit: !Ref MediaPerIpRequestLimit
-              EvaluationWindowSec: 300
-              AggregateKeyType: IP
-              ScopeDownStatement:
-                OrStatement:
+                AndStatement:
                   Statements:
                     - ByteMatchStatement:
-                        SearchString: !Ref MediaHostName
-                        FieldToMatch:
-                          SingleHeader:
-                            Name: host
-                        PositionalConstraint: EXACTLY
-                        TextTransformations:
-                          - Priority: 0
-                            Type: LOWERCASE
-                    - ByteMatchStatement:
-                        SearchString: /media/
+                        SearchString: /private-media/
                         FieldToMatch:
                           UriPath: {}
                         PositionalConstraint: STARTS_WITH
                         TextTransformations:
                           - Priority: 0
-                            Type: NORMALIZE_PATH
+                            Type: NONE
+                    - ByteMatchStatement:
+                        SearchString: Signature=
+                        FieldToMatch:
+                          QueryString: {}
+                        PositionalConstraint: CONTAINS
+                        TextTransformations:
+                          - Priority: 0
+                            Type: URL_DECODE
           VisibilityConfig:
             CloudWatchMetricsEnabled: true
-            MetricName: MediaPerIpRateLimit
+            MetricName: SignedDownloadPerIpRateLimit
             SampledRequestsEnabled: false
         - Name: AWSManagedKnownBadInputs
           Priority: 20
@@ -185,87 +169,6 @@ Resources:
           VisibilityConfig:
             CloudWatchMetricsEnabled: true
             MetricName: AWSManagedAmazonIpReputationCount
-            SampledRequestsEnabled: false
-        - Name: AWSManagedCoreRuleSetCount
-          Priority: 40
-          # Count each rule to observe every match. The group-level override
-          # also keeps any newly introduced rule from blocking requests.
-          OverrideAction:
-            Count: {}
-          Statement:
-            ManagedRuleGroupStatement:
-              VendorName: AWS
-              Name: AWSManagedRulesCommonRuleSet
-              RuleActionOverrides:
-                - Name: NoUserAgent_HEADER
-                  ActionToUse:
-                    Count: {}
-                - Name: UserAgent_BadBots_HEADER
-                  ActionToUse:
-                    Count: {}
-                - Name: SizeRestrictions_QUERYSTRING
-                  ActionToUse:
-                    Count: {}
-                - Name: SizeRestrictions_Cookie_HEADER
-                  ActionToUse:
-                    Count: {}
-                - Name: SizeRestrictions_BODY
-                  ActionToUse:
-                    Count: {}
-                - Name: SizeRestrictions_URIPATH
-                  ActionToUse:
-                    Count: {}
-                - Name: EC2MetaDataSSRF_BODY
-                  ActionToUse:
-                    Count: {}
-                - Name: EC2MetaDataSSRF_COOKIE
-                  ActionToUse:
-                    Count: {}
-                - Name: EC2MetaDataSSRF_URIPATH
-                  ActionToUse:
-                    Count: {}
-                - Name: EC2MetaDataSSRF_QUERYARGUMENTS
-                  ActionToUse:
-                    Count: {}
-                - Name: GenericLFI_QUERYARGUMENTS
-                  ActionToUse:
-                    Count: {}
-                - Name: GenericLFI_URIPATH
-                  ActionToUse:
-                    Count: {}
-                - Name: GenericLFI_BODY
-                  ActionToUse:
-                    Count: {}
-                - Name: RestrictedExtensions_URIPATH
-                  ActionToUse:
-                    Count: {}
-                - Name: RestrictedExtensions_QUERYARGUMENTS
-                  ActionToUse:
-                    Count: {}
-                - Name: GenericRFI_QUERYARGUMENTS
-                  ActionToUse:
-                    Count: {}
-                - Name: GenericRFI_BODY
-                  ActionToUse:
-                    Count: {}
-                - Name: GenericRFI_URIPATH
-                  ActionToUse:
-                    Count: {}
-                - Name: CrossSiteScripting_COOKIE
-                  ActionToUse:
-                    Count: {}
-                - Name: CrossSiteScripting_QUERYARGUMENTS
-                  ActionToUse:
-                    Count: {}
-                - Name: CrossSiteScripting_BODY
-                  ActionToUse:
-                    Count: {}
-                - Name: CrossSiteScripting_URIPATH
-                  ActionToUse:
-                    Count: {}
-          VisibilityConfig:
-            CloudWatchMetricsEnabled: true
-            MetricName: AWSManagedCoreRuleSetCount
             SampledRequestsEnabled: false
       Tags:
         - Key: Application
@@ -335,27 +238,6 @@ Resources:
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
 
-  MediaFiveXxAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Condition: HasMediaDistribution
-    Properties:
-      AlarmName: !Sub 'ian-photography-media-5xx-${Stage}'
-      AlarmDescription: Media CloudFront five-percent server error threshold breached.
-      Namespace: AWS/CloudFront
-      MetricName: 5xxErrorRate
-      Dimensions:
-        - Name: DistributionId
-          Value: !Ref MediaDistributionId
-        - Name: Region
-          Value: Global
-      Statistic: Average
-      Period: 300
-      EvaluationPeriods: 3
-      DatapointsToAlarm: 3
-      Threshold: 5
-      ComparisonOperator: GreaterThanThreshold
-      TreatMissingData: notBreaching
-
   WafAlarmForwardRole:
     Type: AWS::IAM::Role
     Condition: HasSecurityEventBus
@@ -387,16 +269,66 @@ Resources:
         detail-type: [CloudWatch Alarm State Change]
         resources:
           - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-photography-frontend-5xx-${Stage}'
-          - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-photography-media-5xx-${Stage}'
         detail:
           alarmName:
             - !Sub 'ian-photography-frontend-5xx-${Stage}'
-            - !Sub 'ian-photography-media-5xx-${Stage}'
       State: ENABLED
       Targets:
         - Id: HomeRegionSecurityBus
           Arn: !Ref SecurityEventBusArn
           RoleArn: !GetAtt WafAlarmForwardRole.Arn
+
+  # The legacy media CDN only returns redirects. A flat-rate plan needs a web
+  # ACL used by no other distribution, so it gets its own; the plan covers the
+  # ACL, its rule, and requests, and blocked requests never count.
+  LegacyMediaWebAcl:
+    Type: AWS::WAFv2::WebACL
+    Condition: HasLegacyMediaAcl
+    Properties:
+      Name: !Sub 'IanPhotography-LegacyMedia-${Stage}'
+      Description: Dedicated Free-plan protection for the redirect-only legacy media CDN
+      Scope: CLOUDFRONT
+      DefaultAction:
+        Allow: {}
+      VisibilityConfig:
+        CloudWatchMetricsEnabled: true
+        MetricName: !Sub 'IanPhotographyLegacyMedia-${Stage}'
+        SampledRequestsEnabled: false
+      Rules:
+        - Name: LegacyRedirectPerIpLimit
+          Priority: 0
+          Action:
+            Block: {}
+          Statement:
+            RateBasedStatement:
+              Limit: 1000
+              EvaluationWindowSec: 300
+              AggregateKeyType: IP
+          VisibilityConfig:
+            CloudWatchMetricsEnabled: true
+            MetricName: LegacyRedirectPerIpLimit
+            SampledRequestsEnabled: false
+      Tags:
+        - Key: Application
+          Value: IanTruongPhotography
+        - Key: Stage
+          Value: !Ref Stage
+
+  LegacyMediaFreePlanSubscription:
+    Type: AWS::PricingPlanManager::Subscription
+    Condition: SubscribeLegacyMediaFreePlan
+    Metadata:
+      # The live CloudFormation registry has this type before cfn-lint's bundled schema.
+      cfn-lint:
+        config:
+          ignore_checks: [E3006]
+    Properties:
+      PlanFamily: CloudFront
+      PlanTier: FREE
+      UsageLevel: DEFAULT
+      ResourceArns:
+        - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${LegacyMediaDistributionId}'
+        - !GetAtt LegacyMediaWebAcl.Arn
 
 Outputs:
   WebAclArn:
@@ -408,8 +340,12 @@ Outputs:
     Description: Privacy-filtered BLOCK security telemetry with no request sampling.
     Value: !Ref WafLogGroup
   WafDeploymentMode:
-    Description: Managed threat rules plus per-IP API and media rate limits block.
+    Description: Managed threat rules plus site-wide and signed-download per-IP rate limits block.
     Value: SELECTIVE_BLOCK_AND_API_RATE_LIMIT
   WafAlarmCrossRegionRouting:
     Description: Whether exact edge 5xx alarm transitions are forwarded to the home-region security bus.
     Value: !If [HasSecurityEventBus, ENABLED, DISABLED]
+  LegacyMediaWebAclArn:
+    Condition: HasLegacyMediaAcl
+    Description: Attach this exact ARN to the legacy media CDN (backend/template.yaml ImagesCloudFront).
+    Value: !GetAtt LegacyMediaWebAcl.Arn

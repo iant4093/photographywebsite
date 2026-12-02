@@ -33,6 +33,7 @@ from media_access import (
     serialize_album_summary,
     validate_album_media_key,
     validated_preview_keys,
+    validated_wallpaper_keys,
 )
 from response_helpers import error_response, internal_error, json_response
 from random_pool_refresh import request_random_photo_pool_refresh
@@ -141,6 +142,11 @@ def handler(event, context):
                             preview_metadata.get(media_id),
                             allow_pending=True,
                         ).values())
+                        exact_keys.update(validated_wallpaper_keys(
+                            image,
+                            album,
+                            preview_metadata.get(media_id),
+                        ))
                     if "." in raw_key:
                         hls_prefixes.add(
                             validate_album_media_key(raw_key.rsplit(".", 1)[0] + "_hls/", album=album).rstrip("/") + "/"

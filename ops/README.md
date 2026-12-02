@@ -259,6 +259,12 @@ the album's canonical S3 prefix and uses the same `visibility` tag check as the
 rest of the album. API serializers never return a QR URL for private or
 revoked albums.
 
+`backfill_photo_api_wallpapers.py` queues preview jobs for public photos that
+do not have Photo API wallpaper JPEGs yet. It is dry-run by default and prints
+a plan count and digest. Apply needs the AWS account ID, plan count and plan
+digest from the dry run, and `--max-jobs` allows a canary. Run it before the
+edge stack switches to the JPEG-only catalog (see [`PHOTO_API.md`](PHOTO_API.md)).
+
 `backfill_album_qr_codes.py` adds QR codes to older eligible albums. It is
 dry-run by default and prints aggregate counts plus a deterministic plan
 digest. It never prints album IDs, titles, share codes or object keys. Apply
@@ -278,8 +284,8 @@ eligible for prebuilding.
 Older public albums build ZIPs when requested. Their generated archives are
 reusable for 30 days. Hourly reconciliation still repairs missing prebuilt
 archives. It starts an expired-archive cleanup sweep no more than every six
-hours and only queues expiration after the 10-minute lifetime of outstanding
-download links has elapsed. The
+hours and only queues expiration after a 10-minute grace that outlasts any
+issued download link (5-minute signed links, 1-minute presigned fallback). The
 worker uses the same per-album FIFO queue as builds and rechecks the current
 album and object timestamps before deleting an expired ZIP. S3 retains the
 noncurrent version for one day. The source media and the existing
@@ -429,10 +435,10 @@ against traffic, privacy and cost.
 - DNSSEC is not enabled (see [DNSSEC](#dnssec)). Enabling it adds a
   customer-managed KMS key with an ongoing key and request cost.
 - The retained CloudFront WAF web ACL is attached to both the frontend and the
-  media distribution. It has five rules: per-IP limits of 600 Explore, 3,000
-  API and 4,000 media requests per 5 minutes (all BLOCK; the media rule is
-  scoped to the media CDN host), plus the AWS known-bad-inputs and Amazon IP
-  reputation managed groups with their default actions. Request sampling is
+  media distribution. It has four rules ($9 a month with the ACL): a site-wide
+  per-IP limit of 5,000 requests per 5 minutes, a per-IP limit of 30 signed
+  downloads or ZIPs per 5 minutes (both BLOCK), plus the AWS known-bad-inputs
+  and Amazon IP reputation managed groups with their default actions. Request sampling is
   off, the `authorization`, `cookie` and `x-origin-verify` headers and the query
   string are redacted from WAF logs, and only blocked requests are logged. There are no global WAF
   circuit breakers; API Gateway stage and route throttles limit total API

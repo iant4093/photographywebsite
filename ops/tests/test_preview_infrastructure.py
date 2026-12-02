@@ -64,7 +64,7 @@ class PreviewWorkerTests(unittest.TestCase):
         worker = resource_block("PreviewWorkerFunction")
         for expected in (
             "BuildMethod: makefile",
-            "Runtime: nodejs22.x",
+            "Runtime: nodejs24.x",
             "Handler: index.handler",
             "ReservedConcurrentExecutions: 2",
             "FunctionResponseTypes:",
@@ -116,6 +116,21 @@ class PreviewWorkerTests(unittest.TestCase):
         )[0].rsplit("- Effect: Allow", 1)[-1]
         self.assertIn("s3:PutObjectTagging", hero_statement)
         self.assertNotIn("dynamodb:DeleteItem", worker)
+
+    def test_worker_writes_and_deletes_only_exact_wallpaper_derivatives(self) -> None:
+        worker = resource_block("PreviewWorkerFunction")
+        statement = worker.split("Resource: !Sub '${ImagesBucket.Arn}/albums/*/wallpaper/v1/*'", 1)[0].rsplit("- Effect: Allow", 1)[-1]
+        for action in ("s3:PutObject", "s3:GetObjectTagging", "s3:PutObjectTagging", "s3:DeleteObject"):
+            self.assertIn(action, statement)
+        self.assertNotIn("s3:GetObject\n", statement)
+        # DeleteObject on album media appears only for the wallpaper namespace.
+        album_statements = [
+            block for block in worker.split("- Effect: Allow")
+            if "${ImagesBucket.Arn}/albums/" in block and "s3:DeleteObject" in block
+        ]
+        self.assertEqual(len(album_statements), 1)
+        self.assertNotIn("/albums/*'", album_statements[0])
+        self.assertNotIn("/preview/", album_statements[0])
 
     def test_exact_api_functions_receive_external_metadata_permissions(self) -> None:
         for logical_id in (
@@ -227,7 +242,7 @@ class PreviewWorkerTests(unittest.TestCase):
             "MemorySize: 512",
             "Stream: !GetAtt PreviewMetadataTable.StreamArn",
             "Queue: !GetAtt HoverPreviewRefreshQueue.Arn",
-            "Schedule: rate(15 minutes)",
+            "Schedule: rate(1 hour)",
             "MaximumRetryAttempts: 3",
             "BisectBatchOnFunctionError: true",
             "- ReportBatchItemFailures",
@@ -296,9 +311,12 @@ class PreviewDeliveryAndOperationsTests(unittest.TestCase):
         self.assertIn("PathPattern: 'public-previews/*'", distribution)
         self.assertIn("CachePolicyId: !Ref PublicPreviewCachePolicy", distribution)
         self.assertIn("ResponseHeadersPolicyId: !Ref PublicPreviewResponseHeadersPolicy", distribution)
+        # The per-path behaviors exist only while the legacy CDN serves or
+        # protects media; redirect-only mode keeps just the default behavior.
+        self.assertIn("CacheBehaviors: !If\n          - ProtectLegacyMediaDistribution\n", distribution)
         self.assertIn(
-            "FunctionARN: !If\n                  - ServeLegacyMediaDirectly\n"
-            "                  - !GetAtt PublicPreviewRewriteFunction.FunctionMetadata.FunctionARN",
+            "FunctionARN: !If\n                    - ServeLegacyMediaDirectly\n"
+            "                    - !GetAtt PublicPreviewRewriteFunction.FunctionMetadata.FunctionARN",
             distribution,
         )
         self.assertNotIn("EventType: viewer-response", distribution)

@@ -43,10 +43,11 @@ Pictorem-held information to the contact in its
   test one private owner session and one share-code gallery with a test photo.
   Confirm the button requests the URL only on click and a revoked share code
   fails to create a new print link.
-- The backend release retires the Fotomoto Lambda, its role and permissions, and
-  its API routes. The change-set gate allows only these exact removals and
-  requires CloudFormation to retain `PrintSessionSecret`. The old reference
-  objects are covered by the existing 30-day S3 lifecycle rule.
+- The November 2026 backend release retired the previous print provider's
+  Lambda, role, permissions and API routes. CloudFormation retained
+  `PrintSessionSecret`, and that secret, the remaining reference object and
+  the provider's S3 prefix grants and lifecycle rule were removed in December
+  2026. No print code or infrastructure for the previous provider remains.
 - The frontend publishes [`public/print.html`](../public/print.html) over the
   historical print launcher. It provides a way back to the gallery and the
   print policy even if an old bookmark is used.

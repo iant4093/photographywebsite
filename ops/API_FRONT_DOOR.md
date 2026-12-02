@@ -40,9 +40,10 @@ authentication checks. The WAF is an additional layer in front of it.
   Request sampling is off. The WAF log redacts the `authorization`, `cookie`,
   and `x-origin-verify` headers and the query string, and keeps only BLOCK
   actions. The managed rule groups block known-bad inputs and sources on the
-  Amazon IP reputation list. A per-IP rate rule covers paths starting with
-  `/api/`; static pages are not covered. `/api/public/explore` has its own
-  lower per-IP limit.
+  Amazon IP reputation list. One site-wide per-IP rate rule counts every
+  request (pages, API, public media and signed-cookie gallery media). A second
+  per-IP rule counts the signed download URLs for originals and album ZIPs (see
+  [Signed downloads](#signed-downloads)).
 - Aggregate traffic to the origin is limited by the API Gateway throttles below.
   The WAF has no account-wide (constant-key) rate rules.
 
@@ -61,7 +62,13 @@ route overrides below apply to all callers combined, not to each visitor:
 Every other route uses the stage default, including gallery lists, details, and
 uploads. Detailed route metrics are off.
 
-The web ACL has five blocking rules and the AWS Core Rule Set in Count mode.
+The web ACL has four blocking rules. In December 2026 the observe-only AWS Core
+Rule Set was removed (it never blocked and recorded no matches), and the
+separate API, Explore and media rate rules were folded into one site-wide rule
+because none of them blocked a request from September to November 2026. API
+Gateway's route throttles still cap aggregate Explore traffic at 5 requests per
+second, so one busy IP can slow Explore for others for a window but cannot raise
+its cost.
 It protects the frontend, API, and public media on the site distribution. The
 legacy media distribution shares the ACL during redirect verification. Its
 attachment is retired once the legacy host only redirects. The per-IP limits,
@@ -69,17 +76,15 @@ per 300-second window, are:
 
 | Scope | Requests per IP per 5 minutes |
 |---|---:|
-| API (URI path starts with `/api/`) | 3,000 |
-| Explore (URI path `/api/public/explore`) | 600 |
-| Public media (`/media/` and the legacy media host while protected) | 4,000 |
+| Whole site (every request) | 5,000 |
+| Signed downloads and album ZIPs (path starts with `/private-media/` and the query string contains `Signature=`) | 30 |
 
 The busiest real media viewer in the 2026-09-16 to 2026-10-16 access logs
 peaked near 1,800 requests per window. These numbers are the parameter defaults
 in `ops/waf_front_door_template.yaml`. They are also `WAF_RATE_LIMIT_CONTRACT`
 in `ops/cloudfront_frontend.py`, which refuses to run if the live ACL does not
 match, and a test keeps the two in sync. The rate limits use BLOCK actions.
-Several viewers behind one shared IP count toward the same limit. Core Rule Set
-matches are available through CloudWatch CountedRequests metrics.
+Several viewers behind one shared IP count toward the same limit.
 
 The download and original-comparison handler validates the request body (8 KiB
 limit) and the media identifier before any album or identity lookup. Valid
@@ -93,10 +98,10 @@ miss, expiry, or eviction falls back to DynamoDB.
 
 The normal release deploys API stage and handler changes. CI does not deploy the
 WAF stack. To change a WAF limit, create a CloudFormation UPDATE change set for
-the existing WAF stack. Set only the changed `ApiPerIpRequestLimit`,
-`ExplorePerIpRequestLimit`, or `MediaPerIpRequestLimit` values, and use previous
-values for every other parameter. Update the template defaults and
-`WAF_RATE_LIMIT_CONTRACT` in the same commit.
+the existing WAF stack. Set only the changed `SitePerIpRequestLimit` or
+`SignedDownloadPerIpRequestLimit` value, and use previous values for every
+other parameter. Update the template
+defaults and `WAF_RATE_LIMIT_CONTRACT` in the same commit.
 
 Before executing, check that only the existing web ACL's rules change, with no
 ACL replacement and no new resource. If the change set also lists
@@ -107,6 +112,100 @@ the template defaults alone does not update the live parameter values.
 To roll back, restore the previous WAF parameter values with another change set,
 and use the previous attested backend release to restore the stage and handlers.
 Keep origin verification on.
+
+## Signed downloads
+
+"Download" for one original and "Download all" for an album ZIP are served by
+the frontend distribution, not by presigned S3 URLs. The bytes pass through
+the web ACL, can be served from the edge cache, and count toward CloudFront's
+free data transfer instead of S3 egress from us-west-2.
+
+- `POST /albums/{albumId}/download-url` and `/shared/{shareCode}/download-url`
+  (`get_download_url.py`) authorize the viewer as before, then return a
+  CloudFront signed URL,
+  `https://iantruongphotography.com/private-media/albums/<album>/<key>?Policy=...&Signature=...&Key-Pair-Id=...`.
+  The custom policy's resource is that exact object URL, with no wildcard, so
+  the signature cannot be reused for any other object. It expires after
+  `SIGNED_DOWNLOAD_TTL_SECONDS` (template value `120`, clamped to 30 to 600).
+  The print hand-off (`"purpose": "print"`) is server-to-server for Pictorem
+  and keeps its five-minute presigned S3 URL.
+- The ZIP status endpoints (`create_zip.py`) return the same kind of URL for
+  `album-zips/<albumId>/<version>.zip`, valid for 300 seconds
+  (`ZIP_SIGNED_LINK_SECONDS`). A link only has to start the download: CloudFront
+  checks the expiry when a request begins, not while bytes stream. Archive
+  cleanup keeps its 10-minute grace (`ZIP_LINK_SECONDS`), which is longer than
+  any link it issues.
+- The `private-media/*` behavior trusts only `PrivateMediaKeyGroup`, so these
+  objects need a valid signature. `PrivateMediaRewriteFunction` maps
+  `/private-media/album-zips/<album uuid>/<hex version>.zip` (one exact file
+  name, lowercase UUID, the same traversal and encoded-separator checks as album
+  paths) to `album-zips/...`. The bucket statement
+  `AllowFrontendDistributionPrivateMediaReads` grants the distribution `albums/*`
+  and `album-zips/*` only. `temp-zips/` (ZIP job state) stays unreachable. A
+  gallery signed cookie is scoped to `albums/<album>/` and never grants a ZIP.
+- The signed URL is same-origin (`PRIVATE_MEDIA_BASE_URL` is
+  `${FrontendUrl}/private-media`, the apex origin; `www` redirects there), so
+  the browser honors `<a download>` and no `Content-Disposition` is needed.
+  `startBrowserDownload` (`src/utils/mediaUrls.js`) names a single original
+  after the last path segment, which is the same object name the presigned
+  fallback puts in `Content-Disposition`. ZIPs keep the album-title name.
+- If signing is unavailable (missing configuration, an SSM error, a key the
+  edge function would not serve), the handler logs
+  `signed_download_url_failed operation=download|zip error_type=...` at WARNING,
+  without the exception text, and returns a presigned S3 URL valid for 60
+  seconds instead. Downloads keep working; those bytes bypass the CDN and WAF.
+- `SIGNED_DOWNLOAD_DELIVERY: 'true'` on `GetDownloadUrlFunction` and
+  `CreateZipFunction` turns this on. Any other value returns the 60-second
+  presigned URLs at once, with no warning. Both functions read the existing
+  `/ian-website/<stage>/private-media-signing-key` SecureString
+  (`ssm:GetParameter` on that one parameter, decrypted by the AWS-managed
+  `aws/ssm` key).
+
+The URL-issuing routes keep their per-album application limits per 5 minutes
+(100 single-file URLs per IP per album, 40 through a share link, and 120 ZIP
+status calls per IP per album)
+and the route throttles above. The signed-download WAF rule limits the
+byte-serving requests themselves: a request is counted when its path starts
+with `/private-media/` and its URL-decoded query string contains `Signature=`.
+Gallery browsing uses signed cookies and no query string, so it is never
+counted. Single originals and album ZIPs share the one limit of 30 per IP per 5
+minutes (one rule, $1 a month). Every request counts,
+including `HEAD` and each `Range` request, so a download manager that splits
+one file into many ranges, or resumes many times, can reach the limit and get
+`403` for the rest of the window.
+
+The private-media cache policy leaves the query string out of the cache key, so
+every signed URL for an object shares one edge cache entry. CloudFront checks
+the signature on every request before the cache.
+
+### Deploy order
+
+1. Update the WAF stack with a change set that replaces the API, Explore and
+   media rate rules with `SitePerIpRateLimit` (5,000) and adds
+   `SignedDownloadPerIpRateLimit` (30). It does not depend on the backend: until the backend
+   ships, no request carries a `Signature=` query string under
+   `/private-media/`. After this, `ops/cloudfront_frontend.py` accepts only an
+   ACL with the four rules, so update the WAF before any later
+   distribution run.
+2. Release the backend and frontend through the normal pipeline. The SAM stack
+   updates `PrivateMediaRewriteFunction` and the bucket grant before
+   `CreateZipFunction` (`DependsOn`). Originals work as soon as the handler
+   changes, because `albums/` was already mapped and granted. The presigned
+   fallback only covers signing failures. It cannot detect an edge `403` or
+   `404`, so do not ship the handler change without the rewrite function and
+   bucket grant. The pipeline deploys the frontend after the backend. Until a
+   tab loads the new frontend, a single-photo download from that tab is named
+   by its media ID instead of the file name. ZIP names are unaffected.
+3. Verify through the canonical host: a download URL returns `200` and the file
+   once, an edited `Signature` or another object's path with the same query
+   returns `403`, an expired URL returns `403`, a `/private-media/temp-zips/...`
+   path returns `403` (nothing will sign it, and the rewrite function would
+   return `404`), and a ZIP downloads with the album title as its name.
+
+To roll back, set `SIGNED_DOWNLOAD_DELIVERY` to `'false'` and release. The
+rewrite mapping and the `album-zips/*` grant can stay; without a valid
+signature they serve nothing. To relax a WAF limit, change its parameter as
+described above.
 
 ## Checks inside the API
 
@@ -209,8 +308,9 @@ The site serves public media under `/media/` through the tag-restricted S3
 access point in `ops/public_media_origin_template.yaml`. Its cache policy includes
 a fixed header added at the edge so public and signed requests for the same
 object have distinct cache keys. Album revocations invalidate both distributions
-while old links are in use. Existing ZIP downloads go directly to S3 with
-presigned URLs.
+while old links are in use. Original and ZIP downloads use
+[signed URLs on the site](#signed-downloads), with presigned S3 URLs only as a
+fallback.
 
 Use `ops/cloudfront_public_media.py` to stage the site behavior. Enable the
 legacy cache TTLs only after the backend release can invalidate the site

@@ -33,7 +33,7 @@ export const APP_MODULES = Object.freeze([
         id: 'photo-api',
         path: '/apps/photo-api',
         title: 'Photo API',
-        detail: 'Request random photos or paginated lists of full-resolution images from the public galleries.',
+        detail: 'Request random photos or paginated lists of high-resolution JPEGs and WebP previews from the public galleries.',
         summary: 'Public photo API for developers',
     },
     {

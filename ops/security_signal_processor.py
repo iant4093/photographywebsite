@@ -52,7 +52,6 @@ def _validated(body):
     if set(value) == {"schemaVersion", "alarmName", "stage"}:
         names = {
             "ian-photography-frontend-5xx-" + STAGE: "edge.alarm",
-            "ian-photography-media-5xx-" + STAGE: "edge.alarm",
         }
         event_name = names.get(value["alarmName"])
         if event_name is None:

@@ -213,7 +213,6 @@ class AlertTopicPolicyCoverageTests(unittest.TestCase):
         forward = home["WafAlarmForwardRule"]["Properties"]["EventPattern"]
         expected = {
             "ian-photography-frontend-5xx-${Stage}",
-            "ian-photography-media-5xx-${Stage}",
         }
         self.assertSetEqual(waf_alarms, expected)
         for names in (
@@ -434,8 +433,7 @@ class SecurityTemplateTests(unittest.TestCase):
 
     def test_config_adds_high_signal_rules_with_existing_dependencies(self) -> None:
         expected = {
-            "ConfigS3PublicWriteProhibited": "S3_BUCKET_PUBLIC_WRITE_PROHIBITED",
-            "ConfigS3EncryptionEnabled": "S3_BUCKET_SERVER_SIDE_ENCRYPTION_ENABLED",
+            "ConfigS3SslOnly": "S3_BUCKET_SSL_REQUESTS_ONLY",
             "ConfigCmkBackingKeyRotationEnabled": "CMK_BACKING_KEY_ROTATION_ENABLED",
         }
         for logical_id, source_identifier in expected.items():
@@ -446,6 +444,11 @@ class SecurityTemplateTests(unittest.TestCase):
             self.assertIn("- ConfigDeliveryChannel", block)
             self.assertIn(f"SourceIdentifier: {source_identifier}", block)
         self.assertNotIn("CLOUDFRONT_VIEWER_POLICY_HTTPS", MANAGED)
+        # Default S3 encryption and the account-wide public access block make
+        # these always compliant, so they were retired to save evaluations.
+        for retired in ("S3_BUCKET_PUBLIC_READ_PROHIBITED", "S3_BUCKET_PUBLIC_WRITE_PROHIBITED",
+                        "S3_BUCKET_SERVER_SIDE_ENCRYPTION_ENABLED"):
+            self.assertNotIn(retired, MANAGED)
 
     def test_config_delivery_uses_a_dedicated_guarded_bucket(self) -> None:
         bucket = resource_block(MANAGED, "ConfigDeliveryBucket")
@@ -656,12 +659,12 @@ class SecurityTemplateTests(unittest.TestCase):
         self.assertEqual(len(published), 1)
         self.assertEqual(json.loads(published[0]["Message"]), valid)
 
-        for name, expected in (("frontend-5xx", "edge.alarm"), ("media-5xx", "edge.alarm")):
+        for name, expected in (("frontend-5xx", "edge.alarm"),):
             signal = {"schemaVersion": 1, "alarmName": "ian-photography-" + name + "-prod", "stage": "prod"}
             result = namespace["_validated"](json.dumps(signal))
             self.assertEqual(result["eventName"], expected)
             self.assertNotIn("alarmName", result)
-        for unknown in ("unrelated-account-alarm", "ian-photography-waf-blocked-prod"):
+        for unknown in ("unrelated-account-alarm", "ian-photography-waf-blocked-prod", "ian-photography-media-5xx-prod"):
             with self.subTest(alarm_name=unknown), self.assertRaises(ValueError):
                 namespace["_validated"](json.dumps({"schemaVersion": 1, "alarmName": unknown, "stage": "prod"}))
         with self.assertRaises(ValueError):

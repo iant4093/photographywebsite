@@ -33,7 +33,7 @@ investigation. The routing uses no composite alarms or health checks.
 
 | Outcome | Signals that email |
 | --- | --- |
-| Site down | `ApiServerErrorAlarm`; frontend and media CloudFront 5xx rate (`FrontendFiveXxAlarm`, `MediaFiveXxAlarm`: over 5% in 3 of 3 five-minute periods, via the signal queue) |
+| Site down | `ApiServerErrorAlarm`; frontend CloudFront 5xx rate (`FrontendFiveXxAlarm`: over 5% in 3 of 3 five-minute periods, via the signal queue). The legacy media CDN only redirects, so its 5xx alarm was retired in December 2026 |
 | Data at risk | `AsyncFailureQueueAlarm`, `PreviewDeadLetterQueueAlarm`, `ZipPreparationFailureAlarm`, `OriginalComparisonFailureAlarm`, `AlbumWorkDeadLetterQueueAlarm`, `BackupFreshnessAlarm`, `BackupJobFailureRule`, `SecurityEventDlqAlarm` |
 | Account compromised | `RootActivityAlarm` |
 | Spend | `ian-photography-monthly-<stage>` budget, actual or forecasted spend over 100% (direct AWS Budgets email when `BudgetAlertEmail` is set) |

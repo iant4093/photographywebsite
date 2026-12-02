@@ -852,42 +852,6 @@ Resources:
         Owner: AWS
         SourceIdentifier: CLOUD_TRAIL_ENABLED
 
-  ConfigS3PublicReadProhibited:
-    Type: AWS::Config::ConfigRule
-    Condition: CreateConfig
-    DependsOn:
-      - ConfigRecorder
-      - ConfigDeliveryChannel
-    Properties:
-      ConfigRuleName: !Sub 'ian-photography-s3-public-read-prohibited-${Stage}'
-      Source:
-        Owner: AWS
-        SourceIdentifier: S3_BUCKET_PUBLIC_READ_PROHIBITED
-
-  ConfigS3PublicWriteProhibited:
-    Type: AWS::Config::ConfigRule
-    Condition: CreateConfig
-    DependsOn:
-      - ConfigRecorder
-      - ConfigDeliveryChannel
-    Properties:
-      ConfigRuleName: !Sub 'ian-photography-s3-public-write-prohibited-${Stage}'
-      Source:
-        Owner: AWS
-        SourceIdentifier: S3_BUCKET_PUBLIC_WRITE_PROHIBITED
-
-  ConfigS3EncryptionEnabled:
-    Type: AWS::Config::ConfigRule
-    Condition: CreateConfig
-    DependsOn:
-      - ConfigRecorder
-      - ConfigDeliveryChannel
-    Properties:
-      ConfigRuleName: !Sub 'ian-photography-s3-encryption-enabled-${Stage}'
-      Source:
-        Owner: AWS
-        SourceIdentifier: S3_BUCKET_SERVER_SIDE_ENCRYPTION_ENABLED
-
   ConfigS3SslOnly:
     Type: AWS::Config::ConfigRule
     Condition: CreateConfig

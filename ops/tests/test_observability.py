@@ -100,15 +100,17 @@ class ObservabilityTemplateTests(unittest.TestCase):
         notifications = (OPS / "security_notifications_template.yaml").read_text()
         backend = (ROOT / "backend" / "template.yaml").read_text()
         self.assertIn("!Equals [!Ref AWS::Region, us-east-1]", waf)
-        self.assertEqual(waf.count("MetricName: 5xxErrorRate"), 2)
+        self.assertEqual(waf.count("MetricName: 5xxErrorRate"), 1)
         self.assertNotIn("CacheHitRate", TEMPLATE)
         self.assertNotIn("OriginLatency", TEMPLATE)
         self.assertIn("DetailedMetricsEnabled: false", backend)
         self.assertIn("MetricName: 5xx\n", backend)
         self.assertNotIn("MetricName: 5XXError", backend)
-        for edge in ("frontend", "media"):
-            self.assertIn("ian-photography-" + edge + "-5xx-${Stage}", waf)
-            self.assertIn("ian-photography-" + edge + "-5xx-${Stage}", notifications)
+        self.assertIn("ian-photography-frontend-5xx-${Stage}", waf)
+        self.assertIn("ian-photography-frontend-5xx-${Stage}", notifications)
+        # The legacy media CDN only redirects, so its 5xx alarm was retired.
+        self.assertNotIn("ian-photography-media-5xx-${Stage}", waf)
+        self.assertNotIn("ian-photography-media-5xx-${Stage}", notifications)
         self.assertIn('"edge.alarm": ("high", "edge-health")', notifications)
         self.assertIn('"ian-photography-frontend-5xx-" + STAGE: "edge.alarm"', notifications)
 

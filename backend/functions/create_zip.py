@@ -11,10 +11,13 @@ from audit_helpers import actor_context, emit_audit_event
 from album_access import authorize_album
 from auth_helpers import AuthError, auth_error_response, get_verified_claims, is_admin
 from media_access import bucket_name, presigned_get_url
+from media_signing import signed_download_url
 from response_helpers import error_response, internal_error, json_response
 from security_helpers import check_rate_limit, is_rate_limit_denied
 from validation_helpers import ValidationError, validate_uuid
-from zip_helpers import ZIP_LINK_SECONDS, get_album_record, raw_image_keys, reusable_zip, zip_keys
+from zip_helpers import (
+    ZIP_FALLBACK_LINK_SECONDS, ZIP_SIGNED_LINK_SECONDS, get_album_record, raw_image_keys, reusable_zip, zip_keys,
+)
 from zip_jobs import enqueue_zip, object_metadata
 
 
@@ -35,6 +38,14 @@ def _object_metadata(bucket, key):
 
 def _not_found():
     return error_response(404, "Album not found", code="not_found")
+
+
+def _archive_url(zip_key, title):
+    """Serve the archive through the site CDN; presign S3 briefly if signing is unavailable."""
+    url = signed_download_url(zip_key, ttl_seconds=ZIP_SIGNED_LINK_SECONDS, operation="zip")
+    if url:
+        return url
+    return presigned_get_url(zip_key, download_filename=f"{title}.zip", expiration=ZIP_FALLBACK_LINK_SECONDS)
 
 
 def _audit(event, context, outcome, reason_code, *, zip_state=None, actor_type=None, auth_method=None):
@@ -114,7 +125,7 @@ def handler(event, context):
                 200,
                 {
                     "status": "ready",
-                    "url": presigned_get_url(zip_key, download_filename=f"{album.get('title', 'album')}.zip", expiration=ZIP_LINK_SECONDS),
+                    "url": _archive_url(zip_key, album.get("title", "album")),
                 },
             )
 
