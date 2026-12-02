@@ -839,17 +839,21 @@ Resources:
               - !Sub 'arn:${AWS::Partition}:events:us-west-2:${AWS::AccountId}:rule/ian-photography-waf-alarm-prod'
               - !Sub 'arn:${AWS::Partition}:events:us-west-2:${AWS::AccountId}:rule/ian-photography-guardduty-findings-prod'
               - !Sub 'arn:${AWS::Partition}:events:us-west-2:${AWS::AccountId}:rule/ian-photography-public-availability-prod'
-          # The media distribution's WebACLId names the retained front-door ACL
-          # (ops/waf_front_door_template.yaml). Changing a distribution's WebACLId
-          # can be authorized against WAF association permissions, so grant them
-          # for that one ACL only, plus CloudFront's own association actions.
+          # The media distribution's WebACLId names a retained ACL from
+          # ops/waf_front_door_template.yaml: the front-door ACL, or in
+          # redirect-only mode the dedicated legacy-media ACL its Free plan needs.
+          # Changing a distribution's WebACLId can be authorized against WAF
+          # association permissions, so grant them for those two ACLs only, plus
+          # CloudFront's own association actions.
           - Sid: AttachFrontDoorWebAclToApplicationDistributions
             Effect: Allow
             Action:
               - wafv2:AssociateWebACL
               - wafv2:DisassociateWebACL
               - wafv2:GetWebACL
-            Resource: !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-FrontDoor-prod/*'
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-FrontDoor-prod/*'
+              - !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-LegacyMedia-prod/*'
           - Sid: AssociateApplicationDistributionWebAcl
             Effect: Allow
             Action:

@@ -1005,7 +1005,10 @@ fi
             'Sid': 'AttachFrontDoorWebAclToApplicationDistributions',
             'Effect': 'Allow',
             'Action': ['wafv2:AssociateWebACL', 'wafv2:DisassociateWebACL', 'wafv2:GetWebACL'],
-            'Resource': {'Fn::Sub': 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-FrontDoor-prod/*'},
+            'Resource': [
+                {'Fn::Sub': 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-FrontDoor-prod/*'},
+                {'Fn::Sub': 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-LegacyMedia-prod/*'},
+            ],
         })
         self.assertEqual(by_sid['AssociateApplicationDistributionWebAcl']['Action'],
                          ['cloudfront:AssociateDistributionWebACL', 'cloudfront:DisassociateDistributionWebACL'])
