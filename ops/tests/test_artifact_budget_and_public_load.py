@@ -539,6 +539,15 @@ class PublicCatalogProbeTests(unittest.TestCase):
         }
         ready_summary = summary() | ready_metadata
         self.assertEqual(public_load.validate_summary(ready_summary), ready_summary)
+        # The site serves public media under /media on its own origin.
+        site_media_summary = ready_summary | {
+            "hoverPreviewManifestUrl": manifest_url.replace("/public-previews/", "/media/public-previews/")
+        }
+        self.assertEqual(public_load.validate_summary(site_media_summary), site_media_summary)
+        with self.assertRaises(public_load.ProbeError):
+            public_load.validate_summary(ready_summary | {
+                "hoverPreviewManifestUrl": manifest_url.replace("/public-previews/", "/other/public-previews/")
+            })
         unavailable_summary = summary() | {"hoverPreviewStatus": "unavailable"}
         self.assertEqual(
             public_load.validate_summary(unavailable_summary),

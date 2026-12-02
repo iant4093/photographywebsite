@@ -306,8 +306,9 @@ def validate_summary(value: object) -> dict:
             expected_path = (
                 f"/public-previews/{item['albumId']}/v3/hover-{version}.json"
             )
+            # The site serves public media under /media; the legacy CDN used its root.
             if (
-                parsed_manifest.path != expected_path
+                parsed_manifest.path not in {expected_path, f"/media{expected_path}"}
                 or parsed_manifest.query
                 or parsed_manifest.fragment
             ):
