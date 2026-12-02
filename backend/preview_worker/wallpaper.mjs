@@ -1,3 +1,4 @@
+import exifr from 'exifr'
 import sharp from 'sharp'
 
 import { SUPPORTED_SOURCE_TYPES, mediaIdForKey, normalizeAlbumId } from './contract.mjs'
@@ -8,6 +9,11 @@ export const WALLPAPER_VERSION = 1
 export const WALLPAPER_WIDTHS = Object.freeze([2560, 3840, 5120])
 export const WALLPAPER_JPEG_OPTIONS = Object.freeze({ quality: 92, mozjpeg: true, progressive: true })
 export const WALLPAPER_RESIZE_KERNEL = 'lanczos3'
+// Revision 1 copies the camera settings (make, model, lens, exposure,
+// aperture, ISO and focal length) so wallpaper apps can caption a photo.
+export const WALLPAPER_EXIF_VERSION = 1
+const CAMERA_TEXT = /^[\x20-\x7e]{1,64}$/
+const CAMERA_TAGS = Object.freeze(['Make', 'Model', 'LensModel', 'ExposureTime', 'FNumber', 'ISO', 'FocalLength'])
 
 const SHA256_PATTERN = /^[0-9a-f]{64}$/
 
@@ -68,6 +74,7 @@ export function committedWallpaperKeys(metadata, candidates) {
 // valid finished state for sources narrower than the smallest wallpaper.
 export function isCompleteWallpaperState(metadata, candidates) {
     if (!metadata || Number(metadata.wallpaperVersion) !== WALLPAPER_VERSION) return false
+    if (Number(metadata.wallpaperExifVersion) !== WALLPAPER_EXIF_VERSION) return false
     if (typeof metadata.sourceSha256 !== 'string' || !SHA256_PATTERN.test(metadata.sourceSha256)) return false
     if (metadata.wallpaperSourceSha256 !== metadata.sourceSha256) return false
     const keys = metadata.wallpaperKeys
@@ -96,15 +103,67 @@ export function wallpaperState(outputs, candidates) {
     }
 }
 
-export function wallpaperPipeline(sourceBytes, width, limitInputPixels) {
-    return sharp(sourceBytes, { failOn: 'warning', limitInputPixels })
+function cameraText(value) {
+    if (typeof value !== 'string') return undefined
+    const text = value.replace(/\0+$/, '').trim()
+    return CAMERA_TEXT.test(text) ? text : undefined
+}
+
+function gcd(a, b) {
+    return b ? gcd(b, a % b) : a
+}
+
+// EXIF rationals are written as reduced "numerator/denominator" strings.
+function rational(value, denominator) {
+    const number = Number(Array.isArray(value) ? value[0] : value)
+    if (!Number.isFinite(number) || number <= 0 || number > 100_000) return undefined
+    const numerator = Math.round(number * denominator)
+    if (numerator < 1) return undefined
+    const divisor = gcd(numerator, denominator)
+    return `${numerator / divisor}/${denominator / divisor}`
+}
+
+// Only camera settings are copied: never serial numbers, owner or copyright
+// fields, GPS, software, capture time, XMP or maker notes.
+export async function cameraExif(sourceBytes) {
+    let tags
+    try {
+        tags = await exifr.parse(sourceBytes, {
+            pick: [...CAMERA_TAGS],
+            translateValues: false,
+            reviveValues: false,
+            mergeOutput: true,
+            silentErrors: true,
+        })
+    } catch {
+        return null
+    }
+    if (!tags || typeof tags !== 'object') return null
+    const iso = Number(Array.isArray(tags.ISO) ? tags.ISO[0] : tags.ISO)
+    const ifd0 = { Make: cameraText(tags.Make), Model: cameraText(tags.Model) }
+    const settings = {
+        LensModel: cameraText(tags.LensModel),
+        ExposureTime: rational(tags.ExposureTime, 10_000),
+        FNumber: rational(tags.FNumber, 100),
+        ISOSpeedRatings: Number.isSafeInteger(iso) && iso > 0 && iso <= 1_000_000 ? String(iso) : undefined,
+        FocalLength: rational(tags.FocalLength, 100),
+    }
+    const present = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined))
+    const exif = { IFD0: present(ifd0), IFD2: present(settings) }
+    if (!Object.keys(exif.IFD0).length) delete exif.IFD0
+    if (!Object.keys(exif.IFD2).length) delete exif.IFD2
+    return Object.keys(exif).length ? exif : null
+}
+
+export function wallpaperPipeline(sourceBytes, width, limitInputPixels, exif = null) {
+    const pipeline = sharp(sourceBytes, { failOn: 'warning', limitInputPixels })
         .rotate()
         .toColourspace('srgb')
         .resize({ width, withoutEnlargement: true, kernel: WALLPAPER_RESIZE_KERNEL })
-        // Embeds only an sRGB ICC profile. sharp strips EXIF (including the
-        // camera serial), XMP, IPTC and GPS unless metadata is kept explicitly.
+        // Embeds an sRGB ICC profile and, when present, only the camera-settings
+        // subset from cameraExif. Everything else in the source is dropped.
         .withIccProfile('srgb')
-        .jpeg(WALLPAPER_JPEG_OPTIONS)
+    return (exif ? pipeline.withExif(exif) : pipeline).jpeg(WALLPAPER_JPEG_OPTIONS)
 }
 
 // Returns {[width]: {bytes, width, height}} for every tier the source can fill.
@@ -118,9 +177,10 @@ export async function generateWallpaperOutputs(sourceBytes, {
     const metadata = await sharp(sourceBytes, { failOn: 'warning', limitInputPixels }).metadata()
     if (!SUPPORTED_SOURCE_TYPES.has(`image/${metadata.format}`)) throw new Error('Unsupported source image type')
     const outputs = {}
+    const exif = await cameraExif(sourceBytes)
     for (const width of wallpaperWidthsFor(orientedWidth(metadata))) {
         checkTime()
-        const bytes = await wallpaperPipeline(sourceBytes, width, limitInputPixels).toBuffer()
+        const bytes = await wallpaperPipeline(sourceBytes, width, limitInputPixels, exif).toBuffer()
         if (bytes.length < 1 || bytes.length > maxOutputBytes) {
             onSkippedTier(width)
             continue

@@ -22,6 +22,7 @@ from backfill_preview_v3 import decoded_item, dispatch_jobs, normalized_uuid, pl
 
 PREVIEW_VERSION = 3
 WALLPAPER_VERSION = 1
+WALLPAPER_EXIF_VERSION = 1
 MAX_PAGES = 1000
 # Mirrors photo_api_publisher.eligible_images.
 LEGACY_PREFIX = re.compile(r"albums/[a-z0-9](?:[a-z0-9._-]{0,198}[a-z0-9])?/")
@@ -83,7 +84,9 @@ def needs_wallpaper(row: dict[str, Any] | None) -> bool | None:
     source_hash = row.get("sourceSha256")
     if not isinstance(source_hash, str) or not SHA256.fullmatch(source_hash):
         return None
-    return row.get("wallpaperVersion") != WALLPAPER_VERSION or row.get("wallpaperSourceSha256") != source_hash
+    return (row.get("wallpaperVersion") != WALLPAPER_VERSION
+            or row.get("wallpaperSourceSha256") != source_hash
+            or row.get("wallpaperExifVersion") != WALLPAPER_EXIF_VERSION)
 
 
 def build_plan(albums: list[tuple[dict[str, Any], list[Any], list[dict[str, Any]]]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
@@ -157,7 +160,7 @@ def load_public_albums(tables: dict[str, str], profile: str | None, region: str 
         rows = [decoded_item(item) for item in query_all([
             "--table-name", tables["previews"], *key_arguments,
             "--projection-expression",
-            "mediaId,#status,previewVersion,sourceSha256,wallpaperVersion,wallpaperSourceSha256",
+            "mediaId,#status,previewVersion,sourceSha256,wallpaperVersion,wallpaperSourceSha256,wallpaperExifVersion",
             "--expression-attribute-names", '{"#status":"status"}',
         ], profile, region)]
         yield album, images, rows

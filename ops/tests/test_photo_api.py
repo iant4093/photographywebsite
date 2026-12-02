@@ -113,7 +113,7 @@ class PhotoApiTest(unittest.TestCase):
     def test_preview_rows_select_validated_tiers_and_photos_that_need_wallpapers(self):
         album_id = "bf4c8aae-c8d1-43ad-8b3d-a163fc06b4c8"
         source_hash = "b" * 64
-        names = ["complete", "stale", "small", "partial", "pending", "unrequested", "wrong-size", "no-row"]
+        names = ["complete", "stale", "small", "partial", "pending", "unrequested", "wrong-size", "no-row", "no-exif"]
         images = [[f"albums/{album_id}/{name}.jpg", False, 6960, 4640] for name in names]
         ids = {name: publisher.photo_id(f"albums/{album_id}/{name}.jpg") for name in names}
 
@@ -123,7 +123,7 @@ class PhotoApiTest(unittest.TestCase):
                 "mediaId": media_id, "status": "ready", "previewVersion": 3, "sourceSha256": source_hash,
                 "previewKeys": {w: f"albums/{album_id}/preview/v3/{media_id}-w{w}.webp" for w in publisher.PREVIEW_WIDTHS},
                 "dimensions": {w: {"width": int(w), "height": int(w) * 2 // 3} for w in publisher.PREVIEW_WIDTHS},
-                "wallpaperVersion": 1, "wallpaperSourceSha256": source_hash,
+                "wallpaperVersion": 1, "wallpaperSourceSha256": source_hash, "wallpaperExifVersion": 1,
                 "wallpaperKeys": {w: f"albums/{album_id}/wallpaper/v1/{media_id}-w{w}.jpg" for w in publisher.WALLPAPER_WIDTHS},
                 "wallpaperDimensions": {w: {"width": int(w), "height": int(w) * 2 // 3} for w in publisher.WALLPAPER_WIDTHS},
                 **overrides,
@@ -139,6 +139,8 @@ class PhotoApiTest(unittest.TestCase):
             row("small", wallpaperKeys={}, wallpaperDimensions={}), partial, row("pending", status="pending"),
             {key: value for key, value in row("unrequested").items() if not key.startswith("wallpaper")},
             wrong_size,
+            # Generated before wallpapers kept camera EXIF: still served, but regenerated.
+            {key: value for key, value in row("no-exif").items() if key != "wallpaperExifVersion"},
         ]
         serializer = TypeSerializer()
         ddb = Mock()
@@ -147,8 +149,10 @@ class PhotoApiTest(unittest.TestCase):
         webp = {f"webp/{w}" for w in publisher.PREVIEW_WIDTHS}
         self.assertEqual(set(descriptors[ids["complete"]]), set(publisher.TIERS))
         self.assertEqual(descriptors[ids["complete"]]["jpeg/5120"], [
-            f"albums/{album_id}/wallpaper/v1/{ids['complete']}-w5120.jpg", 3413, source_hash,
+            f"albums/{album_id}/wallpaper/v1/{ids['complete']}-w5120.jpg", 3413, source_hash, 1,
         ])
+        self.assertEqual(set(descriptors[ids["no-exif"]]), set(publisher.TIERS))
+        self.assertEqual(descriptors[ids["no-exif"]]["jpeg/5120"][-1], 0)
         self.assertEqual(set(descriptors[ids["stale"]]), webp)
         self.assertEqual(set(descriptors[ids["small"]]), webp)
         self.assertEqual(set(descriptors[ids["partial"]]), webp | {"jpeg/3840"})
@@ -156,7 +160,8 @@ class PhotoApiTest(unittest.TestCase):
         self.assertEqual(set(descriptors[ids["wrong-size"]]), set(publisher.TIERS) - {"jpeg/3840"})
         self.assertNotIn(ids["pending"], descriptors)
         self.assertNotIn(ids["no-row"], descriptors)
-        self.assertEqual(jobs, [f"albums/{album_id}/stale.jpg", f"albums/{album_id}/unrequested.jpg"])
+        self.assertEqual(jobs, [f"albums/{album_id}/stale.jpg", f"albums/{album_id}/unrequested.jpg",
+                                f"albums/{album_id}/no-exif.jpg"])
 
         ddb.query.side_effect = ClientError({"Error": {"Code": "ThrottlingException"}}, "Query")
         self.assertEqual(publisher.preview_descriptors(ddb, "previews", album_id, images), ({}, []))
@@ -316,7 +321,7 @@ class PhotoApiTest(unittest.TestCase):
             }
             if wallpapers:
                 row.update({
-                    "wallpaperVersion": 1, "wallpaperSourceSha256": source_hash,
+                    "wallpaperVersion": 1, "wallpaperSourceSha256": source_hash, "wallpaperExifVersion": 1,
                     "wallpaperKeys": {w: keys[f"jpeg/{w}"] for w in publisher.WALLPAPER_WIDTHS},
                     "wallpaperDimensions": {w: {"width": int(w), "height": int(w) * 3 // 4}
                                             for w in publisher.WALLPAPER_WIDTHS},
@@ -479,14 +484,14 @@ class WallpaperBackfillTest(unittest.TestCase):
         album_id = "bf4c8aae-c8d1-43ad-8b3d-a163fc06b4c8"
         source_hash = "b" * 64
         album = {"albumId": album_id, "visibility": "public", "legacyS3Prefix": "albums/approved/"}
-        images = [{"rawKey": f"albums/{album_id}/{name}.jpg"} for name in ("current", "stale", "missing", "pending", "norow")]
+        images = [{"rawKey": f"albums/{album_id}/{name}.jpg"} for name in ("current", "stale", "missing", "pending", "norow", "noexif")]
         images += [{"rawKey": "albums/approved/legacy.jpg"}, {"rawKey": "albums/unknown/private.jpg"},
                    {"rawKey": f"albums/{album_id}/current.jpg"}]
 
         def row(name, **overrides):
             return {"mediaId": self.backfill.photo_id(name), "status": "ready", "previewVersion": 3,
                     "sourceSha256": source_hash, "wallpaperVersion": 1, "wallpaperSourceSha256": source_hash,
-                    **overrides}
+                    "wallpaperExifVersion": 1, **overrides}
 
         rows = [
             row(f"albums/{album_id}/current.jpg"),
@@ -494,15 +499,17 @@ class WallpaperBackfillTest(unittest.TestCase):
             row(f"albums/{album_id}/missing.jpg", wallpaperVersion=None, wallpaperSourceSha256=None),
             row(f"albums/{album_id}/pending.jpg", status="pending"),
             row("albums/approved/legacy.jpg", wallpaperVersion=0),
+            row(f"albums/{album_id}/noexif.jpg", wallpaperExifVersion=None),
         ]
         private = {**album, "albumId": "00000000-0000-4000-8000-000000000000", "visibility": "private"}
         jobs, counts = self.backfill.build_plan([(album, images, rows), (private, images, rows)])
         self.assertEqual(jobs, [
             {"albumId": album_id, "previewVersion": 3, "rawKey": key}
-            for key in ("albums/approved/legacy.jpg", f"albums/{album_id}/missing.jpg", f"albums/{album_id}/stale.jpg")
+            for key in ("albums/approved/legacy.jpg", f"albums/{album_id}/missing.jpg",
+                        f"albums/{album_id}/noexif.jpg", f"albums/{album_id}/stale.jpg")
         ])
-        self.assertEqual(counts, {"publicAlbumCount": 1, "publicPhotoCount": 6, "wallpaperCurrentCount": 1,
-                                  "previewNotReadyCount": 2, "plannedJobCount": 3})
+        self.assertEqual(counts, {"publicAlbumCount": 1, "publicPhotoCount": 7, "wallpaperCurrentCount": 1,
+                                  "previewNotReadyCount": 2, "plannedJobCount": 4})
         # The publisher requests exactly the same photos.
         ddb = Mock()
         serializer = TypeSerializer()

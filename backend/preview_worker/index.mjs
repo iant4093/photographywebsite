@@ -60,6 +60,7 @@ import {
 } from './telemetry.mjs'
 import { isPreviousPreviewContract, readyPreviewDescriptor, validateReadyOrMarkPending } from './workflow.mjs'
 import {
+    WALLPAPER_EXIF_VERSION,
     WALLPAPER_VERSION,
     committedWallpaperKeys,
     generateWallpaperOutputs,
@@ -516,6 +517,7 @@ async function writeWallpaperObjects(candidates, outputs, sourceDigest, previous
                 Tagging: 'visibility=pending',
                 Metadata: {
                     'wallpaper-version': String(WALLPAPER_VERSION),
+                    'wallpaper-exif': String(WALLPAPER_EXIF_VERSION),
                     'wallpaper-width': String(output.width),
                     'source-sha256': sourceDigest,
                     generator: 'wallpaper-jpeg-v1',
@@ -619,13 +621,14 @@ async function upgradePreviousReadyMetadataPending(resolved, mediaId, jobId, pre
 function wallpaperValues(sourceDigest, wallpaper) {
     return {
         ':wallpaperVersion': WALLPAPER_VERSION,
+        ':wallpaperExifVersion': WALLPAPER_EXIF_VERSION,
         ':wallpaperKeys': wallpaper.keys,
         ':wallpaperDimensions': wallpaper.dimensions,
         ':wallpaperSourceSha256': sourceDigest,
     }
 }
 
-const WALLPAPER_SET = 'wallpaperVersion = :wallpaperVersion, wallpaperKeys = :wallpaperKeys, wallpaperDimensions = :wallpaperDimensions, wallpaperSourceSha256 = :wallpaperSourceSha256'
+const WALLPAPER_SET = 'wallpaperVersion = :wallpaperVersion, wallpaperExifVersion = :wallpaperExifVersion, wallpaperKeys = :wallpaperKeys, wallpaperDimensions = :wallpaperDimensions, wallpaperSourceSha256 = :wallpaperSourceSha256'
 
 async function commitPreviewMetadata(resolved, mediaId, jobId, sourceDigest, outputs, exploreMetadata, wallpaper = null) {
     const wallpaperSet = wallpaper ? `, ${WALLPAPER_SET}` : ''
