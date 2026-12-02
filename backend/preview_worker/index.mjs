@@ -58,7 +58,17 @@ import {
     previewStageFailure,
     safePreviewFailureTelemetry,
 } from './telemetry.mjs'
-import { isPreviousPreviewContract, validateReadyOrMarkPending } from './workflow.mjs'
+import { isPreviousPreviewContract, readyPreviewDescriptor, validateReadyOrMarkPending } from './workflow.mjs'
+import {
+    WALLPAPER_VERSION,
+    committedWallpaperKeys,
+    generateWallpaperOutputs,
+    isCompleteWallpaperState,
+    trackedWallpaperWidths,
+    wallpaperKeysFor,
+    wallpaperState,
+    wantsWallpapers,
+} from './wallpaper.mjs'
 import {
     HERO_CONTENT_TYPES,
     HERO_FORMATS,
@@ -86,6 +96,11 @@ const MAX_SOURCE_BYTES = parsePositiveLimit(process.env.MAX_PREVIEW_SOURCE_BYTES
 const MAX_OUTPUT_BYTES = parsePositiveLimit(process.env.MAX_PREVIEW_OUTPUT_BYTES, 20 * 1024 * 1024, 50 * 1024 * 1024)
 // Match the photo upload thumbnail limit. Hero processing has its own bounds.
 const MAX_PHOTO_SOURCE_PIXELS = 250_000_000
+// Wallpaper JPEGs are optional during a full preview job: with less time left
+// the v3 previews still commit and the Photo API publisher re-enqueues the
+// photo, which then takes the wallpaper-only path.
+const WALLPAPER_MIN_TIME_MS = 60_000
+const WALLPAPER_CACHE_CONTROL = 'public, max-age=86400'
 
 function requiredEnvironment(name) {
     const value = process.env[name]?.trim()
@@ -195,6 +210,15 @@ async function extractExploreMetadata(imageBytes, image) {
         exposureBuckets: exposureBuckets(image?.exif),
         ...temporalBuckets(capturedAt),
     }
+}
+
+function generateWallpapers(sourceBytes) {
+    return generateWallpaperOutputs(sourceBytes, {
+        limitInputPixels: MAX_PHOTO_SOURCE_PIXELS,
+        maxOutputBytes: MAX_OUTPUT_BYTES,
+        checkTime: checkWorkerTime,
+        onSkippedTier: (width) => console.log(JSON.stringify({ event: 'wallpaper_tier_skipped', width, reason: 'output_too_large' })),
+    })
 }
 
 async function processHeroJob(jobValue) {
@@ -472,7 +496,47 @@ async function setVisibilityTag(key, visibility) {
     }
 }
 
-async function recordPendingMetadata(resolved, jobId) {
+// Wallpapers are deterministic and may replace an object cut from an earlier
+// source at the same key, so they are overwritten rather than conditionally
+// created. Every write happens under the media lease, after the key was
+// registered in wallpaperPendingKeys, so lifecycle code can always find it.
+async function writeWallpaperObjects(candidates, outputs, sourceDigest, previouslyTracked) {
+    const bucket = requiredEnvironment('IMAGES_BUCKET')
+    const written = []
+    for (const [width, output] of Object.entries(outputs)) {
+        checkWorkerTime()
+        try {
+            await s3.send(new PutObjectCommand({
+                Bucket: bucket,
+                Key: candidates[width],
+                Body: output.bytes,
+                ContentType: 'image/jpeg',
+                CacheControl: WALLPAPER_CACHE_CONTROL,
+                ServerSideEncryption: 'AES256',
+                Tagging: 'visibility=pending',
+                Metadata: {
+                    'wallpaper-version': String(WALLPAPER_VERSION),
+                    'wallpaper-width': String(output.width),
+                    'source-sha256': sourceDigest,
+                    generator: 'wallpaper-jpeg-v1',
+                },
+            }))
+        } catch (error) {
+            throw previewStageFailure('preview_object_write_failed', classifyPreviewObjectFailure(error, 'put'))
+        }
+        written.push(candidates[width])
+    }
+    // A tracked tier the current source no longer fills belongs to an older
+    // source. Remove it so tracked state and stored objects stay identical.
+    for (const width of previouslyTracked) {
+        if (outputs[width]) continue
+        checkWorkerTime()
+        await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: candidates[width] }))
+    }
+    return written
+}
+
+async function recordPendingMetadata(resolved, jobId, wallpaperPendingKeys = null) {
     const now = new Date().toISOString()
     const mediaId = mediaIdForKey(resolved.job.rawKey)
     await documentClient.send(new PutCommand({
@@ -485,6 +549,7 @@ async function recordPendingMetadata(resolved, jobId) {
             status: 'pending',
             jobId,
             updatedAt: now,
+            ...(wallpaperPendingKeys ? { wallpaperPendingKeys } : {}),
         },
         ConditionExpression: 'attribute_not_exists(albumId) OR (#status = :pending AND #jobId = :jobId AND #previewVersion = :version AND #previewKeys = :keys)',
         ExpressionAttributeNames: {
@@ -551,11 +616,24 @@ async function upgradePreviousReadyMetadataPending(resolved, mediaId, jobId, pre
     }))
 }
 
-async function commitPreviewMetadata(resolved, mediaId, jobId, sourceDigest, outputs, exploreMetadata) {
+function wallpaperValues(sourceDigest, wallpaper) {
+    return {
+        ':wallpaperVersion': WALLPAPER_VERSION,
+        ':wallpaperKeys': wallpaper.keys,
+        ':wallpaperDimensions': wallpaper.dimensions,
+        ':wallpaperSourceSha256': sourceDigest,
+    }
+}
+
+const WALLPAPER_SET = 'wallpaperVersion = :wallpaperVersion, wallpaperKeys = :wallpaperKeys, wallpaperDimensions = :wallpaperDimensions, wallpaperSourceSha256 = :wallpaperSourceSha256'
+
+async function commitPreviewMetadata(resolved, mediaId, jobId, sourceDigest, outputs, exploreMetadata, wallpaper = null) {
+    const wallpaperSet = wallpaper ? `, ${WALLPAPER_SET}` : ''
+    const wallpaperRemove = wallpaper ? ', wallpaperPendingKeys' : ''
     await documentClient.send(new UpdateCommand({
         TableName: requiredEnvironment('PREVIEW_METADATA_TABLE'),
         Key: { albumId: resolved.job.albumId, mediaId },
-        UpdateExpression: 'SET #status = :ready, sourceSha256 = :sourceSha256, dimensions = :dimensions, completedAt = :completedAt, exploreVersion = :exploreVersion, palette = :palette, colorFamilies = :colorFamilies, lens = :lens, lensKey = :lensKey, exposureBuckets = :exposureBuckets, temporalVersion = :temporalVersion, timeOfDayBucket = :timeOfDayBucket, seasonBucket = :seasonBucket REMOVE #jobId',
+        UpdateExpression: `SET #status = :ready, sourceSha256 = :sourceSha256, dimensions = :dimensions, completedAt = :completedAt, exploreVersion = :exploreVersion, palette = :palette, colorFamilies = :colorFamilies, lens = :lens, lensKey = :lensKey, exposureBuckets = :exposureBuckets, temporalVersion = :temporalVersion, timeOfDayBucket = :timeOfDayBucket, seasonBucket = :seasonBucket${wallpaperSet} REMOVE #jobId${wallpaperRemove}`,
         ConditionExpression: '#status = :pending AND #jobId = :jobId AND #previewVersion = :version AND #previewKeys = :keys',
         ExpressionAttributeNames: {
             '#status': 'status',
@@ -584,6 +662,48 @@ async function commitPreviewMetadata(resolved, mediaId, jobId, sourceDigest, out
             ':temporalVersion': exploreMetadata.temporalVersion,
             ':timeOfDayBucket': exploreMetadata.timeOfDayBucket,
             ':seasonBucket': exploreMetadata.seasonBucket,
+            ...(wallpaper ? wallpaperValues(sourceDigest, wallpaper) : {}),
+        },
+    }))
+}
+
+// The wallpaper-only path never changes the v3 preview. Both of its writes are
+// conditional on the same ready preview and source digest, so a concurrent
+// regeneration or deletion makes them fail instead of attaching stale output.
+const READY_SOURCE_CONDITION = '#status = :ready AND #previewVersion = :version AND #previewKeys = :keys AND sourceSha256 = :sourceSha256'
+
+async function registerWallpaperPending(resolved, mediaId, sourceDigest, candidates) {
+    await documentClient.send(new UpdateCommand({
+        TableName: requiredEnvironment('PREVIEW_METADATA_TABLE'),
+        Key: { albumId: resolved.job.albumId, mediaId },
+        UpdateExpression: 'SET wallpaperPendingKeys = :pendingKeys, updatedAt = :updatedAt',
+        ConditionExpression: READY_SOURCE_CONDITION,
+        ExpressionAttributeNames: { '#status': 'status', '#previewVersion': 'previewVersion', '#previewKeys': 'previewKeys' },
+        ExpressionAttributeValues: {
+            ':ready': 'ready',
+            ':version': PREVIEW_VERSION,
+            ':keys': resolved.previewKeys,
+            ':sourceSha256': sourceDigest,
+            ':pendingKeys': candidates,
+            ':updatedAt': new Date().toISOString(),
+        },
+    }))
+}
+
+async function commitWallpaperMetadata(resolved, mediaId, sourceDigest, wallpaper) {
+    await documentClient.send(new UpdateCommand({
+        TableName: requiredEnvironment('PREVIEW_METADATA_TABLE'),
+        Key: { albumId: resolved.job.albumId, mediaId },
+        UpdateExpression: `SET ${WALLPAPER_SET}, updatedAt = :updatedAt REMOVE wallpaperPendingKeys`,
+        ConditionExpression: READY_SOURCE_CONDITION,
+        ExpressionAttributeNames: { '#status': 'status', '#previewVersion': 'previewVersion', '#previewKeys': 'previewKeys' },
+        ExpressionAttributeValues: {
+            ':ready': 'ready',
+            ':version': PREVIEW_VERSION,
+            ':keys': resolved.previewKeys,
+            ':sourceSha256': sourceDigest,
+            ':updatedAt': new Date().toISOString(),
+            ...wallpaperValues(sourceDigest, wallpaper),
         },
     }))
 }
@@ -623,16 +743,78 @@ async function ensureExploreMetadata(resolved, metadata) {
     return { ...metadata, ...exploreMetadata }
 }
 
-async function tagUntilVisibilityStable(job, previewKeys) {
+function previewKeyList(previewKeys) {
+    return PREVIEW_WIDTHS.map((width) => previewKeys[String(width)])
+}
+
+async function tagUntilVisibilityStable(job, keys) {
     for (let attempt = 0; attempt < 5; attempt += 1) {
         const resolved = resolveManifestImage(await albumById(job.albumId), job)
-        for (const width of PREVIEW_WIDTHS) {
-            await setVisibilityTag(previewKeys[String(width)], resolved.visibility)
+        for (const key of keys) {
+            await setVisibilityTag(key, resolved.visibility)
         }
         const verified = resolveManifestImage(await albumById(job.albumId), job)
         if (verified.visibility === resolved.visibility) return verified
     }
     throw new Error('Album visibility did not stabilize')
+}
+
+// Wallpaper-only path for a photo whose v3 preview is already ready. The
+// wallpapers must be cut from exactly the source the ready preview records.
+async function completeWallpapers(job, mediaId) {
+    const candidates = wallpaperKeysFor(job.albumId, job.rawKey)
+    let resolved
+    let current
+    let previouslyTracked = new Set()
+    const registered = await withMediaLease(documentClient, requiredEnvironment('ALBUMS_TABLE'), job.albumId, async () => {
+        resolved = resolveManifestImage(await albumById(job.albumId), job)
+        current = await atPreviewStage('metadata_read_failed', async () => previewMetadata(job.albumId, mediaId))
+        if (!wantsWallpapers(resolved) || isCompleteWallpaperState(current, candidates)) return false
+        if (!readyPreviewDescriptor(current, resolved.previewKeys)) throw previewStageFailure('existing_preview_invalid')
+        previouslyTracked = trackedWallpaperWidths(current, candidates)
+        await atPreviewStage(
+            'metadata_pending_failed',
+            async () => registerWallpaperPending(resolved, mediaId, current.sourceSha256, candidates),
+        )
+        return true
+    })
+    if (!registered) return { status: 'already-complete' }
+
+    const { bytes: sourceBytes, head } = await atPreviewStage(
+        'source_read_failed',
+        async () => readObjectBounded(job.rawKey, MAX_SOURCE_BYTES),
+    )
+    if (head.ContentType && !SUPPORTED_SOURCE_TYPES.has(head.ContentType.toLowerCase())) {
+        throw previewStageFailure('source_type_invalid')
+    }
+    const sourceDigest = createHash('sha256').update(sourceBytes).digest('hex')
+    // A source replaced in place also conflicts with the immutable v3 preview
+    // objects, so it is surfaced (retry, then dead-letter) rather than hidden.
+    if (sourceDigest !== current.sourceSha256) throw previewStageFailure('existing_preview_invalid')
+    checkWorkerTime()
+    const outputs = await atPreviewStage('source_transform_failed', async () => generateWallpapers(sourceBytes))
+    return withMediaLease(documentClient, requiredEnvironment('ALBUMS_TABLE'), job.albumId, async () => {
+        resolved = resolveManifestImage(await albumById(job.albumId), job)
+        const currentHead = await s3.send(new HeadObjectCommand({ Bucket: requiredEnvironment('IMAGES_BUCKET'), Key: job.rawKey }))
+        if (currentHead.ETag !== head.ETag || currentHead.VersionId !== head.VersionId) {
+            throw previewStageFailure('source_read_failed')
+        }
+        // The album stopped being public while encoding. Nothing is written;
+        // the registered keys stay tracked, so lifecycle code still covers any
+        // object an earlier attempt left behind.
+        if (!wantsWallpapers(resolved)) return { status: 'already-complete' }
+        const written = await atPreviewStage(
+            'preview_object_write_failed',
+            async () => writeWallpaperObjects(candidates, outputs, sourceDigest, previouslyTracked),
+        )
+        resolved = await atPreviewStage('visibility_tag_failed', async () => tagUntilVisibilityStable(job, written))
+        await atPreviewStage(
+            'metadata_commit_failed',
+            async () => commitWallpaperMetadata(resolved, mediaId, sourceDigest, wallpaperState(outputs, candidates)),
+        )
+        await atPreviewStage('visibility_tag_failed', async () => tagUntilVisibilityStable(job, written))
+        return { status: 'wallpapers-completed' }
+    })
 }
 
 async function processJob(jobValue) {
@@ -642,6 +824,7 @@ async function processJob(jobValue) {
         async () => resolveManifestImage(await albumById(job.albumId), job),
     )
     const mediaId = mediaIdForKey(job.rawKey)
+    const wallpaperCandidates = wallpaperKeysFor(job.albumId, job.rawKey)
     const existingMetadata = await atPreviewStage(
         'metadata_read_failed',
         async () => previewMetadata(job.albumId, mediaId),
@@ -684,7 +867,10 @@ async function processJob(jobValue) {
                 )
                 resolved = await atPreviewStage(
                     'visibility_tag_failed',
-                    async () => tagUntilVisibilityStable(job, resolved.previewKeys),
+                    async () => tagUntilVisibilityStable(job, [
+                        ...previewKeyList(resolved.previewKeys),
+                        ...committedWallpaperKeys(existingMetadata, wallpaperCandidates),
+                    ]),
                 )
                 await atPreviewStage(
                     'metadata_commit_failed',
@@ -700,12 +886,24 @@ async function processJob(jobValue) {
                 return { status: 'already-complete' }
             }
         })
-        if (ready) return ready
+        if (ready) {
+            if (!wantsWallpapers(resolved) || isCompleteWallpaperState(existingMetadata, wallpaperCandidates)) return ready
+            return completeWallpapers(job, mediaId)
+        }
     }
 
+    let previouslyTrackedWallpapers = new Set()
+    let previouslyCommittedWallpapers = []
     await withMediaLease(documentClient, requiredEnvironment('ALBUMS_TABLE'), job.albumId, async () => {
         resolved = resolveManifestImage(await albumById(job.albumId), job)
-        await atPreviewStage('metadata_pending_failed', async () => recordPendingMetadata(resolved, jobId))
+        // The pending row replaces any earlier one. Register the deterministic
+        // wallpaper keys first whenever this job may write them, or an earlier
+        // row tracked them, so retag/delete paths never lose an object.
+        const current = await atPreviewStage('metadata_read_failed', async () => previewMetadata(job.albumId, mediaId))
+        previouslyTrackedWallpapers = trackedWallpaperWidths(current, wallpaperCandidates)
+        previouslyCommittedWallpapers = committedWallpaperKeys(current, wallpaperCandidates)
+        const pendingWallpapers = wantsWallpapers(resolved) || previouslyTrackedWallpapers.size ? wallpaperCandidates : null
+        await atPreviewStage('metadata_pending_failed', async () => recordPendingMetadata(resolved, jobId, pendingWallpapers))
     })
     const { bytes: sourceBytes, head } = await atPreviewStage(
         'source_read_failed',
@@ -721,6 +919,9 @@ async function processJob(jobValue) {
         'source_transform_failed',
         async () => extractExploreMetadata(sourceBytes, resolved.image),
     )
+    const wallpaperOutputs = wantsWallpapers(resolved) && hasWorkerTime(WALLPAPER_MIN_TIME_MS)
+        ? await atPreviewStage('source_transform_failed', async () => generateWallpapers(sourceBytes))
+        : null
     return withMediaLease(documentClient, requiredEnvironment('ALBUMS_TABLE'), job.albumId, async () => {
         resolved = resolveManifestImage(await albumById(job.albumId), job)
         // Decoding is expensive and does not need the lease. Every persistent
@@ -735,13 +936,25 @@ async function processJob(jobValue) {
                 resolved.previewKeys[String(width)], outputs[String(width)], sourceDigest,
             ))
         }
+        // Without new wallpapers, earlier committed ones still exist and follow
+        // the album's visibility like the previews do.
+        let wallpaperKeysWritten = previouslyCommittedWallpapers
+        let wallpaper = null
+        if (wallpaperOutputs && wantsWallpapers(resolved)) {
+            wallpaperKeysWritten = await atPreviewStage(
+                'preview_object_write_failed',
+                async () => writeWallpaperObjects(wallpaperCandidates, wallpaperOutputs, sourceDigest, previouslyTrackedWallpapers),
+            )
+            wallpaper = wallpaperState(wallpaperOutputs, wallpaperCandidates)
+        }
+        const taggedKeys = [...previewKeyList(resolved.previewKeys), ...wallpaperKeysWritten]
         // Preview metadata is registered as pending before object creation, so a
         // visibility mutation can discover these deterministic keys. Re-read after
         // each tag pass until album visibility is stable; update_album performs a
         // second preview-only tag pass after its album write for convergence.
         resolved = await atPreviewStage(
             'visibility_tag_failed',
-            async () => tagUntilVisibilityStable(job, resolved.previewKeys),
+            async () => tagUntilVisibilityStable(job, taggedKeys),
         )
         await atPreviewStage(
             'metadata_commit_failed',
@@ -752,11 +965,12 @@ async function processJob(jobValue) {
                 sourceDigest,
                 outputs,
                 exploreMetadata,
+                wallpaper,
             ),
         )
         resolved = await atPreviewStage(
             'visibility_tag_failed',
-            async () => tagUntilVisibilityStable(job, resolved.previewKeys),
+            async () => tagUntilVisibilityStable(job, taggedKeys),
         )
         await atPreviewStage(
             'metadata_commit_failed',

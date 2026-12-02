@@ -31,11 +31,21 @@ Parameters:
   PublisherCodeKey:
     Type: String
     Default: ''
+  PreviewQueueName:
+    Type: String
+    Default: ian-photography-preview-prod
+    Description: Main stack preview queue in ImagesRegion. The publisher requests missing wallpapers there. Empty disables requests.
+  AlarmEmail:
+    Type: String
+    Default: ''
+    Description: Optional address that receives the download-spike alarm. SNS asks it to confirm the subscription.
 
 Conditions:
   TrafficLive: !Equals [!Ref Traffic, live]
   HasPublisher: !Not [!Equals [!Ref PublisherCodeKey, '']]
   RunPublisher: !And [!Condition HasPublisher, !Condition TrafficLive]
+  HasPreviewQueue: !Not [!Equals [!Ref PreviewQueueName, '']]
+  HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, '']]
 
 Resources:
   CatalogBucket:
@@ -219,6 +229,16 @@ Resources:
             DNSName: !GetAtt Distribution.DomainName
             HostedZoneId: Z2FDTNDATAQYW2
 
+  AlarmTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlarmEmail
+    Properties:
+      # CloudWatch cannot publish to a topic encrypted with the AWS-managed SNS key.
+      DisplayName: Photo API alarms
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlarmEmail
+
   BandwidthAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -237,6 +257,7 @@ Resources:
       Threshold: 5000000000
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
+      AlarmActions: !If [HasAlarmEmail, [!Ref AlarmTopic], !Ref AWS::NoValue]
 
   PublisherLogGroup:
     Type: AWS::Logs::LogGroup
@@ -293,6 +314,13 @@ Resources:
               - Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt PublisherLogGroup.Arn
+              - !If
+                - HasPreviewQueue
+                # The preview queue uses SQS-managed encryption, so sending needs no KMS grant.
+                - Effect: Allow
+                  Action: sqs:SendMessage
+                  Resource: !Sub 'arn:${AWS::Partition}:sqs:${ImagesRegion}:${AWS::AccountId}:${PreviewQueueName}'
+                - !Ref AWS::NoValue
 
   Publisher:
     Type: AWS::Lambda::Function
@@ -319,12 +347,17 @@ Resources:
           IMAGES_REGION: !Ref ImagesRegion
           PHOTO_API_DOMAIN: !Ref Domain
           SELECTOR_NAME: !Select [1, !Split ['/', !Ref SelectorArn]]
+          PREVIEW_QUEUE_URL: !If
+            - HasPreviewQueue
+            - !Sub 'https://sqs.${ImagesRegion}.${AWS::URLSuffix}/${AWS::AccountId}/${PreviewQueueName}'
+            - ''
 
   RefreshCatalog:
     Type: AWS::Events::Rule
     Condition: HasPublisher
     Properties:
-      ScheduleExpression: rate(15 minutes)
+      # Album changes appear within an hour. Visibility is enforced by S3 tags on every image request.
+      ScheduleExpression: rate(1 hour)
       State: !If [RunPublisher, ENABLED, DISABLED]
       Targets:
         - Id: Publisher

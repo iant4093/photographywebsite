@@ -86,7 +86,7 @@ The frontend is a React single-page app served through CloudFront. The API is a 
 
 - Cognito sign-in with optional TOTP two-factor authentication and a dashboard of owned galleries
 - Unlisted share links; invalid or revoked links return the same response as a missing album
-- Full-resolution downloads through CloudFront signed cookies or short-lived presigned URLs, and full-album ZIP downloads
+- Full-resolution and full-album ZIP downloads through short-lived, single-object CloudFront signed URLs on the site origin (rate limited by WAF), with presigned S3 URLs as a fallback
 - Before-and-after comparison against the original file
 
 **Admin**

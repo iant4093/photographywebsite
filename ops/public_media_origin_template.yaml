@@ -34,7 +34,6 @@ Resources:
             Action: s3:GetObject
             Resource:
               - !Sub 'arn:${AWS::Partition}:s3:${AWS::Region}:${AWS::AccountId}:accesspoint/ian-photography-public-media-${Stage}/object/albums/*'
-              - !Sub 'arn:${AWS::Partition}:s3:${AWS::Region}:${AWS::AccountId}:accesspoint/ian-photography-public-media-${Stage}/object/fotomoto/*'
               - !Sub 'arn:${AWS::Partition}:s3:${AWS::Region}:${AWS::AccountId}:accesspoint/ian-photography-public-media-${Stage}/object/main-image/*'
               - !Sub 'arn:${AWS::Partition}:s3:${AWS::Region}:${AWS::AccountId}:accesspoint/ian-photography-public-media-${Stage}/object/site/hero/*'
             Condition:

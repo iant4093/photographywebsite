@@ -316,6 +316,8 @@ class ReleaseIntentTests(unittest.TestCase):
                 expected_paths += ["MemorySize", "Architectures"]
             if rule["logicalId"] == "GetPublicAlbumsFunction":
                 expected_paths.append("Architectures")
+            if rule["logicalId"] == "PreviewWorkerFunction":
+                expected_paths.append("Runtime")
             self.assertEqual(rule["propertyPaths"], expected_paths)
             self.assertFalse(rule["allowNoDetails"])
 

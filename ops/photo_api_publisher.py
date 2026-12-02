@@ -28,17 +28,34 @@ MAX_ALBUMS = 250
 MAX_PHOTOS = 10_000
 MAX_PAGES = 20
 LIST_PAGE_SIZE = 200
-CATALOG_FORMAT_VERSION = "preview-v3"
+CATALOG_FORMAT_VERSION = "derivatives-v1"
 PREVIEW_VERSION = 3
 PREVIEW_WIDTHS = ("640", "960", "1440", "1920")
-HEARTBEAT_SECONDS = 3600
-EXPIRY_SECONDS = 3 * 3600
-ROTATION_SECONDS = 14 * 86400
+WALLPAPER_VERSION = 1
+WALLPAPER_WIDTHS = ("2560", "3840", "5120")
+# The selector's TIERS list uses this order. The first tier is the default and supplies the base counts.
+TIERS = ("jpeg/3840", "jpeg/2560", "jpeg/5120", "webp/640", "webp/960", "webp/1440", "webp/1920")
+# Hourly runs always republish, so a selector survives two missed runs before it closes.
+HEARTBEAT_SECONDS = 50 * 60
+EXPIRY_SECONDS = 4 * 3600
+# Must stay below the 30-day catalog lifecycle expiry with margin; each
+# rotation rewrites every catalog object, so a longer window means fewer PUTs.
+ROTATION_SECONDS = 25 * 86400
+ALBUM_KEY_CHARS = 8
+VERSION_CHARS = 10
+WALLPAPER_REQUEST_SECONDS = 6 * 3600
+MAX_WALLPAPER_REQUESTS = 600
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 ALBUM_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 LEGACY_PREFIX = re.compile(r"albums/[a-z0-9](?:[a-z0-9._-]{0,198}[a-z0-9])?/")
 IMAGE_TYPE = re.compile(r"\.(?:jpe?g|png|webp)$", re.IGNORECASE)
 UNSAFE_SEGMENT = re.compile(r"[\\\x00-\x1f\x7f]")
+SHA256 = re.compile(r"[a-f0-9]{64}")
+# Mirrors the selector's IMAGE_KEY. Original files never match, so they can never be signed.
+DERIVATIVE_KEY = re.compile(
+    r"albums/[a-z0-9](?:[a-z0-9._-]{0,198}[a-z0-9])?/(?:preview/v3/[a-f0-9]{24}-w(?:640|960|1440|1920)\.webp"
+    r"|wallpaper/v1/[a-f0-9]{24}-w(?:2560|3840|5120)\.jpg)"
+)
 MISSING = {"403", "404", "AccessDenied", "NoSuchKey", "NotFound"}
 CLIENT_CONFIG = Config(connect_timeout=3, read_timeout=12, max_pool_connections=32,
                        retries={"mode": "standard", "total_max_attempts": 3})
@@ -51,6 +68,11 @@ def encoded(data):
 
 def digest(data):
     return base64.urlsafe_b64encode(hashlib.sha256(encoded(data)).digest()[:12]).decode()
+
+
+def version_id(data):
+    # Catalog versions are embedded once per album in the size-limited selector.
+    return digest(data)[:VERSION_CHARS]
 
 
 def deserialize(row):
@@ -102,44 +124,66 @@ def eligible_images(album, images):
     return [result[key] for key in sorted(result)]
 
 
+def integer(value):
+    return value if isinstance(value, (int, Decimal)) and not isinstance(value, bool) else None
+
+
+def tier_descriptors(album_id, media_id, row, source_hash):
+    """Return validated derivative descriptors from a ready preview metadata row."""
+    tiers = [("webp", width, f"albums/{album_id}/preview/v{PREVIEW_VERSION}/{media_id}-w{width}.webp",
+              row.get("previewKeys"), row.get("dimensions")) for width in PREVIEW_WIDTHS]
+    if (integer(row.get("wallpaperVersion")) == WALLPAPER_VERSION and
+            row.get("wallpaperSourceSha256") == source_hash):
+        tiers += [("jpeg", width, f"albums/{album_id}/wallpaper/v{WALLPAPER_VERSION}/{media_id}-w{width}.jpg",
+                   row.get("wallpaperKeys"), row.get("wallpaperDimensions")) for width in WALLPAPER_WIDTHS]
+    result = {}
+    for kind, width, expected, keys, sizes in tiers:
+        if not isinstance(keys, dict) or not isinstance(sizes, dict) or keys.get(width) != expected:
+            continue
+        size = sizes.get(width)
+        if not isinstance(size, dict) or dimensions(size, "width") != int(width):
+            continue
+        height = dimensions(size, "height")
+        if height:
+            result[f"{kind}/{width}"] = [expected, height, source_hash]
+    return result
+
+
 def preview_descriptors(ddb, table, album_id, images):
+    """Return derivative descriptors by media ID and the raw keys that still need wallpapers."""
     if not images:
-        return {}
+        return {}, []
     try:
         rows = {
             row["mediaId"]: row for row in query_items(
                 ddb, TableName=table, KeyConditionExpression="albumId = :album",
                 ExpressionAttributeValues={":album": {"S": album_id}},
-                ProjectionExpression="mediaId,#status,previewVersion,previewKeys,dimensions,sourceSha256",
+                ProjectionExpression=("mediaId,#status,previewVersion,previewKeys,dimensions,sourceSha256,"
+                                      "wallpaperVersion,wallpaperKeys,wallpaperDimensions,wallpaperSourceSha256"),
                 ExpressionAttributeNames={"#status": "status"},
             )
         }
     except (BotoCoreError, ClientError, RuntimeError) as error:
         logger.warning("photo_api_preview_metadata_unavailable error_type=%s", type(error).__name__)
-        return {}
+        return {}, []
 
     descriptors = {}
+    wallpaper_jobs = []
     for key, *_ in images:
         media_id = photo_id(key)
         row = rows.get(media_id)
         if not row or row.get("status") != "ready" or row.get("previewVersion") != PREVIEW_VERSION:
             continue
-        preview_keys = row.get("previewKeys")
-        sizes = row.get("dimensions")
         source_hash = row.get("sourceSha256")
-        if (not isinstance(preview_keys, dict) or not isinstance(sizes, dict) or
-                not isinstance(source_hash, str) or not re.fullmatch(r"[a-f0-9]{64}", source_hash)):
+        if not isinstance(source_hash, str) or not SHA256.fullmatch(source_hash):
             continue
-        for width in PREVIEW_WIDTHS:
-            expected = f"albums/{album_id}/preview/v{PREVIEW_VERSION}/{media_id}-w{width}.webp"
-            size = sizes.get(width)
-            if (preview_keys.get(width) != expected or not isinstance(size, dict) or
-                    dimensions(size, "width") != int(width)):
-                continue
-            height = dimensions(size, "height")
-            if height:
-                descriptors.setdefault(media_id, {})[width] = [expected, height, source_hash]
-    return descriptors
+        if (integer(row.get("wallpaperVersion")) != WALLPAPER_VERSION or
+                row.get("wallpaperSourceSha256") != source_hash):
+            wallpaper_jobs.append(key)
+        tiers = tier_descriptors(album_id, media_id, row, source_hash)
+        if tiers:
+            descriptors[media_id] = tiers
+    return descriptors, wallpaper_jobs
 
 
 def load_album(ddb, albums, media, previews, album_id):
@@ -153,7 +197,8 @@ def load_album(ddb, albums, media, previews, album_id):
         images = query_items(ddb, TableName=media, KeyConditionExpression="albumId = :album",
                              ExpressionAttributeValues={":album": {"S": album_id}}, ConsistentRead=True)
     eligible = eligible_images(album, images)
-    return slug, eligible, preview_descriptors(ddb, previews, album_id, eligible)
+    descriptors, wallpaper_jobs = preview_descriptors(ddb, previews, album_id, eligible)
+    return slug, eligible, descriptors, [(album_id, key) for key in wallpaper_jobs]
 
 
 def read_private(s3, bucket, key):
@@ -182,6 +227,8 @@ def photo_id(key):
 
 
 def image_url(domain, secret, key):
+    if not DERIVATIVE_KEY.fullmatch(key):
+        raise ValueError("Only versioned public derivatives can be signed")
     key_token = base64.urlsafe_b64encode(key.encode()).rstrip(b"=")
     signature = hmac.new(secret, key_token, hashlib.sha256).hexdigest()
     return f"https://{domain}/v1/images/{signature}/{key_token.decode()}"
@@ -196,39 +243,32 @@ def head_image(s3, bucket, key):
         raise
 
 
-def build_photo(s3, bucket, domain, secret, slug, image):
-    key, featured, width, height = image
-    metadata = head_image(s3, bucket, key)
-    if metadata.get("ContentType", "").split(";", 1)[0] not in {"image/jpeg", "image/png", "image/webp"}:
-        return None
-    if metadata.get("ContentLength", 0) <= 0:
-        return None
+def base_photo(slug, image):
+    key, featured, *_ = image
     return {
         "id": photo_id(key),
         "albumSlug": slug,
         "albumUrl": "https://iantruongphotography.com/album/" + quote(slug),
-        "imageUrl": image_url(domain, secret, key),
-        "width": width,
-        "height": height,
-        "bytes": metadata["ContentLength"],
         "featured": featured,
         "fallbackUsed": False,
     }
 
 
-def build_preview(s3, bucket, domain, secret, photo, width, descriptor):
+def build_derivative(s3, bucket, domain, secret, photo, tier, descriptor):
+    """HEAD one derivative and return (catalog photo or None, whether the album should be retried)."""
     key, height, source_hash = descriptor
+    kind, width = tier.split("/")
     try:
         metadata = head_image(s3, bucket, key)
     except (BotoCoreError, ClientError) as error:
-        logger.warning("photo_api_preview_object_unavailable error_type=%s", type(error).__name__)
+        logger.warning("photo_api_derivative_object_unavailable error_type=%s", type(error).__name__)
         return None, True
     length = metadata.get("ContentLength", 0)
-    if (metadata.get("ContentType") != "image/webp" or length <= 0 or
-            metadata.get("Metadata", {}).get("source-sha256") != source_hash):
+    user_metadata = metadata.get("Metadata", {})
+    if (metadata.get("ContentType", "").split(";", 1)[0] != f"image/{kind}" or length <= 0 or
+            user_metadata.get("source-sha256") != source_hash or
+            (kind == "jpeg" and user_metadata.get("wallpaper-version") != str(WALLPAPER_VERSION))):
         return None, True
-    if length >= photo["bytes"]:
-        return None, False
     return {**photo, "imageUrl": image_url(domain, secret, key),
             "width": int(width), "height": height, "bytes": length}, False
 
@@ -271,22 +311,31 @@ def pool_counts(photos):
     return [len(photos), sum(photo["featured"] for photo in photos)]
 
 
-def pool_info(version, photos, previews):
-    originals = pool_counts(photos)
-    tiers = []
-    for width in PREVIEW_WIDTHS:
-        counts = pool_counts(previews[width])
-        # Each tier is empty, shares the original counts, or has its own all:featured counts.
-        if not counts[0]:
-            tiers.append("")
-        elif counts == originals:
-            tiers.append("*")
+def pool_entry(version, tiers):
+    """Encode a pool as "version,all,featured[,tier tokens]" relative to the default tier's counts."""
+    base = pool_counts(tiers[TIERS[0]])
+    tokens = []
+    for tier in TIERS[1:]:
+        counts = pool_counts(tiers[tier])
+        if counts == base:
+            tokens.append("")
         else:
-            tiers.append(f"{counts[0]}:{counts[1]}")
-    info = [version, *originals]
-    if any(tiers):
-        info.append(",".join(tiers))
-    return info
+            tokens.append(f"{counts[0]}:{counts[1]}" if counts[1] else str(counts[0]))
+    while tokens and not tokens[-1]:
+        tokens.pop()
+    return ",".join([version, *map(str, base), *tokens])
+
+
+def album_key(slug):
+    return hashlib.sha256(slug.encode()).hexdigest()[:ALBUM_KEY_CHARS]
+
+
+def album_pools(published):
+    """Join album pools under short slug hashes. The selector hashes the requested slug the same way."""
+    keys = {slug: album_key(slug) for slug in published}
+    if len(set(keys.values())) != len(keys):
+        raise RuntimeError("Public catalog has colliding album keys")
+    return " ".join(keys[slug] + published[slug] for slug in sorted(published))
 
 
 def compact_selector(source):
@@ -335,6 +384,34 @@ def write_catalog(s3, bucket, pool, version, objects):
     list(pool.map(write_object, (item for item in objects if item[0] not in existing)))
 
 
+def request_wallpapers(sqs, queue_url, candidates, requested, now):
+    """Ask the preview worker for missing wallpapers, at most once per photo every six hours."""
+    recent = {
+        media_id: at for media_id, at in requested.items()
+        if isinstance(at, int) and now - WALLPAPER_REQUEST_SECONDS < at <= now
+    }
+    due = [job for job in sorted(set(candidates)) if photo_id(job[1]) not in recent][:MAX_WALLPAPER_REQUESTS]
+    sent = 0
+    for offset in range(0, len(due), 10):
+        batch = due[offset:offset + 10]
+        try:
+            response = sqs.send_message_batch(QueueUrl=queue_url, Entries=[
+                {"Id": str(index), "MessageBody": json.dumps(
+                    {"albumId": album_id, "rawKey": raw_key, "previewVersion": PREVIEW_VERSION},
+                    separators=(",", ":"), sort_keys=True)}
+                for index, (album_id, raw_key) in enumerate(batch)
+            ])
+        except (BotoCoreError, ClientError) as error:
+            logger.warning("photo_api_wallpaper_request_failed error_type=%s", type(error).__name__)
+            break
+        for entry in response.get("Successful", []):
+            recent[photo_id(batch[int(entry["Id"])][1])] = now
+            sent += 1
+        if response.get("Failed"):
+            logger.warning("photo_api_wallpaper_request_rejected count=%d", len(response["Failed"]))
+    return recent, sent
+
+
 def handler(_event, _context):
     started = int(time.time())
     region = os.environ["IMAGES_REGION"]
@@ -347,12 +424,13 @@ def handler(_event, _context):
     bucket = os.environ["CATALOG_BUCKET"]
     images_bucket = os.environ["IMAGES_BUCKET"]
     domain = os.environ["PHOTO_API_DOMAIN"]
+    queue_url = os.environ.get("PREVIEW_QUEUE_URL", "")
     secret = signing_key(s3, bucket)
     signing_key_id = hashlib.sha256(secret).hexdigest()[:16]
     state = json.loads(read_private(s3, bucket, STATE_KEY) or "{}")
     previous = state.get("albums", {})
     index = {}
-    photos_written = 0
+    objects_written = 0
     album_ids = sorted({
         row["albumId"] for row in query_items(
             ddb, TableName=albums, IndexName="VisibilityCreatedAtIndex",
@@ -368,84 +446,98 @@ def handler(_event, _context):
         records = [entry for entry in pool.map(
             lambda aid: load_album(ddb, albums, media, preview_table, aid), album_ids
         ) if entry]
-        if sum(len(images) for _, images, _ in records) > MAX_PHOTOS:
+        if sum(len(images) for _, images, _, _ in records) > MAX_PHOTOS:
             raise RuntimeError("Public catalog exceeds its photo limit")
-        for slug, images, descriptors in records:
+        wallpaper_candidates = [job for *_, jobs in records for job in jobs]
+        for slug, images, descriptors, _ in records:
             if slug in index:
                 raise RuntimeError("Public catalog has duplicate album slugs")
             source = digest([CATALOG_FORMAT_VERSION, slug, domain, signing_key_id,
                              started // ROTATION_SECONDS, images, descriptors])
             old = previous.get(slug, {})
-            if old.get("source") == source and old.get("retryAfter", 0) > started and isinstance(old.get("photos"), list):
+            if old.get("source") == source and old.get("retryAfter", 0) > started and isinstance(old.get("tiers"), dict):
                 index[slug] = old
                 continue
 
-            photos = [photo for photo in pool.map(
-                lambda image: build_photo(image_s3, images_bucket, domain, secret, slug, image), images
-            ) if photo]
-            preview_candidates = [
-                (photo, width, descriptor) for photo in photos
-                for width, descriptor in descriptors.get(photo["id"], {}).items()
+            # Photos without a validated derivative are absent from that tier. Originals are never a fallback.
+            candidates = [
+                (base_photo(slug, image), tier, descriptors[photo_id(image[0])][tier])
+                for image in images for tier in TIERS
+                if tier in descriptors.get(photo_id(image[0]), {})
             ]
-            previews = {width: [] for width in PREVIEW_WIDTHS}
-            previews_complete = True
-            for preview, retry in pool.map(
-                lambda candidate: build_preview(image_s3, images_bucket, domain, secret, *candidate),
-                preview_candidates,
-            ):
-                if preview:
-                    previews[str(preview["width"])].append(preview)
+            tiers = {tier: [] for tier in TIERS}
+            complete = True
+            for (photo, retry), (_, tier, _) in zip(pool.map(
+                lambda candidate: build_derivative(image_s3, images_bucket, domain, secret, *candidate),
+                candidates,
+            ), candidates):
+                if photo:
+                    tiers[tier].append(photo)
                 if retry:
-                    previews_complete = False
-            version = digest([source, photos, previews])
-            if old.get("pool", [None])[0] != version:
-                album_objects = list(catalog_objects(version, photos)) + list(list_objects(version, photos))
-                for width, tier in previews.items():
-                    prefix = f"webp/{width}/"
-                    album_objects.extend(catalog_objects(version, tier, prefix=prefix))
-                    album_objects.extend(list_objects(version, tier, prefix=prefix))
+                    complete = False
+            version = version_id([source, tiers])
+            if old.get("version") != version:
+                album_objects = []
+                for tier, photos in tiers.items():
+                    prefix = f"{tier}/"
+                    album_objects.extend(catalog_objects(version, photos, prefix=prefix))
+                    album_objects.extend(list_objects(version, photos, prefix=prefix))
                 write_catalog(s3, bucket, pool, version, album_objects)
-                photos_written += len(photos)
-            complete = len(photos) == len(images) and previews_complete
+                objects_written += len(album_objects)
             index[slug] = {
                 "source": source,
-                "pool": pool_info(version, photos, previews),
-                "photos": photos,
-                "previews": previews,
+                "version": version,
+                "pool": pool_entry(version, tiers),
+                "tiers": tiers,
                 "retryAfter": started + (ROTATION_SECONDS if complete else HEARTBEAT_SECONDS),
             }
-        all_photos = [photo for slug in sorted(index) for photo in index[slug]["photos"]]
-        all_previews = {
-            width: [photo for slug in sorted(index) for photo in index[slug]["previews"][width]]
-            for width in PREVIEW_WIDTHS
+        all_tiers = {
+            tier: [photo for slug in sorted(index) for photo in index[slug]["tiers"][tier]]
+            for tier in TIERS
         }
-        global_version = digest([CATALOG_FORMAT_VERSION, started // ROTATION_SECONDS, all_photos, all_previews])
-        global_pool = pool_info(global_version, all_photos, all_previews)
-        if all_photos and state.get("global", [None])[0] != global_version:
-            global_objects = list(list_objects(global_version, all_photos, include_fallback=False))
-            for width, tier in all_previews.items():
-                global_objects.extend(list_objects(global_version, tier, include_fallback=False, prefix=f"webp/{width}/"))
+        global_version = version_id([CATALOG_FORMAT_VERSION, started // ROTATION_SECONDS, all_tiers])
+        global_pool = pool_entry(global_version, all_tiers)
+        if any(all_tiers.values()) and state.get("global") != global_pool:
+            global_objects = []
+            for tier, photos in all_tiers.items():
+                global_objects.extend(list_objects(global_version, photos, include_fallback=False, prefix=f"{tier}/"))
             write_catalog(s3, bucket, pool, global_version, global_objects)
-    published = {slug: entry["pool"] for slug, entry in index.items() if entry["pool"][1]}
-    previous_pools = {slug: entry["pool"] for slug, entry in previous.items() if entry["pool"][1]}
+    published = {slug: entry["pool"] for slug, entry in index.items() if any(entry["tiers"].values())}
+    previous_pools = {
+        slug: entry.get("pool") for slug, entry in previous.items()
+        if isinstance(entry.get("tiers"), dict) and any(entry["tiers"].values())
+    }
     selector_digest = hashlib.sha256(SELECTOR.read_bytes()).hexdigest()
     publish = (published != previous_pools or global_pool != state.get("global")
                or state.get("publishedAt", 0) + HEARTBEAT_SECONDS <= started
                or state.get("selectorDigest") != selector_digest)
     if publish:
-        code = selector_code(published, secret, started + EXPIRY_SECONDS, global_pool=global_pool)
+        code = selector_code(album_pools(published), secret, started + EXPIRY_SECONDS, global_pool=global_pool)
         publish_selector(boto3.client("cloudfront", config=CLIENT_CONFIG), os.environ["SELECTOR_NAME"], code)
-    if publish or index != previous:
+
+    requested = state.get("wallpaperRequests", {})
+    requested = requested if isinstance(requested, dict) else {}
+    wallpaper_requests = 0
+    if queue_url:
+        requested, wallpaper_requests = request_wallpapers(
+            boto3.client("sqs", region_name=region, config=CLIENT_CONFIG),
+            queue_url, wallpaper_candidates, requested, started,
+        )
+    if publish or index != previous or requested != state.get("wallpaperRequests", {}):
         s3.put_object(Bucket=bucket, Key=STATE_KEY, ContentType="application/json", Body=encoded({
             "albums": index,
             "global": global_pool,
             "publishedAt": started if publish else state["publishedAt"],
             "selectorDigest": selector_digest,
+            "wallpaperRequests": requested,
         }))
+    default_counts = [int(value) for value in global_pool.split(",")[1:3]]
     return {
         "albums": len(published),
-        "photos": sum(album[1] for album in published.values()),
-        "featured": sum(album[2] for album in published.values()),
-        "photosWritten": photos_written,
+        "photos": default_counts[0],
+        "featured": default_counts[1],
+        "catalogObjectsWritten": objects_written,
+        "wallpapersMissing": len(wallpaper_candidates),
+        "wallpaperRequests": wallpaper_requests,
         "published": publish,
     }

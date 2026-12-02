@@ -554,7 +554,7 @@ class EmailResponseAndDynamoHelperTests(unittest.TestCase):
 
     def test_redact_error_detail_removes_keys_identities_and_credentials(self):
         redact = response_helpers.redact_error_detail
-        for prefix in ("albums", "public-previews", "temp-zips", "album-zips", "fotomoto", "site/hero"):
+        for prefix in ("albums", "public-previews", "temp-zips", "album-zips", "site/hero"):
             with self.subTest(prefix=prefix):
                 self.assertEqual(
                     redact(f"NoSuchKey: {prefix}/2f0c9a4e-51d8-4b5e-9d52-5f5ad1a0c3b1/Wedding_Guest.jpg missing"),

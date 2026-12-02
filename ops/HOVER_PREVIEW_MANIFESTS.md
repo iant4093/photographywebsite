@@ -42,7 +42,7 @@ the same album in one batch are handled with a single rebuild. Both event
 sources report partial batch failures, and failed records go to the
 async-failure queue.
 
-The builder has reserved concurrency of two. Every 15 minutes a scheduled run
+The builder has reserved concurrency of two. Every hour a scheduled run
 also processes up to twenty public albums per reconciliation page, keeping
 only aggregate cursor and retry state in `PreviewMetadataTable`. After a full
 cycle completes, the schedule idles for a day.

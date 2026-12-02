@@ -274,10 +274,26 @@ export async function resolveMediaDownloadUrl(request, media) {
     }
 }
 
+// A same-origin CloudFront signed download URL carries no Content-Disposition,
+// so the browser takes the name from `download`. For a single album object the
+// server-chosen path ends in the object's own file name (what the presigned S3
+// fallback names it), which beats the caller's opaque media ID. Archives keep
+// the caller's album-title name.
+function signedObjectFileName(url) {
+    try {
+        const { origin, pathname, search } = new URL(url, location.href)
+        return origin === location.origin && pathname.startsWith('/private-media/albums/') && search.includes('Signature=')
+            ? uploadOriginalFilename(decodeURIComponent(pathname.split('/').pop()))
+            : ''
+    } catch {
+        return ''
+    }
+}
+
 export function startBrowserDownload(url, fileName) {
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = fileName
+    anchor.download = signedObjectFileName(url) || fileName
     anchor.rel = 'noopener'
     document.body.appendChild(anchor)
     anchor.click()

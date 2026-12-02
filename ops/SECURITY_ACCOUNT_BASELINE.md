@@ -402,14 +402,15 @@ The Config rules are:
 | Rule | Source |
 | --- | --- |
 | `ian-photography-cloudtrail-enabled-<stage>` | `CLOUD_TRAIL_ENABLED` |
-| `ian-photography-s3-public-read-prohibited-<stage>` | `S3_BUCKET_PUBLIC_READ_PROHIBITED` |
-| `ian-photography-s3-public-write-prohibited-<stage>` | `S3_BUCKET_PUBLIC_WRITE_PROHIBITED` |
-| `ian-photography-s3-encryption-enabled-<stage>` | `S3_BUCKET_SERVER_SIDE_ENCRYPTION_ENABLED` |
 | `ian-photography-s3-ssl-only-<stage>` | `S3_BUCKET_SSL_REQUESTS_ONLY` |
 | `ian-photography-dynamodb-pitr-<stage>` | `DYNAMODB_PITR_ENABLED` |
 | `ian-photography-cmk-rotation-enabled-<stage>` | `CMK_BACKING_KEY_ROTATION_ENABLED` (24 hours) |
 | `ian-photography-root-access-key-<stage>` | `IAM_ROOT_ACCESS_KEY_CHECK` (24 hours) |
 | `ian-photography-lambda-permissions-daily-<stage>` | Custom Lambda, scheduled every 24 hours |
+
+S3 default encryption and the account-wide S3 Block Public Access settings
+make public-read, public-write and encryption rules always compliant, so they
+were retired in December 2026 to save rule evaluations.
 
 The managed rules use the scoped recorder. The daily Lambda rule calls the
 Lambda APIs directly. The template does not include the CloudFront

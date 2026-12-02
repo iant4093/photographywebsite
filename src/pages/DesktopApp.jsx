@@ -118,7 +118,7 @@ const APPS = {
         ],
         setup: <>Browse and cache photos from the <Link to="/apps/photo-api">Photo API</Link> without an account. Workshop downloads can use a guest source when available or Steam with a Wallpaper Engine license.</>,
         features: [
-            'Shuffle full-resolution photos from public albums without repeats until the selection has played. Save them for offline rotation or import your own files.',
+            'Shuffle high-quality, screen-sized photos from public albums without repeats until the selection has played. Save them for offline rotation or import your own files.',
             'Browse Steam Workshop and try experimental Wallpaper Engine scene, video, and web playback. Application wallpapers require Windows.',
             'Set separate wallpapers, playlists, timers, and volume for each monitor.',
             'Adjust scene properties, audio reactivity, playback speed, and color, then save your settings as presets.',

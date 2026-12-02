@@ -25,6 +25,10 @@ PROTECTED_VISIBILITIES = {"private", "unlisted", PENDING_VISIBILITY}
 LEGACY_PREFIX_SEGMENT = re.compile(r"^[a-z0-9](?:[a-z0-9._-]{0,198}[a-z0-9])?$")
 PREVIEW_VERSION = 3
 PREVIEW_WIDTHS = (640, 960, 1440, 1920)
+# Screen-sized JPEGs the preview worker cuts for public photos (Photo API).
+WALLPAPER_VERSION = 1
+WALLPAPER_WIDTHS = (2560, 3840, 5120)
+WALLPAPER_KEY_FIELDS = ("wallpaperKeys", "wallpaperPendingKeys")
 PUBLIC_PREVIEW_PREFIX = "public-previews"
 HOVER_PREVIEW_MANIFEST_VERSION = 1
 HOVER_PREVIEW_MANIFEST_PATTERN = re.compile(r"^hover-([a-f0-9]{24})\.json$")
@@ -214,6 +218,46 @@ def expected_preview_keys(album_id, raw_key):
     return {str(width): f"{prefix}{media_id}-w{width}.webp" for width in PREVIEW_WIDTHS}
 
 
+def expected_wallpaper_keys(album_id, raw_key):
+    """Every deterministic wallpaper key for one source, keyed by width string."""
+    media_id = media_id_for_key(raw_key)
+    prefix = f"{canonical_album_prefix(album_id)}wallpaper/v{WALLPAPER_VERSION}/"
+    return {str(width): f"{prefix}{media_id}-w{width}.jpg" for width in WALLPAPER_WIDTHS}
+
+
+def validated_wallpaper_keys(image, album, metadata=None):
+    """Return every exact wallpaper key a preview-metadata row tracks.
+
+    This is the lifecycle view (retag and delete): it includes committed keys
+    (``wallpaperKeys``) and keys the worker registered before writing them
+    (``wallpaperPendingKeys``), whatever the row status. Each entry must equal
+    the canonical ``albums/{albumId}/wallpaper/v1/{mediaId}-w{width}.jpg`` key
+    for this image; anything else is ignored, never followed.
+    """
+    if not isinstance(image, dict) or not isinstance(album, dict) or not isinstance(metadata, dict):
+        return []
+    try:
+        raw_key = validate_album_media_key(_raw_key(image), album=album)
+        expected = expected_wallpaper_keys(album.get("albumId"), raw_key)
+    except ValidationError:
+        return []
+    if metadata.get("albumId") != album.get("albumId") or metadata.get("mediaId") != media_id_for_key(raw_key):
+        return []
+    keys = []
+    for field in WALLPAPER_KEY_FIELDS:
+        tracked = metadata.get(field)
+        if not isinstance(tracked, dict):
+            continue
+        for width, key in tracked.items():
+            if not isinstance(width, str) or expected.get(width) != key or key in keys:
+                continue
+            try:
+                keys.append(validate_album_media_key(key, album=album))
+            except ValidationError:
+                continue
+    return keys
+
+
 def public_preview_key(album_id, preview_key):
     """Map a validated canonical preview to the cacheable public namespace.
 
@@ -395,6 +439,9 @@ def delete_preview_metadata(album_id, media_ids, related_keys_by_media=None):
 
 
 def preview_known_keys(album, *, strict=True):
+    """Every worker-owned derivative of the album's images: v3 previews
+    (pending or ready) and tracked wallpaper JPEGs. Visibility retags and
+    image deletion both rely on this set."""
     metadata_by_id = load_preview_metadata(album, strict=strict)
     keys = []
     for image in album.get("images", []) if isinstance(album.get("images", []), list) else []:
@@ -405,6 +452,7 @@ def preview_known_keys(album, *, strict=True):
             continue
         metadata = metadata_by_id.get(media_id, {})
         keys.extend(validated_preview_keys(image, album, metadata, allow_pending=True).values())
+        keys.extend(validated_wallpaper_keys(image, album, metadata))
     return keys
 
 

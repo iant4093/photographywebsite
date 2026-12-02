@@ -14,6 +14,7 @@ from media_access import (
     url_expiry_metadata,
     validate_album_media_key,
 )
+from media_signing import signed_download_url
 from original_comparison_access import load_original_comparisons_for_albums, serialize_original_comparison
 from response_helpers import error_response, internal_error, json_response
 from security_helpers import check_rate_limit, is_rate_limit_denied
@@ -26,6 +27,31 @@ MEDIA_ID_PATTERN = re.compile(r"^[a-f0-9]{24}$")
 SHARE_CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{8,128}$")
 PRINT_SOURCE_TTL_SECONDS = 300
 PRINT_SOURCE_EXTENSIONS = (".jpg", ".jpeg", ".png")
+# Signed CloudFront download URLs only have to start a download, so they are
+# short-lived; the presigned S3 fallback is shorter still because its bytes
+# bypass the CDN and the web ACL.
+SIGNED_DOWNLOAD_TTL_DEFAULT_SECONDS = 120
+SIGNED_DOWNLOAD_TTL_BOUNDS = (30, 600)
+FALLBACK_DOWNLOAD_TTL_SECONDS = 60
+
+
+def signed_download_ttl_seconds():
+    try:
+        value = int(os.environ.get("SIGNED_DOWNLOAD_TTL_SECONDS", SIGNED_DOWNLOAD_TTL_DEFAULT_SECONDS))
+    except (TypeError, ValueError):
+        value = SIGNED_DOWNLOAD_TTL_DEFAULT_SECONDS
+    low, high = SIGNED_DOWNLOAD_TTL_BOUNDS
+    return max(low, min(value, high))
+
+
+def _download_url(raw_key, filename):
+    """Prefer a single-object CloudFront signed URL; otherwise presign S3 briefly."""
+    expires_in = signed_download_ttl_seconds()
+    url = signed_download_url(raw_key, ttl_seconds=expires_in, operation="download")
+    if url:
+        return url, expires_in
+    expires_in = FALLBACK_DOWNLOAD_TTL_SECONDS
+    return presigned_get_url(raw_key, download_filename=filename, expiration=expires_in), expires_in
 
 
 def _not_found():
@@ -161,12 +187,12 @@ def handler(event, context):
             return json_response(200, {"printSourceUrl": source_url})
 
         filename = posixpath.basename(raw_key) or "download"
-        expires_in = max(60, min(int(os.environ.get("MEDIA_URL_TTL_SECONDS", "600")), 3600))
+        download_url, expires_in = _download_url(raw_key, filename)
         _audit(event, context, "success", "download_authorized", actor_type=access_actor, auth_method=access_auth)
         return json_response(
             200,
             {
-                "downloadUrl": presigned_get_url(raw_key, download_filename=filename, expiration=expires_in),
+                "downloadUrl": download_url,
                 **url_expiry_metadata(expires_in),
             },
         )

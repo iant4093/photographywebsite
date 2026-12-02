@@ -27,7 +27,7 @@ function handler(event) {
         allowed = parts.length === 4 && album.test(parts[1]) && parts[2] === 'v3' && filename.test(parts[3]);
         request.uri = '/albums/' + parts[1] + '/preview/v3/' + parts[3];
     } else if (allowed) {
-        allowed = parts[0] === 'albums' || parts[0] === 'fotomoto' || parts[0] === 'main-image'
+        allowed = parts[0] === 'albums' || parts[0] === 'main-image'
             || (parts[0] === 'site' && parts[1] === 'hero' && parts.length > 2);
         request.uri = '/' + parts.join('/');
     }

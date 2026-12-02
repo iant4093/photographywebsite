@@ -2,7 +2,7 @@ function handler(event) {
     var request = event.request;
     var apex = 'https://__APEX_HOST__';
     var headers = { 'cache-control': { value: 'no-store' } };
-    if (!/^\/(?:albums|public-previews|site\/hero|main-image|fotomoto)\//.test(request.uri)) {
+    if (!/^\/(?:albums|public-previews|site\/hero|main-image)\//.test(request.uri)) {
         return { statusCode: 403, statusDescription: 'Forbidden', headers: headers };
     }
 

@@ -89,7 +89,7 @@ def assert_current_publication(album):
 
 def object_is_committed(album, key):
     """Match sources exactly and only recognized derivatives of saved sources."""
-    from media_access import expected_preview_keys, validated_album_qr_key, validated_hover_preview_manifest_key, validate_album_media_key
+    from media_access import expected_preview_keys, expected_wallpaper_keys, validated_album_qr_key, validated_hover_preview_manifest_key, validate_album_media_key
     from validation_helpers import ValidationError
     try:
         key = validate_album_media_key(key, album=album)
@@ -111,5 +111,7 @@ def object_is_committed(album, key):
             # Every HLS rendition and timeline frame belongs to this exact committed video prefix.
             return key.endswith((".m3u8", ".ts", ".m4s", ".mp4", ".jpg"))
         if key in expected_preview_keys(album["albumId"], raw).values():
+            return True
+        if album.get("type", "photo") == "photo" and key in expected_wallpaper_keys(album["albumId"], raw).values():
             return True
     return False

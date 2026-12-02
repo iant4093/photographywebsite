@@ -177,9 +177,13 @@ triple per approved album prefix, with `Path=/private-media/albums/<segment>`.
 They also return protected media URLs under `/private-media/`. The cookie policy
 expires on the same TTL as a presigned URL (`MEDIA_URL_TTL_SECONDS`, default
 600 seconds, clamped to 60 to 3600), so revoking a share or making an album
-private takes effect within one TTL. Covers in list views, QR codes and
-downloads still use presigned URLs. Edge and key setup is in
-[`PRIVATE_MEDIA.md`](PRIVATE_MEDIA.md).
+private takes effect within one TTL. Covers in list views and QR codes still
+use presigned URLs. Original and ZIP downloads use single-object CloudFront
+signed URLs (120 s and 300 s) when `SIGNED_DOWNLOAD_DELIVERY` is `true`; a
+signing failure there logs `signed_download_url_failed operation=download|zip
+error_type=...` and returns a 60-second presigned URL
+([`API_FRONT_DOOR.md`](API_FRONT_DOOR.md#signed-downloads)). Edge and key
+setup is in [`PRIVATE_MEDIA.md`](PRIVATE_MEDIA.md).
 
 - A signing failure does not fail the request. That covers a missing or
   unreadable `/ian-website/<stage>/private-media-signing-key`, an SSM error or a

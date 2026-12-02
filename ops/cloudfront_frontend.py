@@ -33,15 +33,24 @@ FRONT_DOOR_CONFIRMATION = "ADD-SINGLE-API-FRONT-DOOR"
 # pins the two together); update both when the WAF stack is re-deployed with
 # new limits, or every later frontend distribution run refuses.
 WAF_URI_PATH = {"UriPath": {}}
-WAF_HOST_HEADER = {"SingleHeader": {"Name": "host"}}
 PUBLIC_MEDIA_PATH = "/media/"
 PUBLIC_MEDIA_ORIGIN_ID = "ian-photography-public-media-v1"
 PUBLIC_MEDIA_FUNCTION_NAME = "iantruongphotography-public-media-v1"
 WAF_RATE_LIMIT_CONTRACT = (
-    ("ExplorePerIpRateLimit", "IP", 600, WAF_URI_PATH, "/api/public/explore", "EXACTLY"),
-    ("ApiPerIpRateLimit", "IP", 3000, WAF_URI_PATH, "/api/", "STARTS_WITH"),
-    ("MediaPerIpRateLimit", "IP", 4000, WAF_HOST_HEADER, "d1twwtwfz1yeo4.cloudfront.net", "EXACTLY"),
+    # (name, aggregate key, limit, field, search string, positional constraint);
+    # a None field means the rule counts every request (no scope-down).
+    ("SitePerIpRateLimit", "IP", 5000, None, None, None),
+    ("SignedDownloadPerIpRateLimit", "IP", 30, WAF_URI_PATH, "/private-media/", "STARTS_WITH"),
 )
+# Signed-download rules AND their path prefix with this exact query-string
+# match, so signed-cookie gallery requests (no query string) are never counted.
+WAF_SIGNED_DOWNLOAD_RULES = frozenset({"SignedDownloadPerIpRateLimit"})
+WAF_SIGNED_QUERY_MATCH = {
+    "SearchString": "Signature=",
+    "FieldToMatch": {"QueryString": {}},
+    "PositionalConstraint": "CONTAINS",
+    "TextTransformations": [{"Priority": 0, "Type": "URL_DECODE"}],
+}
 LEGACY_SPA_ERROR_CODES = frozenset({403, 404})
 # Shared with backend/template.yaml: the SAM stack owns the key group, cache and
 # response policies, origin access control, and rewrite function; this script
@@ -716,37 +725,42 @@ def validate_front_door_resources(
         if isinstance(rule, dict)
     }
     expected_actions = {
-        "ExplorePerIpRateLimit": ("Action", "Block"),
-        "ApiPerIpRateLimit": ("Action", "Block"),
-        "MediaPerIpRateLimit": ("Action", "Block"),
+        "SitePerIpRateLimit": ("Action", "Block"),
+        "SignedDownloadPerIpRateLimit": ("Action", "Block"),
         "AWSManagedKnownBadInputs": ("OverrideAction", "None"),
         "AWSManagedAmazonIpReputation": ("OverrideAction", "None"),
-        "AWSManagedCoreRuleSetCount": ("OverrideAction", "Count"),
     }
     if set(actual_rules) != set(expected_actions) or any(
         action not in actual_rules[name].get(container, {})
         for name, (container, action) in expected_actions.items()
     ):
         raise SystemExit("Refusing front door: WAF selective-block rule contract differs")
-    core = actual_rules["AWSManagedCoreRuleSetCount"].get("Statement", {}).get("ManagedRuleGroupStatement", {})
-    if (core.get("Name"), core.get("VendorName")) != ("AWSManagedRulesCommonRuleSet", "AWS"):
-        raise SystemExit("Refusing front door: WAF Core Rule Set contract differs")
     for name, aggregate_key, limit, field, search, positional_constraint in WAF_RATE_LIMIT_CONTRACT:
         rate = actual_rules[name].get("Statement", {}).get("RateBasedStatement", {})
         scope_down = rate.get("ScopeDownStatement", {})
         scope = scope_down.get("ByteMatchStatement", {})
-        if name == "MediaPerIpRateLimit":
-            statements = scope_down.get("OrStatement", {}).get("Statements", [])
+        if name in WAF_SIGNED_DOWNLOAD_RULES:
+            statements = scope_down.get("AndStatement", {}).get("Statements", [])
             if len(statements) != 2:
-                raise SystemExit("Refusing front door: WAF media rate-limit scope differs")
-            scope, canonical = (statement.get("ByteMatchStatement", {}) for statement in statements)
+                raise SystemExit("Refusing front door: WAF signed-download rate-limit scope differs")
+            scope, query = (statement.get("ByteMatchStatement", {}) for statement in statements)
             if (
-                not waf_search_string_matches(canonical.get("SearchString"), PUBLIC_MEDIA_PATH)
-                or canonical.get("FieldToMatch") != WAF_URI_PATH
-                or canonical.get("PositionalConstraint") != "STARTS_WITH"
-                or canonical.get("TextTransformations") != [{"Priority": 0, "Type": "NORMALIZE_PATH"}]
+                not waf_search_string_matches(query.get("SearchString"), WAF_SIGNED_QUERY_MATCH["SearchString"])
+                or any(query.get(field) != WAF_SIGNED_QUERY_MATCH[field] for field in (
+                    "FieldToMatch", "PositionalConstraint", "TextTransformations",
+                ))
             ):
-                raise SystemExit("Refusing front door: WAF media rate-limit scope differs")
+                raise SystemExit("Refusing front door: WAF signed-download rate-limit scope differs")
+        if field is None:
+            if scope_down:
+                raise SystemExit("Refusing front door: WAF site-wide rate limit must not be scoped")
+            if (
+                rate.get("AggregateKeyType") != aggregate_key
+                or rate.get("EvaluationWindowSec") != 300
+                or rate.get("Limit") != limit
+            ):
+                raise SystemExit("Refusing front door: WAF rate-limit contract differs")
+            continue
         if (
             rate.get("AggregateKeyType") != aggregate_key
             or rate.get("EvaluationWindowSec") != 300

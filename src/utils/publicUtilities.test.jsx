@@ -96,6 +96,29 @@ describe('media URL edge cases and browser download behavior', () => {
     expect(click).toHaveBeenCalledOnce()
     expect(document.querySelector('a[href="https://x.test/file"]')).toBeNull()
   })
+
+  it('names same-origin signed album downloads after the object, not the media ID', () => {
+    const names = []
+    const original = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation((tag) => {
+      const element = original(tag)
+      if (tag === 'a') element.click = () => names.push(element.download)
+      return element
+    })
+    const origin = window.location.origin
+    const signed = '?Policy=abc&Signature=def~&Key-Pair-Id=K2TEST'
+    const album = '11111111-1111-4111-8111-111111111111'
+    startBrowserDownload(`${origin}/private-media/albums/${album}/original/caf%C3%A9%20one.jpg${signed}`, '0123abcd')
+    // Archives keep the caller's title-based name; the path holds only a version hash.
+    startBrowserDownload(`${origin}/private-media/album-zips/${album}/0123456789abcdef0123.zip${signed}`, 'Summer.zip')
+    // Presigned S3 fallbacks are cross-origin and named by Content-Disposition.
+    startBrowserDownload('https://bucket.s3.amazonaws.com/albums/x/original/a.jpg?X-Amz-Signature=1', 'fallback.jpg')
+    // Cookie-authorized URLs, other origins, and undecodable names keep the caller's name.
+    startBrowserDownload(`${origin}/private-media/albums/${album}/original/a.jpg`, 'cookie.jpg')
+    startBrowserDownload(`https://elsewhere.test/private-media/albums/${album}/original/a.jpg${signed}`, 'other.jpg')
+    startBrowserDownload(`${origin}/private-media/albums/${album}/original/%E0%A4%A.jpg${signed}`, 'broken.jpg')
+    expect(names).toEqual(['café one.jpg', 'Summer.zip', 'fallback.jpg', 'cookie.jpg', 'other.jpg', 'broken.jpg'])
+  })
 })
 
 describe('scroll memory and restoration', () => {

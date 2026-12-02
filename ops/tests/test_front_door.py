@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import io
 import json
@@ -271,6 +272,64 @@ class CloudFrontFrontDoorTests(unittest.TestCase):
         )
 
     def test_resource_validation_reads_only_metadata_and_requires_exact_block_contract(self) -> None:
+        calls = self._validate_front_door()
+        serialized_calls = json.dumps(calls)
+        self.assertIn("describe-parameters", serialized_calls)
+        self.assertNotIn("get-parameter", serialized_calls)
+
+    def test_resource_validation_requires_the_signed_download_rate_rules(self) -> None:
+        def drop(rules):
+            return [rule for rule in rules if rule["Name"] != "SignedDownloadPerIpRateLimit"]
+
+        def scope_site(rules):
+            # The site-wide limit must count every request; a scope-down would
+            # silently leave paths uncovered.
+            for rule in rules:
+                if rule["Name"] == "SitePerIpRateLimit":
+                    rule["Statement"]["RateBasedStatement"]["ScopeDownStatement"] = {"ByteMatchStatement": {
+                        "SearchString": "/api/", "FieldToMatch": {"UriPath": {}}, "PositionalConstraint": "STARTS_WITH",
+                    }}
+            return rules
+
+        def relimit_site(rules):
+            for rule in rules:
+                if rule["Name"] == "SitePerIpRateLimit":
+                    rule["Statement"]["RateBasedStatement"]["Limit"] = 50000
+            return rules
+
+        def replace_signed(**overrides):
+            def mutate(rules):
+                signed = {rule["Name"]: rule for rule in signed_download_rules(**overrides)}
+                return [signed.get(rule["Name"], rule) for rule in rules]
+            return mutate
+
+        def relimit(rules):
+            for rule in rules:
+                if rule["Name"] == "SignedDownloadPerIpRateLimit":
+                    rule["Statement"]["RateBasedStatement"]["Limit"] = 600
+            return rules
+
+        def cookie_scope(rules):
+            # Counting every /private-media/ request would throttle gallery browsing.
+            for rule in rules:
+                if rule["Name"] == "SignedDownloadPerIpRateLimit":
+                    statement = rule["Statement"]["RateBasedStatement"]
+                    statement["ScopeDownStatement"] = statement["ScopeDownStatement"]["AndStatement"]["Statements"][0]
+            return rules
+
+        for mutate, message in (
+            (drop, "selective-block rule contract differs"),
+            (replace_signed(query_search="Policy="), "signed-download rate-limit scope differs"),
+            (replace_signed(query_transform="NONE"), "signed-download rate-limit scope differs"),
+            (relimit, "rate-limit contract differs"),
+            (cookie_scope, "signed-download rate-limit scope differs"),
+            (scope_site, "site-wide rate limit must not be scoped"),
+            (relimit_site, "rate-limit contract differs"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(SystemExit, message):
+                self._validate_front_door(mutate_rules=mutate)
+
+    def _validate_front_door(self, mutate_rules=lambda rules: rules):
         account = "000000000000"
         certificate_arn = f"arn:aws:acm:us-west-2:{account}:certificate/certificate-id"
         parameter_name = "/ian-website/prod/front-door-config"
@@ -290,79 +349,19 @@ class CloudFrontFrontDoorTests(unittest.TestCase):
                     "DefaultAction": {"Allow": {}},
                     "Rules": [
                         {
-                            "Name": "ExplorePerIpRateLimit",
+                            "Name": "SitePerIpRateLimit",
                             "Action": {"Block": {}},
                             "Statement": {
                                 "RateBasedStatement": {
-                                    "Limit": 600,
+                                    "Limit": 5000,
                                     "EvaluationWindowSec": 300,
                                     "AggregateKeyType": "IP",
-                                    "ScopeDownStatement": {
-                                        "ByteMatchStatement": {
-                                            "SearchString": "/api/public/explore",
-                                            "FieldToMatch": {"UriPath": {}},
-                                            "PositionalConstraint": "EXACTLY",
-                                        }
-                                    },
                                 }
                             },
                         },
-                        {
-                            "Name": "ApiPerIpRateLimit",
-                            "Action": {"Block": {}},
-                            "Statement": {
-                                "RateBasedStatement": {
-                                    "Limit": 3000,
-                                    "EvaluationWindowSec": 300,
-                                    "AggregateKeyType": "IP",
-                                    "ScopeDownStatement": {
-                                        "ByteMatchStatement": {
-                                            "SearchString": "/api/",
-                                            "FieldToMatch": {"UriPath": {}},
-                                            "PositionalConstraint": "STARTS_WITH",
-                                        }
-                                    },
-                                }
-                            },
-                        },
-                        {
-                            "Name": "MediaPerIpRateLimit",
-                            "Action": {"Block": {}},
-                            "Statement": {
-                                "RateBasedStatement": {
-                                    "Limit": 4000,
-                                    "EvaluationWindowSec": 300,
-                                    "AggregateKeyType": "IP",
-                                    "ScopeDownStatement": {
-                                        "OrStatement": {
-                                            "Statements": [
-                                                {"ByteMatchStatement": {
-                                                    "SearchString": "d1twwtwfz1yeo4.cloudfront.net",
-                                                    "FieldToMatch": {"SingleHeader": {"Name": "host"}},
-                                                    "PositionalConstraint": "EXACTLY",
-                                                }},
-                                                {"ByteMatchStatement": {
-                                                    "SearchString": "/media/",
-                                                    "FieldToMatch": {"UriPath": {}},
-                                                    "PositionalConstraint": "STARTS_WITH",
-                                                    "TextTransformations": [{"Priority": 0, "Type": "NORMALIZE_PATH"}],
-                                                }},
-                                            ],
-                                        }
-                                    },
-                                }
-                            },
-                        },
+                        *signed_download_rules(),
                         {"Name": "AWSManagedKnownBadInputs", "OverrideAction": {"None": {}}},
                         {"Name": "AWSManagedAmazonIpReputation", "OverrideAction": {"None": {}}},
-                        {
-                            "Name": "AWSManagedCoreRuleSetCount",
-                            "OverrideAction": {"Count": {}},
-                            "Statement": {"ManagedRuleGroupStatement": {
-                                "Name": "AWSManagedRulesCommonRuleSet",
-                                "VendorName": "AWS",
-                            }},
-                        },
                     ],
                 }
             },
@@ -377,6 +376,7 @@ class CloudFrontFrontDoorTests(unittest.TestCase):
                 ],
             },
         ]
+        responses[2]["WebACL"]["Rules"] = mutate_rules(responses[2]["WebACL"]["Rules"])
         calls = []
 
         def fake_aws(arguments, *, profile=None):
@@ -393,9 +393,7 @@ class CloudFrontFrontDoorTests(unittest.TestCase):
                 region="us-west-2",
                 profile=None,
             )
-        serialized_calls = json.dumps(calls)
-        self.assertIn("describe-parameters", serialized_calls)
-        self.assertNotIn("get-parameter", serialized_calls)
+        return calls
 
     def test_waf_search_string_guard_accepts_cli_blob_encoding_only_for_exact_path(self) -> None:
         self.assertTrue(cloudfront_frontend.waf_search_string_matches("L2FwaS8=", "/api/"))
@@ -480,21 +478,51 @@ class PublicMediaCanaryTests(unittest.TestCase):
         )
 
 
+def signed_download_rules(*, query_search="Signature=", query_transform="URL_DECODE"):
+    """Live-ACL shape of the signed-download rate rule (CLI blob form for the path)."""
+    return [
+        {
+            "Name": name,
+            "Action": {"Block": {}},
+            "Statement": {"RateBasedStatement": {
+                "Limit": limit,
+                "EvaluationWindowSec": 300,
+                "AggregateKeyType": "IP",
+                "ScopeDownStatement": {"AndStatement": {"Statements": [
+                    {"ByteMatchStatement": {
+                        "SearchString": prefix,
+                        "FieldToMatch": {"UriPath": {}},
+                        "PositionalConstraint": "STARTS_WITH",
+                        "TextTransformations": [{"Priority": 0, "Type": "NONE"}],
+                    }},
+                    {"ByteMatchStatement": {
+                        "SearchString": query_search,
+                        "FieldToMatch": {"QueryString": {}},
+                        "PositionalConstraint": "CONTAINS",
+                        "TextTransformations": [{"Priority": 0, "Type": query_transform}],
+                    }},
+                ]}},
+            }},
+        }
+        for name, limit, prefix in (
+            ("SignedDownloadPerIpRateLimit", 30, base64.b64encode(b"/private-media/").decode()),
+        )
+    ]
+
+
 class WafAndPreflightTests(unittest.TestCase):
     def test_waf_is_retained_selectively_blocking_and_privacy_safe(self) -> None:
         self.assertIn("Scope: CLOUDFRONT", WAF_TEMPLATE)
         self.assertIn("DefaultAction:\n        Allow: {}", WAF_TEMPLATE)
+        # Front door: ACL + 4 rules; legacy media: ACL + 1 rule.
         self.assertEqual(WAF_TEMPLATE.count("SampledRequestsEnabled: false"), 7)
-        core = WAF_TEMPLATE.split("        - Name: AWSManagedCoreRuleSetCount", 1)[1].split("      Tags:", 1)[0]
-        self.assertIn("OverrideAction:\n            Count: {}", core)
-        self.assertIn("Name: AWSManagedRulesCommonRuleSet", core)
-        self.assertEqual(core.count("ActionToUse:"), core.count("Count: {}") - 1)
-        self.assertIn("Name: SizeRestrictions_BODY", core)
+        # The observe-only Core Rule Set was retired: it never blocked and recorded no matches.
+        self.assertNotIn("AWSManagedRulesCommonRuleSet", WAF_TEMPLATE)
+        self.assertNotIn("Count: {}", WAF_TEMPLATE)
         self.assertEqual(WAF_TEMPLATE.count("None: {}"), 2)
         for rate_rule, aggregate_key, limit_parameter in (
-            ("ExplorePerIpRateLimit", "IP", "ExplorePerIpRequestLimit"),
-            ("ApiPerIpRateLimit", "IP", "ApiPerIpRequestLimit"),
-            ("MediaPerIpRateLimit", "IP", "MediaPerIpRequestLimit"),
+            ("SitePerIpRateLimit", "IP", "SitePerIpRequestLimit"),
+            ("SignedDownloadPerIpRateLimit", "IP", "SignedDownloadPerIpRequestLimit"),
         ):
             self.assertIn(rate_rule, WAF_TEMPLATE)
             self.assertIn(f"AggregateKeyType: {aggregate_key}", WAF_TEMPLATE)
@@ -502,27 +530,28 @@ class WafAndPreflightTests(unittest.TestCase):
         # Aggregate floods are capped by API Gateway stage/route throttles, so the
         # ACL carries no constant-key circuit breakers.
         self.assertNotIn("AggregateKeyType: CONSTANT", WAF_TEMPLATE)
-        self.assertEqual(WAF_TEMPLATE.count("EvaluationWindowSec: 300"), 3)
-        self.assertEqual(len(re.findall(r"(?m)^\s+SearchString: /api/$", WAF_TEMPLATE)), 1)
-        self.assertEqual(
-            len(re.findall(r"(?m)^\s+SearchString: /api/public/explore$", WAF_TEMPLATE)),
-            1,
-        )
-        self.assertEqual(len(re.findall(r"(?m)^\s+SearchString: !Ref MediaHostName$", WAF_TEMPLATE)), 1)
-        self.assertEqual(WAF_TEMPLATE.count("PositionalConstraint: STARTS_WITH"), 2)
-        self.assertEqual(WAF_TEMPLATE.count("PositionalConstraint: EXACTLY"), 2)
-        for managed_group in (
-            "AWSManagedRulesKnownBadInputsRuleSet",
-            "AWSManagedRulesAmazonIpReputationList",
-        ):
-            self.assertIn(managed_group, WAF_TEMPLATE)
-        for redacted in ("authorization", "cookie", "x-origin-verify", "QueryString"):
-            self.assertIn(redacted, WAF_TEMPLATE)
-        self.assertIn("DefaultBehavior: DROP", WAF_TEMPLATE)
-        self.assertIn("Action: BLOCK", WAF_TEMPLATE)
-        self.assertIn("DeletionPolicy: Retain", WAF_TEMPLATE)
-        self.assertIn("WafAlarmCrossRegionRule", WAF_TEMPLATE)
-        self.assertIn("events:PutEvents", WAF_TEMPLATE)
+        front_door = WAF_TEMPLATE.split("  FrontDoorWebAcl:", 1)[1].split("\n  WafLogGroup:", 1)[0]
+        self.assertEqual(front_door.count("EvaluationWindowSec: 300"), 2)
+        self.assertEqual(front_door.count("RateBasedStatement:"), 2)
+        # The redirect-only legacy CDN has its own single-rule ACL (a flat-rate
+        # plan ACL may serve only one distribution) and an opt-in Free plan.
+        legacy = WAF_TEMPLATE.split("  LegacyMediaWebAcl:", 1)[1].split("\n  LegacyMediaFreePlanSubscription:", 1)[0]
+        self.assertIn("Condition: HasLegacyMediaAcl", legacy)
+        self.assertEqual(legacy.count("- Name:"), 1)
+        self.assertNotIn("ManagedRuleGroupStatement", legacy)
+        subscription = WAF_TEMPLATE.split("  LegacyMediaFreePlanSubscription:", 1)[1].split("\nOutputs:", 1)[0]
+        self.assertIn("Condition: SubscribeLegacyMediaFreePlan", subscription)
+        self.assertIn("PlanTier: FREE", subscription)
+        self.assertIn("!GetAtt LegacyMediaWebAcl.Arn", subscription)
+        self.assertIn("distribution/${LegacyMediaDistributionId}", subscription)
+        # The site-wide rule counts every request: no scope-down statement.
+        site = front_door.split("        - Name: SitePerIpRateLimit", 1)[1].split("        - Name:", 1)[0]
+        self.assertNotIn("ScopeDownStatement", site)
+        for retired in ("ExplorePerIpRateLimit", "ApiPerIpRateLimit", "MediaPerIpRateLimit",
+                        "AlbumZipDownloadPerIpRateLimit", "MediaHostName"):
+            self.assertNotIn(retired, WAF_TEMPLATE)
+        # Signed download URLs are counted; signed-cookie gallery requests are not.
+        self.assertEqual(len(re.findall(r"(?m)^\s+SearchString: /private-media/$", WAF_TEMPLATE)), 1)
 
     def test_media_distribution_shares_the_front_door_web_acl(self) -> None:
         sam = (ROOT / "backend" / "template.yaml").read_text(encoding="utf-8")
@@ -542,9 +571,10 @@ class WafAndPreflightTests(unittest.TestCase):
         self.assertNotIn("ian-photography-waf-blocked-", WAF_TEMPLATE)
         forward_rule = WAF_TEMPLATE.split("  WafAlarmCrossRegionRule:", 1)[1]
         self.assertNotIn("ian-photography-waf-rate-${Stage}", forward_rule)
+        self.assertNotIn("MediaFiveXxAlarm", WAF_TEMPLATE)
+        self.assertNotIn("media-5xx", WAF_TEMPLATE)
         for edge, next_resource in (
-            ("Frontend", "  MediaFiveXxAlarm:"),
-            ("Media", "  WafAlarmForwardRole:"),
+            ("Frontend", "  WafAlarmForwardRole:"),
         ):
             alarm = WAF_TEMPLATE.split(f"  {edge}FiveXxAlarm:", 1)[1].split(
                 next_resource, 1
@@ -682,15 +712,10 @@ class WafRateLimitContractTests(unittest.TestCase):
             for match in re.finditer(r"(?m)^  (\w+RequestLimit):\n    Type: Number\n    Default: (\d+)$", template)
         }
         expected = {
-            "ExplorePerIpRateLimit": defaults["ExplorePerIpRequestLimit"],
-            "ApiPerIpRateLimit": defaults["ApiPerIpRequestLimit"],
-            "MediaPerIpRateLimit": defaults["MediaPerIpRequestLimit"],
+            "SitePerIpRateLimit": defaults["SitePerIpRequestLimit"],
+            "SignedDownloadPerIpRateLimit": defaults["SignedDownloadPerIpRequestLimit"],
         }
         self.assertEqual(
             {name: limit for name, _key, limit, _field, _search, _constraint in cloudfront_frontend.WAF_RATE_LIMIT_CONTRACT},
             expected,
         )
-        media_host = re.search(r"(?m)^  MediaHostName:\n    Type: String\n    Default: (\S+)$", template)
-        self.assertIsNotNone(media_host)
-        media_rule = next(rule for rule in cloudfront_frontend.WAF_RATE_LIMIT_CONTRACT if rule[0] == "MediaPerIpRateLimit")
-        self.assertEqual(media_rule[4], media_host.group(1))

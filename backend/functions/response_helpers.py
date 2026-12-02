@@ -12,7 +12,7 @@ logger.setLevel(logging.INFO)
 ERROR_DETAIL_MAX_CHARS = 300
 _ERROR_DETAIL_REDACTIONS = (
     # Object keys embed album ids and original filenames.
-    (re.compile(r"(albums|public-previews|temp-zips|album-zips|fotomoto|site/hero)/[^\s\"']+"), r"\1/<redacted>"),
+    (re.compile(r"(albums|public-previews|temp-zips|album-zips|site/hero)/[^\s\"']+"), r"\1/<redacted>"),
     (re.compile(r"[^\s@\"']+@[^\s@\"']+\.[^\s@\"']+"), "<email>"),
     (re.compile(r"Bearer\s+[^\s\"']+", re.IGNORECASE), "Bearer <redacted>"),
     # JWTs, presigned signatures, hashes, and other opaque credentials.
