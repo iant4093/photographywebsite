@@ -144,6 +144,10 @@ def main():
     if not origin_domain.endswith(f"-s3alias.s3.{region}.amazonaws.com"):
         raise RuntimeError("The public media origin stack did not provide an S3 access point alias")
     defaults = legacy["DefaultCacheBehavior"]
+    if not legacy.get("CacheBehaviors", {}).get("Items"):
+        # Redirect-only mode keeps just a default redirect behavior (Free plan), so
+        # there are no media policies to copy. Stage from protected-redirect.
+        raise RuntimeError("The legacy media CDN is redirect-only; set LegacyMediaDeliveryMode=protected-redirect first")
     behaviors = [defaults, *legacy["CacheBehaviors"]["Items"]]
     cache_ids = dict.fromkeys(item["CachePolicyId"] for item in behaviors)
     response_ids = dict.fromkeys(item["ResponseHeadersPolicyId"] for item in behaviors)
