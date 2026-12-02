@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 
 vi.mock('../utils/mediaUrls', () => ({
   cdnDomain: 'media.test',
+  cdnBase: 'https://media.test',
   mediaBeforeDisplayUrl: image => image?.before?.status === 'ready' ? image.before.url || '' : '',
   mediaBeforeSrcSet: image => (image?.before?.srcSet || []).map(({ url, width }) => `${url} ${width}w`).join(', '),
   mediaDisplayUrl: image => image.url,

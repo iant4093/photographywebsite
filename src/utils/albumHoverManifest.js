@@ -2,8 +2,9 @@ const MANIFEST_CACHE_LIMIT = 32
 const MANIFEST_MAX_BYTES = 32 * 1024
 const UUID_PATTERN = '[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 const VERSION_PATTERN = '[0-9a-f]{24}'
-const MANIFEST_PATH_PATTERN = new RegExp(`^/public-previews/(${UUID_PATTERN})/v3/hover-(${VERSION_PATTERN})\\.json$`)
-const IMAGE_PATH_PATTERN = new RegExp(`^/public-previews/(${UUID_PATTERN})/v3/[0-9a-f]{24}-w640\\.webp$`)
+// The site serves public media under /media; older URLs used the CDN root.
+const MANIFEST_PATH_PATTERN = new RegExp(`^(?:/media)?/public-previews/(${UUID_PATTERN})/v3/hover-(${VERSION_PATTERN})\\.json$`)
+const IMAGE_PATH_PATTERN = new RegExp(`^(?:/media)?/public-previews/(${UUID_PATTERN})/v3/[0-9a-f]{24}-w640\\.webp$`)
 const manifestCache = new Map()
 const pendingRequests = new Map()
 

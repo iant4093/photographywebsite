@@ -1,8 +1,8 @@
-import { cdnDomain } from './mediaUrls'
+import { cdnBase } from './mediaUrls'
 
 const ORDER_PAGE = 'https://www.pictorem.com/order.html'
 const PRO_ID = 'HQ1RAJ10HOD'
-const MEDIA_ORIGIN = `https://${cdnDomain || 'd1twwtwfz1yeo4.cloudfront.net'}`
+const MEDIA_BASE = cdnBase || 'https://d1twwtwfz1yeo4.cloudfront.net'
 const PRINT_SOURCE_EXTENSION = /\.(jpe?g|png)$/i
 
 function printImageUrl(value) {
@@ -27,7 +27,7 @@ export function pictoremOrderUrl(photo) {
     // display preview, a signed download or the camera-original comparison.
     if (photo?.freshDownloadRequired) return ''
     const image = printImageUrl(photo?.downloadUrl)
-    if (!image || image.origin !== MEDIA_ORIGIN || image.search || !image.pathname.startsWith('/albums/')) return ''
+    if (!image || image.search || !`${image.origin}${image.pathname}`.startsWith(`${MEDIA_BASE}/albums/`)) return ''
     return orderUrl(image)
 }
 

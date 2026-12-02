@@ -96,6 +96,9 @@ self.addEventListener('fetch', event => {
   // Signed-cookie album media is private and short-lived; never cache it or let
   // a slow image/HLS navigation lose the offline-shell race to index.html.
   if (url.pathname.startsWith('/private-media/')) return
+  // Public media is cached by CloudFront and the browser; an image or video
+  // navigation must not race the offline shell either.
+  if (url.pathname.startsWith('/media/')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(networkFirst(request))

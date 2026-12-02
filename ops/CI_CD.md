@@ -224,7 +224,7 @@ scope:
 | `API_ORIGIN_URL` | Regional custom API origin including `/api`; used for the expected 403 direct-origin check. |
 | `EXECUTE_API_URL` | Default execute-api stage URL; used to check that the endpoint is disabled. |
 | `VITE_API_BASE_URL` | Production API base: same-origin `/api` or an HTTPS URL. Currently `/api`. |
-| `VITE_CLOUDFRONT_DOMAIN` | Public media CDN hostname. |
+| `VITE_CLOUDFRONT_DOMAIN` | Public media base: a host, optionally followed by a fixed path. Production uses `iantruongphotography.com/media`, so the site serves its own public media. |
 | `MEDIA_BUCKET_NAME` | Media bucket name; the smoke requests one public CDN object's path directly from regional S3 and expects 403. |
 | `VITE_COGNITO_USER_POOL_ID` | Public Cognito user pool ID. |
 | `VITE_COGNITO_CLIENT_ID` | Public Cognito app client ID. |

@@ -2040,7 +2040,7 @@ function developmentMediaUrl(value) {
     if (!import.meta.env.DEV || typeof value !== 'string') return value
     try {
         const parsed = new URL(value)
-        if (parsed.hostname.endsWith('.cloudfront.net')) {
+        if (parsed.hostname.endsWith('.cloudfront.net') || parsed.pathname.startsWith('/media/')) {
             return `${parsed.pathname}${parsed.search}`
         }
     } catch {

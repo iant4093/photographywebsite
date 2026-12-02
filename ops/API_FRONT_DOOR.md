@@ -312,6 +312,14 @@ while old links are in use. Original and ZIP downloads use
 [signed URLs on the site](#signed-downloads), with presigned S3 URLs only as a
 fallback.
 
+Since December 2026 the backend (`CLOUDFRONT_DOMAIN: ${FrontendUrl}/media`) and
+frontend (`VITE_CLOUDFRONT_DOMAIN=iantruongphotography.com/media`) emit
+`https://iantruongphotography.com/media/...` URLs directly, so pages no longer
+pay a redirect per image. The legacy CDN only redirects old links; retire it
+once its request metrics stay near zero. Hover-preview manifests embed absolute
+URLs, so rebuild them after a media-base change (invoke the builder until its
+reconciliation completes).
+
 Use `ops/cloudfront_public_media.py` to stage the site behavior. Enable the
 legacy cache TTLs only after the backend release can invalidate the site
 distribution. The S3 access point must reject private objects even after a

@@ -169,4 +169,13 @@ describe('hover request resource bounds', () => {
         await expect(fetchAlbumHoverManifest(album)).rejects.toThrow(/size/)
         expect(cancel).toHaveBeenCalledOnce()
     })
+
+    it('accepts manifests and previews served under the site media path', async () => {
+        const base = `https://site.test/media/public-previews/${albumId}/v3`
+        const siteAlbum = { ...album, coverImageUrl: `https://site.test/media/albums/${albumId}/original/cover.jpg`, hoverPreviewManifestUrl: `${base}/hover-${version}.json` }
+        const images = ['1', '2'].map(value => ({ url: `${base}/${value}${'0'.repeat(23)}-w640.webp`, width: 640, height: 427 }))
+        clearAlbumHoverManifestCache()
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(payload({ images }))))
+        await expect(fetchAlbumHoverManifest(siteAlbum)).resolves.toMatchObject({ albumId, version })
+    })
 })
