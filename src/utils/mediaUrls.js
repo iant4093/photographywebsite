@@ -281,10 +281,10 @@ export async function resolveMediaDownloadUrl(request, media) {
 // the caller's album-title name.
 function signedObjectFileName(url) {
     try {
-        const parsed = new URL(url, window.location.href)
-        if (parsed.origin !== window.location.origin || !parsed.pathname.startsWith('/private-media/albums/')) return ''
-        if (!parsed.searchParams.has('Signature')) return ''
-        return uploadOriginalFilename(decodeURIComponent(parsed.pathname.split('/').pop() || ''))
+        const { origin, pathname, search } = new URL(url, location.href)
+        return origin === location.origin && pathname.startsWith('/private-media/albums/') && search.includes('Signature=')
+            ? uploadOriginalFilename(decodeURIComponent(pathname.split('/').pop()))
+            : ''
     } catch {
         return ''
     }
