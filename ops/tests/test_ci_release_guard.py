@@ -2445,6 +2445,28 @@ class PublicPostureSmokeTests(unittest.TestCase):
         with self.assertRaisesRegex(public_posture_smoke.PostureError, "bypasses the canonical media route"):
             public_posture_smoke.run_posture(self.config(), requester=request)
 
+    def test_public_posture_accepts_same_origin_media_under_a_fixed_path(self):
+        upstream = self.requester()
+
+        def serving(prefix):
+            def request(url, timeout, headers, max_bytes):
+                if url.startswith("https://site.test/media/"):
+                    return public_posture_smoke.RawResponse(206, {"content-type": "image/webp"}, b"x")
+                response = upstream(url, timeout, headers, max_bytes)
+                if url.startswith("https://site.test/api/public/albums"):
+                    body = response.body.replace(b"https://media.test/", prefix.encode())
+                    return public_posture_smoke.RawResponse(response.status, response.headers, body)
+                return response
+            return request
+
+        config = replace(self.config(), media_domain="site.test/media")
+        self.assertEqual(public_posture_smoke.validate_config(config).media_domain, "site.test/media")
+        metrics = public_posture_smoke.run_posture(config, requester=serving("https://site.test/media/"))
+        self.assertEqual(metrics["mediaAuthorizationChecks"], 2)
+        # Same host but outside the configured media path is not the exact CDN.
+        with self.assertRaisesRegex(public_posture_smoke.PostureError, "bypasses the exact CDN"):
+            public_posture_smoke.run_posture(config, requester=serving("https://site.test/other/"))
+
     def test_complete_public_posture_contract_passes_with_aggregate_metrics(self):
         metrics = public_posture_smoke.run_posture(
             self.config(), requester=self.requester()
@@ -2642,7 +2664,9 @@ class PublicPostureSmokeTests(unittest.TestCase):
             replace(config, execute_api_url="https://example.test/prod"),
             replace(config, execute_api_url="https://abc.execute-api.us-west-2.amazonaws.com"),
             replace(config, execute_api_url="https://abc.execute-api.us-west-2.amazonaws.com/prod/extra"),
-            replace(config, media_domain="media.test/path"),
+            replace(config, media_domain="media.test/../path"),
+            replace(config, media_domain="media.test/Path?x=1"),
+            replace(config, media_domain="media.test:443/media"),
             replace(config, media_bucket_name="Invalid_Bucket"),
             replace(config, aws_region="us-west"),
             replace(config, expected_release_sha="not-a-sha"),

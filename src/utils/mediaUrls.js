@@ -1,4 +1,7 @@
-export const cdnDomain = import.meta.env.VITE_CLOUDFRONT_DOMAIN
+// Public media base: a host, optionally followed by a fixed path on that host
+// (the site serves its own public media under /media).
+export const cdnDomain = String(import.meta.env.VITE_CLOUDFRONT_DOMAIN || '').replace(/\/+$/, '')
+export const cdnBase = cdnDomain && `https://${cdnDomain}`
 
 const DISPLAY_URL_FIELDS = [
     'url',
@@ -148,7 +151,7 @@ export function annotateMediaExpiry(media) {
 export function cdnUrl(key) {
     if (!key) return ''
     if (/^https?:\/\//i.test(key)) return key
-    return cdnDomain ? `https://${cdnDomain}/${String(key).replace(/^\/+/, '')}` : ''
+    return cdnBase ? `${cdnBase}/${String(key).replace(/^\/+/, '')}` : ''
 }
 
 export function heroCoverUrl() {

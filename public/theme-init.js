@@ -19,7 +19,7 @@
   var route = window.location.pathname.replace(/\/$/, '')
   if (route !== '' && route !== '/videos') return
   var origin = document.currentScript?.dataset.mediaOrigin
-  if (!origin || !/^https:\/\/[a-z0-9.-]+$/i.test(origin)) return
+  if (!origin || !/^https:\/\/[a-z0-9.-]+(?:\/[a-z0-9-]+)*$/i.test(origin)) return
   var video = route === '/videos'
   var still = video ? rememberedReelStill() : null
   var prefix = still

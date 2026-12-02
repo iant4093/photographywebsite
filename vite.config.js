@@ -8,7 +8,7 @@ import { minifyPublicBootstrap } from './scripts/minify-public-bootstrap.mjs'
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
   const mediaDomain = env.VITE_CLOUDFRONT_DOMAIN || 'd1twwtwfz1yeo4.cloudfront.net'
-  const mediaOrigin = `https://${mediaDomain}`
+  const mediaOrigin = new URL(`https://${mediaDomain}`).origin
   // /api writes go to live data, so the dev server proxies it to production
   // only on explicit opt-in. Without it, dev /api requests fail by design.
   // Signed-cookie /private-media rides the same opt-in: its cookies are only
@@ -31,7 +31,11 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         ...apiProxy,
-        // Read-only media CDN paths stay proxied for local UI work.
+        // Read-only media paths stay proxied for local UI work.
+        '/media': {
+          target: mediaOrigin,
+          changeOrigin: true,
+        },
         '/public-previews': {
           target: mediaOrigin,
           changeOrigin: true,

@@ -28,6 +28,7 @@ MAX_HTML_BYTES = 2_000_000
 MAX_SCRIPT_BYTES = 3_000_000
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$")
+MEDIA_PATH_RE = re.compile(r"[a-z0-9-]{1,63}(?:/[a-z0-9-]{1,63}){0,3}")
 BUCKET_RE = re.compile(r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$")
 MEDIA_FIELDS = {
     "coverImageUrl": 2,
@@ -147,9 +148,18 @@ def validate_config(config: PostureConfig) -> PostureConfig:
     execute_host = urllib.parse.urlsplit(execute).hostname or ""
     if ".execute-api." not in execute_host or not execute_host.endswith(".amazonaws.com"):
         raise PostureError("execute API URL has an unexpected host")
-    media_domain = config.media_domain.lower().rstrip(".")
-    if not HOST_RE.fullmatch(media_domain) or ":" in media_domain or "/" in media_domain:
+    # The public media base is a host, optionally followed by a fixed path on that
+    # host (for example ``site.example/media`` when the site serves its own media).
+    media_domain = config.media_domain.lower().rstrip("/")
+    media_host, _, media_path = media_domain.partition("/")
+    media_host = media_host.rstrip(".")
+    if (
+        not HOST_RE.fullmatch(media_host)
+        or ":" in media_host
+        or (media_path and not MEDIA_PATH_RE.fullmatch(media_path))
+    ):
         raise PostureError("media domain is invalid")
+    media_domain = f"{media_host}/{media_path}" if media_path else media_host
     if not BUCKET_RE.fullmatch(config.media_bucket_name):
         raise PostureError("media bucket name is invalid")
     original_bucket = config.original_preview_bucket_name
@@ -293,6 +303,12 @@ def _require_public_stats(response: RawResponse) -> bool:
     return True
 
 
+def _media_base(media_domain: str) -> tuple[str, str]:
+    """Return (host, path prefix ending in '/') for a validated media base."""
+    host, _, path = media_domain.partition("/")
+    return host, f"/{path}/" if path else "/"
+
+
 def _inspect_media_urls(value: object, expected_host: str, candidates: list[tuple[int, str]], *,
                         original_bucket: str = "", region: str = "", original_candidates: list[str] | None = None,
                         album_id: str = "") -> None:
@@ -323,9 +339,11 @@ def _inspect_media_urls(value: object, expected_host: str, candidates: list[tupl
             if not isinstance(item, str):
                 raise PostureError("public media URL is not a string")
             parsed = urllib.parse.urlsplit(item)
+            media_host, media_prefix = _media_base(expected_host)
             if (
                 parsed.scheme != "https"
-                or parsed.hostname != expected_host
+                or parsed.hostname != media_host
+                or not parsed.path.startswith(media_prefix)
                 or parsed.username
                 or parsed.password
                 or "x-amz-" in parsed.query.lower()
@@ -462,6 +480,7 @@ def run_posture(
         raise PostureError("public CDN media candidate is unavailable")
 
     media_path = urllib.parse.urlsplit(media_url).path
+    media_path = "/" + media_path[len(_media_base(config.media_domain)[1]):]
     bucket_url = (
         f"https://{config.media_bucket_name}.s3.{config.aws_region}.amazonaws.com"
         f"{media_path}"

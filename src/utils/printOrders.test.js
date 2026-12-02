@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { canPrintProtectedPhoto, pictoremOrderUrl, pictoremProtectedOrderUrl } from './printOrders'
 
-vi.mock('./mediaUrls', () => ({ cdnDomain: 'media.test' }))
+vi.mock('./mediaUrls', () => ({ cdnDomain: 'media.test', cdnBase: 'https://media.test' }))
 
 const downloadUrl = 'https://media.test/albums/album/original/Cape%20Horn%20%26%20River.JPG'
 

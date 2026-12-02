@@ -12,7 +12,9 @@ const root = resolve(process.env.VISITOR_BUILD_ROOT || 'dist')
 const baselineRoot = process.env.VISITOR_BASELINE_ROOT && resolve(process.env.VISITOR_BASELINE_ROOT)
 const evidence = process.env.VISITOR_EVIDENCE_DIR && resolve(process.env.VISITOR_EVIDENCE_DIR)
 const engine = process.env.VISITOR_BROWSER || 'chromium'
-const mediaDomain = process.env.VISITOR_MEDIA_DOMAIN || 'd1twwtwfz1yeo4.cloudfront.net'
+// A host, optionally with the fixed path the site serves media under (host/media).
+const mediaDomain = (process.env.VISITOR_MEDIA_DOMAIN || 'd1twwtwfz1yeo4.cloudfront.net').replace(/\/+$/, '')
+const isMediaUrl = url => url.href.startsWith(`https://${mediaDomain}/`)
 const apiPrefix = new URL(process.env.VISITOR_API_BASE || '/api', 'https://visitor.invalid').pathname.replace(/\/+$/, '')
 const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' }
 let fixtureDownload
@@ -141,7 +143,7 @@ async function openCase({ width, height = 900, count = 85, baseline = false, mod
         if (url.origin === origin && url.pathname === '/fixture-download.webp') return route.continue()
         if (request.resourceType() === 'document' && url.origin === 'https://www.pictorem.com' && url.pathname === '/order.html') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Fixture checkout</title><h1>Fixture print options</h1>' })
         if (url.protocol === 'blob:') return route.continue()
-        if (url.hostname === mediaDomain && /\/original\/photo-\d+\.jpg$/.test(url.pathname)) {
+        if (isMediaUrl(url) && /\/original\/photo-\d+\.jpg$/.test(url.pathname)) {
             if (detailDelay) await new Promise(done => setTimeout(done, detailDelay))
             return route.fulfill({ contentType: 'image/webp', headers: { 'access-control-allow-origin': '*' }, body: images[1920] }).catch(() => {})
         }
@@ -150,7 +152,7 @@ async function openCase({ width, height = 900, count = 85, baseline = false, mod
             const width = Number(url.pathname.match(/-w(\d+)/)?.[1] || url.pathname.match(/hero-(\d+)/)?.[1] || 640)
             return route.fulfill({ contentType: 'image/webp', headers: { 'access-control-allow-origin': '*' }, body: images[width] || images[1920] }).catch(() => {})
         }
-        if (url.hostname === mediaDomain && url.pathname.endsWith('.json')) {
+        if (isMediaUrl(url) && url.pathname.endsWith('.json')) {
             if (albumPreview && url.href === manifestUrl) return route.fulfill({
                 headers: { 'access-control-allow-origin': '*' },
                 json: {

@@ -295,7 +295,8 @@ class PreviewDeliveryAndOperationsTests(unittest.TestCase):
         ):
             with self.subTest(function=logical_id):
                 block = resource_block(logical_id)
-                self.assertIn("CLOUDFRONT_DOMAIN: !GetAtt ImagesCloudFront.DomainName", block)
+                # Public media is served by the site itself under /media.
+                self.assertIn("CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'", block)
 
     def test_protected_preview_delivery_rechecks_visibility_while_public_aliases_are_cached(self) -> None:
         policy = resource_block("ImagesBucketPolicy")

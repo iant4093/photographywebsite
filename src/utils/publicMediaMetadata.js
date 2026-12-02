@@ -1,4 +1,4 @@
-import { cdnDomain, cdnUrl, PREVIEW_VERSION, PREVIEW_WIDTHS, HERO_PUBLISHED_EVENT } from './mediaUrls'
+import { cdnBase, cdnUrl, PREVIEW_VERSION, PREVIEW_WIDTHS, HERO_PUBLISHED_EVENT } from './mediaUrls'
 
 const HERO_VERSION_PATTERN = /^[a-f0-9]{32}$/
 
@@ -62,8 +62,10 @@ export async function albumCoverPreviewSrcSet(album) {
     let rawKey
     try {
         const parsed = new URL(cover)
-        if (cdnDomain && parsed.hostname !== cdnDomain) return ''
-        rawKey = decodeURIComponent(parsed.pathname.replace(/^\/+/, ''))
+        const base = cdnBase || parsed.origin
+        const path = `${parsed.origin}${parsed.pathname}`
+        if (!path.startsWith(`${base}/`)) return ''
+        rawKey = decodeURIComponent(path.slice(base.length + 1))
     } catch {
         return ''
     }

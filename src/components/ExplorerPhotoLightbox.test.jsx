@@ -4,7 +4,7 @@ const loader = vi.hoisted(() => ({ loadExplorerViewer: vi.fn(), readExplorerView
 const sharing = vi.hoisted(() => ({ sharePage: vi.fn() }))
 vi.mock('../utils/explorerViewer', () => loader)
 vi.mock('../utils/share', () => sharing)
-vi.mock('../utils/mediaUrls', () => ({ cdnDomain: 'media.test', mediaDisplayUrl: image => image.url, mediaId: image => image.id, mediaPreviewSrcSet: () => '', mediaBeforeDisplayUrl: image => image?.before?.url || '', mediaBeforeSrcSet: () => '' }))
+vi.mock('../utils/mediaUrls', () => ({ cdnDomain: 'media.test', cdnBase: 'https://media.test', mediaDisplayUrl: image => image.url, mediaId: image => image.id, mediaPreviewSrcSet: () => '', mediaBeforeDisplayUrl: image => image?.before?.url || '', mediaBeforeSrcSet: () => '' }))
 vi.mock('../utils/mediaAccessibility', () => ({ photoDescription: image => image.title }))
 import ExplorerPhotoLightbox from './ExplorerPhotoLightbox'
 
