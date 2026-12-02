@@ -519,3 +519,15 @@ class CatalogRotationTests(unittest.TestCase):
         template = (Path(__file__).resolve().parents[1] / "photo_api_template.yaml").read_text(encoding="utf-8")
         expiration_days = int(re.search(r"ExpirationInDays: (\d+)", template).group(1))
         self.assertLessEqual(publisher.ROTATION_SECONDS + 3 * 86400, expiration_days * 86400)
+
+
+class BackfillOrderTests(unittest.TestCase):
+    def test_backfill_interleaves_albums_so_jobs_do_not_contend_for_one_lease(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import backfill_photo_api_wallpapers as backfill
+        jobs = [{"albumId": album, "rawKey": f"albums/{album}/{index}.jpg", "previewVersion": 3}
+                for album, count in (("a", 3), ("b", 1), ("c", 2)) for index in range(count)]
+        ordered = backfill.interleave_albums(jobs)
+        self.assertEqual([job["albumId"] for job in ordered], ["a", "b", "c", "a", "c", "a"])
+        self.assertEqual(sorted(map(str, ordered)), sorted(map(str, jobs)))
+        self.assertEqual(backfill.interleave_albums([]), [])
