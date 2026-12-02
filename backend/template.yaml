@@ -1066,6 +1066,8 @@ Resources:
                 StringEquals:
                   AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
             - !Ref AWS::NoValue
+          # The Photo API serves only screen-sized derivatives (wallpaper JPEGs
+          # and v3 previews), never originals, so it may read nothing else.
           - !If
             - IsPhotoApiProduction
             - Sid: AllowPhotoApiPublicAlbumObjects
@@ -1073,7 +1075,9 @@ Resources:
               Principal:
                 Service: cloudfront.amazonaws.com
               Action: s3:GetObject
-              Resource: !Sub '${ImagesBucket.Arn}/albums/*'
+              Resource:
+                - !Sub '${ImagesBucket.Arn}/albums/*/wallpaper/v1/*'
+                - !Sub '${ImagesBucket.Arn}/albums/*/preview/v3/*'
               Condition:
                 StringEquals:
                   AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/ELJ8B08P3KWJ6'

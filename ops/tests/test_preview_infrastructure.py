@@ -132,6 +132,21 @@ class PreviewWorkerTests(unittest.TestCase):
         self.assertNotIn("/albums/*'", album_statements[0])
         self.assertNotIn("/preview/", album_statements[0])
 
+    def test_photo_api_bucket_grant_excludes_originals(self) -> None:
+        policy = resource_block("ImagesBucketPolicy")
+        statement = policy.split("- Sid: AllowPhotoApiPublicAlbumObjects", 1)[1].split("- !Ref AWS::NoValue", 1)[0]
+        self.assertIn(
+            "Resource:\n"
+            "                - !Sub '${ImagesBucket.Arn}/albums/*/wallpaper/v1/*'\n"
+            "                - !Sub '${ImagesBucket.Arn}/albums/*/preview/v3/*'\n"
+            "              Condition:",
+            statement,
+        )
+        self.assertEqual(statement.count("${ImagesBucket.Arn}"), 2)
+        self.assertIn("distribution/ELJ8B08P3KWJ6", statement)
+        self.assertIn("s3:ExistingObjectTag/visibility: public", statement)
+        self.assertIn("Action: s3:GetObject\n", statement)
+
     def test_exact_api_functions_receive_external_metadata_permissions(self) -> None:
         for logical_id in (
             "GetPublicAlbumFunction",

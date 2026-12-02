@@ -320,5 +320,13 @@ successful signed request to the other behavior.
 The backend stack's `LegacyMediaDeliveryMode` parameter starts at `direct`.
 Switch to `protected-redirect` after the public photo, manifest, video, and signed
 media checks pass on the site. Verify existing URLs, browser CORS requests, and
-ZIP downloads before setting `redirect-only`, which removes the legacy WAF
-association and S3 read grant. Returning to `direct` restores the old path.
+ZIP downloads before setting `redirect-only`, which removes the shared WAF
+association and S3 read grant. In `redirect-only` the legacy CDN keeps one
+default redirect behavior with AWS-managed policies, no access logs, and its own
+`IanPhotography-LegacyMedia-<stage>` ACL from the WAF stack, which subscribes
+both to the CloudFront Free flat-rate plan (`LegacyMediaFreePlan=subscribed`).
+Staging the site behavior with `ops/cloudfront_public_media.py` copies the
+legacy media policies, so it needs `protected-redirect`; only its
+`--publish-legacy-redirect` mode is safe in `redirect-only`. Returning to
+`direct` restores the old path; set `LegacyMediaFreePlan=disabled` on the WAF
+stack first, because a plan distribution cannot leave its plan ACL.

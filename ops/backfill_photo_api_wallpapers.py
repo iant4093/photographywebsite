@@ -107,7 +107,25 @@ def build_plan(albums: list[tuple[dict[str, Any], list[Any], list[dict[str, Any]
                 counts["wallpaperCurrentCount"] += 1
     jobs.sort(key=lambda job: (job["albumId"], job["rawKey"]))
     counts["plannedJobCount"] = len(jobs)
-    return jobs, counts
+    return interleave_albums(jobs), counts
+
+
+def interleave_albums(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Order sorted jobs round-robin across albums.
+
+    Each job takes its album's media lease, and every committed wallpaper set
+    triggers that album's hover-manifest rebuild, which takes the same lease.
+    Consecutive jobs for one album therefore contend and fall back to the
+    queue's long retry delay; spreading albums apart avoids that.
+    """
+    by_album: dict[str, list[dict[str, Any]]] = {}
+    for job in jobs:
+        by_album.setdefault(job["albumId"], []).append(job)
+    queues = [by_album[album_id] for album_id in sorted(by_album)]
+    ordered = []
+    for index in range(max((len(queue) for queue in queues), default=0)):
+        ordered.extend(queue[index] for queue in queues if index < len(queue))
+    return ordered
 
 
 def load_public_albums(tables: dict[str, str], profile: str | None, region: str | None):
