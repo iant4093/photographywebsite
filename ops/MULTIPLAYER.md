@@ -1032,28 +1032,22 @@ needs a GitHub secret.
    namespaces belong to the Worker script.
 
 4. **Store the token in AWS Secrets Manager** (production account,
-   `us-west-2`), using the exact name the role allows. Reading from stdin keeps
-   the token out of shell history and `ps`:
+   `us-west-2`). Run the helper yourself, with the AWS CLI signed in:
 
    ```bash
-   read -rs CF_TOKEN   # paste the token, press Enter
-   printf '%s' "$CF_TOKEN" | aws secretsmanager create-secret \
-     --region us-west-2 \
-     --name ian-photography/multiplayer/cloudflare-api-token \
-     --description "Cloudflare Workers deploy token for the museum multiplayer Worker (CI only)" \
-     --secret-string file:///dev/stdin \
-     --tags Key=Application,Value=IanTruongPhotography Key=Feature,Value=multiplayer
-   unset CF_TOKEN
+   CLOUDFLARE_ACCOUNT_ID=<account id> ./ops/multiplayer_store_token.sh
    ```
+
+   It asks you to paste the token without showing it, checks with Cloudflare
+   that the token is active for that account, and stores the bare token under
+   `ian-photography/multiplayer/cloudflare-api-token`. The first run creates
+   the secret and later runs replace its value, so the same command rotates
+   it. The token never reaches shell history, the process list or the output.
+   Afterwards, delete any older token in Cloudflare.
 
    Do not pass `--kms-key-id`. The default AWS-managed `aws/secretsmanager`
    key has no monthly key charge, and its key policy lets the role decrypt
-   through Secrets Manager. The secret value must be the bare token string,
-   not JSON.
-
-   To rotate later, create a new token, then run the same pipe with
-   `aws secretsmanager put-secret-value --region us-west-2 --secret-id ian-photography/multiplayer/cloudflare-api-token --secret-string file:///dev/stdin`,
-   and finally delete the old token in Cloudflare.
+   through Secrets Manager.
 
 5. **Deploy the updated CI bootstrap stack.** It adds the role
    `ian-photography-github-production-multiplayer` and the output
