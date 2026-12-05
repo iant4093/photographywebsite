@@ -123,6 +123,13 @@ class Connection:
             self.sock.close()
 
 
+def tls_context() -> ssl.SSLContext:
+    """Verified TLS 1.2 or newer: never fall back to TLS 1.0 or 1.1."""
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 def handshake(url: str, origin: str, *, timeout: float = 10.0, connect=socket.create_connection,
               context: ssl.SSLContext | None = None, key: str | None = None):
     """Return (status, Connection or None). The socket is closed unless status is 101."""
@@ -131,7 +138,7 @@ def handshake(url: str, origin: str, *, timeout: float = 10.0, connect=socket.cr
     secure = parts.scheme == "wss"
     port = parts.port or (443 if secure else 80)
     raw = connect((parts.hostname, port), timeout=timeout)
-    sock = (context or ssl.create_default_context()).wrap_socket(raw, server_hostname=parts.hostname) if secure else raw
+    sock = (context or tls_context()).wrap_socket(raw, server_hostname=parts.hostname) if secure else raw
     sock.settimeout(timeout)
     key = key or base64.b64encode(os.urandom(16)).decode()
     request = (

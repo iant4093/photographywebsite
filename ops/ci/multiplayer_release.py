@@ -262,7 +262,6 @@ def deploy(release: Path, wrangler: Path, release_sha: str, account_id: str, *, 
         raise ReleaseError("the pinned Wrangler executable is missing; run npm ci in multiplayer/")
     digest = verified_digest(release)
     token = read_token(secret_id, region, client_factory=client_factory)
-    emit(f"::add-mask::{token}")
     with tempfile.TemporaryDirectory(prefix="multiplayer-deploy-") as work:
         workdir = Path(work)
         shutil.copytree(release / "bundle", workdir / "bundle")
@@ -276,10 +275,20 @@ def deploy(release: Path, wrangler: Path, release_sha: str, account_id: str, *, 
             "--message", f"release {release_sha[:12]} artifact {digest[:12]}",
         ]
         try:
-            completed = (run or subprocess.run)(command, cwd=workdir, env=wrangler_environment(token, account_id), timeout=600, check=False)
+            completed = (run or subprocess.run)(command, cwd=workdir, env=wrangler_environment(token, account_id), timeout=600,
+                                                check=False, capture_output=True, text=True)
         except subprocess.TimeoutExpired as error:
             raise ReleaseError("wrangler deploy timed out") from error
+    # The token is never written to the log, not even to mask it: Wrangler's
+    # output is captured and shown with any copy of the token blanked out.
+    for stream in (completed.stdout, completed.stderr):
+        if stream:
+            emit(redact(stream, token))
     return completed.returncode
+
+
+def redact(text: str, secret: str) -> str:
+    return text.replace(secret, "[redacted]") if secret else text
 
 
 def main(argv: list[str] | None = None) -> int:

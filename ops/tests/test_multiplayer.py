@@ -299,13 +299,15 @@ class DeployTests(unittest.TestCase):
         def run(command, **kwargs):
             workdir = Path(kwargs["cwd"])
             calls.append((command, kwargs, release.artifact_digest(workdir)))
-            return subprocess.CompletedProcess(command, 0)
+            # Even if Wrangler echoed the token, the log must not show it.
+            return subprocess.CompletedProcess(command, 0, stdout=f"Uploaded with {TOKEN}\n", stderr="")
 
         base = {"PATH": "/bin", "AWS_SECRET_ACCESS_KEY": "aws", "AWS_SESSION_TOKEN": "aws", "HOME": "/h"}
         with mock.patch.dict(release.os.environ, base, clear=True):
             code = release.deploy(self.release, self.wrangler, SHA, ACCOUNT, client_factory=factory, run=run, emit=emitted.append)
         self.assertEqual(code, 0)
-        self.assertEqual(emitted, [f"::add-mask::{TOKEN}"])
+        self.assertEqual(emitted, ["Uploaded with [redacted]\n"])
+        self.assertFalse(any(TOKEN in line for line in emitted))
         factory.assert_called_once_with("secretsmanager", "us-west-2")
         secrets.get_secret_value.assert_called_once_with(SecretId=release.SECRET_NAME, VersionStage="AWSCURRENT")
         command, kwargs, staged_digest = calls[0]
@@ -360,7 +362,8 @@ class DeployTests(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = release.main(["deploy", "--release", str(self.release), "--wrangler", str(self.wrangler), "--release-sha", SHA])
         self.assertEqual(code, 0)
-        self.assertIn("::add-mask::", out.getvalue())
+        self.assertNotIn("add-mask", out.getvalue())
+        self.assertEqual(release.redact("plain", ""), "plain")
         self.assertEqual(release.wrangler_environment("t", ACCOUNT, {"PATH": "/bin"})["PATH"], "/bin")
 
 
@@ -471,6 +474,12 @@ class WebSocketClientTests(unittest.TestCase):
         sock = FakeSocket(response, chunk=4096)
         connect = mock.Mock(return_value=sock)
         return sock, connect, smoke.handshake(url, "https://site.test", connect=connect, key=KEY)
+
+    def test_tls_context_verifies_and_refuses_tls_before_1_2(self):
+        context = smoke.tls_context()
+        self.assertEqual(context.minimum_version, smoke.ssl.TLSVersion.TLSv1_2)
+        self.assertEqual(context.verify_mode, smoke.ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
 
     def test_handshake_upgrades_with_origin_and_validates_accept(self):
         sock, connect, (status, connection) = self.handshake(upgrade_response(extra=text({"type": "x"})))
