@@ -112,8 +112,37 @@ def _violation(code: str, subject: str, actual: int, limit: int) -> dict:
     return {"code": code, "subject": subject, "actual": actual, "limit": limit}
 
 
+def _separate_assets(root: Path, files: list[Path], section: dict) -> tuple[list[Path], dict, list[dict]]:
+    """Budget lazily loaded asset folders (the 3D gallery's avatar models)
+    on their own, so the site-wide totals keep guarding the pages everyone loads."""
+    groups = section.get("separateAssets", {})
+    if not isinstance(groups, dict):
+        raise BudgetError("separateAssets must be an object")
+    remaining = list(files)
+    metrics: dict = {}
+    violations: list[dict] = []
+    for prefix, limits in sorted(groups.items()):
+        if not isinstance(prefix, str) or not prefix.endswith("/") or prefix.startswith("/") or ".." in prefix:
+            raise BudgetError("separateAssets keys must be relative folder prefixes ending in /")
+        if not isinstance(limits, dict):
+            raise BudgetError("separateAssets limits must be objects")
+        members = [path for path in remaining if path.relative_to(root).as_posix().startswith(prefix)]
+        remaining = [path for path in remaining if path not in members]
+        group = {
+            "fileCount": len(members),
+            "totalBytes": sum(_file_size(path) for path in members),
+            "largestFileBytes": max((_file_size(path) for path in members), default=0),
+        }
+        metrics[prefix] = group
+        for name in ("fileCount", "totalBytes", "largestFileBytes"):
+            limit = _integer(limits, name)
+            if group[name] > limit:
+                violations.append(_violation("budget_exceeded", f"{prefix}{name}", group[name], limit))
+    return remaining, metrics, violations
+
+
 def evaluate_frontend(root: Path, section: dict) -> dict:
-    files = _artifact_files(root)
+    files, separate, separate_violations = _separate_assets(root, _artifact_files(root), section)
     index = root / "index.html"
     if not index.is_file() or index.is_symlink():
         raise BudgetError("frontend artifact has no regular index.html")
@@ -143,13 +172,17 @@ def evaluate_frontend(root: Path, section: dict) -> dict:
         limit = _integer(section, name)
         if actual > limit:
             violations.append(_violation("budget_exceeded", name, actual, limit))
-    return {
+    violations.extend(separate_violations)
+    evidence = {
         "schemaVersion": 1,
         "kind": "frontend-artifact-budget",
         "passed": not violations,
         "metrics": metrics,
         "violations": violations,
     }
+    if separate:
+        evidence["separateAssets"] = separate
+    return evidence
 
 
 def parse_makefile_allowlists(path: Path) -> dict[str, set[str]]:
@@ -281,6 +314,33 @@ def evaluate_sam(
     }
 
 
+def evaluate_multiplayer(root: Path, section: object) -> dict:
+    """Budget the bundled Cloudflare Worker module(s) that will be uploaded."""
+    if not isinstance(section, dict):
+        raise BudgetError("multiplayer budgets are missing")
+    files = _artifact_files(root)
+    modules = [path for path in files if path.suffix in {".js", ".mjs"}]
+    if not modules or len(modules) != len(files):
+        raise BudgetError("multiplayer bundle must contain only JavaScript modules")
+    metrics = {
+        "fileCount": len(files),
+        "bundleBytes": sum(path.stat().st_size for path in files),
+        "bundleGzipBytes": _gzip_size(files),
+    }
+    violations = []
+    for name in ("fileCount", "bundleBytes", "bundleGzipBytes"):
+        limit = _integer(section, name)
+        if metrics[name] > limit:
+            violations.append(_violation("budget_exceeded", name, metrics[name], limit))
+    return {
+        "schemaVersion": 1,
+        "kind": "multiplayer-artifact-budget",
+        "passed": not violations,
+        "metrics": metrics,
+        "violations": violations,
+    }
+
+
 def _write_evidence(path: Path, evidence: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -298,12 +358,16 @@ def main(argv: list[str] | None = None) -> int:
     sam.add_argument("--makefile", type=Path, default=Path("backend/Makefile"))
     sam.add_argument("--template", type=Path, default=Path("backend/template.yaml"))
     sam.add_argument("--source-root", type=Path, default=Path("backend/functions"))
+    multiplayer = subparsers.add_parser("multiplayer")
+    multiplayer.add_argument("--root", type=Path, required=True)
     args = parser.parse_args(argv)
 
     try:
         config = load_config(args.config)
         if args.kind == "frontend":
             evidence = evaluate_frontend(args.root, config["frontend"])
+        elif args.kind == "multiplayer":
+            evidence = evaluate_multiplayer(args.root, config.get("multiplayer"))
         else:
             evidence = evaluate_sam(
                 args.build_root,

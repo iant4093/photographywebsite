@@ -112,7 +112,7 @@ class CiBootstrapTemplateTests(unittest.TestCase):
         self.assertIn("- sts.amazonaws.com", provider)
 
     def test_all_oidc_trusts_use_exact_repository_audience_and_main_ref_subject(self):
-        for logical_id in ("PlanRole", "ExecuteRole", "FrontendRole", "AuditRole"):
+        for logical_id in ("PlanRole", "ExecuteRole", "FrontendRole", "AuditRole", "MultiplayerDeployRole"):
             with self.subTest(role=logical_id):
                 block = resource_block(logical_id)
                 self.assertIn("Action: sts:AssumeRoleWithWebIdentity", block)
@@ -1047,6 +1047,7 @@ fi
             "ExecuteRole",
             "FrontendRole",
             "AuditRole",
+            "MultiplayerDeployRole",
             "CloudFormationExecutionRole",
             *EXECUTION_POLICY_IDS,
         )
@@ -1080,8 +1081,10 @@ fi
         self.assertIn("termination protection", RUNBOOK.lower())
 
     def test_quality_gate_enforces_and_retains_both_artifact_budget_reports(self):
-        self.assertEqual(WORKFLOW.count("python3 ops/ci/artifact_budget.py"), 2)
+        self.assertEqual(WORKFLOW.count("python3 ops/ci/artifact_budget.py"), 3)
         self.assertIn("--root release-frontend/dist", WORKFLOW)
+        self.assertIn("--root release-multiplayer/bundle", WORKFLOW)
+        self.assertIn("name: multiplayer-artifact-budget", WORKFLOW)
         self.assertIn("--build-root backend/.aws-sam/build", WORKFLOW)
         self.assertIn("--makefile backend/Makefile", WORKFLOW)
         self.assertIn("name: frontend-artifact-budget", WORKFLOW)

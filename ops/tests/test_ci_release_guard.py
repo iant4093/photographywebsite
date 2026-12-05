@@ -2951,7 +2951,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.assertIn("noop: ${{ steps.plan.outputs.noop }}", release)
         self.assertRegex(
             release,
-            r"(?s)frontend-deploy:\s+name: Deploy exact frontend artifact\s+needs: \[attest, backend-smoke\]\s+if: always\(\) && needs\.attest\.result == 'success' && needs\.backend-smoke\.result == 'success'",
+            r"(?s)frontend-deploy:\s+name: Deploy exact frontend artifact\s+needs: \[attest, backend-smoke, multiplayer-deploy\]\s+if: always\(\) && needs\.attest\.result == 'success' && needs\.backend-smoke\.result == 'success' && \(needs\.multiplayer-deploy\.result == 'success' \|\| needs\.multiplayer-deploy\.result == 'skipped'\)",
         )
         self.assertRegex(release, r"(?s)Create non-executing guarded change set\s+id: plan")
         for source in (release, manual):

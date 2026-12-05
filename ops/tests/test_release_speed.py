@@ -195,7 +195,7 @@ class BackendScopeTests(unittest.TestCase):
                                 subprocess.CompletedProcess([], diff, paths, b'')])
 
     def test_only_frontend_paths_skip_and_actual_deployed_revision_is_used(self):
-        git = self.git(b'src/page.jsx\0package-lock.json\0index.html\0')
+        git = self.git(b'src/page.jsx\0package-lock.json\0index.html\0multiplayer/src/worker.js\0')
         self.assertFalse(backend_scope.requires_backend(A, B, git=git))
         self.assertEqual(git.call_args.args[0][-3:], [A, B, '--'])
         for path in ['backend/functions/handler.py', 'ops/ci/backend_plan.sh', '.github/workflows/_quality.yml',
@@ -241,7 +241,8 @@ class BackendScopeTests(unittest.TestCase):
         self.assertIn('verify-manifest release/frontend/dist release/frontend/manifest.json', quality)
         for workflow in ['release-production.yml', 'manual-release.yml']:
             source = (ROOT / '.github/workflows' / workflow).read_text()
-            self.assertEqual(source.count('-r ops/ci/requirements-aws.txt'), 2)
+            # Backend plan, frontend deploy, and the multiplayer token read.
+            self.assertEqual(source.count('-r ops/ci/requirements-aws.txt'), 3)
 
 
 if __name__ == '__main__':

@@ -13,6 +13,7 @@ import base64
 import copy
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -136,9 +137,24 @@ def normalize_policy(value: Any) -> Any:
     return value
 
 
+MULTIPLAYER_ORIGIN = re.compile(
+    r"^wss://(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$"
+)
+
+
+def multiplayer_origin_source(value: str | None) -> str:
+    """Exact wss:// origin for the museum multiplayer Worker, or empty when unset."""
+    if not value:
+        return ""
+    origin = value.strip().lower().rstrip("/")
+    if not MULTIPLAYER_ORIGIN.fullmatch(origin):
+        raise SystemExit("Refusing CSP: --multiplayer-origin must be an exact wss://hostname origin.")
+    return origin
+
+
 def render_csp(
     baseline: dict[str, Any], *, media_domain: str, api_id: str, region: str, bucket: str,
-    original_preview_bucket: str | None = None,
+    original_preview_bucket: str | None = None, multiplayer_origin: str | None = None,
 ) -> str:
     s3_origins = " ".join(
         sorted(
@@ -153,7 +169,10 @@ def render_csp(
         api_origin=f"https://{api_id}.execute-api.{region}.amazonaws.com",
         cognito_origin=f"https://cognito-idp.{region}.amazonaws.com",
         s3_origins=s3_origins,
+        multiplayer_origin=multiplayer_origin_source(multiplayer_origin),
     )
+    # An unset optional source must not leave a doubled space in the header.
+    policy = re.sub(r" {2,}", " ", policy)
     if original_preview_bucket:
         origins = (
             f"https://{original_preview_bucket}.s3.amazonaws.com "
@@ -1157,6 +1176,10 @@ def main() -> int:
         help="Bind the SAM signed-cookie private-media origin and private-media/* behavior",
     )
     parser.add_argument("--logging-bucket-domain", help="Opt-in standard-log S3 domain; never inferred")
+    parser.add_argument(
+        "--multiplayer-origin",
+        help="Exact wss:// multiplayer Worker origin for connect-src (overrides the baseline's multiplayer_origin)",
+    )
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
 
@@ -1180,6 +1203,8 @@ def main() -> int:
         region=args.region,
         bucket=media_bucket,
         original_preview_bucket=stack_resource(args.stack_name, "OriginalPreviewBucket", args.profile, args.region),
+        # The reviewed origin lives in the baseline so later edge runs keep it.
+        multiplayer_origin=args.multiplayer_origin or baseline.get("multiplayer_origin"),
     )
     current = aws_json(
         ["cloudfront", "get-distribution-config", "--id", distribution_id],

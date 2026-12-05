@@ -13,6 +13,8 @@ A push to `main` runs the `Release production` workflow
 (`backend/template.yaml`) and the frontend build. The `manual-release.yml`
 workflow redeploys the frontend, the backend or both from an earlier successful
 production run. These two workflows are the only automated path to production.
+They also upload the museum multiplayer Worker to Cloudflare when it is
+configured ([`MULTIPLAYER.md`](MULTIPLAYER.md)).
 
 The remaining stacks and settings are deployed by hand from their runbooks:
 
@@ -47,6 +49,7 @@ dry-run by default. Apply requires the guard values printed by the dry run
 | [`SECURITY_OBSERVABILITY.md`](SECURITY_OBSERVABILITY.md) | Structured audit logging, alert ownership, triage |
 | [`ALARM_REGISTRY.md`](ALARM_REGISTRY.md) | Alarm-to-runbook map and notification delivery |
 | [`OBSERVABILITY.md`](OBSERVABILITY.md) | Free CloudFront metrics dashboard, edge 5xx alarms, API metrics |
+| [`MULTIPLAYER.md`](MULTIPLAYER.md) | Cloudflare Worker and Durable Object for the shared museum room: limits, local dev, deploy, rollback, owner setup |
 
 ## What's in source control
 

@@ -20,7 +20,9 @@ from ops.ci.aws_requests import client  # noqa: E402
 from ops.ci.release_guard import require_stack_invariants  # noqa: E402
 
 SHA = re.compile(r"[0-9a-f]{40}")
-FRONTEND_ROOTS = {"src", "public", "tests"}
+# Paths that never change the SAM application. multiplayer/ is the separately
+# deployed Cloudflare Worker, released by its own job with its own identity.
+FRONTEND_ROOTS = {"src", "public", "tests", "multiplayer"}
 FRONTEND_FILES = {"index.html", "print.html", "package.json", "package-lock.json",
                   "vite.config.js", "eslint.config.js", "vitest.config.js"}
 

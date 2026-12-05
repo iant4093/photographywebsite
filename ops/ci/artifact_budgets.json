@@ -1,14 +1,26 @@
 {
   "schemaVersion": 1,
   "frontend": {
-    "totalUncompressedBytes": 12670000,
-    "totalGzipBytes": 9470000,
+    "totalUncompressedBytes": 13400000,
+    "totalGzipBytes": 9650000,
     "entryJavaScriptBytes": 366000,
     "entryJavaScriptGzipBytes": 120000,
     "entryCssBytes": 95000,
     "entryCssGzipBytes": 17000,
     "largestChunkBytes": 930000,
-    "largestChunkGzipBytes": 255000
+    "largestChunkGzipBytes": 255000,
+    "separateAssets": {
+      "assets/museum/avatars/": {
+        "fileCount": 24,
+        "totalBytes": 15000000,
+        "largestFileBytes": 2100000
+      }
+    }
+  },
+  "multiplayer": {
+    "fileCount": 2,
+    "bundleBytes": 250000,
+    "bundleGzipBytes": 80000
   },
   "sam": {
     "default": {
