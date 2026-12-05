@@ -704,6 +704,16 @@ class CspAndScopeTests(unittest.TestCase):
                 cloudfront_frontend.render_csp(BASELINE, **self.args, multiplayer_origin=value)
 
 
+    def test_gallery_model_textures_may_be_fetched_from_blob_urls(self):
+        # GLTFLoader hands embedded textures to ImageBitmapLoader, which fetch()es
+        # a blob: URL in Chrome and Firefox. Without blob: in connect-src every
+        # visitor avatar renders untextured (all white) in production.
+        rendered = cloudfront_frontend.render_csp(BASELINE, **self.args)
+        directives = {part.split()[0]: part.split()[1:] for part in rendered.split(";") if part.strip()}
+        self.assertIn("blob:", directives["connect-src"])
+        self.assertIn("blob:", directives["img-src"])
+
+
 class WorkflowContractTests(unittest.TestCase):
     def job(self, source, name):
         start = source.index(f"\n  {name}:\n")
