@@ -4,25 +4,31 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { museumGalleryDisplayParts, museumGalleryDisplays, museumReadingProps } from '../../utils/museumDecor'
+import { museumGalleryDisplayParts, museumGalleryDisplays, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
+import MuseumGlows from './MuseumGlows'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
-import { createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
+import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
 import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { museumHallSconcePlacements } from '../../utils/museumSupport'
-import { BENCH_PALETTES } from '../../utils/museumRugs'
+import { BENCH_PALETTES, createMuseumRugGeometry } from '../../utils/museumRugs'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
-import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_LEAF_MESH, museumPlantLeaves } from '../../utils/museumPlants'
+import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_INNER_LEAF_COUNT, MUSEUM_PLANT_LEAF_DETAIL, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
+import { shareTextureImage } from '../../utils/museumTextureShare'
+import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
+import { applyMuseumLeafSway } from '../../utils/museumAmbient'
 
 const DARK_BRASS = '#735332'
-const BENCH_ROUNDED_BOX = new RoundedBoxGeometry(1, 1, 1, 2, 0.1)
+// Triangulate both bench families (room salons, album bays) when this chunk
+// loads, so neither a room commit nor a portal arrival pays for it.
+createMuseumBenchGeometry([1.86, 0.42, 3.2])
+createMuseumBenchGeometry([0.78, 0.42, 1.85])
 function useTextileMaps(materials, width, depth) {
     const maps = useMemo(() => Object.fromEntries(
         Object.entries(materials.fabric).map(([name, source]) => {
-            const texture = source.clone()
+            const texture = shareTextureImage(source)
             texture.repeat.set(width / MUSEUM_MATERIAL_TILE_METERS.fabric, depth / MUSEUM_MATERIAL_TILE_METERS.fabric)
-            texture.needsUpdate = true
             return [name, texture]
         }),
     ), [materials.fabric, width, depth])
@@ -31,28 +37,41 @@ function useTextileMaps(materials, width, depth) {
 }
 
 const PLANT_LEAF_GEOMETRY = new THREE.BufferGeometry()
-PLANT_LEAF_GEOMETRY.setAttribute('position', new THREE.Float32BufferAttribute(MUSEUM_PLANT_LEAF_MESH.positions, 3))
-PLANT_LEAF_GEOMETRY.setIndex(MUSEUM_PLANT_LEAF_MESH.indices)
+// The re-tessellated blade carries a lighter midrib, faint lateral veins and
+// darker margins in vertex colour; each instance colour tints it.
+PLANT_LEAF_GEOMETRY.setAttribute('position', new THREE.Float32BufferAttribute(MUSEUM_PLANT_LEAF_DETAIL.positions, 3))
+PLANT_LEAF_GEOMETRY.setAttribute('color', new THREE.Float32BufferAttribute(MUSEUM_PLANT_LEAF_DETAIL.colors, 3))
+PLANT_LEAF_GEOMETRY.setIndex(MUSEUM_PLANT_LEAF_DETAIL.indices)
 PLANT_LEAF_GEOMETRY.computeVertexNormals()
-// A lifted midrib and darker edges modulate each existing leaf instance; this
-// adds natural variation without an alpha texture or extra foliage polygons.
-const leafColors = MUSEUM_PLANT_LEAF_MESH.positions.flatMap((_, index, positions) => {
-    if (index % 3) return []
-    const edge = Math.min(1, Math.abs(positions[index]) / 0.115)
-    const tip = positions[index + 2]
-    const shade = 0.74 + (1 - edge) * 0.22 - Math.max(0, tip - 0.75) * 0.2
-    return [shade * 0.94, shade, shade * 0.88]
-})
-PLANT_LEAF_GEOMETRY.setAttribute('color', new THREE.Float32BufferAttribute(leafColors, 3))
+// Glazed planter: foot ring, swelling body, a raised band under the rolled
+// rim and an inner wall that drops to the soil.
 const PLANT_POT_GEOMETRY = new THREE.LatheGeometry([
-    new THREE.Vector2(0, 0),
-    new THREE.Vector2(MUSEUM_PLANT_FORM.potBottomRadius, 0),
-    new THREE.Vector2(MUSEUM_PLANT_FORM.potTopRadius, MUSEUM_PLANT_FORM.potHeight - 0.015),
-    new THREE.Vector2(MUSEUM_PLANT_FORM.potTopRadius - 0.005, MUSEUM_PLANT_FORM.potHeight),
-    new THREE.Vector2(MUSEUM_PLANT_FORM.soilRadius, MUSEUM_PLANT_FORM.potHeight),
-    new THREE.Vector2(MUSEUM_PLANT_FORM.soilRadius - 0.01, MUSEUM_PLANT_FORM.soilY),
-], 12)
+    [0, 0], [0.235, 0], [0.252, 0.008], [0.255, 0.024], [0.244, 0.036], [0.25, 0.044],
+    [0.268, 0.12], [0.292, 0.26], [0.31, 0.38], [0.318, 0.45], [0.326, 0.47], [0.33, 0.478],
+    [0.33, 0.494], [0.322, 0.502], [0.322, 0.53], [0.33, 0.56], [0.338, 0.578], [MUSEUM_PLANT_FORM.potTopRadius, 0.59],
+    [0.336, MUSEUM_PLANT_FORM.potHeight], [0.324, MUSEUM_PLANT_FORM.potHeight - 0.004], [0.316, 0.586], [MUSEUM_PLANT_FORM.soilRadius - 0.004, MUSEUM_PLANT_FORM.soilY],
+].map(([radius, y]) => new THREE.Vector2(radius, y)), 20)
+// A shallow mounded top dressing of bark and grit, varied per vertex.
+const PLANT_SOIL_GEOMETRY = (() => {
+    const geometry = new THREE.LatheGeometry([
+        [MUSEUM_PLANT_FORM.soilRadius - 0.004, MUSEUM_PLANT_FORM.soilY], [0.25, MUSEUM_PLANT_FORM.soilY + 0.014],
+        [0.16, MUSEUM_PLANT_FORM.soilY + 0.024], [0.07, MUSEUM_PLANT_FORM.soilY + 0.03], [0, MUSEUM_PLANT_FORM.soilY + 0.032],
+    ].map(([radius, y]) => new THREE.Vector2(radius, y)), 20)
+    const position = geometry.getAttribute('position')
+    const colors = new Float32Array(position.count * 3)
+    for (let index = 0; index < position.count; index += 1) {
+        const x = position.getX(index)
+        const z = position.getZ(index)
+        const grain = Math.abs(Math.sin(x * 91.7 + z * 47.3) * Math.cos(x * 33.1 - z * 71.9))
+        const shade = 0.75 + grain * 0.5
+        colors.set([shade * 1.08, shade, shade * 0.86], index * 3)
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    return geometry
+})()
 const PLANT_LEAF_COLORS = ['#527744', '#63834c', '#3e673c', '#73905b'].map(color => new THREE.Color(color))
+const PLANT_YOUNG_LEAF_COLORS = ['#7d9c5c', '#86a664'].map(color => new THREE.Color(color))
+const PLANT_LEAVES_PER_PLANT = MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_INNER_LEAF_COUNT
 
 function EnvironmentLighting({ intensity = 0.22 }) {
     const { gl, scene } = useThree()
@@ -146,7 +165,7 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                 scale.set(renderScale, renderScale, renderScale),
             )
             setLocalMatrix(pots.current, plantIndex, [0, 0, 0], [0, 0, 0], [1, 1, 1])
-            setLocalMatrix(soil.current, plantIndex, [0, MUSEUM_PLANT_FORM.soilY, 0], [-Math.PI / 2, 0, 0], [1, 1, 1])
+            setLocalMatrix(soil.current, plantIndex, [0, 0, 0], [0, 0, 0], [1, 1, 1])
             museumPlantLeaves(renderVariant).forEach((leaf, sourceIndex) => {
                 // Each petiole terminates at its own leaf root. Leaves occupy
                 // separate radial sectors, so no stalk pierces another blade.
@@ -173,6 +192,18 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                 leaves.current?.setColorAt(leafIndex, PLANT_LEAF_COLORS[(sourceIndex + plantIndex) % PLANT_LEAF_COLORS.length])
                 leafIndex += 1
             })
+            museumPlantInnerLeaves(renderVariant).forEach((leaf, sourceIndex) => {
+                setLocalMatrix(
+                    leaves.current,
+                    leafIndex,
+                    leaf.position,
+                    [-leaf.lift, leaf.angle, 0, 'YXZ'],
+                    [leaf.width, leaf.length, leaf.length],
+                )
+                // Young growth reads a little lighter than the mature blades.
+                leaves.current?.setColorAt(leafIndex, PLANT_YOUNG_LEAF_COLORS[(sourceIndex + plantIndex) % PLANT_YOUNG_LEAF_COLORS.length])
+                leafIndex += 1
+            })
         })
         for (const mesh of [pots.current, soil.current, stems.current, leaves.current]) {
             if (!mesh) continue
@@ -194,16 +225,15 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                     clearcoatRoughness={0.68}
                 />
             </instancedMesh>
-            <instancedMesh ref={soil} args={[undefined, undefined, plantCount]}>
-                <circleGeometry args={[MUSEUM_PLANT_FORM.soilRadius - 0.01, 12]} />
-                <meshStandardMaterial color="#2a2119" roughness={1} />
+            <instancedMesh ref={soil} args={[PLANT_SOIL_GEOMETRY, undefined, plantCount]}>
+                <meshStandardMaterial color="#2a2119" vertexColors roughness={1} />
             </instancedMesh>
             <instancedMesh ref={stems} args={[undefined, undefined, plantCount * MUSEUM_PLANT_FORM.leafCount]} castShadow={castDynamicShadows}>
-                <cylinderGeometry args={[1, 1, 1, 5, 1, true]} />
+                <cylinderGeometry args={[0.75, 1, 1, 6, 1, true]} />
                 <meshStandardMaterial color="#3f5e37" roughness={0.88} />
             </instancedMesh>
-            <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, plantCount * MUSEUM_PLANT_FORM.leafCount]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.58} side={THREE.DoubleSide} />
+            <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, plantCount * PLANT_LEAVES_PER_PLANT]} castShadow={castDynamicShadows}>
+                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.58} side={THREE.DoubleSide} onBeforeCompile={applyMuseumLeafSway} />
             </instancedMesh>
         </>
     )
@@ -249,6 +279,14 @@ function RunnerCarpet({ layout, materials }) {
     }, [layout.hallLength])
 
     useEffect(() => () => texture.dispose(), [texture])
+    // Both brass edge strips in one draw.
+    const edgeGeometry = useMemo(() => {
+        const parts = [-1.56, 1.56].map(x => new THREE.BoxGeometry(0.035, 0.038, layout.hallLength - 0.74).translate(x, 0, 0))
+        const geometry = mergeGeometries(parts, false)
+        parts.forEach(part => part.dispose())
+        return geometry
+    }, [layout.hallLength])
+    useEffect(() => () => edgeGeometry.dispose(), [edgeGeometry])
     const centerZ = (14 + layout.hallBackZ) / 2
     return (
         <group>
@@ -256,36 +294,16 @@ function RunnerCarpet({ layout, materials }) {
                 <boxGeometry args={[3.1, 0.045, layout.hallLength - 0.72]} />
                 <meshStandardMaterial map={texture} {...textileMaps} roughness={0.97} normalScale={[0.28, 0.28]} />
             </mesh>
-            {[-1.56, 1.56].map(x => (
-                <mesh key={x} position={[x, 0.034, centerZ]}>
-                    <boxGeometry args={[0.035, 0.038, layout.hallLength - 0.74]} />
-                    <meshStandardMaterial color="#c6a260" metalness={0.18} roughness={0.72} />
-                </mesh>
-            ))}
+            <mesh position={[0, 0.034, centerZ]} geometry={edgeGeometry}>
+                <meshStandardMaterial color="#c6a260" metalness={0.18} roughness={0.72} />
+            </mesh>
         </group>
     )
 }
 
 function SalonRugs({ benches, texture }) {
-    const geometry = useMemo(() => {
-        const parts = benches.map(({ bench, variant }) => {
-            const geometry = new THREE.PlaneGeometry(bench.size[0] + 1.15, bench.rugLength ?? bench.size[2] + 0.95)
-            const uv = geometry.getAttribute('uv')
-            const row = variant % BENCH_PALETTES.length
-            for (let index = 0; index < uv.count; index += 1) {
-                // Keep samples inside the tile so distant mip levels cannot
-                // borrow a contrasting edge from the next colorway.
-                uv.setXY(index, 0.015 + uv.getX(index) * 0.97, 1 - (row + 0.015 + (1 - uv.getY(index)) * 0.97) / BENCH_PALETTES.length)
-            }
-            geometry.rotateX(-Math.PI / 2)
-            geometry.rotateY(bench.rotationY || 0)
-            geometry.translate(bench.position[0], 0.049, bench.position[2])
-            return geometry
-        })
-        const geometry = mergeGeometries(parts)
-        parts.forEach(part => part.dispose())
-        return geometry
-    }, [benches])
+    // Woven field, rolled binding and knotted fringe for every rug: one draw.
+    const geometry = useMemo(() => createMuseumRugGeometry(benches), [benches])
     useEffect(() => () => geometry.dispose(), [geometry])
     return (
         <mesh geometry={geometry} receiveShadow>
@@ -347,100 +365,56 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
             variant: room.benchVariant ?? (paletteOffset + roomIndex + benchIndex),
         }))
     )), [rooms, paletteOffset])
-    const bases = useRef(null)
-    const cushions = useRef(null)
-    const trimBands = useRef(null)
-    const tuftButtons = useRef(null)
-    const legs = useRef(null)
-    const [benchWidth = 1.86, , benchDepth = 3.2] = benches[0]?.bench.size || []
-    const textileMaps = useTextileMaps(materials, benchWidth + 0.04, benchDepth + 0.04)
+    const upholstery = useRef(null)
+    const wood = useRef(null)
+    const brass = useRef(null)
+    // Every bench in one batch shares a size (room salons or album bays), so
+    // the tufted, piped and turned assembly is built once per size and cached.
+    const size = benches[0]?.bench.size || [1.86, 0.42, 3.2]
+    const sizeKey = size.join(':')
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by value; bench objects are rebuilt per layout.
+    const geometry = useMemo(() => createMuseumBenchGeometry(size), [sizeKey])
+    // Upholstery UVs are authored in metres, so one textile repeat fits all.
+    const textileMaps = useTextileMaps(materials, 1, 1)
+    const woodMaps = useMemo(() => ({
+        map: materials.joinery.map,
+        normalMap: materials.joinery.normalMap,
+        roughnessMap: materials.joinery.roughnessMap,
+    }), [materials.joinery])
 
     useEffect(() => {
-        const parent = new THREE.Matrix4()
-        const local = new THREE.Matrix4()
         const matrix = new THREE.Matrix4()
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
-        const localRotation = new THREE.Quaternion()
-        const scale = new THREE.Vector3()
-        const parentScale = new THREE.Vector3(1, 1, 1)
-        let legIndex = 0
-        let tuftIndex = 0
+        const scale = new THREE.Vector3(1, 1, 1)
+        const euler = new THREE.Euler()
+        const tint = new THREE.Color()
         benches.forEach(({ bench, variant }, index) => {
-            const [width, height, depth] = bench.size
-            const style = variant % BENCH_PALETTES.length
-            const palette = BENCH_PALETTES[style]
-            rotation.setFromEuler(new THREE.Euler(0, bench.rotationY || 0, 0))
-            parent.compose(position.set(...bench.position), rotation, parentScale)
-            const place = (mesh, offset, size, quaternion = localRotation.identity()) => {
-                if (!mesh) return
-                local.compose(position.set(...offset), quaternion, scale.set(...size))
-                matrix.multiplyMatrices(parent, local)
-                mesh.setMatrixAt(index, matrix)
-            }
-            place(bases.current, [0, 0.04, 0], [width, height * 0.72, depth])
-            place(cushions.current, [0, height * 0.44, 0], [width + 0.04, height * 0.28, depth + 0.04])
-            place(trimBands.current, [0, height * 0.25, 0], [width + 0.075, 0.055, depth + 0.075])
-            // Six inset upholstery buttons catch grazing picture light and
-            // break the broad cushion into human-scale detail. The instances
-            // are cheaper than separate hero meshes but remove the blockout
-            // look at the visitor's nearest recurring prop.
-            for (const along of [-0.36, 0, 0.36]) {
-                for (const across of [-0.22, 0.22]) {
-                    local.compose(
-                        position.set(along * width, (height * 0.59) + 0.018, across * depth),
-                        localRotation.identity(),
-                        scale.set(0.045, 0.018, 0.045),
-                    )
-                    matrix.multiplyMatrices(parent, local)
-                    tuftButtons.current?.setMatrixAt(tuftIndex, matrix)
-                    tuftButtons.current?.setColorAt(tuftIndex, new THREE.Color(palette.base))
-                    tuftIndex += 1
-                }
-            }
-
-            bases.current?.setColorAt(index, new THREE.Color(palette.base))
-            cushions.current?.setColorAt(index, new THREE.Color(palette.cushion))
-
-            for (const x of [-1, 1]) {
-                for (const direction of [-1, 1]) {
-                    local.compose(
-                        position.set(x * Math.min(0.56, width / 2 - 0.13), -0.245, direction * ((depth / 2) - 0.18)),
-                        localRotation.identity(),
-                        scale.set(1, 1, 1),
-                    )
-                    matrix.multiplyMatrices(parent, local)
-                    legs.current?.setMatrixAt(legIndex, matrix)
-                    legIndex += 1
-                }
-            }
+            const palette = BENCH_PALETTES[variant % BENCH_PALETTES.length]
+            rotation.setFromEuler(euler.set(0, bench.rotationY || 0, 0))
+            matrix.compose(position.set(...bench.position), rotation, scale)
+            for (const mesh of [upholstery.current, wood.current, brass.current]) mesh?.setMatrixAt(index, matrix)
+            upholstery.current?.setColorAt(index, tint.set(palette.cushion))
+            wood.current?.setColorAt(index, tint.set(palette.frame))
         })
-        for (const mesh of [bases.current, cushions.current, trimBands.current, tuftButtons.current, legs.current]) {
+        for (const mesh of [upholstery.current, wood.current, brass.current]) {
             if (!mesh) continue
             mesh.instanceMatrix.needsUpdate = true
             if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
             mesh.computeBoundingSphere?.()
         }
-    }, [benches])
+    }, [benches, geometry])
 
     if (!benches.length) return null
     return (
         <>
-            <instancedMesh ref={bases} args={[BENCH_ROUNDED_BOX, undefined, benches.length]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.25, 0.25]} roughness={0.96} />
-            </instancedMesh>
-            <instancedMesh ref={cushions} args={[BENCH_ROUNDED_BOX, undefined, benches.length]} castShadow={castDynamicShadows}>
+            <instancedMesh ref={upholstery} args={[geometry.upholstery, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
                 <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.68} sheenColor="#d5abb0" sheenRoughness={0.72} emissive="#271216" emissiveIntensity={0.1} />
             </instancedMesh>
-            <instancedMesh ref={trimBands} args={[BENCH_ROUNDED_BOX, undefined, benches.length]} castShadow={castDynamicShadows}>
-                <meshPhysicalMaterial color="#9a7441" metalness={0.7} roughness={0.28} clearcoat={0.28} clearcoatRoughness={0.42} />
+            <instancedMesh ref={wood} args={[geometry.wood, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
+                <meshStandardMaterial color="#ffffff" vertexColors {...woodMaps} normalScale={[0.2, 0.2]} roughness={0.9} />
             </instancedMesh>
-            <instancedMesh ref={tuftButtons} args={[undefined, undefined, benches.length * 6]} castShadow={castDynamicShadows}>
-                <sphereGeometry args={[1, 8, 5]} />
-                <meshPhysicalMaterial color="#ffffff" vertexColors roughness={0.82} sheen={0.32} sheenColor="#d9b4b0" />
-            </instancedMesh>
-            <instancedMesh ref={legs} args={[undefined, undefined, benches.length * 4]} castShadow={castDynamicShadows}>
-                <cylinderGeometry args={[0.055, 0.075, 0.28, 10]} />
+            <instancedMesh ref={brass} args={[geometry.brass, undefined, benches.length]} castShadow={castDynamicShadows}>
                 <meshStandardMaterial color={DARK_BRASS} metalness={0.72} roughness={0.28} />
             </instancedMesh>
             <SalonRugs benches={benches} texture={materials.rugs.map} />
@@ -451,8 +425,13 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
 function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
     const desk = layout.desk
     const facadeGeometry = useMemo(() => createMuseumReceptionFacadeGeometry(desk), [desk])
+    const detail = useMemo(() => createMuseumReceptionDetailGeometry(desk), [desk])
 
     useEffect(() => () => facadeGeometry.dispose(), [facadeGeometry])
+    useEffect(() => () => {
+        detail.wood.dispose()
+        detail.brass.dispose()
+    }, [detail])
 
     return (
         <group position={desk.position}>
@@ -475,12 +454,14 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
                 <RoundedBoxShape size={desk.insert.size} radius={desk.insert.radius} segments={3} />
                 <meshStandardMaterial {...materials.joinery} normalScale={[0.2, 0.2]} color="#90725e" roughness={0.95} />
             </mesh>
-            {desk.flutes.xs.map(fluteX => (
-                <mesh key={fluteX} position={[fluteX, desk.flutes.y, desk.flutes.z]} castShadow>
-                    <cylinderGeometry args={[desk.flutes.radius, desk.flutes.radius, desk.flutes.height, 8]} />
-                    <meshPhysicalMaterial color="#9a7441" metalness={0.68} roughness={0.3} clearcoat={0.2} />
-                </mesh>
-            ))}
+            {/* Cornice, plinth bead, fielded end panels and their cock beads
+                share one joinery draw; the brass stringing is the second. */}
+            <mesh geometry={detail.wood} castShadow receiveShadow>
+                <meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} roughnessMap={materials.joinery.roughnessMap} normalScale={[0.2, 0.2]} color="#bba18b" vertexColors roughness={0.92} />
+            </mesh>
+            <mesh geometry={detail.brass}>
+                <meshPhysicalMaterial color="#9a7441" metalness={0.68} roughness={0.3} clearcoat={0.2} />
+            </mesh>
             <LabelPlane
                 title="Ian Truong Photography"
                 subtitle="Welcome · Explore every room"
@@ -536,10 +517,53 @@ function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
     )
 }
 
+// The plate, arm and lamp base share one dark-brass material, so they are a
+// single merged fitting: one draw for every sconce instead of three. Local +x
+// points from the wall plate into the hall; right-hand sconces turn half a
+// revolution (the parts are symmetric across the arm), never mirror, so
+// instanced winding and normals stay valid.
+const SCONCE_BRASS_GEOMETRY = (() => {
+    const lathe = (rows, segments) => new THREE.LatheGeometry(rows.map(([radius, y]) => new THREE.Vector2(radius, y)), segments)
+    // Stepped rosette on the wall (turned about +x), a swan-neck arm and a
+    // turned candle cup with drip pan directly under the shade.
+    const rosette = lathe([[0, 0.001], [0.2, 0.001], [0.205, 0.014], [0.17, 0.026], [0.16, 0.04], [0.09, 0.055], [0.06, 0.075], [0, 0.08]], 16)
+        .rotateZ(-Math.PI / 2).translate(0, 3.6, 0)
+    const curve = new THREE.CubicBezierCurve3(
+        new THREE.Vector3(0.06, 3.52, 0), new THREE.Vector3(0.2, 3.4, 0),
+        new THREE.Vector3(0.39, 3.4, 0), new THREE.Vector3(0.39, 3.55, 0),
+    )
+    const arm = new THREE.TubeGeometry(curve, 10, 0.022, 6, false)
+    const scroll = new THREE.TubeGeometry(new THREE.CubicBezierCurve3(
+        new THREE.Vector3(0.07, 3.66, 0), new THREE.Vector3(0.18, 3.7, 0),
+        new THREE.Vector3(0.26, 3.56, 0), new THREE.Vector3(0.2, 3.44, 0),
+    ), 8, 0.011, 5, false)
+    const cup = lathe([[0.012, 3.53], [0.03, 3.55], [0.07, 3.6], [0.11, 3.61], [0.11, 3.625], [0.06, 3.63], [0.05, 3.7], [0.058, 3.72], [0, 3.725]], 12)
+        .translate(0.39, 0, 0)
+    const parts = [rosette, arm, scroll, cup].map(part => part.index ? part.toNonIndexed() : part)
+    const geometry = mergeGeometries(parts, false)
+    parts.forEach(part => part.dispose())
+    return geometry
+})()
+
+// A pleated silk shade: alternating radii on an open cone, flat-shaded so
+// each fold catches the bulb differently.
+const SCONCE_SHADE_GEOMETRY = (() => {
+    const shade = new THREE.CylinderGeometry(0.29, 0.18, 0.42, 48, 1, true).toNonIndexed()
+    const position = shade.getAttribute('position')
+    for (let index = 0; index < position.count; index += 1) {
+        const x = position.getX(index)
+        const z = position.getZ(index)
+        const angle = Math.atan2(z, x)
+        const fold = Math.round(angle / (Math.PI * 2 / 48)) % 2 === 0 ? 1.04 : 0.97
+        position.setXYZ(index, x * fold, position.getY(index), z * fold)
+    }
+    shade.computeVertexNormals()
+    return shade
+})()
+
 function InstancedWallSconces({ placements }) {
-    const plates = useRef(null)
-    const arms = useRef(null)
-    const bases = useRef(null)
+    const glows = useMemo(() => museumSconceGlows(placements), [placements])
+    const brass = useRef(null)
     const shades = useRef(null)
     const bulbs = useRef(null)
 
@@ -553,22 +577,17 @@ function InstancedWallSconces({ placements }) {
             // The wall plate and light wash face into the hall. The previous
             // transform was overwritten before it reached an instance, which
             // left a tilted shade floating beside a vertical brass cylinder.
-            rotation.setFromEuler(new THREE.Euler(0, 0, Math.PI / 2))
-            matrix.compose(position.set(x - (side * 0.035), 3.66, z), rotation, scale)
-            plates.current?.setMatrixAt(index, matrix)
+            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, side > 0 ? Math.PI : 0)
+            matrix.compose(position.set(x, 0, z), rotation, scale)
+            brass.current?.setMatrixAt(index, matrix)
             rotation.identity()
-            matrix.compose(position.set(x - (side * 0.19), 3.66, z), rotation, scale.set(0.34, 0.07, 0.07))
-            arms.current?.setMatrixAt(index, matrix)
-            scale.set(1, 1, 1)
-            matrix.compose(position.set(x - (side * 0.34), 3.67, z), rotation, scale)
-            bases.current?.setMatrixAt(index, matrix)
             matrix.compose(position.set(x - (side * 0.39), 3.82, z), rotation, scale)
             shades.current?.setMatrixAt(index, matrix)
             matrix.compose(position.set(x - (side * 0.39), 3.76, z), rotation, scale.set(0.11, 0.11, 0.11))
             bulbs.current?.setMatrixAt(index, matrix)
             scale.set(1, 1, 1)
         })
-        for (const mesh of [plates.current, arms.current, bases.current, shades.current, bulbs.current]) {
+        for (const mesh of [brass.current, shades.current, bulbs.current]) {
             if (!mesh) continue
             mesh.instanceMatrix.needsUpdate = true
             mesh.computeBoundingSphere?.()
@@ -578,30 +597,23 @@ function InstancedWallSconces({ placements }) {
     return (
         <>
             {/* The baked wall irradiance already supplies the warm light pool.
-                Removing the transparent halo avoids a sorting/fog threshold
-                that made a large tan disc appear only at close range. These
-                tiny fixture batches stay uncullable so every physical part is
-                present from the full length of the corridor. */}
-            <instancedMesh ref={plates} args={[undefined, undefined, placements.length]} castShadow frustumCulled={false}>
-                <cylinderGeometry args={[0.22, 0.22, 0.09, 14]} />
-                <meshPhysicalMaterial color={DARK_BRASS} metalness={0.76} roughness={0.28} clearcoat={0.22} />
-            </instancedMesh>
-            <instancedMesh ref={arms} args={[undefined, undefined, placements.length]} castShadow frustumCulled={false}>
-                <boxGeometry args={[1, 1, 1]} />
-                <meshPhysicalMaterial color={DARK_BRASS} metalness={0.76} roughness={0.28} clearcoat={0.2} />
-            </instancedMesh>
-            <instancedMesh ref={bases} args={[undefined, undefined, placements.length]} castShadow frustumCulled={false}>
-                <cylinderGeometry args={[0.15, 0.19, 0.2, 12]} />
+                The old blended halo disc showed a sorting/fog threshold at close
+                range; the glow below is additive, edge-free and distance-faded
+                instead. These tiny fixture batches stay uncullable so every
+                physical part is present from the full length of the corridor. */}
+            <instancedMesh ref={brass} args={[SCONCE_BRASS_GEOMETRY, undefined, placements.length]} castShadow frustumCulled={false}>
+                {/* Clearcoat was invisible on these few centimetres of dark
+                    brass; the standard model skips its second specular lobe. */}
                 <meshStandardMaterial color={DARK_BRASS} metalness={0.76} roughness={0.28} />
             </instancedMesh>
-            <instancedMesh ref={shades} args={[undefined, undefined, placements.length]} frustumCulled={false}>
-                <cylinderGeometry args={[0.29, 0.18, 0.42, 14, 1, true]} />
+            <instancedMesh ref={shades} args={[SCONCE_SHADE_GEOMETRY, undefined, placements.length]} frustumCulled={false}>
                 <meshPhysicalMaterial color="#f3dfbd" emissive="#d99d51" emissiveIntensity={0.7} transparent opacity={0.84} roughness={0.45} side={THREE.DoubleSide} />
             </instancedMesh>
             <instancedMesh ref={bulbs} args={[undefined, undefined, placements.length]} renderOrder={4} frustumCulled={false}>
                 <sphereGeometry args={[1, 12, 8]} />
                 <meshBasicMaterial color="#ffd49b" toneMapped={false} />
             </instancedMesh>
+            <MuseumGlows glows={glows} />
         </>
     )
 }

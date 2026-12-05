@@ -1,0 +1,211 @@
+import { BufferAttribute, MathUtils, Matrix3, Matrix4, Quaternion, SkinnedMesh, Vector3 } from 'three'
+
+const { clamp, smoothstep } = MathUtils
+const WEIGHTS = new WeakMap()
+const STEP = 1 / 120
+const MAX_SWING = .62
+const MAX_TRAIL = .13
+const DOWN = new Vector3(0, -1, 0)
+
+// How far each hair vertex may move: nothing at the scalp, most at the ends of
+// long hair and ponytails. Lashes and brows share the hair mesh and stay put.
+function hairWeights(mesh, head, skull) {
+    if (WEIGHTS.has(mesh.geometry)) return WEIGHTS.get(mesh.geometry)
+    const { geometry, skeleton } = mesh
+    const { skinIndex, skinWeight } = geometry.attributes
+    const count = geometry.attributes.position.count
+    const weights = new Float32Array(count)
+    const point = new Vector3()
+    const headIndex = skeleton.bones.indexOf(head)
+    const pinned = new Set(skeleton.bones.map((bone, index) => /Eye|Brow|Lid|Blink/.test(bone.name) ? index : -1).filter(index => index >= 0))
+    let longest = 0
+    for (let index = 0; index < count; index++) {
+        let onHead = 0
+        let onFace = 0
+        for (let slot = 0; slot < 4; slot++) {
+            const bone = skinIndex.getComponent(index, slot)
+            const weight = skinWeight.getComponent(index, slot)
+            if (bone === headIndex) onHead += weight
+            if (pinned.has(bone)) onFace += weight
+        }
+        mesh.getVertexPosition(index, point).applyMatrix4(mesh.matrixWorld)
+        const below = smoothstep(skull.y - point.y, .02, .30)
+        const out = smoothstep(point.distanceTo(skull), .105, .19)
+        const behind = smoothstep(skull.z - point.z, .04, .14)
+        let weight = Math.max(below, out * (.55 + .45 * behind))
+        // Hair resting on the back already follows the spine.
+        weight *= .35 + .65 * onHead
+        weight *= 1 - smoothstep(onFace, .02, .2)
+        weights[index] = weight ** 1.25
+        longest = Math.max(longest, weights[index])
+    }
+    const result = { weights, longest }
+    WEIGHTS.set(mesh.geometry, result)
+    return result
+}
+
+function sway(material, uniforms) {
+    material.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms, uniforms)
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', `#include <common>
+attribute float hairSway;
+uniform vec3 hairTrail;
+uniform vec3 hairSwing;
+uniform vec3 hairPivot;`)
+            .replace('#include <skinning_vertex>', `#include <skinning_vertex>
+{
+    vec3 fromPivot = transformed - hairPivot;
+    vec3 moved = hairSway * (hairTrail + cross(hairSwing, fromPivot));
+    vec3 outward = normalize(fromPivot);
+    // Never push hair into the head or back.
+    moved -= outward * min(dot(moved, outward), 0.0) * .9;
+    transformed += moved;
+}`)
+    }
+    material.customProgramCacheKey = () => 'museum-hair-sway'
+}
+
+// Hair trails the head as a damped spring for position and turn, and droops
+// toward the floor when the head tips over, so a flip or a roll throws it.
+export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
+    const head = bones.Head
+    const meshes = []
+    scene.traverse(object => {
+        if (object.isSkinnedMesh && object.material?.transparent && /hair|opacity/i.test(`${object.name} ${object.material.name}`)) meshes.push(object)
+    })
+    if (!head || !meshes.length) return { meshes: [], update() {}, reset() {}, dispose() {}, state: { swing: 0, trail: 0 } }
+
+    scene.updateMatrixWorld(true)
+    const headRest = head.getWorldQuaternion(new Quaternion())
+    const headPosition = head.getWorldPosition(new Vector3())
+    const skullRest = headPosition.clone().add(new Vector3(0, .085, .005))
+    const skullLocal = skullRest.clone().sub(headPosition).applyQuaternion(headRest.clone().invert())
+    const restDown = DOWN.clone().applyQuaternion(headRest.clone().invert())
+    let longest = 0
+    const uniforms = { hairTrail: { value: new Vector3() }, hairSwing: { value: new Vector3() }, hairPivot: { value: new Vector3() } }
+    const materials = []
+    for (const mesh of meshes) {
+        const result = hairWeights(mesh, head, skullRest)
+        longest = Math.max(longest, result.longest)
+        if (!mesh.geometry.getAttribute('hairSway')) mesh.geometry.setAttribute('hairSway', new BufferAttribute(result.weights, 1))
+        mesh.material = mesh.material.clone()
+        sway(mesh.material, uniforms)
+        materials.push(mesh.material)
+        // Draw the solid core of the cards first with depth, then the soft
+        // edges blended on top, so near strands hide the ones behind them.
+        const core = mesh.material.clone()
+        core.transparent = false
+        core.alphaTest = .62
+        core.depthWrite = true
+        sway(core, uniforms)
+        const solid = new SkinnedMesh(mesh.geometry, core)
+        solid.name = `${mesh.name}-core`
+        solid.bind(mesh.skeleton, mesh.bindMatrix)
+        solid.frustumCulled = false
+        solid.position.copy(mesh.position)
+        solid.quaternion.copy(mesh.quaternion)
+        solid.scale.copy(mesh.scale)
+        mesh.parent.add(solid)
+        mesh.renderOrder = 1
+        materials.push(core)
+    }
+    // Long hair swings slower and further than a crop.
+    const long = smoothstep(longest, .25, .8)
+    const frequency = MathUtils.lerp(4.2, 2.05, long) * (.94 + .12 * seed)
+    const stiffness = (2 * Math.PI * frequency) ** 2
+    const damping = 2 * MathUtils.lerp(.55, .30, long) * Math.sqrt(stiffness)
+
+    const skull = new Vector3()
+    const lag = new Vector3()
+    const lagVelocity = new Vector3()
+    const turnQuaternion = new Quaternion()
+    const target = new Quaternion()
+    const lagged = new Quaternion()
+    const spin = new Vector3()
+    const error = new Vector3()
+    const droop = new Vector3()
+    const downNow = new Vector3()
+    const step = new Quaternion()
+    const inverse = new Quaternion()
+    const swing = new Vector3()
+    const trail = new Vector3()
+    const toLocal = new Matrix4()
+    const toLocalDirection = new Matrix3()
+    const state = { swing: 0, trail: 0 }
+    let settled = false
+    let clock = seed * 10
+
+    function rotationVector(quaternion, result) {
+        const w = clamp(quaternion.w, -1, 1)
+        const sign = w < 0 ? -1 : 1
+        const angle = 2 * Math.acos(Math.abs(w))
+        const sine = Math.sqrt(Math.max(0, 1 - w * w))
+        return sine < 1e-6 ? result.set(0, 0, 0) : result.set(quaternion.x, quaternion.y, quaternion.z).multiplyScalar(sign * angle / sine)
+    }
+
+    function measure() {
+        head.updateWorldMatrix(true, false)
+        head.getWorldQuaternion(turnQuaternion)
+        head.getWorldPosition(skull).add(lag.copy(skullLocal).applyQuaternion(turnQuaternion).multiplyScalar(head.getWorldScale(error).x))
+        // Gravity pulls the hanging direction toward the floor.
+        downNow.copy(restDown).applyQuaternion(turnQuaternion)
+        droop.crossVectors(downNow, DOWN)
+        const tipped = Math.min(.9, Math.asin(Math.min(1, droop.length())) * (downNow.dot(DOWN) < 0 ? 1.6 : 1))
+        if (droop.lengthSq() > 1e-8) droop.normalize().multiplyScalar(.62 * tipped)
+        target.setFromAxisAngle(droop.lengthSq() > 1e-8 ? error.copy(droop).normalize() : error.set(0, 1, 0), droop.length())
+            .multiply(turnQuaternion)
+    }
+
+    function reset() {
+        measure()
+        lag.copy(skull)
+        lagVelocity.set(0, 0, 0)
+        lagged.copy(target)
+        spin.set(0, 0, 0)
+        settled = true
+    }
+
+    return {
+        meshes,
+        state,
+        reset,
+        update(delta, { still = false } = {}) {
+            measure()
+            if (!settled || delta > .25 || lag.distanceToSquared(skull) > .36) reset()
+            let remaining = Math.min(delta, .1)
+            clock += remaining
+            while (remaining > 1e-5) {
+                const h = Math.min(STEP, remaining)
+                remaining -= h
+                error.copy(lag).sub(skull)
+                lagVelocity.addScaledVector(error, -stiffness * h).addScaledVector(lagVelocity, -damping * h)
+                lag.addScaledVector(lagVelocity, h)
+                rotationVector(step.copy(target).multiply(inverse.copy(lagged).invert()), error)
+                spin.addScaledVector(error, stiffness * h).addScaledVector(spin, -damping * h)
+                const angle = spin.length() * h
+                if (angle > 1e-7) lagged.premultiply(step.setFromAxisAngle(error.copy(spin).normalize(), angle))
+                lagged.normalize()
+            }
+            trail.copy(lag).sub(skull).clampLength(0, MAX_TRAIL)
+            rotationVector(step.copy(lagged).multiply(inverse.copy(turnQuaternion).invert()), swing)
+            // A faint drift keeps long hair from looking glued in place.
+            if (still) swing.y += .018 * long * Math.sin(clock * 1.3) + .01 * long * Math.sin(clock * 2.9)
+            swing.clampLength(0, MAX_SWING)
+            state.swing = swing.length()
+            state.trail = trail.length()
+            for (const mesh of meshes) {
+                mesh.updateWorldMatrix(true, false)
+                toLocal.copy(mesh.matrixWorld).invert()
+                toLocalDirection.setFromMatrix4(toLocal)
+                const scale = mesh.matrixWorld.getMaxScaleOnAxis()
+                uniforms.hairPivot.value.copy(skull).applyMatrix4(toLocal)
+                uniforms.hairTrail.value.copy(trail).applyMatrix3(toLocalDirection)
+                uniforms.hairSwing.value.copy(swing).applyMatrix3(toLocalDirection).multiplyScalar(scale)
+            }
+        },
+        dispose() {
+            materials.forEach(material => material.dispose())
+        },
+    }
+}

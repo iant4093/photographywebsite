@@ -4,9 +4,17 @@ import { isMuseumPositionWalkable, moveMuseumPosition } from './museumLayout'
 export const MUSEUM_WHEELCHAIR = Object.freeze({
     eyeHeight: 1.12,
     radius: 0.9,
-    speed: 28,
-    boostSpeed: 42,
+    speed: 10,
+    boostSpeed: 16,
+    reverseSpeed: 5.5,
+    steeringSpeed: 2.65,
+    wheelRadius: 0.36,
+    halfTrack: 0.51,
     interactionDistance: 1.85,
+})
+
+export const MUSEUM_WHEELCHAIR_ARMREST = Object.freeze({
+    x: .39, y: .868, z: -.24, width: .115, height: .066, depth: .77,
 })
 
 export function createMuseumWheelchairs(layout) {
@@ -21,7 +29,29 @@ export function createMuseumWheelchairs(layout) {
         size: [1.12, 1.15, 1.45],
         rotationY: yaw,
         wheelAngle: 0,
+        turnAngle: 0,
     }))
+}
+
+export function stepMuseumWheelchairDrive(chairYaw, aimYaw, speed, throttle, boosting, delta) {
+    const angle = aimYaw - chairYaw
+    // Mouse and drag input set the driving direction on this frame. The
+    // wrapped difference is only needed to counter-rotate the rear wheels.
+    const turn = Math.atan2(Math.sin(angle), Math.cos(angle))
+    const limit = throttle < 0 ? MUSEUM_WHEELCHAIR.reverseSpeed
+        : boosting ? MUSEUM_WHEELCHAIR.boostSpeed : MUSEUM_WHEELCHAIR.speed
+    const targetSpeed = throttle * limit
+    const response = speed * targetSpeed < 0 ? 22
+        : Math.abs(targetSpeed) > Math.abs(speed) ? (throttle < 0 ? 9 : 6.5) : 13
+    const nextSpeed = targetSpeed + (speed - targetSpeed) * Math.exp(-response * delta)
+    const forwardX = -Math.sin(aimYaw)
+    const forwardZ = -Math.cos(aimYaw)
+    return { turn, speed: nextSpeed, forwardX, forwardZ,
+        x: forwardX * nextSpeed * delta, z: forwardZ * nextSpeed * delta }
+}
+
+export function museumWheelTurnOffset(turnAngle) {
+    return turnAngle * MUSEUM_WHEELCHAIR.halfTrack / MUSEUM_WHEELCHAIR.wheelRadius
 }
 
 export function museumWheelchairCollisionLayout(layout, chairs, riddenId = null) {
@@ -49,11 +79,11 @@ export function focusedMuseumWheelchair(chairs, position, forward) {
 }
 
 export function museumWheelchairPathClear(layout, chairs, chair, from, to, passableRoomIds) {
-    const move = layout.bays ? moveInAlbumWing : moveMuseumPosition
-    const reached = move(
-        museumWheelchairCollisionLayout(layout, chairs, chair.id), from,
-        { x: to.x - from.x, z: to.z - from.z }, 0.35, passableRoomIds,
-    )
+    const collision = museumWheelchairCollisionLayout(layout, chairs, chair.id)
+    const delta = { x: to.x - from.x, z: to.z - from.z }
+    // Album wings have no gates; their fifth argument is a step filter.
+    const reached = layout.bays ? moveInAlbumWing(collision, from, delta, 0.35)
+        : moveMuseumPosition(collision, from, delta, 0.35, passableRoomIds)
     return Math.hypot(reached.x - to.x, reached.z - to.z) < 0.01
 }
 

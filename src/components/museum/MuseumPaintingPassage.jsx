@@ -9,7 +9,7 @@ import MuseumMorphPass from './MuseumMorphPass'
 const PASSAGE_PLAYBACK_RATE = 1.2
 const smooth = THREE.MathUtils.smoothstep
 
-export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCross, onArrive }) {
+export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCross, onReveal, onArrive }) {
     const { camera } = useThree()
     const home = useRef(null)
     const flight = useRef(null)
@@ -21,10 +21,10 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
         const facing = camera.quaternion.clone()
         const baseFov = camera.fov
         const focus = new THREE.Vector2(0.5, 0.5)
-        let target, orientation
+        let target, orientation, exitPortal
         if (trip.phase === 'jump') {
             target = new THREE.Vector3(...trip.painting.position)
-            if (trip.destination) home.current = { position: start, quaternion: facing, painting: target.clone() }
+            if (trip.destination) home.current = { position: start, quaternion: facing, painting: trip.painting }
             orientation = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(start, target, camera.up))
             const projected = target.clone().project(camera)
             focus.set((projected.x + 1) / 2, (1 - projected.y) / 2)
@@ -34,6 +34,7 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
         } else if (trip.destination) {
             target = new THREE.Vector3(...trip.destination.spawn)
             orientation = new THREE.Quaternion()
+            exitPortal = trip.destination.portals[0]
             start.copy(target)
             start.z += 0.65
             facing.copy(orientation)
@@ -42,11 +43,13 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
             target = saved?.position.clone() || start.clone()
             orientation = saved?.quaternion.clone() || facing.clone()
             if (saved) {
-                start.lerpVectors(saved.painting, target, 0.15)
-                facing.setFromRotationMatrix(new THREE.Matrix4().lookAt(target, saved.painting, camera.up))
+                const origin = new THREE.Vector3(...saved.painting.position)
+                start.lerpVectors(origin, target, 0.15)
+                facing.setFromRotationMatrix(new THREE.Matrix4().lookAt(target, origin, camera.up))
+                exitPortal = saved.painting
             }
         }
-        flight.current = { elapsed: 0, start, facing, target, orientation, baseFov, focus }
+        flight.current = { elapsed: 0, start, facing, target, orientation, baseFov, focus, exitPortal }
         const uniform = paintingRipple(trip.painting)
         return () => {
             uniform.value = -1
@@ -58,6 +61,10 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
     useFrame((_, delta) => {
         const f = flight.current
         if (!f || (reducedMotion && !veil.current)) return
+        if (f.exitPortal && onReveal) {
+            onReveal(f.exitPortal, f.target, f.orientation)
+            f.exitPortal = null
+        }
         const jumping = trip.phase === 'jump'
         const enteringRoom = !jumping && Boolean(trip.destination)
         const duration = jumping ? 1.3 : enteringRoom ? 0.52 : 1.45

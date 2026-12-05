@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+    advanceMuseumCrouch,
     advanceMuseumJump,
+    createMuseumCrouchState,
+    MUSEUM_CROUCH,
+    standMuseumCrouch,
+    toggleMuseumCrouch,
     createMuseumJumpState,
     MUSEUM_JUMP,
     museumKeyboardTargetsControl,
@@ -68,6 +73,36 @@ describe('museum keyboard ownership', () => {
         expect(museumKeyboardTargetsControl({ target: document.createElement('canvas') })).toBe(false)
         expect(museumKeyboardTargetsControl({ target: document.body })).toBe(false)
         expect(museumKeyboardTargetsControl({ target: window })).toBe(false)
+    })
+})
+
+describe('museum crouching', () => {
+    it('eases down on a toggle, the same at any frame rate, and back up', () => {
+        const at = (rate, seconds) => {
+            const state = createMuseumCrouchState()
+            toggleMuseumCrouch(state)
+            for (let frame = 0; frame < Math.round(seconds * rate); frame += 1) advanceMuseumCrouch(state, 1 / rate)
+            return state.amount
+        }
+        expect(at(60, 0.1)).toBeCloseTo(1 - Math.exp(-MUSEUM_CROUCH.rate * 0.1))
+        expect(at(144, 0.5)).toBeCloseTo(at(30, 0.5), 6)
+        expect(at(60, 1)).toBe(1)
+        const state = createMuseumCrouchState()
+        toggleMuseumCrouch(state)
+        advanceMuseumCrouch(state, 1)
+        toggleMuseumCrouch(state)
+        expect(state.wanted).toBe(false)
+        advanceMuseumCrouch(state, 1)
+        expect(state.amount).toBe(0)
+        expect(advanceMuseumCrouch(state, Number.NaN)).toBe(0)
+    })
+
+    it('stands up gradually, or at once for a portal or a seat', () => {
+        const state = { wanted: true, amount: 1 }
+        standMuseumCrouch(state)
+        expect(state).toEqual({ wanted: false, amount: 1 })
+        standMuseumCrouch(state, true)
+        expect(state).toEqual({ wanted: false, amount: 0 })
     })
 })
 

@@ -189,8 +189,18 @@ export function museumReadingProps(layout) {
             place([deskX + 0.08 + direction * 0.24, deskTop + 0.046, deskZ - 0.14 + line * 0.068], [0.30 - (line % 3) * 0.04, 0.002, 0.008], '#a19580')
         }
     }
-    place([deskX + 0.77, deskTop + 0.014, deskZ + 0.04], [0.025, 0.025, 0.36], '#3b3833', [0, -0.24, 0])
-    place([deskX + 0.73, deskTop + 0.014, deskZ + 0.2], [0.025, 0.025, 0.047], '#b49b61', [0, -0.24, 0])
+    const penYaw = -0.24
+    // Use adjoining sections on one axis so brass and lacquer never occupy
+    // the same top surface when the desk is viewed at a grazing angle.
+    for (const [start, end, width, color, shape] of [
+        [-0.185, -0.144, 0.019, '#433f38', 'chamfer'],
+        [-0.144, 0.14, 0.025, '#3b3833', 'box'],
+        [0.14, 0.188, 0.028, '#b49b61', 'box'],
+    ]) {
+        const along = (start + end) / 2
+        place([deskX + 0.77 + Math.sin(penYaw) * along, deskTop + 0.0155, deskZ + 0.04 + Math.cos(penYaw) * along],
+            [width, width, end - start], color, [0, penYaw, 0], shape, { detail: 'reception-pen' })
+    }
 
     // A worn metal-and-leather camera, with its strap resting on the desk,
     // makes reception feel inhabited. It still shares the reading-detail draw.
@@ -275,4 +285,17 @@ export function museumReadingProps(layout) {
         support.rotationY = angle
     }
     return parts
+}
+
+// Hall sconce halos, centered in the shade just above the bulb. Mirrors the
+// fixture transform in InstancedWallSconces (wall plate at |x| = 4.64, lamp
+// 0.39 m into the hall).
+export const MUSEUM_SCONCE_GLOW = Object.freeze({ wallX: 4.64, reach: 0.39, y: 3.8, radius: 0.62, strength: 0.85 })
+
+export function museumSconceGlows(placements = []) {
+    return placements.map(({ side, z }) => ({
+        position: [side * (MUSEUM_SCONCE_GLOW.wallX - MUSEUM_SCONCE_GLOW.reach), MUSEUM_SCONCE_GLOW.y, z],
+        radius: MUSEUM_SCONCE_GLOW.radius,
+        strength: MUSEUM_SCONCE_GLOW.strength,
+    }))
 }

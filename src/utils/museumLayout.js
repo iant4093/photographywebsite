@@ -21,7 +21,21 @@ export const MUSEUM_DIMENSIONS = Object.freeze({
     baySpacing: 16.5,
     roomSpan: 12.5,
     paintingSpacing: 5.6,
-    portalGateDepth: 0.25,
+    // The closed curtain's hall face (its rods and hem), measured from the
+    // room's entrance line: the gate plane is 0.25 m in, the rods 0.1 m proud.
+    portalGateDepth: 0.14,
+    // Walls stop a visitor's 0.35 m body at their rendered surfaces, not at
+    // their centre lines: the hall pilaster plinths stand 0.12 m proud of the
+    // 4.622 m wall face, the gallery side of the hall wall carries skirting
+    // and a doorcase out to the curtain plane, the end wall's corner
+    // pilasters and title placard project 0.23 m, and the hall's terminal
+    // and entrance walls carry skirting and inset panels. The doorcase's
+    // plinth blocks are the deepest part of the gallery entrance wall.
+    hallWalkHalfWidth: 4.5,
+    roomEntranceDepth: 0.265,
+    roomEndDepth: 0.23,
+    hallBackDepth: 0.2,
+    lobbyWalkFrontZ: 13.74,
 })
 
 export const MUSEUM_VAULT = Object.freeze({
@@ -55,6 +69,31 @@ export const MUSEUM_PORTAL = Object.freeze({
         { name: 'abacus', y: 2.65, height: 0.1, width: 0.6, depth: 0.32, color: '#796449' },
     ],
 })
+
+// AnimatedPortalGate's two curtain panels, which gather into a bunch either
+// side of the doorway when open. Depths are along the room axis from innerX.
+export const MUSEUM_PORTAL_CURTAIN = Object.freeze({
+    depth: MUSEUM_DIMENSIONS.hallWallThickness / 2 + 0.09,
+    panelWidth: MUSEUM_DIMENSIONS.doorwayWidth / 2 + 0.1,
+    bunchedScale: 0.17,
+    jambInset: 0.1,
+    // Pleats reach 0.06 m behind the plane; the rods and hem 0.1 m in front.
+    back: 0.06,
+    front: 0.1,
+    // The gate lets visitors through before the panels finish gathering.
+    passableProgress: 0.9,
+})
+
+// Distance from the doorway's centre line to the inner edge of a gathering
+// curtain at an opening progress (AnimatedPortalGate's eased slide and squash).
+export function museumCurtainBunchInner(progress = MUSEUM_PORTAL_CURTAIN.passableProgress) {
+    const { panelWidth, bunchedScale, jambInset } = MUSEUM_PORTAL_CURTAIN
+    const eased = progress * progress * (3 - (2 * progress))
+    const closedOffset = (panelWidth / 2) - 0.025
+    const openOffset = (MUSEUM_DIMENSIONS.doorwayWidth / 2) - ((panelWidth * bunchedScale) / 2) - jambInset
+    const offset = closedOffset + ((openOffset - closedOffset) * eased)
+    return offset - (panelWidth * (1 + ((bunchedScale - 1) * eased)) / 2)
+}
 
 export function museumDoorAssemblyPose(side, centerZ) {
     // The spandrel's bevel projects 2 cm into the hall. Seat the trim and the
@@ -344,8 +383,12 @@ export function buildMuseumLayout(categories = []) {
         })
     }).flat()
     const desk = createMuseumReceptionDesk()
+    const curtain = MUSEUM_PORTAL_CURTAIN
+    const bunchInner = museumCurtainBunchInner()
     const obstacles = [
         desk,
+        // The countertop overhangs the desk body by up to 9 cm.
+        { id: 'reception-countertop', position: desk.position, size: [desk.countertop.size[0], desk.size[1], desk.countertop.size[2]] },
         ...dressing.lobbyPlants,
         ...dressing.hallPlants,
         ...dressing.displays,
@@ -353,6 +396,14 @@ export function buildMuseumLayout(categories = []) {
         ...rooms.flatMap(room => [
             ...room.benches,
             ...room.plants,
+            // An open curtain gathers inside the doorway, either side of the
+            // passage; a closed one is the gate in crossesMuseumRoomBoundary.
+            ...[-1, 1].map(direction => ({
+                kind: 'portal-curtain',
+                position: [room.innerX + room.side * (curtain.depth + (curtain.back - curtain.front) / 2), 2.08,
+                    room.centerZ + direction * (bunchInner + MUSEUM_DIMENSIONS.doorwayWidth / 2) / 2],
+                size: [curtain.back + curtain.front, 4.16, MUSEUM_DIMENSIONS.doorwayWidth / 2 - bunchInner],
+            })),
             // A smooth continuous stop follows the outermost artwork surface.
             // Without it a camera could enter the now correctly wall-mounted
             // frames; individual frame colliders would snag a wall-following walk.
@@ -385,7 +436,7 @@ function insideRect(x, z, rect, radius = 0) {
         && z <= rect.maxZ - radius
 }
 
-export function intersectsObstacle(x, z, obstacle, radius) {
+export function intersectsObstacle(x, z, obstacle, radius, roundCorners = false) {
     const [ox, , oz] = obstacle.position
     const [width, , depth] = obstacle.size
     const rotation = Number(obstacle.rotationY) || 0
@@ -398,20 +449,32 @@ export function intersectsObstacle(x, z, obstacle, radius) {
     // rather than leaving an invisible axis-aligned box around the old pose.
     const localX = (dx * cosine) + (dz * sine)
     const localZ = (-dx * sine) + (dz * cosine)
+    if (roundCorners && radius > 0) {
+        const outsideX = Math.max(0, Math.abs(localX) - width / 2)
+        const outsideZ = Math.max(0, Math.abs(localZ) - depth / 2)
+        return outsideX * outsideX + outsideZ * outsideZ < radius * radius
+    }
     return Math.abs(localX) < (width / 2) + radius
         && Math.abs(localZ) < (depth / 2) + radius
 }
 
 export function isMuseumPositionWalkable(layout, x, z, radius = 0.35) {
-    const inHall = Math.abs(x) <= MUSEUM_DIMENSIONS.hallHalfWidth - radius
-        && z <= MUSEUM_DIMENSIONS.lobbyFrontZ - radius
-        && z >= layout.hallBackZ + radius
-    const inRoom = layout.rooms.some(room => insideRect(x, z, room.bounds, radius))
-    const inDoorway = layout.rooms.some((room) => (
-        Math.abs(z - room.centerZ) <= (MUSEUM_DIMENSIONS.doorwayWidth / 2) - radius
-        && x >= room.innerX - radius
-        && x <= room.innerX + radius
-    ))
+    const inHall = Math.abs(x) <= MUSEUM_DIMENSIONS.hallWalkHalfWidth - radius
+        && z <= MUSEUM_DIMENSIONS.lobbyWalkFrontZ - radius
+        && z >= layout.hallBackZ + MUSEUM_DIMENSIONS.hallBackDepth + radius
+    const inRoom = layout.rooms.some((room) => {
+        const depth = (x - room.innerX) * room.side
+        return depth >= MUSEUM_DIMENSIONS.roomEntranceDepth + radius
+            && depth <= room.depth - MUSEUM_DIMENSIONS.roomEndDepth - radius
+            && Math.abs(z - room.centerZ) <= room.width / 2 - radius
+    })
+    // The passage through the hall wall, from the hall's walk line to the room's.
+    const inDoorway = layout.rooms.some((room) => {
+        const depth = (x - room.innerX) * room.side
+        return Math.abs(z - room.centerZ) <= (MUSEUM_DIMENSIONS.doorwayWidth / 2) - radius
+            && depth >= MUSEUM_DIMENSIONS.hallWalkHalfWidth - MUSEUM_DIMENSIONS.hallHalfWidth - radius
+            && depth <= MUSEUM_DIMENSIONS.roomEntranceDepth + radius
+    })
     if (!inHall && !inRoom && !inDoorway) return false
 
     const obstacles = layout.obstacles || [
@@ -420,7 +483,7 @@ export function isMuseumPositionWalkable(layout, x, z, radius = 0.35) {
         ...layout.dressing.hallPlants,
         ...layout.rooms.flatMap(room => [...room.benches, ...room.plants].filter(Boolean)),
     ]
-    return !obstacles.some(obstacle => intersectsObstacle(x, z, obstacle, radius))
+    return !obstacles.some(obstacle => intersectsObstacle(x, z, obstacle, radius, layout.roundObstacleCorners))
 }
 
 export function museumPlanarAxes(forwardX, forwardZ) {
@@ -455,11 +518,12 @@ function crossesMuseumRoomBoundary(layout, current, proposed, passableRoomIds, r
     })
 }
 
-function stepMuseumPosition(layout, current, delta, radius, passableRoomIds) {
+function stepMuseumPosition(layout, current, delta, radius, passableRoomIds, canStep) {
     const next = { x: current.x, z: current.z }
     const proposedX = current.x + delta.x
     if (
         isMuseumPositionWalkable(layout, proposedX, current.z, radius)
+        && (!canStep || canStep(current.x, current.z, proposedX, current.z))
         && !crossesMuseumRoomBoundary(
             layout,
             current,
@@ -469,18 +533,19 @@ function stepMuseumPosition(layout, current, delta, radius, passableRoomIds) {
         )
     ) next.x = proposedX
     const proposedZ = current.z + delta.z
-    if (isMuseumPositionWalkable(layout, next.x, proposedZ, radius)) next.z = proposedZ
+    if (isMuseumPositionWalkable(layout, next.x, proposedZ, radius)
+        && (!canStep || canStep(next.x, current.z, next.x, proposedZ))) next.z = proposedZ
     return next
 }
 
 // Bound each collision step even at wheelchair boost speed or after a slow
 // frame. Endpoint-only tests can otherwise tunnel through thin furniture.
-export function moveMuseumPosition(layout, current, delta, radius = 0.35, passableRoomIds = null) {
+export function moveMuseumPosition(layout, current, delta, radius = 0.35, passableRoomIds = null, canStep = null) {
     const steps = Math.max(1, Math.ceil(Math.hypot(delta.x, delta.z) / 0.12))
     const step = { x: delta.x / steps, z: delta.z / steps }
     let next = current
     for (let index = 0; index < steps; index += 1) {
-        next = stepMuseumPosition(layout, next, step, radius, passableRoomIds)
+        next = stepMuseumPosition(layout, next, step, radius, passableRoomIds, canStep)
     }
     return next
 }

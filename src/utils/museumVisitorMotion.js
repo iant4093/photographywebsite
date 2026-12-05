@@ -1,0 +1,439 @@
+import { isAlbumPositionWalkable, moveInAlbumWing } from './museumAlbumWing'
+import { isMuseumPositionWalkable, moveMuseumPosition, MUSEUM_DIMENSIONS, museumVaultHeightAt } from './museumLayout'
+import { museumBenchSeat } from './museumBenches'
+import { MUSEUM_WHEELCHAIR } from './museumWheelchairs'
+
+export const MUSEUM_VISITOR_RADIUS = 0.35
+
+export function isMuseumVisitorPositionWalkable(world, x, z, radius = MUSEUM_VISITOR_RADIUS) {
+    const isWalkable = world.bays ? isAlbumPositionWalkable : isMuseumPositionWalkable
+    return Number.isFinite(x) && Number.isFinite(z) && isWalkable(world, x, z, radius)
+}
+
+function wheelchairCollisionWorld(world) {
+    return { ...world, roundObstacleCorners: true }
+}
+
+export function isMuseumWheelchairPositionWalkable(world, x, z) {
+    return isMuseumVisitorPositionWalkable(wheelchairCollisionWorld(world), x, z, MUSEUM_WHEELCHAIR.radius)
+}
+
+export function museumEmoteFits(world, position, emote, visitors = [], riding = false) {
+    // Props and walls use the same footprint as walking. A seated gesture
+    // excludes the occupied chair from world obstacles before this check.
+    const radius = riding ? Math.max(MUSEUM_WHEELCHAIR.radius, emote.radius) : emote.radius
+    const inGalleryRoom = !world.bays && world.rooms.some(room =>
+        Math.abs(position.x - room.centerX) <= room.depth / 2
+        && Math.abs(position.z - room.centerZ) <= room.width / 2)
+    const ceiling = world.bays ? world.height : inGalleryRoom ? MUSEUM_DIMENSIONS.roomCeilingY
+        : museumVaultHeightAt(Math.abs(position.x) + radius)
+    return (!riding || emote.seated === true) && !(emote.height > ceiling)
+        && isMuseumVisitorPositionWalkable(world, position.x, position.z, radius)
+        && visitors.every(visitor => Math.hypot(visitor.x - position.x, visitor.z - position.z)
+            >= radius + (visitor.radius ?? MUSEUM_VISITOR_RADIUS))
+}
+
+function clearsVisitorBodies(fromX, fromZ, toX, toZ, radius, visitors) {
+    const dx = toX - fromX
+    const dz = toZ - fromZ
+    const stepSquared = dx * dx + dz * dz
+    return visitors.every((visitor) => {
+        const offsetX = fromX - visitor.x
+        const offsetZ = fromZ - visitor.z
+        const approach = offsetX * dx + offsetZ * dz
+        // Shared arrival points can overlap. Permit motion away from an
+        // overlap, and prevent a step from taking the player further into it.
+        if (approach >= 0) return true
+        const closest = Math.min(1, -approach / stepSquared)
+        const x = offsetX + dx * closest
+        const z = offsetZ + dz * closest
+        const separation = radius + (visitor.radius ?? MUSEUM_VISITOR_RADIUS)
+        return x * x + z * z >= separation * separation
+    })
+}
+
+// A player can end up overlapping a parked wheelchair without walking into it:
+// arriving through a portal or reloading onto a spot where someone else has
+// just parked one. Stepping against the chair there finds no clear direction
+// and freezes the player, so ignore parked chairs (keeping walls and fixed
+// furniture) until the player is clear of them.
+export function museumMovementWorld(withChairs, withoutChairs, position, riding = false) {
+    const clear = (world) => riding
+        ? isMuseumWheelchairPositionWalkable(world, position.x, position.z)
+        : isMuseumVisitorPositionWalkable(world, position.x, position.z)
+    return withChairs !== withoutChairs && !clear(withChairs) && clear(withoutChairs) ? withoutChairs : withChairs
+}
+
+export function moveMuseumVisitor(world, position, delta, radius = MUSEUM_VISITOR_RADIUS, passableRoomIds = null, visitors = null) {
+    const canStep = visitors?.length
+        ? (fromX, fromZ, toX, toZ) => clearsVisitorBodies(fromX, fromZ, toX, toZ, radius, visitors)
+        : null
+    return world.bays
+        ? moveInAlbumWing(world, position, delta, radius, canStep)
+        : moveMuseumPosition(world, position, delta, radius, passableRoomIds, canStep)
+}
+
+// Each page renders the other a few hundred ms late, so two players who walk
+// into each other both stop against an old image and can end up overlapping
+// where they really are. Each side eases itself out of the other's newest
+// reported body ({ x, z, radius } in `latest`) at its overlap per second, at
+// most 1 m/s. The other page does the same, so they part symmetrically and
+// both settle on the same resting spots.
+export const MUSEUM_VISITOR_SEPARATION = Object.freeze({ rate: 1, maxSpeed: 1, slack: 0.01 })
+
+export function museumVisitorSeparation(position, radius, visitors, delta) {
+    const push = { x: 0, z: 0 }
+    for (const visitor of visitors ?? []) {
+        const latest = visitor.latest
+        if (!latest) continue
+        const overlap = radius + latest.radius - Math.hypot(position.x - latest.x, position.z - latest.z)
+        if (overlap <= MUSEUM_VISITOR_SEPARATION.slack) continue
+        let dx = position.x - latest.x
+        let dz = position.z - latest.z
+        if (Math.hypot(dx, dz) < 0.001) {
+            // Exactly on top of each other (a shared spawn): the pages must
+            // pick opposite ways, so `order` (±1 from the two ids) decides.
+            dx = visitor.order ?? 1
+            dz = 0
+        }
+        const length = Math.hypot(dx, dz)
+        const step = Math.min(overlap * MUSEUM_VISITOR_SEPARATION.rate, MUSEUM_VISITOR_SEPARATION.maxSpeed) * delta
+        push.x += dx / length * step
+        push.z += dz / length * step
+    }
+    return push
+}
+
+export function rollMuseumWheelchair(world, position, delta, passableRoomIds = null, visitors = null) {
+    // Keep unblocked movement along a wall or around a prop's corner.
+    return moveMuseumVisitor(wheelchairCollisionWorld(world), position, delta, MUSEUM_WHEELCHAIR.radius, passableRoomIds, visitors)
+}
+
+export function museumVisitorSpace(world) {
+    if (world.bays) return `album:${world.album.albumId}:${world.count}`
+
+    // A reordered catalog can put the same coordinates inside a different room.
+    const catalog = JSON.stringify(world.rooms.map(room => [room.id, room.paintings.map(painting => painting.id)]))
+    let hash = 2166136261
+    for (let index = 0; index < catalog.length; index += 1) {
+        hash = Math.imul(hash ^ catalog.charCodeAt(index), 16777619)
+    }
+    return `museum:${(hash >>> 0).toString(36)}`
+}
+
+const LAYOUT_KEYS = new Set(['rooms', 'paintings', 'benches', 'plants', 'displays', 'obstacles', 'bays', 'prints', 'portals',
+    'spawn', 'desk', 'dressing', 'lobbyPlants', 'hallPlants', 'stanchions', 'position', 'size', 'normal', 'rotationY',
+    'centerX', 'centerZ', 'width', 'depth', 'length', 'front', 'back', 'height', 'count', 'id', 'side', 'isExit'])
+
+function fnv(text, seed) {
+    let hash = seed
+    for (let index = 0; index < text.length; index += 1) hash = Math.imul(hash ^ text.charCodeAt(index), 16777619)
+    return (hash >>> 0).toString(36)
+}
+
+// Deterministic fingerprint of the walkable geometry and wall contents a
+// client built. Visitors only see each other when it matches, so a stale
+// catalog or a different build never puts someone inside another's wall.
+export function museumVisitorLayout(world) {
+    const parts = []
+    const visit = (value) => {
+        if (typeof value === 'number') parts.push(Number.isFinite(value) ? String(Math.round(value * 1000)) : 'x')
+        else if (typeof value === 'string' || typeof value === 'boolean') parts.push(JSON.stringify(value))
+        else if (Array.isArray(value)) {
+            parts.push('[')
+            value.forEach(visit)
+            parts.push(']')
+        } else if (value && typeof value === 'object') {
+            parts.push('{')
+            for (const key of Object.keys(value).sort()) {
+                if (!LAYOUT_KEYS.has(key)) continue
+                parts.push(key)
+                visit(value[key])
+            }
+            parts.push('}')
+        }
+    }
+    visit(world)
+    if (world.bays) parts.push(String(world.album?.albumId))
+    const text = parts.join(',')
+    return fnv(text, 2166136261) + fnv(text, 0x811c9dc5 ^ 0x5bd1e995)
+}
+
+export function museumVisitorAngle(from, to, amount) {
+    const angle = to - from
+    return from + Math.atan2(Math.sin(angle), Math.cos(angle)) * amount
+}
+
+const lerp = (from, to, fraction) => from + (to - from) * fraction
+
+// Snapshot interpolation for remote visitors. Samples carry room-time stamps
+// (t) and are rendered a little in the past so there is usually a newer
+// sample to blend toward. The playout delay is measured per visitor from how
+// late samples arrive (local receive time minus room stamp), so the constant
+// difference between the two clocks cancels out and only jitter matters.
+export const MUSEUM_VISITOR_INTERPOLATION = Object.freeze({
+    historyMs: 2000,
+    maxSamples: 40,
+    latenessWindow: 40,
+    latenessQuantile: 0.95,
+    latenessSettled: 10,
+    unsettledMarginMs: 100,
+    minIntervalMs: 33,
+    maxIntervalMs: 150,
+    maxExtrapolationMs: 150,
+    // Out of samples from a moving visitor: wait (stretch the delay) up to
+    // this far beyond the target before extrapolating.
+    maxStretchMs: 250,
+    // Playback may run up to 8% fast or slow while the delay adapts.
+    delaySlew: 0.08,
+    walkFollowSpeed: 8 * 1.35,
+    // A late correction (a lost turn the buffered path cut across) glides in
+    // at the visitor's own speed plus this much, and a little more per metre
+    // still to close, rather than snapping in one frame.
+    correctionSpeed: 1.2,
+    correctionRate: 3,
+})
+
+export function createMuseumVisitorTimeline() {
+    return { samples: [], lateness: [], interval: 100, target: null, delay: null, renderedAt: null, restingAt: null }
+}
+
+function quantile(values, fraction) {
+    const sorted = [...values].sort((a, b) => a - b)
+    return sorted[Math.min(sorted.length - 1, Math.floor(fraction * sorted.length))]
+}
+
+// Adds a sample. `t` is the room-time stamp, `receivedAt` a local monotonic
+// time (performance.now()). Returns false for duplicates and stale packets.
+// Samples whose age says nothing about the link (a room snapshot) pass
+// measure = false. A lost sample recovered from a later packet's history is
+// measured by when it arrived, so the delay also covers packet loss.
+export function addMuseumVisitorSample(timeline, t, pose, receivedAt, { measure = true } = {}) {
+    const config = MUSEUM_VISITOR_INTERPOLATION
+    const { samples } = timeline
+    const newest = samples.at(-1)
+    if (!Number.isFinite(t) || (newest && t < newest.t - config.historyMs) || samples.some(sample => sample.t === t)) return false
+    let index = samples.length
+    while (index > 0 && samples[index - 1].t > t) index -= 1
+    samples.splice(index, 0, { t, pose })
+    if (measure && index === samples.length - 1 && index > 0) {
+        const gap = t - samples[index - 1].t
+        // Heartbeats while standing still are not the motion update rate.
+        if (gap >= config.minIntervalMs && gap <= config.maxIntervalMs * 2) {
+            timeline.interval += (Math.min(gap, config.maxIntervalMs) - timeline.interval) * 0.2
+        }
+    }
+    const latest = samples.at(-1).t
+    while (samples.length > config.maxSamples || (samples.length > 2 && samples[1].t < latest - config.historyMs)) samples.shift()
+    if (!measure) return true
+    timeline.lateness.push(receivedAt - t)
+    if (timeline.lateness.length > config.latenessWindow) timeline.lateness.shift()
+    // A handful of samples cannot tell the 95th percentile from the luckiest
+    // packets, and starting low would extrapolate past turns (then glide back)
+    // while the delay slews up. Until then, play out behind the latest one
+    // seen plus an allowance for jitter not yet measured.
+    const settled = timeline.lateness.length >= config.latenessSettled
+    timeline.target = quantile(timeline.lateness, settled ? config.latenessQuantile : 1) + timeline.interval + 10
+        + (settled ? 0 : config.unsettledMarginMs)
+    return true
+}
+
+const chairOf = pose => pose.wheelchair?.id ?? null
+
+function continuous(from, to) {
+    if (from.space !== to.space || from.layout !== to.layout || chairOf(from) !== chairOf(to)
+        || (from.seat ?? null) !== (to.seat ?? null)) return false
+    const seconds = Math.max(0.001, (to.t - from.t) / 1000)
+    const limit = to.wheelchair ? MUSEUM_WHEELCHAIR.boostSpeed + 1 : 8
+    // Anything faster than a sprint between two samples is a teleport.
+    return Math.hypot(to.x - from.x, to.z - from.z) <= limit * 1.5 * seconds + 0.5
+}
+
+function blendPoses(from, to, fraction) {
+    const pose = { ...to, x: lerp(from.x, to.x, fraction), z: lerp(from.z, to.z, fraction),
+        yaw: museumVisitorAngle(from.yaw, to.yaw, fraction), height: lerp(from.height ?? 0, to.height ?? 0, fraction),
+        speed: lerp(from.speed ?? 0, to.speed ?? 0, fraction), crouch: lerp(from.crouch ?? 0, to.crouch ?? 0, fraction) }
+    if (to.wheelchair && from.wheelchair) {
+        pose.wheelchair = { id: to.wheelchair.id,
+            wheelAngle: lerp(from.wheelchair.wheelAngle, to.wheelchair.wheelAngle, fraction),
+            turnAngle: lerp(from.wheelchair.turnAngle ?? 0, to.wheelchair.turnAngle ?? 0, fraction) }
+    }
+    if (fraction < 0.5) pose.emote = from.emote
+    return pose
+}
+
+// Pose to render at local monotonic time `now`. Visitors without a timeline
+// (local demos and previews) render their latest pose directly.
+export function museumVisitorPoseAt(visitor, now) {
+    const timeline = visitor.timeline
+    const samples = timeline?.samples
+    if (!samples?.length) return visitor.pose
+    const config = MUSEUM_VISITOR_INTERPOLATION
+    if (timeline.delay == null || timeline.renderedAt == null) timeline.delay = timeline.target
+    else {
+        const step = Math.max(0, now - timeline.renderedAt) * config.delaySlew
+        timeline.delay += Math.max(-step, Math.min(step, timeline.target - timeline.delay))
+    }
+    // A late packet from a visitor who is (or was just) moving, say through a
+    // turn: rather than run ahead of the data and glide back, stretch the
+    // delay so playback waits for it. The delay then slews back to its target.
+    const newest = samples.at(-1)
+    const stretch = (behind) => {
+        if (behind > 0) timeline.delay = Math.min(timeline.delay + behind, Math.max(timeline.delay, timeline.target + config.maxStretchMs))
+    }
+    // Until a sample's lateness is measured there is no delay to adjust.
+    if (timeline.delay != null && timeline.restingAt != null && newest.t > timeline.restingAt) {
+        // A visitor standing still set off again, and playback had run on past
+        // their resting sample while nothing new arrived. Rewind to just before
+        // the move began (within the stretch limit) so its start plays out
+        // instead of being skipped in one jump.
+        const resumed = samples.find(sample => sample.t > timeline.restingAt)
+        stretch(now - timeline.delay - Math.max(timeline.restingAt, resumed.t - timeline.interval))
+        timeline.restingAt = null
+    }
+    const starved = timeline.delay == null ? 0 : now - timeline.delay - newest.t
+    if (starved > 0 && Math.max(newest.pose.speed ?? 0, samples.at(-2)?.pose.speed ?? 0) >= 0.05) stretch(starved)
+    else if (starved > 0) timeline.restingAt = newest.t
+    else timeline.restingAt = null
+    timeline.renderedAt = now
+    const renderTime = now - timeline.delay
+    let pose
+    const upcoming = samples.findIndex(sample => sample.t > renderTime)
+    if (timeline.delay == null) pose = samples.at(-1).pose
+    else if (upcoming === 0) pose = samples[0].pose
+    else if (upcoming > 0) {
+        const from = samples[upcoming - 1]
+        const to = samples[upcoming]
+        const a = { ...from.pose, t: from.t }
+        const b = { ...to.pose, t: to.t }
+        // A visitor standing still keeps the stamp of when they stopped, so
+        // the gap before their next move can be seconds long. Hold them until
+        // one update interval before it rather than creep across the gap.
+        const resting = (from.pose.speed ?? 0) < 0.05 && to.t - from.t > 2 * timeline.interval
+        const start = resting ? to.t - timeline.interval : from.t
+        pose = continuous(a, b) ? blendPoses(from.pose, to.pose, Math.max(0, (renderTime - start) / (to.t - start))) : from.pose
+    } else {
+        // Ran out of samples: continue briefly along the last velocity, then hold.
+        const last = samples.at(-1)
+        const previous = samples.at(-2)
+        pose = last.pose
+        const span = previous ? last.t - previous.t : 0
+        if (previous && span >= 20 && span <= 500 && (last.pose.speed ?? 0) >= 0.05
+            && continuous({ ...previous.pose, t: previous.t }, { ...last.pose, t: last.t })) {
+            const ahead = Math.min(renderTime - last.t, config.maxExtrapolationMs) / span
+            pose = blendPoses(previous.pose, last.pose, 1 + ahead)
+            pose.yaw = last.pose.yaw
+            pose.height = last.pose.height
+        }
+    }
+    const emote = pose.emote
+    if (emote && visitor.clock) pose = { ...pose, emote: { id: emote.id, startedAt: visitor.clock.toLocal(emote.startedAt) } }
+    return pose
+}
+
+// The image never enters the viewer, but the real visitor may have ended up
+// beside or behind them (both stopped against late images and walked on).
+// Rather than stay in front as a ghost, an image the viewer blocks circles
+// them toward the visitor's real bearing at its usual speed. A visitor inside
+// the viewer's reach is then held at arm's length on that side until
+// museumVisitorSeparation moves the two apart.
+function aroundViewer(display, step, target, radius, viewer) {
+    if (!viewer || clearsVisitorBodies(display.x, display.z, display.x + step.x, display.z + step.z, radius, [viewer])) return null
+    const offsetX = display.x - viewer.x
+    const offsetZ = display.z - viewer.z
+    const distance = Math.hypot(offsetX, offsetZ)
+    const targetX = target.x - viewer.x
+    const targetZ = target.z - viewer.z
+    const turn = Math.atan2(offsetX * targetZ - offsetZ * targetX, offsetX * targetX + offsetZ * targetZ)
+    const angle = Math.sign(turn) * Math.min(Math.hypot(step.x, step.z) / distance, Math.abs(turn))
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
+    return { x: offsetX * cos - offsetZ * sin - offsetX, z: offsetX * sin + offsetZ * cos - offsetZ }
+}
+
+export function advanceMuseumVisitorDisplay(display, pose, world, space, delta, viewer = null) {
+    if (pose?.seat && pose.space === space) {
+        // Sitting on a bench: inside its collider by design, so place the body
+        // on the seat itself. A seat this world does not have is not shown.
+        const seat = museumBenchSeat(world, pose.seat)
+        if (!seat) {
+            display.space = null
+            display.visible = false
+            return
+        }
+        if (display.space !== space || display.seat !== seat.id) display.nearCamera = false
+        Object.assign(display, { space, x: seat.x, z: seat.z, yaw: seat.yaw, height: 0, speed: 0, crouch: 0,
+            wheelchair: null, seat: seat.id, emote: pose.emote })
+        return
+    }
+    const radius = pose?.wheelchair ? MUSEUM_WHEELCHAIR.radius : MUSEUM_VISITOR_RADIUS
+    const collisionWorld = pose?.wheelchair ? wheelchairCollisionWorld(world) : world
+    if (!pose || pose.space !== space || !isMuseumVisitorPositionWalkable(collisionWorld, pose.x, pose.z, radius)) {
+        // A buffered straight line can briefly cut a corner the rider drove
+        // around. Hold the last clear chair pose until the path opens again.
+        if (pose?.space === space && pose.wheelchair && display.space === space
+            && display.wheelchair?.id === pose.wheelchair.id) return
+        display.space = null
+        display.visible = false
+        return
+    }
+
+    const dx = pose.x - display.x
+    const dz = pose.z - display.z
+    const distance = Math.hypot(dx, dz)
+    // Standing up from a bench is a pose change, not a walk: start from it.
+    const stoodUp = Boolean(display.seat)
+    display.seat = null
+    if (stoodUp || display.space !== space || display.wheelchair?.id !== pose.wheelchair?.id || (!pose.wheelchair && distance > 2)) {
+        // A join, seat change or portal arrival starts from the new pose,
+        // but never inside the viewer: someone who arrives on top of them
+        // starts at arm's length on their side while the two ease apart.
+        Object.assign(display, pose, { wheelchair: pose.wheelchair ? { ...pose.wheelchair } : null, nearCamera: false,
+            crouch: pose.crouch ?? 0 })
+        if (!viewer) return
+        const offsetX = display.x - viewer.x
+        const offsetZ = display.z - viewer.z
+        const separation = radius + (viewer.radius ?? MUSEUM_VISITOR_RADIUS)
+        const length = Math.hypot(offsetX, offsetZ)
+        if (length >= separation) return
+        // Exactly on top (a shared spawn): step out behind the visitor's facing.
+        const [awayX, awayZ] = length > 0.001 ? [offsetX / length, offsetZ / length] : [Math.sin(pose.yaw), Math.cos(pose.yaw)]
+        for (const side of [1, -1]) {
+            const x = viewer.x + awayX * separation * side
+            const z = viewer.z + awayZ * separation * side
+            if (isMuseumVisitorPositionWalkable(collisionWorld, x, z, radius)) return Object.assign(display, { x, z })
+        }
+        return
+    }
+
+    // The pose is already interpolated, so follow it closely. The speed cap
+    // turns a late correction into a glide instead of a visible jump.
+    const dt = Math.min(delta, 0.05)
+    const { correctionSpeed, correctionRate, walkFollowSpeed } = MUSEUM_VISITOR_INTERPOLATION
+    const followSpeed = Math.min(pose.wheelchair ? MUSEUM_WHEELCHAIR.boostSpeed * 1.35 : walkFollowSpeed,
+        (pose.speed ?? 0) * 1.15 + correctionSpeed + correctionRate * distance)
+    const blend = Math.min(1, followSpeed * dt / Math.max(distance, 0.00001))
+    const step = { x: dx * blend, z: dz * blend }
+    const around = aroundViewer(display, step, pose, radius, viewer)
+    const next = around ? moveMuseumVisitor(collisionWorld, display, around, radius)
+        : moveMuseumVisitor(collisionWorld, display, step, radius, null, viewer ? [viewer] : null)
+    display.x = next.x
+    display.z = next.z
+    display.height += (pose.height - display.height) * blend
+    display.yaw = museumVisitorAngle(display.yaw, pose.yaw, blend)
+    display.speed += (pose.speed - display.speed) * blend
+    // The pose is interpolated already; take its crouch as is.
+    display.crouch = pose.crouch ?? 0
+    if (display.wheelchair) {
+        display.wheelchair.wheelAngle = lerp(display.wheelchair.wheelAngle, pose.wheelchair.wheelAngle, blend)
+        display.wheelchair.turnAngle = lerp(display.wheelchair.turnAngle ?? 0, pose.wheelchair.turnAngle ?? 0, blend)
+    }
+}
+
+export function updateMuseumVisitorVisibility(display, camera, position = display) {
+    // Hysteresis keeps an avatar from flickering around the near clip plane.
+    const distance = Math.hypot(position.x - camera.x, position.z - camera.z)
+    const hideDistance = display.wheelchair ? 0.75 : 0.42
+    display.nearCamera = distance < hideDistance + (display.nearCamera ? 0.13 : 0)
+    display.visible = Boolean(display.space && !display.nearCamera)
+}
