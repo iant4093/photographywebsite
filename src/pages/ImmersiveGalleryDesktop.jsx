@@ -14,7 +14,7 @@ import useMuseumPreparation from '../hooks/useMuseumPreparation'
 import { albumCoverPreviewSrcSet, albumCoverUrl } from '../utils/mediaUrls'
 import { useAuth } from '../context/auth'
 import { trackAlbumView } from '../utils/analytics'
-import { buildMuseumAlbumWing, isAlbumPositionWalkable, moveInAlbumWing } from '../utils/museumAlbumWing'
+import { buildMuseumAlbumWing } from '../utils/museumAlbumWing'
 import {
     buildMuseumCatalog,
     buildMuseumLayout,
@@ -22,11 +22,11 @@ import {
     isMuseumPositionWalkable,
     MUSEUM_DIMENSIONS,
     MUSEUM_PORTAL,
+    MUSEUM_PORTAL_CURTAIN,
     MUSEUM_VAULT,
     museumVaultHeightAt,
     museumDoorAssemblyPose,
     MUSEUM_ARTWORK_SURFACES,
-    MUSEUM_FRAME_SIZE,
     museumArtworkLightIndex,
     museumCeilingLightPose,
     museumEndWallPlacardPose,
@@ -64,30 +64,67 @@ import {
     museumPreloadPaintings,
 } from '../utils/museumStreaming'
 import { ArchitectureBatch, MuseumRoomArchitecture, MuseumCofferedCeiling, MuseumAtmosphere } from '../components/museum/MuseumAtmosphere'
+import { MuseumHallMoldings } from '../components/museum/MuseumMoldings'
 import MuseumChandeliers from '../components/museum/MuseumChandeliers'
 import MuseumAlbumWing from '../components/museum/MuseumAlbumWing'
 import { applyPaintingRipple } from '../utils/museumPaintingRipple'
+import { firstMuseumPainting } from '../utils/museumVisitorPassage'
+import { MUSEUM_AVATARS, museumAvatarPreviewView } from '../utils/museumAvatars'
+import { museumDemoCrowdCount } from '../utils/museumCrowdDemo'
+import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
+import MuseumEmoteWheel from '../components/museum/MuseumEmoteWheel'
+import MuseumJoinOptions from '../components/museum/MuseumJoinOptions'
+import MuseumRoomStatus from '../components/museum/MuseumRoomStatus'
+import { museumMultiplayerUrl, readMuseumAvatarId, readMuseumJoinMode, writeMuseumAvatarId, writeMuseumJoinMode } from '../utils/museumMultiplayerJoin'
+import { museumMultiplayerTarget } from '../multiplayer/options'
+import { museumAlbumIdOfSpace, museumFollowMessage, museumJoinLink, museumRoomStatusView, parseMuseumJoin } from '../utils/museumRoomStatus'
+import { museumEmote, museumEmoteAt } from '../utils/museumEmotes'
+import SiteSelect from '../components/SiteSelect'
 import MuseumAdaptiveResolution from '../components/museum/MuseumAdaptiveResolution'
 import MuseumSkylights from '../components/museum/MuseumSkylights'
 import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightIrradiance } from '../utils/museumSkylights'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
+import { createMuseumCeilingFixtureGeometry, createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry } from '../utils/museumFixtureGeometry'
+import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
 import { createMuseumFrameDriver } from '../utils/museumFrameDriver'
 import { museumResolutionProfile } from '../utils/museumResolution'
 import { createMuseumArchBand } from '../utils/museumArchitecture'
 import { MUSEUM_MATERIAL_TEXTURES, MUSEUM_MATERIAL_TILE_METERS } from '../utils/museumMaterialAssets'
 import { createMuseumThresholdFloorGeometry, museumFloorTextureTransform, museumSurfaceTextureTransform } from '../utils/museumMaterialMapping'
+import { shareTextureImage } from '../utils/museumTextureShare'
 import {
+    applyMuseumParquetFloor,
+    createMuseumParquetUniforms,
+    MUSEUM_PARQUET,
+    MUSEUM_PARQUET_KEYS,
+    setMuseumParquetUniforms,
+} from '../utils/museumParquet'
+import {
+    applyMuseumPlasterFinish,
+    applyMuseumWallcoveringFinish,
+    MUSEUM_SURFACE_FINISH_KEYS,
+} from '../utils/museumSurfaceFinish'
+import {
+    advanceMuseumCrouch,
     advanceMuseumJump,
+    createMuseumCrouchState,
     createMuseumJumpState,
+    MUSEUM_CROUCH,
     museumKeyboardTargetsControl,
     museumLandingOffset,
     pressMuseumJump,
     releaseMuseumJump,
     resetMuseumJump,
+    standMuseumCrouch,
+    toggleMuseumCrouch,
 } from '../utils/museumMovement'
 
 import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
+import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
+import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '../utils/museumBenches'
+import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from '../utils/museumThirdPerson'
+import { isMuseumVisitorPositionWalkable, isMuseumWheelchairPositionWalkable, moveMuseumVisitor, museumEmoteFits, museumMovementWorld, museumVisitorSeparation, rollMuseumWheelchair, MUSEUM_VISITOR_RADIUS } from '../utils/museumVisitorMotion'
 import {
     createMuseumWheelchairs,
     focusedMuseumWheelchair,
@@ -95,8 +132,37 @@ import {
     museumWheelchairCollisionLayout,
     museumWheelchairExitPosition,
     museumWheelchairPathClear,
+    stepMuseumWheelchairDrive,
 } from '../utils/museumWheelchairs'
 
+// Shared visits ship only in builds given a room endpoint (VITE_MULTIPLAYER_URL);
+// development keeps the local preview behind ?museum-multiplayer=1. Both
+// checks are static, so a solo build drops the visitors chunk entirely.
+const MULTIPLAYER_URL = museumMultiplayerUrl(import.meta.env.VITE_MULTIPLAYER_URL)
+const MuseumLocalVisitors = import.meta.env.DEV || import.meta.env.VITE_MULTIPLAYER_URL
+    ? lazy(() => import('../components/museum/MuseumLocalVisitors')) : null
+// The player's own avatar for third person, in every build, loaded on first use.
+const MuseumSelfAvatar = lazy(() => import('../components/museum/MuseumLocalVisitors')
+    .then(module => ({ default: module.MuseumSelfAvatar })))
+
+// Draws each frame. In third person (and while swinging between views) it
+// draws from the view camera behind the shoulder; otherwise from the eyes.
+// Any useFrame with a positive priority makes R3F leave rendering to it, and
+// this one runs after every other frame callback has moved the scene.
+function MuseumViewRenderer({ view, travelling }) {
+    useFrame(({ gl, scene, camera }) => {
+        const current = view?.current
+        if (current && travelling) {
+            // Portal passages are choreographed from the eyes; swing back out after.
+            current.progress = 0
+            current.active = false
+            current.selfVisible = false
+        }
+        gl.render(scene, current?.active && current.camera ? current.camera : camera)
+    }, 1)
+    return null
+}
+const MUSEUM_AVATAR_OPTIONS = MUSEUM_AVATARS.map(avatar => ({ value: avatar.id, label: avatar.name }))
 const SESSION_KEY = 'ian-photography-museum-position-v2'
 const RETURN_KEY = 'ian-photography-museum-return'
 const PREFERENCES_KEY = 'ian-photography-museum-preferences-v3'
@@ -116,10 +182,17 @@ const MATERIAL_SOURCES = Object.freeze({
 })
 const MATERIAL_SOURCE_ENTRIES = Object.entries(MATERIAL_SOURCES)
 const MATERIAL_SOURCE_URLS = MATERIAL_SOURCE_ENTRIES.map(([, url]) => url)
-const WALLPAPER_TILE_SIZE = 3.4
+// About a 0.65 m damask repeat (four motifs across the authored tile).
+const WALLPAPER_TILE_SIZE = 2.6
 const HALL_WALL_THICKNESS = MUSEUM_DIMENSIONS.hallWallThickness
 const ROOM_SHELL_INSET = MUSEUM_DIMENSIONS.roomShellInset
 const EMPTY_FIXTURES = Object.freeze([])
+// The reception lobby (world Z from the first gallery bay to the entrance) is
+// laid in stone; the hall and galleries are oak parquet.
+const LOBBY_STONE_SPAN = Object.freeze([
+    MUSEUM_DIMENSIONS.firstBayZ + (MUSEUM_DIMENSIONS.baySpacing / 2),
+    MUSEUM_DIMENSIONS.lobbyFrontZ + 40,
+])
 const ARCHITECTURAL_ROUNDED_BOX = new RoundedBoxGeometry(1, 1, 1, 2, 0.045)
 const THRESHOLD_FLOOR_GEOMETRY = createMuseumThresholdFloorGeometry(ARCHITECTURAL_ROUNDED_BOX)
 const PORTAL_PIERS = [-1, 1].flatMap(side => MUSEUM_PORTAL.pierSections.map(section => ({
@@ -131,6 +204,15 @@ const PORTAL_ARCH_STONE_GEOMETRY = createMuseumArchBand(0, MUSEUM_PORTAL.bandWid
 const PORTAL_ARCH_REVEAL_GEOMETRY = createMuseumArchBand(0.035, 0.08, 0.018)
 const PORTAL_CURTAIN_GEOMETRY = makePortalCurtainGeometry()
 const MUSEUM_ARTWORK_PLANE_GEOMETRY = new THREE.PlaneGeometry(2.66, 1.76)
+// Moulded frames, mounts and picture lights are triangulated once for the
+// whole museum and instanced per room: no per-room or per-painting builds.
+const GALLERY_FRAME_GEOMETRY = (() => {
+    const { gilt, liner } = createMuseumGalleryFrameGeometry()
+    return { gilt, mount: createMuseumGalleryMountGeometry(liner) }
+})()
+const PICTURE_LIGHT_GEOMETRY = createMuseumPictureLightGeometry()
+const CEILING_FIXTURE_GEOMETRY = createMuseumCeilingFixtureGeometry()
+const SIGN_FRAME_GEOMETRY = createMuseumSignFrameGeometry()
 // Image decoding and GPU promotion are the only workloads in this scene that
 // can create multi-frame stalls. Keep every authored frame photographic at a
 // compact base tier, then selectively sharpen what the visitor can inspect.
@@ -291,11 +373,36 @@ function waitForMuseumVisible(signal) {
 
 function MuseumFrameDriver({ continuous, onFirstFrame }) {
     const gl = useThree(state => state.gl)
+    const scene = useThree(state => state.scene)
+    const camera = useThree(state => state.camera)
     const advance = useThree(state => state.advance)
     const clock = useThree(state => state.clock)
     const driver = useRef(null)
+    const [programsReady, setProgramsReady] = useState(false)
+
+    // The entrance veil is up until the first frame. Link the initial scene's
+    // programs in parallel first so that frame does not block on each link.
+    // Start after this commit's passive effects, which install the reflection
+    // environment every lit program depends on; recompile if it changes.
+    useEffect(() => {
+        let cancelled = false
+        const compile = () => {
+            const environment = scene.environment
+            compileMuseumPrograms(gl, scene, camera, scene).then(() => {
+                if (cancelled) return
+                if (scene.environment !== environment) compile()
+                else setProgramsReady(true)
+            })
+        }
+        const timer = window.setTimeout(compile, 0)
+        return () => {
+            cancelled = true
+            window.clearTimeout(timer)
+        }
+    }, [camera, gl, scene])
 
     useLayoutEffect(() => {
+        if (!programsReady) return undefined
         let presented = false
         const nextDriver = createMuseumFrameDriver({
             requestFrame: callback => window.requestAnimationFrame(callback),
@@ -343,12 +450,12 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
             window.removeEventListener('pagehide', suspend)
             window.removeEventListener('pageshow', resume)
         }
-    }, [advance, clock, gl, onFirstFrame])
+    }, [advance, clock, gl, onFirstFrame, programsReady])
 
     useEffect(() => {
         driver.current?.setContinuous(continuous)
         if (!continuous) driver.current?.request(2)
-    }, [continuous])
+    }, [continuous, programsReady])
 
     return null
 }
@@ -679,6 +786,28 @@ async function uploadAlbumPrint(gl, texture, maxEdge, firstView, signal) {
     }
 }
 
+// Synchronous first draws block on every new shader program link, which was
+// the largest single stall when the gallery opened and when a room was
+// prepared. compileAsync links in parallel (KHR_parallel_shader_compile) and
+// lets the following warmup draw only upload buffers and textures. A lost
+// context never reports completion, so bound the wait and stop on abort.
+function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 4000 } = {}) {
+    return new Promise((resolve) => {
+        const timer = window.setTimeout(resolve, timeout)
+        const finish = () => {
+            window.clearTimeout(timer)
+            signal?.removeEventListener('abort', finish)
+            resolve()
+        }
+        signal?.addEventListener('abort', finish, { once: true })
+        try {
+            gl.compileAsync(object, camera, scene).then(finish, finish)
+        } catch {
+            finish()
+        }
+    })
+}
+
 function renderMuseumWarmup(gl, scene, camera) {
     const scissor = gl.getScissor(new THREE.Vector4())
     const scissorTest = gl.getScissorTest()
@@ -751,14 +880,13 @@ function safeSessionPosition(layout) {
 }
 
 function configureTexture(source, { color = false, repeat = [1, 1], offset = [0, 0] } = {}) {
-    const texture = source.clone()
+    const texture = shareTextureImage(source)
     texture.wrapS = THREE.RepeatWrapping
     texture.wrapT = THREE.RepeatWrapping
     texture.repeat.set(...repeat)
     texture.offset.set(...offset)
     texture.anisotropy = 4
     texture.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace
-    texture.needsUpdate = true
     return texture
 }
 
@@ -833,6 +961,9 @@ function useMuseumMaterials() {
             upperStrength: 0.03,
         })
         return ({
+        // Device class for optional surface detail (polish/mottling noise).
+        // Not a texture; disposal below skips it.
+        surface: { detail: !preferLowPowerArtwork() },
         rugs: { map: createMuseumRugAtlas() },
         plaster: {
             normalMap: configureTexture(sources.plasterNormal, { repeat: [5, 3] }),
@@ -872,7 +1003,7 @@ function useMuseumMaterials() {
 
     useEffect(() => () => {
         const textures = new Set(Object.values(materials).flatMap(material => Object.values(material)))
-        textures.forEach(texture => texture.dispose())
+        textures.forEach(texture => texture?.isTexture && texture.dispose())
     }, [materials])
     return materials
 }
@@ -888,9 +1019,38 @@ function PlasterMaterial({ materials, color = HALL_PAINT, side, roughness = 0.88
             normalScale={textured ? [0.23, 0.23] : undefined}
             aoMapIntensity={textured ? 0.58 : 0}
             side={side}
+            {...(textured ? plasterFinish(materials, false) : null)}
         />
     )
 }
+
+// Stable per device class: every wall covering / plaster surface shares one
+// program per vertex-colour variant, exactly as before the finish existed.
+const SURFACE_FINISH_PROPS = {
+    wallcovering: [false, true].map(detail => ({
+        onBeforeCompile: shader => {
+            applyBakedBounceToEmission(shader)
+            applyMuseumWallcoveringFinish(shader, { detail })
+        },
+        customProgramCacheKey: MUSEUM_SURFACE_FINISH_KEYS.wallcovering[detail ? 'detail' : 'base'],
+    })),
+    plaster: [false, true].map(detail => ({
+        onBeforeCompile: shader => {
+            applyBakedBounceToEmission(shader)
+            applyMuseumPlasterFinish(shader, { detail })
+        },
+        customProgramCacheKey: MUSEUM_SURFACE_FINISH_KEYS.plaster[detail ? 'detail' : 'base'],
+    })),
+    plasterUnlit: [false, true].map(detail => ({
+        onBeforeCompile: shader => applyMuseumPlasterFinish(shader, { detail }),
+        customProgramCacheKey: () => `${MUSEUM_SURFACE_FINISH_KEYS.plaster[detail ? 'detail' : 'base']()}-direct`,
+    })),
+}
+const surfaceDetail = materials => Number(materials.surface?.detail !== false)
+const wallcoveringFinish = materials => SURFACE_FINISH_PROPS.wallcovering[surfaceDetail(materials)]
+const plasterFinish = (materials, bakedBounce = true) => (
+    SURFACE_FINISH_PROPS[bakedBounce ? 'plaster' : 'plasterUnlit'][surfaceDetail(materials)]
+)
 
 function applyBakedBounceToEmission(shader) {
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
@@ -911,7 +1071,7 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
     }, [materials.wallpaper, width, height, centerZ, shapeUv, reverseU, phase])
     useEffect(() => () => Object.values(surfaceMaps).forEach(texture => texture.dispose()), [surfaceMaps])
     const map = useMemo(() => {
-        const next = materials.wallpaper.map.clone()
+        const next = shareTextureImage(materials.wallpaper.map)
         next.wrapS = THREE.RepeatWrapping
         next.wrapT = THREE.RepeatWrapping
         if (shapeUv) {
@@ -927,7 +1087,6 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
         }
         next.colorSpace = THREE.SRGBColorSpace
         next.anisotropy = 4
-        next.needsUpdate = true
         return next
     }, [centerZ, height, materials.wallpaper.map, phase, reverseU, shapeUv, width])
 
@@ -951,7 +1110,7 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             sheenRoughness={0.88}
             side={side}
             vertexColors={vertexColors}
-            onBeforeCompile={applyBakedBounceToEmission}
+            {...wallcoveringFinish(materials)}
         />
     )
 }
@@ -1074,14 +1233,25 @@ function CeilingMaterial({ materials, hallLength }) {
             emissive="#a38d71"
             emissiveIntensity={0.065}
             vertexColors
-            onBeforeCompile={applyBakedBounceToEmission}
+            {...plasterFinish(materials)}
             roughness={0.93}
             side={THREE.DoubleSide}
         />
     )
 }
 
-function FloorMaterial({ materials, color = '#a18a73', vertexColors = false, width = 1, depth = 1, centerX = 0, centerZ = 0 }) {
+function FloorMaterial({
+    materials,
+    color = '#a18a73',
+    vertexColors = false,
+    width = 1,
+    depth = 1,
+    centerX = 0,
+    centerZ = 0,
+    pattern = 'field',
+    inset = MUSEUM_PARQUET.inset.wing,
+    stone = null,
+}) {
     const floorMaps = useMemo(() => {
         const transform = museumFloorTextureTransform({ width, depth, centerX, centerZ })
         return Object.fromEntries(['map', 'normalMap', 'roughnessMap'].map(name => [
@@ -1089,6 +1259,28 @@ function FloorMaterial({ materials, color = '#a18a73', vertexColors = false, wid
         ]))
     }, [materials.floor, width, depth, centerX, centerZ])
     useEffect(() => () => Object.values(floorMaps).forEach(texture => texture.dispose()), [floorMaps])
+    // One stable uniform object per floor; every floor shares the program.
+    const parquet = useMemo(() => {
+        const uniforms = createMuseumParquetUniforms()
+        const detail = materials.surface?.detail !== false
+        return {
+            uniforms,
+            key: detail ? MUSEUM_PARQUET_KEYS.detail : MUSEUM_PARQUET_KEYS.base,
+            onBeforeCompile: shader => {
+                applyBakedBounceToEmission(shader)
+                applyMuseumParquetFloor(shader, uniforms, { detail })
+            },
+        }
+    }, [materials.surface])
+    const stoneStart = stone?.[0]
+    const stoneEnd = stone?.[1]
+    useMemo(() => setMuseumParquetUniforms(parquet.uniforms, {
+        width,
+        depth,
+        inset,
+        fieldStart: pattern === 'threshold' ? 0 : MUSEUM_PARQUET.fieldStart,
+        stone: Number.isFinite(stoneStart) && Number.isFinite(stoneEnd) ? [stoneStart, stoneEnd] : null,
+    }), [depth, inset, parquet, pattern, stoneEnd, stoneStart, width])
     return (
         <meshPhysicalMaterial
             {...materials.floor}
@@ -1103,7 +1295,8 @@ function FloorMaterial({ materials, color = '#a18a73', vertexColors = false, wid
             clearcoat={0.12}
             clearcoatRoughness={0.48}
             vertexColors={vertexColors}
-            onBeforeCompile={applyBakedBounceToEmission}
+            onBeforeCompile={parquet.onBeforeCompile}
+            customProgramCacheKey={parquet.key}
         />
     )
 }
@@ -1151,7 +1344,17 @@ function BakedIrradianceFloor({
 
     return (
         <mesh position={position} geometry={geometry} receiveShadow>
-            <FloorMaterial materials={materials} color={color} vertexColors width={width} depth={depth} centerX={position[0]} centerZ={position[2]} />
+            <FloorMaterial
+                materials={materials}
+                color={color}
+                vertexColors
+                width={width}
+                depth={depth}
+                centerX={position[0]}
+                centerZ={position[2]}
+                inset={mode === 'hall' ? MUSEUM_PARQUET.inset.hall : MUSEUM_PARQUET.inset.room}
+                stone={mode === 'hall' ? LOBBY_STONE_SPAN : null}
+            />
         </mesh>
     )
 }
@@ -1216,12 +1419,10 @@ function InstancedCeilingFixtures({ positions, ceilingY }) {
     if (!positions.length) return null
     return (
         <>
-            <instancedMesh ref={housings} args={[undefined, undefined, positions.length]}>
-                <cylinderGeometry args={[0.31, 0.29, 0.14, 16]} />
+            <instancedMesh ref={housings} args={[CEILING_FIXTURE_GEOMETRY.housing, undefined, positions.length]}>
                 <meshStandardMaterial color="#5d4a38" metalness={0.54} roughness={0.42} />
             </instancedMesh>
-            <instancedMesh ref={reflectors} args={[undefined, undefined, positions.length]}>
-                <cylinderGeometry args={[0.245, 0.19, 0.11, 16]} />
+            <instancedMesh ref={reflectors} args={[CEILING_FIXTURE_GEOMETRY.reflector, undefined, positions.length]}>
                 <meshPhysicalMaterial color="#c6a875" metalness={0.62} roughness={0.31} clearcoat={0.18} />
             </instancedMesh>
             <instancedMesh ref={lenses} args={[undefined, undefined, positions.length]}>
@@ -1258,29 +1459,7 @@ function getLabelTexture(title, subtitle = '', { width = 1024, height = 256, dar
     canvas.width = width
     canvas.height = height
     const context = canvas.getContext('2d')
-    context.fillStyle = dark ? '#1d1916' : '#eee8dc'
-    context.fillRect(0, 0, width, height)
-    context.strokeStyle = dark ? '#b58a55' : '#5c4634'
-    const border = Math.max(5, Math.round(height * 0.032))
-    context.lineWidth = border
-    context.strokeRect(border, border, width - (border * 2), height - (border * 2))
-    context.fillStyle = dark ? '#f3ede1' : '#211d18'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    const longest = Math.max(8, title.length)
-    const fontSize = Math.max(
-        Math.round(height * 0.18),
-        Math.min(Math.round(height * 0.36), Math.floor((width * 1.25) / longest)),
-    )
-    context.font = `500 ${fontSize}px Georgia, serif`
-    const horizontalPadding = Math.max(36, Math.round(width * 0.075))
-    context.fillText(title, width / 2, subtitle ? height * 0.42 : height / 2, width - (horizontalPadding * 2))
-    if (subtitle) {
-        context.fillStyle = dark ? '#c4b6a3' : '#6f6256'
-        const subtitleSize = Math.max(18, Math.round(height * 0.11))
-        context.font = `600 ${subtitleSize}px Helvetica, Arial, sans-serif`
-        context.fillText(subtitle.toUpperCase(), width / 2, height * 0.73, width - (horizontalPadding * 2))
-    }
+    drawMuseumSign(context, title, subtitle, width, height, dark)
     const next = new THREE.CanvasTexture(canvas)
     next.colorSpace = THREE.SRGBColorSpace
     // Museum labels are seen at steep angles and at several distances. One
@@ -1311,11 +1490,10 @@ function createRoomPlaqueBatch(paintings) {
     // Plaques occupy only a few hundred screen pixels even at interaction
     // distance. A compact atlas avoids allocating and uploading several large
     // canvases synchronously during Firefox's first scene commit while keeping
-    // lettering comfortably above its displayed resolution.
-    const tileWidth = 384
-    // Match the physical 1.72 × 0.38 plaque so names are not stretched nearly
-    // twofold when the atlas tile is sampled on the wall plane.
-    const tileHeight = 85
+    // the title, date line and caption above their displayed resolution.
+    // Tiles match the physical 1.72 × 0.38 plaque so lettering is not stretched.
+    const tileWidth = 448
+    const tileHeight = 99
     const canvas = document.createElement('canvas')
     canvas.width = columns * tileWidth
     canvas.height = rows * tileHeight
@@ -1329,14 +1507,9 @@ function createRoomPlaqueBatch(paintings) {
     const position = new THREE.Vector3()
     const scale = new THREE.Vector3()
     const geometries = paintings.map((painting, index) => {
-        const source = getLabelTexture(
-            painting.album.title,
-            '',
-            { width: tileWidth, height: tileHeight, dark: true },
-        ).image
         const column = index % columns
         const row = Math.floor(index / columns)
-        context.drawImage(source, column * tileWidth, row * tileHeight, tileWidth, tileHeight)
+        drawMuseumPlaque(context, museumPlaqueLines(painting.album), column * tileWidth, row * tileHeight, tileWidth, tileHeight)
 
         const geometry = new THREE.PlaneGeometry(1.72, 0.38)
         const uv = geometry.getAttribute('uv')
@@ -1530,12 +1703,13 @@ function CategoryDoorSign({ room, side, centerZ, materials }) {
                 <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
                 <meshStandardMaterial color="#eee5d6" roughness={0.72} />
             </mesh>
-            <mesh position={[0, 0, -0.025]} scale={[3.24, 0.86, 0.13]} castShadow receiveShadow>
-                <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
+            {/* Moulded gilt frame with carved corner shells, shared by every sign. */}
+            <mesh geometry={SIGN_FRAME_GEOMETRY} castShadow receiveShadow>
                 <meshPhysicalMaterial
-                    {...materials.joinery}
-                    color="#9b7747"
-                    metalness={0.58}
+                    {...materials.brass}
+                    color="#ffffff"
+                    vertexColors
+                    metalness={0.66}
                     roughness={0.34}
                     clearcoat={0.24}
                 />
@@ -2049,33 +2223,6 @@ function developmentMediaUrl(value) {
     return value
 }
 
-function developmentMuseumFixtureAlbums() {
-    const covers = [
-        { image: '/images/heroes/photo-1920.jpg', thumbnail: '/images/heroes/photo-640.jpg' },
-        { image: '/images/heroes/video-1920.jpg', thumbnail: '/images/heroes/video-640.jpg' },
-        { image: '/images/heroes/photo-1920.webp', thumbnail: '/images/heroes/photo-640.webp' },
-        { image: '/images/heroes/video-1920.webp', thumbnail: '/images/heroes/video-640.webp' },
-    ]
-    // Mirror the current production maximum so visual/performance QA exercises
-    // an archive-scale wall instead of stopping at the former 12-cover cap.
-    return Array.from({ length: 32 }, (_, index) => {
-        const cover = covers[index % covers.length]
-        return {
-            albumId: `museum-fixture-${index + 1}`,
-            type: 'photo',
-            title: `Gallery Study ${String(index + 1).padStart(2, '0')}`,
-            description: 'Development-only visual QA fixture',
-            category: index < 26 ? 'Hikes' : 'Portraits',
-            createdAt: `2026-08-${String(31 - (index % 28)).padStart(2, '0')}T19:00:00.000Z`,
-            visibility: 'public',
-            imageCount: 12 + index,
-            coverImageUrl: cover.image,
-            coverThumbnailUrl: cover.thumbnail,
-            galleryCategoryOrder: index < 26 ? 0 : 1,
-        }
-    })
-}
-
 function useCoverTexture(album, targetWidth, priority = targetWidth, onPermanentError) {
     const { gl } = useThree()
     const cacheKey = coverCacheKey(album, targetWidth)
@@ -2237,20 +2384,9 @@ function useCoverTexture(album, targetWidth, priority = targetWidth, onPermanent
 
 function GalleryFrameShells({ paintings, materials, compact = false }) {
     const shadow = useRef(null)
-    const backing = useRef(null)
-    const plaqueBacking = useRef(null)
-    const frame = useRef(null)
-    const frameProfile = useRef(null)
-    const mat = useRef(null)
-    const innerLip = useRef(null)
+    const mount = useRef(null)
+    const gilt = useRef(null)
     const glazing = useRef(null)
-    const roundedBacking = useMemo(() => new RoundedBoxGeometry(1, 1, 1, 2, 0.035), [])
-    const roundedFrame = useMemo(() => new RoundedBoxGeometry(1, 1, 1, 2, 0.045), [])
-
-    useEffect(() => () => {
-        roundedBacking.dispose()
-        roundedFrame.dispose()
-    }, [roundedBacking, roundedFrame])
 
     useEffect(() => {
         const parent = new THREE.Matrix4()
@@ -2265,26 +2401,21 @@ function GalleryFrameShells({ paintings, materials, compact = false }) {
             // Keep the assembly physically coherent from the side. The former
             // 4.15 x 4.45 backing projected far beyond a 3.24 x 2.34 frame and
             // read as a second square slab behind every landscape photograph.
-            [shadow.current, [0.025, -0.025, -0.116], [0, 0, 0], [3.54, 2.64, 1]],
-            [plaqueBacking.current, [0, MUSEUM_ARTWORK_SURFACES.plaqueY, MUSEUM_ARTWORK_SURFACES.plaqueBacking], [0, 0, 0], [1.72, 0.38, MUSEUM_ARTWORK_SURFACES.plaqueBackingDepth]],
-            [backing.current, [0, -0.025, MUSEUM_ARTWORK_SURFACES.backing], [0, 0, 0], [3.42, 2.52, MUSEUM_ARTWORK_SURFACES.backingDepth]],
-            [frame.current, [0, 0, 0], [0, 0, 0], MUSEUM_FRAME_SIZE],
-            // The two nested profiles are shared instanced layers, not a set
-            // of per-painting rails. They give the frame a convincing stepped
-            // silhouette at walking distance for two fixed draw calls.
-            [frameProfile.current, [0, 0, 0.085], [0, 0, 0], [3.13, 2.23, 0.075]],
-            [mat.current, [0, 0, 0.125], [0, 0, 0], [2.96, 2.06, 0.07]],
-            [innerLip.current, [0, 0, MUSEUM_ARTWORK_SURFACES.lip], [0, 0, 0], [2.8, 1.9, MUSEUM_ARTWORK_SURFACES.lipDepth]],
-            [glazing.current, [0, 0, MUSEUM_ARTWORK_SURFACES.glass], [0, 0, 0], [2.7, 1.8, 1]],
+            [shadow.current, [0.025, -0.025, -0.116], [3.54, 2.64, 1]],
+            // Backing board, linen liner, mount floor and the wall label's
+            // body and reveal spacer are one shared matte geometry.
+            [mount.current, [0, 0, 0], [1, 1, 1]],
+            // The moulded gilt frame, slip and carved corner shells.
+            [gilt.current, [0, 0, 0], [1, 1, 1]],
+            [glazing.current, [0, 0, MUSEUM_ARTWORK_SURFACES.glass], [2.7, 1.8, 1]],
         ]
         paintings.forEach((painting, index) => {
             parentRotation.setFromEuler(new THREE.Euler(0, painting.rotationY, 0))
             paintingScale.set(...(painting.scale || [1, 1, 1]))
             parent.compose(position.set(...painting.position), parentRotation, paintingScale)
-            batches.forEach(([mesh, localPosition, localRotation, localScale]) => {
+            batches.forEach(([mesh, localPosition, localScale]) => {
                 if (!mesh) return
-                rotation.setFromEuler(new THREE.Euler(...localRotation))
-                local.compose(position.set(...localPosition), rotation, scale.set(...localScale))
+                local.compose(position.set(...localPosition), rotation.identity(), scale.set(...localScale))
                 matrix.multiplyMatrices(parent, local)
                 mesh.setMatrixAt(index, matrix)
             })
@@ -2310,50 +2441,20 @@ function GalleryFrameShells({ paintings, materials, compact = false }) {
                     onBeforeCompile={applyMuseumFrameContactShadow}
                 />
             </instancedMesh>}
-            {!compact && <instancedMesh ref={plaqueBacking} args={[undefined, undefined, count]}>
-                <boxGeometry args={[1, 1, 1]} />
-                <meshStandardMaterial color="#493826" roughness={0.76} />
-            </instancedMesh>}
-            <instancedMesh ref={backing} args={[undefined, undefined, count]} castShadow receiveShadow>
-                <primitive object={roundedBacking} attach="geometry" />
-                <meshStandardMaterial color="#392b20" roughness={0.93} />
+            <instancedMesh ref={mount} args={[GALLERY_FRAME_GEOMETRY.mount, undefined, count]} castShadow receiveShadow>
+                <meshStandardMaterial {...materials.fabric} color="#ffffff" vertexColors roughness={0.88} normalScale={[0.35, 0.35]} />
             </instancedMesh>
-            <instancedMesh ref={frame} args={[undefined, undefined, count]} castShadow receiveShadow>
-                <primitive object={roundedFrame} attach="geometry" />
+            <instancedMesh ref={gilt} args={[GALLERY_FRAME_GEOMETRY.gilt, undefined, count]} castShadow receiveShadow>
                 <meshPhysicalMaterial
                     {...materials.brass}
-                    color={GOLD}
-                    roughness={0.34}
-                    metalness={0.66}
-                    clearcoat={0.25}
+                    color="#ffffff"
+                    vertexColors
+                    roughness={0.36}
+                    metalness={0.7}
+                    clearcoat={0.22}
                     clearcoatRoughness={0.5}
                 />
             </instancedMesh>
-            {!compact && <instancedMesh ref={frameProfile} args={[undefined, undefined, count]} castShadow receiveShadow>
-                <primitive object={roundedFrame} attach="geometry" />
-                <meshPhysicalMaterial
-                    {...materials.brass}
-                    color="#8f6736"
-                    roughness={0.3}
-                    metalness={0.72}
-                    clearcoat={0.32}
-                    clearcoatRoughness={0.42}
-                />
-            </instancedMesh>}
-            <instancedMesh ref={mat} args={[undefined, undefined, count]} castShadow receiveShadow>
-                <primitive object={roundedBacking} attach="geometry" />
-                <meshStandardMaterial color="#eee7da" roughness={0.84} />
-            </instancedMesh>
-            {!compact && <instancedMesh ref={innerLip} args={[undefined, undefined, count]} castShadow receiveShadow>
-                <primitive object={roundedFrame} attach="geometry" />
-                <meshPhysicalMaterial
-                    color="#c49a5c"
-                    roughness={0.3}
-                    metalness={0.68}
-                    clearcoat={0.3}
-                    clearcoatRoughness={0.44}
-                />
-            </instancedMesh>}
             {!compact && <instancedMesh ref={glazing} args={[undefined, undefined, count]} renderOrder={5}>
                 <planeGeometry args={[1, 1]} />
                 <meshPhysicalMaterial
@@ -2372,45 +2473,22 @@ function GalleryFrameShells({ paintings, materials, compact = false }) {
 }
 
 function InstancedPictureLights({ paintings }) {
-    const canopies = useRef(null)
-    const arms = useRef(null)
-    const bars = useRef(null)
+    const brass = useRef(null)
     const diffusers = useRef(null)
 
     useEffect(() => {
-        const parent = new THREE.Matrix4()
-        const local = new THREE.Matrix4()
         const matrix = new THREE.Matrix4()
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
         const scale = new THREE.Vector3()
-        const parentRotation = new THREE.Quaternion()
-        const paintingScale = new THREE.Vector3()
-        const setInstance = (mesh, index, localPosition, localRotation, localScale) => {
-            if (!mesh) return
-            rotation.setFromEuler(new THREE.Euler(...localRotation))
-            local.compose(position.set(...localPosition), rotation, scale.set(...localScale))
-            matrix.multiplyMatrices(parent, local)
-            mesh.setMatrixAt(index, matrix)
-        }
+        const euler = new THREE.Euler()
         paintings.forEach((painting, index) => {
-            parentRotation.setFromEuler(new THREE.Euler(0, painting.rotationY, 0))
-            paintingScale.set(...(painting.scale || [1, 1, 1]))
-            parent.compose(position.set(...painting.position), parentRotation, paintingScale)
-            setInstance(canopies.current, index, [0, 1.52, 0.085], [0, 0, 0], [1.92, 0.2, 0.12])
-            for (const [armIndex, armX] of [-0.82, 0.82].entries()) {
-                setInstance(
-                    arms.current,
-                    (index * 2) + armIndex,
-                    [armX, 1.42, 0.3],
-                    [0, 0, 0],
-                    [0.085, 0.1, 0.42],
-                )
-            }
-            setInstance(bars.current, index, [0, 1.31, 0.52], [0, 0, Math.PI / 2], [1, 1, 1])
-            setInstance(diffusers.current, index, [0, 1.245, 0.52], [0, 0, 0], [2.08, 0.065, 0.07])
+            rotation.setFromEuler(euler.set(0, painting.rotationY, 0))
+            matrix.compose(position.set(...painting.position), rotation, scale.set(...(painting.scale || [1, 1, 1])))
+            brass.current?.setMatrixAt(index, matrix)
+            diffusers.current?.setMatrixAt(index, matrix)
         })
-        for (const mesh of [canopies.current, arms.current, bars.current, diffusers.current]) {
+        for (const mesh of [brass.current, diffusers.current]) {
             if (!mesh) continue
             mesh.instanceMatrix.needsUpdate = true
             mesh.computeBoundingSphere?.()
@@ -2418,22 +2496,14 @@ function InstancedPictureLights({ paintings }) {
     }, [paintings])
 
     if (!paintings.length) return null
+    // Wall rosettes, swan-neck arms, hood, end caps and knuckles share one
+    // brass draw; the warm strip inside the hood is the second.
     return (
         <>
-            <instancedMesh ref={canopies} args={[undefined, undefined, paintings.length]} castShadow>
-                <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                <meshPhysicalMaterial color="#795831" metalness={0.7} roughness={0.3} clearcoat={0.24} />
+            <instancedMesh ref={brass} args={[PICTURE_LIGHT_GEOMETRY.brass, undefined, paintings.length]} castShadow>
+                <meshPhysicalMaterial color="#ffffff" vertexColors metalness={0.74} roughness={0.28} clearcoat={0.22} clearcoatRoughness={0.4} />
             </instancedMesh>
-            <instancedMesh ref={arms} args={[undefined, undefined, paintings.length * 2]} castShadow>
-                <boxGeometry args={[1, 1, 1]} />
-                <meshPhysicalMaterial color="#8f693b" metalness={0.72} roughness={0.28} clearcoat={0.2} />
-            </instancedMesh>
-            <instancedMesh ref={bars} args={[undefined, undefined, paintings.length]} castShadow>
-                <cylinderGeometry args={[0.075, 0.075, 2.25, 12]} />
-                <meshPhysicalMaterial color="#a9824d" metalness={0.74} roughness={0.27} clearcoat={0.25} />
-            </instancedMesh>
-            <instancedMesh ref={diffusers} args={[undefined, undefined, paintings.length]}>
-                <boxGeometry args={[1, 1, 1]} />
+            <instancedMesh ref={diffusers} args={[PICTURE_LIGHT_GEOMETRY.diffuser, undefined, paintings.length]}>
                 <meshBasicMaterial color="#ffd6a1" toneMapped={false} />
             </instancedMesh>
         </>
@@ -3109,10 +3179,10 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
     const passable = useRef(false)
     const closed = useRef(!open)
     const rotationY = side < 0 ? Math.PI / 2 : -Math.PI / 2
-    const panelWidth = (MUSEUM_DIMENSIONS.doorwayWidth / 2) + 0.1
+    // The layout gives the open bunches their colliders from these values.
+    const { panelWidth, bunchedScale, jambInset } = MUSEUM_PORTAL_CURTAIN
     const closedOffset = (panelWidth / 2) - 0.025
-    const bunchedScale = 0.17
-    const openOffset = (MUSEUM_DIMENSIONS.doorwayWidth / 2) - ((panelWidth * bunchedScale) / 2) - 0.1
+    const openOffset = (MUSEUM_DIMENSIONS.doorwayWidth / 2) - ((panelWidth * bunchedScale) / 2) - jambInset
 
     const reportPassability = useCallback((value) => {
         if (passable.current === value) return
@@ -3136,7 +3206,7 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
     useFrame((_, frameDelta) => {
         const target = open ? 1 : 0
         if (progress.current === target) {
-            reportPassability(open && progress.current >= 0.9)
+            reportPassability(open && progress.current >= MUSEUM_PORTAL_CURTAIN.passableProgress)
             reportClosed(!open && progress.current === 0)
             return
         }
@@ -3154,7 +3224,7 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
             panel.position.x = direction * THREE.MathUtils.lerp(closedOffset, openOffset, eased)
             panel.scale.x = THREE.MathUtils.lerp(1, bunchedScale, eased)
         }
-        reportPassability(open && progress.current >= 0.9)
+        reportPassability(open && progress.current >= MUSEUM_PORTAL_CURTAIN.passableProgress)
         reportClosed(!open && progress.current === 0)
     })
 
@@ -3185,7 +3255,7 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
     return (
         <group
             position={[
-                side * (MUSEUM_DIMENSIONS.hallHalfWidth + (HALL_WALL_THICKNESS / 2) + 0.09),
+                side * (MUSEUM_DIMENSIONS.hallHalfWidth + MUSEUM_PORTAL_CURTAIN.depth),
                 0,
                 centerZ,
             ]}
@@ -3202,7 +3272,7 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
 }
 
 function VaultedCeiling({ layout, centerZ, materials, fixtures }) {
-    const { geometry, ribCurve } = useMemo(() => {
+    const { geometry } = useMemo(() => {
         const radius = MUSEUM_VAULT.radius
         const start = Math.acos(MUSEUM_DIMENSIONS.hallHalfWidth / radius)
         const end = Math.PI - start
@@ -3239,49 +3309,18 @@ function VaultedCeiling({ layout, centerZ, materials, fixtures }) {
         shell.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
         shell.setIndex(indices)
         shell.computeVertexNormals()
-        const points = Array.from({ length: 29 }, (_, index) => {
-            const angle = start + ((index / 28) * (end - start))
-            const x = radius * Math.cos(angle)
-            return new THREE.Vector3(x, museumVaultHeightAt(x), 0)
-        })
-        return {
-            geometry: shell,
-            ribCurve: new THREE.CatmullRomCurve3(points, false, 'centripetal', 0.5),
-        }
+        return { geometry: shell }
     }, [centerZ, fixtures, layout.hallLength])
     useEffect(() => () => geometry.dispose(), [geometry])
-    const ribZs = useMemo(() => {
-        const values = [MUSEUM_DIMENSIONS.lobbyFrontZ - 0.3]
-        for (let z = MUSEUM_DIMENSIONS.firstBayZ + (MUSEUM_DIMENSIONS.baySpacing / 2); z > layout.hallBackZ; z -= MUSEUM_DIMENSIONS.baySpacing) {
-            values.push(z)
-        }
-        values.push(layout.hallBackZ + 0.3)
-        return values
-    }, [layout.hallBackZ])
-    const ribs = useRef(null)
-    const ribGeometry = useMemo(() => new THREE.TubeGeometry(ribCurve, 30, MUSEUM_VAULT.ribRadius, 6, false), [ribCurve])
-    useEffect(() => () => ribGeometry.dispose(), [ribGeometry])
-    useLayoutEffect(() => {
-        const matrix = new THREE.Matrix4()
-        ribZs.forEach((z, index) => ribs.current.setMatrixAt(index, matrix.makeTranslation(0, 0, z)))
-        ribs.current.instanceMatrix.needsUpdate = true
-        ribs.current.computeBoundingSphere()
-    }, [ribZs])
 
+    // Transverse arches, coffers, rosettes, medallions, the impost cornice
+    // and the pilasters carrying them are MuseumHallMoldings.
     return (
         <group>
             <mesh geometry={geometry} receiveShadow>
                 <CeilingMaterial materials={materials} hallLength={layout.hallLength} />
             </mesh>
-            <instancedMesh ref={ribs} args={[ribGeometry, undefined, ribZs.length]}>
-                <meshStandardMaterial color="#b9ab97" roughness={0.7} />
-            </instancedMesh>
-            {[-1, 1].map(side => (
-                <mesh key={side} position={[side * (MUSEUM_DIMENSIONS.hallHalfWidth - 0.06), MUSEUM_VAULT.corniceY, centerZ + 0.14]} scale={[0.16, 0.22, Math.max(1, layout.hallLength - 0.28)]}>
-                    <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                    <meshStandardMaterial color="#b8aa95" roughness={0.72} />
-                </mesh>
-            ))}
+            <MuseumHallMoldings layout={layout} />
         </group>
     )
 }
@@ -3611,7 +3650,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
             <group>
                 <mesh position={[thresholdCenterX, -0.02, room.centerZ]} scale={[thresholdDepth, 0.16, MUSEUM_DIMENSIONS.doorwayWidth - 0.18]} receiveShadow>
                     <primitive object={THRESHOLD_FLOOR_GEOMETRY} attach="geometry" />
-                    <FloorMaterial materials={materials} color="#a18a73" width={thresholdDepth} depth={MUSEUM_DIMENSIONS.doorwayWidth - 0.18} centerX={thresholdCenterX} centerZ={room.centerZ} />
+                    <FloorMaterial materials={materials} color="#a18a73" width={thresholdDepth} depth={MUSEUM_DIMENSIONS.doorwayWidth - 0.18} centerX={thresholdCenterX} centerZ={room.centerZ} pattern="threshold" inset={0} />
                 </mesh>
                 <mesh position={[thresholdCenterX, 0.055, room.centerZ]} scale={[thresholdDepth - 0.08, 0.025, MUSEUM_DIMENSIONS.doorwayWidth - 0.38]}>
                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
@@ -3663,7 +3702,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                 <boxGeometry args={[shellDepth, 0.18, roomWidth]} />
                 <PlasterMaterial materials={materials} color="#e9e2d8" textured={false} />
             </mesh>
-            <MuseumRoomArchitecture room={room} shellCenterX={shellCenterX} shellDepth={shellDepth} ribXs={ribXs} />
+            <MuseumRoomArchitecture room={room} shellCenterX={shellCenterX} shellDepth={shellDepth} ribXs={ribXs} fixtureXs={visibleLightXs} />
             <MuseumCofferedCeiling room={room} />
             <MuseumSkylights room={room} />
             <mesh position={[outerWallX, ceilingY / 2, room.centerZ]}>
@@ -3687,13 +3726,12 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                         <boxGeometry args={[shellDepth, ceilingY, wallThickness]} />
                         <PlasterMaterial materials={materials} color={ROOM_PAINT} />
                     </mesh>
-                    <mesh position={[shellCenterX, 0.16, room.centerZ + direction * ((roomWidth / 2) - 0.26)]} scale={[shellDepth, 0.32, 0.18]}>
-                        <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                        <meshStandardMaterial color="#887763" roughness={0.7} />
-                    </mesh>
-                    <mesh position={[shellCenterX, 0.035, room.centerZ + direction * ((roomWidth / 2) - 0.34)]}>
-                        <boxGeometry args={[Math.max(0.5, shellDepth - 0.3), 0.055, 0.3]} />
-                        <meshBasicMaterial color="#160f0c" transparent opacity={0.4} depthWrite={false} />
+                    {/* Contact shadow along the profiled skirting (face 0.184 m
+                        from the wall line): narrow, so the parquet's oak border
+                        reads beyond it. */}
+                    <mesh position={[shellCenterX, 0.012, room.centerZ + direction * ((roomWidth / 2) - 0.245)]}>
+                        <boxGeometry args={[Math.max(0.5, shellDepth - 0.3), 0.02, 0.12]} />
+                        <meshBasicMaterial color="#160f0c" transparent opacity={0.32} depthWrite={false} />
                     </mesh>
                     <mesh position={[
                         outerWallX - (room.side * 0.15),
@@ -3705,10 +3743,6 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                     </mesh>
                 </group>
             ))}
-            <mesh position={[outerWallX - (room.side * 0.25), 0.17, room.centerZ]} scale={[0.18, 0.34, roomWidth]}>
-                <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                <meshStandardMaterial color="#887763" roughness={0.7} />
-            </mesh>
             <group position={endPlacardPose.backing}>
                 <mesh receiveShadow scale={[0.055, 2.28, 5.65]}>
                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
@@ -4023,10 +4057,40 @@ function focusedPainting(layout, wing, camera, direction, reach = 2.9) {
     return best
 }
 
-function MuseumTouchControls({ input, onPause, riding }) {
+const MUSEUM_CAMERA_VIEW_KEY = 'museum-camera-view'
+
+function readMuseumCameraView(storage) {
+    try {
+        return storage.getItem(MUSEUM_CAMERA_VIEW_KEY) === 'third' ? 'third' : 'first'
+    } catch {
+        return 'first'
+    }
+}
+
+function writeMuseumCameraView(storage, view) {
+    try {
+        storage.setItem(MUSEUM_CAMERA_VIEW_KEY, view)
+    } catch {
+        // Private browsing: the choice lasts for this visit.
+    }
+}
+
+function museumSeatActionLabel({ riding, bench }) {
+    if (riding) return 'Get out'
+    if (bench === 'seated') return 'Stand up'
+    return bench === 'nearby' ? 'Sit on bench' : 'Ride wheelchair'
+}
+
+function MuseumTouchControls({ input, onPause, riding, thirdPerson = false, onThirdPerson }) {
     const stick = useRef(null)
     const knob = useRef(null)
     const lastLook = useRef({ x: 0, y: 0 })
+    const [crouching, setCrouching] = useState(() => input.current.crouch.wanted)
+    // Jumping, emotes and wheelchairs stand the visitor up; keep the toggle honest.
+    useEffect(() => {
+        const timer = window.setInterval(() => setCrouching(input.current.crouch.wanted), 250)
+        return () => window.clearInterval(timer)
+    }, [input])
 
     const resetMovement = () => {
         input.current.moveX = 0
@@ -4105,6 +4169,8 @@ function MuseumTouchControls({ input, onPause, riding }) {
                 onPointerDown={(event) => {
                     event.preventDefault()
                     event.currentTarget.setPointerCapture(event.pointerId)
+                    standMuseumCrouch(input.current.crouch)
+                    setCrouching(false)
                     pressMuseumJump(input.current.jump)
                     markMuseumInteractionBusy()
                 }}
@@ -4114,6 +4180,8 @@ function MuseumTouchControls({ input, onPause, riding }) {
                 onClick={(event) => {
                     // Keyboard and assistive activation have no pointer-down.
                     if (event.detail !== 0) return
+                    standMuseumCrouch(input.current.crouch)
+                    setCrouching(false)
                     pressMuseumJump(input.current.jump)
                     releaseMuseumJump(input.current.jump)
                 }}
@@ -4121,12 +4189,31 @@ function MuseumTouchControls({ input, onPause, riding }) {
                 <span aria-hidden="true">↑</span>
                 Jump
             </button>}
+            {!riding && <button
+                className="museum-touch-crouch"
+                type="button"
+                aria-pressed={crouching}
+                onClick={() => {
+                    input.current.emote = null
+                    toggleMuseumCrouch(input.current.crouch)
+                    setCrouching(input.current.crouch.wanted)
+                    markMuseumInteractionBusy()
+                }}
+            >
+                <span aria-hidden="true">↓</span>
+                Crouch
+            </button>}
+            {onThirdPerson && <button className="museum-touch-view" type="button" aria-pressed={thirdPerson}
+                onClick={() => onThirdPerson(!thirdPerson)}>
+                Third person
+            </button>}
             <button className="museum-touch-pause" type="button" onClick={onPause}>Pause</button>
         </div>
     )
 }
 
 function addMouseLook(input, x, y) {
+    if (input.current.emoteWheelOpen) return
     if (!x && !y) return
     markMuseumInteractionBusy()
     const deltaX = THREE.MathUtils.clamp(x, -96, 96)
@@ -4186,93 +4273,44 @@ function NativePointerLockControls({ input, onLock, onUnlock }) {
     return null
 }
 
-function createFootstepBank(context) {
-    return [0, 1, 2, 3].map((variant) => {
-        const carpet = variant >= 2
-        const length = Math.round(context.sampleRate * (carpet ? 0.09 : 0.075))
-        const buffer = context.createBuffer(1, length, context.sampleRate)
-        const data = buffer.getChannelData(0)
-        let seed = 1837 + (variant * 991)
-        for (let index = 0; index < length; index += 1) {
-            seed = (seed * 16807) % 2147483647
-            const noise = ((seed / 2147483647) * 2) - 1
-            const progress = index / length
-            const envelope = Math.exp(-progress * (carpet ? 5.2 : 7.5))
-            const heel = Math.sin(progress * Math.PI * (carpet ? 2.2 : 3.5)) * Math.exp(-progress * 12)
-            data[index] = ((noise * (carpet ? 0.62 : 0.78)) + (heel * (carpet ? 0.22 : 0.36))) * envelope
-        }
-        return buffer
-    })
+// Third person: the camera R3F owns stays at the player's eyes, so movement,
+// collisions, focus and the shared pose are unchanged. A second camera placed
+// behind the shoulder draws the frame (MuseumViewRenderer). It swings out and
+// back with an eased blend, pulls in at once when something is in the way and
+// eases back out, and never leaves the space the eyes can already reach.
+function placeThirdPersonView(view, camera, world, passableRoomIds, yaw, pitch, delta, seated = false, riding = false) {
+    const config = MUSEUM_THIRD_PERSON
+    view.progress = THREE.MathUtils.clamp(view.progress + (view.wanted ? 1 : -1) * delta / config.transition, 0, 1)
+    const amount = museumThirdPersonBlend(view.progress)
+    if (!view.wanted && view.progress > 0) view.requestFrames?.(2)
+    if (amount <= 0.001) {
+        view.active = false
+        view.selfVisible = false
+        view.arm = config.distance
+        return
+    }
+    const pivot = camera.position
+    const space = seated ? museumWorldWithoutBenches(world) : world
+    const minY = seated ? config.benchMinY : riding ? config.chairMinY : config.minY
+    const target = museumThirdPersonCamera(space, pivot, yaw, pitch, config.distance, amount, passableRoomIds, minY)
+    // Keep frames coming while the view swings or the arm eases back out.
+    if (amount < 1 && view.wanted || view.arm < target.length - 0.005) view.requestFrames?.(2)
+    view.arm = museumThirdPersonArm(Math.min(view.arm ?? config.distance, config.distance), target.length, delta)
+    const placed = museumThirdPersonCamera(space, pivot, yaw, pitch, view.arm, amount, passableRoomIds, minY)
+    const viewCamera = view.camera ??= camera.clone()
+    viewCamera.position.set(placed.x, placed.y, placed.z)
+    // Steady in third person: the first-person sway and roll ease away.
+    view.look.setFromEuler(view.euler.set(pitch, yaw, 0, 'YXZ'))
+    viewCamera.quaternion.copy(camera.quaternion).slerp(view.look, amount)
+    if (viewCamera.fov !== camera.fov || viewCamera.aspect !== camera.aspect || viewCamera.near !== camera.near) {
+        Object.assign(viewCamera, { fov: camera.fov, aspect: camera.aspect, near: camera.near, far: camera.far })
+        viewCamera.updateProjectionMatrix()
+    }
+    view.active = true
+    view.selfVisible = Math.hypot(placed.x - pivot.x, placed.y - pivot.y, placed.z - pivot.z) > config.hideSelfWithin
 }
 
-function createMuseumFootstepReverb(context) {
-    const length = Math.round(context.sampleRate * 0.18)
-    const impulse = context.createBuffer(2, length, context.sampleRate)
-    for (let channel = 0; channel < 2; channel += 1) {
-        const data = impulse.getChannelData(channel)
-        let seed = 9173 + (channel * 371)
-        for (let index = 0; index < length; index += 1) {
-            seed = (seed * 16807) % 2147483647
-            const noise = ((seed / 2147483647) * 2) - 1
-            data[index] = noise * Math.pow(1 - (index / length), 3.8) * 0.26
-        }
-    }
-    const convolver = context.createConvolver()
-    convolver.buffer = impulse
-    return convolver
-}
-
-function playMuseumFootstep(audio, stepIndex, speedRatio, volume = 1, surface = 'carpet') {
-    if (!audio?.context || audio.context.state !== 'running') return
-    const { context, buffers, convolver } = audio
-    const now = context.currentTime
-    const source = context.createBufferSource()
-    const filter = context.createBiquadFilter()
-    const gain = context.createGain()
-    const pan = context.createStereoPanner?.()
-    let send = null
-    const surfaceOffset = surface === 'wood' ? 0 : 2
-    source.buffer = buffers[surfaceOffset + (Math.abs(stepIndex) % 2)]
-    source.playbackRate.value = 0.88 + (Math.min(1.35, speedRatio) * 0.13)
-    filter.type = 'bandpass'
-    filter.frequency.value = (surface === 'wood' ? 980 : 590) + ((stepIndex % 2) * 80)
-    filter.Q.value = surface === 'wood' ? 0.82 : 0.62
-    gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.exponentialRampToValueAtTime(
-        Math.max(0.0001, 0.032 * Math.max(0.35, speedRatio) * volume),
-        now + 0.006,
-    )
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.082)
-    source.connect(filter)
-    filter.connect(gain)
-    if (pan) {
-        pan.pan.value = stepIndex % 2 ? 0.08 : -0.08
-        gain.connect(pan)
-        pan.connect(context.destination)
-    } else {
-        gain.connect(context.destination)
-    }
-    if (convolver) {
-        send = context.createGain()
-        send.gain.value = surface === 'wood' ? 0.055 : 0.032
-        gain.connect(send)
-        send.connect(convolver)
-    }
-    source.onended = () => {
-        // AudioNode connections are strong graph edges. Explicitly sever this
-        // short-lived branch so an extended walk cannot retain one dry and
-        // reverb-send chain for every footstep that has already finished.
-        source.disconnect()
-        filter.disconnect()
-        gain.disconnect()
-        pan?.disconnect()
-        send?.disconnect()
-    }
-    source.start(now)
-    source.stop(now + 0.09)
-}
-
-function PlayerController({ layout, wing, startAtPainting, enabled, retainMovement, passableRoomIds, touchMode, touchInput, preferences, motionSuppressed, developmentJump, chairs, ride, onWheelchairStatus, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum }) {
+function PlayerController({ layout, wing, startAtPainting, enabled, retainMovement, passableRoomIds, touchMode, touchInput, preferences, motionSuppressed, developmentJump, chairs, ride, visitorPose, selfPose, thirdPerson, onThirdPerson, visitorColliders, onEmoteStatus, onWheelchairStatus, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum }) {
     const { camera } = useThree()
     const initialTouchMode = useRef(touchMode)
     const wheelchairStatus = useRef('')
@@ -4293,6 +4331,12 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
     const cameraPitchOffset = useRef(0)
     const cameraYawOffset = useRef(0)
     const previousSpeed = useRef(0)
+    const chairSpeed = useRef(0)
+    const parkedChair = useRef(null)
+    // { seat, world } while sitting on a bench (see museumBenches).
+    const benchSeat = useRef(null)
+    const parkedSequence = useRef(0)
+    const pendingBoard = useRef(null)
     const lookReady = useRef(false)
     const jumpProbe = useRef({ elapsed: 0, peak: 0, takeoffs: 0, landings: 0, steps: 0, lastReport: -1 })
     const touchEuler = useMemo(() => new THREE.Euler(0, 0, 0, 'YXZ'), [])
@@ -4302,26 +4346,24 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
     const velocity = useMemo(() => new THREE.Vector3(), [])
     const focusDirection = useMemo(() => new THREE.Vector3(), [])
     useEffect(() => {
-        if (!enabled) return
-        if (footstepAudio.current) {
-            footstepAudio.current.context?.resume?.().catch(() => {})
-            return
+        if (enabled) {
+            footstepAudio.current ??= createMuseumFootstepAudio()
+            footstepAudio.current?.context.resume?.().catch(() => {})
+            return undefined
         }
-        const AudioContext = window.AudioContext || window.webkitAudioContext
-        if (!AudioContext) return
-        const context = new AudioContext()
-        const convolver = createMuseumFootstepReverb(context)
-        const reverbWet = context.createGain()
-        reverbWet.gain.value = 0.58
-        convolver.connect(reverbWet)
-        reverbWet.connect(context.destination)
-        footstepAudio.current = {
-            context,
-            buffers: createFootstepBank(context),
-            convolver,
-            reverbWet,
+        if (footstepAudio.current) return undefined
+        // Constructing an AudioContext is a long main-thread task on slower
+        // devices (130 ms at 6x CPU throttling). Build the graph on the press
+        // that starts the walk, before its click enables movement, so the cost
+        // does not land in the first walking frames. The enabling click still
+        // resumes it inside the same user gesture.
+        const prepare = () => { footstepAudio.current ??= createMuseumFootstepAudio() }
+        window.addEventListener('pointerdown', prepare, { capture: true, once: true })
+        window.addEventListener('keydown', prepare, { capture: true, once: true })
+        return () => {
+            window.removeEventListener('pointerdown', prepare, { capture: true })
+            window.removeEventListener('keydown', prepare, { capture: true })
         }
-        context.resume?.().catch(() => {})
     }, [enabled])
 
     useEffect(() => () => {
@@ -4345,12 +4387,21 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         // from an album can place the camera deep inside a large room, where
         // waiting for the first input frame would otherwise prepare only the
         // entrance behind the visitor and then visibly upgrade the room.
-        if (startAtPainting && !returningFromAlbum) {
-            const paintings = layout.rooms[0].paintings
-            const painting = paintings.find(item => item.album.imageCount > 8) || paintings[0]
-            camera.position.set(painting.position[0] + painting.normal[0] * 2.25, layout.spawn[1],
-                painting.position[2] + painting.normal[2] * 2.25)
-            camera.lookAt(...painting.position)
+        const painting = startAtPainting && !returningFromAlbum ? firstMuseumPainting(layout) : null
+        if (painting) {
+            if (startAtPainting === 'avatar-view') {
+                const { cameraX, cameraZ, avatarX, avatarZ } = museumAvatarPreviewView(painting)
+                camera.position.set(cameraX, layout.spawn[1], cameraZ)
+                camera.lookAt(avatarX, 1.04, avatarZ)
+            } else {
+                const watching = startAtPainting === 'portal-view'
+                const [x, y, z] = painting.position
+                const [nx, , nz] = painting.normal
+                const distance = watching ? 3.55 : 2.25
+                const sideways = watching ? 2.35 : 0
+                camera.position.set(x + nx * distance + nz * sideways, layout.spawn[1], z + nz * distance - nx * sideways)
+                camera.lookAt(x + nx * (watching ? 0.95 : 0), y - (watching ? 0.56 : 0), z + nz * (watching ? 0.95 : 0))
+            }
             restored.x = camera.position.x
             restored.z = camera.position.z
         }
@@ -4379,13 +4430,18 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             lastFocused.current = null
             wheelchairStatus.current = null
             touchInput.current.wheelchairAction = false
+            touchInput.current.emote = null
             resetMuseumJump(touchInput.current.jump)
             velocity.set(0, 0, 0)
+            chairSpeed.current = 0
             previousSpeed.current = 0
             cameraPitchOffset.current = 0
             cameraYawOffset.current = 0
             cameraRoll.current = 0
-            camera.position.y = ride.current ? MUSEUM_WHEELCHAIR.eyeHeight : layout.spawn[1]
+            // A pause keeps a crouch; portals and seats stand the visitor up.
+            camera.position.y = ride.current ? MUSEUM_WHEELCHAIR.eyeHeight
+                : benchSeat.current ? benchSeat.current.seat.seatY + MUSEUM_BENCH.eyeAboveSeat
+                    : layout.spawn[1] - touchInput.current.crouch.amount * MUSEUM_CROUCH.eyeDrop
             return
         }
         touchEuler.setFromQuaternion(camera.quaternion, 'YXZ')
@@ -4405,6 +4461,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
     useEffect(() => {
         const onKeyDown = (event) => {
             if (event.defaultPrevented || event.isComposing || museumKeyboardTargetsControl(event)) return
+            if (touchInput.current.emoteWheelOpen) return
             if (!enabled) {
                 if (retainMovement && MUSEUM_MOVEMENT_KEYS.has(event.code)) keys.current.add(event.code)
                 return
@@ -4414,10 +4471,25 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
                 event.preventDefault()
                 touchInput.current.wheelchairAction = true
             }
+            if (event.code === 'KeyV' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey && thirdPerson) {
+                event.preventDefault()
+                onThirdPerson?.(!thirdPerson.current.wanted)
+                markMuseumInteractionBusy()
+            }
+            if (event.code === 'KeyC' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                event.preventDefault()
+                if (ride.current) return
+                touchInput.current.emote = null
+                toggleMuseumCrouch(touchInput.current.crouch)
+                markMuseumInteractionBusy()
+            }
             if (event.code === 'Space') {
                 event.preventDefault()
                 if (ride.current) return
                 if (!event.repeat) {
+                    touchInput.current.emote = null
+                    // Jumping stands up out of a crouch.
+                    standMuseumCrouch(touchInput.current.crouch)
                     pressMuseumJump(touchInput.current.jump)
                     markMuseumInteractionBusy()
                 }
@@ -4425,7 +4497,10 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             if (!event.repeat && MUSEUM_MOVEMENT_KEYS.has(event.code)) markMuseumInteractionBusy()
             if (event.code === 'KeyE' && !event.repeat) {
                 const painting = focusedPainting(layout, wing, camera, focusDirection)
-                if (painting) onOpenAlbum(painting)
+                if (painting) {
+                    touchInput.current.emote = null
+                    onOpenAlbum(painting)
+                }
             }
         }
         const onKeyUp = (event) => {
@@ -4438,12 +4513,28 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             window.removeEventListener('keydown', onKeyDown)
             window.removeEventListener('keyup', onKeyUp)
         }
-    }, [camera, enabled, retainMovement, focusDirection, layout, wing, onOpenAlbum, ride, touchInput])
+    }, [camera, enabled, retainMovement, focusDirection, layout, wing, onOpenAlbum, ride, touchInput, thirdPerson, onThirdPerson])
 
     useFrame((state, frameDelta) => {
         if (!enabled) return
         const delta = Math.min(frameDelta, 0.05)
         const jump = touchInput.current.jump
+        const world = wing || layout
+        const nearbyVisitors = visitorColliders?.current?.world === world ? visitorColliders.current : null
+        const occupiedElsewhere = nearbyVisitors?.riddenChairIds
+        const availableChairs = occupiedElsewhere?.size
+            ? chairs.filter(chair => chair.id === ride.current || !occupiedElsewhere.has(chair.id)) : chairs
+        function collisionLayout() {
+            const cached = collisionCache.current
+            const remainingChairs = availableChairs === chairs ? '' : availableChairs.map(chair => chair.id).join('|')
+            const parkingRevision = nearbyVisitors?.parkingRevision
+            if (cached?.world !== world || cached.chairs !== chairs || cached.rider !== ride.current
+                || cached.remainingChairs !== remainingChairs || cached.parkingRevision !== parkingRevision) {
+                collisionCache.current = { world, chairs, rider: ride.current, remainingChairs, parkingRevision,
+                    layout: museumWheelchairCollisionLayout(world, availableChairs, ride.current) }
+            }
+            return collisionCache.current.layout
+        }
         if (import.meta.env.DEV && developmentJump) {
             // Exercise the actual input latch and controller, including holding
             // through contact and retrying in air, without native pointer lock.
@@ -4457,14 +4548,94 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             if (pressed) pressMuseumJump(jump)
             else releaseMuseumJump(jump)
         }
+        // Shared visits: the room decides who sits in each chair. Board only
+        // once it grants the claim, and stand up if it gave the seat away.
+        const seats = visitorColliders?.current?.wheelchairs ?? null
+        function sitIn(chair) {
+            ride.current = chair.id
+            parkedChair.current = null
+            camera.position.x = chair.position[0]
+            camera.position.z = chair.position[2]
+            // Face the parked chair's direction when sitting down.
+            lookYaw.current = chair.rotationY
+            lookPitch.current = -0.12
+            camera.rotation.set(lookPitch.current, lookYaw.current, 0, 'YXZ')
+        }
+        const canSit = chair => isMuseumWheelchairPositionWalkable(
+            museumWheelchairCollisionLayout(world, availableChairs, chair.id),
+            chair.position[0], chair.position[2],
+        ) && museumWheelchairPathClear(world, availableChairs, chair, camera.position,
+            { x: chair.position[0], z: chair.position[2] }, passableRoomIds.current)
+        // Benches: nobody claims a seat, so sit only where no one else is, and
+        // on a tie (two visitors sat at once) the later id gets back up.
+        const takenSeats = () => new Set((nearbyVisitors?.positions ?? []).map(visitor => visitor.seat).filter(Boolean))
+        function sitOnBench(seat) {
+            benchSeat.current = { seat, world }
+            standMuseumCrouch(touchInput.current.crouch, true)
+            resetMuseumJump(jump)
+            velocity.set(0, 0, 0)
+            camera.position.x = seat.x + seat.facing.x * 0.06
+            camera.position.z = seat.z + seat.facing.z * 0.06
+            lookYaw.current = seat.yaw
+            lookPitch.current = -0.04
+        }
+        function standFromBench() {
+            const { seat } = benchSeat.current
+            const others = nearbyVisitors?.positions ?? []
+            const spot = museumBenchStandPosition(seat, (x, z) => isMuseumVisitorPositionWalkable(collisionLayout(), x, z)
+                && others.every(other => Math.hypot(other.x - x, other.z - z) >= MUSEUM_VISITOR_RADIUS + (other.radius ?? MUSEUM_VISITOR_RADIUS)))
+            if (!spot) {
+                onEmoteStatus?.('Someone is in the way. Stand up when they move.')
+                return false
+            }
+            benchSeat.current = null
+            camera.position.x = spot.x
+            camera.position.z = spot.z
+            return true
+        }
+        if (benchSeat.current && (benchSeat.current.world !== world || ride.current)) benchSeat.current = null
+        if (ride.current && seats?.status(ride.current).state === 'revoked') {
+            onEmoteStatus?.('Another visitor took this wheelchair while you were reconnecting.')
+            touchInput.current.wheelchairAction = true
+        }
+        if (pendingBoard.current) {
+            const { chairId, world: claimWorld, at } = pendingBoard.current
+            const claim = seats && claimWorld === world ? seats.status(chairId).state : null
+            const chair = availableChairs.find(candidate => candidate.id === chairId)
+            if (claim === 'granted') {
+                pendingBoard.current = null
+                if (chair && !ride.current && jump.grounded && canSit(chair) && Math.hypot(chair.position[0] - camera.position.x,
+                    chair.position[2] - camera.position.z) < MUSEUM_WHEELCHAIR.interactionDistance + 0.6) {
+                    sitIn(chair)
+                    velocity.set(0, 0, 0)
+                    chairSpeed.current = 0
+                    previousSpeed.current = 0
+                } else seats.cancel(chairId)
+            } else if (claim === 'denied') {
+                pendingBoard.current = null
+                onEmoteStatus?.('Someone else is riding that wheelchair.')
+            } else if (claim !== 'pending' || state.clock.elapsedTime - at > 4) {
+                pendingBoard.current = null
+                seats?.cancel(chairId)
+            }
+        }
         if (touchInput.current.wheelchairAction) {
             touchInput.current.wheelchairAction = false
+            touchInput.current.emote = null
             const occupied = chairs.find(chair => chair.id === ride.current)
-            if (occupied) {
-                const exit = museumWheelchairExitPosition(wing || layout, chairs, occupied, passableRoomIds.current)
+            if (benchSeat.current) standFromBench()
+            else if (occupied) {
+                const exit = museumWheelchairExitPosition(world, availableChairs, occupied, passableRoomIds.current)
                 if (exit) {
                     camera.position.x = exit.x
                     camera.position.z = exit.z
+                    lookYaw.current = occupied.rotationY
+                    if (visitorPose) {
+                        parkedSequence.current = Math.max(Date.now(), parkedSequence.current + 1)
+                        parkedChair.current = { world, pose: { id: occupied.id, x: occupied.position[0], z: occupied.position[2],
+                            yaw: occupied.rotationY, wheelAngle: occupied.wheelAngle, turnAngle: occupied.turnAngle,
+                            sequence: parkedSequence.current } }
+                    }
                     ride.current = null
                     collisionCache.current = null
                 } else {
@@ -4473,30 +4644,40 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
                 }
             } else if (jump.grounded) {
                 forward.set(0, 0, -1).applyQuaternion(camera.quaternion)
-                const chair = focusedMuseumWheelchair(chairs, camera.position, forward)
-                const walkable = wing ? isAlbumPositionWalkable : isMuseumPositionWalkable
-                if (chair && walkable(
-                    museumWheelchairCollisionLayout(wing || layout, chairs, chair.id),
-                    chair.position[0], chair.position[2], MUSEUM_WHEELCHAIR.radius,
-                ) && museumWheelchairPathClear(wing || layout, chairs, chair, camera.position,
-                    { x: chair.position[0], z: chair.position[2] }, passableRoomIds.current)) {
-                    ride.current = chair.id
-                    camera.position.x = chair.position[0]
-                    camera.position.z = chair.position[2]
-                    // Face the parked chair's direction when sitting down.
-                    lookYaw.current = chair.rotationY
-                    lookPitch.current = -0.12
-                    camera.rotation.set(lookPitch.current, lookYaw.current, 0, 'YXZ')
+                const chair = focusedMuseumWheelchair(availableChairs, camera.position, forward)
+                if (chair && !pendingBoard.current && canSit(chair)) {
+                    const claim = seats ? seats.claim(chair.id) : 'granted'
+                    if (claim === 'granted') sitIn(chair)
+                    else if (claim === 'denied') onEmoteStatus?.('Someone else is riding that wheelchair.')
+                    else pendingBoard.current = { chairId: chair.id, world, at: state.clock.elapsedTime }
+                } else if (!chair) {
+                    const seat = focusedMuseumBenchSeat(world, camera.position, forward, takenSeats())
+                    if (seat) sitOnBench(seat)
                 }
             }
             resetMuseumJump(jump)
             velocity.set(0, 0, 0)
+            chairSpeed.current = 0
             previousSpeed.current = 0
             cameraRoll.current = 0
             cameraPitchOffset.current = 0
             cameraYawOffset.current = 0
         }
-        const riding = Boolean(ride.current)
+        const occupied = chairs.find(chair => chair.id === ride.current)
+        const riding = Boolean(occupied)
+        const crouch = touchInput.current.crouch
+        if (riding) standMuseumCrouch(crouch, true)
+        if (benchSeat.current) {
+            // Jump, or a tie for the seat, stands up; crouching waits until then.
+            const mine = benchSeat.current.seat.id
+            // `order` is 1 when the other visitor's id sorts before this one's.
+            const tied = (nearbyVisitors?.positions ?? []).some(visitor => visitor.seat === mine && visitor.order === 1)
+            if (jump.requested || tied) {
+                jump.requested = false
+                standFromBench()
+            }
+            standMuseumCrouch(crouch, true)
+        }
         if (riding) resetMuseumJump(jump)
         else advanceMuseumJump(jump, delta)
         if (!lookReady.current) {
@@ -4508,7 +4689,58 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         const lookSensitivity = (touchMode ? 0.003 : 0.0024) * preferences.sensitivity
         const frameLookX = THREE.MathUtils.clamp(touchInput.current.lookX, -720, 720)
         const frameLookY = THREE.MathUtils.clamp(touchInput.current.lookY, -720, 720)
+        const wheelOpen = touchInput.current.emoteWheelOpen
+        const forwardKeys = wheelOpen ? 0 : Number(keys.current.has('KeyW') || keys.current.has('ArrowUp'))
+            - Number(keys.current.has('KeyS') || keys.current.has('ArrowDown')) - (touchMode ? touchInput.current.moveY : 0)
+        const sideKeys = wheelOpen ? 0 : Number(keys.current.has('KeyD') || keys.current.has('ArrowRight'))
+            - Number(keys.current.has('KeyA') || keys.current.has('ArrowLeft')) + (touchMode ? touchInput.current.moveX : 0)
+        // Walking off a bench stands up first; until then the seat holds still.
+        if (benchSeat.current && Math.hypot(forwardKeys, sideKeys) > 0.08) standFromBench()
+        const seated = benchSeat.current?.seat ?? null
+        const forwardInput = seated ? 0 : forwardKeys
+        const sideInput = seated ? 0 : sideKeys
+        const moveRequested = Math.hypot(forwardInput, sideInput) > 0.08
+        const touchMagnitude = touchMode
+            ? Math.min(1, Math.hypot(touchInput.current.moveX, touchInput.current.moveY))
+            : 0
+        const sprintKey = keys.current.has('ShiftLeft') || keys.current.has('ShiftRight')
+        // Sprinting stands up out of a crouch. A full joystick push only
+        // sprints while standing, so crouch-walking on a phone stays crouched.
+        if (sprintKey && moveRequested && !riding) standMuseumCrouch(crouch)
+        const boosting = sprintKey || (touchMagnitude > 0.9 && !crouch.wanted)
+        const emoteRequest = museumEmote(touchInput.current.emoteRequest)
+        const visitors = nearbyVisitors?.positions
+        if (emoteRequest) {
+            touchInput.current.emoteRequest = null
+            if (touchInput.current.emote?.id === emoteRequest.id && !emoteRequest.duration) {
+                touchInput.current.emote = null
+                onEmoteStatus?.('')
+            } else if (seated) {
+                onEmoteStatus?.('Stand up to play an emote.')
+            } else if (!jump.grounded) {
+                onEmoteStatus?.('Land before starting an emote.')
+            } else if (riding && !emoteRequest.seated) {
+                onEmoteStatus?.('Get out of the wheelchair for this emote.')
+            } else if (!museumEmoteFits(collisionLayout(), camera.position, emoteRequest, visitors, riding)) {
+                onEmoteStatus?.('Move into an open spot to play this emote.')
+            } else {
+                touchInput.current.emote = { id: emoteRequest.id, startedAt: Date.now(), yaw: lookYaw.current }
+                standMuseumCrouch(crouch)
+                if (!emoteRequest.speed) {
+                    velocity.set(0, 0, 0)
+                    chairSpeed.current = 0
+                }
+                onEmoteStatus?.(emoteRequest.speed ? 'Griddy · Sprint to stop' : emoteRequest.label)
+            }
+        }
+        let emote = museumEmoteAt(touchInput.current.emote)?.emote
+        if (!emote || !jump.grounded || (moveRequested && (!emote.speed || boosting))
+            || !museumEmoteFits(collisionLayout(), camera.position, emote, visitors, riding)) {
+            touchInput.current.emote = null
+            emote = null
+        }
         lookYaw.current -= frameLookX * lookSensitivity
+        if (riding) lookYaw.current -= THREE.MathUtils.clamp(sideInput, -1, 1) * MUSEUM_WHEELCHAIR.steeringSpeed * delta
         lookYaw.current = THREE.MathUtils.euclideanModulo(lookYaw.current + Math.PI, Math.PI * 2) - Math.PI
         lookPitch.current = THREE.MathUtils.clamp(
             lookPitch.current - (frameLookY * lookSensitivity),
@@ -4517,57 +4749,51 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         )
         touchInput.current.lookX = 0
         touchInput.current.lookY = 0
+        const crouched = advanceMuseumCrouch(crouch, delta)
+        const speed = emote?.speed ?? (boosting ? 5.3 : 3.25) * THREE.MathUtils.lerp(1, MUSEUM_CROUCH.speedScale, crouched)
+        const drive = occupied ? stepMuseumWheelchairDrive(occupied.rotationY, lookYaw.current, chairSpeed.current,
+            THREE.MathUtils.clamp(forwardInput, -1, 1), boosting, delta) : null
         camera.rotation.set(lookPitch.current, lookYaw.current, cameraRoll.current, 'YXZ')
-        const touchMagnitude = touchMode
-            ? Math.min(1, Math.hypot(touchInput.current.moveX, touchInput.current.moveY))
-            : 0
-        const boosting = keys.current.has('ShiftLeft') || keys.current.has('ShiftRight') || touchMagnitude > 0.9
-        const speed = riding ? (boosting ? MUSEUM_WHEELCHAIR.boostSpeed : MUSEUM_WHEELCHAIR.speed) : (boosting ? 5.3 : 3.25)
         forward.set(0, 0, -1).applyQuaternion(camera.quaternion)
         forward.y = 0
         forward.normalize()
         right.set(-forward.z, 0, forward.x)
         movement.set(0, 0, 0)
-        if (keys.current.has('KeyW') || keys.current.has('ArrowUp')) movement.add(forward)
-        if (keys.current.has('KeyS') || keys.current.has('ArrowDown')) movement.sub(forward)
-        if (keys.current.has('KeyD') || keys.current.has('ArrowRight')) movement.add(right)
-        if (keys.current.has('KeyA') || keys.current.has('ArrowLeft')) movement.sub(right)
-        if (touchMode) {
-            movement.addScaledVector(forward, -touchInput.current.moveY)
-            movement.addScaledVector(right, touchInput.current.moveX)
-        }
+        movement.addScaledVector(forward, forwardInput)
+        movement.addScaledVector(right, sideInput)
         const moving = movement.lengthSq() > 0.0001
         const movementScale = touchMode && touchMagnitude > 0 ? Math.max(0.18, touchMagnitude) : 1
         if (moving) movement.normalize().multiplyScalar(speed * movementScale)
         // A slightly heavier acceleration curve keeps first-person movement
         // from reading as a frictionless camera dolly while preserving precise
         // stopping at paintings and portal thresholds.
-        const response = riding ? (moving ? 6 : 18) : (moving ? (touchMode ? 8.8 : 9.2) : 11.2)
+        const response = moving ? (touchMode ? 8.8 : 9.2) : 11.2
         velocity.x = THREE.MathUtils.damp(velocity.x, moving ? movement.x : 0, response, delta)
         velocity.z = THREE.MathUtils.damp(velocity.z, moving ? movement.z : 0, response, delta)
-        const frameMovementX = velocity.x * delta
-        const frameMovementZ = velocity.z * delta
+        const frameMovementX = drive?.x ?? velocity.x * delta
+        const frameMovementZ = drive?.z ?? velocity.z * delta
         const previousPositionX = camera.position.x
         const previousPositionZ = camera.position.z
-        if (Math.abs(frameMovementX) + Math.abs(frameMovementZ) > 0.0001) {
-            const move = wing ? moveInAlbumWing : moveMuseumPosition
-            const world = wing || layout
-            const cached = collisionCache.current
-            // Only the occupied chair moves, and it is excluded from collision.
-            // Rebuild parked-chair bounds when boarding, dismounting or changing rooms.
-            if (cached?.world !== world || cached.chairs !== chairs || cached.rider !== ride.current) {
-                collisionCache.current = { world, chairs, rider: ride.current,
-                    layout: museumWheelchairCollisionLayout(world, chairs, ride.current) }
-            }
-            const next = move(
-                collisionCache.current.layout,
-                { x: camera.position.x, z: camera.position.z },
-                { x: frameMovementX, z: frameMovementZ },
-                riding ? MUSEUM_WHEELCHAIR.radius : 0.35,
-                passableRoomIds.current,
-            )
+        if (Math.abs(frameMovementX) + Math.abs(frameMovementZ) > (drive ? 0.0000001 : 0.0001)) {
+            const position = { x: previousPositionX, z: previousPositionZ }
+            const collision = museumMovementWorld(collisionLayout(), world, position, Boolean(drive))
+            const movementDelta = { x: frameMovementX, z: frameMovementZ }
+            const next = drive
+                ? rollMuseumWheelchair(collision, position, movementDelta, passableRoomIds.current, visitors)
+                : moveMuseumVisitor(collision, position, movementDelta, emote?.radius ?? MUSEUM_VISITOR_RADIUS, passableRoomIds.current, visitors)
             if (Math.abs(next.x - camera.position.x - frameMovementX) > 0.001) velocity.x *= 0.24
             if (Math.abs(next.z - camera.position.z - frameMovementZ) > 0.001) velocity.z *= 0.24
+            camera.position.x = next.x
+            camera.position.z = next.z
+        }
+        // Ease out of a visitor this player really overlaps after both bumped
+        // into each other's late images (see museumVisitorSeparation).
+        const push = seated ? { x: 0, z: 0 }
+            : museumVisitorSeparation(camera.position, riding ? MUSEUM_WHEELCHAIR.radius : MUSEUM_VISITOR_RADIUS, visitors, delta)
+        if (push.x || push.z) {
+            const free = museumMovementWorld(collisionLayout(), world, camera.position, Boolean(drive))
+            const next = drive ? rollMuseumWheelchair(free, camera.position, push, passableRoomIds.current, visitors)
+                : moveMuseumVisitor(free, camera.position, push, emote?.radius ?? MUSEUM_VISITOR_RADIUS, passableRoomIds.current, visitors)
             camera.position.x = next.x
             camera.position.z = next.z
         }
@@ -4578,14 +4804,28 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         if (actualSpeed > 0.12 || !jump.grounded || Math.abs(frameLookX) + Math.abs(frameLookY) > 0.5) {
             markMuseumInteractionBusy()
         }
-        const occupied = chairs.find(chair => chair.id === ride.current)
-        if (occupied) {
+        if (occupied && drive) {
             occupied.position[0] = camera.position.x
             occupied.position[2] = camera.position.z
             occupied.rotationY = lookYaw.current
-            const travelDirection = (camera.position.x - previousPositionX) * forward.x
-                + (camera.position.z - previousPositionZ) * forward.z
-            occupied.wheelAngle -= Math.sign(travelDirection) * actualSpeed * delta / 0.36
+            occupied.turnAngle += drive.turn
+            const distance = (camera.position.x - previousPositionX) * drive.forwardX
+                + (camera.position.z - previousPositionZ) * drive.forwardZ
+            occupied.wheelAngle -= distance / MUSEUM_WHEELCHAIR.wheelRadius
+            // Keep momentum along the clear side of a contact. Repeatedly
+            // feeding the forward projection into acceleration made glancing
+            // hits brake the chair as hard as a head-on stop.
+            chairSpeed.current = actualSpeed > 0.001 ? drive.speed : 0
+        }
+        if (visitorPose || selfPose) {
+            const own = { world, x: seated ? seated.x : camera.position.x, z: seated ? seated.z : camera.position.z,
+                yaw: seated ? seated.yaw : emote && !emote.speed ? touchInput.current.emote.yaw : lookYaw.current, height: jump.height, speed: actualSpeed,
+                crouch: crouched, seat: seated?.id ?? null,
+                emote: emote ? { id: emote.id, startedAt: touchInput.current.emote.startedAt } : null,
+                wheelchair: occupied ? { id: occupied.id, wheelAngle: occupied.wheelAngle, turnAngle: occupied.turnAngle } : null,
+                parkedWheelchair: parkedChair.current?.world === world ? parkedChair.current.pose : null }
+            if (visitorPose) visitorPose.current = own
+            if (selfPose) selfPose.current = own
         }
         const gaitStrength = riding || motionSuppressed || !jump.grounded ? 0 : THREE.MathUtils.clamp(actualSpeed / 3.25, 0, 1.35)
         const motionStrength = gaitStrength * preferences.bobStrength
@@ -4597,19 +4837,22 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
                 footstepAudio.current,
                 footstepIndex,
                 jump.landed ? 0.75 : actualSpeed / 3.25,
-                preferences.footstepVolume * (jump.landed ? 0.8 : 1),
+                preferences.footstepVolume * (jump.landed ? 0.8 : 1) * THREE.MathUtils.lerp(1, MUSEUM_CROUCH.footstepVolume, crouched),
                 wing ? 'wood' : museumFloorSurface(layout, camera.position),
             )
             if (import.meta.env.DEV && developmentJump) jumpProbe.current.steps += 1
         }
         const stepWave = Math.sin(gaitPhase.current * 2)
         const heelStrike = Math.pow(Math.max(0, stepWave), 8)
-        const headBob = ((stepWave * 0.052) - (heelStrike * 0.018)) * motionStrength
+        // A crouched walk is a shorter, lower step with less head bob.
+        const headBob = ((stepWave * 0.052) - (heelStrike * 0.018)) * motionStrength * (1 - 0.45 * crouched)
         const breathing = riding || motionSuppressed || !jump.grounded
             ? 0
             : Math.sin(state.clock.elapsedTime * 1.45) * 0.004 * preferences.bobStrength
         const landing = museumLandingOffset(jump, motionSuppressed ? 0 : preferences.bobStrength)
-        camera.position.y = riding ? MUSEUM_WHEELCHAIR.eyeHeight : layout.spawn[1] + jump.height + headBob + breathing + landing
+        camera.position.y = riding ? MUSEUM_WHEELCHAIR.eyeHeight
+            : seated ? seated.seatY + MUSEUM_BENCH.eyeAboveSeat + breathing
+                : layout.spawn[1] - crouched * MUSEUM_CROUCH.eyeDrop + jump.height + headBob + breathing + landing
         const lateralVelocity = (velocity.x * right.x) + (velocity.z * right.z)
         const lateralLean = THREE.MathUtils.clamp(lateralVelocity / Math.max(1, speed), -1, 1)
         const targetRoll = moving && !riding && jump.grounded && !motionSuppressed
@@ -4654,6 +4897,8 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             camera.fov = nextFov
             camera.updateProjectionMatrix()
         }
+        if (thirdPerson) placeThirdPersonView(thirdPerson.current, camera, collisionLayout(), passableRoomIds.current,
+            lookYaw.current, THREE.MathUtils.clamp(lookPitch.current, riding ? -1.2 : -0.58, 0.58), delta, Boolean(seated), riding)
 
         if (import.meta.env.DEV && developmentJump) {
             const probe = jumpProbe.current
@@ -4694,11 +4939,14 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
                 }
             }
             forward.set(0, 0, -1).applyQuaternion(camera.quaternion)
-            const nearbyChair = riding ? null : focusedMuseumWheelchair(chairs, camera.position, forward)
-            const statusKey = riding ? 'riding' : (nearbyChair?.id || '')
+            const nearbyChair = riding || seated ? null : focusedMuseumWheelchair(availableChairs, camera.position, forward)
+            const nearbySeat = riding || seated || nearbyChair || !jump.grounded ? null
+                : focusedMuseumBenchSeat(world, camera.position, forward, takenSeats())
+            const bench = seated ? 'seated' : nearbySeat ? 'nearby' : null
+            const statusKey = riding ? 'riding' : seated ? 'seated' : (nearbyChair?.id || (nearbySeat ? `seat:${nearbySeat.id}` : ''))
             if (statusKey !== wheelchairStatus.current && !(wheelchairStatus.current === 'blocked' && riding && !moving)) {
                 wheelchairStatus.current = statusKey
-                onWheelchairStatus({ riding, nearby: Boolean(nearbyChair) })
+                onWheelchairStatus({ riding, nearby: Boolean(nearbyChair), bench })
             }
             const nextFocused = focusedPainting(layout, wing, camera, focusDirection)
             if (nextFocused?.id !== lastFocused.current?.id) {
@@ -4883,7 +5131,14 @@ function AnticipatoryRoomPreloader({ layout, activeRoomId, activeRoomIds, enable
 
 function DevelopmentPerformanceProbe({ enabled }) {
     const { gl } = useThree()
+    const getThree = useThree(state => state.get)
     const samples = useRef([])
+    // Lets a scripted walk steer from the live camera instead of the
+    // once-per-second summary below. Development-only (museum-perf=1).
+    useEffect(() => {
+        window.museumPerfThree = getThree
+        return () => { delete window.museumPerfThree }
+    }, [getThree])
     const lifetime = useRef({ maxMs: 0, over25: 0, over50: 0, total: 0 })
     const lastPublishedAt = useRef(0)
     const previousFrameAt = useRef(null)
@@ -5263,24 +5518,41 @@ function MuseumBaseLights({ touchMode }) {
     return (
         <>
             <ambientLight intensity={touchMode ? 0.20 : 0.18} color="#efd4ac" />
-            <hemisphereLight args={['#cfbfa7', '#241713', touchMode ? 0.34 : 0.31]} />
+            {/* The former cool back-fill directional is folded into a slightly
+                cooler, stronger sky term: one fewer punctual light for every
+                lit fragment, which matters most on phone GPUs. */}
+            <hemisphereLight args={['#cbc2b4', '#241713', touchMode ? 0.4 : 0.37]} />
             <directionalLight
                 position={[-6, 10, 12]}
                 intensity={touchMode ? 0.32 : 0.30}
                 color="#ead8bd"
                 castShadow={false}
             />
-            <directionalLight position={[7, 6, -12]} intensity={0.12} color="#b4cadb" castShadow={false} />
         </>
     )
 }
 
-const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, trip, portalBusy, veil, startAtPainting, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum }) {
+const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, trip, portalBusy, veil, startAtPainting, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
     const albumWing = wing || trip?.destination || preparedWing
     const albumScene = useRef(null)
     const warmView = useRef(null)
     const chairs = useMemo(() => createMuseumWheelchairs(layout), [layout])
     const ride = useRef(null)
+    const visitorPose = useRef(null)
+    const selfPose = useRef(null)
+    // The player's own avatar loads the first time third person is used.
+    const [selfAvatarWanted, setSelfAvatarWanted] = useState(thirdPersonOn)
+    if (thirdPersonOn && !selfAvatarWanted) setSelfAvatarWanted(true)
+    const visitorArrivalRef = useRef(null)
+    const visitorColliders = useRef(null)
+    const announceVisitorArrival = useCallback((portal, target, orientation) => {
+        visitorArrivalRef.current = {
+            paintingId: portal.id,
+            x: target.x,
+            z: target.z,
+            yaw: new THREE.Euler().setFromQuaternion(orientation, 'YXZ').y,
+        }
+    }, [])
     // Chair positions and occupancy belong to a visit, separate from the cached scenery.
     const visitingAlbum = wing || trip?.destination
     const stagedChairs = useMemo(() => albumWing ? createMuseumWheelchairs(albumWing) : [], [albumWing])
@@ -5320,6 +5592,9 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const pendingRoomWarmup = useRef(null)
     const prepareRoom = useCallback(async (room, signal) => {
         await waitForMuseumVisible(signal)
+        if (signal.aborted) return
+        const interior = scene.getObjectByName(`museum-interior-${room.id}`)
+        if (interior) await compileMuseumPrograms(gl, interior, camera, scene, { signal })
         if (signal.aborted) return
         // Room preparation is serial. Aborting a visit also releases a job
         // waiting for the next frame while the canvas is paused.
@@ -5370,6 +5645,14 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         if (passable) passableRoomIds.current.add(roomId)
         else passableRoomIds.current.delete(roomId)
     }, [])
+    // The collision sweep (tests/browser/museum-collision-sweep.mjs) tests the
+    // controller's own world, chairs and open gates. Development-only.
+    useEffect(() => {
+        if (!import.meta.env.DEV || !developmentPerf) return undefined
+        window.museumPerfWorld = () => ({ world: wing || layout, chairs: wing ? albumChairs : chairs,
+            ride: (wing ? wingRide : ride).current, passableRoomIds: passableRoomIds.current })
+        return () => { delete window.museumPerfWorld }
+    }, [developmentPerf, wing, layout, albumChairs, chairs, wingRide])
     return (
         <>
             <MuseumFrameDriver
@@ -5402,12 +5685,14 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     onGatePassabilityChange={handleGatePassabilityChange}
                 />
                 <MuseumAtmosphere layout={layout} roomId={controlsEnabled.activeRoomId} motionSuppressed={motionSuppressed || touchMode} />
-                <MuseumWheelchairs chairs={chairs} ride={ride} />
+                <MuseumWheelchairs chairs={chairs} ride={ride} world={layout}
+                    visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
             </group>
             {albumWing && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={Boolean(wing)}>
                 <scene ref={albumScene}>
                     <MuseumBaseLights touchMode={touchMode} />
-                    <MuseumWheelchairs chairs={visitingAlbum ? albumChairs : stagedChairs} ride={wingRide} />
+                    <MuseumWheelchairs chairs={visitingAlbum ? albumChairs : stagedChairs} ride={wingRide} world={visitingAlbum}
+                        visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
                     <MuseumAlbumWing key={albumWing.album.albumId} wing={albumWing} visible={Boolean(wing)} preparingArrival={Boolean(trip?.destination && !wing)}
                         drawPlaceholder={drawMuseumArtworkPlaceholder} materials={materials} Floor={FloorMaterial} Label={LabelPlane}
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} />
@@ -5448,6 +5733,12 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                         developmentJump={developmentJump}
                         chairs={wing ? albumChairs : chairs}
                         ride={wing ? wingRide : ride}
+                        visitorPose={localMultiplayer ? visitorPose : null}
+                        selfPose={selfPose}
+                        thirdPerson={thirdPerson}
+                        onThirdPerson={onThirdPerson}
+                        visitorColliders={localMultiplayer ? visitorColliders : null}
+                        onEmoteStatus={onEmoteStatus}
                         onWheelchairStatus={onWheelchairStatus}
                         onActiveRoom={onActiveRoom}
                         onNearbyRooms={onNearbyRooms}
@@ -5458,7 +5749,49 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     {!touchMode && !developmentJump && <NativePointerLockControls input={touchInput} onLock={onLock} onUnlock={onUnlock} />}
                 </>
             )}
-            <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onCross={onCross} onArrive={onArrive} />
+            {localMultiplayer && MuseumLocalVisitors && <Suspense fallback={null}>
+                <MuseumLocalVisitors
+                    world={wing || layout}
+                    chairs={wing ? albumChairs : chairs}
+                    playerPose={visitorPose}
+                    playerArrivalRef={visitorArrivalRef}
+                    visitorCollidersRef={visitorColliders}
+                    active={sceneReady && controlsEnabled.locked && !portalBusy}
+                    trip={trip}
+                    reducedMotion={motionSuppressed}
+                    portalDemo={portalDemo}
+                    avatarPreview={avatarPreview}
+                    avatarPreviewSeated={avatarPreviewSeated}
+                    previewEmote={previewEmote}
+                    showDemos={showDemoVisitors}
+                    demoCrowd={demoCrowd}
+                    multiplayerUrl={multiplayerUrl}
+                    avatarId={playerAvatarId}
+                    statusOverride={roomStatusOverride}
+                    onStatus={onRoomStatus}
+                    onVisitors={onRoomVisitors}
+                    touchMode={touchMode}
+                    footstepVolume={preferences.footstepVolume}
+                    requestFrames={requestMuseumFrames}
+                    view={thirdPerson}
+                />
+            </Suspense>}
+            {selfAvatarWanted && <Suspense fallback={null}>
+                <MuseumSelfAvatar
+                    world={wing || layout}
+                    chairs={wing ? albumChairs : chairs}
+                    pose={selfPose}
+                    view={thirdPerson}
+                    avatarId={playerAvatarId}
+                    reducedMotion={motionSuppressed}
+                    travelling={Boolean(trip) || portalBusy}
+                    lightTextures={Boolean(touchMode)}
+                    requestFrames={requestMuseumFrames}
+                />
+            </Suspense>}
+            <MuseumViewRenderer view={thirdPerson} travelling={Boolean(trip) || portalBusy} />
+            <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onCross={onCross}
+                onReveal={localMultiplayer ? announceVisitorArrival : undefined} onArrive={onArrive} />
         </>
     )
 })
@@ -5478,9 +5811,62 @@ function CatalogStatus({ error, onRetry }) {
 export default function ImmersiveGalleryDesktop() {
     const previewParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
     const forceTouchPreview = previewParams?.get('museum-touch') === '1'
-    const useDevelopmentFixture = import.meta.env.DEV && previewParams?.get('museum-fixture') === '1'
+    const avatarPreviewMode = previewParams?.get('museum-avatars') === '1'
+    const [avatarId, setAvatarId] = useState(() => previewParams?.get('museum-avatar') ?? MUSEUM_AVATARS[0].id)
+    const [avatarPreviewSeated, setAvatarPreviewSeated] = useState(false)
+    const [previewEmote, setPreviewEmote] = useState(null)
+    const [emoteStatus, setEmoteStatus] = useState('')
+    const avatarPreview = avatarPreviewMode ? MUSEUM_AVATARS.find(avatar => avatar.id === avatarId) ?? MUSEUM_AVATARS[0] : null
+    // ?museum-multiplayer=1 (tabs on this machine) or =ws://127.0.0.1:8787/room.
+    const developmentMultiplayer = avatarPreviewMode || Boolean(museumMultiplayerTarget(previewParams))
+    const multiplayerAvailable = Boolean(MuseumLocalVisitors) && (developmentMultiplayer || Boolean(MULTIPLAYER_URL))
+    const [joinMode, setJoinMode] = useState(() => readMuseumJoinMode(persistentStorage))
+    const [playerAvatarId, setPlayerAvatarId] = useState(() => readMuseumAvatarId(persistentStorage))
+    const [roomStatus, setRoomStatus] = useState(null)
+    const [roomOthers, setRoomOthers] = useState(0)
+    // Shared rooms: which hosted room, this visitor's id, the resting time,
+    // and a join link (?join=<room>-<id>) being followed.
+    const [roomDetails, setRoomDetails] = useState(null)
+    const [followResult, setFollowResult] = useState(null)
+    const [inviteStatus, setInviteStatus] = useState('')
+    const [joinTarget, setJoinTarget] = useState(() => parseMuseumJoin(window.location.search))
+    const followedAlbum = useRef(false)
+    const handleRoomStatus = useCallback((status, details) => {
+        if (status) setRoomStatus(status)
+        if (!details) return
+        const { follow, ...rest } = details
+        if (Object.keys(rest).length) setRoomDetails(rest)
+        if (follow) setFollowResult(follow)
+    }, [])
+    // Opening a friend's link means joining them, whatever was chosen before.
+    const localMultiplayer = avatarPreviewMode || (multiplayerAvailable && (joinMode === 'together' || Boolean(joinTarget)))
+    const roomStatusOverride = developmentMultiplayer ? previewParams.get('museum-room-status') : null
+    const roomView = avatarPreviewMode ? null
+        : museumRoomStatusView({ mode: localMultiplayer ? 'together' : 'alone', status: roomStatus, others: roomOthers,
+            room: roomDetails?.room, rooms: roomDetails?.rooms, restingUntil: roomDetails?.restingUntil })
+    const chooseJoinMode = useCallback(mode => {
+        setJoinMode(mode)
+        // An explicit choice outranks the join link the page opened with.
+        setJoinTarget(null)
+        setRoomStatus(null)
+        setRoomOthers(0)
+        setRoomDetails(null)
+        writeMuseumJoinMode(persistentStorage, mode)
+    }, [])
+    const choosePlayerAvatar = useCallback(id => {
+        setPlayerAvatarId(id)
+        writeMuseumAvatarId(persistentStorage, id)
+    }, [])
+    const portalDemo = developmentMultiplayer && previewParams?.get('museum-portal-demo') === '1'
+    const startMode = previewParams?.get('museum-start')
+    const startAtPainting = avatarPreviewMode ? 'avatar-view'
+        : portalDemo || startMode === 'portal-view' ? 'portal-view' : startMode === 'painting'
+    const fixturePreference = previewParams?.get('museum-fixture')
+    const useDevelopmentFixture = fixturePreference === '1' || fixturePreference === 'archive' || (developmentMultiplayer && fixturePreference !== '0')
+    const [showDemoVisitors, setShowDemoVisitors] = useState(() => previewParams?.get('museum-demo-visitors') !== '0')
+    const demoCrowd = museumDemoCrowdCount(previewParams?.get('museum-demo-visitors'))
     const [albums, setAlbums] = useState(() => (
-        useDevelopmentFixture ? developmentMuseumFixtureAlbums() : null
+        useDevelopmentFixture ? developmentMuseumFixtureAlbums(fixturePreference) : null
     ))
     const [error, setError] = useState('')
     const [loadVersion, setLoadVersion] = useState(0)
@@ -5524,7 +5910,44 @@ export default function ImmersiveGalleryDesktop() {
             return false
         }
     })
-    const touchInput = useRef({ moveX: 0, moveY: 0, lookX: 0, lookY: 0, jump: createMuseumJumpState() })
+    const touchInput = useRef({ moveX: 0, moveY: 0, lookX: 0, lookY: 0, jump: createMuseumJumpState(), crouch: createMuseumCrouchState() })
+    // First or third person, remembered in this browser.
+    const [thirdPersonOn, setThirdPersonOn] = useState(() => readMuseumCameraView(persistentStorage) === 'third')
+    const thirdPerson = useRef(null)
+    thirdPerson.current ??= { wanted: thirdPersonOn, progress: 0, arm: MUSEUM_THIRD_PERSON.distance, active: false,
+        selfVisible: false, camera: null, look: new THREE.Quaternion(), euler: new THREE.Euler(), requestFrames: requestMuseumFrames }
+    // Development only: browser checks read where the frame is drawn from.
+    useEffect(() => {
+        if (import.meta.env.DEV) window.__museumView = thirdPerson.current
+    }, [])
+    const chooseThirdPerson = useCallback(on => {
+        thirdPerson.current.wanted = on
+        requestMuseumFrames(2)
+        setThirdPersonOn(on)
+        writeMuseumCameraView(persistentStorage, on ? 'third' : 'first')
+    }, [])
+
+    const chooseEmote = useCallback(id => {
+        if (!avatarPreviewMode) {
+            touchInput.current.emoteRequest = id
+            return
+        }
+        const emote = museumEmote(id)
+        if (avatarPreviewSeated && !emote.seated) {
+            setEmoteStatus('Switch to standing to preview this emote.')
+            return
+        }
+        setEmoteStatus('')
+        const startedAt = Date.now()
+        setPreviewEmote(previous => previous?.id === id && !emote.duration ? null : { id, startedAt })
+        requestMuseumFrames(90)
+    }, [avatarPreviewMode, avatarPreviewSeated])
+
+    useEffect(() => {
+        if (!emoteStatus) return
+        const timeout = window.setTimeout(() => setEmoteStatus(''), 2600)
+        return () => window.clearTimeout(timeout)
+    }, [emoteStatus])
 
     useEffect(() => {
         // Start the room materials alongside the catalog request. The canvas
@@ -5557,6 +5980,9 @@ export default function ImmersiveGalleryDesktop() {
     const pauseGallery = useCallback(() => {
         wantsToPlay.current = false
         cancelPortalRequest()
+        touchInput.current.emoteRequest = null
+        touchInput.current.emote = null
+        setPreviewEmote(null)
         if (document.pointerLockElement) document.exitPointerLock?.()
         touchInput.current.moveX = 0
         touchInput.current.moveY = 0
@@ -5719,6 +6145,7 @@ export default function ImmersiveGalleryDesktop() {
         setPortalError('')
         if (painting.isExit && wing) {
             setFocused(null)
+            standMuseumCrouch(touchInput.current.crouch, true)
             setTrip({ painting, destination: null, phase: 'jump' })
             return
         }
@@ -5731,11 +6158,13 @@ export default function ImmersiveGalleryDesktop() {
         try {
             const fixture = useDevelopmentFixture && album.albumId.startsWith('museum-fixture-')
             const data = fixture
-                ? { images: ['/images/heroes/photo-1280.jpg', '/images/heroes/video-1280.jpg'] }
+                ? { images: Array.from({ length: album.developmentImageCount ?? 2 },
+                    (_, index) => ['/images/heroes/photo-1280.jpg', '/images/heroes/video-1280.jpg'][index % 2]) }
                 : await fetchAlbumForViewing(album.albumId, getIdToken, { signal: controller.signal })
             if (controller.signal.aborted) return
             const destination = prepareAlbum(album, data)
             setFocused(null)
+            standMuseumCrouch(touchInput.current.crouch, true)
             setTrip({ painting, destination, phase: 'jump' })
             if (!fixture) trackAlbumView(album.albumId)
         } catch {
@@ -5747,6 +6176,38 @@ export default function ImmersiveGalleryDesktop() {
             }
         }
     }, [trip, wing, useDevelopmentFixture, getIdToken, setFocused, prepareAlbum])
+    // Join links: open the friend's album the normal way once the walk has
+    // started; MuseumLocalVisitors then places this visitor beside them.
+    useEffect(() => {
+        const albumId = followResult?.found ? museumAlbumIdOfSpace(followResult.space) : null
+        if (!albumId || followResult.placed !== undefined || followedAlbum.current || wing || !locked || !sceneReady || portalBusy) return undefined
+        // A beat after the walk starts, so the jump reads as travelling there.
+        const timer = window.setTimeout(() => {
+            followedAlbum.current = true
+            const painting = layout.rooms.flatMap(room => room.paintings).find(candidate => candidate.album?.albumId === albumId)
+            if (painting) openAlbum(painting)
+            else setFollowResult(result => ({ ...result, missingAlbum: true, placed: false }))
+        }, 400)
+        return () => window.clearTimeout(timer)
+    }, [followResult, wing, locked, sceneReady, portalBusy, layout, openAlbum])
+    useEffect(() => {
+        if (!museumFollowMessage(followResult) && !inviteStatus) return undefined
+        const timer = window.setTimeout(() => {
+            setInviteStatus('')
+            if (museumFollowMessage(followResult)) setFollowResult(null)
+        }, 6000)
+        return () => window.clearTimeout(timer)
+    }, [followResult, inviteStatus])
+    const copyInvite = useCallback(async () => {
+        const link = museumJoinLink(window.location.href, { room: roomDetails?.room ?? 1, invite: roomDetails?.invite })
+        if (!link) return
+        try {
+            await navigator.clipboard.writeText(link)
+            setInviteStatus('Link copied. Whoever opens it joins you here.')
+        } catch {
+            setInviteStatus(`Share this link to join you: ${link}`)
+        }
+    }, [roomDetails])
     const crossPortal = useCallback(() => {
         setWing(trip.destination)
         setWheelchairStatus({ riding: false, nearby: false })
@@ -5777,8 +6238,10 @@ export default function ImmersiveGalleryDesktop() {
     }, [setMotionOverride, setPreferences])
     const beginWalkThrough = useCallback(() => {
         wantsToPlay.current = true
+        // Keep a random first avatar once someone has been seen with it.
+        if (localMultiplayer && !avatarPreviewMode) writeMuseumAvatarId(persistentStorage, playerAvatarId)
         setPlayMode(touchMode ? 'touch' : 'drag')
-        if (touchMode) return
+        if (touchMode || avatarPreviewMode) return
         const canvas = document.querySelector('.museum-canvas canvas')
         if (!canvas) return
         canvas.tabIndex = -1
@@ -5791,7 +6254,7 @@ export default function ImmersiveGalleryDesktop() {
         } catch {
             // Older implementations can reject synchronously.
         }
-    }, [touchMode])
+    }, [touchMode, avatarPreviewMode, localMultiplayer, playerAvatarId])
     const controlsEnabled = useMemo(() => ({
         locked,
         activeRoomId: renderedActiveRoomId,
@@ -5824,11 +6287,16 @@ export default function ImmersiveGalleryDesktop() {
         stencil: false,
     }), [resolutionProfile.antialias])
     const handleCanvasCreated = useCallback(({ gl }) => {
+        // Three's shader error check makes four synchronous GPU-process round
+        // trips per new program, stalling each first draw (70 ms per album
+        // wing at 6x CPU throttling). A failed program renders the same either
+        // way; only development needs the console diagnostics.
+        gl.debug.checkShaderErrors = import.meta.env.MODE === 'development'
         gl.outputColorSpace = THREE.SRGBColorSpace
         gl.toneMapping = THREE.ACESFilmicToneMapping
         // Preserve practical-light highlights while lifting the room's broad
         // dark surfaces with low-cost ambient bounce.
-        gl.toneMappingExposure = touchMode ? 1.2 : 1.16
+        gl.toneMappingExposure = touchMode ? 1.3 : 1.25
     }, [touchMode])
     if (error) return <CatalogStatus error={error} onRetry={() => {
         setError('')
@@ -5870,7 +6338,7 @@ export default function ImmersiveGalleryDesktop() {
                         veil={veil}
                         onCross={crossPortal}
                         onArrive={finishPortal}
-                        startAtPainting={previewParams?.get('museum-start') === 'painting'}
+                        startAtPainting={startAtPainting}
                         touchMode={touchMode}
                         touchInput={touchInput}
                         preferences={preferences}
@@ -5879,6 +6347,19 @@ export default function ImmersiveGalleryDesktop() {
                         developmentTour={developmentTour}
                         developmentJump={developmentJump}
                         developmentPerf={developmentPerf}
+                        localMultiplayer={localMultiplayer}
+                        portalDemo={portalDemo}
+                        avatarPreview={avatarPreview}
+                        avatarPreviewSeated={avatarPreviewSeated}
+                        previewEmote={previewEmote}
+                        onEmoteStatus={setEmoteStatus}
+                        showDemoVisitors={developmentMultiplayer && showDemoVisitors}
+                        multiplayerUrl={MULTIPLAYER_URL}
+                        playerAvatarId={playerAvatarId}
+                        roomStatusOverride={roomStatusOverride}
+                        onRoomStatus={handleRoomStatus}
+                        onRoomVisitors={setRoomOthers}
+                        demoCrowd={demoCrowd}
                         previewMode={previewMode}
                         previewRoomIndex={previewRoomIndex}
                         onWheelchairStatus={setWheelchairStatus}
@@ -5893,6 +6374,9 @@ export default function ImmersiveGalleryDesktop() {
                         onFocusedPainting={setFocused}
                         onApproachPainting={setApproachPainting}
                         onOpenAlbum={openAlbum}
+                        thirdPerson={thirdPerson}
+                        thirdPersonOn={thirdPersonOn}
+                        onThirdPerson={chooseThirdPerson}
                     />
                 </Suspense>
             </Canvas>
@@ -5921,16 +6405,33 @@ export default function ImmersiveGalleryDesktop() {
                 <Link to="/explore" state={{ restoreScroll: '/explore' }}>← Exit gallery</Link>
                 <div aria-live="polite" aria-atomic="true">
                     <strong>{wing ? wing.album.title : 'Ian Truong Photography'}</strong>
-                    <span>{wing ? `${wing.count} ${wing.count === 1 ? 'photograph' : 'photographs'}` : `${catalog.length} rooms · ${catalog.reduce((sum, category) => sum + category.albums.length, 0)} albums`}</span>
+                    <span>{avatarPreviewMode ? 'Player model preview' : developmentMultiplayer && !MULTIPLAYER_URL ? 'Local multiplayer preview' : wing ? `${wing.count} ${wing.count === 1 ? 'photograph' : 'photographs'}` : `${catalog.length} rooms · ${catalog.reduce((sum, category) => sum + category.albums.length, 0)} albums`}</span>
                 </div>
+                {locked && <MuseumRoomStatus view={roomView} />}
             </div>
+            {avatarPreview && locked && !wing && !portalBusy && (
+                <div className="museum-avatar-picker">
+                    <label htmlFor="museum-avatar-choice">Player model</label>
+                    <SiteSelect id="museum-avatar-choice" options={MUSEUM_AVATAR_OPTIONS} value={avatarPreview.id} onChange={setAvatarId} />
+                    <label>
+                        <input type="checkbox" checked={avatarPreviewSeated} onChange={event => { setAvatarPreviewSeated(event.target.checked); setPreviewEmote(null) }} />
+                        Wheelchair
+                    </label>
+                </div>
+            )}
+            {localMultiplayer && (
+                <MuseumEmoteWheel enabled={sceneReady && locked && !portalBusy} inputRef={touchInput}
+                    touchMode={touchMode} preview={avatarPreviewMode} onSelect={chooseEmote} />
+            )}
+            {localMultiplayer && locked && emoteStatus && <div className="museum-emote-status" role="status">{emoteStatus}</div>}
             {sceneReady && !portalBusy && <div className="museum-crosshair" aria-hidden="true" />}
-            {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby) && (
+            {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby || wheelchairStatus.bench) && (
                 <div className="museum-wheelchair-hud" role="status">
-                    {wheelchairStatus.riding && <strong>{touchMode ? 'Turbo wheelchair · Joystick to roll · Full tilt to boost' : 'Turbo wheelchair · WASD to roll · Shift to boost'}</strong>}
+                    {wheelchairStatus.riding && <strong>{touchMode ? 'Turbo wheelchair · Joystick to drive and steer' : 'Turbo wheelchair · W/S to drive · A/D to steer · Shift to boost'}</strong>}
+                    {wheelchairStatus.bench === 'seated' && <strong>{touchMode ? 'Seated · Move the joystick to stand up' : 'Seated · Move or jump to stand up'}</strong>}
                     {touchMode ? <button type="button" onClick={() => { touchInput.current.wheelchairAction = true }}>
-                        {wheelchairStatus.riding ? 'Get out' : 'Ride wheelchair'}
-                    </button> : <span><kbd>F</kbd> {wheelchairStatus.riding ? 'Get out' : 'Ride wheelchair'}</span>}
+                        {museumSeatActionLabel(wheelchairStatus)}
+                    </button> : <span><kbd>F</kbd> {museumSeatActionLabel(wheelchairStatus)}</span>}
                     {wheelchairStatus.blocked && <span>Move to an open spot to get out.</span>}
                 </div>
             )}
@@ -5946,24 +6447,35 @@ export default function ImmersiveGalleryDesktop() {
             ))}
             {!touchMode && !portalBusy && (
                 <div className="museum-controls-legend" aria-hidden="true">
-                    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
+                    <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> {wheelchairStatus.riding ? 'Drive / steer' : 'Move'}</span>
                     <span><kbd>{playMode === 'drag' ? 'Drag' : 'Mouse'}</kbd> Look</span>
                     <span><kbd>Shift</kbd> {wheelchairStatus.riding ? 'Turbo boost' : 'Walk faster'}</span>
-                    <span><kbd>F</kbd> Ride / get out</span>
+                    <span><kbd>F</kbd> Ride / sit / get up</span>
                     {!wheelchairStatus.riding && <span><kbd>Space</kbd> Jump</span>}
+                    {!wheelchairStatus.riding && <span><kbd>C</kbd> Crouch</span>}
+                    <span><kbd>V</kbd> {thirdPersonOn ? 'First person' : 'Third person'}</span>
+                    {localMultiplayer && <span><kbd>B</kbd> Hold for emotes</span>}
                     <span><kbd>Esc</kbd> Pause</span>
                 </div>
             )}
             {sceneReady && touchMode && locked && !portalBusy && !visualPreview && !developmentJump && (
-                <MuseumTouchControls input={touchInput} riding={wheelchairStatus.riding} onPause={pauseGallery} />
+                <MuseumTouchControls input={touchInput} riding={wheelchairStatus.riding} onPause={pauseGallery}
+                    thirdPerson={thirdPersonOn} onThirdPerson={chooseThirdPerson} />
             )}
             {sceneReady && !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump && (
                 <div className="museum-entry-panel">
                     <span className="museum-entry-number">The virtual archive</span>
                     <h1>{wing || activeRoomId ? 'Gallery paused' : 'Enter the gallery'}</h1>
                     <p>
-                        {wing && !wing.count ? 'This album has no photographs yet. Use the return painting at either end to leave.' : wing ? 'Walk up to the photographs to look closer. Use the return painting at either end to go back to the museum.' : <>Explore rooms from the live photography archive. Two turbo wheelchairs are parked just behind reception; {touchMode ? 'tap Ride' : 'press F'} nearby to hop in. Look toward a framed album and {touchMode ? 'tap its prompt to jump through.' : 'press E to jump through it.'}</>}
+                        {wing && !wing.count ? 'This album has no photographs yet. Use the return painting at either end to leave.' : wing ? 'Walk up to the photographs to look closer. Use the return painting at either end to go back to the museum.' : <>{developmentMultiplayer && useDevelopmentFixture ? 'Explore the museum with the demo collection.' : 'Explore rooms from the live photography archive.'} Two turbo wheelchairs are parked just behind reception; {touchMode ? 'tap Ride' : 'press F'} nearby to hop in. Look toward a framed album and {touchMode ? 'tap its prompt to jump through.' : 'press E to jump through it.'}</>}
                     </p>
+                    {multiplayerAvailable && !avatarPreviewMode && (
+                        <MuseumJoinOptions mode={joinTarget ? 'together' : joinMode} onModeChange={chooseJoinMode} avatarId={playerAvatarId}
+                            onAvatarChange={choosePlayerAvatar} hint={roomView?.hint} />
+                    )}
+                    {localMultiplayer && roomView?.invite && roomDetails?.invite && (
+                        <button type="button" className="museum-invite" onClick={copyInvite}>Copy a link to join me</button>
+                    )}
                     <button
                         id="museum-enter"
                         type="button"
@@ -5971,7 +6483,12 @@ export default function ImmersiveGalleryDesktop() {
                     >
                         {wing || activeRoomId ? 'Continue exploring' : 'Begin walk-through'}
                     </button>
-                    <div>{touchMode ? 'Joystick to move · Drag to look · Tap Jump to hop' : <><kbd>WASD</kbd> to move · <kbd>Mouse</kbd> to look · <kbd>Space</kbd> to jump · <kbd>Esc</kbd> to pause</>}</div>
+                    <div>{touchMode ? 'Joystick to move · Drag to look · Tap Jump to hop · Crouch to duck down' : <><kbd>WASD</kbd> to move · <kbd>Mouse</kbd> to look · <kbd>Space</kbd> to jump · <kbd>C</kbd> to crouch · <kbd>V</kbd> to switch view · <kbd>Esc</kbd> to pause</>}</div>
+                    {developmentMultiplayer && localMultiplayer && <div className="museum-local-preview-options">
+                        <label><input type="checkbox" checked={showDemoVisitors}
+                            onChange={event => setShowDemoVisitors(event.target.checked)} /> Show demo visitors</label>
+                        <p>Open this page in a second tab in the same browser to control another visitor.</p>
+                    </div>}
                     <details className="museum-experience-settings linen-disclosure">
                         <summary>Experience settings</summary>
                         <div>
@@ -6007,6 +6524,9 @@ export default function ImmersiveGalleryDesktop() {
                 </div>
             )}
             {portalError && <div className="museum-portal-status" role="alert">{portalError}</div>}
+            {!portalError && !loadingAlbum && (inviteStatus || museumFollowMessage(followResult)) && (
+                <div className="museum-portal-status" role="status">{inviteStatus || museumFollowMessage(followResult)}</div>
+            )}
             {trip && motionSuppressed && <div ref={veil} className="museum-portal-veil museum-portal-veil--fade" aria-hidden="true" />}
         </div>
     )

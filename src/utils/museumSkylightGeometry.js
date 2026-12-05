@@ -1,4 +1,4 @@
-import { BoxGeometry, Color, Float32BufferAttribute, PlaneGeometry } from 'three'
+import { Box3, BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, PlaneGeometry, Sphere, Vector3 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MUSEUM_SKYLIGHT } from './museumSkylights'
 
@@ -58,4 +58,55 @@ export function createMuseumSkylightGeometry(skylights) {
         panes.push(pane)
     }
     return { frames: merge(frames), panes: merge(panes) }
+}
+
+export const MUSEUM_SHAFT_MOTES_PER_BEAM = 70
+
+function shaftAttributes(geometry, shaft) {
+    const count = geometry.attributes.position.count
+    const frame = [shaft.center[0], shaft.center[1], shaft.halfSize[0], shaft.halfSize[1]]
+    const ray = [shaft.slope[0], shaft.slope[1], shaft.bottomY, shaft.topY]
+    geometry.setAttribute('shaftFrame', new Float32BufferAttribute(Array.from({ length: count }, () => frame).flat(), 4))
+    geometry.setAttribute('shaftRay', new Float32BufferAttribute(Array.from({ length: count }, () => ray).flat(), 4))
+    geometry.setAttribute('shaftBar', new Float32BufferAttribute(new Array(count).fill(shaft.barU), 1))
+    return geometry
+}
+
+// Every beam (and its motes) in a room is one draw. Positions stay in a unit
+// local space (x/z -1..1, y 0..1) that the vertex shader sweeps along each
+// opening's ray using the per-vertex shaft attributes, so the bounds are set
+// here from the swept world-space corners for ordinary frustum culling.
+export function createMuseumSkylightShaftGeometry(shafts) {
+    if (!shafts.length) return { volume: null, motes: null }
+    const bounds = new Box3()
+    const corner = new Vector3()
+    for (const shaft of shafts) {
+        for (const y of [shaft.bottomY, shaft.topY]) {
+            const drop = MUSEUM_SKYLIGHT.paneY - y
+            for (const x of [-1, 1]) {
+                for (const z of [-1, 1]) {
+                    bounds.expandByPoint(corner.set(
+                        shaft.center[0] + x * shaft.halfSize[0] + shaft.slope[0] * drop,
+                        y,
+                        shaft.center[1] + z * shaft.halfSize[1] + shaft.slope[1] * drop,
+                    ))
+                }
+            }
+        }
+    }
+    const sphere = bounds.getBoundingSphere(new Sphere())
+    const volume = merge(shafts.map(shaft => shaftAttributes(new BoxGeometry(2, 1, 2).translate(0, 0.5, 0), shaft)))
+    const motes = mergeGeometries(shafts.map((shaft) => {
+        const positions = []
+        for (let index = 0; index < MUSEUM_SHAFT_MOTES_PER_BEAM; index += 1) {
+            // Low-discrepancy fill: stable between sessions and free of clumps.
+            positions.push(((index * 0.618034) % 1) * 2 - 1, (index * 0.754878) % 1, ((index * 0.569840) % 1) * 2 - 1)
+        }
+        return shaftAttributes(new BufferGeometry().setAttribute('position', new Float32BufferAttribute(positions, 3)), shaft)
+    }), false)
+    for (const geometry of [volume, motes]) {
+        geometry.boundingBox = bounds.clone()
+        geometry.boundingSphere = sphere.clone()
+    }
+    return { volume, motes }
 }

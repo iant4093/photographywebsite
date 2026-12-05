@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { createMuseumChandelierGeometry } from '../../utils/museumChandeliers'
+import { createMuseumChandelierGeometry, museumChandelierGlows } from '../../utils/museumChandeliers'
+import MuseumGlows from './MuseumGlows'
 
 // One reusable fixture geometry per surface, three draws for the whole hall.
 // These module-owned geometries survive room visibility changes and are never
@@ -8,6 +9,7 @@ import { createMuseumChandelierGeometry } from '../../utils/museumChandeliers'
 const GEOMETRY = createMuseumChandelierGeometry()
 
 export default function MuseumChandeliers({ positions, ceilingY, materials }) {
+    const glows = useMemo(() => museumChandelierGlows(positions, ceilingY), [ceilingY, positions])
     const brass = useRef(null)
     const opal = useRef(null)
     const light = useRef(null)
@@ -37,6 +39,7 @@ export default function MuseumChandeliers({ positions, ceilingY, materials }) {
             <instancedMesh ref={light} args={[GEOMETRY.light, undefined, positions.length]}>
                 <meshStandardMaterial color="#fff2d5" roughness={0.55} emissive="#ffdc99" emissiveIntensity={1.5} side={THREE.DoubleSide} />
             </instancedMesh>
+            <MuseumGlows glows={glows} />
         </group>
     )
 }

@@ -427,6 +427,14 @@ class CloudFrontMainTests(unittest.TestCase):
             result = cloudfront_frontend.main()
         return result, output.getvalue(), update
 
+    def test_main_keeps_the_reviewed_multiplayer_origin_and_allows_an_override(self):
+        self.baseline["multiplayer_origin"] = "wss://room.example.test"
+        with patch.object(cloudfront_frontend, "render_csp", wraps=cloudfront_frontend.render_csp) as render:
+            self.assertEqual(self.run_main()[0], 0)
+            self.assertEqual(render.call_args.kwargs["multiplayer_origin"], "wss://room.example.test")
+            self.run_main("--multiplayer-origin", "wss://other.example.test")
+            self.assertEqual(render.call_args.kwargs["multiplayer_origin"], "wss://other.example.test")
+
     def test_main_dry_run_invalid_origin_and_certificate_guards(self):
         result, output, update = self.run_main()
         self.assertEqual(result, 0)

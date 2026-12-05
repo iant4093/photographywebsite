@@ -25,7 +25,7 @@ export default function Privacy() {
     }
 
     return (
-        <LegalPage title="Privacy Notice" updated="November 18, 2026">
+        <LegalPage title="Privacy Notice" updated="December 3, 2026">
             <section>
                 <h2>Who operates this site</h2>
                 <p>Ian Truong Photography is operated by Ian Truong, an individual photographer based in Oregon, United States. This notice covers this website, client galleries, inquiries, and the site’s print-order integration. Contact <SupportEmail subject="Privacy request" /> for privacy questions or requests.</p>
@@ -62,11 +62,17 @@ export default function Privacy() {
                 </div>
             </section>
             <section>
+                <h2>Shared 3D gallery</h2>
+                <p>The 3D gallery can be visited together with other people or alone. “Visit together” is selected unless you choose “Explore alone”, and this browser remembers the choice. When visiting together, your browser connects to a room server, and other visitors in the same part of the gallery see the avatar you picked, where you are and which way you face, how you move, your emotes and wheelchair use, and which room or album you are in. The shared room has no chat, names, account details, or photos of you.</p>
+                <p>To stop one network from overloading the shared rooms, the room server counts connections and usage per network for the current day. It does not store your IP address. It keeps a short code made from your address and a random key that is replaced, and the old one deleted, every day at midnight UTC. Each code is shared by thousands of possible addresses, so it cannot be turned back into your address. The counts are deleted with the key. Your avatar and position are kept only while you are connected. A join link you share contains only a room number and a random code, which lets its holder find you in the gallery while you are connected. Exploring alone does not connect to the room server.</p>
+            </section>
+            <section>
                 <h2>Service providers and sharing</h2>
                 <ul>
                     <li><a href="https://aws.amazon.com/privacy/">Amazon Web Services</a> provides hosting, authentication, application storage, media delivery, and operational/security services.</li>
                     <li><a href="https://policies.google.com/privacy">Google</a> provides Drive storage for selected media backups and archives, and Gmail for correspondence.</li>
                     <li><a href="https://resend.com/legal/privacy-policy">Resend</a> delivers contact-form messages and account/gallery emails.</li>
+                    <li><a href="https://www.cloudflare.com/privacypolicy/">Cloudflare Workers</a> runs the room server for visiting the 3D gallery together and processes connection information, including IP addresses, to do so.</li>
                     <li><a href="https://www.cloudflare.com/turnstile-privacy-policy/">Cloudflare Turnstile</a> processes network and browser signals to protect forms and improve bot detection. It is loaded on protected forms, including login and contact.</li>
                     <li><a href="https://www.pictorem.com/privacy.html">Pictorem Inc.</a> handles optional print orders on its own website. Pictorem and its payment providers handle checkout and payment processing. This site does not collect your payment-card details.</li>
                 </ul>
@@ -96,7 +102,8 @@ export default function Privacy() {
             <section>
                 <h2>Changes to this notice</h2>
                 <p>Updates are published on this page with a new revision date. Material changes will be called out here and, where required, brought to affected users’ attention through an additional website notice or direct message before the new practice takes effect. Any legally required consent will be requested separately; reading this notice is not consent.</p>
-                <p><strong>November 18, 2026.</strong> Updated the print section to explain how selected photos are sent to Pictorem and how it handles orders.</p>
+                <p><strong>December 3, 2026.</strong> Added the shared 3D gallery section and Cloudflare Workers as the provider that runs its room server.</p>
+                <p>November 18, 2026: updated the print section to explain how selected photos are sent to Pictorem and how it handles orders.</p>
                 <p>September 17, 2026: added the Oregon operator and direct contact, explained Drive backups and editor storage, clarified privacy signals and print-provider processing, and expanded the request and retention information.</p>
             </section>
         </LegalPage>

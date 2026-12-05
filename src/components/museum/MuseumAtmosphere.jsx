@@ -3,9 +3,12 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
 import { museumRoomCofferPanels } from '../../utils/museumSkylights'
+import { advanceMuseumAmbient, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
+import { MuseumRoomMoldings } from './MuseumMoldings'
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1)
 const UNIT_PLANE = new THREE.PlaneGeometry(1, 1)
+const EMPTY_FIXTURE_XS = Object.freeze([])
 
 export function ArchitectureBatch({ items, color = '#ffffff', luminous = false, roughness = 0.78, castShadow = false, receiveShadow = false }) {
     const mesh = useRef(null)
@@ -33,18 +36,27 @@ export function ArchitectureBatch({ items, color = '#ffffff', luminous = false, 
     )
 }
 
+// Paintings hang at 2.65 m with their picture-light diffuser at 3.92 m,
+// 0.52 m off the wall. The wash is the light that grazes the wallpaper
+// around the frame: brightest just below the lamp, widening and falling off
+// with distance, with only a short upward spill. Additive on the dark paper
+// and depth-tested behind the frame, so it costs one small quad per picture.
+const WASH_SIZE = [5.2, 4.6]
+const WASH_BOTTOM_Y = 0.3
+const PICTURE_LIGHT_WASH = Object.freeze({ lampY: 3.92, size: WASH_SIZE, bottomY: WASH_BOTTOM_Y })
+
 function PictureLightWash({ paintings }) {
     const mesh = useRef(null)
     useLayoutEffect(() => {
         const matrix = new THREE.Matrix4()
         const position = new THREE.Vector3()
-        const scale = new THREE.Vector3(4.6, 4.8, 1)
+        const scale = new THREE.Vector3(WASH_SIZE[0], WASH_SIZE[1], 1)
         const rotation = new THREE.Quaternion()
         paintings.forEach((painting, index) => {
             const direction = painting.normal[2]
             rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, painting.rotationY)
             // Flush to the wallpaper, behind every piece of the frame assembly.
-            position.set(painting.position[0], 2.4, painting.position[2] - direction * 0.115)
+            position.set(painting.position[0], WASH_BOTTOM_Y + WASH_SIZE[1] / 2, painting.position[2] - direction * 0.115)
             matrix.compose(position, rotation, scale)
             mesh.current.setMatrixAt(index, matrix)
         })
@@ -65,11 +77,19 @@ function PictureLightWash({ paintings }) {
                 fragmentShader={`
                     varying vec2 vUv;
                     void main() {
-                        float down = 1.0 - vUv.y;
-                        float spread = 0.12 + down * 0.38;
-                        float pool = exp(-2.0 * pow((vUv.x - 0.5) / spread, 2.0));
-                        pool *= smoothstep(0.0, 0.24, vUv.y) * smoothstep(0.0, 0.22, down);
-                        gl_FragColor = vec4(0.96, 0.68, 0.37, pool * 0.25);
+                        float x = (vUv.x - 0.5) * ${WASH_SIZE[0].toFixed(2)};
+                        float y = ${WASH_BOTTOM_Y.toFixed(2)} + vUv.y * ${WASH_SIZE[1].toFixed(2)};
+                        float drop = ${PICTURE_LIGHT_WASH.lampY.toFixed(2)} - y;
+                        float below = max(drop, 0.0);
+                        float spread = 1.1 + below * 0.6;
+                        float cone = exp(-1.6 * (x / spread) * (x / spread));
+                        float falloff = drop >= 0.0
+                            ? 1.0 / (1.0 + below * below * 0.3)
+                            : exp(drop * 7.0) * 0.45;
+                        // Soft limits: the dado rail below and the quad edges.
+                        float limits = smoothstep(0.55, 1.2, y) * smoothstep(0.0, 0.12, 1.0 - vUv.y)
+                            * smoothstep(0.0, 0.1, vUv.x) * smoothstep(0.0, 0.1, 1.0 - vUv.x);
+                        gl_FragColor = vec4(0.98, 0.72, 0.44, cone * falloff * limits * 0.5);
                     }
                 `}
             />
@@ -78,16 +98,19 @@ function PictureLightWash({ paintings }) {
 }
 
 export function MuseumCofferedCeiling({ room }) {
-    const panels = useMemo(() => museumRoomCofferPanels(room), [room])
-    return (
-        <group>
-            <ArchitectureBatch items={panels.surround} color="#82705b" />
-            <ArchitectureBatch items={panels.inset} color="#d1c2a8" />
-        </group>
-    )
+    // Surrounds and insets share one material; per-instance color keeps them
+    // distinct in a single draw.
+    const panels = useMemo(() => {
+        const { surround, inset } = museumRoomCofferPanels(room)
+        return [
+            ...surround.map(item => ({ ...item, color: '#82705b' })),
+            ...inset.map(item => ({ ...item, color: '#d1c2a8' })),
+        ]
+    }, [room])
+    return <ArchitectureBatch items={panels} />
 }
 
-export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs }) {
+export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs, fixtureXs = EMPTY_FIXTURE_XS }) {
     const batches = useMemo(() => {
         const stone = []
         const brass = []
@@ -95,13 +118,9 @@ export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs }
         const wallZ = room.width / 2 - 0.2
         for (const direction of [-1, 1]) {
             const z = room.centerZ + direction * wallZ
-            // Continuous cornice and dado cover surface edges. All piers are
-            // in frame gaps; the picture rail is above the highest light arm.
-            stone.push(
-                { position: [shellCenterX, 5.84, z], size: [shellDepth, 0.2, 0.2] },
-                { position: [shellCenterX, 0.52, z], size: [shellDepth, 0.4, 0.12] },
-                { position: [shellCenterX, 0.765, z - direction * 0.03], size: [shellDepth, 0.075, 0.17] },
-            )
+            // The profiled crown, dado and skirting are MuseumRoomMoldings.
+            // All piers are in frame gaps; the picture rail is above the
+            // highest light arm.
             brass.push({ position: [shellCenterX, 4.68, z], size: [shellDepth, 0.035, 0.1] })
             cove.push({ position: [shellCenterX, 5.96, z - direction * 0.055], size: [shellDepth - 0.12, 0.025, 0.05] })
             for (const x of [room.innerX + room.side * 0.22, room.outerX - room.side * 0.19]) {
@@ -115,20 +134,24 @@ export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs }
         for (const x of ribXs) {
             stone.push({ position: [x, 5.83, room.centerZ], size: [0.2, 0.2, room.width - 0.3] })
         }
-        return { stone, brass, cove }
+        // Stone and the matte brass inlays share one material: one draw with
+        // per-instance color rather than two.
+        return {
+            solid: [...stone.map(item => ({ ...item, color: '#bbae99' })), ...brass.map(item => ({ ...item, color: '#9f7845' }))],
+            cove,
+        }
     }, [ribXs, room, shellCenterX, shellDepth])
     return (
         <group>
-            <ArchitectureBatch items={batches.stone} color="#bbae99" />
-            <ArchitectureBatch items={batches.brass} color="#9f7845" />
+            <ArchitectureBatch items={batches.solid} />
             <ArchitectureBatch items={batches.cove} color="#f5d5a4" luminous />
             <PictureLightWash paintings={room.paintings} />
+            <MuseumRoomMoldings room={room} fixtureXs={fixtureXs} />
         </group>
     )
 }
 
 export function MuseumAtmosphere({ layout, roomId, motionSuppressed }) {
-    const material = useRef(null)
     const room = layout.rooms.find(item => item.id === roomId)
     const volume = useMemo(() => {
         if (room) return {
@@ -153,22 +176,21 @@ export function MuseumAtmosphere({ layout, roomId, motionSuppressed }) {
         points.setAttribute('position', new THREE.BufferAttribute(positions, 3))
         return points
     }, [])
-    const uniforms = useMemo(() => ({ time: { value: 0 } }), [])
     useEffect(() => () => geometry.dispose(), [geometry])
-    useFrame((_, delta) => {
-        if (!motionSuppressed && material.current) {
-            material.current.uniforms.time.value += Math.min(delta, 0.05)
-        }
-    })
+    // The only writer of the shared ambient clock. It keeps running while an
+    // album wing is open (this component stays mounted, hidden), so plants and
+    // skylight beams there share the same time and reduced-motion state.
+    useFrame((_, delta) => advanceMuseumAmbient(delta, motionSuppressed))
     if (motionSuppressed) return null
     return (
         <points position={volume.center} scale={volume.size} geometry={geometry} frustumCulled={false}>
             <shaderMaterial
-                ref={material} uniforms={uniforms} transparent depthWrite={false}
+                uniforms={MUSEUM_AMBIENT_UNIFORMS} transparent depthWrite={false}
                 vertexShader={`
-                    uniform float time;
+                    uniform float museumAmbientTime;
                     varying float visibility;
                     void main() {
+                        float time = museumAmbientTime;
                         vec3 p = position;
                         p.x += sin(time * 0.16 + position.z * 25.0) * 0.004;
                         p.y = mod(p.y + 0.5 + time * 0.003, 1.0) - 0.5;

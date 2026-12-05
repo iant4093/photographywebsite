@@ -1,0 +1,225 @@
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useThree } from '@react-three/fiber'
+import * as THREE from 'three'
+import {
+    museumAlbumMoldingLayout,
+    museumHallMoldingLayout,
+    museumMoldingGeometry,
+    museumMoldingMatrix,
+    museumRoomMedallions,
+    museumRoomMoldingLayout,
+} from '../../utils/museumMoldings'
+
+// Every moulding shares one material: vertex tones baked into each profile
+// times a per-instance colour. One program serves the hall, every room and
+// every album wing, and the hall compiles it before the first frame.
+// Development-only A/B switch (?museum-mouldings=0) for profiling.
+const MOLDINGS_DISABLED = import.meta.env.DEV && typeof window !== 'undefined'
+    && new URLSearchParams(window.location.search).get('museum-mouldings') === '0'
+
+const MOLDING_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 })
+MOLDING_MATERIAL.name = 'museum-moulding'
+// The batched path gets its own material so the two program variants never
+// alternate on one material.
+const BATCHED_MOLDING_MATERIAL = MOLDING_MATERIAL.clone()
+BATCHED_MOLDING_MATERIAL.name = 'museum-moulding-batched'
+
+const multiDrawSupport = new WeakMap()
+function supportsMultiDraw(gl) {
+    if (!multiDrawSupport.has(gl)) multiDrawSupport.set(gl, Boolean(gl.extensions?.has?.('WEBGL_multi_draw')))
+    return multiDrawSupport.get(gl)
+}
+
+// BatchedMesh needs every geometry in one layout: all non-indexed.
+const batchGeometries = new Map()
+function batchGeometry(name) {
+    let geometry = batchGeometries.get(name)
+    if (!geometry) {
+        const source = museumMoldingGeometry(name)
+        geometry = source.index ? source.toNonIndexed() : source
+        batchGeometries.set(name, geometry)
+    }
+    return geometry
+}
+
+// Profiles first used by galleries and album wings. The hall builds them in
+// idle time after it mounts, so constructing a room or opening an album only
+// writes instance matrices (≈1 ms of profile sweeps per room otherwise).
+const DEFERRED_GEOMETRIES = ['roomCrown', 'doorcase', 'block', 'flatMedallion', 'albumCrown', 'albumArchivolt']
+
+function prewarmMoldingGeometries() {
+    const queue = [...DEFERRED_GEOMETRIES]
+    const idle = typeof window !== 'undefined' && window.requestIdleCallback
+        ? callback => window.requestIdleCallback(callback, { timeout: 2000 })
+        : callback => setTimeout(callback, 50)
+    const cancel = typeof window !== 'undefined' && window.cancelIdleCallback ? window.cancelIdleCallback : clearTimeout
+    let handle = null
+    const step = () => {
+        const name = queue.shift()
+        if (!name) return
+        museumMoldingGeometry(name)
+        handle = idle(step)
+    }
+    handle = idle(step)
+    return () => cancel(handle)
+}
+
+export function MoldingBatch({ geometry, items, color = '#bbae99', capacity }) {
+    const mesh = useRef(null)
+    const shape = museumMoldingGeometry(geometry)
+    const count = Math.max(1, capacity ?? items.length)
+    useLayoutEffect(() => {
+        const target = mesh.current
+        if (!target) return
+        const matrix = new THREE.Matrix4()
+        const tint = new THREE.Color()
+        const visible = Math.min(items.length, count)
+        for (let index = 0; index < visible; index += 1) {
+            const item = items[index]
+            target.setMatrixAt(index, museumMoldingMatrix(item, matrix))
+            // Always write a colour: the instanceColor attribute must exist on
+            // every batch so they all share a single program.
+            target.setColorAt(index, tint.set(item.color || color))
+        }
+        target.count = visible
+        target.instanceMatrix.needsUpdate = true
+        if (target.instanceColor) target.instanceColor.needsUpdate = true
+        target.computeBoundingSphere()
+        target.computeBoundingBox()
+    }, [color, count, items])
+    // The shared geometry and material outlive every batch (dispose={null});
+    // only this mesh's own instance buffers are released.
+    useEffect(() => {
+        const target = mesh.current
+        return () => target?.dispose()
+    }, [count, shape])
+    if (!items.length || MOLDINGS_DISABLED) return null
+    return <instancedMesh ref={mesh} args={[shape, MOLDING_MATERIAL, count]} renderOrder={-1} dispose={null} />
+}
+
+// One BatchedMesh per hall, gallery or album wing: every moulding profile in
+// a single multi-draw. Instance slots grow as items appear (album bays build
+// progressively) and surplus slots are hidden, never reallocated.
+function BatchedMoldings({ name, parts }) {
+    const group = useRef(null)
+    const batch = useRef(null)
+    const spec = JSON.stringify(parts.map(part => [part.geometry, Math.max(1, part.capacity ?? part.items.length)]))
+    // Created and disposed in one effect, so a remount (or StrictMode's
+    // double run) never reuses a disposed mesh.
+    useLayoutEffect(() => {
+        const entries = JSON.parse(spec)
+        const names = [...new Set(entries.map(([geometry]) => geometry))]
+        const vertices = names.reduce((sum, geometry) => sum + batchGeometry(geometry).getAttribute('position').count, 0)
+        const instances = entries.reduce((sum, [, capacity]) => sum + capacity, 0)
+        const mesh = new THREE.BatchedMesh(instances, vertices, vertices, BATCHED_MOLDING_MATERIAL)
+        mesh.name = name
+        // Static, opaque and small: skip per-frame instance culling and
+        // sorting so the draw list is rebuilt only when instances change.
+        mesh.sortObjects = false
+        mesh.perObjectFrustumCulled = false
+        // Drawn before the walls, ceilings and vault they stand on, so the
+        // surface pixels they cover are depth-rejected instead of shaded twice.
+        mesh.renderOrder = -1
+        const ids = Object.fromEntries(names.map(geometry => [geometry, mesh.addGeometry(batchGeometry(geometry))]))
+        batch.current = { mesh, ids, slots: entries.map(() => []) }
+        const parent = group.current
+        parent.add(mesh)
+        return () => {
+            parent.remove(mesh)
+            mesh.dispose()
+            batch.current = null
+        }
+    }, [name, spec])
+    useLayoutEffect(() => {
+        if (!batch.current) return
+        const { mesh, ids, slots } = batch.current
+        const matrix = new THREE.Matrix4()
+        const tint = new THREE.Color()
+        parts.forEach((part, index) => {
+            const list = slots[index]
+            if (!list) return
+            part.items.forEach((item, slot) => {
+                if (list[slot] === undefined) list[slot] = mesh.addInstance(ids[part.geometry])
+                mesh.setMatrixAt(list[slot], museumMoldingMatrix(item, matrix))
+                mesh.setColorAt(list[slot], tint.set(item.color || part.color))
+                mesh.setVisibleAt(list[slot], true)
+            })
+            for (let slot = part.items.length; slot < list.length; slot += 1) mesh.setVisibleAt(list[slot], false)
+        })
+        mesh.computeBoundingBox()
+        mesh.computeBoundingSphere()
+    }, [parts, spec])
+    return <group ref={group} />
+}
+
+function MoldingGroup({ name, parts }) {
+    const gl = useThree(state => state.gl)
+    if (MOLDINGS_DISABLED) return null
+    if (supportsMultiDraw(gl)) return <BatchedMoldings name={name} parts={parts} />
+    return (
+        <group name={name}>
+            {parts.map(part => <MoldingBatch key={part.geometry + part.color} {...part} />)}
+        </group>
+    )
+}
+
+// Profiled base, wainscot panels, crown, doorcase and fixture medallions for
+// one gallery. Static: built once with the room's other batches.
+export const MuseumRoomMoldings = memo(function MuseumRoomMoldings({ room, fixtureXs }) {
+    const layout = useMemo(() => museumRoomMoldingLayout(room), [room])
+    const medallions = useMemo(() => museumRoomMedallions(room, fixtureXs), [fixtureXs, room])
+    const parts = useMemo(() => [
+        { geometry: 'base', items: layout.base, color: '#bbae99' },
+        { geometry: 'panel', items: layout.panels, color: '#c2b5a1' },
+        { geometry: 'roomCrown', items: layout.crown, color: '#c4b7a2' },
+        { geometry: 'doorcase', items: layout.doorcase, color: '#bdae98' },
+        { geometry: 'block', items: [...layout.blocks, ...layout.overdoor.map(item => ({ ...item, color: '#d4c9b8' }))], color: '#ad9c84' },
+        { geometry: 'flatMedallion', items: medallions, color: '#ddd3c4' },
+    ], [layout, medallions])
+    return <MoldingGroup name="museum-room-mouldings" parts={parts} />
+})
+
+// Hall: entablature at the vault impost, pilasters under each transverse
+// arch, coffered barrel vault with rosettes, chandelier medallions, base
+// joinery and the doorway archivolts with keystones.
+export const MuseumHallMoldings = memo(function MuseumHallMoldings({ layout }) {
+    const parts = useMemo(() => {
+        const hall = museumHallMoldingLayout(layout)
+        return [
+            { geometry: 'hallCornice', items: hall.cornice, color: '#bcae99' },
+            { geometry: 'pilaster', items: hall.pilasters, color: '#b9ab97' },
+            { geometry: 'skirting', items: hall.skirting, color: '#8a7864' },
+            { geometry: 'base', items: hall.base, color: '#a39480' },
+            { geometry: 'panel', items: hall.panels, color: '#b3a590' },
+            { geometry: 'hallRib', items: hall.vaultRibs, color: '#bcae9a' },
+            { geometry: 'vaultCofferRib', items: hall.cofferRibs, color: '#c6b9a5' },
+            { geometry: 'cofferRib', items: hall.longitudinal, color: '#c6b9a5' },
+            { geometry: 'rosette', items: hall.rosettes, color: '#b59466' },
+            { geometry: 'vaultMedallion', items: hall.medallions, color: '#d3c7b3' },
+            { geometry: 'hallArchivolt', items: hall.archivolts, color: '#bfb19c' },
+        ]
+    }, [layout])
+    useEffect(() => prewarmMoldingGeometries(), [])
+    return <MoldingGroup name="museum-hall-mouldings" parts={parts} />
+})
+
+// Album wing joinery for the bays currently built. Capacity covers the whole
+// wing, so building further bays only writes more instance matrices.
+export const MuseumAlbumWingMoldings = memo(function MuseumAlbumWingMoldings({ wing, bays }) {
+    const capacity = useMemo(() => {
+        const all = museumAlbumMoldingLayout(wing, wing.bays)
+        return Object.fromEntries(Object.entries(all).map(([key, list]) => [key, Math.max(1, list.length)]))
+    }, [wing])
+    const parts = useMemo(() => {
+        const built = museumAlbumMoldingLayout(wing, bays)
+        return [
+            { geometry: 'base', items: built.base, capacity: capacity.base, color: '#7b6b55' },
+            { geometry: 'panel', items: built.panels, capacity: capacity.panels, color: wing.palette[1] },
+            { geometry: 'albumCrown', items: built.crown, capacity: capacity.crown, color: wing.palette[1] },
+            { geometry: 'albumArchivolt', items: built.arches, capacity: capacity.arches, color: '#958571' },
+            { geometry: 'flatMedallion', items: built.medallions, capacity: capacity.medallions, color: '#a8987f' },
+            { geometry: 'cofferRib', items: built.beams, capacity: capacity.beams, color: '#857a6b' },
+        ]
+    }, [bays, capacity, wing])
+    return <MoldingGroup name="museum-album-mouldings" parts={parts} />
+})

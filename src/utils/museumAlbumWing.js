@@ -19,6 +19,13 @@ const PAINTS = [
 export const ALBUM_DOOR_HALF_WIDTH = 1.65
 export const ALBUM_ARCH_DEPTH = 0.36
 export const ALBUM_HANG_HEIGHT = 2.38
+// Collision follows the rendered surfaces, not the wall planes: the gilt
+// frames stand 0.16 m off the side walls (the dado and skirting less), the
+// return paintings 0.2 m off the end walls, and the archivolt's plinth
+// blocks 0.23 m off the centre of an arch wall.
+export const ALBUM_WALL_DEPTH = 0.16
+export const ALBUM_END_DEPTH = 0.2
+export const ALBUM_ARCH_REVEAL = 0.23
 
 const MAX_PRINT_WIDTH = 2.55
 
@@ -110,24 +117,26 @@ export function isAlbumPositionWalkable(wing, x, z, radius = 0.35) {
     const { bays } = wing
     const i = albumBayAt(bays, z)
     const bay = bays[i]
-    if (z > bays[0].front - radius || z < bays.at(-1).back + radius || Math.abs(x) > bay.width / 2 - radius) return false
-    const clearance = radius + ALBUM_ARCH_DEPTH / 2
+    if (z > bays[0].front - ALBUM_END_DEPTH - radius || z < bays.at(-1).back + ALBUM_END_DEPTH + radius
+        || Math.abs(x) > bay.width / 2 - ALBUM_WALL_DEPTH - radius) return false
+    const clearance = radius + ALBUM_ARCH_REVEAL
     if (((i > 0 && z > bay.front - clearance) || (i < bays.length - 1 && z < bay.back + clearance))
         && Math.abs(x) > ALBUM_DOOR_HALF_WIDTH - radius) return false
-    return !bay.benches.some(prop => intersectsObstacle(x, z, prop, radius))
-        && !bay.plants.some(prop => intersectsObstacle(x, z, prop, radius))
-        && !wing.obstacles?.some(prop => intersectsObstacle(x, z, prop, radius))
+    const intersects = prop => intersectsObstacle(x, z, prop, radius, wing.roundObstacleCorners)
+    return !bay.benches.some(intersects) && !bay.plants.some(intersects) && !wing.obstacles?.some(intersects)
 }
 
-export function moveInAlbumWing(wing, position, delta, radius = 0.35) {
+export function moveInAlbumWing(wing, position, delta, radius = 0.35, canStep = null) {
     const steps = Math.max(1, Math.ceil(Math.hypot(delta.x, delta.z) / 0.12))
     const dx = delta.x / steps
     const dz = delta.z / steps
     let { x, z } = position
     for (let i = 0; i < steps; i++) {
-        if (isAlbumPositionWalkable(wing, x + dx, z, radius)) x += dx
-        const nextZ = Math.min(-radius, Math.max(wing.bays.at(-1).back + radius, z + dz))
-        if (isAlbumPositionWalkable(wing, x, nextZ, radius)) z = nextZ
+        if (isAlbumPositionWalkable(wing, x + dx, z, radius)
+            && (!canStep || canStep(x, z, x + dx, z))) x += dx
+        const nextZ = Math.min(-ALBUM_END_DEPTH - radius, Math.max(wing.bays.at(-1).back + ALBUM_END_DEPTH + radius, z + dz))
+        if (isAlbumPositionWalkable(wing, x, nextZ, radius)
+            && (!canStep || canStep(x, z, x, nextZ))) z = nextZ
     }
     return { x, z }
 }

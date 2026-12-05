@@ -14,7 +14,11 @@ export function createMuseumReceptionDesk() {
         facade: { bottomY: localY(0.175), topY: localY(height - 0.135), depth: 1.08, bevel: 0.035 },
         panel: { position: [0, localY(0.53), 0.592], size: [3.16, 0.56, 0.055], radius: 0.035 },
         insert: { position: [0, localY(0.53), 0.626], size: [3.0, 0.45, 0.018], radius: 0.025 },
-        flutes: { xs: [-1.86, -1.56, -1.26, 1.26, 1.56, 1.86], y: localY(0.55), z: 0.565, height: 0.64, radius: 0.028 },
+        // Raised-and-fielded end panels on the flat front, either side of the
+        // name panel, plus the moulded cornice and plinth bead that wrap it.
+        endPanels: { xs: [-1.75, 1.75], y: localY(0.53), size: [0.16, 0.44], frontZ: 0.575 },
+        cornice: { bottomY: localY(0.86), topY: localY(height - 0.101), halfWidth: 2.19, halfDepth: 0.575 },
+        plinthBead: { y: localY(0.14), height: 0.03, halfWidth: 1.755, halfDepth: 0.575 },
         label: { position: [0, localY(0.55), 0.642], size: [2.76, 0.39] },
     }
     desk.surfaceY = desk.position[1] + desk.countertop.position[1] + desk.countertop.size[1] / 2

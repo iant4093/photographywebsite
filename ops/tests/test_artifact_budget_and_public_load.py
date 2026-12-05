@@ -180,6 +180,35 @@ class FrontendArtifactBudgetTests(unittest.TestCase):
             self.assertEqual(evidence["violations"][0]["code"], "budget_exceeded")
             self.assertNotIn(directory, json.dumps(evidence))
 
+    def test_lazy_asset_folders_have_their_own_budget(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.create_frontend(root)
+            models = root / "assets" / "museum" / "avatars"
+            models.mkdir(parents=True)
+            (models / "a.glb").write_bytes(b"x" * 9_000)
+            (models / "b.glb").write_bytes(b"x" * 9_000)
+            section = self.section()
+            evidence = artifact_budget.evaluate_frontend(root, section)
+            self.assertFalse(evidence["passed"])
+            section["separateAssets"] = {"assets/museum/avatars/": {
+                "fileCount": 2, "totalBytes": 18_000, "largestFileBytes": 9_000}}
+            evidence = artifact_budget.evaluate_frontend(root, section)
+            self.assertTrue(evidence["passed"], evidence)
+            self.assertEqual(evidence["metrics"]["fileCount"], 4)
+            self.assertEqual(evidence["separateAssets"]["assets/museum/avatars/"]["totalBytes"], 18_000)
+            section["separateAssets"]["assets/museum/avatars/"]["largestFileBytes"] = 8_999
+            evidence = artifact_budget.evaluate_frontend(root, section)
+            self.assertEqual([item["subject"] for item in evidence["violations"]],
+                             ["assets/museum/avatars/largestFileBytes"])
+            for bad in ([], {"/assets/": {}}, {"assets/../x/": {}}, {"assets": {}}, {"assets/": []}):
+                section["separateAssets"] = bad
+                with self.assertRaises(artifact_budget.BudgetError):
+                    artifact_budget.evaluate_frontend(root, section)
+            section["separateAssets"] = {"assets/museum/avatars/": {"fileCount": 2, "totalBytes": 18_000}}
+            with self.assertRaises(artifact_budget.BudgetError):
+                artifact_budget.evaluate_frontend(root, section)
+
     def test_frontend_rejects_empty_symlink_missing_and_unsafe_entrypoints(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

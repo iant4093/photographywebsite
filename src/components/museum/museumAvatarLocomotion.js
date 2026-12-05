@@ -1,0 +1,156 @@
+import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
+
+const { clamp, damp } = MathUtils
+const STEP = 1 / 120
+
+function jointTurn(pose, bone) {
+    const rest = pose.orientation(bone)
+    const inverse = rest.clone().invert()
+    const offset = new Quaternion()
+    const euler = new Euler(0, 0, 0, 'YXZ')
+    return (pitch, yaw, roll) => {
+        offset.setFromEuler(euler.set(pitch, yaw, roll)).premultiply(inverse).multiply(rest)
+        bone.quaternion.multiply(offset)
+    }
+}
+
+function spring(stiffness, ratio) {
+    const damping = 2 * ratio * Math.sqrt(stiffness)
+    const state = { value: 0, speed: 0 }
+    return Object.assign(state, {
+        step(target, delta) {
+            let remaining = delta
+            while (remaining > 1e-5) {
+                const h = Math.min(STEP, remaining)
+                remaining -= h
+                state.speed += (stiffness * (target - state.value) - damping * state.speed) * h
+                state.value += state.speed * h
+            }
+            return state.value
+        },
+        reset() {
+            state.value = 0
+            state.speed = 0
+        },
+    })
+}
+
+// Reads how the visitor is moving across the floor and leans the body into
+// it: forward when setting off, back as it stops, into the turn, with the head
+// and eyes leading the new direction. Idle visitors now and then look at you.
+export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
+    const spine = [bones.Spine, bones.Spine1, bones.Spine2]
+    const turns = spine.map(bone => jointTurn(pose, bone))
+    const turnHead = jointTurn(pose, bones.Head)
+    const saved = [...spine, bones.Head].map(bone => [bone, new Quaternion()])
+    const position = new Vector3()
+    const previous = new Vector3()
+    const forward = new Vector3()
+    const lastForward = new Vector3()
+    const velocity = new Vector3()
+    const toLocal = new Matrix4()
+    const target = new Vector3()
+    const pitch = spring(105, .42)
+    const roll = spring(95, .45)
+    const right = new Vector3()
+    const state = { speed: 0, forwardSpeed: 0, acceleration: 0, yawRate: 0, lean: 0, tilt: 0, gazeYaw: 0, gazePitch: 0, interest: 0,
+        stride: 0, backward: false }
+    let started = false
+    let applied = false
+    let lastForwardSpeed = 0
+    let clock = seed * 7
+    let nextLook = 1.5 + 3 * seed
+    let looking = false
+
+    function reset() {
+        started = true
+        previous.copy(position)
+        lastForward.copy(forward)
+        velocity.set(0, 0, 0)
+        lastForwardSpeed = 0
+        state.acceleration = 0
+        state.yawRate = 0
+        pitch.reset()
+        roll.reset()
+    }
+
+    return {
+        state,
+        reset() {
+            started = false
+        },
+        clear() {
+            if (!applied) return
+            saved.forEach(([bone, base]) => bone.quaternion.copy(base))
+            applied = false
+        },
+        update(delta, { riding = false, emoteWeight = 0, portal = false, viewer = null, eyeHeight = 1.6 } = {}) {
+            const parent = scene.parent
+            parent.updateWorldMatrix(true, false)
+            position.setFromMatrixPosition(parent.matrixWorld)
+            forward.set(0, 0, 1).transformDirection(parent.matrixWorld).setY(0).normalize()
+            if (!started || delta <= 0 || delta > .25 || portal || position.distanceToSquared(previous) > 1) reset()
+            const step = Math.max(delta, 1e-4)
+            velocity.x = damp(velocity.x, (position.x - previous.x) / step, 12, delta)
+            velocity.z = damp(velocity.z, (position.z - previous.z) / step, 12, delta)
+            const forwardSpeed = velocity.x * forward.x + velocity.z * forward.z
+            state.acceleration = damp(state.acceleration, clamp((forwardSpeed - lastForwardSpeed) / step, -12, 12), 9, delta)
+            const turn = (lastForward.z * forward.x - lastForward.x * forward.z) / step
+            state.yawRate = damp(state.yawRate, clamp(turn, -6, 6), 10, delta)
+            state.speed = Math.hypot(velocity.x, velocity.z)
+            state.forwardSpeed = forwardSpeed
+            // The walk clip only strides straight ahead. A visitor who strafes or
+            // backs up turns the hips toward the travel direction (or plays the
+            // walk backwards) so the feet step along a wall instead of into it.
+            right.set(forward.z, 0, -forward.x)
+            const sideSpeed = velocity.x * right.x + velocity.z * right.z
+            const walking = !riding && !portal && emoteWeight < .5 && state.speed > .3
+            if (!walking) state.backward = false
+            else if (forwardSpeed < -.12 * state.speed) state.backward = true
+            else if (forwardSpeed > .12 * state.speed) state.backward = false
+            const travel = state.backward ? Math.atan2(-sideSpeed, -forwardSpeed) : Math.atan2(sideSpeed, forwardSpeed)
+            state.stride = damp(state.stride, walking ? clamp(travel, -1.5, 1.5) : 0, 9, delta)
+            lastForwardSpeed = forwardSpeed
+            previous.copy(position)
+            lastForward.copy(forward)
+
+            const free = (1 - emoteWeight) * (portal ? 0 : 1)
+            const seat = riding ? .45 : 1
+            state.lean = pitch.step(free * seat * (clamp(state.acceleration * .03, -.09, .09)
+                + clamp(forwardSpeed * .022, -.02, .045)), delta)
+            state.tilt = roll.step(free * clamp(-forwardSpeed * state.yawRate * .055, -.13, .13) * (riding ? .7 : 1), delta)
+
+            // Gaze: lead a turn, otherwise sometimes find the nearest visitor.
+            clock += delta
+            let gazeYaw = clamp(state.yawRate * .24, -.55, .55) * free
+            let gazePitch = 0
+            if (viewer && free > .5 && state.speed < .35) {
+                toLocal.copy(parent.matrixWorld).invert()
+                target.copy(viewer).applyMatrix4(toLocal)
+                const distance = Math.hypot(target.x, target.z)
+                const yaw = Math.atan2(target.x, target.z)
+                const near = distance < 5 && distance > .4 && Math.abs(yaw) < 1.75
+                if (clock > nextLook) {
+                    looking = near && !looking
+                    nextLook = clock + (looking ? 2.2 + 2.4 * ((Math.sin(clock * 3.1 + seed * 11) + 1) / 2) : 3 + 4 * ((Math.cos(clock * 2.3 + seed * 5) + 1) / 2))
+                }
+                if (!near) looking = false
+                state.interest = damp(state.interest, looking ? 1 : 0, 3.2, delta)
+                gazeYaw += state.interest * yaw
+                gazePitch = state.interest * clamp(-Math.atan2(target.y - eyeHeight, distance), -.45, .45)
+            } else state.interest = damp(state.interest, 0, 4, delta)
+            // The head keeps facing the way the visitor looks, not the way the hips turned.
+            state.gazeYaw = clamp(gazeYaw - .3 * state.stride, -1.6, 1.6)
+            state.gazePitch = gazePitch
+
+            if (Math.abs(state.lean) + Math.abs(state.tilt) + Math.abs(state.stride) < .0005) return
+            saved.forEach(([bone, base]) => base.copy(bone.quaternion))
+            const shares = [.30, .36, .34]
+            // The spine unwinds most of the hip turn so the chest stays square to the view.
+            turns.forEach((apply, index) => apply(state.lean * shares[index], -.55 * state.stride * shares[index], state.tilt * shares[index]))
+            // Keep the eyes level while the body leans.
+            turnHead(-.45 * state.lean, -.15 * state.stride, -.5 * state.tilt)
+            applied = true
+        },
+    }
+}

@@ -3,22 +3,24 @@
 Releases run on GitHub Actions from the workflows in `.github/workflows/`. The
 repository stores no AWS credentials or GitHub secrets; AWS access uses OIDC
 roles from the bootstrap stack described below. A production release requires
-line and branch coverage of at least 80% in each of four coverage domains:
-frontend, backend, operations, and the preview worker.
+line and branch coverage of at least 80% in each of five coverage domains:
+frontend, backend, operations, the preview worker, and the multiplayer Worker.
+The museum's multiplayer room runs on Cloudflare Workers; see
+[MULTIPLAYER.md](MULTIPLAYER.md).
 
 ## Workflows
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
 | `pull-request.yml` | Pull request to `main` | Reusable quality gate plus `dependency-review` (fails on severity `low` and above). |
-| `release-production.yml` | Push to `main` | `quality` → `attest` → `backend-plan` → `backend-deploy` (skipped for unchanged backend inputs or an empty change set) → `backend-smoke` → `frontend-deploy` (deploy, then smoke with the release SHA) → `release-storage-cleanup` → `release-record`. |
-| `manual-release.yml` | `workflow_dispatch` | `prepare`, then `backend-plan`, `backend-deploy`, `frontend-deploy`, or `backend-only-smoke` to redeploy `frontend`, `backend`, or `both` from an earlier successful production run. |
+| `release-production.yml` | Push to `main` | `quality` → `attest` → `backend-plan` → `backend-deploy` (skipped for unchanged backend inputs or an empty change set) → `backend-smoke`, and in parallel `multiplayer-deploy` (skipped until `VITE_MULTIPLAYER_URL` is set; no upload when the live Worker already reports this artifact) → `frontend-deploy` (deploy, then smoke with the release SHA) → `release-storage-cleanup` → `release-record`. |
+| `manual-release.yml` | `workflow_dispatch` | `prepare`, then `backend-plan`, `backend-deploy`, `multiplayer-deploy`, `frontend-deploy`, or `backend-only-smoke` to redeploy `frontend`, `backend`, `multiplayer`, `both` (backend and frontend), or `all` (backend, Worker, then frontend) from an earlier successful production run. |
 | `scheduled-security.yml` | Mondays 09:23 UTC and `workflow_dispatch` | `quality`, `release-idle`, then `history-and-public-posture` and `production-drift`. |
 
 `release-production.yml` and `manual-release.yml` share the concurrency group
 `iantruongphotography-production` and never cancel a run in progress.
 
-The reusable `_quality.yml` gate runs six job groups. A final `quality-gate` job fails
+The reusable `_quality.yml` gate runs seven job groups. A final `quality-gate` job fails
 unless all of them succeeded:
 
 - `frontend-unit-build`: ESLint, the RAW-decoder test, Vitest coverage, the
@@ -32,7 +34,13 @@ unless all of them succeeded:
 - `infrastructure`: ops tests with branch coverage,
   `validate_infrastructure.sh --build --tests-already-passed`, the Lambda environment policy, the SAM
   credential-artifact scan, and the SAM artifact budget.
-- `dependency-workflow-security`: `npm audit` and `pip-audit`, CycloneDX SBOMs,
+- `multiplayer`: the Cloudflare Worker and Durable Object Vitest suite with
+  80% coverage thresholds, a `wrangler deploy --dry-run` bundle from the
+  lockfile-pinned Wrangler, `multiplayer_release.py package` (exact
+  `release-multiplayer/` artifact, bundled-input allowlist), its manifest, and
+  the multiplayer artifact budget.
+- `dependency-workflow-security`: `npm audit` and `pip-audit` (including
+  `multiplayer/`), CycloneDX SBOMs,
   `workflow_policy.py`, checksum-pinned `actionlint`, `zizmor`, a separate
   `cfn-lint` pass over `backend/template.yaml` and the `ops/*_template.yaml`
   stacks except `security_budget_template.yaml`, and the full-history credential
@@ -55,10 +63,11 @@ full commit SHA.
 
 ### Artifact budgets and credential scans
 
-Before packaging, CI measures the frontend and SAM build directories against
-`ops/ci/artifact_budgets.json`. The limits cover total uncompressed and gzip
-frontend bytes, entry JavaScript and CSS, the largest chunk, and each Lambda's
-unpacked bytes and file count. SAM artifacts are also checked against the
+Before packaging, CI measures the frontend, SAM, and multiplayer Worker build
+directories against `ops/ci/artifact_budgets.json`. The limits cover total
+uncompressed and gzip frontend bytes, entry JavaScript and CSS, the largest
+chunk, each Lambda's unpacked bytes and file count, and the Worker bundle's
+file count, bytes, and gzip bytes. SAM artifacts are also checked against the
 `SOURCES_<LogicalId>` allowlists in `backend/Makefile`, so a function cannot
 include another function's local modules. Some functions have larger, finite
 overrides (see [Artifact budget maintenance](#artifact-budget-maintenance)).
@@ -88,15 +97,27 @@ weekly `history-and-public-posture` job.
 
 ### How a `main` release deploys
 
-A push to `main` runs the reusable quality gate, which builds the SAM and
-frontend artifacts once. The `attest` job verifies their checksums and creates
-build-provenance and SBOM attestations. Later jobs deploy those same bytes and
-never rebuild from source.
+A push to `main` runs the reusable quality gate, which builds the SAM,
+frontend, and multiplayer Worker artifacts once. The `attest` job verifies their
+checksums and creates build-provenance and SBOM attestations. Later jobs deploy
+those same bytes and never rebuild from source. The Worker is uploaded with
+`wrangler deploy --no-bundle` from the attested bundle.
+
+`multiplayer-deploy` runs after `attest`, in parallel with the backend jobs,
+and `frontend-deploy` waits for it to succeed or be skipped. That way a client
+that needs a new room protocol never ships before its server, and the room
+accepts the current and previous protocol versions for tabs that are still
+open. The job compares the live Worker's `/health` artifact digest with the
+release artifact (credential-free, failing toward a deploy). It assumes the
+multiplayer OIDC role only when an upload is needed, reads the Cloudflare
+token from Secrets Manager into the Wrangler process environment only, and
+always runs the WebSocket smoke. See [MULTIPLAYER.md](MULTIPLAYER.md#deploy-flow).
 
 Before downloading or packaging backend artifacts, `backend_scope.py` reads the
 stable, protected production stack and compares its actual `ReleaseSha` with
 the target commit, using full Git history. Only changes confined to the explicit
-frontend path allowlist skip backend deployment. Unknown paths, release-control
+frontend path allowlist (which includes the separately deployed `multiplayer/`
+Worker) skip backend deployment. Unknown paths, release-control
 changes, missing history, or a non-ancestor deployed revision require the full
 guarded backend release. This comparison includes changes from earlier failed
 releases rather than assuming the preceding push reached production. All
@@ -177,7 +198,11 @@ script must be invalidated manually.
 `manual-release.yml` redeploys only artifacts from a successful `push` run of
 `Release production` on `main`, and only if the selected SHA is still in `main`
 history. The `prepare` job downloads that run's `attested-release` artifact,
-verifies its manifests, and runs `gh attestation verify`. The guard, deploy, and
+verifies its manifests, and runs `gh attestation verify` (including the
+multiplayer manifest when the release has one; `multiplayer` and `all` fail for
+releases that predate it). A `multiplayer`-only redeploy refuses to lower the
+live room's protocol version; use `all` to roll the Worker and frontend back
+together. The guard, deploy, and
 smoke scripts come from the current control SHA; the selected SHA is never run
 as CI code.
 
@@ -229,17 +254,23 @@ scope:
 | `VITE_COGNITO_USER_POOL_ID` | Public Cognito user pool ID. |
 | `VITE_COGNITO_CLIENT_ID` | Public Cognito app client ID. |
 | `VITE_TURNSTILE_SITE_KEY` | Public Turnstile site key, not the Turnstile secret. |
+| `VITE_MULTIPLAYER_URL` | Optional public `wss://<host>/room` URL of the museum room. Empty keeps multiplayer out of the build and skips `multiplayer-deploy`. Set it last ([owner setup](MULTIPLAYER.md#owner-setup)). |
+| `AWS_MULTIPLAYER_ROLE_ARN` | OIDC role that can read only the Cloudflare deploy token secret. |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID (32 hex characters; not a credential). |
 
 None of these is a credential. Do not put AWS access keys, Cognito tokens,
-Turnstile secrets, provider secrets, CloudFormation parameter values, or
-application data in GitHub.
+Turnstile secrets, provider secrets, the Cloudflare API token, CloudFormation
+parameter values, or application data in GitHub. Cloudflare has no GitHub OIDC
+trust, so its scoped token lives in Secrets Manager as
+`ian-photography/multiplayer/cloudflare-api-token` and only the multiplayer
+OIDC role can read it.
 
 Catalog, album, photo, and video counts are not deployment gates, and no
 workflow reads a count variable. The credential-free smoke checks the live
 catalog instead: it must be nonempty, fully paginated, consistent, and serve
 public media through the CDN.
 
-The four role ARN variables point at four separate roles. The fifth GitHub role,
+The five role ARN variables point at five separate roles. The sixth GitHub role,
 `ian-website-release-storage-cleanup`, has a fixed name, and its ARN is built
 from `AWS_ACCOUNT_ID`.
 
@@ -311,6 +342,7 @@ The roles are:
 | `ian-photography-github-production-execute` | Describe and execute `gha-*` change sets on the application stack. Creating change sets and direct stack updates are denied. |
 | `ian-photography-github-production-frontend` | Upload to and read the frontend bucket, and get and invalidate the frontend distribution. Object and bucket deletion, bucket ACL, policy, and public-access changes, and distribution updates are denied. |
 | `ian-photography-github-production-audit` | Drift detection on the audited stacks, home-Region GuardDuty and Security Hub reads, and frontend distribution and bucket configuration reads. All CloudFormation mutations are denied. |
+| `ian-photography-github-production-multiplayer` | `secretsmanager:GetSecretValue` on exactly `ian-photography/multiplayer/cloudflare-api-token-??????` at stage `AWSCURRENT`. Reading any other secret and every secret mutation are denied. It has no other AWS permission; the secret uses the AWS-managed `aws/secretsmanager` key, so no `kms:Decrypt` grant is needed. |
 | `ian-website-release-storage-cleanup` | Read the application and bootstrap stacks, and list and delete object versions under `releases/`. |
 | `ian-photography-cloudformation-execution` | Assumed by CloudFormation for application stack changes. |
 
@@ -493,9 +525,9 @@ ARN. The live stack uses `use-existing`.
 
 These resources use `DeletionPolicy: RetainExceptOnCreate` with
 `UpdateReplacePolicy: Retain`: the provider, the KMS key and alias, the
-versioned artifact bucket and its policy, the five GitHub roles (plan, execute,
-frontend, audit, and release-storage cleanup), the CloudFormation execution
-role, and its four managed policies. Established and replaced resources stay
+versioned artifact bucket and its policy, the six GitHub roles (plan, execute,
+frontend, audit, multiplayer, and release-storage cleanup), the
+CloudFormation execution role, and its four managed policies. Established and replaced resources stay
 recoverable, and CloudFormation can still clean up resources it created during a
 failed first create. If a bootstrap create fails, confirm the stack reaches
 `ROLLBACK_COMPLETE` without leaving new named roles, providers, buckets, aliases,
@@ -525,6 +557,13 @@ Copy the stack outputs into the matching GitHub variables:
 | `ExecuteRoleArn` | `AWS_EXECUTE_ROLE_ARN` |
 | `FrontendRoleArn` | `AWS_FRONTEND_ROLE_ARN` |
 | `AuditRoleArn` | `AWS_AUDIT_ROLE_ARN` |
+| `MultiplayerRoleArn` | `AWS_MULTIPLAYER_ROLE_ARN` |
+
+Add `--check-multiplayer-secret` to the preflight to confirm the Cloudflare
+token secret exists with the expected name, the AWS-managed key, and a current
+version. It reads metadata with `DescribeSecret` only, never the value. The
+template pins the secret name as the single-value `MultiplayerTokenSecretName`
+parameter.
 
 Set the remaining repository variables from the current account, Region,
 application stack, frontend bucket, and frontend distribution. Do not commit
@@ -615,11 +654,11 @@ or security boundaries deploy on push, so review them before pushing.
 
 Keep automatic production deployment enabled only while all of these hold:
 
-1. Frontend, backend, ops, and the separately packaged Node preview worker each
-   pass their 80% line and branch coverage gates.
+1. Frontend, backend, ops, the separately packaged Node preview worker, and the
+   multiplayer Worker each pass their 80% line and branch coverage gates.
 2. A production drift audit reports `IN_SYNC`, and any direct changes have been
    brought back under infrastructure code.
-3. IAM Access Analyzer validates all five OIDC role policies and the execution
+3. IAM Access Analyzer validates all six OIDC role policies and the execution
    role's managed policies.
 4. A plan-only test shows that each role can do only what it is meant to.
 5. Frontend and backend rollback artifacts are kept, and a recovery drill has
@@ -669,6 +708,11 @@ npm run test:raw-decoder
 npm run test:coverage
 npm ci --prefix backend/preview_worker
 npm run test:coverage --prefix backend/preview_worker
+npm ci --prefix multiplayer
+npm run test:coverage --prefix multiplayer
+npm run build --prefix multiplayer
+python3 ops/ci/multiplayer_release.py package --output release-multiplayer
+python3 ops/ci/artifact_budget.py --output evidence/multiplayer-artifact-budget.json multiplayer --root release-multiplayer/bundle
 npm run test:browser
 npm run test:browser:visitors
 python3 -m venv .venv-ci
@@ -733,9 +777,33 @@ resource's definition has not changed.
 
 ## Artifact budget maintenance
 
-The frontend ceilings are 12.67 MB uncompressed and 9.47 MB gzipped. The totals
+The frontend ceilings are 13.4 MB uncompressed and 9.65 MB gzipped. The totals
 include a 220 KB increase for TruongPaper and TruongStream, whose optimized
-screenshots and icons add about 192 KB. Gallery screenshots load lazily.
+screenshots and icons add about 192 KB. Gallery screenshots load lazily. The
+3D gallery's avatar animation, multiplayer client, emote audio and texture
+work add about 0.54 MB uncompressed and 30 KB gzipped (the build measured
+13.21 MB and 9.50 MB), plus a little headroom. All of it loads only inside the
+3D gallery.
+
+The 3D gallery's avatar models (`assets/museum/avatars/`, about 12.9 MB) are
+budgeted separately under `frontend.separateAssets` and excluded from those
+totals: no page loads them until a visitor walks into a shared gallery room
+with other people, and then only the avatars in view. That folder is held to
+its own file count, total size (15,000,000 bytes) and largest-file (2,100,000
+bytes; the largest model is about 1.77 MB) limits. The models' geometry,
+morph targets and animation are meshopt-compressed, which took the folder
+from 18.8 MB; their WebP textures, about 10.5 MB, are most of what remains.
+To recompress a re-exported model, keep the uncompressed export and run:
+
+    npx -y @gltf-transform/cli@4.5.1 meshopt <export>.glb public/assets/museum/avatars/<id>.glb --quantization-volume scene
+
+One quantization volume for the whole model keeps a single skin; per-mesh
+volumes clone it once per mesh. Then bump the `?v=` key in
+`src/components/museum/MuseumVisitorAvatar.jsx`.
+
+The entry JavaScript limit is 367,000 bytes. The react-router 8.5.3 security
+patch (GHSA-2rq8-3rm6-2w8f, GHSA-qhgm-jj2j-75wj) grew the entry bundle to
+about 365,600 bytes, just past the previous 365,000.
 
 `ops/ci/artifact_budgets.json` holds the size limits. Raise a limit only in the
 same commit that explains the dependency or bundle growth behind it. Do not

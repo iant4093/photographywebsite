@@ -9,15 +9,9 @@ import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
 import { InstancedPlants, InstancedRoomBenches } from './MuseumDressing'
 import MuseumChandeliers from './MuseumChandeliers'
 import { ArchitectureBatch } from './MuseumAtmosphere'
+import { MuseumAlbumWingMoldings } from './MuseumMoldings'
 
 const hallView = '/assets/museum/gallery-return.webp'
-
-function Block({ position, size, color, lit = false }) {
-    return <mesh position={position} scale={size}>
-        <boxGeometry />
-        {lit ? <meshBasicMaterial color={color} /> : <meshStandardMaterial color={color} roughness={0.8} />}
-    </mesh>
-}
 
 function usePrintTexture(image, maxEdge, detail, loadImage, uploadTexture, requestFrames, priority = false) {
     const { gl } = useThree()
@@ -122,11 +116,11 @@ function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, req
     const aspect = portal ? RETURN_PRINT_ASPECT : (image?.width / image?.height) || base?.aspect || 1.5
     const width = albumPrintWidth(aspect)
     const height = width / aspect
+    // Shared per print size (cached in museumAlbumFrame); never disposed here.
     const geometry = useMemo(() => albumFrameGeometry(width, height), [width, height])
-    useEffect(() => () => geometry.dispose(), [geometry])
     const plaque = portal ? 'Return to gallery' : albumPhotoPlaque(image)
     return <group position={position} rotation={[0, rotationY, 0]}>
-        <mesh geometry={geometry}><meshStandardMaterial vertexColors roughness={0.67} /></mesh>
+        <mesh geometry={geometry}><meshStandardMaterial vertexColors roughness={0.5} metalness={0.35} /></mesh>
         {inspectionWidth && base?.texture
             ? <InspectedPrint image={image} inspectionWidth={inspectionWidth} base={base}
                 loadImage={loadImage} uploadTexture={uploadTexture} requestFrames={requestFrames} width={width} height={height} />
@@ -180,37 +174,35 @@ function archOutline(radius) {
     return points
 }
 
+// Every arch has the same surround, so triangulate it once for all albums.
+const ARCH_SURROUND_GEOMETRY = new THREE.ExtrudeGeometry(
+    new THREE.Shape([...archOutline(ALBUM_DOOR_HALF_WIDTH + 0.17), ...archOutline(ALBUM_DOOR_HALF_WIDTH).reverse()]),
+    { depth: ALBUM_ARCH_DEPTH, bevelEnabled: false },
+)
+
 function ArchWall({ width, height, z, materials, Wallpaper }) {
-    const [wall, surround] = useMemo(() => {
-        const outer = archOutline(ALBUM_DOOR_HALF_WIDTH + 0.17)
+    const wall = useMemo(() => {
         const half = width / 2
-        return [
-            new THREE.Shape([new THREE.Vector2(-half, 0), ...outer, new THREE.Vector2(half, 0),
-                new THREE.Vector2(half, height), new THREE.Vector2(-half, height)]),
-            new THREE.Shape([...outer, ...archOutline(ALBUM_DOOR_HALF_WIDTH).reverse()]),
-        ]
+        return new THREE.Shape([new THREE.Vector2(-half, 0), ...archOutline(ALBUM_DOOR_HALF_WIDTH + 0.17),
+            new THREE.Vector2(half, 0), new THREE.Vector2(half, height), new THREE.Vector2(-half, height)])
     }, [width, height])
     return <group position={[0, 0, z]}>
         <mesh position={[0, 0, -0.12]}>
             <extrudeGeometry args={[wall, { depth: 0.24, bevelEnabled: false }]} />
             <Wallpaper materials={materials} width={width} height={height} shapeUv />
         </mesh>
-        <mesh position={[0, 0, -ALBUM_ARCH_DEPTH / 2]}>
-            <extrudeGeometry args={[surround, { depth: ALBUM_ARCH_DEPTH, bevelEnabled: false }]} />
+        <mesh position={[0, 0, -ALBUM_ARCH_DEPTH / 2]} geometry={ARCH_SURROUND_GEOMETRY}>
             <meshStandardMaterial color="#877863" roughness={0.86} />
         </mesh>
     </group>
 }
 
-function EndWall({ width, height, z, rotationY, materials, Wallpaper, trim }) {
+function EndWall({ width, height, z, rotationY, materials, Wallpaper }) {
     return <group position={[0, 0, z]} rotation={[0, rotationY, 0]}>
         <mesh position={[0, height / 2, 0]}>
             <planeGeometry args={[width, height]} />
             <Wallpaper materials={materials} width={width} height={height} />
         </mesh>
-        <Block position={[0, 0.14, 0.0375]} size={[width - 0.15, 0.28, 0.075]} color="#453b32" />
-        <Block position={[0, 0.30, 0.045]} size={[width - 0.18, 0.04, 0.09]} color="#776751" />
-        <Block position={[0, height - 0.08, 0.045]} size={[width - 0.18, 0.16, 0.09]} color={trim} />
     </group>
 }
 
@@ -220,42 +212,47 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
     const h = wing.height
     const previous = wing.bays[index - 1]
     const last = index === wing.bays.length - 1
-    // Rails terminate at the finished wall faces on either side of the arch.
-    const railFront = bay.front - (previous ? 0.12 : 0)
-    const railBack = bay.back + (last ? 0 : 0.12)
-    const railLength = railFront - railBack
-    const railZ = (railFront + railBack) / 2
-    const trimAndCeiling = useMemo(() => [
+    // Skirting, wainscot, crown and arch joinery are wing-level moulding
+    // batches (MuseumAlbumWingMoldings): one draw each for every built bay.
+    const ceiling = useMemo(() => [
         { position: [0, h + 0.1, z], size: [w, 0.2, d], color: '#6d6458' },
-        ...[-1, 1].flatMap(side => [
-            { position: [side * w / 2, 0.14, railZ], size: [0.15, 0.28, railLength], color: '#453b32' },
-            { position: [side * w / 2, 0.30, railZ], size: [0.18, 0.04, railLength], color: '#776751' },
-            { position: [side * w / 2, h - 0.08, railZ], size: [0.18, 0.16, railLength], color: wing.palette[1] },
-        ]),
-    ], [h, z, w, d, railZ, railLength, wing.palette])
+    ], [h, z, w, d])
     return <group>
         <mesh position={[0, 0, z]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[w, d]} />
             <Floor materials={materials} color="#96816e" width={w} depth={d} centerX={0} centerZ={z} />
         </mesh>
-        <ArchitectureBatch items={trimAndCeiling} roughness={0.8} />
+        <ArchitectureBatch items={ceiling} roughness={0.8} />
         {[-1, 1].map(side => <SalonWall key={side} bay={bay} side={side} wing={wing} materials={materials} Wallpaper={Wallpaper} />)}
         {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} />
-            : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} trim={wing.palette[1]} />}
-        {last && <EndWall width={w} height={h} z={bay.back} rotationY={0} Wallpaper={Wallpaper} materials={materials} trim={wing.palette[1]} />}
+            : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} />}
+        {last && <EndWall width={w} height={h} z={bay.back} rotationY={0} Wallpaper={Wallpaper} materials={materials} />}
         {hang && bay.prints.map(print => <FramedPrint key={print.index} {...print} {...printProps} arrivalPrint={index === 1}
             inspectionWidth={focus === print.index ? inspectionWidth : 0} />)}
     </group>
 })
 
+// Bays built per frame after the first commit. A long album otherwise built
+// every visible bay's walls, arches and floor in one commit, which landed in
+// the middle of the portal flight (or a walk past its painting).
+const BAYS_PER_FRAME = 2
+
 export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspectionWidth, ...props }) {
     const { camera } = useThree()
     const [activeBay, setActiveBay] = useState(0)
+    const [built, setBuilt] = useState(BAYS_PER_FRAME + 1)
     const [focus, setFocus] = useState(null)
     const probe = useRef({ time: -1, candidate: null, since: 0 })
     const direction = useMemo(() => new THREE.Vector3(), [])
     const offset = useMemo(() => new THREE.Vector3(), [])
+    const bay = wing.bays[Math.min(activeBay, wing.bays.length - 1)]
+    const first = albumBayAt(wing.bays, bay.front + camera.far)
+    const last = albumBayAt(wing.bays, bay.back - camera.far)
     useFrame(({ clock }) => {
+        if (built <= last) {
+            setBuilt(count => count + BAYS_PER_FRAME)
+            props.requestFrames(2)
+        }
         if (!visible) {
             // A previous visit may have ended at the far portal. Hang the
             // arrival bay again while the next departure morph is still running.
@@ -291,18 +288,17 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
             if (focus !== candidate) setFocus(candidate)
         } else if (!retain && focus !== null) setFocus(null)
     })
-    const bay = wing.bays[Math.min(activeBay, wing.bays.length - 1)]
-    const first = albumBayAt(wing.bays, bay.front + camera.far)
-    const last = albumBayAt(wing.bays, bay.back - camera.far)
     const rooms = useMemo(() => wing.bays.slice(first, last + 1), [wing, first, last])
     const plants = useMemo(() => rooms.flatMap(room => room.plants), [rooms])
+    const builtRooms = useMemo(() => rooms.filter((_, i) => first + i < built), [rooms, first, built])
     const fixtures = useMemo(() => rooms.map(room => [0, (room.front + room.back) / 2]), [rooms])
     return <group>
         <hemisphereLight args={['#c6b198', '#564438', 0.44]} />
         <MuseumChandeliers positions={fixtures} ceilingY={wing.height} materials={props.materials} />
         <InstancedRoomBenches rooms={rooms} materials={props.materials} />
         <InstancedPlants plants={plants} materials={props.materials} />
-        {rooms.map((bay, i) => <Salon key={first + i} index={first + i}
+        <MuseumAlbumWingMoldings wing={wing} bays={builtRooms} />
+        {rooms.map((bay, i) => first + i < built && <Salon key={first + i} index={first + i}
             bay={bay} wing={wing} focus={first + i === activeBay ? focus : null} inspectionWidth={inspectionWidth}
             hang={Math.abs(first + i - activeBay) <= 2} {...props} />)}
         {wing.portals.map((portal, i) => (i === 0 ? first === 0 : last === wing.bays.length - 1)

@@ -51,6 +51,11 @@ Parameters:
     Type: String
     Default: EIOCCNR8XGQ1B
     AllowedValues: [EIOCCNR8XGQ1B]
+  MultiplayerTokenSecretName:
+    Type: String
+    Default: ian-photography/multiplayer/cloudflare-api-token
+    AllowedValues: [ian-photography/multiplayer/cloudflare-api-token]
+    Description: Exact Secrets Manager name holding the scoped Cloudflare Workers deploy token.
   ReleaseArtifactNoncurrentRetentionDays:
     Type: Number
     Default: 30
@@ -468,6 +473,67 @@ Resources:
           Value: IanTruongPhotography
         - Key: CiBoundary
           Value: Frontend
+
+  MultiplayerDeployRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: ian-photography-github-production-multiplayer
+      Description: Reads only the Cloudflare Workers deploy token for the museum multiplayer Worker.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateGitHubOidcProvider
+                - !Ref GitHubOidcProvider
+                - !Ref ExistingGitHubOidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub 'repo:iant4093/photographywebsite:ref:refs/heads/${DefaultBranch}'
+      Policies:
+        - PolicyName: ReadExactCloudflareDeployToken
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # The owner creates the secret with the AWS-managed
+              # aws/secretsmanager key (no customer-managed key charge), whose
+              # key policy lets Secrets Manager decrypt for this caller, so no
+              # kms:Decrypt grant is needed. The six-character suffix is the
+              # random part Secrets Manager appends to every secret ARN.
+              - Sid: ReadCurrentCloudflareTokenOnly
+                Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub 'arn:${AWS::Partition}:secretsmanager:us-west-2:${AWS::AccountId}:secret:${MultiplayerTokenSecretName}-??????'
+                Condition:
+                  StringEquals:
+                    secretsmanager:VersionStage: AWSCURRENT
+              - Sid: DenySecretMutationAndOtherSecrets
+                Effect: Deny
+                Action:
+                  - secretsmanager:CreateSecret
+                  - secretsmanager:DeleteSecret
+                  - secretsmanager:PutResourcePolicy
+                  - secretsmanager:PutSecretValue
+                  - secretsmanager:RestoreSecret
+                  - secretsmanager:RotateSecret
+                  - secretsmanager:UpdateSecret
+                  - secretsmanager:UpdateSecretVersionStage
+                Resource: '*'
+              - Sid: DenyEveryOtherSecretRead
+                Effect: Deny
+                Action: secretsmanager:GetSecretValue
+                NotResource: !Sub 'arn:${AWS::Partition}:secretsmanager:us-west-2:${AWS::AccountId}:secret:${MultiplayerTokenSecretName}-??????'
+      Tags:
+        - Key: Application
+          Value: IanTruongPhotography
+        - Key: CiBoundary
+          Value: Multiplayer
 
   AuditRole:
     Type: AWS::IAM::Role
@@ -1348,6 +1414,9 @@ Outputs:
     Value: !GetAtt FrontendRole.Arn
   AuditRoleArn:
     Value: !GetAtt AuditRole.Arn
+  MultiplayerRoleArn:
+    Description: OIDC role that reads only the Cloudflare deploy token for the multiplayer Worker.
+    Value: !GetAtt MultiplayerDeployRole.Arn
   CloudFormationExecutionRoleArn:
     Value: !GetAtt CloudFormationExecutionRole.Arn
   RequiredGitHubRepository:

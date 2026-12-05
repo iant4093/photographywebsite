@@ -73,3 +73,90 @@ export function museumPlantFoliageRadius(renderScale = 1, renderVariant = 0) {
         .flatMap(leaf => museumPlantLeafVertices(leaf).map(([x, , z]) => Math.hypot(x, z))))
     return radius * renderScale
 }
+
+// Rendered blade: the same outline as MUSEUM_PLANT_LEAF_MESH, re-tessellated
+// into 9 rows x 5 columns. Every vertex is a convex combination of the
+// envelope vertices, so layout clearance computed from the envelope still
+// bounds the rendered leaf exactly. The extra vertices carry the midrib,
+// lateral veins and darker margins as vertex colour.
+export const MUSEUM_PLANT_LEAF_DETAIL = (() => {
+    const p = MUSEUM_PLANT_LEAF_MESH.positions
+    const point = index => [p[index * 3], p[index * 3 + 1], p[index * 3 + 2]]
+    const rows = [
+        [point(0), point(0), point(0)],
+        [point(1), point(2), point(3)],
+        [point(4), point(5), point(6)],
+        [point(7), point(8), point(9)],
+        [point(10), point(10), point(10)],
+    ]
+    const mix = (a, b, t) => a.map((value, axis) => value + (b[axis] - value) * t)
+    const fractions = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4]
+    const columns = [-1, -0.5, 0, 0.5, 1]
+    const positions = []
+    const colors = []
+    for (const f of fractions) {
+        const low = Math.min(3, Math.floor(f))
+        const t = f - low
+        const row = [0, 1, 2].map(column => mix(rows[low][column], rows[low + 1][column], t))
+        for (const s of columns) {
+            const vertex = s < 0 ? mix(row[1], row[0], -s) : mix(row[1], row[2], s)
+            positions.push(...vertex)
+            const along = f / 4
+            const margin = Math.abs(s)
+            const phase = (((along * 7 - margin * 1.6) % 1) + 1) % 1
+            const vein = Math.max(0, 1 - Math.abs(phase - 0.5) * 6) * (1 - margin) * 0.08
+            const shade = 0.72 + (1 - margin) * 0.2 + vein - Math.max(0, along - 0.8) * 0.18 + (s === 0 ? 0.08 : 0)
+            colors.push(shade * 0.93, shade, shade * 0.86)
+        }
+    }
+    const indices = []
+    const width = columns.length
+    for (let r = 0; r < fractions.length - 1; r += 1) {
+        for (let c = 0; c < width - 1; c += 1) {
+            const a = r * width + c
+            const b = a + width
+            indices.push(a, a + 1, b + 1, a, b + 1, b)
+        }
+    }
+    return Object.freeze({ positions, colors, indices })
+})()
+
+// Young, rolled leaves rising from the crown between the outer petioles.
+export const MUSEUM_PLANT_INNER_LEAF_COUNT = 4
+
+export function museumPlantInnerLeaves(variant = 0) {
+    return Array.from({ length: MUSEUM_PLANT_INNER_LEAF_COUNT }, (_, index) => {
+        // The widest gaps between the alternately skewed petioles.
+        const angle = index * Math.PI / 2 + Math.PI / 8
+        const radius = 0.02
+        return {
+            angle,
+            lift: 1.2 + (index % 2) * 0.08,
+            length: [0.36, 0.31, 0.38, 0.33][index] * (variant === 1 ? 0.9 : 1),
+            width: 0.19,
+            position: [Math.sin(angle) * radius, MUSEUM_PLANT_FORM.soilY + 0.02, Math.cos(angle) * radius],
+        }
+    })
+}
+
+export function museumPlantDetailVertices(leaf) {
+    const vertices = []
+    const cosLift = Math.cos(leaf.lift)
+    const sinLift = Math.sin(leaf.lift)
+    const cosAngle = Math.cos(leaf.angle)
+    const sinAngle = Math.sin(leaf.angle)
+    const source = MUSEUM_PLANT_LEAF_DETAIL.positions
+    for (let index = 0; index < source.length; index += 3) {
+        const x = source[index] * leaf.width
+        const y = source[index + 1] * leaf.length
+        const z = source[index + 2] * leaf.length
+        const liftedY = y * cosLift + z * sinLift
+        const liftedZ = z * cosLift - y * sinLift
+        vertices.push([
+            leaf.position[0] + x * cosAngle + liftedZ * sinAngle,
+            leaf.position[1] + liftedY,
+            leaf.position[2] - x * sinAngle + liftedZ * cosAngle,
+        ])
+    }
+    return vertices
+}

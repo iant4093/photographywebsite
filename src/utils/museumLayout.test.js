@@ -6,7 +6,9 @@ import {
     initialMuseumRoomIds,
     MUSEUM_DIMENSIONS,
     MUSEUM_ARTWORK_SURFACES,
+    MUSEUM_PORTAL_CURTAIN,
     museumArtworkLightIndex,
+    museumCurtainBunchInner,
     museumCeilingLightPose,
     museumEndWallPlacardPose,
     museumFloorSurface,
@@ -182,7 +184,7 @@ describe('museum layout', () => {
             expect(layout.obstacles).toContain(display)
             expect(isMuseumPositionWalkable(layout, display.position[0], display.position[2])).toBe(false)
         }
-        for (let z = 3; z > layout.hallBackZ + 0.5; z -= 0.2) {
+        for (let z = 3; z > layout.hallBackZ + MUSEUM_DIMENSIONS.hallBackDepth + 0.35; z -= 0.2) {
             expect(isMuseumPositionWalkable(layout, 0, z)).toBe(true)
         }
         for (const room of layout.rooms) {
@@ -228,8 +230,66 @@ describe('museum layout', () => {
         ]))
         const finalBayZ = MUSEUM_DIMENSIONS.firstBayZ - MUSEUM_DIMENSIONS.baySpacing
 
-        expect(isMuseumPositionWalkable(layout, 4.219, finalBayZ)).toBe(true)
-        expect(isMuseumPositionWalkable(layout, 4.239, finalBayZ)).toBe(false)
+        // The slab's face (x 4.579) lies beyond the hall's walk line.
+        expect(isMuseumPositionWalkable(layout, 4.14, finalBayZ)).toBe(true)
+        expect(isMuseumPositionWalkable(layout, 4.16, finalBayZ)).toBe(false)
+        expect(4.579 - 0.35).toBeGreaterThan(MUSEUM_DIMENSIONS.hallWalkHalfWidth - 0.35)
+    })
+
+    it('stops a visitor\'s body at rendered wall surfaces rather than wall centre lines', () => {
+        const layout = buildMuseumLayout(buildMuseumCatalog([album('left-a', 'Hikes'), album('right-a', 'Astro')]))
+        const reach = 0.35
+        const z = 9
+        // Hall pilaster plinths stand 0.12 m proud of the 4.622 m wall face.
+        expect(isMuseumPositionWalkable(layout, 4.622 - 0.12 - reach - 0.003, z)).toBe(true)
+        expect(isMuseumPositionWalkable(layout, 4.622 - 0.12 - reach + 0.003, z)).toBe(false)
+        // The entrance wall's inset panels and skirting reach z 13.74.
+        expect(isMuseumPositionWalkable(layout, 0, 13.74 - reach - 0.003)).toBe(true)
+        expect(isMuseumPositionWalkable(layout, 0, 13.74 - reach + 0.003)).toBe(false)
+        // The terminal wall face (+0.12 m) carries skirting out to +0.2 m.
+        expect(isMuseumPositionWalkable(layout, 0, layout.hallBackZ + 0.2 + reach + 0.003)).toBe(true)
+        expect(isMuseumPositionWalkable(layout, 0, layout.hallBackZ + 0.2 + reach - 0.003)).toBe(false)
+        for (const room of layout.rooms) {
+            const at = depth => room.innerX + room.side * depth
+            const offAxis = room.centerZ + 3.2
+            // Beside the doorway: the hall wall's gallery face (0.16 m) and its
+            // skirting and doorcase plinth blocks (0.104 m deep).
+            expect(isMuseumPositionWalkable(layout, at(0.265 + reach + 0.003), offAxis)).toBe(true)
+            expect(isMuseumPositionWalkable(layout, at(0.265 + reach - 0.003), offAxis)).toBe(false)
+            // The end wall's corner pilasters and title placard project 0.23 m
+            // (sampled between the console and the corner plant).
+            expect(isMuseumPositionWalkable(layout, room.outerX - room.side * (0.23 + reach + 0.003), room.centerZ + 2)).toBe(true)
+            expect(isMuseumPositionWalkable(layout, room.outerX - room.side * (0.23 + reach - 0.003), room.centerZ + 2)).toBe(false)
+        }
+    })
+
+    it('keeps gathering curtains and a closed gate out of the walk collider', () => {
+        const layout = buildMuseumLayout(buildMuseumCatalog([album('left-a', 'Hikes'), album('right-a', 'Astro')]))
+        const curtain = MUSEUM_PORTAL_CURTAIN
+        const inner = museumCurtainBunchInner()
+        // Gathering past the passable point only moves the bunch outward.
+        expect(museumCurtainBunchInner(1)).toBeGreaterThan(inner)
+        for (const room of layout.rooms) {
+            for (let depth = curtain.depth - curtain.front; depth <= curtain.depth + curtain.back; depth += 0.02) {
+                for (let offset = inner; offset <= MUSEUM_DIMENSIONS.doorwayWidth / 2; offset += 0.02) {
+                    for (const direction of [-1, 1]) {
+                        // Nothing within 0.35 m of the bunch, on any side.
+                        for (const [dx, dz] of [[-0.348, 0], [0.348, 0], [0, -0.348 * direction]]) {
+                            const x = room.innerX + room.side * (depth + dx)
+                            expect(isMuseumPositionWalkable(layout, x, room.centerZ + direction * offset + dz)).toBe(false)
+                        }
+                    }
+                }
+            }
+            // A closed gate stops the body before the curtain's rods and hem.
+            const stopped = moveMuseumPosition(layout, { x: room.innerX - room.side * 1.2, z: room.centerZ },
+                { x: room.side * 2, z: 0 }, 0.35, new Set())
+            expect((stopped.x - room.innerX) * room.side + 0.35).toBeLessThanOrEqual(curtain.depth - curtain.front + 1e-9)
+            // An open one still lets a wheelchair through between the bunches.
+            let chair = { x: room.innerX - room.side * 2.5, z: room.centerZ }
+            for (let step = 0; step < 20; step += 1) chair = moveMuseumPosition({ ...layout, roundObstacleCorners: true }, chair, { x: room.side * 0.25, z: 0 }, 0.9, new Set([room.id]))
+            expect((chair.x - room.innerX) * room.side).toBeGreaterThan(2)
+        }
     })
 
     it('lets the movement controller cross every doorway in both directions', () => {
@@ -489,7 +549,7 @@ describe('museum layout', () => {
         for (let circuit = 0; circuit < 5; circuit += 1) {
             for (const room of layout.rooms) {
                 const start = {
-                    x: room.innerX - (room.side * 0.2),
+                    x: room.innerX - (room.side * 0.4),
                     z: room.centerZ,
                 }
                 const closed = moveMuseumPosition(

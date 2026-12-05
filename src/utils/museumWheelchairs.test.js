@@ -1,7 +1,7 @@
 import { buildMuseumAlbumWing, isAlbumPositionWalkable, moveInAlbumWing } from './museumAlbumWing'
 import { describe, expect, it } from 'vitest'
 import { buildMuseumCatalog, buildMuseumLayout, isMuseumPositionWalkable, moveMuseumPosition } from './museumLayout'
-import { createMuseumWheelchairs, focusedMuseumWheelchair, MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairExitPosition, museumWheelchairPathClear } from './museumWheelchairs'
+import { createMuseumWheelchairs, focusedMuseumWheelchair, MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairExitPosition, museumWheelchairPathClear, museumWheelTurnOffset, stepMuseumWheelchairDrive } from './museumWheelchairs'
 
 function gallery() {
     return buildMuseumLayout(buildMuseumCatalog([
@@ -10,6 +10,36 @@ function gallery() {
 }
 
 describe('museum wheelchairs', () => {
+    it('follows a new riding heading immediately and steers without moving at rest', () => {
+        const pivot = stepMuseumWheelchairDrive(0, Math.PI / 2, 0, 0, false, 0.05)
+        expect(pivot.turn).toBeCloseTo(Math.PI / 2)
+        expect(Math.hypot(pivot.x, pivot.z)).toBe(0)
+        expect(museumWheelTurnOffset(pivot.turn)).toBeGreaterThan(0)
+        const drive = stepMuseumWheelchairDrive(0, Math.PI / 2, 0, 1, false, 0.05)
+        expect(drive.x).toBeLessThan(0)
+        expect(drive.z).toBeCloseTo(0)
+        expect(drive.speed).toBeLessThan(MUSEUM_WHEELCHAIR.speed)
+        const reverse = stepMuseumWheelchairDrive(0, 0, 0, -1, true, 0.05)
+        expect(reverse.z).toBeGreaterThan(0)
+        expect(Math.abs(reverse.speed)).toBeLessThan(Math.abs(drive.speed))
+        const wrapped = stepMuseumWheelchairDrive(Math.PI - 0.04, -Math.PI + 0.04, 0, 0, false, 0.05)
+        expect(wrapped.turn).toBeCloseTo(0.08)
+    })
+
+    it('reaches a faster cruise and boost but switches to reverse quickly', () => {
+        let cruise = 0
+        let boost = 0
+        for (let frame = 0; frame < 60; frame += 1) {
+            cruise = stepMuseumWheelchairDrive(0, 0, cruise, 1, false, 1 / 60).speed
+            boost = stepMuseumWheelchairDrive(0, 0, boost, 1, true, 1 / 60).speed
+        }
+        expect(cruise).toBeGreaterThan(9)
+        expect(boost).toBeGreaterThan(15)
+        const braking = stepMuseumWheelchairDrive(0, 0, boost, -1, false, 0.05)
+        const backing = stepMuseumWheelchairDrive(0, 0, braking.speed, -1, false, 0.05)
+        expect(backing.z).toBeGreaterThan(0)
+    })
+
     it('parks the two center chairs behind reception with clearance for their full collision footprint', () => {
         const layout = gallery()
         const chairs = createMuseumWheelchairs(layout)
@@ -37,6 +67,10 @@ describe('museum wheelchairs', () => {
             expect(isAlbumPositionWalkable(free, x, z, MUSEUM_WHEELCHAIR.radius)).toBe(true)
             expect(isAlbumPositionWalkable(museumWheelchairCollisionLayout(wing, chairs), x, z)).toBe(false)
             expect(museumWheelchairExitPosition(wing, chairs, chair)).not.toBeNull()
+            // The controller always passes its (gate) set, also in a wing.
+            const passable = new Set()
+            expect(museumWheelchairPathClear(wing, chairs, chair, { x, z: z + (chair === chairs[0] ? 1.4 : -1.4) }, { x, z }, passable)).toBe(true)
+            expect(museumWheelchairExitPosition(wing, chairs, chair, passable)).not.toBeNull()
             const travel = chair === chairs[0] ? -8 : 8
             expect(Math.abs(moveInAlbumWing(free, { x, z }, { x: 0, z: travel }, 0.9).z - z)).toBeLessThan(1.5)
         }

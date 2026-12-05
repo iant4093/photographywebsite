@@ -107,6 +107,46 @@ export function museumRoomCofferPanels(room) {
     return { surround, inset }
 }
 
+export const MUSEUM_SKYLIGHT_SHAFT = Object.freeze({
+    // The beam starts just under the glazing bars, inside the reveal, so its
+    // top face is hidden by the opening rather than z-fighting with the glass.
+    topY: MUSEUM_SKYLIGHT.frameBottomY + 0.02,
+    // Keep the beam volume off the hung frames (offset 0.26 plus frame depth)
+    // and above the furniture. It fades out well before either limit.
+    wallClearance: 0.75,
+    minimumBottomY: 0.35,
+})
+
+// The visible beam is the skylight opening swept along the same evening ray
+// that bakes its floor and wall pool. Its volume is clipped by height rather
+// than by the walls, so the drawn box never crosses a wall or the floor and
+// depth testing cannot reveal a hard intersection line.
+export function museumRoomSkylightShafts(room) {
+    const wallZ = room.width / 2 - MUSEUM_SKYLIGHT_SHAFT.wallClearance
+    return museumRoomSkylights(room).map((skylight) => {
+        const [halfWidth, halfDepth] = skylight.size.map(value => value / 2)
+        const [slopeX, slopeZ] = skylight.slope
+        const offsetZ = Math.abs(skylight.position[2] - room.centerZ)
+        const reach = Math.abs(slopeZ) > 0.0001
+            ? (wallZ - offsetZ - halfDepth) / Math.abs(slopeZ)
+            : Number.POSITIVE_INFINITY
+        const bottomY = Math.min(
+            MUSEUM_SKYLIGHT_SHAFT.topY - 1.5,
+            Math.max(MUSEUM_SKYLIGHT_SHAFT.minimumBottomY, MUSEUM_SKYLIGHT.paneY - reach),
+        )
+        return {
+            id: `${skylight.id}-shaft`,
+            center: [skylight.position[0], skylight.position[2]],
+            halfSize: [halfWidth, halfDepth],
+            slope: [slopeX, slopeZ],
+            topY: MUSEUM_SKYLIGHT_SHAFT.topY,
+            bottomY,
+            // Glazing-bar shadows in the beam's own across-coordinate (-1..1).
+            barU: (skylight.size[0] / 6) / halfWidth,
+        }
+    })
+}
+
 const smooth = value => {
     const t = Math.min(1, Math.max(0, value))
     return t * t * (3 - 2 * t)

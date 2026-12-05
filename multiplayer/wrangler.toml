@@ -1,0 +1,38 @@
+# Cloudflare Worker + Durable Object for the shared 3D museum room.
+# Deployed only by .github/workflows (multiplayer-deploy) from the attested
+# bundle built in _quality.yml. Never run `wrangler deploy` from a laptop.
+# account_id is supplied as CLOUDFLARE_ACCOUNT_ID by CI, not committed here.
+
+name = "ian-photography-museum"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+# Source maps would publish the room core's source; logs stay readable without them.
+upload_source_maps = false
+keep_vars = false
+
+[observability]
+enabled = true
+# Every WebSocket message is a Durable Object invocation; sampling 10% keeps a
+# busy room inside the free Workers Logs allowance. Raise while debugging.
+head_sampling_rate = 0.1
+
+[vars]
+# Exact browser origins allowed to open /room. `npm run dev` overrides this
+# with the loopback Vite origins through `--var`.
+ALLOWED_ORIGINS = "https://iantruongphotography.com https://www.iantruongphotography.com"
+# Sockets one network address may hold across all rooms: a whole room of
+# strangers behind one café, school or carrier-grade NAT address.
+MAX_CONNECTIONS_PER_ADDRESS = "12"
+
+[[durable_objects.bindings]]
+name = "MUSEUM_ROOM"
+class_name = "MuseumRoom"
+
+# The Workers Free plan supports only SQLite-backed Durable Objects, so the
+# class is created with new_sqlite_classes. Never edit an applied migration;
+# append a new tag instead.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MuseumRoom"]

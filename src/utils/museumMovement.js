@@ -5,6 +5,38 @@ export const MUSEUM_JUMP = Object.freeze({
     landingCompression: 0.035,
 })
 
+// Crouching lowers the eyes by `eyeDrop` metres and slows walking to
+// `speedScale`. `amount` eases toward the toggle at `rate` per second; the body
+// footprint is unchanged, so crouching never reaches a place standing cannot.
+export const MUSEUM_CROUCH = Object.freeze({
+    eyeDrop: 0.42,
+    speedScale: 0.45,
+    rate: 9,
+    footstepVolume: 0.45,
+})
+
+export function createMuseumCrouchState() {
+    return { wanted: false, amount: 0 }
+}
+
+export function toggleMuseumCrouch(state) {
+    state.wanted = !state.wanted
+}
+
+// Stand straight up: a jump, sprint, emote, wheelchair or portal ends a crouch.
+export function standMuseumCrouch(state, immediately = false) {
+    state.wanted = false
+    if (immediately) state.amount = 0
+}
+
+export function advanceMuseumCrouch(state, delta) {
+    if (!Number.isFinite(delta) || delta <= 0) return state.amount
+    const target = state.wanted ? 1 : 0
+    const next = target + (state.amount - target) * Math.exp(-MUSEUM_CROUCH.rate * delta)
+    state.amount = Math.abs(target - next) < 0.001 ? target : next
+    return state.amount
+}
+
 const TAKEOFF_SPEED = Math.sqrt(2 * MUSEUM_JUMP.gravity * MUSEUM_JUMP.height)
 const KEYBOARD_CONTROL_SELECTOR = [
     'button', 'a', 'input', 'select', 'textarea', 'summary',

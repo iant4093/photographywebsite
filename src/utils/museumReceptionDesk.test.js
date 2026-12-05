@@ -17,6 +17,13 @@ describe('reception desk proportions', () => {
         expect(desk.countertop.size).toEqual([4.48, 0.10, 1.42])
         expect(layout.obstacles).toContain(desk)
         expect(isMuseumPositionWalkable(layout, desk.position[0], desk.position[2])).toBe(false)
+        // The countertop's overhang is solid too: a body stops at its edge.
+        const front = desk.position[2] + desk.countertop.size[2] / 2 + 0.35
+        const end = desk.position[0] + desk.countertop.size[0] / 2 + 0.35
+        expect(isMuseumPositionWalkable(layout, 0, front + 0.003)).toBe(true)
+        expect(isMuseumPositionWalkable(layout, 0, front - 0.003)).toBe(false)
+        expect(isMuseumPositionWalkable(layout, end + 0.003, desk.position[2])).toBe(true)
+        expect(isMuseumPositionWalkable(layout, end - 0.003, desk.position[2])).toBe(false)
     })
 
     it('joins the shortened facade to its floor plinth and countertop without burying either', () => {
@@ -35,10 +42,16 @@ describe('reception desk proportions', () => {
         const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
         const mesh = new THREE.Mesh(facade, material)
         mesh.updateMatrixWorld()
-        for (const x of desk.flutes.xs) {
-            for (const y of [desk.flutes.y - desk.flutes.height / 2, desk.flutes.y + desk.flutes.height / 2]) {
-                const ray = new THREE.Raycaster(new THREE.Vector3(x, y, 1), new THREE.Vector3(0, 0, -1))
-                expect(ray.intersectObject(mesh).length).toBeGreaterThan(0)
+        // Every fielded end panel, including its bead, is seated on the facade.
+        for (const x of desk.endPanels.xs) {
+            for (const dx of [-1, 1]) {
+                for (const dy of [-1, 1]) {
+                    const point = new THREE.Vector3(x + dx * (desk.endPanels.size[0] / 2 + 0.034), desk.endPanels.y + dy * (desk.endPanels.size[1] / 2 + 0.034), 1)
+                    const ray = new THREE.Raycaster(point, new THREE.Vector3(0, 0, -1))
+                    const hit = ray.intersectObject(mesh)[0]
+                    expect(hit).toBeTruthy()
+                    expect(hit.point.z).toBeCloseTo(desk.endPanels.frontZ, 3)
+                }
             }
         }
         facade.dispose()

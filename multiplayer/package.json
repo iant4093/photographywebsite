@@ -1,0 +1,25 @@
+{
+  "name": "ian-truong-photography-multiplayer",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Cloudflare Worker and Durable Object for the shared 3D museum room.",
+  "engines": {
+    "node": ">=24 <27"
+  },
+  "scripts": {
+    "dev": "wrangler dev --local --ip 127.0.0.1 --port 8787 --var ALLOWED_ORIGINS:https://iantruongphotography.com,https://www.iantruongphotography.com,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "build": "wrangler deploy --dry-run --outdir dist/worker --metafile dist/metafile.json",
+    "smoke:local": "node scripts/local-round-trip.mjs"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "4.1.12",
+    "vitest": "4.1.12",
+    "wrangler": "4.164.0"
+  },
+  "overrides": {
+    "ws": "8.23.0"
+  }
+}

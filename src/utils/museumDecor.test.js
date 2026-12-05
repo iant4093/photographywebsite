@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { buildMuseumLayout } from './museumLayout'
-import { museumGalleryDisplayParts, museumGalleryDisplays, museumReadingProps } from './museumDecor'
+import { MUSEUM_SCONCE_GLOW, museumGalleryDisplayParts, museumGalleryDisplays, museumReadingProps, museumSconceGlows } from './museumDecor'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from './museumDisplayGeometry'
 
 function layoutFor(counts) {
@@ -13,6 +13,19 @@ function layoutFor(counts) {
 }
 
 describe('museum reading details', () => {
+    it('joins the reception pen sections without overlapping their exterior surfaces', () => {
+        const pen = museumReadingProps(layoutFor([6])).filter(part => part.detail === 'reception-pen')
+        expect(pen).toHaveLength(3)
+        const direction = new THREE.Vector3(Math.sin(pen[0].rotation[1]), 0, Math.cos(pen[0].rotation[1]))
+        for (let index = 1; index < pen.length; index += 1) {
+            const previous = pen[index - 1]
+            const next = pen[index]
+            const gap = new THREE.Vector3(...next.position).sub(new THREE.Vector3(...previous.position))
+            expect(gap.dot(direction)).toBeCloseTo((previous.size[2] + next.size[2]) / 2, 8)
+            expect(gap.cross(direction).length()).toBeLessThan(1e-7)
+        }
+    })
+
     it('keeps every prop on its existing furniture footprint, above its support', () => {
         const layout = layoutFor([1, 6, 26, 70])
         for (const part of museumReadingProps(layout)) {
@@ -429,5 +442,16 @@ describe('distributed gallery displays', () => {
                 geometry.dispose()
             }
         }
+    })
+})
+
+describe('hall sconce glows', () => {
+    it('places one halo in each shade, on the hall side of its wall plate', () => {
+        const glows = museumSconceGlows([{ side: -1, z: 0.4 }, { side: 1, z: -16.1 }])
+        expect(glows.map(glow => glow.position)).toEqual([
+            [-(MUSEUM_SCONCE_GLOW.wallX - MUSEUM_SCONCE_GLOW.reach), MUSEUM_SCONCE_GLOW.y, 0.4],
+            [MUSEUM_SCONCE_GLOW.wallX - MUSEUM_SCONCE_GLOW.reach, MUSEUM_SCONCE_GLOW.y, -16.1],
+        ])
+        expect(museumSconceGlows()).toEqual([])
     })
 })

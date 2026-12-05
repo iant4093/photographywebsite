@@ -12,6 +12,9 @@ export default defineConfig([
     '**/.venv*/**',
     'backend/.aws-sam/**',
     'website_review/**',
+    'multiplayer/.wrangler/**',
+    'multiplayer/dist/**',
+    'multiplayer/coverage/**',
   ]),
   {
     files: ['**/*.{js,jsx}'],
@@ -43,6 +46,19 @@ export default defineConfig([
     rules: {
       // CloudFront Functions discover this required entry point by name.
       'no-unused-vars': ['error', { varsIgnorePattern: '^(handler|[A-Z_])', caughtErrorsIgnorePattern: '^_' }],
+    },
+  },
+  {
+    // Cloudflare Worker + Durable Object runtime (workerd).
+    files: ['multiplayer/src/**/*.js'],
+    languageOptions: {
+      globals: { ...globals.serviceworker, WebSocketPair: 'readonly', WebSocketRequestResponsePair: 'readonly' },
+    },
+  },
+  {
+    files: ['multiplayer/scripts/**/*.mjs', 'multiplayer/test/**/*.js', 'multiplayer/vitest.config.js'],
+    languageOptions: {
+      globals: { ...globals.node },
     },
   },
 ])

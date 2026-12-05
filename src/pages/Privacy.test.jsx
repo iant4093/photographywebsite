@@ -20,6 +20,16 @@ describe('Privacy notice analytics controls', () => {
         expect(localStorage.getItem('ian-photography-analytics')).toBe('disabled')
     })
 
+    it('discloses what visiting the 3D gallery together shares and how the address is protected', () => {
+        render(<MemoryRouter><Privacy /></MemoryRouter>)
+        expect(screen.getByRole('heading', { name: 'Shared 3D gallery' })).toBeInTheDocument()
+        expect(screen.getByText(/other visitors in the same part of the gallery see the avatar you picked/)).toBeInTheDocument()
+        expect(screen.getByText(/cannot be turned back into your address/)).toBeInTheDocument()
+        expect(screen.getByText(/It does not store your IP address/)).toBeInTheDocument()
+        expect(screen.getByText(/A join link you share contains only a room number and a random code/)).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: 'Cloudflare Workers' })).toHaveAttribute('href', 'https://www.cloudflare.com/privacypolicy/')
+    })
+
     it('clears the actual saved photo and edits without removing unrelated preferences', async () => {
         vi.stubGlobal('indexedDB', new IDBFactory())
         vi.stubGlobal('Blob', NodeBlob)

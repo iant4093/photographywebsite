@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createMuseumChandelierGeometry, MUSEUM_CHANDELIER, museumChandelierLightCenters } from './museumChandeliers'
+import { createMuseumChandelierGeometry, MUSEUM_CHANDELIER, MUSEUM_CHANDELIER_GLOW, museumChandelierGlows, museumChandelierLightCenters } from './museumChandeliers'
 import { MUSEUM_DIMENSIONS, museumVaultHeightAt } from './museumLayout'
 
 describe('museum chandeliers', () => {
@@ -26,11 +26,31 @@ describe('museum chandeliers', () => {
         const geometries = createMuseumChandelierGeometry()
         const triangles = Object.values(geometries).reduce((count, geometry) => count + geometry.index.count / 3, 0)
         expect(Object.keys(geometries)).toHaveLength(3)
-        expect(triangles).toBeLessThan(1800)
+        // Chain, turned stem, scrolls and drip pans: still a few thousand
+        // triangles, built once and instanced for every fixture.
+        expect(triangles).toBeLessThan(4500)
         Object.values(geometries).forEach(geometry => geometry.dispose())
     })
 
     it('locates baked light pools at the shade cluster rather than inside the roof', () => {
         expect(museumChandelierLightCenters([[0, 7], [0, -7]], 8.3)).toEqual([[0, 6.94, 7], [0, 6.94, -7]])
+    })
+
+    it('centers one broad halo on the cluster and a tight halo inside every bowl', () => {
+        const ceilingY = museumVaultHeightAt(0)
+        const glows = museumChandelierGlows([[0, 7], [0, -9.5]], ceilingY)
+        expect(glows).toHaveLength(2 * (MUSEUM_CHANDELIER.armCount + 1))
+        const [ring, ...bowls] = glows.slice(0, MUSEUM_CHANDELIER.armCount + 1)
+        expect(ring.radius).toBe(MUSEUM_CHANDELIER_GLOW.ringRadius)
+        expect(ring.position[0]).toBe(0)
+        expect(ring.position[2]).toBe(7)
+        for (const bowl of bowls) {
+            expect(Math.hypot(bowl.position[0], bowl.position[2] - 7)).toBeCloseTo(MUSEUM_CHANDELIER.armRadius)
+            // Inside the opal bowl, between its base and rim.
+            expect(bowl.position[1]).toBeGreaterThan(ceilingY - MUSEUM_CHANDELIER.shadeDrop - 0.08)
+            expect(bowl.position[1]).toBeLessThan(ceilingY - MUSEUM_CHANDELIER.shadeDrop + 0.19)
+        }
+        // The broad halo stays clear of the vault so it never shows a cut line.
+        expect(ring.position[1] + ring.radius * 0.55).toBeLessThan(ceilingY)
     })
 })

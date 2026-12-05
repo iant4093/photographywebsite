@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { albumBayAt, buildMuseumAlbumWing, moveInAlbumWing } from './museumAlbumWing'
+import { Box3, Matrix4, Vector3 } from 'three'
+import { ALBUM_DOOR_HALF_WIDTH, ALBUM_END_DEPTH, RETURN_PRINT_ASPECT, albumBayAt, albumPrintWidth, buildMuseumAlbumWing, isAlbumPositionWalkable, moveInAlbumWing } from './museumAlbumWing'
+import { albumFrameGeometry } from './museumAlbumFrame'
+import { museumAlbumMoldingLayout, museumMoldingBounds } from './museumMoldings'
 
 const album = { albumId: 'coast', title: 'Coast' }
 const photos = Array.from({ length: 221 }, (_, i) => ({ id: 'print-' + i, width: i % 3 === 0 ? 800 : 1400, height: 1100 }))
@@ -55,9 +58,54 @@ describe('album wing generation', () => {
                 position = moveInAlbumWing(wing, position, { x: 0, z: step })
                 visited.add(albumBayAt(wing.bays, position.z))
             }
-            expect(position.z).toBeCloseTo(step < 0 ? wing.bays.at(-1).back + 0.35 : -0.35)
+            expect(position.z).toBeCloseTo(step < 0 ? wing.bays.at(-1).back + ALBUM_END_DEPTH + 0.35 : -ALBUM_END_DEPTH - 0.35)
         }
         expect(visited.size).toBe(wing.bays.length)
+    })
+
+    it('keeps a visitor\'s body off the frames, return paintings and arch plinths', () => {
+        // Floor trim to head height: rugs stay below it, picture lights above.
+        const band = [0.07, 2.1]
+        const reach = 0.35
+        const boxes = []
+        const placed = (geometry, position, rotationY) => {
+            const matrix = new Matrix4().makeRotationY(rotationY).setPosition(...position)
+            const positions = geometry.getAttribute('position')
+            const vertex = new Vector3()
+            const box = new Box3()
+            for (let index = 0; index < positions.count; index += 1) {
+                vertex.fromBufferAttribute(positions, index).applyMatrix4(matrix)
+                if (vertex.y >= band[0] && vertex.y <= band[1]) box.expandByPoint(vertex)
+            }
+            if (!box.isEmpty()) boxes.push(box)
+        }
+        for (const count of [0, 1, 7, 25]) {
+            const wing = buildMuseumAlbumWing(album, photos.slice(0, count))
+            boxes.length = 0
+            for (const print of wing.bays.flatMap(bay => bay.prints)) {
+                const aspect = print.image.width / print.image.height
+                const width = albumPrintWidth(aspect)
+                placed(albumFrameGeometry(width, width / aspect), print.position, print.rotationY)
+            }
+            for (const portal of wing.portals) {
+                const width = albumPrintWidth(RETURN_PRINT_ASPECT)
+                placed(albumFrameGeometry(width, width / RETURN_PRINT_ASPECT), portal.position, portal.rotationY)
+            }
+            const arches = museumAlbumMoldingLayout(wing).arches
+            // The archivolt's foot: plinth blocks either side of the opening.
+            boxes.push(...museumMoldingBounds('albumArchivolt', arches).flatMap(box => [-1, 1].map(side => new Box3(
+                new Vector3(side < 0 ? box.min.x : ALBUM_DOOR_HALF_WIDTH, 0, box.min.z),
+                new Vector3(side < 0 ? -ALBUM_DOOR_HALF_WIDTH : box.max.x, 0.3, box.max.z)))))
+            expect(boxes.length).toBeGreaterThan(count)
+            for (const box of boxes) {
+                for (let x = box.min.x - reach; x <= box.max.x + reach; x += 0.03) {
+                    for (let z = box.min.z - reach; z <= box.max.z + reach; z += 0.03) {
+                        const gap = Math.hypot(Math.max(box.min.x - x, 0, x - box.max.x), Math.max(box.min.z - z, 0, z - box.max.z))
+                        if (gap < reach - 0.005) expect(isAlbumPositionWalkable(wing, x, z), `${x.toFixed(2)}, ${z.toFixed(2)}`).toBe(false)
+                    }
+                }
+            }
+        }
     })
 
     it('keeps the aisle clear and gives the furnishings solid footprints', () => {

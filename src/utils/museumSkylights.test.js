@@ -2,13 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { buildMuseumLayout, MUSEUM_DIMENSIONS, museumRoomRibXs, museumRoomShell } from './museumLayout'
 import {
     MUSEUM_SKYLIGHT,
+    MUSEUM_SKYLIGHT_SHAFT,
     museumRoomCofferBays,
+    museumRoomSkylightShafts,
     museumRoomCofferPanels,
     museumRoomSkylights,
     museumSkylightCeilingFixtureXs,
     sampleMuseumSkylightIrradiance,
 } from './museumSkylights'
-import { createMuseumSkylightGeometry } from './museumSkylightGeometry'
+import { createMuseumSkylightGeometry, createMuseumSkylightShaftGeometry, MUSEUM_SHAFT_MOTES_PER_BEAM } from './museumSkylightGeometry'
 
 function roomsWithAlbums(count, roomCount = 9) {
     return buildMuseumLayout(Array.from({ length: roomCount }, (_, index) => ({
@@ -108,5 +110,64 @@ describe('gallery skylights', () => {
         }
         expect(sample(skylight.position[0], 6.2, skylight.position[2])).toEqual([0, 0, 0])
         expect(sampleMuseumSkylightIrradiance()).toEqual([0, 0, 0])
+    })
+})
+
+describe('skylight light shafts', () => {
+    it('sweeps every opening along its baked ray without the volume reaching a wall or the floor', () => {
+        for (const count of [1, 2, 3, 6, 26, 74]) {
+            for (const room of roomsWithAlbums(count)) {
+                const skylights = museumRoomSkylights(room)
+                const shafts = museumRoomSkylightShafts(room)
+                expect(shafts).toHaveLength(skylights.length)
+                shafts.forEach((shaft, index) => {
+                    const skylight = skylights[index]
+                    expect(shaft.center).toEqual([skylight.position[0], skylight.position[2]])
+                    expect(shaft.slope).toEqual(skylight.slope)
+                    expect(shaft.topY).toBeLessThan(MUSEUM_SKYLIGHT.paneY)
+                    expect(shaft.topY - shaft.bottomY).toBeGreaterThanOrEqual(1.5)
+                    expect(shaft.bottomY).toBeGreaterThanOrEqual(MUSEUM_SKYLIGHT_SHAFT.minimumBottomY)
+                    // The lowest, most displaced corner of the box.
+                    const drop = MUSEUM_SKYLIGHT.paneY - shaft.bottomY
+                    const farZ = Math.abs(shaft.center[1] - room.centerZ) + shaft.halfSize[1] + Math.abs(shaft.slope[1]) * drop
+                    expect(farZ).toBeLessThanOrEqual(room.width / 2 - MUSEUM_SKYLIGHT_SHAFT.wallClearance + 1e-9)
+                    const farX = shaft.center[0] + Math.sign(shaft.slope[0]) * (shaft.halfSize[0] + Math.abs(shaft.slope[0]) * drop)
+                    expect(farX).toBeGreaterThan(room.bounds.minX + 0.3)
+                    expect(farX).toBeLessThan(room.bounds.maxX - 0.3)
+                    // Glazing bars sit a sixth of the opening from its center.
+                    expect(shaft.barU).toBeCloseTo(1 / 3)
+                })
+            }
+        }
+    })
+
+    it('batches every beam and its motes in a room into one draw each, bounded by the swept volume', () => {
+        const room = roomsWithAlbums(74).find(candidate => museumRoomSkylights(candidate).length > 1)
+        const shafts = museumRoomSkylightShafts(room)
+        const { volume, motes } = createMuseumSkylightShaftGeometry(shafts)
+        expect(motes.attributes.position.count).toBe(shafts.length * MUSEUM_SHAFT_MOTES_PER_BEAM)
+        for (const geometry of [volume, motes]) {
+            expect(geometry.attributes.shaftFrame.itemSize).toBe(4)
+            expect(geometry.attributes.shaftRay.count).toBe(geometry.attributes.position.count)
+        }
+        // The last vertices carry the last beam's opening and ray.
+        const last = shafts.at(-1)
+        const frame = volume.attributes.shaftFrame
+        expect(Array.from({ length: 4 }, (_, index) => frame.getComponent(frame.count - 1, index)))
+            .toEqual([...last.center, ...last.halfSize].map(value => Math.fround(value)))
+        for (const shaft of shafts) {
+            const drop = MUSEUM_SKYLIGHT.paneY - shaft.bottomY
+            const lowCorner = [
+                shaft.center[0] + Math.sign(shaft.slope[0]) * shaft.halfSize[0] + shaft.slope[0] * drop,
+                shaft.bottomY,
+                shaft.center[1] + shaft.halfSize[1] + shaft.slope[1] * drop,
+            ]
+            const sphere = volume.boundingSphere
+            expect(Math.hypot(...lowCorner.map((value, index) => value - sphere.center.getComponent(index))))
+                .toBeLessThanOrEqual(sphere.radius + 1e-6)
+        }
+        expect(createMuseumSkylightShaftGeometry([])).toEqual({ volume: null, motes: null })
+        volume.dispose()
+        motes.dispose()
     })
 })
