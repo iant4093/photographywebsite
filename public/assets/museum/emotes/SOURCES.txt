@@ -1,0 +1,41 @@
+Sound effects
+laugh.mp3  “Voices - male laughter - mild chuckles.wav” by Jody Bruchon
+           (jodybruchon), CC0. Filtered, timed, and level-matched.
+https://freesound.org/people/jodybruchon/sounds/459455/
+
+clap.mp3   “Applause - One person solo” by Vrymaa, CC0. Five distinct hand
+           claps from a living-room recording, timed to the palm contacts
+           (0.704, 1.188, 1.608, 1.989, and 2.345 seconds).
+https://freesound.org/people/Vrymaa/sounds/734612/
+
+backflip.mp3  “Jump_Landing_Wood_01.wav” by IPaddeh, CC0. Edited for
+              the push-off, first toe contact, and two-foot landing.
+https://freesound.org/people/IPaddeh/sounds/422857/
+
+Motion
+Wave, Laugh, Point and Clap are original performances keyed for the gallery
+avatars. Clap's contacts and Laugh's bursts are timed to their recordings.
+Backflip: Carnegie Mellon University Graphics Lab Motion Capture Database,
+NSF grant #0196217. Clip 87_04, trimmed and retargeted, with a keyed landing.
+https://mocap.cs.cmu.edu/
+BVH conversion by Bruce Hahne, via the una-dinosauria/cmu-mocap repository.
+
+The Worm's arm releases are traced from Howcast's side-on breakdancing
+demonstration. The floor contacts and segmented spine poses are fitted to
+the gallery avatars.
+https://www.youtube.com/watch?v=Y8mmBGWv9iM&t=112s
+
+Griddy is fitted to the gallery rigs from sampled body and
+hand landmarks, including pelvis motion, foot contacts, and wrist and finger
+motion where visible.
+Griddy: created by Allen Davis. The gallery arm and shoulder motion comes
+from Justin Jefferson's Vikings practice footage at 0:05–0:09. The leading
+heel, trailing shoe, and timing are based on his touchdown against Tennessee
+at 0:12–0:15, with foot placement adjusted to the player's motion.
+https://www.vikings.com/video/justin-jefferson-and-lahgriddy-debut-new-griddy-moves-for-the-2023-vikings-seaso
+https://www.vikings.com/video/jefferson-hauls-in-71-yard-touchdown-catch
+Renegade: Jalaiah Harmon's choreography, keyed by eye from her own front-on
+performance of the complete dance, including hand positions, weight, lean and
+steps. The steps were checked against a captioned tutorial of the same routine.
+https://www.youtube.com/watch?v=fopMTUMzFIE
+https://www.youtube.com/watch?v=MXDL1zbIFSg

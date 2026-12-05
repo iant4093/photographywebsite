@@ -24,6 +24,11 @@ Files: wood_floor_diff_1024.jpg, wood_floor_nor_gl_1024.jpg and
        wood_floor_rough_1024.jpg (original 1k resolution downloaded again on
        2026-09-04; optimized JPEG, no normal-map chroma subsampling)
 Upgraded copies have new URLs because the website's asset cache is immutable.
+The gallery floor shader (src/utils/museumParquet.js) cuts herringbone, border
+and inlay boards out of this one scan, sampling each plank between the scan's
+board butt joints (MUSEUM_OAK_SCAN_BOARD_JOINTS). Re-measure those rows if the
+scan is ever replaced. The lobby limestone is procedural in the same shader;
+no additional texture files are delivered for either.
 
 License: https://polyhaven.com/license
 
