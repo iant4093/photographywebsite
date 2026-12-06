@@ -694,10 +694,6 @@
     repeating-linear-gradient(90deg, rgba(82, 61, 43, 0.025) 0 1px, transparent 1px 7px);
 }
 
-.linen-admin main {
-  padding-inline: clamp(0.15rem, 1vw, 0.75rem);
-}
-
 /* Footer */
 .linen-site .linen-footer {
   background: rgba(233, 226, 213, 0.58);

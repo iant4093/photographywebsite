@@ -4,6 +4,7 @@ import { createUploadProgress } from './uploadProgress'
 
 const api = vi.hoisted(() => ({ requestUploadUrls: vi.fn(), uploadFileToS3: vi.fn() }))
 vi.mock('./api', () => api)
+vi.mock('./adminApi', () => api)
 
 const entries = (count = 1) => Array.from({ length: count }, (_, i) => ({ file: new File(['photo'], `${i}.jpg`, { type: 'image/jpeg' }) }))
 function setup(files = entries()) {

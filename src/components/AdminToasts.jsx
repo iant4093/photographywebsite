@@ -1,23 +1,48 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
+import './admin/admin.css'
+
+const TOAST_DURATION_MS = 4000
+const ACTION_TOAST_DURATION_MS = 8000
+
+// Errors stay until dismissed unless a duration is given. Hover or focus
+// pauses the timer so an action (e.g. "Undo") never vanishes under the pointer.
+function toastDuration(toast) {
+    if (Number.isFinite(toast.duration)) return toast.duration
+    if (toast.kind === 'error') return null
+    return toast.action ? ACTION_TOAST_DURATION_MS : TOAST_DURATION_MS
+}
 
 function Toast({ toast, dismiss }) {
     const [paused, setPaused] = useState(false)
+    const duration = toastDuration(toast)
     useEffect(() => {
-        if (paused || toast.kind === 'error') return undefined
-        const timer = window.setTimeout(() => dismiss(toast.id), 4000)
+        if (paused || duration == null) return undefined
+        const timer = window.setTimeout(() => dismiss(toast.id), duration)
         return () => window.clearTimeout(timer)
-    }, [dismiss, paused, toast.id, toast.kind])
+    }, [dismiss, duration, paused, toast.id])
     return (
         <div
             role={toast.kind === 'error' ? 'alert' : 'status'}
             aria-atomic="true"
             onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)}
             onFocus={() => setPaused(true)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false) }}
-            className={`pointer-events-auto flex items-start gap-3 rounded-xl border p-4 text-sm shadow-lg ${toast.kind === 'error' ? 'border-red-200 bg-red-50 text-red-800' : 'border-green-200 bg-green-50 text-green-900'}`}
+            className={`admin-toast${toast.kind === 'error' ? ' is-error' : ''}`}
         >
             <span className="flex-1">{toast.message}</span>
-            <button type="button" onClick={() => dismiss(toast.id)} aria-label="Dismiss notification" className="shrink-0 rounded px-1 font-semibold focus-visible:outline-2">×</button>
+            {toast.action && (
+                <button
+                    type="button"
+                    className="admin-toast-action"
+                    onClick={() => {
+                        dismiss(toast.id)
+                        toast.action.onClick()
+                    }}
+                >
+                    {toast.action.label}
+                </button>
+            )}
+            <button type="button" onClick={() => dismiss(toast.id)} aria-label="Dismiss notification">×</button>
         </div>
     )
 }

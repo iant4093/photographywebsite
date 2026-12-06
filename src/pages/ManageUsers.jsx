@@ -1,87 +1,203 @@
-import { Link } from 'react-router'
-import DashboardBackLink from '../components/DashboardBackLink'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { AdminPage, EmptyState, LoadError, Notice, Panel, PanelLoading, StatusDot } from '../components/admin/AdminKit'
+import ChangeEmailDialog from '../components/admin/clients/ChangeEmailDialog'
+import InviteClientDialog from '../components/admin/clients/InviteClientDialog'
+import RemoveClientDialog from '../components/admin/clients/RemoveClientDialog'
+import '../components/admin/clients/clients.css'
+import { useAuth } from '../context/auth'
+import useAccountDirectory from '../hooks/useAccountDirectory'
 
-// Manage Users hub — 3 widget cards for Add, Delete, Edit users
+// Account states as the directory reports them, in plain words.
+const STATUS = {
+    CONFIRMED: ['Active', 'ok'],
+    FORCE_CHANGE_PASSWORD: ['Invited', 'warn'],
+    RESET_REQUIRED: ['Password reset needed', 'warn'],
+    UNCONFIRMED: ['Unconfirmed', 'warn'],
+    COMPROMISED: ['Compromised', 'bad'],
+    ARCHIVED: ['Archived', 'info'],
+    UNKNOWN: ['Unknown', 'info'],
+}
+const titleCase = (value) => String(value).toLowerCase().replaceAll('_', ' ').replace(/^\w/, (letter) => letter.toUpperCase())
+
+function accountStatus(status) {
+    if (!status) return ['Active', 'ok']
+    return STATUS[status] || [titleCase(status), 'info']
+}
+
+function createdDate(value) {
+    if (!value) return null
+    const parsed = new Date(value)
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toLocaleDateString()
+}
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+// New album, preselected for one client (the upload picker keys clients by email).
+const newAlbumLink = (email) => `/admin/upload?${new URLSearchParams({ client: email })}`
+
+// Clients: every viewer account, with invite, change-email and remove dialogs.
 function ManageUsers() {
-    const widgets = [
-        {
-            title: 'Add User',
-            description: 'Create a new viewer account so a client can access their private photos.',
-            icon: (
-                <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-                </svg>
-            ),
-            link: '/admin/users/add',
-            color: 'from-green-500 to-green-600',
-        },
-        {
-            title: 'Edit User',
-            description: 'Change a user\'s email or password. Their albums will remain accessible.',
-            icon: (
-                <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                </svg>
-            ),
-            link: '/admin/users/edit',
-            color: 'from-amber to-amber-dark',
-        },
-        {
-            title: 'Delete User',
-            description: 'Permanently remove a user and all their albums and photos.',
-            icon: (
-                <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                </svg>
-            ),
-            link: '/admin/users/delete',
-            color: 'from-red-500 to-red-600',
-        },
-    ]
+    const { getIdToken } = useAuth()
+    const { users, loading, listError, loadUsers } = useAccountDirectory(getIdToken)
+    const [searchParams, setSearchParams] = useSearchParams()
+    const [search, setSearch] = useState('')
+    const [dialog, setDialog] = useState(null)
+    const [notice, setNotice] = useState(null) // { message, client? }
+
+    // /admin/users?invite=1 (the old Add User route) opens the invite dialog once.
+    const inviteRequested = searchParams.get('invite') === '1'
+    if (inviteRequested && dialog?.kind !== 'invite') setDialog({ kind: 'invite' })
+    useEffect(() => {
+        if (!inviteRequested) return
+        setSearchParams((previous) => {
+            const next = new URLSearchParams(previous)
+            next.delete('invite')
+            return next
+        }, { replace: true })
+    }, [inviteRequested, setSearchParams])
+
+    function open(next) {
+        setNotice(null)
+        setDialog(next)
+    }
+
+    function closeDialog() { setDialog(null) }
+
+    // A finished action closes its own dialog (not one opened since) and refreshes the list.
+    function finish(kind, message, client) {
+        setNotice({ message, client })
+        setDialog((current) => (current?.kind === kind ? null : current))
+        loadUsers()
+    }
+
+    const query = search.trim().toLowerCase()
+    const filteredUsers = users.filter((user) => user.email.toLowerCase().includes(query))
+    const description = loading
+        ? (users.length ? `${plural(users.length, 'account')} so far · loading the rest` : 'Loading accounts…')
+        : `${plural(users.length, 'account')}${listError ? ' (incomplete)' : ''}`
+
+    let body
+    if (loading && users.length === 0) {
+        body = <PanelLoading label="Loading accounts…" />
+    } else if (listError && users.length === 0) {
+        body = <LoadError title="Accounts could not be fully loaded." message={listError} onRetry={loadUsers} />
+    } else if (filteredUsers.length === 0) {
+        body = (
+            <EmptyState action={!query && !loading && (
+                <button type="button" className="admin-button is-small" onClick={() => open({ kind: 'invite' })}>Invite client</button>
+            )}>
+                {loading ? 'Searching all accounts…' : listError ? 'Accounts could not be fully loaded.' : query ? 'No clients found.' : 'No clients yet.'}
+            </EmptyState>
+        )
+    } else {
+        body = (
+            <div className="admin-table-wrap">
+                <table className="admin-table admin-clients-table">
+                    <caption className="admin-sr-only">Client accounts</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Email</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Created</th>
+                            <th scope="col"><span className="admin-sr-only">Actions</span></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {filteredUsers.map((user) => {
+                            const [label, tone] = accountStatus(user.status)
+                            const created = createdDate(user.createdAt)
+                            return (
+                                <tr key={user.sub || user.email}>
+                                    <th scope="row">{user.email}</th>
+                                    <td><StatusDot tone={tone}>{label}</StatusDot></td>
+                                    <td className={created ? undefined : 'admin-clients-muted'}>{created || 'Unknown'}</td>
+                                    <td className="admin-clients-actions-cell">
+                                        <div className="admin-clients-actions">
+                                            <Link className="admin-button is-quiet" to={newAlbumLink(user.email)}>
+                                                New album<span className="admin-sr-only"> for {user.email}</span>
+                                            </Link>
+                                            <button type="button" className="admin-button is-quiet" onClick={() => open({ kind: 'email', user })}>
+                                                Change email<span className="admin-sr-only"> for {user.email}</span>
+                                            </button>
+                                            <button type="button" className="admin-button is-quiet is-danger-text" onClick={() => open({ kind: 'remove', user })}>
+                                                Remove<span className="admin-sr-only"> {user.email}</span>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            )
+                        })}
+                    </tbody>
+                </table>
+            </div>
+        )
+    }
 
     return (
-        <div className="max-w-5xl mx-auto px-6 py-12 pt-[88px] md:pt-[104px]">
-            <div className="animate-slide-up">
-                {/* Back link */}
-                <DashboardBackLink className="inline-flex items-center gap-2 text-sm font-medium text-warm-gray hover:text-amber transition-colors duration-200 mb-8">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
-                    Back to Dashboard
-                </DashboardBackLink>
+        <AdminPage
+            title="Clients"
+            description={description}
+            actions={<button type="button" className="admin-button is-primary" onClick={() => open({ kind: 'invite' })}>Invite client</button>}
+        >
+            {notice && (
+                <Notice
+                    tone="ok"
+                    action={notice.client && (
+                        <Link className="admin-button is-small" to={newAlbumLink(notice.client)}>Create their album</Link>
+                    )}
+                >
+                    {notice.message}
+                </Notice>
+            )}
 
-                <div className="mb-10">
-                    <h1 className="font-serif text-4xl font-semibold text-charcoal">Manage Users</h1>
-                    <p className="mt-2 text-warm-gray">Add, edit, or remove user accounts.</p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    {widgets.map((widget) => (
-                        <Link
-                            key={widget.title}
-                            to={widget.link}
-                            className="group block bg-white rounded-2xl p-6 shadow-warm hover:shadow-warm-lg transition-all duration-500 border border-warm-border hover:border-amber/30"
-                        >
-                            <div className={`w-14 h-14 rounded-xl bg-gradient-to-br ${widget.color} flex items-center justify-center text-white shadow-warm-sm group-hover:shadow-warm transition-shadow duration-300 mb-5`}>
-                                {widget.icon}
-                            </div>
-                            <h2 className="font-serif text-xl font-semibold text-charcoal group-hover:text-amber-dark transition-colors duration-300">
-                                {widget.title}
-                            </h2>
-                            <p className="mt-2 text-sm text-warm-gray leading-relaxed">
-                                {widget.description}
-                            </p>
-                            <div className="mt-4 flex items-center gap-1 text-sm font-medium text-amber opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                                Open
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                                </svg>
-                            </div>
-                        </Link>
-                    ))}
-                </div>
+            <div className="admin-field admin-clients-search">
+                <label htmlFor="clients-search">Search</label>
+                <input
+                    id="clients-search"
+                    className="admin-input"
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="Email"
+                    autoComplete="off"
+                />
             </div>
-        </div>
+
+            {(loading && users.length > 0) && (
+                <p role="status" className="admin-clients-status">Loading all accounts… search covers the ones loaded so far.</p>
+            )}
+            {listError && users.length > 0 && (
+                <Notice tone="bad" action={<button type="button" className="admin-button is-small" onClick={loadUsers}>Try again</button>}>
+                    {listError}
+                </Notice>
+            )}
+
+            <Panel flush>{body}</Panel>
+
+            {dialog?.kind === 'invite' && (
+                <InviteClientDialog
+                    onClose={closeDialog}
+                    onInvited={(email) => finish('invite', `Invitation sent to ${email}.`, email)}
+                />
+            )}
+            {dialog?.kind === 'email' && (
+                <ChangeEmailDialog
+                    key={dialog.user.sub || dialog.user.email}
+                    user={dialog.user}
+                    onClose={closeDialog}
+                    onSaved={(message) => finish('email', message)}
+                />
+            )}
+            {dialog?.kind === 'remove' && (
+                <RemoveClientDialog
+                    key={dialog.user.sub || dialog.user.email}
+                    user={dialog.user}
+                    onClose={closeDialog}
+                    onRemoved={(message) => finish('remove', message)}
+                />
+            )}
+        </AdminPage>
     )
 }
 

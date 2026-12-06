@@ -1,18 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import DashboardBackLink from '../components/DashboardBackLink'
+import { AdminPage, Notice, Panel, StatusDot } from '../components/admin/AdminKit'
 import { useAuth } from '../context/auth'
-import { completeHeroUpload, requestHeroUploadUrl, uploadFileToS3 } from '../utils/api'
+import { completeHeroUpload, requestHeroUploadUrl, uploadFileToS3 } from '../utils/adminApi'
 import { cdnUrl, heroCoverUrl, heroManifestImageUrl } from '../utils/mediaUrls'
 import HeroReelManager from '../components/HeroReelManager'
 import { waitForHeroPublication } from '../utils/heroPublication'
 import usePublishedHero from '../hooks/usePublishedHero'
+import { useLeaveGuard } from '../hooks/useLeaveGuard'
 
 const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
 const MAX_BYTES = 50 * 1024 * 1024
 const MIN_BYTES = 1024
 const HERO_TABS = [
-    { id: 'photo', label: 'Photo Gallery', description: 'photography homepage', fallback: '/images/heroes/photo-1280.jpg' },
-    { id: 'video', label: 'Video Page', description: 'video page', fallback: '/images/heroes/video-1280.jpg' },
+    { id: 'photo', label: 'Photo gallery', description: 'photography homepage', fallback: '/images/heroes/photo-1280.jpg' },
+    { id: 'video', label: 'Video page', description: 'video page', fallback: '/images/heroes/video-1280.jpg' },
 ]
 
 function formatMegabytes(bytes) {
@@ -47,6 +48,8 @@ export default function ManageHero() {
     const currentHero = manifest
         ? heroManifestImageUrl(manifest)
         : (heroType === 'video' ? cdnUrl('site/hero/video/home') : heroCoverUrl())
+    // Leaving aborts the upload and the wait for it to publish.
+    useLeaveGuard(uploading, 'The cover is still uploading. Leaving cancels it.')
     const previewUrl = useMemo(() => file ? URL.createObjectURL(file) : '', [file])
 
     useEffect(() => () => {
@@ -101,7 +104,7 @@ export default function ManageHero() {
             const token = await getIdToken()
             const authorization = await requestHeroUploadUrl(token, file, { signal: controller.signal })
 
-            setStatus('Uploading original image without compression…')
+            setStatus('Uploading…')
             const uploadResponse = await uploadFileToS3(
                 authorization.uploadUrl,
                 file,
@@ -109,11 +112,11 @@ export default function ManageHero() {
                 { signal: controller.signal, retries: 1 },
             )
             const etag = uploadResponse.headers.get('ETag')
-            if (!etag) throw new Error('The upload finished without a receipt. Please try again.')
+            if (!etag) throw new Error('The upload finished without a receipt. Try again.')
 
-            setStatus('Creating responsive high-quality versions…')
+            setStatus('Processing…')
             await completeHeroUpload(token, etag, { signal: controller.signal })
-            setStatus('Publishing your new cover… This page will confirm when it is live.')
+            setStatus('Publishing…')
             const published = await waitForHeroPublication(heroType, etag, { signal: controller.signal })
             setConfirmedHero(published)
             setSuccess(true)
@@ -136,114 +139,88 @@ export default function ManageHero() {
     const displayedImage = previewUrl || (!currentFailed ? currentHero : '') || activeTab.fallback
 
     return (
-        <div className="max-w-4xl mx-auto px-6 py-12 pt-[88px] md:pt-[104px]">
-            <div className="animate-slide-up">
-                <DashboardBackLink className="inline-flex items-center gap-2 text-sm font-medium text-warm-gray hover:text-amber transition-colors duration-200 mb-8">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
-                    Back to Dashboard
-                </DashboardBackLink>
+        <AdminPage title="Homepage covers" actions={(
+            <div className="admin-segmented hero-admin-tabs" role="tablist" aria-label="Hero page">
+                {HERO_TABS.map((tab) => (
+                    <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={heroType === tab.id}
+                        aria-controls="hero-cover-panel"
+                        disabled={uploading}
+                        onClick={() => selectHeroType(tab.id)}
+                    >
+                        {tab.label}
+                    </button>
+                ))}
+            </div>
+        )}>
+            {success && <Notice tone="ok">{activeTab.label} cover is live.</Notice>}
+            {error && <Notice tone="bad">{error}</Notice>}
 
-                <div className="mb-10">
-                    <h1 className="font-serif text-4xl font-semibold text-charcoal">Change Hero Cover</h1>
-                    <p className="mt-2 text-warm-gray">Replace the photography cover image, or manage the Video page's hero reel.</p>
-                </div>
+            {heroType === 'video' ? <HeroReelManager id="hero-cover-panel" role="tabpanel" /> : (
+                <Panel title="Photo gallery cover" id="hero-cover-panel" role="tabpanel">
+                    <form onSubmit={handleSubmit} className="hero-admin-stack">
+                        <div className="hero-cover-preview">
+                            <img
+                                key={displayedImage}
+                                src={displayedImage}
+                                alt={previewUrl ? 'Selected hero cover preview' : `Current ${activeTab.description} hero cover`}
+                                onLoad={(event) => {
+                                    if (previewUrl) {
+                                        setDimensions({
+                                            width: event.currentTarget.naturalWidth,
+                                            height: event.currentTarget.naturalHeight,
+                                        })
+                                    }
+                                }}
+                                onError={() => {
+                                    if (!previewUrl && currentHero) setCurrentFailed(true)
+                                }}
+                            />
+                        </div>
 
-                <div className="mb-8 grid grid-cols-2 border border-warm-border" role="tablist" aria-label="Hero page">
-                    {HERO_TABS.map((tab) => (
-                        <button
-                            key={tab.id}
-                            type="button"
-                            role="tab"
-                            aria-selected={heroType === tab.id}
-                            aria-controls="hero-cover-panel"
-                            disabled={uploading}
-                            onClick={() => selectHeroType(tab.id)}
-                            className={`px-5 py-4 text-sm font-medium tracking-wide transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                                heroType === tab.id
-                                    ? 'bg-charcoal text-cream'
-                                    : 'bg-transparent text-charcoal hover:bg-cream-dark'
-                            } ${tab.id === 'video' ? 'border-l border-warm-border' : ''}`}
-                        >
-                            {tab.label}
-                        </button>
-                    ))}
-                </div>
-
-                {success && (
-                    <div className="mb-8 p-5 rounded-2xl bg-green-50 border border-green-200 text-green-800" role="status">
-                        <p className="font-medium">{activeTab.label} cover is live.</p>
-                        <p className="mt-1 text-sm">Your new cover is published. The original is preserved exactly, and both new visits and open gallery pages will pick up the updated image automatically.</p>
-                    </div>
-                )}
-                {error && (
-                    <div className="mb-8 p-5 rounded-2xl bg-red-50 border border-red-200 text-red-700" role="alert">
-                        <p>{error}</p>
-                    </div>
-                )}
-
-                {heroType === 'video' ? <HeroReelManager /> : (
-                <form id="hero-cover-panel" role="tabpanel" onSubmit={handleSubmit} className="bg-white rounded-2xl p-6 md:p-8 shadow-warm-lg border border-warm-border">
-                    <div className="aspect-[3/2] overflow-hidden rounded-2xl bg-charcoal mb-7">
-                        <img
-                            key={displayedImage}
-                            src={displayedImage}
-                            alt={previewUrl ? 'Selected hero cover preview' : `Current ${activeTab.description} hero cover`}
-                            className="h-full w-full object-cover object-[center_30%]"
-                            onLoad={(event) => {
-                                if (previewUrl) {
-                                    setDimensions({
-                                        width: event.currentTarget.naturalWidth,
-                                        height: event.currentTarget.naturalHeight,
-                                    })
-                                }
-                            }}
-                            onError={() => {
-                                if (!previewUrl && currentHero) setCurrentFailed(true)
-                            }}
-                        />
-                    </div>
-
-                    <div className="mb-7">
-                        <label htmlFor="hero-file" className="block text-sm font-medium text-charcoal mb-2">New hero image</label>
-                        <input
-                            ref={fileInputRef}
-                            id="hero-file"
-                            type="file"
-                            accept="image/jpeg,image/png,image/webp,image/avif,.jpg,.jpeg,.png,.webp,.avif"
-                            onChange={handleFileChange}
-                            disabled={uploading}
-                            required
-                            className="block w-full text-sm text-warm-gray file:mr-4 file:rounded-xl file:border-0 file:bg-amber file:px-5 file:py-3 file:font-medium file:text-white hover:file:bg-amber-dark disabled:opacity-60"
-                        />
-                        <p className="mt-3 text-sm text-warm-gray leading-relaxed">
-                            JPEG, PNG, WebP, or AVIF; up to 50 MB. For a crisp result, use a landscape image at least 2560 pixels wide.
-                            The exact selected file is retained as the unmodified master with no Google Drive backup. Responsive high-quality display versions are generated automatically for fast loading.
-                        </p>
-                        <p className="mt-2 text-sm font-medium text-charcoal">Updating: {activeTab.label}</p>
+                        <div className="admin-field">
+                            <label htmlFor="hero-file">New hero image</label>
+                            <input
+                                ref={fileInputRef}
+                                id="hero-file"
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,image/avif,.jpg,.jpeg,.png,.webp,.avif"
+                                onChange={handleFileChange}
+                                disabled={uploading}
+                                required
+                                aria-describedby="hero-file-hint"
+                                className="admin-input hero-file-input"
+                            />
+                            <span id="hero-file-hint" className="admin-field-hint">
+                                JPEG, PNG, WebP or AVIF · max 50 MB · 2560px+ wide · Updating: {activeTab.label}
+                            </span>
+                        </div>
                         {file && (
-                            <p className="mt-2 text-sm font-medium text-charcoal">
+                            <p className="hero-admin-meta" style={{ color: 'var(--admin-ink)' }}>
                                 {file.name} · {formatMegabytes(file.size)}
                                 {dimensions ? ` · ${dimensions.width} × ${dimensions.height}` : ''}
                             </p>
                         )}
                         {dimensions && dimensions.width < 2560 && (
-                            <p className="mt-2 text-sm text-amber-dark">This image is under the recommended 2560-pixel width and may look soft on large displays.</p>
+                            <p className="hero-admin-meta"><StatusDot tone="warn">Under 2560px wide; may look soft.</StatusDot></p>
                         )}
-                    </div>
 
-                    {status && <p className="mb-4 text-sm text-warm-gray" role="status" aria-live="polite">{status}</p>}
-                    <button
-                        type="submit"
-                        disabled={!file || uploading}
-                        className="w-full rounded-xl bg-amber px-6 py-3 font-medium text-white shadow-warm transition-colors hover:bg-amber-dark disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                        {uploading ? 'Updating Cover…' : 'Upload and Change Cover'}
-                    </button>
-                </form>
-                )}
-            </div>
-        </div>
+                        {status && (
+                            <p className="hero-admin-meta" role="status" aria-live="polite">
+                                <StatusDot tone="info">{status}</StatusDot>
+                            </p>
+                        )}
+                        <div className="hero-admin-actions">
+                            <button type="submit" disabled={!file || uploading} className="admin-button is-primary">
+                                {uploading ? 'Updating cover…' : 'Upload and change cover'}
+                            </button>
+                        </div>
+                    </form>
+                </Panel>
+            )}
+        </AdminPage>
     )
 }

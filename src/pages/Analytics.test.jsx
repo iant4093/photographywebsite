@@ -1,14 +1,14 @@
-import { selectChoice } from '../test/selectChoice'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const auth = vi.hoisted(() => ({ getIdToken: vi.fn() }))
 const api = vi.hoisted(() => ({ fetchAnalyticsReport: vi.fn() }))
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
-vi.mock('../utils/api', () => ({ fetchAnalyticsReport: api.fetchAnalyticsReport }))
+vi.mock('../utils/adminApi', () => ({ fetchAnalyticsReport: api.fetchAnalyticsReport }))
 
 import Analytics from './Analytics'
+import { clearAdminReportCache } from '../hooks/useAdminReport'
 
 const REPORT = {
     generatedAt: '2026-08-13T19:00:00Z',
@@ -31,39 +31,66 @@ const REPORT = {
 
 describe('Website Analytics admin page', () => {
     beforeEach(() => {
+        clearAdminReportCache()
         auth.getIdToken.mockReset().mockResolvedValue('admin-token')
         api.fetchAnalyticsReport.mockReset().mockResolvedValue(REPORT)
     })
 
     it('renders all requested traffic, engagement, audience, and health sections', async () => {
         render(<MemoryRouter><Analytics /></MemoryRouter>)
-        expect(screen.getByRole('status', { name: 'Loading website analytics' })).toBeInTheDocument()
-        expect(await screen.findByRole('heading', { name: 'Website Analytics' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Visits' })).toBeInTheDocument()
+        expect(screen.getByRole('status')).toHaveTextContent('Loading website analytics')
+        expect(await screen.findByText('Mountain Day')).toBeInTheDocument()
         expect(screen.queryByText('Anonymous aggregate telemetry')).not.toBeInTheDocument()
-        expect(screen.getByText('Mountain Day')).toBeInTheDocument()
         expect(screen.getByText('Trail Film')).toBeInTheDocument()
-        expect(screen.getByText('Individual photo downloads')).toBeInTheDocument()
+        expect(screen.getByText('Photo downloads')).toBeInTheDocument()
         expect(screen.getByText('Search')).toBeInTheDocument()
         expect(screen.getByText('Mobile')).toBeInTheDocument()
         expect(screen.getByText('United States')).toBeInTheDocument()
         expect(screen.getByText('1,900 ms')).toBeInTheDocument()
         expect(screen.getByText('Resource')).toBeInTheDocument()
+        expect(screen.getByText('80% good · 10 samples')).toBeInTheDocument()
+        expect(screen.getByText('Last 30 days')).toBeInTheDocument()
+        expect(screen.getByText('35 in selected range')).toBeInTheDocument()
+        expect(screen.getByText(/Anonymous, cookie-free/)).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'Album views' }))
+        expect(screen.getByRole('button', { name: 'Album views' })).toHaveAttribute('aria-pressed', 'true')
         expect(screen.getByRole('img', { name: 'Daily album views chart' })).toBeInTheDocument()
+        expect(screen.getByText('41 in selected range')).toBeInTheDocument()
         expect(api.fetchAnalyticsReport).toHaveBeenCalledWith('admin-token', 30, { signal: expect.any(AbortSignal) })
     })
 
     it('changes range and interval, then safely retries an error', async () => {
         const page = render(<MemoryRouter><Analytics /></MemoryRouter>)
         await screen.findByText('Mountain Day')
-        selectChoice(screen.getByLabelText('Report range'), '90')
+        const range = within(screen.getByRole('group', { name: 'Report range' }))
+        fireEvent.click(range.getByRole('button', { name: '90 days' }))
         await waitFor(() => expect(api.fetchAnalyticsReport).toHaveBeenLastCalledWith('admin-token', 90, { signal: expect.any(AbortSignal) }))
-        expect(screen.getByRole('button', { name: 'Week' })).toHaveClass('active')
+        expect(range.getByRole('button', { name: '90 days' })).toHaveAttribute('aria-pressed', 'true')
+        expect(screen.getByRole('button', { name: 'Week' })).toHaveAttribute('aria-pressed', 'true')
+        expect(screen.getByRole('img', { name: 'Weekly website visits chart' })).toBeInTheDocument()
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled())
+
+        // A failed refresh keeps the last report on screen.
+        api.fetchAnalyticsReport.mockRejectedValueOnce(new Error('Analytics unavailable'))
+        fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+        expect(await screen.findByText('Refresh failed. Showing last data.')).toBeInTheDocument()
+        expect(screen.getByText('Mountain Day')).toBeInTheDocument()
         page.unmount()
 
+        // A later visit shows the saved copy at once, without a request.
+        const calls = api.fetchAnalyticsReport.mock.calls.length
+        const revisit = render(<MemoryRouter><Analytics /></MemoryRouter>)
+        expect(screen.getByText('Mountain Day')).toBeInTheDocument()
+        expect(api.fetchAnalyticsReport).toHaveBeenCalledTimes(calls)
+        revisit.unmount()
+
+        clearAdminReportCache()
         api.fetchAnalyticsReport.mockRejectedValueOnce(new Error('Analytics unavailable')).mockResolvedValueOnce(REPORT)
         render(<MemoryRouter><Analytics /></MemoryRouter>)
-        expect(await screen.findByRole('alert')).toHaveTextContent('Analytics unavailable')
+        const alert = await screen.findByRole('alert')
+        expect(alert).toHaveTextContent('Couldn’t load visits.')
+        expect(alert).toHaveTextContent('Analytics unavailable')
         fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
         expect(await screen.findByText('Mountain Day')).toBeInTheDocument()
     })

@@ -1,6 +1,7 @@
 import { uploadXHR } from '../test/uploadXHR'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { apiFetch, uploadFileToS3 } from './api'
+import { apiFetch } from './api'
+import { uploadFileToS3 } from './adminApi'
 
 describe('server-directed request retries', () => {
     beforeEach(() => {

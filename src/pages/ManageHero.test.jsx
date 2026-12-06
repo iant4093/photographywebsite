@@ -17,11 +17,13 @@ const publication = vi.hoisted(() => ({ waitForHeroPublication: vi.fn() }))
 
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
 vi.mock('../utils/api', () => api)
+vi.mock('../utils/adminApi', () => api)
 vi.mock('../utils/videoHeroApi', () => videoApi)
 vi.mock('../utils/heroPublication', () => publication)
 vi.mock('../hooks/usePublishedHero', () => ({ default: () => null }))
 
 import ManageHero from './ManageHero'
+import { pendingWorkMessage } from '../hooks/useLeaveGuard'
 
 const ETAG = '0123456789abcdef0123456789abcdef'
 
@@ -59,6 +61,9 @@ describe('admin hero cover upload', () => {
 
   it('uploads the exact original file and activates it without album or backup fields', async () => {
     const { container } = mounted()
+    expect(screen.getByRole('heading', { level: 1, name: 'Homepage covers' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Photo gallery cover' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Back to/ })).toBeNull()
     const file = heroFile()
     fireEvent.change(screen.getByLabelText('New hero image'), { target: { files: [file] } })
     expect(screen.getByText(/hero\.jpg · 0\.0 MB/)).toBeInTheDocument()
@@ -70,10 +75,10 @@ describe('admin hero cover upload', () => {
     })
     fireEvent.load(preview)
     expect(screen.getByText(/2200 × 1400/)).toBeInTheDocument()
-    expect(screen.getByText(/under the recommended 2560-pixel width/)).toBeInTheDocument()
+    expect(screen.getByText('Under 2560px wide; may look soft.')).toBeInTheDocument()
 
     fireEvent.submit(container.querySelector('form'))
-    expect(await screen.findByText('Photo Gallery cover is live.')).toBeInTheDocument()
+    expect(await screen.findByText('Photo gallery cover is live.')).toBeInTheDocument()
     expect(publication.waitForHeroPublication).toHaveBeenCalledWith('photo', `"${ETAG}"`, expect.objectContaining({ signal: expect.any(AbortSignal) }))
     expect(screen.getByRole('img', { name: 'Current photography homepage hero cover' })).toHaveAttribute('src', expect.stringContaining(ETAG))
     expect(api.requestHeroUploadUrl).toHaveBeenCalledWith('admin-token', file, expect.objectContaining({ signal: expect.any(AbortSignal) }))
@@ -109,7 +114,7 @@ describe('admin hero cover upload', () => {
     fireEvent.submit(container.querySelector('form'))
     expect(await screen.findByRole('alert')).toHaveTextContent('without a receipt')
     expect(api.completeHeroUpload).not.toHaveBeenCalled()
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Upload and Change Cover' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Upload and change cover' })).toBeEnabled())
   })
 
   it('falls back to the bundled current cover when the managed object is absent', () => {
@@ -122,10 +127,12 @@ describe('admin hero cover upload', () => {
 
   it('replaces the video tab upload with the hero reel controls', async () => {
     mounted()
-    fireEvent.click(screen.getByRole('tab', { name: 'Video Page' }))
-    expect(screen.getByRole('tab', { name: 'Video Page' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('tab', { name: 'Video page' }))
+    expect(screen.getByRole('tab', { name: 'Video page' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.queryByLabelText('New hero image')).not.toBeInTheDocument()
-    expect(await screen.findByText(/No reel is published yet/)).toBeInTheDocument()
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', 'hero-cover-panel')
+    expect(screen.getByRole('heading', { name: 'Video page hero reel' })).toBeInTheDocument()
+    expect(await screen.findByText(/No reel yet/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Regenerate videos' })).toBeEnabled()
     expect(videoApi.fetchHeroReelStatus).toHaveBeenCalledWith('admin-token', expect.objectContaining({ signal: expect.any(AbortSignal) }))
   })
@@ -136,12 +143,14 @@ describe('admin hero cover upload', () => {
     const { container } = mounted()
     fireEvent.change(screen.getByLabelText('New hero image'), { target: { files: [heroFile()] } })
     fireEvent.submit(container.querySelector('form'))
-    expect(await screen.findByText(/Publishing your new cover/)).toBeInTheDocument()
+    expect(await screen.findByText('Publishing…')).toBeInTheDocument()
     expect(screen.queryByText(/cover is live/)).not.toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Selected hero cover preview' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: 'Video Page' })).toBeDisabled()
+    expect(screen.getByRole('tab', { name: 'Video page' })).toBeDisabled()
+    expect(pendingWorkMessage()).toBe('The cover is still uploading. Leaving cancels it.')
     finish({ variants: { jpeg: [{ width: 1280, url: 'https://media.example/published.jpg' }] } })
-    expect(await screen.findByText('Photo Gallery cover is live.')).toBeInTheDocument()
+    expect(await screen.findByText('Photo gallery cover is live.')).toBeInTheDocument()
+    expect(pendingWorkMessage()).toBeNull()
   })
 
   it('surfaces a publication timeout without losing the selected file or claiming success', async () => {
@@ -152,6 +161,6 @@ describe('admin hero cover upload', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Publication has not been confirmed yet.')
     expect(screen.queryByText(/cover is live/)).not.toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'Selected hero cover preview' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Upload and Change Cover' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Upload and change cover' })).toBeEnabled()
   })
 })

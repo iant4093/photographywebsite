@@ -1,19 +1,23 @@
 import { useEffect, useState } from 'react'
 import AdminToasts from '../components/AdminToasts'
-import DashboardBackLink from '../components/DashboardBackLink'
+import { AdminPage, EmptyState, LoadError, Panel, PanelLoading } from '../components/admin/AdminKit'
 import { useAuth } from '../context/auth'
 import { useAdminToasts } from '../hooks/useAdminToasts'
-import { deleteAlbum, fetchAlbumsFiltered, updateAlbum } from '../utils/api'
+import useConfirm from '../hooks/useConfirm'
+import { fetchAlbumsFiltered } from '../utils/api'
+import { deleteAlbum, updateAlbum } from '../utils/adminApi'
 
 export const RETENTION_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
+
+const THUMB_STYLE = { width: '4.75rem', height: '3.5rem', flex: 'none', overflow: 'hidden', background: 'var(--admin-rule)', border: '1px solid var(--admin-rule)' }
 
 const formatDate = (time) => new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
 
 function formerPlace(album) {
     const former = album.trashedFrom || {}
-    if (former.visibility === 'public') return 'Main Gallery'
-    if (former.visibility === 'private') return former.ownerEmail ? `Client: ${former.ownerEmail}` : 'Specific user'
+    if (former.visibility === 'public') return 'Main gallery'
+    if (former.visibility === 'private') return former.ownerEmail ? `Client: ${former.ownerEmail}` : 'One client'
     return former.isShared ? 'Link only (shared)' : 'Link only'
 }
 
@@ -29,8 +33,8 @@ function purgeLabel(album, now) {
     const purgeAt = Date.parse(album.trashedAt) + RETENTION_DAYS * DAY_MS
     if (!Number.isFinite(purgeAt)) return ''
     const days = Math.ceil((purgeAt - now) / DAY_MS)
-    if (days <= 0) return 'Permanently deleted within a day'
-    return `Permanently deleted ${formatDate(purgeAt)} (in ${days} day${days === 1 ? '' : 's'})`
+    if (days <= 0) return 'Deletes today'
+    return `Deletes in ${days} day${days === 1 ? '' : 's'}`
 }
 
 // Admin: albums moved out of Manage Albums wait here, hidden from everyone,
@@ -43,6 +47,7 @@ export default function RecentlyDeleted() {
     const [attempt, setAttempt] = useState(0)
     const [busy, setBusy] = useState(() => new Set())
     const [now] = useState(() => Date.now())
+    const [confirm, confirmDialog] = useConfirm()
 
     useEffect(() => {
         let active = true
@@ -72,7 +77,7 @@ export default function RecentlyDeleted() {
             setAlbums((current) => current.filter((item) => item.albumId !== album.albumId))
             notify(message)
         } catch (error) {
-            notify(error?.message || 'That did not work. Please try again.', 'error')
+            notify(error?.message || 'That did not work. Try again.', 'error')
         } finally {
             setBusy((current) => {
                 const next = new Set(current)
@@ -88,74 +93,55 @@ export default function RecentlyDeleted() {
         `"${album.title}" restored (${formerPlace(album)}).`,
     )
 
-    const deleteForever = (album) => {
-        if (!window.confirm(`Permanently delete "${album.title}" and its gallery files now? This cannot be undone. Google Drive backups and separate archives are kept.`)) return
+    const deleteForever = async (album) => {
+        const ok = await confirm({
+            title: `Delete “${album.title}” forever?`,
+            message: 'This can’t be undone. Drive backups are kept.',
+            confirmLabel: 'Delete',
+            danger: true,
+        })
+        if (!ok) return
         return act(album, (token) => deleteAlbum(token, album.albumId), `"${album.title}" permanently deleted.`)
     }
 
     return (
-        <div className="max-w-4xl mx-auto px-6 py-12 pt-[88px] md:pt-[104px]">
-            <div className="animate-slide-up">
-                <DashboardBackLink className="inline-flex items-center gap-2 text-sm font-medium text-warm-gray hover:text-amber transition-colors duration-200 mb-8">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
-                    Back to Dashboard
-                </DashboardBackLink>
-
-                <div className="mb-10">
-                    <h1 className="font-serif text-4xl font-semibold text-charcoal">Recently Deleted</h1>
-                    <p className="mt-2 text-warm-gray">
-                        Deleted albums stay here for {RETENTION_DAYS} days, hidden from everyone, then are permanently deleted. Restoring puts an album back where it was.
-                    </p>
-                </div>
-                <AdminToasts toasts={toasts} dismiss={dismiss} />
-
-                {state === 'loading' && <p role="status" className="py-12 text-center text-warm-gray">Loading recently deleted albums…</p>}
-                {state === 'error' && (
-                    <div className="py-12 text-center text-warm-gray">
-                        <p>Recently deleted albums could not be loaded.</p>
-                        <button type="button" onClick={retry} className="mt-3 px-4 py-2 rounded-lg bg-cream text-charcoal text-sm font-medium cursor-pointer hover:bg-cream-dark transition-colors">Try again</button>
-                    </div>
-                )}
-                {state === 'ready' && !albums.length && (
-                    <div className="rounded-2xl border border-dashed border-warm-border px-6 py-16 text-center text-warm-gray">
-                        <p className="font-serif text-2xl text-charcoal">Nothing here</p>
-                        <p className="mt-2 text-sm">Albums you delete in Manage Albums appear here for {RETENTION_DAYS} days.</p>
-                    </div>
-                )}
+        <AdminPage title="Recently deleted" description={`Permanently deleted after ${RETENTION_DAYS} days.`}>
+            <AdminToasts toasts={toasts} dismiss={dismiss} />
+            {confirmDialog}
+            <Panel flush aria-label="Recently deleted">
+                {state === 'loading' && <PanelLoading label="Loading recently deleted albums…" block={false} />}
+                {state === 'error' && <LoadError title="Recently deleted albums could not be loaded." onRetry={retry} />}
+                {state === 'ready' && !albums.length && <EmptyState>Nothing here.</EmptyState>}
                 {state === 'ready' && albums.length > 0 && (
-                    <ul className="space-y-4" aria-label="Recently deleted albums">
+                    <ul className="admin-list" aria-label="Recently deleted albums">
                         {albums.map((album) => {
                             const working = busy.has(album.albumId)
                             return (
-                                <li key={album.albumId} className="bg-white rounded-2xl p-4 shadow-warm-sm border border-warm-border flex flex-col gap-4 sm:flex-row sm:items-center">
-                                    <div className="shrink-0 overflow-hidden rounded-xl bg-cream-dark" style={{ width: '7rem', height: '5rem' }}>
+                                <li key={album.albumId} style={{ flexWrap: 'wrap' }}>
+                                    <span aria-hidden="true" style={THUMB_STYLE}>
                                         {album.coverThumbnailUrl && (
-                                            <img src={album.coverThumbnailUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                                            <img src={album.coverThumbnailUrl} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
                                         )}
-                                    </div>
-                                    <div className="min-w-0 flex-1">
-                                        <h2 className="font-serif text-lg font-semibold text-charcoal truncate">{album.title}</h2>
-                                        <p className="text-sm text-warm-gray">{contents(album)} · was in {formerPlace(album)}</p>
-                                        <p className="mt-1 text-xs text-warm-gray">
-                                            Deleted {formatDate(album.trashedAt)} · {purgeLabel(album, now)}
-                                        </p>
-                                    </div>
-                                    <div className="flex gap-2 shrink-0">
-                                        <button type="button" disabled={working} onClick={() => restore(album)} className="px-3 py-1.5 rounded-lg bg-amber text-white text-xs font-medium cursor-pointer hover:bg-amber-dark disabled:opacity-60 transition-colors">
+                                    </span>
+                                    <span className="admin-list-main" style={{ flex: '1 1 14rem' }}>
+                                        <span>{album.title}</span>
+                                        <small>{contents(album)} · was in {formerPlace(album)}</small>
+                                        <small>Deleted {formatDate(album.trashedAt)} · {purgeLabel(album, now)}</small>
+                                    </span>
+                                    <span style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginLeft: 'auto' }}>
+                                        <button type="button" className="admin-button" disabled={working} onClick={() => restore(album)}>
                                             {working ? 'Working…' : 'Restore'}
                                         </button>
-                                        <button type="button" disabled={working} onClick={() => deleteForever(album)} className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-medium cursor-pointer hover:bg-red-100 disabled:opacity-60 transition-colors">
-                                            Delete permanently
+                                        <button type="button" className="admin-button is-quiet is-danger-text" disabled={working} onClick={() => deleteForever(album)}>
+                                            Delete forever
                                         </button>
-                                    </div>
+                                    </span>
                                 </li>
                             )
                         })}
                     </ul>
                 )}
-            </div>
-        </div>
+            </Panel>
+        </AdminPage>
     )
 }

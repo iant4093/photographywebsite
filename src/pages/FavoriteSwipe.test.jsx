@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
 }))
 const auth = vi.hoisted(() => ({ getIdToken: vi.fn() }))
 vi.mock('../utils/api', () => api)
+vi.mock('../utils/adminApi', () => api)
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
 vi.mock('../utils/mediaUrls', () => ({
     mediaDisplayUrl: (item) => item.url,
@@ -68,6 +69,8 @@ describe('Swipe Favorites', () => {
 
     it('groups photo albums by whether they have favorites and shows only photos not yet favorited', async () => {
         const control = await openCoast()
+        expect(screen.getByRole('heading', { level: 1, name: 'Pick favorites' })).toBeInTheDocument()
+        expect(screen.queryByRole('link', { name: /Back to/ })).toBeNull()
         expect(api.fetchAlbumsFiltered).toHaveBeenCalledWith({ visibility: 'all', type: 'photo', favorites: '1', limit: 100 }, 'admin-token')
         expect(api.fetchAlbumMediaPage).toHaveBeenNthCalledWith(1, 'admin-token', 'a1', { limit: 100, cursor: null })
         expect(api.fetchAlbumMediaPage).toHaveBeenNthCalledWith(2, 'admin-token', 'a1', { limit: 100, cursor: 'next' })

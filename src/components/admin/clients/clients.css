@@ -1,0 +1,30 @@
+/* Clients page and its dialogs. Colors come from the admin tokens only. */
+.admin-clients-search { max-width: 26rem; }
+.admin-clients-search input[type="search"] { -webkit-appearance: none; appearance: none; }
+
+.admin-clients-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; color: var(--admin-muted); font-size: 0.82rem; }
+
+.admin-clients-table td.admin-clients-actions-cell { padding-top: 0.3rem; padding-bottom: 0.3rem; }
+.admin-clients-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.25rem; }
+.admin-clients-table tbody th { overflow-wrap: anywhere; min-width: 12rem; }
+.admin-clients-table .admin-clients-muted { color: var(--admin-muted); }
+
+.admin-clients-email { overflow-wrap: anywhere; }
+.admin-dialog h2 .admin-clients-email { font-size: inherit; }
+
+.admin-dialog .admin-clients-dialog-error { color: var(--admin-bad); }
+.admin-clients-warn.admin-field-hint { color: var(--admin-ink-soft); }
+
+.admin-clients-confirm-word {
+  padding: 0 0.35em;
+  color: var(--admin-bad);
+  background: var(--admin-bad-surface);
+  border: 1px solid var(--admin-bad);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.admin-clients-danger { border-color: var(--admin-bad); }
+.admin-clients-danger .admin-input:focus { border-color: var(--admin-bad); }

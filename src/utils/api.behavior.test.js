@@ -1,13 +1,17 @@
 import { uploadXHR } from '../test/uploadXHR'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import * as api from './api'
+import * as adminApi from './adminApi'
+import * as publicApi from './api'
 import {
   clearCatalogSnapshots,
   getCatalogSnapshot,
   reconcilePublicCatalogItems,
   setCatalogSnapshot,
 } from './catalogState'
+
+// Public and admin clients share apiFetch and the catalog cache.
+const api = { ...publicApi, ...adminApi }
 
 const jsonResponse = (body, init = {}) => new Response(JSON.stringify(body), {
   status: 200,

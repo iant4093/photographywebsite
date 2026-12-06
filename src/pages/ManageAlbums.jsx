@@ -1,18 +1,32 @@
-import { rememberLightboxTrigger } from '../utils/lightboxOrigin'
+import { Suspense, lazy, useState, useEffect, useRef, useMemo, useCallback, useDeferredValue } from 'react'
+import { createPortal } from 'react-dom'
+import { Link, useLocation, useNavigationType, useSearchParams } from 'react-router'
 import useNavigationState from '../hooks/useNavigationState'
-import SiteSelect from '../components/SiteSelect'
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
-import { useSearchParams } from 'react-router'
-import DashboardBackLink from '../components/DashboardBackLink'
-import UploadProgress from '../components/UploadProgress'
 import { useUploadProgress } from '../hooks/useUploadProgress'
 import { useAuth } from '../context/auth'
 import AdminToasts from '../components/AdminToasts'
-import PhotoLightbox from '../components/PhotoLightbox'
+import { AdminPage, EmptyState, LoadError, Notice, PanelLoading } from '../components/admin/AdminKit'
+import AlbumsToolbar from '../components/admin/albums/AlbumsToolbar'
+import AlbumRow from '../components/admin/albums/AlbumRow'
+import AlbumEditor from '../components/admin/albums/AlbumEditor'
+import AlbumMediaManager from '../components/admin/albums/AlbumMediaManager'
+import {
+    ADMIN_MEDIA_PAGE_SIZE,
+    albumCatalogParams,
+    filterAlbumGroups,
+    isCurrentAlbumCover,
+    managementMediaKey,
+    photoSelectionKey,
+    shareLink,
+} from '../components/admin/albums/albumHelpers'
+import '../components/admin/albums/albums.css'
 import { useAdminToasts } from '../hooks/useAdminToasts'
 import useAdminAlbumCatalog from '../hooks/useAdminAlbumCatalog'
 import useDriveBackupStatus from '../hooks/useDriveBackupStatus'
+import useConfirm from '../hooks/useConfirm'
+import { useLeaveGuard } from '../hooks/useLeaveGuard'
 import { processImage, processVideo, extractFrameFromVideoElement } from '../utils/mediaUtils'
+import { fetchAlbumMediaPage } from '../utils/api'
 import {
     listUsersPage,
     updateAlbum,
@@ -20,185 +34,72 @@ import {
     deleteImages,
     requestUploadUrl,
     uploadFileToS3,
-    fetchAlbumMediaPage,
     addImagesToAlbum,
     updateImageThumbnail,
-} from '../utils/api'
-import { mediaDisplayUrl, mediaId, mediaThumbnailUrl } from '../utils/mediaUrls'
+} from '../utils/adminApi'
 import { createMediaUploadSession, UPLOAD_RETRY_HINT } from '../utils/mediaUpload'
 import { sortGalleryAlbums, sortGalleryCategories } from '../utils/galleryOrder'
-import { PUBLISH_CHECK_MINUTES, formatPublishAt, localDateTimeValue, publishAtIso, publishScheduleError } from '../utils/publishSchedule'
+import { localDateTimeValue, publishAtIso, publishScheduleError } from '../utils/publishSchedule'
 
-function urlPathMatchesKey(value, key) {
-    if (!value || !key) return false
-    if (value === key) return true
-    try {
-        const path = decodeURIComponent(new URL(value, window.location.origin).pathname).replace(/^\/+/, '')
-        return path === key || path.endsWith(`/${key}`)
-    } catch {
-        return false
-    }
+// The photo viewer (and its share/readiness helpers) loads only when a photo opens.
+const PhotoLightbox = lazy(() => import('../components/PhotoLightbox'))
+
+const HIGHLIGHT_MS = 2500
+
+function scopeName(scope) {
+    return scope === 'public' ? 'Main gallery' : scope === 'unlisted' ? 'Link only' : scope
 }
 
-function isCurrentAlbumCover(album, image) {
-    if (!album || !image) return false
-    const rawKey = image.rawKey || image.key || ''
-    const thumbKey = image.thumbKey || ''
-    return urlPathMatchesKey(album.coverImageUrl, rawKey)
-        || urlPathMatchesKey(album.coverThumbnailUrl, thumbKey)
-        || album.coverThumbKey === thumbKey
+// Where an album is listed on this page: its type and scope (or null if unknown).
+function albumPlace(album) {
+    if (!album) return null
+    const type = album.type === 'video' ? 'video' : 'photo'
+    if (album.visibility === 'public' || album.visibility === 'unlisted') return { type, scope: album.visibility }
+    return album.ownerEmail ? { type, scope: album.ownerEmail } : null
 }
 
-function managementMediaKey(image) {
-    const value = image?.rawKey || image?.key
-    return typeof value === 'string' && value.trim() ? value : ''
+function placeSearch({ type, scope, album, q }) {
+    const params = new URLSearchParams()
+    params.set('type', type)
+    if (scope && scope !== 'public') params.set('scope', scope)
+    if (album) params.set('album', album)
+    if (q) params.set('q', q)
+    return `?${params}`
 }
 
-function photoSelectionKey(image, index) {
-    return managementMediaKey(image) || image?.id || `photo-${index}`
+function isTypingTarget(target) {
+    if (!(target instanceof Element)) return false
+    return Boolean(target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
+        || target.isContentEditable
 }
 
-const ADMIN_ALBUM_PAGE_SIZE = 100
-const ADMIN_MEDIA_PAGE_SIZE = 48
-
-function albumCatalogParams(scope, typeFilter, users) {
-    const params = { type: typeFilter, limit: ADMIN_ALBUM_PAGE_SIZE }
-    if (scope === 'public' || scope === 'unlisted') {
-        return { ...params, visibility: scope }
-    }
-    const selectedUser = users.find((user) => user.email === scope)
-    return selectedUser?.sub
-        ? { ...params, visibility: 'private', ownerSub: selectedUser.sub }
-        : { ...params, visibility: 'private', ownerEmail: scope }
-}
-
-// Helper component for picking a thumbnail time for a video
-function VideoThumbnailScrubber({ file, time, onTimeChange }) {
-    const videoRef = useRef(null)
-    const [duration, setDuration] = useState(0)
-    const url = useMemo(() => URL.createObjectURL(file), [file])
-
-    useEffect(() => {
-        return () => URL.revokeObjectURL(url)
-    }, [url])
-
-    const handleLoadedMetadata = () => {
-        if (videoRef.current) {
-            setDuration(videoRef.current.duration)
-            videoRef.current.currentTime = time
-        }
-    }
-
-    const handleChange = (e) => {
-        const newTime = parseInt(e.target.value, 10)
-        onTimeChange(newTime)
-        if (videoRef.current) {
-            videoRef.current.currentTime = newTime
-        }
-    }
-
-    return (
-        <div className="flex items-center gap-4 bg-cream/30 p-3 rounded-lg border border-warm-border/50">
-            <div className="w-24 h-16 bg-black rounded overflow-hidden shrink-0 relative">
-                {url && (
-                    <video
-                        ref={videoRef}
-                        src={url}
-                        onLoadedMetadata={handleLoadedMetadata}
-                        className="w-full h-full object-contain"
-                        muted
-                        playsInline
-                    />
-                )}
-            </div>
-            <div className="flex-1">
-                <p className="text-sm font-medium text-charcoal truncate mb-2">{file.name}</p>
-                <div className="flex items-center gap-2">
-                    <span className="text-xs text-warm-gray">{time}s</span>
-                    <input
-                        type="range"
-                        min="0"
-                        max={duration ? Math.floor(duration) : 100}
-                        step="1"
-                        value={time}
-                        onChange={handleChange}
-                        className="flex-1 text-amber accent-amber"
-                    />
-                    <span className="text-xs text-warm-gray">{Math.floor(duration)}s</span>
-                </div>
-            </div>
-        </div>
-    )
-}
-
-// Scrubber for an already-uploaded video identified by URL (used for thumbnail re-generation)
-function VideoThumbnailFromUrl({ videoUrl, time, onTimeChange, onVideoRef }) {
-    const videoRef = useRef(null)
-    const [duration, setDuration] = useState(0)
-
-    const setRef = (el) => {
-        videoRef.current = el
-        if (onVideoRef) onVideoRef(el)
-    }
-
-    const handleLoadedMetadata = () => {
-        if (videoRef.current) {
-            setDuration(videoRef.current.duration)
-            videoRef.current.currentTime = time
-        }
-    }
-
-    const handleChange = (e) => {
-        const newTime = parseInt(e.target.value, 10)
-        onTimeChange(newTime)
-        if (videoRef.current) {
-            videoRef.current.currentTime = newTime
-        }
-    }
-
-    return (
-        <div className="flex items-center gap-4 bg-cream/30 p-3 rounded-lg border border-warm-border/50">
-            <div className="w-24 h-16 bg-black rounded overflow-hidden shrink-0">
-                <video
-                    ref={setRef}
-                    src={videoUrl}
-                    onLoadedMetadata={handleLoadedMetadata}
-                    onError={(e) => console.error('VideoThumbnailFromUrl load error:', e.target.error)}
-                    className="w-full h-full object-contain"
-                    crossOrigin="anonymous"
-                    muted
-                    playsInline
-                />
-            </div>
-            <div className="flex-1">
-                <p className="text-xs text-warm-gray truncate mb-2">{videoUrl.split('/').pop()}</p>
-                <div className="flex items-center gap-2">
-                    <span className="text-xs text-warm-gray">{time}s</span>
-                    <input
-                        type="range"
-                        min="0"
-                        max={duration ? Math.floor(duration) : 100}
-                        step="1"
-                        value={time}
-                        onChange={handleChange}
-                        className="flex-1 text-amber accent-amber"
-                    />
-                    <span className="text-xs text-warm-gray">{Math.floor(duration)}s</span>
-                </div>
-            </div>
-        </div>
-    )
-}
-
-// Manage albums page — full CRUD for main gallery and per-user albums
+// Albums admin page — full CRUD for main gallery, link-only, and per-client albums.
+// URL: ?type=photo|video&scope=public|unlisted|<client email>&q=<title>&album=<id>
 function ManageAlbums() {
-    const [searchParams] = useSearchParams()
-    const typeFilter = searchParams.get('type') || 'photo' // 'photo' or 'video'
+    const [searchParams, setSearchParams] = useSearchParams()
+    const location = useLocation()
+    const navigationType = useNavigationType()
+    const typeFilter = searchParams.get('type') === 'video' ? 'video' : 'photo'
+    // Scope: 'public' for main gallery, 'unlisted' for link-only, or a client email
+    const scope = searchParams.get('scope') || 'public'
+    const deepLinkAlbumId = searchParams.get('album') || ''
+    const urlQuery = searchParams.get('q') || ''
 
     const { getIdToken } = useAuth()
 
-    // Scope: 'public' for main gallery, or a user email for private albums
-    const [scope, setScope] = useNavigationState('scope', 'public')
+    const updateParams = useCallback((changes, options) => {
+        setSearchParams((current) => {
+            const next = new URLSearchParams(current)
+            for (const [name, value] of Object.entries(changes)) {
+                if (value == null || value === '' || (name === 'scope' && value === 'public')) next.delete(name)
+                else next.set(name, value)
+            }
+            return next
+        }, options)
+    }, [setSearchParams])
+    const setScope = useCallback((value) => updateParams({ scope: value, album: null }), [updateParams])
+    const setType = useCallback((value) => updateParams({ type: value, album: null }), [updateParams])
+
     const [users, setUsers] = useState([])
     const [userSearch, setUserSearch] = useState('')
     const [viewMode, setViewMode] = useNavigationState('viewMode', 'manage')
@@ -210,6 +111,24 @@ function ManageAlbums() {
     const [editDate, setEditDate] = useState('')
     const [editCategory, setEditCategory] = useState('')
     const [editPublish, setEditPublish] = useState('')
+    const [editFocusPublish, setEditFocusPublish] = useState(false)
+    const [editOriginal, setEditOriginal] = useState(null)
+    const [confirm, confirmDialog] = useConfirm()
+
+    // Title search: the field updates at once; the URL follows with replace
+    // (no history entry per keystroke). Back/forward restores the URL's search.
+    const [titleSearch, setTitleSearchState] = useState(urlQuery)
+    const [syncedLocation, setSyncedLocation] = useState(location.key)
+    if (syncedLocation !== location.key) {
+        setSyncedLocation(location.key)
+        if (navigationType === 'POP' && urlQuery !== titleSearch) setTitleSearchState(urlQuery)
+    }
+    const setTitleSearch = useCallback((value) => {
+        setTitleSearchState(value)
+        updateParams({ q: value.trim() ? value : null }, { replace: true })
+    }, [updateParams])
+    const deferredSearch = useDeferredValue(titleSearch)
+    const searchRef = useRef(null)
 
     // Album detail view (images) — tracks which albumId is expanded
     const [expandedAlbumId, setExpandedAlbumId] = useState(null)
@@ -225,6 +144,8 @@ function ManageAlbums() {
     const [addingFiles, setAddingFiles] = useState([])
     const [addingVideoFiles, setAddingVideoFiles] = useState([]) // [{ file, time }]
     const [uploadingMore, setUploadingMore] = useState(false)
+    // Leaving the page cancels the upload, so ask first.
+    useLeaveGuard(uploadingMore)
     const uploadSession = useRef(null)
     useEffect(() => () => uploadSession.current?.cancel(), [])
     const { progress: uploadProgress, startUpload } = useUploadProgress()
@@ -247,6 +168,13 @@ function ManageAlbums() {
     const [savingOrder, setSavingOrder] = useState(false)
     const [savingAlbumIds, setSavingAlbumIds] = useState(() => new Set())
     const albumCardRefs = useRef(new Map())
+    const registerRow = useCallback((albumId, node) => {
+        if (node) albumCardRefs.current.set(albumId, node)
+        else albumCardRefs.current.delete(albumId)
+    }, [])
+    const [highlightId, setHighlightId] = useState(null)
+    const [revealId, setRevealId] = useState(null)
+    const [deepLinkNotice, setDeepLinkNotice] = useState(null)
 
     useEffect(() => {
         if (!lightboxNotice) return undefined
@@ -283,9 +211,20 @@ function ManageAlbums() {
         [scope, typeFilter, selectedOwnerSub],
     )
 
-    const { albums, setAlbums, patch: patchCatalogAlbum, remove: removeCatalogAlbum, loading, loadingMore, catalogError, retry: retryCatalog } = useAdminAlbumCatalog(catalogParams, getIdToken, scope === 'public' || scope === 'unlisted' ? '' : scope)
+    const {
+        albums, setAlbums, patch: patchCatalogAlbum, remove: removeCatalogAlbum, restore: restoreCatalogAlbum,
+        loading, loadingMore, refreshing, catalogError, retry: retryCatalog,
+    } = useAdminAlbumCatalog(catalogParams, getIdToken, scope === 'public' || scope === 'unlisted' ? '' : scope)
+    const catalogKey = `${scope}:${typeFilter}`
+    const catalogKeyRef = useRef(catalogKey)
+    useEffect(() => { catalogKeyRef.current = catalogKey }, [catalogKey])
 
-    const { statuses: backupStatuses, refresh: refreshBackupStatus, retry: retryBackup } = useDriveBackupStatus(albums.map((album) => album.albumId), getIdToken, notify)
+    // Check Drive backups once the whole catalog is known, not per page.
+    const backupIds = useMemo(
+        () => (loading || loadingMore ? null : albums.map((album) => album.albumId)),
+        [albums, loading, loadingMore],
+    )
+    const { statuses: backupStatuses, refresh: refreshBackupStatus, retry: retryBackup } = useDriveBackupStatus(backupIds, getIdToken, notify)
 
     useEffect(() => {
         const term = userSearch.trim()
@@ -336,7 +275,7 @@ function ManageAlbums() {
         }
     }, [patchCatalogAlbum])
 
-    const canReorderGallery = scope === 'public' && viewMode === 'arrange' && !loadingMore && !catalogError
+    const canReorderGallery = scope === 'public' && viewMode === 'arrange' && !loadingMore && !refreshing && !catalogError
 
     async function moveAlbum(album, direction) {
         if (!canReorderGallery || savingOrder) return
@@ -367,7 +306,7 @@ function ManageAlbums() {
         try {
             const token = await getIdToken()
             await updateGalleryOrder(token, { albumType: typeFilter, albumIds: orderedIds })
-            setActionSuccess('Album order updated!')
+            setActionSuccess('Order saved.')
 
         } catch (error) {
             setAlbums(previousAlbums)
@@ -402,7 +341,7 @@ function ManageAlbums() {
                 albumType: typeFilter,
                 categoryNames: reorderedCategories,
             })
-            setActionSuccess('Category order updated!')
+            setActionSuccess('Order saved.')
 
         } catch (error) {
             setAlbums(previousAlbums)
@@ -425,6 +364,7 @@ function ManageAlbums() {
             setLightboxImageKey(null)
             setMediaNextCursor(null)
             setEditingAlbum(null)
+            setEditOriginal(null)
             setViewMode('manage')
             setCategoryFilter('')
             setCollapsedCategories(new Set())
@@ -433,7 +373,7 @@ function ManageAlbums() {
     }, [scope, typeFilter, setCategoryFilter, setCollapsedCategories, setViewMode])
 
     function enterArrangeMode() {
-        if (loadingMore || catalogError) return
+        if (loadingMore || refreshing || catalogError) return
         mediaRequest.current += 1
         mediaController.current?.abort()
         setExpandedAlbumId(null)
@@ -532,14 +472,61 @@ function ManageAlbums() {
     }
 
     // Start editing album metadata
-    function startEdit(album) {
+    function startEdit(album, focusPublish = false) {
+        const original = {
+            albumId: album.albumId,
+            title: album.title,
+            description: album.description || '',
+            category: album.category || '',
+            // Parse ISO date to YYYY-MM-DD for the date input
+            date: album.createdAt ? album.createdAt.split('T')[0] : '',
+            publish: album.publishAt ? localDateTimeValue(new Date(album.publishAt)) : '',
+        }
         setEditingAlbum(album.albumId)
-        setEditTitle(album.title)
-        setEditDesc(album.description || '')
-        setEditCategory(album.category || '')
-        // Parse ISO date to YYYY-MM-DD for the date input
-        setEditDate(album.createdAt ? album.createdAt.split('T')[0] : '')
-        setEditPublish(album.publishAt ? localDateTimeValue(new Date(album.publishAt)) : '')
+        setEditOriginal(original)
+        setEditFocusPublish(focusPublish)
+        setEditTitle(original.title)
+        setEditDesc(original.description)
+        setEditCategory(original.category)
+        setEditDate(original.date)
+        setEditPublish(original.publish)
+    }
+
+    const editDirty = Boolean(editingAlbum && editOriginal && (
+        editTitle !== editOriginal.title
+        || editDesc !== editOriginal.description
+        || editCategory !== editOriginal.category
+        || editDate !== editOriginal.date
+        || editPublish !== editOriginal.publish
+    ))
+
+    // Put focus back on the row's "⋯" button (the row may have re-rendered or moved).
+    function focusRowMenu(albumId) {
+        window.requestAnimationFrame(() => {
+            albumCardRefs.current.get(albumId)?.querySelector('.admin-albums-menu-trigger')?.focus()
+        })
+    }
+
+    function closeEditor(albumId) {
+        setEditingAlbum(null)
+        setEditOriginal(null)
+        if (albumId) focusRowMenu(albumId)
+    }
+
+    // Opening another editor or action asks first, but only if something changed.
+    async function confirmDiscardEdits() {
+        if (!editDirty) return true
+        const discard = await confirm({
+            title: 'Discard changes?',
+            message: `Your edits to “${editOriginal.title}” aren’t saved.`,
+            confirmLabel: 'Discard',
+            danger: true,
+        })
+        if (discard) {
+            setEditingAlbum(null)
+            setEditOriginal(null)
+        }
+        return discard
     }
 
     // A link-only album's publish time: set, moved, or cleared (null).
@@ -587,8 +574,8 @@ function ManageAlbums() {
                 ...(updated || {}),
                 ...(Object.hasOwn(updates, 'publishAt') ? { publishAt: updated?.publishAt ?? null } : {}),
             })
-            setEditingAlbum(null)
-            setActionSuccess('Album updated!')
+            closeEditor(albumId)
+            setActionSuccess('Album updated.')
             refreshBackupStatus()
 
         } catch (err) {
@@ -598,19 +585,28 @@ function ManageAlbums() {
         }
     }
 
-    // Delete entire album
-    async function handleDelete(albumId) {
-        if (!confirm('Delete this album? It is hidden right away and moves to Recently Deleted, where you can restore it for 30 days before it is permanently deleted. For a privacy deletion request, delete it permanently from Recently Deleted and review Google Drive backups and archives separately.')) return
+    // Move an album to Recently deleted right away; the toast offers Undo.
+    async function handleDelete(album) {
+        const albumId = album.albumId
         setActionError('')
         setAlbumSaving(albumId, true)
         try {
             const token = await getIdToken()
             await updateAlbum(token, albumId, { trash: true })
             removeCatalogAlbum(albumId)
-            setActionSuccess('Moved to Recently Deleted.')
+            notify('Moved to Recently deleted.', 'success', {
+                action: { label: 'Undo', onClick: () => undoDelete(album, catalogKey) },
+            })
+            if (editingAlbum === albumId) {
+                setEditingAlbum(null)
+                setEditOriginal(null)
+            }
             if (expandedAlbumId === albumId) {
+                mediaRequest.current += 1
+                mediaController.current?.abort()
                 setExpandedAlbumId(null)
                 setAlbumImages([])
+                setLightboxImageKey(null)
                 setMediaNextCursor(null)
             }
 
@@ -621,6 +617,43 @@ function ManageAlbums() {
         }
     }
 
+    // Same restore call Recently deleted uses, then refresh this list.
+    async function undoDelete(album, fromCatalog) {
+        try {
+            const token = await getIdToken()
+            const restored = await updateAlbum(token, album.albumId, { restore: true })
+            if (catalogKeyRef.current === fromCatalog) {
+                restoreCatalogAlbum({ ...album, ...(restored || {}) })
+                retryCatalog()
+            }
+            setActionSuccess(`“${album.title}” restored.`)
+        } catch (err) {
+            setActionError(err.message || 'Couldn’t restore it. Try Recently deleted.')
+        }
+    }
+
+    async function copyShareLink(link) {
+        try {
+            if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+            await navigator.clipboard.writeText(link)
+            setActionSuccess('Link copied.')
+        } catch {
+            notify(
+                <span className="admin-albums-copy-fallback">
+                    Couldn’t copy. Select the link and copy it:
+                    <input
+                        readOnly
+                        className="admin-input"
+                        value={link}
+                        aria-label="Share link"
+                        onFocus={(event) => event.currentTarget.select()}
+                    />
+                </span>,
+                'error',
+            )
+        }
+    }
+
 
 
     // Remove specific image
@@ -628,19 +661,20 @@ function ManageAlbums() {
         if (deletingImageKey) return
         const key = managementMediaKey(img)
         if (!key) {
-            const message = 'This item is missing its management key. Refresh the album and try again.'
+            const message = 'Refresh the album and try again.'
             setActionError(message)
             if (fromLightbox) setLightboxNotice({ message, kind: 'error' })
             return
         }
         const expandedAlbum = albums.find((album) => album.albumId === expandedAlbumId)
         const deletingCover = isCurrentAlbumCover(expandedAlbum, img)
-        const message = deletingCover
-            ? 'This is the current album cover. Removing it will automatically use another remaining item as the cover, or clear the cover if the album becomes empty. Continue?'
-            : 'Remove this item?'
-        if (!confirm(message)) return
         const albumId = expandedAlbumId
         const requestScope = mediaRequest.current
+        const confirmed = await confirm(deletingCover
+            ? { title: 'This is the album cover. Remove it?', message: 'Another item becomes the cover.', confirmLabel: 'Remove', danger: true }
+            : { title: 'Remove this item?', confirmLabel: 'Remove', danger: true })
+        // The album panel may have closed or changed while the dialog was open.
+        if (!confirmed || requestScope !== mediaRequest.current) return
         let removalShown = false
         let cleanupPending = false
         const showRemoved = (albumPatch, pending = false) => {
@@ -654,8 +688,8 @@ function ManageAlbums() {
                     if (current !== key) return current
                     return remaining.length ? photoSelectionKey(remaining[nextIndex], nextIndex) : null
                 })
-                setLightboxNotice({ message: pending ? 'Photo removed from the album. File cleanup is finishing.'
-                    : deletingCover ? 'Photo deleted and album cover refreshed.' : 'Photo deleted.', kind: 'success' })
+                setLightboxNotice({ message: pending ? 'Photo removed.'
+                    : deletingCover ? 'Removed. Cover updated.' : 'Photo deleted.', kind: 'success' })
             }
             setAlbumImages((current) => current.filter((item) => managementMediaKey(item) !== key))
             patchAlbum(albumId, albumPatch || {
@@ -671,17 +705,17 @@ function ManageAlbums() {
                     cleanupPending = true
                     showRemoved(null, true)
                     setDeletingImageKey((current) => current === key ? null : current)
-                    setActionSuccess('Item removed from the album. File cleanup is finishing.')
+                    setActionSuccess('Removed.')
                 },
             })
             showRemoved(result?.album)
             if (cleanupPending && result?.album && requestScope === mediaRequest.current) patchAlbum(albumId, result.album)
             refreshBackupStatus()
-            setActionSuccess(deletingCover ? 'Item removed and album cover refreshed!' : 'Item removed!')
+            setActionSuccess(deletingCover ? 'Removed. Cover updated.' : 'Item removed.')
 
         } catch (err) {
             const message = cleanupPending
-                ? 'Item removed from the album, but file cleanup could not be confirmed. Refresh the album shortly.'
+                ? 'Removed. Refresh to confirm.'
                 : err.message || 'Item could not be removed.'
             setActionError(message)
             if (fromLightbox) setLightboxNotice({ message, kind: 'error' })
@@ -695,7 +729,7 @@ function ManageAlbums() {
         const albumId = expandedAlbumId
         const requestScope = mediaRequest.current
         if (!rawKey) {
-            const message = 'This item is missing its management key. Refresh the album and try again.'
+            const message = 'Refresh the album and try again.'
             setActionError(message)
             if (fromLightbox) setLightboxNotice({ message, kind: 'error' })
             return
@@ -711,11 +745,11 @@ function ManageAlbums() {
                 setAlbumImages(current => current.map(item => managementMediaKey(item) === rawKey
                     ? { ...item, ...result.item, isFavorite } : item))
             }
-            setActionSuccess(isFavorite ? 'Photo added to featured photos.' : 'Photo removed from featured photos.')
-            if (fromLightbox) setLightboxNotice({ message: isFavorite ? 'Photo added to featured photos.' : 'Photo removed from featured photos.', kind: 'success' })
+            setActionSuccess(isFavorite ? 'Featured.' : 'Unfeatured.')
+            if (fromLightbox) setLightboxNotice({ message: isFavorite ? 'Featured.' : 'Unfeatured.', kind: 'success' })
         } catch (err) {
-            setActionError(err.message || 'The favorite could not be saved. Please try again.')
-            if (fromLightbox) setLightboxNotice({ message: err.message || 'The favorite could not be saved.', kind: 'error' })
+            setActionError(err.message || "Couldn't save. Try again.")
+            if (fromLightbox) setLightboxNotice({ message: err.message || "Couldn't save.", kind: 'error' })
         } finally {
             favoriteRequests.current.delete(rawKey)
             setSavingFavorites(new Set(favoriteRequests.current))
@@ -726,7 +760,7 @@ function ManageAlbums() {
     async function handleSetCover(img, fromLightbox = false) {
         const imgKey = managementMediaKey(img)
         if (!imgKey) {
-            const message = 'This item is missing its management key. Refresh the album and try again.'
+            const message = 'Refresh the album and try again.'
             setActionError(message)
             if (fromLightbox) setLightboxNotice({ message, kind: 'error' })
             return
@@ -743,8 +777,8 @@ function ManageAlbums() {
             setAlbumSaving(expandedAlbumId, true)
             const updated = await updateAlbum(token, expandedAlbumId, updates)
             patchAlbum(expandedAlbumId, { ...updates, ...(updated || {}) })
-            setActionSuccess('Cover image updated!')
-            if (fromLightbox) setLightboxNotice({ message: 'Cover image updated!', kind: 'success' })
+            setActionSuccess('Cover updated.')
+            if (fromLightbox) setLightboxNotice({ message: 'Cover updated.', kind: 'success' })
 
         } catch (err) {
             setActionError(err.message)
@@ -761,12 +795,12 @@ function ManageAlbums() {
         const rawKey = managementMediaKey(img)
 
         if (!rawKey) {
-            setActionError('This video is missing its management key. Refresh the album and try again.')
+            setActionError('Refresh the album and try again.')
             return
         }
 
         if (!scrubberVideoRef.current) {
-            setActionError('Video not loaded yet — try again in a moment')
+            setActionError('Video is still loading.')
             return
         }
 
@@ -811,7 +845,7 @@ function ManageAlbums() {
             }
 
             setEditingThumbKey(null)
-            setActionSuccess('Thumbnail updated!')
+            setActionSuccess('Thumbnail updated.')
 
         } catch (err) {
             setActionError(err.message)
@@ -852,7 +886,8 @@ function ManageAlbums() {
             setAddingFiles([])
             setAddingVideoFiles([])
             if (addFilesRef.current) addFilesRef.current.value = ''
-            setActionSuccess(`Added ${isVideo ? addingVideoFiles.length : addingFiles.length} ${isVideo ? 'video(s)' : 'image(s)'}!`)
+            const added = isVideo ? addingVideoFiles.length : addingFiles.length
+            setActionSuccess(`Added ${added} ${isVideo ? 'video' : 'photo'}${added === 1 ? '' : 's'}.`)
             refreshBackupStatus()
             // If every prior media page is loaded, append the freshly signed
             // records. Otherwise keep the current page stable and update count.
@@ -888,7 +923,7 @@ function ManageAlbums() {
     }, [albums]);
 
     // Group albums by category
-    const { groupedAlbums, sortedCategories } = useMemo(() => {
+    const albumGroups = useMemo(() => {
         const grouped = albums.reduce((acc, album) => {
             const cat = album.category || 'Uncategorized';
             if (!acc[cat]) acc[cat] = [];
@@ -904,39 +939,213 @@ function ManageAlbums() {
 
         return { groupedAlbums: grouped, sortedCategories: sorted };
     }, [albums]);
+    const { groupedAlbums, sortedCategories } = albumGroups
 
     const lightboxIndex = lightboxImageKey === null ? -1 : albumImages.findIndex((image, index) => photoSelectionKey(image, index) === lightboxImageKey)
     const lightboxImage = lightboxIndex >= 0 ? albumImages[lightboxIndex] : null
     const lightboxAlbum = albums.find((album) => album.albumId === expandedAlbumId)
     const showPhotoLightbox = typeFilter === 'photo' && expandedAlbumId && lightboxImage
     const navigateLightbox = (direction) => {
-        if (!albumImages.length || lightboxIndex < 0 || deletingImageKey) return
+        if (!albumImages.length || lightboxIndex < 0 || deletingImageKey || confirmDialog) return
         const nextIndex = (lightboxIndex + direction + albumImages.length) % albumImages.length
         setLightboxImageKey(photoSelectionKey(albumImages[nextIndex], nextIndex))
         setLightboxNotice(null)
     }
+    const arranging = viewMode === 'arrange'
+    const isVideo = typeFilter === 'video'
+    const partialCounts = loadingMore || Boolean(catalogError)
+    // Filtering follows a deferred copy of the search so typing stays responsive.
+    const query = arranging ? '' : deferredSearch.trim().toLowerCase()
+    const typedQuery = arranging ? '' : titleSearch.trim()
+    const { matchesByCategory, visibleCategories } = useMemo(
+        () => filterAlbumGroups(albumGroups, query, categoryFilter),
+        [albumGroups, query, categoryFilter],
+    )
+    const categoryCounts = Object.fromEntries(sortedCategories.map((name) => [name, groupedAlbums[name].length]))
+    const scopeLabel = scopeName(scope)
+    const countLabel = loading && albums.length === 0
+        ? 'Loading…'
+        : `${albums.length}${partialCounts ? '+' : ''} ${typeFilter} album${albums.length === 1 ? '' : 's'}`
+
+    function closeMedia() {
+        mediaRequest.current += 1
+        mediaController.current?.abort()
+        setExpandedAlbumId(null)
+        setAlbumImages([])
+        setLightboxImageKey(null)
+        setMediaNextCursor(null)
+    }
+
+    function toggleCategory(cat) {
+        setCollapsedCategories((current) => {
+            const next = new Set(current)
+            if (next.has(cat)) next.delete(cat)
+            else next.add(cat)
+            return next
+        })
+    }
+
+    function handleRowAction(action, album) {
+        if (action === 'copy-link') return copyShareLink(shareLink(album))
+        if (action === 'retry-backup') return retryBackup(album.albumId)
+        // Unsaved edits ask first; otherwise the action runs right away.
+        if (editDirty) {
+            return confirmDiscardEdits().then((discard) => (discard ? runRowAction(action, album) : undefined))
+        }
+        return runRowAction(action, album)
+    }
+
+    function runRowAction(action, album) {
+        if (action === 'edit') return startEdit(album)
+        if (action === 'schedule') return startEdit(album, true)
+        if (action === 'media') return toggleAlbumImages(album)
+        if (action === 'publish-now') return changeSchedule(album, { visibility: 'public' }, 'Album published.')
+        if (action === 'cancel-schedule') return changeSchedule(album, { publishAt: null }, 'Schedule cancelled.')
+        if (action === 'trash') return handleDelete(album)
+        return undefined
+    }
+
+    // Rows are memoized; hand them stable callbacks that call the latest handlers.
+    const latest = useRef({})
+    useEffect(() => {
+        latest.current = { handleRowAction, moveAlbum }
+    })
+    const onRowAction = useCallback((action, album) => latest.current.handleRowAction?.(action, album), [])
+    const onMoveAlbum = useCallback((album, direction) => latest.current.moveAlbum?.(album, direction), [])
+
+    // "/" focuses the title search unless the user is typing or a dialog is open.
+    useEffect(() => {
+        const onKeyDown = (event) => {
+            if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return
+            if (isTypingTarget(event.target) || isTypingTarget(document.activeElement)) return
+            if (document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')) return
+            const field = searchRef.current
+            if (!field) return
+            event.preventDefault()
+            field.focus()
+            field.select()
+        }
+        document.addEventListener('keydown', onKeyDown)
+        return () => document.removeEventListener('keydown', onKeyDown)
+    }, [])
+
+    // Deep link (?album=<id>): once the list can answer, show that row, scroll
+    // it into view, mark it briefly, and focus it. If it lives elsewhere, say
+    // where with a link to that list.
+    const handledDeepLink = useRef('')
+    const deepLinkKey = deepLinkAlbumId ? `${catalogKey}:${deepLinkAlbumId}` : ''
+    const deepLinkAlbum = deepLinkAlbumId ? albums.find((album) => album.albumId === deepLinkAlbumId) : null
+    const deepLinkReady = Boolean(deepLinkKey) && !loading && (Boolean(deepLinkAlbum) || (!loadingMore && !refreshing))
+    useEffect(() => {
+        if (!deepLinkReady || handledDeepLink.current === deepLinkKey) return undefined
+        handledDeepLink.current = deepLinkKey
+        const controller = new AbortController()
+        if (deepLinkAlbum) {
+            const frame = window.requestAnimationFrame(() => {
+                const cat = deepLinkAlbum.category || 'Uncategorized'
+                const title = String(deepLinkAlbum.title || '').toLowerCase()
+                setDeepLinkNotice(null)
+                setViewMode('manage')
+                setCategoryFilter((current) => (current && current !== cat ? '' : current))
+                setCollapsedCategories((current) => {
+                    if (!current.has(cat)) return current
+                    const next = new Set(current)
+                    next.delete(cat)
+                    return next
+                })
+                if (titleSearch.trim() && !title.includes(titleSearch.trim().toLowerCase())) setTitleSearch('')
+                setHighlightId(deepLinkAlbumId)
+                setRevealId(deepLinkAlbumId)
+            })
+            return () => window.cancelAnimationFrame(frame)
+        }
+        const here = { type: typeFilter, scope }
+        ;(async () => {
+            let notice
+            try {
+                const token = await getIdToken()
+                const page = await fetchAlbumMediaPage(token, deepLinkAlbumId, { limit: 1 }, { signal: controller.signal })
+                const album = page?.album
+                const place = albumPlace(album)
+                const title = album?.title ? `“${album.title}”` : 'That album'
+                if (!album) {
+                    notice = { message: 'That album wasn’t found. It may have been deleted.' }
+                } else if (album.trashedAt) {
+                    notice = { message: `${title} is in Recently deleted.`, to: '/admin/recently-deleted', label: 'Open Recently deleted' }
+                } else if (place && (place.type !== here.type || place.scope !== here.scope)) {
+                    notice = {
+                        message: `${title} isn’t in ${scopeName(here.scope)} ${here.type} albums. It’s in ${scopeName(place.scope)} (${place.type}).`,
+                        to: { search: placeSearch({ ...place, album: deepLinkAlbumId }) },
+                        label: 'Show it',
+                    }
+                } else {
+                    notice = { message: `${title} isn’t in this list.` }
+                }
+            } catch (error) {
+                if (controller.signal.aborted) return
+                notice = { message: error?.status === 404 ? 'That album wasn’t found. It may have been deleted.' : 'That album isn’t in this list.' }
+            }
+            if (!controller.signal.aborted) setDeepLinkNotice({ key: deepLinkKey, ...notice })
+        })()
+        return () => {
+            controller.abort()
+            if (handledDeepLink.current === deepLinkKey) handledDeepLink.current = ''
+        }
+        // Runs once per deep link when the list is ready; later edits don't re-run it.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [deepLinkReady, deepLinkKey])
+
+    // Scroll to and focus a revealed row once it is rendered.
+    useEffect(() => {
+        if (!revealId) return undefined
+        const node = albumCardRefs.current.get(revealId)
+        if (!node) return undefined
+        const frame = window.requestAnimationFrame(() => {
+            const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+            node.scrollIntoView?.({ block: 'center', behavior: reduce ? 'auto' : 'smooth' })
+            node.focus({ preventScroll: true })
+            setRevealId(null)
+        })
+        return () => window.cancelAnimationFrame(frame)
+    })
+
+    useEffect(() => {
+        if (!highlightId) return undefined
+        const timer = window.setTimeout(() => setHighlightId(null), HIGHLIGHT_MS)
+        return () => window.clearTimeout(timer)
+    }, [highlightId])
+
+    const otherType = isVideo ? 'photo' : 'video'
+    const otherScopes = scope === 'public' ? ['unlisted'] : scope === 'unlisted' ? ['public'] : ['public', 'unlisted']
+    const noMatch = (
+        <div className="admin-albums-nomatch">
+            <p>No match here.</p>
+            <div className="admin-albums-nomatch-actions">
+                <button type="button" className="admin-button is-small" onClick={() => updateParams({ type: otherType, album: null, q: typedQuery })}>
+                    Try {otherType} albums
+                </button>
+                {otherScopes.map((value) => (
+                    <button key={value} type="button" className="admin-button is-small" onClick={() => updateParams({ scope: value, album: null, q: typedQuery })}>
+                        Try {scopeName(value)}
+                    </button>
+                ))}
+            </div>
+        </div>
+    )
+    const visibleNotice = deepLinkNotice?.key === deepLinkKey ? deepLinkNotice : null
 
     return (
-        <div aria-busy={loading || loadingMore} className="max-w-5xl mx-auto px-6 py-12 pt-[88px] md:pt-[104px]">
-            <div className="animate-slide-up">
-                {/* Back link */}
-                <DashboardBackLink className="inline-flex items-center gap-2 text-sm font-medium text-warm-gray hover:text-amber transition-colors duration-200 mb-8">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
-                    Back to Dashboard
-                </DashboardBackLink>
+        <AdminPage
+            title="Albums"
+            description={`${countLabel} · ${scopeLabel}`}
+            className="admin-albums"
+            actions={<Link to={isVideo ? '/admin/upload?type=video' : '/admin/upload'} className="admin-button is-primary">New album</Link>}
+        >
+            <AdminToasts toasts={toasts} dismiss={dismiss} />
+            {confirmDialog && createPortal(<div className="admin-albums-confirm-layer">{confirmDialog}</div>, document.body)}
 
-                <div className="mb-10">
-                    <h1 className="font-serif text-4xl font-semibold text-charcoal">
-                        Manage {typeFilter === 'video' ? 'Video' : 'Photo'} Albums
-                    </h1>
-                    <p className="mt-2 text-warm-gray">Edit, add photos, remove photos, delete albums, or arrange the main gallery.</p>
-                </div>
-
-                <AdminToasts toasts={toasts} dismiss={dismiss} />
-
-                {showPhotoLightbox && (
+            {showPhotoLightbox && (
+                <Suspense fallback={null}>
                     <PhotoLightbox
                         images={albumImages}
                         index={lightboxIndex}
@@ -955,560 +1164,176 @@ function ManageAlbums() {
                             onDelete: (image) => handleRemoveImage(image, true),
                         }}
                     />
-                )}
+                </Suspense>
+            )}
 
-                {/* Scope selector */}
-                <div className="bg-white rounded-2xl p-6 shadow-warm border border-warm-border mb-8">
-                    <label className="block text-sm font-medium text-charcoal mb-3">Viewing</label>
-                    <div className="flex gap-3 flex-wrap">
-                        <button
-                            onClick={() => setScope('public')}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${scope === 'public'
-                                ? 'bg-amber text-white'
-                                : 'bg-cream text-warm-gray hover:bg-cream-dark'
-                                }`}
-                        >
-                            Main Gallery
-                        </button>
-                        <button
-                            onClick={() => setScope('unlisted')}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer ${scope === 'unlisted'
-                                ? 'bg-amber text-white'
-                                : 'bg-cream text-warm-gray hover:bg-cream-dark'
-                                }`}
-                        >
-                            Link Only
-                        </button>
-                        {/* User dropdown with search */}
-                        <div className="flex-1 min-w-[200px]">
-                            <input
-                                type="text"
-                                placeholder="Search users…"
-                                value={userSearch}
-                                onChange={(e) => setUserSearch(e.target.value)}
-                                className="w-full px-3 py-2 rounded-lg border border-warm-border bg-cream/50 text-sm focus:outline-none focus:ring-2 focus:ring-amber/40"
-                            />
-                            {userSearch && (
-                                <div className="mt-1 bg-white border border-warm-border rounded-lg shadow-warm max-h-40 overflow-y-auto">
-                                    {filteredUsers.map((u) => (
-                                        <button
-                                            key={u.email}
-                                            onClick={() => { setScope(u.email); setUserSearch('') }}
-                                            className="w-full text-left px-3 py-2 text-sm hover:bg-cream transition-colors cursor-pointer"
-                                        >
-                                            {u.email}
-                                        </button>
-                                    ))}
-                                    {filteredUsers.length === 0 && (
-                                        <p className="px-3 py-2 text-sm text-warm-gray">No users found</p>
-                                    )}
-                                </div>
-                            )}
-                        </div>
-                    </div>
-                    {scope !== 'public' && scope !== 'unlisted' && (
-                        <p className="mt-2 text-sm text-amber-dark font-medium">Viewing albums for: {scope}</p>
-                    )}
-                </div>
+            <AlbumsToolbar
+                type={typeFilter}
+                onTypeChange={setType}
+                scope={scope}
+                onScopeChange={setScope}
+                userSearch={userSearch}
+                onUserSearch={setUserSearch}
+                users={filteredUsers}
+                search={titleSearch}
+                onSearch={setTitleSearch}
+                searchRef={searchRef}
+                categories={sortedCategories}
+                categoryCounts={categoryCounts}
+                partialCounts={partialCounts}
+                categoryFilter={categoryFilter}
+                onCategoryFilter={setCategoryFilter}
+                arranging={arranging}
+                canArrange={scope === 'public'}
+                arrangeDisabled={!arranging && (loadingMore || loading || refreshing || Boolean(catalogError))}
+                arrangeLabel={arranging ? 'Done' : loadingMore ? 'Loading all albums…' : 'Arrange'}
+                onToggleArrange={() => (arranging ? setViewMode('manage') : enterArrangeMode())}
+            />
 
-                {scope === 'public' && (
-                    <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warm-border bg-white p-2 shadow-warm-sm">
-                        <div className="flex gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setViewMode('manage')}
-                                className={`rounded-xl px-4 py-2 text-sm font-medium transition-colors cursor-pointer ${viewMode === 'manage' ? 'bg-amber text-white' : 'text-warm-gray hover:bg-cream'}`}
-                            >
-                                Manage Albums
-                            </button>
-                            <button
-                                type="button"
-                                onClick={enterArrangeMode}
-                                disabled={loadingMore || loading || Boolean(catalogError)}
-                                className={`rounded-xl px-4 py-2 text-sm font-medium transition-colors cursor-pointer disabled:cursor-wait disabled:opacity-60 ${viewMode === 'arrange' ? 'bg-amber text-white' : 'text-warm-gray hover:bg-cream'}`}
-                            >
-                                {loadingMore && viewMode === 'arrange' ? 'Loading all albums…' : 'Arrange Gallery'}
-                            </button>
-                        </div>
-                        <span className="px-3 text-xs text-warm-gray" aria-live="polite">
-                            {loadingMore ? 'Loading all albums…' : `${albums.length} album${albums.length === 1 ? '' : 's'} loaded`}
-                        </span>
-                    </div>
-                )}
+            {visibleNotice && (
+                <Notice
+                    tone="warn"
+                    action={visibleNotice.to ? <Link to={visibleNotice.to} className="admin-button is-small">{visibleNotice.label}</Link> : undefined}
+                >
+                    {visibleNotice.message}
+                </Notice>
+            )}
+            {canReorderGallery && !loading && albums.length > 0 && (
+                <p role="status" className="admin-albums-note">Use the arrows to reorder. Changes save as you go.</p>
+            )}
+            {loadingMore && !loading && <p role="status" className="admin-albums-note">Loading remaining albums…</p>}
+            {catalogError && albums.length > 0 && (
+                <Notice tone="bad" action={<button type="button" className="admin-button is-small" onClick={retryCatalog}>Retry album loading</button>}>
+                    {catalogError}
+                </Notice>
+            )}
 
-                {canReorderGallery && !loading && albums.length > 0 && (
-                    <div className="mb-8 rounded-2xl border border-amber/20 bg-amber/5 px-5 py-4 text-sm text-warm-gray">
-                        Use the category arrows to arrange sections. Choose Show albums to reorder individual albums within a section.
-                    </div>
-                )}
-
-                <div className="mb-6 flex flex-wrap items-center gap-3" aria-live="polite">
-                    {viewMode === 'manage' && <label className="text-sm text-warm-gray">Category
-                        <SiteSelect aria-label="Filter categories" value={sortedCategories.includes(categoryFilter) ? categoryFilter : ''} onChange={(value) => setCategoryFilter(value)} className="ml-3 rounded-lg border border-warm-border bg-white px-3 py-2" options={[{ value: '', label: 'All categories' }, ...sortedCategories.map(name => ({ value: name, label: name + ' (' + groupedAlbums[name].length + (loadingMore || catalogError ? '+' : '') + ')' }))]} />
-                    </label>}
-                    {loadingMore && <span className="text-sm text-warm-gray">Loading remaining albums…</span>}
-                    {catalogError && <div role="alert" className="text-sm text-red-700">{catalogError} <button onClick={retryCatalog} className="underline">Retry album loading</button></div>}
-                </div>
-
-                {/* Albums list */}
+            <div aria-busy={loading || loadingMore || refreshing} className="admin-albums-groups">
                 {loading && albums.length === 0 ? (
-                    <div className="flex justify-center py-20">
-                        <div className="w-10 h-10 border-3 border-amber border-t-transparent rounded-full animate-spin" />
-                    </div>
-                ) : albums.length === 0 ? (
-                    <div className="text-center py-12 text-warm-gray">
-                        <p>No albums found.</p>
-                    </div>
-                ) : (
-                    <div className={viewMode === 'arrange' ? 'space-y-6' : 'space-y-12'}>
-                        {sortedCategories.filter((cat) => !sortedCategories.includes(categoryFilter) || cat === categoryFilter).map((cat) => (
-                            <div key={cat} className="animate-fade-in">
-                                <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${collapsedCategories.has(cat) ? '' : 'mb-6'}`}>
-                                    <h2 className="min-w-0 font-serif text-2xl font-medium text-charcoal [overflow-wrap:anywhere]">{cat}</h2>
-                                    <span className="text-sm text-warm-gray">{groupedAlbums[cat].length}{loadingMore || catalogError ? '+' : ''}</span>
-                                    <button type="button" aria-label={`${collapsedCategories.has(cat) ? 'Expand' : 'Collapse'} ${cat}`} aria-expanded={!collapsedCategories.has(cat)} onClick={() => setCollapsedCategories((current) => { const next = new Set(current); if (next.has(cat)) next.delete(cat); else next.add(cat); return next })} className="shrink-0 text-sm text-amber-dark underline">{collapsedCategories.has(cat) ? 'Show albums' : 'Hide albums'}</button>
+                    <PanelLoading label="Loading albums" />
+                ) : catalogError && albums.length === 0 ? (
+                    <LoadError title="Couldn’t load albums." message={catalogError} onRetry={retryCatalog} />
+                ) : albums.length === 0 && !typedQuery ? (
+                    <EmptyState>No albums found.</EmptyState>
+                ) : visibleCategories.length === 0 ? (
+                    <EmptyState>{query || typedQuery ? noMatch : 'No albums found.'}</EmptyState>
+                ) : visibleCategories.map((cat) => {
+                    const collapsed = collapsedCategories.has(cat)
+                    const matching = matchesByCategory[cat]
+                    const rows = collapsed ? [] : matching
+                    const total = groupedAlbums[cat].length
+                    const categoryIndex = sortedCategories.indexOf(cat)
+                    return (
+                        <section key={cat} className="admin-albums-group">
+                            <div className="admin-albums-group-header">
+                                <h2>{cat}</h2>
+                                <span className="admin-albums-count">
+                                    {query ? `${matching.length} of ${total}` : `${total}${partialCounts ? '+' : ''}`} album{total === 1 && !partialCounts ? '' : 's'}
+                                </span>
+                                <span className="admin-albums-group-actions">
                                     {canReorderGallery && (
-                                        <div className="flex gap-2 shrink-0">
-                                            <button
-                                                type="button"
-                                                onClick={() => moveCategory(cat, -1)}
-                                                disabled={sortedCategories.indexOf(cat) === 0 || savingOrder}
-                                                aria-label={`Move ${cat} category earlier`}
-                                                title="Move category earlier"
-                                                className="h-8 w-8 rounded-lg bg-amber/10 text-amber-dark text-sm font-medium cursor-pointer hover:bg-amber/20 disabled:cursor-not-allowed disabled:opacity-35 transition-colors"
-                                            >
-                                                ↑
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => moveCategory(cat, 1)}
-                                                disabled={sortedCategories.indexOf(cat) === sortedCategories.length - 1 || savingOrder}
-                                                aria-label={`Move ${cat} category later`}
-                                                title="Move category later"
-                                                className="h-8 w-8 rounded-lg bg-amber/10 text-amber-dark text-sm font-medium cursor-pointer hover:bg-amber/20 disabled:cursor-not-allowed disabled:opacity-35 transition-colors"
-                                            >
-                                                ↓
-                                            </button>
-                                        </div>
+                                        <span className="admin-albums-arrows is-row">
+                                            <button type="button" onClick={() => moveCategory(cat, -1)} disabled={categoryIndex === 0 || savingOrder}
+                                                aria-label={`Move ${cat} category earlier`} title="Move category earlier">↑</button>
+                                            <button type="button" onClick={() => moveCategory(cat, 1)} disabled={categoryIndex === sortedCategories.length - 1 || savingOrder}
+                                                aria-label={`Move ${cat} category later`} title="Move category later">↓</button>
+                                        </span>
                                     )}
-                                    <div className="h-px bg-warm-border flex-1"></div>
-                                </div>
-                                <div className="space-y-4">
-                                    {(collapsedCategories.has(cat) ? [] : groupedAlbums[cat]).map((album, albumIndex) => (
-                                        <div
-                                            key={album.albumId}
-                                            data-album-id={album.albumId}
-                                            ref={(node) => {
-                                                if (node) albumCardRefs.current.set(album.albumId, node)
-                                                else albumCardRefs.current.delete(album.albumId)
-                                            }}
-                                        >
-                                            <div className="mb-2 flex items-center gap-3 px-2 text-xs text-warm-gray" aria-live="polite">
-                                                <span>{({ gallery_only: 'Gallery only', not_synced: 'Drive backup awaiting sync', queued: 'Drive update queued', syncing: 'Syncing to Drive…', synced: 'Drive backup up to date', failed: 'Drive backup needs attention', unavailable: 'Drive status unavailable' })[backupStatuses[album.albumId]?.status] || 'Checking Drive backup…'}</span>
-                                                {backupStatuses[album.albumId]?.canRetry && ['failed', 'not_synced', 'queued'].includes(backupStatuses[album.albumId]?.status) && <button type="button" onClick={() => retryBackup(album.albumId)} className="text-amber-dark underline">Retry backup</button>}
-                                            </div>
-                                            {/* Album card */}
-                                            <div className="bg-white rounded-2xl p-5 shadow-warm-sm border border-warm-border hover:shadow-warm transition-all">
-                                                {editingAlbum === album.albumId ? (
-                                                    /* Edit mode */
-                                                    <div className="space-y-3">
-                                                        <input
-                                                            value={editTitle}
-                                                            onChange={(e) => setEditTitle(e.target.value)}
-                                                            className="w-full px-3 py-2 rounded-lg border border-warm-border text-sm focus:outline-none focus:ring-2 focus:ring-amber/40"
-                                                        />
-                                                        <textarea
-                                                            value={editDesc}
-                                                            onChange={(e) => setEditDesc(e.target.value)}
-                                                            rows={2}
-                                                            className="w-full px-3 py-2 rounded-lg border border-warm-border text-sm focus:outline-none focus:ring-2 focus:ring-amber/40 resize-none"
-                                                        />
-                                                        <SiteSelect editable aria-label="Category"
-                                                            value={editCategory}
-                                                            onChange={(value) => setEditCategory(value)}
-                                                            placeholder="Category (e.g. Wildlife, Sports)"
-                                                            className="w-full px-3 py-2 rounded-lg border border-warm-border text-sm focus:outline-none focus:ring-2 focus:ring-amber/40"
-                                                            options={existingCategories}
-                                                        />
-                                                        <input
-                                                            type="date"
-                                                            value={editDate}
-                                                            onChange={(e) => setEditDate(e.target.value)}
-                                                            className="w-full px-3 py-2 rounded-lg border border-warm-border text-sm focus:outline-none focus:ring-2 focus:ring-amber/40"
-                                                        />
-                                                        {album.visibility === 'unlisted' && (
-                                                            <div>
-                                                                <label htmlFor={`publish-${album.albumId}`} className="block text-xs font-medium text-warm-gray mb-1">
-                                                                    Publish to the main gallery on (optional)
-                                                                </label>
-                                                                <div className="flex gap-2">
-                                                                    <input
-                                                                        id={`publish-${album.albumId}`}
-                                                                        type="datetime-local"
-                                                                        step={PUBLISH_CHECK_MINUTES * 60}
-                                                                        value={editPublish}
-                                                                        onChange={(e) => setEditPublish(e.target.value)}
-                                                                        className="min-w-0 flex-1 px-3 py-2 rounded-lg border border-warm-border text-sm focus:outline-none focus:ring-2 focus:ring-amber/40"
-                                                                    />
-                                                                    {editPublish && (
-                                                                        <button type="button" onClick={() => setEditPublish('')} className="px-3 py-2 rounded-lg bg-cream text-warm-gray text-sm font-medium cursor-pointer hover:bg-cream-dark transition-colors">Clear</button>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        )}
-                                                        <div className="flex gap-2">
-                                                            <button disabled={savingAlbumIds.has(album.albumId)} onClick={() => saveEdit(album.albumId)} className="px-4 py-2 rounded-lg bg-amber text-white text-sm font-medium cursor-pointer hover:bg-amber-dark disabled:opacity-60 disabled:cursor-wait transition-colors">{savingAlbumIds.has(album.albumId) ? 'Saving…' : 'Save'}</button>
-                                                            <button disabled={savingAlbumIds.has(album.albumId)} onClick={() => setEditingAlbum(null)} className="px-4 py-2 rounded-lg bg-cream text-warm-gray text-sm font-medium cursor-pointer hover:bg-cream-dark disabled:opacity-60 transition-colors">Cancel</button>
-                                                        </div>
-                                                    </div>
-                                                ) : (
-                                                    /* View mode */
-                                                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                                                        <div className="flex-1">
-                                                            <div className="flex items-center gap-3">
-                                                                <h3 className="font-serif text-lg font-semibold text-charcoal">{album.title}</h3>
-                                                            </div>
-                                                            {viewMode === 'manage' && album.description && <p className="text-sm text-warm-gray mt-1">{album.description}</p>}
-                                                            {viewMode === 'manage' && (
-                                                                <p className="text-xs text-warm-gray/70 mt-1">
-                                                                    {new Date(album.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
-                                                                </p>
-                                                            )}
-                                                        </div>
-                                                        <div className="flex flex-wrap justify-end gap-2 shrink-0">
-                                                            {canReorderGallery && (
-                                                                <>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => moveAlbum(album, -1)}
-                                                                        disabled={albumIndex === 0 || savingOrder}
-                                                                        aria-label={`Move ${album.title} earlier`}
-                                                                        title="Move earlier"
-                                                                        className="h-8 w-8 rounded-lg bg-cream text-charcoal text-sm font-medium cursor-pointer hover:bg-cream-dark disabled:cursor-not-allowed disabled:opacity-35 transition-colors"
-                                                                    >
-                                                                        ↑
-                                                                    </button>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => moveAlbum(album, 1)}
-                                                                        disabled={albumIndex === groupedAlbums[cat].length - 1 || savingOrder}
-                                                                        aria-label={`Move ${album.title} later`}
-                                                                        title="Move later"
-                                                                        className="h-8 w-8 rounded-lg bg-cream text-charcoal text-sm font-medium cursor-pointer hover:bg-cream-dark disabled:cursor-not-allowed disabled:opacity-35 transition-colors"
-                                                                    >
-                                                                        ↓
-                                                                    </button>
-                                                                </>
-                                                            )}
-                                                            {viewMode === 'manage' && (
-                                                                <>
-                                                                    <button
-                                                                        disabled={savingAlbumIds.has(album.albumId)}
-                                                                        onClick={() => toggleAlbumImages(album)}
-                                                                        className={`px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-60 transition-colors ${expandedAlbumId === album.albumId
-                                                                            ? 'bg-amber text-white'
-                                                                            : 'bg-cream text-charcoal hover:bg-cream-dark'
-                                                                            }`}
-                                                                    >
-                                                                        {typeFilter === 'video' ? 'Video' : 'Photos'}
-                                                                    </button>
-                                                                    <button disabled={savingAlbumIds.has(album.albumId)} onClick={() => startEdit(album)} className="px-3 py-1.5 rounded-lg bg-amber/10 text-amber-dark text-xs font-medium cursor-pointer hover:bg-amber/20 disabled:opacity-60 transition-colors">Edit</button>
-                                                                    <button disabled={savingAlbumIds.has(album.albumId)} onClick={() => handleDelete(album.albumId)} className="px-3 py-1.5 rounded-lg bg-red-50 text-red-600 text-xs font-medium cursor-pointer hover:bg-red-100 disabled:opacity-60 transition-colors">{savingAlbumIds.has(album.albumId) ? 'Working…' : 'Delete'}</button>
-                                                                </>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {viewMode === 'manage' && album.visibility === 'unlisted' && album.publishAt && (
-                                                    <div className="mt-4 pt-4 border-t border-warm-border flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                                        <div className="flex items-center gap-2">
-                                                            <svg className="w-4 h-4 text-amber shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" strokeWidth={2} /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 7v5l3 2" /></svg>
-                                                            <span className="text-sm text-charcoal">
-                                                                <span className="font-medium">Scheduled</span> · publishes to the main gallery {formatPublishAt(album.publishAt)}
-                                                            </span>
-                                                        </div>
-                                                        <div className="flex gap-2 shrink-0">
-                                                            <button
-                                                                type="button"
-                                                                disabled={savingAlbumIds.has(album.albumId)}
-                                                                onClick={() => changeSchedule(album, { visibility: 'public' }, 'Album published!')}
-                                                                className="px-3 py-1.5 rounded-lg bg-amber text-white text-xs font-medium cursor-pointer hover:bg-amber-dark disabled:opacity-60 transition-colors"
-                                                            >
-                                                                Publish now
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                disabled={savingAlbumIds.has(album.albumId)}
-                                                                onClick={() => changeSchedule(album, { publishAt: null }, 'Schedule cancelled. The album stays link-only.')}
-                                                                className="px-3 py-1.5 rounded-lg bg-cream text-charcoal text-xs font-medium cursor-pointer hover:bg-cream-dark disabled:opacity-60 transition-colors"
-                                                            >
-                                                                Cancel schedule
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {/* Link Sharing Management Panel (Visible only for unlisted albums) */}
-                                                {viewMode === 'manage' && album.visibility === 'unlisted' && album.shareCode && (
-                                                    <div className="mt-4 pt-4 border-t border-warm-border">
-                                                        <div className="flex items-center justify-between gap-4">
-                                                            <div>
-                                                                <div className="flex items-center gap-2 mb-1">
-                                                                    <svg className="w-4 h-4 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
-                                                                    <span className="text-sm font-medium text-charcoal">Link Sharing is Active</span>
-                                                                </div>
-                                                                <div className="flex items-center gap-2 mt-2">
-                                                                    <code className="text-xs font-mono bg-cream-dark px-2 py-1 rounded text-charcoal border border-warm-border">
-                                                                        {window.location.origin}/sharedalbum/{album.shareCode}
-                                                                    </code>
-                                                                    <button
-                                                                        onClick={() => {
-                                                                            navigator.clipboard.writeText(`${window.location.origin}/sharedalbum/${album.shareCode}`)
-                                                                            setActionSuccess('Link copied to clipboard!')
-
-                                                                        }}
-                                                                        className="text-xs text-amber hover:text-amber-dark font-medium transition-colors cursor-pointer"
-                                                                    >
-                                                                        Copy Link
-                                                                    </button>
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                )}
-                                            </div>
-
-                                            {/* Inline photo panel — renders directly below this album card */}
-                                            {expandedAlbumId === album.albumId && (
-                                                <div className="mt-2 bg-white rounded-2xl p-6 shadow-warm-lg border border-warm-border animate-slide-up">
-                                                    <div className="flex justify-between items-center mb-6">
-                                                        <h3 className="font-serif text-xl font-semibold text-charcoal">
-                                                            {typeFilter === 'video' ? 'Video' : 'Photos'} in "{album.title}"
-                                                        </h3>
-                                                        <button aria-label="Close album media" onClick={() => { mediaRequest.current += 1; mediaController.current?.abort(); setExpandedAlbumId(null); setAlbumImages([]); setLightboxImageKey(null); setMediaNextCursor(null) }} className="text-warm-gray hover:text-charcoal cursor-pointer">
-                                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                                            </svg>
-                                                        </button>
-                                                    </div>
-
-                                                    {/* Add more images (only for photos) or Add more videos */}
-                                                    <div className="mb-6 p-4 bg-cream/50 rounded-xl border border-warm-border">
-                                                        <p className="text-sm font-medium text-charcoal mb-2">Add more {typeFilter === 'video' ? 'videos' : 'photos'}</p>
-                                                        <div className="flex flex-col gap-3">
-                                                            <div className="flex flex-col sm:flex-row gap-3 sm:items-center">
-                                                                <input
-                                                                    ref={addFilesRef}
-                                                                    type="file"
-                                                                    disabled={uploadingMore}
-                                                                    accept={typeFilter === 'video' ? 'video/*' : 'image/*'}
-                                                                    multiple
-                                                                    onChange={typeFilter === 'video' ? handleVideoFileChange : (e) => setAddingFiles(Array.from(e.target.files))}
-                                                                    className="flex-1 w-full text-sm file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-amber/10 file:text-amber-dark file:font-medium file:cursor-pointer"
-                                                                />
-                                                                <button
-                                                                    onClick={handleAddImages}
-                                                                    disabled={(typeFilter === 'video' ? !addingVideoFiles.length : !addingFiles.length) || uploadingMore}
-                                                                    className="w-full sm:w-auto px-4 py-2 rounded-lg bg-amber text-white text-sm font-medium cursor-pointer hover:bg-amber-dark disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                                                                >
-                                                                    {uploadingMore ? 'Uploading…' : 'Add'}
-                                                                </button>
-                                                            </div>
-
-                                                            {uploadingMore && <UploadProgress progress={uploadProgress} />}
-
-                                                            {typeFilter === 'video' && addingVideoFiles.length > 0 && (
-                                                                <div className="mt-4 space-y-3">
-                                                                    <p className="text-sm font-medium text-charcoal mb-1">Adjust Thumbnails (Optional):</p>
-                                                                    {addingVideoFiles.map((vf, i) => (
-                                                                        <VideoThumbnailScrubber
-                                                                            key={i}
-                                                                            file={vf.file}
-                                                                            time={vf.time}
-                                                                            onTimeChange={(val) => handleVideoTimeChange(i, val)}
-                                                                        />
-                                                                    ))}
-                                                                </div>
-                                                            )}
-                                                        </div>
-                                                    </div>
-
-                                                    {/* Images grid (Photos) or Video grid */}
-                                                    {loadingImages ? (
-                                                        <div className="flex justify-center py-10">
-                                                            <div className="w-8 h-8 border-3 border-amber border-t-transparent rounded-full animate-spin" />
-                                                        </div>
-                                                    ) : albumImages.length === 0 ? (
-                                                        <p className="text-center py-8 text-warm-gray">No items yet.</p>
-                                                    ) : (
-                                                        <>
-                                                            <div data-lightbox-grid className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 border border-warm-border/50 p-3 rounded-xl bg-white/50">
-                                                                {albumImages.map((img, idx) => {
-                                                                    const thumbUrl = mediaThumbnailUrl(img)
-                                                                    const imgKey = img.rawKey || img.key || img.id || `fallback-${idx}`
-                                                                    const isEditingThisThumb = editingThumbKey === imgKey
-
-                                                                    return (
-                                                                        <div
-                                                                            key={imgKey}
-                                                                            data-lightbox-item={mediaId(img)}
-                                                                            tabIndex={0}
-                                                                            role="group"
-                                                                            aria-label={`Item ${idx + 1} controls`}
-                                                                            aria-description={typeFilter === 'photo' ? 'Click the photo or press Enter to view it larger.' : undefined}
-                                                                            onClick={(event) => {
-                                                                                if (typeFilter === 'photo' && !event.target.closest('button')) {
-                                                                                    rememberLightboxTrigger(event.currentTarget, 'photo', mediaId(img))
-                                                                                    setLightboxImageKey(photoSelectionKey(img, idx))
-                                                                                }
-                                                                            }}
-                                                                            onKeyDown={(event) => {
-                                                                                if (typeFilter === 'photo' && event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-                                                                                    event.preventDefault()
-                                                                                    rememberLightboxTrigger(event.currentTarget, 'photo', mediaId(img))
-                                                                                    setLightboxImageKey(photoSelectionKey(img, idx))
-                                                                                }
-                                                                            }}
-                                                                            className={`admin-media-tile group relative rounded-xl overflow-hidden aspect-square bg-cream border border-warm-border/30 ${typeFilter === 'photo' ? 'cursor-zoom-in' : ''}`}
-                                                                        >
-                                                                            <img
-                                                                                src={thumbUrl}
-                                                                                alt=""
-                                                                                width={img.width}
-                                                                                height={img.height}
-                                                                                className="w-full h-full object-cover"
-                                                                                loading="lazy"
-                                                                                decoding="async"
-                                                                            />
-                                                                            {/* Set as cover button (top-left) */}
-                                                                            <button
-                                                                                onClick={() => handleSetCover(img)}
-                                                                                title="Set as album cover"
-                                                                                className="admin-media-action absolute top-2 left-2 w-7 h-7 rounded-full bg-amber/80 hover:bg-amber text-white flex items-center justify-center cursor-pointer"
-                                                                            >
-                                                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
-                                                                                </svg>
-                                                                            </button>
-                                                                            {typeFilter !== 'video' && <button
-                                                                                type="button"
-                                                                                onClick={() => handleToggleFavorite(img)}
-                                                                                title={img.isFavorite === true ? 'Unfavorite photo' : 'Favorite photo'}
-                                                                                aria-label={img.isFavorite === true ? 'Unfavorite photo' : 'Favorite photo'}
-                                                                                aria-pressed={img.isFavorite === true}
-                                                                                disabled={savingFavorites.has(managementMediaKey(img))}
-                                                                                className="admin-media-action admin-media-favorite absolute top-2 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full flex items-center justify-center cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber"
-                                                                            >
-                                                                                <svg className="w-4 h-4" fill={img.isFavorite === true ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78L12 21.23l8.84-8.84a5.5 5.5 0 000-7.78z" />
-                                                                                </svg>
-                                                                            </button>}
-                                                                            {/* Remove button (top-right) */}
-                                                                            <button
-                                                                                onClick={() => handleRemoveImage(img)}
-                                                                                title="Remove"
-                                                                                className="admin-media-action absolute top-2 right-2 w-7 h-7 rounded-full bg-red-500/80 hover:bg-red-600 text-white flex items-center justify-center cursor-pointer"
-                                                                            >
-                                                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                                                                </svg>
-                                                                            </button>
-
-                                                                            {typeFilter === 'video' && (
-                                                                                <>
-                                                                                    {/* Play icon overlay */}
-                                                                                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none group-hover:opacity-0 transition-opacity">
-                                                                                        <div className="w-10 h-10 rounded-full bg-black/30 backdrop-blur-sm flex items-center justify-center border border-white/30">
-                                                                                            <svg className="w-5 h-5 text-white fill-current ml-1" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-                                                                                        </div>
-                                                                                    </div>
-                                                                                    {/* Change thumbnail button */}
-                                                                                    <button
-                                                                                        onClick={() => {
-                                                                                            if (isEditingThisThumb) {
-                                                                                                setEditingThumbKey(null)
-                                                                                            } else {
-                                                                                                setEditingThumbKey(imgKey)
-                                                                                                setEditingThumbTime(0)
-                                                                                            }
-                                                                                        }}
-                                                                                        title="Change thumbnail"
-                                                                                        className={`admin-media-action absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-1 rounded-lg text-white text-xs font-medium cursor-pointer flex items-center gap-1 ${isEditingThisThumb ? 'bg-amber' : 'bg-black/60 hover:bg-amber'}`}
-                                                                                    >
-                                                                                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                                                                        </svg>
-                                                                                        Thumbnail
-                                                                                    </button>
-                                                                                </>
-                                                                            )}
-                                                                        </div>
-                                                                    )
-                                                                })}
-                                                            </div>
-
-                                                            {mediaNextCursor && (
-                                                                <div className="mt-4 flex justify-center">
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={loadMoreMedia}
-                                                                        disabled={loadingMoreMedia}
-                                                                        className="rounded-lg border border-warm-border bg-cream/40 px-5 py-2 text-sm font-medium text-charcoal transition-colors hover:border-amber hover:text-amber disabled:cursor-wait disabled:opacity-60 cursor-pointer"
-                                                                    >
-                                                                        {loadingMoreMedia ? 'Loading more…' : `Load more ${typeFilter === 'video' ? 'videos' : 'photos'}`}
-                                                                    </button>
-                                                                </div>
-                                                            )}
-
-                                                            {/* Inline thumbnail editor */}
-                                                            {typeFilter === 'video' && editingThumbKey && albumImages.some(i => (i.rawKey || i.key) === editingThumbKey) && (
-                                                                <div className="mt-4 p-4 bg-cream/50 rounded-xl border border-warm-border animate-slide-up">
-                                                                    <div className="flex items-center justify-between mb-3">
-                                                                        <p className="text-sm font-medium text-charcoal">Change Thumbnail</p>
-                                                                        <button onClick={() => setEditingThumbKey(null)} className="text-warm-gray hover:text-charcoal cursor-pointer">
-                                                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                                                                            </svg>
-                                                                        </button>
-                                                                    </div>
-                                                                    <VideoThumbnailFromUrl
-                                                                        videoUrl={mediaDisplayUrl(albumImages.find(i => (i.rawKey || i.key || i.id) === editingThumbKey))}
-                                                                        time={editingThumbTime}
-                                                                        onTimeChange={setEditingThumbTime}
-                                                                        onVideoRef={(el) => { scrubberVideoRef.current = el }}
-                                                                    />
-                                                                    <div className="mt-3 flex gap-2">
-                                                                        <button
-                                                                            onClick={() => handleChangeVideoThumbnail(albumImages.find(i => (i.rawKey || i.key || i.id) === editingThumbKey))}
-                                                                            disabled={updatingThumb}
-                                                                            className="px-4 py-2 rounded-lg bg-amber text-white text-sm font-medium cursor-pointer hover:bg-amber-dark disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                                                                        >
-                                                                            {updatingThumb ? 'Saving\u2026' : 'Save Thumbnail'}
-                                                                        </button>
-                                                                        <button
-                                                                            onClick={() => setEditingThumbKey(null)}
-                                                                            className="px-4 py-2 rounded-lg bg-cream text-warm-gray text-sm font-medium cursor-pointer hover:bg-cream-dark transition-colors"
-                                                                        >
-                                                                            Cancel
-                                                                        </button>
-                                                                    </div>
-                                                                </div>
-                                                            )}
-                                                        </>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </div>
-                                    ))}
-                                </div>
+                                    <button type="button" className="admin-button is-quiet is-small" aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${cat}`}
+                                        aria-expanded={!collapsed} onClick={() => toggleCategory(cat)}>
+                                        {collapsed ? 'Show albums' : 'Hide albums'}
+                                    </button>
+                                </span>
                             </div>
-                        ))}
-
-                    </div>
-                )}
+                            {rows.length > 0 && (
+                                <ul className="admin-albums-list">
+                                    {rows.map((album, albumIndex) => {
+                                        const editing = editingAlbum === album.albumId
+                                        const expanded = expandedAlbumId === album.albumId
+                                        return (
+                                            <AlbumRow
+                                                key={album.albumId}
+                                                album={album}
+                                                type={typeFilter}
+                                                scope={scope}
+                                                arranging={arranging}
+                                                showArrows={canReorderGallery}
+                                                canMoveUp={albumIndex > 0}
+                                                canMoveDown={albumIndex < groupedAlbums[cat].length - 1}
+                                                movingDisabled={savingOrder}
+                                                onMove={onMoveAlbum}
+                                                backup={backupStatuses[album.albumId]}
+                                                saving={savingAlbumIds.has(album.albumId)}
+                                                expanded={expanded}
+                                                highlighted={highlightId === album.albumId}
+                                                onAction={onRowAction}
+                                                registerRow={registerRow}
+                                            >
+                                                {editing || expanded ? (
+                                                    <>
+                                                        {editing && (
+                                                            <AlbumEditor
+                                                                album={album}
+                                                                values={{ title: editTitle, description: editDesc, category: editCategory, date: editDate, publish: editPublish }}
+                                                                onChange={(patch) => {
+                                                                    if ('title' in patch) setEditTitle(patch.title)
+                                                                    if ('description' in patch) setEditDesc(patch.description)
+                                                                    if ('category' in patch) setEditCategory(patch.category)
+                                                                    if ('date' in patch) setEditDate(patch.date)
+                                                                    if ('publish' in patch) setEditPublish(patch.publish)
+                                                                }}
+                                                                categories={existingCategories}
+                                                                saving={savingAlbumIds.has(album.albumId)}
+                                                                focusPublish={editFocusPublish}
+                                                                onSave={() => saveEdit(album.albumId)}
+                                                                onCancel={() => closeEditor(album.albumId)}
+                                                            />
+                                                        )}
+                                                        {expanded && (
+                                                            <AlbumMediaManager
+                                                                album={album}
+                                                                type={typeFilter}
+                                                                items={albumImages}
+                                                                loading={loadingImages}
+                                                                nextCursor={mediaNextCursor}
+                                                                loadingMore={loadingMoreMedia}
+                                                                onLoadMore={loadMoreMedia}
+                                                                onClose={closeMedia}
+                                                                addFilesRef={addFilesRef}
+                                                                addCount={isVideo ? addingVideoFiles.length : addingFiles.length}
+                                                                uploading={uploadingMore}
+                                                                uploadProgress={uploadProgress}
+                                                                onPhotoFiles={(e) => setAddingFiles(Array.from(e.target.files))}
+                                                                onVideoFiles={handleVideoFileChange}
+                                                                addingVideoFiles={addingVideoFiles}
+                                                                onVideoTimeChange={handleVideoTimeChange}
+                                                                onAdd={handleAddImages}
+                                                                savingFavorites={savingFavorites}
+                                                                onOpenPhoto={setLightboxImageKey}
+                                                                onSetCover={(img) => handleSetCover(img)}
+                                                                onToggleFavorite={(img) => handleToggleFavorite(img)}
+                                                                onRemove={(img) => handleRemoveImage(img)}
+                                                                editingThumbKey={editingThumbKey}
+                                                                setEditingThumbKey={setEditingThumbKey}
+                                                                editingThumbTime={editingThumbTime}
+                                                                setEditingThumbTime={setEditingThumbTime}
+                                                                onScrubberVideo={(el) => { scrubberVideoRef.current = el }}
+                                                                updatingThumb={updatingThumb}
+                                                                onSaveThumb={handleChangeVideoThumbnail}
+                                                            />
+                                                        )}
+                                                    </>
+                                                ) : null}
+                                            </AlbumRow>
+                                        )
+                                    })}
+                                </ul>
+                            )}
+                        </section>
+                    )
+                })}
             </div>
-        </div>
+        </AdminPage>
     )
 }
 

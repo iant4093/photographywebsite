@@ -1,36 +1,127 @@
-import SiteSelect from '../components/SiteSelect'
-import { useState, useRef, useEffect } from 'react'
-import { motion } from 'framer-motion'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { v4 as uuidv4 } from 'uuid'
-import DashboardBackLink from '../components/DashboardBackLink'
+import SiteSelect from '../components/SiteSelect'
 import UploadProgress from '../components/UploadProgress'
-import { useUploadProgress } from '../hooks/useUploadProgress'
+import { AdminPage, SegmentedControl } from '../components/admin/AdminKit'
+import AudienceField from '../components/admin/upload/AudienceField'
+import MediaDropZone, { SelectedFiles, VideoThumbnailScrubber } from '../components/admin/upload/MediaDropZone'
+import useUploadChoices from '../components/admin/upload/useUploadChoices'
+import '../components/admin/upload/upload.css'
 import { useAuth } from '../context/auth'
-import { createAlbum, listUsers, fetchAllAlbums } from '../utils/api'
-import { createMediaUploadSession, UPLOAD_RETRY_HINT } from '../utils/mediaUpload'
-import { processImage } from '../utils/mediaUtils'
+import { useLeaveGuard } from '../hooks/useLeaveGuard'
+import { useUploadProgress } from '../hooks/useUploadProgress'
+import { createAlbum } from '../utils/adminApi'
+import { albumPath } from '../utils/albumRoutes'
 import { currentLocalDateInputValue } from '../utils/date'
-import PublishSchedule from '../components/PublishSchedule'
+import { createMediaUploadSession, UPLOAD_RETRY_HINT } from '../utils/mediaUpload'
+import { processImage, processVideo } from '../utils/mediaUtils'
 import { defaultPublishValue, formatPublishAt, publishAtIso, publishScheduleError } from '../utils/publishSchedule'
+import { formatUploadBytes } from '../utils/uploadProgress'
 
-// Upload page — create album for main gallery or specific user
-function Upload() {
+const TYPES = [{ value: 'photo', label: 'Photos' }, { value: 'video', label: 'Videos' }]
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+function UploadError({ error }) {
+    if (!error) return null
+    return (
+        <div className="admin-notice is-error admin-upload-result" role="alert">
+            <p>{error}</p>
+            <p className="admin-upload-hint">{UPLOAD_RETRY_HINT}</p>
+        </div>
+    )
+}
+
+// Where a new album lives in Albums: its type plus the scope it is listed under
+// (main gallery, link only, or the client's email).
+function albumsLink({ albumId, type, audience, ownerEmail }) {
+    const scope = audience === 'public' ? 'public' : audience === 'private' ? ownerEmail : 'unlisted'
+    return `/admin/manage?${new URLSearchParams({ type, scope, album: albumId })}`
+}
+
+// After a create: say what happened and offer the next steps instead of a
+// blank form. Copying awaits the clipboard; if it fails the link is shown in a
+// selected field to copy by hand.
+function UploadDone({ result, onCreateAnother }) {
+    const headingRef = useRef(null)
+    const copyFieldRef = useRef(null)
+    const [copy, setCopy] = useState('idle')
+    const video = result.type === 'video'
+    const viewUrl = result.audience === 'public' ? result.publicPath : result.audience === 'unlisted' ? result.shareLink : ''
+
+    useEffect(() => { headingRef.current?.focus() }, [])
+    useEffect(() => {
+        if (copy === 'failed') copyFieldRef.current?.select()
+    }, [copy])
+
+    async function copyLink() {
+        try {
+            if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+            await navigator.clipboard.writeText(result.shareLink)
+            setCopy('copied')
+        } catch {
+            setCopy('failed')
+        }
+    }
+
+    let message = 'Album created.'
+    if (result.scheduledFor) message = `Scheduled for ${formatPublishAt(result.scheduledFor)}.`
+    else if (video) message = 'Album created. Videos play in a few minutes.'
+
+    return (
+        <section className="admin-upload-done" aria-labelledby="admin-upload-done-title">
+            <div className="admin-notice is-ok admin-upload-result" role="status">
+                <p id="admin-upload-done-title" ref={headingRef} tabIndex={-1}>{message}</p>
+                {result.shareLink && <p>Share link: <code>{result.shareLink}</code></p>}
+            </div>
+            {copy === 'failed' && (
+                <div className="admin-field">
+                    <label htmlFor="admin-upload-done-link">Couldn’t copy. Select the link and copy it.</label>
+                    <input id="admin-upload-done-link" ref={copyFieldRef} className="admin-input" type="text" readOnly value={result.shareLink} onFocus={(event) => event.target.select()} />
+                </div>
+            )}
+            <div className="admin-upload-done-actions">
+                <Link className="admin-button is-primary" to={albumsLink(result)}>Open in Albums</Link>
+                {viewUrl && (
+                    <a className="admin-button" href={viewUrl} target="_blank" rel="noopener noreferrer">
+                        View on site<span className="admin-sr-only"> (opens in a new tab)</span>
+                    </a>
+                )}
+                {result.shareLink && (
+                    <button type="button" className="admin-button" onClick={copyLink}>
+                        {copy === 'copied' ? 'Link copied' : 'Copy link'}
+                    </button>
+                )}
+                <button type="button" className="admin-button" onClick={onCreateAnother}>Create another</button>
+            </div>
+            {copy === 'copied' && <p className="admin-sr-only" role="status">Link copied.</p>}
+        </section>
+    )
+}
+
+// One form for photo and video albums. Each type keeps its own pipeline:
+// photos are resized in the browser, videos get a chosen poster frame and are
+// transcoded by the backend after the album is saved.
+function UploadForm({ type, initialClient, onBusyChange }) {
+    const video = type === 'video'
+    const id = useId()
     const { getIdToken } = useAuth()
+    const { categories, clients, clientsStatus, loadClients, addClient } = useUploadChoices(type, getIdToken)
 
     // Form state
     const [title, setTitle] = useState('')
     const [description, setDescription] = useState('')
     const [backupToGoogleDrive, setBackupToGoogleDrive] = useState(false)
-    const [photoFiles, setPhotoFiles] = useState([])
-    const [visibility, setVisibility] = useState('public')
-    const [ownerEmail, setOwnerEmail] = useState('')
+    const [entries, setEntries] = useState([]) // photos: [{ file }], videos: [{ file, time }]
+    // ?client=<email> (from Clients) starts on "One client" with that client.
+    const [visibility, setVisibility] = useState(initialClient ? 'private' : 'public')
+    const [ownerEmail, setOwnerEmail] = useState(initialClient)
     const [albumDate, setAlbumDate] = useState(currentLocalDateInputValue)
     const [category, setCategory] = useState('')
-    const [users, setUsers] = useState([])
-    const [usersLoaded, setUsersLoaded] = useState(false)
-    const [existingCategories, setExistingCategories] = useState([])
     const [scheduled, setScheduled] = useState(false)
     const [publishValue, setPublishValue] = useState(defaultPublishValue)
+    const audience = visibility === 'public' && scheduled ? 'scheduled' : visibility
 
     // File input ref to clear after upload
     const fileInputRef = useRef(null)
@@ -40,44 +131,66 @@ function Upload() {
     // Upload progress
     const [uploading, setUploading] = useState(false)
     const { progress, startUpload } = useUploadProgress()
-    const [success, setSuccess] = useState(false)
+    const [result, setResult] = useState(null)
     const [error, setError] = useState('')
+    const titleRef = useRef(null)
+    const focusTitle = useRef(false)
 
-    // Category suggestions come from the main gallery's photo albums.
     useEffect(() => {
-        let active = true
-        fetchAllAlbums({ type: 'photo' })
-            .then((albums) => {
-                if (active) setExistingCategories([...new Set(albums.map(a => a.category).filter(Boolean))])
-            })
-            .catch((err) => console.error('Failed to load categories', err))
-        return () => { active = false }
-    }, [])
+        if (initialClient) loadClients()
+    }, [initialClient, loadClients])
 
-    async function loadUsers() {
-        if (usersLoaded) return
-        try {
-            const token = await getIdToken()
-            const data = await listUsers(token)
-            setUsers(data.filter((u) => u.email !== 'iant4093@gmail.com'))
-            setUsersLoaded(true)
-        } catch (err) {
-            console.error('Failed to load users:', err)
+    // Switching Photos/Videos keeps every field; only the files (and the video
+    // thumbnail picks that live with them) start over.
+    const [formType, setFormType] = useState(type)
+    if (formType !== type) {
+        setFormType(type)
+        setEntries([])
+        setResult(null)
+        setError('')
+    }
+    useEffect(() => {
+        uploadSession.current?.cancel()
+        uploadSession.current = null
+        if (fileInputRef.current) fileInputRef.current.value = ''
+    }, [type])
+
+    useEffect(() => {
+        if (!result && focusTitle.current) {
+            focusTitle.current = false
+            titleRef.current?.focus()
         }
+    }, [result])
+
+    function createAnother() {
+        focusTitle.current = true
+        setResult(null)
     }
 
-    // Toggle handler
-    function handleVisibilityChange(newVisibility) {
-        setVisibility(newVisibility)
-        if (newVisibility === 'private') loadUsers()
+    function handleAudienceChange(next) {
+        setVisibility(next === 'scheduled' ? 'public' : next)
+        if (next === 'scheduled' || next === 'public') setScheduled(next === 'scheduled')
+        if (next === 'private') loadClients()
         else setOwnerEmail('')
     }
 
-    // Upload handler
-    async function handleSubmit(e) {
-        e.preventDefault()
+    function handleFiles(files) {
+        setEntries(files.map(file => (video ? { file, time: 0 } : { file })))
+    }
+
+    function handleClientInvited(email) {
+        addClient(email)
+        setOwnerEmail(email)
+    }
+
+    function handleTimeChange(index, time) {
+        setEntries(previous => previous.map((entry, at) => (at === index ? { ...entry, time } : entry)))
+    }
+
+    async function handleSubmit(event) {
+        event.preventDefault()
         setError('')
-        setSuccess(false)
+        setResult(null)
         const albumCategory = category.trim()
         if (!albumCategory) {
             setError('Enter a category before uploading.')
@@ -90,35 +203,45 @@ function Upload() {
         }
         const publishAt = scheduling ? publishAtIso(publishValue) : null
         setUploading(true)
-        const transfer = startUpload(photoFiles)
+        onBusyChange(true)
+        const transfer = startUpload(entries.map(({ file }) => file))
 
         try {
-            const entries = photoFiles.map(file => ({ file }))
             if (!uploadSession.current?.matches(entries)) {
                 const albumId = uuidv4()
                 const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
                 uploadSession.current = createMediaUploadSession({
-                    albumId, s3Prefix: `albums/${slug}-${albumId.slice(0, 8)}/`, entries, video: false,
+                    albumId, s3Prefix: `albums/${slug}-${albumId.slice(0, 8)}/`, entries, video,
                 })
             }
             const session = uploadSession.current
             const { albumId, s3Prefix } = session
-            const finalImages = await session.run({ getIdToken, prepare: (file, _time, _index, options) => processImage(file, options), transfer })
-            const coverThumbUrlPublic = finalImages[0].thumbKey
-            const coverBlurhash = finalImages[0].blurhash
-            const coverImageUrlPublic = finalImages[0].rawKey
+            const finalImages = await session.run({
+                getIdToken, transfer,
+                prepare: video
+                    ? async (file, time, index) => {
+                        // Preserve the initial browser media-subsystem warmup.
+                        if (index === 0) await new Promise(resolve => setTimeout(resolve, 200))
+                        return processVideo(file, time)
+                    }
+                    : (file, _time, _index, options) => processImage(file, options),
+            })
+            const cover = finalImages[0]
             transfer.finalize()
             const token = await getIdToken()
 
             const createdAlbum = await createAlbum(token, session.commitBody({
                 albumId,
                 uploadRequestId: albumId,
+                // Video albums tell the backend to start transcoding.
+                ...(video ? { type: 'video' } : {}),
                 title,
                 description,
                 category: albumCategory,
-                coverImageUrl: coverImageUrlPublic,
-                coverThumbKey: coverThumbUrlPublic,
-                coverBlurhash: coverBlurhash,
+                // A video album's cover is its poster image.
+                coverImageUrl: video ? cover.thumbKey : cover.rawKey,
+                coverThumbKey: cover.thumbKey,
+                coverBlurhash: cover.blurhash,
                 images: finalImages, // Persist specific processed manifest
                 s3Prefix,
                 createdAt: new Date(albumDate + 'T12:00:00').toISOString(),
@@ -131,265 +254,183 @@ function Upload() {
             }))
             uploadSession.current = null
 
-            if (publishAt) {
-                setSuccess({ scheduledFor: createdAlbum?.publishAt || publishAt })
-            } else if (createdAlbum?.shareCode) {
-                setSuccess(`${window.location.origin}/sharedalbum/${createdAlbum.shareCode}`)
-            } else {
-                setSuccess(true)
-            }
+            const createdId = createdAlbum?.albumId || albumId
+            setResult({
+                albumId: createdId,
+                type,
+                audience: publishAt ? 'scheduled' : visibility,
+                ownerEmail: visibility === 'private' ? ownerEmail : '',
+                scheduledFor: publishAt ? (createdAlbum?.publishAt || publishAt) : null,
+                shareLink: !publishAt && createdAlbum?.shareCode ? `${window.location.origin}/sharedalbum/${createdAlbum.shareCode}` : '',
+                publicPath: albumPath({ ...createdAlbum, albumId: createdId, type }),
+            })
             setTitle('')
             setCategory('')
             setDescription('')
-            setPhotoFiles([])
+            setEntries([])
             setOwnerEmail('')
             setAlbumDate(currentLocalDateInputValue())
             setScheduled(false)
             setPublishValue(defaultPublishValue())
-            // Reset file input so browser clears the selection display
-            if (fileInputRef.current) fileInputRef.current.value = ''
         } catch (err) {
             uploadSession.current?.rejectCommit(err)
             setError(err.message || 'Upload failed.')
         } finally {
             transfer.stop()
             setUploading(false)
+            onBusyChange(false)
         }
     }
 
-    // Page transition animation variants
-    const pageVariants = {
-        initial: { opacity: 0 },
-        animate: { opacity: 1, transition: { duration: 0.4, ease: "easeOut" } },
-        exit: { opacity: 0, transition: { duration: 0.3, ease: "easeIn" } }
+    const count = entries.length
+    const summary = video
+        ? `${plural(count, 'video')} · drag to pick each thumbnail`
+        : `${plural(count, 'photo')} selected — first photo will be the cover`
+
+    if (result) return <UploadDone result={result} onCreateAnother={createAnother} />
+
+    return (
+        <form onSubmit={handleSubmit} className="admin-upload-form" aria-busy={uploading || undefined}>
+            <div className="admin-upload-columns">
+                <div className="admin-upload-fields">
+                    <div className="admin-field">
+                        <label htmlFor={`${id}-title`}>Title</label>
+                        <input
+                            ref={titleRef}
+                            id={`${id}-title`}
+                            className="admin-input"
+                            type="text"
+                            value={title}
+                            onChange={(event) => setTitle(event.target.value)}
+                            required
+                            placeholder={video ? 'e.g. Cinematic Wedding Highlight' : 'e.g. Summer Solstice 2026'}
+                        />
+                    </div>
+
+                    <div className="admin-field">
+                        <label htmlFor={`${id}-category`}>Category</label>
+                        <SiteSelect editable required maxLength={100} aria-label="Category"
+                            id={`${id}-category`}
+                            value={category}
+                            onChange={(value) => setCategory(value)}
+                            className="admin-input"
+                            placeholder="Pick or type a category"
+                            options={categories}
+                        />
+                    </div>
+
+                    <div className="admin-field">
+                        <label htmlFor={`${id}-description`}>Description <span className="admin-upload-optional">(optional)</span></label>
+                        <textarea
+                            id={`${id}-description`}
+                            className="admin-input"
+                            value={description}
+                            onChange={(event) => setDescription(event.target.value)}
+                            rows={3}
+                        />
+                    </div>
+
+                    <div className="admin-field admin-upload-publish">
+                        <label htmlFor={`${id}-date`}>Album date</label>
+                        <input
+                            id={`${id}-date`}
+                            className="admin-input"
+                            type="date"
+                            value={albumDate}
+                            onChange={(event) => setAlbumDate(event.target.value)}
+                        />
+                    </div>
+
+                    <AudienceField
+                        value={audience}
+                        onChange={handleAudienceChange}
+                        publishValue={publishValue}
+                        onPublishValueChange={setPublishValue}
+                        publishDisabled={uploading}
+                        ownerEmail={ownerEmail}
+                        onOwnerEmailChange={setOwnerEmail}
+                        clients={clients}
+                        clientsStatus={clientsStatus}
+                        onRetryClients={loadClients}
+                        onClientInvited={handleClientInvited}
+                    />
+
+                    <label className="admin-check">
+                        <input
+                            type="checkbox"
+                            checked={backupToGoogleDrive}
+                            onChange={(event) => setBackupToGoogleDrive(event.target.checked)}
+                        />
+                        Back up originals to Drive
+                    </label>
+                </div>
+
+                <div className="admin-upload-media">
+                    <MediaDropZone kind={type} inputRef={fileInputRef} disabled={uploading} onFiles={handleFiles} />
+                    {count > 0 && (
+                        <SelectedFiles heading={video ? 'Thumbnails' : 'Photos'} summary={summary}>
+                            {entries.map((entry, index) => (
+                                <li key={index}>
+                                    {video ? (
+                                        <VideoThumbnailScrubber
+                                            file={entry.file}
+                                            time={entry.time}
+                                            onTimeChange={(value) => handleTimeChange(index, value)}
+                                        />
+                                    ) : (
+                                        <>
+                                            <span className="admin-upload-file-name">{entry.file.name}</span>
+                                            <span className="admin-upload-file-meta">{index === 0 ? 'Cover · ' : ''}{formatUploadBytes(entry.file.size)}</span>
+                                        </>
+                                    )}
+                                </li>
+                            ))}
+                        </SelectedFiles>
+                    )}
+                    {uploading && <UploadProgress progress={progress} />}
+                </div>
+            </div>
+
+            <UploadError error={error} />
+
+            <div className="admin-upload-bar">
+                <p>Keep this page open while it uploads.</p>
+                <button type="submit" className="admin-button is-primary" disabled={uploading}>
+                    {uploading ? 'Uploading…' : 'Create album'}
+                </button>
+            </div>
+        </form>
+    )
+}
+
+// New album: photos or videos, chosen with ?type= (photos by default).
+// ?client=<email> preselects "One client" with that client.
+function Upload() {
+    const [searchParams, setSearchParams] = useSearchParams()
+    const type = searchParams.get('type') === 'video' ? 'video' : 'photo'
+    const [initialClient] = useState(() => searchParams.get('client')?.trim() || '')
+    const [busy, setBusy] = useState(false)
+    useLeaveGuard(busy)
+
+    function chooseType(next) {
+        setSearchParams((previous) => {
+            const params = new URLSearchParams(previous)
+            if (next === 'video') params.set('type', 'video')
+            else params.delete('type')
+            return params
+        }, { replace: true })
     }
 
     return (
-        <motion.div
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
-            className="max-w-3xl mx-auto px-6 py-12 pt-[88px] md:pt-[104px]"
+        <AdminPage
+            title="New album"
+            className="admin-upload"
+            actions={<SegmentedControl label="Album type" options={TYPES} value={type} onChange={chooseType} disabled={busy} />}
         >
-            <div className="animate-slide-up">
-                {/* Back link */}
-                <DashboardBackLink className="inline-flex items-center gap-2 text-sm font-medium text-warm-gray hover:text-amber transition-colors duration-200 mb-8">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
-                    Back to Dashboard
-                </DashboardBackLink>
-
-                <div className="mb-10">
-                    <h1 className="font-serif text-4xl font-semibold text-charcoal">Upload Photos</h1>
-                    <p className="mt-2 text-warm-gray">Create a new album and upload photos.</p>
-                </div>
-
-                {/* Success */}
-                {success && (
-                    <div className="mb-8 p-5 rounded-2xl bg-green-50 border border-green-200 text-green-800 animate-scale-in">
-                        {typeof success === 'string' ? (
-                            <div>
-                                <p className="font-medium mb-1">Link Only album created successfully!</p>
-                                <p className="text-sm">Link: <code className="font-mono bg-green-100/50 px-2 py-0.5 rounded border border-green-200 select-all">{success}</code></p>
-                            </div>
-                        ) : success.scheduledFor ? (
-                            <p className="font-medium">Album scheduled! It will publish to the main gallery on {formatPublishAt(success.scheduledFor)}.</p>
-                        ) : (
-                            <p className="font-medium">Album created successfully!</p>
-                        )}
-                    </div>
-                )}
-
-                {/* Error */}
-                {error && (
-                    <div className="mb-8 p-5 rounded-2xl bg-red-50 border border-red-200 text-red-700 animate-scale-in">
-                        <p>{error}</p>
-                        <p className="mt-2 text-sm">{UPLOAD_RETRY_HINT} If the save response was interrupted, retries keep the original album details.</p>
-                    </div>
-                )}
-
-                <form onSubmit={handleSubmit} className="bg-white rounded-2xl p-8 shadow-warm-lg border border-warm-border">
-                    {/* Visibility toggle */}
-                    <div className="mb-6">
-                        <label className="block text-sm font-medium text-charcoal mb-3">Upload To</label>
-                        <div className="flex flex-col sm:flex-row rounded-xl overflow-hidden border border-warm-border">
-                            <button
-                                type="button"
-                                onClick={() => handleVisibilityChange('public')}
-                                className={`admin-upload-choice flex-1 py-3 px-2 text-sm font-medium transition-all duration-200 cursor-pointer ${visibility === 'public'
-                                    ? 'bg-amber text-white'
-                                    : 'bg-cream text-warm-gray hover:bg-cream-dark'
-                                    }`}
-                            >
-                                Main Gallery
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleVisibilityChange('private')}
-                                className={`admin-upload-choice flex-1 py-3 px-2 text-sm border-t sm:border-t-0 sm:border-l border-warm-border font-medium transition-all duration-200 cursor-pointer ${visibility === 'private'
-                                    ? 'bg-amber text-white'
-                                    : 'bg-cream text-warm-gray hover:bg-cream-dark'
-                                    }`}
-                            >
-                                Specific User
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleVisibilityChange('unlisted')}
-                                className={`admin-upload-choice flex-1 py-3 px-2 text-sm border-t sm:border-t-0 sm:border-l border-warm-border font-medium transition-all duration-200 cursor-pointer ${visibility === 'unlisted'
-                                    ? 'bg-amber text-white'
-                                    : 'bg-cream text-warm-gray hover:bg-cream-dark'
-                                    }`}
-                            >
-                                Link Only
-                            </button>
-                        </div>
-                    </div>
-
-                    {visibility === 'public' && (
-                        <PublishSchedule
-                            scheduled={scheduled}
-                            value={publishValue}
-                            onScheduledChange={setScheduled}
-                            onValueChange={setPublishValue}
-                            disabled={uploading}
-                        />
-                    )}
-
-                    {/* User email (shown only for private) */}
-                    {visibility === 'private' && (
-                        <div className="mb-6 animate-fade-in">
-                            <label htmlFor="ownerEmail" className="block text-sm font-medium text-charcoal mb-2">
-                                User Email *
-                            </label>
-                            <SiteSelect
-                                id="ownerEmail"
-                                value={ownerEmail}
-                                onChange={(value) => setOwnerEmail(value)}
-                                required
-                                className="w-full px-4 py-3 rounded-xl border border-warm-border bg-cream/50 text-charcoal focus:outline-none focus:ring-2 focus:ring-amber/40 focus:border-amber transition-all duration-200"
-                                aria-label="User Email *" options={[{ value: '', label: 'Select a user...' }, ...users.map(user => ({ value: user.email, label: user.email }))]}
-                            />
-                        </div>
-                    )}
-
-
-
-                    {/* Album title */}
-                    <div className="mb-6">
-                        <label htmlFor="title" className="block text-sm font-medium text-charcoal mb-2">Album Title *</label>
-                        <input
-                            id="title"
-                            type="text"
-                            value={title}
-                            onChange={(e) => setTitle(e.target.value)}
-                            required
-                            className="w-full px-4 py-3 rounded-xl border border-warm-border bg-cream/50 text-charcoal placeholder-warm-gray/50 focus:outline-none focus:ring-2 focus:ring-amber/40 focus:border-amber transition-all duration-200"
-                            placeholder="e.g. Summer Solstice 2026"
-                        />
-                    </div>
-
-                    {/* Category input */}
-                    <div className="mb-6">
-                        <label htmlFor="category" className="block text-sm font-medium text-charcoal mb-2">Category *</label>
-                        <SiteSelect editable required maxLength={100} aria-label="Category"
-                            id="category"
-                            value={category}
-                            onChange={(value) => setCategory(value)}
-                            className="w-full px-4 py-3 rounded-xl border border-warm-border bg-cream/50 text-charcoal placeholder-warm-gray/50 focus:outline-none focus:ring-2 focus:ring-amber/40 focus:border-amber transition-all duration-200"
-                            placeholder="e.g. Wildlife, Sports, or type a new one..."
-                            options={existingCategories}
-                        />
-                    </div>
-
-                    {/* Album date */}
-                    <div className="mb-6">
-                        <label htmlFor="albumDate" className="block text-sm font-medium text-charcoal mb-2">Album Date</label>
-                        <input
-                            id="albumDate"
-                            type="date"
-                            value={albumDate}
-                            onChange={(e) => setAlbumDate(e.target.value)}
-                            className="w-full px-4 py-3 rounded-xl border border-warm-border bg-cream/50 text-charcoal focus:outline-none focus:ring-2 focus:ring-amber/40 focus:border-amber transition-all duration-200"
-                        />
-                    </div>
-
-                    {/* Description */}
-                    <div className="mb-6">
-                        <label htmlFor="description" className="block text-sm font-medium text-charcoal mb-2">Description</label>
-                        <textarea
-                            id="description"
-                            value={description}
-                            onChange={(e) => setDescription(e.target.value)}
-                            rows={3}
-                            className="w-full px-4 py-3 rounded-xl border border-warm-border bg-cream/50 text-charcoal placeholder-warm-gray/50 focus:outline-none focus:ring-2 focus:ring-amber/40 focus:border-amber transition-all duration-200 resize-none"
-                            placeholder="A brief description of this album…"
-                        />
-                    </div>
-
-                    {/* Photos */}
-                    <div className="mb-8">
-                        <label className="block text-sm font-medium text-charcoal mb-2">Photos *</label>
-                        <div className="border-2 border-dashed border-warm-border rounded-2xl p-8 text-center hover:border-amber/40 transition-colors duration-300">
-                            <svg className="w-10 h-10 mx-auto text-warm-gray/50 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                            </svg>
-                            <input
-                                ref={fileInputRef}
-                                type="file"
-                                disabled={uploading}
-                                accept="image/*"
-                                multiple
-                                onChange={(e) => setPhotoFiles(Array.from(e.target.files))}
-                                required
-                                className="w-full file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-amber/10 file:text-amber-dark file:font-medium file:cursor-pointer hover:file:bg-amber/20 text-sm text-warm-gray cursor-pointer"
-                            />
-                            {photoFiles.length > 0 && (
-                                <p className="mt-3 text-sm text-warm-gray">
-                                    {photoFiles.length} photo{photoFiles.length !== 1 ? 's' : ''} selected
-                                    — first photo will be the cover
-                                </p>
-                            )}
-                        </div>
-                    </div>
-
-                    {/* Google Drive Backup Checkbox */}
-                    <div className="mb-8 flex items-center gap-3">
-                        <input
-                            id="driveBackup"
-                            type="checkbox"
-                            checked={backupToGoogleDrive}
-                            onChange={(e) => setBackupToGoogleDrive(e.target.checked)}
-                            className="w-5 h-5 text-amber border-warm-border rounded focus:ring-amber/40 cursor-pointer"
-                        />
-                        <label htmlFor="driveBackup" className="text-sm font-medium text-charcoal cursor-pointer">
-                            Backup original files to Google Drive
-                        </label>
-                    </div>
-
-                    {/* Progress */}
-                    {uploading && <UploadProgress progress={progress} />}
-
-                    {/* Submit */}
-                    <button
-                        type="submit"
-                        disabled={uploading}
-                        className="admin-upload-submit w-full py-3.5 rounded-xl bg-gradient-to-r from-amber to-amber-dark text-white font-semibold hover:from-amber-dark hover:to-amber-dark transition-all duration-300 shadow-warm hover:shadow-warm-lg disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-                    >
-                        {uploading ? (
-                            <span className="flex items-center justify-center gap-2">
-                                <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                Uploading…
-                            </span>
-                        ) : (
-                            'Create Album'
-                        )}
-                    </button>
-                </form>
-            </div>
-        </motion.div>
+            {/* Switching type keeps the fields and clears the files; the switch
+                is locked while an upload runs so it cannot cancel it. */}
+            <UploadForm type={type} initialClient={initialClient} onBusyChange={setBusy} />
+        </AdminPage>
     )
 }
 

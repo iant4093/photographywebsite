@@ -1,58 +1,51 @@
-/* Swipe Favorites admin module. Lazy (route) CSS only: entry CSS is at its budget. */
+/* Pick favorites admin page (admin kit tokens). Lazy (route) CSS only: entry CSS is at its budget. */
 
 .favorite-swipe-picker {
-  display: grid;
-  gap: .5rem;
-  max-width: 34rem;
-  margin: 0 auto 2rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: .75rem;
+  max-width: 40rem;
 }
-.favorite-swipe-label {
-  font-size: .75rem;
-  font-weight: 600;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  color: var(--color-warm-gray);
-}
+.favorite-swipe-field { flex: 1 1 18rem; min-width: 0; display: flex; flex-direction: column; gap: .4rem; }
+.favorite-swipe-label { color: var(--admin-ink-soft); font-size: .69rem; letter-spacing: .12em; text-transform: uppercase; }
 
 /* Group headings in the album menu (SiteSelect portals it to the body). */
-.site-select-group + .site-select-group { margin-top: .35rem; padding-top: .35rem; border-top: 1px solid var(--color-warm-border); }
+.site-select-group + .site-select-group { margin-top: .35rem; padding-top: .35rem; border-top: 1px solid var(--admin-rule, var(--color-warm-border)); }
 .site-select-group-label {
   padding: .45rem .7rem .3rem;
   font-size: .68rem;
   font-weight: 600;
   letter-spacing: .08em;
   text-transform: uppercase;
-  color: var(--color-warm-gray);
+  color: var(--admin-muted, var(--color-warm-gray));
 }
 
-.favorite-swipe-message {
+.favorite-swipe-panel {
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-line);
+  box-shadow: var(--admin-shadow);
+}
+
+.favorite-swipe { display: grid; justify-items: center; gap: 1.1rem; }
+.favorite-swipe-progress {
   display: grid;
   justify-items: center;
-  gap: .75rem;
-  padding: 3rem 1rem;
-  color: var(--color-warm-gray);
+  gap: .5rem;
+  width: min(100%, 24rem);
+  color: var(--admin-ink-soft);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
-.favorite-swipe-text-button {
-  justify-self: center;
-  padding: .55rem 1rem;
-  border: 1px solid var(--color-warm-border);
-  border-radius: .75rem;
-  color: var(--color-charcoal);
-  font-size: .875rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color .2s, color .2s;
-}
-.favorite-swipe-text-button:hover { background: var(--color-cream-dark); color: var(--color-amber-dark); }
-
-.favorite-swipe { display: grid; justify-items: center; gap: 1rem; }
-.favorite-swipe-progress { color: var(--color-warm-gray); font-size: .875rem; font-variant-numeric: tabular-nums; text-align: center; }
+.favorite-swipe-progress p { margin: 0; }
+.favorite-swipe-meter { display: block; width: 100%; height: 3px; background: var(--admin-rule); }
+.favorite-swipe-meter span { display: block; height: 100%; background: var(--admin-ink); transition: width .25s ease; }
 
 /* All cards share one grid cell, each sized to its photo's shape within a
    stack that leaves the action buttons on screen. */
 .favorite-swipe-stack {
-  --stack-height: clamp(15rem, calc(100svh - 32rem), 38rem);
+  --stack-height: clamp(15rem, calc(100svh - 26rem), 38rem);
   display: grid;
   place-items: center;
   width: min(100%, 46rem);
@@ -66,10 +59,9 @@
   width: min(100%, calc(var(--stack-height) * var(--ratio, 1.5)));
   aspect-ratio: var(--ratio, 1.5);
   overflow: hidden;
-  border: 1px solid var(--color-warm-border);
-  border-radius: 1.25rem;
-  background: var(--color-cream-dark);
-  box-shadow: 0 10px 30px rgb(44 40 37 / .1), 0 4px 8px rgb(44 40 37 / .06);
+  border: 1px solid var(--admin-line);
+  background: var(--admin-rail);
+  box-shadow: var(--admin-shadow-lg);
   user-select: none;
   -webkit-user-select: none;
 }
@@ -111,16 +103,15 @@
   top: 1.25rem;
   padding: .3rem .8rem;
   border: 3px solid currentColor;
-  border-radius: .5rem;
-  background: rgb(255 255 255 / .85);
+  background: color-mix(in srgb, var(--admin-surface) 88%, transparent);
   font-size: 1.1rem;
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
   pointer-events: none;
 }
-.favorite-swipe-stamp.is-favorite { left: 1.25rem; color: #b4533c; transform: rotate(-12deg); }
-.favorite-swipe-stamp.is-skip { right: 1.25rem; color: #5f5a54; transform: rotate(12deg); }
+.favorite-swipe-stamp.is-favorite { left: 1.25rem; color: var(--admin-ok); transform: rotate(-12deg); }
+.favorite-swipe-stamp.is-skip { right: 1.25rem; color: var(--admin-ink-soft); transform: rotate(12deg); }
 
 .favorite-swipe-done {
   grid-area: 1 / 1;
@@ -130,44 +121,50 @@
   gap: .75rem;
   width: min(100%, 30rem);
   height: 100%;
+  box-sizing: border-box;
   padding: 2rem;
-  border: 1px dashed var(--color-warm-border);
-  border-radius: 1.25rem;
-  color: var(--color-warm-gray);
+  color: var(--admin-ink-soft);
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-line);
+  box-shadow: var(--admin-shadow);
+  font-size: .875rem;
   text-align: center;
 }
+.favorite-swipe-done p { margin: 0; }
 
-.favorite-swipe-done-title { font-family: var(--font-serif); font-size: 1.5rem; color: var(--color-charcoal); }
+.favorite-swipe-done .favorite-swipe-done-title { font-family: var(--font-serif); font-size: 1.5rem; font-weight: 500; color: var(--admin-ink); }
 
-.favorite-swipe-actions { display: flex; align-items: center; gap: 1.25rem; }
+.favorite-swipe-actions { display: flex; align-items: center; gap: 1rem; }
 .favorite-swipe-button {
   display: grid;
   place-items: center;
-  width: 4rem;
-  height: 4rem;
-  border: 1px solid var(--color-warm-border);
-  border-radius: 999px;
-  background: var(--color-cream);
-  color: var(--color-charcoal);
-  box-shadow: var(--shadow-warm);
+  width: 3.75rem;
+  height: 3.75rem;
+  color: var(--admin-ink);
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-line);
+  border-radius: 0;
+  box-shadow: var(--admin-shadow);
   cursor: pointer;
-  transition: transform .15s, background-color .2s, color .2s;
+  transition: translate .15s, background-color .2s, color .2s;
 }
-.favorite-swipe-button svg { width: 1.6rem; height: 1.6rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.favorite-swipe-button.is-undo { width: 3rem; height: 3rem; }
-.favorite-swipe-button.is-undo svg { width: 1.2rem; height: 1.2rem; }
-.favorite-swipe-button.is-favorite { color: #b4533c; }
+.favorite-swipe-button svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.favorite-swipe-button.is-undo { width: 2.75rem; height: 2.75rem; }
+.favorite-swipe-button.is-undo svg { width: 1.15rem; height: 1.15rem; }
+.favorite-swipe-button.is-favorite { color: var(--admin-on-ink); background: var(--admin-ink); border-color: var(--admin-ink); }
+.favorite-swipe-button.is-favorite:hover:not(:disabled) { background: var(--admin-ink-soft); }
 .favorite-swipe-button.is-favorite:hover:not(:disabled) svg { fill: currentColor; }
-.favorite-swipe-button:hover:not(:disabled) { background: var(--color-cream-dark); transform: scale(1.06); }
-.favorite-swipe-button:active:not(:disabled) { transform: scale(.94); }
-.favorite-swipe-button:focus-visible,
-.favorite-swipe-text-button:focus-visible { outline: 2px solid var(--color-amber-dark); outline-offset: 3px; }
+.favorite-swipe-button:not(.is-favorite):hover:not(:disabled) { background: color-mix(in srgb, var(--admin-ink) 7%, var(--admin-surface)); }
+.favorite-swipe-button:hover:not(:disabled) { translate: 0 -2px; }
+.favorite-swipe-button:active:not(:disabled) { translate: 2px 2px; box-shadow: none; }
 .favorite-swipe-button:disabled { opacity: .35; cursor: not-allowed; box-shadow: none; }
-.favorite-swipe-hint { color: var(--color-warm-gray); font-size: .75rem; text-align: center; }
+.favorite-swipe-hint { margin: 0; color: var(--admin-muted); font-size: .75rem; text-align: center; }
 
 @media (prefers-reduced-motion: reduce) {
   .favorite-swipe-card.is-top,
+  .favorite-swipe-meter span,
   .favorite-swipe-button { transition: none; }
+  .favorite-swipe-button:hover:not(:disabled) { translate: none; }
   .favorite-swipe-card.is-flying { display: none; }
 }
 @media (forced-colors: active) {
