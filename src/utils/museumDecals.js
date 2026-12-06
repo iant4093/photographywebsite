@@ -88,6 +88,17 @@ export function wallRuns(from, to, gaps = []) {
     return runs.filter(([a, b]) => b - a >= 0.3)
 }
 
+// A ceiling spot's soft pool on the floor around a free-standing exhibit,
+// centred a little in front of it (its local +z), so each piece is lit like
+// a deliberate display rather than left in the room's general gloom.
+const SPOTLIT = new Set(['camera-case', 'print-easel', 'field-camera', 'sculpture'])
+function exhibitPool(display) {
+    const yaw = display.rotationY ?? 0
+    const reach = display.size[2] / 2 + 0.35
+    return floorShadow(display.position[0] + Math.sin(yaw) * reach * 0.5, display.position[2] + Math.cos(yaw) * reach * 0.5,
+        2.4, 2.2, { rotationY: yaw, strength: 0.13 })
+}
+
 function plantShadow(plant, strength = 0.38) {
     const radius = Math.max(plant.size?.[0] ?? 1, plant.size?.[2] ?? 1) * 0.62
     return floorShadow(plant.position[0], plant.position[2], radius * 2, radius * 2, { strength })
@@ -119,7 +130,10 @@ export function museumGalleryDecals(layout, { ceilingLights = [], sconces = [] }
         }))
         for (const bench of room.benches ?? []) shadows.push(furnitureShadow(bench))
         for (const plant of room.plants ?? []) shadows.push(plantShadow(plant))
-        for (const display of room.displays ?? []) shadows.push(furnitureShadow(display, { margin: 0.4, strength: 0.36 }))
+        for (const display of room.displays ?? []) {
+            shadows.push(furnitureShadow(display, { margin: 0.4, strength: 0.36 }))
+            if (SPOTLIT.has(display.kind)) lights.push(exhibitPool(display))
+        }
         for (const painting of room.paintings ?? []) lights.push(pictureWash(painting.position, painting.normal))
         // The room's ceiling fixture lights a soft pool on the floor below it.
         lights.push(floorShadow(room.centerX, room.centerZ, room.width * 0.95, room.depth * 0.95, { strength: 0.09 }))
@@ -129,10 +143,11 @@ export function museumGalleryDecals(layout, { ceilingLights = [], sconces = [] }
     for (const display of dressing.displays ?? []) {
         if (display.roomId) continue
         shadows.push(furnitureShadow(display, { margin: 0.4, strength: 0.36 }))
+        if (SPOTLIT.has(display.kind)) lights.push(exhibitPool(display))
     }
-    for (const stanchion of dressing.stanchions ?? []) {
-        shadows.push(floorShadow(stanchion.position[0], stanchion.position[2], 0.7, 0.7, { strength: 0.34 }))
-    }
+    // The welcome stanchions are layout data only (nothing is rendered or
+    // collides there), so they cast no shadow: their old decals left two dark
+    // smudges on the bare lobby floor either side of the desk.
     if (layout.desk) {
         const { position, size } = layout.desk
         shadows.push(floorShadow(position[0], position[2], size[0] + 0.7, (size[2] ?? 1.2) + 0.7, { shape: 'box', strength: 0.5 }))
@@ -168,6 +183,10 @@ export function museumAlbumWingDecals(wing, bays) {
         shadows.push(...roomCorners({ minX: -half, maxX: half, minZ: bay.back, maxZ: bay.front }, { ceilingY: wing.height, openings, inset: 0.02 }))
         for (const bench of bay.benches ?? []) shadows.push(furnitureShadow(bench, { margin: 0.4 }))
         for (const plant of bay.plants ?? []) shadows.push(plantShadow(plant))
+        for (const display of bay.displays ?? []) {
+            shadows.push(furnitureShadow(display, { margin: 0.4, strength: 0.36 }))
+            lights.push(exhibitPool(display))
+        }
         lights.push(floorShadow(0, (bay.front + bay.back) / 2, bay.width * 0.95, Math.min(bay.length, 11), { strength: 0.09 }))
         for (const print of bay.prints ?? []) {
             lights.push(pictureWash([print.position[0], ALBUM_HANG_HEIGHT, print.position[2]], print.normal,

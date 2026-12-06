@@ -1127,6 +1127,87 @@ function DomeDetails({ theme, quality, brass, wood, sand }) {
     </group>
 }
 
+// A mosaic compass rose set into the sand: teal and brass tiles on transparent.
+const compassTexture = () => paintedTexture('reef-compass', 512, (context, size, random) => {
+    context.clearRect(0, 0, size, size)
+    const c = size / 2
+    const ring = (r0, r1, colours, count) => {
+        for (let index = 0; index < count; index += 1) {
+            const a0 = index / count * Math.PI * 2
+            const a1 = (index + 0.9) / count * Math.PI * 2
+            context.fillStyle = colours[Math.floor(random() * colours.length)]
+            context.beginPath()
+            context.arc(c, c, r1, a0, a1)
+            context.arc(c, c, r0, a1, a0, true)
+            context.closePath()
+            context.fill()
+        }
+    }
+    ring(size * 0.44, size * 0.49, ['#b08a4a', '#c39a58', '#9a763c'], 72)
+    ring(size * 0.36, size * 0.43, ['#1f6f78', '#2a8a8a', '#18585f', '#3a9c94'], 96)
+    ring(size * 0.33, size * 0.355, ['#e8dcc0', '#d8ccb0'], 60)
+    ring(0, size * 0.33, ['#e2d6ba', '#d6caa8', '#eadfc6'], 40)
+    const star = (radius, width, rotation, colour) => {
+        context.fillStyle = colour
+        for (let point = 0; point < 4; point += 1) {
+            const a = rotation + point * Math.PI / 2
+            context.beginPath()
+            context.moveTo(c + Math.cos(a) * radius, c + Math.sin(a) * radius)
+            context.lineTo(c + Math.cos(a + Math.PI / 2) * width, c + Math.sin(a + Math.PI / 2) * width)
+            context.lineTo(c, c)
+            context.lineTo(c + Math.cos(a - Math.PI / 2) * width, c + Math.sin(a - Math.PI / 2) * width)
+            context.closePath()
+            context.fill()
+        }
+    }
+    star(size * 0.25, size * 0.05, Math.PI / 4, '#2a8a8a')
+    star(size * 0.32, size * 0.06, 0, '#b08a4a')
+    context.fillStyle = '#3a2a14'
+    context.font = '700 34px Georgia, serif'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    for (const [letter, a] of [['N', -Math.PI / 2], ['E', 0], ['S', Math.PI / 2], ['W', Math.PI]]) context.fillText(letter, c + Math.cos(a) * size * 0.395, c + Math.sin(a) * size * 0.395)
+}, { repeat: [1, 1] })
+
+// By the entrance: the compass rose underfoot, a brass pedestal with a
+// coral under a glass bell jar, and an old anchor with its chain in the sand.
+function EntranceDetails({ theme, brass }) {
+    // Obstacles 13 pedestal, 14 anchor.
+    const [pedestal, anchor] = [theme.obstacles[13], theme.obstacles[14]]
+    const compass = useMemo(() => new THREE.MeshStandardMaterial({ map: compassTexture(), alphaTest: 0.5, roughness: 0.4, metalness: 0.15,
+        polygonOffset: true, polygonOffsetFactor: -2 }), [])
+    const jar = useMemo(() => new THREE.MeshStandardMaterial({ color: '#dff6ff', transparent: true, opacity: 0.18, roughness: 0.05, depthWrite: false }), [])
+    const coral = useMemo(() => staghornGeometry(13), [])
+    const coralMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, color: '#ff7a8a', roughness: 0.6, emissive: '#3a0a14', emissiveIntensity: 0.4 }), [])
+    const iron = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a3a30', roughness: 0.8, metalness: 0.5, emissive: '#1a1410', emissiveIntensity: 0.3 }), [])
+    const links = useMemo(() => Array.from({ length: 16 }, (_, index) => ({
+        position: [0.75 + index * 0.13, 0.03, Math.sin(index * 0.5) * 0.25 + index * 0.04], rotation: [Math.PI / 2, index % 2 ? Math.PI / 2 : 0, 0.3], scale: 1,
+    })), [])
+    const link = useMemo(() => new THREE.TorusGeometry(0.06, 0.018, 5, 10).scale(1, 1.5, 1), [])
+    return <group>
+        <mesh material={compass} position={[0, 0.012, -6.6]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.5, 48]} /></mesh>
+        <group position={[pedestal.position[0], 0, pedestal.position[2]]}>
+            <mesh material={brass} position={[0, 0.05, 0]}><cylinderGeometry args={[0.3, 0.34, 0.1, 16]} /></mesh>
+            <mesh material={brass} position={[0, 0.5, 0]}><cylinderGeometry args={[0.1, 0.14, 0.8, 12]} /></mesh>
+            <mesh material={brass} position={[0, 0.92, 0]}><cylinderGeometry args={[0.28, 0.22, 0.06, 16]} /></mesh>
+            <mesh geometry={coral} material={coralMaterial} position={[0, 0.95, 0]} scale={0.5} />
+            <mesh material={jar} position={[0, 0.95, 0]}><sphereGeometry args={[0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
+            <mesh material={jar} position={[0, 1.11, 0]} scale={[1, 1.6, 1]}><cylinderGeometry args={[0.26, 0.26, 0.2, 18, 1, true]} /></mesh>
+            <mesh material={brass} position={[0, 1.42, 0]}><sphereGeometry args={[0.04, 8, 6]} /></mesh>
+        </group>
+        <group position={[anchor.position[0], 0, anchor.position[2]]} rotation={[0, anchor.rotationY, 0]}>
+            <mesh material={iron} position={[0, 0.08, 0]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.06, 0.07, 1.4, 8]} /></mesh>
+            <mesh material={iron} position={[-0.7, 0.08, 0]} rotation={[Math.PI / 2, 0, Math.PI / 2]}><torusGeometry args={[0.42, 0.06, 6, 16, Math.PI]} /></mesh>
+            {[-1, 1].map(side => <mesh key={side} material={iron} position={[-0.7, 0.08, side * 0.42]} rotation={[0, side * 0.6, Math.PI / 2]}>
+                <coneGeometry args={[0.1, 0.24, 4]} />
+            </mesh>)}
+            <mesh material={iron} position={[0.55, 0.1, 0]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.04, 0.04, 0.9, 6]} /></mesh>
+            <mesh material={iron} position={[0.72, 0.08, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.1, 0.025, 6, 14]} /></mesh>
+            <Instances geometry={link} material={iron} items={links} />
+        </group>
+    </group>
+}
+
 export default function ReefTheme({ world, theme, photo, quality }) {
     const sand = useMemo(() => causticSand(), [])
     useShaderTime([sand])
@@ -1160,6 +1241,7 @@ export default function ReefTheme({ world, theme, photo, quality }) {
         <Planters planters={planters} rock={rock} />
         <FloorScatter quality={quality} />
         <DomeDetails theme={theme} quality={quality} brass={brass} wood={wood} sand={sand} />
+        <EntranceDetails theme={theme} brass={brass} />
         <TreasureChest obstacle={theme.obstacles[3]} wood={wood} brass={brass} />
         <DivingHelmet obstacle={theme.obstacles[4]} wood={wood} brass={brass} />
         <Bench obstacle={theme.obstacles[5]} wood={wood} brass={brass} />

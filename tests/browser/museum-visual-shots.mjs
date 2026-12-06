@@ -2,7 +2,7 @@
 // visual changes. Against a dev server:
 //   npx vite --host 127.0.0.1 --port 4341 --strictPort
 //   MUSEUM_SHOTS=/tmp/shots node tests/browser/museum-visual-shots.mjs
-// MUSEUM_SHOTS_ONLY=gallery,wing,photo limits what is captured; MUSEUM_PHOTO_THEMES=lair,reef the rooms.
+// MUSEUM_SHOTS_ONLY=gallery,wing,photo,exhibits limits what is captured (exhibits: close views of free-standing exhibits); MUSEUM_PHOTO_THEMES=lair,reef the rooms.
 import { chromium } from 'playwright'
 import { mkdirSync, readFileSync } from 'node:fs'
 
@@ -103,6 +103,29 @@ if (only.includes('gallery') || only.includes('wing')) {
         await teleport(page, bay.position[0] + bay.normal[0] * 3.2, bay.position[2] + 1.6)
         await face(page, Math.atan2(bay.normal[0], bay.normal[2]) + 0.5)
         await shot(page, 'wing-2-print')
+    }
+    await context.close()
+}
+
+if (only.includes('exhibits')) {
+    const { context, page } = await open()
+    const roomDisplays = await page.evaluate(() => window.museumPerfWorld().world.rooms.slice(0, 4)
+        .flatMap(room => (room.displays ?? []).filter(item => item.kind !== 'console' && item.kind !== 'reading-stand').map(item => ({ position: item.position, rotationY: item.rotationY ?? 0, kind: item.kind }))))
+    for (const [index, item] of roomDisplays.slice(0, 4).entries()) {
+        const yaw = item.rotationY
+        const front = [Math.sin(yaw), Math.cos(yaw)]
+        await teleport(page, item.position[0] + front[0] * 2.2, item.position[2] + front[1] * 2.2)
+        await face(page, Math.atan2(front[0], front[1]))
+        await shot(page, `exhibit-${index + 1}-${item.kind}`, 3000)
+    }
+    await intoWing(page)
+    const bayDisplays = await page.evaluate(() => window.museumPerfWorld().world.bays.slice(1, 3).flatMap(bay => (bay.displays ?? []).map(item => ({ position: item.position, rotationY: item.rotationY ?? 0, kind: item.kind }))))
+    for (const [index, item] of bayDisplays.slice(0, 3).entries()) {
+        const yaw = item.rotationY
+        const front = [Math.sin(yaw), Math.cos(yaw)]
+        await teleport(page, item.position[0] + front[0] * 2.0, item.position[2] + front[1] * 2.0)
+        await face(page, Math.atan2(front[0], front[1]))
+        await shot(page, `wing-exhibit-${index + 1}-${item.kind}`, 2000)
     }
     await context.close()
 }

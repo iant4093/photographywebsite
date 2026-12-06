@@ -6,7 +6,7 @@ import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../.
 
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
-import { InstancedPlants, InstancedRoomBenches } from './MuseumDressing'
+import { InstancedPlants, InstancedRoomBenches, MuseumDisplayBatch } from './MuseumDressing'
 import MuseumChandeliers from './MuseumChandeliers'
 import { MuseumDecalSet } from './MuseumDecals'
 import { museumAlbumWingDecals } from '../../utils/museumDecals'
@@ -231,6 +231,7 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
         {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} />
             : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} />}
         {last && <EndWall width={w} height={h} z={bay.back} rotationY={0} Wallpaper={Wallpaper} materials={materials} />}
+        {bay.displays?.length > 0 && <MuseumDisplayBatch displays={bay.displays} materials={materials} />}
         {hang && bay.prints.map(print => <FramedPrint key={print.index} {...print} {...printProps} ripple={print} arrivalPrint={index === 1}
             inspectionWidth={focus === print.index ? inspectionWidth : 0} />)}
     </group>

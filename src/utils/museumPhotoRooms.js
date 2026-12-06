@@ -75,7 +75,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             ...[-12.6, -5.6, 1.4, 8.4].map(x => box(x, -24.2, 0.3, 0.3)),
             ...[-9.1, -2.1, 4.9].map(x => box(x, -16.2, 0.3, 0.3)),
             // Projection booth and concession stand (turned side-on to the lot).
-            box(-7, -6.5, 4.4, 3.2), box(14.5, -9, 4.6, 7),
+            box(-7, -6.5, 4.4, 3.2), box(14.3, -9, 5, 7),
             // Screen tower legs.
             ...[-7.5, 7.5].map(x => box(x, -42.4, 1.2, 1.4)),
             // Lamp posts, picnic tables, bins, string-light poles, ticket booth and marquee.
@@ -118,12 +118,17 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         width: 16, length: 21, height: 7,
         screen: { position: [0, 3.7, -17.4], width: 8.4, height: 4.8 },
         obstacles: [
-            box(0, -9.4, 2.8, 2.8, Math.PI / 4),
+            // The hexagonal holotable, as three overlapping boxes.
+            ...[0, Math.PI / 3, -Math.PI / 3].map(rotation => box(0, -9.4, 3.12, 1.8, rotation)),
             // Crew stations against the walls, with their chairs.
             ...[-1, 1].flatMap(side => [-6.5, -13.2].flatMap(z => [box(side * 6.65, z, 1.95, 4.4), box(side * 4.9, z, 0.9, 2.9)])),
             // Cargo crates stacked by the entrance.
             ...[-1, 1].map(side => box(side * 6.55, -2.2, 2.3, 2.6)),
             box(0, -17.1, 10.4, 1.3),
+            // The hull's lower walls and the great window's sill, so a visitor stops
+            // at their surface instead of leaning through the glass.
+            ...[-1, 1].map(side => box(side * 7.8, -10.3, 0.4, 20.6)),
+            box(0, -20.55, 16, 0.9),
         ],
         sky: { top: '#02030a', bottom: '#060818', stars: 1, nebula: 1 },
         // Just the holotable's broad glow on the deck; the ceiling panels and the
@@ -155,13 +160,13 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
                 [-14, -30], [14.5, -33], [-3.8, -35.5], [4.6, -35.8]].map(([x, z]) => tree(x, z)),
             // Boulders, the easel's legs and the stream along the left.
             box(5.2, -16, 1.8, 1.4, 0.5), box(-4.6, -22.5, 1.5, 1.2, -0.3),
-            box(0, -31.6, 8.2, 0.7),
+            box(0, -31.6, 9, 0.7),
             zone(-15.2, -19, 2.6, 38),
             // Two fallen logs, a cut stump and a mossy boulder by the entrance.
             box(-8.8, -13.5, 5.2, 0.9, 0.35, 0.8), box(11, -25.5, 4.4, 0.8, -0.5, 0.7), box(-11.6, -23.2, 1, 1),
             box(-11.6, -3, 2.2, 1.7, 0.3),
             // A bench beside the path and a signpost by the entrance.
-            box(2.75, -8.2, 0.7, 1.9), box(-2.4, -4.3, 0.4, 0.4),
+            box(2.75, -8.2, 0.7, 1.9), box(-2.6, -5.4, 0.4, 0.4),
         ],
         sky: { top: '#5b86c4', bottom: '#f2b878', sun: [0.55, 0.16, -0.82] },
         // One broad, soft warm wash over the clearing and one before the
@@ -276,7 +281,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         width: 36, length: 40, height: 40,
         screen: { position: [0, 3.4, -33], width: 8, height: 5.2 },
         obstacles: [
-            box(5.5, -13, 1.6, 1.6), box(-9.5, -15, 4.8, 4.8),
+            box(5.5, -13, 2.1, 2.1), box(-9.5, -15, 4.8, 4.8),
             ...[[-12, -26], [12.5, -24], [-4.5, -28], [15, -9]].map(([x, z]) => box(x, z, 2.6, 2.2, 0.4)),
             box(0, -33.4, 9.4, 1.2),
             // Seat logs, dog sled, canvas tent, woodpile, igloo tunnel, crystal
@@ -286,7 +291,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             box(-7.5, -13.9, 1.7, 1.5, 1.07, 1), box(-5.8, -33.1, 2.4, 2.2, 0, 1.6), box(5.8, -33.1, 2.4, 2.2, 0, 1.6),
             box(16.4, -23, 1.8, 5.6, 0, 1.2), box(-2.5, -36.2, 3.2, 3.2, 0, 2), box(3.5, -37, 2.8, 2.8, 0, 2),
             // Signpost, lantern pole, camera tripod, skis, ice-fishing hole and three snowy boulders.
-            box(-2.9, -5.6, 0.5, 0.5, 0, 2), box(3, -6.4, 0.4, 0.4, 0, 2.2), box(-4.2, -21.5, 1, 1, 0, 1.6), box(4.2, -19.6, 0.8, 0.5, -0.3, 1.8),
+            box(-2.9, -5.6, 1.3, 1.3, 0, 2), box(2.78, -6.4, 0.9, 0.4, 0, 2.2), box(-4.2, -21.5, 1, 1, 0, 1.6), box(4.2, -19.6, 0.8, 0.5, -0.3, 1.8),
             box(7.6, -20.6, 1.8, 1.2, 0, 0.6), box(-6.5, -5.8, 1.4, 1.2, 0.3, 0.8), box(6.8, -4.6, 1.2, 1, -0.4, 0.7), box(-12.5, -8, 1.8, 1.5, 0.2, 1),
         ],
         sky: { top: '#020816', bottom: '#0d2236', stars: 1, aurora: 1 },
@@ -317,13 +322,21 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         width: 20, length: 24, height: 9,
         screen: { position: [0, 3.5, -20.6], width: 7.6, height: 4.6 },
         obstacles: [
-            box(-6.2, -9, 2.6, 2.4, 0.3), box(6.4, -13, 2.8, 2.6, -0.4), box(0, -20.9, 8.6, 1),
-            box(-5, -17.5, 1.6, 1.6), box(4.8, -5.5, 1.4, 1.4),
+            box(-6.2, -9, 2.6, 2.4, 0.3), box(6.4, -13, 2.8, 2.6, -0.4), box(0, -20.9, 9.4, 1),
+            box(-5, -17.5, 1.3, 1.2, 0.5), box(4.8, -5.5, 1, 1, -0.6),
             // Benches facing the photo, and the floor's corners outside the glass.
             box(-3.2, -10.5, 2.2, 0.7, 0, 0.9), box(3.2, -10.5, 2.2, 0.7, 0, 0.9),
             zone(-9.3, -1, 2, 2), zone(9.3, -1, 2, 2), zone(-9.3, -23, 2, 2), zone(9.3, -23, 2, 2),
             // The aquarium on its cabinet and the brass periscope.
             box(7.9, -8.4, 1.4, 0.7, -1.571, 1.4), box(-4.6, -4.6, 0.9, 0.9, 0, 2.4),
+            // A brass bell-jar pedestal and an anchor near the entrance, then the
+            // glass's curve at the four corners, stepped, so no one walks outside it.
+            box(3, -3.6, 0.7, 0.7, 0, 1.4), box(-6.6, -3.8, 1.7, 1, 0.5, 0.5),
+            zone(-8.44, -0.3, 3.13, 0.6), zone(8.44, -0.3, 3.13, 0.6), zone(-8.44, -23.7, 3.13, 0.6), zone(8.44, -23.7, 3.13, 0.6),
+            zone(-8.79, -0.9, 2.43, 0.6), zone(8.79, -0.9, 2.43, 0.6), zone(-8.79, -23.1, 2.43, 0.6), zone(8.79, -23.1, 2.43, 0.6),
+            zone(-9.09, -1.55, 1.81, 0.7), zone(9.09, -1.55, 1.81, 0.7), zone(-9.09, -22.45, 1.81, 0.7), zone(9.09, -22.45, 1.81, 0.7),
+            zone(-9.41, -2.25, 1.18, 0.7), zone(9.41, -2.25, 1.18, 0.7), zone(-9.41, -21.75, 1.18, 0.7), zone(9.41, -21.75, 1.18, 0.7),
+            zone(-9.68, -3.0, 0.63, 0.8), zone(9.68, -3.0, 0.63, 0.8), zone(-9.68, -21.0, 0.63, 0.8), zone(9.68, -21.0, 0.63, 0.8),
         ],
         sky: { top: '#021626', bottom: '#0b5268', water: 1 },
         // The lamps and the chest are lit by point lights; one broad, faint wash of sea light remains.

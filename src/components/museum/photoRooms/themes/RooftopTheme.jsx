@@ -642,24 +642,47 @@ function Lounge() {
 const SKYLIGHT = [3.4, -11]
 function Skylight({ position }) {
     const frame = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2b2e33', metalness: 0.8, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1.2 }), [])
-    const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2630', emissive: '#ff9a4a', emissiveIntensity: 0.22, metalness: 0.9, roughness: 0.05,
-        envMap: neonEnvironment(), envMapIntensity: 1.3, flatShading: true }), [])
-    // Hip ribs from each corner up to the apex.
-    const ribs = useMemo(() => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => {
-        const from = new THREE.Vector3(sx * 0.86, 0.44, sz * 0.67)
-        const to = new THREE.Vector3(0, 0.84, 0)
-        const direction = to.clone().sub(from)
-        const euler = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize()))
-        return { position: from.clone().add(to).multiplyScalar(0.5).toArray(), rotation: [euler.x, euler.y, euler.z], scale: [0.045, direction.length(), 0.045] }
-    }), [])
+    const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#a8bccb', metalness: 0.15, roughness: 0.04, transparent: true, opacity: 0.38,
+        depthWrite: false, envMap: neonEnvironment(), envMapIntensity: 1.8 }), [])
+    const below = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#ffc58a', transparent: true, toneMapped: false, depthWrite: false }), [])
+    // Four triangular panes on a rectangular curb, meeting at the apex.
+    const [w, d, base, apex] = [0.86, 0.67, 0.44, 0.84]
+    const panes = useMemo(() => {
+        const corners = { a: [-w, base, -d], b: [w, base, -d], c: [w, base, d], e: [-w, base, d], t: [0, apex, 0] }
+        const faces = [['e', 'c', 't'], ['c', 'b', 't'], ['b', 'a', 't'], ['a', 'e', 't']]
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(faces.flatMap(face => face.flatMap(key => corners[key])), 3))
+        geometry.computeVertexNormals()
+        return geometry
+    }, [w, d, base, apex])
+    useLayoutEffect(() => () => panes.dispose(), [panes])
+    // Metal frame: hip ribs to the apex, a sill round the curb and a glazing bar across each pane.
+    const bars = useMemo(() => {
+        const between = (from, to, thickness = 0.04) => {
+            const a = new THREE.Vector3(...from)
+            const b = new THREE.Vector3(...to)
+            const direction = b.clone().sub(a)
+            const euler = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize()))
+            return { position: a.clone().add(b).multiplyScalar(0.5).toArray(), rotation: [euler.x, euler.y, euler.z], scale: [thickness, direction.length(), thickness] }
+        }
+        const mid = (base + apex) / 2
+        return [
+            ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => between([sx * w, base, sz * d], [0, apex, 0], 0.045)),
+            between([-w, base, -d], [w, base, -d], 0.06), between([-w, base, d], [w, base, d], 0.06),
+            between([-w, base, -d], [-w, base, d], 0.06), between([w, base, -d], [w, base, d], 0.06),
+            between([-w / 2, mid, d / 2], [w / 2, mid, d / 2]), between([-w / 2, mid, -d / 2], [w / 2, mid, -d / 2]),
+            between([w / 2, mid, -d / 2], [w / 2, mid, d / 2]), between([-w / 2, mid, -d / 2], [-w / 2, mid, d / 2]),
+        ]
+    }, [w, d, base, apex])
     const bar = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
     const [x, z] = position
     return <group position={[x, 0, z]}>
-        <mesh material={frame} position={[0, 0.22, 0]}><boxGeometry args={[1.9, 0.44, 1.5]} /></mesh>
-        <mesh material={glass} position={[0, 0.62, 0]} rotation={[0, Math.PI / 4, 0]} scale={[1.28, 1, 1.0]}>
-            <coneGeometry args={[0.95, 0.42, 4, 1]} /></mesh>
-        <Instances geometry={bar} material={frame} items={ribs} />
-        <Glow position={[0, 0.7, 0]} color="#ffb86a" size={2.6} opacity={0.22} softness={2.2} />
+        <mesh material={frame} position={[0, 0.21, 0]}><boxGeometry args={[1.9, 0.42, 1.5]} /></mesh>
+        {/* The lit stairwell below, seen through the glass. */}
+        <mesh material={below} position={[0, base + 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[1.7, 1.34]} /></mesh>
+        <mesh geometry={panes} material={glass} renderOrder={2} />
+        <Instances geometry={bar} material={frame} items={bars} />
+        <Glow position={[0, 0.75, 0]} color="#ffb86a" size={3.0} opacity={0.18} softness={2.4} />
     </group>
 }
 
@@ -697,9 +720,9 @@ function GardenCorner() {
     const soil = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1e1712', roughness: 1 }), [])
     const leaves = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, flatShading: true }), [])
     const unit = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
-    const blade = useMemo(() => new THREE.ConeGeometry(0.05, 1, 4).translate(0, 0.5, 0), [])
+    const blade = useMemo(() => new THREE.ConeGeometry(0.03, 1, 4).translate(0, 0.5, 0), [])
     const bush = useMemo(() => new THREE.IcosahedronGeometry(0.5, 1), [])
-    const { boxes, tops, grasses, bushes, bench } = useMemo(() => {
+    const { boxes, tops, grasses, bushes, bench, stakes } = useMemo(() => {
         const random = seeded(27)
         const beds = [[-11, -1.4, 2.3, 0.9], [-8.4, -1.4, 2.3, 0.9], [-12.2, -4.0, 0.9, 0.9]]
         const boxes = beds.map(([x, z, w, d]) => ({ position: [x, 0.32, z], scale: [w, 0.64, d] }))
@@ -707,11 +730,11 @@ function GardenCorner() {
         const grasses = []
         const bushes = []
         for (const [x, z, w, d] of beds) {
-            for (let index = 0; index < 18; index += 1) {
+            for (let index = 0; index < 26; index += 1) {
                 const px = x + (random() - 0.5) * (w - 0.3)
                 const pz = z + (random() - 0.5) * (d - 0.3)
                 grasses.push({ position: [px, 0.6, pz], rotation: [(random() - 0.5) * 0.5, 0, (random() - 0.5) * 0.5], scale: [1, 0.4 + random() * 0.5, 1],
-                    color: random() < 0.5 ? '#4a6a34' : '#6a7a3a' })
+                    color: random() < 0.5 ? '#2f4a26' : '#3e5a2c' })
             }
             for (let index = 0; index < Math.max(1, Math.round(w)); index += 1) {
                 bushes.push({ position: [x + (random() - 0.5) * (w - 0.6), 0.85, z], scale: [0.7 + random() * 0.3, 0.6 + random() * 0.3, 0.6], color: '#2a5a30' })
@@ -720,13 +743,23 @@ function GardenCorner() {
         bushes.push({ position: [-12.2, 1.4, -4.0], scale: [1.0, 1.5, 1.0], color: '#24502c' })
         const bench = [{ position: [-9.7, 0.42, -2.9], scale: [1.6, 0.06, 0.45] }, { position: [-9.7, 0.7, -2.68], scale: [1.6, 0.4, 0.05] },
             { position: [-10.4, 0.2, -2.9], scale: [0.06, 0.4, 0.4] }, { position: [-9.0, 0.2, -2.9], scale: [0.06, 0.4, 0.4] }]
-        return { boxes, tops, grasses, bushes, bench }
+        // Little solar stake lights tucked among the plants.
+        const stakes = beds.flatMap(([x, z, w]) => {
+            const count = Math.max(1, Math.round(w))
+            return Array.from({ length: count }, (_, index) => [x - w / 2 + (index + 0.5) * w / count, z + 0.25])
+        })
+        return { boxes, tops, grasses, bushes, bench, stakes }
     }, [])
+    const stakeHead = useMemo(() => new THREE.SphereGeometry(0.04, 8, 6), [])
+    const stakeLight = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffd9a0', toneMapped: false }), [])
     return <group>
         <Instances geometry={unit} material={timber} items={[...boxes, ...bench]} />
         <Instances geometry={unit} material={soil} items={tops} />
         <Instances geometry={blade} material={leaves} items={grasses} />
         <Instances geometry={bush} material={leaves} items={bushes} />
+        <Instances geometry={stakeHead} material={stakeLight} items={stakes.map(([x, z]) => ({ position: [x, 0.92, z] }))} />
+        <GlowPoints items={stakes.map(([x, z]) => ({ position: [x, 0.92, z], color: '#ffc27a' }))} size={0.9} opacity={0.8} />
+        <Glow position={[-10, 0.9, -1.8]} color="#ffb870" size={5} opacity={0.08} softness={2.6} />
     </group>
 }
 

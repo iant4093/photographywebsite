@@ -524,7 +524,7 @@ void main() {
         float word = kitHash(vec3(floor(x / 7.0), 4.0, 0.0));
         float glyph = step(0.25, kitHash(vec3(floor(x), floor(vUv.y * 5.0), 9.0))) * step(0.2, fract(x)) * step(1.5, mod(floor(x), 7.0));
         float band = step(0.2, vUv.y) * step(vUv.y, 0.8);
-        colour = vec3(0.04, 0.0, 0.0) + vec3(1.0, 0.18, 0.08) * glyph * band * step(0.2, word) * 1.2;
+        colour = vec3(0.04, 0.0, 0.0) + vec3(1.0, 0.18, 0.08) * glyph * band * step(0.2, word) * 0.7;
     } else {
         // Seismograph: a jagged trace over a grid.
         float trace = 0.5 + 0.28 * (kitNoise(vec3(vUv.x * 40.0 - time * 3.0, 0.0, 0.0)) - 0.5) * 2.0 * (0.4 + kitNoise(vec3(vUv.x * 3.0 - time * 0.4, 5.0, 0.0)));

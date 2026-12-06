@@ -1,5 +1,6 @@
 import { MUSEUM_DIMENSIONS, intersectsObstacle } from './museumLayout'
 import { museumPlantFoliageRadius } from './museumPlants'
+import { museumBayExhibits } from './museumExhibits'
 
 // A stable seed keeps a collection recognizable when a visitor jumps back in.
 function albumRandom(id) {
@@ -90,7 +91,12 @@ export function buildMuseumAlbumWing(album, images) {
             return { position: [side * (width / 2 - inset), 0, side === firstSide ? front - inset : back + inset],
                 renderScale: 0.92, renderVariant, size: [2 * radius, 1.8, 2 * radius] }
         })
-        bays.push({ front, back, width, length, prints, benches, plants, benchVariant: room })
+        const bay = { front, back, width, length, prints, benches, plants, benchVariant: room }
+        // Exhibits stand in the two corners the plants leave free. A separate
+        // stream keeps the existing seeded proportions of every album.
+        bay.displays = museumBayExhibits(bay, { id: `${album.albumId}:bay-${room}`, firstSide,
+            wallStop: ALBUM_WALL_DEPTH + 0.08, endStop: ALBUM_ARCH_DEPTH / 2 + 0.14 })
+        bays.push(bay)
         front = back
     }
 
@@ -124,7 +130,8 @@ export function isAlbumPositionWalkable(wing, x, z, radius = 0.35) {
     if (((i > 0 && z > bay.front - clearance) || (i < bays.length - 1 && z < bay.back + clearance))
         && Math.abs(x) > ALBUM_DOOR_HALF_WIDTH - radius) return false
     const intersects = prop => intersectsObstacle(x, z, prop, radius, wing.roundObstacleCorners)
-    return !bay.benches.some(intersects) && !bay.plants.some(intersects) && !wing.obstacles?.some(intersects)
+    return !bay.benches.some(intersects) && !bay.plants.some(intersects) && !bay.displays?.some(intersects)
+        && !wing.obstacles?.some(intersects)
 }
 
 export function moveInAlbumWing(wing, position, delta, radius = 0.35, canStep = null) {

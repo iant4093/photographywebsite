@@ -564,7 +564,7 @@ function Stations() {
         const texture = keysTexture()
         return new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 1.1, roughness: 0.3, metalness: 0.3 })
     }, [])
-    const cushion = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1d2a3a', roughness: 0.55, metalness: 0.1 }), [])
+    const cushion = useMemo(() => new THREE.MeshStandardMaterial({ color: '#34506e', roughness: 0.5, metalness: 0.1 }), [])
     const holo = useMemo(() => new THREE.MeshBasicMaterial({ map: holoTexture('station', 5), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending,
         depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), [])
     useFrame(({ clock }) => { holo.opacity = 0.62 + 0.1 * Math.sin(clock.elapsedTime * 3.1) + 0.05 * Math.sin(clock.elapsedTime * 17.0) })

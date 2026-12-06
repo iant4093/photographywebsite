@@ -3,6 +3,8 @@ import { Box3, Matrix4, Vector3 } from 'three'
 import { ALBUM_DOOR_HALF_WIDTH, ALBUM_END_DEPTH, RETURN_PRINT_ASPECT, albumBayAt, albumPrintWidth, buildMuseumAlbumWing, isAlbumPositionWalkable, moveInAlbumWing } from './museumAlbumWing'
 import { albumFrameGeometry } from './museumAlbumFrame'
 import { museumAlbumMoldingLayout, museumMoldingBounds } from './museumMoldings'
+import { museumGalleryDisplayParts } from './museumDecor'
+import { createMuseumDisplayPartGeometry } from './museumDisplayGeometry'
 
 const album = { albumId: 'coast', title: 'Coast' }
 const photos = Array.from({ length: 221 }, (_, i) => ({ id: 'print-' + i, width: i % 3 === 0 ? 800 : 1400, height: 1100 }))
@@ -126,6 +128,58 @@ describe('album wing generation', () => {
             const start = { x: x - Math.sign(x) * (prop.size[0] / 2 + 0.4), z }
             expect(moveInAlbumWing(wing, start, { x: Math.sign(x) * 0.12, z: 0 })).toEqual(start)
         }
+    })
+
+    it.each([1, 2, 7, 23, 221])('stands two exhibits in each bay\'s free corners, clear of the aisle, prints and benches (%i prints)', count => {
+        const wing = buildMuseumAlbumWing(album, photos.slice(0, count))
+        const footprint = item => {
+            const yaw = item.rotationY || 0
+            return {
+                x: item.position[0], z: item.position[2],
+                rx: (Math.abs(Math.cos(yaw)) * item.size[0] + Math.abs(Math.sin(yaw)) * item.size[2]) / 2,
+                rz: (Math.abs(Math.sin(yaw)) * item.size[0] + Math.abs(Math.cos(yaw)) * item.size[2]) / 2,
+            }
+        }
+        const overlap = (a, b) => Math.abs(a.x - b.x) < a.rx + b.rx && Math.abs(a.z - b.z) < a.rz + b.rz
+        const point = new Vector3()
+        for (const bay of wing.bays.slice(1, -1)) {
+            expect(bay.displays).toHaveLength(2)
+            expect(new Set(bay.displays.map(display => display.kind)).size).toBe(2)
+            for (const display of bay.displays) {
+                const box = footprint(display)
+                // Against a side wall, inside the bay and off the arch walls.
+                expect(Math.abs(box.x) - box.rx).toBeGreaterThan(ALBUM_DOOR_HALF_WIDTH + 0.8)
+                expect(Math.abs(box.x) + box.rx).toBeLessThan(bay.width / 2 - 0.16)
+                expect(box.z + box.rz).toBeLessThan(bay.front - 0.3)
+                expect(box.z - box.rz).toBeGreaterThan(bay.back + 0.3)
+                for (const other of [...bay.benches, ...bay.plants]) expect(overlap(box, footprint(other))).toBe(false)
+                // Beside a print's frame, never under it.
+                for (const print of bay.prints) {
+                    if (Math.sign(print.position[0]) !== Math.sign(box.x)) continue
+                    expect(Math.abs(print.position[2] - box.z)).toBeGreaterThan(print.frameWidth / 2 + box.rz)
+                }
+                // A solid footprint, and every rendered vertex inside it.
+                const inward = { x: box.x - Math.sign(box.x) * (box.rx + 0.4), z: box.z }
+                expect(moveInAlbumWing(wing, inward, { x: Math.sign(box.x) * 0.12, z: 0 })).toEqual(inward)
+                const yaw = display.rotationY
+                for (const part of museumGalleryDisplayParts(display)) {
+                    const geometry = createMuseumDisplayPartGeometry(part)
+                    const vertices = geometry.getAttribute('position')
+                    for (let index = 0; index < vertices.count; index += 1) {
+                        point.fromBufferAttribute(vertices, index)
+                        const dx = point.x - display.position[0]
+                        const dz = point.z - display.position[2]
+                        expect(Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw))).toBeLessThanOrEqual(display.size[0] / 2 + 1e-5)
+                        expect(Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw))).toBeLessThanOrEqual(display.size[2] / 2 + 1e-5)
+                        expect(point.y).toBeGreaterThanOrEqual(-1e-5)
+                        expect(point.y).toBeLessThanOrEqual(display.size[1] + 1e-5)
+                    }
+                    geometry.dispose()
+                }
+            }
+        }
+        // The centre aisle stays walkable end to end.
+        for (let z = -0.6; z > wing.bays.at(-1).back + 0.6; z -= 0.25) expect(isAlbumPositionWalkable(wing, 0, z)).toBe(true)
     })
 
     it.each([0.1, 2 / 3, 1.5])('leaves exposed floor between paired bench rugs at aspect %f', aspect => {

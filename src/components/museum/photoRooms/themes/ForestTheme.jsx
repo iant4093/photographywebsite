@@ -137,7 +137,9 @@ const floorTexture = () => paintedTexture('forest-floor', 1024, (context, size, 
 const pathTexture = () => paintedTexture('forest-path', 512, (context, size, random) => {
     speckle(context, size, random, {
         base: '#82684a', flecks: ['#6d553a', '#9a8060', '#5a4430', '#a89070', '#74603e'],
-        blotches: [['rgba(160,130,92,0.18)', 30, 70], ['rgba(70,52,32,0.18)', 30, 60], ['rgba(90,100,50,0.12)', 12, 50]], count: 14000, flecksSize: [0.6, 2.2],
+        // Many small, faint blotches: the tile repeats every 2.4 m along the
+        // path, so any large dark patch would read as a stripe across it.
+        blotches: [['rgba(160,130,92,0.1)', 110, 26], ['rgba(70,52,32,0.1)', 110, 24], ['rgba(90,100,50,0.07)', 40, 22]], count: 14000, flecksSize: [0.6, 2.2],
     })
     // Ruts worn along the path.
     for (const x of [size * 0.32, size * 0.68]) {
@@ -148,15 +150,18 @@ const pathTexture = () => paintedTexture('forest-path', 512, (context, size, ran
         context.fillStyle = gradient
         context.fillRect(x - 40, 0, 80, size)
     }
-    for (let index = 0; index < 420; index += 1) {
+    // Pebbles kept close to the dirt's tone: small, bright, high-contrast
+    // flecks average darker in the distant mip levels and show as a dark band
+    // a few metres ahead of the camera.
+    for (let index = 0; index < 300; index += 1) {
         const x = random() * size
         const y = random() * size
         const r = 1.5 + random() * 4.5
-        const tone = 120 + random() * 70
+        const tone = 118 + random() * 36
         wrapped(context, size, x, y, 8, () => {
-            context.fillStyle = 'rgba(40,30,20,0.55)'
+            context.fillStyle = 'rgba(60,44,28,0.28)'
             context.beginPath(); context.ellipse(0.8, 1.2, r * 1.15, r * 0.9, 0, 0, Math.PI * 2); context.fill()
-            context.fillStyle = `rgb(${tone},${tone * 0.92},${tone * 0.8})`
+            context.fillStyle = `rgb(${tone},${tone * 0.86},${tone * 0.68})`
             context.beginPath(); context.ellipse(0, 0, r, r * 0.8, random() * 3, 0, Math.PI * 2); context.fill()
         })
     }
@@ -170,27 +175,6 @@ const pathTexture = () => paintedTexture('forest-path', 512, (context, size, ran
         wrapped(context, size, x, y, 20, () => { context.rotate(angle); context.fillStyle = colour; leafShape(context, length, length * 0.3) })
     }
 }, { repeat: [1, 1 / 2.4] })
-
-// The path's ragged edges, as an alpha map (u across, v along the path).
-const pathEdges = () => paintedTexture('forest-path-edge', 256, (context, size, random) => {
-    const image = context.createImageData(size, size)
-    const phases = Array.from({ length: 6 }, () => random() * Math.PI * 2)
-    for (let y = 0; y < size; y += 1) {
-        const v = y / size * Math.PI * 2
-        const left = 0.13 + 0.05 * Math.sin(v * 2 + phases[0]) + 0.03 * Math.sin(v * 5 + phases[1]) + 0.015 * Math.sin(v * 13 + phases[2])
-        const right = 0.13 + 0.05 * Math.sin(v * 3 + phases[3]) + 0.03 * Math.sin(v * 7 + phases[4]) + 0.015 * Math.sin(v * 11 + phases[5])
-        for (let x = 0; x < size; x += 1) {
-            const u = x / size
-            const edge = Math.min(u - left, 1 - right - u)
-            const grain = (random() - 0.5) * 0.06
-            const alpha = THREE.MathUtils.clamp((edge + grain + 0.06) / 0.14, 0, 1)
-            const offset = (y * size + x) * 4
-            image.data[offset] = image.data[offset + 1] = image.data[offset + 2] = Math.round(alpha * 255)
-            image.data[offset + 3] = 255
-        }
-    }
-    context.putImageData(image, 0, 0)
-}, { repeat: [1, 1 / 9], color: false })
 
 // Bark: deep vertical furrows between corky plates, with lichen.
 const barkTexture = () => paintedTexture('forest-bark-2', 512, (context, size, random) => {
@@ -1096,8 +1080,8 @@ function Furniture({ theme }) {
         }
         if (post) {
             const [x, , z] = post.position
-            list.push([0.12, 2.2, 0.12, [x, 1.1, z]])
-            list.push([0.92, 0.2, 0.05, [x + 0.38, 1.85, z], [0, 0.18, 0]], [0.92, 0.2, 0.05, [x - 0.38, 1.55, z], [0, -0.22, 0]])
+            list.push([0.12, 1.6, 0.12, [x, 0.8, z]])
+            list.push([0.92, 0.2, 0.05, [x + 0.38, 1.38, z], [0, 0.18, 0]], [0.92, 0.2, 0.05, [x - 0.38, 1.1, z], [0, -0.22, 0]])
         }
         return list.length ? boxes(list) : null
     }, [bench, post])
@@ -1113,12 +1097,12 @@ function Furniture({ theme }) {
         {bench && <mesh position={[bench.position[0] + 0.115, 2.44, bench.position[2] - 0.85]} rotation={[0, -Math.PI / 2, 0]}>
             <circleGeometry args={[0.045, 12]} /><meshBasicMaterial color="#120c08" />
         </mesh>}
-        {post && [[0.38, 1.85, 0.18, 0], [-0.38, 1.55, -0.22, 1]].map(([dx, y, turn, index]) => <mesh key={index}
+        {post && [[0.38, 1.38, 0.18, 0], [-0.38, 1.1, -0.22, 1]].map(([dx, y, turn, index]) => <mesh key={index}
             position={[post.position[0] + dx + 0.03 * Math.sin(turn), y, post.position[2] + 0.03 * Math.cos(turn)]} rotation={[0, turn, 0]}>
             <planeGeometry args={[0.88, 0.18]} /><meshStandardMaterial map={signs[index]} roughness={0.9} />
         </mesh>)}
         {/* Their backs, read on the way out. */}
-        {post && [[0.38, 1.85, 0.18, 2], [-0.38, 1.55, -0.22, 3]].map(([dx, y, turn, index]) => <mesh key={index}
+        {post && [[0.38, 1.38, 0.18, 2], [-0.38, 1.1, -0.22, 3]].map(([dx, y, turn, index]) => <mesh key={index}
             position={[post.position[0] + dx - 0.03 * Math.sin(turn), y, post.position[2] - 0.03 * Math.cos(turn)]} rotation={[0, turn + Math.PI, 0]}>
             <planeGeometry args={[0.88, 0.18]} /><meshStandardMaterial map={signs[index]} roughness={0.9} />
         </mesh>)}
@@ -1233,26 +1217,34 @@ function Butterflies({ quality }) {
 
 // --------------------------------------------------------------- the rest
 
+// The dirt path: a ribbon whose ragged, soft edges are baked into vertex
+// alpha. (An alpha map stretched along the path bled its edge into the
+// middle at a distance, showing the dark ground through as a stripe.)
 function Path() {
     const geometry = useMemo(() => {
         const positions = []
         const uvs = []
         const normals = []
+        const colors = []
         const indices = []
-        const across = 8
+        const across = 20
         let along = 0
         let previous = null
         let rows = 0
-        for (let z = 0.8; z >= -31; z -= 0.35) {
+        for (let z = 0.8; z >= -31; z -= 0.3) {
             const cx = pathX(z)
             const width = pathWidth(z) + 0.6
             if (previous) along += Math.hypot(cx - previous[0], z - previous[1])
             previous = [cx, z]
+            const left = 0.12 + 0.05 * Math.sin(z * 1.7 + 0.4) + 0.03 * Math.sin(z * 4.3 + 2) + 0.015 * Math.sin(z * 9.1)
+            const right = 0.12 + 0.05 * Math.sin(z * 1.3 + 2.1) + 0.03 * Math.sin(z * 3.7 + 0.7) + 0.015 * Math.sin(z * 8.3 + 1)
             for (let column = 0; column <= across; column += 1) {
                 const u = column / across
                 positions.push(cx + (u - 0.5) * width, 0.012, z)
                 uvs.push(u, along)
                 normals.push(0, 1, 0)
+                const edge = Math.min(u - left, 1 - right - u)
+                colors.push(1, 1, 1, THREE.MathUtils.smoothstep(edge, -0.05, 0.09))
             }
             rows += 1
         }
@@ -1267,11 +1259,15 @@ function Path() {
         result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
         result.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
         result.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+        result.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4))
         result.setIndex(indices)
         return result
     }, [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ map: pathTexture(), alphaMap: pathEdges(), transparent: true, depthWrite: false,
-        ...reliefMaps(pathTexture(), { strength: 2, roughness: [1, 0.9] }) }), [])
+    // Fully rough, so it never mirrors the environment.
+    const material = useMemo(() => {
+        const { normalMap } = reliefMaps(pathTexture(), { strength: 2, roughness: [1, 1] })
+        return new THREE.MeshStandardMaterial({ map: pathTexture(), vertexColors: true, transparent: true, depthWrite: false, normalMap, roughness: 1 })
+    }, [])
     return <mesh geometry={geometry} material={material} />
 }
 

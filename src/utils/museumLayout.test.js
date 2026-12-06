@@ -146,7 +146,9 @@ describe('museum layout', () => {
             expect(isMuseumPositionWalkable(layout, stanchion.position[0], stanchion.position[2])).toBe(true)
         }
 
-        const stopped = moveMuseumPosition(layout, { x: 4, z: 8 }, { x: 2, z: 0 })
+        // Sampled where the hall wall is bare: the lobby's camera vitrines
+        // stand against it between the desk and the plants (z 8.3-9.5).
+        const stopped = moveMuseumPosition(layout, { x: 4, z: 3.5 }, { x: 2, z: 0 })
         expect(stopped.x).toBeGreaterThanOrEqual(4)
         expect(stopped.x).toBeLessThanOrEqual(MUSEUM_DIMENSIONS.hallHalfWidth - 0.35)
         expect(isMuseumPositionWalkable(layout, stopped.x, stopped.z)).toBe(true)
@@ -239,7 +241,8 @@ describe('museum layout', () => {
     it('stops a visitor\'s body at rendered wall surfaces rather than wall centre lines', () => {
         const layout = buildMuseumLayout(buildMuseumCatalog([album('left-a', 'Hikes'), album('right-a', 'Astro')]))
         const reach = 0.35
-        const z = 9
+        // A bare stretch of hall wall (the lobby vitrines stand at z 8.3-9.5).
+        const z = 3.5
         // Hall pilaster plinths stand 0.12 m proud of the 4.622 m wall face.
         expect(isMuseumPositionWalkable(layout, 4.622 - 0.12 - reach - 0.003, z)).toBe(true)
         expect(isMuseumPositionWalkable(layout, 4.622 - 0.12 - reach + 0.003, z)).toBe(false)
@@ -257,9 +260,12 @@ describe('museum layout', () => {
             expect(isMuseumPositionWalkable(layout, at(0.265 + reach + 0.003), offAxis)).toBe(true)
             expect(isMuseumPositionWalkable(layout, at(0.265 + reach - 0.003), offAxis)).toBe(false)
             // The end wall's corner pilasters and title placard project 0.23 m
-            // (sampled between the console and the corner plant).
-            expect(isMuseumPositionWalkable(layout, room.outerX - room.side * (0.23 + reach + 0.003), room.centerZ + 2)).toBe(true)
-            expect(isMuseumPositionWalkable(layout, room.outerX - room.side * (0.23 + reach - 0.003), room.centerZ + 2)).toBe(false)
+            // (sampled between the console and the corner plant, on the side
+            // the field camera leaves free).
+            const camera = room.displays.find(display => display.kind === 'field-camera')
+            const freeZ = room.centerZ + (camera && camera.position[2] > room.centerZ ? -2 : 2)
+            expect(isMuseumPositionWalkable(layout, room.outerX - room.side * (0.23 + reach + 0.003), freeZ)).toBe(true)
+            expect(isMuseumPositionWalkable(layout, room.outerX - room.side * (0.23 + reach - 0.003), freeZ)).toBe(false)
         }
     })
 

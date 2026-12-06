@@ -410,7 +410,8 @@ export function measureSkinnedProfile(object, x, z, { floorY = 0, step = BAND, b
     object.getWorldQuaternion(facing).invert()
     let top = -Infinity
     object.traverse((mesh) => {
-        if (!mesh.isMesh || !visible(mesh) || !include.test(ancestry(mesh, 64))) return
+        // Additive glows (the boost rockets' flames) are light, not a body.
+        if (!mesh.isMesh || !visible(mesh) || nonPhysical(mesh) || !include.test(ancestry(mesh, 64))) return
         mesh.skeleton?.update()
         const position = mesh.geometry.getAttribute('position')
         for (let i = 0; i < position.count; i += 1) {

@@ -4,7 +4,8 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { museumGalleryDisplayParts, museumGalleryDisplays, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
+import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
+import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
@@ -327,10 +328,54 @@ function ReadingRoomDetails({ layout }) {
     )
 }
 
-function GalleryDisplayFurniture({ layout, materials }) {
+// The vitrines' glazing shares the painting glass's exact material, so it
+// reuses that program; one instanced box per case.
+const VITRINE_GLASS_GEOMETRY = new THREE.BoxGeometry(...MUSEUM_VITRINE_GLASS.size)
+
+function VitrineGlass({ displays }) {
+    const cases = useMemo(() => displays.filter(display => display.kind === 'camera-case'), [displays])
+    const glass = useRef(null)
+    useLayoutEffect(() => {
+        const mesh = glass.current
+        if (!mesh) return
+        const matrix = new THREE.Matrix4()
+        const rotation = new THREE.Quaternion()
+        const scale = new THREE.Vector3(1, 1, 1)
+        const [lx, ly, lz] = MUSEUM_VITRINE_GLASS.position
+        cases.forEach((display, index) => {
+            const yaw = display.rotationY || 0
+            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw)
+            const [x, y, z] = display.position
+            matrix.compose(new THREE.Vector3(x + lx * Math.cos(yaw) + lz * Math.sin(yaw), y + ly, z - lx * Math.sin(yaw) + lz * Math.cos(yaw)), rotation, scale)
+            mesh.setMatrixAt(index, matrix)
+        })
+        mesh.instanceMatrix.needsUpdate = true
+        mesh.computeBoundingSphere()
+    }, [cases])
+    if (!cases.length) return null
+    return (
+        <instancedMesh ref={glass} args={[VITRINE_GLASS_GEOMETRY, undefined, cases.length]} renderOrder={5}>
+            <meshPhysicalMaterial
+                color="#e8f0f2"
+                transparent
+                opacity={0.12}
+                depthWrite={false}
+                roughness={0.16}
+                metalness={0.04}
+                clearcoat={0.82}
+                clearcoatRoughness={0.14}
+            />
+        </instancedMesh>
+    )
+}
+
+// Every display station (consoles, sculptures, reading stands and the
+// photography exhibits) in three material batches: none adds a live light,
+// shadow pass or program. Used by the gallery and by each album bay.
+export function MuseumDisplayBatch({ displays, materials }) {
     const geometries = useMemo(() => {
         const bySurface = { wood: [], brass: [], ceramic: [] }
-        for (const display of museumGalleryDisplays(layout)) {
+        for (const display of displays) {
             for (const part of museumGalleryDisplayParts(display)) {
                 bySurface[part.surface].push(createMuseumDisplayPartGeometry(part))
             }
@@ -341,17 +386,17 @@ function GalleryDisplayFurniture({ layout, materials }) {
             merged?.computeBoundingSphere()
             return [surface, merged]
         }))
-    }, [layout])
+    }, [displays])
     useEffect(() => () => {
         Object.values(geometries).forEach(geometry => geometry?.dispose())
     }, [geometries])
-    // Three global material batches hold every display station. All stations
-    // share the same compact material maps; none adds a live light or shadow pass.
+    if (!displays.length) return null
     return (
         <group>
             {geometries.wood && <mesh geometry={geometries.wood}><meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} normalScale={[0.2, 0.2]} roughnessMap={materials.joinery.roughnessMap} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
             {geometries.brass && <mesh geometry={geometries.brass}><meshStandardMaterial {...materials.brass} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
             {geometries.ceramic && <mesh geometry={geometries.ceramic}><meshStandardMaterial {...materials.ceramic} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
+            <VitrineGlass displays={displays} />
         </group>
     )
 }
@@ -643,7 +688,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Pla
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={staticPlants} materials={materials} />
             <ReadingRoomDetails layout={layout} />
-            <GalleryDisplayFurniture layout={layout} materials={materials} />
+            <MuseumDisplayBatch displays={layout.dressing.displays} materials={materials} />
             {/* Place sconces on the solid wall between galleries, clear of the
                 room end walls and arched entry trim. Every lens uses the same
                 emissive and baked-light treatment; selective live point lights

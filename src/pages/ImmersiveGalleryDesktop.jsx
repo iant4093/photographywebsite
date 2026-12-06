@@ -3773,9 +3773,12 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                 </group>
             ))}
             <group position={endPlacardPose.backing}>
+                {/* A dark walnut veneer panel rather than a flat black slab. Its
+                    props match the reception desk's inset panel, so it shares
+                    that already-compiled program; only the tint differs. */}
                 <mesh receiveShadow scale={[0.055, 2.28, 5.65]}>
                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                    <meshStandardMaterial color="#211a17" roughness={0.86} />
+                    <meshStandardMaterial {...materials.joinery} normalScale={[0.2, 0.2]} color="#d2ad8a" roughness={0.95} />
                 </mesh>
                 {[-1, 1].map(direction => (
                     <mesh key={`end-cap-horizontal-${direction}`} position={[-room.side * 0.035, direction * 1.12, 0]} scale={[0.075, 0.09, 5.78]}>

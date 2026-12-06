@@ -248,7 +248,7 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail2'
         context.lineTo(px - 0.6 * kx, py - 0.5 * kz)
         context.fill()
     }
-    arrow(-12, -9)
+    arrow(-13.9, -6.4)
     arrow(17, -8)
     arrow(-17, -20)
     context.save()
@@ -478,7 +478,7 @@ function getCarKit() {
         chrome: new THREE.MeshStandardMaterial({ color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }),
         rubber: new THREE.MeshStandardMaterial({ color: '#121315', roughness: 0.85 }),
         whitewallMaterial: new THREE.MeshStandardMaterial({ color: '#ece8df', roughness: 0.55 }),
-        interior: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.025 }),
+        interior: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.006 }),
         shadow: new THREE.MeshStandardMaterial({ color: '#0c0b0b', roughness: 0.9 }),
         headlamp: new THREE.MeshStandardMaterial({ color: '#cfd4d8', roughness: 0.1, metalness: 0.4, envMap: env, envMapIntensity: 1.6 }),
         tail: new THREE.MeshBasicMaterial({ color: '#ff3b2f', toneMapped: false }),

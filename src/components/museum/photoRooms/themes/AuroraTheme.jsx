@@ -1015,8 +1015,8 @@ function useCrystals(screen, rocks, quality) {
         }
         // Beside and behind the photo, on obstacles 13-16 of the theme.
         const [sx, , sz] = screen.position
-        cluster(sx - 5.8, sz - 0.1, 12, 3.4, 1.0)
-        cluster(sx + 5.8, sz - 0.1, 12, 3.0, 1.0)
+        cluster(sx - 5.9, sz - 0.15, 11, 3.4, 0.75)
+        cluster(sx + 5.9, sz - 0.15, 11, 3.0, 0.75)
         cluster(sx - 2.5, sz - 3.2, 10, 5, 1.6)
         cluster(sx + 3.5, sz - 4.0, 9, 4, 1.4)
         rocks.forEach(({ position: [x, , z] }, index) => {
