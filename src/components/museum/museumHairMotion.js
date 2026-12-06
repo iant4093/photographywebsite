@@ -5,6 +5,7 @@ const WEIGHTS = new WeakMap()
 const STEP = 1 / 120
 const MAX_SWING = .62
 const MAX_TRAIL = .13
+const FLUTTER = .014
 const DOWN = new Vector3(0, -1, 0)
 
 // How far each hair vertex may move: nothing at the scalp, most at the ends of
@@ -52,11 +53,18 @@ function sway(material, uniforms) {
 attribute float hairSway;
 uniform vec3 hairTrail;
 uniform vec3 hairSwing;
-uniform vec3 hairPivot;`)
+uniform vec3 hairPivot;
+uniform vec3 hairFlutter;`)
             .replace('#include <skinning_vertex>', `#include <skinning_vertex>
 {
     vec3 fromPivot = transformed - hairPivot;
     vec3 moved = hairSway * (hairTrail + cross(hairSwing, fromPivot));
+    // Strands do not move as one sheet: each lock flutters on its own phase,
+    // most at the ends, more while the hair is in motion.
+    float phase = dot(position * hairFlutter.z, vec3(5.9, 1.7, 4.3)) * 6.2831;
+    float tip = hairSway * hairSway;
+    moved += tip * hairFlutter.x * vec3(sin(hairFlutter.y * 5.1 + phase), .35 * sin(hairFlutter.y * 3.7 + phase * 1.7),
+        cos(hairFlutter.y * 4.3 + phase * 1.3));
     vec3 outward = normalize(fromPivot);
     // Never push hair into the head or back.
     moved -= outward * min(dot(moved, outward), 0.0) * .9;
@@ -83,7 +91,8 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     const skullLocal = skullRest.clone().sub(headPosition).applyQuaternion(headRest.clone().invert())
     const restDown = DOWN.clone().applyQuaternion(headRest.clone().invert())
     let longest = 0
-    const uniforms = { hairTrail: { value: new Vector3() }, hairSwing: { value: new Vector3() }, hairPivot: { value: new Vector3() } }
+    const uniforms = { hairTrail: { value: new Vector3() }, hairSwing: { value: new Vector3() }, hairPivot: { value: new Vector3() },
+        hairFlutter: { value: new Vector3() } }
     const materials = []
     for (const mesh of meshes) {
         const result = hairWeights(mesh, head, skullRest)
@@ -135,6 +144,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     const state = { swing: 0, trail: 0 }
     let settled = false
     let clock = seed * 10
+    let flutter = 0
 
     function rotationVector(quaternion, result) {
         const w = clamp(quaternion.w, -1, 1)
@@ -194,6 +204,9 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
             swing.clampLength(0, MAX_SWING)
             state.swing = swing.length()
             state.trail = trail.length()
+            // Flutter rises with how hard the hair is swinging or trailing.
+            const energy = clamp(state.swing / .22 + state.trail / .05, 0, 1)
+            flutter = MathUtils.damp(flutter, (still ? .25 : .45) + .55 * energy, 6, Math.min(delta, .1))
             for (const mesh of meshes) {
                 mesh.updateWorldMatrix(true, false)
                 toLocal.copy(mesh.matrixWorld).invert()
@@ -202,6 +215,8 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
                 uniforms.hairPivot.value.copy(skull).applyMatrix4(toLocal)
                 uniforms.hairTrail.value.copy(trail).applyMatrix3(toLocalDirection)
                 uniforms.hairSwing.value.copy(swing).applyMatrix3(toLocalDirection).multiplyScalar(scale)
+                // Up to FLUTTER metres at the very ends, in the mesh's own units.
+                uniforms.hairFlutter.value.set(FLUTTER * long * flutter / scale, clock, scale)
             }
         },
         dispose() {

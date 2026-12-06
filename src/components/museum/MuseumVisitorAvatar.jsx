@@ -19,6 +19,7 @@ import { createMuseumAvatarCrouch } from './museumAvatarCrouch'
 import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
 import { createMuseumAvatarStance } from './museumAvatarStance'
 import { createMuseumAvatarBenchPose } from './museumAvatarBench'
+import { createMuseumAvatarJump } from './museumAvatarJump'
 import { addMuseumEyeGlints, tuneMuseumAvatarMaterials } from './museumAvatarLook'
 import { museumEmoteFace } from './museumGestures'
 
@@ -263,6 +264,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
 
     const locomotion = createMuseumAvatarLocomotion(scene, pose, bones, seed)
     const crouchDetail = createMuseumAvatarCrouch(pose, bones, standScale)
+    const jumpDetail = createMuseumAvatarJump(pose, bones, standScale)
     let crouchWeight = 0
     let walkWeight = 0
     let emoteWeight = 0
@@ -301,11 +303,12 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
             })
             return { radius, lowest, top }
         },
-        update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, reducedMotion,
+        update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, height = 0, reducedMotion,
             emote, canBlendEmote, tightSpace, viewer, crouch = 0, bench = null, secondary = true }) {
             face.clearHeadOffset()
             emoteBlend.clear()
             emoteDetail.clear()
+            jumpDetail.clear()
             crouchDetail.clear()
             locomotion.clear()
             idleDetail.clear()
@@ -357,7 +360,11 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
             scene.rotation.y = locomotion.state.stride
             // An emote, a seat or a portal stands the body up.
             crouchWeight = seatedPose || portal ? 0 : crouch * (1 - emoteWeight)
-            const crouchDrop = crouchDetail.update(crouchWeight, compact)
+            // Knees draw up in the air and give on landing.
+            const jump = jumpDetail.update(delta, { height, airborne, enabled: !seatedPose && !portal && !emote })
+            const landing = jump.landing > crouchWeight
+            const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jump.landing), compact, landing ? jump.hands : 1)
+            jumpDetail.tuck()
             if (emote?.emote.speed) {
                 danceVelocity.set(
                     MathUtils.damp(danceVelocity.x, motionX, 19, delta), 0,

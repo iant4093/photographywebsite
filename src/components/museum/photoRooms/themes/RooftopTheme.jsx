@@ -1,0 +1,853 @@
+/* eslint-disable react-hooks/immutability -- Beacons, fans and the rain ripples animate their three.js objects in place. */
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
+
+// Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
+// billboard framed in neon.
+
+const SKY = { top: '#05030c', bottom: '#2c1238', horizon: '#5a2a5a' }
+
+// ------------------------------------------------------------------ helpers
+
+// Many small halos (bulbs, lamps) in one draw.
+function GlowPoints({ items, size = 0.6, opacity = 1 }) {
+    const geometry = useMemo(() => {
+        const positions = new Float32Array(items.length * 3)
+        const colours = new Float32Array(items.length * 3)
+        const colour = new THREE.Color()
+        items.forEach((item, index) => {
+            positions.set(item.position, index * 3)
+            colour.set(item.color ?? '#ffffff').toArray(colours, index * 3)
+        })
+        const result = new THREE.BufferGeometry()
+        result.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+        result.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+        return result
+    }, [items])
+    const material = useMemo(() => new THREE.PointsMaterial({ size, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity,
+        depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true }), [size, opacity])
+    useLayoutEffect(() => () => geometry.dispose(), [geometry])
+    return <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
+}
+
+// The city at night as a reflection map: purple sky, a sea of lit windows
+// below the horizon, neon off every side and the billboard straight ahead.
+// The wet roof, puddles and steel mirror it.
+let environment = null
+function neonEnvironment() {
+    if (environment) return environment
+    const width = 1024
+    const height = 512
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    const random = seeded(61)
+    const at = (x, y, z) => {
+        const length = Math.hypot(x, y, z)
+        return [(Math.atan2(z, x) / (Math.PI * 2) + 0.5) * width, (0.5 - Math.asin(y / length) / Math.PI) * height]
+    }
+    const sky = context.createLinearGradient(0, 0, 0, height)
+    sky.addColorStop(0, '#050309')
+    sky.addColorStop(0.3, '#160a24')
+    sky.addColorStop(0.47, '#4a1f52')
+    sky.addColorStop(0.5, '#2a1434')
+    sky.addColorStop(0.62, '#0d0814')
+    sky.addColorStop(1, '#040306')
+    context.fillStyle = sky
+    context.fillRect(0, 0, width, height)
+    // The city below: dense window lights thinning toward the street.
+    for (let index = 0; index < 9000; index += 1) {
+        const y = height / 2 + Math.pow(random(), 1.8) * height * 0.16
+        const warm = random() < 0.6
+        context.fillStyle = warm ? `rgba(255,${170 + random() * 50},${90 + random() * 40},${0.3 + random() * 0.6})` : `rgba(140,200,255,${0.3 + random() * 0.6})`
+        context.fillRect(random() * width, y, 1.4, 1.4)
+    }
+    // Distant towers rising past the roof line, with their own windows.
+    for (let index = 0; index < 60; index += 1) {
+        const x = random() * width
+        const w = 6 + random() * 18
+        const h = 4 + Math.pow(random(), 2) * 40
+        context.fillStyle = '#0b0712'
+        context.fillRect(x, height / 2 - h, w, h + 2)
+        for (let dot = 0; dot < h * w * 0.08; dot += 1) {
+            context.fillStyle = random() < 0.5 ? 'rgba(255,200,130,0.7)' : 'rgba(150,210,255,0.6)'
+            context.fillRect(x + random() * w, height / 2 - random() * h, 1, 1)
+        }
+    }
+    const glow = (x, y, radius, colour) => {
+        const gradient = context.createRadialGradient(x, y, 0, x, y, radius)
+        gradient.addColorStop(0, colour)
+        gradient.addColorStop(1, 'rgba(0,0,0,0)')
+        context.fillStyle = gradient
+        context.fillRect(x - radius, y - radius, radius * 2, radius * 2)
+    }
+    // Neon signs on the nearby towers and street glow.
+    for (const [x, y, z, radius, colour] of [[-34, 6, -16, 40, 'rgba(255,60,160,0.85)'], [36, 8, -30, 40, 'rgba(60,220,255,0.85)'],
+        [-22, 10, -58, 34, 'rgba(255,170,50,0.8)'], [26, 4, -56, 30, 'rgba(120,255,160,0.7)'], [30, 3, 10, 40, 'rgba(255,80,120,0.6)'],
+        [-30, 3, 18, 40, 'rgba(90,140,255,0.6)'], [11.5, 2, -11, 14, 'rgba(255,60,150,0.9)'], [-9, 2.5, -6, 14, 'rgba(255,170,40,0.9)']]) {
+        const [px, py] = at(x, y, z)
+        glow(px, py, radius, colour)
+    }
+    // The billboard: photo-bright, framed in pink and cyan.
+    const [left, top] = at(-6.3, 10.5 - 1.94, -25)
+    const [right, bottom] = at(6.3, 3.1 - 1.94, -25)
+    glow((left + right) / 2, (top + bottom) / 2, 90, 'rgba(255,120,200,0.4)')
+    context.fillStyle = '#ff4fb4'
+    context.fillRect(left - 3, top - 3, right - left + 6, bottom - top + 6)
+    context.fillStyle = '#3fe0ff'
+    context.fillRect(left - 3, top, 3, bottom - top)
+    context.fillRect(right, top, 3, bottom - top)
+    // A soft, muted stand-in for the photo itself.
+    const face = context.createLinearGradient(0, top, 0, bottom)
+    face.addColorStop(0, '#3a2440')
+    face.addColorStop(0.5, '#4a2c48')
+    face.addColorStop(1, '#2a1a30')
+    context.fillStyle = face
+    context.fillRect(left, top, right - left, bottom - top)
+    environment = new THREE.CanvasTexture(canvas)
+    environment.mapping = THREE.EquirectangularReflectionMapping
+    environment.colorSpace = THREE.SRGBColorSpace
+    return environment
+}
+
+// ----------------------------------------------------------------- textures
+
+// Concrete roof pavers, set in a grid with dark joints, stained and wet.
+const roofTexture = () => paintedTexture('roof-pavers2', 1024, (context, size, random) => {
+    speckle(context, size, random, {
+        base: '#2e2d31', flecks: ['#343337', '#28272b', '#38373c', '#2b2a2e', '#3c3b40'], count: 40000,
+    })
+    const tiles = 4
+    const step = size / tiles
+    for (let x = 0; x < tiles; x += 1) for (let y = 0; y < tiles; y += 1) {
+        // Each slab a slightly different shade.
+        const shade = random()
+        context.fillStyle = shade < 0.5 ? `rgba(0,0,0,${0.02 + shade * 0.06})` : `rgba(90,86,100,${(shade - 0.5) * 0.06})`
+        context.fillRect(x * step + 4, y * step + 4, step - 8, step - 8)
+        // A worn, lighter centre and a chipped corner or two.
+        const gradient = context.createRadialGradient(x * step + step / 2, y * step + step / 2, 0, x * step + step / 2, y * step + step / 2, step * 0.6)
+        gradient.addColorStop(0, 'rgba(120,116,130,0.05)')
+        gradient.addColorStop(1, 'rgba(0,0,0,0)')
+        context.fillStyle = gradient
+        context.fillRect(x * step, y * step, step, step)
+    }
+    context.fillStyle = '#141416'
+    for (let index = 0; index <= tiles; index += 1) {
+        context.fillRect(index * step - 4, 0, 8, size)
+        context.fillRect(0, index * step - 4, size, 8)
+    }
+    // Moss and grime in the joints, rust drips and cracks.
+    for (let index = 0; index < 400; index += 1) {
+        const along = Math.floor(random() * (tiles + 1)) * step
+        const offset = random() * size
+        const [x, y] = random() < 0.5 ? [along, offset] : [offset, along]
+        context.fillStyle = random() < 0.5 ? 'rgba(40,52,30,0.3)' : 'rgba(20,18,16,0.35)'
+        context.beginPath(); context.arc(x + (random() - 0.5) * 5, y + (random() - 0.5) * 5, 1.5 + random() * 3, 0, Math.PI * 2); context.fill()
+    }
+    context.strokeStyle = 'rgba(10,10,12,0.4)'
+    for (let index = 0; index < 6; index += 1) {
+        let x = random() * size
+        let y = random() * size
+        context.lineWidth = 0.8 + random()
+        context.beginPath(); context.moveTo(x, y)
+        for (let segment = 0; segment < 8; segment += 1) { x += (random() - 0.5) * 40; y += (random() - 0.5) * 40; context.lineTo(x, y) }
+        context.stroke()
+    }
+}, { repeat: [6.5, 7.5] })
+
+const concreteTexture = () => paintedTexture('roof-concrete-relief', 512, (context, size, random) => {
+    speckle(context, size, random, {
+        base: '#5a5b60', flecks: ['#4a4b4f', '#66676c', '#3f4044', '#707177'], blotches: [['rgba(20,20,30,0.35)', 24, 70], ['rgba(120,120,130,0.15)', 16, 50]], count: 22000,
+    })
+    // Formwork lines and rain streaks running down from the coping.
+    context.fillStyle = 'rgba(20,20,26,0.5)'
+    for (let x = 0; x < size; x += size / 4) context.fillRect(x, 0, 2, size)
+    for (let index = 0; index < 70; index += 1) {
+        context.fillStyle = `rgba(16,14,20,${0.08 + random() * 0.18})`
+        context.fillRect(random() * size, 0, 1.5 + random() * 5, size * (0.2 + random() * 0.6))
+    }
+}, { repeat: [8, 1] })
+
+const louvreTexture = () => paintedTexture('roof-louvre', 256, (context, size, random) => {
+    speckle(context, size, random, { base: '#7c8186', flecks: ['#6f7479', '#8a8f94', '#62666b'], count: 3000 })
+    for (let y = 0; y < size; y += 16) {
+        context.fillStyle = 'rgba(15,16,18,0.85)'
+        context.fillRect(10, y + 9, size - 20, 5)
+        context.fillStyle = 'rgba(200,205,210,0.3)'
+        context.fillRect(10, y + 7, size - 20, 2)
+    }
+    context.fillStyle = 'rgba(120,60,30,0.25)'
+    for (let index = 0; index < 12; index += 1) context.fillRect(random() * size, random() * size, 2 + random() * 4, 20 + random() * 60)
+}, { repeat: [2, 1] })
+
+const stavesTexture = () => paintedTexture('roof-staves-relief', 512, (context, size, random) => {
+    for (let index = 0; index < 32; index += 1) {
+        context.fillStyle = ['#5a3d29', '#4b3222', '#664631'][Math.floor(random() * 3)]
+        context.fillRect(index * 16, 0, 15, size)
+        for (let line = 0; line < 4; line += 1) {
+            context.fillStyle = `rgba(30,18,10,${0.2 + random() * 0.3})`
+            context.fillRect(index * 16 + random() * 14, 0, 1, size)
+        }
+    }
+    context.fillStyle = 'rgba(10,6,4,0.8)'
+    for (let index = 0; index < 32; index += 1) context.fillRect(index * 16 + 15, 0, 1, size)
+}, { repeat: [2, 1] })
+
+const puddleAlpha = () => paintedTexture('roof-puddle-alpha-soft', 128, (context, size) => {
+    const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+    gradient.addColorStop(0, '#ffffff')
+    gradient.addColorStop(0.4, '#d8d8d8')
+    gradient.addColorStop(0.75, '#606060')
+    gradient.addColorStop(1, '#000000')
+    context.fillStyle = gradient
+    context.fillRect(0, 0, size, size)
+}, { color: false })
+
+const withRelief = (map, options, extra = {}) => new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, options), ...extra })
+
+// --------------------------------------------------------------------- city
+
+// City blocks: windows laid out in world space so every tower has true-size
+// floors, lit at random, warm or cool, with the night haze folded in.
+const CITY = /* glsl */`
+uniform float time; uniform vec3 haze; varying vec3 vWorld; varying vec3 vNormalWorld;
+${GLSL_NOISE}
+void main() {
+    vec3 n = normalize(vNormalWorld);
+    vec2 facade = abs(n.x) > 0.5 ? vWorld.zy : vWorld.xy;
+    vec2 cell = floor(facade / vec2(2.2, 3.2));
+    vec2 inCell = fract(facade / vec2(2.2, 3.2));
+    float window = step(0.18, inCell.x) * step(inCell.x, 0.82) * step(0.25, inCell.y) * step(inCell.y, 0.8);
+    float building = kitHash(floor(vWorld * 0.02) + 7.0);
+    float lit = step(0.55 - 0.25 * building, kitHash(vec3(cell, floor(vWorld.x * 0.01 + vWorld.z * 0.013))));
+    float flicker = 0.85 + 0.15 * sin(time * 2.0 + kitHash(vec3(cell, 3.0)) * 50.0);
+    vec3 warm = vec3(1.0, 0.72, 0.38);
+    vec3 cool = vec3(0.55, 0.78, 1.0);
+    vec3 glass = mix(warm, cool, step(0.6, kitHash(vec3(cell, 9.0))));
+    vec3 colour = vec3(0.025, 0.025, 0.035) * (0.6 + 0.4 * max(n.y, 0.0));
+    if (n.y < 0.5) colour = mix(colour, glass * 1.4 * flicker, window * lit);
+    float distance = length(vWorld - cameraPosition);
+    colour = mix(colour, haze, 1.0 - exp(-distance * 0.006));
+    gl_FragColor = vec4(colour, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+}`
+
+// Near towers that rise past this roof, each carrying a big neon sign.
+const NEIGHBOURS = [
+    { position: [-36, -20, -14], size: [14, 70, 18], sign: { text: 'HOTEL', colour: '#ff3d9a', face: [1, 0], at: [0, 7, 0], size: [3.2, 11], vertical: true } },
+    { position: [38, -18, -32], size: [16, 76, 16], sign: { text: 'BAR 24H', colour: '#3fe0ff', face: [-1, 0], at: [0, 9, 2], size: [10, 3] } },
+    { position: [-24, -26, -62], size: [18, 78, 14], sign: { text: 'RAMEN', colour: '#ffb02e', face: [0, 1], at: [0, 8, 0], size: [11, 3.4] } },
+    { position: [28, -30, -60], size: [14, 74, 14], sign: { text: 'ARCADE', colour: '#7dff9a', face: [0, 1], at: [0, 4, 0], size: [10, 2.8] } },
+]
+
+function City({ quality }) {
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: { time: { value: 0 }, haze: { value: new THREE.Color('#2a1736') } },
+        vertexShader: `varying vec3 vWorld; varying vec3 vNormalWorld;
+            void main(){ vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0); vWorld = world.xyz;
+            vNormalWorld = normalize(mat3(modelMatrix * instanceMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * world; }`,
+        fragmentShader: CITY, fog: false,
+    }), [])
+    useFrame(({ clock }) => { material.uniforms.time.value = clock.elapsedTime })
+    const { towers, beacons } = useMemo(() => {
+        const random = seeded(99)
+        const towers = []
+        const beacons = []
+        const count = quality === 'high' ? 340 : 160
+        // This roof is high up: nearby blocks sit well below it, and only
+        // distant towers rise past it, so the city spreads out underfoot.
+        for (let index = 0; index < count; index += 1) {
+            const angle = random() * Math.PI * 2
+            const radius = 30 + Math.pow(random(), 0.8) * 130
+            const x = Math.cos(angle) * radius
+            const z = -15 + Math.sin(angle) * radius
+            const width = 9 + random() * 16
+            const depth = 9 + random() * 16
+            const reach = THREE.MathUtils.smoothstep(radius, 45, 140)
+            const top = -38 + random() * 26 + Math.pow(random(), 2.2) * 80 * reach
+            const height = top + 120
+            // Keep clear of the near neighbours.
+            if (NEIGHBOURS.some(({ position }) => Math.hypot(position[0] - x, position[2] - z) < 16)) continue
+            towers.push({ position: [x, top - height / 2, z], scale: [width, height, depth], rotation: [0, Math.round(random() * 3) * 0.1, 0] })
+            if (top > 18 && random() < 0.6) beacons.push([x, top + 1.5, z])
+        }
+        for (const { position, size } of NEIGHBOURS) {
+            towers.push({ position, scale: size })
+            beacons.push([position[0], position[1] + size[1] / 2 + 1.2, position[2]])
+        }
+        return { towers, beacons }
+    }, [quality])
+    const box = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
+    const blinks = useRef([])
+    useFrame(({ clock }) => {
+        blinks.current.forEach((sprite, index) => {
+            if (sprite) sprite.material.opacity = 0.25 + 0.75 * Math.max(0, Math.sin(clock.elapsedTime * 2.2 + index * 1.7))
+        })
+    })
+    return <group>
+        <Instances geometry={box} material={material} items={towers} />
+        {beacons.map((position, index) => <sprite key={index} ref={element => { blinks.current[index] = element }} position={position} scale={[3, 3, 1]}>
+            <spriteMaterial map={beaconMap()} color="#ff2a2a" transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
+        </sprite>)}
+        {NEIGHBOURS.map(({ position, size, sign }) => <NeighbourSign key={sign.text} position={position} size={size} sign={sign} />)}
+    </group>
+}
+
+function NeighbourSign({ position, size, sign }) {
+    const texture = useMemo(() => signTexture(`roof-neighbour:${sign.text}`, sign.vertical ? 256 : 1024, sign.vertical ? 1024 : 256, (context, width, height) => {
+        context.fillStyle = '#0a0610'
+        context.fillRect(0, 0, width, height)
+        context.strokeStyle = sign.colour
+        context.lineWidth = 8
+        context.shadowColor = sign.colour
+        context.shadowBlur = 24
+        context.strokeRect(14, 14, width - 28, height - 28)
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.fillStyle = '#ffffff'
+        context.font = `bold ${sign.vertical ? 170 : 170}px "Trebuchet MS", sans-serif`
+        if (sign.vertical) {
+            const letters = [...sign.text]
+            letters.forEach((letter, index) => {
+                const y = height * (index + 0.5) / letters.length
+                context.strokeStyle = sign.colour
+                context.lineWidth = 10
+                context.strokeText(letter, width / 2, y)
+                context.fillText(letter, width / 2, y)
+            })
+        } else {
+            context.lineWidth = 10
+            context.strokeText(sign.text, width / 2, height / 2 + 6)
+            context.fillText(sign.text, width / 2, height / 2 + 6)
+        }
+    }), [sign])
+    const [fx, fz] = sign.face
+    const top = position[1] + size[1] / 2
+    const centre = [position[0] + fx * (size[0] / 2 + 0.6) + sign.at[2] * fz, Math.min(sign.at[1], top - sign.size[1] / 2 - 0.8), position[2] + fz * (size[2] / 2 + 0.6) + sign.at[2] * fx]
+    const rotationY = Math.atan2(fx, fz)
+    return <group position={centre} rotation={[0, rotationY, 0]}>
+        <mesh><planeGeometry args={sign.size} /><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
+        <Glow position={[0, 0, 1.2]} color={sign.colour} size={Math.max(...sign.size) * 1.9} opacity={0.4} softness={2} />
+    </group>
+}
+
+let beaconTexture = null
+function beaconMap() {
+    if (beaconTexture) return beaconTexture
+    beaconTexture = paintedTexture('roof-beacon', 64, (context, size) => {
+        const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+        gradient.addColorStop(0, 'rgba(255,255,255,1)')
+        gradient.addColorStop(0.2, 'rgba(255,255,255,0.6)')
+        gradient.addColorStop(1, 'rgba(255,255,255,0)')
+        context.fillStyle = gradient
+        context.fillRect(0, 0, size, size)
+    }, { color: false })
+    beaconTexture.wrapS = beaconTexture.wrapT = THREE.ClampToEdgeWrapping
+    return beaconTexture
+}
+
+function neonSign(key, text, colour, font = 'bold 96px "Trebuchet MS", sans-serif') {
+    return signTexture(key, 512, 160, (context, width, height) => {
+        context.clearRect(0, 0, width, height)
+        context.font = font
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.shadowColor = colour
+        context.shadowBlur = 28
+        context.lineWidth = 6
+        context.strokeStyle = colour
+        context.strokeText(text, width / 2, height / 2)
+        context.fillStyle = '#ffffff'
+        context.fillText(text, width / 2, height / 2)
+    })
+}
+
+// ------------------------------------------------------------------- props
+
+function Billboard({ screen, photo, portal }) {
+    const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3b3e44', metalness: 0.85, roughness: 0.32, envMap: neonEnvironment(), envMapIntensity: 1.2 }), [])
+    const pink = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ff4fb4', toneMapped: false }), [])
+    const cyan = useMemo(() => new THREE.MeshBasicMaterial({ color: '#3fe0ff', toneMapped: false }), [])
+    const [x, y, z] = screen.position
+    const { width, height } = screen
+    const frameW = 12.6
+    const frameH = 7.4
+    const legHeight = y - frameH / 2
+    const braces = useMemo(() => {
+        const items = []
+        // X-bracing between the legs, under the board.
+        const span = Math.hypot(9, legHeight)
+        items.push({ position: [0, legHeight / 2, 0.2], rotation: [0, 0, Math.atan2(9, legHeight)], scale: [1, span, 1] })
+        items.push({ position: [0, legHeight / 2, 0.2], rotation: [0, 0, -Math.atan2(9, legHeight)], scale: [1, span, 1] })
+        // Back framing behind the board.
+        for (const px of [-4.5, -1.5, 1.5, 4.5]) items.push({ position: [px, y, -0.45], scale: [1.6, frameH, 1.6] })
+        for (const py of [-2.4, 0, 2.4]) items.push({ position: [0, y + py, -0.45], rotation: [0, 0, Math.PI / 2], scale: [1.6, frameW, 1.6] })
+        return items
+    }, [legHeight, y])
+    const strut = useMemo(() => new THREE.BoxGeometry(0.12, 1, 0.12), [])
+    return <group position={[x, 0, z]}>
+        {/* Legs, cross-bracing and catwalk. */}
+        {[-4.5, 4.5].map(px => <mesh key={px} material={steel} position={[px, legHeight / 2, 0.2]}>
+            <boxGeometry args={[0.5, legHeight, 0.5]} />
+        </mesh>)}
+        <Instances geometry={strut} material={steel} items={braces} />
+        <mesh material={steel} position={[0, y - frameH / 2 - 0.4, 0.2]}><boxGeometry args={[frameW + 0.4, 0.2, 0.3]} /></mesh>
+        <mesh material={steel} position={[0, y - frameH / 2 - 0.15, 0.9]}><boxGeometry args={[frameW, 0.06, 1.2]} /></mesh>
+        <mesh material={steel} position={[0, y - frameH / 2 - 0.85, 1.45]}><boxGeometry args={[frameW, 0.05, 0.05]} /></mesh>
+        <mesh material={steel} position={[0, y, -0.15]}><boxGeometry args={[frameW + 0.3, frameH + 0.3, 0.3]} /></mesh>
+        <mesh position={[0, y, 0.005]}><planeGeometry args={[frameW, frameH]} /><meshBasicMaterial color="#05050a" /></mesh>
+        <group position={[0, y, 0.02]}>
+            <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={{ brightness: 1.12, vignette: 0.12 }} />
+        </group>
+        {/* Neon tubes around the frame. */}
+        <mesh material={pink} position={[0, y + frameH / 2 + 0.05, 0.1]}><boxGeometry args={[frameW + 0.2, 0.07, 0.07]} /></mesh>
+        <mesh material={pink} position={[0, y - frameH / 2 - 0.05, 0.1]}><boxGeometry args={[frameW + 0.2, 0.07, 0.07]} /></mesh>
+        {[-1, 1].map(side => <mesh key={side} material={cyan} position={[side * (frameW / 2 + 0.05), y, 0.1]}><boxGeometry args={[0.07, frameH + 0.2, 0.07]} /></mesh>)}
+        <Glow position={[0, y + frameH / 2, 0.4]} color="#ff4fb4" size={10} opacity={0.35} />
+        <Glow position={[0, y - frameH / 2, 0.4]} color="#ff4fb4" size={10} opacity={0.35} />
+        {[-1, 1].map(side => <Glow key={side} position={[side * frameW / 2, y, 0.4]} color="#3fe0ff" size={7} opacity={0.4} />)}
+        {/* Lamps on arms lighting the board. */}
+        {[-4.5, -1.5, 1.5, 4.5].map(px => <group key={px} position={[px, y - frameH / 2 - 0.1, 1.5]}>
+            <mesh material={steel} position={[0, 0, -0.6]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.03, 0.03, 1.2, 6]} /></mesh>
+            <mesh material={steel} rotation={[-0.6, 0, 0]}><boxGeometry args={[0.4, 0.2, 0.3]} /></mesh>
+            <Glow position={[0, 0.15, -0.1]} color="#fff3d8" size={1.4} opacity={0.8} />
+        </group>)}
+        <Glow position={[0, y, 1.5]} color={photo?.tint ?? '#ffffff'} size={20} opacity={0.14} softness={2.4} />
+    </group>
+}
+
+function WaterTower({ position }) {
+    const wood = useMemo(() => withRelief(stavesTexture(), { strength: 2.4, roughness: [0.9, 0.55] }, { envMap: neonEnvironment(), envMapIntensity: 0.6 }), [])
+    const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2c2e31', metalness: 0.75, roughness: 0.4, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const [x, , z] = position
+    return <group position={[x, 0, z]}>
+        {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([dx, dz]) => <mesh key={`${dx}${dz}`} material={steel} position={[dx * 1.3, 2.4, dz * 1.3]}>
+            <boxGeometry args={[0.16, 4.8, 0.16]} />
+        </mesh>)}
+        {/* Cross-bracing between the legs. */}
+        {[0, 1, 2, 3].map(side => <group key={side} rotation={[0, side * Math.PI / 2, 0]}>
+            {[-1, 1].map(lean => <mesh key={lean} material={steel} position={[0, 2.4, 1.3]} rotation={[0, 0, lean * 0.5]}>
+                <boxGeometry args={[0.06, 5.0, 0.06]} /></mesh>)}
+        </group>)}
+        <mesh material={steel} position={[0, 4.85, 0]}><cylinderGeometry args={[2.0, 2.0, 0.15, 24]} /></mesh>
+        <mesh material={wood} position={[0, 6.6, 0]}><cylinderGeometry args={[1.8, 1.9, 3.4, 32, 1]} /></mesh>
+        {[5.4, 6.6, 7.8].map(y => <mesh key={y} material={steel} position={[0, y, 0]}><torusGeometry args={[1.88, 0.03, 6, 40]} /></mesh>)}
+        <mesh material={steel} position={[0, 8.75, 0]}><coneGeometry args={[2.05, 0.95, 32]} /></mesh>
+        {/* A ladder up the side. */}
+        {[-0.22, 0.22].map(dx => <mesh key={dx} material={steel} position={[dx, 4.4, 1.98]}><boxGeometry args={[0.04, 8.8, 0.04]} /></mesh>)}
+        <Instances geometry={RUNG} material={steel} items={Array.from({ length: 26 }, (_, index) => ({ position: [0, 0.3 + index * 0.33, 1.98] }))} />
+    </group>
+}
+const RUNG = new THREE.BoxGeometry(0.44, 0.03, 0.03)
+
+function Hvac({ obstacle }) {
+    const [x, , z] = obstacle.position
+    const [width, , depth] = obstacle.size
+    const shell = useMemo(() => withRelief(louvreTexture(), { strength: 2.2, roughness: [0.6, 0.3] }, { metalness: 0.6, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1a1b1d', roughness: 0.6 }), [])
+    const blade = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9ea3a8', metalness: 0.8, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const fan = useRef(null)
+    useFrame((_, delta) => { if (fan.current) fan.current.rotation.y += delta * 6 })
+    const radius = Math.min(width, depth) * 0.38
+    return <group position={[x, 0, z]} rotation={[0, obstacle.rotationY, 0]}>
+        <mesh material={shell} position={[0, 0.8, 0]}><boxGeometry args={[width, 1.4, depth]} /></mesh>
+        {/* Rails it stands on, a top lid and the fan in its shroud. */}
+        {[-1, 1].map(side => <mesh key={side} material={dark} position={[0, 0.05, side * (depth / 2 - 0.15)]}><boxGeometry args={[width + 0.2, 0.1, 0.18]} /></mesh>)}
+        <mesh material={blade} position={[0, 1.53, 0]}><boxGeometry args={[width + 0.06, 0.06, depth + 0.06]} /></mesh>
+        <mesh material={blade} position={[0, 1.62, 0]}><cylinderGeometry args={[radius + 0.06, radius + 0.06, 0.14, 28, 1, true]} /></mesh>
+        <mesh material={dark} position={[0, 1.565, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[radius, 24]} /></mesh>
+        <group ref={fan} position={[0, 1.6, 0]}>
+            {[0, 1, 2, 3].map(index => <mesh key={index} material={blade} rotation={[0.25, index * Math.PI / 2, 0]}>
+                <boxGeometry args={[0.12, 0.02, radius * 1.8]} />
+            </mesh>)}
+        </group>
+        <mesh material={dark} position={[0, 1.7, 0]}><cylinderGeometry args={[0.1, 0.1, 0.08, 12]} /></mesh>
+        <Glow position={[width / 2 + 0.02, 1.25, depth / 2 - 0.3]} color="#4dff7a" size={0.35} opacity={0.9} />
+    </group>
+}
+
+function AccessHut({ obstacle }) {
+    const [x, , z] = obstacle.position
+    const [width, , depth] = obstacle.size
+    const brick = useMemo(() => withRelief(concreteTexture(), { strength: 1.4, roughness: [0.92, 0.7] }, { color: '#9a7a6c' }), [])
+    const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a4f55', metalness: 0.8, roughness: 0.35, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const sign = useMemo(() => neonSign('roof-noodles', 'NOODLES', '#ffb02e', 'bold 88px "Trebuchet MS", sans-serif'), [])
+    const beacon = useRef(null)
+    useFrame(({ clock }) => {
+        if (beacon.current) beacon.current.material.opacity = Math.sin(clock.elapsedTime * 3.1) > 0.3 ? 1 : 0.08
+    })
+    const mastHeight = 7
+    const mast = useMemo(() => {
+        const items = []
+        for (let level = 0; level < 10; level += 1) {
+            const y = 3 + level * mastHeight / 10
+            for (let side = 0; side < 3; side += 1) {
+                const angle = side / 3 * Math.PI * 2
+                items.push({ position: [Math.cos(angle) * 0.18, y + 0.35, Math.sin(angle) * 0.18], rotation: [0, -angle, side % 2 ? 0.6 : -0.6], scale: [0.5, 0.85, 0.5] })
+            }
+        }
+        return items
+    }, [])
+    const strut = useMemo(() => new THREE.BoxGeometry(0.04, 1, 0.04), [])
+    return <group position={[x, 0, z]}>
+        <mesh material={brick} position={[0, 1.5, 0]}><boxGeometry args={[width, 3, depth]} /></mesh>
+        <mesh material={steel} position={[0, 3.05, 0]}><boxGeometry args={[width + 0.2, 0.1, depth + 0.2]} /></mesh>
+        <mesh position={[width / 2 + 0.01, 1.1, 0.4]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[1.0, 2.1]} />
+            <meshStandardMaterial color="#3d4248" metalness={0.5} roughness={0.5} /></mesh>
+        <mesh position={[width / 2 + 0.02, 2.5, 0.4]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[0.3, 0.2]} />
+            <meshBasicMaterial color="#ffe6b0" toneMapped={false} /></mesh>
+        <Glow position={[width / 2 + 0.3, 2.5, 0.4]} color="#ffd590" size={2} opacity={0.6} />
+        <mesh position={[width / 2 + 0.05, 3.6, -0.6]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[3, 0.95]} />
+            <meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <Glow position={[width / 2 + 0.4, 3.6, -0.6]} color="#ffa020" size={4.5} opacity={0.45} />
+        {/* Antenna mast with a blinking aircraft light, and a satellite dish. */}
+        {[0, 1, 2].map(side => {
+            const angle = side / 3 * Math.PI * 2
+            return <mesh key={side} material={steel} position={[Math.cos(angle) * 0.2 - 0.6, 3 + mastHeight / 2, Math.sin(angle) * 0.2 - 0.6]}>
+                <cylinderGeometry args={[0.025, 0.03, mastHeight, 6]} /></mesh>
+        })}
+        <group position={[-0.6, 0, -0.6]}><Instances geometry={strut} material={steel} items={mast} /></group>
+        <mesh material={steel} position={[-0.6, 3 + mastHeight + 0.8, -0.6]}><cylinderGeometry args={[0.012, 0.02, 1.6, 4]} /></mesh>
+        <mesh position={[-0.6, 3 + mastHeight + 1.65, -0.6]}><sphereGeometry args={[0.08, 10, 8]} /><meshBasicMaterial color="#ff2a1a" toneMapped={false} /></mesh>
+        <sprite ref={beacon} position={[-0.6, 3 + mastHeight + 1.65, -0.6]} scale={[2.2, 2.2, 1]}>
+            <spriteMaterial map={beaconMap()} color="#ff2a1a" transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
+        </sprite>
+        <group position={[0.9, 3.1, 0.7]} rotation={[0, 0.9, 0]}>
+            <mesh material={steel} position={[0, 0.35, 0]}><cylinderGeometry args={[0.05, 0.07, 0.7, 8]} /></mesh>
+            <mesh material={steel} position={[0, 0.95, 0.05]} rotation={[-1.1, 0, 0]}>
+                <sphereGeometry args={[0.6, 24, 8, 0, Math.PI * 2, 0, 0.75]} /></mesh>
+            <mesh material={steel} position={[0, 1.15, 0.45]} rotation={[0.45, 0, 0]}><cylinderGeometry args={[0.015, 0.015, 0.8, 4]} /></mesh>
+        </group>
+    </group>
+}
+
+// Ducts along the left parapet into the hut, a pipe run along the right one,
+// mushroom vents breathing steam, and a dish on a tripod.
+function Services({ quality }) {
+    const galvanised = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8b9097', metalness: 0.85, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1.3 }), [])
+    const pipe = useMemo(() => new THREE.MeshStandardMaterial({ color: '#7a3a2a', metalness: 0.6, roughness: 0.4, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const yellow = useMemo(() => new THREE.MeshStandardMaterial({ color: '#c8a42a', metalness: 0.5, roughness: 0.45, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1d1e22', roughness: 0.7 }), [])
+    const unit = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
+    const tube = useMemo(() => new THREE.CylinderGeometry(1, 1, 1, 14), [])
+    const parts = useMemo(() => {
+        const duct = [{ position: [-12.2, 0.85, -16.5], scale: [0.7, 0.6, 19] }, { position: [-11.45, 0.85, -7.3], scale: [0.8, 0.6, 0.7] }]
+        const seams = []
+        for (let z = -7.5; z > -26; z -= 1.2) seams.push({ position: [-12.2, 0.85, z], scale: [0.76, 0.66, 0.05] })
+        const stands = []
+        for (let z = -8; z > -26; z -= 2.4) stands.push({ position: [-12.2, 0.27, z], scale: [0.9, 0.54, 0.12] })
+        const pipes = [{ position: [12.35, 0.42, -14.5], rotation: [Math.PI / 2, 0, 0], scale: [0.13, 25, 0.13] }]
+        const gas = [{ position: [12.7, 0.38, -14.5], rotation: [Math.PI / 2, 0, 0], scale: [0.07, 25, 0.07] }]
+        const pipeStands = []
+        for (let z = -3; z > -27; z -= 2.5) pipeStands.push({ position: [12.5, 0.14, z], scale: [0.7, 0.28, 0.14] })
+        const vents = [[-4.6, -10.6], [4.8, -5.6], [-6.4, -22]]
+        return { duct, seams, stands, pipes, gas, pipeStands, vents }
+    }, [])
+    const ventStem = useMemo(() => new THREE.CylinderGeometry(0.16, 0.2, 0.8, 14), [])
+    const ventCap = useMemo(() => new THREE.SphereGeometry(0.42, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), [])
+    return <group>
+        <Instances geometry={unit} material={galvanised} items={parts.duct} />
+        <Instances geometry={unit} material={dark} items={parts.seams} />
+        <Instances geometry={unit} material={dark} items={[...parts.stands, ...parts.pipeStands]} />
+        <Instances geometry={tube} material={pipe} items={parts.pipes} />
+        <Instances geometry={tube} material={yellow} items={parts.gas} />
+        <Instances geometry={ventStem} material={galvanised} items={parts.vents.map(([x, z]) => ({ position: [x, 0.4, z] }))} />
+        <Instances geometry={ventCap} material={galvanised} items={parts.vents.map(([x, z]) => ({ position: [x, 0.78, z] }))} />
+        {parts.vents.map(([x, z], index) => index !== 1 && <Particles key={index} kind="ember" count={quality === 'high' ? 70 : 30} low={[x - 0.3, 0.9, z - 0.3]}
+            high={[x + 0.3, 4.6, z + 0.3]} size={0.75} speed={0.22} color="#6a5a78" opacity={0.28} additive={false} seed={9 + index} />)}
+        {/* Dish on a tripod in the back corner. */}
+        <group position={[-10.6, 0, -25.4]} rotation={[0, 0.6, 0]}>
+            {[0, 1, 2].map(leg => <mesh key={leg} material={galvanised} position={[Math.cos(leg * 2.1) * 0.35, 0.6, Math.sin(leg * 2.1) * 0.35]}
+                rotation={[Math.sin(leg * 2.1) * 0.35, 0, -Math.cos(leg * 2.1) * 0.35]}><cylinderGeometry args={[0.03, 0.03, 1.3, 6]} /></mesh>)}
+            <mesh material={galvanised} position={[0, 1.6, 0.1]} rotation={[-1.0, 0, 0]}><sphereGeometry args={[0.95, 28, 10, 0, Math.PI * 2, 0, 0.7]} /></mesh>
+            <mesh material={dark} position={[0, 1.95, 0.75]} rotation={[0.55, 0, 0]}><cylinderGeometry args={[0.02, 0.02, 1.2, 4]} /></mesh>
+        </group>
+    </group>
+}
+
+// Euler XYZ angles for a turn about y followed by a tilt about the turned x.
+const yawThenTilt = (yaw, tilt) => new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, yaw, 0, 'YXZ')), 'XYZ').toArray().slice(0, 3)
+
+// A sheltered corner to sit and watch: loungers, a table, planters, and
+// warm bulbs strung between four poles.
+const LOUNGE = { poles: [[6.8, -19], [11.2, -19], [11.2, -25.2], [6.8, -25.2]], chairs: [[7.9, -21.2], [10.1, -21.2]], table: [9, -23.4],
+    planters: [[11.2, -22.1], [6.8, -22.1]] }
+function Lounge() {
+    const wood = useMemo(() => new THREE.MeshStandardMaterial({ color: '#6e4a30', roughness: 0.4, envMap: neonEnvironment(), envMapIntensity: 0.9 }), [])
+    const cushion = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2e5d73', roughness: 0.85 }), [])
+    const black = useMemo(() => new THREE.MeshStandardMaterial({ color: '#222326', metalness: 0.6, roughness: 0.35, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const leaves = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1f4a2c', roughness: 0.6, flatShading: true }), [])
+    const unit = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
+    const bush = useMemo(() => new THREE.IcosahedronGeometry(0.5, 1), [])
+    const { frames, cushions, tops, pots, plants, wire, bulbs } = useMemo(() => {
+        const frames = []
+        const cushions = []
+        // Loungers face the billboard.
+        for (const [x, z] of LOUNGE.chairs) {
+            const angle = Math.atan2(-x, -27.6 - z) + Math.PI
+            const local = (lx, ly, lz) => [x + Math.cos(angle) * lx + Math.sin(angle) * lz, ly, z - Math.sin(angle) * lx + Math.cos(angle) * lz]
+            frames.push({ position: local(0, 0.2, 0), rotation: [0, angle, 0], scale: [0.7, 0.08, 1.9] })
+            for (const [lx, lz] of [[-0.3, -0.85], [0.3, -0.85], [-0.3, 0.85], [0.3, 0.85]]) frames.push({ position: local(lx, 0.1, lz), rotation: [0, angle, 0], scale: [0.06, 0.2, 0.06] })
+            cushions.push({ position: local(0, 0.3, -0.25), rotation: [0, angle, 0], scale: [0.66, 0.1, 1.3] })
+            cushions.push({ position: local(0, 0.55, 0.68), rotation: yawThenTilt(angle, -0.9), scale: [0.66, 0.1, 0.62] })
+        }
+        const [tx, tz] = LOUNGE.table
+        const tops = [{ position: [tx, 0.45, tz], scale: [1.1, 0.06, 0.7] }, { position: [tx, 0.22, tz], scale: [0.12, 0.44, 0.12] }]
+        const pots = LOUNGE.planters.map(([x, z]) => ({ position: [x, 0.35, z], scale: [0.7, 0.7, 0.7] }))
+        const plants = LOUNGE.planters.map(([x, z]) => ({ position: [x, 1.0, z], scale: [0.9, 1.1, 0.9] }))
+        const segments = []
+        const bulbs = []
+        LOUNGE.poles.forEach((a, index) => {
+            const b = LOUNGE.poles[(index + 1) % LOUNGE.poles.length]
+            let previous = null
+            for (let step = 0; step <= 14; step += 1) {
+                const t = step / 14
+                const point = [a[0] + (b[0] - a[0]) * t, 2.8 - Math.sin(Math.PI * t) * 0.45, a[1] + (b[1] - a[1]) * t]
+                if (previous) segments.push(...previous, ...point)
+                if (step % 2 === 1) bulbs.push({ position: [point[0], point[1] - 0.07, point[2]], color: '#ffcf8a' })
+                previous = point
+            }
+        })
+        const wire = new THREE.BufferGeometry()
+        wire.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
+        return { frames, cushions, tops, pots, plants, wire, bulbs }
+    }, [])
+    useLayoutEffect(() => () => wire.dispose(), [wire])
+    const bulb = useMemo(() => new THREE.SphereGeometry(0.06, 10, 8), [])
+    const bulbMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffe0aa', toneMapped: false }), [])
+    const pole = useMemo(() => new THREE.CylinderGeometry(0.05, 0.06, 2.9, 8), [])
+    const [tx, tz] = LOUNGE.table
+    return <group>
+        <Instances geometry={unit} material={wood} items={frames} />
+        <Instances geometry={unit} material={cushion} items={cushions} />
+        <Instances geometry={unit} material={black} items={tops} />
+        <Instances geometry={unit} material={black} items={pots} />
+        <Instances geometry={bush} material={leaves} items={plants} />
+        <Instances geometry={pole} material={black} items={LOUNGE.poles.map(([x, z]) => ({ position: [x, 1.45, z] }))} />
+        <lineSegments geometry={wire}><lineBasicMaterial color="#0d0c0e" /></lineSegments>
+        <Instances geometry={bulb} material={bulbMaterial} items={bulbs.map(({ position }) => ({ position }))} />
+        <GlowPoints items={bulbs} size={0.7} opacity={0.8} />
+        {/* A lantern on the table. */}
+        <mesh position={[tx, 0.6, tz]}><cylinderGeometry args={[0.08, 0.08, 0.24, 10]} /><meshBasicMaterial color="#ffcf8a" toneMapped={false} /></mesh>
+        <Glow position={[tx, 0.65, tz]} color="#ffb060" size={1.8} opacity={0.7} />
+        <Glow position={[tx, 1.6, tz + 1]} color="#ffb870" size={7} opacity={0.12} softness={2.4} />
+    </group>
+}
+
+// A pyramid skylight over the stairwell below, warm light glowing up through it.
+const SKYLIGHT = [3.4, -11]
+function Skylight({ position }) {
+    const frame = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2b2e33', metalness: 0.8, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1.2 }), [])
+    const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2630', emissive: '#ff9a4a', emissiveIntensity: 0.22, metalness: 0.9, roughness: 0.05,
+        envMap: neonEnvironment(), envMapIntensity: 1.3, flatShading: true }), [])
+    // Hip ribs from each corner up to the apex.
+    const ribs = useMemo(() => [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => {
+        const from = new THREE.Vector3(sx * 0.86, 0.44, sz * 0.67)
+        const to = new THREE.Vector3(0, 0.84, 0)
+        const direction = to.clone().sub(from)
+        const euler = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize()))
+        return { position: from.clone().add(to).multiplyScalar(0.5).toArray(), rotation: [euler.x, euler.y, euler.z], scale: [0.045, direction.length(), 0.045] }
+    }), [])
+    const bar = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
+    const [x, z] = position
+    return <group position={[x, 0, z]}>
+        <mesh material={frame} position={[0, 0.22, 0]}><boxGeometry args={[1.9, 0.44, 1.5]} /></mesh>
+        <mesh material={glass} position={[0, 0.62, 0]} rotation={[0, Math.PI / 4, 0]} scale={[1.28, 1, 1.0]}>
+            <coneGeometry args={[0.95, 0.42, 4, 1]} /></mesh>
+        <Instances geometry={bar} material={frame} items={ribs} />
+        <Glow position={[0, 0.7, 0]} color="#ffb86a" size={2.6} opacity={0.22} softness={2.2} />
+    </group>
+}
+
+// A worn helipad marking painted on the roof.
+function Helipad() {
+    const texture = useMemo(() => signTexture('roof-helipad', 512, 512, (context, width) => {
+        context.clearRect(0, 0, width, width)
+        context.strokeStyle = 'rgba(224,190,70,0.85)'
+        context.lineWidth = 22
+        context.beginPath(); context.arc(width / 2, width / 2, width / 2 - 20, 0, Math.PI * 2); context.stroke()
+        context.fillStyle = 'rgba(232,228,214,0.8)'
+        context.fillRect(150, 130, 50, 252)
+        context.fillRect(312, 130, 50, 252)
+        context.fillRect(150, 232, 212, 48)
+        // Scuffed by years of boots and rain.
+        context.globalCompositeOperation = 'destination-out'
+        const random = seeded(19)
+        for (let index = 0; index < 2600; index += 1) {
+            context.fillStyle = `rgba(0,0,0,${0.2 + random() * 0.8})`
+            const size = 1 + random() * 5
+            context.fillRect(random() * width, random() * width, size, size)
+        }
+        context.globalCompositeOperation = 'source-over'
+    }), [])
+    return <mesh position={[0, 0.008, -15.6]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[5.6, 5.6]} />
+        <meshStandardMaterial map={texture} transparent depthWrite={false} roughness={0.3} metalness={0.1} envMap={neonEnvironment()} envMapIntensity={0.6}
+            polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-4} />
+    </mesh>
+}
+
+// Raised timber planters of grasses and shrubs, and a bench, in the front-left corner.
+function GardenCorner() {
+    const timber = useMemo(() => withRelief(stavesTexture(), { strength: 1.4, roughness: [0.85, 0.65] }, { color: '#a08068' }), [])
+    const soil = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1e1712', roughness: 1 }), [])
+    const leaves = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, flatShading: true }), [])
+    const unit = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
+    const blade = useMemo(() => new THREE.ConeGeometry(0.05, 1, 4).translate(0, 0.5, 0), [])
+    const bush = useMemo(() => new THREE.IcosahedronGeometry(0.5, 1), [])
+    const { boxes, tops, grasses, bushes, bench } = useMemo(() => {
+        const random = seeded(27)
+        const beds = [[-11, -1.4, 2.3, 0.9], [-8.4, -1.4, 2.3, 0.9], [-12.2, -4.0, 0.9, 0.9]]
+        const boxes = beds.map(([x, z, w, d]) => ({ position: [x, 0.32, z], scale: [w, 0.64, d] }))
+        const tops = beds.map(([x, z, w, d]) => ({ position: [x, 0.6, z], scale: [w - 0.12, 0.04, d - 0.12] }))
+        const grasses = []
+        const bushes = []
+        for (const [x, z, w, d] of beds) {
+            for (let index = 0; index < 18; index += 1) {
+                const px = x + (random() - 0.5) * (w - 0.3)
+                const pz = z + (random() - 0.5) * (d - 0.3)
+                grasses.push({ position: [px, 0.6, pz], rotation: [(random() - 0.5) * 0.5, 0, (random() - 0.5) * 0.5], scale: [1, 0.4 + random() * 0.5, 1],
+                    color: random() < 0.5 ? '#4a6a34' : '#6a7a3a' })
+            }
+            for (let index = 0; index < Math.max(1, Math.round(w)); index += 1) {
+                bushes.push({ position: [x + (random() - 0.5) * (w - 0.6), 0.85, z], scale: [0.7 + random() * 0.3, 0.6 + random() * 0.3, 0.6], color: '#2a5a30' })
+            }
+        }
+        bushes.push({ position: [-12.2, 1.4, -4.0], scale: [1.0, 1.5, 1.0], color: '#24502c' })
+        const bench = [{ position: [-9.7, 0.42, -2.9], scale: [1.6, 0.06, 0.45] }, { position: [-9.7, 0.7, -2.68], scale: [1.6, 0.4, 0.05] },
+            { position: [-10.4, 0.2, -2.9], scale: [0.06, 0.4, 0.4] }, { position: [-9.0, 0.2, -2.9], scale: [0.06, 0.4, 0.4] }]
+        return { boxes, tops, grasses, bushes, bench }
+    }, [])
+    return <group>
+        <Instances geometry={unit} material={timber} items={[...boxes, ...bench]} />
+        <Instances geometry={unit} material={soil} items={tops} />
+        <Instances geometry={blade} material={leaves} items={grasses} />
+        <Instances geometry={bush} material={leaves} items={bushes} />
+    </group>
+}
+
+// Shipping crates and a pallet stacked in the front-right corner.
+function Crates() {
+    const wood = useMemo(() => withRelief(stavesTexture(), { strength: 1.4, roughness: [0.85, 0.6] }, { color: '#c8a888' }), [])
+    const unit = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
+    const items = useMemo(() => [
+        { position: [10.6, 0.4, -1.5], scale: [0.9, 0.8, 0.9], rotation: [0, 0.1, 0] },
+        { position: [11.6, 0.4, -1.6], scale: [0.9, 0.8, 0.9], rotation: [0, -0.06, 0] },
+        { position: [11.1, 1.15, -1.55], scale: [0.8, 0.7, 0.8], rotation: [0, 0.3, 0] },
+        { position: [11.2, 0.35, -2.6], scale: [1.2, 0.7, 0.7], rotation: [0, 0.04, 0] },
+        { position: [10.2, 0.08, -2.7], scale: [1.2, 0.16, 1.0], rotation: [0, -0.2, 0] },
+    ], [])
+    return <Instances geometry={unit} material={wood} items={items} />
+}
+
+// Low puddles: dark mirrors of the neon city.
+const PUDDLES = [
+    { x: -2.4, z: -8.4, rx: 1.8, rz: 1.0, angle: 0.3 }, { x: 1.9, z: -13.4, rx: 1.3, rz: 0.75, angle: -0.4 },
+    { x: -1.2, z: -16.2, rx: 2.4, rz: 1.2, angle: 0.1 }, { x: 4.6, z: -19.8, rx: 1.2, rz: 0.7, angle: 0.5 },
+    { x: -4.8, z: -14.6, rx: 1.0, rz: 0.6, angle: -0.2 }, { x: 0.8, z: -22.4, rx: 2.0, rz: 1.0, angle: 0.05 },
+    { x: -7.6, z: -11.8, rx: 1.3, rz: 0.8, angle: 0.7 }, { x: 6.2, z: -3.8, rx: 1.1, rz: 0.7, angle: -0.6 },
+    { x: -3.6, z: -25.0, rx: 1.4, rz: 0.8, angle: 0.2 },
+]
+function Puddles({ puddles }) {
+    const geometry = useMemo(() => {
+        const random = seeded(4)
+        const shape = new THREE.Shape()
+        const steps = 30
+        const wobble = Array.from({ length: 4 }, () => [random() * 6, 0.08 + random() * 0.1])
+        for (let step = 0; step <= steps; step += 1) {
+            const angle = step / steps * Math.PI * 2
+            const r = 1 + wobble.reduce((sum, [phase, amount], octave) => sum + Math.sin(angle * (octave + 2) + phase) * amount, 0)
+            const point = [Math.cos(angle) * r * 0.5, Math.sin(angle) * r * 0.5]
+            if (step) shape.lineTo(...point); else shape.moveTo(...point)
+        }
+        const result = new THREE.ShapeGeometry(shape, 4)
+        const position = result.getAttribute('position')
+        const uv = result.getAttribute('uv')
+        for (let index = 0; index < position.count; index += 1) uv.setXY(index, position.getX(index) / 1.4 + 0.5, position.getY(index) / 1.4 + 0.5)
+        result.rotateX(-Math.PI / 2)
+        return result
+    }, [])
+    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a4658', roughness: 0.07, metalness: 1, envMap: neonEnvironment(), envMapIntensity: 0.8,
+        alphaMap: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
+    const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.01, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
+    return <Instances geometry={geometry} material={material} items={items} />
+}
+
+// Rain striking the roof: rings spreading and fading in a scatter of cells,
+// one quad over the whole floor.
+const RIPPLE_FRAGMENT = /* glsl */`
+uniform float time; varying vec2 vWorld;
+${GLSL_NOISE}
+void main() {
+    float total = 0.0;
+    for (int layer = 0; layer < 2; layer++) {
+        float fl = float(layer);
+        vec2 p = vWorld * (1.6 + fl * 0.7) + fl * 13.1;
+        vec2 cell = floor(p);
+        vec2 local = fract(p);
+        float h = kitHash(vec3(cell, fl));
+        vec2 centre = vec2(kitHash(vec3(cell, 4.0 + fl)), kitHash(vec3(cell, 8.0 + fl))) * 0.6 + 0.2;
+        float life = fract(time * (0.7 + 0.5 * h) + h * 9.0);
+        float r = length(local - centre);
+        float ring = smoothstep(0.025, 0.0, abs(r - life * 0.32)) * (1.0 - life) * (1.0 - life);
+        total += ring * step(0.35, h);
+    }
+    gl_FragColor = vec4(vec3(0.75, 0.8, 1.0), total * 0.11);
+}`
+function RainRipples({ width, length }) {
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: { time: { value: 0 } },
+        vertexShader: 'varying vec2 vWorld; void main(){ vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xz; gl_Position = projectionMatrix * viewMatrix * world; }',
+        fragmentShader: RIPPLE_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
+    }), [])
+    useFrame(({ clock }) => { material.uniforms.time.value = clock.elapsedTime })
+    useLayoutEffect(() => () => material.dispose(), [material])
+    return <mesh material={material} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, -length / 2]} renderOrder={3}>
+        <planeGeometry args={[width, length]} />
+    </mesh>
+}
+
+export default function RooftopTheme({ world, theme, photo, quality }) {
+    const roof = useMemo(() => withRelief(roofTexture(), { strength: 1.5, roughness: [0.34, 0.2] },
+        { metalness: 0.2, envMap: neonEnvironment(), envMapIntensity: 1.15 }), [])
+    const concrete = useMemo(() => withRelief(concreteTexture(), { strength: 1.4, roughness: [0.92, 0.7] }, { envMap: neonEnvironment(), envMapIntensity: 0.5 }), [])
+    const cap = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8c9096', metalness: 0.8, roughness: 0.25, envMap: neonEnvironment(), envMapIntensity: 1.4 }), [])
+    const half = theme.width / 2
+    const [hvacA, hvacB] = [theme.obstacles[1], theme.obstacles[2]]
+    const live = useMemo(() => neonSign('roof-live', 'LIVE', '#ff3d9a'), [])
+    return <group>
+        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.15} />
+        <City quality={quality} />
+        <mesh material={roof} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -15]}><planeGeometry args={[theme.width + 0.6, theme.length + 0.8]} /></mesh>
+        <Puddles puddles={quality === 'high' ? PUDDLES : PUDDLES.slice(0, 6)} />
+        {quality === 'high' && <RainRipples width={theme.width} length={theme.length} />}
+        {/* Parapet with a metal cap all round. */}
+        {[[0, 0.55, half * 2 + 1.2, 0], [0, -theme.length - 0.55, half * 2 + 1.2, 0], [-half - 0.6, -15, theme.length + 1.2, Math.PI / 2],
+            [half + 0.6, -15, theme.length + 1.2, Math.PI / 2]].map(([x, z, length, rotation]) => <group key={`${x},${z}`} position={[x, 0, z]} rotation={[0, rotation, 0]}>
+            <mesh material={concrete} position={[0, 0.55, 0]}><boxGeometry args={[length, 1.1, 0.4]} /></mesh>
+            <mesh material={cap} position={[0, 1.13, 0]}><boxGeometry args={[length, 0.06, 0.5]} /></mesh>
+        </group>)}
+        <Billboard screen={world.screen} photo={photo} portal={world.print} />
+        <WaterTower position={theme.obstacles[0].position} />
+        <Hvac obstacle={hvacA} />
+        <Hvac obstacle={hvacB} />
+        <AccessHut obstacle={theme.obstacles[3]} />
+        <Services quality={quality} />
+        <Lounge />
+        <Skylight position={SKYLIGHT} />
+        <Helipad />
+        <GardenCorner />
+        <Crates />
+        {/* A neon sign on the parapet. */}
+        <mesh position={[half + 0.35, 1.9, -11]} rotation={[0, -Math.PI / 2, 0]}><planeGeometry args={[2.4, 0.75]} />
+            <meshBasicMaterial map={live} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <Glow position={[half - 0.2, 1.9, -11]} color="#ff3d9a" size={4} opacity={0.5} />
+        <Particles kind="rain" count={quality === 'high' ? 1600 : 600} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.55} speed={7}
+            color="#9fb6d8" opacity={0.35} additive={false} seed={17} />
+    </group>
+}

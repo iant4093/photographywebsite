@@ -145,13 +145,14 @@ async function measureAvatarOn(page, avatar, crouched = false) {
     const sample = (ms, expected = null) => page.evaluate(async ({ ms, expected }) => {
         const probe = await import('/tests/browser/museumCollisionProbe.js')
         const root = window.museumPerfThree().scene.getObjectByName('avatar-preview').getObjectByName('visitor-model')
-        const envelope = { radii: new Array(probe.BANDS).fill(0), top: 0, samples: 0, played: !expected }
+        const envelope = { radii: new Array(probe.BANDS).fill(0), sectors: new Array(probe.SECTORS).fill(0), top: 0, samples: 0, played: !expected }
         const start = performance.now()
         await new Promise((done) => {
             const tick = () => {
                 if (expected && root.userData.emote?.id === expected) envelope.played = true
                 const profile = probe.measureSkinnedProfile(root, root.position.x, root.position.z)
                 profile.radii.forEach((r, i) => { envelope.radii[i] = Math.max(envelope.radii[i], r) })
+                profile.sectors.forEach((r, i) => { envelope.sectors[i] = Math.max(envelope.sectors[i], r) })
                 envelope.top = Math.max(envelope.top, profile.top)
                 envelope.samples += 1
                 if (performance.now() - start < ms) requestAnimationFrame(tick)
@@ -320,6 +321,9 @@ function sweepProfiles(measured) {
     const crouch = envelope(measured, 'crouchCompact')
     const profiles = { standing: bands(standing), seated: bands(seated), collider: bands(collider), crouch: bands(crouch) }
     for (const id of EMOTE_KEYS) profiles[id] = bands(envelope(measured, id))
+    // Directional reach per emote over every avatar, as museumEmotes.js stores it.
+    profiles.sectors = Object.fromEntries(EMOTE_KEYS.map(id => [id, Object.values(measured.avatars)
+        .reduce((most, result) => most.map((r, i) => Math.max(r, result[id]?.sectors?.[i] ?? 0)), new Array(16).fill(0))]))
     for (const id of EMOTE_KEYS.slice(0, 4)) {
         const emote = envelope(measured, `seated-${id}`)
         measured.chair.radii.forEach((r, i) => { emote.radii[i] = Math.max(emote.radii[i], r) })

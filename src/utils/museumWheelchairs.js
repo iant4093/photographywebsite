@@ -50,6 +50,12 @@ export function stepMuseumWheelchairDrive(chairYaw, aimYaw, speed, throttle, boo
         x: forwardX * nextSpeed * delta, z: forwardZ * nextSpeed * delta }
 }
 
+// 0..1 how hard the boost rockets fire: above the normal top speed only.
+export function museumWheelchairThrust(speed) {
+    const t = Math.min(1, Math.max(0, (Math.abs(speed) - MUSEUM_WHEELCHAIR.speed * 1.03) / (MUSEUM_WHEELCHAIR.speed * 0.27)))
+    return t * t * (3 - 2 * t)
+}
+
 export function museumWheelTurnOffset(turnAngle) {
     return turnAngle * MUSEUM_WHEELCHAIR.halfTrack / MUSEUM_WHEELCHAIR.wheelRadius
 }

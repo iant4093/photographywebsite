@@ -415,8 +415,9 @@ export function openMuseumRoom({
             }, remaining))
             return
         }
-        visitors.delete(id)
-        refreshRoster()
+        // Fade rather than vanish. A quick reconnect (a network blip, a resumed
+        // laptop) brings the same visitor straight back out of the fade.
+        fadeOut(id)
     }
 
     function receiveEmote(message) {
@@ -646,6 +647,12 @@ export function openMuseumRoom({
         if (connection.open) connection.send({ type: 'leave' })
     }
     events?.addEventListener('pagehide', leave)
+    let hiddenLeave = null
+    function onVisibility() {
+        timers.clearTimeout(hiddenLeave)
+        hiddenLeave = events.document.hidden ? timers.setTimeout(leave, TIMING.hiddenLeaveMs) : null
+    }
+    events?.document?.addEventListener('visibilitychange', onVisibility)
 
     const wheelchairs = {
         // Starts (or continues) a claim. Returns 'granted' | 'pending' | 'denied'.
@@ -804,6 +811,8 @@ export function openMuseumRoom({
             timers.clearInterval(heartbeat)
             removals.forEach(timer => timers.clearTimeout(timer))
             events?.removeEventListener('pagehide', leave)
+            events?.document?.removeEventListener('visibilitychange', onVisibility)
+            timers.clearTimeout(hiddenLeave)
             connection.close()
         },
     }

@@ -79,9 +79,11 @@ export function parseMuseumJoin(search) {
     return match ? { room: Number(match[1]), invite: match[2] } : null
 }
 
-// The album a world's space names (`album:<albumId>:<count>`), if any.
+// The album a world's space names (`album:<albumId>:<count>`, or a photo room
+// inside it, `photo:<albumId>:<print>:<theme>`), if any. A friend in a photo
+// room is joined in its album.
 export function museumAlbumIdOfSpace(space) {
-    const match = /^album:(.+):\d+$/.exec(space ?? '')
+    const match = /^album:(.+):\d+$/.exec(space ?? '') ?? /^photo:(.+):\d+:[a-z-]+$/.exec(space ?? '')
     return match ? match[1] : null
 }
 

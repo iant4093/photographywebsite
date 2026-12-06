@@ -18,19 +18,46 @@ export function isMuseumWheelchairPositionWalkable(world, x, z) {
     return isMuseumVisitorPositionWalkable(wheelchairCollisionWorld(world), x, z, MUSEUM_WHEELCHAIR.radius)
 }
 
-export function museumEmoteFits(world, position, emote, visitors = [], riding = false) {
-    // Props and walls use the same footprint as walking. A seated gesture
-    // excludes the occupied chair from world obstacles before this check.
-    const radius = riding ? Math.max(MUSEUM_WHEELCHAIR.radius, emote.radius) : emote.radius
+// The emote's measured reach (MUSEUM_EMOTE_SECTORS wedges around the body,
+// wedge 0 straight ahead, turning left) has to clear walls and props in the
+// direction the visitor faces. Each wedge is checked along its ray with small
+// probes, so a wave works with your back to a wall and a point works facing
+// across the room. Other visitors may stand close: bodies never block an emote.
+const REACH_PROBE = 0.18
+
+export function museumEmoteFits(world, position, emote, riding = false, yaw = 0) {
+    if (riding && emote.seated !== true) return false
+    const body = riding ? MUSEUM_WHEELCHAIR.radius : MUSEUM_VISITOR_RADIUS
+    const reach = riding ? [] : emote.reach ?? []
+    const farthest = Math.max(body, ...reach)
     const inGalleryRoom = !world.bays && world.rooms.some(room =>
         Math.abs(position.x - room.centerX) <= room.depth / 2
         && Math.abs(position.z - room.centerZ) <= room.width / 2)
     const ceiling = world.bays ? world.height : inGalleryRoom ? MUSEUM_DIMENSIONS.roomCeilingY
-        : museumVaultHeightAt(Math.abs(position.x) + radius)
-    return (!riding || emote.seated === true) && !(emote.height > ceiling)
-        && isMuseumVisitorPositionWalkable(world, position.x, position.z, radius)
-        && visitors.every(visitor => Math.hypot(visitor.x - position.x, visitor.z - position.z)
-            >= radius + (visitor.radius ?? MUSEUM_VISITOR_RADIUS))
+        : museumVaultHeightAt(Math.abs(position.x) + farthest)
+    if (emote.height > ceiling) return false
+    const walkable = riding
+        ? isMuseumWheelchairPositionWalkable(world, position.x, position.z)
+        : isMuseumVisitorPositionWalkable(world, position.x, position.z, body)
+    if (!walkable) return false
+    const wedge = 2 * Math.PI / Math.max(1, reach.length)
+    // A probe covers its whole wedge: wider the farther out it sits.
+    const spread = Math.tan(wedge / 2)
+    return reach.every((distance, index) => {
+        if (distance <= body) return true
+        const angle = yaw + index * wedge
+        const dx = -Math.sin(angle)
+        const dz = -Math.cos(angle)
+        // Probes reach from the body's edge out to the measured tip.
+        let along = body
+        for (;;) {
+            const radius = Math.max(REACH_PROBE, Math.min(along, distance) * spread)
+            const centre = Math.min(along + radius, distance - radius)
+            if (!isMuseumVisitorPositionWalkable(world, position.x + dx * centre, position.z + dz * centre, radius)) return false
+            if (centre + radius >= distance - 1e-6) return true
+            along = centre + radius
+        }
+    })
 }
 
 function clearsVisitorBodies(fromX, fromZ, toX, toZ, radius, visitors) {
@@ -64,13 +91,52 @@ export function museumMovementWorld(withChairs, withoutChairs, position, riding 
     return withChairs !== withoutChairs && !clear(withChairs) && clear(withoutChairs) ? withoutChairs : withChairs
 }
 
+// Doorway funnel. Pushing straight into the edge of an opening (an album
+// arch, a gallery doorway, a prop) would otherwise stop dead until the
+// visitor steers, which a wide wheelchair that cannot sidestep feels most.
+// When forward motion is mostly blocked, look sideways for the nearest spot
+// where the way ahead is open and slide toward it, at most `slip` of the
+// forward speed. A flat wall has no such spot, so it still stops you.
+export const MUSEUM_DOORWAY_FUNNEL = Object.freeze({ reach: 1.2, probe: 0.05, slip: 0.7, blocked: 0.25 })
+
 export function moveMuseumVisitor(world, position, delta, radius = MUSEUM_VISITOR_RADIUS, passableRoomIds = null, visitors = null) {
     const canStep = visitors?.length
         ? (fromX, fromZ, toX, toZ) => clearsVisitorBodies(fromX, fromZ, toX, toZ, radius, visitors)
         : null
-    return world.bays
-        ? moveInAlbumWing(world, position, delta, radius, canStep)
-        : moveMuseumPosition(world, position, delta, radius, passableRoomIds, canStep)
+    const move = (from, step) => world.bays
+        ? moveInAlbumWing(world, from, step, radius, canStep)
+        : moveMuseumPosition(world, from, step, radius, passableRoomIds, canStep)
+    const next = move(position, delta)
+    const length = Math.hypot(delta.x, delta.z)
+    if (length < 1e-5) return next
+    const forwardX = delta.x / length
+    const forwardZ = delta.z / length
+    const progress = (next.x - position.x) * forwardX + (next.z - position.z) * forwardZ
+    if (progress >= length * MUSEUM_DOORWAY_FUNNEL.blocked) return next
+    const walkable = (x, z) => isMuseumVisitorPositionWalkable(world, x, z, radius)
+    // Held by something the floor plan does not hold (a closed curtain,
+    // another visitor): do not slide along it.
+    if (walkable(position.x + forwardX * length, position.z + forwardZ * length)) return next
+    const { reach, probe, slip } = MUSEUM_DOORWAY_FUNNEL
+    let best = null
+    for (const side of [1, -1]) {
+        const sideX = -forwardZ * side
+        const sideZ = forwardX * side
+        for (let offset = probe; offset <= reach + 1e-9; offset += probe) {
+            const x = position.x + sideX * offset
+            const z = position.z + sideZ * offset
+            // The way across must be clear; stop looking on this side at a wall.
+            if (!walkable(x, z)) break
+            if (walkable(x + forwardX * length, z + forwardZ * length)) {
+                if (!best || offset < best.offset) best = { offset, sideX, sideZ }
+                break
+            }
+        }
+    }
+    if (!best) return next
+    const slide = Math.min(length * slip, best.offset)
+    const slid = move(position, { x: best.sideX * slide, z: best.sideZ * slide })
+    return Math.hypot(slid.x - position.x, slid.z - position.z) > 1e-6 ? slid : next
 }
 
 // Each page renders the other a few hundred ms late, so two players who walk
@@ -110,6 +176,7 @@ export function rollMuseumWheelchair(world, position, delta, passableRoomIds = n
 }
 
 export function museumVisitorSpace(world) {
+    if (world.kind === 'photo') return `photo:${world.album.albumId}:${world.print.index}:${world.theme}`
     if (world.bays) return `album:${world.album.albumId}:${world.count}`
 
     // A reordered catalog can put the same coordinates inside a different room.
@@ -172,6 +239,7 @@ const lerp = (from, to, fraction) => from + (to - from) * fraction
 // late samples arrive (local receive time minus room stamp), so the constant
 // difference between the two clocks cancels out and only jitter matters.
 export const MUSEUM_VISITOR_INTERPOLATION = Object.freeze({
+    wallSlack: 0.01,
     historyMs: 2000,
     maxSamples: 40,
     latenessWindow: 40,
@@ -368,11 +436,11 @@ export function advanceMuseumVisitorDisplay(display, pose, world, space, delta, 
     }
     const radius = pose?.wheelchair ? MUSEUM_WHEELCHAIR.radius : MUSEUM_VISITOR_RADIUS
     const collisionWorld = pose?.wheelchair ? wheelchairCollisionWorld(world) : world
-    if (!pose || pose.space !== space || !isMuseumVisitorPositionWalkable(collisionWorld, pose.x, pose.z, radius)) {
-        // A buffered straight line can briefly cut a corner the rider drove
-        // around. Hold the last clear chair pose until the path opens again.
-        if (pose?.space === space && pose.wheelchair && display.space === space
-            && display.wheelchair?.id === pose.wheelchair.id) return
+    // Poses travel rounded to the millimetre, so one sent from right against
+    // a wall can land a hair outside it here: allow that much.
+    const walkable = pose?.space === space
+        && isMuseumVisitorPositionWalkable(collisionWorld, pose.x, pose.z, radius - MUSEUM_VISITOR_INTERPOLATION.wallSlack)
+    if (pose?.space !== space || (!walkable && display.space !== space)) {
         display.space = null
         display.visible = false
         return
@@ -383,8 +451,15 @@ export function advanceMuseumVisitorDisplay(display, pose, world, space, delta, 
     const distance = Math.hypot(dx, dz)
     // Standing up from a bench is a pose change, not a walk: start from it.
     const stoodUp = Boolean(display.seat)
+    const restart = stoodUp || display.space !== space || display.wheelchair?.id !== pose.wheelchair?.id
+        || (!pose.wheelchair && distance > 2)
+    // A buffered straight line can briefly cut a corner the visitor went
+    // around, or end a little inside a prop. Someone already shown stays
+    // shown: hold a restart until the pose is clear, and otherwise keep
+    // following, sliding along whatever is in the way.
+    if (!walkable && restart) return
     display.seat = null
-    if (stoodUp || display.space !== space || display.wheelchair?.id !== pose.wheelchair?.id || (!pose.wheelchair && distance > 2)) {
+    if (restart) {
         // A join, seat change or portal arrival starts from the new pose,
         // but never inside the viewer: someone who arrives on top of them
         // starts at arm's length on their side while the two ease apart.

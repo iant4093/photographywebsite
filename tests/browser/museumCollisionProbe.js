@@ -4,7 +4,7 @@
 import * as THREE from 'three'
 import { isMuseumVisitorPositionWalkable, isMuseumWheelchairPositionWalkable, museumEmoteFits, MUSEUM_VISITOR_RADIUS } from '../../src/utils/museumVisitorMotion.js'
 import { museumWheelchairCollisionLayout, MUSEUM_WHEELCHAIR } from '../../src/utils/museumWheelchairs.js'
-import { MUSEUM_EMOTES } from '../../src/utils/museumEmotes.js'
+import { MUSEUM_EMOTES, museumEmoteReach } from '../../src/utils/museumEmotes.js'
 import { MUSEUM_DIMENSIONS } from '../../src/utils/museumLayout.js'
 import { MUSEUM_CROUCH } from '../../src/utils/museumMovement.js'
 
@@ -235,6 +235,78 @@ export function profilePenetration(index, x, z, bands, { lift = 0, ignore = null
     return worst
 }
 
+// First point along the 2D segment (x, z) -> (x + dx, z + dz) inside a
+// convex XZ polygon, as a share of the segment, or Infinity (Cyrus-Beck).
+function segmentEntry(points, x, z, dx, dz) {
+    let area = 0
+    for (let i = 0; i < points.length; i += 1) {
+        const [ax, , az] = points[i]
+        const [bx, , bz] = points[(i + 1) % points.length]
+        area += ax * bz - bx * az
+    }
+    if (points.length < 3 || Math.abs(area) < 1e-8) return Infinity
+    let enter = 0
+    let leave = 1
+    for (let i = 0; i < points.length; i += 1) {
+        const [ax, , az] = points[i]
+        const [bx, , bz] = points[(i + 1) % points.length]
+        // Inward normal of edge a->b for this winding.
+        const nx = -(bz - az) * Math.sign(area)
+        const nz = (bx - ax) * Math.sign(area)
+        const along = nx * dx + nz * dz
+        const offset = nx * (x - ax) + nz * (z - az)
+        if (Math.abs(along) < 1e-12) {
+            if (offset < 0) return Infinity
+            continue
+        }
+        const t = -offset / along
+        if (along > 0) enter = Math.max(enter, t)
+        else leave = Math.min(leave, t)
+        if (enter > leave) return Infinity
+    }
+    return enter
+}
+
+// Deepest intrusion of geometry into an emote's directional reach: `sectors`
+// holds the reach (m) in equal wedges around the body (wedge 0 ahead, turning
+// left) for a body facing `yaw`. Three rays per wedge, from the floor cut up to
+// `top`. Positive depth means the move would put a hand or foot through it.
+export function sectorPenetration(index, x, z, sectors, yaw, { top = 2.6, floor = FLOOR_CUT, ignore = null } = {}) {
+    const reach = Math.max(...sectors)
+    const wedge = 2 * Math.PI / sectors.length
+    let worst = { depth: -Infinity, owner: null, y: null, at: null }
+    const polygons = []
+    for (const t of candidates(index, x, z, reach)) {
+        const b = t * 6
+        if (index.bounds[b + 3] < floor || index.bounds[b + 2] > top) continue
+        if (ignore && ignore.test(index.owners[index.owner[t]])) continue
+        const dx = Math.max(index.bounds[b] - x, 0, x - index.bounds[b + 1])
+        const dz = Math.max(index.bounds[b + 4] - z, 0, z - index.bounds[b + 5])
+        if (Math.hypot(dx, dz) > reach) continue
+        const o = t * 9
+        const clipped = clipSlab([[index.data[o], index.data[o + 1], index.data[o + 2]],
+            [index.data[o + 3], index.data[o + 4], index.data[o + 5]], [index.data[o + 6], index.data[o + 7], index.data[o + 8]]], floor, top)
+        if (clipped.length) polygons.push([t, clipped])
+    }
+    sectors.forEach((length, index_) => {
+        for (const offset of [-1 / 3, 0, 1 / 3]) {
+            const angle = yaw + (index_ + offset) * wedge
+            const dx = -Math.sin(angle) * length
+            const dz = -Math.cos(angle) * length
+            for (const [t, polygon] of polygons) {
+                const entry = segmentEntry(polygon, x, z, dx, dz)
+                if (!Number.isFinite(entry)) continue
+                const depth = length * (1 - entry)
+                if (depth > worst.depth) {
+                    worst = { depth, owner: index.owners[index.owner[t]], y: null,
+                        at: [x + dx * entry, z + dz * entry].map(v => Math.round(v * 1000) / 1000) }
+                }
+            }
+        }
+    })
+    return worst
+}
+
 const ab = new THREE.Vector3()
 const ac = new THREE.Vector3()
 const ap = new THREE.Vector3()
@@ -324,9 +396,18 @@ export function worldBounds(world) {
 // from (x, z) in bands of `step` metres from the floor. With `axis` (a yaw),
 // only the reach across that heading (left-right) is measured. Vertices
 // below FLOOR_CUT are skipped, as the scene's floor-level triangles are.
+// `sectors` holds the horizontal reach in SECTORS equal wedges around the
+// object's own facing (wedge 0 straight ahead, then turning left), which is
+// the directional footprint museumEmoteFits checks.
+export const SECTORS = 16
+const facing = new THREE.Quaternion()
+const local = new THREE.Vector3()
+
 export function measureSkinnedProfile(object, x, z, { floorY = 0, step = BAND, bands = BANDS, axis = null, include = /(^|<)(body|wheelchair(-\d+)?)(<|$)/ } = {}) {
     object.updateWorldMatrix(true, true)
     const radii = new Array(bands).fill(0)
+    const sectors = new Array(SECTORS).fill(0)
+    object.getWorldQuaternion(facing).invert()
     let top = -Infinity
     object.traverse((mesh) => {
         if (!mesh.isMesh || !visible(mesh) || !include.test(ancestry(mesh, 64))) return
@@ -340,9 +421,12 @@ export function measureSkinnedProfile(object, x, z, { floorY = 0, step = BAND, b
             const reach = axis === null ? Math.hypot(point.x - x, point.z - z)
                 : Math.abs((point.x - x) * Math.cos(axis) - (point.z - z) * Math.sin(axis))
             if (band >= 0 && band < bands) radii[band] = Math.max(radii[band], reach)
+            local.set(point.x - x, 0, point.z - z).applyQuaternion(facing)
+            const wedge = Math.round(Math.atan2(-local.x, -local.z) / (2 * Math.PI / SECTORS) + SECTORS) % SECTORS
+            sectors[wedge] = Math.max(sectors[wedge], Math.hypot(local.x, local.z))
         }
     })
-    return { radii, top }
+    return { radii, top, sectors }
 }
 
 export function profileBands(radii, step = BAND, floor = FLOOR_CUT) {
@@ -358,7 +442,7 @@ export function collision(api) {
 export const walkers = {
     visitor: (layout, radius = MUSEUM_VISITOR_RADIUS) => (x, z) => isMuseumVisitorPositionWalkable(layout, x, z, radius),
     wheelchair: layout => (x, z) => isMuseumWheelchairPositionWalkable(layout, x, z),
-    emote: (layout, emote) => (x, z) => museumEmoteFits(layout, { x, z }, emote, []),
+    emote: (layout, emote, yaw = 0) => (x, z) => museumEmoteFits(layout, { x, z }, emote, false, yaw),
 }
 
 function keep(list, entry, limit = 12) {
@@ -417,16 +501,20 @@ export function sweepRegion(index, api, region, profiles, { step = 0.05, interio
             add('camera-chair', x, z, { depth: camera.near - surface.distance, owner: surface.owner, y: MUSEUM_WHEELCHAIR.eyeHeight, at: surface.at })
         }
         for (const emote of MUSEUM_EMOTES.filter(emote => emote.seated && profiles[`seated-${emote.id}`])) {
-            const fits = gated((x, z) => museumEmoteFits(riding, { x, z }, emote, [], true), Math.max(MUSEUM_WHEELCHAIR.radius, emote.radius))
+            const fits = gated((x, z) => museumEmoteFits(riding, { x, z }, emote, true), MUSEUM_WHEELCHAIR.radius)
             for (const [x, z] of [...pressedPositions(fits, region, step * 2), ...interiorPositions(fits, region, interiorStep * 2)]) {
                 add(`emote-seated-${emote.id}`, x, z, profilePenetration(index, x, z, profiles[`seated-${emote.id}`], { ignore: ownChair }))
             }
         }
     }
-    for (const emote of MUSEUM_EMOTES.filter(emote => profiles[emote.id])) {
-        const fits = gated(walkers.emote(walking, emote), emote.radius)
-        for (const [x, z] of [...pressedPositions(fits, region, step * 2), ...interiorPositions(fits, region, interiorStep * 2)]) {
-            add(`emote-${emote.id}`, x, z, profilePenetration(index, x, z, profiles[emote.id]))
+    // Each emote facing four ways: wherever museumEmoteFits lets it start,
+    // its measured directional reach must clear the geometry.
+    for (const emote of MUSEUM_EMOTES.filter(emote => profiles.sectors?.[emote.id])) {
+        for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+            const fits = gated(walkers.emote(walking, emote, yaw), museumEmoteReach(emote))
+            for (const [x, z] of [...pressedPositions(fits, region, step * 2), ...interiorPositions(fits, region, interiorStep * 2)]) {
+                add(`emote-${emote.id}`, x, z, sectorPenetration(index, x, z, profiles.sectors[emote.id], yaw), { yaw })
+            }
         }
     }
     return results

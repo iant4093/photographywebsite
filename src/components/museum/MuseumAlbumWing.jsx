@@ -8,6 +8,8 @@ import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFra
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
 import { InstancedPlants, InstancedRoomBenches } from './MuseumDressing'
 import MuseumChandeliers from './MuseumChandeliers'
+import { MuseumDecalSet } from './MuseumDecals'
+import { museumAlbumWingDecals } from '../../utils/museumDecals'
 import { ArchitectureBatch } from './MuseumAtmosphere'
 import { MuseumAlbumWingMoldings } from './MuseumMoldings'
 
@@ -93,24 +95,26 @@ function usePrintPlaceholder(image, drawPlaceholder, ready) {
     return texture
 }
 
-function PrintSurface({ texture, width, height, portal }) {
+// `ripple`: the print (or return portal) whose jump ripples this surface.
+function PrintSurface({ texture, width, height, ripple }) {
     const prepare = useCallback(shader => {
-        if (portal) applyPaintingRipple(shader, portal, width / height)
-    }, [portal, width, height])
+        if (ripple) applyPaintingRipple(shader, ripple, width / height)
+    }, [ripple, width, height])
     return <mesh position={[0, 0, 0.052]}>
         <planeGeometry args={[width, height]} />
         <meshBasicMaterial map={texture} toneMapped={false} onBeforeCompile={prepare}
-            customProgramCacheKey={() => portal ? 'museum-print-ripple' : 'album-photo'} />
+            customProgramCacheKey={() => ripple ? 'museum-print-ripple' : 'album-photo'} />
     </mesh>
 }
 
-function InspectedPrint({ image, inspectionWidth, loadImage, uploadTexture, requestFrames, base, width, height }) {
+function InspectedPrint({ image, inspectionWidth, loadImage, uploadTexture, requestFrames, base, width, height, ripple }) {
     const detail = usePrintTexture(image, inspectionWidth, true, loadImage, uploadTexture, requestFrames)
-    return <PrintSurface texture={detail?.texture || base.texture} width={width} height={height} />
+    return <PrintSurface texture={detail?.texture || base.texture} width={width} height={height} ripple={ripple} />
 }
 
+// `ripple`: the print object itself (or the return portal), so stepping into it ripples the picture.
 function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, requestFrames, Label, inspectionWidth, portal,
-    drawPlaceholder, arrivalPrint = false }) {
+    drawPlaceholder, arrivalPrint = false, ripple = portal }) {
     const base = usePrintTexture(image, 960, false, loadImage, uploadTexture, requestFrames, arrivalPrint)
     const placeholder = usePrintPlaceholder(image, drawPlaceholder, Boolean(base?.texture))
     const aspect = portal ? RETURN_PRINT_ASPECT : (image?.width / image?.height) || base?.aspect || 1.5
@@ -123,8 +127,8 @@ function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, req
         <mesh geometry={geometry}><meshStandardMaterial vertexColors roughness={0.5} metalness={0.35} /></mesh>
         {inspectionWidth && base?.texture
             ? <InspectedPrint image={image} inspectionWidth={inspectionWidth} base={base}
-                loadImage={loadImage} uploadTexture={uploadTexture} requestFrames={requestFrames} width={width} height={height} />
-            : <PrintSurface texture={base?.texture || placeholder} width={width} height={height} portal={portal} />}
+                loadImage={loadImage} uploadTexture={uploadTexture} requestFrames={requestFrames} width={width} height={height} ripple={ripple} />
+            : <PrintSurface texture={base?.texture || placeholder} width={width} height={height} ripple={ripple} />}
         {plaque && <Label title={plaque}
             position={[0, -height / 2 - 0.45, 0.042]} size={portal ? [1.75, 0.36] : [1.64, 0.29]} photoPlaque={!portal} />}
     </group>
@@ -227,7 +231,7 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
         {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} />
             : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} />}
         {last && <EndWall width={w} height={h} z={bay.back} rotationY={0} Wallpaper={Wallpaper} materials={materials} />}
-        {hang && bay.prints.map(print => <FramedPrint key={print.index} {...print} {...printProps} arrivalPrint={index === 1}
+        {hang && bay.prints.map(print => <FramedPrint key={print.index} {...print} {...printProps} ripple={print} arrivalPrint={index === 1}
             inspectionWidth={focus === print.index ? inspectionWidth : 0} />)}
     </group>
 })
@@ -292,12 +296,13 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
     const plants = useMemo(() => rooms.flatMap(room => room.plants), [rooms])
     const builtRooms = useMemo(() => rooms.filter((_, i) => first + i < built), [rooms, first, built])
     const fixtures = useMemo(() => rooms.map(room => [0, (room.front + room.back) / 2]), [rooms])
+    const decals = useMemo(() => museumAlbumWingDecals(wing, builtRooms), [wing, builtRooms])
     return <group>
-        <hemisphereLight args={['#c6b198', '#564438', 0.44]} />
         <MuseumChandeliers positions={fixtures} ceilingY={wing.height} materials={props.materials} />
         <InstancedRoomBenches rooms={rooms} materials={props.materials} />
         <InstancedPlants plants={plants} materials={props.materials} />
         <MuseumAlbumWingMoldings wing={wing} bays={builtRooms} />
+        <MuseumDecalSet {...decals} />
         {rooms.map((bay, i) => first + i < built && <Salon key={first + i} index={first + i}
             bay={bay} wing={wing} focus={first + i === activeBay ? focus : null} inspectionWidth={inspectionWidth}
             hang={Math.abs(first + i - activeBay) <= 2} {...props} />)}

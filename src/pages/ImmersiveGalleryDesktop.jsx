@@ -6,6 +6,10 @@ import { decode as decodeBlurhash } from 'blurhash'
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import * as THREE from 'three'
+import { imageHeaderSize } from '../utils/imageHeaderSize'
+import { buildMuseumPhotoRoom, isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
+import { preloadMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
+import MuseumPhotoRoom from '../components/museum/photoRooms/MuseumPhotoRoom'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createMuseumRugAtlas } from '../utils/museumRugs'
@@ -66,6 +70,8 @@ import {
 import { ArchitectureBatch, MuseumRoomArchitecture, MuseumCofferedCeiling, MuseumAtmosphere } from '../components/museum/MuseumAtmosphere'
 import { MuseumHallMoldings } from '../components/museum/MuseumMoldings'
 import MuseumChandeliers from '../components/museum/MuseumChandeliers'
+import { MuseumDecalSet } from '../components/museum/MuseumDecals'
+import { museumGalleryDecals } from '../utils/museumDecals'
 import MuseumAlbumWing from '../components/museum/MuseumAlbumWing'
 import { applyPaintingRipple } from '../utils/museumPaintingRipple'
 import { firstMuseumPainting } from '../utils/museumVisitorPassage'
@@ -124,7 +130,7 @@ import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
 import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '../utils/museumBenches'
 import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from '../utils/museumThirdPerson'
-import { isMuseumVisitorPositionWalkable, isMuseumWheelchairPositionWalkable, moveMuseumVisitor, museumEmoteFits, museumMovementWorld, museumVisitorSeparation, rollMuseumWheelchair, MUSEUM_VISITOR_RADIUS } from '../utils/museumVisitorMotion'
+import { isMuseumVisitorPositionWalkable, isMuseumWheelchairPositionWalkable, moveMuseumVisitor, museumEmoteFits, museumMovementWorld, museumVisitorSeparation, museumVisitorSpace, rollMuseumWheelchair, MUSEUM_VISITOR_RADIUS } from '../utils/museumVisitorMotion'
 import {
     createMuseumWheelchairs,
     focusedMuseumWheelchair,
@@ -1292,8 +1298,8 @@ function FloorMaterial({
             metalness={0}
             roughness={0.96}
             aoMapIntensity={0.5}
-            clearcoat={0.12}
-            clearcoatRoughness={0.48}
+            clearcoat={0.3}
+            clearcoatRoughness={0.3}
             vertexColors={vertexColors}
             onBeforeCompile={parquet.onBeforeCompile}
             customProgramCacheKey={parquet.key}
@@ -2066,6 +2072,26 @@ async function loadDecodedImage(url, highPriority = false, targetWidth = 0, sign
         if (!response.ok) throw new Error(`Museum cover request failed (${response.status})`)
         const blob = await Promise.race([response.blob(), interrupted])
         if (signal?.aborted) throw signal.reason || museumAbortError()
+        // With the size known from the file header, decode, crop and resize in
+        // one call: the browser does all of it off the main thread. Resizing an
+        // already decoded bitmap (below) runs on the main thread instead.
+        const headerSize = targetWidth > 0
+            ? imageHeaderSize(await Promise.race([blob.slice(0, 65536).arrayBuffer(), interrupted])) : null
+        if (headerSize) {
+            const crop = museumCoverCropRect(headerSize.width, headerSize.height)
+            const resizeWidth = Math.max(1, Math.round(Math.min(targetWidth, crop.width)))
+            const request = createImageBitmap(blob, Math.round(crop.x), Math.round(crop.y), Math.round(crop.width), Math.round(crop.height), {
+                imageOrientation: 'flipY',
+                premultiplyAlpha: 'none',
+                resizeWidth,
+                resizeHeight: Math.max(1, Math.round(resizeWidth / COVER_FRAME_ASPECT)),
+                resizeQuality: 'high',
+            })
+            request.then((bitmap) => {
+                if (timedOut || signal?.aborted) bitmap.close?.()
+            }, () => {})
+            return await Promise.race([request, interrupted])
+        }
         const decodeRequest = createImageBitmap(blob, {
             // WebGL ignores Texture.flipY for ImageBitmap sources, so perform
             // the upload-space flip during off-thread decoding instead.
@@ -3167,10 +3193,12 @@ function FarDoorWall({ side, centerZ, materials, sconcePlacements = EMPTY_FIXTUR
     )
 }
 
-function DistanceManagedDoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIXTURES }) {
+// Memoized: its props never change after the hall is built, and crossing a
+// portal re-renders the hall (streamArtwork flips) in the middle of the jump.
+const DistanceManagedDoorWall = memo(function DistanceManagedDoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIXTURES }) {
     if (!room) return <FarDoorWall side={side} centerZ={centerZ} materials={materials} sconcePlacements={sconcePlacements} />
     return <DoorWall side={side} centerZ={centerZ} room={room} materials={materials} sconcePlacements={sconcePlacements} />
-}
+})
 
 function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, onClosedChange }) {
     const leftPanel = useRef(null)
@@ -3213,7 +3241,8 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
         progress.current = THREE.MathUtils.damp(
             progress.current,
             target,
-            open ? 4.8 : 7.5,
+            // Brisk enough that a boosting wheelchair meets an open doorway.
+            open ? 9 : 7.5,
             Math.min(frameDelta, 0.05),
         )
         if (Math.abs(progress.current - target) < 0.001) progress.current = target
@@ -3849,6 +3878,8 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
         .filter(z => z > layout.hallBackZ), [bays, layout.hallBackZ])
     const chandelierPositions = useMemo(() => ceilingLights.map(z => [0, z]), [ceilingLights])
     const hallSconcePlacements = useMemo(() => museumHallSconcePlacements(layout), [layout])
+    const decals = useMemo(() => museumGalleryDecals(layout, { ceilingLights, sconces: hallSconcePlacements }),
+        [layout, ceilingLights, hallSconcePlacements])
     const hallFloorFixtures = useMemo(
         () => ceilingLights.map(z => z - hallCenterZ),
         [ceilingLights, hallCenterZ],
@@ -4013,6 +4044,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                 WoodMaterial={WoodMaterial}
                 reflectionsEnabled={reflectionsEnabled}
             />
+            <MuseumDecalSet {...decals} />
         </group>
     )
 })
@@ -4021,7 +4053,7 @@ function focusedPainting(layout, wing, camera, direction, reach = 2.9) {
     camera.getWorldDirection(direction)
     let best = null
     let bestScore = Number.POSITIVE_INFINITY
-    const groups = wing ? [wing.portals] : layout.rooms
+    const groups = wing ? [wing.portals, museumEnterablePrints(wing)] : layout.rooms
         .filter(room => Math.abs(room.centerZ - camera.position.z) <= room.width / 2 + reach
             && Math.abs(room.centerX - camera.position.x) <= room.depth / 2 + reach)
         .map(room => room.paintings)
@@ -4055,6 +4087,14 @@ function focusedPainting(layout, wing, camera, direction, reach = 2.9) {
         }
     }
     return best
+}
+
+// What pressing E (or tapping) on the focused painting, print or portal does.
+function museumPortalPrompt(focused, wing) {
+    if (focused.isPhotoExit) return <>Back to <strong>{wing?.album?.title ?? 'the album'}</strong></>
+    if (focused.isExit) return 'Return to gallery'
+    if (focused.isPrint) return <>Step into <strong>this photo</strong></>
+    return <>Jump into <strong>{focused.album.title}</strong></>
 }
 
 const MUSEUM_CAMERA_VIEW_KEY = 'museum-camera-view'
@@ -4322,6 +4362,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
     const approachProbe = useRef({ time: -Infinity, painting: null })
     const lastSavedAt = useRef(0)
     const lastProbeAt = useRef(0)
+    const lastProbePosition = useRef(null)
     const gaitPhase = useRef(0)
     const lastFootstep = useRef(-1)
     const footstepAudio = useRef(null)
@@ -4721,7 +4762,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
                 onEmoteStatus?.('Land before starting an emote.')
             } else if (riding && !emoteRequest.seated) {
                 onEmoteStatus?.('Get out of the wheelchair for this emote.')
-            } else if (!museumEmoteFits(collisionLayout(), camera.position, emoteRequest, visitors, riding)) {
+            } else if (!museumEmoteFits(collisionLayout(), camera.position, emoteRequest, riding, lookYaw.current)) {
                 onEmoteStatus?.('Move into an open spot to play this emote.')
             } else {
                 touchInput.current.emote = { id: emoteRequest.id, startedAt: Date.now(), yaw: lookYaw.current }
@@ -4734,8 +4775,11 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             }
         }
         let emote = museumEmoteAt(touchInput.current.emote)?.emote
+        // A standing emote keeps checking its footprint (a wheelchair can be
+        // parked into it). The Griddy travels like walking and only needed
+        // room to start, so it never sticks to or stops at a wall.
         if (!emote || !jump.grounded || (moveRequested && (!emote.speed || boosting))
-            || !museumEmoteFits(collisionLayout(), camera.position, emote, visitors, riding)) {
+            || (!emote.speed && !museumEmoteFits(collisionLayout(), camera.position, emote, riding, touchInput.current.emote.yaw))) {
             touchInput.current.emote = null
             emote = null
         }
@@ -4780,7 +4824,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             const movementDelta = { x: frameMovementX, z: frameMovementZ }
             const next = drive
                 ? rollMuseumWheelchair(collision, position, movementDelta, passableRoomIds.current, visitors)
-                : moveMuseumVisitor(collision, position, movementDelta, emote?.radius ?? MUSEUM_VISITOR_RADIUS, passableRoomIds.current, visitors)
+                : moveMuseumVisitor(collision, position, movementDelta, MUSEUM_VISITOR_RADIUS, passableRoomIds.current, visitors)
             if (Math.abs(next.x - camera.position.x - frameMovementX) > 0.001) velocity.x *= 0.24
             if (Math.abs(next.z - camera.position.z - frameMovementZ) > 0.001) velocity.z *= 0.24
             camera.position.x = next.x
@@ -4793,7 +4837,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         if (push.x || push.z) {
             const free = museumMovementWorld(collisionLayout(), world, camera.position, Boolean(drive))
             const next = drive ? rollMuseumWheelchair(free, camera.position, push, passableRoomIds.current, visitors)
-                : moveMuseumVisitor(free, camera.position, push, emote?.radius ?? MUSEUM_VISITOR_RADIUS, passableRoomIds.current, visitors)
+                : moveMuseumVisitor(free, camera.position, push, MUSEUM_VISITOR_RADIUS, passableRoomIds.current, visitors)
             camera.position.x = next.x
             camera.position.z = next.z
         }
@@ -4923,10 +4967,19 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         }
 
         if (state.clock.elapsedTime - lastProbeAt.current > 0.05) {
+            const probeElapsed = state.clock.elapsedTime - lastProbeAt.current
             lastProbeAt.current = state.clock.elapsedTime
             if (!wing) {
                 const position = { x: camera.position.x, z: camera.position.z }
-                const room = nearestMuseumRoom(layout, position)
+                // Faster than a sprint (a boosting wheelchair), wake the room
+                // ahead early so its curtain is open by the time you reach it.
+                const last = lastProbePosition.current
+                lastProbePosition.current = position
+                const speedX = last ? (position.x - last.x) / probeElapsed : 0
+                const speedZ = last ? (position.z - last.z) / probeElapsed : 0
+                const fast = Math.hypot(speedX, speedZ) > 5.6 && probeElapsed < 0.5
+                const room = nearestMuseumRoom(layout, fast ? { x: position.x + speedX * 0.6, z: position.z + speedZ * 0.6 } : position)
+                    ?? nearestMuseumRoom(layout, position)
                 if (room !== lastRoom.current) {
                     lastRoom.current = room
                     onActiveRoom(room)
@@ -5514,14 +5567,34 @@ function RendererHealth({ input, onPause, onStatus }) {
     return null
 }
 
-function MuseumBaseLights({ touchMode }) {
+// An album wing adds its own warm sky fill. Folding it into this one sky
+// light (hemisphere light is linear in colour x intensity) keeps the wing's
+// light count equal to the gallery's, so its shaders are the gallery's own.
+const WING_SKY_FILL = { sky: '#c6b198', ground: '#564438', intensity: 0.44 }
+function combinedSky(touchMode, wing) {
+    const intensity = touchMode ? 0.4 : 0.37
+    if (!wing) return ['#cbc2b4', '#241713', intensity]
+    const total = intensity + WING_SKY_FILL.intensity
+    const mix = (base, extra) => new THREE.Color(base).multiplyScalar(intensity)
+        .add(new THREE.Color(extra).multiplyScalar(WING_SKY_FILL.intensity)).multiplyScalar(1 / total)
+    return [mix('#cbc2b4', WING_SKY_FILL.sky), mix('#241713', WING_SKY_FILL.ground), total]
+}
+
+// The gallery always carries its room's ceiling spotlights (one, or two with
+// quality lighting). The wing carries the same number, dark, for the same reason.
+function MuseumSpotlightSlots({ count }) {
+    return Array.from({ length: count }, (_, slot) => <spotLight key={slot} intensity={0} castShadow={false} />)
+}
+
+function MuseumBaseLights({ touchMode, wing = false }) {
+    const sky = useMemo(() => combinedSky(touchMode, wing), [touchMode, wing])
     return (
         <>
             <ambientLight intensity={touchMode ? 0.20 : 0.18} color="#efd4ac" />
             {/* The former cool back-fill directional is folded into a slightly
                 cooler, stronger sky term: one fewer punctual light for every
                 lit fragment, which matters most on phone GPUs. */}
-            <hemisphereLight args={['#cbc2b4', '#241713', touchMode ? 0.4 : 0.37]} />
+            <hemisphereLight args={sky} />
             <directionalLight
                 position={[-6, 10, 12]}
                 intensity={touchMode ? 0.32 : 0.30}
@@ -5533,7 +5606,12 @@ function MuseumBaseLights({ touchMode }) {
 }
 
 const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, trip, portalBusy, veil, startAtPainting, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
-    const albumWing = wing || trip?.destination || preparedWing
+    // Two world slots beside the gallery: the album wing, and a photo room
+    // stepped into from one of its prints. Inside a photo room its album stays
+    // mounted (hidden), so walking back out is instant and lands at the print.
+    const albumCandidate = wing || trip?.destination || preparedWing
+    const albumWing = isMuseumPhotoRoom(albumCandidate) ? albumCandidate.returnTo : albumCandidate
+    const photoWorld = isMuseumPhotoRoom(wing) ? wing : isMuseumPhotoRoom(trip?.destination) ? trip.destination : null
     const albumScene = useRef(null)
     const warmView = useRef(null)
     const chairs = useMemo(() => createMuseumWheelchairs(layout), [layout])
@@ -5554,12 +5632,16 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         }
     }, [])
     // Chair positions and occupancy belong to a visit, separate from the cached scenery.
-    const visitingAlbum = wing || trip?.destination
+    const visitingAlbum = wing || trip?.destination || trip?.returnTo
     const stagedChairs = useMemo(() => albumWing ? createMuseumWheelchairs(albumWing) : [], [albumWing])
+    // Photo rooms have no wheelchairs.
     const { chairs: albumChairs, ride: wingRide } = useMemo(() => ({
-        chairs: visitingAlbum ? createMuseumWheelchairs(visitingAlbum) : [], ride: { current: null },
+        chairs: visitingAlbum && !isMuseumPhotoRoom(visitingAlbum) ? createMuseumWheelchairs(visitingAlbum) : [], ride: { current: null },
     }), [visitingAlbum])
+    const photoTheme = photoWorld ? museumPhotoTheme(photoWorld.theme) : null
+    const fog = isMuseumPhotoRoom(wing) ? photoTheme.fog : wing ? { color: '#151310', near: 1e5, far: 2e5 } : { color: '#151310', near: 30, far: 120 }
     const materials = useMuseumMaterials()
+    const spotlightSlots = !touchMode && !isFirefoxBrowser() ? 2 : 1
     const { gl, scene, camera } = useThree()
     useEffect(() => {
         const room = albumScene.current
@@ -5570,13 +5652,23 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         arrivalCamera.rotation.set(0, 0, 0)
         room.environment = scene.environment
         room.environmentIntensity = scene.environmentIntensity
+        // The wing is compiled and drawn as its own scene: give it the
+        // gallery's fog (pushed far away while inside), or every material gets
+        // a second, fogless shader that compiles on the way in.
+        room.fog = scene.fog
         // Prepare the exact shader variants the room uses when it becomes
         // visible. The gallery lighting includes an environment reflection map.
-        void gl.compileAsync(room, arrivalCamera).then(() => {
-            if (!cancelled) warmView.current = arrivalCamera
-        })
+        // A task after the wing mounts, so mounting and compiling are two
+        // shorter tasks instead of one long frame.
+        const timer = window.setTimeout(() => {
+            if (cancelled) return
+            void gl.compileAsync(room, arrivalCamera).then(() => {
+                if (!cancelled) warmView.current = arrivalCamera
+            })
+        }, 0)
         return () => {
             cancelled = true
+            window.clearTimeout(timer)
             warmView.current = null
         }
     }, [albumWing, camera, gl, scene])
@@ -5666,7 +5758,9 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 onDprChange={onResolutionChange}
             />}
             <color attach="background" args={[INK]} />
-            {!wing && <fog attach="fog" args={['#151310', 30, 120]} />}
+            {/* Always attached (pushed out of sight inside a wing): adding or
+                removing fog changes every shader in the scene. */}
+            <fog attach="fog" args={['#151310', 30, 120]} color={fog.color} near={fog.near} far={fog.far} />
             <group updateMatrixWorld={updateVisibleGroupMatrices} visible={!wing}>
                 <MuseumBaseLights touchMode={touchMode} />
                 <MainHall
@@ -5688,15 +5782,22 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 <MuseumWheelchairs chairs={chairs} ride={ride} world={layout}
                     visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
             </group>
-            {albumWing && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={Boolean(wing)}>
+            {albumWing && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === albumWing}>
                 <scene ref={albumScene}>
-                    <MuseumBaseLights touchMode={touchMode} />
-                    <MuseumWheelchairs chairs={visitingAlbum ? albumChairs : stagedChairs} ride={wingRide} world={visitingAlbum}
+                    <MuseumBaseLights touchMode={touchMode} wing />
+                    <MuseumSpotlightSlots count={spotlightSlots} />
+                    <MuseumWheelchairs chairs={visitingAlbum === albumWing ? albumChairs : stagedChairs} ride={wingRide} world={albumWing}
                         visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
-                    <MuseumAlbumWing key={albumWing.album.albumId} wing={albumWing} visible={Boolean(wing)} preparingArrival={Boolean(trip?.destination && !wing)}
+                    <MuseumAlbumWing key={albumWing.album.albumId} wing={albumWing} visible={wing === albumWing}
+                        preparingArrival={trip?.destination === albumWing && wing !== albumWing}
                         drawPlaceholder={drawMuseumArtworkPlaceholder} materials={materials} Floor={FloorMaterial} Label={LabelPlane}
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} />
                 </scene>
+            </group>}
+            {photoWorld && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === photoWorld}>
+                <MuseumPhotoRoom key={museumVisitorSpace(photoWorld)} world={photoWorld} visible={wing === photoWorld}
+                    spotlightSlots={spotlightSlots} touchMode={touchMode} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint}
+                    requestFrames={requestMuseumFrames} drawPlaceholder={drawMuseumArtworkPlaceholder} />
             </group>}
             <RendererHealth input={touchInput} onPause={onPause} onStatus={onRendererStatus} />
             <CameraPreferenceSync preferences={preferences} touchMode={touchMode} />
@@ -5862,6 +5963,8 @@ export default function ImmersiveGalleryDesktop() {
     const startAtPainting = avatarPreviewMode ? 'avatar-view'
         : portalDemo || startMode === 'portal-view' ? 'portal-view' : startMode === 'painting'
     const fixturePreference = previewParams?.get('museum-fixture')
+    // Development: every print opens this photo-room theme.
+    const developmentPhotoTheme = import.meta.env.DEV ? previewParams?.get('museum-photo-theme') ?? null : null
     const useDevelopmentFixture = fixturePreference === '1' || fixturePreference === 'archive' || (developmentMultiplayer && fixturePreference !== '0')
     const [showDemoVisitors, setShowDemoVisitors] = useState(() => previewParams?.get('museum-demo-visitors') !== '0')
     const demoCrowd = museumDemoCrowdCount(previewParams?.get('museum-demo-visitors'))
@@ -6146,7 +6249,16 @@ export default function ImmersiveGalleryDesktop() {
         if (painting.isExit && wing) {
             setFocused(null)
             standMuseumCrouch(touchInput.current.crouch, true)
-            setTrip({ painting, destination: null, phase: 'jump' })
+            // A photo room returns to its album, in front of the print.
+            setTrip({ painting, destination: null, returnTo: isMuseumPhotoRoom(wing) ? wing.returnTo : null, phase: 'jump' })
+            return
+        }
+        if (painting.isPrint && wing && !isMuseumPhotoRoom(wing)) {
+            setFocused(null)
+            standMuseumCrouch(touchInput.current.crouch, true)
+            const destination = buildMuseumPhotoRoom(wing, painting, developmentPhotoTheme)
+            preloadMuseumPhotoTheme(destination.theme)
+            setTrip({ painting, destination, phase: 'jump' })
             return
         }
         const album = painting.album
@@ -6175,7 +6287,7 @@ export default function ImmersiveGalleryDesktop() {
                 setLoadingAlbum(false)
             }
         }
-    }, [trip, wing, useDevelopmentFixture, getIdToken, setFocused, prepareAlbum])
+    }, [trip, wing, useDevelopmentFixture, getIdToken, setFocused, prepareAlbum, developmentPhotoTheme])
     // Join links: open the friend's album the normal way once the walk has
     // started; MuseumLocalVisitors then places this visitor beside them.
     useEffect(() => {
@@ -6208,8 +6320,14 @@ export default function ImmersiveGalleryDesktop() {
             setInviteStatus(`Share this link to join you: ${link}`)
         }
     }, [roomDetails])
+    // Looking at a print starts downloading the room it opens onto.
+    useEffect(() => {
+        if (focused?.isPrint && wing && !isMuseumPhotoRoom(wing)) {
+            void preloadMuseumPhotoTheme(museumPhotoThemeFor(wing.album.albumId, focused, developmentPhotoTheme).id)?.catch(() => {})
+        }
+    }, [focused, wing, developmentPhotoTheme])
     const crossPortal = useCallback(() => {
-        setWing(trip.destination)
+        setWing(trip.destination ?? trip.returnTo ?? null)
         setWheelchairStatus({ riding: false, nearby: false })
         setTrip({ ...trip, phase: 'reveal' })
     }, [trip, setWheelchairStatus])
@@ -6404,8 +6522,8 @@ export default function ImmersiveGalleryDesktop() {
             <div className="museum-topbar" data-travelling={Boolean(trip)}>
                 <Link to="/explore" state={{ restoreScroll: '/explore' }}>← Exit gallery</Link>
                 <div aria-live="polite" aria-atomic="true">
-                    <strong>{wing ? wing.album.title : 'Ian Truong Photography'}</strong>
-                    <span>{avatarPreviewMode ? 'Player model preview' : developmentMultiplayer && !MULTIPLAYER_URL ? 'Local multiplayer preview' : wing ? `${wing.count} ${wing.count === 1 ? 'photograph' : 'photographs'}` : `${catalog.length} rooms · ${catalog.reduce((sum, category) => sum + category.albums.length, 0)} albums`}</span>
+                    <strong>{isMuseumPhotoRoom(wing) ? museumPhotoTheme(wing.theme).name : wing ? wing.album.title : 'Ian Truong Photography'}</strong>
+                    <span>{avatarPreviewMode ? 'Player model preview' : developmentMultiplayer && !MULTIPLAYER_URL ? 'Local multiplayer preview' : isMuseumPhotoRoom(wing) ? `${wing.album.title} · photo ${wing.print.index + 1}` : wing ? `${wing.count} ${wing.count === 1 ? 'photograph' : 'photographs'}` : `${catalog.length} rooms · ${catalog.reduce((sum, category) => sum + category.albums.length, 0)} albums`}</span>
                 </div>
                 {locked && <MuseumRoomStatus view={roomView} />}
             </div>
@@ -6437,12 +6555,12 @@ export default function ImmersiveGalleryDesktop() {
             )}
             {sceneReady && focused && locked && !portalBusy && (touchMode ? (
                 <button className="museum-interaction museum-interaction--touch" type="button" onClick={() => openAlbum(focused)}>
-                    {focused.isExit ? 'Return to gallery' : <>Jump into <strong>{focused.album.title}</strong></>}
+                    {museumPortalPrompt(focused, wing)}
                 </button>
             ) : (
                 <div className="museum-interaction" role="status">
                     <span>E</span>
-                    <p>{focused.isExit ? 'Return to gallery' : <>Jump into <strong>{focused.album.title}</strong></>}</p>
+                    <p>{museumPortalPrompt(focused, wing)}</p>
                 </div>
             ))}
             {!touchMode && !portalBusy && (

@@ -60,8 +60,9 @@ export function buildMuseumAlbumWing(album, images) {
             const side = slot % 2 ? -firstSide : firstSide
             const aspect = image?.width > 0 && image?.height > 0 ? image.width / image.height : 1.5
             const frameWidth = albumPrintWidth(aspect) + ALBUM_FRAME_BORDER
-            return { index: index + slot, image, frameWidth,
-                position: [side * (width / 2 - 0.055), ALBUM_HANG_HEIGHT, 0], rotationY: -side * Math.PI / 2 }
+            // isPrint/normal/id: a visitor can step into any print (museumPhotoRooms).
+            return { index: index + slot, image, frameWidth, id: `print-${index + slot}`, isPrint: true,
+                position: [side * (width / 2 - 0.055), ALBUM_HANG_HEIGHT, 0], rotationY: -side * Math.PI / 2, normal: [-side, 0, 0] }
         })
         const walls = [-1, 1].map(side => prints.filter(print => print.position[0] * side > 0))
         // Opposite walls share the same hanging grid. A portrait occupies

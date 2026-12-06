@@ -64,6 +64,10 @@ export const TIMING = Object.freeze({
     syncedPingIntervalMs: 5000,
     syncedAfterPings: 6,
     visitorExpiryMs: 12000,
+    // A tab in the background soon gets its timers throttled to once a
+    // minute, too rarely to keep others seeing it. Leave cleanly instead,
+    // and come back with the next pose once the tab is in front again.
+    hiddenLeaveMs: 45000,
     helloTimeoutMs: 3000,
     pendingTimeoutMs: 10000,
     idleTimeoutMs: 30000,

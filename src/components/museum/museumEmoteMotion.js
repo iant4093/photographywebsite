@@ -1,4 +1,5 @@
 import { MathUtils, Quaternion, Vector3 } from 'three'
+import { museumEmoteReach } from '../../utils/museumEmotes'
 
 function tangent(a, b) {
     return a * b > 0 ? (2 * a * b) / (a + b) : 0
@@ -81,7 +82,7 @@ export function createMuseumEmoteBlend(bones) {
     return {
         get footprint() {
             const active = previous?.emote
-            return release && release.radius >= (active?.radius ?? 0) ? release : active ?? null
+            return release && museumEmoteReach(release) >= museumEmoteReach(active) ? release : active ?? null
         },
         get releasing() { return release },
         get releaseWeight() { return release ? 1 - MathUtils.smootherstep(elapsed, 0, BLEND_SECONDS) : 0 },

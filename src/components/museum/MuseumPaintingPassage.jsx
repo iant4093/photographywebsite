@@ -24,7 +24,8 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
         let target, orientation, exitPortal
         if (trip.phase === 'jump') {
             target = new THREE.Vector3(...trip.painting.position)
-            if (trip.destination) home.current = { position: start, quaternion: facing, painting: trip.painting }
+            // Where to come back to: gallery -> album -> photo nests, so keep a stack.
+            if (trip.destination) home.current = [...(home.current ?? []), { position: start, quaternion: facing, painting: trip.painting }]
             orientation = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(start, target, camera.up))
             const projected = target.clone().project(camera)
             focus.set((projected.x + 1) / 2, (1 - projected.y) / 2)
@@ -39,7 +40,8 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
             start.z += 0.65
             facing.copy(orientation)
         } else {
-            const saved = home.current
+            const saved = home.current?.at(-1)
+            home.current = home.current?.slice(0, -1) ?? null
             target = saved?.position.clone() || start.clone()
             orientation = saved?.quaternion.clone() || facing.clone()
             if (saved) {

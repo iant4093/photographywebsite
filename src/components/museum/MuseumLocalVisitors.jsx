@@ -18,7 +18,7 @@ import {
     museumVisitorSpace,
     updateMuseumVisitorVisibility,
 } from '../../utils/museumVisitorMotion'
-import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
+import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
 import { MUSEUM_AVATARS, museumAvatarForRosterVisitor, museumAvatarPreviewView, museumAvatarSeed } from '../../utils/museumAvatars'
@@ -203,6 +203,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     const contactShadows = useRef(null)
     const contactPoint = useMemo(() => new THREE.Vector3(), [])
     const leftWheel = useRef(null)
+    const chairThrust = useRef(0)
     const rightWheel = useRef(null)
     const demoStartedAt = useRef(null)
     const measuredAt = useRef(-Infinity)
@@ -329,15 +330,18 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             : currentContacts?.collisionWorld ?? world
         const nearby = currentContacts?.positions.filter(other => other.id !== visitor.id) ?? []
         const neighbours = viewer.current ? [...nearby, viewer.current] : nearby
-        const playing = emote && museumEmoteFits(collisionWorld, shown, emote.emote, neighbours, riding) ? emote : null
-        const canBlendEmote = footprint && sameRoom && !warp && shown.height < .025
-            && museumEmoteFits(collisionWorld, shown, footprint, neighbours, riding)
+        // Same footprint test as the dancer's own page, so a move that started
+        // plays here too; neighbours never stop it, and the Griddy travels freely.
+        const fits = item => item.speed || museumEmoteFits(collisionWorld, shown, item, riding, shown.yaw)
+        const playing = emote && fits(emote.emote) ? emote : null
+        const canBlendEmote = footprint && sameRoom && !warp && shown.height < .025 && fits(footprint)
         root.current.userData.wheelchair = shown.wheelchair
         root.current.userData.avatar = avatar.id
         root.current.userData.emote = playing ? pose.emote : null
         // A fading rider leaves the chair behind, parked where they were.
         // The player's own chair is the real one, already in the scene.
         chair.current.visible = riding && visitor.fadingSince == null && !self
+        chairThrust.current = chair.current.visible && !warp ? museumWheelchairThrust(shown.speed ?? 0) : 0
         shadow.current.scale.set(riding ? 1.56 : 1, 1, riding ? 1.75 : 0.86)
         if (riding) {
             const turn = museumWheelTurnOffset(shown.wheelchair.turnAngle ?? 0)
@@ -362,7 +366,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         const benchSeat = !warp && shown.seat ? museumBenchSeat(world, shown.seat) : null
         root.current.userData.seatCentre = benchSeat ? museumBenchSitterCentre(benchSeat) : null
         if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary,
-            speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: shown.height > 0.025, reducedMotion,
+            speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: shown.height > 0.025, height: shown.height, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
             emote: playing, canBlendEmote, viewer: camera.position, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
                 || neighbours.some(other => Math.hypot(other.x - shown.x, other.z - shown.z) < 0.60 + other.radius)),
@@ -378,8 +382,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
                 root.current.userData.stepping = { at: now, speed: shown.speed, crouch: actor.crouchWeight }
             }
         }
-        root.current.userData.radius = Math.max(riding ? MUSEUM_WHEELCHAIR.radius : MUSEUM_VISITOR_RADIUS,
-            playing?.emote.radius ?? 0, actor.releasingEmote?.radius ?? 0)
+        // Dancing visitors keep their walking body: others may step close.
+        root.current.userData.radius = riding ? MUSEUM_WHEELCHAIR.radius : MUSEUM_VISITOR_RADIUS
         body.current.userData.blink = actor.face.blink
         body.current.userData.hair = actor.hair
         body.current.userData.locomotion = actor.locomotion
@@ -420,7 +424,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             <group ref={root} name="visitor-model" visible={false} dispose={null}>
                 <mesh ref={shadow} geometry={SHADOW} material={SHADOW_MATERIAL} position-y={0.012} />
                 <group ref={chair} name="wheelchair" visible={false}>
-                    <MuseumWheelchairChassis leftWheel={leftWheel} rightWheel={rightWheel} />
+                    <MuseumWheelchairChassis leftWheel={leftWheel} rightWheel={rightWheel} thrust={chairThrust} />
                 </group>
                 <group ref={body} name="body">
                     <Suspense fallback={null}>
@@ -537,8 +541,7 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
         const pose = playerPose.current
         const ownEmote = active && pose?.world === world ? museumEmoteAt(pose.emote) : null
         viewer.current = { x: state.camera.position.x, z: state.camera.position.z,
-            radius: Math.max(pose?.world === world && pose.wheelchair ? MUSEUM_WHEELCHAIR.radius : MUSEUM_VISITOR_RADIUS,
-                ownEmote?.emote.radius ?? 0) }
+            radius: pose?.world === world && pose.wheelchair ? MUSEUM_WHEELCHAIR.radius : MUSEUM_VISITOR_RADIUS }
         if (playerArrivalRef.current) {
             const arrival = playerArrivalRef.current
             playerArrivalRef.current = null

@@ -1,0 +1,1289 @@
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
+
+// Starlight Drive-In: a summer night at a 1950s-style drive-in. Cars face a
+// tall lattice screen; the photo is projected from the booth behind them.
+
+const SKY = { top: '#020612', bottom: '#1a2744', horizon: '#33405e', moon: [-0.35, 0.42, -0.84] }
+const LOT = { width: 41, depth: 47.4, z: -23 }
+
+// ------------------------------------------------------------------ helpers
+
+const matrix = (position = [0, 0, 0], rotation = [0, 0, 0], scale = 1) => new THREE.Matrix4().compose(new THREE.Vector3(...position),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)), new THREE.Vector3(...(Array.isArray(scale) ? scale : [scale, scale, scale])))
+
+// Instances from prebuilt matrices (parts placed inside a parent's frame).
+function MatrixInstances({ geometry, material, items, renderOrder = 0 }) {
+    const mesh = useRef(null)
+    useLayoutEffect(() => {
+        const target = mesh.current
+        if (!target) return
+        const colour = new THREE.Color()
+        items.forEach((item, index) => {
+            target.setMatrixAt(index, item.matrix)
+            if (item.color) target.setColorAt(index, colour.set(item.color))
+        })
+        target.instanceMatrix.needsUpdate = true
+        if (target.instanceColor) target.instanceColor.needsUpdate = true
+        target.computeBoundingSphere()
+    }, [items])
+    return <instancedMesh ref={mesh} args={[geometry, material, items.length]} frustumCulled={false} renderOrder={renderOrder} />
+}
+
+// Many small halos (bulbs, tail lights) in one draw.
+function GlowPoints({ items, size = 0.6, opacity = 1, material: shared = null }) {
+    const geometry = useMemo(() => {
+        const positions = new Float32Array(items.length * 3)
+        const colours = new Float32Array(items.length * 3)
+        const colour = new THREE.Color()
+        items.forEach((item, index) => {
+            positions.set(item.position, index * 3)
+            colour.set(item.color ?? '#ffffff').toArray(colours, index * 3)
+        })
+        const result = new THREE.BufferGeometry()
+        result.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+        result.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+        return result
+    }, [items])
+    const own = useMemo(() => shared ?? glowPointsMaterial(size, opacity), [shared, size, opacity])
+    useLayoutEffect(() => () => geometry.dispose(), [geometry])
+    return <points geometry={geometry} material={own} frustumCulled={false} renderOrder={4} />
+}
+function glowPointsMaterial(size, opacity) {
+    return new THREE.PointsMaterial({ size, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity, depthWrite: false,
+        blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true })
+}
+
+// A wire hanging between two points.
+function catenary(a, b, sag, steps) {
+    return Array.from({ length: steps + 1 }, (_, step) => {
+        const t = step / steps
+        return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(Math.PI * t) * sag, a[2] + (b[2] - a[2]) * t]
+    })
+}
+
+// The night outside, as a reflection map: the bright screen ahead, the tree
+// line, the moon and the stand's warm windows. Paint, chrome, glass and the
+// puddles all mirror it, so the screen shows in every wet and shiny surface.
+let environment = null
+function nightEnvironment() {
+    if (environment) return environment
+    const width = 1024
+    const height = 512
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    const random = seeded(23)
+    const at = (x, y, z) => {
+        const length = Math.hypot(x, y, z)
+        return [(Math.atan2(z, x) / (Math.PI * 2) + 0.5) * width, (0.5 - Math.asin(y / length) / Math.PI) * height]
+    }
+    const sky = context.createLinearGradient(0, 0, 0, height)
+    sky.addColorStop(0, '#02050d')
+    sky.addColorStop(0.38, '#0d1730')
+    sky.addColorStop(0.49, '#2a3758')
+    sky.addColorStop(0.5, '#07090c')
+    sky.addColorStop(1, '#030304')
+    context.fillStyle = sky
+    context.fillRect(0, 0, width, height)
+    for (let index = 0; index < 500; index += 1) {
+        context.fillStyle = `rgba(230,236,255,${0.3 + random() * 0.6})`
+        context.fillRect(random() * width, random() * height * 0.42, 1.2, 1.2)
+    }
+    const glow = (x, y, radius, colour) => {
+        const gradient = context.createRadialGradient(x, y, 0, x, y, radius)
+        gradient.addColorStop(0, colour)
+        gradient.addColorStop(1, 'rgba(0,0,0,0)')
+        context.fillStyle = gradient
+        context.fillRect(x - radius, y - radius, radius * 2, radius * 2)
+    }
+    const [mx, my] = at(...SKY.moon)
+    glow(mx, my, 60, 'rgba(160,180,230,0.35)')
+    glow(mx, my, 9, 'rgba(250,250,240,1)')
+    // Tree line all round the horizon.
+    context.fillStyle = '#05080a'
+    for (let x = 0; x < width; x += 4) {
+        const tall = 6 + random() * 16
+        context.beginPath()
+        context.moveTo(x - 6, height / 2 + 1)
+        context.lineTo(x, height / 2 - tall)
+        context.lineTo(x + 6, height / 2 + 1)
+        context.fill()
+    }
+    // The screen, straight ahead, and its glow in the haze.
+    const [sx, top] = at(0, 12.2 - 1.9, -40)
+    const [, bottom] = at(0, 2.4 - 1.9, -40)
+    const [left] = at(-9, 0, -40)
+    const [right] = at(9, 0, -40)
+    glow(sx, (top + bottom) / 2, 120, 'rgba(255,236,200,0.35)')
+    // A muted stand-in for the picture, so reflections glow without a flat white slab.
+    const face = context.createLinearGradient(0, top, 0, bottom)
+    face.addColorStop(0, '#8a8272')
+    face.addColorStop(1, '#5a5448')
+    context.fillStyle = face
+    context.fillRect(left, top, right - left, bottom - top)
+    // Stand windows, lamp heads and the marquee off to the sides.
+    for (const [x, y, z, radius, colour] of [[14, 1, -6, 30, 'rgba(255,190,110,0.8)'], [-7, 1, -4, 18, 'rgba(255,230,190,0.7)'],
+        [16, 4, -12, 10, 'rgba(255,210,150,0.9)'], [-15, 4, -10, 10, 'rgba(255,210,150,0.9)'], [16, 4, -27, 8, 'rgba(255,210,150,0.9)'],
+        [-15, 4, -26, 8, 'rgba(255,210,150,0.9)'], [17, 5, -18, 26, 'rgba(255,90,150,0.6)']]) {
+        const [px, py] = at(x, y, z)
+        glow(px, py, radius, colour)
+    }
+    environment = new THREE.CanvasTexture(canvas)
+    environment.mapping = THREE.EquirectangularReflectionMapping
+    environment.colorSpace = THREE.SRGBColorSpace
+    return environment
+}
+
+// ----------------------------------------------------------------- textures
+
+// Even, fine-grained gravel tarmac: no large blotches, so the tiles never
+// show as a mottled repeat across the lot.
+const lotTexture = () => paintedTexture('drivein-tarmac4', 1024, (context, size, random) => {
+    speckle(context, size, random, {
+        base: '#5d5a53', flecks: ['#6b675f', '#4f4c46', '#77726a', '#56534c', '#837d72', '#47443f'], count: 60000, flecksSize: [0.8, 2.6],
+    })
+    // Loose stones catching the light, and a few hairline cracks.
+    for (let index = 0; index < 1100; index += 1) {
+        const x = random() * size
+        const y = random() * size
+        const r = 1.2 + random() * 2.6
+        context.fillStyle = ['#716b5e', '#7c7568', '#625d53'][Math.floor(random() * 3)]
+        context.beginPath(); context.ellipse(x, y, r, r * (0.6 + random() * 0.4), random() * 3, 0, Math.PI * 2); context.fill()
+        context.fillStyle = 'rgba(0,0,0,0.25)'
+        context.fillRect(x - r * 0.6, y + r * 0.6, r * 1.4, 1.2)
+    }
+    context.strokeStyle = 'rgba(20,20,20,0.35)'
+    for (let index = 0; index < 6; index += 1) {
+        let x = random() * size
+        let y = random() * size
+        context.lineWidth = 0.8 + random() * 1.4
+        context.beginPath(); context.moveTo(x, y)
+        for (let step = 0; step < 14; step += 1) { x += (random() - 0.5) * 34; y += (random() - 0.5) * 34; context.lineTo(x, y) }
+        context.stroke()
+    }
+}, { repeat: [12, 14] })
+
+// One unrepeated layer over the whole lot: tyre tracks, oil, parking lines,
+// arrows and the wet ground round the puddles.
+const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail2', 1024, (context, size, random) => {
+    context.clearRect(0, 0, size, size)
+    const kx = size / LOT.width
+    const kz = size / LOT.depth
+    const at = (x, z) => [(x + LOT.width / 2) * kx, (z - (LOT.z - LOT.depth / 2)) * kz]
+    const soft = (x, z, rx, rz, colour) => {
+        const [px, py] = at(x, z)
+        context.save()
+        context.translate(px, py)
+        context.scale(1, (rz * kz) / (rx * kx))
+        const gradient = context.createRadialGradient(0, 0, 0, 0, 0, rx * kx)
+        gradient.addColorStop(0, colour)
+        gradient.addColorStop(1, 'rgba(0,0,0,0)')
+        context.fillStyle = gradient
+        context.fillRect(-rx * kx, -rx * kx, rx * kx * 2, rx * kx * 2)
+        context.restore()
+    }
+    // Worn driving aisles behind each row and up from the entrance.
+    for (const z of [-19.6, -28]) soft(0, z, 24, 3.2, 'rgba(14,13,12,0.12)')
+    // Tyre tracks: pairs of streaks curving from the aisles into each bay.
+    const track = (points, alpha) => {
+        for (const side of [-0.86, 0.86]) {
+            for (let pass = 0; pass < 3; pass += 1) {
+                context.strokeStyle = `rgba(16,15,14,${alpha * 0.55 * (0.5 + random() * 0.5)})`
+                context.lineWidth = (0.16 + random() * 0.1) * kx
+                context.beginPath()
+                points.forEach(([x, z, dx, dz], index) => {
+                    const length = Math.hypot(dx, dz) || 1
+                    const jitter = (random() - 0.5) * 0.12
+                    const [px, py] = at(x + (-dz / length) * (side + jitter), z + (dx / length) * (side + jitter))
+                    if (index) context.lineTo(px, py); else context.moveTo(px, py)
+                })
+                context.stroke()
+            }
+        }
+    }
+    const curve = (a, control, b, steps = 16) => Array.from({ length: steps + 1 }, (_, step) => {
+        const t = step / steps
+        const x = (1 - t) ** 2 * a[0] + 2 * (1 - t) * t * control[0] + t * t * b[0]
+        const z = (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * control[1] + t * t * b[1]
+        const dx = 2 * (1 - t) * (control[0] - a[0]) + 2 * t * (b[0] - control[0])
+        const dz = 2 * (1 - t) * (control[1] - a[1]) + 2 * t * (b[1] - control[1])
+        return [x, z, dx, dz]
+    })
+    for (const { x, z } of cars) {
+        const from = x < 0 ? -1 : 1
+        track(curve([x + from * 6, z + 5.2], [x, z + 5.4], [x, z + 1.6]), 0.2)
+        track(curve([x - from * 5, z + 6.5], [x - from * 0.5, z + 5], [x, z + 2]), 0.12)
+        // A faint oil mark under the engine, mostly hidden by the car.
+        soft(x, z - 1.3, 0.7, 0.9, 'rgba(10,10,12,0.22)')
+    }
+    track(curve([-12, 0.5], [-12, -10], [0, -11.6]), 0.16)
+    track(curve([-12, 0.5], [-11, -18], [4, -19.6]), 0.14)
+    track(curve([-14, -11.6], [16, -12], [17, -28]), 0.1)
+    // Parking lines, worn through in places.
+    context.strokeStyle = 'rgba(232,224,196,0.8)'
+    context.lineWidth = 0.13 * kx
+    for (const [z, xs] of [[-24, [-14, -7, 0, 7, 14]], [-16, [-10.5, -3.5, 3.5, 10.5]], [-10.8, [-14.4, -7.7, -1.1, 1.1, 7.7]]]) {
+        for (const x of xs) {
+            const [px, top] = at(x, z - 2.5)
+            const [, bottom] = at(x, z + 2.5)
+            context.beginPath(); context.moveTo(px, top); context.lineTo(px, bottom); context.stroke()
+        }
+    }
+    // Painted arrows and lettering on the entry lane.
+    context.fillStyle = 'rgba(232,224,196,0.75)'
+    const arrow = (x, z) => {
+        const [px, py] = at(x, z)
+        context.beginPath()
+        context.moveTo(px, py - 1.4 * kz)
+        context.lineTo(px + 0.6 * kx, py - 0.5 * kz)
+        context.lineTo(px + 0.2 * kx, py - 0.5 * kz)
+        context.lineTo(px + 0.2 * kx, py + 1.2 * kz)
+        context.lineTo(px - 0.2 * kx, py + 1.2 * kz)
+        context.lineTo(px - 0.2 * kx, py - 0.5 * kz)
+        context.lineTo(px - 0.6 * kx, py - 0.5 * kz)
+        context.fill()
+    }
+    arrow(-12, -9)
+    arrow(17, -8)
+    arrow(-17, -20)
+    context.save()
+    const [tx, ty] = at(-12, -4.6)
+    context.translate(tx, ty)
+    context.scale(1, 2.2)
+    context.font = `bold ${Math.round(0.9 * kx)}px "Trebuchet MS", sans-serif`
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillText('SLOW', 0, 0)
+    context.restore()
+    // Wear the paint through.
+    context.globalCompositeOperation = 'destination-out'
+    for (let index = 0; index < 5000; index += 1) {
+        context.fillStyle = `rgba(0,0,0,${0.3 + random() * 0.7})`
+        const s = 0.6 + random() * 2.6
+        context.fillRect(random() * size, random() * size, s, s)
+    }
+    context.globalCompositeOperation = 'source-over'
+    // Wet ground darkening round the puddles.
+    for (const puddle of puddles) soft(puddle.x, puddle.z, puddle.rx * 1.5, puddle.rz * 1.5, 'rgba(12,13,16,0.16)')
+}, { repeat: [1, 1] })
+
+const grassTexture = () => paintedTexture('drivein-grass', 512, (context, size, random) => speckle(context, size, random, {
+    base: '#17210f', flecks: ['#223116', '#0f170a', '#2b3b1a', '#1b2812'], blotches: [['rgba(8,12,5,0.6)', 30, 60]], count: 18000,
+}), { repeat: [60, 60] })
+
+const stuccoTexture = () => paintedTexture('drivein-stucco-relief', 512, (context, size, random) => {
+    speckle(context, size, random, {
+        base: '#d4c7ae', flecks: ['#c5b79d', '#e2d8c3', '#b8aa8f', '#cdbfa5'], blotches: [['rgba(120,100,80,0.2)', 26, 70], ['rgba(255,250,235,0.15)', 20, 50]],
+        count: 26000, flecksSize: [0.8, 2.4],
+    })
+    // Rain streaks and grime rising from the ground.
+    const grime = context.createLinearGradient(0, size * 0.7, 0, size)
+    grime.addColorStop(0, 'rgba(60,48,36,0)')
+    grime.addColorStop(1, 'rgba(60,48,36,0.5)')
+    context.fillStyle = grime
+    context.fillRect(0, 0, size, size)
+    for (let index = 0; index < 40; index += 1) {
+        context.fillStyle = `rgba(80,66,50,${0.05 + random() * 0.1})`
+        context.fillRect(random() * size, 0, 2 + random() * 6, size * (0.2 + random() * 0.4))
+    }
+}, { repeat: [2, 1] })
+
+const woodTexture = () => paintedTexture('drivein-wood', 512, (context, size, random) => {
+    context.fillStyle = '#5b4330'
+    context.fillRect(0, 0, size, size)
+    const planks = 8
+    for (let plank = 0; plank < planks; plank += 1) {
+        const y = plank * size / planks
+        context.fillStyle = ['#64492f', '#57402c', '#6d5236', '#4f3a28'][Math.floor(random() * 4)]
+        context.fillRect(0, y + 2, size, size / planks - 4)
+        for (let line = 0; line < 26; line += 1) {
+            context.strokeStyle = `rgba(${random() < 0.5 ? '30,20,12' : '120,92,62'},${0.15 + random() * 0.25})`
+            context.lineWidth = 0.6 + random() * 1.4
+            const yy = y + 4 + random() * (size / planks - 8)
+            context.beginPath(); context.moveTo(0, yy)
+            for (let x = 0; x <= size; x += 32) context.lineTo(x, yy + Math.sin(x * 0.02 + line) * 1.6)
+            context.stroke()
+        }
+        context.fillStyle = 'rgba(20,12,6,0.85)'
+        context.fillRect(0, y, size, 2)
+        for (let knot = 0; knot < 2; knot += 1) {
+            const x = random() * size
+            const yy = y + size / planks / 2
+            context.fillStyle = 'rgba(40,26,14,0.6)'
+            context.beginPath(); context.ellipse(x, yy, 7, 3, 0, 0, Math.PI * 2); context.fill()
+        }
+    }
+}, { repeat: [1, 1] })
+
+const screenPanelTexture = () => paintedTexture('drivein-screen-panel', 512, (context, size, random) => {
+    speckle(context, size, random, { base: '#d3d5d6', flecks: ['#c7c9ca', '#dcdedf', '#bfc1c2'], blotches: [['rgba(90,90,80,0.12)', 20, 80]], count: 10000 })
+    context.fillStyle = 'rgba(60,62,64,0.5)'
+    for (let x = 0; x < size; x += size / 8) context.fillRect(x, 0, 2, size)
+    for (let index = 0; index < 30; index += 1) {
+        context.fillStyle = `rgba(90,80,60,${0.04 + random() * 0.08})`
+        context.fillRect(random() * size, 0, 3 + random() * 10, size * random())
+    }
+}, { repeat: [3, 1] })
+
+const awningTexture = () => paintedTexture('drivein-awning', 256, context => {
+    for (let index = 0; index < 8; index += 1) {
+        context.fillStyle = index % 2 ? '#f4efe4' : '#c4252e'
+        context.fillRect(index * 32, 0, 32, 256)
+    }
+}, { repeat: [3, 1] })
+
+const checkerTexture = () => paintedTexture('drivein-checker', 128, context => {
+    for (let x = 0; x < 8; x += 1) for (let y = 0; y < 2; y += 1) {
+        context.fillStyle = (x + y) % 2 ? '#f2ece0' : '#16191c'
+        context.fillRect(x * 16, y * 64, 16, 64)
+    }
+}, { repeat: [14, 1] })
+
+const puddleAlpha = () => paintedTexture('drivein-puddle-alpha-soft', 128, (context, size) => {
+    const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+    gradient.addColorStop(0, '#ffffff')
+    gradient.addColorStop(0.4, '#d8d8d8')
+    gradient.addColorStop(0.75, '#606060')
+    gradient.addColorStop(1, '#000000')
+    context.fillStyle = gradient
+    context.fillRect(0, 0, size, size)
+}, { color: false })
+
+// ---------------------------------------------------------------------- cars
+
+const PAINTS = [['#2f9c95', '#f3ecdc'], ['#c23a3a', '#f4efe2'], ['#e8dcc0', '#7b3f2b'], ['#8fd1b6', '#f6f1e3'],
+    ['#e98fb0', '#fbf3ea'], ['#1e2328', '#d8d3c7'], ['#5e9ad6', '#f0ebe0'], ['#d9a441', '#f4efe2'], ['#7a2e4a', '#efe6d8'], ['#3e6b48', '#f1ece0']]
+const CAR_TYPES = ['sedan', 'wagon', 'convertible', 'sedan', 'sedan', 'convertible', 'wagon', 'wagon', 'sedan', 'sedan']
+const INTERIORS = ['#3a1614', '#3e3428', '#1a2028', '#421816', '#463e34', '#221a16', '#3a2c20', '#30261c', '#1e1e22', '#3a1c18']
+
+// Lower body of a finned 1950s car, up to the belt line (x: length from the
+// tail, y: height). The greenhouse is built on top, open, so the cabin and
+// the heads inside show through the glass against the screen.
+function bodyProfile(fin) {
+    const shape = new THREE.Shape()
+    shape.moveTo(0, 0.38)
+    shape.lineTo(0.04, 0.84)
+    shape.lineTo(0.16, fin) // tail fin tip
+    shape.quadraticCurveTo(0.5, 0.94, 1.0, 0.93)
+    shape.lineTo(3.55, 0.94)
+    shape.quadraticCurveTo(4.0, 0.93, 4.35, 0.86)
+    shape.quadraticCurveTo(4.62, 0.82, 4.62, 0.62)
+    shape.lineTo(4.58, 0.38)
+    shape.lineTo(4.25, 0.36)
+    shape.absarc(3.72, 0.36, 0.43, 0, Math.PI, false)
+    shape.lineTo(1.43, 0.36)
+    shape.absarc(0.92, 0.36, 0.43, 0, Math.PI, false)
+    shape.lineTo(0, 0.38)
+    return shape
+}
+
+// The glass house: from the rear window's foot (rearBase) up to the roof
+// (rearRoof..frontRoof), down the windscreen to the cowl (frontBase).
+function greenhouse({ rearBase, rearRoof, frontRoof, frontBase, belt = 0.98, top = 1.42, rearRake = 0.3 }) {
+    const shape = new THREE.Shape()
+    shape.moveTo(rearBase, belt)
+    shape.quadraticCurveTo(rearBase + rearRake, top - 0.02, rearRoof, top)
+    shape.lineTo(frontRoof, top)
+    shape.quadraticCurveTo(frontRoof + 0.36, top - 0.03, frontBase, belt)
+    shape.lineTo(rearBase, belt)
+    return shape
+}
+
+// Extrude a side profile and turn it so the car's length runs along -z.
+function profileGeometry(shape, depth, bevel) {
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, curveSegments: 20, ...bevel })
+    geometry.translate(-2.31, 0, -depth / 2)
+    geometry.rotateY(Math.PI / 2)
+    return geometry
+}
+
+const HOUSES = {
+    sedan: { rearBase: 1.15, rearRoof: 2.05, frontRoof: 3.0, frontBase: 3.55 },
+    wagon: { rearBase: 0.12, rearRoof: 0.22, frontRoof: 3.0, frontBase: 3.55, rearRake: 0.02 },
+}
+
+let carKit = null
+function getCarKit() {
+    if (carKit) return carKit
+    const env = nightEnvironment()
+    const bodyBevel = { bevelThickness: 0.17, bevelSize: 0.09, bevelSegments: 6 }
+    const bodies = {
+        sedan: profileGeometry(bodyProfile(1.0), 1.5, bodyBevel),
+        wagon: profileGeometry(bodyProfile(0.94), 1.5, bodyBevel),
+        convertible: profileGeometry(bodyProfile(1.04), 1.5, bodyBevel),
+    }
+    const glassBevel = { bevelThickness: 0.03, bevelSize: 0.02, bevelSegments: 2 }
+    const glass = {
+        sedan: profileGeometry(greenhouse(HOUSES.sedan), 1.46, glassBevel),
+        wagon: profileGeometry(greenhouse(HOUSES.wagon), 1.46, glassBevel),
+    }
+    // Pillars standing at the glass's corners, in the car's frame (z toward the tail).
+    const pillar = (from, to) => {
+        const a = new THREE.Vector3(0, from[1], -(from[0] - 2.31))
+        const b = new THREE.Vector3(0, to[1], -(to[0] - 2.31))
+        const length = a.distanceTo(b)
+        const geometry = new THREE.BoxGeometry(0.07, length + 0.04, 0.09)
+        geometry.rotateX(Math.atan2(b.z - a.z, b.y - a.y))
+        geometry.translate(0, (a.y + b.y) / 2, (a.z + b.z) / 2)
+        return geometry
+    }
+    const pillarSet = house => {
+        const sides = [-0.75, 0.75].flatMap(x => [
+            pillar([house.frontBase - 0.02, 0.98], [house.frontRoof + 0.06, 1.42]).translate(x, 0, 0),
+            pillar([house.rearBase + 0.04, 0.98], [house.rearRoof - 0.04, 1.42]).translate(x, 0, 0),
+            pillar([(house.rearRoof + house.frontRoof) / 2, 0.98], [(house.rearRoof + house.frontRoof) / 2, 1.42]).translate(x, 0, 0),
+        ])
+        return mergeGeometries(sides)
+    }
+    const roofLength = house => house.frontRoof - house.rearRoof + 0.18
+    carKit = {
+        bodies, glass,
+        pillars: { sedan: pillarSet(HOUSES.sedan), wagon: pillarSet(HOUSES.wagon) },
+        roofs: {
+            sedan: new THREE.BoxGeometry(1.56, 0.06, roofLength(HOUSES.sedan)).translate(0, 1.45, -((HOUSES.sedan.rearRoof + HOUSES.sedan.frontRoof) / 2 - 2.31)),
+            wagon: new THREE.BoxGeometry(1.56, 0.06, roofLength(HOUSES.wagon)).translate(0, 1.45, -((HOUSES.wagon.rearRoof + HOUSES.wagon.frontRoof) / 2 - 2.31)),
+        },
+        windscreen: new THREE.BoxGeometry(1.5, 0.42, 0.03),
+        cockpit: new THREE.BoxGeometry(1.5, 0.05, 2.5),
+        tonneau: new THREE.CylinderGeometry(0.11, 0.11, 1.5, 12).rotateZ(Math.PI / 2),
+        seatBack: new THREE.BoxGeometry(1.42, 0.42, 0.14),
+        seatBase: new THREE.BoxGeometry(1.42, 0.12, 0.5),
+        dash: new THREE.BoxGeometry(1.5, 0.12, 0.3),
+        wheel: new THREE.TorusGeometry(0.17, 0.018, 6, 20),
+        head: new THREE.SphereGeometry(0.115, 12, 10),
+        shoulders: new THREE.CapsuleGeometry(0.15, 0.22, 4, 8).rotateZ(Math.PI / 2),
+        tire: new THREE.CylinderGeometry(0.38, 0.38, 0.26, 24).rotateZ(Math.PI / 2),
+        hub: new THREE.CylinderGeometry(0.2, 0.22, 0.29, 20).rotateZ(Math.PI / 2),
+        whitewall: new THREE.TorusGeometry(0.29, 0.055, 8, 28).rotateY(Math.PI / 2),
+        bumper: new THREE.CapsuleGeometry(0.085, 1.82, 4, 12).rotateZ(Math.PI / 2),
+        overrider: new THREE.SphereGeometry(0.1, 12, 8),
+        grille: new THREE.BoxGeometry(1.42, 0.24, 0.06),
+        bezel: new THREE.TorusGeometry(0.13, 0.025, 8, 20),
+        lamp: new THREE.CircleGeometry(0.115, 20),
+        tailLamp: new THREE.CylinderGeometry(0.07, 0.07, 0.12, 12).rotateX(Math.PI / 2),
+        spear: new THREE.BoxGeometry(0.03, 0.035, 3.4),
+        flash: new THREE.BoxGeometry(0.02, 0.16, 2.3),
+        plate: new THREE.BoxGeometry(0.32, 0.16, 0.02),
+        antenna: new THREE.CylinderGeometry(0.005, 0.008, 1.0, 4),
+        mirror: new THREE.BoxGeometry(0.06, 0.08, 0.12),
+        paint: new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05,
+            envMap: env, envMapIntensity: 1.25 }),
+        glassMaterial: new THREE.MeshStandardMaterial({ color: '#7d8ea3', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.5,
+            envMap: env, envMapIntensity: 2.4, depthWrite: false }),
+        chrome: new THREE.MeshStandardMaterial({ color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }),
+        rubber: new THREE.MeshStandardMaterial({ color: '#121315', roughness: 0.85 }),
+        whitewallMaterial: new THREE.MeshStandardMaterial({ color: '#ece8df', roughness: 0.55 }),
+        interior: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.025 }),
+        shadow: new THREE.MeshStandardMaterial({ color: '#0c0b0b', roughness: 0.9 }),
+        headlamp: new THREE.MeshStandardMaterial({ color: '#cfd4d8', roughness: 0.1, metalness: 0.4, envMap: env, envMapIntensity: 1.6 }),
+        tail: new THREE.MeshBasicMaterial({ color: '#ff3b2f', toneMapped: false }),
+        plateMaterial: new THREE.MeshStandardMaterial({ color: '#b89a48', roughness: 0.5 }),
+    }
+    return carKit
+}
+
+// Every car's parts, grouped by mesh so the whole lot draws in a few calls.
+function Cars({ cars, tint }) {
+    const kit = getCarKit()
+    const groups = useMemo(() => {
+        const random = seeded(77)
+        const parts = new Map()
+        const add = (key, geometry, material, car, local, color) => {
+            if (!parts.has(key)) parts.set(key, { geometry, material, items: [] })
+            parts.get(key).items.push({ matrix: car.clone().multiply(local), color })
+        }
+        const lamps = []
+        cars.forEach((obstacle, index) => {
+            const type = CAR_TYPES[index % CAR_TYPES.length]
+            const [paint, accent] = PAINTS[index % PAINTS.length]
+            const car = matrix([obstacle.position[0], 0, obstacle.position[2]], [0, obstacle.rotationY, 0])
+            const id = matrix()
+            add(`body-${type}`, kit.bodies[type], kit.paint, car, id, paint)
+            add('flash', kit.flash, kit.paint, car, matrix([-0.94, 0.66, 0.1]), accent)
+            add('flash', kit.flash, kit.paint, car, matrix([0.94, 0.66, 0.1]), accent)
+            for (const side of [-1, 1]) add('spear', kit.spear, kit.chrome, car, matrix([side * 0.955, 0.78, 0.05]))
+            if (type !== 'convertible') {
+                add(`glass-${type}`, kit.glass[type], kit.glassMaterial, car, id)
+                add(`pillars-${type}`, kit.pillars[type], kit.paint, car, id, accent)
+                add(`roof-${type}`, kit.roofs[type], kit.paint, car, id, accent)
+            } else {
+                add('windscreen', kit.windscreen, kit.glassMaterial, car, matrix([0, 1.18, -1.12], [0.5, 0, 0]))
+                add('cockpit', kit.cockpit, kit.shadow, car, matrix([0, 1.02, 0.1]))
+                add('tonneau', kit.tonneau, kit.paint, car, matrix([0, 1.04, 1.28]), accent)
+            }
+            // Cabin: benches, dash, steering wheel, and whoever came to the show.
+            const interior = INTERIORS[index % INTERIORS.length]
+            for (const z of [0.55, -0.32]) {
+                add('seat-back', kit.seatBack, kit.interior, car, matrix([0, 1.12, z + 0.22], [-0.12, 0, 0]), interior)
+                add('seat-base', kit.seatBase, kit.interior, car, matrix([0, 0.98, z - 0.02]), interior)
+            }
+            add('dash', kit.dash, kit.interior, car, matrix([0, 1.02, -1.08]), '#2a2624')
+            add('wheel', kit.wheel, kit.shadow, car, matrix([-0.42, 1.14, -0.86], [-0.35, 0, 0]))
+            const seats = [[-0.4, -0.3], [0.4, -0.3], [-0.35, 0.58], [0.38, 0.58]].filter(() => random() < 0.55)
+            for (const [x, z] of seats) {
+                const lean = (random() - 0.5) * 0.12
+                add('head', kit.head, kit.shadow, car, matrix([x + lean, 1.27, z], [0, 0, 0], [1, 1.12, 1]))
+                add('shoulders', kit.shoulders, kit.shadow, car, matrix([x, 1.08, z + 0.02]))
+            }
+            // Wheels.
+            for (const [x, z] of [[-0.86, 1.39], [0.86, 1.39], [-0.86, -1.41], [0.86, -1.41]]) {
+                add('tire', kit.tire, kit.rubber, car, matrix([x, 0.38, z]))
+                add('hub', kit.hub, kit.chrome, car, matrix([x, 0.38, z]))
+                add('whitewall', kit.whitewall, kit.whitewallMaterial, car, matrix([x + Math.sign(x) * 0.135, 0.38, z]))
+            }
+            // Chrome: bumpers with overriders, grille, lamp bezels, mirrors.
+            for (const z of [-2.4, 2.38]) {
+                add('bumper', kit.bumper, kit.chrome, car, matrix([0, 0.44, z]))
+                for (const x of [-0.5, 0.5]) add('overrider', kit.overrider, kit.chrome, car, matrix([x, 0.52, z + Math.sign(z) * 0.05]))
+            }
+            add('grille', kit.grille, kit.chrome, car, matrix([0, 0.64, -2.43]))
+            for (const x of [-0.64, 0.64]) {
+                add('bezel', kit.bezel, kit.chrome, car, matrix([x, 0.78, -2.39]))
+                add('headlamp', kit.lamp, kit.headlamp, car, matrix([x, 0.78, -2.4], [0, Math.PI, 0]))
+                add('tail', kit.tailLamp, kit.tail, car, matrix([x * 1.2, 0.86, 2.32]))
+                const world = new THREE.Vector3(x * 1.2, 0.86, 2.5).applyMatrix4(car)
+                lamps.push({ position: world.toArray(), color: '#ff2a1c' })
+            }
+            add('mirror', kit.mirror, kit.chrome, car, matrix([-0.98, 1.06, -0.95]))
+            add('plate', kit.plate, kit.plateMaterial, car, matrix([0, 0.62, 2.45]))
+            if (index % 2 === 0) add('antenna', kit.antenna, kit.chrome, car, matrix([0.8, 1.4, -1.9], [0, 0, 0.08]))
+        })
+        return { meshes: [...parts.entries()], lamps }
+    }, [cars, kit])
+    // The screen's light faintly fills each cabin.
+    useLayoutEffect(() => {
+        kit.interior.emissive.set(tint ?? '#ffffff')
+    }, [kit, tint])
+    return <group>
+        {groups.meshes.map(([key, { geometry, material, items }]) => <MatrixInstances key={key} geometry={geometry} material={material} items={items}
+            renderOrder={material.transparent ? 2 : 0} />)}
+        <GlowPoints items={groups.lamps} size={0.9} opacity={0.85} />
+    </group>
+}
+
+// Speaker posts: a pole with a speaker hung each side, all instanced.
+function SpeakerPosts({ posts }) {
+    const parts = useMemo(() => {
+        const steel = new THREE.MeshStandardMaterial({ color: '#5b6266', metalness: 0.75, roughness: 0.35, envMap: nightEnvironment(), envMapIntensity: 1 })
+        const grey = new THREE.MeshStandardMaterial({ color: '#9aa1a4', metalness: 0.6, roughness: 0.3, envMap: nightEnvironment(), envMapIntensity: 1 })
+        const grille = new THREE.MeshStandardMaterial({ color: '#1f2224', roughness: 0.8 })
+        return [
+            { geometry: new THREE.CylinderGeometry(0.04, 0.05, 1.15, 10), material: steel, local: [[0, 0.58, 0]] },
+            { geometry: new THREE.CylinderGeometry(0.16, 0.2, 0.08, 14), material: steel, local: [[0, 0.04, 0]] },
+            { geometry: new THREE.BoxGeometry(0.5, 0.04, 0.05), material: steel, local: [[0, 1.12, 0]] },
+            { geometry: new THREE.BoxGeometry(0.2, 0.26, 0.11), material: grey, local: [[-0.22, 1.0, 0], [0.22, 1.0, 0]] },
+            { geometry: new THREE.CircleGeometry(0.075, 16), material: grille, local: [[-0.22, 1.0, 0.057], [0.22, 1.0, 0.057]] },
+        ]
+    }, [])
+    return <group>
+        {parts.map(({ geometry, material, local }, index) => <Instances key={index} geometry={geometry} material={material}
+            items={posts.flatMap(post => local.map(([x, y, z]) => ({ position: [post.position[0] + x, y, post.position[2] + z] })))} />)}
+    </group>
+}
+
+// ------------------------------------------------------------------- screen
+
+// The screen: a panelled white face on a steel lattice tower, photo projected on it.
+function ScreenTower({ screen, photo, portal }) {
+    const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4c4f52', metalness: 0.75, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 0.8 }), [])
+    const panel = useMemo(() => {
+        const map = screenPanelTexture()
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.2, roughness: [0.95, 0.8] }), emissive: '#2a2c30',
+            emissiveIntensity: 0.55, emissiveMap: map })
+    }, [])
+    const [x, y, z] = screen.position
+    const panelWidth = 18
+    const panelHeight = 10.4
+    const panelBottom = y - panelHeight / 2
+    const braces = useMemo(() => {
+        const items = []
+        for (const side of [-1, 1]) {
+            for (let level = 0; level < 6; level += 1) {
+                const yy = 0.4 + level * 1.0
+                items.push({ position: [side * 7.5, yy + 0.5, z - 0.75], rotation: [0, 0, side * 0.78] })
+                items.push({ position: [side * 7.5, yy + 0.5, z - 0.75], rotation: [0, 0, -side * 0.78] })
+            }
+        }
+        // Girders behind the face, glimpsed past its edges.
+        for (let level = 0; level < 5; level += 1) items.push({ position: [x, panelBottom + 1 + level * 2.1, z - 0.6], rotation: [0, 0, Math.PI / 2], scale: [1.4, panelWidth / 1.42, 1.4] })
+        return items
+    }, [x, z, panelBottom])
+    const brace = useMemo(() => new THREE.BoxGeometry(0.07, 1.42, 0.07), [])
+    const legs = useMemo(() => [-1, 1].flatMap(side => [-0.5, 0.5].map(offset => ({ position: [side * 7.5 + offset, (panelBottom + 1.2) / 2, z - 0.75], scale: [1, panelBottom + 1.2, 1] }))), [panelBottom, z])
+    const leg = useMemo(() => new THREE.BoxGeometry(0.16, 1, 0.16), [])
+    return <group>
+        <Instances geometry={leg} material={steel} items={legs} />
+        <Instances geometry={brace} material={steel} items={braces} />
+        {/* Back framing and a catwalk with a rail under the face. */}
+        <mesh material={steel} position={[x, y, z - 0.3]}><boxGeometry args={[panelWidth + 0.6, panelHeight + 0.6, 0.3]} /></mesh>
+        <mesh material={steel} position={[x, panelBottom - 0.9, z + 0.2]}><boxGeometry args={[panelWidth + 0.4, 0.08, 0.9]} /></mesh>
+        <mesh material={steel} position={[x, panelBottom - 0.25, z + 0.62]}><boxGeometry args={[panelWidth + 0.4, 0.04, 0.04]} /></mesh>
+        <mesh position={[x, y, z - 0.08]} material={panel}>
+            <planeGeometry args={[panelWidth, panelHeight]} />
+        </mesh>
+        <group position={[x, y, z]}>
+            <PhotoScreen photo={photo} width={screen.width} height={screen.height} portal={portal}
+                effect={{ brightness: 1.08, vignette: 0.32, tint: '#fff4e2' }} />
+        </group>
+        <Glow position={[x, y, z + 0.6]} color={photo?.tint ?? '#ffffff'} size={30} opacity={0.2} softness={2.6} />
+        {/* Haze lit by the picture, low over the lot in front of it. */}
+        <Glow position={[x, 1.6, z + 6]} color={photo?.tint ?? '#ffffff'} size={26} opacity={0.08} softness={2.8} />
+    </group>
+}
+
+// --------------------------------------------------------------- buildings
+
+function wallMaterial() {
+    const map = stuccoTexture()
+    return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.7, roughness: [0.92, 0.82] }) })
+}
+
+function ProjectionBooth() {
+    const stucco = useMemo(() => wallMaterial(), [])
+    const trim = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8a2c2c', roughness: 0.55, metalness: 0.1 }), [])
+    const sign = useMemo(() => signTexture('drivein-booth', 512, 128, (context, width, height) => {
+        context.fillStyle = '#101418'
+        context.fillRect(0, 0, width, height)
+        context.font = 'bold 74px "Trebuchet MS", sans-serif'
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.shadowColor = '#7fe9ff'
+        context.shadowBlur = 22
+        context.fillStyle = '#c9f7ff'
+        context.fillText('STARLIGHT', width / 2, height / 2 + 4)
+    }), [])
+    const poster = useMemo(() => signTexture('drivein-poster2', 256, 384, (context, width, height) => {
+        const gradient = context.createLinearGradient(0, 0, 0, height)
+        gradient.addColorStop(0, '#1c2f5a')
+        gradient.addColorStop(0.6, '#b8452e')
+        gradient.addColorStop(1, '#f2b35a')
+        context.fillStyle = gradient
+        context.fillRect(0, 0, width, height)
+        context.fillStyle = '#ffe9c2'
+        context.beginPath(); context.arc(width * 0.62, height * 0.5, 40, 0, Math.PI * 2); context.fill()
+        context.fillStyle = '#1a1410'
+        context.beginPath(); context.moveTo(0, height * 0.72)
+        for (let x = 0; x <= width; x += 16) context.lineTo(x, height * (0.66 + 0.05 * Math.sin(x * 0.05)))
+        context.lineTo(width, height); context.lineTo(0, height); context.fill()
+        context.fillStyle = '#fff4dc'
+        context.font = 'bold 34px Georgia, serif'
+        context.textAlign = 'center'
+        context.fillText('COMING', width / 2, 58)
+        context.fillText('SOON', width / 2, 96)
+        context.strokeStyle = '#f5d9a0'
+        context.lineWidth = 6
+        context.strokeRect(5, 5, width - 10, height - 10)
+    }), [])
+    return <group position={[-7, 0, -6.5]} rotation={[0, -0.18, 0]}>
+        <mesh material={stucco} position={[0, 1.8, 0]}><boxGeometry args={[4.4, 3.6, 3.2]} /></mesh>
+        <mesh material={trim} position={[0, 3.66, 0]}><boxGeometry args={[4.8, 0.14, 3.6]} /></mesh>
+        <mesh position={[0, 3.56, 0]}><boxGeometry args={[4.6, 0.12, 3.4]} /><meshStandardMaterial map={checkerTexture()} roughness={0.6} /></mesh>
+        <mesh position={[0, 0.12, 0]}><boxGeometry args={[4.5, 0.24, 3.3]} /><meshStandardMaterial color="#3a3632" roughness={0.9} /></mesh>
+        {/* Roof vent stack. */}
+        <mesh position={[1.2, 4.1, 0.6]}><cylinderGeometry args={[0.18, 0.2, 0.9, 12]} /><meshStandardMaterial color="#6a6d70" metalness={0.6} roughness={0.5} /></mesh>
+        {/* Projection window facing the screen, with the lamp glowing in it. */}
+        <mesh position={[0, 2.6, -1.61]}><planeGeometry args={[1.3, 0.7]} /><meshBasicMaterial color="#fff3d0" toneMapped={false} /></mesh>
+        <Glow position={[0, 2.6, -1.75]} color="#fff1cf" size={2.6} opacity={0.95} />
+        <mesh position={[1.2, 1.1, 1.61]}><planeGeometry args={[0.9, 2.1]} /><meshStandardMaterial color="#5a3d2b" roughness={0.7} /></mesh>
+        {/* Lit poster case and a wall lamp on the side facing the lot. */}
+        <mesh position={[2.21, 1.75, 0.45]} rotation={[0, Math.PI / 2, 0]}><boxGeometry args={[1.12, 1.6, 0.06]} /><meshStandardMaterial color="#2a2a2c" metalness={0.6} roughness={0.35} /></mesh>
+        <mesh position={[2.25, 1.75, 0.45]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[0.96, 1.44]} /><meshBasicMaterial map={poster} toneMapped={false} /></mesh>
+        <Glow position={[2.6, 1.75, 0.45]} color="#ffcf9a" size={2.4} opacity={0.3} />
+        <mesh position={[2.3, 3.05, -0.75]}><boxGeometry args={[0.22, 0.18, 0.34]} /><meshStandardMaterial color="#2e3134" metalness={0.6} roughness={0.4} /></mesh>
+        <mesh position={[2.3, 2.95, -0.75]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[0.2, 0.3]} /><meshBasicMaterial color="#ffe2b4" toneMapped={false} side={THREE.DoubleSide} /></mesh>
+        <Glow position={[2.45, 2.9, -0.75]} color="#ffcf8f" size={2.2} opacity={0.75} />
+        <mesh position={[0, 4.35, 0.2]}><boxGeometry args={[3.6, 1.0, 0.12]} /><meshStandardMaterial color="#14181c" /></mesh>
+        <mesh position={[0, 4.35, 0.27]}><planeGeometry args={[3.4, 0.85]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>
+        <Glow position={[0, 4.35, 0.6]} color="#56dfff" size={5} opacity={0.35} />
+    </group>
+}
+
+function ConcessionStand() {
+    const stucco = useMemo(() => wallMaterial(), [])
+    const neon = useMemo(() => signTexture('drivein-snacks', 512, 160, (context, width, height) => {
+        context.clearRect(0, 0, width, height)
+        context.font = 'italic bold 96px "Brush Script MT", "Trebuchet MS", cursive'
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.shadowColor = '#ff4f7a'
+        context.shadowBlur = 26
+        context.strokeStyle = '#ff8fa8'
+        context.lineWidth = 5
+        context.strokeText('Snacks', width / 2, height / 2)
+        context.fillStyle = '#ffe1e8'
+        context.fillText('Snacks', width / 2, height / 2)
+    }), [])
+    const menu = useMemo(() => signTexture('drivein-menu', 256, 256, (context, width) => {
+        context.fillStyle = '#1c1a17'
+        context.fillRect(0, 0, width, width)
+        context.fillStyle = '#ffe9b8'
+        context.font = 'bold 26px "Trebuchet MS", sans-serif'
+        context.fillText('POPCORN', 22, 50)
+        context.fillText('HOT DOGS', 22, 100)
+        context.fillText('MALTS', 22, 150)
+        context.fillText('SODA POP', 22, 200)
+        context.fillStyle = '#ff8a5b'
+        for (const [index, price] of ['25¢', '35¢', '30¢', '10¢'].entries()) context.fillText(price, 180, 50 + index * 50)
+    }), [])
+    const interior = useMemo(() => signTexture('drivein-counter', 256, 128, (context, width, height) => {
+        const gradient = context.createLinearGradient(0, 0, 0, height)
+        gradient.addColorStop(0, '#fff0cf')
+        gradient.addColorStop(1, '#e8a45c')
+        context.fillStyle = gradient
+        context.fillRect(0, 0, width, height)
+        // Shelves, a popcorn machine and a soda fountain behind the glass.
+        context.fillStyle = 'rgba(90,50,24,0.55)'
+        for (const y of [30, 62]) context.fillRect(0, y, width, 5)
+        context.fillStyle = 'rgba(200,40,40,0.8)'
+        context.fillRect(30, 70, 50, 58)
+        context.fillStyle = 'rgba(255,250,200,0.9)'
+        context.fillRect(36, 76, 38, 26)
+        context.fillStyle = 'rgba(60,70,80,0.75)'
+        context.fillRect(160, 80, 70, 48)
+        for (let index = 0; index < 9; index += 1) {
+            context.fillStyle = ['#d23a2f', '#2f7fd2', '#f2c94c'][index % 3]
+            context.fillRect(10 + index * 26, 12, 14, 18)
+        }
+    }), [])
+    return <group position={[14.5, 0, -9]} rotation={[0, -Math.PI / 2, 0]}>
+        <mesh material={stucco} position={[0, 1.7, 0]}><boxGeometry args={[7, 3.4, 4.6]} /></mesh>
+        <mesh position={[0, 3.48, 0]}><boxGeometry args={[7.4, 0.16, 5]} /><meshStandardMaterial color="#2e6f73" roughness={0.5} metalness={0.2} /></mesh>
+        <mesh position={[0, 3.32, 0]}><boxGeometry args={[7.2, 0.16, 4.8]} /><meshStandardMaterial map={checkerTexture()} roughness={0.6} /></mesh>
+        <mesh position={[0, 0.15, 0]}><boxGeometry args={[7.1, 0.3, 4.7]} /><meshStandardMaterial color="#2e6f73" roughness={0.7} /></mesh>
+        {/* Serving windows, warm inside. */}
+        {[-2, 0, 2].map(x => <group key={x}>
+            <mesh position={[x, 1.55, 2.31]}><planeGeometry args={[1.5, 1.1]} /><meshBasicMaterial map={interior} toneMapped={false} /></mesh>
+            <mesh position={[x, 0.95, 2.45]}><boxGeometry args={[1.7, 0.08, 0.32]} /><meshStandardMaterial color="#d8d2c4" metalness={0.5} roughness={0.3} /></mesh>
+        </group>)}
+        <Glow position={[0, 1.6, 2.9]} color="#ffbf75" size={8} opacity={0.42} />
+        {/* Striped awning. */}
+        <mesh position={[0, 2.55, 2.85]} rotation={[0.42, 0, 0]}><planeGeometry args={[7.2, 1.4]} />
+            <meshStandardMaterial map={awningTexture()} side={THREE.DoubleSide} roughness={0.8} /></mesh>
+        <mesh position={[2.7, 2.15, 2.31]}><planeGeometry args={[1.1, 1.1]} /><meshBasicMaterial map={menu} toneMapped={false} /></mesh>
+        {/* Neon script on the roof. */}
+        <mesh position={[0, 4.4, 0.6]}><planeGeometry args={[4.2, 1.3]} /><meshBasicMaterial map={neon} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <Glow position={[0, 4.4, 1.0]} color="#ff4f7a" size={6.5} opacity={0.5} />
+    </group>
+}
+
+function TicketBooth({ position, rotationY }) {
+    const sign = useMemo(() => signTexture('drivein-tickets', 512, 128, (context, width, height) => {
+        context.clearRect(0, 0, width, height)
+        context.font = 'bold 84px "Trebuchet MS", sans-serif'
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.shadowColor = '#ffb02e'
+        context.shadowBlur = 24
+        context.strokeStyle = '#ffcf6e'
+        context.lineWidth = 5
+        context.strokeText('TICKETS', width / 2, height / 2)
+        context.fillStyle = '#fff4d6'
+        context.fillText('TICKETS', width / 2, height / 2)
+    }), [])
+    const stucco = useMemo(() => wallMaterial(), [])
+    const red = useMemo(() => new THREE.MeshStandardMaterial({ color: '#a8302f', roughness: 0.5, metalness: 0.15 }), [])
+    return <group position={position} rotation={[0, rotationY, 0]}>
+        <mesh material={stucco} position={[0, 0.55, 0]}><boxGeometry args={[1.7, 1.1, 1.7]} /></mesh>
+        {/* Glass booth, lit from inside. */}
+        <mesh position={[0, 1.6, 0]}><boxGeometry args={[1.6, 1.0, 1.6]} /><meshBasicMaterial color="#ffd9a0" toneMapped={false} transparent opacity={0.55} depthWrite={false} /></mesh>
+        <mesh position={[0, 1.45, 0]}><boxGeometry args={[0.7, 0.7, 0.7]} /><meshStandardMaterial color="#2a1e18" roughness={0.9} /></mesh>
+        {[[-0.79, -0.79], [0.79, -0.79], [-0.79, 0.79], [0.79, 0.79]].map(([x, z]) => <mesh key={`${x}${z}`} material={red} position={[x, 1.6, z]}>
+            <boxGeometry args={[0.08, 1.0, 0.08]} /></mesh>)}
+        <mesh material={red} position={[0, 2.16, 0]}><boxGeometry args={[2.3, 0.14, 2.3]} /></mesh>
+        <mesh position={[0, 2.08, 0]}><boxGeometry args={[2.1, 0.06, 2.1]} /><meshStandardMaterial map={checkerTexture()} roughness={0.6} /></mesh>
+        <mesh position={[0, 2.6, 0]}><boxGeometry args={[1.9, 0.6, 0.08]} /><meshStandardMaterial color="#15181b" roughness={0.6} /></mesh>
+        {[-1, 1].map(side => <mesh key={side} position={[0, 2.6, side * 0.05]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
+            <planeGeometry args={[1.8, 0.48]} /><meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} /></mesh>)}
+        <Glow position={[0, 1.6, 0]} color="#ffc27a" size={4.2} opacity={0.45} />
+        <Glow position={[0, 2.6, 0]} color="#ffa63a" size={3.4} opacity={0.4} />
+    </group>
+}
+
+// A tall roadside marquee: neon name, chaser bulbs and a letterboard showing
+// tonight's feature (the album).
+function Marquee({ position, rotationY, title }) {
+    const name = useMemo(() => signTexture('drivein-marquee-name', 1024, 384, (context, width, height) => {
+        context.fillStyle = '#0d2a35'
+        context.fillRect(0, 0, width, height)
+        context.strokeStyle = '#f6d58a'
+        context.lineWidth = 10
+        context.strokeRect(14, 14, width - 28, height - 28)
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.font = 'italic bold 170px "Brush Script MT", "Trebuchet MS", cursive'
+        context.shadowColor = '#ff4f9a'
+        context.shadowBlur = 30
+        context.lineWidth = 8
+        context.strokeStyle = '#ff7ab8'
+        context.strokeText('Starlight', width / 2, height * 0.4)
+        context.fillStyle = '#fff0f6'
+        context.fillText('Starlight', width / 2, height * 0.4)
+        context.font = 'bold 84px "Trebuchet MS", sans-serif'
+        context.shadowColor = '#4fe3ff'
+        context.strokeStyle = '#7febff'
+        context.lineWidth = 5
+        context.strokeText('DRIVE-IN', width / 2, height * 0.78)
+        context.fillStyle = '#e9fdff'
+        context.fillText('DRIVE-IN', width / 2, height * 0.78)
+    }), [])
+    const feature = (title || 'Tonight').toUpperCase().slice(0, 22)
+    const board = useMemo(() => signTexture(`drivein-letterboard:${feature}`, 1024, 384, (context, width, height) => {
+        context.fillStyle = '#fbf6e8'
+        context.fillRect(0, 0, width, height)
+        context.strokeStyle = 'rgba(0,0,0,0.12)'
+        context.lineWidth = 3
+        for (const y of [128, 256]) { context.beginPath(); context.moveTo(0, y); context.lineTo(width, y); context.stroke() }
+        context.fillStyle = '#16120f'
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.font = 'bold 84px "Trebuchet MS", "Arial Narrow", sans-serif'
+        context.fillText('NOW SHOWING', width / 2, 66)
+        let size = 96
+        context.font = `bold ${size}px "Trebuchet MS", "Arial Narrow", sans-serif`
+        while (context.measureText(feature).width > width - 60 && size > 40) {
+            size -= 4
+            context.font = `bold ${size}px "Trebuchet MS", "Arial Narrow", sans-serif`
+        }
+        context.fillStyle = '#b3221d'
+        context.fillText(feature, width / 2, 192)
+        context.fillStyle = '#16120f'
+        context.font = 'bold 72px "Trebuchet MS", "Arial Narrow", sans-serif'
+        context.fillText('DUSK TIL DAWN', width / 2, 320)
+    }), [feature])
+    const { bulbs, halos, rays } = useMemo(() => {
+        const bulbs = [[], []]
+        const halos = [[], []]
+        const parent = matrix(position, [0, rotationY, 0])
+        let index = 0
+        const ring = (cx, cy, width, height, spacing) => {
+            const perimeter = []
+            for (let x = -width / 2; x <= width / 2 + 1e-6; x += spacing) perimeter.push([x, height / 2], [x, -height / 2])
+            for (let y = -height / 2 + spacing; y < height / 2 - 1e-6; y += spacing) perimeter.push([-width / 2, y], [width / 2, y])
+            for (const [x, y] of perimeter) {
+                const local = [cx + x, cy + y, 0.2]
+                bulbs[index % 2].push({ position: local })
+                halos[index % 2].push({ position: new THREE.Vector3(...local).applyMatrix4(parent).toArray(), color: '#ffd27a' })
+                index += 1
+            }
+        }
+        ring(0, 7.0, 5.4, 2.2, 0.3)
+        // A starburst on top.
+        const rays = Array.from({ length: 14 }, (_, ray) => ({ position: [0, 8.9, 0.05], rotation: [0, 0, ray / 14 * Math.PI * 2], scale: [1, 0.4 + (ray % 2) * 0.45, 1] }))
+        return { bulbs, halos, rays }
+    }, [position, rotationY])
+    const bulbGeometry = useMemo(() => new THREE.SphereGeometry(0.055, 8, 6), [])
+    const on = useMemo(() => [new THREE.MeshBasicMaterial({ color: '#ffe7a8', toneMapped: false }), new THREE.MeshBasicMaterial({ color: '#ffe7a8', toneMapped: false })], [])
+    const haloMaterials = useMemo(() => [glowPointsMaterial(0.75, 0.9), glowPointsMaterial(0.75, 0.9)], [])
+    const ray = useMemo(() => new THREE.BoxGeometry(0.06, 1.0, 0.04).translate(0, 0.55, 0), [])
+    const gold = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffcf6a', toneMapped: false }), [])
+    const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3d4247', metalness: 0.7, roughness: 0.4, envMap: nightEnvironment(), envMapIntensity: 1 }), [])
+    // Chase: the two sets of bulbs trade places.
+    useFrame(({ clock }) => {
+        const phase = Math.floor(clock.elapsedTime * 2.6) % 2
+        on.forEach((material, set) => { material.color.set(set === phase ? '#fff0c0' : '#6a4a22') })
+        haloMaterials.forEach((material, set) => { material.opacity = set === phase ? 0.95 : 0.12 })
+    })
+    return <group>
+        <group position={position} rotation={[0, rotationY, 0]}>
+            {[-1.7, 1.7].map(x => <mesh key={x} material={steel} position={[x, 3.0, 0]}><boxGeometry args={[0.24, 6, 0.24]} /></mesh>)}
+            <mesh material={steel} position={[0, 7.0, -0.08]}><boxGeometry args={[5.8, 2.6, 0.3]} /></mesh>
+            <mesh position={[0, 7.0, 0.08]}><planeGeometry args={[5.2, 1.95]} /><meshBasicMaterial map={name} toneMapped={false} /></mesh>
+            <mesh material={steel} position={[0, 4.55, -0.06]}><boxGeometry args={[5.0, 1.9, 0.26]} /></mesh>
+            <mesh position={[0, 4.55, 0.08]}><planeGeometry args={[4.7, 1.62]} /><meshBasicMaterial map={board} toneMapped={false} color="#f2ead6" /></mesh>
+            {bulbs.map((items, set) => <Instances key={set} geometry={bulbGeometry} material={on[set]} items={items} />)}
+            <Instances geometry={ray} material={gold} items={rays} />
+            <mesh position={[0, 8.9, 0.08]}><circleGeometry args={[0.22, 16]} /><meshBasicMaterial color="#fff2c8" toneMapped={false} /></mesh>
+            <Glow position={[0, 7.0, 0.6]} color="#ff5aa0" size={8} opacity={0.32} />
+            <Glow position={[0, 4.55, 0.6]} color="#fff0d0" size={6} opacity={0.22} />
+            <Glow position={[0, 8.9, 0.3]} color="#ffcf6a" size={3} opacity={0.5} />
+        </group>
+        {halos.map((items, set) => <GlowPoints key={set} items={items} material={haloMaterials[set]} />)}
+    </group>
+}
+
+// ---------------------------------------------------------------- dressing
+
+// Tall lamp posts with a shaded head over the lot.
+function LampPosts({ lamps }) {
+    const parts = useMemo(() => {
+        const steel = new THREE.MeshStandardMaterial({ color: '#2f3336', metalness: 0.7, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 1 })
+        const bulb = new THREE.MeshBasicMaterial({ color: '#fff0d2', toneMapped: false })
+        const arm = new THREE.CylinderGeometry(0.045, 0.045, 1.3, 8).rotateZ(Math.PI / 2).translate(0.6, 0, 0)
+        return [
+            { geometry: new THREE.CylinderGeometry(0.08, 0.12, 6.2, 10), material: steel, local: [0, 3.1, 0] },
+            { geometry: new THREE.CylinderGeometry(0.22, 0.28, 0.5, 10), material: steel, local: [0, 0.25, 0] },
+            { geometry: arm, material: steel, local: [0, 6.0, 0] },
+            { geometry: new THREE.ConeGeometry(0.42, 0.32, 16, 1, true), material: steel, local: [1.2, 6.0, 0] },
+            { geometry: new THREE.CircleGeometry(0.34, 16).rotateX(Math.PI / 2), material: bulb, local: [1.2, 5.86, 0] },
+        ]
+    }, [])
+    const items = useMemo(() => parts.map(({ local }) => lamps.map(([x, z, angle]) => {
+        const [lx, ly, lz] = local
+        return { position: [x + Math.cos(angle) * lx - Math.sin(angle) * lz, ly, z - Math.sin(angle) * lx - Math.cos(angle) * lz], rotation: [0, angle, 0] }
+    })), [parts, lamps])
+    return <group>
+        {parts.map(({ geometry, material }, index) => <Instances key={index} geometry={geometry} material={material} items={items[index]} />)}
+        {lamps.map(([x, z, angle]) => <Glow key={`${x},${z}`} position={[x + Math.cos(angle) * 1.2, 5.75, z - Math.sin(angle) * 1.2]} color="#ffcf94" size={3.4} opacity={0.75} />)}
+        <GlowPoints items={lamps.map(([x, z, angle]) => ({ position: [x + Math.cos(angle) * 1.2, 5.8, z - Math.sin(angle) * 1.2], color: '#fff2d8' }))} size={1.1} />
+    </group>
+}
+
+function PicnicArea({ tables }) {
+    const parts = useMemo(() => {
+        const map = woodTexture()
+        const wood = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.7] }) })
+        const legGeometry = new THREE.BoxGeometry(0.08, 0.95, 0.08)
+        return [
+            { geometry: new THREE.BoxGeometry(1.9, 0.06, 0.78), material: wood, local: [[0, 0.76, 0, 0]] },
+            { geometry: new THREE.BoxGeometry(1.9, 0.05, 0.28), material: wood, local: [[0, 0.45, 0.62, 0], [0, 0.45, -0.62, 0]] },
+            { geometry: new THREE.BoxGeometry(0.08, 0.06, 1.5), material: wood, local: [[-0.7, 0.4, 0, 0], [0.7, 0.4, 0, 0]] },
+            { geometry: legGeometry, material: wood, local: [[-0.7, 0.4, 0.3, -0.55], [-0.7, 0.4, -0.3, 0.55], [0.7, 0.4, 0.3, -0.55], [0.7, 0.4, -0.3, 0.55]] },
+        ]
+    }, [])
+    const items = useMemo(() => parts.map(({ local }) => tables.flatMap(([x, z, angle]) => local.map(([lx, ly, lz, tilt]) => ({
+        position: [x + Math.cos(angle) * lx + Math.sin(angle) * lz, ly, z - Math.sin(angle) * lx + Math.cos(angle) * lz],
+        rotation: [tilt, angle, 0],
+    })))), [parts, tables])
+    // Popcorn boxes and soda cups left on the tables.
+    const props = useMemo(() => {
+        const random = seeded(31)
+        const cups = []
+        const boxes = []
+        for (const [x, z] of tables) {
+            for (let index = 0; index < 2; index += 1) {
+                const position = [x + (random() - 0.5) * 1.4, 0.79, z + (random() - 0.5) * 0.4]
+                if (index) cups.push({ position: [position[0], 0.86, position[2]], color: random() < 0.5 ? '#e23d3d' : '#f2efe8' })
+                else boxes.push({ position: [position[0], 0.87, position[2]], rotation: [0, random() * 3, 0] })
+            }
+        }
+        return { cups, boxes }
+    }, [tables])
+    const cup = useMemo(() => new THREE.CylinderGeometry(0.045, 0.035, 0.14, 10), [])
+    const box = useMemo(() => new THREE.BoxGeometry(0.11, 0.16, 0.08), [])
+    const paper = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }), [])
+    const popcorn = useMemo(() => new THREE.MeshStandardMaterial({ map: awningTexture(), roughness: 0.7 }), [])
+    return <group>
+        {parts.map(({ geometry, material }, index) => <Instances key={index} geometry={geometry} material={material} items={items[index]} />)}
+        <Instances geometry={cup} material={paper} items={props.cups} />
+        <Instances geometry={box} material={popcorn} items={props.boxes} />
+    </group>
+}
+
+function TrashBins({ bins }) {
+    const can = useMemo(() => new THREE.CylinderGeometry(0.3, 0.27, 0.9, 16), [])
+    const lid = useMemo(() => new THREE.SphereGeometry(0.31, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), [])
+    const metal = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2d5d58', metalness: 0.5, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 1 }), [])
+    return <group>
+        <Instances geometry={can} material={metal} items={bins.map(([x, z]) => ({ position: [x, 0.45, z] }))} />
+        <Instances geometry={lid} material={metal} items={bins.map(([x, z]) => ({ position: [x, 0.9, z] }))} />
+    </group>
+}
+
+// Warm bulbs and pennant bunting strung on sagging wires.
+function Strands({ lights = [], bunting = [], poles = [] }) {
+    const { wire, bulbs, flags } = useMemo(() => {
+        const random = seeded(13)
+        const segments = []
+        const bulbs = []
+        const flags = []
+        const colours = ['#d8322c', '#f3efe4', '#2f6fbf', '#f2c230', '#2f9c95']
+        for (const [a, b, sag] of lights) {
+            const points = catenary(a, b, sag, 18)
+            points.forEach((point, index) => {
+                if (index) segments.push(...points[index - 1], ...point)
+                if (index % 2 === 1) bulbs.push({ position: [point[0], point[1] - 0.08, point[2]], color: random() < 0.15 ? '#ffb27a' : '#ffd9a0' })
+            })
+        }
+        for (const [a, b, sag] of bunting) {
+            const steps = Math.max(6, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.42))
+            const points = catenary(a, b, sag, steps)
+            points.forEach((point, index) => {
+                if (!index) return
+                const previous = points[index - 1]
+                segments.push(...previous, ...point)
+                const mid = previous.map((value, axis) => (value + point[axis]) / 2)
+                flags.push({ position: mid, rotation: [0, -Math.atan2(point[2] - previous[2], point[0] - previous[0]), Math.atan2(point[1] - previous[1], Math.hypot(point[0] - previous[0], point[2] - previous[2]))],
+                    color: colours[index % colours.length] })
+            })
+        }
+        const wire = new THREE.BufferGeometry()
+        wire.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
+        return { wire, bulbs, flags }
+    }, [lights, bunting])
+    useLayoutEffect(() => () => wire.dispose(), [wire])
+    const bulb = useMemo(() => new THREE.SphereGeometry(0.065, 10, 8), [])
+    const bulbMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffe0aa', toneMapped: false }), [])
+    const flag = useMemo(() => {
+        const shape = new THREE.Shape()
+        shape.moveTo(-0.17, 0)
+        shape.lineTo(0.17, 0)
+        shape.lineTo(0, -0.34)
+        shape.lineTo(-0.17, 0)
+        return new THREE.ShapeGeometry(shape)
+    }, [])
+    const cloth = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, side: THREE.DoubleSide }), [])
+    const pole = useMemo(() => new THREE.CylinderGeometry(0.07, 0.09, 4.4, 8), [])
+    const wood = useMemo(() => new THREE.MeshStandardMaterial({ map: woodTexture(), color: '#8a7a6a', roughness: 0.9 }), [])
+    return <group>
+        <lineSegments geometry={wire}><lineBasicMaterial color="#121110" /></lineSegments>
+        <Instances geometry={bulb} material={bulbMaterial} items={bulbs.map(({ position }) => ({ position }))} />
+        <GlowPoints items={bulbs} size={0.75} opacity={0.75} />
+        {flags.length > 0 && <Instances geometry={flag} material={cloth} items={flags} />}
+        {poles.length > 0 && <Instances geometry={pole} material={wood} items={poles.map(([x, z]) => ({ position: [x, 2.2, z] }))} />}
+    </group>
+}
+
+// Low puddles of rainwater: dark, glassy, mirroring the screen and the sky.
+function Puddles({ puddles }) {
+    const geometry = useMemo(() => {
+        const random = seeded(8)
+        const shape = new THREE.Shape()
+        const steps = 28
+        const wobble = Array.from({ length: 4 }, () => [random() * 6, 0.08 + random() * 0.1])
+        for (let step = 0; step <= steps; step += 1) {
+            const angle = step / steps * Math.PI * 2
+            const r = 1 + wobble.reduce((sum, [phase, amount], octave) => sum + Math.sin(angle * (octave + 2) + phase) * amount, 0)
+            const point = [Math.cos(angle) * r * 0.5, Math.sin(angle) * r * 0.5]
+            if (step) shape.lineTo(...point); else shape.moveTo(...point)
+        }
+        const result = new THREE.ShapeGeometry(shape, 4)
+        // UVs from the centre outward, for the soft rim.
+        const position = result.getAttribute('position')
+        const uv = result.getAttribute('uv')
+        for (let index = 0; index < position.count; index += 1) uv.setXY(index, position.getX(index) / 1.4 + 0.5, position.getY(index) / 1.4 + 0.5)
+        result.rotateX(-Math.PI / 2)
+        return result
+    }, [])
+    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a5060', roughness: 0.06, metalness: 1, envMap: nightEnvironment(), envMapIntensity: 0.75,
+        alphaMap: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
+    const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.012, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
+    return <Instances geometry={geometry} material={material} items={items} />
+}
+
+function Surroundings({ quality }) {
+    const { pines, oaks, hills, posts, town } = useMemo(() => {
+        const random = seeded(41)
+        const pines = []
+        const oaks = []
+        const count = quality === 'high' ? 300 : 130
+        for (let index = 0; index < count; index += 1) {
+            const angle = random() * Math.PI * 2
+            const radius = 30 + random() * 46
+            const x = Math.cos(angle) * radius
+            const z = -23 + Math.sin(angle) * radius * 0.9
+            const h = 6 + random() * 9
+            const shade = 0.6 + random() * 0.4
+            if (random() < 0.7) pines.push({ position: [x, 0, z], scale: [h * 0.3, h, h * 0.3], rotation: [0, random() * 6, 0], color: new THREE.Color('#0d1a12').multiplyScalar(shade) })
+            else oaks.push({ position: [x, h * 0.5, z], scale: [h * 0.26, h * 0.32, h * 0.26], rotation: [0, random() * 6, 0], color: new THREE.Color('#111c12').multiplyScalar(shade) })
+        }
+        const hills = Array.from({ length: 9 }, (_, index) => {
+            const angle = (index / 9) * Math.PI * 2 + random()
+            return { position: [Math.cos(angle) * 110, -6, -23 + Math.sin(angle) * 110], scale: [40 + random() * 30, 14 + random() * 10, 30] }
+        })
+        const posts = []
+        for (let x = -20; x <= 20; x += 2.5) posts.push({ position: [x, 0.6, 0.6] }, { position: [x, 0.6, -46.6] })
+        for (let z = 0.6; z >= -46.6; z -= 2.5) posts.push({ position: [-20.4, 0.6, z] }, { position: [20.4, 0.6, z] })
+        // A small town's glow low on the horizon, off to one side.
+        const town = Array.from({ length: 5 }, (_, index) => [60 + index * 9, 2 + random() * 2, -80 - random() * 20])
+        return { pines, oaks, hills, posts, town }
+    }, [quality])
+    const pine = useMemo(() => {
+        const tiers = [[0.5, 0.42, 0.18], [0.4, 0.38, 0.42], [0.28, 0.32, 0.66], [0.15, 0.26, 0.86]].map(([radius, height, y]) => new THREE.ConeGeometry(radius, height, 7).translate(0, y, 0))
+        const trunk = new THREE.CylinderGeometry(0.04, 0.05, 0.2, 5).translate(0, 0.1, 0)
+        return mergeGeometries([trunk, ...tiers])
+    }, [])
+    const oak = useMemo(() => new THREE.IcosahedronGeometry(1, 1), [])
+    const leaves = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true }), [])
+    const hill = useMemo(() => new THREE.SphereGeometry(1, 16, 10), [])
+    const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0a1010', roughness: 1 }), [])
+    const post = useMemo(() => new THREE.BoxGeometry(0.12, 1.2, 0.12), [])
+    const wood = useMemo(() => {
+        const map = woodTexture()
+        return new THREE.MeshStandardMaterial({ map, color: '#9a8a7a', ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }) })
+    }, [])
+    return <group>
+        <Instances geometry={pine} material={leaves} items={pines} />
+        <Instances geometry={oak} material={leaves} items={oaks} />
+        <Instances geometry={hill} material={hillMaterial} items={hills} />
+        <Instances geometry={post} material={wood} items={posts} />
+        {/* Fence rails. */}
+        {[[0, 0.6, 40.8, 0], [0, -46.6, 40.8, 0], [-20.4, -23, 47.2, Math.PI / 2], [20.4, -23, 47.2, Math.PI / 2]].map(([x, z, length, rotation]) =>
+            [0.45, 0.95].map(y => <mesh key={`${x},${z},${y}`} material={wood} position={[x, y, z]} rotation={[0, rotation, 0]}>
+                <boxGeometry args={[length, 0.1, 0.05]} />
+            </mesh>))}
+        {town.map((position, index) => <Glow key={index} position={position} color="#ffb070" size={26} opacity={0.12} softness={2.4} />)}
+    </group>
+}
+
+// ------------------------------------------------------------------- layout
+
+const LAMPS = [[-15.6, -12.5, 0], [-15.6, -29, 0], [15.6, -15.8, Math.PI], [15.6, -30, Math.PI], [-12.2, -38.6, 0], [12.2, -38.6, Math.PI]]
+const TABLES = [[9.0, -7.0, 0], [9.0, -10.6, 0]]
+const BINS = [[11.6, -4.6], [11.6, -13.2]]
+const PUDDLES = [
+    { x: 1.7, z: -13.4, rx: 1.0, rz: 0.6, angle: -0.3 },
+    { x: 1.6, z: -19.6, rx: 2.2, rz: 1.1, angle: 0.2 },
+    { x: -11.8, z: -19.8, rx: 1.4, rz: 0.8, angle: -0.5 }, { x: 8.6, z: -20.2, rx: 1.6, rz: 0.9, angle: 0.6 },
+    { x: -3.2, z: -28.6, rx: 2.0, rz: 1.2, angle: 0.3 }, { x: 5.0, z: -30.8, rx: 1.3, rz: 0.8, angle: -0.2 },
+    { x: 13.4, z: -26.4, rx: 1.2, rz: 0.7, angle: 0.8 }, { x: -14.4, z: -34.0, rx: 1.7, rz: 1.0, angle: 0.2 },
+    { x: 0.4, z: -35.6, rx: 2.6, rz: 1.3, angle: 0.05 },
+]
+
+// Folks' things by their cars: camp chairs, coolers and blankets (the
+// third row nearest the entrance). Chairs face the screen.
+const CHAIRS = [[-8.5, -11.3], [-6.9, -11.3], [6.1, -10.9]]
+const COOLERS = [[-7.7, -9.9, '#c8352e'], [6.0, -9.3, '#2f6fbf']]
+const GROUND_BLANKETS = [[-7.7, -11.0, 2.6, 1.9, 0.05]]
+
+const plaidTexture = () => paintedTexture('drivein-plaid', 256, context => {
+    context.fillStyle = '#b8322c'
+    context.fillRect(0, 0, 256, 256)
+    for (let index = 0; index < 8; index += 1) {
+        context.fillStyle = index % 2 ? 'rgba(20,24,40,0.55)' : 'rgba(250,240,220,0.35)'
+        context.fillRect(index * 32 + 4, 0, index % 2 ? 14 : 5, 256)
+        context.fillRect(0, index * 32 + 4, 256, index % 2 ? 14 : 5)
+    }
+}, { repeat: [2, 2] })
+
+function Picnickers({ roofBlanket }) {
+    const parts = useMemo(() => {
+        const frame = new THREE.MeshStandardMaterial({ color: '#2a2c30', metalness: 0.7, roughness: 0.4, envMap: nightEnvironment(), envMapIntensity: 1 })
+        const fabric = new THREE.MeshStandardMaterial({ color: '#2f5f8a', roughness: 0.85 })
+        const leg = new THREE.CylinderGeometry(0.015, 0.015, 0.62, 6)
+        return {
+            chair: [
+                { geometry: new THREE.BoxGeometry(0.52, 0.04, 0.46), material: fabric, local: [[0, 0.42, 0, -0.08]] },
+                { geometry: new THREE.BoxGeometry(0.52, 0.56, 0.04), material: fabric, local: [[0, 0.72, 0.25, -0.22]] },
+                { geometry: leg, material: frame, local: [[-0.24, 0.22, 0, 0.62], [-0.24, 0.22, 0, -0.62], [0.24, 0.22, 0, 0.62], [0.24, 0.22, 0, -0.62]] },
+                { geometry: new THREE.BoxGeometry(0.06, 0.03, 0.4), material: frame, local: [[-0.3, 0.6, 0.02, 0], [0.3, 0.6, 0.02, 0]] },
+            ],
+        }
+    }, [])
+    const chairItems = useMemo(() => parts.chair.map(({ local }) => CHAIRS.flatMap(([x, z]) => local.map(([lx, ly, lz, tilt]) => ({
+        position: [x + lx, ly, z + lz], rotation: [tilt, 0, 0] })))), [parts])
+    const cooler = useMemo(() => new THREE.BoxGeometry(0.62, 0.36, 0.4), [])
+    const lid = useMemo(() => new THREE.BoxGeometry(0.64, 0.07, 0.42), [])
+    const plastic = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45 }), [])
+    const lidMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#eeeae2', roughness: 0.4 }), [])
+    const blanket = useMemo(() => new THREE.MeshStandardMaterial({ map: plaidTexture(), roughness: 0.95, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
+    return <group>
+        {parts.chair.map(({ geometry, material }, index) => <Instances key={index} geometry={geometry} material={material} items={chairItems[index]} />)}
+        <Instances geometry={cooler} material={plastic} items={COOLERS.map(([x, z, color]) => ({ position: [x, 0.18, z], color }))} />
+        <Instances geometry={lid} material={lidMaterial} items={COOLERS.map(([x, z]) => ({ position: [x, 0.39, z] }))} />
+        {GROUND_BLANKETS.map(([x, z, width, depth, angle]) => <mesh key={`${x},${z}`} material={blanket} position={[x, 0.015, z]} rotation={[-Math.PI / 2, 0, angle]}>
+            <planeGeometry args={[width, depth]} /></mesh>)}
+        {roofBlanket && <group position={[roofBlanket.position[0], 0, roofBlanket.position[2]]} rotation={[0, roofBlanket.rotationY, 0]}>
+            <mesh material={blanket} position={[0, 1.495, -0.2]}><boxGeometry args={[1.66, 0.025, 1.05]} /></mesh>
+            <mesh material={blanket} position={[0.83, 1.33, -0.2]} rotation={[0, 0, 0.25]}><boxGeometry args={[0.025, 0.34, 1.05]} /></mesh>
+        </group>}
+    </group>
+}
+
+// The way in: a lit arch over the entry lane by the ticket booth.
+function EntranceGate() {
+    const sign = useMemo(() => signTexture('drivein-entrance', 1024, 192, (context, width, height) => {
+        context.fillStyle = '#122a33'
+        context.fillRect(0, 0, width, height)
+        context.strokeStyle = '#f6d58a'
+        context.lineWidth = 8
+        context.strokeRect(10, 10, width - 20, height - 20)
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.font = 'bold 104px "Trebuchet MS", sans-serif'
+        context.shadowColor = '#ffcf6a'
+        context.shadowBlur = 20
+        context.fillStyle = '#fff2cf'
+        context.fillText('ENTRANCE', width / 2, height / 2 + 4)
+    }), [])
+    const wood = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a3526', roughness: 0.85 }), [])
+    const bulbs = useMemo(() => Array.from({ length: 15 }, (_, index) => ({ position: [-12 - 2.1 + index * 0.3, 4.95, 0.75], color: '#ffd9a0' })), [])
+    return <group>
+        {[-14.4, -9.6].map(x => <mesh key={x} material={wood} position={[x, 2.4, 0.6]}><boxGeometry args={[0.3, 4.8, 0.3]} /></mesh>)}
+        <mesh material={wood} position={[-12, 4.85, 0.6]}><boxGeometry args={[5.4, 0.22, 0.3]} /></mesh>
+        <mesh position={[-12, 4.2, 0.6]}><boxGeometry args={[3.8, 0.78, 0.12]} /><meshStandardMaterial color="#14181c" roughness={0.6} /></mesh>
+        {[-1, 1].map(side => <mesh key={side} position={[-12, 4.2, 0.6 + side * 0.065]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
+            <planeGeometry args={[3.6, 0.66]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>)}
+        <GlowPoints items={bulbs} size={0.6} opacity={0.85} />
+        <Glow position={[-12, 4.2, -0.2]} color="#ffcf6a" size={5} opacity={0.22} />
+    </group>
+}
+
+export default function DriveInTheme({ world, theme, photo, quality }) {
+    // The first seven obstacles are cars; the third row is appended later, tagged.
+    const cars = useMemo(() => [...theme.obstacles.slice(0, 7), ...theme.obstacles.filter(obstacle => obstacle.car)], [theme])
+    const speakers = useMemo(() => theme.obstacles.slice(7, 14), [theme])
+    const lot = useMemo(() => {
+        const map = lotTexture()
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.88, 0.72] }), envMap: nightEnvironment(), envMapIntensity: 0.7 })
+    }, [])
+    const detail = useMemo(() => new THREE.MeshStandardMaterial({
+        map: lotDetailTexture(cars.map(car => ({ x: car.position[0], z: car.position[2] })), PUDDLES), transparent: true, depthWrite: false, roughness: 0.9,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+    }), [cars])
+    const grass = useMemo(() => {
+        const map = grassTexture()
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2, roughness: [1, 0.85] }) })
+    }, [])
+    const portal = world.print
+    const tint = useMemo(() => {
+        const colour = new THREE.Color(photo?.tint ?? '#ffffff')
+        return colour.multiplyScalar(1 / Math.max(0.05, colour.r, colour.g, colour.b))
+    }, [photo])
+    const beamTarget = [0, world.screen.position[1], world.screen.position[2] + 0.5]
+    return <group>
+        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} moon={SKY.moon} />
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -23]} material={grass}>
+            <planeGeometry args={[400, 400]} />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, LOT.z]} material={lot}>
+            <planeGeometry args={[LOT.width, LOT.depth]} />
+        </mesh>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, LOT.z]} material={detail} renderOrder={1}>
+            <planeGeometry args={[LOT.width, LOT.depth]} />
+        </mesh>
+        <Puddles puddles={quality === 'high' ? PUDDLES : PUDDLES.slice(0, 7)} />
+        <Surroundings quality={quality} />
+        <ScreenTower screen={world.screen} photo={photo} portal={portal} />
+        {/* The projector's beam: a broad hazy cone and a brighter core. */}
+        <LightBeam from={[-6.7, 2.6, -8.1]} to={beamTarget} radiusFrom={0.25}
+            radiusTo={Math.hypot(world.screen.width, world.screen.height) * 0.42} color="#fff1d6" opacity={0.3} />
+        <LightBeam from={[-6.7, 2.6, -8.1]} to={beamTarget} radiusFrom={0.12}
+            radiusTo={Math.hypot(world.screen.width, world.screen.height) * 0.2} color="#fff6e6" opacity={0.16} />
+        <Particles kind="dust" count={quality === 'high' ? 480 : 180} low={[-6, 2.5, -40]} high={[6, 8, -10]} size={0.045} speed={0.5}
+            color="#fff2d8" opacity={0.55} seed={11} />
+        <ProjectionBooth />
+        <ConcessionStand />
+        <TicketBooth position={[-15.8, 0, -2.6]} rotationY={Math.PI / 2} />
+        <Marquee position={[17.4, 0, -21.6]} rotationY={-0.74} title={world.album?.title} />
+        <Cars cars={cars} tint={tint} />
+        <SpeakerPosts posts={speakers} />
+        <LampPosts lamps={LAMPS} />
+        <PicnicArea tables={TABLES} />
+        <TrashBins bins={BINS} />
+        <Picnickers roofBlanket={cars[9]} />
+        <EntranceGate />
+        <Strands
+            poles={[[6.4, -5.0], [6.4, -12.8], [-12.6, -4.4]]}
+            lights={[
+                [[6.4, 4.3, -5.0], [12.15, 3.45, -6.2], 0.5], [[6.4, 4.3, -12.8], [12.15, 3.45, -11.8], 0.5], [[6.4, 4.3, -5.0], [6.4, 4.3, -12.8], 0.7],
+                [[6.4, 4.3, -5.0], [12.15, 3.45, -11.8], 0.8], [[6.4, 4.3, -12.8], [12.15, 3.45, -6.2], 0.8],
+                [[-12.6, 4.3, -4.4], [-9.0, 3.7, -5.0], 0.4], [[-12.6, 4.3, -4.4], [-15.8, 2.3, -2.6], 0.35],
+            ]}
+            bunting={[
+                [[-9.25, 3.72, -8.0], [-15.5, 5.6, -12.5], 0.6], [[-12.6, 4.2, -4.4], [-15.5, 5.6, -12.5], 0.7],
+                [[12.15, 3.6, -12.4], [15.6, 5.7, -15.8], 0.5],
+            ]} />
+        <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
+            speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
+        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -2]} size={0.11}
+            speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={6} />
+        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -2]} size={0.11}
+            speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={7} />
+    </group>
+}
