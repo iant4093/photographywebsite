@@ -41,30 +41,17 @@ vi.mock('./pages/Analytics', () => ({ default: () => <h1>Website analytics route
 vi.mock('./pages/GoogleDriveUsage', () => ({ default: () => <h1>Google Drive usage route</h1> }))
 vi.mock('./pages/RawPhotoViewer', () => ({ default: () => <h1>Raw photo viewer route</h1> }))
 vi.mock('./pages/GitHubAnalytics', () => ({ default: () => <h1>GitHub analytics route</h1> }))
-vi.mock('./pages/SiteHealth', async () => {
-  const { Link } = await import('react-router')
-  return {
-    default: () => (
-      <>
-        <h1>Site health route</h1>
-        <Link to="/admin" state={{ restoreDashboardScroll: true }}>Back to dashboard</Link>
-      </>
-    ),
-  }
-})
+vi.mock('./pages/SiteHealth', () => ({ default: () => <h1>Site health route</h1> }))
+vi.mock('./context/auth', () => ({ useAuth: () => ({ user: {}, isAdmin: true, adminMfaStatus: 'enabled', logout: () => {} }) }))
 vi.mock('./pages/AuditLog', () => ({ default: () => <h1>Audit log route</h1> }))
 vi.mock('./pages/AdminSecurity', () => ({ default: () => <h1>Admin security route</h1> }))
 vi.mock('./pages/Admin', () => ({ default: () => <h1>Upload route</h1> }))
-vi.mock('./pages/UploadVideo', () => ({ default: () => <h1>Upload video route</h1> }))
 vi.mock('./pages/ManageHero', () => ({ default: () => <h1>Hero route</h1> }))
 vi.mock('./pages/FavoriteSwipe', () => ({ default: () => <h1>Swipe favorites route</h1> }))
 vi.mock('./pages/RecentlyDeleted', () => ({ default: () => <h1>Recently deleted route</h1> }))
 vi.mock('./pages/TvMode', () => ({ default: () => <h1>TV mode route</h1> }))
 vi.mock('./pages/ManageAlbums', () => ({ default: () => <h1>Manage route</h1> }))
 vi.mock('./pages/ManageUsers', () => ({ default: () => <h1>Users route</h1> }))
-vi.mock('./pages/AddUser', () => ({ default: () => <h1>Add user route</h1> }))
-vi.mock('./pages/DeleteUser', () => ({ default: () => <h1>Delete user route</h1> }))
-vi.mock('./pages/EditUser', () => ({ default: () => <h1>Edit user route</h1> }))
 vi.mock('./pages/UserDashboard', () => ({ default: () => <h1>Dashboard route</h1> }))
 vi.mock('./pages/NotFound', () => ({ default: () => <h1>Not found route</h1> }))
 vi.mock('./pages/VideoGallery', () => ({ default: () => <h1>Video route</h1> }))
@@ -123,14 +110,15 @@ describe('App routing shell', () => {
     })
   })
 
-  it('restores dashboard scroll when returning from a module', async () => {
+  it('gives admin pages the sidebar instead of the public navbar and footer', async () => {
     render(<MemoryRouter initialEntries={['/admin/site-health']}><App /></MemoryRouter>)
     expect(await screen.findByRole('heading', { name: 'Site health route' })).toBeInTheDocument()
-    sessionStorage.setItem('ian-photography-admin-dashboard-scroll', '560')
-    window.scrollTo.mockClear()
-    fireEvent.click(screen.getByRole('link', { name: 'Back to dashboard' }))
+    expect(screen.getByRole('navigation', { name: 'Admin' })).toBeInTheDocument()
+    expect(screen.queryByTestId('mock-navbar')).toBeNull()
+    expect(screen.queryByText('Footer')).toBeNull()
+    fireEvent.click(screen.getByRole('link', { name: 'Overview' }))
     expect(await screen.findByRole('heading', { name: 'Admin route' })).toBeInTheDocument()
-    await waitFor(() => expect(window.scrollTo).toHaveBeenCalledWith({ top: 560, left: 0, behavior: 'instant' }))
+    expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('uses the stored theme and exposes its toggle on protected admin routes', async () => {
@@ -139,7 +127,8 @@ describe('App routing shell', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Admin route' })).toBeInTheDocument())
     expect(container.firstElementChild).toHaveClass('linen-site', 'linen-admin')
     expect(container.firstElementChild).toHaveAttribute('data-theme', 'dark')
-    expect(screen.getByRole('button', { name: 'Theme' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Light mode' }))
+    expect(container.firstElementChild).toHaveAttribute('data-theme', 'light')
   })
 
   it('renders the raw photo viewer with public gallery styling instead of admin chrome', async () => {
@@ -171,10 +160,10 @@ describe('App routing shell', () => {
     ['/apps/truongpaper', 'TruongPaper'], ['/apps/truongstream', 'TruongStream'],
     ['/apps/truongphoto', 'TruongPhoto'], ['/apps/truongsync', 'TruongSync'],
     ['/admin', 'Admin route'], ['/admin/security', 'Admin security route'], ['/admin/costs', 'AWS costs route'], ['/admin/analytics', 'Website analytics route'], ['/admin/drive-usage', 'Google Drive usage route'], ['/admin/raw-photos', 'Raw photo viewer route'], ['/admin/github-analytics', 'GitHub analytics route'], ['/admin/site-health', 'Site health route'], ['/admin/audit-log', 'Audit log route'],
-    ['/admin/upload', 'Upload route'], ['/admin/upload-video', 'Upload video route'],
+    ['/admin/upload', 'Upload route'], ['/admin/upload-video', 'Upload route'],
     ['/admin/hero', 'Hero route'], ['/admin/favorites', 'Swipe favorites route'], ['/admin/recently-deleted', 'Recently deleted route'], ['/tv', 'TV mode route'],
-    ['/admin/manage', 'Manage route'], ['/admin/users', 'Users route'], ['/admin/users/add', 'Add user route'],
-    ['/admin/users/delete', 'Delete user route'], ['/admin/users/edit', 'Edit user route'],
+    ['/admin/manage', 'Manage route'], ['/admin/users', 'Users route'], ['/admin/users/add', 'Users route'],
+    ['/admin/users/delete', 'Users route'], ['/admin/users/edit', 'Users route'],
     ['/dashboard', 'Dashboard route'], ['/missing', 'Not found route'],
   ])('routes %s to its page', async (path, label) => {
     render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)

@@ -1,11 +1,11 @@
-import SiteSelect from '../components/SiteSelect'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import DashboardBackLink from '../components/DashboardBackLink'
-import { useAuth } from '../context/auth'
-import { fetchAnalyticsReport } from '../utils/api'
+import { useCallback, useMemo, useState } from 'react'
+import { AboutData, AdminPage, Panel, SegmentedControl, StatCard } from '../components/admin/AdminKit'
+import { BarList, ColumnChart, Figures, RefreshButton, ReportBody } from '../components/admin/reports/ReportParts'
+import { useAdminReport } from '../hooks/useAdminReport'
+import { fetchAnalyticsReport } from '../utils/adminApi'
 import './Analytics.css'
 
-const RANGE_OPTIONS = [7, 30, 90, 365]
+const RANGE_OPTIONS = [7, 30, 90, 365].map((value) => ({ value, label: `${value} days` }))
 const INTERVALS = ['daily', 'weekly', 'monthly']
 const INTERVAL_LABELS = { daily: 'Day', weekly: 'Week', monthly: 'Month' }
 const MEASURES = { visits: 'Website visits', albumViews: 'Album views' }
@@ -24,214 +24,147 @@ function titleCase(value) {
     return String(value || '').replaceAll('-', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
 }
 
-function Stat({ label, value, note }) {
-    return (
-        <article className="analytics-stat">
-            <span>{label}</span>
-            <strong>{number.format(value || 0)}</strong>
-            {note && <small>{note}</small>}
-        </article>
-    )
-}
-
-function BarList({ items, labelKey, valueKey = 'count', empty = 'No data recorded yet.', label = (item) => item[labelKey] }) {
+function bars(items, valueKey, label) {
     const maximum = Math.max(1, ...items.map((item) => Number(item[valueKey]) || 0))
-    if (!items.length) return <p className="analytics-empty">{empty}</p>
-    return (
-        <ol className="analytics-bar-list">
-            {items.map((item) => (
-                <li key={`${item[labelKey]}-${item.albumId || ''}`}>
-                    <div><span>{label(item)}</span><strong>{number.format(item[valueKey] || 0)}</strong></div>
-                    <span className="analytics-bar-track" aria-hidden="true">
-                        <span style={{ width: `${Math.max(2, ((item[valueKey] || 0) / maximum) * 100)}%` }} />
-                    </span>
-                </li>
-            ))}
-        </ol>
-    )
+    return items.map((item, index) => ({
+        key: `${label(item)}-${item.albumId || ''}-${index}`,
+        label: label(item),
+        value: number.format(item[valueKey] || 0),
+        percent: Math.max(2, ((item[valueKey] || 0) / maximum) * 100),
+    }))
 }
 
 function Trend({ report, interval, setInterval, measure, setMeasure }) {
     const points = report.trends?.[interval] || []
     const maximum = Math.max(1, ...points.map((item) => Number(item[measure]) || 0))
-    const selectedTotal = measure === 'visits'
-        ? report.visits?.selectedRange
-        : report.totals?.albumViews
+    const selectedTotal = measure === 'visits' ? report.visits?.selectedRange : report.totals?.albumViews
+    const columns = points.map((point) => {
+        const key = point.date || point.period
+        return {
+            key,
+            title: `${key}: ${point[measure]} ${MEASURES[measure].toLowerCase()}`,
+            tick: key.slice(interval === 'daily' ? 5 : interval === 'monthly' ? 5 : 6),
+            bars: [{ percent: Math.max(3, (point[measure] / maximum) * 100) }],
+        }
+    })
     return (
-        <section className="analytics-panel analytics-trend-panel">
-            <div className="analytics-panel-heading">
-                <div><span>Activity over time</span><h2>{MEASURES[measure]}</h2></div>
-                <div className="analytics-chart-controls">
-                    <div className="analytics-segmented" aria-label="Chart measure">
-                        {Object.entries(MEASURES).map(([value, label]) => (
-                            <button key={value} type="button" className={measure === value ? 'active' : ''} onClick={() => setMeasure(value)}>{label}</button>
-                        ))}
-                    </div>
-                    <div className="analytics-segmented" aria-label="Chart interval">
-                        {INTERVALS.map((value) => (
-                            <button key={value} type="button" className={interval === value ? 'active' : ''} onClick={() => setInterval(value)}>
-                                {INTERVAL_LABELS[value]}
-                            </button>
-                        ))}
-                    </div>
-                </div>
+        <Panel title="Activity over time" action={(
+            <div className="report-panel-controls">
+                <SegmentedControl label="Chart measure" value={measure} onChange={setMeasure}
+                    options={Object.entries(MEASURES).map(([value, label]) => ({ value, label }))} />
+                <SegmentedControl label="Chart interval" value={interval} onChange={setInterval}
+                    options={INTERVALS.map((value) => ({ value, label: INTERVAL_LABELS[value] }))} />
             </div>
-            {points.length ? (
-                <div className="analytics-chart" role="img" aria-label={`${titleCase(interval)} ${MEASURES[measure].toLowerCase()} chart`}>
-                    {points.map((point) => {
-                        const key = point.date || point.period
-                        return (
-                            <div className="analytics-chart-column" key={key} title={`${key}: ${point[measure]} ${MEASURES[measure].toLowerCase()}`}>
-                                <span style={{ height: `${Math.max(3, (point[measure] / maximum) * 100)}%` }} />
-                                <small>{key.slice(interval === 'daily' ? 5 : interval === 'monthly' ? 5 : 6)}</small>
-                            </div>
-                        )
-                    })}
-                </div>
-            ) : <p className="analytics-empty">No activity recorded for this range.</p>}
-            <div className="analytics-chart-legend">
-                <span>{measure === 'visits' ? 'Visits are full public-site page loads, not unique people.' : 'Album views count opened public photo and video albums.'}</span>
-                <span>{number.format(selectedTotal || 0)} in selected range</span>
-            </div>
-        </section>
+        )}>
+            {columns.length
+                ? <ColumnChart label={`${titleCase(interval)} ${MEASURES[measure].toLowerCase()} chart`} columns={columns} />
+                : <p className="report-empty">No activity recorded for this range.</p>}
+            <p className="report-legend"><span>{number.format(selectedTotal || 0)} in selected range</span></p>
+        </Panel>
     )
 }
 
-function Vital({ item }) {
+function vitalBar(item) {
     const unit = item.metric === 'CLS' ? '' : ' ms'
     const good = item.ratings?.good || 0
     const share = item.samples ? Math.round((good / item.samples) * 100) : 0
-    return (
-        <article className="analytics-vital">
-            <div><strong>{item.metric}</strong><span>{item.average === null ? 'No samples' : `${number.format(item.average)}${unit}`}</span></div>
-            <div className="analytics-vital-meter"><span style={{ width: `${share}%` }} /></div>
-            <small>{item.samples ? `${share}% good · ${number.format(item.samples)} samples` : 'Awaiting real visitor measurements'}</small>
-        </article>
-    )
+    return {
+        key: item.metric,
+        label: item.metric,
+        value: item.average === null ? 'No samples' : `${number.format(item.average)}${unit}`,
+        note: item.samples ? `${share}% good · ${number.format(item.samples)} samples` : 'No data yet',
+        percent: share,
+    }
 }
 
 export default function Analytics() {
-    const { getIdToken } = useAuth()
     const [range, setRange] = useState(30)
     const [interval, setInterval] = useState('daily')
     const [measure, setMeasure] = useState('visits')
-    const [report, setReport] = useState(null)
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState('')
-    const [attempt, setAttempt] = useState(0)
-
-    const retry = useCallback(() => {
-        setLoading(true)
-        setError('')
-        setAttempt((value) => value + 1)
-    }, [])
-
-    useEffect(() => {
-        const controller = new AbortController()
-        getIdToken()
-            .then((token) => fetchAnalyticsReport(token, range, { signal: controller.signal }))
-            .then(setReport)
-            .catch((requestError) => {
-                if (requestError?.name !== 'AbortError') setError(requestError?.message || 'Analytics could not be loaded.')
-            })
-            .finally(() => {
-                if (!controller.signal.aborted) setLoading(false)
-            })
-        return () => controller.abort()
-    }, [attempt, getIdToken, range])
+    // Tag each result with its range so a kept report keeps its own label.
+    const report = useAdminReport(
+        (token, options) => fetchAnalyticsReport(token, range, options).then((data) => ({ range, data })),
+        range,
+        { cacheKey: `analytics:${range}` },
+    )
 
     const changeRange = useCallback((value) => {
         const next = Number(value)
-        setLoading(true)
-        setError('')
         setRange(next)
         setInterval(next <= 30 ? 'daily' : next <= 90 ? 'weekly' : 'monthly')
     }, [])
 
-    const sources = useMemo(() => (report?.sources || []).map((item) => ({ ...item, display: titleCase(item.name) })), [report])
-    const devices = useMemo(() => (report?.devices || []).map((item) => ({ ...item, display: titleCase(item.name) })), [report])
-    const countries = useMemo(() => (report?.countries || []).map((item) => ({ ...item, display: countryName(item.countryCode) })), [report])
+    const data = report.data?.data
+    const sources = useMemo(() => bars(data?.sources || [], 'count', (item) => titleCase(item.name)), [data])
+    const devices = useMemo(() => bars(data?.devices || [], 'count', (item) => titleCase(item.name)), [data])
+    const countries = useMemo(() => bars(data?.countries || [], 'count', (item) => countryName(item.countryCode)), [data])
 
     return (
-        <div className="analytics-page linen-admin-page">
-            <header className="analytics-header">
-                <div>
-                    <DashboardBackLink>← Dashboard</DashboardBackLink>
-                    <h1>Website Analytics</h1>
-                    <p>Visits, portfolio engagement, audience shape, and frontend health in one view.</p>
-                </div>
-                <label>Report range
-                    <SiteSelect value={range} onChange={changeRange} aria-label="Report range" options={RANGE_OPTIONS.map(value => ({ value, label: 'Last ' + value + ' days' }))} />
-                </label>
-            </header>
-
-            {loading && !report && <div className="analytics-state" role="status" aria-label="Loading website analytics">Loading analytics…</div>}
-            {error && !report && (
-                <div className="analytics-state" role="alert">
-                    <p>{error}</p><button type="button" onClick={retry}>Try again</button>
-                </div>
-            )}
-
-            {report && (
-                <>
-                    {error && <div className="analytics-inline-error" role="alert">The latest refresh failed. Showing the previous report.</div>}
-                    <section className="analytics-stats" aria-label="Traffic summary">
-                        <Stat label="Visits today" value={report.visits?.today} />
-                        <Stat label="Visits this week" value={report.visits?.last7Days} note="Rolling seven days" />
-                        <Stat label="Visits this month" value={report.visits?.currentMonth} note="Calendar month" />
-                        <Stat label="Total page views" value={report.totals?.pageViews} note={`Last ${range} days`} />
-                    </section>
-
-                    <Trend report={report} interval={interval} setInterval={setInterval} measure={measure} setMeasure={setMeasure} />
-
-                    <div className="analytics-two-column">
-                        <section className="analytics-panel">
-                            <div className="analytics-panel-heading"><div><span>Photography</span><h2>Most-viewed photo albums</h2></div></div>
-                            <BarList items={report.albums?.photo || []} labelKey="title" valueKey="views" empty="No photo album views recorded yet." />
+        <AdminPage title="Visits" actions={(
+            <>
+                <SegmentedControl label="Report range" options={RANGE_OPTIONS} value={range} onChange={changeRange} />
+                <RefreshButton onClick={report.refresh} disabled={report.loading} refreshing={report.refreshing} />
+            </>
+        )}>
+            <ReportBody data={data} error={report.error} loading={report.loading} busy={report.refreshing} onRetry={report.refresh}
+                loadingLabel="Loading website analytics" errorTitle="Couldn’t load visits.">
+                {(current) => (
+                    <>
+                        <section className="admin-stats" aria-label="Traffic summary">
+                            <StatCard label="Visits today" value={number.format(current.visits?.today || 0)} />
+                            <StatCard label="Visits this week" value={number.format(current.visits?.last7Days || 0)} detail="Rolling seven days" />
+                            <StatCard label="Visits this month" value={number.format(current.visits?.currentMonth || 0)} detail="Calendar month" />
+                            <StatCard label="Total page views" value={number.format(current.totals?.pageViews || 0)} detail={`Last ${report.data.range} days`} />
                         </section>
-                        <section className="analytics-panel">
-                            <div className="analytics-panel-heading"><div><span>Moving image</span><h2>Most-viewed video albums</h2></div></div>
-                            <BarList items={report.albums?.video || []} labelKey="title" valueKey="views" empty="No video album views recorded yet." />
-                        </section>
-                    </div>
 
-                    <section className="analytics-engagement analytics-panel">
-                        <div className="analytics-panel-heading"><div><span>Actions</span><h2>Portfolio engagement</h2></div></div>
-                        <div className="analytics-engagement-grid">
-                            <Stat label="Individual photo downloads" value={report.totals?.photoDownloads} />
-                            <Stat label="Download-all requests" value={report.totals?.zipRequests} />
-                            <Stat label="Contact submissions" value={report.totals?.contactSubmissions} />
-                            <Stat label="Explore Photos clicks" value={report.totals?.explorePhotosClicks} />
-                            <Stat label="Explore Videos clicks" value={report.totals?.exploreVideosClicks} />
-                            <Stat label="Album views" value={report.totals?.albumViews} />
+                        <Trend report={current} interval={interval} setInterval={setInterval} measure={measure} setMeasure={setMeasure} />
+
+                        <div className="admin-grid-2">
+                            <Panel title="Most-viewed photo albums">
+                                <BarList items={bars(current.albums?.photo || [], 'views', (item) => item.title)} empty="No photo album views recorded yet." />
+                            </Panel>
+                            <Panel title="Most-viewed video albums">
+                                <BarList items={bars(current.albums?.video || [], 'views', (item) => item.title)} empty="No video album views recorded yet." />
+                            </Panel>
                         </div>
-                    </section>
 
-                    <div className="analytics-three-column">
-                        <section className="analytics-panel"><div className="analytics-panel-heading"><div><span>Content</span><h2>Views by category</h2></div></div><BarList items={report.categories || []} labelKey="category" valueKey="views" /></section>
-                        <section className="analytics-panel"><div className="analytics-panel-heading"><div><span>Acquisition</span><h2>Traffic sources</h2></div></div><BarList items={sources} labelKey="name" label={(item) => item.display} /></section>
-                        <section className="analytics-panel"><div className="analytics-panel-heading"><div><span>Audience</span><h2>Device class</h2></div></div><BarList items={devices} labelKey="name" label={(item) => item.display} /></section>
-                    </div>
+                        <Panel title="Portfolio engagement">
+                            <Figures items={[
+                                { label: 'Photo downloads', value: number.format(current.totals?.photoDownloads || 0) },
+                                { label: 'Download-all requests', value: number.format(current.totals?.zipRequests || 0) },
+                                { label: 'Contact submissions', value: number.format(current.totals?.contactSubmissions || 0) },
+                                { label: 'Explore Photos clicks', value: number.format(current.totals?.explorePhotosClicks || 0) },
+                                { label: 'Explore Videos clicks', value: number.format(current.totals?.exploreVideosClicks || 0) },
+                                { label: 'Album views', value: number.format(current.totals?.albumViews || 0) },
+                            ]} />
+                        </Panel>
 
-                    <div className="analytics-two-column">
-                        <section className="analytics-panel"><div className="analytics-panel-heading"><div><span>Coarse location</span><h2>Country traffic</h2></div></div><BarList items={countries} labelKey="countryCode" label={(item) => item.display} /></section>
-                        <section className="analytics-panel">
-                            <div className="analytics-panel-heading"><div><span>Field performance</span><h2>Core Web Vitals</h2></div></div>
-                            <div className="analytics-vitals">{(report.webVitals || []).map((item) => <Vital key={item.metric} item={item} />)}</div>
-                        </section>
-                    </div>
+                        <div className="analytics-grid-3">
+                            <Panel title="Views by category">
+                                <BarList items={bars(current.categories || [], 'views', (item) => item.category)} empty="No data recorded yet." />
+                            </Panel>
+                            <Panel title="Traffic sources"><BarList items={sources} empty="No data recorded yet." /></Panel>
+                            <Panel title="Device class"><BarList items={devices} empty="No data recorded yet." /></Panel>
+                        </div>
 
-                    <section className="analytics-panel">
-                        <div className="analytics-panel-heading"><div><span>Reliability</span><h2>Frontend loading errors</h2></div><strong>{number.format(report.totals?.frontendErrors || 0)} total</strong></div>
-                        <BarList items={report.frontendErrors || []} labelKey="kind" label={(item) => titleCase(item.kind)} empty="No frontend errors recorded in this range." />
-                    </section>
+                        <div className="admin-grid-2">
+                            <Panel title="Country traffic"><BarList items={countries} empty="No data recorded yet." /></Panel>
+                            <Panel title="Core Web Vitals">
+                                <BarList items={(current.webVitals || []).map(vitalBar)} empty="No data recorded yet." />
+                            </Panel>
+                        </div>
 
-                    <footer className="analytics-note">
-                        <p>Analytics aggregates contain no cookies, visitor IDs, raw IP addresses, precise locations, full referrer URLs, or user-agent strings. AWS security and operational logs are separate. Daily aggregates expire after 400 days.</p>
-                        <span>Updated {new Date(report.generatedAt).toLocaleString()}</span>
-                    </footer>
-                </>
-            )}
-        </div>
+                        <Panel title="Load errors" action={<span className="report-muted">{number.format(current.totals?.frontendErrors || 0)} total</span>}>
+                            <BarList items={bars(current.frontendErrors || [], 'count', (item) => titleCase(item.kind))} empty="No frontend errors recorded in this range." />
+                        </Panel>
+
+                        <AboutData>
+                            <p>Anonymous, cookie-free. Kept 400 days. Visits are page loads, not unique visitors.</p>
+                            <p>Updated {new Date(current.generatedAt).toLocaleString()}</p>
+                        </AboutData>
+                    </>
+                )}
+            </ReportBody>
+        </AdminPage>
     )
 }

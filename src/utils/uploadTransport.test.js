@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { uploadFileToS3 } from './api'
+import { uploadFileToS3 } from './adminApi'
 
 let requests
 class TestXHR {

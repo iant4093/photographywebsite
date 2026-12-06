@@ -50,8 +50,10 @@ describe('AdminSecurity', () => {
 
   it('enrolls an authenticator and sends the admin through a fresh sign-in', async () => {
     mounted()
+    expect(screen.getByRole('heading', { level: 1, name: 'Security' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Set up two-factor authentication' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Set Up Authenticator' }))
+    expect(screen.getByText('Not set up')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Set up authenticator' }))
 
     const image = await screen.findByRole('img', { name: 'Authenticator setup QR code' })
     expect(image).toHaveAttribute('src', 'data:image/png;base64,qr')
@@ -62,11 +64,11 @@ describe('AdminSecurity', () => {
     expect(qr.toDataURL.mock.calls[0][0]).toContain('secret=ABCDEF234567')
     expect(screen.getByText('ABCD EF23 4567')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy Key' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Copy key' }))
     await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith('ABCDEF234567'))
 
     fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '123456' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Two-Factor Authentication' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enable two-factor authentication' }))
     expect(await screen.findByText('MFA enabled destination')).toBeInTheDocument()
     expect(auth.completeAdminMfaSetup).toHaveBeenCalledWith('123456')
   })
@@ -74,10 +76,10 @@ describe('AdminSecurity', () => {
   it('validates codes and surfaces setup and verification failures safely', async () => {
     auth.beginAdminMfaSetup.mockRejectedValueOnce(new Error('Setup unavailable'))
     mounted()
-    fireEvent.click(screen.getByRole('button', { name: 'Set Up Authenticator' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Set up authenticator' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Setup unavailable')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Set Up Authenticator' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Set up authenticator' }))
     await screen.findByRole('img', { name: 'Authenticator setup QR code' })
     fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '123' } })
     fireEvent.submit(screen.getByLabelText('Authenticator code').closest('form'))
@@ -85,7 +87,7 @@ describe('AdminSecurity', () => {
 
     auth.completeAdminMfaSetup.mockRejectedValueOnce(new Error('Fresh code required'))
     fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '654321' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Enable Two-Factor Authentication' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enable two-factor authentication' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Fresh code required')
     expect(screen.getByLabelText('Authenticator code')).toHaveValue('')
   })
@@ -94,7 +96,9 @@ describe('AdminSecurity', () => {
     auth.adminMfaStatus = 'enabled'
     const enabled = mounted()
     expect(screen.getByRole('heading', { name: 'Two-factor authentication is enabled' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Back to Admin Dashboard/ })).toHaveAttribute('href', '/admin')
+    expect(screen.getByRole('heading', { level: 1, name: 'Security' })).toBeInTheDocument()
+    expect(screen.getByText('On')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Back to/ })).toBeNull()
     enabled.unmount()
 
     auth.adminMfaStatus = 'checking'
@@ -104,10 +108,11 @@ describe('AdminSecurity', () => {
 
     auth.adminMfaStatus = 'error'
     mounted()
-    expect(screen.getByRole('heading', { name: 'Security Check Unavailable' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }))
+    expect(screen.getByRole('heading', { name: 'Security check unavailable' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent("Couldn't check 2FA. Admin stays locked.")
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(auth.refreshAdminMfaStatus).toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Sign Out' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     expect(auth.logout).toHaveBeenCalled()
   })
 })

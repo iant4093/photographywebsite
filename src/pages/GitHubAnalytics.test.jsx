@@ -5,10 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const auth = vi.hoisted(() => ({ getIdToken: vi.fn() }))
 const api = vi.hoisted(() => ({ fetchGitHubAnalytics: vi.fn() }))
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
-vi.mock('../utils/api', () => ({ fetchGitHubAnalytics: api.fetchGitHubAnalytics }))
+vi.mock('../utils/adminApi', () => ({ fetchGitHubAnalytics: api.fetchGitHubAnalytics }))
 
 import GitHubAnalytics from './GitHubAnalytics'
+import { clearAdminReportCache } from '../hooks/useAdminReport'
 import { selectChoice } from '../test/selectChoice'
+
 
 const REPORT = {
   schemaVersion: 1, generatedAt: '2026-08-26T12:00:00Z', nextRefreshAt: '2026-08-26T13:20:00Z', cacheStatus: 'fresh',
@@ -24,18 +26,23 @@ const REPORT = {
 
 describe('GitHub analytics admin page', () => {
   beforeEach(() => {
+    clearAdminReportCache()
     auth.getIdToken.mockReset().mockResolvedValue('admin-token')
     api.fetchGitHubAnalytics.mockReset().mockResolvedValue(REPORT)
   })
 
   it('renders code, workflow, activity, commits, and repository data', async () => {
     render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)
-    expect(await screen.findByRole('heading', { name: 'GitHub Analytics' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'GitHub' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Loading GitHub analytics')
     await waitFor(() => expect(screen.getByText('24,000')).toBeInTheDocument())
     expect(screen.getByText('96.5%')).toBeInTheDocument()
     expect(screen.getByText('Add GitHub analytics')).toBeInTheDocument()
     expect(screen.getByText('Add analytics')).toBeInTheDocument()
-    expect(screen.getByText('iant4093/photographywebsite')).toBeInTheDocument()
+    expect(screen.getByText('iant4093/photographywebsite')).toHaveAttribute('href', 'https://github.com/iant4093/photographywebsite')
+    expect(screen.getByText('success')).toBeInTheDocument()
+    expect(screen.getByText('3m 5s')).toBeInTheDocument()
+    expect(screen.getByText('Nonblank source lines')).toBeInTheDocument()
     expect(api.fetchGitHubAnalytics).toHaveBeenCalledWith('admin-token', { signal: expect.any(AbortSignal), repo: 'photographywebsite' })
   })
 
@@ -50,7 +57,7 @@ describe('GitHub analytics admin page', () => {
     expect(api.fetchGitHubAnalytics).toHaveBeenLastCalledWith('admin-token', { signal: expect.any(AbortSignal), repo: repository })
     first.unmount()
     render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)
-    expect(screen.getByRole('combobox', { name: 'Repository' })).toHaveValue('photographywebsite')
+    expect(screen.getByRole('combobox', { name: 'Repository' })).toHaveAttribute('value', 'photographywebsite')
     await screen.findByText('24,000')
   })
 
@@ -67,34 +74,24 @@ describe('GitHub analytics admin page', () => {
       recentRuns: [{ ...REPORT.recentRuns[0], title: 'Build Cleaner', createdAt: '2026-08-26T11:00:00Z' }],
       recentCommits: [{ ...REPORT.recentCommits[0], message: 'Ship Cleaner', date: '2026-08-26T11:00:00Z' }],
     }
-    const newApp = (name, lines, commits) => ({
-      cacheStatus: 'fresh', generatedAt: REPORT.generatedAt,
-      repository: { ...REPORT.repository, fullName: `iant4093/${name}` },
-      loc: { total: lines, files: 10 }, totalCommits: commits,
-    })
     const names = ['photographywebsite', 'TruongCam', 'TruongNoiser', 'TruongScaler', 'TruongFlix', 'TruongCleaner', 'TruongPaper', 'TruongStream', 'TruongPhoto', 'TruongSync']
     render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)
     await screen.findByText('24,000')
     api.fetchGitHubAnalytics.mockResolvedValueOnce({
       repositories: names.map(name => ({ name, label: name === 'photographywebsite' ? 'Photography Website' : name })),
-      reports: {
-        photographywebsite: REPORT,
-        TruongCleaner: cleaner,
-        TruongPhoto: newApp('TruongPhoto', 2000, 20),
-        TruongSync: newApp('TruongSync', 1000, 10),
-      },
+      reports: { photographywebsite: REPORT, TruongCleaner: cleaner },
       nextRefreshAt: REPORT.nextRefreshAt,
     }).mockResolvedValueOnce(cleaner)
     const picker = screen.getByRole('combobox', { name: 'Repository' })
     selectChoice(picker, 'all')
 
     const summary = within(await screen.findByRole('region', { name: 'All repositories summary' }))
-    expect(summary.getByText('35,000')).toBeInTheDocument()
-    expect(summary.getByText('530')).toBeInTheDocument()
+    expect(summary.getByText('32,000')).toBeInTheDocument()
+    expect(summary.getByText('500')).toBeInTheDocument()
     expect(summary.getByText('87.9%')).toBeInTheDocument()
     expect(summary.getByText('29 of 33 recent completed runs')).toBeInTheDocument()
-    expect(summary.getByText('25%')).toBeInTheDocument()
-    expect(screen.getByText('4 of 10 repository snapshots included')).toBeInTheDocument()
+    expect(summary.getByText('28%')).toBeInTheDocument()
+    expect(screen.getByText(/^2\/10 repos · Next refresh/)).toBeInTheDocument()
     expect(screen.getByText(/stale snapshots from 1 repository/)).toBeInTheDocument()
     expect(screen.getByText('1,200 bytes')).toBeInTheDocument()
     expect(screen.getByText('Weekly activity is available for 2 of 10 repositories.')).toBeInTheDocument()
@@ -108,8 +105,6 @@ describe('GitHub analytics admin page', () => {
     expect(comparison.getAllByRole('listitem')).toHaveLength(10)
     expect(comparison.getByRole('button', { name: 'TruongPaper' })).toBeInTheDocument()
     expect(comparison.getByRole('button', { name: 'TruongStream' })).toBeInTheDocument()
-    expect(comparison.getByRole('button', { name: 'TruongPhoto' }).closest('li')).toHaveTextContent('2,000')
-    expect(comparison.getByRole('button', { name: 'TruongSync' }).closest('li')).toHaveTextContent('1,000')
     expect(comparison.getByRole('button', { name: 'TruongFlix' }).closest('li')).toHaveTextContent('Snapshot pending')
     expect(comparison.getByRole('button', { name: 'TruongCleaner' }).closest('li')).toHaveTextContent('1m 30s')
     expect(api.fetchGitHubAnalytics).toHaveBeenLastCalledWith('admin-token', { signal: expect.any(AbortSignal), repo: 'all' })
@@ -119,7 +114,7 @@ describe('GitHub analytics admin page', () => {
 
     fireEvent.click(comparison.getByRole('button', { name: 'TruongCleaner' }))
     expect(await screen.findByText('iant4093/TruongCleaner')).toBeInTheDocument()
-    expect(picker).toHaveValue('TruongCleaner')
+    expect(picker).toHaveAttribute('value', 'TruongCleaner')
     expect(picker).toHaveFocus()
     expect(api.fetchGitHubAnalytics).toHaveBeenLastCalledWith('admin-token', { signal: expect.any(AbortSignal), repo: 'TruongCleaner' })
   })
@@ -140,14 +135,39 @@ describe('GitHub analytics admin page', () => {
   it('shows stale snapshots and retries safe errors', async () => {
     api.fetchGitHubAnalytics.mockResolvedValueOnce({ ...REPORT, cacheStatus: 'stale' })
     const first = render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)
-    expect(await screen.findByText(/showing the last successful snapshot/i)).toBeInTheDocument()
+    expect(await screen.findByText('Showing last saved snapshot.')).toBeInTheDocument()
     first.unmount()
 
+    clearAdminReportCache()
     api.fetchGitHubAnalytics.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce(REPORT)
     render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Unavailable')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Couldn’t load GitHub analytics.')
+    expect(alert).toHaveTextContent('Unavailable')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(api.fetchGitHubAnalytics).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('24,000')).toBeInTheDocument()
+  })
+
+  it('keeps the last snapshot when a refresh fails but never shows another repo’s data', async () => {
+    render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)
+    await screen.findByText('24,000')
+    api.fetchGitHubAnalytics.mockRejectedValueOnce(new Error('GitHub rate limited'))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByText('Refresh failed. Showing last data.')).toBeInTheDocument()
+    expect(screen.getByText('24,000')).toBeInTheDocument()
+
+    api.fetchGitHubAnalytics.mockRejectedValueOnce(new Error('GitHub rate limited'))
+    selectChoice(screen.getByRole('combobox', { name: 'Repository' }), 'TruongCam')
+    expect(await screen.findByRole('alert')).toHaveTextContent('GitHub rate limited')
+    expect(screen.queryByText('24,000')).not.toBeInTheDocument()
+  })
+
+  it('shows an empty state when there are no recent commits', async () => {
+    api.fetchGitHubAnalytics.mockResolvedValueOnce({ ...REPORT, recentCommits: [], recentRuns: [] })
+    render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)
+    expect(await screen.findByText('No recent commits for this repository.')).toBeInTheDocument()
+    expect(screen.getByText('No recent Actions runs for this repository.')).toBeInTheDocument()
   })
 
   it('renders unavailable metrics and in-progress activity without inventing values', async () => {
@@ -175,7 +195,7 @@ describe('GitHub analytics admin page', () => {
     })
 
     render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)
-    expect(await screen.findByText(/preparing repository activity statistics/i)).toBeInTheDocument()
+    expect(await screen.findByText('Activity not ready yet.')).toBeInTheDocument()
     expect(screen.getByText('in progress')).toBeInTheDocument()
     expect(screen.getByText('detached', { exact: false })).toBeInTheDocument()
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2)

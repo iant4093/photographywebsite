@@ -1,4 +1,4 @@
-import { deleteImages } from './api'
+import { deleteImages } from './adminApi'
 
 const recoveries = new Map()
 

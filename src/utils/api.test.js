@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
     clearApiCache,
-    fetchGitHubAnalytics,
     fetchAlbum,
     fetchAlbumForViewing,
     fetchAlbumsPage,
@@ -10,6 +9,7 @@ import {
     prefetchPublicAlbum,
     readCachedPublicAlbum,
 } from './api'
+import { fetchGitHubAnalytics } from './adminApi'
 import {
     clearExploreCache,
     createExploreSeed,
@@ -599,7 +599,7 @@ describe('public Explore API', () => {
 describe('mutation continuation boundary', () => {
     afterEach(() => { clearApiCache({ sessionChanged: true }); vi.useRealTimers(); vi.unstubAllGlobals() })
     it('automatically completes explicit 409 contention and 202 pending responses', async () => {
-        const { updateAlbum } = await import('./api')
+        const { updateAlbum } = await import('./adminApi')
         await import('./albumMutation')
         vi.useFakeTimers()
         const request = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ code: 'media_busy', error: 'Busy' }), { status: 409, headers: { 'Content-Type': 'application/json' } }))
@@ -612,7 +612,7 @@ describe('mutation continuation boundary', () => {
         expect(request).toHaveBeenCalledTimes(3)
     })
     it('never replays a pending save after the signed-in session changes', async () => {
-        const { updateAlbum } = await import('./api')
+        const { updateAlbum } = await import('./adminApi')
         await import('./albumMutation')
         vi.useFakeTimers()
         const request = vi.fn().mockResolvedValue(new Response(JSON.stringify({ pending: true }), { status: 202 }))
