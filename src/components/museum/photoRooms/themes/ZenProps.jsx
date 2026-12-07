@@ -47,7 +47,7 @@ const DARK = new THREE.Color('#1e1812')
 // room's scene), so blowing a lantern out also darkens the sand round it.
 // Their intensity is only scaled, which costs no shader recompile, and put
 // back when the garden unmounts.
-function useLanternLights(anchor, lanterns, levels) {
+function useLanternLights(anchor, lanterns, levels, garden) {
     const linked = useRef([])
     useEffect(() => {
         let room = anchor.current
@@ -77,12 +77,13 @@ function useLanternLights(anchor, lanterns, levels) {
         for (const { light, base, near } of linked.current) {
             let sum = 0
             for (const index of near) sum += levels[index]
-            light.intensity = base * sum / near.length
+            // By day (ZenLife's lampLevel) the lanterns burn low.
+            light.intensity = base * sum / near.length * (garden.lampLevel ?? 1)
         }
     })
 }
 
-function Lantern({ obstacle, index, scope, active, levels }) {
+function Lantern({ obstacle, index, scope, active, levels, garden }) {
     const [x, , z] = obstacle.position
     const glow = useRef(null)
     const halo = useRef(null)
@@ -139,8 +140,9 @@ function Lantern({ obstacle, index, scope, active, levels }) {
         state.level = level
         levels[index] = level
         material.color.copy(DARK).lerp(LIT, Math.min(1, level))
-        setFlare(glow.current, 0.75 * level)
-        setFlare(halo.current, 0.12 * level)
+        const lamp = garden.lampLevel ?? 1
+        setFlare(glow.current, 0.75 * level * (0.4 + 0.6 * lamp))
+        setFlare(halo.current, 0.12 * level * lamp)
         // A wisp of smoke after it is blown out.
         smoke.current.forEach((puff, number) => {
             if (!puff) return
@@ -164,9 +166,9 @@ function Lantern({ obstacle, index, scope, active, levels }) {
 // The four stone lanterns' fires: each can be blown out and relit.
 export function ZenLanterns({ lanterns, scope, active, garden }) {
     const anchor = useRef(null)
-    useLanternLights(anchor, lanterns, garden.lanterns)
+    useLanternLights(anchor, lanterns, garden.lanterns, garden)
     return <group ref={anchor}>
-        {lanterns.map((obstacle, index) => <Lantern key={index} obstacle={obstacle} index={index} scope={scope} active={active} levels={garden.lanterns} />)}
+        {lanterns.map((obstacle, index) => <Lantern key={index} obstacle={obstacle} index={index} scope={scope} active={active} levels={garden.lanterns} garden={garden} />)}
     </group>
 }
 

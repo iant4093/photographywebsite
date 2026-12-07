@@ -8,6 +8,7 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
+import { ReefLife } from './ReefLife'
 
 // Reef Dome: a glass dome on the sea floor, ribbed and riveted in old brass.
 // Kelp and coral sway outside, fish school around the glass, a turtle and
@@ -423,18 +424,26 @@ float reefCaustics(vec2 world, float t) {
 function causticSand() {
     const map = sandTexture()
     const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.6, roughness: [0.94, 0.88] }), emissive: '#ffffff', emissiveIntensity: 1 })
+    // ReefLife: how strong the sun's caustics are (the time of day, a sunburst)
+    // and how far they have turned to glowing plankton.
+    material.userData.light = { value: 1 }
+    material.userData.tide = { value: 0 }
     material.onBeforeCompile = shader => {
         shader.uniforms.time = { value: 0 }
+        shader.uniforms.causticLight = material.userData.light
+        shader.uniforms.causticTide = material.userData.tide
         material.userData.shader = shader
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nvarying vec3 vCausticWorld;')
             .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCausticWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;')
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nuniform float time;\nvarying vec3 vCausticWorld;\n${GLSL_NOISE}\n${CAUSTICS}`)
+            .replace('#include <common>', `#include <common>\nuniform float time;\nuniform float causticLight;\nuniform float causticTide;\nvarying vec3 vCausticWorld;\n${GLSL_NOISE}\n${CAUSTICS}`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 float caustic = reefCaustics(vCausticWorld.xz, time);
                 float fade = 1.0 - smoothstep(18.0, 40.0, length(vCausticWorld.xz - vec2(0.0, -12.0)));
-                totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.32 * fade + vec3(0.02, 0.05, 0.06);`)
+                totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.32 * fade * causticLight + vec3(0.02, 0.05, 0.06);
+                float plankton = pow(kitNoise(vec3(vCausticWorld.xz * 3.0, time * 0.6)), 6.0) * (0.6 + 0.4 * sin(time * 2.0 + vCausticWorld.x));
+                totalEmissiveRadiance += vec3(0.15, 0.95, 0.85) * plankton * causticTide * 1.6;`)
     }
     material.customProgramCacheKey = () => 'reef-caustics-web'
     return material
@@ -1454,6 +1463,9 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
     useMuseumSoundEmitter('water', [12, 0.5, -4], { reach: 9, active: visible })
     useMuseumSoundEmitter('water', [-11, 0.5, -22], { reach: 9, active: visible })
     const sand = useMemo(() => causticSand(), [])
+    // Groups round the sky and the surface's light beams, for ReefLife.
+    const skyRef = useRef(null)
+    const raysRef = useRef(null)
     useShaderTime([sand])
     const rock = rockTexture()
     const brass = useMemo(() => {
@@ -1470,7 +1482,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
     const planters = useMemo(() => theme.obstacles.slice(0, 2), [theme])
     const lampAngles = useMemo(() => [0.35, 0.95, 2.2, 2.8, 3.6, 4.0, 5.4, 5.85], [])
     return <group>
-        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} water={1} />
+        <group ref={skyRef}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} water={1} /></group>
         <mesh material={sand} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -12]}><planeGeometry args={[160, 160]} /></mesh>
         <Dome />
         <PortholeLamps angles={lampAngles} />
@@ -1492,9 +1504,12 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
         <Bench obstacle={theme.obstacles[6]} wood={wood} brass={brass} />
         <BrassFrame screen={world.screen} photo={photo} portal={world.print} brass={brass} dark={dark} />
         {/* God rays slanting down from the surface, kept to the sides of the view. */}
-        {[[-8, -6, 1.6], [8.5, -9, 1.8], [-8.5, -17, 1.5], [9, -19, 1.4], [-17, -10, 3], [17, -16, 3], [-14, -28, 2.6], [15, 2, 2.4]].map(([x, z, r]) =>
-            <LightBeam key={`${x},${z}`} from={[x + 3, 24, z - 4]} to={[x, 0, z]} radiusFrom={r * 0.35} radiusTo={r} color="#bff6ff" opacity={0.07} />)}
+        <group ref={raysRef}>
+            {[[-8, -6, 1.6], [8.5, -9, 1.8], [-8.5, -17, 1.5], [9, -19, 1.4], [-17, -10, 3], [17, -16, 3], [-14, -28, 2.6], [15, 2, 2.4]].map(([x, z, r]) =>
+                <LightBeam key={`${x},${z}`} from={[x + 3, 24, z - 4]} to={[x, 0, z]} radiusFrom={r * 0.35} radiusTo={r} color="#bff6ff" opacity={0.07} />)}
+        </group>
         <Particles kind="dust" count={quality === 'high' ? 300 : 120} low={[-25, 0.5, -38]} high={[25, 14, 14]} size={0.05} speed={0.3}
             color="#bfefff" opacity={0.5} seed={13} />
+        <ReefLife world={world} visible={visible} quality={quality} sand={sand} skyRef={skyRef} raysRef={raysRef} theme={theme} />
     </group>
 }

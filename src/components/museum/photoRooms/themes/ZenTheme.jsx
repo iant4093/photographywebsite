@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/immutability -- Shader uniforms are animated in place every frame. */
-import { useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -7,6 +7,8 @@ import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTe
 import { playMuseumSound } from '../../museumSound'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { KoiFood, ZenLanterns } from './ZenProps'
+import { ZenLife } from './ZenLife'
+import { useSeason } from './roomAmbience'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -61,6 +63,13 @@ const MOSS = new THREE.Color('#4f6a2a')
 const mossTop = (amount = 1) => (color, point, normal) => {
     const moss = THREE.MathUtils.smoothstep(normal.y, 0.35, 0.85) * (0.6 + 0.4 * Math.sin(point.x * 6.1 + point.z * 4.7)) * amount
     color.lerp(MOSS, THREE.MathUtils.clamp(moss, 0, 0.85))
+}
+const MOSS_TOP = mossTop
+const SNOW = new THREE.Color('#f2f5fa')
+// In winter, a dusting of snow where the moss would be (a little on everything that faces up).
+const snowTop = (amount = 1) => (color, point, normal) => {
+    const snow = THREE.MathUtils.smoothstep(normal.y, 0.45, 0.9) * (0.75 + 0.25 * Math.sin(point.x * 7.3 + point.z * 5.1)) * Math.max(0.55, amount)
+    color.lerp(SNOW, THREE.MathUtils.clamp(snow, 0, 0.9))
 }
 
 // -------------------------------------------------------------- textures
@@ -431,8 +440,8 @@ void rake() {
 // Everything carved or found in stone, merged into one mesh: the rock
 // groups, the stepping stones, the pond's rim, the four lanterns and the
 // basin. Moss settles on the tops. (The lanterns' fires are ZenLanterns.)
-function lanternParts(parts, x, z, random) {
-    const at = (geometry, y, rotation = [0, 0, 0], scale = 1) => parts.push(part(geometry, compose([x, y, z], rotation, scale), '#e0ddd4', mossTop(0.7)))
+function lanternParts(parts, x, z, random, top = mossTop) {
+    const at = (geometry, y, rotation = [0, 0, 0], scale = 1) => parts.push(part(geometry, compose([x, y, z], rotation, scale), '#e0ddd4', top(0.7)))
     const turn = random() * 0.5
     at(new THREE.CylinderGeometry(0.42, 0.48, 0.22, 6), 0.11, [0, turn, 0])
     at(new THREE.CylinderGeometry(0.3, 0.36, 0.1, 6), 0.27, [0, turn, 0])
@@ -456,7 +465,7 @@ function lanternParts(parts, x, z, random) {
     at(new THREE.CylinderGeometry(0.55, 0.5, 0.05, 6), 1.64, [0, turn, 0])
     for (let corner = 0; corner < 6; corner += 1) {
         const a = turn + corner * Math.PI / 3
-        parts.push(part(new THREE.SphereGeometry(0.05, 8, 6), compose([x + Math.cos(a) * 0.57, 1.72, z - Math.sin(a) * 0.57]), '#e0ddd4', mossTop(0.5)))
+        parts.push(part(new THREE.SphereGeometry(0.05, 8, 6), compose([x + Math.cos(a) * 0.57, 1.72, z - Math.sin(a) * 0.57]), '#e0ddd4', top(0.5)))
     }
     at(new THREE.CylinderGeometry(0.07, 0.1, 0.08, 8), 1.93)
     at(new THREE.SphereGeometry(0.1, 12, 10), 2.04, [0, 0, 0], [1, 0.95, 1])
@@ -480,8 +489,9 @@ function mossMound(seed) {
     return geometry
 }
 
-function Stones({ theme }) {
+function Stones({ theme, winter }) {
     const { stones, moss } = useMemo(() => {
+        const mossTop = winter ? snowTop : MOSS_TOP
         const random = seeded(909)
         const parts = []
         const mossParts = []
@@ -517,7 +527,7 @@ function Stones({ theme }) {
         mossParts.push(part(new THREE.RingGeometry(1, 1.12, 48, 1).rotateX(-Math.PI / 2), compose([px, 0.012, pz], [0, 0, 0], [pw * 0.5, 1, pd * 0.5])))
         // Stone lanterns, with moss at their feet.
         obstacles.slice(2, 6).forEach(({ position: [x, , z] }, index) => {
-            lanternParts(parts, x, z, random)
+            lanternParts(parts, x, z, random, mossTop)
             mossParts.push(part(mossMound(131 + index), compose([x, -0.03, z], [0, random() * 6, 0], [0.72, 0.16, 0.68])))
         })
         // Tsukubai: a low basin among three stones.
@@ -545,7 +555,7 @@ function Stones({ theme }) {
         for (const side of [-1, 1]) parts.push(part(new THREE.BoxGeometry(0.2, 0.12, 2.75), compose([side * 2.12, 0.06, -1.25]), '#c8c4bc', mossTop(0.3)))
         for (const side of [-1, 1]) parts.push(part(new THREE.BoxGeometry(1.55, 0.12, 0.2), compose([side * 1.37, 0.06, -2.7]), '#c8c4bc', mossTop(0.3)))
         return { stones: merge(parts), moss: merge(mossParts) }
-    }, [theme])
+    }, [theme, winter])
     return <group>
         <mesh geometry={stones} material={MATERIALS.stone} />
         <mesh geometry={moss} material={MATERIALS.moss} />
@@ -574,6 +584,7 @@ function Tsukubai({ obstacle, active }) {
 
 const POND = /* glsl */`
 uniform float time; uniform vec3 moonColour; uniform vec3 moonDir; uniform vec3 warmColour; uniform vec4 warm[4]; uniform vec4 drops[6];
+uniform vec3 skyLow; uniform vec3 skyHigh; uniform float breeze;
 varying vec2 vUv; varying vec3 vWorld;
 ${GLSL_NOISE}
 void main() {
@@ -600,10 +611,12 @@ void main() {
     }
     rings += fed * 3.0;
     float n = kitFbm(vec3(vWorld.xz * 1.3, time * 0.18));
-    vec3 normal = normalize(vec3((n - 0.5) * 0.3 + rings * 0.05, 1.0, (kitNoise(vec3(vWorld.xz * 2.6, time * 0.4)) - 0.5) * 0.3 + rings * 0.05));
+    // A breeze (ZenLife): cat's paws of ripples skating across the water.
+    float paws = breeze * (kitNoise(vec3(vWorld.x * 5.0 - time * 3.0, vWorld.z * 7.0, time * 1.3)) - 0.5) * smoothstep(0.3, 0.7, kitNoise(vec3(vWorld.xz * 0.9 - vec2(time * 0.8, 0.0), time * 0.2)));
+    vec3 normal = normalize(vec3((n - 0.5) * 0.3 + rings * 0.05 + paws * 0.9, 1.0, (kitNoise(vec3(vWorld.xz * 2.6, time * 0.4)) - 0.5) * 0.3 + rings * 0.05 + paws * 0.6));
     vec3 reflected = reflect(-view, normal);
     vec3 deep = vec3(0.006, 0.016, 0.03);
-    vec3 sky = mix(vec3(0.05, 0.07, 0.16), vec3(0.12, 0.14, 0.28), clamp(reflected.y, 0.0, 1.0));
+    vec3 sky = mix(skyLow, skyHigh, clamp(reflected.y, 0.0, 1.0));
     vec3 colour = mix(deep, sky, clamp(0.25 + fresnel * 0.75, 0.0, 1.0));
     float facing = max(dot(reflected, moonDir), 0.0);
     colour += moonColour * (pow(facing, 400.0) * 3.0 + pow(facing, 30.0) * 0.5 * step(0.55, kitNoise(vec3(vWorld.xz * 16.0, time * 1.4))) + pow(facing, 5.0) * 0.08);
@@ -630,11 +643,17 @@ function Pond({ obstacle, garden }) {
         uniforms: { time: { value: 0 }, moonColour: { value: new THREE.Color('#d8e2ff') }, moonDir: { value: MOON.clone() },
             warmColour: { value: new THREE.Color('#ff9a4a') },
             warm: { value: [[-3.2, -9.2, 0.35], [-3.2, -14.2, 0.3], [-2.4, -10.5, 0.25], [-10.6, -10.5, 0.25]].map(([a, b, c]) => new THREE.Vector4(a, b, c, 0)) },
-            drops: { value: garden.drops } },
+            drops: { value: garden.drops }, skyLow: { value: new THREE.Color(0.05, 0.07, 0.16) }, skyHigh: { value: new THREE.Color(0.12, 0.14, 0.28) },
+            breeze: { value: 0 } },
         vertexShader: 'varying vec2 vUv; varying vec3 vWorld; void main(){ vUv = uv; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: POND, fog: false,
     }), [garden])
     useTime([water])
+    // ZenLife tints its sky by the time of day and ruffles it in a breeze.
+    useLayoutEffect(() => {
+        garden.water = water
+        return () => { if (garden.water === water) garden.water = null }
+    }, [garden, water])
     useFrame(() => {
         POND_LANTERNS.forEach(([lantern, strength], index) => { water.uniforms.warm.value[index].z = strength * garden.lanterns[lantern] })
     })
@@ -1198,6 +1217,10 @@ function createGarden() {
     let next = 0
     return {
         lanterns: [1, 1, 1, 1],
+        // How much the lanterns carry the garden (low by day) and the breeze, from ZenLife.
+        lampLevel: 1,
+        breeze: 0,
+        water: null,
         feed: { x: 0, z: 0, start: -100 },
         drops,
         drop(x, z, start, strength) {
@@ -1207,8 +1230,18 @@ function createGarden() {
     }
 }
 
+// What ZenLife restyles by the time of day and stirs in a breeze.
+const PAPER = { get shoji() { return MATERIALS.shoji }, get chochin() { return MATERIALS.chochin } }
+const SWAYING = () => [MATERIALS.blossom, MATERIALS.maple, MATERIALS.bambooLeaves]
+
 export default function ZenTheme({ world, theme, photo, quality, visible }) {
     const obstacles = theme.obstacles
+    const season = useSeason()
+    const swaying = useMemo(() => SWAYING(), [])
+    const skyRef = useRef(null)
+    const glowsRef = useRef(null)
+    const firefliesRef = useRef(null)
+    useLayoutEffect(() => { MATERIALS.moss.color.set(season.snow ? '#e4e8e4' : '#c4d4ac') }, [season])
     const pond = obstacles[0]
     const garden = useMemo(() => createGarden(), [])
     const lanterns = useMemo(() => obstacles.slice(2, 6), [obstacles])
@@ -1228,10 +1261,10 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
     }, [obstacles, pond])
     const earth = useMemo(() => new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 1 }), [])
     return <group>
-        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.6} moon={SKY.moon} />
+        <group ref={skyRef}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.6} moon={SKY.moon} /></group>
         <mesh material={sand} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -14]}><planeGeometry args={[theme.width + 1, theme.length + 1]} /></mesh>
         <mesh material={earth} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, -14]}><planeGeometry args={[300, 300]} /></mesh>
-        <Stones theme={theme} />
+        <Stones theme={theme} winter={season.snow} />
         <ZenLanterns lanterns={lanterns} scope={world} active={visible} garden={garden} />
         {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} />}
         {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} />}
@@ -1240,14 +1273,20 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         <mesh material={MATERIALS.pebble} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, -1.25]}><planeGeometry args={[4.1, 2.75]} /></mesh>
         <Pond obstacle={pond} garden={garden} />
         <KoiFood pond={pond} scope={world} active={visible} garden={garden} />
-        {obstacles[11] && <Bridge obstacle={obstacles[11]} />}
+        <group ref={glowsRef}>
+            {obstacles[11] && <Bridge obstacle={obstacles[11]} />}
+            <Pavilion screen={world.screen} photo={photo} portal={world.print} />
+        </group>
         <Trees theme={theme} quality={quality} />
-        <Pavilion screen={world.screen} photo={photo} portal={world.print} />
         <Bamboo theme={theme} quality={quality} />
         {/* The moon's halo low in the sky, and a breath of mist over the pond. */}
         <Glow position={[pond.position[0], 0.5, pond.position[2]]} color="#8aa0d8" size={9} opacity={0.08} softness={2.5} />
-        <Particles kind="firefly" count={quality === 'high' ? 60 : 30} low={[-11, 0.3, -27]} high={[11, 2.5, -3]} size={0.1} speed={0.5} color="#ffe08a" seed={13} />
+        <group ref={firefliesRef}>
+            <Particles kind="firefly" count={quality === 'high' ? 60 : 30} low={[-11, 0.3, -27]} high={[11, 2.5, -3]} size={0.1} speed={0.5} color="#ffe08a" seed={13} />
+        </group>
         <Particles kind="dust" count={quality === 'high' ? 160 : 60} low={[-11, 0.3, -27]} high={[11, 5, -3]} size={0.025} speed={0.2}
             color="#c8d4ff" opacity={0.45} seed={14} />
+        <ZenLife world={world} visible={visible} quality={quality} garden={garden} paper={PAPER} swaying={swaying} skyRef={skyRef} glowsRef={glowsRef}
+            firefliesRef={firefliesRef} />
     </group>
 }

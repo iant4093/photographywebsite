@@ -1,0 +1,247 @@
+/* eslint-disable react-hooks/immutability -- Lights, uniforms and the shared ambience are written in place every frame. */
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import { playMuseumSound } from '../../museumSound'
+import { bodyGeometry, happeningMarks, prefersReducedMotion, setFlare, setLight, smooth, swell, useHappenings, usePuffs, useRoomLights } from './roomAmbience'
+import { Flare } from './roomAmbienceParts'
+import './roomAmbienceSounds'
+
+// The lair goes about its business: steam blows from a pipe joint, the lava
+// heaves and glows hotter, a cargo gondola rides the roof truss, and once
+// in a long while the rocket in the silo fires a test burn.
+
+const HAPPENINGS = [
+    { id: 'lair-steam', every: 150, seconds: 9 },
+    { id: 'lair-surge', every: 240, seconds: 14 },
+    { id: 'lair-cart', every: 210, seconds: 24 },
+    { id: 'lair-launch-test', every: 3600, seconds: 32 },
+]
+
+// The silo's rocket (see LairTheme's Silo): its nozzle and the fire pit.
+const SILO = { x: -16.6, z: -11.4, nozzle: -11, pit: -12.9 }
+
+// ------------------------------------------------------------------ steam
+
+// Pipe joints along the wall pipes (y 2.5), in view from the entrance; the
+// left wall skips the silo's opening.
+const JOINTS = [[-1, -16.8], [-1, -19.4], [1, -6.4], [1, -14.2], [1, -16.8], [1, -19.4]]
+
+function Steam({ life, active }) {
+    const jet = usePuffs({ count: 130, color: '#f2e8e0', colorB: '#d8ccc2', size: 1.0, opacity: 0.95, emit: 3, life: 2.2,
+        drift: [0, 0.9, 0], spread: [0.12, 0.12, 0.12], lift: 0.18, grow: 3.6, seed: 11 })
+    const leak = usePuffs({ count: 70, color: '#e8dcd4', size: 1.5, opacity: 0.6, emit: 5, life: 3.6, drift: [0, 1.6, 0], spread: [0.25, 0.2, 0.25],
+        lift: 0.1, grow: 2.6, seed: 12 })
+    const marks = useRef({})
+    useFrame(() => {
+        const now = life.get('lair-steam')
+        if (!now) {
+            jet.userData.setAge(-1)
+            leak.userData.setAge(-1)
+            happeningMarks(null, marks.current)
+            return
+        }
+        const [side, z] = JOINTS[Math.floor(now.roll * JOINTS.length) % JOINTS.length]
+        const at = [side * 10.5, 2.55, z]
+        for (const puffs of [jet, leak]) puffs.material.uniforms.origin.value.set(...at)
+        jet.material.uniforms.drift.value.set(-side * 2.8, 1.1, 0)
+        leak.material.uniforms.drift.value.set(-side * 0.7, 1.6, 0)
+        jet.userData.setAge(now.elapsed)
+        leak.userData.setAge(now.elapsed - 1.8)
+        if (!active) return
+        happeningMarks(now, marks.current, STEAM_MARKS, mark => playMuseumSound('steam-hiss', { at, volume: mark.volume, reach: 18 }))
+    })
+    return <>
+        <primitive object={jet} />
+        <primitive object={leak} />
+    </>
+}
+const STEAM_MARKS = [{ at: 0, volume: 0.9 }, { at: 3.2, volume: 0.45 }]
+
+// --------------------------------------------------------------- gondola
+
+// A cargo gondola riding the roof truss across the cave (above the monitor
+// wall's sight line): out of the rock on the left, a pause mid-way with a
+// gentle swing, and on into the rock on the right. An amber beacon turns.
+const GONDOLA = { z: -15.5, rail: 8.42, from: -13, to: 13 }
+
+function Gondola({ life, active }) {
+    const trolley = useRef(null)
+    const car = useRef(null)
+    const beacon = useRef(null)
+    const lamp = useRef(null)
+    const { body, material, glass } = useMemo(() => {
+        const box = (w, h, d) => new THREE.BoxGeometry(w, h, d)
+        const wheel = () => new THREE.CylinderGeometry(0.1, 0.1, 0.06, 12)
+        return {
+            body: {
+                trolley: bodyGeometry([
+                    [box(0.9, 0.22, 0.34), '#3a3c41', [0, 0, 0]],
+                    ...[-0.3, 0.3].flatMap(x => [-0.12, 0.12].map(z => [wheel(), '#18181a', [x, 0.14, z], [Math.PI / 2, 0, 0]])),
+                    [box(0.05, 0.62, 0.05), '#26272b', [-0.3, -0.42, 0]],
+                    [box(0.05, 0.62, 0.05), '#26272b', [0.3, -0.42, 0]],
+                ]),
+                car: bodyGeometry([
+                    [box(1.3, 0.08, 0.9), '#26272b', [0, 0, 0]],
+                    [box(1.24, 0.56, 0.84), '#56603e', [0, -0.34, 0]],
+                    [box(1.26, 0.06, 0.86), '#2f3424', [0, -0.12, 0]],
+                    [box(1.32, 0.1, 0.92), '#c0962c', [0, -0.66, 0]],
+                    [box(0.6, 0.18, 0.02), '#d8c890', [0, -0.36, 0.43]],
+                    [box(0.06, 0.14, 0.06), '#1c1c1e', [0.45, 0.1, 0]],
+                ]),
+            },
+            material: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.5 }),
+            glass: new THREE.MeshBasicMaterial({ color: '#ffb02a', toneMapped: false }),
+        }
+    }, [])
+    useLayoutEffect(() => () => { body.trolley.dispose(); body.car.dispose(); material.dispose(); glass.dispose() }, [body, material, glass])
+    const marks = useRef({})
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    useFrame(({ clock }) => {
+        const group = trolley.current
+        if (!group) return
+        const now = life.get('lair-cart')
+        group.visible = Boolean(now)
+        if (!now) {
+            happeningMarks(null, marks.current)
+            return
+        }
+        // Out to the middle, a pause, then on: speed eases at each end.
+        const e = now.elapsed
+        const first = smooth(1, 10, e)
+        const second = smooth(13.5, 23, e)
+        const along = first * 0.5 + second * 0.5
+        const x = GONDOLA.from + (GONDOLA.to - GONDOLA.from) * along
+        group.position.set(x, GONDOLA.rail, GONDOLA.z)
+        // The car swings a little on its hangers as it starts and stops.
+        const jerk = Math.exp(-Math.max(0, e - 10) * 1.2) * (e > 10 ? 1 : 0) + Math.exp(-Math.max(0, e - 13.5) * 1.2) * (e > 13.5 ? -1 : 0)
+        if (car.current) car.current.rotation.z = (reduced ? 0.3 : 1) * 0.07 * jerk * Math.sin(Math.max(0, e - 10) * 3.4)
+        const turning = reduced ? 0.6 : 0.25 + 0.75 * Math.max(0, Math.sin(clock.elapsedTime * 5.5)) ** 3
+        setFlare(beacon.current, 0.85 * turning)
+        setFlare(lamp.current, 0.6)
+        if (!active) return
+        happeningMarks(now, marks.current, CART_MARKS, mark => playMuseumSound(mark.sound, { at: [x, GONDOLA.rail, GONDOLA.z], volume: mark.volume, reach: 22 }))
+    })
+    return <group ref={trolley} visible={false}>
+        <mesh geometry={body.trolley} material={material} />
+        <group ref={car} position={[0, -0.72, 0]}>
+            <mesh geometry={body.car} material={material} />
+            <mesh material={glass} position={[0.45, 0.22, 0]}><cylinderGeometry args={[0.07, 0.07, 0.12, 10]} /></mesh>
+            <mesh material={glass} position={[0, -0.36, 0.441]}><planeGeometry args={[0.5, 0.1]} /></mesh>
+            <Flare ref={beacon} position={[0.45, 0.24, 0]} color="#ffa424" size={1.8} />
+            <Flare ref={lamp} position={[0, -0.36, 0.6]} color="#ffd9a0" size={1} />
+        </group>
+    </group>
+}
+const CART_MARKS = [
+    { at: 0.4, sound: 'lift-clank', volume: 0.5 }, { at: 0.9, sound: 'lift-hum', volume: 0.9 }, { at: 5.8, sound: 'lift-hum', volume: 0.7 },
+    { at: 10.1, sound: 'lift-clank', volume: 0.6 }, { at: 12.4, sound: 'beeps', volume: 0.3 }, { at: 13.4, sound: 'lift-hum', volume: 0.9 },
+    { at: 18.3, sound: 'lift-hum', volume: 0.6 },
+]
+
+// ------------------------------------------------------------ test burn
+
+// Countdown (the silo's warning lights blink), ignition, a long burn with
+// smoke boiling up the shaft, and shutdown. `ambience.burn` lights the shaft
+// and the lava light by the opening.
+const BURN_ON = 4
+const BURN_OFF = 26
+
+function TestBurn({ life, active, ambience }) {
+    const flame = useRef(null)
+    const glows = useRef([])
+    const warnings = useRef([])
+    const smoke = usePuffs({ count: 240, color: '#9a8474', colorB: '#d4b8a0', size: 2.8, opacity: 0.7, emit: 22, life: 9, drift: [0, 11, 0],
+        spread: [3.8, 2.5, 3.8], lift: 0.025, grow: 1.6, seed: 21 })
+    useLayoutEffect(() => { smoke.material.uniforms.origin.value.set(SILO.x, -5, SILO.z) }, [smoke])
+    const { outer, core } = useMemo(() => ({
+        outer: new THREE.MeshBasicMaterial({ color: '#ff9a40', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+        core: new THREE.MeshBasicMaterial({ color: '#fff0c8', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    }), [])
+    useLayoutEffect(() => () => { outer.dispose(); core.dispose() }, [outer, core])
+    const marks = useRef({})
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    useFrame(({ clock }) => {
+        const now = life.get('lair-launch-test')
+        const t = clock.elapsedTime
+        if (!now) {
+            ambience.burn = 0
+            if (flame.current) flame.current.visible = false
+            glows.current.forEach(glow => setFlare(glow, 0))
+            warnings.current.forEach(glow => setFlare(glow, 0))
+            smoke.userData.setAge(-1)
+            happeningMarks(null, marks.current)
+            return
+        }
+        const e = now.elapsed
+        const burn = smooth(BURN_ON, BURN_ON + 1.2, e) * (1 - smooth(BURN_OFF - 0.5, BURN_OFF + 1.5, e))
+        const flicker = reduced ? 1 : 0.86 + 0.1 * Math.sin(t * 37) + 0.06 * Math.sin(t * 23.3 + 1)
+        ambience.burn = burn * flicker
+        if (flame.current) {
+            flame.current.visible = burn > 0.01
+            flame.current.scale.set(0.7 + 0.3 * burn, (0.5 + 0.5 * burn) * flicker, 0.7 + 0.3 * burn)
+        }
+        outer.opacity = 0.75 * burn
+        core.opacity = 0.95 * burn
+        setFlare(glows.current[0], 0.95 * burn * flicker)
+        setFlare(glows.current[1], 0.5 * burn * flicker)
+        setFlare(glows.current[2], 0.22 * burn)
+        // The warning lights blink through the countdown and the burn.
+        const blink = reduced ? 0.6 : (Math.sin(t * 6) > 0 ? 1 : 0.15)
+        const warning = smooth(0, 0.5, e) * (1 - smooth(BURN_OFF + 1, BURN_OFF + 3, e)) * blink
+        warnings.current.forEach(glow => setFlare(glow, 0.9 * warning))
+        smoke.userData.setAge(e - BURN_ON - 0.4)
+        if (!active) return
+        happeningMarks(now, marks.current, BURN_MARKS, mark => playMuseumSound(mark.sound, { at: [SILO.x + 4, 0, SILO.z], volume: mark.volume, reach: 40, wet: 0.5 }))
+    })
+    return <group>
+        <group ref={flame} position={[SILO.x, SILO.nozzle, SILO.z]} visible={false}>
+            {/* Cones pointing down out of the nozzle into the pit. */}
+            <mesh material={outer} position={[0, -2.2, 0]} rotation={[Math.PI, 0, 0]}><coneGeometry args={[1.05, 4.4, 20, 1, true]} /></mesh>
+            <mesh material={core} position={[0, -1.3, 0]} rotation={[Math.PI, 0, 0]}><coneGeometry args={[0.55, 2.6, 16, 1, true]} /></mesh>
+        </group>
+        <Flare ref={element => { glows.current[0] = element }} position={[SILO.x, SILO.nozzle - 0.8, SILO.z]} color="#ffc070" size={11} />
+        <Flare ref={element => { glows.current[1] = element }} position={[SILO.x, -4, SILO.z]} color="#ff7a2a" size={20} softness={2.2} />
+        <Flare ref={element => { glows.current[2] = element }} position={[-12.2, 2.4, SILO.z]} color="#ff9040" size={9} softness={2.4} />
+        {[-9.62, -13.18].map((z, index) => <Flare key={z} ref={element => { warnings.current[index] = element }} position={[-10.85, 7.0, z]} color="#ff2a1a" size={2.4} />)}
+        <primitive object={smoke} />
+    </group>
+}
+const BURN_MARKS = [
+    { at: 0.3, sound: 'beeps', volume: 0.5 }, { at: 1.3, sound: 'beeps', volume: 0.5 }, { at: 2.3, sound: 'beeps', volume: 0.5 },
+    { at: 3.3, sound: 'klaxon', volume: 0.25 },
+    { at: BURN_ON, sound: 'rocket-ignite', volume: 1 },
+    { at: BURN_ON, sound: 'rocket-rumble', volume: 0.9 }, { at: BURN_ON + 5.6, sound: 'rocket-rumble', volume: 0.9 },
+    { at: BURN_ON + 11.2, sound: 'rocket-rumble', volume: 0.9 }, { at: BURN_ON + 16.8, sound: 'rocket-rumble', volume: 0.7 },
+    { at: BURN_OFF, sound: 'power-down', volume: 0.4 },
+]
+
+// ------------------------------------------------------------------ room
+
+// `ambience` ({ surge, burn }) is read by the theme's lava, veins and glows.
+export function LairLife({ world, visible, ambience }) {
+    const anchor = useRef(null)
+    const life = useHappenings(world, HAPPENINGS, visible)
+    const lights = useRoomLights(anchor)
+    const marks = useRef({})
+    useFrame(() => {
+        const surge = life.get('lair-surge')
+        ambience.surge = surge ? swell(surge.progress, 0.25, 0.4) * (0.85 + 0.15 * Math.sin(surge.elapsed * 1.7)) : 0
+        if (visible && surge) {
+            happeningMarks(surge, marks.current, SURGE_MARKS, mark => {
+                for (const side of [-1, 1]) playMuseumSound('lava-surge', { at: [side * 9.9, 0, mark.z], volume: mark.volume, reach: 16 })
+            })
+        } else happeningMarks(null, marks.current)
+        if (!lights.ready) return
+        // The lava under each rail (points 2 and 3, on desktops) heaves with
+        // the surge; the left one, by the silo, flares with the test burn.
+        setLight(lights.points[2], 1 + 1.4 * ambience.surge + 2.4 * ambience.burn)
+        setLight(lights.points[3], 1 + 1.4 * ambience.surge)
+    })
+    return <group ref={anchor}>
+        <Steam life={life} active={visible} />
+        <Gondola life={life} active={visible} />
+        <TestBurn life={life} active={visible} ambience={ambience} />
+    </group>
+}
+const SURGE_MARKS = [{ at: 0.2, z: -8, volume: 0.9 }, { at: 6.5, z: -18, volume: 0.6 }]

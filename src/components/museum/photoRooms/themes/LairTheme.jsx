@@ -8,6 +8,7 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
+import { LairLife } from './LairLife'
 
 // The Island Lair: a command deck carved into a volcano. A curved wall of
 // monitors fills the far end; the photo takes the great centre screen. Lava
@@ -474,7 +475,7 @@ const rocketTexture = () => paintedTexture('lair-rocket', 1024, (context, size, 
 
 // Lava: fbm flowing down the channel, a dark crust cracked over a hot core.
 const LAVA = /* glsl */`
-uniform float time; uniform float heat; varying vec2 vUv;
+uniform float time; uniform float heat; uniform float surge; varying vec2 vUv;
 ${GLSL_NOISE}
 void main() {
     vec2 uv = vUv * vec2(2.0, 22.0);
@@ -487,6 +488,9 @@ void main() {
     colour *= 0.55 + 0.45 * smoothstep(0.0, 0.35, min(vUv.x, 1.0 - vUv.x));
     // The alarm: the whole channel surges, throbbing with the klaxon.
     colour = colour * (1.0 + heat * (1.3 + 0.6 * sin(time * 7.0))) + vec3(0.55, 0.08, 0.0) * heat;
+    // A surge: waves of heat rolling down the channel, the crust glowing through.
+    float wave = 0.6 + 0.4 * sin(vUv.y * 26.0 - time * 2.4);
+    colour = colour * (1.0 + surge * wave * (1.4 + 2.0 * heat)) + vec3(0.7, 0.12, 0.0) * surge * wave;
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -768,7 +772,7 @@ function rockWall(width, height, seed, depth = 0.9) {
 
 const VEIN_GLOW = new THREE.Color('#ff5a1a')
 
-function Cave({ theme, alarm }) {
+function Cave({ theme, alarm, ambience }) {
     const { wall, ceiling, basalt } = useMemo(() => {
         const rock = rockTexture()
         const relief = reliefMaps(rock, { strength: 2.6, roughness: [0.92, 0.72] })
@@ -783,6 +787,7 @@ function Cave({ theme, alarm }) {
         const t = clock.elapsedTime
         const level = alarmLevel(alarm)
         wall.emissiveIntensity = (0.95 + 0.25 * Math.sin(t * 0.9) + 0.08 * Math.sin(t * 2.7)) * (1 + level * (1.1 + 0.7 * Math.sin(seconds() * 7)))
+            * (1 + 1.5 * ambience.surge + 0.35 * ambience.burn)
         wall.emissive.copy(VEIN_GLOW).lerp(ALARM_RED, level * 0.7)
     })
     const geometries = useMemo(() => ({
@@ -913,12 +918,25 @@ function Deck() {
 
 // -------------------------------------------------------------------- lava
 
-function LavaChannels({ theme, quality, alarm }) {
-    const lava = useMemo(() => new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, heat: { value: 0 } },
+function LavaChannels({ theme, quality, alarm, ambience }) {
+    const lava = useMemo(() => new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, heat: { value: 0 }, surge: { value: 0 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: LAVA, fog: false }), [])
     useTime([lava])
-    useFrame(() => { lava.uniforms.heat.value = alarmLevel(alarm) })
+    // The lava's glow on the walls and over the trenches swells with a surge.
+    const glows = useRef(null)
+    const glowBase = useRef(null)
+    useFrame(() => {
+        lava.uniforms.heat.value = alarmLevel(alarm)
+        lava.uniforms.surge.value = ambience.surge
+        const group = glows.current
+        if (!group) return
+        if (!glowBase.current) {
+            glowBase.current = []
+            group.traverse(object => { if ((object.isSprite || object.material?.isMeshBasicMaterial) && object.material.blending === THREE.AdditiveBlending) glowBase.current.push([object.material, object.material.opacity]) })
+        }
+        for (const [material, opacity] of glowBase.current) material.opacity = opacity * (1 + 1.1 * ambience.surge)
+    })
     const { steel, darkSteel } = materials()
     const posts = useMemo(() => {
         const items = []
@@ -929,7 +947,7 @@ function LavaChannels({ theme, quality, alarm }) {
     const half = theme.width / 2
     const length = 26.4
     const middle = -13.2
-    return <group>
+    return <group ref={glows}>
         {[-1, 1].map(side => <group key={side}>
             <mesh material={lava} position={[side * (half - 1.1), -0.12, middle]} rotation={[-Math.PI / 2, 0, 0]}>
                 <planeGeometry args={[2.2, length]} />
@@ -1547,6 +1565,8 @@ function ExitWall() {
 
 export default function LairTheme({ world, theme, photo, quality, visible }) {
     const alarm = useMemo(() => createAlarm(), [])
+    // The room's happenings (LairLife): how hard the lava is surging, how hot the rocket burns.
+    const ambience = useMemo(() => ({ surge: 0, burn: 0 }), [])
     // Lava bubbling in both trenches, and the server racks humming.
     useMuseumSoundEmitter('lava', [-9.9, 0, -12], { reach: 12, active: visible })
     useMuseumSoundEmitter('lava', [9.9, 0, -12], { reach: 12, active: visible })
@@ -1554,8 +1574,8 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
     useMuseumSoundEmitter('hum', [7.35, 1.2, -3.4], { reach: 6, active: visible })
     return <group>
         <Deck />
-        <Cave theme={theme} alarm={alarm} />
-        <LavaChannels theme={theme} quality={quality} alarm={alarm} />
+        <Cave theme={theme} alarm={alarm} ambience={ambience} />
+        <LavaChannels theme={theme} quality={quality} alarm={alarm} ambience={ambience} />
         <Silo quality={quality} />
         <Industry theme={theme} quality={quality} />
         <ServerRacks alarm={alarm} />
@@ -1568,5 +1588,6 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
         <ExitWall />
         <Particles kind="dust" count={quality === 'high' ? 260 : 100} low={[-8, 0.5, -24]} high={[8, 8, -2]} size={0.035} speed={0.4}
             color="#ffcf9a" opacity={0.45} seed={4} />
+        <LairLife world={world} visible={visible} ambience={ambience} />
     </group>
 }

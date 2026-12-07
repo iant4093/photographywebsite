@@ -5,6 +5,8 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
+import { ForestLife } from './ForestLife'
+import { useSeason } from './roomAmbience'
 
 // Firefly Glade: a clearing in an old forest at golden hour. A dirt path
 // winds between mossy oaks to the photo, hung in a little timber shrine at
@@ -15,6 +17,8 @@ const SUN = [0.55, 0.16, -0.82]
 const SHAFT = new THREE.Vector3(0.45, 0.75, -0.48).normalize()
 const SUN_SIDE = new THREE.Vector3(SUN[0], 0.35, SUN[2]).normalize()
 const EYE = [0, 1.94, -3]
+// Where the moon rides at night, in the gap in the canopy ahead.
+const MOON = [-0.32, 0.5, -0.8]
 
 // --------------------------------------------------------------- helpers
 
@@ -535,17 +539,27 @@ function useShaderTime(materials) {
 
 function grassMaterial() {
     const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, side: THREE.DoubleSide, vertexColors: true })
+    // A breeze (ForestLife) runs across as a wave: its strength, where its
+    // front is along x and which way it travels.
+    material.userData.wind = { gust: { value: 0 }, front: { value: -100 }, dir: { value: 1 } }
     material.onBeforeCompile = shader => {
         shader.uniforms.time = { value: 0 }
+        shader.uniforms.windGust = material.userData.wind.gust
+        shader.uniforms.windFront = material.userData.wind.front
+        shader.uniforms.windDir = material.userData.wind.dir
         material.userData.shader = shader
         shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', `#include <common>\nuniform float time;\n${GLSL_NOISE}`)
+            .replace('#include <common>', `#include <common>\nuniform float time;\nuniform float windGust;\nuniform float windFront;\nuniform float windDir;\n${GLSL_NOISE}`)
             .replace('#include <begin_vertex>', `#include <begin_vertex>
                 vec3 rootWorld = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
                 float gust = kitNoise(vec3(rootWorld.xz * 0.12 + vec2(time * 0.35, time * 0.2), time * 0.1));
                 float bend = position.y * position.y * (0.25 + 0.75 * gust);
                 transformed.x += bend * 0.55 * sin(time * 1.6 + rootWorld.x * 0.4);
-                transformed.z += bend * 0.35 * cos(time * 1.3 + rootWorld.z * 0.4);`)
+                transformed.z += bend * 0.35 * cos(time * 1.3 + rootWorld.z * 0.4);
+                float windAt = rootWorld.x * windDir - windFront;
+                float wave = windGust * exp(-windAt * windAt * 0.02) * (0.75 + 0.25 * sin(time * 7.0 + rootWorld.z * 1.3));
+                transformed.x += position.y * position.y * wave * 0.7 * windDir;
+                transformed.y -= position.y * position.y * wave * 0.12;`)
             .replace('#include <color_vertex>', `#include <color_vertex>
                 vColor.rgb *= mix(0.32, 1.12, position.y);
                 vColor.rgb = mix(vColor.rgb, vColor.rgb * vec3(1.45, 1.2, 0.62), position.y * position.y * 0.7);`)
@@ -554,7 +568,7 @@ function grassMaterial() {
     return material
 }
 
-function Grass({ quality }) {
+function Grass({ quality, ambience }) {
     const { geometry, material, items } = useMemo(() => {
         const blade = new THREE.BufferGeometry()
         // A tapering blade, three segments high, 0..1 tall.
@@ -587,6 +601,15 @@ function Grass({ quality }) {
         return { geometry: blade, material: grassMaterial(), items: result }
     }, [quality])
     useShaderTime([material])
+    useFrame(() => {
+        const { wind } = material.userData
+        wind.gust.value = ambience.gust
+        wind.front.value = ambience.front
+        wind.dir.value = ambience.dir
+        // The canopy tosses with the gust.
+        const sway = MATERIALS.leaves.userData.shader?.uniforms.swayAmount
+        if (sway) sway.value = 0.06 * (1 + 2.2 * ambience.gust)
+    })
     return <Instances geometry={geometry} material={material} items={items} />
 }
 
@@ -1316,39 +1339,64 @@ function Treeline() {
 // bright feet never patch it. None crosses the view of the photo.
 const SHAFTS = [[3.4, -11, 0.11], [-7.4, -17, 0.1], [5.2, -22, 0.1], [-9, -25, 0.09]]
 
+// The canopy's colour through the year (multiplied into its leaves).
+const FOLIAGE = { spring: '#e2ffd0', summer: '#ffffff', autumn: '#ffb070', winter: '#c8ccbc' }
+
 export default function ForestTheme({ world, theme, photo, quality, visible }) {
+    // What ForestLife moves: the breeze through the grass (and, from it, night).
+    const ambience = useMemo(() => ({ gust: 0, front: -100, dir: 1, night: 0 }), [])
+    // Groups round the parts the time of day restyles (read in ForestLife's frames).
+    const skyRef = useRef(null)
+    const sunRef = useRef(null)
+    const firefliesRef = useRef(null)
+    const dustRef = useRef(null)
+    const treelineRef = useRef(null)
+    const streamRef = useRef(null)
+    const season = useSeason()
+    useLayoutEffect(() => {
+        MATERIALS.leaves.color.set(FOLIAGE[season.season] ?? '#ffffff')
+        MATERIALS.fern.color.set(season.season === 'autumn' ? '#ffd090' : season.season === 'winter' ? '#d0d4c4' : '#ffffff')
+    }, [season])
     // Where skipped stones touched the stream, for the water's rings.
     const ripples = useMemo(() => Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)), [])
     const bench = theme.obstacles.find(obstacle => obstacle.size[0] === 0.7 && obstacle.size[2] === 1.9)
     const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTexture(), ...reliefMaps(floorTexture(), { strength: 1.6, roughness: [1, 0.93] }) }), [])
     const shafts = quality === 'high' ? SHAFTS : SHAFTS.slice(0, 2)
     return <group>
-        <SkyDome top="#4f7fc0" bottom="#f4c088" horizon="#ffd6a0" sun={SUN} sunColor="#ffd28a" />
+        <group ref={skyRef}><SkyDome top="#4f7fc0" bottom="#f4c088" horizon="#ffd6a0" sun={SUN} sunColor="#ffd28a" moon={MOON} /></group>
         <mesh material={ground} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -19]}><planeGeometry args={[200, 200]} /></mesh>
-        <Treeline />
+        <group ref={treelineRef}><Treeline /></group>
         <Path />
-        <Grass quality={quality} />
+        <Grass quality={quality} ambience={ambience} />
         <Forest theme={theme} quality={quality} />
         <GroundCover theme={theme} quality={quality} />
         <Rocks theme={theme} />
         <Furniture theme={theme} />
         <Clover quality={quality} />
         <Butterflies quality={quality} />
-        <Stream quality={quality} ripples={ripples} />
+        <group ref={streamRef}><Stream quality={quality} ripples={ripples} /></group>
         <Shrine screen={world.screen} photo={photo} portal={world.print} />
         <ShrineBell screen={world.screen} scope={world} active={visible} />
         {bench && <Birdhouse bench={bench} scope={world} active={visible} />}
         <StoneSkipping scope={world} active={visible} ripples={ripples} />
         <StreamSound active={visible} />
-        {shafts.map(([x, z, opacity]) => <LightBeam key={`${x}${z}`} from={[x + SHAFT.x * 19, SHAFT.y * 19, z + SHAFT.z * 19]} to={[x, 0, z]}
-            radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} />)}
-        {/* The sun's glare low between the trunks on the right. */}
-        <Glow position={[SUN[0] * 60, 6 + SUN[1] * 60, -19 + SUN[2] * 60]} color="#ffc070" size={34} opacity={0.32} softness={2.2} />
-        <Particles kind="dust" count={quality === 'high' ? 520 : 180} low={[-14, 0.3, -34]} high={[14, 7, -2]} size={0.035} speed={0.3}
-            color="#ffe3a8" opacity={0.7} seed={21} />
-        <Particles kind="firefly" count={quality === 'high' ? 110 : 44} low={[-14, 0.3, -34]} high={[14, 2.6, -4]} size={0.11} speed={0.55}
-            color="#e8ff7a" colorB="#ffd86a" seed={22} />
+        <group ref={sunRef}>
+            {shafts.map(([x, z, opacity]) => <LightBeam key={`${x}${z}`} from={[x + SHAFT.x * 19, SHAFT.y * 19, z + SHAFT.z * 19]} to={[x, 0, z]}
+                radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} />)}
+            {/* The sun's glare low between the trunks on the right. */}
+            <Glow position={[SUN[0] * 60, 6 + SUN[1] * 60, -19 + SUN[2] * 60]} color="#ffc070" size={34} opacity={0.32} softness={2.2} />
+        </group>
+        <group ref={dustRef}>
+            <Particles kind="dust" count={quality === 'high' ? 520 : 180} low={[-14, 0.3, -34]} high={[14, 7, -2]} size={0.035} speed={0.3}
+                color="#ffe3a8" opacity={0.7} seed={21} />
+        </group>
+        <group ref={firefliesRef}>
+            <Particles kind="firefly" count={quality === 'high' ? 110 : 44} low={[-14, 0.3, -34]} high={[14, 2.6, -4]} size={0.11} speed={0.55}
+                color="#e8ff7a" colorB="#ffd86a" seed={22} />
+        </group>
         <Particles kind="petal" count={quality === 'high' ? 70 : 28} low={[-12, 0.1, -32]} high={[12, 9, -3]} size={0.12} speed={0.25}
             color="#d8a040" colorB="#a8b04a" additive={false} seed={23} />
+        <ForestLife world={world} visible={visible} quality={quality} skyRef={skyRef} sunRef={sunRef} firefliesRef={firefliesRef} dustRef={dustRef}
+            treelineRef={treelineRef} streamRef={streamRef} ambience={ambience} />
     </group>
 }
