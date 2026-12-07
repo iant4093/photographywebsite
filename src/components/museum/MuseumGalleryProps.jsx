@@ -4,9 +4,11 @@ import { useFrame } from '@react-three/fiber'
 import { useMuseumProp } from './useMuseumProp'
 import { playMuseumSound } from './museumSound'
 import { BURST_SECONDS, fireMuseumFlash, museumFlashBursts, flashMuseumScreen } from './museumEffects'
+import MuseumDeskPhone from './MuseumDeskPhone'
 
 // Small things to do in the gallery and album wings: ring the reception
-// bell, set off the desk camera's flash, fire an exhibit's flashbulb.
+// bell, set off the desk camera's flash, fire an exhibit's flashbulb, pick
+// up the desk telephone (which also rings by itself now and then).
 
 // ------------------------------------------------------------ flash bursts
 
@@ -205,6 +207,7 @@ export default function MuseumGalleryProps({ layout, active }) {
         <>
             {layout.desk && <DeskBell scope={layout} desk={layout.desk} active={active} />}
             {layout.desk && <DeskCamera scope={layout} desk={layout.desk} active={active} />}
+            {layout.desk && <MuseumDeskPhone scope={layout} desk={layout.desk} active={active} />}
             <MuseumExhibitProps displays={layout.dressing?.displays} scope={layout} active={active} />
             <MuseumPlantRustle plants={plants} active={active} />
         </>

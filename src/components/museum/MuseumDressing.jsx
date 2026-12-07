@@ -315,7 +315,9 @@ function SalonRugs({ benches, texture }) {
 
 function ReadingRoomDetails({ layout }) {
     const geometry = useMemo(() => {
-        const parts = museumReadingProps(layout).map(createMuseumReadingPartGeometry)
+        // The guestbook pen is drawn by the gallery cat (MuseumCat.jsx),
+        // which now and then knocks it onto the floor.
+        const parts = museumReadingProps(layout).filter(part => part.detail !== 'reception-pen').map(createMuseumReadingPartGeometry)
         const merged = mergeGeometries(parts)
         parts.forEach(part => part.dispose())
         return merged

@@ -1,0 +1,238 @@
+import { useEffect, useMemo, useRef } from 'react'
+import * as THREE from 'three'
+import { useFrame } from '@react-three/fiber'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { museumHappeningAt, museumNow } from '../../utils/museumHappenings'
+import { registerMuseumProp } from '../../utils/museumProps'
+import { MUSEUM_DESK_PHONE, museumPhoneRinging } from '../../utils/museumDeskPhone'
+import { playMuseumSound } from './museumSound'
+import './museumGalleryLifeSounds'
+
+// A black bakelite desk telephone at the end of the reception counter. Every
+// so often it rings for everyone in the gallery (a shared happening): a few
+// soft double rings, the handset shivering on its cradle, then quiet.
+// Picking it up is this visitor's own business: a far-off voice if it was
+// ringing, a dial tone if not, then the handset goes back down.
+
+const BAKELITE = { color: '#141215', roughness: 0.28, clearcoat: 0.7, clearcoatRoughness: 0.25 }
+const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+
+// The dial: a cream face with ten finger holes round a paper centre.
+function dialTexture() {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 128
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#e9e0cc'
+    context.beginPath()
+    context.arc(64, 64, 63, 0, Math.PI * 2)
+    context.fill()
+    for (let index = 0; index < 10; index += 1) {
+        const angle = Math.PI * 0.62 + index * (Math.PI * 1.55 / 9)
+        const x = 64 + Math.cos(angle) * 44
+        const y = 64 + Math.sin(angle) * 44
+        context.fillStyle = '#1b181a'
+        context.beginPath()
+        context.arc(x, y, 11, 0, Math.PI * 2)
+        context.fill()
+        context.fillStyle = '#6d655a'
+        context.beginPath()
+        context.arc(x, y, 7, 0, Math.PI * 2)
+        context.fill()
+    }
+    context.fillStyle = '#f6f1e4'
+    context.beginPath()
+    context.arc(64, 64, 22, 0, Math.PI * 2)
+    context.fill()
+    context.fillStyle = '#8e3b32'
+    context.fillRect(50, 60, 28, 3)
+    context.fillRect(54, 67, 20, 2)
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    return texture
+}
+
+// The body seen from the side: a deep base sloping up to a narrower top,
+// rounded over, extruded across the phone's width.
+function bodyGeometry() {
+    const shape = new THREE.Shape()
+    shape.moveTo(-0.11, 0)
+    shape.lineTo(0.11, 0)
+    shape.lineTo(0.1, 0.022)
+    shape.quadraticCurveTo(0.075, 0.07, 0.035, 0.082)
+    shape.lineTo(-0.045, 0.085)
+    shape.quadraticCurveTo(-0.09, 0.08, -0.1, 0.03)
+    shape.lineTo(-0.11, 0)
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.17, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 3, curveSegments: 10 })
+    // Profile in (z, y); extruded along x.
+    geometry.rotateY(-Math.PI / 2).translate(0.085, 0, 0)
+    geometry.computeVertexNormals()
+    return geometry
+}
+
+// The handset, lying across the cradle along x: earpiece and mouthpiece
+// cups joined by a handle that arches up between them.
+function handleGeometry() {
+    const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.1, 0, 0), new THREE.Vector3(-0.055, 0.026, 0), new THREE.Vector3(0, 0.034, 0),
+        new THREE.Vector3(0.055, 0.026, 0), new THREE.Vector3(0.1, 0, 0),
+    ])
+    return new THREE.TubeGeometry(curve, 24, 0.011, 10, false)
+}
+
+function usePhoneKit() {
+    const kit = useMemo(() => ({
+        bakelite: new THREE.MeshPhysicalMaterial(BAKELITE),
+        nickel: new THREE.MeshStandardMaterial({ color: '#c9c2b4', metalness: 0.9, roughness: 0.22 }),
+        dialMap: dialTexture(),
+        cord: new THREE.MeshStandardMaterial({ color: '#2a2422', roughness: 0.7 }),
+        body: bodyGeometry(),
+        base: new RoundedBoxGeometry(0.2, 0.02, 0.24, 3, 0.008),
+        handle: handleGeometry(),
+        cup: new THREE.CylinderGeometry(0.022, 0.03, 0.036, 20),
+        prong: new THREE.CylinderGeometry(0.007, 0.009, 0.05, 10),
+        fork: new THREE.TorusGeometry(0.014, 0.004, 6, 14, Math.PI),
+        ring: new THREE.TorusGeometry(0.047, 0.004, 8, 32),
+        face: new THREE.CircleGeometry(0.046, 32),
+        // A unit cord segment along y, from 0 to 1.
+        segment: new THREE.CylinderGeometry(0.0035, 0.0035, 1, 6).translate(0, 0.5, 0),
+    }), [])
+    useEffect(() => () => {
+        for (const value of Object.values(kit)) value.dispose?.()
+    }, [kit])
+    return kit
+}
+
+const UP = new THREE.Vector3(0, 1, 0)
+// Scratch for the cord (one phone).
+const FROM = new THREE.Vector3()
+const TO = new THREE.Vector3()
+const MIDDLE = new THREE.Vector3()
+const DIRECTION = new THREE.Vector3()
+const HANDSET_Y = 0.138
+
+export default function MuseumDeskPhone({ scope, desk, active }) {
+    const kit = usePhoneKit()
+    const [deskX, , deskZ] = desk.position
+    const top = desk.surfaceY
+    const place = useMemo(() => {
+        const x = deskX + MUSEUM_DESK_PHONE.offset[0]
+        const z = deskZ + MUSEUM_DESK_PHONE.offset[1]
+        return { x, z, position: [x, top, z], sound: [x, top + 0.1, z] }
+    }, [deskX, deskZ, top])
+    const handset = useRef(null)
+    const cords = useRef([])
+    const state = useRef({ lift: 0, lifted: 0, sounded: new Set(), answered: null, lastElapsed: -1, start: null, busy: false })
+
+    useEffect(() => {
+        if (!active || !scope) return undefined
+        // Local only: nothing is relayed, so nobody else hears this call.
+        return registerMuseumProp({
+            id: 'prop:reception-phone',
+            scope,
+            position: [place.x, top + 0.1, place.z],
+            radius: 0.2,
+            get label() { return state.current.busy ? null : 'Pick up the phone' },
+            use: () => {
+                const phone = state.current
+                if (phone.busy) return
+                phone.busy = true
+                const ringing = museumHappeningAt('gallery', MUSEUM_DESK_PHONE.happening, museumNow())
+                if (ringing) phone.answered = ringing.start
+                phone.lifted = ringing ? 4.2 : 3.2
+                playMuseumSound('desk-phone-click', { at: place.sound })
+                window.setTimeout(() => playMuseumSound(ringing ? 'desk-phone-murmur' : 'desk-phone-tone', { at: place.sound, volume: 0.9, reach: 6 }), 250)
+            },
+        })
+    }, [active, scope, place, top])
+
+    useFrame(({ clock }, frameDelta) => {
+        if (!active || !handset.current) return
+        const delta = Math.min(frameDelta, 0.05)
+        const phone = state.current
+        const now = museumNow()
+        const occurrence = museumHappeningAt('gallery', MUSEUM_DESK_PHONE.happening, now)
+        // Ring when each ring comes round (not all at once on arriving mid-way).
+        if (occurrence && occurrence.start !== phone.start) {
+            phone.start = occurrence.start
+            phone.lastElapsed = occurrence.elapsed
+        }
+        let shiver = 0
+        if (occurrence && phone.answered !== occurrence.start) {
+            for (const at of MUSEUM_DESK_PHONE.rings) {
+                if (phone.lastElapsed < at && at <= occurrence.elapsed && occurrence.elapsed - at < 0.5) {
+                    playMuseumSound('desk-phone-ring', { at: place.sound, reach: 18 })
+                }
+            }
+            shiver = museumPhoneRinging(occurrence.elapsed)
+            phone.lastElapsed = occurrence.elapsed
+        }
+        // Lifted by this visitor: up off the cradle, then back down with a click.
+        if (phone.lifted > 0) {
+            phone.lifted = Math.max(0, phone.lifted - delta)
+            if (phone.lifted === 0) {
+                playMuseumSound('desk-phone-click', { at: place.sound, volume: 0.8 })
+                window.setTimeout(() => { phone.busy = false }, 400)
+            }
+        }
+        const target = phone.lifted > 0.35 ? 1 : 0
+        phone.lift += (target - phone.lift) * (1 - Math.exp(-delta * 9))
+        const buzz = shiver && !reducedMotion() ? shiver : 0
+        const t = clock.elapsedTime
+        handset.current.position.set(0, HANDSET_Y + phone.lift * 0.07 + buzz * 0.0025 * Math.abs(Math.sin(t * 61)), -0.035 + phone.lift * 0.04)
+        handset.current.rotation.set(phone.lift * 0.35, 0, phone.lift * 0.25 + buzz * 0.035 * Math.sin(t * 83))
+
+        // The cord, in two sagging straight runs from the base to the mouthpiece.
+        FROM.set(0.1, 0.03, -0.06)
+        TO.set(0.1, -0.03, 0).applyEuler(handset.current.rotation).add(handset.current.position)
+        MIDDLE.copy(FROM).add(TO).multiplyScalar(0.5)
+        MIDDLE.set(MIDDLE.x + 0.04, MIDDLE.y - 0.02 * (1 - phone.lift) - 0.012, MIDDLE.z)
+        const run = (segment, a, b) => {
+            if (!segment) return
+            DIRECTION.subVectors(b, a)
+            const length = DIRECTION.length()
+            segment.position.copy(a)
+            segment.quaternion.setFromUnitVectors(UP, DIRECTION.divideScalar(Math.max(length, 1e-5)))
+            segment.scale.set(1, length, 1)
+        }
+        run(cords.current[0], FROM, MIDDLE)
+        run(cords.current[1], MIDDLE, TO)
+    })
+
+    return (
+        <group position={place.position} rotation-y={MUSEUM_DESK_PHONE.yaw} scale={MUSEUM_DESK_PHONE.scale} name="reception-phone">
+            <mesh geometry={kit.base} material={kit.bakelite} position={[0, 0.01, 0]} castShadow receiveShadow />
+            <mesh geometry={kit.body} material={kit.bakelite} position={[0, 0.012, 0]} castShadow />
+            {/* The dial on the sloping front, a nickel ring round a cream face. */}
+            <group position={[0, 0.082, 0.08]} rotation-x={-0.82}>
+                <mesh geometry={kit.face} position={[0, 0, 0.001]}>
+                    <meshStandardMaterial map={kit.dialMap} roughness={0.5} />
+                </mesh>
+                <mesh geometry={kit.ring} material={kit.nickel} />
+                <mesh material={kit.nickel} position={[0.03, -0.034, 0.006]} rotation-z={0.7} scale={[0.004, 0.018, 0.004]}>
+                    <boxGeometry args={[1, 1, 1]} />
+                </mesh>
+            </group>
+            {/* The cradle: two forked prongs either side, at the back. */}
+            {[-1, 1].map(side => (
+                <group key={side} position={[side * 0.075, 0.152, -0.035]}>
+                    <mesh geometry={kit.prong} material={kit.bakelite} position={[0, -0.039, 0]} />
+                    <mesh geometry={kit.fork} material={kit.bakelite} rotation-y={Math.PI / 2} rotation-z={Math.PI} />
+                </group>
+            ))}
+            <group ref={handset}>
+                <mesh geometry={kit.handle} material={kit.bakelite} castShadow />
+                {[-1, 1].map(side => (
+                    <group key={side} position={[side * 0.1, -0.012, 0]}>
+                        <mesh geometry={kit.cup} material={kit.bakelite} castShadow />
+                        <mesh material={kit.nickel} position={[0, -0.0185, 0]} rotation-x={Math.PI / 2}>
+                            <circleGeometry args={[0.016, 16]} />
+                        </mesh>
+                    </group>
+                ))}
+            </group>
+            {[0, 1].map(index => (
+                <mesh key={index} ref={mesh => { cords.current[index] = mesh }} geometry={kit.segment} material={kit.cord} />
+            ))}
+        </group>
+    )
+}
