@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "frontend": {
-    "totalUncompressedBytes": 13800000,
-    "totalGzipBytes": 9800000,
+    "totalUncompressedBytes": 14200000,
+    "totalGzipBytes": 9950000,
     "entryJavaScriptBytes": 366000,
     "entryJavaScriptGzipBytes": 120000,
     "entryCssBytes": 95000,
