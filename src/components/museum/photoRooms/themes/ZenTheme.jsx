@@ -4,6 +4,9 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
+import { playMuseumSound } from '../../museumSound'
+import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
+import { KoiFood, ZenLanterns } from './ZenProps'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -323,7 +326,6 @@ const MATERIALS = {
         return this._lacquer ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 1.2, roughness: [0.5, 0.32] }), vertexColors: true })
     },
     get tiles() { return this._tiles ??= new THREE.MeshStandardMaterial({ map: tileTexture(), ...reliefMaps(tileTexture(), { strength: 3, roughness: [0.7, 0.35] }), metalness: 0.25, side: THREE.DoubleSide }) },
-    get glow() { return this._glow ??= new THREE.MeshBasicMaterial({ color: '#ffc87a', toneMapped: false }) },
     get shoji() { return this._shoji ??= new THREE.MeshBasicMaterial({ map: shojiTexture(), color: '#d8a868', toneMapped: false }) },
     get chochin() { return this._chochin ??= new THREE.MeshBasicMaterial({ map: chochinTexture(), toneMapped: false }) },
     get bark() { return this._bark ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 3 }), color: '#6a5a52', roughness: 0.9 }) },
@@ -428,7 +430,7 @@ void rake() {
 
 // Everything carved or found in stone, merged into one mesh: the rock
 // groups, the stepping stones, the pond's rim, the four lanterns and the
-// basin. Moss settles on the tops.
+// basin. Moss settles on the tops. (The lanterns' fires are ZenLanterns.)
 function lanternParts(parts, x, z, random) {
     const at = (geometry, y, rotation = [0, 0, 0], scale = 1) => parts.push(part(geometry, compose([x, y, z], rotation, scale), '#e0ddd4', mossTop(0.7)))
     const turn = random() * 0.5
@@ -479,11 +481,10 @@ function mossMound(seed) {
 }
 
 function Stones({ theme }) {
-    const { stones, moss, cores } = useMemo(() => {
+    const { stones, moss } = useMemo(() => {
         const random = seeded(909)
         const parts = []
         const mossParts = []
-        const coreParts = []
         const obstacles = theme.obstacles
         // Rock groups: a main stone and two companions, sitting in moss.
         const groups = [obstacles[6], obstacles[7], obstacles[15]].filter(Boolean)
@@ -515,11 +516,10 @@ function Stones({ theme }) {
         }
         mossParts.push(part(new THREE.RingGeometry(1, 1.12, 48, 1).rotateX(-Math.PI / 2), compose([px, 0.012, pz], [0, 0, 0], [pw * 0.5, 1, pd * 0.5])))
         // Stone lanterns, with moss at their feet.
-        for (const { position: [x, , z] } of obstacles.slice(2, 6)) {
+        obstacles.slice(2, 6).forEach(({ position: [x, , z] }, index) => {
             lanternParts(parts, x, z, random)
-            coreParts.push(part(new THREE.CylinderGeometry(0.17, 0.17, 0.3, 6), compose([x, 1.4, z])))
-            mossParts.push(part(mossMound(130 + coreParts.length), compose([x, -0.03, z], [0, random() * 6, 0], [0.72, 0.16, 0.68])))
-        }
+            mossParts.push(part(mossMound(131 + index), compose([x, -0.03, z], [0, random() * 6, 0], [0.72, 0.16, 0.68])))
+        })
         // Tsukubai: a low basin among three stones.
         const basin = obstacles[12]
         if (basin) {
@@ -544,23 +544,18 @@ function Stones({ theme }) {
         }
         for (const side of [-1, 1]) parts.push(part(new THREE.BoxGeometry(0.2, 0.12, 2.75), compose([side * 2.12, 0.06, -1.25]), '#c8c4bc', mossTop(0.3)))
         for (const side of [-1, 1]) parts.push(part(new THREE.BoxGeometry(1.55, 0.12, 0.2), compose([side * 1.37, 0.06, -2.7]), '#c8c4bc', mossTop(0.3)))
-        return { stones: merge(parts), moss: merge(mossParts), cores: merge(coreParts) }
+        return { stones: merge(parts), moss: merge(mossParts) }
     }, [theme])
-    const lanterns = theme.obstacles.slice(2, 6)
     return <group>
         <mesh geometry={stones} material={MATERIALS.stone} />
         <mesh geometry={moss} material={MATERIALS.moss} />
-        <mesh geometry={cores} material={MATERIALS.glow} />
-        {lanterns.map(({ position: [x, , z] }) => <group key={`${x},${z}`}>
-            <Glow position={[x, 1.42, z]} color={LANTERN_GLOW} size={2.8} opacity={0.75} />
-            <Glow position={[x, 1.3, z]} color="#ff9a4a" size={6} opacity={0.12} softness={2.4} />
-        </group>)}
     </group>
 }
 
 // A trickle of water from a bamboo spout into the basin.
-function Tsukubai({ obstacle }) {
+function Tsukubai({ obstacle, active }) {
     const [x, , z] = obstacle.position
+    useMuseumSoundEmitter('water', [x + 0.24, 0.5, z], { reach: 8, active })
     const water = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0a1424', roughness: 0.05, metalness: 0.6 }), [])
     return <group position={[x, 0, z]}>
         <mesh material={water} position={[0, 0.47, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.32, 24]} /></mesh>
@@ -578,7 +573,7 @@ function Tsukubai({ obstacle }) {
 // -------------------------------------------------------------------- pond
 
 const POND = /* glsl */`
-uniform float time; uniform vec3 moonColour; uniform vec3 moonDir; uniform vec3 warmColour; uniform vec4 warm[4];
+uniform float time; uniform vec3 moonColour; uniform vec3 moonDir; uniform vec3 warmColour; uniform vec4 warm[4]; uniform vec4 drops[6];
 varying vec2 vUv; varying vec3 vWorld;
 ${GLSL_NOISE}
 void main() {
@@ -595,6 +590,15 @@ void main() {
         float d = length(p - c) - t * 0.8;
         rings += sin(d * 70.0) * exp(-abs(d) * 22.0) * (1.0 - t);
     }
+    // Rings where food lands and koi take it (world space, from KoiFood).
+    float fed = 0.0;
+    for (int i = 0; i < 6; i++) {
+        float age = time - drops[i].z;
+        if (age < 0.0 || age > 2.4) continue;
+        float d = length(vWorld.xz - drops[i].xy) - age * 0.42;
+        fed += drops[i].w * sin(d * 60.0) * exp(-abs(d) * 16.0) * (1.0 - age / 2.4);
+    }
+    rings += fed * 3.0;
     float n = kitFbm(vec3(vWorld.xz * 1.3, time * 0.18));
     vec3 normal = normalize(vec3((n - 0.5) * 0.3 + rings * 0.05, 1.0, (kitNoise(vec3(vWorld.xz * 2.6, time * 0.4)) - 0.5) * 0.3 + rings * 0.05));
     vec3 reflected = reflect(-view, normal);
@@ -608,23 +612,32 @@ void main() {
         float d = length(vWorld.xz - warm[i].xy);
         colour += warmColour * warm[i].z * exp(-d * 0.9) * (0.6 + 0.6 * kitNoise(vec3(vWorld.xz * 6.0, time)));
     }
+    colour += vec3(0.32, 0.36, 0.5) * max(fed, 0.0) * 0.35;
     colour *= mix(0.45, 1.0, smoothstep(1.0, 0.75, r));
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }`
 
-function Pond({ obstacle }) {
+// The lanterns whose light trembles on the water (warm[0] and warm[1]); the
+// bridge's two (warm[2], warm[3]) never go out.
+const POND_LANTERNS = [[0, 0.35], [2, 0.3]]
+
+function Pond({ obstacle, garden }) {
     const [x, , z] = obstacle.position
     const [width, , depth] = obstacle.size
     const water = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, moonColour: { value: new THREE.Color('#d8e2ff') }, moonDir: { value: MOON.clone() },
             warmColour: { value: new THREE.Color('#ff9a4a') },
-            warm: { value: [[-3.2, -9.2, 0.35], [-3.2, -14.2, 0.3], [-2.4, -10.5, 0.25], [-10.6, -10.5, 0.25]].map(([a, b, c]) => new THREE.Vector4(a, b, c, 0)) } },
+            warm: { value: [[-3.2, -9.2, 0.35], [-3.2, -14.2, 0.3], [-2.4, -10.5, 0.25], [-10.6, -10.5, 0.25]].map(([a, b, c]) => new THREE.Vector4(a, b, c, 0)) },
+            drops: { value: garden.drops } },
         vertexShader: 'varying vec2 vUv; varying vec3 vWorld; void main(){ vUv = uv; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: POND, fog: false,
-    }), [])
+    }), [garden])
     useTime([water])
+    useFrame(() => {
+        POND_LANTERNS.forEach(([lantern, strength], index) => { water.uniforms.warm.value[index].z = strength * garden.lanterns[lantern] })
+    })
     const { pads, flowers } = useMemo(() => {
         const random = seeded(4)
         const items = []
@@ -660,11 +673,14 @@ function Pond({ obstacle }) {
         </mesh>
         <Instances geometry={geometries.pad} material={MATERIALS.pad} items={pads} />
         <Instances geometry={geometries.lotus} material={MATERIALS.lotus} items={flowers} />
-        <Koi center={[x, z]} radius={[width * 0.3, depth * 0.28]} />
+        <Koi center={[x, z]} radius={[width * 0.3, depth * 0.28]} bounds={[width * 0.4, depth * 0.38]} feed={garden.feed} />
     </group>
 }
 
-function Koi({ center, radius }) {
+// Koi circling the pond. Food on the water draws them: they race over, nose
+// round it, and drift back to their rounds when it is gone. Each fish eases
+// toward where it should be and turns to face the way it is going.
+function Koi({ center, radius, bounds, feed }) {
     const fish = useMemo(() => {
         const body = new THREE.SphereGeometry(0.1, 12, 8).scale(1, 0.6, 3)
         const tail = new THREE.ConeGeometry(0.09, 0.2, 4).rotateX(-Math.PI / 2).translate(0, 0, 0.36)
@@ -673,14 +689,46 @@ function Koi({ center, radius }) {
     const colours = useMemo(() => ['#ff7a2a', '#f4f0e8', '#ff9a3a', '#e8532a', '#fff3e0'].map(colour => new THREE.MeshStandardMaterial({ color: colour, roughness: 0.4,
         emissive: colour, emissiveIntensity: 0.08 })), [])
     const refs = useRef([])
-    useFrame(({ clock }) => {
+    const motion = useMemo(() => colours.map(() => ({ x: 0, z: 0, heading: 0, placed: false })), [colours])
+    useFrame(({ clock }, delta) => {
+        const dt = Math.min(delta, 0.05)
+        const now = clock.elapsedTime
+        const age = now - feed.start
+        const pull = THREE.MathUtils.smoothstep(age, 0.2, 1.8) * (1 - THREE.MathUtils.smoothstep(age, 7.2, 10.5))
+        const follow = 1 - Math.exp(-dt * 5)
         refs.current.forEach((koi, index) => {
             if (!koi) return
-            const t = clock.elapsedTime * (0.25 + index * 0.04) + index * 1.3
+            const t = now * (0.25 + index * 0.04) + index * 1.3
             const dir = index % 2 ? 1 : -1
-            koi.position.set(center[0] + Math.cos(t * dir) * radius[0] * (0.6 + 0.12 * index), 0.0, center[1] + Math.sin(t * dir) * radius[1] * (0.6 + 0.1 * index))
-            koi.rotation.y = -t * dir + (dir > 0 ? Math.PI : 0)
-            koi.children[1].rotation.y = Math.sin(clock.elapsedTime * 6 + index) * 0.4
+            let x = center[0] + Math.cos(t * dir) * radius[0] * (0.6 + 0.12 * index)
+            let z = center[1] + Math.sin(t * dir) * radius[1] * (0.6 + 0.1 * index)
+            if (pull > 0) {
+                // Milling round the food, each at its own distance so the
+                // fish (60 cm long) don't swim through each other.
+                const a = index * Math.PI * 0.4 + now * 0.55 * dir
+                const r = 0.38 + 0.12 * index
+                x = THREE.MathUtils.lerp(x, feed.x + Math.cos(a) * r, pull)
+                z = THREE.MathUtils.lerp(z, feed.z + Math.sin(a) * r, pull)
+                // Kept inside the water when the food lands near the rim.
+                const out = Math.hypot((x - center[0]) / bounds[0], (z - center[1]) / bounds[1])
+                if (out > 1) {
+                    x = center[0] + (x - center[0]) / out
+                    z = center[1] + (z - center[1]) / out
+                }
+            }
+            const fish = motion[index]
+            if (!fish.placed) Object.assign(fish, { x, z, placed: true })
+            const vx = x - fish.x
+            const vz = z - fish.z
+            fish.x += vx * follow
+            fish.z += vz * follow
+            if (Math.hypot(vx, vz) > 0.002) {
+                const turn = Math.atan2(-vx, -vz) - fish.heading
+                fish.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 7)
+            }
+            koi.position.set(fish.x, 0.012 * pull, fish.z)
+            koi.rotation.y = fish.heading
+            koi.children[1].rotation.y = Math.sin(now * (6 + 7 * pull) + index) * 0.4
         })
     })
     return colours.map((material, index) => <group key={index} ref={element => { refs.current[index] = element }}>
@@ -1095,19 +1143,37 @@ function Gate() {
 }
 
 // Shishi-odoshi: a bamboo rocker that slowly fills from a spout, tips to
-// empty, and swings back to knock on its stone.
-function ShishiOdoshi({ obstacle }) {
+// empty, and swings back to knock on its stone (with that hollow knock, in
+// time with the strike, and a little rebound off the stone).
+const SHISHI_CYCLE = 6
+// The moment in the cycle the swing back first reaches the stone:
+// 0.87 + (pi / 2) / 60, where |cos| below first touches zero.
+const SHISHI_KNOCK = 0.87 + Math.PI / 120
+const SHISHI_POUR = 0.84
+
+function ShishiOdoshi({ obstacle, active }) {
     const [x, , z] = obstacle.position
     const rocker = useRef(null)
+    const last = useRef(null)
     const stone = useMemo(() => rockGeometry(222, 1, 2, 0.6), [])
     useFrame(({ clock }) => {
         if (!rocker.current) return
-        const p = (clock.elapsedTime % 6) / 6
+        const now = clock.elapsedTime
+        const p = (now % SHISHI_CYCLE) / SHISHI_CYCLE
         let angle
         if (p < 0.82) angle = 0.32 - 0.26 * (p / 0.82) ** 2
         else if (p < 0.87) angle = THREE.MathUtils.lerp(0.06, -0.5, THREE.MathUtils.smoothstep(p, 0.82, 0.87))
-        else angle = 0.32 - 0.82 * Math.exp(-(p - 0.87) * 40) * Math.cos((p - 0.87) * 60)
+        else angle = 0.32 - 0.82 * Math.exp(-(p - 0.87) * 40) * Math.abs(Math.cos((p - 0.87) * 60))
         rocker.current.rotation.x = angle
+        // Sounds on the frame that crosses each moment (none after a long
+        // gap, such as coming back to the room).
+        const previous = last.current
+        last.current = now
+        if (!active || previous === null || now - previous > 0.5) return
+        const cycle = Math.floor(now / SHISHI_CYCLE) * SHISHI_CYCLE
+        const at = moment => previous < cycle + moment * SHISHI_CYCLE && now >= cycle + moment * SHISHI_CYCLE
+        if (at(SHISHI_POUR)) playMuseumSound('splash', { at: [x, 0.3, z - 0.4], volume: 0.16, reach: 10 })
+        if (at(SHISHI_KNOCK)) playMuseumSound('bamboo', { at: [x, 0.3, z + 0.5], volume: 1, reach: 22, wet: 0.5 })
     })
     return <group position={[x, 0, z]}>
         <mesh geometry={stone} material={MATERIALS.pebble} position={[0, 0.02, 0.5]} scale={[0.22, 0.4, 0.2]} />
@@ -1125,9 +1191,27 @@ function ShishiOdoshi({ obstacle }) {
 
 // ------------------------------------------------------------------- theme
 
-export default function ZenTheme({ world, theme, photo, quality }) {
+// The garden's shared, mutable state: how lit each stone lantern is, where
+// the koi were last fed, and rings on the pond (x, z, start time, strength).
+function createGarden() {
+    const drops = Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, -100, 0))
+    let next = 0
+    return {
+        lanterns: [1, 1, 1, 1],
+        feed: { x: 0, z: 0, start: -100 },
+        drops,
+        drop(x, z, start, strength) {
+            drops[next].set(x, z, start, strength)
+            next = (next + 1) % drops.length
+        },
+    }
+}
+
+export default function ZenTheme({ world, theme, photo, quality, visible }) {
     const obstacles = theme.obstacles
     const pond = obstacles[0]
+    const garden = useMemo(() => createGarden(), [])
+    const lanterns = useMemo(() => obstacles.slice(2, 6), [obstacles])
     const sand = useMemo(() => {
         const rings = [
             ...[6, 7, 15].filter(index => obstacles[index]).map(index => {
@@ -1148,12 +1232,14 @@ export default function ZenTheme({ world, theme, photo, quality }) {
         <mesh material={sand} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -14]}><planeGeometry args={[theme.width + 1, theme.length + 1]} /></mesh>
         <mesh material={earth} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, -14]}><planeGeometry args={[300, 300]} /></mesh>
         <Stones theme={theme} />
-        {obstacles[12] && <Tsukubai obstacle={obstacles[12]} />}
-        {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} />}
+        <ZenLanterns lanterns={lanterns} scope={world} active={visible} garden={garden} />
+        {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} />}
+        {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} />}
         <Azaleas theme={theme} />
         <Gate />
         <mesh material={MATERIALS.pebble} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, -1.25]}><planeGeometry args={[4.1, 2.75]} /></mesh>
-        <Pond obstacle={pond} />
+        <Pond obstacle={pond} garden={garden} />
+        <KoiFood pond={pond} scope={world} active={visible} garden={garden} />
         {obstacles[11] && <Bridge obstacle={obstacles[11]} />}
         <Trees theme={theme} quality={quality} />
         <Pavilion screen={world.screen} photo={photo} portal={world.print} />

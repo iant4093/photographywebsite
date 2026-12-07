@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
+import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
 
 // Firefly Glade: a clearing in an old forest at golden hour. A dirt path
 // winds between mossy oaks to the photo, hung in a little timber shrine at
@@ -929,7 +930,7 @@ function Rocks({ theme }) {
 // ----------------------------------------------------------------- stream
 
 const WATER = /* glsl */`
-uniform float time; uniform vec3 sunColour; uniform vec3 skyColour; uniform vec3 deepColour;
+uniform float time; uniform vec3 sunColour; uniform vec3 skyColour; uniform vec3 deepColour; uniform vec4 ripples[8];
 varying vec2 vUv; varying vec3 vWorld;
 ${GLSL_NOISE}
 void main() {
@@ -948,18 +949,28 @@ void main() {
     float edge = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
     float foam = (1.0 - edge) * smoothstep(0.45, 0.75, kitNoise(vec3(vWorld.xz * 6.0 + vec2(0.0, time * 1.5), time)));
     colour = mix(colour, vec3(0.4, 0.38, 0.32), foam * 0.3);
+    // Rings spreading where a skipped stone touched, carried off downstream.
+    float ring = 0.0;
+    for (int i = 0; i < 8; i++) {
+        float age = time - ripples[i].z;
+        if (age < 0.0 || age > 2.2) continue;
+        vec2 centre = ripples[i].xy - vec2(0.0, age * 0.3);
+        float d = length(vWorld.xz - centre) - (0.04 + age * 0.6);
+        ring += ripples[i].w * (exp(-d * d * 900.0) + 0.5 * exp(-(d + 0.12) * (d + 0.12) * 900.0)) * (1.0 - age / 2.2);
+    }
+    colour += vec3(0.75, 0.68, 0.5) * ring * 0.55;
     gl_FragColor = vec4(colour, 0.82 + 0.16 * edge);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }`
 
-function Stream({ quality }) {
+function Stream({ quality, ripples }) {
     const water = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, sunColour: { value: new THREE.Color('#ffd590') }, skyColour: { value: new THREE.Color('#8a7a56') },
-            deepColour: { value: new THREE.Color('#08120e') } },
+            deepColour: { value: new THREE.Color('#08120e') }, ripples: { value: ripples } },
         vertexShader: 'varying vec2 vUv; varying vec3 vWorld; void main(){ vUv = uv; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: WATER, transparent: true, fog: false,
-    }), [])
+    }), [ripples])
     useTime([water])
     const stones = useMemo(() => {
         const random = seeded(19)
@@ -1151,7 +1162,8 @@ function Clover({ quality }) {
     return <Instances geometry={geometry} material={material} items={items} />
 }
 
-// Butterflies wandering over the meadow, wings flapping.
+// Butterflies wandering over the meadow, wings flapping. Walk up to one and
+// it flutters off, up and away from you, and drifts back once you leave.
 const wingTexture = () => paintedTexture('forest-wing', 128, context => {
     context.clearRect(0, 0, 128, 128)
     context.fillStyle = '#1a120c'
@@ -1192,18 +1204,37 @@ function Butterflies({ quality }) {
         target.instanceColor.needsUpdate = true
     }, [flights])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), wing: new THREE.Matrix4(), flat: new THREE.Matrix4().makeRotationX(-Math.PI / 2),
-        turn: new THREE.Matrix4(), flap: new THREE.Matrix4(), flip: new THREE.Matrix4() }), [])
-    useFrame(({ clock }) => {
+        turn: new THREE.Matrix4(), flap: new THREE.Matrix4(), flip: new THREE.Matrix4(),
+        startled: flights.map(() => ({ fright: 0, away: [0, 0], wing: 0 })) }), [flights])
+    useFrame(({ clock, camera }, delta) => {
         const target = mesh.current
         if (!target) return
-        const { matrix, wing, flat, turn, flap, flip } = work
+        const dt = Math.min(delta, 0.05)
+        const { matrix, wing, flat, turn, flap, flip, startled } = work
         flights.forEach((flight, index) => {
             const t = clock.elapsedTime * flight.speed + flight.phase
-            const x = flight.center[0] + Math.sin(t * 0.5) * 1.8 + Math.sin(t * 1.7) * 0.3
-            const z = flight.center[1] + Math.cos(t * 0.37) * 1.8
-            const y = 0.8 + 0.35 * Math.sin(t * 1.3) + 0.12 * Math.sin(t * 5.1)
+            let x = flight.center[0] + Math.sin(t * 0.5) * 1.8 + Math.sin(t * 1.7) * 0.3
+            let z = flight.center[1] + Math.cos(t * 0.37) * 1.8
+            let y = 0.8 + 0.35 * Math.sin(t * 1.3) + 0.12 * Math.sin(t * 5.1)
+            // Startled by a visitor near its usual path: fright rises fast and
+            // ebbs slowly, and the flight is pushed up and away from them.
+            const scare = startled[index]
+            const dx = x - camera.position.x
+            const dz = z - camera.position.z
+            const near = Math.hypot(dx, dz)
+            scare.fright = near < 2.1 ? Math.min(1, scare.fright + dt * 2.5) : Math.max(0, scare.fright - dt * 0.35)
+            if (near < 2.1 && near > 0.01) {
+                const blend = Math.min(1, dt * 4)
+                scare.away[0] += (dx / near - scare.away[0]) * blend
+                scare.away[1] += (dz / near - scare.away[1]) * blend
+            }
+            const push = scare.fright * scare.fright * (3 - 2 * scare.fright)
+            x += scare.away[0] * push * 2.4
+            z += scare.away[1] * push * 2.4
+            y += push * 1.4
+            scare.wing += dt * (13 + 14 * push)
             const yaw = Math.atan2(Math.cos(t * 0.5) * 0.9 + Math.cos(t * 1.7) * 0.5, -Math.sin(t * 0.37) * 0.67)
-            const beat = 0.15 + 1.0 * Math.abs(Math.sin(clock.elapsedTime * 13 + flight.phase))
+            const beat = 0.15 + 1.0 * Math.abs(Math.sin(scare.wing + flight.phase))
             for (const side of [1, -1]) {
                 matrix.makeTranslation(x, y, z).multiply(turn.makeRotationY(yaw)).multiply(flap.makeRotationZ(side * beat))
                     .multiply(flip.makeScale(side, 1, 1)).multiply(wing.copy(flat))
@@ -1285,7 +1316,10 @@ function Treeline() {
 // bright feet never patch it. None crosses the view of the photo.
 const SHAFTS = [[3.4, -11, 0.11], [-7.4, -17, 0.1], [5.2, -22, 0.1], [-9, -25, 0.09]]
 
-export default function ForestTheme({ world, theme, photo, quality }) {
+export default function ForestTheme({ world, theme, photo, quality, visible }) {
+    // Where skipped stones touched the stream, for the water's rings.
+    const ripples = useMemo(() => Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)), [])
+    const bench = theme.obstacles.find(obstacle => obstacle.size[0] === 0.7 && obstacle.size[2] === 1.9)
     const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTexture(), ...reliefMaps(floorTexture(), { strength: 1.6, roughness: [1, 0.93] }) }), [])
     const shafts = quality === 'high' ? SHAFTS : SHAFTS.slice(0, 2)
     return <group>
@@ -1300,8 +1334,12 @@ export default function ForestTheme({ world, theme, photo, quality }) {
         <Furniture theme={theme} />
         <Clover quality={quality} />
         <Butterflies quality={quality} />
-        <Stream quality={quality} />
+        <Stream quality={quality} ripples={ripples} />
         <Shrine screen={world.screen} photo={photo} portal={world.print} />
+        <ShrineBell screen={world.screen} scope={world} active={visible} />
+        {bench && <Birdhouse bench={bench} scope={world} active={visible} />}
+        <StoneSkipping scope={world} active={visible} ripples={ripples} />
+        <StreamSound active={visible} />
         {shafts.map(([x, z, opacity]) => <LightBeam key={`${x}${z}`} from={[x + SHAFT.x * 19, SHAFT.y * 19, z + SHAFT.z * 19]} to={[x, 0, z]}
             radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} />)}
         {/* The sun's glare low between the trunks on the right. */}
