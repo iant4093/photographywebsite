@@ -1,8 +1,14 @@
+/* eslint-disable react-hooks/immutability -- The projector's beam, lamp and the screen's glow flicker in place while the reel is changed. */
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
+import { useMuseumProp } from '../../useMuseumProp'
+import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
+import { playMuseumSound } from '../../museumSound'
+import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInProps'
+import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 
 // Starlight Drive-In: a summer night at a 1950s-style drive-in. Cars face a
 // tall lattice screen; the photo is projected from the booth behind them.
@@ -589,7 +595,7 @@ function SpeakerPosts({ posts }) {
 // ------------------------------------------------------------------- screen
 
 // The screen: a panelled white face on a steel lattice tower, photo projected on it.
-function ScreenTower({ screen, photo, portal }) {
+function ScreenTower({ screen, photo, portal, reelStart }) {
     const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4c4f52', metalness: 0.75, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 0.8 }), [])
     const panel = useMemo(() => {
         const map = screenPanelTexture()
@@ -616,6 +622,15 @@ function ScreenTower({ screen, photo, portal }) {
     const brace = useMemo(() => new THREE.BoxGeometry(0.07, 1.42, 0.07), [])
     const legs = useMemo(() => [-1, 1].flatMap(side => [-0.5, 0.5].map(offset => ({ position: [side * 7.5 + offset, (panelBottom + 1.2) / 2, z - 0.75], scale: [1, panelBottom + 1.2, 1] }))), [panelBottom, z])
     const leg = useMemo(() => new THREE.BoxGeometry(0.16, 1, 0.16), [])
+    // The picture's glow follows what is on the screen: bright for the
+    // runout's white, nearly gone while the lamp is doused, grey for the leader.
+    const light = useRef(null)
+    useFrame(() => {
+        const state = reelAt(seconds() - reelStart.current)
+        const showing = state.flash > 0 ? 1 + 0.6 * state.flash : state.count >= 0 ? 0.6 : 0.12
+        const level = 1 + (showing - 1) * state.overlay
+        light.current?.children.forEach((glow, index) => { glow.material.opacity = (index ? 0.08 : 0.2) * level })
+    })
     return <group>
         <Instances geometry={leg} material={steel} items={legs} />
         <Instances geometry={brace} material={steel} items={braces} />
@@ -629,10 +644,14 @@ function ScreenTower({ screen, photo, portal }) {
         <group position={[x, y, z]}>
             <PhotoScreen photo={photo} width={screen.width} height={screen.height} portal={portal}
                 effect={{ brightness: 1.08, vignette: 0.32, tint: '#fff4e2' }} />
+            {/* The runout, the dark and the countdown while the reel is changed. */}
+            <group position={[0, 0, 0.03]}><LeaderOverlay width={screen.width} height={screen.height} reelStart={reelStart} /></group>
         </group>
-        <Glow position={[x, y, z + 0.6]} color={photo?.tint ?? '#ffffff'} size={30} opacity={0.2} softness={2.6} />
-        {/* Haze lit by the picture, low over the lot in front of it. */}
-        <Glow position={[x, 1.6, z + 6]} color={photo?.tint ?? '#ffffff'} size={26} opacity={0.08} softness={2.8} />
+        <group ref={light}>
+            <Glow position={[x, y, z + 0.6]} color={photo?.tint ?? '#ffffff'} size={30} opacity={0.2} softness={2.6} />
+            {/* Haze lit by the picture, low over the lot in front of it. */}
+            <Glow position={[x, 1.6, z + 6]} color={photo?.tint ?? '#ffffff'} size={26} opacity={0.08} softness={2.8} />
+        </group>
     </group>
 }
 
@@ -643,9 +662,45 @@ function wallMaterial() {
     return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.7, roughness: [0.92, 0.82] }) })
 }
 
-function ProjectionBooth() {
+// Where the booth and the snack stand stand, and the things on them to use.
+const BOOTH = { position: [-7, 0, -6.5], rotationY: -0.18 }
+const STAND = { position: [14.5, 0, -9], rotationY: -Math.PI / 2 }
+const REEL_WINDOW = [2.2, 1.85, -0.85]
+const POPCORN_SPOT = [0.42, 0.99, 2.45]
+const PROJECTOR = inFrame(BOOTH, [0, 2.6, -1.3])
+const SNACKS_SIGN = inFrame(STAND, [0, 4.4, 0.6])
+const MARQUEE_SIGN = [17.4, 7, -21.6]
+
+function ProjectionBooth({ reelStart, scope, active }) {
     const stucco = useMemo(() => wallMaterial(), [])
     const trim = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8a2c2c', roughness: 0.55, metalness: 0.1 }), [])
+    // Changing the reel: the visitor asks at the lot-side window, where the
+    // feed reel turns; the screen, the beam and the lamp do the rest.
+    const reelSpot = useMemo(() => inFrame(BOOTH, [REEL_WINDOW[0] + 0.1, REEL_WINDOW[1], REEL_WINDOW[2]]), [])
+    const ticked = useRef(Infinity)
+    useMuseumProp({
+        id: 'drivein-reel', scope, active, radius: 0.55, position: reelSpot,
+        label: 'Change the reel',
+        onUse: () => {
+            if (seconds() - reelStart.current < REEL_SECONDS) return
+            reelStart.current = seconds()
+            ticked.current = 0
+            playMuseumSound('click', { at: reelSpot })
+        },
+    })
+    const lamp = useRef(null)
+    const lampGlow = useRef(null)
+    useFrame(() => {
+        const t = seconds() - reelStart.current
+        // The douser's clunk, the new reel's latch and the leader's ticks.
+        for (const [index, mark] of REEL_TICKS.entries()) {
+            if (ticked.current < mark && t >= mark) playMuseumSound(index ? 'click' : 'thud', { at: reelSpot, volume: index ? 0.7 : 0.4 })
+        }
+        ticked.current = t
+        const state = reelAt(t)
+        lamp.current?.color.setScalar(state.lamp)
+        if (lampGlow.current) lampGlow.current.children[0].material.opacity = 0.95 * state.lamp
+    })
     const sign = useMemo(() => signTexture('drivein-booth', 512, 128, (context, width, height) => {
         context.fillStyle = '#101418'
         context.fillRect(0, 0, width, height)
@@ -679,7 +734,7 @@ function ProjectionBooth() {
         context.lineWidth = 6
         context.strokeRect(5, 5, width - 10, height - 10)
     }), [])
-    return <group position={[-7, 0, -6.5]} rotation={[0, -0.18, 0]}>
+    return <group position={BOOTH.position} rotation={[0, BOOTH.rotationY, 0]}>
         <mesh material={stucco} position={[0, 1.8, 0]}><boxGeometry args={[4.4, 3.6, 3.2]} /></mesh>
         <mesh material={trim} position={[0, 3.66, 0]}><boxGeometry args={[4.8, 0.14, 3.6]} /></mesh>
         <mesh position={[0, 3.56, 0]}><boxGeometry args={[4.6, 0.12, 3.4]} /><meshStandardMaterial map={checkerTexture()} roughness={0.6} /></mesh>
@@ -687,8 +742,9 @@ function ProjectionBooth() {
         {/* Roof vent stack. */}
         <mesh position={[1.2, 4.1, 0.6]}><cylinderGeometry args={[0.18, 0.2, 0.9, 12]} /><meshStandardMaterial color="#6a6d70" metalness={0.6} roughness={0.5} /></mesh>
         {/* Projection window facing the screen, with the lamp glowing in it. */}
-        <mesh position={[0, 2.6, -1.61]}><planeGeometry args={[1.3, 0.7]} /><meshBasicMaterial color="#fff3d0" toneMapped={false} /></mesh>
-        <Glow position={[0, 2.6, -1.75]} color="#fff1cf" size={2.6} opacity={0.95} />
+        <mesh position={[0, 2.6, -1.61]}><planeGeometry args={[1.3, 0.7]} /><meshBasicMaterial ref={lamp} color="#fff3d0" toneMapped={false} /></mesh>
+        <group ref={lampGlow}><Glow position={[0, 2.6, -1.75]} color="#fff1cf" size={2.6} opacity={0.95} /></group>
+        <ReelWindow position={REEL_WINDOW} trim={trim} reelStart={reelStart} />
         <mesh position={[1.2, 1.1, 1.61]}><planeGeometry args={[0.9, 2.1]} /><meshStandardMaterial color="#5a3d2b" roughness={0.7} /></mesh>
         {/* Lit poster case and a wall lamp on the side facing the lot. */}
         <mesh position={[2.21, 1.75, 0.45]} rotation={[0, Math.PI / 2, 0]}><boxGeometry args={[1.12, 1.6, 0.06]} /><meshStandardMaterial color="#2a2a2c" metalness={0.6} roughness={0.35} /></mesh>
@@ -703,7 +759,7 @@ function ProjectionBooth() {
     </group>
 }
 
-function ConcessionStand() {
+function ConcessionStand({ scope, active }) {
     const stucco = useMemo(() => wallMaterial(), [])
     const neon = useMemo(() => signTexture('drivein-snacks', 512, 160, (context, width, height) => {
         context.clearRect(0, 0, width, height)
@@ -750,7 +806,7 @@ function ConcessionStand() {
             context.fillRect(10 + index * 26, 12, 14, 18)
         }
     }), [])
-    return <group position={[14.5, 0, -9]} rotation={[0, -Math.PI / 2, 0]}>
+    return <group position={STAND.position} rotation={[0, STAND.rotationY, 0]}>
         <mesh material={stucco} position={[0, 1.7, 0]}><boxGeometry args={[7, 3.4, 4.6]} /></mesh>
         <mesh position={[0, 3.48, 0]}><boxGeometry args={[7.4, 0.16, 5]} /><meshStandardMaterial color="#2e6f73" roughness={0.5} metalness={0.2} /></mesh>
         <mesh position={[0, 3.32, 0]}><boxGeometry args={[7.2, 0.16, 4.8]} /><meshStandardMaterial map={checkerTexture()} roughness={0.6} /></mesh>
@@ -765,6 +821,7 @@ function ConcessionStand() {
         <mesh position={[0, 2.55, 2.85]} rotation={[0.42, 0, 0]}><planeGeometry args={[7.2, 1.4]} />
             <meshStandardMaterial map={awningTexture()} side={THREE.DoubleSide} roughness={0.8} /></mesh>
         <mesh position={[2.7, 2.15, 2.31]}><planeGeometry args={[1.1, 1.1]} /><meshBasicMaterial map={menu} toneMapped={false} /></mesh>
+        <PopcornMachine frame={STAND} local={POPCORN_SPOT} envMap={nightEnvironment()} scope={scope} active={active} />
         {/* Neon script on the roof. */}
         <mesh position={[0, 4.4, 0.6]}><planeGeometry args={[4.2, 1.3]} /><meshBasicMaterial map={neon} transparent toneMapped={false} depthWrite={false} /></mesh>
         <Glow position={[0, 4.4, 1.0]} color="#ff4f7a" size={6.5} opacity={0.5} />
@@ -1214,7 +1271,21 @@ function EntranceGate() {
     </group>
 }
 
-export default function DriveInTheme({ world, theme, photo, quality }) {
+// The projector's beam: a broad hazy cone and a brighter core, flickering,
+// flaring and doused with the lamp while the reel is changed.
+function ProjectorBeam({ target, radius, reelStart }) {
+    const beams = useRef(null)
+    useFrame(() => {
+        const { beam } = reelAt(seconds() - reelStart.current)
+        beams.current?.children.forEach((child, index) => { child.material.uniforms.opacity.value = (index ? 0.16 : 0.3) * beam })
+    })
+    return <group ref={beams}>
+        <LightBeam from={[-6.7, 2.6, -8.1]} to={target} radiusFrom={0.25} radiusTo={radius * 0.42} color="#fff1d6" opacity={0.3} />
+        <LightBeam from={[-6.7, 2.6, -8.1]} to={target} radiusFrom={0.12} radiusTo={radius * 0.2} color="#fff6e6" opacity={0.16} />
+    </group>
+}
+
+export default function DriveInTheme({ world, theme, photo, quality, visible }) {
     // The first seven obstacles are cars; the third row is appended later, tagged.
     const cars = useMemo(() => [...theme.obstacles.slice(0, 7), ...theme.obstacles.filter(obstacle => obstacle.car)], [theme])
     const speakers = useMemo(() => theme.obstacles.slice(7, 14), [theme])
@@ -1235,7 +1306,13 @@ export default function DriveInTheme({ world, theme, photo, quality }) {
         const colour = new THREE.Color(photo?.tint ?? '#ffffff')
         return colour.multiplyScalar(1 / Math.max(0.05, colour.r, colour.g, colour.b))
     }, [photo])
-    const beamTarget = [0, world.screen.position[1], world.screen.position[2] + 0.5]
+    const beamTarget = useMemo(() => [0, world.screen.position[1], world.screen.position[2] + 0.5], [world.screen])
+    // When the reel was last changed; the booth, beam and screen read it each frame.
+    const reelStart = useRef(-Infinity)
+    // The projector's whirr from the booth, and the buzz of the neon.
+    useMuseumSoundEmitter('projector', PROJECTOR, { reach: 12, active: visible })
+    useMuseumSoundEmitter('hum', SNACKS_SIGN, { reach: 7, active: visible })
+    useMuseumSoundEmitter('hum', MARQUEE_SIGN, { reach: 8, active: visible })
     return <group>
         <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} moon={SKY.moon} />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -23]} material={grass}>
@@ -1249,19 +1326,16 @@ export default function DriveInTheme({ world, theme, photo, quality }) {
         </mesh>
         <Puddles puddles={quality === 'high' ? PUDDLES : PUDDLES.slice(0, 7)} />
         <Surroundings quality={quality} />
-        <ScreenTower screen={world.screen} photo={photo} portal={portal} />
-        {/* The projector's beam: a broad hazy cone and a brighter core. */}
-        <LightBeam from={[-6.7, 2.6, -8.1]} to={beamTarget} radiusFrom={0.25}
-            radiusTo={Math.hypot(world.screen.width, world.screen.height) * 0.42} color="#fff1d6" opacity={0.3} />
-        <LightBeam from={[-6.7, 2.6, -8.1]} to={beamTarget} radiusFrom={0.12}
-            radiusTo={Math.hypot(world.screen.width, world.screen.height) * 0.2} color="#fff6e6" opacity={0.16} />
+        <ScreenTower screen={world.screen} photo={photo} portal={portal} reelStart={reelStart} />
+        <ProjectorBeam target={beamTarget} radius={Math.hypot(world.screen.width, world.screen.height)} reelStart={reelStart} />
         <Particles kind="dust" count={quality === 'high' ? 480 : 180} low={[-6, 2.5, -40]} high={[6, 8, -10]} size={0.045} speed={0.5}
             color="#fff2d8" opacity={0.55} seed={11} />
-        <ProjectionBooth />
-        <ConcessionStand />
+        <ProjectionBooth reelStart={reelStart} scope={world} active={visible} />
+        <ConcessionStand scope={world} active={visible} />
         <TicketBooth position={[-15.8, 0, -2.6]} rotationY={Math.PI / 2} />
         <Marquee position={[17.4, 0, -21.6]} rotationY={-0.74} title={world.album?.title} />
         <Cars cars={cars} tint={tint} />
+        <CarHorns cars={cars} scope={world} active={visible} />
         <SpeakerPosts posts={speakers} />
         <LampPosts lamps={LAMPS} />
         <PicnicArea tables={TABLES} />
