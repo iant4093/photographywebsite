@@ -1,9 +1,13 @@
-/* eslint-disable react-hooks/immutability -- Fish, rays, turtles, jellies and swaying coral animate their three.js objects in place. */
-import { useLayoutEffect, useMemo, useRef } from 'react'
+/* eslint-disable react-hooks/immutability -- Fish, rays, turtles, jellies, swaying coral and the chest's lid animate their three.js objects in place. */
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { blurredLayer, Glow, GLSL_NOISE, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle } from '../kit'
+import { blurredLayer, Glow, glowTexture, GLSL_NOISE, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle } from '../kit'
+import { useMuseumProp } from '../../useMuseumProp'
+import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
+import { playMuseumSound } from '../../museumSound'
+import { fireMuseumFlash } from '../../museumEffects'
 
 // Reef Dome: a glass dome on the sea floor, ribbed and riveted in old brass.
 // Kelp and coral sway outside, fish school around the glass, a turtle and
@@ -844,6 +848,81 @@ function Vents({ quality }) {
     </group>
 }
 
+// ------------------------------------------------------------- bursts
+
+const seconds = () => performance.now() / 1000
+
+// Points released on demand: bubbles from the helmet, glints off the gold,
+// flakes of fish food. Each leaves its spot after its own short delay and
+// rises (or sinks), wobbling, for `life` seconds. One shared program for
+// every burst in the room; between bursts each draws nothing.
+const BURST_VERTEX = /* glsl */`
+attribute vec4 seed;
+uniform float age; uniform float spread; uniform float rise; uniform float life; uniform float size; uniform float pixelRatio; uniform float shape;
+uniform vec3 scatter;
+varying float vAlpha;
+void main() {
+    float t = age - seed.w * spread;
+    float alive = step(0.0, t) * step(t, life);
+    vec3 p = (seed.xyz - 0.5) * scatter;
+    p.y += t * rise * (0.75 + 0.5 * seed.y);
+    p.x += sin(t * 5.0 + seed.x * 30.0) * 0.035 * min(t, 1.0);
+    p.z += cos(t * 4.3 + seed.z * 30.0) * 0.035 * min(t, 1.0);
+    vAlpha = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(life * 0.65, life, t));
+    // Glints twinkle as they drift.
+    if (shape > 1.5) vAlpha *= 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 16.0 + seed.w * 60.0), 3.0);
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = alive * size * pixelRatio * (0.55 + 0.9 * seed.x) * (240.0 / max(-mv.z, 0.5));
+}`
+
+const BURST_FRAGMENT = /* glsl */`
+uniform vec3 colour; uniform float opacity; uniform float shape;
+varying float vAlpha;
+void main() {
+    vec2 c = gl_PointCoord - 0.5;
+    float r = length(c);
+    float a;
+    if (shape < 0.5) a = smoothstep(0.5, 0.2, r);
+    else if (shape < 1.5) a = smoothstep(0.5, 0.42, r) * (0.25 + 0.75 * smoothstep(0.3, 0.45, r));
+    else a = pow(max(0.0, 1.0 - r * 2.0), 2.5) + (smoothstep(0.05, 0.0, abs(c.x)) + smoothstep(0.05, 0.0, abs(c.y))) * smoothstep(0.5, 0.05, r) * 0.8;
+    gl_FragColor = vec4(colour, a * vAlpha * opacity);
+    #include <colorspace_fragment>
+}`
+
+const SHAPES = { dot: 0, bubble: 1, glint: 2 }
+
+// `burst` is a plain { start } a prop sets to release the points (seconds()).
+function Burst({ burst, position = [0, 0, 0], count = 24, scatter = [0.1, 0.05, 0.1], rise = 0.8, life = 3, spread = 1, size = 0.08,
+    color = '#e4fbff', opacity = 0.85, shape = 'bubble', additive = true, seed = 1 }) {
+    const geometry = useMemo(() => {
+        const random = seeded(seed)
+        const seeds = new Float32Array(count * 4)
+        for (let index = 0; index < seeds.length; index += 1) seeds[index] = random()
+        const result = new THREE.BufferGeometry()
+        result.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3))
+        result.setAttribute('seed', new THREE.BufferAttribute(seeds, 4))
+        return result
+    }, [count, seed])
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: {
+            age: { value: 1e4 }, spread: { value: spread }, rise: { value: rise }, life: { value: life }, size: { value: size },
+            shape: { value: SHAPES[shape] }, scatter: { value: new THREE.Vector3(...scatter) }, colour: { value: new THREE.Color(color) },
+            opacity: { value: opacity }, pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) },
+        },
+        vertexShader: BURST_VERTEX, fragmentShader: BURST_FRAGMENT,
+        transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Built once per burst; its look never changes.
+    }), [])
+    useFrame(() => { material.uniforms.age.value = seconds() - burst.start })
+    useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+    return <points geometry={geometry} material={material} position={position} frustumCulled={false} renderOrder={7} />
+}
+
+// Every burst's whole run, so a prop knows when it may release another
+// without cutting the last one short.
+const burstSeconds = ({ spread = 1, life = 3 }) => spread + life
+
 // ------------------------------------------------------------- inside dome
 
 function Bench({ obstacle, wood, brass }) {
@@ -859,7 +938,15 @@ function Bench({ obstacle, wood, brass }) {
     </group>
 }
 
-function TreasureChest({ obstacle, wood, brass }) {
+const LID_OPEN = -1.9
+const CHEST_BUBBLES = { count: 22, scatter: [0.7, 0.05, 0.35], rise: 0.7, life: 2.6, spread: 0.5, size: 0.07, seed: 5 }
+const CHEST_GLINTS = { count: 30, scatter: [0.8, 0.3, 0.4], rise: 0.15, life: 1.8, spread: 0.8, size: 0.16, color: '#ffe08a', opacity: 1, shape: 'glint', seed: 9 }
+
+// The treasure chest stands open; close it and the lid drops shut with a
+// thud and a puff of bubbles, open it and it swings back on its hinge in a
+// flare of gold, glints and bubbles. Re-asked mid-swing, the lid simply
+// turns round from wherever it is.
+function TreasureChest({ obstacle, wood, brass, scope, active }) {
     const [x, , z] = obstacle.position
     const coins = useMemo(() => {
         const random = seeded(17)
@@ -873,43 +960,148 @@ function TreasureChest({ obstacle, wood, brass }) {
     }, [])
     const coin = useMemo(() => new THREE.CylinderGeometry(0.05, 0.05, 0.012, 12), [])
     const gold = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffcc55', metalness: 1, roughness: 0.25, emissive: '#7a4a00', emissiveIntensity: 0.5 }), [])
+    const [open, setOpen] = useState(true)
+    const lid = useRef(null)
+    const glow = useRef(null)
+    const motion = useRef({ angle: LID_OPEN, speed: 0, target: LID_OPEN, shut: false, flare: 0, last: -10 })
+    const bubbles = useMemo(() => ({ start: -100 }), [])
+    const glints = useMemo(() => ({ start: -100 }), [])
+    const sound = useMemo(() => [x, 0.6, z], [x, z])
+    useMuseumProp({
+        id: 'reef-chest', scope, active, radius: 0.55, position: [x, 0.6, z],
+        label: open ? 'Close the chest' : 'Open the chest',
+        onUse: () => {
+            const state = motion.current
+            const now = seconds()
+            if (now - state.last < 0.5) return
+            state.last = now
+            const opening = state.target !== LID_OPEN
+            state.target = opening ? LID_OPEN : 0
+            state.shut = false
+            setOpen(opening)
+            playMuseumSound('creak', { at: sound, volume: 0.55 })
+            if (!opening) return
+            state.flare = 1
+            glints.start = now + 0.2
+            if (now - bubbles.start > burstSeconds(CHEST_BUBBLES)) bubbles.start = now + 0.25
+            playMuseumSound('sparkle', { at: sound })
+            playMuseumSound('bubbles', { at: sound, volume: 0.6 })
+            fireMuseumFlash([x, 0.85, z], { delay: 0.2, size: 1.5 })
+        },
+    })
+    useFrame((_, delta) => {
+        if (!lid.current || !glow.current) return
+        const state = motion.current
+        const dt = Math.min(delta, 0.05)
+        if (state.target === 0) {
+            // Shutting: the lid falls on its hinge, lands, and bounces once.
+            if (!state.shut) {
+                state.speed += 18 * dt
+                state.angle += state.speed * dt
+                if (state.angle >= 0) {
+                    state.angle = 0
+                    state.speed = -state.speed * 0.18
+                    if (state.speed < -0.4) {
+                        playMuseumSound('thud', { at: sound, volume: 0.8 })
+                        if (seconds() - bubbles.start > burstSeconds(CHEST_BUBBLES)) bubbles.start = seconds()
+                    } else {
+                        state.shut = true
+                        state.speed = 0
+                    }
+                }
+            }
+        } else {
+            // Opening: a spring back past upright, settling against its stop.
+            state.speed += (40 * (state.target - state.angle) - 5.5 * state.speed) * dt
+            state.angle += state.speed * dt
+        }
+        lid.current.rotation.x = state.angle
+        state.flare = Math.max(0, state.flare - dt * 1.4)
+        const openness = THREE.MathUtils.clamp(state.angle / LID_OPEN, 0, 1)
+        glow.current.material.opacity = 0.06 + 0.44 * openness + 0.7 * state.flare
+        glow.current.scale.setScalar(2.2 + 1.4 * state.flare)
+    })
     return <group position={[x, 0, z]} rotation={[0, 0.5, 0]}>
         <mesh material={wood} position={[0, 0.27, 0]}><boxGeometry args={[1.0, 0.54, 0.6]} /></mesh>
         {[-0.38, 0.38].map(dx => <mesh key={dx} material={brass} position={[dx, 0.27, 0]}><boxGeometry args={[0.06, 0.56, 0.62]} /></mesh>)}
-        {/* Lid thrown back. */}
-        <group position={[0, 0.54, -0.3]} rotation={[-1.9, 0, 0]}>
+        {/* The lid, on its hinge along the back edge; it starts thrown back. */}
+        <group ref={lid} position={[0, 0.54, -0.3]} rotation={[LID_OPEN, 0, 0]}>
             <mesh material={wood} position={[0, 0, 0.3]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.3, 0.3, 1.0, 14, 1, false, 0, Math.PI]} /></mesh>
+            {/* Its inside face, so the lid still reads as a lid seen from below as it swings. */}
+            <mesh material={wood} position={[0, 0.012, 0.3]}><boxGeometry args={[0.98, 0.024, 0.58]} /></mesh>
+            {[-0.38, 0.38].map(dx => <mesh key={dx} material={brass} position={[dx, 0, 0.3]} rotation={[0, 0, Math.PI / 2]}>
+                <cylinderGeometry args={[0.31, 0.31, 0.06, 14, 1, true, 0, Math.PI]} />
+            </mesh>)}
         </group>
         <mesh material={gold} position={[0, 0.5, 0]}><boxGeometry args={[0.9, 0.04, 0.5]} /></mesh>
         <Instances geometry={coin} material={gold} items={coins} />
-        <Glow position={[0, 0.75, 0]} color="#ffd36a" size={2.2} opacity={0.5} />
+        <sprite ref={glow} position={[0, 0.75, 0]} scale={[2.2, 2.2, 1]} renderOrder={4}>
+            <spriteMaterial map={glowTexture()} color="#ffd36a" transparent opacity={0.5} depthWrite={false}
+                blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
+        </sprite>
+        <Burst burst={bubbles} position={[0, 0.62, 0]} {...CHEST_BUBBLES} />
+        <Burst burst={glints} position={[0, 0.72, 0]} {...CHEST_GLINTS} />
     </group>
 }
 
-function DivingHelmet({ obstacle, wood, brass }) {
+const HELMET_BUBBLES = { count: 34, scatter: [0.06, 0.04, 0.06], rise: 0.85, life: 3.2, spread: 1.8, size: 0.075, seed: 3 }
+
+// The diving helmet on its crate: tap it and it rings, rocks on its collar,
+// its ports flare, and a stream of bubbles rises from its air valve.
+function DivingHelmet({ obstacle, wood, brass, scope, active }) {
     const [x, , z] = obstacle.position
     const bolts = useMemo(() => Array.from({ length: 12 }, (_, index) => {
         const angle = index / 12 * Math.PI * 2
-        return { position: [Math.cos(angle) * 0.36, 0.95, Math.sin(angle) * 0.36] }
+        return { position: [Math.cos(angle) * 0.36, 0.07, Math.sin(angle) * 0.36] }
     }), [])
     const bolt = useMemo(() => new THREE.SphereGeometry(0.025, 6, 4), [])
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1a3038', metalness: 0.3, roughness: 0.05, emissive: '#2a6a7a', emissiveIntensity: 0.4 }), [])
+    const head = useRef(null)
+    const tap = useRef(-10)
+    const bubbles = useMemo(() => ({ start: -100 }), [])
+    const sound = useMemo(() => [x, 1.2, z], [x, z])
+    useMuseumProp({
+        id: 'reef-helmet', scope, active, radius: 0.45, position: [x, 1.2, z],
+        label: 'Tap the helmet',
+        onUse: () => {
+            const now = seconds()
+            if (now - tap.current < 0.4) return
+            tap.current = now
+            playMuseumSound('temple-bell', { at: sound, volume: 0.4 })
+            // A new stream only once the last has risen away.
+            if (now - bubbles.start < burstSeconds(HELMET_BUBBLES) - 0.8) return
+            bubbles.start = now + 0.15
+            playMuseumSound('bubbles', { at: sound, volume: 0.8 })
+        },
+    })
+    useFrame(() => {
+        if (!head.current) return
+        const age = seconds() - tap.current
+        const ring = age < 3 ? Math.exp(-age * 2.6) : 0
+        head.current.rotation.z = Math.sin(age * 17) * 0.07 * ring
+        head.current.rotation.x = Math.sin(age * 13 + 1) * 0.035 * ring
+        glass.emissiveIntensity = 0.4 + 2.2 * ring
+    })
     return <group position={[x, 0, z]} rotation={[0, -0.6, 0]}>
         <mesh material={wood} position={[0, 0.4, 0]}><boxGeometry args={[0.9, 0.8, 0.9]} /></mesh>
-        <mesh material={brass} position={[0, 0.88, 0]}><cylinderGeometry args={[0.4, 0.44, 0.16, 20]} /></mesh>
-        <Instances geometry={bolt} material={brass} items={bolts} />
-        <mesh material={brass} position={[0, 1.24, 0]}><sphereGeometry args={[0.34, 24, 16]} /></mesh>
-        {/* Face port and side ports. */}
-        <group position={[0, 1.24, 0.31]}>
-            <mesh material={brass}><torusGeometry args={[0.13, 0.03, 8, 20]} /></mesh>
-            <mesh material={glass} position={[0, 0, -0.01]}><circleGeometry args={[0.13, 20]} /></mesh>
-            {[-1, 0, 1].map(dx => <mesh key={dx} material={brass} position={[dx * 0.06, 0, 0.02]}><boxGeometry args={[0.012, 0.26, 0.012]} /></mesh>)}
+        {/* The helmet rocks about its collar. */}
+        <group ref={head} position={[0, 0.88, 0]}>
+            <mesh material={brass}><cylinderGeometry args={[0.4, 0.44, 0.16, 20]} /></mesh>
+            <Instances geometry={bolt} material={brass} items={bolts} />
+            <mesh material={brass} position={[0, 0.36, 0]}><sphereGeometry args={[0.34, 24, 16]} /></mesh>
+            {/* Face port and side ports. */}
+            <group position={[0, 0.36, 0.31]}>
+                <mesh material={brass}><torusGeometry args={[0.13, 0.03, 8, 20]} /></mesh>
+                <mesh material={glass} position={[0, 0, -0.01]}><circleGeometry args={[0.13, 20]} /></mesh>
+                {[-1, 0, 1].map(dx => <mesh key={dx} material={brass} position={[dx * 0.06, 0, 0.02]}><boxGeometry args={[0.012, 0.26, 0.012]} /></mesh>)}
+            </group>
+            {[-1, 1].map(side => <group key={side} position={[side * 0.3, 0.36, 0.05]} rotation={[0, side * Math.PI / 2, 0]}>
+                <mesh material={brass}><torusGeometry args={[0.08, 0.025, 8, 16]} /></mesh>
+                <mesh material={glass}><circleGeometry args={[0.08, 16]} /></mesh>
+            </group>)}
+            <mesh material={brass} position={[0, 0.7, -0.1]} rotation={[0.5, 0, 0]}><cylinderGeometry args={[0.05, 0.05, 0.16, 10]} /></mesh>
         </group>
-        {[-1, 1].map(side => <group key={side} position={[side * 0.3, 1.24, 0.05]} rotation={[0, side * Math.PI / 2, 0]}>
-            <mesh material={brass}><torusGeometry args={[0.08, 0.025, 8, 16]} /></mesh>
-            <mesh material={glass}><circleGeometry args={[0.08, 16]} /></mesh>
-        </group>)}
-        <mesh material={brass} position={[0, 1.58, -0.1]} rotation={[0.5, 0, 0]}><cylinderGeometry args={[0.05, 0.05, 0.16, 10]} /></mesh>
+        <Burst burst={bubbles} position={[0, 1.66, -0.06]} {...HELMET_BUBBLES} />
     </group>
 }
 
@@ -1021,10 +1213,14 @@ function ropeGeometry() {
     return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 320, 0.032, 6)
 }
 
+const FEED_SECONDS = 8
+const TANK_FLAKES = { count: 30, scatter: [0.8, 0.03, 0.26], rise: -0.07, life: 4.5, spread: 0.9, size: 0.03, color: '#e8a24a', opacity: 0.95,
+    shape: 'dot', additive: false, seed: 11 }
+
 // Set dressing inside the dome: a little aquarium on a cabinet, a brass
 // periscope, rope coils, coral and shell clusters along the glass, rippled
 // sand drifts at its foot, and the airlock hatch behind the way out.
-function DomeDetails({ theme, quality, brass, wood, sand }) {
+function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     // Obstacles 11 tank, 12 periscope.
     const [tank, scope] = [theme.obstacles[11], theme.obstacles[12]]
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#cfefff', transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.1, depthWrite: false }), [])
@@ -1036,13 +1232,46 @@ function DomeDetails({ theme, quality, brass, wood, sand }) {
     const fish = useRef(null)
     const fishGeometryTiny = useMemo(() => new THREE.ConeGeometry(0.025, 0.09, 5).rotateX(Math.PI / 2), [])
     const fishMaterialTiny = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffb040', toneMapped: false }), [])
-    const scratch = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), ahead: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) }), [])
-    useFrame(({ clock }) => {
+    const scratch = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), ahead: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0),
+        swim: new THREE.Vector3(), dart: new THREE.Vector3() }), [])
+    // Feeding time: flakes drift down from the surface and the fish dart up
+    // to snap at them, nibbling, then go back to their rounds.
+    const feed = useMemo(() => ({ start: -100, nibbled: true, hunger: 0 }), [])
+    const flakes = useMemo(() => ({ start: -100 }), [])
+    const tankAt = useMemo(() => [tank.position[0], 1.1, tank.position[2]], [tank])
+    useMuseumProp({
+        id: 'reef-aquarium', scope: room, active, radius: 0.6, position: tankAt,
+        label: 'Feed the fish',
+        onUse: () => {
+            const now = seconds()
+            if (now - feed.start < 2.5) return
+            feed.start = now
+            feed.nibbled = false
+            flakes.start = now
+            playMuseumSound('splash', { at: tankAt, volume: 0.25 })
+        },
+    })
+    useFrame(({ clock }, delta) => {
         if (!fish.current) return
         const t = clock.elapsedTime
-        const { matrix, position, ahead, up } = scratch
+        const { matrix, position, ahead, up, swim, dart } = scratch
+        const age = seconds() - feed.start
+        // Eased toward, so a second feeding mid-meal never makes them jump.
+        const hungry = age > 0.4 && age < FEED_SECONDS - 2 ? 1 : 0
+        feed.hunger += (hungry - feed.hunger) * Math.min(1, delta * 2.5)
+        const hunger = feed.hunger < 0.001 ? 0 : feed.hunger
+        if (!feed.nibbled && age > 1.1) {
+            feed.nibbled = true
+            playMuseumSound('pop', { at: tankAt, volume: 0.55 })
+        }
         for (let index = 0; index < 5; index += 1) {
-            const at = (time, target) => target.set(Math.sin(time * 0.6 + index * 1.3) * 0.5, 0.95 + Math.sin(time * 0.9 + index) * 0.15, Math.cos(time * 0.45 + index * 2.1) * 0.18)
+            const at = (time, target) => {
+                swim.set(Math.sin(time * 0.6 + index * 1.3) * 0.5, 0.95 + Math.sin(time * 0.9 + index) * 0.15, Math.cos(time * 0.45 + index * 2.1) * 0.18)
+                if (!hunger) return target.copy(swim)
+                // Quick, jerky passes just under the surface.
+                dart.set(Math.sin(time * 2.1 + index * 1.7) * 0.42, 1.17 + Math.sin(time * 9 + index * 3) * 0.02, Math.cos(time * 1.7 + index * 2.3) * 0.13)
+                return target.copy(swim).lerp(dart, hunger)
+            }
             at(t, position)
             at(t + 0.05, ahead)
             matrix.lookAt(ahead, position, up)
@@ -1093,6 +1322,7 @@ function DomeDetails({ theme, quality, brass, wood, sand }) {
             </mesh>)}
             <mesh material={brass} position={[0, 1.33, 0]}><boxGeometry args={[1.26, 0.04, 0.54]} /></mesh>
             <instancedMesh ref={fish} args={[fishGeometryTiny, fishMaterialTiny, 5]} frustumCulled={false} />
+            <Burst burst={flakes} position={[0, 1.22, 0]} {...TANK_FLAKES} />
             <Glow position={[0, 1.05, 0]} color="#6fe8ff" size={1.8} opacity={0.35} />
         </group>
         {/* A brass periscope on its tripod, angled up through the glass. */}
@@ -1208,7 +1438,10 @@ function EntranceDetails({ theme, brass }) {
     </group>
 }
 
-export default function ReefTheme({ world, theme, photo, quality }) {
+export default function ReefTheme({ world, theme, photo, quality, visible }) {
+    // The two vents nearest the glass, bubbling away outside.
+    useMuseumSoundEmitter('water', [12, 0.5, -4], { reach: 9, active: visible })
+    useMuseumSoundEmitter('water', [-11, 0.5, -22], { reach: 9, active: visible })
     const sand = useMemo(() => causticSand(), [])
     useShaderTime([sand])
     const rock = rockTexture()
@@ -1240,10 +1473,10 @@ export default function ReefTheme({ world, theme, photo, quality }) {
         <Vents quality={quality} />
         <Planters planters={planters} rock={rock} />
         <FloorScatter quality={quality} />
-        <DomeDetails theme={theme} quality={quality} brass={brass} wood={wood} sand={sand} />
+        <DomeDetails theme={theme} quality={quality} brass={brass} wood={wood} sand={sand} room={world} active={visible} />
         <EntranceDetails theme={theme} brass={brass} />
-        <TreasureChest obstacle={theme.obstacles[3]} wood={wood} brass={brass} />
-        <DivingHelmet obstacle={theme.obstacles[4]} wood={wood} brass={brass} />
+        <TreasureChest obstacle={theme.obstacles[3]} wood={wood} brass={brass} scope={world} active={visible} />
+        <DivingHelmet obstacle={theme.obstacles[4]} wood={wood} brass={brass} scope={world} active={visible} />
         <Bench obstacle={theme.obstacles[5]} wood={wood} brass={brass} />
         <Bench obstacle={theme.obstacles[6]} wood={wood} brass={brass} />
         <BrassFrame screen={world.screen} photo={photo} portal={world.print} brass={brass} dark={dark} />

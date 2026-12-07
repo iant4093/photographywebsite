@@ -1,9 +1,13 @@
-/* eslint-disable react-hooks/immutability -- Monitor shaders, lava cracks and rack LEDs animate in place. */
-import { useMemo } from 'react'
+/* eslint-disable react-hooks/immutability -- Monitor shaders, lava cracks, rack LEDs and the alarm animate in place. */
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, blurredLayer, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, blurredLayer, glowTexture, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
+import { useMuseumProp } from '../../useMuseumProp'
+import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
+import { playMuseumSound } from '../../museumSound'
+import { fireMuseumFlash } from '../../museumEffects'
 
 // The Island Lair: a command deck carved into a volcano. A curved wall of
 // monitors fills the far end; the photo takes the great centre screen. Lava
@@ -470,7 +474,7 @@ const rocketTexture = () => paintedTexture('lair-rocket', 1024, (context, size, 
 
 // Lava: fbm flowing down the channel, a dark crust cracked over a hot core.
 const LAVA = /* glsl */`
-uniform float time; varying vec2 vUv;
+uniform float time; uniform float heat; varying vec2 vUv;
 ${GLSL_NOISE}
 void main() {
     vec2 uv = vUv * vec2(2.0, 22.0);
@@ -481,6 +485,8 @@ void main() {
     colour = mix(colour, vec3(3.0, 1.6, 0.4), smoothstep(0.72, 0.95, heat));
     // Hotter along the middle of the channel, crusted at the banks.
     colour *= 0.55 + 0.45 * smoothstep(0.0, 0.35, min(vUv.x, 1.0 - vUv.x));
+    // The alarm: the whole channel surges, throbbing with the klaxon.
+    colour = colour * (1.0 + heat * (1.3 + 0.6 * sin(time * 7.0))) + vec3(0.55, 0.08, 0.0) * heat;
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -488,9 +494,15 @@ void main() {
 
 // Small monitors: a crop of the photo, or live "data" (bars, radar, map, text).
 const MONITOR = /* glsl */`
-uniform sampler2D map; uniform float time; uniform float mode; uniform vec4 crop; uniform vec3 tint; varying vec2 vUv;
+uniform sampler2D map; uniform float time; uniform float mode; uniform vec4 crop; uniform vec3 tint; uniform float alarm; varying vec2 vScreenUv;
 ${GLSL_NOISE}
 void main() {
+    // The alarm tears the picture: bands of rows jump sideways.
+    vec2 vUv = vScreenUv;
+    if (alarm > 0.0) {
+        float band = kitHash(vec3(floor(vUv.y * 18.0), floor(time * 12.0), 5.0));
+        vUv.x = fract(vUv.x + step(0.75, band) * (band - 0.87) * 0.9 * alarm);
+    }
     vec3 colour;
     if (mode < 0.5) {
         colour = texture2D(map, crop.xy + vUv * crop.zw).rgb * tint;
@@ -532,6 +544,15 @@ void main() {
         float grid = step(0.95, fract(vUv.x * 16.0)) + step(0.93, fract(vUv.y * 8.0));
         colour = vec3(0.03, 0.01, 0.0) + vec3(1.0, 0.45, 0.1) * line + vec3(0.25, 0.08, 0.02) * grid * 0.4;
     }
+    if (alarm > 0.0) {
+        // Red alert: everything washed red, a band of warning chevrons
+        // scrolling across the middle, the whole screen blinking.
+        float blink = step(0.4, fract(time * 1.8));
+        float chevron = step(0.5, fract(vUv.x * 5.0 + abs(vUv.y - 0.5) * 3.0 - time * 1.4));
+        float band = step(abs(vUv.y - 0.5), 0.2);
+        vec3 warning = mix(vec3(0.3, 0.0, 0.0), vec3(1.0, 0.1, 0.04), chevron * band) + vec3(0.6, 0.04, 0.02) * blink * (1.0 - band);
+        colour = mix(colour, colour * vec3(1.2, 0.15, 0.1) * 0.5 + warning, alarm * (0.55 + 0.45 * blink));
+    }
     colour *= 1.0 - 0.18 * (0.5 + 0.5 * sin(vUv.y * 500.0 + time * 6.0));
     colour *= 1.0 - 0.6 * pow(length(vUv - 0.5) * 1.3, 3.0);
     gl_FragColor = vec4(colour, 1.0);
@@ -540,8 +561,9 @@ void main() {
 
 function monitorMaterial(mode, crop = [0, 0, 1, 1], tint = '#ffffff') {
     return new THREE.ShaderMaterial({
-        uniforms: { map: { value: null }, time: { value: 0 }, mode: { value: mode }, crop: { value: new THREE.Vector4(...crop) }, tint: { value: new THREE.Color(tint) } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        uniforms: { map: { value: null }, time: { value: 0 }, mode: { value: mode }, crop: { value: new THREE.Vector4(...crop) }, tint: { value: new THREE.Color(tint) },
+            alarm: { value: 0 } },
+        vertexShader: 'varying vec2 vScreenUv; void main(){ vScreenUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: MONITOR, fog: false, toneMapped: false,
     })
 }
@@ -590,6 +612,141 @@ function hazardStrip(length, width = 0.42) {
     return scaleUV(new THREE.PlaneGeometry(width, length), 1, length / width)
 }
 
+// ------------------------------------------------------------------ alarm
+
+// The big red button sounds the alarm: one shared record of when it was
+// pressed, which the beacons, lava, cave veins and monitors each read in
+// their own frame. A press re-renders nothing, and every effect fades out
+// on the same clock.
+const ALARM_SECONDS = 6.2
+// Long enough that the room has calmed before it can be set off again.
+const ALARM_REARM = 7.5
+const seconds = () => performance.now() / 1000
+
+function createAlarm() {
+    return { start: -100, calmed: true }
+}
+
+// 0 at rest, 1 while sounding: a snap up, a hold, then a slow fade.
+function alarmLevel(alarm, now = seconds()) {
+    const age = now - alarm.start
+    if (age < 0 || age > ALARM_SECONDS) return 0
+    return Math.min(1, age / 0.2) * (1 - THREE.MathUtils.smoothstep(age, ALARM_SECONDS - 1.8, ALARM_SECONDS))
+}
+
+const ALARM_RED = new THREE.Color('#ff1a0c')
+const REST_CYAN = new THREE.Color('#38e8ff')
+const REST_WHITE = new THREE.Color('#ffffff')
+const DOME_DARK = new THREE.Color('#4a0d08')
+
+// A beam for the rotating beacons: bright at the lamp in the middle,
+// spreading and fading toward both ends, painted once.
+let beacon = null
+function beaconParts() {
+    if (beacon) return beacon
+    const texture = paintedTexture('lair-beacon-beam', 256, (context, size) => {
+        context.clearRect(0, 0, size, size)
+        const middle = size / 2
+        for (let x = 0; x < size; x += 1) {
+            const d = Math.abs(x + 0.5 - middle) / middle
+            const half = size * (0.025 + 0.36 * d)
+            const strength = (1 - d) ** 1.4
+            const gradient = context.createLinearGradient(0, middle - half, 0, middle + half)
+            gradient.addColorStop(0, 'rgba(255,255,255,0)')
+            gradient.addColorStop(0.5, `rgba(255,255,255,${strength})`)
+            gradient.addColorStop(1, 'rgba(255,255,255,0)')
+            context.fillStyle = gradient
+            context.fillRect(x, middle - half, 1, half * 2)
+        }
+    }, { color: false })
+    texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
+    beacon = {
+        beam: new THREE.MeshBasicMaterial({ map: texture, color: '#ff3a1c', transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+            depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
+        dome: new THREE.MeshBasicMaterial({ color: DOME_DARK.clone(), toneMapped: false }),
+        plane: new THREE.PlaneGeometry(8, 8),
+        cap: new THREE.SphereGeometry(0.13, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+        foot: new THREE.CylinderGeometry(0.15, 0.17, 0.1, 14),
+        lens: new THREE.CylinderGeometry(0.13, 0.13, 0.08, 16),
+    }
+    return beacon
+}
+
+// A rotating warning beacon: a dark red lens until the alarm, then two beams
+// sweeping round (crossed additive planes, no light), and a flare each time
+// a beam swings past the visitor.
+function AlarmBeacon({ alarm, position, phase = 0 }) {
+    const { darkSteel } = materials()
+    const parts = beaconParts()
+    const spinner = useRef(null)
+    const flare = useRef(null)
+    const scratch = useMemo(() => ({ at: new THREE.Vector3(), axis: new THREE.Vector3(), toward: new THREE.Vector3() }), [])
+    useFrame(({ camera }) => {
+        if (!spinner.current || !flare.current) return
+        const level = alarmLevel(alarm)
+        // Kept in the scene but shrunk to nothing at rest, so its program is
+        // built with the room's rather than on the first press.
+        spinner.current.scale.setScalar(level > 0 ? 1 : 1e-4)
+        flare.current.visible = level > 0
+        if (!level) return
+        const now = seconds()
+        spinner.current.rotation.y = now * 6.5 + phase
+        spinner.current.updateMatrixWorld()
+        const { at, axis, toward } = scratch
+        spinner.current.getWorldPosition(at)
+        axis.setFromMatrixColumn(spinner.current.matrixWorld, 0).setY(0).normalize()
+        toward.copy(camera.position).sub(at).setY(0).normalize()
+        const facing = Math.abs(axis.dot(toward)) ** 10
+        flare.current.material.opacity = level * (0.25 + 0.75 * facing)
+        flare.current.scale.setScalar(0.9 + 2.2 * facing)
+    })
+    return <group position={position}>
+        <mesh geometry={parts.foot} material={darkSteel} position={[0, 0.05, 0]} />
+        <mesh geometry={parts.lens} material={parts.dome} position={[0, 0.14, 0]} />
+        <mesh geometry={parts.cap} material={parts.dome} position={[0, 0.18, 0]} />
+        <group ref={spinner} position={[0, 0.16, 0]}>
+            <mesh geometry={parts.plane} material={parts.beam} rotation={[-Math.PI / 2, 0, 0]} />
+            <mesh geometry={parts.plane} material={parts.beam} />
+        </group>
+        <sprite ref={flare} position={[0, 0.16, 0]} visible={false} renderOrder={4}>
+            <spriteMaterial map={glowTexture()} color="#ff3a20" transparent opacity={0} depthWrite={false}
+                blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
+        </sprite>
+    </group>
+}
+
+// Everything the alarm turns red at once: the lit strips (shared with the
+// deck ring and the screen's edge bars), the beacons' lenses and beams, and
+// the console's lamps. Also calls the all-clear as the alarm fades.
+function AlarmLighting({ alarm, consoleTop }) {
+    const { cyan } = materials()
+    const parts = beaconParts()
+    const was = useRef(0)
+    useFrame(() => {
+        const level = alarmLevel(alarm)
+        if (!level && !was.current) return
+        was.current = level
+        const now = seconds()
+        const blink = 0.5 + 0.5 * Math.sin(now * 9)
+        cyan.color.copy(REST_CYAN).lerp(ALARM_RED, Math.min(1, level * 1.4))
+        parts.dome.color.copy(DOME_DARK).lerp(ALARM_RED, level)
+        parts.beam.opacity = level * 0.9
+        consoleTop.emissive.copy(REST_WHITE).lerp(ALARM_RED, level)
+        consoleTop.emissiveIntensity = 0.9 + level * (0.6 + 0.8 * blink)
+        if (!alarm.calmed && now - alarm.start > ALARM_SECONDS - 1.9) {
+            alarm.calmed = true
+            playMuseumSound('power-down', { at: [-2.3, 1.2, -13.9], volume: 0.9 })
+        }
+    })
+    // Shared materials outlive the room: leave them as they were found.
+    useEffect(() => () => {
+        cyan.color.copy(REST_CYAN)
+        parts.dome.color.copy(DOME_DARK)
+        parts.beam.opacity = 0
+    }, [cyan, parts])
+    return null
+}
+
 // --------------------------------------------------------------------- cave
 
 // A rock surface: a plane pushed in and out by layered waves.
@@ -609,7 +766,9 @@ function rockWall(width, height, seed, depth = 0.9) {
     return geometry
 }
 
-function Cave({ theme }) {
+const VEIN_GLOW = new THREE.Color('#ff5a1a')
+
+function Cave({ theme, alarm }) {
     const { wall, ceiling, basalt } = useMemo(() => {
         const rock = rockTexture()
         const relief = reliefMaps(rock, { strength: 2.6, roughness: [0.92, 0.72] })
@@ -619,8 +778,13 @@ function Cave({ theme }) {
             basalt: new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#7d716a', flatShading: true }),
         }
     }, [])
-    // The veins breathe, slowly.
-    useFrame(({ clock }) => { wall.emissiveIntensity = 0.95 + 0.25 * Math.sin(clock.elapsedTime * 0.9) + 0.08 * Math.sin(clock.elapsedTime * 2.7) })
+    // The veins breathe, slowly; under the alarm they flare red, throbbing.
+    useFrame(({ clock }) => {
+        const t = clock.elapsedTime
+        const level = alarmLevel(alarm)
+        wall.emissiveIntensity = (0.95 + 0.25 * Math.sin(t * 0.9) + 0.08 * Math.sin(t * 2.7)) * (1 + level * (1.1 + 0.7 * Math.sin(seconds() * 7)))
+        wall.emissive.copy(VEIN_GLOW).lerp(ALARM_RED, level * 0.7)
+    })
     const geometries = useMemo(() => ({
         right: rockWall(28, 11, 3),
         leftNear: rockWall(10, 11, 5),
@@ -749,11 +913,12 @@ function Deck() {
 
 // -------------------------------------------------------------------- lava
 
-function LavaChannels({ theme, quality }) {
-    const lava = useMemo(() => new THREE.ShaderMaterial({ uniforms: { time: { value: 0 } },
+function LavaChannels({ theme, quality, alarm }) {
+    const lava = useMemo(() => new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, heat: { value: 0 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: LAVA, fog: false }), [])
     useTime([lava])
+    useFrame(() => { lava.uniforms.heat.value = alarmLevel(alarm) })
     const { steel, darkSteel } = materials()
     const posts = useMemo(() => {
         const items = []
@@ -1005,7 +1170,7 @@ function Industry({ theme, quality }) {
 
 // ------------------------------------------------- racks, barrels, monitors
 
-function ServerRacks() {
+function ServerRacks({ alarm }) {
     const { faceMaterial, leds } = useMemo(() => {
         const face = rackTexture()
         const glow = ledTexture()
@@ -1034,6 +1199,7 @@ function ServerRacks() {
             <mesh material={darkSteel} position={[0, 2.48, -0.06]}><boxGeometry args={[3.8, 0.16, 1.0]} /></mesh>
             <mesh material={amber} position={[1.7, 2.62, 0.3]}><cylinderGeometry args={[0.07, 0.07, 0.14, 10]} /></mesh>
             <Glow position={[1.7, 2.66, 0.3]} color="#ffa424" size={0.8} opacity={0.75} />
+            <AlarmBeacon alarm={alarm} position={[-1.7, 2.56, 0.3]} phase={side * 2} />
             <Glow position={[0, 1.2, 0.9]} color="#5fd8ff" size={3.4} opacity={0.08} />
         </group>)}
     </group>
@@ -1062,7 +1228,7 @@ function Barrels() {
     return <Instances geometry={geometry} material={material} items={items} />
 }
 
-function MonitorWall({ screen, photo, portal }) {
+function MonitorWall({ screen, photo, portal, alarm }) {
     const { panel, darkSteel, hazard, red, cyan } = materials()
     const monitors = useMemo(() => {
         const items = []
@@ -1087,6 +1253,10 @@ function MonitorWall({ screen, photo, portal }) {
         return items
     }, [screen])
     useTime(monitors.map(monitor => monitor.material))
+    useFrame(() => {
+        const level = alarmLevel(alarm)
+        for (const monitor of monitors) monitor.material.uniforms.alarm.value = level
+    })
     for (const monitor of monitors) monitor.material.uniforms.map.value = photo?.texture ?? null
     const bezels = useMemo(() => monitors.map(monitor => ({ position: monitor.position, rotation: [0, monitor.rotationY, 0], scale: [monitor.width + 0.18, monitor.height + 0.14, 0.2] })), [monitors])
     const [cx, cy, cz] = screen.position
@@ -1115,13 +1285,16 @@ function MonitorWall({ screen, photo, portal }) {
             <mesh material={panel} position={[0, height / 2, -0.35]}><boxGeometry args={[width, height, 1.0]} /></mesh>
             <mesh geometry={toe} material={hazard} position={[0, 0.09, 0.155]} />
             <mesh material={red} position={[0, height - 0.2, 0.16]}><boxGeometry args={[width - 0.3, 0.03, 0.02]} /></mesh>
+            {/* Alarm beacons on the outermost cabinets, sweeping the lava walls. */}
+            {Math.abs(x - cx) > 9 && <AlarmBeacon alarm={alarm} position={[0, height, -0.35]} phase={x} />}
         </group>)}
         {/* A header beam above it all. */}
         <mesh material={darkSteel} position={[cx, cy + 4.6, cz - 0.1]}><boxGeometry args={[14, 0.45, 0.9]} /></mesh>
     </group>
 }
 
-function Console() {
+// The console, its big red button, and beacons on the wings' back rails.
+function Console({ alarm, scope, active }) {
     const { panel, red, cyan } = materials()
     const top = useMemo(() => {
         const texture = consoleTexture()
@@ -1136,17 +1309,63 @@ function Console() {
             {/* Light along the desk's front lip and a recessed toe light. */}
             <mesh material={cyan} position={[0, 0.98, 0.66]}><boxGeometry args={[width - 0.1, 0.025, 0.02]} /></mesh>
             <mesh material={cyan} position={[0, 0.08, 0.6]}><boxGeometry args={[width - 0.3, 0.02, 0.02]} /></mesh>
+            {x !== 0 && <AlarmBeacon alarm={alarm} position={[Math.sign(x) * 1.15, 1.08, -0.55]} phase={x} />}
         </group>)}
-        {/* The big red button. */}
-        <group position={[-2.3, 1.08, -13.9]}>
-            <mesh material={panel}><cylinderGeometry args={[0.16, 0.18, 0.1, 20]} /></mesh>
-            <mesh material={red} position={[0, 0.07, 0]}><cylinderGeometry args={[0.11, 0.12, 0.08, 20]} /></mesh>
-            <Glow position={[0, 0.14, 0]} color="#ff2a1a" size={0.45} opacity={0.6} />
-        </group>
+        <BigRedButton alarm={alarm} scope={scope} active={active} red={red} panel={panel} />
+        <AlarmLighting alarm={alarm} consoleTop={top} />
     </group>
 }
 
-function CommandChair() {
+const BUTTON = [-2.3, 1.08, -13.9]
+
+function BigRedButton({ alarm, scope, active, red, panel }) {
+    const cap = useRef(null)
+    const glow = useRef(null)
+    const press = useRef({ amount: 0, last: -10 })
+    useMuseumProp({
+        id: 'lair-red-button', scope, active, radius: 0.26,
+        position: [BUTTON[0], BUTTON[1] + 0.12, BUTTON[2]],
+        label: 'Press the big red button',
+        onUse: () => {
+            const now = seconds()
+            if (now - press.current.last < 0.3) return
+            press.current = { amount: 1, last: now }
+            playMuseumSound('click', { at: BUTTON })
+            // Already sounding (or only just calmed): the button just clicks.
+            if (now - alarm.start < ALARM_REARM) return
+            alarm.start = now
+            alarm.calmed = false
+            playMuseumSound('klaxon', { volume: 0.85 })
+            fireMuseumFlash([BUTTON[0], BUTTON[1] + 0.2, BUTTON[2]], { size: 1.1 })
+        },
+    })
+    useFrame((_, delta) => {
+        if (!cap.current || !glow.current) return
+        const state = press.current
+        state.amount = Math.max(0, state.amount - delta * 5)
+        cap.current.position.y = 0.07 - 0.045 * Math.sin(state.amount * Math.PI)
+        const level = alarmLevel(alarm)
+        glow.current.material.opacity = 0.6 + level * (0.4 + 0.6 * Math.abs(Math.sin(seconds() * 9)))
+        glow.current.scale.setScalar(0.45 + level * 0.5)
+    })
+    return <group position={BUTTON}>
+        <mesh material={panel}><cylinderGeometry args={[0.16, 0.18, 0.1, 20]} /></mesh>
+        <mesh ref={cap} material={red} position={[0, 0.07, 0]}><cylinderGeometry args={[0.11, 0.12, 0.08, 20]} /></mesh>
+        <sprite ref={glow} position={[0, 0.14, 0]} scale={[0.45, 0.45, 1]} renderOrder={4}>
+            <spriteMaterial map={glowTexture()} color="#ff2a1a" transparent opacity={0.6} depthWrite={false}
+                blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
+        </sprite>
+    </group>
+}
+
+const CHAIR = [-3.4, 0, -11.9]
+const CHAIR_SPIN = 2.2
+const TURN = Math.PI * 2
+
+// The villain's chair. It turns on its column, a full turn with a little
+// overshoot as it settles; asked again mid-spin, it takes another turn from
+// wherever it has got to.
+function CommandChair({ scope, active }) {
     const leather = useMemo(() => new THREE.MeshPhysicalMaterial({ color: '#5a0f12', roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.4 }), [])
     const chrome = useMemo(() => new THREE.MeshStandardMaterial({ color: '#c8ccd0', metalness: 1, roughness: 0.2 }), [])
     const back = useMemo(() => {
@@ -1158,14 +1377,44 @@ function CommandChair() {
         shape.quadraticCurveTo(-0.78, 1.0, -0.62, 0)
         return new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.07, bevelSegments: 5 })
     }, [])
-    return <group position={[-3.4, 0, -11.9]} rotation={[0, Math.PI - 0.45, 0]}>
+    const seat = useRef(null)
+    const spin = useRef({ angle: 0, from: 0, to: 0, start: -10 })
+    useMuseumProp({
+        id: 'lair-chair', scope, active, radius: 0.6,
+        position: [CHAIR[0], 1.05, CHAIR[2]],
+        label: 'Spin the chair',
+        onUse: () => {
+            const state = spin.current
+            const now = seconds()
+            if (now - state.start < 0.35) return
+            const spinning = now - state.start < CHAIR_SPIN
+            state.from = state.angle
+            state.to = (spinning ? state.to : state.angle) + TURN
+            state.start = now
+            playMuseumSound('whoosh', { at: [CHAIR[0], 1, CHAIR[2]] })
+            playMuseumSound('creak', { at: [CHAIR[0], 0.5, CHAIR[2]], volume: 0.25 })
+        },
+    })
+    useFrame(() => {
+        const state = spin.current
+        if (!seat.current || state.angle === state.to) return
+        const p = Math.min(1, (seconds() - state.start) / CHAIR_SPIN)
+        // Ease out with a slight overshoot, as a heavy chair on a free bearing.
+        const q = p - 1
+        const eased = 1 + 2.1 * q * q * q + 1.1 * q * q
+        state.angle = p >= 1 ? state.to : state.from + (state.to - state.from) * eased
+        seat.current.rotation.y = state.angle
+    })
+    return <group position={CHAIR} rotation={[0, Math.PI - 0.45, 0]}>
         {[0, 1, 2, 3, 4].map(index => <mesh key={index} material={chrome} position={[0, 0.06, 0]} rotation={[0, index * 1.2566, 0]}>
             <boxGeometry args={[0.08, 0.06, 1.2]} />
         </mesh>)}
-        <mesh material={chrome} position={[0, 0.42, 0]}><cylinderGeometry args={[0.07, 0.1, 0.72, 16]} /></mesh>
-        <mesh material={leather} position={[0, 0.84, 0]}><boxGeometry args={[1.2, 0.22, 1.1]} /></mesh>
-        <mesh geometry={back} material={leather} position={[0, 0.9, 0.42]} rotation={[-0.12, 0, 0]} />
-        {[-1, 1].map(side => <mesh key={side} material={leather} position={[side * 0.68, 1.08, 0.02]}><boxGeometry args={[0.18, 0.16, 0.95]} /></mesh>)}
+        <group ref={seat}>
+            <mesh material={chrome} position={[0, 0.42, 0]}><cylinderGeometry args={[0.07, 0.1, 0.72, 16]} /></mesh>
+            <mesh material={leather} position={[0, 0.84, 0]}><boxGeometry args={[1.2, 0.22, 1.1]} /></mesh>
+            <mesh geometry={back} material={leather} position={[0, 0.9, 0.42]} rotation={[-0.12, 0, 0]} />
+            {[-1, 1].map(side => <mesh key={side} material={leather} position={[side * 0.68, 1.08, 0.02]}><boxGeometry args={[0.18, 0.16, 0.95]} /></mesh>)}
+        </group>
     </group>
 }
 
@@ -1296,18 +1545,24 @@ function ExitWall() {
     </group>
 }
 
-export default function LairTheme({ world, theme, photo, quality }) {
+export default function LairTheme({ world, theme, photo, quality, visible }) {
+    const alarm = useMemo(() => createAlarm(), [])
+    // Lava bubbling in both trenches, and the server racks humming.
+    useMuseumSoundEmitter('lava', [-9.9, 0, -12], { reach: 12, active: visible })
+    useMuseumSoundEmitter('lava', [9.9, 0, -12], { reach: 12, active: visible })
+    useMuseumSoundEmitter('hum', [-7.35, 1.2, -3.4], { reach: 6, active: visible })
+    useMuseumSoundEmitter('hum', [7.35, 1.2, -3.4], { reach: 6, active: visible })
     return <group>
         <Deck />
-        <Cave theme={theme} />
-        <LavaChannels theme={theme} quality={quality} />
+        <Cave theme={theme} alarm={alarm} />
+        <LavaChannels theme={theme} quality={quality} alarm={alarm} />
         <Silo quality={quality} />
         <Industry theme={theme} quality={quality} />
-        <ServerRacks />
+        <ServerRacks alarm={alarm} />
         <Barrels />
-        <MonitorWall screen={world.screen} photo={photo} portal={world.print} />
-        <Console />
-        <CommandChair />
+        <MonitorWall screen={world.screen} photo={photo} portal={world.print} alarm={alarm} />
+        <Console alarm={alarm} scope={world} active={visible} />
+        <CommandChair scope={world} active={visible} />
         <BlastDoor />
         <Foreground />
         <ExitWall />
