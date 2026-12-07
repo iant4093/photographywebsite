@@ -13,6 +13,7 @@ import MuseumPhotoRoom from '../components/museum/photoRooms/MuseumPhotoRoom'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createMuseumRugAtlas } from '../utils/museumRugs'
+import { MUSEUM_AMBIENT_UNIFORMS } from '../utils/museumAmbient'
 import { fetchAlbumForViewing, fetchAllAlbums } from '../utils/api'
 import useMuseumPreparation from '../hooks/useMuseumPreparation'
 import { albumCoverPreviewSrcSet, albumCoverUrl } from '../utils/mediaUrls'
@@ -3238,7 +3239,38 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
         requestMuseumFrames(4)
     }, [open, reportClosed, reportPassability])
     useEffect(() => () => onPassabilityChange?.(roomId, false), [onPassabilityChange, roomId])
-    useFrame((_, frameDelta) => {
+    // Walking briskly past, the curtains billow away from the visitor a
+    // little and swing back: one damped swing about their rail.
+    const sway = useRef({ angle: 0, speed: 0, still: true })
+    const gentle = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, [])
+    useFrame(({ camera }, frameDelta) => {
+        const delta = Math.min(frameDelta, 0.05)
+        const swing = sway.current
+        const gateX = side * (MUSEUM_DIMENSIONS.hallHalfWidth + MUSEUM_PORTAL_CURTAIN.depth)
+        const dx = camera.position.x - gateX
+        const dz = camera.position.z - centerZ
+        const near = Math.hypot(dx, dz)
+        if (near < 7 || !swing.still) {
+            // The gate faces the hall along +local z, which is -side in world x.
+            const facing = -side * dx
+            const hurry = MUSEUM_AMBIENT_UNIFORMS.museumVisitor.value.w
+            // The curtains hang a few metres in from the hall: reach along the
+            // hall and across from the doorway separately.
+            const along = Math.max(0, 1 - Math.abs(dz) / 2.6)
+            const across = THREE.MathUtils.clamp(1 - (Math.abs(facing) - 3) / 4, 0, 1)
+            const push = gentle ? 0 : hurry * along * across * Math.sign(facing || 1)
+            swing.speed += (push * 1.6 - swing.angle * 14 - swing.speed * 2.2) * delta
+            swing.angle = THREE.MathUtils.clamp(swing.angle + swing.speed * delta, -0.09, 0.09)
+            swing.still = Math.abs(swing.angle) < 0.0005 && Math.abs(swing.speed) < 0.001 && push === 0
+            if (swing.still) swing.angle = swing.speed = 0
+            for (const [panel, direction] of [[leftPanel.current, -1], [rightPanel.current, 1]]) {
+                if (!panel) continue
+                // Hung from the rail: turn about the top edge, not the middle.
+                const angle = swing.angle * (1 + direction * 0.18)
+                panel.rotation.x = angle
+                panel.position.z = -2.08 * Math.sin(angle)
+            }
+        }
         const target = open ? 1 : 0
         if (progress.current === target) {
             reportPassability(open && progress.current >= MUSEUM_PORTAL_CURTAIN.passableProgress)
