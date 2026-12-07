@@ -129,7 +129,7 @@ import {
 import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
-import MuseumGalleryProps, { MuseumFlashBursts, MuseumSnapshot } from '../components/museum/MuseumGalleryProps'
+import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
 import { focusedMuseumProp } from '../utils/museumProps'
 import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '../utils/museumBenches'
@@ -5908,7 +5908,6 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             <MuseumSoundscape kind={!exploring ? null : wing ? (isMuseumPhotoRoom(wing) ? wing.theme : 'wing') : 'gallery'}
                 level={preferences.roomSoundVolume} />
             <MuseumFlashBursts active={!isMuseumPhotoRoom(wing)} />
-            <MuseumSnapshot />
             <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onCross={onCross}
                 onReveal={localMultiplayer ? announceVisitorArrival : undefined} onArrive={onArrive} />
         </>
@@ -6008,24 +6007,12 @@ export default function ImmersiveGalleryDesktop() {
     const [activeRoomId, setActiveRoomId] = useState(null)
     const [activeRoomIds, setActiveRoomIds] = useState(null)
     const [focused, setFocused] = useState(null)
-    // The desk camera: a white flash on the shutter, then the shot as a print.
+    // The desk camera's flash, in the face of whoever pressed it.
     const [cameraFlash, setCameraFlash] = useState(0)
-    const [snapshot, setSnapshot] = useState(null)
     useEffect(() => {
-        let hide = 0
         const flash = () => setCameraFlash(count => count + 1)
-        const taken = event => {
-            setSnapshot({ id: Date.now(), url: event.detail.url })
-            window.clearTimeout(hide)
-            hide = window.setTimeout(() => setSnapshot(null), 9000)
-        }
-        window.addEventListener('museum-snapshot', flash)
-        window.addEventListener('museum-snapshot-taken', taken)
-        return () => {
-            window.clearTimeout(hide)
-            window.removeEventListener('museum-snapshot', flash)
-            window.removeEventListener('museum-snapshot-taken', taken)
-        }
+        window.addEventListener('museum-camera-flash', flash)
+        return () => window.removeEventListener('museum-camera-flash', flash)
     }, [])
     const [approachPainting, setApproachPainting] = useState(null)
     const [wheelchairStatus, setWheelchairStatus] = useState({ riding: false, nearby: false })
@@ -6581,15 +6568,6 @@ export default function ImmersiveGalleryDesktop() {
             {localMultiplayer && locked && emoteStatus && <div className="museum-emote-status" role="status">{emoteStatus}</div>}
             {sceneReady && !portalBusy && <div className="museum-crosshair" aria-hidden="true" />}
             {cameraFlash > 0 && <div key={cameraFlash} className={`museum-camera-flash${motionSuppressed ? ' museum-camera-flash--soft' : ''}`} aria-hidden="true" />}
-            {snapshot && (
-                <figure key={snapshot.id} className="museum-snapshot">
-                    <img src={snapshot.url} alt="Snapshot of your view of the gallery" />
-                    <figcaption>
-                        <span>Snapshot</span>
-                        <a href={snapshot.url} download={`gallery-snapshot-${snapshot.id}.jpg`}>Save</a>
-                    </figcaption>
-                </figure>
-            )}
             {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby || wheelchairStatus.bench) && (
                 <div className="museum-wheelchair-hud" role="status">
                     {wheelchairStatus.riding && <strong>{touchMode ? 'Turbo wheelchair · Joystick to drive and steer' : 'Turbo wheelchair · W/S to drive · A/D to steer · Shift to boost'}</strong>}

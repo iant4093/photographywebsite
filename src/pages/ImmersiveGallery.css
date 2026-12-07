@@ -1282,7 +1282,7 @@
   }
 }
 
-/* The desk camera's shutter: a quick white flash, then the shot as a print. */
+/* The desk camera's flash going off in the visitor's face. */
 .museum-camera-flash {
   position: fixed;
   inset: 0;
@@ -1306,63 +1306,4 @@
   0% { opacity: 0; }
   20% { opacity: 0.2; }
   100% { opacity: 0; }
-}
-
-.museum-snapshot {
-  position: fixed;
-  z-index: 12;
-  right: 1.5rem;
-  bottom: 5.4rem;
-  width: min(17rem, 42vw);
-  margin: 0;
-  padding: 0.55rem 0.55rem 0.2rem;
-  background: #f4efe4;
-  box-shadow: 0 1.2rem 2.4rem rgba(0, 0, 0, 0.45);
-  transform: rotate(-2.5deg);
-  animation: museum-snapshot-in 520ms cubic-bezier(0.2, 0.8, 0.2, 1.1) both, museum-snapshot-out 600ms ease-in 8.4s forwards;
-}
-
-.museum-snapshot img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  object-fit: cover;
-  animation: museum-snapshot-develop 2.4s ease-out both;
-}
-
-.museum-snapshot figcaption {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 0.4rem 0.15rem 0.3rem;
-  color: #3a3128;
-  font-size: 0.78rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.museum-snapshot a {
-  color: #6b4b2a;
-  pointer-events: auto;
-}
-
-@keyframes museum-snapshot-in {
-  from { opacity: 0; transform: translateY(1.5rem) rotate(4deg) scale(0.9); }
-  to { opacity: 1; transform: translateY(0) rotate(-2.5deg) scale(1); }
-}
-
-@keyframes museum-snapshot-out {
-  to { opacity: 0; transform: translateY(1rem) rotate(-2.5deg); }
-}
-
-@keyframes museum-snapshot-develop {
-  from { filter: brightness(1.9) contrast(0.4) sepia(0.6); }
-  to { filter: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .museum-snapshot,
-  .museum-snapshot img {
-    animation: none;
-  }
 }

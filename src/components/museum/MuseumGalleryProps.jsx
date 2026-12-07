@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { useFrame, useThree } from '@react-three/fiber'
+import { useFrame } from '@react-three/fiber'
 import { useMuseumProp } from './useMuseumProp'
 import { playMuseumSound } from './museumSound'
-import { BURST_SECONDS, fireMuseumFlash, museumFlashBursts, requestMuseumSnapshot } from './museumEffects'
+import { BURST_SECONDS, fireMuseumFlash, museumFlashBursts, flashMuseumScreen } from './museumEffects'
 
 // Small things to do in the gallery and album wings: ring the reception
-// bell, take a snapshot with the desk camera, fire an exhibit's flashbulb.
+// bell, set off the desk camera's flash, fire an exhibit's flashbulb.
 
 // ------------------------------------------------------------ flash bursts
 
@@ -66,39 +66,6 @@ export function MuseumFlashBursts({ active = true }) {
     ))
 }
 
-// ------------------------------------------------------------ snapshots
-
-export function MuseumSnapshot() {
-    const pending = useRef(false)
-    const { gl, scene, camera } = useThree()
-    useEffect(() => {
-        const request = () => { pending.current = true }
-        window.addEventListener('museum-snapshot', request)
-        return () => window.removeEventListener('museum-snapshot', request)
-    }, [])
-    useFrame(() => {
-        if (!pending.current) return
-        pending.current = false
-        try {
-            // Read straight after drawing, in the same task, so the frame is
-            // still there without keeping the drawing buffer.
-            gl.render(scene, camera)
-            const source = gl.domElement
-            const width = Math.min(960, source.width)
-            const height = Math.round(width * source.height / source.width)
-            const canvas = document.createElement('canvas')
-            canvas.width = width
-            canvas.height = height
-            canvas.getContext('2d').drawImage(source, 0, 0, width, height)
-            const url = canvas.toDataURL('image/jpeg', 0.88)
-            window.dispatchEvent(new CustomEvent('museum-snapshot-taken', { detail: { url } }))
-        } catch {
-            // A lost context or a tainted canvas: no snapshot this time.
-        }
-    })
-    return null
-}
-
 // ------------------------------------------------------------ props
 
 function useCooldown(seconds) {
@@ -123,7 +90,7 @@ function DeskBell({ scope, desk, active }) {
         position: [position[0], top + 0.07, position[2]],
         label: 'Ring the bell',
         onUse: () => {
-            if (!ready()) return
+            if (!ready()) return false
             press.current = 1
             playMuseumSound('desk-bell', { at: position })
         },
@@ -163,11 +130,14 @@ function DeskCamera({ scope, desk, active }) {
     const ready = useCooldown(1.2)
     useMuseumProp({
         id: 'reception-camera', scope, active, radius: 0.3, position,
-        label: 'Take a snapshot',
-        onUse: () => {
-            if (!ready()) return
-            playMuseumSound('shutter')
-            requestMuseumSnapshot()
+        label: 'Take a photo',
+        onUse: ({ remote } = {}) => {
+            if (!ready()) return false
+            playMuseumSound('shutter', { at: position })
+            playMuseumSound('flash', { at: position, volume: 0.5 })
+            fireMuseumFlash(position, { delay: 0.05, size: 2.6 })
+            // Whoever pressed it is looking straight into the flash.
+            if (!remote) flashMuseumScreen()
         },
     })
     return null
@@ -187,7 +157,7 @@ function ExhibitProp({ display, scope, active }) {
         id: display.id, scope, active, radius: action.radius, position,
         label: action.label,
         onUse: () => {
-            if (!ready()) return
+            if (!ready()) return false
             playMuseumSound(action.sound, { at: position })
             fireMuseumFlash(position, { delay: action.delay, size: action.size })
         },

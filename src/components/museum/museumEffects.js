@@ -10,8 +10,8 @@ export function fireMuseumFlash(position, { delay = 0, size = 2.4, color = '#fff
     while (museumFlashBursts.length > 4) museumFlashBursts.shift()
 }
 
-// Asks for a snapshot of the visitor's view: <MuseumSnapshot /> renders the
-// next frame into an image and announces it with `museum-snapshot-taken`.
-export function requestMuseumSnapshot() {
-    window.dispatchEvent(new CustomEvent('museum-snapshot'))
+// A camera flash going off in the visitor's own face: the page whites out
+// the screen for a moment (see .museum-camera-flash).
+export function flashMuseumScreen() {
+    window.dispatchEvent(new CustomEvent('museum-camera-flash'))
 }
