@@ -371,6 +371,65 @@ const RECIPES = {
         }
         return 1.6
     },
+    purr: (out, bus, t) => {
+        // Three breaths of purring: low rumble chopped at about 26 Hz.
+        const { context } = out
+        for (let breath = 0; breath < 3; breath += 1) {
+            const start = t + breath * 1.05
+            const source = context.createBufferSource()
+            source.buffer = bus.noise.brown
+            source.loop = true
+            const biquad = context.createBiquadFilter()
+            biquad.type = 'bandpass'
+            biquad.frequency.value = breath % 2 ? 150 : 125
+            biquad.Q.value = 1.2
+            const chop = context.createGain()
+            chop.gain.value = 0.5
+            const flutter = context.createOscillator()
+            flutter.frequency.value = breath % 2 ? 24 : 27
+            const depth = context.createGain()
+            depth.gain.value = 0.5
+            flutter.connect(depth)
+            depth.connect(chop.gain)
+            const gain = context.createGain()
+            envelope(gain.gain, start, { attack: 0.3, peak: 0.55, hold: 0.35, decay: 0.35 })
+            source.connect(biquad); biquad.connect(chop); chop.connect(gain); gain.connect(out.input)
+            out.nodes.push(source, biquad, chop, flutter, depth, gain)
+            source.start(start, Math.random() * 2)
+            flutter.start(start)
+            source.stop(start + 1.05)
+            flutter.stop(start + 1.05)
+        }
+        return 3.3
+    },
+    meow: (out, bus, t) => {
+        // A voiced glide through two vowel formants ("mee-ow").
+        const { context } = out
+        const voice = context.createOscillator()
+        voice.type = 'sawtooth'
+        voice.frequency.setValueAtTime(560, t)
+        voice.frequency.linearRampToValueAtTime(760, t + 0.18)
+        voice.frequency.linearRampToValueAtTime(470, t + 0.62)
+        const gain = context.createGain()
+        envelope(gain.gain, t, { attack: 0.06, peak: 0.09, hold: 0.34, decay: 0.24 })
+        for (const [from, middle, to, q, level] of [[620, 950, 700, 6, 1], [2300, 1700, 1100, 9, 0.6]]) {
+            const formant = context.createBiquadFilter()
+            formant.type = 'bandpass'
+            formant.Q.value = q
+            formant.frequency.setValueAtTime(from, t)
+            formant.frequency.linearRampToValueAtTime(middle, t + 0.25)
+            formant.frequency.linearRampToValueAtTime(to, t + 0.62)
+            const mix = context.createGain()
+            mix.gain.value = level
+            voice.connect(formant); formant.connect(mix); mix.connect(gain)
+            out.nodes.push(formant, mix)
+        }
+        gain.connect(out.input)
+        out.nodes.push(voice, gain)
+        voice.start(t)
+        voice.stop(t + 0.75)
+        return 1
+    },
     'music-box': (out, bus, t) => {
         // An original little tune, plucked like a comb.
         const notes = [0, 4, 7, 12, 11, 7, 9, 7, 4, 5, 4, 2, 0, 7, 4, 0]

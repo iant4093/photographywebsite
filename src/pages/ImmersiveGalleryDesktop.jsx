@@ -130,6 +130,7 @@ import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts, MuseumSnapshot } from '../components/museum/MuseumGalleryProps'
+import MuseumCat from '../components/museum/MuseumCat'
 import { focusedMuseumProp } from '../utils/museumProps'
 import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '../utils/museumBenches'
 import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from '../utils/museumThirdPerson'
@@ -5791,6 +5792,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 />
                 <MuseumAtmosphere layout={layout} roomId={controlsEnabled.activeRoomId} motionSuppressed={motionSuppressed || touchMode} />
                 <MuseumGalleryProps layout={layout} active={!wing} />
+                <MuseumCat layout={layout} active={!wing} />
                 <MuseumWheelchairs chairs={chairs} ride={ride} world={layout}
                     visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
             </group>
