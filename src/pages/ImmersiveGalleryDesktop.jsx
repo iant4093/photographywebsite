@@ -131,6 +131,8 @@ import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/mus
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
+import MuseumGalleryHappenings from '../components/museum/MuseumGalleryHappenings'
+import { useMuseumDaylightRig, useMuseumLampLight } from '../components/museum/useMuseumGalleryLights'
 import { focusedMuseumProp } from '../utils/museumProps'
 import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '../utils/museumBenches'
 import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from '../utils/museumThirdPerson'
@@ -2540,9 +2542,9 @@ function InstancedPictureLights({ paintings }) {
     )
 }
 
-function FixtureSpotLight({ pose, color, intensity, distance, angle, penumbra }) {
+function FixtureSpotLight({ pose, color, intensity, distance, angle, penumbra, roomId }) {
     const { scene } = useThree()
-    const light = useRef(null)
+    const light = useMuseumLampLight(intensity, roomId)
     const target = useMemo(() => new THREE.Object3D(), [])
 
     useLayoutEffect(() => {
@@ -2556,7 +2558,7 @@ function FixtureSpotLight({ pose, color, intensity, distance, angle, penumbra })
         }
         requestMuseumFrames(3)
         return () => scene.remove(target)
-    }, [pose, scene, target])
+    }, [light, pose, scene, target])
 
     return (
         <spotLight
@@ -2592,6 +2594,7 @@ function RoomCeilingPracticalLights({ fixtureXs, fixtureCeilingY, room, qualityL
         <FixtureSpotLight
             key={`ceiling-practical-${slot}`}
             pose={pose}
+            roomId={room.id}
             color="#f1cba2"
             intensity={slotEnabled ? (qualityLighting ? 48 : 34) : 0}
             distance={7.2}
@@ -5600,14 +5603,21 @@ function MuseumSpotlightSlots({ count }) {
 
 function MuseumBaseLights({ touchMode, wing = false }) {
     const sky = useMemo(() => combinedSky(touchMode, wing), [touchMode, wing])
+    // Time of day: brighter and cooler by day, lamplit at night.
+    const base = useMemo(() => ({
+        ambient: touchMode ? 0.20 : 0.18, ambientColor: '#efd4ac', sky: sky[0], ground: sky[1], hemisphere: sky[2],
+        directional: touchMode ? 0.32 : 0.30, directionalColor: '#ead8bd',
+    }), [sky, touchMode])
+    const { ambient, hemisphere, directional } = useMuseumDaylightRig(base)
     return (
         <>
-            <ambientLight intensity={touchMode ? 0.20 : 0.18} color="#efd4ac" />
+            <ambientLight ref={ambient} intensity={touchMode ? 0.20 : 0.18} color="#efd4ac" />
             {/* The former cool back-fill directional is folded into a slightly
                 cooler, stronger sky term: one fewer punctual light for every
                 lit fragment, which matters most on phone GPUs. */}
-            <hemisphereLight args={sky} />
+            <hemisphereLight ref={hemisphere} args={sky} />
             <directionalLight
+                ref={directional}
                 position={[-6, 10, 12]}
                 intensity={touchMode ? 0.32 : 0.30}
                 color="#ead8bd"
@@ -5791,6 +5801,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     onGatePassabilityChange={handleGatePassabilityChange}
                 />
                 <MuseumAtmosphere layout={layout} roomId={controlsEnabled.activeRoomId} motionSuppressed={motionSuppressed || touchMode} />
+                <MuseumGalleryHappenings layout={layout} motionSuppressed={motionSuppressed}
+                    place={!wing ? 'gallery' : isMuseumPhotoRoom(wing) ? 'away' : 'wing'} />
                 <MuseumGalleryProps layout={layout} active={!wing} />
                 <MuseumCat layout={layout} active={!wing} />
                 <MuseumWheelchairs chairs={chairs} ride={ride} world={layout}
