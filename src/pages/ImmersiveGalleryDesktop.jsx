@@ -6616,6 +6616,7 @@ export default function ImmersiveGalleryDesktop() {
                     <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> {wheelchairStatus.riding ? 'Drive / steer' : 'Move'}</span>
                     <span><kbd>{playMode === 'drag' ? 'Drag' : 'Mouse'}</kbd> Look</span>
                     <span><kbd>Shift</kbd> {wheelchairStatus.riding ? 'Turbo boost' : 'Walk faster'}</span>
+                    <span><kbd>E</kbd> Use</span>
                     <span><kbd>F</kbd> Ride / sit / get up</span>
                     {!wheelchairStatus.riding && <span><kbd>Space</kbd> Jump</span>}
                     {!wheelchairStatus.riding && <span><kbd>C</kbd> Crouch</span>}
