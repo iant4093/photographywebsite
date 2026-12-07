@@ -7,6 +7,7 @@ import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../.
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
 import { InstancedPlants, InstancedRoomBenches, MuseumDisplayBatch } from './MuseumDressing'
+import { MuseumExhibitProps } from './MuseumGalleryProps'
 import MuseumChandeliers from './MuseumChandeliers'
 import { MuseumDecalSet } from './MuseumDecals'
 import { museumAlbumWingDecals } from '../../utils/museumDecals'
@@ -294,6 +295,7 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
         } else if (!retain && focus !== null) setFocus(null)
     })
     const rooms = useMemo(() => wing.bays.slice(first, last + 1), [wing, first, last])
+    const exhibits = useMemo(() => wing.bays.flatMap(room => room.displays ?? []), [wing])
     const plants = useMemo(() => rooms.flatMap(room => room.plants), [rooms])
     const builtRooms = useMemo(() => rooms.filter((_, i) => first + i < built), [rooms, first, built])
     const fixtures = useMemo(() => rooms.map(room => [0, (room.front + room.back) / 2]), [rooms])
@@ -309,5 +311,6 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
             hang={Math.abs(first + i - activeBay) <= 2} {...props} />)}
         {wing.portals.map((portal, i) => (i === 0 ? first === 0 : last === wing.bays.length - 1)
             && <FramedPrint key={portal.id} {...portal} image={hallView} portal={portal} arrivalPrint={i === 0} {...props} />)}
+        <MuseumExhibitProps displays={exhibits} scope={wing} active={visible} />
     </group>
 }

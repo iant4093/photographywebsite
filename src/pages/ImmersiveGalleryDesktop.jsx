@@ -128,6 +128,9 @@ import {
 
 import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
+import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
+import MuseumGalleryProps, { MuseumFlashBursts, MuseumSnapshot } from '../components/museum/MuseumGalleryProps'
+import { focusedMuseumProp } from '../utils/museumProps'
 import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '../utils/museumBenches'
 import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from '../utils/museumThirdPerson'
 import { isMuseumVisitorPositionWalkable, isMuseumWheelchairPositionWalkable, moveMuseumVisitor, museumEmoteFits, museumMovementWorld, museumVisitorSeparation, museumVisitorSpace, rollMuseumWheelchair, MUSEUM_VISITOR_RADIUS } from '../utils/museumVisitorMotion'
@@ -4094,6 +4097,7 @@ function focusedPainting(layout, wing, camera, direction, reach = 2.9) {
 
 // What pressing E (or tapping) on the focused painting, print or portal does.
 function museumPortalPrompt(focused, wing) {
+    if (focused.kind === 'prop') return focused.label
     if (focused.isPhotoExit) return <>Back to <strong>{wing?.album?.title ?? 'the album'}</strong></>
     if (focused.isExit) return 'Return to gallery'
     if (focused.isPrint) return <>Step into <strong>this photo</strong></>
@@ -4544,6 +4548,8 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
                 if (painting) {
                     touchInput.current.emote = null
                     onOpenAlbum(painting)
+                } else {
+                    focusedMuseumProp(wing || layout, camera.position, focusDirection)?.use()
                 }
             }
         }
@@ -5004,20 +5010,22 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
                 wheelchairStatus.current = statusKey
                 onWheelchairStatus({ riding, nearby: Boolean(nearbyChair), bench })
             }
-            const nextFocused = focusedPainting(layout, wing, camera, focusDirection)
-            if (nextFocused?.id !== lastFocused.current?.id) {
+            const focusedPrint = focusedPainting(layout, wing, camera, focusDirection)
+            // Paintings and portals first; otherwise a bell, a camera, a fire.
+            const nextFocused = focusedPrint ?? focusedMuseumProp(world, camera.position, focusDirection)
+            if (nextFocused?.id !== lastFocused.current?.id || nextFocused?.label !== lastFocused.current?.label) {
                 lastFocused.current = nextFocused
                 onFocusedPainting(nextFocused)
             }
             const approach = approachProbe.current
-            if (!wing && (nextFocused || state.clock.elapsedTime - approach.time >= 0.25)) {
+            if (!wing && (focusedPrint || state.clock.elapsedTime - approach.time >= 0.25)) {
                 approach.time = state.clock.elapsedTime
                 // Start fetching while the player approaches a print inside
                 // its room. The interaction prompt retains its shorter reach.
-                const inside = !nextFocused && layout.rooms.some(room =>
+                const inside = !focusedPrint && layout.rooms.some(room =>
                     Math.abs(room.centerX - camera.position.x) < room.depth / 2
                     && Math.abs(room.centerZ - camera.position.z) < room.width / 2)
-                const candidate = nextFocused || (inside ? focusedPainting(layout, null, camera, focusDirection, 6) : null)
+                const candidate = focusedPrint || (inside ? focusedPainting(layout, null, camera, focusDirection, 6) : null)
                 if (candidate !== approach.painting) {
                     approach.painting = candidate
                     onApproachPainting(candidate)
@@ -5782,6 +5790,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     onGatePassabilityChange={handleGatePassabilityChange}
                 />
                 <MuseumAtmosphere layout={layout} roomId={controlsEnabled.activeRoomId} motionSuppressed={motionSuppressed || touchMode} />
+                <MuseumGalleryProps layout={layout} active={!wing} />
                 <MuseumWheelchairs chairs={chairs} ride={ride} world={layout}
                     visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
             </group>
@@ -5894,6 +5903,10 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 />
             </Suspense>}
             <MuseumViewRenderer view={thirdPerson} travelling={Boolean(trip) || portalBusy} />
+            <MuseumSoundscape kind={!exploring ? null : wing ? (isMuseumPhotoRoom(wing) ? wing.theme : 'wing') : 'gallery'}
+                level={preferences.roomSoundVolume} />
+            <MuseumFlashBursts />
+            <MuseumSnapshot />
             <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onCross={onCross}
                 onReveal={localMultiplayer ? announceVisitorArrival : undefined} onArrive={onArrive} />
         </>
@@ -5993,6 +6006,25 @@ export default function ImmersiveGalleryDesktop() {
     const [activeRoomId, setActiveRoomId] = useState(null)
     const [activeRoomIds, setActiveRoomIds] = useState(null)
     const [focused, setFocused] = useState(null)
+    // The desk camera: a white flash on the shutter, then the shot as a print.
+    const [cameraFlash, setCameraFlash] = useState(0)
+    const [snapshot, setSnapshot] = useState(null)
+    useEffect(() => {
+        let hide = 0
+        const flash = () => setCameraFlash(count => count + 1)
+        const taken = event => {
+            setSnapshot({ id: Date.now(), url: event.detail.url })
+            window.clearTimeout(hide)
+            hide = window.setTimeout(() => setSnapshot(null), 9000)
+        }
+        window.addEventListener('museum-snapshot', flash)
+        window.addEventListener('museum-snapshot-taken', taken)
+        return () => {
+            window.clearTimeout(hide)
+            window.removeEventListener('museum-snapshot', flash)
+            window.removeEventListener('museum-snapshot-taken', taken)
+        }
+    }, [])
     const [approachPainting, setApproachPainting] = useState(null)
     const [wheelchairStatus, setWheelchairStatus] = useState({ riding: false, nearby: false })
     const [sceneReady, setSceneReady] = useState(false)
@@ -6546,6 +6578,16 @@ export default function ImmersiveGalleryDesktop() {
             )}
             {localMultiplayer && locked && emoteStatus && <div className="museum-emote-status" role="status">{emoteStatus}</div>}
             {sceneReady && !portalBusy && <div className="museum-crosshair" aria-hidden="true" />}
+            {cameraFlash > 0 && <div key={cameraFlash} className={`museum-camera-flash${motionSuppressed ? ' museum-camera-flash--soft' : ''}`} aria-hidden="true" />}
+            {snapshot && (
+                <figure key={snapshot.id} className="museum-snapshot">
+                    <img src={snapshot.url} alt="Snapshot of your view of the gallery" />
+                    <figcaption>
+                        <span>Snapshot</span>
+                        <a href={snapshot.url} download={`gallery-snapshot-${snapshot.id}.jpg`}>Save</a>
+                    </figcaption>
+                </figure>
+            )}
             {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby || wheelchairStatus.bench) && (
                 <div className="museum-wheelchair-hud" role="status">
                     {wheelchairStatus.riding && <strong>{touchMode ? 'Turbo wheelchair · Joystick to drive and steer' : 'Turbo wheelchair · W/S to drive · A/D to steer · Shift to boost'}</strong>}
@@ -6557,7 +6599,8 @@ export default function ImmersiveGalleryDesktop() {
                 </div>
             )}
             {sceneReady && focused && locked && !portalBusy && (touchMode ? (
-                <button className="museum-interaction museum-interaction--touch" type="button" onClick={() => openAlbum(focused)}>
+                <button className="museum-interaction museum-interaction--touch" type="button"
+                    onClick={() => (focused.kind === 'prop' ? focused.use() : openAlbum(focused))}>
                     {museumPortalPrompt(focused, wing)}
                 </button>
             ) : (
@@ -6632,6 +6675,10 @@ export default function ImmersiveGalleryDesktop() {
                             <label>
                                 <span>Footsteps <output>{Math.round(preferences.footstepVolume * 100)}%</output></span>
                                 <input type="range" min="0" max="1" step="0.05" value={preferences.footstepVolume} onChange={event => updatePreference('footstepVolume', event.target.value)} />
+                            </label>
+                            <label>
+                                <span>Room sound <output>{Math.round(preferences.roomSoundVolume * 100)}%</output></span>
+                                <input type="range" min="0" max="1" step="0.05" value={preferences.roomSoundVolume} onChange={event => updatePreference('roomSoundVolume', event.target.value)} />
                             </label>
                         </div>
                     </details>

@@ -49,11 +49,13 @@ describe('museum experience preferences', () => {
             bobStrength: -2,
             fov: 20,
             footstepVolume: 4,
+            roomSoundVolume: -1,
         })).toEqual({
             sensitivity: 1.8,
             bobStrength: 0,
             fov: 56,
             footstepVolume: 1,
+            roomSoundVolume: 0,
         })
     })
 

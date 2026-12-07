@@ -16,6 +16,7 @@ export const DEFAULT_MUSEUM_PREFERENCES = Object.freeze({
     bobStrength: 0.24,
     fov: 66,
     footstepVolume: 0.7,
+    roomSoundVolume: 0.6,
 })
 
 export function normalizeMuseumPreferences(value = {}) {
@@ -27,6 +28,7 @@ export function normalizeMuseumPreferences(value = {}) {
         bobStrength: Math.min(1, Math.max(0, numberOr(value.bobStrength, DEFAULT_MUSEUM_PREFERENCES.bobStrength))),
         fov: Math.min(82, Math.max(56, numberOr(value.fov, DEFAULT_MUSEUM_PREFERENCES.fov))),
         footstepVolume: Math.min(1, Math.max(0, numberOr(value.footstepVolume, DEFAULT_MUSEUM_PREFERENCES.footstepVolume))),
+        roomSoundVolume: Math.min(1, Math.max(0, numberOr(value.roomSoundVolume, DEFAULT_MUSEUM_PREFERENCES.roomSoundVolume))),
     }
 }
 
