@@ -787,6 +787,8 @@ work add about 0.54 MB uncompressed and 30 KB gzipped (the build measured
 and exhibit detail add about 389 KB uncompressed and 130 KB gzipped (the build
 measured 13.56 MB and 9.63 MB). Each room is its own chunk of 28 to 45 KB that
 loads only when a visitor steps into it, and the entry bundle is unchanged.
+Their interactions, the gallery cat and the generated room sound add about
+120 KB more (13.68 MB and 9.67 MB), again only inside the 3D gallery.
 
 The 3D gallery's avatar models (`assets/museum/avatars/`, about 12.9 MB) are
 budgeted separately under `frontend.separateAssets` and excluded from those
