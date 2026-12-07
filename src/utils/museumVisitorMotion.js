@@ -136,7 +136,13 @@ export function moveMuseumVisitor(world, position, delta, radius = MUSEUM_VISITO
     if (!best) return next
     const slide = Math.min(length * slip, best.offset)
     const slid = move(position, { x: best.sideX * slide, z: best.sideZ * slide })
-    return Math.hypot(slid.x - position.x, slid.z - position.z) > 1e-6 ? slid : next
+    if (Math.hypot(slid.x - position.x, slid.z - position.z) <= 1e-6) return next
+    // Keep pushing ahead from there in the same frame. Otherwise the next
+    // frame's plain step can undo part of the slide (a face turned slightly
+    // off square), and the two alternate into a visible shudder. Together
+    // they are no faster than the push itself.
+    const ahead = Math.sqrt(Math.max(0, length * length - slide * slide)) / length
+    return move(slid, { x: delta.x * ahead, z: delta.z * ahead })
 }
 
 // Each page renders the other a few hundred ms late, so two players who walk

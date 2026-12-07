@@ -52,6 +52,32 @@ describe('museum visitor movement and rendering', () => {
         expect(isMuseumVisitorPositionWalkable(wing, back.x, back.z)).toBe(true)
     })
 
+    it('slides round a turned planter at walking speed without shuddering back and forth', () => {
+        const layout = buildMuseumLayout([6, 6, 26, 70].map((count, index) => ({ id: `room-${index}`, name: `Room ${index}`,
+            albums: Array.from({ length: count }, (_, album) => ({ albumId: `${index}-${album}` })) })))
+        const plant = layout.obstacles.find(obstacle => obstacle.id === 'hall-plant-0')
+        expect(Math.abs(plant.rotationY)).toBeGreaterThan(0.1)
+        const [forwardX, forwardZ] = [Math.sin(-0.4), Math.cos(-0.4)]
+        const reach = plant.size[0] / 2 + 1.6
+        let position = { x: plant.position[0] - forwardX * reach, z: plant.position[2] - forwardZ * reach }
+        const path = [position]
+        const step = { x: forwardX * 4 / 60, z: forwardZ * 4 / 60 }
+        for (let frame = 0; frame < 120; frame += 1) {
+            const next = moveMuseumVisitor(layout, position, step)
+            expect(Math.hypot(next.x - position.x, next.z - position.z)).toBeLessThanOrEqual(4 / 60 + 1e-9)
+            path.push(position = next)
+        }
+        // Past the planter, not held against it.
+        expect(Math.hypot(position.x - path[0].x, position.z - path[0].z)).toBeGreaterThan(reach + 1)
+        let reversals = 0
+        for (let index = 2; index < path.length; index += 1) {
+            const a = [path[index - 1].x - path[index - 2].x, path[index - 1].z - path[index - 2].z]
+            const b = [path[index].x - path[index - 1].x, path[index].z - path[index - 1].z]
+            if (Math.hypot(...a) > 1e-4 && Math.hypot(...b) > 1e-4 && a[0] * b[0] + a[1] * b[1] < 0) reversals += 1
+        }
+        expect(reversals).toBe(0)
+    })
+
     it('funnels a wheelchair through an arch it meets off-centre, but never along a flat wall or a closed curtain', () => {
         const long = buildMuseumAlbumWing({ albumId: 'long' }, Array.from({ length: 14 }, (_, index) => ({ id: `p${index}`, width: 1500, height: 1000 })))
         const arch = long.bays[1].back
