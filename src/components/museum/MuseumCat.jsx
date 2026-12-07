@@ -240,7 +240,7 @@ export default function MuseumCat({ layout, active, visitor }) {
     if (!active) return null
     return (
         <>
-            <group ref={root} scale={1.15}>
+            <group ref={root} name="museum-cat" scale={1.15}>
                 <mesh ref={shadow} rotation-x={-Math.PI / 2} position={[0, 0.004, 0.02]} renderOrder={1}>
                     <planeGeometry args={[1, 1]} />
                     <meshBasicMaterial map={kit.shadow} transparent depthWrite={false} opacity={0.5} />

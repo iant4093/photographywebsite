@@ -46,8 +46,9 @@ function nonPhysical(mesh) {
 }
 
 // Every opaque, visible triangle in world space, bucketed on a 0.5 m XZ grid.
-// Skinned meshes (visitors) and anything under `skip` names are left out.
-export function indexScene(root, { skip = /^(visitor-model|contact-shadows)$/, maxY = 4.6 } = {}) {
+// Skinned meshes (visitors), the gallery cat (it walks out of the way) and
+// anything under `skip` names are left out.
+export function indexScene(root, { skip = /^(visitor-model|contact-shadows|museum-cat)$/, maxY = 4.6 } = {}) {
     root.updateMatrixWorld(true)
     const tris = []
     const owners = []
