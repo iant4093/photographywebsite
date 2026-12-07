@@ -169,7 +169,7 @@ export function ShrineBell({ screen, scope, active }) {
         position: [pivot[0], 1.75, pivot[2]],
         label: 'Ring the shrine bell',
         onUse: () => {
-            if (!ready()) return
+            if (!ready()) return false
             const state = motion.current
             // A tug on the rope: the bell swings out toward the visitor.
             state.velocity += 1.9
@@ -288,7 +288,7 @@ export function Birdhouse({ bench, scope, active }) {
         id: 'forest-birdhouse', scope, active, radius: 0.32, position: house,
         label: 'Knock on the birdhouse',
         onUse: () => {
-            if (!ready()) return
+            if (!ready()) return false
             const now = get().clock.elapsedTime
             const state = timeline.current
             state.knock = now
@@ -357,7 +357,8 @@ const SKIP_SPOTS = [-1.5, -4.5, -7.5, -10.5, -13.5, -16.5, -19.5, -22.5, -25.5, 
 const HOPS = [1.35, 1.05, 0.8, 0.6, 0.45, 0.32]
 
 function SkipSpot({ z, scope, active, onUse }) {
-    useMuseumProp({ id: `forest-skip-${z}`, scope, active, radius: 1.25, position: [STREAM_X + 0.2, 0.45, z], label: 'Skip a stone', onUse })
+    useMuseumProp({ id: `forest-skip-${z}`, scope, active, radius: 1.25, position: [STREAM_X + 0.2, 0.45, z], label: 'Skip a stone',
+        onUse: event => onUse(event, z) })
     return null
 }
 
@@ -373,23 +374,27 @@ export function StoneSkipping({ scope, active, ripples }) {
     const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8a867a', roughness: 0.7 }), [])
     useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     const work = useMemo(() => ({ forward: new THREE.Vector3(), right: new THREE.Vector3() }), [])
-    const skip = () => {
+    // Thrown by this visitor from their hand, or by someone else from the
+    // bank beside the spot they used (`spotZ`).
+    const skip = ({ remote = false } = {}, spotZ = 0) => {
         const state = throwState.current
         const { camera, clock } = get()
         const now = clock.elapsedTime
-        if (now < state.end + 0.3) return
+        if (now < state.end + 0.3) return false
         const { forward, right } = work
-        camera.getWorldDirection(forward)
+        if (remote) forward.set(-0.9, -0.2, -0.4).normalize()
+        else camera.getWorldDirection(forward)
         right.set(-forward.z, 0, forward.x).normalize()
+        const thrower = remote ? [STREAM_X + 1.6, 1.6, spotZ] : camera.position.toArray()
         // Down the stream the way the visitor is facing (into the glade when
         // they face straight across).
         const along = forward.z > 0.3 ? 1 : -1
-        const hand = [camera.position.x + right.x * 0.2, camera.position.y - 0.45, camera.position.z + right.z * 0.2]
+        const hand = [thrower[0] + right.x * 0.2, thrower[1] - 0.45, thrower[2] + right.z * 0.2]
         const count = 3 + Math.floor(Math.random() * 4)
         const segments = []
         let from = hand
         let time = now + 0.12
-        let z = THREE.MathUtils.clamp(camera.position.z, -38, 1) + along * 0.9
+        let z = THREE.MathUtils.clamp(thrower[2], -38, 1) + along * 0.9
         for (let index = 0; index <= count; index += 1) {
             const across = index / count
             const to = [STREAM_X + 0.95 - across * 1.75 + (Math.random() - 0.5) * 0.12, 0.04, z]

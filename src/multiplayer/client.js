@@ -22,6 +22,8 @@ const CLAIM_OFFLINE_GRANT_MS = 2500
 const DENIED_MEMORY_MS = 2500
 const PARK_RETRY_MS = 800
 const SETTLE_RESEND_MS = 350
+const PROP_REPEAT_MS = 300
+const PROP_BURST = 4
 // How long departing visitors take to fade out, and how soon after a rejoin
 // arrivals fade in rather than pop up.
 export const MUSEUM_VISITOR_FADE_MS = 700
@@ -91,6 +93,9 @@ export function openMuseumRoom({
     // onFollow({ found, id?, space?, layout?, x?, z?, yaw?, room, requestedRoom?, status }).
     follow = null,
     onFollow = () => {},
+    // Called with { id, prop, state?, restore? } when another visitor here
+    // uses a prop, or (restore) with the state the room remembers for one.
+    onProp = () => {},
     connect = openMuseumConnection,
     // Local monotonic time for snapshot timelines; Date.now() is the wall clock.
     monotonic = () => performance.now(),
@@ -140,6 +145,10 @@ export function openMuseumRoom({
     let request = 0
     let ownChair = null
     let pendingPark = null
+    // The room relays prop use (rooms from before it existed do not).
+    let propsShared = false
+    let propSends = []
+    const propSentAt = new Map()
     const visitors = new Map()
     const removals = new Map()
     const chairs = new Map()
@@ -150,7 +159,7 @@ export function openMuseumRoom({
         url,
         simulate,
         ...(follow?.room ? { room: follow.room } : {}),
-        hello: () => ({ ...(avatar ? { avatar } : {}), ...(followPending ? { follow: follow.invite } : {}) }),
+        hello: () => ({ ...(avatar ? { avatar } : {}), ...(followPending ? { follow: follow.invite } : {}), props: true }),
         quiet: () => quiet() && !followWait,
         onStatus(status) {
             if (SOLO_STATUSES.has(status)) goSolo()
@@ -499,6 +508,7 @@ export function openMuseumRoom({
             case 'welcome':
                 if (solo) rejoinedAt = monotonic()
                 solo = false
+                propsShared = message.props === true
                 for (const entry of chairs.values()) {
                     if (!entry.local) continue
                     entry.local = false
@@ -541,6 +551,9 @@ export function openMuseumRoom({
                 return
             case 'leave':
                 receiveLeave(message.id)
+                return
+            case 'prop':
+                if (place && message.id !== connection.id) onProp(message)
                 return
             case 'chair-grant': {
                 if (!inPlace(message)) return
@@ -801,6 +814,25 @@ export function openMuseumRoom({
             latest = pose
             arrival = { paintingId, pose, startedAt: wallClock(), sent: false }
             sendPose()
+        },
+        // This visitor used a prop in the world it is in. Props left changed
+        // (`state`) are told to the room even when nobody else is here, so
+        // it can show visitors who come later; a mere ring or honk is not.
+        useProp(prop, state) {
+            if (!propsShared || !place || !latest || !connection.open) return false
+            const lasting = Number.isSafeInteger(state)
+            if (!lasting && (quiet() || !company())) return false
+            const time = monotonic()
+            // Mashing a key: one message per prop per PROP_REPEAT_MS, at most
+            // PROP_BURST in any second (the room allows 18/s for everything).
+            if (!lasting && time - (propSentAt.get(prop) ?? -Infinity) < PROP_REPEAT_MS) return false
+            propSends = propSends.filter(at => time - at < 1000)
+            if (propSends.length >= PROP_BURST) return false
+            propSends.push(time)
+            propSentAt.set(prop, time)
+            if (propSentAt.size > 64) propSentAt.delete(propSentAt.keys().next().value)
+            connection.send({ type: 'prop', prop, ...(lasting ? { state } : {}) })
+            return true
         },
         leave,
         close() {

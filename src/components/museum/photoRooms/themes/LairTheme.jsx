@@ -1328,7 +1328,7 @@ function BigRedButton({ alarm, scope, active, red, panel }) {
         label: 'Press the big red button',
         onUse: () => {
             const now = seconds()
-            if (now - press.current.last < 0.3) return
+            if (now - press.current.last < 0.3) return false
             press.current = { amount: 1, last: now }
             playMuseumSound('click', { at: BUTTON })
             // Already sounding (or only just calmed): the button just clicks.
@@ -1386,7 +1386,7 @@ function CommandChair({ scope, active }) {
         onUse: () => {
             const state = spin.current
             const now = seconds()
-            if (now - state.start < 0.35) return
+            if (now - state.start < 0.35) return false
             const spinning = now - state.start < CHAIR_SPIN
             state.from = state.angle
             state.to = (spinning ? state.to : state.angle) + TURN

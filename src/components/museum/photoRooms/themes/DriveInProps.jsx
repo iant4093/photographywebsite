@@ -39,7 +39,7 @@ function CarHorn({ obstacle, scope, active }) {
         id: `drivein-horn:${x},${z}`, scope, active, radius: 1.4, position: [x, 1.0, z],
         label: 'Honk the horn',
         onUse: () => {
-            if (seconds() - started.current < 1.1) return
+            if (seconds() - started.current < 1.1) return false
             started.current = seconds()
             playMuseumSound('honk', { at: [x, 0.9, z] })
         },
@@ -135,7 +135,7 @@ export function PopcornMachine({ frame, local, envMap, scope, active }) {
         label: 'Make popcorn',
         onUse: () => {
             // One batch at a time: a press mid-batch is ignored.
-            if (seconds() - started.current < POPCORN_SECONDS) return
+            if (seconds() - started.current < POPCORN_SECONDS) return false
             started.current = seconds()
             last.current = 0
             settled.current = false

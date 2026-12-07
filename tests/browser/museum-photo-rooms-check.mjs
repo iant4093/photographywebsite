@@ -4,7 +4,9 @@
 //
 // For every theme: jump into an album, step into a print, check the room is
 // its own multiplayer space with no console errors, then walk back out and
-// land in front of the same print. Then two visitors meet in one photo room.
+// land in front of the same print. Then two visitors meet in one photo room,
+// and a lantern one of them blows out is out for the other and for a third
+// who comes in later.
 // MUSEUM_PHOTO_THEMES=lair,reef limits the themes; MUSEUM_PHOTO_SHOTS=<dir>
 // saves a screenshot of each room.
 import assert from 'node:assert/strict'
@@ -126,6 +128,47 @@ for (const theme of themes) {
     assert.equal((await state(first)).space, (await state(second)).space)
     assert.deepEqual(errors.flat(), [])
     console.log('two visitors: ok')
+    await context.close()
+}
+
+// Props are shared: what one visitor changes, the others see.
+{
+    const context = await newContext()
+    const [first, second, third] = [await context.newPage(), await context.newPage(), await context.newPage()]
+    const errors = [watch(first), watch(second), watch(third)]
+    const lantern = page => page.evaluate(() => {
+        const prop = [...window.__museumProps].find(item => item.id === 'prop:zen-lantern-0')
+        return prop && { position: prop.position, label: prop.label }
+    })
+    await intoPhotoRoom(first, 'zen')
+    await intoPhotoRoom(second, 'zen')
+    await first.bringToFront()
+    await first.waitForFunction(() => (JSON.parse(document.documentElement.dataset.museumMultiplayer || '{}').visitors ?? []).some(visitor => visitor.visible),
+        null, { timeout: 20000 })
+    const { position } = await lantern(first)
+    assert.equal((await lantern(second)).label, 'Blow out the lantern')
+    // Stand a metre off and face it, from whichever side is open floor.
+    const prompt = first.locator('.museum-interaction', { hasText: 'Blow out the lantern' })
+    for (let side = 0; side < 8 && !(await prompt.isVisible()); side += 1) {
+        const away = Math.atan2(-position[0], -position[2]) + side * Math.PI / 4
+        await teleport(first, position[0] + Math.sin(away) * 1.1, position[2] + Math.cos(away) * 1.1)
+        await first.waitForTimeout(150)
+        const { player } = await state(first)
+        await face(first, Math.atan2(player[0] - position[0], player[2] - position[2]))
+        await first.waitForTimeout(300)
+    }
+    await prompt.waitFor({ timeout: 5000 })
+    await first.keyboard.press('e')
+    await first.waitForFunction(() => [...window.__museumProps].find(item => item.id === 'prop:zen-lantern-0')?.label === 'Light the lantern',
+        null, { timeout: 5000 })
+    await second.bringToFront()
+    await second.waitForFunction(() => [...window.__museumProps].find(item => item.id === 'prop:zen-lantern-0')?.label === 'Light the lantern',
+        null, { timeout: 10000 })
+    await intoPhotoRoom(third, 'zen')
+    await third.waitForFunction(() => [...window.__museumProps].find(item => item.id === 'prop:zen-lantern-0')?.label === 'Light the lantern',
+        null, { timeout: 10000 })
+    assert.deepEqual(errors.flat(), [])
+    console.log('shared props: ok')
     await context.close()
 }
 

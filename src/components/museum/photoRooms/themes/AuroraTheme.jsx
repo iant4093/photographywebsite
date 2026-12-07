@@ -634,7 +634,7 @@ function Campfire({ position, quality, bark, rock, light, scope, active }) {
         id: 'aurora-campfire', scope, active, radius: 0.75, position: [fx, 0.7, fz],
         label: 'Stoke the fire',
         onUse: () => {
-            if (!ready()) return
+            if (!ready()) return false
             const state = stoke.current
             state.energy = Math.min(1.6, state.energy + 1)
             state.bursts[state.next] = 0
@@ -892,7 +892,7 @@ function SledBells({ obstacle, scope, active }) {
         id: 'aurora-sled-bells', scope, active, radius: 0.45, position: at,
         label: 'Ring the sled bells',
         onUse: () => {
-            if (!ready()) return
+            if (!ready()) return false
             ring.current = 1
             playMuseumSound('jingle', { at })
         },
@@ -1478,7 +1478,7 @@ function AuroraCamera({ obstacle, sky, scope, active }) {
         id: 'aurora-camera', scope, active, radius: 0.35, position: head,
         label: 'Photograph the aurora',
         onUse: () => {
-            if (!ready()) return
+            if (!ready()) return false
             flash.current = 0
             sky.current.shotAge = 0
             sky.current.starAt = -2

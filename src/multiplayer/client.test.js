@@ -765,4 +765,36 @@ describe('museum room client message budget, solo switch and join links', () => 
         await settle(0)
         expect(closed.statuses.at(-1)).toBe('limited')
     })
+
+    it('shares prop use with others in the same world and remembers what was left changed', async () => {
+        const room = createRoom()
+        const heard = []
+        const ringer = visit(room)
+        await settle()
+        ringer.client.publish(MUSEUM, stand)
+        await settle()
+        // Alone: a ring is nobody's news, but a lantern blown out is kept for later.
+        expect(ringer.client.useProp('prop:reception-bell')).toBe(false)
+        expect(ringer.client.useProp('prop:zen-lantern-0', 0)).toBe(true)
+        await settle()
+        const listener = visit(room, { onProp: message => heard.push(message) })
+        const elsewhere = visit(room, { onProp: message => heard.push({ ...message, elsewhere: true }) })
+        await settle()
+        listener.client.publish(MUSEUM, { ...stand, x: 1 })
+        elsewhere.client.publish(ALBUM, stand)
+        await settle(TIMING.discoveryHeartbeatMs)
+        expect(heard).toEqual([{ type: 'prop', prop: 'prop:zen-lantern-0', state: 0, restore: true }])
+
+        heard.length = 0
+        expect(ringer.client.useProp('prop:reception-bell')).toBe(true)
+        // Mashed: one message per prop per 300 ms.
+        expect(ringer.client.useProp('prop:reception-bell')).toBe(false)
+        expect(ringer.client.useProp('prop:zen-lantern-0', 1)).toBe(true)
+        await settle()
+        expect(heard).toEqual([
+            { type: 'prop', id: ringer.client.id, prop: 'prop:reception-bell' },
+            { type: 'prop', id: ringer.client.id, prop: 'prop:zen-lantern-0', state: 1 },
+        ])
+    })
 })
+

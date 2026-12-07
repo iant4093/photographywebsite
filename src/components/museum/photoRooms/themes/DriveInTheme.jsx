@@ -682,7 +682,7 @@ function ProjectionBooth({ reelStart, scope, active }) {
         id: 'drivein-reel', scope, active, radius: 0.55, position: reelSpot,
         label: 'Change the reel',
         onUse: () => {
-            if (seconds() - reelStart.current < REEL_SECONDS) return
+            if (seconds() - reelStart.current < REEL_SECONDS) return false
             reelStart.current = seconds()
             ticked.current = 0
             playMuseumSound('click', { at: reelSpot })

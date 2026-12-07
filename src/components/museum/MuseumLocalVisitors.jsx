@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_VISITOR_FADE_MS, openMuseumRoom } from '../../multiplayer/client'
@@ -27,6 +27,7 @@ import { museumEmoteAt, museumEmoteEffect } from '../../utils/museumEmotes'
 import { createMuseumEmoteAudio } from './museumEmoteAudio'
 import { museumFootstepAudio, playMuseumFootstep } from './museumFootstepAudio'
 import { museumFloorSurface } from '../../utils/museumLayout'
+import { receiveMuseumProp, setMuseumPropRelay } from '../../utils/museumProps'
 import { MUSEUM_CROUCH } from '../../utils/museumMovement'
 import { createMuseumDemoCrowd } from '../../utils/museumCrowdDemo'
 import { museumBenchSeat, museumBenchSitterCentre } from '../../utils/museumBenches'
@@ -454,6 +455,8 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
     const statusListener = useRef(onStatus)
     const following = useRef(null)
     const initialAvatar = useRef(avatarId)
+    // The world being walked, for prop news from the room (see museumProps.js).
+    const propWorld = useRef(world)
     const demoWorld = useMemo(() => museumWheelchairCollisionLayout(world, chairs), [world, chairs])
     const demos = useMemo(() => demoCrowd != null ? createMuseumDemoCrowd(demoWorld, space, demoCrowd)
         : createDemoVisitors(demoWorld, space), [demoCrowd, demoWorld, space])
@@ -489,6 +492,10 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             room = openMuseumRoom({ url: target?.url ?? multiplayerUrl ?? 'local', simulate, avatarId: initialAvatar.current,
                 onRosterChange: setVisitors, requestFrames, onStatus: report,
                 onPresence: count => setPresent(Math.max(0, count - 1)),
+                onProp: message => {
+                    receiveMuseumProp(propWorld.current, message.prop, message)
+                    requestFrames()
+                },
                 follow: join,
                 onFollow: (result) => {
                     // Placed beside the friend once this visitor is in the same world (see useFrame).
@@ -514,6 +521,15 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             delete document.documentElement.dataset.museumMultiplayer
         }
     }, [requestFrames, visitorCollidersRef, statusOverride, multiplayerUrl])
+
+    useLayoutEffect(() => {
+        propWorld.current = world
+    }, [world])
+
+    // This visitor's own prop use, told to others in the same world.
+    useEffect(() => setMuseumPropRelay((scope, prop, state) => {
+        if (scope === propWorld.current) connection.current?.useProp(prop, state)
+    }), [])
 
     useEffect(() => {
         initialAvatar.current = avatarId

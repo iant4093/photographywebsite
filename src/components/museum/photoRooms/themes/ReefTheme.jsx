@@ -970,23 +970,34 @@ function TreasureChest({ obstacle, wood, brass, scope, active }) {
     useMuseumProp({
         id: 'reef-chest', scope, active, radius: 0.55, position: [x, 0.6, z],
         label: open ? 'Close the chest' : 'Open the chest',
-        onUse: () => {
+        // Shared: 1 open, 0 shut.
+        onUse: ({ state: wanted, restore = false } = {}) => {
             const state = motion.current
             const now = seconds()
-            if (now - state.last < 0.5) return
+            const told = wanted !== undefined
+            if (told && (wanted === 1) === (state.target === LID_OPEN)) return false
+            if (!told && now - state.last < 0.5) return false
             state.last = now
             const opening = state.target !== LID_OPEN
             state.target = opening ? LID_OPEN : 0
-            state.shut = false
             setOpen(opening)
+            if (restore) {
+                // Found that way on arrival: already there, without a sound.
+                state.angle = state.target
+                state.speed = 0
+                state.shut = !opening
+                return false
+            }
+            state.shut = false
             playMuseumSound('creak', { at: sound, volume: 0.55 })
-            if (!opening) return
+            if (!opening) return 0
             state.flare = 1
             glints.start = now + 0.2
             if (now - bubbles.start > burstSeconds(CHEST_BUBBLES)) bubbles.start = now + 0.25
             playMuseumSound('sparkle', { at: sound })
             playMuseumSound('bubbles', { at: sound, volume: 0.6 })
             fireMuseumFlash([x, 0.85, z], { delay: 0.2, size: 1.5 })
+            return 1
         },
     })
     useFrame((_, delta) => {
@@ -1065,7 +1076,7 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
         label: 'Tap the helmet',
         onUse: () => {
             const now = seconds()
-            if (now - tap.current < 0.4) return
+            if (now - tap.current < 0.4) return false
             tap.current = now
             playMuseumSound('temple-bell', { at: sound, volume: 0.4 })
             // A new stream only once the last has risen away.
@@ -1244,7 +1255,7 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
         label: 'Feed the fish',
         onUse: () => {
             const now = seconds()
-            if (now - feed.start < 2.5) return
+            if (now - feed.start < 2.5) return false
             feed.start = now
             feed.nibbled = false
             flakes.start = now

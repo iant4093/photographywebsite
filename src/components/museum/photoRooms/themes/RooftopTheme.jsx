@@ -486,7 +486,7 @@ function Hvac({ obstacle, grid, scope, active, id }) {
         id: `rooftop-fan-${id}`, scope, active, radius: Math.max(width, depth) * 0.45, position: [x, 1.0, z],
         label: 'Kick the fan',
         onUse: () => {
-            if (seconds() - kicked.current < 0.6) return
+            if (seconds() - kicked.current < 0.6) return false
             kicked.current = seconds()
             speed.current = Math.min(speed.current + 26, 40)
             playMuseumSound('thud', { at: [x, 0.5, z] })

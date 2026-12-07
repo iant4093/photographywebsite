@@ -98,18 +98,25 @@ function Lantern({ obstacle, index, scope, active, levels }) {
     useMuseumProp({
         id: `zen-lantern-${index}`, scope, active, radius: 0.36, position: flame,
         label: lit ? 'Blow out the lantern' : 'Light the lantern',
-        onUse: () => {
-            if (!ready()) return
+        // Shared: 1 lit, 0 out.
+        onUse: ({ remote = false, state: wanted, restore = false } = {}) => {
             const state = timeline.current
+            const told = wanted !== undefined
+            if (told && (wanted === 1) === state.lit) return false
+            if (!told && !ready()) return false
             state.lit = !state.lit
-            state.changed = get().clock.elapsedTime
+            // Found that way on arrival: already settled, no sputter or smoke.
+            state.changed = restore ? -1000 : get().clock.elapsedTime
             setLit(state.lit)
+            if (restore) return false
+            if (remote) ready()
             if (state.lit) {
                 playMuseumSound('click', { at: flame, volume: 0.5 })
                 playMuseumSound('crackle', { at: flame, volume: 0.35 })
             } else {
                 playMuseumSound('whoosh', { at: flame, volume: 0.32 })
             }
+            return state.lit ? 1 : 0
         },
     })
     useFrame(({ clock }, delta) => {
@@ -214,9 +221,10 @@ export function KoiFood({ pond, scope, active, garden }) {
     useMuseumProp({
         id: 'zen-koi-food', scope, active, radius: 2.4, position: [px, 0.3, pz],
         label: 'Feed the koi',
-        onUse: () => {
-            if (!ready()) return
-            const [x, z] = spot()
+        onUse: ({ remote = false } = {}) => {
+            if (!ready()) return false
+            // Someone else's handful lands somewhere along the near bank.
+            const [x, z] = remote ? [px + (Math.random() - 0.5) * width * 0.5, pz + (Math.random() < 0.5 ? -1 : 1) * Math.min(1.2, depth * 0.3)] : spot()
             const now = get().clock.elapsedTime
             const feed = garden.feed
             feed.x = x

@@ -63,7 +63,7 @@ export function Breaker({ grid, position, rotationY, world, scope, active }) {
         label: 'Flip the breaker',
         onUse: () => {
             // A press mid-cycle is ignored: the power is already on its way back.
-            if (seconds() - grid.flipped < POWER_SECONDS) return
+            if (seconds() - grid.flipped < POWER_SECONDS) return false
             grid.flipped = seconds()
             grid.settled = false
             last.current = 0
@@ -202,7 +202,7 @@ export function PuddleSplash({ puddles, scope, active }) {
     }), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     const stomp = puddle => {
-        if (seconds() - started.current < 0.45) return
+        if (seconds() - started.current < 0.45) return false
         started.current = seconds()
         group.current?.position.set(puddle.x, 0, puddle.z)
         group.current?.rotation.set(0, puddle.angle, 0)

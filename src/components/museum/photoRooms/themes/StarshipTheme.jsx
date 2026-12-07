@@ -787,7 +787,7 @@ function ScanControl({ placement, scan, scope, active }) {
         onUse: () => {
             const state = scan.current
             // One scan at a time; a press mid-sweep is ignored.
-            if (state.age < 2.2) return
+            if (state.age < 2.2) return false
             state.age = 0
             state.reported = false
             state.origin.set(...at)
@@ -1006,12 +1006,22 @@ function Holotable({ quality, scope, active }) {
     useMuseumProp({
         id: 'starship-holotable', scope, active, radius: 0.9, position: [0, 1.25, -9.4],
         label: 'Change the hologram',
-        onUse: () => {
-            if (!ready()) return
+        // Shared: which model is on the table.
+        onUse: ({ state: wanted, restore = false } = {}) => {
             const state = change.current
-            state.next = (state.next + 1) % HOLO_MODES
+            const told = Number.isInteger(wanted) && wanted < HOLO_MODES
+            if (told && wanted === state.next) return false
+            if (!told && !ready()) return false
+            if (told) ready()
+            state.next = told ? wanted : (state.next + 1) % HOLO_MODES
+            if (restore) {
+                state.shown = state.next
+                state.t = 1
+                return false
+            }
             state.t = 0
             playMuseumSound('beeps', { at: [0, 1.2, -9.4] })
+            return state.next
         },
     })
     useMuseumSoundEmitter('hum', [0, 1.0, -9.4], { reach: 9, active })
