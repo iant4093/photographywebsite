@@ -7,6 +7,7 @@ import { museumPhotoRoomDecals } from '../../../utils/museumDecals'
 import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS } from './museumPhotoThemeLoader'
 import { ExitPortal, setKitRenderer, useLiveFrames } from './kit'
+import { MuseumFlashBursts } from '../MuseumGalleryProps'
 
 const MAX_EDGE = 2048
 const MAX_EDGE_TOUCH = 1280
@@ -313,6 +314,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         <ThemeLights theme={theme} spotlightSlots={spotlightSlots} />
         <MuseumDecalSet {...decals} />
         <ExitPortal portal={world.portals[0]} label={`Back to ${world.album.title ?? 'the album'}`.slice(0, 34)} />
+        <MuseumFlashBursts active={visible} />
         {/* The theme is built in a transition, so React can spread a big
             room's construction over several frames of the passage. */}
         {built && <Suspense fallback={null}>

@@ -5907,7 +5907,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             <MuseumViewRenderer view={thirdPerson} travelling={Boolean(trip) || portalBusy} />
             <MuseumSoundscape kind={!exploring ? null : wing ? (isMuseumPhotoRoom(wing) ? wing.theme : 'wing') : 'gallery'}
                 level={preferences.roomSoundVolume} />
-            <MuseumFlashBursts />
+            <MuseumFlashBursts active={!isMuseumPhotoRoom(wing)} />
             <MuseumSnapshot />
             <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onCross={onCross}
                 onReveal={localMultiplayer ? announceVisitorArrival : undefined} onArrive={onArrive} />

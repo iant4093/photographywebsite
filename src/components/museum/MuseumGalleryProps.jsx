@@ -29,10 +29,16 @@ function sharedGlowTexture() {
     return glowTexture
 }
 
-export function MuseumFlashBursts() {
+// One instance per drawn world (photo rooms are their own scenes); only the
+// active one ages and draws the bursts.
+export function MuseumFlashBursts({ active = true }) {
     const sprites = useRef([])
     const texture = useMemo(() => sharedGlowTexture(), [])
     useFrame((_, delta) => {
+        if (!active) {
+            for (const sprite of sprites.current) if (sprite) sprite.visible = false
+            return
+        }
         const bursts = museumFlashBursts
         for (let index = bursts.length - 1; index >= 0; index -= 1) {
             bursts[index].age += Math.min(delta, 0.05)
@@ -54,8 +60,8 @@ export function MuseumFlashBursts() {
         })
     })
     return [0, 1, 2, 3].map(index => (
-        <sprite key={index} ref={sprite => { sprites.current[index] = sprite }} visible={false} renderOrder={30} frustumCulled={false}>
-            <spriteMaterial map={texture} transparent depthWrite={false} depthTest={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        <sprite key={index} ref={sprite => { sprites.current[index] = sprite }} visible={false} renderOrder={1000} frustumCulled={false}>
+            <spriteMaterial map={texture} transparent depthWrite={false} depthTest={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
         </sprite>
     ))
 }
