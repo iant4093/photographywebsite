@@ -97,7 +97,9 @@ const ROCKET_NOZZLE = new THREE.CylinderGeometry(0.04, 0.062, 0.07, 14, 1, true)
 const ROCKET_FINS = boxes([0, Math.PI / 2, Math.PI, Math.PI * 1.5].map(angle =>
     [[Math.cos(angle) * 0.07, Math.sin(angle) * 0.07, 0.11], [Math.abs(Math.cos(angle)) * 0.03 + 0.008, Math.abs(Math.sin(angle)) * 0.03 + 0.008, 0.1]]))
 const FLAME_CONE = new THREE.ConeGeometry(1, 1, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5)
-const ROCKETS = [[-0.22, 0.66, 0.5], [0.22, 0.66, 0.5]]
+// Set in far enough that the nozzles stay inside the chair's collision box
+// (half depth 0.725 m), so nothing standing beside a parked chair meets them.
+const ROCKETS = [[-0.22, 0.66, 0.47], [0.22, 0.66, 0.47]]
 const SPARKS = 14
 
 function MuseumWheelchairRockets({ thrust }) {

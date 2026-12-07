@@ -97,7 +97,7 @@ export function museumMovementWorld(withChairs, withoutChairs, position, riding 
 // When forward motion is mostly blocked, look sideways for the nearest spot
 // where the way ahead is open and slide toward it, at most `slip` of the
 // forward speed. A flat wall has no such spot, so it still stops you.
-export const MUSEUM_DOORWAY_FUNNEL = Object.freeze({ reach: 1.2, probe: 0.05, slip: 0.7, blocked: 0.25 })
+export const MUSEUM_DOORWAY_FUNNEL = Object.freeze({ reach: 1.2, probe: 0.05, slip: 0.7, blocked: 0.25, stair: 0.03 })
 
 export function moveMuseumVisitor(world, position, delta, radius = MUSEUM_VISITOR_RADIUS, passableRoomIds = null, visitors = null) {
     const canStep = visitors?.length
@@ -135,14 +135,21 @@ export function moveMuseumVisitor(world, position, delta, radius = MUSEUM_VISITO
     }
     if (!best) return next
     const slide = Math.min(length * slip, best.offset)
-    const slid = move(position, { x: best.sideX * slide, z: best.sideZ * slide })
-    if (Math.hypot(slid.x - position.x, slid.z - position.z) <= 1e-6) return next
-    // Keep pushing ahead from there in the same frame. Otherwise the next
-    // frame's plain step can undo part of the slide (a face turned slightly
-    // off square), and the two alternate into a visible shudder. Together
-    // they are no faster than the push itself.
+    // Slide and keep pushing ahead in the same frame. Sliding alone lets the
+    // next frame's plain step undo part of it (a face turned slightly off
+    // square), and the two alternate into a visible shudder. One diagonal
+    // step would scrape along the face instead, and a whole slide then a
+    // whole push cuts the corner of the path on a long frame, so the frame
+    // is taken in short stair steps. Together they are no faster than the
+    // push itself.
     const ahead = Math.sqrt(Math.max(0, length * length - slide * slide)) / length
-    return move(slid, { x: delta.x * ahead, z: delta.z * ahead })
+    const stairs = Math.max(1, Math.ceil(length / MUSEUM_DOORWAY_FUNNEL.stair))
+    let slid = position
+    for (let stair = 0; stair < stairs; stair += 1) {
+        slid = move(slid, { x: best.sideX * slide / stairs, z: best.sideZ * slide / stairs })
+        slid = move(slid, { x: delta.x * ahead / stairs, z: delta.z * ahead / stairs })
+    }
+    return Math.hypot(slid.x - position.x, slid.z - position.z) > 1e-6 ? slid : next
 }
 
 // Each page renders the other a few hundred ms late, so two players who walk
