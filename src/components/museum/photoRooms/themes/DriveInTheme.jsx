@@ -9,6 +9,17 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInProps'
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
+import DriveInLife from './DriveInLife'
+import { happeningCue, happeningStarted, useHappenings, useSeason } from './roomLife'
+import './roomSounds'
+
+// What happens on its own (DriveInLife.jsx, and the late arrival below).
+const HAPPENINGS = [
+    { id: 'drive-in-arrival', every: 420, seconds: 200 },
+    { id: 'drive-in-plane', every: 190, seconds: 40 },
+    { id: 'drive-in-hiccup', every: 160, seconds: 9 },
+    { id: 'drive-in-fireworks', every: 3600, seconds: 58 },
+]
 
 // Starlight Drive-In: a summer night at a 1950s-style drive-in. Cars face a
 // tall lattice screen; the photo is projected from the booth behind them.
@@ -58,6 +69,9 @@ function GlowPoints({ items, size = 0.6, opacity = 1, material: shared = null })
     useLayoutEffect(() => () => geometry.dispose(), [geometry])
     return <points geometry={geometry} material={own} frustumCulled={false} renderOrder={4} />
 }
+// A glow sprite material whose opacity is set every frame.
+const glowSprite = (color, softness = 1.6) => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0,
+    depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
 function glowPointsMaterial(size, opacity) {
     return new THREE.PointsMaterial({ size, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true })
@@ -493,6 +507,63 @@ function getCarKit() {
     return carKit
 }
 
+// One car's parts, added (by mesh key) to `add`; returns its tail lamps.
+function addCarParts(kit, add, car, index, random, { type = CAR_TYPES[index % CAR_TYPES.length], paint: paints = PAINTS[index % PAINTS.length], people = 0.55 } = {}) {
+    const lamps = []
+    const [paint, accent] = paints
+    const id = matrix()
+    add(`body-${type}`, kit.bodies[type], kit.paint, car, id, paint)
+    add('flash', kit.flash, kit.paint, car, matrix([-0.94, 0.66, 0.1]), accent)
+    add('flash', kit.flash, kit.paint, car, matrix([0.94, 0.66, 0.1]), accent)
+    for (const side of [-1, 1]) add('spear', kit.spear, kit.chrome, car, matrix([side * 0.955, 0.78, 0.05]))
+    if (type !== 'convertible') {
+        add(`glass-${type}`, kit.glass[type], kit.glassMaterial, car, id)
+        add(`pillars-${type}`, kit.pillars[type], kit.paint, car, id, accent)
+        add(`roof-${type}`, kit.roofs[type], kit.paint, car, id, accent)
+    } else {
+        add('windscreen', kit.windscreen, kit.glassMaterial, car, matrix([0, 1.18, -1.12], [0.5, 0, 0]))
+        add('cockpit', kit.cockpit, kit.shadow, car, matrix([0, 1.02, 0.1]))
+        add('tonneau', kit.tonneau, kit.paint, car, matrix([0, 1.04, 1.28]), accent)
+    }
+    // Cabin: benches, dash, steering wheel, and whoever came to the show.
+    const interior = INTERIORS[index % INTERIORS.length]
+    for (const z of [0.55, -0.32]) {
+        add('seat-back', kit.seatBack, kit.interior, car, matrix([0, 1.12, z + 0.22], [-0.12, 0, 0]), interior)
+        add('seat-base', kit.seatBase, kit.interior, car, matrix([0, 0.98, z - 0.02]), interior)
+    }
+    add('dash', kit.dash, kit.interior, car, matrix([0, 1.02, -1.08]), '#2a2624')
+    add('wheel', kit.wheel, kit.shadow, car, matrix([-0.42, 1.14, -0.86], [-0.35, 0, 0]))
+    const seats = [[-0.4, -0.3], [0.4, -0.3], [-0.35, 0.58], [0.38, 0.58]].filter(() => random() < people)
+    for (const [x, z] of seats) {
+        const lean = (random() - 0.5) * 0.12
+        add('head', kit.head, kit.shadow, car, matrix([x + lean, 1.27, z], [0, 0, 0], [1, 1.12, 1]))
+        add('shoulders', kit.shoulders, kit.shadow, car, matrix([x, 1.08, z + 0.02]))
+    }
+    // Wheels.
+    for (const [x, z] of [[-0.86, 1.39], [0.86, 1.39], [-0.86, -1.41], [0.86, -1.41]]) {
+        add('tire', kit.tire, kit.rubber, car, matrix([x, 0.38, z]))
+        add('hub', kit.hub, kit.chrome, car, matrix([x, 0.38, z]))
+        add('whitewall', kit.whitewall, kit.whitewallMaterial, car, matrix([x + Math.sign(x) * 0.135, 0.38, z]))
+    }
+    // Chrome: bumpers with overriders, grille, lamp bezels, mirrors.
+    for (const z of [-2.4, 2.38]) {
+        add('bumper', kit.bumper, kit.chrome, car, matrix([0, 0.44, z]))
+        for (const x of [-0.5, 0.5]) add('overrider', kit.overrider, kit.chrome, car, matrix([x, 0.52, z + Math.sign(z) * 0.05]))
+    }
+    add('grille', kit.grille, kit.chrome, car, matrix([0, 0.64, -2.43]))
+    for (const x of [-0.64, 0.64]) {
+        add('bezel', kit.bezel, kit.chrome, car, matrix([x, 0.78, -2.39]))
+        add('headlamp', kit.lamp, kit.headlamp, car, matrix([x, 0.78, -2.4], [0, Math.PI, 0]))
+        add('tail', kit.tailLamp, kit.tail, car, matrix([x * 1.2, 0.86, 2.32]))
+        const world = new THREE.Vector3(x * 1.2, 0.86, 2.5).applyMatrix4(car)
+        lamps.push({ position: world.toArray(), color: '#ff2a1c' })
+    }
+    add('mirror', kit.mirror, kit.chrome, car, matrix([-0.98, 1.06, -0.95]))
+    add('plate', kit.plate, kit.plateMaterial, car, matrix([0, 0.62, 2.45]))
+    if (index % 2 === 0) add('antenna', kit.antenna, kit.chrome, car, matrix([0.8, 1.4, -1.9], [0, 0, 0.08]))
+    return lamps
+}
+
 // Every car's parts, grouped by mesh so the whole lot draws in a few calls.
 function Cars({ cars, tint }) {
     const kit = getCarKit()
@@ -505,59 +576,8 @@ function Cars({ cars, tint }) {
         }
         const lamps = []
         cars.forEach((obstacle, index) => {
-            const type = CAR_TYPES[index % CAR_TYPES.length]
-            const [paint, accent] = PAINTS[index % PAINTS.length]
             const car = matrix([obstacle.position[0], 0, obstacle.position[2]], [0, obstacle.rotationY, 0])
-            const id = matrix()
-            add(`body-${type}`, kit.bodies[type], kit.paint, car, id, paint)
-            add('flash', kit.flash, kit.paint, car, matrix([-0.94, 0.66, 0.1]), accent)
-            add('flash', kit.flash, kit.paint, car, matrix([0.94, 0.66, 0.1]), accent)
-            for (const side of [-1, 1]) add('spear', kit.spear, kit.chrome, car, matrix([side * 0.955, 0.78, 0.05]))
-            if (type !== 'convertible') {
-                add(`glass-${type}`, kit.glass[type], kit.glassMaterial, car, id)
-                add(`pillars-${type}`, kit.pillars[type], kit.paint, car, id, accent)
-                add(`roof-${type}`, kit.roofs[type], kit.paint, car, id, accent)
-            } else {
-                add('windscreen', kit.windscreen, kit.glassMaterial, car, matrix([0, 1.18, -1.12], [0.5, 0, 0]))
-                add('cockpit', kit.cockpit, kit.shadow, car, matrix([0, 1.02, 0.1]))
-                add('tonneau', kit.tonneau, kit.paint, car, matrix([0, 1.04, 1.28]), accent)
-            }
-            // Cabin: benches, dash, steering wheel, and whoever came to the show.
-            const interior = INTERIORS[index % INTERIORS.length]
-            for (const z of [0.55, -0.32]) {
-                add('seat-back', kit.seatBack, kit.interior, car, matrix([0, 1.12, z + 0.22], [-0.12, 0, 0]), interior)
-                add('seat-base', kit.seatBase, kit.interior, car, matrix([0, 0.98, z - 0.02]), interior)
-            }
-            add('dash', kit.dash, kit.interior, car, matrix([0, 1.02, -1.08]), '#2a2624')
-            add('wheel', kit.wheel, kit.shadow, car, matrix([-0.42, 1.14, -0.86], [-0.35, 0, 0]))
-            const seats = [[-0.4, -0.3], [0.4, -0.3], [-0.35, 0.58], [0.38, 0.58]].filter(() => random() < 0.55)
-            for (const [x, z] of seats) {
-                const lean = (random() - 0.5) * 0.12
-                add('head', kit.head, kit.shadow, car, matrix([x + lean, 1.27, z], [0, 0, 0], [1, 1.12, 1]))
-                add('shoulders', kit.shoulders, kit.shadow, car, matrix([x, 1.08, z + 0.02]))
-            }
-            // Wheels.
-            for (const [x, z] of [[-0.86, 1.39], [0.86, 1.39], [-0.86, -1.41], [0.86, -1.41]]) {
-                add('tire', kit.tire, kit.rubber, car, matrix([x, 0.38, z]))
-                add('hub', kit.hub, kit.chrome, car, matrix([x, 0.38, z]))
-                add('whitewall', kit.whitewall, kit.whitewallMaterial, car, matrix([x + Math.sign(x) * 0.135, 0.38, z]))
-            }
-            // Chrome: bumpers with overriders, grille, lamp bezels, mirrors.
-            for (const z of [-2.4, 2.38]) {
-                add('bumper', kit.bumper, kit.chrome, car, matrix([0, 0.44, z]))
-                for (const x of [-0.5, 0.5]) add('overrider', kit.overrider, kit.chrome, car, matrix([x, 0.52, z + Math.sign(z) * 0.05]))
-            }
-            add('grille', kit.grille, kit.chrome, car, matrix([0, 0.64, -2.43]))
-            for (const x of [-0.64, 0.64]) {
-                add('bezel', kit.bezel, kit.chrome, car, matrix([x, 0.78, -2.39]))
-                add('headlamp', kit.lamp, kit.headlamp, car, matrix([x, 0.78, -2.4], [0, Math.PI, 0]))
-                add('tail', kit.tailLamp, kit.tail, car, matrix([x * 1.2, 0.86, 2.32]))
-                const world = new THREE.Vector3(x * 1.2, 0.86, 2.5).applyMatrix4(car)
-                lamps.push({ position: world.toArray(), color: '#ff2a1c' })
-            }
-            add('mirror', kit.mirror, kit.chrome, car, matrix([-0.98, 1.06, -0.95]))
-            add('plate', kit.plate, kit.plateMaterial, car, matrix([0, 0.62, 2.45]))
-            if (index % 2 === 0) add('antenna', kit.antenna, kit.chrome, car, matrix([0.8, 1.4, -1.9], [0, 0, 0.08]))
+            lamps.push(...addCarParts(kit, add, car, index, random))
         })
         return { meshes: [...parts.entries()], lamps }
     }, [cars, kit])
@@ -569,6 +589,90 @@ function Cars({ cars, tint }) {
         {groups.meshes.map(([key, { geometry, material, items }]) => <MatrixInstances key={key} geometry={geometry} material={material} items={items}
             renderOrder={material.transparent ? 2 : 0} />)}
         <GlowPoints items={groups.lamps} size={0.9} opacity={0.85} />
+    </group>
+}
+
+// A latecomer: a car rolls in through the gate with its lamps on, its
+// beams swinging across the lot as it turns up the row, parks at the end of
+// it and puts its lights out. Once the happening is over it stays parked
+// until nobody is looking its way, then it is gone.
+const ARRIVAL_PATH = [[-12, 40], [-12, 10], [-12.2, 0.6], [-13, -6], [-13.7, -12], [-14.2, -17.4]]
+const ARRIVAL = { drive: 1.5, park: 21 }
+function ArrivingCar({ state }) {
+    const kit = getCarKit()
+    const parts = useMemo(() => {
+        const found = new Map()
+        const add = (key, geometry, material, car, local, color) => {
+            if (!found.has(key)) found.set(key, { geometry, material, items: [] })
+            found.get(key).items.push({ matrix: car.clone().multiply(local), color })
+        }
+        addCarParts(kit, add, matrix(), 6, seeded(41), { type: 'sedan', paint: ['#5e9ad6', '#f0ebe0'], people: 0.7 })
+        return [...found.entries()]
+    }, [kit])
+    const curve = useMemo(() => new THREE.CatmullRomCurve3(ARRIVAL_PATH.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal'), [])
+    const materials = useMemo(() => ({ head: glowSprite('#fff3da'), tail: glowSprite('#ff3424'), haze: glowSprite('#ffeccc', 2.4),
+        pool: new THREE.MeshBasicMaterial({ map: glowTexture(1.2), color: '#fff0d4', transparent: true, opacity: 0, depthWrite: false,
+            blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }) }), [])
+    useLayoutEffect(() => () => Object.values(materials).forEach(material => material.dispose()), [materials])
+    const group = useRef(null)
+    const beams = useRef(null)
+    const lamps = useRef(null)
+    const parked = useRef(false)
+    const scratch = useMemo(() => ({ ahead: new THREE.Vector3(), view: new THREE.Vector3(), forward: new THREE.Vector3() }), [])
+    useFrame(({ camera }) => {
+        const target = group.current
+        if (!target) return
+        if (!state.live) {
+            // Over: gone, unless it is parked in plain view (then it waits).
+            if (parked.current) {
+                camera.getWorldDirection(scratch.forward)
+                scratch.view.subVectors(target.position, camera.position)
+                const distance = scratch.view.length()
+                if (distance < 70 && scratch.view.dot(scratch.forward) / distance > 0.45) return
+            }
+            parked.current = false
+            if (target.visible) target.visible = false
+            return
+        }
+        target.visible = true
+        const t = state.elapsed
+        const u = THREE.MathUtils.smootherstep(t, ARRIVAL.drive, ARRIVAL.park)
+        curve.getPointAt(u, target.position)
+        if (u < 0.999) {
+            curve.getPointAt(Math.min(1, u + 0.004), scratch.ahead)
+            const dx = scratch.ahead.x - target.position.x
+            const dz = scratch.ahead.z - target.position.z
+            if (dx * dx + dz * dz > 1e-8) target.rotation.y = Math.atan2(-dx, -dz)
+        } else if (!parked.current) target.rotation.y = Math.atan2(0.5, 5.4)
+        parked.current = u >= 0.999
+        // Headlamps up the lane, then out once it has stopped; brake lights as it pulls up.
+        const lit = Math.min(1, t / 1.5) * (1 - THREE.MathUtils.smoothstep(t, ARRIVAL.park + 0.8, ARRIVAL.park + 1.6))
+        const braking = THREE.MathUtils.smoothstep(t, ARRIVAL.park - 2.5, ARRIVAL.park - 0.5)
+        const tail = (0.45 + 0.55 * braking) * (1 - THREE.MathUtils.smoothstep(t, ARRIVAL.park + 2.5, ARRIVAL.park + 3.5)) * Math.min(1, t / 1.5)
+        materials.head.opacity = 0.9 * lit
+        materials.haze.opacity = 0.25 * lit
+        materials.pool.opacity = 0.45 * lit
+        materials.tail.opacity = 0.85 * tail
+        if (lamps.current) lamps.current.visible = lit > 0.01 || tail > 0.01
+        beams.current?.children.forEach(beam => { beam.material.uniforms.opacity.value = 0.32 * lit })
+        if (happeningStarted(state)) playMuseumSound('room-car', { at: [-12, 0.6, 6], reach: 34 })
+        if (happeningCue(state, 'roll', 10)) playMuseumSound('room-car', { at: [-13.2, 0.6, -8], reach: 34, volume: 0.8 })
+        if (happeningCue(state, 'door', ARRIVAL.park + 3)) playMuseumSound('thud', { at: [-14.2, 0.8, -17.4], reach: 20, volume: 0.35 })
+        if (happeningCue(state, 'door-2', ARRIVAL.park + 4.4)) playMuseumSound('thud', { at: [-14.2, 0.8, -17.4], reach: 20, volume: 0.3 })
+    })
+    return <group ref={group} visible={false}>
+        {parts.map(([key, { geometry, material, items }]) => <MatrixInstances key={key} geometry={geometry} material={material} items={items}
+            renderOrder={material.transparent ? 2 : 0} />)}
+        <group ref={lamps}>
+            {[-0.64, 0.64].map(side => <sprite key={`h${side}`} material={materials.head} position={[side, 0.8, -2.6]} scale={[1.6, 1.6, 1]} renderOrder={4} />)}
+            {[-0.77, 0.77].map(side => <sprite key={`t${side}`} material={materials.tail} position={[side, 0.86, 2.5]} scale={[1.1, 1.1, 1]} renderOrder={4} />)}
+            <sprite material={materials.haze} position={[0, 1.1, -5]} scale={[7, 7, 1]} renderOrder={4} />
+            <mesh material={materials.pool} position={[0, 0.03, -7.2]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={3}><planeGeometry args={[4.4, 8]} /></mesh>
+            <group ref={beams}>
+                {[-0.64, 0.64].map(side => <LightBeam key={side} from={[side, 0.78, -2.5]} to={[side * 1.8, 0.1, -11]} radiusFrom={0.1} radiusTo={1.6}
+                    color="#fff2d8" opacity={0.2} />)}
+            </group>
+        </group>
     </group>
 }
 
@@ -595,7 +699,7 @@ function SpeakerPosts({ posts }) {
 // ------------------------------------------------------------------- screen
 
 // The screen: a panelled white face on a steel lattice tower, photo projected on it.
-function ScreenTower({ screen, photo, portal, reelStart }) {
+function ScreenTower({ screen, photo, portal, reelStart, life }) {
     const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4c4f52', metalness: 0.75, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 0.8 }), [])
     const panel = useMemo(() => {
         const map = screenPanelTexture()
@@ -625,11 +729,19 @@ function ScreenTower({ screen, photo, portal, reelStart }) {
     // The picture's glow follows what is on the screen: bright for the
     // runout's white, nearly gone while the lamp is doused, grey for the leader.
     const light = useRef(null)
+    // When the projector stumbles (DriveInLife), the picture jumps and drops out.
+    const picture = useRef(null)
+    const dark = useMemo(() => new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0, depthWrite: false, toneMapped: false }), [])
+    useLayoutEffect(() => () => dark.dispose(), [dark])
+    const darkMesh = useRef(null)
     useFrame(() => {
         const state = reelAt(seconds() - reelStart.current)
         const showing = state.flash > 0 ? 1 + 0.6 * state.flash : state.count >= 0 ? 0.6 : 0.12
-        const level = 1 + (showing - 1) * state.overlay
+        const level = (1 + (showing - 1) * state.overlay) * (1 - 0.85 * life.hiccup)
         light.current?.children.forEach((glow, index) => { glow.material.opacity = (index ? 0.08 : 0.2) * level })
+        if (picture.current) picture.current.position.y = life.jitter
+        dark.opacity = life.hiccup * 0.9
+        if (darkMesh.current) darkMesh.current.visible = life.hiccup > 0.005
     })
     return <group>
         <Instances geometry={leg} material={steel} items={legs} />
@@ -642,8 +754,11 @@ function ScreenTower({ screen, photo, portal, reelStart }) {
             <planeGeometry args={[panelWidth, panelHeight]} />
         </mesh>
         <group position={[x, y, z]}>
-            <PhotoScreen photo={photo} width={screen.width} height={screen.height} portal={portal}
-                effect={{ brightness: 1.08, vignette: 0.32, tint: '#fff4e2' }} />
+            <group ref={picture}>
+                <PhotoScreen photo={photo} width={screen.width} height={screen.height} portal={portal}
+                    effect={{ brightness: 1.08, vignette: 0.32, tint: '#fff4e2' }} />
+            </group>
+            <mesh ref={darkMesh} material={dark} position={[0, 0, 0.045]} visible={false} renderOrder={3}><planeGeometry args={[screen.width + 0.1, screen.height + 0.1]} /></mesh>
             {/* The runout, the dark and the countdown while the reel is changed. */}
             <group position={[0, 0, 0.03]}><LeaderOverlay width={screen.width} height={screen.height} reelStart={reelStart} /></group>
         </group>
@@ -1273,11 +1388,13 @@ function EntranceGate() {
 
 // The projector's beam: a broad hazy cone and a brighter core, flickering,
 // flaring and doused with the lamp while the reel is changed.
-function ProjectorBeam({ target, radius, reelStart }) {
+function ProjectorBeam({ target, radius, reelStart, life }) {
     const beams = useRef(null)
     useFrame(() => {
         const { beam } = reelAt(seconds() - reelStart.current)
-        beams.current?.children.forEach((child, index) => { child.material.uniforms.opacity.value = (index ? 0.16 : 0.3) * beam })
+        // Fainter in the dusk before the show, and broken while the projector stumbles.
+        const level = beam * (1 - 0.8 * life.hiccup) * (1 - 0.35 * life.dusk)
+        beams.current?.children.forEach((child, index) => { child.material.uniforms.opacity.value = (index ? 0.16 : 0.3) * level })
     })
     return <group ref={beams}>
         <LightBeam from={[-6.7, 2.6, -8.1]} to={target} radiusFrom={0.25} radiusTo={radius * 0.42} color="#fff1d6" opacity={0.3} />
@@ -1309,12 +1426,22 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     const beamTarget = useMemo(() => [0, world.screen.position[1], world.screen.position[2] + 0.5], [world.screen])
     // When the reel was last changed; the booth, beam and screen read it each frame.
     const reelStart = useRef(-Infinity)
+    // The happenings, the time of day and the season (DriveInLife runs them;
+    // `life` carries their levels to the screen, the beam and the sky).
+    const states = useHappenings(world, HAPPENINGS, visible)
+    const season = useSeason()
+    const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color() }), [])
+    const sky = useRef(null)
+    const anchor = useRef(null)
     // The projector's whirr from the booth, and the buzz of the neon.
     useMuseumSoundEmitter('projector', PROJECTOR, { reach: 12, active: visible })
     useMuseumSoundEmitter('hum', SNACKS_SIGN, { reach: 7, active: visible })
     useMuseumSoundEmitter('hum', MARQUEE_SIGN, { reach: 8, active: visible })
-    return <group>
-        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} moon={SKY.moon} />
+    return <group ref={anchor}>
+        <group ref={sky}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} moon={SKY.moon} /></group>
+        <DriveInLife states={states} visible={visible} sky={sky} anchor={anchor} life={life} season={season} screen={world.screen}
+            booth={PROJECTOR} stand={STAND} />
+        <ArrivingCar state={states['drive-in-arrival']} />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -23]} material={grass}>
             <planeGeometry args={[400, 400]} />
         </mesh>
@@ -1326,8 +1453,8 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         </mesh>
         <Puddles puddles={quality === 'high' ? PUDDLES : PUDDLES.slice(0, 7)} />
         <Surroundings quality={quality} />
-        <ScreenTower screen={world.screen} photo={photo} portal={portal} reelStart={reelStart} />
-        <ProjectorBeam target={beamTarget} radius={Math.hypot(world.screen.width, world.screen.height)} reelStart={reelStart} />
+        <ScreenTower screen={world.screen} photo={photo} portal={portal} reelStart={reelStart} life={life} />
+        <ProjectorBeam target={beamTarget} radius={Math.hypot(world.screen.width, world.screen.height)} reelStart={reelStart} life={life} />
         <Particles kind="dust" count={quality === 'high' ? 480 : 180} low={[-6, 2.5, -40]} high={[6, 8, -10]} size={0.045} speed={0.5}
             color="#fff2d8" opacity={0.55} seed={11} />
         <ProjectionBooth reelStart={reelStart} scope={world} active={visible} />

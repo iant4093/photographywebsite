@@ -7,6 +7,8 @@ import { blurredLayer, Glow, glowTexture, GLSL_NOISE, Instances, paintedTexture,
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
+import AuroraLife from './AuroraLife'
+import { useSeason } from './roomLife'
 
 // Aurora Tundra: a frozen plain under the northern lights. The photo is set in
 // a slab of cracked ice; a campfire, an igloo, a lit canvas tent and a dog
@@ -1382,13 +1384,16 @@ function AuroraSky({ sky }) {
         state.shotAge += step
         const target = state.shotAge < 8 ? 1 : 0
         state.flare = THREE.MathUtils.damp(state.flare, target, target ? 1.4 : 0.45, step)
+        // A surge (AuroraLife) flares them as a photograph does; `level`
+        // is how bright the night lets them be (faint in the blue hour).
+        const flare = Math.max(state.flare, state.surge)
         // Run the curtains' clock ahead while they flare, so they visibly ripple.
-        state.offset += step * state.flare * 3
+        state.offset += step * flare * 3
         if (parts.material) {
-            parts.material.uniforms.aurora.value = 1 + 0.65 * state.flare
+            parts.material.uniforms.aurora.value = state.level * (1 + 0.65 * flare)
             parts.material.uniforms.time.value = clock.elapsedTime + state.offset
         }
-        if (parts.wash) parts.wash.intensity = parts.base * (1 + 0.6 * state.flare)
+        if (parts.wash) parts.wash.intensity = parts.base * (0.55 + 0.45 * state.level) * (1 + 0.6 * flare)
     })
     return <group ref={holder}>
         <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} aurora={1} />
@@ -1526,9 +1531,14 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const [sled, tent, woodpile] = [theme.obstacles[9], theme.obstacles[10], theme.obstacles[11]]
     const fire = theme.obstacles[0].position
     // Shared by the sky, its shooting stars and the camera that sets them off.
-    const sky = useRef({ shotAge: Infinity, flare: 0, offset: 0, starAt: -1 })
-    return <group>
-        <AuroraSky sky={sky} />
+    const sky = useRef({ shotAge: Infinity, flare: 0, offset: 0, starAt: -1, level: 1, surge: 0 })
+    // The happenings, the hour and the season (AuroraLife).
+    const season = useSeason()
+    const holder = useRef(null)
+    const anchor = useRef(null)
+    return <group ref={anchor}>
+        <group ref={holder}><AuroraSky sky={sky} /></group>
+        <AuroraLife world={world} visible={visible} quality={quality} sky={sky} holder={holder} anchor={anchor} season={season} />
         <ShootingStar sky={sky} />
         <AuroraCamera obstacle={theme.obstacles[20]} sky={sky} scope={world} active={visible} />
         <SledBells obstacle={sled} scope={world} active={visible} />

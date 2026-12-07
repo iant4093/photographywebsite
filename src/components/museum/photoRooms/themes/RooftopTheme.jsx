@@ -8,6 +8,8 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { Breaker, PoweredGlow, PuddleSplash, Spray } from './RooftopProps'
 import { createPowerGrid, seconds, usePowered } from './RooftopPower'
+import RooftopLife from './RooftopLife'
+import { useSeason } from './roomLife'
 
 // Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
 // billboard framed in neon.
@@ -219,7 +221,7 @@ const withRelief = (map, options, extra = {}) => new THREE.MeshStandardMaterial(
 // City blocks: windows laid out in world space so every tower has true-size
 // floors, lit at random, warm or cool, with the night haze folded in.
 const CITY = /* glsl */`
-uniform float time; uniform vec3 haze; varying vec3 vWorld; varying vec3 vNormalWorld;
+uniform float time; uniform vec3 haze; uniform vec3 sky; uniform float day; uniform float rain; varying vec3 vWorld; varying vec3 vNormalWorld;
 ${GLSL_NOISE}
 void main() {
     vec3 n = normalize(vNormalWorld);
@@ -228,15 +230,22 @@ void main() {
     vec2 inCell = fract(facade / vec2(2.2, 3.2));
     float window = step(0.18, inCell.x) * step(inCell.x, 0.82) * step(0.25, inCell.y) * step(inCell.y, 0.8);
     float building = kitHash(floor(vWorld * 0.02) + 7.0);
-    float lit = step(0.55 - 0.25 * building, kitHash(vec3(cell, floor(vWorld.x * 0.01 + vWorld.z * 0.013))));
+    // Fewer windows lit by day.
+    float lit = step(0.55 - 0.25 * building + 0.3 * day, kitHash(vec3(cell, floor(vWorld.x * 0.01 + vWorld.z * 0.013))));
     float flicker = 0.85 + 0.15 * sin(time * 2.0 + kitHash(vec3(cell, 3.0)) * 50.0);
     vec3 warm = vec3(1.0, 0.72, 0.38);
     vec3 cool = vec3(0.55, 0.78, 1.0);
     vec3 glass = mix(warm, cool, step(0.6, kitHash(vec3(cell, 9.0))));
     vec3 colour = vec3(0.025, 0.025, 0.035) * (0.6 + 0.4 * max(n.y, 0.0));
-    if (n.y < 0.5) colour = mix(colour, glass * 1.4 * flicker, window * lit);
+    // By day the towers show their stone and glass, the panes mirroring the sky.
+    vec3 stone = mix(vec3(0.3, 0.31, 0.34), vec3(0.44, 0.41, 0.38), building) * (0.55 + 0.45 * max(n.y, 0.0)) * (0.8 + 0.2 * n.x);
+    colour = mix(colour, stone * mix(vec3(1.0), sky, 0.25), day);
+    if (n.y < 0.5) {
+        colour = mix(colour, mix(colour, sky * 0.4 + 0.02, day), window);
+        colour = mix(colour, glass * 1.4 * flicker, window * lit * (1.0 - 0.45 * day));
+    }
     float distance = length(vWorld - cameraPosition);
-    colour = mix(colour, haze, 1.0 - exp(-distance * 0.006));
+    colour = mix(colour, haze, 1.0 - exp(-distance * (0.006 - 0.0025 * day + 0.007 * rain)));
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -250,15 +259,24 @@ const NEIGHBOURS = [
     { position: [28, -30, -60], size: [14, 74, 14], sign: { text: 'ARCADE', colour: '#7dff9a', face: [0, 1], at: [0, 4, 0], size: [10, 2.8] } },
 ]
 
-function City({ quality }) {
+const NIGHT_HAZE = new THREE.Color('#2a1736')
+function City({ quality, life }) {
     const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 }, haze: { value: new THREE.Color('#2a1736') } },
+        uniforms: { time: { value: 0 }, haze: { value: new THREE.Color('#2a1736') }, sky: { value: new THREE.Color('#5f97da') }, day: { value: 0 }, rain: { value: 0 } },
         vertexShader: `varying vec3 vWorld; varying vec3 vNormalWorld;
             void main(){ vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0); vWorld = world.xyz;
             vNormalWorld = normalize(mat3(modelMatrix * instanceMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * world; }`,
         fragmentShader: CITY, fog: false,
     }), [])
-    useFrame(({ clock }) => { material.uniforms.time.value = clock.elapsedTime })
+    useFrame(({ clock }) => {
+        const { uniforms } = material
+        uniforms.time.value = clock.elapsedTime
+        // The time of day and the weather, from the room's sky (RooftopLife).
+        uniforms.day.value = life.day
+        uniforms.rain.value = life.rain
+        uniforms.sky.value.copy(life.top)
+        uniforms.haze.value.copy(NIGHT_HAZE).lerp(life.horizon, Math.min(1, life.day * 1.2) * 0.8).lerp(life.storm, life.rain * 0.4)
+    })
     const { towers, beacons } = useMemo(() => {
         const random = seeded(99)
         const towers = []
@@ -884,7 +902,7 @@ function Puddles({ puddles }) {
 // Rain striking the roof: rings spreading and fading in a scatter of cells,
 // one quad over the whole floor.
 const RIPPLE_FRAGMENT = /* glsl */`
-uniform float time; varying vec2 vWorld;
+uniform float time; uniform float level; varying vec2 vWorld;
 ${GLSL_NOISE}
 void main() {
     float total = 0.0;
@@ -898,18 +916,22 @@ void main() {
         float life = fract(time * (0.7 + 0.5 * h) + h * 9.0);
         float r = length(local - centre);
         float ring = smoothstep(0.025, 0.0, abs(r - life * 0.32)) * (1.0 - life) * (1.0 - life);
-        total += ring * step(0.35, h);
+        // Heavier rain: more cells ringing.
+        total += ring * step(0.35 - 0.3 * min(level, 1.0), h);
     }
-    gl_FragColor = vec4(vec3(0.75, 0.8, 1.0), total * 0.11);
+    gl_FragColor = vec4(vec3(0.75, 0.8, 1.0), total * 0.11 * (1.0 + 1.2 * level));
 }`
-function RainRipples({ width, length }) {
+function RainRipples({ width, length, life }) {
     const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 } },
+        uniforms: { time: { value: 0 }, level: { value: 0 } },
         vertexShader: 'varying vec2 vWorld; void main(){ vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xz; gl_Position = projectionMatrix * viewMatrix * world; }',
         fragmentShader: RIPPLE_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
     }), [])
-    useFrame(({ clock }) => { material.uniforms.time.value = clock.elapsedTime })
+    useFrame(({ clock }) => {
+        material.uniforms.time.value = clock.elapsedTime
+        material.uniforms.level.value = life.rain
+    })
     useLayoutEffect(() => () => material.dispose(), [material])
     return <mesh material={material} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, -length / 2]} renderOrder={3}>
         <planeGeometry args={[width, length]} />
@@ -954,14 +976,22 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     // The roof's circuit: the breaker drives it, the neon and fans follow it.
     const grid = useMemo(() => createPowerGrid(), [])
     const puddles = useMemo(() => (quality === 'high' ? PUDDLES : PUDDLES.slice(0, 6)), [quality])
-    return <group>
+    // The time of day, the weather and the season (RooftopLife runs them):
+    // `life` carries the levels to the city, the ripples and the wet roof.
+    const season = useSeason()
+    const life = useMemo(() => ({ day: 0, rain: 0, flash: 0, top: new THREE.Color(SKY.top), horizon: new THREE.Color(SKY.horizon), storm: new THREE.Color('#3a3f4c') }), [])
+    const sky = useRef(null)
+    const anchor = useRef(null)
+    useFrame(() => { roof.envMapIntensity = 1.15 * (1 - 0.45 * life.day) })
+    return <group ref={anchor}>
         <RoofHum grid={grid} visible={visible} hut={hut} hvacs={[hvacA, hvacB]} half={half} />
-        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.15} />
-        <City quality={quality} />
+        <group ref={sky}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.15} /></group>
+        <RooftopLife world={world} theme={theme} visible={visible} quality={quality} sky={sky} anchor={anchor} life={life} season={season} />
+        <City quality={quality} life={life} />
         <mesh material={roof} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -15]}><planeGeometry args={[theme.width + 0.6, theme.length + 0.8]} /></mesh>
         <Puddles puddles={puddles} />
         <PuddleSplash puddles={puddles} scope={world} active={visible} />
-        {quality === 'high' && <RainRipples width={theme.width} length={theme.length} />}
+        {quality === 'high' && !season.snow && <RainRipples width={theme.width} length={theme.length} life={life} />}
         {/* Parapet with a metal cap all round. */}
         {[[0, 0.55, half * 2 + 1.2, 0], [0, -theme.length - 0.55, half * 2 + 1.2, 0], [-half - 0.6, -15, theme.length + 1.2, Math.PI / 2],
             [half + 0.6, -15, theme.length + 1.2, Math.PI / 2]].map(([x, z, length, rotation]) => <group key={`${x},${z}`} position={[x, 0, z]} rotation={[0, rotation, 0]}>
@@ -981,7 +1011,11 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         <Crates />
         {/* A neon sign on the parapet. */}
         <LiveSign position={[half + 0.35, 1.9, -11]} grid={grid} />
-        <Particles kind="rain" count={quality === 'high' ? 1600 : 600} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.55} speed={7}
-            color="#9fb6d8" opacity={0.35} additive={false} seed={17} />
+        {/* In winter the drizzle is a light snowfall. */}
+        {season.snow
+            ? <Particles kind="snow" count={quality === 'high' ? 900 : 350} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.07} speed={0.7}
+                color="#ffffff" opacity={0.8} additive={false} seed={17} />
+            : <Particles kind="rain" count={quality === 'high' ? 1600 : 600} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.55} speed={7}
+                color="#9fb6d8" opacity={0.35} additive={false} seed={17} />}
     </group>
 }

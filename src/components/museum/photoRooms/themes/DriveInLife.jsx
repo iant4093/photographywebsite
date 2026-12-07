@@ -1,0 +1,324 @@
+/* eslint-disable react-hooks/immutability -- The sky, the room's lights, the fireworks and the projector's stumble animate in place. */
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import { glowTexture, seeded } from '../kit'
+import { playMuseumSound } from '../../museumSound'
+import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useRoomLights } from './roomLife'
+import { SkyFlyer } from './SkyLife'
+import { flutter, inFrame } from './DriveInReel'
+import './roomSounds'
+
+// The Starlight Drive-In comes alive (with the late arrival in
+// DriveInTheme.jsx): by day it is the hour before the show, the sky still
+// glowing over the trees, then deep night; a plane blinks across the stars;
+// the projector stumbles now and then; and, rarely, fireworks go up behind
+// the screen. At the end of the year the snack bar wears coloured bulbs.
+
+// ------------------------------------------------------------------ sky and light
+
+const NIGHT = { top: new THREE.Color('#020612'), bottom: new THREE.Color('#1a2744'), horizon: new THREE.Color('#33405e') }
+// The hour before the show: a deep blue sky with the sunset's last glow.
+const DUSK = { top: new THREE.Color('#1c2c66'), bottom: new THREE.Color('#3a3452'), horizon: new THREE.Color('#d98a6e') }
+const WARM = new THREE.Color('#ffb48a')
+
+function DriveInSky({ sky, anchor, life, visible }) {
+    const daylight = useDaylight(visible)
+    const lights = useRoomLights(anchor)
+    const found = useRef(null)
+    useFrame(() => {
+        if (!visible) return
+        found.current ??= findSkyUniforms(sky.current)
+        // Dusk at most: the screen must still read, so daylight stops at the hour before the show.
+        const dusk = THREE.MathUtils.smoothstep(daylight.strength, 0.02, 0.4)
+        life.dusk = dusk
+        const uniforms = found.current
+        if (uniforms) {
+            uniforms.top.value.copy(NIGHT.top).lerp(DUSK.top, dusk)
+            uniforms.bottom.value.copy(NIGHT.bottom).lerp(DUSK.bottom, dusk)
+            uniforms.horizon.value.copy(NIGHT.horizon).lerp(DUSK.horizon, dusk)
+            uniforms.stars.value = 1 - 0.75 * dusk
+            // A burst of fireworks lights the sky a little.
+            if (life.burst > 0) uniforms.horizon.value.lerp(life.burstColour, life.burst * 0.25)
+        }
+        const room = lights.current
+        if (!room) return
+        const { base } = room
+        room.ambient.intensity = base.ambient.intensity * (1 + 0.8 * dusk)
+        if (room.hemisphere) {
+            room.hemisphere.intensity = base.hemisphere.intensity * (1 + 0.7 * dusk) + 0.8 * life.burst
+            room.hemisphere.color.copy(base.hemisphere.color).lerp(life.burstColour, life.burst * 0.6)
+        }
+        if (room.directional) {
+            room.directional.intensity = base.directional.intensity * (1 + 0.6 * dusk)
+            room.directional.color.copy(base.directional.color).lerp(WARM, dusk * 0.7)
+        }
+    })
+    return null
+}
+
+// ------------------------------------------------------------------ the projector stumbles
+
+// The film slips in the gate: the picture flutters and jumps, drops out for
+// a moment and catches again. Drives `life.hiccup` (how dark the picture is)
+// and `life.jitter` (how far it is thrown) for the screen and the beam.
+function ProjectorHiccup({ state, life, at, reduced }) {
+    useFrame(({ clock }) => {
+        if (!state.live) {
+            life.hiccup = 0
+            life.jitter = 0
+            return
+        }
+        if (happeningStarted(state)) playMuseumSound('room-projector-hiccup', { at, reach: 26 })
+        if (happeningCue(state, 'catch', 3.1)) playMuseumSound('click', { at, volume: 0.6 })
+        const t = state.elapsed
+        if (reduced) {
+            life.hiccup = 0.6 * swell(state.progress, 0.2, 0.4)
+            life.jitter = 0
+            return
+        }
+        const f = flutter(clock.elapsedTime, 3)
+        if (t < 2.2) {
+            life.hiccup = f < 0.35 ? 0.75 : 0.1 * f
+            life.jitter = (f - 0.5) * 0.09
+        } else if (t < 3.1) {
+            life.hiccup = 0.92
+            life.jitter = 0
+        } else {
+            const back = Math.min(1, (t - 3.1) / 1.6)
+            life.hiccup = (1 - back) * (0.5 + 0.3 * f)
+            life.jitter = (1 - back) * (f - 0.5) * 0.03
+        }
+    })
+    return null
+}
+
+// ------------------------------------------------------------------ fireworks
+
+const SHELLS = 20
+const SLOTS = 4
+const SPARKS = 150
+const RISE = 1.4
+const BURN = 3.2
+const SHELL_COLOURS = ['#ff4a5a', '#ffd25a', '#5ad2ff', '#b87aff', '#7aff9a', '#ffffff', '#ff9a4a']
+
+const FIREWORK_VERTEX = /* glsl */`
+attribute vec4 spark;
+uniform float time; uniform float starts[${SLOTS}]; uniform vec3 origins[${SLOTS}]; uniform vec3 colours[${SLOTS}]; uniform float pixelRatio;
+varying vec3 vColour; varying float vAlpha;
+void main() {
+    int slot = int(position.x + 0.5);
+    float start = starts[0]; vec3 origin = origins[0]; vec3 colour = colours[0];
+    for (int index = 1; index < ${SLOTS}; index++) if (index == slot) { start = starts[index]; origin = origins[index]; colour = colours[index]; }
+    float age = time - start;
+    vec3 direction = normalize(spark.xyz - 0.5);
+    float speed = 10.0 + 6.0 * spark.w;
+    // Thrown out fast, slowed by the air, falling as it burns out.
+    vec3 p = origin + direction * speed * (1.0 - exp(-age * 1.8)) / 1.8;
+    p.y -= 1.6 * age * age;
+    float life = clamp(age / ${BURN.toFixed(1)}, 0.0, 1.0);
+    vAlpha = step(0.0, age) * (1.0 - life) * (1.0 - life) * (0.75 + 0.25 * sin(age * 30.0 + spark.w * 40.0));
+    vColour = mix(vec3(1.0, 0.95, 0.85), colour, smoothstep(0.0, 0.35, age));
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = (age < 0.0 || age > ${BURN.toFixed(1)}) ? 0.0 : pixelRatio * (0.5 + 0.5 * spark.w) * (2.6 - life) * (520.0 / max(-mv.z, 1.0));
+}`
+const FIREWORK_FRAGMENT = /* glsl */`
+varying vec3 vColour; varying float vAlpha;
+void main() {
+    float a = pow(max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0), 1.6) * vAlpha;
+    if (a < 0.003) discard;
+    gl_FragColor = vec4(vColour * 1.6, a);
+}`
+
+// A show over the screen: shells climb from behind it and burst in turn.
+function Fireworks({ state, life, screen, reduced }) {
+    const geometry = useMemo(() => {
+        const random = seeded(808)
+        const positions = new Float32Array(SLOTS * SPARKS * 3)
+        const sparks = new Float32Array(SLOTS * SPARKS * 4)
+        for (let index = 0; index < SLOTS * SPARKS; index += 1) {
+            positions[index * 3] = Math.floor(index / SPARKS)
+            // A direction on the sphere (as 0..1 per axis, re-centred in the shader).
+            const theta = random() * Math.PI * 2
+            const z = random() * 2 - 1
+            const r = Math.sqrt(1 - z * z)
+            sparks.set([0.5 + 0.5 * r * Math.cos(theta), 0.5 + 0.5 * z, 0.5 + 0.5 * r * Math.sin(theta), random()], index * 4)
+        }
+        const result = new THREE.BufferGeometry()
+        result.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+        result.setAttribute('spark', new THREE.BufferAttribute(sparks, 4))
+        return result
+    }, [])
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: {
+            time: { value: 0 }, starts: { value: new Array(SLOTS).fill(-99) },
+            origins: { value: Array.from({ length: SLOTS }, () => new THREE.Vector3()) },
+            colours: { value: Array.from({ length: SLOTS }, () => new THREE.Color()) },
+            pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) },
+        },
+        vertexShader: FIREWORK_VERTEX, fragmentShader: FIREWORK_FRAGMENT,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    }), [])
+    useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+    // This show's shells, drawn from its start time: when, where, what colour.
+    const show = useRef({ start: -1, shells: [] })
+    const trails = useRef([])
+    const flashes = useRef([])
+    const trailMaterial = useGlowMaterial('#ffd8a0', 1.4)
+    const flashMaterials = [useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2)]
+    const points = useRef(null)
+    const [, , sz] = screen.position
+    useFrame(() => {
+        const running = state.live
+        if (points.current) points.current.visible = running
+        life.burst = 0
+        if (!running) {
+            for (const sprite of trails.current) if (sprite) sprite.visible = false
+            for (const sprite of flashes.current) if (sprite) sprite.visible = false
+            return
+        }
+        const plan = show.current
+        if (plan.start !== state.start) {
+            const random = seeded(Math.floor(state.start) % 100000 + 7)
+            plan.start = state.start
+            plan.shells = Array.from({ length: SHELLS }, (_, index) => ({
+                launch: 1.5 + index * 2.5 + random() * 1.2 + (index === SHELLS - 1 ? 1.5 : 0),
+                x: (random() - 0.5) * 26, y: 22 + random() * 12, z: sz - 8 - random() * 10,
+                colour: new THREE.Color(SHELL_COLOURS[Math.floor(random() * SHELL_COLOURS.length)]),
+            }))
+        }
+        const t = state.elapsed
+        material.uniforms.time.value = t
+        for (let slot = 0; slot < SLOTS; slot += 1) {
+            // The latest shell of this slot that has been launched.
+            let shell = null
+            let number = -1
+            for (let index = slot; index < SHELLS; index += SLOTS) {
+                if (plan.shells[index].launch <= t) {
+                    shell = plan.shells[index]
+                    number = index
+                }
+            }
+            const trail = trails.current[slot]
+            const flash = flashes.current[slot]
+            if (!shell) {
+                material.uniforms.starts.value[slot] = -99
+                if (trail) trail.visible = false
+                if (flash) flash.visible = false
+                continue
+            }
+            const burst = shell.launch + RISE
+            material.uniforms.starts.value[slot] = burst
+            material.uniforms.origins.value[slot].set(shell.x, shell.y, shell.z)
+            material.uniforms.colours.value[slot].copy(shell.colour)
+            const climbing = t < burst
+            if (trail) {
+                trail.visible = climbing
+                const u = Math.max(0, (t - shell.launch) / RISE)
+                trail.position.set(shell.x + (1 - u) * 1.5, 6 + (shell.y - 6) * (1 - (1 - u) * (1 - u)), shell.z)
+            }
+            const since = t - burst
+            if (flash) {
+                flash.visible = since >= 0 && since < 0.8
+                flashMaterials[slot].color.copy(shell.colour)
+                flashMaterials[slot].opacity = since >= 0 ? (reduced ? 0.15 : 0.5) * Math.max(0, 1 - since / 0.8) : 0
+                flash.position.set(shell.x, shell.y, shell.z)
+            }
+            if (since >= 0 && since < 0.8) {
+                const level = (reduced ? 0.3 : 1) * Math.max(0, 1 - since / 0.8)
+                if (level > life.burst) {
+                    life.burst = level
+                    life.burstColour.copy(shell.colour)
+                }
+            }
+            if (happeningCue(state, `launch-${number}`, shell.launch)) playMuseumSound('room-firework-launch', { at: [shell.x, 8, shell.z], reach: 90 })
+            if (happeningCue(state, `burst-${number}`, burst + 0.15)) playMuseumSound('room-firework', { at: [shell.x, shell.y, shell.z], reach: 140, volume: 0.9 })
+        }
+    })
+    return <group>
+        <points ref={points} geometry={geometry} material={material} frustumCulled={false} renderOrder={-2} visible={false} />
+        {Array.from({ length: SLOTS }, (_, slot) => <sprite key={`t${slot}`} ref={element => { trails.current[slot] = element }} material={trailMaterial}
+            scale={[1.4, 1.4, 1]} visible={false} renderOrder={4} />)}
+        {flashMaterials.map((flash, slot) => <sprite key={`f${slot}`} ref={element => { flashes.current[slot] = element }} material={flash}
+            scale={[30, 30, 1]} visible={false} renderOrder={-2} />)}
+    </group>
+}
+
+// ------------------------------------------------------------------ the plane
+
+// Within the camera's reach (220 m) end to end.
+const PLANE_PATHS = [[[-125, 82, -90], [125, 78, -35]], [[115, 86, -100], [-125, 80, -20]], [[-100, 76, 25], [105, 84, -115]]]
+const ROARS = [4, 12, 20, 28]
+function Plane({ state }) {
+    useFrame(() => {
+        if (!state.live) return
+        for (const [index, at] of ROARS.entries()) {
+            if (!happeningCue(state, `roar-${index}`, at)) continue
+            const [from, to] = PLANE_PATHS[Math.floor(state.roll * PLANE_PATHS.length) % PLANE_PATHS.length]
+            const p = state.progress
+            playMuseumSound('room-plane', { at: [from[0] + (to[0] - from[0]) * p, from[1] + (to[1] - from[1]) * p, from[2] + (to[2] - from[2]) * p], reach: 260, volume: 0.75 })
+        }
+    })
+    return <SkyFlyer state={state} paths={PLANE_PATHS} size={1.6} />
+}
+
+// ------------------------------------------------------------------ the season
+
+// Coloured bulbs along the snack bar's roof and awning, at the end of the year.
+function FestiveBulbs({ stand }) {
+    const { geometry, wire } = useMemo(() => {
+        const colours = ['#ff3a3a', '#3aff6a', '#ffd23a', '#4a8aff', '#ff7ad8']
+        const positions = []
+        const colourList = []
+        const segments = []
+        const colour = new THREE.Color()
+        let count = 0
+        const strand = (a, b, sag, steps) => {
+            let previous = null
+            for (let step = 0; step <= steps; step += 1) {
+                const t = step / steps
+                const local = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(Math.PI * t) * sag, a[2] + (b[2] - a[2]) * t]
+                const point = inFrame(stand, local)
+                if (previous) segments.push(...previous, ...point)
+                previous = point
+                if (step % 2 === 1) {
+                    positions.push(point[0], point[1] - 0.05, point[2])
+                    colour.set(colours[count % colours.length]).toArray(colourList, colourList.length)
+                    count += 1
+                }
+            }
+        }
+        strand([-3.65, 3.62, 2.52], [3.65, 3.62, 2.52], 0.05, 28)
+        strand([-3.65, 3.62, 2.52], [-3.65, 3.62, -2.45], 0.05, 18)
+        strand([3.65, 3.62, 2.52], [3.65, 3.62, -2.45], 0.05, 18)
+        strand([-3.55, 2.27, 3.48], [3.55, 2.27, 3.48], 0.18, 26)
+        const result = new THREE.BufferGeometry()
+        result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+        result.setAttribute('color', new THREE.Float32BufferAttribute(colourList, 3))
+        const lines = new THREE.BufferGeometry()
+        lines.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
+        return { geometry: result, wire: lines }
+    }, [stand])
+    const material = useMemo(() => new THREE.PointsMaterial({ size: 0.5, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity: 0.95,
+        depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), [])
+    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose() }, [geometry, wire, material])
+    useFrame(({ clock }) => { material.opacity = 0.8 + 0.15 * Math.sin(clock.elapsedTime * 1.1) })
+    return <group>
+        <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
+        <lineSegments geometry={wire}><lineBasicMaterial color="#121110" /></lineSegments>
+    </group>
+}
+
+// ------------------------------------------------------------------ all of it
+
+export default function DriveInLife({ states, visible, sky, anchor, life, season, screen, booth, stand }) {
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    return <group>
+        <DriveInSky sky={sky} anchor={anchor} life={life} visible={visible} />
+        <ProjectorHiccup state={states['drive-in-hiccup']} life={life} at={booth} reduced={reduced} />
+        <Fireworks state={states['drive-in-fireworks']} life={life} screen={screen} reduced={reduced} />
+        <Plane state={states['drive-in-plane']} />
+        {season.festive && <FestiveBulbs stand={stand} />}
+    </group>
+}

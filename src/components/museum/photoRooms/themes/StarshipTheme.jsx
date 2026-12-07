@@ -7,6 +7,16 @@ import { GLSL_NOISE, Glow, glowTexture, Instances, LightBeam, Particles, PhotoSc
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
+import StarshipLife from './StarshipLife'
+import { useHappenings } from './roomLife'
+
+// What happens on its own (StarshipLife.jsx).
+const HAPPENINGS = [
+    { id: 'starship-shuttle', every: 270, seconds: 42 },
+    { id: 'starship-comet', every: 330, seconds: 50 },
+    { id: 'starship-announce', every: 240, seconds: 12 },
+    { id: 'starship-flyby', every: 3600, seconds: 70 },
+]
 
 // Observation Deck: the bridge of a starship. The photo hangs as a hologram
 // before a great window onto a nebula and a ringed planet. The hull's ribs
@@ -438,7 +448,7 @@ function Hyperspace({ drive }) {
 }
 
 // The sky dome, blue-shifted and starless while the ship is in hyperspace.
-function StarshipSky({ drive }) {
+function StarshipSky({ drive, life }) {
     const holder = useRef(null)
     const found = useRef(null)
     const blue = useMemo(() => ({ top: new THREE.Color('#06123a'), bottom: new THREE.Color('#0c2266'), horizon: new THREE.Color('#1a3c96') }), [])
@@ -454,6 +464,8 @@ function StarshipSky({ drive }) {
         const warp = drive.current.warp
         for (const key of ['top', 'bottom', 'horizon']) uniforms[key].value.copy(base[key]).lerp(blue[key], warp * 0.85)
         uniforms.stars.value = 1 - 0.85 * warp
+        // A passing world (StarshipLife): the nebula behind it glows brighter.
+        uniforms.nebula.value = 1 + 0.7 * life.nebula
     })
     return <group ref={holder}>
         <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} nebula={1} />
@@ -1230,11 +1242,16 @@ function ExitWall() {
 
 const PANEL_LIGHT = new THREE.Color('#dcecff')
 const CYAN_LIGHT = new THREE.Color('#57dcff')
+const AMBER_LIGHT = new THREE.Color('#ffb347')
 
 export default function StarshipTheme({ world, theme, photo, quality, visible }) {
     // The hyperdrive's state, run by the throttle and read by everything it moves.
     const drive = useRef({ phase: 'idle', t: 0, warp: 0, travel: 0, flash: 0, kick: 0, rumble: 0, dim: 0, lever: 0, planet: 1, asteroids: 0, dropEarly: false })
     const interior = useRef(null)
+    // The happenings (StarshipLife); `life` carries the lights' dip and the nebula's glow.
+    const states = useHappenings(world, HAPPENINGS, visible)
+    const life = useMemo(() => ({ lights: 1, amber: 0, nebula: 0 }), [])
+    const anchor = useRef(null)
     useFrame(({ clock }) => {
         const state = drive.current
         const { panelLight, cyan: strip } = materials()
@@ -1247,8 +1264,9 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
             interior.current.rotation.z = shake * 0.0015 * Math.sin(t * 29)
         }
         const flicker = 1 - 0.45 * state.kick * (0.5 + 0.5 * Math.sin(t * 70))
-        panelLight.color.copy(PANEL_LIGHT).multiplyScalar((1 - 0.3 * state.dim) * flicker)
-        strip.color.copy(CYAN_LIGHT).multiplyScalar(1 + 0.8 * state.warp)
+        // An announcement (StarshipLife) dips the panels and turns the strips amber.
+        panelLight.color.copy(PANEL_LIGHT).multiplyScalar((1 - 0.3 * state.dim) * flicker * life.lights)
+        strip.color.copy(CYAN_LIGHT).lerp(AMBER_LIGHT, life.amber).multiplyScalar(1 + 0.8 * state.warp)
     })
     // The bridge's lights are shared materials: leave them as found.
     useEffect(() => () => {
@@ -1262,8 +1280,9 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
     }, [])
     const plates = useMemo(() => scaleUV(new THREE.PlaneGeometry(LOWER[0] * 2, BACK - FRONT), LOWER[0] * 2 / 4, (BACK - FRONT) / 4), [])
     const { cyan } = materials()
-    return <group>
-        <StarshipSky drive={drive} />
+    return <group ref={anchor}>
+        <StarshipSky drive={drive} life={life} />
+        <StarshipLife states={states} life={life} anchor={anchor} />
         <Planet drive={drive} />
         <Asteroids quality={quality} drive={drive} />
         <Hyperspace drive={drive} />
