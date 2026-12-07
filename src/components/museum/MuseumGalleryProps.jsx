@@ -49,6 +49,7 @@ export function MuseumFlashBursts() {
             sprite.visible = true
             sprite.position.set(...burst.position)
             sprite.material.opacity = (1 - t) ** 2
+            sprite.material.color.set(burst.color ?? '#ffffff')
             sprite.scale.setScalar(burst.size * (0.7 + 0.5 * t))
         })
     })
