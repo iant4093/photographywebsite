@@ -61,6 +61,20 @@ async function answerDialog(name, button) {
 }
 
 describe('ManageAlbums', () => {
+  it('opens an album’s photos by clicking its row, and closes them again', async () => {
+    api.fetchAlbumMediaPage.mockResolvedValue({ album: albums[0], items: [{ id: 'p1', rawKey: 'albums/photo/raw.jpg', thumbnailUrl: 'https://cdn.test/thumb.jpg' }], nextCursor: null })
+    mounted()
+    const open = await screen.findByRole('button', { name: 'Summer' })
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(open)
+    expect(await screen.findByRole('group', { name: 'Item 1 controls' })).toBeInTheDocument()
+    expect(open).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(open)
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Item 1 controls' })).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Arrange' }))
+    expect(screen.queryByRole('button', { name: 'Summer' })).toBeNull()
+  })
+
   it('opens an admin photo viewer with zoom, camera settings, and only admin actions', async () => {
     const item = {
       id: 'photo-one', rawKey: 'albums/photo/raw.jpg', thumbnailUrl: 'https://cdn.test/thumb.jpg',

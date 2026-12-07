@@ -131,11 +131,12 @@ describe('App routing shell', () => {
     expect(container.firstElementChild).toHaveAttribute('data-theme', 'light')
   })
 
-  it('renders the raw photo viewer with public gallery styling instead of admin chrome', async () => {
+  it('keeps Camera backups inside the admin portal', async () => {
     const { container } = render(<MemoryRouter initialEntries={['/admin/raw-photos']}><App /></MemoryRouter>)
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Raw photo viewer route' })).toBeInTheDocument())
-    expect(container.firstElementChild).toHaveClass('linen-site')
-    expect(container.firstElementChild).not.toHaveClass('linen-admin')
+    expect(container.firstElementChild).toHaveClass('linen-site', 'linen-admin')
+    expect(screen.getByRole('link', { name: 'Camera backups' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByTestId('mock-navbar')).toBeNull()
   })
 
   it('defaults to light mode and persists an explicit public dark preference', () => {

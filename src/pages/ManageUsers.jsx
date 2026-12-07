@@ -111,7 +111,7 @@ function ManageUsers() {
                                 <tr key={user.sub || user.email}>
                                     <th scope="row">{user.email}</th>
                                     <td><StatusDot tone={tone}>{label}</StatusDot></td>
-                                    <td className={created ? undefined : 'admin-clients-muted'}>{created || 'Unknown'}</td>
+                                    <td className={`admin-clients-created${created ? '' : ' admin-clients-muted'}`}>{created || 'Unknown'}</td>
                                     <td className="admin-clients-actions-cell">
                                         <div className="admin-clients-actions">
                                             <Link className="admin-button is-quiet" to={newAlbumLink(user.email)}>

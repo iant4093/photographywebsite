@@ -153,6 +153,7 @@ function App() {
                             <Route path="/admin/github-analytics" element={<ProtectedRoute adminOnly><GitHubAnalytics /></ProtectedRoute>} />
                             <Route path="/admin/site-health" element={<ProtectedRoute adminOnly><SiteHealth /></ProtectedRoute>} />
                             <Route path="/admin/audit-log" element={<ProtectedRoute adminOnly><AuditLog /></ProtectedRoute>} />
+                            <Route path="/admin/raw-photos" element={<ProtectedRoute adminOnly><RawPhotoViewer /></ProtectedRoute>} />
                             <Route path="/admin/upload" element={<ProtectedRoute adminOnly><Upload /></ProtectedRoute>} />
                             <Route path="/admin/upload-video" element={<Navigate to="/admin/upload?type=video" replace />} />
                             <Route path="/admin/hero" element={<ProtectedRoute adminOnly><ManageHero /></ProtectedRoute>} />
@@ -164,8 +165,6 @@ function App() {
                             <Route path="/admin/users/edit" element={<Navigate to="/admin/users" replace />} />
                             <Route path="/admin/users/delete" element={<Navigate to="/admin/users" replace />} />
                         </Route>
-                        {/* Camera backups present photos like the public galleries. */}
-                        <Route path="/admin/raw-photos" element={<ProtectedRoute adminOnly><RawPhotoViewer /></ProtectedRoute>} />
                         <Route path="/dashboard" element={<ProtectedRoute><UserDashboard /></ProtectedRoute>} />
                         <Route path="*" element={<NotFound />} />
                     </Routes>

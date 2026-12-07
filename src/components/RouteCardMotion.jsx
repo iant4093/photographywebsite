@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
 import { watchTouchScroll } from '../utils/touchScrollIntent'
+import { usesAdminChrome } from '../utils/adminRoutes'
 import './RouteCardMotion.css'
 
 const reducedMotion = '(prefers-reduced-motion: reduce)'
@@ -959,6 +960,14 @@ export default function RouteCardMotion() {
         const from = runtime.history.get(prior.key)
         const to = runtime.history.get(location.key)
         runtime.pending = undefined
+        // Admin pages switch in place beside a fixed sidebar: a fade there only
+        // flashes the new page, hides it, then fades it back in.
+        if (usesAdminChrome(prior.pathname) && usesAdminChrome(location.pathname)) {
+            runtime.stop?.()
+            runtime.stop = undefined
+            runtime.inline = undefined
+            return
+        }
         if (pending && performance.now() - pending.time < 1500
             && (!pending.path || pending.path === pathOf(location))) {
             if (!pending.returning) runtime.history.set(location.key, pending.record)

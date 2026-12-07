@@ -9,7 +9,7 @@ import {
     storeRawPhotoFolder,
     toViewerPhoto,
 } from '../utils/rawPhotoViewer'
-import AlbumLoadingSkeleton from '../components/AlbumLoadingSkeleton'
+import { AdminPage, EmptyState, LoadError, Notice, PanelLoading } from '../components/admin/AdminKit'
 import AlbumPhotoSections from '../components/AlbumPhotoSections'
 import PhotoLightbox from '../components/PhotoLightbox'
 import usePhotoSections from '../hooks/usePhotoSections'
@@ -130,31 +130,21 @@ export default function RawPhotoViewer() {
 
     const path = data?.path || []
     const folders = data?.folders || []
-    const title = data?.folder?.name || 'Raw Photo Backup'
+    const title = data?.isRoot ? 'Camera backups' : data?.folder?.name || 'Camera backups'
+
+    const countLabel = data ? (data.album || photos.length ? photoCount(photos.length) : folderCount(folders.length)) : undefined
 
     return (
-        <div aria-busy={pending} className="linen-gallery-page raw-photos-page flex-1 animate-fade-in min-h-screen pb-16 pt-[88px] md:pt-[104px]">
-            <div className="max-w-7xl mx-auto px-6 pt-8 md:pt-12">
-                <Link to="/admin" className="linen-gallery-back inline-flex items-center gap-2 text-sm font-medium text-warm-gray hover:text-amber transition-colors duration-200 mb-6 cursor-pointer">
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                    </svg>
-                    Back to admin
-                </Link>
+        <AdminPage title={data ? title : 'Camera backups'} description={countLabel}
+            className="raw-photos-page linen-gallery-page" aria-busy={pending}>
+            {failed && <LoadError title="This folder could not be loaded." message={failed} onRetry={reload} />}
 
-                {failed && (
-                    <div className="raw-photos-error" role="alert">
-                        <p className="raw-photos-error-title">This folder could not be loaded.</p>
-                        <p className="raw-photos-error-message">{failed}</p>
-                        <button type="button" className="raw-photos-retry" onClick={reload}>Try again</button>
-                    </div>
-                )}
+            {!failed && !data && <PanelLoading label="Loading camera backups" />}
 
-                {!failed && !data && <AlbumLoadingSkeleton />}
-
-                {!failed && data && (
-                    <div className={`raw-photos-content ${pending ? 'is-pending' : ''}`}>
-                        <div key={shownFolderId} className="animate-fade-in">
+            {!failed && data && (
+                <div className={`raw-photos-content ${pending ? 'is-pending' : ''}`}>
+                    <div key={shownFolderId} className="raw-photos-body">
+                        {path.length > 1 && (
                             <nav aria-label="Folder path" className="raw-photos-path">
                                 <ol>
                                     {path.map((entry, index) => (
@@ -166,74 +156,54 @@ export default function RawPhotoViewer() {
                                     ))}
                                 </ol>
                             </nav>
+                        )}
 
-                            <div className="linen-gallery-header mb-12 flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-warm-gray/10 animate-fade-in">
-                                <div className="min-w-0 animate-slide-up">
-                                    {!photos.length && <p className="raw-photos-eyebrow">{data.isRoot ? 'Camera originals' : 'Raw photo backup'}</p>}
-                                    <h1 className="font-serif text-4xl md:text-5xl font-semibold text-charcoal mb-4 w-fit">{title}</h1>
-                                    <p className="text-sm text-warm-gray/70 mt-4 uppercase tracking-wider font-medium">
-                                        {data.album || photos.length ? photoCount(photos.length) : folderCount(folders.length)}
-                                    </p>
-                                </div>
-                            </div>
+                        {data.truncated && <Notice>Showing first 10,000 items.</Notice>}
 
-                            {data.truncated && (
-                                <p className="raw-photos-notice" role="status">
-                                    Showing first 10,000 items.
-                                </p>
-                            )}
+                        {folders.length > 0 && (
+                            <ul className="raw-photos-folders" aria-label="Folders">
+                                {folders.map((entry) => (
+                                    <li key={entry.id}>
+                                        <Link className="raw-photos-folder" to={folderHref(entry, false)} title={entry.name}>
+                                            <FolderIcon />
+                                            <span className="raw-photos-folder-name">{entry.name}</span>
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
 
-                            {folders.length > 0 && (
-                                <ul className="raw-photos-folders" aria-label="Folders">
-                                    {folders.map((entry) => (
-                                        <li key={entry.id}>
-                                            <Link className="raw-photos-folder" to={folderHref(entry, false)} title={entry.name}>
-                                                <FolderIcon />
-                                                <span className="raw-photos-folder-name">{entry.name}</span>
-                                            </Link>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-
-                            {photos.length > 0 && (
-                                <div className="mb-12">
-                                    <AlbumPhotoSections
-                                        sections={sections}
-                                        albumTitle={title}
-                                        onOpen={openPhoto}
-                                        onIntent={handleIntent}
-                                        onMediaError={handleMediaError}
-                                        eagerImageCount={eagerImageCount}
-                                        itemLabel="Photo"
-                                        prioritizeViewport
-                                    />
-                                </div>
-                            )}
-
-                            {!folders.length && !photos.length && (
-                                <div className="text-center py-20 text-warm-gray">
-                                    <p className="text-lg">This folder has no photos.</p>
-                                </div>
-                            )}
-                        </div>
-
-                        {lightboxIndex !== null && activeImages[lightboxIndex] && (
-                            <PhotoLightbox
-                                images={activeImages}
-                                index={lightboxIndex}
-                                motionOrigin={motionOrigin}
-                                ariaLabel={`Photo viewer for ${title}`}
-                                onClose={closeLightbox}
-                                onNext={goNext}
-                                onPrevious={goPrev}
-                                canShare={false}
+                        {photos.length > 0 && (
+                            <AlbumPhotoSections
+                                sections={sections}
+                                albumTitle={title}
+                                onOpen={openPhoto}
+                                onIntent={handleIntent}
                                 onMediaError={handleMediaError}
+                                eagerImageCount={eagerImageCount}
+                                itemLabel="Photo"
+                                prioritizeViewport
                             />
                         )}
+
+                        {!folders.length && !photos.length && <EmptyState>This folder has no photos.</EmptyState>}
                     </div>
-                )}
-            </div>
-        </div>
+
+                    {lightboxIndex !== null && activeImages[lightboxIndex] && (
+                        <PhotoLightbox
+                            images={activeImages}
+                            index={lightboxIndex}
+                            motionOrigin={motionOrigin}
+                            ariaLabel={`Photo viewer for ${title}`}
+                            onClose={closeLightbox}
+                            onNext={goNext}
+                            onPrevious={goPrev}
+                            canShare={false}
+                            onMediaError={handleMediaError}
+                        />
+                    )}
+                </div>
+            )}
+        </AdminPage>
     )
 }

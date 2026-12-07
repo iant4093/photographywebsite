@@ -196,7 +196,7 @@ function AdminDashboard() {
     return (
         <AdminPage title="Overview" description={today} actions={(
             <>
-                <Link to="/" className="admin-button">View site ↗</Link>
+                <Link to="/" className="admin-button admin-hide-phone">View site ↗</Link>
                 <Link to="/admin/upload" className="admin-button is-primary">New album</Link>
             </>
         )}>

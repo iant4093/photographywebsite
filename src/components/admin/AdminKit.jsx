@@ -5,9 +5,9 @@ import './admin.css'
 
 // Shared building blocks for every admin page. Styling lives in admin.css.
 
-export function AdminPage({ title, description, actions, narrow = false, className = '', children }) {
+export function AdminPage({ title, description, actions, narrow = false, className = '', children, ...props }) {
     return (
-        <div className={`admin-page${narrow ? ' is-narrow' : ''}${className ? ` ${className}` : ''}`}>
+        <div className={`admin-page${narrow ? ' is-narrow' : ''}${className ? ` ${className}` : ''}`} {...props}>
             <header className="admin-page-header">
                 <div>
                     <h1 tabIndex={-1}>{title}</h1>

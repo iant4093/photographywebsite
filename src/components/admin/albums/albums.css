@@ -26,6 +26,18 @@
 .admin-albums-client { position: relative; flex: 1 1 13rem; }
 .admin-albums-toolbar .admin-segmented button { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .admin-albums-arrange { min-height: 2.6rem; }
+/* Desktop: the folded filters sit inline with the rest of the toolbar. */
+.admin-albums-filters { display: contents; }
+
+@media (max-width: 640px) {
+  /* A sticky toolbar would cover half a phone screen while scrolling. */
+  .admin-albums-toolbar { position: static; gap: 0.6rem; padding: 0.7rem; }
+  .admin-albums-search { flex: 1 1 10rem; }
+  .admin-albums-filters-toggle { min-height: 2.75rem; flex: none; }
+  .admin-albums-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; flex-basis: 100%; }
+  .admin-albums-client,
+  .admin-albums-category { flex: 1 1 100%; }
+}
 
 .admin-albums-client-results {
   position: absolute;
@@ -131,6 +143,24 @@
   overflow-wrap: anywhere;
 }
 .admin-albums-meta { color: var(--admin-muted); font-size: 0.78rem; }
+/* The title button's hit area stretches over the whole row; real controls sit above it. */
+.admin-albums-open {
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.admin-albums-open::after { content: ""; position: absolute; z-index: 0; inset: 0; }
+.admin-albums-open:focus-visible { outline: none; }
+.admin-albums-open:focus-visible::after { outline: 2px solid var(--admin-ink); outline-offset: -2px; }
+.admin-albums-row-line:has(.admin-albums-open):hover { background: color-mix(in srgb, var(--admin-ink) 4%, transparent); }
+.admin-albums-row-line:has(.admin-albums-open):hover .admin-albums-open { text-decoration: underline; text-underline-offset: 3px; }
+.admin-albums-menu-wrap,
+.admin-albums-arrows { position: relative; z-index: 1; }
 .admin-albums-visibility { flex: 0 0 9.4rem; font-size: 0.78rem; }
 .admin-albums-drive { flex: 0 0 7rem; }
 .admin-albums-drive .admin-status { font-size: 0.78rem; }
