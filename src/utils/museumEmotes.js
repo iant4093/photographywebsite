@@ -3,20 +3,22 @@ export const MUSEUM_WORM_DURATION = 5.49
 // `reach`: how far the body reaches (m) during the move in 16 equal wedges
 // around the dancer, wedge 0 straight ahead and turning left, measured over
 // every avatar (tests/browser/museum-collision-sweep.mjs, profiles phase)
-// plus 2 cm. museumEmoteFits checks it against walls and props.
+// plus 2 cm; 5 cm for point, backflip and worm, whose hands and feet sweep
+// past desk tops, curtain rails and wall trim that stand a little proud of
+// their colliders. museumEmoteFits checks it against walls and props.
 export const MUSEUM_EMOTES = [
     { id: 'wave', label: 'Wave', duration: 3.4, seated: true,
         reach: [0.32, 0.32, 0.41, 0.51, 0.49, 0.41, 0.32, 0.29, 0.28, 0.30, 0.33, 0.40, 0.55, 0.83, 0.86, 0.47] },
     { id: 'laugh', label: 'Laugh', duration: 3.3, seated: true,
         reach: [0.67, 0.48, 0.46, 0.54, 0.54, 0.46, 0.35, 0.40, 0.45, 0.45, 0.37, 0.42, 0.48, 0.54, 0.61, 0.65] },
     { id: 'point', label: 'Point', duration: 2.4, seated: true,
-        reach: [0.44, 0.35, 0.39, 0.44, 0.44, 0.41, 0.35, 0.37, 0.40, 0.67, 0.67, 0.55, 0.52, 0.59, 0.76, 1.12] },
+        reach: [0.47, 0.38, 0.42, 0.47, 0.47, 0.44, 0.38, 0.40, 0.43, 0.70, 0.70, 0.58, 0.55, 0.62, 0.79, 1.15] },
     { id: 'clap', label: 'Clap', duration: 3.2, seated: true,
         reach: [0.56, 0.56, 0.52, 0.47, 0.54, 0.50, 0.36, 0.30, 0.29, 0.30, 0.33, 0.49, 0.52, 0.49, 0.53, 0.55] },
     { id: 'backflip', label: 'Backflip', duration: 1.93, height: 3.45,
-        reach: [0.85, 0.87, 0.87, 0.91, 1.01, 1.14, 1.12, 1.15, 1.17, 1.06, 1.18, 1.14, 0.99, 0.66, 0.87, 0.90] },
+        reach: [0.88, 0.90, 0.90, 0.94, 1.04, 1.17, 1.15, 1.18, 1.20, 1.09, 1.21, 1.17, 1.02, 0.69, 0.90, 0.93] },
     { id: 'worm', label: 'Worm', duration: MUSEUM_WORM_DURATION, bpm: 118,
-        reach: [1.48, 1.55, 1.03, 0.61, 0.54, 0.53, 0.51, 1.10, 1.54, 1.13, 0.50, 0.52, 0.52, 0.62, 1.03, 1.52] },
+        reach: [1.51, 1.58, 1.06, 0.64, 0.57, 0.56, 0.54, 1.13, 1.57, 1.16, 0.53, 0.55, 0.55, 0.65, 1.06, 1.55] },
     // Travels, turning with the view: it needs this room to start, then
     // moves with the walking body so it never sticks to a wall.
     { id: 'griddy', label: 'Griddy', bpm: 120, speed: 1.7,
