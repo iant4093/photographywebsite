@@ -304,7 +304,7 @@ export function Birdhouse({ bench, scope, active }) {
         const state = timeline.current
         const now = clock.elapsedTime
         const knockAge = now - state.knock
-        crossed(KNOCKS, state.lastKnock, knockAge, () => playMuseumSound('click', { at: house, volume: 0.9, wet: 0.15 }))
+        crossed(KNOCKS, state.lastKnock, knockAge, () => playMuseumSound('knock', { at: house, volume: 0.9, wet: 0.15 }))
         state.lastKnock = knockAge
         const age = now - state.bird
         crossed(BIRD_MARKS, state.lastBird, age, mark => playMuseumSound(mark.sound, { at: house, volume: mark.volume }))
@@ -427,7 +427,7 @@ export function StoneSkipping({ scope, active, ripples }) {
                     sprite.scale.setScalar(segment.last ? 0.55 : 0.32)
                 }
                 if (segment.last) playMuseumSound('splash', { at: segment.to, volume: 0.45 })
-                else playMuseumSound('click', { at: segment.to, volume: 0.55, wet: 0.2 })
+                else playMuseumSound('plip', { at: segment.to, volume: 0.7, wet: 0.2 })
             }
             if (now >= segment.t0 && now < segment.t1 && target) {
                 const u = (now - segment.t0) / (segment.t1 - segment.t0)

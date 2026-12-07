@@ -364,6 +364,19 @@ const RECIPES = {
         }
         return 0.8
     },
+    knock: (out, bus, t) => {
+        // Knuckle on a small wooden box: a dull thump and a short body tone.
+        noise(out, bus, { start: t, peak: 0.16, decay: 0.03, filter: 'lowpass', frequency: 1400 })
+        tone(out, { frequency: 310, to: 240, glide: 0.06, start: t, attack: 0.002, peak: 0.12, decay: 0.09 })
+        tone(out, { frequency: 760, start: t, attack: 0.002, peak: 0.03, decay: 0.04 })
+        return 0.4
+    },
+    plip: (out, bus, t) => {
+        // A pebble kissing water: a rising droplet over a little splash.
+        noise(out, bus, { start: t, peak: 0.06, decay: 0.09, filter: 'lowpass', frequency: 2600, to: 900, sweep: 0.08 })
+        tone(out, { frequency: 700, to: 1700, glide: 0.05, start: t + 0.01, attack: 0.003, peak: 0.07, decay: 0.06 })
+        return 0.4
+    },
     bamboo: (out, bus, t) => {
         // A hollow knock: two short resonant tones over a woody click.
         noise(out, bus, { start: t, peak: 0.18, decay: 0.02, frequency: 1800, q: 2 })
