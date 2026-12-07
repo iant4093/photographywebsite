@@ -722,7 +722,10 @@ export function setMuseumBed(kind) {
     gain.connect(bus.master)
     const bed = { kind, bus, gain, stopped: false }
     Object.assign(bed, BEDS[kind](bus, bed))
-    gain.gain.setTargetAtTime(1, bus.context.currentTime, 1.2)
+    // Walking in, the room's sound swells a little, then settles.
+    const now = bus.context.currentTime
+    gain.gain.setTargetAtTime(1.35, now, 0.9)
+    gain.gain.setTargetAtTime(1, now + 3.5, 2.2)
     activeBed = bed
     return true
 }
@@ -820,6 +823,16 @@ export function createMuseumEmitter(kind, position, reach = 10) {
     }
     return emitter
 }
+
+// Rooms bring their own sounds: one-shots `(out, bus, t) => seconds` and
+// emitters `(bus, gain) => ({ nodes, timers, bed? })`, written with the kit.
+// Names must not clash with the built-in ones.
+export function registerMuseumSounds({ recipes = {}, emitters = {} } = {}) {
+    for (const [name, recipe] of Object.entries(recipes)) if (!RECIPES[name]) RECIPES[name] = recipe
+    for (const [name, emitter] of Object.entries(emitters)) if (!EMITTERS[name]) EMITTERS[name] = emitter
+}
+
+export const museumSoundKit = Object.freeze({ tone, noise, strike, envelope, loop, drone, scheduler, output, random, pick, clamp })
 
 // For the offline loudness check (tests/browser/museum-sound-levels.mjs).
 export const museumSoundInternals = { busFor, output, RECIPES, BEDS, EMITTERS }
