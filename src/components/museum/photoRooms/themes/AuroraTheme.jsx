@@ -1,9 +1,12 @@
 /* eslint-disable react-hooks/immutability -- Snow, ice and fire shaders and the fire's glow animate in place every frame. */
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { blurredLayer, Glow, glowTexture, GLSL_NOISE, Instances, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle, useTime } from '../kit'
+import { useMuseumProp } from '../../useMuseumProp'
+import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
+import { playMuseumSound } from '../../museumSound'
 
 // Aurora Tundra: a frozen plain under the northern lights. The photo is set in
 // a slab of cracked ice; a campfire, an igloo, a lit canvas tent and a dog
@@ -498,14 +501,97 @@ void main() {
     gl_FragColor = vec4(colour, smoothstep(1.0, 0.8, r));
 }`
 
-function FireGlow({ position, color, size, opacity, speed, seed }) {
+// A burst of sparks thrown up when the fire is stoked: each one leaves the
+// coals fast, slows in the air, keeps rising on the heat and cools from
+// yellow-white to red as it dies. Driven by one uniform, `age`.
+const SPARK_VERTEX = /* glsl */`
+attribute vec4 seed;
+uniform float age; uniform float size; uniform float pixelRatio;
+varying float vHeat; varying float vAlpha;
+void main() {
+    float t = max(age - seed.z * 0.3, 0.0);
+    float life = 1.1 + 1.5 * seed.w;
+    float k = t / life;
+    float angle = seed.x * 6.2832;
+    float spread = 0.5 + 1.3 * seed.y;
+    vec3 velocity = vec3(cos(angle) * spread, 3.0 + 3.6 * seed.w, sin(angle) * spread);
+    vec3 p = vec3(cos(angle) * 0.2, 0.3, sin(angle) * 0.2) + velocity * (1.0 - exp(-1.7 * t)) / 1.7;
+    p.y += 0.5 * t;
+    p.x += sin(t * 5.0 + seed.y * 30.0) * 0.15 * t;
+    p.z += cos(t * 4.3 + seed.x * 30.0) * 0.15 * t;
+    vHeat = 1.0 - k;
+    vAlpha = step(seed.z * 0.3, age) * (1.0 - smoothstep(0.55, 1.0, k));
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    gl_PointSize = size * pixelRatio * (0.6 + 0.8 * seed.y) * (0.45 + 0.55 * vHeat) * (240.0 / max(-mv.z, 0.5));
+}`
+
+const SPARK_FRAGMENT = /* glsl */`
+varying float vHeat; varying float vAlpha;
+void main() {
+    float a = pow(max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0), 1.6);
+    vec3 colour = mix(vec3(1.4, 0.25, 0.04), vec3(2.6, 1.9, 0.9), smoothstep(0.3, 0.95, vHeat));
+    gl_FragColor = vec4(colour, a * vAlpha);
+}`
+
+const SPARK_SECONDS = 3.1
+
+// A fixed set of sparks; two take turns so a second poke doesn't cut the
+// first burst short.
+function SparkBurst({ stoke, index, count }) {
+    const geometry = useMemo(() => {
+        const random = seeded(90 + index)
+        const seeds = new Float32Array(count * 4)
+        for (let item = 0; item < seeds.length; item += 1) seeds[item] = random()
+        const result = new THREE.BufferGeometry()
+        result.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3))
+        result.setAttribute('seed', new THREE.BufferAttribute(seeds, 4))
+        return result
+    }, [count, index])
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: { age: { value: -1 }, size: { value: 0.11 }, pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) } },
+        vertexShader: SPARK_VERTEX, fragmentShader: SPARK_FRAGMENT,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+    }), [])
+    useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+    const points = useRef(null)
+    useFrame(() => {
+        if (!points.current) return
+        const age = stoke.current.bursts[index]
+        points.current.visible = age >= 0 && age < SPARK_SECONDS
+        material.uniforms.age.value = age
+    })
+    return <points ref={points} geometry={geometry} material={material} visible={false} frustumCulled={false} renderOrder={6} />
+}
+
+// Uses of a prop closer together than `seconds` are ignored.
+function useCooldown(seconds) {
+    const last = useRef(-Infinity)
+    return () => {
+        const now = performance.now() / 1000
+        if (now - last.current < seconds) return false
+        last.current = now
+        return true
+    }
+}
+
+// A glow sprite whose brightness is set every frame (a flash, a glint).
+function useGlowSprite(color, softness = 1.6) {
+    const material = useMemo(() => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0, depthWrite: false,
+        blending: THREE.AdditiveBlending, toneMapped: false, fog: false }), [color, softness])
+    useEffect(() => () => material.dispose(), [material])
+    return material
+}
+
+function FireGlow({ position, color, size, opacity, speed, seed, stoke, boost = 1 }) {
     const sprite = useRef(null)
     useFrame(({ clock }) => {
         if (!sprite.current) return
         const t = clock.elapsedTime * speed + seed
         const flicker = 0.82 + 0.1 * Math.sin(t * 7.3) + 0.08 * Math.sin(t * 13.1 + 1.3)
-        sprite.current.material.opacity = opacity * flicker
-        sprite.current.scale.setScalar(size * (0.95 + 0.05 * flicker))
+        const surge = stoke.current.surge
+        sprite.current.material.opacity = opacity * flicker * (1 + boost * surge)
+        sprite.current.scale.setScalar(size * (0.95 + 0.05 * flicker) * (1 + 0.3 * boost * surge))
     })
     return <sprite ref={sprite} position={position} scale={[size, size, 1]} renderOrder={4}>
         <spriteMaterial map={glowTexture(1.6)} color={color} transparent opacity={opacity} depthWrite={false} blending={THREE.AdditiveBlending}
@@ -515,7 +601,7 @@ function FireGlow({ position, color, size, opacity, speed, seed }) {
 
 // Flicker a theme point light (ThemeLights renders them; found by position
 // under this room's root once it exists).
-function useFlickeringLight(anchor, at, base) {
+function useFlickeringLight(anchor, at, base, stoke) {
     const light = useRef(null)
     const tries = useRef(0)
     useFrame(({ clock }) => {
@@ -530,12 +616,45 @@ function useFlickeringLight(anchor, at, base) {
         if (!light.current) return
         const t = clock.elapsedTime
         light.current.intensity = base * (0.86 + 0.08 * Math.sin(t * 7.3) + 0.06 * Math.sin(t * 13.1 + 1.3) + 0.04 * Math.sin(t * 23.7))
+            * (1 + 0.45 * stoke.current.surge)
     })
 }
 
-function Campfire({ position, quality, bark, rock, light }) {
+function Campfire({ position, quality, bark, rock, light, scope, active }) {
     const anchor = useRef(null)
-    useFlickeringLight(anchor, light?.position ?? [0, -99, 0], light?.intensity ?? 0)
+    // Stoking: `energy` jumps with each poke and burns down over a few
+    // seconds; `surge` follows it, quickly up and slowly down, so the flames
+    // swell and settle rather than pop. Spark bursts age here too.
+    const stoke = useRef({ energy: 0, surge: 0, bursts: [-1, -1], next: 0 })
+    useFlickeringLight(anchor, light?.position ?? [0, -99, 0], light?.intensity ?? 0, stoke)
+    const flameGroup = useRef(null)
+    const ready = useCooldown(1.4)
+    const [fx, , fz] = position
+    useMuseumProp({
+        id: 'aurora-campfire', scope, active, radius: 0.75, position: [fx, 0.7, fz],
+        label: 'Stoke the fire',
+        onUse: () => {
+            if (!ready()) return
+            const state = stoke.current
+            state.energy = Math.min(1.6, state.energy + 1)
+            state.bursts[state.next] = 0
+            state.next = 1 - state.next
+            playMuseumSound('crackle', { at: [fx, 0.5, fz] })
+            playMuseumSound('whoosh', { at: [fx, 0.8, fz], volume: 0.45 })
+        },
+    })
+    useMuseumSoundEmitter('fire', [fx, 0.5, fz], { reach: 12, active })
+    useFrame((_, delta) => {
+        const state = stoke.current
+        const step = Math.min(delta, 0.05)
+        state.energy = Math.max(0, state.energy - step * 0.32)
+        const target = Math.min(state.energy, 1)
+        state.surge = THREE.MathUtils.damp(state.surge, target, target > state.surge ? 7 : 1.6, step)
+        for (let index = 0; index < 2; index += 1) if (state.bursts[index] >= 0 && state.bursts[index] < SPARK_SECONDS) state.bursts[index] += step
+        // Taller from the coals up, a little wider.
+        const surge = state.surge
+        flameGroup.current?.scale.set(1 + 0.18 * surge, 1 + 0.3 * surge, 1 + 0.18 * surge)
+    })
     const flames = useMemo(() => [0, 1, 2, 3, 4].map(seed => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, seed: { value: seed * 3.7 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -592,12 +711,16 @@ function Campfire({ position, quality, bark, rock, light }) {
         <Instances geometry={stone} material={stoneMaterial} items={stones} />
         <Instances geometry={logGeometry} material={charred} items={logs} />
         <mesh material={coals} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.65, 24]} /></mesh>
-        {flameShapes.map(({ material, position: p, rotation, size }, index) => <mesh key={index} material={material} position={p} rotation={rotation}>
-            <planeGeometry args={size} />
-        </mesh>)}
-        <FireGlow position={[0, 0.35, 0]} color="#fff0c0" size={1.5} opacity={0.85} speed={1.4} seed={5} />
-        <FireGlow position={[0, 0.9, 0]} color="#ff8a2a" size={5} opacity={0.6} speed={1} seed={0} />
-        <FireGlow position={[0, 0.15, 0]} color="#ff5a14" size={9} opacity={0.26} speed={0.7} seed={2} />
+        <group ref={flameGroup}>
+            {flameShapes.map(({ material, position: p, rotation, size }, index) => <mesh key={index} material={material} position={p} rotation={rotation}>
+                <planeGeometry args={size} />
+            </mesh>)}
+        </group>
+        <FireGlow position={[0, 0.35, 0]} color="#fff0c0" size={1.5} opacity={0.85} speed={1.4} seed={5} stoke={stoke} boost={0.3} />
+        <FireGlow position={[0, 0.9, 0]} color="#ff8a2a" size={5} opacity={0.6} speed={1} seed={0} stoke={stoke} boost={0.45} />
+        <FireGlow position={[0, 0.15, 0]} color="#ff5a14" size={9} opacity={0.26} speed={0.7} seed={2} stoke={stoke} boost={0.5} />
+        <SparkBurst stoke={stoke} index={0} count={high ? 90 : 50} />
+        <SparkBurst stoke={stoke} index={1} count={high ? 90 : 50} />
         <Particles kind="ember" count={high ? 90 : 40} low={[-0.4, 0.3, -0.4]} high={[0.5, 3.8, 0.5]} size={0.05} speed={1.3} color="#ffc060" colorB="#ff4a10" seed={6} />
         <Particles kind="ember" count={high ? 40 : 16} low={[-0.25, 0.5, -0.25]} high={[0.9, 6.5, 0.7]} size={0.028} speed={2.6} color="#fff0b0" colorB="#ff7a20" seed={7} />
         <Particles kind="ember" count={high ? 60 : 24} low={[-0.3, 1.3, -0.3]} high={[1.6, 8, 1.0]} size={0.6} speed={0.3} color="#4c5563" colorB="#2a313b"
@@ -749,6 +872,63 @@ function Tent({ obstacle, snowProp, quality }) {
         {/* A lantern hung by the door. */}
         <mesh position={[0.85, 1.05, 1.75]}><cylinderGeometry args={[0.07, 0.07, 0.16, 8]} /><meshBasicMaterial color="#ffd38a" toneMapped={false} /></mesh>
         <Glow position={[0.85, 1.05, 1.8]} color="#ffc070" size={1.2} opacity={0.8} />
+    </group>
+}
+
+// Sleigh bells on a leather strap across the sled's handlebar: they stir in
+// the wind, and shake and glint when rung.
+const BELLS = [-0.25, -0.125, 0, 0.125, 0.25]
+
+function SledBells({ obstacle, scope, active }) {
+    const [x, , z] = obstacle.position
+    const yaw = obstacle.rotationY
+    // The handlebar's middle (sled space [0, 1.0, -1.25]) in the room.
+    const at = [x - 1.25 * Math.sin(yaw), 1.0, z - 1.25 * Math.cos(yaw)]
+    const ring = useRef(0)
+    const bells = useRef([])
+    const glint = useRef(null)
+    const ready = useCooldown(0.5)
+    useMuseumProp({
+        id: 'aurora-sled-bells', scope, active, radius: 0.45, position: at,
+        label: 'Ring the sled bells',
+        onUse: () => {
+            if (!ready()) return
+            ring.current = 1
+            playMuseumSound('jingle', { at })
+        },
+    })
+    const brass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#d2a443', metalness: 0.85, roughness: 0.28, emissive: '#5a3a08', emissiveIntensity: 0.55 }), [])
+    const leather = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a2416', roughness: 0.75 }), [])
+    const bell = useMemo(() => new THREE.SphereGeometry(0.036, 14, 10), [])
+    const slot = useMemo(() => new THREE.TorusGeometry(0.036, 0.006, 4, 16), [])
+    const cord = useMemo(() => new THREE.CylinderGeometry(0.004, 0.004, 0.06, 4).translate(0, -0.03, 0), [])
+    const glintMaterial = useGlowSprite('#ffd890')
+    useEffect(() => () => {
+        for (const item of [brass, leather, bell, slot, cord]) item.dispose()
+    }, [brass, leather, bell, slot, cord])
+    useFrame(({ clock }, delta) => {
+        ring.current = Math.max(0, ring.current - Math.min(delta, 0.05) / 1.5)
+        const shake = ring.current ** 1.3
+        const t = clock.elapsedTime
+        bells.current.forEach((pivot, index) => {
+            if (!pivot) return
+            // A slow stir from the wind, and a hard shake that dies away.
+            pivot.rotation.x = 0.05 * Math.sin(t * 1.1 + index * 0.9) + 0.6 * shake * Math.sin(t * 31 + index * 1.9)
+            pivot.rotation.z = 0.04 * Math.sin(t * 1.4 + index * 1.3) + 0.4 * shake * Math.sin(t * 24 + index * 2.7)
+        })
+        glintMaterial.opacity = 0.55 * shake * (0.75 + 0.25 * Math.sin(t * 40))
+        if (glint.current) glint.current.visible = shake > 0.01
+    })
+    return <group position={[x, 0, z]} rotation={[0, yaw, 0]}>
+        <group position={[0, 1.08, -1.25]}>
+            <mesh material={leather} position={[0, -0.005, 0.03]}><boxGeometry args={[0.66, 0.035, 0.012]} /></mesh>
+            {BELLS.map((bx, index) => <group key={bx} ref={pivot => { bells.current[index] = pivot }} position={[bx, -0.01, 0.03]}>
+                <mesh geometry={cord} material={leather} />
+                <mesh geometry={bell} material={brass} position={[0, -0.09, 0]} />
+                <mesh geometry={slot} material={leather} position={[0, -0.09, 0]} rotation={[Math.PI / 2, 0, 0]} scale={[1.02, 1.02, 0.6]} />
+            </group>)}
+            <sprite ref={glint} material={glintMaterial} position={[0, -0.09, 0.1]} scale={[0.7, 0.7, 1]} visible={false} renderOrder={6} />
+        </group>
     </group>
 }
 
@@ -1173,7 +1353,154 @@ function CampDetails({ theme, quality, bark, rockMaterial, snowProp }) {
     </group>
 }
 
-export default function AuroraTheme({ world, theme, photo, quality }) {
+// ------------------------------------------------------------ the night sky
+
+// The sky dome with a lever on its aurora: a photograph taken of it makes the
+// curtains flare brighter and dance faster for a while, and the broad green
+// wash over the camp brightens with them. `sky` is shared with the camera and
+// the shooting stars.
+function AuroraSky({ sky }) {
+    const holder = useRef(null)
+    const found = useRef({ material: null, wash: null, base: 0, tries: 0 })
+    useFrame(({ clock }, delta) => {
+        const step = Math.min(delta, 0.05)
+        const state = sky.current
+        const parts = found.current
+        if ((!parts.material || !parts.wash) && holder.current && parts.tries < 120) {
+            parts.tries += 1
+            holder.current.traverse(object => { if (object.material?.uniforms?.aurora) parts.material = object.material })
+            // The theme's first spot: the aurora's wash from high overhead.
+            let root = holder.current
+            while (root.parent) root = root.parent
+            root.traverse(object => {
+                if (object.isSpotLight && object.position.y > 25 && !parts.wash) {
+                    parts.wash = object
+                    parts.base = object.intensity
+                }
+            })
+        }
+        state.shotAge += step
+        const target = state.shotAge < 8 ? 1 : 0
+        state.flare = THREE.MathUtils.damp(state.flare, target, target ? 1.4 : 0.45, step)
+        // Run the curtains' clock ahead while they flare, so they visibly ripple.
+        state.offset += step * state.flare * 3
+        if (parts.material) {
+            parts.material.uniforms.aurora.value = 1 + 0.65 * state.flare
+            parts.material.uniforms.time.value = clock.elapsedTime + state.offset
+        }
+        if (parts.wash) parts.wash.intensity = parts.base * (1 + 0.6 * state.flare)
+    })
+    return <group ref={holder}>
+        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} aurora={1} />
+    </group>
+}
+
+// A meteor's streak: brightest at the head, tapering to a thin tail.
+const STREAK = /* glsl */`
+uniform float opacity; varying vec2 vUv;
+void main() {
+    float across = abs(vUv.y - 0.5) * 2.0;
+    float a = pow(vUv.x, 2.2) * smoothstep(mix(0.12, 1.0, vUv.x), 0.0, across);
+    a += smoothstep(0.94, 1.0, vUv.x) * smoothstep(1.0, 0.0, across) * 0.8;
+    gl_FragColor = vec4(vec3(0.85, 0.95, 1.0) * 1.8, a * opacity);
+}`
+
+// Now and then a shooting star crosses the part of the sky the visitor is
+// facing, high above the mountains; one always follows a photograph.
+function ShootingStar({ sky }) {
+    const mesh = useRef(null)
+    const geometry = useMemo(() => new THREE.PlaneGeometry(1, 1).translate(-0.5, 0, 0), [])
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: { opacity: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: STREAK, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    }), [])
+    useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+    const flight = useRef({ star: null, nextAuto: -1 })
+    const scratch = useMemo(() => ({ head: new THREE.Vector3(), forward: new THREE.Vector3(), basis: new THREE.Matrix4(),
+        x: new THREE.Vector3(), y: new THREE.Vector3(), z: new THREE.Vector3() }), [])
+    useFrame(({ clock, camera }, delta) => {
+        const target = mesh.current
+        if (!target) return
+        const now = clock.elapsedTime
+        const state = sky.current
+        const run = flight.current
+        // The first one comes soon after arrival, then every half minute or so.
+        if (run.nextAuto < 0) run.nextAuto = now + 8 + Math.random() * 10
+        const wanted = state.starAt >= 0 && now >= state.starAt
+        if (!run.star && (wanted || now >= run.nextAuto)) {
+            if (wanted) {
+                state.starAt = -1
+                playMuseumSound('sparkle', { volume: 0.5 })
+            }
+            run.nextAuto = now + 22 + Math.random() * 26
+            // Somewhere ahead of the visitor, above the peaks (they top out near 24°).
+            camera.getWorldDirection(scratch.forward)
+            const yaw = Math.atan2(-scratch.forward.x, -scratch.forward.z) + (Math.random() - 0.5) * 0.9
+            const elevation = 0.5 + Math.random() * 0.22
+            const side = Math.random() < 0.5 ? -1 : 1
+            const towards = (a, e) => new THREE.Vector3(-Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).multiplyScalar(95).add(camera.position)
+            const start = towards(yaw, elevation)
+            const end = towards(yaw + side * 0.34, elevation - 0.17)
+            // Flat to the viewer, its length along the flight.
+            scratch.x.subVectors(end, start).normalize()
+            scratch.z.subVectors(camera.position, start).normalize()
+            scratch.y.crossVectors(scratch.z, scratch.x).normalize()
+            scratch.z.crossVectors(scratch.x, scratch.y)
+            target.quaternion.setFromRotationMatrix(scratch.basis.makeBasis(scratch.x, scratch.y, scratch.z))
+            run.star = { start, end, age: 0, duration: 0.9 + Math.random() * 0.4 }
+        }
+        const star = run.star
+        target.visible = Boolean(star)
+        if (!star) return
+        star.age += Math.min(delta, 0.05)
+        const p = Math.min(1, star.age / star.duration)
+        scratch.head.lerpVectors(star.start, star.end, p)
+        target.position.copy(scratch.head)
+        const swell = Math.sin(Math.PI * p)
+        target.scale.set(0.5 + 15 * swell ** 0.7, 0.5, 1)
+        material.uniforms.opacity.value = swell ** 0.6
+        if (p >= 1) run.star = null
+    })
+    return <mesh ref={mesh} geometry={geometry} material={material} visible={false} frustumCulled={false} renderOrder={-4} />
+}
+
+// The camera on its tripod: take a photograph of the aurora. A flash, the
+// shutter, and the sky answers.
+function AuroraCamera({ obstacle, sky, scope, active }) {
+    const [x, , z] = obstacle.position
+    const head = [x, 1.3, z]
+    const flash = useRef(-1)
+    const sprite = useRef(null)
+    const material = useGlowSprite('#e8f4ff', 1.2)
+    const ready = useCooldown(2)
+    useMuseumProp({
+        id: 'aurora-camera', scope, active, radius: 0.35, position: head,
+        label: 'Photograph the aurora',
+        onUse: () => {
+            if (!ready()) return
+            flash.current = 0
+            sky.current.shotAge = 0
+            sky.current.starAt = -2
+            playMuseumSound('shutter', { at: head })
+        },
+    })
+    useFrame(({ clock }, delta) => {
+        // A star is booked for a moment after the shot, on the sky's clock.
+        if (sky.current.starAt === -2) sky.current.starAt = clock.elapsedTime + 1.6
+        if (flash.current < 0 || !sprite.current) return
+        flash.current += Math.min(delta, 0.05)
+        const t = flash.current / 0.5
+        sprite.current.visible = t < 1
+        material.opacity = (1 - Math.min(1, t)) ** 2
+        sprite.current.scale.setScalar(2.4 + 1.6 * t)
+        if (t >= 1) flash.current = -1
+    })
+    // In front of the lens, which the tripod (turned 0.5) tilts 0.75 up.
+    return <sprite ref={sprite} material={material} position={[x - 0.07, 1.44, z - 0.13]} visible={false} renderOrder={6} />
+}
+
+export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const ground = useMemo(() => snowMaterial(), [])
     useShaderTime([ground])
     const field = useMemo(() => snowfield(), [])
@@ -1198,8 +1525,13 @@ export default function AuroraTheme({ world, theme, photo, quality }) {
     // Obstacles: 0 fire, 1 igloo, 2-5 rocks, 6 photo, 7-8 seats, 9 sled, 10 tent, 11 woodpile.
     const [sled, tent, woodpile] = [theme.obstacles[9], theme.obstacles[10], theme.obstacles[11]]
     const fire = theme.obstacles[0].position
+    // Shared by the sky, its shooting stars and the camera that sets them off.
+    const sky = useRef({ shotAge: Infinity, flare: 0, offset: 0, starAt: -1 })
     return <group>
-        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} aurora={1} />
+        <AuroraSky sky={sky} />
+        <ShootingStar sky={sky} />
+        <AuroraCamera obstacle={theme.obstacles[20]} sky={sky} scope={world} active={visible} />
+        <SledBells obstacle={sled} scope={world} active={visible} />
         <Mountains />
         <mesh geometry={field} material={ground} position={[0, 0, -20]} />
         <Spruces quality={quality} />
@@ -1209,7 +1541,7 @@ export default function AuroraTheme({ world, theme, photo, quality }) {
         <IceMonolith screen={world.screen} photo={photo} portal={world.print} rimMaterial={rimMaterial}
             crystals={<Instances geometry={crystalShape} material={crystalMaterial} items={crystals.items} />} />
         {crystals.glows.map(([x, y, z, size]) => <Glow key={`${x},${z}`} position={[x, y, z]} color="#7fe6ff" size={size} opacity={0.18} softness={2} />)}
-        <Campfire position={[fire[0], 0, fire[2]]} quality={quality} bark={bark} rock={rock} light={theme.points?.[0]} />
+        <Campfire position={[fire[0], 0, fire[2]]} quality={quality} bark={bark} rock={rock} light={theme.points?.[0]} scope={world} active={visible} />
         <CampDetails theme={theme} quality={quality} bark={bark} rockMaterial={rockMaterial} snowProp={snowProp} />
         <Woodpile position={[woodpile.position[0], 0, woodpile.position[2]]} rotationY={woodpile.rotationY} bark={bark} snowProp={snowProp} />
         <Igloo obstacle={theme.obstacles[1]} snowProp={snowProp} />

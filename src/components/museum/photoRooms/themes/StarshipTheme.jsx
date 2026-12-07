@@ -1,9 +1,12 @@
 /* eslint-disable react-hooks/immutability -- Light panels and holograms animate in place. */
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, glowTexture, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
+import { useMuseumProp } from '../../useMuseumProp'
+import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
+import { playMuseumSound } from '../../museumSound'
 
 // Observation Deck: the bridge of a starship. The photo hangs as a hologram
 // before a great window onto a nebula and a ringed planet. The hull's ribs
@@ -306,7 +309,15 @@ void main() {
     gl_FragColor = vec4(colour * rim * 1.6, rim);
 }`
 
-function Planet() {
+function Planet({ drive }) {
+    const root = useRef(null)
+    useFrame(() => {
+        if (!root.current) return
+        // Shrunk about its own centre it reads as far off; it swells back on arrival.
+        const scale = drive.current.planet
+        root.current.visible = scale > 0.02
+        root.current.scale.setScalar(Math.max(scale, 0.001))
+    })
     const sunDirection = useMemo(() => new THREE.Vector3(0.8, 0.3, 0.5).normalize(), [])
     const surface = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, sunDirection: { value: sunDirection } },
@@ -330,7 +341,7 @@ function Planet() {
     const group = useRef(null)
     useTime([surface])
     useFrame((_, delta) => { if (group.current) group.current.rotation.y += delta * 0.01 })
-    return <group position={[-38, -14, -125]} rotation={[0.25, 0, 0.32]}>
+    return <group ref={root} position={[-38, -14, -125]} rotation={[0.25, 0, 0.32]}>
         <group ref={group}>
             <mesh material={surface}><sphereGeometry args={[36, 96, 64]} /></mesh>
         </group>
@@ -342,7 +353,7 @@ function Planet() {
 }
 
 // Rocks tumbling past the side windows.
-function Asteroids({ quality }) {
+function Asteroids({ quality, drive }) {
     const geometry = useMemo(() => rockGeometry(13, 1, 1, 0.9), [])
     const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#6d6660', roughness: 0.95, flatShading: true, fog: false }), [])
     const items = useMemo(() => {
@@ -357,9 +368,183 @@ function Asteroids({ quality }) {
         })
     }, [quality])
     const group = useRef(null)
-    useFrame((_, delta) => { if (group.current) group.current.rotation.z += delta * 0.004 })
-    return <group ref={group}>
-        <Instances geometry={geometry} material={material} items={items} />
+    const field = useRef(null)
+    useFrame((_, delta) => {
+        if (group.current) group.current.rotation.z += delta * 0.004
+        // In hyperspace the field whips past astern; on arrival it glides in from ahead.
+        if (field.current) {
+            field.current.position.z = drive.current.asteroids
+            field.current.visible = drive.current.asteroids < 100
+        }
+    })
+    return <group ref={field}>
+        <group ref={group}>
+            <Instances geometry={geometry} material={material} items={items} />
+        </group>
+    </group>
+}
+
+// ---------------------------------------------------------------- hyperdrive
+
+// Hyperspace: a long tube of streaking starlight round the ship, seen through
+// the windows. Lanes of dashes race astern; `warp` stretches them from points
+// into long streaks with bright heads, and tints the tube blue.
+const TUNNEL = /* glsl */`uniform float travel; uniform float warp; uniform float opacity; varying vec2 vUv; ${GLSL_NOISE}
+void main(){
+    float u = vUv.x * 260.0;
+    float lane = floor(u);
+    float h = kitHash(vec3(lane, 1.3, 7.1));
+    float q = (vUv.y * 220.0 - travel * (0.7 + 0.6 * h)) / 26.0 + h * 17.0;
+    float f = fract(q);
+    float on = step(0.55, kitHash(vec3(lane, floor(q), 3.7)));
+    float len = mix(0.015, 0.8, warp);
+    float streak = pow(smoothstep(1.0 - len, 1.0, f), 2.0) * (1.0 - smoothstep(0.985, 1.0, f));
+    float width = smoothstep(0.5, 0.12, abs(fract(u) - 0.5));
+    float far = smoothstep(0.0, 0.35, vUv.y);
+    vec3 colour = mix(vec3(0.4, 0.6, 1.0), vec3(1.2, 1.25, 1.3), streak * streak) * streak * on * width * 2.2;
+    colour += vec3(0.04, 0.1, 0.3) * warp * (0.6 + 0.4 * kitNoise(vec3(vUv.x * 12.0, vUv.y * 3.0 - travel * 0.004, 0.0)));
+    gl_FragColor = vec4(colour * far, opacity);
+}`
+
+function Hyperspace({ drive }) {
+    const geometry = useMemo(() => new THREE.CylinderGeometry(26, 26, 220, 48, 1, true).rotateX(Math.PI / 2), [])
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: { travel: { value: 0 }, warp: { value: 0 }, opacity: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: TUNNEL, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide, fog: false,
+    }), [])
+    const glow = useGlowSprite('#9fd2ff', 1.3)
+    useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+    const tube = useRef(null)
+    const bloom = useRef(null)
+    useFrame(() => {
+        const state = drive.current
+        const on = state.warp > 0.004
+        if (tube.current) tube.current.visible = on
+        material.uniforms.warp.value = state.warp
+        material.uniforms.travel.value = state.travel
+        material.uniforms.opacity.value = Math.min(1, state.warp * 6)
+        // The point the ship is falling toward, and the flash of each jump.
+        if (bloom.current) {
+            bloom.current.visible = on || state.flash > 0
+            glow.opacity = Math.min(1, 0.45 * state.warp + state.flash)
+            bloom.current.scale.setScalar(70 + 150 * state.flash)
+        }
+    })
+    return <group>
+        <mesh ref={tube} geometry={geometry} material={material} position={[0, 3, -100]} visible={false} frustumCulled={false} renderOrder={-6} />
+        <sprite ref={bloom} material={glow} position={[0, 3.4, -190]} visible={false} renderOrder={-5} />
+    </group>
+}
+
+// The sky dome, blue-shifted and starless while the ship is in hyperspace.
+function StarshipSky({ drive }) {
+    const holder = useRef(null)
+    const found = useRef(null)
+    const blue = useMemo(() => ({ top: new THREE.Color('#06123a'), bottom: new THREE.Color('#0c2266'), horizon: new THREE.Color('#1a3c96') }), [])
+    useFrame(() => {
+        if (!found.current && holder.current) {
+            holder.current.traverse(object => {
+                const uniforms = object.material?.uniforms
+                if (uniforms?.nebula) found.current = { uniforms, base: { top: uniforms.top.value.clone(), bottom: uniforms.bottom.value.clone(), horizon: uniforms.horizon.value.clone() } }
+            })
+        }
+        if (!found.current) return
+        const { uniforms, base } = found.current
+        const warp = drive.current.warp
+        for (const key of ['top', 'bottom', 'horizon']) uniforms[key].value.copy(base[key]).lerp(blue[key], warp * 0.85)
+        uniforms.stars.value = 1 - 0.85 * warp
+    })
+    return <group ref={holder}>
+        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} nebula={1} />
+    </group>
+}
+
+const SPOOL_SECONDS = 1.5
+const CRUISE_SECONDS = 4.2
+const ARRIVE_SECONDS = 2.6
+
+// The hyperdrive throttle, low on the console under the photo (below the
+// sight line to its lower edge). Push it: the drive spools up, the ship
+// jumps, cruises a few seconds in hyperspace (or until it's pulled back) and
+// drops out where it started. It runs the whole sequence into `drive`.
+function HyperdriveThrottle({ screen, drive, scope, active }) {
+    const { frame, cyan } = materials()
+    const [label, setLabel] = useState('Engage hyperdrive')
+    const [, , sz] = screen.position
+    const at = [-1.1, 1.2, sz + 0.5]
+    const lever = useRef(null)
+    const knobGlow = useGlowSprite('#ffb347')
+    const knob = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false }), [])
+    useEffect(() => () => knob.dispose(), [knob])
+    useMuseumProp({
+        id: 'starship-hyperdrive', scope, active, radius: 0.4, position: at, label,
+        onUse: () => {
+            const state = drive.current
+            if (state.phase === 'idle') {
+                state.phase = 'spool'
+                state.t = 0
+                setLabel(null)
+                playMuseumSound('click', { at })
+                playMuseumSound('hyperdrive', { at })
+            } else if (state.phase === 'cruise') state.dropEarly = true
+        },
+    })
+    useFrame((_, delta) => {
+        const step = Math.min(delta, 0.05)
+        const state = drive.current
+        state.t += step
+        if (state.phase === 'spool') {
+            const p = Math.min(1, state.t / SPOOL_SECONDS)
+            state.warp = 0.1 * p * p
+            state.rumble = 0.35 * p
+            state.dim = p
+            state.lever = Math.min(1, state.t / 0.35)
+            if (p >= 1) {
+                Object.assign(state, { phase: 'cruise', t: 0, kick: 1, flash: 1 })
+                setLabel('Drop out of hyperspace')
+            }
+        } else if (state.phase === 'cruise') {
+            state.warp = THREE.MathUtils.damp(state.warp, 1, 5, step)
+            state.rumble = 0.14
+            state.dim = THREE.MathUtils.damp(state.dim, 0.2, 3, step)
+            state.planet = THREE.MathUtils.damp(state.planet, 0, 6, step)
+            state.asteroids += step * (40 + 220 * state.warp)
+            if (state.t >= CRUISE_SECONDS || (state.dropEarly && state.t > 0.6)) {
+                Object.assign(state, { phase: 'arrive', t: 0, kick: 0.8, flash: 0.7, dropEarly: false, asteroids: -110 })
+                setLabel(null)
+                playMuseumSound('whoosh', { at })
+                playMuseumSound('thud', { at, volume: 0.6 })
+            }
+        } else if (state.phase === 'arrive') {
+            const p = Math.min(1, state.t / ARRIVE_SECONDS)
+            const eased = 1 - (1 - p) ** 3
+            state.warp = THREE.MathUtils.damp(state.warp, 0, 7, step)
+            state.planet = 0.08 + 0.92 * eased
+            state.asteroids = -110 * (1 - eased)
+            state.rumble = 0.14 * (1 - p)
+            state.dim = THREE.MathUtils.damp(state.dim, 0, 3, step)
+            state.lever = 1 - Math.min(1, state.t / 0.5)
+            if (p >= 1) {
+                Object.assign(state, { phase: 'idle', warp: 0, planet: 1, asteroids: 0, rumble: 0, dim: 0, lever: 0 })
+                setLabel('Engage hyperdrive')
+            }
+        }
+        state.kick = Math.max(0, state.kick - step * 2.2)
+        state.flash = Math.max(0, state.flash - step * 1.8)
+        state.travel += step * (12 + 300 * state.warp)
+        // Pulled back toward the visitor at rest, pushed forward to jump.
+        if (lever.current) lever.current.rotation.x = 0.5 - state.lever
+        knobGlow.opacity = 0.35 + 0.5 * state.lever
+    })
+    return <group position={[at[0], 1.1, at[2]]}>
+        <mesh material={frame} position={[0, 0.02, 0]}><boxGeometry args={[0.3, 0.04, 0.34]} /></mesh>
+        <mesh material={cyan} position={[0, 0.041, 0]}><boxGeometry args={[0.03, 0.004, 0.26]} /></mesh>
+        <group ref={lever} position={[0, 0.04, 0]} rotation={[0.5, 0, 0]}>
+            <mesh material={frame} position={[0, 0.07, 0]}><cylinderGeometry args={[0.011, 0.014, 0.14, 8]} /></mesh>
+            <mesh material={knob} position={[0, 0.15, 0]}><sphereGeometry args={[0.028, 14, 10]} /></mesh>
+            <sprite material={knobGlow} position={[0, 0.15, 0.02]} scale={[0.32, 0.32, 1]} renderOrder={6} />
+        </group>
     </group>
 }
 
@@ -519,13 +704,22 @@ function Hull({ theme }) {
 
 // ---------------------------------------------------------------- stations
 
-const STATION_SCREEN = /* glsl */`uniform float time; uniform float variant; varying vec2 vUv; ${GLSL_NOISE}
+// Station screens; during a scan a bright line wipes across each (later the
+// further it is from the station that started it) and leaves it lit.
+const STATION_SCREEN = /* glsl */`uniform float time; uniform float variant; uniform float scan; uniform vec3 origin;
+varying vec2 vUv; varying vec3 vWorld; ${GLSL_NOISE}
 void main(){
     vec2 g = vUv * vec2(6.0, 3.0);
     float cell = kitHash(vec3(floor(g), 2.0 + variant));
     float wave = smoothstep(0.03, 0.0, abs(fract(vUv.y * 3.0) - 0.5 - 0.3 * sin(vUv.x * 30.0 + time * 2.0 + cell * 6.0)));
     float bars = step(fract(g.y), 0.2 + 0.6 * kitNoise(vec3(floor(g.x * 3.0), time, cell))) * step(0.6, cell);
     vec3 c = vec3(0.02, 0.06, 0.1) + vec3(0.25, 0.85, 1.0) * (wave * 0.8 + bars * 0.4) + vec3(1.0, 0.6, 0.2) * step(0.97, cell) * 0.5;
+    float t = scan - distance(vWorld.xz, origin.xz) * 0.06;
+    if (t > 0.0 && t < 3.0) {
+        float x = t / 0.8;
+        c += vec3(0.55, 1.0, 1.0) * exp(-pow((vUv.x - x) / 0.012, 2.0)) * 1.4;
+        c += vec3(0.15, 0.5, 0.7) * step(vUv.x, x) * exp(-max(t - 0.8, 0.0) * 1.4) * (0.5 + 0.5 * step(0.5, cell));
+    }
     c *= 1.0 - 0.15 * sin(vUv.y * 400.0);
     c *= 1.0 - 0.5 * pow(length(vUv - 0.5) * 1.3, 3.0);
     gl_FragColor = vec4(c, 1.0);
@@ -552,14 +746,93 @@ function chairGeometries() {
     }
 }
 
-function Stations() {
+const WORLD_VERTEX = `varying vec2 vUv; varying vec3 vWorld;
+void main(){ vUv = uv; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }`
+
+// The scan over the floating displays: a line sweeps down each one, then a
+// contact is marked, an amber ring pulsing somewhere on the readout.
+const SCAN_OVERLAY = /* glsl */`uniform float scan; uniform vec3 origin; varying vec2 vUv; varying vec3 vWorld; ${GLSL_NOISE}
+void main(){
+    float t = scan - distance(vWorld.xz, origin.xz) * 0.06;
+    float d = vUv.y - (1.0 - t / 0.9);
+    float edge = smoothstep(0.0, 0.04, vUv.x) * smoothstep(1.0, 0.96, vUv.x);
+    float sweep = (exp(-pow(d / 0.018, 2.0)) * 1.5 + step(0.0, d) * exp(-d * 5.0) * 0.3) * step(0.0, t) * (1.0 - smoothstep(0.9, 1.3, t));
+    vec2 seed = floor(vWorld.xz * 0.5);
+    vec2 contact = vec2(0.55 + 0.3 * kitHash(vec3(seed, 1.0)), 0.3 + 0.4 * kitHash(vec3(seed, 2.0)));
+    float r = length((vUv - contact) * vec2(2.0, 1.0));
+    float pulse = fract((t - 0.9) * 1.4);
+    float ring = smoothstep(0.02, 0.0, abs(r - 0.04 - pulse * 0.16)) * (1.0 - pulse) + smoothstep(0.03, 0.018, r);
+    float found = step(0.9, t) * (1.0 - smoothstep(2.6, 3.2, t));
+    gl_FragColor = vec4(vec3(0.5, 0.95, 1.0) * sweep * edge + vec3(1.0, 0.62, 0.2) * ring * found * 1.6, 1.0);
+}`
+
+// A sensor ping: a ring racing out across the deck from the station.
+const SCAN_PING = /* glsl */`uniform float scan; uniform vec3 origin; varying vec2 vUv; varying vec3 vWorld;
+void main(){
+    float r = distance(vWorld.xz, origin.xz);
+    float front = scan * 10.0;
+    float ring = exp(-pow((r - front) / 0.1, 2.0)) + step(r, front) * exp(-(front - r) * 0.9) * 0.18;
+    float fade = (1.0 - smoothstep(1.0, 1.7, scan)) * smoothstep(0.3, 0.8, r);
+    gl_FragColor = vec4(vec3(0.3, 0.85, 1.0) * ring * fade, 1.0);
+}`
+
+const SCAN_SECONDS = 3.2
+
+// "Run a scan" at one crew station: the sweep starts there and spreads.
+function ScanControl({ placement, scan, scope, active }) {
+    const at = [placement.side * 6.1, 0.95, placement.z]
+    useMuseumProp({
+        id: `starship-scan-${placement.side}-${placement.z}`, scope, active, radius: 0.7, position: at,
+        label: 'Run a scan',
+        onUse: () => {
+            const state = scan.current
+            // One scan at a time; a press mid-sweep is ignored.
+            if (state.age < 2.2) return
+            state.age = 0
+            state.reported = false
+            state.origin.set(...at)
+            playMuseumSound('beeps', { at })
+        },
+    })
+    return null
+}
+
+function Stations({ scope, active }) {
     const { hull, hullDark, frame, cyan } = materials()
+    const scan = useRef({ age: 99, reported: true, origin: new THREE.Vector3() })
     const screen = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 }, variant: { value: 0 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: STATION_SCREEN, fog: false, toneMapped: false,
+        uniforms: { time: { value: 0 }, variant: { value: 0 }, scan: { value: 99 }, origin: { value: new THREE.Vector3() } },
+        vertexShader: WORLD_VERTEX, fragmentShader: STATION_SCREEN, fog: false, toneMapped: false,
     }), [])
     useTime([screen])
+    const overlay = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: { scan: screen.uniforms.scan, origin: screen.uniforms.origin },
+        vertexShader: WORLD_VERTEX, fragmentShader: SCAN_OVERLAY,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, toneMapped: false,
+    }), [screen])
+    const ping = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: { scan: screen.uniforms.scan, origin: screen.uniforms.origin },
+        vertexShader: WORLD_VERTEX, fragmentShader: SCAN_PING,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false,
+    }), [screen])
+    const deck = useMemo(() => new THREE.PlaneGeometry(LOWER[0] * 2, BACK - FRONT).rotateX(-Math.PI / 2).translate(0, 0.02, (BACK + FRONT) / 2), [])
+    useEffect(() => () => { for (const item of [screen, overlay, ping, deck]) item.dispose() }, [screen, overlay, ping, deck])
+    const overlayMesh = useRef(null)
+    const pingMesh = useRef(null)
+    useFrame((_, delta) => {
+        const state = scan.current
+        if (state.age < SCAN_SECONDS) state.age += Math.min(delta, 0.05)
+        const running = state.age < SCAN_SECONDS
+        screen.uniforms.scan.value = running ? state.age : 99
+        screen.uniforms.origin.value.copy(state.origin)
+        if (overlayMesh.current) overlayMesh.current.visible = running
+        if (pingMesh.current) pingMesh.current.visible = state.age < 1.8
+        // The readout: a second chirp once the contacts are marked.
+        if (!state.reported && state.age > 1.3) {
+            state.reported = true
+            playMuseumSound('beeps', { at: state.origin.toArray(), volume: 0.6 })
+        }
+    })
     const desk = useMemo(() => {
         const texture = keysTexture()
         return new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 1.1, roughness: 0.3, metalness: 0.3 })
@@ -613,10 +886,13 @@ function Stations() {
         <mesh geometry={parts.desks} material={desk} />
         <mesh geometry={parts.screens} material={screen} />
         <mesh geometry={parts.holos} material={holo} renderOrder={3} />
+        <mesh ref={overlayMesh} geometry={parts.holos} material={overlay} renderOrder={4} visible={false} />
+        <mesh ref={pingMesh} geometry={deck} material={ping} renderOrder={4} visible={false} />
         <mesh geometry={parts.strips} material={cyan} />
         <Instances geometry={chair.frame} material={frame} items={parts.chairs} />
         <Instances geometry={chair.cushion} material={cushion} items={parts.chairs} />
         {placements.map(({ side, z }) => <Glow key={`${side}${z}`} position={[side * 6.0, 2.4, z]} color="#3fd8ff" size={3.2} opacity={0.12} />)}
+        {placements.map(placement => <ScanControl key={`${placement.side}${placement.z}`} placement={placement} scan={scan} scope={scope} active={active} />)}
     </group>
 }
 
@@ -635,19 +911,132 @@ function Crates() {
     return <Instances geometry={geometry} material={material} items={items} />
 }
 
-function Holotable({ quality }) {
+// Uses of a prop closer together than `seconds` are ignored.
+function useCooldown(seconds) {
+    const last = useRef(-Infinity)
+    return () => {
+        const now = performance.now() / 1000
+        if (now - last.current < seconds) return false
+        last.current = now
+        return true
+    }
+}
+
+// A glow sprite whose brightness is set every frame.
+function useGlowSprite(color, softness = 1.6) {
+    const material = useMemo(() => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0, depthWrite: false,
+        blending: THREE.AdditiveBlending, toneMapped: false, fog: false }), [color, softness])
+    useEffect(() => () => material.dispose(), [material])
+    return material
+}
+
+// The holotable's other pictures: this ship, a tactical plot of the asteroid
+// field outside, and the galaxy. Built once; only the one showing is drawn.
+function useHoloModels(quality) {
+    return useMemo(() => {
+        // A delta-winged ship like the crest's: a flattened three-sided cone
+        // nose-first, a fin, and two engines.
+        const hull = new THREE.ConeGeometry(0.26, 0.82, 3, 3).rotateX(-Math.PI / 2).rotateZ(Math.PI).scale(1.45, 0.32, 1)
+        const fin = new THREE.ConeGeometry(0.07, 0.24, 3, 1).scale(0.35, 1, 1).translate(0, 0.1, 0.24)
+        const engine = new THREE.CylinderGeometry(0.045, 0.055, 0.16, 8, 1).rotateX(Math.PI / 2)
+        // Rocks scattered over the plot, and the sweep of its radar.
+        const random = seeded(83)
+        const rocks = Array.from({ length: 11 }, () => {
+            const angle = random() * Math.PI * 2
+            const r = 0.18 + random() * 0.46
+            return { position: [Math.cos(angle) * r, -0.08 + random() * 0.2, Math.sin(angle) * r], scale: 0.4 + random() * 0.9, rotation: [random() * 6, random() * 6, 0] }
+        })
+        const rock = new THREE.IcosahedronGeometry(0.04, 0)
+        const sweep = new THREE.CircleGeometry(0.66, 24, 0, 0.8).rotateX(-Math.PI / 2)
+        const rings = [0.25, 0.45, 0.66].map(r => new THREE.RingGeometry(r - 0.006, r, 64).rotateX(-Math.PI / 2))
+        // Two spiral arms of stars round a warm core.
+        const count = quality === 'high' ? 1400 : 700
+        const positions = new Float32Array(count * 3)
+        const colours = new Float32Array(count * 3)
+        const core = new THREE.Color('#ffe7c2')
+        const arm = new THREE.Color('#7fe9ff')
+        const colour = new THREE.Color()
+        for (let index = 0; index < count; index += 1) {
+            const along = 0.03 + 0.6 * random() ** 0.8
+            const angle = (index % 2) * Math.PI + along * 6.2 + (random() - 0.5) * (0.7 + along)
+            const r = along + (random() - 0.5) * 0.07
+            positions.set([Math.cos(angle) * r, (random() - 0.5) * 0.07 * (1 - along), Math.sin(angle) * r], index * 3)
+            colour.copy(core).lerp(arm, Math.min(1, along * 2.2))
+            colours.set([colour.r, colour.g, colour.b], index * 3)
+        }
+        const galaxy = new THREE.BufferGeometry()
+        galaxy.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+        galaxy.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+        return { hull, fin, engine, rocks, rock, sweep, rings, galaxy }
+    }, [quality])
+}
+
+const HOLO_MODES = 4
+const MORPH_SECONDS = 0.6
+
+function Holotable({ quality, scope, active }) {
     const { hullDark, frame } = materials()
     const holo = useMemo(() => new THREE.MeshBasicMaterial({ color: '#59e3ff', wireframe: true, transparent: true, opacity: 0.55,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [])
     const ringMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#9ff0ff', transparent: true, opacity: 0.6, side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [])
-    const globe = useRef(null)
+    const sweepMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#59e3ff', transparent: true, opacity: 0.22, side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [])
+    const contactMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffb347', wireframe: true, transparent: true, opacity: 0.9,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [])
+    const starMaterial = useMemo(() => new THREE.PointsMaterial({ size: 0.035, map: glowTexture(1.6), vertexColors: true, transparent: true, opacity: 0.9,
+        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }), [])
+    const models = useHoloModels(quality)
+    const flashMaterial = useGlowSprite('#7fe9ff')
+    useEffect(() => () => {
+        for (const item of [holo, ringMaterial, sweepMaterial, contactMaterial, starMaterial]) item.dispose()
+        for (const item of [models.hull, models.fin, models.engine, models.rock, models.sweep, models.galaxy, ...models.rings]) item.dispose()
+    }, [holo, ringMaterial, sweepMaterial, contactMaterial, starMaterial, models])
+    const display = useRef(null)
+    const modes = useRef([])
+    const spinners = useRef([])
     const orbit = useRef(null)
+    const radar = useRef(null)
+    const contact = useRef(null)
+    const flash = useRef(null)
+    // `shown` is on the table; a change collapses it into the table and
+    // raises `next` in its place over MORPH_SECONDS.
+    const change = useRef({ shown: 0, next: 0, t: 1 })
+    const ready = useCooldown(MORPH_SECONDS + 0.15)
+    useMuseumProp({
+        id: 'starship-holotable', scope, active, radius: 0.9, position: [0, 1.25, -9.4],
+        label: 'Change the hologram',
+        onUse: () => {
+            if (!ready()) return
+            const state = change.current
+            state.next = (state.next + 1) % HOLO_MODES
+            state.t = 0
+            playMuseumSound('beeps', { at: [0, 1.2, -9.4] })
+        },
+    })
+    useMuseumSoundEmitter('hum', [0, 1.0, -9.4], { reach: 9, active })
     useFrame(({ clock }, delta) => {
-        if (!globe.current) return
-        globe.current.rotation.y += delta * 0.35
-        globe.current.position.y = 1.24 + Math.sin(clock.elapsedTime * 1.1) * 0.03
-        if (orbit.current) orbit.current.rotation.z += delta * 0.6
+        if (!display.current) return
+        const t = clock.elapsedTime
+        const state = change.current
+        state.t = Math.min(1, state.t + Math.min(delta, 0.05) / MORPH_SECONDS)
+        if (state.t >= 0.5) state.shown = state.next
+        // 1 when settled; dips to 0 (a flat disc on the table) mid-change.
+        const height = state.t < 0.5 ? 1 - state.t * 2 : state.t * 2 - 1
+        const eased = height * height * (3 - 2 * height)
+        display.current.position.y = 1.24 + Math.sin(t * 1.1) * 0.03
+        display.current.scale.set(1 + 0.3 * (1 - eased), Math.max(0.02, eased), 1 + 0.3 * (1 - eased))
+        modes.current.forEach((group, index) => { if (group) group.visible = index === state.shown })
+        const flicker = state.t < 1 ? 0.6 + 0.4 * Math.sin(t * 90) : 1
+        holo.opacity = 0.55 * flicker
+        ringMaterial.opacity = 0.6 * flicker
+        flashMaterial.opacity = 0.6 * (1 - eased) * (state.t < 1 ? 1 : 0)
+        if (flash.current) flash.current.visible = state.t < 1
+        const step = Math.min(delta, 0.05)
+        spinners.current.forEach((group, index) => { if (group) group.rotation.y += step * [0.35, 0.3, 0.12, 0.18][index] })
+        if (orbit.current) orbit.current.rotation.z += step * 0.6
+        if (radar.current) radar.current.rotation.y -= step * 2.2
+        if (contact.current) contact.current.scale.setScalar(1 + 0.25 * Math.sin(t * 6))
     })
     // Kept below the sight line from the entrance to the screen's lower edge,
     // so the hologram never sits over the photograph.
@@ -659,14 +1048,45 @@ function Holotable({ quality }) {
         <mesh position={[0, 0.812, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.0, 6]} />
             <meshBasicMaterial color="#082430" toneMapped={false} /></mesh>
         <LightBeam from={[0, 0.82, 0]} to={[0, 1.6, 0]} radiusFrom={0.95} radiusTo={0.6} color="#5fe4ff" opacity={0.2} />
-        <group ref={globe} position={[0, 1.24, 0]}>
-            <mesh material={holo}><icosahedronGeometry args={[0.32, 2]} /></mesh>
-            <mesh material={ringMaterial} rotation={[1.3, 0.2, 0]}><ringGeometry args={[0.44, 0.47, 48]} /></mesh>
-            <group ref={orbit} rotation={[1.1, -0.4, 0]}>
-                <mesh material={ringMaterial}><ringGeometry args={[0.6, 0.615, 48]} /></mesh>
-                <mesh material={holo} position={[0.61, 0, 0]}><icosahedronGeometry args={[0.05, 1]} /></mesh>
+        <group ref={display} position={[0, 1.24, 0]}>
+            {/* The planet outside, its rings and a moon. */}
+            <group ref={element => { modes.current[0] = element }}>
+                <group ref={element => { spinners.current[0] = element }}>
+                    <mesh material={holo}><icosahedronGeometry args={[0.32, 2]} /></mesh>
+                    <mesh material={ringMaterial} rotation={[1.3, 0.2, 0]}><ringGeometry args={[0.44, 0.47, 48]} /></mesh>
+                    <group ref={orbit} rotation={[1.1, -0.4, 0]}>
+                        <mesh material={ringMaterial}><ringGeometry args={[0.6, 0.615, 48]} /></mesh>
+                        <mesh material={holo} position={[0.61, 0, 0]}><icosahedronGeometry args={[0.05, 1]} /></mesh>
+                    </group>
+                </group>
+            </group>
+            {/* This ship. */}
+            <group ref={element => { modes.current[1] = element }} visible={false}>
+                <group ref={element => { spinners.current[1] = element }} rotation={[0.25, 0, 0]} scale={1.25}>
+                    <mesh geometry={models.hull} material={holo} />
+                    <mesh geometry={models.fin} material={holo} />
+                    {[-0.11, 0.11].map(x => <mesh key={x} geometry={models.engine} material={holo} position={[x, 0, 0.3]} />)}
+                    <Glow position={[0, 0, 0.42]} color="#7fe9ff" size={0.35} opacity={0.7} />
+                </group>
+            </group>
+            {/* The asteroid field as a plot: range rings, rocks, a radar sweep and one contact. */}
+            <group ref={element => { modes.current[2] = element }} visible={false}>
+                <group ref={element => { spinners.current[2] = element }}>
+                    {models.rings.map((ring, index) => <mesh key={index} geometry={ring} material={ringMaterial} position={[0, -0.12, 0]} />)}
+                    <group ref={radar} position={[0, -0.115, 0]}><mesh geometry={models.sweep} material={sweepMaterial} /></group>
+                    <Instances geometry={models.rock} material={holo} items={models.rocks} />
+                    <mesh ref={contact} material={contactMaterial} position={[0.34, 0.05, -0.28]}><octahedronGeometry args={[0.05, 0]} /></mesh>
+                </group>
+            </group>
+            {/* The galaxy, seen at a slant. */}
+            <group ref={element => { modes.current[3] = element }} visible={false} rotation={[0.45, 0, 0.1]}>
+                <group ref={element => { spinners.current[3] = element }}>
+                    <points geometry={models.galaxy} material={starMaterial} />
+                    <Glow position={[0, 0, 0]} color="#ffdcae" size={0.55} opacity={0.75} />
+                </group>
             </group>
         </group>
+        <sprite ref={flash} material={flashMaterial} position={[0, 0.95, 0]} scale={[2.4, 1.2, 1]} visible={false} renderOrder={6} />
         <Particles kind="firefly" count={quality === 'high' ? 50 : 20} low={[-0.8, 0.9, -0.8]} high={[0.8, 1.45, 0.8]} size={0.03} speed={0.6}
             color="#9ff0ff" opacity={0.8} seed={19} />
         <Glow position={[0, 1.1, 0]} color="#3fd8ff" size={2.4} opacity={0.35} />
@@ -798,7 +1218,34 @@ function ExitWall() {
     </group>
 }
 
-export default function StarshipTheme({ world, theme, photo, quality }) {
+const PANEL_LIGHT = new THREE.Color('#dcecff')
+const CYAN_LIGHT = new THREE.Color('#57dcff')
+
+export default function StarshipTheme({ world, theme, photo, quality, visible }) {
+    // The hyperdrive's state, run by the throttle and read by everything it moves.
+    const drive = useRef({ phase: 'idle', t: 0, warp: 0, travel: 0, flash: 0, kick: 0, rumble: 0, dim: 0, lever: 0, planet: 1, asteroids: 0, dropEarly: false })
+    const interior = useRef(null)
+    useFrame(({ clock }) => {
+        const state = drive.current
+        const { panelLight, cyan: strip } = materials()
+        // The bridge (not the visitor's view) shudders as the drive spools
+        // up and kicks at each jump; the lights dip and flicker with it.
+        const shake = Math.max(state.rumble, state.kick)
+        const t = clock.elapsedTime
+        if (interior.current) {
+            interior.current.position.set(shake * 0.012 * Math.sin(t * 37), shake * 0.008 * Math.sin(t * 53 + 1), 0)
+            interior.current.rotation.z = shake * 0.0015 * Math.sin(t * 29)
+        }
+        const flicker = 1 - 0.45 * state.kick * (0.5 + 0.5 * Math.sin(t * 70))
+        panelLight.color.copy(PANEL_LIGHT).multiplyScalar((1 - 0.3 * state.dim) * flicker)
+        strip.color.copy(CYAN_LIGHT).multiplyScalar(1 + 0.8 * state.warp)
+    })
+    // The bridge's lights are shared materials: leave them as found.
+    useEffect(() => () => {
+        const { panelLight, cyan: strip } = materials()
+        panelLight.color.copy(PANEL_LIGHT)
+        strip.color.copy(CYAN_LIGHT)
+    }, [])
     const floor = useMemo(() => {
         const texture = deckTexture()
         return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.7, roughness: [0.58, 0.46] }), metalness: 0.5, color: '#c2cad6' })
@@ -806,21 +1253,25 @@ export default function StarshipTheme({ world, theme, photo, quality }) {
     const plates = useMemo(() => scaleUV(new THREE.PlaneGeometry(LOWER[0] * 2, BACK - FRONT), LOWER[0] * 2 / 4, (BACK - FRONT) / 4), [])
     const { cyan } = materials()
     return <group>
-        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} nebula={1} />
-        <Planet />
-        <Asteroids quality={quality} />
+        <StarshipSky drive={drive} />
+        <Planet drive={drive} />
+        <Asteroids quality={quality} drive={drive} />
+        <Hyperspace drive={drive} />
         <mesh geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, (BACK + FRONT) / 2]} />
         {/* Runway lights down the deck toward the screen. */}
         {[-2.1, 2.1].map(x => <mesh key={x} material={cyan} position={[x, 0.005, -8.6]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[0.04, 14.4]} />
         </mesh>)}
-        <Hull theme={theme} />
-        <Stations />
-        <Crates />
-        <Foreground />
-        <ExitWall />
-        <Holotable quality={quality} />
-        <HoloScreen screen={world.screen} photo={photo} portal={world.print} />
+        <group ref={interior}>
+            <Hull theme={theme} />
+            <Stations scope={world} active={visible} />
+            <Crates />
+            <Foreground />
+            <ExitWall />
+            <Holotable quality={quality} scope={world} active={visible} />
+            <HoloScreen screen={world.screen} photo={photo} portal={world.print} />
+            <HyperdriveThrottle screen={world.screen} drive={drive} scope={world} active={visible} />
+        </group>
         <Particles kind="dust" count={quality === 'high' ? 160 : 60} low={[-6, 0.4, -19]} high={[6, 6, -1.5]} size={0.025} speed={0.3}
             color="#bfe6ff" opacity={0.35} seed={9} />
     </group>
