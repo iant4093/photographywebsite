@@ -125,3 +125,8 @@
 @media (max-width: 480px) {
   .admin-upload-bar .admin-button { width: 100%; }
 }
+
+@media (max-width: 640px) {
+  .admin-upload-choice-card .admin-upload-choice-hint { flex-basis: 100%; padding-left: 1.85rem; }
+}
+

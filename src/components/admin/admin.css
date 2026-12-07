@@ -451,3 +451,30 @@ textarea.admin-input { min-height: 6rem; padding: 0.65rem 0.75rem; resize: verti
   .admin-skeleton span { animation: none; }
   a.admin-stat:hover { translate: none; }
 }
+
+/* Phones: denser cards so the first screen shows content, readable labels. */
+@media (max-width: 640px) {
+  .admin-page { gap: 1.25rem; }
+  .admin-page-header h1 { font-size: 1.85rem; }
+  .admin-hide-phone { display: none !important; }
+  .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+  .admin-stat { gap: 0.35rem; padding: 0.8rem 0.9rem; }
+  .admin-stat-value { font-size: 1.35rem; }
+  .admin-stat-label,
+  .admin-table thead th,
+  .admin-field,
+  .admin-nav-label { font-size: 0.75rem; }
+  .admin-stat-detail { font-size: 0.75rem; }
+  .admin-panel-header,
+  .admin-panel-body,
+  .admin-list > li { padding-inline: 1rem; }
+}
+
+/* Touch screens: every tappable thing is at least 44px tall. */
+@media (pointer: coarse) {
+  .admin-link { min-height: 2.75rem; display: inline-flex; align-items: center; }
+  .admin-about summary { min-height: 2.75rem; display: flex; align-items: center; }
+  .admin-button.is-small,
+  .admin-segmented button { min-height: 2.75rem; }
+}
+

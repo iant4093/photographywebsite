@@ -1,4 +1,5 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
+import useMediaQuery from '../../../hooks/useMediaQuery'
 import { SegmentedControl } from '../AdminKit'
 import SiteSelect from '../../SiteSelect'
 
@@ -12,6 +13,13 @@ export default function AlbumsToolbar({
     arranging, canArrange, arrangeDisabled, arrangeLabel, onToggleArrange,
 }) {
     const resultsId = useId()
+    const filtersId = useId()
+    // Phones keep type, scope and search in view; client, category and Arrange
+    // fold behind a Filters button so the list starts on the first screen.
+    const phone = useMediaQuery('(max-width: 640px)')
+    const [filtersOpen, setFiltersOpen] = useState(false)
+    const categoryActive = Boolean(categoryFilter) && categories.includes(categoryFilter)
+    const showFilters = !phone || filtersOpen || arranging
     const isClient = scope !== 'public' && scope !== 'unlisted'
     const scopeOptions = [
         { value: 'public', label: 'Main gallery' },
@@ -22,6 +30,29 @@ export default function AlbumsToolbar({
         <div role="toolbar" aria-label="Filter albums" className="admin-albums-toolbar">
             <SegmentedControl label="Type" options={TYPE_OPTIONS} value={type} onChange={onTypeChange} />
             <SegmentedControl label="Showing" options={scopeOptions} value={scope} onChange={onScopeChange} />
+            {!arranging && (
+                <label className="admin-field admin-albums-search">
+                    Search
+                    <input
+                        ref={searchRef}
+                        type="search"
+                        className="admin-input"
+                        placeholder={phone ? 'Album title' : 'Album title (press /)'}
+                        aria-keyshortcuts="/"
+                        value={search}
+                        onChange={(e) => onSearch(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Escape' && search) { e.preventDefault(); onSearch('') } }}
+                    />
+                </label>
+            )}
+            {phone && !arranging && (
+                <button type="button" className="admin-button admin-albums-filters-toggle" aria-expanded={filtersOpen} aria-controls={filtersId}
+                    onClick={() => setFiltersOpen((open) => !open)}>
+                    Filters{categoryActive ? ' · 1' : ''}
+                </button>
+            )}
+            {showFilters && (
+            <div id={filtersId} className="admin-albums-filters">
             <div className="admin-albums-client">
                 <label className="admin-field">
                     Client albums
@@ -48,19 +79,6 @@ export default function AlbumsToolbar({
             </div>
             {!arranging && (
                 <>
-                    <label className="admin-field admin-albums-search">
-                        Search
-                        <input
-                            ref={searchRef}
-                            type="search"
-                            className="admin-input"
-                            placeholder="Album title (press /)"
-                            aria-keyshortcuts="/"
-                            value={search}
-                            onChange={(e) => onSearch(e.target.value)}
-                            onKeyDown={(e) => { if (e.key === 'Escape' && search) { e.preventDefault(); onSearch('') } }}
-                        />
-                    </label>
                     {categories.length > 0 && (
                         <div className="admin-field admin-albums-category">
                             <span aria-hidden="true">Category</span>
@@ -74,6 +92,8 @@ export default function AlbumsToolbar({
                 <button type="button" className="admin-button admin-albums-arrange" aria-pressed={arranging} disabled={arrangeDisabled} onClick={onToggleArrange}>
                     {arrangeLabel}
                 </button>
+            )}
+            </div>
             )}
         </div>
     )
