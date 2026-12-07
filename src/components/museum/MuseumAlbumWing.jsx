@@ -7,7 +7,7 @@ import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../.
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
 import { InstancedPlants, InstancedRoomBenches, MuseumDisplayBatch } from './MuseumDressing'
-import { MuseumExhibitProps } from './MuseumGalleryProps'
+import { MuseumExhibitProps, MuseumPlantRustle } from './MuseumGalleryProps'
 import MuseumChandeliers from './MuseumChandeliers'
 import { MuseumDecalSet } from './MuseumDecals'
 import { museumAlbumWingDecals } from '../../utils/museumDecals'
@@ -312,5 +312,6 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
         {wing.portals.map((portal, i) => (i === 0 ? first === 0 : last === wing.bays.length - 1)
             && <FramedPrint key={portal.id} {...portal} image={hallView} portal={portal} arrivalPrint={i === 0} {...props} />)}
         <MuseumExhibitProps displays={exhibits} scope={wing} active={visible} />
+        <MuseumPlantRustle plants={plants} active={visible} />
     </group>
 }

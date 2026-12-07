@@ -357,6 +357,13 @@ const RECIPES = {
         noise(out, bus, { color: 'brown', start: t, peak: 0.25, decay: 0.18, filter: 'lowpass', frequency: 500 })
         return 0.6
     },
+    rustle: (out, bus, t) => {
+        noise(out, bus, { color: 'pink', start: t, attack: 0.07, peak: 0.07, hold: 0.08, decay: 0.3, frequency: 2600, q: 0.7 })
+        for (let index = 0; index < 6; index += 1) {
+            noise(out, bus, { start: t + random(0, 0.35), peak: random(0.02, 0.05), decay: 0.015, filter: 'highpass', frequency: random(2500, 5000) })
+        }
+        return 0.8
+    },
     bamboo: (out, bus, t) => {
         // A hollow knock: two short resonant tones over a woody click.
         noise(out, bus, { start: t, peak: 0.18, decay: 0.02, frequency: 1800, q: 2 })

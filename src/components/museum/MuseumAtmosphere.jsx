@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
 import { museumRoomCofferPanels } from '../../utils/museumSkylights'
-import { advanceMuseumAmbient, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
+import { advanceMuseumAmbient, trackMuseumVisitor, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MuseumRoomMoldings } from './MuseumMoldings'
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1)
@@ -180,7 +180,10 @@ export function MuseumAtmosphere({ layout, roomId, motionSuppressed }) {
     // The only writer of the shared ambient clock. It keeps running while an
     // album wing is open (this component stays mounted, hidden), so plants and
     // skylight beams there share the same time and reduced-motion state.
-    useFrame((_, delta) => advanceMuseumAmbient(delta, motionSuppressed))
+    useFrame((state, delta) => {
+        advanceMuseumAmbient(delta, motionSuppressed)
+        trackMuseumVisitor(state.camera.position, delta)
+    })
     if (motionSuppressed) return null
     return (
         <points position={volume.center} scale={volume.size} geometry={geometry} frustumCulled={false}>

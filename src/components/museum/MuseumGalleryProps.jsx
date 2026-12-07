@@ -194,12 +194,42 @@ export function MuseumExhibitProps({ displays, scope, active }) {
     ))
 }
 
+// A rustle when the visitor brushes past a plant (the leaves shake in the
+// leaf shader, museumAmbient.js).
+export function MuseumPlantRustle({ plants, active }) {
+    const last = useRef(new Map())
+    const previous = useRef(null)
+    useFrame(({ camera, clock }, delta) => {
+        if (!active || !plants?.length || !(delta > 0)) return
+        const { x, z } = camera.position
+        const before = previous.current
+        previous.current = { x, z }
+        if (!before) return
+        const speed = Math.hypot(x - before.x, z - before.z) / delta
+        if (speed < 0.9 || speed > 12) return
+        for (const plant of plants) {
+            const [px, , pz] = plant.position
+            if (Math.hypot(x - px, z - pz) > 1.25) continue
+            const at = last.current.get(plant) ?? -Infinity
+            if (clock.elapsedTime - at < 1.1) continue
+            last.current.set(plant, clock.elapsedTime)
+            playMuseumSound('rustle', { at: [px, 0.9, pz], volume: Math.min(1, speed / 2.5) })
+        }
+    })
+    return null
+}
+
 export default function MuseumGalleryProps({ layout, active }) {
+    const plants = useMemo(() => [
+        ...(layout.dressing?.lobbyPlants ?? []), ...(layout.dressing?.hallPlants ?? []),
+        ...layout.rooms.flatMap(room => room.plants ?? []),
+    ], [layout])
     return (
         <>
             {layout.desk && <DeskBell scope={layout} desk={layout.desk} active={active} />}
             {layout.desk && <DeskCamera scope={layout} desk={layout.desk} active={active} />}
             <MuseumExhibitProps displays={layout.dressing?.displays} scope={layout} active={active} />
+            <MuseumPlantRustle plants={plants} active={active} />
         </>
     )
 }
