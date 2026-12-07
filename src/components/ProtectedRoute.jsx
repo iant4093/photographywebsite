@@ -1,7 +1,6 @@
 import { Fragment } from 'react'
 import { Navigate } from 'react-router'
 import { useAuth } from '../context/auth'
-import './ProtectedRoute.css'
 
 // Wraps routes that require authentication
 // If adminOnly is true, also checks for Admins group membership
@@ -43,23 +42,22 @@ function ProtectedRoute({ children, adminOnly = false, allowMfaSetup = false }) 
             )
         }
         if (adminMfaStatus === 'error') {
+            // Renders inside the admin content pane, which loads the admin kit styles.
             return (
-                <div className="min-h-[60vh] flex items-center justify-center px-6 pt-[88px]">
-                    <div className="max-w-md rounded-2xl border border-warm-border bg-white p-8 text-center shadow-warm-lg">
-                        <h1 className="font-serif text-2xl font-semibold text-charcoal">Security check unavailable</h1>
-                        <p className="mt-3 text-sm leading-relaxed text-warm-gray">
-                            Your two-factor authentication status could not be verified. Admin tools remain locked until the check succeeds.
-                        </p>
-                        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
-                            <button type="button" onClick={() => refreshAdminMfaStatus?.().catch(() => {})} className="rounded-xl bg-amber px-5 py-3 font-semibold text-white hover:bg-amber-dark">
-                                Try Again
-                            </button>
-                            <button type="button" onClick={logout} className="rounded-xl border border-warm-border px-5 py-3 font-semibold text-charcoal hover:border-amber">
-                                Sign Out
-                            </button>
-                        </div>
+                <section className="admin-dialog" aria-labelledby="security-check-title">
+                    <h1 id="security-check-title" style={{ margin: 0, fontFamily: 'var(--font-serif)', fontSize: '1.5rem', fontWeight: 500, lineHeight: 1.2 }}>
+                        Security check unavailable
+                    </h1>
+                    <p role="alert">Couldn't check 2FA. Admin stays locked.</p>
+                    <div className="admin-dialog-actions" style={{ justifyContent: 'flex-start' }}>
+                        <button type="button" onClick={() => refreshAdminMfaStatus?.().catch(() => {})} className="admin-button is-primary">
+                            Try Again
+                        </button>
+                        <button type="button" onClick={logout} className="admin-button">
+                            Sign Out
+                        </button>
                     </div>
-                </div>
+                </section>
             )
         }
         if (adminMfaStatus !== 'enabled') {

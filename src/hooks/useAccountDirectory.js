@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { listUsersPage } from '../utils/api'
+import { listUsersPage } from '../utils/adminApi'
 
 // One request at a time; first-page results render while the directory completes.
 export default function useAccountDirectory(getIdToken) {

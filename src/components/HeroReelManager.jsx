@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/auth'
+import { Notice, Panel, PanelLoading, SegmentedControl, StatusDot } from './admin/AdminKit'
 import { canPlayHlsNatively, isHlsUrl, loadHlsLibrary } from '../utils/hlsSource'
 import { fetchHeroReelStatus, publishHeroReel, requestHeroReelDraft } from '../utils/videoHeroApi'
 import './HeroReelManager.css'
@@ -7,12 +8,12 @@ import './HeroReelManager.css'
 export const HERO_REEL_POLL_MS = 4000
 const ACTIVE = new Set(['queued', 'running'])
 const REASONS = {
-    not_enough_footage: 'There was not enough calm footage in your public videos to build a reel. Publish a few more videos and try again.',
-    no_ready_videos: 'None of your public videos have finished processing yet. Try again in a few minutes.',
+    not_enough_footage: 'Not enough footage. Publish more videos.',
+    no_ready_videos: 'Videos still processing. Try again soon.',
     sources_changed: 'A video used in this draft is no longer public, so it was not published. Generate a new draft.',
     draft_missing: 'That draft is no longer available. Generate a new one.',
 }
-const GENERIC_FAILURE = 'The video could not be generated this time. Please try again.'
+const GENERIC_FAILURE = 'The video could not be generated this time. Try again.'
 
 function formatDate(value) {
     const date = value ? new Date(value) : null
@@ -68,9 +69,7 @@ function PreviewVideo({ url, ...props }) {
     return <video ref={ref} {...props} />
 }
 
-const toggleClass = (selected) => `px-4 py-2 text-xs font-medium uppercase tracking-wider border border-warm-border transition-colors ${
-    selected ? 'bg-charcoal text-cream' : 'bg-transparent text-charcoal hover:bg-cream-dark'
-}`
+const VIEW_OPTIONS = [{ value: 'desktop', label: 'Desktop' }, { value: 'phone', label: 'Phone' }]
 
 function ReelPreview({ record, label }) {
     const [view, setView] = useState('desktop')
@@ -82,42 +81,24 @@ function ReelPreview({ record, label }) {
     const phone = view === 'phone'
     const cutLabel = cuts.length > 1 ? ` cut ${Math.min(cutIndex, cuts.length - 1) + 1}` : ''
     return (
-        <div>
-            {cuts.length > 1 && (
-                <div className="mb-2 flex flex-wrap gap-2" role="group" aria-label={`${label} cut`}>
-                    {cuts.map((_, index) => (
-                        <button
-                            key={index}
-                            type="button"
-                            aria-pressed={cutIndex === index}
-                            onClick={() => setCutIndex(index)}
-                            className={toggleClass(cutIndex === index)}
-                        >
-                            Cut {index + 1}
-                        </button>
-                    ))}
-                </div>
-            )}
-            <div className="mb-3 flex gap-2" role="group" aria-label={`${label} preview size`}>
-                {['desktop', 'phone'].map((option) => (
-                    <button
-                        key={option}
-                        type="button"
-                        aria-pressed={view === option}
-                        onClick={() => setView(option)}
-                        className={toggleClass(view === option)}
-                    >
-                        {option === 'desktop' ? 'Desktop' : 'Phone'}
-                    </button>
-                ))}
+        <div className="hero-admin-stack" style={{ gap: '0.75rem' }}>
+            <div className="hero-admin-actions">
+                {cuts.length > 1 && (
+                    <SegmentedControl
+                        label={`${label} cut`}
+                        options={cuts.map((_, index) => ({ value: index, label: `Cut ${index + 1}` }))}
+                        value={cutIndex}
+                        onChange={setCutIndex}
+                    />
+                )}
+                <SegmentedControl label={`${label} preview size`} options={VIEW_OPTIONS} value={view} onChange={setView} />
             </div>
-            <div className={`hero-reel-preview overflow-hidden rounded-2xl bg-charcoal${phone ? ' is-phone' : ''}`}>
+            <div className={`hero-reel-preview${phone ? ' is-phone' : ''}`}>
                 <PreviewVideo
                     key={source}
                     url={source}
                     poster={cut.posterUrl || undefined}
                     aria-label={`${label}${cutLabel} (${phone ? 'phone' : 'desktop'} version)`}
-                    className="h-full w-full object-cover"
                     muted
                     loop
                     autoPlay
@@ -131,7 +112,7 @@ function ReelPreview({ record, label }) {
 
 // Admin controls for the Video page hero: the reel rebuilds itself after new
 // public videos, and can be regenerated, previewed, and published by hand.
-export default function HeroReelManager() {
+export default function HeroReelManager(panelProps) {
     const { getIdToken } = useAuth()
     const [state, setState] = useState(null)
     const [loading, setLoading] = useState(true)
@@ -148,7 +129,7 @@ export default function HeroReelManager() {
         lastJobRef.current = job
         if (!job || !previous || previous.requestId !== job.requestId || !ACTIVE.has(previous.status)) return
         if (job.status === 'failed') setError(REASONS[job.reason] || GENERIC_FAILURE)
-        if (job.status === 'ready') setNotice('Your new reels are ready to preview below.')
+        if (job.status === 'ready') setNotice('Reels ready to preview.')
         if (job.status === 'published') setNotice('The new reels are live on the Video page.')
     }, [])
     const loadStatus = useCallback(
@@ -203,73 +184,77 @@ export default function HeroReelManager() {
     const generating = jobActive && !publishing
     const draftIsNew = draft && draft.version !== published?.version
 
+    const liveMeta = published && [formatDate(published.publishedAt) && `Published ${formatDate(published.publishedAt)}`, published.mode === 'auto' ? 'built automatically' : '', describe(published)].filter(Boolean).join(' · ')
+    const draftMeta = draftIsNew && [formatDate(draft.createdAt) && `Generated ${formatDate(draft.createdAt)}`, describe(draft)].filter(Boolean).join(' · ')
+
     return (
-        <div id="hero-cover-panel" role="tabpanel" className="bg-white rounded-2xl p-6 md:p-8 shadow-warm-lg border border-warm-border">
-            <p className="mb-6 text-sm text-warm-gray leading-relaxed">
-                The Video page hero plays one of five silent, looping reels of about a minute, picked at random on each visit
-                and spliced automatically from calm moments in your public videos. All five rebuild on their own within a day of
-                you publishing new videos. Regenerate them any time for fresh cuts, preview each one, then publish.
-            </p>
+        <Panel title="Video page hero reel" {...panelProps}>
+            <div className="hero-admin-stack">
+                <p className="hero-admin-meta">
+                    5 silent reels from your public videos; one plays per visit. They rebuild daily after new uploads.
+                </p>
+                {error && <Notice tone="bad">{error}</Notice>}
+                {notice && <Notice tone="ok">{notice}</Notice>}
+            </div>
 
-            {error && (
-                <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700" role="alert">{error}</div>
-            )}
-            {notice && (
-                <div className="mb-6 p-4 rounded-xl bg-green-50 border border-green-200 text-green-800" role="status">{notice}</div>
-            )}
-
-            <section aria-labelledby="hero-reel-live" className="mb-8">
-                <h2 id="hero-reel-live" className="mb-3 font-serif text-2xl text-charcoal">Live now</h2>
+            <section aria-labelledby="hero-reel-live" className="hero-admin-stack">
+                <h3 id="hero-reel-live" className="hero-admin-subhead">Live now</h3>
                 {loading ? (
-                    <p className="text-sm text-warm-gray">Loading…</p>
+                    <PanelLoading label="Loading hero reel status" />
                 ) : published ? (
                     <>
                         <ReelPreview record={published} label="Live hero video" />
-                        <p className="mt-3 text-sm text-warm-gray">
-                            {[formatDate(published.publishedAt) && `Published ${formatDate(published.publishedAt)}`, published.mode === 'auto' ? 'built automatically' : '', describe(published)].filter(Boolean).join(' · ')}
-                        </p>
+                        <p className="hero-admin-meta">{liveMeta}</p>
                     </>
                 ) : (
-                    <p className="text-sm text-warm-gray">No reel is published yet, so the Video page shows its still image.</p>
+                    <p className="hero-admin-meta">No reel yet; Video page shows a still image.</p>
                 )}
                 {auto?.status === 'failed' && (
-                    <p className="mt-2 text-sm text-amber-dark">The last automatic rebuild did not finish: {REASONS[auto.reason] || GENERIC_FAILURE}</p>
+                    <p className="hero-admin-meta">
+                        <StatusDot tone="warn">The last automatic rebuild did not finish: {REASONS[auto.reason] || GENERIC_FAILURE}</StatusDot>
+                    </p>
                 )}
             </section>
 
             {draftIsNew && !generating && (
-                <section aria-labelledby="hero-reel-draft" className="mb-8 border-t border-warm-border pt-8">
-                    <h2 id="hero-reel-draft" className="mb-3 font-serif text-2xl text-charcoal">New draft</h2>
+                <section aria-labelledby="hero-reel-draft" className="hero-admin-stack">
+                    <h3 id="hero-reel-draft" className="hero-admin-subhead">New draft</h3>
                     <ReelPreview record={draft} label="Draft hero video" />
-                    <p className="mt-3 text-sm text-warm-gray">
-                        {[formatDate(draft.createdAt) && `Generated ${formatDate(draft.createdAt)}`, describe(draft)].filter(Boolean).join(' · ')}
-                    </p>
-                    <button
-                        type="button"
-                        onClick={() => send('publish')}
-                        disabled={sending || jobActive}
-                        className="mt-5 w-full rounded-xl bg-charcoal px-6 py-3 font-medium text-cream transition-colors hover:bg-charcoal-light disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                        {publishing ? 'Publishing…' : 'Publish these reels'}
-                    </button>
+                    <p className="hero-admin-meta">{draftMeta}</p>
+                    <div className="hero-admin-actions">
+                        <button
+                            type="button"
+                            onClick={() => send('publish')}
+                            disabled={sending || jobActive}
+                            className="admin-button is-primary"
+                        >
+                            {publishing ? 'Publishing…' : 'Publish these reels'}
+                        </button>
+                    </div>
                 </section>
             )}
 
-            {jobActive && (
-                <p className="mb-4 text-sm text-warm-gray" role="status" aria-live="polite">
-                    {publishing
-                        ? 'Publishing the new reels…'
-                        : `Generating new reels from your videos${job?.total ? ` (cut ${Math.min((job.progress || 0) + 1, job.total)} of ${job.total})` : ''}. This takes about 15–20 minutes; you can leave this page and come back.`}
-                </p>
-            )}
-            <button
-                type="button"
-                onClick={() => send('generate')}
-                disabled={loading || sending || jobActive}
-                className="w-full rounded-xl bg-amber px-6 py-3 font-medium text-white shadow-warm transition-colors hover:bg-amber-dark disabled:cursor-not-allowed disabled:opacity-50"
-            >
-                {generating ? 'Generating…' : 'Regenerate videos'}
-            </button>
-        </div>
+            <div className="hero-admin-stack">
+                {jobActive && (
+                    <p className="hero-admin-meta" role="status" aria-live="polite">
+                        <StatusDot tone="info">
+                            {publishing
+                                ? 'Publishing the new reels…'
+                                : `Generating${job?.total ? ` cut ${Math.min((job.progress || 0) + 1, job.total)} of ${job.total}` : ' new reels'} (~15–20 min). Safe to leave.`}
+                        </StatusDot>
+                    </p>
+                )}
+                <div className="hero-admin-actions">
+                    <button
+                        type="button"
+                        onClick={() => send('generate')}
+                        disabled={loading || sending || jobActive}
+                        className={`admin-button${draftIsNew && !generating ? '' : ' is-primary'}`}
+                    >
+                        {generating ? 'Generating…' : 'Regenerate videos'}
+                    </button>
+                </div>
+            </div>
+        </Panel>
     )
 }

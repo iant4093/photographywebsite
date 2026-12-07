@@ -6,9 +6,10 @@ const auth = vi.hoisted(() => ({ getIdToken: vi.fn() }))
 const api = vi.hoisted(() => ({ fetchGoogleDriveUsage: vi.fn() }))
 
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
-vi.mock('../utils/api', () => ({ fetchGoogleDriveUsage: api.fetchGoogleDriveUsage }))
+vi.mock('../utils/adminApi', () => ({ fetchGoogleDriveUsage: api.fetchGoogleDriveUsage }))
 
 import GoogleDriveUsage from './GoogleDriveUsage'
+import { clearAdminReportCache } from '../hooks/useAdminReport'
 import { formatBytes } from '../utils/formatBytes'
 
 const REPORT = {
@@ -49,14 +50,15 @@ function renderPage() {
 
 describe('Google Drive usage admin page', () => {
     beforeEach(() => {
+        clearAdminReportCache()
         auth.getIdToken.mockReset().mockResolvedValue('admin-token')
         api.fetchGoogleDriveUsage.mockReset().mockResolvedValue(REPORT)
     })
 
     it('renders account capacity and aggregate website and raw backup categories', async () => {
         renderPage()
-        expect(screen.getByRole('status', { name: 'Loading Google Drive usage report' })).toBeInTheDocument()
-        expect(await screen.findByRole('heading', { name: 'Google Drive Usage' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Drive storage' })).toBeInTheDocument()
+        expect(screen.getByRole('status')).toHaveTextContent('Loading Google Drive usage report')
         await waitFor(() => expect(screen.getByText('40 GB')).toBeInTheDocument())
         expect(screen.getByText('60 GB')).toBeInTheDocument()
         expect(screen.getByText('15 GB')).toBeInTheDocument()
@@ -67,7 +69,11 @@ describe('Google Drive usage admin page', () => {
         expect(screen.getByText('Photos')).toBeInTheDocument()
         expect(screen.getByText('Images')).toBeInTheDocument()
         expect(screen.getAllByText('Videos')).toHaveLength(2)
-        expect(screen.getByText(/metadata-only and limited by its shared-folder permission/i)).toBeInTheDocument()
+        expect(screen.getByText('40.0% used')).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Website backup' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Raw photo backup' })).toBeInTheDocument()
+        expect(screen.getByText('Maximum single-file upload reported by Google: 5 TB.')).toBeInTheDocument()
+        expect(screen.queryByText(/metadata-only/i)).not.toBeInTheDocument()
         expect(api.fetchGoogleDriveUsage).toHaveBeenCalledWith('admin-token', { signal: expect.any(AbortSignal) })
     })
 
@@ -81,16 +87,29 @@ describe('Google Drive usage admin page', () => {
             percentUsed: null,
         })
         renderPage()
-        expect(await screen.findByText(/last successful daily snapshot/i)).toBeInTheDocument()
-        expect(screen.getByText(/service accounts and pooled Google Workspace storage/i)).toBeInTheDocument()
+        expect(await screen.findByText('Showing last saved report.')).toBeInTheDocument()
+        expect(screen.getByText('No storage limit reported.')).toBeInTheDocument()
         expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+        expect(screen.getByText('Limit unavailable')).toBeInTheDocument()
+    })
+
+    it('keeps the last report on screen when a refresh fails', async () => {
+        renderPage()
+        expect(await screen.findByText('40 GB')).toBeInTheDocument()
+        api.fetchGoogleDriveUsage.mockRejectedValueOnce(new Error('Drive quota API unavailable'))
+        fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+        expect(await screen.findByText('Refresh failed. Showing last data.')).toBeInTheDocument()
+        expect(screen.getByText('40 GB')).toBeInTheDocument()
+        expect(screen.queryByText('Drive quota API unavailable')).toBeNull()
     })
 
     it('shows a safe error, retries, and aborts when unmounted', async () => {
         api.fetchGoogleDriveUsage.mockRejectedValueOnce(new Error('The service is temporarily unavailable.'))
             .mockResolvedValueOnce(REPORT)
         const page = renderPage()
-        expect(await screen.findByRole('alert')).toHaveTextContent('temporarily unavailable')
+        const alert = await screen.findByRole('alert')
+        expect(alert).toHaveTextContent('Couldn’t load Drive usage.')
+        expect(alert).toHaveTextContent('temporarily unavailable')
         fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
         await waitFor(() => expect(api.fetchGoogleDriveUsage).toHaveBeenCalledTimes(2))
         expect(await screen.findByText('40 GB')).toBeInTheDocument()

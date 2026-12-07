@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetAnalyticsForTests } from '../utils/analytics'
 
@@ -17,6 +17,7 @@ const auth = vi.hoisted(() => ({
 const turnstileReset = vi.hoisted(() => vi.fn())
 
 vi.mock('../utils/api', () => api)
+vi.mock('../utils/adminApi', () => api)
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
 vi.mock('@marsidev/react-turnstile', async () => {
   const React = await import('react')
@@ -38,14 +39,21 @@ vi.mock('framer-motion', () => ({ motion: { div: ({ children, ...props }) => {
   return <div {...domProps}>{children}</div>
 } } }))
 
-import AddUser from './AddUser'
 import Contact from './Contact'
-import DeleteUser from './DeleteUser'
-import EditUser from './EditUser'
 import Login from './Login'
+import ManageUsers from './ManageUsers'
 
 function routed(ui, path = '/') {
   return render(<MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter>)
+}
+
+function SearchProbe() {
+  const location = useLocation()
+  return <div data-testid="search">{location.search}</div>
+}
+
+function clients(path = '/admin/users') {
+  return routed(<><ManageUsers /><SearchProbe /></>, path)
 }
 
 function loginRouted() {
@@ -63,35 +71,6 @@ function loginRouted() {
 function submitForm() {
   fireEvent.submit(document.querySelector('form'))
 }
-
-describe('AddUser', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    auth.getIdToken.mockResolvedValue('token')
-    api.createUser.mockResolvedValue({})
-  })
-
-  it('creates an invitation and clears the address', async () => {
-    routed(<AddUser />)
-    expect(screen.getByRole('link', { name: /Back to Manage Users/ })).toHaveAttribute('href', '/admin/users')
-    fireEvent.change(screen.getByLabelText('Email *'), { target: { value: 'viewer@example.com' } })
-    submitForm()
-    expect(await screen.findByText(/Invitation sent to viewer@example.com/)).toBeInTheDocument()
-    expect(api.createUser).toHaveBeenCalledWith('token', 'viewer@example.com')
-    expect(screen.getByLabelText('Email *')).toHaveValue('')
-  })
-
-  it('shows backend and fallback errors while preserving the address', async () => {
-    api.createUser.mockRejectedValueOnce(new Error('Already exists')).mockRejectedValueOnce({})
-    routed(<AddUser />)
-    const input = screen.getByLabelText('Email *')
-    fireEvent.change(input, { target: { value: 'same@example.com' } })
-    submitForm()
-    expect(await screen.findByText('Already exists')).toBeInTheDocument()
-    submitForm()
-    expect(await screen.findByText('Failed to create user.')).toBeInTheDocument()
-  })
-})
 
 describe('Contact', () => {
   beforeEach(() => {
@@ -140,82 +119,167 @@ describe('Contact', () => {
   })
 })
 
-describe('DeleteUser and EditUser', () => {
+describe('Clients (ManageUsers)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers({ shouldAdvanceTime: true })
     auth.getIdToken.mockResolvedValue('token')
+    api.createUser.mockResolvedValue({})
     api.listUsersPage.mockResolvedValue({ users: [
       { email: 'iant4093@gmail.com' },
       { email: 'viewer@example.com', status: '', createdAt: null },
       { email: 'other@example.com', status: 'CONFIRMED', createdAt: '2026-01-01' },
+      { email: 'new@example.com', status: 'FORCE_CHANGE_PASSWORD', createdAt: '2026-02-01' },
     ], nextCursor: null })
     api.deleteUser.mockResolvedValue({ albumsDeleted: 2 })
     api.editUser.mockResolvedValue({})
   })
+  afterEach(() => vi.useRealTimers())
 
-  it('filters users, cancels, confirms deletion, reloads, and reports deletion errors', async () => {
-    routed(<DeleteUser />)
+  async function loaded(path) {
+    const view = clients(path)
     await act(async () => vi.runOnlyPendingTimersAsync())
-    expect(await screen.findByText('viewer@example.com')).toBeInTheDocument()
-    expect(screen.queryByText('iant4093@gmail.com')).toBeNull()
-    fireEvent.change(screen.getByPlaceholderText('Search users by email…'), { target: { value: 'none' } })
-    expect(screen.getByText('No users found.')).toBeInTheDocument()
-    fireEvent.change(screen.getByPlaceholderText('Search users by email…'), { target: { value: '' } })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0])
-    expect(screen.getByRole('button', { name: 'Delete Permanently' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByText(/Delete viewer/)).toBeNull()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0])
-    fireEvent.change(screen.getByPlaceholderText('Type confirm...'), { target: { value: 'confirm' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Permanently' }))
-    expect(await screen.findByText(/deleted along with 2 album/)).toBeInTheDocument()
-    expect(api.deleteUser).toHaveBeenCalledWith('token', 'viewer@example.com', expect.objectContaining({ userId: undefined, signal: expect.any(AbortSignal) }))
+    expect(await screen.findByRole('rowheader', { name: 'viewer@example.com' })).toBeInTheDocument()
+    return view
+  }
 
-    api.deleteUser.mockRejectedValueOnce({})
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0])
-    fireEvent.change(screen.getByPlaceholderText('Type confirm...'), { target: { value: 'confirm' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Delete Permanently' }))
-    expect(await screen.findByText('Failed to delete user.')).toBeInTheDocument()
-    vi.useRealTimers()
+  it('lists accounts in a table with status, hides the owner, and filters by search', async () => {
+    await loaded()
+    expect(screen.getByRole('heading', { level: 1, name: 'Clients' })).toBeInTheDocument()
+    expect(screen.getByText('3 accounts')).toBeInTheDocument()
+    expect(screen.queryByText('iant4093@gmail.com')).toBeNull()
+    const rows = screen.getAllByRole('row')
+    expect(rows).toHaveLength(4)
+    expect(within(rows[1]).getByText('Active')).toBeInTheDocument()
+    expect(within(rows[1]).getByText('Unknown')).toBeInTheDocument()
+    expect(within(rows[3]).getByText('Invited')).toBeInTheDocument()
+    expect(within(rows[1]).getByRole('link', { name: 'New album for viewer@example.com' }))
+      .toHaveAttribute('href', '/admin/upload?client=viewer%40example.com')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'none' } })
+    expect(screen.getByText('No clients found.')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'OTHER' } })
+    expect(screen.getAllByRole('row')).toHaveLength(2)
+    expect(screen.getByRole('rowheader', { name: 'other@example.com' })).toBeInTheDocument()
   })
 
-  it('edits/migrates users, cancels, filters, clears success, and reports errors', async () => {
-    routed(<EditUser />)
+  it('invites a client from the header, reloads, and keeps the address on errors', async () => {
+    await loaded()
+    api.createUser.mockRejectedValueOnce(new Error('Already exists')).mockRejectedValueOnce({})
+    fireEvent.click(screen.getByRole('button', { name: 'Invite client' }))
+    const dialog = screen.getByRole('dialog', { name: 'Invite a client' })
+    const input = within(dialog).getByLabelText('Email')
+    expect(input).toHaveFocus()
+    fireEvent.change(input, { target: { value: 'same@example.com' } })
+    fireEvent.submit(dialog.querySelector('form'))
+    expect(await within(dialog).findByText('Already exists')).toBeInTheDocument()
+    fireEvent.submit(dialog.querySelector('form'))
+    expect(await within(dialog).findByText('Failed to create user.')).toBeInTheDocument()
+    expect(input).toHaveValue('same@example.com')
+
+    fireEvent.change(input, { target: { value: 'viewer2@example.com' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send invite' }))
+    expect(await screen.findByText(/Invitation sent to viewer2@example.com/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Create their album' })).toHaveAttribute('href', '/admin/upload?client=viewer2%40example.com')
+    expect(api.createUser).toHaveBeenLastCalledWith('token', 'viewer2@example.com')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(api.listUsersPage).toHaveBeenCalledTimes(2))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Invite client' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('opens the invite dialog from ?invite=1 and clears the parameter', async () => {
+    clients('/admin/users?invite=1')
+    expect(screen.getByRole('dialog', { name: 'Invite a client' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/))
     await act(async () => vi.runOnlyPendingTimersAsync())
-    expect(await screen.findByText('viewer@example.com')).toBeInTheDocument()
-    fireEvent.change(screen.getByPlaceholderText('Search users by email…'), { target: { value: 'none' } })
-    expect(screen.getByText('No users found.')).toBeInTheDocument()
-    fireEvent.change(screen.getByPlaceholderText('Search users by email…'), { target: { value: '' } })
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
-    const email = screen.getByDisplayValue('viewer@example.com')
-    fireEvent.change(email, { target: { value: 'new@example.com' } })
-    expect(screen.getByText(/migrate all albums/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
-    expect(await screen.findByText(/Albums have been migrated/)).toBeInTheDocument()
-    expect(api.editUser).toHaveBeenCalledWith('token', 'viewer@example.com', { email: 'new@example.com', userId: undefined }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(screen.getByRole('dialog', { name: 'Invite a client' })).toBeInTheDocument()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('requires typing confirm before removing, reloads, and reports removal errors', async () => {
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove viewer@example.com' }))
+    let dialog = screen.getByRole('dialog', { name: 'Remove viewer@example.com' })
+    expect(within(dialog).getByText(/can’t be undone/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Delete permanently' })).toBeDisabled()
+    fireEvent.change(within(dialog).getByPlaceholderText('Type confirm...'), { target: { value: 'Confirm' } })
+    expect(within(dialog).getByRole('button', { name: 'Delete permanently' })).toBeDisabled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.deleteUser).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove viewer@example.com' }))
+    dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByPlaceholderText('Type confirm...')).toHaveValue('')
+    fireEvent.change(within(dialog).getByLabelText(/to proceed/), { target: { value: 'confirm' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' }))
+    expect(await screen.findByText(/Deleted viewer@example.com and 2 album/)).toBeInTheDocument()
+    expect(api.deleteUser).toHaveBeenCalledWith('token', 'viewer@example.com', expect.objectContaining({ userId: undefined, signal: expect.any(AbortSignal) }))
+    await waitFor(() => expect(api.listUsersPage).toHaveBeenCalledTimes(2))
+
+    api.deleteUser.mockRejectedValueOnce({})
+    fireEvent.click(screen.getByRole('button', { name: 'Remove viewer@example.com' }))
+    expect(screen.queryByText(/Deleted viewer@example.com/)).toBeNull()
+    dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByPlaceholderText('Type confirm...'), { target: { value: 'confirm' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' }))
+    expect(await within(dialog).findByText('The client could not be removed.')).toBeInTheDocument()
+  })
+
+  it('changes an email (albums move), cancels, and reports errors', async () => {
+    await loaded()
+    fireEvent.click(screen.getByRole('button', { name: 'Change email for viewer@example.com' }))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Change email' })).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Change email for viewer@example.com' }))
+    let dialog = screen.getByRole('dialog', { name: 'Change email' })
+    const email = within(dialog).getByDisplayValue('viewer@example.com')
+    expect(within(dialog).queryByText(/Albums will move to the new email/)).toBeNull()
+    fireEvent.change(email, { target: { value: 'moved@example.com' } })
+    expect(within(dialog).getByText(/Albums will move to the new email/)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText(/Albums moved to the new email/)).toBeInTheDocument()
+    expect(api.editUser).toHaveBeenCalledWith('token', 'viewer@example.com', { email: 'moved@example.com', userId: undefined }, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(screen.queryByRole('dialog')).toBeNull()
     await act(async () => vi.advanceTimersByTimeAsync(5_000))
 
     api.editUser.mockRejectedValueOnce(new Error('Edit failed'))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
-    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }))
-    expect(await screen.findByText('Edit failed')).toBeInTheDocument()
-    vi.useRealTimers()
+    fireEvent.click(screen.getByRole('button', { name: 'Change email for viewer@example.com' }))
+    expect(screen.queryByText(/Albums moved to the new email/)).toBeNull()
+    dialog = screen.getByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
+    expect(await within(dialog).findByText('Edit failed')).toBeInTheDocument()
+    expect(api.editUser).toHaveBeenLastCalledWith('token', 'viewer@example.com', { email: 'viewer@example.com', userId: undefined }, expect.any(Object))
   })
 
-  it('survives a user-list failure and clears loading', async () => {
+  it('survives a user-list failure, clears loading, and retries', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    api.listUsersPage.mockRejectedValue(new Error('list failed'))
-    const first = routed(<DeleteUser />)
+    api.listUsersPage.mockRejectedValueOnce(new Error('list failed'))
+    clients()
     await act(async () => vi.runOnlyPendingTimersAsync())
     expect(await screen.findByText('Accounts could not be fully loaded.')).toBeInTheDocument()
-    first.unmount()
-    routed(<EditUser />)
+    expect(screen.getByText(/list failed/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('rowheader', { name: 'viewer@example.com' })).toBeInTheDocument()
+    expect(screen.queryByText('Accounts could not be fully loaded.')).toBeNull()
+  })
+
+  it('shows first-page results while the rest of the directory loads', async () => {
+    let finish
+    api.listUsersPage.mockResolvedValueOnce({ users: [{ sub: 'a', email: 'viewer@example.com' }], nextCursor: 'next' })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    clients()
     await act(async () => vi.runOnlyPendingTimersAsync())
-    expect(await screen.findByText('Accounts could not be fully loaded.')).toBeInTheDocument()
-    vi.useRealTimers()
+    expect(await screen.findByRole('rowheader', { name: 'viewer@example.com' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/Loading all accounts/)
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'later' } })
+    expect(screen.getByText('Searching all accounts…')).toBeInTheDocument()
+    await act(async () => finish({ users: [{ sub: 'b', email: 'later@example.com' }], nextCursor: null }))
+    expect(screen.getByRole('rowheader', { name: 'later@example.com' })).toBeInTheDocument()
+    expect(screen.getByText('2 accounts')).toBeInTheDocument()
   })
 })
 

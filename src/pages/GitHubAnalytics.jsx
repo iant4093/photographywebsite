@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
-import SiteSelect from '../components/SiteSelect'
-import DashboardBackLink from '../components/DashboardBackLink'
-import { useAuth } from '../context/auth'
-import { fetchGitHubAnalytics } from '../utils/api'
+import { useState } from 'react'
+import { AboutData, AdminPage, EmptyState, Notice, Panel, StatCard, StatusDot } from '../components/admin/AdminKit'
+import { BarList, ColumnChart, Figures, RefreshButton, ReportBody } from '../components/admin/reports/ReportParts'
+import { statusTone } from '../components/admin/reports/statusTone'
+import { useAdminReport } from '../hooks/useAdminReport'
+import { fetchGitHubAnalytics } from '../utils/adminApi'
 import './GitHubAnalytics.css'
+import SiteSelect from '../components/SiteSelect'
 
 const REPOSITORIES = [
     { name: 'photographywebsite', label: 'Photography Website' },
@@ -41,57 +43,37 @@ function durationLabel(seconds) {
     return minutes ? `${minutes}m ${remaining}s` : `${remaining}s`
 }
 
-function Metric({ label, value, note }) {
-    return (
-        <article className="github-metric">
-            <p className="github-eyebrow">{label}</p>
-            <p className="github-metric-value">{value}</p>
-            <p className="github-muted">{note}</p>
-        </article>
-    )
-}
-
-function Breakdown({ items = [], valueKey = 'lines' }) {
+function breakdownBars(items = [], valueKey = 'lines') {
     const max = Math.max(1, ...items.map((item) => Number(item[valueKey] || 0)))
-    return (
-        <div className="github-breakdown">
-            {items.map((item) => (
-                <div className="github-breakdown-row" key={item.name}>
-                    <div className="github-breakdown-copy">
-                        <span>{item.name}</span>
-                        <span>{number(item[valueKey])}{valueKey === 'bytes' ? ' bytes' : ''}</span>
-                    </div>
-                    <div className="github-track" aria-hidden="true">
-                        <span style={{ width: `${Math.max(1.5, Number(item[valueKey] || 0) / max * 100)}%` }} />
-                    </div>
-                </div>
-            ))}
-        </div>
-    )
+    return items.map((item) => ({
+        key: item.name,
+        label: item.name,
+        value: `${number(item[valueKey])}${valueKey === 'bytes' ? ' bytes' : ''}`,
+        percent: Math.max(1.5, Number(item[valueKey] || 0) / max * 100),
+    }))
 }
 
 function ActivityChart({ weeks = [] }) {
     const visible = weeks.slice(-16)
     const max = Math.max(1, ...visible.map((week) => Number(week.additions || 0) + Number(week.deletions || 0)))
-    return (
-        <div className="github-activity" aria-label="Weekly additions and deletions for the latest sixteen weeks">
-            {visible.map((week) => {
-                const additions = Number(week.additions || 0)
-                const deletions = Number(week.deletions || 0)
-                return (
-                    <div className="github-activity-week" key={week.week} title={`${dateLabel(week.week * 1000, false)}: +${number(additions)} / −${number(deletions)}`}>
-                        <span className="github-additions" style={{ height: `${Math.max(2, additions / max * 100)}%` }} />
-                        <span className="github-deletions" style={{ height: `${Math.max(2, deletions / max * 100)}%` }} />
-                    </div>
-                )
-            })}
-        </div>
-    )
+    const columns = visible.map((week) => {
+        const additions = Number(week.additions || 0)
+        const deletions = Number(week.deletions || 0)
+        return {
+            key: week.week,
+            title: `${dateLabel(week.week * 1000, false)}: +${number(additions)} / −${number(deletions)}`,
+            bars: [
+                { percent: Math.max(2, additions / max * 100) },
+                { percent: Math.max(2, deletions / max * 100), tone: 'soft' },
+            ],
+        }
+    })
+    return <ColumnChart label="Weekly additions and deletions for the latest sixteen weeks" columns={columns} />
 }
 
-function Status({ conclusion, status }) {
+function RunStatus({ conclusion, status }) {
     const value = conclusion || status || 'unknown'
-    return <span className={`github-status github-status-${value}`}>{value.replaceAll('_', ' ')}</span>
+    return <StatusDot tone={statusTone(value)}><span className="report-capitalize">{value.replaceAll('_', ' ')}</span></StatusDot>
 }
 
 function mergeBreakdown(items, valueKey) {
@@ -142,7 +124,7 @@ function buildOverview({ reports, repositories, nextRefreshAt }) {
                 total: sum(code, 'total'),
                 files: sum(code, 'files'),
                 areas: mergeBreakdown(code.flatMap((loc) => loc?.areas || []), 'lines'),
-                method: 'Nonblank source lines across available snapshots. Generated, dependency, lock, build, and media files are excluded.',
+                method: 'Excludes generated and vendor files.',
             },
             languages: mergeBreakdown(snapshots.flatMap((snapshot) => snapshot.languages || []), 'bytes'),
             workflow: {
@@ -169,171 +151,167 @@ function testMetrics(loc) {
 
 function RepositoryComparison({ entries, onSelect }) {
     return (
-        <section className="github-panel" aria-labelledby="github-repositories-heading">
-            <div className="github-panel-heading"><p className="github-eyebrow">Comparison</p><h2 id="github-repositories-heading">By repository</h2></div>
-            <ul className="github-list github-repository-list">
+        <Panel title="By repository" aria-label="By repository" flush>
+            <ul className="admin-list github-compare">
                 {entries.map(({ name, label, snapshot }) => (
-                    <li className="github-list-row github-overview-row" key={name}>
-                        <div>
-                            <button type="button" className="github-repo-detail" onClick={() => onSelect(name)}>{label} <span aria-hidden="true">→</span></button>
-                            <p>{snapshot ? `${snapshot.cacheStatus === 'stale' ? 'Stale snapshot' : 'Snapshot'} · ${dateLabel(snapshot.generatedAt)}` : 'Snapshot pending'}</p>
+                    <li key={name}>
+                        <div className="github-compare-name">
+                            <button type="button" className="github-repo-button" onClick={() => onSelect(name)}>{label} <span aria-hidden="true">→</span></button>
+                            <small>{snapshot ? `${snapshot.cacheStatus === 'stale' ? 'Stale snapshot' : 'Snapshot'} · ${dateLabel(snapshot.generatedAt)}` : 'Snapshot pending'}</small>
                         </div>
                         {snapshot && (
-                            <dl className="github-repo-stats">
-                                <div><dt>Lines of code</dt><dd>{number(snapshot.loc?.total)}</dd></div>
-                                <div><dt>Total commits</dt><dd>{number(snapshot.totalCommits)}</dd></div>
-                                <div><dt>Commits in 30 days</dt><dd>{number(snapshot.commits30d)}</dd></div>
-                                <div><dt>CI success</dt><dd>{successLabel(snapshot.workflow)}</dd></div>
-                                <div><dt>Median workflow</dt><dd>{durationLabel(snapshot.workflow?.medianDurationSeconds)}</dd></div>
-                                <div><dt>Test-to-code ratio</dt><dd>{testMetrics(snapshot.loc).testRatio}</dd></div>
-                            </dl>
+                            <Figures className="github-compare-figures" items={[
+                                { label: 'Lines of code', value: number(snapshot.loc?.total) },
+                                { label: 'Total commits', value: number(snapshot.totalCommits) },
+                                { label: 'Commits in 30 days', value: number(snapshot.commits30d) },
+                                { label: 'CI success', value: successLabel(snapshot.workflow) },
+                                { label: 'Median workflow', value: durationLabel(snapshot.workflow?.medianDurationSeconds) },
+                                { label: 'Test-to-code ratio', value: testMetrics(snapshot.loc).testRatio },
+                            ]} />
                         )}
                     </li>
                 ))}
             </ul>
-        </section>
+        </Panel>
+    )
+}
+
+function GitHubReport({ snapshot, overview, onSelect }) {
+    const report = overview?.summary || snapshot
+    const loc = report.loc || {}
+    const workflow = report.workflow || {}
+    const repository = report.repository || {}
+    const { testLines, testRatio } = testMetrics(loc)
+    const activityReady = report.activity?.status === 'ready' && report.activity.weeks?.length
+
+    return (
+        <>
+            {report.cacheStatus === 'stale' && <Notice>Showing last saved snapshot.</Notice>}
+            {overview?.staleCount > 0 && <Notice>Combined totals include stale snapshots from {number(overview.staleCount)} {overview.staleCount === 1 ? 'repository' : 'repositories'}.</Notice>}
+
+            <section className="admin-stats" aria-label={overview ? 'All repositories summary' : 'Repository summary'}>
+                <StatCard label="Total code" value={number(loc.total)} detail={`${number(loc.files)} counted source files`} />
+                <StatCard label="Total commits" value={number(report.totalCommits)} detail={`${number(report.commits30d)} in the last 30 days`} />
+                <StatCard label="CI success" value={successLabel(workflow)} detail={`${number(workflow.successfulRuns)} of ${number(workflow.completedRuns)} recent completed runs`} />
+                {overview
+                    ? <StatCard label="Repositories" value={number(overview.entries.length)} detail={`${number(overview.availableCount)} with a snapshot`} />
+                    : <StatCard label="Median workflow" value={durationLabel(workflow.medianDurationSeconds)} detail={`Latest · ${workflow.latestConclusion || 'unknown'}`} />}
+                <StatCard label="Test-to-code ratio" value={testRatio} detail={`${number(testLines)} nonblank test lines`} />
+            </section>
+
+            {overview && <RepositoryComparison entries={overview.entries} onSelect={onSelect} />}
+
+            <div className="admin-grid-2">
+                <Panel title="Lines by area">
+                    <BarList items={breakdownBars(loc.areas)} empty="No line counts yet." />
+                </Panel>
+                <Panel title="GitHub languages">
+                    <BarList items={breakdownBars(report.languages, 'bytes')} empty="No language data yet." />
+                </Panel>
+            </div>
+
+            <Panel title="Weekly code movement" action={activityReady ? (
+                <span className="report-legend github-legend">
+                    <span className="report-legend-key"><i aria-hidden="true" /> Additions</span>
+                    <span className="report-legend-key"><i aria-hidden="true" className="is-soft" /> Deletions</span>
+                </span>
+            ) : null}>
+                {activityReady ? <ActivityChart weeks={report.activity.weeks} /> : <EmptyState>Activity not ready yet.</EmptyState>}
+            </Panel>
+
+            <Panel title="Recent Actions runs" aria-label="Recent Actions runs" flush>
+                {report.recentRuns?.length ? (
+                    <ul className="admin-list">
+                        {report.recentRuns.map((run) => (
+                            <li key={run.repoName ? `${run.repoName}/${run.id}` : run.id}>
+                                <a className="admin-list-main report-list-link" href={run.url} target="_blank" rel="noreferrer">
+                                    <span>{run.title || run.name}</span>
+                                    <small>{run.repoLabel && `${run.repoLabel} · `}{run.name} · {run.branch || 'detached'} · {dateLabel(run.createdAt)}</small>
+                                </a>
+                                <span className="report-list-meta">
+                                    <RunStatus conclusion={run.conclusion} status={run.status} />
+                                    <span>{durationLabel(run.durationSeconds)}</span>
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                ) : <EmptyState>{overview ? 'No recent Actions runs in the available snapshots.' : 'No recent Actions runs for this repository.'}</EmptyState>}
+            </Panel>
+
+            <Panel title="Recent commits" aria-label="Recent commits" flush>
+                {report.recentCommits?.length ? (
+                    <ul className="admin-list">
+                        {report.recentCommits.map((commit) => (
+                            <li key={commit.repoName ? `${commit.repoName}/${commit.sha}` : commit.sha}>
+                                <a className="admin-list-main report-list-link" href={commit.url} target="_blank" rel="noreferrer">
+                                    <span>{commit.message}</span>
+                                    <small>{commit.repoLabel && `${commit.repoLabel} · `}{commit.author} · {dateLabel(commit.date)}</small>
+                                </a>
+                                <code className="github-sha">{commit.shortSha}</code>
+                            </li>
+                        ))}
+                    </ul>
+                ) : <EmptyState>{overview ? 'No recent commits in the available snapshots.' : 'No recent commits for this repository.'}</EmptyState>}
+            </Panel>
+
+            {!overview && (
+                <Panel title="Repository" action={<a className="admin-link" href={repository.url} target="_blank" rel="noreferrer">{repository.fullName}</a>}>
+                    <Figures items={[
+                        { label: 'Branch', value: repository.defaultBranch },
+                        { label: 'Last push', value: dateLabel(repository.pushedAt) },
+                        { label: 'Open issues', value: number(repository.openIssues) },
+                    ]} />
+                </Panel>
+            )}
+
+            <AboutData>
+                <p>{overview ? `${overview.availableCount}/${overview.entries.length} repos` : `Generated ${dateLabel(report.generatedAt)}`} · Next refresh {dateLabel(report.nextRefreshAt)}</p>
+                {loc.method && <p>{loc.method}</p>}
+                {overview?.activityCount > 0 && overview.activityCount < overview.entries.length && (
+                    <p>Weekly activity is available for {overview.activityCount} of {overview.entries.length} repositories.</p>
+                )}
+            </AboutData>
+        </>
     )
 }
 
 export default function GitHubAnalytics() {
-    const { getIdToken } = useAuth()
     const [selectedRepo, setSelectedRepo] = useState('photographywebsite')
-    const [snapshot, setSnapshot] = useState(null)
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState('')
-    const [requestVersion, setRequestVersion] = useState(0)
-
-    useEffect(() => {
-        const controller = new AbortController()
-        Promise.resolve(getIdToken())
-            .then((token) => {
-                if (controller.signal.aborted) return null
-                return fetchGitHubAnalytics(token, { signal: controller.signal, repo: selectedRepo })
-            })
-            .then((data) => { if (!controller.signal.aborted) setSnapshot(data) })
-            .catch((requestError) => {
-                if (!controller.signal.aborted && requestError?.name !== 'AbortError') setError(requestError?.message || 'GitHub analytics could not be loaded.')
-            })
-            .finally(() => { if (!controller.signal.aborted) setLoading(false) })
-        return () => controller.abort()
-    }, [getIdToken, requestVersion, selectedRepo])
+    // Tag each result with its repo: a kept report from another repo is never shown.
+    const report = useAdminReport(
+        (token, { signal }) => fetchGitHubAnalytics(token, { signal, repo: selectedRepo }).then((data) => ({ repo: selectedRepo, data })),
+        selectedRepo,
+        { cacheKey: `github:${selectedRepo}` },
+    )
+    const snapshot = report.data?.repo === selectedRepo ? report.data.data : null
 
     const selectRepository = (value) => {
         if (value === selectedRepo) return
-        setLoading(true)
-        setError('')
-        setSnapshot(null)
         setSelectedRepo(value)
     }
 
-    const overview = snapshot && selectedRepo === ALL_REPOS ? buildOverview(snapshot) : null
-    const report = overview?.summary || snapshot
-    const loc = report?.loc || {}
-    const workflow = report?.workflow || {}
-    const repository = report?.repository || {}
-    const { testLines, testRatio } = testMetrics(loc)
-
     return (
-        <div className="github-page">
-            <div className="github-repo-picker">
-                <label htmlFor="github-repository">Repository</label>
-                <SiteSelect id="github-repository" value={selectedRepo} onChange={selectRepository} options={REPO_OPTIONS} />
-            </div>
-            <DashboardBackLink className="github-back">← <span>Back to Dashboard</span></DashboardBackLink>
-            <header className="linen-admin-heading github-heading">
-                <span>Repository intelligence</span>
-                <h1>GitHub Analytics</h1>
-                <p>Codebase growth, development activity, recent commits, and deployment health.</p>
-            </header>
-
-            {loading && <div className="github-loading" role="status"><span className="sr-only">Loading GitHub analytics</span><span /></div>}
-            {!loading && error && (
-                <div className="github-error" role="alert">
-                    <h2>GitHub analytics could not be loaded.</h2><p>{error}</p>
-                    <button type="button" onClick={() => { setLoading(true); setError(''); setRequestVersion((value) => value + 1) }}>Try again</button>
+        <AdminPage title="GitHub" actions={(
+            <>
+                <div className="github-picker">
+                    <SiteSelect id="github-repository" aria-label="Repository" className="admin-input" value={selectedRepo} onChange={selectRepository} options={REPO_OPTIONS} />
                 </div>
-            )}
-
-            {!loading && !error && report && (
-                <div className="github-content">
-                    {report.cacheStatus === 'stale' && <div className="github-stale">GitHub is temporarily unavailable. Showing the last successful snapshot.</div>}
-                    {overview?.staleCount > 0 && <div className="github-stale">Combined totals include stale snapshots from {number(overview.staleCount)} {overview.staleCount === 1 ? 'repository' : 'repositories'}.</div>}
-                    <div className="github-generated">
-                        <span>{overview ? `${overview.availableCount} of ${overview.entries.length} repository snapshots included` : `Generated ${dateLabel(report.generatedAt)}`}</span>
-                        <span>Next refresh {dateLabel(report.nextRefreshAt)}</span>
-                    </div>
-
-                    <section className="github-metrics" aria-label={overview ? 'All repositories summary' : 'Repository summary'}>
-                        <Metric label="Total code" value={number(loc.total)} note={`${number(loc.files)} counted source files`} />
-                        <Metric label="Total commits" value={number(report.totalCommits)} note={`${number(report.commits30d)} in the last 30 days`} />
-                        <Metric label="CI success" value={successLabel(workflow)} note={`${number(workflow.successfulRuns)} of ${number(workflow.completedRuns)} recent completed runs`} />
-                        {overview ? <Metric label="Repositories" value={number(overview.entries.length)} note={`${number(overview.availableCount)} with a snapshot`} />
-                            : <Metric label="Median workflow" value={durationLabel(workflow.medianDurationSeconds)} note={`Latest · ${workflow.latestConclusion || 'unknown'}`} />}
-                        <Metric label="Test-to-code ratio" value={testRatio} note={`${number(testLines)} nonblank test lines`} />
-                    </section>
-
-                    {overview && <RepositoryComparison entries={overview.entries} onSelect={(value) => {
-                        selectRepository(value)
-                        document.getElementById('github-repository')?.focus()
-                    }} />}
-
-                    <div className="github-two-column">
-                        <section className="github-panel" aria-labelledby="github-loc-heading">
-                            <div className="github-panel-heading"><p className="github-eyebrow">Codebase</p><h2 id="github-loc-heading">Lines by area</h2></div>
-                            <Breakdown items={loc.areas} />
-                            <p className="github-method">{loc.method}</p>
-                        </section>
-                        <section className="github-panel" aria-labelledby="github-language-heading">
-                            <div className="github-panel-heading"><p className="github-eyebrow">Composition</p><h2 id="github-language-heading">GitHub languages</h2></div>
-                            <Breakdown items={report.languages} valueKey="bytes" />
-                            <p className="github-method">Language share uses GitHub’s repository byte analysis.</p>
-                        </section>
-                    </div>
-
-                    <section className="github-panel" aria-labelledby="github-activity-heading">
-                        <div className="github-panel-heading github-panel-heading-inline">
-                            <div><p className="github-eyebrow">Development activity</p><h2 id="github-activity-heading">Weekly code movement</h2></div>
-                            <div className="github-legend"><span><i className="github-additions-dot" /> Additions</span><span><i className="github-deletions-dot" /> Deletions</span></div>
-                        </div>
-                        {report.activity?.status === 'ready' && report.activity.weeks?.length ? <ActivityChart weeks={report.activity.weeks} /> : <p className="github-empty">GitHub is preparing repository activity statistics. The next refresh will check again.</p>}
-                        {overview?.activityCount > 0 && overview.activityCount < overview.entries.length && (
-                            <p className="github-method">Weekly activity is available for {overview.activityCount} of {overview.entries.length} repositories.</p>
-                        )}
-                    </section>
-
-                    <section className="github-panel" aria-labelledby="github-runs-heading">
-                        <div className="github-panel-heading"><p className="github-eyebrow">Automation</p><h2 id="github-runs-heading">Recent Actions runs</h2></div>
-                        <div className="github-list">
-                            {!report.recentRuns?.length && <p className="github-empty">{overview ? 'No recent Actions runs in the available snapshots.' : 'No recent Actions runs for this repository.'}</p>}
-                            {(report.recentRuns || []).map((run) => (
-                                <a className="github-list-row" href={run.url} target="_blank" rel="noreferrer" key={run.repoName ? `${run.repoName}/${run.id}` : run.id}>
-                                    <div><strong>{run.title || run.name}</strong><p>{run.repoLabel && `${run.repoLabel} · `}{run.name} · {run.branch || 'detached'} · {dateLabel(run.createdAt)}</p></div>
-                                    <div className="github-list-meta"><Status conclusion={run.conclusion} status={run.status} /><span>{durationLabel(run.durationSeconds)}</span></div>
-                                </a>
-                            ))}
-                        </div>
-                    </section>
-
-                    <section className="github-panel" aria-labelledby="github-commits-heading">
-                        <div className="github-panel-heading"><p className="github-eyebrow">History</p><h2 id="github-commits-heading">Recent commits</h2></div>
-                        <div className="github-list">
-                            {(report.recentCommits || []).map((commit) => (
-                                <a className="github-list-row" href={commit.url} target="_blank" rel="noreferrer" key={commit.repoName ? `${commit.repoName}/${commit.sha}` : commit.sha}>
-                                    <div><strong>{commit.message}</strong><p>{commit.repoLabel && `${commit.repoLabel} · `}{commit.author} · {dateLabel(commit.date)}</p></div>
-                                    <code>{commit.shortSha}</code>
-                                </a>
-                            ))}
-                        </div>
-                    </section>
-
-                    {!overview && <section className="github-repository">
-                        <div><p className="github-eyebrow">Repository</p><a href={repository.url} target="_blank" rel="noreferrer">{repository.fullName}</a></div>
-                        <div><span>Branch</span><strong>{repository.defaultBranch}</strong></div>
-                        <div><span>Last push</span><strong>{dateLabel(repository.pushedAt)}</strong></div>
-                        <div><span>Open issues</span><strong>{number(repository.openIssues)}</strong></div>
-                    </section>}
-                </div>
-            )}
-        </div>
+                <RefreshButton onClick={report.refresh} disabled={report.loading} refreshing={report.refreshing} />
+            </>
+        )}>
+            <ReportBody data={snapshot} error={report.error} loading={report.loading} busy={report.refreshing} onRetry={report.refresh}
+                loadingLabel="Loading GitHub analytics" errorTitle="Couldn’t load GitHub analytics.">
+                {(current) => (
+                    <GitHubReport
+                        snapshot={current}
+                        overview={selectedRepo === ALL_REPOS ? buildOverview(current) : null}
+                        onSelect={(value) => {
+                            selectRepository(value)
+                            document.getElementById('github-repository')?.focus()
+                        }}
+                    />
+                )}
+            </ReportBody>
+        </AdminPage>
     )
 }

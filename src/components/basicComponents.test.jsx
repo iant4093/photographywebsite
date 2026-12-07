@@ -3,7 +3,6 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AuthContext, useAuth } from '../context/auth'
-import AdminDashboard from '../pages/AdminDashboard'
 import ManageUsers from '../pages/ManageUsers'
 import NotFound from '../pages/NotFound'
 import Privacy from '../pages/Privacy'
@@ -67,7 +66,7 @@ describe('small presentational and routing components', () => {
     expect(container.querySelector('.linen-footer-mark')).not.toBeInTheDocument()
   })
 
-  it('renders static navigation pages and all admin destinations', () => {
+  it('renders static navigation pages and the clients page', () => {
     const { unmount } = routed(<NotFound />)
     expect(screen.getByRole('heading', { name: '404' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Return Home' })).toHaveAttribute('href', '/')
@@ -78,62 +77,12 @@ describe('small presentational and routing components', () => {
     expect(screen.getByRole('heading', { name: 'Retention, backups, and deletion' })).toBeInTheDocument()
     privacy.unmount()
 
-    const users = routed(<ManageUsers />)
-    expect(screen.getByRole('link', { name: /Add User/ })).toHaveAttribute('href', '/admin/users/add')
-    expect(screen.getByRole('link', { name: /Edit User/ })).toHaveAttribute('href', '/admin/users/edit')
-    expect(screen.getByRole('link', { name: /Delete User/ })).toHaveAttribute('href', '/admin/users/delete')
+    const users = routed(<AuthContext.Provider value={{ getIdToken: async () => 'token' }}><ManageUsers /></AuthContext.Provider>)
+    expect(screen.getByRole('heading', { level: 1, name: 'Clients' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Invite client' })).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toBeInTheDocument()
     users.unmount()
 
-    const admin = routed(<AdminDashboard />)
-    expect(screen.getByText('Studio controls')).toBeInTheDocument()
-    expect(admin.container.querySelectorAll('.linen-admin-card')).toHaveLength(15)
-    expect(Array.from(
-      admin.container.querySelectorAll('.linen-admin-card-index'),
-      (index) => index.textContent,
-    )).toEqual(['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15'])
-    expect(screen.getByRole('link', { name: /Upload Photos/ })).toHaveAttribute('href', '/admin/upload')
-    expect(screen.getByRole('link', { name: /Upload Videos/ })).toHaveAttribute('href', '/admin/upload-video')
-    expect(screen.getByRole('link', { name: /Change Hero Cover/ })).toHaveAttribute('href', '/admin/hero')
-    expect(screen.getByRole('link', { name: /Manage Photo Albums/ })).toHaveAttribute('href', '/admin/manage?type=photo')
-    expect(screen.getByRole('link', { name: /Manage Video Albums/ })).toHaveAttribute('href', '/admin/manage?type=video')
-    expect(screen.getByRole('link', { name: /Swipe Favorites/ })).toHaveAttribute('href', '/admin/favorites')
-    expect(screen.getByRole('link', { name: /Recently Deleted/ })).toHaveAttribute('href', '/admin/recently-deleted')
-    expect(screen.getByRole('link', { name: /Manage Users/ })).toHaveAttribute('href', '/admin/users')
-    expect(screen.getByRole('link', { name: /Site Health/ })).toHaveAttribute('href', '/admin/site-health')
-    expect(screen.getByRole('link', { name: /Audit Log/ })).toHaveAttribute('href', '/admin/audit-log')
-    expect(screen.getByRole('link', { name: /Website Analytics/ })).toHaveAttribute('href', '/admin/analytics')
-    expect(screen.getByRole('link', { name: /AWS Costs/ })).toHaveAttribute('href', '/admin/costs')
-    expect(screen.getByRole('link', { name: /Google Drive Usage/ })).toHaveAttribute('href', '/admin/drive-usage')
-    expect(screen.getByRole('link', { name: /Raw Photo Viewer/ })).toHaveAttribute('href', '/admin/raw-photos')
-    expect(screen.getByRole('link', { name: /GitHub Analytics/ })).toHaveAttribute('href', '/admin/github-analytics')
-    expect(Array.from(admin.container.querySelectorAll('.linen-admin-card h2'), (heading) => heading.textContent).slice(-7)).toEqual([
-      'Site Health', 'Audit Log', 'Website Analytics', 'AWS Costs', 'Google Drive Usage', 'Raw Photo Viewer', 'GitHub Analytics',
-    ])
-    expect(screen.queryByRole('link', { name: /Admin Security/ })).toBeNull()
-  })
-
-  it('restores the saved dashboard position when returning from a module', () => {
-    clearRouteScrollPositions()
-    window.sessionStorage.clear()
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 640 })
-    const first = routed(<AdminDashboard />)
-    fireEvent.click(screen.getByRole('link', { name: /Site Health/ }))
-    expect(window.sessionStorage.getItem('ian-photography-admin-dashboard-scroll')).toBe('640')
-    first.unmount()
-
-    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
-    window.scrollTo.mockClear()
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      callback()
-      return 1
-    })
-    render(
-      <MemoryRouter initialEntries={[{ pathname: '/admin', state: { restoreDashboardScroll: true } }]}>
-        <RouteScrollRestoration />
-        <AdminDashboard />
-      </MemoryRouter>,
-    )
-    expect(window.scrollTo).toHaveBeenCalledWith({ top: 640, left: 0, behavior: 'instant' })
   })
 
   it('restores the saved Apps position when returning from an app', () => {

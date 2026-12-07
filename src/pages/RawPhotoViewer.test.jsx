@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({ fetchRawPhotoFolder: vi.fn() }))
 const prefetch = vi.hoisted(() => ({ releases: [], prefetchPhoto: vi.fn() }))
 
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
-vi.mock('../utils/api', () => ({ fetchRawPhotoFolder: api.fetchRawPhotoFolder }))
+vi.mock('../utils/adminApi', () => ({ fetchRawPhotoFolder: api.fetchRawPhotoFolder }))
 vi.mock('../utils/viewerImageWarmup', () => ({ warmViewerImage: prefetch.prefetchPhoto }))
 
 import RawPhotoViewer from './RawPhotoViewer'
@@ -86,7 +86,7 @@ describe('Raw photo viewer admin page', () => {
         expect(tile).toHaveAttribute('title', '2026')
         expect(tile).toHaveClass('raw-photos-folder')
         expect(screen.queryByRole('img')).toBeNull()
-        expect(screen.getByRole('link', { name: /Back to Dashboard/ })).toHaveAttribute('href', '/admin')
+        expect(screen.getByRole('link', { name: /Back to admin/ })).toHaveAttribute('href', '/admin')
     })
 
     it('keeps the current folder on screen until the next one is ready, then shows it from the top', async () => {
@@ -215,7 +215,7 @@ describe('Raw photo viewer admin page', () => {
         api.fetchRawPhotoFolder.mockResolvedValueOnce({ ...albumListing, album: false, photos: [], truncated: true })
         renderAt('/admin/raw-photos?folder=album')
         expect(await screen.findByText('This folder has no photos.')).toBeInTheDocument()
-        expect(screen.getByText(/only its first 10,000 items/)).toBeInTheDocument()
+        expect(screen.getByText('Showing first 10,000 items.')).toBeInTheDocument()
         expect(screen.getByText('0 folders')).toBeInTheDocument()
         expect(screen.getByText('Raw photo backup')).toBeInTheDocument()
     })

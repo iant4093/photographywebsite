@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigationType, useSearchParams } from 'react-router'
 import { useAuth } from '../context/auth'
-import { fetchRawPhotoFolder } from '../utils/api'
+import { fetchRawPhotoFolder } from '../utils/adminApi'
 import {
     cachedRawPhotoFolder,
     createLightboxPrefetchPool,
@@ -11,7 +11,6 @@ import {
 } from '../utils/rawPhotoViewer'
 import AlbumLoadingSkeleton from '../components/AlbumLoadingSkeleton'
 import AlbumPhotoSections from '../components/AlbumPhotoSections'
-import DashboardBackLink from '../components/DashboardBackLink'
 import PhotoLightbox from '../components/PhotoLightbox'
 import usePhotoSections from '../hooks/usePhotoSections'
 import './RawPhotoViewer.css'
@@ -136,12 +135,12 @@ export default function RawPhotoViewer() {
     return (
         <div aria-busy={pending} className="linen-gallery-page raw-photos-page flex-1 animate-fade-in min-h-screen pb-16 pt-[88px] md:pt-[104px]">
             <div className="max-w-7xl mx-auto px-6 pt-8 md:pt-12">
-                <DashboardBackLink className="linen-gallery-back inline-flex items-center gap-2 text-sm font-medium text-warm-gray hover:text-amber transition-colors duration-200 mb-6 cursor-pointer">
+                <Link to="/admin" className="linen-gallery-back inline-flex items-center gap-2 text-sm font-medium text-warm-gray hover:text-amber transition-colors duration-200 mb-6 cursor-pointer">
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                     </svg>
-                    Back to Dashboard
-                </DashboardBackLink>
+                    Back to admin
+                </Link>
 
                 {failed && (
                     <div className="raw-photos-error" role="alert">
@@ -180,7 +179,7 @@ export default function RawPhotoViewer() {
 
                             {data.truncated && (
                                 <p className="raw-photos-notice" role="status">
-                                    This folder is very large, so only its first 10,000 items are shown.
+                                    Showing first 10,000 items.
                                 </p>
                             )}
 

@@ -5,7 +5,8 @@ import './RouteCardMotion.css'
 
 const reducedMotion = '(prefers-reduced-motion: reduce)'
 const floatingTracks = '.floating-loop-track'
-const mainPage = () => document.getElementById('main-content')
+// Admin pages fade only their content pane, so the sidebar stays put.
+const mainPage = () => document.querySelector('[data-route-main]') || document.getElementById('main-content')
 const navbar = () => document.querySelector('.linen-site > .linen-nav')
 const pathOf = location => location.pathname + location.search
 const motionAllowed = () => typeof document.body.animate === 'function' && !window.matchMedia(reducedMotion).matches

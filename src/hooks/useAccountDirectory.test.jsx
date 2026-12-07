@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import useAccountDirectory from './useAccountDirectory'
 const api=vi.hoisted(()=>({listUsersPage:vi.fn()}))
 vi.mock('../utils/api',()=>api)
+vi.mock('../utils/adminApi',()=>api)
 const token=async()=> 'token'
 beforeEach(()=>vi.resetAllMocks())
 it('shows the first page and keeps automatic search explicitly incomplete until all pages finish',async()=>{

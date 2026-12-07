@@ -1,7 +1,7 @@
 import lazy from './utils/lazyRetry'
 import RecoveryBoundary from './components/RecoveryBoundary'
 import { Suspense, useEffect, useState } from 'react'
-import { Route, Routes, useLocation } from 'react-router'
+import { Navigate, Route, Routes, useLocation } from 'react-router'
 import Navbar from './components/Navbar'
 const Footer = lazy(() => import('./components/Footer'))
 const BackToTop = lazy(() => import('./components/BackToTop'))
@@ -13,6 +13,7 @@ import AlbumLoadingSkeleton from './components/AlbumLoadingSkeleton'
 import { loadAlbumGalleryRoute, loadVideoGalleryRoute } from './utils/routePreload'
 import { applyDocumentTheme, readStoredTheme, storeTheme } from './utils/theme'
 import { usesAdminChrome } from './utils/adminRoutes'
+import { adminRouteLoaders } from './utils/adminRouteLoaders'
 import useStableMobileViewport from './hooks/useStableMobileViewport'
 
 const AlbumGallery = lazy(loadAlbumGalleryRoute)
@@ -40,25 +41,22 @@ const PrintPolicy = lazy(() => import('./pages/PrintPolicy'))
 const Accessibility = lazy(() => import('./pages/Accessibility'))
 const Licenses = lazy(() => import('./pages/Licenses'))
 const Login = lazy(() => import('./pages/Login'))
-const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
-const AwsCosts = lazy(() => import('./pages/AwsCosts'))
-const Analytics = lazy(() => import('./pages/Analytics'))
-const GoogleDriveUsage = lazy(() => import('./pages/GoogleDriveUsage'))
-const RawPhotoViewer = lazy(() => import('./pages/RawPhotoViewer'))
-const GitHubAnalytics = lazy(() => import('./pages/GitHubAnalytics'))
-const SiteHealth = lazy(() => import('./pages/SiteHealth'))
-const AuditLog = lazy(() => import('./pages/AuditLog'))
-const AdminSecurity = lazy(() => import('./pages/AdminSecurity'))
-const Upload = lazy(() => import('./pages/Admin'))
-const UploadVideo = lazy(() => import('./pages/UploadVideo'))
-const ManageHero = lazy(() => import('./pages/ManageHero'))
-const FavoriteSwipe = lazy(() => import('./pages/FavoriteSwipe'))
-const RecentlyDeleted = lazy(() => import('./pages/RecentlyDeleted'))
-const ManageAlbums = lazy(() => import('./pages/ManageAlbums'))
-const ManageUsers = lazy(() => import('./pages/ManageUsers'))
-const AddUser = lazy(() => import('./pages/AddUser'))
-const DeleteUser = lazy(() => import('./pages/DeleteUser'))
-const EditUser = lazy(() => import('./pages/EditUser'))
+const AdminShell = lazy(() => import('./components/admin/AdminShell'))
+const AdminDashboard = lazy(adminRouteLoaders['/admin'])
+const AwsCosts = lazy(adminRouteLoaders['/admin/costs'])
+const Analytics = lazy(adminRouteLoaders['/admin/analytics'])
+const GoogleDriveUsage = lazy(adminRouteLoaders['/admin/drive-usage'])
+const RawPhotoViewer = lazy(adminRouteLoaders['/admin/raw-photos'])
+const GitHubAnalytics = lazy(adminRouteLoaders['/admin/github-analytics'])
+const SiteHealth = lazy(adminRouteLoaders['/admin/site-health'])
+const AuditLog = lazy(adminRouteLoaders['/admin/audit-log'])
+const AdminSecurity = lazy(adminRouteLoaders['/admin/security'])
+const Upload = lazy(adminRouteLoaders['/admin/upload'])
+const ManageHero = lazy(adminRouteLoaders['/admin/hero'])
+const FavoriteSwipe = lazy(adminRouteLoaders['/admin/favorites'])
+const RecentlyDeleted = lazy(adminRouteLoaders['/admin/recently-deleted'])
+const ManageAlbums = lazy(adminRouteLoaders['/admin/manage'])
+const ManageUsers = lazy(adminRouteLoaders['/admin/users'])
 const UserDashboard = lazy(() => import('./pages/UserDashboard'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 const VideoGallery = lazy(loadVideoGalleryRoute)
@@ -105,7 +103,7 @@ function App() {
             <RecoveryBoundary optional><Suspense fallback={null}><AnalyticsTracker /></Suspense></RecoveryBoundary>
             <RecoveryBoundary optional><Suspense fallback={null}><CameraCursor enabled={!isImmersiveRoute} routeKey={location.pathname} /></Suspense></RecoveryBoundary>
             {!isImmersiveRoute && <a className="linen-skip-link" href="#main-content">Skip to main content</a>}
-            {!isImmersiveRoute && (
+            {!isImmersiveRoute && !isAdminRoute && (
                 <Navbar
                     theme={theme}
                     onToggleTheme={toggleTheme}
@@ -145,25 +143,29 @@ function App() {
                         <Route path="/licenses" element={<Licenses />} />
                         <Route path="/login" element={<Login theme={theme} />} />
 
-                        <Route path="/admin" element={<ProtectedRoute adminOnly><AdminDashboard /></ProtectedRoute>} />
-                        <Route path="/admin/security" element={<ProtectedRoute adminOnly allowMfaSetup><AdminSecurity /></ProtectedRoute>} />
-                        <Route path="/admin/costs" element={<ProtectedRoute adminOnly><AwsCosts /></ProtectedRoute>} />
-                        <Route path="/admin/analytics" element={<ProtectedRoute adminOnly><Analytics /></ProtectedRoute>} />
-                        <Route path="/admin/drive-usage" element={<ProtectedRoute adminOnly><GoogleDriveUsage /></ProtectedRoute>} />
+                        {/* Admin pages share one sidebar layout; each page keeps its own guard. */}
+                        <Route element={<AdminShell theme={theme} onToggleTheme={toggleTheme} />}>
+                            <Route path="/admin" element={<ProtectedRoute adminOnly><AdminDashboard /></ProtectedRoute>} />
+                            <Route path="/admin/security" element={<ProtectedRoute adminOnly allowMfaSetup><AdminSecurity /></ProtectedRoute>} />
+                            <Route path="/admin/costs" element={<ProtectedRoute adminOnly><AwsCosts /></ProtectedRoute>} />
+                            <Route path="/admin/analytics" element={<ProtectedRoute adminOnly><Analytics /></ProtectedRoute>} />
+                            <Route path="/admin/drive-usage" element={<ProtectedRoute adminOnly><GoogleDriveUsage /></ProtectedRoute>} />
+                            <Route path="/admin/github-analytics" element={<ProtectedRoute adminOnly><GitHubAnalytics /></ProtectedRoute>} />
+                            <Route path="/admin/site-health" element={<ProtectedRoute adminOnly><SiteHealth /></ProtectedRoute>} />
+                            <Route path="/admin/audit-log" element={<ProtectedRoute adminOnly><AuditLog /></ProtectedRoute>} />
+                            <Route path="/admin/upload" element={<ProtectedRoute adminOnly><Upload /></ProtectedRoute>} />
+                            <Route path="/admin/upload-video" element={<Navigate to="/admin/upload?type=video" replace />} />
+                            <Route path="/admin/hero" element={<ProtectedRoute adminOnly><ManageHero /></ProtectedRoute>} />
+                            <Route path="/admin/favorites" element={<ProtectedRoute adminOnly><FavoriteSwipe /></ProtectedRoute>} />
+                            <Route path="/admin/recently-deleted" element={<ProtectedRoute adminOnly><RecentlyDeleted /></ProtectedRoute>} />
+                            <Route path="/admin/manage" element={<ProtectedRoute adminOnly><ManageAlbums /></ProtectedRoute>} />
+                            <Route path="/admin/users" element={<ProtectedRoute adminOnly><ManageUsers /></ProtectedRoute>} />
+                            <Route path="/admin/users/add" element={<Navigate to="/admin/users?invite=1" replace />} />
+                            <Route path="/admin/users/edit" element={<Navigate to="/admin/users" replace />} />
+                            <Route path="/admin/users/delete" element={<Navigate to="/admin/users" replace />} />
+                        </Route>
+                        {/* Camera backups present photos like the public galleries. */}
                         <Route path="/admin/raw-photos" element={<ProtectedRoute adminOnly><RawPhotoViewer /></ProtectedRoute>} />
-                        <Route path="/admin/github-analytics" element={<ProtectedRoute adminOnly><GitHubAnalytics /></ProtectedRoute>} />
-                        <Route path="/admin/site-health" element={<ProtectedRoute adminOnly><SiteHealth /></ProtectedRoute>} />
-                        <Route path="/admin/audit-log" element={<ProtectedRoute adminOnly><AuditLog /></ProtectedRoute>} />
-                        <Route path="/admin/upload" element={<ProtectedRoute adminOnly><Upload /></ProtectedRoute>} />
-                        <Route path="/admin/upload-video" element={<ProtectedRoute adminOnly><UploadVideo /></ProtectedRoute>} />
-                        <Route path="/admin/hero" element={<ProtectedRoute adminOnly><ManageHero /></ProtectedRoute>} />
-                        <Route path="/admin/favorites" element={<ProtectedRoute adminOnly><FavoriteSwipe /></ProtectedRoute>} />
-                        <Route path="/admin/recently-deleted" element={<ProtectedRoute adminOnly><RecentlyDeleted /></ProtectedRoute>} />
-                        <Route path="/admin/manage" element={<ProtectedRoute adminOnly><ManageAlbums /></ProtectedRoute>} />
-                        <Route path="/admin/users" element={<ProtectedRoute adminOnly><ManageUsers /></ProtectedRoute>} />
-                        <Route path="/admin/users/add" element={<ProtectedRoute adminOnly><AddUser /></ProtectedRoute>} />
-                        <Route path="/admin/users/delete" element={<ProtectedRoute adminOnly><DeleteUser /></ProtectedRoute>} />
-                        <Route path="/admin/users/edit" element={<ProtectedRoute adminOnly><EditUser /></ProtectedRoute>} />
                         <Route path="/dashboard" element={<ProtectedRoute><UserDashboard /></ProtectedRoute>} />
                         <Route path="*" element={<NotFound />} />
                     </Routes>
@@ -171,8 +173,8 @@ function App() {
                 </Suspense>
                 </RecoveryBoundary>
             </main>
-            {!isImmersiveRoute && <RecoveryBoundary optional><Suspense fallback={null}><BackToTop /></Suspense></RecoveryBoundary>}
-            {!isImmersiveRoute && (
+            {!isImmersiveRoute && !isAdminRoute && <RecoveryBoundary optional><Suspense fallback={null}><BackToTop /></Suspense></RecoveryBoundary>}
+            {!isImmersiveRoute && !isAdminRoute && (
                 <RecoveryBoundary optional>
                     <Suspense fallback={<div aria-hidden="true" style={{ minHeight: 210 }} />}>
                         <Footer />

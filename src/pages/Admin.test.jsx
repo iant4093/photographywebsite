@@ -1,17 +1,18 @@
 import { selectChoice, expectSuggestion } from '../test/selectChoice'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
-  requestUploadUrls: vi.fn(), uploadFileToS3: vi.fn(), createAlbum: vi.fn(), listUsers: vi.fn(), fetchAllAlbums: vi.fn(),
+  requestUploadUrls: vi.fn(), uploadFileToS3: vi.fn(), createAlbum: vi.fn(), listUsers: vi.fn(), fetchAllAlbums: vi.fn(), createUser: vi.fn(),
 }))
 const auth = vi.hoisted(() => ({ getIdToken: vi.fn() }))
-const media = vi.hoisted(() => ({ processImage: vi.fn() }))
+const media = vi.hoisted(() => ({ processImage: vi.fn(), processVideo: vi.fn() }))
 const dates = vi.hoisted(() => ({ currentLocalDateInputValue: vi.fn(() => '2026-08-31') }))
 
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
 vi.mock('../utils/api', () => api)
+vi.mock('../utils/adminApi', () => api)
 vi.mock('../utils/mediaUtils', () => media)
 vi.mock('../utils/date', () => dates)
 vi.mock('uuid', () => ({ v4: () => '12345678-abcd-4567-8901-123456789012' }))
@@ -24,18 +25,26 @@ vi.mock('framer-motion', () => ({
 }))
 
 import Admin from './Admin'
+import { pendingWorkMessage } from '../hooks/useLeaveGuard'
 
-function mounted() {
-  return render(<MemoryRouter><Admin /></MemoryRouter>)
+function SearchProbe() {
+  return <div data-testid="search">{useLocation().search}</div>
+}
+
+function mounted(path = '/admin/upload') {
+  return render(<MemoryRouter initialEntries={[path]}><Admin /><SearchProbe /></MemoryRouter>)
 }
 
 function populate(container, files, { title = 'Summer & Light', category = 'Travel', description = 'A trip', date = '2026-06-15' } = {}) {
-  fireEvent.change(screen.getByLabelText('Album Title *'), { target: { value: title } })
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: title } })
   fireEvent.change(screen.getByLabelText('Category'), { target: { value: category } })
-  fireEvent.change(screen.getByLabelText('Album Date'), { target: { value: date } })
-  fireEvent.change(screen.getByLabelText('Description'), { target: { value: description } })
+  fireEvent.change(screen.getByLabelText('Album date'), { target: { value: date } })
+  fireEvent.change(screen.getByLabelText(/^Description/), { target: { value: description } })
   fireEvent.change(container.querySelector('input[type="file"]'), { target: { files } })
 }
+
+const audience = (name) => screen.getByRole('radio', { name })
+const createAnother = () => fireEvent.click(screen.getByRole('button', { name: 'Create another' }))
 
 describe('Admin photo upload', () => {
   beforeEach(() => {
@@ -85,7 +94,7 @@ describe('Admin photo upload', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Saving album…')
       expect(screen.queryByText('500.0 KB/s')).toBeNull()
       await act(async () => { confirmAlbum({ albumId: 'created' }) })
-      expect(screen.getByText('Album created successfully!')).toBeInTheDocument()
+      expect(screen.getByText('Album created.')).toBeInTheDocument()
       expect(screen.queryByRole('progressbar')).toBeNull()
     } finally {
       vi.useRealTimers()
@@ -100,9 +109,9 @@ describe('Admin photo upload', () => {
     expect(await screen.findByText('Save timed out')).toBeInTheDocument()
     const firstBody = api.createAlbum.mock.calls[0][1]
     auth.getIdToken.mockResolvedValue('refreshed-token')
-    fireEvent.change(screen.getByLabelText('Album Title *'), { target: { value: 'Changed after timeout' } })
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed after timeout' } })
     fireEvent.submit(container.querySelector('form'))
-    expect(await screen.findByText('Album created successfully!')).toBeInTheDocument()
+    expect(await screen.findByText('Album created.')).toBeInTheDocument()
     expect(api.uploadFileToS3).toHaveBeenCalledTimes(2)
     expect(api.requestUploadUrls).toHaveBeenCalledTimes(1)
     expect(api.createAlbum.mock.calls[1]).toEqual(['refreshed-token', firstBody])
@@ -115,9 +124,9 @@ describe('Admin photo upload', () => {
     populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })], { title: 'x'.repeat(201) })
     fireEvent.submit(container.querySelector('form'))
     expect(await screen.findByText('Title is too long')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Album Title *'), { target: { value: 'Corrected title' } })
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Corrected title' } })
     fireEvent.submit(container.querySelector('form'))
-    expect(await screen.findByText('Album created successfully!')).toBeInTheDocument()
+    expect(await screen.findByText('Album created.')).toBeInTheDocument()
     expect(api.uploadFileToS3).toHaveBeenCalledTimes(2)
     expect(api.createAlbum.mock.calls[1][1]).toEqual({ ...api.createAlbum.mock.calls[0][1], title: 'Corrected title' })
   })
@@ -125,32 +134,34 @@ describe('Admin photo upload', () => {
   it('defaults the album date from the browser local calendar date', () => {
     mounted()
 
-    expect(screen.getByLabelText('Album Date')).toHaveValue('2026-08-31')
-    expect(screen.getByRole('button', { name: 'Main Gallery' })).toHaveClass('admin-upload-choice')
-    expect(screen.getByRole('button', { name: 'Create Album' })).toHaveClass('admin-upload-submit')
+    expect(screen.getByLabelText('Album date')).toHaveValue('2026-08-31')
+    expect(audience('Public')).toBeChecked()
+    expect(audience('Public')).toHaveAccessibleDescription('Main gallery')
+    expect(screen.getByRole('button', { name: 'Create album' })).toHaveAttribute('type', 'submit')
+    expect(screen.getByText('Keep this page open while it uploads.')).toBeInTheDocument()
     expect(dates.currentLocalDateInputValue).toHaveBeenCalled()
   })
 
   it('loads users/categories and creates a private album with processed image metadata', async () => {
     const { container } = mounted()
-    fireEvent.click(screen.getByRole('button', { name: 'Specific User' }))
-    fireEvent.click(screen.getByRole('combobox', { name: 'User Email *' }))
+    fireEvent.click(audience('One client'))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Client' }))
     expect(await screen.findByRole('option', { name: 'client@example.com' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'iant4093@gmail.com' })).toBeNull()
-    fireEvent.keyDown(screen.getByRole('combobox', { name: 'User Email *' }), { key: 'Escape' })
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Client' }), { key: 'Escape' })
     expect(expectSuggestion(screen.getByLabelText('Category'), 'Travel')).toBeInTheDocument()
-    selectChoice(screen.getByLabelText('User Email *'), 'client@example.com')
+    selectChoice(screen.getByRole('combobox', { name: 'Client' }), 'client@example.com')
 
     const files = [
       new File(['one'], 'One.JPG', { type: 'image/jpeg' }),
       new File(['two'], 'Two.JPG', { type: 'image/jpeg' }),
     ]
     populate(container, files)
-    fireEvent.click(screen.getByLabelText('Backup original files to Google Drive'))
+    fireEvent.click(screen.getByLabelText('Back up originals to Drive'))
     expect(screen.getByText(/2 photos selected/)).toBeInTheDocument()
     fireEvent.submit(container.querySelector('form'))
 
-    expect(await screen.findByText('Album created successfully!')).toBeInTheDocument()
+    expect(await screen.findByText('Album created.')).toBeInTheDocument()
     expect(media.processImage).toHaveBeenCalledTimes(2)
     expect(api.requestUploadUrls).toHaveBeenCalledTimes(1)
     expect(api.uploadFileToS3).toHaveBeenCalledTimes(4)
@@ -166,14 +177,36 @@ describe('Admin photo upload', () => {
         expect.objectContaining({ rawKey: 'stored/Two.JPG', width: 1800, height: 1200 }),
       ],
     }))
-    expect(screen.getByLabelText('Album Title *')).toHaveValue('')
+    // The success panel replaces the form with next steps for the client album.
+    expect(screen.getByText('Album created.')).toHaveFocus()
+    expect(screen.queryByLabelText('Title')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Open in Albums' })).toHaveAttribute('href', '/admin/manage?type=photo&scope=client%40example.com&album=created')
+    expect(screen.queryByRole('link', { name: /View on site/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull()
+    createAnother()
+    expect(screen.getByLabelText('Title')).toHaveValue('')
+    expect(screen.getByLabelText('Title')).toHaveFocus()
+    expect(screen.queryByText(/photos selected/)).toBeNull()
+  })
+
+  it('links a new main gallery album to Albums and to its public page', async () => {
+    api.createAlbum.mockResolvedValue({ albumId: 'created', slug: 'summer-light' })
+    const { container } = mounted()
+    populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })])
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText('Album created.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open in Albums' })).toHaveAttribute('href', '/admin/manage?type=photo&scope=public&album=created')
+    const view = screen.getByRole('link', { name: 'View on site (opens in a new tab)' })
+    expect(view).toHaveAttribute('href', '/album/summer-light')
+    expect(view).toHaveAttribute('target', '_blank')
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull()
   })
 
   it('creates a link-only album using server-selected object keys', async () => {
     api.requestUploadUrls.mockImplementation(async (_token, albumId, files) => ({ uploads: files.map(({ kind }) => ({ uploadUrl: 'https://upload.test', key: `albums/${albumId}/${kind}/server.jpg`, requiredHeaders: {} })) }))
     api.createAlbum.mockResolvedValue({ shareCode: 'share-123' })
     const { container } = mounted()
-    fireEvent.click(screen.getByRole('button', { name: 'Link Only' }))
+    fireEvent.click(audience('Link only'))
     await waitFor(() => expect(api.fetchAllAlbums).toHaveBeenCalled())
     const file = new File(['one'], 'Cover.png', { type: 'image/png' })
     media.processImage.mockResolvedValueOnce({
@@ -188,8 +221,20 @@ describe('Admin photo upload', () => {
     fireEvent.change(category, { target: { value: '  Travel  ' } })
     fireEvent.submit(container.querySelector('form'))
 
-    expect(await screen.findByText('Link Only album created successfully!')).toBeInTheDocument()
-    expect(screen.getByText(`${window.location.origin}/sharedalbum/share-123`)).toBeInTheDocument()
+    expect(await screen.findByText('Album created.')).toBeInTheDocument()
+    const link = `${window.location.origin}/sharedalbum/share-123`
+    expect(screen.getByText(link)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open in Albums' })).toHaveAttribute('href', '/admin/manage?type=photo&scope=unlisted&album=12345678-abcd-4567-8901-123456789012')
+    expect(screen.getByRole('link', { name: /View on site/ })).toHaveAttribute('href', link)
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy link' })))
+      expect(writeText).toHaveBeenCalledWith(link)
+      expect(screen.getByRole('button', { name: 'Link copied' })).toBeInTheDocument()
+    } finally {
+      delete navigator.clipboard
+    }
     expect(api.uploadFileToS3).toHaveBeenCalledWith('https://upload.test', file, {}, expect.any(Object))
     expect(api.createAlbum).toHaveBeenCalledWith('admin-token', expect.objectContaining({
       category: 'Travel', visibility: 'unlisted', ownerEmail: '', isShared: true,
@@ -201,13 +246,13 @@ describe('Admin photo upload', () => {
 
   it('clears a selected owner when returning to the main gallery', async () => {
     mounted()
-    fireEvent.click(screen.getByRole('button', { name: 'Specific User' }))
-    const select = await screen.findByLabelText('User Email *')
+    fireEvent.click(audience('One client'))
+    const select = await screen.findByRole('combobox', { name: 'Client' })
     fireEvent.click(select)
     await screen.findByRole('option', { name: 'client@example.com' })
     selectChoice(select, 'client@example.com')
-    fireEvent.click(screen.getByRole('button', { name: 'Main Gallery' }))
-    expect(screen.queryByLabelText('User Email *')).toBeNull()
+    fireEvent.click(audience('Public'))
+    expect(screen.queryByRole('combobox', { name: 'Client' })).toBeNull()
     expect(api.listUsers).toHaveBeenCalledTimes(1)
     expect(api.fetchAllAlbums).toHaveBeenCalledTimes(1)
   })
@@ -222,7 +267,7 @@ describe('Admin photo upload', () => {
   it('schedules a main gallery upload as a hidden album with a publish time', async () => {
     const { container } = mounted()
     expect(screen.queryByLabelText('Publish on')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Schedule for later' }))
+    fireEvent.click(audience('Scheduled'))
     const when = screen.getByLabelText('Publish on')
     expect(when).toHaveAttribute('step', '300')
     fireEvent.change(when, { target: { value: '2020-01-01T09:00' } })
@@ -238,14 +283,19 @@ describe('Admin photo upload', () => {
     fireEvent.change(when, { target: { value: local } })
     api.createAlbum.mockResolvedValue({ albumId: 'created', visibility: 'unlisted', publishAt: future.toISOString().replace('.000', '') })
     fireEvent.submit(container.querySelector('form'))
-    expect(await screen.findByText(/Album scheduled! It will publish to the main gallery on/)).toBeInTheDocument()
+    expect(await screen.findByText(/Scheduled for /)).toBeInTheDocument()
     expect(api.createAlbum).toHaveBeenCalledWith('admin-token', expect.objectContaining({
       visibility: 'unlisted', isShared: false, publishAt: future.toISOString(),
     }))
+    expect(screen.getByRole('link', { name: 'Open in Albums' })).toHaveAttribute('href', '/admin/manage?type=photo&scope=unlisted&album=created')
+    expect(screen.queryByRole('link', { name: /View on site/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull()
     // The form resets to publishing right away.
+    createAnother()
     expect(screen.queryByLabelText('Publish on')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Link Only' }))
-    expect(screen.queryByRole('button', { name: 'Schedule for later' })).toBeNull()
+    expect(audience('Public')).toBeChecked()
+    fireEvent.click(audience('Link only'))
+    expect(screen.queryByLabelText('Publish on')).toBeNull()
   })
 
   it('surfaces upload failures and tolerates user/category discovery failures', async () => {
@@ -253,14 +303,358 @@ describe('Admin photo upload', () => {
     api.listUsers.mockRejectedValueOnce(new Error('users unavailable'))
     api.fetchAllAlbums.mockRejectedValueOnce(new Error('categories unavailable'))
     const { container } = mounted()
-    fireEvent.click(screen.getByRole('button', { name: 'Specific User' }))
+    fireEvent.click(audience('One client'))
     await waitFor(() => expect(console.error).toHaveBeenCalledTimes(2))
-    fireEvent.click(screen.getByRole('button', { name: 'Main Gallery' }))
+    fireEvent.click(audience('Public'))
 
     populate(container, [new File(['one'], 'bad.jpg', { type: 'image/jpeg' })])
     media.processImage.mockRejectedValueOnce({})
     fireEvent.submit(container.querySelector('form'))
     expect(await screen.findByText('Upload failed.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Create Album' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Create album' })).toBeEnabled()
+  })
+})
+
+describe('New album page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    auth.getIdToken.mockResolvedValue('admin-token')
+    api.fetchAllAlbums.mockResolvedValue([])
+    api.listUsers.mockResolvedValue([])
+  })
+
+  it('switches between photos and videos through ?type and locks the switch while uploading', async () => {
+    let finish
+    api.requestUploadUrls.mockImplementation(() => new Promise((_resolve, reject) => { finish = reject }))
+    media.processImage.mockResolvedValue({ thumbnail: new Blob(['t']), blurhash: 'H', width: 1, height: 1 })
+    const { container } = mounted()
+    expect(screen.getByRole('heading', { level: 1, name: 'New album' })).toBeInTheDocument()
+    const group = screen.getByRole('group', { name: 'Album type' })
+    expect(within(group).getByRole('button', { name: 'Photos' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Drop photos here')).toBeInTheDocument()
+    expect(container.querySelector('input[type="file"]')).toHaveAttribute('accept', 'image/*')
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Videos' }))
+    expect(screen.getByTestId('search')).toHaveTextContent('?type=video')
+    expect(screen.getByText('Drop videos here')).toBeInTheDocument()
+    expect(container.querySelector('input[type="file"]')).toHaveAttribute('accept', 'video/*')
+    await waitFor(() => expect(api.fetchAllAlbums).toHaveBeenCalledWith({ type: 'video' }))
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Photos' }))
+    expect(screen.getByTestId('search')).toHaveTextContent(/^$/)
+    populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })])
+    fireEvent.submit(container.querySelector('form'))
+    await waitFor(() => expect(within(group).getByRole('button', { name: 'Videos' })).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Uploading…' })).toBeDisabled()
+    await waitFor(() => expect(api.requestUploadUrls).toHaveBeenCalled())
+    await act(async () => finish(new Error('Network down')))
+    expect(await screen.findByText('Network down')).toBeInTheDocument()
+    expect(within(group).getByRole('button', { name: 'Videos' })).toBeEnabled()
+  })
+
+  it('keeps the album details when switching type and only clears the files', async () => {
+    api.listUsers.mockResolvedValue([{ email: 'client@example.com' }])
+    const { container } = mounted()
+    fireEvent.click(audience('One client'))
+    const select = await screen.findByRole('combobox', { name: 'Client' })
+    fireEvent.click(select)
+    await screen.findByRole('option', { name: 'client@example.com' })
+    selectChoice(select, 'client@example.com')
+    populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })])
+    expect(screen.getByText(/1 photo selected/)).toBeInTheDocument()
+
+    const group = screen.getByRole('group', { name: 'Album type' })
+    fireEvent.click(within(group).getByRole('button', { name: 'Videos' }))
+    expect(screen.getByText('Drop videos here')).toBeInTheDocument()
+    expect(screen.getByLabelText('Title')).toHaveValue('Summer & Light')
+    expect(screen.getByRole('combobox', { name: 'Category' })).toHaveValue('Travel')
+    expect(screen.getByLabelText(/^Description/)).toHaveValue('A trip')
+    expect(screen.getByLabelText('Album date')).toHaveValue('2026-06-15')
+    expect(audience('One client')).toBeChecked()
+    expect(screen.getByRole('combobox', { name: 'Client' })).toHaveTextContent('client@example.com')
+    expect(screen.queryByText(/selected/)).toBeNull()
+    expect(screen.queryByText('Thumbnails')).toBeNull()
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Photos' }))
+    expect(screen.getByLabelText('Title')).toHaveValue('Summer & Light')
+    expect(api.listUsers).toHaveBeenCalledTimes(1)
+  })
+
+  it('preselects one client from ?client=', async () => {
+    api.listUsers.mockResolvedValue([{ email: 'client@example.com' }, { email: 'other@example.com' }])
+    mounted('/admin/upload?client=client%40example.com')
+    expect(audience('One client')).toBeChecked()
+    await waitFor(() => expect(api.listUsers).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Client' })).toHaveTextContent('client@example.com'))
+  })
+
+  it('invites a client from the picker and selects them without leaving the form', async () => {
+    api.listUsers.mockResolvedValueOnce([{ email: 'client@example.com' }]).mockResolvedValueOnce([{ email: 'client@example.com' }])
+    api.createUser.mockResolvedValue({})
+    api.createAlbum.mockResolvedValue({ albumId: 'created' })
+    api.requestUploadUrls.mockImplementation(async (_token, _albumId, files) => ({ uploads: files.map(({ kind }) => ({ uploadUrl: 'https://upload.test', key: `k/${kind}`, requiredHeaders: {} })) }))
+    api.uploadFileToS3.mockResolvedValue(undefined)
+    media.processImage.mockResolvedValue({ thumbnail: new Blob(['t']), blurhash: 'H', width: 1, height: 1 })
+    const { container } = mounted()
+    fireEvent.click(audience('One client'))
+    await waitFor(() => expect(api.listUsers).toHaveBeenCalledTimes(1))
+    populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Invite client…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Invite a client' })
+    fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'new@example.com' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send invite' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.createUser).toHaveBeenCalledWith('admin-token', 'new@example.com')
+    // Submitting the invite does not submit the album.
+    expect(api.requestUploadUrls).not.toHaveBeenCalled()
+    expect(screen.getByText('Invitation sent to new@example.com.')).toBeInTheDocument()
+    await waitFor(() => expect(api.listUsers).toHaveBeenCalledTimes(2))
+    // Listed (and selected) even though the refreshed directory has not caught up.
+    const select = screen.getByRole('combobox', { name: 'Client' })
+    expect(select).toHaveTextContent('new@example.com')
+    fireEvent.click(select)
+    expect(await screen.findByRole('option', { name: 'new@example.com' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Title')).toHaveValue('Summer & Light')
+
+    fireEvent.keyDown(select, { key: 'Escape' })
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText('Album created.')).toBeInTheDocument()
+    expect(api.createAlbum).toHaveBeenCalledWith('admin-token', expect.objectContaining({ visibility: 'private', ownerEmail: 'new@example.com' }))
+  })
+
+  it('asks before leaving while an album uploads', async () => {
+    let finish
+    api.requestUploadUrls.mockImplementation(() => new Promise((_resolve, reject) => { finish = reject }))
+    media.processImage.mockResolvedValue({ thumbnail: new Blob(['t']), blurhash: 'H', width: 1, height: 1 })
+    const { container } = mounted()
+    expect(pendingWorkMessage()).toBeNull()
+    populate(container, [new File(['one'], 'one.jpg', { type: 'image/jpeg' })])
+    fireEvent.submit(container.querySelector('form'))
+    await waitFor(() => expect(pendingWorkMessage()).toMatch(/upload is still running/))
+    await waitFor(() => expect(api.requestUploadUrls).toHaveBeenCalled())
+    await act(async () => finish(new Error('Network down')))
+    expect(await screen.findByText('Network down')).toBeInTheDocument()
+    expect(pendingWorkMessage()).toBeNull()
+  })
+
+  it('accepts dropped files of the album type and ignores others', () => {
+    mounted()
+    const zone = screen.getByText('Drop photos here').parentElement
+    const photo = new File(['p'], 'dropped.jpg', { type: 'image/jpeg' })
+    const text = new File(['t'], 'notes.txt', { type: 'text/plain' })
+    fireEvent.dragEnter(zone, { dataTransfer: { types: ['Files'], files: [] } })
+    expect(zone).toHaveAttribute('data-dragging')
+    fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [text] } })
+    expect(zone).not.toHaveAttribute('data-dragging')
+    expect(screen.queryByText(/selected/)).toBeNull()
+    fireEvent.drop(zone, { dataTransfer: { types: ['Files'], files: [photo, text] } })
+    expect(screen.getByText(/1 photo selected/)).toBeInTheDocument()
+    expect(screen.getByText('dropped.jpg')).toBeInTheDocument()
+    expect(screen.queryByText('notes.txt')).toBeNull()
+  })
+
+  it('offers a retry when the client list cannot load', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.listUsers.mockRejectedValueOnce(new Error('users unavailable')).mockResolvedValueOnce([{ email: 'client@example.com' }])
+    mounted()
+    fireEvent.click(audience('One client'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Client' }))
+    expect(await screen.findByRole('option', { name: 'client@example.com' })).toBeInTheDocument()
+    expect(api.listUsers).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Admin video upload (?type=video)', () => {
+  const videoMounted = () => mounted('/admin/upload?type=video')
+
+  function populateVideo(container, files, { title = 'Wedding Film!', category = 'Weddings', description = 'Highlights', date = '2026-05-04' } = {}) {
+    populate(container, files, { title, category, description, date })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    auth.getIdToken.mockResolvedValue('admin-token')
+    api.listUsers.mockResolvedValue([{ email: 'client@example.com' }, { email: 'iant4093@gmail.com' }])
+    api.fetchAllAlbums.mockResolvedValue([{ category: 'Weddings' }, { category: 'Weddings' }, { category: 'Commercial' }, {}])
+    api.uploadFileToS3.mockResolvedValue(undefined)
+    api.createAlbum.mockResolvedValue({ albumId: 'created' })
+    media.processVideo.mockResolvedValue({
+      thumbnail: new Blob(['poster'], { type: 'image/jpeg' }), blurhash: 'VIDEOHASH', width: 1920, height: 1080,
+    })
+    api.requestUploadUrls.mockImplementation(async (_token, _albumId, files) => ({
+      uploads: files.map(({ filename: key, kind: variant }) => ({
+        uploadUrl: `https://upload.test/${variant}`,
+        key: `stored/${key.split('/').pop()}`,
+        requiredHeaders: { 'x-test': variant },
+      })),
+    }))
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn((file) => `blob:${file.name}`),
+      revokeObjectURL: vi.fn(),
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('defaults the album date from the browser local calendar date', () => {
+    videoMounted()
+    expect(screen.getByLabelText('Album date')).toHaveValue('2026-08-31')
+    expect(screen.getByLabelText('Title')).toHaveAttribute('placeholder', 'e.g. Cinematic Wedding Highlight')
+    expect(screen.getByText(/H\.264 MP4 works best/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create album' })).toBeEnabled()
+    expect(dates.currentLocalDateInputValue).toHaveBeenCalled()
+  })
+
+  it('loads categories and private users, adjusts thumbnail times, and creates a private video album', async () => {
+    const { container, unmount } = videoMounted()
+    await waitFor(() => expect(api.fetchAllAlbums).toHaveBeenCalledWith({ type: 'video' }))
+    expect(expectSuggestion(screen.getByLabelText('Category'), 'Weddings')).toBeInTheDocument()
+    fireEvent.click(audience('One client'))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Client' }))
+    expect(await screen.findByRole('option', { name: 'client@example.com' })).toBeInTheDocument()
+    const select = screen.getByRole('combobox', { name: 'Client' })
+    expect(screen.queryByRole('option', { name: 'iant4093@gmail.com' })).toBeNull()
+    fireEvent.keyDown(select, { key: 'Escape' })
+    selectChoice(select, 'client@example.com')
+
+    const files = [
+      new File(['one'], 'first.mov', { type: 'video/quicktime' }),
+      new File(['two'], 'second.mp4', { type: 'video/mp4' }),
+    ]
+    populateVideo(container, files)
+    expect(screen.getByText('Thumbnails')).toBeInTheDocument()
+    const firstVideo = container.querySelector('video')
+    Object.defineProperty(firstVideo, 'duration', { configurable: true, value: 42 })
+    fireEvent.loadedMetadata(firstVideo)
+    const range = screen.getByRole('slider', { name: 'Thumbnail time for first.mov' })
+    expect(range).toHaveAttribute('max', '42')
+    fireEvent.change(range, { target: { value: '7' } })
+    expect(screen.getByText('7s')).toBeInTheDocument()
+    expect(firstVideo.currentTime).toBe(7)
+    fireEvent.click(screen.getByLabelText('Back up originals to Drive'))
+    fireEvent.submit(container.querySelector('form'))
+
+    expect(await screen.findByText(/Album created. Videos play in a few minutes./)).toBeInTheDocument()
+    expect(media.processVideo).toHaveBeenCalledWith(files[0], 7)
+    expect(media.processVideo).toHaveBeenCalledWith(files[1], 0)
+    // The first video retains its decoder warmup; ready videos need not wait for it.
+    expect(api.requestUploadUrls).toHaveBeenCalledTimes(2)
+    expect(api.uploadFileToS3).toHaveBeenCalledTimes(4)
+    expect(api.createAlbum).toHaveBeenCalledWith('admin-token', expect.objectContaining({
+      albumId: '12345678-abcd-4567-8901-123456789012', type: 'video', title: 'Wedding Film!',
+      description: 'Highlights', category: 'Weddings', s3Prefix: 'albums/wedding-film-12345678/',
+      visibility: 'private', ownerEmail: 'client@example.com', isShared: false, backupToGoogleDrive: true,
+      coverImageUrl: 'stored/thumb_first.mov.jpg', coverThumbKey: 'stored/thumb_first.mov.jpg', coverBlurhash: 'VIDEOHASH',
+      createdAt: new Date('2026-05-04T12:00:00').toISOString(),
+      images: [
+        expect.objectContaining({ rawKey: 'stored/first.mov', thumbKey: 'stored/thumb_first.mov.jpg', thumbnailTime: 7 }),
+        expect.objectContaining({ rawKey: 'stored/second.mp4', thumbKey: 'stored/thumb_second.mp4.jpg', thumbnailTime: 0 }),
+      ],
+    }))
+    expect(container.querySelectorAll('video')).toHaveLength(0)
+    unmount()
+    expect(URL.revokeObjectURL).toHaveBeenCalled()
+  })
+
+  it('creates a link-only video album with server-selected keys and a share URL', async () => {
+    api.requestUploadUrls.mockImplementation(async (_token, albumId, files) => ({ uploads: files.map(({ kind }) => ({ uploadUrl: 'https://upload.test', key: `albums/${albumId}/${kind}/server.jpg`, requiredHeaders: {} })) }))
+    api.createAlbum.mockResolvedValue({ shareCode: 'film-share' })
+    const { container } = videoMounted()
+    fireEvent.click(audience('Link only'))
+    const file = new File(['film'], 'clip.mp4', { type: 'video/mp4' })
+    populateVideo(container, [file], { category: '' })
+    const category = screen.getByRole('combobox', { name: 'Category' })
+    expect(category).toBeRequired()
+    fireEvent.submit(container.querySelector('form'))
+    expect(api.requestUploadUrls).not.toHaveBeenCalled()
+    fireEvent.change(category, { target: { value: '   ' } })
+    fireEvent.submit(container.querySelector('form'))
+    expect(screen.getByText('Enter a category before uploading.')).toBeInTheDocument()
+    expect(api.requestUploadUrls).not.toHaveBeenCalled()
+    fireEvent.change(category, { target: { value: '  Weddings  ' } })
+    fireEvent.submit(container.querySelector('form'))
+
+    expect(await screen.findByText('Album created. Videos play in a few minutes.')).toBeInTheDocument()
+    const link = `${window.location.origin}/sharedalbum/film-share`
+    expect(screen.getByText(link)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open in Albums' })).toHaveAttribute('href', '/admin/manage?type=video&scope=unlisted&album=12345678-abcd-4567-8901-123456789012')
+    // A clipboard failure shows the link selected to copy by hand.
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } })
+    try {
+      await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy link' })))
+    } finally {
+      delete navigator.clipboard
+    }
+    const field = screen.getByLabelText('Couldn’t copy. Select the link and copy it.')
+    expect(field).toHaveValue(link)
+    expect(field).toHaveAttribute('readonly')
+    expect(api.createAlbum).toHaveBeenCalledWith('admin-token', expect.objectContaining({
+      category: 'Weddings', visibility: 'unlisted', ownerEmail: '', isShared: true,
+      coverImageUrl: 'albums/12345678-abcd-4567-8901-123456789012/thumbnail/server.jpg',
+      images: [expect.objectContaining({ rawKey: 'albums/12345678-abcd-4567-8901-123456789012/original/server.jpg' })],
+    }))
+  })
+
+  it('uses the default scrubber range before metadata and can return to public visibility', async () => {
+    const { container } = videoMounted()
+    fireEvent.click(audience('One client'))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Client' }))
+    await screen.findByRole('option', { name: 'client@example.com' })
+    populateVideo(container, [new File(['film'], 'clip.mp4', { type: 'video/mp4' })])
+    expect(container.querySelector('input[type="range"]')).toHaveAttribute('max', '100')
+    fireEvent.click(audience('Public'))
+    expect(screen.queryByRole('combobox', { name: 'Client' })).toBeNull()
+  })
+
+  it('schedules a main gallery video album to publish later', async () => {
+    const { container } = videoMounted()
+    fireEvent.click(audience('Scheduled'))
+    const when = screen.getByLabelText('Publish on')
+    fireEvent.change(when, { target: { value: '' } })
+    populateVideo(container, [new File(['film'], 'clip.mp4', { type: 'video/mp4' })])
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText('Choose a date and time to publish.')).toBeInTheDocument()
+
+    const future = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000)
+    future.setSeconds(0, 0)
+    const pad = (value) => String(value).padStart(2, '0')
+    fireEvent.change(when, { target: { value: `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}T${pad(future.getHours())}:${pad(future.getMinutes())}` } })
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText(/Scheduled for /)).toBeInTheDocument()
+    expect(api.createAlbum).toHaveBeenCalledWith('admin-token', expect.objectContaining({
+      type: 'video', visibility: 'unlisted', isShared: false, publishAt: future.toISOString(),
+    }))
+  })
+
+  it('reports discovery and upload errors without leaving the form disabled', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.fetchAllAlbums.mockRejectedValue(new Error('categories unavailable'))
+    api.listUsers.mockRejectedValueOnce(new Error('users unavailable'))
+    const { container } = videoMounted()
+    await waitFor(() => expect(console.error).toHaveBeenCalled())
+    fireEvent.click(audience('One client'))
+    await waitFor(() => expect(api.listUsers).toHaveBeenCalled())
+    fireEvent.click(audience('Public'))
+    populateVideo(container, [new File(['film'], 'bad.mp4', { type: 'video/mp4' })])
+    media.processVideo.mockRejectedValueOnce({})
+    fireEvent.submit(container.querySelector('form'))
+    expect(await screen.findByText('Upload failed.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create album' })).toBeEnabled()
+  })
+
+  it('shows an actionable message for a browser-incompatible video codec', async () => {
+    const { container } = videoMounted()
+    populateVideo(container, [new File(['film'], 'camera.mov', { type: 'video/quicktime' })])
+    media.processVideo.mockRejectedValueOnce(new Error(
+      'This video codec cannot be decoded by your browser. Export the video as H.264 MP4 and try again.',
+    ))
+    fireEvent.submit(container.querySelector('form'))
+
+    expect(await screen.findByText(/Export the video as H\.264 MP4/i)).toBeInTheDocument()
+    expect(api.requestUploadUrls).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Create album' })).toBeEnabled()
   })
 })

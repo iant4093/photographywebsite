@@ -71,6 +71,8 @@ describe('hero reel manager', () => {
         api.fetchHeroReelStatus.mockResolvedValue({ job: null, draft: null, published: record(LIVE), auto: null })
         render(<HeroReelManager />)
         await flush()
+        expect(screen.getByRole('heading', { name: 'Video page hero reel' })).toBeInTheDocument()
+        expect(screen.getByRole('group', { name: 'Live hero video preview size' })).toBeInTheDocument()
         const live = screen.getByLabelText('Live hero video cut 1 (desktop version)')
         expect(live).toHaveAttribute('src', expect.stringContaining('reel-0-1920x1080.mp4'))
         expect(live).toHaveAttribute('poster', expect.stringContaining('poster-0.jpg'))
@@ -129,25 +131,25 @@ describe('hero reel manager', () => {
         api.fetchHeroReelStatus.mockResolvedValueOnce({ job: null, draft: null, published: record(LIVE), auto: { status: 'failed', reason: 'no_ready_videos' } })
         render(<HeroReelManager />)
         await flush()
-        expect(screen.getByText(/last automatic rebuild did not finish: None of your public videos/)).toBeInTheDocument()
+        expect(screen.getByText(/last automatic rebuild did not finish: Videos still processing/)).toBeInTheDocument()
 
         api.requestHeroReelDraft.mockResolvedValue({ job: { requestId: 'r1', mode: 'draft', status: 'queued' } })
         fireEvent.click(screen.getByRole('button', { name: 'Regenerate videos' }))
         await flush()
         expect(api.requestHeroReelDraft).toHaveBeenCalledWith('admin-token')
         expect(screen.getByRole('button', { name: 'Generating…' })).toBeDisabled()
-        expect(screen.getByText(/Generating new reels from your videos/)).toBeInTheDocument()
+        expect(screen.getByText(/Safe to leave/)).toBeInTheDocument()
 
         api.fetchHeroReelStatus.mockResolvedValueOnce({ job: { requestId: 'r1', mode: 'draft', status: 'running', progress: 2, total: 5 }, draft: null, published: record(LIVE) })
         await act(async () => { await vi.advanceTimersByTimeAsync(HERO_REEL_POLL_MS) })
-        expect(screen.getByText(/\(cut 3 of 5\)/)).toBeInTheDocument()
+        expect(screen.getByText(/Generating cut 3 of 5/)).toBeInTheDocument()
         api.fetchHeroReelStatus.mockResolvedValueOnce({
             job: { requestId: 'r1', mode: 'draft', status: 'ready', version: DRAFT },
             draft: record(DRAFT, { mode: 'draft' }),
             published: record(LIVE),
         })
         await act(async () => { await vi.advanceTimersByTimeAsync(HERO_REEL_POLL_MS) })
-        expect(screen.getByText('Your new reels are ready to preview below.')).toBeInTheDocument()
+        expect(screen.getByText('Reels ready to preview.')).toBeInTheDocument()
         expect(screen.getByLabelText('Draft hero video cut 1 (desktop version)')).toHaveAttribute('src', expect.stringContaining(DRAFT))
 
         api.publishHeroReel.mockResolvedValue({ job: { requestId: 'r2', mode: 'publish', status: 'queued', version: DRAFT } })
@@ -171,10 +173,10 @@ describe('hero reel manager', () => {
         api.fetchHeroReelStatus.mockResolvedValueOnce({ job: { requestId: 'r1', mode: 'draft', status: 'running' }, published: null })
         render(<HeroReelManager />)
         await flush()
-        expect(screen.getByText(/No reel is published yet/)).toBeInTheDocument()
+        expect(screen.getByText(/No reel yet/)).toBeInTheDocument()
         api.fetchHeroReelStatus.mockResolvedValueOnce({ job: { requestId: 'r1', mode: 'draft', status: 'failed', reason: 'not_enough_footage' }, published: null })
         await act(async () => { await vi.advanceTimersByTimeAsync(HERO_REEL_POLL_MS) })
-        expect(screen.getByRole('alert')).toHaveTextContent('not enough calm footage')
+        expect(screen.getByRole('alert')).toHaveTextContent('Not enough footage')
 
         api.requestHeroReelDraft.mockRejectedValue(new Error('A hero video job is already in progress'))
         fireEvent.click(screen.getByRole('button', { name: 'Regenerate videos' }))

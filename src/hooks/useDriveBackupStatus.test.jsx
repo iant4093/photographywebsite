@@ -1,9 +1,9 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import useDriveBackupStatus from './useDriveBackupStatus'
-import { fetchDriveBackupStatus } from '../utils/api'
+import { fetchDriveBackupStatus } from '../utils/adminApi'
 
-vi.mock('../utils/api', () => ({ fetchDriveBackupStatus: vi.fn(), retryDriveBackup: vi.fn() }))
+vi.mock('../utils/adminApi', () => ({ fetchDriveBackupStatus: vi.fn(), retryDriveBackup: vi.fn() }))
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }
 
 describe('backup polling coordination', () => {
@@ -58,6 +58,30 @@ describe('backup polling coordination', () => {
         rerender({ ids: ['a'] })
         await act(async () => {})
         await act(async () => vi.advanceTimersByTimeAsync(15000))
+        expect(fetchDriveBackupStatus).toHaveBeenCalledTimes(2)
+        unmount()
+    })
+})
+
+describe('stable id keys', () => {
+    beforeEach(() => { fetchDriveBackupStatus.mockReset(); vi.spyOn(document, 'hidden', 'get').mockReturnValue(false) })
+
+    it('waits for the complete id set, ignores reordering, and skips settled removals', async () => {
+        fetchDriveBackupStatus.mockResolvedValue({ items: [{ albumId: 'a', status: 'synced' }, { albumId: 'b', status: 'synced' }] })
+        const token = vi.fn().mockResolvedValue('token'), notify = vi.fn()
+        const { result, rerender, unmount } = renderHook(({ ids }) => useDriveBackupStatus(ids, token, notify), { initialProps: { ids: null } })
+        await act(async () => {})
+        expect(fetchDriveBackupStatus).not.toHaveBeenCalled()
+        rerender({ ids: ['b', 'a', 'a'] })
+        await act(async () => {})
+        expect(fetchDriveBackupStatus).toHaveBeenCalledExactlyOnceWith('token', ['a', 'b'], expect.any(Object))
+        rerender({ ids: ['a', 'b'] })
+        rerender({ ids: ['a'] })
+        await act(async () => {})
+        expect(fetchDriveBackupStatus).toHaveBeenCalledTimes(1)
+        expect(result.current.statuses.a.status).toBe('synced')
+        act(() => result.current.refresh())
+        await act(async () => {})
         expect(fetchDriveBackupStatus).toHaveBeenCalledTimes(2)
         unmount()
     })

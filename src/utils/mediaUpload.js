@@ -1,4 +1,4 @@
-import { requestUploadUrls, uploadFileToS3 } from './api'
+import { requestUploadUrls, uploadFileToS3 } from './adminApi'
 import { uploadOriginalFilename } from './mediaUrls'
 
 // Probe four transfers, then keep the extra concurrency only when measured
@@ -33,7 +33,7 @@ async function settleAll(promises) {
     return results.map(result => result.value)
 }
 
-export const UPLOAD_RETRY_HINT = 'Keep this page open and retry with the same selection. Completed files will be reused.'
+export const UPLOAD_RETRY_HINT = 'Keep this page open and retry. Finished files are reused.'
 
 // Kept only in the mounted page: File identities prevent matching a different
 // selection by name. No credentials, signed URLs or photo bytes are persisted.

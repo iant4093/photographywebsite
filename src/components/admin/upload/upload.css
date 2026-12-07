@@ -1,0 +1,127 @@
+/* New album page. Colors come from the admin tokens only. */
+.admin-upload-form { display: flex; flex-direction: column; gap: 1.75rem; }
+
+.admin-upload-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 1.75rem;
+  align-items: start;
+}
+
+.admin-upload-fields,
+.admin-upload-media { display: flex; flex-direction: column; gap: 1.1rem; min-width: 0; }
+
+.admin-upload-optional { color: var(--admin-muted); letter-spacing: 0; text-transform: none; }
+.admin-upload .site-select-control { width: 100%; }
+
+/* Who can see it */
+.admin-upload-audience { margin: 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.admin-upload-audience legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  color: var(--admin-ink-soft);
+  font-size: 0.69rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.admin-upload-choice-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  min-height: 2.75rem;
+  box-sizing: border-box;
+  padding: 0.45rem 0.9rem;
+  color: var(--admin-ink);
+  background: var(--admin-surface);
+  border: 1px solid var(--admin-input-line);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.admin-upload-choice-card[data-selected] { border-color: var(--admin-ink); box-shadow: inset 0 0 0 1px var(--admin-ink); }
+.admin-upload-choice-card input { width: 1.1rem; height: 1.1rem; margin: 0; flex: none; accent-color: var(--admin-ink); cursor: pointer; }
+.admin-upload-choice-label { flex: 1 1 auto; }
+.admin-upload-choice-hint { color: var(--admin-muted); font-size: 0.78rem; }
+.admin-upload-publish { max-width: 22rem; }
+.admin-upload-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; }
+
+/* Drop zone */
+.admin-upload-drop {
+  position: relative;
+  min-height: 13.75rem;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 1.5rem;
+  text-align: center;
+  background: repeating-linear-gradient(135deg, var(--admin-surface) 0 10px, var(--admin-rail) 10px 20px);
+  border: 1px dashed var(--admin-line);
+  transition: background-color 150ms ease;
+}
+.admin-upload-drop[data-dragging] { background: var(--admin-rail); border-style: solid; box-shadow: inset 0 0 0 1px var(--admin-ink); }
+.admin-upload-drop-title { margin: 0; color: var(--admin-ink); font-family: var(--font-serif); font-size: 1.375rem; }
+.admin-upload-drop-hint { margin: 0; color: var(--admin-ink-soft); font-size: 0.85rem; }
+.admin-upload-drop label.admin-button { margin-top: 0.4rem; background: var(--admin-surface); }
+.admin-upload-file:focus-visible + label { outline: 2px solid var(--admin-ink); outline-offset: 3px; }
+.admin-upload-file:disabled + label { cursor: not-allowed; opacity: 0.5; }
+
+/* Selected files */
+.admin-upload-files { color: var(--admin-ink); background: var(--admin-surface); border: 1px solid var(--admin-line); }
+.admin-upload-files header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--admin-rule); }
+.admin-upload-files h2 { margin: 0; font-family: var(--font-serif); font-size: 1.1rem; font-weight: 500; }
+.admin-upload-files header p { margin: 0; color: var(--admin-muted); font-size: 0.8rem; }
+.admin-upload-files ul { max-height: 24rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.admin-upload-files li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.7rem 1rem; font-size: 0.85rem; }
+.admin-upload-files li + li { border-top: 1px solid var(--admin-rule); }
+.admin-upload-file-name { min-width: 0; overflow-wrap: anywhere; }
+.admin-upload-file-meta { flex: none; color: var(--admin-muted); font-variant-numeric: tabular-nums; }
+
+/* Video thumbnails */
+.admin-upload-thumb { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.9rem; }
+.admin-upload-thumb-frame { width: 6rem; height: 4rem; flex: none; overflow: hidden; background: var(--admin-rule); }
+.admin-upload-thumb-frame video { width: 100%; height: 100%; object-fit: contain; }
+.admin-upload-thumb-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.admin-upload-thumb-range { display: flex; align-items: center; gap: 0.5rem; color: var(--admin-muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.admin-upload-thumb-range input { flex: 1; min-width: 0; min-height: 2.75rem; accent-color: var(--admin-ink); }
+
+/* Result + bottom bar */
+.admin-upload-result { display: flex; flex-direction: column; gap: 0.35rem; }
+.admin-upload-result p { margin: 0; }
+.admin-upload-result code {
+  padding: 0 0.3em;
+  border: 1px solid var(--admin-rule);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.admin-upload-result .admin-upload-hint { color: var(--admin-ink-soft); font-size: 0.8rem; }
+
+/* After a create: what happened, then the next steps. */
+.admin-upload-done { display: flex; flex-direction: column; gap: 1.1rem; max-width: 44rem; }
+.admin-upload-done [tabindex="-1"]:focus { outline: none; }
+.admin-upload-done-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+
+.admin-upload-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding: 1rem 0;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  background: var(--admin-page);
+  border-top: 1px solid var(--admin-line);
+}
+.admin-upload-bar p { margin: 0; color: var(--admin-muted); font-size: 0.85rem; }
+.admin-upload-bar .admin-button { min-width: 12rem; }
+
+@media (max-width: 480px) {
+  .admin-upload-bar .admin-button { width: 100%; }
+}

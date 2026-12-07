@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
 import { useLocation, useNavigationType } from 'react-router'
-import { readDashboardScroll } from '../utils/dashboardScroll'
 import { getSavedScroll } from '../utils/scroll'
 import { watchScrollPosition } from '../utils/routeScroll'
 
@@ -15,10 +14,8 @@ export default function RouteScrollRestoration() {
         const prior = previous.current
         const route = location.pathname + location.search
         const restorePath = location.state?.restoreScroll
-        const returning = location.state?.restoreDashboardScroll || restorePath
-        const fallback = location.state?.restoreDashboardScroll
-            ? readDashboardScroll()
-            : restorePath ? getSavedScroll(restorePath) : undefined
+        const returning = restorePath
+        const fallback = restorePath ? getSavedScroll(restorePath) : undefined
         const samePage = prior?.pathname === location.pathname && !location.hash
         const isBrowserEntry = (window.history.state?.key || 'default') === location.key
             && window.location.pathname + window.location.search + window.location.hash === route + location.hash

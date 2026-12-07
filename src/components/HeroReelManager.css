@@ -1,5 +1,57 @@
-/* Admin previews keep the live hero's proportions: 16:9 for desktop, 9:16
-   for phones. Kept out of the global stylesheet's utility budget. */
+/* Homepage covers admin (ManageHero + HeroReelManager). Admin kit tokens only.
+   Previews keep the live hero's proportions: 3:2 for the photo cover, 16:9
+   for desktop reels, 9:16 for phone reels. */
+.hero-admin-tabs [role="tab"] {
+  min-width: 9rem;
+  min-height: 2.75rem;
+}
+.hero-admin-tabs [role="tab"][aria-selected="true"] {
+  color: var(--admin-on-ink);
+  background: var(--admin-ink);
+}
+.hero-admin-tabs [role="tab"]:disabled { cursor: not-allowed; opacity: 0.6; }
+
+.hero-admin-stack { display: flex; flex-direction: column; gap: 1.25rem; }
+.hero-admin-stack + .hero-admin-stack {
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--admin-rule);
+}
+
+.hero-admin-subhead {
+  margin: 0;
+  color: var(--admin-ink);
+  font-family: var(--font-serif);
+  font-size: 1.1rem;
+  font-weight: 500;
+}
+
+.hero-admin-meta {
+  margin: 0;
+  color: var(--admin-muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.hero-admin-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.hero-admin-actions .admin-segmented { flex-wrap: wrap; }
+
+.hero-cover-preview,
+.hero-reel-preview {
+  overflow: hidden;
+  background: var(--admin-rail);
+  border: 1px solid var(--admin-rule);
+}
+.hero-cover-preview { aspect-ratio: 3 / 2; }
+.hero-cover-preview img,
+.hero-reel-preview video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.hero-cover-preview img { object-position: center 30%; }
+
 .hero-reel-preview {
   aspect-ratio: 16 / 9;
 }
@@ -9,3 +61,25 @@
   max-height: 32rem;
   margin-inline: auto;
 }
+
+.hero-file-input.admin-input {
+  padding: 0.35rem 0.4rem;
+  color: var(--admin-ink-soft);
+  font-size: 0.85rem;
+}
+.hero-file-input::file-selector-button {
+  min-height: 2.1rem;
+  margin-right: 0.85rem;
+  padding: 0 0.85rem;
+  color: var(--admin-on-ink);
+  background: var(--admin-ink);
+  border: 1px solid var(--admin-ink);
+  border-radius: 0;
+  font: inherit;
+  font-size: 0.69rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.hero-file-input:disabled { opacity: 0.6; }
