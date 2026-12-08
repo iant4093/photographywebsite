@@ -380,7 +380,24 @@ function sound(name, x, y, z, volume = 1) {
 
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 
-export default function MuseumCat({ layout, active, visitor }) {
+// Whether either place is on screen and near enough to notice.
+const FRUSTUM = new THREE.Frustum()
+const VIEW = new THREE.Matrix4()
+const POINT = new THREE.Vector3()
+function inView(camera, here, there) {
+    VIEW.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    FRUSTUM.setFromProjectionMatrix(VIEW)
+    for (const place of [here, there]) {
+        POINT.set(place.x, place.y, place.z)
+        if (POINT.distanceTo(camera.position) < 18 && FRUSTUM.containsPoint(POINT)) return true
+    }
+    return false
+}
+
+// `pose`: the page's ref to this visitor's own body ({ world, x, z, height,
+// crouch }), so in third person the cat watches and follows the avatar, not
+// the camera behind it. Without one (or in another world) it uses the camera.
+export default function MuseumCat({ layout, active, pose: player }) {
     const kit = useCatKit()
     const schedule = useMemo(() => museumCatSchedule(museumCatRoute(layout)), [layout])
     const chairs = useMemo(() => createMuseumWheelchairs(layout), [layout])
@@ -414,7 +431,7 @@ export default function MuseumCat({ layout, active, visitor }) {
         pose: { ...POSES.walk }, heading: 0, offsetX: 0, offsetZ: 0, phase: 0, hold: 0,
         petted: 0, lastMeow: -Infinity, near: false, hearts: [],
         ready: false, x: 0, z: 0, prevX: 0, prevZ: 0, vx: 0, vz: 0, speed: 0, still: 0,
-        mode: 'route', follow: 0, localPet: false, crumbs: new Float32Array(CRUMBS * 2), crumbCount: 0, lineCheck: 0,
+        mode: 'route', follow: 0, penOnFloor: false, localPet: false, crumbs: new Float32Array(CRUMBS * 2), crumbCount: 0, lineCheck: 0,
         lookWeight: 0, lookYaw: 0, lookPitch: 0, pupilX: 0, pupilY: 0, pupilWide: PUPIL.x,
         devShift: null, mothStart: null, mothChase: null, mothCheck: -Infinity, busy: false, scriptKey: null, scriptTime: 0, pen: null, penCheck: -Infinity,
     })
@@ -465,7 +482,9 @@ export default function MuseumCat({ layout, active, visitor }) {
         const cat = state.current
         const now = Date.now() / 1000
         const time = frame.clock.elapsedTime
-        const viewer = visitor?.current ?? frame.camera
+        const own = player?.current
+        const self = own && own.world === layout && Number.isFinite(own.x) ? own : null
+        const eye = layout.spawn?.[1] ?? 1.6
         const clear = (x, z) => museumCatClear(layout, chairs, x, z)
         if (cat.devShift === null) cat.devShift = Number.isFinite(DEV_CLOCK) ? now - DEV_CLOCK : 0
 
@@ -546,8 +565,8 @@ export default function MuseumCat({ layout, active, visitor }) {
             cat.offsetX = cat.x - baseX
             cat.offsetZ = cat.z - baseZ
         }
-        const vx = viewer.position.x
-        const vz = viewer.position.z
+        const vx = self ? self.x : frame.camera.position.x
+        const vz = self ? self.z : frame.camera.position.z
         const toX = vx - cat.x
         const toZ = vz - cat.z
         const distance = Math.hypot(toX, toZ)
@@ -711,8 +730,10 @@ export default function MuseumCat({ layout, active, visitor }) {
         let facing
         if (cat.mode !== 'route' && !cat.petted) facing = speed > 0.15 ? Math.atan2(cat.vx, cat.vz) : Math.atan2(toX, toZ)
         else facing = script ? script.heading : where.heading
-        cat.heading += wrap(facing - cat.heading) * (1 - Math.exp(-delta * (script || cat.mode !== 'route' ? 7 : 5)))
-        if (speed > 0.06 && !cat.petted && !airborne) cat.phase += delta * speed * 15
+        const turning = wrap(facing - cat.heading) * (1 - Math.exp(-delta * (script || cat.mode !== 'route' ? 7 : 5)))
+        cat.heading = wrap(cat.heading + turning)
+        // Steps round when it turns on the spot, rather than sliding its feet.
+        if (!cat.petted && !airborne) cat.phase += delta * speed * 15 + Math.min(0.3, Math.abs(turning)) * 2.2
         const walking = 1 - Math.min(1, pose.rear + pose.low)
 
         root.current.position.set(x, y, z)
@@ -724,15 +745,21 @@ export default function MuseumCat({ layout, active, visitor }) {
 
         const breathe = 1 + Math.sin(time * (pose.low > 0.5 ? 1.6 : 2.6)) * 0.018
         // Sitting settles the rump onto the floor; batting rises off it.
-        body.current.position.y = 0.215 - pose.low * 0.105 - pose.rear * 0.085 + pose.lift * 0.075
+        // Half-crouched (stalking, gathering to spring), the bent legs are
+        // shorter: the body sinks with them so its paws stay on the ground.
+        const bent = 4 * pose.low * (1 - pose.low)
+        body.current.position.y = 0.215 - pose.low * 0.105 - bent * 0.03 - pose.rear * 0.085 + pose.lift * 0.075
             + Math.abs(Math.sin(cat.phase)) * 0.008 * walking + airborne * 0.03
-        body.current.rotation.x = pose.pitch + (script?.lean ?? 0)
+        // Raising a forepaw lifts the chest a little.
+        const paw = script?.paw
+        const pawUp = paw?.amount ?? 0
+        body.current.position.y += pawUp * 0.025
+        body.current.rotation.x = pose.pitch + (script?.lean ?? 0) - pawUp * 0.2
         body.current.scale.set(breathe, breathe, 1)
 
         // Legs: diagonal pairs swing when walking; tuck under when sitting
         // or lying down; stretch out in a leap; reach up to bat.
         const swing = Math.sin(cat.phase) * 0.5 * walking
-        const paw = script?.paw
         legs.current.forEach((leg, index) => {
             if (!leg) return
             const front = index < 2
@@ -742,9 +769,10 @@ export default function MuseumCat({ layout, active, visitor }) {
                 leg.rotation.x = swing * pair - pose.pitch - pose.low * 1.35 - pose.reach * (2.3 + 0.35 * Math.sin(time * 9 + index * 2))
                     - airborne * 0.9 - (script?.lean ?? 0)
                 if (index === 0 && paw) {
-                    // The right forepaw reaches out and comes down on the pen.
-                    leg.rotation.x -= paw.amount * 1.25
-                    leg.rotation.z = -paw.amount * 0.35 * paw.sweep
+                    // The right forepaw rises high and comes down on the pen.
+                    // (forward and up to about chin height, whatever the crouch).
+                    leg.rotation.x += (-1.75 - leg.rotation.x) * paw.amount
+                    leg.rotation.z = -paw.amount * 0.4 * paw.sweep
                 }
             } else {
                 leg.rotation.x = swing * pair - pose.rear * 1.15 * (1 - pose.reach) + pose.reach * 1.1 - pose.low * 1.45 + airborne * 0.8
@@ -767,7 +795,7 @@ export default function MuseumCat({ layout, active, visitor }) {
             wanted = 1
         } else {
             lookX = vx
-            lookY = viewer.position.y
+            lookY = self ? eye + (self.height ?? 0) - (self.crouch ? 0.55 : 0) : frame.camera.position.y
             lookZ = vz
             const resting = cat.petted || speed < 0.2
             wanted = distance < (resting ? 3.2 : 2.3) ? 1 : 0
@@ -788,7 +816,8 @@ export default function MuseumCat({ layout, active, visitor }) {
         cat.lookYaw += (THREE.MathUtils.clamp(yaw, -limit, limit) * cat.lookWeight * turnable - cat.lookYaw) * headEase
         cat.lookPitch += (THREE.MathUtils.clamp(pitch, script?.look ? -1 : -0.6, 0.75) * cat.lookWeight * turnable - cat.lookPitch) * headEase
         const wash = pose.groom * Math.sin(time * 5) * 0.18
-        head.current.rotation.set(pose.head - pose.pitch * 0.85 + wash - cat.lookPitch - (script?.lean ?? 0) * 0.6,
+        // A little nod down with each pat, eyes on its paw.
+        head.current.rotation.set(pose.head - pose.pitch * 0.85 + wash - cat.lookPitch - (script?.lean ?? 0) * 0.6 + pawUp * 0.3,
             cat.lookYaw + pose.groom * 0.35, pose.groom * 0.25)
         const eyeEase = 1 - Math.exp(-delta * 14)
         cat.pupilX += (THREE.MathUtils.clamp((yaw * cat.lookWeight - cat.lookYaw) / 0.7, -1, 1) - cat.pupilX) * eyeEase
@@ -818,18 +847,24 @@ export default function MuseumCat({ layout, active, visitor }) {
             if (!segment) return
             const k = index / TAIL_SEGMENTS
             const sway = Math.sin(time * (cat.petted ? 1.4 : 2.2 * lash) - index * 0.6) * (0.12 + 0.12 * k)
-            segment.rotation.x = pose.tail * (0.05 - 0.45 * k * k) + pose.curl * (index === 0 ? 0.3 : index === 1 ? 0.7 : 0)
-            segment.rotation.y = sway * (0.5 + walking) + pose.curl * (index >= 2 ? 0.36 : 0)
+            // The tip flicks up with each pat.
+            segment.rotation.x = pose.tail * (0.05 - 0.45 * k * k) + pose.curl * (index === 0 ? 0.3 : index === 1 ? 0.7 : 0) - pawUp * 0.35 * k
+            segment.rotation.y = sway * (0.5 + walking) + pose.curl * (index >= 2 ? 0.36 : 0) + pawUp * 0.3 * k * Math.sin(time * 16 - index)
         })
 
         shadow.current.visible = airborne < 0.05
         shadow.current.scale.set(0.42 + pose.low * 0.08, 0.7 - pose.rear * 0.12, 1)
 
-        // The pen: on the counter, falling, or on the floor.
+        // The pen: on the counter, falling, or on the floor. Put back on the
+        // desk (someone tidied it) only while this visitor is not looking.
         if (pen.current) {
-            pen.current.position.set(penState.x, penState.y, penState.z)
-            pen.current.rotation.set(penState.tilt, penState.yaw, penState.spin)
-            pen.current.scale.setScalar(Math.max(0.001, penState.presence))
+            // (Never past the cat's next visit to the desk, though.)
+            const tidying = !penState.floor && cat.penOnFloor && !where.desk && !forcedDesk
+            if (!tidying || !inView(frame.camera, pen.current.position, penState)) {
+                pen.current.position.set(penState.x, penState.y, penState.z)
+                pen.current.rotation.set(penState.tilt, penState.yaw, penState.spin)
+                cat.penOnFloor = penState.floor
+            }
         }
 
         // The moth: flutters on its path, wings beating.
@@ -900,7 +935,7 @@ export default function MuseumCat({ layout, active, visitor }) {
                 </group>
             </group>
             {[0, 1, 2].map(index => (
-                <sprite key={index} ref={sprite => { hearts.current[index] = sprite }} visible={false} renderOrder={25}>
+                <sprite key={index} ref={sprite => { hearts.current[index] = sprite }} visible={false} renderOrder={25} name="museum-cat-heart">
                     <spriteMaterial map={kit.heart} transparent depthWrite={false} toneMapped={false} />
                 </sprite>
             ))}

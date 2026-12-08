@@ -43,8 +43,8 @@ export function museumCatDeskPlaces(desk) {
         spot: [deskX + 0.1, front + 0.69],
         // Where it lands on the counter, and where it stalks to (its middle),
         // along the clear strip in front of the open guestbook.
-        land: [deskX - 0.05, front - 0.15],
-        perch: [deskX + 0.28, front - 0.15],
+        land: [deskX + 0.02, front - 0.17],
+        perch: [deskX + 0.3, front - 0.17],
         // The guestbook pen, lying across the front of the counter.
         pen: { x: deskX + 0.86, z: front - 0.135, yaw: Math.PI / 2 - 0.2 },
     }
@@ -154,8 +154,11 @@ export function museumCatKnocks(schedule, seconds, world = 'gallery') {
 export const MUSEUM_CAT_KNOCK = Object.freeze({
     up: [2.0, 2.65], stalk: [3.2, 4.6], pats: [7.0, 8.2], swipe: 9.6, peer: [10.2, 13.0], down: [13.6, 14.25], groom: 20,
     // When the pen moves: two nudges, then off it goes.
-    nudges: [7.28, 8.48], hit: 9.84,
+    nudges: [7.45, 8.65], hit: 9.84,
 })
+
+// Its heading as it leaves the counter: on the slant, so its rump stays on the strip.
+const DOWN_HEADING = 1.25
 
 // The cat during its rest by the desk: { x, y, z, heading, pose, moving,
 // air (0..1 in a hop), lean (extra body pitch), paw: { amount, sweep },
@@ -181,7 +184,8 @@ export function museumCatDeskAt(desk, elapsed, knock) {
         const u = (elapsed - k.up[0]) / (k.up[1] - k.up[0])
         result.x = lerp(spot[0], land[0], u)
         result.z = lerp(spot[1], land[1], u)
-        result.y = top * u + 0.22 * Math.sin(Math.PI * u)
+        // Rises early, so its paws clear the counter's front edge.
+        result.y = top * Math.sin(Math.PI * u / 2) + 0.18 * Math.sin(Math.PI * u)
         result.heading = turnTo(Math.PI, Math.PI / 2, smooth(0.4, 1, u))
         result.pose = 'walk'
         result.air = Math.sin(Math.PI * u)
@@ -201,22 +205,24 @@ export function museumCatDeskAt(desk, elapsed, knock) {
         Object.assign(result, { x: perch[0], z: perch[1], y: top, heading: Math.PI / 2, pose: 'crouch' })
         const penAt = museumCatPenFall(places, elapsed)
         result.look = [penAt.x, penAt.y, penAt.z]
+        // Each pat: the paw rises high, hangs, then comes down on the pen.
         for (const start of k.pats) {
-            const u = (elapsed - start) / 0.5
-            if (u > 0 && u < 1) result.paw = { amount: Math.sin(Math.PI * u), sweep: 0.2 }
+            const u = (elapsed - start) / 0.6
+            if (u > 0 && u < 1) result.paw = { amount: u < 0.55 ? smooth(0, 0.4, u) : 1 - smooth(0.55, 1, u), sweep: 0.2 }
         }
-        const u = (elapsed - k.swipe) / 0.45
+        const u = (elapsed - k.swipe) / 0.5
         if (u > 0 && u < 1) result.paw = { amount: Math.sin(Math.PI * Math.min(1, u * 1.3)), sweep: lerp(-0.6, 1, u) }
     } else if (elapsed < k.down[0]) {
         // Peers over the edge after it.
-        Object.assign(result, { x: perch[0], z: perch[1], y: top, heading: turnTo(Math.PI / 2, 0.35, smooth(k.peer[1], k.down[0], elapsed)), pose: 'perch' })
+        Object.assign(result, { x: perch[0], z: perch[1], y: top, heading: turnTo(Math.PI / 2, DOWN_HEADING, smooth(k.peer[1], k.down[0], elapsed)), pose: 'perch' })
         result.look = [penFloor.x, 0, penFloor.z]
     } else if (elapsed < k.down[1]) {
         const u = (elapsed - k.down[0]) / (k.down[1] - k.down[0])
         result.x = lerp(perch[0], spot[0], u)
         result.z = lerp(perch[1], spot[1], u)
-        result.y = top * (1 - u) + 0.12 * Math.sin(Math.PI * u)
-        result.heading = Math.atan2(spot[0] - perch[0], spot[1] - perch[1])
+        result.y = top * Math.cos(Math.PI * u / 2) + 0.12 * Math.sin(Math.PI * u)
+        // Turned only half round on the narrow strip, it jumps down on the slant.
+        result.heading = turnTo(DOWN_HEADING, Math.atan2(spot[0] - perch[0], spot[1] - perch[1]), smooth(0.2, 0.8, u))
         result.pose = 'walk'
         result.air = Math.sin(Math.PI * u)
         result.lean = lerp(0.45, -0.1, u)

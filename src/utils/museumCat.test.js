@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildMuseumLayout } from './museumLayout'
 import { createMuseumWheelchairs } from './museumWheelchairs'
 import { isMuseumPositionWalkable } from './museumLayout'
+import { museumReadingProps } from './museumDecor'
 import {
     MUSEUM_CAT, MUSEUM_CAT_DESK, museumCatFloorY, MUSEUM_CAT_KNOCK, MUSEUM_CAT_MOTH, MUSEUM_PEN, museumCatAt, museumCatClear, museumCatDeskAt,
     museumCatDeskPlaces, museumCatKnocks, museumCatMothAt, museumCatMothChase, museumCatPenAt, museumCatPenFall,
@@ -86,6 +87,38 @@ describe('the pen on the reception desk', () => {
             expect(previous.y).toBe(0)
         })
     }
+
+    it('clears the counter edge in its hops, and keeps off the things on the counter', () => {
+        const parts = museumReadingProps(layout).filter(part => part.support?.id === 'reception' && part.detail !== 'reception-pen')
+        for (let t = 0; t <= MUSEUM_CAT_DESK.seconds; t += 0.02) {
+            const cat = museumCatDeskAt(desk, t, true)
+            // Over the counter (with a paw's margin), its feet are above the top.
+            if (cat.z < places.front + 0.06 && Math.abs(cat.x - desk.position[0]) < half + 0.06) {
+                expect(cat.y, `t=${t}`).toBeGreaterThan(places.top - 0.005)
+            }
+            if (cat.y < places.top - 0.005 || cat.air > 0) continue
+            const sin = Math.sin(cat.heading)
+            const cos = Math.cos(cat.heading)
+            const inside = (x, z, part, margin) => Math.abs(x - part.position[0]) < part.size[0] / 2 + margin
+                && Math.abs(z - part.position[2]) < part.size[2] / 2 + margin
+            // Its paws stand on bare counter.
+            for (const [along, side] of [[0.33, 0.06], [0.33, -0.06], [-0.18, 0.065], [-0.18, -0.065]]) {
+                const px = cat.x + sin * along + cos * side
+                const pz = cat.z + cos * along - sin * side
+                expect(Math.abs(pz - places.front) > 0 && pz < places.front, `t=${t} paw off the edge`).toBe(true)
+                for (const part of parts) expect(inside(px, pz, part, 0.02), `t=${t} paw on ${part.detail ?? 'a book'} at ${part.position}`).toBe(false)
+            }
+            // Its body passes over the low guestbook, but never into a book pile, the bell or the camera.
+            for (let along = -0.33; along <= 0.37; along += 0.07) {
+                const bx = cat.x + sin * along
+                const bz = cat.z + cos * along
+                for (const part of parts) {
+                    if (part.position[1] + part.size[1] / 2 < places.top + 0.07) continue
+                    expect(inside(bx, bz, part, 0.1), `t=${t} body in ${part.detail ?? 'a book'} at ${part.position}`).toBe(false)
+                }
+            }
+        }
+    })
 
     it('falls off the front and comes to rest on the floor, clear of the cat', () => {
         const start = museumCatPenFall(places, 0)
