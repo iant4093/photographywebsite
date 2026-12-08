@@ -2,8 +2,9 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { playMuseumSound } from '../../museumSound'
-import { bodyGeometry, happeningMarks, prefersReducedMotion, setFlare, setLight, smooth, swell, useHappenings, usePuffs, useRoomLights } from './roomAmbience'
+import { bodyGeometry, happeningMarks, prefersReducedMotion, setFlare, setLight, smooth, swell, useHappenings, usePuffs, useRoomLights, useSeason } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
 import './roomAmbienceSounds'
 
@@ -28,9 +29,10 @@ const SILO = { x: -16.6, z: -11.4, nozzle: -11, pit: -12.9 }
 const JOINTS = [[-1, -16.8], [-1, -19.4], [1, -6.4], [1, -14.2], [1, -16.8], [1, -19.4]]
 
 function Steam({ life, active }) {
-    const jet = usePuffs({ count: 130, color: '#f2e8e0', colorB: '#d8ccc2', size: 1.0, opacity: 0.95, emit: 3, life: 2.2,
-        drift: [0, 0.9, 0], spread: [0.12, 0.12, 0.12], lift: 0.18, grow: 3.6, seed: 11 })
-    const leak = usePuffs({ count: 70, color: '#e8dcd4', size: 1.5, opacity: 0.6, emit: 5, life: 3.6, drift: [0, 1.6, 0], spread: [0.25, 0.2, 0.25],
+    // Soft and wispy: thin where it leaves the joint, spreading as it cools.
+    const jet = usePuffs({ count: 120, color: '#e2d8d0', colorB: '#c4b8ae', size: 0.8, opacity: 0.5, emit: 3, life: 2.4,
+        drift: [0, 0.9, 0], spread: [0.15, 0.15, 0.15], lift: 0.2, grow: 4.4, seed: 11 })
+    const leak = usePuffs({ count: 60, color: '#d8ccc4', size: 1.4, opacity: 0.38, emit: 5, life: 3.6, drift: [0, 1.6, 0], spread: [0.25, 0.2, 0.25],
         lift: 0.1, grow: 2.6, seed: 12 })
     const marks = useRef({})
     useFrame(() => {
@@ -210,11 +212,68 @@ function TestBurn({ life, active, ambience }) {
 const BURN_MARKS = [
     { at: 0.3, sound: 'beeps', volume: 0.5 }, { at: 1.3, sound: 'beeps', volume: 0.5 }, { at: 2.3, sound: 'beeps', volume: 0.5 },
     { at: 3.3, sound: 'klaxon', volume: 0.25 },
-    { at: BURN_ON, sound: 'rocket-ignite', volume: 1 },
+    { at: BURN_ON, sound: 'rocket-ignite', volume: 0.8 },
     { at: BURN_ON, sound: 'rocket-rumble', volume: 0.9 }, { at: BURN_ON + 5.6, sound: 'rocket-rumble', volume: 0.9 },
     { at: BURN_ON + 11.2, sound: 'rocket-rumble', volume: 0.9 }, { at: BURN_ON + 16.8, sound: 'rocket-rumble', volume: 0.7 },
     { at: BURN_OFF, sound: 'power-down', volume: 0.4 },
 ]
+
+// ------------------------------------------------------------ the season
+
+// Late December: strings of little coloured bulbs swagged along both catwalk
+// railings, twinkling slowly (steady with reduced motion).
+const BULB_COLOURS = ['#ffc870', '#ff5a3c', '#6aff9a', '#5aa8ff', '#fff0c0']
+
+function FestiveLights() {
+    const bulbs = useRef(null)
+    const { wire, bulb, items } = useMemo(() => {
+        const tubes = []
+        const points = []
+        for (const side of [-1, 1]) {
+            for (let z = 0; z > -21.6; z -= 1.8) {
+                const from = new THREE.Vector3(side * 9.47, 6.88, z)
+                const to = new THREE.Vector3(side * 9.47, 6.88, z - 1.8)
+                const curve = new THREE.QuadraticBezierCurve3(from, new THREE.Vector3(side * 9.47, 6.52, z - 0.9), to)
+                tubes.push(new THREE.TubeGeometry(curve, 10, 0.008, 4))
+                for (let index = 1; index <= 4; index += 1) points.push(curve.getPoint(index / 5).add(new THREE.Vector3(0, -0.05, 0)))
+            }
+        }
+        return { wire: mergeGeometries(tubes, false), bulb: new THREE.SphereGeometry(0.045, 8, 6), items: points }
+    }, [])
+    const materials = useMemo(() => ({
+        wire: new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.7 }),
+        bulb: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
+    }), [])
+    useLayoutEffect(() => () => { wire.dispose(); bulb.dispose(); materials.wire.dispose(); materials.bulb.dispose() }, [wire, bulb, materials])
+    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), colour: new THREE.Color(), base: BULB_COLOURS.map(colour => new THREE.Color(colour)), next: 0 }), [])
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    useLayoutEffect(() => {
+        const mesh = bulbs.current
+        if (!mesh) return
+        items.forEach((point, index) => {
+            mesh.setMatrixAt(index, work.matrix.makeTranslation(point.x, point.y, point.z))
+            mesh.setColorAt(index, work.base[index % work.base.length])
+        })
+        mesh.instanceMatrix.needsUpdate = true
+        mesh.instanceColor.needsUpdate = true
+    }, [items, work])
+    useFrame(({ clock }) => {
+        const mesh = bulbs.current
+        const t = clock.elapsedTime
+        if (!mesh || reduced || t < work.next) return
+        // A few times a second: each bulb breathes on its own slow phase.
+        work.next = t + 0.2
+        items.forEach((_, index) => {
+            const glow = 0.55 + 0.45 * Math.max(0, Math.sin(t * 0.9 + index * 2.39))
+            mesh.setColorAt(index, work.colour.copy(work.base[index % work.base.length]).multiplyScalar(glow))
+        })
+        mesh.instanceColor.needsUpdate = true
+    })
+    return <group>
+        <mesh geometry={wire} material={materials.wire} />
+        <instancedMesh ref={bulbs} args={[bulb, materials.bulb, items.length]} frustumCulled={false} />
+    </group>
+}
 
 // ------------------------------------------------------------------ room
 
@@ -223,6 +282,7 @@ export function LairLife({ world, visible, ambience }) {
     const anchor = useRef(null)
     const life = useHappenings(world, HAPPENINGS, visible)
     const lights = useRoomLights(anchor)
+    const season = useSeason()
     const marks = useRef({})
     useFrame(() => {
         const surge = life.get('lair-surge')
@@ -242,6 +302,7 @@ export function LairLife({ world, visible, ambience }) {
         <Steam life={life} active={visible} />
         <Gondola life={life} active={visible} />
         <TestBurn life={life} active={visible} ambience={ambience} />
+        {season.festive && <FestiveLights />}
     </group>
 }
 const SURGE_MARKS = [{ at: 0.2, z: -8, volume: 0.9 }, { at: 6.5, z: -18, volume: 0.6 }]

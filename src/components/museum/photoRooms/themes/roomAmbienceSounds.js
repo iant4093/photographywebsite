@@ -181,6 +181,16 @@ const RECIPES = {
         }
         return 7.2
     },
+    // A school of fish turning together: a soft rush of water, swelling and
+    // swirling round, with a flutter of fins in it.
+    'school-rush': (out, bus, t) => {
+        noise(out, bus, { color: 'pink', start: t, attack: 1.4, peak: 0.12, hold: 1.6, decay: 2.4, frequency: 520, to: 1100, sweep: 2.8, q: 0.7 })
+        noise(out, bus, { color: 'pink', start: t + 0.8, attack: 1, peak: 0.06, hold: 1.2, decay: 2, frequency: 1500, to: 800, sweep: 2.5, q: 1.1 })
+        for (let index = 0; index < 18; index += 1) {
+            noise(out, bus, { color: 'pink', start: t + 0.5 + random(0, 4), attack: 0.05, peak: random(0.008, 0.02), decay: 0.12, frequency: random(900, 2000), q: 2 })
+        }
+        return 6
+    },
     // Paper lanterns catching the air: a soft breathy lift.
     'lantern-rise': (out, bus, t) => {
         noise(out, bus, { color: 'pink', start: t, attack: 0.6, peak: 0.05, hold: 0.6, decay: 1.6, frequency: 500, to: 1400, sweep: 1.8, q: 0.8 })

@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/immutability -- Lights, uniforms and per-room state are written in place every frame. */
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -329,4 +329,22 @@ export function setFlare(sprite, opacity) {
     if (!sprite) return
     sprite.visible = opacity > 0.004
     sprite.material.opacity = opacity
+}
+
+// Unlit particles (falling leaves, petals, snow) under `holder` darkened as
+// night falls, so they don't glow in the dark: to `dim` of their colour at night.
+export function useNightShade(holder, sky, dim = 0.3) {
+    const found = useRef(null)
+    useFrame(() => {
+        if (!found.current) {
+            if (!holder.current) return
+            found.current = findMaterials(holder.current, material => material.uniforms?.colour)
+                .map(material => [material, material.uniforms.colour.value.clone(), material.uniforms.colourB?.value.clone() ?? null])
+        }
+        const level = 1 - (1 - dim) * sky.night
+        for (const [material, colour, colourB] of found.current) {
+            material.uniforms.colour.value.copy(colour).multiplyScalar(level)
+            if (colourB) material.uniforms.colourB.value.copy(colourB).multiplyScalar(level)
+        }
+    })
 }

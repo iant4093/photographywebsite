@@ -1352,6 +1352,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const dustRef = useRef(null)
     const treelineRef = useRef(null)
     const streamRef = useRef(null)
+    const leavesRef = useRef(null)
     const season = useSeason()
     useLayoutEffect(() => {
         MATERIALS.leaves.color.set(FOLIAGE[season.season] ?? '#ffffff')
@@ -1394,9 +1395,11 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
             <Particles kind="firefly" count={quality === 'high' ? 110 : 44} low={[-14, 0.3, -34]} high={[14, 2.6, -4]} size={0.11} speed={0.55}
                 color="#e8ff7a" colorB="#ffd86a" seed={22} />
         </group>
-        <Particles kind="petal" count={quality === 'high' ? 70 : 28} low={[-12, 0.1, -32]} high={[12, 9, -3]} size={0.12} speed={0.25}
-            color="#d8a040" colorB="#a8b04a" additive={false} seed={23} />
+        <group ref={leavesRef}>
+            <Particles kind="petal" count={quality === 'high' ? 70 : 28} low={[-12, 0.1, -32]} high={[12, 9, -3]} size={0.12} speed={0.25}
+                color="#d8a040" colorB="#a8b04a" additive={false} seed={23} />
+        </group>
         <ForestLife world={world} visible={visible} quality={quality} skyRef={skyRef} sunRef={sunRef} firefliesRef={firefliesRef} dustRef={dustRef}
-            treelineRef={treelineRef} streamRef={streamRef} ambience={ambience} />
+            treelineRef={treelineRef} streamRef={streamRef} leavesRef={leavesRef} ambience={ambience} />
     </group>
 }

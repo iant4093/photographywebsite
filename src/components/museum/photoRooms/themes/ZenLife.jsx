@@ -6,7 +6,7 @@ import { Particles } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import {
     bodyGeometry, findMaterials, happeningMarks, occurrenceRandom, prefersReducedMotion, setFlare, setLight, skyUniforms, smooth, swell,
-    tintFog, useDaylight, useHappenings, usePuffs, useRoomLights, useSeason,
+    tintFog, useDaylight, useHappenings, useNightShade, usePuffs, useRoomLights, useSeason,
 } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
 import './roomAmbienceSounds'
@@ -57,8 +57,10 @@ function heronParts() {
 }
 
 const HERON_LAND = new THREE.Vector3(-5.2, 0.02, -9.6)
-const HERON_FROM = new THREE.Vector3(-15, 9, -19)
-const HERON_AWAY = new THREE.Vector3(-14, 11, -25)
+// It comes from far off over the bamboo and leaves the same way, so it is
+// already small when it appears and when it goes.
+const HERON_FROM = new THREE.Vector3(-34, 15, -38)
+const HERON_AWAY = new THREE.Vector3(-36, 18, -44)
 const HERON_MARKS = [{ at: 1.5, sound: 'heron-call', volume: 0.8 }, { at: 5.4, sound: 'wingbeats', volume: 0.7 }, { at: 13.1, sound: 'plip', volume: 0.9 },
     { at: 22.2, sound: 'wingbeats', volume: 0.8 }, { at: 22.8, sound: 'heron-call', volume: 0.6 }]
 
@@ -140,7 +142,7 @@ function Heron({ life, active, garden }) {
         }
         if (!active) return
         happeningMarks(now, marks.current, HERON_MARKS, mark => {
-            playMuseumSound(mark.sound, { at: [point.x, point.y + 1, point.z], volume: mark.volume, reach: 26 })
+            playMuseumSound(mark.sound, { at: [point.x, point.y + 1, point.z], volume: mark.volume, reach: 40 })
             // The strike leaves rings on the pond.
             if (mark.sound === 'plip') garden.drop(point.x, point.z + 0.45, clock.elapsedTime, 1)
         })
@@ -363,17 +365,20 @@ function FloatingLanterns() {
     </group>
 }
 
-function Seasons({ season, quality }) {
+function Seasons({ season, quality, sky }) {
     const many = quality === 'high' ? 1 : 0.45
-    return <>
+    // Petals, leaves and flakes are unlit: dimmed after dark like the rest of the garden.
+    const holder = useRef(null)
+    useNightShade(holder, sky, 0.5)
+    return <group ref={holder}>
         {season.festive && <FloatingLanterns />}
         {season.blossom && <Particles kind="petal" count={Math.round(160 * many)} low={[-11, 0.1, -27]} high={[11, 6, -3]} size={0.09} speed={0.28}
             color="#fbd8e4" colorB="#ffffff" additive={false} seed={61} />}
         {season.leaves && <Particles kind="petal" count={Math.round(130 * many)} low={[-11, 0.1, -27]} high={[11, 6, -3]} size={0.1} speed={0.3}
             color="#d8341e" colorB="#ff9a3a" additive={false} seed={62} />}
-        {season.snow && <Particles kind="snow" count={Math.round(260 * many)} low={[-12, 0, -28]} high={[12, 9, -1]} size={0.09} speed={0.3}
+        {season.snow && <Particles kind="snow" count={Math.round(380 * many)} low={[-12, 0, -28]} high={[12, 9, -1]} size={0.17} speed={0.3} additive={false}
             color="#f4f8ff" opacity={0.7} seed={63} />}
-    </>
+    </group>
 }
 
 // ------------------------------------------------------- time of day
@@ -454,7 +459,7 @@ export function ZenLife({ world, visible, quality, garden, paper, swaying, skyRe
     const season = useSeason()
     return <group>
         <Daylight sky={sky} visible={visible} garden={garden} skyRef={skyRef} glowsRef={glowsRef} firefliesRef={firefliesRef} paper={paper} />
-        <Seasons season={season} quality={quality} />
+        <Seasons season={season} quality={quality} sky={sky} />
         <Heron life={life} active={visible} garden={garden} />
         <KoiLeap life={life} active={visible} garden={garden} />
         <Breeze life={life} active={visible} garden={garden} swaying={swaying} season={season} />

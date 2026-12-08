@@ -6,7 +6,7 @@ import { Particles } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import {
     bodyGeometry, findMaterials, happeningMarks, occurrenceRandom, prefersReducedMotion, setFlare, setLight, skyUniforms, smooth, swell,
-    tintFog, useDaylight, useHappenings, usePuffs, useRoomLights, useSeason,
+    tintFog, useDaylight, useHappenings, useNightShade, usePuffs, useRoomLights, useSeason,
 } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
 import './roomAmbienceSounds'
@@ -227,7 +227,7 @@ function Deer({ life, active }) {
 // An owl gliding across the clearing from one oak to another, at night.
 const OWL_FROM = new THREE.Vector3(-10.2, 6.4, -18)
 const OWL_TO = new THREE.Vector3(9.6, 6.8, -21)
-const OWL_MARKS = [{ at: 0.4, volume: 1, at3: OWL_FROM }, { at: 10.4, volume: 0.8, at3: OWL_TO }]
+const OWL_MARKS = [{ at: 0.4, volume: 0.7, at3: OWL_FROM }, { at: 10.4, volume: 0.55, at3: OWL_TO }]
 
 function Owl({ life, active, sky }) {
     const owl = useRef(null)
@@ -253,7 +253,8 @@ function Owl({ life, active, sky }) {
     useLayoutEffect(() => () => { body.dispose(); wing.dispose(); material.dispose() }, [body, wing, material])
     const marks = useRef({})
     const work = useMemo(() => ({ ahead: new THREE.Vector3(), point: new THREE.Vector3() }), [])
-    const at = (t, target) => target.lerpVectors(OWL_FROM, OWL_TO, t).setY(THREE.MathUtils.lerp(OWL_FROM.y, OWL_TO.y, t) - Math.sin(Math.PI * t) * 1.8)
+    // Up across the gap in the canopy, so it crosses the night sky as a silhouette.
+    const at = (t, target) => target.lerpVectors(OWL_FROM, OWL_TO, t).setY(THREE.MathUtils.lerp(OWL_FROM.y, OWL_TO.y, t) + Math.sin(Math.PI * t) * 2.8)
     useFrame(({ clock }) => {
         const group = owl.current
         if (!group) return
@@ -279,7 +280,8 @@ function Owl({ life, active, sky }) {
             item.rotation.z = side * (flap - 0.1)
             item.scale.set(side * (1 - folded * 0.75), 1, 1)
         })
-        eyes.current.forEach(eye => setFlare(eye, 0.5 * (1 - flying * 0.6)))
+        // Eye-shine: two small amber points, brightest while it sits and looks.
+        eyes.current.forEach(eye => setFlare(eye, 0.85 * (1 - flying * 0.5)))
         if (!active) return
         happeningMarks(now, marks.current, OWL_MARKS, mark => playMuseumSound('owl-hoot', { at: mark.at3.toArray(), volume: mark.volume, reach: 40, wet: 0.55 }))
     })
@@ -288,7 +290,7 @@ function Owl({ life, active, sky }) {
         {[0, 1].map(index => <group key={index} ref={element => { wings.current[index] = element }} position={[index ? -0.1 : 0.1, 0.04, 0]}>
             <mesh geometry={wing} material={material} />
         </group>)}
-        {[-1, 1].map((side, index) => <Flare key={side} ref={element => { eyes.current[index] = element }} position={[side * 0.04, 0.08, 0.29]} color="#ffd860" size={0.12} />)}
+        {[-1, 1].map((side, index) => <Flare key={side} ref={element => { eyes.current[index] = element }} position={[side * 0.045, 0.08, 0.3]} color="#ffd860" size={0.24} />)}
     </group>
 }
 
@@ -527,8 +529,16 @@ function Daylight({ sky, visible, skyRef, sunRef, firefliesRef, dustRef, treelin
 
 // What the year brings: autumn leaves falling thick, spring blossom drifting
 // down, winter's light snow. The canopy's tint is set by the theme.
-function Seasons({ season, quality }) {
+function Seasons({ season, quality, sky, leavesRef }) {
     const many = quality === 'high' ? 1 : 0.4
+    const holder = useRef(null)
+    useNightShade(holder, sky)
+    // The theme's own drifting leaves too.
+    useNightShade(leavesRef, sky)
+    return <group ref={holder}>{seasonal(season, many)}</group>
+}
+
+function seasonal(season, many) {
     if (season.leaves) {
         return <Particles kind="petal" count={Math.round(220 * many)} low={[-13, 0.1, -32]} high={[13, 10, -2]} size={0.15} speed={0.3}
             color="#e07a2a" colorB="#b8401e" additive={false} seed={91} />
@@ -538,7 +548,8 @@ function Seasons({ season, quality }) {
             color="#fbe0ea" colorB="#ffffff" additive={false} seed={92} />
     }
     if (season.snow) {
-        return <Particles kind="snow" count={Math.round(600 * many)} low={[-15, 0, -34]} high={[15, 12, 2]} size={0.13} speed={0.45}
+        // Not additive, so the flakes still show white against a bright day sky.
+        return <Particles kind="snow" count={Math.round(600 * many)} low={[-15, 0, -34]} high={[15, 12, 2]} size={0.19} speed={0.45} additive={false}
             color="#f4f8ff" opacity={0.85} seed={93} />
     }
     return null
@@ -549,7 +560,7 @@ function Seasons({ season, quality }) {
 // The refs are groups round the theme's sky, sun shafts and glare, particles,
 // treeline and stream; `ambience` ({ gust, front, dir }) bends its grass and
 // canopy. The theme reads `ambience.night` for the extra fireflies.
-export function ForestLife({ world, visible, quality, ambience, skyRef, sunRef, firefliesRef, dustRef, treelineRef, streamRef }) {
+export function ForestLife({ world, visible, quality, ambience, skyRef, sunRef, firefliesRef, dustRef, treelineRef, streamRef, leavesRef }) {
     const life = useHappenings(world, HAPPENINGS, visible)
     const sky = useDaylight(visible)
     const season = useSeason()
@@ -565,7 +576,7 @@ export function ForestLife({ world, visible, quality, ambience, skyRef, sunRef, 
     return <group>
         <Daylight sky={sky} visible={visible} skyRef={skyRef} sunRef={sunRef} firefliesRef={firefliesRef} dustRef={dustRef} treelineRef={treelineRef}
             streamRef={streamRef} />
-        <Seasons season={season} quality={quality} />
+        <Seasons season={season} quality={quality} sky={sky} leavesRef={leavesRef} />
         <group ref={nightFlies}>
             <Particles kind="firefly" count={quality === 'high' ? 140 : 50} low={[-13, 0.2, -32]} high={[13, 3.4, -2]} size={0.13} speed={0.5}
                 color="#d8ff6a" colorB="#fff08a" seed={94} />

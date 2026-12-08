@@ -101,10 +101,10 @@ const SWIRL_FISH = 140
 function Swirl({ life, active }) {
     const mesh = useRef(null)
     const geometry = useMemo(() => bodyGeometry([
-        [new THREE.SphereGeometry(1, 8, 6), (colour, x, y) => colour.set(y > 0.04 ? '#6a8494' : '#f0f6fa'), [0, 0, 0], [0, 0, 0], [0.05, 0.09, 0.26]],
-        [new THREE.ConeGeometry(0.08, 0.14, 4).rotateX(-Math.PI / 2), '#c8d8e4', [0, 0, -0.3]],
+        [new THREE.SphereGeometry(1, 8, 6), (colour, x, y) => colour.set(y > 0.03 ? '#4e6676' : '#c8d6de'), [0, 0, 0], [0, 0, 0], [0.04, 0.07, 0.2]],
+        [new THREE.ConeGeometry(0.06, 0.11, 4).rotateX(-Math.PI / 2), '#90a4b0', [0, 0, -0.24]],
     ]), [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.3, emissive: '#4a7a90', emissiveIntensity: 0.7 }), [])
+    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.3, emissive: '#2a4a5a', emissiveIntensity: 0.45 }), [])
     useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     const fish = useMemo(() => {
         let state = 9
@@ -115,7 +115,8 @@ function Swirl({ life, active }) {
         return Array.from({ length: SWIRL_FISH }, () => ({ height: random(), radius: 0.55 + random() * 0.45, phase: random() * Math.PI * 2, speed: 0.8 + random() * 0.5,
             scatter: [random() - 0.5, random() - 0.5, random() - 0.5] }))
     }, [])
-    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), ahead: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0) }), [])
+    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), ahead: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0),
+        scale: new THREE.Vector3() }), [])
     const marks = useRef({})
     const reduced = useMemo(() => prefersReducedMotion(), [])
     useFrame(({ clock }) => {
@@ -132,37 +133,49 @@ function Swirl({ life, active }) {
         // Gathered (0 → 1 → 0): spread wide and drifting in, a tight column, then scattering.
         const gather = smooth(0, 4, e) * (1 - smooth(15.5, 20, e))
         const spin = clock.elapsedTime * (reduced ? 0.5 : 1)
-        const { matrix, position, ahead, up } = work
+        const { matrix, position, ahead, up, scale } = work
         fish.forEach((item, index) => {
             const angle = spin * item.speed * 1.4 + item.phase
-            const r = 3 * item.radius * (0.6 + 0.4 * Math.sin(item.height * 9 + spin * 0.3))
+            const r = 2.6 * item.radius * (0.6 + 0.4 * Math.sin(item.height * 9 + spin * 0.3))
             const loop = (a, out) => out.set(cx + Math.cos(a) * r, 1.2 + item.height * 7 + Math.sin(a * 2 + item.phase) * 0.25, cz + Math.sin(a) * r)
             loop(angle, position)
             loop(angle + 0.05, ahead)
+            // Spread out away from the glass (never inside it), and small
+            // while dispersed, so the school gathers out of the blue and
+            // melts back into it instead of popping in and out.
             const spread = 1 - gather
-            position.x += item.scatter[0] * spread * 14
+            const outward = Math.sign(cx) * (Math.abs(item.scatter[0]) + 0.15)
+            position.x += outward * spread * 16
             position.y += item.scatter[1] * spread * 5
             position.z += item.scatter[2] * spread * 14
-            ahead.x += item.scatter[0] * spread * 14
+            ahead.x += outward * spread * 16
             ahead.y += item.scatter[1] * spread * 5
             ahead.z += item.scatter[2] * spread * 14
             matrix.lookAt(ahead, position, up)
+            const size = Math.max(0.001, smooth(0.05, 0.6, gather))
+            matrix.scale(scale.set(size, size, size))
             matrix.setPosition(position)
             target.setMatrixAt(index, matrix)
         })
         target.instanceMatrix.needsUpdate = true
         if (!active) return
-        happeningMarks(now, marks.current, SWIRL_MARKS, mark => playMuseumSound(mark.sound, { at: [cx, 3, cz], volume: mark.volume, reach: 22 }))
+        happeningMarks(now, marks.current, SWIRL_MARKS, mark => playMuseumSound(mark.sound, { at: [cx, 3, cz], volume: mark.volume, reach: 30 }))
     })
     return <instancedMesh ref={mesh} args={[geometry, material, SWIRL_FISH]} visible={false} frustumCulled={false} />
 }
-const SWIRL_MARKS = [{ at: 2.5, sound: 'bubbles', volume: 0.6 }, { at: 8, sound: 'whoosh', volume: 0.2 }, { at: 16, sound: 'bubbles', volume: 0.5 }]
+const SWIRL_MARKS = [{ at: 1, sound: 'school-rush', volume: 0.9 }, { at: 2.5, sound: 'bubbles', volume: 0.4 }, { at: 6.5, sound: 'school-rush', volume: 0.7 },
+    { at: 12, sound: 'school-rush', volume: 0.7 }, { at: 15.6, sound: 'whoosh', volume: 0.18 }, { at: 16, sound: 'bubbles', volume: 0.35 }]
 
 // ------------------------------------------------------------------ room
 
 const NIGHT_WATER = new THREE.Color('#062030')
-// Boxes of water outside the dome (x ±12.5, z -26.5..2.5, 9.6 high): left, right, beyond, above.
-const PLANKTON = [[[-26, 0.3, -36], [-13, 12, 8]], [[13, 0.3, -36], [26, 12, 8]], [[-13, 0.3, -40], [13, 12, -27]], [[-12, 10, -26], [12, 15, 2]]]
+// Water outside the dome (x ±12.5, z -26.5..2.5, 9.6 high): a close band
+// hugging the glass either side and beyond, where the twinkles read, and
+// a sparser spread further out. [low, high, count, size].
+const PLANKTON = [
+    [[-17, 0.3, -24], [-14, 6.5, 0], 230, 0.34], [[14, 0.3, -24], [17, 6.5, 0], 230, 0.34], [[-9, 0.3, -31], [9, 6.5, -28.2], 170, 0.34],
+    [[-26, 0.5, -40], [26, 13, -30], 260, 0.5],
+]
 
 // `sand` is the caustic sand (its `userData.light` scales the caustics and
 // `userData.tide` turns them to glowing plankton); the refs are groups round
@@ -221,8 +234,8 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         {/* Glowing plankton in the water all round the dome, never inside
             the glass (shown only in a glow tide). */}
         <group ref={sparkles} visible={false}>
-            {PLANKTON.map(([low, high], index) => <Particles key={index} kind="dust" count={Math.round((quality === 'high' ? 360 : 130) * (index === 3 ? 0.6 : 1))}
-                low={low} high={high} size={0.24} speed={0.5} color="#4af2ff" colorB="#7affb8" opacity={0} seed={88 + index} />)}
+            {PLANKTON.map(([low, high, count, size], index) => <Particles key={index} kind="firefly" count={Math.round(count * (quality === 'high' ? 1 : 0.4))}
+                low={low} high={high} size={size} speed={0.35} color="#5af4ff" colorB="#8affc0" opacity={0} seed={88 + index} />)}
         </group>
     </group>
 }
