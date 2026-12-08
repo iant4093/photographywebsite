@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { museumDaylight } from './museumDaylight'
 import {
-    GALLERY_HAPPENINGS, MUSEUM_PIGEON_VISIT, museumFlickerLevel, museumGalleryLightTargets, museumGalleryRoomAt,
-    museumGustAmount, museumMeteorProgress, museumPigeonPose, museumRainAmount,
+    GALLERY_HAPPENINGS, MUSEUM_PIGEON_VISIT, museumCloudShadow, museumFlickerLevel, museumGalleryLightTargets, museumGalleryRoomAt,
+    museumGustAmount, museumMeteorProgress, museumPigeonPose, museumPigeonSheltering, museumRainAmount,
 } from './museumGallerySky'
 
 const at = (hour, minute = 0) => museumDaylight(new Date(2026, 2, 21, hour, minute))
@@ -90,5 +90,22 @@ describe('gallery sky', () => {
         const rooms = [{ id: 'a', centerX: 10, centerZ: 0, depth: 8, width: 6 }]
         expect(museumGalleryRoomAt(rooms, 11, 1)?.id).toBe('a')
         expect(museumGalleryRoomAt(rooms, 0, 0)).toBe(null)
+    })
+
+    it('keeps the pigeon away whenever rain overlaps its visit', () => {
+        const rain = { start: 1000, end: 1000 + GALLERY_HAPPENINGS.rain.seconds }
+        const rainAt = seconds => (seconds >= rain.start && seconds <= rain.end ? rain : null)
+        expect(museumPigeonSheltering(500, rainAt)).toBe(false)
+        // Rain arrives mid-visit, is under way at the start, or is ending.
+        expect(museumPigeonSheltering(990, rainAt)).toBe(true)
+        expect(museumPigeonSheltering(1100, rainAt)).toBe(true)
+        expect(museumPigeonSheltering(rain.end + 10, rainAt)).toBe(false)
+    })
+
+    it('sweeps a cloud shadow across the opening and fades it at both ends', () => {
+        expect(museumCloudShadow(0).depth).toBe(0)
+        expect(museumCloudShadow(1).depth).toBe(0)
+        expect(museumCloudShadow(0.5).depth).toBe(1)
+        expect(museumCloudShadow(0.1).position).toBeLessThan(museumCloudShadow(0.9).position)
     })
 })

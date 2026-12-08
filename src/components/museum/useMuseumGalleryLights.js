@@ -34,7 +34,8 @@ export function useMuseumDaylightRig(base) {
             sky.groundColor.copy(colors.ground)
         }
         if (key) {
-            key.intensity = base.directional * state.directional
+            // A cloud over the sun dims the daylight key a little.
+            key.intensity = base.directional * state.directional * (1 - 0.15 * (state.cloud ?? 0))
             key.color.copy(colors.directional).multiply(state.directionalTint)
         }
     })

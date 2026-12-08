@@ -141,9 +141,9 @@ registerMuseumSounds({
             glass.connect(gain)
             const nodes = [
                 roof, glass,
-                ...loop(bus, roof, { color: 'brown', frequency: 520, gain: 0.11, lfo: [{ rate: 0.07, depth: 0.25 }] }),
-                ...loop(bus, roof, { color: 'pink', filter: 'bandpass', frequency: 1300, q: 0.5, gain: 0.035, lfo: [{ rate: 0.13, depth: 0.3 }] }),
-                ...loop(bus, glass, { color: 'white', filter: 'bandpass', frequency: 4200, q: 0.7, gain: 0.03, lfo: [{ rate: 0.4, depth: 0.3 }] }),
+                ...loop(bus, roof, { color: 'brown', frequency: 480, gain: 0.075, lfo: [{ rate: 0.07, depth: 0.25 }] }),
+                ...loop(bus, roof, { color: 'pink', filter: 'bandpass', frequency: 1200, q: 0.5, gain: 0.024, lfo: [{ rate: 0.13, depth: 0.3 }] }),
+                ...loop(bus, glass, { color: 'white', filter: 'bandpass', frequency: 3400, q: 0.7, gain: 0.022, lfo: [{ rate: 0.4, depth: 0.3 }] }),
             ]
             const bed = { stopped: false, gain: glass }
             const timers = scheduler(bus, bed, [

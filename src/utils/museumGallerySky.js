@@ -26,10 +26,16 @@ export const MUSEUM_SKY_UNIFORMS = {
     skyPigeonPose: { value: new THREE.Vector4(0, 0, 0, 0) },
     // A shooting star: the skylight it crosses (world x, z), progress 0..1 (or -1), angle.
     skyMeteor: { value: new THREE.Vector4(0, 0, -1, 0) },
+    // A cloud's shadow over the openings: direction x, z, position (-2..2 in
+    // half-openings), depth 0..1 (0 = none).
+    skyShade: { value: new THREE.Vector4(1, 0, 0, 0) },
     // The skylight beams: strength and colour (follow the sun), motes' brightness.
     skyShaftStrength: { value: 0.26 },
     skyShaftColor: { value: new THREE.Vector3(0.84, 0.9, 1) },
     skyMotes: { value: 1 },
+    // The skylight's pool on floors and walls (strength baked per vertex):
+    // its colour now, by time of day, weather and passing cloud.
+    skylightPool: { value: new THREE.Vector3(0.095, 0.18, 0.29) },
     // Picture lights, chandeliers and sconces: gain (lamps carry the room at
     // night, flicker) and warmth (0 neutral, 1 warmest).
     lampGain: { value: 1 },
@@ -46,6 +52,8 @@ export const MUSEUM_SKY_STATE = {
     directional: 1,
     directionalTint: new THREE.Color(1, 1, 1),
     lamps: 1,
+    // A passing cloud's depth over the sun (0..1).
+    cloud: 0,
     // A skylight's rattle in a gust: world-space offset in metres.
     shake: new THREE.Vector3(),
     // How much the visitor is "in" each side room (eased 0..1), by room id.
@@ -66,7 +74,8 @@ export const GALLERY_HAPPENINGS = Object.freeze({
     rain: Object.freeze({ id: 'gallery-rain', every: 780, seconds: 200 }),
     // A gust rattles a skylight and swirls the dust in the beams.
     gust: Object.freeze({ id: 'gallery-gust', every: 420, seconds: 10, chance: 0.85 }),
-    // A pigeon lands on a skylight, walks, pecks and flies off (daytime).
+    // A pigeon lands on a skylight, walks, pecks and flies off (daytime, and
+    // never in the rain: see museumPigeonSheltering).
     pigeon: Object.freeze({ id: 'gallery-pigeon', every: 540, seconds: 30, chance: 0.85 }),
     // Rare: a shooting star across the night skylight.
     shootingStar: Object.freeze({ id: 'gallery-shooting-star', every: 3600, seconds: 8 }),
@@ -74,7 +83,28 @@ export const GALLERY_HAPPENINGS = Object.freeze({
     flicker: Object.freeze({ id: 'gallery-flicker', every: 3600, seconds: 7 }),
     // Someone unseen walks off down a corridor and a door closes.
     footsteps: Object.freeze({ id: 'gallery-footsteps', every: 360, seconds: 16, chance: 0.85 }),
+    // A cloud drifts across the sun: its shadow crosses a skylight's beam (by day, not in rain).
+    cloud: Object.freeze({ id: 'gallery-cloud', every: 240, seconds: 24, chance: 0.8 }),
 })
+
+// Whether a pigeon visit starting at `start` should be skipped because rain
+// falls at any point during it (pigeons shelter; a visit never ends early).
+// `rainAt(seconds)` returns the rain occurrence under way then, or null.
+export function museumPigeonSheltering(start, rainAt) {
+    const { seconds } = GALLERY_HAPPENINGS.pigeon
+    for (let offset = 0; offset <= seconds; offset += seconds / 4) {
+        const rain = rainAt(start + offset)
+        if (rain && museumRainAmount((start + offset - rain.start) / GALLERY_HAPPENINGS.rain.seconds) > 0.02) return true
+    }
+    return false
+}
+
+// A cloud's shadow crossing the opening: where its soft edge is (-2..2 in
+// half-openings, along its direction) and how deep it is (0..1), from progress.
+export function museumCloudShadow(progress) {
+    const depth = smooth(0, 0.2, progress) * (1 - smooth(0.8, 1, progress))
+    return { position: lerp(-2.2, 2.2, progress), depth }
+}
 
 // How hard it is raining (0..1) through an occurrence: it builds over the
 // first half minute and clears over the last.
@@ -204,6 +234,7 @@ const HEMISPHERE_DAY = [0.76, 0.82, 0.92]
 const DIRECTIONAL_BASE = [0.918, 0.847, 0.741]
 const MOON = [0.62, 0.7, 0.92]
 const SHAFT_DAY = [0.84, 0.9, 1]
+const POOL = [0.095, 0.18, 0.29]
 
 export function museumGalleryLightTargets(daylight, { overcast = 0, festive = false } = {}) {
     const day = clamp01(daylight.strength * (1 - overcast * 0.5))
@@ -216,9 +247,11 @@ export function museumGalleryLightTargets(daylight, { overcast = 0, festive = fa
     return {
         // By day the room is brighter and cooler; at night the lamps carry it
         // and the corners fall a little darker.
-        ambient: 0.84 + 0.36 * day,
+        ambient: 0.8 + 0.4 * day,
         ambientTint: tint(AMBIENT_BASE, AMBIENT_DAY, day * 0.55),
-        hemisphere: 0.8 + 0.5 * day,
+        hemisphere: 0.74 + 0.56 * day,
+        // Scales the scene's environment (reflection) intensity.
+        environment: 0.74 + 0.4 * day,
         hemisphereTint: tint(HEMISPHERE_BASE, mixColor(HEMISPHERE_DAY, daylight.sun, warmSun * 0.5), day * 0.7),
         directional: 0.8 + 0.6 * day,
         directionalTint: tint(DIRECTIONAL_BASE, mixColor(DIRECTIONAL_BASE, sunTint, 0.9), Math.max(day, warmSun * 0.6)),
@@ -228,6 +261,13 @@ export function museumGalleryLightTargets(daylight, { overcast = 0, festive = fa
         shaftStrength: 0.26 * (0.12 + 1.05 * day),
         shaftColor: mixColor(MOON, mixColor(SHAFT_DAY, daylight.sun, 0.55 + warmSun * 0.3), smooth(0, 0.35, daylight.strength)),
         motes: 0.25 + 0.9 * day,
+        // The pool the skylight lays on the floor and walls: as designed at
+        // full day, faint moonlight at night, warm at sunset (tinted like the beam).
+        pool: (() => {
+            const beam = mixColor(MOON, mixColor(SHAFT_DAY, daylight.sun, 0.55 + warmSun * 0.3), smooth(0, 0.35, daylight.strength))
+            const amount = 0.16 + 0.84 * day
+            return POOL.map((channel, index) => channel * amount * Math.min(1.4, beam[index] / SHAFT_DAY[index]))
+        })(),
         night: clamp01(1 - daylight.strength * 5) * (1 - overcast),
     }
 }

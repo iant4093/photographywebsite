@@ -51,10 +51,17 @@ const SHAFT_FRAGMENT = `
     uniform float museumAmbientTime;
     uniform float strength;
     uniform vec3 shaftColor;
+    uniform vec4 skyShade;
     varying vec3 vWorld;
     varying vec4 vFrame;
     varying vec4 vRay;
     varying float vBar;
+
+    // A passing cloud's soft shadow, swept down the beam with the light.
+    float cloudShade(vec3 local) {
+        float across = dot(local.xz, skyShade.xy) - skyShade.z;
+        return 1.0 - 0.8 * skyShade.w * exp(-across * across * 1.4);
+    }
 
     float density(vec3 local) {
         float across = 1.0 - smoothstep(0.4, 1.0, abs(local.x));
@@ -67,7 +74,7 @@ const SHAFT_FRAGMENT = `
         float t = museumAmbientTime;
         float streaks = 0.76 + 0.24 * sin(local.x * 6.3 + local.z * 2.1 + t * 0.05)
             * sin(local.x * 2.7 - local.z * 4.9 - t * 0.035);
-        return across * along * height * bars * streaks;
+        return across * along * height * bars * streaks * cloudShade(local);
     }
 
     void main() {
@@ -107,6 +114,7 @@ const MOTE_VERTEX = `
     uniform float museumAmbientMotion;
     uniform vec4 museumVisitor;
     uniform vec4 skyWeather;
+    uniform vec4 skyShade;
     uniform float skyMotes;
     varying float vAlpha;
     void main() {
@@ -137,6 +145,8 @@ const MOTE_VERTEX = `
             * (1.0 - smoothstep(0.55, 1.0, abs(local.z)))
             * smoothstep(0.0, 0.3, local.y) * (1.0 - smoothstep(0.85, 1.0, local.y));
         float twinkle = 0.55 + 0.45 * sin(t * 1.3 + seed * 7.0);
+        float shadeAcross = dot(local.xz, skyShade.xy) - skyShade.z;
+        lit *= 1.0 - 0.8 * skyShade.w * exp(-shadeAcross * shadeAcross * 1.4);
         vAlpha = lit * twinkle * skyMotes * (1.0 + stir * 0.6) * smoothstep(0.6, 2.0, -view.z) * (1.0 - smoothstep(10.0, 22.0, -view.z));
         // Zero size under reduced motion or on touch: decorative, not static.
         gl_PointSize = museumAmbientMotion * clamp(24.0 / max(1.0, -view.z), 1.0, 3.2);
@@ -161,6 +171,7 @@ const SHAFT_UNIFORMS = {
     strength: MUSEUM_SKY_UNIFORMS.skyShaftStrength,
     shaftColor: MUSEUM_SKY_UNIFORMS.skyShaftColor,
     skyWeather: MUSEUM_SKY_UNIFORMS.skyWeather,
+    skyShade: MUSEUM_SKY_UNIFORMS.skyShade,
     skyMotes: MUSEUM_SKY_UNIFORMS.skyMotes,
 }
 

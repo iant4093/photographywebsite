@@ -36,6 +36,7 @@ export const MUSEUM_SKYLIGHT_GLASS_FRAGMENT = `
     uniform vec4 skyPigeon;
     uniform vec4 skyPigeonPose;
     uniform vec4 skyMeteor;
+    uniform vec4 skyShade;
     uniform float lampWarmth;
     varying vec3 vWorld;
     varying vec2 vUv;
@@ -201,8 +202,14 @@ export const MUSEUM_SKYLIGHT_GLASS_FRAGMENT = `
             }
         }
 
+        // The cloud whose shadow crosses the beam drifts over the glass too:
+        // a soft greyer, dimmer band.
+        float shadeAcross = dot(m / (PANE * 0.5), skyShade.xy) - skyShade.z;
+        float shaded = skyShade.w * exp(-shadeAcross * shadeAcross * 1.4);
+        sky = mix(sky, vec3(dot(sky, vec3(0.3, 0.5, 0.2))) * 0.82, shaded * 0.55);
+
         // Daylit glass glows: a little washed out and brighter than the sky.
-        vec3 color = mix(sky, vec3(1.0), 0.16 * day) * (0.9 + 0.45 * day);
+        vec3 color = mix(sky, vec3(1.0), 0.16 * day * (1.0 - shaded * 0.6)) * (0.9 + 0.45 * day);
         // At night it holds a faint warm reflection of the lamplit room.
         color += vec3(0.05, 0.034, 0.02) * dark * (0.7 + 0.4 * lampWarmth);
 

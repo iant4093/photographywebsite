@@ -90,7 +90,8 @@ import { museumEmote, museumEmoteAt } from '../utils/museumEmotes'
 import SiteSelect from '../components/SiteSelect'
 import MuseumAdaptiveResolution from '../components/museum/MuseumAdaptiveResolution'
 import MuseumSkylights from '../components/museum/MuseumSkylights'
-import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightIrradiance } from '../utils/museumSkylights'
+import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightPool } from '../utils/museumSkylights'
+import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
 import { createMuseumCeilingFixtureGeometry, createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry } from '../utils/museumFixtureGeometry'
 import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
@@ -1065,7 +1066,22 @@ const plasterFinish = (materials, bakedBounce = true) => (
     SURFACE_FINISH_PROPS[bakedBounce ? 'plaster' : 'plasterUnlit'][surfaceDetail(materials)]
 )
 
+const SKYLIGHT_POOL = Object.freeze({ MUSEUM_SKYLIGHT_POOL: '' })
+
 function applyBakedBounceToEmission(shader) {
+    // The skylight's pool is baked as a strength (skylightPool, 0 where there
+    // is none) and coloured live by the time of day: one shared uniform.
+    shader.uniforms.museumSkylightPool = MUSEUM_SKY_UNIFORMS.skylightPool
+    // Only skylit surfaces carry the attribute and the define (SKYLIGHT_POOL),
+    // so every other surface keeps its program exactly as it was.
+    shader.vertexShader = `#ifdef MUSEUM_SKYLIGHT_POOL
+        attribute float skylightPool;
+        uniform vec3 museumSkylightPool;
+    #endif
+    ${shader.vertexShader.replace('#include <color_vertex>', `#include <color_vertex>
+        #if defined(MUSEUM_SKYLIGHT_POOL) && (defined(USE_COLOR) || defined(USE_COLOR_ALPHA))
+            vColor.rgb += skylightPool * museumSkylightPool;
+        #endif`)}`
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `
         #include <emissivemap_fragment>
         #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
@@ -1074,7 +1090,7 @@ function applyBakedBounceToEmission(shader) {
     `)
 }
 
-function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false }) {
+function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, skylightPool = false }) {
     const surfaceMaps = useMemo(() => {
         const transform = museumSurfaceTextureTransform({ width, height, center: centerZ, shapeUv, reverseU, phase, tileSize: MUSEUM_MATERIAL_TILE_METERS.fabric })
         return {
@@ -1123,6 +1139,7 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             sheenRoughness={0.88}
             side={side}
             vertexColors={vertexColors}
+            defines={skylightPool ? SKYLIGHT_POOL : undefined}
             {...wallcoveringFinish(materials)}
         />
     )
@@ -1149,6 +1166,7 @@ function BakedWallpaperSurface({
         const verticalSegments = 12
         const wall = new THREE.PlaneGeometry(width, height, horizontalSegments, verticalSegments)
         const colors = new Float32Array(wall.attributes.position.count * 3)
+        const pool = new Float32Array(wall.attributes.position.count)
         const vertex = new THREE.Vector3()
         for (let index = 0; index < wall.attributes.position.count; index += 1) {
             vertex.fromBufferAttribute(wall.attributes.position, index)
@@ -1161,17 +1179,18 @@ function BakedWallpaperSurface({
                 phase,
                 fixtures,
             })
-            const daylight = sampleMuseumSkylightIrradiance({
+            pool[index] = sampleMuseumSkylightPool({
                 skylights,
                 x: worldX + vertex.x * Math.cos(wallRotationY),
                 y: worldY + vertex.y,
                 z: worldZ - vertex.x * Math.sin(wallRotationY),
             })
-            colors[(index * 3)] = irradiance[0] + daylight[0]
-            colors[(index * 3) + 1] = irradiance[1] + daylight[1]
-            colors[(index * 3) + 2] = irradiance[2] + daylight[2]
+            colors[(index * 3)] = irradiance[0]
+            colors[(index * 3) + 1] = irradiance[1]
+            colors[(index * 3) + 2] = irradiance[2]
         }
         wall.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+        if (skylights.length) wall.setAttribute('skylightPool', new THREE.BufferAttribute(pool, 1))
         return wall
     }, [fixtures, height, mode, phase, skylights, wallRotationY, width, worldX, worldY, worldZ])
 
@@ -1188,6 +1207,7 @@ function BakedWallpaperSurface({
                 phase={phase}
                 reverseU={reverseU}
                 vertexColors
+                skylightPool={skylights.length > 0}
             />
         </mesh>
     )
@@ -1264,6 +1284,7 @@ function FloorMaterial({
     pattern = 'field',
     inset = MUSEUM_PARQUET.inset.wing,
     stone = null,
+    skylightPool = false,
 }) {
     const floorMaps = useMemo(() => {
         const transform = museumFloorTextureTransform({ width, depth, centerX, centerZ })
@@ -1308,6 +1329,7 @@ function FloorMaterial({
             clearcoat={0.3}
             clearcoatRoughness={0.3}
             vertexColors={vertexColors}
+            defines={skylightPool ? SKYLIGHT_POOL : undefined}
             onBeforeCompile={parquet.onBeforeCompile}
             customProgramCacheKey={parquet.key}
         />
@@ -1334,15 +1356,14 @@ function BakedIrradianceFloor({
             fixtures,
             occluders,
         })
+        const pool = new Float32Array(positions.length / 3)
         for (let index = 0; skylights.length && index < positions.length; index += 3) {
-            const daylight = sampleMuseumSkylightIrradiance({
+            pool[index / 3] = sampleMuseumSkylightPool({
                 skylights, x: worldX + positions[index], y: worldY + positions[index + 1], z: worldZ + positions[index + 2],
             })
-            colors[index] += daylight[0]
-            colors[index + 1] += daylight[1]
-            colors[index + 2] += daylight[2]
         }
         const floor = new THREE.BufferGeometry()
+        if (skylights.length) floor.setAttribute('skylightPool', new THREE.Float32BufferAttribute(pool, 1))
         floor.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
         floor.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
         floor.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
@@ -1367,6 +1388,7 @@ function BakedIrradianceFloor({
                 centerZ={position[2]}
                 inset={mode === 'hall' ? MUSEUM_PARQUET.inset.hall : MUSEUM_PARQUET.inset.room}
                 stone={mode === 'hall' ? LOBBY_STONE_SPAN : null}
+                skylightPool={skylights.length > 0}
             />
         </mesh>
     )
@@ -3263,7 +3285,8 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
             swing.angle = THREE.MathUtils.clamp(swing.angle + swing.speed * delta, -0.09, 0.09)
             swing.still = Math.abs(swing.angle) < 0.0005 && Math.abs(swing.speed) < 0.001 && push === 0
             if (swing.still) swing.angle = swing.speed = 0
-            for (const [panel, direction] of [[leftPanel.current, -1], [rightPanel.current, 1]]) {
+            for (let direction = -1; direction <= 1; direction += 2) {
+                const panel = direction < 0 ? leftPanel.current : rightPanel.current
                 if (!panel) continue
                 // Hung from the rail: turn about the top edge, not the middle.
                 const angle = swing.angle * (1 + direction * 0.18)
@@ -5836,7 +5859,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 <MuseumGalleryHappenings layout={layout} motionSuppressed={motionSuppressed}
                     place={!wing ? 'gallery' : isMuseumPhotoRoom(wing) ? 'away' : 'wing'} />
                 <MuseumGalleryProps layout={layout} active={!wing} />
-                <MuseumCat layout={layout} active={!wing} />
+                <MuseumCat layout={layout} active={!wing} pose={selfPose} />
                 <MuseumWheelchairs chairs={chairs} ride={ride} world={layout}
                     visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
             </group>

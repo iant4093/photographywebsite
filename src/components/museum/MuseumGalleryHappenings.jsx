@@ -6,8 +6,8 @@ import { museumHappeningAt, museumHappeningRandom, museumNow } from '../../utils
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
 import { MUSEUM_SKYLIGHT, museumRoomSkylights } from '../../utils/museumSkylights'
 import {
-    GALLERY_HAPPENINGS, MUSEUM_SKY_STATE, MUSEUM_SKY_UNIFORMS, museumFlickerLevel, museumGalleryLightTargets,
-    museumGalleryRoomAt, museumGustAmount, museumMeteorProgress, museumPigeonPose, museumRainAmount,
+    GALLERY_HAPPENINGS, MUSEUM_SKY_STATE, MUSEUM_SKY_UNIFORMS, museumCloudShadow, museumFlickerLevel, museumGalleryLightTargets,
+    museumGalleryRoomAt, museumGustAmount, museumMeteorProgress, museumPigeonPose, museumPigeonSheltering, museumRainAmount,
 } from '../../utils/museumGallerySky'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { createMuseumEmitter, playMuseumSound } from './museumSound'
@@ -60,7 +60,7 @@ export default function MuseumGalleryHappenings({ layout, place, motionSuppresse
         occurrences: {}, probeAt: -Infinity, room: null, skylight: null, skylightRoom: [],
         // Sounds.
         played: new Set(), rain: null, steps: [0, 0, 0],
-        pose: {}, seeds: [0, 0, 0, 0], seedsFor: null, first: true,
+        pose: {}, seeds: [0, 0, 0, 0], seedsFor: null, sheltering: false, first: true,
     })
     const [festive, setFestive] = useState(() => museumSeason().festive)
 
@@ -70,7 +70,7 @@ export default function MuseumGalleryHappenings({ layout, place, motionSuppresse
         releaseGalleryRain()
     }, [])
 
-    useFrame(({ camera }, delta) => {
+    useFrame(({ camera, scene }, delta) => {
         const state = live.current
         const now = museumNow()
         const away = place === 'away'
@@ -182,11 +182,15 @@ export default function MuseumGalleryHappenings({ layout, place, motionSuppresse
             ? state.skylightRoom[Math.floor(pigeonOccurrence.roll * state.skylightRoom.length) % state.skylightRoom.length]
             : null
         const daytime = sky.strength > 0.12
-        if (pigeonElapsed >= 0 && pigeonSkylight && daytime && place === 'gallery') {
-            if (state.seedsFor !== pigeonOccurrence.start) {
-                state.seedsFor = pigeonOccurrence.start
-                for (let salt = 0; salt < 4; salt += 1) state.seeds[salt] = museumHappeningRandom(pigeonOccurrence, salt)
-            }
+        if (pigeonOccurrence && state.seedsFor !== pigeonOccurrence.start) {
+            state.seedsFor = pigeonOccurrence.start
+            for (let salt = 0; salt < 4; salt += 1) state.seeds[salt] = museumHappeningRandom(pigeonOccurrence, salt)
+            // Pigeons shelter from the rain: a visit that any shower overlaps never happens.
+            state.sheltering = museumPigeonSheltering(pigeonOccurrence.start,
+                seconds => museumHappeningAt('gallery', GALLERY_HAPPENINGS.rain, seconds))
+        }
+        state.pigeonVisible = pigeonElapsed >= 0 && pigeonSkylight && daytime && place === 'gallery' && !state.sheltering
+        if (state.pigeonVisible) {
             const pose = museumPigeonPose(pigeonElapsed, state.seeds, state.pose)
             uniforms.skyPigeon.value.set(pigeonSkylight.x + pose.x, pigeonSkylight.z + pose.z, pose.heading, pose.visible)
             uniforms.skyPigeonPose.value.set(pose.peck, pose.wings, pose.lift, still ? 0 : pose.beat)
@@ -206,6 +210,32 @@ export default function MuseumGalleryHappenings({ layout, place, motionSuppresse
             meteor.z = -1
         }
 
+        // A cloud's shadow drifting across the beams, by day and in fair weather.
+        const cloudElapsed = elapsedOf('gallery-cloud')
+        const shade = uniforms.skyShade.value
+        if (cloudElapsed >= 0 && sky.strength > 0.3 && shower < 0.05) {
+            const cloudOccurrence = state.occurrences['gallery-cloud']
+            const { position, depth } = museumCloudShadow(cloudElapsed / GALLERY_HAPPENINGS.cloud.seconds)
+            const angle = cloudOccurrence.roll * Math.PI * 2
+            shade.set(Math.cos(angle), Math.sin(angle), position, depth)
+        } else {
+            shade.w = 0
+        }
+        skyState.cloud = shade.w
+        // The floor and wall pool follows the beam (and the cloud's shadow).
+        const pool = uniforms.skylightPool.value
+        const cloudDim = 1 - 0.45 * shade.w
+        pool.set(ease(pool.x, next.pool[0] * cloudDim, rate * 2), ease(pool.y, next.pool[1] * cloudDim, rate * 2), ease(pool.z, next.pool[2] * cloudDim, rate * 2))
+
+        // Reflections follow the light too (a uniform, no recompiles): the
+        // room's sheen is the strongest cue of day or lamplit night. Whoever
+        // sets the environment (the dressing) owns its base value; a photo
+        // room gets that base back untouched.
+        if (scene.environmentIntensity !== state.environmentWritten) state.environmentBase = scene.environmentIntensity
+        state.environmentScale = away ? 1 : ease(state.environmentScale ?? next.environment, next.environment, rate)
+        scene.environmentIntensity = state.environmentBase * state.environmentScale
+        state.environmentWritten = scene.environmentIntensity
+
         // Sound: nothing plays in a photo room.
         if (away) {
             if (state.rain) {
@@ -224,6 +254,7 @@ export default function MuseumGalleryHappenings({ layout, place, motionSuppresse
             if (state.played.has(key)) continue
             state.played.add(key)
             if (state.played.size > 64) state.played.clear()
+            if (id === 'gallery-pigeon' && !state.pigeonVisible) continue
             playCue(sound, occurrence, { camera, place, still, daytime, pigeonSkylight, nearest: state.skylightRoom[0], room: state.room })
         }
         // The shower: one quiet loop above the visitor; the skylight patter
