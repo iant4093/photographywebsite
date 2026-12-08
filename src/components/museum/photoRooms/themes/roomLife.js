@@ -17,6 +17,20 @@ export const prefersReducedMotion = () => typeof window !== 'undefined' && Boole
 // The season (for what the room is dressed in) is fixed when it is built.
 export const useSeason = () => useMemo(() => museumSeason(), [])
 
+// Development only: ?museum-happenings=a,b,c makes several of these rooms'
+// happenings come round together every few seconds (as ?museum-happening
+// does for one), to see how they look overlapping.
+let forcedTogether = null
+if (import.meta.env?.DEV && typeof window !== 'undefined') {
+    const ids = new URLSearchParams(window.location.search).get('museum-happenings')
+    if (ids) forcedTogether = new Set(ids.split(','))
+}
+function forcedOccurrence(happening, seconds) {
+    const cycle = happening.seconds + 4
+    const start = Math.floor(seconds / cycle) * cycle
+    return seconds - start > happening.seconds ? null : { start, end: start + happening.seconds, roll: (start * 0.6180339887) % 1 }
+}
+
 // A room's happenings, kept current every frame while `active`: for each id a
 // state { live, start, end, elapsed, progress, roll }. The wall clock is
 // asked twice a second; in between, progress runs on from the start it gave.
@@ -36,7 +50,7 @@ export function useHappenings(world, list, active) {
                 continue
             }
             if (ask) {
-                const occurrence = museumHappeningAt(key, happening, now)
+                const occurrence = forcedTogether?.has(happening.id) ? forcedOccurrence(happening, now) : museumHappeningAt(key, happening, now)
                 if (occurrence) {
                     state.start = occurrence.start
                     state.end = occurrence.end

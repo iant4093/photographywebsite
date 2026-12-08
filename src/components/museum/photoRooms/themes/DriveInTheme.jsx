@@ -18,7 +18,7 @@ const HAPPENINGS = [
     { id: 'drive-in-arrival', every: 420, seconds: 200 },
     { id: 'drive-in-plane', every: 190, seconds: 40 },
     { id: 'drive-in-hiccup', every: 160, seconds: 9 },
-    { id: 'drive-in-fireworks', every: 3600, seconds: 58 },
+    { id: 'drive-in-fireworks', every: 3600, seconds: 62 },
 ]
 
 // Starlight Drive-In: a summer night at a 1950s-style drive-in. Cars face a

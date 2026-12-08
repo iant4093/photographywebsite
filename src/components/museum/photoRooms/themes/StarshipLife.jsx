@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { happeningCue, happeningStarted, prefersReducedMotion, swell, useGlowMaterial, useRoomLights } from './roomLife'
@@ -19,17 +20,36 @@ import './roomSounds'
 
 const SHUTTLE = { arrive: 13, leave: 29 }
 const SHUTTLE_FROM = new THREE.Vector3(26, 7, 48)
-const SHUTTLE_HOLD = new THREE.Vector3(16.5, 3.6, -9.5)
+// Beside the side windows, above the crew stations' floating displays.
+const SHUTTLE_HOLD = new THREE.Vector3(17, 5.2, -7.2)
 const SHUTTLE_AWAY = new THREE.Vector3(48, 16, -175)
 
+// A small shuttle, nose toward +z: a flattened, tapering hull with a glass
+// canopy, swept wings, a tail fin, two engine nacelles and a livery band;
+// parts sharing a material are merged, so it draws in a handful of calls.
 function shuttleParts() {
-    const hull = new THREE.CapsuleGeometry(0.85, 4.2, 4, 10).rotateX(Math.PI / 2).scale(1.2, 0.8, 1)
-    const cockpit = new THREE.SphereGeometry(0.7, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.6, 1.4).translate(0, 0.45, 1.6)
-    const wing = new THREE.BoxGeometry(5.6, 0.12, 1.6).translate(0, -0.2, -0.6)
-    const fin = new THREE.BoxGeometry(0.12, 1.3, 1.2).translate(0, 0.9, -2.2)
-    const pod = new THREE.CylinderGeometry(0.32, 0.38, 1.4, 12).rotateX(Math.PI / 2)
-    const strip = new THREE.BoxGeometry(0.03, 0.12, 2.4)
-    return { hull, cockpit, wing, fin, pod, strip }
+    const flat = geometry => (geometry.index ? geometry.toNonIndexed() : geometry)
+    const swept = (points, depth) => {
+        const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)))
+        return new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false })
+    }
+    const profile = [[0, -3.0], [0.7, -3.0], [0.95, -2.4], [1.05, -1], [1.0, 0.6], [0.86, 1.6], [0.56, 2.5], [0.22, 3.1], [0, 3.28]]
+    const fuselage = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 18).rotateX(Math.PI / 2).scale(1.15, 0.72, 1)
+    const wing = side => swept([[0.85 * side, 0.9], [3.7 * side, -1.3], [3.7 * side, -2.05], [0.85 * side, -2.45]], 0.12)
+        .rotateX(Math.PI / 2).translate(0, -0.12, 0)
+    const fin = swept([[-1.5, 0.45], [-2.95, 0.45], [-3.25, 2.0], [-2.65, 2.0]], 0.1).rotateY(-Math.PI / 2).translate(0.05, 0, 0)
+    const hull = mergeGeometries([fuselage, wing(1), wing(-1), fin].map(flat))
+    const nacelle = x => new THREE.CylinderGeometry(0.36, 0.42, 2.3, 16).rotateX(Math.PI / 2).translate(x, -0.32, -1.75)
+    const nacelles = mergeGeometries([nacelle(1.75), nacelle(-1.75)].map(flat))
+    const nozzle = x => new THREE.CircleGeometry(0.3, 16).rotateY(Math.PI).translate(x, -0.32, -2.91)
+    const nozzles = mergeGeometries([nozzle(1.75), nozzle(-1.75)].map(flat))
+    const plume = new THREE.ConeGeometry(0.3, 2.6, 12, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -1.3)
+    const canopy = new THREE.SphereGeometry(0.62, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.55, 1.6).translate(0, 0.42, 1.55)
+    const band = new THREE.CylinderGeometry(1.03, 1.03, 0.28, 18, 1, true).rotateX(Math.PI / 2).scale(1.15, 0.72, 1).translate(0, 0, -0.2)
+    const panes = []
+    for (const side of [-1, 1]) for (let index = 0; index < 5; index += 1) panes.push(flat(new THREE.BoxGeometry(0.03, 0.15, 0.2).translate(side * 1.17, 0.12, -1.25 + index * 0.38)))
+    const windows = mergeGeometries(panes)
+    return { hull, nacelles, nozzles, plume, canopy, band, windows }
 }
 
 function Shuttle({ state, reduced }) {
@@ -38,7 +58,11 @@ function Shuttle({ state, reduced }) {
         hull: new THREE.MeshStandardMaterial({ color: '#c8cfd8', metalness: 0.55, roughness: 0.45, emissive: '#1c2533', emissiveIntensity: 0.6, fog: false }),
         dark: new THREE.MeshStandardMaterial({ color: '#2a3038', metalness: 0.7, roughness: 0.35, fog: false }),
         glass: new THREE.MeshStandardMaterial({ color: '#0d1826', metalness: 0.9, roughness: 0.1, emissive: '#3a7aa8', emissiveIntensity: 0.5, fog: false }),
-        windows: new THREE.MeshBasicMaterial({ color: '#9fe6ff', toneMapped: false, fog: false }),
+        windows: new THREE.MeshBasicMaterial({ color: '#ffe2a8', toneMapped: false, fog: false }),
+        band: new THREE.MeshStandardMaterial({ color: '#e0762c', metalness: 0.3, roughness: 0.5, emissive: '#3a1a08', emissiveIntensity: 0.6, fog: false }),
+        nozzle: new THREE.MeshBasicMaterial({ color: '#8fd0ff', toneMapped: false, fog: false }),
+        plume: new THREE.MeshBasicMaterial({ color: '#5aa8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
+            toneMapped: false, fog: false, side: THREE.DoubleSide }),
     }), [])
     useEffect(() => () => {
         Object.values(parts).forEach(geometry => geometry.dispose())
@@ -50,6 +74,8 @@ function Shuttle({ state, reduced }) {
         green: useGlowMaterial('#3aff7a', 1.4),
         strobe: useGlowMaterial('#ffffff', 1.4),
         puff: useGlowMaterial('#e8f4ff', 2.2),
+        cockpit: useGlowMaterial('#bfe8ff', 1.6),
+        beacon: useGlowMaterial('#ff4a2a', 1.4),
     }
     const root = useRef(null)
     const puffs = useRef([])
@@ -95,10 +121,16 @@ function Shuttle({ state, reduced }) {
         target.rotation.set(0, Math.PI, bank)
         const fade = swell(state.progress, 0.05, 0.08)
         glows.engine.opacity = Math.min(1, engine) * fade
-        glows.red.opacity = 0.9 * fade
-        glows.green.opacity = 0.9 * fade
+        materials.plume.opacity = Math.min(0.55, engine * 0.45) * fade
+        materials.nozzle.color.setScalar(0.6 + 0.4 * Math.min(1, engine))
+        glows.cockpit.opacity = 0.55 * fade
+        // Running lights: steady port red and starboard green, a double white
+        // strobe on the wingtips and tail, a slow red beacon on the spine.
+        glows.red.opacity = 0.95 * fade
+        glows.green.opacity = 0.95 * fade
         const flash = (time % 1.6) < 0.07 || (time % 1.6 > 0.22 && time % 1.6 < 0.29)
         glows.strobe.opacity = (reduced ? 0.35 : flash ? 1 : 0) * fade
+        glows.beacon.opacity = (reduced ? 0.5 : 0.15 + 0.85 * Math.max(0, Math.sin(time * 4.2)) ** 2) * fade
         // Puffs from the thrusters as it brakes, trims and sets off.
         const puffing = (t > SHUTTLE.arrive - 3 && t < SHUTTLE.arrive + 1) || (t > SHUTTLE.leave - 1 && t < SHUTTLE.leave + 1.5)
             || (t > SHUTTLE.arrive && t < SHUTTLE.leave && Math.sin((t - SHUTTLE.arrive) * 1.3) > 0.93)
@@ -110,19 +142,23 @@ function Shuttle({ state, reduced }) {
         if (happeningCue(state, 'leave', SHUTTLE.leave - 0.8)) playMuseumSound('room-thrusters', { at, reach: 30 })
     })
     // Built nose toward +z; turned (rotation y = pi) to fly toward -z.
-    return <group ref={root} visible={false} scale={1.1}>
+    return <group ref={root} visible={false} scale={1.35}>
         <mesh geometry={parts.hull} material={materials.hull} />
-        <mesh geometry={parts.cockpit} material={materials.glass} />
-        <mesh geometry={parts.wing} material={materials.hull} />
-        <mesh geometry={parts.fin} material={materials.dark} />
-        {[-1.5, 1.5].map(x => <mesh key={x} geometry={parts.pod} material={materials.dark} position={[x, -0.25, -2.4]} />)}
-        {[-1, 1].map(side => <mesh key={side} geometry={parts.strip} material={materials.windows} position={[side * 1.03, 0.15, 0.4]} />)}
-        {[-1.5, 1.5].map(x => <sprite key={x} material={glows.engine} position={[x, -0.25, -3.3]} scale={[2.4, 2.4, 1]} renderOrder={4} />)}
-        <sprite material={glows.red} position={[2.8, -0.2, -0.6]} scale={[1.3, 1.3, 1]} renderOrder={4} />
-        <sprite material={glows.green} position={[-2.8, -0.2, -0.6]} scale={[1.3, 1.3, 1]} renderOrder={4} />
-        <sprite material={glows.strobe} position={[0, 1.6, -2.4]} scale={[2, 2, 1]} renderOrder={4} />
-        {[[1.1, 0.1, 2.2], [-1.1, 0.1, 2.2], [1.1, 0, -1.8], [-1.1, 0, -1.8]].map((position, index) => <sprite key={index}
-            ref={element => { puffs.current[index] = element }} material={glows.puff} position={position} scale={[1.2, 1.2, 1]} renderOrder={4} />)}
+        <mesh geometry={parts.nacelles} material={materials.dark} />
+        <mesh geometry={parts.band} material={materials.band} />
+        <mesh geometry={parts.canopy} material={materials.glass} />
+        <mesh geometry={parts.windows} material={materials.windows} />
+        <mesh geometry={parts.nozzles} material={materials.nozzle} />
+        {[-1.75, 1.75].map(x => <mesh key={`p${x}`} geometry={parts.plume} material={materials.plume} position={[x, -0.32, -2.92]} renderOrder={5} />)}
+        {[-1.75, 1.75].map(x => <sprite key={x} material={glows.engine} position={[x, -0.32, -3.1]} scale={[2.2, 2.2, 1]} renderOrder={4} />)}
+        <sprite material={glows.cockpit} position={[0, 0.5, 1.8]} scale={[1.6, 1.6, 1]} renderOrder={4} />
+        <sprite material={glows.red} position={[3.7, -0.12, -1.7]} scale={[1.2, 1.2, 1]} renderOrder={4} />
+        <sprite material={glows.green} position={[-3.7, -0.12, -1.7]} scale={[1.2, 1.2, 1]} renderOrder={4} />
+        {[[3.7, -0.1, -2.05], [-3.7, -0.1, -2.05], [0, 2.05, -3.0]].map((position, index) => <sprite key={`s${index}`} material={glows.strobe}
+            position={position} scale={[1.8, 1.8, 1]} renderOrder={4} />)}
+        <sprite material={glows.beacon} position={[0, 0.78, -0.6]} scale={[1.3, 1.3, 1]} renderOrder={4} />
+        {[[1.0, 0.05, 2.3], [-1.0, 0.05, 2.3], [1.15, 0, -1.2], [-1.15, 0, -1.2]].map((position, index) => <sprite key={index}
+            ref={element => { puffs.current[index] = element }} material={glows.puff} position={position} scale={[1.1, 1.1, 1]} renderOrder={4} />)}
     </group>
 }
 
@@ -221,12 +257,12 @@ void main() {
     vec3 p = normalize(vLocal);
     float bands = kitFbm(vec3(p.x * 2.0, p.y * 9.0, p.z * 2.0) + vec3(time * 0.004, 0.0, 0.0));
     float storms = kitFbm(p * 5.0 + 9.0);
-    vec3 colour = mix(vec3(0.42, 0.66, 0.82), vec3(0.82, 0.93, 0.98), bands);
-    colour = mix(colour, vec3(0.2, 0.42, 0.62), smoothstep(0.62, 0.8, storms) * 0.7);
+    vec3 colour = mix(vec3(0.16, 0.36, 0.56), vec3(0.55, 0.74, 0.86), bands);
+    colour = mix(colour, vec3(0.08, 0.22, 0.42), smoothstep(0.62, 0.8, storms) * 0.7);
     // Polar caps.
-    colour = mix(colour, vec3(0.95, 0.97, 1.0), smoothstep(0.82, 0.92, abs(p.y)));
+    colour = mix(colour, vec3(0.86, 0.9, 0.95), smoothstep(0.82, 0.92, abs(p.y)));
     float light = max(dot(normalize(vNormalWorld), sunDirection), 0.0);
-    colour *= 0.03 + 1.05 * light;
+    colour *= 0.03 + 0.85 * light;
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -268,6 +304,8 @@ function PassingWorld({ state, life }) {
         // Within the camera's reach (220 m).
         target.position.set(side * 135, -8 + 8 * Math.sin(p * Math.PI), -125 + 200 * THREE.MathUtils.smoothstep(p, 0, 1))
         if (inner.current) inner.current.rotation.y = clock.elapsedTime * 0.01
+        // Swelling out of the distance as it comes on, dwindling as it goes.
+        target.scale.setScalar(Math.max(0.02, THREE.MathUtils.smoothstep(p, 0, 0.18) * (1 - THREE.MathUtils.smoothstep(p, 0.82, 1))))
         surface.uniforms.time.value = clock.elapsedTime
         if (happeningStarted(state)) playMuseumSound('room-swell', { at: [0, 3, -18], reach: 40 })
         if (happeningCue(state, 'middle', state.seconds * 0.45)) playMuseumSound('room-swell', { at: [0, 3, -18], reach: 40, volume: 0.8 })

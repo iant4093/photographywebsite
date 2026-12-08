@@ -95,33 +95,52 @@ function ProjectorHiccup({ state, life, at, reduced }) {
 
 // ------------------------------------------------------------------ fireworks
 
-const SHELLS = 20
-const SLOTS = 4
-const SPARKS = 150
+const SLOTS = 6
+const SPARKS = 220
 const RISE = 1.4
-const BURN = 3.2
-const SHELL_COLOURS = ['#ff4a5a', '#ffd25a', '#5ad2ff', '#b87aff', '#7aff9a', '#ffffff', '#ff9a4a']
+// Shell kinds: a peony (a full sphere of stars), a two-colour peony, a ring
+// (a flat circle facing the lot) and a willow (slow gold stars that droop and
+// trail). Some peonies crackle as they die: their stars glitter white.
+const KINDS = { peony: 0, pair: 1, ring: 2, willow: 3 }
+const BURN = [3.2, 3.2, 2.8, 4.8]
+const SHELL_COLOURS = ['#ff4a5a', '#ffd25a', '#5ad2ff', '#c08aff', '#7aff9a', '#ff8a3a', '#ffffff', '#ff7ad0']
 
 const FIREWORK_VERTEX = /* glsl */`
 attribute vec4 spark;
-uniform float time; uniform float starts[${SLOTS}]; uniform vec3 origins[${SLOTS}]; uniform vec3 colours[${SLOTS}]; uniform float pixelRatio;
+uniform float time; uniform float pixelRatio;
+uniform float starts[${SLOTS}]; uniform vec3 origins[${SLOTS}]; uniform vec3 colours[${SLOTS}]; uniform vec3 seconds[${SLOTS}];
+uniform vec4 shapes[${SLOTS}];
 varying vec3 vColour; varying float vAlpha;
 void main() {
     int slot = int(position.x + 0.5);
-    float start = starts[0]; vec3 origin = origins[0]; vec3 colour = colours[0];
-    for (int index = 1; index < ${SLOTS}; index++) if (index == slot) { start = starts[index]; origin = origins[index]; colour = colours[index]; }
+    float start = starts[0]; vec3 origin = origins[0]; vec3 colour = colours[0]; vec3 second = seconds[0]; vec4 shape = shapes[0];
+    for (int index = 1; index < ${SLOTS}; index++) if (index == slot) {
+        start = starts[index]; origin = origins[index]; colour = colours[index]; second = seconds[index]; shape = shapes[index];
+    }
+    // shape: x kind, y size, z burn seconds, w crackle.
     float age = time - start;
     vec3 direction = normalize(spark.xyz - 0.5);
-    float speed = 10.0 + 6.0 * spark.w;
-    // Thrown out fast, slowed by the air, falling as it burns out.
-    vec3 p = origin + direction * speed * (1.0 - exp(-age * 1.8)) / 1.8;
-    p.y -= 1.6 * age * age;
-    float life = clamp(age / ${BURN.toFixed(1)}, 0.0, 1.0);
-    vAlpha = step(0.0, age) * (1.0 - life) * (1.0 - life) * (0.75 + 0.25 * sin(age * 30.0 + spark.w * 40.0));
-    vColour = mix(vec3(1.0, 0.95, 0.85), colour, smoothstep(0.0, 0.35, age));
+    if (shape.x > 1.5 && shape.x < 2.5) direction = normalize(vec3(direction.xy, direction.z * 0.06));
+    bool willow = shape.x > 2.5;
+    float speed = (willow ? 7.0 : 11.0 + 5.0 * spark.w) * shape.y * (shape.x > 1.5 && shape.x < 2.5 ? 1.15 : 1.0);
+    float drag = willow ? 1.2 : 1.8;
+    vec3 p = origin + direction * speed * (1.0 - exp(-age * drag)) / drag;
+    p.y -= (willow ? 2.6 : 1.5) * age * age;
+    float life = clamp(age / shape.z, 0.0, 1.0);
+    float fade = willow ? (1.0 - life) : (1.0 - life) * (1.0 - life);
+    vAlpha = step(0.0, age) * fade * (0.75 + 0.25 * sin(age * 30.0 + spark.w * 40.0));
+    vec3 tint = shape.x > 0.5 && shape.x < 1.5 && spark.w > 0.5 ? second : colour;
+    vColour = mix(vec3(1.0, 0.95, 0.85), tint, smoothstep(0.0, 0.3, age));
+    // Crackle: late in its life the star glitters white.
+    if (shape.w > 0.5 && life > 0.55) {
+        float glitter = step(0.6, fract(sin((floor(age * 18.0) + spark.w * 91.0) * 12.9898) * 43758.5453));
+        vColour = mix(vColour, vec3(1.2), glitter);
+        vAlpha *= 0.4 + 1.2 * glitter;
+    }
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
-    gl_PointSize = (age < 0.0 || age > ${BURN.toFixed(1)}) ? 0.0 : pixelRatio * (0.5 + 0.5 * spark.w) * (2.6 - life) * (520.0 / max(-mv.z, 1.0));
+    float size = willow ? 1.25 : 1.0;
+    gl_PointSize = (age < 0.0 || age > shape.z) ? 0.0 : pixelRatio * size * (0.55 + 0.45 * spark.w) * (2.4 - life) * (560.0 / max(-mv.z, 1.0));
 }`
 const FIREWORK_FRAGMENT = /* glsl */`
 varying vec3 vColour; varying float vAlpha;
@@ -131,7 +150,30 @@ void main() {
     gl_FragColor = vec4(vColour * 1.6, a);
 }`
 
-// A show over the screen: shells climb from behind it and burst in turn.
+// This show's shells, from its start time: a steady run of single shells,
+// then a finale of six in quick succession.
+function planShow(start, seconds, screenZ) {
+    const random = seeded(Math.floor(start) % 100000 + 7)
+    const kinds = [KINDS.peony, KINDS.pair, KINDS.ring, KINDS.peony, KINDS.willow, KINDS.pair, KINDS.peony, KINDS.ring, KINDS.willow]
+    const shells = []
+    const shell = (launch, kind) => {
+        const colour = SHELL_COLOURS[Math.floor(random() * SHELL_COLOURS.length)]
+        const second = SHELL_COLOURS[Math.floor(random() * SHELL_COLOURS.length)]
+        shells.push({
+            launch, kind, x: (random() - 0.5) * 28, y: 24 + random() * 12, z: screenZ - 8 - random() * 10,
+            size: 0.95 + random() * 0.45, crackle: kind !== KINDS.willow && random() < 0.35,
+            colour: new THREE.Color(kind === KINDS.willow ? '#ffc46a' : colour), second: new THREE.Color(second),
+        })
+    }
+    const finale = seconds - 9.5
+    // The run ends early enough that its last stars are out before the finale takes their slots.
+    for (let launch = 1.5; launch < finale - 6.5; launch += 2.3 + random() * 1.2) shell(launch, kinds[Math.floor(random() * kinds.length)])
+    for (let index = 0; index < SLOTS; index += 1) shell(finale + index * 0.3, [KINDS.peony, KINDS.pair, KINDS.ring, KINDS.willow, KINDS.pair, KINDS.peony][index])
+    return shells
+}
+
+// A show over the screen: shells climb from behind it and burst in turn,
+// each one washing the lot and the screen with its colour for a moment.
 function Fireworks({ state, life, screen, reduced }) {
     const geometry = useMemo(() => {
         const random = seeded(808)
@@ -155,20 +197,28 @@ function Fireworks({ state, life, screen, reduced }) {
             time: { value: 0 }, starts: { value: new Array(SLOTS).fill(-99) },
             origins: { value: Array.from({ length: SLOTS }, () => new THREE.Vector3()) },
             colours: { value: Array.from({ length: SLOTS }, () => new THREE.Color()) },
+            seconds: { value: Array.from({ length: SLOTS }, () => new THREE.Color()) },
+            shapes: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(0, 1, 3, 0)) },
             pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) },
         },
         vertexShader: FIREWORK_VERTEX, fragmentShader: FIREWORK_FRAGMENT,
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }), [])
-    useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
-    // This show's shells, drawn from its start time: when, where, what colour.
+    // The colour of the latest burst on the lot and the screen.
+    const wash = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#ffffff', transparent: true, opacity: 0, depthWrite: false,
+        blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }), [])
+    useEffect(() => () => { geometry.dispose(); material.dispose(); wash.dispose() }, [geometry, material, wash])
     const show = useRef({ start: -1, shells: [] })
     const trails = useRef([])
     const flashes = useRef([])
+    const lot = useRef(null)
     const trailMaterial = useGlowMaterial('#ffd8a0', 1.4)
-    const flashMaterials = [useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2)]
+    const screenGlow = useGlowMaterial('#ffffff', 2.6)
+    const flashMaterials = [useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2),
+        useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2)]
     const points = useRef(null)
-    const [, , sz] = screen.position
+    const glowSprite = useRef(null)
+    const [, sy, sz] = screen.position
     useFrame(() => {
         const running = state.live
         if (points.current) points.current.visible = running
@@ -176,25 +226,23 @@ function Fireworks({ state, life, screen, reduced }) {
         if (!running) {
             for (const sprite of trails.current) if (sprite) sprite.visible = false
             for (const sprite of flashes.current) if (sprite) sprite.visible = false
+            if (lot.current) lot.current.visible = false
+            if (glowSprite.current) glowSprite.current.visible = false
             return
         }
         const plan = show.current
         if (plan.start !== state.start) {
-            const random = seeded(Math.floor(state.start) % 100000 + 7)
             plan.start = state.start
-            plan.shells = Array.from({ length: SHELLS }, (_, index) => ({
-                launch: 1.5 + index * 2.5 + random() * 1.2 + (index === SHELLS - 1 ? 1.5 : 0),
-                x: (random() - 0.5) * 26, y: 22 + random() * 12, z: sz - 8 - random() * 10,
-                colour: new THREE.Color(SHELL_COLOURS[Math.floor(random() * SHELL_COLOURS.length)]),
-            }))
+            plan.shells = planShow(state.start, state.seconds, sz)
         }
         const t = state.elapsed
-        material.uniforms.time.value = t
+        const { uniforms } = material
+        uniforms.time.value = t
         for (let slot = 0; slot < SLOTS; slot += 1) {
             // The latest shell of this slot that has been launched.
             let shell = null
             let number = -1
-            for (let index = slot; index < SHELLS; index += SLOTS) {
+            for (let index = slot; index < plan.shells.length; index += SLOTS) {
                 if (plan.shells[index].launch <= t) {
                     shell = plan.shells[index]
                     number = index
@@ -203,15 +251,17 @@ function Fireworks({ state, life, screen, reduced }) {
             const trail = trails.current[slot]
             const flash = flashes.current[slot]
             if (!shell) {
-                material.uniforms.starts.value[slot] = -99
+                uniforms.starts.value[slot] = -99
                 if (trail) trail.visible = false
                 if (flash) flash.visible = false
                 continue
             }
             const burst = shell.launch + RISE
-            material.uniforms.starts.value[slot] = burst
-            material.uniforms.origins.value[slot].set(shell.x, shell.y, shell.z)
-            material.uniforms.colours.value[slot].copy(shell.colour)
+            uniforms.starts.value[slot] = burst
+            uniforms.origins.value[slot].set(shell.x, shell.y, shell.z)
+            uniforms.colours.value[slot].copy(shell.colour)
+            uniforms.seconds.value[slot].copy(shell.second)
+            uniforms.shapes.value[slot].set(shell.kind, shell.size, BURN[shell.kind], shell.crackle ? 1 : 0)
             const climbing = t < burst
             if (trail) {
                 trail.visible = climbing
@@ -220,21 +270,32 @@ function Fireworks({ state, life, screen, reduced }) {
             }
             const since = t - burst
             if (flash) {
-                flash.visible = since >= 0 && since < 0.8
+                flash.visible = since >= 0 && since < 0.9
                 flashMaterials[slot].color.copy(shell.colour)
-                flashMaterials[slot].opacity = since >= 0 ? (reduced ? 0.15 : 0.5) * Math.max(0, 1 - since / 0.8) : 0
+                flashMaterials[slot].opacity = since >= 0 ? (reduced ? 0.1 : 0.3) * Math.max(0, 1 - since / 0.9) ** 2 : 0
                 flash.position.set(shell.x, shell.y, shell.z)
+                flash.scale.setScalar(34 * shell.size)
             }
-            if (since >= 0 && since < 0.8) {
-                const level = (reduced ? 0.3 : 1) * Math.max(0, 1 - since / 0.8)
+            if (since >= 0 && since < 1.6) {
+                const level = (reduced ? 0.3 : 1) * Math.max(0, 1 - since / 1.6) ** 1.5 * shell.size
                 if (level > life.burst) {
                     life.burst = level
                     life.burstColour.copy(shell.colour)
                 }
             }
-            if (happeningCue(state, `launch-${number}`, shell.launch)) playMuseumSound('room-firework-launch', { at: [shell.x, 8, shell.z], reach: 90 })
-            if (happeningCue(state, `burst-${number}`, burst + 0.15)) playMuseumSound('room-firework', { at: [shell.x, shell.y, shell.z], reach: 140, volume: 0.9 })
+            const finale = number >= plan.shells.length - SLOTS
+            const at = [shell.x, shell.y, shell.z]
+            if (happeningCue(state, `launch-${number}`, shell.launch) && (!finale || number % 2 === 0)) playMuseumSound('room-firework-launch', { at: [shell.x, 8, shell.z], reach: 90 })
+            if (happeningCue(state, `burst-${number}`, burst + 0.12)) playMuseumSound('room-firework', { at, reach: 140, volume: finale ? 0.7 : 0.9 })
         }
+        // A soft wash of the burst's colour over the lot and across the screen.
+        const level = Math.min(1, life.burst)
+        if (lot.current) lot.current.visible = level > 0.01
+        wash.color.copy(life.burstColour)
+        wash.opacity = 0.16 * level
+        if (glowSprite.current) glowSprite.current.visible = level > 0.01
+        screenGlow.color.copy(life.burstColour)
+        screenGlow.opacity = 0.22 * level
     })
     return <group>
         <points ref={points} geometry={geometry} material={material} frustumCulled={false} renderOrder={-2} visible={false} />
@@ -242,6 +303,10 @@ function Fireworks({ state, life, screen, reduced }) {
             scale={[1.4, 1.4, 1]} visible={false} renderOrder={4} />)}
         {flashMaterials.map((flash, slot) => <sprite key={`f${slot}`} ref={element => { flashes.current[slot] = element }} material={flash}
             scale={[30, 30, 1]} visible={false} renderOrder={-2} />)}
+        <mesh ref={lot} material={wash} position={[0, 0.04, sz + 20]} rotation={[-Math.PI / 2, 0, 0]} visible={false} renderOrder={3}>
+            <planeGeometry args={[44, 46]} />
+        </mesh>
+        <sprite ref={glowSprite} material={screenGlow} position={[0, sy + 3, sz + 1]} scale={[34, 22, 1]} visible={false} renderOrder={4} />
     </group>
 }
 

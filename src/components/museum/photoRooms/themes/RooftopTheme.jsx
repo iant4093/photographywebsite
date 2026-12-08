@@ -9,7 +9,7 @@ import { playMuseumSound } from '../../museumSound'
 import { Breaker, PoweredGlow, PuddleSplash, Spray } from './RooftopProps'
 import { createPowerGrid, seconds, usePowered } from './RooftopPower'
 import RooftopLife from './RooftopLife'
-import { useSeason } from './roomLife'
+import { useRoomLights, useSeason } from './roomLife'
 
 // Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
 // billboard framed in neon.
@@ -952,6 +952,58 @@ function RoofHum({ grid, visible, hut, hvacs: [a, b], half }) {
     return null
 }
 
+// The room's own coloured lights are on the breaker's circuit too: the
+// billboard's pink and cyan spots, the point lights standing in for the
+// billboard lamps, the hut's sign, the lounge bulbs and the LIVE sign, and the
+// neon's reflections on the wet roof (the theme's glowing floor pools). They
+// are the shared room lights (ThemeLights and the floor decals), found in the
+// room's scene and dimmed in step with the signs they belong to.
+const POINT_CIRCUITS = [NEON.lamps, NEON.hut, NEON.lounge, NEON.live]
+const SPOT_CIRCUITS = [NEON.top, NEON.sides]
+function BlackoutLights({ grid, anchor }) {
+    const lights = useRoomLights(anchor)
+    // Each circuit's level as the breaker cycles (1 = lit), applied next frame.
+    const power = useMemo(() => ({ levels: {}, dirty: false, pools: null }), [])
+    usePowered(grid, NEON.top, value => { power.levels[NEON.top] = value; power.dirty = true })
+    usePowered(grid, NEON.sides, value => { power.levels[NEON.sides] = value; power.dirty = true })
+    usePowered(grid, NEON.lamps, value => { power.levels[NEON.lamps] = value; power.dirty = true })
+    usePowered(grid, NEON.hut, value => { power.levels[NEON.hut] = value; power.dirty = true })
+    usePowered(grid, NEON.lounge, value => { power.levels[NEON.lounge] = value; power.dirty = true })
+    usePowered(grid, NEON.live, value => { power.levels[NEON.live] = value; power.dirty = true })
+    useFrame(() => {
+        const room = lights.current
+        if (!power.dirty || !room) return
+        power.dirty = false
+        const level = order => power.levels[order] ?? 1
+        room.spots.forEach((spot, index) => {
+            const base = room.base.spots[index]
+            if (base) spot.intensity = base.intensity * (0.04 + 0.96 * level(SPOT_CIRCUITS[index] ?? NEON.top))
+        })
+        room.points.forEach((point, index) => {
+            const base = room.base.points[index]
+            if (base && POINT_CIRCUITS[index] !== undefined) point.intensity = base.intensity * (0.04 + 0.96 * level(POINT_CIRCUITS[index]))
+        })
+        // The neon pools on the roof: pink follows the top tubes, cyan the sides.
+        if (!power.pools && anchor.current) {
+            let root = anchor.current
+            while (root.parent && !root.isScene) root = root.parent
+            root.traverse(object => {
+                const attribute = object.isInstancedMesh && object.material?.defines?.DECAL_GLOW !== undefined && object.geometry.getAttribute('decalColor')
+                if (attribute && !power.pools) power.pools = { attribute, base: Float32Array.from(attribute.array) }
+            })
+        }
+        if (power.pools) {
+            const { attribute, base } = power.pools
+            for (let index = 0; index < attribute.count; index += 1) {
+                const pink = base[index * 4] > base[index * 4 + 2]
+                attribute.array[index * 4 + 3] = base[index * 4 + 3] * level(pink ? NEON.top : NEON.sides)
+            }
+            attribute.needsUpdate = true
+        }
+    })
+    return null
+}
+
 // The LIVE sign on the right parapet, on the breaker's circuit.
 function LiveSign({ position, grid }) {
     const texture = useMemo(() => neonSign('roof-live', 'LIVE', '#ff3d9a'), [])
@@ -982,9 +1034,14 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     const life = useMemo(() => ({ day: 0, rain: 0, flash: 0, top: new THREE.Color(SKY.top), horizon: new THREE.Color(SKY.horizon), storm: new THREE.Color('#3a3f4c') }), [])
     const sky = useRef(null)
     const anchor = useRef(null)
-    useFrame(() => { roof.envMapIntensity = 1.15 * (1 - 0.45 * life.day) })
+    // By day the wet roof mirrors less neon and shows its pavers in the daylight.
+    useFrame(() => {
+        roof.envMapIntensity = 1.15 * (1 - 0.45 * life.day)
+        roof.color.setScalar(1 + 1.1 * life.day)
+    })
     return <group ref={anchor}>
         <RoofHum grid={grid} visible={visible} hut={hut} hvacs={[hvacA, hvacB]} half={half} />
+        <BlackoutLights grid={grid} anchor={anchor} />
         <group ref={sky}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.15} /></group>
         <RooftopLife world={world} theme={theme} visible={visible} quality={quality} sky={sky} anchor={anchor} life={life} season={season} />
         <City quality={quality} life={life} />
