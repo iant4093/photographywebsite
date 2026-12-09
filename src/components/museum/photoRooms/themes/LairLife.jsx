@@ -62,10 +62,11 @@ const STEAM_MARKS = [{ at: 0, volume: 0.9 }, { at: 3.2, volume: 0.45 }]
 
 // --------------------------------------------------------------- gondola
 
-// A cargo gondola riding the roof truss across the cave (above the monitor
-// wall's sight line): out of the rock on the left, a pause mid-way with a
-// gentle swing, and on into the rock on the right. An amber beacon turns.
-const GONDOLA = { z: -15.5, rail: 8.42, from: -13, to: 13 }
+// A cargo gondola riding under the roof truss's bottom chord across the
+// cave (above the monitor wall's sight line; no lamps hang from this truss):
+// out of the rock on the left, a pause mid-way with a gentle swing, and on
+// into the rock on the right. An amber beacon turns.
+const GONDOLA = { z: -15.5, rail: 8.16, from: -13, to: 13 }
 
 function Gondola({ life, active }) {
     const trolley = useRef(null)
@@ -79,7 +80,7 @@ function Gondola({ life, active }) {
             body: {
                 trolley: bodyGeometry([
                     [box(0.9, 0.22, 0.34), '#3a3c41', [0, 0, 0]],
-                    ...[-0.3, 0.3].flatMap(x => [-0.12, 0.12].map(z => [wheel(), '#18181a', [x, 0.14, z], [Math.PI / 2, 0, 0]])),
+                    ...[-0.3, 0.3].flatMap(x => [-0.12, 0.12].map(z => [wheel(), '#18181a', [x, 0.12, z], [Math.PI / 2, 0, 0]])),
                     [box(0.05, 0.62, 0.05), '#26272b', [-0.3, -0.42, 0]],
                     [box(0.05, 0.62, 0.05), '#26272b', [0.3, -0.42, 0]],
                 ]),

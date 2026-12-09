@@ -29,7 +29,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         obstacles: [
             // Curved command console (three segments) and the big chair.
             box(0, -14.2, 6.2, 1.5), box(-4.35, -13.35, 3, 1.4, -0.55), box(4.35, -13.35, 3, 1.4, 0.55),
-            box(-3.4, -11.9, 1.4, 1.4),
+            box(-5.08, -12.16, 1.4, 1.4),
             // Basalt columns.
             ...[-1, 1].flatMap(side => [box(side * 8.6, -7.5, 1.8, 1.8), box(side * 8.6, -17.5, 1.8, 1.8)]),
             // Server racks (and a barrel) by the entrance, barrel stacks by the monitor wall.
