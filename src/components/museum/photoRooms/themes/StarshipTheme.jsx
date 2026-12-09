@@ -8,6 +8,8 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import StarshipLife from './StarshipLife'
+import { fitText } from './auroraStarshipParts'
+import { chairGeometries, consoleBody, consoleFittings, crateGeometry, crateLabels, emitterBase, extinguisherCabinet, holotablePedestal, lockerGeometry, onFace, pylonGeometry, shuttleClearance } from './starshipParts'
 import { useHappenings } from './roomLife'
 
 // What happens on its own (StarshipLife.jsx).
@@ -235,16 +237,42 @@ const crateTexture = () => paintedTexture('ship-crate', 512, (context, size, ran
         context.fillStyle = '#1a1a1a'
         for (let k = 0; k < 3; k += 1) { context.beginPath(); context.moveTo(x + k * 24, y); context.lineTo(x + k * 24 + 12, y); context.lineTo(x, y + k * 24 + 12); context.lineTo(x, y + k * 24); context.fill() }
     }
-    context.fillStyle = 'rgba(20,22,26,0.85)'
-    context.font = 'bold 44px Arial, sans-serif'
-    context.fillText('CARGO', 90, 200)
-    context.font = 'bold 30px Arial, sans-serif'
-    context.fillText(`${Math.floor(random() * 90 + 10)}-${Math.floor(random() * 9)}A`, 90, 245)
-    for (let bar = 0; bar < 34; bar += 1) {
-        if (random() < 0.4) continue
-        context.fillRect(90 + bar * 6, 300, 3 + Math.floor(random() * 2), 60)
+    // Pressed ribs across the panel, and scuffs.
+    for (let y = 110; y < size - 100; y += 46) {
+        context.fillStyle = 'rgba(0,0,0,0.22)'
+        context.fillRect(60, y + 14, size - 120, 4)
+        context.fillStyle = 'rgba(255,255,255,0.22)'
+        context.fillRect(60, y, size - 120, 3)
+    }
+    for (let index = 0; index < 60; index += 1) {
+        context.strokeStyle = `rgba(${random() < 0.5 ? '20,20,20' : '240,240,240'},${0.08 + random() * 0.12})`
+        context.lineWidth = 1 + random() * 2
+        const x = random() * size
+        const y = random() * size
+        context.beginPath(); context.moveTo(x, y); context.lineTo(x + (random() - 0.5) * 50, y + (random() - 0.5) * 12); context.stroke()
     }
 })
+
+// A crate's shipping label, drawn in the canvas's top 512 x 323 (the
+// label's proportions); the text is fitted inside its margins.
+const crateLabelTexture = () => paintedTexture('ship-crate-label', 512, (context, size, random) => {
+    const h = 323
+    context.fillStyle = '#e9ebe6'
+    context.fillRect(0, 0, size, h)
+    context.fillStyle = '#c8961c'
+    context.fillRect(0, 0, size, 40)
+    context.fillStyle = '#16181c'
+    fitText(context, 'CARGO', { x: 26, y: 92, width: size - 52, size: 84, weight: 800, family: 'Arial, sans-serif', align: 'left' })
+    fitText(context, 'DECK 3  ·  BAY 07  ·  43-7A', { x: 26, y: 156, width: size - 52, size: 32, weight: 700, family: 'Arial, sans-serif', align: 'left' })
+    fitText(context, 'NET 120 KG    HANDLE WITH CARE', { x: 26, y: 192, width: size - 52, size: 24, weight: 600, family: 'Arial, sans-serif', align: 'left' })
+    for (let bar = 0; bar < 64; bar += 1) {
+        if (random() < 0.35) continue
+        context.fillRect(26 + bar * 7, 214, 3 + Math.floor(random() * 3), 88)
+    }
+    context.strokeStyle = '#16181c'
+    context.lineWidth = 5
+    context.strokeRect(3, 3, size - 6, h - 6)
+}, { repeat: [1, 1] })
 
 // Station desks: rows of backlit keys.
 const keysTexture = () => paintedTexture('ship-keys', 512, (context, size, random) => {
@@ -369,13 +397,21 @@ function Asteroids({ quality, drive }) {
     const items = useMemo(() => {
         const random = seeded(61)
         const count = quality === 'high' ? 46 : 18
-        return Array.from({ length: count }, (_, index) => {
+        // The field turns about the ship's axis, so keep each rock's distance
+        // from it well away from the visiting shuttle's (StarshipLife) where their z meet.
+        const path = shuttleClearance()
+        const clear = (x, y, z, s) => path.every(([pz, pr]) => Math.abs(pz - z) > s * 1.2 + 6 || Math.abs(pr - Math.hypot(x, y)) > s * 1.2 + 6.5)
+        const items = []
+        for (let index = 0; items.length < count && index < count * 12; index += 1) {
             const side = index % 2 ? 1 : -1
             const distance = 18 + random() * 70
             const s = 0.4 + random() * random() * 5
-            return { position: [side * distance, -12 + random() * 40, 8 - random() * 90], scale: [s, s * (0.6 + random() * 0.6), s * (0.7 + random() * 0.5)],
-                rotation: [random() * 6, random() * 6, random() * 6] }
-        })
+            const position = [side * distance, -12 + random() * 40, 8 - random() * 90]
+            const scale = [s, s * (0.6 + random() * 0.6), s * (0.7 + random() * 0.5)]
+            const rotation = [random() * 6, random() * 6, random() * 6]
+            if (clear(...position, s)) items.push({ position, scale, rotation })
+        }
+        return items
     }, [quality])
     const group = useRef(null)
     const field = useRef(null)
@@ -549,7 +585,7 @@ function HyperdriveThrottle({ screen, drive, scope, active }) {
         if (lever.current) lever.current.rotation.x = 0.5 - state.lever
         knobGlow.opacity = 0.35 + 0.5 * state.lever
     })
-    return <group position={[at[0], 1.1, at[2]]}>
+    return <group position={[at[0], 1.116, at[2]]}>
         <mesh material={frame} position={[0, 0.02, 0]}><boxGeometry args={[0.3, 0.04, 0.34]} /></mesh>
         <mesh material={cyan} position={[0, 0.041, 0]}><boxGeometry args={[0.03, 0.004, 0.26]} /></mesh>
         <group ref={lever} position={[0, 0.04, 0]} rotation={[0.5, 0, 0]}>
@@ -571,6 +607,8 @@ function materials() {
         hull: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#c4ccd8', metalness: 0.35, side: THREE.DoubleSide }),
         hullDark: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#6a7280', metalness: 0.5, side: THREE.DoubleSide }),
         frame: new THREE.MeshStandardMaterial({ color: '#22272f', metalness: 0.8, roughness: 0.32 }),
+        // Painted and bare metal fittings, coloured per vertex.
+        fit: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 }),
         cyan: new THREE.MeshBasicMaterial({ color: '#57dcff', toneMapped: false }),
         amber: new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false }),
         red: new THREE.MeshBasicMaterial({ color: '#ff4a3a', toneMapped: false }),
@@ -644,8 +682,13 @@ function Hull({ theme }) {
             for (const [x, y, r] of [[7.55, 0.28, 0.07], [7.55, 0.5, 0.05], [7.5, 0.95, 0.04], [6.2, 5.55, 0.08], [5.95, 5.85, 0.06]]) {
                 parts.push({ geometry: new THREE.CylinderGeometry(r, r, BACK - FRONT, 10, 1, true), position: [side * x, y, (BACK + FRONT) / 2], rotation: [Math.PI / 2, 0, 0] })
             }
-            // Junction boxes on the lower wall.
+            // Junction boxes on the lower wall, and clamps round the conduits between the ribs.
             for (let z = -0.4; z > FRONT; z -= 2.6) parts.push({ geometry: new THREE.BoxGeometry(0.16, 0.42, 0.5), position: [side * 7.58, 0.62, z] })
+            for (let z = -1.65; z > FRONT; z -= 1.3) {
+                for (const [x, y, r] of [[7.55, 0.28, 0.07], [7.55, 0.5, 0.05], [6.2, 5.55, 0.08]]) {
+                    parts.push({ geometry: new THREE.TorusGeometry(r + 0.012, 0.014, 5, 14), position: [side * x, y, z] })
+                }
+            }
         }
         return merge(parts)
     }, [])
@@ -690,7 +733,8 @@ function Hull({ theme }) {
         </group>)}
         <mesh material={amber} position={[0, COVE_TOP[1] - 0.05, middle]}><boxGeometry args={[0.08, 0.03, length - 0.6]} /></mesh>
         {/* Red running lights on every rib's foot. */}
-        {[-1, 1].flatMap(side => RIBS.map(z => <mesh key={`${side}${z}`} material={red} position={[side * (LOWER[0] - 0.3), 0.18, z + 0.2]}>
+        {[-1, 1].flatMap(side => RIBS.filter(z => STATIONS.every(station => Math.abs(z - station) > 2.3)).map(z => <mesh key={`${side}${z}`} material={red}
+            position={[side * (LOWER[0] - 0.3), 0.18, z + 0.2]}>
             <boxGeometry args={[0.04, 0.08, 0.04]} />
         </mesh>))}
         {/* The entrance door behind the way out. */}
@@ -737,26 +781,6 @@ void main(){
     gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
 }`
-
-// The chair, facing -z: frame parts and cushion parts as two geometries.
-function chairGeometries() {
-    const box = (w, h, d) => new THREE.BoxGeometry(w, h, d)
-    return {
-        frame: merge([
-            { geometry: new THREE.CylinderGeometry(0.32, 0.36, 0.06, 20), position: [0, 0.03, 0] },
-            { geometry: new THREE.CylinderGeometry(0.06, 0.07, 0.42, 12), position: [0, 0.27, 0] },
-            { geometry: box(0.62, 0.05, 0.56), position: [0, 0.47, 0] },
-            ...[-1, 1].map(side => ({ geometry: box(0.06, 0.06, 0.46), position: [side * 0.34, 0.74, -0.02] })),
-            ...[-1, 1].map(side => ({ geometry: box(0.05, 0.24, 0.05), position: [side * 0.34, 0.6, 0.12] })),
-            { geometry: box(0.5, 0.6, 0.05), position: [0, 0.96, 0.33], rotation: [-0.16, 0, 0] },
-        ]),
-        cushion: merge([
-            { geometry: box(0.58, 0.12, 0.54), position: [0, 0.55, 0] },
-            { geometry: box(0.54, 0.7, 0.1), position: [0, 0.98, 0.28], rotation: [-0.16, 0, 0] },
-            { geometry: box(0.34, 0.2, 0.1), position: [0, 1.46, 0.36], rotation: [-0.16, 0, 0] },
-        ]),
-    }
-}
 
 const WORLD_VERTEX = `varying vec2 vUv; varying vec3 vWorld;
 void main(){ vUv = uv; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }`
@@ -810,7 +834,7 @@ function ScanControl({ placement, scan, scope, active }) {
 }
 
 function Stations({ scope, active }) {
-    const { hull, hullDark, frame, cyan } = materials()
+    const { hull, cyan, fit } = materials()
     const scan = useRef({ age: 99, reported: true, origin: new THREE.Vector3() })
     const screen = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, variant: { value: 0 }, scan: { value: 99 }, origin: { value: new THREE.Vector3() } },
@@ -849,7 +873,16 @@ function Stations({ scope, active }) {
         const texture = keysTexture()
         return new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 1.1, roughness: 0.3, metalness: 0.3 })
     }, [])
-    const cushion = useMemo(() => new THREE.MeshStandardMaterial({ color: '#34506e', roughness: 0.5, metalness: 0.1 }), [])
+    const cushion = useMemo(() => {
+        // Woven upholstery: a fine twill read through the roughness.
+        const weave = paintedTexture('ship-upholstery', 256, (context, size, random) => {
+            speckle(context, size, random, { base: '#3a5878', flecks: ['#34506e', '#40618a', '#2e4864'], count: 6000, flecksSize: [0.5, 1.2] })
+            context.globalAlpha = 0.12
+            for (let k = -size; k < size * 2; k += 4) { context.strokeStyle = k % 8 ? '#000' : '#fff'; context.beginPath(); context.moveTo(k, 0); context.lineTo(k + size, size); context.stroke() }
+            context.globalAlpha = 1
+        }, { repeat: [6, 6] })
+        return new THREE.MeshStandardMaterial({ map: weave, vertexColors: true, roughness: 0.85, metalness: 0 })
+    }, [])
     const holo = useMemo(() => new THREE.MeshBasicMaterial({ map: holoTexture('station', 5), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending,
         depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), [])
     useFrame(({ clock }) => { holo.opacity = 0.62 + 0.1 * Math.sin(clock.elapsedTime * 3.1) + 0.05 * Math.sin(clock.elapsedTime * 17.0) })
@@ -872,55 +905,77 @@ function Stations({ scope, active }) {
             return { position: worldPosition.toArray(), rotation: new THREE.Euler().setFromQuaternion(worldQuaternion).toArray().slice(0, 3), scale }
         }
         const bases = []
-        const pedestals = []
+        const fittings = []
         const desks = []
         const screens = []
         const holos = []
         const strips = []
         const chairs = []
+        // A sculpted console (StarshipParts): its keyboard on the sloped desk,
+        // two screens in bezels on the leaning housing, and a holo display
+        // standing on the emitter bar along its top.
+        const body = consoleBody()
+        const fitting = consoleFittings()
+        const [screenZ, screenY] = onFace(0.5, 0.024)
         for (const placement of placements) {
-            bases.push({ geometry: new THREE.BoxGeometry(4.2, 0.82, 1.9), ...local(placement, [0, 0.41, -0.35]) })
-            pedestals.push({ geometry: new THREE.BoxGeometry(4.2, 1.0, 0.36), ...local(placement, [0, 1.3, -1.12]) })
-            desks.push({ geometry: new THREE.PlaneGeometry(4.0, 0.85), ...local(placement, [0, 0.86, 0.15], [-Math.PI / 2 + 0.35, 0, 0]) })
-            for (const x of [-1.02, 1.02]) screens.push({ geometry: new THREE.PlaneGeometry(1.9, 0.78), ...local(placement, [x, 1.36, -0.93], [-0.22, 0, 0]) })
-            holos.push({ geometry: new THREE.PlaneGeometry(2.2, 1.1), ...local(placement, [0, 2.45, -0.55], [-0.12, 0, 0]) })
-            strips.push({ geometry: new THREE.BoxGeometry(4.0, 0.025, 0.025), ...local(placement, [0, 0.82, 0.6]) },
-                { geometry: new THREE.BoxGeometry(4.0, 0.02, 0.02), ...local(placement, [0, 0.06, 0.61]) },
-                { geometry: new THREE.BoxGeometry(2.4, 0.03, 0.06), ...local(placement, [0, 1.82, -1.0]) })
-            for (const x of [-1.0, 1.0]) chairs.push({ position: [placement.side * 4.9, 0, placement.z + x], rotation: [0, -placement.side * Math.PI / 2 + x * 0.12 * placement.side, 0] })
+            bases.push({ geometry: body, ...local(placement, [0, 0, 0]) })
+            fittings.push({ geometry: fitting, ...local(placement, [0, 0, 0]) })
+            desks.push({ geometry: new THREE.PlaneGeometry(3.9, 0.54), ...local(placement, [0, 0.868, 0.29], [-Math.PI / 2 + 0.22, 0, 0]) })
+            for (const x of [-1.0, 1.0]) screens.push({ geometry: new THREE.PlaneGeometry(1.84, 0.64), ...local(placement, [x, screenY, screenZ], [-0.22, 0, 0]) })
+            holos.push({ geometry: new THREE.PlaneGeometry(2.2, 1.0), ...local(placement, [0, 2.44, -0.64], [-0.05, 0, 0]) })
+            strips.push({ geometry: new THREE.BoxGeometry(3.98, 0.02, 0.02), ...local(placement, [0, 0.79, 0.595]) },
+                { geometry: new THREE.BoxGeometry(3.98, 0.02, 0.02), ...local(placement, [0, 0.045, 0.39]) },
+                { geometry: new THREE.BoxGeometry(2.3, 0.008, 0.03), ...local(placement, [0, 1.913, -0.76]) })
+            for (const x of [-1.0, 1.0]) chairs.push({ position: [placement.side * 5.05, 0, placement.z + x], rotation: [0, -placement.side * Math.PI / 2 + x * 0.12 * placement.side, 0] })
         }
-        return { bases: merge(bases), pedestals: merge(pedestals), desks: merge(desks), screens: merge(screens), holos: merge(holos), strips: merge(strips), chairs }
+        const result = { bases: merge(bases), fittings: merge(fittings), desks: merge(desks), screens: merge(screens), holos: merge(holos), strips: merge(strips), chairs }
+        body.dispose()
+        fitting.dispose()
+        return result
     }, [placements])
     const chair = useMemo(() => chairGeometries(), [])
-    return <group>
+    return <group name="asset:stations">
         <mesh geometry={parts.bases} material={hull} />
-        <mesh geometry={parts.pedestals} material={hullDark} />
+        <mesh geometry={parts.fittings} material={fit} />
         <mesh geometry={parts.desks} material={desk} />
         <mesh geometry={parts.screens} material={screen} />
         <mesh geometry={parts.holos} material={holo} renderOrder={3} />
         <mesh ref={overlayMesh} geometry={parts.holos} material={overlay} renderOrder={4} visible={false} />
         <mesh ref={pingMesh} geometry={deck} material={ping} renderOrder={4} visible={false} />
         <mesh geometry={parts.strips} material={cyan} />
-        <Instances geometry={chair.frame} material={frame} items={parts.chairs} />
-        <Instances geometry={chair.cushion} material={cushion} items={parts.chairs} />
+        <group name="each:chair">
+            <Instances geometry={chair.frame} material={fit} items={parts.chairs} />
+            <Instances geometry={chair.cushion} material={cushion} items={parts.chairs} />
+        </group>
         {placements.map(({ side, z }) => <Glow key={`${side}${z}`} position={[side * 6.0, 2.4, z]} color="#3fd8ff" size={3.2} opacity={0.12} />)}
         {placements.map(placement => <ScanControl key={`${placement.side}${placement.z}`} placement={placement} scan={scan} scope={scope} active={active} />)}
     </group>
 }
 
+// Cargo crates stacked by the entrance, clear of the wall's conduits and
+// ribs; the small one sits square on the big one.
 function Crates() {
-    const material = useMemo(() => {
+    const { body, labels, material, label } = useMemo(() => {
         const texture = crateTexture()
-        return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 2.2, roughness: [0.8, 0.5] }), metalness: 0.35 })
+        return {
+            body: crateGeometry(),
+            labels: crateLabels(),
+            material: new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 2.2, roughness: [0.8, 0.5] }), vertexColors: true, metalness: 0.35 }),
+            label: new THREE.MeshStandardMaterial({ map: crateLabelTexture(), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1 }),
+        }
     }, [])
-    const geometry = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
+    useEffect(() => () => { for (const item of [body, labels, material, label]) item.dispose() }, [body, labels, material, label])
     const items = useMemo(() => [-1, 1].flatMap(side => [
-        { position: [side * 6.95, 0.55, -1.55], scale: 1.1, rotation: [0, 0.05 * side, 0], color: '#8c96a0' },
-        { position: [side * 6.95, 0.5, -2.85], scale: 1.0, rotation: [0, -0.08 * side, 0], color: side > 0 ? '#c27a2c' : '#7d8a6a' },
-        { position: [side * 6.9, 1.5, -1.7], scale: 0.85, rotation: [0, 0.2 * side, 0], color: '#a8b0b8' },
-        { position: [side * 5.95, 0.4, -1.75], scale: 0.8, rotation: [0, -0.15 * side, 0], color: side > 0 ? '#7d8a6a' : '#c27a2c' },
+        { position: [side * 6.8, 0.55, -1.6], scale: 1.1, rotation: [0, 0.02 * side, 0], color: '#8c96a0' },
+        { position: [side * 6.85, 0.5, -2.85], scale: 1.0, rotation: [0, -0.06 * side, 0], color: side > 0 ? '#c27a2c' : '#7d8a6a' },
+        { position: [side * 6.78, 1.1 + 0.425 * 1.05, -1.65], scale: 0.85, rotation: [0, 0.12 * side, 0], color: '#a8b0b8' },
+        { position: [side * 5.78, 0.4, -1.75], scale: 0.8, rotation: [0, -0.1 * side, 0], color: side > 0 ? '#7d8a6a' : '#c27a2c' },
     ]), [])
-    return <Instances geometry={geometry} material={material} items={items} />
+    const plain = useMemo(() => items.map(({ position, scale, rotation }) => ({ position, scale, rotation })), [items])
+    return <group name="each:crate">
+        <Instances geometry={body} material={material} items={items} />
+        <Instances geometry={labels} material={label} items={plain} />
+    </group>
 }
 
 // Uses of a prop closer together than `seconds` are ignored.
@@ -987,7 +1042,12 @@ const HOLO_MODES = 4
 const MORPH_SECONDS = 0.6
 
 function Holotable({ quality, scope, active }) {
-    const { hullDark, frame } = materials()
+    const { hullDark, cyan } = materials()
+    const { pedestal, kick } = useMemo(() => ({
+        pedestal: holotablePedestal(),
+        kick: new THREE.LatheGeometry([new THREE.Vector2(1.625, 0.14), new THREE.Vector2(1.625, 0.17)], 6),
+    }), [])
+    useEffect(() => () => { pedestal.dispose(); kick.dispose() }, [pedestal, kick])
     const holo = useMemo(() => new THREE.MeshBasicMaterial({ color: '#59e3ff', wireframe: true, transparent: true, opacity: 0.55,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [])
     const ringMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#9ff0ff', transparent: true, opacity: 0.6, side: THREE.DoubleSide,
@@ -1062,12 +1122,12 @@ function Holotable({ quality, scope, active }) {
     })
     // Kept below the sight line from the entrance to the screen's lower edge,
     // so the hologram never sits over the photograph.
-    return <group position={[0, 0, -9.4]}>
-        <mesh material={hullDark} position={[0, 0.4, 0]}><cylinderGeometry args={[1.55, 1.75, 0.8, 6]} /></mesh>
-        <mesh material={frame} position={[0, 0.06, 0]}><cylinderGeometry args={[1.85, 1.9, 0.12, 6]} /></mesh>
-        <mesh position={[0, 0.81, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[1.0, 1.4, 6]} />
+    return <group name="asset:holotable" position={[0, 0, -9.4]}>
+        <mesh geometry={pedestal} material={hullDark} />
+        <mesh geometry={kick} material={cyan} />
+        <mesh position={[0, 0.811, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}><ringGeometry args={[1.0, 1.4, 6]} />
             <meshBasicMaterial color="#3ed3ff" toneMapped={false} /></mesh>
-        <mesh position={[0, 0.812, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.0, 6]} />
+        <mesh position={[0, 0.812, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}><circleGeometry args={[1.0, 6]} />
             <meshBasicMaterial color="#082430" toneMapped={false} /></mesh>
         <LightBeam from={[0, 0.82, 0]} to={[0, 1.6, 0]} radiusFrom={0.95} radiusTo={0.6} color="#5fe4ff" opacity={0.2} />
         <group ref={display} position={[0, 1.24, 0]}>
@@ -1120,7 +1180,10 @@ function HoloScreen({ screen, photo, portal }) {
     const edge = useMemo(() => new THREE.MeshBasicMaterial({ color: '#7fe9ff', toneMapped: false }), [])
     const [x, y, z] = screen.position
     const { width, height } = screen
-    return <group position={[x, 0, z]}>
+    const metal = materials().fit
+    const { base, pylon } = useMemo(() => ({ base: emitterBase(width + 1.6), pylon: pylonGeometry(y + 1.2) }), [width, y])
+    useEffect(() => () => { for (const item of [base, pylon, edge]) item.dispose() }, [base, pylon, edge])
+    return <group name="asset:photo-emitter" position={[x, 0, z]}>
         <group position={[0, y, 0]}>
             <PhotoScreen photo={photo} width={width} height={height} portal={portal}
                 effect={{ brightness: 1.08, scanlines: 0.08, hologram: 1, tint: '#e8fbff', flicker: 0.25 }} renderOrder={3} />
@@ -1130,13 +1193,13 @@ function HoloScreen({ screen, photo, portal }) {
         </group>
         {/* Emitter pylons either side. */}
         {[-1, 1].map(side => <group key={side} position={[side * (width / 2 + 0.6), 0, 0.3]}>
-            <mesh material={hullDark} position={[0, y / 2 + 0.6, 0]}><boxGeometry args={[0.36, y + 1.2, 0.36]} /></mesh>
+            <mesh geometry={pylon} material={metal} />
             <mesh material={edge} position={[-side * 0.19, y, 0]}><boxGeometry args={[0.02, height, 0.06]} /></mesh>
             <Glow position={[-side * 0.2, y, 0.1]} color="#5fe4ff" size={1.6} opacity={0.6} />
         </group>)}
-        <mesh material={hullDark} position={[0, 0.55, 0.3]}><boxGeometry args={[width + 1.6, 1.1, 0.9]} /></mesh>
-        <mesh material={edge} position={[0, 1.11, 0.3]}><boxGeometry args={[width + 1.4, 0.02, 0.04]} /></mesh>
-        <mesh material={cyan} position={[0, 0.08, 0.76]}><boxGeometry args={[width + 1.4, 0.02, 0.02]} /></mesh>
+        <mesh geometry={base} material={hullDark} />
+        <mesh material={edge} position={[0, 1.124, 0.3]}><boxGeometry args={[width + 1.4, 0.016, 0.04]} /></mesh>
+        <mesh material={cyan} position={[0, 0.045, 0.63]}><boxGeometry args={[width + 1.4, 0.02, 0.02]} /></mesh>
     </group>
 }
 
@@ -1182,9 +1245,9 @@ function Foreground() {
     useFrame((_, delta) => { if (ring.current) ring.current.rotation.y += delta * 0.15 })
     const struts = useMemo(() => Array.from({ length: 4 }, (_, index) => {
         const angle = index * Math.PI / 2 + Math.PI / 4
-        return { position: [Math.cos(angle) * 1.25, 6.25, Math.sin(angle) * 1.25] }
+        return { position: [Math.cos(angle) * 1.25, 6.24, Math.sin(angle) * 1.25] }
     }), [])
-    const strut = useMemo(() => new THREE.CylinderGeometry(0.025, 0.025, 0.6, 6), [])
+    const strut = useMemo(() => new THREE.CylinderGeometry(0.025, 0.025, 0.74, 8), [])
     return <group>
         <mesh position={[0, 0.012, -5.6]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[2.6, 2.6]} />
             <meshBasicMaterial map={crest} transparent opacity={0.55} toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>
@@ -1206,39 +1269,58 @@ function Foreground() {
     </group>
 }
 
-// Lockers either side of the entrance door, the deck's name above it, and
-// red extinguisher cabinets on the lower walls.
+// Lockers either side of the entrance door, the deck's name above it, a
+// door keypad, and red extinguisher cabinets on the lower walls.
 function ExitWall() {
-    const { hull, frame, cyan } = materials()
-    const extinguisher = useMemo(() => new THREE.MeshStandardMaterial({ color: '#a8241c', roughness: 0.45, metalness: 0.2, emissive: '#3a0604' }), [])
-    const sign = useMemo(() => signTexture('ship-deck-sign', 512, 96, (context, width, height) => {
+    const { frame, cyan } = materials()
+    const sign = useMemo(() => signTexture('ship-deck-sign2', 1024, 140, (context, width, height) => {
         context.fillStyle = '#04080c'
         context.fillRect(0, 0, width, height)
         context.fillStyle = '#7fe9ff'
-        context.font = '600 40px Arial, sans-serif'
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.fillText('OBSERVATION  DECK  ·  03', width / 2, height / 2 + 2)
-        context.fillRect(30, height - 16, width - 60, 3)
+        fitText(context, 'OBSERVATION  DECK  ·  03', { x: width / 2, y: height / 2 - 4, width: width - 120, size: 74, weight: 600, family: 'Arial, sans-serif' })
+        context.fillRect(60, height - 22, width - 120, 4)
     }), [])
+    const parts = useMemo(() => ({ locker: lockerGeometry(), cabinet: extinguisherCabinet(), metal: materials().fit,
+        glass: new THREE.MeshStandardMaterial({ color: '#bfe2ff', transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.6, depthWrite: false }),
+        keypad: new THREE.MeshBasicMaterial({ map: keypadTexture(), toneMapped: false }) }), [])
+    useEffect(() => () => {
+        for (const item of [parts.locker, parts.cabinet.frame, parts.cabinet.bottle, parts.cabinet.glass, parts.glass, parts.keypad]) item.dispose()
+    }, [parts])
     const lockers = useMemo(() => [-1, 1].flatMap(side => [0, 1, 2, 3].map(index => ({ position: [side * (2.55 + index * 0.62), 1.1, BACK - 0.28] }))), [])
-    const locker = useMemo(() => new THREE.BoxGeometry(0.58, 2.2, 0.5), [])
-    const vents = useMemo(() => lockers.map(item => ({ position: [item.position[0], 1.9, BACK - 0.535] })), [lockers])
-    const vent = useMemo(() => new THREE.PlaneGeometry(0.4, 0.2).rotateY(Math.PI), [])
-    const leds = useMemo(() => lockers.map(item => ({ position: [item.position[0] + 0.2, 1.2, BACK - 0.535] })), [lockers])
-    const led = useMemo(() => new THREE.PlaneGeometry(0.04, 0.08).rotateY(Math.PI), [])
-    const cabinets = useMemo(() => [-1, 1].flatMap(side => [-10.1, -2.3].map(z => ({ position: [side * (LOWER[0] - 0.1), 0.75, z] }))), [])
-    const cabinet = useMemo(() => new THREE.BoxGeometry(0.16, 0.5, 0.36), [])
-    return <group>
-        <Instances geometry={locker} material={hull} items={lockers} />
-        <Instances geometry={vent} material={frame} items={vents} />
+    const leds = useMemo(() => lockers.map(item => ({ position: [item.position[0] + 0.19, 1.28, BACK - 0.567] })), [lockers])
+    const led = useMemo(() => new THREE.PlaneGeometry(0.03, 0.05).rotateY(Math.PI), [])
+    // Cabinets stand off the wall on brackets, clear of its conduits.
+    const cabinets = useMemo(() => [-1, 1].flatMap(side => [-10.1, -17.6].map(z => ({ position: [side * 7.26, 0.9, z], rotation: [0, side > 0 ? 0 : Math.PI, 0] }))), [])
+    return <group name="asset:exit-wall">
+        <Instances geometry={parts.locker} material={parts.metal} items={lockers} />
         <Instances geometry={led} material={cyan} items={leds} />
         <mesh material={frame} position={[0, 4.75, BACK - 0.06]}><boxGeometry args={[4.0, 0.62, 0.08]} /></mesh>
-        <mesh position={[0, 4.75, BACK - 0.11]} rotation={[0, Math.PI, 0]}><planeGeometry args={[3.8, 0.52]} />
+        <mesh position={[0, 4.75, BACK - 0.105]} rotation={[0, Math.PI, 0]}><planeGeometry args={[3.8, 0.52]} />
             <meshBasicMaterial map={sign} toneMapped={false} /></mesh>
-        <Instances geometry={cabinet} material={extinguisher} items={cabinets} />
+        {/* The door's keypad, on the bulkhead beside its frame. */}
+        <mesh material={frame} position={[2.15, 1.35, BACK - 0.03]}><boxGeometry args={[0.2, 0.3, 0.04]} /></mesh>
+        <mesh material={parts.keypad} position={[2.15, 1.35, BACK - 0.051]} rotation={[0, Math.PI, 0]}><planeGeometry args={[0.16, 0.26]} /></mesh>
+        {cabinets.map(({ position, rotation }) => <group key={`${position[0]}${position[2]}`} name={`asset:cabinet${position[0]}${position[2]}`} position={position} rotation={rotation}>
+            <mesh geometry={parts.cabinet.frame} material={parts.metal} />
+            <mesh geometry={parts.cabinet.bottle} material={parts.metal} />
+            <mesh geometry={parts.cabinet.glass} material={parts.glass} renderOrder={2} />
+        </group>)}
     </group>
 }
+
+// The door keypad: a lit screen over a grid of keys.
+const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
+    context.fillStyle = '#0a0e12'
+    context.fillRect(0, 0, 256, 256)
+    context.fillStyle = '#1b6d86'
+    context.fillRect(28, 20, 200, 64)
+    context.fillStyle = '#9ff0ff'
+    fitText(context, 'DECK 03', { x: 128, y: 54, width: 180, size: 40, weight: 700, family: 'Arial, sans-serif' })
+    for (let row = 0; row < 4; row += 1) for (let column = 0; column < 3; column += 1) {
+        context.fillStyle = row === 3 && column === 2 ? '#3aff9a' : '#2a3440'
+        context.fillRect(40 + column * 62, 104 + row * 36, 52, 28)
+    }
+}, { repeat: [1, 1] })
 
 const PANEL_LIGHT = new THREE.Color('#dcecff')
 const CYAN_LIGHT = new THREE.Color('#57dcff')

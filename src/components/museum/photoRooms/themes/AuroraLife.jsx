@@ -6,6 +6,7 @@ import { glowTexture, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useHappenings, useRoomLights } from './roomLife'
 import { DriftField, HappeningLoop } from './SkyLife'
+import { AURORA_FOX_PATH } from './auroraStarshipParts'
 import './roomSounds'
 
 // The Aurora Tundra comes alive. It is always night here, but the visitor's
@@ -88,18 +89,23 @@ function Flurry({ state, quality, visible }) {
 // ------------------------------------------------------------------ the fox
 
 // Its path across the plain (from behind the camp's left to the far right),
-// with a pause on a rise to look at the fire.
-const FOX_PATH = [[-30, -9], [-16, -7.4], [-8, -7.6], [-3.2, -12.5], [-1, -18], [1.5, -25], [9, -30], [17, -33], [32, -30]]
+// with a pause on a rise to look at the fire. It keeps clear of the
+// boulders, the sled, the igloo, the tripod and the lake's gear.
+const FOX_PATH = AURORA_FOX_PATH
 const FOX_PAUSE = { at: 0.42, seconds: 4 }
 
+// A winter fox, nose toward +z: a lathed body and head, a long muzzle,
+// pointed ears, slim legs with dark paws and a big brush of a tail.
 function foxParts() {
-    const body = new THREE.CapsuleGeometry(0.13, 0.42, 4, 10).rotateX(Math.PI / 2)
-    const head = new THREE.SphereGeometry(0.11, 12, 9).scale(1, 0.9, 1.1)
-    const snout = new THREE.ConeGeometry(0.06, 0.16, 8).rotateX(-Math.PI / 2)
-    const ear = new THREE.ConeGeometry(0.04, 0.09, 6)
-    const tail = new THREE.CapsuleGeometry(0.075, 0.32, 4, 8).rotateX(Math.PI / 2)
-    const leg = new THREE.CylinderGeometry(0.025, 0.02, 0.26, 5).translate(0, -0.13, 0)
-    return { body, head, snout, ear, tail, leg }
+    const lathe = (profile, segments = 12) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments)
+    const body = lathe([[0, -0.3], [0.07, -0.27], [0.12, -0.16], [0.135, 0], [0.13, 0.14], [0.11, 0.24], [0.06, 0.3], [0, 0.31]], 14).rotateX(Math.PI / 2).scale(1, 1.05, 1)
+    const head = new THREE.SphereGeometry(0.1, 14, 10).scale(1.05, 0.9, 1)
+    const snout = lathe([[0, 0], [0.055, 0.0], [0.045, 0.07], [0.025, 0.14], [0, 0.155]], 10).rotateX(Math.PI / 2)
+    const ear = new THREE.ConeGeometry(0.038, 0.1, 4).scale(1, 1, 0.45)
+    const tail = lathe([[0, 0], [0.04, 0.02], [0.085, 0.12], [0.095, 0.26], [0.07, 0.38], [0.03, 0.45], [0, 0.47]], 12).rotateX(-Math.PI / 2)
+    const leg = new THREE.CylinderGeometry(0.022, 0.016, 0.26, 6).translate(0, -0.13, 0)
+    const paw = new THREE.SphereGeometry(0.024, 8, 6).scale(1, 0.6, 1.4).translate(0, -0.26, 0.01)
+    return { body, head, snout, ear, tail, leg, paw }
 }
 
 function Fox({ state }) {
@@ -158,17 +164,19 @@ function Fox({ state }) {
         <mesh geometry={parts.body} material={fur} position={[0, 0.3, 0]} />
         <group ref={head} position={[0, 0.36, 0.34]}>
             <mesh geometry={parts.head} material={fur} />
-            <mesh geometry={parts.snout} material={fur} position={[0, -0.03, 0.12]} rotation={[0, Math.PI, 0]} />
-            <mesh geometry={parts.ear} material={fur} position={[-0.05, 0.1, -0.01]} />
-            <mesh geometry={parts.ear} material={fur} position={[0.05, 0.1, -0.01]} />
-            <mesh material={dark} position={[0, -0.03, 0.2]}><sphereGeometry args={[0.018, 6, 5]} /></mesh>
+            <mesh geometry={parts.snout} material={fur} position={[0, -0.03, 0.06]} />
+            {[-1, 1].map(side => <mesh key={side} geometry={parts.ear} material={fur} position={[side * 0.05, 0.1, -0.02]} rotation={[-0.15, 0, -side * 0.25]} />)}
+            <mesh material={dark} position={[0, -0.025, 0.215]}><sphereGeometry args={[0.016, 6, 5]} /></mesh>
+            {[-1, 1].map(side => <mesh key={`eye${side}`} material={dark} position={[side * 0.045, 0.02, 0.085]}><sphereGeometry args={[0.011, 6, 5]} /></mesh>)}
         </group>
-        <group ref={tail} position={[0, 0.32, -0.3]}>
-            <mesh geometry={parts.tail} material={fur} position={[0, -0.04, -0.2]} rotation={[0.35, 0, 0]} />
-            <mesh material={dark} position={[0, -0.13, -0.42]} scale={[0.06, 0.06, 0.08]}><sphereGeometry args={[1, 8, 6]} /></mesh>
+        <group ref={tail} position={[0, 0.34, -0.3]}>
+            <mesh geometry={parts.tail} material={fur} rotation={[0.55, 0, 0]} />
         </group>
-        {[[-0.07, 0.2], [0.07, 0.2], [-0.07, -0.2], [0.07, -0.2]].map(([x, z], index) => <mesh key={index} ref={element => { legs.current[index] = element }}
-            geometry={parts.leg} material={fur} position={[x, 0.27, z]} />)}
+        {[[-0.065, 0.19], [0.065, 0.19], [-0.065, -0.19], [0.065, -0.19]].map(([x, z], index) => <group key={index} ref={element => { legs.current[index] = element }}
+            position={[x, 0.27, z]}>
+            <mesh geometry={parts.leg} material={fur} />
+            <mesh geometry={parts.paw} material={dark} />
+        </group>)}
     </group>
 }
 
@@ -264,7 +272,8 @@ function FestiveBulbs() {
         const segments = []
         const colour = new THREE.Color()
         let count = 0
-        const hang = [[-12.3, 2.0, -18.9], [-10.4, 2.3, -17.4], [-8.2, 1.9, -15.6], [-6.6, 1.5, -13.0]]
+        // The tent's ridge pole, a pole between, and a stick on the igloo's top.
+        const hang = [[-12.39, 2.3, -19.76], [-11.4, 2.25, -17.2], [-9.72, 2.55, -15.15]]
         for (let span = 0; span < hang.length - 1; span += 1) {
             const [a, b] = [hang[span], hang[span + 1]]
             let previous = null
@@ -294,9 +303,11 @@ function FestiveBulbs() {
     return <group>
         <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
         <lineSegments geometry={wire}><lineBasicMaterial color="#1a1612" /></lineSegments>
-        {/* Two short poles the string is tied to between the tent and the igloo. */}
-        {[[-10.4, -17.4], [-8.2, -15.6]].map(([x, z]) => <mesh key={x} position={[x, 1.15, z]}><cylinderGeometry args={[0.04, 0.05, 2.3, 6]} />
-            <meshStandardMaterial color="#3a2c20" roughness={0.9} /></mesh>)}
+        {/* A pole between the tent and the igloo, and a stick pushed into the igloo's top. */}
+        <mesh position={[-11.4, 1.15, -17.2]}><cylinderGeometry args={[0.035, 0.045, 2.3, 8]} />
+            <meshStandardMaterial color="#3a2c20" roughness={0.9} /></mesh>
+        <mesh position={[-9.72, 2.33, -15.15]}><cylinderGeometry args={[0.02, 0.025, 0.5, 6]} />
+            <meshStandardMaterial color="#3a2c20" roughness={0.9} /></mesh>
     </group>
 }
 
