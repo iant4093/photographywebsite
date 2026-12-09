@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { RETURN_PRINT_ASPECT, ALBUM_ARCH_DEPTH, ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT, albumBayAt, albumPrintWidth } from '../../utils/museumAlbumWing'
+import { ALBUM_FRAME_BORDER, RETURN_PRINT_ASPECT, ALBUM_ARCH_DEPTH, ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT, albumBayAt, albumPrintWidth } from '../../utils/museumAlbumWing'
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../utils/mediaUrls'
 
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
@@ -124,6 +124,12 @@ function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, req
     // Shared per print size (cached in museumAlbumFrame); never disposed here.
     const geometry = useMemo(() => albumFrameGeometry(width, height), [width, height])
     const plaque = portal ? 'Return to gallery' : albumPhotoPlaque(image)
+    // The settings plate is sized to its print: a narrow portrait frame gets a
+    // narrower plate (same proportions, so the lettering is not squashed), and
+    // it hangs a steady 10 cm under the frame so it never crowds the wainscot.
+    const plateWidth = portal ? 1.75 : Math.min(1.64, (width + ALBUM_FRAME_BORDER) * 0.72)
+    const plateHeight = portal ? 0.36 : plateWidth * (0.29 / 1.64)
+    const plateY = portal ? -height / 2 - 0.45 : -height / 2 - ALBUM_FRAME_BORDER / 2 - 0.1 - plateHeight / 2
     return <group position={position} rotation={[0, rotationY, 0]}>
         <mesh geometry={geometry}><meshStandardMaterial vertexColors roughness={0.5} metalness={0.35} /></mesh>
         {inspectionWidth && base?.texture
@@ -131,7 +137,7 @@ function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, req
                 loadImage={loadImage} uploadTexture={uploadTexture} requestFrames={requestFrames} width={width} height={height} ripple={ripple} />
             : <PrintSurface texture={base?.texture || placeholder} width={width} height={height} ripple={ripple} />}
         {plaque && <Label title={plaque}
-            position={[0, -height / 2 - 0.45, 0.042]} size={portal ? [1.75, 0.36] : [1.64, 0.29]} photoPlaque={!portal} />}
+            position={[0, plateY, 0.042]} size={[plateWidth, plateHeight]} photoPlaque={!portal} />}
     </group>
 }
 
