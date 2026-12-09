@@ -5,6 +5,7 @@ import AdminToasts from '../components/AdminToasts'
 import { useAuth } from '../context/auth'
 import { useAdminReport } from '../hooks/useAdminReport'
 import { useAdminToasts } from '../hooks/useAdminToasts'
+import { useDismissedAttention } from '../hooks/useDismissedAttention'
 import useDriveBackupStatus from '../hooks/useDriveBackupStatus'
 import { fetchAnalyticsReport, fetchAuditLog, fetchCostReport, fetchSiteHealth } from '../utils/adminApi'
 import { fetchAlbumsFiltered, fetchAlbumsFilteredPage } from '../utils/api'
@@ -80,15 +81,21 @@ function albumLink(album) {
 
 const addedAt = (album) => album.uploadedAt || album.createdAt || ''
 
-function SiteTile({ report }) {
+// `acknowledged`: every current site problem has been dismissed on this page.
+function SiteTile({ report, acknowledged }) {
     const data = report.data
     if (!data) return <StatCard label="Site" value={report.loading ? '…' : '—'} detail={report.error ? 'Couldn’t check' : ' '} to="/admin/site-health" />
     const alarms = data.summary?.activeAlarms || 0
     const good = data.overall === 'healthy' && !alarms
+    const checks = `${data.summary?.checksPassing ?? 0}/${data.summary?.checksTotal ?? 0} checks`
+    const alarmText = alarms ? `${alarms} alarm${alarms === 1 ? '' : 's'}` : 'no alarms'
+    if (!good && acknowledged) {
+        return <StatCard label="Site" to="/admin/site-health" value="Acknowledged" detail={`${checks} · ${alarmText} dismissed`} />
+    }
     return (
         <StatCard label="Site" to="/admin/site-health" tone={good ? 'ok' : data.overall === 'incident' || alarms ? 'bad' : 'warn'}
             value={good ? 'All good' : data.overall === 'incident' ? 'Needs a look' : 'Unclear'}
-            detail={`${data.summary?.checksPassing ?? 0}/${data.summary?.checksTotal ?? 0} checks · ${alarms ? `${alarms} alarm${alarms === 1 ? '' : 's'}` : 'no alarms'}`} />
+            detail={`${checks} · ${alarmText}`} />
     )
 }
 
@@ -127,25 +134,25 @@ function attentionItems({ health, deleted, unlisted }, backups, now) {
     const items = []
     for (const alarm of health.data?.alarms || []) {
         if (String(alarm.state).toUpperCase() === 'ALARM') {
-            items.push({ key: `alarm-${alarm.name}`, tone: 'bad', title: alarm.name, detail: 'Alarm', to: '/admin/site-health' })
+            items.push({ key: `alarm-${alarm.name}@${alarm.updatedAt || ''}`, site: true, tone: 'bad', title: alarm.name, detail: 'Alarm', to: '/admin/site-health' })
         }
     }
     for (const check of health.data?.checks || []) {
         if (!['healthy', 'ok', 'passing'].includes(String(check.status).toLowerCase())) {
-            items.push({ key: `check-${check.id}`, tone: check.status === 'unknown' ? 'warn' : 'bad', title: check.label, detail: titleCase(check.status), to: '/admin/site-health' })
+            items.push({ key: `check-${check.id}@${check.status}`, site: true, tone: check.status === 'unknown' ? 'warn' : 'bad', title: check.label, detail: titleCase(check.status), to: '/admin/site-health' })
         }
     }
     for (const album of backups) {
-        items.push({ key: `backup-${album.albumId}`, tone: 'bad', title: 'Drive backup failed', detail: album.title, to: albumLink(album), retry: album })
+        items.push({ key: `backup-${album.albumId}@failed`, tone: 'bad', title: 'Drive backup failed', detail: album.title, to: albumLink(album), retry: album })
     }
     for (const album of unlisted.data || []) {
         if (album.publishAt && Date.parse(album.publishAt) > now) {
-            items.push({ key: `publish-${album.albumId}`, tone: 'warn', title: `Publishes ${shortDate(album.publishAt)}`, detail: `${album.title} · link only until then`, to: albumLink({ ...album, visibility: 'unlisted' }), at: Date.parse(album.publishAt) })
+            items.push({ key: `publish-${album.albumId}@${album.publishAt}`, tone: 'warn', title: `Publishes ${shortDate(album.publishAt)}`, detail: `${album.title} · link only until then`, to: albumLink({ ...album, visibility: 'unlisted' }), at: Date.parse(album.publishAt) })
         }
     }
     for (const album of deleted.data || []) {
         const days = daysUntilPurge(album, now)
-        if (days <= 3) items.push({ key: `purge-${album.albumId}`, tone: 'warn', title: `Deletes for good ${days <= 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`}`, detail: album.title, to: '/admin/recently-deleted' })
+        if (days <= 3) items.push({ key: `purge-${album.albumId}@${album.trashedAt}`, tone: 'warn', title: `Deletes for good ${days <= 0 ? 'today' : `in ${days} day${days === 1 ? '' : 's'}`}`, detail: album.title, to: '/admin/recently-deleted' })
     }
     return items
 }
@@ -183,9 +190,14 @@ function AdminDashboard() {
         }
     }
 
-    const attention = attentionItems(reports, failedBackups, now)
+    const allAttention = attentionItems(reports, failedBackups, now)
+    const { isDismissed, dismiss: dismissItem, restore } = useDismissedAttention()
+    const attention = allAttention.filter((item) => !isDismissed(item.key))
+    const dismissedItems = allAttention.filter((item) => isDismissed(item.key))
+    const siteItems = allAttention.filter((item) => item.site)
+    const siteAcknowledged = siteItems.length > 0 && siteItems.every((item) => isDismissed(item.key))
     const attentionLoading = reports.health.loading && !reports.health.data
-    const events = (reports.audit.data?.events || []).slice(0, 6)
+    const events = (reports.audit.data?.events || []).slice(0, 5)
     const recent = useMemo(() => [...loaded]
         .filter((album) => addedAt(album))
         .sort((a, b) => String(addedAt(b)).localeCompare(String(addedAt(a))))
@@ -201,14 +213,22 @@ function AdminDashboard() {
             </>
         )}>
             <section className="admin-stats" aria-label="At a glance">
-                <SiteTile report={reports.health} />
+                <SiteTile report={reports.health} acknowledged={siteAcknowledged} />
                 <SpendTile report={reports.costs} />
                 <VisitsTile report={reports.visits} />
                 <DeletedTile report={reports.deleted} now={now} />
             </section>
 
-            <div className="admin-grid-2">
-                <Panel title="Needs attention" flush action={attention.length ? <span className="admin-stat-detail">{attention.length}</span> : null}>
+            <Panel title="Needs attention" flush action={(
+                <span className="admin-panel-actions">
+                    {attention.length > 0 && <span className="admin-stat-detail">{attention.length}</span>}
+                    {dismissedItems.length > 0 && (
+                        <button type="button" className="admin-button is-small is-quiet" onClick={() => restore(dismissedItems.map((item) => item.key))}>
+                            Show {dismissedItems.length} dismissed
+                        </button>
+                    )}
+                </span>
+            )}>
                     {attentionLoading ? <PanelLoading block={false} /> : attention.length ? (
                         <ul className="admin-list">
                             {attention.map((item) => (
@@ -222,12 +242,17 @@ function AdminDashboard() {
                                         </button>
                                     )}
                                     <Link to={item.to} className="admin-link">Open</Link>
+                                    <button type="button" className="admin-button is-small is-quiet admin-dismiss" aria-label={`Dismiss ${item.title}`} title="Dismiss"
+                                        onClick={() => dismissItem(item.key)}>
+                                        <span aria-hidden="true">×</span>
+                                    </button>
                                 </li>
                             ))}
                         </ul>
                     ) : <EmptyState>Nothing needs you right now.</EmptyState>}
-                </Panel>
+            </Panel>
 
+            <div className="admin-grid-2">
                 <Panel title="Recent activity" flush action={<Link to="/admin/audit-log" className="admin-link">Audit log →</Link>}>
                     {reports.audit.loading && !reports.audit.data ? <PanelLoading block={false} /> : events.length ? (
                         <ul className="admin-list">
@@ -243,9 +268,8 @@ function AdminDashboard() {
                         </ul>
                     ) : <EmptyState>{reports.audit.error ? 'Couldn’t load activity.' : 'No activity this week.'}</EmptyState>}
                 </Panel>
-            </div>
 
-            <Panel title="Recently added" flush action={<Link to="/admin/manage" className="admin-link">All albums →</Link>}>
+                <Panel title="Recently added" flush action={<Link to="/admin/manage" className="admin-link">All albums →</Link>}>
                 {recentLoading && !recent.length ? <PanelLoading block={false} /> : recent.length ? (
                     <ul className="admin-list">
                         {recent.map((album) => (
@@ -259,7 +283,8 @@ function AdminDashboard() {
                         ))}
                     </ul>
                 ) : <EmptyState action={<Link to="/admin/upload" className="admin-button is-small">New album</Link>}>No albums yet.</EmptyState>}
-            </Panel>
+                </Panel>
+            </div>
             <AdminToasts toasts={toasts} dismiss={dismiss} />
         </AdminPage>
     )
