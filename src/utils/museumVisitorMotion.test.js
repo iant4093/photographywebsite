@@ -52,6 +52,53 @@ describe('museum visitor movement and rendering', () => {
         expect(isMuseumVisitorPositionWalkable(wing, back.x, back.z)).toBe(true)
     })
 
+    it('slides round a turned planter at walking speed without shuddering back and forth', () => {
+        const layout = buildMuseumLayout([6, 6, 26, 70].map((count, index) => ({ id: `room-${index}`, name: `Room ${index}`,
+            albums: Array.from({ length: count }, (_, album) => ({ albumId: `${index}-${album}` })) })))
+        const plant = layout.obstacles.find(obstacle => obstacle.id === 'hall-plant-0')
+        expect(Math.abs(plant.rotationY)).toBeGreaterThan(0.1)
+        const [forwardX, forwardZ] = [Math.sin(-0.4), Math.cos(-0.4)]
+        const reach = plant.size[0] / 2 + 1.6
+        let position = { x: plant.position[0] - forwardX * reach, z: plant.position[2] - forwardZ * reach }
+        const path = [position]
+        const step = { x: forwardX * 4 / 60, z: forwardZ * 4 / 60 }
+        for (let frame = 0; frame < 120; frame += 1) {
+            const next = moveMuseumVisitor(layout, position, step)
+            expect(Math.hypot(next.x - position.x, next.z - position.z)).toBeLessThanOrEqual(4 / 60 + 1e-9)
+            path.push(position = next)
+        }
+        // Past the planter, not held against it.
+        expect(Math.hypot(position.x - path[0].x, position.z - path[0].z)).toBeGreaterThan(reach + 1)
+        let reversals = 0
+        for (let index = 2; index < path.length; index += 1) {
+            const a = [path[index - 1].x - path[index - 2].x, path[index - 1].z - path[index - 2].z]
+            const b = [path[index].x - path[index - 1].x, path[index].z - path[index - 1].z]
+            if (Math.hypot(...a) > 1e-4 && Math.hypot(...b) > 1e-4 && a[0] * b[0] + a[1] * b[1] < 0) reversals += 1
+        }
+        expect(reversals).toBe(0)
+    })
+
+    it('funnels a wheelchair through an arch it meets off-centre, but never along a flat wall or a closed curtain', () => {
+        const long = buildMuseumAlbumWing({ albumId: 'long' }, Array.from({ length: 14 }, (_, index) => ({ id: `p${index}`, width: 1500, height: 1000 })))
+        const arch = long.bays[1].back
+        for (const offset of [0.8, 1.3, 1.9]) {
+            let chair = { x: offset, z: arch + 3 }
+            for (let frame = 0; frame < 120; frame += 1) chair = rollMuseumWheelchair(long, chair, { x: 0, z: -10 / 60 })
+            expect(chair.z, `offset ${offset}`).toBeLessThan(arch - 3)
+            expect(isMuseumWheelchairPositionWalkable(long, chair.x, chair.z)).toBe(true)
+        }
+        // Pushing into the side wall stays put.
+        let walker = { x: long.bays[1].width / 2 - 0.6, z: arch + 4 }
+        for (let frame = 0; frame < 60; frame += 1) walker = moveMuseumVisitor(long, walker, { x: 3.25 / 60, z: 0 })
+        expect(walker.z).toBeCloseTo(arch + 4)
+        // A closed category curtain does not push a visitor sideways.
+        const room = hall.rooms[0]
+        let held = { x: room.innerX - room.side * 0.6, z: room.centerZ + 0.4 }
+        for (let frame = 0; frame < 60; frame += 1) held = moveMuseumVisitor(hall, held, { x: room.side * 3.25 / 60, z: 0 }, undefined, new Set())
+        expect(held.z).toBeCloseTo(room.centerZ + 0.4)
+        expect((held.x - room.innerX) * room.side).toBeLessThan(0.2)
+    })
+
     it('stops sustained movement at a visitor in either space and lets players go around', () => {
         const visitor = { x: 0, z: 10 }
         const stopped = moveMuseumVisitor(hall, initial, { x: 0, z: -8 }, undefined, null, [visitor])
@@ -94,8 +141,14 @@ describe('museum visitor movement and rendering', () => {
         }
     })
 
-    it('clears stale or out-of-bounds poses and starts a portal destination at its own coordinates', () => {
-        const display = { ...initial, visible: true }
+    it('holds a shown visitor through an out-of-bounds pose, hides a newcomer and starts a portal destination at its own coordinates', () => {
+        // Someone already shown is never blinked out by a pose that cuts a
+        // corner or lands inside a prop: they hold, or slide along it.
+        const shown = { ...initial, space: hallSpace, visible: true }
+        advanceMuseumVisitorDisplay(shown, { ...initial, x: 1000 }, hall, hallSpace, 0.02)
+        expect(shown).toMatchObject({ space: hallSpace, visible: true, x: initial.x, z: initial.z })
+
+        const display = { space: null, visible: false }
         advanceMuseumVisitorDisplay(display, { ...initial, x: 1000 }, hall, hallSpace, 0.02)
         expect(display.space).toBeNull()
         expect(display.visible).toBe(false)

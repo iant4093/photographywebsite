@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
 import { museumRoomCofferPanels } from '../../utils/museumSkylights'
-import { advanceMuseumAmbient, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
+import { advanceMuseumAmbient, trackMuseumVisitor, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
+import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { MuseumRoomMoldings } from './MuseumMoldings'
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1)
@@ -44,6 +45,53 @@ export function ArchitectureBatch({ items, color = '#ffffff', luminous = false, 
 const WASH_SIZE = [5.2, 4.6]
 const WASH_BOTTOM_Y = 0.3
 const PICTURE_LIGHT_WASH = Object.freeze({ lampY: 3.92, size: WASH_SIZE, bottomY: WASH_BOTTOM_Y })
+// Picture lights carry more of the room at night and stutter with the rare
+// flicker (lampGain). Walking up to a picture, its light warms and brightens
+// a little, and settles again as the visitor moves on.
+const WASH_UNIFORMS = {
+    museumVisitor: MUSEUM_AMBIENT_UNIFORMS.museumVisitor,
+    lampGain: MUSEUM_SKY_UNIFORMS.lampGain,
+    lampWarmth: MUSEUM_SKY_UNIFORMS.lampWarmth,
+}
+
+// Built directly: a JSX `uniforms` prop would copy the shared uniforms.
+const WASH_MATERIAL = new THREE.ShaderMaterial({
+    uniforms: WASH_UNIFORMS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `
+    uniform vec4 museumVisitor;
+    varying vec2 vUv;
+    varying float vNear;
+    void main() {
+        vUv = uv;
+        vec3 center = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vNear = 1.0 - smoothstep(1.4, 4.2, distance(center.xz, museumVisitor.xz));
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    }
+`,
+    fragmentShader: `
+    uniform float lampGain;
+    uniform float lampWarmth;
+    varying vec2 vUv;
+    varying float vNear;
+    void main() {
+        float x = (vUv.x - 0.5) * ${WASH_SIZE[0].toFixed(2)};
+        float y = ${WASH_BOTTOM_Y.toFixed(2)} + vUv.y * ${WASH_SIZE[1].toFixed(2)};
+        float drop = ${PICTURE_LIGHT_WASH.lampY.toFixed(2)} - y;
+        float below = max(drop, 0.0);
+        float spread = 1.1 + below * 0.6;
+        float cone = exp(-1.6 * (x / spread) * (x / spread));
+        float falloff = drop >= 0.0
+            ? 1.0 / (1.0 + below * below * 0.3)
+            : exp(drop * 7.0) * 0.45;
+        // Soft limits: the dado rail below and the quad edges.
+        float limits = smoothstep(0.55, 1.2, y) * smoothstep(0.0, 0.12, 1.0 - vUv.y)
+            * smoothstep(0.0, 0.1, vUv.x) * smoothstep(0.0, 0.1, 1.0 - vUv.x);
+        vec3 color = mix(vec3(0.98, 0.74, 0.47), vec3(1.0, 0.66, 0.36), clamp(lampWarmth * 0.5 + vNear * 0.6, 0.0, 1.0));
+        float gain = lampGain * (1.0 + 0.35 * vNear);
+        gl_FragColor = vec4(color, cone * falloff * limits * 0.5 * gain);
+    }
+`,
+})
 
 function PictureLightWash({ paintings }) {
     const mesh = useRef(null)
@@ -64,36 +112,7 @@ function PictureLightWash({ paintings }) {
         mesh.current.computeBoundingSphere()
     }, [paintings])
     return (
-        <instancedMesh ref={mesh} args={[UNIT_PLANE, undefined, paintings.length]} renderOrder={1}>
-            <shaderMaterial
-                transparent depthWrite={false} blending={THREE.AdditiveBlending}
-                vertexShader={`
-                    varying vec2 vUv;
-                    void main() {
-                        vUv = uv;
-                        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
-                    }
-                `}
-                fragmentShader={`
-                    varying vec2 vUv;
-                    void main() {
-                        float x = (vUv.x - 0.5) * ${WASH_SIZE[0].toFixed(2)};
-                        float y = ${WASH_BOTTOM_Y.toFixed(2)} + vUv.y * ${WASH_SIZE[1].toFixed(2)};
-                        float drop = ${PICTURE_LIGHT_WASH.lampY.toFixed(2)} - y;
-                        float below = max(drop, 0.0);
-                        float spread = 1.1 + below * 0.6;
-                        float cone = exp(-1.6 * (x / spread) * (x / spread));
-                        float falloff = drop >= 0.0
-                            ? 1.0 / (1.0 + below * below * 0.3)
-                            : exp(drop * 7.0) * 0.45;
-                        // Soft limits: the dado rail below and the quad edges.
-                        float limits = smoothstep(0.55, 1.2, y) * smoothstep(0.0, 0.12, 1.0 - vUv.y)
-                            * smoothstep(0.0, 0.1, vUv.x) * smoothstep(0.0, 0.1, 1.0 - vUv.x);
-                        gl_FragColor = vec4(0.98, 0.72, 0.44, cone * falloff * limits * 0.5);
-                    }
-                `}
-            />
-        </instancedMesh>
+        <instancedMesh ref={mesh} args={[UNIT_PLANE, undefined, paintings.length]} material={WASH_MATERIAL} renderOrder={1} />
     )
 }
 
@@ -151,6 +170,40 @@ export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs, 
     )
 }
 
+// The hall's slow dust. Built directly so it shares the ambient clock.
+const DUST_MATERIAL = new THREE.ShaderMaterial({
+    uniforms: MUSEUM_AMBIENT_UNIFORMS, transparent: true, depthWrite: false,
+    vertexShader: `
+    uniform float museumAmbientTime;
+    uniform vec4 museumVisitor;
+    varying float visibility;
+    void main() {
+        float time = museumAmbientTime;
+        vec3 p = position;
+        p.x += sin(time * 0.16 + position.z * 25.0) * 0.004;
+        p.y = mod(p.y + 0.5 + time * 0.003, 1.0) - 0.5;
+        // Someone hurrying past sets the nearby dust wheeling.
+        vec4 world = modelMatrix * vec4(p, 1.0);
+        vec2 away = world.xz - museumVisitor.xz;
+        float near = 1.0 - smoothstep(0.4, 1.8, length(away));
+        float turn = near * museumVisitor.w * 1.4 * (0.8 + 0.4 * sin(time * 2.0 + position.x * 40.0));
+        world.xz = museumVisitor.xz + mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * away;
+        world.y += turn * 0.12;
+        vec4 view = viewMatrix * world;
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = clamp(15.0 / max(1.0, -view.z), 1.0, 2.4);
+        visibility = smoothstep(1.0, 3.0, -view.z) * (1.0 - smoothstep(8.0, 18.0, -view.z));
+    }
+`,
+    fragmentShader: `
+    varying float visibility;
+    void main() {
+        float radius = length(gl_PointCoord - 0.5) * 2.0;
+        gl_FragColor = vec4(1.0, 0.85, 0.63, (1.0 - smoothstep(0.0, 1.0, radius)) * visibility * 0.2);
+    }
+`,
+})
+
 export function MuseumAtmosphere({ layout, roomId, motionSuppressed }) {
     const room = layout.rooms.find(item => item.id === roomId)
     const volume = useMemo(() => {
@@ -180,34 +233,12 @@ export function MuseumAtmosphere({ layout, roomId, motionSuppressed }) {
     // The only writer of the shared ambient clock. It keeps running while an
     // album wing is open (this component stays mounted, hidden), so plants and
     // skylight beams there share the same time and reduced-motion state.
-    useFrame((_, delta) => advanceMuseumAmbient(delta, motionSuppressed))
+    useFrame((state, delta) => {
+        advanceMuseumAmbient(delta, motionSuppressed)
+        trackMuseumVisitor(state.camera.position, delta)
+    })
     if (motionSuppressed) return null
     return (
-        <points position={volume.center} scale={volume.size} geometry={geometry} frustumCulled={false}>
-            <shaderMaterial
-                uniforms={MUSEUM_AMBIENT_UNIFORMS} transparent depthWrite={false}
-                vertexShader={`
-                    uniform float museumAmbientTime;
-                    varying float visibility;
-                    void main() {
-                        float time = museumAmbientTime;
-                        vec3 p = position;
-                        p.x += sin(time * 0.16 + position.z * 25.0) * 0.004;
-                        p.y = mod(p.y + 0.5 + time * 0.003, 1.0) - 0.5;
-                        vec4 view = modelViewMatrix * vec4(p, 1.0);
-                        gl_Position = projectionMatrix * view;
-                        gl_PointSize = clamp(15.0 / max(1.0, -view.z), 1.0, 2.4);
-                        visibility = smoothstep(1.0, 3.0, -view.z) * (1.0 - smoothstep(8.0, 18.0, -view.z));
-                    }
-                `}
-                fragmentShader={`
-                    varying float visibility;
-                    void main() {
-                        float radius = length(gl_PointCoord - 0.5) * 2.0;
-                        gl_FragColor = vec4(1.0, 0.85, 0.63, (1.0 - smoothstep(0.0, 1.0, radius)) * visibility * 0.2);
-                    }
-                `}
-            />
-        </points>
+        <points position={volume.center} scale={volume.size} geometry={geometry} material={DUST_MATERIAL} frustumCulled={false} />
     )
 }

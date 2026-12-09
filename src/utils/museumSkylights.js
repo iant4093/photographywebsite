@@ -152,9 +152,15 @@ const smooth = value => {
     return t * t * (3 - 2 * t)
 }
 
-// Call only while constructing existing surface vertex colors. The skylights
-// add no live lights, shadow maps, texture lookups or per-frame calculations.
-export function sampleMuseumSkylightIrradiance({ skylights = [], x = 0, y = 0, z = 0 } = {}) {
+// The pool's colour at full daylight. Surfaces bake the pool's strength into
+// a `skylightPool` vertex attribute; the shared uniform scales and tints it
+// with the time of day (see museumGallerySky), so the patch under a skylight
+// fades to faint moonlight at night without rebuilding any geometry.
+export const MUSEUM_SKYLIGHT_POOL = Object.freeze([0.095, 0.18, 0.29])
+
+// Call only while constructing surface geometry. The skylights add no live
+// lights, shadow maps, texture lookups or per-frame calculations.
+export function sampleMuseumSkylightPool({ skylights = [], x = 0, y = 0, z = 0 } = {}) {
     let illumination = 0
     for (const skylight of skylights) {
         const drop = skylight.position[1] - y
@@ -166,6 +172,11 @@ export function sampleMuseumSkylightIrradiance({ skylights = [], x = 0, y = 0, z
         const along = smooth((skylight.size[1] / 2 + feather - Math.abs(projectedZ)) / feather)
         illumination += across * along * (0.78 + 0.22 * smooth(drop / 3))
     }
-    const strength = Math.min(1, illumination)
-    return [strength * 0.095, strength * 0.18, strength * 0.29]
+    return Math.min(1, illumination)
+}
+
+// The pool as a colour at full daylight.
+export function sampleMuseumSkylightIrradiance(point = {}) {
+    const strength = sampleMuseumSkylightPool(point)
+    return MUSEUM_SKYLIGHT_POOL.map(channel => strength * channel)
 }

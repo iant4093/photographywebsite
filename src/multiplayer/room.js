@@ -84,7 +84,9 @@ export function createMuseumRoom({
         let world = worlds.get(key)
         if (!world && create) {
             const [space, layout] = key.split('\n')
-            world = { space, layout, chairs: new Map(), touchedAt: now() }
+            // props: id -> state for props left changed (kept in memory only:
+            // after the hosted room hibernates they are back as built).
+            world = { space, layout, chairs: new Map(), props: new Map(), touchedAt: now() }
             worlds.set(key, world)
             evictWorlds()
         }
@@ -115,6 +117,7 @@ export function createMuseumRoom({
             invite: state.invite,
             avatar: state.avatar,
             version: state.version,
+            ...(state.props ? { props: true } : {}),
             world: world ? [world.space, world.layout] : null,
             pose: state.pose,
             riding: state.riding,
@@ -144,6 +147,12 @@ export function createMuseumRoom({
 
     function broadcast(key, message, except = null) {
         for (const [peer] of welcomedPeers(key, except)) send(peer, message)
+    }
+
+    // Prop news goes only to clients that said they draw it: an older
+    // client would take an unknown message for a broken link.
+    function broadcastProp(key, message, except) {
+        for (const [peer, other] of welcomedPeers(key, except)) if (other.props) send(peer, message)
     }
 
     function parkChair(state, key, entry, position) {
@@ -193,6 +202,9 @@ export function createMuseumRoom({
                 : { type: 'pose', id: other.id, avatar: other.avatar ?? undefined, t: other.t, pose: other.pose })
         }
         const world = worlds.get(state.world)
+        if (state.props) {
+            for (const [prop, value] of world?.props ?? []) send(peer, { type: 'prop', prop, state: value, restore: true })
+        }
         for (const entry of world?.chairs.values() ?? []) {
             if (entry.rider) {
                 send(peer, { type: 'chair-grant', chair: entry.chair, rider: entry.rider, space: world.space, layout: world.layout, seq: entry.seq })
@@ -321,13 +333,14 @@ export function createMuseumRoom({
         state.invite ??= randomString(12, random)
         state.version = message.version
         state.avatar = message.avatar ?? state.avatar ?? null
+        state.props = message.props === true
         state.welcomed = true
         // A reconnecting visitor may have walked on while away.
         settle(state, time)
         ids.set(state.id, peer)
         const resumed = Boolean(previous && previous.token === resume.token)
         send(peer, { type: 'welcome', version: PROTOCOL_VERSION, id: state.id, token: state.token, now: time,
-            maxVisitors, here: visitorCount(), ...(rooms > 1 ? { rooms } : {}), invite: state.invite, resumed,
+            maxVisitors, here: visitorCount(), ...(rooms > 1 ? { rooms } : {}), invite: state.invite, resumed, props: true,
             ...(state.world ? { chairs: chairTable(state.world) } : {}),
             ...(message.follow ? { follow: whereIs(message.follow, state, peer, time) } : {}) })
         if (state.world) sendSnapshot(peer, state)
@@ -423,6 +436,19 @@ export function createMuseumRoom({
                 relay(state.world, { type: 'emote', t: roomTime(message.t, time, TIMING.maxPoseAgeMs), emote })
                 return
             }
+            case 'prop': {
+                if (!state.world) return
+                if (message.state != null) {
+                    const props = getWorld(state.world).props
+                    // Newest last; made-up ids must not grow the table without end.
+                    props.delete(message.prop)
+                    props.set(message.prop, message.state)
+                    if (props.size > LIMITS.maxPropsPerSpace) props.delete(props.keys().next().value)
+                }
+                broadcastProp(state.world, { type: 'prop', id: state.id, prop: message.prop,
+                    ...(message.state != null ? { state: message.state } : {}) }, peer)
+                return
+            }
             case 'leave':
                 leaveWorld(peer, state)
                 state.pose = null
@@ -496,7 +522,7 @@ export function createMuseumRoom({
     function createState(time) {
         return { id: null, token: null, invite: null, avatar: null, version: null, welcomed: false, world: null, pose: null, t: time,
             anchor: null, freeUntil: time + MOVEMENT.settleMs, poseAt: -Infinity, followers: null,
-            passage: null, riding: null, lastPark: null, connectedAt: time, lastSeen: time, persistedAt: -Infinity,
+            passage: null, riding: null, lastPark: null, props: false, connectedAt: time, lastSeen: time, persistedAt: -Infinity,
             limiter: createRateLimiter(time), dropped: 0, droppedSince: time, errorAt: -Infinity }
     }
 
@@ -538,7 +564,7 @@ export function createMuseumRoom({
         if (message.type === 'hello') {
             // A retried hello whose welcome was lost: answer it again.
             send(peer, { type: 'welcome', version: PROTOCOL_VERSION, id: state.id, token: state.token, now: time,
-                maxVisitors, resumed: true, invite: state.invite, ...(state.world ? { chairs: chairTable(state.world) } : {}) })
+                maxVisitors, resumed: true, invite: state.invite, props: true, ...(state.world ? { chairs: chairTable(state.world) } : {}) })
             return
         }
         handle(peer, state, message, time)
@@ -577,6 +603,7 @@ export function createMuseumRoom({
         const time = now()
         const state = createState(time)
         Object.assign(state, { id: saved.id, token: saved.token, avatar: saved.avatar ?? null, version: saved.version, welcomed: true,
+            props: saved.props === true,
             invite: typeof saved.invite === 'string' && INVITE.test(saved.invite) ? saved.invite : randomString(12, random) })
         if (Array.isArray(saved.world) && saved.world.length === 2) {
             const world = { space: saved.world[0], layout: saved.world[1] }

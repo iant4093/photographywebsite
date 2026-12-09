@@ -1,3 +1,5 @@
+import { MUSEUM_EXHIBIT_SIZES, museumExhibitParts, museumRoomExhibits } from './museumExhibits'
+
 // Reading accessories remain on existing supports. Floor-standing display
 // furniture below exposes the same complete bounds to rendering and collision.
 export function museumGalleryDisplays(layout) {
@@ -12,6 +14,12 @@ export function museumGalleryDisplays(layout) {
         // the solid panel 5.2m after it, with the full arch and aisle untouched.
         add(`hall-sculpture-${index}`, 'sculpture', [side * 4.08, 0, plant.position[2] - 10.5], -side * Math.PI / 2, [0.82, 2.23, 0.70], null, index)
     }
+    // A pair of camera vitrines on the lobby's side walls, between the
+    // reception desk (z 5.69-7.11) and the lobby plants, facing the aisle.
+    for (const [index, plant] of (layout.dressing?.lobbyPlants || []).entries()) {
+        const side = Math.sign(plant.position[0]) || -1
+        add(`lobby-camera-case-${index}`, 'camera-case', [side * 4.07, 0, plant.position[2] - 2.25], -side * Math.PI / 2, [...MUSEUM_EXHIBIT_SIZES['camera-case']], null, 5 + index * 2)
+    }
     for (const [roomIndex, room] of layout.rooms.entries()) {
         add(`${room.id}-console`, 'console', [room.outerX - room.side * 0.72, 0, room.centerZ], -room.side * Math.PI / 2, [1.88, 1.87, 0.64], room.id, roomIndex)
         const rowXs = [...new Set(room.paintings.map(painting => painting.position[0]))]
@@ -22,6 +30,7 @@ export function museumGalleryDisplays(layout) {
             const direction = (roomIndex + index) % 2 === 0 ? -1 : 1
             add(`${room.id}-reading-stand-${index}`, 'reading-stand', [gaps[gapIndex], 0, room.centerZ + direction * (room.width / 2 - 0.82)], direction < 0 ? 0 : Math.PI, [0.84, 1.43, 0.66], room.id, roomIndex + index)
         }
+        displays.push(...museumRoomExhibits(room))
     }
     return displays
 }
@@ -150,6 +159,8 @@ export function museumGalleryDisplayParts(display) {
         }
         tilted(0, 0.043, 0.022, [0.012, 0.004, 0.39], '#8c4a43', 'ceramic', 'box', 0, { ...cloth, detail: 'catalog-bookmark' })
         tilted(0, 0.037, 0.235, [0.71, 0.072, 0.026], '#b3965f', 'brass', 'chamfer')
+    } else {
+        museumExhibitParts(display, place)
     }
     return parts
 }

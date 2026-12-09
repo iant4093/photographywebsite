@@ -215,7 +215,8 @@ describe('distributed gallery displays', () => {
     it('furnishes the full corridor and long room while bounding the geometry to three material draws', () => {
         const layout = layoutFor([26, 10, 6, 9, 7, 4, 2, 4, 6])
         const displays = museumGalleryDisplays(layout)
-        expect(displays.filter(display => !display.roomId)).toHaveLength(10)
+        // Five hall consoles and five sculptures, plus the two lobby vitrines.
+        expect(displays.filter(display => !display.roomId)).toHaveLength(12)
         expect(displays.filter(display => display.roomId === 'room-0' && display.kind === 'reading-stand')).toHaveLength(4)
         const surfaces = new Set()
         let triangles = 0
@@ -244,7 +245,9 @@ describe('distributed gallery displays', () => {
             }
         }
         expect(surfaces.size).toBe(3)
-        expect(triangles).toBeLessThan(30_000)
+        // Each room's photography exhibits (vitrine, easel, field camera and
+        // sometimes a sculpture) add about 2.5k triangles to the same batches.
+        expect(triangles).toBeLessThan(55_000)
         const enormous = layoutFor([1000])
         expect(museumGalleryDisplays(enormous).filter(display => display.kind === 'reading-stand')).toHaveLength(4)
     })

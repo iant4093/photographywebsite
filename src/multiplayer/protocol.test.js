@@ -15,7 +15,7 @@ const token = 'abcdefghij0123456789'
 const chairPark = { chair: 'wheelchair-1', space: 'museum:abc', layout: 'k3j2', x: 1, z: 2, yaw: 0.5, wheelAngle: -3, turnAngle: 0.1 }
 
 const CLIENT_SAMPLES = {
-    hello: { type: 'hello', version: PROTOCOL_VERSION, avatar: 'mei', resume: { id, token }, follow: 'abcdefgh1234' },
+    hello: { type: 'hello', version: PROTOCOL_VERSION, avatar: 'mei', resume: { id, token }, follow: 'abcdefgh1234', props: true },
     pose: { type: 'pose', t: 1000, pose: { ...pose, emote: { id: 'griddy', startedAt: 900 } }, avatar: 'mei',
         history: [{ t: 800, x: 1, z: -2.2, yaw: 0, height: 0, speed: 3 }, { t: 900, x: 1.1, z: -2.1, yaw: 0, height: 0, speed: 3 }] },
     passage: { type: 'passage', t: 1000, paintingId: 'painting-1', startedAt: 990, pose },
@@ -26,10 +26,11 @@ const CLIENT_SAMPLES = {
     'chair-claim': { type: 'chair-claim', req: 1, chair: 'wheelchair-2', space: 'museum:abc', layout: 'k3j2' },
     'chair-park': { type: 'chair-park', req: 2, ...chairPark },
     alive: { type: 'alive' },
+    prop: { type: 'prop', prop: 'prop:zen-lantern-2', state: 0 },
 }
 
 const ROOM_SAMPLES = {
-    welcome: { type: 'welcome', version: PROTOCOL_VERSION, id, token, now: 5000, maxVisitors: 12, here: 3, rooms: 4, resumed: false, invite: 'abcdefgh1234',
+    welcome: { type: 'welcome', version: PROTOCOL_VERSION, id, token, now: 5000, maxVisitors: 12, here: 3, rooms: 4, resumed: false, invite: 'abcdefgh1234', props: true,
         follow: { id: 'vfriend0001', space: 'album:a:7', layout: 'k3j2', x: 1, z: 2, yaw: 0.5 },
         chairs: [{ chair: 'wheelchair-1', rider: id, seq: 3 }, { chair: 'wheelchair-2', rider: null, x: 1, z: 2, yaw: 0, wheelAngle: 0, turnAngle: 0, seq: 9 }] },
     pose: { ...CLIENT_SAMPLES.pose, id },
@@ -48,6 +49,7 @@ const ROOM_SAMPLES = {
     followed: { type: 'followed', follow: { id, space: 'album:a:7', layout: 'k3j2', x: 1, z: 2, yaw: 0.5 } },
     incompatible: { type: 'incompatible', version: PROTOCOL_VERSION, minVersion: MIN_PROTOCOL_VERSION },
     error: { type: 'error', code: 'rate-limited' },
+    prop: { type: 'prop', id, avatar: 'mei', prop: 'prop:drivein-horn:-3.5,12' },
 }
 
 function seeded(seed) {
@@ -273,5 +275,22 @@ describe('museum room protocol', () => {
         const { here, ...older } = welcome
         expect(here).toBe(3)
         expect(decodeMessage(JSON.stringify(older), 'room')).not.toHaveProperty('here')
+    })
+
+    it('validates prop use and the states the room hands back', () => {
+        expect(decodeMessage(JSON.stringify({ type: 'prop', prop: 'prop:reception-bell', extra: 1 })))
+            .toEqual({ type: 'prop', prop: 'prop:reception-bell' })
+        for (const bad of [{ prop: '' }, { prop: 'has space' }, { prop: 'x'.repeat(97) }, { prop: 'p', state: -1 },
+            { prop: 'p', state: 1.5 }, { prop: 'p', state: LIMITS.maxPropState + 1 }, { prop: 7 }]) {
+            expect(decodeMessage(JSON.stringify({ type: 'prop', ...bad })), JSON.stringify(bad)).toBeNull()
+        }
+        // From the room: someone's use carries their id; a remembered state is a restore without one.
+        expect(decodeMessage(JSON.stringify({ type: 'prop', prop: 'p' }), 'room')).toBeNull()
+        expect(decodeMessage(JSON.stringify({ type: 'prop', prop: 'p', state: 1, restore: true }), 'room'))
+            .toEqual({ type: 'prop', prop: 'p', state: 1, restore: true })
+        expect(decodeMessage(JSON.stringify({ type: 'prop', prop: 'p', restore: true }), 'room')).toBeNull()
+        // Older rooms and clients drop the capability flags rather than the message.
+        expect(decodeMessage(JSON.stringify({ ...CLIENT_SAMPLES.hello, props: 'yes' })).props).toBeUndefined()
+        expect(decodeMessage(JSON.stringify({ ...ROOM_SAMPLES.welcome, props: 1 }), 'room').props).toBeUndefined()
     })
 })

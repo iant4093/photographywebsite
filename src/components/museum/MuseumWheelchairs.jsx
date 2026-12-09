@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { MUSEUM_WHEELCHAIR_ARMREST, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
+import { MUSEUM_WHEELCHAIR_ARMREST, museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 
 const UPHOLSTERY = new THREE.MeshStandardMaterial({ color: '#263b43', roughness: 0.75 })
 const METAL = new THREE.MeshStandardMaterial({ color: '#b4c2c6', metalness: 0.7, roughness: 0.3 })
@@ -67,8 +67,109 @@ function Wheel({ x, z, radius, wheelRef }) {
     </group>
 }
 
-export function MuseumWheelchairChassis({ leftWheel, rightWheel }) {
+// Boost rockets: two thrusters behind the seat back. They light only while
+// the chair runs faster than its normal top speed. Unlit additive flames and
+// sparks keep the scene's light count (and so its shaders) unchanged.
+const ROCKET_BODY = new THREE.MeshStandardMaterial({ color: '#c23b2a', metalness: 0.45, roughness: 0.35 })
+const ROCKET_TRIM = new THREE.MeshStandardMaterial({ color: '#2b2f33', metalness: 0.8, roughness: 0.3 })
+const flame = color => new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
+const FLAME_OUTER = flame('#ff6a14')
+const FLAME_INNER = flame('#ffe7a3')
+const SPARK_DOT = (() => {
+    const size = 32
+    const pixels = new Uint8Array(size * size * 4)
+    for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+        const r = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / (size / 2)
+        const glow = Math.max(0, 1 - r) ** 1.6
+        pixels.set([255, 255, 255, Math.round(255 * glow)], (y * size + x) * 4)
+    }
+    const texture = new THREE.DataTexture(pixels, size, size)
+    texture.needsUpdate = true
+    return texture
+})()
+const SPARK = new THREE.PointsMaterial({ color: '#ffb347', size: 0.06, map: SPARK_DOT, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true })
+// Along +z (behind the chair): canister, fins, nozzle; flames grow from z = 0.
+const ROCKET_CANISTER = new THREE.CylinderGeometry(0.055, 0.055, 0.34, 14).rotateX(Math.PI / 2)
+const ROCKET_NOSE = new THREE.ConeGeometry(0.055, 0.11, 14).rotateX(-Math.PI / 2).translate(0, 0, -0.225)
+const ROCKET_NOZZLE = new THREE.CylinderGeometry(0.04, 0.062, 0.07, 14, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.2)
+const ROCKET_FINS = boxes([0, Math.PI / 2, Math.PI, Math.PI * 1.5].map(angle =>
+    [[Math.cos(angle) * 0.07, Math.sin(angle) * 0.07, 0.11], [Math.abs(Math.cos(angle)) * 0.03 + 0.008, Math.abs(Math.sin(angle)) * 0.03 + 0.008, 0.1]]))
+const FLAME_CONE = new THREE.ConeGeometry(1, 1, 12, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5)
+// Set in far enough that the nozzles stay inside the chair's collision box
+// (half depth 0.725 m), so nothing standing beside a parked chair meets them.
+const ROCKETS = [[-0.22, 0.66, 0.47], [0.22, 0.66, 0.47]]
+const SPARKS = 14
+
+function MuseumWheelchairRockets({ thrust }) {
+    const flames = useRef([])
+    const sparks = useRef(null)
+    const state = useRef({ level: 0, time: 0, ages: Float32Array.from({ length: SPARKS * 2 }, (_, i) => i / (SPARKS * 2)) })
+    useFrame((_, frameDelta) => {
+        const delta = Math.min(frameDelta, 0.05)
+        const motion = state.current
+        const target = thrust?.current ?? 0
+        motion.level = THREE.MathUtils.damp(motion.level, target, target > motion.level ? 14 : 9, delta)
+        if (motion.level < 0.02 && target === 0) motion.level = 0
+        motion.time += delta
+        const level = motion.level
+        flames.current.forEach((group, index) => {
+            if (!group) return
+            group.visible = level > 0
+            if (!group.visible) return
+            const t = motion.time * 31 + index * 2.1
+            const flicker = 0.82 + 0.1 * Math.sin(t) + 0.08 * Math.sin(t * 2.7 + 1.3)
+            const length = (0.22 + 0.5 * level) * flicker
+            group.children[0].scale.set(0.05 * (0.7 + 0.3 * level), 0.05 * (0.7 + 0.3 * level), length)
+            group.children[1].scale.set(0.028, 0.028, length * 0.55)
+        })
+        FLAME_OUTER.opacity = 0.85
+        FLAME_INNER.opacity = 0.95
+        const points = sparks.current
+        if (!points) return
+        points.visible = level > 0.05
+        if (!points.visible) return
+        const position = points.geometry.attributes.position
+        for (let i = 0; i < SPARKS * 2; i += 1) {
+            motion.ages[i] += delta * (1.6 + 0.9 * ((i * 7) % 5) / 5)
+            if (motion.ages[i] >= 1) motion.ages[i] -= 1
+            const age = motion.ages[i]
+            const [x, y, z] = ROCKETS[i % 2]
+            const spread = 0.05 + 0.12 * age
+            const seed = i * 12.9898
+            position.setXYZ(i, x + Math.sin(seed + age * 9) * spread, y + Math.cos(seed * 1.7 + age * 7) * spread * 0.8 + 0.06 * age,
+                z + 0.24 + age * (0.35 + 0.6 * level))
+        }
+        position.needsUpdate = true
+        SPARK.opacity = Math.min(1, level * 1.2)
+    })
+    return <group>
+        {ROCKETS.map(([x, y, z], index) => <group key={index} position={[x, y, z]}>
+            <mesh geometry={ROCKET_CANISTER} material={ROCKET_BODY} />
+            <mesh geometry={ROCKET_NOSE} material={ROCKET_BODY} />
+            <mesh geometry={ROCKET_FINS} material={ROCKET_TRIM} />
+            <mesh geometry={ROCKET_NOZZLE} material={ROCKET_TRIM} />
+            <group ref={element => { flames.current[index] = element }} name="rocket-flame" position={[0, 0, 0.235]} visible={false}>
+                <mesh geometry={FLAME_CONE} material={FLAME_OUTER} renderOrder={2} />
+                <mesh geometry={FLAME_CONE} material={FLAME_INNER} renderOrder={3} />
+            </group>
+        </group>)}
+        <points ref={sparks} material={SPARK} visible={false} frustumCulled={false}>
+            <bufferGeometry>
+                <bufferAttribute attach="attributes-position" args={[new Float32Array(SPARKS * 2 * 3), 3]} />
+            </bufferGeometry>
+        </points>
+    </group>
+}
+
+// Rocket mounts tie the canisters to the back posts.
+const ROCKET_MOUNTS = boxes(SIDES.map(side => [[side * 0.3, 0.66, 0.43], [0.16, 0.03, 0.04]]))
+
+export function MuseumWheelchairChassis({ leftWheel, rightWheel, thrust = null }) {
     return <group dispose={null}>
+        <mesh geometry={ROCKET_MOUNTS} material={METAL} />
+        <MuseumWheelchairRockets thrust={thrust} />
         <mesh geometry={SEAT} material={UPHOLSTERY} />
         <mesh geometry={FRAME} material={METAL} />
         <mesh geometry={HANDLES} material={RUBBER} />
@@ -92,8 +193,16 @@ function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
     const leftWheel = useRef(null)
     const rightWheel = useRef(null)
     const rider = useRef(null)
-    useFrame(() => {
+    const thrust = useRef(0)
+    const travel = useRef(null)
+    useFrame((_, frameDelta) => {
         if (!group.current) return
+        // The chair's own speed (it is driven elsewhere) lights the rockets.
+        const last = travel.current
+        const delta = Math.max(frameDelta, 1e-3)
+        const speed = last ? Math.hypot(chair.position[0] - last[0], chair.position[2] - last[1]) / delta : 0
+        travel.current = [chair.position[0], chair.position[2]]
+        thrust.current = ride.current === chair.id && speed < 40 ? museumWheelchairThrust(speed) : 0
         group.current.position.set(...chair.position)
         group.current.rotation.y = chair.rotationY
         const turn = museumWheelTurnOffset(chair.turnAngle)
@@ -106,7 +215,7 @@ function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
         group.current.visible = occupied || !riddenElsewhere
     })
     return <group ref={group} name={chair.id} position={chair.position} rotation={[0, chair.rotationY, 0]} dispose={null}>
-        <MuseumWheelchairChassis leftWheel={leftWheel} rightWheel={rightWheel} />
+        <MuseumWheelchairChassis leftWheel={leftWheel} rightWheel={rightWheel} thrust={thrust} />
         {/* Armrests frame the level view; legs and footrests are visible below. */}
         <group ref={rider} visible={false}>
             <MuseumWheelchairLegs />

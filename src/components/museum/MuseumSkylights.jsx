@@ -1,8 +1,11 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_SKYLIGHT, museumRoomSkylightShafts, museumRoomSkylights } from '../../utils/museumSkylights'
 import { createMuseumSkylightGeometry, createMuseumSkylightShaftGeometry } from '../../utils/museumSkylightGeometry'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
+import { MUSEUM_SKY_STATE, MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
+import { MUSEUM_SKYLIGHT_GLASS_FRAGMENT, MUSEUM_SKYLIGHT_GLASS_VERTEX } from './museumSkylightGlass'
 
 // The beam geometry is each opening swept down its ray. Per-vertex shaft
 // attributes carry the opening, so all beams in a room share one draw;
@@ -48,10 +51,17 @@ const SHAFT_FRAGMENT = `
     uniform float museumAmbientTime;
     uniform float strength;
     uniform vec3 shaftColor;
+    uniform vec4 skyShade;
     varying vec3 vWorld;
     varying vec4 vFrame;
     varying vec4 vRay;
     varying float vBar;
+
+    // A passing cloud's soft shadow, swept down the beam with the light.
+    float cloudShade(vec3 local) {
+        float across = dot(local.xz, skyShade.xy) - skyShade.z;
+        return 1.0 - 0.8 * skyShade.w * exp(-across * across * 1.4);
+    }
 
     float density(vec3 local) {
         float across = 1.0 - smoothstep(0.4, 1.0, abs(local.x));
@@ -64,7 +74,7 @@ const SHAFT_FRAGMENT = `
         float t = museumAmbientTime;
         float streaks = 0.76 + 0.24 * sin(local.x * 6.3 + local.z * 2.1 + t * 0.05)
             * sin(local.x * 2.7 - local.z * 4.9 - t * 0.035);
-        return across * along * height * bars * streaks;
+        return across * along * height * bars * streaks * cloudShade(local);
     }
 
     void main() {
@@ -102,6 +112,10 @@ const MOTE_VERTEX = `
     attribute vec4 shaftRay;
     uniform float museumAmbientTime;
     uniform float museumAmbientMotion;
+    uniform vec4 museumVisitor;
+    uniform vec4 skyWeather;
+    uniform vec4 skyShade;
+    uniform float skyMotes;
     varying float vAlpha;
     void main() {
         float t = museumAmbientTime;
@@ -110,7 +124,20 @@ const MOTE_VERTEX = `
         local.y = fract(local.y - t * 0.0035);
         local.x += sin(t * 0.11 + seed) * 0.09;
         local.z += cos(t * 0.09 + seed * 1.3) * 0.09;
-        vec4 view = viewMatrix * vec4(sweepShaft(local, shaftFrame, shaftRay), 1.0);
+        vec3 world = sweepShaft(local, shaftFrame, shaftRay);
+        // Stirred: motes near someone hurrying past wheel round them and lift;
+        // a gust through the skylight frame sends them all swirling.
+        vec2 away = world.xz - museumVisitor.xz;
+        float near = 1.0 - smoothstep(0.4, 1.9, length(away));
+        float stir = (near * museumVisitor.w * 1.6 + skyWeather.w * 0.9) * museumAmbientMotion;
+        float turn = stir * (0.9 + 0.6 * sin(t * 2.1 + seed));
+        float c = cos(turn);
+        float s = sin(turn);
+        world.xz = museumVisitor.xz * near + (1.0 - near) * world.xz
+            + near * vec2(c * away.x - s * away.y, s * away.x + c * away.y);
+        world.xz += skyWeather.w * museumAmbientMotion * 0.35 * vec2(sin(t * 1.7 + seed * 3.0), cos(t * 1.3 + seed * 2.0));
+        world.y += stir * 0.18 * (0.5 + 0.5 * sin(t * 3.0 + seed * 5.0));
+        vec4 view = viewMatrix * vec4(world, 1.0);
         gl_Position = projectionMatrix * view;
         // Motes only exist where the beam lights them; both ends of the
         // recycled column fade so a wrapping mote never pops.
@@ -118,27 +145,57 @@ const MOTE_VERTEX = `
             * (1.0 - smoothstep(0.55, 1.0, abs(local.z)))
             * smoothstep(0.0, 0.3, local.y) * (1.0 - smoothstep(0.85, 1.0, local.y));
         float twinkle = 0.55 + 0.45 * sin(t * 1.3 + seed * 7.0);
-        vAlpha = lit * twinkle * smoothstep(0.6, 2.0, -view.z) * (1.0 - smoothstep(10.0, 22.0, -view.z));
+        float shadeAcross = dot(local.xz, skyShade.xy) - skyShade.z;
+        lit *= 1.0 - 0.8 * skyShade.w * exp(-shadeAcross * shadeAcross * 1.4);
+        vAlpha = lit * twinkle * skyMotes * (1.0 + stir * 0.6) * smoothstep(0.6, 2.0, -view.z) * (1.0 - smoothstep(10.0, 22.0, -view.z));
         // Zero size under reduced motion or on touch: decorative, not static.
         gl_PointSize = museumAmbientMotion * clamp(24.0 / max(1.0, -view.z), 1.0, 3.2);
     }
 `
 
 const MOTE_FRAGMENT = `
+    uniform vec3 shaftColor;
     varying float vAlpha;
     void main() {
         float radius = length(gl_PointCoord - 0.5) * 2.0;
-        gl_FragColor = vec4(1.0, 0.94, 0.82, (1.0 - smoothstep(0.0, 1.0, radius)) * vAlpha * 0.6);
+        vec3 color = mix(vec3(1.0, 0.94, 0.82), shaftColor, 0.5);
+        gl_FragColor = vec4(color, (1.0 - smoothstep(0.0, 1.0, radius)) * vAlpha * 0.6);
     }
 `
 
-// Shared by every room: the clock is shared by reference, the rest is fixed.
+// Shared by every room, by reference: the clock and the visitor, and the
+// sky (strength and colour follow the time of day; see museumGallerySky).
 const SHAFT_UNIFORMS = {
     ...MUSEUM_AMBIENT_UNIFORMS,
     paneY: { value: MUSEUM_SKYLIGHT.paneY },
-    strength: { value: 0.26 },
-    shaftColor: { value: new THREE.Color(0.84, 0.9, 1) },
+    strength: MUSEUM_SKY_UNIFORMS.skyShaftStrength,
+    shaftColor: MUSEUM_SKY_UNIFORMS.skyShaftColor,
+    skyWeather: MUSEUM_SKY_UNIFORMS.skyWeather,
+    skyShade: MUSEUM_SKY_UNIFORMS.skyShade,
+    skyMotes: MUSEUM_SKY_UNIFORMS.skyMotes,
 }
+
+// The glass shows the sky by the visitor's clock, its weather and seasons,
+// and whatever lands on it.
+const GLASS_UNIFORMS = {
+    ...MUSEUM_AMBIENT_UNIFORMS,
+    ...MUSEUM_SKY_UNIFORMS,
+}
+
+// Built here rather than as JSX: React Three Fiber copies each uniform of a
+// `uniforms` prop, which would cut them off from the shared clock and sky.
+// One material of each kind serves every room (one program each).
+const GLASS_MATERIAL = new THREE.ShaderMaterial({
+    uniforms: GLASS_UNIFORMS, vertexShader: MUSEUM_SKYLIGHT_GLASS_VERTEX, fragmentShader: MUSEUM_SKYLIGHT_GLASS_FRAGMENT,
+})
+const SHAFT_MATERIAL = new THREE.ShaderMaterial({
+    uniforms: SHAFT_UNIFORMS, vertexShader: SHAFT_VERTEX, fragmentShader: SHAFT_FRAGMENT,
+    side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+})
+const MOTE_MATERIAL = new THREE.ShaderMaterial({
+    uniforms: SHAFT_UNIFORMS, vertexShader: MOTE_VERTEX, fragmentShader: MOTE_FRAGMENT,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+})
 
 export default function MuseumSkylights({ room }) {
     const geometry = useMemo(() => createMuseumSkylightGeometry(museumRoomSkylights(room)), [room])
@@ -146,32 +203,30 @@ export default function MuseumSkylights({ room }) {
     useEffect(() => () => {
         for (const part of [geometry.frames, geometry.panes, shafts.volume, shafts.motes]) part?.dispose()
     }, [geometry, shafts])
+    // A gust rattles the glass and its frame in the opening by a few millimetres.
+    const glazing = useRef(null)
+    useFrame(() => {
+        const group = glazing.current
+        if (!group || (!group.position.lengthSq() && !MUSEUM_SKY_STATE.shake.lengthSq())) return
+        group.position.copy(MUSEUM_SKY_STATE.shake)
+    })
     if (!geometry.frames) return null
     return (
         <group>
-            {/* Two opaque batches plus one additive beam and one mote draw per
-                room; no textures, dynamic lights, offscreen glass or React
-                updates. */}
-            <mesh geometry={geometry.frames}>
-                <meshStandardMaterial vertexColors color="#ffffff" roughness={0.82} />
-            </mesh>
-            {/* Daylit glass is a light source, not a lit surface: an unlit,
-                un-tonemapped pane reads brighter and skips light evaluation. */}
-            <mesh geometry={geometry.panes}>
-                <meshBasicMaterial vertexColors color="#f4fbff" toneMapped={false} />
-            </mesh>
-            <mesh geometry={shafts.volume} renderOrder={3}>
-                <shaderMaterial
-                    uniforms={SHAFT_UNIFORMS} vertexShader={SHAFT_VERTEX} fragmentShader={SHAFT_FRAGMENT}
-                    side={THREE.BackSide} transparent depthWrite={false} blending={THREE.AdditiveBlending}
-                />
-            </mesh>
-            <points geometry={shafts.motes} renderOrder={4}>
-                <shaderMaterial
-                    uniforms={SHAFT_UNIFORMS} vertexShader={MOTE_VERTEX} fragmentShader={MOTE_FRAGMENT}
-                    transparent depthWrite={false} blending={THREE.AdditiveBlending}
-                />
-            </points>
+            <group ref={glazing}>
+                {/* Two opaque batches plus one additive beam and one mote
+                    draw per room; no textures, dynamic lights, offscreen
+                    glass or React updates. */}
+                <mesh geometry={geometry.frames}>
+                    <meshStandardMaterial vertexColors color="#ffffff" roughness={0.82} />
+                </mesh>
+                {/* Daylit glass is a light source, not a lit surface: an
+                    unlit pane reads brighter and skips light evaluation. Its
+                    shader draws the sky beyond and everything on the glass. */}
+                <mesh geometry={geometry.panes} material={GLASS_MATERIAL} />
+            </group>
+            <mesh geometry={shafts.volume} material={SHAFT_MATERIAL} renderOrder={3} />
+            <points geometry={shafts.motes} material={MOTE_MATERIAL} renderOrder={4} />
         </group>
     )
 }

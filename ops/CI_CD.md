@@ -777,13 +777,23 @@ resource's definition has not changed.
 
 ## Artifact budget maintenance
 
-The frontend ceilings are 13.4 MB uncompressed and 9.65 MB gzipped. The totals
+The frontend ceilings are 14.2 MB uncompressed and 9.95 MB gzipped. The totals
 include a 220 KB increase for TruongPaper and TruongStream, whose optimized
 screenshots and icons add about 192 KB. Gallery screenshots load lazily. The
 3D gallery's avatar animation, multiplayer client, emote audio and texture
 work add about 0.54 MB uncompressed and 30 KB gzipped (the build measured
 13.21 MB and 9.50 MB), plus a little headroom. All of it loads only inside the
-3D gallery.
+3D gallery. The gallery's eight themed photo rooms and their scenery, lighting
+and exhibit detail add about 389 KB uncompressed and 130 KB gzipped (the build
+measured 13.56 MB and 9.63 MB). Each room is its own chunk of 28 to 45 KB that
+loads only when a visitor steps into it, and the entry bundle is unchanged.
+Their interactions, the gallery cat and the generated room sound add about
+120 KB more (13.68 MB and 9.67 MB), again only inside the 3D gallery.
+Shared happenings, the visitor's time of day and seasons (a procedural sky,
+weather and creatures in the gallery and every photo room, with their
+generated sounds) add about 185 KB uncompressed and 66 KB gzipped (13.87 MB
+and 9.74 MB), all inside the 3D gallery and its room chunks, plus headroom
+for polishing them.
 
 The 3D gallery's avatar models (`assets/museum/avatars/`, about 12.9 MB) are
 budgeted separately under `frontend.separateAssets` and excluded from those

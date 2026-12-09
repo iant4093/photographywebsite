@@ -594,10 +594,14 @@
   background: rgb(12 9 7 / 45%);
 }
 
+/* Everything scales from one size, so a short landscape phone shrinks the
+   tiles with the ring and neighbours keep a clear gap (tile 0.2 x 0.17 of the
+   wheel on a 0.36 radius leaves at least 0.055 between any two). */
 .museum-emote-wheel {
-  --wheel-radius: min(31vw, 31vh, 10.7rem);
+  --wheel-size: min(72vw, 66vh, 27rem);
+  --wheel-radius: calc(var(--wheel-size) * .36);
   position: relative;
-  width: min(82vw, 82vh, 29rem);
+  width: var(--wheel-size);
   aspect-ratio: 1;
   border: 1px solid #a58563;
   border-radius: 50%;
@@ -617,7 +621,7 @@
   text-align: center;
 }
 
-.museum-emote-center strong { font: 400 clamp(.95rem, 3vw, 1.4rem)/1.04 var(--font-serif); }
+.museum-emote-center strong { font: 400 clamp(.85rem, calc(var(--wheel-size) * .05), 1.4rem)/1.04 var(--font-serif); }
 .museum-emote-center span, .museum-emote-center button { color: #c8b495; font-size: .65rem; }
 .museum-emote-center button { text-decoration: underline; }
 
@@ -629,21 +633,21 @@
   display: grid;
   gap: .08rem;
   place-content: center;
-  width: clamp(3.7rem, 18vw, 5.5rem);
-  min-height: clamp(3rem, 13vw, 4.65rem);
-  padding: .18rem;
+  width: calc(var(--wheel-size) * .2);
+  height: calc(var(--wheel-size) * .17);
+  padding: .1rem;
   border: 1px solid #796450;
   border-radius: .45rem;
   background: #33271d;
   color: #f3e9d8;
   text-align: center;
-  font-size: clamp(.64rem, 2.45vw, .78rem);
+  font-size: clamp(.58rem, calc(var(--wheel-size) * .03), .78rem);
   line-height: 1.05;
 }
 
 .museum-emote-option i {
   color: #e0bd83;
-  font: normal 1.35rem / 1.2 system-ui;
+  font: normal clamp(.95rem, calc(var(--wheel-size) * .05), 1.35rem) / 1.15 system-ui;
 }
 
 .museum-emote-option[data-selected="true"], .museum-emote-option:focus-visible {
@@ -1276,4 +1280,30 @@
     width: 2.4rem;
     height: 2.4rem;
   }
+}
+
+/* The desk camera's flash going off in the visitor's face. */
+.museum-camera-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 12;
+  background: #fffaf0;
+  pointer-events: none;
+  animation: museum-camera-flash 420ms ease-out forwards;
+}
+
+.museum-camera-flash--soft {
+  animation-name: museum-camera-flash-soft;
+}
+
+@keyframes museum-camera-flash {
+  0% { opacity: 0; }
+  12% { opacity: 0.6; }
+  100% { opacity: 0; }
+}
+
+@keyframes museum-camera-flash-soft {
+  0% { opacity: 0; }
+  20% { opacity: 0.2; }
+  100% { opacity: 0; }
 }

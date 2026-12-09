@@ -1,5 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { MUSEUM_SKY_STATE, MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { createMuseumChandelierGeometry, museumChandelierGlows } from '../../utils/museumChandeliers'
 import MuseumGlows from './MuseumGlows'
 
@@ -7,12 +9,26 @@ import MuseumGlows from './MuseumGlows'
 // These module-owned geometries survive room visibility changes and are never
 // rebuilt or uploaded while the visitor moves through the museum.
 const GEOMETRY = createMuseumChandelierGeometry()
+// The bowls' glow: a little warmer and brighter at night (and late December),
+// dimmed with the rare flicker. Colours eased in place, no allocations.
+const OPAL = { intensity: 0.84, color: new THREE.Color('#ffe2b3'), warm: new THREE.Color('#ffcf94') }
+const LIGHT = { intensity: 1.5, color: new THREE.Color('#ffdc99'), warm: new THREE.Color('#ffc479') }
+function glowLike(mesh, look) {
+    const material = mesh?.material
+    if (!material) return
+    material.emissiveIntensity = look.intensity * MUSEUM_SKY_STATE.lamps
+    material.emissive.copy(look.color).lerp(look.warm, MUSEUM_SKY_UNIFORMS.lampWarmth.value * 0.6)
+}
 
 export default function MuseumChandeliers({ positions, ceilingY, materials }) {
     const glows = useMemo(() => museumChandelierGlows(positions, ceilingY), [ceilingY, positions])
     const brass = useRef(null)
     const opal = useRef(null)
     const light = useRef(null)
+    useFrame(() => {
+        glowLike(opal.current, OPAL)
+        glowLike(light.current, LIGHT)
+    })
 
     useLayoutEffect(() => {
         const matrix = new THREE.Matrix4()

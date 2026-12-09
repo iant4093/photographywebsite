@@ -18,8 +18,13 @@ export const MUSEUM_AVATAR_CROUCH = Object.freeze({
     spinePitch: [0.06, 0.05, 0.03],
     headPitch: -0.22,
     kneeForward: 0.35,
-    // Where a hand rests, from its knee: up, forward and outward (m).
-    handOnKnee: [0.07, -0.1, 0.03],
+    // Where a wrist rests: this share of the thigh up from the knee, lifted
+    // clear of the thigh's top (thigh plus wrist thickness) and a little
+    // outward (m). Measured along the thigh, so the hand rides on top of it
+    // through the whole stride instead of sinking in as the thigh tilts.
+    handAlongThigh: 0.24,
+    handClearance: 0.13,
+    handOutward: 0.045,
 })
 
 function jointTurn(pose, bone) {
@@ -65,7 +70,7 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
         const arm = bones[side + 'Arm']
         const sign = Math.sign(pose.position(arm, new Vector3()).x) || 1
         return { arm, forearm: bones[side + 'ForeArm'], hand: bones[side + 'Hand'], fingers: bones[side + 'HandMiddle1'],
-            knee: legs[index].knee, sign, elbow: new Vector3(sign * 0.8, 0, -0.5), drape: new Vector3(sign * 0.05, -0.8, 0.55),
+            thigh: legs[index].thigh, knee: legs[index].knee, sign, elbow: new Vector3(sign * 0.8, 0, -0.5), drape: new Vector3(sign * 0.05, -0.8, 0.55),
             rest: new Vector3(), held: new Quaternion() }
     })
     const touched = [hips, bones.Spine, bones.Spine1, bones.Spine2, bones.Head,
@@ -76,6 +81,7 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
     const offset = new Vector3()
     const point = new Vector3()
     const axis = new Vector3()
+    const lift = new Vector3()
     const state = { amount: 0 }
     let applied = false
 
@@ -89,7 +95,8 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
         },
         // amount: 0 standing to 1 fully crouched; tight: 0..1 how hemmed in the
         // visitor is. Returns how far the eyes dropped (m).
-        update(amount, tight = 0) {
+        // hands: 0..1 how far the hands go to the knees (a landing barely does).
+        update(amount, tight = 0, hands = 1) {
             state.amount = amount
             if (!(amount > 0.002)) return 0
             pose.refresh()
@@ -120,19 +127,25 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
                 pose.bendLimb(leg.thigh, leg.knee, leg.foot, leg.ankle, leg.plane)
                 pose.setOrientation(leg.foot, leg.sole)
             }
-            const [up, forward, out] = config.handOnKnee
+            const reach = amount * hands
             for (const arm of arms) {
-                // From wherever the clip swings the hand, toward the top of its knee.
+                // From wherever the clip swings the hand, onto the top of its thigh
+                // just above the knee.
                 pose.position(arm.hand, arm.rest)
                 pose.position(arm.knee, point)
-                point.x += arm.sign * out / standScale
-                point.y += up / standScale
-                point.z += forward / standScale
-                arm.rest.lerp(point, amount)
+                pose.position(arm.thigh, axis).sub(point)
+                const along = axis.length() * config.handAlongThigh
+                axis.normalize()
+                point.addScaledVector(axis, along)
+                // Straight up off the thigh, whatever its tilt.
+                lift.set(0, 1, 0).addScaledVector(axis, -axis.y).normalize()
+                point.addScaledVector(lift, config.handClearance / standScale)
+                point.x += arm.sign * config.handOutward / standScale
+                arm.rest.lerp(point, reach)
                 pose.bendLimb(arm.arm, arm.forearm, arm.hand, arm.rest, arm.elbow)
                 arm.held.copy(arm.hand.quaternion)
                 pose.aimBone(arm.hand, arm.fingers, arm.drape)
-                arm.hand.quaternion.slerp(arm.held, 1 - amount)
+                arm.hand.quaternion.slerp(arm.held, 1 - reach)
             }
             return (standingEyes - eyeLine()) * standScale
         },

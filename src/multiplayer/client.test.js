@@ -96,6 +96,9 @@ describe('museum room client', () => {
         second.client.idle()
         second.client.leave()
         await settle()
+        // A visitor who leaves fades away rather than blinking out.
+        expect(first.roster.current).toEqual([expect.objectContaining({ fadingSince: expect.any(Number) })])
+        await settle(MUSEUM_VISITOR_FADE_MS)
         expect(first.roster.current).toEqual([])
         second.client.publish(ALBUM, stand)
         await settle()
@@ -240,6 +243,7 @@ describe('museum room client', () => {
         rider.client.close()
         await settle()
         expect(watcher.client.wheelchairs.parked()).toEqual([expect.objectContaining({ id: 'wheelchair-2', x: 3, z: 7, yaw: 1 })])
+        await settle(MUSEUM_VISITOR_FADE_MS)
         expect(watcher.roster.current).toEqual([])
     })
 
@@ -370,6 +374,31 @@ describe('museum room client', () => {
         events.dispatchEvent(new Event('pagehide'))
     })
 
+    it('leaves the room while the tab stays in the background and returns with the next pose', async () => {
+        const room = createRoom()
+        const events = new EventTarget()
+        events.navigator = { onLine: true }
+        events.document = Object.assign(new EventTarget(), { hidden: false })
+        const away = visit(room, { events })
+        const watcher = visit(room)
+        await settle()
+        watcher.client.publish(MUSEUM, stand)
+        away.client.publish(MUSEUM, stand)
+        await settle()
+        expect(watcher.roster.current).toHaveLength(1)
+        events.document.hidden = true
+        events.document.dispatchEvent(new Event('visibilitychange'))
+        await settle(TIMING.hiddenLeaveMs - 1000)
+        expect(watcher.roster.current).toEqual([expect.objectContaining({ fadingSince: null })])
+        await settle(1000 + MUSEUM_VISITOR_FADE_MS)
+        expect(watcher.roster.current).toEqual([])
+        events.document.hidden = false
+        events.document.dispatchEvent(new Event('visibilitychange'))
+        away.client.publish(MUSEUM, stand)
+        await settle()
+        expect(watcher.roster.current).toHaveLength(1)
+    })
+
     it('expires visitors that stop sending', async () => {
         const room = createRoom()
         const quiet = visit(room)
@@ -382,7 +411,8 @@ describe('museum room client', () => {
         rooms.splice(rooms.indexOf(quiet.client), 1)
         quiet.client.connection.close()
         await settle(1)
-        // The room's leave removes it; a missed leave falls back to expiry.
+        // The room's leave fades it out; a missed leave falls back to expiry.
+        await settle(MUSEUM_VISITOR_FADE_MS)
         expect(watcher.roster.current).toHaveLength(0)
     })
 
@@ -455,6 +485,7 @@ describe('museum room client', () => {
         feed({ type: 'pose', id: 'vother0000', t: 200, pose: { ...ALBUM, ...stand } })
         expect(client.visitors).toHaveLength(1)
         feed({ type: 'leave', id: 'vother0000' })
+        vi.advanceTimersByTime(MUSEUM_VISITOR_FADE_MS)
         expect(client.visitors).toHaveLength(0)
     })
 })
@@ -734,4 +765,36 @@ describe('museum room client message budget, solo switch and join links', () => 
         await settle(0)
         expect(closed.statuses.at(-1)).toBe('limited')
     })
+
+    it('shares prop use with others in the same world and remembers what was left changed', async () => {
+        const room = createRoom()
+        const heard = []
+        const ringer = visit(room)
+        await settle()
+        ringer.client.publish(MUSEUM, stand)
+        await settle()
+        // Alone: a ring is nobody's news, but a lantern blown out is kept for later.
+        expect(ringer.client.useProp('prop:reception-bell')).toBe(false)
+        expect(ringer.client.useProp('prop:zen-lantern-0', 0)).toBe(true)
+        await settle()
+        const listener = visit(room, { onProp: message => heard.push(message) })
+        const elsewhere = visit(room, { onProp: message => heard.push({ ...message, elsewhere: true }) })
+        await settle()
+        listener.client.publish(MUSEUM, { ...stand, x: 1 })
+        elsewhere.client.publish(ALBUM, stand)
+        await settle(TIMING.discoveryHeartbeatMs)
+        expect(heard).toEqual([{ type: 'prop', prop: 'prop:zen-lantern-0', state: 0, restore: true }])
+
+        heard.length = 0
+        expect(ringer.client.useProp('prop:reception-bell')).toBe(true)
+        // Mashed: one message per prop per 300 ms.
+        expect(ringer.client.useProp('prop:reception-bell')).toBe(false)
+        expect(ringer.client.useProp('prop:zen-lantern-0', 1)).toBe(true)
+        await settle()
+        expect(heard).toEqual([
+            { type: 'prop', id: ringer.client.id, prop: 'prop:reception-bell' },
+            { type: 'prop', id: ringer.client.id, prop: 'prop:zen-lantern-0', state: 1 },
+        ])
+    })
 })
+

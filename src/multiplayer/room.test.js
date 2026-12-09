@@ -45,9 +45,9 @@ function peer(name = 'peer') {
 const send = (room, from, message) => room.receive(from, encodeMessage(message))
 const pose = (world, extra = {}) => ({ ...world, x: 0, z: 10, yaw: 0, height: 0, speed: 0, ...extra })
 
-function join(room, name, { world = MUSEUM, avatar = 'mei', clock } = {}) {
+function join(room, name, { world = MUSEUM, avatar = 'mei', clock, props = true } = {}) {
     const visitor = peer(name)
-    room.connect(visitor, encodeMessage({ type: 'hello', version: PROTOCOL_VERSION, avatar }))
+    room.connect(visitor, encodeMessage({ type: 'hello', version: PROTOCOL_VERSION, avatar, ...(props ? { props } : {}) }))
     const welcome = visitor.last('welcome')
     visitor.id = welcome.id
     visitor.token = welcome.token
@@ -606,5 +606,51 @@ describe('museum room core', () => {
         clock.time += 5000
         const albumLate = join(room, 'albumLate', { clock, world: ALBUM })
         expect(albumLate.last('pose').id).toBeDefined()
+    })
+
+    it('relays prop use to visitors in the same world that draw it, and shows later visitors what was left changed', () => {
+        const { room, clock, persisted } = setup()
+        const ringer = join(room, 'ringer', { clock })
+        const neighbour = join(room, 'neighbour', { clock })
+        const older = join(room, 'older', { clock, props: false })
+        const elsewhere = join(room, 'elsewhere', { clock, world: ALBUM })
+        expect(ringer.last('welcome').props).toBe(true)
+        expect(persisted.get(ringer).props).toBe(true)
+        expect(persisted.get(older).props).toBeUndefined()
+
+        send(room, ringer, { type: 'prop', prop: 'prop:reception-bell' })
+        expect(neighbour.take('prop')).toEqual([{ type: 'prop', id: ringer.id, prop: 'prop:reception-bell' }])
+        expect(older.take('prop')).toEqual([])
+        expect(elsewhere.take('prop')).toEqual([])
+        expect(ringer.take('prop')).toEqual([])
+
+        send(room, ringer, { type: 'prop', prop: 'prop:zen-lantern-0', state: 0 })
+        send(room, neighbour, { type: 'prop', prop: 'prop:zen-lantern-1', state: 0 })
+        send(room, ringer, { type: 'prop', prop: 'prop:zen-lantern-0', state: 1 })
+        expect(neighbour.last('prop')).toMatchObject({ id: ringer.id, prop: 'prop:zen-lantern-0', state: 1 })
+        // Only lasting changes are remembered, newest per prop, for visitors who arrive later.
+        const late = join(room, 'late', { clock })
+        expect(late.take('prop')).toEqual([
+            { type: 'prop', prop: 'prop:zen-lantern-1', state: 0, restore: true },
+            { type: 'prop', prop: 'prop:zen-lantern-0', state: 1, restore: true },
+        ])
+        expect(join(room, 'lateOlder', { clock, props: false }).take('prop')).toEqual([])
+        // Out of a world, nothing is relayed; a made-up flood keeps only the newest per world.
+        send(room, elsewhere, { type: 'leave' })
+        send(room, elsewhere, { type: 'prop', prop: 'prop:x', state: 3 })
+        for (let index = 0; index < LIMITS.maxPropsPerSpace + 5; index += 1) {
+            clock.time += 100
+            send(room, ringer, { type: 'prop', prop: `prop:junk-${index}`, state: 2 })
+        }
+        const latest = join(room, 'latest', { clock }).take('prop')
+        expect(latest).toHaveLength(LIMITS.maxPropsPerSpace)
+        expect(latest.at(-1).prop).toBe(`prop:junk-${LIMITS.maxPropsPerSpace + 4}`)
+        // Restored after hibernation, a peer still gets prop news.
+        const { room: woken } = setup()
+        const back = peer('back')
+        expect(woken.restore(back, room.serialize(neighbour))).toBe(true)
+        const fresh = join(woken, 'fresh', { clock })
+        send(woken, fresh, { type: 'prop', prop: 'prop:lair-red-button' })
+        expect(back.last('prop')).toMatchObject({ id: fresh.id, prop: 'prop:lair-red-button' })
     })
 })

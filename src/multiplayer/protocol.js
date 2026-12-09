@@ -64,6 +64,10 @@ export const TIMING = Object.freeze({
     syncedPingIntervalMs: 5000,
     syncedAfterPings: 6,
     visitorExpiryMs: 12000,
+    // A tab in the background soon gets its timers throttled to once a
+    // minute, too rarely to keep others seeing it. Leave cleanly instead,
+    // and come back with the next pose once the tab is in front again.
+    hiddenLeaveMs: 45000,
     helloTimeoutMs: 3000,
     pendingTimeoutMs: 10000,
     idleTimeoutMs: 30000,
@@ -100,6 +104,9 @@ export const LIMITS = Object.freeze({
     maxSpaces: 64,
     // Hosted rooms 1..maxRooms (`?room=` on the room URL); visitors fill the lowest with space.
     maxRooms: 4,
+    // Props whose state (a lantern out, a chest open) the room remembers per world.
+    maxPropsPerSpace: 24,
+    maxPropState: 255,
 })
 
 // Mirrors MUSEUM_EMOTES ids (src/utils/museumEmotes.js); a unit test keeps them in sync.
@@ -107,12 +114,12 @@ export const EMOTE_IDS = Object.freeze(['wave', 'laugh', 'point', 'clap', 'backf
 const EMOTES = new Set(EMOTE_IDS)
 
 export const CLIENT_MESSAGE_TYPES = Object.freeze([
-    'hello', 'pose', 'passage', 'arrival', 'emote', 'leave', 'ping', 'chair-claim', 'chair-park', 'alive',
+    'hello', 'pose', 'passage', 'arrival', 'emote', 'leave', 'ping', 'chair-claim', 'chair-park', 'alive', 'prop',
 ])
 export const ROOM_MESSAGE_TYPES = Object.freeze([
     'welcome', 'pose', 'passage', 'arrival', 'emote', 'leave', 'pong',
     'chair-grant', 'chair-deny', 'chair-park', 'full', 'incompatible', 'error', 'resting',
-    'alive', 'presence', 'followed',
+    'alive', 'presence', 'followed', 'prop',
 ])
 // A quiet client's keep-alive, answered with the same text. Exact strings:
 // the hosted room answers it by auto-response, without waking.
@@ -129,6 +136,8 @@ export const AVATAR_ID = /^[a-z][a-z0-9-]{0,31}$/
 export const SPACE = /^[\x21-\x7e]{1,128}$/
 export const LAYOUT = /^[0-9a-z]{1,24}$/
 const PAINTING = /^[\x20-\x7e]{1,128}$/
+// A usable prop in a world (a bell, a lantern): the id its scene registers.
+export const PROP_ID = /^[\x21-\x7e]{1,96}$/
 const ERROR_CODE = /^[a-z][a-z-]{0,31}$/
 const DENY_REASONS = new Set(['taken', 'elsewhere', 'not-rider', 'unknown'])
 
@@ -276,6 +285,8 @@ const CLIENT = {
             if (!matches(INVITE, value.follow)) return null
             message.follow = value.follow
         }
+        // This client draws other visitors' prop use. Older rooms ignore it.
+        if (value.props === true) message.props = true
         return message
     },
     pose(value) {
@@ -328,6 +339,14 @@ const CLIENT = {
         const parked = normalizeChairPark(value)
         if (!world || !parked || !matches(CHAIR_ID, value.chair) || !safeInteger(value.req)) return null
         return { type: 'chair-park', req: value.req, chair: value.chair, ...world, ...parked }
+    },
+    // A prop used in the sender's current world. `state` is what it was left
+    // at, for props that stay changed (a lantern out, a chest open); the room
+    // remembers it for visitors who arrive later.
+    prop(value) {
+        if (!matches(PROP_ID, value.prop)) return null
+        if (value.state != null && (!safeInteger(value.state) || value.state > LIMITS.maxPropState)) return null
+        return { type: 'prop', prop: value.prop, ...(value.state != null ? { state: value.state } : {}) }
     },
 }
 
@@ -384,13 +403,22 @@ const ROOM = {
         return { type: 'welcome', version: value.version, id: value.id, token: value.token, now: value.now,
             maxVisitors: value.maxVisitors, ...(here !== undefined ? { here } : {}), ...(rooms ? { rooms } : {}),
             resumed: value.resumed === true, ...(value.invite ? { invite: value.invite } : {}), ...(chairs ? { chairs } : {}),
-            ...(follow ? { follow } : {}) }
+            ...(follow ? { follow } : {}), ...(value.props === true ? { props: true } : {}) }
     },
     pose: value => withVisitor(value, () => CLIENT.pose(value)),
     passage: value => withVisitor(value, () => CLIENT.passage(value)),
     arrival: value => withVisitor(value, () => CLIENT.arrival(value)),
     emote: value => withVisitor(value, () => CLIENT.emote(value)),
     leave: value => withVisitor(value, () => ({ type: 'leave' })),
+    // Someone used a prop, or (restore, without an id) the state the room
+    // remembers for one, sent on entering a world.
+    prop(value) {
+        if (value.restore === true) {
+            const message = CLIENT.prop(value)
+            return message && message.state != null ? { ...message, restore: true } : null
+        }
+        return withVisitor(value, () => CLIENT.prop(value))
+    },
     alive() {
         return { type: 'alive' }
     },
