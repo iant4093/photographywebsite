@@ -2,6 +2,8 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { prebuilt, prebuildWhenIdle, likelyRoomQuality } from './roomPrebuild'
+import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
@@ -513,8 +515,8 @@ const clear = (theme, pad, treePad, quality) => {
         || (Math.abs(x - FOOTBRIDGE[0]) < 2.3 + pad && Math.abs(z - FOOTBRIDGE[1]) < 0.8 + pad)
 }
 
-function Grass({ theme, quality, ambience }) {
-    const { geometry, material, items } = useMemo(() => {
+function buildGrass(theme, quality) {
+    {
         const blade = new THREE.BufferGeometry()
         // A tapering blade, three segments high, 0..1 tall.
         const vertices = [-0.035, 0, 0, 0.035, 0, 0, -0.028, 0.35, 0, 0.028, 0.35, 0, -0.016, 0.7, 0, 0.016, 0.7, 0, 0, 1, 0]
@@ -549,7 +551,11 @@ function Grass({ theme, quality, ambience }) {
                 scale: [1.6 + random(), 0.9 + random() * 0.9, 1], color: pick(random, ['#5a7428', '#6e8a30', '#4a6224', '#8a8a3a']) })
         }
         return { geometry: blade, material: grassMaterial(), items: result }
-    }, [quality, theme])
+    }
+}
+
+function Grass({ theme, quality, ambience }) {
+    const { geometry, material, items } = useMemo(() => prebuilt(`forest-grass:${theme.id}:${quality}`, () => buildGrass(theme, quality)), [quality, theme])
     useShaderTime([material])
     useFrame(() => {
         const { wind } = material.userData
@@ -739,8 +745,8 @@ const isLog = obstacle => obstacle.size[0] >= 4 && obstacle.size[0] < 6 && obsta
 // Shelf fungi on a log's flank.
 const fungus = () => new THREE.SphereGeometry(1, 12, 4, 0, Math.PI, 0, Math.PI / 2)
 
-function Forest({ theme, quality }) {
-    const { trunks, cards, caps } = useMemo(() => {
+function buildTrees(theme, quality) {
+    {
         const trees = theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1)
         const { wood, cards: leafCards } = buildForest(trees, theme, quality)
         const random = seeded(404)
@@ -786,7 +792,11 @@ function Forest({ theme, quality }) {
             wood.push(part(round, compose([x, 0.05, z], [0, random() * 6, 0]), '#cfbfa8', mossy(0.25, 0)))
         })
         return { trunks: merge(wood), cards: leafCards, caps: merge(capParts) }
-    }, [theme, quality])
+    }
+}
+
+function Forest({ theme, quality }) {
+    const { trunks, cards, caps } = useMemo(() => prebuilt(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)), [theme, quality])
     const card = useMemo(() => part(new THREE.PlaneGeometry(1.2, 1.2)), [])
     useShaderTime([MATERIALS.leaves])
     return <group name="woods">
@@ -985,8 +995,8 @@ function rockLayout(theme) {
 
 // Mossy boulders: the room's rock obstacles, each a cluster, plus stones
 // along the stream banks. One merged mesh, moss painted on the tops.
-function Rocks({ theme }) {
-    const geometry = useMemo(() => {
+function buildRocks(theme) {
+    {
         const mossTop = (color, point, normal) => {
             const moss = THREE.MathUtils.smoothstep(normal.y, 0.25, 0.75) * (0.7 + 0.3 * Math.sin(point.x * 5 + point.z * 4))
             color.lerp(MOSS, THREE.MathUtils.clamp(moss, 0, 0.9))
@@ -995,7 +1005,11 @@ function Rocks({ theme }) {
             asset(label)
             return part(rockGeometry(seed, 1, detail), compose(at, [0, turn, 0], scale), label.startsWith('bank') ? '#c8c4b8' : '#d8d4c8', mossTop)
         }))
-    }, [theme])
+    }
+}
+
+function Rocks({ theme }) {
+    const geometry = useMemo(() => prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)), [theme])
     return <mesh name="rocks" geometry={geometry} material={MATERIALS.rock} />
 }
 
@@ -1391,4 +1405,15 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <ForestLife world={world} visible={visible} quality={quality} skyRef={skyRef} sunRef={sunRef} firefliesRef={firefliesRef} dustRef={dustRef}
             treelineRef={treelineRef} streamRef={streamRef} leavesRef={leavesRef} ambience={ambience} />
     </group>
+}
+
+prebuildWhenIdle([
+    () => { const theme = museumPhotoTheme('forest'); if (theme) buildGrassOnce(theme) },
+    () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-trees:${theme.id}:${likelyRoomQuality()}`, () => buildTrees(theme, likelyRoomQuality())) },
+    () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)) },
+])
+
+function buildGrassOnce(theme) {
+    const quality = likelyRoomQuality()
+    prebuilt(`forest-grass:${theme.id}:${quality}`, () => buildGrass(theme, quality))
 }

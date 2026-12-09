@@ -7,6 +7,8 @@ import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTe
 import { KoiFood, ZenLanterns } from './ZenProps'
 import { ZenLife } from './ZenLife'
 import { useSeason } from './roomAmbience'
+import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
+import { museumSeason } from '../../../../utils/museumDaylight'
 import { asset, compose, merge, part, taperedTube } from './forestZenGeometry'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
@@ -458,8 +460,19 @@ function mossMound(seed) {
     return geometry
 }
 
-function Stones({ theme, winter }) {
-    const { stones, moss } = useMemo(() => {
+// The garden's stones take tens of milliseconds to shape, too long for the
+// frame the visitor steps in on. They are built once per theme and season,
+// first in idle time as soon as this room's code has loaded.
+const stoneSets = new Map()
+
+function zenStones(theme, winter) {
+    const key = `${theme.id}:${winter ? 'winter' : 'plain'}`
+    if (!stoneSets.has(key)) stoneSets.set(key, buildStones(theme, winter))
+    return stoneSets.get(key)
+}
+
+function buildStones(theme, winter) {
+    {
         const mossTop = winter ? snowTop : MOSS_TOP
         const random = seeded(909)
         const parts = []
@@ -530,7 +543,11 @@ function Stones({ theme, winter }) {
         for (const side of [-1, 1]) parts.push(part(new THREE.BoxGeometry(0.2, 0.12, 2.75), compose([side * 2.12, 0.06, -1.25]), '#c8c4bc', mossTop(0.3)))
         for (const side of [-1, 1]) parts.push(part(new THREE.BoxGeometry(1.55, 0.12, 0.2), compose([side * 1.37, 0.06, -2.7]), '#c8c4bc', mossTop(0.3)))
         return { stones: merge(parts), moss: merge(mossParts) }
-    }, [theme, winter])
+    }
+}
+
+function Stones({ theme, winter }) {
+    const { stones, moss } = useMemo(() => zenStones(theme, winter), [theme, winter])
     return <group name="stones">
         <mesh geometry={stones} material={MATERIALS.stone} />
         <mesh name="moss" geometry={moss} material={MATERIALS.moss} />
@@ -1133,3 +1150,16 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
             firefliesRef={firefliesRef} />
     </group>
 }
+
+// Warm these while the visitor is still on the other side of the print:
+// this module is fetched ahead, on the approach.
+function whenIdle(callback) {
+    if (typeof window === 'undefined') return
+    if (window.requestIdleCallback) window.requestIdleCallback(callback, { timeout: 4000 })
+    else window.setTimeout(callback, 300)
+}
+
+whenIdle(() => {
+    const theme = museumPhotoTheme('zen')
+    if (theme) zenStones(theme, museumSeason().snow)
+})

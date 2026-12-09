@@ -6,6 +6,7 @@ import { playMuseumSound } from '../../museumSound'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { asset, compose, merge, part } from './forestZenGeometry'
 import { WATER_Y, koiGeometry } from './zenShapes'
+import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
 // The Moon Garden's water features and planting: the tsukubai (a hollowed
 // stone basin fed by a bamboo pipe, a ladle across it), the shishi-odoshi
@@ -190,8 +191,17 @@ function cloudDome(random) {
     return geometry
 }
 
-export function Azaleas({ theme }) {
-    const geometry = useMemo(() => {
+// Built once per theme (first in idle time, below)
+// and kept, so stepping into the garden does not wait on it.
+const azaleaSets = new Map()
+
+function zenAzaleas(theme) {
+    if (!azaleaSets.has(theme.id)) azaleaSets.set(theme.id, buildAzaleas(theme))
+    return azaleaSets.get(theme.id)
+}
+
+function buildAzaleas(theme) {
+    {
         const random = seeded(1717)
         const parts = []
         theme.obstacles.slice(16, 22).forEach(({ position: [x, , z], size: [w, , d] }, index) => {
@@ -210,9 +220,13 @@ export function Azaleas({ theme }) {
             }
         })
         return parts.length ? merge(parts) : null
-    }, [theme])
+    }
+}
+
+export function Azaleas({ theme }) {
+    const geometry = useMemo(() => zenAzaleas(theme), [theme])
     const material = useMemo(() => new THREE.MeshStandardMaterial({ map: azaleaTexture(), ...reliefMaps(azaleaTexture(), { strength: 4, roughness: [0.95, 0.75] }), vertexColors: true }), [])
-    useLayoutEffect(() => () => { geometry?.dispose(); material.dispose() }, [geometry, material])
+    useLayoutEffect(() => () => material.dispose(), [material])
     return geometry && <mesh name="azaleas" geometry={geometry} material={material} />
 }
 
@@ -285,3 +299,16 @@ export function Koi({ center, radius, bounds, feed, piers = [] }) {
         </group>)}
     </group>
 }
+
+// Warm these while the visitor is still on the other side of the print:
+// this module is fetched ahead, on the approach.
+function whenIdle(callback) {
+    if (typeof window === 'undefined') return
+    if (window.requestIdleCallback) window.requestIdleCallback(callback, { timeout: 4000 })
+    else window.setTimeout(callback, 300)
+}
+
+whenIdle(() => {
+    const theme = museumPhotoTheme('zen')
+    if (theme) zenAzaleas(theme)
+})
