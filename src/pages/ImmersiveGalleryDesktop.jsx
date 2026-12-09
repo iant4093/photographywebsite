@@ -4342,6 +4342,10 @@ function MuseumDragLook({ input }) {
     }} onLostPointerCapture={() => { lastPoint.current = null }} />
 }
 
+// How far a visitor can look up or down (radians, about 77 degrees): far
+// enough to take in a skylight or the floor, short of flipping over.
+const MUSEUM_LOOK_PITCH = 1.35
+
 function NativePointerLockControls({ input, onLock, onUnlock }) {
     const { gl } = useThree()
 
@@ -4553,7 +4557,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         }
         touchEuler.setFromQuaternion(camera.quaternion, 'YXZ')
         lookYaw.current = touchEuler.y
-        lookPitch.current = THREE.MathUtils.clamp(touchEuler.x, ride.current ? -1.2 : -0.58, 0.58)
+        lookPitch.current = THREE.MathUtils.clamp(touchEuler.x, -MUSEUM_LOOK_PITCH, MUSEUM_LOOK_PITCH)
         cameraRoll.current = 0
         cameraPitchOffset.current = 0
         cameraYawOffset.current = 0
@@ -4792,7 +4796,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         if (!lookReady.current) {
             touchEuler.setFromQuaternion(camera.quaternion, 'YXZ')
             lookYaw.current = touchEuler.y
-            lookPitch.current = THREE.MathUtils.clamp(touchEuler.x, ride.current ? -1.2 : -0.58, 0.58)
+            lookPitch.current = THREE.MathUtils.clamp(touchEuler.x, -MUSEUM_LOOK_PITCH, MUSEUM_LOOK_PITCH)
             lookReady.current = true
         }
         const lookSensitivity = (touchMode ? 0.003 : 0.0024) * preferences.sensitivity
@@ -4856,8 +4860,8 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         lookYaw.current = THREE.MathUtils.euclideanModulo(lookYaw.current + Math.PI, Math.PI * 2) - Math.PI
         lookPitch.current = THREE.MathUtils.clamp(
             lookPitch.current - (frameLookY * lookSensitivity),
-            riding ? -1.2 : -0.58,
-            0.58,
+            -MUSEUM_LOOK_PITCH,
+            MUSEUM_LOOK_PITCH,
         )
         touchInput.current.lookX = 0
         touchInput.current.lookY = 0
@@ -4997,7 +5001,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             delta,
         )
         camera.rotation.set(
-            THREE.MathUtils.clamp(lookPitch.current + cameraPitchOffset.current, riding ? -1.2 : -0.58, 0.58),
+            THREE.MathUtils.clamp(lookPitch.current + cameraPitchOffset.current, -MUSEUM_LOOK_PITCH, MUSEUM_LOOK_PITCH),
             lookYaw.current + cameraYawOffset.current,
             cameraRoll.current,
             'YXZ',
@@ -5010,7 +5014,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             camera.updateProjectionMatrix()
         }
         if (thirdPerson) placeThirdPersonView(thirdPerson.current, camera, collisionLayout(), passableRoomIds.current,
-            lookYaw.current, THREE.MathUtils.clamp(lookPitch.current, riding ? -1.2 : -0.58, 0.58), delta, Boolean(seated), riding)
+            lookYaw.current, THREE.MathUtils.clamp(lookPitch.current, -MUSEUM_LOOK_PITCH, MUSEUM_LOOK_PITCH), delta, Boolean(seated), riding)
 
         if (import.meta.env.DEV && developmentJump) {
             const probe = jumpProbe.current
