@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { glowTexture, paintedTexture, seeded } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { createMuseumEmitter, playMuseumSound } from '../../museumSound'
+import { birdhouseAt } from './forestShapes'
 
 // Things to do in Firefly Glade: ring the shrine's bell (and fireflies rise
 // from the flowers), knock on the birdhouse (a robin pops out and flies off
@@ -233,7 +234,7 @@ function Robin({ ref, wings, materials }) {
         <mesh material={materials.breast} position={[0, 0.016, 0.056]} scale={[0.017, 0.014, 0.012]}><sphereGeometry args={[1, 10, 8]} /></mesh>
         <mesh material={materials.beak} position={[0, 0.023, 0.075]} rotation={[Math.PI / 2, 0, 0]}><coneGeometry args={[0.006, 0.02, 6]} /></mesh>
         {[-1, 1].map(side => <mesh key={side} material={materials.eye} position={[side * 0.017, 0.032, 0.058]}><sphereGeometry args={[0.0045, 6, 5]} /></mesh>)}
-        <mesh material={materials.back} position={[0, 0.01, -0.07]} rotation={[-0.35, 0, 0]}><boxGeometry args={[0.032, 0.006, 0.05]} /></mesh>
+        <mesh material={materials.back} position={[0, 0.01, -0.065]} rotation={[-0.35, 0, 0]}><boxGeometry args={[0.032, 0.006, 0.04]} /></mesh>
         {[-1, 1].map((side, index) => <group key={side} ref={element => { wings.current[index] = element }} position={[side * 0.026, 0.014, 0.002]}>
             <mesh material={materials.wing} position={[side * 0.026, 0, -0.006]}><boxGeometry args={[0.052, 0.005, 0.046]} /></mesh>
         </group>)}
@@ -259,12 +260,12 @@ const bezier = (out, a, b, c, d, t) => {
 // perch, looks about, and flies off into the oak across the path. Knock
 // while it is away and nobody answers; it comes home after a while.
 export function Birdhouse({ bench, scope, active }) {
-    const [bx, , bz] = bench.position
-    const house = useMemo(() => [bx + 0.28, 2.42, bz - 0.85], [bx, bz])
+    const house = useMemo(() => birdhouseAt(bench), [bench])
     const path = useMemo(() => {
         const [hx, hy, hz] = house
-        // The perch peg sticks out under the hole on the house's -x face.
-        const perch = [hx - 0.21, hy - 0.035, hz]
+        // The perch peg sticks out under the hole on the house's -x face
+        // (far enough that the robin's tail clears the wall).
+        const perch = [hx - 0.275, hy - 0.035, hz]
         return {
             inside: [hx + 0.02, hy, hz], hole: [hx - 0.19, hy + 0.01, hz], perch,
             flight: [perch, [perch[0] - 1.3, perch[1] + 0.5, perch[2] - 0.2], [hx + 1.6, hy + 2.3, hz - 2.0], [7.3, 6.8, -11.2]],

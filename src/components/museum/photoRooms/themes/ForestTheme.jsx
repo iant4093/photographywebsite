@@ -3,8 +3,11 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
+import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost } from './ForestSet'
+import { MOSS, SUN_SIDE, mossy, trunkGeometry } from './forestShapes'
+import { asset, compose, inFootprint, merge, part } from './forestZenGeometry'
 import { ForestLife } from './ForestLife'
 import { useSeason } from './roomAmbience'
 
@@ -15,7 +18,6 @@ import { useSeason } from './roomAmbience'
 const SUN = [0.55, 0.16, -0.82]
 // Where the shafts of light come from (steeper than the sun, for the look).
 const SHAFT = new THREE.Vector3(0.45, 0.75, -0.48).normalize()
-const SUN_SIDE = new THREE.Vector3(SUN[0], 0.35, SUN[2]).normalize()
 const EYE = [0, 1.94, -3]
 // Where the moon rides at night, in the gap in the canopy ahead.
 const MOON = [-0.32, 0.5, -0.8]
@@ -44,38 +46,6 @@ function photoBlocker(screen, margin = 0.7) {
     }
 }
 
-const scratch = { color: new THREE.Color(), point: new THREE.Vector3(), normal: new THREE.Vector3() }
-
-// A piece of a merged mesh: placed by `matrix`, then coloured per vertex in
-// world space (`shade(color, point, normal)`), non-indexed.
-function part(geometry, matrix, color = '#ffffff', shade = null) {
-    const result = geometry.index ? geometry.toNonIndexed() : geometry.clone()
-    geometry.dispose()
-    if (matrix) result.applyMatrix4(matrix)
-    const position = result.getAttribute('position')
-    const normal = result.getAttribute('normal')
-    const colors = new Float32Array(position.count * 3)
-    const base = new THREE.Color(color)
-    for (let index = 0; index < position.count; index += 1) {
-        scratch.color.copy(base)
-        if (shade) shade(scratch.color, scratch.point.fromBufferAttribute(position, index), scratch.normal.fromBufferAttribute(normal, index))
-        colors[index * 3] = scratch.color.r
-        colors[index * 3 + 1] = scratch.color.g
-        colors[index * 3 + 2] = scratch.color.b
-    }
-    result.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    return result
-}
-
-function merge(parts) {
-    const geometry = mergeGeometries(parts, false)
-    parts.forEach(item => item.dispose())
-    return geometry
-}
-
-const compose = (position, rotation = [0, 0, 0], scale = 1) => new THREE.Matrix4().compose(new THREE.Vector3(...position),
-    rotation instanceof THREE.Quaternion ? rotation : new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),
-    new THREE.Vector3(...(Array.isArray(scale) ? scale : [scale, scale, scale])))
 const UP = new THREE.Vector3(0, 1, 0)
 const toward = direction => new THREE.Quaternion().setFromUnitVectors(UP, direction.clone().normalize())
 
@@ -99,6 +69,13 @@ function leafShape(context, length, width) {
 }
 
 const pick = (random, list) => list[Math.floor(random() * list.length)]
+
+// Plain geometries merged into one (no vertex colours).
+const mergeParts = list => mergeGeometries(list.map(item => {
+    const flat = item.index ? item.toNonIndexed() : item
+    if (flat !== item) item.dispose()
+    return flat
+}), false)
 
 // -------------------------------------------------------------- textures
 
@@ -355,50 +332,6 @@ const rockTexture = () => paintedTexture('forest-rock-2', 512, (context, size, r
     }
 }, { repeat: [2, 2] })
 
-// Weathered planks for the shrine frame.
-const plankTexture = () => paintedTexture('forest-planks', 512, (context, size, random) => {
-    context.fillStyle = '#8a6a48'
-    context.fillRect(0, 0, size, size)
-    for (let index = 0; index < 260; index += 1) {
-        const y = random() * size
-        context.strokeStyle = pick(random, ['rgba(70,50,32,0.6)', 'rgba(150,120,86,0.5)', 'rgba(50,36,22,0.5)'])
-        context.lineWidth = 0.8 + random() * 2
-        context.beginPath(); context.moveTo(0, y)
-        for (let x = 0; x <= size; x += 32) context.lineTo(x, y + Math.sin(x * 0.015 + y) * 3)
-        context.stroke()
-    }
-    for (let index = 0; index < 8; index += 1) {
-        const x = random() * size
-        const y = random() * size
-        context.fillStyle = 'rgba(50,32,18,0.7)'
-        context.beginPath(); context.ellipse(x, y, 6 + random() * 5, 3 + random() * 2, 0, 0, Math.PI * 2); context.fill()
-    }
-})
-
-// Wooden shingles in overlapping courses, mossy at the bottom edges.
-const shingleTexture = () => paintedTexture('forest-shingles', 512, (context, size, random) => {
-    context.fillStyle = '#4a3a2a'
-    context.fillRect(0, 0, size, size)
-    const rows = 8
-    for (let row = 0; row < rows; row += 1) {
-        const y = row * size / rows
-        let x = row % 2 ? -size / 16 : 0
-        while (x < size) {
-            const w = size / 10 + random() * size / 14
-            const tone = 90 + random() * 50
-            context.fillStyle = `rgb(${tone},${tone * 0.78},${tone * 0.58})`
-            context.fillRect(x + 1, y, w - 2, size / rows - 2)
-            context.fillStyle = 'rgba(20,14,8,0.6)'
-            context.fillRect(x + 1, y + size / rows - 6, w - 2, 4)
-            if (random() < 0.35) {
-                context.fillStyle = 'rgba(96,120,50,0.6)'
-                context.fillRect(x + 1, y + size / rows - 12, w * random(), 6)
-            }
-            x += w
-        }
-    }
-})
-
 // A far treeline painted as a matte: trunks over dark understory, crowns lit
 // gold on the sun side, misty at the foot. Wrapped round the clearing.
 // (1024 px spans about 58 m across and 28 m up, so shapes are drawn narrow.)
@@ -498,8 +431,6 @@ const MATERIALS = {
     get litter() { return this._litter ??= new THREE.MeshStandardMaterial({ map: litterTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }) },
     get bloom() { return this._bloom ??= new THREE.MeshStandardMaterial({ map: bloomTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6 }) },
     get stem() { return this._stem ??= new THREE.MeshStandardMaterial({ color: '#4a6a26', roughness: 0.8 }) },
-    get planks() { return this._planks ??= new THREE.MeshStandardMaterial({ map: plankTexture(), ...reliefMaps(plankTexture(), { strength: 2.4, roughness: [0.95, 0.75] }) }) },
-    get shingles() { return this._shingles ??= new THREE.MeshStandardMaterial({ map: shingleTexture(), ...reliefMaps(shingleTexture(), { strength: 3 }), side: THREE.DoubleSide }) },
     get cap() { return this._cap ??= new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45 }) },
     get capStem() { return this._capStem ??= new THREE.MeshStandardMaterial({ color: '#efe4cc', roughness: 0.8 }) },
 }
@@ -568,7 +499,21 @@ function grassMaterial() {
     return material
 }
 
-function Grass({ quality, ambience }) {
+// Ground the visitor never walks that something stands on: grass, ferns and
+// flowers are kept out from under it (the stream is handled on its own).
+const standing = theme => theme.obstacles.filter(obstacle => obstacle.shade !== false && obstacle.size[0] !== 1.1)
+const trunks = (theme, quality = 'high') => [...theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1).map(obstacle => obstacle.position),
+    ...ringTrees(quality).map(([x, z]) => [x, 0, z])]
+const clear = (theme, pad, treePad, quality) => {
+    const blocks = standing(theme)
+    const trees = trunks(theme, quality)
+    const rocks = rockLayout(theme)
+    return (x, z) => blocks.some(obstacle => inFootprint(obstacle, x, z, pad)) || trees.some(([tx, , tz]) => Math.hypot(x - tx, z - tz) < treePad)
+        || rocks.some(({ at, reach }) => Math.hypot(x - at[0], z - at[2]) < reach + pad)
+        || (Math.abs(x - FOOTBRIDGE[0]) < 2.3 + pad && Math.abs(z - FOOTBRIDGE[1]) < 0.8 + pad)
+}
+
+function Grass({ theme, quality, ambience }) {
     const { geometry, material, items } = useMemo(() => {
         const blade = new THREE.BufferGeometry()
         // A tapering blade, three segments high, 0..1 tall.
@@ -578,6 +523,7 @@ function Grass({ quality, ambience }) {
         blade.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6])
         blade.computeVertexNormals()
         const random = seeded(77)
+        const blocked = clear(theme, 0.06, 1.45, quality)
         const count = quality === 'high' ? 24000 : 8000
         const tints = ['#58772a', '#6f8c33', '#8a9a3a', '#4b6a25', '#a39a45', '#7a8a30']
         const result = []
@@ -588,6 +534,7 @@ function Grass({ quality, ambience }) {
             if (z < 0.4 && z > -31 && Math.abs(x - pathX(z)) < pathWidth(z) / 2 + 0.15 + 0.5 * random()) continue
             if (z > -1.4 && Math.abs(x) < 1.8) continue
             if (x < -13.7 && x > -16.8) continue
+            if (blocked(x, z)) continue
             // Thinner in the deep shade under the oaks at the edges.
             const h = 0.3 + random() * 0.55
             result.push({ position: [x, 0, z], rotation: [0, random() * Math.PI, 0], scale: [1 + random(), h, 1], color: pick(random, tints) })
@@ -595,11 +542,14 @@ function Grass({ quality, ambience }) {
         // Reeds along both banks of the stream.
         for (let index = 0; index < (quality === 'high' ? 700 : 260); index += 1) {
             const side = random() < 0.5 ? -1 : 1
-            result.push({ position: [-15.2 + side * (1.3 + random() * 0.55), 0, 3 - random() * 44], rotation: [0, random() * Math.PI, 0],
+            const rx = -15.2 + side * (1.3 + random() * 0.55)
+            const rz = 3 - random() * 44
+            if (blocked(rx, rz)) continue
+            result.push({ position: [rx, 0, rz], rotation: [0, random() * Math.PI, 0],
                 scale: [1.6 + random(), 0.9 + random() * 0.9, 1], color: pick(random, ['#5a7428', '#6e8a30', '#4a6224', '#8a8a3a']) })
         }
         return { geometry: blade, material: grassMaterial(), items: result }
-    }, [quality])
+    }, [quality, theme])
     useShaderTime([material])
     useFrame(() => {
         const { wind } = material.userData
@@ -610,41 +560,10 @@ function Grass({ quality, ambience }) {
         const sway = MATERIALS.leaves.userData.shader?.uniforms.swayAmount
         if (sway) sway.value = 0.06 * (1 + 2.2 * ambience.gust)
     })
-    return <Instances geometry={geometry} material={material} items={items} />
+    return <group name="grass"><Instances geometry={geometry} material={material} items={items} /></group>
 }
 
 // ------------------------------------------------------------------ trees
-
-// A trunk: tapering, with buttress roots, bark ridges and a gentle lean.
-function trunkGeometry(random, radius, height, lean, segments = 14, rows = 10) {
-    const geometry = new THREE.CylinderGeometry(radius * 0.52, radius, height, segments, rows, true)
-    geometry.translate(0, height / 2 - 0.15, 0)
-    const position = geometry.getAttribute('position')
-    const phase = random() * 6
-    const roots = 4 + Math.floor(random() * 3)
-    for (let index = 0; index < position.count; index += 1) {
-        let x = position.getX(index)
-        const y = position.getY(index)
-        let z = position.getZ(index)
-        const angle = Math.atan2(z, x)
-        let grow = 1 + 0.07 * Math.sin(angle * 3 + y * 1.1 + phase)
-        grow += Math.pow(Math.max(0, 1 - y / 1.5), 2.4) * (0.35 + 0.9 * Math.max(0, Math.sin(angle * roots + phase)))
-        x *= grow
-        z *= grow
-        const bend = Math.max(0, y) ** 2 / height
-        position.setXYZ(index, x + lean[0] * bend, y, z + lean[1] * bend)
-    }
-    geometry.computeVertexNormals()
-    return geometry
-}
-
-// Bark tinted mossy low on the trunk and on the side away from the sun.
-const MOSS = new THREE.Color('#7f9a3c')
-const mossy = (low, high = 0.55) => (color, point, normal) => {
-    const away = 0.5 - 0.5 * (normal.x * SUN_SIDE.x + normal.z * SUN_SIDE.z)
-    const amount = THREE.MathUtils.smoothstep(low - point.y, 0, low) * (0.35 + 0.65 * away) + Math.max(0, normal.y) * high
-    color.lerp(MOSS, THREE.MathUtils.clamp(amount * (0.75 + 0.5 * Math.sin(point.x * 3.1 + point.z * 2.3)), 0, 0.85))
-}
 
 // Leaf cards for a clump of canopy. Tops and the sun side are lit gold,
 // the undersides deep green.
@@ -666,6 +585,28 @@ function clump(cards, random, center, radius, count, { scale = [1.1, 1.8], hue =
         const color = shade.clone().lerp(base, top * (1 - dark * 0.5)).lerp(lit, sun * 0.55 * (1 - dark))
         cards.push({ position, rotation: [random() * Math.PI, random() * Math.PI, random() * Math.PI], scale: s, color })
     }
+}
+
+// The second ring of trees, deeper in: out of the stream and clear of the
+// footbridge past the shrine.
+const ringCache = new Map()
+function ringTrees(quality) {
+    if (ringCache.has(quality)) return ringCache.get(quality)
+    const random = seeded(302)
+    const count = quality === 'high' ? 44 : 22
+    const result = []
+    for (let index = 0; index < count; index += 1) {
+        const angle = (index / count) * Math.PI * 2 + random() * 0.12
+        const rx = 21 + random() * 8
+        const rz = 23 + random() * 8
+        let x = Math.cos(angle) * rx
+        const z = -19 + Math.sin(angle) * rz
+        if (x > -18.6 && x < -11.8) x = x < -15.2 ? -18.6 : -11.8
+        if (Math.hypot(x - FOOTBRIDGE[0], z - FOOTBRIDGE[1]) < 3.4) x += x < FOOTBRIDGE[0] ? -2 : 2
+        result.push([x, z])
+    }
+    ringCache.set(quality, result)
+    return result
 }
 
 function buildForest(trees, theme, quality) {
@@ -708,16 +649,16 @@ function buildForest(trees, theme, quality) {
         clump(cards, random, [top[0], top[1] + height * 0.12, top[2]], height * 0.22, Math.round(perClump * 1.3 * density), { scale: cardScale, hue, dark, blocked })
     }
     // The oaks round the clearing (their trunks are the room's obstacles).
-    trees.forEach(({ position: [x, , z] }, index) => tree(x, z, { height: 9 + random() * 4.5, radius: 0.5 + random() * 0.16, ivy: index % 3 !== 1 }))
+    trees.forEach(({ position: [x, , z] }, index) => {
+        asset(`oak-${index}`)
+        tree(x, z, { height: 9 + random() * 4.5, radius: 0.5 + random() * 0.16, ivy: index % 3 !== 1 })
+    })
     // A second ring of trees deeper in, darker in their own shade.
-    const ring = quality === 'high' ? 44 : 22
-    for (let index = 0; index < ring; index += 1) {
-        const angle = (index / ring) * Math.PI * 2 + random() * 0.12
-        const rx = 21 + random() * 8
-        const rz = 23 + random() * 8
-        tree(Math.cos(angle) * rx, -19 + Math.sin(angle) * rz, { height: 11 + random() * 6, radius: 0.45 + random() * 0.2, dark: 0.55,
+    ringTrees(quality).forEach(([x, z], index) => {
+        asset(`ring-${index}`)
+        tree(x, z, { height: 11 + random() * 6, radius: 0.45 + random() * 0.2, dark: 0.55,
             clumps: 3, perClump: 46, cardScale: [1.8, 2.8], segments: 8 })
-    }
+    })
     // Undergrowth: low leafy shrubs along the forest edge.
     for (let index = 0; index < (quality === 'high' ? 46 : 22); index += 1) {
         const side = index % 2 ? 1 : -1
@@ -733,45 +674,125 @@ function buildForest(trees, theme, quality) {
     return { wood, cards }
 }
 
+// A cap over the open top (or end) ring of a tube: a fan from its centre,
+// UVs laid out flat for the rings of the cut face.
+function capRing(geometry, pick, centre, radius) {
+    const position = geometry.getAttribute('position')
+    const ring = []
+    for (let index = 0; index < position.count; index += 1) if (pick(position.getX(index), position.getY(index), position.getZ(index))) ring.push(index)
+    const point = new THREE.Vector3()
+    const positions = []
+    const uvs = []
+    const angleOf = index => {
+        point.fromBufferAttribute(position, index).sub(centre.point)
+        return Math.atan2(point.dot(centre.v), point.dot(centre.u))
+    }
+    ring.sort((a, b) => angleOf(a) - angleOf(b))
+    const uvOf = p => {
+        const d = p.clone().sub(centre.point)
+        return [0.5 + d.dot(centre.u) / radius * 0.5, 0.5 + d.dot(centre.v) / radius * 0.5]
+    }
+    for (let index = 0; index < ring.length; index += 1) {
+        const a = new THREE.Vector3().fromBufferAttribute(position, ring[index])
+        const b = new THREE.Vector3().fromBufferAttribute(position, ring[(index + 1) % ring.length])
+        if (a.distanceToSquared(b) < 1e-10) continue
+        for (const p of centre.flip ? [centre.point, b, a] : [centre.point, a, b]) {
+            positions.push(p.x, p.y, p.z)
+            uvs.push(...uvOf(p))
+        }
+    }
+    const cap = new THREE.BufferGeometry()
+    cap.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    cap.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    cap.computeVertexNormals()
+    return cap
+}
+
+// A fallen log along x: bark ridges, a slight taper and sag, both ends sawn.
+function logGeometry(random, radius, length) {
+    const geometry = new THREE.CylinderGeometry(radius * 0.9, radius, length, 22, 14, true)
+    const position = geometry.getAttribute('position')
+    const phase = random() * 6
+    for (let index = 0; index < position.count; index += 1) {
+        const x = position.getX(index)
+        const y = position.getY(index)
+        const z = position.getZ(index)
+        const a = Math.atan2(z, x)
+        const t = y / length
+        const ridge = 1 + 0.045 * Math.sin(a * 9 + Math.sin(y * 2.1 + phase) * 1.3) + 0.03 * Math.sin(a * 3 + y * 0.8 + phase) + 0.02 * Math.sin(y * 7.3 + a * 2)
+        position.setXYZ(index, x * ridge, y, z * ridge - 0.06 * (1 - 4 * t * t))
+    }
+    geometry.computeVertexNormals()
+    // Bark at the trunks' scale (their texture repeats round 3.6 m and up 7 m).
+    const uv = geometry.getAttribute('uv')
+    for (let index = 0; index < uv.count; index += 1) uv.setXY(index, uv.getX(index) * Math.PI * 2 * radius / 7.2, uv.getY(index) * length / 5)
+    const caps = [1, -1].map(end => capRing(geometry, (px, py) => Math.abs(py - end * length / 2) < 1e-4,
+        { point: new THREE.Vector3(0, end * length / 2, 0), u: new THREE.Vector3(1, 0, 0), v: new THREE.Vector3(0, 0, 1), flip: end > 0 }, radius))
+    geometry.rotateZ(Math.PI / 2)
+    caps.forEach(cap => cap.rotateZ(Math.PI / 2))
+    return { side: geometry, caps }
+}
+
+// Fallen logs: obstacles 4-6 m long and under a metre deep (not the shrine's 9 m footing).
+const isLog = obstacle => obstacle.size[0] >= 4 && obstacle.size[0] < 6 && obstacle.size[2] < 1.2
+
+// Shelf fungi on a log's flank.
+const fungus = () => new THREE.SphereGeometry(1, 12, 4, 0, Math.PI, 0, Math.PI / 2)
+
 function Forest({ theme, quality }) {
     const { trunks, cards, caps } = useMemo(() => {
         const trees = theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1)
         const { wood, cards: leafCards } = buildForest(trees, theme, quality)
         const random = seeded(404)
         const capParts = []
+        const mossBack = (color, point, normal) => color.lerp(MOSS, THREE.MathUtils.clamp(normal.y * 1.15 + 0.1 + 0.25 * Math.sin(point.x * 4 + point.z * 3) * Math.sin(point.x * 1.3), 0, 0.9))
         // Fallen logs (obstacles at least 4 m long and under a metre deep).
-        for (const { position: [x, , z], size: [length], rotationY } of theme.obstacles.filter(obstacle => obstacle.size[0] >= 4 && obstacle.size[2] < 1.2)) {
+        theme.obstacles.filter(isLog).forEach(({ position: [x, , z], size: [length], rotationY }, number) => {
+            asset(`log-${number}`)
             const radius = 0.34 + random() * 0.06
-            const log = new THREE.CylinderGeometry(radius * 0.92, radius, length, 16, 6, true).rotateZ(Math.PI / 2)
             const where = compose([x, radius * 0.82, z], [0, rotationY, 0])
-            wood.push(part(log, where, '#cfbfa8', (color, point, normal) => color.lerp(MOSS, THREE.MathUtils.clamp(normal.y * 0.9 + 0.15 * Math.sin(point.x * 4 + point.z * 3), 0, 0.8))))
-            for (const end of [-1, 1]) {
-                const face = new THREE.CircleGeometry(radius * (end > 0 ? 0.92 : 1), 18).rotateY(end * Math.PI / 2).translate(end * length / 2, 0, 0)
-                capParts.push(part(face, where))
+            const log = logGeometry(random, radius, length - 0.1)
+            wood.push(part(log.side, where, '#cfbfa8', mossBack))
+            log.caps.forEach(cap => capParts.push(part(cap, where)))
+            // Broken branch stubs, and bracket fungi on the shaded flank.
+            for (const [along, a, reach] of [[0.15, -0.5, 0.9], [-0.28, 0.7, 0.5]]) {
+                wood.push(part(new THREE.CylinderGeometry(0.04, 0.09, reach, 7, 1, true), where.clone()
+                    .multiply(compose([length * along, Math.cos(a) * (radius + reach * 0.35), Math.sin(a) * (radius + reach * 0.35)], [a, 0, (random() - 0.5) * 0.6])), '#cfbfa8', mossy(0, 0.5)))
             }
-            // A broken branch stub.
-            wood.push(part(new THREE.CylinderGeometry(0.05, 0.1, 0.9, 6, 1, true), compose([x, radius * 0.82, z], [0, rotationY, 0])
-                .multiply(compose([length * 0.15, radius + 0.25, 0], [0.4, 0, -0.5])), '#cfbfa8', mossy(0, 0.5)))
-        }
+            for (let shelf = 0; shelf < 4; shelf += 1) {
+                const along = (random() - 0.5) * length * 0.6
+                const a = 1.75 + random() * 0.4
+                const s = 0.05 + random() * 0.05
+                wood.push(part(fungus(), where.clone().multiply(compose([along, Math.cos(a) * radius * 0.96, Math.sin(a) * radius * 0.96], [0, 0, 0], [s, s * 0.3, s * 0.8])),
+                    pick(random, ['#e8d4a8', '#d8a860', '#f0e4c8'])))
+            }
+        })
         // A cut stump, mossy, with rings on top (the 1 m obstacle).
         for (const { position: [x, , z] } of theme.obstacles.filter(obstacle => obstacle.size[0] === 1 && obstacle.size[2] === 1)) {
-            wood.push(part(trunkGeometry(random, 0.46, 0.85, [0, 0], 14, 3), compose([x, 0, z]), '#d0c0a8', mossy(0.9, 0.2)))
-            capParts.push(part(new THREE.CircleGeometry(0.24, 18).rotateX(-Math.PI / 2), compose([x, 0.7, z])))
+            asset('stump')
+            const stump = trunkGeometry(random, 0.46, 0.85, [0, 0], 18, 4, 0.6)
+            const top = 0.85 - 0.15
+            capParts.push(part(capRing(stump, (px, py) => Math.abs(py - top) < 1e-4, { point: new THREE.Vector3(0, top - 0.015, 0), u: new THREE.Vector3(1, 0, 0), v: new THREE.Vector3(0, 0, -1) }, 0.26),
+                compose([x, 0, z])))
+            wood.push(part(stump, compose([x, 0, z]), '#d0c0a8', mossy(0.9, 0.2)))
         }
         // Rounds of log set across the stream as stepping stones.
-        for (const [x, z] of [[-16.35, -9.3], [-15.65, -9.6], [-14.95, -9.35], [-14.25, -9.65]]) {
+        ;[[-16.35, -9.3], [-15.65, -9.6], [-14.95, -9.35], [-14.25, -9.65]].forEach(([x, z], number) => {
+            asset(`round-${number}`)
             const r = 0.22 + random() * 0.06
-            wood.push(part(new THREE.CylinderGeometry(r, r * 1.05, 0.42, 14, 1, true), compose([x, 0.05, z], [0, random() * 6, 0]), '#cfbfa8', mossy(0.25, 0)))
-            capParts.push(part(new THREE.CircleGeometry(r, 16).rotateX(-Math.PI / 2), compose([x, 0.26, z])))
-        }
+            const round = new THREE.CylinderGeometry(r, r * 1.05, 0.42, 16, 1, true)
+            capParts.push(part(capRing(round, (px, py) => Math.abs(py - 0.21) < 1e-4, { point: new THREE.Vector3(0, 0.21, 0), u: new THREE.Vector3(1, 0, 0), v: new THREE.Vector3(0, 0, -1) }, r),
+                compose([x, 0.05, z], [0, random() * 6, 0])))
+            wood.push(part(round, compose([x, 0.05, z], [0, random() * 6, 0]), '#cfbfa8', mossy(0.25, 0)))
+        })
         return { trunks: merge(wood), cards: leafCards, caps: merge(capParts) }
     }, [theme, quality])
     const card = useMemo(() => part(new THREE.PlaneGeometry(1.2, 1.2)), [])
     useShaderTime([MATERIALS.leaves])
-    return <group>
+    return <group name="woods">
         <mesh geometry={trunks} material={MATERIALS.bark} />
         <mesh geometry={caps} material={MATERIALS.logEnd} />
-        <Instances geometry={card} material={MATERIALS.leaves} items={cards} />
+        <group name="canopy"><Instances geometry={card} material={MATERIALS.leaves} items={cards} /></group>
     </group>
 }
 
@@ -782,7 +803,7 @@ function GroundCover({ theme, quality }) {
     const { fern, ferns, litter, blooms, stems, caps, pebbles, shrooms } = useMemo(() => {
         const random = seeded(515)
         const trees = theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1).map(obstacle => obstacle.position)
-        const logs = theme.obstacles.filter(obstacle => (obstacle.size[0] >= 4 && obstacle.size[2] < 1.2) || (obstacle.size[0] === 1 && obstacle.size[2] === 1))
+        const logs = theme.obstacles.filter(obstacle => isLog(obstacle) || (obstacle.size[0] === 1 && obstacle.size[2] === 1))
         const onPath = (x, z, pad = 0) => z < 0.6 && z > -31 && Math.abs(x - pathX(z)) < pathWidth(z) / 2 + pad
         // A fern: eight arching fronds.
         const fronds = []
@@ -800,8 +821,11 @@ function GroundCover({ theme, quality }) {
         }
         const fernItems = []
         const fernTints = ['#c8e0a0', '#e0e8b0', '#b0c890', '#f0e0a0']
+        const fernBlocked = clear(theme, 0.3, 1.25, quality)
+        const flowerBlocked = clear(theme, 0.15, 1.3, quality)
+        const shroomBlocked = clear(theme, 0.4, 1.55, quality)
         const addFern = (x, z, s = 1) => {
-            if (onPath(x, z, 0.4) || (x < -13.6 && x > -16.8) || (z > -1.6 && Math.abs(x) < 2)) return
+            if (fernBlocked(x, z) || onPath(x, z, 0.4) || (x < -13.6 && x > -16.8) || (z > -1.6 && Math.abs(x) < 2)) return
             fernItems.push({ position: [x, 0, z], rotation: [0, random() * 6, 0], scale: (0.8 + random() * 0.7) * s, color: pick(random, fernTints) })
         }
         for (const [x, , z] of trees) for (let index = 0; index < (high ? 5 : 3); index += 1) {
@@ -811,8 +835,8 @@ function GroundCover({ theme, quality }) {
         }
         for (const { position: [x, , z], size: [w], rotationY } of logs) for (let index = 0; index < 4; index += 1) {
             const along = (random() - 0.5) * w
-            const side = random() < 0.5 ? -0.9 : 0.9
-            addFern(x + Math.cos(rotationY) * along + Math.sin(rotationY) * side, z - Math.sin(rotationY) * along + Math.cos(rotationY) * side, 0.9)
+            const side = random() < 0.5 ? -1.3 : 1.3
+            addFern(x + Math.cos(rotationY) * along + Math.sin(rotationY) * side, z - Math.sin(rotationY) * along + Math.cos(rotationY) * side, 0.8)
         }
         for (let index = 0; index < (high ? 90 : 40); index += 1) {
             const side = random() < 0.5 ? -1 : 1
@@ -846,7 +870,7 @@ function GroundCover({ theme, quality }) {
             for (let index = 0; index < (high ? 26 : 14); index += 1) {
                 const x = cx + (random() - 0.5) * 3.2
                 const z = cz + (random() - 0.5) * 3.2
-                if (onPath(x, z, 0.3) || x < -13.4 || (z > -1.6 && Math.abs(x) < 2)) continue
+                if (flowerBlocked(x, z) || onPath(x, z, 0.3) || x < -13.4 || (z > -1.6 && Math.abs(x) < 2)) continue
                 const h = 0.32 + random() * 0.4
                 stemItems.push({ position: [x, h / 2, z], rotation: [(random() - 0.5) * 0.2, 0, (random() - 0.5) * 0.2], scale: [1, h, 1] })
                 bloomItems.push({ position: [x, h, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.9, 0, random() * 6], scale: 0.1 + random() * 0.07,
@@ -870,9 +894,10 @@ function GroundCover({ theme, quality }) {
         const addShrooms = (x, z) => {
             const colour = pick(random, capColours)
             for (let index = 0; index < 3 + Math.floor(random() * 4); index += 1) {
-                const px = x + (random() - 0.5) * 0.6
-                const pz = z + (random() - 0.5) * 0.6
+                const px = x + (random() - 0.5) * 0.5
+                const pz = z + (random() - 0.5) * 0.5
                 const s = 0.7 + random() * 0.9
+                if (shroomBlocked(px, pz)) continue
                 const tilt = [(random() - 0.5) * 0.3, 0, (random() - 0.5) * 0.3]
                 shroomItems.push({ position: [px, 0, pz], rotation: tilt, scale: s })
                 shroomCaps.push({ position: [px, 0.13 * s, pz], rotation: tilt, scale: [s, s * 0.62, s], color: colour })
@@ -880,10 +905,13 @@ function GroundCover({ theme, quality }) {
         }
         for (const { position: [x, , z], size: [w], rotationY } of logs) for (let index = 0; index < 3; index += 1) {
             const along = (random() - 0.5) * w * 0.8
-            const side = random() < 0.5 ? -0.6 : 0.6
+            const side = random() < 0.5 ? -0.9 : 0.9
             addShrooms(x + Math.cos(rotationY) * along + Math.sin(rotationY) * side, z - Math.sin(rotationY) * along + Math.cos(rotationY) * side)
         }
-        for (const [x, , z] of trees) if (random() < 0.6) addShrooms(x + (random() < 0.5 ? -0.9 : 0.9), z + (random() - 0.5) * 1.4)
+        for (const [x, , z] of trees) if (random() < 0.6) {
+            const a = random() * Math.PI * 2
+            addShrooms(x + Math.cos(a) * 1.85, z + Math.sin(a) * 1.85)
+        }
         // Pebbles along the path edges.
         const pebbleItems = []
         for (let index = 0; index < (high ? 110 : 50); index += 1) {
@@ -895,59 +923,80 @@ function GroundCover({ theme, quality }) {
             pebbleItems.push({ position: [x, s * 0.2, z], rotation: [0, random() * 6, 0], scale: [s * (1 + random() * 0.6), s * 0.8, s] })
         }
         return { fern: merge(fronds), ferns: fernItems, litter: litterItems, blooms: bloomItems, stems: stemItems, caps: shroomCaps, pebbles: pebbleItems, shrooms: shroomItems }
-    }, [theme, high])
+    }, [theme, high, quality])
     const geometries = useMemo(() => ({
         litter: new THREE.PlaneGeometry(1, 1),
         bloom: new THREE.PlaneGeometry(1, 1),
         stem: new THREE.CylinderGeometry(0.006, 0.009, 1, 4, 1, true),
-        shroomStem: new THREE.CylinderGeometry(0.022, 0.032, 0.14, 8, 1).translate(0, 0.07, 0),
+        // The stem, a skirt-ring under the cap, and the gills (a pale disc under it).
+        shroomStem: mergeParts([new THREE.CylinderGeometry(0.02, 0.03, 0.135, 8, 1).translate(0, 0.0675, 0),
+            new THREE.TorusGeometry(0.024, 0.006, 5, 10).rotateX(Math.PI / 2).translate(0, 0.1, 0),
+            new THREE.CircleGeometry(0.071, 14).rotateX(Math.PI / 2).translate(0, 0.128, 0)]),
         cap: new THREE.SphereGeometry(0.075, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2),
         pebble: rockGeometry(61, 1, 1, 0.6),
     }), [])
     useShaderTime([MATERIALS.fern])
-    return <group>
-        <Instances geometry={fern} material={MATERIALS.fern} items={ferns} />
-        <Instances geometry={geometries.litter} material={MATERIALS.litter} items={litter} />
-        <Instances geometry={geometries.stem} material={MATERIALS.stem} items={stems} />
-        <Instances geometry={geometries.bloom} material={MATERIALS.bloom} items={blooms} />
-        <Instances geometry={geometries.shroomStem} material={MATERIALS.capStem} items={shrooms} />
-        <Instances geometry={geometries.cap} material={MATERIALS.cap} items={caps} />
-        <Instances geometry={geometries.pebble} material={MATERIALS.pebble} items={pebbles} />
+    return <group name="ground-cover">
+        <group name="fern"><Instances geometry={fern} material={MATERIALS.fern} items={ferns} /></group>
+        <group name="litter"><Instances geometry={geometries.litter} material={MATERIALS.litter} items={litter} /></group>
+        <group name="flower"><Instances geometry={geometries.stem} material={MATERIALS.stem} items={stems} /></group>
+        <group name="flower"><Instances geometry={geometries.bloom} material={MATERIALS.bloom} items={blooms} /></group>
+        <group name="mushroom"><Instances geometry={geometries.shroomStem} material={MATERIALS.capStem} items={shrooms} /></group>
+        <group name="mushroom"><Instances geometry={geometries.cap} material={MATERIALS.cap} items={caps} /></group>
+        <group name="pebble"><Instances geometry={geometries.pebble} material={MATERIALS.pebble} items={pebbles} /></group>
     </group>
 }
 
 // ------------------------------------------------------------------ rocks
 
+// Where every boulder and bank stone lies (also read by the ground cover,
+// which keeps clear of them): seed, place, turn, size and reach.
+const rockCache = new WeakMap()
+function rockLayout(theme) {
+    if (rockCache.has(theme)) return rockCache.get(theme)
+    const random = seeded(606)
+    const list = []
+    const rocks = theme.obstacles.filter(obstacle => obstacle.size[0] > 1.2 && obstacle.size[0] < 3 && obstacle.size[2] < 3 && obstacle.shade !== false)
+    rocks.forEach(({ position: [x, , z], size: [w, , d], rotationY }, index) => {
+        list.push({ label: `boulder-${index}`, seed: 30 + index, detail: 3, at: [x, 0.15, z], turn: rotationY, scale: [w * 0.55, 0.95, d * 0.6] })
+        for (let extra = 0; extra < 2; extra += 1) {
+            const a = random() * Math.PI * 2
+            const s = 0.3 + random() * 0.25
+            list.push({ label: `boulder-${index}`, seed: 40 + index * 3 + extra, detail: 2, at: [x + Math.cos(a) * w * 0.55, 0.05, z + Math.sin(a) * d * 0.55], turn: random() * 6, scale: [s * 1.2, s, s] })
+        }
+    })
+    // Stones along the stream banks, clear of trunks, the rounds and the footbridge.
+    const trees = trunks(theme)
+    for (let index = 0; index < 22; index += 1) {
+        const side = index % 2 ? -1 : 1
+        const s = 0.25 + random() * 0.4
+        const x = -15.2 + side * (1.25 + random() * 0.3)
+        const z = 2 - index * 2 - random()
+        const turn = random() * 6
+        if (trees.some(([tx, , tz]) => Math.hypot(x - tx, z - tz) < 1.5)) continue
+        if (Math.hypot(x - FOOTBRIDGE[0], z - FOOTBRIDGE[1]) < 2.4 || Math.abs(z + 9.45) < 0.9) continue
+        list.push({ label: `bank-stone-${index}`, seed: 70 + index, detail: 2, at: [x, 0, z], turn, scale: [s * 1.4, s * 0.8, s] })
+    }
+    // How far each reaches over the ground (the noise pushes out by up to a third).
+    for (const rock of list) rock.reach = Math.max(rock.scale[0], rock.scale[2]) * 1.35
+    rockCache.set(theme, list)
+    return list
+}
+
 // Mossy boulders: the room's rock obstacles, each a cluster, plus stones
 // along the stream banks. One merged mesh, moss painted on the tops.
 function Rocks({ theme }) {
     const geometry = useMemo(() => {
-        const random = seeded(606)
-        const parts = []
         const mossTop = (color, point, normal) => {
             const moss = THREE.MathUtils.smoothstep(normal.y, 0.25, 0.75) * (0.7 + 0.3 * Math.sin(point.x * 5 + point.z * 4))
             color.lerp(MOSS, THREE.MathUtils.clamp(moss, 0, 0.9))
         }
-        const rocks = theme.obstacles.filter(obstacle => obstacle.size[0] > 1.2 && obstacle.size[0] < 3 && obstacle.size[2] < 3 && obstacle.shade !== false)
-        rocks.forEach(({ position: [x, , z], size: [w, , d], rotationY }, index) => {
-            parts.push(part(rockGeometry(30 + index, 1, 3), compose([x, 0.15, z], [0, rotationY, 0], [w * 0.55, 0.95, d * 0.6]), '#d8d4c8', mossTop))
-            for (let extra = 0; extra < 2; extra += 1) {
-                const a = random() * Math.PI * 2
-                const s = 0.3 + random() * 0.25
-                parts.push(part(rockGeometry(40 + index * 3 + extra, 1, 2), compose([x + Math.cos(a) * w * 0.55, 0.05, z + Math.sin(a) * d * 0.55], [0, random() * 6, 0], [s * 1.2, s, s]),
-                    '#d8d4c8', mossTop))
-            }
-        })
-        // Stones along the stream banks.
-        for (let index = 0; index < 22; index += 1) {
-            const side = index % 2 ? -1 : 1
-            const s = 0.25 + random() * 0.4
-            parts.push(part(rockGeometry(70 + index, 1, 2), compose([-15.2 + side * (1.25 + random() * 0.3), 0, 2 - index * 2 - random()], [0, random() * 6, 0], [s * 1.4, s * 0.8, s]),
-                '#c8c4b8', mossTop))
-        }
-        return merge(parts)
+        return merge(rockLayout(theme).map(({ label, seed, detail, at, turn, scale }) => {
+            asset(label)
+            return part(rockGeometry(seed, 1, detail), compose(at, [0, turn, 0], scale), label.startsWith('bank') ? '#c8c4b8' : '#d8d4c8', mossTop)
+        }))
     }, [theme])
-    return <mesh geometry={geometry} material={MATERIALS.rock} />
+    return <mesh name="rocks" geometry={geometry} material={MATERIALS.rock} />
 }
 
 // ----------------------------------------------------------------- stream
@@ -987,6 +1036,50 @@ void main() {
     #include <colorspace_fragment>
 }`
 
+// The plank footbridge over the stream past the shrine (out of bounds).
+const FOOTBRIDGE = [-15.2, -39.6]
+
+// The stream's banks wander: its half-width and its centre along z (both
+// inside the zone the visitor keeps out of, 1.3 m either side of x = -15.2).
+const streamEdge = (z, side) => -15.2 + 0.06 * Math.sin(z * 0.37 + 1.1) + side * (1.05 + 0.1 * Math.sin(z * 0.9 + side * 2) + 0.05 * Math.sin(z * 2.3 + side))
+
+// A ribbon along the stream: the water between its edges (side 0, uv.x
+// across for the shader's foam), or a muddy bank from just under the
+// water's edge out over the grass, fading out (vertex alpha).
+function streamRibbon(side, reach, y, fade) {
+    const positions = []
+    const uvs = []
+    const colors = []
+    const indices = []
+    const across = side ? 4 : 10
+    let rows = 0
+    for (let z = 4; z >= -42.01; z -= 0.25) {
+        for (let column = 0; column <= across; column += 1) {
+            const u = column / across
+            const x = side ? streamEdge(z, side) + side * (-0.12 + u * reach) : THREE.MathUtils.lerp(streamEdge(z, -1), streamEdge(z, 1), u)
+            positions.push(x, y, z)
+            uvs.push(side ? u : u, (4 - z) / 46)
+            colors.push(1, 1, 1, fade ? THREE.MathUtils.smoothstep(1 - u, 0, 0.55) * (0.85 + 0.15 * Math.sin(z * 3.1 + u)) : 1)
+        }
+        rows += 1
+    }
+    for (let row = 0; row < rows - 1; row += 1) for (let column = 0; column < across; column += 1) {
+        const a = row * (across + 1) + column
+        indices.push(a, a + across + 1, a + 1, a + 1, a + across + 1, a + across + 2)
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    if (geometry.getAttribute('normal').getY(0) < 0) {
+        geometry.setIndex(indices.map((value, index) => indices[index - (index % 3) + [0, 2, 1][index % 3]]))
+        geometry.computeVertexNormals()
+    }
+    return geometry
+}
+
 function Stream({ quality, ripples }) {
     const water = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, sunColour: { value: new THREE.Color('#ffd590') }, skyColour: { value: new THREE.Color('#8a7a56') },
@@ -999,149 +1092,27 @@ function Stream({ quality, ripples }) {
         const random = seeded(19)
         return Array.from({ length: quality === 'high' ? 80 : 34 }, () => {
             const s = 0.12 + random() * 0.3
-            return { position: [-15.2 + (random() - 0.5) * 2.8, 0.0, 2 - random() * 44], rotation: [0, random() * 6, 0], scale: [s * 1.3, s * 0.7, s] }
+            return { position: [-15.2 + (random() - 0.5) * 2.0, 0.0, 2 - random() * 44], rotation: [0, random() * 6, 0], scale: [s * 1.3, s * 0.7, s] }
         })
     }, [quality])
     const stone = useMemo(() => rockGeometry(5, 1, 2), [])
     const bed = useMemo(() => new THREE.MeshStandardMaterial({ map: paintedTexture('forest-streambed', 512, (context, size, random) => speckle(context, size, random, {
         base: '#3a3a2a', flecks: ['#5a5844', '#2a2a1e', '#6a6650', '#48463a'], blotches: [['rgba(90,86,70,0.5)', 40, 30], ['rgba(20,24,16,0.5)', 20, 40]], count: 12000, flecksSize: [1, 4],
     }), { repeat: [1, 14] }), roughness: 0.4 }), [])
-    const banks = useMemo(() => new THREE.MeshStandardMaterial({ map: paintedTexture('forest-mud', 512, (context, size, random) => speckle(context, size, random, {
+    const banks = useMemo(() => new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, vertexColors: true, map: paintedTexture('forest-mud', 512, (context, size, random) => speckle(context, size, random, {
         base: '#3a3020', flecks: ['#2a2216', '#4a3e2a', '#5a5030', '#3e4a22'], blotches: [['rgba(60,80,30,0.25)', 24, 50], ['rgba(20,16,10,0.25)', 24, 40]], count: 9000,
     }), { repeat: [1, 10] }), roughness: 0.55 }), [])
+    const ribbons = useMemo(() => ({ water: streamRibbon(0, 1, 0.03, false), banks: [-1, 1].map(side => streamRibbon(side, 0.75, 0.008, true)) }), [])
+    useLayoutEffect(() => () => { ribbons.water.dispose(); ribbons.banks.forEach(item => item.dispose()) }, [ribbons])
     return <group>
         <mesh material={bed} position={[-15.2, -0.12, -19]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[2.8, 46]} /></mesh>
-        {[-1, 1].map(side => <mesh key={side} material={banks} position={[-15.2 + side * 1.45, 0.006, -19]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.7, 46]} />
-        </mesh>)}
-        <mesh material={water} position={[-15.2, 0.03, -19]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[2.9, 46, 1, 1]} /></mesh>
+        {ribbons.banks.map((geometry, index) => <mesh key={index} geometry={geometry} material={banks} />)}
+        <mesh material={water} geometry={ribbons.water} />
         <Instances geometry={stone} material={MATERIALS.pebble} items={stones} />
     </group>
 }
 
-// ----------------------------------------------------------------- shrine
-
-// The photo hangs in a timber frame between two log posts under a little
-// shingled roof, with lanterns hung from the beam.
-function Shrine({ screen, photo, portal }) {
-    const [x, y, z] = screen.position
-    const { width, height } = screen
-    const postX = width / 2 + 0.5
-    const top = y + height / 2
-    const beamY = top + 0.55
-    const posts = useMemo(() => {
-        const random = seeded(808)
-        const parts = [-1, 1].map(side => part(trunkGeometry(random, 0.2, beamY + 0.35, [0, 0], 10, 4), compose([x + side * postX, 0, z - 0.12]), '#d0c0a8', mossy(1.2, 0.2)))
-        parts.push(part(new THREE.CylinderGeometry(0.17, 0.19, postX * 2 + 1.4, 10, 2, true).rotateZ(Math.PI / 2), compose([x, beamY, z - 0.12]), '#d0c0a8', mossy(0, 0.6)))
-        return merge(parts)
-    }, [x, z, postX, beamY])
-    const roofWidth = postX * 2 + 1.5
-    const frame = 0.26
-    return <group>
-        <mesh geometry={posts} material={MATERIALS.bark} />
-        {/* Shingled roof, two pitches meeting over the beam. */}
-        {[-1, 1].map(side => <mesh key={side} material={MATERIALS.shingles} position={[x, beamY + 0.5, z - 0.12 + side * 0.55]} rotation={[side * -0.75 - Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[roofWidth, 1.45]} />
-        </mesh>)}
-        <mesh material={MATERIALS.planks} position={[x, beamY + 0.98, z - 0.12]}><boxGeometry args={[roofWidth + 0.1, 0.12, 0.2]} /></mesh>
-        <group position={[x, y, z]}>
-            <mesh material={MATERIALS.planks} position={[0, 0, -0.12]}><boxGeometry args={[width + 0.3, height + 0.3, 0.1]} /></mesh>
-            {[-1, 1].map(side => <mesh key={`v${side}`} material={MATERIALS.planks} position={[side * (width / 2 + frame / 2), 0, 0]}>
-                <boxGeometry args={[frame, height + frame * 2, 0.16]} />
-            </mesh>)}
-            {[-1, 1].map(side => <mesh key={`h${side}`} material={MATERIALS.planks} position={[0, side * (height / 2 + frame / 2), 0.01]}>
-                <boxGeometry args={[width + frame * 2 + 0.12, frame, 0.18]} />
-            </mesh>)}
-            <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={{ brightness: 0.98 }} />
-        </group>
-        {/* Lanterns hung from the ends of the beam, outside the frame. */}
-        {[-1, 1].map(side => <group key={side} position={[x + side * (postX + 0.55), beamY - 0.5, z + 0.05]}>
-            <mesh position={[0, 0.3, 0]}><cylinderGeometry args={[0.008, 0.008, 0.5, 4]} /><meshStandardMaterial color="#2a2018" /></mesh>
-            <mesh><boxGeometry args={[0.2, 0.28, 0.2]} /><meshBasicMaterial color="#ffb85a" toneMapped={false} /></mesh>
-            {[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => <mesh key={`${a}${b}`} position={[a * 0.105, 0, b * 0.105]}>
-                <boxGeometry args={[0.03, 0.32, 0.03]} /><meshStandardMaterial color="#2a2018" metalness={0.5} roughness={0.5} />
-            </mesh>)}
-            <mesh position={[0, -0.16, 0]}><boxGeometry args={[0.25, 0.04, 0.25]} /><meshStandardMaterial color="#2a2018" metalness={0.5} roughness={0.5} /></mesh>
-            <mesh position={[0, 0.2, 0]} rotation={[0, Math.PI / 4, 0]}><coneGeometry args={[0.22, 0.14, 4]} /><meshStandardMaterial color="#2a2018" metalness={0.5} roughness={0.5} /></mesh>
-            <Glow color="#ffb860" size={1.8} opacity={0.55} />
-        </group>)}
-        {/* The photo's warmth, behind the frame so it never veils the print. */}
-        <Glow position={[x, y, z - 0.4]} color={photo?.tint ?? '#ffe0b0'} size={Math.max(width, height) * 1.8} opacity={0.16} />
-    </group>
-}
-
 // ------------------------------------------------------------ furniture
-
-// Several boxes as one mesh (they share the plank material).
-function boxes(list) {
-    return mergeGeometries(list.map(([w, h, d, position, rotation = [0, 0, 0]]) => {
-        const geometry = new THREE.BoxGeometry(w, h, d).toNonIndexed()
-        geometry.applyMatrix4(compose(position, rotation))
-        return geometry
-    }), false)
-}
-
-// A carved wooden sign: pale letters cut into stained planks.
-const signFace = (key, text, arrow) => signTexture(`forest-sign-${key}`, 512, 128, (context, width, height) => {
-    context.fillStyle = '#7a5a3a'
-    context.fillRect(0, 0, width, height)
-    for (let y = 6; y < height; y += 9) {
-        context.fillStyle = y % 2 ? 'rgba(50,32,18,0.35)' : 'rgba(150,116,80,0.3)'
-        context.fillRect(0, y, width, 2)
-    }
-    context.fillStyle = '#efe0c0'
-    context.font = '600 56px Georgia, serif'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    context.fillText(arrow < 0 ? `← ${text}` : arrow > 0 ? `${text} →` : text, width / 2, height / 2 + 4)
-})
-
-// A bench beside the path, a birdhouse on a pole at its end, and a
-// signpost by the entrance.
-function Furniture({ theme }) {
-    const bench = theme.obstacles.find(obstacle => obstacle.size[0] === 0.7 && obstacle.size[2] === 1.9)
-    const post = theme.obstacles.find(obstacle => obstacle.size[0] === 0.4 && obstacle.size[2] === 0.4)
-    const geometry = useMemo(() => {
-        const list = []
-        if (bench) {
-            const [x, , z] = bench.position
-            for (const dz of [-0.75, 0.75]) list.push([0.08, 0.45, 0.08, [x - 0.15, 0.225, z + dz]], [0.08, 0.95, 0.08, [x + 0.2, 0.475, z + dz], [0, 0, -0.12]],
-                [0.5, 0.06, 0.08, [x, 0.33, z + dz]])
-            for (const dx of [-0.18, 0, 0.18]) list.push([0.16, 0.05, 1.9, [x + dx - 0.02, 0.47, z]])
-            for (const y of [0.68, 0.86]) list.push([0.04, 0.13, 1.9, [x + 0.22 + (y - 0.47) * 0.12, y, z], [0, 0, -0.12]])
-            // The birdhouse pole and box at the bench's far end.
-            list.push([0.08, 2.3, 0.08, [x + 0.28, 1.15, z - 0.85]], [0.3, 0.34, 0.28, [x + 0.28, 2.42, z - 0.85]], [0.04, 0.04, 0.14, [x + 0.12, 2.32, z - 0.85], [0, Math.PI / 2, 0]])
-        }
-        if (post) {
-            const [x, , z] = post.position
-            list.push([0.12, 1.6, 0.12, [x, 0.8, z]])
-            list.push([0.92, 0.2, 0.05, [x + 0.38, 1.38, z], [0, 0.18, 0]], [0.92, 0.2, 0.05, [x - 0.38, 1.1, z], [0, -0.22, 0]])
-        }
-        return list.length ? boxes(list) : null
-    }, [bench, post])
-    const roof = useMemo(() => bench && mergeGeometries([-1, 1].map(side => {
-        const plane = new THREE.BoxGeometry(0.38, 0.03, 0.24).toNonIndexed()
-        plane.applyMatrix4(compose([bench.position[0] + 0.28, 2.66, bench.position[2] - 0.85 + side * 0.1], [side * 0.6, 0, 0]))
-        return plane
-    }), false), [bench])
-    const signs = useMemo(() => [signFace('shrine', 'SHRINE', 1), signFace('stream', 'STREAM', -1), signFace('glade', 'FIREFLY GLADE', 0), signFace('path', 'STAY ON THE PATH', 0)], [])
-    return <group>
-        {geometry && <mesh geometry={geometry} material={MATERIALS.planks} />}
-        {roof && <mesh geometry={roof} material={MATERIALS.shingles} />}
-        {bench && <mesh position={[bench.position[0] + 0.115, 2.44, bench.position[2] - 0.85]} rotation={[0, -Math.PI / 2, 0]}>
-            <circleGeometry args={[0.045, 12]} /><meshBasicMaterial color="#120c08" />
-        </mesh>}
-        {post && [[0.38, 1.38, 0.18, 0], [-0.38, 1.1, -0.22, 1]].map(([dx, y, turn, index]) => <mesh key={index}
-            position={[post.position[0] + dx + 0.03 * Math.sin(turn), y, post.position[2] + 0.03 * Math.cos(turn)]} rotation={[0, turn, 0]}>
-            <planeGeometry args={[0.88, 0.18]} /><meshStandardMaterial map={signs[index]} roughness={0.9} />
-        </mesh>)}
-        {/* Their backs, read on the way out. */}
-        {post && [[0.38, 1.38, 0.18, 2], [-0.38, 1.1, -0.22, 3]].map(([dx, y, turn, index]) => <mesh key={index}
-            position={[post.position[0] + dx - 0.03 * Math.sin(turn), y, post.position[2] - 0.03 * Math.cos(turn)]} rotation={[0, turn + Math.PI, 0]}>
-            <planeGeometry args={[0.88, 0.18]} /><meshStandardMaterial map={signs[index]} roughness={0.9} />
-        </mesh>)}
-    </group>
-}
 
 // Clover in low patches by the entrance and along the path's edges.
 const cloverTexture = () => paintedTexture('forest-clover', 128, context => {
@@ -1182,7 +1153,7 @@ function Clover({ quality }) {
     }, [quality])
     const geometry = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
     const material = useMemo(() => new THREE.MeshStandardMaterial({ map: cloverTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }), [])
-    return <Instances geometry={geometry} material={material} items={items} />
+    return <group name="clover"><Instances geometry={geometry} material={material} items={items} /></group>
 }
 
 // Butterflies wandering over the meadow, wings flapping. Walk up to one and
@@ -1202,7 +1173,7 @@ const wingTexture = () => paintedTexture('forest-wing', 128, context => {
     for (const [x, y] of [[92, 22], [100, 36], [70, 110]]) { context.beginPath(); context.arc(x, y, 4, 0, Math.PI * 2); context.fill() }
 })
 
-function Butterflies({ quality }) {
+function Butterflies({ theme, quality }) {
     const count = quality === 'high' ? 10 : 5
     const mesh = useRef(null)
     const flights = useMemo(() => {
@@ -1226,6 +1197,9 @@ function Butterflies({ quality }) {
         })
         target.instanceColor.needsUpdate = true
     }, [flights])
+    // Trunks and boulders to fly round: [x, z, clearance].
+    const avoid = useMemo(() => [...trunks(theme, quality).filter(([x, , z]) => Math.abs(x) < 15 && z < 0 && z > -32).map(([x, , z]) => [x, z, 1.25]),
+        ...rockLayout(theme).filter(rock => rock.label.startsWith('boulder')).map(({ at, reach }) => [at[0], at[2], reach + 0.25])], [theme, quality])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), wing: new THREE.Matrix4(), flat: new THREE.Matrix4().makeRotationX(-Math.PI / 2),
         turn: new THREE.Matrix4(), flap: new THREE.Matrix4(), flip: new THREE.Matrix4(),
         startled: flights.map(() => ({ fright: 0, away: [0, 0], wing: 0 })) }), [flights])
@@ -1255,6 +1229,16 @@ function Butterflies({ quality }) {
             x += scare.away[0] * push * 2.4
             z += scare.away[1] * push * 2.4
             y += push * 1.4
+            // Round the trunks, never through them.
+            for (const [tx, tz, room] of avoid) {
+                const ax = x - tx
+                const az = z - tz
+                const d = Math.hypot(ax, az)
+                if (d < room && d > 1e-4) {
+                    x = tx + ax / d * room
+                    z = tz + az / d * room
+                }
+            }
             scare.wing += dt * (13 + 14 * push)
             const yaw = Math.atan2(Math.cos(t * 0.5) * 0.9 + Math.cos(t * 1.7) * 0.5, -Math.sin(t * 0.37) * 0.67)
             const beat = 0.15 + 1.0 * Math.abs(Math.sin(scare.wing + flight.phase))
@@ -1361,27 +1345,32 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     // Where skipped stones touched the stream, for the water's rings.
     const ripples = useMemo(() => Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)), [])
     const bench = theme.obstacles.find(obstacle => obstacle.size[0] === 0.7 && obstacle.size[2] === 1.9)
+    const post = theme.obstacles.find(obstacle => obstacle.size[0] === 0.4 && obstacle.size[2] === 0.4)
+    const stump = theme.obstacles.find(obstacle => obstacle.size[0] === 1 && obstacle.size[2] === 1)
     const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTexture(), ...reliefMaps(floorTexture(), { strength: 1.6, roughness: [1, 0.93] }) }), [])
     const shafts = quality === 'high' ? SHAFTS : SHAFTS.slice(0, 2)
-    return <group>
+    return <group name="forest-theme">
         <group ref={skyRef}><SkyDome top="#4f7fc0" bottom="#f4c088" horizon="#ffd6a0" sun={SUN} sunColor="#ffd28a" moon={MOON} /></group>
         <mesh material={ground} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -19]}><planeGeometry args={[200, 200]} /></mesh>
         <group ref={treelineRef}><Treeline /></group>
         <Path />
-        <Grass quality={quality} ambience={ambience} />
+        <Grass theme={theme} quality={quality} ambience={ambience} />
         <Forest theme={theme} quality={quality} />
         <GroundCover theme={theme} quality={quality} />
         <Rocks theme={theme} />
-        <Furniture theme={theme} />
+        {bench && <ForestBench bench={bench} />}
+        {post && <ForestSignpost post={post} />}
+        {stump && <ForestAxe stump={stump} />}
+        <ForestFootbridge bark={MATERIALS.bark} at={FOOTBRIDGE} />
         <Clover quality={quality} />
-        <Butterflies quality={quality} />
-        <group ref={streamRef}><Stream quality={quality} ripples={ripples} /></group>
-        <Shrine screen={world.screen} photo={photo} portal={world.print} />
-        <ShrineBell screen={world.screen} scope={world} active={visible} />
-        {bench && <Birdhouse bench={bench} scope={world} active={visible} />}
+        <group name="butterflies"><Butterflies theme={theme} quality={quality} /></group>
+        <group ref={streamRef} name="stream"><Stream quality={quality} ripples={ripples} /></group>
+        <ForestShrine screen={world.screen} photo={photo} portal={world.print} bark={MATERIALS.bark} />
+        <group name="shrine"><ShrineBell screen={world.screen} scope={world} active={visible} /></group>
+        {bench && <group name="birdhouse"><Birdhouse bench={bench} scope={world} active={visible} /></group>}
         <StoneSkipping scope={world} active={visible} ripples={ripples} />
         <StreamSound active={visible} />
-        <group ref={sunRef}>
+        <group ref={sunRef} name="sun">
             {shafts.map(([x, z, opacity]) => <LightBeam key={`${x}${z}`} from={[x + SHAFT.x * 19, SHAFT.y * 19, z + SHAFT.z * 19]} to={[x, 0, z]}
                 radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} />)}
             {/* The sun's glare low between the trunks on the right. */}

@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { glowTexture } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
+import { WATER_Y } from './zenShapes'
 
 // Things to do in the Moon Garden: blow out (and relight) the stone
 // lanterns, and scatter food for the koi. The garden's shared state (lantern
@@ -155,7 +156,7 @@ function Lantern({ obstacle, index, scope, active, levels, garden }) {
             puff.material.opacity = 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.6)) * (1 - t)
         })
     })
-    return <group>
+    return <group name={`lantern-fire-${index}`}>
         <mesh material={material} position={[x, 1.4, z]}><cylinderGeometry args={[0.17, 0.17, 0.3, 6]} /></mesh>
         <Flare ref={glow} position={[x, 1.42, z]} color="#ffb259" size={2.8} opacity={0.75} />
         <Flare ref={halo} position={[x, 1.3, z]} color="#ff9a4a" size={6} softness={2.4} opacity={0.12} />
@@ -205,7 +206,7 @@ export function KoiFood({ pond, scope, active, garden }) {
         let u
         let v
         if (forward.y < -0.08) {
-            const t = (0.03 - camera.position.y) / forward.y
+            const t = (WATER_Y - camera.position.y) / forward.y
             u = (camera.position.x + forward.x * t - px) / rx
             v = (camera.position.z + forward.z * t - pz) / rz
         } else {
@@ -255,7 +256,7 @@ export function KoiFood({ pond, scope, active, garden }) {
             const eaten = eatenAt(index)
             if (index % 2 === 0 && last < eaten && age >= eaten) garden.drop(x, z, feed.start + eaten, 1)
             const falling = smooth(0, landed, age)
-            const y = THREE.MathUtils.lerp(0.55, 0.045, falling * falling) + 0.004 * Math.sin(age * 3 + index)
+            const y = THREE.MathUtils.lerp(0.55, WATER_Y + 0.012, falling * falling) + 0.004 * Math.sin(age * 3 + index)
             const scale = age < eaten ? 1 : 0.0001
             matrix.makeScale(scale, scale * 0.8, scale).setPosition(x, y, z)
             mesh.setMatrixAt(index, matrix)

@@ -10,6 +10,7 @@ import {
 } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
 import './roomAmbienceSounds'
+import { WATER_Y, koiGeometry, pondBedY } from './zenShapes'
 
 // The Moon Garden through the day and the year, and its visitors: a heron
 // dropping in to fish at the pond, a breeze that rings the wind chime and
@@ -56,7 +57,10 @@ function heronParts() {
     }
 }
 
-const HERON_LAND = new THREE.Vector3(-5.2, 0.02, -9.6)
+// It wades in the shallows near the bank, its feet on the sunken pond's bed.
+const HERON_LAND = new THREE.Vector3(-5.2, 0, -9.6)
+const bedAt = (x, z) => pondBedY(x, z, POND.x, POND.z, POND.rx, POND.rz)
+HERON_LAND.y = bedAt(HERON_LAND.x, HERON_LAND.z)
 // It comes from far off over the bamboo and leaves the same way, so it is
 // already small when it appears and when it goes.
 const HERON_FROM = new THREE.Vector3(-34, 15, -38)
@@ -112,10 +116,11 @@ function Heron({ life, active, garden }) {
             point.copy(HERON_LAND)
             point.x += wade * 0.6
             point.z -= wade * 0.4
+            point.y = bedAt(point.x, point.z)
             ahead.set(point.x + 0.6, point.y, point.z - 0.4)
         }
         group.position.copy(point)
-        if (point.distanceToSquared(ahead) > 1e-6) {
+        if (Math.hypot(point.x - ahead.x, point.z - ahead.z) > 1e-3) {
             const yaw = Math.atan2(ahead.x - point.x, ahead.z - point.z)
             group.rotation.y = yaw
         }
@@ -147,7 +152,7 @@ function Heron({ life, active, garden }) {
             if (mark.sound === 'plip') garden.drop(point.x, point.z + 0.45, clock.elapsedTime, 1)
         })
     })
-    return <group ref={heron} visible={false}>
+    return <group ref={heron} name="heron" visible={false}>
         <mesh geometry={parts.body} material={material} />
         <group ref={neck} position={[0, 1.06, 0.22]}><mesh geometry={parts.neck} material={material} /></group>
         {[-1, 1].map((side, index) => <group key={side} ref={element => { legs.current[index] = element }} position={[side * 0.05, 0.82, -0.02]}>
@@ -167,11 +172,8 @@ const KOI_MARKS = [{ at: 1.9, sound: 'plip', volume: 0.7 }, { at: 3.05, sound: '
 function KoiLeap({ life, active, garden }) {
     const koi = useRef(null)
     const tail = useRef(null)
-    const { body, fin } = useMemo(() => ({
-        body: new THREE.SphereGeometry(0.1, 12, 8).scale(1, 0.6, 3),
-        fin: new THREE.ConeGeometry(0.09, 0.2, 4).rotateX(-Math.PI / 2).translate(0, 0, 0.36),
-    }), [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ff7a2a', roughness: 0.35, emissive: '#ff7a2a', emissiveIntensity: 0.1 }), [])
+    const { body, tail: fin } = useMemo(() => koiGeometry(0, 9.1), [])
+    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.05 }), [])
     useLayoutEffect(() => () => { body.dispose(); fin.dispose(); material.dispose() }, [body, fin, material])
     const spray = usePuffs({ count: 40, color: '#dfe8ff', size: 0.09, opacity: 0.85, emit: 0.15, life: 0.9, drift: [0, 0.5, 0], spread: [0.25, 0.1, 0.25],
         lift: -2.2, grow: 0, seed: 41, additive: true })
@@ -191,14 +193,14 @@ function KoiLeap({ life, active, garden }) {
         const side = occurrenceRandom(now, 1) < 0.5 ? -1 : 1
         const a = (occurrenceRandom(now, 2) - 0.5) * 2.2
         const { from, to } = work
-        from.set(POND.x + Math.sin(a) * POND.rx * 0.45, 0.03, POND.z + side * POND.rz * 0.55)
+        from.set(POND.x + Math.sin(a) * POND.rx * 0.45, WATER_Y, POND.z + side * POND.rz * 0.55)
         const heading = occurrenceRandom(now, 3) * Math.PI * 2
-        to.set(from.x + Math.cos(heading) * 1.1, 0.03, from.z + Math.sin(heading) * 0.5)
+        to.set(from.x + Math.cos(heading) * 1.1, WATER_Y, from.z + Math.sin(heading) * 0.5)
         const t = (now.elapsed - 1.9) / 1.15
         group.visible = t > 0 && t < 1
         if (group.visible) {
             group.position.lerpVectors(from, to, t)
-            group.position.y = 0.03 + Math.sin(Math.PI * t) * 0.62
+            group.position.y = WATER_Y + Math.sin(Math.PI * t) * 0.62
             group.rotation.set(-Math.cos(Math.PI * t) * 0.9, Math.atan2(to.x - from.x, to.z - from.z) + Math.PI, 0, 'YXZ')
             if (tail.current) tail.current.rotation.y = Math.sin(clock.elapsedTime * 22) * 0.5
         }
@@ -214,7 +216,7 @@ function KoiLeap({ life, active, garden }) {
     return <>
         <group ref={koi} visible={false}>
             <mesh geometry={body} material={material} />
-            <group ref={tail}><mesh geometry={fin} material={material} /></group>
+            <group ref={tail} position={[0, 0, 0.27]}><mesh geometry={fin} material={material} /></group>
         </group>
         <primitive object={spray} />
     </>
@@ -312,8 +314,9 @@ function SkyLanterns({ life, active }) {
             }
             const rise = age * (0.38 + 0.14 * r(2)) + age * age * 0.005
             const x = (r(3) - 0.5) * 8 + Math.sin(age * 0.4 + index) * 0.4 + age * (r(4) - 0.5) * 0.6
-            const z = -26.8 - age * (0.25 + 0.2 * r(5))
-            lantern.position.set(x, 5.6 + rise, z)
+            // From the gap between the pavilion's back eave and the fence, clear of both.
+            const z = -28.0 - age * (0.25 + 0.2 * r(5))
+            lantern.position.set(x, 4.4 + rise, z)
             lantern.rotation.z = Math.sin(age * 0.7 + index) * 0.06
             const flicker = reduced ? 1 : 0.9 + 0.1 * Math.sin(clock.elapsedTime * (7 + index) + index)
             const fade = smooth(0, 2, age) * (1 - smooth(now.seconds - 8, now.seconds, now.elapsed))
@@ -352,9 +355,9 @@ function FloatingLanterns() {
             const a = t * 0.04 * (index % 2 ? 1 : -1) + index * 1.26
             const x = POND.x + Math.cos(a) * POND.rx * (0.45 + 0.08 * (index % 3))
             const z = POND.z + Math.sin(a) * POND.rz * (0.5 + 0.06 * (index % 2))
-            box.position.set(x, 0.1 + 0.008 * Math.sin(t * 1.3 + index), z)
+            box.position.set(x, WATER_Y + 0.05 + 0.008 * Math.sin(t * 1.3 + index), z)
             box.rotation.y = a
-            glows.current[index]?.position.set(x, 0.22, z)
+            glows.current[index]?.position.set(x, WATER_Y + 0.17, z)
         })
     })
     return <group>

@@ -4,11 +4,12 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
-import { playMuseumSound } from '../../museumSound'
-import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { KoiFood, ZenLanterns } from './ZenProps'
 import { ZenLife } from './ZenLife'
 import { useSeason } from './roomAmbience'
+import { asset, compose, merge, part, taperedTube } from './forestZenGeometry'
+import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
+import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -22,39 +23,6 @@ const LANTERN_GLOW = '#ffb259'
 const ROOF_Y = 5.25
 
 // --------------------------------------------------------------- helpers
-
-const scratch = { color: new THREE.Color(), point: new THREE.Vector3(), normal: new THREE.Vector3() }
-
-// A piece of a merged mesh: placed by `matrix`, coloured per vertex in world
-// space (`shade(color, point, normal)`), non-indexed.
-function part(geometry, matrix, color = '#ffffff', shade = null) {
-    const result = geometry.index ? geometry.toNonIndexed() : geometry.clone()
-    geometry.dispose()
-    if (matrix) result.applyMatrix4(matrix)
-    const position = result.getAttribute('position')
-    const normal = result.getAttribute('normal')
-    const colors = new Float32Array(position.count * 3)
-    const base = new THREE.Color(color)
-    for (let index = 0; index < position.count; index += 1) {
-        scratch.color.copy(base)
-        if (shade) shade(scratch.color, scratch.point.fromBufferAttribute(position, index), scratch.normal.fromBufferAttribute(normal, index))
-        colors[index * 3] = scratch.color.r
-        colors[index * 3 + 1] = scratch.color.g
-        colors[index * 3 + 2] = scratch.color.b
-    }
-    result.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    return result
-}
-
-function merge(parts) {
-    const geometry = mergeGeometries(parts, false)
-    parts.forEach(item => item.dispose())
-    return geometry
-}
-
-const compose = (position, rotation = [0, 0, 0], scale = 1) => new THREE.Matrix4().compose(new THREE.Vector3(...position),
-    rotation instanceof THREE.Quaternion ? rotation : new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),
-    new THREE.Vector3(...(Array.isArray(scale) ? scale : [scale, scale, scale])))
 
 const pick = (random, list) => list[Math.floor(random() * list.length)]
 
@@ -352,6 +320,7 @@ const MATERIALS = {
     get rail() { return this._rail ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-rail', [8, 1], true), roughness: 0.5, vertexColors: true, color: '#b0a088' }) },
     get pad() { return this._pad ??= new THREE.MeshStandardMaterial({ map: padTexture(), roughness: 0.35, side: THREE.DoubleSide }) },
     get lotus() { return this._lotus ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, emissive: '#5a2040', emissiveIntensity: 0.5, side: THREE.DoubleSide }) },
+    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), color: '#4a4c40', roughness: 0.95 }) },
     get iron() { return this._iron ??= new THREE.MeshStandardMaterial({ color: '#1a1410', roughness: 0.7, metalness: 0.4 }) },
 }
 
@@ -499,6 +468,7 @@ function Stones({ theme, winter }) {
         // Rock groups: a main stone and two companions, sitting in moss.
         const groups = [obstacles[6], obstacles[7], obstacles[15]].filter(Boolean)
         groups.forEach(({ position: [x, , z], size: [w, , d], rotationY }, index) => {
+            asset(`rock-group-${index}`)
             parts.push(part(rockGeometry(40 + index, 1, 4, 0.9), compose([x, 0.1, z], [0, rotationY, 0], [w * 0.5, 0.95 + index * 0.15, d * 0.5]), '#d8d4cc', mossTop(0.8)))
             for (let extra = 0; extra < 2; extra += 1) {
                 const a = rotationY + extra * 2.6 + random()
@@ -510,6 +480,7 @@ function Stones({ theme, winter }) {
         })
         // Stepping stones up the middle to the pavilion's steps.
         for (let index = 0; index < 15; index += 1) {
+            asset(`step-${index}`)
             const s = 0.42 + random() * 0.14
             parts.push(part(rockGeometry(70 + index, 1, 2, 0.3), compose([Math.sin(index * 0.7) * 0.6, 0.0, -3.0 - index * 1.27], [0, random() * 3, 0], [s, 0.09, s * 0.85]),
                 '#ffffff', mossTop(0.08)))
@@ -519,29 +490,33 @@ function Stones({ theme, winter }) {
         const [px, , pz] = pond.position
         const [pw, , pd] = pond.size
         for (let index = 0; index < 40; index += 1) {
+            asset(`pond-rim-${index}`)
             const a = (index / 40) * Math.PI * 2
             const s = 0.28 + random() * 0.18
             parts.push(part(rockGeometry(100 + index, 1, 2), compose([px + Math.cos(a) * pw * 0.52, 0.02, pz + Math.sin(a) * pd * 0.52], [0, random() * 6, 0], [s * 1.3, s * 0.55, s]),
                 '#c8c4bc', mossTop(1)))
         }
+        asset('pond-moss')
         mossParts.push(part(new THREE.RingGeometry(1, 1.12, 48, 1).rotateX(-Math.PI / 2), compose([px, 0.012, pz], [0, 0, 0], [pw * 0.5, 1, pd * 0.5])))
         // Stone lanterns, with moss at their feet.
         obstacles.slice(2, 6).forEach(({ position: [x, , z] }, index) => {
+            asset(`lantern-${index}`)
             lanternParts(parts, x, z, random, mossTop)
             mossParts.push(part(mossMound(131 + index), compose([x, -0.03, z], [0, random() * 6, 0], [0.72, 0.16, 0.68])))
         })
         // Tsukubai: a low basin among three stones.
         const basin = obstacles[12]
         if (basin) {
+            asset('basin')
             const [bx, , bz] = basin.position
-            const bowl = new THREE.CylinderGeometry(0.42, 0.5, 0.48, 18, 2)
-            parts.push(part(bowl, compose([bx, 0.24, bz]), '#d0ccc4', mossTop(0.5)))
+            parts.push(part(basinStone(random), compose([bx, 0, bz]), '#d0ccc4', mossTop(0.5)))
             for (const [dx, dz, s] of [[-0.75, 0.35, 0.36], [0.55, 0.55, 0.28], [0.1, -0.7, 0.3]]) {
                 parts.push(part(rockGeometry(150 + Math.round(dx * 10), 1, 3), compose([bx + dx, 0.02, bz + dz], [0, random() * 6, 0], [s * 1.3, s, s]), '#d0ccc4', mossTop(0.9)))
             }
             mossParts.push(part(mossMound(160), compose([bx, -0.03, bz], [0, 0, 0], [1.1, 0.2, 0.95])))
         }
         // Flagstones under the entrance, edged with long kerb stones.
+        asset('entrance-paving')
         const rows = [[-0.15, 0.85], [-1.05, 0.75], [-1.85, 0.7]]
         for (const [z0, depth] of rows) {
             let x = -2.0
@@ -556,27 +531,9 @@ function Stones({ theme, winter }) {
         for (const side of [-1, 1]) parts.push(part(new THREE.BoxGeometry(1.55, 0.12, 0.2), compose([side * 1.37, 0.06, -2.7]), '#c8c4bc', mossTop(0.3)))
         return { stones: merge(parts), moss: merge(mossParts) }
     }, [theme, winter])
-    return <group>
+    return <group name="stones">
         <mesh geometry={stones} material={MATERIALS.stone} />
-        <mesh geometry={moss} material={MATERIALS.moss} />
-    </group>
-}
-
-// A trickle of water from a bamboo spout into the basin.
-function Tsukubai({ obstacle, active }) {
-    const [x, , z] = obstacle.position
-    useMuseumSoundEmitter('water', [x + 0.24, 0.5, z], { reach: 8, active })
-    const water = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0a1424', roughness: 0.05, metalness: 0.6 }), [])
-    return <group position={[x, 0, z]}>
-        <mesh material={water} position={[0, 0.47, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.32, 24]} /></mesh>
-        <mesh material={MATERIALS.fence} position={[0.95, 0.42, 0]}><cylinderGeometry args={[0.05, 0.05, 0.84, 10]} /></mesh>
-        <mesh material={MATERIALS.fence} position={[0.6, 0.78, 0]} rotation={[0, 0, Math.PI / 2 - 0.12]}><cylinderGeometry args={[0.035, 0.035, 0.75, 10]} /></mesh>
-        <mesh position={[0.24, 0.62, 0]}><cylinderGeometry args={[0.008, 0.012, 0.28, 6]} />
-            <meshBasicMaterial color="#cfe0ff" transparent opacity={0.55} depthWrite={false} /></mesh>
-        <Glow position={[0.24, 0.5, 0]} color="#9fb8ff" size={0.4} opacity={0.4} />
-        {/* The ladle resting across the bowl. */}
-        <mesh material={MATERIALS.fence} position={[-0.05, 0.5, 0.05]} rotation={[0, 0.6, Math.PI / 2]}><cylinderGeometry args={[0.012, 0.012, 0.8, 6]} /></mesh>
-        <mesh material={MATERIALS.fence} position={[0.27, 0.53, -0.18]}><cylinderGeometry args={[0.06, 0.05, 0.09, 12]} /></mesh>
+        <mesh name="moss" geometry={moss} material={MATERIALS.moss} />
     </group>
 }
 
@@ -627,7 +584,9 @@ void main() {
     }
     colour += vec3(0.32, 0.36, 0.5) * max(fed, 0.0) * 0.35;
     colour *= mix(0.45, 1.0, smoothstep(1.0, 0.75, r));
-    gl_FragColor = vec4(colour, 1.0);
+    // Clear enough looking down to see the koi; a mirror at a glance.
+    float alpha = max(mix(0.55, 0.97, clamp(fresnel * 1.4 + 0.1, 0.0, 1.0)), smoothstep(0.82, 1.0, r));
+    gl_FragColor = vec4(colour, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }`
@@ -636,7 +595,7 @@ void main() {
 // bridge's two (warm[2], warm[3]) never go out.
 const POND_LANTERNS = [[0, 0.35], [2, 0.3]]
 
-function Pond({ obstacle, garden }) {
+function Pond({ obstacle, garden, piers }) {
     const [x, , z] = obstacle.position
     const [width, , depth] = obstacle.size
     const water = useMemo(() => new THREE.ShaderMaterial({
@@ -646,7 +605,7 @@ function Pond({ obstacle, garden }) {
             drops: { value: garden.drops }, skyLow: { value: new THREE.Color(0.05, 0.07, 0.16) }, skyHigh: { value: new THREE.Color(0.12, 0.14, 0.28) },
             breeze: { value: 0 } },
         vertexShader: 'varying vec2 vUv; varying vec3 vWorld; void main(){ vUv = uv; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: POND, fog: false,
+        fragmentShader: POND, fog: false, transparent: true, depthWrite: false,
     }), [garden])
     useTime([water])
     // ZenLife tints its sky by the time of day and ruffles it in a breeze.
@@ -664,11 +623,11 @@ function Pond({ obstacle, garden }) {
         for (let index = 0; index < 16; index += 1) {
             const a = random() * Math.PI * 2
             const r = 0.35 + random() * 0.55
-            const position = [x + Math.cos(a) * r * width * 0.45, 0.045, z + Math.sin(a) * r * depth * 0.42]
+            const position = [x + Math.cos(a) * r * width * 0.45, WATER_Y + 0.004, z + Math.sin(a) * r * depth * 0.42]
             if (Math.abs(position[2] - z) < 1.1) continue
             const s = 0.22 + random() * 0.22
             items.push({ position, rotation: [0, random() * 6, 0], scale: s, color: pick(random, ['#ffffff', '#d8f0c0', '#c0d8a8']) })
-            if (random() < 0.4) blooms.push({ position: [position[0], 0.06, position[2]], rotation: [0, random() * 6, 0], scale: 0.8 + random() * 0.5 })
+            if (random() < 0.4) blooms.push({ position: [position[0], WATER_Y - 0.012, position[2]], rotation: [0, random() * 6, 0], scale: 0.8 + random() * 0.5 })
         }
         return { pads: items, flowers: blooms }
     }, [x, z, width, depth])
@@ -686,74 +645,17 @@ function Pond({ obstacle, garden }) {
             lotus: merge(petals),
         }
     }, [])
-    return <group>
-        <mesh material={water} position={[x, 0.03, z]} rotation={[-Math.PI / 2, 0, 0]} scale={[width / 2, depth / 2, 1]}>
+    const bed = useMemo(() => pondBedGeometry(width / 2, depth / 2), [width, depth])
+    useLayoutEffect(() => () => bed.dispose(), [bed])
+    return <group name="pond">
+        <mesh name="pond-bed" geometry={bed} material={MATERIALS.pondBed} position={[x, 0, z]} />
+        <mesh name="pond-water" material={water} position={[x, WATER_Y, z]} rotation={[-Math.PI / 2, 0, 0]} scale={[width / 2, depth / 2, 1]}>
             <circleGeometry args={[1, 64]} />
         </mesh>
-        <Instances geometry={geometries.pad} material={MATERIALS.pad} items={pads} />
-        <Instances geometry={geometries.lotus} material={MATERIALS.lotus} items={flowers} />
-        <Koi center={[x, z]} radius={[width * 0.3, depth * 0.28]} bounds={[width * 0.4, depth * 0.38]} feed={garden.feed} />
+        <group name="lily"><Instances geometry={geometries.pad} material={MATERIALS.pad} items={pads} /></group>
+        <group name="lily"><Instances geometry={geometries.lotus} material={MATERIALS.lotus} items={flowers} /></group>
+        <Koi center={[x, z]} radius={[width * 0.3, depth * 0.28]} bounds={[width * 0.4, depth * 0.38]} feed={garden.feed} piers={piers} />
     </group>
-}
-
-// Koi circling the pond. Food on the water draws them: they race over, nose
-// round it, and drift back to their rounds when it is gone. Each fish eases
-// toward where it should be and turns to face the way it is going.
-function Koi({ center, radius, bounds, feed }) {
-    const fish = useMemo(() => {
-        const body = new THREE.SphereGeometry(0.1, 12, 8).scale(1, 0.6, 3)
-        const tail = new THREE.ConeGeometry(0.09, 0.2, 4).rotateX(-Math.PI / 2).translate(0, 0, 0.36)
-        return { body, tail }
-    }, [])
-    const colours = useMemo(() => ['#ff7a2a', '#f4f0e8', '#ff9a3a', '#e8532a', '#fff3e0'].map(colour => new THREE.MeshStandardMaterial({ color: colour, roughness: 0.4,
-        emissive: colour, emissiveIntensity: 0.08 })), [])
-    const refs = useRef([])
-    const motion = useMemo(() => colours.map(() => ({ x: 0, z: 0, heading: 0, placed: false })), [colours])
-    useFrame(({ clock }, delta) => {
-        const dt = Math.min(delta, 0.05)
-        const now = clock.elapsedTime
-        const age = now - feed.start
-        const pull = THREE.MathUtils.smoothstep(age, 0.2, 1.8) * (1 - THREE.MathUtils.smoothstep(age, 7.2, 10.5))
-        const follow = 1 - Math.exp(-dt * 5)
-        refs.current.forEach((koi, index) => {
-            if (!koi) return
-            const t = now * (0.25 + index * 0.04) + index * 1.3
-            const dir = index % 2 ? 1 : -1
-            let x = center[0] + Math.cos(t * dir) * radius[0] * (0.6 + 0.12 * index)
-            let z = center[1] + Math.sin(t * dir) * radius[1] * (0.6 + 0.1 * index)
-            if (pull > 0) {
-                // Milling round the food, each at its own distance so the
-                // fish (60 cm long) don't swim through each other.
-                const a = index * Math.PI * 0.4 + now * 0.55 * dir
-                const r = 0.38 + 0.12 * index
-                x = THREE.MathUtils.lerp(x, feed.x + Math.cos(a) * r, pull)
-                z = THREE.MathUtils.lerp(z, feed.z + Math.sin(a) * r, pull)
-                // Kept inside the water when the food lands near the rim.
-                const out = Math.hypot((x - center[0]) / bounds[0], (z - center[1]) / bounds[1])
-                if (out > 1) {
-                    x = center[0] + (x - center[0]) / out
-                    z = center[1] + (z - center[1]) / out
-                }
-            }
-            const fish = motion[index]
-            if (!fish.placed) Object.assign(fish, { x, z, placed: true })
-            const vx = x - fish.x
-            const vz = z - fish.z
-            fish.x += vx * follow
-            fish.z += vz * follow
-            if (Math.hypot(vx, vz) > 0.002) {
-                const turn = Math.atan2(-vx, -vz) - fish.heading
-                fish.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 7)
-            }
-            koi.position.set(fish.x, 0.012 * pull, fish.z)
-            koi.rotation.y = fish.heading
-            koi.children[1].rotation.y = Math.sin(now * (6 + 7 * pull) + index) * 0.4
-        })
-    })
-    return colours.map((material, index) => <group key={index} ref={element => { refs.current[index] = element }}>
-        <mesh geometry={fish.body} material={material} />
-        <mesh geometry={fish.tail} material={material} />
-    </group>)
 }
 
 // ------------------------------------------------------------------ bridge
@@ -764,6 +666,7 @@ function Bridge({ obstacle }) {
     const [cx, , cz] = obstacle.position
     const length = obstacle.size[0] - 0.2
     const geometry = useMemo(() => {
+        asset('bridge')
         const red = []
         const planks = []
         const steps = 28
@@ -799,19 +702,26 @@ function Bridge({ obstacle }) {
         // Piers standing in the water.
         for (const u of [0.22, 0.5, 0.78]) {
             const [x, y] = point(u)
-            for (const side of [-1, 1]) red.push(part(new THREE.CylinderGeometry(0.08, 0.09, y + 0.3, 10), compose([x, (y - 0.3) / 2, cz + side * 0.6]), '#3a2418'))
+            for (const side of [-1, 1]) red.push(part(new THREE.CylinderGeometry(0.08, 0.09, y + 0.46, 10), compose([x, (y - 0.46) / 2, cz + side * 0.6]), '#3a2418'))
         }
         return { red: merge(red), planks: merge(planks), ends: [point(0.005), point(0.995)] }
     }, [cx, cz, length])
-    return <group>
+    return <group name="bridge">
         <mesh geometry={geometry.red} material={MATERIALS.lacquer} />
         <mesh geometry={geometry.planks} material={MATERIALS.wood} />
-        {geometry.ends.map(([x], index) => <group key={index} position={[x + (index ? -0.1 : 0.1), 0, cz + 1.0]}>
-            <mesh material={MATERIALS.wood} position={[0, 0.6, 0]}><boxGeometry args={[0.1, 1.2, 0.1]} /></mesh>
-            <mesh material={MATERIALS.iron} position={[0, 1.4, 0]}><boxGeometry args={[0.26, 0.04, 0.26]} /></mesh>
-            <mesh material={MATERIALS.shoji} position={[0, 1.27, 0]}><boxGeometry args={[0.22, 0.24, 0.22]} /></mesh>
-            <mesh material={MATERIALS.iron} position={[0, 1.15, 0]}><boxGeometry args={[0.26, 0.03, 0.26]} /></mesh>
-            <Glow position={[0, 1.27, 0]} color={LANTERN_GLOW} size={2} opacity={0.6} />
+        {/* An andon at each end: a post, a shelf, a paper box in a dark frame, a little hipped roof. */}
+        {geometry.ends.map(([x], index) => <group key={index} name="bridge-lantern" position={[x + (index ? -0.1 : 0.1), 0, cz + 1.0]}>
+            <mesh material={MATERIALS.wood} position={[0, 0.58, 0]}><boxGeometry args={[0.1, 1.16, 0.1]} /></mesh>
+            <mesh material={MATERIALS.pebble} position={[0, 0.04, 0]}><cylinderGeometry args={[0.13, 0.16, 0.08, 8]} /></mesh>
+            <mesh material={MATERIALS.iron} position={[0, 1.16, 0]}><boxGeometry args={[0.28, 0.03, 0.28]} /></mesh>
+            <mesh material={MATERIALS.shoji} position={[0, 1.295, 0]}><boxGeometry args={[0.2, 0.24, 0.2]} /></mesh>
+            {[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => <mesh key={`${a}${b}`} material={MATERIALS.iron} position={[a * 0.105, 1.295, b * 0.105]}>
+                <boxGeometry args={[0.022, 0.25, 0.022]} />
+            </mesh>)}
+            {[1.21, 1.38].map(y => <mesh key={y} material={MATERIALS.iron} position={[0, y, 0]}><boxGeometry args={[0.235, 0.014, 0.235]} /></mesh>)}
+            <mesh material={MATERIALS.iron} position={[0, 1.47, 0]} rotation={[0, Math.PI / 4, 0]}><coneGeometry args={[0.22, 0.15, 4]} /></mesh>
+            <mesh material={MATERIALS.iron} position={[0, 1.565, 0]}><sphereGeometry args={[0.022, 8, 6]} /></mesh>
+            <Glow position={[0, 1.3, 0]} color={LANTERN_GLOW} size={2} opacity={0.6} />
         </group>)}
     </group>
 }
@@ -826,14 +736,17 @@ function gnarled(random, [x, z], { height, spread, limbs, cards, colours, wood, 
         new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(Math.cos(lean) * 0.3, height * 0.35, Math.sin(lean) * 0.3),
         new THREE.Vector3(-Math.cos(lean) * 0.2, height * 0.65, -Math.sin(lean) * 0.15), new THREE.Vector3(Math.cos(lean) * 0.35, height, Math.sin(lean) * 0.2),
     ])
-    wood.push(part(new THREE.TubeGeometry(trunkCurve, 24, 0.22, 10), compose([x, 0, z]), '#ffffff'))
+    // A tapering trunk that flares into roots at the sand, its bark ridged.
+    const flare = t => 1 + 0.9 * Math.max(0, 1 - t / 0.09) ** 2
+    wood.push(part(taperedTube(trunkCurve, 28, t => 0.25 * (1 - 0.45 * t) * flare(t), 12,
+        { wobble: (t, a) => 1 + 0.06 * Math.sin(a * 5 + t * 9) + 0.25 * Math.max(0, 1 - t / 0.09) * Math.max(0, Math.sin(a * 4 + 1)) }), compose([x, 0, z]), '#ffffff'))
     const centres = []
     for (let index = 0; index < limbs; index += 1) {
         const start = trunkCurve.getPoint(0.45 + index * 0.5 / limbs)
         const angle = index * 2.4 + random()
         const end = start.clone().add(new THREE.Vector3(Math.cos(angle) * spread, 0.7 + random() * 0.9, Math.sin(angle) * spread))
         const middle = start.clone().lerp(end, 0.5).add(new THREE.Vector3(0, 0.45, 0))
-        wood.push(part(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(start, middle, end), 12, 0.075, 6), compose([x, 0, z]), '#ffffff'))
+        wood.push(part(taperedTube(new THREE.QuadraticBezierCurve3(start, middle, end), 12, t => 0.1 * (1 - 0.65 * t), 7), compose([x, 0, z]), '#ffffff'))
         centres.push(end)
     }
     centres.push(trunkCurve.getPoint(1).add(new THREE.Vector3(0, 0.4, 0)))
@@ -855,9 +768,11 @@ function Trees({ theme, quality }) {
         const mapleCards = []
         const many = quality === 'high' ? 1 : 0.55
         const sakura = theme.obstacles[1].position
+        asset('sakura')
         gnarled(random, [sakura[0], sakura[2]], { height: 3.7, spread: 2.3, limbs: 6, cards: Math.round(460 * many),
             colours: ['#ffffff', '#ffe8f0', '#f8d0e0'], wood: woodParts, foliage: blossomCards })
-        for (const obstacle of theme.obstacles.slice(13, 15)) {
+        for (const [number, obstacle] of theme.obstacles.slice(13, 15).entries()) {
+            asset(`maple-${number}`)
             gnarled(random, [obstacle.position[0], obstacle.position[2]], { height: 3.1, spread: 2.1, limbs: 5, cards: Math.round(380 * many),
                 colours: ['#e0302a', '#c81e24', '#f0582a', '#a01820', '#ff7a30'], wood: woodParts, foliage: mapleCards })
         }
@@ -866,10 +781,10 @@ function Trees({ theme, quality }) {
     const card = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
     useShaderTime([MATERIALS.blossom, MATERIALS.maple])
     const [sx, , sz] = theme.obstacles[1].position
-    return <group>
+    return <group name="trees">
         <mesh geometry={wood} material={MATERIALS.bark} />
-        <Instances geometry={card} material={MATERIALS.blossom} items={blossom} />
-        <Instances geometry={card} material={MATERIALS.maple} items={maple} />
+        <group name="canopy"><Instances geometry={card} material={MATERIALS.blossom} items={blossom} /></group>
+        <group name="canopy"><Instances geometry={card} material={MATERIALS.maple} items={maple} /></group>
         <Particles kind="petal" count={quality === 'high' ? 150 : 60} low={[sx - 3.5, 0.1, sz - 3.5]} high={[sx + 5, 5, sz + 3.5]} size={0.09} speed={0.35}
             color="#f6c3d5" colorB="#ffffff" additive={false} seed={3} />
         {theme.obstacles.slice(13, 15).map(({ position: [x, , z] }, index) => <Particles key={index} kind="petal" count={quality === 'high' ? 40 : 16}
@@ -889,17 +804,18 @@ function Bamboo({ theme, quality }) {
         for (let z = front; z > back; z -= 0.15) for (const side of [-1, 1]) poleItems.push({ position: [side * half, 0.95, z], scale: [1, 1.9 + random() * 0.12, 1] })
         for (let x = -half; x < half; x += 0.15) poleItems.push({ position: [x, 0.95, back], scale: [1, 1.9 + random() * 0.12, 1] })
         // The front run, behind the way out.
-        for (let x = -half; x < half; x += 0.15) if (Math.abs(x) > 1.6) poleItems.push({ position: [x, 0.95, front], scale: [1, 1.9 + random() * 0.12, 1] })
+        for (let x = -half; x < half; x += 0.15) if (Math.abs(x) > 1.78) poleItems.push({ position: [x, 0.95, front], scale: [1, 1.9 + random() * 0.12, 1] })
         // Three rails along each run, lashed to the poles with black cord.
+        asset('fence-rails')
         const railParts = []
         for (const y of [0.35, 1.0, 1.65]) {
             for (const side of [-1, 1]) {
                 const run = front - back
-                railParts.push(part(new THREE.CylinderGeometry(0.04, 0.04, run, 8).rotateX(Math.PI / 2), compose([side * (half + 0.09), y, (front + back) / 2]), '#ffffff'))
+                railParts.push(part(new THREE.CylinderGeometry(0.04, 0.04, run, 8).rotateX(Math.PI / 2), compose([side * (half + 0.105), y, (front + back) / 2]), '#ffffff'))
                 for (let z = 0; z > back; z -= 1.2) railParts.push(part(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 8).rotateX(Math.PI / 2).rotateY(Math.PI / 2), compose([side * (half + 0.1), y, z]), '#1a1410'))
             }
-            railParts.push(part(new THREE.CylinderGeometry(0.04, 0.04, half * 2, 8).rotateZ(Math.PI / 2), compose([0, y, back + 0.09]), '#ffffff'))
-            for (const side of [-1, 1]) railParts.push(part(new THREE.CylinderGeometry(0.04, 0.04, half - 1.55, 8).rotateZ(Math.PI / 2), compose([side * (half + 1.55) / 2, y, front - 0.09]), '#ffffff'))
+            railParts.push(part(new THREE.CylinderGeometry(0.04, 0.04, (half - 0.085) * 2, 8).rotateZ(Math.PI / 2), compose([0, y, back + 0.105]), '#ffffff'))
+            for (const side of [-1, 1]) railParts.push(part(new THREE.CylinderGeometry(0.04, 0.04, half - 1.55, 8).rotateZ(Math.PI / 2), compose([side * (half + 1.55) / 2, y, front - 0.105]), '#ffffff'))
             for (let x = -half; x < half; x += 1.2) railParts.push(part(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 8), compose([x, y, back + 0.1], [Math.PI / 2, 0, 0]), '#1a1410'))
         }
         // A grove of tall bamboo behind the fence.
@@ -936,8 +852,8 @@ function Bamboo({ theme, quality }) {
             const s = 0.05 + random() * 0.07
             const edge = random()
             const position = edge < 0.7
-                ? [(random() < 0.5 ? -1 : 1) * (half - 0.25 - random() * 0.45), s * 0.3, 0.3 - random() * (-back)]
-                : [(random() - 0.5) * half * 2, s * 0.3, back + 0.25 + random() * 0.45]
+                ? [(random() < 0.5 ? -1 : 1) * (half - 0.32 - random() * 0.4), s * 0.3, 0.3 - random() * (-back)]
+                : [(random() - 0.5) * (half - 0.35) * 2, s * 0.3, back + 0.32 + random() * 0.4]
             if (position[2] > -1.4 && Math.abs(position[0]) < 2) continue
             pebbleItems.push({ position, rotation: [0, random() * 6, 0], scale: [s * 1.3, s * 0.7, s], color: pick(random, ['#5a5a5e', '#46464c', '#6a6a70', '#3a3a3e']) })
         }
@@ -946,10 +862,10 @@ function Bamboo({ theme, quality }) {
             const s = 0.04 + random() * 0.05
             const t = random()
             let position
-            if (t < 0.6) position = [(random() < 0.5 ? -1 : 1) * (5.2 + random() * 0.45), s * 0.3, -21.9 - random() * 5.2]
-            else if (t < 0.8) position = [(random() - 0.5) * 11, s * 0.3, -26.9 - random() * 0.45]
+            if (t < 0.6) position = [(random() < 0.5 ? -1 : 1) * (5.28 + random() * 0.4), s * 0.3, -21.9 - random() * 5.2]
+            else if (t < 0.8) position = [(random() - 0.5) * 11, s * 0.3, -26.98 - random() * 0.4]
             else {
-                position = [(random() < 0.5 ? -1 : 1) * (1.5 + random() * 3.7), s * 0.3, -21.85 - random() * 0.4]
+                position = [(random() < 0.5 ? -1 : 1) * (1.55 + random() * 3.65), s * 0.3, -21.72 - random() * 0.24]
             }
             pebbleItems.push({ position, rotation: [0, random() * 6, 0], scale: [s * 1.3, s * 0.7, s], color: pick(random, ['#6a6a70', '#58585e', '#7a7a80', '#4a4a50']) })
         }
@@ -962,12 +878,12 @@ function Bamboo({ theme, quality }) {
         pebble: rockGeometry(21, 1, 1, 0.6),
     }), [])
     useShaderTime([MATERIALS.bambooLeaves])
-    return <group>
-        <Instances geometry={geometries.pole} material={MATERIALS.fence} items={poles} />
-        <mesh geometry={rails} material={MATERIALS.rail} />
-        <Instances geometry={geometries.stalk} material={MATERIALS.stalk} items={stalks} />
-        <Instances geometry={geometries.leaf} material={MATERIALS.bambooLeaves} items={leaves} />
-        <Instances geometry={geometries.pebble} material={MATERIALS.pebble} items={pebbles} />
+    return <group name="bamboo">
+        <group name="fence"><Instances geometry={geometries.pole} material={MATERIALS.fence} items={poles} /></group>
+        <mesh name="fence-rails" geometry={rails} material={MATERIALS.rail} />
+        <group name="grove"><Instances geometry={geometries.stalk} material={MATERIALS.stalk} items={stalks} /></group>
+        <group name="grove-leaves"><Instances geometry={geometries.leaf} material={MATERIALS.bambooLeaves} items={leaves} /></group>
+        <group name="river-stones"><Instances geometry={geometries.pebble} material={MATERIALS.pebble} items={pebbles} /></group>
     </group>
 }
 
@@ -993,6 +909,7 @@ function roofGeometry() {
 
 function Pavilion({ screen, photo, portal }) {
     const { frame, roof, stone } = useMemo(() => {
+        asset('pavilion')
         const parts = []
         const stoneParts = []
         const posts = [[-4.5, -26.2], [-1.5, -26.2], [1.5, -26.2], [4.5, -26.2], [-4.5, -22.6], [4.5, -22.6]]
@@ -1057,7 +974,7 @@ function Pavilion({ screen, photo, portal }) {
         return new THREE.LatheGeometry(points, 24)
     }, [])
     const dark = MATERIALS.iron
-    return <group>
+    return <group name="pavilion">
         <mesh geometry={stone} material={MATERIALS.stone} />
         <mesh material={MATERIALS.deck} position={[0, 0.39, -24.5]}><boxGeometry args={[9.6, 0.14, 4.2]} /></mesh>
         <mesh geometry={frame} material={MATERIALS.lacquer} />
@@ -1091,51 +1008,11 @@ function Pavilion({ screen, photo, portal }) {
 
 // ------------------------------------------------------------- set pieces
 
-// Clipped azaleas: dense little leaves with clusters of blossom.
-const azaleaTexture = () => paintedTexture('zen-azalea', 512, (context, size, random) => {
-    context.fillStyle = '#24381a'
-    context.fillRect(0, 0, size, size)
-    for (let index = 0; index < 5200; index += 1) {
-        const x = random() * size
-        const y = random() * size
-        context.save()
-        context.translate(x, y)
-        context.rotate(random() * Math.PI * 2)
-        context.fillStyle = pick(random, ['#2e4a20', '#3a5a28', '#466a30', '#203414', '#52763a'])
-        context.beginPath(); context.ellipse(0, 0, 5 + random() * 3, 2.2 + random(), 0, 0, Math.PI * 2); context.fill()
-        context.restore()
-    }
-    for (let cluster = 0; cluster < 70; cluster += 1) {
-        const cx = random() * size
-        const cy = random() * size
-        const colour = pick(random, ['#e8508a', '#f07aa8', '#d8306a', '#f8c0d8'])
-        for (let bloom = 0; bloom < 6; bloom += 1) {
-            const x = cx + (random() - 0.5) * 22
-            const y = cy + (random() - 0.5) * 22
-            context.fillStyle = colour
-            for (let petal = 0; petal < 5; petal += 1) {
-                const a = petal / 5 * Math.PI * 2
-                context.beginPath(); context.arc(x + Math.cos(a) * 3.2, y + Math.sin(a) * 3.2, 3, 0, Math.PI * 2); context.fill()
-            }
-        }
-    }
-})
-
-function Azaleas({ theme }) {
-    const geometry = useMemo(() => {
-        const parts = theme.obstacles.slice(16, 22).map(({ position: [x, , z] }, index) =>
-            part(rockGeometry(200 + index, 1, 3, 0.95), compose([x, 0.3, z], [0, index * 1.3, 0], [0.72, 0.62, 0.6]), index % 2 ? '#ffffff' : '#e8ece0'))
-        return parts.length ? merge(parts) : null
-    }, [theme])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ map: azaleaTexture(), ...reliefMaps(azaleaTexture(), { strength: 3.5, roughness: [0.95, 0.75] }),
-        vertexColors: true }), [])
-    return geometry && <mesh geometry={geometry} material={material} />
-}
-
 // A roofed wooden gate in the front fence, behind the way out.
 function Gate() {
     const z = 0.9
     const frame = useMemo(() => {
+        asset('gate')
         const parts = []
         for (const side of [-1, 1]) {
             parts.push(part(new THREE.BoxGeometry(0.18, 2.7, 0.18), compose([side * 1.5, 1.35, z]), '#4a2014'))
@@ -1152,59 +1029,12 @@ function Gate() {
         }
         return merge(parts)
     }, [])
-    return <group>
+    return <group name="gate">
         <mesh geometry={frame} material={MATERIALS.lacquer} />
-        {[-1, 1].map(side => <mesh key={side} material={MATERIALS.tiles} position={[0, 2.82, z + side * 0.36]} rotation={[-Math.PI / 2 + side * 0.62, 0, 0]}>
-            <planeGeometry args={[4.2, 0.95]} />
+        {[-1, 1].map(side => <mesh key={side} material={MATERIALS.tiles} position={[0, 2.82, z + side * 0.36]} rotation={[side * 0.62, 0, 0]}>
+            <boxGeometry args={[4.2, 0.06, 0.95]} />
         </mesh>)}
         <mesh material={MATERIALS.tiles} position={[0, 3.12, z]}><boxGeometry args={[4.0, 0.14, 0.18]} /></mesh>
-    </group>
-}
-
-// Shishi-odoshi: a bamboo rocker that slowly fills from a spout, tips to
-// empty, and swings back to knock on its stone (with that hollow knock, in
-// time with the strike, and a little rebound off the stone).
-const SHISHI_CYCLE = 6
-// The moment in the cycle the swing back first reaches the stone:
-// 0.87 + (pi / 2) / 60, where |cos| below first touches zero.
-const SHISHI_KNOCK = 0.87 + Math.PI / 120
-const SHISHI_POUR = 0.84
-
-function ShishiOdoshi({ obstacle, active }) {
-    const [x, , z] = obstacle.position
-    const rocker = useRef(null)
-    const last = useRef(null)
-    const stone = useMemo(() => rockGeometry(222, 1, 2, 0.6), [])
-    useFrame(({ clock }) => {
-        if (!rocker.current) return
-        const now = clock.elapsedTime
-        const p = (now % SHISHI_CYCLE) / SHISHI_CYCLE
-        let angle
-        if (p < 0.82) angle = 0.32 - 0.26 * (p / 0.82) ** 2
-        else if (p < 0.87) angle = THREE.MathUtils.lerp(0.06, -0.5, THREE.MathUtils.smoothstep(p, 0.82, 0.87))
-        else angle = 0.32 - 0.82 * Math.exp(-(p - 0.87) * 40) * Math.abs(Math.cos((p - 0.87) * 60))
-        rocker.current.rotation.x = angle
-        // Sounds on the frame that crosses each moment (none after a long
-        // gap, such as coming back to the room).
-        const previous = last.current
-        last.current = now
-        if (!active || previous === null || now - previous > 0.5) return
-        const cycle = Math.floor(now / SHISHI_CYCLE) * SHISHI_CYCLE
-        const at = moment => previous < cycle + moment * SHISHI_CYCLE && now >= cycle + moment * SHISHI_CYCLE
-        if (at(SHISHI_POUR)) playMuseumSound('splash', { at: [x, 0.3, z - 0.4], volume: 0.16, reach: 10 })
-        if (at(SHISHI_KNOCK)) playMuseumSound('bamboo', { at: [x, 0.3, z + 0.5], volume: 1, reach: 22, wet: 0.5 })
-    })
-    return <group position={[x, 0, z]}>
-        <mesh geometry={stone} material={MATERIALS.pebble} position={[0, 0.02, 0.5]} scale={[0.22, 0.4, 0.2]} />
-        {[-1, 1].map(side => <mesh key={side} material={MATERIALS.fence} position={[side * 0.12, 0.27, 0]}><cylinderGeometry args={[0.035, 0.035, 0.54, 8]} /></mesh>)}
-        <mesh material={MATERIALS.fence} position={[0, 0.46, 0]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.012, 0.012, 0.3, 6]} /></mesh>
-        <group ref={rocker} position={[0, 0.46, 0]}>
-            <mesh material={MATERIALS.fence} position={[0, 0, 0.08]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.045, 0.045, 0.9, 10]} /></mesh>
-        </group>
-        <mesh material={MATERIALS.fence} position={[0, 0.55, -0.62]}><cylinderGeometry args={[0.05, 0.05, 1.1, 10]} /></mesh>
-        <mesh material={MATERIALS.fence} position={[0, 0.98, -0.48]} rotation={[Math.PI / 2 - 0.25, 0, 0]}><cylinderGeometry args={[0.025, 0.025, 0.3, 8]} /></mesh>
-        <mesh position={[0, 0.78, -0.37]}><cylinderGeometry args={[0.006, 0.009, 0.32, 6]} />
-            <meshBasicMaterial color="#cfe0ff" transparent opacity={0.5} depthWrite={false} /></mesh>
     </group>
 }
 
@@ -1260,18 +1090,31 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         return sandMaterial(rings)
     }, [obstacles, pond])
     const earth = useMemo(() => new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 1 }), [])
-    return <group>
+    // The sand, with the pond sunk into it.
+    const { sandShape, earthShape } = useMemo(() => {
+        const hole = { x: pond.position[0], z: pond.position[2], rx: pond.size[0] / 2, rz: pond.size[2] / 2 }
+        return { sandShape: sandGeometry(theme.width + 1, theme.length + 1, [0, -14], hole), earthShape: sandGeometry(300, 300, [0, -14], hole) }
+    }, [theme, pond])
+    useLayoutEffect(() => () => { sandShape.dispose(); earthShape.dispose() }, [sandShape, earthShape])
+    // The bridge's piers, which the koi swim round (as Bridge places them).
+    const piers = useMemo(() => {
+        const bridge = obstacles[11]
+        if (!bridge) return []
+        const length = bridge.size[0] - 0.2
+        return [0.22, 0.5, 0.78].flatMap(u => [-1, 1].map(side => [bridge.position[0] - length / 2 + u * length, bridge.position[2] + side * 0.6]))
+    }, [obstacles])
+    return <group name="zen-theme">
         <group ref={skyRef}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.6} moon={SKY.moon} /></group>
-        <mesh material={sand} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -14]}><planeGeometry args={[theme.width + 1, theme.length + 1]} /></mesh>
-        <mesh material={earth} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, -14]}><planeGeometry args={[300, 300]} /></mesh>
+        <mesh name="sand" material={sand} geometry={sandShape} position={[0, 0, -14]} />
+        <mesh material={earth} geometry={earthShape} position={[0, -0.02, -14]} />
         <Stones theme={theme} winter={season.snow} />
         <ZenLanterns lanterns={lanterns} scope={world} active={visible} garden={garden} />
-        {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} />}
-        {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} />}
+        {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} bamboo={MATERIALS.fence} />}
+        {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} bamboo={MATERIALS.fence} stoneMaterial={MATERIALS.pebble} />}
         <Azaleas theme={theme} />
         <Gate />
         <mesh material={MATERIALS.pebble} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, -1.25]}><planeGeometry args={[4.1, 2.75]} /></mesh>
-        <Pond obstacle={pond} garden={garden} />
+        <Pond obstacle={pond} garden={garden} piers={piers} />
         <KoiFood pond={pond} scope={world} active={visible} garden={garden} />
         <group ref={glowsRef}>
             {obstacles[11] && <Bridge obstacle={obstacles[11]} />}
