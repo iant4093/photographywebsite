@@ -73,20 +73,19 @@ describe('Raw photo viewer admin page', () => {
 
     afterEach(() => vi.useRealTimers())
 
-    it('starts at the backup root with the album skeleton and equal plain folder tiles', async () => {
+    it('starts at the backup root with a loading state and equal plain folder tiles', async () => {
         renderAt('/admin/raw-photos')
-        expect(screen.getByRole('status', { name: 'Loading album' })).toBeInTheDocument()
-        expect(await screen.findByRole('heading', { name: 'Raw Photo Backup' })).toBeInTheDocument()
+        expect(screen.getByRole('status')).toHaveTextContent('Loading camera backups')
+        expect(await screen.findByRole('heading', { level: 1, name: 'Camera backups' })).toBeInTheDocument()
         expect(api.fetchRawPhotoFolder).toHaveBeenCalledWith('admin-token', '', { signal: expect.any(AbortSignal) })
         expect(screen.getByText('2 folders')).toBeInTheDocument()
-        expect(screen.getByText('Camera originals')).toBeInTheDocument()
         const folders = within(screen.getByRole('list', { name: 'Folders' }))
         const tile = folders.getByRole('link', { name: '2026' })
         expect(tile).toHaveAttribute('href', '/admin/raw-photos?folder=year-2026')
         expect(tile).toHaveAttribute('title', '2026')
         expect(tile).toHaveClass('raw-photos-folder')
         expect(screen.queryByRole('img')).toBeNull()
-        expect(screen.getByRole('link', { name: /Back to admin/ })).toHaveAttribute('href', '/admin')
+        expect(screen.queryByRole('link', { name: /Back to admin/ })).toBeNull()
     })
 
     it('keeps the current folder on screen until the next one is ready, then shows it from the top', async () => {
@@ -97,7 +96,7 @@ describe('Raw photo viewer admin page', () => {
         const view = renderAt('/admin/raw-photos')
         fireEvent.click(await screen.findByRole('link', { name: '2026' }))
         await waitFor(() => expect(api.fetchRawPhotoFolder).toHaveBeenLastCalledWith('admin-token', 'year-2026', { signal: expect.any(AbortSignal) }))
-        expect(screen.getByRole('heading', { name: 'Raw Photo Backup' })).toBeInTheDocument()
+        expect(screen.getByRole('heading', { level: 1, name: 'Camera backups' })).toBeInTheDocument()
         expect(view.container.querySelector('.raw-photos-page')).toHaveAttribute('aria-busy', 'true')
         expect(view.container.querySelector('.raw-photos-content')).toHaveClass('is-pending')
         expect(window.scrollTo).not.toHaveBeenCalled()
@@ -113,7 +112,7 @@ describe('Raw photo viewer admin page', () => {
         const path = within(screen.getByRole('navigation', { name: 'Folder path' }))
         expect(path.getByText('2026')).toHaveAttribute('aria-current', 'page')
         fireEvent.click(path.getByRole('link', { name: 'Raw Photo Backup' }))
-        expect(await screen.findByRole('heading', { name: 'Raw Photo Backup' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { level: 1, name: 'Camera backups' })).toBeInTheDocument()
         expect(api.fetchRawPhotoFolder).toHaveBeenCalledTimes(2)
     })
 
@@ -121,7 +120,7 @@ describe('Raw photo viewer admin page', () => {
         renderAt(null, ['/admin/raw-photos', '/admin/raw-photos?folder=year-2026'])
         expect(await screen.findByRole('heading', { name: '2026' })).toBeInTheDocument()
         fireEvent.click(screen.getByRole('button', { name: 'History back' }))
-        expect(await screen.findByRole('heading', { name: 'Raw Photo Backup' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { level: 1, name: 'Camera backups' })).toBeInTheDocument()
         expect(window.scrollTo).not.toHaveBeenCalled()
     })
 
@@ -199,10 +198,10 @@ describe('Raw photo viewer admin page', () => {
     it('expires cached listings so stale image links are not reused', async () => {
         const now = vi.spyOn(Date, 'now').mockReturnValue(5_000_000)
         const first = renderAt('/admin/raw-photos')
-        await screen.findByRole('heading', { name: 'Raw Photo Backup' })
+        await screen.findByRole('heading', { level: 1, name: 'Camera backups' })
         first.unmount()
         const second = renderAt('/admin/raw-photos')
-        await screen.findByRole('heading', { name: 'Raw Photo Backup' })
+        await screen.findByRole('heading', { level: 1, name: 'Camera backups' })
         expect(api.fetchRawPhotoFolder).toHaveBeenCalledTimes(1)
         second.unmount()
         now.mockReturnValue(5_000_000 + 21 * 60 * 1000)
@@ -217,7 +216,6 @@ describe('Raw photo viewer admin page', () => {
         expect(await screen.findByText('This folder has no photos.')).toBeInTheDocument()
         expect(screen.getByText('Showing first 10,000 items.')).toBeInTheDocument()
         expect(screen.getByText('0 folders')).toBeInTheDocument()
-        expect(screen.getByText('Raw photo backup')).toBeInTheDocument()
     })
 
     it('labels single folders and photos and folders that also hold loose photos', async () => {
@@ -238,13 +236,13 @@ describe('Raw photo viewer admin page', () => {
         expect(await screen.findByRole('alert')).toHaveTextContent('temporarily unavailable')
         fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
         await waitFor(() => expect(api.fetchRawPhotoFolder).toHaveBeenCalledTimes(2))
-        expect(screen.getByRole('status', { name: 'Loading album' })).toBeInTheDocument()
+        expect(screen.getByRole('status')).toHaveTextContent('Loading camera backups')
         page.unmount()
 
         api.fetchRawPhotoFolder.mockRejectedValueOnce({})
         renderAt('/admin/raw-photos')
         expect(await screen.findByRole('alert')).toHaveTextContent('The raw photo backup could not be loaded.')
         fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-        expect(await screen.findByRole('heading', { name: 'Raw Photo Backup' })).toBeInTheDocument()
+        expect(await screen.findByRole('heading', { level: 1, name: 'Camera backups' })).toBeInTheDocument()
     })
 })

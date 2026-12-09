@@ -150,7 +150,8 @@ describe('admin hero cover upload', () => {
     expect(pendingWorkMessage()).toBe('The cover is still uploading. Leaving cancels it.')
     finish({ variants: { jpeg: [{ width: 1280, url: 'https://media.example/published.jpg' }] } })
     expect(await screen.findByText('Photo gallery cover is live.')).toBeInTheDocument()
-    expect(pendingWorkMessage()).toBeNull()
+    // The guard is released by an effect after the success render commits.
+    await waitFor(() => expect(pendingWorkMessage()).toBeNull())
   })
 
   it('surfaces a publication timeout without losing the selected file or claiming success', async () => {

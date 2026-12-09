@@ -28,3 +28,19 @@
 
 .admin-clients-danger { border-color: var(--admin-bad); }
 .admin-clients-danger .admin-input:focus { border-color: var(--admin-bad); }
+
+/* Phones: each account becomes a small card instead of a cut-off table row. */
+@media (max-width: 640px) {
+  .admin-clients-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .admin-clients-table,
+  .admin-clients-table tbody { display: block; }
+  .admin-clients-table tbody tr { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.35rem 1rem; padding: 0.9rem 1rem 0.5rem; }
+  .admin-clients-table tbody th,
+  .admin-clients-table td { padding: 0; }
+  .admin-clients-table tbody th { grid-column: 1 / -1; min-width: 0; font-weight: 500; }
+  .admin-clients-table td.admin-clients-created { color: var(--admin-muted); font-size: 0.8rem; }
+  .admin-clients-table td.admin-clients-created::before { content: "Created "; }
+  .admin-clients-table td.admin-clients-actions-cell { grid-column: 1 / -1; padding: 0.2rem 0 0; }
+  .admin-clients-actions { flex-wrap: wrap; justify-content: flex-start; margin-left: -0.85rem; }
+}
+

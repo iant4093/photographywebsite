@@ -59,7 +59,16 @@ function AlbumRow({
                     {cover && <img src={cover} alt="" loading="lazy" decoding="async" />}
                 </span>
                 <div className="admin-albums-title">
-                    <h3>{album.title}</h3>
+                    {/* While arranging, a click on the row would fight the arrows. Otherwise the
+                        whole row opens the album's photos (the button's hit area covers it). */}
+                    <h3>
+                        {arranging ? album.title : (
+                            <button type="button" className="admin-albums-open" aria-expanded={expanded}
+                                onClick={() => onAction('media', album)}>
+                                {album.title}
+                            </button>
+                        )}
+                    </h3>
                     {(meta || saving) && (
                         <span className="admin-albums-meta">
                             {meta}
