@@ -379,8 +379,11 @@ class PreviewDeliveryAndOperationsTests(unittest.TestCase):
     def test_failures_are_metricized_and_alarmable(self) -> None:
         self.assertIn("preview_job_failed", resource_block("PreviewJobFailureMetricFilter"))
         self.assertIn("hero_derivatives_failed", resource_block("PreviewJobFailureMetricFilter"))
-        block = resource_block("PreviewDeadLetterQueueAlarm")
+        block = resource_block("NewPhotosFailedAlarm")
+        self.assertIn("AlarmName: New photos failed to process", block)
         self.assertIn("ian-photography-security-${Stage}", block)
+        self.assertIn("Value: !GetAtt PreviewDeadLetterQueue.QueueName", block)
+        self.assertIn("Expression: DIFF(FILL(waiting, 0))", block)
         self.assertIn("TreatMissingData: notBreaching", block)
         for logical_id in (
             "PreviewQueueAgeAlarm",

@@ -342,8 +342,10 @@ Resources:
     Type: AWS::CloudWatch::Alarm
     Condition: CreateBackupAlerts
     Properties:
-      AlarmName: !Sub 'ian-photography-backup-freshness-${Stage}'
-      AlarmDescription: One or more exact protected source or replica resources lacks a fresh completed recovery point.
+      AlarmName: Backups stopped
+      AlarmDescription: >-
+        The Albums or photo-details table has no completed backup in the last
+        36 hours, or the backup checker stopped reporting. Check AWS Backup jobs.
       Namespace: IanTruongPhotography/Security
       MetricName: BackupFreshnessFailureCount
       Dimensions:

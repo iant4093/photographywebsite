@@ -6,7 +6,6 @@ import datetime as dt
 import http.client
 import logging
 import os
-import re
 import time
 from urllib.parse import urlencode, urlsplit
 
@@ -25,18 +24,34 @@ cloudwatch = boto3.client("cloudwatch")
 edge_cloudwatch = boto3.client("cloudwatch", region_name="us-east-1")
 
 _HEALTHY_STACK_STATUSES = {"CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE"}
-_ALARM_SUFFIX = re.compile(r"-[A-Za-z0-9]{8,}$")
+# The ten alarms that email the owner, by Region, with the label the admin
+# page shows. Most are named in plain English already; the two edge alarms
+# keep their technical names because other stacks match on them.
+_HOME_ALARMS = (
+    "Website is down",
+    "Website features failing",
+    "Security alert",
+    "Backups stopped",
+    "New photos failed to process",
+    "Album changes failed",
+    "Album download failed",
+)
+_EDGE_ALARMS = {
+    "ian-photography-frontend-5xx-{stage}": "Website pages failing",
+    "ian-photography-frontend-traffic-{stage}": "Unusual website traffic",
+    "TruongPaper photo feed is down": "TruongPaper photo feed is down",
+}
+# Failure queues that are shown here instead of emailing.
+_BACKGROUND_QUEUES = (
+    ("async", "ian-photography-async-failures-{stage}"),
+    ("comparisons", "ian-photography-original-comparison-failures-{stage}"),
+    ("alerts", "ian-photography-security-events-{stage}-dlq"),
+)
+_BACKGROUND_WINDOW = dt.timedelta(days=7)
 
 
 def _now():
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-
-
-def _label_alarm(name):
-    stack_prefix = f"{os.environ.get('STACK_NAME', '')}-"
-    value = name.removeprefix(stack_prefix)
-    value = _ALARM_SUFFIX.sub("", value).removesuffix("Alarm")
-    return re.sub(r"(?<!^)(?=[A-Z])", " ", value).strip() or "Operational alarm"
 
 
 def _public_check(check_id, label, path, method="GET"):
@@ -82,53 +97,35 @@ def _stack_check():
         return {"id": "infrastructure", "label": "AWS infrastructure", "status": "unknown", "detail": "Status unavailable", "latencyMs": None}
 
 
+def _iso(value):
+    return value.isoformat().replace("+00:00", "Z") if value else None
+
+
 def _alarms():
     stage = os.environ["APPLICATION_STAGE"]
-    home_names = {
-        f"ian-photography-backup-freshness-{stage}": "Backup Freshness",
-        f"ian-photography-security-events-dlq-{stage}": "Alert Delivery Failures",
-    }
-    edge_names = {
-        f"ian-photography-frontend-5xx-{stage}": "Website Edge Server Errors",
-    }
     groups = (
-        (cloudwatch, {"AlarmNamePrefix": f"{os.environ['STACK_NAME']}-"}, {}),
-        (cloudwatch, {"AlarmNames": list(home_names)}, home_names),
-        (edge_cloudwatch, {"AlarmNames": list(edge_names)}, edge_names),
+        (cloudwatch, {name: name for name in _HOME_ALARMS}),
+        (edge_cloudwatch, {name.format(stage=stage): label for name, label in _EDGE_ALARMS.items()}),
     )
     alarms = []
     unavailable = False
-    for client, query, labels in groups:
+    for client, labels in groups:
         found = set()
         try:
-            response = {}
-            for _ in range(5):
-                arguments = {**query, "MaxRecords": 100}
-                if response.get("NextToken"):
-                    arguments["NextToken"] = response["NextToken"]
-                response = client.describe_alarms(**arguments)
-                for alarm in response.get("MetricAlarms", []):
-                    name = alarm.get("AlarmName", "")
-                    if labels and name not in labels:
-                        continue
-                    if not labels and not name.startswith(query["AlarmNamePrefix"]):
-                        continue
-                    found.add(name)
-                    alarms.append({
-                        "name": labels.get(name) or _label_alarm(name),
-                        "description": str(alarm.get("AlarmDescription") or "Website operational alarm"),
-                        "state": str(alarm.get("StateValue") or "INSUFFICIENT_DATA"),
-                        "updatedAt": alarm.get("StateUpdatedTimestamp").isoformat().replace("+00:00", "Z") if alarm.get("StateUpdatedTimestamp") else None,
-                    })
-                if not response.get("NextToken"):
-                    break
-            else:
-                raise RuntimeError("alarm pagination limit exceeded")
-            if not found:
-                unavailable = True
+            response = client.describe_alarms(AlarmNames=list(labels), MaxRecords=100)
+            for alarm in response.get("MetricAlarms", []):
+                name = alarm.get("AlarmName", "")
+                if name not in labels:
+                    continue
+                found.add(name)
+                alarms.append({
+                    "name": labels[name],
+                    "description": str(alarm.get("AlarmDescription") or "Website alarm"),
+                    "state": str(alarm.get("StateValue") or "INSUFFICIENT_DATA"),
+                    "updatedAt": _iso(alarm.get("StateUpdatedTimestamp")),
+                })
         except Exception as error:
             logger.warning("site_health_alarms_failed error_type=%s", type(error).__name__)
-            unavailable = True
         for name in labels.keys() - found:
             unavailable = True
             alarms.append({
@@ -137,8 +134,54 @@ def _alarms():
                 "state": "INSUFFICIENT_DATA",
                 "updatedAt": None,
             })
+    alarms.append(_background_jobs())
+    if alarms[-1]["state"] == "INSUFFICIENT_DATA":
+        unavailable = True
     alarms.sort(key=lambda item: ({"ALARM": 0, "INSUFFICIENT_DATA": 1, "OK": 2}.get(item["state"], 1), item["name"]))
     return alarms, "Some alarm statuses are unavailable" if unavailable else None
+
+
+def _background_jobs():
+    """Failed jobs that do not email: new ones in the last week turn this red."""
+
+    stage = os.environ["APPLICATION_STAGE"]
+    row = {"name": "Background jobs", "state": "INSUFFICIENT_DATA", "updatedAt": None,
+           "description": "Background job status is unavailable"}
+    end = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0) + dt.timedelta(hours=1)
+    queries = []
+    for key, pattern in _BACKGROUND_QUEUES:
+        queries.append({"Id": f"waiting_{key}", "ReturnData": True, "MetricStat": {
+            "Metric": {"Namespace": "AWS/SQS", "MetricName": "ApproximateNumberOfMessagesVisible",
+                       "Dimensions": [{"Name": "QueueName", "Value": pattern.format(stage=stage)}]},
+            "Period": 3600, "Stat": "Maximum"}})
+        queries.append({"Id": f"new_{key}", "ReturnData": True, "Expression": f"DIFF(FILL(waiting_{key}, 0))"})
+    try:
+        response = cloudwatch.get_metric_data(MetricDataQueries=queries, StartTime=end - _BACKGROUND_WINDOW,
+                                              EndTime=end, ScanBy="TimestampDescending")
+    except Exception as error:
+        logger.warning("site_health_background_failed error_type=%s", type(error).__name__)
+        return row
+    results = {item.get("Id"): item for item in response.get("MetricDataResults", [])}
+    waiting, failed, latest = 0, 0, None
+    for key, _ in _BACKGROUND_QUEUES:
+        values = results.get(f"waiting_{key}", {}).get("Values") or [0]
+        waiting += max(int(values[0]), 0)
+        series = results.get(f"new_{key}", {})
+        for timestamp, value in zip(series.get("Timestamps", []), series.get("Values", [])):
+            if value > 0:
+                failed += int(value)
+                latest = max(latest, timestamp) if latest else timestamp
+    if failed:
+        row["state"] = "ALARM"
+        row["description"] = (f"{failed} background job{'s' if failed != 1 else ''} failed in the last 7 days. "
+                              "These don't email you; most, like hover-preview rebuilds, fix themselves.")
+    else:
+        row["state"] = "OK"
+        row["description"] = "No background jobs failed in the last 7 days."
+        if waiting:
+            row["description"] += f" {waiting} older failure{'s are' if waiting != 1 else ' is'} kept for review."
+    row["updatedAt"] = _iso(latest)
+    return row
 
 
 def _overall(checks, alarms, alarm_error):

@@ -335,10 +335,7 @@ class ReleaseIntentTests(unittest.TestCase):
         self.assertEqual({rule["logicalId"] for rule in alarm_rules}, alarm_ids)
         for rule in alarm_rules:
             self.assertEqual(rule["action"], "Modify")
-            expected_paths = ["AlarmActions"]
-            if rule["logicalId"] == "ApiServerErrorAlarm":
-                expected_paths.append("MetricName")
-            self.assertEqual(rule["propertyPaths"], expected_paths)
+            self.assertEqual(rule["propertyPaths"], ["AlarmActions"])
             self.assertFalse(rule["allowNoDetails"])
 
         role_rules = [
@@ -389,6 +386,7 @@ class ReleaseIntentTests(unittest.TestCase):
                 "RefreshGoogleDriveUsageFunctionRole",
                 "RandomPhotoPoolBuilderFunctionRole",
                 "HoverPreviewManifestBuilderFunctionRole",
+                "GetSiteHealthFunctionRole",
             },
         )
         for rule in role_rules:
@@ -440,7 +438,7 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("AlbumWorkWorkerFunction", "AWS::Lambda::Function"),
                 ("AlbumWorkWorkerFunctionRole", "AWS::IAM::Role"),
                 ("AlbumWorkWorkerFunctionAlbumWorkRequests", "AWS::Lambda::EventSourceMapping"),
-                ("AlbumWorkDeadLetterQueueAlarm", "AWS::CloudWatch::Alarm"),
+                ("AlbumChangesFailedAlarm", "AWS::CloudWatch::Alarm"),
                 ("HeroReelFunction", "AWS::Lambda::Function"),
                 ("HeroReelFunctionRole", "AWS::IAM::Role"),
                 ("HeroReelFunctionReconcile", "AWS::Events::Rule"),
@@ -459,7 +457,7 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("DeleteAlbumFunctionPurgeRecentlyDeletedPermission", "AWS::Lambda::Permission"),
                 ("ZipPreparationQueue", "AWS::SQS::Queue"),
                 ("ZipPreparationDeadLetterQueue", "AWS::SQS::Queue"),
-                ("ZipPreparationFailureAlarm", "AWS::CloudWatch::Alarm"),
+                ("AlbumDownloadFailedAlarm", "AWS::CloudWatch::Alarm"),
                 ("ZipArchiveRefreshFunction", "AWS::Lambda::Function"),
                 ("ZipArchiveRefreshFunctionRole", "AWS::IAM::Role"),
                 ("ZipArchiveRefreshFunctionAlbumsChanged", "AWS::Lambda::EventSourceMapping"),
@@ -561,7 +559,8 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("OriginalPreviewBucketPolicy", "AWS::S3::BucketPolicy"),
                 ("OriginalComparisonDeadLetterQueue", "AWS::SQS::Queue"),
                 ("OriginalComparisonQueue", "AWS::SQS::Queue"),
-                ("OriginalComparisonFailureAlarm", "AWS::CloudWatch::Alarm"),
+                ("NewPhotosFailedAlarm", "AWS::CloudWatch::Alarm"),
+                ("WebsiteFeaturesFailingAlarm", "AWS::CloudWatch::Alarm"),
                 ("OriginalIndexRefreshFunction", "AWS::Lambda::Function"),
                 ("OriginalIndexRefreshFunctionRole", "AWS::IAM::Role"),
                 ("OriginalComparisonWorkerFunction", "AWS::Lambda::Function"),
@@ -620,7 +619,15 @@ class ReleaseIntentTests(unittest.TestCase):
             [{"Changes": [{"ResourceChange": resource} for resource in resources]}], release_intent=intent
         )
         self.assertEqual(result["Remove"], 19)
-        for name in ("ApiServerErrorAlarm", "PreviewDeadLetterQueueAlarm", "AlbumWorkDeadLetterQueueAlarm"):
+        retired = [
+            {"Action": "Remove", "LogicalResourceId": name, "ResourceType": kind, "PolicyAction": "Delete"}
+            for name, kind in release_guard.SIMPLIFIED_EMAIL_ALARM_REMOVALS
+        ]
+        result = release_guard.gate_change_set(
+            [{"Changes": [{"ResourceChange": resource} for resource in retired]}], release_intent=intent
+        )
+        self.assertEqual(result["Remove"], 6)
+        for name in ("WebsiteFeaturesFailingAlarm", "NewPhotosFailedAlarm", "AlbumChangesFailedAlarm", "AlbumDownloadFailedAlarm"):
             resource = {"Action": "Remove", "LogicalResourceId": name, "ResourceType": "AWS::CloudWatch::Alarm"}
             with self.subTest(name=name), self.assertRaises(release_guard.GateError):
                 release_guard.gate_change_set([{"Changes": [{"ResourceChange": resource}]}], release_intent=intent)

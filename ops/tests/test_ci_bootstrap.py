@@ -973,6 +973,8 @@ fi
                 {'Fn::Sub': alarm + 'ian-photography-security-routing-change-prod'},
                 {'Fn::Sub': alarm + 'ian-photography-security-service-change-prod'},
                 {'Fn::Sub': alarm + 'ian-photography-data-protection-change-prod'},
+                {'Fn::Sub': alarm + 'Website is down'},
+                {'Fn::Sub': alarm + 'Security alert'},
             ],
         })
 

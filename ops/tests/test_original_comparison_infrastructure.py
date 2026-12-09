@@ -261,17 +261,13 @@ class OriginalInfrastructureTests(unittest.TestCase):
         self.assertEqual(queue["RedrivePolicy"], {"deadLetterTargetArn": {"Fn::GetAtt": ["OriginalComparisonDeadLetterQueue", "Arn"]}, "maxReceiveCount": 5})
         self.assertTrue(queue["SqsManagedSseEnabled"] and dlq["SqsManagedSseEnabled"])
         self.assertGreaterEqual(dlq["MessageRetentionPeriod"], queue["MessageRetentionPeriod"])
-        alarm = self.resources["OriginalComparisonFailureAlarm"]["Properties"]
-        self.assertEqual(alarm["Namespace"], "AWS/SQS")
-        self.assertEqual(alarm["Dimensions"], [{"Name": "QueueName", "Value": {"Fn::GetAtt": ["OriginalComparisonDeadLetterQueue", "QueueName"]}}])
-        existing_route = self.resources["PreviewDeadLetterQueueAlarm"]["Properties"]["AlarmActions"]
-        self.assertEqual(alarm["AlarmActions"], existing_route)
-        registry = json.loads((OPS / "alarm_registry.json").read_text(encoding="utf-8"))
-        groups = [group for group in registry["groups"] if "OriginalComparisonFailureAlarm" in group["logicalResourceIds"]]
-        self.assertEqual(len(groups), 1)
-        self.assertEqual(groups[0]["route"], "security-notification-topic")
-        policy = (OPS / "security_notifications_template.yaml").read_text(encoding="utf-8")
-        self.assertIn("alarm:ian-website-OriginalComparisonFailureAlarm-*'", policy)
+        # Comparison failures no longer email; the admin Site health page
+        # reads this dead-letter queue's depth instead.
+        self.assertNotIn("OriginalComparisonFailureAlarm", self.resources)
+        health = (ROOT / "backend/functions/get_site_health.py").read_text(encoding="utf-8")
+        self.assertIn("ian-photography-original-comparison-failures-{stage}", health)
+        self.assertEqual(self.resources["OriginalComparisonDeadLetterQueue"]["Properties"]["QueueName"],
+                         {"Fn::Sub": "ian-photography-original-comparison-failures-${Stage}"})
 
     def test_index_refresh_errors_have_documented_recovery(self):
         self.assertNotIn("OriginalIndexRefreshErrorsAlarm", self.resources)

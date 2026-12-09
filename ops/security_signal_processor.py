@@ -22,6 +22,13 @@ STAGE = os.environ["STAGE"]
 CONTRACTS = {
     "backup.job.failed": ("high", "backup-job-failure"),
     "edge.alarm": ("high", "edge-health"),
+    "edge.traffic": ("high", "edge-health"),
+}
+# Plain-English email subjects; the JSON body keeps the fixed signal.
+SUBJECTS = {
+    "backup.job.failed": "Backups stopped: a backup job failed",
+    "edge.alarm": "Website pages failing",
+    "edge.traffic": "Unusual website traffic",
 }
 KEYS = {"schemaVersion", "eventName", "severity", "stage", "runbook"}
 GUARDDUTY_KEYS = {"schemaVersion", "eventName", "severity", "findingId", "sample", "stage"}
@@ -52,6 +59,7 @@ def _validated(body):
     if set(value) == {"schemaVersion", "alarmName", "stage"}:
         names = {
             "ian-photography-frontend-5xx-" + STAGE: "edge.alarm",
+            "ian-photography-frontend-traffic-" + STAGE: "edge.traffic",
         }
         event_name = names.get(value["alarmName"])
         if event_name is None:
@@ -106,7 +114,7 @@ def _guardduty(signal):
                "console": "https://us-west-2.console.aws.amazon.com/guardduty/home?region=us-west-2#/findings"}
     try:
         SNS.publish(TopicArn=TOPIC_ARN,
-                    Subject=("[TEST] " if sample else "") + "Ian Photography: GuardDuty " + severity.upper(),
+                    Subject=("[TEST] " if sample else "") + "Security alert: GuardDuty " + severity + " finding",
                     Message=json.dumps(message, sort_keys=True, separators=(",", ":")))
     except Exception:
         database.delete_item(TableName=table, Key=key, ConditionExpression="#t = :token",
@@ -158,6 +166,7 @@ def handler(event, context):
     signal = _validated(records[0].get("body"))
     if signal["eventName"] == "guardduty.finding":
         return _guardduty(signal)
-    SNS.publish(TopicArn=TOPIC_ARN, Message=json.dumps(signal, sort_keys=True, separators=(",", ":")))
+    SNS.publish(TopicArn=TOPIC_ARN, Subject=SUBJECTS[signal["eventName"]],
+                Message=json.dumps(signal, sort_keys=True, separators=(",", ":")))
     LOG.info("security_signal_forwarded count=1")
     return {"forwarded": 1}

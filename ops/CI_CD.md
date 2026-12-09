@@ -615,9 +615,11 @@ The `UpdateExactSecurityEventMetricFilters` statement grants
 `/aws/security/ian-photography-prod` log group only. It does not allow deleting
 the log group or changing its retention. The
 `ManageExactSecurityNotificationAlarms` statement allows creating, updating,
-deleting, and tagging three named alarms: `ian-photography-root-activity-prod`,
-`ian-photography-security-events-dlq-prod`, and
-`ian-photography-infrastructure-protection-change-prod`. Apply bootstrap
+deleting, and tagging exact named alarms: the current `Website is down` and
+`Security alert`, plus the retired `ian-photography-*` names so their removal
+can be replayed. The application statement also allows the four plainly named
+website-stack alarms (`Website features failing`, `New photos failed to
+process`, `Album changes failed`, `Album download failed`). Apply bootstrap
 changes to these statements before executing the notification stack change
 that needs them.
 
