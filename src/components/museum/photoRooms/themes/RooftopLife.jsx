@@ -20,7 +20,7 @@ const HAPPENINGS = [
     { id: 'rooftop-downpour', every: 300, seconds: 50 },
     { id: 'rooftop-plane', every: 170, seconds: 36 },
     { id: 'rooftop-pigeons', every: 280, seconds: 46 },
-    { id: 'rooftop-siren', every: 210, seconds: 26 },
+    { id: 'rooftop-siren', every: 360, seconds: 26 },
     { id: 'rooftop-helicopter', every: 3600, seconds: 70 },
 ]
 

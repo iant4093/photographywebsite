@@ -452,16 +452,18 @@ function Billboard({ screen, photo, portal, grid }) {
         <mesh material={pink} position={[0, y + frameH / 2 + 0.05, 0.1]}><boxGeometry args={[frameW + 0.2, 0.07, 0.07]} /></mesh>
         <mesh material={pinkBelow} position={[0, y - frameH / 2 - 0.05, 0.1]}><boxGeometry args={[frameW + 0.2, 0.07, 0.07]} /></mesh>
         {[-1, 1].map(side => <mesh key={side} material={cyan} position={[side * (frameW / 2 + 0.05), y, 0.1]}><boxGeometry args={[0.07, frameH + 0.2, 0.07]} /></mesh>)}
-        <PoweredGlow grid={grid} order={NEON.top} position={[0, y + frameH / 2, 0.4]} color="#ff4fb4" size={10} opacity={0.35} />
-        <PoweredGlow grid={grid} order={NEON.bottom} position={[0, y - frameH / 2, 0.4]} color="#ff4fb4" size={10} opacity={0.35} />
-        {[-1, 1].map(side => <PoweredGlow key={side} grid={grid} order={NEON.sides} position={[side * frameW / 2, y, 0.4]} color="#3fe0ff" size={7} opacity={0.4} />)}
+        {/* The tubes' halos sit just behind the board, so they glow round
+            its edges without washing over the photo. */}
+        <PoweredGlow grid={grid} order={NEON.top} position={[0, y + frameH / 2, -0.35]} color="#ff4fb4" size={10} opacity={0.35} />
+        <PoweredGlow grid={grid} order={NEON.bottom} position={[0, y - frameH / 2, -0.35]} color="#ff4fb4" size={10} opacity={0.35} />
+        {[-1, 1].map(side => <PoweredGlow key={side} grid={grid} order={NEON.sides} position={[side * frameW / 2, y, -0.35]} color="#3fe0ff" size={7} opacity={0.4} />)}
         {/* Lamps on arms lighting the board. */}
         {[-4.5, -1.5, 1.5, 4.5].map(px => <group key={px} position={[px, y - frameH / 2 - 0.1, 1.5]}>
             <mesh material={steel} position={[0, 0, -0.6]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.03, 0.03, 1.2, 6]} /></mesh>
             <mesh material={steel} rotation={[-0.6, 0, 0]}><boxGeometry args={[0.4, 0.2, 0.3]} /></mesh>
-            <PoweredGlow grid={grid} order={NEON.lamps} position={[0, 0.15, -0.1]} color="#fff3d8" size={1.4} opacity={0.8} />
+            <PoweredGlow grid={grid} order={NEON.lamps} position={[0, -0.02, 0]} color="#fff3d8" size={0.9} opacity={0.8} />
         </group>)}
-        <PoweredGlow grid={grid} order={NEON.lamps} position={[0, y, 1.5]} color={photo?.tint ?? '#ffffff'} size={20} opacity={0.14} softness={2.4} />
+        <PoweredGlow grid={grid} order={NEON.lamps} position={[0, y, -0.35]} color={photo?.tint ?? '#ffffff'} size={20} opacity={0.14} softness={2.4} />
     </group>
 }
 

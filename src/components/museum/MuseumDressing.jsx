@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/immutability -- Three.js scene environment state is managed by the renderer lifecycle. */
-import { useThree } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
@@ -19,6 +19,7 @@ import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_INNER_LEAF_COUNT, MUSEUM_PLANT_LEAF_DET
 import { shareTextureImage } from '../../utils/museumTextureShare'
 import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
 import { applyMuseumLeafSway } from '../../utils/museumAmbient'
+import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 
 const DARK_BRASS = '#735332'
 // Triangulate both bench families (room salons, album bays) when this chunk
@@ -519,8 +520,30 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
     )
 }
 
+// The entrance's frosted glass shows the sky outside: pale daylight by day,
+// the sunset's colour at dusk and a deep blue at night (it used to glow like
+// noon around the clock). Follows the gallery's eased sky uniforms.
+const ENTRANCE_GLASS = {
+    day: new THREE.Color('#abc2cd'), night: new THREE.Color('#4a586c'),
+    glow: new THREE.Color('#829fb5'), sky: new THREE.Color(),
+}
+function useEntranceGlass() {
+    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#abc2cd', emissive: '#829fb5', emissiveIntensity: 0.3, roughness: 0.72 }), [])
+    useLayoutEffect(() => () => material.dispose(), [material])
+    useFrame(() => {
+        const day = THREE.MathUtils.smoothstep(MUSEUM_SKY_UNIFORMS.skyLight.value.x, 0.02, 0.5)
+        const horizon = MUSEUM_SKY_UNIFORMS.skyHorizon.value
+        ENTRANCE_GLASS.sky.setRGB(horizon.x, horizon.y, horizon.z, THREE.SRGBColorSpace)
+        material.color.copy(ENTRANCE_GLASS.night).lerp(ENTRANCE_GLASS.day, day)
+        material.emissive.copy(ENTRANCE_GLASS.sky).lerp(ENTRANCE_GLASS.glow, day * 0.7)
+        material.emissiveIntensity = 0.2 + 0.1 * day
+    })
+    return material
+}
+
 function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
     const z = 13.96
+    const glass = useEntranceGlass()
     return (
         <group position={[0, 0, z]}>
             {[-3.65, 3.65].map(x => (
@@ -537,11 +560,10 @@ function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
             ))}
             {[-1.2, 1.2].map(x => (
                 <group key={x} position={[x, 2.25, -0.03]}>
-                    <mesh>
+                    {/* Frosted daylight glass needs no offscreen refraction
+                        pass, keeping the added gallery detail affordable. */}
+                    <mesh material={glass}>
                         <RoundedBoxShape size={[2.18, 4.5, 0.1]} radius={0.035} segments={3} />
-                        {/* Frosted daylight glass needs no offscreen refraction
-                            pass, keeping the added gallery detail affordable. */}
-                        <meshStandardMaterial color="#abc2cd" emissive="#829fb5" emissiveIntensity={0.3} roughness={0.72} />
                     </mesh>
                     {[-1, 1].map(axis => (
                         <mesh key={axis} position={[axis * 1.08, 0, 0.06]}>

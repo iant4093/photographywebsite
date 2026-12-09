@@ -17,7 +17,7 @@ import './roomSounds'
 const HAPPENINGS = [
     { id: 'drive-in-arrival', every: 420, seconds: 200 },
     { id: 'drive-in-plane', every: 190, seconds: 40 },
-    { id: 'drive-in-hiccup', every: 160, seconds: 9 },
+    { id: 'drive-in-hiccup', every: 300, seconds: 9, chance: 0.8 },
     { id: 'drive-in-fireworks', every: 3600, seconds: 62 },
 ]
 
