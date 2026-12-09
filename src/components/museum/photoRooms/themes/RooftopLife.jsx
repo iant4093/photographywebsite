@@ -126,7 +126,7 @@ function Downpour({ state, life, quality, winter, visible }) {
 // ------------------------------------------------------------------ pigeons
 
 // Where they settle along the right parapet's cap, and where they come from.
-const PERCHES = [[13.62, 1.17, -4.3], [13.6, 1.17, -5.05], [13.64, 1.17, -6.2]]
+const PERCHES = [[13.62, 1.225, -4.3], [13.6, 1.225, -5.05], [13.64, 1.225, -6.2]]
 
 function pigeonParts() {
     const body = new THREE.SphereGeometry(1, 12, 9).scale(0.1, 0.095, 0.17)
@@ -381,9 +381,17 @@ function SnowDusting({ half, length, hut, hvacs }) {
             { position: [half + 0.6, 1.2, -15], scale: [0.42, 0.07, length + 1.1] },
             { position: [hut.position[0], 3.14, hut.position[2]], scale: [hut.size[0] + 0.1, 0.09, hut.size[2] + 0.1] },
         ]
+        // On the units' lids, round the fan's shroud (never across it: the fan turns there).
         for (const unitObstacle of hvacs) {
-            result.push({ position: [unitObstacle.position[0], 1.6, unitObstacle.position[2]], rotation: [0, unitObstacle.rotationY, 0],
-                scale: [unitObstacle.size[0] * 0.96, 0.05, unitObstacle.size[2] * 0.3] })
+            const [px, , pz] = unitObstacle.position
+            const [w, , d] = unitObstacle.size
+            const turn = unitObstacle.rotationY
+            const clear = Math.min(w, d) * 0.38 + 0.1
+            const at = (lx, lz) => [px + Math.cos(turn) * lx + Math.sin(turn) * lz, 1.585, pz - Math.sin(turn) * lx + Math.cos(turn) * lz]
+            for (const side of [-1, 1]) {
+                if (d / 2 - clear > 0.08) result.push({ position: at(0, side * (clear + d / 2) / 2), rotation: [0, turn, 0], scale: [w * 0.96, 0.05, d / 2 - clear - 0.02] })
+                if (w / 2 - clear > 0.08) result.push({ position: at(side * (clear + w / 2) / 2, 0), rotation: [0, turn, 0], scale: [w / 2 - clear - 0.02, 0.05, d * 0.94] })
+            }
         }
         return result
     }, [half, length, hut, hvacs])
