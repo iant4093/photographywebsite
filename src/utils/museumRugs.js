@@ -1,3 +1,5 @@
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import * as THREE from 'three'
 
 export const BENCH_PALETTES = [
@@ -236,4 +238,62 @@ export function createMuseumRugGeometry(benches) {
     geometry.computeBoundingSphere()
     geometry.userData.museumFixture = 'rug'
     return geometry
+}
+
+// A gallery's runner, broken where each salon rug lies so the rugs' bound
+// edges and fringe rest on the parquet instead of sinking into the runner's
+// pile. Segments are merged into one fabric and one brass-edge geometry, with
+// UVs in metres (the fabric maps repeat once per material tile).
+export const MUSEUM_ROOM_RUNNER = Object.freeze({ width: 2.5, height: 0.028, centerY: 0.012, edgeOffset: 1.18, edgeWidth: 0.045, edgeHeight: 0.018, edgeY: 0.031, rugClearance: 0.06 })
+
+export function museumRoomRunnerSegments(room, centerX, length) {
+    const { rugClearance } = MUSEUM_ROOM_RUNNER
+    const start = centerX - length / 2
+    const end = centerX + length / 2
+    const gaps = (room.benches ?? []).map(bench => {
+        const reach = museumRugSize(bench)[1] / 2 + MUSEUM_RUG.bindingReach + MUSEUM_RUG.fringeLength + rugClearance
+        return [bench.position[0] - reach, bench.position[0] + reach]
+    }).sort((a, b) => a[0] - b[0])
+    const segments = []
+    let cursor = start
+    for (const [from, to] of gaps) {
+        if (from - cursor > 0.3) segments.push([cursor, Math.min(from, end)])
+        cursor = Math.max(cursor, to)
+    }
+    if (end - cursor > 0.3) segments.push([cursor, end])
+    return segments
+}
+
+function metricBox(width, height, depth, radius, x, y, z) {
+    const geometry = new RoundedBoxGeometry(width, height, depth, 2, radius)
+    const positions = geometry.getAttribute('position')
+    const normals = geometry.getAttribute('normal')
+    const uvs = geometry.getAttribute('uv')
+    for (let index = 0; index < positions.count; index += 1) {
+        const px = positions.getX(index) + x
+        const pz = positions.getZ(index) + z
+        uvs.setXY(index, Math.abs(normals.getX(index)) > 0.7 ? pz : px, Math.abs(normals.getX(index)) > 0.7 ? positions.getY(index) : pz)
+    }
+    return geometry.translate(x, y, z)
+}
+
+export function createMuseumRoomRunnerGeometry(room, centerX, length) {
+    const { width, height, centerY, edgeOffset, edgeWidth, edgeHeight, edgeY } = MUSEUM_ROOM_RUNNER
+    const fabric = []
+    const edges = []
+    for (const [from, to] of museumRoomRunnerSegments(room, centerX, length)) {
+        const middle = (from + to) / 2
+        fabric.push(metricBox(to - from, height, width, 0.012, middle, centerY, room.centerZ))
+        for (const direction of [-1, 1]) {
+            edges.push(metricBox(to - from - 0.04, edgeHeight, edgeWidth, 0.008, middle, edgeY, room.centerZ + direction * edgeOffset))
+        }
+    }
+    const merge = parts => {
+        if (!parts.length) return null
+        const merged = mergeGeometries(parts.map(part => part.index ? part.toNonIndexed() : part), false)
+        parts.forEach(part => part.dispose())
+        merged.computeBoundingSphere()
+        return merged
+    }
+    return { fabric: merge(fabric), edges: merge(edges) }
 }

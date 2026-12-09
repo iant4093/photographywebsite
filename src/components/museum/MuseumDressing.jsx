@@ -541,9 +541,170 @@ function useEntranceGlass() {
     return material
 }
 
+// Door furniture on the lobby side of the glass, local to the entrance group:
+// each leaf's stiles, rails and kick plate, a transom bar, push bars and
+// pull handles on stand-offs, and the frames of the two visitor boards. One
+// merged bronze draw.
+// Everything stays behind z -0.21 (world 13.75), the lobby's walk limit
+// plus the visitor radius, so no body or camera can reach into it.
+const ENTRANCE_BOARD = Object.freeze({ xs: [-3.65, 3.65], y: 1.58, size: [1.18, 1.56], z: -0.204 })
+const ENTRANCE_BRONZE_GEOMETRY = (() => {
+    const parts = []
+    const box = (x, y, z, w, h, d) => parts.push(new THREE.BoxGeometry(w, h, d).translate(x, y, z))
+    const rod = (x, y, z, radius, length, axis) => {
+        const geometry = new THREE.CylinderGeometry(radius, radius, length, 10)
+        if (axis === 'x') geometry.rotateZ(Math.PI / 2)
+        if (axis === 'z') geometry.rotateX(Math.PI / 2)
+        parts.push(geometry.translate(x, y, z))
+    }
+    const face = -0.08
+    for (const leafX of [-1.2, 1.2]) {
+        const inner = -Math.sign(leafX)
+        for (const edge of [-1, 1]) box(leafX + edge * 1.035, 2.25, face - 0.02, 0.1, 4.5, 0.04)
+        box(leafX, 4.45, face - 0.02, 2.0, 0.1, 0.04)
+        box(leafX, 3.0, face - 0.02, 2.0, 0.08, 0.04)
+        box(leafX, 0.17, face - 0.02, 2.0, 0.34, 0.04)
+        // A kick plate proud of the bottom rail, and a raised bead above it.
+        box(leafX, 0.16, face - 0.045, 1.9, 0.26, 0.008)
+        box(leafX, 0.36, face - 0.03, 2.0, 0.025, 0.02)
+        // Push bar across the leaf, its stand-offs into the stiles.
+        const barX = leafX - inner * 0.1
+        rod(barX, 1.05, face - 0.1, 0.018, 1.5, 'x')
+        for (const end of [-1, 1]) rod(barX + end * 0.7, 1.05, face - 0.06, 0.011, 0.08, 'z')
+        // A tall pull handle on the meeting stile.
+        const pullX = leafX + inner * 0.96
+        rod(pullX, 1.1, face - 0.1, 0.016, 0.95, 'y')
+        for (const end of [-1, 1]) rod(pullX, 1.1 + end * 0.4, face - 0.06, 0.01, 0.08, 'z')
+    }
+    // Visitor boards: a moulded frame of four bars and a pair of hanging rods.
+    const [boardWidth, boardHeight] = ENTRANCE_BOARD.size
+    for (const x of ENTRANCE_BOARD.xs) {
+        const y = ENTRANCE_BOARD.y
+        const z = ENTRANCE_BOARD.z - 0.001
+        for (const side of [-1, 1]) {
+            box(x, y + side * (boardHeight / 2 + 0.025), z, boardWidth + 0.1, 0.05, 0.014)
+            box(x + side * (boardWidth / 2 + 0.025), y, z, 0.05, boardHeight, 0.014)
+        }
+    }
+    const merged = mergeGeometries(parts.map(part => part.index ? part.toNonIndexed() : part), false)
+    parts.forEach(part => part.dispose())
+    return merged
+})()
+
+function drawEntranceBoard(context, x, width, height, kind) {
+    context.save()
+    context.translate(x, 0)
+    context.fillStyle = '#1e1915'
+    context.fillRect(0, 0, width, height)
+    context.strokeStyle = '#b8935a'
+    context.lineWidth = 6
+    context.strokeRect(26, 26, width - 52, height - 52)
+    context.lineWidth = 2
+    context.strokeRect(40, 40, width - 80, height - 80)
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    const line = (text, y, size, color = '#efe4d0', weight = 500) => {
+        context.font = `${weight} ${size}px Georgia, 'Times New Roman', serif`
+        let fitted = size
+        while (context.measureText(text).width > width - 130 && fitted > 12) {
+            fitted -= 2
+            context.font = `${weight} ${fitted}px Georgia, 'Times New Roman', serif`
+        }
+        context.fillStyle = color
+        context.fillText(text, width / 2, y)
+    }
+    const rule = y => {
+        context.fillStyle = '#b8935a'
+        context.fillRect(width / 2 - 120, y, 240, 3)
+    }
+    if (kind === 'guide') {
+        line('VISITOR GUIDE', 130, 46, '#d7b77c')
+        rule(172)
+        line('Welcome to the Archive', 250, 54)
+        const notes = [
+            ['Galleries', 'Each doorway opens onto a collection'],
+            ['Albums', 'Step through a photograph to walk its wing'],
+            ['Seating', 'Benches in every salon'],
+            ['Assistance', 'Wheelchairs by the desk'],
+        ]
+        notes.forEach(([title, text], index) => {
+            const y = 370 + index * 150
+            line(title.toUpperCase(), y, 32, '#d7b77c')
+            line(text, y + 50, 34, '#e6dccb', 400)
+        })
+        rule(height - 150)
+        line('Please do not touch the exhibits', height - 100, 32, '#cfc3ae', 400)
+    } else {
+        line('GALLERY PLAN', 130, 46, '#d7b77c')
+        rule(172)
+        // A schematic plan: the hall, its side galleries and the lobby.
+        const cx = width / 2
+        const top = 240
+        const bottom = height - 260
+        context.strokeStyle = '#e6dccb'
+        context.lineWidth = 4
+        context.strokeRect(cx - 50, top, 100, bottom - top)
+        const rooms = 4
+        for (let index = 0; index < rooms; index += 1) {
+            const y = top + 30 + index * (bottom - top - 60) / rooms
+            const h = (bottom - top - 60) / rooms - 24
+            for (const side of [-1, 1]) {
+                const x = side < 0 ? cx - 50 - 190 : cx + 50 + 20
+                context.strokeRect(x, y, 170, h)
+                context.fillStyle = 'rgba(184, 147, 90, 0.18)'
+                context.fillRect(x, y, 170, h)
+                context.fillStyle = '#1e1915'
+                context.fillRect(side < 0 ? cx - 52 - 20 : cx + 48, y + h / 2 - 16, 24, 32)
+            }
+        }
+        context.strokeRect(cx - 150, bottom, 300, 120)
+        context.fillStyle = '#c9503f'
+        context.beginPath()
+        context.arc(cx, bottom + 70, 13, 0, Math.PI * 2)
+        context.fill()
+        line('You are here', bottom + 160, 30, '#cfc3ae', 400)
+        line('Lobby', bottom + 30, 26, '#cfc3ae', 400)
+    }
+    context.restore()
+}
+
+// Both boards share one canvas and one draw.
+function useEntranceBoards() {
+    const result = useMemo(() => {
+        const [boardWidth, boardHeight] = ENTRANCE_BOARD.size
+        const tileWidth = 768
+        const tileHeight = Math.round(tileWidth * boardHeight / boardWidth)
+        const canvas = document.createElement('canvas')
+        canvas.width = tileWidth * 2
+        canvas.height = tileHeight
+        const context = canvas.getContext('2d')
+        drawEntranceBoard(context, 0, tileWidth, tileHeight, 'guide')
+        drawEntranceBoard(context, tileWidth, tileWidth, tileHeight, 'plan')
+        const texture = new THREE.CanvasTexture(canvas)
+        texture.colorSpace = THREE.SRGBColorSpace
+        texture.anisotropy = 4
+        const planes = ENTRANCE_BOARD.xs.map((x, index) => {
+            const plane = new THREE.PlaneGeometry(boardWidth, boardHeight).rotateY(Math.PI)
+            const uv = plane.getAttribute('uv')
+            // Turned to face the lobby, u still reads left to right.
+            for (let vertex = 0; vertex < uv.count; vertex += 1) uv.setX(vertex, (index + uv.getX(vertex)) / 2)
+            return plane.translate(x, ENTRANCE_BOARD.y, ENTRANCE_BOARD.z).toNonIndexed()
+        })
+        const geometry = mergeGeometries(planes, false)
+        planes.forEach(plane => plane.dispose())
+        return { texture, geometry }
+    }, [])
+    useEffect(() => () => {
+        result.texture.dispose()
+        result.geometry.dispose()
+    }, [result])
+    return result
+}
+
 function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
     const z = 13.96
     const glass = useEntranceGlass()
+    const boards = useEntranceBoards()
     return (
         <group position={[0, 0, z]}>
             {[-3.65, 3.65].map(x => (
@@ -582,6 +743,12 @@ function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
                 <PlasterMaterial materials={materials} color="#d8d1c5" textured={false} />
             </mesh>
             <LabelPlane title="The Photography Archive" subtitle="Est. 2026" position={[0, 5.4, -0.145]} rotation={[0, Math.PI, 0]} size={[4.35, 0.92]} />
+            <mesh geometry={ENTRANCE_BRONZE_GEOMETRY}>
+                <meshStandardMaterial color="#5a4632" metalness={0.62} roughness={0.36} />
+            </mesh>
+            <mesh geometry={boards.geometry}>
+                <meshBasicMaterial map={boards.texture} toneMapped={false} />
+            </mesh>
         </group>
     )
 }

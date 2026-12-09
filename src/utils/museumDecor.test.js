@@ -63,7 +63,8 @@ describe('museum reading details', () => {
                 if (part.support.id === 'reception') receptionTriangles += triangles
                 return total + triangles
             }, 0)
-            expect(receptionTriangles).toBeLessThan(2_600)
+            // The banker's lamp added about 300 triangles to the reception set.
+            expect(receptionTriangles).toBeLessThan(3_000)
             const newTriangles = propTriangles - receptionTriangles + benchCount * 2
             expect(newTriangles).toBeLessThan(oldTrianglesPerBench * benchCount)
         }
@@ -132,7 +133,9 @@ function overlaps(left, right) {
 
 describe('distributed gallery displays', () => {
     it('connects the sculpture base through both rings with a visible structural spacer', () => {
-        const sculptures = museumGalleryDisplays(layoutFor([6, 6, 6, 6])).filter(display => display.kind === 'sculpture')
+        const sculptures = museumGalleryDisplays(layoutFor([6, 6, 6, 6])).filter(display => display.kind === 'sculpture'
+            && museumGalleryDisplayParts(display).some(part => part.shape === 'ring'))
+        expect(sculptures.length).toBeGreaterThan(0)
         for (const display of sculptures) {
             const parts = museumGalleryDisplayParts(display)
             const support = parts.find(part => part.surface === 'brass' && part.shape === 'box')
@@ -161,6 +164,34 @@ describe('distributed gallery displays', () => {
             baseGeometry.dispose()
             supportGeometry.dispose()
         }
+    })
+
+    it('rotates three seated works through the plinths: rings, a stone cairn and a raised bronze knot', () => {
+        const display = { id: 'test-sculpture', kind: 'sculpture', position: [0, 0, 0], rotationY: 0, size: [0.82, 2.23, 0.7] }
+        const works = [0, 1, 2].map(variant => museumGalleryDisplayParts({ ...display, variant }))
+        expect(works[0].some(part => part.shape === 'ring')).toBe(true)
+        const stones = works[1].filter(part => part.shape === 'pebble')
+        expect(stones.length).toBeGreaterThanOrEqual(4)
+        // Each stone rests in the one below: bottom under the lower one's top.
+        expect(stones[0].position[1] - stones[0].size[1] / 2).toBeCloseTo(1.27, 6)
+        for (let index = 1; index < stones.length; index += 1) {
+            const below = stones[index - 1]
+            const bottom = stones[index].position[1] - stones[index].size[1] / 2
+            expect(bottom).toBeLessThan(below.position[1] + below.size[1] / 2)
+            expect(bottom).toBeGreaterThan(below.position[1])
+        }
+        const knot = works[2].find(part => part.shape === 'knot')
+        const rod = works[2].find(part => part.shape === 'cylinder' && part.size[1] > 0.1)
+        const geometry = createMuseumDisplayPartGeometry(knot)
+        const ray = new THREE.Raycaster(new THREE.Vector3(rod.position[0], 1.27, rod.position[2]), new THREE.Vector3(0, 1, 0))
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+        mesh.updateMatrixWorld()
+        const hits = ray.intersectObject(mesh)
+        // The rod runs from the plinth top into the knot's lowest tube.
+        expect(rod.position[1] - rod.size[1] / 2).toBeCloseTo(1.27, 6)
+        expect(hits.length).toBeGreaterThan(0)
+        expect(rod.position[1] + rod.size[1] / 2).toBeGreaterThan(hits[0].point.y + 0.01)
+        geometry.dispose()
     })
 
     it('keeps rendered vertices inside the complete collision footprint and above the floor', () => {
@@ -195,7 +226,11 @@ describe('distributed gallery displays', () => {
                 expect(existing.some(obstacle => overlaps(display, obstacle)), display.id).toBe(false)
                 expect(displays.some(other => other !== display && overlaps(display, other)), display.id).toBe(false)
                 const bounds = footprint(display)
-                if (!display.roomId) {
+                if (display.kind === 'desk-chair') {
+                    // Pushed in behind the reception desk, clear of its counter.
+                    const desk = layout.obstacles.find(obstacle => obstacle.id === 'reception-countertop')
+                    expect(bounds.z + bounds.radiusZ).toBeLessThan(desk.position[2] - desk.size[2] / 2)
+                } else if (!display.roomId) {
                     expect(Math.abs(bounds.x) - bounds.radiusX).toBeGreaterThan(3.7)
                     expect(Math.abs(bounds.x) + bounds.radiusX).toBeLessThan(4.49)
                     for (const room of layout.rooms) {
@@ -215,8 +250,9 @@ describe('distributed gallery displays', () => {
     it('furnishes the full corridor and long room while bounding the geometry to three material draws', () => {
         const layout = layoutFor([26, 10, 6, 9, 7, 4, 2, 4, 6])
         const displays = museumGalleryDisplays(layout)
-        // Five hall consoles and five sculptures, plus the two lobby vitrines.
-        expect(displays.filter(display => !display.roomId)).toHaveLength(12)
+        // Five hall consoles and five sculptures, plus the two lobby vitrines
+        // and the receptionist's chair.
+        expect(displays.filter(display => !display.roomId)).toHaveLength(13)
         expect(displays.filter(display => display.roomId === 'room-0' && display.kind === 'reading-stand')).toHaveLength(4)
         const surfaces = new Set()
         let triangles = 0
@@ -246,8 +282,9 @@ describe('distributed gallery displays', () => {
         }
         expect(surfaces.size).toBe(3)
         // Each room's photography exhibits (vitrine, easel, field camera and
-        // sometimes a sculpture) add about 2.5k triangles to the same batches.
-        expect(triangles).toBeLessThan(55_000)
+        // sometimes a sculpture) add about 2.5k triangles to the same batches;
+        // turned console legs and the cairn and bronze-knot works about 14k.
+        expect(triangles).toBeLessThan(75_000)
         const enormous = layoutFor([1000])
         expect(museumGalleryDisplays(enormous).filter(display => display.kind === 'reading-stand')).toHaveLength(4)
     })

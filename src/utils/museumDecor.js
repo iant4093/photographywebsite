@@ -1,4 +1,10 @@
 import { MUSEUM_EXHIBIT_SIZES, museumExhibitParts, museumRoomExhibits } from './museumExhibits'
+import { createMuseumReceptionDesk } from './museumReceptionDesk'
+
+// The receptionist's swivel chair, pushed in behind the desk at a slight angle.
+// The footprint stays square to the hall (yaw 0) and the chair swivels within
+// it, so its collider never depends on the sense of a rotated obstacle.
+export const MUSEUM_RECEPTION_CHAIR = Object.freeze({ offset: [0.62, -1.11], swivel: 0.25, size: [0.76, 1.0, 0.76] })
 
 // Reading accessories remain on existing supports. Floor-standing display
 // furniture below exposes the same complete bounds to rendering and collision.
@@ -19,6 +25,11 @@ export function museumGalleryDisplays(layout) {
     for (const [index, plant] of (layout.dressing?.lobbyPlants || []).entries()) {
         const side = Math.sign(plant.position[0]) || -1
         add(`lobby-camera-case-${index}`, 'camera-case', [side * 4.07, 0, plant.position[2] - 2.25], -side * Math.PI / 2, [...MUSEUM_EXHIBIT_SIZES['camera-case']], null, 5 + index * 2)
+    }
+    if (layout.dressing?.lobbyPlants?.length) {
+        const desk = createMuseumReceptionDesk()
+        const { offset, size } = MUSEUM_RECEPTION_CHAIR
+        add('reception-chair', 'desk-chair', [desk.position[0] + offset[0], 0, desk.position[2] + offset[1]], 0, [...size])
     }
     for (const [roomIndex, room] of layout.rooms.entries()) {
         add(`${room.id}-console`, 'console', [room.outerX - room.side * 0.72, 0, room.centerZ], -room.side * Math.PI / 2, [1.88, 1.87, 0.64], room.id, roomIndex)
@@ -84,7 +95,12 @@ export function museumGalleryDisplayParts(display) {
         place([0, 0.265, 0], [1.58, 0.06, 0.47], '#b4967b', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'underface' })
         for (const x of [-0.76, 0.76]) {
             for (const z of [-0.20, 0.20]) {
-                place([x, 0.52, z], [0.075, 0.96, 0.075], '#b4967b', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'joint' })
+                // Square blocks where the apron and shelf are jointed in,
+                // turned columns between them, on brass cup castors.
+                place([x, 0.9075, z], [0.075, 0.215, 0.075], '#b4967b', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'joint' })
+                place([x, 0.265, z], [0.075, 0.09, 0.075], '#b4967b', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'joint' })
+                place([x, 0.555, z], [0.08, 0.49, 0.08], '#b4967b', 'wood', 'turned-leg')
+                place([x, 0.155, z], [0.06, 0.13, 0.06], '#b4967b', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'joint' })
                 place([x, 0.045, z], [0.085, 0.09, 0.085], '#a48754', 'brass', 'chamfer')
             }
         }
@@ -113,19 +129,90 @@ export function museumGalleryDisplayParts(display) {
         place([0, 0.14, 0], [0.60, 0.06, 0.54], '#a38755', 'brass', 'chamfer')
         place([0, 1.14, 0], [0.68, 0.10, 0.60], '#e0d2b7', 'ceramic', 'chamfer')
         place([0, 1.23, 0], [0.42, 0.08, 0.32], '#ac9981', 'wood', 'chamfer')
-        // Concentric open forms read clearly in silhouette. The smaller ivory
-        // ring stays within the larger bronze opening with no intersecting mesh.
-        place([0, 1.707, 0], [0.31, 0.37, 0.62], '#ad8951', 'brass', 'ring', [0, 0.12, 0])
-        place([0, 1.707, 0], [0.16, 0.20, 0.38], '#e4d5b8', 'ceramic', 'ring', [0, 0.12, 0])
-        // The spacer enters the ivory ring's lower tube instead of merely
-        // grazing its lowest vertex, keeping the connection clear at angles.
-        place([0, 1.3975, 0], [0.032, 0.265, 0.032], '#af9058', 'brass')
+        // Three works rotate through the plinths, so a walk down the hall
+        // meets a different piece at each one.
+        const work = (display.variant || 0) % 3
+        if (work === 1) {
+            // A balanced cairn of polished river stones, each nested a
+            // little into the one below, as a stacked cairn really sits.
+            let y = 1.27
+            for (const [width, height, depth, x, yaw, color, roughness] of [
+                [0.36, 0.17, 0.28, 0, 0.2, '#3b3936', 0.22], [0.29, 0.15, 0.23, 0.015, -0.5, '#d9cfbd', 0.3],
+                [0.22, 0.13, 0.18, -0.012, 0.9, '#6d5c4b', 0.26], [0.15, 0.10, 0.12, 0.02, -0.2, '#e2d9c8', 0.3],
+                [0.09, 0.07, 0.08, 0.006, 0.6, '#2f2d2a', 0.2],
+            ]) {
+                place([x, y + height / 2, 0], [width, height, depth], color, 'ceramic', 'pebble', [0, yaw, 0], { roughness, metalness: 0 })
+                y += height - 0.022
+            }
+        } else if (work === 2) {
+            // An abstract bronze knot raised on a slim rod that enters the
+            // lowest pass of its tube.
+            const knotYaw = 0.35
+            const [rx, rz] = [-0.068, 0.03]
+            place([0, 1.64, 0], [0.46, 0.48, 0.23], '#9c7443', 'brass', 'knot', [0, knotYaw, 0], { roughness: 0.38, metalness: 0.82 })
+            place([rx * Math.cos(knotYaw) + rz * Math.sin(knotYaw), 1.365, -rx * Math.sin(knotYaw) + rz * Math.cos(knotYaw)], [0.026, 0.19, 0.026], '#6f5634', 'brass', 'cylinder')
+        } else {
+            // Concentric open forms read clearly in silhouette. The smaller ivory
+            // ring stays within the larger bronze opening with no intersecting mesh.
+            place([0, 1.707, 0], [0.31, 0.37, 0.62], '#ad8951', 'brass', 'ring', [0, 0.12, 0])
+            place([0, 1.707, 0], [0.16, 0.20, 0.38], '#e4d5b8', 'ceramic', 'ring', [0, 0.12, 0])
+            // The spacer enters the ivory ring's lower tube instead of merely
+            // grazing its lowest vertex, keeping the connection clear at angles.
+            place([0, 1.3975, 0], [0.032, 0.265, 0.032], '#af9058', 'brass')
+        }
         // Small, flush curator labels add human scale to the sculptural plinths.
         place([0, 0.995, 0.233], [0.30, 0.13, 0.012], '#302a24')
         place([-0.094, 1.022, 0.240], [0.057, 0.006, 0.002], '#b89b66', 'brass')
         place([0.025, 1.022, 0.240], [0.14, 0.005, 0.002], '#ded3be', 'ceramic', 'box', [0, 0, 0], paper)
         place([-0.018, 0.989, 0.240], [0.21, 0.004, 0.002], '#b9ad97', 'ceramic', 'box', [0, 0, 0], paper)
         place([-0.05, 0.972, 0.240], [0.145, 0.004, 0.002], '#b9ad97', 'ceramic', 'box', [0, 0, 0], paper)
+    } else if (display.kind === 'desk-chair') {
+        // A turn-of-the-century oak swivel chair: five-star iron base on
+        // castors, a screw column, a leather seat, spindle back and arms.
+        // Swivelled a little towards the hall within its square footprint.
+        const { swivel } = MUSEUM_RECEPTION_CHAIR
+        const seat = (position, size, color, surface, shape, rotation = [0, 0, 0], properties) => place(
+            [position[0] * Math.cos(swivel) + position[2] * Math.sin(swivel), position[1], -position[0] * Math.sin(swivel) + position[2] * Math.cos(swivel)],
+            size, color, surface, shape, [rotation[0], rotation[1] + swivel, rotation[2]], properties)
+        const beam = (a, b, width, depth, color, surface = 'wood', properties = {}) => {
+            const [dx, dy, dz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]]
+            seat(a.map((value, axis) => (value + b[axis]) / 2), [width, depth, Math.hypot(dx, dy, dz)], color, surface, 'box',
+                [-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0], properties)
+        }
+        const iron = { roughness: 0.48, metalness: 0.72 }
+        const oak = '#b08a62'
+        seat([0, 0.1, 0], [0.05, 0.07, 0.05], '#2f2a25', 'brass', 'cylinder', [0, 0, 0], iron)
+        for (let leg = 0; leg < 5; leg += 1) {
+            const angle = leg * Math.PI * 2 / 5 + 0.3
+            const [sx, sz] = [Math.sin(angle), Math.cos(angle)]
+            beam([sx * 0.03, 0.105, sz * 0.03], [sx * 0.262, 0.07, sz * 0.262], 0.036, 0.028, '#3a332c', 'brass', iron)
+            // Fork and wheel, the axle across the leg.
+            seat([sx * 0.27, 0.06, sz * 0.27], [0.03, 0.03, 0.03], '#2f2a25', 'brass', 'chamfer', [0, angle, 0], iron)
+            seat([sx * 0.27, 0.0255, sz * 0.27], [0.025, 0.022, 0.025], '#1e1b19', 'ceramic', 'cylinder', [0, angle, Math.PI / 2], { roughness: 0.6, metalness: 0 })
+        }
+        seat([0, 0.27, 0], [0.026, 0.3, 0.026], '#6e5a3c', 'brass', 'cylinder', [0, 0, 0], { roughness: 0.4, metalness: 0.8 })
+        seat([0, 0.43, 0], [0.07, 0.03, 0.07], '#3a332c', 'brass', 'cylinder', [0, 0, 0], iron)
+        seat([0, 0.455, 0], [0.3, 0.02, 0.26], '#3a332c', 'brass', 'chamfer', [0, 0, 0], iron)
+        seat([0, 0.49, 0], [0.5, 0.05, 0.46], oak, 'wood', 'chamfer', [0, 0, 0], { fineShade: 'underface' })
+        seat([0, 0.527, 0.01], [0.44, 0.04, 0.4], '#5c2f27', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.58, metalness: 0, fineShade: 'underface' })
+        // Back: raked stiles, a crest rail, a lower rail and five spindles.
+        const rake = (y, z) => [z - (y - 0.51) * 0.16, y]
+        for (const side of [-1, 1]) {
+            const [z0] = rake(0.51, -0.2)
+            const [z1] = rake(0.93, -0.2)
+            beam([side * 0.215, 0.5, z0], [side * 0.225, 0.93, z1], 0.04, 0.036, oak, 'wood', { fineShade: 'joint' })
+            // Arms on a turned post, running back into the stile.
+            beam([side * 0.235, 0.51, 0.14], [side * 0.245, 0.69, 0.12], 0.032, 0.032, oak)
+            const [za] = rake(0.7, -0.2)
+            seat([side * 0.24, 0.705, (0.17 + za) / 2], [0.055, 0.028, 0.17 - za], oak, 'wood', 'chamfer')
+        }
+        const [crestZ] = rake(0.9, -0.21)
+        seat([0, 0.9, crestZ], [0.5, 0.09, 0.045], oak, 'wood', 'chamfer', [-0.16, 0, 0], { fineShade: 'underface' })
+        const [railZ] = rake(0.6, -0.205)
+        seat([0, 0.6, railZ], [0.42, 0.04, 0.034], oak, 'wood', 'chamfer', [-0.16, 0, 0])
+        for (const x of [-0.14, -0.07, 0, 0.07, 0.14]) {
+            beam([x, 0.6, rake(0.6, -0.205)[0]], [x, 0.86, rake(0.86, -0.205)[0]], 0.018, 0.018, oak)
+        }
     } else if (display.kind === 'reading-stand') {
         place([0, 0.04, 0], [0.68, 0.08, 0.50], '#a88d72', 'wood', 'chamfer')
         place([0, 0.59, -0.025], [0.034, 1.10, 0.034], '#a08350', 'brass', 'cylinder')
@@ -213,6 +300,23 @@ export function museumReadingProps(layout) {
             [width, width, end - start], color, [0, penYaw, 0], shape, { detail: 'reception-pen' })
     }
 
+    // A banker's lamp on the staff side of the counter: weighted brass foot,
+    // stem and yoke under a cased green glass shade with brass end caps and
+    // a pull chain. It reads from the hall and stays clear of the cat's path.
+    const lampMetal = { roughness: 0.3, metalness: 0.82, detail: 'reception-lamp' }
+    const lamp = (position, size, color, shape = 'box', rotation = [0, 0, 0], properties = lampMetal) => {
+        place([deskX - 0.76 + position[0], deskTop + position[1], deskZ - 0.43 + position[2]], size, color, rotation, shape, { detail: 'reception-lamp', ...properties })
+    }
+    lamp([0, 0.01, 0], [0.085, 0.02, 0.085], '#9c7c45', 'cylinder')
+    lamp([0, 0.027, 0], [0.062, 0.016, 0.062], '#b08f55', 'cylinder')
+    lamp([0, 0.15, 0], [0.011, 0.24, 0.011], '#a8874f', 'cylinder')
+    lamp([0, 0.268, 0], [0.19, 0.012, 0.014], '#a8874f', 'box')
+    for (const side of [-1, 1]) lamp([side * 0.09, 0.282, 0], [0.008, 0.024, 0.008], '#a8874f')
+    lamp([0, 0.3265, 0], [0.13, 0.065, 0.28], '#1f5a3a', 'half-round', [0, Math.PI / 2, 0], { roughness: 0.14, metalness: 0.05 })
+    lamp([0, 0.2955, 0], [0.122, 0.002, 0.272], '#efe3c2', 'box', [0, Math.PI / 2, 0], { roughness: 0.5, metalness: 0 })
+    for (const side of [-1, 1]) lamp([side * 0.141, 0.3255, 0], [0.138, 0.069, 0.006], '#b08f55', 'half-round', [0, Math.PI / 2, 0])
+    lamp([0.05, 0.268, 0.02], [0.003, 0.05, 0.003], '#b08f55')
+    lamp([0.05, 0.239, 0.02], [0.008, 0.012, 0.008], '#b08f55', 'chamfer')
     // A worn metal-and-leather camera, with its strap resting on the desk,
     // makes reception feel inhabited. It still shares the reading-detail draw.
     const metal = { roughness: 0.32, metalness: 0.78 }

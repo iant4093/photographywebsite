@@ -96,6 +96,34 @@ function primitive(shape) {
         [0.30, 0.76], [0.29, 1], [0.20, 1], [0.20, 0.73],
         [0.74, 0.52], [0.85, 0.33], [0.50, 0.11], [0, 0.11],
     ].map(point => new THREE.Vector2(...point)), 12)
+    // A turned table leg, unit height: collar, vase-shaped column, ring and
+    // tapered foot. Radius 0.5 at its widest, so `size` is its bounding box.
+    else if (shape === 'turned-leg') geometry = new THREE.LatheGeometry([
+        [0, 1], [0.5, 1], [0.5, 0.84], [0.36, 0.8], [0.3, 0.7], [0.4, 0.5], [0.27, 0.3],
+        [0.34, 0.26], [0.25, 0.22], [0.22, 0.1], [0.3, 0.03], [0.26, 0], [0, 0],
+    ].reverse().map(([radius, y]) => new THREE.Vector2(radius, y - 0.5)), 8)
+    // A polished river stone: a flattened sphere, unit bounding box.
+    else if (shape === 'pebble') geometry = new THREE.SphereGeometry(0.5, 12, 8)
+    // An abstract bronze: a trefoil knot sized to a unit bounding box.
+    else if (shape === 'knot') {
+        geometry = new THREE.TorusKnotGeometry(0.31, 0.105, 72, 8, 2, 3)
+        geometry.computeBoundingBox()
+        const box = geometry.boundingBox
+        const size = box.getSize(new THREE.Vector3())
+        const center = box.getCenter(new THREE.Vector3())
+        geometry.translate(-center.x, -center.y, -center.z).scale(1 / size.x, 1 / size.y, 1 / size.z)
+    }
+    // A solid half-round (a banker's lamp shade): flat face down, length
+    // along z, unit bounding box.
+    else if (shape === 'half-round') {
+        const shape2d = new THREE.Shape()
+        shape2d.moveTo(-0.5, 0)
+        shape2d.absarc(0, 0, 0.5, Math.PI, 0, true)
+        shape2d.lineTo(-0.5, 0)
+        geometry = new THREE.ExtrudeGeometry(shape2d, { depth: 1, bevelEnabled: false, curveSegments: 12 })
+        geometry.translate(0, -0.25, -0.5).scale(1, 2, 1)
+        geometry.computeVertexNormals()
+    }
     else geometry = new THREE.BoxGeometry(1, 1, 1)
     if (geometry.index) {
         const source = geometry
@@ -158,6 +186,15 @@ function createPartGeometry(part) {
             const u = x > y && x > z ? positions.getZ(index) : positions.getX(index)
             const v = y >= x && y > z ? positions.getZ(index) : positions.getY(index)
             uvs.setXY(index, u, v)
+        }
+    }
+    if (part.shape === 'turned-leg') {
+        // Lathe UVs span 0..1 around and along the leg; rescale to metres so
+        // the walnut grain keeps the casework's scale on the slender turning.
+        const positions = geometry.getAttribute('position')
+        const uvs = geometry.getAttribute('uv')
+        for (let index = 0; index < positions.count; index += 1) {
+            uvs.setXY(index, uvs.getX(index) * Math.PI * part.size[0], positions.getY(index))
         }
     }
     geometry.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(...part.rotation)))

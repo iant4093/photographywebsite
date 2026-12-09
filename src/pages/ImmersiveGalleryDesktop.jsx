@@ -12,7 +12,7 @@ import { preloadMuseumPhotoTheme } from '../components/museum/photoRooms/museumP
 import MuseumPhotoRoom from '../components/museum/photoRooms/MuseumPhotoRoom'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { createMuseumRugAtlas } from '../utils/museumRugs'
+import { createMuseumRoomRunnerGeometry, createMuseumRugAtlas } from '../utils/museumRugs'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../utils/museumAmbient'
 import { fetchAlbumForViewing, fetchAllAlbums } from '../utils/api'
 import useMuseumPreparation from '../hooks/useMuseumPreparation'
@@ -3620,10 +3620,18 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
     const { depth: shellDepth, centerX: shellCenterX } = museumRoomShell(room)
     const runnerMaps = useMemo(() => Object.fromEntries(
         Object.entries(materials.fabric).map(([name, texture]) => [name, configureTexture(texture, {
-            repeat: [Math.max(1, shellDepth - 0.48) / MUSEUM_MATERIAL_TILE_METERS.fabric, 2.5 / MUSEUM_MATERIAL_TILE_METERS.fabric],
+            // The segmented runner's UVs are in metres.
+            repeat: [1 / MUSEUM_MATERIAL_TILE_METERS.fabric, 1 / MUSEUM_MATERIAL_TILE_METERS.fabric],
         })]),
-    ), [materials.fabric, shellDepth])
+    ), [materials.fabric])
     useEffect(() => () => Object.values(runnerMaps).forEach(texture => texture.dispose()), [runnerMaps])
+    // The runner stops short of each salon rug, so rug fringe and bound
+    // edges lie on the parquet rather than sinking into the runner pile.
+    const runner = useMemo(() => createMuseumRoomRunnerGeometry(room, shellCenterX, Math.max(1, shellDepth - 0.48)), [room, shellCenterX, shellDepth])
+    useEffect(() => () => {
+        runner.fabric?.dispose()
+        runner.edges?.dispose()
+    }, [runner])
     const ribXs = useMemo(() => museumRoomRibXs(room), [room])
     const roomFloorFixtures = useMemo(
         () => lightXs.map(x => Number((x - room.centerX).toFixed(3))),
@@ -3775,20 +3783,12 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                     occluders={roomFloorOccluders}
                     skylights={skylights}
                 />
-            <mesh position={[shellCenterX, 0.012, room.centerZ]} scale={[Math.max(1, shellDepth - 0.48), 0.028, 2.5]} receiveShadow>
-                <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
+            {runner.fabric && <mesh geometry={runner.fabric} receiveShadow>
                 <meshStandardMaterial {...runnerMaps} normalScale={[0.26, 0.26]} color="#471f2a" roughness={0.96} />
-            </mesh>
-            {[-1, 1].map(direction => (
-                <mesh
-                    key={`room-runner-edge-${direction}`}
-                    position={[shellCenterX, 0.031, room.centerZ + (direction * 1.18)]}
-                    scale={[Math.max(1, shellDepth - 0.52), 0.018, 0.045]}
-                >
-                    <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                    <meshPhysicalMaterial color="#a47a43" metalness={0.48} roughness={0.42} />
-                </mesh>
-            ))}
+            </mesh>}
+            {runner.edges && <mesh geometry={runner.edges}>
+                <meshPhysicalMaterial color="#a47a43" metalness={0.48} roughness={0.42} />
+            </mesh>}
             <mesh position={[shellCenterX, ceilingY, room.centerZ]}>
                 <boxGeometry args={[shellDepth, 0.18, roomWidth]} />
                 <PlasterMaterial materials={materials} color="#e9e2d8" textured={false} />
