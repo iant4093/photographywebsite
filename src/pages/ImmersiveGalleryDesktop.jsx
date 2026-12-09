@@ -93,7 +93,7 @@ import MuseumSkylights from '../components/museum/MuseumSkylights'
 import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightPool } from '../utils/museumSkylights'
 import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
-import { createMuseumCeilingFixtureGeometry, createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry } from '../utils/museumFixtureGeometry'
+import { createMuseumCeilingFixtureGeometry, createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
 import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
 import { createMuseumFrameDriver } from '../utils/museumFrameDriver'
 import { museumResolutionProfile } from '../utils/museumResolution'
@@ -1526,9 +1526,9 @@ function createRoomPlaqueBatch(paintings) {
     // distance. A compact atlas avoids allocating and uploading several large
     // canvases synchronously during Firefox's first scene commit while keeping
     // the title, date line and caption above their displayed resolution.
-    // Tiles match the physical 1.72 × 0.38 plaque so lettering is not stretched.
+    // Tiles match the physical plaque's proportions so lettering is not stretched.
     const tileWidth = 448
-    const tileHeight = 99
+    const tileHeight = Math.round(tileWidth * MUSEUM_PLAQUE.size[1] / MUSEUM_PLAQUE.size[0])
     const canvas = document.createElement('canvas')
     canvas.width = columns * tileWidth
     canvas.height = rows * tileHeight
@@ -1546,7 +1546,7 @@ function createRoomPlaqueBatch(paintings) {
         const row = Math.floor(index / columns)
         drawMuseumPlaque(context, museumPlaqueLines(painting.album), column * tileWidth, row * tileHeight, tileWidth, tileHeight)
 
-        const geometry = new THREE.PlaneGeometry(1.72, 0.38)
+        const geometry = new THREE.PlaneGeometry(...MUSEUM_PLAQUE.size)
         const uv = geometry.getAttribute('uv')
         for (let vertex = 0; vertex < uv.count; vertex += 1) {
             uv.setXY(

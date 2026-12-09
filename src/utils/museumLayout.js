@@ -112,7 +112,7 @@ export const MUSEUM_ARTWORK_SURFACES = Object.freeze({
     backing: -0.08,
     backingDepth: 0.08,
     plaque: -0.105,
-    plaqueY: -1.51,
+    plaqueY: -1.525,
     plaqueBacking: -0.114,
     plaqueBackingDepth: 0.016,
     lip: 0.154,

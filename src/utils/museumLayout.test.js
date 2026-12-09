@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MUSEUM_PLAQUE } from './museumFixtureGeometry'
 import {
     buildMuseumCatalog,
     buildMuseumLayout,
@@ -59,7 +60,7 @@ describe('museum layout', () => {
         expect(MUSEUM_DIMENSIONS.artworkWallOffset + surface.plaqueBacking - surface.plaqueBackingDepth / 2).toBeCloseTo(wallpaper)
         expect(surface.plaqueBacking + surface.plaqueBackingDepth / 2).toBeLessThan(surface.plaque)
         // The caption's top edge clears the lower edge of the backing.
-        expect(surface.plaqueY + 0.38 / 2).toBeLessThan(-0.025 - 2.52 / 2)
+        expect(surface.plaqueY + MUSEUM_PLAQUE.size[1] / 2).toBeLessThan(-0.025 - 2.52 / 2)
         const orderedSurfaces = [surface.lip + surface.lipDepth / 2, surface.placeholder, surface.base, surface.detail, surface.glass]
         expect(orderedSurfaces.every((value, i) => i === 0 || value > orderedSurfaces[i - 1])).toBe(true)
     })

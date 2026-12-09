@@ -279,7 +279,8 @@ export function createMuseumGalleryMountGeometry(liner) {
 }
 
 export const MUSEUM_PLAQUE = Object.freeze({
-    size: [1.72, 0.38],
+    // Tall enough that a title, a date line and a caption all have room.
+    size: [1.72, 0.45],
     // A dark spacer holds the label board 9 mm off the wallpaper: a shadow
     // reveal reads as a mounted label instead of a decal on the wall.
     wall: MUSEUM_ARTWORK_SURFACES.plaqueBacking - MUSEUM_ARTWORK_SURFACES.plaqueBackingDepth / 2,
@@ -287,7 +288,7 @@ export const MUSEUM_PLAQUE = Object.freeze({
     // 4 mm below the printed face keeps the two depth-separable down the
     // length of an archive-scale room.
     boardFront: -0.109,
-    spacer: [1.5, 0.24],
+    spacer: [1.5, 0.28],
 })
 
 export function createMuseumPlaqueMountParts() {

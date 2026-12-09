@@ -83,7 +83,7 @@ function plateTemplate(width, height, hasCaption) {
         context.fill()
     }
     const center = width / 2
-    const ruleY = height * (hasCaption ? 0.52 : 0.6)
+    const ruleY = height * plaqueRows(width, height, hasCaption).rule
     const ruleHalf = width * 0.08
     context.strokeStyle = 'rgba(197, 157, 98, 0.85)'
     context.beginPath()
@@ -103,6 +103,22 @@ function plateTemplate(width, height, hasCaption) {
     return canvas
 }
 
+// Where each line sits (fractions of the plate's height). Lettering is sized
+// from `unit`, the height of a plate in the original 4.5 : 1 proportion, so a
+// taller plate keeps the same lettering and spends the extra height on space
+// between the lines and below the caption.
+function plaqueUnit(width, height) {
+    return Math.min(height, width / 4.53)
+}
+
+function plaqueRows(width, height, hasCaption) {
+    const roomy = height / plaqueUnit(width, height) > 1.1
+    if (!hasCaption) return { title: 0.38, rule: 0.6, meta: 0.75, caption: 0 }
+    return roomy
+        ? { title: 0.29, rule: 0.465, meta: 0.585, caption: 0.735 }
+        : { title: 0.32, rule: 0.52, meta: 0.645, caption: 0.81 }
+}
+
 function plateInner(width, height) {
     const bevel = Math.max(2, Math.round(height * 0.035))
     return bevel + Math.round(height * 0.05) + Math.max(3, Math.round(height * 0.045))
@@ -113,25 +129,27 @@ export function drawMuseumPlaque(context, lines, x, y, width, height) {
     context.drawImage(plateTemplate(width, height, hasCaption), x, y)
     context.save()
     context.translate(x, y)
-    const textWidth = width - plateInner(width, height) * 2 - height * 0.2
+    const textWidth = width - plateInner(width, height) * 2 - plaqueUnit(width, height) * 0.2
     const center = width / 2
     context.textAlign = 'center'
     context.textBaseline = 'middle'
-    const titleY = height * (hasCaption ? 0.32 : 0.38)
-    const metaY = height * (hasCaption ? 0.645 : 0.75)
-    const captionY = height * 0.81
+    const rows = plaqueRows(width, height, hasCaption)
+    const unit = plaqueUnit(width, height)
+    const titleY = height * rows.title
+    const metaY = height * rows.meta
+    const captionY = height * rows.caption
 
     spaced(context, '0.5px')
-    context.font = `500 ${Math.round(height * 0.27)}px Georgia, 'Times New Roman', serif`
+    context.font = `500 ${Math.round(unit * 0.27)}px Georgia, 'Times New Roman', serif`
     engrave(context, fitText(context, lines.title, textWidth), center, titleY, textWidth, '#f1e6d2', true)
     if (lines.meta) {
-        spaced(context, `${Math.max(1, Math.round(height * 0.025))}px`)
-        context.font = `600 ${Math.round(height * 0.115)}px Georgia, 'Times New Roman', serif`
+        spaced(context, `${Math.max(1, Math.round(unit * 0.025))}px`)
+        context.font = `600 ${Math.round(unit * 0.115)}px Georgia, 'Times New Roman', serif`
         engrave(context, fitText(context, lines.meta.toUpperCase(), textWidth), center, metaY, textWidth, '#cdb185')
     }
     if (hasCaption) {
         spaced(context, '0px')
-        context.font = `italic 400 ${Math.round(height * 0.115)}px Georgia, 'Times New Roman', serif`
+        context.font = `italic 400 ${Math.round(unit * 0.12)}px Georgia, 'Times New Roman', serif`
         engrave(context, fitText(context, lines.caption, textWidth), center, captionY, textWidth, '#b9ab94')
     }
     spaced(context, '0px')
