@@ -443,24 +443,6 @@ Resources:
             ScalingConfig:
               MaximumConcurrency: 2
 
-  OriginalComparisonFailureAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmDescription: Original-photo comparisons require attention; raw Drive archive is never written.
-      AlarmActions:
-        - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:ian-photography-security-${Stage}'
-      Namespace: AWS/SQS
-      MetricName: ApproximateNumberOfMessagesVisible
-      Dimensions:
-        - Name: QueueName
-          Value: !GetAtt OriginalComparisonDeadLetterQueue.QueueName
-      Statistic: Maximum
-      Period: 300
-      EvaluationPeriods: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-
   DriveBackupStateTable:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
@@ -3984,23 +3966,38 @@ Resources:
         deadLetterTargetArn: !GetAtt ZipPreparationDeadLetterQueue.Arn
         maxReceiveCount: 5
 
-  ZipPreparationFailureAlarm:
+  AlbumDownloadFailedAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: Album ZIP preparation exhausted retries.
-      AlarmActions:
-        - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:ian-photography-security-${Stage}'
-      Namespace: AWS/SQS
-      MetricName: ApproximateNumberOfMessagesVisible
-      Dimensions:
-        - Name: QueueName
-          Value: !GetAtt ZipPreparationDeadLetterQueue.QueueName
-      Statistic: Maximum
-      Period: 300
-      EvaluationPeriods: 1
+      AlarmName: Album download failed
+      AlarmDescription: >-
+        Building an album ZIP for a visitor's Download all gave up after every retry.
+        You get one email per new failure, so this never stays stuck on.
+      Metrics:
+        - Id: waiting
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/SQS
+              MetricName: ApproximateNumberOfMessagesVisible
+              Dimensions:
+                - Name: QueueName
+                  Value: !GetAtt ZipPreparationDeadLetterQueue.QueueName
+            Period: 60
+            Stat: Maximum
+        # Fires when the dead-letter count goes up, then returns to OK, so
+        # failures already waiting never hide a new one.
+        - Id: newFailures
+          Expression: DIFF(FILL(waiting, 0))
+          Label: New failures
+          ReturnData: true
+      EvaluationPeriods: 2
+      DatapointsToAlarm: 1
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
       TreatMissingData: notBreaching
+      AlarmActions:
+        - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:ian-photography-security-${Stage}'
 
   ZipArchiveRefreshFunction:
     Type: AWS::Serverless::Function
@@ -5114,11 +5111,13 @@ Resources:
             - Effect: Allow
               Action: cloudformation:DescribeStacks
               Resource: !Ref AWS::StackId
-            # DescribeAlarms does not support resource-level IAM permissions.
-            # The handler uses the exact stack-name prefix plus fixed website
-            # edge, backup, and alert-delivery names in the home/edge Regions.
+            # DescribeAlarms and GetMetricData do not support resource-level
+            # IAM permissions. The handler reads only the fixed emailing alarm
+            # names and three failure-queue depth metrics.
             - Effect: Allow
-              Action: cloudwatch:DescribeAlarms
+              Action:
+                - cloudwatch:DescribeAlarms
+                - cloudwatch:GetMetricData
               Resource: '*'
       Events:
         GetSiteHealth:
@@ -5475,10 +5474,13 @@ Resources:
           MetricName: FrontDoorDenied
           MetricValue: '1'
 
-  ApiServerErrorAlarm:
+  WebsiteFeaturesFailingAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: API Gateway has at least five server errors in five minutes.
+      AlarmName: Website features failing
+      AlarmDescription: >-
+        Logins, albums or downloads returned 5 or more server errors in 5
+        minutes. Try the site; if it is broken, roll back the latest release.
       Namespace: AWS/ApiGateway
       MetricName: 5xx
       Dimensions:
@@ -5496,18 +5498,32 @@ Resources:
       AlarmActions:
         - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:ian-photography-security-${Stage}'
 
-  AlbumWorkDeadLetterQueueAlarm:
+  AlbumChangesFailedAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: A durable album continuation exhausted delivery retries; inspect its receipt before repair.
-      Namespace: AWS/SQS
-      MetricName: ApproximateNumberOfMessagesVisible
-      Dimensions:
-        - Name: QueueName
-          Value: !GetAtt AlbumWorkDeadLetterQueue.QueueName
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 1
+      AlarmName: Album changes failed
+      AlarmDescription: >-
+        Publishing, moving or deleting photos in an album gave up after every retry.
+        You get one email per new failure, so this never stays stuck on.
+      Metrics:
+        - Id: waiting
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/SQS
+              MetricName: ApproximateNumberOfMessagesVisible
+              Dimensions:
+                - Name: QueueName
+                  Value: !GetAtt AlbumWorkDeadLetterQueue.QueueName
+            Period: 60
+            Stat: Maximum
+        # Fires when the dead-letter count goes up, then returns to OK, so
+        # failures already waiting never hide a new one.
+        - Id: newFailures
+          Expression: DIFF(FILL(waiting, 0))
+          Label: New failures
+          ReturnData: true
+      EvaluationPeriods: 2
       DatapointsToAlarm: 1
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold
@@ -5515,37 +5531,32 @@ Resources:
       AlarmActions:
         - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:ian-photography-security-${Stage}'
 
-  AsyncFailureQueueAlarm:
+  NewPhotosFailedAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmDescription: An asynchronous Lambda invocation reached the failure queue.
-      Namespace: AWS/SQS
-      MetricName: ApproximateNumberOfMessagesVisible
-      Dimensions:
-        - Name: QueueName
-          Value: !GetAtt AsyncFailureQueue.QueueName
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 1
-      DatapointsToAlarm: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Sub 'arn:${AWS::Partition}:sns:${AWS::Region}:${AWS::AccountId}:ian-photography-security-${Stage}'
-
-  PreviewDeadLetterQueueAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmDescription: A responsive-preview job exhausted its bounded retry budget.
-      Namespace: AWS/SQS
-      MetricName: ApproximateNumberOfMessagesVisible
-      Dimensions:
-        - Name: QueueName
-          Value: !GetAtt PreviewDeadLetterQueue.QueueName
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 1
+      AlarmName: New photos failed to process
+      AlarmDescription: >-
+        Making previews or wallpaper copies for an uploaded photo gave up after every retry.
+        You get one email per new failure, so this never stays stuck on.
+      Metrics:
+        - Id: waiting
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/SQS
+              MetricName: ApproximateNumberOfMessagesVisible
+              Dimensions:
+                - Name: QueueName
+                  Value: !GetAtt PreviewDeadLetterQueue.QueueName
+            Period: 60
+            Stat: Maximum
+        # Fires when the dead-letter count goes up, then returns to OK, so
+        # failures already waiting never hide a new one.
+        - Id: newFailures
+          Expression: DIFF(FILL(waiting, 0))
+          Label: New failures
+          ReturnData: true
+      EvaluationPeriods: 2
       DatapointsToAlarm: 1
       Threshold: 1
       ComparisonOperator: GreaterThanOrEqualToThreshold

@@ -14,7 +14,7 @@
     {
       "id": "application-api-health",
       "logicalResourceIds": [
-        "ApiServerErrorAlarm"
+        "WebsiteFeaturesFailingAlarm"
       ],
       "severity": "high",
       "route": "security-notification-topic",
@@ -24,36 +24,24 @@
     {
       "id": "application-async-and-preview",
       "logicalResourceIds": [
-        "AsyncFailureQueueAlarm",
-        "PreviewDeadLetterQueueAlarm",
-        "OriginalComparisonFailureAlarm",
-        "ZipPreparationFailureAlarm",
-        "AlbumWorkDeadLetterQueueAlarm"
+        "NewPhotosFailedAlarm",
+        "AlbumChangesFailedAlarm",
+        "AlbumDownloadFailedAlarm"
       ],
       "severity": "high",
       "route": "security-notification-topic",
       "runbook": "ops/ALARM_REGISTRY.md#application-async-and-preview",
-      "autoClose": "CloudWatch metric state only; messages are never automatically deleted or redriven"
+      "autoClose": "Fires once per new dead-letter message and returns to OK by itself; messages are never automatically deleted or redriven"
     },
     {
-      "id": "account-root-activity",
+      "id": "security-alert",
       "logicalResourceIds": [
-        "RootActivityAlarm"
+        "SecurityAlertAlarm"
       ],
       "severity": "critical",
       "route": "security-notification-topic",
       "runbook": "ops/ALARM_REGISTRY.md#account-identity-and-encryption-change",
-      "autoClose": "Never auto-close without an approved change or incident record"
-    },
-    {
-      "id": "website-notification-delivery",
-      "logicalResourceIds": [
-        "SecurityEventDlqAlarm"
-      ],
-      "severity": "high",
-      "route": "security-notification-topic",
-      "runbook": "ops/ALARM_REGISTRY.md#website-notification-delivery",
-      "autoClose": "CloudWatch metric state only; messages are never automatically deleted"
+      "autoClose": "Never auto-close without an approved change, a restored control or an incident record"
     },
     {
       "id": "backup-job-failure",
@@ -79,6 +67,7 @@
       "id": "edge-health",
       "logicalResourceIds": [
         "FrontendFiveXxAlarm",
+        "FrontendTrafficAlarm",
         "WafAlarmForwardRule"
       ],
       "severity": "high",
@@ -117,16 +106,6 @@
       "route": "security-notification-topic",
       "runbook": "ops/ALARM_REGISTRY.md#application-api-health",
       "autoClose": "CloudWatch state only; confirm homepage and API recovery"
-    },
-    {
-      "id": "security-control-disabled",
-      "logicalResourceIds": [
-        "SecurityControlDisabledAlarm"
-      ],
-      "severity": "critical",
-      "route": "security-notification-topic",
-      "runbook": "ops/ALARM_REGISTRY.md#trail-and-notification-change",
-      "autoClose": "Never auto-close without verifying the approved change or restoring the control"
     }
   ]
 }

@@ -49,17 +49,13 @@ Resources:
                 AWS:SourceAccount: !Ref AWS::AccountId
               ArnLike:
                 AWS:SourceArn:
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-website-ApiServerErrorAlarm-*'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-website-AsyncFailureQueueAlarm-*'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-website-AlbumWorkDeadLetterQueueAlarm-*'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-website-PreviewDeadLetterQueueAlarm-*'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-website-ZipPreparationFailureAlarm-*'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-website-OriginalComparisonFailureAlarm-*'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-photography-backup-freshness-${Stage}'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-photography-security-events-dlq-${Stage}'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-photography-root-activity-${Stage}'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-photography-public-availability-${Stage}'
-                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-photography-security-control-disabled-${Stage}'
+                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:Website is down'
+                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:Website features failing'
+                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:Security alert'
+                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:Backups stopped'
+                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:New photos failed to process'
+                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:Album changes failed'
+                  - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:Album download failed'
 
   SecuritySignalQueue:
     Type: AWS::SQS::Queue
@@ -266,6 +262,13 @@ Resources:
           CONTRACTS = {
               "backup.job.failed": ("high", "backup-job-failure"),
               "edge.alarm": ("high", "edge-health"),
+              "edge.traffic": ("high", "edge-health"),
+          }
+          # Plain-English email subjects; the JSON body keeps the fixed signal.
+          SUBJECTS = {
+              "backup.job.failed": "Backups stopped: a backup job failed",
+              "edge.alarm": "Website pages failing",
+              "edge.traffic": "Unusual website traffic",
           }
           KEYS = {"schemaVersion", "eventName", "severity", "stage", "runbook"}
           GUARDDUTY_KEYS = {"schemaVersion", "eventName", "severity", "findingId", "sample", "stage"}
@@ -296,6 +299,7 @@ Resources:
               if set(value) == {"schemaVersion", "alarmName", "stage"}:
                   names = {
                       "ian-photography-frontend-5xx-" + STAGE: "edge.alarm",
+                      "ian-photography-frontend-traffic-" + STAGE: "edge.traffic",
                   }
                   event_name = names.get(value["alarmName"])
                   if event_name is None:
@@ -350,7 +354,7 @@ Resources:
                          "console": "https://us-west-2.console.aws.amazon.com/guardduty/home?region=us-west-2#/findings"}
               try:
                   SNS.publish(TopicArn=TOPIC_ARN,
-                              Subject=("[TEST] " if sample else "") + "Ian Photography: GuardDuty " + severity.upper(),
+                              Subject=("[TEST] " if sample else "") + "Security alert: GuardDuty " + severity + " finding",
                               Message=json.dumps(message, sort_keys=True, separators=(",", ":")))
               except Exception:
                   database.delete_item(TableName=table, Key=key, ConditionExpression="#t = :token",
@@ -402,7 +406,8 @@ Resources:
               signal = _validated(records[0].get("body"))
               if signal["eventName"] == "guardduty.finding":
                   return _guardduty(signal)
-              SNS.publish(TopicArn=TOPIC_ARN, Message=json.dumps(signal, sort_keys=True, separators=(",", ":")))
+              SNS.publish(TopicArn=TOPIC_ARN, Subject=SUBJECTS[signal["eventName"]],
+                          Message=json.dumps(signal, sort_keys=True, separators=(",", ":")))
               LOG.info("security_signal_forwarded count=1")
               return {"forwarded": 1}
       Tags:
@@ -426,7 +431,7 @@ Resources:
       - SecurityEventDlqPolicy
     Properties:
       Name: !Sub 'ian-photography-waf-alarm-${Stage}'
-      Description: Converts exact us-east-1 website edge 5xx alarms into validated fixed signals.
+      Description: Converts the exact us-east-1 website error and traffic alarms into validated fixed signals.
       EventPattern:
         source: [aws.cloudwatch]
         detail-type: [CloudWatch Alarm State Change]
@@ -435,6 +440,7 @@ Resources:
         detail:
           alarmName:
             - !Sub 'ian-photography-frontend-5xx-${Stage}'
+            - !Sub 'ian-photography-frontend-traffic-${Stage}'
           state:
             value: [ALARM]
       State: ENABLED
@@ -512,8 +518,10 @@ Resources:
   PublicAvailabilityAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmName: !Sub 'ian-photography-public-availability-${Stage}'
-      AlarmDescription: Public homepage or album API failed three five-minute checks, or the checker stopped reporting.
+      AlarmName: Website is down
+      AlarmDescription: >-
+        The homepage or album list failed 3 checks in a row (15 minutes), or
+        the checker stopped reporting. Open iantruongphotography.com to confirm.
       Namespace: IanTruongPhotography/Security
       MetricName: PublicAvailabilityFailure
       Dimensions:
@@ -537,16 +545,19 @@ Resources:
         { (($.eventSource = "cloudtrail.amazonaws.com") && (($.eventName = "StopLogging") || ($.eventName = "DeleteTrail"))) || (($.eventSource = "config.amazonaws.com") && (($.eventName = "StopConfigurationRecorder") || ($.eventName = "DeleteConfigurationRecorder"))) || (($.eventSource = "guardduty.amazonaws.com") && (($.eventName = "DeleteDetector") || (($.eventName = "UpdateDetector") && ($.requestParameters.enable IS FALSE)))) || (($.eventSource = "backup.amazonaws.com") && (($.eventName = "DeleteBackupPlan") || ($.eventName = "DeleteBackupSelection"))) || (($.eventSource = "securityhub.amazonaws.com") && ($.eventName = "DisableSecurityHub")) || (($.eventSource = "kms.amazonaws.com") && (($.eventName = "DisableKey") || ($.eventName = "ScheduleKeyDeletion"))) }
       MetricTransformations:
         - MetricNamespace: IanTruongPhotography/Security
-          MetricName: SecurityControlDisabled
+          MetricName: SecurityAlert
           MetricValue: '1'
 
-  SecurityControlDisabledAlarm:
+  SecurityAlertAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmName: !Sub 'ian-photography-security-control-disabled-${Stage}'
-      AlarmDescription: A security control, encryption key, or backup plan was disabled or deleted.
+      AlarmName: Security alert
+      AlarmDescription: >-
+        Someone used the AWS root account, or a security protection (audit
+        logging, threat detection, backups or an encryption key) was turned
+        off or deleted. If it was not you, secure the account now.
       Namespace: IanTruongPhotography/Security
-      MetricName: SecurityControlDisabled
+      MetricName: SecurityAlert
       Statistic: Sum
       Period: 300
       EvaluationPeriods: 1
@@ -564,7 +575,7 @@ Resources:
       FilterPattern: '{ ($.userIdentity.type = "Root") && ($.eventType != "AwsServiceEvent") }'
       MetricTransformations:
         - MetricNamespace: IanTruongPhotography/Security
-          MetricName: RootActivity
+          MetricName: SecurityAlert
           MetricValue: '1'
 
   CloudTrailChangeMetric:
@@ -686,41 +697,6 @@ Resources:
         - MetricNamespace: IanTruongPhotography/Security
           MetricName: DataProtectionConfigurationChange
           MetricValue: '1'
-
-  RootActivityAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub 'ian-photography-root-activity-${Stage}'
-      AlarmDescription: Root identity performed an AWS API action.
-      Namespace: IanTruongPhotography/Security
-      MetricName: RootActivity
-      Statistic: Sum
-      Period: 300
-      EvaluationPeriods: 1
-      DatapointsToAlarm: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref SecurityNotifications]
-
-  SecurityEventDlqAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub 'ian-photography-security-events-dlq-${Stage}'
-      AlarmDescription: EventBridge could not deliver one or more website backup or edge signals.
-      Namespace: AWS/SQS
-      MetricName: ApproximateNumberOfMessagesVisible
-      Dimensions:
-        - Name: QueueName
-          Value: !GetAtt SecurityEventDlq.QueueName
-      Statistic: Maximum
-      Period: 300
-      EvaluationPeriods: 1
-      DatapointsToAlarm: 1
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions: [!Ref SecurityNotifications]
 
 Outputs:
   SecurityNotificationTopicArn:

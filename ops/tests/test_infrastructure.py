@@ -569,7 +569,7 @@ class DataProtectionTests(unittest.TestCase):
         self.assertIn("Path: /admin/site-health", health)
         self.assertIn("Action: cloudformation:DescribeStacks", health)
         self.assertIn("Resource: !Ref AWS::StackId", health)
-        self.assertIn("Action: cloudwatch:DescribeAlarms", health)
+        self.assertIn("                - cloudwatch:DescribeAlarms\n                - cloudwatch:GetMetricData\n", health)
         self.assertNotIn("cloudwatch:*", health)
         self.assertNotIn("config:", health)
 

@@ -50,42 +50,61 @@ class SiteHealthTests(unittest.TestCase):
         self.assertEqual(get_site_health._overall(checks, [{"state": "ALARM"}], None), "incident")
         self.assertEqual(get_site_health._overall(checks, [], "Unavailable"), "degraded")
 
-    def test_alarm_names_drop_stack_and_generated_suffixes(self):
-        with patch.dict(get_site_health.os.environ, {"STACK_NAME": "ian-website-test"}):
-            self.assertEqual(get_site_health._label_alarm("ian-website-test-PreviewQueueDepthAlarm-AbCd123456"), "Preview Queue Depth")
-
-
-    def test_alarm_inventory_includes_exact_edge_backup_names_and_paginates(self):
+    def test_alarm_inventory_reads_the_ten_emailing_alarms_by_exact_name(self):
         home, edge = Mock(), Mock()
         def read(**args):
-            if 'AlarmNames' in args:
-                names = args['AlarmNames']
-                return {'MetricAlarms': [{'AlarmName': n, 'StateValue': 'OK'} for n in names]}
-            if args.get('NextToken'):
-                return {'MetricAlarms': [{'AlarmName': 'ian-website-test-QueueAlarm-AbCd123456', 'StateValue': 'OK'}]}
-            return {'MetricAlarms': [{'AlarmName': 'ian-website-test-ApiAlarm-AbCd123456', 'StateValue': 'OK'}, {'AlarmName': 'unrelated-account-alarm', 'StateValue': 'ALARM'}], 'NextToken': 'page-two'}
+            return {'MetricAlarms': [{'AlarmName': n, 'StateValue': 'OK'} for n in args['AlarmNames']] + [{'AlarmName': 'unrelated-account-alarm', 'StateValue': 'ALARM'}]}
         home.describe_alarms.side_effect = read
         edge.describe_alarms.side_effect = read
-        with patch.object(get_site_health, 'cloudwatch', home), patch.object(get_site_health, 'edge_cloudwatch', edge), patch.dict(get_site_health.os.environ, {'STACK_NAME': 'ian-website-test', 'APPLICATION_STAGE': 'test'}):
+        home.get_metric_data.return_value = {'MetricDataResults': []}
+        with patch.object(get_site_health, 'cloudwatch', home), patch.object(get_site_health, 'edge_cloudwatch', edge), patch.dict(get_site_health.os.environ, {'APPLICATION_STAGE': 'test'}):
             alarms, error = get_site_health._alarms()
         self.assertIsNone(error)
-        self.assertEqual(len(alarms), 5)
-        self.assertIn('Backup Freshness', {a['name'] for a in alarms})
-        self.assertIn('Website Edge Server Errors', {a['name'] for a in alarms})
+        names = {a['name'] for a in alarms}
+        self.assertEqual(len(alarms), 11)
+        self.assertEqual(names - {'Background jobs'}, {
+            'Website is down', 'Website features failing', 'Security alert', 'Backups stopped',
+            'New photos failed to process', 'Album changes failed', 'Album download failed',
+            'Website pages failing', 'Unusual website traffic', 'TruongPaper photo feed is down'})
         self.assertNotIn('unrelated-account-alarm', str(alarms))
-        self.assertEqual(home.describe_alarms.call_count, 3)
-        self.assertEqual(edge.describe_alarms.call_args.kwargs['AlarmNames'], ['ian-photography-frontend-5xx-test'])
+        self.assertEqual(sorted(edge.describe_alarms.call_args.kwargs['AlarmNames']), [
+            'TruongPaper photo feed is down', 'ian-photography-frontend-5xx-test', 'ian-photography-frontend-traffic-test'])
 
     def test_partial_failure_or_missing_expected_alarm_degrades_health(self):
         home, edge = Mock(), Mock()
         home.describe_alarms.return_value = {'MetricAlarms': []}
+        home.get_metric_data.side_effect = PermissionError('private-provider-detail')
         edge.describe_alarms.side_effect = PermissionError('private-provider-detail')
-        with patch.object(get_site_health, 'cloudwatch', home), patch.object(get_site_health, 'edge_cloudwatch', edge), patch.dict(get_site_health.os.environ, {'STACK_NAME': 'ian-website-test', 'APPLICATION_STAGE': 'test'}):
+        with patch.object(get_site_health, 'cloudwatch', home), patch.object(get_site_health, 'edge_cloudwatch', edge), patch.dict(get_site_health.os.environ, {'APPLICATION_STAGE': 'test'}):
             alarms, error = get_site_health._alarms()
-        self.assertEqual(len(alarms), 3)
+        self.assertEqual(len(alarms), 11)
         self.assertTrue(all(a['state'] == 'INSUFFICIENT_DATA' for a in alarms))
         self.assertEqual(get_site_health._overall([{'status': 'healthy'}], alarms, error), 'degraded')
         self.assertNotIn('private-provider-detail', str((alarms, error)))
+
+    def test_background_jobs_turn_red_only_for_failures_in_the_last_week(self):
+        import datetime as dt
+        when = dt.datetime(2026, 12, 3, 5, tzinfo=dt.timezone.utc)
+        def run(results):
+            client = Mock()
+            client.get_metric_data.return_value = {'MetricDataResults': results}
+            with patch.object(get_site_health, 'cloudwatch', client), patch.dict(get_site_health.os.environ, {'APPLICATION_STAGE': 'test'}):
+                row = get_site_health._background_jobs()
+            return row, client.get_metric_data.call_args.kwargs
+        row, call = run([
+            {'Id': 'waiting_async', 'Timestamps': [when], 'Values': [6.0]},
+            {'Id': 'new_async', 'Timestamps': [when, when - dt.timedelta(hours=1)], 'Values': [2.0, -1.0]},
+        ])
+        self.assertEqual(row['state'], 'ALARM')
+        self.assertIn('2 background jobs failed in the last 7 days', row['description'])
+        self.assertEqual(row['updatedAt'], '2026-12-03T05:00:00Z')
+        queues = {q['MetricStat']['Metric']['Dimensions'][0]['Value'] for q in call['MetricDataQueries'] if 'MetricStat' in q}
+        self.assertEqual(queues, {'ian-photography-async-failures-test', 'ian-photography-original-comparison-failures-test', 'ian-photography-security-events-test-dlq'})
+        row, _ = run([{'Id': 'waiting_async', 'Timestamps': [when], 'Values': [6.0]}, {'Id': 'new_async', 'Timestamps': [when], 'Values': [0.0]}])
+        self.assertEqual(row['state'], 'OK')
+        self.assertIn('6 older failures are kept for review', row['description'])
+        row, _ = run([])
+        self.assertEqual((row['state'], row['description']), ('OK', 'No background jobs failed in the last 7 days.'))
 
 
 class AuditLogTests(unittest.TestCase):

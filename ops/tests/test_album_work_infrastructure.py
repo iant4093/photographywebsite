@@ -75,9 +75,12 @@ class AlbumWorkInfrastructureTests(unittest.TestCase):
         self.assertEqual(self.resources['CacheInvalidationQueue']['Properties']['VisibilityTimeout'], 6 * 30 + 10)
         registry = json.loads((ROOT / 'ops/alarm_registry.json').read_text())
         registered = {name for group in registry['groups'] for name in group['logicalResourceIds']}
-        self.assertIn('AlbumWorkDeadLetterQueueAlarm', registered)
+        self.assertIn('AlbumChangesFailedAlarm', registered)
         self.assertNotIn('AlbumWorkQueueAgeAlarm', registered)
-        self.assertEqual(self.resources['AlbumWorkDeadLetterQueueAlarm']['Properties']['AlarmActions'], self.resources['AsyncFailureQueueAlarm']['Properties']['AlarmActions'])
+        alarm = self.resources['AlbumChangesFailedAlarm']['Properties']
+        self.assertEqual(alarm['AlarmName'], 'Album changes failed')
+        self.assertEqual(alarm['AlarmActions'], self.resources['NewPhotosFailedAlarm']['Properties']['AlarmActions'])
+        self.assertEqual(alarm['Metrics'][0]['MetricStat']['Metric']['Dimensions'], [{'Name': 'QueueName', 'Value': {'Fn::GetAtt': ['AlbumWorkDeadLetterQueue', 'QueueName']}}])
         self.assertNotIn('AlbumWorkQueueAgeAlarm', self.resources)
 
     def test_new_release_rules_allow_only_exact_adds_and_queue_timeout_change(self):
@@ -86,7 +89,7 @@ class AlbumWorkInfrastructureTests(unittest.TestCase):
         added = [('AlbumWorkQueue', 'AWS::SQS::Queue'), ('AlbumWorkDeadLetterQueue', 'AWS::SQS::Queue'),
                  ('AlbumWorkWorkerFunction', 'AWS::Lambda::Function'), ('AlbumWorkWorkerFunctionRole', 'AWS::IAM::Role'),
                  ('AlbumWorkWorkerFunctionAlbumWorkRequests', 'AWS::Lambda::EventSourceMapping'),
-                 ('AlbumWorkDeadLetterQueueAlarm', 'AWS::CloudWatch::Alarm')]
+                 ('AlbumChangesFailedAlarm', 'AWS::CloudWatch::Alarm')]
         for name, kind in added:
             rules = [r for r in intent['rules'] if r['logicalId'] == name and r['action'] == 'Add']
             self.assertEqual(rules, [{'logicalId': name, 'resourceType': kind, 'action': 'Add', 'propertyPaths': [], 'allowNoDetails': True}])
@@ -94,11 +97,11 @@ class AlbumWorkInfrastructureTests(unittest.TestCase):
         self.assertEqual(change['propertyPaths'], ['VisibilityTimeout', 'Tags']); self.assertFalse(change['allowNoDetails'])
         self.assertTrue(callable(release_guard.gate_change_set))
 
-    def test_notification_topic_accepts_only_the_exact_album_work_dlq_alarm_name(self):
+    def test_notification_topic_accepts_only_the_exact_album_changes_alarm_name(self):
         template, errors = decode(str(ROOT / 'ops/security_notifications_template.yaml'))
         self.assertFalse(errors)
         source = json.dumps(template)
-        self.assertIn('alarm:ian-website-AlbumWorkDeadLetterQueueAlarm-*', source)
+        self.assertIn('alarm:Album changes failed', source)
         self.assertNotIn('alarm:ian-website-AlbumWorkQueueAgeAlarm-*', source)
         self.assertNotIn('alarm:ian-website-*', source)
 

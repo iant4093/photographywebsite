@@ -94,7 +94,21 @@ DIAGNOSTIC_ALARM_REMOVALS = {
         "PreviewWorkerThrottleAlarm",
     )
 }
-APPROVED_REMOVALS = PRINT_REMOVALS | DIAGNOSTIC_ALARM_REMOVALS
+# December 2026 alert simplification: these emailing alarms were replaced by
+# plainly named alarms with new logical IDs (an alarm rename is a
+# replacement), or moved to the admin Site health page.
+SIMPLIFIED_EMAIL_ALARM_REMOVALS = {
+    (name, "AWS::CloudWatch::Alarm"): "Delete"
+    for name in (
+        "ApiServerErrorAlarm",
+        "AsyncFailureQueueAlarm",
+        "AlbumWorkDeadLetterQueueAlarm",
+        "OriginalComparisonFailureAlarm",
+        "PreviewDeadLetterQueueAlarm",
+        "ZipPreparationFailureAlarm",
+    )
+}
+APPROVED_REMOVALS = PRINT_REMOVALS | DIAGNOSTIC_ALARM_REMOVALS | SIMPLIFIED_EMAIL_ALARM_REMOVALS
 SAFE_REPLACEMENTS = frozenset({None, "False"})
 SAFE_RECREATION = frozenset({None, "Never"})
 INTENT_RULE_REQUIRED_KEYS = frozenset(
