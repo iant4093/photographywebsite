@@ -136,8 +136,14 @@ function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, req
             ? <InspectedPrint image={image} inspectionWidth={inspectionWidth} base={base}
                 loadImage={loadImage} uploadTexture={uploadTexture} requestFrames={requestFrames} width={width} height={height} ripple={ripple} />
             : <PrintSurface texture={base?.texture || placeholder} width={width} height={height} ripple={ripple} />}
-        {plaque && <Label title={plaque}
-            position={[0, plateY, 0.042]} size={[plateWidth, plateHeight]} photoPlaque={!portal} />}
+        {plaque && <>
+            {/* A mounting block back to the wall, so the plate is not a label in mid-air. */}
+            <mesh position={[0, plateY, -0.0085]}>
+                <boxGeometry args={[plateWidth + 0.05, plateHeight + 0.05, 0.093]} />
+                <meshStandardMaterial color="#2b2018" roughness={0.55} metalness={0.25} />
+            </mesh>
+            <Label title={plaque} position={[0, plateY, 0.042]} size={[plateWidth, plateHeight]} photoPlaque={!portal} />
+        </>}
     </group>
 }
 
