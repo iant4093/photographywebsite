@@ -242,7 +242,9 @@ function makeRoomPlants(room, roomIndex) {
         return makePlant({
             id: `${room.id}-plant-${direction}`,
             position: [room.outerX - room.side * inset, 0, room.centerZ + direction * (room.width / 2 - inset)],
-            rotationY: direction * 0.34 + ((roomIndex % 3) - 1) * 0.22,
+            // Turns are negated from the original authoring, which was tuned against a
+            // collider that rotated the wrong way: the footprints stay where they were.
+            rotationY: -(direction * 0.34 + ((roomIndex % 3) - 1) * 0.22),
             renderScale,
             renderVariant,
         })
@@ -299,7 +301,7 @@ export function buildMuseumLayout(categories = []) {
         return makePlant({
             id: `lobby-plant-${side}`,
             position: [side * (4.56 - inset), 0, 11.12],
-            rotationY: side * 0.28,
+            rotationY: -side * 0.28,
             renderScale,
             renderVariant,
         })
@@ -326,7 +328,7 @@ export function buildMuseumLayout(categories = []) {
         return makePlant({
             id: `hall-plant-${bay}`,
             position: [side * (4.56 - inset), 0, MUSEUM_DIMENSIONS.firstBayZ - (bay * MUSEUM_DIMENSIONS.baySpacing) + 5.3],
-            rotationY: side * 0.42,
+            rotationY: -side * 0.42,
             renderScale,
             renderVariant,
         })
@@ -447,8 +449,11 @@ export function intersectsObstacle(x, z, obstacle, radius, roundCorners = false)
     // Test the visitor capsule in the prop's local axes. This keeps collision
     // aligned with rendered benches and authored furniture after rotation,
     // rather than leaving an invisible axis-aligned box around the old pose.
-    const localX = (dx * cosine) + (dz * sine)
-    const localZ = (-dx * sine) + (dz * cosine)
+    // Three's rotation.y carries local (x, z) to world (x cos + z sin,
+    // -x sin + z cos); this is its inverse, so a turned easel or plant
+    // collides where it is drawn rather than mirrored about its axis.
+    const localX = (dx * cosine) - (dz * sine)
+    const localZ = (dx * sine) + (dz * cosine)
     if (roundCorners && radius > 0) {
         const outsideX = Math.max(0, Math.abs(localX) - width / 2)
         const outsideZ = Math.max(0, Math.abs(localZ) - depth / 2)

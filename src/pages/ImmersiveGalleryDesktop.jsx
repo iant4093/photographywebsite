@@ -71,6 +71,7 @@ import {
 import { ArchitectureBatch, MuseumRoomArchitecture, MuseumCofferedCeiling, MuseumAtmosphere } from '../components/museum/MuseumAtmosphere'
 import { MuseumHallMoldings } from '../components/museum/MuseumMoldings'
 import MuseumChandeliers from '../components/museum/MuseumChandeliers'
+import { createMuseumRaisedPanels, museumVeneerMaterial } from '../components/museum/museumHallFinish'
 import { MuseumDecalSet } from '../components/museum/MuseumDecals'
 import { museumGalleryDecals } from '../utils/museumDecals'
 import MuseumAlbumWing from '../components/museum/MuseumAlbumWing'
@@ -1326,8 +1327,8 @@ function FloorMaterial({
             metalness={0}
             roughness={0.96}
             aoMapIntensity={0.5}
-            clearcoat={0.3}
-            clearcoatRoughness={0.3}
+            clearcoat={0.26}
+            clearcoatRoughness={0.38}
             vertexColors={vertexColors}
             defines={skylightPool ? SKYLIGHT_POOL : undefined}
             onBeforeCompile={parquet.onBeforeCompile}
@@ -1401,7 +1402,10 @@ function bakedFloorOccluder(item, originX, originZ, strength = 0.1) {
         along: Number(((item?.position?.[2] || 0) - originZ).toFixed(3)),
         radiusX: Number(Math.max(0.28, width * 0.5).toFixed(3)),
         radiusZ: Number(Math.max(0.28, depth * 0.5).toFixed(3)),
-        rotationY: Number((item?.rotationY || 0).toFixed(4)),
+        // sampleBakedFloorIrradiance turns world offsets by +rotationY; Three
+        // turns a prop's local axes by -rotationY into the world, so pass the
+        // opposite angle to keep a turned easel's shadow under the easel.
+        rotationY: Number((-(item?.rotationY || 0)).toFixed(4)),
         strength,
     }
 }
@@ -3158,9 +3162,9 @@ function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIX
                         <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
                         <meshStandardMaterial color="#b9aa95" roughness={0.86} />
                     </mesh>
-                    <mesh position={[-side * 0.082, 0, 0]} scale={[0.034, 1.22, Math.max(0.24, panelWidth - 0.68)]}>
+                    {/* Walnut veneer field: crossbanded, bookmatched and gilt-beaded. */}
+                    <mesh position={[-side * 0.082, 0, 0]} scale={[0.034, 1.22, Math.max(0.24, panelWidth - 0.68)]} material={museumVeneerMaterial()}>
                         <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                        <meshPhysicalMaterial color="#9b7747" metalness={0.38} roughness={0.52} />
                     </mesh>
                     <mesh position={[0, -1.03, 0]} scale={[0.11, 0.2, panelWidth + 0.02]}>
                         <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
@@ -3208,16 +3212,64 @@ function FarDoorWall({ side, centerZ, materials, sconcePlacements = EMPTY_FIXTUR
                 width={MUSEUM_DIMENSIONS.baySpacing}
                 sconcePlacements={sconcePlacements}
             />
-            <mesh
-                position={[
-                    wallX - (side * ((HALL_WALL_THICKNESS / 2) + 0.026)),
-                    1.35,
-                    centerZ,
-                ]}
-                scale={[0.07, 2.12, MUSEUM_DIMENSIONS.baySpacing - 0.84]}
-            >
+            {/* The dado runs on as three raised walnut panels on a painted
+                ground, all within the 0.06 m the hall-far-wall-panel collider
+                reserves in front of the wall face. */}
+            <group position={[wallX - side * (HALL_WALL_THICKNESS / 2), 0, centerZ]} rotation={[0, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0]}>
+                <mesh position={[0, 1.35, 0.01]} scale={[MUSEUM_DIMENSIONS.baySpacing - 0.84, 2.12, 0.02]}>
+                    <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
+                    <meshStandardMaterial color="#9c8c78" roughness={0.84} />
+                </mesh>
+                <HallRaisedPanels panels={FAR_WALL_PANELS} depths={FAR_WALL_DEPTHS} offset={0.02} />
+            </group>
+        </group>
+    )
+}
+
+const FAR_WALL_PANELS = [-1, 0, 1].map(index => ({ x: index * 5.17, y: 1.42, width: 5.03, height: 1.72 }))
+const FAR_WALL_DEPTHS = [0.018, 0.012, 0.01]
+const END_WALL_PANELS = [-1, 0, 1].map(index => ({ x: index * 3.047, y: 1.42, width: 2.907, height: 1.72 }))
+
+// Raised panels in a wall's local frame (+z out of the face), `offset` in
+// front of it: frame, painted field and walnut veneer, one draw each.
+function HallRaisedPanels({ panels, depths, offset = 0 }) {
+    const layers = useMemo(() => createMuseumRaisedPanels(panels, depths, ARCHITECTURAL_ROUNDED_BOX), [panels, depths])
+    useEffect(() => () => layers.forEach(geometry => geometry.dispose()), [layers])
+    return (
+        <group position={[0, 0, offset]}>
+            <mesh geometry={layers[0]} receiveShadow>
+                <meshStandardMaterial color="#8f806d" roughness={0.78} />
+            </mesh>
+            <mesh geometry={layers[1]}>
+                <meshStandardMaterial color="#b9aa95" roughness={0.86} />
+            </mesh>
+            <mesh geometry={layers[2]} material={museumVeneerMaterial()} />
+        </group>
+    )
+}
+
+// The terminal wall: the dado's panels, its rail and a gilt surround that
+// frames the archive's name, all within 0.2 m of the wall (its walk stop).
+const END_WALL_SURROUND = (() => {
+    const [width, height, bar] = [6.3, 1.92, 0.07]
+    const parts = [[0, height / 2, width + bar, bar], [0, -height / 2, width + bar, bar], [width / 2, 0, bar, height], [-width / 2, 0, bar, height]]
+        .map(([x, y, w, h]) => ARCHITECTURAL_ROUNDED_BOX.clone().scale(w, h, 0.035).translate(x, y, 0.0175).toNonIndexed())
+    const merged = mergeGeometries(parts, false)
+    parts.forEach(part => part.dispose())
+    return merged
+})()
+const END_WALL_DEPTHS = [0.025, 0.018, 0.014]
+
+function HallEndWallDado({ z }) {
+    return (
+        <group position={[0, 0, z]}>
+            <HallRaisedPanels panels={END_WALL_PANELS} depths={END_WALL_DEPTHS} />
+            <mesh position={[0, 2.36, 0.02]} scale={[9.04, 0.07, 0.04]}>
                 <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                <meshStandardMaterial color="#9c8c78" roughness={0.84} />
+                <meshStandardMaterial color="#8f806d" roughness={0.74} />
+            </mesh>
+            <mesh geometry={END_WALL_SURROUND} position={[0, 3.82, 0]}>
+                <meshPhysicalMaterial color="#9b7747" metalness={0.54} roughness={0.38} clearcoat={0.2} />
             </mesh>
         </group>
     )
@@ -4037,6 +4089,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                     color="#d0bfab"
                 />
             </mesh>
+            <HallEndWallDado z={layout.hallBackZ + 0.135} />
             {/* A shallow terminal frame physically separates the perpendicular
                 surfaces, so texture sampling can never expose a coplanar seam. */}
             {[-1, 1].map(side => (

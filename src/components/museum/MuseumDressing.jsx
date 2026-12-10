@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
+import { museumCounterStoneTexture, museumFrostedGlassTexture, museumLobbyPosterTexture } from './museumHallFinish'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
@@ -71,6 +72,9 @@ const PLANT_SOIL_GEOMETRY = (() => {
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     return geometry
 })()
+// Glazes vary from pot to pot: stone cream, celadon, a fired terracotta and
+// a smoky charcoal, seeded by the plant's position so they stay put.
+const PLANT_POT_GLAZES = ['#b6ab96', '#9fae9c', '#a8735a', '#5d5853', '#c2b49a'].map(color => new THREE.Color(color))
 const PLANT_LEAF_COLORS = ['#527744', '#63834c', '#3e673c', '#73905b'].map(color => new THREE.Color(color))
 const PLANT_YOUNG_LEAF_COLORS = ['#7d9c5c', '#86a664'].map(color => new THREE.Color(color))
 const PLANT_LEAVES_PER_PLANT = MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_INNER_LEAF_COUNT
@@ -92,8 +96,10 @@ function EnvironmentLighting({ intensity = 0.22 }) {
             const material = object.material
             if (!material) return
             if (material.emissiveIntensity > 1) {
-                material.emissive.set(object.position.z > 14 ? '#c3d7e7' : '#ffd49b')
-                material.emissiveIntensity *= object.position.z > 14 ? 0.5 : 0.85
+                // The entrance panels read as daylight through frosted glass:
+                // a cool blue one washed the whole parquet grey at grazing angles.
+                material.emissive.set(object.position.z > 14 ? '#d2cbbd' : '#ffd49b')
+                material.emissiveIntensity *= object.position.z > 14 ? 0.36 : 0.85
             } else {
                 material.color.set(object.isInstancedMesh ? '#46342c' : '#9a8872')
             }
@@ -167,6 +173,8 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                 scale.set(renderScale, renderScale, renderScale),
             )
             setLocalMatrix(pots.current, plantIndex, [0, 0, 0], [0, 0, 0], [1, 1, 1])
+            const glaze = Math.abs(Math.round(plant.position[0] * 3.1 + plant.position[2] * 1.7)) % PLANT_POT_GLAZES.length
+            pots.current?.setColorAt(plantIndex, PLANT_POT_GLAZES[glaze])
             setLocalMatrix(soil.current, plantIndex, [0, 0, 0], [0, 0, 0], [1, 1, 1])
             museumPlantLeaves(renderVariant).forEach((leaf, sourceIndex) => {
                 // Each petiole terminates at its own leaf root. Leaves occupy
@@ -221,7 +229,7 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
             <instancedMesh ref={pots} args={[PLANT_POT_GEOMETRY, undefined, plantCount]} castShadow={castDynamicShadows} receiveShadow>
                 <meshPhysicalMaterial
                     {...materials.ceramic}
-                    color="#b6ab96"
+                    color="#ffffff"
                     roughness={0.51}
                     clearcoat={0.18}
                     clearcoatRoughness={0.68}
@@ -492,7 +500,8 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
             </mesh>
             <mesh position={desk.countertop.position} castShadow receiveShadow>
                 <RoundedBoxShape size={desk.countertop.size} radius={desk.countertop.radius} segments={4} />
-                <meshPhysicalMaterial {...materials.ceramic} color="#d1c7b8" roughness={0.48} clearcoat={0.16} clearcoatRoughness={0.52} />
+                {/* Honed limestone with soft veins; the map carries the colour. */}
+                <meshPhysicalMaterial {...materials.ceramic} map={museumCounterStoneTexture()} color="#f3ece2" roughness={0.42} clearcoat={0.22} clearcoatRoughness={0.4} />
             </mesh>
             <mesh position={desk.panel.position} castShadow>
                 <RoundedBoxShape size={desk.panel.size} radius={desk.panel.radius} segments={4} />
@@ -528,7 +537,12 @@ const ENTRANCE_GLASS = {
     glow: new THREE.Color('#829fb5'), sky: new THREE.Color(),
 }
 function useEntranceGlass() {
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#abc2cd', emissive: '#829fb5', emissiveIntensity: 0.3, roughness: 0.72 }), [])
+    // The frosted map adds a brighter head, the blurred hedges outside and an
+    // etched margin; it multiplies the eased sky colours below.
+    const material = useMemo(() => {
+        const frost = museumFrostedGlassTexture()
+        return new THREE.MeshStandardMaterial({ color: '#abc2cd', emissive: '#829fb5', emissiveIntensity: 0.3, roughness: 0.72, map: frost, emissiveMap: frost })
+    }, [])
     useLayoutEffect(() => () => material.dispose(), [material])
     useFrame(() => {
         const day = THREE.MathUtils.smoothstep(MUSEUM_SKY_UNIFORMS.skyLight.value.x, 0.02, 0.5)
@@ -753,6 +767,53 @@ function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
     )
 }
 
+// Two framed exhibition posters on the lobby's side walls, above the camera
+// vitrines, where the dark damask otherwise ran unbroken from the doors to
+// the hall. Both prints share one canvas and one draw; both frames another.
+// They stand 3.6 cm off the 4.622 m wall face, far behind the 4.5 m walk line.
+const LOBBY_POSTER = Object.freeze({ z: 8.9, y: 2.68, size: [1.2, 1.65], wall: 4.622, depth: 0.036 })
+const LOBBY_POSTER_GEOMETRY = (() => {
+    const [width, height] = LOBBY_POSTER.size
+    const prints = []
+    const frames = []
+    for (const side of [-1, 1]) {
+        const x = side * (LOBBY_POSTER.wall - LOBBY_POSTER.depth + 0.004)
+        const turn = new THREE.Matrix4().makeRotationY(-side * Math.PI / 2)
+        const print = new THREE.PlaneGeometry(width, height)
+        const uv = print.getAttribute('uv')
+        for (let vertex = 0; vertex < uv.count; vertex += 1) uv.setX(vertex, ((side < 0 ? 0 : 1) + uv.getX(vertex)) / 2)
+        prints.push(print.applyMatrix4(turn).translate(x - side * 0.002, LOBBY_POSTER.y, LOBBY_POSTER.z).toNonIndexed())
+        const bar = 0.075
+        for (const [u, v, w, h] of [[0, (height + bar) / 2, width + 2 * bar, bar], [0, -(height + bar) / 2, width + 2 * bar, bar],
+            [(width + bar) / 2, 0, bar, height], [-(width + bar) / 2, 0, bar, height]]) {
+            frames.push(new RoundedBoxGeometry(w, h, LOBBY_POSTER.depth, 2, 0.012).translate(u, v, 0).applyMatrix4(turn)
+                .translate(side * (LOBBY_POSTER.wall - LOBBY_POSTER.depth / 2), LOBBY_POSTER.y, LOBBY_POSTER.z).toNonIndexed())
+        }
+        // A dark backing board behind the print, visible as a shadow reveal.
+        frames.push(new THREE.BoxGeometry(width + 0.02, height + 0.02, 0.012).applyMatrix4(turn)
+            .translate(side * (LOBBY_POSTER.wall - 0.006), LOBBY_POSTER.y, LOBBY_POSTER.z).toNonIndexed())
+    }
+    const merged = [mergeGeometries(prints, false), mergeGeometries(frames, false)]
+    for (const part of [...prints, ...frames]) part.dispose()
+    return merged
+})()
+
+function LobbyPosters() {
+    const material = useMemo(() => {
+        const map = museumLobbyPosterTexture()
+        return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 0.3, roughness: 0.62 })
+    }, [])
+    useEffect(() => () => material.dispose(), [material])
+    return (
+        <>
+            <mesh geometry={LOBBY_POSTER_GEOMETRY[0]} material={material} />
+            <mesh geometry={LOBBY_POSTER_GEOMETRY[1]}>
+                <meshPhysicalMaterial color="#8a6a3f" metalness={0.6} roughness={0.36} clearcoat={0.2} />
+            </mesh>
+        </>
+    )
+}
+
 // The plate, arm and lamp base share one dark-brass material, so they are a
 // single merged fitting: one draw for every sconce instead of three. Local +x
 // points from the wall plate into the hall; right-hand sconces turn half a
@@ -876,6 +937,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Pla
             <EnvironmentLighting intensity={reflectionsEnabled ? 0.22 : 0.15} />
             <RunnerCarpet layout={layout} materials={materials} />
             <LobbyEntrance materials={materials} LabelPlane={LabelPlane} PlasterMaterial={PlasterMaterial} />
+            <LobbyPosters />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={staticPlants} materials={materials} />
             <ReadingRoomDetails layout={layout} />

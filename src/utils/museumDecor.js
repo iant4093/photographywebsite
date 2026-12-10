@@ -129,6 +129,18 @@ export function museumGalleryDisplayParts(display) {
         place([0, 0.14, 0], [0.60, 0.06, 0.54], '#a38755', 'brass', 'chamfer')
         place([0, 1.14, 0], [0.68, 0.10, 0.60], '#e0d2b7', 'ceramic', 'chamfer')
         place([0, 1.23, 0], [0.42, 0.08, 0.32], '#ac9981', 'wood', 'chamfer')
+        // A sunk panel on each side of the column, ringed by a fine bead, and
+        // a scotia under the cap, so the plinth reads as moulded stone.
+        for (const [axis, sign] of [[0, -1], [0, 1], [1, -1], [1, 1]]) {
+            const face = axis ? 0.23 : 0.26
+            const across = axis ? 0.44 : 0.38
+            const at = (u, y, out) => (axis ? [u, y, sign * (face + out)] : [sign * (face + out), y, u])
+            const size = (u, h) => (axis ? [u, h, 0.004] : [0.004, h, u])
+            place(at(0, 0.59, 0.0015), size(across, 0.58), '#c8b89b', 'ceramic', 'box', [0, 0, 0], { roughness: 0.7, metalness: 0 })
+            for (const y of [0.29, 0.89]) place(at(0, y, 0.003), size(across + 0.03, 0.012), '#e3d6bd', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0 })
+            for (const u of [-1, 1]) place(at(u * (across + 0.015) / 2, 0.59, 0.003), size(0.012, 0.61), '#e3d6bd', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0 })
+        }
+        place([0, 1.1, 0], [0.56, 0.035, 0.5], '#bfae8f', 'ceramic', 'chamfer')
         // Three works rotate through the plinths, so a walk down the hall
         // meets a different piece at each one.
         const work = (display.variant || 0) % 3
@@ -215,7 +227,11 @@ export function museumGalleryDisplayParts(display) {
         }
     } else if (display.kind === 'reading-stand') {
         place([0, 0.04, 0], [0.68, 0.08, 0.50], '#a88d72', 'wood', 'chamfer')
-        place([0, 0.59, -0.025], [0.034, 1.10, 0.034], '#a08350', 'brass', 'cylinder')
+        // A stepped plinth, a turned walnut column and brass collars where it
+        // meets the plinth and the desk.
+        place([0, 0.1, -0.025], [0.3, 0.04, 0.26], '#9a7f64', 'wood', 'chamfer')
+        place([0, 0.66, -0.025], [0.08, 1.08, 0.08], '#9a7f64', 'wood', 'turned-leg')
+        for (const y of [0.13, 1.13]) place([0, y, -0.025], [0.07, 0.03, 0.07], '#a08350', 'brass', 'cylinder')
         const tilt = 0.34
         const tilted = (x, y, z, size, color, surface = 'wood', shape = 'box', roll = 0, properties = {}) => {
             place([x, 1.18 + y * Math.cos(tilt) - z * Math.sin(tilt), y * Math.sin(tilt) + z * Math.cos(tilt)], size, color, surface, shape, [tilt, 0, roll], properties)
@@ -353,9 +369,23 @@ export function museumReadingProps(layout) {
         [-0.12, 0.006, -0.395], [0.26, 0.006, -0.4], [0.41, 0.006, -0.285],
         [0.36, 0.035, -0.16], [0.29, 0.235, -0.042],
     ]
-    for (let index = 1; index < strapPath.length; index += 1) {
-        const a = strapPath[index - 1]
-        const b = strapPath[index]
+    // A centripetal-free Catmull-Rom through the authored points lays the
+    // leather in an easy curve rather than a polygon of straight runs.
+    const smooth = []
+    for (let span = 0; span < strapPath.length - 1; span += 1) {
+        const [p0, p1, p2, p3] = [strapPath[Math.max(0, span - 1)], strapPath[span], strapPath[span + 1], strapPath[Math.min(strapPath.length - 1, span + 2)]]
+        for (let step = 0; step < 4; step += 1) {
+            const t = step / 4
+            smooth.push(p1.map((_, axis) => 0.5 * ((2 * p1[axis]) + (-p0[axis] + p2[axis]) * t
+                + (2 * p0[axis] - 5 * p1[axis] + 4 * p2[axis] - p3[axis]) * t * t + (-p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis]) * t * t * t)))
+        }
+    }
+    smooth.push(strapPath.at(-1))
+    // Points on the desk stay on it (the curve may dip a hair below).
+    for (const point of smooth) point[1] = Math.max(0.006, point[1])
+    for (let index = 1; index < smooth.length; index += 1) {
+        const a = smooth[index - 1]
+        const b = smooth[index]
         const dx = b[0] - a[0]
         const dy = b[1] - a[1]
         const dz = b[2] - a[2]

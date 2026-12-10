@@ -651,8 +651,8 @@ export function walkTargets() {
         const [ox, , oz] = obstacle.position
         const [width, , depth] = obstacle.size
         const yaw = Number(obstacle.rotationY) || 0
-        // Inverse of intersectsObstacle's world-to-local rotation.
-        const world = (lx, lz) => [ox + lx * Math.cos(yaw) - lz * Math.sin(yaw), oz + lx * Math.sin(yaw) + lz * Math.cos(yaw)]
+        // Inverse of intersectsObstacle's world-to-local rotation (Three's rotation.y).
+        const world = (lx, lz) => [ox + lx * Math.cos(yaw) + lz * Math.sin(yaw), oz - lx * Math.sin(yaw) + lz * Math.cos(yaw)]
         const faces = [[1, 0, width / 2], [-1, 0, width / 2], [0, 1, depth / 2], [0, -1, depth / 2]]
         const open = faces.filter(([nx, nz, half]) => walkable(...world(nx * (half + 1.6), nz * (half + 1.6))))
         // Every face of the first two of each kind, then one approach each.

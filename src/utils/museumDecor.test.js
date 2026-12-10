@@ -63,8 +63,9 @@ describe('museum reading details', () => {
                 if (part.support.id === 'reception') receptionTriangles += triangles
                 return total + triangles
             }, 0)
-            // The banker's lamp added about 300 triangles to the reception set.
-            expect(receptionTriangles).toBeLessThan(3_000)
+            // The banker's lamp added about 300 triangles to the reception set,
+            // the camera strap's smooth curve about 250.
+            expect(receptionTriangles).toBeLessThan(3_300)
             const newTriangles = propTriangles - receptionTriangles + benchCount * 2
             expect(newTriangles).toBeLessThan(oldTrianglesPerBench * benchCount)
         }
@@ -74,7 +75,7 @@ describe('museum reading details', () => {
     it('keeps the camera strap grounded, connected and clear of the printed contact sheet', () => {
         const parts = museumReadingProps(layoutFor([6]))
         const strap = parts.filter(part => part.detail === 'camera-strap')
-        expect(strap).toHaveLength(7)
+        expect(strap).toHaveLength(28)
         const endpoints = strap.map(part => {
             const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(...part.rotation))
             return [-1, 1].map(direction => new THREE.Vector3(0, 0, direction * part.size[2] / 2).applyQuaternion(rotation).add(new THREE.Vector3(...part.position)))
@@ -83,7 +84,7 @@ describe('museum reading details', () => {
             expect(Math.min(...endpoints[index].flatMap(a => endpoints[index - 1].map(b => a.distanceTo(b))))).toBeLessThan(0.006)
         }
         const deskTop = strap[0].support.position[1]
-        expect(endpoints.flat().filter(point => point.y < deskTop + 0.012).length).toBeGreaterThanOrEqual(6)
+        expect(endpoints.flat().filter(point => point.y < deskTop + 0.012).length).toBeGreaterThanOrEqual(24)
         const lowStrapBounds = strap.map(part => {
             const geometry = createMuseumReadingPartGeometry(part)
             geometry.computeBoundingBox()
@@ -283,8 +284,9 @@ describe('distributed gallery displays', () => {
         expect(surfaces.size).toBe(3)
         // Each room's photography exhibits (vitrine, easel, field camera and
         // sometimes a sculpture) add about 2.5k triangles to the same batches;
-        // turned console legs and the cairn and bronze-knot works about 14k.
-        expect(triangles).toBeLessThan(75_000)
+        // turned console legs and the cairn and bronze-knot works about 14k;
+        // smooth-turned vases, rings and moulded plinth panels about 9k.
+        expect(triangles).toBeLessThan(86_000)
         const enormous = layoutFor([1000])
         expect(museumGalleryDisplays(enormous).filter(display => display.kind === 'reading-stand')).toHaveLength(4)
     })
