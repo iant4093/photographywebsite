@@ -12,7 +12,8 @@ import { playMuseumSound } from '../../museumSound'
 import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInProps'
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 import DriveInLife from './DriveInLife'
-import { BoothFittings, CampThings, SignFrame, SpeakerPosts, StandFittings, TicketBooth } from './DriveInSet'
+import { BoothFittings, CampThings, SignFrame, SpeakerPosts, StandFittings, StandInterior, TicketBooth } from './DriveInSet'
+import { standShell } from './DriveInInteriors'
 import { happeningCue, happeningStarted, useHappenings, useSeason } from './roomLife'
 import './roomSounds'
 
@@ -500,8 +501,14 @@ function getCarKit() {
         wheel: new THREE.TorusGeometry(0.17, 0.018, 6, 20),
         head: new THREE.SphereGeometry(0.115, 12, 10),
         shoulders: new THREE.CapsuleGeometry(0.15, 0.22, 4, 8).rotateZ(Math.PI / 2),
-        tire: new THREE.CylinderGeometry(0.38, 0.38, 0.26, 24).rotateZ(Math.PI / 2),
-        hub: new THREE.CylinderGeometry(0.2, 0.22, 0.29, 20).rotateZ(Math.PI / 2),
+        // A tyre with rounded shoulders, the painted steel rim, and a domed
+        // chrome hubcap with a ring pressed in it.
+        tire: new THREE.LatheGeometry([[0.2, -0.13], [0.33, -0.13], [0.365, -0.118], [0.382, -0.08], [0.385, 0], [0.382, 0.08], [0.365, 0.118], [0.33, 0.13], [0.2, 0.13]]
+            .map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateZ(Math.PI / 2),
+        hub: new THREE.CylinderGeometry(0.21, 0.21, 0.255, 20).rotateZ(Math.PI / 2),
+        hubcap: new THREE.LatheGeometry([[0.001, 0.062], [0.05, 0.059], [0.09, 0.049], [0.13, 0.034], [0.17, 0.02], [0.2, 0.012], [0.212, 0.0], [0.2, -0.012]]
+            .map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateZ(-Math.PI / 2),
+        capRing: new THREE.TorusGeometry(0.096, 0.007, 5, 28).rotateY(Math.PI / 2),
         whitewall: new THREE.TorusGeometry(0.29, 0.055, 8, 28).rotateY(Math.PI / 2),
         bumper: new THREE.CapsuleGeometry(0.085, 1.82, 4, 12).rotateZ(Math.PI / 2),
         overrider: new THREE.SphereGeometry(0.1, 12, 8),
@@ -520,6 +527,7 @@ function getCarKit() {
             envMap: env, envMapIntensity: 2.4, depthWrite: false }),
         chrome: new THREE.MeshStandardMaterial({ color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }),
         rubber: new THREE.MeshStandardMaterial({ color: '#121315', roughness: 0.85 }),
+        rim: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35, metalness: 0.3, envMap: env, envMapIntensity: 0.8 }),
         whitewallMaterial: new THREE.MeshStandardMaterial({ color: '#ece8df', roughness: 0.55 }),
         interior: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.006 }),
         shadow: new THREE.MeshStandardMaterial({ color: '#0c0b0b', roughness: 0.9 }),
@@ -566,9 +574,12 @@ function addCarParts(kit, add, car, index, random, { type = CAR_TYPES[index % CA
     // Wheels.
     for (const [x, z] of [[-0.86, 1.39], [0.86, 1.39], [-0.86, -1.41], [0.86, -1.41]]) {
         add('tire', kit.tire, kit.rubber, car, matrix([x, 0.38, z]))
-        add('hub', kit.hub, kit.chrome, car, matrix([x, 0.38, z]))
-        add('whitewall', kit.whitewall, kit.whitewallMaterial, car, matrix([x + Math.sign(x) * 0.135, 0.38, z]))
-        add('spinner', kit.spinner, kit.chrome, car, matrix([x + Math.sign(x) * 0.15, 0.38, z], [0, x < 0 ? Math.PI : 0, 0]))
+        const side = Math.sign(x)
+        add('hub', kit.hub, kit.rim, car, matrix([x, 0.38, z]), PAINTS[index % PAINTS.length][0])
+        add('whitewall', kit.whitewall, kit.whitewallMaterial, car, matrix([x + side * 0.135, 0.38, z]))
+        add('hubcap', kit.hubcap, kit.chrome, car, matrix([x + side * 0.128, 0.38, z], [0, side < 0 ? Math.PI : 0, 0], [1, 0.84, 0.84]))
+        add('cap-ring', kit.capRing, kit.chrome, car, matrix([x + side * 0.165, 0.38, z]))
+        add('spinner', kit.spinner, kit.chrome, car, matrix([x + side * 0.195, 0.38, z], [0, side < 0 ? Math.PI : 0, 0]))
     }
     // Chrome: bumpers with overriders, grille, lamp bezels, mirrors.
     for (const z of [-2.4, 2.38]) {
@@ -794,6 +805,9 @@ const POPCORN_SPOT = [0.42, 0.99, 2.45]
 const PROJECTOR = inFrame(BOOTH, [0, 2.6, -1.3])
 const SNACKS_SIGN = inFrame(STAND, [0, 4.4, 0.6])
 const MARQUEE_SIGN = [17.4, 7, -21.6]
+const STAND_WINDOWS = [-2, 0, 2]
+const SHELF = new THREE.BoxGeometry(1.7, 0.08, 0.32)
+const SHELF_MATERIAL = new THREE.MeshStandardMaterial({ color: '#d8d2c4', metalness: 0.5, roughness: 0.3 })
 
 function ProjectionBooth({ reelStart, scope, active }) {
     const stucco = useMemo(() => wallMaterial(), [])
@@ -896,36 +910,16 @@ function ConcessionStand({ scope, active }) {
         context.fillStyle = '#ffe1e8'
         context.fillText('Snacks', width / 2, height / 2)
     }), [])
-    const interior = useMemo(() => signTexture('drivein-counter', 256, 128, (context, width, height) => {
-        const gradient = context.createLinearGradient(0, 0, 0, height)
-        gradient.addColorStop(0, '#fff0cf')
-        gradient.addColorStop(1, '#e8a45c')
-        context.fillStyle = gradient
-        context.fillRect(0, 0, width, height)
-        // Shelves, a popcorn machine and a soda fountain behind the glass.
-        context.fillStyle = 'rgba(90,50,24,0.55)'
-        for (const y of [30, 62]) context.fillRect(0, y, width, 5)
-        context.fillStyle = 'rgba(200,40,40,0.8)'
-        context.fillRect(30, 70, 50, 58)
-        context.fillStyle = 'rgba(255,250,200,0.9)'
-        context.fillRect(36, 76, 38, 26)
-        context.fillStyle = 'rgba(60,70,80,0.75)'
-        context.fillRect(160, 80, 70, 48)
-        for (let index = 0; index < 9; index += 1) {
-            context.fillStyle = ['#d23a2f', '#2f7fd2', '#f2c94c'][index % 3]
-            context.fillRect(10 + index * 26, 12, 14, 18)
-        }
-    }), [])
-    return <group position={STAND.position} rotation={[0, STAND.rotationY, 0]}>
-        <mesh material={stucco} position={[0, 1.7, 0]}><boxGeometry args={[7, 3.4, 4.6]} /></mesh>
+    const shell = useMemo(() => standShell(STAND_WINDOWS), [])
+    useLayoutEffect(() => () => shell.dispose(), [shell])
+    return <group name="concession-stand" position={STAND.position} rotation={[0, STAND.rotationY, 0]}>
+        <mesh material={stucco} geometry={shell} />
+        <StandInterior windows={STAND_WINDOWS} />
         <mesh position={[0, 3.48, 0]}><boxGeometry args={[7.4, 0.16, 5]} /><meshStandardMaterial color="#2e6f73" roughness={0.5} metalness={0.2} /></mesh>
         <mesh position={[0, 3.32, 0]}><boxGeometry args={[7.2, 0.16, 4.8]} /><meshStandardMaterial map={checkerTexture()} roughness={0.6} /></mesh>
         <mesh position={[0, 0.15, 0]}><boxGeometry args={[7.1, 0.3, 4.7]} /><meshStandardMaterial color="#2e6f73" roughness={0.7} /></mesh>
-        {/* Serving windows, warm inside. */}
-        {[-2, 0, 2].map(x => <group key={x}>
-            <mesh position={[x, 1.55, 2.31]}><planeGeometry args={[1.5, 1.1]} /><meshBasicMaterial map={interior} toneMapped={false} /></mesh>
-            <mesh position={[x, 0.95, 2.45]}><boxGeometry args={[1.7, 0.08, 0.32]} /><meshStandardMaterial color="#d8d2c4" metalness={0.5} roughness={0.3} /></mesh>
-        </group>)}
+        {/* Serving windows, warm inside, each with its counter shelf. */}
+        <Instances geometry={SHELF} material={SHELF_MATERIAL} items={STAND_WINDOWS.map(x => ({ position: [x, 0.95, 2.45] }))} />
         <Glow position={[0, 1.6, 2.9]} color="#ffbf75" size={8} opacity={0.42} />
         {/* Striped awning. */}
         <mesh position={[0, 2.725, 2.85]} rotation={[-1.037, 0, 0]}><planeGeometry args={[7.2, 1.278]} />

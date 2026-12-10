@@ -253,3 +253,20 @@ export function plateGeometry(width, height, depth, radius = 0.04, bevel = 0.01)
         return geometry
     })
 }
+
+// A dish (satellite bowl, pan): a thin turned shell, concave side up, with a
+// rolled lip, solid from both sides. Radius, depth and wall thickness.
+export const dishGeometry = (radius, depth, thickness = 0.012, segments = 28) => cached(`dish:${radius}:${depth}:${thickness}:${segments}`, () => {
+    const profile = []
+    const steps = 8
+    for (let step = 0; step <= steps; step += 1) {
+        const r = Math.max(0.001, radius * step / steps)
+        profile.push(new THREE.Vector2(r, depth * (r / radius) ** 2))
+    }
+    profile.push(new THREE.Vector2(radius + thickness * 1.5, depth + thickness * 0.5), new THREE.Vector2(radius + thickness, depth + thickness * 2))
+    for (let step = steps; step >= 0; step -= 1) {
+        const r = Math.max(0.001, radius * step / steps)
+        profile.push(new THREE.Vector2(r, depth * (r / radius) ** 2 + thickness))
+    }
+    return new THREE.LatheGeometry(profile, segments)
+})

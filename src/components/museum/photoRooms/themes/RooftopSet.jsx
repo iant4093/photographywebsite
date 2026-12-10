@@ -5,7 +5,7 @@ import { glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle }
 import { Breaker, GlowPoints, PoweredGlow } from './RooftopProps'
 import { NEON, usePowered } from './RooftopPower'
 import { Merged, MergedInstances } from './DriveInRooftopMerged'
-import { bar, bladesGeometry, box, cylinder, lathe, metricBox, partsBuilder, plateGeometry, rod, roundedBox, shrubGeometry,
+import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metricBox, partsBuilder, plateGeometry, rod, roundedBox, shrubGeometry,
     sphere, torus, tube } from './DriveInRooftopParts'
 
 // The Neon Rooftop's built pieces, modelled part by part: the access hut,
@@ -280,13 +280,10 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
         add.add('steel', box(0.4, 0.02, 0.4), [0, 0.01, 0])
         add.add('steel', cylinder(0.05, 0.07, 0.7, 8), [0, 0.35, 0])
         // The bowl, concave side up, tilted toward the southern sky (+z).
-        const bowl = new THREE.SphereGeometry(0.6, 24, 8, 0, Math.PI * 2, 0, 0.75).rotateX(Math.PI).translate(0, 0.6, 0)
         const tilt = 0.9
         const normal = [0, Math.cos(tilt), Math.sin(tilt)]
-        add.add('bright', bowl, [0, 0.72, 0], [tilt, 0, 0])
-        bowl.dispose()
-        add.add('steel', torus(0.409, 0.014, 4, 28), [0, 0.72 + 0.16 * normal[1], 0.16 * normal[2]], [tilt - Math.PI / 2, 0, 0])
-        add.add('steel', rod([0, 0.7, 0], [0, 0.72 + 0.34 * normal[1], 0.34 * normal[2]], 0.012), [0, 0, 0])
+        add.add('bright', dishGeometry(0.41, 0.09), [0, 0.72, 0], [tilt, 0, 0])
+                add.add('steel', rod([0, 0.7, 0], [0, 0.72 + 0.34 * normal[1], 0.34 * normal[2]], 0.012), [0, 0, 0])
         add.add('dark', roundedBox(0.08, 0.08, 0.12, 0.015), [0, 0.72 + 0.37 * normal[1], 0.37 * normal[2]], [tilt, 0, 0])
         return add.build()
     }, [])
@@ -796,4 +793,51 @@ export function BillboardExtras({ legHeight, frameW, env }) {
         return add.build()
     }, [legHeight, frameW])
     return <Merged name="billboard-extras" parts={parts} materials={materials} />
+}
+
+// ------------------------------------------------------------------- dish
+
+// A big dish on a non-penetrating roof mount: a steel sled weighed down with
+// concrete blocks, a mast, the bowl on its yoke with an elevation strut, and
+// the feed arm holding the LNB at the focus; a cable runs off to the duct.
+export function SatelliteDish({ position, rotationY, env }) {
+    const materials = useMemo(() => ({
+        concrete: new THREE.MeshStandardMaterial({ color: '#7d7b77', roughness: 0.95, vertexColors: true }),
+        steel: metal('#5d636a', 0.4, 0.8, env),
+        bowl: metal('#c9ccd0', 0.42, 0.55, env),
+        dark: metal('#1b1c1f', 0.6, 0.3, env),
+    }), [env])
+    const parts = useMemo(() => {
+        const add = partsBuilder()
+        const random = seeded(41)
+        // The sled and its ballast.
+        for (const side of [-1, 1]) add.add('steel', box(1.2, 0.06, 0.08), [0, 0.03, side * 0.5])
+        for (const side of [-1, 1]) add.add('steel', box(0.08, 0.06, 1.08), [side * 0.56, 0.03, 0])
+        for (const [x, z] of [[-0.36, -0.5], [0, -0.5], [0.36, -0.5], [-0.36, 0.5], [0.36, 0.5]]) {
+            const tone = 0.85 + random() * 0.25
+            add.add('concrete', roundedBox(0.32, 0.14, 0.2, 0.015), [x + (random() - 0.5) * 0.03, 0.13, z], [0, (random() - 0.5) * 0.08, 0], 1, new THREE.Color(tone, tone, tone * 0.97))
+        }
+        // Mast with diagonal braces to the sled.
+        add.add('steel', cylinder(0.045, 0.05, 1.3, 12), [0, 0.71, 0])
+        add.add('steel', box(0.2, 0.02, 0.2), [0, 0.07, 0])
+        for (const [x, z] of [[0.52, 0], [-0.52, 0], [0, 0.46], [0, -0.46]]) add.add('steel', rod([x, 0.07, z], [0, 0.9, 0], 0.014, 6), [0, 0, 0])
+        // Yoke, bowl, rib and strut.
+        const tilt = 0.75
+        const centre = [0, 1.45, 0.05]
+        const up = [0, Math.cos(tilt), Math.sin(tilt)]
+        add.add('steel', roundedBox(0.16, 0.18, 0.16, 0.02), [0, 1.37, 0])
+        add.add('bowl', dishGeometry(0.62, 0.15, 0.014, 32), centre, [tilt, 0, 0])
+        add.add('steel', torus(0.1, 0.02, 6, 16), [centre[0], centre[1] - 0.02 * up[1], centre[2] - 0.02 * up[2]], [tilt - Math.PI / 2, 0, 0])
+        add.add('steel', rod([0, 1.05, 0.03], [0, centre[1] + 0.3 * Math.sin(tilt) - 0.03, centre[2] - 0.3 * Math.cos(tilt)], 0.016, 6), [0, 0, 0])
+        // Feed arm from the bowl's lower lip up to the LNB at the focus.
+        const focus = [centre[0] + up[0] * 0.66, centre[1] + up[1] * 0.66, centre[2] + up[2] * 0.66]
+        const lip = [0, centre[1] - 0.62 * Math.sin(tilt) + 0.15 * up[1], centre[2] + 0.62 * Math.cos(tilt) + 0.15 * up[2]]
+        add.add('steel', rod(lip, focus, 0.014, 6), [0, 0, 0])
+        add.add('dark', roundedBox(0.09, 0.09, 0.16, 0.02), focus, [tilt - Math.PI / 2, 0, 0])
+        add.add('dark', cylinder(0.035, 0.05, 0.07, 12), [focus[0] - up[0] * 0.1, focus[1] - up[1] * 0.1, focus[2] - up[2] * 0.1], [tilt, 0, 0])
+        // Coax down the arm and mast, off across the roof.
+        add.add('dark', tube([lip, [0, 1.15, 0.12], [0.05, 0.7, 0.07], [0.06, 0.06, 0.04], [-0.5, 0.015, -0.35], [-1.15, 0.015, -0.6]], 0.008, 32, 5), [0, 0, 0])
+        return add.build()
+    }, [])
+    return <Merged name="satellite-dish" parts={parts} materials={materials} position={position} rotation={[0, rotationY, 0]} />
 }

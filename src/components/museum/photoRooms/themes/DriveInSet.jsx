@@ -1,7 +1,8 @@
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { Glow, paintedTexture, seeded, signTexture } from '../kit'
 import { Merged, MergedInstances } from './DriveInRooftopMerged'
+import { bake, boothClutter, menuBoards, standKitchen } from './DriveInInteriors'
 import { bar, box, cylinder, lathe, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
 
 // The Starlight Drive-In's built pieces, modelled part by part: the speaker
@@ -109,6 +110,7 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
         glass: new THREE.MeshStandardMaterial({ color: '#cfe0ea', roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.16, envMap: env,
             envMapIntensity: 1.6, depthWrite: false, vertexColors: true }),
         checker: new THREE.MeshStandardMaterial({ map: checker(), roughness: 0.6 }),
+        clutter: new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ffe2bc' }),
     }), [stucco, env])
     const parts = useMemo(() => {
         const add = partsBuilder()
@@ -116,13 +118,8 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
         add.add('dark', box(1.76, 0.08, 1.76), [0, 0.04, 0])
         add.add('trim', box(1.76, 0.04, 1.76), [0, 1.11, 0])
         // The lit room: its inner walls, a counter, the register and a ticket roll.
-        add.add('inside', box(1.56, 0.96, 1.56), [0, 1.61, 0])
+        add.add('inside', new THREE.BoxGeometry(1.56, 0.96, 1.56, 4, 4, 4), [0, 1.61, 0])
         add.add('wood', box(1.5, 0.05, 0.42), [0, 1.42, 0.52])
-        add.add('dark', roundedBox(0.3, 0.14, 0.24, 0.02), [-0.3, 1.52, 0.5], [-0.25, 0, 0])
-        add.add('trim', roundedBox(0.26, 0.04, 0.08, 0.01), [-0.3, 1.6, 0.45], [-0.6, 0, 0])
-        add.add('red', cylinder(0.07, 0.07, 0.12, 16), [0.35, 1.51, 0.52], [0, 0, Math.PI / 2])
-        add.add('dark', cylinder(0.04, 0.04, 0.4, 8), [-0.2, 1.33, -0.25])
-        add.add('wood', cylinder(0.16, 0.16, 0.04, 16), [-0.2, 1.54, -0.25])
         // Corner posts, a rail at counter height and the transom over the glass.
         for (const [x, z] of [[-0.79, -0.79], [0.79, -0.79], [-0.79, 0.79], [0.79, 0.79]]) add.add('red', box(0.08, 1.0, 0.08), [x, 1.6, z])
         for (const side of [-1, 1]) {
@@ -147,7 +144,10 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
             add.add('dark', box(0.05, 0.1, 0.05), [x, 2.27, 0])
             add.add('dark', box(0.16, 0.012, 0.12), [x, 2.236, 0])
         }
-        return add.build()
+        const built = add.build()
+        built.inside = bake(built.inside, [[0, 1.95, 0, 0.35]], { ambient: 0.75, floor: 1.0 })
+        built.clutter = boothClutter()
+        return built
     }, [])
     const sign = useMemo(() => ticketSign(), [])
     return <group name="ticket-booth" position={position} rotation={[0, rotationY, 0]}>
@@ -332,6 +332,20 @@ export function BoothFittings({ env }) {
             add.add('trim', box(0.08, 0.86, 0.08), [side * 0.7, 2.6, -1.62])
         }
         add.add('trim', box(1.6, 0.05, 0.18), [0, 2.17, -1.66])
+        // The projectionist's look-out port beside it, a louvred vent, and
+        // an extinguisher on its bracket by the corner.
+        add.add('dark', box(0.42, 0.3, 0.02), [-1.35, 2.62, -1.605])
+        for (const side of [-1, 1]) {
+            add.add('trim', box(0.52, 0.05, 0.06), [-1.35, 2.62 + side * 0.175, -1.62])
+            add.add('trim', box(0.05, 0.4, 0.06), [-1.35 + side * 0.235, 2.62, -1.62])
+        }
+        add.add('steel', box(0.62, 0.42, 0.04), [1.35, 3.0, -1.615])
+        for (let slat = 0; slat < 5; slat += 1) add.add('dark', box(0.54, 0.05, 0.03), [1.35, 2.85 + slat * 0.075, -1.645], [0.6, 0, 0])
+        add.add('trim', cylinder(0.075, 0.075, 0.42, 14), [-1.75, 0.9, -1.7])
+        add.add('trim', sphere(0.075, 12, 6), [-1.75, 1.11, -1.7], [0, 0, 0], [1, 0.6, 1])
+        add.add('dark', box(0.04, 0.1, 0.03), [-1.75, 1.2, -1.69])
+        add.add('steel', box(0.2, 0.04, 0.1), [-1.75, 0.94, -1.65])
+        add.add('dark', tube([[-1.74, 1.18, -1.72], [-1.68, 1.1, -1.79], [-1.66, 0.9, -1.79], [-1.68, 0.78, -1.77]], 0.01, 10, 5), [0, 0, 0])
         // Meter and conduit on the -x end.
         add.add('dark', roundedBox(0.06, 0.4, 0.3, 0.02), [-2.23, 1.5, 0.6])
         add.add('steel', cylinder(0.08, 0.08, 0.05, 16), [-2.27, 1.55, 0.6], [0, 0, Math.PI / 2])
@@ -404,4 +418,18 @@ export function CampThings({ chairs, coolers, env }) {
         return add.build()
     }, [chairs, coolers])
     return <Merged name="camp-things" parts={parts} materials={materials} />
+}
+
+// ------------------------------------------------------------ snack bar kitchen
+
+export function StandInterior({ windows }) {
+    const lamps = useMemo(() => windows.map(x => [x, 2.5, 1.3, 0.75]), [windows])
+    const geometry = useMemo(() => bake(standKitchen(windows), lamps, { ambient: 0.3 }), [windows, lamps])
+    const material = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), [])
+    const wall = useMemo(() => new THREE.MeshBasicMaterial({ map: menuBoards(), color: '#a48b6e' }), [])
+    useLayoutEffect(() => () => { geometry.dispose(); material.dispose(); wall.dispose() }, [geometry, material, wall])
+    return <group name="stand-kitchen">
+        <mesh geometry={geometry} material={material} />
+        <mesh material={wall} position={[0, 1.65, 0.41]}><planeGeometry args={[6.7, 2.7]} /></mesh>
+    </group>
 }

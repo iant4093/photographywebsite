@@ -1,0 +1,249 @@
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { seeded, signTexture } from '../kit'
+import { box, cylinder, partsBuilder, roundedBox, sphere, torus } from './DriveInRooftopParts'
+
+// The rooms behind the Starlight's windows, seen from the lot: the snack
+// bar's kitchen (a back counter with the hot-dog roller, popcorn warmer and
+// soda fountain, shelves of candy, menu boards, pendant lamps) and the
+// ticket booth's clutter. No lights are added: each is lit by its lamps
+// baked into the vertex colours, so it draws in one or two calls.
+
+// Bakes lamp light into a merged part set's vertex colours: a warm fill,
+// each lamp's fall-off and facing, and a little darkening near the floor.
+export function bake(geometry, lamps, { ambient = 0.42, floor = 0.3, warm = [1, 0.86, 0.66] } = {}) {
+    const position = geometry.getAttribute('position')
+    const normal = geometry.getAttribute('normal')
+    const colour = geometry.getAttribute('color')
+    const p = new THREE.Vector3()
+    const n = new THREE.Vector3()
+    const l = new THREE.Vector3()
+    for (let index = 0; index < position.count; index += 1) {
+        p.fromBufferAttribute(position, index)
+        n.fromBufferAttribute(normal, index)
+        let light = ambient * (0.75 + 0.25 * Math.max(0, n.y)) * THREE.MathUtils.smoothstep(p.y, floor, floor + 1.1) * 0.6 + ambient * 0.4
+        for (const [x, y, z, power] of lamps) {
+            l.set(x - p.x, y - p.y, z - p.z)
+            const distance = l.length()
+            light += power * (0.3 + 0.7 * Math.max(0, n.dot(l.normalize()))) / (1 + distance * distance * 1.4)
+        }
+        for (let axis = 0; axis < 3; axis += 1) colour.setComponent(index, axis, colour.getComponent(index, axis) * Math.min(1.6, light * warm[axis]))
+    }
+    colour.needsUpdate = true
+    return geometry
+}
+
+// ------------------------------------------------------------ snack bar
+
+// The stand's stucco shell, open at the serving windows: its box without the
+// front face, and a front wall with the three openings cut through it.
+// In the stand's frame (7 by 3.4 by 4.6, the front at z 2.3).
+export function standShell(windows) {
+    const body = new THREE.BoxGeometry(7, 3.4, 4.6).translate(0, 1.7, 0)
+    const index = Array.from(body.index.array)
+    const front = body.groups[4]
+    index.splice(front.start, front.count)
+    body.setIndex(index)
+    body.clearGroups()
+    const shape = new THREE.Shape([[-3.5, 0], [3.5, 0], [3.5, 3.4], [-3.5, 3.4]].map(([x, y]) => new THREE.Vector2(x, y)))
+    for (const x of windows) shape.holes.push(new THREE.Path([[x - 0.75, 1.0], [x - 0.75, 2.1], [x + 0.75, 2.1], [x + 0.75, 1.0]].map(([px, py]) => new THREE.Vector2(px, py))))
+    const wall = new THREE.ExtrudeGeometry(shape, { depth: 0.15, bevelEnabled: false }).translate(0, 0, 2.15)
+    const uv = wall.getAttribute('uv')
+    const at = wall.getAttribute('position')
+    for (let vertex = 0; vertex < at.count; vertex += 1) uv.setXY(vertex, (at.getX(vertex) + 3.5) / 7 + (2.3 - at.getZ(vertex)) * 0.2, at.getY(vertex) / 3.4)
+    const merged = mergeGeometries([body.toNonIndexed(), wall])
+    body.dispose()
+    wall.dispose()
+    return merged
+}
+
+export const menuBoards = () => signTexture('drivein-kitchen-wall', 1024, 512, (context, width, height) => {
+    // Cream wall above, a band of red and cream tiles below.
+    context.fillStyle = '#efe3c8'
+    context.fillRect(0, 0, width, height)
+    const tile = 18
+    for (let y = height * 0.52; y < height; y += tile) for (let x = 0; x < width; x += tile) {
+        context.fillStyle = (Math.floor(x / tile) + Math.floor(y / tile)) % 2 ? '#f3ead6' : '#b8322c'
+        context.fillRect(x + 1, y + 1, tile - 2, tile - 2)
+    }
+    context.fillStyle = '#2e6f73'
+    context.fillRect(0, height * 0.5, width, 10)
+    // A menu board over each window: dark boards, bright lettering.
+    const menus = [
+        ['HOT DOGS', [['FRANK', '35¢'], ['CHILI DOG', '45¢'], ['KRAUT', '5¢']]],
+        ['POPCORN', [['SMALL', '15¢'], ['LARGE', '25¢'], ['BUTTER', '5¢']]],
+        ['DRINKS', [['SODA', '10¢'], ['ROOT BEER', '10¢'], ['MALT', '30¢']]],
+    ]
+    menus.forEach(([title, items], index) => {
+        const cx = width * (0.5 + (index - 1) * 2 / 6.7)
+        const w = 200
+        context.fillStyle = '#5a3a24'
+        context.fillRect(cx - w / 2 - 8, 26, w + 16, 196)
+        context.fillStyle = '#1d1c1a'
+        context.fillRect(cx - w / 2, 34, w, 180)
+        context.fillStyle = '#ffb35c'
+        context.font = 'bold 30px "Trebuchet MS", sans-serif'
+        context.textAlign = 'center'
+        context.fillText(title, cx, 70)
+        context.fillRect(cx - w / 2 + 16, 80, w - 32, 2)
+        context.font = 'bold 21px "Trebuchet MS", sans-serif'
+        items.forEach(([item, price], row) => {
+            context.textAlign = 'left'
+            context.fillStyle = '#f6ead0'
+            context.fillText(item, cx - w / 2 + 16, 116 + row * 34)
+            context.textAlign = 'right'
+            context.fillStyle = '#ffb35c'
+            context.fillText(price, cx + w / 2 - 16, 116 + row * 34)
+        })
+    })
+    // A wall clock between the boards, and a calendar.
+    for (const cx of [width * 0.355, width * 0.645]) {
+        context.fillStyle = '#2a2a2a'
+        context.beginPath(); context.arc(cx, 110, 34, 0, Math.PI * 2); context.fill()
+        context.fillStyle = '#fbf6ea'
+        context.beginPath(); context.arc(cx, 110, 29, 0, Math.PI * 2); context.fill()
+        context.strokeStyle = '#222'
+        context.lineWidth = 3
+        context.beginPath(); context.moveTo(cx, 110); context.lineTo(cx + 10, 96); context.moveTo(cx, 110); context.lineTo(cx - 3, 132); context.stroke()
+    }
+    // Grease and age.
+    const random = seeded(8)
+    for (let index = 0; index < 60; index += 1) {
+        context.fillStyle = `rgba(90,60,30,${0.02 + random() * 0.05})`
+        context.beginPath(); context.arc(random() * width, random() * height, 10 + random() * 40, 0, Math.PI * 2); context.fill()
+    }
+})
+
+export function standKitchen(windows) {
+    const add = partsBuilder()
+    const random = seeded(31)
+    const [left, right, back, front, floor, ceiling] = [-3.35, 3.35, 0.4, 2.15, 0.3, 3.1]
+    // The room's shell, facing in: floor in red and cream, walls, ceiling.
+    add.add('room', box(right - left, 0.02, front - back), [0, floor, (back + front) / 2], [0, 0, 0], 1, '#7a3a2c')
+    add.add('room', box(right - left, 0.02, front - back), [0, ceiling, (back + front) / 2], [0, 0, 0], 1, '#e8dcc2')
+    for (const x of [left, right]) add.add('room', box(0.02, ceiling - floor, front - back), [x, (floor + ceiling) / 2, (back + front) / 2], [0, 0, 0], 1, '#e6d6b4')
+    // Back counter with its cupboard doors and a steel top, up to the cooler.
+    const end = right - 0.66
+    add.add('room', box(end - left, 0.92, 0.55), [(left + end) / 2, floor + 0.46, back + 0.275], [0, 0, 0], 1, '#2e6f73')
+    for (let x = left + 0.45; x < end; x += 0.9) add.add('room', box(0.8, 0.7, 0.02), [x, floor + 0.42, back + 0.56], [0, 0, 0], 1, '#3a8085')
+    add.add('room', box(end - left, 0.04, 0.6), [(left + end) / 2, floor + 0.94, back + 0.3], [0, 0, 0], 1, '#c9ccce')
+    const top = floor + 0.96
+    // The front counter inside each window, at the sill.
+    for (const x of windows) {
+        add.add('room', box(1.6, 0.68, 0.5), [x, floor + 0.34, front - 0.25], [0, 0, 0], 1, '#d9cfb8')
+        add.add('room', box(1.6, 0.04, 0.52), [x, floor + 0.7, front - 0.26], [0, 0, 0], 1, '#c9ccce')
+    }
+    // A two-tier candy rack on the back counter, its boxes in every colour.
+    const rack = windows[1] + 0.8
+    for (const [y, z] of [[top + 0.02, back + 0.3], [top + 0.24, back + 0.16]]) {
+        add.add('room', box(0.46, 0.02, 0.2), [rack, y, z], [0, 0, 0], 1, '#c9ccce')
+        for (let x = rack - 0.18; x <= rack + 0.19; x += 0.09) {
+            const h = 0.08 + random() * 0.08
+            add.add('room', box(0.07, h, 0.12), [x, y + 0.01 + h / 2, z], [0, (random() - 0.5) * 0.3, 0], 1,
+                ['#d23a2f', '#f2c94c', '#2f7fd2', '#f4efe2', '#3aa05a', '#8a3a9a'][Math.floor(random() * 6)])
+        }
+    }
+    add.add('room', box(0.02, 0.24, 0.02), [rack - 0.22, top + 0.13, back + 0.08], [0, 0, 0], 1, '#c9ccce')
+    add.add('room', box(0.02, 0.24, 0.02), [rack + 0.22, top + 0.13, back + 0.08], [0, 0, 0], 1, '#c9ccce')
+    const [hot, corn, drink] = windows
+    // Hot dogs: a roller grill with its franks, a bun warmer, condiments.
+    add.add('room', roundedBox(0.7, 0.1, 0.42, 0.02), [hot - 0.2, top + 0.05, back + 0.3], [0, 0, 0], 1, '#b8bcc0')
+    for (let row = 0; row < 7; row += 1) {
+        add.add('room', cylinder(0.018, 0.018, 0.62, 8), [hot - 0.2, top + 0.12, back + 0.14 + row * 0.052], [0, 0, Math.PI / 2], 1, '#9a9ea2')
+        if (row % 2 === 0) add.add('room', cylinder(0.022, 0.022, 0.2, 8), [hot - 0.2 + (random() - 0.5) * 0.3, top + 0.15, back + 0.14 + row * 0.052], [0, 0, Math.PI / 2], 1, '#a8442e')
+    }
+    add.add('room', roundedBox(0.5, 0.38, 0.4, 0.02), [hot + 0.45, top + 0.19, back + 0.28], [0, 0, 0], 1, '#c9ccce')
+    add.add('room', box(0.44, 0.26, 0.01), [hot + 0.45, top + 0.2, back + 0.485], [0, 0, 0], 1, '#f2d7a2')
+    for (const [dx, tint] of [[-0.55, '#e3b81e'], [-0.47, '#c4261e'], [-0.39, '#e3b81e']]) {
+        add.add('room', cylinder(0.03, 0.032, 0.18, 10), [hot + dx, floor + 0.81, front - 0.2], [0, 0, 0], 1, tint)
+        add.add('room', cylinder(0.006, 0.02, 0.05, 6), [hot + dx, floor + 0.925, front - 0.2], [0, 0, 0], 1, tint)
+    }
+    // Popcorn: a lit warmer bin full of corn, striped boxes stacked by it.
+    add.add('room', box(0.6, 0.5, 0.42), [corn - 0.35, top + 0.25, back + 0.28], [0, 0, 0], 1, '#b8261f')
+    add.add('room', box(0.54, 0.28, 0.01), [corn - 0.35, top + 0.3, back + 0.495], [0, 0, 0], 1, '#ffe4a2')
+    for (let index = 0; index < 18; index += 1) {
+        add.add('room', sphere(0.035, 6, 5), [corn - 0.35 + (random() - 0.5) * 0.45, top + 0.18 + random() * 0.06, back + 0.42], [0, 0, 0], 1, '#fff1c4')
+    }
+    for (let stack = 0; stack < 3; stack += 1) for (let layer = 0; layer < 3 - (stack % 2); layer += 1) {
+        add.add('room', box(0.14, 0.2, 0.1), [corn + 0.12 + stack * 0.17, top + 0.1 + layer * 0.2, back + 0.25], [0, (random() - 0.5) * 0.2, 0], 1, layer % 2 ? '#f4efe2' : '#d23a2f')
+    }
+    add.add('room', box(0.24, 0.3, 0.2), [corn + 0.4, floor + 0.87, front - 0.3], [0, 0.1, 0], 1, '#e8e4dc')
+    // Drinks: a soda fountain with its taps and lit labels, cup stacks, a cooler.
+    add.add('room', roundedBox(0.7, 0.55, 0.36, 0.03), [drink - 0.25, top + 0.275, back + 0.22], [0, 0, 0], 1, '#c9ccce')
+    for (let tap = 0; tap < 4; tap += 1) {
+        const x = drink - 0.5 + tap * 0.165
+        add.add('room', box(0.12, 0.09, 0.01), [x, top + 0.45, back + 0.405], [0, 0, 0], 1, ['#d23a2f', '#4a2a1a', '#f2c94c', '#3aa05a'][tap])
+        add.add('room', cylinder(0.012, 0.016, 0.08, 6), [x, top + 0.28, back + 0.43], [0, 0, 0], 1, '#6a6e72')
+    }
+    add.add('room', box(0.7, 0.03, 0.18), [drink - 0.25, top + 0.04, back + 0.45], [0, 0, 0], 1, '#8a8e92')
+    for (let stack = 0; stack < 3; stack += 1) add.add('room', cylinder(0.045, 0.034, 0.3 + stack * 0.05, 10), [drink + 0.28 + stack * 0.11, top + 0.15 + stack * 0.025, back + 0.3], [0, 0, 0], 1, '#f6f1e6')
+    // The bottle cooler in the corner, its glass door lit, bottles on its shelves.
+    const cooler = right - 0.33
+    add.add('room', box(0.62, 1.7, 0.34), [cooler, floor + 0.85, back + 0.18], [0, 0, 0], 1, '#c42a2a')
+    for (const side of [-1, 1]) add.add('room', box(0.06, 1.7, 0.18), [cooler + side * 0.28, floor + 0.85, back + 0.42], [0, 0, 0], 1, '#c42a2a')
+    for (const y of [floor + 0.15, floor + 1.62]) add.add('room', box(0.62, y > 1 ? 0.16 : 0.3, 0.18), [cooler, y, back + 0.42], [0, 0, 0], 1, '#b0262a')
+    for (let shelf = 0; shelf < 4; shelf += 1) {
+        add.add('room', box(0.5, 0.015, 0.16), [cooler, floor + 0.33 + shelf * 0.3, back + 0.42], [0, 0, 0], 1, '#e8eef0')
+        for (let bottle = 0; bottle < 5; bottle += 1) {
+            add.add('room', cylinder(0.022, 0.026, 0.2, 6), [cooler - 0.18 + bottle * 0.09, floor + 0.44 + shelf * 0.3, back + 0.42], [0, 0, 0], 1, ['#3a1a10', '#2f7f3a', '#c4261e', '#e8a020'][(shelf + bottle) % 4])
+        }
+    }
+    add.add('room', box(0.04, 1.3, 0.03), [cooler + 0.22, floor + 0.95, back + 0.53], [0, 0, 0], 1, '#c9ccce')
+    // The register on the drinks counter, a napkin box and a straw jar on each sill.
+    add.add('room', roundedBox(0.34, 0.2, 0.3, 0.03), [drink + 0.35, floor + 0.82, front - 0.3], [0, -0.2, 0], 1, '#3a3d40')
+    add.add('room', roundedBox(0.3, 0.12, 0.12, 0.02), [drink + 0.35, floor + 0.96, front - 0.38], [0.5, -0.2, 0], 1, '#c9ccce')
+    for (const x of windows) {
+        add.add('room', box(0.12, 0.12, 0.08), [x - 0.55, floor + 0.78, front - 0.12], [0, 0.2, 0], 1, '#c9ccce')
+        add.add('room', cylinder(0.04, 0.035, 0.14, 10), [x + 0.62, floor + 0.79, front - 0.12], [0, 0, 0], 1, '#dfe8ec')
+        for (let straw = 0; straw < 5; straw += 1) add.add('room', cylinder(0.004, 0.004, 0.22, 4), [x + 0.62 + (random() - 0.5) * 0.04, floor + 0.88, front - 0.12 + (random() - 0.5) * 0.04], [(random() - 0.5) * 0.3, 0, (random() - 0.5) * 0.3], 1, random() < 0.5 ? '#d23a2f' : '#f4efe2')
+    }
+    // Pendant lamps over the counters: cord, enamel shade, glowing bulb.
+    for (const x of windows) {
+        add.add('room', cylinder(0.006, 0.006, 0.45, 4), [x, ceiling - 0.225, 1.3], [0, 0, 0], 1, '#222222')
+        add.add('room', cylinder(0.05, 0.2, 0.16, 16, true), [x, ceiling - 0.52, 1.3], [0, 0, 0], 1, '#2e6f73')
+        add.add('room', sphere(0.06, 10, 8), [x, ceiling - 0.6, 1.3], [0, 0, 0], 1, '#ffffff')
+    }
+    return add.build().room
+}
+
+// ---------------------------------------------------------- ticket booth
+
+// Inside the ticket booth (its frame: the glazed room from y 1.13 to 2.09,
+// the pay gap facing +z): a ticket machine and cash box on the counter, a
+// desk fan, a radio and a mug on a shelf, a clipboard and a calendar, a
+// stool, and the bulb in its shade.
+export function boothClutter() {
+    const add = partsBuilder()
+    const top = 1.445
+    // Ticket issuer: a squat machine with three rolls, tickets curling out.
+    add.add('in', roundedBox(0.3, 0.12, 0.22, 0.02), [0.32, top + 0.06, 0.48], [0, -0.3, 0], 1, '#7a2a24')
+    for (const dx of [-0.08, 0, 0.08]) add.add('in', cylinder(0.04, 0.04, 0.05, 12), [0.32 + dx, top + 0.15, 0.46], [Math.PI / 2, 0, 0], 1, ['#e34b3a', '#e8c23a', '#4a8ad8'][Math.round(dx / 0.08) + 1])
+    add.add('in', box(0.05, 0.004, 0.12), [0.25, top + 0.08, 0.6], [-0.3, -0.3, 0], 1, '#e34b3a')
+    // Cash box and a stack of bills, a coin changer on its belt hook.
+    add.add('in', roundedBox(0.26, 0.08, 0.18, 0.01), [-0.12, top + 0.04, 0.5], [0, 0.15, 0], 1, '#3e5a46')
+    add.add('in', box(0.14, 0.012, 0.07), [-0.12, top + 0.087, 0.5], [0, 0.4, 0], 1, '#a8c49a')
+    add.add('in', roundedBox(0.14, 0.12, 0.06, 0.015), [-0.45, top + 0.06, 0.5], [0, 0.3, 0], 1, '#b8bcc0')
+    for (const dx of [-0.04, 0, 0.04]) add.add('in', cylinder(0.014, 0.014, 0.1, 8), [-0.45 + dx, top + 0.14, 0.5], [0, 0, 0], 1, '#d9b548')
+    // A back shelf: radio, mug, a stack of ticket rolls.
+    add.add('in', box(1.3, 0.03, 0.2), [0, 1.78, -0.67], [0, 0, 0], 1, '#6a4a30')
+    add.add('in', roundedBox(0.28, 0.16, 0.12, 0.03), [-0.3, 1.875, -0.62], [0, 0.2, 0], 1, '#b0402c')
+    add.add('in', box(0.12, 0.08, 0.01), [-0.29, 1.88, -0.556], [0, 0.2, 0], 1, '#e8dcb0')
+    add.add('in', cylinder(0.035, 0.032, 0.09, 10), [0.05, 1.84, -0.6], [0, 0, 0], 1, '#f4efe2')
+    add.add('in', torus(0.025, 0.007, 4, 10), [0.09, 1.845, -0.6], [0, 0, 0], 1, '#f4efe2')
+    for (let roll = 0; roll < 3; roll += 1) add.add('in', cylinder(0.05, 0.05, 0.05, 12), [0.35, 1.82 + roll * 0.052, -0.62], [0, 0, 0], 1, ['#e34b3a', '#e8c23a', '#4a8ad8'][roll])
+    // A desk fan on the counter's corner.
+    add.add('in', cylinder(0.06, 0.07, 0.02, 12), [0.6, top + 0.01, 0.44], [0, 0, 0], 1, '#2e6f73')
+    add.add('in', cylinder(0.01, 0.01, 0.14, 6), [0.6, top + 0.08, 0.44], [0, 0, 0], 1, '#2e6f73')
+    add.add('in', torus(0.09, 0.008, 4, 16), [0.6, top + 0.2, 0.44], [0, -0.6, 0], 1, '#2e6f73')
+    add.add('in', cylinder(0.03, 0.03, 0.05, 8), [0.6, top + 0.2, 0.44], [Math.PI / 2, -0.6, 0, 'YXZ'], 1, '#2e6f73')
+    // Clipboard and a calendar on the walls, a stool and a bulb in its shade.
+    add.add('in', box(0.2, 0.28, 0.015), [0.765, 1.75, -0.3], [0, -Math.PI / 2, 0], 1, '#8a6a44')
+    add.add('in', box(0.17, 0.22, 0.004), [0.755, 1.73, -0.3], [0, -Math.PI / 2, 0], 1, '#f4f0e6')
+    add.add('in', box(0.26, 0.34, 0.005), [-0.765, 1.72, -0.2], [0, Math.PI / 2, 0], 1, '#f4efe2')
+    add.add('in', box(0.26, 0.12, 0.006), [-0.763, 1.83, -0.2], [0, Math.PI / 2, 0], 1, '#c4252e')
+    add.add('in', cylinder(0.16, 0.16, 0.04, 14), [0.05, 1.47, -0.3], [0, 0, 0], 1, '#a8302f')
+    add.add('in', cylinder(0.02, 0.02, 0.3, 6), [0.05, 1.3, -0.3], [0, 0, 0], 1, '#8a8e92')
+    add.add('in', cylinder(0.05, 0.13, 0.1, 14, true), [0, 1.99, 0], [0, 0, 0], 1, '#2e6f73')
+    add.add('in', sphere(0.04, 8, 6), [0, 1.93, 0], [0, 0, 0], 1, '#ffffff')
+    return bake(add.build().in, [[0, 1.9, 0, 0.5]], { ambient: 0.6, floor: 1.1 })
+}

@@ -6,6 +6,7 @@ import { glowTexture } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useHappenings, useRoomLights } from './roomLife'
 import { DriftField, HappeningLoop, SkyFlyer } from './SkyLife'
+import { box, cylinder, lathe, partsBuilder, sphere } from './DriveInRooftopParts'
 import './roomSounds'
 
 // The Neon Rooftop comes alive: the sky follows the visitor's clock (morning
@@ -128,14 +129,41 @@ function Downpour({ state, life, quality, winter, visible }) {
 // Where they settle along the right parapet's cap, and where they come from.
 const PERCHES = [[13.62, 1.225, -4.3], [13.6, 1.225, -5.05], [13.64, 1.225, -6.2]]
 
+// A rock dove, modelled in four pieces (body with neck, tail and legs; the
+// head; each wing), coloured per vertex: blue-grey back, the green-violet
+// sheen of the neck, two black wing bars and a dark tail band.
 function pigeonParts() {
-    const body = new THREE.SphereGeometry(1, 12, 9).scale(0.1, 0.095, 0.17)
-    const head = new THREE.SphereGeometry(0.052, 10, 8)
-    const beak = new THREE.ConeGeometry(0.012, 0.04, 5).rotateX(-Math.PI / 2)
-    const tail = new THREE.BoxGeometry(0.08, 0.014, 0.13)
-    const wing = new THREE.BoxGeometry(0.2, 0.01, 0.11).translate(0.1, 0, 0)
-    const leg = new THREE.CylinderGeometry(0.006, 0.006, 0.07, 4)
-    return { body, head, beak, tail, wing, leg }
+    const body = partsBuilder()
+    const torso = lathe('pigeon-torso', [[0, -0.2], [0.03, -0.17], [0.065, -0.11], [0.092, -0.03], [0.1, 0.04], [0.092, 0.1], [0.065, 0.14], [0.03, 0.165], [0, 0.17]], 14)
+    body.add('bird', torso, [0, 0, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.92], '#8f97a4')
+    body.add('bird', sphere(0.07, 10, 8), [0, -0.025, -0.07], [0, 0, 0], [1, 0.8, 1.1], '#a2a8b3')
+    body.add('bird', cylinder(0.034, 0.052, 0.1, 10), [0, 0.07, -0.125], [-0.5, 0, 0], 1, '#58706a')
+    body.add('bird', cylinder(0.05, 0.054, 0.025, 10), [0, 0.035, -0.105], [-0.5, 0, 0], 1, '#6a5a7e')
+    body.add('bird', box(0.085, 0.014, 0.12), [0, 0.02, 0.2], [0.15, 0, 0], 1, '#7d8591')
+    body.add('bird', box(0.088, 0.016, 0.035), [0, 0.011, 0.265], [0.15, 0, 0], 1, '#2a2d33')
+    for (const x of [-0.03, 0.03]) {
+        body.add('bird', cylinder(0.006, 0.006, 0.07, 5), [x, -0.1, 0.01], [0, 0, 0], 1, '#c26c64')
+        for (const turn of [-0.5, 0, 0.5]) body.add('bird', box(0.007, 0.006, 0.035), [x + Math.sin(turn) * 0.014, -0.133, 0.01 - Math.cos(turn) * 0.014], [0, turn, 0], 1, '#b4605a')
+    }
+    const head = partsBuilder()
+    head.add('bird', sphere(0.046, 12, 10), [0, 0, 0], [0, 0, 0], [0.95, 1, 1.08], '#626c7b')
+    head.add('bird', cylinder(0.002, 0.012, 0.04, 6), [0, -0.008, -0.062], [-Math.PI / 2, 0, 0], 1, '#2c2a2a')
+    head.add('bird', sphere(0.011, 6, 5), [0, 0.001, -0.042], [0, 0, 0], [1.1, 0.7, 1], '#d6d2c8')
+    for (const x of [-0.03, 0.03]) head.add('bird', sphere(0.009, 6, 5), [x, 0.012, -0.022], [0, 0, 0], 1, '#e07a28')
+    // A wing from its root (x = 0) to the tip, feathers tapering, two bars.
+    const outline = new THREE.Shape()
+    outline.moveTo(0, -0.06)
+    outline.quadraticCurveTo(0.1, -0.07, 0.24, 0.0)
+    outline.lineTo(0.2, 0.03)
+    outline.quadraticCurveTo(0.1, 0.06, 0, 0.05)
+    outline.lineTo(0, -0.06)
+    const blade = new THREE.ExtrudeGeometry(outline, { depth: 0.01, bevelEnabled: false, curveSegments: 6 }).rotateX(Math.PI / 2).translate(0, 0.005, 0)
+    const wing = partsBuilder()
+    wing.add('bird', blade, [0, 0, 0], [0, 0, 0], 1, '#959dab')
+    for (const z of [0.012, 0.034]) wing.add('bird', box(0.1, 0.013, 0.012), [0.06, 0, z], [0, 0, 0], 1, '#23262c')
+    wing.add('bird', box(0.07, 0.013, 0.06), [0.19, 0, 0.0], [0, -0.3, 0], 1, '#4a4f58')
+    blade.dispose()
+    return { body: body.build().bird, head: head.build().bird, wing: wing.build().bird }
 }
 
 // A repeatable coin toss for slot `at` of a perched bird's fidgeting.
@@ -196,10 +224,11 @@ function Pigeon({ index, state, parts, materials }) {
         const flap = Math.sin(clock.elapsedTime * 28 + index) * 0.9 * flying
         for (const [side, wing] of wings.current.entries()) {
             if (!wing) continue
-            const lift = 0.15 + flap - (1 - flying) * 0.1
+            const lift = 0.15 + flap - (1 - flying) * 0.25
             wing.rotation.z = side ? Math.PI - lift : lift
-            // Folded along the body when perched.
-            wing.scale.x = 0.45 + 0.55 * flying
+            // Folded back along the body when perched.
+            wing.rotation.y = (side ? 1 : -1) * (Math.PI / 2 - 0.12) * (1 - flying)
+            wing.scale.x = 0.8 + 0.2 * flying
         }
         if (head.current) {
             const peck = flying ? 0 : Math.max(0, Math.sin((t - arrive) * 2.6 + index * 2)) ** 8 * (coin(index + 3, (t - arrive) / 2.4, state.start) > 0.5 ? 1 : 0)
@@ -209,27 +238,19 @@ function Pigeon({ index, state, parts, materials }) {
     })
     return <group ref={root} visible={false}>
         <group position={[0, 0.07, 0]}>
-            <mesh geometry={parts.body} material={materials.body} />
+            <mesh geometry={parts.body} material={materials.bird} />
             <group ref={head} position={[0, 0.1, -0.15]}>
-                <mesh geometry={parts.head} material={materials.neck} />
-                <mesh geometry={parts.beak} material={materials.beak} position={[0, -0.005, -0.06]} />
+                <mesh geometry={parts.head} material={materials.bird} />
             </group>
-            <mesh geometry={parts.tail} material={materials.wing} position={[0, 0.02, 0.2]} rotation={[0.15, 0, 0]} />
-            {[0, 1].map(side => <mesh key={side} ref={element => { wings.current[side] = element }} geometry={parts.wing} material={materials.wing}
-                position={[side ? -0.05 : 0.05, 0.05, 0]} />)}
-            {[-0.03, 0.03].map(x => <mesh key={x} geometry={parts.leg} material={materials.beak} position={[x, -0.1, 0.01]} />)}
+            {[0, 1].map(side => <mesh key={side} ref={element => { wings.current[side] = element }} geometry={parts.wing} material={materials.bird}
+                position={[side ? -0.06 : 0.06, 0.05, 0.02]} />)}
         </group>
     </group>
 }
 
 function Pigeons({ state }) {
     const parts = useMemo(() => pigeonParts(), [])
-    const materials = useMemo(() => ({
-        body: new THREE.MeshStandardMaterial({ color: '#8a919e', roughness: 0.85 }),
-        neck: new THREE.MeshStandardMaterial({ color: '#5f6b7c', roughness: 0.5, metalness: 0.2, emissive: '#1a3a30', emissiveIntensity: 0.2 }),
-        wing: new THREE.MeshStandardMaterial({ color: '#9aa1ae', roughness: 0.85 }),
-        beak: new THREE.MeshStandardMaterial({ color: '#c9806e', roughness: 0.7 }),
-    }), [])
+    const materials = useMemo(() => ({ bird: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05 }) }), [])
     useEffect(() => () => {
         Object.values(parts).forEach(geometry => geometry.dispose())
         Object.values(materials).forEach(material => material.dispose())

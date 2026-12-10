@@ -9,7 +9,7 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { Breaker, GlowPoints, PoweredGlow, PuddleSplash, Spray } from './RooftopProps'
 import { NEON, createPowerGrid, seconds, usePowered } from './RooftopPower'
-import { AccessHut, BillboardExtras, Crates, GardenCorner, HvacDetails, LiveSign, LoungeFurniture, LoungePoles, Parapets, WaterTower } from './RooftopSet'
+import { AccessHut, BillboardExtras, Crates, GardenCorner, HvacDetails, LiveSign, LoungeFurniture, LoungePoles, Parapets, SatelliteDish, WaterTower } from './RooftopSet'
 import RooftopLife from './RooftopLife'
 import { useRoomLights, useSeason } from './roomLife'
 
@@ -171,6 +171,24 @@ const louvreTexture = () => paintedTexture('roof-louvre', 256, (context, size, r
     for (let index = 0; index < 12; index += 1) context.fillRect(random() * size, random() * size, 2 + random() * 4, 20 + random() * 60)
 }, { repeat: [2, 1] })
 
+// Galvanised sheet weathered on the units' lids: dull spangle, rust round
+// the screws and seams, grime pooled toward the edges, a few droppings.
+const lidTexture = () => paintedTexture('roof-hvac-lid', 256, (context, size, random) => {
+    speckle(context, size, random, { base: '#6f7479', flecks: ['#7b8086', '#62676c', '#858a90', '#5a5f64'], count: 9000, flecksSize: [1, 3] })
+    const gradient = context.createRadialGradient(size / 2, size / 2, size * 0.25, size / 2, size / 2, size * 0.72)
+    gradient.addColorStop(0, 'rgba(0,0,0,0)'); gradient.addColorStop(1, 'rgba(28,24,20,0.55)')
+    context.fillStyle = gradient; context.fillRect(0, 0, size, size)
+    for (let index = 0; index < 30; index += 1) {
+        const x = random() * size; const y = random() * size
+        context.fillStyle = `rgba(${120 + random() * 40},${60 + random() * 20},30,${0.15 + random() * 0.25})`
+        context.beginPath(); context.ellipse(x, y, 2 + random() * 6, 2 + random() * 14, random() * 3, 0, Math.PI * 2); context.fill()
+    }
+    for (let index = 0; index < 14; index += 1) {
+        context.fillStyle = 'rgba(225,222,210,0.55)'
+        context.beginPath(); context.arc(random() * size, random() * size, 1 + random() * 2.5, 0, Math.PI * 2); context.fill()
+    }
+}, { repeat: [1, 1] })
+
 const stavesTexture = () => paintedTexture('roof-staves-relief', 512, (context, size, random) => {
     for (let index = 0; index < 32; index += 1) {
         context.fillStyle = ['#5a3d29', '#4b3222', '#664631'][Math.floor(random() * 3)]
@@ -194,47 +212,178 @@ const puddleAlpha = () => paintedTexture('roof-puddle-alpha-soft', 128, (context
     context.fillRect(0, 0, size, size)
 }, { color: false })
 
+// One unrepeated layer over the whole roof: grime banked against the
+// parapets, tar-sealed joints and patches, rust weeping from the pipe
+// stands, scuffed paths from the hut's door, and stains round the puddles.
+const ROOF = { width: 26.6, length: 30.8, z: -15 }
+const roofDetailTexture = puddles => paintedTexture('roof-detail', 1024, (context, size, random) => {
+    context.clearRect(0, 0, size, size)
+    const k = [size / ROOF.width, size / ROOF.length]
+    const at = (x, z) => [(x + ROOF.width / 2) * k[0], (z - (ROOF.z - ROOF.length / 2)) * k[1]]
+    const soft = (x, z, rx, rz, colour) => {
+        const [px, py] = at(x, z)
+        context.save(); context.translate(px, py); context.scale(1, (rz * k[1]) / (rx * k[0]))
+        const gradient = context.createRadialGradient(0, 0, 0, 0, 0, rx * k[0])
+        gradient.addColorStop(0, colour); gradient.addColorStop(1, 'rgba(0,0,0,0)')
+        context.fillStyle = gradient; context.fillRect(-rx * k[0], -rx * k[0], rx * k[0] * 2, rx * k[0] * 2)
+        context.restore()
+    }
+    // Grime along the parapets' feet, thickest in the corners.
+    const edge = 0.9 * k[0]
+    for (const [x0, y0, x1, y1] of [[0, 0, size, edge], [0, size - edge, size, size], [0, 0, edge, size], [size - edge, 0, size, size]]) {
+        const horizontal = x1 - x0 > y1 - y0
+        const gradient = horizontal ? context.createLinearGradient(0, y0 === 0 ? 0 : size, 0, y0 === 0 ? edge : size - edge)
+            : context.createLinearGradient(x0 === 0 ? 0 : size, 0, x0 === 0 ? edge : size - edge, 0)
+        gradient.addColorStop(0, 'rgba(14,12,10,0.55)'); gradient.addColorStop(1, 'rgba(14,12,10,0)')
+        context.fillStyle = gradient; context.fillRect(x0, y0, x1 - x0, y1 - y0)
+    }
+    for (const [x, z] of [[-13, 0], [13, 0], [-13, -30], [13, -30]]) soft(x, z, 2.4, 2.4, 'rgba(18,20,14,0.5)')
+    // Tar poured along some joints (the pavers are 26.6 / 6.5 m apart), and patches.
+    context.strokeStyle = 'rgba(8,8,10,0.55)'
+    context.lineCap = 'round'
+    for (let index = 0; index < 16; index += 1) {
+        const step = ROOF.width / 6.5 / 4
+        const along = random() < 0.5
+        const line = Math.round((random() - 0.5) * 26 / step) * step
+        const from = (random() - 0.5) * 26
+        const length = 1.5 + random() * 5
+        context.lineWidth = (0.06 + random() * 0.08) * k[0]
+        context.beginPath()
+        for (let t = 0; t <= 1.001; t += 0.1) {
+            const wobble = (random() - 0.5) * 0.05
+            const [px, py] = along ? at(line + wobble, -15 + from + t * length) : at(from + t * length, -15 + line + wobble)
+            if (t) context.lineTo(px, py); else context.moveTo(px, py)
+        }
+        context.stroke()
+    }
+    // Patched slabs: a skim of fresh mortar or a square of tar, edged a little darker.
+    for (let index = 0; index < 7; index += 1) {
+        const [px, py] = at((random() - 0.5) * 22, -2 - random() * 26)
+        const [w, h] = [(0.5 + random() * 0.9) * k[0], (0.4 + random() * 0.7) * k[1]]
+        context.save(); context.translate(px, py); context.rotate((random() - 0.5) * 0.2)
+        const tar = random() < 0.5
+        context.fillStyle = tar ? 'rgba(12,12,14,0.32)' : 'rgba(120,118,112,0.14)'
+        context.fillRect(-w / 2, -h / 2, w, h)
+        context.strokeStyle = tar ? 'rgba(6,6,8,0.4)' : 'rgba(30,30,32,0.25)'
+        context.lineWidth = 2
+        context.strokeRect(-w / 2, -h / 2, w, h)
+        context.restore()
+    }
+    // Rust bleeding from the pipe stands along the right parapet, and under the units.
+    for (let z = -3; z > -27; z -= 2.5) soft(12.5 + (random() - 0.5) * 0.2, z + 0.15, 0.55, 0.4, 'rgba(110,52,22,0.35)')
+    soft(7.8, -8.5, 2.2, 1.6, 'rgba(70,40,22,0.25)')
+    soft(8.6, -15.5, 1.9, 1.9, 'rgba(70,40,22,0.25)')
+    soft(-8.4, -18, 2.6, 2.6, 'rgba(30,26,18,0.35)')
+    // Worn paths: from the hut's door to the billboard and to the lounge.
+    for (const [ax, az, bx, bz] of [[-6.6, -6.5, -1, -22], [-6.6, -6.5, 8, -19.5], [-6.6, -6.5, 0, -1.5]]) {
+        for (let t = 0; t <= 1; t += 0.02) soft(ax + (bx - ax) * t + (random() - 0.5) * 0.4, az + (bz - az) * t, 0.7, 0.7, 'rgba(120,116,124,0.035)')
+    }
+    // Water marks round the puddles.
+    for (const { x, z, rx, rz } of puddles) {
+        soft(x, z, rx * 1.4, rz * 1.4, 'rgba(10,10,14,0.22)')
+        const [px, py] = at(x, z)
+        context.strokeStyle = 'rgba(150,146,140,0.12)'
+        context.lineWidth = 2
+        context.beginPath(); context.ellipse(px, py, rx * 0.85 * k[0], rz * 0.85 * k[1], 0, 0, Math.PI * 2); context.stroke()
+    }
+    // Grit, cigarette ends and leaves blown into the corners.
+    for (let index = 0; index < 900; index += 1) {
+        const corner = random() < 0.6
+        const x = corner ? (random() < 0.5 ? -1 : 1) * (12.4 - Math.pow(random(), 2) * 3) : (random() - 0.5) * 25
+        const z = corner ? -0.4 - Math.pow(random(), 1.5) * 29.6 : -0.5 - random() * 29
+        const [px, py] = at(x, z)
+        context.fillStyle = random() < 0.85 ? `rgba(${20 + random() * 40},${18 + random() * 30},${14 + random() * 20},0.6)` : 'rgba(220,210,190,0.6)'
+        context.fillRect(px, py, 1 + random() * 2.2, 1 + random() * 1.4)
+    }
+}, { repeat: [1, 1] })
+
 const withRelief = (map, options, extra = {}) => new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, options), ...extra })
 
 // --------------------------------------------------------------------- city
 
-// City blocks: windows laid out in world space so every tower has true-size
-// floors, lit at random, warm or cool, with the night haze folded in.
+// City blocks: every tower has its own facade (glass curtain wall, brick
+// with punched windows, or concrete with ribbon windows), true-size floors,
+// solid corners and a parapet crown, darker toward the street; rooms lit at
+// random, warm or cool, with the night haze folded in. Roofs show gravel,
+// a rim and their plant boxes (the small blocks).
 const CITY = /* glsl */`
-uniform float time; uniform vec3 haze; uniform vec3 sky; uniform float day; uniform float rain; varying vec3 vWorld; varying vec3 vNormalWorld;
+uniform float time; uniform vec3 haze; uniform vec3 sky; uniform float day; uniform float rain;
+varying vec3 vWorld; varying vec3 vLocal; varying vec3 vSize; varying vec3 vNormalLocal; varying float vSeed;
 ${GLSL_NOISE}
 void main() {
-    vec3 n = normalize(vNormalWorld);
-    vec2 facade = abs(n.x) > 0.5 ? vWorld.zy : vWorld.xy;
-    vec2 cell = floor(facade / vec2(2.2, 3.2));
-    vec2 inCell = fract(facade / vec2(2.2, 3.2));
-    float window = step(0.18, inCell.x) * step(inCell.x, 0.82) * step(0.25, inCell.y) * step(inCell.y, 0.8);
-    float building = kitHash(floor(vWorld * 0.02) + 7.0);
-    // Fewer windows lit by day.
-    float lit = step(0.55 - 0.25 * building + 0.3 * day, kitHash(vec3(cell, floor(vWorld.x * 0.01 + vWorld.z * 0.013))));
-    float flicker = 0.85 + 0.15 * sin(time * 2.0 + kitHash(vec3(cell, 3.0)) * 50.0);
-    vec3 warm = vec3(1.0, 0.72, 0.38);
-    vec3 cool = vec3(0.55, 0.78, 1.0);
-    vec3 glass = mix(warm, cool, step(0.6, kitHash(vec3(cell, 9.0))));
-    vec3 colour = vec3(0.025, 0.025, 0.035) * (0.6 + 0.4 * max(n.y, 0.0));
-    // By day the towers show their stone and glass, the panes mirroring the sky.
-    vec3 stone = mix(vec3(0.3, 0.31, 0.34), vec3(0.44, 0.41, 0.38), building) * (0.55 + 0.45 * max(n.y, 0.0)) * (0.8 + 0.2 * n.x);
-    colour = mix(colour, stone * mix(vec3(1.0), sky, 0.25), day);
-    if (n.y < 0.5) {
+    vec3 n = normalize(vNormalLocal);
+    float h1 = fract(vSeed * 13.7); float h2 = fract(vSeed * 71.3); float h3 = fract(vSeed * 191.9);
+    float style = vSeed < 0.32 ? 0.0 : vSeed < 0.64 ? 1.0 : 2.0;
+    float plain = step(vSize.y, 7.5);
+    float light = 0.55 + 0.45 * max(n.y, 0.0);
+    // By day the towers show their glass, brick or concrete.
+    vec3 stone = style < 0.5 ? mix(vec3(0.16, 0.22, 0.27), vec3(0.22, 0.27, 0.26), h1)
+        : style < 1.5 ? mix(vec3(0.42, 0.24, 0.18), vec3(0.5, 0.36, 0.26), h1) : mix(vec3(0.5, 0.49, 0.46), vec3(0.6, 0.56, 0.5), h1);
+    vec3 night = vec3(0.025, 0.025, 0.035) * (style > 1.5 ? 1.25 : 1.0);
+    // Darker down in the street canyons.
+    float canyon = mix(0.45, 1.0, smoothstep(-70.0, 20.0, vWorld.y));
+    vec3 colour;
+    if (n.y > 0.5) {
+        // Roof: gravel, a lighter parapet rim, dark patches.
+        vec2 edge = vSize.xz * 0.5 - abs(vLocal.xz);
+        float rim = 1.0 - step(0.45, min(edge.x, edge.y));
+        float gravel = 0.8 + 0.25 * kitNoise(vLocal * 1.7 + vSeed * 40.0) - 0.15 * step(0.7, kitNoise(vLocal * 0.25 + 3.0));
+        vec3 roof = mix(vec3(0.27, 0.27, 0.28), vec3(0.45, 0.44, 0.42), rim) * gravel;
+        colour = mix(night * (1.0 + rim), roof * mix(vec3(1.0), sky, 0.2), day);
+    } else {
+        vec2 facade = vec2(abs(n.x) > 0.5 ? vLocal.z : vLocal.x, vWorld.y);
+        float across = abs(n.x) > 0.5 ? vSize.z : vSize.x;
+        vec2 size = vec2(mix(1.7, 2.9, h2), mix(3.1, 3.7, h3));
+        vec2 cell = floor(facade / size);
+        vec2 inCell = fract(facade / size);
+        vec4 opening = style < 0.5 ? vec4(0.05, 0.95, 0.14, 0.94) : style < 1.5 ? vec4(0.26, 0.74, 0.3, 0.8) : vec4(0.03, 0.97, 0.36, 0.78);
+        float window = step(opening.x, inCell.x) * step(inCell.x, opening.y) * step(opening.z, inCell.y) * step(inCell.y, opening.w);
+        // Solid corners and a crown at the top; small blocks have none.
+        float corner = step(abs(facade.x), across * 0.5 - 0.9);
+        float top = vLocal.y + vSize.y * 0.5;
+        float crown = step(vSize.y - 1.6, top);
+        window *= corner * (1.0 - crown) * (1.0 - plain);
+        // Facade texture: brick courses, concrete floor bands, glass spandrels.
+        float grain = 0.9 + 0.12 * kitNoise(vec3(facade * vec2(1.3, 2.4), vSeed * 30.0));
+        float courses = style > 0.5 && style < 1.5 ? 0.93 + 0.07 * step(0.18, fract(facade.y * 4.0)) : 1.0;
+        float band = style > 1.5 ? 1.0 - 0.18 * step(inCell.y, 0.12) : 1.0;
+        float cap = 1.0 - 0.35 * step(vSize.y - 0.25, top);
+        vec3 wall = stone * grain * courses * band * cap * (1.0 + 0.12 * crown) * (0.8 + 0.2 * n.x);
+        colour = mix(night * (0.85 + 0.3 * crown), wall * mix(vec3(1.0), sky, 0.25), day);
+        // Fewer windows lit by day.
+        float lit = step(0.55 - 0.25 * h1 + 0.3 * day, kitHash(vec3(cell, floor(vSeed * 97.0))));
+        float flicker = 0.85 + 0.15 * sin(time * 2.0 + kitHash(vec3(cell, 3.0)) * 50.0);
+        vec3 glass = mix(vec3(1.0, 0.72, 0.38), vec3(0.55, 0.78, 1.0), step(0.6, kitHash(vec3(cell, 9.0))));
         // Each window split by a mullion and a transom; lit rooms vary in
         // brightness, some with a blind part way down.
         float bars = (1.0 - step(abs(inCell.x - 0.5), 0.014)) * (1.0 - step(abs(inCell.y - 0.66), 0.012));
         float level = 0.5 + 0.65 * kitHash(vec3(cell, 13.0));
         float blind = inCell.y > mix(0.5, 0.85, kitHash(vec3(cell, 21.0))) && kitHash(vec3(cell, 5.0)) > 0.45 ? 0.4 : 1.0;
         float lamp = 0.85 + 0.3 * (1.0 - smoothstep(0.25, 0.8, inCell.y));
-        colour = mix(colour, mix(colour, sky * 0.4 + 0.02, day), window * bars);
+        // By day the panes mirror the sky, a little different pane to pane.
+        vec3 pane = sky * (style < 0.5 ? 0.55 : 0.4) * (0.8 + 0.35 * kitHash(vec3(cell, 17.0))) + 0.02;
+        colour = mix(colour, mix(colour * 0.4, pane, day), window * bars);
         colour = mix(colour, glass * 1.4 * flicker * level * blind * lamp, window * bars * lit * (1.0 - 0.45 * day));
+        colour *= canyon;
     }
+    colour *= light;
     float distance = length(vWorld - cameraPosition);
     colour = mix(colour, haze, 1.0 - exp(-distance * (0.006 - 0.0025 * day + 0.007 * rain)));
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+}`
+const CITY_VERTEX = /* glsl */`
+varying vec3 vWorld; varying vec3 vLocal; varying vec3 vSize; varying vec3 vNormalLocal; varying float vSeed;
+void main() {
+    vSize = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    vLocal = position * vSize;
+    vNormalLocal = normal;
+    vec3 at = instanceMatrix[3].xyz;
+    vSeed = fract(sin(dot(floor(at.xz + 0.5), vec2(12.9898, 78.233))) * 43758.5453);
+    vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vWorld = world.xyz;
+    gl_Position = projectionMatrix * viewMatrix * world;
 }`
 
 // Near towers that rise past this roof, each carrying a big neon sign.
@@ -249,10 +398,7 @@ const NIGHT_HAZE = new THREE.Color('#2a1736')
 function City({ quality, life }) {
     const material = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, haze: { value: new THREE.Color('#2a1736') }, sky: { value: new THREE.Color('#5f97da') }, day: { value: 0 }, rain: { value: 0 } },
-        vertexShader: `varying vec3 vWorld; varying vec3 vNormalWorld;
-            void main(){ vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0); vWorld = world.xyz;
-            vNormalWorld = normalize(mat3(modelMatrix * instanceMatrix) * normal); gl_Position = projectionMatrix * viewMatrix * world; }`,
-        fragmentShader: CITY, fog: false,
+        vertexShader: CITY_VERTEX, fragmentShader: CITY, fog: false,
     }), [])
     useFrame(({ clock }) => {
         const { uniforms } = material
@@ -282,8 +428,23 @@ function City({ quality, life }) {
             const height = top + 120
             // Keep clear of the near neighbours.
             if (NEIGHBOURS.some(({ position }) => Math.hypot(position[0] - x, position[2] - z) < 16)) continue
-            towers.push({ position: [x, top - height / 2, z], scale: [width, height, depth], rotation: [0, Math.round(random() * 3) * 0.1, 0] })
-            if (top > 18 && random() < 0.6) beacons.push([x, top + 1.5, z])
+            const rotation = [0, Math.round(random() * 3) * 0.1, 0]
+            towers.push({ position: [x, top - height / 2, z], scale: [width, height, depth], rotation })
+            // A setback storey or two (same centre, so the same facade), then
+            // plant rooms and a stair bulkhead on the roof.
+            let roof = top
+            if (random() < 0.45) {
+                const rise = 8 + random() * 9
+                towers.push({ position: [x, roof + rise / 2, z], scale: [width * (0.55 + random() * 0.25), rise, depth * (0.55 + random() * 0.25)], rotation })
+                roof += rise
+            }
+            const turn = new THREE.Vector2()
+            for (let box = 0, boxes = 1 + Math.floor(random() * 3); box < boxes; box += 1) {
+                const [bw, bh, bd] = [1.5 + random() * 3, 1.4 + random() * 2.6, 1.5 + random() * 3]
+                turn.set((random() - 0.5) * width * 0.35, (random() - 0.5) * depth * 0.35).rotateAround(new THREE.Vector2(), -rotation[1])
+                towers.push({ position: [x + turn.x, roof + bh / 2, z + turn.y], scale: [bw, bh, bd], rotation })
+            }
+            if (roof > 18 && random() < 0.6) beacons.push([x, roof + 1.5, z])
         }
         for (const { position, size } of NEIGHBOURS) {
             towers.push({ position, scale: size })
@@ -459,6 +620,7 @@ function Hvac({ obstacle, grid, scope, active, id }) {
     const shell = useMemo(() => withRelief(louvreTexture(), { strength: 2.2, roughness: [0.6, 0.3] }, { metalness: 0.6, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
     const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1a1b1d', roughness: 0.6 }), [])
     const blade = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9ea3a8', metalness: 0.8, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const lid = useMemo(() => withRelief(lidTexture(), { strength: 1.2, roughness: [0.75, 0.4] }, { metalness: 0.5, envMap: neonEnvironment(), envMapIntensity: 0.7 }), [])
     const fan = useRef(null)
     useFrame((_, delta) => {
         const step = Math.min(delta, 0.05)
@@ -479,7 +641,7 @@ function Hvac({ obstacle, grid, scope, active, id }) {
         <mesh material={shell} position={[0, 0.8, 0]}><boxGeometry args={[width, 1.4, depth]} /></mesh>
         {/* Rails it stands on, a top lid and the fan in its shroud. */}
         {[-1, 1].map(side => <mesh key={side} material={dark} position={[0, 0.05, side * (depth / 2 - 0.15)]}><boxGeometry args={[width + 0.2, 0.1, 0.18]} /></mesh>)}
-        <mesh material={blade} position={[0, 1.53, 0]}><boxGeometry args={[width + 0.06, 0.06, depth + 0.06]} /></mesh>
+        <mesh material={lid} position={[0, 1.53, 0]}><boxGeometry args={[width + 0.06, 0.06, depth + 0.06]} /></mesh>
         <mesh material={blade} position={[0, 1.62, 0]}><cylinderGeometry args={[radius + 0.06, radius + 0.06, 0.14, 28, 1, true]} /></mesh>
         <mesh material={dark} position={[0, 1.565, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[radius, 24]} /></mesh>
         <group ref={fan} position={[0, 1.6, 0]}>
@@ -527,13 +689,7 @@ function Services({ quality }) {
         <Instances geometry={ventCap} material={galvanised} items={parts.vents.map(([x, z]) => ({ position: [x, 0.78, z] }))} />
         {parts.vents.map(([x, z], index) => index !== 1 && <Particles key={index} kind="ember" count={quality === 'high' ? 70 : 30} low={[x - 0.3, 0.9, z - 0.3]}
             high={[x + 0.3, 4.6, z + 0.3]} size={0.75} speed={0.22} color="#6a5a78" opacity={0.28} additive={false} seed={9 + index} />)}
-        {/* Dish on a tripod in the back corner. */}
-        <group position={[-10.6, 0, -25.4]} rotation={[0, 0.6, 0]}>
-            {[0, 1, 2].map(leg => <mesh key={leg} material={galvanised} position={[Math.cos(leg * 2.1) * 0.35, 0.6, Math.sin(leg * 2.1) * 0.35]}
-                rotation={[Math.sin(leg * 2.1) * 0.35, 0, -Math.cos(leg * 2.1) * 0.35]}><cylinderGeometry args={[0.03, 0.03, 1.3, 6]} /></mesh>)}
-            <mesh material={galvanised} position={[0, 1.6, 0.1]} rotation={[-1.0, 0, 0]}><sphereGeometry args={[0.95, 28, 10, 0, Math.PI * 2, 0, 0.7]} /></mesh>
-            <mesh material={dark} position={[0, 1.95, 0.75]} rotation={[0.55, 0, 0]}><cylinderGeometry args={[0.02, 0.02, 1.2, 4]} /></mesh>
-        </group>
+        <SatelliteDish position={[-10.6, 0, -25.4]} rotationY={0.6} env={neonEnvironment()} />
     </group>
 }
 
@@ -816,6 +972,8 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     // The roof's circuit: the breaker drives it, the neon and fans follow it.
     const grid = useMemo(() => createPowerGrid(), [])
     const puddles = useMemo(() => (quality === 'high' ? PUDDLES : PUDDLES.slice(0, 6)), [quality])
+    const roofDetail = useMemo(() => new THREE.MeshStandardMaterial({ map: roofDetailTexture(PUDDLES), transparent: true, depthWrite: false, roughness: 0.55,
+        metalness: 0.1, envMap: neonEnvironment(), envMapIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), [])
     // The time of day, the weather and the season (RooftopLife runs them):
     // `life` carries the levels to the city, the ripples and the wet roof.
     const season = useSeason()
@@ -834,6 +992,9 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         <RooftopLife world={world} theme={theme} visible={visible} quality={quality} sky={sky} anchor={anchor} life={life} season={season} />
         <City quality={quality} life={life} />
         <mesh material={roof} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -15]}><planeGeometry args={[theme.width + 0.6, theme.length + 0.8]} /></mesh>
+        <mesh material={roofDetail} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, ROOF.z]} renderOrder={-1}>
+            <planeGeometry args={[ROOF.width, ROOF.length]} />
+        </mesh>
         <Puddles puddles={puddles} />
         <PuddleSplash puddles={puddles} scope={world} active={visible} />
         {quality === 'high' && !season.snow && <RainRipples width={theme.width} length={theme.length} life={life} />}
