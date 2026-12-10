@@ -232,7 +232,7 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
     // Skirting, wainscot, crown and arch joinery are wing-level moulding
     // batches (MuseumAlbumWingMoldings): one draw each for every built bay.
     const ceiling = useMemo(() => [
-        { position: [0, h + 0.1, z], size: [w, 0.2, d], color: '#6d6458' },
+        { position: [0, h + 0.1, z], size: [w, 0.2, d], color: '#7a7062' },
     ], [h, z, w, d])
     return <group>
         <mesh position={[0, 0, z]} rotation={[-Math.PI / 2, 0, 0]}>

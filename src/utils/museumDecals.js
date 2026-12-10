@@ -1,4 +1,4 @@
-import { MUSEUM_DIMENSIONS } from './museumLayout'
+import { MUSEUM_DIMENSIONS, museumHallEndSconces } from './museumLayout'
 import { ALBUM_HANG_HEIGHT } from './museumAlbumWing'
 
 // Placement for MuseumDecals: soft contact shadows, corner occlusion and
@@ -108,9 +108,12 @@ function plantShadow(plant, strength = 0.38) {
 // A hall sconce's uplight fanning up the wall above its shade, and a softer
 // spill below it. `placements` are { side, z } (museumHallSconcePlacements).
 export function sconceWashes(placements, { wallX = 4.6, shadeY = 3.86, strength = 0.45, color = '#ffc98a' } = {}) {
-    return placements.flatMap(({ side, z }) => {
-        const normal = [-side, 0, 0]
-        const x = side * wallX
+    return placements.flatMap(({ side, z: sideZ, x: endX, wallZ }) => {
+        // End-wall fittings ({ x, wallZ }) wash the terminal wall instead.
+        const endWall = wallZ !== undefined
+        const normal = endWall ? [0, 0, 1] : [-side, 0, 0]
+        const x = endWall ? endX : side * wallX
+        const z = endWall ? wallZ + 0.04 : sideZ
         return [
             { position: [x, shadeY + 1.3, z], normal, size: [2.6, 2.6], spin: Math.PI, shape: 'wash', strength, color, bounce: 0.3 },
             { position: [x, shadeY - 0.75, z], normal, size: [1.8, 1.5], spin: 0, shape: 'wash', strength: strength * 0.5, color, bounce: 0.3 },
@@ -163,7 +166,7 @@ export function museumGalleryDecals(layout, { ceilingLights = [], sconces = [] }
             }
         }
     }
-    lights.push(...sconceWashes(sconces))
+    lights.push(...sconceWashes([...sconces, ...museumHallEndSconces(layout)]))
     // Pools of warm light under the hall chandeliers.
     for (const z of ceilingLights) lights.push(floorShadow(0, z, 9, 11, { strength: 0.1 }))
     return { shadows, lights }

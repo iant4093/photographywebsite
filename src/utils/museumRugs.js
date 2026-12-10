@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import * as THREE from 'three'
 
 export const BENCH_PALETTES = [
-    { base: '#342126', cushion: '#75464f', frame: '#6e4b38', rugOuter: '#3e282c', rugInner: '#5b3940', rugBorder: '#8a744f', rugCenter: '#48292f' },
+    { base: '#342126', cushion: '#683a43', frame: '#6e4b38', rugOuter: '#3e282c', rugInner: '#5b3940', rugBorder: '#8a744f', rugCenter: '#48292f' },
     { base: '#252c31', cushion: '#4f6570', frame: '#5b4334', rugOuter: '#273137', rugInner: '#3f535d', rugBorder: '#9a8257', rugCenter: '#30444e' },
     { base: '#352d22', cushion: '#70604b', frame: '#7a5a3f', rugOuter: '#393128', rugInner: '#5b4e3d', rugBorder: '#a28958', rugCenter: '#493d30' },
 ]

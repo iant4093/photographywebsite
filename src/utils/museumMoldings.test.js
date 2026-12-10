@@ -490,7 +490,7 @@ describe('album wing mouldings', () => {
     it('stay on the bay walls and clear benches and plants', { timeout: 30000 }, () => {
         for (const wing of wings) {
             const parts = museumAlbumMoldingLayout(wing)
-            const boxes = boxesFor({ base: parts.base, panel: parts.panels, albumCrown: parts.crown, flatMedallion: parts.medallions })
+            const boxes = boxesFor({ base: parts.base, panel: parts.panels, albumCrown: parts.crown, flatMedallion: parts.medallions, block: parts.blocks })
             const furniture = [
                 ...wing.bays.flatMap(bay => bay.benches).map(item => footprintBox(item, item.size[1] + 0.3)),
                 ...wing.bays.flatMap(bay => bay.plants).map(plantBoxes),
@@ -500,8 +500,8 @@ describe('album wing mouldings', () => {
                 expect(box.max.y).toBeLessThanOrEqual(wing.height + 0.01)
                 for (const item of furniture) expect(overlaps(box, item), geometry).toBe(false)
             }
-            expectClearOfCamera(bandBoxes({ base: parts.base, panel: parts.panels, albumCrown: parts.crown, albumArchivolt: parts.arches }), (x, z) => isAlbumPositionWalkable(wing, x, z))
-            expectClearOfBody({ base: parts.base, panel: parts.panels, albumArchivolt: parts.arches }, (x, z) => isAlbumPositionWalkable(wing, x, z))
+            expectClearOfCamera(bandBoxes({ base: parts.base, panel: parts.panels, albumCrown: parts.crown, albumArchivolt: parts.arches, block: parts.blocks }), (x, z) => isAlbumPositionWalkable(wing, x, z))
+            expectClearOfBody({ base: parts.base, panel: parts.panels, albumArchivolt: parts.arches, block: parts.blocks }, (x, z) => isAlbumPositionWalkable(wing, x, z))
         }
     })
 

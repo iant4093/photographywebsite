@@ -632,6 +632,14 @@ export function museumEndWallPlacardPose(room = {}) {
     }
 }
 
+// The hall's terminal wall: a pair of sconces flanking the title placard
+// (its gilt surround spans x ±3.19, the corner pilasters start at ±4.52), on
+// the wallpaper face. Same fitting and height as the side-wall sconces.
+export function museumHallEndSconces(layout = {}) {
+    const wallZ = (Number(layout.hallBackZ) || 0) + 0.135
+    return [-1, 1].map(side => ({ x: side * 3.86, wallZ }))
+}
+
 export function museumRoomGateOpen({ active = false, requested = false } = {}) {
     // Artwork streaming is an I/O concern, not a physical lock. The room shell
     // and blurhash/colour placeholders are already resident, so the singular

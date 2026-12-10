@@ -1274,6 +1274,18 @@ function CeilingMaterial({ materials, hallLength }) {
     )
 }
 
+// Waxed oak only glints softly and warmly: at full strength the rough base
+// layer's and the clearcoat's grazing Fresnel caught the key light and washed
+// far parquet pale grey (looking down the hall toward the lobby). Polished stone keeps its full sheen.
+const PARQUET_WOOD_SHEEN = /* glsl */`#include <lights_physical_fragment>
+    if (!pqStone) {
+        material.specularColor *= vec3(0.2, 0.16, 0.12);
+        material.specularF90 *= 0.15;
+        #ifdef USE_CLEARCOAT
+            material.clearcoat *= 0.35;
+        #endif
+    }`
+
 function FloorMaterial({
     materials,
     color = '#a18a73',
@@ -1300,10 +1312,11 @@ function FloorMaterial({
         const detail = materials.surface?.detail !== false
         return {
             uniforms,
-            key: detail ? MUSEUM_PARQUET_KEYS.detail : MUSEUM_PARQUET_KEYS.base,
+            key: () => `${(detail ? MUSEUM_PARQUET_KEYS.detail : MUSEUM_PARQUET_KEYS.base)()}-sheen`,
             onBeforeCompile: shader => {
                 applyBakedBounceToEmission(shader)
                 applyMuseumParquetFloor(shader, uniforms, { detail })
+                shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', PARQUET_WOOD_SHEEN)
             },
         }
     }, [materials.surface])

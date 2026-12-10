@@ -438,8 +438,11 @@ export function museumReadingProps(layout) {
 export const MUSEUM_SCONCE_GLOW = Object.freeze({ wallX: 4.64, reach: 0.39, y: 3.8, radius: 0.62, strength: 0.85 })
 
 export function museumSconceGlows(placements = []) {
-    return placements.map(({ side, z }) => ({
-        position: [side * (MUSEUM_SCONCE_GLOW.wallX - MUSEUM_SCONCE_GLOW.reach), MUSEUM_SCONCE_GLOW.y, z],
+    // End-wall fittings ({ x, wallZ }) reach out along +z instead.
+    return placements.map(({ side, z, x, wallZ }) => ({
+        position: wallZ === undefined
+            ? [side * (MUSEUM_SCONCE_GLOW.wallX - MUSEUM_SCONCE_GLOW.reach), MUSEUM_SCONCE_GLOW.y, z]
+            : [x, MUSEUM_SCONCE_GLOW.y, wallZ + MUSEUM_SCONCE_GLOW.reach],
         radius: MUSEUM_SCONCE_GLOW.radius,
         strength: MUSEUM_SCONCE_GLOW.strength,
     }))

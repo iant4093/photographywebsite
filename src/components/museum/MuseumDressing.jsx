@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
-import { museumCounterStoneTexture, museumFrostedGlassTexture, museumLobbyPosterTexture } from './museumHallFinish'
+import { museumCounterStoneTexture, museumFrostedGlassTexture, museumLobbyPosterTexture, museumStreetGlowTexture } from './museumHallFinish'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
@@ -15,8 +15,8 @@ import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { museumHallSconcePlacements } from '../../utils/museumSupport'
 import { BENCH_PALETTES, createMuseumRugGeometry } from '../../utils/museumRugs'
-import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
-import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_INNER_LEAF_COUNT, MUSEUM_PLANT_LEAF_DETAIL, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
+import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
+import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_INNER_LEAF_COUNT, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
 import { shareTextureImage } from '../../utils/museumTextureShare'
 import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
 import { applyMuseumLeafSway } from '../../utils/museumAmbient'
@@ -39,13 +39,53 @@ function useTextileMaps(materials, width, depth) {
     return maps
 }
 
-const PLANT_LEAF_GEOMETRY = new THREE.BufferGeometry()
-// The re-tessellated blade carries a lighter midrib, faint lateral veins and
-// darker margins in vertex colour; each instance colour tints it.
-PLANT_LEAF_GEOMETRY.setAttribute('position', new THREE.Float32BufferAttribute(MUSEUM_PLANT_LEAF_DETAIL.positions, 3))
-PLANT_LEAF_GEOMETRY.setAttribute('color', new THREE.Float32BufferAttribute(MUSEUM_PLANT_LEAF_DETAIL.colors, 3))
-PLANT_LEAF_GEOMETRY.setIndex(MUSEUM_PLANT_LEAF_DETAIL.indices)
-PLANT_LEAF_GEOMETRY.computeVertexNormals()
+// A glossy, lance-shaped blade in the envelope of MUSEUM_PLANT_LEAF_MESH
+// (z 0..1 along the leaf, scaled by its length; x by its width): it springs
+// from a narrow petiole, swells, then narrows to a drawn-out drip tip. The
+// midrib is a keel the two halves fold down from, the blade arches up and
+// droops at the tip, twists a little along its length and its margins ripple.
+// Vertex colour carries the pale midrib, curved lateral veins, darker edges
+// and a lighter base; each instance colour tints it.
+const PLANT_LEAF_GEOMETRY = (() => {
+    const rows = 11
+    const columns = 7
+    const positions = []
+    const colors = []
+    for (let row = 0; row < rows; row += 1) {
+        const t = row / (rows - 1)
+        const half = 0.128 * Math.sin(Math.PI * t ** 0.78) ** 0.8 + (1 - t) * 0.006
+        const arch = 0.62 * t * (1 - t) - 0.045 * t ** 4
+        const twist = 0.3 * t
+        for (let column = 0; column < columns; column += 1) {
+            const s = (column / (columns - 1)) * 2 - 1
+            const across = s * half
+            const fold = -0.034 * Math.abs(s) ** 1.5 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.5
+            const ripple = 0.007 * Math.abs(s) ** 3 * Math.sin(t * 31 + (s > 0 ? 0 : 2.1))
+            const lift = fold + ripple
+            positions.push(across * Math.cos(twist) - lift * Math.sin(twist), arch + across * Math.sin(twist) + lift * Math.cos(twist), t)
+            const edge = Math.abs(s)
+            const phase = (((t * 8 - edge * 1.3) % 1) + 1) % 1
+            const vein = Math.max(0, 1 - Math.abs(phase - 0.5) * 7) * (1 - edge) * 0.07
+            const shade = 0.7 + (1 - edge) * 0.17 + vein + (edge < 0.15 ? 0.14 : 0) - edge ** 4 * 0.12 + (1 - t) ** 6 * 0.12
+            const tip = Math.max(0, t - 0.88) * 1.2
+            colors.push(shade * (0.92 + tip), shade, shade * (0.84 - tip * 0.6))
+        }
+    }
+    const indices = []
+    for (let row = 0; row < rows - 1; row += 1) {
+        for (let column = 0; column < columns - 1; column += 1) {
+            const a = row * columns + column
+            const b = a + columns
+            indices.push(a, a + 1, b + 1, a, b + 1, b)
+        }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    return geometry
+})()
 // Glazed planter: foot ring, swelling body, a raised band under the rolled
 // rim and an inner wall that drops to the soil.
 const PLANT_POT_GEOMETRY = new THREE.LatheGeometry([
@@ -77,7 +117,22 @@ const PLANT_SOIL_GEOMETRY = (() => {
 const PLANT_POT_GLAZES = ['#b6ab96', '#9fae9c', '#a8735a', '#5d5853', '#c2b49a'].map(color => new THREE.Color(color))
 const PLANT_LEAF_COLORS = ['#527744', '#63834c', '#3e673c', '#73905b'].map(color => new THREE.Color(color))
 const PLANT_YOUNG_LEAF_COLORS = ['#7d9c5c', '#86a664'].map(color => new THREE.Color(color))
-const PLANT_LEAVES_PER_PLANT = MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_INNER_LEAF_COUNT
+// Older, lower leaves arching out over the rim between the petioles. Each
+// rises from the soil outside the ring of stalks (r 0.09 m against their
+// 0.065 m) and climbs away from them faster than they lean out, so no
+// stalk passes through a blade; their tips stay well inside the foliage
+// envelope used for layout.
+const PLANT_SKIRT_LEAVES = Array.from({ length: 8 }, (_, index) => {
+    const angle = index * Math.PI / 4 + Math.PI / 8 + (index % 2 ? 0.05 : -0.05)
+    return {
+        angle,
+        lift: 0.6 + (index % 3) * 0.08,
+        length: 0.38 + (index % 2) * 0.07,
+        width: 0.52,
+        position: [Math.sin(angle) * 0.09, MUSEUM_PLANT_FORM.soilY + 0.012, Math.cos(angle) * 0.09],
+    }
+})
+const PLANT_LEAVES_PER_PLANT = MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_INNER_LEAF_COUNT + PLANT_SKIRT_LEAVES.length
 
 function EnvironmentLighting({ intensity = 0.22 }) {
     const { gl, scene } = useThree()
@@ -214,6 +269,11 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                 leaves.current?.setColorAt(leafIndex, PLANT_YOUNG_LEAF_COLORS[(sourceIndex + plantIndex) % PLANT_YOUNG_LEAF_COLORS.length])
                 leafIndex += 1
             })
+            PLANT_SKIRT_LEAVES.forEach((leaf, sourceIndex) => {
+                setLocalMatrix(leaves.current, leafIndex, leaf.position, [-leaf.lift, leaf.angle, 0, 'YXZ'], [leaf.width, leaf.length, leaf.length])
+                leaves.current?.setColorAt(leafIndex, PLANT_LEAF_COLORS[(sourceIndex + plantIndex + 2) % PLANT_LEAF_COLORS.length])
+                leafIndex += 1
+            })
         })
         for (const mesh of [pots.current, soil.current, stems.current, leaves.current]) {
             if (!mesh) continue
@@ -243,7 +303,7 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                 <meshStandardMaterial color="#3f5e37" roughness={0.88} />
             </instancedMesh>
             <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, plantCount * PLANT_LEAVES_PER_PLANT]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.58} side={THREE.DoubleSide} onBeforeCompile={applyMuseumLeafSway} />
+                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} onBeforeCompile={applyMuseumLeafSway} />
             </instancedMesh>
         </>
     )
@@ -465,7 +525,7 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
     return (
         <>
             <instancedMesh ref={upholstery} args={[geometry.upholstery, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
-                <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.68} sheenColor="#d5abb0" sheenRoughness={0.72} emissive="#271216" emissiveIntensity={0.1} />
+                <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.5} sheenColor="#b8a690" sheenRoughness={0.62} emissive="#1d1612" emissiveIntensity={0.1} />
             </instancedMesh>
             <instancedMesh ref={wood} args={[geometry.wood, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
                 <meshStandardMaterial color="#ffffff" vertexColors {...woodMaps} normalScale={[0.2, 0.2]} roughness={0.9} />
@@ -534,14 +594,23 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
 // noon around the clock). Follows the gallery's eased sky uniforms.
 const ENTRANCE_GLASS = {
     day: new THREE.Color('#abc2cd'), night: new THREE.Color('#4a586c'),
-    glow: new THREE.Color('#829fb5'), sky: new THREE.Color(),
+    glow: new THREE.Color('#829fb5'), sky: new THREE.Color(), street: 0.6,
 }
 function useEntranceGlass() {
     // The frosted map adds a brighter head, the blurred hedges outside and an
     // etched margin; it multiplies the eased sky colours below.
     const material = useMemo(() => {
         const frost = museumFrostedGlassTexture()
-        return new THREE.MeshStandardMaterial({ color: '#abc2cd', emissive: '#829fb5', emissiveIntensity: 0.3, roughness: 0.72, map: frost, emissiveMap: frost })
+        const glass = new THREE.MeshStandardMaterial({ color: '#abc2cd', emissive: '#829fb5', emissiveIntensity: 0.3, roughness: 0.72, map: frost, emissiveMap: frost })
+        // After dark the street outside glows through the frosting.
+        glass.userData.street = { streetGlow: { value: 0 }, streetMap: { value: museumStreetGlowTexture() } }
+        glass.onBeforeCompile = shader => {
+            Object.assign(shader.uniforms, glass.userData.street)
+            shader.fragmentShader = `uniform sampler2D streetMap;\nuniform float streetGlow;\n${shader.fragmentShader}`
+                .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += texture2D(streetMap, vEmissiveMapUv).rgb * streetGlow;')
+        }
+        glass.customProgramCacheKey = () => 'museum-entrance-street-glass'
+        return glass
     }, [])
     useLayoutEffect(() => () => material.dispose(), [material])
     useFrame(() => {
@@ -551,6 +620,7 @@ function useEntranceGlass() {
         material.color.copy(ENTRANCE_GLASS.night).lerp(ENTRANCE_GLASS.day, day)
         material.emissive.copy(ENTRANCE_GLASS.sky).lerp(ENTRANCE_GLASS.glow, day * 0.7)
         material.emissiveIntensity = 0.2 + 0.1 * day
+        material.userData.street.streetGlow.value = (1 - day) * ENTRANCE_GLASS.street
     })
     return material
 }
@@ -869,18 +939,23 @@ function InstancedWallSconces({ placements }) {
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
         const scale = new THREE.Vector3(1, 1, 1)
-        placements.forEach(({ side, z }, index) => {
-            const x = side * 4.64
+        placements.forEach(({ side, z: sideZ, x: endX, wallZ }, index) => {
+            // Side-wall fittings ({ side, z }) reach across the hall; the end
+            // wall's ({ x, wallZ }) reach down it, toward the lobby.
+            const endWall = wallZ !== undefined
+            const x = endWall ? endX : side * 4.64
+            const z = endWall ? wallZ : sideZ
+            const [reachX, reachZ] = endWall ? [0, 0.39] : [-side * 0.39, 0]
             // The wall plate and light wash face into the hall. The previous
             // transform was overwritten before it reached an instance, which
             // left a tilted shade floating beside a vertical brass cylinder.
-            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, side > 0 ? Math.PI : 0)
+            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, endWall ? -Math.PI / 2 : side > 0 ? Math.PI : 0)
             matrix.compose(position.set(x, 0, z), rotation, scale)
             brass.current?.setMatrixAt(index, matrix)
             rotation.identity()
-            matrix.compose(position.set(x - (side * 0.39), 3.82, z), rotation, scale)
+            matrix.compose(position.set(x + reachX, 3.82, z + reachZ), rotation, scale)
             shades.current?.setMatrixAt(index, matrix)
-            matrix.compose(position.set(x - (side * 0.39), 3.76, z), rotation, scale.set(0.11, 0.11, 0.11))
+            matrix.compose(position.set(x + reachX, 3.76, z + reachZ), rotation, scale.set(0.11, 0.11, 0.11))
             bulbs.current?.setMatrixAt(index, matrix)
             scale.set(1, 1, 1)
         })
@@ -929,7 +1004,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Pla
         ...layout.dressing.hallPlants,
     ], [layout.dressing.hallPlants, layout.dressing.lobbyPlants])
     const sconcePlacements = useMemo(
-        () => museumHallSconcePlacements(layout),
+        () => [...museumHallSconcePlacements(layout), ...museumHallEndSconces(layout)],
         [layout],
     )
     return (

@@ -189,6 +189,44 @@ export function museumFrostedGlassTexture() {
     })
 }
 
+// What the frosted doors pass after dark: a warm street lamp and a fainter
+// one further off, lit windows across the street and the pavement's glow
+// behind the hedges, all blurred by the frosting. Black where nothing shines;
+// it is added to the glass's emission as the sky darkens.
+export function museumStreetGlowTexture() {
+    return canvasTexture('street-glow', 128, 256, (context, width, height) => {
+        const random = seeded(11)
+        context.fillStyle = '#000000'
+        context.fillRect(0, 0, width, height)
+        context.filter = 'blur(6px)'
+        const pavement = context.createLinearGradient(0, height * 0.55, 0, height)
+        pavement.addColorStop(0, 'rgba(255, 168, 92, 0)')
+        pavement.addColorStop(0.75, 'rgba(255, 168, 92, 0.34)')
+        pavement.addColorStop(1, 'rgba(255, 178, 104, 0.42)')
+        context.fillStyle = pavement
+        context.fillRect(0, height * 0.55, width, height * 0.45)
+        for (let pane = 0; pane < 7; pane += 1) {
+            context.fillStyle = `rgba(255, ${190 + Math.round(random() * 40)}, 130, ${0.1 + random() * 0.14})`
+            context.fillRect(random() * width, height * (0.48 + random() * 0.14), 7 + random() * 6, 9 + random() * 6)
+        }
+        for (const [x, y, radius, alpha] of [[0.7, 0.36, 44, 0.95], [0.16, 0.5, 20, 0.5]]) {
+            const lamp = context.createRadialGradient(x * width, y * height, 0, x * width, y * height, radius)
+            lamp.addColorStop(0, `rgba(255, 214, 150, ${alpha})`)
+            lamp.addColorStop(0.25, `rgba(255, 170, 90, ${alpha * 0.55})`)
+            lamp.addColorStop(1, 'rgba(255, 150, 70, 0)')
+            context.fillStyle = lamp
+            context.fillRect(0, 0, width, height)
+        }
+        context.fillStyle = 'rgba(0, 0, 0, 0.85)'
+        for (let shrub = 0; shrub < 5; shrub += 1) {
+            context.beginPath()
+            context.ellipse(random() * width, height * (0.88 + random() * 0.05), 20 + random() * 20, 14 + random() * 12, 0, 0, Math.PI * 2)
+            context.fill()
+        }
+        context.fillRect(0, height * 0.93, width, height * 0.07)
+    })
+}
+
 function posterText(context, text, x, y, size, color, { weight = 400, spacing = 0, font = 'Georgia, "Times New Roman", serif', maxWidth = 0 } = {}) {
     let fitted = size
     const apply = () => {
