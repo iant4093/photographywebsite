@@ -33,7 +33,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             // Basalt columns.
             ...[-1, 1].flatMap(side => [box(side * 8.6, -7.5, 1.8, 1.8), box(side * 8.6, -17.5, 1.8, 1.8)]),
             // Server racks (and a barrel) by the entrance, barrel stacks by the monitor wall.
-            ...[-1, 1].flatMap(side => [box(side * 7.35, -3.8, 1.0, 4.6), box(side * 6.55, -20.2, 2.0, 2.0)]),
+            ...[-1, 1].flatMap(side => [box(side * 7.35, -3.75, 1.0, 4.7), box(side * 6.55, -20.2, 2.0, 2.0)]),
             // A torpedo on its trolley and a stack of equipment cases, either side of the walkway.
             box(-5.4, -6.8, 1.3, 3.3), box(5.5, -7.0, 1.7, 2.7),
             // Cabinets under the monitor wall.
