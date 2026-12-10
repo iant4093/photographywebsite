@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { assemble, cylinder, fitText, rope, rounded, tube, unitCylinder, UP, useDisposable } from './auroraStarshipParts'
 import { Glow, Instances, paintedTexture, reliefMaps, seeded, speckle } from '../kit'
+import { driftGeometry } from './auroraScenery'
 
 // The Aurora Tundra's camp, modelled in detail: the wall tent, the igloo,
 // the dog sled, the woodpile, the seat logs and kettle by the fire, the
@@ -123,8 +124,27 @@ function tentSag(x, y, z) {
     return [-0.035 * along * Math.sin(Math.PI * Math.min(1, y / TENT.eave)) + (y < 0.06 ? 0.03 : 0), 0]
 }
 
+// How brightly the lamp and stove inside show through the canvas at a point:
+// dim at the foot (the sod cloth and the banked snow), shadowed by the
+// rafters and ridge pole on the roof and walls, warmest beside the stove.
+function withGlow(geometry, frame) {
+    const position = geometry.getAttribute('position')
+    const glow = new Float32Array(position.count)
+    for (let index = 0; index < position.count; index += 1) {
+        const [x, y, z] = [position.getX(index), position.getY(index), position.getZ(index)]
+        let g = 0.28 + 0.72 * THREE.MathUtils.smoothstep(y, 0.02, 0.75) * (1 - 0.3 * THREE.MathUtils.smoothstep(y, 1.7, 2.35))
+        if (frame) {
+            for (const r of RAFTERS) g *= 1 - 0.55 * Math.exp(-(((z - r) / 0.07) ** 2))
+            g *= 1 - 0.45 * Math.exp(-((x / 0.09) ** 2)) * THREE.MathUtils.smoothstep(y, 2.05, 2.3)
+        }
+        glow[index] = g + 0.4 * Math.exp(-((x - 0.75) ** 2 + (z + 0.8) ** 2 + (y - 0.6) ** 2) / 0.9)
+    }
+    geometry.setAttribute('glow', new THREE.BufferAttribute(glow, 1))
+    return geometry
+}
+
 function tentShell() {
-    const columns = 32
+    const columns = 64
     const positions = []
     const uvs = []
     for (const side of [-1, 1]) {
@@ -149,6 +169,7 @@ function tentShell() {
     walls.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
     walls.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
     walls.computeVertexNormals()
+    withGlow(walls, true)
     // Gables: the front has the door's slit opening.
     const gable = door => {
         const shape = new THREE.Shape()
@@ -164,7 +185,7 @@ function tentShell() {
     }
     const front = gable(true).translate(0, 0, TENT.length / 2)
     const back = gable(false).rotateY(Math.PI).translate(0, 0, -TENT.length / 2)
-    return mergeGeometries([walls, front.toNonIndexed(), back.toNonIndexed()], false)
+    return mergeGeometries([walls, withGlow(front.toNonIndexed(), false), withGlow(back.toNonIndexed(), false)], false)
 }
 
 // Snow lying along each pitch of the roof: an offset of the upper roof with
@@ -216,6 +237,20 @@ function lanternParts(scale = 1) {
     const globe = new THREE.LatheGeometry([[0.03, 0], [0.05, 0.03], [0.056, 0.08], [0.05, 0.13], [0.03, 0.16]].map(([r, y]) => new THREE.Vector2(r * s, y * s)), 16)
         .translate(0, 0.075 * s, 0)
     return { metal, globe }
+}
+
+// The canvas lit from within, as brightly as its `glow` says.
+function glowingCanvas(material) {
+    material.onBeforeCompile = shader => {
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;')
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying float vGlow;')
+            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;')
+    }
+    material.customProgramCacheKey = () => 'tundra-tent-glow'
+    return material
 }
 
 export function Tent({ obstacle, snowProp, quality }) {
@@ -279,6 +314,7 @@ export function Tent({ obstacle, snowProp, quality }) {
             const geometry = new THREE.BufferGeometry()
             geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
             geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+            geometry.setAttribute('glow', new THREE.Float32BufferAttribute(new Float32Array(positions.length / 3).fill(0.55), 1))
             geometry.computeVertexNormals()
             return geometry
         }
@@ -294,8 +330,8 @@ export function Tent({ obstacle, snowProp, quality }) {
         return { shell, snow, timber, stove, firebox, flaps, ties, skirt, lantern }
     }, [])
     const materials = useMemo(() => ({
-        cloth: new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.2, roughness: [0.96, 0.86] }), side: THREE.DoubleSide,
-            emissive: '#ff9a4a', emissiveMap: canvas, emissiveIntensity: 0.42 }),
+        cloth: glowingCanvas(new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.2, roughness: [0.96, 0.86] }), side: THREE.DoubleSide,
+            emissive: '#ff9a4a', emissiveMap: canvas, emissiveIntensity: 1.0 })),
         wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 }),
         iron: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.7 }),
         fire: new THREE.MeshBasicMaterial({ color: '#ff9a3a', toneMapped: false }),
@@ -320,7 +356,7 @@ export function Tent({ obstacle, snowProp, quality }) {
         </group>
         <Glow position={[0, 0.8, 2.1]} color="#ffae5a" size={3.2} opacity={0.5} />
         <Glow position={[0.75, 0.4, -0.5]} color="#ff7a2a" size={1.2} opacity={0.5} />
-        {quality === 'high' && <Glow position={[0, 1.1, 0]} color="#ff9440" size={5.5} opacity={0.22} />}
+        {quality === 'high' && <Glow position={[0, 1.1, 0]} color="#ff9440" size={5.5} opacity={0.14} />}
     </group>
 }
 
@@ -343,8 +379,10 @@ export function Igloo({ obstacle, snowProp }) {
                 const angle = (index + (row % 2) * 0.5) / count * Math.PI * 2
                 if (row < 2 && Math.abs(Math.atan2(Math.sin(angle - IGLOO_DOOR), Math.cos(angle - IGLOO_DOOR))) < 0.38) continue
                 const tone = 0.88 + random() * 0.12
+                // Hand-cut: each block a little off square and off size.
+                const jitter = () => (random() - 0.5) * 0.05
                 items.push({ position: [Math.cos(angle) * ringRadius, y, Math.sin(angle) * ringRadius],
-                    rotation: [0, -angle, phi], scale: [0.28, 0.48, 2 * Math.PI * ringRadius / count * 0.95],
+                    rotation: [jitter(), -angle + jitter(), phi + jitter()], scale: [0.28 * (0.94 + random() * 0.12), 0.48 * (0.95 + random() * 0.08), 2 * Math.PI * ringRadius / count * (0.91 + random() * 0.06)],
                     color: new THREE.Color(tone * 0.98, tone, Math.min(1, tone * 1.05)) })
             }
         }
@@ -372,7 +410,7 @@ export function Igloo({ obstacle, snowProp }) {
         tunnel: new THREE.CylinderGeometry(0.72, 0.72, 1.22, 18, 1, true, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2),
         floor: new THREE.PlaneGeometry(1.4, 1.5).rotateX(-Math.PI / 2),
         vent: new THREE.CircleGeometry(0.1, 12),
-        mound: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2),
+        mound: driftGeometry(24),
     }), [])
     const drifts = useMemo(() => {
         const random = seeded(24)
@@ -392,12 +430,14 @@ export function Igloo({ obstacle, snowProp }) {
             context.fillRect(0, 0, size, size)
         })
         return {
-            ice: new THREE.MeshStandardMaterial({ color: '#eef4fb', roughness: 0.6, emissive: '#1a2a3a', emissiveIntensity: 0.3 }),
+            // Cut snow: the packed grain of the snowfield, with its relief.
+            ice: new THREE.MeshStandardMaterial({ map: snowProp.map, ...reliefMaps(snowProp.map, { strength: 2.6, roughness: [0.9, 0.6] }), color: '#f4f8fd',
+                emissive: '#1a2a3a', emissiveIntensity: 0.3 }),
             joints: new THREE.MeshStandardMaterial({ color: '#b8c8da', roughness: 0.9, emissive: '#0e1a28', emissiveIntensity: 0.3 }),
             inside: new THREE.MeshBasicMaterial({ map: glow, side: THREE.BackSide, toneMapped: false }),
             vent: new THREE.MeshBasicMaterial({ color: '#3a2012' }),
         }
-    }, [])
+    }, [snowProp])
     useDisposable(useMemo(() => [Object.values(geometry), Object.values(materials)], [geometry, materials]))
     const door = [Math.cos(IGLOO_DOOR), Math.sin(IGLOO_DOOR)]
     const yaw = Math.atan2(door[0], door[1])
@@ -814,7 +854,7 @@ export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp
             [unitCylinder(0.0015, 3), { from: [0.2, 0.8, -0.28], to: [0.05, 0.004, -0.05], c: '#e6e8ea' }],
         ])
         return { board, post, lanternPost, stand, camera, skiSet, slush, gear, lantern: lanternParts(1.05),
-            snow: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), disc: new THREE.CircleGeometry(0.37, 28) }
+            snow: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), drift: driftGeometry(31, 16), disc: new THREE.CircleGeometry(0.37, 28) }
     }, [])
     const boards = useMemo(() => [['CAMP', -0.4, 1.25], ['LAKE', 2.6, 1.5], ['NORTH', 0.9, 1.75]].map(([text, yaw, y]) => ({
         text, yaw, y, material: new THREE.MeshStandardMaterial({ map: boardTexture(text), roughness: 0.85 }) })), [])
@@ -850,11 +890,11 @@ export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp
         <group name="asset:tripod" position={at(tripod)} rotation={[0, 0.5, 0]}>
             <mesh geometry={parts.stand} material={materials.metal} />
             <mesh geometry={parts.camera} material={materials.painted} position={[0, 1.3, 0]} rotation={[0.75, 0, 0]} />
-            {[0.3, 2.39, 4.49].map(a => <mesh key={a} geometry={parts.snow} material={snowProp} position={[Math.cos(a) * 0.46, 0, Math.sin(a) * 0.46]} scale={[0.07, 0.035, 0.07]}
+            {[0.3, 2.39, 4.49].map(a => <mesh key={a} geometry={parts.drift} material={snowProp} position={[Math.cos(a) * 0.46, 0, Math.sin(a) * 0.46]} scale={[0.13, 0.05, 0.13]}
                 userData={{ soft: true }} />)}
         </group>
         <group name="asset:skis" position={at(skis)} rotation={[0, -0.3, 0]}>
-            <mesh geometry={parts.snow} material={snowProp} scale={[0.55, 0.24, 0.4]} userData={{ soft: true }} />
+            <mesh geometry={parts.drift} material={snowProp} scale={[0.72, 0.2, 0.52]} userData={{ soft: true }} />
             <mesh geometry={parts.skiSet} material={materials.painted} />
         </group>
         <group name="asset:fishing" position={at(hole)}>

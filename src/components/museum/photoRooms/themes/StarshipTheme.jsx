@@ -9,8 +9,10 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import StarshipLife from './StarshipLife'
 import { fitText } from './auroraStarshipParts'
-import { chairGeometries, consoleBody, consoleFittings, crateGeometry, crateLabels, emitterBase, extinguisherCabinet, holotablePedestal, lockerGeometry, onFace, pylonGeometry, shuttleClearance } from './starshipParts'
+import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeometry, crateLabels, emitterBase, extinguisherCabinet, holotablePedestal, lockerGeometry, onFace, planterGeometry,
+    pylonGeometry, shuttleClearance, toolChestGeometry } from './starshipParts'
 import { useHappenings } from './roomLife'
+import { prebuildWhenIdle } from './roomPrebuild'
 
 // What happens on its own (StarshipLife.jsx).
 const HAPPENINGS = [
@@ -612,7 +614,22 @@ function materials() {
         cyan: new THREE.MeshBasicMaterial({ color: '#57dcff', toneMapped: false }),
         amber: new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false }),
         red: new THREE.MeshBasicMaterial({ color: '#ff4a3a', toneMapped: false }),
-        panelLight: new THREE.MeshBasicMaterial({ color: '#dcecff', toneMapped: false }),
+        // A prismatic diffuser in a slim bezel, its edges a touch dimmer.
+        panelLight: new THREE.MeshBasicMaterial({ color: '#dcecff', toneMapped: false, map: paintedTexture('ship-light-diffuser', 256, context => {
+            const glow = context.createRadialGradient(128, 128, 20, 128, 128, 190)
+            glow.addColorStop(0, '#ffffff'); glow.addColorStop(1, '#b8c2cc')
+            context.fillStyle = glow
+            context.fillRect(0, 0, 256, 256)
+            context.strokeStyle = 'rgba(90,100,115,0.35)'
+            context.lineWidth = 1.5
+            for (let k = 16; k < 256; k += 16) {
+                context.beginPath(); context.moveTo(k, 0); context.lineTo(k, 256); context.stroke()
+                context.beginPath(); context.moveTo(0, k); context.lineTo(256, k); context.stroke()
+            }
+            context.strokeStyle = '#3a414a'
+            context.lineWidth = 14
+            context.strokeRect(0, 0, 256, 256)
+        }) }),
     }
     return shared
 }
@@ -762,14 +779,54 @@ function Hull({ theme }) {
 
 // Station screens; during a scan a bright line wipes across each (later the
 // further it is from the station that started it) and leaves it lit.
-const STATION_SCREEN = /* glsl */`uniform float time; uniform float variant; uniform float scan; uniform vec3 origin;
-varying vec2 vUv; varying vec3 vWorld; ${GLSL_NOISE}
+// Each of the eight screens shows its own readout (by its `seed`): signal
+// traces, a sensor sweep with contacts, system gauges, or a contour plot of
+// the field outside. A scan from the desk sweeps across them all.
+const STATION_SCREEN = /* glsl */`uniform float time; uniform float scan; uniform vec3 origin;
+varying vec2 vUv; varying vec3 vWorld; varying float vSeed; ${GLSL_NOISE}
+float line(float d, float w) { return smoothstep(w, 0.0, abs(d)); }
 void main(){
     vec2 g = vUv * vec2(6.0, 3.0);
-    float cell = kitHash(vec3(floor(g), 2.0 + variant));
-    float wave = smoothstep(0.03, 0.0, abs(fract(vUv.y * 3.0) - 0.5 - 0.3 * sin(vUv.x * 30.0 + time * 2.0 + cell * 6.0)));
-    float bars = step(fract(g.y), 0.2 + 0.6 * kitNoise(vec3(floor(g.x * 3.0), time, cell))) * step(0.6, cell);
-    vec3 c = vec3(0.02, 0.06, 0.1) + vec3(0.25, 0.85, 1.0) * (wave * 0.8 + bars * 0.4) + vec3(1.0, 0.6, 0.2) * step(0.97, cell) * 0.5;
+    float cell = kitHash(vec3(floor(g), 2.0 + vSeed));
+    float mode = mod(vSeed, 4.0);
+    vec3 ink = vec3(0.25, 0.85, 1.0);
+    vec3 c = vec3(0.02, 0.06, 0.1);
+    vec2 p = vec2(vUv.x * 2.875, vUv.y);
+    // Text-like rows down the right-hand side of every readout.
+    float rows = step(2.25, p.x) * step(0.5, fract(vUv.y * 14.0)) * step(fract(vUv.y * 14.0), 0.8)
+        * step(p.x, 2.35 + 0.45 * kitHash(vec3(floor(vUv.y * 14.0), vSeed, floor(time * 0.5 + vSeed))));
+    if (mode < 1.0) {
+        float wave = line(fract(vUv.y * 3.0) - 0.5 - 0.3 * sin(vUv.x * 30.0 + time * 2.0 + cell * 6.0), 0.03);
+        float bars = step(fract(g.y), 0.2 + 0.6 * kitNoise(vec3(floor(g.x * 3.0), time, cell))) * step(0.6, cell);
+        c += ink * (wave * 0.8 + bars * 0.4) + vec3(1.0, 0.6, 0.2) * step(0.97, cell) * 0.5;
+    } else if (mode < 2.0) {
+        vec2 q = p - vec2(0.62, 0.5);
+        float r = length(q);
+        float a = atan(q.y, q.x);
+        float sweep = mod(time * 1.3 + vSeed - a, 6.2832);
+        float disc = step(r, 0.44);
+        c += ink * disc * (line(fract(r * 9.0) - 0.5, 0.05) * 0.25 + line(q.x, 0.004) * 0.3 + line(q.y, 0.004) * 0.3 + exp(-sweep * 3.0) * 0.55);
+        for (int i = 0; i < 5; i++) {
+            float fi = float(i);
+            vec2 b = vec2(kitHash(vec3(fi, vSeed, 1.0)) - 0.5, kitHash(vec3(fi, vSeed, 2.0)) - 0.5) * 0.6;
+            float ba = mod(time * 1.3 + vSeed - atan(b.y, b.x), 6.2832);
+            c += vec3(1.0, 0.7, 0.3) * smoothstep(0.025, 0.0, length(q - b)) * exp(-ba * 0.7) * 1.4;
+        }
+        c += ink * line(r - 0.44, 0.006) * 0.8;
+    } else if (mode < 3.0) {
+        float column = floor(p.x / 0.28);
+        float level = 0.15 + 0.7 * kitNoise(vec3(column * 1.7, time * 0.4, vSeed));
+        float inBar = step(0.06, fract(p.x / 0.28)) * step(fract(p.x / 0.28), 0.8) * step(p.x, 2.2) * step(0.12, vUv.y);
+        float filled = step(vUv.y, 0.12 + level * 0.78) * step(0.5, fract(vUv.y * 24.0));
+        vec3 tone = mix(ink, vec3(1.0, 0.65, 0.25), step(0.8, level));
+        c += tone * inBar * (filled * 0.75 + 0.08) + ink * line(vUv.y - 0.1, 0.006) * 0.6 * step(p.x, 2.2);
+    } else {
+        float h = kitFbm(vec3(p * 2.2 + vec2(time * 0.04, 0.0), vSeed));
+        c += ink * line(fract(h * 9.0) - 0.5, 0.09) * 0.55 * step(p.x, 2.2);
+        vec2 ship = vec2(0.9 + 0.5 * sin(time * 0.2 + vSeed), 0.5 + 0.25 * sin(time * 0.31));
+        c += vec3(1.0, 0.7, 0.3) * line(length(p - ship) - 0.04, 0.008) * 1.2;
+    }
+    c += ink * rows * 0.45;
     float t = scan - distance(vWorld.xz, origin.xz) * 0.06;
     if (t > 0.0 && t < 3.0) {
         float x = t / 0.8;
@@ -781,6 +838,10 @@ void main(){
     gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
 }`
+
+// The screens carry a per-screen `seed` (Stations).
+const SCREEN_VERTEX = `attribute float seed; varying vec2 vUv; varying vec3 vWorld; varying float vSeed;
+void main(){ vUv = uv; vSeed = seed; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }`
 
 const WORLD_VERTEX = `varying vec2 vUv; varying vec3 vWorld;
 void main(){ vUv = uv; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }`
@@ -837,8 +898,8 @@ function Stations({ scope, active }) {
     const { hull, cyan, fit } = materials()
     const scan = useRef({ age: 99, reported: true, origin: new THREE.Vector3() })
     const screen = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 }, variant: { value: 0 }, scan: { value: 99 }, origin: { value: new THREE.Vector3() } },
-        vertexShader: WORLD_VERTEX, fragmentShader: STATION_SCREEN, fog: false, toneMapped: false,
+        uniforms: { time: { value: 0 }, scan: { value: 99 }, origin: { value: new THREE.Vector3() } },
+        vertexShader: SCREEN_VERTEX, fragmentShader: STATION_SCREEN, fog: false, toneMapped: false,
     }), [])
     useTime([screen])
     const overlay = useMemo(() => new THREE.ShaderMaterial({
@@ -921,7 +982,11 @@ function Stations({ scope, active }) {
             bases.push({ geometry: body, ...local(placement, [0, 0, 0]) })
             fittings.push({ geometry: fitting, ...local(placement, [0, 0, 0]) })
             desks.push({ geometry: new THREE.PlaneGeometry(3.9, 0.54), ...local(placement, [0, 0.868, 0.29], [-Math.PI / 2 + 0.22, 0, 0]) })
-            for (const x of [-1.0, 1.0]) screens.push({ geometry: new THREE.PlaneGeometry(1.84, 0.64), ...local(placement, [x, screenY, screenZ], [-0.22, 0, 0]) })
+            for (const x of [-1.0, 1.0]) {
+                const plane = new THREE.PlaneGeometry(1.84, 0.64)
+                plane.setAttribute('seed', new THREE.Float32BufferAttribute(new Float32Array(4).fill(screens.length * 5 + 2), 1))
+                screens.push({ geometry: plane, ...local(placement, [x, screenY, screenZ], [-0.22, 0, 0]) })
+            }
             holos.push({ geometry: new THREE.PlaneGeometry(2.2, 1.0), ...local(placement, [0, 2.44, -0.64], [-0.05, 0, 0]) })
             strips.push({ geometry: new THREE.BoxGeometry(3.98, 0.02, 0.02), ...local(placement, [0, 0.79, 0.595]) },
                 { geometry: new THREE.BoxGeometry(3.98, 0.02, 0.02), ...local(placement, [0, 0.045, 0.39]) },
@@ -1280,19 +1345,40 @@ function ExitWall() {
         fitText(context, 'OBSERVATION  DECK  ·  03', { x: width / 2, y: height / 2 - 4, width: width - 120, size: 74, weight: 600, family: 'Arial, sans-serif' })
         context.fillRect(60, height - 22, width - 120, 4)
     }), [])
-    const parts = useMemo(() => ({ locker: lockerGeometry(), cabinet: extinguisherCabinet(), metal: materials().fit,
+    const parts = useMemo(() => ({ locker: lockerGeometry(), cabinet: extinguisherCabinet(), metal: materials().fit, bench: benchGeometry(), planter: planterGeometry(),
+        paint: (texture => new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.4, roughness: [0.62, 0.34] }), vertexColors: true, metalness: 0.4 }))(lockerPaintTexture()),
+        leaf: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }),
+        label: new THREE.MeshStandardMaterial({ map: lockerLabelTexture(), roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1 }),
+        labels: mergeGeometries([-1, 1].flatMap(side => [0, 1, 2, 3].map(index => {
+            // Each nameplate shows its own cell of the label sheet (2 x 8).
+            const cell = (side > 0 ? 4 : 0) + index
+            const plane = new THREE.PlaneGeometry(0.22, 0.06).rotateY(Math.PI).translate(side * (2.55 + index * 0.62), 1.65, BACK - 0.557)
+            const uv = plane.getAttribute('uv')
+            for (let k = 0; k < uv.count; k += 1) uv.setXY(k, (cell % 2 + uv.getX(k)) / 2, 1 - (Math.floor(cell / 2) + 1 - uv.getY(k)) / 8)
+            return plane
+        }))),
         glass: new THREE.MeshStandardMaterial({ color: '#bfe2ff', transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.6, depthWrite: false }),
         keypad: new THREE.MeshBasicMaterial({ map: keypadTexture(), toneMapped: false }) }), [])
     useEffect(() => () => {
-        for (const item of [parts.locker, parts.cabinet.frame, parts.cabinet.bottle, parts.cabinet.glass, parts.glass, parts.keypad]) item.dispose()
+        for (const item of [parts.locker, parts.cabinet.frame, parts.cabinet.bottle, parts.cabinet.glass, parts.glass, parts.keypad, parts.bench, parts.planter.pot, parts.planter.leaves,
+            parts.paint, parts.leaf, parts.label, parts.labels]) item.dispose()
     }, [parts])
-    const lockers = useMemo(() => [-1, 1].flatMap(side => [0, 1, 2, 3].map(index => ({ position: [side * (2.55 + index * 0.62), 1.1, BACK - 0.28] }))), [])
+    // Painted steel, each a slightly different batch; one door is a newer replacement.
+    const lockers = useMemo(() => [-1, 1].flatMap(side => [0, 1, 2, 3].map(index => ({ position: [side * (2.55 + index * 0.62), 1.1, BACK - 0.28],
+        color: side > 0 && index === 2 ? '#a9bcd8' : ['#8f9aa8', '#96a0ad', '#8a95a3', '#939daa'][(index + (side > 0 ? 1 : 0)) % 4] }))), [])
     const leds = useMemo(() => lockers.map(item => ({ position: [item.position[0] + 0.19, 1.28, BACK - 0.567] })), [lockers])
     const led = useMemo(() => new THREE.PlaneGeometry(0.03, 0.05).rotateY(Math.PI), [])
     // Cabinets stand off the wall on brackets, clear of its conduits.
     const cabinets = useMemo(() => [-1, 1].flatMap(side => [-10.1, -17.6].map(z => ({ position: [side * 7.26, 0.9, z], rotation: [0, side > 0 ? 0 : Math.PI, 0] }))), [])
     return <group name="asset:exit-wall">
-        <Instances geometry={parts.locker} material={parts.metal} items={lockers} />
+        <Instances geometry={parts.locker} material={parts.paint} items={lockers} />
+        <mesh geometry={parts.labels} material={parts.label} />
+        {/* A bench before the right-hand lockers, a helmet left on it; a planter by the left. */}
+        <mesh name="asset:bench" geometry={parts.bench} material={parts.metal} position={[3.48, 0, BACK - 1.0]} />
+        <group name="asset:planter" position={[-5.0, 0, BACK - 0.9]}>
+            <mesh geometry={parts.planter.pot} material={parts.metal} />
+            <mesh geometry={parts.planter.leaves} material={parts.leaf} />
+        </group>
         <Instances geometry={led} material={cyan} items={leds} />
         <mesh material={frame} position={[0, 4.75, BACK - 0.06]}><boxGeometry args={[4.0, 0.62, 0.08]} /></mesh>
         <mesh position={[0, 4.75, BACK - 0.105]} rotation={[0, Math.PI, 0]}><planeGeometry args={[3.8, 0.52]} />
@@ -1305,6 +1391,79 @@ function ExitWall() {
             <mesh geometry={parts.cabinet.bottle} material={parts.metal} />
             <mesh geometry={parts.cabinet.glass} material={parts.glass} renderOrder={2} />
         </group>)}
+    </group>
+}
+
+// Locker paint: a satin enamel with fine orange peel, scuffs and scratches
+// to bare metal, chipped edges and grime gathered toward the foot.
+const lockerPaintTexture = () => paintedTexture('ship-locker-paint', 512, (context, size, random) => {
+    speckle(context, size, random, { base: '#c9ced5', flecks: ['#c3c8cf', '#cfd4da', '#bec4cb'], count: 14000, flecksSize: [0.5, 1.4],
+        blotches: [['rgba(60,50,40,0.06)', 20, 70], ['rgba(255,255,255,0.05)', 14, 60]] })
+    const grime = context.createLinearGradient(0, size * 0.6, 0, size)
+    grime.addColorStop(0, 'rgba(40,36,30,0)')
+    grime.addColorStop(1, 'rgba(40,36,30,0.32)')
+    context.fillStyle = grime
+    context.fillRect(0, 0, size, size)
+    context.lineCap = 'round'
+    for (let index = 0; index < 70; index += 1) {
+        const [x, y, a, l] = [random() * size, random() * size, random() * Math.PI, 8 + random() * 40]
+        context.strokeStyle = random() < 0.7 ? 'rgba(235,240,245,0.45)' : 'rgba(30,30,32,0.3)'
+        context.lineWidth = 0.6 + random()
+        context.beginPath(); context.moveTo(x, y); context.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); context.stroke()
+    }
+    // Chips along the edges, where doors and hands knock the paint off.
+    for (let index = 0; index < 120; index += 1) {
+        const along = random() * size
+        const edge = Math.floor(random() * 4)
+        const inset = random() ** 3 * 14
+        const [x, y] = [[along, inset], [along, size - inset], [inset, along], [size - inset, along]][edge]
+        context.fillStyle = random() < 0.6 ? 'rgba(225,230,236,0.7)' : 'rgba(70,60,50,0.5)'
+        context.beginPath(); context.ellipse(x, y, 1 + random() * 4, 1 + random() * 2.5, random() * 3, 0, Math.PI * 2); context.fill()
+    }
+}, { repeat: [1, 1] })
+
+// Locker nameplates, a sheet of eight: deck, number and a crew name.
+const lockerLabelTexture = () => paintedTexture('ship-locker-labels', 512, context => {
+    const names = ['IVERSEN', 'OKONJO', 'MARCHETTI', 'TALU', 'BRANDT', 'NAKASHIMA', 'QUILLON', 'ADEYEMI']
+    context.fillStyle = '#e9edf0'
+    context.fillRect(0, 0, 512, 512)
+    names.forEach((name, cell) => {
+        const [x, y] = [(cell % 2) * 256, Math.floor(cell / 2) * 64]
+        context.fillStyle = '#1d6f8a'
+        context.fillRect(x + 4, y + 4, 48, 56)
+        context.fillStyle = '#ffffff'
+        fitText(context, `0${cell + 1}`, { x: x + 28, y: y + 32, width: 40, size: 30, weight: 700, family: 'Arial, sans-serif' })
+        context.fillStyle = '#1a1e24'
+        fitText(context, name, { x: x + 152, y: y + 26, width: 184, size: 30, weight: 700, family: 'Arial, sans-serif' })
+        context.fillStyle = '#5a636e'
+        fitText(context, 'DECK 03 · CREW', { x: x + 152, y: y + 50, width: 184, size: 14, weight: 600, family: 'Arial, sans-serif' })
+        context.strokeStyle = '#9aa3ad'
+        context.lineWidth = 2
+        context.strokeRect(x + 1, y + 1, 254, 62)
+    })
+}, { repeat: [1, 1] })
+
+// A tool chest rolled up between the right-hand stations, a mug and a
+// datapad left on it.
+function ToolChest() {
+    const parts = useMemo(() => {
+        const { body, screen } = toolChestGeometry()
+        const display = paintedTexture('ship-datapad', 128, context => {
+            context.fillStyle = '#06131c'
+            context.fillRect(0, 0, 128, 128)
+            context.fillStyle = '#3fc8f0'
+            for (let row = 0; row < 9; row += 1) context.fillRect(10, 30 + row * 10, 30 + ((row * 37) % 70), 4)
+            context.fillRect(10, 8, 108, 12)
+            context.strokeStyle = '#ffb347'
+            context.lineWidth = 3
+            context.strokeRect(84, 34, 34, 34)
+        })
+        return { body, screen, display: new THREE.MeshBasicMaterial({ map: display, toneMapped: false, color: '#9aa8b4' }) }
+    }, [])
+    useEffect(() => () => { for (const item of Object.values(parts)) item.dispose() }, [parts])
+    return <group name="asset:tool-chest" position={[6.95, 0, -9.4]}>
+        <mesh geometry={parts.body} material={materials().fit} />
+        <mesh geometry={parts.screen} material={parts.display} />
     </group>
 }
 
@@ -1321,6 +1480,9 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
         context.fillRect(40 + column * 62, 104 + row * 36, 52, 28)
     }
 }, { repeat: [1, 1] })
+
+// The lockers' painted canvases are drawn in idle time ahead of a visit.
+prebuildWhenIdle([lockerPaintTexture, lockerLabelTexture])
 
 const PANEL_LIGHT = new THREE.Color('#dcecff')
 const CYAN_LIGHT = new THREE.Color('#57dcff')
@@ -1379,6 +1541,7 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
             <Crates />
             <Foreground />
             <ExitWall />
+            <ToolChest />
             <Holotable quality={quality} scope={world} active={visible} />
             <HoloScreen screen={world.screen} photo={photo} portal={world.print} />
             <HyperdriveThrottle screen={world.screen} drive={drive} scope={world} active={visible} />

@@ -129,6 +129,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             // at their surface instead of leaning through the glass.
             ...[-1, 1].map(side => box(side * 7.8, -10.3, 0.4, 20.6)),
             box(0, -20.55, 16, 0.9),
+            // The bench before the lockers, the planter by the door and the tool chest.
+            box(3.48, -0.6, 1.7, 0.45, 0, 0.5), box(-5.0, -0.5, 0.7, 0.7, 0, 1.0), box(6.95, -9.4, 0.55, 0.75, 0, 1.0),
         ],
         sky: { top: '#02030a', bottom: '#060818', stars: 1, nebula: 1 },
         // Just the holotable's broad glow on the deck; the ceiling panels and the
@@ -310,7 +312,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         // Campfire first (it flickers; phones light the first two), then the tent, the igloo and the lantern.
         points: [
             { position: [5.5, 1.1, -13], color: '#ff8a3c', intensity: 22, distance: 14 },
-            { position: [-12.4, 1.1, -19.6], color: '#ffa860', intensity: 9, distance: 8 },
+            { position: [-12.4, 1.1, -19.6], color: '#ffa860', intensity: 5, distance: 8 },
             { position: [-7.0, 0.8, -13.6], color: '#ffb066', intensity: 6, distance: 7 },
             { position: [2.52, 1.7, -6.4], color: '#ffc070', intensity: 4, distance: 7 },
         ],

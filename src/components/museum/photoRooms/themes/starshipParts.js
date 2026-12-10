@@ -89,6 +89,15 @@ export function chairGeometries() {
         [rounded(0.3, 0.15, 0.08, 0.035, 3), { p: [0, 1.36, 0.36], r: [0.16, 0, 0], c: '#ffffff' }],
         // Contrast piping down the backrest.
         [rounded(0.05, 0.56, 0.012, 0.004, 1), { p: [0, 0.97, 0.252], r: [0.16, 0, 0], c: '#9ab0c8' }],
+        // Side bolsters on the seat and back, in a darker panel, and the
+        // stitched seams that divide the back and the seat's front roll.
+        ...[-1, 1].flatMap(side => [
+            [rounded(0.09, 0.06, 0.46, 0.03, 3), { p: [side * 0.215, 0.59, 0.0], c: '#7f8ea2' }],
+            [rounded(0.085, 0.54, 0.1, 0.035, 3), { p: [side * 0.215, 0.97, 0.285], r: [0.16, 0, side * 0.04], c: '#7f8ea2' }],
+        ]),
+        [rounded(0.34, 0.012, 0.012, 0.004, 1), { p: [0, 1.08, 0.245], r: [0.16, 0, 0], c: '#5a6676' }],
+        [rounded(0.34, 0.012, 0.012, 0.004, 1), { p: [0, 0.82, 0.21], r: [0.16, 0, 0], c: '#5a6676' }],
+        [rounded(0.36, 0.012, 0.012, 0.004, 1), { p: [0, 0.583, -0.17], c: '#5a6676' }],
     ]
     return { frame: assemble(frame), cushion: assemble(cushion) }
 }
@@ -134,18 +143,109 @@ export function crateLabels() {
 
 // ------------------------------------------------------------------ the exit wall
 
-// A crew locker, door toward -z: body, a door standing proud with louvres,
-// handle, nameplate and hinges.
+// A crew locker, door toward -z: body on a dark kick plinth under a lipped
+// top, a door standing proud with a pressed panel, louvres top and bottom,
+// a recessed latch, a nameplate holder, hinges and a padlock hasp. White in
+// the vertex colours lets the painted-steel texture and instance tint show.
 export function lockerGeometry() {
-    const body = '#8f98a4'
-    const parts = [[rounded(0.58, 2.2, 0.5, 0.02, 1), { c: body }],
-        [rounded(0.5, 1.98, 0.025, 0.012, 1), { p: [0, 0.02, -0.255], c: '#a2abb6' }]]
-    for (const y of [0.78, 0.84, 0.9, -0.82, -0.88]) parts.push([rounded(0.34, 0.018, 0.018, 0.004, 1), { p: [0, y, -0.27], r: [0.6, 0, 0], c: '#2a2f36' }])
-    parts.push([rounded(0.03, 0.18, 0.035, 0.01, 1), { p: [0.19, 0.0, -0.285], c: '#2a2f36' }])
-    parts.push([rounded(0.2, 0.06, 0.006, 0.002, 1), { p: [0, 0.55, -0.27], c: '#e6ebf0' }])
-    for (const y of [-0.7, 0, 0.7]) parts.push([cylinder(0.012, 0.012, 0.09, 8), { p: [-0.25, y, -0.265], c: '#555d68' }])
-    parts.push([rounded(0.6, 0.05, 0.52, 0.015, 1), { p: [0, 1.105, 0], c: '#5d6570' }])
+    const [paint, door, dark, steel] = ['#d8dee6', '#e8edf3', '#2a2f36', '#9aa3ad']
+    const parts = [[rounded(0.58, 2.04, 0.5, 0.02, 1), { p: [0, 0.04, 0], c: paint }],
+        [rounded(0.56, 0.08, 0.46, 0.01, 1), { p: [0, -1.06, 0.01], c: dark }],
+        [rounded(0.6, 0.05, 0.52, 0.015, 1), { p: [0, 1.085, 0], c: '#9ca4ae' }],
+        [rounded(0.5, 1.92, 0.025, 0.012, 2), { p: [0, 0.06, -0.255], c: door }],
+        [rounded(0.36, 0.86, 0.012, 0.012, 2), { p: [0, -0.3, -0.27], c: door }]]
+    for (let k = 0; k < 6; k += 1) parts.push([rounded(0.3, 0.016, 0.02, 0.005, 1), { p: [0, 0.74 + k * 0.045, -0.27], r: [0.6, 0, 0], c: dark }])
+    for (let k = 0; k < 3; k += 1) parts.push([rounded(0.3, 0.016, 0.02, 0.005, 1), { p: [0, -0.78 - k * 0.045, -0.27], r: [0.6, 0, 0], c: dark }])
+    // The latch: a dark recessed cup and a steel lever, a hasp beside it.
+    parts.push([rounded(0.06, 0.2, 0.012, 0.01, 1), { p: [0.19, 0.06, -0.27], c: dark }])
+    parts.push([rounded(0.026, 0.15, 0.025, 0.008, 1), { p: [0.19, 0.06, -0.285], c: steel }])
+    parts.push([rounded(0.04, 0.03, 0.02, 0.006, 1), { p: [0.19, -0.07, -0.28], c: steel }])
+    // Nameplate holder (its label is drawn separately) and three hinges.
+    parts.push([rounded(0.24, 0.08, 0.008, 0.003, 1), { p: [0, 0.55, -0.272], c: steel }])
+    for (const y of [-0.7, 0.06, 0.82]) parts.push([cylinder(0.012, 0.012, 0.1, 8), { p: [-0.255, y, -0.27], c: steel }])
     return assemble(parts)
+}
+
+// A bench before the lockers, a unit long, its seat 0.45 up: two steel
+// trestles and a padded top; a flight helmet left at one end.
+export function benchGeometry(length = 1.6) {
+    const steel = '#5a636e'
+    const parts = [[rounded(length, 0.07, 0.36, 0.03, 2), { p: [0, 0.415, 0], c: '#30363f' }],
+        [rounded(length - 0.04, 0.02, 0.32, 0.008, 1), { p: [0, 0.372, 0], c: steel }]]
+    for (const x of [-1, 1].map(side => side * (length / 2 - 0.18))) {
+        for (const z of [-0.13, 0.13]) parts.push([rounded(0.04, 0.37, 0.04, 0.01, 1), { p: [x, 0.185, z], c: steel }])
+        parts.push([rounded(0.05, 0.04, 0.34, 0.012, 1), { p: [x, 0.02, 0], c: '#2a2f36' }])
+        parts.push([rounded(0.03, 0.03, 0.26, 0.008, 1), { p: [x, 0.16, 0], c: steel }])
+    }
+    // The helmet: a white shell with an orange stripe, a dark visor and a
+    // neck ring, resting on its side on the pad.
+    const hx = length / 2 - 0.3
+    parts.push([new THREE.SphereGeometry(0.15, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.72), { p: [hx, 0.6, 0], r: [0, 0.4, 0],
+        c: p => (Math.abs(p.x - hx - p.z * 0.42) < 0.018 && p.y > 0.6 ? C('#e0762a') : C('#e6e9ee')) }])
+    parts.push([new THREE.SphereGeometry(0.153, 20, 10, -Math.PI / 2 - 0.95, 1.9, Math.PI * 0.28, Math.PI * 0.3), { p: [hx, 0.6, 0], r: [0, 0.4, 0], c: '#0e1218' }])
+    parts.push([new THREE.TorusGeometry(0.12, 0.02, 8, 24), { p: [hx, 0.475, 0], r: [Math.PI / 2, 0, 0], c: '#3a4048' }])
+    return assemble(parts)
+}
+
+// A hydroponic planter by the door: a steel trough on feet with a lit rim,
+// soil, and a clump of long sword leaves arching out of it.
+export function planterGeometry(seed = 3) {
+    let s = seed
+    const random = () => ((s = (s * 16807) % 2147483647) / 2147483647)
+    const pot = assemble([
+        [rounded(0.5, 0.46, 0.5, 0.03, 2), { p: [0, 0.27, 0], c: '#59626d' }],
+        [rounded(0.54, 0.04, 0.54, 0.015, 1), { p: [0, 0.5, 0], c: '#3a414a' }],
+        [rounded(0.44, 0.02, 0.44, 0.01, 1), { p: [0, 0.48, 0], c: '#2b2118' }],
+        ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => [rounded(0.05, 0.05, 0.05, 0.012, 1), { p: [a * 0.21, 0.025, b * 0.21], c: '#2a2f36' }]),
+        [rounded(0.3, 0.07, 0.006, 0.003, 1), { p: [0, 0.3, -0.252], c: '#c9d2dc' }],
+    ])
+    const blades = []
+    for (let index = 0; index < 26; index += 1) {
+        const yaw = random() * Math.PI * 2
+        const lean = 0.15 + random() * 0.55
+        const height = 0.55 + random() * 0.6
+        const blade = new THREE.PlaneGeometry(0.09, height, 1, 8).translate(0, height / 2, 0)
+        const position = blade.getAttribute('position')
+        for (let k = 0; k < position.count; k += 1) {
+            const t = Math.max(0, position.getY(k) / height)
+            // Tapering to a point, cupped, and bending over as it rises.
+            position.setX(k, position.getX(k) * (1 - t ** 1.6) * (0.8 + random() * 0.05))
+            position.setZ(k, -Math.abs(position.getX(k)) * 0.5 + (lean * t + 0.35 * t * t * lean) * height * 0.6)
+            position.setY(k, position.getY(k) * (1 - 0.18 * t * lean))
+        }
+        blade.computeVertexNormals()
+        const [dark, light] = [new THREE.Color('#1f4a26'), new THREE.Color(random() < 0.3 ? '#8aa83c' : '#3f7a34')]
+        blades.push([blade, { p: [(random() - 0.5) * 0.2, 0.48, (random() - 0.5) * 0.2], r: [0, yaw, 0], c: p => dark.clone().lerp(light, Math.min(1, (p.y - 0.48) / 0.7)) }])
+    }
+    return { pot, leaves: assemble(blades) }
+}
+
+// A rolling tool chest: a safety-orange cabinet of drawers on casters with a
+// lidded top, chrome pulls, a side bar; a mug, a spanner and a datapad on
+// top. `screen` is the datapad's display.
+export function toolChestGeometry() {
+    const [paint, dark, chrome] = ['#c2561e', '#22262c', '#b8c0c8']
+    const parts = [[rounded(0.46, 0.78, 0.62, 0.02, 2), { p: [0, 0.5, 0], c: paint }],
+        [rounded(0.48, 0.05, 0.64, 0.015, 1), { p: [0, 0.915, 0], c: dark }]]
+    const drawers = [[0.8, 0.1], [0.68, 0.1], [0.55, 0.12], [0.39, 0.16], [0.2, 0.18]]
+    for (const [y, h] of drawers) {
+        parts.push([rounded(0.012, h - 0.015, 0.58, 0.004, 1), { p: [-0.232, y, 0], c: '#a94a18' }])
+        parts.push([rounded(0.02, 0.018, 0.4, 0.006, 1), { p: [-0.245, y + h * 0.28, 0], c: chrome }])
+    }
+    for (const [x, z] of [[-0.18, -0.26], [-0.18, 0.26], [0.18, -0.26], [0.18, 0.26]]) {
+        parts.push([cylinder(0.035, 0.035, 0.03, 12).rotateX(Math.PI / 2), { p: [x, 0.04, z], c: '#15171a' }])
+        parts.push([rounded(0.05, 0.05, 0.05, 0.01, 1), { p: [x, 0.09, z], c: dark }])
+    }
+    parts.push([unitCylinder(0.012, 8), { from: [-0.1, 0.75, -0.36], to: [0.1, 0.75, -0.36], c: chrome }])
+    for (const x of [-0.1, 0.1]) parts.push([unitCylinder(0.01, 6), { from: [x, 0.75, -0.31], to: [x, 0.75, -0.365], c: chrome }])
+    // The mug, the spanner and the datapad's case.
+    parts.push([new THREE.LatheGeometry([[0, 0], [0.04, 0], [0.043, 0.1], [0.039, 0.1], [0.037, 0.006], [0, 0.006]].map(([r, y]) => new THREE.Vector2(r, y)), 16),
+        { p: [0.08, 0.94, -0.17], c: '#d9dde2' }])
+    parts.push([new THREE.TorusGeometry(0.028, 0.007, 5, 10, Math.PI), { p: [0.123, 0.99, -0.17], r: [0, 0, -Math.PI / 2], c: '#d9dde2' }])
+    parts.push([rounded(0.035, 0.012, 0.26, 0.005, 1), { p: [-0.05, 0.946, 0.12], r: [0, 0.4, 0], c: chrome }])
+    parts.push([rounded(0.2, 0.014, 0.28, 0.012, 2), { p: [0.02, 0.947, -0.02], r: [0, -0.2, 0], c: dark }])
+    const screen = new THREE.PlaneGeometry(0.17, 0.24).rotateX(-Math.PI / 2).rotateY(-0.2).translate(0.02, 0.955, -0.02)
+    return { body: assemble(parts), screen }
 }
 
 // A wall cabinet for an extinguisher (door toward -x local, glazed), on
