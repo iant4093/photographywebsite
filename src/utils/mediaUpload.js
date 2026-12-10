@@ -1,4 +1,6 @@
-import { requestUploadUrls, uploadFileToS3 } from './adminApi'
+import {
+    completeMultipartUpload, requestUploadUrls, signUploadParts, uploadFileToS3, uploadMultipartToS3,
+} from './adminApi'
 import { uploadOriginalFilename } from './mediaUrls'
 
 // Probe four transfers, then keep the extra concurrency only when measured
@@ -58,30 +60,41 @@ export function createMediaUploadSession({ albumId, s3Prefix, entries, video = f
             const concurrency = createUploadConcurrency()
             let authorizationQueue = []
             let authorizationTimer
+            // getSession refreshes an expired Cognito token here, which matters
+            // for a long video upload that outlasts the token.
+            async function currentToken() {
+                const token = await new Promise((resolve, reject) => {
+                    const cancel = () => reject(signal.reason || new DOMException('Upload cancelled.', 'AbortError'))
+                    if (signal.aborted) { cancel(); return }
+                    signal.addEventListener('abort', cancel, { once: true })
+                    Promise.resolve().then(getIdToken).then(resolve, reject)
+                        .finally(() => signal.removeEventListener('abort', cancel))
+                })
+                signal.throwIfAborted()
+                return token
+            }
             async function flushAuthorization() {
                 authorizationTimer = null
                 const queue = authorizationQueue
                 authorizationQueue = []
                 const parts = queue.flatMap(entry => entry.parts)
                 try {
-                    // getSession refreshes an expired Cognito token here.
-                    const token = await new Promise((resolve, reject) => {
-                        const cancel = () => reject(signal.reason || new DOMException('Upload cancelled.', 'AbortError'))
-                        if (signal.aborted) { cancel(); return }
-                        signal.addEventListener('abort', cancel, { once: true })
-                        Promise.resolve().then(getIdToken).then(resolve, reject)
-                            .finally(() => signal.removeEventListener('abort', cancel))
-                    })
-                    signal.throwIfAborted()
+                    const token = await currentToken()
                     const { uploads } = await requestUploadUrls(token, albumId, parts.map(part => ({
                         filename: part.filename, contentType: part.kind === 'thumbnail' ? 'image/jpeg' : part.file.type,
                         size: part.file.size, kind: part.kind,
-                    })), { signal })
+                    })), { signal, multipart: true })
                     if (!Array.isArray(uploads) || uploads.length !== parts.length ||
-                        uploads.some(upload => !upload?.uploadUrl || !upload?.key)) {
+                        uploads.some(upload => !upload?.key || !(upload.uploadUrl || upload.multipart?.uploadId))) {
                         throw new Error('The service returned incomplete upload permissions. Please retry.')
                     }
-                    parts.forEach((part, index) => { part.upload = uploads[index] })
+                    parts.forEach((part, index) => {
+                        const upload = uploads[index]
+                        // A started part upload is kept across retries so only
+                        // the missing pieces of a big video are sent again.
+                        if (upload.multipart) part.multipart = { ...upload.multipart, key: upload.key }
+                        else part.upload = upload
+                    })
                     queue.forEach(entry => entry.resolve())
                 } catch (error) {
                     queue.forEach(entry => entry.reject(error))
@@ -123,7 +136,8 @@ export function createMediaUploadSession({ albumId, s3Prefix, entries, video = f
                 }
                 signal.throwIfAborted()
                 const parts = state.parts.filter(part => !part.done)
-                await authorize(parts)
+                const unsigned = parts.filter(part => !part.multipart)
+                if (unsigned.length) await authorize(unsigned)
                 await settleAll(parts.map(async part => {
                     const publish = transfer.progressFor(`${state.index}:${part.kind}`, part.file)
                     let loaded = 0
@@ -132,16 +146,37 @@ export function createMediaUploadSession({ albumId, s3Prefix, entries, video = f
                         loaded = event.loaded
                         publish(event)
                     }
+                    async function send() {
+                        if (!part.multipart) {
+                            await uploadFileToS3(part.upload.uploadUrl, part.file, part.upload.requiredHeaders, { onProgress, signal })
+                            part.key = part.upload.key
+                            return
+                        }
+                        const { key, uploadId } = part.multipart
+                        const reference = { key, uploadId, size: part.file.size }
+                        try {
+                            await uploadMultipartToS3(part.file, part.multipart, {
+                                signal, onProgress,
+                                signParts: async numbers => signUploadParts(await currentToken(), albumId, reference, numbers, { signal }),
+                                complete: async () => completeMultipartUpload(await currentToken(), albumId, reference, { signal }),
+                            })
+                        } catch (error) {
+                            // S3 discards unfinished part uploads after a day.
+                            // The next retry then starts this video over.
+                            if (error?.status === 404) delete part.multipart
+                            throw error
+                        }
+                        part.key = key
+                    }
                     try {
-                        await uploadFileToS3(part.upload.uploadUrl, part.file, part.upload.requiredHeaders, { onProgress, signal })
+                        await send()
                     } catch (error) {
                         // A retry after a long interruption may need a fresh
                         // URL. S3 checks expiry at the start of each request.
-                        if (error?.status !== 403) throw error
+                        if (error?.status !== 403 || part.multipart) throw error
                         await authorize([part])
-                        await uploadFileToS3(part.upload.uploadUrl, part.file, part.upload.requiredHeaders, { onProgress, signal })
+                        await send()
                     }
-                    part.key = part.upload.key
                     part.done = true
                     delete part.upload
                 }))

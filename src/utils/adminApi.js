@@ -41,9 +41,30 @@ export function requestUploadUrls(token, albumId, files, options = {}) {
     return apiFetch('/upload-url', {
         method: 'POST',
         headers: authHeaders(token),
-        body: JSON.stringify({ albumId, files }),
+        // multipart: big videos come back as a part upload instead of one URL.
+        body: JSON.stringify({ albumId, files, ...(options.multipart ? { multipart: true } : {}) }),
         signal: options.signal,
     })
+}
+
+// Both calls are safe to repeat: signing has no side effects, and completing
+// an already finished upload only confirms the stored file's size.
+export function signUploadParts(token, albumId, { key, uploadId, size }, partNumbers, options = {}) {
+    return apiFetch('/upload-url', {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({ action: 'signParts', albumId, key, uploadId, size, partNumbers }),
+        signal: options.signal,
+    }, { retries: 1 })
+}
+
+export function completeMultipartUpload(token, albumId, { key, uploadId, size }, options = {}) {
+    return apiFetch('/upload-url', {
+        method: 'POST',
+        headers: authHeaders(token),
+        body: JSON.stringify({ action: 'completeMultipart', albumId, key, uploadId, size }),
+        signal: options.signal,
+    }, { retries: 1, timeoutMs: 60_000 })
 }
 
 export function requestHeroUploadUrl(token, file, options = {}) {
@@ -70,6 +91,10 @@ export function completeHeroUpload(token, etag, options = {}) {
 
 export async function uploadFileToS3(...args) {
     return (await import('./uploadTransport')).uploadFileToS3(...args)
+}
+
+export async function uploadMultipartToS3(...args) {
+    return (await import('./uploadTransport')).uploadMultipartToS3(...args)
 }
 
 async function albumMutation(path, options, config) {

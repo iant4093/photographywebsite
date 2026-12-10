@@ -372,6 +372,7 @@ class ReleaseIntentTests(unittest.TestCase):
                 "GetAlbumsFunctionRole",
                 "GetAlbumFunctionRole",
                 "GetDownloadUrlFunctionRole",
+                "GetUploadUrlFunctionRole",
                 "GetSharedAlbumFunctionRole",
                 "GetAdminAlbumMediaFunctionRole",
                 "GetAuditLogFunctionRole",
