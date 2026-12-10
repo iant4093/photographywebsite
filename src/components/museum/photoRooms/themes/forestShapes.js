@@ -32,6 +32,21 @@ export function trunkGeometry(random, radius, height, lean, segments = 14, rows 
         position.setXYZ(index, x + lean[0] * bend, y, z + lean[1] * bend)
     }
     geometry.computeVertexNormals()
+    return barkUV(geometry, radius * 0.8, height)
+}
+
+// The bark texture repeats 3 x 2.2 times per unit of UV; lay a cylinder's
+// UVs out so one tile spans about BARK_TILE metres both ways (a whole number
+// of tiles round, so the seam matches) instead of stretching up the trunk.
+export const BARK_TILE = 1.35
+export function barkUV(geometry, radius, length, axis = 'y') {
+    const position = geometry.getAttribute('position')
+    const uv = geometry.getAttribute('uv')
+    const around = Math.max(1, Math.round(Math.PI * 2 * radius / BARK_TILE)) / 3
+    for (let index = 0; index < uv.count; index += 1) {
+        const along = axis === 'y' ? position.getY(index) : position.getX(index)
+        uv.setXY(index, uv.getX(index) * around, (along + length) / (BARK_TILE * 2.2))
+    }
     return geometry
 }
 

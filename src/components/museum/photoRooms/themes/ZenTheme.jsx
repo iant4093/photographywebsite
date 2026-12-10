@@ -9,7 +9,7 @@ import { ZenLife } from './ZenLife'
 import { useSeason } from './roomAmbience'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { museumSeason } from '../../../../utils/museumDaylight'
-import { asset, compose, merge, part, taperedTube } from './forestZenGeometry'
+import { asset, compose, craggy, merge, part, taperedTube } from './forestZenGeometry'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
 
@@ -65,10 +65,29 @@ const stoneTexture = () => paintedTexture('zen-granite', 512, (context, size, ra
     }
 }, { repeat: [2, 2] })
 
-const mossTexture = () => paintedTexture('zen-moss', 512, (context, size, random) => speckle(context, size, random, {
-    base: '#3f5a22', flecks: ['#4f6e2a', '#2e4418', '#5f7e34', '#6c8a3a', '#34481c'],
-    blotches: [['rgba(90,120,50,0.25)', 40, 40], ['rgba(30,44,16,0.25)', 40, 30]], count: 40000, flecksSize: [1, 3],
-}), { repeat: [3, 3] })
+// Cushion moss: tight little domes, lit on top and dark between, in a few greens.
+const mossTexture = () => paintedTexture('zen-moss-2', 512, (context, size, random) => {
+    speckle(context, size, random, {
+        base: '#2c3f18', flecks: ['#3a5220', '#22320f', '#4a6426'],
+        blotches: [['rgba(110,140,60,0.25)', 30, 60], ['rgba(16,24,8,0.3)', 30, 50]], count: 6000, flecksSize: [1, 2],
+    })
+    for (let index = 0; index < 2600; index += 1) {
+        const x = random() * size
+        const y = random() * size
+        const r = 3 + random() * 7
+        const tone = random()
+        const top = tone < 0.4 ? [120, 150, 60] : tone < 0.8 ? [96, 128, 46] : [140, 150, 70]
+        for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+            if (x + dx < -r || x + dx > size + r || y + dy < -r || y + dy > size + r) continue
+            const gradient = context.createRadialGradient(x + dx - r * 0.3, y + dy - r * 0.35, 0, x + dx, y + dy, r)
+            gradient.addColorStop(0, `rgba(${top[0]},${top[1]},${top[2]},0.95)`)
+            gradient.addColorStop(0.65, 'rgba(58,82,30,0.9)')
+            gradient.addColorStop(1, 'rgba(20,30,10,0)')
+            context.fillStyle = gradient
+            context.fillRect(x + dx - r, y + dy - r, r * 2, r * 2)
+        }
+    }
+}, { repeat: [2.5, 2.5] })
 
 const earthTexture = () => paintedTexture('zen-earth', 512, (context, size, random) => speckle(context, size, random, {
     base: '#262c1a', flecks: ['#323a20', '#1c2012', '#3a4224', '#2a2416'],
@@ -220,8 +239,56 @@ const bambooLeafTexture = () => paintedTexture('zen-bamboo-leaves', 512, (contex
     }
 })
 
-// Little five-pointed maple leaves, pale so instance colours give the red.
-const mapleTexture = () => paintedTexture('zen-maple', 512, (context, size, random) => {
+// The grove beyond the planted stalks, painted on a ring: stalks crowding
+// back into green shade under a ragged crown of leaves (clear above it).
+const groveTexture = () => {
+    const texture = paintedTexture('zen-grove', 1024, (context, size, random) => {
+        context.clearRect(0, 0, size, size)
+        const crown = x => size * (0.16 + 0.05 * Math.sin(x / size * Math.PI * 2 * 3 + 1) + 0.03 * Math.sin(x / size * Math.PI * 2 * 11))
+        const depth = context.createLinearGradient(0, size * 0.2, 0, size)
+        depth.addColorStop(0, '#2e4220')
+        depth.addColorStop(1, '#1a2612')
+        context.fillStyle = depth
+        context.fillRect(0, size * 0.32, size, size * 0.68)
+        // Stalks, the far ones darker and thinner, a node every so often.
+        for (let layer = 0; layer < 3; layer += 1) {
+            for (let index = 0; index < 90; index += 1) {
+                const x = random() * size
+                const w = 2 + layer * 2 + random() * 2
+                const top = crown(x) + random() * size * 0.12
+                const tone = 70 + layer * 35 + random() * 30
+                for (const dx of [-size, 0, size]) {
+                    context.fillStyle = `rgb(${tone * 0.8},${tone},${tone * 0.5})`
+                    context.fillRect(x + dx, top, w, size - top)
+                    context.fillStyle = 'rgba(20,30,10,0.6)'
+                    for (let y = top + 30 + random() * 40; y < size; y += 50 + random() * 30) context.fillRect(x + dx - 1, y, w + 2, 2)
+                }
+            }
+        }
+        // The crown: sprays of narrow leaves, dark below, catching light above.
+        for (let index = 0; index < 5200; index += 1) {
+            const x = random() * size
+            const y = crown(x) + Math.pow(random(), 1.6) * size * 0.5
+            const length = 6 + random() * 12
+            const lit = y < crown(x) + size * 0.08 && random() < 0.5
+            context.fillStyle = lit ? pick(random, ['#6f9a3c', '#86a84a', '#5c8a30']) : pick(random, ['#243a18', '#2e4a1e', '#3a5a24', '#1c3012'])
+            const angle = Math.PI * 0.5 + (random() - 0.5) * 2.2
+            for (const dx of [-size, 0, size]) {
+                context.save()
+                context.translate(x + dx, y)
+                context.rotate(angle)
+                context.beginPath(); context.ellipse(length / 2, 0, length / 2, 1.4, 0, 0, Math.PI * 2); context.fill()
+                context.restore()
+            }
+        }
+    }, { repeat: [7, 1] })
+    texture.wrapT = THREE.ClampToEdgeWrapping
+    return texture
+}
+
+// Japanese maple leaves: seven narrow, pointed lobes fanned from the stalk,
+// pale so instance colours give the red (each leaf a little lighter or darker).
+const mapleTexture = () => paintedTexture('zen-maple-2', 512, (context, size, random) => {
     context.clearRect(0, 0, size, size)
     context.strokeStyle = '#3a2418'
     context.lineWidth = 2
@@ -229,25 +296,80 @@ const mapleTexture = () => paintedTexture('zen-maple', 512, (context, size, rand
         const angle = random() * Math.PI * 2
         context.beginPath(); context.moveTo(size / 2, size / 2); context.lineTo(size / 2 + Math.cos(angle) * size * 0.4, size / 2 + Math.sin(angle) * size * 0.4); context.stroke()
     }
-    for (let index = 0; index < 340; index += 1) {
+    for (let index = 0; index < 620; index += 1) {
         const r = Math.sqrt(random()) * size * 0.42
         const a = random() * Math.PI * 2
-        const s = 10 + random() * 9
-        const tone = 190 + random() * 65
+        const s = 7 + random() * 6
+        const tone = 170 + random() * 85
         context.save()
         context.translate(size / 2 + Math.cos(a) * r, size / 2 + Math.sin(a) * r)
         context.rotate(random() * Math.PI * 2)
-        context.fillStyle = `rgb(${tone},${tone * (0.75 + random() * 0.2)},${tone * 0.7})`
-        context.beginPath()
-        for (let point = 0; point < 10; point += 1) {
-            const t = point / 10 * Math.PI * 2
-            const reach = point % 2 ? s * 0.42 : s
-            context.lineTo(Math.cos(t) * reach, Math.sin(t) * reach)
+        context.fillStyle = `rgb(${tone},${tone * (0.7 + random() * 0.25)},${tone * 0.66})`
+        for (let lobe = 0; lobe < 7; lobe += 1) {
+            const spread = (lobe - 3) / 3
+            const length = s * (1 - 0.45 * Math.abs(spread) ** 1.5)
+            context.save()
+            context.rotate(spread * 2.1)
+            context.beginPath()
+            context.moveTo(0, 0)
+            context.quadraticCurveTo(length * 0.5, -s * 0.16, length, 0)
+            context.quadraticCurveTo(length * 0.5, s * 0.16, 0, 0)
+            context.fill()
+            context.restore()
         }
-        context.fill()
+        context.strokeStyle = 'rgba(70,20,12,0.6)'
+        context.lineWidth = 1
+        context.beginPath(); context.moveTo(0, 0); context.lineTo(-s * 0.7, 0); context.stroke()
         context.restore()
     }
 })
+
+// One fallen petal or leaf (white; instance colours tint it).
+const fallenTexture = () => paintedTexture('zen-fallen', 64, context => {
+    context.clearRect(0, 0, 64, 64)
+    context.fillStyle = '#ffffff'
+    context.beginPath()
+    context.moveTo(32, 60)
+    context.bezierCurveTo(4, 44, 6, 10, 26, 6)
+    context.lineTo(32, 13)
+    context.lineTo(38, 6)
+    context.bezierCurveTo(58, 10, 60, 44, 32, 60)
+    context.fill()
+    context.strokeStyle = 'rgba(120,80,80,0.35)'
+    context.lineWidth = 2
+    context.beginPath(); context.moveTo(32, 58); context.lineTo(32, 16); context.stroke()
+})
+
+// Cherry bark: smooth reddish grey, banded with horizontal lenticels, a few
+// shallow cracks and pale lichen (u round the trunk, v up it in metres).
+const zenBarkTexture = () => paintedTexture('zen-bark', 512, (context, size, random) => {
+    speckle(context, size, random, {
+        base: '#6c5a52', flecks: ['#5a4842', '#7a6860', '#4a3a36', '#847268'],
+        blotches: [['rgba(40,30,28,0.35)', 30, 60], ['rgba(150,140,130,0.25)', 24, 50]], count: 9000, flecksSize: [1, 3],
+    })
+    for (let index = 0; index < 420; index += 1) {
+        const x = random() * size
+        const y = random() * size
+        const w = 8 + random() * 30
+        context.fillStyle = `rgba(${random() < 0.5 ? '40,26,22' : '170,150,130'},${0.45 + random() * 0.35})`
+        for (const dx of [-size, 0, size]) context.fillRect(x + dx, y, w, 2 + random() * 2.5)
+    }
+    for (let index = 0; index < 26; index += 1) {
+        const x0 = random() * size
+        const p = random() * 6
+        context.strokeStyle = 'rgba(30,20,18,0.5)'
+        context.lineWidth = 1 + random() * 1.5
+        context.beginPath()
+        for (let y = 0; y <= size; y += 8) context.lineTo(x0 + 6 * Math.sin(y / size * Math.PI * 2 + p) + 2 * Math.sin(y / size * Math.PI * 10 + p), y)
+        context.stroke()
+    }
+    for (let index = 0; index < 40; index += 1) {
+        const x = random() * size
+        const y = random() * size
+        context.fillStyle = 'rgba(170,180,150,0.35)'
+        context.beginPath(); context.ellipse(x, y, 4 + random() * 10, 3 + random() * 6, 0, 0, Math.PI * 2); context.fill()
+    }
+}, { repeat: [2, 1] })
 
 const blossomTexture = () => paintedTexture('zen-blossom-2', 512, (context, size, random) => {
     context.clearRect(0, 0, size, size)
@@ -296,7 +418,7 @@ const MATERIALS = {
         return this._stone ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.95, 0.65] }), vertexColors: true })
     },
     get pebble() { return this._pebble ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.8, 0.4] }) }) },
-    get moss() { return this._moss ??= new THREE.MeshStandardMaterial({ map: mossTexture(), ...reliefMaps(mossTexture(), { strength: 3.5, roughness: [1, 0.85] }), color: '#c4d4ac' }) },
+    get moss() { return this._moss ??= new THREE.MeshStandardMaterial({ map: mossTexture(), ...reliefMaps(mossTexture(), { strength: 4, roughness: [1, 0.85] }), color: '#c8d2b4', vertexColors: true }) },
     get wood() {
         return this._wood ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: [0.85, 0.6] }), vertexColors: true })
     },
@@ -307,7 +429,7 @@ const MATERIALS = {
     get tiles() { return this._tiles ??= new THREE.MeshStandardMaterial({ map: tileTexture(), ...reliefMaps(tileTexture(), { strength: 3, roughness: [0.7, 0.35] }), metalness: 0.25, side: THREE.DoubleSide }) },
     get shoji() { return this._shoji ??= new THREE.MeshBasicMaterial({ map: shojiTexture(), color: '#d8a868', toneMapped: false }) },
     get chochin() { return this._chochin ??= new THREE.MeshBasicMaterial({ map: chochinTexture(), toneMapped: false }) },
-    get bark() { return this._bark ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 3 }), color: '#6a5a52', roughness: 0.9 }) },
+    get bark() { return this._bark ??= new THREE.MeshStandardMaterial({ map: zenBarkTexture(), ...reliefMaps(zenBarkTexture(), { strength: 3, roughness: [0.95, 0.75] }), vertexColors: true }) },
     get blossom() {
         return this._blossom ??= swaying(new THREE.MeshStandardMaterial({ map: blossomTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.7,
             emissive: '#3a1a22', emissiveIntensity: 0.45 }), 0.04)
@@ -318,6 +440,8 @@ const MATERIALS = {
     },
     get stalk() { return this._stalk ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-stalk', [1, 7], false), roughness: 0.45 }) },
     get bambooLeaves() { return this._bambooLeaves ??= swaying(new THREE.MeshStandardMaterial({ map: bambooLeafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.6 }), 0.08) },
+    get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
+    get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }) },
     get fence() { return this._fence ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' }) },
     get rail() { return this._rail ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-rail', [8, 1], true), roughness: 0.5, vertexColors: true, color: '#b0a088' }) },
     get pad() { return this._pad ??= new THREE.MeshStandardMaterial({ map: padTexture(), roughness: 0.35, side: THREE.DoubleSide }) },
@@ -411,8 +535,19 @@ void rake() {
 // Everything carved or found in stone, merged into one mesh: the rock
 // groups, the stepping stones, the pond's rim, the four lanterns and the
 // basin. Moss settles on the tops. (The lanterns' fires are ZenLanterns.)
+// Old stone: darker under its overhangs and toward the ground, streaked
+// where rain runs off, in patchy tones; then moss (or snow) on the tops.
+const weathered = (top, amount) => {
+    const settle = top(amount)
+    return (color, point, normal) => {
+        const streak = 0.5 + 0.5 * Math.sin(point.x * 31 + point.z * 27) * Math.sin(point.y * 3.1 + point.x * 5)
+        color.multiplyScalar((normal.y < -0.3 ? 0.62 : 1) * (0.8 + 0.2 * Math.min(1, point.y / 0.9)) * (0.88 + 0.12 * streak))
+        settle(color, point, normal)
+    }
+}
+
 function lanternParts(parts, x, z, random, top = mossTop) {
-    const at = (geometry, y, rotation = [0, 0, 0], scale = 1) => parts.push(part(geometry, compose([x, y, z], rotation, scale), '#e0ddd4', top(0.7)))
+    const at = (geometry, y, rotation = [0, 0, 0], scale = 1) => parts.push(part(geometry, compose([x, y, z], rotation, scale), '#e0ddd4', weathered(top, 0.7)))
     const turn = random() * 0.5
     at(new THREE.CylinderGeometry(0.42, 0.48, 0.22, 6), 0.11, [0, turn, 0])
     at(new THREE.CylinderGeometry(0.3, 0.36, 0.1, 6), 0.27, [0, turn, 0])
@@ -421,7 +556,7 @@ function lanternParts(parts, x, z, random, top = mossTop) {
     at(new THREE.CylinderGeometry(0.36, 0.24, 0.16, 6), 1.14, [0, turn, 0])
     for (let corner = 0; corner < 6; corner += 1) {
         const a = turn + corner * Math.PI / 3 + Math.PI / 6
-        parts.push(part(new THREE.BoxGeometry(0.06, 0.36, 0.06), compose([x + Math.cos(a) * 0.21, 1.4, z - Math.sin(a) * 0.21], [0, a, 0]), '#e0ddd4'))
+        parts.push(part(new THREE.BoxGeometry(0.06, 0.36, 0.06), compose([x + Math.cos(a) * 0.21, 1.4, z - Math.sin(a) * 0.21], [0, a, 0]), '#e0ddd4', weathered(top, 0)))
     }
     at(new THREE.CylinderGeometry(0.26, 0.26, 0.05, 6), 1.6, [0, turn, 0])
     // Kasa: a hexagonal roof whose corners curl up.
@@ -443,21 +578,34 @@ function lanternParts(parts, x, z, random, top = mossTop) {
     at(new THREE.ConeGeometry(0.05, 0.1, 10), 2.16)
 }
 
-// A soft dome of moss with a gently lobed edge (no hard facets at the rim).
+// A soft mound of moss with a lobed edge, its top lumpy with cushions,
+// tucked down at the rim so it meets the sand (no hard facets).
 function mossMound(seed) {
     const random = seeded(seed)
-    const phases = [random() * 6, random() * 6, random() * 6]
-    const geometry = new THREE.SphereGeometry(1, 28, 7, 0, Math.PI * 2, 0, Math.PI / 2)
+    const phases = Array.from({ length: 6 }, () => random() * 6)
+    const geometry = new THREE.SphereGeometry(1, 48, 10, 0, Math.PI * 2, 0, Math.PI / 2)
     const position = geometry.getAttribute('position')
+    const uv = geometry.getAttribute('uv')
     for (let index = 0; index < position.count; index += 1) {
         const x = position.getX(index)
         const z = position.getZ(index)
+        const y = position.getY(index)
         const a = Math.atan2(z, x)
         const lobe = 1 + 0.12 * Math.sin(a * 3 + phases[0]) + 0.07 * Math.sin(a * 5 + phases[1]) + 0.04 * Math.sin(a * 9 + phases[2])
-        position.setXYZ(index, x * lobe, position.getY(index), z * lobe)
+        const lumps = 1 + y * (0.35 * Math.sin(x * 7 + phases[3]) * Math.sin(z * 6 + phases[4]) + 0.2 * Math.sin(x * 13 + z * 11 + phases[5]))
+        position.setXYZ(index, x * lobe, y * lumps, z * lobe)
+        uv.setXY(index, x * lobe * 0.5, z * lobe * 0.5)
     }
     geometry.computeVertexNormals()
     return geometry
+}
+// Moss shading: lighter on the crowns of the cushions, darker in the
+// hollows and where it tucks into the sand, patchy in tone.
+const DRY_MOSS = new THREE.Color('#d8d090')
+const MOSS_SHADE = (color, point, normal) => {
+    const patch = 0.5 + 0.5 * Math.sin(point.x * 2.3 + point.z * 1.7) * Math.sin(point.x * 0.9 - point.z * 2.9)
+    color.multiplyScalar(0.62 + 0.38 * Math.max(0, normal.y) + 0.12 * patch)
+    color.lerp(DRY_MOSS, 0.12 * (1 - patch))
 }
 
 // The garden's stones take tens of milliseconds to shape, too long for the
@@ -482,40 +630,57 @@ function buildStones(theme, winter) {
         const groups = [obstacles[6], obstacles[7], obstacles[15]].filter(Boolean)
         groups.forEach(({ position: [x, , z], size: [w, , d], rotationY }, index) => {
             asset(`rock-group-${index}`)
-            parts.push(part(rockGeometry(40 + index, 1, 4, 0.9), compose([x, 0.1, z], [0, rotationY, 0], [w * 0.5, 0.95 + index * 0.15, d * 0.5]), '#d8d4cc', mossTop(0.8)))
+            parts.push(part(craggy(rockGeometry(40 + index, 1, 4, 0.9), 40 + index, 0.05), compose([x, 0.1, z], [0, rotationY, 0], [w * 0.5, 0.95 + index * 0.15, d * 0.5]), '#d8d4cc', mossTop(0.8)))
             for (let extra = 0; extra < 2; extra += 1) {
                 const a = rotationY + extra * 2.6 + random()
                 const s = 0.25 + random() * 0.25
-                parts.push(part(rockGeometry(50 + index * 4 + extra, 1, 3), compose([x + Math.cos(a) * w * 0.6, 0.02, z - Math.sin(a) * d * 0.6], [0, random() * 6, 0], [s * 1.3, s, s]),
+                parts.push(part(craggy(rockGeometry(50 + index * 4 + extra, 1, 3), extra, 0.07), compose([x + Math.cos(a) * w * 0.6, 0.02, z - Math.sin(a) * d * 0.6], [0, random() * 6, 0], [s * 1.3, s, s]),
                     '#d8d4cc', mossTop(0.8)))
             }
-            mossParts.push(part(mossMound(60 + index), compose([x, -0.03, z], [0, rotationY, 0], [w * 0.7, 0.22, d * 0.7])))
+            mossParts.push(part(mossMound(60 + index), compose([x, -0.03, z], [0, rotationY, 0], [w * 0.7, 0.22, d * 0.7]), '#ffffff', MOSS_SHADE))
         })
         // Stepping stones up the middle to the pavilion's steps.
         for (let index = 0; index < 15; index += 1) {
             asset(`step-${index}`)
             const s = 0.42 + random() * 0.14
-            parts.push(part(rockGeometry(70 + index, 1, 2, 0.3), compose([Math.sin(index * 0.7) * 0.6, 0.0, -3.0 - index * 1.27], [0, random() * 3, 0], [s, 0.09, s * 0.85]),
+            parts.push(part(craggy(rockGeometry(70 + index, 1, 3, 0.3), index, 0.03), compose([Math.sin(index * 0.7) * 0.6, 0.0, -3.0 - index * 1.27], [0, random() * 3, 0], [s, 0.09, s * 0.85]),
                 '#ffffff', mossTop(0.08)))
         }
         // The pond's rim of stones.
         const pond = obstacles[0]
         const [px, , pz] = pond.position
         const [pw, , pd] = pond.size
-        for (let index = 0; index < 40; index += 1) {
+        // Stones of mixed sizes laid edge to edge round it (each set by the
+        // last one's width), dark and wet along the waterline, mossy on top.
+        const WET = new THREE.Color('#5a5850')
+        const rimShade = (color, point, normal) => {
+            mossTop(1)(color, point, normal)
+            const inward = Math.hypot((point.x - px) / (pw / 2), (point.z - pz) / (pd / 2)) < 1.06
+            if (inward) color.lerp(WET, THREE.MathUtils.clamp(1 - (point.y - 0.0) / 0.12, 0, 0.75))
+        }
+        let a = 0
+        let previous = 0
+        let first = 0
+        for (let index = 0; index < 80; index += 1) {
             asset(`pond-rim-${index}`)
-            const a = (index / 40) * Math.PI * 2
-            const s = 0.28 + random() * 0.18
-            parts.push(part(rockGeometry(100 + index, 1, 2), compose([px + Math.cos(a) * pw * 0.52, 0.02, pz + Math.sin(a) * pd * 0.52], [0, random() * 6, 0], [s * 1.3, s * 0.55, s]),
-                '#c8c4bc', mossTop(1)))
+            const big = random() < 0.3
+            const s = big ? 0.42 + random() * 0.14 : 0.2 + random() * 0.14
+            const flat = random() < 0.45
+            const radius = Math.hypot(Math.cos(a) * pw * 0.52, Math.sin(a) * pd * 0.52)
+            if (index) a += (previous + s * 1.25) * 0.9 / radius
+            else first = s * 1.25
+            if (index && a + (s * 1.25 + first) * 0.9 / radius > Math.PI * 2 + 0.02) break
+            previous = s * 1.25
+            const at = [px + Math.cos(a) * pw * 0.52 * (1 + (big ? 0.04 : -0.02)), 0.02, pz + Math.sin(a) * pd * 0.52 * (1 + (big ? 0.04 : -0.02))]
+            parts.push(part(craggy(rockGeometry(100 + index, 1, 2), index, 0.08), compose(at, [0, Math.PI / 2 - a + (random() - 0.5) * 0.3, 0], [s * 1.25, s * (flat ? 0.4 : 0.62), s]), '#c8c4bc', rimShade))
         }
         asset('pond-moss')
-        mossParts.push(part(new THREE.RingGeometry(1, 1.12, 48, 1).rotateX(-Math.PI / 2), compose([px, 0.012, pz], [0, 0, 0], [pw * 0.5, 1, pd * 0.5])))
+        mossParts.push(part(new THREE.RingGeometry(1, 1.12, 48, 1).rotateX(-Math.PI / 2), compose([px, 0.012, pz], [0, 0, 0], [pw * 0.5, 1, pd * 0.5]), '#ffffff', MOSS_SHADE))
         // Stone lanterns, with moss at their feet.
         obstacles.slice(2, 6).forEach(({ position: [x, , z] }, index) => {
             asset(`lantern-${index}`)
             lanternParts(parts, x, z, random, mossTop)
-            mossParts.push(part(mossMound(131 + index), compose([x, -0.03, z], [0, random() * 6, 0], [0.72, 0.16, 0.68])))
+            mossParts.push(part(mossMound(131 + index), compose([x, -0.03, z], [0, random() * 6, 0], [0.72, 0.16, 0.68]), '#ffffff', MOSS_SHADE))
         })
         // Tsukubai: a low basin among three stones.
         const basin = obstacles[12]
@@ -523,10 +688,10 @@ function buildStones(theme, winter) {
             asset('basin')
             const [bx, , bz] = basin.position
             parts.push(part(basinStone(random), compose([bx, 0, bz]), '#d0ccc4', mossTop(0.5)))
-            for (const [dx, dz, s] of [[-0.75, 0.35, 0.36], [0.55, 0.55, 0.28], [0.1, -0.7, 0.3]]) {
-                parts.push(part(rockGeometry(150 + Math.round(dx * 10), 1, 3), compose([bx + dx, 0.02, bz + dz], [0, random() * 6, 0], [s * 1.3, s, s]), '#d0ccc4', mossTop(0.9)))
+            for (const [dx, dz, s] of [[-0.75, 0.35, 0.36], [0.4, 0.68, 0.28], [0.1, -0.7, 0.3]]) {
+                parts.push(part(craggy(rockGeometry(150 + Math.round(dx * 10), 1, 3), dx * 10, 0.07), compose([bx + dx, 0.02, bz + dz], [0, random() * 6, 0], [s * 1.3, s, s]), '#d0ccc4', mossTop(0.9)))
             }
-            mossParts.push(part(mossMound(160), compose([bx, -0.03, bz], [0, 0, 0], [1.1, 0.2, 0.95])))
+            mossParts.push(part(mossMound(160), compose([bx, -0.03, bz], [0, 0, 0], [1.1, 0.2, 0.95]), '#ffffff', MOSS_SHADE))
         }
         // Flagstones under the entrance, edged with long kerb stones.
         asset('entrance-paving')
@@ -745,9 +910,12 @@ function Bridge({ obstacle }) {
 
 // ------------------------------------------------------------------- trees
 
+// Bark darkening and greening toward the roots.
+const MOSS_FOOT = (color, point) => color.lerp(MOSS, THREE.MathUtils.clamp(0.5 - point.y * 0.9, 0, 0.45)).multiplyScalar(0.75 + 0.25 * THREE.MathUtils.clamp(point.y, 0, 1))
+
 // A gnarled ornamental tree: a curving trunk, arching limbs and a canopy of
 // cards. Returns its wood (merged parts) and canopy cards.
-function gnarled(random, [x, z], { height, spread, limbs, cards, colours, wood, foliage }) {
+function gnarled(random, [x, z], { height, spread, limbs, cards, colours, wood, foliage, bark = '#ffffff' }) {
     const lean = random() * Math.PI * 2
     const trunkCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(Math.cos(lean) * 0.3, height * 0.35, Math.sin(lean) * 0.3),
@@ -756,14 +924,14 @@ function gnarled(random, [x, z], { height, spread, limbs, cards, colours, wood, 
     // A tapering trunk that flares into roots at the sand, its bark ridged.
     const flare = t => 1 + 0.9 * Math.max(0, 1 - t / 0.09) ** 2
     wood.push(part(taperedTube(trunkCurve, 28, t => 0.25 * (1 - 0.45 * t) * flare(t), 12,
-        { wobble: (t, a) => 1 + 0.06 * Math.sin(a * 5 + t * 9) + 0.25 * Math.max(0, 1 - t / 0.09) * Math.max(0, Math.sin(a * 4 + 1)) }), compose([x, 0, z]), '#ffffff'))
+        { wobble: (t, a) => 1 + 0.06 * Math.sin(a * 5 + t * 9) + 0.25 * Math.max(0, 1 - t / 0.09) * Math.max(0, Math.sin(a * 4 + 1)) }), compose([x, 0, z]), bark, MOSS_FOOT))
     const centres = []
     for (let index = 0; index < limbs; index += 1) {
         const start = trunkCurve.getPoint(0.45 + index * 0.5 / limbs)
         const angle = index * 2.4 + random()
         const end = start.clone().add(new THREE.Vector3(Math.cos(angle) * spread, 0.7 + random() * 0.9, Math.sin(angle) * spread))
         const middle = start.clone().lerp(end, 0.5).add(new THREE.Vector3(0, 0.45, 0))
-        wood.push(part(taperedTube(new THREE.QuadraticBezierCurve3(start, middle, end), 12, t => 0.1 * (1 - 0.65 * t), 7), compose([x, 0, z]), '#ffffff'))
+        wood.push(part(taperedTube(new THREE.QuadraticBezierCurve3(start, middle, end), 12, t => 0.1 * (1 - 0.65 * t), 7), compose([x, 0, z]), bark))
         centres.push(end)
     }
     centres.push(trunkCurve.getPoint(1).add(new THREE.Vector3(0, 0.4, 0)))
@@ -778,7 +946,7 @@ function gnarled(random, [x, z], { height, spread, limbs, cards, colours, wood, 
 }
 
 function Trees({ theme, quality }) {
-    const { wood, blossom, maple } = useMemo(() => {
+    const { wood, blossom, maple, fallen } = useMemo(() => {
         const random = seeded(15)
         const woodParts = []
         const blossomCards = []
@@ -791,9 +959,22 @@ function Trees({ theme, quality }) {
         for (const [number, obstacle] of theme.obstacles.slice(13, 15).entries()) {
             asset(`maple-${number}`)
             gnarled(random, [obstacle.position[0], obstacle.position[2]], { height: 3.1, spread: 2.1, limbs: 5, cards: Math.round(380 * many),
-                colours: ['#e0302a', '#c81e24', '#f0582a', '#a01820', '#ff7a30'], wood: woodParts, foliage: mapleCards })
+                colours: ['#e0302a', '#c81e24', '#f0582a', '#a01820', '#ff7a30'], wood: woodParts, foliage: mapleCards, bark: '#b0aaa8' })
         }
-        return { wood: merge(woodParts), blossom: blossomCards, maple: mapleCards }
+        // Petals and leaves fallen on the sand under each tree, thickest near the trunk.
+        const fallen = []
+        const scatter = ([tx, , tz], count, colours, reach) => {
+            for (let index = 0; index < count; index += 1) {
+                const a = random() * Math.PI * 2
+                const d = Math.pow(random(), 0.7) * reach
+                const s = 0.035 + random() * 0.03
+                fallen.push({ position: [tx + Math.cos(a) * d, 0.006 + random() * 0.004, tz + Math.sin(a) * d], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.4, 0, random() * 6],
+                    scale: [s, s * 1.2, 1], color: pick(random, colours) })
+            }
+        }
+        scatter(sakura, Math.round(420 * many), ['#f7c6d6', '#fbe0ea', '#f2a7c0', '#ffffff', '#ead0d8'], 3.0)
+        for (const obstacle of theme.obstacles.slice(13, 15)) scatter(obstacle.position, Math.round(220 * many), ['#c81e24', '#e0402a', '#a01820', '#d86a2a', '#8a2a1a'], 2.6)
+        return { wood: merge(woodParts), blossom: blossomCards, maple: mapleCards, fallen }
     }, [theme, quality])
     const card = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
     useShaderTime([MATERIALS.blossom, MATERIALS.maple])
@@ -802,6 +983,7 @@ function Trees({ theme, quality }) {
         <mesh geometry={wood} material={MATERIALS.bark} />
         <group name="canopy"><Instances geometry={card} material={MATERIALS.blossom} items={blossom} /></group>
         <group name="canopy"><Instances geometry={card} material={MATERIALS.maple} items={maple} /></group>
+        <group name="lily"><Instances geometry={card} material={MATERIALS.fallen} items={fallen} /></group>
         <Particles kind="petal" count={quality === 'high' ? 150 : 60} low={[sx - 3.5, 0.1, sz - 3.5]} high={[sx + 5, 5, sz + 3.5]} size={0.09} speed={0.35}
             color="#f6c3d5" colorB="#ffffff" additive={false} seed={3} />
         {theme.obstacles.slice(13, 15).map(({ position: [x, , z] }, index) => <Particles key={index} kind="petal" count={quality === 'high' ? 40 : 16}
@@ -811,17 +993,28 @@ function Trees({ theme, quality }) {
 
 // --------------------------------------------------------- fence & bamboo
 
-function Bamboo({ theme, quality }) {
+// The painted grove sinks into shade as the lanterns take over at night.
+const GROVE_DAY = new THREE.Color('#ffffff')
+const GROVE_NIGHT = new THREE.Color('#3a4434')
+
+function Bamboo({ theme, quality, garden }) {
+    useFrame(() => {
+        const night = THREE.MathUtils.clamp(((garden.lampLevel ?? 1) - 0.28) / 0.72, 0, 1)
+        MATERIALS.grove.color.copy(GROVE_DAY).lerp(GROVE_NIGHT, night)
+    })
     const { poles, rails, stalks, leaves, pebbles } = useMemo(() => {
         const random = seeded(61)
         const half = theme.width / 2 + 0.3
         const back = -theme.length - 0.3
         const front = 0.9
         const poleItems = []
-        for (let z = front; z > back; z -= 0.15) for (const side of [-1, 1]) poleItems.push({ position: [side * half, 0.95, z], scale: [1, 1.9 + random() * 0.12, 1] })
-        for (let x = -half; x < half; x += 0.15) poleItems.push({ position: [x, 0.95, back], scale: [1, 1.9 + random() * 0.12, 1] })
+        // Each cane its own shade of weathered straw, a few greyer or greener.
+        const cane = () => pick(random, ['#ffffff', '#f2e8d4', '#e4d8bc', '#d8ccae', '#fff4e0', '#cfc6b0', '#e8e4c8'])
+        const pole = position => poleItems.push({ position, rotation: [(random() - 0.5) * 0.012, random() * 6, (random() - 0.5) * 0.012], scale: [0.94 + random() * 0.12, 1.9 + random() * 0.12, 0.94 + random() * 0.12], color: cane() })
+        for (let z = front; z > back; z -= 0.15) for (const side of [-1, 1]) pole([side * half, 0.95, z])
+        for (let x = -half; x < half; x += 0.15) pole([x, 0.95, back])
         // The front run, behind the way out.
-        for (let x = -half; x < half; x += 0.15) if (Math.abs(x) > 1.78) poleItems.push({ position: [x, 0.95, front], scale: [1, 1.9 + random() * 0.12, 1] })
+        for (let x = -half; x < half; x += 0.15) if (Math.abs(x) > 1.78) pole([x, 0.95, front])
         // Three rails along each run, lashed to the poles with black cord.
         asset('fence-rails')
         const railParts = []
@@ -838,7 +1031,7 @@ function Bamboo({ theme, quality }) {
         // A grove of tall bamboo behind the fence.
         const stalkItems = []
         const leafItems = []
-        const count = quality === 'high' ? 170 : 80
+        const count = quality === 'high' ? 240 : 100
         const greens = ['#9ab868', '#b8c878', '#88a858', '#c0c080', '#a8b870']
         for (let index = 0; index < count; index += 1) {
             let x
@@ -856,7 +1049,7 @@ function Bamboo({ theme, quality }) {
             const r = 0.05 + random() * 0.05
             const tilt = [(random() - 0.5) * 0.08, 0, (random() - 0.5) * 0.08]
             stalkItems.push({ position: [x, h / 2, z], rotation: tilt, scale: [r / 0.06, h, r / 0.06], color: pick(random, greens) })
-            for (let leaf = 0; leaf < (quality === 'high' ? 9 : 5); leaf += 1) {
+            for (let leaf = 0; leaf < (quality === 'high' ? 11 : 5); leaf += 1) {
                 const y = h * (0.45 + random() * 0.55)
                 const a = random() * Math.PI * 2
                 leafItems.push({ position: [x + Math.cos(a) * 0.5 + tilt[2] * y, y, z + Math.sin(a) * 0.5 - tilt[0] * y], rotation: [random() * 3, random() * 3, random() * 3],
@@ -899,6 +1092,7 @@ function Bamboo({ theme, quality }) {
         <group name="fence"><Instances geometry={geometries.pole} material={MATERIALS.fence} items={poles} /></group>
         <mesh name="fence-rails" geometry={rails} material={MATERIALS.rail} />
         <group name="grove"><Instances geometry={geometries.stalk} material={MATERIALS.stalk} items={stalks} /></group>
+        <mesh name="grove-leaves" material={MATERIALS.grove} position={[0, 5.4, -14]}><cylinderGeometry args={[21.5, 21.5, 11, 64, 1, true]} /></mesh>
         <group name="grove-leaves"><Instances geometry={geometries.leaf} material={MATERIALS.bambooLeaves} items={leaves} /></group>
         <group name="river-stones"><Instances geometry={geometries.pebble} material={MATERIALS.pebble} items={pebbles} /></group>
     </group>
@@ -966,21 +1160,26 @@ function Pavilion({ screen, photo, portal }) {
     }, [])
     const [x, y, z] = screen.position
     const { width, height } = screen
+    // The paper panel round the photo stands on the deck (top at 0.46).
+    const screenPanel = useMemo(() => {
+        const top = height / 2 + 0.6
+        const bottom = -(y - 0.47)
+        return { outerW: width + 1.4, outerH: top - bottom, middle: (top + bottom) / 2 }
+    }, [width, height, y])
     const bars = useMemo(() => {
         // Kumiko lattice round the photo.
         const items = []
-        const outerW = width + 1.4
-        const outerH = height + 1.2
+        const { outerW, outerH, middle } = screenPanel
         for (let i = 0; i <= 8; i += 1) {
             const xx = -outerW / 2 + (i / 8) * outerW
-            if (Math.abs(xx) > width / 2 + 0.05) items.push({ position: [xx, 0, 0.03], scale: [1, outerH, 1] })
+            if (Math.abs(xx) > width / 2 + 0.05) items.push({ position: [xx, middle, 0.03], scale: [1, outerH, 1] })
         }
         for (let j = 0; j <= 6; j += 1) {
-            const yy = -outerH / 2 + (j / 6) * outerH
-            if (Math.abs(yy) > height / 2 + 0.05) items.push({ position: [0, yy, 0.03], rotation: [0, 0, Math.PI / 2], scale: [1, outerW, 1] })
+            const yy = middle - outerH / 2 + (j / 6) * outerH
+            if (Math.abs(yy) > height / 2 + 0.05 && yy > middle - outerH / 2 + 0.02) items.push({ position: [0, yy, 0.03], rotation: [0, 0, Math.PI / 2], scale: [1, outerW, 1] })
         }
         return items
-    }, [width, height])
+    }, [width, height, screenPanel])
     const bar = useMemo(() => new THREE.BoxGeometry(0.04, 1, 0.04), [])
     const lantern = useMemo(() => {
         const points = []
@@ -1005,10 +1204,10 @@ function Pavilion({ screen, photo, portal }) {
         </mesh>)}
         {/* The photo on a shoji screen: paper glowing round it, lattice over it. */}
         <group position={[x, y, z]}>
-            <mesh material={MATERIALS.shoji} position={[0, 0, -0.04]}><planeGeometry args={[width + 1.4, height + 1.2]} /></mesh>
+            <mesh material={MATERIALS.shoji} position={[0, screenPanel.middle, -0.04]}><planeGeometry args={[screenPanel.outerW, screenPanel.outerH]} /></mesh>
             <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={{ brightness: 1.0, vignette: 0.08 }} />
             <Instances geometry={bar} material={dark} items={bars} />
-            <mesh material={dark} position={[0, 0, -0.06]}><boxGeometry args={[width + 1.6, height + 1.4, 0.06]} /></mesh>
+            <mesh material={dark} position={[0, screenPanel.middle + 0.05, -0.06]}><boxGeometry args={[width + 1.6, screenPanel.outerH + 0.1, 0.06]} /></mesh>
             <Glow position={[0, 0, -0.5]} color="#ffd9a0" size={Math.max(width, height) * 2.2} opacity={0.22} />
         </group>
         {/* Chochin hanging from the eaves, outside the photo's frame. */}
@@ -1088,7 +1287,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
     const skyRef = useRef(null)
     const glowsRef = useRef(null)
     const firefliesRef = useRef(null)
-    useLayoutEffect(() => { MATERIALS.moss.color.set(season.snow ? '#e4e8e4' : '#c4d4ac') }, [season])
+    useLayoutEffect(() => { MATERIALS.moss.color.set(season.snow ? '#e4e8e4' : '#c8d2b4') }, [season])
     const pond = obstacles[0]
     const garden = useMemo(() => createGarden(), [])
     const lanterns = useMemo(() => obstacles.slice(2, 6), [obstacles])
@@ -1138,7 +1337,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
             <Pavilion screen={world.screen} photo={photo} portal={world.print} />
         </group>
         <Trees theme={theme} quality={quality} />
-        <Bamboo theme={theme} quality={quality} />
+        <Bamboo theme={theme} quality={quality} garden={garden} />
         {/* The moon's halo low in the sky, and a breath of mist over the pond. */}
         <Glow position={[pond.position[0], 0.5, pond.position[2]]} color="#8aa0d8" size={9} opacity={0.08} softness={2.5} />
         <group ref={firefliesRef}>

@@ -2,7 +2,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { glowTexture, paintedTexture, seeded } from '../kit'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { glowTexture, seeded } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { createMuseumEmitter, playMuseumSound } from '../../museumSound'
 import { birdhouseAt } from './forestShapes'
@@ -123,23 +124,41 @@ function useFireflyBursts(origin, spread, count) {
     return { points, release }
 }
 
-// Red and white strands twisted into the bell rope.
-const ropeTexture = () => paintedTexture('forest-bell-rope', 64, context => {
-    context.fillStyle = '#e4d8bc'
-    context.fillRect(0, 0, 64, 64)
-    context.fillStyle = '#9a2a1e'
-    for (let offset = -64; offset < 64; offset += 32) {
-        context.beginPath()
-        context.moveTo(offset, 64); context.lineTo(offset + 16, 64); context.lineTo(offset + 80, 0); context.lineTo(offset + 64, 0)
-        context.fill()
+// The bell rope: three cords (hemp, faded red, white) twisted round one
+// another, one merged, vertex-coloured mesh hanging from y = -0.3 to -1.6.
+class Helix extends THREE.Curve {
+    constructor(phase, radius = 0.012, pitch = 0.075, top = -0.3, bottom = -1.6) {
+        super()
+        Object.assign(this, { phase, radius, pitch, top, bottom })
     }
-    // Shade along each strand's edge, so it reads as twisted cord.
-    context.strokeStyle = 'rgba(40,20,10,0.35)'
-    context.lineWidth = 3
-    for (let offset = -64; offset < 128; offset += 16) {
-        context.beginPath(); context.moveTo(offset, 64); context.lineTo(offset + 64, 0); context.stroke()
+
+    getPoint(t, target = new THREE.Vector3()) {
+        const y = THREE.MathUtils.lerp(this.top, this.bottom, t)
+        const a = this.phase + (y / this.pitch) * Math.PI * 2
+        return target.set(Math.cos(a) * this.radius, y, Math.sin(a) * this.radius)
     }
-}, { repeat: [1, 16] })
+}
+
+function ropeGeometry() {
+    const strands = ['#b89c70', '#8a3a2c', '#a88c62'].map((colour, index) => {
+        const geometry = new THREE.TubeGeometry(new Helix(index * Math.PI * 2 / 3), 150, 0.0125, 6, false).toNonIndexed()
+        const count = geometry.getAttribute('position').count
+        const tone = new THREE.Color(colour)
+        const colors = new Float32Array(count * 3)
+        const position = geometry.getAttribute('position')
+        for (let vertex = 0; vertex < count; vertex += 1) {
+            // Darker in the grooves between the cords.
+            const out = Math.hypot(position.getX(vertex), position.getZ(vertex)) / 0.0245
+            const k = 0.55 + 0.45 * Math.min(1, out)
+            colors.set([tone.r * k, tone.g * k, tone.b * k], vertex * 3)
+        }
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+        return geometry
+    })
+    const merged = mergeGeometries(strands, false)
+    strands.forEach(item => item.dispose())
+    return merged
+}
 
 // A bronze suzu hung from an iron bracket on the shrine's right post, with a
 // braided rope to shake it by. Ringing it swings the bell, flashes it gold,
@@ -161,10 +180,11 @@ export function ShrineBell({ screen, scope, active }) {
     const materials = useMemo(() => ({
         bronze: new THREE.MeshStandardMaterial({ color: '#c08a36', metalness: 0.85, roughness: 0.28, emissive: '#ffb040', emissiveIntensity: 0 }),
         iron: new THREE.MeshStandardMaterial({ color: '#2a2018', metalness: 0.5, roughness: 0.5 }),
-        rope: new THREE.MeshStandardMaterial({ map: ropeTexture(), roughness: 0.9 }),
+        rope: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
         tassel: new THREE.MeshStandardMaterial({ color: '#a8201a', roughness: 0.85 }),
     }), [])
-    useLayoutEffect(() => () => Object.values(materials).forEach(material => material.dispose()), [materials])
+    const rope = useMemo(() => ropeGeometry(), [])
+    useLayoutEffect(() => () => { Object.values(materials).forEach(material => material.dispose()); rope.dispose() }, [materials, rope])
     useMuseumProp({
         id: 'forest-shrine-bell', scope, active, radius: 0.45,
         position: [pivot[0], 1.75, pivot[2]],
@@ -212,7 +232,7 @@ export function ShrineBell({ screen, scope, active }) {
                 <mesh material={materials.iron} position={[0, -0.03, 0]}><cylinderGeometry args={[0.108, 0.108, 0.014, 20, 1, true]} /></mesh>
                 <mesh material={materials.bronze} position={[0, 0.11, 0]}><torusGeometry args={[0.025, 0.007, 6, 12]} /></mesh>
             </group>
-            <mesh material={materials.rope} position={[0, -0.95, 0]}><cylinderGeometry args={[0.024, 0.022, 1.3, 8]} /></mesh>
+            <mesh material={materials.rope} geometry={rope} />
             <mesh material={materials.tassel} position={[0, -1.67, 0]}><coneGeometry args={[0.06, 0.18, 10]} /></mesh>
             <mesh material={materials.tassel} position={[0, -1.57, 0]}><cylinderGeometry args={[0.032, 0.032, 0.05, 10]} /></mesh>
             <Flare ref={flare} position={[0, -0.2, 0.02]} color="#ffcf6a" size={1.5} />

@@ -488,7 +488,7 @@ const BREEZE_MARKS = [{ at: 0.3, x: -12, sound: 'wind-gust', volume: 1 }, { at: 
 const DESIGN = {
     fog: new THREE.Color('#c79f74'), dayFog: new THREE.Color('#aeb8b0'), nightFog: new THREE.Color('#0b0f1c'),
     moon: new THREE.Color('#8aa4ff'), white: new THREE.Color('#ffffff'), nightSky: new THREE.Color('#9ab0e8'),
-    treelineNight: new THREE.Color('#1c2436'), treelineDay: new THREE.Color('#e0e4dc'),
+    treelineNight: new THREE.Color('#1c2436'), treelineDay: new THREE.Color('#e0e4dc'), canopy: new THREE.Color('#5c6a48'),
 }
 
 // Sky, fog, lights and glows by the visitor's clock. The glade was designed
@@ -541,7 +541,7 @@ function Daylight({ sky, visible, skyRef, sunRef, firefliesRef, dustRef, treelin
         for (const [material, base] of dust) material.uniforms.opacity.value = base * (1 - 0.75 * night)
         for (const material of treeline) material.color.copy(DESIGN.white).lerp(DESIGN.treelineDay, day).lerp(DESIGN.treelineNight, night)
         if (water) {
-            water.uniforms.skyColour.value.copy(sky.top).multiplyScalar(0.6)
+            water.uniforms.skyColour.value.copy(sky.top).lerp(DESIGN.canopy, 0.6).multiplyScalar(0.55)
             water.uniforms.sunColour.value.copy(sky.sun).lerp(DESIGN.moon, night).multiplyScalar(1 - 0.6 * night)
         }
         if (visible) {

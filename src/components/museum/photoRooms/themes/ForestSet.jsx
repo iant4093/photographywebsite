@@ -1,8 +1,10 @@
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { Glow, PhotoScreen, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture } from '../kit'
+import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
+import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { asset, board, compose, fitText, merge, part } from './forestZenGeometry'
-import { MOSS, birdhouseAt, mossy, trunkGeometry, woodUV } from './forestShapes'
+import { MOSS, barkUV, birdhouseAt, mossy, trunkGeometry, woodUV } from './forestShapes'
 
 // Firefly Glade's built things: the timber shrine round the photo, the
 // bench and the birdhouse beside it, the signpost by the entrance, the
@@ -104,9 +106,11 @@ const iron = (radius = 0.012) => new THREE.SphereGeometry(radius, 8, 5, 0, Math.
 
 // A slatted oak bench facing the path (its front toward -x), armrests on
 // bolted side frames, and the birdhouse on its pole past the far end.
-export function ForestBench({ bench }) {
+const benchGeometry = bench => prebuilt(`forest-bench:${bench.position.join(',')}`, () => buildBench(bench))
+
+function buildBench(bench) {
     const [bx, , bz] = bench.position
-    const { wood, metal, roof } = useMemo(() => {
+    {
         const random = seeded(919)
         const woodParts = []
         const ironParts = []
@@ -158,8 +162,12 @@ export function ForestBench({ bench }) {
         }
         woodParts.push(part(grain(board(0.4, 0.03, 0.03, 0.006)), compose([hx, hy + 0.205, hz]), tint(DARK)))
         return { wood: merge(woodParts), metal: merge(ironParts), roof: merge(roofParts) }
-    }, [bench, bx, bz])
-    useLayoutEffect(() => () => { wood.dispose(); metal.dispose(); roof.dispose() }, [wood, metal, roof])
+    }
+}
+
+export function ForestBench({ bench }) {
+    const [bx, , bz] = bench.position
+    const { wood, metal, roof } = useMemo(() => benchGeometry(bench), [bench])
     return <group name="bench" position={[bx, 0, bz]}>
         <mesh geometry={wood} material={SET.oak} />
         <mesh geometry={metal} material={SET.iron} />
@@ -254,41 +262,46 @@ export function ForestSignpost({ post }) {
 // lower rail it stands on, lanterns hung from the beam's ends.
 const LANTERN_DROP = 0.75
 
-export function ForestShrine({ screen, photo, portal, bark, bell }) {
-    const [x, y, z] = screen.position
-    const { width, height } = screen
+// The shrine's merged geometry for a photo of this size (built once, ahead
+// of time when the theme loads, so stepping in stays smooth).
+const shrineGeometry = ({ position: [, y], width, height }) => prebuilt(`forest-shrine:${width}:${height}:${y}`, () => buildShrine(width, height, y))
+
+// Chamfered rather than rounded: the shrine has many boards and is seen from a few metres.
+const plank = (width, height, depth, radius) => board(width, height, depth, radius, 1)
+
+function buildShrine(width, height, y) {
     const postX = width / 2 + 0.5
     const top = y + height / 2
     const beamY = top + 0.55
     const frame = 0.24
     const frameBottom = y - height / 2 - frame
     const roofWidth = postX * 2 + 1.5
-    const { logs, timber, shakes, metal, stones, paper } = useMemo(() => {
+    {
         const random = seeded(808)
         asset('shrine')
         const logParts = [-1, 1].map(side => part(trunkGeometry(random, 0.2, beamY + 0.35, [0, 0], 12, 6, 0.55), compose([side * postX, 0, -0.12]), '#d0c0a8', mossy(1.2, 0.2)))
-        logParts.push(part(new THREE.CylinderGeometry(0.17, 0.19, postX * 2 + 1.4, 12, 3, true).rotateZ(Math.PI / 2), compose([0, beamY, -0.12]), '#d0c0a8', mossy(0, 0.6)))
+        logParts.push(part(barkUV(new THREE.CylinderGeometry(0.17, 0.19, postX * 2 + 1.4, 12, 3, true), 0.18, postX + 0.7).rotateZ(Math.PI / 2), compose([0, beamY, -0.12]), '#d0c0a8', mossy(0, 0.6)))
         for (const end of [-1, 1]) logParts.push(part(new THREE.CircleGeometry(0.17, 12).rotateY(end * Math.PI / 2), compose([end * (postX + 0.7), beamY, -0.12]), '#b89a70'))
         // The rail the frame stands on, through both posts.
         const railY = frameBottom - 0.08
-        logParts.push(part(new THREE.CylinderGeometry(0.08, 0.085, postX * 2 + 0.3, 10, 1, true).rotateZ(Math.PI / 2), compose([0, railY, -0.06]), '#cbb89c', mossy(0, 0.5)))
+        logParts.push(part(barkUV(new THREE.CylinderGeometry(0.08, 0.085, postX * 2 + 0.3, 10, 1, true), 0.2, postX).rotateZ(Math.PI / 2), compose([0, railY, -0.06]), '#cbb89c', mossy(0, 0.5)))
         const woodParts = []
         const ironParts = []
         const stained = () => new THREE.Color(STAINED).multiplyScalar(0.85 + random() * 0.15)
         // The frame's stiles and rails, and planks behind the photo.
-        for (const side of [-1, 1]) woodParts.push(part(grain(board(frame, height + frame * 2, 0.16, 0.02)), compose([side * (width / 2 + frame / 2), y, 0]), stained()))
-        for (const side of [-1, 1]) woodParts.push(part(grain(board(width + frame * 2 + 0.14, frame, 0.18, 0.02)), compose([0, y + side * (height / 2 + frame / 2), 0.01]), stained()))
+        for (const side of [-1, 1]) woodParts.push(part(grain(plank(frame, height + frame * 2, 0.16, 0.02)), compose([side * (width / 2 + frame / 2), y, 0]), stained()))
+        for (const side of [-1, 1]) woodParts.push(part(grain(plank(width + frame * 2 + 0.14, frame, 0.18, 0.02)), compose([0, y + side * (height / 2 + frame / 2), 0.01]), stained()))
         const planks = Math.max(4, Math.round((width + 0.3) / 0.32))
         for (let index = 0; index < planks; index += 1) {
             const w = (width + 0.3) / planks
-            woodParts.push(part(grain(board(w - 0.006, height + 0.3, 0.05, 0.008)), compose([-(width + 0.3) / 2 + w * (index + 0.5), y, -0.12]), new THREE.Color(DARK).multiplyScalar(0.8 + random() * 0.2)))
+            woodParts.push(part(grain(plank(w - 0.006, height + 0.3, 0.05, 0.008)), compose([-(width + 0.3) / 2 + w * (index + 0.5), y, -0.12]), new THREE.Color(DARK).multiplyScalar(0.8 + random() * 0.2)))
         }
         // Tenons from the frame into the posts.
         for (const side of [-1, 1]) {
             for (const dy of [-height / 4, height / 4]) {
                 const inner = width / 2 + frame
                 const length = postX - inner + 0.06
-                woodParts.push(part(grain(board(length, 0.1, 0.08, 0.012)), compose([side * (inner + length / 2 - 0.01), y + dy, -0.08]), stained()))
+                woodParts.push(part(grain(plank(length, 0.1, 0.08, 0.012)), compose([side * (inner + length / 2 - 0.01), y + dy, -0.08]), stained()))
                 ironParts.push(part(new THREE.CylinderGeometry(0.014, 0.014, 0.012, 8).rotateX(Math.PI / 2), compose([side * (inner + length / 2), y + dy, -0.034]), '#3a342e'))
             }
         }
@@ -296,49 +309,59 @@ export function ForestShrine({ screen, photo, portal, bark, bell }) {
         const strapTop = beamY - 0.16
         const strapBottom = top + frame - 0.02
         if (strapTop - strapBottom > 0.04) for (const side of [-1, 1]) {
-            ironParts.push(part(board(0.045, strapTop - strapBottom + 0.12, 0.012, 0.004), compose([side * width * 0.3, (strapTop + strapBottom) / 2 + 0.04, 0.105]), '#4a423a'))
+            ironParts.push(part(plank(0.045, strapTop - strapBottom + 0.12, 0.012, 0.004), compose([side * width * 0.3, (strapTop + strapBottom) / 2 + 0.04, 0.105]), '#4a423a'))
             for (const dy of [0.03, -0.03]) ironParts.push(part(iron(0.011), compose([side * width * 0.3, strapBottom + 0.06 + dy, 0.111], [Math.PI / 2, 0, 0], [1, 0.5, 1]), '#3a342e'))
         }
         // The roof: king posts on the beam, rafters, shake courses, bargeboards and a ridge.
         const pitch = 0.75
         const slope = 1.5
         const ridgeY = beamY + 0.99
-        for (const kx of [-postX, 0, postX]) woodParts.push(part(grain(board(0.12, ridgeY - beamY - 0.2, 0.12, 0.012)), compose([kx, (beamY + 0.12 + ridgeY - 0.08) / 2, -0.12]), stained()))
-        woodParts.push(part(grain(board(roofWidth - 0.1, 0.12, 0.12, 0.012)), compose([0, ridgeY - 0.06, -0.12]), stained()))
+        for (const kx of [-postX, 0, postX]) woodParts.push(part(grain(plank(0.12, ridgeY - beamY - 0.2, 0.12, 0.012)), compose([kx, (beamY + 0.12 + ridgeY - 0.08) / 2, -0.12]), stained()))
+        woodParts.push(part(grain(plank(roofWidth - 0.1, 0.12, 0.12, 0.012)), compose([0, ridgeY - 0.06, -0.12]), stained()))
         const shakeParts = []
         for (const side of [-1, 1]) {
             const down = new THREE.Vector3(0, -Math.sin(pitch), side * Math.cos(pitch))
             const along = s => new THREE.Vector3(0, ridgeY, -0.12).addScaledVector(down, s)
             const normal = new THREE.Vector3(0, Math.cos(pitch), side * Math.sin(pitch))
-            const tilt = side * -pitch
+            // About x, +pitch turns a board's +z end down: each slope falls away from the ridge.
+            const tilt = side * pitch
             // Rafters under the shakes.
             for (let index = 0; index < 7; index += 1) {
                 const rx = -roofWidth / 2 + 0.25 + index * (roofWidth - 0.5) / 6
                 const at = along(slope / 2).addScaledVector(normal, -0.08)
-                woodParts.push(part(grain(board(0.07, 0.1, slope, 0.01)), compose([rx, at.y, at.z], [tilt, 0, 0]), stained()))
+                woodParts.push(part(grain(plank(0.07, 0.1, slope, 0.01)), compose([rx, at.y, at.z], [tilt, 0, 0]), stained()))
             }
             // Courses from the eave up, each lapping the one below.
             const courses = 6
             for (let course = 0; course < courses; course += 1) {
                 const s = slope - (course + 0.5) * (slope / courses) * 0.98
                 const at = along(s).addScaledVector(normal, 0.0 + course * 0.0005)
-                const geometry = board(roofWidth, 0.03, slope / courses + 0.12, 0.006)
+                const geometry = plank(roofWidth, 0.03, slope / courses + 0.12, 0.006)
                 // UVs: across in metres, up the slope one course per row of shakes.
                 const uv = geometry.getAttribute('uv')
                 const position = geometry.getAttribute('position')
                 for (let index = 0; index < uv.count; index += 1) uv.setXY(index, position.getX(index) / 2.6 + course * 0.31, 0.2 + course * 0.2 + position.getZ(index) * side * -0.5)
-                shakeParts.push(part(geometry, compose([0, at.y, at.z], [tilt - side * 0.05, 0, 0]), new THREE.Color('#ffffff').multiplyScalar(0.9 + random() * 0.15),
+                shakeParts.push(part(geometry, compose([0, at.y, at.z], [tilt - side * 0.04, 0, 0]), new THREE.Color('#ffffff').multiplyScalar(0.9 + random() * 0.15),
                     (color, point, n) => color.lerp(MOSS, THREE.MathUtils.clamp(0.35 * Math.max(0, n.y) * (0.5 + 0.5 * Math.sin(point.x * 2.3 + course)), 0, 0.4))))
             }
             // Bargeboards along the gable ends.
             for (const end of [-1, 1]) {
                 const at = along(slope / 2 + 0.06).addScaledVector(normal, 0.02)
-                woodParts.push(part(grain(board(0.04, 0.2, slope + 0.2, 0.01)), compose([end * (roofWidth / 2 + 0.03), at.y, at.z], [tilt, 0, 0]), stained()))
+                woodParts.push(part(grain(plank(0.04, 0.2, slope + 0.2, 0.01)), compose([end * (roofWidth / 2 + 0.03), at.y, at.z], [tilt, 0, 0]), stained()))
+            }
+        }
+        // Gable ends closed with upright boards over the posts, under the rafters.
+        for (const end of [-1, 1]) {
+            for (let index = -4; index <= 4; index += 1) {
+                const bz = index * 0.15
+                const rise = ridgeY - 0.16 - Math.abs(bz) * Math.tan(pitch) - (beamY + 0.15)
+                if (rise < 0.06) continue
+                woodParts.push(part(grain(new THREE.BoxGeometry(0.03, rise, 0.145)), compose([end * postX, beamY + 0.15 + rise / 2, -0.12 + bz]), new THREE.Color(DARK).multiplyScalar(0.85 + random() * 0.2)))
             }
         }
         // Ridge boards capping the courses.
         for (const side of [-1, 1]) {
-            shakeParts.push(part(board(roofWidth + 0.08, 0.035, 0.2, 0.008), compose([0, ridgeY + 0.07, -0.12 + side * 0.06], [side * -0.55, 0, 0]), '#c8b8a0'))
+            shakeParts.push(part(plank(roofWidth + 0.08, 0.035, 0.2, 0.008), compose([0, ridgeY + 0.035, -0.12 + side * 0.075], [side * pitch, 0, 0]), '#c8b8a0'))
         }
         // Flat footing stones under the posts.
         const stoneParts = [-1, 1].map(side => part(rockGeometry(808 + side, 1, 2, 0.5), compose([side * postX, 0.02, -0.12], [0, random() * 6, 0], [0.42, 0.14, 0.4]), '#d0ccc0'))
@@ -364,8 +387,15 @@ export function ForestShrine({ screen, photo, portal, bark, bell }) {
             paperParts.push(part(new THREE.CylinderGeometry(0.105, 0.105, 0.28, 6, 1, true), compose([lx, ly, lz]), '#ffffff'))
         }
         return { logs: merge(logParts), timber: merge(woodParts), shakes: merge(shakeParts), metal: merge(ironParts), stones: merge(stoneParts), paper: merge(paperParts) }
-    }, [width, height, y, postX, beamY, top, frameBottom, roofWidth])
-    useLayoutEffect(() => () => [logs, timber, shakes, metal, stones, paper].forEach(item => item.dispose()), [logs, timber, shakes, metal, stones, paper])
+    }
+}
+
+export function ForestShrine({ screen, photo, portal, bark, bell }) {
+    const [x, y, z] = screen.position
+    const { width, height } = screen
+    const postX = width / 2 + 0.5
+    const beamY = y + height / 2 + 0.55
+    const { logs, timber, shakes, metal, stones, paper } = useMemo(() => shrineGeometry(screen), [screen])
     return <group name="shrine" position={[x, 0, z]}>
         <mesh geometry={logs} material={bark} />
         <mesh geometry={timber} material={SET.oak} />
@@ -393,7 +423,7 @@ export function ForestFootbridge({ bark, at = [-15.2, -39.6] }) {
         asset('footbridge')
         const logParts = []
         for (const side of [-1, 1]) {
-            logParts.push(part(new THREE.CylinderGeometry(0.13, 0.15, 4.2, 10, 2, true).rotateZ(Math.PI / 2), compose([0, 0.16, side * 0.45], [0, 0, (random() - 0.5) * 0.04]), '#cfbfa8', mossy(0, 0.6)))
+            logParts.push(part(barkUV(new THREE.CylinderGeometry(0.13, 0.15, 4.2, 10, 2, true), 0.2, 2.1).rotateZ(Math.PI / 2), compose([0, 0.16, side * 0.45], [0, 0, (random() - 0.5) * 0.04]), '#cfbfa8', mossy(0, 0.6)))
         }
         for (const end of [-1, 1]) for (const side of [-1, 1]) logParts.push(part(new THREE.CircleGeometry(0.13, 10).rotateY(end * Math.PI / 2), compose([end * 2.1, 0.16, side * 0.45]), '#b89a70'))
         // Handrail posts and rail on the downstream side.
@@ -439,3 +469,10 @@ export function ForestAxe({ stump }) {
         </group>
     </group>
 }
+
+// The bench (always the same) and the shrine for a photo of the room's own
+// proportions, built in idle time once this module has loaded.
+prebuildWhenIdle([
+    () => { const bench = museumPhotoTheme('forest')?.obstacles.find(item => item.size[0] === 0.7 && item.size[2] === 1.9); if (bench) benchGeometry(bench) },
+    () => { const theme = museumPhotoTheme('forest'); if (theme) shrineGeometry(theme.screen) },
+])
