@@ -9,7 +9,7 @@ import { ZenLife } from './ZenLife'
 import { useSeason } from './roomAmbience'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { museumSeason } from '../../../../utils/museumDaylight'
-import { asset, compose, craggy, merge, part, taperedTube } from './forestZenGeometry'
+import { asset, board, compose, craggy, merge, part, taperedTube } from './forestZenGeometry'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
 
@@ -442,12 +442,26 @@ const MATERIALS = {
     get bambooLeaves() { return this._bambooLeaves ??= swaying(new THREE.MeshStandardMaterial({ map: bambooLeafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.6 }), 0.08) },
     get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
     get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }) },
-    get fence() { return this._fence ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' }) },
+    get fence() { return this._fence ??= staggered(new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' })) },
+    get cord() { return this._cord ??= new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 }) },
     get rail() { return this._rail ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-rail', [8, 1], true), roughness: 0.5, vertexColors: true, color: '#b0a088' }) },
     get pad() { return this._pad ??= new THREE.MeshStandardMaterial({ map: padTexture(), roughness: 0.35, side: THREE.DoubleSide }) },
     get lotus() { return this._lotus ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, emissive: '#5a2040', emissiveIntensity: 0.5, side: THREE.DoubleSide }) },
     get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), color: '#4a4c40', roughness: 0.95 }) },
     get iron() { return this._iron ??= new THREE.MeshStandardMaterial({ color: '#1a1410', roughness: 0.7, metalness: 0.4 }) },
+}
+
+// Instanced canes with their nodes at their own heights (the texture shifted
+// up each cane by an amount from where it stands), not in one level line.
+function staggered(material) {
+    material.onBeforeCompile = shader => {
+        shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+            #if defined(USE_INSTANCING) && defined(USE_MAP)
+                vMapUv.y += fract(instanceMatrix[3].x * 3.71 + instanceMatrix[3].z * 2.93);
+            #endif`)
+    }
+    material.customProgramCacheKey = () => 'zen-staggered'
+    return material
 }
 
 // Foliage stirring in a night breeze: tips move, roots stay.
@@ -499,6 +513,7 @@ function sandMaterial(rings) {
             .replace('#include <common>', `#include <common>
 varying vec3 vRakeWorld;
 uniform vec4 rakeRings[${rings.length}];
+${GLSL_NOISE}
 vec2 rakeGrad;
 float rakeHeight;
 void rake() {
@@ -513,16 +528,22 @@ void rake() {
     }
     const float period = 0.13;
     float ring = smoothstep(1.45, 1.05, d);
-    float phase = mix(p.y / period, max(d, 0.0) / period, ring);
+    // Raked by hand: the straight furrows waver a little, the rings breathe.
+    float wander = 0.035 * sin(p.x * 1.3 + 0.7) + 0.02 * sin(p.x * 3.1 + p.y * 0.4);
+    float phase = mix((p.y + wander) / period, max(d + 0.012 * sin(atan(away.y, away.x) * 5.0 + d * 3.0), 0.0) / period, ring);
     float fade = 1.0 - smoothstep(0.22, 0.55, fwidth(phase));
     // A flattened band where the rake turns from rings to lines.
     fade *= 1.0 - 0.6 * smoothstep(0.0, 0.5, ring) * smoothstep(1.0, 0.5, ring);
+    fade *= 0.7 + 0.45 * kitNoise(vec3(p * 0.7, 3.3));
     rakeHeight = sin(phase * 6.2831853) * fade;
     rakeGrad = mix(vec2(0.0, 1.0), away, ring) * cos(phase * 6.2831853) * fade;
 }`)
             .replace('#include <map_fragment>', `#include <map_fragment>
     rake();
-    diffuseColor.rgb *= 1.0 + 0.13 * rakeHeight;`)
+    diffuseColor.rgb *= 1.0 + 0.13 * rakeHeight;
+    // Broad, faint changes of tone: warmer and cooler drifts, a darker scuff here and there.
+    float drift = kitNoise(vec3(vRakeWorld.xz * 0.2, 1.7));
+    diffuseColor.rgb *= (0.9 + 0.14 * drift + 0.05 * kitNoise(vec3(vRakeWorld.xz * 1.4, 4.1))) * mix(vec3(0.97, 0.99, 1.03), vec3(1.03, 1.0, 0.93), drift);`)
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
     normal = normalize(normal + (viewMatrix * vec4(-rakeGrad.x * 0.6, 0.0, -rakeGrad.y * 0.6, 0.0)).xyz);`)
     }
@@ -881,10 +902,22 @@ function Bridge({ obstacle }) {
                 }
             }
         }
-        // Piers standing in the water.
+        // Piers standing in the water: pairs of squared timber posts, a cap
+        // beam under the deck and a tie through both, dark and slimed green
+        // at the waterline, with iron bands at their heads.
+        const waterline = (color, at) => {
+            const below = THREE.MathUtils.smoothstep(WATER_Y + 0.06 - at.y, 0, 0.1)
+            color.lerp(MOSS, 0.55 * Math.exp(-((at.y - WATER_Y - 0.02) ** 2) * 900)).multiplyScalar(1 - 0.45 * below)
+        }
         for (const u of [0.22, 0.5, 0.78]) {
             const [x, y] = point(u)
-            for (const side of [-1, 1]) red.push(part(new THREE.CylinderGeometry(0.08, 0.09, y + 0.46, 10), compose([x, (y - 0.46) / 2, cz + side * 0.6]), '#3a2418'))
+            const top = y - 0.2 - 0.1 * Math.abs(Math.sin(slope(u)))
+            for (const side of [-1, 1]) {
+                planks.push(part(board(0.15, top + 0.46, 0.15, 0.02), compose([x, (top - 0.46) / 2, cz + side * 0.6], [0, 0.05 * side, 0]), '#7a5a42', waterline))
+                planks.push(part(board(0.17, 0.035, 0.17, 0.006), compose([x, top - 0.06, cz + side * 0.6]), '#2a2420'))
+            }
+            planks.push(part(board(0.14, 0.13, 1.55, 0.02), compose([x, top + 0.065, cz]), '#6a4a36'))
+            planks.push(part(board(0.08, 0.1, 1.42, 0.015), compose([x, Math.min(top - 0.35, WATER_Y + 0.42), cz]), '#6a4a36', waterline))
         }
         return { red: merge(red), planks: merge(planks), ends: [point(0.005), point(0.995)] }
     }, [cx, cz, length])
@@ -931,8 +964,20 @@ function gnarled(random, [x, z], { height, spread, limbs, cards, colours, wood, 
         const angle = index * 2.4 + random()
         const end = start.clone().add(new THREE.Vector3(Math.cos(angle) * spread, 0.7 + random() * 0.9, Math.sin(angle) * spread))
         const middle = start.clone().lerp(end, 0.5).add(new THREE.Vector3(0, 0.45, 0))
-        wood.push(part(taperedTube(new THREE.QuadraticBezierCurve3(start, middle, end), 12, t => 0.1 * (1 - 0.65 * t), 7), compose([x, 0, z]), bark))
+        const limb = new THREE.QuadraticBezierCurve3(start, middle, end)
+        wood.push(part(taperedTube(limb, 12, t => 0.1 * (1 - 0.65 * t), 7), compose([x, 0, z]), bark))
         centres.push(end)
+        // Forking branches off the limb, thinning out into the crown.
+        for (const along of [0.5, 0.75, 1]) {
+            const from = limb.getPoint(along)
+            const turn = angle + (random() - 0.5) * 2.2
+            const reach = spread * (0.3 + random() * 0.25)
+            const to = from.clone().add(new THREE.Vector3(Math.cos(turn) * reach, 0.3 + random() * 0.6, Math.sin(turn) * reach))
+            const bend = from.clone().lerp(to, 0.5).add(new THREE.Vector3((random() - 0.5) * 0.3, 0.2, (random() - 0.5) * 0.3))
+            const radius = 0.1 * (1 - 0.65 * along) * 0.75
+            wood.push(part(taperedTube(new THREE.QuadraticBezierCurve3(from, bend, to), 6, t => radius * (1 - 0.7 * t), 5), compose([x, 0, z]), bark))
+            if (along < 1) centres.push(to)
+        }
     }
     centres.push(trunkCurve.getPoint(1).add(new THREE.Vector3(0, 0.4, 0)))
     const lit = new THREE.Color('#ffffff')
@@ -997,24 +1042,45 @@ function Trees({ theme, quality }) {
 const GROVE_DAY = new THREE.Color('#ffffff')
 const GROVE_NIGHT = new THREE.Color('#3a4434')
 
+// A cord tie round a batten (along x, the garden toward +z): two crossed
+// wraps, a knot and two short loose ends.
+const CORD = ['#2a2018', '#1c1612', '#30261c'].map(colour => new THREE.Color(colour))
+function cordKnot() {
+    const wraps = [-1, 1].map(side => new THREE.TorusGeometry(0.04, 0.0055, 3, 8).rotateY(Math.PI / 2).rotateZ(side * 0.6).toNonIndexed())
+    const knot = new THREE.SphereGeometry(0.012, 5, 3).translate(0, 0, 0.042).toNonIndexed()
+    const ends = [-1, 1].map(side => new THREE.CylinderGeometry(0.004, 0.003, 0.06, 4, 1, true).translate(0, -0.03, 0).rotateZ(side * 0.25).translate(side * 0.006, -0.004, 0.044).toNonIndexed())
+    const parts = [...wraps, knot, ...ends]
+    parts.forEach(item => item.deleteAttribute('uv'))
+    const merged = mergeGeometries(parts, false)
+    parts.forEach(item => item.dispose())
+    return merged
+}
+
 function Bamboo({ theme, quality, garden }) {
     useFrame(() => {
         const night = THREE.MathUtils.clamp(((garden.lampLevel ?? 1) - 0.28) / 0.72, 0, 1)
         MATERIALS.grove.color.copy(GROVE_DAY).lerp(GROVE_NIGHT, night)
     })
-    const { poles, rails, stalks, leaves, pebbles } = useMemo(() => {
+    const { poles, rails, stalks, leaves, pebbles, knots } = useMemo(() => {
         const random = seeded(61)
         const half = theme.width / 2 + 0.3
         const back = -theme.length - 0.3
         const front = 0.9
         const poleItems = []
         // Each cane its own shade of weathered straw, a few greyer or greener.
-        const cane = () => pick(random, ['#ffffff', '#f2e8d4', '#e4d8bc', '#d8ccae', '#fff4e0', '#cfc6b0', '#e8e4c8'])
-        const pole = position => poleItems.push({ position, rotation: [(random() - 0.5) * 0.012, random() * 6, (random() - 0.5) * 0.012], scale: [0.94 + random() * 0.12, 1.9 + random() * 0.12, 0.94 + random() * 0.12], color: cane() })
-        for (let z = front; z > back; z -= 0.15) for (const side of [-1, 1]) pole([side * half, 0.95, z])
-        for (let x = -half; x < half; x += 0.15) pole([x, 0.95, back])
+        const canes = ['#ffffff', '#f2e8d4', '#e4d8bc', '#d8ccae', '#fff4e0', '#cfc6b0', '#e8e4c8'].map(colour => new THREE.Color(colour))
+        const cane = () => pick(random, canes)
+        // Canes of uneven height and girth, a little off true, sunk into the sand.
+        const pole = ([x, , z]) => {
+            const h = 1.86 + random() * 0.18 + (random() < 0.08 ? 0.08 : 0)
+            const jitter = (random() - 0.5) * 0.022
+            poleItems.push({ position: [x + (z === back || z === front ? jitter : 0), h / 2 - 0.04, z + (z === back || z === front ? 0 : jitter)],
+                rotation: [(random() - 0.5) * 0.02, random() * 6, (random() - 0.5) * 0.02], scale: [0.9 + random() * 0.18, h, 0.9 + random() * 0.18], color: cane() })
+        }
+        for (let z = front; z > back; z -= 0.15) for (const side of [-1, 1]) pole([side * half, 0, z])
+        for (let x = -half; x < half; x += 0.15) pole([x, 0, back])
         // The front run, behind the way out.
-        for (let x = -half; x < half; x += 0.15) if (Math.abs(x) > 1.78) pole([x, 0.95, front])
+        for (let x = -half; x < half; x += 0.15) if (Math.abs(x) > 1.78) pole([x, 0, front])
         // Three rails along each run, lashed to the poles with black cord.
         asset('fence-rails')
         const railParts = []
@@ -1027,6 +1093,29 @@ function Bamboo({ theme, quality, garden }) {
             railParts.push(part(new THREE.CylinderGeometry(0.04, 0.04, (half - 0.085) * 2, 8).rotateZ(Math.PI / 2), compose([0, y, back + 0.105]), '#ffffff'))
             for (const side of [-1, 1]) railParts.push(part(new THREE.CylinderGeometry(0.04, 0.04, half - 1.55, 8).rotateZ(Math.PI / 2), compose([side * (half + 1.55) / 2, y, front - 0.105]), '#ffffff'))
             for (let x = -half; x < half; x += 1.2) railParts.push(part(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 8), compose([x, y, back + 0.1], [Math.PI / 2, 0, 0]), '#1a1410'))
+        }
+        // Split-bamboo battens along the garden face at two heights, lashed
+        // to the canes with black palm-fibre cord in crossed ties.
+        const knotItems = []
+        const batten = (from, to, y, facing) => {
+            const length = Math.hypot(to[0] - from[0], to[1] - from[1])
+            const geometry = new THREE.CylinderGeometry(0.034, 0.034, length, 8, 1, true, -Math.PI / 2, Math.PI)
+            const uv = geometry.getAttribute('uv')
+            for (let index = 0; index < uv.count; index += 1) uv.setY(index, uv.getY(index) * length / 0.45)
+            // Along +x, its round face toward `facing` (the garden).
+            geometry.rotateZ(Math.PI / 2)
+            const face = Math.atan2(facing[0], facing[1])
+            railParts.push(part(geometry, compose([(from[0] + to[0]) / 2 + facing[0] * 0.002, y, (from[1] + to[1]) / 2 + facing[1] * 0.002], [0, face, 0]), '#f0e4c8'))
+            for (let along = 0.3; along < length - 0.2; along += 0.6) {
+                const t = along / length
+                knotItems.push({ position: [from[0] + (to[0] - from[0]) * t, y, from[1] + (to[1] - from[1]) * t],
+                    rotation: [0, face, (random() - 0.5) * 0.3], scale: 0.9 + random() * 0.2, color: pick(random, CORD) })
+            }
+        }
+        for (const y of [0.55, 1.42]) {
+            for (const side of [-1, 1]) batten([side * (half - 0.064), front - 0.05], [side * (half - 0.064), back + 0.05], y, [-side, 0])
+            batten([-half + 0.1, back + 0.064], [half - 0.1, back + 0.064], y, [0, 1])
+            for (const side of [-1, 1]) batten([side * 1.86, front - 0.064], [side * (half - 0.1), front - 0.064], y, [0, -1])
         }
         // A grove of tall bamboo behind the fence.
         const stalkItems = []
@@ -1079,18 +1168,20 @@ function Bamboo({ theme, quality, garden }) {
             }
             pebbleItems.push({ position, rotation: [0, random() * 6, 0], scale: [s * 1.3, s * 0.7, s], color: pick(random, ['#6a6a70', '#58585e', '#7a7a80', '#4a4a50']) })
         }
-        return { poles: poleItems, rails: merge(railParts), stalks: stalkItems, leaves: leafItems, pebbles: pebbleItems }
+        return { poles: poleItems, rails: merge(railParts), stalks: stalkItems, leaves: leafItems, pebbles: pebbleItems, knots: knotItems }
     }, [theme, quality])
     const geometries = useMemo(() => ({
         pole: new THREE.CylinderGeometry(0.06, 0.065, 1, 8),
         stalk: new THREE.CylinderGeometry(0.06, 0.06, 1, 8, 1, true),
         leaf: new THREE.PlaneGeometry(1.2, 1.2),
         pebble: rockGeometry(21, 1, 1, 0.6),
+        knot: cordKnot(),
     }), [])
     useShaderTime([MATERIALS.bambooLeaves])
     return <group name="bamboo">
         <group name="fence"><Instances geometry={geometries.pole} material={MATERIALS.fence} items={poles} /></group>
         <mesh name="fence-rails" geometry={rails} material={MATERIALS.rail} />
+        <group name="fence-ties"><Instances geometry={geometries.knot} material={MATERIALS.cord} items={knots} /></group>
         <group name="grove"><Instances geometry={geometries.stalk} material={MATERIALS.stalk} items={stalks} /></group>
         <mesh name="grove-leaves" material={MATERIALS.grove} position={[0, 5.4, -14]}><cylinderGeometry args={[21.5, 21.5, 11, 64, 1, true]} /></mesh>
         <group name="grove-leaves"><Instances geometry={geometries.leaf} material={MATERIALS.bambooLeaves} items={leaves} /></group>

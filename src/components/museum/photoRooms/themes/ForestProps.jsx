@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { glowTexture, seeded } from '../kit'
+import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { useMuseumProp } from '../../useMuseumProp'
 import { createMuseumEmitter, playMuseumSound } from '../../museumSound'
 import { birdhouseAt } from './forestShapes'
@@ -160,6 +161,58 @@ function ropeGeometry() {
     return merged
 }
 
+// A suzu: a hollow bronze ball with a slit across its underside ending in
+// round holes, a raised belt round its middle and a loop on top (the dark
+// inside shows through the slit). Patina settles in the belt and the slit.
+const BELL_R = 0.11
+function suzuGeometry() {
+    const shell = new THREE.SphereGeometry(BELL_R, 44, 26).toNonIndexed()
+    const position = shell.getAttribute('position')
+    const ends = [1, -1].map(side => new THREE.Vector3(0, -0.035, side * Math.sqrt(BELL_R ** 2 - 0.035 ** 2)))
+    const keep = []
+    const a = new THREE.Vector3()
+    const b = new THREE.Vector3()
+    const c = new THREE.Vector3()
+    for (let index = 0; index < position.count; index += 3) {
+        a.fromBufferAttribute(position, index); b.fromBufferAttribute(position, index + 1); c.fromBufferAttribute(position, index + 2)
+        const mid = a.add(b).add(c).divideScalar(3)
+        if ((mid.y < -0.035 && Math.abs(mid.x) < 0.0085) || ends.some(end => end.distanceTo(mid) < 0.017)) continue
+        keep.push(index, index + 1, index + 2)
+    }
+    const filter = name => {
+        const source = shell.getAttribute(name)
+        const out = new Float32Array(keep.length * source.itemSize)
+        keep.forEach((from, to) => { for (let k = 0; k < source.itemSize; k += 1) out[to * source.itemSize + k] = source.array[from * source.itemSize + k] })
+        return new THREE.BufferAttribute(out, source.itemSize)
+    }
+    const body = new THREE.BufferGeometry()
+    for (const name of ['position', 'normal', 'uv']) body.setAttribute(name, filter(name))
+    shell.dispose()
+    const parts = [body,
+        ...[-0.011, 0.011].map(y => new THREE.TorusGeometry(BELL_R + 0.001, 0.0035, 6, 44).rotateX(Math.PI / 2).translate(0, y, 0).toNonIndexed()),
+        new THREE.CylinderGeometry(0.018, 0.026, 0.026, 14).translate(0, BELL_R - 0.002, 0).toNonIndexed(),
+        new THREE.TorusGeometry(0.022, 0.0065, 8, 16).translate(0, BELL_R + 0.03, 0).toNonIndexed()]
+    for (const item of parts) item.deleteAttribute('uv')
+    const merged = mergeGeometries(parts, false)
+    parts.forEach(item => item.dispose())
+    const where = merged.getAttribute('position')
+    const colors = new Float32Array(where.count * 3)
+    const tone = new THREE.Color()
+    const patina = new THREE.Color('#6f9c86')
+    for (let index = 0; index < where.count; index += 1) {
+        const x = where.getX(index)
+        const y = where.getY(index)
+        const z = where.getZ(index)
+        const crust = THREE.MathUtils.clamp(0.55 * Math.exp(-((Math.abs(y) - 0.016) ** 2) * 9000) + (y < -0.03 ? 0.5 * Math.exp(-x * x * 4000) : 0) + 0.15 * Math.sin(x * 90 + z * 70) * Math.sin(y * 60), 0, 0.7)
+        tone.set('#ffffff').multiplyScalar(0.72 + 0.28 * THREE.MathUtils.smoothstep(y, -BELL_R, BELL_R * 0.6)).lerp(patina, crust)
+        colors.set([tone.r, tone.g, tone.b], index * 3)
+    }
+    merged.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    return merged
+}
+
+prebuildWhenIdle([() => prebuilt('forest-suzu', suzuGeometry)])
+
 // A bronze suzu hung from an iron bracket on the shrine's right post, with a
 // braided rope to shake it by. Ringing it swings the bell, flashes it gold,
 // warms the shrine and sends fireflies up out of the flowers.
@@ -178,12 +231,14 @@ export function ShrineBell({ screen, scope, active }) {
     const get = useThree(state => state.get)
     const ready = useCooldown(1.4)
     const materials = useMemo(() => ({
-        bronze: new THREE.MeshStandardMaterial({ color: '#c08a36', metalness: 0.85, roughness: 0.28, emissive: '#ffb040', emissiveIntensity: 0 }),
+        bronze: new THREE.MeshStandardMaterial({ color: '#c08a36', metalness: 0.8, roughness: 0.34, emissive: '#ffb040', emissiveIntensity: 0, vertexColors: true }),
+        hollow: new THREE.MeshStandardMaterial({ color: '#120c06', roughness: 0.9 }),
         iron: new THREE.MeshStandardMaterial({ color: '#2a2018', metalness: 0.5, roughness: 0.5 }),
         rope: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
         tassel: new THREE.MeshStandardMaterial({ color: '#a8201a', roughness: 0.85 }),
     }), [])
     const rope = useMemo(() => ropeGeometry(), [])
+    const suzu = prebuilt('forest-suzu', suzuGeometry)
     useLayoutEffect(() => () => { Object.values(materials).forEach(material => material.dispose()); rope.dispose() }, [materials, rope])
     useMuseumProp({
         id: 'forest-shrine-bell', scope, active, radius: 0.45,
@@ -223,14 +278,15 @@ export function ShrineBell({ screen, scope, active }) {
     })
     return <group>
         {/* The bracket: an arm out of the post with a brace beneath it. */}
-        <mesh material={materials.iron} position={[pivot[0], pivot[1] + 0.02, postZ + 0.25]}><boxGeometry args={[0.04, 0.04, 0.46]} /></mesh>
-        <mesh material={materials.iron} position={[pivot[0], pivot[1] - 0.1, postZ + 0.21]} rotation={[0.85, 0, 0]}><boxGeometry args={[0.025, 0.025, 0.3]} /></mesh>
+        <mesh material={materials.iron} position={[pivot[0], pivot[1] + 0.02, postZ + 0.25]}><boxGeometry args={[0.035, 0.035, 0.46]} /></mesh>
+        {/* A curved forged knee under the arm, and a scrolled tip. */}
+        <mesh material={materials.iron} position={[pivot[0], pivot[1] - 0.2, postZ + 0.22]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.2, 0.011, 6, 14, Math.PI / 2]} /></mesh>
+        <mesh material={materials.iron} position={[pivot[0], pivot[1] + 0.055, postZ + 0.48]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.03, 0.008, 6, 12, Math.PI * 1.4]} /></mesh>
         <group ref={swing} position={pivot}>
-            <mesh material={materials.iron} position={[0, -0.04, 0]}><cylinderGeometry args={[0.006, 0.006, 0.08, 5]} /></mesh>
+            <mesh material={materials.iron} position={[0, -0.02, 0]}><cylinderGeometry args={[0.006, 0.006, 0.04, 5]} /></mesh>
             <group ref={bell} position={[0, -0.2, 0]}>
-                <mesh material={materials.bronze}><sphereGeometry args={[0.11, 20, 14]} /></mesh>
-                <mesh material={materials.iron} position={[0, -0.03, 0]}><cylinderGeometry args={[0.108, 0.108, 0.014, 20, 1, true]} /></mesh>
-                <mesh material={materials.bronze} position={[0, 0.11, 0]}><torusGeometry args={[0.025, 0.007, 6, 12]} /></mesh>
+                <mesh material={materials.bronze} geometry={suzu} />
+                <mesh material={materials.hollow}><sphereGeometry args={[BELL_R - 0.008, 16, 10]} /></mesh>
             </group>
             <mesh material={materials.rope} geometry={rope} />
             <mesh material={materials.tassel} position={[0, -1.67, 0]}><coneGeometry args={[0.06, 0.18, 10]} /></mesh>

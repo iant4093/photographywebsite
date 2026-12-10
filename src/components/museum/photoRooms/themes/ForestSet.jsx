@@ -331,6 +331,14 @@ function buildShrine(width, height, y) {
                 const at = along(slope / 2).addScaledVector(normal, -0.08)
                 woodParts.push(part(grain(plank(0.07, 0.1, slope, 0.01)), compose([rx, at.y, at.z], [tilt, 0, 0]), stained()))
             }
+            // Roof boards over the rafters, so from below the slope reads as
+            // sheathing, not the stepped undersides of the courses.
+            for (let board = 0; board < 9; board += 1) {
+                const bx = -roofWidth / 2 + (board + 0.5) * roofWidth / 9
+                const at = along(slope / 2 + 0.02).addScaledVector(normal, -0.026)
+                woodParts.push(part(grain(plank(roofWidth / 9 - 0.008, 0.02, slope + 0.08, 0.004)), compose([bx, at.y, at.z], [tilt, 0, 0]),
+                    new THREE.Color(DARK).multiplyScalar(0.8 + random() * 0.25)))
+            }
             // Courses from the eave up, each lapping the one below.
             const courses = 6
             for (let course = 0; course < courses; course += 1) {
