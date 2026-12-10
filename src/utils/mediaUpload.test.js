@@ -2,7 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMediaUploadSession, createUploadConcurrency } from './mediaUpload'
 import { createUploadProgress } from './uploadProgress'
 
-const api = vi.hoisted(() => ({ requestUploadUrls: vi.fn(), uploadFileToS3: vi.fn() }))
+const api = vi.hoisted(() => ({
+    requestUploadUrls: vi.fn(), uploadFileToS3: vi.fn(),
+    uploadMultipartToS3: vi.fn(), signUploadParts: vi.fn(), completeMultipartUpload: vi.fn(),
+}))
 vi.mock('./api', () => api)
 vi.mock('./adminApi', () => api)
 
@@ -190,3 +193,61 @@ it('cancels a stalled token refresh and allows retry before the old callback arr
     expect(api.requestUploadUrls).toHaveBeenCalledOnce()
     expect(api.requestUploadUrls.mock.calls[0][0]).toBe('fresh-token')
 })
+
+describe('big video part uploads', () => {
+    const video = () => [{ file: new File(['v'.repeat(20)], 'render.mp4', { type: 'video/mp4' }), time: 1 }]
+    function videoSetup() {
+        const options = setup(video())
+        options.session = createMediaUploadSession({ albumId: 'album', s3Prefix: 'albums/album/', entries: options.files, video: true })
+        let id = 0
+        api.requestUploadUrls.mockImplementation(async (_token, albumId, files) => ({
+            uploads: files.map(({ kind }) => kind === 'original'
+                ? { key: `albums/${albumId}/original/v${id++}.mp4`, multipart: { uploadId: `upload-${id}`, partSize: 8, partCount: 3 } }
+                : { key: `albums/${albumId}/thumbnail/${id++}.jpg`, uploadUrl: `https://upload.test/thumbnail/${id}`, requiredHeaders: {} }),
+        }))
+        return options
+    }
+
+    it('asks for part uploads and sends the video through them with fresh tokens', async () => {
+        const options = videoSetup()
+        api.uploadMultipartToS3.mockImplementation(async (file, _plan, { signParts, complete, onProgress }) => {
+            await signParts([1, 2])
+            await complete()
+            onProgress({ loaded: file.size, total: file.size })
+        })
+        const { value } = await finish(options.session.run(options))
+        expect(api.requestUploadUrls.mock.calls[0][3]).toMatchObject({ multipart: true })
+        expect(value[0].rawKey).toBe('albums/album/original/v0.mp4')
+        const reference = { key: 'albums/album/original/v0.mp4', uploadId: 'upload-1', size: 20 }
+        expect(api.signUploadParts).toHaveBeenCalledWith('fresh-token', 'album', reference, [1, 2], expect.anything())
+        expect(api.completeMultipartUpload).toHaveBeenCalledWith('fresh-token', 'album', reference, expect.anything())
+        expect(api.uploadFileToS3).toHaveBeenCalledOnce() // only the thumbnail
+        expect(options.transfer.snapshot()).toMatchObject({ completedFiles: 1 })
+    })
+
+    it('resumes the same part upload on retry instead of starting the video over', async () => {
+        const options = videoSetup()
+        api.uploadMultipartToS3.mockImplementationOnce(async (_file, plan) => {
+            plan.done = new Set([1, 2])
+            throw new Error('offline')
+        })
+        expect((await finish(options.session.run(options))).error.message).toBe('offline')
+        api.uploadMultipartToS3.mockImplementation(async () => {})
+        const { value } = await finish(options.session.run(options))
+        expect(value[0].rawKey).toBe('albums/album/original/v0.mp4')
+        expect(api.requestUploadUrls).toHaveBeenCalledOnce()
+        expect([...api.uploadMultipartToS3.mock.calls[1][1].done]).toEqual([1, 2])
+    })
+
+    it('starts a fresh part upload when S3 has already discarded the old one', async () => {
+        const options = videoSetup()
+        api.uploadMultipartToS3.mockRejectedValueOnce({ status: 404 })
+        expect((await finish(options.session.run(options))).error).toEqual({ status: 404 })
+        api.uploadMultipartToS3.mockImplementation(async () => {})
+        const { value } = await finish(options.session.run(options))
+        expect(api.requestUploadUrls).toHaveBeenCalledTimes(2)
+        expect(api.requestUploadUrls.mock.calls[1][2]).toEqual([expect.objectContaining({ kind: 'original' })])
+        expect(value[0].rawKey).toBe('albums/album/original/v2.mp4')
+    })
+})
+

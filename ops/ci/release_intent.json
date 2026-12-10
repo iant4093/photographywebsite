@@ -328,7 +328,7 @@
     {"logicalId": "ContactFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "AdminDriveBackupsFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "ZipArchiveRefreshFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true},
-    {"logicalId": "GetUploadUrlFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true},
+    {"logicalId": "GetUploadUrlFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "CreateUserFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "ListUsersFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "GetCostReportFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true},
