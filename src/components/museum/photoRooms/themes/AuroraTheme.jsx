@@ -8,6 +8,7 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import AuroraLife from './AuroraLife'
+import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
 import { boulderGeometry, driftGeometry, snowRockMaterial } from './auroraScenery'
@@ -141,9 +142,9 @@ const iceTexture = () => paintedTexture('tundra-lake-ice', 1024, (context, size,
 const glacierTexture = () => paintedTexture('tundra-glacier', 512, (context, size, random) => drawIce(context, size, random,
     { stops: ['#d5eefa', '#a9d5ee', '#c8e6f6'], crack: 0.5, cracks: 16 }), { repeat: [1, 1], seed: 5 })
 
-const rockTexture = () => paintedTexture('tundra-rock', 512, (context, size, random) => {
+const rockTexture = () => paintedTexture('tundra-rock2', 512, (context, size, random) => {
     speckle(context, size, random, {
-        base: '#5d6878', flecks: ['#4a5463', '#6d7988', '#3a424e', '#7f8c9c', '#9aa7b6'],
+        base: '#686b70', flecks: ['#4f5358', '#7a7670', '#3d4045', '#8c8a84', '#a5a39c', '#6e655a'],
         blotches: [['rgba(15,20,28,0.45)', 26, 60], ['rgba(170,195,220,0.35)', 22, 55]], count: 16000, flecksSize: [0.8, 3],
     })
     // Frost in the cracks.
@@ -198,13 +199,15 @@ const footprintTexture = () => paintedTexture('tundra-footprint', 128, context =
 // --------------------------------------------------------------- geometries
 
 // Merge parts into one geometry with vertex colours. A part is
-// [geometry, colour] where colour is a THREE.Color or (point, normal) => THREE.Color.
+// [geometry, colour] where colour is a THREE.Color or (point, normal) => THREE.Color,
+// or null for a geometry that carries its own colours.
 function bake(parts) {
     const point = new THREE.Vector3()
     const normal = new THREE.Vector3()
     return mergeGeometries(parts.map(([source, colour]) => {
         const geometry = source.index ? source.toNonIndexed() : source
         if (!geometry.getAttribute('normal')) geometry.computeVertexNormals()
+        if (!colour) return geometry
         const position = geometry.getAttribute('position')
         const normals = geometry.getAttribute('normal')
         const colours = new Float32Array(position.count * 3)
@@ -222,103 +225,153 @@ function bake(parts) {
 
 const C = hex => new THREE.Color(hex)
 
-// A spruce one unit tall: a trunk and five drooping tiers of needles, each
-// loaded with snow on its upper face. Tier edges are jagged by angle so the
-// seams of each cone still meet.
+// A spruce one unit tall: a short trunk under many overlapping whorls of
+// drooping branches, narrowing to a spire. Each whorl's rim breaks into
+// sagging branch tips with snow lying on them in clumps; needles darken
+// toward the trunk. Normals lean outward from the trunk so the crown shades
+// softly as one mass instead of in facets.
 function spruceGeometry(seed, fine = false) {
     const random = seeded(seed)
-    const needle = [C('#16301f'), C('#1f3d2a'), C('#2a4a33')]
-    const snow = C('#e4ecf6')
-    const snowShade = C('#b9c9de')
-    const parts = [[new THREE.CylinderGeometry(0.025, 0.045, 0.3, 6).translate(0, 0.15, 0), C('#2d2018')]]
-    // Near trees get more, softer tiers whose rims break into drooping branch tips.
-    const tiers = fine ? 8 : 6
+    const needle = [C('#10261a'), C('#17301f'), C('#1d3a26')]
+    const tipGreen = C('#2c5236')
+    const snow = C('#e8eff8')
+    const snowShade = C('#a9bdd6')
+    const parts = [[new THREE.CylinderGeometry(0.018, 0.04, 0.26, 7).translate(0, 0.13, 0), C('#2d2018')]]
+    const tiers = fine ? 12 : 8
+    const radial = fine ? 24 : 18
+    const colour = new THREE.Color()
+    const n = new THREE.Vector3()
+    const out = new THREE.Vector3()
     for (let tier = 0; tier < tiers; tier += 1) {
         const f = tier / (tiers - 1)
-        const bottom = 0.1 + f * 0.62
-        const height = 0.34 - f * 0.12
-        const radius = (0.38 - f * 0.29) * (0.9 + random() * 0.2)
-        const cone = new THREE.ConeGeometry(radius, height, fine ? 24 : 14, 4, true)
+        const bottom = 0.07 + f * 0.74
+        const height = (0.3 - f * 0.13) * (fine ? 0.92 : 1.05)
+        // A slightly convex taper, every whorl a little different.
+        const radius = (0.34 * (1 - f) ** 0.85 + 0.035) * (0.88 + random() * 0.24)
+        const cone = new THREE.ConeGeometry(radius, height, radial, fine ? 3 : 2, true)
         cone.translate(0, bottom + height / 2, 0)
         const phase = random() * 10
-        const lobes = fine ? 9 + Math.floor(random() * 4) : 5 + Math.floor(random() * 3)
+        const lobes = Math.max(4, Math.round((fine ? 9 : 6) * (1 - f * 0.35) + random() * 2))
+        const lobeSize = Array.from({ length: lobes }, () => 0.75 + random() * 0.5)
         const position = cone.getAttribute('position')
+        const lobeAt = angle => {
+            const k = ((angle + phase) / (Math.PI * 2) * lobes % lobes + lobes) % lobes
+            const index = Math.min(lobes - 1, Math.floor(k))
+            const crest = Math.sin(Math.PI * (k - index)) ** (fine ? 1.6 : 1.1)
+            return [crest, lobeSize[index]]
+        }
         for (let index = 0; index < position.count; index += 1) {
             const x = position.getX(index)
             const y = position.getY(index)
             const z = position.getZ(index)
             const angle = Math.atan2(z, x)
-            const t = (y - bottom) / height
-            const jag = 1 + 0.22 * Math.sin(angle * lobes + phase) * (1 - t) + 0.1 * Math.sin(angle * 13 + phase * 2) * (1 - t)
-            const tip = fine ? Math.max(0, Math.sin(angle * lobes * 2 + phase * 3)) ** 3 * 0.12 * (1 - t) : 0
-            const droop = (t < 0.01 ? -0.05 * (0.6 + 0.4 * Math.sin(angle * lobes + phase)) : 0) - tip * 0.25
-            position.setXYZ(index, x * (jag + tip), y + droop, z * (jag + tip))
+            const t = THREE.MathUtils.clamp((y - bottom) / height, 0, 1)
+            const [crest, size] = lobeAt(angle)
+            // Branch tips push out and sag; the gaps between them pull in.
+            const reach = 1 + (0.32 * crest * size - 0.14) * (1 - t) ** 1.4
+            const sag = (1 - t) ** 2 * (0.045 + 0.05 * crest * size) * (fine ? 1 : 0.8)
+            position.setXYZ(index, x * reach, y - sag, z * reach)
         }
         cone.computeVertexNormals()
+        const normals = cone.getAttribute('normal')
+        const colours = new Float32Array(position.count * 3)
         const tone = needle[tier % needle.length]
-        parts.push([cone, p => {
-            const t = (p.y - bottom) / height
-            const angle = Math.atan2(p.z, p.x)
-            const line = 0.2 + 0.1 * Math.sin(angle * 7 + phase) + 0.06 * Math.sin(angle * 17)
-            if (t < line) return tone
-            return t < line + 0.06 ? snowShade : snow
-        }])
+        for (let index = 0; index < position.count; index += 1) {
+            const x = position.getX(index)
+            const y = position.getY(index)
+            const z = position.getZ(index)
+            const angle = Math.atan2(z, x)
+            const t = THREE.MathUtils.clamp((y - bottom + 0.06) / height, 0, 1)
+            const [crest] = lobeAt(angle)
+            // Foliage normal: mostly outward and up from the trunk.
+            out.set(x, Math.max(0.15, radius * 0.8), z).normalize()
+            n.fromBufferAttribute(normals, index).lerp(out, 0.65).normalize()
+            normals.setXYZ(index, n.x, n.y, n.z)
+            // Snow rides the upper faces of the branch tips, in clumps.
+            const clump = Math.sin(angle * 7 + phase * 3) * 0.12 + Math.sin(angle * 17 - phase) * 0.06
+            const line = 0.26 + 0.3 * (1 - crest) + clump
+            colour.copy(tone).lerp(tipGreen, crest * (1 - t) * 0.5).multiplyScalar(0.6 + 0.4 * Math.min(1, (1 - t) * 1.4))
+            if (t > line + 0.07) colour.copy(snow).multiplyScalar(0.84 + 0.16 * crest)
+            else if (t > line) colour.copy(snowShade).lerp(tone, 0.25)
+            colours.set([colour.r, colour.g, colour.b], index * 3)
+        }
+        cone.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+        parts.push([cone, null])
     }
-    parts.push([new THREE.ConeGeometry(0.035, 0.14, 6).translate(0, 0.98, 0), snow])
+    parts.push([new THREE.ConeGeometry(0.018, 0.09, 6).translate(0, 0.95, 0), needle[2]])
     return bake(parts)
 }
 
-// Snow-capped mountains on a ring around the camp: a ridge of overlapping
-// peaks, faceted and shaded per face (unlit, so they read as silhouettes
-// against the aurora), with snow above a ragged snowline and rock in gullies.
-function mountainGeometry({ radius, base, height, seed, rock, snow, haze, hazeAmount, segments = 200, rows = 8 }) {
+// Snow-capped mountains on a ring around the camp: a craggy skyline over
+// slopes carved by couloirs and sharp aretes. Unlit, with moonlight baked into
+// the vertex colours: snow on the gentler faces, dark rock on the steep ones
+// and down the gullies, forest along the foot, hazier further down.
+const MOUNTAINS = {
+    near: { radius: 118, base: 10, height: 24, seed: 3, rock: '#0d1622', snow: '#7590ad', haze: '#163248', hazeAmount: 0.42, forest: '#08130f', segments: 420, rows: 22 },
+    far: { radius: 152, base: 18, height: 34, seed: 8, rock: '#13213a', snow: '#6a86a6', haze: '#1b3d54', hazeAmount: 0.62, segments: 300, rows: 16 },
+}
+function mountainGeometry({ radius, base, height, seed, rock, snow, haze, hazeAmount, forest, segments, rows }) {
     const random = seeded(seed)
-    const o = Array.from({ length: 8 }, () => random() * 100)
+    const o = Array.from({ length: 12 }, () => random() * 100)
+    const [rockColour, snowColour, hazeColour, forestColour] = [rock, snow, haze, forest ?? rock].map(C)
     const peak = x => (1 - Math.abs(Math.sin(x))) ** 1.6
-    const ridge = a => 0.18 + 0.5 * peak(a * 2.5 + o[0]) + 0.28 * peak(a * 6 + o[1]) + 0.14 * peak(a * 13 + o[2]) + 0.05 * peak(a * 31 + o[3])
-    const grid = []
+    // Integer frequencies, so the ring closes without a seam.
+    const ridge = a => 0.16 + 0.48 * peak(a * 3 + o[0]) + 0.27 * peak(a * 7 + o[1]) + 0.14 * peak(a * 13 + o[2]) + 0.05 * peak(a * 31 + o[3]) + 0.025 * peak(a * 71 + o[4])
+    // Aretes and couloirs running down the slopes, wandering a little.
+    const carve = (a, t) => {
+        const w = 0.35 * Math.sin(t * 4 + a * 5 + o[5])
+        return 0.6 * (1 - Math.abs(Math.sin(a * 44 + w + o[6]))) ** 2 + 0.3 * (1 - Math.abs(Math.sin(a * 101 + w * 2 + o[7]))) ** 2
+            + 0.1 * Math.sin(a * 233 + t * 9 + o[8])
+    }
+    const columns = segments + 1
+    const positions = new Float32Array((rows + 1) * columns * 3)
+    const shape = new Float32Array((rows + 1) * columns * 2)
     for (let row = 0; row <= rows; row += 1) {
-        const line = []
         const t = row / rows
         for (let column = 0; column <= segments; column += 1) {
-            const jitter = row && row < rows ? (random() - 0.5) * 0.6 : 0
-            const a = (column + jitter) / segments * Math.PI * 2
+            const a = column / segments * Math.PI * 2
             const top = base + ridge(a) * height
-            const r = radius - (1 - t) * top * 0.7 + (row < rows ? (random() - 0.5) * 3 : 0)
-            line.push([Math.cos(a) * r, t * top + (row && row < rows ? (random() - 0.5) * 2 : 0), -20 + Math.sin(a) * r, t, a])
+            const c = carve(a, t)
+            const relief = top * 0.07 * c * Math.sin(Math.PI * Math.min(1, t * 1.15))
+            const r = radius - (1 - t) * top * 0.7 - relief
+            const index = row * columns + column
+            positions.set([Math.cos(a) * r, t * top - relief * 0.25, -20 + Math.sin(a) * r], index * 3)
+            shape.set([t, c], index * 2)
         }
-        grid.push(line)
     }
-    const positions = []
-    const colours = []
-    const light = new THREE.Vector3(0.35, 0.75, 0.55).normalize()
-    const [a, b, c, e1, e2, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
-    const colour = new THREE.Color()
-    const face = (p, q, r) => {
-        a.set(p[0], p[1], p[2]); b.set(q[0], q[1], q[2]); c.set(r[0], r[1], r[2])
-        n.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a)).normalize()
-        const t = (p[3] + q[3] + r[3]) / 3
-        const angle = (p[4] + q[4] + r[4]) / 3
-        const snowline = 0.5 + 0.14 * Math.sin(angle * 9 + o[4]) + 0.08 * Math.sin(angle * 23 + o[5])
-        const gully = Math.sin(angle * 70 + o[6]) > 0.55 && t < 0.85
-        const snowy = !gully && t > snowline + (random() - 0.5) * 0.05
-        const shade = 0.42 + 0.58 * Math.max(0, n.dot(light))
-        colour.copy(snowy ? snow : rock).multiplyScalar(snowy ? shade : 0.6 + 0.4 * shade)
-        colour.lerp(haze, hazeAmount * (1 - t * 0.35))
-        for (const v of [a, b, c]) { positions.push(v.x, v.y, v.z); colours.push(colour.r, colour.g, colour.b) }
-    }
+    const indices = []
     for (let row = 0; row < rows; row += 1) for (let column = 0; column < segments; column += 1) {
-        const p00 = grid[row][column]
-        const p01 = grid[row][column + 1]
-        const p10 = grid[row + 1][column]
-        const p11 = grid[row + 1][column + 1]
-        face(p00, p10, p01)
-        face(p01, p10, p11)
+        const a = row * columns + column
+        const b = a + columns
+        indices.push(a, b, a + 1, a + 1, b, b + 1)
     }
     const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
-    geometry.computeBoundingSphere()
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    const normals = geometry.getAttribute('normal')
+    const light = new THREE.Vector3(0.35, 0.75, 0.55).normalize()
+    const n = new THREE.Vector3()
+    const colour = new THREE.Color()
+    const colours = new Float32Array(positions.length)
+    for (let index = 0; index < positions.length / 3; index += 1) {
+        n.fromBufferAttribute(normals, index)
+        const [x, , z] = [positions[index * 3], 0, positions[index * 3 + 2] + 20]
+        // Face the camp, whichever way the triangles wind.
+        if (n.x * x + n.z * z > 0) n.negate()
+        const [t, c] = [shape[index * 2], shape[index * 2 + 1]]
+        const a = Math.atan2(z, x)
+        const snowline = 0.42 + 0.12 * Math.sin(a * 9 + o[9]) + 0.06 * Math.sin(a * 23 + o[10])
+        const lie = t - snowline + 0.5 * (n.y - 0.45) - 0.22 * c + 0.05 * Math.sin(a * 157 + t * 13)
+        const s = THREE.MathUtils.smoothstep(lie, -0.04, 0.05)
+        const shade = 0.4 + 0.6 * Math.max(0, n.dot(light))
+        colour.copy(rockColour).multiplyScalar(0.55 + 0.45 * shade).lerp(snowColour.clone().multiplyScalar(shade * (0.92 + 0.16 * c)), s)
+        if (forest) colour.lerp(forestColour, 1 - THREE.MathUtils.smoothstep(t, 0.08 + 0.05 * Math.sin(a * 61 + o[11]) + 0.03 * Math.sin(a * 190), 0.2))
+        colour.lerp(hazeColour, hazeAmount * (1 - t * 0.4))
+        colours.set([colour.r, colour.g, colour.b], index * 3)
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+    geometry.deleteAttribute('normal')
     return geometry
 }
 
@@ -348,7 +401,11 @@ function snowfield() {
 // Boulders are heavy to shape: built once, in idle time ahead of a visit.
 const ROCKS = [[4, { detail: 3, snow: 0, cuts: 6 }], ...[60, 61, 62, 63].map(seed => [seed, { squash: 0.75 }]), ...[160, 161, 162].map(seed => [seed, { squash: 0.7 }])]
 const rockShape = (seed, options) => prebuilt(`tundra-rock:${seed}`, () => boulderGeometry(seed, options))
-prebuildWhenIdle(ROCKS.map(([seed, options]) => () => rockShape(seed, options)))
+const SPRUCES = [[5, false], [9, false], [13, true], [17, true]]
+const spruceShape = (seed, fine) => prebuilt(`tundra-spruce:${seed}`, () => spruceGeometry(seed, fine))
+const mountainShape = key => prebuilt(`tundra-mountains:${key}`, () => mountainGeometry(MOUNTAINS[key]))
+prebuildWhenIdle([...ROCKS.map(([seed, options]) => () => rockShape(seed, options)), ...SPRUCES.map(([seed, fine]) => () => spruceShape(seed, fine)),
+    () => mountainShape('far'), () => mountainShape('near')])
 
 // ---------------------------------------------------------------- materials
 
@@ -852,9 +909,8 @@ function IceMonolith({ screen, photo, portal, rimMaterial, crystals }) {
 // ------------------------------------------------------------------- scenery
 
 function Spruces({ quality }) {
-    const variants = useMemo(() => [spruceGeometry(5), spruceGeometry(9), spruceGeometry(13, true), spruceGeometry(17, true)], [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true, emissive: '#0b1826', emissiveIntensity: 0.5 }), [])
-    const fine = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, emissive: '#0b1826', emissiveIntensity: 0.5 }), [])
+    const variants = SPRUCES.map(([seed, fine]) => spruceShape(seed, fine))
+    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, emissive: '#0b1826', emissiveIntensity: 0.5 }), [])
     const groups = useMemo(() => {
         const random = seeded(55)
         const result = [[], [], [], []]
@@ -878,15 +934,12 @@ function Spruces({ quality }) {
         return result
     }, [quality])
     return <group name="asset:spruces" userData={{ soft: true }}>
-        {groups.map((items, index) => <Instances key={index} geometry={variants[index]} material={index > 1 ? fine : material} items={items} />)}
+        {groups.map((items, index) => <Instances key={index} geometry={variants[index]} material={material} items={items} />)}
     </group>
 }
 
 function Mountains() {
-    const { near, far } = useMemo(() => ({
-        near: mountainGeometry({ radius: 118, base: 10, height: 24, seed: 3, rock: C('#0e1724'), snow: C('#6d87a3'), haze: C('#163248'), hazeAmount: 0.5 }),
-        far: mountainGeometry({ radius: 152, base: 18, height: 34, seed: 8, rock: C('#122033'), snow: C('#647f9d'), haze: C('#1b3d54'), hazeAmount: 0.68, segments: 160 }),
-    }), [])
+    const [near, far] = [mountainShape('near'), mountainShape('far')]
     const material = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }), [])
     return <group>
         <mesh geometry={far} material={material} renderOrder={-9} />
@@ -1271,8 +1324,8 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     }, [])
     const rock = rockTexture()
     const bark = barkTexture()
-    const rockMaterial = useMemo(() => snowRockMaterial({ map: rock, ...reliefMaps(rock, { strength: 2.8, roughness: [0.95, 0.65] }), color: '#d0dcea',
-        emissive: '#1a3048', emissiveIntensity: 0.45 }), [rock])
+    const rockMaterial = useMemo(() => snowRockMaterial({ map: rock, ...reliefMaps(rock, { strength: 2.8, roughness: [0.95, 0.65] }), color: '#e6e6e6',
+        emissive: '#3a4a5e', emissiveIntensity: 0.5 }), [rock])
     const glacier = glacierTexture()
     const rimMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: glacier, ...reliefMaps(glacier, { strength: 2.2, roughness: [0.4, 0.06], invert: true }),
         metalness: 0.1, emissive: '#3a8cc0', emissiveIntensity: 0.32 }), [glacier])
@@ -1312,6 +1365,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <Igloo obstacle={theme.obstacles[1]} snowProp={snowProp} />
         <Tent obstacle={tent} snowProp={snowProp} quality={quality} />
         <Sled obstacle={sled} snowProp={snowProp} />
+        <CampClutter />
         {rocks.map(({ position: [x, , z], size: [w, , d], rotationY }, index) => <group key={index} name={`asset:rock-${index}`} position={[x, 0, z]} rotation={[0, rotationY, 0]}>
             <mesh geometry={rockShapes[index]} material={rockMaterial} scale={[w * 0.5, 1.45, d * 0.5]} />
         </group>)}

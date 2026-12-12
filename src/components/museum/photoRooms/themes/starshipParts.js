@@ -60,44 +60,78 @@ export function consoleFittings() {
 
 // ------------------------------------------------------------------ chairs
 
-// A swivel crew chair facing -z: five-star base on casters, gas column,
-// seat pan, arms, and a padded seat, reclined back and headrest.
+// Bend a part so its sides come forward (toward -z) by `k` x².
+const cup = (geometry, k) => {
+    const position = geometry.getAttribute('position')
+    for (let index = 0; index < position.count; index += 1) position.setZ(index, position.getZ(index) - k * position.getX(index) ** 2)
+    geometry.computeVertexNormals()
+    return geometry
+}
+
+// A swivel crew chair facing -z: five-star base on casters with a polished
+// hub, gas column, a moulded shell holding a contoured seat and a cupped
+// back, a winged headrest on twin posts, and padded arms, the right one
+// carrying a small control pad.
 export function chairGeometries() {
     const frame = []
     const dark = '#1b1f25'
-    const metal = '#6a737e'
+    const shell = '#5b6675'
+    const metal = '#8a939e'
     for (let leg = 0; leg < 5; leg += 1) {
         const a = leg / 5 * Math.PI * 2 + Math.PI / 10
         const [cx, cz] = [Math.cos(a), Math.sin(a)]
-        frame.push([rounded(0.05, 0.035, 0.28, 0.012, 1), { p: [cx * 0.17, 0.085, cz * 0.17], r: [0, -a + Math.PI / 2, 0], c: dark }])
+        frame.push([rounded(0.3, 0.04, 0.055, 0.015, 2), { p: [cx * 0.17, 0.085, cz * 0.17], r: [0, -a, -0.12], c: dark }])
         frame.push([cylinder(0.026, 0.026, 0.022, 12).rotateZ(Math.PI / 2), { p: [cx * 0.31, 0.026, cz * 0.31], r: [0, -a + Math.PI / 2, 0], c: '#111317' }])
         frame.push([rounded(0.035, 0.05, 0.03, 0.008, 1), { p: [cx * 0.31, 0.06, cz * 0.31], c: dark }])
     }
-    frame.push([cylinder(0.05, 0.055, 0.07, 14), { p: [0, 0.1, 0], c: dark }])
+    frame.push([cylinder(0.05, 0.06, 0.07, 16), { p: [0, 0.1, 0], c: metal }])
     frame.push([cylinder(0.042, 0.042, 0.2, 14), { p: [0, 0.23, 0], c: '#2a2f36' }])
-    frame.push([cylinder(0.026, 0.026, 0.2, 12), { p: [0, 0.39, 0], c: metal }])
-    frame.push([rounded(0.42, 0.045, 0.4, 0.015, 1), { p: [0, 0.47, 0.01], c: dark }])
-    // Spine from the seat to the back, and the arms.
-    frame.push([rounded(0.08, 0.36, 0.04, 0.015, 1), { p: [0, 0.6, 0.27], r: [0.16, 0, 0], c: dark }])
+    frame.push([cylinder(0.026, 0.026, 0.14, 12), { p: [0, 0.36, 0], c: metal }])
+    // The mechanism plate, its tilt knob and height lever.
+    frame.push([rounded(0.26, 0.05, 0.24, 0.015, 1), { p: [0, 0.445, 0.02], c: dark }])
+    frame.push([cylinder(0.03, 0.03, 0.03, 12).rotateZ(Math.PI / 2), { p: [0.15, 0.43, 0.02], c: '#3a414a' }])
+    frame.push([rounded(0.12, 0.014, 0.025, 0.006, 1), { p: [-0.18, 0.44, -0.04], r: [0, 0.3, 0.1], c: '#3a414a' }])
+    // The moulded shell: a seat pan, and a back that wraps the cushion.
+    frame.push([cup(rounded(0.52, 0.04, 0.5, 0.02, 2), 0.25), { p: [0, 0.48, 0.0], c: shell }])
+    frame.push([cup(rounded(0.5, 0.64, 0.05, 0.03, 3), 0.8), { p: [0, 0.98, 0.36], r: [0.16, 0, 0], c: shell }])
+    // On the back: a recessed panel with vent slots, a crew stripe, a grab handle.
+    frame.push([cup(rounded(0.34, 0.36, 0.02, 0.015, 2), 0.8), { p: [0, 0.94, 0.388], r: [0.16, 0, 0], c: '#2a3039' }])
+    for (let k = 0; k < 5; k += 1) frame.push([rounded(0.22, 0.012, 0.012, 0.004, 1), { p: [0, 0.83 + k * 0.045, 0.386 + k * 0.0073], r: [0.16, 0, 0], c: '#14171b' }])
+    frame.push([cup(rounded(0.46, 0.03, 0.012, 0.006, 1), 0.8), { p: [0, 1.17, 0.425], r: [0.16, 0, 0], c: '#c46a24' }])
+    frame.push([new THREE.TorusGeometry(0.07, 0.012, 6, 14, Math.PI), { p: [0, 1.27, 0.435], r: [0.16, 0, 0], c: dark }])
+    frame.push([rounded(0.1, 0.16, 0.06, 0.02, 1), { p: [0, 0.6, 0.3], r: [0.16, 0, 0], c: dark }])
+    // Headrest posts.
+    for (const x of [-0.09, 0.09]) frame.push([unitCylinder(0.011, 8), { from: [x, 1.28, 0.38], to: [x, 1.38, 0.4], c: metal }])
     for (const side of [-1, 1]) {
-        frame.push([rounded(0.04, 0.2, 0.05, 0.012, 1), { p: [side * 0.27, 0.58, 0.04], c: metal }])
-        frame.push([rounded(0.075, 0.035, 0.3, 0.015, 2), { p: [side * 0.27, 0.69, 0.0], c: dark }])
+        frame.push([rounded(0.04, 0.22, 0.05, 0.012, 1), { p: [side * 0.27, 0.6, 0.06], r: [0.1, 0, 0], c: metal }])
+        frame.push([rounded(0.085, 0.035, 0.32, 0.015, 2), { p: [side * 0.27, 0.71, 0.0], c: dark }])
     }
+    // The control pad on the right arm: a dark plate and lit keys.
+    frame.push([rounded(0.075, 0.012, 0.11, 0.004, 1), { p: [0.27, 0.733, -0.09], c: '#0e1116' }])
+    for (const [dx, dz, c] of [[-0.018, -0.12, '#57dcff'], [0.018, -0.12, '#57dcff'], [-0.018, -0.075, '#ffb347'], [0.018, -0.075, '#5dff9a']]) {
+        frame.push([rounded(0.022, 0.008, 0.022, 0.003, 1), { p: [0.27 + dx, 0.741, dz], c }])
+    }
+    frame.push([new THREE.SphereGeometry(0.016, 10, 8), { p: [0.27, 0.74, -0.035], c: '#3a414a' }])
+    const pad = '#ffffff'
+    const side = '#7f8ea2'
     const cushion = [
-        [rounded(0.52, 0.09, 0.5, 0.04, 3), { p: [0, 0.535, 0.0], c: '#ffffff' }],
-        [rounded(0.48, 0.6, 0.085, 0.04, 3), { p: [0, 0.97, 0.3], r: [0.16, 0, 0], c: '#ffffff' }],
-        [rounded(0.3, 0.15, 0.08, 0.035, 3), { p: [0, 1.36, 0.36], r: [0.16, 0, 0], c: '#ffffff' }],
-        // Contrast piping down the backrest.
-        [rounded(0.05, 0.56, 0.012, 0.004, 1), { p: [0, 0.97, 0.252], r: [0.16, 0, 0], c: '#9ab0c8' }],
-        // Side bolsters on the seat and back, in a darker panel, and the
-        // stitched seams that divide the back and the seat's front roll.
-        ...[-1, 1].flatMap(side => [
-            [rounded(0.09, 0.06, 0.46, 0.03, 3), { p: [side * 0.215, 0.59, 0.0], c: '#7f8ea2' }],
-            [rounded(0.085, 0.54, 0.1, 0.035, 3), { p: [side * 0.215, 0.97, 0.285], r: [0.16, 0, side * 0.04], c: '#7f8ea2' }],
+        [cup(rounded(0.48, 0.08, 0.46, 0.035, 3), 0.25), { p: [0, 0.535, -0.005], c: pad }],
+        [cup(rounded(0.44, 0.58, 0.08, 0.035, 3), 0.5), { p: [0, 0.98, 0.31], r: [0.16, 0, 0], c: pad }],
+        [cup(rounded(0.32, 0.15, 0.08, 0.035, 3), 0.9), { p: [0, 1.44, 0.38], r: [0.16, 0, 0], c: pad }],
+        // A lumbar roll and the seat's front roll.
+        [cup(rounded(0.36, 0.1, 0.05, 0.025, 3), 0.5), { p: [0, 0.74, 0.25], r: [0.16, 0, 0], c: side }],
+        [cylinder(0.035, 0.035, 0.44, 12).rotateZ(Math.PI / 2), { p: [0, 0.56, -0.215], c: side }],
+        // Side bolsters on the seat and back, and the stitched seams.
+        ...[-1, 1].flatMap(sign => [
+            [rounded(0.085, 0.07, 0.44, 0.03, 3), { p: [sign * 0.205, 0.58, 0.0], r: [0, 0, sign * -0.15], c: side }],
+            [rounded(0.08, 0.54, 0.1, 0.035, 3), { p: [sign * 0.205, 0.98, 0.27], r: [0.16, sign * 0.35, sign * 0.04], c: side }],
+            [rounded(0.07, 0.13, 0.08, 0.03, 3), { p: [sign * 0.15, 1.44, 0.35], r: [0.16, sign * 0.5, 0], c: side }],
         ]),
-        [rounded(0.34, 0.012, 0.012, 0.004, 1), { p: [0, 1.08, 0.245], r: [0.16, 0, 0], c: '#5a6676' }],
-        [rounded(0.34, 0.012, 0.012, 0.004, 1), { p: [0, 0.82, 0.21], r: [0.16, 0, 0], c: '#5a6676' }],
-        [rounded(0.36, 0.012, 0.012, 0.004, 1), { p: [0, 0.583, -0.17], c: '#5a6676' }],
+        [rounded(0.3, 0.01, 0.012, 0.004, 1), { p: [0, 1.08, 0.255], r: [0.16, 0, 0], c: '#5a6676' }],
+        [rounded(0.3, 0.01, 0.012, 0.004, 1), { p: [0, 0.9, 0.225], r: [0.16, 0, 0], c: '#5a6676' }],
+        [rounded(0.012, 0.012, 0.38, 0.004, 1), { p: [0, 0.578, -0.01], c: '#5a6676' }],
+        [rounded(0.09, 0.03, 0.26, 0.012, 2), { p: [-0.27, 0.74, 0.03], c: side }],
+        [rounded(0.09, 0.03, 0.15, 0.012, 2), { p: [0.27, 0.74, 0.085], c: side }],
     ]
     return { frame: assemble(frame), cushion: assemble(cushion) }
 }
@@ -167,7 +201,7 @@ export function lockerGeometry() {
 }
 
 // A bench before the lockers, a unit long, its seat 0.45 up: two steel
-// trestles and a padded top; a flight helmet left at one end.
+// trestles and a padded top (the flight helmet on it is helmetGeometry).
 export function benchGeometry(length = 1.6) {
     const steel = '#5a636e'
     const parts = [[rounded(length, 0.07, 0.36, 0.03, 2), { p: [0, 0.415, 0], c: '#30363f' }],
@@ -177,47 +211,107 @@ export function benchGeometry(length = 1.6) {
         parts.push([rounded(0.05, 0.04, 0.34, 0.012, 1), { p: [x, 0.02, 0], c: '#2a2f36' }])
         parts.push([rounded(0.03, 0.03, 0.26, 0.008, 1), { p: [x, 0.16, 0], c: steel }])
     }
-    // The helmet: a white shell with an orange stripe, a dark visor and a
-    // neck ring, resting on its side on the pad.
-    const hx = length / 2 - 0.3
-    parts.push([new THREE.SphereGeometry(0.15, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.72), { p: [hx, 0.6, 0], r: [0, 0.4, 0],
-        c: p => (Math.abs(p.x - hx - p.z * 0.42) < 0.018 && p.y > 0.6 ? C('#e0762a') : C('#e6e9ee')) }])
-    parts.push([new THREE.SphereGeometry(0.153, 20, 10, -Math.PI / 2 - 0.95, 1.9, Math.PI * 0.28, Math.PI * 0.3), { p: [hx, 0.6, 0], r: [0, 0.4, 0], c: '#0e1218' }])
-    parts.push([new THREE.TorusGeometry(0.12, 0.02, 8, 24), { p: [hx, 0.475, 0], r: [Math.PI / 2, 0, 0], c: '#3a4048' }])
     return assemble(parts)
 }
 
-// A hydroponic planter by the door: a steel trough on feet with a lit rim,
-// soil, and a clump of long sword leaves arching out of it.
+// A flight helmet sitting on its neck ring, facing -z: the shell (painted by
+// a texture on its sphere UVs, see StarshipTheme), ear cups, visor pivots, a dark sun-visor
+// housing, and a comm lead. `visor` is the gold visor, drawn apart.
+export function helmetGeometry() {
+    const shell = new THREE.SphereGeometry(0.15, 40, 24, 0, Math.PI * 2, 0, Math.PI * 0.72).scale(1, 1, 1.08)
+    const opening = new THREE.SphereGeometry(0.158, 28, 12, -Math.PI / 2 - 0.95, 1.9, Math.PI * 0.27, Math.PI * 0.33).scale(1, 1, 1.08)
+    const housing = new THREE.SphereGeometry(0.159, 28, 3, -Math.PI / 2 - 0.98, 1.96, Math.PI * 0.23, Math.PI * 0.05).scale(1, 1, 1.08)
+    const body = assemble([
+        [housing, { c: '#2a2e35' }],
+        [new THREE.TorusGeometry(0.12, 0.022, 10, 28).rotateX(Math.PI / 2), { p: [0, -0.125, 0], c: '#30343a' }],
+        ...[-1, 1].map(side => [cylinder(0.024, 0.024, 0.012, 16).rotateZ(Math.PI / 2), { p: [side * 0.152, 0.01, 0.0], c: '#5a6270' }]),
+        ...[-1, 1].map(side => [cylinder(0.04, 0.042, 0.02, 18).rotateZ(Math.PI / 2), { p: [side * 0.145, -0.04, 0.02], c: '#d8dade' }]),
+        [unitCylinder(0.006, 5), { from: [0.13, -0.08, 0.05], to: [0.22, -0.15, 0.1], c: '#15161a' }],
+    ])
+    return { shell, body, visor: opening }
+}
+
+// A hydroponic planter by the door: a turned steel pot with a lipped rim,
+// soil dressed with pebbles, and three plants: a clump of sword leaves,
+// broad paddle leaves on arching stalks, and a trailing vine spilling over
+// the rim; a grow lamp on a gooseneck hangs over it (`lamp` is its face).
 export function planterGeometry(seed = 3) {
     let s = seed
     const random = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-    const pot = assemble([
-        [rounded(0.5, 0.46, 0.5, 0.03, 2), { p: [0, 0.27, 0], c: '#59626d' }],
-        [rounded(0.54, 0.04, 0.54, 0.015, 1), { p: [0, 0.5, 0], c: '#3a414a' }],
-        [rounded(0.44, 0.02, 0.44, 0.01, 1), { p: [0, 0.48, 0], c: '#2b2118' }],
-        ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => [rounded(0.05, 0.05, 0.05, 0.012, 1), { p: [a * 0.21, 0.025, b * 0.21], c: '#2a2f36' }]),
-        [rounded(0.3, 0.07, 0.006, 0.003, 1), { p: [0, 0.3, -0.252], c: '#c9d2dc' }],
-    ])
-    const blades = []
-    for (let index = 0; index < 26; index += 1) {
+    const profile = [[0, 0.03], [0.2, 0.03], [0.23, 0.05], [0.27, 0.45], [0.29, 0.47], [0.3, 0.5], [0.285, 0.52], [0.265, 0.5], [0.262, 0.48], [0, 0.48]]
+    const turned = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 32)
+    const pot = [
+        [turned, { c: p => (p.y > 0.475 && Math.hypot(p.x, p.z) < 0.258 ? C('#2b2118') : p.y > 0.44 || p.y < 0.07 ? C('#363d46') : C('#5d6671')) }],
+        [cylinder(0.2, 0.2, 0.03, 24), { p: [0, 0.015, 0], c: '#1d2127' }],
+        [rounded(0.2, 0.06, 0.01, 0.004, 1), { p: [0, 0.3, -0.255], r: [0.1, 0, 0], c: '#c9d2dc' }],
+        // The lamp's gooseneck, clamped to the rim, and its head.
+        [rounded(0.06, 0.08, 0.05, 0.01, 1), { p: [0.16, 0.5, 0.22], c: '#22262c' }],
+        [new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0.16, 0.5, 0.22], [0.17, 1.1, 0.24], [0.14, 1.5, 0.2], [0.06, 1.62, 0.08], [0, 1.62, 0]].map(p => new THREE.Vector3(...p))), 24, 0.012, 6), { c: '#2a2f36' }],
+        [rounded(0.4, 0.035, 0.14, 0.012, 2), { p: [0, 1.62, 0], c: '#1d2127' }],
+    ]
+    for (let k = 0; k < 14; k += 1) {
+        const [a, r] = [random() * Math.PI * 2, 0.06 + random() * 0.18]
+        pot.push([new THREE.SphereGeometry(0.014 + random() * 0.012, 7, 5), { p: [Math.cos(a) * r, 0.483, Math.sin(a) * r], s: [1, 0.55, 1], c: ['#8a8c8e', '#6e6a64', '#a5a29c'][k % 3] }])
+    }
+    const leaves = []
+    // Sword leaves, tapering, cupped and bending over as they rise.
+    for (let index = 0; index < 16; index += 1) {
         const yaw = random() * Math.PI * 2
-        const lean = 0.15 + random() * 0.55
-        const height = 0.55 + random() * 0.6
-        const blade = new THREE.PlaneGeometry(0.09, height, 1, 8).translate(0, height / 2, 0)
+        const lean = 0.1 + random() * 0.45
+        const height = 0.6 + random() * 0.55
+        const blade = new THREE.PlaneGeometry(0.08, height, 1, 8).translate(0, height / 2, 0)
         const position = blade.getAttribute('position')
         for (let k = 0; k < position.count; k += 1) {
             const t = Math.max(0, position.getY(k) / height)
-            // Tapering to a point, cupped, and bending over as it rises.
             position.setX(k, position.getX(k) * (1 - t ** 1.6) * (0.8 + random() * 0.05))
             position.setZ(k, -Math.abs(position.getX(k)) * 0.5 + (lean * t + 0.35 * t * t * lean) * height * 0.6)
             position.setY(k, position.getY(k) * (1 - 0.18 * t * lean))
         }
         blade.computeVertexNormals()
-        const [dark, light] = [new THREE.Color('#1f4a26'), new THREE.Color(random() < 0.3 ? '#8aa83c' : '#3f7a34')]
-        blades.push([blade, { p: [(random() - 0.5) * 0.2, 0.48, (random() - 0.5) * 0.2], r: [0, yaw, 0], c: p => dark.clone().lerp(light, Math.min(1, (p.y - 0.48) / 0.7)) }])
+        const [dark, light] = [C('#1f4a26'), C(random() < 0.3 ? '#8aa83c' : '#3f7a34')]
+        leaves.push([blade, { p: [(random() - 0.5) * 0.12, 0.48, (random() - 0.5) * 0.12 + 0.04], r: [0, yaw, 0], c: p => dark.clone().lerp(light, Math.min(1, (p.y - 0.48) / 0.7)) }])
     }
-    return { pot, leaves: assemble(blades) }
+    // A leaf `length` long along +y from its stalk, folded along the midrib
+    // and curling down at the tip.
+    const leaf = (length, width, curl) => {
+        const geometry = new THREE.PlaneGeometry(1, 1, 4, 8).translate(0, 0.5, 0)
+        const position = geometry.getAttribute('position')
+        for (let k = 0; k < position.count; k += 1) {
+            const [u, t] = [position.getX(k) * 2, position.getY(k)]
+            const w = Math.sin(Math.PI * Math.min(1, t * 1.05)) ** 0.8 * width / 2
+            position.setXYZ(k, u * w, t * length * Math.cos(curl * t * t), Math.abs(u) * w * 0.35 - Math.sin(curl * t * t) * length * t * 0.5)
+        }
+        geometry.computeVertexNormals()
+        return geometry
+    }
+    for (let index = 0; index < 9; index += 1) {
+        const yaw = index / 9 * Math.PI * 2 + random() * 0.5
+        const reach = 0.16 + random() * 0.12
+        const rise = 0.35 + random() * 0.35
+        const [dx, dz] = [Math.sin(yaw), Math.cos(yaw)]
+        const end = [dx * reach, 0.48 + rise, dz * reach]
+        leaves.push([new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[dx * 0.03, 0.48, dz * 0.03], [dx * reach * 0.4, 0.48 + rise * 0.75, dz * reach * 0.4], end].map(p => new THREE.Vector3(...p))), 8, 0.005, 4),
+            { c: '#4f7a3a' }])
+        const geometry = leaf(0.26 + random() * 0.08, 0.13 + random() * 0.04, 1.1)
+        const [base, rib] = [C(index % 3 ? '#245c2c' : '#2f6a33'), C('#86b85a')]
+        geometry.rotateX(0.9 + random() * 0.4).rotateY(yaw)
+        leaves.push([geometry, { p: end, c: p => base.clone().lerp(rib, Math.max(0, 0.35 - Math.hypot(p.x - end[0], p.y - end[1], p.z - end[2]) * 1.6)) }])
+    }
+    // A trailing vine: heart-shaped leaves along stems spilling down the side.
+    for (let strand = 0; strand < 4; strand += 1) {
+        const a = Math.PI * (0.65 + strand * 0.22)
+        const [cx, cz] = [Math.sin(a), Math.cos(a)]
+        const drop = 0.25 + random() * 0.18
+        const curve = new THREE.CatmullRomCurve3([[cx * 0.2, 0.49, cz * 0.2], [cx * 0.31, 0.53, cz * 0.31], [cx * 0.33, 0.45, cz * 0.33], [cx * 0.32, 0.5 - drop, cz * 0.32]].map(p => new THREE.Vector3(...p)))
+        leaves.push([new THREE.TubeGeometry(curve, 16, 0.003, 4), { c: '#4a6a32' }])
+        for (let k = 1; k < 13; k += 1) {
+            const point = curve.getPointAt(k / 13)
+            const size = 0.022 + random() * 0.01
+            const blade = new THREE.CircleGeometry(size, 6).scale(0.7, 1, 1).translate(0, -size * 0.8, 0).rotateZ((k % 2 ? 1 : -1) * 0.7).rotateX(-0.5).rotateY(a + (k % 2 ? 0.4 : -0.4))
+            leaves.push([blade, { p: [point.x + cx * 0.01, point.y, point.z + cz * 0.01], c: k % 3 ? '#2f6230' : '#4a8238' }])
+        }
+    }
+    return { pot: assemble(pot), leaves: assemble(leaves), lamp: new THREE.PlaneGeometry(0.34, 0.09).rotateX(Math.PI / 2).translate(0, 1.6, 0) }
 }
 
 // A rolling tool chest: a safety-orange cabinet of drawers on casters with a

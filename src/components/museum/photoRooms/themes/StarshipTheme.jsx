@@ -9,10 +9,11 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import StarshipLife from './StarshipLife'
 import { fitText } from './auroraStarshipParts'
-import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeometry, crateLabels, emitterBase, extinguisherCabinet, holotablePedestal, lockerGeometry, onFace, planterGeometry,
+import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeometry, crateLabels, emitterBase, extinguisherCabinet, helmetGeometry, holotablePedestal, lockerGeometry, onFace, planterGeometry,
     pylonGeometry, shuttleClearance, toolChestGeometry } from './starshipParts'
 import { useHappenings } from './roomLife'
-import { prebuildWhenIdle } from './roomPrebuild'
+import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { greebleGeometry, ribGeometry } from './starshipHull'
 
 // What happens on its own (StarshipLife.jsx).
 const HAPPENINGS = [
@@ -609,6 +610,8 @@ function materials() {
         hull: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#c4ccd8', metalness: 0.35, side: THREE.DoubleSide }),
         hullDark: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#6a7280', metalness: 0.5, side: THREE.DoubleSide }),
         frame: new THREE.MeshStandardMaterial({ color: '#22272f', metalness: 0.8, roughness: 0.32 }),
+        // Ribs and wall machinery, coloured per vertex.
+        structure: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.45 }),
         // Painted and bare metal fittings, coloured per vertex.
         fit: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 }),
         cyan: new THREE.MeshBasicMaterial({ color: '#57dcff', toneMapped: false }),
@@ -634,8 +637,26 @@ function materials() {
     return shared
 }
 
+// Ribs: I-beams following the cross-section, and one across the ceiling;
+// with the machinery on the solid wall bays, one geometry, built ahead in idle time.
+function shipStructure() {
+    const segments = []
+    const profile = side => [[side * LOWER[0], 0], [side * LOWER[0], LOWER[1]], [side * WINDOW_TOP[0], WINDOW_TOP[1]], [side * COVE_TOP[0], COVE_TOP[1]]]
+    // Pulled in a little so they stand proud of the plating.
+    const inset = point => [point[0] - Math.sign(point[0]) * 0.12, point[1]]
+    for (const z of [...RIBS, FRONT + 0.1]) {
+        for (const side of [-1, 1]) {
+            const points = profile(side)
+            for (let index = 0; index < points.length - 1; index += 1) segments.push([inset(points[index]), inset(points[index + 1]), z])
+        }
+        segments.push([[-COVE_TOP[0], COVE_TOP[1] - 0.12], [COVE_TOP[0], COVE_TOP[1] - 0.12], z])
+    }
+    const bays = [-1, 1].flatMap(side => [-2.3, -10.1].map(z => [side, z]))
+    return mergeGeometries([ribGeometry(segments), greebleGeometry(bays, LOWER, WINDOW_TOP)], false)
+}
+
 function Hull({ theme }) {
-    const { hull, hullDark, frame, cyan, amber, red, panelLight } = materials()
+    const { hull, hullDark, frame, structure, cyan, amber, red, panelLight } = materials()
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9cc8ff', transparent: true, opacity: 0.07, roughness: 0.04, metalness: 0.95,
         depthWrite: false, side: THREE.DoubleSide }), [])
     const { solid, panes, ribs, ceiling, bulkhead } = useMemo(() => {
@@ -653,23 +674,7 @@ function Hull({ theme }) {
             }
         }
         const ceilingGeometry = quad([-COVE_TOP[0], COVE_TOP[1], BACK], [COVE_TOP[0], COVE_TOP[1], BACK], [COVE_TOP[0], COVE_TOP[1], FRONT], [-COVE_TOP[0], COVE_TOP[1], FRONT])
-        // Ribs: beams following the cross-section, and one across the ceiling.
-        const beam = new THREE.BoxGeometry(0.34, 1, 0.38)
-        const ribParts = []
-        const profile = side => [[side * LOWER[0], 0], [side * LOWER[0], LOWER[1]], [side * WINDOW_TOP[0], WINDOW_TOP[1]], [side * COVE_TOP[0], COVE_TOP[1]]]
-        for (const z of [...RIBS, FRONT + 0.1]) {
-            for (const side of [-1, 1]) {
-                const points = profile(side)
-                for (let index = 0; index < points.length - 1; index += 1) {
-                    // Pulled in a little so they stand proud of the plating.
-                    const inset = (point, amount) => [point[0] - Math.sign(point[0]) * amount, point[1]]
-                    const a = inset(points[index], 0.12)
-                    const b = inset(points[index + 1], 0.12)
-                    ribParts.push({ geometry: beam, from: [a[0], a[1], z], to: [b[0], b[1], z] })
-                }
-            }
-            ribParts.push({ geometry: beam, from: [-COVE_TOP[0], COVE_TOP[1] - 0.12, z], to: [COVE_TOP[0], COVE_TOP[1] - 0.12, z] })
-        }
+        const structure = prebuilt('ship-structure', shipStructure)
         // The bulkhead behind the entrance: the cross-section, filled.
         const shape = new THREE.Shape()
         const outline = [[-LOWER[0], 0], [LOWER[0], 0], [LOWER[0], LOWER[1]], WINDOW_TOP, COVE_TOP, [-COVE_TOP[0], COVE_TOP[1]], [-WINDOW_TOP[0], WINDOW_TOP[1]], [-LOWER[0], LOWER[1]]]
@@ -677,7 +682,7 @@ function Hull({ theme }) {
         for (const point of outline.slice(1)) shape.lineTo(...point)
         const bulkheadGeometry = new THREE.ShapeGeometry(shape)
         scaleUV(bulkheadGeometry, 0.25, 0.25)
-        return { solid: mergeGeometries(solidParts), panes: mergeGeometries(paneParts), ribs: merge(ribParts), ceiling: ceilingGeometry, bulkhead: bulkheadGeometry }
+        return { solid: mergeGeometries(solidParts), panes: mergeGeometries(paneParts), ribs: structure, ceiling: ceilingGeometry, bulkhead: bulkheadGeometry }
     }, [])
     // Light panels set into the ceiling between the ribs; they breathe very slightly.
     const lightItems = useMemo(() => {
@@ -709,35 +714,14 @@ function Hull({ theme }) {
         }
         return merge(parts)
     }, [])
-    // Greebles on the solid wall bays.
-    const greebles = useMemo(() => {
-        const random = seeded(71)
-        const items = []
-        const slope = Math.atan2(LOWER[0] - WINDOW_TOP[0], WINDOW_TOP[1] - LOWER[1])
-        for (const side of [-1, 1]) {
-            for (const [z0, z1] of [[-1.0, -3.6], [-8.8, -11.4]]) {
-                for (let index = 0; index < 14; index += 1) {
-                    const t = 0.1 + random() * 0.8
-                    const y = LOWER[1] + (WINDOW_TOP[1] - LOWER[1]) * t
-                    const x = LOWER[0] + (WINDOW_TOP[0] - LOWER[0]) * t - 0.08
-                    const z = z0 + (z1 - z0) * (0.12 + random() * 0.76)
-                    const s = [0.12 + random() * 0.2, 0.15 + random() * 0.6, 0.15 + random() * 0.7]
-                    items.push({ position: [side * x, y, z], rotation: [0, 0, side * slope], scale: s })
-                }
-            }
-        }
-        return items
-    }, [])
-    const greeble = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
     const length = BACK - FRONT
     const middle = (BACK + FRONT) / 2
     return <group>
         <mesh geometry={solid} material={hull} />
         <mesh geometry={ceiling} material={hullDark} />
         <mesh geometry={panes} material={glass} renderOrder={2} />
-        <mesh geometry={ribs} material={frame} />
+        <mesh geometry={ribs} material={structure} />
         <mesh geometry={conduits} material={frame} />
-        <Instances geometry={greeble} material={hullDark} items={greebles} />
         <mesh geometry={bulkhead} material={hull} position={[0, 0, BACK - 0.01]} />
         <Instances geometry={lightFrame} material={frame} items={lightFrames} />
         <Instances geometry={lightPanel} material={panelLight} items={lightItems} />
@@ -998,7 +982,7 @@ function Stations({ scope, active }) {
         fitting.dispose()
         return result
     }, [placements])
-    const chair = useMemo(() => chairGeometries(), [])
+    const chair = prebuilt('ship-chair', chairGeometries)
     return <group name="asset:stations">
         <mesh geometry={parts.bases} material={hull} />
         <mesh geometry={parts.fittings} material={fit} />
@@ -1345,7 +1329,11 @@ function ExitWall() {
         fitText(context, 'OBSERVATION  DECK  ·  03', { x: width / 2, y: height / 2 - 4, width: width - 120, size: 74, weight: 600, family: 'Arial, sans-serif' })
         context.fillRect(60, height - 22, width - 120, 4)
     }), [])
-    const parts = useMemo(() => ({ locker: lockerGeometry(), cabinet: extinguisherCabinet(), metal: materials().fit, bench: benchGeometry(), planter: planterGeometry(),
+    const parts = useMemo(() => ({ locker: lockerGeometry(), cabinet: extinguisherCabinet(), metal: materials().fit, bench: prebuilt('ship-bench', benchGeometry), planter: prebuilt('ship-planter', planterGeometry), helmet: prebuilt('ship-helmet', helmetGeometry),
+        helmetPaint: new THREE.MeshStandardMaterial({ map: helmetPaintTexture(), roughness: 0.26, metalness: 0.05 }),
+        helmetFit: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }),
+        visor: new THREE.MeshStandardMaterial({ color: '#c99a3e', roughness: 0.12, metalness: 1, envMapIntensity: 1.2 }),
+        lamp: new THREE.MeshBasicMaterial({ color: '#ffc6f2', toneMapped: false }),
         paint: (texture => new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.4, roughness: [0.62, 0.34] }), vertexColors: true, metalness: 0.4 }))(lockerPaintTexture()),
         leaf: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }),
         label: new THREE.MeshStandardMaterial({ map: lockerLabelTexture(), roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1 }),
@@ -1360,7 +1348,7 @@ function ExitWall() {
         glass: new THREE.MeshStandardMaterial({ color: '#bfe2ff', transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.6, depthWrite: false }),
         keypad: new THREE.MeshBasicMaterial({ map: keypadTexture(), toneMapped: false }) }), [])
     useEffect(() => () => {
-        for (const item of [parts.locker, parts.cabinet.frame, parts.cabinet.bottle, parts.cabinet.glass, parts.glass, parts.keypad, parts.bench, parts.planter.pot, parts.planter.leaves,
+        for (const item of [parts.locker, parts.cabinet.frame, parts.cabinet.bottle, parts.cabinet.glass, parts.glass, parts.keypad, parts.helmetPaint, parts.helmetFit, parts.visor, parts.lamp,
             parts.paint, parts.leaf, parts.label, parts.labels]) item.dispose()
     }, [parts])
     // Painted steel, each a slightly different batch; one door is a newer replacement.
@@ -1374,10 +1362,19 @@ function ExitWall() {
         <Instances geometry={parts.locker} material={parts.paint} items={lockers} />
         <mesh geometry={parts.labels} material={parts.label} />
         {/* A bench before the right-hand lockers, a helmet left on it; a planter by the left. */}
-        <mesh name="asset:bench" geometry={parts.bench} material={parts.metal} position={[3.48, 0, BACK - 1.0]} />
+        <group name="asset:bench" position={[3.48, 0, BACK - 1.0]}>
+            <mesh geometry={parts.bench} material={parts.metal} />
+            <group position={[0.5, 0.6, 0]} rotation={[0, 0.4, 0]}>
+                <mesh geometry={parts.helmet.shell} material={parts.helmetPaint} />
+                <mesh geometry={parts.helmet.body} material={parts.helmetFit} />
+                <mesh geometry={parts.helmet.visor} material={parts.visor} />
+            </group>
+        </group>
         <group name="asset:planter" position={[-5.0, 0, BACK - 0.9]}>
             <mesh geometry={parts.planter.pot} material={parts.metal} />
             <mesh geometry={parts.planter.leaves} material={parts.leaf} />
+            <mesh geometry={parts.planter.lamp} material={parts.lamp} />
+            <Glow position={[0, 1.15, 0]} color="#ff8ae6" size={1.3} opacity={0.22} />
         </group>
         <Instances geometry={led} material={cyan} items={leds} />
         <mesh material={frame} position={[0, 4.75, BACK - 0.06]}><boxGeometry args={[4.0, 0.62, 0.08]} /></mesh>
@@ -1393,6 +1390,43 @@ function ExitWall() {
         </group>)}
     </group>
 }
+
+// The flight helmet's paint, on its shell's sphere UVs (u round from +x
+// via the back, the front at u 0.75; v down from the crown to the rim): a
+// red crest band between black pinstripes from brow to nape, a swept red
+// stripe round the sides, a dark rim, and the wearer's number.
+const helmetPaintTexture = () => paintedTexture('ship-helmet-paint', 512, (context, size) => {
+    context.fillStyle = '#e9ebee'
+    context.fillRect(0, 0, size, size)
+    for (let y = 0; y < size; y += 1) {
+        const theta = Math.PI * 0.72 * (y + 0.5) / size
+        const around = 2 * Math.PI * 0.15 * Math.max(Math.sin(theta), 0.02)
+        for (const [half, colour] of [[0.042, '#16181c'], [0.032, '#b3261e']]) {
+            const du = Math.min(0.5, half / around) * size
+            context.fillStyle = colour
+            for (const u of [0.25, 0.75]) context.fillRect(u * size - du, y, du * 2, 1)
+        }
+        if (theta > Math.PI * 0.64) { context.fillStyle = '#2a2d33'; context.fillRect(0, y, size, 1) }
+    }
+    // The side stripe rises from the brow toward the nape on each side.
+    for (const [colour, width] of [['#16181c', 22], ['#b3261e', 12]]) {
+        context.strokeStyle = colour
+        context.lineWidth = width
+        for (const [from, to] of [[0.62, 0.3], [0.88, 1.2], [-0.12, 0.2]]) {
+            context.beginPath()
+            for (let k = 0; k <= 24; k += 1) {
+                const u = from + (to - from) * k / 24
+                const y = size * (0.66 - 0.2 * k / 24)
+                if (k) context.lineTo(u * size, y); else context.moveTo(u * size, y)
+            }
+            context.stroke()
+        }
+    }
+    context.fillStyle = '#16181c'
+    context.font = 'bold 40px Arial, sans-serif'
+    context.textAlign = 'center'
+    for (const u of [0.42, 0.08]) context.fillText('07', u * size, size * 0.4)
+}, { repeat: [1, 1] })
 
 // Locker paint: a satin enamel with fine orange peel, scuffs and scratches
 // to bare metal, chipped edges and grime gathered toward the foot.
@@ -1482,7 +1516,9 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
 }, { repeat: [1, 1] })
 
 // The lockers' painted canvases are drawn in idle time ahead of a visit.
-prebuildWhenIdle([lockerPaintTexture, lockerLabelTexture])
+// So are the heavier props' shapes (kept for later visits, not disposed).
+prebuildWhenIdle([lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-chair', chairGeometries),
+    () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
 
 const PANEL_LIGHT = new THREE.Color('#dcecff')
 const CYAN_LIGHT = new THREE.Color('#57dcff')

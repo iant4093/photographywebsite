@@ -297,6 +297,9 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             // Signpost, lantern pole, camera tripod, skis, ice-fishing hole and three snowy boulders.
             box(-2.9, -5.6, 1.3, 1.3, 0, 2), box(2.78, -6.4, 0.9, 0.4, 0, 2.2), box(-4.2, -21.5, 1, 1, 0, 1.6), box(4.2, -19.6, 0.8, 0.5, -0.3, 1.8),
             box(7.6, -20.6, 1.8, 1.2, 0, 0.6), box(-6.5, -5.8, 1.4, 1.2, 0.3, 0.8), box(6.8, -4.6, 1.2, 1, -0.4, 0.7), box(-12.5, -8, 1.8, 1.5, 0.2, 1),
+            // The drying rack, boots and shovel by the tent, a pack by the fire, a fuel can by the woodpile.
+            box(-10.72, -21.42, 2.1, 0.9, 1.14, 1.45), box(-12.0, -20.41, 0.45, 0.45, 1.34, 0.32), box(-12.41, -18.68, 0.4, 0.35, 0.6, 1.15),
+            box(3.2, -12.35, 0.5, 0.45, -0.5, 0.7), box(10.35, -11.75, 0.45, 0.3, 0.5, 0.5),
         ],
         sky: { top: '#020816', bottom: '#0d2236', stars: 1, aurora: 1 },
         // The fire, tent and igloo are lit by point lights; one broad, faint aurora wash remains.

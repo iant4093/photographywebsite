@@ -170,22 +170,60 @@ function tentShell() {
     walls.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
     walls.computeVertexNormals()
     withGlow(walls, true)
-    // Gables: the front has the door's slit opening.
-    const gable = door => {
-        const shape = new THREE.Shape()
-        const outline = [[-1.5, 0], [1.5, 0], [1.5, 0.95], [0, 2.35], [-1.5, 0.95]]
-        shape.moveTo(...outline[0])
-        for (const point of outline.slice(1)) shape.lineTo(...point)
-        if (door) {
-            const hole = new THREE.Path()
-            hole.moveTo(-0.56, 0); hole.lineTo(0, 1.78); hole.lineTo(0.56, 0); hole.closePath()
-            shape.holes.push(hole)
-        }
-        return new THREE.ShapeGeometry(shape)
+    return mergeGeometries([walls, tentGable(true), tentGable(false)], false)
+}
+
+// An end wall, finely divided so it can hang: drawn in slightly between its
+// corners, creased by the pull toward the eaves and the ridge, with a hemmed
+// edge and (at the back) a little screened window. The glow says how the
+// light inside shows through: dimmer at the doubled hem and the sod cloth,
+// a shadow where the cot stands against it, bright through the window.
+function tentGable(front) {
+    const rows = 24
+    const columns = 26
+    const width = y => (y < TENT.eave ? TENT.half : TENT.half * (TENT.ridge - y) / (TENT.ridge - TENT.eave))
+    const door = y => (front && y < 1.78 ? 0.56 * (1 - y / 1.78) : 0)
+    const positions = []
+    const uvs = []
+    const glows = []
+    const point = (u, row, side) => {
+        const y = row / rows * TENT.ridge
+        const w = Math.max(width(y), 1e-3)
+        const d = Math.min(door(y), w)
+        // u runs -1..1 across the cloth, skipping the door's slit.
+        const x = side * (d + Math.abs(u) * (w - d))
+        const edge = Math.min(w - Math.abs(x), y, Math.abs(x) - d + (d ? 0 : 1))
+        const inX = 1 - (x / TENT.half) ** 2
+        const sag = 0.05 * inX * Math.sin(Math.PI * Math.min(1, y / TENT.ridge))
+        // Tension creases fanning from the eave corners toward the middle.
+        const crease = Math.sin((Math.atan2(y - TENT.eave, Math.abs(x) - TENT.half) * 9)) * Math.exp(-Math.hypot(Math.abs(x) - TENT.half, y - TENT.eave) * 1.6)
+        const z = TENT.length / 2 - sag - 0.012 * crease
+        let glow = 0.28 + 0.72 * THREE.MathUtils.smoothstep(y, 0.02, 0.75) * (1 - 0.3 * THREE.MathUtils.smoothstep(y, 1.7, 2.35))
+        glow *= 1 - 0.45 * Math.exp(-edge / 0.05) - 0.12 * crease
+        glow *= 0.85 + 0.15 * inX
+        if (!front) {
+            // The cot's shadow, and the stove's warmth near the floor.
+            if (x > 0.62 && x < 1.28 && y < 0.56) glow *= 0.55 + 0.45 * THREE.MathUtils.smoothstep(Math.min(x - 0.62, 1.28 - x), 0, 0.08) * 0.3
+            glow += 0.3 * Math.exp(-((x + 0.75) ** 2 + (y - 0.5) ** 2) / 0.5)
+            const win = Math.max(Math.abs(x) / 0.28, Math.abs(y - 1.42) / 0.2)
+            if (win < 1) glow *= 1.6
+            else if (win < 1.35) glow *= 0.45
+        } else glow += 0.25 * Math.exp(-((x * x) + (y - 0.4) ** 2) / 0.4)
+        return { p: [x, y, z], uv: [x, y], glow }
     }
-    const front = gable(true).translate(0, 0, TENT.length / 2)
-    const back = gable(false).rotateY(Math.PI).translate(0, 0, -TENT.length / 2)
-    return mergeGeometries([walls, withGlow(front.toNonIndexed(), false), withGlow(back.toNonIndexed(), false)], false)
+    for (let row = 0; row < rows; row += 1) for (let column = 0; column < columns; column += 1) {
+        const [u0, u1] = [column / columns * 2 - 1, (column + 1) / columns * 2 - 1]
+        const side = column < columns / 2 ? -1 : 1
+        const a = point(u0, row, side); const b = point(u1, row, side); const c = point(u1, row + 1, side); const d = point(u0, row + 1, side)
+        for (const v of [a, b, c, a, c, d]) { positions.push(...v.p); uvs.push(...v.uv); glows.push(v.glow) }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    geometry.setAttribute('glow', new THREE.Float32BufferAttribute(glows, 1))
+    geometry.computeVertexNormals()
+    if (!front) geometry.rotateY(Math.PI)
+    return geometry
 }
 
 // Snow lying along each pitch of the roof: an offset of the upper roof with
@@ -319,7 +357,14 @@ export function Tent({ obstacle, snowProp, quality }) {
             return geometry
         }
         const flaps = mergeGeometries([flap(1), flap(-1)], false)
-        const ties = assemble([-1, 1].map(side => [new THREE.TorusGeometry(0.05, 0.009, 5, 14), { p: [side * 0.83, 0.8, TENT.length / 2 + 0.1], r: [Math.PI / 2, 0, 0], s: [1, 0.7, 1], c: '#7a6a52' }]))
+        const ties = assemble([
+            ...[-1, 1].map(side => [new THREE.TorusGeometry(0.05, 0.009, 5, 14), { p: [side * 0.83, 0.8, TENT.length / 2 + 0.1], r: [Math.PI / 2, 0, 0], s: [1, 0.7, 1], c: '#7a6a52' }]),
+            // The back window: bound edges, its storm flap rolled up and tied.
+            ...[1.22, 1.62].map(y => [rounded(0.62, 0.026, 0.01, 0.004, 1), { p: [0, y, -1.562], c: '#a08a62' }]),
+            ...[-0.3, 0.3].map(x => [rounded(0.026, 0.42, 0.01, 0.004, 1), { p: [x, 1.42, -1.562], c: '#a08a62' }]),
+            [cylinder(0.04, 0.04, 0.66, 12).rotateZ(Math.PI / 2), { p: [0, 1.68, -1.6], c: '#b49d72' }],
+            ...[-0.2, 0.2].map(x => [rounded(0.025, 0.12, 0.09, 0.006, 1), { p: [x, 1.68, -1.6], c: '#5e4a32' }]),
+        ])
         // A snow skirt banked along the foot of the walls (not across the door).
         const skirt = assemble([
             ...[-1, 1].map(side => [new THREE.CapsuleGeometry(0.14, 3.0, 4, 8).rotateX(Math.PI / 2), { p: [side * 1.56, 0, 0], s: [1, 0.55, 1], c: '#ffffff' }]),
