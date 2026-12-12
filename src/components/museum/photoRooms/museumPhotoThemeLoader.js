@@ -15,9 +15,22 @@ const IMPORTS = {
 
 const loads = new Map()
 
+// The room shell (lights, warm-up, exit portal, the theme kit) is fetched with
+// the first theme, so the gallery itself does not carry it.
+let roomLoad = null
+function preloadMuseumPhotoRoom() {
+    if (!roomLoad) {
+        roomLoad = import('./MuseumPhotoRoom.jsx')
+        roomLoad.catch(() => { roomLoad = null })
+    }
+    return roomLoad
+}
+export const MuseumPhotoRoom = lazy(preloadMuseumPhotoRoom)
+
 export function preloadMuseumPhotoTheme(id) {
     const load = IMPORTS[id]
     if (!load) return null
+    void preloadMuseumPhotoRoom().catch(() => {})
     if (!loads.has(id)) {
         const promise = load()
         // A failed download may be retried on the next visit.
@@ -26,6 +39,10 @@ export function preloadMuseumPhotoTheme(id) {
     }
     return loads.get(id)
 }
+
+// Photo rooms still compiling and uploading before their first view: the
+// passage holds its last moment (up to a second) rather than stall on arrival.
+export const museumPhotoRoomWarmup = { pending: 0 }
 
 // One lazy component per theme, made once at module load.
 export const MUSEUM_PHOTO_THEME_COMPONENTS = Object.freeze(Object.fromEntries(Object.keys(IMPORTS)

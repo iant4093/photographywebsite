@@ -227,15 +227,17 @@ export function speckle(context, size, random, { base, flecks, blotches = [], co
             gradient.addColorStop(1, 'rgba(0,0,0,0)')
             context.fillStyle = gradient
             for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
-                context.save()
                 context.translate(dx, dy)
                 context.fillRect(x - r, y - r, 2 * r, 2 * r)
-                context.restore()
+                context.translate(-dx, -dy)
             }
         }
     }
+    // Colour strings are parsed on every assignment: set one only when it changes.
+    let colour = null
     for (let index = 0; index < count; index += 1) {
-        context.fillStyle = flecks[Math.floor(random() * flecks.length)]
+        const next = flecks[Math.floor(random() * flecks.length)]
+        if (next !== colour) context.fillStyle = colour = next
         const s = flecksSize[0] + random() * (flecksSize[1] - flecksSize[0])
         context.fillRect(random() * size, random() * size, s, s)
     }
@@ -245,10 +247,10 @@ const radial = new Map()
 export function glowTexture(softness = 1.6) {
     if (radial.has(softness)) return radial.get(softness)
     const size = 128
-    const pixels = new Uint8Array(size * size * 4)
+    const pixels = new Uint8Array(size * size * 4).fill(255)
     for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
         const r = Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / (size / 2)
-        pixels.set([255, 255, 255, Math.round(255 * Math.max(0, 1 - r) ** softness)], (y * size + x) * 4)
+        pixels[(y * size + x) * 4 + 3] = Math.round(255 * Math.max(0, 1 - r) ** softness)
     }
     const texture = new THREE.DataTexture(pixels, size, size)
     texture.needsUpdate = true
@@ -663,7 +665,8 @@ export function rockGeometry(seed, radius = 1, detail = 2, squash = 0.7) {
     return geometry
 }
 
-// Instances from a list of { position, rotation?, scale? }.
+// Instances from a list of { position, rotation?, scale? }, culled as a set
+// by the bounds of every instance (so a scatter behind the visitor is skipped).
 export function Instances({ geometry, material, items, castShadow = false }) {
     const mesh = useRef(null)
     useLayoutEffect(() => {
@@ -687,6 +690,8 @@ export function Instances({ geometry, material, items, castShadow = false }) {
         target.instanceMatrix.needsUpdate = true
         if (target.instanceColor) target.instanceColor.needsUpdate = true
         target.computeBoundingSphere()
+        // Room for foliage that sways in its shader.
+        target.boundingSphere.radius += 1
     }, [items])
-    return <instancedMesh ref={mesh} args={[geometry, material, items.length]} castShadow={castShadow} frustumCulled={false} />
+    return <instancedMesh ref={mesh} args={[geometry, material, items.length]} castShadow={castShadow} />
 }

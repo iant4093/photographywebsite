@@ -5,7 +5,7 @@ import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../.
 import { museumPhotoTheme } from '../../../utils/museumPhotoRooms'
 import { museumPhotoRoomDecals } from '../../../utils/museumDecals'
 import { MuseumDecalSet } from '../MuseumDecals'
-import { MUSEUM_PHOTO_THEME_COMPONENTS } from './museumPhotoThemeLoader'
+import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
 import { ExitPortal, setKitRenderer, useLiveFrames } from './kit'
 import { MuseumFlashBursts } from '../MuseumGalleryProps'
 
@@ -130,16 +130,26 @@ function ThemeLights({ theme, spotlightSlots }) {
 }
 
 const TEXTURE_UPLOADS_PER_FRAME = 3
-const PROGRAMS_PER_SLICE = 2
+const PROGRAMS_PER_SLICE = 3
 
 // Compile a room's shaders a handful of draws at a time, a frame apart. All at
 // once, a themed room's twenty-odd new programs keep the GPU process busy
 // for a quarter of a second, and the passage's frames wait on it. Each slice
 // compiles stand-in objects that share the real ones' geometry and material,
 // lit by the room (three keys programs by material, object kind and lights).
-async function compileInSlices(gl, room, camera) {
+// Programs link in parallel (KHR_parallel_shader_compile): a slice starts
+// the next couple and moves on rather than waiting for each to finish, so the
+// room is ready within the passage on a slow machine too; the caller then
+// waits for them all.
+async function compileInSlices(gl, room, camera, view) {
     const seen = new Set()
     const proxies = []
+    // What the arrival view shows goes first: if the passage ends before the
+    // rest is ready, only the unseen part is left, and it is not drawn yet.
+    room.updateMatrixWorld(true)
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()
+        .multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse))
+    const later = []
     room.traverse(object => {
         if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite) || object.isSkinnedMesh || object.isBatchedMesh) return
         for (const material of [object.material].flat()) {
@@ -156,16 +166,17 @@ async function compileInSlices(gl, room, camera) {
             else if (object.isLineSegments) proxy = new THREE.LineSegments(object.geometry, material)
             else if (object.isLine) proxy = new THREE.Line(object.geometry, material)
             else if (object.isSprite) proxy = new THREE.Sprite(material)
-            if (proxy) proxies.push(proxy)
+            if (proxy) (!object.frustumCulled || frustum.intersectsObject(object) ? proxies : later).push(proxy)
         }
     })
+    proxies.push(...later)
     // One stand-in at a time (already-compiled ones cost nothing), and a
     // frame's pause after every couple of new programs.
     const slice = new THREE.Scene()
     let compiledAt = gl.info.programs?.length ?? 0
     for (const proxy of proxies) {
         slice.add(proxy)
-        await gl.compileAsync(slice, camera, room)
+        gl.compile(slice, camera, room)
         slice.remove(proxy)
         const programs = gl.info.programs?.length ?? 0
         if (programs - compiledAt >= PROGRAMS_PER_SLICE) {
@@ -228,33 +239,49 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
     const warmed = useRef(false)
     const warmView = useRef(null)
     const uploads = useRef([])
+    // Counted as warming from mount until its first view is prepared.
+    const warming = useRef(false)
+    const release = useCallback(() => {
+        if (!warming.current) return
+        warming.current = false
+        museumPhotoRoomWarmup.pending -= 1
+    }, [])
+    useLayoutEffect(() => {
+        warming.current = true
+        museumPhotoRoomWarmup.pending += 1
+        return release
+    }, [release])
     const warm = useCallback(() => {
         if (warmed.current || !room.current) return
         warmed.current = true
         const arrival = camera.clone()
         arrival.position.set(...world.spawn)
         arrival.rotation.set(0, 0, 0)
+        // The view the passage ends on, to compile what it shows first.
+        const view = arrival.clone()
+        view.updateMatrixWorld()
         // Wide, to take in most of the room.
         arrival.fov = 110
         arrival.updateProjectionMatrix()
         const target = room.current
         // A task later, so the theme's mount and the compile are separate tasks.
         window.setTimeout(() => {
-            void compileInSlices(gl, target, arrival).then(() => gl.compileAsync(target, arrival)).then(async () => {
-                // Painted textures rasterise off the main thread; once they
-                // have, upload a few per frame rather than all in one.
-                const textures = roomTextures(target)
-                await Promise.race([
-                    Promise.all(textures.map(texture => texture.userData.ready).filter(Boolean)),
-                    new Promise(resolve => window.setTimeout(resolve, 1500)),
-                ])
-                uploads.current = textures
+            // Painted textures rasterise off the main thread; as each one
+            // has, it joins the uploads, a few per frame, while the shaders
+            // compile alongside.
+            for (const texture of roomTextures(target)) {
+                void Promise.resolve(texture.userData.ready).then(() => {
+                    uploads.current.push(texture)
+                    requestFrames(2)
+                })
+            }
+            void compileInSlices(gl, target, arrival, view).then(() => gl.compileAsync(target, arrival)).then(() => {
                 warmView.current = arrival
                 requestFrames(2)
-            }).catch(() => {})
+            }).catch(release)
         }, 0)
         requestFrames(2)
-    }, [camera, gl, requestFrames, world.spawn])
+    }, [camera, gl, release, requestFrames, world.spawn])
     // Before the visitor arrives, upload the room's textures a few at a time,
     // then draw it into a single pixel, both ways round, a slice of its
     // objects per frame (lights in every slice, so the programs match): the
@@ -262,11 +289,12 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
     // at once would be one long frame of the passage.
     const slices = useRef(null)
     useFrame(() => {
-        const arrival = warmView.current
-        if (!arrival || !room.current) return
+        if (!room.current) return
         if (visible) {
             warmView.current = null
             slices.current = null
+            uploads.current.length = 0
+            release()
             return
         }
         if (uploads.current.length) {
@@ -274,6 +302,8 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
             requestFrames(2)
             return
         }
+        const arrival = warmView.current
+        if (!arrival) return
         if (!slices.current) {
             const drawables = []
             room.current.traverse(object => {
@@ -309,6 +339,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         })
         warmView.current = null
         slices.current = null
+        release()
     })
     return <scene ref={room}>
         <ThemeLights theme={theme} spotlightSlots={spotlightSlots} />
