@@ -3,6 +3,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { onMuseumKitRenderer } from './kitRenderer'
 import { paintingRipple } from '../../../utils/museumPaintingRipple'
 
 // ------------------------------------------------------------------ random
@@ -695,3 +696,7 @@ export function Instances({ geometry, material, items, castShadow = false }) {
     }, [items])
     return <instancedMesh ref={mesh} args={[geometry, material, items.length]} castShadow={castShadow} />
 }
+
+// The gallery's canvas usually exists before this module loads; take its
+// renderer now, so idle-time prebuilds (before any room mounts) get relief.
+onMuseumKitRenderer(setKitRenderer)
