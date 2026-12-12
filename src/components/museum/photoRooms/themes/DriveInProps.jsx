@@ -7,7 +7,7 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { flutter, inFrame, reelAt, seconds } from './DriveInReel'
 import { Merged } from './DriveInRooftopMerged'
-import { box, cylinder, lathe, partsBuilder, roundedBox, sphere } from './DriveInRooftopParts'
+import { box, cylinder, glowSprite, lathe, partsBuilder, roundedBox, sphere } from './DriveInRooftopParts'
 
 // Things to do at the Starlight Drive-In: honk any car's horn (its lights
 // flash with it), make popcorn at the snack stand, and change the reel in the
@@ -18,8 +18,6 @@ import { box, cylinder, lathe, partsBuilder, roundedBox, sphere } from './DriveI
 // that share their programs with the room's own glows, and the leader and
 // kernels are drawn from the start so the room's warm-up compiles them.
 
-const glowSprite = (color, softness = 1.6) => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0,
-    depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
 
 // ------------------------------------------------------------------ horns
 

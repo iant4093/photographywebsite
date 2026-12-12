@@ -7,11 +7,13 @@ import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, glowTextu
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
-import { Breaker, GlowPoints, PoweredGlow, PuddleSplash, Spray } from './RooftopProps'
+import { Breaker, PuddleSplash, Spray } from './RooftopProps'
 import { NEON, createPowerGrid, seconds, usePowered } from './RooftopPower'
 import { AccessHut, BillboardExtras, Crates, GardenCorner, HvacDetails, LiveSign, LoungeFurniture, LoungePoles, Parapets, RoofVents, SatelliteDish, SkylightCurb, WaterTower } from './RooftopSet'
 import { box, partsBuilder } from './DriveInRooftopParts'
+import { Batched, GlowPoints, GlowSprites } from './DriveInRooftopMerged'
 import RooftopLife from './RooftopLife'
+import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { useRoomLights, useSeason } from './roomLife'
 
 // Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
@@ -429,14 +431,34 @@ function cityProps() {
     for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) tank.add('p', box(0.1, 1.2, 0.1), [x * 0.62, 0.6, z * 0.62], [0, 0, 0], 1, '#2e2c2a')
     for (const angle of [0, Math.PI / 2]) tank.add('p', box(1.5, 0.06, 0.06), [0, 0.5, 0], [0, angle, Math.PI / 5], 1, '#2e2c2a')
     tank.add('p', box(1.5, 0.08, 1.5), [0, 1.24, 0], [0, 0, 0], 1, '#3a3632')
-    tank.add('p', new THREE.CylinderGeometry(0.85, 0.88, 1.5, 14), [0, 2.03, 0], [0, 0, 0], 1, '#7a5a3c')
-    for (const y of [1.55, 2.05, 2.55]) tank.add('p', new THREE.CylinderGeometry(0.895, 0.895, 0.05, 14), [0, y, 0], [0, 0, 0], 1, '#2a2826')
+    // (The tank's ends are hidden under its roof and on its deck, the hoops' ends against the tank.)
+    // Its staves, each a shade off its neighbours; a ladder up the side and a hatch in the roof.
+    const staves = new THREE.CylinderGeometry(0.85, 0.88, 1.5, 14, 1, true).toNonIndexed()
+    const stave = staves.getAttribute('position')
+    staves.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: stave.count }, (_, index) => {
+        const third = index - index % 3
+        const angle = Math.atan2([0, 1, 2].reduce((sum, k) => sum + stave.getZ(third + k), 0), [0, 1, 2].reduce((sum, k) => sum + stave.getX(third + k), 0))
+        return Array(3).fill(Math.round((angle + Math.PI) / (Math.PI * 2) * 14) % 2 ? 0.86 : 1.04)
+    }).flat(), 3))
+    tank.add('p', staves, [0, 2.03, 0], [0, 0, 0], 1, '#7a5a3c')
+    tank.add('p', box(0.28, 2.3, 0.03), [0, 2.3, 0.93], [0, 0, 0], 1, '#2e2c2a')
+    tank.add('p', box(0.3, 0.06, 0.3), [0.34, 3.08, 0.34], [-0.36, Math.PI / 4, 0], 1, '#3a3430')
+    for (const y of [1.55, 2.05, 2.55]) tank.add('p', new THREE.CylinderGeometry(0.895, 0.895, 0.05, 14, 1, true), [0, y, 0], [0, 0, 0], 1, '#2a2826')
     tank.add('p', new THREE.ConeGeometry(0.95, 0.55, 14), [0, 3.05, 0], [0, 0, 0], 1, '#4a4440')
     const mast = partsBuilder()
     mast.add('p', new THREE.CylinderGeometry(0.05, 0.09, 8, 5), [0, 4, 0], [0, 0, 0], 1, '#8a8c90')
     for (const y of [2.5, 4.5, 6.5]) mast.add('p', box(1.4 - y * 0.12, 0.05, 0.05), [0, y, 0], [0, y, 0], 1, '#8a8c90')
     mast.add('p', new THREE.CylinderGeometry(0.4, 0.4, 0.15, 10), [0.25, 5.4, 0], [Math.PI / 2, 0, 0], 1, '#c8c8c4')
-    return { tank: tank.build().p, mast: mast.build().p }
+    // A parapet round a roof (scaled to each tower's plan): a square ring with a coping, no floor.
+    const ring = new THREE.Shape([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]].map(([x, y]) => new THREE.Vector2(x, y)))
+    ring.holes.push(new THREE.Path([[-0.475, -0.475], [-0.475, 0.475], [0.475, 0.475], [0.475, -0.475]].map(([x, y]) => new THREE.Vector2(x, y))))
+    const parapet = partsBuilder()
+    const wall = new THREE.ExtrudeGeometry(ring, { depth: 1.1, bevelEnabled: false }).rotateX(-Math.PI / 2)
+    const normal = wall.getAttribute('normal')
+    const kept = Array.from({ length: normal.count / 3 }, (_, face) => face).filter(face => normal.getY(face * 3) > -0.5)
+    wall.setIndex(kept.flatMap(face => [face * 3, face * 3 + 1, face * 3 + 2]))
+    parapet.add('p', wall, [0, 0, 0], [0, 0, 0], 1, '#5a5660')
+    return { tank: tank.build().p, mast: mast.build().p, parapet: parapet.build().p }
 }
 
 // Near towers that rise past this roof, each carrying a big neon sign.
@@ -448,6 +470,7 @@ const NEIGHBOURS = [
 ]
 
 const NIGHT_HAZE = new THREE.Color('#2a1736')
+const BOX = new THREE.BoxGeometry(1, 1, 1)
 function City({ quality, life }) {
     const material = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, haze: { value: new THREE.Color('#2a1736') }, sky: { value: new THREE.Color('#5f97da') }, day: { value: 0 }, rain: { value: 0 } },
@@ -462,9 +485,10 @@ function City({ quality, life }) {
         uniforms.sky.value.copy(life.top)
         uniforms.haze.value.copy(NIGHT_HAZE).lerp(life.horizon, Math.min(1, life.day * 1.2) * 0.8).lerp(life.storm, life.rain * 0.4)
     })
-    const { towers, beacons, tanks, masts } = useMemo(() => {
+    const { towers, beacons, tanks, masts, parapets } = useMemo(() => {
         const random = seeded(99)
         const towers = []
+        const parapets = []
         const beacons = []
         const tanks = []
         const masts = []
@@ -485,12 +509,17 @@ function City({ quality, life }) {
             if (NEIGHBOURS.some(({ position }) => Math.hypot(position[0] - x, position[2] - z) < 16)) continue
             const rotation = [0, Math.round(random() * 3) * 0.1, 0]
             towers.push({ position: [x, top - height / 2, z], scale: [width, height, depth], rotation })
+            // (Parapets on the nearer roofs only: further off they are lost in the haze.)
+            const near = radius < 85
+            if (near) parapets.push({ position: [x, top, z], scale: [width, 1, depth], rotation })
             // A setback storey or two (same centre, so the same facade), then
             // plant rooms and a stair bulkhead on the roof.
             let roof = top
             if (random() < 0.45) {
                 const rise = 8 + random() * 9
-                towers.push({ position: [x, roof + rise / 2, z], scale: [width * (0.55 + random() * 0.25), rise, depth * (0.55 + random() * 0.25)], rotation })
+                const plan = [width * (0.55 + random() * 0.25), depth * (0.55 + random() * 0.25)]
+                towers.push({ position: [x, roof + rise / 2, z], scale: [plan[0], rise, plan[1]], rotation })
+                if (near) parapets.push({ position: [x, roof + rise, z], scale: [plan[0], 1, plan[1]], rotation })
                 roof += rise
             }
             const turn = new THREE.Vector2()
@@ -509,28 +538,40 @@ function City({ quality, life }) {
             towers.push({ position, scale: size })
             beacons.push([position[0], position[1] + size[1] / 2 + 1.2, position[2]])
         }
-        return { towers, beacons, tanks, masts }
+        return { towers, beacons, tanks, masts, parapets }
     }, [quality])
-    const box = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
-    const props = useMemo(() => cityProps(), [])
+    // Towers without their floors (always far underground).
+    const box = useMemo(() => {
+        const result = new THREE.BoxGeometry(1, 1, 1)
+        result.setIndex([...result.index.array.slice(0, 18), ...result.index.array.slice(24)])
+        return result
+    }, [])
+    const props = useMemo(() => prebuilt('roof-city-props', cityProps), [])
     const propMaterial = useMemo(() => new THREE.ShaderMaterial({ uniforms: material.uniforms, vertexShader: CITY_PROP_VERTEX, fragmentShader: CITY_PROP,
         vertexColors: true, fog: false }), [material])
-    useLayoutEffect(() => () => { props.tank.dispose(); props.mast.dispose(); propMaterial.dispose() }, [props, propMaterial])
-    const blinks = useRef([])
-    useFrame(({ clock }) => {
-        blinks.current.forEach((sprite, index) => {
-            if (sprite) sprite.material.opacity = 0.25 + 0.75 * Math.max(0, Math.sin(clock.elapsedTime * 2.2 + index * 1.7))
-        })
-    })
+    useLayoutEffect(() => () => { Object.values(props).forEach(geometry => geometry.dispose()); propMaterial.dispose() }, [props, propMaterial])
+    // The beacons blink, each in its own time; the neighbours' signs glow.
+    const glows = useMemo(() => ({
+        beacons: beacons.map((position, index) => ({ position, color: '#ff2a2a', size: 3, phase: index * 1.7 })),
+        signs: NEIGHBOURS.map(({ position, size, sign }) => {
+            const [x, y, z] = signCentre(position, size, sign)
+            return { position: [x + sign.face[0] * 1.2, y, z + sign.face[1] * 1.2], color: sign.colour, size: Math.max(...sign.size) * 1.9, opacity: 0.4, softness: 2 }
+        }),
+    }), [beacons])
     return <group>
         <Instances geometry={box} material={material} items={towers} />
         <Instances geometry={props.tank} material={propMaterial} items={tanks} />
         <Instances geometry={props.mast} material={propMaterial} items={masts} />
-        {beacons.map((position, index) => <sprite key={index} ref={element => { blinks.current[index] = element }} position={position} scale={[3, 3, 1]}>
-            <spriteMaterial map={beaconMap()} color="#ff2a2a" transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
-        </sprite>)}
+        <Instances geometry={props.parapet} material={propMaterial} items={parapets} />
+        <GlowSprites items={glows.beacons} map={beaconMap()} renderOrder={0} />
+        <GlowSprites items={glows.signs} />
         {NEIGHBOURS.map(({ position, size, sign }) => <NeighbourSign key={sign.text} position={position} size={size} sign={sign} />)}
     </group>
+}
+
+// Where a neighbour's sign hangs: off its tower's face, below the top.
+function signCentre(position, size, { face: [fx, fz], at, size: [, height] }) {
+    return [position[0] + fx * (size[0] / 2 + 0.6) + at[2] * fz, Math.min(at[1], position[1] + size[1] / 2 - height / 2 - 0.8), position[2] + fz * (size[2] / 2 + 0.6) + at[2] * fx]
 }
 
 function NeighbourSign({ position, size, sign }) {
@@ -561,15 +602,12 @@ function NeighbourSign({ position, size, sign }) {
             context.fillText(sign.text, width / 2, height / 2 + 6)
         }
     }), [sign])
-    const [fx, fz] = sign.face
-    const top = position[1] + size[1] / 2
-    const centre = [position[0] + fx * (size[0] / 2 + 0.6) + sign.at[2] * fz, Math.min(sign.at[1], top - sign.size[1] / 2 - 0.8), position[2] + fz * (size[2] / 2 + 0.6) + sign.at[2] * fx]
-    const rotationY = Math.atan2(fx, fz)
+    const centre = signCentre(position, size, sign)
+    const rotationY = Math.atan2(...sign.face)
     return <group position={centre} rotation={[0, rotationY, 0]}>
         {/* The sign's box, bridging back to the tower's face. */}
         <mesh position={[0, 0, -0.32]}><boxGeometry args={[sign.size[0] + 0.3, sign.size[1] + 0.3, 0.6]} /><meshStandardMaterial color="#0b0910" roughness={0.6} metalness={0.4} /></mesh>
         <mesh position={[0, 0, 0.01]}><planeGeometry args={sign.size} /><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
-        <Glow position={[0, 0, 1.2]} color={sign.colour} size={Math.max(...sign.size) * 1.9} opacity={0.4} softness={2} />
     </group>
 }
 
@@ -627,16 +665,33 @@ function Billboard({ screen, photo, portal, grid }) {
         return items
     }, [legHeight, y])
     const strut = useMemo(() => new THREE.BoxGeometry(0.12, 1, 0.12), [])
+    // Legs, bracing, catwalk, the board's back and the lamps on their arms: one draw.
+    const steelwork = useMemo(() => {
+        const unit = BOX
+        const arm = new THREE.CylinderGeometry(0.03, 0.03, 1.2, 6)
+        const lampY = y - frameH / 2 - 0.1
+        return [[steel, [
+            ...[-4.5, 4.5].map(px => ({ geometry: unit, position: [px, legHeight / 2, 0.2], scale: [0.5, legHeight, 0.5] })),
+            ...braces.map(item => ({ ...item, geometry: strut })),
+            { geometry: unit, position: [0, y - frameH / 2 - 0.4, 0.2], scale: [frameW + 0.4, 0.2, 0.3] },
+            { geometry: unit, position: [0, y - frameH / 2 - 0.15, 0.9], scale: [frameW, 0.06, 1.2] },
+            { geometry: unit, position: [0, y, -0.15], scale: [frameW + 0.3, frameH + 0.3, 0.3] },
+            ...[-4.5, -1.5, 1.5, 4.5].flatMap(px => [{ geometry: arm, position: [px, lampY, 0.9], rotation: [Math.PI / 2, 0, 0] },
+                { geometry: unit, position: [px, lampY, 1.5], rotation: [-0.6, 0, 0], scale: [0.4, 0.2, 0.3] }]),
+        ], { cull: false }]]
+    }, [steel, braces, strut, legHeight, y])
+    // The tubes' and lamps' halos, and the board's own glow, on their circuits.
+    const glows = useMemo(() => [
+        { order: NEON.top, position: [0, y + frameH / 2, -0.35], color: '#ff4fb4', size: 10, opacity: 0.35 },
+        { order: NEON.bottom, position: [0, y - frameH / 2, -0.35], color: '#ff4fb4', size: 10, opacity: 0.35 },
+        ...[-1, 1].map(side => ({ order: NEON.sides, position: [side * frameW / 2, y, -0.35], color: '#3fe0ff', size: 7, opacity: 0.4 })),
+        ...[-4.5, -1.5, 1.5, 4.5].map(px => ({ order: NEON.lamps, position: [px, y - frameH / 2 - 0.12, 1.5], color: '#fff3d8', size: 0.9, opacity: 0.8 })),
+        { order: NEON.lamps, position: [0, y, -0.35], color: photo?.tint ?? '#ffffff', size: 20, opacity: 0.14, softness: 2.4 },
+    ], [y, photo?.tint])
     return <group position={[x, 0, z]}>
         {/* Legs, cross-bracing and catwalk. */}
-        {[-4.5, 4.5].map(px => <mesh key={px} material={steel} position={[px, legHeight / 2, 0.2]}>
-            <boxGeometry args={[0.5, legHeight, 0.5]} />
-        </mesh>)}
-        <Instances geometry={strut} material={steel} items={braces} />
-        <mesh material={steel} position={[0, y - frameH / 2 - 0.4, 0.2]}><boxGeometry args={[frameW + 0.4, 0.2, 0.3]} /></mesh>
-        <mesh material={steel} position={[0, y - frameH / 2 - 0.15, 0.9]}><boxGeometry args={[frameW, 0.06, 1.2]} /></mesh>
+        <Batched name="billboard-steel" batches={steelwork} />
         <BillboardExtras legHeight={legHeight} frameW={frameW} env={neonEnvironment()} />
-        <mesh material={steel} position={[0, y, -0.15]}><boxGeometry args={[frameW + 0.3, frameH + 0.3, 0.3]} /></mesh>
         <mesh position={[0, y, 0.005]}><planeGeometry args={[frameW, frameH]} /><meshBasicMaterial color="#05050a" /></mesh>
         <group ref={board} position={[0, y, 0.02]}>
             <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={{ brightness: 1.12, vignette: 0.12 }} />
@@ -647,16 +702,7 @@ function Billboard({ screen, photo, portal, grid }) {
         {[-1, 1].map(side => <mesh key={side} material={cyan} position={[side * (frameW / 2 + 0.05), y, 0.1]}><boxGeometry args={[0.07, frameH + 0.2, 0.07]} /></mesh>)}
         {/* The tubes' halos sit just behind the board, so they glow round
             its edges without washing over the photo. */}
-        <PoweredGlow grid={grid} order={NEON.top} position={[0, y + frameH / 2, -0.35]} color="#ff4fb4" size={10} opacity={0.35} />
-        <PoweredGlow grid={grid} order={NEON.bottom} position={[0, y - frameH / 2, -0.35]} color="#ff4fb4" size={10} opacity={0.35} />
-        {[-1, 1].map(side => <PoweredGlow key={side} grid={grid} order={NEON.sides} position={[side * frameW / 2, y, -0.35]} color="#3fe0ff" size={7} opacity={0.4} />)}
-        {/* Lamps on arms lighting the board. */}
-        {[-4.5, -1.5, 1.5, 4.5].map(px => <group key={px} position={[px, y - frameH / 2 - 0.1, 1.5]}>
-            <mesh material={steel} position={[0, 0, -0.6]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.03, 0.03, 1.2, 6]} /></mesh>
-            <mesh material={steel} rotation={[-0.6, 0, 0]}><boxGeometry args={[0.4, 0.2, 0.3]} /></mesh>
-            <PoweredGlow grid={grid} order={NEON.lamps} position={[0, -0.02, 0]} color="#fff3d8" size={0.9} opacity={0.8} />
-        </group>)}
-        <PoweredGlow grid={grid} order={NEON.lamps} position={[0, y, -0.35]} color={photo?.tint ?? '#ffffff'} size={20} opacity={0.14} softness={2.4} />
+        <GlowSprites items={glows} grid={grid} />
     </group>
 }
 
@@ -701,21 +747,26 @@ function Hvac({ obstacle, grid, scope, active, id }) {
         }
     })
     const radius = Math.min(width, depth) * 0.38
+    const pilot = useMemo(() => [{ order: NEON.hut, position: [width / 2 + 0.02, 1.25, depth / 2 - 0.3], color: '#4dff7a', size: 0.35, opacity: 0.9 }], [width, depth])
+    // The rails, the shroud's floor and the hub in one mesh; the four blades in another.
+    const parts = useMemo(() => {
+        const built = partsBuilder()
+        for (const side of [-1, 1]) built.add('dark', box(width + 0.2, 0.1, 0.18), [0, 0.05, side * (depth / 2 - 0.15)])
+        built.add('dark', new THREE.CircleGeometry(radius, 24), [0, 1.565, 0], [-Math.PI / 2, 0, 0])
+        built.add('dark', new THREE.CylinderGeometry(0.1, 0.1, 0.08, 12), [0, 1.7, 0])
+        for (let index = 0; index < 4; index += 1) built.add('blades', box(0.12, 0.02, radius * 1.8), [0, 0, 0], [0.25, index * Math.PI / 2, 0, 'XYZ'])
+        return built.build()
+    }, [width, depth, radius])
+    useLayoutEffect(() => () => Object.values(parts).forEach(geometry => geometry.dispose()), [parts])
     return <group name={`hvac-${id}`} position={[x, 0, z]} rotation={[0, obstacle.rotationY, 0]}><group ref={body}>
         <HvacDetails width={width} depth={depth} radius={radius} env={neonEnvironment()} />
         <mesh material={shell} position={[0, 0.8, 0]}><boxGeometry args={[width, 1.4, depth]} /></mesh>
         {/* Rails it stands on, a top lid and the fan in its shroud. */}
-        {[-1, 1].map(side => <mesh key={side} material={dark} position={[0, 0.05, side * (depth / 2 - 0.15)]}><boxGeometry args={[width + 0.2, 0.1, 0.18]} /></mesh>)}
+        <mesh material={dark} geometry={parts.dark} />
         <mesh material={lid} position={[0, 1.53, 0]}><boxGeometry args={[width + 0.06, 0.06, depth + 0.06]} /></mesh>
         <mesh material={blade} position={[0, 1.62, 0]}><cylinderGeometry args={[radius + 0.06, radius + 0.06, 0.14, 28, 1, true]} /></mesh>
-        <mesh material={dark} position={[0, 1.565, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[radius, 24]} /></mesh>
-        <group ref={fan} position={[0, 1.6, 0]}>
-            {[0, 1, 2, 3].map(index => <mesh key={index} material={blade} rotation={[0.25, index * Math.PI / 2, 0]}>
-                <boxGeometry args={[0.12, 0.02, radius * 1.8]} />
-            </mesh>)}
-        </group>
-        <mesh material={dark} position={[0, 1.7, 0]}><cylinderGeometry args={[0.1, 0.1, 0.08, 12]} /></mesh>
-        <PoweredGlow grid={grid} order={NEON.hut} position={[width / 2 + 0.02, 1.25, depth / 2 - 0.3]} color="#4dff7a" size={0.35} opacity={0.9} />
+        <mesh ref={fan} material={blade} geometry={parts.blades} position={[0, 1.6, 0]} />
+        <GlowSprites grid={grid} items={pilot} />
         <group position={[0, 1.62, 0]}><Spray startRef={kicked} count={64} radius={radius * 0.9} spread={2.4} lift={2.4} size={0.07} floorY={-1.6} seed={31} /></group>
     </group></group>
 }
@@ -805,6 +856,9 @@ function Lounge({ grid }) {
     const bulbLit = useMemo(() => new THREE.Color('#ffe0aa'), [])
     usePowered(grid, NEON.lounge, level => { bulbMaterial.color.copy(bulbLit).multiplyScalar(0.12 + 0.88 * level) })
     const [tx, tz] = LOUNGE.table
+    // The lantern's glow (on batteries), and the lit lounge's warm haze on the breaker's circuit.
+    const glows = useMemo(() => [{ position: [tx, 0.65, tz], color: '#ffb060', size: 1.8, opacity: 0.7 },
+        { order: NEON.lounge, position: [tx, 1.6, tz + 1], color: '#ffb870', size: 7, opacity: 0.12, softness: 2.4 }], [tx, tz])
     return <group name="lounge">
         <LoungeFurniture chairs={LOUNGE.chairs} table={LOUNGE.table} planters={LOUNGE.planters} env={neonEnvironment()} />
         <LoungePoles poles={LOUNGE.poles} env={neonEnvironment()} />
@@ -813,8 +867,7 @@ function Lounge({ grid }) {
         <GlowPoints items={bulbs} size={0.7} opacity={0.8} grid={grid} order={NEON.lounge} />
         {/* A lantern on the table (on batteries: it stays lit when the breaker is off). */}
         <mesh position={[tx, 0.61, tz]}><cylinderGeometry args={[0.075, 0.075, 0.23, 12]} /><meshBasicMaterial color="#ffcf8a" toneMapped={false} /></mesh>
-        <Glow position={[tx, 0.65, tz]} color="#ffb060" size={1.8} opacity={0.7} />
-        <PoweredGlow grid={grid} order={NEON.lounge} position={[tx, 1.6, tz + 1]} color="#ffb870" size={7} opacity={0.12} softness={2.4} />
+        <GlowSprites grid={grid} items={glows} />
     </group>
 }
 
@@ -1092,3 +1145,8 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
                 color="#9fb6d8" opacity={0.35} additive={false} seed={17} />}
     </group>
 }
+
+// Built in idle time once this code has loaded, ahead of the visit: the
+// reflections, the painted roof and the city's roof props.
+prebuildWhenIdle([neonEnvironment, roofTexture, () => roofDetailTexture(PUDDLES), concreteTexture, stavesTexture, louvreTexture, lidTexture,
+    () => prebuilt('roof-city-props', cityProps)])

@@ -139,8 +139,20 @@ function pigeonParts() {
     body.add('bird', sphere(0.07, 10, 8), [0, -0.025, -0.07], [0, 0, 0], [1, 0.8, 1.1], '#a2a8b3')
     body.add('bird', cylinder(0.042, 0.06, 0.11, 12), [0, 0.07, -0.125], [-0.5, 0, 0], 1, '#58706a')
     body.add('bird', cylinder(0.058, 0.062, 0.03, 12), [0, 0.035, -0.105], [-0.5, 0, 0], 1, '#6a5a7e')
-    body.add('bird', box(0.085, 0.014, 0.12), [0, 0.02, 0.2], [0.15, 0, 0], 1, '#7d8591')
-    body.add('bird', box(0.088, 0.016, 0.035), [0, 0.011, 0.265], [0.15, 0, 0], 1, '#2a2d33')
+    // The tail: a fan of feathers widening to a rounded end, its dark band at the tip.
+    const fan = new THREE.Shape()
+    fan.moveTo(-0.026, 0)
+    fan.lineTo(-0.05, 0.12)
+    fan.quadraticCurveTo(0, 0.16, 0.05, 0.12)
+    fan.lineTo(0.026, 0)
+    fan.lineTo(-0.026, 0)
+    const tail = new THREE.ExtrudeGeometry(fan, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 8 })
+        .rotateX(Math.PI / 2).translate(0, 0.004, 0)
+    const band = tail.getAttribute('position')
+    tail.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: band.count }, (_, index) => band.getZ(index) > 0.105
+        ? [0.33, 0.35, 0.4] : [1, 1, 1]).flat(), 3))
+    body.add('bird', tail, [0, 0.022, 0.15], [0.15, 0, 0], 1, '#7d8591')
+    tail.dispose()
     for (const x of [-0.03, 0.03]) {
         body.add('bird', cylinder(0.006, 0.006, 0.07, 5), [x, -0.1, 0.01], [0, 0, 0], 1, '#c26c64')
         for (const turn of [-0.5, 0, 0.5]) body.add('bird', box(0.007, 0.006, 0.035), [x + Math.sin(turn) * 0.014, -0.133, 0.01 - Math.cos(turn) * 0.014], [0, turn, 0], 1, '#b4605a')
@@ -154,19 +166,29 @@ function pigeonParts() {
         head.add('bird', sphere(0.005, 6, 4), [x * 1.12, 0.015, -0.029], [0, 0, 0], 1, '#141212')
     }
     // A wing from its root (x = 0) to the tip, feathers tapering, two bars.
+    // Its trailing edge is notched into the primaries' tips.
     const outline = new THREE.Shape()
     outline.moveTo(0, -0.06)
     outline.quadraticCurveTo(0.1, -0.07, 0.24, 0.0)
-    outline.lineTo(0.2, 0.03)
-    outline.quadraticCurveTo(0.1, 0.06, 0, 0.05)
+    for (const [x, z] of [[0.215, 0.035], [0.205, 0.024], [0.185, 0.05], [0.172, 0.038], [0.15, 0.058], [0.138, 0.047]]) outline.lineTo(x, z)
+    outline.quadraticCurveTo(0.06, 0.062, 0, 0.05)
     outline.lineTo(0, -0.06)
     const blade = new THREE.ExtrudeGeometry(outline, { depth: 0.01, bevelEnabled: false, curveSegments: 6 }).rotateX(Math.PI / 2).translate(0, 0.005, 0)
     const wing = partsBuilder()
     wing.add('bird', blade, [0, 0, 0], [0, 0, 0], 1, '#959dab')
-    for (const z of [0.012, 0.034]) wing.add('bird', box(0.1, 0.013, 0.012), [0.06, 0, z], [0, 0, 0], 1, '#23262c')
-    wing.add('bird', box(0.07, 0.013, 0.06), [0.19, 0, 0.0], [0, -0.3, 0], 1, '#4a4f58')
+    // The bars and the darker primaries, painted on (barely proud of the feathers).
+    for (const z of [0.012, 0.034]) wing.add('bird', box(0.1, 0.0108, 0.012), [0.06, 0, z], [0, 0, 0], 1, '#23262c')
+    wing.add('bird', box(0.07, 0.0106, 0.06), [0.19, 0, 0.0], [0, -0.3, 0], 1, '#4a4f58')
     blade.dispose()
-    return { body: body.build().bird, head: head.build().bird, wing: wing.build().bird }
+    // The wing arches: up over its middle and drooping to the tip, bars and all.
+    const arched = wing.build().bird
+    const at = arched.getAttribute('position')
+    for (let index = 0; index < at.count; index += 1) {
+        const u = at.getX(index) / 0.24
+        at.setY(index, at.getY(index) + 0.016 * Math.sin(Math.PI * Math.min(1, u * 1.4)) - 0.03 * u * u)
+    }
+    arched.computeVertexNormals()
+    return { body: body.build().bird, head: head.build().bird, wing: arched }
 }
 
 // A repeatable coin toss for slot `at` of a perched bird's fidgeting.

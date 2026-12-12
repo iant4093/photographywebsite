@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { seeded } from '../kit'
+import { glowTexture, seeded } from '../kit'
 
 // Modelling helpers shared by the Starlight Drive-In and the Neon Rooftop:
 // an asset is built from many small parts (rounded boxes, lathed shells,
@@ -270,3 +270,56 @@ export const dishGeometry = (radius, depth, thickness = 0.012, segments = 28) =>
     }
     return new THREE.LatheGeometry(profile, segments)
 })
+
+// Repeated parts as one BatchedMesh per material: a single draw each, and
+// (with `cull`) the instances out of view skipped. `items` are
+// { geometry, matrix } or { geometry, position, rotation, scale }, with an
+// optional `color`. Geometries keep only `attributes`, all indexed.
+const batchable = new WeakMap()
+function batchGeometry(geometry, attributes) {
+    const key = attributes.join()
+    let own = batchable.get(geometry)
+    if (!own) batchable.set(geometry, own = {})
+    if (own[key]) return own[key]
+    const result = new THREE.BufferGeometry()
+    const count = geometry.getAttribute('position').count
+    for (const name of attributes) {
+        result.setAttribute(name, geometry.getAttribute(name) ?? new THREE.Float32BufferAttribute(new Float32Array(count * (name === 'uv' ? 2 : 3)), name === 'uv' ? 2 : 3))
+    }
+    result.setIndex(geometry.index ?? Array.from({ length: count }, (_, index) => index))
+    return own[key] = result
+}
+
+export function makeBatch(material, items, { attributes = ['position', 'normal', 'uv'], cull = true, sort = material.transparent, renderOrder } = {}) {
+    const shapes = new Map(items.map(({ geometry }) => [geometry, batchGeometry(geometry, attributes)]))
+    let vertices = 0
+    let indices = 0
+    for (const shape of shapes.values()) {
+        vertices += shape.getAttribute('position').count
+        indices += shape.index.count
+    }
+    const mesh = new THREE.BatchedMesh(items.length, vertices, indices, material)
+    const ids = new Map([...shapes].map(([geometry, shape]) => [geometry, mesh.addGeometry(shape)]))
+    const colour = new THREE.Color()
+    const tinted = items.some(item => item.color)
+    for (const item of items) {
+        const id = mesh.addInstance(ids.get(item.geometry))
+        mesh.setMatrixAt(id, item.matrix ?? transform(item.position, item.rotation, item.scale))
+        if (tinted) mesh.setColorAt(id, colour.set(item.color ?? '#ffffff'))
+    }
+    mesh.perObjectFrustumCulled = cull
+    mesh.sortObjects = sort
+    mesh.renderOrder = renderOrder ?? (material.transparent ? 2 : 0)
+    mesh.computeBoundingBox()
+    mesh.computeBoundingSphere()
+    return mesh
+}
+
+// Materials both rooms share: vertex-coloured metal mirroring `env`, a glow
+// sprite whose opacity is set every frame, and halos drawn as points.
+export const metal = (color, roughness, metalness, env, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap: env,
+    envMapIntensity: 1, vertexColors: true, ...extra })
+export const glowSprite = (color, softness = 1.6) => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0,
+    depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
+export const glowPointsMaterial = (size, opacity) => new THREE.PointsMaterial({ size, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity,
+    depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true })

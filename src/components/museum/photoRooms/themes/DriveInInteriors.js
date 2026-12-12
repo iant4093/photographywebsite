@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { seeded, signTexture } from '../kit'
+import { paintedTexture, seeded, signTexture } from '../kit'
 import { box, cylinder, partsBuilder, roundedBox, sphere, torus, transform } from './DriveInRooftopParts'
 
 // The rooms behind the Starlight's windows, seen from the lot: the snack
@@ -11,6 +11,25 @@ import { box, cylinder, partsBuilder, roundedBox, sphere, torus, transform } fro
 
 // Bakes lamp light into a merged part set's vertex colours: a warm fill,
 // each lamp's fall-off and facing, and a little darkening near the floor.
+// The snack stand's serving windows, and the folks' chairs and coolers by their cars (the third row nearest the entrance).
+export const STAND_WINDOWS = [-2, 0, 2]
+export const CHAIRS = [[-8.5, -11.3], [-6.9, -11.3], [6.1, -10.9]]
+export const COOLERS = [[-7.7, -9.9, '#c8352e'], [6.0, -9.3, '#2f6fbf']]
+
+// The awning's red and cream stripes, and the black and white checker band under the roofs' eaves.
+export const awningTexture = (repeat = [3, 1]) => paintedTexture('drivein-awning', 256, context => {
+    for (let index = 0; index < 8; index += 1) {
+        context.fillStyle = index % 2 ? '#f4efe4' : '#c4252e'
+        context.fillRect(index * 32, 0, 32, 256)
+    }
+}, { repeat })
+export const checkerTexture = () => paintedTexture('drivein-checker', 128, context => {
+    for (let x = 0; x < 8; x += 1) for (let y = 0; y < 2; y += 1) {
+        context.fillStyle = (x + y) % 2 ? '#f2ece0' : '#16191c'
+        context.fillRect(x * 16, y * 64, 16, 64)
+    }
+}, { repeat: [14, 1] })
+
 export function bake(geometry, lamps, { ambient = 0.42, floor = 0.3, warm = [1, 0.86, 0.66] } = {}) {
     const position = geometry.getAttribute('position')
     const normal = geometry.getAttribute('normal')
@@ -117,15 +136,39 @@ export const menuBoards = () => signTexture('drivein-kitchen-wall', 1024, 512, (
     }
 })
 
+// A cut slab coloured cell by cell (each triangle by its centre, in the slab's
+// own frame): `colourAt(x, y, z)` gives [colour, brightness].
+function tiled(geometry, colourAt) {
+    const flat = geometry.toNonIndexed()
+    geometry.dispose()
+    const position = flat.getAttribute('position')
+    const colours = new Float32Array(position.count * 3)
+    const colour = new THREE.Color()
+    for (let index = 0; index < position.count; index += 3) {
+        const centre = [0, 1, 2].map(axis => (position.getComponent(index, axis) + position.getComponent(index + 1, axis) + position.getComponent(index + 2, axis)) / 3)
+        const [value, brightness] = colourAt(...centre)
+        colour.set(value).multiplyScalar(brightness)
+        for (let corner = 0; corner < 3; corner += 1) colour.toArray(colours, (index + corner) * 3)
+    }
+    flat.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+    return flat
+}
+
 export function standKitchen(windows) {
     const add = partsBuilder()
     const glass = partsBuilder()
     const random = seeded(31)
     const [left, right, back, front, floor, ceiling] = [-3.35, 3.35, 0.4, 2.15, 0.3, 3.1]
-    // The room's shell, facing in: floor in red and cream, walls, ceiling.
-    add.add('room', slab(right - left, 0.02, front - back), [0, floor, (back + front) / 2], [0, 0, 0], 1, '#7a3a2c')
+    // The room's shell, facing in: a red and cream checker floor, walls tiled
+    // teal to the dado and cream above (each tile a shade off), the ceiling.
+    const shade = () => 0.93 + random() * 0.1
+    add.add('room', tiled(slab(right - left, 0.02, front - back), (x, y, z) => (Math.floor((x + 3.35) / (6.7 / 34)) + Math.floor((z + 0.875) / (1.75 / 9))) % 2 ? ['#7a3a2c', shade()] : ['#ded2b6', shade()]),
+        [0, floor, (back + front) / 2])
     add.add('room', slab(right - left, 0.02, front - back), [0, ceiling, (back + front) / 2], [0, 0, 0], 1, '#e8dcc2')
-    for (const x of [left, right]) add.add('room', slab(0.02, ceiling - floor, front - back), [x, (floor + ceiling) / 2, (back + front) / 2], [0, 0, 0], 1, '#e6d6b4')
+    for (const x of [left, right]) {
+        add.add('room', tiled(slab(0.02, ceiling - floor, front - back), (px, y) => [['#4f8a86', '#4f8a86', '#4f8a86', '#4f8a86', '#2e5a57'][Math.floor((y + 1.4) / 0.2)] ?? '#e6d6b4', shade()]),
+            [x, (floor + ceiling) / 2, (back + front) / 2])
+    }
     // Back counter with its cupboard doors and a steel top, up to the cooler.
     const end = right - 0.66
     add.add('room', slab(end - left, 0.92, 0.55), [(left + end) / 2, floor + 0.46, back + 0.275], [0, 0, 0], 1, '#2e6f73')

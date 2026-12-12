@@ -1,17 +1,16 @@
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { Glow, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
-import { Merged, MergedInstances } from './DriveInRooftopMerged'
-import { bake, boothClutter, menuBoards, standKitchen } from './DriveInInteriors'
-import { bar, box, cylinder, lathe, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
+import { GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
+import { CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, bake, checkerTexture, boothClutter, menuBoards, standKitchen } from './DriveInInteriors'
+import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { bar, box, cylinder, lathe, metal, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
 
 // The Starlight Drive-In's built pieces, modelled part by part: the speaker
 // posts, the ticket booth, the frames that hold the roof signs up, the snack
 // bar's windows and awning, the booth's fittings, and folks' camp chairs and
 // coolers. Each merges into a few meshes per material.
 
-const metal = (color, roughness, metalness, env, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap: env,
-    envMapIntensity: 1, vertexColors: true, ...extra })
 
 // ------------------------------------------------------------ speaker posts
 
@@ -88,16 +87,11 @@ const ticketSign = () => signTexture('drivein-tickets', 512, 128, (context, widt
     context.fillText('TICKETS', width / 2, height / 2)
 })
 
-const checker = () => paintedTexture('drivein-checker', 128, context => {
-    for (let x = 0; x < 8; x += 1) for (let y = 0; y < 2; y += 1) {
-        context.fillStyle = (x + y) % 2 ? '#f2ece0' : '#16191c'
-        context.fillRect(x * 16, y * 64, 16, 64)
-    }
-}, { repeat: [14, 1] })
 
 // The ticket booth at the gate: a stucco base, a glazed booth lit from
 // inside (counter, register and a roll of tickets), a red roof with a
 // checker band, a ledge to pay across, and the TICKETS sign on its feet.
+const TICKET_GLOWS = [{ position: [0, 1.65, 0], color: '#ffc27a', size: 3.6, opacity: 0.4 }, { position: [0, 2.62, 0], color: '#ffa63a', size: 3.4, opacity: 0.4 }]
 export function TicketBooth({ position, rotationY, stucco, env }) {
     const materials = useMemo(() => ({
         stucco,
@@ -109,7 +103,7 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
         inside: new THREE.MeshBasicMaterial({ color: '#e7b678', side: THREE.BackSide, toneMapped: false, vertexColors: true }),
         glass: new THREE.MeshStandardMaterial({ color: '#cfe0ea', roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.16, envMap: env,
             envMapIntensity: 1.6, depthWrite: false, vertexColors: true }),
-        checker: new THREE.MeshStandardMaterial({ map: checker(), roughness: 0.6 }),
+        checker: new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.6 }),
         clutter: new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ffe2bc' }),
     }), [stucco, env])
     const parts = useMemo(() => {
@@ -155,8 +149,7 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
         <mesh position={[0, 2.08, 0]} material={materials.checker}><boxGeometry args={[2.1, 0.06, 2.1]} /></mesh>
         {[-1, 1].map(side => <mesh key={side} position={[0, 2.62, side * 0.042]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
             <planeGeometry args={[1.8, 0.48]} /><meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} /></mesh>)}
-        <Glow position={[0, 1.65, 0]} color="#ffc27a" size={3.6} opacity={0.4} />
-        <Glow position={[0, 2.62, 0]} color="#ffa63a" size={3.4} opacity={0.4} />
+        <GlowSprites items={TICKET_GLOWS} />
     </group>
 }
 
@@ -195,12 +188,6 @@ export function SignFrame({ width, height, y, roof, face, depth = 0.1, posts = [
 
 // ------------------------------------------------------- snack bar fittings
 
-const stripes = () => paintedTexture('drivein-awning', 256, context => {
-    for (let index = 0; index < 8; index += 1) {
-        context.fillStyle = index % 2 ? '#f4efe4' : '#c4252e'
-        context.fillRect(index * 32, 0, 32, 256)
-    }
-}, { repeat: [1 / 2.4, 1] })
 
 const windowHeader = text => signTexture(`drivein-window-${text}`, 512, 72, (context, width, height) => {
     context.fillStyle = '#2e6f73'
@@ -249,7 +236,7 @@ export function StandFittings({ env }) {
         steel: metal('#3a3e42', 0.45, 0.7, env),
         glass: new THREE.MeshStandardMaterial({ color: '#dfe9ee', roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.18, envMap: env,
             envMapIntensity: 1.6, depthWrite: false, vertexColors: true }),
-        valance: new THREE.MeshStandardMaterial({ map: stripes(), roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }),
+        valance: new THREE.MeshStandardMaterial({ map: awningTexture([1 / 2.4, 1]), roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }),
         board: new THREE.MeshStandardMaterial({ color: '#4a3424', roughness: 0.6, vertexColors: true }),
         menu: new THREE.MeshBasicMaterial({ map: menuTexture(), toneMapped: false }),
     }), [env])
@@ -572,26 +559,30 @@ export function CampThings({ chairs, coolers, env }) {
         fabric: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, vertexColors: true }),
         plastic: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.42, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
     }), [env])
-    const parts = useMemo(() => {
-        const add = partsBuilder()
-        const random = seeded(17)
-        const colours = ['#2f5f8a', '#3e6b48', '#a8402f']
-        chairs.forEach(([x, z], index) => campChair(add, transform([x, 0, z], [0, (random() - 0.5) * 0.3, 0]), colours[index % colours.length]))
-        coolers.forEach(([x, z, colour]) => cooler(add, transform([x, 0, z], [0, (random() - 0.5) * 0.4, 0]), colour))
-        return add.build()
-    }, [chairs, coolers])
+    const parts = useMemo(() => campParts(chairs, coolers), [chairs, coolers])
     return <Merged name="camp-things" parts={parts} materials={materials} />
 }
 
+const campParts = (chairs, coolers) => prebuilt(`drivein-camp:${chairs}:${coolers}`, () => {
+    const add = partsBuilder()
+    const random = seeded(17)
+    const colours = ['#2f5f8a', '#3e6b48', '#a8402f']
+    chairs.forEach(([x, z], index) => campChair(add, transform([x, 0, z], [0, (random() - 0.5) * 0.3, 0]), colours[index % colours.length]))
+    coolers.forEach(([x, z, colour]) => cooler(add, transform([x, 0, z], [0, (random() - 0.5) * 0.4, 0]), colour))
+    return add.build()
+})
+
 // ------------------------------------------------------------ snack bar kitchen
 
+// Pendants over each counter, a lit warmer and cooler: pools of warm light, dim corners.
+const kitchenParts = windows => prebuilt(`drivein-kitchen:${windows}`, () => {
+    const built = standKitchen(windows)
+    const lamps = [...windows.map(x => [x, 2.5, 1.3, 1.05]), [windows[1] - 0.35, 1.6, 0.7, 0.25], [3.0, 1.4, 0.8, 0.2]]
+    return { geometry: bake(built.room, lamps, { ambient: 0.22 }), glass: built.glass }
+})
+
 export function StandInterior({ windows }) {
-    // Pendants over each counter, a lit warmer and cooler: pools of warm light, dim corners.
-    const lamps = useMemo(() => [...windows.map(x => [x, 2.5, 1.3, 1.05]), [windows[1] - 0.35, 1.6, 0.7, 0.25], [3.0, 1.4, 0.8, 0.2]], [windows])
-    const { geometry, glass } = useMemo(() => {
-        const built = standKitchen(windows)
-        return { geometry: bake(built.room, lamps, { ambient: 0.22 }), glass: built.glass }
-    }, [windows, lamps])
+    const { geometry, glass } = useMemo(() => kitchenParts(windows), [windows])
     const material = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), [])
     const glassMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#dfeef4', transparent: true, opacity: 0.16, depthWrite: false }), [])
     const wall = useMemo(() => new THREE.MeshBasicMaterial({ map: menuBoards(), color: '#a48b6e' }), [])
@@ -602,3 +593,6 @@ export function StandInterior({ windows }) {
         <mesh material={wall} position={[0, 1.65, 0.41]}><planeGeometry args={[6.7, 2.7]} /></mesh>
     </group>
 }
+
+// The kitchen and the camp things, built in idle time ahead of the visit.
+prebuildWhenIdle([() => kitchenParts(STAND_WINDOWS), () => campParts(CHAIRS, COOLERS)])

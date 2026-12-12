@@ -86,7 +86,8 @@ export function broadleafGeometry(near) {
         parts.push(shade(limb, () => 0.4))
     }
     const centre = new THREE.Vector3(0, 0.98, 0)
-    const clumps = near ? 18 : 9
+    // Near crowns: finer, bumpier clumps, so their edge against the sky is a leafy scallop, not big facets.
+    const clumps = near ? 20 : 9
     const point = new THREE.Vector3()
     const out = new THREE.Vector3()
     for (let index = 0; index < clumps; index += 1) {
@@ -94,9 +95,10 @@ export function broadleafGeometry(near) {
         const v = 1 - (index + 0.5) / clumps * 1.7
         const ring = Math.sqrt(Math.max(0, 1 - v * v))
         const angle = index * 2.4 + random() * 0.5
-        const r = (near ? 0.155 : 0.22) * (0.75 + random() * 0.5)
-        const at = new THREE.Vector3(Math.cos(angle) * ring * 0.42, v * 0.36, Math.sin(angle) * ring * 0.42).add(centre)
-        const solid = new THREE.IcosahedronGeometry(r, near ? 1 : 0)
+        const r = (near ? 0.15 : 0.22) * (0.75 + random() * 0.5)
+        const reach = near ? 0.43 + random() * 0.04 : 0.42
+        const at = new THREE.Vector3(Math.cos(angle) * ring * reach, v * 0.37, Math.sin(angle) * ring * reach).add(centre)
+        const solid = new THREE.IcosahedronGeometry(r, near ? 2 : 0)
         solid.deleteAttribute('normal')
         solid.deleteAttribute('uv')
         const clump = mergeVertices(solid)
@@ -106,7 +108,8 @@ export function broadleafGeometry(near) {
         for (let vertex = 0; vertex < position.count; vertex += 1) {
             point.fromBufferAttribute(position, vertex)
             const n = point.clone().normalize()
-            point.multiplyScalar(1 + 0.18 * Math.sin(n.x * 7 + phase) * Math.sin(n.z * 6 + phase * 1.3) + (random() - 0.5) * (near ? 0.3 : 0.2))
+            point.multiplyScalar(1 + 0.18 * Math.sin(n.x * 7 + phase) * Math.sin(n.z * 6 + phase * 1.3) + (near ? 0.1 * Math.sin(n.y * 13 + phase) * Math.cos(n.x * 11 - phase) : 0)
+                + (random() - 0.5) * (near ? 0.26 : 0.2))
             point.y *= 0.85
             position.setXYZ(vertex, point.x, point.y, point.z)
         }

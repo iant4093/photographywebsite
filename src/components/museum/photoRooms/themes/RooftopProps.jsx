@@ -6,7 +6,7 @@ import { glowTexture, seeded, signTexture } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
-import { POWER, POWER_SECONDS, mainsLive, neonLevel, seconds, usePowered } from './RooftopPower'
+import { POWER, POWER_SECONDS, mainsLive, neonLevel, seconds } from './RooftopPower'
 
 // Things to do on the Neon Rooftop: flip the breaker by the hut door (the
 // roof's neon goes out sign by sign and stutters back), stomp in a puddle,
@@ -16,37 +16,6 @@ import { POWER, POWER_SECONDS, mainsLive, neonLevel, seconds, usePowered } from 
 // additive sprites sharing the room's glow program, and the splash and spray
 // shaders are drawn from the start (discarding while idle) so the room's
 // warm-up compiles them with everything else.
-
-// A glow sprite (as kit's Glow) on the breaker's circuit.
-export function PoweredGlow({ grid, order, position, color = '#ffffff', size = 1, opacity = 1, softness = 1.6 }) {
-    const material = useMemo(() => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity, depthWrite: false,
-        blending: THREE.AdditiveBlending, toneMapped: false, fog: false }), [color, opacity, softness])
-    useLayoutEffect(() => () => material.dispose(), [material])
-    usePowered(grid, order, level => { material.opacity = opacity * level })
-    return <sprite material={material} position={position} scale={[size, size, 1]} renderOrder={4} />
-}
-
-// Many small halos (bulbs, lamps) in one draw; with a `grid`, on the breaker's circuit.
-export function GlowPoints({ items, size = 0.6, opacity = 1, grid = null, order = 0 }) {
-    const geometry = useMemo(() => {
-        const positions = new Float32Array(items.length * 3)
-        const colours = new Float32Array(items.length * 3)
-        const colour = new THREE.Color()
-        items.forEach((item, index) => {
-            positions.set(item.position, index * 3)
-            colour.set(item.color ?? '#ffffff').toArray(colours, index * 3)
-        })
-        const result = new THREE.BufferGeometry()
-        result.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-        result.setAttribute('color', new THREE.BufferAttribute(colours, 3))
-        return result
-    }, [items])
-    const material = useMemo(() => new THREE.PointsMaterial({ size, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity,
-        depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true }), [size, opacity])
-    useLayoutEffect(() => () => geometry.dispose(), [geometry])
-    usePowered(grid, order, level => { material.opacity = opacity * level })
-    return <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
-}
 
 // ----------------------------------------------------------------- breaker
 

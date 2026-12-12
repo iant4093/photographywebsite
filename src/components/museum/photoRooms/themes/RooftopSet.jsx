@@ -2,10 +2,12 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
-import { Breaker, GlowPoints, PoweredGlow } from './RooftopProps'
+import { Breaker } from './RooftopProps'
 import { NEON, usePowered } from './RooftopPower'
-import { Merged, MergedInstances } from './DriveInRooftopMerged'
-import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metricBox, partsBuilder, plateGeometry, rod, roundedBox, shrubGeometry,
+import { GlowPoints, GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
+import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
+import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox, shrubGeometry,
     sphere, torus, tube } from './DriveInRooftopParts'
 
 // The Neon Rooftop's built pieces, modelled part by part: the access hut,
@@ -82,8 +84,6 @@ const fabricTexture = () => paintedTexture('roof-fabric', 128, (context, size, r
     for (let y = 0; y < size; y += 4) context.fillRect(0, y, size, 1)
 }, { repeat: [3, 3], color: false })
 
-const metal = (color, roughness, metalness, env, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap: env,
-    envMapIntensity: 1, vertexColors: true, ...extra })
 
 function neonTexture(key, text, colour, font) {
     return signTexture(key, 512, 160, (context, width, height) => {
@@ -137,11 +137,12 @@ export function LiveSign({ position, grid, env }) {
         return add.build()
     }, [])
     const [x, y, z] = position
+    const glow = useMemo(() => [{ order: NEON.live, position: [x - 0.55, y, z], color: '#ff3d9a', size: 4, opacity: 0.5 }], [x, y, z])
     return <group name="live-sign">
         <Merged parts={parts} materials={materials} position={[x, 0, z]} rotation={[0, -Math.PI / 2, 0]} />
         <mesh ref={face} position={[x - 0.003, y, z]} rotation={[0, -Math.PI / 2, 0]}><planeGeometry args={[2.46, 0.8]} />
             <meshBasicMaterial map={texture} transparent toneMapped={false} depthWrite={false} /></mesh>
-        <PoweredGlow grid={grid} order={NEON.live} position={[x - 0.55, y, z]} color="#ff3d9a" size={4} opacity={0.5} />
+        <GlowSprites grid={grid} items={glow} />
     </group>
 }
 
@@ -177,6 +178,9 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
     const [x, , z] = obstacle.position
     const [width, , depth] = obstacle.size
     const hx = width / 2
+    // The door lamp's and the sign's halos, on the hut's circuit.
+    const glows = useMemo(() => [{ order: NEON.hut, position: [hx + 0.3, 2.45, 0.4], color: '#ffd590', size: 2, opacity: 0.6 },
+        { order: NEON.hut, position: [hx + 0.2, 3.68, signZ], color: '#ffa020', size: 4.5, opacity: 0.45 }], [hx])
     const hz = depth / 2
     const materials = useMemo(() => {
         const map = brickTexture()
@@ -293,10 +297,9 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
         {/* The door lamp's lens, under its housing. */}
         <mesh position={[hx + 0.08, 2.515, 0.4]}><boxGeometry args={[0.1, 0.012, 0.24]} />
             <meshBasicMaterial ref={doorLamp} color="#ffe6b0" toneMapped={false} /></mesh>
-        <PoweredGlow grid={grid} order={NEON.hut} position={[hx + 0.3, 2.45, 0.4]} color="#ffd590" size={2} opacity={0.6} />
         <mesh ref={signFace} position={[hx - 0.235, 3.68, signZ]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[2.56, 0.84]} />
             <meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} /></mesh>
-        <PoweredGlow grid={grid} order={NEON.hut} position={[hx + 0.2, 3.68, signZ]} color="#ffa020" size={4.5} opacity={0.45} />
+        <GlowSprites grid={grid} items={glows} />
         {/* The roof's breaker, beside the door. */}
         <Breaker grid={grid} position={[hx, 1.35, -0.95]} rotationY={Math.PI / 2} world={[x + hx + 0.12, 1.35, z - 0.95]}
             scope={scope} active={active} />
@@ -326,7 +329,8 @@ const ratingPlate = () => signTexture('roof-hvac-plate', 256, 128, (context, wid
     ;['MODEL  RTU-48C', 'VOLTS  208-230 / 3PH', 'REFRIG  R-454B', 'SERIAL  0742-1187'].forEach((line, index) => context.fillText(line, 12, 52 + index * 20))
 })
 
-function hvacParts(width, depth, radius) {
+const hvacParts = (width, depth, radius) => prebuilt(`roof-hvac:${width}:${depth}:${radius}`, () => buildHvacParts(width, depth, radius))
+function buildHvacParts(width, depth, radius) {
     const add = partsBuilder()
     const hx = width / 2
     const hz = depth / 2
@@ -452,7 +456,8 @@ export function WaterTower({ position, env, wood }) {
 
 // A slatted teak sun lounger with a padded mattress and back, its back end
 // raised; in its own frame the foot is at -z, the head at +z.
-function loungerParts() {
+const loungerParts = () => prebuilt('roof-lounger', buildLoungerParts)
+function buildLoungerParts() {
     const add = partsBuilder()
     for (const side of [-1, 1]) {
         add.add('wood', roundedBox(0.05, 0.07, 1.96, 0.015), [side * 0.32, 0.3, 0])
@@ -482,7 +487,8 @@ function loungerParts() {
     return add.build()
 }
 
-function tableParts() {
+const tableParts = () => prebuilt('roof-table', buildTableParts)
+function buildTableParts() {
     const add = partsBuilder()
     for (let slat = 0; slat < 6; slat += 1) add.add('wood', roundedBox(1.1, 0.03, 0.105, 0.01), [0, 0.455, -0.29 + slat * 0.116])
     for (const side of [-1, 1]) {
@@ -503,7 +509,8 @@ function tableParts() {
     return add.build()
 }
 
-function planterParts(seed) {
+const planterParts = seed => prebuilt(`roof-planter:${seed}`, () => buildPlanterParts(seed))
+function buildPlanterParts(seed) {
     const add = partsBuilder()
     add.add('pot', lathe('planter', [[0, 0.02], [0.3, 0.0], [0.33, 0.04], [0.4, 0.6], [0.43, 0.62], [0.43, 0.67], [0.385, 0.67], [0.37, 0.62], [0, 0.62]], 28), [0, 0, 0])
     add.add('soil', cylinder(0.37, 0.37, 0.02, 20), [0, 0.63, 0])
@@ -618,7 +625,8 @@ export function SkylightCurb({ w, d, h, env }) {
 
 // A mushroom roof vent: a bolted base flange, a stem with a weld bead, the
 // insect screen under a domed, rim-rolled cap. Grimy toward the base.
-function ventParts() {
+const ventParts = () => prebuilt('roof-vent', buildVentParts)
+function buildVentParts() {
     const add = partsBuilder()
     add.add('steel', roundedBox(0.56, 0.025, 0.56, 0.008), [0, 0.0125, 0], [0, 0, 0], 1, '#6a6c70')
     for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add.add('steel', cylinder(0.014, 0.014, 0.018, 6), [x * 0.23, 0.033, z * 0.23], [0, 0, 0], 1, '#4a4c50')
@@ -643,7 +651,8 @@ export function RoofVents({ positions, env }) {
 
 // A shipping crate: boarded sides inside a frame of battens, a stencil on
 // its face. Built 1 m to a side and scaled per crate.
-function crateParts() {
+const crateParts = () => prebuilt('roof-crate', buildCrateParts)
+function buildCrateParts() {
     const add = partsBuilder()
     add.add('boards', metricBox(0.96, 0.96, 0.96), [0, 0, 0])
     const e = 0.5 - 0.04
@@ -725,7 +734,8 @@ const crateStencil = () => signTexture('roof-crate-stencil', 256, 128, (context,
     }
 })
 
-function palletParts() {
+const palletParts = () => prebuilt('roof-pallet', buildPalletParts)
+function buildPalletParts() {
     const add = partsBuilder()
     for (let board = 0; board < 7; board += 1) add.add('battens', box(1.2, 0.022, 0.1), [0, 0.149, -0.45 + board * 0.15])
     for (const z of [-0.45, 0, 0.45]) {
@@ -774,6 +784,56 @@ export function Crates({ env }) {
 // Raised timber beds of grasses and shrubs with capped rims, solar stake
 // lights, and a slatted bench on steel ends, in the front-left corner.
 const BEDS = [[-11, -1.4, 2.3, 0.9], [-8.4, -1.4, 2.3, 0.9], [-12.2, -4.0, 0.9, 0.9]]
+const gardenParts = () => prebuilt('roof-garden', () => {
+    const add = partsBuilder()
+    const random = seeded(27)
+    const stakes = []
+    BEDS.forEach(([x, z, w, d], bed) => {
+        add.add('boards', metricBox(w, 0.6, d), [x, 0.3, z])
+        // A cap rail round the rim, mitred at the corners.
+        add.add('cap', box(w + 0.06, 0.04, 0.09), [x, 0.62, z - d / 2])
+        add.add('cap', box(w + 0.06, 0.04, 0.09), [x, 0.62, z + d / 2])
+        add.add('cap', box(0.09, 0.04, d - 0.03), [x - w / 2, 0.62, z])
+        add.add('cap', box(0.09, 0.04, d - 0.03), [x + w / 2, 0.62, z])
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) add.add('cap', box(0.07, 0.6, 0.07), [x + sx * (w / 2 + 0.005), 0.3, z + sz * (d / 2 + 0.005)])
+        add.add('soil', box(w - 0.08, 0.03, d - 0.08), [x, 0.6, z])
+        const tufts = Math.round(w * 6)
+        for (let index = 0; index < tufts; index += 1) {
+            add.add('leaves', bladesGeometry(40 + (index % 5), { count: 14, height: 0.45, width: 0.025, lean: 0.6, spread: 0.06 }),
+                [x + (random() - 0.5) * (w - 0.3), 0.61, z + (random() - 0.5) * (d - 0.3)], [0, random() * 6, 0], 0.8 + random() * 0.5,
+                random() < 0.5 ? '#2c5222' : '#41622a')
+        }
+        const shrubs = bed === 2 ? 1 : Math.max(1, Math.round(w))
+        for (let index = 0; index < shrubs; index += 1) {
+            const tall = bed === 2
+            add.add('leaves', shrubGeometry(60 + bed * 3 + index, tall ? { blobs: 8, radius: 0.26, height: 1.5, spread: 0.12 } : { blobs: 6, radius: 0.22, height: 0.55, spread: 0.16 }),
+                [x + (shrubs > 1 ? (index - (shrubs - 1) / 2) * (w / shrubs) : 0), 0.61, z + (random() - 0.5) * 0.1], [0, random() * 6, 0], 1, tall ? '#2d5a34' : '#376a38')
+        }
+        if (bed < 2) {
+            for (let index = 0; index < 2; index += 1) {
+                const sx = x - w / 2 + (index + 0.5) * w / 2 + 0.2
+                const sz = z + d / 2 - 0.16
+                stakes.push([sx, sz])
+                add.add('metal', cylinder(0.008, 0.008, 0.3, 5), [sx, 0.75, sz])
+                add.add('metal', cylinder(0.035, 0.03, 0.03, 10), [sx, 0.93, sz])
+                add.add('light', cylinder(0.028, 0.028, 0.05, 10), [sx, 0.89, sz])
+            }
+        }
+    })
+    // The bench: three seat slats and two back slats on steel ends.
+    const [bx, bz] = [-9.7, -2.9]
+    for (let slat = 0; slat < 3; slat += 1) add.add('cap', roundedBox(1.6, 0.035, 0.12, 0.012), [bx, 0.44, bz - 0.14 + slat * 0.14])
+    for (let slat = 0; slat < 2; slat += 1) add.add('cap', roundedBox(1.6, 0.1, 0.03, 0.012), [bx, 0.62 + slat * 0.14, bz + 0.22], [-0.12, 0, 0])
+    for (const side of [-1, 1]) {
+        const ex = bx + side * 0.7
+        add.add('metal', bar([ex, 0, bz - 0.18], [ex, 0.42, bz - 0.16], 0.04, 0.02), [0, 0, 0])
+        add.add('metal', bar([ex, 0, bz + 0.2], [ex, 0.85, bz + 0.26], 0.04, 0.02), [0, 0, 0])
+        add.add('metal', box(0.02, 0.03, 0.44), [ex, 0.41, bz + 0.02])
+        add.add('metal', roundedBox(0.04, 0.03, 0.38, 0.01), [ex, 0.62, bz + 0.0])
+        add.add('metal', bar([ex, 0.62, bz - 0.17], [ex, 0.43, bz - 0.17], 0.02), [0, 0, 0])
+    }
+    return { parts: add.build(), stakes }
+})
 export function GardenCorner({ env }) {
     const materials = useMemo(() => {
         const map = boardsTexture()
@@ -786,56 +846,7 @@ export function GardenCorner({ env }) {
             light: new THREE.MeshBasicMaterial({ color: '#ffd9a0', toneMapped: false, vertexColors: true }),
         }
     }, [env])
-    const { parts, stakes } = useMemo(() => {
-        const add = partsBuilder()
-        const random = seeded(27)
-        const stakes = []
-        BEDS.forEach(([x, z, w, d], bed) => {
-            add.add('boards', metricBox(w, 0.6, d), [x, 0.3, z])
-            // A cap rail round the rim, mitred at the corners.
-            add.add('cap', box(w + 0.06, 0.04, 0.09), [x, 0.62, z - d / 2])
-            add.add('cap', box(w + 0.06, 0.04, 0.09), [x, 0.62, z + d / 2])
-            add.add('cap', box(0.09, 0.04, d - 0.03), [x - w / 2, 0.62, z])
-            add.add('cap', box(0.09, 0.04, d - 0.03), [x + w / 2, 0.62, z])
-            for (const sx of [-1, 1]) for (const sz of [-1, 1]) add.add('cap', box(0.07, 0.6, 0.07), [x + sx * (w / 2 + 0.005), 0.3, z + sz * (d / 2 + 0.005)])
-            add.add('soil', box(w - 0.08, 0.03, d - 0.08), [x, 0.6, z])
-            const tufts = Math.round(w * 6)
-            for (let index = 0; index < tufts; index += 1) {
-                add.add('leaves', bladesGeometry(40 + (index % 5), { count: 14, height: 0.45, width: 0.025, lean: 0.6, spread: 0.06 }),
-                    [x + (random() - 0.5) * (w - 0.3), 0.61, z + (random() - 0.5) * (d - 0.3)], [0, random() * 6, 0], 0.8 + random() * 0.5,
-                    random() < 0.5 ? '#2c5222' : '#41622a')
-            }
-            const shrubs = bed === 2 ? 1 : Math.max(1, Math.round(w))
-            for (let index = 0; index < shrubs; index += 1) {
-                const tall = bed === 2
-                add.add('leaves', shrubGeometry(60 + bed * 3 + index, tall ? { blobs: 8, radius: 0.26, height: 1.5, spread: 0.12 } : { blobs: 6, radius: 0.22, height: 0.55, spread: 0.16 }),
-                    [x + (shrubs > 1 ? (index - (shrubs - 1) / 2) * (w / shrubs) : 0), 0.61, z + (random() - 0.5) * 0.1], [0, random() * 6, 0], 1, tall ? '#2d5a34' : '#376a38')
-            }
-            if (bed < 2) {
-                for (let index = 0; index < 2; index += 1) {
-                    const sx = x - w / 2 + (index + 0.5) * w / 2 + 0.2
-                    const sz = z + d / 2 - 0.16
-                    stakes.push([sx, sz])
-                    add.add('metal', cylinder(0.008, 0.008, 0.3, 5), [sx, 0.75, sz])
-                    add.add('metal', cylinder(0.035, 0.03, 0.03, 10), [sx, 0.93, sz])
-                    add.add('light', cylinder(0.028, 0.028, 0.05, 10), [sx, 0.89, sz])
-                }
-            }
-        })
-        // The bench: three seat slats and two back slats on steel ends.
-        const [bx, bz] = [-9.7, -2.9]
-        for (let slat = 0; slat < 3; slat += 1) add.add('cap', roundedBox(1.6, 0.035, 0.12, 0.012), [bx, 0.44, bz - 0.14 + slat * 0.14])
-        for (let slat = 0; slat < 2; slat += 1) add.add('cap', roundedBox(1.6, 0.1, 0.03, 0.012), [bx, 0.62 + slat * 0.14, bz + 0.22], [-0.12, 0, 0])
-        for (const side of [-1, 1]) {
-            const ex = bx + side * 0.7
-            add.add('metal', bar([ex, 0, bz - 0.18], [ex, 0.42, bz - 0.16], 0.04, 0.02), [0, 0, 0])
-            add.add('metal', bar([ex, 0, bz + 0.2], [ex, 0.85, bz + 0.26], 0.04, 0.02), [0, 0, 0])
-            add.add('metal', box(0.02, 0.03, 0.44), [ex, 0.41, bz + 0.02])
-            add.add('metal', roundedBox(0.04, 0.03, 0.38, 0.01), [ex, 0.62, bz + 0.0])
-            add.add('metal', bar([ex, 0.62, bz - 0.17], [ex, 0.43, bz - 0.17], 0.02), [0, 0, 0])
-        }
-        return { parts: add.build(), stakes }
-    }, [])
+    const { parts, stakes } = useMemo(() => gardenParts(), [])
     return <group name="garden">
         <Merged parts={parts} materials={materials} />
         <GlowPoints items={stakes.map(([x, z]) => ({ position: [x, 0.9, z], color: '#ffc27a' }))} size={0.6} opacity={0.75} />
@@ -957,3 +968,8 @@ export function SatelliteDish({ position, rotationY, env }) {
     }, [])
     return <Merged name="satellite-dish" parts={parts} materials={materials} position={position} rotation={[0, rotationY, 0]} />
 }
+
+// The heavier furniture and plant, built in idle time once this code has
+// loaded, ahead of the visit (the units' sizes as the room lays them out).
+prebuildWhenIdle([gardenParts, loungerParts, tableParts, () => planterParts(11), crateParts, palletParts, ventParts,
+    ...museumPhotoTheme('rooftop').obstacles.slice(1, 3).map(({ size: [width, , depth] }) => () => hvacParts(width, depth, Math.min(width, depth) * 0.38))])
