@@ -149,6 +149,16 @@ describe('PhotoLightbox', () => {
     expect(onNext).toHaveBeenCalledOnce()
   })
 
+  it('names the manual lens when a camera photo carries no lens tag', () => {
+    const manual = { ...landscape, exif: { model: 'Canon EOS R7', shutterSpeed: '1/250s', iso: 'ISO 100' } }
+    const { rerender } = render(<PhotoLightbox images={[manual]} index={0} ariaLabel="Photo viewer" onClose={vi.fn()} />)
+    expect(document.querySelector('.linen-lightbox-metadata')).toHaveTextContent('Sirui Nightwalker 75mm T1.2')
+
+    const scan = { ...landscape, exif: { shutterSpeed: '1/250s' } }
+    rerender(<PhotoLightbox images={[scan]} index={0} ariaLabel="Photo viewer" onClose={vi.fn()} />)
+    expect(document.querySelector('.linen-lightbox-metadata')).not.toHaveTextContent('Sirui')
+  })
+
   it('shows the complete safe camera settings and uses one intrinsic media frame', () => {
     const { rerender } = render(
       <PhotoLightbox images={[landscape, portrait]} index={0} ariaLabel="Photo viewer" onClose={vi.fn()} />,

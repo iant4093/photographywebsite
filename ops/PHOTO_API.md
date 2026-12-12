@@ -104,7 +104,7 @@ aws cloudformation deploy --region us-east-1 --stack-name "$api_stack" \
   --parameter-overrides PublisherCodeKey="$api_key" Traffic=paused AlarmEmail=<address>
 ```
 
-`AlarmEmail` is optional. When set, the stack creates an SNS topic that the `download-spike` alarm notifies, and SNS sends a confirmation email that must be accepted. `PreviewQueueName` defaults to the production preview queue.
+`AlarmEmail` is optional. When set, the stack creates an SNS topic that the `TruongPaper photo feed is down` alarm notifies, and SNS sends a confirmation email that must be accepted. `PreviewQueueName` defaults to the production preview queue.
 
 Invoke the publisher while traffic is paused. Check that the returned album and photo totals are plausible and the invocation has no `FunctionError`. `photos` and `featured` count the default JPEG 3840 tier.
 
@@ -123,4 +123,4 @@ eligible DNS charges in the plan. CloudFormation updates the subscription in pla
 
 ## Pause traffic
 
-Update the edge stack with `Traffic=paused` to block all API traffic at WAF and stop scheduled refreshes. The public DNS record remains in place. Before reopening after an extended pause, invoke the publisher once and verify a fresh catalog. The Photo API has its own WAF with an approximate limit of 100 requests per IP per five minutes across both routes. The `ian-photography-public-photos-download-spike` CloudWatch alarm tracks 5 GB of viewer downloads in five minutes and notifies `AlarmEmail` when it is set. Review that alarm and request metrics in `us-east-1` when diagnosing unexpected traffic.
+Update the edge stack with `Traffic=paused` to block all API traffic at WAF and stop scheduled refreshes. The public DNS record remains in place. Before reopening after an extended pause, invoke the publisher once and verify a fresh catalog. The Photo API has its own WAF with an approximate limit of 100 requests per IP per five minutes across both routes. The flat-rate plan means traffic spikes cannot add charges, so there is no bandwidth alarm. The `TruongPaper photo feed is down` alarm emails `AlarmEmail` when the hourly publisher fails or does not run for 3 hours in a row, an hour before the catalog snapshot expires and the API turns itself off. Review request metrics in `us-east-1` when diagnosing unexpected traffic.

@@ -31,11 +31,6 @@
       "cause": "AlbumMediaBackfillFunctionRole.Arn"
     },
     {
-      "logicalId": "AlbumWorkDeadLetterQueueAlarm",
-      "propertyPath": "Dimensions",
-      "cause": "AlbumWorkDeadLetterQueue.QueueName"
-    },
-    {
       "logicalId": "AlbumWorkQueue",
       "propertyPath": "RedrivePolicy",
       "cause": "AlbumWorkDeadLetterQueue.Arn"
@@ -44,11 +39,6 @@
       "logicalId": "AlbumWorkWorkerFunctionAlbumWorkRequests",
       "propertyPath": "EventSourceArn",
       "cause": "AlbumWorkQueue.Arn"
-    },
-    {
-      "logicalId": "AsyncFailureQueueAlarm",
-      "propertyPath": "Dimensions",
-      "cause": "AsyncFailureQueue.QueueName"
     },
     {
       "logicalId": "CacheInvalidationQueue",
@@ -101,11 +91,6 @@
       "cause": "AsyncFailureQueue.Arn"
     },
     {
-      "logicalId": "OriginalComparisonFailureAlarm",
-      "propertyPath": "Dimensions",
-      "cause": "OriginalComparisonDeadLetterQueue.QueueName"
-    },
-    {
       "logicalId": "OriginalComparisonQueue",
       "propertyPath": "RedrivePolicy",
       "cause": "OriginalComparisonDeadLetterQueue.Arn"
@@ -144,11 +129,6 @@
       "logicalId": "OriginalPreviewBucketPolicy",
       "propertyPath": "PolicyDocument",
       "cause": "OriginalPreviewBucket.Arn"
-    },
-    {
-      "logicalId": "PreviewDeadLetterQueueAlarm",
-      "propertyPath": "Dimensions",
-      "cause": "PreviewDeadLetterQueue.QueueName"
     },
     {
       "logicalId": "PreviewQueue",
@@ -204,11 +184,6 @@
       "logicalId": "ZipArchiveRefreshFunctionAlbumsChanged",
       "propertyPath": "EventSourceArn",
       "cause": "AlbumsTable.StreamArn"
-    },
-    {
-      "logicalId": "ZipPreparationFailureAlarm",
-      "propertyPath": "Dimensions",
-      "cause": "ZipPreparationDeadLetterQueue.QueueName"
     },
     {
       "logicalId": "ZipPreparationQueue",

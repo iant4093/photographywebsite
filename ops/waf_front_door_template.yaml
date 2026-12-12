@@ -222,7 +222,9 @@ Resources:
     Condition: HasFrontendDistribution
     Properties:
       AlarmName: !Sub 'ian-photography-frontend-5xx-${Stage}'
-      AlarmDescription: Frontend CloudFront five-percent server error threshold breached.
+      AlarmDescription: >-
+        More than 5% of website page and image requests failed for 15
+        minutes. Open the site to confirm, then roll back the latest release.
       Namespace: AWS/CloudFront
       MetricName: 5xxErrorRate
       Dimensions:
@@ -235,6 +237,31 @@ Resources:
       EvaluationPeriods: 3
       DatapointsToAlarm: 3
       Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  # Normal traffic peaks near 1.6 GB an hour; this fires at about 12x that
+  # rate so a crawler, a scraper or a viral spike is noticed within minutes.
+  FrontendTrafficAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: HasFrontendDistribution
+    Properties:
+      AlarmName: !Sub 'ian-photography-frontend-traffic-${Stage}'
+      AlarmDescription: >-
+        The website sent more than 5 GB in 15 minutes (it normally sends
+        under 2 GB in a whole hour). Check for a scraper or a viral post.
+      Namespace: AWS/CloudFront
+      MetricName: BytesDownloaded
+      Dimensions:
+        - Name: DistributionId
+          Value: !Ref FrontendDistributionId
+        - Name: Region
+          Value: Global
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      DatapointsToAlarm: 1
+      Threshold: 5000000000
       ComparisonOperator: GreaterThanThreshold
       TreatMissingData: notBreaching
 
@@ -263,15 +290,17 @@ Resources:
     Condition: HasSecurityEventBus
     Properties:
       Name: !Sub 'ian-photography-waf-cross-region-${Stage}'
-      Description: Forwards exact website edge 5xx alarm states to the home-region security event bus.
+      Description: Forwards the exact website error and traffic alarm states to the home-region security event bus.
       EventPattern:
         source: [aws.cloudwatch]
         detail-type: [CloudWatch Alarm State Change]
         resources:
           - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-photography-frontend-5xx-${Stage}'
+          - !Sub 'arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:ian-photography-frontend-traffic-${Stage}'
         detail:
           alarmName:
             - !Sub 'ian-photography-frontend-5xx-${Stage}'
+            - !Sub 'ian-photography-frontend-traffic-${Stage}'
       State: ENABLED
       Targets:
         - Id: HomeRegionSecurityBus

@@ -303,7 +303,11 @@ a.admin-stat:hover { translate: 0 -2px; box-shadow: 8px 9px 0 rgba(114, 95, 77, 
 .admin-panel-body { padding: 1.1rem 1.25rem; }
 .admin-panel-body.is-flush { padding: 0; }
 
-.admin-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 1.5rem; align-items: start; }
+/* Panels side by side share a height, so a short one never leaves a hole under it. */
+.admin-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 1.5rem; align-items: stretch; }
+.admin-panel-actions { display: inline-flex; align-items: center; gap: 0.5rem; }
+.admin-dismiss { min-width: 2.25rem; padding: 0; font-size: 1.15rem; color: var(--admin-muted); }
+.admin-dismiss:hover:not(:disabled) { color: var(--admin-ink); }
 
 .admin-list { list-style: none; margin: 0; padding: 0; }
 .admin-list > li { display: flex; align-items: center; gap: 0.9rem; padding: 0.85rem 1.25rem; border-top: 1px solid var(--admin-rule); }

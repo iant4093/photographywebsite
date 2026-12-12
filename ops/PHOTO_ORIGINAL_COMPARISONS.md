@@ -257,8 +257,8 @@ been applied.
 
 ## Failure recovery and retention
 
-`OriginalComparisonFailureAlarm` fires when the comparison DLQ has a visible
-message and notifies the `ian-photography-security-<stage>` SNS topic.
+A message in the comparison DLQ turns the admin Site health page's
+"Background jobs" row red for 7 days. It does not email.
 Existing comparisons keep working during an index refresh failure. Review the
 index refresh Lambda errors, durations, throttles, queue age and index freshness
 before changing any configuration.

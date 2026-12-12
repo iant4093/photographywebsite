@@ -1,5 +1,99 @@
 /* Pick favorites admin page (admin kit tokens). Lazy (route) CSS only: entry CSS is at its budget. */
 
+/* Tabs: All favorites / Swipe (same treatment as the Homepage covers tabs). */
+.favorites-tabs [role="tab"] { min-width: 8rem; min-height: 2.75rem; }
+.favorites-tabs [role="tab"][aria-selected="true"] { color: var(--admin-on-ink); background: var(--admin-ink); }
+.favorite-swipe-tab { display: flex; flex-direction: column; gap: 1.6rem; }
+
+/* All favorites */
+.favorites-all { display: flex; flex-direction: column; gap: 2rem; }
+.favorites-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: .75rem 1.5rem;
+}
+.favorites-total {
+  margin: 0;
+  color: var(--admin-ink);
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.favorites-filter { flex: 0 1 20rem; min-width: min(100%, 14rem); display: flex; flex-direction: column; gap: .4rem; }
+
+.favorites-album { display: flex; flex-direction: column; gap: .9rem; }
+.favorites-album-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  padding-bottom: .6rem;
+  border-bottom: 1px solid var(--admin-rule);
+}
+.favorites-album-header h2 {
+  margin: 0;
+  color: var(--admin-ink);
+  font-family: var(--font-serif);
+  font-size: 1.2rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.favorites-album-header p { margin: .2rem 0 0; color: var(--admin-muted); font-size: .8rem; overflow-wrap: anywhere; }
+.favorites-album-empty { margin: 0; color: var(--admin-muted); font-size: .875rem; }
+.favorites-album-error { padding: 1rem 1.25rem; }
+
+.favorites-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: .75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.favorites-tile { position: relative; min-width: 0; }
+.favorites-open {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--admin-line);
+  background: var(--admin-rail);
+  cursor: zoom-in;
+}
+.favorites-open img { display: block; width: 100%; height: 100%; object-fit: cover; transition: scale .3s ease; }
+.favorites-open:hover img { scale: 1.03; }
+.favorites-remove {
+  position: absolute;
+  top: .4rem;
+  right: .4rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  color: var(--admin-ink);
+  background: color-mix(in srgb, var(--admin-surface) 90%, transparent);
+  border: 1px solid var(--admin-line);
+  border-radius: 0;
+  box-shadow: var(--admin-shadow);
+  cursor: pointer;
+  transition: color .2s, background-color .2s;
+}
+.favorites-remove svg { width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.favorites-remove:hover { color: var(--admin-bad); background: var(--admin-surface); }
+.favorites-remove:active { translate: 1px 1px; box-shadow: none; }
+
+.favorites-grid.is-skeleton li { aspect-ratio: 1; background: var(--admin-rule); animation: admin-pulse 1.4s ease-in-out infinite; }
+
+@media (max-width: 640px) {
+  .favorites-grid { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .5rem; }
+  .favorites-filter { flex-basis: 100%; }
+}
+
 .favorite-swipe-picker {
   display: flex;
   flex-wrap: wrap;
@@ -161,6 +255,10 @@
 .favorite-swipe-hint { margin: 0; color: var(--admin-muted); font-size: .75rem; text-align: center; }
 
 @media (prefers-reduced-motion: reduce) {
+  .favorites-open img,
+  .favorites-remove { transition: none; }
+  .favorites-open:hover img { scale: none; }
+  .favorites-grid.is-skeleton li { animation: none; }
   .favorite-swipe-card.is-top,
   .favorite-swipe-meter span,
   .favorite-swipe-button { transition: none; }

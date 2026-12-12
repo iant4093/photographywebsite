@@ -175,17 +175,13 @@ class AlertTopicPolicyCoverageTests(unittest.TestCase):
         self.assertEqual(
             set(alert_topic_alarm_names()),
             {
-                "ApiServerErrorAlarm",
-                "AsyncFailureQueueAlarm",
-                "AlbumWorkDeadLetterQueueAlarm",
-                "PreviewDeadLetterQueueAlarm",
-                "ZipPreparationFailureAlarm",
-                "OriginalComparisonFailureAlarm",
+                "WebsiteFeaturesFailingAlarm",
+                "NewPhotosFailedAlarm",
+                "AlbumChangesFailedAlarm",
+                "AlbumDownloadFailedAlarm",
                 "BackupFreshnessAlarm",
-                "SecurityEventDlqAlarm",
-                "RootActivityAlarm",
                 "PublicAvailabilityAlarm",
-                "SecurityControlDisabledAlarm",
+                "SecurityAlertAlarm",
             },
         )
 
@@ -213,6 +209,7 @@ class AlertTopicPolicyCoverageTests(unittest.TestCase):
         forward = home["WafAlarmForwardRule"]["Properties"]["EventPattern"]
         expected = {
             "ian-photography-frontend-5xx-${Stage}",
+            "ian-photography-frontend-traffic-${Stage}",
         }
         self.assertSetEqual(waf_alarms, expected)
         for names in (
@@ -312,8 +309,10 @@ class SecurityTemplateTests(unittest.TestCase):
         self.assertEqual(NOTIFICATIONS.count("DeadLetterConfig:"), 2)
         self.assertEqual(NOTIFICATIONS.count("RetryPolicy:"), 3)
         self.assertIn("SqsManagedSseEnabled: true", NOTIFICATIONS)
-        self.assertIn("MetricName: ApproximateNumberOfMessagesVisible", NOTIFICATIONS)
-        self.assertIn("AlarmName: !Sub 'ian-photography-security-events-dlq-${Stage}'", NOTIFICATIONS)
+        # Delivery failures show on the admin Site health page instead of emailing.
+        self.assertNotRegex(NOTIFICATIONS, r"(?m)^  SecurityEventDlqAlarm:$")
+        self.assertIn("AlarmName: Security alert", NOTIFICATIONS)
+        self.assertEqual(NOTIFICATIONS.count("          MetricName: SecurityAlert\n"), 2)
         self.assertIn("MetricName: KmsSecurityConfigurationChange", NOTIFICATIONS)
         self.assertIn("MetricName: SecurityRoutingConfigurationChange", NOTIFICATIONS)
         self.assertIn("MetricName: SecurityServiceConfigurationChange", NOTIFICATIONS)
@@ -355,17 +354,13 @@ class SecurityTemplateTests(unittest.TestCase):
         self.assertEqual(
             topic_policy_alarm_patterns(),
             [
-                "ian-website-ApiServerErrorAlarm-*",
-                "ian-website-AsyncFailureQueueAlarm-*",
-                "ian-website-AlbumWorkDeadLetterQueueAlarm-*",
-                "ian-website-PreviewDeadLetterQueueAlarm-*",
-                "ian-website-ZipPreparationFailureAlarm-*",
-                "ian-website-OriginalComparisonFailureAlarm-*",
-                "ian-photography-backup-freshness-${Stage}",
-                "ian-photography-security-events-dlq-${Stage}",
-                "ian-photography-root-activity-${Stage}",
-                "ian-photography-public-availability-${Stage}",
-                "ian-photography-security-control-disabled-${Stage}",
+                "Website is down",
+                "Website features failing",
+                "Security alert",
+                "Backups stopped",
+                "New photos failed to process",
+                "Album changes failed",
+                "Album download failed",
             ],
         )
         for logical_id in (
@@ -389,7 +384,7 @@ class SecurityTemplateTests(unittest.TestCase):
             "DataProtectionChangeAlarm",
         ):
             self.assertNotRegex(NOTIFICATIONS, rf"(?m)^  {logical_id}:$")
-        for logical_id in ("RootActivityAlarm", "SecurityEventDlqAlarm"):
+        for logical_id in ("SecurityAlertAlarm", "PublicAvailabilityAlarm"):
             self.assertIn(
                 "AlarmActions: [!Ref SecurityNotifications]",
                 resource_block(NOTIFICATIONS, logical_id),

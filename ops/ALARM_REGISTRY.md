@@ -26,19 +26,33 @@ is recorded every 90 days (`testIntervalDays`) and after any routing change.
 
 ## Email routing policy
 
-Email is sent for four outcomes: the site is down, data is at risk, the account
-may be compromised, or spend is over budget. In `us-west-2`, 11 CloudWatch alarms
-publish to the topic. Diagnostic metrics and logs are available for
-investigation. The routing uses no composite alarms or health checks.
+Ten CloudWatch alarms email the owner, named in plain English so the email
+subject says what is wrong. That stays inside the CloudWatch free tier of ten
+alarm metrics. GuardDuty findings, the backup-job failure rule, the budget and
+Cost Anomaly Detection also email, and are not alarms.
 
-| Outcome | Signals that email |
-| --- | --- |
-| Site down | `ApiServerErrorAlarm`; frontend CloudFront 5xx rate (`FrontendFiveXxAlarm`: over 5% in 3 of 3 five-minute periods, via the signal queue). The legacy media CDN only redirects, so its 5xx alarm was retired in December 2026 |
-| Data at risk | `AsyncFailureQueueAlarm`, `PreviewDeadLetterQueueAlarm`, `ZipPreparationFailureAlarm`, `OriginalComparisonFailureAlarm`, `AlbumWorkDeadLetterQueueAlarm`, `BackupFreshnessAlarm`, `BackupJobFailureRule`, `SecurityEventDlqAlarm` |
-| Account compromised | `RootActivityAlarm` |
-| Spend | `ian-photography-monthly-<stage>` budget, actual or forecasted spend over 100% (direct AWS Budgets email when `BudgetAlertEmail` is set) |
+| Alarm (email subject) | Region | Fires when |
+| --- | --- | --- |
+| `Website is down` (`PublicAvailabilityAlarm`) | us-west-2 | Homepage or album API fails 3 five-minute checks, or the checker stops |
+| `Website pages failing` (`FrontendFiveXxAlarm`, via the signal queue) | us-east-1 | Over 5% CloudFront 5xx in 3 of 3 five-minute periods |
+| `Website features failing` (`WebsiteFeaturesFailingAlarm`) | us-west-2 | 5 or more API 5xx in 5 minutes |
+| `Unusual website traffic` (`FrontendTrafficAlarm`, via the signal queue) | us-east-1 | Over 5 GB from the main site in 15 minutes |
+| `TruongPaper photo feed is down` (Photo API stack `FeedDownAlarm`) | us-east-1 | Publisher failed or did not run for 3 hours; emails `AlarmEmail` |
+| `Security alert` (`SecurityAlertAlarm`) | us-west-2 | Root activity, or a security control, backup plan or KMS key disabled |
+| `Backups stopped` (`BackupFreshnessAlarm`) | us-west-2 | No fresh recovery point, or the checker stops |
+| `New photos failed to process` (`NewPhotosFailedAlarm`) | us-west-2 | A new message lands in the preview DLQ |
+| `Album changes failed` (`AlbumChangesFailedAlarm`) | us-west-2 | A new message lands in the album-work DLQ |
+| `Album download failed` (`AlbumDownloadFailedAlarm`) | us-west-2 | A new message lands in the ZIP-preparation DLQ |
 
-Only the backup-job failure rule and the edge 5xx forwarding rule can send to
+The three DLQ alarms use `DIFF(FILL(depth, 0))`, so they email once per new
+failure and return to OK on their own. Messages already waiting never hide a
+new one.
+
+The async-failure, original-comparison and security-event dead-letter queues
+do not email. The admin Site health page shows them as one "Background jobs"
+row, red when any of them received a message in the last 7 days.
+
+Only the backup-job failure rule and the edge error and traffic forwarding rule can send to
 the signal queue, and the signal-processor Lambda accepts only their fixed
 message formats. The topic policy accepts native CloudWatch notifications only
 from the alarm names above. `ops/tests/test_security_operations.py` fails if an
@@ -66,7 +80,7 @@ request URLs, credentials, provider errors or log messages.
 
 Compare API 5xx and latency with Lambda errors, throttles and duration for the
 live release. Check a small public request before rolling back. Do not turn on
-body or query logging to debug an API failure. Only `ApiServerErrorAlarm` (5 or
+body or query logging to debug an API failure. Only `Website features failing` (`WebsiteFeaturesFailingAlarm`, 5 or
 more 5xx responses in 5 minutes) emails. Review API Gateway p95 integration
 latency in CloudWatch.
 
@@ -89,14 +103,15 @@ Look at queue depth, oldest message age, DLQ depth, the workers' aggregate
 reason codes and metadata conflict counts. If failures are systematic, stop
 dispatch or the event source mapping.
 
-Only the dead-letter alarms email: async failure, preview, ZIP,
-original-comparison and album-work DLQs. A message there has exhausted its
+Only the preview, ZIP and album-work dead-letter alarms email, once per new
+message. The async-failure and original-comparison DLQs show on the admin Site
+health page as "Background jobs". A message in any of them has exhausted its
 retries. Use the queue age and depth, worker failure, error, duration and
 throttle, metadata error and throttle, and hover-preview and original-index
 metrics to investigate.
 Retries and the DLQs catch messages that fail.
 
-The same rules apply to the queues behind `ZipPreparationFailureAlarm` and the
+The same rules apply to the queues behind `AlbumDownloadFailedAlarm` and the
 album-work alarms. Do not purge or bulk-redrive. Replay only messages known to
 be safe.
 
@@ -106,7 +121,7 @@ check one immutable manifest through the public alias. Leave the album-detail
 fallback path on until catalog reconciliation is done and the refresh queue has
 no old messages.
 
-For `OriginalComparisonFailureAlarm` and original-index errors,
+For original-comparison DLQ messages (the Site health "Background jobs" row) and original-index errors,
 compare comparison DLQ depth and worker errors with the private index's age.
 Follow [photo-original failure recovery](PHOTO_ORIGINAL_COMPARISONS.md#failure-recovery-and-retention)
 to check the read-only Drive boundary, and retry only website jobs known to be
@@ -136,7 +151,7 @@ was not approved, contain the identity, keep CloudTrail intact, and check that
 keys are still enabled and not scheduled for deletion before restoring policy
 through IaC.
 
-`RootActivityAlarm` emails on any root API action other than AWS service
+`SecurityAlertAlarm` (`Security alert`) emails on any root API action other than AWS service
 events. `IamChangeAlarm` and `KmsChangeAlarm` are record-only.
 
 ## Trail and notification change

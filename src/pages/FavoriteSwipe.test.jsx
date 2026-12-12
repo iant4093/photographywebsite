@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const api = vi.hoisted(() => ({
@@ -11,6 +11,14 @@ const auth = vi.hoisted(() => ({ getIdToken: vi.fn() }))
 vi.mock('../utils/api', () => api)
 vi.mock('../utils/adminApi', () => api)
 vi.mock('../context/auth', () => ({ useAuth: () => auth }))
+vi.mock('../components/PhotoLightbox', () => ({
+    default: ({ images, index, ariaLabel, onClose }) => (
+        <div role="dialog" aria-label={ariaLabel}>
+            <p>{images[index].altText} ({index + 1} / {images.length})</p>
+            <button type="button" onClick={onClose}>Close viewer</button>
+        </div>
+    ),
+}))
 vi.mock('../utils/mediaUrls', () => ({
     mediaDisplayUrl: (item) => item.url,
     mediaThumbnailUrl: (item) => item.thumb,
@@ -27,8 +35,12 @@ const ALBUMS = [
 ]
 const photo = (id, extra = {}) => ({ rawKey: `albums/a1/original/${id}.jpg`, url: `https://x.test/${id}.jpg`, thumb: `https://x.test/${id}-t.jpg`, altText: `Photo ${id}`, ...extra })
 
-function renderPage() {
-    return render(<MemoryRouter><FavoriteSwipe /></MemoryRouter>)
+function ShowLocation() {
+    return <span data-testid="location">{useLocation().search}</span>
+}
+
+function renderPage(path = '/admin/favorites?tab=swipe') {
+    return render(<MemoryRouter initialEntries={[path]}><FavoriteSwipe /><ShowLocation /></MemoryRouter>)
 }
 
 async function openCoast() {
@@ -207,5 +219,197 @@ describe('Swipe Favorites', () => {
         await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again' })))
         await waitFor(() => expect(screen.getByRole('combobox', { name: 'Album' })).not.toBeDisabled())
         expect(api.fetchAlbumsFiltered).toHaveBeenCalledTimes(2)
+    })
+})
+
+const FAVORITE_ALBUMS = [
+    { albumId: 'a1', title: 'Coast', type: 'photo', visibility: 'public', imageCount: 4, favoriteCount: 1 },
+    { albumId: 'a2', title: 'Hikes', type: 'photo', visibility: 'unlisted', imageCount: 2, favoriteCount: 0 },
+    { albumId: 'a3', title: 'Films', type: 'video', visibility: 'public', imageCount: 1, favoriteCount: 2 },
+    { albumId: 'a4', title: 'Wedding', type: 'photo', visibility: 'private', ownerEmail: 'client@x.test', imageCount: 3, favoriteCount: 2 },
+]
+const wedding = (id, extra = {}) => photo(id, { rawKey: `albums/a4/original/${id}.jpg`, ...extra })
+
+describe('All favorites', () => {
+    let media
+    beforeEach(() => {
+        vi.stubGlobal('PointerEvent', TestPointerEvent)
+        vi.clearAllMocks()
+        auth.getIdToken.mockResolvedValue('admin-token')
+        api.fetchAlbumsFiltered.mockResolvedValue(FAVORITE_ALBUMS)
+        media = {
+            a1: [{ items: [photo('p1'), photo('p2', { isFavorite: true })], nextCursor: null }],
+            a4: [
+                { items: [wedding('w1', { isFavorite: true }), wedding('w2')], nextCursor: 'more' },
+                { items: [wedding('w3', { isFavorite: true })], nextCursor: null },
+            ],
+        }
+        api.fetchAlbumMediaPage.mockReset().mockImplementation(async (token, albumId, { cursor }) => (
+            cursor ? media[albumId][1] : media[albumId][0]
+        ))
+        api.updateImageThumbnail.mockReset().mockResolvedValue({ item: {} })
+    })
+    afterEach(() => {
+        cleanup()
+        vi.unstubAllGlobals()
+    })
+
+    const album = (name) => screen.getByRole('region', { name })
+    const tiles = (name) => within(album(name)).queryAllByRole('button', { name: /^View photo/ })
+
+    it('is the default tab and shows each album with favorites, grouped by album', async () => {
+        renderPage('/admin/favorites')
+        expect(screen.getByRole('tab', { name: 'All favorites' })).toHaveAttribute('aria-selected', 'true')
+        expect(screen.getByText('Every favorited photo, by album.')).toBeInTheDocument()
+        expect(await screen.findByText('3 favorites in 2 albums')).toBeInTheDocument()
+        await waitFor(() => expect(tiles('Wedding')).toHaveLength(2))
+        expect(tiles('Coast')).toHaveLength(1)
+        expect(screen.queryByRole('region', { name: 'Hikes' })).toBeNull()
+        expect(screen.queryByRole('region', { name: 'Films' })).toBeNull()
+        expect(api.fetchAlbumsFiltered).toHaveBeenCalledWith({ visibility: 'all', type: 'photo', favorites: '1', limit: 100 }, 'admin-token')
+        expect(new Set(api.fetchAlbumMediaPage.mock.calls.map((call) => call[1]))).toEqual(new Set(['a1', 'a4']))
+        expect(within(album('Wedding')).getByRole('button', { name: 'Remove from favorites: photo 2 of 2 in Wedding' })).toBeInTheDocument()
+        expect(within(album('Wedding')).getByText('2 favorites · Client · client@x.test')).toBeInTheDocument()
+        expect(within(album('Wedding')).getByRole('link', { name: 'Open in Albums' }))
+            .toHaveAttribute('href', '/admin/manage?type=photo&scope=client%40x.test&album=a4')
+        expect(within(album('Coast')).getByRole('link', { name: 'Open in Albums' }))
+            .toHaveAttribute('href', '/admin/manage?type=photo&album=a1')
+
+        selectChoice(screen.getByRole('combobox', { name: 'Album' }), 'a4')
+        expect(screen.queryByRole('region', { name: 'Coast' })).toBeNull()
+        expect(tiles('Wedding')).toHaveLength(2)
+
+        fireEvent.click(screen.getByRole('button', { name: 'View photo 2 of 2 in Wedding' }))
+        expect(await screen.findByRole('dialog', { name: 'Favorites in Wedding' })).toHaveTextContent('Photo w3 (2 / 2)')
+    })
+
+    it('shows each album as it loads', async () => {
+        let finishWedding
+        api.fetchAlbumMediaPage.mockImplementation((token, albumId) => (albumId === 'a4'
+            ? new Promise((resolve) => { finishWedding = resolve })
+            : Promise.resolve(media.a1[0])))
+        renderPage('/admin/favorites')
+        await waitFor(() => expect(tiles('Coast')).toHaveLength(1))
+        expect(tiles('Wedding')).toHaveLength(0)
+        expect(screen.getByRole('status')).toHaveTextContent('Loading favorites…')
+        await act(async () => finishWedding({ items: [wedding('w1', { isFavorite: true })], nextCursor: null }))
+        expect(tiles('Wedding')).toHaveLength(1)
+    })
+
+    it('removes a favorite at once, and Undo adds it back', async () => {
+        renderPage('/admin/favorites')
+        await waitFor(() => expect(tiles('Wedding')).toHaveLength(2))
+        fireEvent.click(screen.getByRole('button', { name: 'Remove from favorites: photo 1 of 2 in Wedding' }))
+        expect(tiles('Wedding')).toHaveLength(1)
+        expect(screen.getByText('2 favorites in 2 albums')).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Remove from favorites: photo 1 of 1 in Wedding' })).toHaveFocus()
+        await waitFor(() => expect(api.updateImageThumbnail)
+            .toHaveBeenCalledWith('admin-token', 'a4', 'albums/a4/original/w1.jpg', { isFavorite: false }))
+        expect(screen.getByText('Removed from favorites.')).toBeInTheDocument()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+        expect(tiles('Wedding')).toHaveLength(2)
+        expect(album('Wedding').querySelector('img')).toHaveAttribute('src', 'https://x.test/w1-t.jpg')
+        await waitFor(() => expect(api.updateImageThumbnail)
+            .toHaveBeenLastCalledWith('admin-token', 'a4', 'albums/a4/original/w1.jpg', { isFavorite: true }))
+        expect(await screen.findByText('Back in favorites.')).toBeInTheDocument()
+        expect(screen.getByText('3 favorites in 2 albums')).toBeInTheDocument()
+    })
+
+    it('puts a photo back when removing it fails', async () => {
+        api.updateImageThumbnail.mockRejectedValueOnce(new Error('Busy'))
+        renderPage('/admin/favorites')
+        await waitFor(() => expect(tiles('Coast')).toHaveLength(1))
+        fireEvent.click(screen.getByRole('button', { name: 'Remove from favorites: photo 1 of 1 in Coast' }))
+        expect(within(album('Coast')).getByText('No favorites left in this album.')).toBeInTheDocument()
+        expect(await screen.findByRole('alert')).toHaveTextContent('That photo is still a favorite: Busy')
+        expect(tiles('Coast')).toHaveLength(1)
+        expect(screen.getByText('3 favorites in 2 albums')).toBeInTheDocument()
+    })
+
+    it('switches tabs with clicks and arrow keys, keeps the tab in the URL and the swipe session in place', async () => {
+        renderPage('/admin/favorites')
+        await waitFor(() => expect(tiles('Wedding')).toHaveLength(2))
+        const allTab = screen.getByRole('tab', { name: 'All favorites' })
+        const swipeTab = screen.getByRole('tab', { name: 'Swipe' })
+        expect(allTab).toHaveAttribute('aria-controls', 'favorites-panel-all')
+        expect(swipeTab).toHaveAttribute('tabindex', '-1')
+
+        fireEvent.click(swipeTab)
+        expect(swipeTab).toHaveAttribute('aria-selected', 'true')
+        expect(screen.getByTestId('location')).toHaveTextContent('?tab=swipe')
+        expect(screen.getByText('Swipe right to favorite, left to skip.')).toBeInTheDocument()
+        expect(screen.getByRole('tabpanel', { name: 'Swipe' })).toBeVisible()
+        expect(document.getElementById('favorites-panel-all')).not.toBeVisible()
+
+        // Swipe one favorite in Coast, then look at All favorites: Coast reloads.
+        const control = await screen.findByRole('combobox', { name: 'Album' })
+        await waitFor(() => expect(control).not.toBeDisabled())
+        media.a1 = [{ items: [photo('p1'), photo('p3'), photo('p2', { isFavorite: true })], nextCursor: null }]
+        selectChoice(control, 'a1')
+        await waitFor(() => expect(topImage()).toHaveAttribute('alt', 'Photo p1'))
+        fireEvent.click(screen.getByRole('button', { name: 'Favorite photo' }))
+        await waitFor(() => expect(api.updateImageThumbnail).toHaveBeenCalledTimes(1))
+        media.a1 = [{ items: [photo('p1', { isFavorite: true }), photo('p3'), photo('p2', { isFavorite: true })], nextCursor: null }]
+        api.fetchAlbumsFiltered.mockResolvedValue(FAVORITE_ALBUMS.map((item) => (item.albumId === 'a1' ? { ...item, favoriteCount: 2 } : item)))
+
+        swipeTab.focus()
+        fireEvent.keyDown(swipeTab, { key: 'ArrowLeft' })
+        expect(allTab).toHaveAttribute('aria-selected', 'true')
+        expect(allTab).toHaveFocus()
+        expect(screen.getByTestId('location')).toHaveTextContent('?tab=all')
+        await waitFor(() => expect(tiles('Coast')).toHaveLength(2))
+        expect(screen.getByText('4 favorites in 2 albums')).toBeInTheDocument()
+        // The arrow key moved tabs; it did not skip a photo.
+        fireEvent.keyDown(allTab, { key: 'End' })
+        expect(swipeTab).toHaveFocus()
+        expect(topImage()).toHaveAttribute('alt', 'Photo p3')
+        expect(screen.getByText('2 of 2 · 1 favorited')).toBeInTheDocument()
+    })
+
+    it('reloads the open swipe album after a favorite is removed in All favorites', async () => {
+        renderPage('/admin/favorites?tab=swipe')
+        const control = await screen.findByRole('combobox', { name: 'Album' })
+        await waitFor(() => expect(control).not.toBeDisabled())
+        selectChoice(control, 'a4')
+        await waitFor(() => expect(topImage()).toHaveAttribute('alt', 'Photo w2'))
+
+        fireEvent.click(screen.getByRole('tab', { name: 'All favorites' }))
+        await waitFor(() => expect(tiles('Wedding')).toHaveLength(2))
+        media.a4 = [{ items: [wedding('w1'), wedding('w2'), wedding('w3', { isFavorite: true })], nextCursor: null }]
+        api.fetchAlbumsFiltered.mockResolvedValue(FAVORITE_ALBUMS.map((item) => (item.albumId === 'a4' ? { ...item, favoriteCount: 1 } : item)))
+        fireEvent.click(screen.getByRole('button', { name: 'Remove from favorites: photo 1 of 2 in Wedding' }))
+        await waitFor(() => expect(api.updateImageThumbnail).toHaveBeenCalledTimes(1))
+
+        fireEvent.click(screen.getByRole('tab', { name: 'Swipe' }))
+        await waitFor(() => expect(topImage()).toHaveAttribute('alt', 'Photo w1'))
+        await waitFor(() => expect(screen.getByRole('combobox', { name: 'Album' })).toHaveTextContent('Wedding · 1 of 3 favorited'))
+        expect(api.fetchAlbumsFiltered).toHaveBeenCalledTimes(3)
+    })
+
+    it('says when there are no favorites and offers the Swipe tab', async () => {
+        api.fetchAlbumsFiltered.mockResolvedValue(FAVORITE_ALBUMS.map((item) => ({ ...item, favoriteCount: 0 })))
+        renderPage('/admin/favorites?tab=all')
+        expect(await screen.findByText('No favorites yet.')).toBeInTheDocument()
+        expect(api.fetchAlbumMediaPage).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole('button', { name: 'Start swiping' }))
+        expect(screen.getByRole('tab', { name: 'Swipe' })).toHaveAttribute('aria-selected', 'true')
+        expect(screen.getByRole('tab', { name: 'Swipe' })).toHaveFocus()
+        expect(screen.getByTestId('location')).toHaveTextContent('?tab=swipe')
+    })
+
+    it('retries when the album list or one album fails to load', async () => {
+        api.fetchAlbumsFiltered.mockRejectedValueOnce(new Error('Offline'))
+        renderPage('/admin/favorites')
+        expect(await screen.findByText('Favorites could not be loaded.')).toBeInTheDocument()
+        api.fetchAlbumMediaPage.mockImplementation(async (token, albumId) => {
+            if (albumId === 'a4') throw new Error('Gone')
+            return media.a1[0]
+        })
+        fireEvent.click(screen.getByRole('button', { name: /try again/i }))
+        expect(await within(await screen.findByRole('region', { name: 'Wedding' })).findByText(/could not be loaded/)).toBeInTheDocument()
+        api.fetchAlbumMediaPage.mockImplementation(async (token, albumId, { cursor }) => (cursor ? media[albumId][1] : media[albumId][0]))
+        fireEvent.click(within(album('Wedding')).getByRole('button', { name: 'Try again' }))
+        await waitFor(() => expect(tiles('Wedding')).toHaveLength(2))
     })
 })

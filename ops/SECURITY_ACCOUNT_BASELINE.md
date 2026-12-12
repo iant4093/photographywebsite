@@ -212,8 +212,9 @@ signal-processor Lambda checks every field of each signal against a fixed
 contract before publishing with its own IAM role.
 
 The EventBridge targets retry for up to 10 attempts or one hour, then send to a
-DLQ with 14-day retention. `SecurityEventDlqAlarm` fires when one message is
-visible in that DLQ. `RootActivityAlarm` emails. The record-only account alarms
+DLQ with 14-day retention. A message there turns the admin Site health page's
+"Background jobs" row red; it does not email. `SecurityAlertAlarm` (`Security
+alert`) emails on root activity or a disabled security control. The record-only account alarms
 cover CloudTrail, IAM, KMS, notification routing, managed security service and
 data-protection changes. There are no alarms for routine CloudFormation,
 CloudFront or WAF updates; CloudTrail and drift checks record those. GuardDuty

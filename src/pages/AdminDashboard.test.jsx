@@ -39,6 +39,7 @@ const renderPage = () => render(<MemoryRouter><AdminDashboard /></MemoryRouter>)
 
 describe('admin overview', () => {
   beforeEach(() => {
+    window.localStorage.removeItem('ian-photography-admin-dismissed')
     clearAdminReportCache()
     vi.clearAllMocks()
     vi.spyOn(Date, 'now').mockReturnValue(NOW)
@@ -154,6 +155,38 @@ describe('admin overview', () => {
     expect(screen.getByRole('link', { name: /Visits today 48/ })).toBeInTheDocument()
     expect(adminApi.fetchAuditLog).not.toHaveBeenCalled()
     expect(adminApi.fetchSiteHealth).not.toHaveBeenCalled()
+  })
+
+  it('dismisses attention items, acknowledges the site, and brings items back when asked or when they change', async () => {
+    const view = render(<MemoryRouter><AdminDashboard /></MemoryRouter>)
+    const attention = (await screen.findByRole('heading', { name: 'Needs attention' })).closest('section')
+    await waitFor(() => expect(within(attention).getByText('API errors')).toBeInTheDocument())
+    fireEvent.click(within(attention).getByRole('button', { name: 'Dismiss API errors' }))
+    fireEvent.click(within(attention).getByRole('button', { name: 'Dismiss Public API' }))
+    expect(within(attention).queryByText('API errors')).toBeNull()
+    const glance = screen.getByRole('region', { name: 'At a glance' })
+    expect(within(glance).getByRole('link', { name: /Site Acknowledged 2\/3 checks · 1 alarm dismissed/ })).toBeInTheDocument()
+    expect(glance.querySelector('a[href="/admin/site-health"] .admin-dot')).toBeNull()
+
+    // Dismissals are remembered on the next visit.
+    view.unmount()
+    const again = render(<MemoryRouter><AdminDashboard /></MemoryRouter>)
+    const reopened = (await screen.findByRole('heading', { name: 'Needs attention' })).closest('section')
+    await waitFor(() => expect(within(reopened).getByRole('button', { name: 'Show 2 dismissed' })).toBeInTheDocument())
+    expect(within(reopened).queryByText('API errors')).toBeNull()
+    fireEvent.click(within(reopened).getByRole('button', { name: 'Show 2 dismissed' }))
+    expect(within(reopened).getByText('API errors')).toBeInTheDocument()
+    again.unmount()
+
+    // A new state change of the same alarm shows up again even after dismissing.
+    adminApi.fetchSiteHealth.mockResolvedValue({
+      overall: 'incident', summary: { checksPassing: 3, checksTotal: 3, activeAlarms: 1 }, checks: [],
+      alarms: [{ name: 'API errors', state: 'ALARM', updatedAt: '2026-12-05T10:00:00Z' }],
+    })
+    window.localStorage.setItem('ian-photography-admin-dismissed', JSON.stringify({ 'alarm-API errors@2026-12-04T10:00:00Z': Date.now() }))
+    clearAdminReportCache()
+    render(<MemoryRouter><AdminDashboard /></MemoryRouter>)
+    await waitFor(() => expect(screen.getByText('API errors')).toBeInTheDocument())
   })
 
   it('keeps the page usable when reports fail', async () => {
