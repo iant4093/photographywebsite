@@ -137,8 +137,8 @@ function pigeonParts() {
     const torso = lathe('pigeon-torso', [[0, -0.2], [0.03, -0.17], [0.065, -0.11], [0.092, -0.03], [0.1, 0.04], [0.092, 0.1], [0.065, 0.14], [0.03, 0.165], [0, 0.17]], 14)
     body.add('bird', torso, [0, 0, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.92], '#8f97a4')
     body.add('bird', sphere(0.07, 10, 8), [0, -0.025, -0.07], [0, 0, 0], [1, 0.8, 1.1], '#a2a8b3')
-    body.add('bird', cylinder(0.034, 0.052, 0.1, 10), [0, 0.07, -0.125], [-0.5, 0, 0], 1, '#58706a')
-    body.add('bird', cylinder(0.05, 0.054, 0.025, 10), [0, 0.035, -0.105], [-0.5, 0, 0], 1, '#6a5a7e')
+    body.add('bird', cylinder(0.042, 0.06, 0.11, 12), [0, 0.07, -0.125], [-0.5, 0, 0], 1, '#58706a')
+    body.add('bird', cylinder(0.058, 0.062, 0.03, 12), [0, 0.035, -0.105], [-0.5, 0, 0], 1, '#6a5a7e')
     body.add('bird', box(0.085, 0.014, 0.12), [0, 0.02, 0.2], [0.15, 0, 0], 1, '#7d8591')
     body.add('bird', box(0.088, 0.016, 0.035), [0, 0.011, 0.265], [0.15, 0, 0], 1, '#2a2d33')
     for (const x of [-0.03, 0.03]) {
@@ -146,10 +146,13 @@ function pigeonParts() {
         for (const turn of [-0.5, 0, 0.5]) body.add('bird', box(0.007, 0.006, 0.035), [x + Math.sin(turn) * 0.014, -0.133, 0.01 - Math.cos(turn) * 0.014], [0, turn, 0], 1, '#b4605a')
     }
     const head = partsBuilder()
-    head.add('bird', sphere(0.046, 12, 10), [0, 0, 0], [0, 0, 0], [0.95, 1, 1.08], '#626c7b')
-    head.add('bird', cylinder(0.002, 0.012, 0.04, 6), [0, -0.008, -0.062], [-Math.PI / 2, 0, 0], 1, '#2c2a2a')
-    head.add('bird', sphere(0.011, 6, 5), [0, 0.001, -0.042], [0, 0, 0], [1.1, 0.7, 1], '#d6d2c8')
-    for (const x of [-0.03, 0.03]) head.add('bird', sphere(0.009, 6, 5), [x, 0.012, -0.022], [0, 0, 0], 1, '#e07a28')
+    head.add('bird', sphere(0.055, 14, 10), [0, 0, 0], [0, 0, 0], [0.92, 1, 1.1], '#626c7b')
+    head.add('bird', cylinder(0.003, 0.014, 0.046, 6), [0, -0.01, -0.074], [-Math.PI / 2, 0, 0], 1, '#2c2a2a')
+    head.add('bird', sphere(0.013, 6, 5), [0, 0.002, -0.05], [0, 0, 0], [1.1, 0.7, 1], '#d6d2c8')
+    for (const x of [-0.036, 0.036]) {
+        head.add('bird', sphere(0.011, 8, 6), [x, 0.014, -0.026], [0, 0, 0], 1, '#e07a28')
+        head.add('bird', sphere(0.005, 6, 4), [x * 1.12, 0.015, -0.029], [0, 0, 0], 1, '#141212')
+    }
     // A wing from its root (x = 0) to the tip, feathers tapering, two bars.
     const outline = new THREE.Shape()
     outline.moveTo(0, -0.06)
@@ -175,6 +178,7 @@ function coin(salt, at, start) {
 function Pigeon({ index, state, parts, materials }) {
     const root = useRef(null)
     const head = useRef(null)
+    const pose = useRef(null)
     const wings = useRef([])
     const curve = useMemo(() => {
         const perch = new THREE.Vector3(...PERCHES[index])
@@ -226,10 +230,16 @@ function Pigeon({ index, state, parts, materials }) {
             if (!wing) continue
             const lift = 0.15 + flap - (1 - flying) * 0.25
             wing.rotation.z = side ? Math.PI - lift : lift
-            // Folded back along the body when perched.
-            wing.rotation.y = (side ? 1 : -1) * (Math.PI / 2 - 0.12) * (1 - flying)
-            wing.scale.x = 0.8 + 0.2 * flying
+            // Folded back along the body when perched: rolled up on edge
+            // against the flank (order YXZ: roll about the wing's own length,
+            // then swept back), the tips meeting over the tail.
+            wing.rotation.order = 'YXZ'
+            wing.rotation.x = 1.05 * (1 - flying)
+            wing.rotation.y = (side ? 1 : -1) * (Math.PI / 2 + 0.1) * (1 - flying)
+            wing.scale.x = 0.74 + 0.26 * flying
         }
+        // Perched, the body rides tilted, breast up; level in flight.
+        if (pose.current) pose.current.rotation.x = 0.28 * (1 - flying)
         if (head.current) {
             const peck = flying ? 0 : Math.max(0, Math.sin((t - arrive) * 2.6 + index * 2)) ** 8 * (coin(index + 3, (t - arrive) / 2.4, state.start) > 0.5 ? 1 : 0)
             const bob = flying ? 0 : Math.sin((t - arrive) * 5 + index) * 0.008
@@ -237,13 +247,13 @@ function Pigeon({ index, state, parts, materials }) {
         }
     })
     return <group ref={root} visible={false}>
-        <group position={[0, 0.07, 0]}>
+        <group ref={pose} position={[0, 0.133, 0]}>
             <mesh geometry={parts.body} material={materials.bird} />
             <group ref={head} position={[0, 0.1, -0.15]}>
                 <mesh geometry={parts.head} material={materials.bird} />
             </group>
             {[0, 1].map(side => <mesh key={side} ref={element => { wings.current[side] = element }} geometry={parts.wing} material={materials.bird}
-                position={[side ? -0.06 : 0.06, 0.05, 0.02]} />)}
+                position={[side ? -0.07 : 0.07, 0.03, 0.0]} />)}
         </group>
     </group>
 }

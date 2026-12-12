@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { Glow, paintedTexture, seeded, signTexture } from '../kit'
+import { Glow, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { Merged, MergedInstances } from './DriveInRooftopMerged'
 import { bake, boothClutter, menuBoards, standKitchen } from './DriveInInteriors'
 import { bar, box, cylinder, lathe, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
@@ -353,7 +353,7 @@ export function BoothFittings({ env }) {
         add.add('steel', cylinder(0.018, 0.018, 1.06, 8), [-2.23, 0.77, 0.6])
         // Roof vent stack with its cap, and a small air unit on curbs.
         add.add('steel', cylinder(0.18, 0.2, 0.9, 14), [1.2, 4.1, 0.6])
-        add.add('steel', lathe('vent-cap', [[0, 0.16], [0.32, 0.02], [0.33, 0], [0.3, 0], [0, 0.12]], 18), [1.2, 4.62, 0.6])
+        add.add('steel', lathe('vent-cap2', [[0, 0.12], [0.3, 0], [0.33, 0], [0.32, 0.02], [0, 0.16]], 18), [1.2, 4.62, 0.6])
         for (const angle of [0, 2.1, 4.2]) add.add('steel', rod([1.2 + Math.cos(angle) * 0.17, 4.5, 0.6 + Math.sin(angle) * 0.17], [1.2 + Math.cos(angle) * 0.2, 4.63, 0.6 + Math.sin(angle) * 0.2], 0.01), [0, 0, 0])
         add.add('steel', roundedBox(0.9, 0.55, 0.7, 0.03), [-1.1, 4.06, 0.75])
         for (const x of [-1.4, -0.8]) add.add('dark', box(0.1, 0.08, 0.8), [x, 3.77, 0.75])
@@ -365,6 +365,169 @@ export function BoothFittings({ env }) {
         return add.build()
     }, [])
     return <Merged name="booth-fittings" parts={parts} materials={materials} />
+}
+
+// ------------------------------------------------------- snack bar roof
+
+const gravelTexture = () => paintedTexture('drivein-roof-gravel', 256, (context, size, random) => speckle(context, size, random, {
+    base: '#5c5a55', flecks: ['#6e6b64', '#4a4844', '#7a766e', '#3e3c38', '#86827a'], blotches: [['rgba(30,28,26,0.25)', 14, 40]], count: 9000, flecksSize: [1, 3],
+}), { repeat: [4, 3] })
+
+// The snack bar's flat roof (top at y 3.56, 7.4 by 5): tar and gravel, the
+// kitchen's upblast exhaust fan on its curb, a condensing unit with its fan
+// grille and copper lines over the back edge, a hatch and vent stacks.
+export function StandRoof({ env }) {
+    const materials = useMemo(() => ({
+        steel: metal('#9a9ea2', 0.42, 0.7, env),
+        dark: new THREE.MeshStandardMaterial({ color: '#2a2c2e', roughness: 0.75, vertexColors: true }),
+        paint: metal('#d8d0bc', 0.55, 0.2, env, { envMapIntensity: 0.5 }),
+        copper: metal('#b0683c', 0.35, 0.85, env),
+    }), [env])
+    const parts = useMemo(() => {
+        const add = partsBuilder()
+        const roof = 3.56
+        // Exhaust fan: a curb, the spun bell housing, a grease box at its foot.
+        const [fx, fz] = [-2.2, -1.45]
+        add.add('dark', roundedBox(0.84, 0.34, 0.84, 0.02), [fx, roof + 0.17, fz])
+        add.add('steel', box(0.9, 0.03, 0.9), [fx, roof + 0.355, fz])
+        add.add('steel', lathe('upblast', [[0, 0], [0.42, 0], [0.42, 0.035], [0.35, 0.09], [0.32, 0.38], [0.355, 0.42], [0.355, 0.47], [0.24, 0.49], [0, 0.49]], 24), [fx, roof + 0.37, fz])
+        add.add('dark', torus(0.3, 0.012, 5, 24), [fx, roof + 0.87, fz], [Math.PI / 2, 0, 0])
+        add.add('steel', roundedBox(0.22, 0.16, 0.16, 0.02), [fx + 0.5, roof + 0.08, fz + 0.2])
+        add.add('dark', cylinder(0.012, 0.012, 0.5, 6), [fx + 0.36, roof + 0.32, fz + 0.2], [0, 0, 0.6])
+        // Condensing unit on two rails: louvred sides, a fan grille on top.
+        const [cx, cz] = [1.95, -1.45]
+        for (const z of [-0.3, 0.3]) add.add('dark', box(1.2, 0.08, 0.1), [cx, roof + 0.04, cz + z])
+        add.add('paint', roundedBox(1.1, 0.72, 0.8, 0.03), [cx, roof + 0.44, cz])
+        for (const side of [-1, 1]) {
+            for (let slat = 0; slat < 7; slat += 1) add.add('dark', box(0.96, 0.035, 0.02), [cx, roof + 0.18 + slat * 0.075, cz + side * 0.402], [side * 0.5, 0, 0])
+        }
+        add.add('dark', cylinder(0.3, 0.3, 0.02, 24), [cx, roof + 0.805, cz])
+        for (const r of [0.12, 0.2, 0.28]) add.add('steel', torus(r, 0.006, 4, 24), [cx, roof + 0.82, cz], [Math.PI / 2, 0, 0])
+        for (const angle of [0, Math.PI / 2]) add.add('steel', box(0.6, 0.012, 0.012), [cx, roof + 0.82, cz], [0, angle, 0])
+        add.add('steel', cylinder(0.05, 0.05, 0.03, 12), [cx, roof + 0.83, cz])
+        add.add('dark', box(0.2, 0.3, 0.02), [cx + 0.56, roof + 0.45, cz], [0, Math.PI / 2, 0])
+        // Its lines: out of the side, along the roof and down over the back edge.
+        for (const [offset, radius] of [[0, 0.018], [0.07, 0.011]]) {
+            add.add('copper', tube([[cx + 0.56, roof + 0.25, cz - 0.15 + offset], [cx + 0.75, roof + 0.05, cz - 0.15 + offset], [cx + 0.85, roof + 0.03, -2.2 + offset * 0.2],
+                [cx + 0.85, roof + 0.05, -2.58], [cx + 0.85, roof - 0.15, -2.62], [cx + 0.85, 2.42, -2.62], [cx + 0.85, 2.32, -2.31]], radius, 40, 6), [0, 0, 0])
+        }
+        for (const y of [3.1, 2.7]) add.add('dark', box(0.16, 0.03, 0.04), [cx + 0.85, y, -2.6])
+        // A roof hatch and three vent stacks with rain caps.
+        add.add('dark', roundedBox(0.9, 0.2, 0.9, 0.02), [-0.1, roof + 0.1, -1.75])
+        add.add('steel', roundedBox(0.96, 0.05, 0.96, 0.015), [-0.1, roof + 0.225, -1.75])
+        add.add('steel', box(0.12, 0.03, 0.04), [-0.1, roof + 0.25, -1.27])
+        for (const [x, z, h] of [[-0.95, -2.05, 0.42], [3.05, -0.3, 0.34], [-3.1, 0.9, 0.3]]) {
+            add.add('dark', cylinder(0.05, 0.05, h, 10), [x, roof + h / 2, z])
+            add.add('dark', cylinder(0.09, 0.09, 0.04, 12), [x, roof + 0.02, z])
+            add.add('steel', cylinder(0.02, 0.09, 0.06, 12), [x, roof + h + 0.06, z])
+        }
+        // Conduit from the hatch side to the sign's middle post.
+        add.add('steel', tube([[-0.1, roof + 0.03, -1.25], [-0.05, roof + 0.03, -0.4], [0, roof + 0.03, 0.2], [0, roof + 0.2, 0.36]], 0.014, 16, 6), [0, 0, 0])
+        return add.build()
+    }, [])
+    return <group name="stand-roof">
+        <Merged parts={parts} materials={materials} />
+        <RoofGravel width={7.3} depth={4.9} y={3.562} />
+    </group>
+}
+
+// A flat roof's tar and gravel, laid over the roof's top at `y`.
+export function RoofGravel({ width, depth, y }) {
+    const material = useMemo(() => {
+        const map = gravelTexture()
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.4, roughness: [1, 0.85] }), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })
+    }, [])
+    useLayoutEffect(() => () => material.dispose(), [material])
+    return <mesh material={material} position={[0, y, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[width, depth]} /></mesh>
+}
+
+// ------------------------------------------------- entrance gate, marquee
+
+// Weathered timber, the grain running along v (posts) or, turned, along u.
+const timberTexture = turned => paintedTexture(`drivein-timber${turned ? '-turned' : ''}`, 256, (context, size, random) => {
+    if (turned) { context.translate(size, 0); context.rotate(Math.PI / 2) }
+    context.fillStyle = '#5a4130'
+    context.fillRect(0, 0, size, size)
+    for (let line = 0; line < 70; line += 1) {
+        context.strokeStyle = `rgba(${random() < 0.5 ? '34,22,14' : '128,98,70'},${0.15 + random() * 0.3})`
+        context.lineWidth = 0.6 + random() * 1.8
+        const x = random() * size
+        context.beginPath(); context.moveTo(x, 0)
+        for (let y = 0; y <= size; y += 16) context.lineTo(x + Math.sin(y * 0.03 + line) * 2, y)
+        context.stroke()
+    }
+    for (let check = 0; check < 6; check += 1) {
+        context.fillStyle = 'rgba(16,10,6,0.6)'
+        context.fillRect(random() * size, random() * size, 1.5, 20 + random() * 60)
+    }
+    context.fillStyle = 'rgba(30,18,10,0.55)'
+    for (let knot = 0; knot < 3; knot += 1) { context.beginPath(); context.ellipse(random() * size, random() * size, 4, 9, 0, 0, Math.PI * 2); context.fill() }
+})
+
+// The entrance arch's timbers (world frame): posts on footings with steel
+// caps, knee braces, the beam, and the rods the sign hangs from.
+export function GateTimbers({ env }) {
+    const materials = useMemo(() => {
+        const post = timberTexture(false)
+        const beam = timberTexture(true)
+        return {
+            post: new THREE.MeshStandardMaterial({ map: post, ...reliefMaps(post, { strength: 1.8, roughness: [0.95, 0.8] }), vertexColors: true }),
+            beam: new THREE.MeshStandardMaterial({ map: beam, ...reliefMaps(beam, { strength: 1.8, roughness: [0.95, 0.8] }), vertexColors: true }),
+            steel: metal('#3a3d40', 0.5, 0.7, env),
+            concrete: new THREE.MeshStandardMaterial({ color: '#76736c', roughness: 0.95, vertexColors: true }),
+        }
+    }, [env])
+    const parts = useMemo(() => {
+        const add = partsBuilder()
+        for (const x of [-14.4, -9.6]) {
+            add.add('concrete', roundedBox(0.5, 0.16, 0.5, 0.03), [x, 0.08, 0.6])
+            add.add('post', roundedBox(0.3, 4.66, 0.3, 0.025), [x, 0.16 + 2.33, 0.6])
+            add.add('steel', box(0.34, 0.12, 0.34), [x, 0.22, 0.6])
+            for (const side of [-1, 1]) add.add('steel', cylinder(0.02, 0.02, 0.02, 6), [x + side * 0.1, 0.22, 0.6 + 0.171], [Math.PI / 2, 0, 0])
+            const inward = x < -12 ? 1 : -1
+            add.add('beam', bar([x + inward * 0.14, 4.25, 0.6], [x + inward * 0.5, 4.74, 0.6], 0.12, 0.12), [0, 0, 0])
+        }
+        add.add('beam', roundedBox(5.4, 0.22, 0.3, 0.025), [-12, 4.85, 0.6])
+        for (const x of [-14.7, -9.3]) add.add('steel', box(0.04, 0.24, 0.32), [x, 4.85, 0.6])
+        for (const x of [-13.6, -10.4]) {
+            add.add('steel', cylinder(0.012, 0.012, 0.1, 6), [x, 4.69, 0.6])
+            add.add('steel', torus(0.03, 0.007, 4, 10), [x, 4.63, 0.6])
+        }
+        return add.build()
+    }, [])
+    return <Merged name="entrance-timbers" parts={parts} materials={materials} />
+}
+
+// The marquee's structure (in its own frame): round steel poles on footings
+// with base plates and bolts, a service ladder up one pole, a catwalk under
+// the name box.
+export function MarqueeFrame({ env }) {
+    const materials = useMemo(() => ({
+        steel: metal('#3d4247', 0.42, 0.7, env),
+        concrete: new THREE.MeshStandardMaterial({ color: '#76736c', roughness: 0.95, vertexColors: true }),
+    }), [env])
+    const parts = useMemo(() => {
+        const add = partsBuilder()
+        for (const x of [-1.7, 1.7]) {
+            add.add('concrete', roundedBox(0.7, 0.2, 0.7, 0.04), [x, 0.1, 0])
+            add.add('steel', box(0.46, 0.03, 0.46), [x, 0.215, 0])
+            for (const [bx, bz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add.add('steel', cylinder(0.018, 0.018, 0.05, 6), [x + bx * 0.17, 0.25, bz * 0.17])
+            add.add('steel', cylinder(0.12, 0.13, 5.85, 14), [x, 0.23 + 2.925, 0])
+        }
+        // Ladder up the right pole's back to the catwalk.
+        for (const side of [-0.2, 0.2]) add.add('steel', cylinder(0.018, 0.018, 5.3, 6), [1.7 + side, 0.25 + 2.65, -0.3])
+        for (let rung = 0; rung < 17; rung += 1) add.add('steel', cylinder(0.012, 0.012, 0.4, 5), [1.7, 0.55 + rung * 0.3, -0.3], [0, 0, Math.PI / 2])
+        for (const side of [-0.2, 0.2]) add.add('steel', box(0.04, 0.04, 0.18), [1.7 + side, 2.5, -0.2])
+        // Catwalk with a rail, under the name box's back.
+        add.add('steel', box(5.6, 0.05, 0.6), [0, 5.6, -0.55])
+        for (let x = -2.7; x <= 2.71; x += 0.9) {
+            add.add('steel', cylinder(0.015, 0.015, 0.9, 6), [x, 6.05, -0.83])
+            add.add('steel', bar([x, 5.58, -0.8], [x, 5.78, -0.25], 0.04), [0, 0, 0])
+        }
+        add.add('steel', cylinder(0.02, 0.02, 5.6, 6), [0, 6.5, -0.83], [0, 0, Math.PI / 2])
+        return add.build()
+    }, [])
+    return <Merged name="marquee-frame" parts={parts} materials={materials} />
 }
 
 // ----------------------------------------------------------- camp things
@@ -423,13 +586,19 @@ export function CampThings({ chairs, coolers, env }) {
 // ------------------------------------------------------------ snack bar kitchen
 
 export function StandInterior({ windows }) {
-    const lamps = useMemo(() => windows.map(x => [x, 2.5, 1.3, 0.75]), [windows])
-    const geometry = useMemo(() => bake(standKitchen(windows), lamps, { ambient: 0.3 }), [windows, lamps])
+    // Pendants over each counter, a lit warmer and cooler: pools of warm light, dim corners.
+    const lamps = useMemo(() => [...windows.map(x => [x, 2.5, 1.3, 1.05]), [windows[1] - 0.35, 1.6, 0.7, 0.25], [3.0, 1.4, 0.8, 0.2]], [windows])
+    const { geometry, glass } = useMemo(() => {
+        const built = standKitchen(windows)
+        return { geometry: bake(built.room, lamps, { ambient: 0.22 }), glass: built.glass }
+    }, [windows, lamps])
     const material = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), [])
+    const glassMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#dfeef4', transparent: true, opacity: 0.16, depthWrite: false }), [])
     const wall = useMemo(() => new THREE.MeshBasicMaterial({ map: menuBoards(), color: '#a48b6e' }), [])
-    useLayoutEffect(() => () => { geometry.dispose(); material.dispose(); wall.dispose() }, [geometry, material, wall])
+    useLayoutEffect(() => () => { geometry.dispose(); glass.dispose(); material.dispose(); glassMaterial.dispose(); wall.dispose() }, [geometry, glass, material, glassMaterial, wall])
     return <group name="stand-kitchen">
         <mesh geometry={geometry} material={material} />
+        <mesh geometry={glass} material={glassMaterial} renderOrder={2} />
         <mesh material={wall} position={[0, 1.65, 0.41]}><planeGeometry args={[6.7, 2.7]} /></mesh>
     </group>
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { seeded, signTexture } from '../kit'
-import { box, cylinder, partsBuilder, roundedBox, sphere, torus } from './DriveInRooftopParts'
+import { box, cylinder, partsBuilder, roundedBox, sphere, torus, transform } from './DriveInRooftopParts'
 
 // The rooms behind the Starlight's windows, seen from the lot: the snack
 // bar's kitchen (a back counter with the hot-dog roller, popcorn warmer and
@@ -34,6 +34,9 @@ export function bake(geometry, lamps, { ambient = 0.42, floor = 0.3, warm = [1, 
 }
 
 // ------------------------------------------------------------ snack bar
+
+// A box cut into ~20 cm cells, so the baked lamp light can fall off across it.
+const slab = (width, height, depth) => new THREE.BoxGeometry(width, height, depth, Math.ceil(width / 0.2), Math.ceil(height / 0.2), Math.ceil(depth / 0.2))
 
 // The stand's stucco shell, open at the serving windows: its box without the
 // front face, and a front wall with the three openings cut through it.
@@ -116,22 +119,29 @@ export const menuBoards = () => signTexture('drivein-kitchen-wall', 1024, 512, (
 
 export function standKitchen(windows) {
     const add = partsBuilder()
+    const glass = partsBuilder()
     const random = seeded(31)
     const [left, right, back, front, floor, ceiling] = [-3.35, 3.35, 0.4, 2.15, 0.3, 3.1]
     // The room's shell, facing in: floor in red and cream, walls, ceiling.
-    add.add('room', box(right - left, 0.02, front - back), [0, floor, (back + front) / 2], [0, 0, 0], 1, '#7a3a2c')
-    add.add('room', box(right - left, 0.02, front - back), [0, ceiling, (back + front) / 2], [0, 0, 0], 1, '#e8dcc2')
-    for (const x of [left, right]) add.add('room', box(0.02, ceiling - floor, front - back), [x, (floor + ceiling) / 2, (back + front) / 2], [0, 0, 0], 1, '#e6d6b4')
+    add.add('room', slab(right - left, 0.02, front - back), [0, floor, (back + front) / 2], [0, 0, 0], 1, '#7a3a2c')
+    add.add('room', slab(right - left, 0.02, front - back), [0, ceiling, (back + front) / 2], [0, 0, 0], 1, '#e8dcc2')
+    for (const x of [left, right]) add.add('room', slab(0.02, ceiling - floor, front - back), [x, (floor + ceiling) / 2, (back + front) / 2], [0, 0, 0], 1, '#e6d6b4')
     // Back counter with its cupboard doors and a steel top, up to the cooler.
     const end = right - 0.66
-    add.add('room', box(end - left, 0.92, 0.55), [(left + end) / 2, floor + 0.46, back + 0.275], [0, 0, 0], 1, '#2e6f73')
-    for (let x = left + 0.45; x < end; x += 0.9) add.add('room', box(0.8, 0.7, 0.02), [x, floor + 0.42, back + 0.56], [0, 0, 0], 1, '#3a8085')
-    add.add('room', box(end - left, 0.04, 0.6), [(left + end) / 2, floor + 0.94, back + 0.3], [0, 0, 0], 1, '#c9ccce')
+    add.add('room', slab(end - left, 0.92, 0.55), [(left + end) / 2, floor + 0.46, back + 0.275], [0, 0, 0], 1, '#2e6f73')
+    for (let x = left + 0.45; x < end; x += 0.9) {
+        add.add('room', roundedBox(0.8, 0.7, 0.025, 0.01), [x, floor + 0.42, back + 0.56], [0, 0, 0], 1, '#3a8085')
+        add.add('room', roundedBox(0.16, 0.02, 0.03, 0.008), [x, floor + 0.7, back + 0.585], [0, 0, 0], 1, '#c9ccce')
+    }
+    add.add('room', box(end - left, 0.08, 0.04), [(left + end) / 2, floor + 0.04, back + 0.53], [0, 0, 0], 1, '#1e3e40')
+    add.add('room', slab(end - left, 0.04, 0.6), [(left + end) / 2, floor + 0.94, back + 0.3], [0, 0, 0], 1, '#c9ccce')
+    // A steel backsplash and a shelf of sauce bottles and cups above the counter.
+    add.add('room', slab(end - left, 0.3, 0.01), [(left + end) / 2, floor + 1.11, back + 0.012], [0, 0, 0], 1, '#b4b8bc')
     const top = floor + 0.96
     // The front counter inside each window, at the sill.
     for (const x of windows) {
-        add.add('room', box(1.6, 0.68, 0.5), [x, floor + 0.34, front - 0.25], [0, 0, 0], 1, '#d9cfb8')
-        add.add('room', box(1.6, 0.04, 0.52), [x, floor + 0.7, front - 0.26], [0, 0, 0], 1, '#c9ccce')
+        add.add('room', slab(1.6, 0.68, 0.5), [x, floor + 0.34, front - 0.25], [0, 0, 0], 1, '#d9cfb8')
+        add.add('room', roundedBox(1.62, 0.04, 0.52, 0.012), [x, floor + 0.7, front - 0.26], [0, 0, 0], 1, '#c9ccce')
     }
     // A two-tier candy rack on the back counter, its boxes in every colour.
     const rack = windows[1] + 0.8
@@ -152,18 +162,34 @@ export function standKitchen(windows) {
         add.add('room', cylinder(0.018, 0.018, 0.62, 8), [hot - 0.2, top + 0.12, back + 0.14 + row * 0.052], [0, 0, Math.PI / 2], 1, '#9a9ea2')
         if (row % 2 === 0) add.add('room', cylinder(0.022, 0.022, 0.2, 8), [hot - 0.2 + (random() - 0.5) * 0.3, top + 0.15, back + 0.14 + row * 0.052], [0, 0, Math.PI / 2], 1, '#a8442e')
     }
+    for (const side of [-1, 1]) add.add('room', roundedBox(0.03, 0.12, 0.42, 0.01), [hot - 0.2 + side * 0.34, top + 0.11, back + 0.3], [0, 0, 0], 1, '#8a8e92')
+    glass.add('glass', box(0.72, 0.18, 0.006), [hot - 0.2, top + 0.27, back + 0.53], [-0.35, 0, 0])
+    for (const side of [-1, 1]) glass.add('glass', box(0.006, 0.2, 0.24), [hot - 0.2 + side * 0.36, top + 0.2, back + 0.41])
     add.add('room', roundedBox(0.5, 0.38, 0.4, 0.02), [hot + 0.45, top + 0.19, back + 0.28], [0, 0, 0], 1, '#c9ccce')
+    for (const y of [0.13, 0.27]) add.add('room', roundedBox(0.1, 0.02, 0.03, 0.008), [hot + 0.45, top + y, back + 0.5], [0, 0, 0], 1, '#3a3a3a')
     add.add('room', box(0.44, 0.26, 0.01), [hot + 0.45, top + 0.2, back + 0.485], [0, 0, 0], 1, '#f2d7a2')
     for (const [dx, tint] of [[-0.55, '#e3b81e'], [-0.47, '#c4261e'], [-0.39, '#e3b81e']]) {
         add.add('room', cylinder(0.03, 0.032, 0.18, 10), [hot + dx, floor + 0.81, front - 0.2], [0, 0, 0], 1, tint)
         add.add('room', cylinder(0.006, 0.02, 0.05, 6), [hot + dx, floor + 0.925, front - 0.2], [0, 0, 0], 1, tint)
     }
     // Popcorn: a lit warmer bin full of corn, striped boxes stacked by it.
-    add.add('room', box(0.6, 0.5, 0.42), [corn - 0.35, top + 0.25, back + 0.28], [0, 0, 0], 1, '#b8261f')
-    add.add('room', box(0.54, 0.28, 0.01), [corn - 0.35, top + 0.3, back + 0.495], [0, 0, 0], 1, '#ffe4a2')
-    for (let index = 0; index < 18; index += 1) {
-        add.add('room', sphere(0.035, 6, 5), [corn - 0.35 + (random() - 0.5) * 0.45, top + 0.18 + random() * 0.06, back + 0.42], [0, 0, 0], 1, '#fff1c4')
+    // Popcorn: a lit glass warmer cabinet on a red base, heaped with corn.
+    const [px, pz] = [corn - 0.35, back + 0.27]
+    add.add('room', roundedBox(0.64, 0.14, 0.44, 0.02), [px, top + 0.07, pz], [0, 0, 0], 1, '#b8261f')
+    add.add('room', roundedBox(0.64, 0.08, 0.44, 0.02), [px, top + 0.58, pz], [0, 0, 0], 1, '#b8261f')
+    add.add('room', box(0.5, 0.05, 0.012), [px, top + 0.58, pz + 0.222], [0, 0, 0], 1, '#ffd24a')
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) add.add('room', box(0.02, 0.4, 0.02), [px + sx * 0.3, top + 0.34, pz + sz * 0.2], [0, 0, 0], 1, '#d8dcdf')
+    glass.add('glass', box(0.58, 0.4, 0.006), [px, top + 0.34, pz + 0.205])
+    for (const sx of [-1, 1]) glass.add('glass', box(0.006, 0.4, 0.38), [px + sx * 0.305, top + 0.34, pz])
+    add.add('room', box(0.58, 0.01, 0.38), [px, top + 0.145, pz], [0, 0, 0], 1, '#fff6d8')
+    add.add('room', box(0.56, 0.01, 0.36), [px, top + 0.53, pz], [0, 0, 0], 1, '#fff2c0')
+    for (let index = 0; index < 46; index += 1) {
+        const u = (random() - 0.5) * 0.52
+        const w = (random() - 0.5) * 0.34
+        const heap = 0.03 + 0.1 * (1 - Math.abs(u) * 2.2) * (1 - Math.abs(w) * 2.4)
+        add.add('room', sphere(0.022 + random() * 0.01, 6, 5), [px + u, top + 0.155 + random() * Math.max(0.01, heap), pz + w], [random(), random(), 0], 1, random() < 0.2 ? '#f6dc8a' : '#fff4d0')
     }
+    add.add('room', box(0.1, 0.07, 0.04), [px + 0.15, top + 0.2, pz + 0.12], [0.4, 0.3, 0], 1, '#c9ccce')
     for (let stack = 0; stack < 3; stack += 1) for (let layer = 0; layer < 3 - (stack % 2); layer += 1) {
         add.add('room', box(0.14, 0.2, 0.1), [corn + 0.12 + stack * 0.17, top + 0.1 + layer * 0.2, back + 0.25], [0, (random() - 0.5) * 0.2, 0], 1, layer % 2 ? '#f4efe2' : '#d23a2f')
     }
@@ -173,9 +199,13 @@ export function standKitchen(windows) {
     for (let tap = 0; tap < 4; tap += 1) {
         const x = drink - 0.5 + tap * 0.165
         add.add('room', box(0.12, 0.09, 0.01), [x, top + 0.45, back + 0.405], [0, 0, 0], 1, ['#d23a2f', '#4a2a1a', '#f2c94c', '#3aa05a'][tap])
-        add.add('room', cylinder(0.012, 0.016, 0.08, 6), [x, top + 0.28, back + 0.43], [0, 0, 0], 1, '#6a6e72')
+        add.add('room', roundedBox(0.05, 0.05, 0.06, 0.012), [x, top + 0.34, back + 0.42], [0, 0, 0], 1, '#d8dcdf')
+        add.add('room', cylinder(0.012, 0.016, 0.07, 8), [x, top + 0.29, back + 0.43], [0, 0, 0], 1, '#8a8e92')
+        add.add('room', box(0.012, 0.06, 0.012), [x, top + 0.39, back + 0.455], [0.4, 0, 0], 1, '#2a2a2a')
     }
-    add.add('room', box(0.7, 0.03, 0.18), [drink - 0.25, top + 0.04, back + 0.45], [0, 0, 0], 1, '#8a8e92')
+    add.add('room', box(0.7, 0.03, 0.18), [drink - 0.25, top + 0.04, back + 0.45], [0, 0, 0], 1, '#5a5e62')
+    for (let bar = 0; bar < 9; bar += 1) add.add('room', box(0.006, 0.006, 0.17), [drink - 0.57 + bar * 0.08, top + 0.058, back + 0.45], [0, 0, 0], 1, '#c9ccce')
+    add.add('room', box(0.6, 0.12, 0.01), [drink - 0.25, top + 0.48, back + 0.405], [0, 0, 0], 1, '#fff0d8')
     for (let stack = 0; stack < 3; stack += 1) add.add('room', cylinder(0.045, 0.034, 0.3 + stack * 0.05, 10), [drink + 0.28 + stack * 0.11, top + 0.15 + stack * 0.025, back + 0.3], [0, 0, 0], 1, '#f6f1e6')
     // The bottle cooler in the corner, its glass door lit, bottles on its shelves.
     const cooler = right - 0.33
@@ -188,12 +218,25 @@ export function standKitchen(windows) {
             add.add('room', cylinder(0.022, 0.026, 0.2, 6), [cooler - 0.18 + bottle * 0.09, floor + 0.44 + shelf * 0.3, back + 0.42], [0, 0, 0], 1, ['#3a1a10', '#2f7f3a', '#c4261e', '#e8a020'][(shelf + bottle) % 4])
         }
     }
-    add.add('room', box(0.04, 1.3, 0.03), [cooler + 0.22, floor + 0.95, back + 0.53], [0, 0, 0], 1, '#c9ccce')
+    add.add('room', roundedBox(0.03, 0.5, 0.04, 0.01), [cooler + 0.22, floor + 0.95, back + 0.56], [0, 0, 0], 1, '#c9ccce')
+    glass.add('glass', box(0.5, 1.3, 0.006), [cooler, floor + 0.92, back + 0.52])
+    for (const y of [floor + 0.27, floor + 1.57]) add.add('room', box(0.52, 0.03, 0.03), [cooler, y, back + 0.52], [0, 0, 0], 1, '#d8dcdf')
+    add.add('room', box(0.44, 0.08, 0.005), [cooler, floor + 1.62, back + 0.513], [0, 0, 0], 1, '#fbf3e0')
     // The register on the drinks counter, a napkin box and a straw jar on each sill.
-    add.add('room', roundedBox(0.34, 0.2, 0.3, 0.03), [drink + 0.35, floor + 0.82, front - 0.3], [0, -0.2, 0], 1, '#3a3d40')
-    add.add('room', roundedBox(0.3, 0.12, 0.12, 0.02), [drink + 0.35, floor + 0.96, front - 0.38], [0.5, -0.2, 0], 1, '#c9ccce')
+    // The register: a chrome-trimmed body, a drawer, rows of keys on its slope and the sale flags up top.
+    const till = transform([drink + 0.35, floor + 0.72, front - 0.3], [0, -0.2, 0])
+    const at = add.within(till)
+    at.add('room', roundedBox(0.34, 0.12, 0.3, 0.02), [0, 0.06, 0], [0, 0, 0], 1, '#3a3d40')
+    at.add('room', roundedBox(0.3, 0.05, 0.01, 0.005), [0, 0.04, 0.152], [0, 0, 0], 1, '#2a2c2e')
+    at.add('room', roundedBox(0.32, 0.1, 0.16, 0.02), [0, 0.15, -0.04], [0.45, 0, 0], 1, '#c9ccce')
+    for (let row = 0; row < 3; row += 1) for (let key = 0; key < 5; key += 1) {
+        at.add('room', cylinder(0.012, 0.012, 0.012, 8), [-0.1 + key * 0.05, 0.18 + row * 0.022, 0.01 - row * 0.045], [0.45, 0, 0], 1, row === 0 && key > 2 ? '#c4252e' : '#efe8d8')
+    }
+    at.add('room', roundedBox(0.18, 0.08, 0.06, 0.01), [0, 0.25, -0.1], [0, 0, 0], 1, '#3a3d40')
+    at.add('room', box(0.14, 0.04, 0.005), [0, 0.255, -0.068], [0, 0, 0], 1, '#f4e6b0')
     for (const x of windows) {
-        add.add('room', box(0.12, 0.12, 0.08), [x - 0.55, floor + 0.78, front - 0.12], [0, 0.2, 0], 1, '#c9ccce')
+        add.add('room', roundedBox(0.13, 0.12, 0.08, 0.015), [x - 0.55, floor + 0.78, front - 0.12], [0, 0.2, 0], 1, '#c9ccce')
+        add.add('room', box(0.09, 0.035, 0.012), [x - 0.542, floor + 0.8, front - 0.08], [0, 0.2, 0], 1, '#fbf8f0')
         add.add('room', cylinder(0.04, 0.035, 0.14, 10), [x + 0.62, floor + 0.79, front - 0.12], [0, 0, 0], 1, '#dfe8ec')
         for (let straw = 0; straw < 5; straw += 1) add.add('room', cylinder(0.004, 0.004, 0.22, 4), [x + 0.62 + (random() - 0.5) * 0.04, floor + 0.88, front - 0.12 + (random() - 0.5) * 0.04], [(random() - 0.5) * 0.3, 0, (random() - 0.5) * 0.3], 1, random() < 0.5 ? '#d23a2f' : '#f4efe2')
     }
@@ -203,7 +246,7 @@ export function standKitchen(windows) {
         add.add('room', cylinder(0.05, 0.2, 0.16, 16, true), [x, ceiling - 0.52, 1.3], [0, 0, 0], 1, '#2e6f73')
         add.add('room', sphere(0.06, 10, 8), [x, ceiling - 0.6, 1.3], [0, 0, 0], 1, '#ffffff')
     }
-    return add.build().room
+    return { room: add.build().room, glass: glass.build().glass }
 }
 
 // ---------------------------------------------------------- ticket booth

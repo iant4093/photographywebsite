@@ -579,6 +579,66 @@ export function LoungePoles({ poles, env }) {
     return <MergedInstances name="lounge-poles" parts={parts} materials={materials} items={items} />
 }
 
+
+// ---------------------------------------------------- skylight curb, vents
+
+const membraneTexture = () => paintedTexture('roof-membrane', 256, (context, size, random) => speckle(context, size, random, {
+    base: '#7a7c80', flecks: ['#6c6e72', '#86888c', '#5e6064', '#909296'], blotches: [['rgba(30,30,36,0.3)', 16, 50], ['rgba(140,140,150,0.12)', 10, 30]], count: 7000,
+}), { repeat: [2, 1] })
+
+// The skylight's curb, as built: an upstand wrapped in roofing membrane with
+// a cant at its foot, a galvanised cap flashing with a drip edge, and a
+// screwed counter-flashing band. `w` and `d` are its half sizes, `h` its height.
+export function SkylightCurb({ w, d, h, env }) {
+    const materials = useMemo(() => {
+        const map = membraneTexture()
+        return {
+            membrane: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.2, roughness: [0.96, 0.85] }), vertexColors: true }),
+            flashing: metal('#a4a9ae', 0.48, 0.75, env, { envMapIntensity: 0.7 }),
+        }
+    }, [env])
+    const parts = useMemo(() => {
+        const add = partsBuilder()
+        add.add('membrane', roundedBox(w * 2, h - 0.02, d * 2, 0.02, 2), [0, (h - 0.02) / 2, 0])
+        for (const [length, x, z, turn] of [[w * 2, 0, d, 0], [w * 2, 0, -d, 0], [d * 2, w, 0, Math.PI / 2], [d * 2, -w, 0, Math.PI / 2]]) {
+            const out = [Math.sign(x) || 0, Math.sign(z) || 0]
+            add.add('membrane', box(length + 0.1, 0.07, 0.07), [x + out[0] * 0.005, 0.0, z + out[1] * 0.005], [Math.PI / 4, turn, 0, 'YXZ'])
+            add.add('flashing', box(length + 0.08, 0.025, 0.1), [x - out[0] * 0.02, h - 0.008, z - out[1] * 0.02], [0, turn, 0])
+            add.add('flashing', box(length + 0.08, 0.07, 0.012), [x + out[0] * 0.026, h - 0.045, z + out[1] * 0.026], [0, turn, 0])
+            add.add('flashing', box(length + 0.02, 0.06, 0.008), [x + out[0] * 0.012, h * 0.55, z + out[1] * 0.012], [0, turn, 0])
+            for (let step = -2; step <= 2; step += 1) {
+                const along = step / 2.4 * length / 2
+                add.add('flashing', cylinder(0.008, 0.008, 0.01, 6), [x + out[0] * 0.018 + (turn ? 0 : along), h * 0.55, z + out[1] * 0.018 + (turn ? along : 0)], [Math.PI / 2, turn, 0, 'YXZ'])
+            }
+        }
+        return add.build()
+    }, [w, d, h])
+    return <Merged name="skylight-curb" parts={parts} materials={materials} />
+}
+
+// A mushroom roof vent: a bolted base flange, a stem with a weld bead, the
+// insect screen under a domed, rim-rolled cap. Grimy toward the base.
+function ventParts() {
+    const add = partsBuilder()
+    add.add('steel', roundedBox(0.56, 0.025, 0.56, 0.008), [0, 0.0125, 0], [0, 0, 0], 1, '#6a6c70')
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add.add('steel', cylinder(0.014, 0.014, 0.018, 6), [x * 0.23, 0.033, z * 0.23], [0, 0, 0], 1, '#4a4c50')
+    add.add('steel', lathe('vent-stem', [[0.24, 0], [0.24, 0.02], [0.19, 0.05], [0.165, 0.09], [0.16, 0.6], [0.165, 0.68], [0.17, 0.7]], 20), [0, 0.025, 0], [0, 0, 0], 1, '#9a9ea2')
+    add.add('steel', torus(0.163, 0.008, 5, 24), [0, 0.38, 0], [Math.PI / 2, 0, 0], 1, '#8a8e92')
+    add.add('screen', cylinder(0.2, 0.2, 0.11, 20, true), [0, 0.775, 0])
+    add.add('steel', lathe('vent-mushroom', [[0.15, 0], [0.44, 0.02], [0.45, 0.045], [0.43, 0.065], [0.36, 0.13], [0.22, 0.2], [0.08, 0.23], [0, 0.235]], 28), [0, 0.8, 0], [0, 0, 0], 1, '#b4b8bc')
+    return add.build()
+}
+
+export function RoofVents({ positions, env }) {
+    const materials = useMemo(() => ({
+        steel: metal('#ffffff', 0.5, 0.7, env, { envMapIntensity: 0.7 }),
+        screen: new THREE.MeshStandardMaterial({ color: '#1a1b1e', roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }),
+    }), [env])
+    const parts = useMemo(() => ventParts(), [])
+    const items = useMemo(() => positions.map(([x, z], index) => ({ position: [x, 0, z], rotation: [0, index * 1.3, 0] })), [positions])
+    return <MergedInstances name="roof-vents" parts={parts} materials={materials} items={items} />
+}
+
 // ------------------------------------------------------------------ crates
 
 // A shipping crate: boarded sides inside a frame of battens, a stencil on
@@ -588,14 +648,68 @@ function crateParts() {
     add.add('boards', metricBox(0.96, 0.96, 0.96), [0, 0, 0])
     const e = 0.5 - 0.04
     for (const a of [-1, 1]) for (const b of [-1, 1]) {
-        add.add('battens', box(1.0, 0.08, 0.08), [0, a * e, b * e])
-        add.add('battens', box(0.08, 1.0, 0.08), [a * e, 0, b * e])
-        add.add('battens', box(0.08, 0.08, 1.0), [a * e, b * e, 0])
+        add.add('battens', roundedBox(1.0, 0.08, 0.08, 0.012), [0, a * e, b * e])
+        add.add('battens', roundedBox(0.08, 1.0, 0.08, 0.012), [a * e, 0, b * e])
+        add.add('battens', roundedBox(0.08, 0.08, 1.0, 0.012), [a * e, b * e, 0])
     }
     // A diagonal brace across the front and back.
     for (const side of [-1, 1]) add.add('battens', bar([-0.42, -0.42, side * 0.5], [0.42, 0.42, side * 0.5], 0.08, 0.04), [0, 0, 0])
+    // Two steel straps round the middle, crimped at the top, and nail heads
+    // where battens cross.
+    for (const x of [-0.24, 0.24]) {
+        for (const y of [-0.506, 0.506]) add.add('strap', box(0.035, 0.012, 1.064), [x, y, 0])
+        for (const z of [-0.526, 0.526]) add.add('strap', box(0.035, 1.024, 0.012), [x, 0, z])
+        add.add('strap', box(0.05, 0.02, 0.06), [x, 0.512, 0.15])
+    }
+    for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
+        add.add('strap', cylinder(0.009, 0.009, 0.006, 6), [a * 0.46, b * 0.46, c * 0.503], [Math.PI / 2, 0, 0])
+        add.add('strap', cylinder(0.009, 0.009, 0.006, 6), [c * 0.503, a * 0.46, b * 0.36], [0, 0, Math.PI / 2])
+    }
+    // A shipping label on the -x face, clear of the battens.
+    add.add('paper', box(0.004, 0.17, 0.24), [-0.483, 0.12, 0.05])
     return add.build()
 }
+
+const shippingLabel = () => signTexture('roof-crate-label', 128, 96, (context, width, height) => {
+    context.fillStyle = '#e8e0cc'
+    context.fillRect(0, 0, width, height)
+    context.fillStyle = '#2a2622'
+    context.font = 'bold 14px "Courier New", monospace'
+    context.fillText('PIER 9 FREIGHT', 8, 18)
+    context.fillRect(8, 24, width - 16, 2)
+    context.font = '11px "Courier New", monospace'
+    context.fillText('TO: ROOF / BLDG 4', 8, 40)
+    context.fillText('LOT 2217-B  32 KG', 8, 54)
+    for (let x = 10; x < width - 10; x += 3) context.fillRect(x, 64, (x * 7) % 3 === 0 ? 2 : 1, 22)
+    context.fillStyle = 'rgba(120,90,50,0.25)'
+    context.beginPath(); context.arc(width * 0.8, height * 0.7, 18, 0, Math.PI * 2); context.fill()
+})
+
+// The crates' boards, sun-greyed and stained: the timber boards with a
+// silver weathering wash, water marks and darker end grain at the edges.
+const crateBoards = () => paintedTexture('roof-crate-boards', 512, (context, size, random) => {
+    context.drawImage(boardsTexture().userData.canvas, 0, 0)
+    context.fillStyle = 'rgba(150,150,145,0.28)'
+    context.fillRect(0, 0, size, size)
+    for (let index = 0; index < 26; index += 1) {
+        const gradient = context.createRadialGradient(0, 0, 0, 0, 0, 1)
+        gradient.addColorStop(0, `rgba(40,30,20,${0.12 + random() * 0.15})`)
+        gradient.addColorStop(1, 'rgba(40,30,20,0)')
+        context.save()
+        context.translate(random() * size, random() * size)
+        context.scale(20 + random() * 50, 30 + random() * 90)
+        context.fillStyle = gradient
+        context.fillRect(-1, -1, 2, 2)
+        context.restore()
+    }
+    const edge = context.createLinearGradient(0, 0, size, 0)
+    edge.addColorStop(0, 'rgba(30,20,12,0.35)')
+    edge.addColorStop(0.08, 'rgba(30,20,12,0)')
+    edge.addColorStop(0.92, 'rgba(30,20,12,0)')
+    edge.addColorStop(1, 'rgba(30,20,12,0.35)')
+    context.fillStyle = edge
+    context.fillRect(0, 0, size, size)
+})
 
 const crateStencil = () => signTexture('roof-crate-stencil', 256, 128, (context, width, height) => {
     context.clearRect(0, 0, width, height)
@@ -633,10 +747,12 @@ const PALLET = { position: [10.2, 0, -2.7], rotation: [0, -0.2, 0] }
 
 export function Crates({ env }) {
     const materials = useMemo(() => {
-        const map = boardsTexture()
+        const map = crateBoards()
         return {
-            boards: new THREE.MeshStandardMaterial({ map, color: '#cdb090', ...reliefMaps(map, { strength: 1.6, roughness: [0.9, 0.7] }), vertexColors: true }),
-            battens: new THREE.MeshStandardMaterial({ map, color: '#a8865e', roughness: 0.85, envMap: env, envMapIntensity: 0.3, vertexColors: true }),
+            boards: new THREE.MeshStandardMaterial({ map, color: '#c8b498', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), vertexColors: true }),
+            battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 1.4, roughness: [0.97, 0.88] }), vertexColors: true }),
+            strap: new THREE.MeshStandardMaterial({ color: '#4a4c50', roughness: 0.55, metalness: 0.7, envMap: env, envMapIntensity: 0.5, vertexColors: true }),
+            paper: new THREE.MeshStandardMaterial({ map: shippingLabel(), roughness: 0.95 }),
             label: new THREE.MeshStandardMaterial({ map: crateStencil(), transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
         }
     }, [env])

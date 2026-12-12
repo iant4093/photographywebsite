@@ -4,7 +4,9 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { shrubGeometry } from './DriveInRooftopParts'
+import { spruceGeometry, broadleafGeometry } from './DriveInTrees'
+import { bar } from './DriveInRooftopParts'
+import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
@@ -12,7 +14,7 @@ import { playMuseumSound } from '../../museumSound'
 import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInProps'
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 import DriveInLife from './DriveInLife'
-import { BoothFittings, CampThings, SignFrame, SpeakerPosts, StandFittings, StandInterior, TicketBooth } from './DriveInSet'
+import { BoothFittings, CampThings, SignFrame, SpeakerPosts, StandFittings, StandInterior, GateTimbers, MarqueeFrame, RoofGravel, StandRoof, TicketBooth } from './DriveInSet'
 import { standShell } from './DriveInInteriors'
 import { happeningCue, happeningStarted, useHappenings, useSeason } from './roomLife'
 import './roomSounds'
@@ -194,7 +196,7 @@ const lotTexture = () => paintedTexture('drivein-tarmac4', 1024, (context, size,
 
 // One unrepeated layer over the whole lot: tyre tracks, oil, parking lines,
 // arrows and the wet ground round the puddles.
-const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail2', 1024, (context, size, random) => {
+const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail3', 1024, (context, size, random) => {
     context.clearRect(0, 0, size, size)
     const kx = size / LOT.width
     const kz = size / LOT.depth
@@ -292,6 +294,73 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail2'
         context.fillRect(random() * size, random() * size, s, s)
     }
     context.globalCompositeOperation = 'source-over'
+    // Years of weather: patched squares of newer asphalt, branching cracks
+    // (some sealed with glossy black tar), oil drips down the aisles, and
+    // ghosts of the lines painted before the last re-striping.
+    for (const [x, z, w, d] of [[-9.5, -20.5, 3.2, 1.8], [5.5, -27.2, 2.2, 2.6], [12.5, -19, 2.6, 1.6], [-3.5, -8.4, 1.8, 1.3], [-16.5, -31, 2.4, 3.4]]) {
+        const [px, py] = at(x - w / 2, z - d / 2)
+        context.fillStyle = 'rgba(16,16,18,0.2)'
+        context.fillRect(px, py, w * kx, d * kz)
+        context.strokeStyle = 'rgba(8,8,8,0.35)'
+        context.lineWidth = 1.2
+        context.strokeRect(px, py, w * kx, d * kz)
+    }
+    const crack = (x, y, angle, length, width, depth) => {
+        context.lineWidth = width
+        context.beginPath(); context.moveTo(x, y)
+        for (let step = 0; step < length; step += 1) {
+            angle += (random() - 0.5) * 0.9
+            x += Math.cos(angle) * 5
+            y += Math.sin(angle) * 5
+            context.lineTo(x, y)
+            if (depth < 2 && random() < 0.06) {
+                context.stroke()
+                crack(x, y, angle + (random() < 0.5 ? 1 : -1) * (0.6 + random() * 0.6), length * 0.4, width * 0.7, depth + 1)
+                context.lineWidth = width
+                context.beginPath(); context.moveTo(x, y)
+            }
+        }
+        context.stroke()
+    }
+    context.lineCap = 'round'
+    context.lineJoin = 'round'
+    for (let index = 0; index < 26; index += 1) {
+        const sealed = index % 3 === 0
+        context.strokeStyle = sealed ? 'rgba(6,6,8,0.55)' : 'rgba(10,10,10,0.42)'
+        crack(random() * size, random() * size, random() * Math.PI * 2, 18 + random() * 40, sealed ? 3.2 + random() * 1.5 : 0.9 + random() * 0.7, sealed ? 2 : 0)
+    }
+    // Alligator cracking where the lane turns in from the gate.
+    context.strokeStyle = 'rgba(10,10,10,0.35)'
+    context.lineWidth = 0.8
+    for (let index = 0; index < 40; index += 1) {
+        const [px, py] = at(-12.5 + (random() - 0.5) * 3, -5 + (random() - 0.5) * 4)
+        context.beginPath(); context.moveTo(px, py)
+        for (let step = 0; step < 4; step += 1) context.lineTo(px + (random() - 0.5) * 18, py + (random() - 0.5) * 18)
+        context.stroke()
+    }
+    for (let index = 0; index < 70; index += 1) {
+        const x = (random() - 0.5) * LOT.width * 0.8
+        const z = LOT.z + (random() - 0.5) * LOT.depth * 0.8
+        soft(x, z, 0.12 + random() * 0.4, 0.1 + random() * 0.35, `rgba(8,8,10,${0.12 + random() * 0.2})`)
+    }
+    context.strokeStyle = 'rgba(232,224,196,0.12)'
+    context.lineWidth = 0.1 * kx
+    for (const z of [-24, -16, -10.8]) {
+        for (let x = -16; x <= 16; x += 4.6) {
+            const [px, top] = at(x + 1.3, z - 2.2)
+            const [, bottom] = at(x + 1.3, z + 2.2)
+            context.beginPath(); context.moveTo(px, top); context.lineTo(px, bottom); context.stroke()
+        }
+    }
+    // A dirt and gravel fringe where the lot's edge crumbles into the grass.
+    for (let index = 0; index < 900; index += 1) {
+        const edge = Math.floor(random() * 4)
+        const t = random()
+        const inset = Math.pow(random(), 2.5) * 0.9
+        const x = edge < 2 ? -LOT.width / 2 + t * LOT.width : edge === 2 ? -LOT.width / 2 + inset : LOT.width / 2 - inset
+        const z = edge === 0 ? LOT.z - LOT.depth / 2 + inset : edge === 1 ? LOT.z + LOT.depth / 2 - inset : LOT.z - LOT.depth / 2 + t * LOT.depth
+        soft(x, z, 0.15 + random() * 0.25, 0.15 + random() * 0.25, `rgba(${70 + random() * 30},${58 + random() * 20},${40},${0.25 + random() * 0.3})`)
+    }
     // Wet ground darkening round the puddles.
     for (const puddle of puddles) soft(puddle.x, puddle.z, puddle.rx * 1.5, puddle.rz * 1.5, 'rgba(12,13,16,0.16)')
 }, { repeat: [1, 1] })
@@ -446,6 +515,85 @@ const HOUSES = {
     wagon: { rearBase: 0.12, rearRoof: 0.22, frontRoof: 3.0, frontBase: 3.55, rearRake: 0.02 },
 }
 
+// The body's top edge at a point along its length (the outline's highest crossing).
+function profileTop(points, sx) {
+    let top = 0
+    for (let index = 1; index < points.length; index += 1) {
+        const a = points[index - 1]
+        const b = points[index]
+        if ((a.x - sx) * (b.x - sx) > 0 || a.x === b.x) continue
+        top = Math.max(top, a.y + (b.y - a.y) * (sx - a.x) / (b.x - a.x))
+    }
+    return top
+}
+
+// Shut lines pressed into the paint (door gaps down each flank, the trunk
+// lid and the hood), and the chrome trim (rocker strips, roof drip rails), in
+// the car's frame (z toward the tail, z = 2.31 - x along the profile).
+const DOORS = { sedan: [1.38, 2.05, 3.25], wagon: [1.38, 2.05, 3.25], convertible: [1.55, 3.25] }
+function carSeams(type, fin, roofLength) {
+    const points = bodyProfile(fin).getPoints(48)
+    const z = sx => 2.31 - sx
+    const parts = []
+    const line = (from, to, width = 0.009) => parts.push(bar(from, to, width, width).toNonIndexed())
+    for (const side of [-1, 1]) {
+        for (const sx of DOORS[type]) line([side * 0.922, 0.4, z(sx)], [side * 0.922, Math.min(0.92, profileTop(points, sx) - 0.03), z(sx)], 0.007)
+    }
+    // A lid outline on the deck (sedans and convertibles) and on the hood, along the curved top.
+    const lid = (from, to, half) => {
+        const top = sx => profileTop(points, sx) + 0.088
+        for (const x of [-half, half]) {
+            for (let step = 0; step < 6; step += 1) {
+                const a = from + (to - from) * step / 6
+                const b = from + (to - from) * (step + 1) / 6
+                line([x, top(a), z(a)], [x, top(b), z(b)])
+            }
+        }
+        for (const sx of [from, to]) line([-half, top(sx), z(sx)], [half, top(sx), z(sx)])
+    }
+    if (type !== 'wagon') lid(0.3, type === 'convertible' ? 0.86 : 1.06, 0.66)
+    lid(3.62, 4.28, 0.64)
+    const trim = []
+    for (const side of [-1, 1]) trim.push(new THREE.BoxGeometry(0.02, 0.035, z(DOORS[type][0]) - z(3.25)).translate(side * 0.926, 0.45, (z(DOORS[type][0]) + z(3.25)) / 2).toNonIndexed())
+    if (roofLength) for (const side of [-1, 1]) trim.push(new THREE.CylinderGeometry(0.014, 0.014, roofLength.length, 6).rotateX(Math.PI / 2).translate(side * 0.8, 1.405, roofLength.z).toNonIndexed())
+    return { seams: mergeGeometries(parts), trim: mergeGeometries(trim) }
+}
+
+// A roof skin crowned across and rolled down at both ends.
+function roofGeometry(house) {
+    const length = house.frontRoof - house.rearRoof + 0.18
+    const geometry = new RoundedBoxGeometry(1.58, 0.07, length, 3, 0.03)
+    const position = geometry.getAttribute('position')
+    for (let index = 0; index < position.count; index += 1) {
+        const x = position.getX(index) / 0.79
+        const z = position.getZ(index) / (length / 2)
+        position.setY(index, position.getY(index) + 0.035 * (1 - x * x) - 0.03 * z ** 4)
+    }
+    geometry.computeVertexNormals()
+    return geometry.translate(0, 1.44, -((house.rearRoof + house.frontRoof) / 2 - 2.31))
+}
+
+// The screen's light caught in the glass: soft diagonal bands, as emission.
+const glassSheen = () => paintedTexture('drivein-glass-sheen', 128, (context, size) => {
+    context.fillStyle = '#000000'
+    context.fillRect(0, 0, size, size)
+    context.filter = 'blur(6px)'
+    context.fillStyle = 'rgba(255,255,255,0.55)'
+    context.beginPath(); context.moveTo(size * 0.1, size); context.lineTo(size * 0.35, size); context.lineTo(size * 0.75, 0); context.lineTo(size * 0.5, 0); context.fill()
+    context.fillStyle = 'rgba(255,255,255,0.3)'
+    context.beginPath(); context.moveTo(size * 0.45, size); context.lineTo(size * 0.52, size); context.lineTo(size * 0.92, 0); context.lineTo(size * 0.85, 0); context.fill()
+    context.filter = 'none'
+})
+
+// A hubcap's pressed rings, bright and dark, along the lathe's profile, so it reads as chrome even at night.
+const hubcapRings = () => paintedTexture('drivein-hubcap-rings', 64, (context, size) => {
+    const bands = [[0, 0.18, 0.95], [0.18, 0.26, 0.25], [0.26, 0.48, 0.7], [0.48, 0.54, 0.2], [0.54, 0.78, 0.55], [0.78, 0.86, 0.15], [0.86, 1, 0.8]]
+    for (const [from, to, level] of bands) {
+        context.fillStyle = `rgb(${level * 255},${level * 255},${level * 250})`
+        context.fillRect(0, from * size, size, (to - from) * size)
+    }
+}, { color: false })
+
 let carKit = null
 function getCarKit() {
     if (carKit) return carKit
@@ -483,10 +631,14 @@ function getCarKit() {
     carKit = {
         bodies, glass,
         pillars: { sedan: pillarSet(HOUSES.sedan), wagon: pillarSet(HOUSES.wagon) },
-        roofs: {
-            sedan: new THREE.BoxGeometry(1.56, 0.06, roofLength(HOUSES.sedan)).translate(0, 1.45, -((HOUSES.sedan.rearRoof + HOUSES.sedan.frontRoof) / 2 - 2.31)),
-            wagon: new THREE.BoxGeometry(1.56, 0.06, roofLength(HOUSES.wagon)).translate(0, 1.45, -((HOUSES.wagon.rearRoof + HOUSES.wagon.frontRoof) / 2 - 2.31)),
-        },
+        roofs: { sedan: roofGeometry(HOUSES.sedan), wagon: roofGeometry(HOUSES.wagon) },
+        detail: Object.fromEntries(Object.entries({ sedan: 1.0, wagon: 0.94, convertible: 1.04 }).map(([type, fin]) => [type,
+            carSeams(type, fin, HOUSES[type] && { length: roofLength(HOUSES[type]) - 0.06, z: -((HOUSES[type].rearRoof + HOUSES[type].frontRoof) / 2 - 2.31) })])),
+        // Grille: horizontal chrome bars and short teeth over a dark recess.
+        grilleBars: mergeGeometries([
+            ...[0.57, 0.63, 0.69, 0.745].map(y => new THREE.CylinderGeometry(0.013, 0.013, 1.36, 8).rotateZ(Math.PI / 2).translate(0, y, -2.468).toNonIndexed()),
+            ...[-0.5, -0.3, -0.1, 0.1, 0.3, 0.5].map(x => new THREE.CylinderGeometry(0.009, 0.009, 0.2, 6).translate(x, 0.655, -2.466).toNonIndexed()),
+        ]),
         windscreen: new THREE.BoxGeometry(1.5, 0.42, 0.03),
         cockpit: new THREE.BoxGeometry(1.5, 0.05, 2.5),
         tonneau: new THREE.CylinderGeometry(0.11, 0.11, 1.5, 12).rotateZ(Math.PI / 2),
@@ -506,7 +658,8 @@ function getCarKit() {
         tire: new THREE.LatheGeometry([[0.2, -0.13], [0.33, -0.13], [0.365, -0.118], [0.382, -0.08], [0.385, 0], [0.382, 0.08], [0.365, 0.118], [0.33, 0.13], [0.2, 0.13]]
             .map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateZ(Math.PI / 2),
         hub: new THREE.CylinderGeometry(0.21, 0.21, 0.255, 20).rotateZ(Math.PI / 2),
-        hubcap: new THREE.LatheGeometry([[0.001, 0.062], [0.05, 0.059], [0.09, 0.049], [0.13, 0.034], [0.17, 0.02], [0.2, 0.012], [0.212, 0.0], [0.2, -0.012]]
+        // (Profile from the rim up to the dome's crown, so its faces point outward.)
+        hubcap: new THREE.LatheGeometry([[0.2, -0.012], [0.212, 0.0], [0.2, 0.012], [0.17, 0.02], [0.13, 0.034], [0.09, 0.049], [0.05, 0.059], [0.001, 0.062]]
             .map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateZ(-Math.PI / 2),
         capRing: new THREE.TorusGeometry(0.096, 0.007, 5, 28).rotateY(Math.PI / 2),
         whitewall: new THREE.TorusGeometry(0.29, 0.055, 8, 28).rotateY(Math.PI / 2),
@@ -523,9 +676,12 @@ function getCarKit() {
         mirror: new THREE.BoxGeometry(0.06, 0.08, 0.12),
         paint: new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05,
             envMap: env, envMapIntensity: 1.25 }),
-        glassMaterial: new THREE.MeshStandardMaterial({ color: '#7d8ea3', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.5,
-            envMap: env, envMapIntensity: 2.4, depthWrite: false }),
+        glassMaterial: new THREE.MeshStandardMaterial({ color: '#7d8ea3', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.55,
+            envMap: env, envMapIntensity: 2.4, depthWrite: false, emissive: '#7d90aa', emissiveMap: glassSheen(), emissiveIntensity: 0.32 }),
         chrome: new THREE.MeshStandardMaterial({ color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }),
+        capChrome: new THREE.MeshStandardMaterial({ color: '#e4e9ee', metalness: 1, roughness: 0.16, envMap: env, envMapIntensity: 1.6,
+            emissive: '#9aa4b0', emissiveMap: hubcapRings(), emissiveIntensity: 0.45 }),
+        seam: new THREE.MeshStandardMaterial({ color: '#060606', roughness: 0.7 }),
         rubber: new THREE.MeshStandardMaterial({ color: '#121315', roughness: 0.85 }),
         rim: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35, metalness: 0.3, envMap: env, envMapIntensity: 0.8 }),
         whitewallMaterial: new THREE.MeshStandardMaterial({ color: '#ece8df', roughness: 0.55 }),
@@ -556,6 +712,8 @@ function addCarParts(kit, add, car, index, random, { type = CAR_TYPES[index % CA
         add('cockpit', kit.cockpit, kit.shadow, car, matrix([0, 1.02, 0.1]))
         add('tonneau', kit.tonneau, kit.paint, car, matrix([0, 1.04, 1.28]), accent)
     }
+    add(`seams-${type}`, kit.detail[type].seams, kit.seam, car, id)
+    add(`trim-${type}`, kit.detail[type].trim, kit.chrome, car, id)
     // Cabin: benches, dash, steering wheel, and whoever came to the show.
     const interior = INTERIORS[index % INTERIORS.length]
     for (const z of [0.55, -0.32]) {
@@ -577,7 +735,7 @@ function addCarParts(kit, add, car, index, random, { type = CAR_TYPES[index % CA
         const side = Math.sign(x)
         add('hub', kit.hub, kit.rim, car, matrix([x, 0.38, z]), PAINTS[index % PAINTS.length][0])
         add('whitewall', kit.whitewall, kit.whitewallMaterial, car, matrix([x + side * 0.135, 0.38, z]))
-        add('hubcap', kit.hubcap, kit.chrome, car, matrix([x + side * 0.128, 0.38, z], [0, side < 0 ? Math.PI : 0, 0], [1, 0.84, 0.84]))
+        add('hubcap', kit.hubcap, kit.capChrome, car, matrix([x + side * 0.128, 0.38, z], [0, side < 0 ? Math.PI : 0, 0], [1, 0.84, 0.84]))
         add('cap-ring', kit.capRing, kit.chrome, car, matrix([x + side * 0.165, 0.38, z]))
         add('spinner', kit.spinner, kit.chrome, car, matrix([x + side * 0.195, 0.38, z], [0, side < 0 ? Math.PI : 0, 0]))
     }
@@ -586,7 +744,8 @@ function addCarParts(kit, add, car, index, random, { type = CAR_TYPES[index % CA
         add('bumper', kit.bumper, kit.chrome, car, matrix([0, 0.44, z]))
         for (const x of [-0.5, 0.5]) add('overrider', kit.overrider, kit.chrome, car, matrix([x, 0.52, z + Math.sign(z) * 0.05]))
     }
-    add('grille', kit.grille, kit.chrome, car, matrix([0, 0.64, -2.43]))
+    add('grille', kit.grille, kit.shadow, car, matrix([0, 0.64, -2.43]))
+    add('grille-bars', kit.grilleBars, kit.chrome, car, id)
     for (const x of [-0.64, 0.64]) {
         add('bezel', kit.bezel, kit.chrome, car, matrix([x, 0.78, -2.39]))
         add('headlamp', kit.lamp, kit.headlamp, car, matrix([x, 0.78, -2.4], [0, Math.PI, 0]))
@@ -882,6 +1041,7 @@ function ProjectionBooth({ reelStart, scope, active }) {
         <group ref={lampGlow}><Glow position={[0, 2.6, -1.75]} color="#fff1cf" size={2.6} opacity={0.95} /></group>
         <ReelWindow position={REEL_WINDOW} trim={trim} reelStart={reelStart} />
         <BoothFittings env={nightEnvironment()} />
+        <RoofGravel width={4.5} depth={3.3} y={3.732} />
         {/* Lit poster case and a wall lamp on the side facing the lot. */}
         <mesh position={[2.21, 1.75, 0.45]} rotation={[0, Math.PI / 2, 0]}><boxGeometry args={[1.12, 1.6, 0.06]} /><meshStandardMaterial color="#2a2a2c" metalness={0.6} roughness={0.35} /></mesh>
         <mesh position={[2.25, 1.75, 0.45]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[0.96, 1.44]} /><meshBasicMaterial map={poster} toneMapped={false} /></mesh>
@@ -925,6 +1085,7 @@ function ConcessionStand({ scope, active }) {
         <mesh position={[0, 2.725, 2.85]} rotation={[-1.037, 0, 0]}><planeGeometry args={[7.2, 1.278]} />
             <meshStandardMaterial map={awningTexture()} side={THREE.DoubleSide} roughness={0.8} /></mesh>
         <StandFittings env={nightEnvironment()} />
+        <StandRoof env={nightEnvironment()} />
         <PopcornMachine frame={STAND} local={POPCORN_SPOT} envMap={nightEnvironment()} scope={scope} active={active} />
         {/* Neon script on the roof, on its framed backer. */}
         <SignFrame name="snacks-sign" width={4.5} height={1.5} y={4.42} roof={3.56} face={0.56} depth={0.12} posts={[-0.35, 0, 0.35]} backer="#123236"
@@ -1020,7 +1181,7 @@ function Marquee({ position, rotationY, title }) {
     })
     return <group>
         <group position={position} rotation={[0, rotationY, 0]}>
-            {[-1.7, 1.7].map(x => <mesh key={x} material={steel} position={[x, 3.0, 0]}><boxGeometry args={[0.24, 6, 0.24]} /></mesh>)}
+            <MarqueeFrame env={nightEnvironment()} />
             <mesh material={steel} position={[0, 7.0, -0.08]}><boxGeometry args={[5.8, 2.6, 0.3]} /></mesh>
             <mesh position={[0, 7.0, 0.08]}><planeGeometry args={[5.2, 1.95]} /><meshBasicMaterial map={name} toneMapped={false} /></mesh>
             <mesh material={steel} position={[0, 4.55, -0.06]}><boxGeometry args={[5.0, 1.9, 0.26]} /></mesh>
@@ -1203,11 +1364,15 @@ function Puddles({ puddles }) {
     return <Instances geometry={geometry} material={material} items={items} />
 }
 
+// The woods' four tree shapes (near and far spruces and broadleaves), built once ahead of time.
+const treeShapes = () => prebuilt('drivein-trees', () => ({ pine: [spruceGeometry(true), spruceGeometry(false)], oak: [broadleafGeometry(true), broadleafGeometry(false)] }))
+prebuildWhenIdle([treeShapes])
+
 function Surroundings({ quality }) {
-    const { pines, oaks, hills, posts, town } = useMemo(() => {
+    const { trees, hills, posts, town } = useMemo(() => {
         const random = seeded(41)
-        const pines = []
-        const oaks = []
+        // Spruces and broadleaves, near (by the fence) and far: four sets.
+        const trees = { pine: [[], []], oak: [[], []] }
         const count = quality === 'high' ? 300 : 130
         for (let index = 0; index < count; index += 1) {
             const angle = random() * Math.PI * 2
@@ -1220,8 +1385,9 @@ function Surroundings({ quality }) {
             const turn = random() * 6
             // None inside the fence (or leaning over it onto the gate and the booths).
             if (Math.abs(x) < 23.5 && z > -50 && z < 4) continue
-            if (isPine) pines.push({ position: [x, 0, z], scale: [h * 0.3, h, h * 0.3], rotation: [0, turn, 0], color: new THREE.Color('#0d1a12').multiplyScalar(shade) })
-            else oaks.push({ position: [x, 0, z], scale: [h * 0.3, h * 0.34, h * 0.3], rotation: [0, turn, 0], color: new THREE.Color('#111c12').multiplyScalar(shade) })
+            const far = radius > 50 ? 1 : 0
+            if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color('#0e1c13').multiplyScalar(shade) })
+            else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: new THREE.Color('#121e12').multiplyScalar(shade) })
         }
         const hills = Array.from({ length: 9 }, (_, index) => {
             const angle = (index / 9) * Math.PI * 2 + random()
@@ -1236,37 +1402,10 @@ function Surroundings({ quality }) {
         for (let z = 0.6; z >= -46.6; z -= 2.5) posts.push({ position: [-20.4, 0.6, z] }, { position: [20.4, 0.6, z] })
         // A small town's glow low on the horizon, off to one side.
         const town = Array.from({ length: 5 }, (_, index) => [60 + index * 9, 2 + random() * 2, -80 - random() * 20])
-        return { pines, oaks, hills, posts, town }
+        return { trees, hills, posts, town }
     }, [quality])
-    const pine = useMemo(() => {
-        // Six drooping tiers of boughs, each ragged at its rim, on a trunk.
-        const tiers = [[0.5, 0.3, 0.16], [0.44, 0.28, 0.3], [0.37, 0.26, 0.44], [0.3, 0.24, 0.58], [0.22, 0.22, 0.72], [0.13, 0.2, 0.86]].map(([radius, height, y], tier) => {
-            const cone = new THREE.ConeGeometry(radius, height, 9, 1, true)
-            const position = cone.getAttribute('position')
-            for (let index = 0; index < position.count; index += 1) {
-                if (position.getY(index) > 0) continue
-                const angle = Math.atan2(position.getZ(index), position.getX(index))
-                const ragged = 1 + 0.16 * Math.sin(angle * 5 + tier * 1.3) + 0.08 * Math.sin(angle * 11 + tier)
-                position.setXYZ(index, position.getX(index) * ragged, position.getY(index) - 0.03 * (1 + Math.sin(angle * 3 + tier)), position.getZ(index) * ragged)
-            }
-            cone.computeVertexNormals()
-            return cone.translate(0, y, 0)
-        })
-        const trunk = new THREE.CylinderGeometry(0.025, 0.04, 0.3, 6, 1).translate(0, 0.15, 0)
-        return mergeGeometries([trunk, ...tiers].map(part => part.toNonIndexed()))
-    }, [])
-    // A broadleaf: a trunk and a lumpy crown of several masses.
-    const oak = useMemo(() => {
-        const crown = shrubGeometry(91, { blobs: 6, radius: 0.55, height: 1.9, spread: 0.45, detail: 0 }).clone()
-        crown.translate(0, 1.0, 0)
-        crown.deleteAttribute('color')
-        const trunk = new THREE.CylinderGeometry(0.06, 0.1, 1.4, 7).translate(0, 0.7, 0).toNonIndexed()
-        const merged = mergeGeometries([trunk, crown])
-        trunk.dispose()
-        crown.dispose()
-        return merged
-    }, [])
-    const leaves = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, flatShading: true }), [])
+    const shapes = useMemo(() => treeShapes(), [])
+    const leaves = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, vertexColors: true, side: THREE.DoubleSide }), [])
     const hill = useMemo(() => new THREE.SphereGeometry(1, 16, 10), [])
     const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0a1010', roughness: 1 }), [])
     const post = useMemo(() => new THREE.BoxGeometry(0.12, 1.2, 0.12), [])
@@ -1275,8 +1414,7 @@ function Surroundings({ quality }) {
         return new THREE.MeshStandardMaterial({ map, color: '#9a8a7a', ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }) })
     }, [])
     return <group>
-        <Instances geometry={pine} material={leaves} items={pines} />
-        <Instances geometry={oak} material={leaves} items={oaks} />
+        {['pine', 'oak'].flatMap(kind => [0, 1].map(far => <Instances key={kind + far} geometry={shapes[kind][far]} material={leaves} items={trees[kind][far]} />))}
         <Instances geometry={hill} material={hillMaterial} items={hills} />
         <Instances geometry={post} material={wood} items={posts} />
         {/* Fence rails. */}
@@ -1348,11 +1486,9 @@ function EntranceGate() {
         context.fillStyle = '#fff2cf'
         context.fillText('ENTRANCE', width / 2, height / 2 + 4)
     }), [])
-    const wood = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a3526', roughness: 0.85 }), [])
     const bulbs = useMemo(() => Array.from({ length: 15 }, (_, index) => ({ position: [-12 - 2.1 + index * 0.3, 4.95, 0.75], color: '#ffd9a0' })), [])
     return <group>
-        {[-14.4, -9.6].map(x => <mesh key={x} material={wood} position={[x, 2.4, 0.6]}><boxGeometry args={[0.3, 4.8, 0.3]} /></mesh>)}
-        <mesh material={wood} position={[-12, 4.85, 0.6]}><boxGeometry args={[5.4, 0.22, 0.3]} /></mesh>
+        <GateTimbers env={nightEnvironment()} />
         <mesh position={[-12, 4.2, 0.6]}><boxGeometry args={[3.8, 0.78, 0.12]} /><meshStandardMaterial color="#14181c" roughness={0.6} /></mesh>
         {[-1, 1].map(side => <mesh key={side} position={[-12, 4.2, 0.6 + side * 0.065]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
             <planeGeometry args={[3.6, 0.66]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>)}

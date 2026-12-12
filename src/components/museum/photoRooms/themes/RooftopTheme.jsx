@@ -9,7 +9,8 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { Breaker, GlowPoints, PoweredGlow, PuddleSplash, Spray } from './RooftopProps'
 import { NEON, createPowerGrid, seconds, usePowered } from './RooftopPower'
-import { AccessHut, BillboardExtras, Crates, GardenCorner, HvacDetails, LiveSign, LoungeFurniture, LoungePoles, Parapets, SatelliteDish, WaterTower } from './RooftopSet'
+import { AccessHut, BillboardExtras, Crates, GardenCorner, HvacDetails, LiveSign, LoungeFurniture, LoungePoles, Parapets, RoofVents, SatelliteDish, SkylightCurb, WaterTower } from './RooftopSet'
+import { box, partsBuilder } from './DriveInRooftopParts'
 import RooftopLife from './RooftopLife'
 import { useRoomLights, useSeason } from './roomLife'
 
@@ -349,6 +350,17 @@ void main() {
         float band = style > 1.5 ? 1.0 - 0.18 * step(inCell.y, 0.12) : 1.0;
         float cap = 1.0 - 0.35 * step(vSize.y - 0.25, top);
         vec3 wall = stone * grain * courses * band * cap * (1.0 + 0.12 * crown) * (0.8 + 0.2 * n.x);
+        // Plant rooms and stair bulkheads: steel panels with seams, a louvred
+        // intake, a door with a lamp over it.
+        float doorX = (h3 - 0.5) * across * 0.5;
+        float door = plain * step(top, min(2.1, vSize.y * 0.75)) * step(abs(facade.x - doorX), 0.5) * step(0.5, h2);
+        if (plain > 0.5) {
+            float seam = 1.0 - 0.3 * (1.0 - step(0.035, fract(facade.x / 1.25)));
+            float louvre = step(vSize.y * 0.4, top) * step(top, vSize.y - 0.3) * step(abs(facade.x + doorX * 0.6), across * 0.2);
+            float slats = 0.55 + 0.45 * step(0.45, fract(top * 8.0));
+            vec3 panel = mix(vec3(0.44, 0.44, 0.42), vec3(0.56, 0.53, 0.47), h1) * seam * grain * (0.8 + 0.2 * n.x);
+            wall = mix(mix(panel, panel * 0.55 * slats, louvre), vec3(0.16, 0.17, 0.19), door);
+        }
         colour = mix(night * (0.85 + 0.3 * crown), wall * mix(vec3(1.0), sky, 0.25), day);
         // Fewer windows lit by day.
         float lit = step(0.55 - 0.25 * h1 + 0.3 * day, kitHash(vec3(cell, floor(vSeed * 97.0))));
@@ -364,11 +376,13 @@ void main() {
         vec3 pane = sky * (style < 0.5 ? 0.55 : 0.4) * (0.8 + 0.35 * kitHash(vec3(cell, 17.0))) + 0.02;
         colour = mix(colour, mix(colour * 0.4, pane, day), window * bars);
         colour = mix(colour, glass * 1.4 * flicker * level * blind * lamp, window * bars * lit * (1.0 - 0.45 * day));
+        // The bulkhead door's lamp, a warm spot at night.
+        colour += vec3(1.0, 0.72, 0.42) * plain * step(0.5, h2) * (1.0 - day) * smoothstep(0.35, 0.0, length(vec2(facade.x - doorX, top - min(2.4, vSize.y * 0.85))));
         colour *= canyon;
     }
     colour *= light;
     float distance = length(vWorld - cameraPosition);
-    colour = mix(colour, haze, 1.0 - exp(-distance * (0.006 - 0.0025 * day + 0.007 * rain)));
+    colour = mix(colour, haze, 1.0 - exp(-distance * (0.006 - 0.0037 * day + 0.007 * rain)));
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -385,6 +399,45 @@ void main() {
     vWorld = world.xyz;
     gl_Position = projectionMatrix * viewMatrix * world;
 }`
+
+// The roofs' water tanks and radio masts: vertex-coloured, lit and hazed
+// like the towers they stand on.
+const CITY_PROP_VERTEX = /* glsl */`
+varying vec3 vWorld; varying vec3 vNormalWorld; varying vec3 vColour;
+void main() {
+    vColour = color;
+    vNormalWorld = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+    vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vWorld = world.xyz;
+    gl_Position = projectionMatrix * viewMatrix * world;
+}`
+const CITY_PROP = /* glsl */`
+uniform vec3 haze; uniform vec3 sky; uniform float day; uniform float rain;
+varying vec3 vWorld; varying vec3 vNormalWorld; varying vec3 vColour;
+void main() {
+    vec3 n = normalize(vNormalWorld);
+    float light = 0.55 + 0.35 * max(n.y, 0.0) + 0.12 * n.x;
+    vec3 colour = mix(vColour * 0.07, vColour * mix(vec3(1.0), sky, 0.2), day) * light;
+    float distance = length(vWorld - cameraPosition);
+    colour = mix(colour, haze, 1.0 - exp(-distance * (0.006 - 0.0037 * day + 0.007 * rain)));
+    gl_FragColor = vec4(colour, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+}`
+function cityProps() {
+    const tank = partsBuilder()
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) tank.add('p', box(0.1, 1.2, 0.1), [x * 0.62, 0.6, z * 0.62], [0, 0, 0], 1, '#2e2c2a')
+    for (const angle of [0, Math.PI / 2]) tank.add('p', box(1.5, 0.06, 0.06), [0, 0.5, 0], [0, angle, Math.PI / 5], 1, '#2e2c2a')
+    tank.add('p', box(1.5, 0.08, 1.5), [0, 1.24, 0], [0, 0, 0], 1, '#3a3632')
+    tank.add('p', new THREE.CylinderGeometry(0.85, 0.88, 1.5, 14), [0, 2.03, 0], [0, 0, 0], 1, '#7a5a3c')
+    for (const y of [1.55, 2.05, 2.55]) tank.add('p', new THREE.CylinderGeometry(0.895, 0.895, 0.05, 14), [0, y, 0], [0, 0, 0], 1, '#2a2826')
+    tank.add('p', new THREE.ConeGeometry(0.95, 0.55, 14), [0, 3.05, 0], [0, 0, 0], 1, '#4a4440')
+    const mast = partsBuilder()
+    mast.add('p', new THREE.CylinderGeometry(0.05, 0.09, 8, 5), [0, 4, 0], [0, 0, 0], 1, '#8a8c90')
+    for (const y of [2.5, 4.5, 6.5]) mast.add('p', box(1.4 - y * 0.12, 0.05, 0.05), [0, y, 0], [0, y, 0], 1, '#8a8c90')
+    mast.add('p', new THREE.CylinderGeometry(0.4, 0.4, 0.15, 10), [0.25, 5.4, 0], [Math.PI / 2, 0, 0], 1, '#c8c8c4')
+    return { tank: tank.build().p, mast: mast.build().p }
+}
 
 // Near towers that rise past this roof, each carrying a big neon sign.
 const NEIGHBOURS = [
@@ -409,10 +462,12 @@ function City({ quality, life }) {
         uniforms.sky.value.copy(life.top)
         uniforms.haze.value.copy(NIGHT_HAZE).lerp(life.horizon, Math.min(1, life.day * 1.2) * 0.8).lerp(life.storm, life.rain * 0.4)
     })
-    const { towers, beacons } = useMemo(() => {
+    const { towers, beacons, tanks, masts } = useMemo(() => {
         const random = seeded(99)
         const towers = []
         const beacons = []
+        const tanks = []
+        const masts = []
         const count = quality === 'high' ? 340 : 160
         // This roof is high up: nearby blocks sit well below it, and only
         // distant towers rise past it, so the city spreads out underfoot.
@@ -444,15 +499,23 @@ function City({ quality, life }) {
                 turn.set((random() - 0.5) * width * 0.35, (random() - 0.5) * depth * 0.35).rotateAround(new THREE.Vector2(), -rotation[1])
                 towers.push({ position: [x + turn.x, roof + bh / 2, z + turn.y], scale: [bw, bh, bd], rotation })
             }
+            // A timber water tank on stilts, or a radio mast, on some roofs.
+            const spot = new THREE.Vector2((random() - 0.5) * width * 0.5, (random() - 0.5) * depth * 0.5).rotateAround(new THREE.Vector2(), -rotation[1])
+            if (random() < 0.35) tanks.push({ position: [x + spot.x, roof, z + spot.y], scale: 1.4 + random() * 1.2, rotation })
+            else if (random() < 0.3) masts.push({ position: [x - spot.x, roof, z - spot.y], scale: [1, 0.7 + random() * 0.9, 1], rotation: [0, random() * 3, 0] })
             if (roof > 18 && random() < 0.6) beacons.push([x, roof + 1.5, z])
         }
         for (const { position, size } of NEIGHBOURS) {
             towers.push({ position, scale: size })
             beacons.push([position[0], position[1] + size[1] / 2 + 1.2, position[2]])
         }
-        return { towers, beacons }
+        return { towers, beacons, tanks, masts }
     }, [quality])
     const box = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
+    const props = useMemo(() => cityProps(), [])
+    const propMaterial = useMemo(() => new THREE.ShaderMaterial({ uniforms: material.uniforms, vertexShader: CITY_PROP_VERTEX, fragmentShader: CITY_PROP,
+        vertexColors: true, fog: false }), [material])
+    useLayoutEffect(() => () => { props.tank.dispose(); props.mast.dispose(); propMaterial.dispose() }, [props, propMaterial])
     const blinks = useRef([])
     useFrame(({ clock }) => {
         blinks.current.forEach((sprite, index) => {
@@ -461,6 +524,8 @@ function City({ quality, life }) {
     })
     return <group>
         <Instances geometry={box} material={material} items={towers} />
+        <Instances geometry={props.tank} material={propMaterial} items={tanks} />
+        <Instances geometry={props.mast} material={propMaterial} items={masts} />
         {beacons.map((position, index) => <sprite key={index} ref={element => { blinks.current[index] = element }} position={position} scale={[3, 3, 1]}>
             <spriteMaterial map={beaconMap()} color="#ff2a2a" transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
         </sprite>)}
@@ -674,19 +739,26 @@ function Services({ quality }) {
         const gas = [{ position: [12.7, 0.38, -14.5], rotation: [Math.PI / 2, 0, 0], scale: [0.07, 25, 0.07] }]
         const pipeStands = []
         for (let z = -3; z > -27; z -= 2.5) pipeStands.push({ position: [12.5, 0.14, z], scale: [0.7, 0.28, 0.14] })
+        // Flanged joints every few metres, and a steel saddle under the pipes on each stand.
+        const flanges = []
+        const gasFlanges = []
+        for (let z = -3.8; z > -26.5; z -= 3.1) {
+            flanges.push({ position: [12.35, 0.42, z], rotation: [Math.PI / 2, 0, 0], scale: [0.19, 0.05, 0.19] })
+            gasFlanges.push({ position: [12.7, 0.38, z - 1.2], rotation: [Math.PI / 2, 0, 0], scale: [0.11, 0.035, 0.11] })
+        }
+        const straps = []
+        for (let z = -3; z > -27; z -= 2.5) straps.push({ position: [12.5, 0.29, z], scale: [0.72, 0.02, 0.06] })
         const vents = [[-4.6, -10.6], [4.8, -5.6], [-6.4, -22]]
-        return { duct, seams, stands, pipes, gas, pipeStands, vents }
+        return { duct, seams, stands, pipes, gas, pipeStands, vents, flanges, gasFlanges, straps }
     }, [])
-    const ventStem = useMemo(() => new THREE.CylinderGeometry(0.16, 0.2, 0.8, 14), [])
-    const ventCap = useMemo(() => new THREE.SphereGeometry(0.42, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2.2), [])
     return <group>
         <Instances geometry={unit} material={galvanised} items={parts.duct} />
         <Instances geometry={unit} material={dark} items={parts.seams} />
         <Instances geometry={unit} material={dark} items={[...parts.stands, ...parts.pipeStands]} />
-        <Instances geometry={tube} material={pipe} items={parts.pipes} />
-        <Instances geometry={tube} material={yellow} items={parts.gas} />
-        <Instances geometry={ventStem} material={galvanised} items={parts.vents.map(([x, z]) => ({ position: [x, 0.4, z] }))} />
-        <Instances geometry={ventCap} material={galvanised} items={parts.vents.map(([x, z]) => ({ position: [x, 0.78, z] }))} />
+        <Instances geometry={tube} material={pipe} items={[...parts.pipes, ...parts.flanges]} />
+        <Instances geometry={tube} material={yellow} items={[...parts.gas, ...parts.gasFlanges]} />
+        <Instances geometry={unit} material={galvanised} items={parts.straps} />
+        <RoofVents positions={parts.vents} env={neonEnvironment()} />
         {parts.vents.map(([x, z], index) => index !== 1 && <Particles key={index} kind="ember" count={quality === 'high' ? 70 : 30} low={[x - 0.3, 0.9, z - 0.3]}
             high={[x + 0.3, 4.6, z + 0.3]} size={0.75} speed={0.22} color="#6a5a78" opacity={0.28} additive={false} seed={9 + index} />)}
         <SatelliteDish position={[-10.6, 0, -25.4]} rotationY={0.6} env={neonEnvironment()} />
@@ -749,7 +821,7 @@ function Lounge({ grid }) {
 // A pyramid skylight over the stairwell below, warm light glowing up through it.
 const SKYLIGHT = [3.4, -11]
 function Skylight({ position }) {
-    const frame = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2b2e33', metalness: 0.8, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1.2 }), [])
+    const frame = useMemo(() => new THREE.MeshStandardMaterial({ color: '#5c636b', metalness: 0.7, roughness: 0.42, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#a8bccb', metalness: 0.15, roughness: 0.04, transparent: true, opacity: 0.38,
         depthWrite: false, envMap: neonEnvironment(), envMapIntensity: 1.8 }), [])
     const below = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#ffc58a', transparent: true, toneMapped: false, depthWrite: false }), [])
@@ -785,7 +857,7 @@ function Skylight({ position }) {
     const bar = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
     const [x, z] = position
     return <group position={[x, 0, z]}>
-        <mesh material={frame} position={[0, 0.21, 0]}><boxGeometry args={[1.9, 0.42, 1.5]} /></mesh>
+        <SkylightCurb w={0.95} d={0.75} h={0.42} env={neonEnvironment()} />
         {/* The lit stairwell below, seen through the glass. */}
         <mesh material={below} position={[0, base + 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[1.7, 1.34]} /></mesh>
         <mesh geometry={panes} material={glass} renderOrder={2} />
