@@ -203,15 +203,26 @@ describe('distributed gallery displays', () => {
             for (const part of museumGalleryDisplayParts(display)) {
                 const geometry = createMuseumDisplayPartGeometry(part)
                 const vertices = geometry.getAttribute('position')
+                // Gather the part's extremes, then assert once: an expect per
+                // vertex is slow enough to threaten the CI timeout under coverage.
+                let across = 0
+                let deep = 0
+                let low = Infinity
+                let high = -Infinity
                 for (let index = 0; index < vertices.count; index += 1) {
                     point.fromBufferAttribute(vertices, index)
                     const dx = point.x - display.position[0]
                     const dz = point.z - display.position[2]
-                    expect(Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw))).toBeLessThanOrEqual(display.size[0] / 2 + 1e-5)
-                    expect(Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw))).toBeLessThanOrEqual(display.size[2] / 2 + 1e-5)
-                    expect(point.y).toBeGreaterThanOrEqual(display.position[1] - 1e-5)
-                    expect(point.y).toBeLessThanOrEqual(display.position[1] + display.size[1] + 1e-5)
+                    across = Math.max(across, Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)))
+                    deep = Math.max(deep, Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)))
+                    low = Math.min(low, point.y)
+                    high = Math.max(high, point.y)
                 }
+                const label = `${display.id} ${part.shape} ${part.position.map(v => v.toFixed(2))}`
+                expect(across, label).toBeLessThanOrEqual(display.size[0] / 2 + 1e-5)
+                expect(deep, label).toBeLessThanOrEqual(display.size[2] / 2 + 1e-5)
+                expect(low, label).toBeGreaterThanOrEqual(display.position[1] - 1e-5)
+                expect(high, label).toBeLessThanOrEqual(display.position[1] + display.size[1] + 1e-5)
                 geometry.dispose()
             }
         }
