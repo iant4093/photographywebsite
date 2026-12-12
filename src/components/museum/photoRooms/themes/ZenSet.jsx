@@ -4,8 +4,9 @@ import * as THREE from 'three'
 import { Glow, paintedTexture, reliefMaps, rockGeometry, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
-import { asset, compose, merge, part } from './forestZenGeometry'
+import { asset, bake, compose, merge, part } from './forestZenGeometry'
 import { WATER_Y, koiGeometry } from './zenShapes'
+import { prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
 // The Moon Garden's water features and planting: the tsukubai (a hollowed
@@ -14,6 +15,10 @@ import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
 // --------------------------------------------------------------- tsukubai
 
+// The pipe: from the post's top, out over the bowl, its end just past the lip.
+const pipeFrom = [0.95, 0.8]
+const pipeTo = [0.24, 0.74]
+
 export function Tsukubai({ obstacle, active, bamboo }) {
     const [x, , z] = obstacle.position
     useMuseumSoundEmitter('water', [x + 0.24, 0.5, z], { reach: 8, active })
@@ -21,31 +26,32 @@ export function Tsukubai({ obstacle, active, bamboo }) {
     const fall = useMemo(() => new THREE.MeshBasicMaterial({ color: '#cfe0ff', transparent: true, opacity: 0.5, depthWrite: false }), [])
     const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#16120c', roughness: 0.9 }), [])
     useLayoutEffect(() => () => { water.dispose(); fall.dispose(); dark.dispose() }, [water, fall, dark])
-    // The pipe: from the post's top, out over the bowl, its end just past the lip.
-    const pipeFrom = [0.95, 0.8]
-    const pipeTo = [0.24, 0.74]
     const pipeLength = Math.hypot(pipeFrom[0] - pipeTo[0], pipeFrom[1] - pipeTo[1])
     const pipeTilt = Math.atan2(pipeFrom[1] - pipeTo[1], pipeFrom[0] - pipeTo[0])
+    // The kakei (a bamboo post and pipe) and the hishaku (its cup resting on
+    // the lip, the handle across the bowl), each material in one mesh.
+    const { cane, ends } = useMemo(() => {
+        const ladle = compose([-0.37, 0.48, 0.1], [0, -0.35, 0])
+        const pipe = [0, 0, Math.PI / 2 + pipeTilt]
+        return {
+            cane: bake([[new THREE.CylinderGeometry(0.05, 0.055, 0.86, 12), [pipeFrom[0], 0.43, 0]],
+                [new THREE.CylinderGeometry(0.032, 0.032, pipeLength, 12, 1, true), [(pipeFrom[0] + pipeTo[0]) / 2, (pipeFrom[1] + pipeTo[1]) / 2, 0], pipe],
+                ...[0.3, 0.62].map(t => [new THREE.CylinderGeometry(0.037, 0.037, 0.02, 12), [THREE.MathUtils.lerp(pipeTo[0], pipeFrom[0], t), THREE.MathUtils.lerp(pipeTo[1], pipeFrom[1], t), 0], pipe]),
+                [new THREE.CylinderGeometry(0.042, 0.04, 0.07, 14, 1, true), [0, 0.036, 0], undefined, undefined, ladle],
+                [new THREE.CircleGeometry(0.04, 14), [0, 0.002, 0], [-Math.PI / 2, 0, 0], undefined, ladle],
+                [new THREE.CylinderGeometry(0.009, 0.009, 0.62, 6), [0.36, 0.012, 0], [0, 0, Math.PI / 2 - 0.025], undefined, ladle]]),
+            ends: bake([[new THREE.CircleGeometry(0.048, 12), [pipeFrom[0], 0.862, 0], [-Math.PI / 2, 0, 0]],
+                [new THREE.CircleGeometry(0.03, 12), [pipeTo[0] + 0.001, pipeTo[1], 0], [0, -Math.PI / 2, 0]],
+                [new THREE.CircleGeometry(0.038, 14), [0, 0.066, 0], [-Math.PI / 2, 0, 0], undefined, ladle]]),
+        }
+    }, [pipeLength, pipeTilt])
+    useLayoutEffect(() => () => { cane.dispose(); ends.dispose() }, [cane, ends])
     return <group name="basin" position={[x, 0, z]}>
         <mesh material={water} position={[0, 0.43, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.3, 28]} /></mesh>
-        {/* The kakei: a bamboo post and pipe, the water falling from its open end. */}
-        <mesh material={bamboo} position={[pipeFrom[0], 0.43, 0]}><cylinderGeometry args={[0.05, 0.055, 0.86, 12]} /></mesh>
-        <mesh material={dark} position={[pipeFrom[0], 0.862, 0]}><circleGeometry args={[0.048, 12]} /></mesh>
-        <mesh material={bamboo} position={[(pipeFrom[0] + pipeTo[0]) / 2, (pipeFrom[1] + pipeTo[1]) / 2, 0]} rotation={[0, 0, Math.PI / 2 + pipeTilt]}>
-            <cylinderGeometry args={[0.032, 0.032, pipeLength, 12, 1, true]} />
-        </mesh>
-        <mesh material={dark} position={[pipeTo[0] + 0.001, pipeTo[1], 0]} rotation={[0, -Math.PI / 2, 0]}><circleGeometry args={[0.03, 12]} /></mesh>
-        {[0.3, 0.62].map(t => <mesh key={t} material={bamboo} position={[THREE.MathUtils.lerp(pipeTo[0], pipeFrom[0], t), THREE.MathUtils.lerp(pipeTo[1], pipeFrom[1], t), 0]}
-            rotation={[0, 0, Math.PI / 2 + pipeTilt]}><cylinderGeometry args={[0.037, 0.037, 0.02, 12]} /></mesh>)}
+        <mesh geometry={cane} material={bamboo} />
+        <mesh geometry={ends} material={dark} />
         <mesh material={fall} position={[pipeTo[0] + 0.02, (pipeTo[1] - 0.02 + 0.43) / 2, 0]}><cylinderGeometry args={[0.007, 0.011, pipeTo[1] - 0.02 - 0.43, 6, 1, true]} /></mesh>
         <Glow position={[pipeTo[0], 0.47, 0]} color="#9fb8ff" size={0.35} opacity={0.35} />
-        {/* The hishaku: its cup resting on the lip, the handle across the bowl. */}
-        <group position={[-0.37, 0.48, 0.1]} rotation={[0, -0.35, 0]}>
-            <mesh material={bamboo} position={[0, 0.036, 0]}><cylinderGeometry args={[0.042, 0.04, 0.07, 14, 1, true]} /></mesh>
-            <mesh material={bamboo} position={[0, 0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.04, 14]} /></mesh>
-            <mesh material={dark} position={[0, 0.066, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.038, 14]} /></mesh>
-            <mesh material={bamboo} position={[0.36, 0.012, 0]} rotation={[0, 0, Math.PI / 2 - 0.025]}><cylinderGeometry args={[0.009, 0.009, 0.62, 6]} /></mesh>
-        </group>
     </group>
 }
 
@@ -90,18 +96,29 @@ export function ShishiOdoshi({ obstacle, active, bamboo, stoneMaterial }) {
     const [x, , z] = obstacle.position
     const rocker = useRef(null)
     const last = useRef(null)
-    const { tube, stone, stoneScale } = useMemo(() => {
+    const { tube, stone, stoneScale, fixed } = useMemo(() => {
         const tube = rockerGeometry()
+        // The rocker's node and band go with its tube; posts, pin and spout are one mesh.
+        tube.outer = bake([[tube.outer, [0, 0, 0]], [new THREE.CircleGeometry(TUBE_R, 14), [0, 0, CLOSED_Z]],
+            [new THREE.TorusGeometry(TUBE_R, 0.004, 5, 14), [0, 0, (CLOSED_Z + MOUTH_Z) / 2 + 0.12], [Math.PI / 2, 0, 0]]])
+        const fixed = {
+            cane: bake([...[-1, 1].map(side => [new THREE.CylinderGeometry(0.03, 0.032, 0.56, 10), [side * 0.085, 0.28, 0]]),
+                [new THREE.CylinderGeometry(0.008, 0.008, 0.23, 6), [0, PIVOT_Y, 0], [0, 0, Math.PI / 2]],
+                [new THREE.CylinderGeometry(0.045, 0.05, 1.0, 12), [0, 0.5, -0.72]],
+                [new THREE.CylinderGeometry(0.022, 0.022, 0.3, 10, 1, true), [0, 0.9, -0.58], [Math.PI / 2 - 0.55, 0, 0]]]),
+            ends: bake([...[-1, 1].map(side => [new THREE.CircleGeometry(0.028, 10), [side * 0.085, 0.561, 0], [-Math.PI / 2, 0, 0]]),
+                [new THREE.CircleGeometry(0.042, 12), [0, 1.001, -0.72], [-Math.PI / 2, 0, 0]]]),
+        }
         const stone = rockGeometry(222, 1, 2, 0.6)
         stone.computeBoundingBox()
         // The stone's top meets the tube's underside where it rests.
         const restBottom = PIVOT_Y - CLOSED_Z * 0.96 * Math.sin(REST) - TUBE_R / Math.cos(REST)
         const stoneScale = [0.2, (restBottom - 0.02) / stone.boundingBox.max.y, 0.18]
-        return { tube, stone, stoneScale }
+        return { tube, stone, stoneScale, fixed }
     }, [])
     const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2216', roughness: 0.9, side: THREE.DoubleSide }), [])
     const fall = useMemo(() => new THREE.MeshBasicMaterial({ color: '#cfe0ff', transparent: true, opacity: 0.5, depthWrite: false }), [])
-    useLayoutEffect(() => () => { tube.outer.dispose(); tube.inner.dispose(); stone.dispose(); dark.dispose(); fall.dispose() }, [tube, stone, dark, fall])
+    useLayoutEffect(() => () => { tube.outer.dispose(); tube.inner.dispose(); stone.dispose(); fixed.cane.dispose(); fixed.ends.dispose(); dark.dispose(); fall.dispose() }, [tube, stone, fixed, dark, fall])
     useFrame(({ clock }) => {
         if (!rocker.current) return
         const now = clock.elapsedTime
@@ -123,22 +140,12 @@ export function ShishiOdoshi({ obstacle, active, bamboo, stoneMaterial }) {
     const mouthY = PIVOT_Y - MOUTH_Z * Math.sin(REST) + 0.05
     return <group name="shishi-odoshi" position={[x, 0, z]}>
         <mesh geometry={stone} material={stoneMaterial} position={[0, 0.02, CLOSED_Z * Math.cos(REST) - 0.02]} scale={stoneScale} />
-        {/* Two posts with the pivot pin through them. */}
-        {[-1, 1].map(side => <group key={side}>
-            <mesh material={bamboo} position={[side * 0.085, 0.28, 0]}><cylinderGeometry args={[0.03, 0.032, 0.56, 10]} /></mesh>
-            <mesh material={dark} position={[side * 0.085, 0.561, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.028, 10]} /></mesh>
-        </group>)}
-        <mesh material={bamboo} position={[0, PIVOT_Y, 0]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.008, 0.008, 0.23, 6]} /></mesh>
+        <mesh geometry={fixed.cane} material={bamboo} />
+        <mesh geometry={fixed.ends} material={dark} />
         <group ref={rocker} position={[0, PIVOT_Y, 0]}>
             <mesh geometry={tube.outer} material={bamboo} />
             <mesh geometry={tube.inner} material={dark} />
-            <mesh material={bamboo} position={[0, 0, CLOSED_Z]}><circleGeometry args={[TUBE_R, 14]} /></mesh>
-            <mesh material={bamboo} position={[0, 0, (CLOSED_Z + MOUTH_Z) / 2 + 0.12]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[TUBE_R, 0.004, 5, 14]} /></mesh>
         </group>
-        {/* The spout: a post behind, a short pipe angled down over the mouth. */}
-        <mesh material={bamboo} position={[0, 0.5, -0.72]}><cylinderGeometry args={[0.045, 0.05, 1.0, 12]} /></mesh>
-        <mesh material={dark} position={[0, 1.001, -0.72]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.042, 12]} /></mesh>
-        <mesh material={bamboo} position={[0, 0.9, -0.58]} rotation={[Math.PI / 2 - 0.55, 0, 0]}><cylinderGeometry args={[0.022, 0.022, 0.3, 10, 1, true]} /></mesh>
         <mesh material={fall} position={[0, (0.82 + mouthY) / 2, -0.47]}><cylinderGeometry args={[0.005, 0.008, 0.82 - mouthY, 6, 1, true]} /></mesh>
     </group>
 }
@@ -300,15 +307,5 @@ export function Koi({ center, radius, bounds, feed, piers = [] }) {
     </group>
 }
 
-// Warm these while the visitor is still on the other side of the print:
-// this module is fetched ahead, on the approach.
-function whenIdle(callback) {
-    if (typeof window === 'undefined') return
-    if (window.requestIdleCallback) window.requestIdleCallback(callback, { timeout: 4000 })
-    else window.setTimeout(callback, 300)
-}
-
-whenIdle(() => {
-    const theme = museumPhotoTheme('zen')
-    if (theme) zenAzaleas(theme)
-})
+// Warmed in idle time (this module is fetched ahead, on the approach).
+prebuildWhenIdle([() => zenAzaleas(museumPhotoTheme('zen'))])

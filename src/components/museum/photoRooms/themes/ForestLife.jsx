@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Particles } from '../kit'
+import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { playMuseumSound } from '../../museumSound'
 import {
     bodyGeometry, findMaterials, happeningMarks, occurrenceRandom, prefersReducedMotion, setFlare, setLight, skyUniforms, smooth, swell,
@@ -114,6 +115,9 @@ function deerParts() {
     }
 }
 
+// Built in idle time once this module has loaded, kept for later visits.
+prebuildWhenIdle([() => prebuilt('forest-fox', foxParts), () => prebuilt('forest-deer', deerParts)])
+
 const animalMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })
 
 // A four-legged gait: diagonal pairs swing together (a trot); `amount` 0 stands.
@@ -143,9 +147,9 @@ function Fox({ life, active }) {
     const head = useRef(null)
     const tail = useRef(null)
     const legs = useRef([])
-    const parts = useMemo(() => foxParts(), [])
+    const parts = prebuilt('forest-fox', foxParts)
     const material = useMemo(() => animalMaterial(), [])
-    useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); material.dispose() }, [parts, material])
+    useLayoutEffect(() => () => material.dispose(), [material])
     const marks = useRef({})
     useFrame(({ camera, clock }, delta) => {
         const group = fox.current
@@ -203,9 +207,9 @@ function Deer({ life, active }) {
     const deer = useRef(null)
     const head = useRef(null)
     const legs = useRef([])
-    const parts = useMemo(() => deerParts(), [])
+    const parts = prebuilt('forest-deer', deerParts)
     const material = useMemo(() => animalMaterial(), [])
-    useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); material.dispose() }, [parts, material])
+    useLayoutEffect(() => () => material.dispose(), [material])
     const marks = useRef({})
     useFrame(({ camera }, delta) => {
         const group = deer.current
@@ -335,10 +339,10 @@ function Owl({ life, active, sky }) {
 const METEOR_FRAGMENT = /* glsl */`
 uniform float opacity; varying vec2 vUv;
 void main() {
-    float along = vUv.x;
-    float core = exp(-pow((vUv.y - 0.5) * 7.0, 2.0));
-    float a = pow(along, 2.6) * core * opacity;
-    gl_FragColor = vec4(mix(vec3(0.6, 0.75, 1.0), vec3(1.0, 0.97, 0.9), along) * (1.0 + 2.0 * smoothstep(0.92, 1.0, along)), a);
+float along = vUv.x;
+float core = exp(-pow((vUv.y - 0.5) * 7.0, 2.0));
+float a = pow(along, 2.6) * core * opacity;
+gl_FragColor = vec4(mix(vec3(0.6, 0.75, 1.0), vec3(1.0, 0.97, 0.9), along) * (1.0 + 2.0 * smoothstep(0.92, 1.0, along)), a);
 }`
 
 const METEORS = 6
@@ -401,14 +405,14 @@ function Meteors({ life, sky }) {
 const RAINBOW_FRAGMENT = /* glsl */`
 uniform float opacity; varying vec3 vLocal;
 vec3 band(float x) {
-    return clamp(vec3(abs(x * 6.0 - 3.0) - 1.0, 2.0 - abs(x * 6.0 - 2.0), 2.0 - abs(x * 6.0 - 4.0)), 0.0, 1.0);
+return clamp(vec3(abs(x * 6.0 - 3.0) - 1.0, 2.0 - abs(x * 6.0 - 2.0), 2.0 - abs(x * 6.0 - 4.0)), 0.0, 1.0);
 }
 void main() {
-    float r = length(vLocal.xy);
-    float x = clamp((r - 0.9) / 0.1, 0.0, 1.0);
-    float edge = smoothstep(0.0, 0.18, x) * smoothstep(1.0, 0.82, x);
-    float foot = smoothstep(-0.05, 0.35, vLocal.y);
-    gl_FragColor = vec4(band(x) * edge * foot * opacity, 1.0);
+float r = length(vLocal.xy);
+float x = clamp((r - 0.9) / 0.1, 0.0, 1.0);
+float edge = smoothstep(0.0, 0.18, x) * smoothstep(1.0, 0.82, x);
+float foot = smoothstep(-0.05, 0.35, vLocal.y);
+gl_FragColor = vec4(band(x) * edge * foot * opacity, 1.0);
 }`
 
 function Rain({ life, sky, active }) {

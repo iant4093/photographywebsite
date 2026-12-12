@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { useFrame } from '@react-three/fiber'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 
@@ -59,8 +60,14 @@ export const compose = (position, rotation = [0, 0, 0], scale = 1) => new THREE.
     rotation instanceof THREE.Quaternion ? rotation : new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),
     new THREE.Vector3(...(Array.isArray(scale) ? scale : [scale, scale, scale])))
 
-// A board or beam with softened edges.
-export const board = (width, height, depth, radius = 0.012, segments = 2) =>
+// Static pieces that share a material, merged into one mesh: each is
+// [geometry, position, rotation?, scale?, parent matrix?].
+export const bake = pieces => merge(pieces.map(([geometry, position, rotation, scale, parent]) =>
+    part(geometry, parent ? parent.clone().multiply(compose(position, rotation, scale)) : compose(position, rotation, scale))))
+
+// A board or beam with softened edges (a two-step bevel: on a radius of a
+// centimetre or two, more steps change nothing you can see).
+export const board = (width, height, depth, radius = 0.012, segments = radius > 0.025 ? 2 : 1) =>
     new RoundedBoxGeometry(width, height, depth, segments, Math.min(radius, width / 2.01, height / 2.01, depth / 2.01))
 
 // A tube along `curve` whose radius follows `radius(t)` (t 0..1 along it),
@@ -113,16 +120,49 @@ export function taperedTube(curve, segments, radius, radial = 8, { cap = true, w
 // Draws `text` centred in the box (x, y, width, height), shrinking the font
 // until it fits with a margin. Returns the size used and the width it took.
 export function fitText(context, text, { x, y, width, height, weight = 600, family = 'Georgia, serif', max = 60, margin = 0.08 }) {
-    let size = max
     const room = width * (1 - margin * 2)
-    for (; size > 8; size -= 1) {
+    const measure = size => {
         context.font = `${weight} ${size}px ${family}`
-        if (context.measureText(text).width <= room && size <= height * (1 - margin * 2)) break
+        return context.measureText(text).width
     }
+    // The largest whole size that fits: width grows with size, so guess from
+    // one measure and step from there (a font change costs a parse).
+    const top = Math.min(max, Math.floor(height * (1 - margin * 2)))
+    let size = top > 8 ? Math.min(top, Math.floor(top * room / measure(top))) : 8
+    while (size > 8 && measure(size) > room) size -= 1
+    while (size >= 8 && size < top && measure(size + 1) <= room) size += 1
+    measure(Math.max(size, 9))
     context.textAlign = 'center'
     context.textBaseline = 'middle'
     context.fillText(text, x + width / 2, y + height / 2 + size * 0.06)
     return { size, width: context.measureText(text).width, room }
+}
+
+// A stone on the ground without the faces under it: once scaled by `scale`,
+// faces pointing down more steeply than `limit` are only ever seen from
+// behind from a visitor's eye height (and culled), so they are dropped.
+export function underside(geometry, scale = [1.3, 0.7, 1], limit = -0.85) {
+    const flat = geometry.index ? geometry.toNonIndexed() : geometry
+    const position = flat.getAttribute('position')
+    const [a, b, c] = [0, 1, 2].map(() => new THREE.Vector3())
+    const size = new THREE.Vector3(...scale)
+    const keep = []
+    for (let face = 0; face < position.count; face += 3) {
+        a.fromBufferAttribute(position, face).multiply(size)
+        b.fromBufferAttribute(position, face + 1).multiply(size).sub(a)
+        c.fromBufferAttribute(position, face + 2).multiply(size).sub(a)
+        if (b.cross(c).normalize().y >= limit) keep.push(face, face + 1, face + 2)
+    }
+    const result = new THREE.BufferGeometry()
+    for (const [name, attribute] of Object.entries(flat.attributes)) {
+        const { itemSize, array } = attribute
+        const out = new Float32Array(keep.length * itemSize)
+        keep.forEach((vertex, index) => out.set(array.subarray(vertex * itemSize, vertex * itemSize + itemSize), index * itemSize))
+        result.setAttribute(name, new THREE.BufferAttribute(out, itemSize))
+    }
+    if (flat !== geometry) flat.dispose()
+    geometry.dispose()
+    return result
 }
 
 // Points inside an obstacle's footprint (grown by `pad`), for keeping
@@ -141,7 +181,8 @@ export function inFootprint(obstacle, x, z, pad = 0) {
 // A shaped rock (kit's rockGeometry is flat-shaded, which reads as low-poly
 // plastic up close): welded, roughened along its normals by a few octaves of
 // ridged noise (strata, chips), then smooth-shaded.
-export function craggy(geometry, seed = 1, amount = 0.06) {
+// `shape(point, normal)` (optional) moves each welded point further.
+export function craggy(geometry, seed = 1, amount = 0.06, shape = null) {
     geometry.deleteAttribute('normal')
     geometry.deleteAttribute('uv')
     const welded = mergeVertices(geometry, 1e-4)
@@ -156,6 +197,7 @@ export function craggy(geometry, seed = 1, amount = 0.06) {
         const chips = Math.sin(p.x * 4.3 + seed) * Math.sin(p.y * 3.9 + seed * 1.7) * Math.sin(p.z * 4.6 - seed) + 0.5 * Math.sin(p.x * 9.7 - p.z * 3.1 + seed) * Math.sin(p.y * 8.3 + p.z * 6.7)
         const push = (strata + chips) * amount
         position.setXYZ(index, p.x + normal.getX(index) * push, p.y + normal.getY(index) * push, p.z + normal.getZ(index) * push)
+        if (shape) shape(p.fromBufferAttribute(position, index), scratch.normal.fromBufferAttribute(normal, index), position, index)
     }
     welded.computeVertexNormals()
     // Planar UVs, each triangle projected along its own main axis (a
@@ -178,3 +220,37 @@ export function craggy(geometry, seed = 1, amount = 0.06) {
     flat.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     return flat
 }
+
+// Foliage stirring in a breeze (instanced cards): tips move, roots stay.
+// `speed` [x, z] in radians a second; one program per room (`key`), the
+// amount a uniform.
+export function swaying(material, amount, key, [sx, sz]) {
+    material.onBeforeCompile = shader => {
+        shader.uniforms.time = { value: 0 }
+        shader.uniforms.swayAmount = { value: amount }
+        material.userData.shader = shader
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float time;\nuniform float swayAmount;')
+            .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+vec3 swayRoot = instanceMatrix[3].xyz;
+float swayPhase = swayRoot.x * 0.37 + swayRoot.z * 0.29;
+float swayLift = max(position.y, 0.0) + 0.5;
+transformed.x += sin(time * ${sx.toFixed(2)} + swayPhase) * swayAmount * swayLift;
+transformed.z += cos(time * ${sz.toFixed(2)} + swayPhase * 1.3) * swayAmount * 0.7 * swayLift;
+#endif`)
+    }
+    material.customProgramCacheKey = () => key
+    return material
+}
+
+// Keeps the time of those materials' shaders (once compiled) running.
+const setShaderTime = (material, time) => {
+    const uniform = material.userData.shader?.uniforms.time
+    if (uniform) uniform.value = time
+}
+export function useShaderTime(materials) {
+    useFrame(({ clock }) => materials.forEach(material => setShaderTime(material, clock.elapsedTime)))
+}
+
+export const pick = (random, list) => list[Math.floor(random() * list.length)]

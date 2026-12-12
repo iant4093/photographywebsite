@@ -1,9 +1,10 @@
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { Glow, PhotoScreen, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture } from '../kit'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
-import { asset, board, compose, fitText, merge, part } from './forestZenGeometry'
+import { asset, board, compose, fitText, merge, part, pick } from './forestZenGeometry'
 import { MOSS, barkUV, birdhouseAt, mossy, trunkGeometry, woodUV } from './forestShapes'
 
 // Firefly Glade's built things: the timber shrine round the photo, the
@@ -92,7 +93,6 @@ const SET = {
     get stone() { return this._stone ??= new THREE.MeshStandardMaterial({ color: '#8f8b80', roughness: 0.92, vertexColors: true }) },
 }
 
-const pick = (random, list) => list[Math.floor(random() * list.length)]
 
 // Wood tones (vertex colours over the oak texture).
 const WEATHERED = '#d8cfc2'
@@ -177,22 +177,21 @@ export function ForestBench({ bench }) {
 
 // ------------------------------------------------------------------ signpost
 
-// Pale letters cut into the board, fitted to the board's face.
-const SIGN_W = 512
-function signLetters(key, text) {
-    let fit = null
-    const texture = signTexture(`forest-letters-${key}`, SIGN_W, 112, (context, width, height) => {
-        context.clearRect(0, 0, width, height)
+// Pale letters cut into the boards, fitted to each board's face: all four
+// faces painted in rows of one texture (each 512 x 112, in a 128 row).
+const SIGN_ROW = 128
+const signLetters = () => signTexture('forest-letters', 512, SIGN_ROW * 4, (context, width) => {
+    const fits = ARMS.flatMap(([, , , front, back]) => [front, back]).map((text, row) => {
         // The cut's shadow, then the pale cut face.
+        const box = { x: 0, y: row * SIGN_ROW + 8, width, height: 112, max: 74, margin: 0.06 }
         context.fillStyle = 'rgba(28,16,8,0.85)'
-        const box = { x: 0, y: 0, width, height, max: 74, margin: 0.06 }
-        context.save(); context.translate(2, 3); fitText(context, text, box); context.restore()
+        const fit = fitText(context, text, { ...box, x: box.x + 2, y: box.y + 3 })
         context.fillStyle = '#ead9b4'
-        fit = fitText(context, text, box)
+        context.fillText(text, box.x + width / 2, box.y + box.height / 2 + fit.size * 0.06)
+        return fit
     })
-    if (fit) texture.userData.fit = fit
-    return texture
-}
+    context.canvas.fits = fits
+})
 
 // A pointed board, `length` long with its point at +x.
 function arrowBoard(length, height, depth) {
@@ -229,29 +228,35 @@ export function ForestSignpost({ post }) {
         return merge(ARMS.flatMap(([y, , face]) => [-1, 1].map(side => part(iron(0.009), compose([0, y + side * 0.05, face * (0.055 + ARM.depth + 0.006)],
             [face * Math.PI / 2, 0, 0], [1, 0.4, 1]), '#3a342e'))))
     }, [])
-    // The letters: inside the arm's face, between the post and the point.
-    const letters = useMemo(() => ARMS.flatMap(([y, dir, face, front, back], index) => {
+    // The letters: inside the arm's face, between the post and the point, one mesh.
+    const letters = useMemo(() => {
         const from = 0.075
-        const to = ARM.length + ARM.start - ARM.height * 0.55 - 0.01
-        const width = to - from
+        const width = ARM.length + ARM.start - ARM.height * 0.55 - 0.01 - from
         const height = ARM.height * 0.78
-        const centre = dir * (from + width / 2)
-        const out = face * (0.055 + ARM.depth + 0.0035)
-        const inner = face * (0.055 - 0.0035)
-        return [
-            { key: `${index}f`, texture: signLetters(`${index}-front`, front), position: [centre, y, face > 0 ? out : inner], turn: 0, width, height },
-            { key: `${index}b`, texture: signLetters(`${index}-back`, back), position: [centre, y, face > 0 ? inner : out], turn: Math.PI, width, height },
-        ]
-    }), [])
-    useLayoutEffect(() => () => { geometry.dispose(); nails.dispose() }, [geometry, nails])
+        const planes = ARMS.flatMap(([y, dir, face], index) => {
+            const centre = dir * (from + width / 2)
+            const out = face * (0.055 + ARM.depth + 0.0035)
+            const inner = face * (0.055 - 0.0035)
+            return [[face > 0 ? out : inner, 0], [face > 0 ? inner : out, Math.PI]].map(([z, turn], side) => {
+                const plane = new THREE.PlaneGeometry(width, height)
+                const uv = plane.getAttribute('uv')
+                const row = index * 2 + side
+                for (let vertex = 0; vertex < uv.count; vertex += 1) uv.setY(vertex, 1 - (row * SIGN_ROW + 8 + (1 - uv.getY(vertex)) * 112) / (SIGN_ROW * 4))
+                return plane.rotateY(turn).translate(centre, y, z)
+            })
+        })
+        const geometry = mergeGeometries(planes, false)
+        planes.forEach(plane => plane.dispose())
+        return geometry
+    }, [])
+    const texture = signLetters()
+    useLayoutEffect(() => () => { geometry.dispose(); nails.dispose(); letters.dispose() }, [geometry, nails, letters])
     return <group name="signpost" position={[px, 0, pz]}>
         <mesh geometry={geometry} material={SET.oak} />
         <mesh geometry={nails} material={SET.iron} />
-        {letters.map(({ key, texture, position, turn, width, height }) => <mesh key={key} name={`sign-text-${key}`} position={position} rotation={[0, turn, 0]}
-            userData={{ backing: 'signpost', fit: texture.userData.fit }}>
-            <planeGeometry args={[width, height]} />
+        <mesh name="sign-text" geometry={letters} userData={{ backing: 'signpost', fits: texture.image?.fits }}>
             <meshStandardMaterial map={texture} transparent alphaTest={0.3} roughness={0.85} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
-        </mesh>)}
+        </mesh>
     </group>
 }
 
@@ -425,8 +430,8 @@ export function ForestShrine({ screen, photo, portal, bark, bell }) {
 
 // Two log stringers and split planks across the stream past the shrine,
 // with a pole handrail on one side (out of bounds, set dressing).
-export function ForestFootbridge({ bark, at = [-15.2, -39.6] }) {
-    const { logs, planks } = useMemo(() => {
+function buildFootbridge() {
+    {
         const random = seeded(1212)
         asset('footbridge')
         const logParts = []
@@ -444,8 +449,11 @@ export function ForestFootbridge({ bark, at = [-15.2, -39.6] }) {
                 new THREE.Color(WEATHERED).multiplyScalar(0.75 + random() * 0.2)))
         }
         return { logs: merge(logParts), planks: merge(plankParts) }
-    }, [])
-    useLayoutEffect(() => () => { logs.dispose(); planks.dispose() }, [logs, planks])
+    }
+}
+
+export function ForestFootbridge({ bark, at = [-15.2, -39.6] }) {
+    const { logs, planks } = prebuilt('forest-footbridge', buildFootbridge)
     return <group name="footbridge" position={[at[0], 0, at[1]]}>
         <mesh geometry={logs} material={bark} />
         <mesh geometry={planks} material={SET.oak} />
@@ -481,6 +489,8 @@ export function ForestAxe({ stump }) {
 // The bench (always the same) and the shrine for a photo of the room's own
 // proportions, built in idle time once this module has loaded.
 prebuildWhenIdle([
+    signLetters,
+    () => prebuilt('forest-footbridge', buildFootbridge),
     () => { const bench = museumPhotoTheme('forest')?.obstacles.find(item => item.size[0] === 0.7 && item.size[2] === 1.9); if (bench) benchGeometry(bench) },
     () => { const theme = museumPhotoTheme('forest'); if (theme) shrineGeometry(theme.screen) },
 ])

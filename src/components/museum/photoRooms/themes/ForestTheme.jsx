@@ -9,7 +9,7 @@ import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, SkyDome, paintedText
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
 import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost } from './ForestSet'
 import { MOSS, SUN_SIDE, barkUV, mossy, trunkGeometry } from './forestShapes'
-import { asset, compose, craggy, inFootprint, merge, part } from './forestZenGeometry'
+import { asset, compose, craggy, inFootprint, merge, part, pick, swaying, underside, useShaderTime } from './forestZenGeometry'
 import { ForestLife } from './ForestLife'
 import { useSeason } from './roomAmbience'
 
@@ -70,7 +70,6 @@ function leafShape(context, length, width) {
     context.fill()
 }
 
-const pick = (random, list) => list[Math.floor(random() * list.length)]
 
 // Plain geometries merged into one (no vertex colours).
 const mergeParts = list => mergeGeometries(list.map(item => {
@@ -505,45 +504,14 @@ const MATERIALS = {
     },
     get pebble() { return this._pebble ??= new THREE.MeshStandardMaterial({ map: rockTexture(), ...reliefMaps(rockTexture(), { strength: 3, roughness: [0.9, 0.5] }) }) },
     // Stream stones: darker and glossy where the water keeps them wet.
-    get wetStone() { return this._wetStone ??= new THREE.MeshStandardMaterial({ map: rockTexture(), ...reliefMaps(rockTexture(), { strength: 3, roughness: [0.5, 0.22] }) }) },
-    get leaves() { return this._leaves ??= swaying(new THREE.MeshStandardMaterial({ map: leafTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.75, vertexColors: true }), 0.06) },
-    get fern() { return this._fern ??= swaying(new THREE.MeshStandardMaterial({ map: fernTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8, vertexColors: true }), 0.05) },
+    get wetStone() { return this._wetStone ??= new THREE.MeshStandardMaterial({ map: rockTexture(), ...reliefMaps(rockTexture(), { strength: 3, roughness: [0.5, 0.22] }), vertexColors: true }) },
+    get leaves() { return this._leaves ??= swaying(new THREE.MeshStandardMaterial({ map: leafTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.75, vertexColors: true }), 0.06, 'forest-sway', [1.3, 1.1]) },
+    get fern() { return this._fern ??= swaying(new THREE.MeshStandardMaterial({ map: fernTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8, vertexColors: true }), 0.05, 'forest-sway', [1.3, 1.1]) },
     get litter() { return this._litter ??= new THREE.MeshStandardMaterial({ map: litterTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }) },
     get bloom() { return this._bloom ??= new THREE.MeshStandardMaterial({ map: bloomTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6 }) },
     get stem() { return this._stem ??= new THREE.MeshStandardMaterial({ color: '#4a6a26', roughness: 0.8 }) },
     get cap() { return this._cap ??= new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45 }) },
     get capStem() { return this._capStem ??= new THREE.MeshStandardMaterial({ color: '#efe4cc', roughness: 0.8 }) },
-}
-
-// Foliage that stirs in the breeze: the instance's tip moves, its root stays.
-function swaying(material, amount) {
-    material.onBeforeCompile = shader => {
-        shader.uniforms.time = { value: 0 }
-        shader.uniforms.swayAmount = { value: amount }
-        material.userData.shader = shader
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nuniform float time;\nuniform float swayAmount;')
-            .replace('#include <begin_vertex>', `#include <begin_vertex>
-                #ifdef USE_INSTANCING
-                    vec3 swayRoot = instanceMatrix[3].xyz;
-                    float swayPhase = swayRoot.x * 0.37 + swayRoot.z * 0.29;
-                    float swayLift = max(position.y, 0.0) + 0.5;
-                    transformed.x += sin(time * 1.3 + swayPhase) * swayAmount * swayLift;
-                    transformed.z += cos(time * 1.1 + swayPhase * 1.3) * swayAmount * 0.7 * swayLift;
-                #endif`)
-    }
-    // One program for every swaying material here (the amount is a uniform).
-    material.customProgramCacheKey = () => 'forest-sway'
-    return material
-}
-
-function useShaderTime(materials) {
-    useFrame(({ clock }) => {
-        for (const material of materials) {
-            const uniform = material.userData.shader?.uniforms.time
-            if (uniform) uniform.value = clock.elapsedTime
-        }
-    })
 }
 
 // ------------------------------------------------------------------ grass
@@ -562,18 +530,18 @@ function grassMaterial() {
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>\nuniform float time;\nuniform float windGust;\nuniform float windFront;\nuniform float windDir;\n${GLSL_NOISE}`)
             .replace('#include <begin_vertex>', `#include <begin_vertex>
-                vec3 rootWorld = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-                float gust = kitNoise(vec3(rootWorld.xz * 0.12 + vec2(time * 0.35, time * 0.2), time * 0.1));
-                float bend = position.y * position.y * (0.25 + 0.75 * gust);
-                transformed.x += bend * 0.55 * sin(time * 1.6 + rootWorld.x * 0.4);
-                transformed.z += bend * 0.35 * cos(time * 1.3 + rootWorld.z * 0.4);
-                float windAt = rootWorld.x * windDir - windFront;
-                float wave = windGust * exp(-windAt * windAt * 0.02) * (0.75 + 0.25 * sin(time * 7.0 + rootWorld.z * 1.3));
-                transformed.x += position.y * position.y * wave * 0.7 * windDir;
-                transformed.y -= position.y * position.y * wave * 0.12;`)
+vec3 rootWorld = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+float gust = kitNoise(vec3(rootWorld.xz * 0.12 + vec2(time * 0.35, time * 0.2), time * 0.1));
+float bend = position.y * position.y * (0.25 + 0.75 * gust);
+transformed.x += bend * 0.55 * sin(time * 1.6 + rootWorld.x * 0.4);
+transformed.z += bend * 0.35 * cos(time * 1.3 + rootWorld.z * 0.4);
+float windAt = rootWorld.x * windDir - windFront;
+float wave = windGust * exp(-windAt * windAt * 0.02) * (0.75 + 0.25 * sin(time * 7.0 + rootWorld.z * 1.3));
+transformed.x += position.y * position.y * wave * 0.7 * windDir;
+transformed.y -= position.y * position.y * wave * 0.12;`)
             .replace('#include <color_vertex>', `#include <color_vertex>
-                vColor.rgb *= mix(0.32, 1.12, position.y);
-                vColor.rgb = mix(vColor.rgb, vColor.rgb * vec3(1.45, 1.2, 0.62), position.y * position.y * 0.7);`)
+vColor.rgb *= mix(0.32, 1.12, position.y);
+vColor.rgb = mix(vColor.rgb, vColor.rgb * vec3(1.45, 1.2, 0.62), position.y * position.y * 0.7);`)
     }
     material.customProgramCacheKey = () => 'forest-grass'
     return material
@@ -593,36 +561,43 @@ const clear = (theme, pad, treePad, quality) => {
         || (Math.abs(x - FOOTBRIDGE[0]) < 2.3 + pad && Math.abs(z - FOOTBRIDGE[1]) < 0.8 + pad)
 }
 
+// A tuft of three narrow blades (0..1 tall) arching out from one root, each
+// a little different in shade; `rows` [height, width] up each blade.
+function grassTuft(rows) {
+    const positions = []
+    const colors = []
+    const indices = []
+    for (const [blade, angle, lean, width, shade] of [[0, 0.2, 0.16, 0.016, 1], [1, 2.3, 0.22, 0.014, 0.86], [2, 4.3, 0.1, 0.018, 0.94]]) {
+        const out = [Math.cos(angle), Math.sin(angle)]
+        const across = [-out[1], out[0]]
+        const first = positions.length / 3
+        for (const [t, w] of rows) {
+            const reach = 0.012 + lean * t * t
+            for (const side of w ? [-1, 1] : [0]) {
+                positions.push(out[0] * reach + across[0] * side * width * w, t, out[1] * reach + across[1] * side * width * w)
+                colors.push(shade, shade, shade * (0.92 + blade * 0.05))
+            }
+        }
+        for (let row = 0; row < rows.length - 2; row += 1) {
+            const a = first + row * 2
+            indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+        }
+        const tip = first + (rows.length - 2) * 2
+        indices.push(tip, tip + 1, tip + 2)
+    }
+    const blade = new THREE.BufferGeometry()
+    blade.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    blade.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    blade.setIndex(indices)
+    blade.computeVertexNormals()
+    return blade
+}
+
 function buildGrass(theme, quality) {
     {
-        // A tuft of three narrow blades (0..1 tall) arching out from one root,
-        // each a little different in shade.
-        const positions = []
-        const colors = []
-        const indices = []
-        const rows = [[0, 1], [0.45, 0.72], [0.8, 0.34], [1, 0]]
-        for (const [blade, angle, lean, width, shade] of [[0, 0.2, 0.16, 0.016, 1], [1, 2.3, 0.22, 0.014, 0.86], [2, 4.3, 0.1, 0.018, 0.94]]) {
-            const out = [Math.cos(angle), Math.sin(angle)]
-            const across = [-out[1], out[0]]
-            const first = positions.length / 3
-            for (const [t, w] of rows) {
-                const reach = 0.012 + lean * t * t
-                for (const side of w ? [-1, 1] : [0]) {
-                    positions.push(out[0] * reach + across[0] * side * width * w, t, out[1] * reach + across[1] * side * width * w)
-                    colors.push(shade, shade, shade * (0.92 + blade * 0.05))
-                }
-            }
-            for (let row = 0; row < 2; row += 1) {
-                const a = first + row * 2
-                indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
-            }
-            indices.push(first + 4, first + 5, first + 6)
-        }
-        const blade = new THREE.BufferGeometry()
-        blade.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-        blade.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-        blade.setIndex(indices)
-        blade.computeVertexNormals()
+        const blade = grassTuft([[0, 1], [0.45, 0.72], [0.8, 0.34], [1, 0]])
+        // The short sward, a hand high: one bend in each blade is enough.
+        const short = grassTuft([[0, 1], [0.6, 0.56], [1, 0]])
         const random = seeded(77)
         const blocked = clear(theme, 0.06, 1.45, quality)
         const count = quality === 'high' ? 11000 : 3800
@@ -643,16 +618,27 @@ function buildGrass(theme, quality) {
             result.push({ position: [x, 0, z], rotation: [0, random() * Math.PI * 2, 0], scale: [spread, h, spread], color: pick(random, tints) })
         }
         // A short sward filling between the tufts, so the meadow reads as turf, not soil.
+        const sward = []
         for (let index = 0; index < (quality === 'high' ? 7000 : 2200); index += 1) {
             const x = (random() - 0.5) * 34
             const z = 1 - random() * 40
             if (z < 0.4 && z > -31 && Math.abs(x - pathX(z)) < pathWidth(z) / 2 + 0.05 + 0.3 * random()) continue
             if ((z > -1.4 && Math.abs(x) < 1.8) || (x < -13.7 && x > -16.8) || blocked(x, z)) continue
             const spread = 1.3 + random() * 0.8
-            result.push({ position: [x, 0, z], rotation: [0, random() * Math.PI * 2, 0], scale: [spread, 0.12 + random() * 0.2, spread], color: pick(random, tints) })
+            sward.push({ position: [x, 0, z], rotation: [0, random() * Math.PI * 2, 0], scale: [spread, 0.12 + random() * 0.2, spread], color: pick(random, tints) })
+        }
+        const reeds = ['#5a7428', '#6e8a30', '#4a6224', '#8a8a3a'].map(colour => new THREE.Color(colour))
+        // Grass hanging out over the water from both edges, hiding the line
+        // where the bank meets it.
+        for (let index = 0; index < (quality === 'high' ? 340 : 120); index += 1) {
+            const side = random() < 0.5 ? -1 : 1
+            const rz = 3 - random() * 44
+            const rx = streamEdge(rz, side) + side * (0.02 + random() * 0.12)
+            if (blocked(rx, rz)) continue
+            const lean = 0.5 + random() * 0.45
+            result.push({ position: [rx, 0, rz], rotation: [0, 0, side * lean], scale: [1.1 + random() * 0.4, 0.35 + random() * 0.4, 1.1 + random() * 0.4], color: pick(random, reeds) })
         }
         // Reeds along both banks of the stream.
-        const reeds = ['#5a7428', '#6e8a30', '#4a6224', '#8a8a3a'].map(colour => new THREE.Color(colour))
         for (let index = 0; index < (quality === 'high' ? 520 : 200); index += 1) {
             const side = random() < 0.5 ? -1 : 1
             const rx = -15.2 + side * (1.3 + random() * 0.55)
@@ -661,12 +647,12 @@ function buildGrass(theme, quality) {
             result.push({ position: [rx, 0, rz], rotation: [0, random() * Math.PI, 0],
                 scale: [1.2 + random() * 0.5, 0.9 + random() * 0.9, 1.2 + random() * 0.5], color: pick(random, reeds) })
         }
-        return { geometry: blade, material: grassMaterial(), items: result }
+        return { geometry: blade, material: grassMaterial(), items: result, short, sward }
     }
 }
 
 function Grass({ theme, quality, ambience }) {
-    const { geometry, material, items } = useMemo(() => prebuilt(`forest-grass:${theme.id}:${quality}`, () => buildGrass(theme, quality)), [quality, theme])
+    const { geometry, material, items, short, sward } = useMemo(() => prebuilt(`forest-grass:${theme.id}:${quality}`, () => buildGrass(theme, quality)), [quality, theme])
     useShaderTime([material])
     useFrame(() => {
         const { wind } = material.userData
@@ -677,7 +663,7 @@ function Grass({ theme, quality, ambience }) {
         const sway = MATERIALS.leaves.userData.shader?.uniforms.swayAmount
         if (sway) sway.value = 0.06 * (1 + 2.2 * ambience.gust)
     })
-    return <group name="grass"><Instances geometry={geometry} material={material} items={items} /></group>
+    return <group name="grass"><Instances geometry={geometry} material={material} items={items} /><Instances geometry={short} material={material} items={sward} /></group>
 }
 
 // ------------------------------------------------------------------ trees
@@ -1111,7 +1097,7 @@ function GroundCover({ theme, quality }) {
             new THREE.TorusGeometry(0.024, 0.006, 5, 10).rotateX(Math.PI / 2).translate(0, 0.1, 0),
             new THREE.CircleGeometry(0.071, 14).rotateX(Math.PI / 2).translate(0, 0.128, 0)]),
         cap: new THREE.SphereGeometry(0.075, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2),
-        pebble: rockGeometry(61, 1, 1, 0.6),
+        pebble: underside(rockGeometry(61, 1, 1, 0.6), [1.3, 0.8, 1]),
     }), [])
     useShaderTime([MATERIALS.fern])
     return <group name="ground-cover">
@@ -1136,7 +1122,7 @@ function rockLayout(theme) {
     const list = []
     const rocks = theme.obstacles.filter(obstacle => obstacle.size[0] > 1.2 && obstacle.size[0] < 3 && obstacle.size[2] < 3 && obstacle.shade !== false)
     rocks.forEach(({ position: [x, , z], size: [w, , d], rotationY }, index) => {
-        list.push({ label: `boulder-${index}`, seed: 30 + index, detail: 3, at: [x, 0.15, z], turn: rotationY, scale: [w * 0.55, 0.95, d * 0.6] })
+        list.push({ label: `boulder-${index}`, seed: 30 + index, detail: 4, at: [x, 0.15, z], turn: rotationY, scale: [w * 0.55, 0.95, d * 0.6] })
         for (let extra = 0; extra < 2; extra += 1) {
             const a = random() * Math.PI * 2
             const s = 0.3 + random() * 0.25
@@ -1161,17 +1147,45 @@ function rockLayout(theme) {
     return list
 }
 
+// Two sets of fissures across a boulder (0 away from one, 1 in it), in its own space.
+const fissure = p => Math.max(...[[0.8, 0.25, 0.55, 6.2], [-0.35, 0.5, 0.8, 5.1]].map(([a, b, c, k]) =>
+    1 - THREE.MathUtils.smoothstep(Math.abs(Math.sin((p.x * a + p.y * b + p.z * c) * k + 1.6 * Math.sin(p.y * 4.1 + p.x * 2.3))), 0.04, 0.24)))
+const LICHEN = new THREE.Color('#c4c6ae')
+const ALGAE = new THREE.Color('#5e6e3a')
+const DRY = new THREE.Color('#d8d2c0')
+const LICHEN_GOLD = new THREE.Color('#c8b46a')
+// A boulder's sides weathered back into ledges (bedding planes), and its
+// fissures cut a little in.
+function ledges(point, normal, position, index) {
+    const side = 1 - Math.abs(normal.y)
+    const h = point.y / 0.2 + 0.15 * Math.sin(point.x * 3.1 + point.z * 2.3)
+    const step = (Math.floor(h) + THREE.MathUtils.smoothstep(h - Math.floor(h), 0.6, 0.92)) * 0.2
+    const inward = 0.045 * side * (1 - THREE.MathUtils.smoothstep(h - Math.floor(h), 0.55, 0.95)) + 0.05 * fissure(point)
+    position.setXYZ(index, point.x - normal.x * inward, THREE.MathUtils.lerp(point.y, step, 0.35 * side), point.z - normal.z * inward)
+}
+
 // Mossy boulders: the room's rock obstacles, each a cluster, plus stones
 // along the stream banks. One merged mesh, moss painted on the tops.
 function buildRocks(theme) {
     {
-        const mossTop = (color, point, normal) => {
+        // Moss on the tops; on the big boulders, crusts of pale lichen on the
+        // bare stone and dark fissures (cut in by `split`, below).
+        const local = new THREE.Vector3()
+        const mossTop = inverse => (color, point, normal) => {
+            const boulder = inverse
             const moss = THREE.MathUtils.smoothstep(normal.y, 0.25, 0.75) * (0.7 + 0.3 * Math.sin(point.x * 5 + point.z * 4))
             color.lerp(MOSS, THREE.MathUtils.clamp(moss, 0, 0.9))
+            if (!boulder) return
+            const lichen = Math.sin(point.x * 9.1 + Math.sin(point.z * 7.3)) * Math.sin(point.z * 8.7 + point.y * 6.1) * Math.sin(point.y * 7.9 - point.x * 3.3)
+            color.lerp(lichen > 0 ? LICHEN : LICHEN_GOLD, THREE.MathUtils.smoothstep(Math.abs(lichen), 0.22, 0.42) * 0.7 * (1 - moss * 0.8))
+            color.multiplyScalar(1 - 0.62 * fissure(local.copy(point).applyMatrix4(inverse)))
         }
         return merge(rockLayout(theme).map(({ label, seed, detail, at, turn, scale }) => {
             asset(label)
-            return part(craggy(rockGeometry(seed, 1, detail), seed, detail > 2 ? 0.05 : 0.07), compose(at, [0, turn, 0], scale), label.startsWith('bank') ? '#c8c4b8' : '#d8d4c8', mossTop)
+            const boulder = detail > 3
+            const matrix = compose(at, [0, turn, 0], scale)
+            return part(craggy(rockGeometry(seed, 1, detail), seed, boulder ? 0.05 : 0.07, boulder ? ledges : null), matrix,
+                label.startsWith('bank') ? '#c8c4b8' : '#d8d4c8', mossTop(boulder && matrix.clone().invert()))
         }))
     }
 }
@@ -1189,46 +1203,46 @@ uniform sampler2D foamMap; uniform vec3 sunDir;
 varying vec2 vUv; varying vec3 vWorld;
 ${GLSL_NOISE}
 float waves(vec2 p) {
-    return kitNoise(vec3(p.x * 3.2, p.y * 1.1 + time * 1.3, time * 0.35)) + 0.5 * kitNoise(vec3(p.x * 7.0, p.y * 2.6 + time * 2.1, time * 0.6));
+return kitNoise(vec3(p.x * 3.2, p.y * 1.1 + time * 1.3, time * 0.35)) + 0.5 * kitNoise(vec3(p.x * 7.0, p.y * 2.6 + time * 2.1, time * 0.6));
 }
 void main() {
-    vec3 view = normalize(cameraPosition - vWorld);
-    // Ripples on the current: a normal from the slope of moving noise.
-    float h = waves(vWorld.xz);
-    vec3 n = normalize(vec3((h - waves(vWorld.xz + vec2(0.06, 0.0))) * 0.9, 1.0, (h - waves(vWorld.xz + vec2(0.0, 0.06))) * 0.6));
-    float fresnel = pow(1.0 - clamp(dot(view, n), 0.0, 1.0), 3.0);
-    float body = kitFbm(vec3(vWorld.x * 1.6, vWorld.z * 0.5 + time * 0.8, time * 0.25));
-    float streaks = smoothstep(0.5, 0.85, kitNoise(vec3(vWorld.x * 2.6, vWorld.z * 0.3 + time * 1.1, time * 0.2)));
-    float edge = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
-    float middle = smoothstep(0.0, 0.45, vUv.x) * smoothstep(1.0, 0.55, vUv.x);
-    // Deeper and darker down the middle, the bed showing through at the edges.
-    vec3 colour = mix(deepColour * 2.4 + vec3(0.02, 0.025, 0.01), deepColour, middle) * (0.85 + 0.4 * body);
-    // Mostly the dark canopy mirrored, with sky where the leaves part.
-    float gaps = smoothstep(0.55, 0.8, kitNoise(vec3(vWorld.xz * 0.35 + n.xz * 0.8, 0.0)));
-    vec3 mirrored = mix(vec3(0.012, 0.018, 0.01), skyColour, gaps * 0.5);
-    colour = mix(colour, mirrored, clamp(0.15 + fresnel * 0.55 + streaks * 0.1, 0.0, 0.7));
-    vec3 bounce = reflect(-view, n);
-    colour += sunColour * (pow(max(dot(bounce, sunDir), 0.0), 90.0) * 1.6 + pow(kitNoise(vec3(vWorld.x * 7.0, vWorld.z * 3.0 + time * 2.2, time * 0.8)), 26.0) * 1.5);
-    // White water round the stones and rounds, trailing off downstream.
-    vec2 foamUv = vec2((vWorld.x + 16.6) / 2.8, (4.0 - vWorld.z) / 46.0);
-    vec2 rocks = texture2D(foamMap, foamUv).rg;
-    float churn = kitNoise(vec3(vWorld.x * 9.0, vWorld.z * 5.0 + time * 2.6, time * 1.2));
-    float foam = clamp(rocks.r * (0.45 + 0.8 * churn) + rocks.g * smoothstep(0.55, 0.8, churn), 0.0, 1.0);
-    foam = max(foam, (1.0 - edge) * smoothstep(0.45, 0.75, kitNoise(vec3(vWorld.xz * 6.0 + vec2(0.0, time * 1.5), time))) * 0.5);
-    colour = mix(colour, skyColour * 1.6 + sunColour * 0.18 + vec3(0.04), foam * 0.65);
-    // Rings spreading where a skipped stone touched, carried off downstream.
-    float ring = 0.0;
-    for (int i = 0; i < 8; i++) {
-        float age = time - ripples[i].z;
-        if (age < 0.0 || age > 2.2) continue;
-        vec2 centre = ripples[i].xy - vec2(0.0, age * 0.3);
-        float d = length(vWorld.xz - centre) - (0.04 + age * 0.6);
-        ring += ripples[i].w * (exp(-d * d * 900.0) + 0.5 * exp(-(d + 0.12) * (d + 0.12) * 900.0)) * (1.0 - age / 2.2);
-    }
-    colour += vec3(0.75, 0.68, 0.5) * ring * 0.55;
-    gl_FragColor = vec4(colour, mix(0.6, 0.94, middle) + 0.3 * foam);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
+vec3 view = normalize(cameraPosition - vWorld);
+// Ripples on the current: a normal from the slope of moving noise.
+float h = waves(vWorld.xz);
+vec3 n = normalize(vec3((h - waves(vWorld.xz + vec2(0.06, 0.0))) * 0.9, 1.0, (h - waves(vWorld.xz + vec2(0.0, 0.06))) * 0.6));
+float fresnel = pow(1.0 - clamp(dot(view, n), 0.0, 1.0), 3.0);
+float body = kitFbm(vec3(vWorld.x * 1.6, vWorld.z * 0.5 + time * 0.8, time * 0.25));
+float streaks = smoothstep(0.5, 0.85, kitNoise(vec3(vWorld.x * 2.6, vWorld.z * 0.3 + time * 1.1, time * 0.2)));
+float edge = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+float middle = smoothstep(0.0, 0.45, vUv.x) * smoothstep(1.0, 0.55, vUv.x);
+// Deeper and darker down the middle, the bed showing through at the edges.
+vec3 colour = mix(deepColour * 2.4 + vec3(0.02, 0.025, 0.01), deepColour, middle) * (0.85 + 0.4 * body);
+// Mostly the dark canopy mirrored, with sky where the leaves part.
+float gaps = smoothstep(0.55, 0.8, kitNoise(vec3(vWorld.xz * 0.35 + n.xz * 0.8, 0.0)));
+vec3 mirrored = mix(vec3(0.012, 0.018, 0.01), skyColour, gaps * 0.5);
+colour = mix(colour, mirrored, clamp(0.15 + fresnel * 0.55 + streaks * 0.1, 0.0, 0.7));
+vec3 bounce = reflect(-view, n);
+colour += sunColour * (pow(max(dot(bounce, sunDir), 0.0), 90.0) * 1.6 + pow(kitNoise(vec3(vWorld.x * 7.0, vWorld.z * 3.0 + time * 2.2, time * 0.8)), 26.0) * 1.5);
+// White water round the stones and rounds, trailing off downstream.
+vec2 foamUv = vec2((vWorld.x + 16.6) / 2.8, (4.0 - vWorld.z) / 46.0);
+vec2 rocks = texture2D(foamMap, foamUv).rg;
+float churn = kitNoise(vec3(vWorld.x * 9.0, vWorld.z * 5.0 + time * 2.6, time * 1.2));
+float foam = clamp(rocks.r * (0.45 + 0.8 * churn) + rocks.g * smoothstep(0.55, 0.8, churn), 0.0, 1.0);
+foam = max(foam, (1.0 - edge) * smoothstep(0.45, 0.75, kitNoise(vec3(vWorld.xz * 6.0 + vec2(0.0, time * 1.5), time))) * 0.5);
+colour = mix(colour, skyColour * 1.6 + sunColour * 0.18 + vec3(0.04), foam * 0.65);
+// Rings spreading where a skipped stone touched, carried off downstream.
+float ring = 0.0;
+for (int i = 0; i < 8; i++) {
+float age = time - ripples[i].z;
+if (age < 0.0 || age > 2.2) continue;
+vec2 centre = ripples[i].xy - vec2(0.0, age * 0.3);
+float d = length(vWorld.xz - centre) - (0.04 + age * 0.6);
+ring += ripples[i].w * (exp(-d * d * 900.0) + 0.5 * exp(-(d + 0.12) * (d + 0.12) * 900.0)) * (1.0 - age / 2.2);
+}
+colour += vec3(0.75, 0.68, 0.5) * ring * 0.55;
+gl_FragColor = vec4(colour, mix(0.6, 0.94, middle) + 0.3 * foam);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
 }`
 
 // The plank footbridge over the stream past the shrine (out of bounds).
@@ -1256,7 +1270,9 @@ function streamRibbon(side, reach, y, fade) {
             const x = side ? streamEdge(z, side) + side * (-0.12 + u * reach) : THREE.MathUtils.lerp(streamEdge(z, -1), streamEdge(z, 1), u)
             positions.push(x, y, z)
             uvs.push(side ? u : u, (4 - z) / 46)
-            colors.push(1, 1, 1, fade ? THREE.MathUtils.smoothstep(1 - u, 0, 0.55) * (0.85 + 0.15 * Math.sin(z * 3.1 + u)) : 1)
+            // The bank dark and wet at the water, drying out over the grass.
+            const wet = fade ? 0.5 + 0.5 * THREE.MathUtils.smoothstep(u, 0.1, 0.45) : 1
+            colors.push(wet, wet, wet, fade ? THREE.MathUtils.smoothstep(1 - u, 0, 0.55) * (0.85 + 0.15 * Math.sin(z * 3.1 + u)) : 1)
         }
         rows += 1
     }
@@ -1338,18 +1354,37 @@ function Stream({ theme, quality, ripples }) {
         water.uniforms.foamMap.value = foam
         return () => foam.dispose()
     }, [water, foam])
-    const stone = useMemo(() => rockGeometry(5, 1, 2), [])
+    const stone = useMemo(() => {
+        // Dry and pale where they stand out of the water, a green slick of
+        // algae at the waterline, dark below it.
+        const geometry = underside(rockGeometry(5, 1, 2))
+        const position = geometry.getAttribute('position')
+        const colors = new Float32Array(position.count * 3)
+        const tone = new THREE.Color()
+        for (let index = 0; index < position.count; index += 1) {
+            const y = position.getY(index)
+            tone.setRGB(0.62, 0.62, 0.6).lerp(ALGAE, THREE.MathUtils.smoothstep(y, -0.05, 0.2) * (1 - THREE.MathUtils.smoothstep(y, 0.25, 0.45)))
+                .lerp(DRY, THREE.MathUtils.smoothstep(y, 0.38, 0.6)).toArray(colors, index * 3)
+        }
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+        return geometry
+    }, [])
     const bed = useMemo(() => new THREE.MeshStandardMaterial({ map: paintedTexture('forest-streambed', 512, (context, size, random) => speckle(context, size, random, {
         base: '#3a3a2a', flecks: ['#5a5844', '#2a2a1e', '#6a6650', '#48463a'], blotches: [['rgba(90,86,70,0.5)', 40, 30], ['rgba(20,24,16,0.5)', 20, 40]], count: 12000, flecksSize: [1, 4],
     }), { repeat: [1, 14] }), roughness: 0.4 }), [])
     const banks = useMemo(() => new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, vertexColors: true, map: paintedTexture('forest-mud', 512, (context, size, random) => speckle(context, size, random, {
         base: '#3a3020', flecks: ['#2a2216', '#4a3e2a', '#5a5030', '#3e4a22'], blotches: [['rgba(60,80,30,0.25)', 24, 50], ['rgba(20,16,10,0.25)', 24, 40]], count: 9000,
     }), { repeat: [1, 10] }), roughness: 0.55 }), [])
-    const ribbons = useMemo(() => ({ water: streamRibbon(0, 1, 0.03, false), banks: [-1, 1].map(side => streamRibbon(side, 0.75, 0.008, true)) }), [])
-    useLayoutEffect(() => () => { ribbons.water.dispose(); ribbons.banks.forEach(item => item.dispose()) }, [ribbons])
+    const ribbons = useMemo(() => {
+        const sides = [-1, 1].map(side => streamRibbon(side, 0.75, 0.008, true))
+        const banks = mergeGeometries(sides, false)
+        sides.forEach(item => item.dispose())
+        return { water: streamRibbon(0, 1, 0.03, false), banks }
+    }, [])
+    useLayoutEffect(() => () => { ribbons.water.dispose(); ribbons.banks.dispose() }, [ribbons])
     return <group>
         <mesh material={bed} position={[-15.2, -0.12, -19]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[2.8, 46]} /></mesh>
-        {ribbons.banks.map((geometry, index) => <mesh key={index} geometry={geometry} material={banks} />)}
+        <mesh geometry={ribbons.banks} material={banks} />
         <mesh material={water} geometry={ribbons.water} />
         <Instances geometry={stone} material={MATERIALS.wetStone} items={stones} />
     </group>
@@ -1642,6 +1677,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
 }
 
 prebuildWhenIdle([
+    floorTexture, pathTexture, barkTexture, rockTexture, leafTexture, fernTexture,
     () => treelineTexture(...TREELINES.near),
     () => treelineTexture(...TREELINES.far),
     () => { const theme = museumPhotoTheme('forest'); if (theme) buildGrassOnce(theme) },

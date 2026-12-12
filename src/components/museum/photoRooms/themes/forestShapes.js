@@ -60,14 +60,17 @@ export function woodUV(geometry, tile = 0.9) {
     const normal = geometry.getAttribute('normal')
     const uv = new Float32Array(position.count * 2)
     const p = [0, 0, 0]
-    const n = [0, 0, 0]
     for (let index = 0; index < position.count; index += 1) {
         p[0] = position.getX(index); p[1] = position.getY(index); p[2] = position.getZ(index)
-        n[0] = Math.abs(normal.getX(index)); n[1] = Math.abs(normal.getY(index)); n[2] = Math.abs(normal.getZ(index))
-        const facing = n.indexOf(Math.max(...n))
-        const others = [0, 1, 2].filter(axis => axis !== facing)
-        const along = others.includes(long) ? long : others[0]
-        const across = others.find(axis => axis !== along)
+        const nx = Math.abs(normal.getX(index))
+        const ny = Math.abs(normal.getY(index))
+        const nz = Math.abs(normal.getZ(index))
+        const facing = nx >= ny && nx >= nz ? 0 : ny >= nz ? 1 : 2
+        // The other two axes: along the grain (the longest, if it is one of them) and across.
+        const first = facing === 0 ? 1 : 0
+        const second = facing === 2 ? 1 : 2
+        const along = long !== facing ? long : first
+        const across = along === first ? second : first
         uv[index * 2] = p[along] / tile
         uv[index * 2 + 1] = p[across] / tile + facing * 0.37
     }

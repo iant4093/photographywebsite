@@ -8,6 +8,7 @@ import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { useMuseumProp } from '../../useMuseumProp'
 import { createMuseumEmitter, playMuseumSound } from '../../museumSound'
 import { birdhouseAt } from './forestShapes'
+import { bake } from './forestZenGeometry'
 
 // Things to do in Firefly Glade: ring the shrine's bell (and fireflies rise
 // from the flowers), knock on the birdhouse (a robin pops out and flies off
@@ -62,30 +63,30 @@ attribute vec4 seed;
 uniform float age; uniform float size; uniform float pixelRatio; uniform vec3 origin; uniform vec3 spread;
 varying float vAlpha; varying float vSeed;
 void main() {
-    float t = age - seed.w * 1.8;
-    float k = max(t, 0.0);
-    float life = 6.5 + seed.y * 3.5;
-    vec3 p = origin + vec3((seed.x - 0.5) * spread.x, seed.z * spread.y, (seed.y - 0.5) * spread.z);
-    p.y += k * (0.32 + 0.4 * seed.z);
-    p.x += sin(k * (0.9 + seed.y) + seed.x * 30.0) * 0.45 * min(k, 1.0);
-    p.z += cos(k * (0.8 + seed.x) + seed.z * 40.0) * 0.35 * min(k, 1.0);
-    float blink = 0.55 + 0.45 * sin(k * (4.0 + seed.w * 4.0) + seed.x * 50.0);
-    vAlpha = smoothstep(0.0, 0.7, t) * (1.0 - smoothstep(life - 2.5, life, t)) * blink;
-    vSeed = seed.w;
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mv;
-    gl_PointSize = vAlpha > 0.002 ? size * pixelRatio * (0.7 + 0.6 * seed.x) * (240.0 / max(-mv.z, 0.5)) : 0.0;
+float t = age - seed.w * 1.8;
+float k = max(t, 0.0);
+float life = 6.5 + seed.y * 3.5;
+vec3 p = origin + vec3((seed.x - 0.5) * spread.x, seed.z * spread.y, (seed.y - 0.5) * spread.z);
+p.y += k * (0.32 + 0.4 * seed.z);
+p.x += sin(k * (0.9 + seed.y) + seed.x * 30.0) * 0.45 * min(k, 1.0);
+p.z += cos(k * (0.8 + seed.x) + seed.z * 40.0) * 0.35 * min(k, 1.0);
+float blink = 0.55 + 0.45 * sin(k * (4.0 + seed.w * 4.0) + seed.x * 50.0);
+vAlpha = smoothstep(0.0, 0.7, t) * (1.0 - smoothstep(life - 2.5, life, t)) * blink;
+vSeed = seed.w;
+vec4 mv = modelViewMatrix * vec4(p, 1.0);
+gl_Position = projectionMatrix * mv;
+gl_PointSize = vAlpha > 0.002 ? size * pixelRatio * (0.7 + 0.6 * seed.x) * (240.0 / max(-mv.z, 0.5)) : 0.0;
 }`
 
 const RISE_FRAGMENT = /* glsl */`
 uniform vec3 colour; uniform vec3 colourB;
 varying float vAlpha; varying float vSeed;
 void main() {
-    // A hot core in a soft halo, so they read against the sunlit trees.
-    float r = length(gl_PointCoord - 0.5) * 2.0;
-    float a = pow(max(0.0, 1.0 - r), 2.2) + 0.9 * smoothstep(0.32, 0.0, r);
-    gl_FragColor = vec4(mix(colour, colourB, vSeed), a * vAlpha);
-    #include <colorspace_fragment>
+// A hot core in a soft halo, so they read against the sunlit trees.
+float r = length(gl_PointCoord - 0.5) * 2.0;
+float a = pow(max(0.0, 1.0 - r), 2.2) + 0.9 * smoothstep(0.32, 0.0, r);
+gl_FragColor = vec4(mix(colour, colourB, vSeed), a * vAlpha);
+#include <colorspace_fragment>
 }`
 
 const RISE_LIFE = 12
@@ -156,6 +157,15 @@ function ropeGeometry() {
         geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
         return geometry
     })
+    // The tassel at its foot and the pin it hangs from go with it (one mesh).
+    for (const [geometry, y, colour] of [[new THREE.ConeGeometry(0.06, 0.18, 10), -1.67, '#a8201a'], [new THREE.CylinderGeometry(0.032, 0.032, 0.05, 10), -1.57, '#a8201a'],
+        [new THREE.CylinderGeometry(0.006, 0.006, 0.04, 5), -0.02, '#2a2018']]) {
+        const piece = geometry.translate(0, y, 0).toNonIndexed()
+        geometry.dispose()
+        const tone = new THREE.Color(colour)
+        piece.setAttribute('color', new THREE.BufferAttribute(new Float32Array(piece.getAttribute('position').count * 3).map((_, index) => tone.toArray()[index % 3]), 3))
+        strands.push(piece)
+    }
     const merged = mergeGeometries(strands, false)
     strands.forEach(item => item.dispose())
     return merged
@@ -211,7 +221,7 @@ function suzuGeometry() {
     return merged
 }
 
-prebuildWhenIdle([() => prebuilt('forest-suzu', suzuGeometry)])
+prebuildWhenIdle([() => prebuilt('forest-suzu', suzuGeometry), () => prebuilt('forest-bell-rope', ropeGeometry)])
 
 // A bronze suzu hung from an iron bracket on the shrine's right post, with a
 // braided rope to shake it by. Ringing it swings the bell, flashes it gold,
@@ -235,11 +245,15 @@ export function ShrineBell({ screen, scope, active }) {
         hollow: new THREE.MeshStandardMaterial({ color: '#120c06', roughness: 0.9 }),
         iron: new THREE.MeshStandardMaterial({ color: '#2a2018', metalness: 0.5, roughness: 0.5 }),
         rope: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
-        tassel: new THREE.MeshStandardMaterial({ color: '#a8201a', roughness: 0.85 }),
     }), [])
-    const rope = useMemo(() => ropeGeometry(), [])
     const suzu = prebuilt('forest-suzu', suzuGeometry)
-    useLayoutEffect(() => () => { Object.values(materials).forEach(material => material.dispose()); rope.dispose() }, [materials, rope])
+    const rope = prebuilt('forest-bell-rope', ropeGeometry)
+    // The bracket: an arm out of the post, a curved forged knee under it and a scrolled tip.
+    const bracket = useMemo(() => bake([[new THREE.BoxGeometry(0.035, 0.035, 0.46), [pivot[0], pivot[1] + 0.02, postZ + 0.25]],
+        [new THREE.TorusGeometry(0.2, 0.011, 6, 14, Math.PI / 2), [pivot[0], pivot[1] - 0.2, postZ + 0.22], [0, Math.PI / 2, 0]],
+        [new THREE.TorusGeometry(0.03, 0.008, 6, 12, Math.PI * 1.4), [pivot[0], pivot[1] + 0.055, postZ + 0.48], [0, Math.PI / 2, 0]]]), [pivot, postZ])
+    useLayoutEffect(() => () => bracket.dispose(), [bracket])
+    useLayoutEffect(() => () => Object.values(materials).forEach(material => material.dispose()), [materials])
     useMuseumProp({
         id: 'forest-shrine-bell', scope, active, radius: 0.45,
         position: [pivot[0], 1.75, pivot[2]],
@@ -277,20 +291,13 @@ export function ShrineBell({ screen, scope, active }) {
         setFlare(warmth.current, state.warm ** 2 * 0.5)
     })
     return <group>
-        {/* The bracket: an arm out of the post with a brace beneath it. */}
-        <mesh material={materials.iron} position={[pivot[0], pivot[1] + 0.02, postZ + 0.25]}><boxGeometry args={[0.035, 0.035, 0.46]} /></mesh>
-        {/* A curved forged knee under the arm, and a scrolled tip. */}
-        <mesh material={materials.iron} position={[pivot[0], pivot[1] - 0.2, postZ + 0.22]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.2, 0.011, 6, 14, Math.PI / 2]} /></mesh>
-        <mesh material={materials.iron} position={[pivot[0], pivot[1] + 0.055, postZ + 0.48]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.03, 0.008, 6, 12, Math.PI * 1.4]} /></mesh>
+        <mesh material={materials.iron} geometry={bracket} />
         <group ref={swing} position={pivot}>
-            <mesh material={materials.iron} position={[0, -0.02, 0]}><cylinderGeometry args={[0.006, 0.006, 0.04, 5]} /></mesh>
             <group ref={bell} position={[0, -0.2, 0]}>
                 <mesh material={materials.bronze} geometry={suzu} />
                 <mesh material={materials.hollow}><sphereGeometry args={[BELL_R - 0.008, 16, 10]} /></mesh>
             </group>
             <mesh material={materials.rope} geometry={rope} />
-            <mesh material={materials.tassel} position={[0, -1.67, 0]}><coneGeometry args={[0.06, 0.18, 10]} /></mesh>
-            <mesh material={materials.tassel} position={[0, -1.57, 0]}><cylinderGeometry args={[0.032, 0.032, 0.05, 10]} /></mesh>
             <Flare ref={flare} position={[0, -0.2, 0.02]} color="#ffcf6a" size={1.5} />
         </group>
         {/* The whole shrine warming for a few seconds after a ring. */}
