@@ -9,11 +9,12 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import StarshipLife from './StarshipLife'
 import { fitText } from './auroraStarshipParts'
+import { Glows, useCooldown, useGlowSprite } from './auroraStarshipGlows'
 import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeometry, crateLabels, emitterBase, extinguisherCabinet, helmetGeometry, holotablePedestal, lockerGeometry, onFace, planterGeometry,
     pylonGeometry, shuttleClearance, toolChestGeometry } from './starshipParts'
 import { useHappenings } from './roomLife'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { greebleGeometry, ribGeometry } from './starshipHull'
+import { cableTrayGeometry, greebleGeometry, ribGeometry } from './starshipHull'
 
 // What happens on its own (StarshipLife.jsx).
 const HAPPENINGS = [
@@ -601,17 +602,38 @@ function HyperdriveThrottle({ screen, drive, scope, active }) {
 
 // -------------------------------------------------------------------- hull
 
+// Wear on painted machinery: mottled grime, rubbed bright patches, fine
+// scratches and streaks run down from fixings (pale, so vertex colours lead).
+const grimeTexture = () => paintedTexture('ship-grime', 256, (context, size, random) => {
+    speckle(context, size, random, { base: '#f4f5f7', flecks: ['#e8eaed', '#fbfcfd', '#dde0e4'], count: 5000, flecksSize: [0.5, 1.6],
+        blotches: [['rgba(70,60,48,0.16)', 18, 40], ['rgba(255,255,255,0.12)', 10, 30]] })
+    for (let index = 0; index < 60; index += 1) {
+        const [x, y, a, l] = [random() * size, random() * size, random() * Math.PI, 4 + random() * 22]
+        context.strokeStyle = random() < 0.6 ? 'rgba(255,255,255,0.35)' : 'rgba(40,36,30,0.3)'
+        context.lineWidth = 0.5 + random()
+        context.beginPath(); context.moveTo(x, y); context.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); context.stroke()
+    }
+    for (let index = 0; index < 14; index += 1) {
+        const [x, y, l] = [random() * size, random() * size, 20 + random() * 60]
+        const streak = context.createLinearGradient(x, y, x, y + l)
+        streak.addColorStop(0, 'rgba(60,50,40,0.22)'); streak.addColorStop(1, 'rgba(60,50,40,0)')
+        context.fillStyle = streak
+        context.fillRect(x - 1.5, y, 3, l)
+    }
+}, { repeat: [2, 2] })
+
 let shared = null
 function materials() {
     if (shared) return shared
     const hull = hullTexture()
     const relief = reliefMaps(hull, { strength: 2.2, roughness: [0.62, 0.46] })
+    const grime = grimeTexture()
     shared = {
         hull: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#c4ccd8', metalness: 0.35, side: THREE.DoubleSide }),
         hullDark: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#6a7280', metalness: 0.5, side: THREE.DoubleSide }),
         frame: new THREE.MeshStandardMaterial({ color: '#22272f', metalness: 0.8, roughness: 0.32 }),
-        // Ribs and wall machinery, coloured per vertex.
-        structure: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.45 }),
+        // Ribs and wall machinery, coloured per vertex, under a film of wear.
+        structure: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, map: grime, ...reliefMaps(grime, { strength: 1.2, roughness: [0.6, 0.36] }) }),
         // Painted and bare metal fittings, coloured per vertex.
         fit: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 }),
         cyan: new THREE.MeshBasicMaterial({ color: '#57dcff', toneMapped: false }),
@@ -652,14 +674,49 @@ function shipStructure() {
         segments.push([[-COVE_TOP[0], COVE_TOP[1] - 0.12], [COVE_TOP[0], COVE_TOP[1] - 0.12], z])
     }
     const bays = [-1, 1].flatMap(side => [-2.3, -10.1].map(z => [side, z]))
-    return mergeGeometries([ribGeometry(segments), greebleGeometry(bays, LOWER, WINDOW_TOP)], false)
+    // The trays hang between the light panels and the middle strip.
+    const trays = cableTrayGeometry([-1.35, 1.35], COVE_TOP[1] - 0.42, BACK - 0.35, FRONT + 0.45, RIBS, COVE_TOP[1] - 0.3)
+    return mergeGeometries([ribGeometry(segments), greebleGeometry(bays, LOWER, WINDOW_TOP), trays], false)
+}
+
+function conduitGeometry() {
+    const parts = []
+    for (const side of [-1, 1]) {
+        for (const [x, y, r] of [[7.55, 0.28, 0.07], [7.55, 0.5, 0.05], [7.5, 0.95, 0.04], [6.2, 5.55, 0.08], [5.95, 5.85, 0.06]]) {
+            parts.push({ geometry: new THREE.CylinderGeometry(r, r, BACK - FRONT, 10, 1, true), position: [side * x, y, (BACK + FRONT) / 2], rotation: [Math.PI / 2, 0, 0] })
+        }
+        // Junction boxes on the lower wall, and clamps round the conduits between the ribs.
+        for (let z = -0.4; z > FRONT; z -= 2.6) parts.push({ geometry: new THREE.BoxGeometry(0.16, 0.42, 0.5), position: [side * 7.58, 0.62, z] })
+        for (let index = 0; index < RIBS.length - 2; index += 1) parts.push({ geometry: new THREE.BoxGeometry(1.1, 0.08, 2.0), position: [side * 2.7, COVE_TOP[1] - 0.02, (RIBS[index] + RIBS[index + 1]) / 2] })
+        for (let z = -1.65; z > FRONT; z -= 1.3) {
+            for (const [x, y, r] of [[7.55, 0.28, 0.07], [7.55, 0.5, 0.05], [6.2, 5.55, 0.08]]) {
+                parts.push({ geometry: new THREE.TorusGeometry(r + 0.012, 0.014, 5, 14), position: [side * x, y, z] })
+            }
+        }
+    }
+    // The great window's header and mullions.
+    parts.push({ geometry: new THREE.BoxGeometry(COVE_TOP[0] * 2, 0.5, 0.5), position: [0, COVE_TOP[1] - 0.25, FRONT] })
+    for (const x of [-4.6, -1.75, 1.75, 4.6]) parts.push({ geometry: new THREE.BoxGeometry(0.2, COVE_TOP[1] - 0.9, 0.36), position: [x, (0.9 + COVE_TOP[1]) / 2, FRONT] })
+    return merge(parts)
+}
+
+function lightStripGeometry() {
+    const box = (size, position) => ({ geometry: new THREE.BoxGeometry(...size), position })
+    const [length, middle] = [BACK - FRONT, (BACK + FRONT) / 2]
+    const cyanParts = [-1, 1].flatMap(side => [box([0.05, 0.04, length - 0.4], [side * (LOWER[0] - 0.16), LOWER[1] - 0.02, middle]),
+        box([0.05, 0.05, length - 0.4], [side * (WINDOW_TOP[0] - 0.2), WINDOW_TOP[1] - 0.04, middle]), box([0.03, 0.03, length - 0.4], [side * (LOWER[0] - 0.05), 0.1, middle]),
+        box([0.05, 3.3, 0.04], [side * 1.9, 1.65, BACK - 0.15])])
+    cyanParts.push(box([3.8, 0.05, 0.04], [0, 3.32, BACK - 0.15]), box([LOWER[0] * 2 - 1, 0.03, 0.03], [0, 0.92, FRONT + 0.26]))
+    const redParts = [-1, 1].flatMap(side => RIBS.filter(z => STATIONS.every(station => Math.abs(z - station) > 2.3))
+        .map(z => box([0.04, 0.08, 0.04], [side * (LOWER[0] - 0.3), 0.18, z + 0.2])))
+    return { cyan: merge(cyanParts), red: merge(redParts), amber: new THREE.BoxGeometry(0.08, 0.03, length - 0.6).translate(0, COVE_TOP[1] - 0.05, middle) }
 }
 
 function Hull({ theme }) {
     const { hull, hullDark, frame, structure, cyan, amber, red, panelLight } = materials()
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9cc8ff', transparent: true, opacity: 0.07, roughness: 0.04, metalness: 0.95,
         depthWrite: false, side: THREE.DoubleSide }), [])
-    const { solid, panes, ribs, ceiling, bulkhead } = useMemo(() => {
+    const { solid, panes, ribs, ceiling } = useMemo(() => {
         const solidParts = []
         const paneParts = []
         for (const side of [-1, 1]) {
@@ -681,8 +738,11 @@ function Hull({ theme }) {
         shape.moveTo(...outline[0])
         for (const point of outline.slice(1)) shape.lineTo(...point)
         const bulkheadGeometry = new THREE.ShapeGeometry(shape)
-        scaleUV(bulkheadGeometry, 0.25, 0.25)
-        return { solid: mergeGeometries(solidParts), panes: mergeGeometries(paneParts), ribs: structure, ceiling: ceilingGeometry, bulkhead: bulkheadGeometry }
+        scaleUV(bulkheadGeometry, 0.25, 0.25).translate(0, 0, BACK - 0.01)
+        // The ceiling, with the entrance door's leaves and the great window's sill.
+        const dark = [ceilingGeometry, ...[-1, 1].map(side => new THREE.BoxGeometry(1.8, 3.2, 0.1).translate(side * 0.92, 1.6, BACK - 0.09)),
+            new THREE.BoxGeometry(LOWER[0] * 2, 0.9, 0.5).translate(0, 0.45, FRONT)]
+        return { solid: mergeGeometries([...solidParts, bulkheadGeometry]), panes: mergeGeometries(paneParts), ribs: structure, ceiling: mergeGeometries(dark) }
     }, [])
     // Light panels set into the ceiling between the ribs; they breathe very slightly.
     const lightItems = useMemo(() => {
@@ -694,68 +754,29 @@ function Hull({ theme }) {
         }
         return items
     }, [])
-    const lightFrames = useMemo(() => lightItems.map(item => ({ position: [item.position[0], COVE_TOP[1] - 0.02, item.position[2]] })), [lightItems])
+    const glows = useMemo(() => lightItems.map(({ position: [x, y, z] }) => [[x, y - 0.25, z], 2.6]), [lightItems])
     const lightPanel = useMemo(() => new THREE.PlaneGeometry(0.9, 1.8), [])
-    const lightFrame = useMemo(() => new THREE.BoxGeometry(1.1, 0.08, 2.0), [])
     // Conduits low along the walls and high along the cove.
-    const conduits = useMemo(() => {
-        const parts = []
-        for (const side of [-1, 1]) {
-            for (const [x, y, r] of [[7.55, 0.28, 0.07], [7.55, 0.5, 0.05], [7.5, 0.95, 0.04], [6.2, 5.55, 0.08], [5.95, 5.85, 0.06]]) {
-                parts.push({ geometry: new THREE.CylinderGeometry(r, r, BACK - FRONT, 10, 1, true), position: [side * x, y, (BACK + FRONT) / 2], rotation: [Math.PI / 2, 0, 0] })
-            }
-            // Junction boxes on the lower wall, and clamps round the conduits between the ribs.
-            for (let z = -0.4; z > FRONT; z -= 2.6) parts.push({ geometry: new THREE.BoxGeometry(0.16, 0.42, 0.5), position: [side * 7.58, 0.62, z] })
-            for (let z = -1.65; z > FRONT; z -= 1.3) {
-                for (const [x, y, r] of [[7.55, 0.28, 0.07], [7.55, 0.5, 0.05], [6.2, 5.55, 0.08]]) {
-                    parts.push({ geometry: new THREE.TorusGeometry(r + 0.012, 0.014, 5, 14), position: [side * x, y, z] })
-                }
-            }
-        }
-        return merge(parts)
-    }, [])
-    const length = BACK - FRONT
-    const middle = (BACK + FRONT) / 2
+    const conduits = prebuilt('ship-conduits', conduitGeometry)
+    // The light strips (along the top of the lower wall, under the cove, down the
+    // ceiling, round the door and along the window sill) and the red running
+    // lights on the ribs' feet, one geometry per colour.
+    const lit = prebuilt('ship-light-strips', lightStripGeometry)
     return <group>
         <mesh geometry={solid} material={hull} />
         <mesh geometry={ceiling} material={hullDark} />
         <mesh geometry={panes} material={glass} renderOrder={2} />
         <mesh geometry={ribs} material={structure} />
         <mesh geometry={conduits} material={frame} />
-        <mesh geometry={bulkhead} material={hull} position={[0, 0, BACK - 0.01]} />
-        <Instances geometry={lightFrame} material={frame} items={lightFrames} />
         <Instances geometry={lightPanel} material={panelLight} items={lightItems} />
-        {lightItems.map(({ position: [x, y, z] }) => <Glow key={`${x}${z}`} position={[x, y - 0.25, z]} color="#bcdcff" size={2.6} opacity={0.16} />)}
-        {/* Light strips: along the top of the lower wall, under the cove and down the ceiling. */}
-        {[-1, 1].map(side => <group key={side}>
-            <mesh material={cyan} position={[side * (LOWER[0] - 0.16), LOWER[1] - 0.02, middle]}><boxGeometry args={[0.05, 0.04, length - 0.4]} /></mesh>
-            <mesh material={cyan} position={[side * (WINDOW_TOP[0] - 0.2), WINDOW_TOP[1] - 0.04, middle]}><boxGeometry args={[0.05, 0.05, length - 0.4]} /></mesh>
-            <mesh material={cyan} position={[side * (LOWER[0] - 0.05), 0.1, middle]}><boxGeometry args={[0.03, 0.03, length - 0.4]} /></mesh>
-        </group>)}
-        <mesh material={amber} position={[0, COVE_TOP[1] - 0.05, middle]}><boxGeometry args={[0.08, 0.03, length - 0.6]} /></mesh>
-        {/* Red running lights on every rib's foot. */}
-        {[-1, 1].flatMap(side => RIBS.filter(z => STATIONS.every(station => Math.abs(z - station) > 2.3)).map(z => <mesh key={`${side}${z}`} material={red}
-            position={[side * (LOWER[0] - 0.3), 0.18, z + 0.2]}>
-            <boxGeometry args={[0.04, 0.08, 0.04]} />
-        </mesh>))}
-        {/* The entrance door behind the way out. */}
-        <group position={[0, 0, BACK - 0.05]}>
-            {[-1, 1].map(side => <mesh key={side} material={hullDark} position={[side * 0.92, 1.6, -0.04]}><boxGeometry args={[1.8, 3.2, 0.1]} /></mesh>)}
-            <mesh material={cyan} position={[0, 3.32, -0.1]}><boxGeometry args={[3.8, 0.05, 0.04]} /></mesh>
-            {[-1, 1].map(side => <mesh key={`edge${side}`} material={cyan} position={[side * 1.9, 1.65, -0.1]}><boxGeometry args={[0.05, 3.3, 0.04]} /></mesh>)}
-        </group>
-        {/* The great window: sill, header and mullions, open to space. */}
-        <group position={[0, 0, FRONT]}>
-            <mesh material={hullDark} position={[0, 0.45, 0]}><boxGeometry args={[LOWER[0] * 2, 0.9, 0.5]} /></mesh>
-            <mesh material={frame} position={[0, COVE_TOP[1] - 0.25, 0]}><boxGeometry args={[COVE_TOP[0] * 2, 0.5, 0.5]} /></mesh>
-            {[-4.6, -1.75, 1.75, 4.6].map(x => <mesh key={x} material={frame} position={[x, (0.9 + COVE_TOP[1]) / 2, 0]}>
-                <boxGeometry args={[0.2, COVE_TOP[1] - 0.9, 0.36]} />
-            </mesh>)}
-            <mesh material={cyan} position={[0, 0.92, 0.26]}><boxGeometry args={[LOWER[0] * 2 - 1, 0.03, 0.03]} /></mesh>
-            <mesh material={glass} position={[0, theme.height / 2, -0.1]}>
-                <planeGeometry args={[theme.width, theme.height]} />
-            </mesh>
-        </group>
+        <Glows items={glows} color="#bcdcff" opacity={0.16} />
+        <mesh geometry={lit.cyan} material={cyan} />
+        <mesh geometry={lit.red} material={red} />
+        <mesh geometry={lit.amber} material={amber} />
+        {/* The great window's glass, open to space. */}
+        <mesh material={glass} position={[0, theme.height / 2, FRONT - 0.1]}>
+            <planeGeometry args={[theme.width, theme.height]} />
+        </mesh>
     </group>
 }
 
@@ -878,6 +899,59 @@ function ScanControl({ placement, scan, scope, active }) {
     return null
 }
 
+// Station parts in station space: +z points into the room, x along the wall.
+const STATION_PLACEMENTS = [-1, 1].flatMap(side => STATIONS.map(z => ({ side, z, rotation: -side * Math.PI / 2 })))
+function stationParts() {
+    const placements = STATION_PLACEMENTS
+    const local = (placement, position, rotation = [0, 0, 0], scale = 1) => {
+        const group = new THREE.Object3D()
+        group.position.set(placement.side * 6.3, 0, placement.z)
+        group.rotation.y = placement.rotation
+        const child = new THREE.Object3D()
+        child.position.set(...position)
+        child.rotation.set(...rotation)
+        child.scale.set(...(Array.isArray(scale) ? scale : [scale, scale, scale]))
+        group.add(child)
+        group.updateMatrixWorld(true)
+        const worldPosition = new THREE.Vector3()
+        const worldQuaternion = new THREE.Quaternion()
+        child.matrixWorld.decompose(worldPosition, worldQuaternion, new THREE.Vector3())
+        return { position: worldPosition.toArray(), rotation: new THREE.Euler().setFromQuaternion(worldQuaternion).toArray().slice(0, 3), scale }
+    }
+    const bases = []
+    const fittings = []
+    const desks = []
+    const screens = []
+    const holos = []
+    const strips = []
+    const chairs = []
+    // A sculpted console (StarshipParts): its keyboard on the sloped desk,
+    // two screens in bezels on the leaning housing, and a holo display
+    // standing on the emitter bar along its top.
+    const body = consoleBody()
+    const fitting = consoleFittings()
+    const [screenZ, screenY] = onFace(0.5, 0.024)
+    for (const placement of placements) {
+        bases.push({ geometry: body, ...local(placement, [0, 0, 0]) })
+        fittings.push({ geometry: fitting, ...local(placement, [0, 0, 0]) })
+        desks.push({ geometry: new THREE.PlaneGeometry(3.9, 0.54), ...local(placement, [0, 0.868, 0.29], [-Math.PI / 2 + 0.22, 0, 0]) })
+        for (const x of [-1.0, 1.0]) {
+            const plane = new THREE.PlaneGeometry(1.84, 0.64)
+            plane.setAttribute('seed', new THREE.Float32BufferAttribute(new Float32Array(4).fill(screens.length * 5 + 2), 1))
+            screens.push({ geometry: plane, ...local(placement, [x, screenY, screenZ], [-0.22, 0, 0]) })
+        }
+        holos.push({ geometry: new THREE.PlaneGeometry(2.2, 1.0), ...local(placement, [0, 2.44, -0.64], [-0.05, 0, 0]) })
+        strips.push({ geometry: new THREE.BoxGeometry(3.98, 0.02, 0.02), ...local(placement, [0, 0.79, 0.595]) },
+            { geometry: new THREE.BoxGeometry(3.98, 0.02, 0.02), ...local(placement, [0, 0.045, 0.39]) },
+            { geometry: new THREE.BoxGeometry(2.3, 0.008, 0.03), ...local(placement, [0, 1.913, -0.76]) })
+        for (const x of [-1.0, 1.0]) chairs.push({ position: [placement.side * 5.05, 0, placement.z + x], rotation: [0, -placement.side * Math.PI / 2 + x * 0.12 * placement.side, 0] })
+    }
+    const result = { bases: merge(bases), fittings: merge(fittings), desks: merge(desks), screens: merge(screens), holos: merge(holos), strips: merge(strips), chairs }
+    body.dispose()
+    fitting.dispose()
+    return result
+}
+
 function Stations({ scope, active }) {
     const { hull, cyan, fit } = materials()
     const scan = useRef({ age: 99, reported: true, origin: new THREE.Vector3() })
@@ -931,58 +1005,8 @@ function Stations({ scope, active }) {
     const holo = useMemo(() => new THREE.MeshBasicMaterial({ map: holoTexture('station', 5), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending,
         depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), [])
     useFrame(({ clock }) => { holo.opacity = 0.62 + 0.1 * Math.sin(clock.elapsedTime * 3.1) + 0.05 * Math.sin(clock.elapsedTime * 17.0) })
-    // Station parts in station space: +z points into the room, x along the wall.
-    const placements = useMemo(() => [-1, 1].flatMap(side => STATIONS.map(z => ({ side, z, rotation: -side * Math.PI / 2 }))), [])
-    const parts = useMemo(() => {
-        const local = (placement, position, rotation = [0, 0, 0], scale = 1) => {
-            const group = new THREE.Object3D()
-            group.position.set(placement.side * 6.3, 0, placement.z)
-            group.rotation.y = placement.rotation
-            const child = new THREE.Object3D()
-            child.position.set(...position)
-            child.rotation.set(...rotation)
-            child.scale.set(...(Array.isArray(scale) ? scale : [scale, scale, scale]))
-            group.add(child)
-            group.updateMatrixWorld(true)
-            const worldPosition = new THREE.Vector3()
-            const worldQuaternion = new THREE.Quaternion()
-            child.matrixWorld.decompose(worldPosition, worldQuaternion, new THREE.Vector3())
-            return { position: worldPosition.toArray(), rotation: new THREE.Euler().setFromQuaternion(worldQuaternion).toArray().slice(0, 3), scale }
-        }
-        const bases = []
-        const fittings = []
-        const desks = []
-        const screens = []
-        const holos = []
-        const strips = []
-        const chairs = []
-        // A sculpted console (StarshipParts): its keyboard on the sloped desk,
-        // two screens in bezels on the leaning housing, and a holo display
-        // standing on the emitter bar along its top.
-        const body = consoleBody()
-        const fitting = consoleFittings()
-        const [screenZ, screenY] = onFace(0.5, 0.024)
-        for (const placement of placements) {
-            bases.push({ geometry: body, ...local(placement, [0, 0, 0]) })
-            fittings.push({ geometry: fitting, ...local(placement, [0, 0, 0]) })
-            desks.push({ geometry: new THREE.PlaneGeometry(3.9, 0.54), ...local(placement, [0, 0.868, 0.29], [-Math.PI / 2 + 0.22, 0, 0]) })
-            for (const x of [-1.0, 1.0]) {
-                const plane = new THREE.PlaneGeometry(1.84, 0.64)
-                plane.setAttribute('seed', new THREE.Float32BufferAttribute(new Float32Array(4).fill(screens.length * 5 + 2), 1))
-                screens.push({ geometry: plane, ...local(placement, [x, screenY, screenZ], [-0.22, 0, 0]) })
-            }
-            holos.push({ geometry: new THREE.PlaneGeometry(2.2, 1.0), ...local(placement, [0, 2.44, -0.64], [-0.05, 0, 0]) })
-            strips.push({ geometry: new THREE.BoxGeometry(3.98, 0.02, 0.02), ...local(placement, [0, 0.79, 0.595]) },
-                { geometry: new THREE.BoxGeometry(3.98, 0.02, 0.02), ...local(placement, [0, 0.045, 0.39]) },
-                { geometry: new THREE.BoxGeometry(2.3, 0.008, 0.03), ...local(placement, [0, 1.913, -0.76]) })
-            for (const x of [-1.0, 1.0]) chairs.push({ position: [placement.side * 5.05, 0, placement.z + x], rotation: [0, -placement.side * Math.PI / 2 + x * 0.12 * placement.side, 0] })
-        }
-        const result = { bases: merge(bases), fittings: merge(fittings), desks: merge(desks), screens: merge(screens), holos: merge(holos), strips: merge(strips), chairs }
-        body.dispose()
-        fitting.dispose()
-        return result
-    }, [placements])
-    const chair = prebuilt('ship-chair', chairGeometries)
+    const placements = STATION_PLACEMENTS
+    const parts = prebuilt('ship-stations', stationParts)
     return <group name="asset:stations">
         <mesh geometry={parts.bases} material={hull} />
         <mesh geometry={parts.fittings} material={fit} />
@@ -992,12 +1016,42 @@ function Stations({ scope, active }) {
         <mesh ref={overlayMesh} geometry={parts.holos} material={overlay} renderOrder={4} visible={false} />
         <mesh ref={pingMesh} geometry={deck} material={ping} renderOrder={4} visible={false} />
         <mesh geometry={parts.strips} material={cyan} />
-        <group name="each:chair">
-            <Instances geometry={chair.frame} material={fit} items={parts.chairs} />
-            <Instances geometry={chair.cushion} material={cushion} items={parts.chairs} />
-        </group>
-        {placements.map(({ side, z }) => <Glow key={`${side}${z}`} position={[side * 6.0, 2.4, z]} color="#3fd8ff" size={3.2} opacity={0.12} />)}
+        <Chairs items={parts.chairs} frame={fit} cushion={cushion} />
+        <Glows items={placements.map(({ side, z }) => [[side * 6.0, 2.4, z], 3.2])} color="#3fd8ff" opacity={0.12} />
         {placements.map(placement => <ScanControl key={`${placement.side}${placement.z}`} placement={placement} scan={scan} scope={scope} active={active} />)}
+    </group>
+}
+
+// The crew chairs: those within a few metres of the eye drawn in full, the
+// rest with one bevel step fewer (no visible difference at that distance).
+const CHAIR_NEAR = 4.5
+function Chairs({ items, frame, cushion }) {
+    const [near, far] = [prebuilt('ship-chair', chairGeometries), prebuilt('ship-chair-far', () => chairGeometries(true))]
+    const holder = useRef(null)
+    const meshes = useRef([])
+    const matrices = useMemo(() => items.map(({ position, rotation }) => new THREE.Matrix4().compose(new THREE.Vector3(...position),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)), new THREE.Vector3(1, 1, 1))), [items])
+    const shown = useRef(-1)
+    const eye = useMemo(() => new THREE.Vector3(), [])
+    useFrame(({ camera }) => {
+        if (!holder.current) return
+        holder.current.worldToLocal(eye.copy(camera.position))
+        let mask = 0
+        matrices.forEach((matrix, index) => { if (Math.hypot(eye.x - matrix.elements[12], eye.z - matrix.elements[14]) < CHAIR_NEAR) mask |= 1 << index })
+        if (mask === shown.current) return
+        shown.current = mask
+        meshes.current.forEach((mesh, slot) => {
+            let count = 0
+            matrices.forEach((matrix, index) => { if (Boolean(mask & (1 << index)) === slot < 2) mesh.setMatrixAt(count++, matrix) })
+            mesh.count = count
+            mesh.visible = count > 0
+            mesh.instanceMatrix.needsUpdate = true
+        })
+    })
+    const parts = [[near.frame, frame], [near.cushion, cushion], [far.frame, frame], [far.cushion, cushion]]
+    return <group ref={holder} name="each:chair">
+        {parts.map(([geometry, material], slot) => <instancedMesh key={slot} ref={mesh => { meshes.current[slot] = mesh }} args={[geometry, material, items.length]}
+            frustumCulled={false} visible={false} />)}
     </group>
 }
 
@@ -1007,8 +1061,8 @@ function Crates() {
     const { body, labels, material, label } = useMemo(() => {
         const texture = crateTexture()
         return {
-            body: crateGeometry(),
-            labels: crateLabels(),
+            body: prebuilt('ship-crate', crateGeometry),
+            labels: prebuilt('ship-crate-labels', crateLabels),
             material: new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 2.2, roughness: [0.8, 0.5] }), vertexColors: true, metalness: 0.35 }),
             label: new THREE.MeshStandardMaterial({ map: crateLabelTexture(), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -1 }),
         }
@@ -1025,25 +1079,6 @@ function Crates() {
         <Instances geometry={body} material={material} items={items} />
         <Instances geometry={labels} material={label} items={plain} />
     </group>
-}
-
-// Uses of a prop closer together than `seconds` are ignored.
-function useCooldown(seconds) {
-    const last = useRef(-Infinity)
-    return () => {
-        const now = performance.now() / 1000
-        if (now - last.current < seconds) return false
-        last.current = now
-        return true
-    }
-}
-
-// A glow sprite whose brightness is set every frame.
-function useGlowSprite(color, softness = 1.6) {
-    const material = useMemo(() => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0, depthWrite: false,
-        blending: THREE.AdditiveBlending, toneMapped: false, fog: false }), [color, softness])
-    useEffect(() => () => material.dispose(), [material])
-    return material
 }
 
 // The holotable's other pictures: this ship, a tactical plot of the asteroid
@@ -1329,7 +1364,7 @@ function ExitWall() {
         fitText(context, 'OBSERVATION  DECK  ·  03', { x: width / 2, y: height / 2 - 4, width: width - 120, size: 74, weight: 600, family: 'Arial, sans-serif' })
         context.fillRect(60, height - 22, width - 120, 4)
     }), [])
-    const parts = useMemo(() => ({ locker: lockerGeometry(), cabinet: extinguisherCabinet(), metal: materials().fit, bench: prebuilt('ship-bench', benchGeometry), planter: prebuilt('ship-planter', planterGeometry), helmet: prebuilt('ship-helmet', helmetGeometry),
+    const parts = useMemo(() => ({ locker: prebuilt('ship-locker', lockerGeometry), cabinet: prebuilt('ship-cabinet', extinguisherCabinet), metal: materials().fit, bench: prebuilt('ship-bench', benchGeometry), planter: prebuilt('ship-planter', planterGeometry), helmet: prebuilt('ship-helmet', helmetGeometry),
         helmetPaint: new THREE.MeshStandardMaterial({ map: helmetPaintTexture(), roughness: 0.26, metalness: 0.05 }),
         helmetFit: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }),
         visor: new THREE.MeshStandardMaterial({ color: '#c99a3e', roughness: 0.12, metalness: 1, envMapIntensity: 1.2 }),
@@ -1422,10 +1457,13 @@ const helmetPaintTexture = () => paintedTexture('ship-helmet-paint', 512, (conte
             context.stroke()
         }
     }
+    // The number on each side, drawn narrow so it reads square on the shell
+    // (a pixel of u is 2.2 of v there).
     context.fillStyle = '#16181c'
-    context.font = 'bold 40px Arial, sans-serif'
+    context.font = 'bold 56px Arial, sans-serif'
     context.textAlign = 'center'
-    for (const u of [0.42, 0.08]) context.fillText('07', u * size, size * 0.4)
+    context.scale(1 / 2.2, 1)
+    for (const u of [0.42, 0.08]) context.fillText('07', u * size * 2.2, size * 0.4)
 }, { repeat: [1, 1] })
 
 // Locker paint: a satin enamel with fine orange peel, scuffs and scratches
@@ -1481,7 +1519,7 @@ const lockerLabelTexture = () => paintedTexture('ship-locker-labels', 512, conte
 // datapad left on it.
 function ToolChest() {
     const parts = useMemo(() => {
-        const { body, screen } = toolChestGeometry()
+        const { body, screen } = prebuilt('ship-tool-chest', toolChestGeometry)
         const display = paintedTexture('ship-datapad', 128, context => {
             context.fillStyle = '#06131c'
             context.fillRect(0, 0, 128, 128)
@@ -1517,7 +1555,9 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
 
 // The lockers' painted canvases are drawn in idle time ahead of a visit.
 // So are the heavier props' shapes (kept for later visits, not disposed).
-prebuildWhenIdle([lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-chair', chairGeometries),
+prebuildWhenIdle([grimeTexture, () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
+    () => prebuilt('ship-crate-labels', crateLabels), () => prebuilt('ship-locker', lockerGeometry), () => prebuilt('ship-cabinet', extinguisherCabinet),
+    () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
     () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
 
 const PANEL_LIGHT = new THREE.Color('#dcecff')

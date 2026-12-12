@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { assemble, cylinder, fitText, rope, rounded, tube, unitCylinder, UP, useDisposable } from './auroraStarshipParts'
 import { Glow, Instances, paintedTexture, reliefMaps, seeded, speckle } from '../kit'
 import { driftGeometry } from './auroraScenery'
+import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 
 // The Aurora Tundra's camp, modelled in detail: the wall tent, the igloo,
 // the dog sled, the woodpile, the seat logs and kettle by the fire, the
@@ -291,89 +292,91 @@ function glowingCanvas(material) {
     return material
 }
 
+function tentParts() {
+    const shell = tentShell()
+    const snow = tentSnow()
+    const wood = '#5b4330'
+    const random = seeded(17)
+    const stakes = []
+    const ropes = []
+    const guy = (from, to) => {
+        ropes.push([rope(from, [to[0], 0.1, to[2]], 0.035), { c: '#9a8a70' }])
+        const lean = Math.atan2(to[0] - from[0], 1) * 0.25
+        stakes.push([rounded(0.035, 0.3, 0.035, 0.008, 1), { p: [to[0], 0.06, to[2]], r: [0, random() * 0.5, -lean], c: '#6a4e34' }])
+        stakes.push([rounded(0.05, 0.02, 0.025, 0.006, 1), { p: [to[0], 0.2, to[2]], r: [0, 0, -lean], c: '#5a3f28' }])
+    }
+    for (const side of [-1, 1]) for (const along of RAFTERS) guy([side * 1.52, TENT.eave, along], [side * 2.45, 0, along * 1.08])
+    for (const end of [-1, 1]) guy([0, TENT.ridge + 0.03, end * 1.78], [0, 0, end * 2.85])
+    // Ridge pole ends, the door's uprights, and the stove inside.
+    const timber = assemble([
+        [cylinder(0.035, 0.035, 3.56, 8).rotateX(Math.PI / 2), { p: [0, TENT.ridge - 0.04, 0], c: wood }],
+        [cylinder(0.03, 0.032, TENT.ridge - 0.06, 8), { p: [0, (TENT.ridge - 0.06) / 2, TENT.length / 2 - 0.1], c: wood }],
+        // Plank floor inside.
+        ...Array.from({ length: 10 }, (_, index) => [rounded(0.28, 0.025, 3.0, 0.008, 1), { p: [-1.33 + index * 0.296, 0.013, 0], c: index % 2 ? '#6e5038' : '#63472f' }]),
+        // A cot along the right wall.
+        [rounded(0.7, 0.06, 1.9, 0.02, 1), { p: [-0.95, 0.42, -0.3], c: '#56402c' }],
+        ...[[-0.6, -1.2], [-0.6, 0.6], [0.6, -1.2], [0.6, 0.6]].map(([dx, dz]) => [unitCylinder(0.02, 6), { from: [-0.95 + dx * 0.5, 0.02, -0.3 + dz], to: [-0.95 + dx * 0.5, 0.4, -0.3 + dz], c: wood }]),
+        [rounded(0.66, 0.08, 1.85, 0.035, 2), { p: [-0.95, 0.49, -0.3], c: '#7a2e24' }],
+        ...stakes,
+        ...ropes,
+    ])
+    const stove = assemble([
+        [rounded(0.55, 0.36, 0.4, 0.02, 1), { p: [0.75, 0.38, -0.8], c: '#232527' }],
+        ...[[-0.22, -0.15], [0.22, -0.15], [-0.22, 0.15], [0.22, 0.15]].map(([dx, dz]) => [unitCylinder(0.018, 6), { from: [0.75 + dx, 0, -0.8 + dz], to: [0.75 + dx, 0.21, -0.8 + dz], c: '#232527' }]),
+        // The stovepipe out through the roof, with its flashing and a rain cap.
+        [cylinder(0.065, 0.065, 2.2, 14), { p: [0.75, 1.65, -0.8], c: '#2e3134' }],
+        [cylinder(0.075, 0.075, 0.12, 12, true), { p: [0.75, 2.79, -0.8], c: '#3a3d40' }],
+        ...[0, 2.1, 4.2].map(a => [unitCylinder(0.006, 4), { from: [0.75 + Math.cos(a) * 0.06, 2.84, -0.8 + Math.sin(a) * 0.06], to: [0.75 + Math.cos(a) * 0.1, 2.93, -0.8 + Math.sin(a) * 0.1], c: '#2e3134' }]),
+        [cylinder(0.01, 0.16, 0.08, 16), { p: [0.75, 2.97, -0.8], c: '#2e3134' }],
+    ])
+    const firebox = new THREE.PlaneGeometry(0.22, 0.12).translate(0.75, 0.38, -0.595)
+    // Door flaps tied back: canvas from the slit's edge pulled to each side.
+    const flap = side => {
+        const positions = []
+        const uvs = []
+        const rows = 10
+        const edge = t => [side * 0.56 * (1 - t), 1.78 * t, TENT.length / 2 + 0.004]
+        // The slit's free edge, pulled back and tied at the side.
+        const free = t => {
+            const [x, y] = t < 0.45 ? [0.86 - 0.04 * t / 0.45, 0.05 + 0.75 * t / 0.45] : [0.82 * (1 - (t - 0.45) / 0.55), 0.8 + 0.98 * (t - 0.45) / 0.55]
+            return [side * x, y, TENT.length / 2 + 0.012 + 0.13 * Math.sin(Math.PI * Math.min(1, t * 1.1))]
+        }
+        for (let row = 0; row < rows; row += 1) {
+            const [a, b] = [row / rows, (row + 1) / rows]
+            const quad = [edge(a), free(a), free(b), edge(a), free(b), edge(b)]
+            const ordered = side > 0 ? quad : [quad[0], quad[2], quad[1], quad[3], quad[5], quad[4]]
+            for (const p of ordered) { positions.push(...p); uvs.push(p[0], p[1]) }
+        }
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+        geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+        geometry.setAttribute('glow', new THREE.Float32BufferAttribute(new Float32Array(positions.length / 3).fill(0.55), 1))
+        geometry.computeVertexNormals()
+        return geometry
+    }
+    const flaps = mergeGeometries([flap(1), flap(-1)], false)
+    const ties = assemble([
+        ...[-1, 1].map(side => [new THREE.TorusGeometry(0.05, 0.009, 5, 14), { p: [side * 0.83, 0.8, TENT.length / 2 + 0.1], r: [Math.PI / 2, 0, 0], s: [1, 0.7, 1], c: '#7a6a52' }]),
+        // The back window: bound edges, its storm flap rolled up and tied.
+        ...[1.22, 1.62].map(y => [rounded(0.62, 0.026, 0.01, 0.004, 1), { p: [0, y, -1.562], c: '#a08a62' }]),
+        ...[-0.3, 0.3].map(x => [rounded(0.026, 0.42, 0.01, 0.004, 1), { p: [x, 1.42, -1.562], c: '#a08a62' }]),
+        [cylinder(0.04, 0.04, 0.66, 12).rotateZ(Math.PI / 2), { p: [0, 1.68, -1.6], c: '#b49d72' }],
+        ...[-0.2, 0.2].map(x => [rounded(0.025, 0.12, 0.09, 0.006, 1), { p: [x, 1.68, -1.6], c: '#5e4a32' }]),
+    ])
+    // A snow skirt banked along the foot of the walls (not across the door).
+    const skirt = assemble([
+        ...[-1, 1].map(side => [new THREE.CapsuleGeometry(0.14, 3.0, 4, 8).rotateX(Math.PI / 2), { p: [side * 1.56, 0, 0], s: [1, 0.55, 1], c: '#ffffff' }]),
+        [new THREE.CapsuleGeometry(0.14, 2.8, 4, 8).rotateZ(Math.PI / 2), { p: [0, 0, -1.66], s: [1, 0.55, 1], c: '#ffffff' }],
+        ...[-1, 1].map(side => [new THREE.CapsuleGeometry(0.14, 0.75, 4, 8).rotateZ(Math.PI / 2), { p: [side * 1.08, 0, 1.66], s: [1, 0.55, 1], c: '#ffffff' }]),
+    ])
+    const lantern = lanternParts(0.9)
+    return { shell, snow, timber, stove, firebox, flaps, ties, skirt, lantern }
+}
+
 export function Tent({ obstacle, snowProp, quality }) {
     const [x, , z] = obstacle.position
     const canvas = tentCanvasTexture()
-    const parts = useMemo(() => {
-        const shell = tentShell()
-        const snow = tentSnow()
-        const wood = '#5b4330'
-        const random = seeded(17)
-        const stakes = []
-        const ropes = []
-        const guy = (from, to) => {
-            ropes.push([rope(from, [to[0], 0.1, to[2]], 0.035), { c: '#9a8a70' }])
-            const lean = Math.atan2(to[0] - from[0], 1) * 0.25
-            stakes.push([rounded(0.035, 0.3, 0.035, 0.008, 1), { p: [to[0], 0.06, to[2]], r: [0, random() * 0.5, -lean], c: '#6a4e34' }])
-            stakes.push([rounded(0.05, 0.02, 0.025, 0.006, 1), { p: [to[0], 0.2, to[2]], r: [0, 0, -lean], c: '#5a3f28' }])
-        }
-        for (const side of [-1, 1]) for (const along of RAFTERS) guy([side * 1.52, TENT.eave, along], [side * 2.45, 0, along * 1.08])
-        for (const end of [-1, 1]) guy([0, TENT.ridge + 0.03, end * 1.78], [0, 0, end * 2.85])
-        // Ridge pole ends, the door's uprights, and the stove inside.
-        const timber = assemble([
-            [cylinder(0.035, 0.035, 3.56, 8).rotateX(Math.PI / 2), { p: [0, TENT.ridge - 0.04, 0], c: wood }],
-            [cylinder(0.03, 0.032, TENT.ridge - 0.06, 8), { p: [0, (TENT.ridge - 0.06) / 2, TENT.length / 2 - 0.1], c: wood }],
-            // Plank floor inside.
-            ...Array.from({ length: 10 }, (_, index) => [rounded(0.28, 0.025, 3.0, 0.008, 1), { p: [-1.33 + index * 0.296, 0.013, 0], c: index % 2 ? '#6e5038' : '#63472f' }]),
-            // A cot along the right wall.
-            [rounded(0.7, 0.06, 1.9, 0.02, 1), { p: [-0.95, 0.42, -0.3], c: '#56402c' }],
-            ...[[-0.6, -1.2], [-0.6, 0.6], [0.6, -1.2], [0.6, 0.6]].map(([dx, dz]) => [unitCylinder(0.02, 6), { from: [-0.95 + dx * 0.5, 0.02, -0.3 + dz], to: [-0.95 + dx * 0.5, 0.4, -0.3 + dz], c: wood }]),
-            [rounded(0.66, 0.08, 1.85, 0.035, 2), { p: [-0.95, 0.49, -0.3], c: '#7a2e24' }],
-            ...stakes,
-            ...ropes,
-        ])
-        const stove = assemble([
-            [rounded(0.55, 0.36, 0.4, 0.02, 1), { p: [0.75, 0.38, -0.8], c: '#232527' }],
-            ...[[-0.22, -0.15], [0.22, -0.15], [-0.22, 0.15], [0.22, 0.15]].map(([dx, dz]) => [unitCylinder(0.018, 6), { from: [0.75 + dx, 0, -0.8 + dz], to: [0.75 + dx, 0.21, -0.8 + dz], c: '#232527' }]),
-            // The stovepipe out through the roof, with its flashing and a rain cap.
-            [cylinder(0.065, 0.065, 2.2, 14), { p: [0.75, 1.65, -0.8], c: '#2e3134' }],
-            [cylinder(0.075, 0.075, 0.12, 12, true), { p: [0.75, 2.79, -0.8], c: '#3a3d40' }],
-            ...[0, 2.1, 4.2].map(a => [unitCylinder(0.006, 4), { from: [0.75 + Math.cos(a) * 0.06, 2.84, -0.8 + Math.sin(a) * 0.06], to: [0.75 + Math.cos(a) * 0.1, 2.93, -0.8 + Math.sin(a) * 0.1], c: '#2e3134' }]),
-            [cylinder(0.01, 0.16, 0.08, 16), { p: [0.75, 2.97, -0.8], c: '#2e3134' }],
-        ])
-        const firebox = new THREE.PlaneGeometry(0.22, 0.12).translate(0.75, 0.38, -0.595)
-        // Door flaps tied back: canvas from the slit's edge pulled to each side.
-        const flap = side => {
-            const positions = []
-            const uvs = []
-            const rows = 10
-            const edge = t => [side * 0.56 * (1 - t), 1.78 * t, TENT.length / 2 + 0.004]
-            // The slit's free edge, pulled back and tied at the side.
-            const free = t => {
-                const [x, y] = t < 0.45 ? [0.86 - 0.04 * t / 0.45, 0.05 + 0.75 * t / 0.45] : [0.82 * (1 - (t - 0.45) / 0.55), 0.8 + 0.98 * (t - 0.45) / 0.55]
-                return [side * x, y, TENT.length / 2 + 0.012 + 0.13 * Math.sin(Math.PI * Math.min(1, t * 1.1))]
-            }
-            for (let row = 0; row < rows; row += 1) {
-                const [a, b] = [row / rows, (row + 1) / rows]
-                const quad = [edge(a), free(a), free(b), edge(a), free(b), edge(b)]
-                const ordered = side > 0 ? quad : [quad[0], quad[2], quad[1], quad[3], quad[5], quad[4]]
-                for (const p of ordered) { positions.push(...p); uvs.push(p[0], p[1]) }
-            }
-            const geometry = new THREE.BufferGeometry()
-            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-            geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-            geometry.setAttribute('glow', new THREE.Float32BufferAttribute(new Float32Array(positions.length / 3).fill(0.55), 1))
-            geometry.computeVertexNormals()
-            return geometry
-        }
-        const flaps = mergeGeometries([flap(1), flap(-1)], false)
-        const ties = assemble([
-            ...[-1, 1].map(side => [new THREE.TorusGeometry(0.05, 0.009, 5, 14), { p: [side * 0.83, 0.8, TENT.length / 2 + 0.1], r: [Math.PI / 2, 0, 0], s: [1, 0.7, 1], c: '#7a6a52' }]),
-            // The back window: bound edges, its storm flap rolled up and tied.
-            ...[1.22, 1.62].map(y => [rounded(0.62, 0.026, 0.01, 0.004, 1), { p: [0, y, -1.562], c: '#a08a62' }]),
-            ...[-0.3, 0.3].map(x => [rounded(0.026, 0.42, 0.01, 0.004, 1), { p: [x, 1.42, -1.562], c: '#a08a62' }]),
-            [cylinder(0.04, 0.04, 0.66, 12).rotateZ(Math.PI / 2), { p: [0, 1.68, -1.6], c: '#b49d72' }],
-            ...[-0.2, 0.2].map(x => [rounded(0.025, 0.12, 0.09, 0.006, 1), { p: [x, 1.68, -1.6], c: '#5e4a32' }]),
-        ])
-        // A snow skirt banked along the foot of the walls (not across the door).
-        const skirt = assemble([
-            ...[-1, 1].map(side => [new THREE.CapsuleGeometry(0.14, 3.0, 4, 8).rotateX(Math.PI / 2), { p: [side * 1.56, 0, 0], s: [1, 0.55, 1], c: '#ffffff' }]),
-            [new THREE.CapsuleGeometry(0.14, 2.8, 4, 8).rotateZ(Math.PI / 2), { p: [0, 0, -1.66], s: [1, 0.55, 1], c: '#ffffff' }],
-            ...[-1, 1].map(side => [new THREE.CapsuleGeometry(0.14, 0.75, 4, 8).rotateZ(Math.PI / 2), { p: [side * 1.08, 0, 1.66], s: [1, 0.55, 1], c: '#ffffff' }]),
-        ])
-        const lantern = lanternParts(0.9)
-        return { shell, snow, timber, stove, firebox, flaps, ties, skirt, lantern }
-    }, [])
+    const parts = prebuilt('tundra-tent-parts', tentParts)
     const materials = useMemo(() => ({
         cloth: glowingCanvas(new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.2, roughness: [0.96, 0.86] }), side: THREE.DoubleSide,
             emissive: '#ff9a4a', emissiveMap: canvas, emissiveIntensity: 1.0 })),
@@ -553,54 +556,56 @@ function Snowshoes({ position, yaw }) {
 
 // ------------------------------------------------------------------ the sled
 
+function sledParts() {
+    const ash = '#7a5638'
+    const dark = '#4a3222'
+    const parts = []
+    for (const side of [-1, 1]) {
+        const runner = new THREE.CatmullRomCurve3([[side * 0.42, 0.02, -1.33], [side * 0.42, 0.02, 0.55], [side * 0.42, 0.08, 1.02], [side * 0.42, 0.3, 1.28], [side * 0.42, 0.5, 1.22]]
+            .map(p => new THREE.Vector3(...p)))
+        const strip = new THREE.Shape([new THREE.Vector2(-0.02, -0.012), new THREE.Vector2(0.02, -0.012), new THREE.Vector2(0.02, 0.012), new THREE.Vector2(-0.02, 0.012)])
+        parts.push([new THREE.ExtrudeGeometry(strip, { steps: 40, extrudePath: runner }), { c: ash }])
+        // Stanchions with braces, the side rail and foot boards.
+        for (const along of [-1.1, -0.45, 0.2, 0.8]) {
+            parts.push([rounded(0.04, 0.35, 0.04, 0.008, 1), { p: [side * 0.42, 0.195, along], c: dark }])
+            parts.push([unitCylinder(0.01, 5), { from: [side * 0.42, 0.05, along - 0.2], to: [side * 0.42, 0.34, along], c: dark }])
+        }
+        parts.push([rounded(0.035, 0.035, 2.25, 0.01, 1), { p: [side * 0.4, 0.52, -0.2], c: ash }])
+        for (const along of [-1.1, -0.45, 0.2, 0.8]) parts.push([unitCylinder(0.012, 5), { from: [side * 0.42, 0.37, along], to: [side * 0.4, 0.51, along], c: dark }])
+        parts.push([rounded(0.06, 0.014, 0.3, 0.005, 1), { p: [side * 0.47, 0.047, -1.17], c: '#2f2219' }])
+        // Handlebar uprights, curving back from the rear stanchion.
+        parts.push([tube([[side * 0.4, 0.37, -1.1], [side * 0.39, 0.7, -1.17], [side * 0.38, 0.98, -1.23], [side * 0.36, 1.08, -1.25]], 0.02, 10, 6), { c: ash }])
+    }
+    for (let slat = 0; slat < 9; slat += 1) parts.push([rounded(0.86, 0.022, 0.18, 0.006, 1), { p: [0, 0.38, -1.15 + slat * 0.25], c: slat % 2 ? ash : '#6a4a30' }])
+    for (const along of [-1.1, -0.45, 0.2, 0.8]) parts.push([rounded(0.88, 0.035, 0.05, 0.008, 1), { p: [0, 0.355, along], c: dark }])
+    // The handlebar and the brush bow round the front.
+    parts.push([cylinder(0.022, 0.022, 0.8, 10).rotateZ(Math.PI / 2), { p: [0, 1.08, -1.25], c: dark }])
+    parts.push([tube([[-0.42, 0.5, 1.22], [-0.3, 0.46, 1.42], [0, 0.44, 1.5], [0.3, 0.46, 1.42], [0.42, 0.5, 1.22]], 0.02, 16, 6), { c: ash }])
+    const wood = assemble(parts)
+    // Cargo: a duffel, a crate and a bedroll, lashed down.
+    const cargo = assemble([
+        [new THREE.CapsuleGeometry(0.2, 0.75, 6, 14).rotateX(Math.PI / 2), { p: [0, 0.59, -0.5], s: [1.05, 0.95, 1], c: '#6f7b5e' }],
+        [cylinder(0.12, 0.12, 0.72, 14).rotateZ(Math.PI / 2), { p: [0, 0.51, 0.3], c: '#8a3a2a' }],
+        ...[-0.22, 0.22].map(dx => [new THREE.TorusGeometry(0.125, 0.012, 4, 16).rotateY(Math.PI / 2), { p: [dx, 0.51, 0.3], c: '#2e2018' }]),
+    ])
+    const box = rounded(0.5, 0.3, 0.36, 0.02, 1)
+    const iron = assemble([
+        [box, { p: [0, 0.55, 0.85], c: '#6d4a2c' }],
+        [rounded(0.52, 0.03, 0.38, 0.01, 1), { p: [0, 0.71, 0.85], c: '#5c3e25' }],
+        ...[-0.75, -0.25].map(along => [new THREE.TorusGeometry(1, 0.018, 4, 28), { p: [0, 0.59, along], s: [0.217, 0.198, 1], c: '#3a2618' }]),
+        [new THREE.TorusGeometry(1, 0.012, 4, 20), { p: [0, 0.55, 0.85], r: [Math.PI / 2, 0, 0], s: [0.26, 0.19, 1], c: '#3a2618' }],
+    ])
+    const snow = assemble([
+        [new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), { p: [0, 0.76, -0.5], s: [0.17, 0.04, 0.48], c: '#ffffff' }],
+        [new THREE.SphereGeometry(1, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2), { p: [0, 0.725, 0.85], s: [0.22, 0.03, 0.15], c: '#ffffff' }],
+    ])
+    return { wood, cargo, iron, snow }
+}
+
 export function Sled({ obstacle, snowProp }) {
     const [x, , z] = obstacle.position
     const canvas = tentCanvasTexture()
-    const { wood, cargo, iron, snow } = useMemo(() => {
-        const ash = '#7a5638'
-        const dark = '#4a3222'
-        const parts = []
-        for (const side of [-1, 1]) {
-            const runner = new THREE.CatmullRomCurve3([[side * 0.42, 0.02, -1.33], [side * 0.42, 0.02, 0.55], [side * 0.42, 0.08, 1.02], [side * 0.42, 0.3, 1.28], [side * 0.42, 0.5, 1.22]]
-                .map(p => new THREE.Vector3(...p)))
-            const strip = new THREE.Shape([new THREE.Vector2(-0.02, -0.012), new THREE.Vector2(0.02, -0.012), new THREE.Vector2(0.02, 0.012), new THREE.Vector2(-0.02, 0.012)])
-            parts.push([new THREE.ExtrudeGeometry(strip, { steps: 40, extrudePath: runner }), { c: ash }])
-            // Stanchions with braces, the side rail and foot boards.
-            for (const along of [-1.1, -0.45, 0.2, 0.8]) {
-                parts.push([rounded(0.04, 0.35, 0.04, 0.008, 1), { p: [side * 0.42, 0.195, along], c: dark }])
-                parts.push([unitCylinder(0.01, 5), { from: [side * 0.42, 0.05, along - 0.2], to: [side * 0.42, 0.34, along], c: dark }])
-            }
-            parts.push([rounded(0.035, 0.035, 2.25, 0.01, 1), { p: [side * 0.4, 0.52, -0.2], c: ash }])
-            for (const along of [-1.1, -0.45, 0.2, 0.8]) parts.push([unitCylinder(0.012, 5), { from: [side * 0.42, 0.37, along], to: [side * 0.4, 0.51, along], c: dark }])
-            parts.push([rounded(0.06, 0.014, 0.3, 0.005, 1), { p: [side * 0.47, 0.047, -1.17], c: '#2f2219' }])
-            // Handlebar uprights, curving back from the rear stanchion.
-            parts.push([tube([[side * 0.4, 0.37, -1.1], [side * 0.39, 0.7, -1.17], [side * 0.38, 0.98, -1.23], [side * 0.36, 1.08, -1.25]], 0.02, 10, 6), { c: ash }])
-        }
-        for (let slat = 0; slat < 9; slat += 1) parts.push([rounded(0.86, 0.022, 0.18, 0.006, 1), { p: [0, 0.38, -1.15 + slat * 0.25], c: slat % 2 ? ash : '#6a4a30' }])
-        for (const along of [-1.1, -0.45, 0.2, 0.8]) parts.push([rounded(0.88, 0.035, 0.05, 0.008, 1), { p: [0, 0.355, along], c: dark }])
-        // The handlebar and the brush bow round the front.
-        parts.push([cylinder(0.022, 0.022, 0.8, 10).rotateZ(Math.PI / 2), { p: [0, 1.08, -1.25], c: dark }])
-        parts.push([tube([[-0.42, 0.5, 1.22], [-0.3, 0.46, 1.42], [0, 0.44, 1.5], [0.3, 0.46, 1.42], [0.42, 0.5, 1.22]], 0.02, 16, 6), { c: ash }])
-        const wood = assemble(parts)
-        // Cargo: a duffel, a crate and a bedroll, lashed down.
-        const cargo = assemble([
-            [new THREE.CapsuleGeometry(0.2, 0.75, 6, 14).rotateX(Math.PI / 2), { p: [0, 0.59, -0.5], s: [1.05, 0.95, 1], c: '#6f7b5e' }],
-            [cylinder(0.12, 0.12, 0.72, 14).rotateZ(Math.PI / 2), { p: [0, 0.51, 0.3], c: '#8a3a2a' }],
-            ...[-0.22, 0.22].map(dx => [new THREE.TorusGeometry(0.125, 0.012, 4, 16).rotateY(Math.PI / 2), { p: [dx, 0.51, 0.3], c: '#2e2018' }]),
-        ])
-        const box = rounded(0.5, 0.3, 0.36, 0.02, 1)
-        const iron = assemble([
-            [box, { p: [0, 0.55, 0.85], c: '#6d4a2c' }],
-            [rounded(0.52, 0.03, 0.38, 0.01, 1), { p: [0, 0.71, 0.85], c: '#5c3e25' }],
-            ...[-0.75, -0.25].map(along => [new THREE.TorusGeometry(1, 0.018, 4, 28), { p: [0, 0.59, along], s: [0.217, 0.198, 1], c: '#3a2618' }]),
-            [new THREE.TorusGeometry(1, 0.012, 4, 20), { p: [0, 0.55, 0.85], r: [Math.PI / 2, 0, 0], s: [0.26, 0.19, 1], c: '#3a2618' }],
-        ])
-        const snow = assemble([
-            [new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), { p: [0, 0.76, -0.5], s: [0.17, 0.04, 0.48], c: '#ffffff' }],
-            [new THREE.SphereGeometry(1, 12, 5, 0, Math.PI * 2, 0, Math.PI / 2), { p: [0, 0.725, 0.85], s: [0.22, 0.03, 0.15], c: '#ffffff' }],
-        ])
-        return { wood, cargo, iron, snow }
-    }, [])
+    const { wood, cargo, iron, snow } = prebuilt('tundra-sled-parts', sledParts)
     const materials = useMemo(() => ({
         wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }),
         cloth: new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.4, roughness: [0.95, 0.85] }), vertexColors: true }),
@@ -641,25 +646,27 @@ function logParts(length, radius, seed) {
     return { bark: mergeGeometries([body, ...stubs.map(stub => stub.toNonIndexed())].map(g => (g.index ? g.toNonIndexed() : g)), false), ends }
 }
 
+function fireSideParts() {
+    const log = logParts(1.6, 0.23, 4)
+    const kettle = assemble([
+        [new THREE.LatheGeometry([[0, 0], [0.1, 0], [0.12, 0.03], [0.125, 0.1], [0.1, 0.16], [0.06, 0.18], [0.055, 0.19], [0, 0.2]].map(([r, y]) => new THREE.Vector2(r, y)), 20), { c: '#3d6f94' }],
+        [new THREE.SphereGeometry(0.018, 8, 6), { p: [0, 0.205, 0], c: '#14181c' }],
+        [tube([[0.09, 0.08, 0], [0.16, 0.13, 0], [0.2, 0.18, 0]], 0.014, 6, 6), { c: '#3d6f94' }],
+        [new THREE.TorusGeometry(0.1, 0.006, 4, 16, Math.PI), { p: [0, 0.19, 0], r: [0, Math.PI / 2, 0], c: '#202326' }],
+    ])
+    const mug = assemble([
+        [new THREE.LatheGeometry([[0, 0], [0.04, 0], [0.042, 0.09], [0.038, 0.09], [0.036, 0.005], [0, 0.005]].map(([r, y]) => new THREE.Vector2(r, y)), 16), { c: '#e8e4da' }],
+        [new THREE.TorusGeometry(0.026, 0.006, 4, 10, Math.PI), { p: [0.042, 0.045, 0], r: [0, 0, -Math.PI / 2], c: '#e8e4da' }],
+        [new THREE.TorusGeometry(0.041, 0.003, 4, 16).rotateX(Math.PI / 2), { p: [0, 0.09, 0], c: '#1c2a3a' }],
+    ])
+    const snow = new THREE.SphereGeometry(1, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2)
+    return { log, kettle, mug, snow }
+}
+
 // Two logs to sit on, an enamel kettle and a mug.
 export function FireSide({ bark, snowProp }) {
     const grain = endGrainTexture()
-    const parts = useMemo(() => {
-        const log = logParts(1.6, 0.23, 4)
-        const kettle = assemble([
-            [new THREE.LatheGeometry([[0, 0], [0.1, 0], [0.12, 0.03], [0.125, 0.1], [0.1, 0.16], [0.06, 0.18], [0.055, 0.19], [0, 0.2]].map(([r, y]) => new THREE.Vector2(r, y)), 20), { c: '#3d6f94' }],
-            [new THREE.SphereGeometry(0.018, 8, 6), { p: [0, 0.205, 0], c: '#14181c' }],
-            [tube([[0.09, 0.08, 0], [0.16, 0.13, 0], [0.2, 0.18, 0]], 0.014, 6, 6), { c: '#3d6f94' }],
-            [new THREE.TorusGeometry(0.1, 0.006, 4, 16, Math.PI), { p: [0, 0.19, 0], r: [0, Math.PI / 2, 0], c: '#202326' }],
-        ])
-        const mug = assemble([
-            [new THREE.LatheGeometry([[0, 0], [0.04, 0], [0.042, 0.09], [0.038, 0.09], [0.036, 0.005], [0, 0.005]].map(([r, y]) => new THREE.Vector2(r, y)), 16), { c: '#e8e4da' }],
-            [new THREE.TorusGeometry(0.026, 0.006, 4, 10, Math.PI), { p: [0.042, 0.045, 0], r: [0, 0, -Math.PI / 2], c: '#e8e4da' }],
-            [new THREE.TorusGeometry(0.041, 0.003, 4, 16).rotateX(Math.PI / 2), { p: [0, 0.09, 0], c: '#1c2a3a' }],
-        ])
-        const snow = new THREE.SphereGeometry(1, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2)
-        return { log, kettle, mug, snow }
-    }, [])
+    const parts = prebuilt('tundra-fireside-parts', fireSideParts)
     const materials = useMemo(() => ({
         bark: new THREE.MeshStandardMaterial({ map: bark, ...reliefMaps(bark, { strength: 3, roughness: [0.95, 0.8] }) }),
         grain: new THREE.MeshStandardMaterial({ map: grain, roughness: 0.85 }),
@@ -678,58 +685,60 @@ export function FireSide({ bark, snowProp }) {
     </group>
 }
 
+function woodpileParts() {
+    // A quarter-round split: two split faces and the bark arc.
+    const R = 0.075
+    const shape = new THREE.Shape()
+    shape.moveTo(0, 0)
+    for (let step = 0; step <= 10; step += 1) {
+        const a = step / 10 * Math.PI
+        const r = R * (1 + 0.04 * Math.sin(step * 2.3))
+        shape.lineTo(Math.cos(a) * r, Math.sin(a) * r)
+    }
+    shape.closePath()
+    const piece = new THREE.ExtrudeGeometry(shape, { depth: 0.44, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1, curveSegments: 4 })
+    piece.translate(0, -R * 0.42, -0.22)
+    // Caps take the end grain (centred on the heart); sides the split face, bark on the arc.
+    const position = piece.getAttribute('position')
+    const normal = piece.getAttribute('normal')
+    const uv = piece.getAttribute('uv')
+    const colour = new Float32Array(position.count * 3)
+    for (let index = 0; index < position.count; index += 1) {
+        const px = position.getX(index)
+        const py = position.getY(index) + R * 0.42
+        if (Math.abs(normal.getZ(index)) > 0.9) uv.setXY(index, 0.5 + px / (2.2 * R), 0.5 + py / (2.2 * R))
+        const radial = Math.hypot(px, py) > R * 0.9 && (normal.getX(index) * px + normal.getY(index) * py) > 0.05
+        const c = radial ? C('#4a3524') : C('#ffffff')
+        colour.set([c.r, c.g, c.b], index * 3)
+    }
+    piece.setAttribute('color', new THREE.BufferAttribute(colour, 3))
+    const random = seeded(19)
+    const items = []
+    for (let row = 0; row < 5; row += 1) {
+        for (let column = 0; column < 12; column += 1) {
+            const x = -1.22 + column * 0.15 + (row % 2) * 0.07 + (random() - 0.5) * 0.02
+            if (x > 0.5) continue
+            items.push({ position: [x, 0.075 + row * 0.13, (random() - 0.5) * 0.05], rotation: [0, (random() - 0.5) * 0.08, random() * Math.PI * 2],
+                scale: [0.95 + random() * 0.15, 0.95 + random() * 0.15, 0.9 + random() * 0.2] })
+        }
+    }
+    const stump = logParts(0.46, 0.3, 9)
+    // Built handle along +x, the bit pointing down (-y).
+    const axe = assemble([
+        [tube([[-0.04, 0, 0], [0.25, 0.01, 0], [0.5, -0.008, 0], [0.7, 0.014, 0]], 0.017, 12, 7), { c: '#8a6a44' }],
+        [new THREE.ExtrudeGeometry(new THREE.Shape([[-0.05, -0.04], [0.05, -0.04], [0.06, -0.02], [0.17, -0.07], [0.18, 0.07], [0.06, 0.025], [0.05, 0.04], [-0.05, 0.04]]
+            .map(([u, v]) => new THREE.Vector2(u, v))), { depth: 0.03, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 1 }).translate(0, 0, -0.015)
+            .rotateZ(-Math.PI / 2), { c: p => (p.y < -0.12 ? C('#c9ced4') : C('#4f555c')) }],
+    ])
+    const snow = new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2)
+    return { piece, items, stump, axe, snow }
+}
+
 // Split firewood stacked between stakes, a chopping stump and an axe.
 export function Woodpile({ position, rotationY, bark, snowProp }) {
     const grain = endGrainTexture()
     const split = splitWoodTexture()
-    const { piece, items, stump, axe, snow } = useMemo(() => {
-        // A quarter-round split: two split faces and the bark arc.
-        const R = 0.075
-        const shape = new THREE.Shape()
-        shape.moveTo(0, 0)
-        for (let step = 0; step <= 10; step += 1) {
-            const a = step / 10 * Math.PI
-            const r = R * (1 + 0.04 * Math.sin(step * 2.3))
-            shape.lineTo(Math.cos(a) * r, Math.sin(a) * r)
-        }
-        shape.closePath()
-        const piece = new THREE.ExtrudeGeometry(shape, { depth: 0.44, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1, curveSegments: 4 })
-        piece.translate(0, -R * 0.42, -0.22)
-        // Caps take the end grain (centred on the heart); sides the split face, bark on the arc.
-        const position = piece.getAttribute('position')
-        const normal = piece.getAttribute('normal')
-        const uv = piece.getAttribute('uv')
-        const colour = new Float32Array(position.count * 3)
-        for (let index = 0; index < position.count; index += 1) {
-            const px = position.getX(index)
-            const py = position.getY(index) + R * 0.42
-            if (Math.abs(normal.getZ(index)) > 0.9) uv.setXY(index, 0.5 + px / (2.2 * R), 0.5 + py / (2.2 * R))
-            const radial = Math.hypot(px, py) > R * 0.9 && (normal.getX(index) * px + normal.getY(index) * py) > 0.05
-            const c = radial ? C('#4a3524') : C('#ffffff')
-            colour.set([c.r, c.g, c.b], index * 3)
-        }
-        piece.setAttribute('color', new THREE.BufferAttribute(colour, 3))
-        const random = seeded(19)
-        const items = []
-        for (let row = 0; row < 5; row += 1) {
-            for (let column = 0; column < 12; column += 1) {
-                const x = -1.22 + column * 0.15 + (row % 2) * 0.07 + (random() - 0.5) * 0.02
-                if (x > 0.5) continue
-                items.push({ position: [x, 0.075 + row * 0.13, (random() - 0.5) * 0.05], rotation: [0, (random() - 0.5) * 0.08, random() * Math.PI * 2],
-                    scale: [0.95 + random() * 0.15, 0.95 + random() * 0.15, 0.9 + random() * 0.2] })
-            }
-        }
-        const stump = logParts(0.46, 0.3, 9)
-        // Built handle along +x, the bit pointing down (-y).
-        const axe = assemble([
-            [tube([[-0.04, 0, 0], [0.25, 0.01, 0], [0.5, -0.008, 0], [0.7, 0.014, 0]], 0.017, 12, 7), { c: '#8a6a44' }],
-            [new THREE.ExtrudeGeometry(new THREE.Shape([[-0.05, -0.04], [0.05, -0.04], [0.06, -0.02], [0.17, -0.07], [0.18, 0.07], [0.06, 0.025], [0.05, 0.04], [-0.05, 0.04]]
-                .map(([u, v]) => new THREE.Vector2(u, v))), { depth: 0.03, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 1 }).translate(0, 0, -0.015)
-                .rotateZ(-Math.PI / 2), { c: p => (p.y < -0.12 ? C('#c9ced4') : C('#4f555c')) }],
-        ])
-        const snow = new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2)
-        return { piece, items, stump, axe, snow }
-    }, [])
+    const { piece, items, stump, axe, snow } = prebuilt('tundra-woodpile-parts', woodpileParts)
     const materials = useMemo(() => ({
         piece: [new THREE.MeshStandardMaterial({ map: grain, roughness: 0.85 }), new THREE.MeshStandardMaterial({ map: split, vertexColors: true, roughness: 0.9 })],
         bark: new THREE.MeshStandardMaterial({ map: bark, ...reliefMaps(bark, { strength: 3, roughness: [0.95, 0.8] }) }),
@@ -791,116 +800,118 @@ function boardGeometry() {
     return geometry
 }
 
+function campDressingParts() {
+    const board = boardGeometry()
+    const post = assemble([
+        [cylinder(0.055, 0.065, 2.0, 10), { p: [0, 1.0, 0], c: '#6a4b31' }],
+        [new THREE.ConeGeometry(0.075, 0.1, 10), { p: [0, 2.05, 0], c: '#4f3725' }],
+    ])
+    // Lantern post: a squared timber, an iron arm with a brace and a hook.
+    const lanternPost = assemble([
+        [rounded(0.11, 2.2, 0.11, 0.015, 1), { p: [0, 1.1, 0], c: '#5e4430' }],
+        [new THREE.ConeGeometry(0.09, 0.08, 4).rotateY(Math.PI / 4), { p: [0, 2.24, 0], c: '#4a3424' }],
+        [rounded(0.4, 0.03, 0.03, 0.006, 1), { p: [-0.2, 2.0, 0], c: '#26282b' }],
+        [unitCylinder(0.01, 5), { from: [-0.05, 1.78, 0], to: [-0.3, 1.99, 0], c: '#26282b' }],
+        [new THREE.TorusGeometry(0.025, 0.004, 4, 12), { p: [-0.26, 1.965, 0], c: '#26282b' }],
+        [rounded(0.04, 0.12, 0.125, 0.006, 1), { p: [-0.075, 1.88, 0], c: '#26282b' }],
+    ])
+    // The tripod: three two-section legs from a hub, a centre column and a ball head.
+    const legs = []
+    for (let index = 0; index < 3; index += 1) {
+        const a = index / 3 * Math.PI * 2 + 0.3
+        const top = [Math.cos(a) * 0.045, 1.16, Math.sin(a) * 0.045]
+        const foot = [Math.cos(a) * 0.46, 0.02, Math.sin(a) * 0.46]
+        const mid = top.map((v, k) => v + (foot[k] - v) * 0.5)
+        legs.push([unitCylinder(0.014, 8), { from: top, to: mid, c: '#1f2124' }])
+        legs.push([unitCylinder(0.01, 8), { from: mid, to: foot, c: '#3a3d42' }])
+        legs.push([unitCylinder(0.018, 8), { from: mid.map((v, k) => v - (foot[k] - top[k]) * 0.03), to: mid.map((v, k) => v + (foot[k] - top[k]) * 0.03), c: '#111214' }])
+        legs.push([new THREE.SphereGeometry(0.018, 8, 6), { p: foot, c: '#111214' }])
+    }
+    const stand = assemble([
+        ...legs,
+        [cylinder(0.05, 0.05, 0.06, 12), { p: [0, 1.17, 0], c: '#1f2124' }],
+        [cylinder(0.013, 0.013, 0.14, 8), { p: [0, 1.21, 0], c: '#9aa0a8' }],
+        [new THREE.SphereGeometry(0.026, 12, 8), { p: [0, 1.25, 0], c: '#2a2c30' }],
+        [unitCylinder(0.007, 6), { from: [0, 1.25, 0], to: [0.16, 1.2, 0.08], c: '#2a2c30' }],
+    ])
+    // The camera, built lens toward -z: body, grip, prism, lens and hood.
+    const camera = assemble([
+        [rounded(0.15, 0.1, 0.075, 0.012, 2), { c: '#1b1c1f' }],
+        [rounded(0.04, 0.095, 0.09, 0.015, 2), { p: [0.06, -0.003, -0.01], c: '#141517' }],
+        [rounded(0.06, 0.045, 0.06, 0.01, 2), { p: [0, 0.065, 0], c: '#1b1c1f' }],
+        [cylinder(0.012, 0.012, 0.012, 10), { p: [0.045, 0.055, 0.005], c: '#3a3c40' }],
+        [new THREE.LatheGeometry([[0.034, 0], [0.036, 0.02], [0.036, 0.06], [0.039, 0.065], [0.039, 0.11], [0.036, 0.115], [0.038, 0.14], [0.05, 0.19], [0.048, 0.19], [0.036, 0.145]]
+            .map(([r, y]) => new THREE.Vector2(r, y)), 20).rotateX(-Math.PI / 2), { p: [0, 0, -0.035], c: p => (p.z < -0.1 && p.z > -0.15 ? C('#2c2d30') : C('#111214')) }],
+        [new THREE.CircleGeometry(0.034, 18).rotateY(Math.PI), { p: [0, 0, -0.18], c: '#1b2a3c' }],
+        [rounded(0.06, 0.04, 0.003, 0.002, 1), { p: [-0.02, 0.005, 0.039], c: '#0c1014' }],
+        [rounded(0.05, 0.012, 0.04, 0.004, 1), { p: [0, -0.055, 0], c: '#2a2c30' }],
+    ])
+    const ski = (() => {
+        const geometry = new THREE.BoxGeometry(0.075, 1.7, 0.016, 1, 34, 1)
+        const position = geometry.getAttribute('position')
+        for (let index = 0; index < position.count; index += 1) {
+            const y = position.getY(index)
+            const t = (y + 0.85) / 1.7
+            const taper = 1 - 0.18 * Math.sin(Math.PI * t)
+            const tip = Math.max(0, (t - 0.86) / 0.14)
+            position.setX(index, position.getX(index) * taper * (1 - 0.45 * tip * tip))
+            position.setZ(index, position.getZ(index) + tip * tip * 0.09)
+            position.setY(index, y - tip * tip * 0.02)
+        }
+        geometry.computeVertexNormals()
+        return geometry
+    })()
+    const skiSet = assemble([
+        ...[-0.07, 0.07].flatMap(dx => [
+            [ski, { p: [dx, 0.8, 0], r: [0.05, 0, dx * 0.9], c: (p, n) => (Math.abs(n.z) > 0.5 && p.y > 0.95 && p.y < 1.05 ? C('#f2efe8') : C(n.z < -0.5 ? '#1c1c1e' : '#b8322a')) }],
+            [rounded(0.08, 0.12, 0.05, 0.01, 1), { p: [dx * 1.0, 0.72, 0.02], r: [0.05, 0, dx * 0.9], c: '#26282b' }],
+            [rounded(0.07, 0.05, 0.035, 0.008, 1), { p: [dx * 1.0, 0.9, 0.018], r: [0.05, 0, dx * 0.9], c: '#d8d8d4' }],
+        ]),
+        ...[-0.3, 0.3].flatMap(dx => [
+            [unitCylinder(0.009, 8), { from: [dx * 1.05, -0.05, 0.12], to: [dx * 0.92, 1.25, 0.06], c: '#a7adb4' }],
+            [cylinder(0.016, 0.014, 1, 10), { from: [dx * 0.935, 1.12, 0.066], to: [dx * 0.92, 1.28, 0.06], c: '#1a1a1c' }],
+            [new THREE.TorusGeometry(0.04, 0.005, 4, 12), { p: [dx * 0.91, 1.25, 0.06], r: [0, 0, 0], s: [1, 1.5, 1], c: '#2a3a6a' }],
+            [new THREE.TorusGeometry(0.045, 0.006, 4, 16).rotateX(Math.PI / 2), { p: [dx * 1.045, 0.12, 0.117], c: '#1a1a1c' }],
+        ]),
+    ])
+    // The fishing camp: a slush ring, a folding stool, a bucket, a fish, a rod on a forked stick.
+    const random = seeded(7)
+    const slush = new THREE.TorusGeometry(0.44, 0.09, 6, 26)
+    const sp = slush.getAttribute('position')
+    for (let index = 0; index < sp.count; index += 1) {
+        const n = 1 + 0.25 * Math.sin(index * 1.7) * random()
+        sp.setZ(index, Math.max(0, sp.getZ(index)) * 0.45 * n)
+    }
+    slush.rotateX(-Math.PI / 2)
+    slush.computeVertexNormals()
+    const gear = assemble([
+        // Stool: crossed legs and a canvas seat.
+        ...[-1, 1].flatMap(side => [-1, 1].map(lean => [unitCylinder(0.01, 6), { from: [0.75 + side * 0.13, 0.0, 0.2 - lean * 0.13], to: [0.75 + side * 0.13, 0.42, 0.2 + lean * 0.13], c: '#4c5258' }])),
+        ...[-1, 1].map(lean => [cylinder(0.012, 0.012, 0.3, 6).rotateZ(Math.PI / 2), { p: [0.75, 0.43, 0.2 + lean * 0.13], c: '#4c5258' }]),
+        [rounded(0.3, 0.012, 0.24, 0.005, 1), { p: [0.75, 0.43, 0.2], c: '#2f4a3a' }],
+        // The bucket.
+        [new THREE.LatheGeometry([[0, 0.005], [0.12, 0.005], [0.15, 0.3], [0.158, 0.31], [0.152, 0.31], [0.142, 0.29], [0.115, 0.02], [0, 0.02]].map(([r, y]) => new THREE.Vector2(r, y)), 20),
+            { p: [-0.6, 0, 0.35], c: '#a52a24' }],
+        [new THREE.CircleGeometry(0.13, 16).rotateX(-Math.PI / 2), { p: [-0.6, 0.2, 0.35], c: '#0d1a22' }],
+        [new THREE.TorusGeometry(0.15, 0.004, 4, 16, Math.PI), { p: [-0.6, 0.31, 0.35], r: [0, 0.3, 0], c: '#2a2c30' }],
+        // A fish on the ice.
+        [new THREE.SphereGeometry(0.05, 10, 8), { p: [-0.62, 0.02, -0.3], s: [3.2, 0.55, 1], r: [0, 0.4, 0], c: (p, n) => (n.y > 0.2 ? C('#4a6650') : C('#c8cfc4')) }],
+        [new THREE.ConeGeometry(0.04, 0.07, 4).rotateZ(Math.PI / 2), { p: [-0.45, 0.02, -0.37], r: [0, 0.4 + Math.PI, 0], s: [1, 1, 0.25], c: '#3c5242' }],
+        // The forked stick, the rod with its reel and the line into the hole.
+        [unitCylinder(0.012, 6), { from: [0.55, 0.0, -0.28], to: [0.55, 0.42, -0.28], c: '#5a4230' }],
+        [unitCylinder(0.008, 5), { from: [0.55, 0.4, -0.28], to: [0.5, 0.5, -0.28], c: '#5a4230' }],
+        [unitCylinder(0.008, 5), { from: [0.55, 0.4, -0.28], to: [0.6, 0.5, -0.28], c: '#5a4230' }],
+        [cylinder(0.006, 0.013, 1, 8), { from: [0.2, 0.8, -0.28], to: [0.98, 0.015, -0.28], c: '#2a2a2e' }],
+        [cylinder(0.016, 0.016, 1, 8), { from: [0.97, 0.025, -0.28], to: [0.83, 0.166, -0.28], c: '#b08a5a' }],
+        [cylinder(0.035, 0.035, 0.025, 14).rotateX(Math.PI / 2), { p: [0.79, 0.215, -0.25], c: '#6a7078' }],
+        [unitCylinder(0.0015, 3), { from: [0.2, 0.8, -0.28], to: [0.05, 0.004, -0.05], c: '#e6e8ea' }],
+    ])
+    return { board, post, lanternPost, stand, camera, skiSet, slush, gear, lantern: lanternParts(1.05),
+        snow: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), drift: driftGeometry(31, 16), disc: new THREE.CircleGeometry(0.37, 28) }
+}
+
 export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp }) {
-    const parts = useMemo(() => {
-        const board = boardGeometry()
-        const post = assemble([
-            [cylinder(0.055, 0.065, 2.0, 10), { p: [0, 1.0, 0], c: '#6a4b31' }],
-            [new THREE.ConeGeometry(0.075, 0.1, 10), { p: [0, 2.05, 0], c: '#4f3725' }],
-        ])
-        // Lantern post: a squared timber, an iron arm with a brace and a hook.
-        const lanternPost = assemble([
-            [rounded(0.11, 2.2, 0.11, 0.015, 1), { p: [0, 1.1, 0], c: '#5e4430' }],
-            [new THREE.ConeGeometry(0.09, 0.08, 4).rotateY(Math.PI / 4), { p: [0, 2.24, 0], c: '#4a3424' }],
-            [rounded(0.4, 0.03, 0.03, 0.006, 1), { p: [-0.2, 2.0, 0], c: '#26282b' }],
-            [unitCylinder(0.01, 5), { from: [-0.05, 1.78, 0], to: [-0.3, 1.99, 0], c: '#26282b' }],
-            [new THREE.TorusGeometry(0.025, 0.004, 4, 12), { p: [-0.26, 1.965, 0], c: '#26282b' }],
-            [rounded(0.04, 0.12, 0.125, 0.006, 1), { p: [-0.075, 1.88, 0], c: '#26282b' }],
-        ])
-        // The tripod: three two-section legs from a hub, a centre column and a ball head.
-        const legs = []
-        for (let index = 0; index < 3; index += 1) {
-            const a = index / 3 * Math.PI * 2 + 0.3
-            const top = [Math.cos(a) * 0.045, 1.16, Math.sin(a) * 0.045]
-            const foot = [Math.cos(a) * 0.46, 0.02, Math.sin(a) * 0.46]
-            const mid = top.map((v, k) => v + (foot[k] - v) * 0.5)
-            legs.push([unitCylinder(0.014, 8), { from: top, to: mid, c: '#1f2124' }])
-            legs.push([unitCylinder(0.01, 8), { from: mid, to: foot, c: '#3a3d42' }])
-            legs.push([unitCylinder(0.018, 8), { from: mid.map((v, k) => v - (foot[k] - top[k]) * 0.03), to: mid.map((v, k) => v + (foot[k] - top[k]) * 0.03), c: '#111214' }])
-            legs.push([new THREE.SphereGeometry(0.018, 8, 6), { p: foot, c: '#111214' }])
-        }
-        const stand = assemble([
-            ...legs,
-            [cylinder(0.05, 0.05, 0.06, 12), { p: [0, 1.17, 0], c: '#1f2124' }],
-            [cylinder(0.013, 0.013, 0.14, 8), { p: [0, 1.21, 0], c: '#9aa0a8' }],
-            [new THREE.SphereGeometry(0.026, 12, 8), { p: [0, 1.25, 0], c: '#2a2c30' }],
-            [unitCylinder(0.007, 6), { from: [0, 1.25, 0], to: [0.16, 1.2, 0.08], c: '#2a2c30' }],
-        ])
-        // The camera, built lens toward -z: body, grip, prism, lens and hood.
-        const camera = assemble([
-            [rounded(0.15, 0.1, 0.075, 0.012, 2), { c: '#1b1c1f' }],
-            [rounded(0.04, 0.095, 0.09, 0.015, 2), { p: [0.06, -0.003, -0.01], c: '#141517' }],
-            [rounded(0.06, 0.045, 0.06, 0.01, 2), { p: [0, 0.065, 0], c: '#1b1c1f' }],
-            [cylinder(0.012, 0.012, 0.012, 10), { p: [0.045, 0.055, 0.005], c: '#3a3c40' }],
-            [new THREE.LatheGeometry([[0.034, 0], [0.036, 0.02], [0.036, 0.06], [0.039, 0.065], [0.039, 0.11], [0.036, 0.115], [0.038, 0.14], [0.05, 0.19], [0.048, 0.19], [0.036, 0.145]]
-                .map(([r, y]) => new THREE.Vector2(r, y)), 20).rotateX(-Math.PI / 2), { p: [0, 0, -0.035], c: p => (p.z < -0.1 && p.z > -0.15 ? C('#2c2d30') : C('#111214')) }],
-            [new THREE.CircleGeometry(0.034, 18).rotateY(Math.PI), { p: [0, 0, -0.18], c: '#1b2a3c' }],
-            [rounded(0.06, 0.04, 0.003, 0.002, 1), { p: [-0.02, 0.005, 0.039], c: '#0c1014' }],
-            [rounded(0.05, 0.012, 0.04, 0.004, 1), { p: [0, -0.055, 0], c: '#2a2c30' }],
-        ])
-        const ski = (() => {
-            const geometry = new THREE.BoxGeometry(0.075, 1.7, 0.016, 1, 34, 1)
-            const position = geometry.getAttribute('position')
-            for (let index = 0; index < position.count; index += 1) {
-                const y = position.getY(index)
-                const t = (y + 0.85) / 1.7
-                const taper = 1 - 0.18 * Math.sin(Math.PI * t)
-                const tip = Math.max(0, (t - 0.86) / 0.14)
-                position.setX(index, position.getX(index) * taper * (1 - 0.45 * tip * tip))
-                position.setZ(index, position.getZ(index) + tip * tip * 0.09)
-                position.setY(index, y - tip * tip * 0.02)
-            }
-            geometry.computeVertexNormals()
-            return geometry
-        })()
-        const skiSet = assemble([
-            ...[-0.07, 0.07].flatMap(dx => [
-                [ski, { p: [dx, 0.8, 0], r: [0.05, 0, dx * 0.9], c: (p, n) => (Math.abs(n.z) > 0.5 && p.y > 0.95 && p.y < 1.05 ? C('#f2efe8') : C(n.z < -0.5 ? '#1c1c1e' : '#b8322a')) }],
-                [rounded(0.08, 0.12, 0.05, 0.01, 1), { p: [dx * 1.0, 0.72, 0.02], r: [0.05, 0, dx * 0.9], c: '#26282b' }],
-                [rounded(0.07, 0.05, 0.035, 0.008, 1), { p: [dx * 1.0, 0.9, 0.018], r: [0.05, 0, dx * 0.9], c: '#d8d8d4' }],
-            ]),
-            ...[-0.3, 0.3].flatMap(dx => [
-                [unitCylinder(0.009, 8), { from: [dx * 1.05, -0.05, 0.12], to: [dx * 0.92, 1.25, 0.06], c: '#a7adb4' }],
-                [cylinder(0.016, 0.014, 1, 10), { from: [dx * 0.935, 1.12, 0.066], to: [dx * 0.92, 1.28, 0.06], c: '#1a1a1c' }],
-                [new THREE.TorusGeometry(0.04, 0.005, 4, 12), { p: [dx * 0.91, 1.25, 0.06], r: [0, 0, 0], s: [1, 1.5, 1], c: '#2a3a6a' }],
-                [new THREE.TorusGeometry(0.045, 0.006, 4, 16).rotateX(Math.PI / 2), { p: [dx * 1.045, 0.12, 0.117], c: '#1a1a1c' }],
-            ]),
-        ])
-        // The fishing camp: a slush ring, a folding stool, a bucket, a fish, a rod on a forked stick.
-        const random = seeded(7)
-        const slush = new THREE.TorusGeometry(0.44, 0.09, 6, 26)
-        const sp = slush.getAttribute('position')
-        for (let index = 0; index < sp.count; index += 1) {
-            const n = 1 + 0.25 * Math.sin(index * 1.7) * random()
-            sp.setZ(index, Math.max(0, sp.getZ(index)) * 0.45 * n)
-        }
-        slush.rotateX(-Math.PI / 2)
-        slush.computeVertexNormals()
-        const gear = assemble([
-            // Stool: crossed legs and a canvas seat.
-            ...[-1, 1].flatMap(side => [-1, 1].map(lean => [unitCylinder(0.01, 6), { from: [0.75 + side * 0.13, 0.0, 0.2 - lean * 0.13], to: [0.75 + side * 0.13, 0.42, 0.2 + lean * 0.13], c: '#4c5258' }])),
-            ...[-1, 1].map(lean => [cylinder(0.012, 0.012, 0.3, 6).rotateZ(Math.PI / 2), { p: [0.75, 0.43, 0.2 + lean * 0.13], c: '#4c5258' }]),
-            [rounded(0.3, 0.012, 0.24, 0.005, 1), { p: [0.75, 0.43, 0.2], c: '#2f4a3a' }],
-            // The bucket.
-            [new THREE.LatheGeometry([[0, 0.005], [0.12, 0.005], [0.15, 0.3], [0.158, 0.31], [0.152, 0.31], [0.142, 0.29], [0.115, 0.02], [0, 0.02]].map(([r, y]) => new THREE.Vector2(r, y)), 20),
-                { p: [-0.6, 0, 0.35], c: '#a52a24' }],
-            [new THREE.CircleGeometry(0.13, 16).rotateX(-Math.PI / 2), { p: [-0.6, 0.2, 0.35], c: '#0d1a22' }],
-            [new THREE.TorusGeometry(0.15, 0.004, 4, 16, Math.PI), { p: [-0.6, 0.31, 0.35], r: [0, 0.3, 0], c: '#2a2c30' }],
-            // A fish on the ice.
-            [new THREE.SphereGeometry(0.05, 10, 8), { p: [-0.62, 0.02, -0.3], s: [3.2, 0.55, 1], r: [0, 0.4, 0], c: (p, n) => (n.y > 0.2 ? C('#4a6650') : C('#c8cfc4')) }],
-            [new THREE.ConeGeometry(0.04, 0.07, 4).rotateZ(Math.PI / 2), { p: [-0.45, 0.02, -0.37], r: [0, 0.4 + Math.PI, 0], s: [1, 1, 0.25], c: '#3c5242' }],
-            // The forked stick, the rod with its reel and the line into the hole.
-            [unitCylinder(0.012, 6), { from: [0.55, 0.0, -0.28], to: [0.55, 0.42, -0.28], c: '#5a4230' }],
-            [unitCylinder(0.008, 5), { from: [0.55, 0.4, -0.28], to: [0.5, 0.5, -0.28], c: '#5a4230' }],
-            [unitCylinder(0.008, 5), { from: [0.55, 0.4, -0.28], to: [0.6, 0.5, -0.28], c: '#5a4230' }],
-            [cylinder(0.006, 0.013, 1, 8), { from: [0.2, 0.8, -0.28], to: [0.98, 0.015, -0.28], c: '#2a2a2e' }],
-            [cylinder(0.016, 0.016, 1, 8), { from: [0.97, 0.025, -0.28], to: [0.83, 0.166, -0.28], c: '#b08a5a' }],
-            [cylinder(0.035, 0.035, 0.025, 14).rotateX(Math.PI / 2), { p: [0.79, 0.215, -0.25], c: '#6a7078' }],
-            [unitCylinder(0.0015, 3), { from: [0.2, 0.8, -0.28], to: [0.05, 0.004, -0.05], c: '#e6e8ea' }],
-        ])
-        return { board, post, lanternPost, stand, camera, skiSet, slush, gear, lantern: lanternParts(1.05),
-            snow: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), drift: driftGeometry(31, 16), disc: new THREE.CircleGeometry(0.37, 28) }
-    }, [])
+    const parts = prebuilt('tundra-camp-dressing-parts', campDressingParts)
     const boards = useMemo(() => [['CAMP', -0.4, 1.25], ['LAKE', 2.6, 1.5], ['NORTH', 0.9, 1.75]].map(([text, yaw, y]) => ({
         text, yaw, y, material: new THREE.MeshStandardMaterial({ map: boardTexture(text), roughness: 0.85 }) })), [])
     const materials = useMemo(() => ({
@@ -949,3 +960,6 @@ export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp
         </group>
     </group>
 }
+
+prebuildWhenIdle([tentCanvasTexture, () => prebuilt('tundra-tent-parts', tentParts), () => prebuilt('tundra-sled-parts', sledParts), () => prebuilt('tundra-fireside-parts', fireSideParts),
+    () => prebuilt('tundra-woodpile-parts', woodpileParts), () => prebuilt('tundra-camp-dressing-parts', campDressingParts)])

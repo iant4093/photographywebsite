@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { assemble, C, cylinder, rounded, unitCylinder } from './auroraStarshipParts'
+import { assemble, C, cylinder, rounded, rounded as roundedBox, unitCylinder } from './auroraStarshipParts'
 
 // Geometry for the Observation Deck's furniture (StarshipTheme.jsx): crew
 // consoles, chairs, cargo crates, lockers, extinguisher cabinets, the
@@ -72,7 +72,10 @@ const cup = (geometry, k) => {
 // hub, gas column, a moulded shell holding a contoured seat and a cupped
 // back, a winged headrest on twin posts, and padded arms, the right one
 // carrying a small control pad.
-export function chairGeometries() {
+// `far`: one bevel step fewer on every rounded part, for chairs seen from
+// more than a few metres away (the same shape to within a pixel).
+export function chairGeometries(far = false) {
+    const rounded = (w, h, d, r, segments) => roundedBox(w, h, d, r, far ? Math.max(1, segments - 1) : segments)
     const frame = []
     const dark = '#1b1f25'
     const shell = '#5b6675'
@@ -259,7 +262,7 @@ export function planterGeometry(seed = 3) {
         const yaw = random() * Math.PI * 2
         const lean = 0.1 + random() * 0.45
         const height = 0.6 + random() * 0.55
-        const blade = new THREE.PlaneGeometry(0.08, height, 1, 8).translate(0, height / 2, 0)
+        const blade = new THREE.PlaneGeometry(0.08, height, 2, 8).translate(0, height / 2, 0)
         const position = blade.getAttribute('position')
         for (let k = 0; k < position.count; k += 1) {
             const t = Math.max(0, position.getY(k) / height)
@@ -268,19 +271,36 @@ export function planterGeometry(seed = 3) {
             position.setY(k, position.getY(k) * (1 - 0.18 * t * lean))
         }
         blade.computeVertexNormals()
-        const [dark, light] = [C('#1f4a26'), C(random() < 0.3 ? '#8aa83c' : '#3f7a34')]
-        leaves.push([blade, { p: [(random() - 0.5) * 0.12, 0.48, (random() - 0.5) * 0.12 + 0.04], r: [0, yaw, 0], c: p => dark.clone().lerp(light, Math.min(1, (p.y - 0.48) / 0.7)) }])
+        // Darker at the foot, with a paler stripe down the middle (gold on some).
+        const [dark, light, stripe] = [C('#1f4a26'), C('#3f7a34'), C(random() < 0.3 ? '#b8c45a' : '#6f9c4a')]
+        const colours = []
+        for (let k = 0; k < position.count; k += 1) {
+            const middle = k % 3 === 1 ? 0.55 : 0
+            const colour = dark.clone().lerp(light, Math.min(1, position.getY(k) / 0.7)).lerp(stripe, middle * Math.min(1, position.getY(k) / 0.25))
+            colours.push(colour.r, colour.g, colour.b)
+        }
+        blade.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
+        leaves.push([blade, { p: [(random() - 0.5) * 0.12, 0.48, (random() - 0.5) * 0.12 + 0.04], r: [0, yaw, 0], c: 'own' }])
     }
     // A leaf `length` long along +y from its stalk, folded along the midrib
     // and curling down at the tip.
     const leaf = (length, width, curl) => {
-        const geometry = new THREE.PlaneGeometry(1, 1, 4, 8).translate(0, 0.5, 0)
+        const geometry = new THREE.PlaneGeometry(1, 1, 8, 12).translate(0, 0.5, 0)
         const position = geometry.getAttribute('position')
+        // Coloured in the leaf's own terms: a pale midrib, paired side veins
+        // running out to a darker edge, and a little yellowing at the tip.
+        const colours = []
+        const [blade, edge, vein] = [C(random() < 0.35 ? '#2f6a33' : '#245c2c'), C('#173f1e'), C('#7fb055')]
         for (let k = 0; k < position.count; k += 1) {
             const [u, t] = [position.getX(k) * 2, position.getY(k)]
             const w = Math.sin(Math.PI * Math.min(1, t * 1.05)) ** 0.8 * width / 2
             position.setXYZ(k, u * w, t * length * Math.cos(curl * t * t), Math.abs(u) * w * 0.35 - Math.sin(curl * t * t) * length * t * 0.5)
+            const side = Math.max(0, Math.sin((t * 6 - Math.abs(u) * 1.2) * Math.PI)) ** 6 * (1 - Math.abs(u)) * 0.45
+            const colour = blade.clone().lerp(edge, Math.abs(u) ** 2 * 0.7).lerp(vein, Math.max(Math.abs(u) < 0.2 ? 0.7 * (1 - t * 0.5) : 0, side))
+                .lerp(C('#8a9a3a'), Math.max(0, t - 0.75) * 0.6)
+            colours.push(colour.r, colour.g, colour.b)
         }
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
         geometry.computeVertexNormals()
         return geometry
     }
@@ -293,9 +313,8 @@ export function planterGeometry(seed = 3) {
         leaves.push([new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[dx * 0.03, 0.48, dz * 0.03], [dx * reach * 0.4, 0.48 + rise * 0.75, dz * reach * 0.4], end].map(p => new THREE.Vector3(...p))), 8, 0.005, 4),
             { c: '#4f7a3a' }])
         const geometry = leaf(0.26 + random() * 0.08, 0.13 + random() * 0.04, 1.1)
-        const [base, rib] = [C(index % 3 ? '#245c2c' : '#2f6a33'), C('#86b85a')]
         geometry.rotateX(0.9 + random() * 0.4).rotateY(yaw)
-        leaves.push([geometry, { p: end, c: p => base.clone().lerp(rib, Math.max(0, 0.35 - Math.hypot(p.x - end[0], p.y - end[1], p.z - end[2]) * 1.6)) }])
+        leaves.push([geometry, { p: end, c: 'own' }])
     }
     // A trailing vine: heart-shaped leaves along stems spilling down the side.
     for (let strand = 0; strand < 4; strand += 1) {

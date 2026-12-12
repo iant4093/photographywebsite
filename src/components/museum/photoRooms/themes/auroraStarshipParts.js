@@ -13,7 +13,8 @@ const scratch = { m: new THREE.Matrix4(), q: new THREE.Quaternion(), e: new THRE
 // Merge placed parts into one geometry with vertex colours. A part is
 // [geometry, { p, r, s, c }] (position, rotation, scale, colour) or
 // [geometry, { from, to, c }] for a unit-tall shape stretched between two
-// points. `c` is a colour or (point, normal) => colour in the merged space.
+// points. `c` is a colour or (point, normal) => colour in the merged space,
+// or 'own' for a geometry that brings its own vertex colours.
 export function assemble(parts) {
     const point = new THREE.Vector3()
     const normal = new THREE.Vector3()
@@ -38,6 +39,7 @@ export function assemble(parts) {
         const position = geometry.getAttribute('position')
         if (!geometry.getAttribute('uv')) geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(position.count * 2), 2))
         const normals = geometry.getAttribute('normal')
+        if (options.c === 'own') return geometry
         const colours = new Float32Array(position.count * 3)
         const fixed = typeof options.c === 'function' ? null : C(options.c ?? '#ffffff')
         for (let index = 0; index < position.count; index += 1) {
@@ -88,7 +90,6 @@ export function fitText(context, text, { x, y, width, size, weight = 700, family
     context.fillText(text, x, y)
     return px
 }
-
 
 // The arctic fox's trot across the Aurora Tundra (AuroraLife); the theme
 // keeps its shrubs off it.

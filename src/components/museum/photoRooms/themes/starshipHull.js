@@ -19,11 +19,16 @@ function iBeam() {
 // Ribs: `segments` are [a, b, z] with a and b cross-section points [x, y].
 export function ribGeometry(segments) {
     const beam = iBeam()
-    const bolt = unitCylinder(0.016, 6)
+    // A hex bolt head a unit tall: its sides and top (its foot is in the flange).
+    const hex = Array.from({ length: 6 }, (_, k) => new THREE.Vector2(0.016 * Math.sin(k * Math.PI / 3), -0.016 * Math.cos(k * Math.PI / 3)))
+    const bolt = mergeGeometries([new THREE.CylinderGeometry(0.016, 0.016, 1, 6, 1, true).toNonIndexed(),
+        new THREE.ShapeGeometry(new THREE.Shape(hex)).rotateX(-Math.PI / 2).translate(0, 0.5, 0).toNonIndexed()])
     const plate = new THREE.BoxGeometry(0.27, 1, 0.3)
     const parts = []
     for (const [a, b, z] of segments) {
-        parts.push([beam, { from: [a[0], a[1], z], to: [b[0], b[1], z], c: '#3a424d' }])
+        // The ceiling beams a shade lighter, their bolts brighter: they are lit from below.
+        const overhead = a[1] === b[1]
+        parts.push([beam, { from: [a[0], a[1], z], to: [b[0], b[1], z], c: overhead ? '#46505c' : '#3a424d' }])
         const length = Math.hypot(b[0] - a[0], b[1] - a[1])
         const [dx, dy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
         // The flange facing the room's middle.
@@ -34,7 +39,7 @@ export function ribGeometry(segments) {
         for (let k = 0; k <= bolts; k += 1) {
             const s = 0.1 + k * (length - 0.2) / Math.max(1, bolts)
             const [px, py] = [a[0] + dx * s + nx * 0.168, a[1] + dy * s + ny * 0.168]
-            for (const side of [-0.14, 0.14]) parts.push([bolt, { from: [px, py, z + side], to: [px + nx * 0.018, py + ny * 0.018, z + side], c: '#7d8792' }])
+            for (const side of [-0.14, 0.14]) parts.push([bolt, { from: [px, py, z + side], to: [px + nx * 0.018, py + ny * 0.018, z + side], c: overhead ? '#a3adb8' : '#7d8792' }])
         }
         for (let s = 0.45; s < length - 0.3; s += 0.9) {
             const [px, py] = [a[0] + dx * s, a[1] + dy * s]
@@ -44,6 +49,27 @@ export function ribGeometry(segments) {
     const geometry = assemble(parts)
     beam.dispose(); bolt.dispose(); plate.dispose()
     return geometry
+}
+
+// Cable trays slung under the ceiling beams along the deck at `xs`, from z0
+// to z1: a lipped channel carrying a bundle of cables, hung on threaded rods
+// from each beam (`hangers`, along z), with a cable dropping off at the far end.
+export function cableTrayGeometry(xs, y, z0, z1, hangers, top) {
+    const parts = []
+    const rod = unitCylinder(0.008, 5)
+    const run = (geometry, x, dy, c) => parts.push([geometry, { from: [x, y + dy, z0], to: [x, y + dy, z1], c }])
+    for (const x of xs) {
+        run(new THREE.BoxGeometry(0.32, 1, 0.012), x, 0, '#56606c')
+        for (const side of [-1, 1]) run(new THREE.BoxGeometry(0.012, 1, 0.07), x + side * 0.154, 0.035, '#606a76')
+        // The bundle: power, data and a couple of coloured signal runs.
+        ;[[-0.1, 0.024, '#1b1d21'], [-0.045, 0.02, '#2a2e34'], [0.008, 0.016, '#c4662a'], [0.05, 0.018, '#1b1d21'], [0.095, 0.014, '#2f6f96'], [-0.07, 0.012, '#8a9099']]
+            .forEach(([dx, r, c], k) => run(unitCylinder(r, 6), x + dx, 0.008 + r + (k > 4 ? 0.03 : 0), c))
+        for (const z of hangers) {
+            for (const side of [-1, 1]) parts.push([rod, { from: [x + side * 0.17, y - 0.03, z], to: [x + side * 0.17, top, z], c: '#7d8792' }])
+            parts.push([new THREE.BoxGeometry(0.4, 0.025, 0.04), { p: [x, y - 0.02, z], c: '#2c333b' }])
+        }
+    }
+    return assemble(parts)
 }
 
 // The machinery of one wall bay in its own frame: u along the bay (±1.0

@@ -11,6 +11,7 @@ import AuroraLife from './AuroraLife'
 import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
+import { Glows, useCooldown, useGlowSprite } from './auroraStarshipGlows'
 import { boulderGeometry, driftGeometry, snowRockMaterial } from './auroraScenery'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { useSeason } from './roomLife'
@@ -238,7 +239,6 @@ function spruceGeometry(seed, fine = false) {
     const snowShade = C('#a9bdd6')
     const parts = [[new THREE.CylinderGeometry(0.018, 0.04, 0.26, 7).translate(0, 0.13, 0), C('#2d2018')]]
     const tiers = fine ? 12 : 8
-    const radial = fine ? 24 : 18
     const colour = new THREE.Color()
     const n = new THREE.Vector3()
     const out = new THREE.Vector3()
@@ -248,11 +248,14 @@ function spruceGeometry(seed, fine = false) {
         const height = (0.3 - f * 0.13) * (fine ? 0.92 : 1.05)
         // A slightly convex taper, every whorl a little different.
         const radius = (0.34 * (1 - f) ** 0.85 + 0.035) * (0.88 + random() * 0.24)
-        const cone = new THREE.ConeGeometry(radius, height, radial, fine ? 3 : 2, true)
-        cone.translate(0, bottom + height / 2, 0)
-        const phase = random() * 10
+        const spin = random() * 10
         const lobes = Math.max(4, Math.round((fine ? 9 : 6) * (1 - f * 0.35) + random() * 2))
         const lobeSize = Array.from({ length: lobes }, () => 0.75 + random() * 0.5)
+        // Whole lobes round the rim (four or three edges each, a notch on the
+        // first), so every branch tip is drawn alike: scalloped, not jagged.
+        const cone = new THREE.ConeGeometry(radius, height, lobes * (fine ? 4 : 3), 2, true)
+        cone.translate(0, bottom + height / 2, 0)
+        const phase = -Math.PI / 2 + Math.floor(spin) * Math.PI * 2 / lobes
         const position = cone.getAttribute('position')
         const lobeAt = angle => {
             const k = ((angle + phase) / (Math.PI * 2) * lobes % lobes + lobes) % lobes
@@ -288,11 +291,12 @@ function spruceGeometry(seed, fine = false) {
             n.fromBufferAttribute(normals, index).lerp(out, 0.65).normalize()
             normals.setXYZ(index, n.x, n.y, n.z)
             // Snow rides the upper faces of the branch tips, in clumps.
-            const clump = Math.sin(angle * 7 + phase * 3) * 0.12 + Math.sin(angle * 17 - phase) * 0.06
+            const clump = Math.sin(angle * 7 + spin * 3) * 0.12 + Math.sin(angle * 17 - spin) * 0.06
             const line = 0.26 + 0.3 * (1 - crest) + clump
             colour.copy(tone).lerp(tipGreen, crest * (1 - t) * 0.5).multiplyScalar(0.6 + 0.4 * Math.min(1, (1 - t) * 1.4))
-            if (t > line + 0.07) colour.copy(snow).multiplyScalar(0.84 + 0.16 * crest)
-            else if (t > line) colour.copy(snowShade).lerp(tone, 0.25)
+            // Snow a little brighter than white: it sits in the branches' shade.
+            if (t > line + 0.07) colour.copy(snow).multiplyScalar(1.12 + 0.2 * crest)
+            else if (t > line) colour.copy(snowShade).lerp(tone, 0.2)
             colours.set([colour.r, colour.g, colour.b], index * 3)
         }
         cone.setAttribute('color', new THREE.BufferAttribute(colours, 3))
@@ -372,6 +376,12 @@ function mountainGeometry({ radius, base, height, seed, rock, snow, haze, hazeAm
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
     geometry.deleteAttribute('normal')
+    // The snowfield rises over most of the mountains' feet: triangles wholly under it are left out.
+    const buried = index => positions[index * 3 + 1] < groundHeight(positions[index * 3], positions[index * 3 + 2]) - 0.5
+    geometry.setIndex(indices.filter((_, k) => k % 3 === 0).flatMap((a, k) => {
+        const [b, c] = [indices[k * 3 + 1], indices[k * 3 + 2]]
+        return buried(a) && buried(b) && buried(c) ? [] : [a, b, c]
+    }))
     return geometry
 }
 
@@ -382,20 +392,30 @@ function crystalGeometry() {
     return bake([[prism, p => C('#3f8fc4').lerp(C('#bfeaff'), Math.min(1, p.y / 0.75))], [tip, C('#e8fbff')]])
 }
 
-// Snowfield: flat where visitors walk, rising into drifts and ridges beyond.
+// Snowfield: flat where visitors walk, rising into drifts and ridges beyond
+// (a 260 m square about z = -20; its height at a world x, z).
+function groundHeight(x, z) {
+    if (Math.abs(x) > 130 || Math.abs(z + 20) > 130) return -Infinity
+    const outside = Math.max(0, Math.max(Math.abs(x) - 19, Math.abs(z + 20) - 21))
+    const drift = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 1.2 + Math.sin(x * 0.031 + z * 0.027) * 3.5 + Math.sin(x * 0.37 + z * 0.21) * 0.35
+    return Math.min(outside * 0.18, 1) * drift + outside * outside * 0.0026
+}
 function snowfield() {
     const geometry = new THREE.PlaneGeometry(260, 260, 160, 160)
     geometry.rotateX(-Math.PI / 2)
     const position = geometry.getAttribute('position')
-    for (let index = 0; index < position.count; index += 1) {
-        const x = position.getX(index)
-        const z = position.getZ(index) - 20
-        const outside = Math.max(0, Math.max(Math.abs(x) - 19, Math.abs(z + 20) - 21))
-        const drift = Math.sin(x * 0.11) * Math.cos(z * 0.09) * 1.2 + Math.sin(x * 0.031 + z * 0.027) * 3.5 + Math.sin(x * 0.37 + z * 0.21) * 0.35
-        position.setY(index, Math.min(outside * 0.18, 1) * drift + outside * outside * 0.0026)
-    }
+    for (let index = 0; index < position.count; index += 1) position.setY(index, groundHeight(position.getX(index), position.getZ(index) - 20))
     geometry.computeVertexNormals()
     return geometry
+}
+
+// The rocks (obstacles 2-5) and the boulders (23-25), each scaled to its obstacle.
+function rockFieldGeometry(obstacles) {
+    const matrix = new THREE.Matrix4()
+    const place = ({ position: [x, , z], size: [w, h, d], rotationY }, seed, options, height) => rockShape(seed, options).clone()
+        .applyMatrix4(matrix.makeRotationY(rotationY ?? 0).multiply(new THREE.Matrix4().makeScale(w * 0.5, height ?? h * 0.85, d * 0.5)).setPosition(x, 0, z))
+    return mergeGeometries([...obstacles.slice(2, 6).map((rock, index) => place(rock, 60 + index, { squash: 0.75 }, 1.45)),
+        ...obstacles.slice(23, 26).map((boulder, index) => place(boulder, 160 + index, { squash: 0.7 }))])
 }
 
 // Boulders are heavy to shape: built once, in idle time ahead of a visit.
@@ -405,7 +425,8 @@ const SPRUCES = [[5, false], [9, false], [13, true], [17, true]]
 const spruceShape = (seed, fine) => prebuilt(`tundra-spruce:${seed}`, () => spruceGeometry(seed, fine))
 const mountainShape = key => prebuilt(`tundra-mountains:${key}`, () => mountainGeometry(MOUNTAINS[key]))
 prebuildWhenIdle([...ROCKS.map(([seed, options]) => () => rockShape(seed, options)), ...SPRUCES.map(([seed, fine]) => () => spruceShape(seed, fine)),
-    () => mountainShape('far'), () => mountainShape('near')])
+    () => mountainShape('far'), () => mountainShape('near'), () => prebuilt('tundra-snowfield', snowfield), snowTexture, snowPropTexture, rockTexture, barkTexture,
+    iceTexture, glacierTexture])
 
 // ---------------------------------------------------------------- materials
 
@@ -619,25 +640,6 @@ function SparkBurst({ stoke, index, count }) {
         material.uniforms.age.value = age
     })
     return <points ref={points} geometry={geometry} material={material} visible={false} frustumCulled={false} renderOrder={6} />
-}
-
-// Uses of a prop closer together than `seconds` are ignored.
-function useCooldown(seconds) {
-    const last = useRef(-Infinity)
-    return () => {
-        const now = performance.now() / 1000
-        if (now - last.current < seconds) return false
-        last.current = now
-        return true
-    }
-}
-
-// A glow sprite whose brightness is set every frame (a flash, a glint).
-function useGlowSprite(color, softness = 1.6) {
-    const material = useMemo(() => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0, depthWrite: false,
-        blending: THREE.AdditiveBlending, toneMapped: false, fog: false }), [color, softness])
-    useEffect(() => () => material.dispose(), [material])
-    return material
 }
 
 function FireGlow({ position, color, size, opacity, speed, seed, stoke, boost = 1 }) {
@@ -1085,7 +1087,7 @@ function useCrystals(screen, rocks, quality) {
                     rotation: [Math.sin(angle) * r * 0.55 + (random() - 0.5) * 0.3, random() * 6, -Math.cos(angle) * r * 0.55 + (random() - 0.5) * 0.3],
                     scale: [h * (0.45 + random() * 0.3), h, h * (0.45 + random() * 0.3)] })
             }
-            glows.push([cx, base + size * 0.5, cz, size * 3])
+            glows.push([[cx, base + size * 0.5, cz], size * 3])
         }
         // Beside and behind the photo, on obstacles 13-16 of the theme.
         const [sx, , sz] = screen.position
@@ -1119,6 +1121,11 @@ function shrubGeometry(seed) {
         const geometry = new THREE.CylinderGeometry(0.004, 0.012, length, 4).translate(0, length / 2, 0)
         geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, direction)).translate(base.x, base.y, base.z)
         parts.push([geometry, C('#3a2e22')])
+        // A side shoot forking off two thirds of the way up, a shade greyer.
+        const fork = direction.clone().applyAxisAngle(up, random() < 0.5 ? 1.2 : -1.2).lerp(up, 0.3).normalize()
+        const at = base.clone().addScaledVector(direction, length * (0.5 + random() * 0.2))
+        parts.push([new THREE.CylinderGeometry(0.002, 0.006, length * 0.4, 3).translate(0, length * 0.2, 0)
+            .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, direction.clone().lerp(fork, 0.6).normalize())).translate(at.x, at.y, at.z), C('#4a3d30')])
     }
     return bake(parts)
 }
@@ -1126,11 +1133,9 @@ function shrubGeometry(seed) {
 // Set dressing across the open snow: snowy boulders and shrubs, and (in
 // AuroraProps) a signpost and a lantern by the path, a camera on its tripod
 // aimed at the sky, skis, and an ice-fishing hole out on the lake.
-function CampDetails({ theme, quality, bark, rockMaterial, snowProp }) {
+function CampDetails({ theme, quality, bark, snowProp }) {
     // Obstacles 18 sign, 19 lantern, 20 tripod, 21 skis, 22 fishing hole, 23-25 boulders.
     const [sign, lantern, tripod, skis, hole] = theme.obstacles.slice(18, 23)
-    const boulders = useMemo(() => theme.obstacles.slice(23, 26), [theme])
-    const boulderShapes = boulders.map((_, index) => rockShape(160 + index, { squash: 0.7 }))
     const shrubs = useMemo(() => {
         const random = seeded(101)
         const avoid = theme.obstacles.map(({ position: [x, , z], size: [w, , d] }) => [x, z, Math.hypot(w, d) / 2 + 0.6])
@@ -1157,10 +1162,6 @@ function CampDetails({ theme, quality, bark, rockMaterial, snowProp }) {
             {shrubs.map((items, index) => <Instances key={index} geometry={shrubShapes[index]} material={shrubMaterial} items={items} />)}
         </group>
         <CampDressing sign={sign} lantern={lantern} tripod={tripod} skis={skis} hole={hole} bark={bark} snowProp={snowProp} />
-        {/* Snowy boulders. */}
-        {boulders.map(({ position: [x, , z], size: [w, h, d], rotationY }, index) => <group key={index} name={`asset:boulder-${index}`} position={[x, 0, z]} rotation={[0, rotationY, 0]}>
-            <mesh geometry={boulderShapes[index]} material={rockMaterial} scale={[w * 0.5, h * 0.85, d * 0.5]} />
-        </group>)}
     </group>
 }
 
@@ -1317,7 +1318,7 @@ function AuroraCamera({ obstacle, sky, scope, active }) {
 export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const ground = useMemo(() => snowMaterial(), [])
     useShaderTime([ground])
-    const field = useMemo(() => snowfield(), [])
+    const field = prebuilt('tundra-snowfield', snowfield)
     const snowProp = useMemo(() => {
         const map = snowPropTexture()
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.6, roughness: [0.9, 0.6] }), emissive: '#16304a', emissiveIntensity: 0.22 })
@@ -1333,7 +1334,8 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         emissive: '#2a88c0', emissiveIntensity: 0.6 }), [])
     const crystalShape = useMemo(() => crystalGeometry(), [])
     const rocks = useMemo(() => theme.obstacles.slice(2, 6), [theme])
-    const rockShapes = rocks.map((_, index) => rockShape(60 + index, { squash: 0.75 }))
+    // The rocks and the boulders out on the snow, in one geometry.
+    const rockField = useMemo(() => prebuilt(`tundra-rock-field:${theme.obstacles.length}`, () => rockFieldGeometry(theme.obstacles)), [theme])
     const crystals = useCrystals(world.screen, rocks, quality)
     // Obstacles: 0 fire, 1 igloo, 2-5 rocks, 6 photo, 7-8 seats, 9 sled, 10 tent, 11 woodpile.
     const [sled, tent, woodpile] = [theme.obstacles[9], theme.obstacles[10], theme.obstacles[11]]
@@ -1358,17 +1360,15 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <FrozenLake snowProp={snowProp} />
         <IceMonolith screen={world.screen} photo={photo} portal={world.print} rimMaterial={rimMaterial}
             crystals={<group name="asset:crystals" userData={{ soft: true }}><Instances geometry={crystalShape} material={crystalMaterial} items={crystals.items} /></group>} />
-        {crystals.glows.map(([x, y, z, size]) => <Glow key={`${x},${z}`} position={[x, y, z]} color="#7fe6ff" size={size} opacity={0.18} softness={2} />)}
+        <Glows items={crystals.glows} color="#7fe6ff" opacity={0.18} softness={2} />
         <Campfire position={[fire[0], 0, fire[2]]} quality={quality} bark={bark} rock={rock} snowProp={snowProp} light={theme.points?.[0]} scope={world} active={visible} />
-        <CampDetails theme={theme} quality={quality} bark={bark} rockMaterial={rockMaterial} snowProp={snowProp} />
+        <CampDetails theme={theme} quality={quality} bark={bark} snowProp={snowProp} />
         <Woodpile position={[woodpile.position[0], 0, woodpile.position[2]]} rotationY={woodpile.rotationY} bark={bark} snowProp={snowProp} />
         <Igloo obstacle={theme.obstacles[1]} snowProp={snowProp} />
         <Tent obstacle={tent} snowProp={snowProp} quality={quality} />
         <Sled obstacle={sled} snowProp={snowProp} />
         <CampClutter />
-        {rocks.map(({ position: [x, , z], size: [w, , d], rotationY }, index) => <group key={index} name={`asset:rock-${index}`} position={[x, 0, z]} rotation={[0, rotationY, 0]}>
-            <mesh geometry={rockShapes[index]} material={rockMaterial} scale={[w * 0.5, 1.45, d * 0.5]} />
-        </group>)}
+        <mesh name="asset:rocks" geometry={rockField} material={rockMaterial} />
         <Particles kind="snow" count={quality === 'high' ? 1600 : 600} low={[-20, 0, -42]} high={[20, 12, 3]} size={0.07} speed={0.8}
             color="#ffffff" opacity={0.85} additive={false} seed={44} />
         <Particles kind="dust" count={quality === 'high' ? 420 : 160} low={[-17, 0.02, -38]} high={[17, 0.3, -1]} size={0.03} speed={0.5}
