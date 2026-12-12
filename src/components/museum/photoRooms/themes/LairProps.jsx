@@ -5,7 +5,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { Glow, reliefMaps } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
-import { chairParts, drabTexture, leatherTexture, mergeParts, rod, stencilTexture } from './LairShapes'
+import { chairParts, drabTexture, leatherTexture, stencilTexture } from './LairShapes'
+import { mergeParts, rod } from './LairReefShapes'
 
 // The Island Lair's furniture and kit, modelled in parts: the villain's
 // swivel chair, the console desks, ammunition crates, a work light, steel

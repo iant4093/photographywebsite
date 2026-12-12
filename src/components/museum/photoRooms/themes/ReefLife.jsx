@@ -224,8 +224,9 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         }
         if (!lights.ready) return
         setLight(lights.spots[1], day * (1 + 0.9 * sun) * (1 - 0.6 * glow))
-        setLight(lights.hemi, (0.75 + 0.25 * day) * (1 + 0.25 * sun) * (1 - 0.35 * glow))
-        setLight(lights.ambient, (0.8 + 0.2 * day) * (1 - 0.3 * glow))
+        // By night the dome's own lamps carry the room.
+        setLight(lights.hemi, (0.5 + 0.5 * day) * (1 + 0.25 * sun) * (1 - 0.35 * glow))
+        setLight(lights.ambient, (0.6 + 0.4 * day) * (1 - 0.3 * glow))
         setLight(lights.sun, day * (1 + 0.6 * sun) * (1 - 0.5 * glow))
     })
     return <group ref={anchor}>

@@ -3,15 +3,17 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { blurredLayer, Glow, glowTexture, GLSL_NOISE, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle } from '../kit'
+import { Glow, glowTexture, GLSL_NOISE, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { ReefLife } from './ReefLife'
+import { StaticBatch } from './LairReefBatch'
+import { wrapped } from './LairReefShapes'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
-import { bake, boulderGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
+import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
 import { anchorParts, bellJarGeometry, benchParts, cabinetParts, chestParts, chimneyGeometry, crateParts, helmetParts, scallopGeometry, tinyFishGeometry, tripodGeometry } from './ReefShapes'
 
 // Reef Dome: a glass dome on the sea floor, ribbed and riveted in old brass.
@@ -24,42 +26,11 @@ const C = hex => new THREE.Color(hex)
 
 // ----------------------------------------------------------------- textures
 
-function wrapped(context, size, draw) {
-    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
-        context.save()
-        context.translate(dx, dy)
-        draw()
-        context.restore()
-    }
-}
 
-// Rippled sand: soft wave-formed ridges, darker troughs, grains and shell grit.
-const sandTexture = () => paintedTexture('reef-sand-ripples', 1024, (context, size, random) => {
+// Sand: tone patches, grains and shell grit (its ripples are shaped in the shader).
+const sandTexture = () => paintedTexture('reef-sand-2', 1024, (context, size, random) => {
     speckle(context, size, random, { base: '#c8b98f', flecks: ['#c8b98f'], count: 0,
         blotches: [['rgba(90,110,100,0.07)', 24, 150], ['rgba(235,225,190,0.08)', 20, 130]] })
-    blurredLayer(context, size, 3, context => {
-        for (let index = 0; index < 26; index += 1) {
-        const y0 = index / 26 * size + (random() - 0.5) * 10
-        const phase = random() * Math.PI * 2
-        const amplitude = 6 + random() * 10
-        const draw = (offset, colour, width) => {
-            context.strokeStyle = colour
-            context.lineWidth = width
-            context.beginPath()
-            for (let step = 0; step <= 64; step += 1) {
-                const x = step / 64 * size
-                const y = y0 + offset + Math.sin(x / size * Math.PI * 2 * 2 + phase) * amplitude + Math.sin(x / size * Math.PI * 2 * 5 + phase * 2) * 3
-                if (step) context.lineTo(x, y)
-                else context.moveTo(x, y)
-            }
-            context.stroke()
-        }
-        wrapped(context, size, () => {
-            draw(8, 'rgba(110,98,70,0.18)', 12)
-            draw(0, 'rgba(240,230,200,0.22)', 8)
-        })
-    }
-    })
     const flecks = ['#bdae84', '#d4c79f', '#b0a176', '#ded3b2', '#a09166', '#e8dfc4']
     for (let index = 0; index < 30000; index += 1) {
         context.fillStyle = flecks[Math.floor(random() * flecks.length)]
@@ -316,7 +287,7 @@ function tubeGeometry(seed) {
         const x = Math.cos(angle) * r
         const z = Math.sin(angle) * r
         parts.push([new THREE.CylinderGeometry(radius, radius * 0.8, h, 8, 1, true).translate(x, h / 2, z), p => C('#ffffff').multiplyScalar(0.45 + 0.4 * p.y / h)])
-        parts.push([new THREE.TorusGeometry(radius, radius * 0.25, 4, 10).rotateX(Math.PI / 2).translate(x, h, z), C('#fff3b0')])
+        parts.push([new THREE.TorusGeometry(radius, radius * 0.25, 4, 8).rotateX(Math.PI / 2).translate(x, h, z), C('#fff3b0')])
         parts.push([new THREE.CircleGeometry(radius * 0.95, 8).rotateX(-Math.PI / 2).translate(x, h - 0.03, z), C('#3a1a10')])
     }
     return bake(parts)
@@ -331,7 +302,7 @@ function anemoneGeometry() {
         const ring = Math.sqrt((index + 0.5) / tentacles)
         const base = new THREE.Vector3(Math.cos(angle) * 0.14 * ring, 0.15, Math.sin(angle) * 0.14 * ring)
         const tip = base.clone().add(new THREE.Vector3(Math.cos(angle) * 0.22 * ring, 0.28 + 0.1 * (1 - ring), Math.sin(angle) * 0.22 * ring))
-        parts.push([limb(base, tip, 0.018, 0.006, 4), p => C('#ffffff').multiplyScalar(0.55 + 0.6 * Math.min(1, (p.y - 0.15) / 0.3))])
+        parts.push([limb(base, tip, 0.018, 0, 4), p => C('#ffffff').multiplyScalar(0.55 + 0.6 * Math.min(1, (p.y - 0.15) / 0.3))])
     }
     return bake(parts)
 }
@@ -345,7 +316,7 @@ function urchinGeometry() {
         const r = Math.sqrt(Math.max(0, 1 - y * y))
         const angle = index * 2.39996
         direction.set(Math.cos(angle) * r, y, Math.sin(angle) * r).normalize()
-        parts.push([limb(direction.clone().multiplyScalar(0.08), direction.clone().multiplyScalar(0.3), 0.012, 0.002, 3), C('#3a1a44')])
+        parts.push([limb(direction.clone().multiplyScalar(0.08), direction.clone().multiplyScalar(0.3), 0.012, 0, 3), C('#3a1a44')])
     }
     return bake(parts)
 }
@@ -353,7 +324,7 @@ function urchinGeometry() {
 // A fish half a metre long, nose along +z: a fat body, a forked tail and a
 // dorsal fin, dark on the back and pale on the belly.
 function fishGeometry() {
-    const body = new THREE.SphereGeometry(1, 12, 8).scale(0.07, 0.11, 0.26)
+    const body = new THREE.SphereGeometry(1, 10, 6).scale(0.07, 0.11, 0.26)
     const tail = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -0.2), new THREE.Vector3(0, 0.11, -0.36), new THREE.Vector3(0, 0, -0.3),
         new THREE.Vector3(0, 0, -0.2), new THREE.Vector3(0, 0, -0.3), new THREE.Vector3(0, -0.11, -0.36)])
     const fin = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.09, 0.06), new THREE.Vector3(0, 0.17, -0.08), new THREE.Vector3(0, 0.09, -0.12)])
@@ -376,12 +347,12 @@ function swayMaterial(parameters, { amount = 0.18, speed = 0.8 } = {}) {
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nuniform float time; uniform float swayAmount; uniform float swaySpeed;')
             .replace('#include <begin_vertex>', `#include <begin_vertex>
-                vec3 swayRoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-                float swayHeight = max(position.y, 0.0);
-                float swayTime = time * swaySpeed + swayRoot.x * 0.3 + swayRoot.z * 0.2;
-                float swayBend = swayHeight * swayHeight * swayAmount;
-                transformed.x += sin(swayTime + position.y * 2.2) * swayBend;
-                transformed.z += sin(swayTime * 0.8 + position.y * 1.7 + 1.3) * swayBend * 0.6;`)
+vec3 swayRoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+float swayHeight = max(position.y, 0.0);
+float swayTime = time * swaySpeed + swayRoot.x * 0.3 + swayRoot.z * 0.2;
+float swayBend = swayHeight * swayHeight * swayAmount;
+transformed.x += sin(swayTime + position.y * 2.2) * swayBend;
+transformed.z += sin(swayTime * 0.8 + position.y * 1.7 + 1.3) * swayBend * 0.6;`)
     }
     material.customProgramCacheKey = () => 'reef-sway'
     return material
@@ -396,9 +367,9 @@ function fishMaterial() {
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nuniform float time;')
             .replace('#include <begin_vertex>', `#include <begin_vertex>
-                vec3 fishRoot = instanceMatrix[3].xyz;
-                float fishTail = smoothstep(0.1, -0.36, position.z);
-                transformed.x += sin(time * 11.0 + fishRoot.x * 3.0 + fishRoot.y * 5.0 - position.z * 9.0) * 0.045 * (0.25 + fishTail);`)
+vec3 fishRoot = instanceMatrix[3].xyz;
+float fishTail = smoothstep(0.1, -0.36, position.z);
+transformed.x += sin(time * 11.0 + fishRoot.x * 3.0 + fishRoot.y * 5.0 - position.z * 9.0) * 0.045 * (0.25 + fishTail);`)
     }
     material.customProgramCacheKey = () => 'reef-fish-swim'
     return material
@@ -415,25 +386,25 @@ function useShaderTime(materials) {
 // noise so the cells stay organic, and patchy where the surface is calmer.
 const CAUSTICS = /* glsl */`
 float reefCausticWeb(vec2 p, float t) {
-    vec2 cell = floor(p);
-    vec2 f = fract(p);
-    float nearest = 8.0;
-    float second = 8.0;
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-        vec2 o = vec2(float(x), float(y));
-        vec2 h = vec2(kitHash(vec3(cell + o, 3.1)), kitHash(vec3(cell + o, 7.7)));
-        float d = length(o + 0.5 + 0.38 * sin(t + 6.2831 * h) - f);
-        if (d < nearest) { second = nearest; nearest = d; } else if (d < second) second = d;
-    }
-    return second - nearest;
+vec2 cell = floor(p);
+vec2 f = fract(p);
+float nearest = 8.0;
+float second = 8.0;
+for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+vec2 o = vec2(float(x), float(y));
+vec2 h = vec2(kitHash(vec3(cell + o, 3.1)), kitHash(vec3(cell + o, 7.7)));
+float d = length(o + 0.5 + 0.38 * sin(t + 6.2831 * h) - f);
+if (d < nearest) { second = nearest; nearest = d; } else if (d < second) second = d;
+}
+return second - nearest;
 }
 float reefCaustics(vec2 world, float t) {
-    vec2 p = world * 0.42;
-    p += 0.45 * vec2(kitNoise(vec3(p * 0.6, t * 0.25)), kitNoise(vec3(p * 0.6 + 5.2, t * 0.25)));
-    float a = exp(-reefCausticWeb(p, t * 0.9) * 11.0);
-    float b = exp(-reefCausticWeb(p * 1.37 + 3.7, -t * 0.7) * 13.0);
-    float calm = smoothstep(0.25, 0.8, kitNoise(vec3(world * 0.08, t * 0.05)));
-    return (a * 0.75 + b * 0.45 + a * b * 1.4) * (0.35 + 0.65 * calm);
+vec2 p = world * 0.42;
+p += 0.45 * vec2(kitNoise(vec3(p * 0.6, t * 0.25)), kitNoise(vec3(p * 0.6 + 5.2, t * 0.25)));
+float a = exp(-reefCausticWeb(p, t * 0.9) * 11.0);
+float b = exp(-reefCausticWeb(p * 1.37 + 3.7, -t * 0.7) * 13.0);
+float calm = smoothstep(0.25, 0.8, kitNoise(vec3(world * 0.08, t * 0.05)));
+return (a * 0.75 + b * 0.45 + a * b * 1.4) * (0.35 + 0.65 * calm);
 }
 `
 function causticSand() {
@@ -454,29 +425,29 @@ function causticSand() {
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\nuniform float time;\nuniform float causticLight;\nuniform float causticTide;\nvarying vec3 vCausticWorld;\n${GLSL_NOISE}\n${CAUSTICS}`)
             .replace('#include <color_fragment>', `#include <color_fragment>
-                // Broad patches of darker, wetter sand and paler drifts, so the floor never reads flat.
-                float sandPatch = kitNoise(vec3(vCausticWorld.xz * 0.16, 2.0)) * 0.6 + kitNoise(vec3(vCausticWorld.xz * 0.9, 5.0)) * 0.4;
-                diffuseColor.rgb *= (0.58 + 0.5 * sandPatch) * vec3(0.92, 0.88, 0.8);
-                // Wave ripples: skewed ridges (a steep lee face) about 20 cm apart,
-                // bending and breaking up across the floor, raised as a normal so
-                // they catch the light; flattened where the current is slack.
-                vec2 rippleAt = vCausticWorld.xz;
-                vec2 rippleDir = normalize(vec2(0.32, 1.0) + 0.35 * vec2(kitNoise(vec3(rippleAt * 0.11, 7.0)) - 0.5, 0.0));
-                float ripplePhase = dot(rippleAt, rippleDir) * 31.0 + kitNoise(vec3(rippleAt * 0.6, 1.0)) * 9.0 + kitNoise(vec3(rippleAt * 2.2, 4.0)) * 1.6;
-                float rippleFade = 1.0 - smoothstep(0.6, 2.2, fwidth(ripplePhase));
-                float rippleAmount = (0.35 + 0.65 * smoothstep(0.25, 0.65, kitNoise(vec3(rippleAt * 0.3, 3.0)))) * rippleFade;
-                float rippleHeight = sin(ripplePhase) + 0.3 * sin(2.0 * ripplePhase);
-                vec2 rippleSlope = rippleDir * (cos(ripplePhase) + 0.6 * cos(2.0 * ripplePhase)) * 0.42 * rippleAmount;
-                diffuseColor.rgb *= 1.0 + 0.09 * rippleHeight * rippleAmount;`)
+// Broad patches of darker, wetter sand and paler drifts, so the floor never reads flat.
+float sandPatch = kitNoise(vec3(vCausticWorld.xz * 0.16, 2.0)) * 0.6 + kitNoise(vec3(vCausticWorld.xz * 0.9, 5.0)) * 0.4;
+diffuseColor.rgb *= (0.58 + 0.5 * sandPatch) * vec3(0.92, 0.88, 0.8);
+// Wave ripples: skewed ridges (a steep lee face) about 20 cm apart,
+// bending and breaking up across the floor, raised as a normal so
+// they catch the light; flattened where the current is slack.
+vec2 rippleAt = vCausticWorld.xz;
+vec2 rippleDir = normalize(vec2(0.32, 1.0) + 0.35 * vec2(kitNoise(vec3(rippleAt * 0.11, 7.0)) - 0.5, 0.0));
+float ripplePhase = dot(rippleAt, rippleDir) * 31.0 + kitNoise(vec3(rippleAt * 0.6, 1.0)) * 9.0 + kitNoise(vec3(rippleAt * 2.2, 4.0)) * 1.6;
+float rippleFade = 1.0 - smoothstep(0.6, 2.2, fwidth(ripplePhase));
+float rippleAmount = (0.35 + 0.65 * smoothstep(0.25, 0.65, kitNoise(vec3(rippleAt * 0.3, 3.0)))) * rippleFade;
+float rippleHeight = sin(ripplePhase) + 0.3 * sin(2.0 * ripplePhase);
+vec2 rippleSlope = rippleDir * (cos(ripplePhase) + 0.6 * cos(2.0 * ripplePhase)) * 0.42 * rippleAmount;
+diffuseColor.rgb *= 1.0 + 0.09 * rippleHeight * rippleAmount;`)
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-                normal = normalize(normal + (viewMatrix * vec4(-rippleSlope.x, 0.0, -rippleSlope.y, 0.0)).xyz);`)
+normal = normalize(normal + (viewMatrix * vec4(-rippleSlope.x, 0.0, -rippleSlope.y, 0.0)).xyz);`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-                float caustic = reefCaustics(vCausticWorld.xz, time);
-                float fade = 1.0 - smoothstep(18.0, 40.0, length(vCausticWorld.xz - vec2(0.0, -12.0)));
-                caustic *= 0.7 + 0.3 * rippleHeight * rippleAmount;
-                totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.16 * fade * causticLight + vec3(0.02, 0.05, 0.06);
-                float plankton = pow(kitNoise(vec3(vCausticWorld.xz * 3.0, time * 0.6)), 6.0) * (0.6 + 0.4 * sin(time * 2.0 + vCausticWorld.x));
-                totalEmissiveRadiance += vec3(0.15, 0.95, 0.85) * plankton * causticTide * 1.6;`)
+float caustic = reefCaustics(vCausticWorld.xz, time);
+float fade = 1.0 - smoothstep(18.0, 40.0, length(vCausticWorld.xz - vec2(0.0, -12.0)));
+caustic *= 0.7 + 0.3 * rippleHeight * rippleAmount;
+totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.16 * fade * causticLight + vec3(0.02, 0.05, 0.06);
+float plankton = pow(kitNoise(vec3(vCausticWorld.xz * 3.0, time * 0.6)), 6.0) * (0.6 + 0.4 * sin(time * 2.0 + vCausticWorld.x));
+totalEmissiveRadiance += vec3(0.15, 0.95, 0.85) * plankton * causticTide * 1.6;`)
     }
     material.customProgramCacheKey = () => 'reef-caustics-web-3'
     return material
@@ -491,14 +462,14 @@ uniform float time;
 varying vec3 vNormalView; varying vec3 vView; varying vec3 vWorld;
 ${GLSL_NOISE}
 void main() {
-    vec3 n = normalize(vNormalView);
-    vec3 v = normalize(vView);
-    float rim = pow(1.0 - abs(dot(n, v)), 2.5);
-    vec3 r = reflect(-v, n);
-    float streak = smoothstep(0.55, 1.0, sin(r.x * 9.0 + r.y * 2.0) * 0.5 + 0.5) * smoothstep(-0.2, 0.6, r.y);
-    float shimmer = smoothstep(0.62, 0.9, kitNoise(vec3(vWorld.xz * 0.5 + vWorld.y * 0.3, time * 0.4)));
-    vec3 colour = vec3(0.6, 0.95, 1.0) * (0.07 + rim * 0.7) + vec3(0.8, 0.95, 1.0) * streak * 0.07 + vec3(0.5, 0.9, 1.0) * shimmer * 0.05;
-    gl_FragColor = vec4(colour, 0.05 + rim * 0.35);
+vec3 n = normalize(vNormalView);
+vec3 v = normalize(vView);
+float rim = pow(1.0 - abs(dot(n, v)), 2.5);
+vec3 r = reflect(-v, n);
+float streak = smoothstep(0.55, 1.0, sin(r.x * 9.0 + r.y * 2.0) * 0.5 + 0.5) * smoothstep(-0.2, 0.6, r.y);
+float shimmer = smoothstep(0.62, 0.9, kitNoise(vec3(vWorld.xz * 0.5 + vWorld.y * 0.3, time * 0.4)));
+vec3 colour = vec3(0.6, 0.95, 1.0) * (0.07 + rim * 0.7) + vec3(0.8, 0.95, 1.0) * streak * 0.07 + vec3(0.5, 0.9, 1.0) * shimmer * 0.05;
+gl_FragColor = vec4(colour, 0.05 + rim * 0.35);
 }`
 
 function domePoint(theta, phi) {
@@ -510,7 +481,7 @@ function Dome() {
     const glass = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 } },
         vertexShader: `varying vec3 vNormalView; varying vec3 vView; varying vec3 vWorld; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0);
-            vView = -mv.xyz; vNormalView = normalMatrix * normal; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * mv; }`,
+vView = -mv.xyz; vNormalView = normalMatrix * normal; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * mv; }`,
         fragmentShader: GLASS, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
     }), [])
     useFrame(({ clock }) => { glass.uniforms.time.value = clock.elapsedTime })
@@ -558,7 +529,7 @@ function Dome() {
         const base = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 96 }, (_, step) => domePoint(step / 96 * Math.PI * 2, 0)), true), 192, 0.38, 10, true)
         return { ribs, rings, base, rivets }
     }, [])
-    const rivet = useMemo(() => new THREE.SphereGeometry(0.045, 8, 6), [])
+    const rivet = useMemo(() => new THREE.SphereGeometry(0.045, 6, 4), [])
     return <group>
         <mesh material={glass} position={[0, 0, DOME.z]} scale={[DOME.rx, DOME.ry, DOME.rz]}>
             <sphereGeometry args={[1, 64, 32, 0, Math.PI * 2, 0, Math.PI / 2]} />
@@ -959,32 +930,32 @@ uniform float age; uniform float spread; uniform float rise; uniform float life;
 uniform vec3 scatter;
 varying float vAlpha;
 void main() {
-    float t = age - seed.w * spread;
-    float alive = step(0.0, t) * step(t, life);
-    vec3 p = (seed.xyz - 0.5) * scatter;
-    p.y += t * rise * (0.75 + 0.5 * seed.y);
-    p.x += sin(t * 5.0 + seed.x * 30.0) * 0.035 * min(t, 1.0);
-    p.z += cos(t * 4.3 + seed.z * 30.0) * 0.035 * min(t, 1.0);
-    vAlpha = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(life * 0.65, life, t));
-    // Glints twinkle as they drift.
-    if (shape > 1.5) vAlpha *= 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 16.0 + seed.w * 60.0), 3.0);
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mv;
-    gl_PointSize = alive * size * pixelRatio * (0.55 + 0.9 * seed.x) * (240.0 / max(-mv.z, 0.5));
+float t = age - seed.w * spread;
+float alive = step(0.0, t) * step(t, life);
+vec3 p = (seed.xyz - 0.5) * scatter;
+p.y += t * rise * (0.75 + 0.5 * seed.y);
+p.x += sin(t * 5.0 + seed.x * 30.0) * 0.035 * min(t, 1.0);
+p.z += cos(t * 4.3 + seed.z * 30.0) * 0.035 * min(t, 1.0);
+vAlpha = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(life * 0.65, life, t));
+// Glints twinkle as they drift.
+if (shape > 1.5) vAlpha *= 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 16.0 + seed.w * 60.0), 3.0);
+vec4 mv = modelViewMatrix * vec4(p, 1.0);
+gl_Position = projectionMatrix * mv;
+gl_PointSize = alive * size * pixelRatio * (0.55 + 0.9 * seed.x) * (240.0 / max(-mv.z, 0.5));
 }`
 
 const BURST_FRAGMENT = /* glsl */`
 uniform vec3 colour; uniform float opacity; uniform float shape;
 varying float vAlpha;
 void main() {
-    vec2 c = gl_PointCoord - 0.5;
-    float r = length(c);
-    float a;
-    if (shape < 0.5) a = smoothstep(0.5, 0.2, r);
-    else if (shape < 1.5) a = smoothstep(0.5, 0.42, r) * (0.25 + 0.75 * smoothstep(0.3, 0.45, r));
-    else a = pow(max(0.0, 1.0 - r * 2.0), 2.5) + (smoothstep(0.05, 0.0, abs(c.x)) + smoothstep(0.05, 0.0, abs(c.y))) * smoothstep(0.5, 0.05, r) * 0.8;
-    gl_FragColor = vec4(colour, a * vAlpha * opacity);
-    #include <colorspace_fragment>
+vec2 c = gl_PointCoord - 0.5;
+float r = length(c);
+float a;
+if (shape < 0.5) a = smoothstep(0.5, 0.2, r);
+else if (shape < 1.5) a = smoothstep(0.5, 0.42, r) * (0.25 + 0.75 * smoothstep(0.3, 0.45, r));
+else a = pow(max(0.0, 1.0 - r * 2.0), 2.5) + (smoothstep(0.05, 0.0, abs(c.x)) + smoothstep(0.05, 0.0, abs(c.y))) * smoothstep(0.5, 0.05, r) * 0.8;
+gl_FragColor = vec4(colour, a * vAlpha * opacity);
+#include <colorspace_fragment>
 }`
 
 const SHAPES = { dot: 0, bubble: 1, glint: 2 }
@@ -1146,13 +1117,13 @@ function TreasureChest({ obstacle, wood, brass, scope, active }) {
         <mesh geometry={parts.body} material={wood} />
         <mesh geometry={parts.metal} material={brass} />
         {/* The lid, a hollow barrel on its hinge along the back edge; it starts thrown back. */}
-        <group ref={lid} position={[0, 0.54, -0.3]} rotation={[LID_OPEN, 0, 0]}>
+        <group ref={lid} position={[0, 0.54, -0.3]} rotation={[LID_OPEN, 0, 0]} userData={{ dynamic: true }}>
             <mesh geometry={parts.lidWood} material={lidWood} />
             <mesh geometry={parts.lidMetal} material={brass} />
         </group>
         <mesh geometry={heap} material={gold} position={[0, 0.54, 0.02]} />
         <Instances geometry={coin} material={gold} items={coins} />
-        <sprite ref={glow} position={[0, 0.75, 0]} scale={[2.2, 2.2, 1]} renderOrder={4}>
+        <sprite ref={glow} position={[0, 0.75, 0]} scale={[2.2, 2.2, 1]} renderOrder={4} userData={{ dynamic: true }}>
             <spriteMaterial map={glowTexture()} color="#ffd36a" transparent opacity={0.5} depthWrite={false}
                 blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
         </sprite>
@@ -1203,7 +1174,7 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
         <mesh geometry={parts.crate.boards} material={wood} />
         <mesh geometry={parts.crate.battens} material={batten} />
         {/* The helmet rocks about its corselet, sat on the crate. */}
-        <group ref={head} position={[0, 0.8, 0]}>
+        <group ref={head} position={[0, 0.8, 0]} userData={{ dynamic: true }}>
             <mesh geometry={parts.brass} material={brass} />
             <mesh geometry={parts.glass} material={glass} />
         </group>
@@ -1266,7 +1237,7 @@ function BrassFrame({ screen, photo, portal, brass, dark }) {
                 <mesh material={brass} position={[0, 0.5, 0.1]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.13, 0.13, 0.06, 18]} /></mesh>
                 <mesh position={[0, 0.5, 0.135]}><circleGeometry args={[0.105, 18]} /><meshBasicMaterial color="#f2ead0" toneMapped={false} /></mesh>
             </group>)}
-            <Glow position={[0, 0, -0.6]} color={photo?.tint ?? '#9ff0ff'} size={Math.max(width, height) * 2.2} opacity={0.18} />
+            <group userData={{ dynamic: true }}><Glow position={[0, 0, -0.6]} color={photo?.tint ?? '#9ff0ff'} size={Math.max(width, height) * 2.2} opacity={0.18} /></group>
         </group>
         <mesh material={dark} position={[x, baseHeight / 2, z - 0.41]}><boxGeometry args={[width + 1.2, baseHeight, 0.78]} /></mesh>
         <mesh material={brass} position={[x, baseHeight + 0.02, z - 0.41]}><boxGeometry args={[width + 1.3, 0.06, 0.8]} /></mesh>
@@ -1548,10 +1519,11 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     }, [])
     useLayoutEffect(() => () => clumpRock.dispose(), [clumpRock])
     const clumpMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#10181a', emissiveIntensity: 0.35 }), [])
-    const mound = useMemo(() => new THREE.SphereGeometry(1, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2), [])
+    const mounds = useMemo(() => driftsGeometry(drifts), [drifts])
+    useLayoutEffect(() => () => mounds.dispose(), [mounds])
     return <group>
         {gardens.map((geometry, index) => <Instances key={index} geometry={geometry} material={clumpMaterial} items={gardenItems[index]} />)}
-        <Instances geometry={mound} material={sand} items={drifts} />
+        <mesh geometry={mounds} material={sand} />
         {/* Aquarium on a cabinet, facing the room. */}
         <group position={[tank.position[0], 0, tank.position[2]]} rotation={[0, tank.rotationY, 0]}>
             <mesh geometry={furniture.cabinet.wood} material={wood} />
@@ -1723,8 +1695,20 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
     return <group>
         <group ref={skyRef}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} water={1} /></group>
         <mesh material={sand} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -12]}><planeGeometry args={[160, 160]} /></mesh>
-        <Dome />
-        <PortholeLamps angles={lampAngles} />
+        {/* What stands still, drawn in a handful of batches. */}
+        <StaticBatch>
+            <Dome />
+            <PortholeLamps angles={lampAngles} />
+            <Vents quality={quality} />
+            <Planters planters={planters} rock={rock} />
+            <DomeDetails theme={theme} quality={quality} brass={brass} wood={wood} sand={sand} room={world} active={visible} />
+            <EntranceDetails theme={theme} brass={brass} />
+            <TreasureChest obstacle={theme.obstacles[3]} wood={wood} brass={brass} scope={world} active={visible} />
+            <DivingHelmet obstacle={theme.obstacles[4]} wood={wood} brass={brass} scope={world} active={visible} />
+            <Bench obstacle={theme.obstacles[5]} wood={wood} brass={brass} />
+            <Bench obstacle={theme.obstacles[6]} wood={wood} brass={brass} />
+            <BrassFrame screen={world.screen} photo={photo} portal={world.print} brass={brass} dark={dark} />
+        </StaticBatch>
         <Kelp quality={quality} />
         <Boulders quality={quality} />
         <Corals quality={quality} planters={planters} />
@@ -1732,17 +1716,8 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
         <MantaRay />
         <Turtle />
         <Jellyfish quality={quality} />
-        <Vents quality={quality} />
-        <Planters planters={planters} rock={rock} />
         <FloorScatter quality={quality} theme={theme} />
         <SeaGrass quality={quality} theme={theme} />
-        <DomeDetails theme={theme} quality={quality} brass={brass} wood={wood} sand={sand} room={world} active={visible} />
-        <EntranceDetails theme={theme} brass={brass} />
-        <TreasureChest obstacle={theme.obstacles[3]} wood={wood} brass={brass} scope={world} active={visible} />
-        <DivingHelmet obstacle={theme.obstacles[4]} wood={wood} brass={brass} scope={world} active={visible} />
-        <Bench obstacle={theme.obstacles[5]} wood={wood} brass={brass} />
-        <Bench obstacle={theme.obstacles[6]} wood={wood} brass={brass} />
-        <BrassFrame screen={world.screen} photo={photo} portal={world.print} brass={brass} dark={dark} />
         {/* God rays slanting down from the surface, kept to the sides of the view. */}
         <group ref={raysRef}>
             {[[-8, -6, 1.6], [8.5, -9, 1.8], [-8.5, -17, 1.5], [9, -19, 1.4], [-17, -10, 3], [17, -16, 3], [-14, -28, 2.6], [15, 2, 2.4]].map(([x, z, r]) =>

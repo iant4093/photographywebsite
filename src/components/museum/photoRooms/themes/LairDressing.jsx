@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { signTexture } from '../kit'
-import { lathe, mergeParts, rod } from './LairShapes'
+import { lathe, mergeParts, rod } from './LairReefShapes'
 
 // Set dressing for the Island Lair (see LairTheme): danger plates hung on
 // the lava rails, and fire extinguishers on the ends of the server racks.

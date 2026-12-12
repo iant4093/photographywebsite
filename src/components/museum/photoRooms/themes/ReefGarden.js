@@ -33,10 +33,13 @@ export function bake(parts) {
     }), false)
 }
 
-// A cylinder from `a` to `b`.
+// A cylinder from `a` to `b` (a cone if radiusB is 0). Its foot is always
+// sunk in a parent limb, a body or the ground, so it has no cap there.
 export function limb(a, b, radiusA, radiusB, sides = 5) {
     const direction = new THREE.Vector3().subVectors(b, a)
     const geometry = new THREE.CylinderGeometry(radiusB, radiusA, direction.length(), sides, 1)
+    geometry.setIndex(Array.from(geometry.index.array.slice(0, geometry.groups.at(-1).start)))
+    geometry.clearGroups()
     geometry.translate(0, direction.length() / 2, 0)
     geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize()))
     geometry.translate(a.x, a.y, a.z)
@@ -188,7 +191,7 @@ export function giantKelpGeometry(seed, height) {
     const curve = new THREE.CatmullRomCurve3(path)
     const stipe = C('#5a4a1e')
     parts.push([new THREE.TubeGeometry(curve, 14, 0.018, 4), stipe])
-    parts.push([rockGeometry(seed, 0.09, 1, 0.5), C('#4a3a1a')])
+    parts.push([rockGeometry(seed, 0.09, 0, 0.5), C('#4a3a1a')])
     const bladeColour = C('#6a6a1e')
     const tipColour = C('#b8a040')
     const floatColour = C('#8a7a2a')
@@ -201,7 +204,7 @@ export function giantKelpGeometry(seed, height) {
         const droop = y > height - 1.2 ? 0.9 + random() * 0.5 : 0.35 + random() * 0.25
         const length = 0.8 + random() * 0.5
         const width = 0.07 + random() * 0.05
-        parts.push([new THREE.SphereGeometry(0.035, 4, 3).scale(1, 1.5, 1).translate(at.x + out[0] * 0.04, at.y, at.z + out[1] * 0.04), floatColour])
+        parts.push([new THREE.SphereGeometry(0.035, 4, 2).scale(1, 1.5, 1).translate(at.x + out[0] * 0.04, at.y, at.z + out[1] * 0.04), floatColour])
         const rows = 5
         const positions = []
         const indices = []
@@ -280,7 +283,7 @@ export function boulderGeometry(seed) {
         out.lerp(C('#c882a0'), top * THREE.MathUtils.smoothstep(patches(point, 4.1, seed + 3), 0.7, 0.9) * 0.8)
         out.lerp(C('#d88a40'), (1 - top) * THREE.MathUtils.smoothstep(patches(point, 6.3, seed + 7), 0.82, 0.95) * 0.85)
         if (Math.sin(point.x * 97 + point.y * 131 + point.z * 113) > 0.93) out.lerp(C('#e8e0d0'), 0.6)
-        out.lerp(C('#c8b994'), 1 - THREE.MathUtils.smoothstep(point.y, -0.05, 0.12)).multiplyScalar(1.7)
+        out.lerp(C('#c8b994'), 1 - THREE.MathUtils.smoothstep(point.y, -0.05, 0.12)).multiplyScalar(1.35)
         colours.set([out.r, out.g, out.b], index * 3)
     }
     geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
@@ -344,4 +347,29 @@ export function rubbleGardenGeometry(seed, finger = '#e8788a', dome = '#d8c088')
     parts.push([head.translate(0.2 * (random() < 0.5 ? -1 : 1), 0, 0.12), point => C(dome).multiplyScalar(0.75 + 0.35 * point.y / 0.08)])
     // The grass keeps its own greens (the instance tint is pale enough).
     return mergeGeometries([bake(parts), seagrassGeometry(seed + 50, 3).translate(-0.18, 0, -0.12)], false)
+}
+
+// Sand drifted against the foot of the glass, one geometry for them all:
+// each a long low bank (local x out toward the glass, z along it), steep on
+// the glass side, feathering into the floor toward the room and at its ends,
+// with a few swells along it. Its uv continue the floor's, so the sand's
+// grain runs on across it. Items are { position, rotation: [0, y, 0], scale }.
+export function driftsGeometry(items) {
+    const matrix = new THREE.Matrix4()
+    return mergeGeometries(items.map(({ position, rotation, scale: [sx, sy, sz] }, index) => {
+        const geometry = new THREE.PlaneGeometry(2, 2, 12, 10).rotateX(-Math.PI / 2)
+        const p = geometry.getAttribute('position')
+        for (let i = 0; i < p.count; i += 1) {
+            const x = p.getX(i)
+            const z = p.getZ(i)
+            const height = THREE.MathUtils.smoothstep(x, -1, 0.55) ** 1.3 * (1 - z * z) ** 1.2 * (1 + 0.12 * Math.sin(z * 7 + index * 1.7 + x * 2))
+            p.setXYZ(i, x * sx, height * sy - 0.01, z * sz)
+        }
+        geometry.applyMatrix4(matrix.compose(new THREE.Vector3(...position), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)), new THREE.Vector3(1, 1, 1)))
+        geometry.computeVertexNormals()
+        // The floor: a 160 m plane centred at z -12.
+        const uv = geometry.getAttribute('uv')
+        for (let i = 0; i < p.count; i += 1) uv.setXY(i, (p.getX(i) + 80) / 160, (68 - p.getZ(i)) / 160)
+        return geometry
+    }))
 }

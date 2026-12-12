@@ -87,17 +87,17 @@ export function rockSurface(width, height, seed, depth = 0.9, perMetre = 4) {
 // some cracks gone cold and dark, finer crazing between the big ones.
 const CRACKS = /* glsl */`
 float lairCrack(vec2 p) {
-    vec2 cell = floor(p);
-    vec2 f = fract(p);
-    float nearest = 8.0;
-    float second = 8.0;
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-        vec2 o = vec2(float(x), float(y));
-        vec2 h = vec2(kitHash(vec3(cell + o, 1.7)), kitHash(vec3(cell + o, 9.3)));
-        float d = length(o + 0.15 + 0.7 * h - f);
-        if (d < nearest) { second = nearest; nearest = d; } else if (d < second) second = d;
-    }
-    return second - nearest;
+vec2 cell = floor(p);
+vec2 f = fract(p);
+float nearest = 8.0;
+float second = 8.0;
+for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+vec2 o = vec2(float(x), float(y));
+vec2 h = vec2(kitHash(vec3(cell + o, 1.7)), kitHash(vec3(cell + o, 9.3)));
+float d = length(o + 0.15 + 0.7 * h - f);
+if (d < nearest) { second = nearest; nearest = d; } else if (d < second) second = d;
+}
+return second - nearest;
 }
 `
 
@@ -108,29 +108,29 @@ export function lavaCrackMaterial(material) {
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nvarying vec3 vLairRock;')
             .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
-                vec4 lairWorld = modelMatrix * vec4(transformed, 1.0);
-                vec3 lairAcross = normalize((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
-                vLairRock = vec3(dot(lairWorld.xyz, lairAcross), lairWorld.y, 0.0);`)
+vec4 lairWorld = modelMatrix * vec4(transformed, 1.0);
+vec3 lairAcross = normalize((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+vLairRock = vec3(dot(lairWorld.xyz, lairAcross), lairWorld.y, 0.0);`)
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\nvarying vec3 vLairRock;\n${GLSL_NOISE}\n${CRACKS}`)
             .replace('#include <color_fragment>', `#include <color_fragment>
-                vec2 lairQ = vLairRock.xy * vec2(0.5, 0.3);
-                lairQ += 0.75 * vec2(kitNoise(vec3(lairQ * 1.2, 1.0)), kitNoise(vec3(lairQ * 1.2, 4.0))) + 0.25 * vec2(kitNoise(vec3(lairQ * 4.0, 6.0)), kitNoise(vec3(lairQ * 4.0, 9.0)));
-                float lairWidth = 0.008 + 0.045 * pow(kitNoise(vec3(lairQ * 1.7, 8.0)), 1.5);
-                float lairEdge = lairCrack(lairQ);
-                float lairFine = lairCrack(lairQ * 2.7 + 7.0);
-                float lairCore = 1.0 - smoothstep(0.0, lairWidth, lairEdge);
-                float lairHalo = 1.0 - smoothstep(0.0, 0.03 + lairWidth * 4.0, lairEdge);
-                float lairCraze = 1.0 - smoothstep(0.0, lairWidth * 0.45, lairFine);
-                float lairLive = smoothstep(0.4, 0.68, kitNoise(vec3(lairQ * 0.5, 3.0)));
-                float lairHeat = 1.0 - smoothstep(0.0, 3.5 + 3.5 * kitNoise(vec3(lairQ * 0.8, 2.0)), vLairRock.y);
-                // The fissures themselves are dark, open seams in the rock.
-                diffuseColor.rgb *= 1.0 - 0.8 * max(lairCore, lairCraze * 0.6) - 0.2 * lairHalo;`)
+vec2 lairQ = vLairRock.xy * vec2(0.5, 0.3);
+lairQ += 0.75 * vec2(kitNoise(vec3(lairQ * 1.2, 1.0)), kitNoise(vec3(lairQ * 1.2, 4.0))) + 0.25 * vec2(kitNoise(vec3(lairQ * 4.0, 6.0)), kitNoise(vec3(lairQ * 4.0, 9.0)));
+float lairWidth = 0.008 + 0.045 * pow(kitNoise(vec3(lairQ * 1.7, 8.0)), 1.5);
+float lairEdge = lairCrack(lairQ);
+float lairFine = lairCrack(lairQ * 2.7 + 7.0);
+float lairCore = 1.0 - smoothstep(0.0, lairWidth, lairEdge);
+float lairHalo = 1.0 - smoothstep(0.0, 0.03 + lairWidth * 4.0, lairEdge);
+float lairCraze = 1.0 - smoothstep(0.0, lairWidth * 0.45, lairFine);
+float lairLive = smoothstep(0.4, 0.68, kitNoise(vec3(lairQ * 0.5, 3.0)));
+float lairHeat = 1.0 - smoothstep(0.0, 3.5 + 3.5 * kitNoise(vec3(lairQ * 0.8, 2.0)), vLairRock.y);
+// The fissures themselves are dark, open seams in the rock.
+diffuseColor.rgb *= 1.0 - 0.8 * max(lairCore, lairCraze * 0.6) - 0.2 * lairHalo;`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-                float lairGlow = (lairCore * 1.1 + lairHalo * lairHalo * 0.22 + lairCraze * 0.3 * lairHeat) * lairLive * lairHeat;
-                float lairFoot = (1.0 - smoothstep(0.0, 2.0, vLairRock.y)) * 0.18;
-                totalEmissiveRadiance = emissive * (lairGlow + lairFoot)
-                    + vec3(1.0, 0.72, 0.32) * dot(emissive, vec3(0.33)) * lairCore * lairLive * lairHeat * lairHeat * 1.2;`)
+float lairGlow = (lairCore * 1.1 + lairHalo * lairHalo * 0.22 + lairCraze * 0.3 * lairHeat) * lairLive * lairHeat;
+float lairFoot = (1.0 - smoothstep(0.0, 2.0, vLairRock.y)) * 0.18;
+totalEmissiveRadiance = emissive * (lairGlow + lairFoot)
++ vec3(1.0, 0.72, 0.32) * dot(emissive, vec3(0.33)) * lairCore * lairLive * lairHeat * lairHeat * 1.2;`)
     }
     material.customProgramCacheKey = () => 'lair-lava-cracks'
     return material

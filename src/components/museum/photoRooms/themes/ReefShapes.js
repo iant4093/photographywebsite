@@ -1,33 +1,12 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { lathe, mergeParts, rod } from './LairReefShapes'
 
 // Shapes for the Reef Dome's furniture and finds (see ReefTheme): the
 // treasure chest, the diving helmet and its crate, the benches, the aquarium
 // cabinet, the anchor and its chain, the periscope's tripod, the bell jar,
 // scallop shells and the vents' chimneys. Each returns merged geometry.
 
-// One geometry from placed parts ([geometry, position, rotation, scale]),
-// non-indexed with position, normal and uv, so any of three's shapes merge.
-export function mergeParts(parts) {
-    const matrix = new THREE.Matrix4()
-    const pieces = parts.map(([geometry, position = [0, 0, 0], rotation = [0, 0, 0], scale = 1]) => {
-        const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone()
-        geometry.dispose()
-        if (!piece.getAttribute('normal')) piece.computeVertexNormals()
-        if (!piece.getAttribute('uv')) piece.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(piece.getAttribute('position').count * 2), 2))
-        for (const name of Object.keys(piece.attributes)) if (!['position', 'normal', 'uv'].includes(name)) piece.deleteAttribute(name)
-        piece.applyMatrix4(matrix.compose(new THREE.Vector3(...position), new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)),
-            new THREE.Vector3(...(Array.isArray(scale) ? scale : [scale, scale, scale]))))
-        return piece
-    })
-    const merged = mergeGeometries(pieces, false)
-    pieces.forEach(piece => piece.dispose())
-    return merged
-}
-
-const rod = (points, radius, segments = 24, sides = 8) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), segments, radius, sides)
-const lathe = (profile, segments = 24) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments)
 
 // ------------------------------------------------------------------ chest
 
