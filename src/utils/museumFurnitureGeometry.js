@@ -21,6 +21,9 @@ export function museumBenchForm(size) {
 }
 
 const PIPING = 0.009
+// The deck rolls down this far over its last 12 cm to meet the crowned edge,
+// so the cushion reads plump instead of a flat slab.
+const ROLL = 0.012
 
 function circleProfile(out, h, radius, color, segments = 8) {
     return Array.from({ length: segments + 1 }, (_, index) => {
@@ -56,7 +59,7 @@ export function museumBenchTufts(size) {
     const form = museumBenchForm(size)
     const halfX = form.width / 2 - form.cushion.inset - form.cushion.edge
     const halfZ = form.depth / 2 - form.cushion.inset - form.cushion.edge
-    return { ...tuftLattice(halfX, halfZ), halfX, halfZ, depth: 0.022, radius: 0.085 }
+    return { ...tuftLattice(halfX, halfZ), halfX, halfZ, depth: 0.026, radius: 0.085 }
 }
 
 function tuftedTop(form, tufts) {
@@ -80,9 +83,11 @@ function tuftedTop(form, tufts) {
         const lineA = Math.abs(((p - q) / 2) - Math.round((p - q) / 2))
         const lineB = Math.abs(((p + q) / 2) - Math.round((p + q) / 2))
         const pleat = Math.exp(-((Math.min(lineA, lineB) / 0.06) ** 2))
-        const edge = Math.min(1, Math.min(halfX - Math.abs(x), halfZ - Math.abs(z)) / 0.08)
-        const fall = Math.max(dimple, pleat * 0.28) * edge
-        return { y: form.top - tufts.depth * fall, shade: 1 - fall * 0.42 }
+        const inside = Math.min(halfX - Math.abs(x), halfZ - Math.abs(z))
+        const edge = Math.min(1, inside / 0.08)
+        const crown = (1 - Math.min(1, inside / 0.12)) ** 2
+        const fall = Math.max(dimple, pleat * 0.3) * edge
+        return { y: form.top - tufts.depth * fall - ROLL * crown, shade: 1 - fall * 0.46 - crown * 0.06 }
     }
     for (let ix = 0; ix <= nx; ix += 1) {
         for (let iz = 0; iz <= nz; iz += 1) {
@@ -139,10 +144,11 @@ export function createMuseumBenchGeometry(size) {
     const { bottom } = form.cushion
     upholstery.push(shade(planSweep(cushionHalfX, cushionHalfZ, [
         { out: -0.012, h: bottom }, { out: -0.002, h: bottom + 0.008 }, { out: 0, h: bottom + 0.02 },
-        { out: 0, h: form.top - 0.035 }, { out: -0.004, h: form.top - 0.016 }, { out: -0.014, h: form.top - 0.005 },
-        { out: -0.026, h: form.top - 0.001 }, { out: -form.cushion.edge, h: form.top },
+        { out: 0.004, h: (bottom + form.top) / 2 - 0.01 }, { out: 0, h: form.top - 0.04 },
+        { out: -0.005, h: form.top - ROLL - 0.018 }, { out: -0.015, h: form.top - ROLL - 0.007 },
+        { out: -0.027, h: form.top - ROLL - 0.002 }, { out: -form.cushion.edge, h: form.top - ROLL },
     ]), 0.94))
-    upholstery.push(shade(planSweep(cushionHalfX, cushionHalfZ, circleProfile(-0.005, form.top - 0.026, PIPING)), 0.78))
+    upholstery.push(shade(planSweep(cushionHalfX, cushionHalfZ, circleProfile(-0.005, form.top - ROLL - 0.02, PIPING)), 0.78))
     upholstery.push(shade(planSweep(cushionHalfX, cushionHalfZ, circleProfile(-0.005, bottom + 0.014, PIPING)), 0.78))
     const deck = tuftedTop(form, tufts)
     upholstery.push(deck.geometry)

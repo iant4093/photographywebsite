@@ -126,8 +126,8 @@ const PLANT_SKIRT_LEAVES = Array.from({ length: 8 }, (_, index) => {
     const angle = index * Math.PI / 4 + Math.PI / 8 + (index % 2 ? 0.05 : -0.05)
     return {
         angle,
-        lift: 0.6 + (index % 3) * 0.08,
-        length: 0.38 + (index % 2) * 0.07,
+        lift: 0.66 + (index % 3) * 0.07,
+        length: 0.42 + (index % 2) * 0.06,
         width: 0.52,
         position: [Math.sin(angle) * 0.09, MUSEUM_PLANT_FORM.soilY + 0.012, Math.cos(angle) * 0.09],
     }
@@ -382,6 +382,8 @@ function SalonRugs({ benches, texture }) {
     )
 }
 
+// Reception's books and guestbook here; each album room draws its own bench
+// books (layout { rooms: [room] }) inside its interior, hidden with it.
 function ReadingRoomDetails({ layout }) {
     const geometry = useMemo(() => {
         // The guestbook pen is drawn by the gallery cat (MuseumCat.jsx),
@@ -990,11 +992,15 @@ function InstancedWallSconces({ placements }) {
     )
 }
 
+// A room's own furniture and exhibits live in its interior group, so they
+// leave the render list whenever its curtain is closed.
 export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room, roomIndex, materials, shadowsEnabled }) {
-    const rooms = useMemo(() => [room], [room])
+    const roomLayout = useMemo(() => ({ rooms: [room] }), [room])
     return <>
         <InstancedPlants plants={room.plants} materials={materials} castDynamicShadows={shadowsEnabled} />
-        <InstancedRoomBenches rooms={rooms} paletteOffset={roomIndex} materials={materials} castDynamicShadows={shadowsEnabled} />
+        <InstancedRoomBenches rooms={roomLayout.rooms} paletteOffset={roomIndex} materials={materials} castDynamicShadows={shadowsEnabled} />
+        <ReadingRoomDetails layout={roomLayout} />
+        {room.displays?.length > 0 && <MuseumDisplayBatch displays={room.displays} materials={materials} />}
     </>
 })
 
@@ -1003,6 +1009,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Pla
         ...layout.dressing.lobbyPlants,
         ...layout.dressing.hallPlants,
     ], [layout.dressing.hallPlants, layout.dressing.lobbyPlants])
+    const hallLayout = useMemo(() => ({ desk: layout.desk, rooms: [], displays: layout.dressing.displays.filter(display => !display.roomId) }), [layout])
     const sconcePlacements = useMemo(
         () => [...museumHallSconcePlacements(layout), ...museumHallEndSconces(layout)],
         [layout],
@@ -1015,8 +1022,8 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Pla
             <LobbyPosters />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={staticPlants} materials={materials} />
-            <ReadingRoomDetails layout={layout} />
-            <MuseumDisplayBatch displays={layout.dressing.displays} materials={materials} />
+            <ReadingRoomDetails layout={hallLayout} />
+            <MuseumDisplayBatch displays={hallLayout.displays} materials={materials} />
             {/* Place sconces on the solid wall between galleries, clear of the
                 room end walls and arched entry trim. Every lens uses the same
                 emissive and baked-light treatment; selective live point lights

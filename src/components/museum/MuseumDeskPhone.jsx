@@ -6,6 +6,7 @@ import { museumHappeningAt, museumNow } from '../../utils/museumHappenings'
 import { registerMuseumProp } from '../../utils/museumProps'
 import { MUSEUM_DESK_PHONE, museumPhoneRinging } from '../../utils/museumDeskPhone'
 import { playMuseumSound } from './museumSound'
+import { mergeMuseumPlacedParts } from './museumHallFinish'
 import './museumGalleryLifeSounds'
 
 // A black bakelite desk telephone at the end of the reception counter. Every
@@ -79,23 +80,34 @@ function handleGeometry() {
     return new THREE.TubeGeometry(curve, 24, 0.011, 10, false)
 }
 
+// One draw per material for the cradle (base, body, prongs and forks), the
+// dial's nickel, and the handset's bakelite and nickel.
 function usePhoneKit() {
-    const kit = useMemo(() => ({
-        bakelite: new THREE.MeshPhysicalMaterial(BAKELITE),
-        nickel: new THREE.MeshStandardMaterial({ color: '#c9c2b4', metalness: 0.9, roughness: 0.22 }),
-        dialMap: dialTexture(),
-        cord: new THREE.MeshStandardMaterial({ color: '#2a2422', roughness: 0.7 }),
-        body: bodyGeometry(),
-        base: new RoundedBoxGeometry(0.2, 0.02, 0.24, 3, 0.008),
-        handle: handleGeometry(),
-        cup: new THREE.CylinderGeometry(0.022, 0.03, 0.036, 20),
-        prong: new THREE.CylinderGeometry(0.007, 0.009, 0.05, 10),
-        fork: new THREE.TorusGeometry(0.014, 0.004, 6, 14, Math.PI),
-        ring: new THREE.TorusGeometry(0.047, 0.004, 8, 32),
-        face: new THREE.CircleGeometry(0.046, 32),
-        // A unit cord segment along y, from 0 to 1.
-        segment: new THREE.CylinderGeometry(0.0035, 0.0035, 1, 6).translate(0, 0.5, 0),
-    }), [])
+    const kit = useMemo(() => {
+        const prong = new THREE.CylinderGeometry(0.007, 0.009, 0.05, 10)
+        const fork = new THREE.TorusGeometry(0.014, 0.004, 6, 14, Math.PI)
+        const cup = new THREE.CylinderGeometry(0.022, 0.03, 0.036, 20)
+        const cap = new THREE.CircleGeometry(0.016, 16)
+        const pin = new THREE.BoxGeometry(1, 1, 1)
+        const ring = new THREE.TorusGeometry(0.047, 0.004, 8, 32)
+        const sides = place => [-1, 1].map(place)
+        const kit = {
+            bakelite: new THREE.MeshPhysicalMaterial(BAKELITE),
+            nickel: new THREE.MeshStandardMaterial({ color: '#c9c2b4', metalness: 0.9, roughness: 0.22 }),
+            dialMap: dialTexture(),
+            cord: new THREE.MeshStandardMaterial({ color: '#2a2422', roughness: 0.7 }),
+            cradle: mergeMuseumPlacedParts([[new RoundedBoxGeometry(0.2, 0.02, 0.24, 3, 0.008), [0, 0.01, 0]], [bodyGeometry(), [0, 0.012, 0]],
+                ...sides(side => [prong, [side * 0.075, 0.113, -0.035]]), ...sides(side => [fork, [side * 0.075, 0.152, -0.035], undefined, [0, Math.PI / 2, Math.PI]])]),
+            dialTrim: mergeMuseumPlacedParts([[ring], [pin, [0.03, -0.034, 0.006], [0.004, 0.018, 0.004], [0, 0, 0.7]]]),
+            handset: mergeMuseumPlacedParts([[handleGeometry()], ...sides(side => [cup, [side * 0.1, -0.012, 0]])]),
+            caps: mergeMuseumPlacedParts(sides(side => [cap, [side * 0.1, -0.0305, 0], undefined, [Math.PI / 2, 0, 0]])),
+            face: new THREE.CircleGeometry(0.046, 32),
+            // A unit cord segment along y, from 0 to 1.
+            segment: new THREE.CylinderGeometry(0.0035, 0.0035, 1, 6).translate(0, 0.5, 0),
+        }
+        for (const part of [prong, fork, cup, cap, pin, ring]) part.dispose()
+        return kit
+    }, [])
     useEffect(() => () => {
         for (const value of Object.values(kit)) value.dispose?.()
     }, [kit])
@@ -200,35 +212,18 @@ export default function MuseumDeskPhone({ scope, desk, active }) {
 
     return (
         <group position={place.position} rotation-y={MUSEUM_DESK_PHONE.yaw} scale={MUSEUM_DESK_PHONE.scale} name="reception-phone">
-            <mesh geometry={kit.base} material={kit.bakelite} position={[0, 0.01, 0]} castShadow receiveShadow />
-            <mesh geometry={kit.body} material={kit.bakelite} position={[0, 0.012, 0]} castShadow />
+            <mesh geometry={kit.cradle} material={kit.bakelite} castShadow receiveShadow />
             {/* The dial on the sloping front, a nickel ring round a cream face. */}
             <group position={[0, 0.082, 0.08]} rotation-x={-0.82}>
                 <mesh geometry={kit.face} position={[0, 0, 0.001]}>
                     <meshStandardMaterial map={kit.dialMap} roughness={0.5} />
                 </mesh>
-                <mesh geometry={kit.ring} material={kit.nickel} />
-                <mesh material={kit.nickel} position={[0.03, -0.034, 0.006]} rotation-z={0.7} scale={[0.004, 0.018, 0.004]}>
-                    <boxGeometry args={[1, 1, 1]} />
-                </mesh>
+                <mesh geometry={kit.dialTrim} material={kit.nickel} />
             </group>
-            {/* The cradle: two forked prongs either side, at the back. */}
-            {[-1, 1].map(side => (
-                <group key={side} position={[side * 0.075, 0.152, -0.035]}>
-                    <mesh geometry={kit.prong} material={kit.bakelite} position={[0, -0.039, 0]} />
-                    <mesh geometry={kit.fork} material={kit.bakelite} rotation-y={Math.PI / 2} rotation-z={Math.PI} />
-                </group>
-            ))}
+            {/* The cradle's two forked prongs either side, at the back, are in kit.cradle. */}
             <group ref={handset}>
-                <mesh geometry={kit.handle} material={kit.bakelite} castShadow />
-                {[-1, 1].map(side => (
-                    <group key={side} position={[side * 0.1, -0.012, 0]}>
-                        <mesh geometry={kit.cup} material={kit.bakelite} castShadow />
-                        <mesh material={kit.nickel} position={[0, -0.0185, 0]} rotation-x={Math.PI / 2}>
-                            <circleGeometry args={[0.016, 16]} />
-                        </mesh>
-                    </group>
-                ))}
+                <mesh geometry={kit.handset} material={kit.bakelite} castShadow />
+                <mesh geometry={kit.caps} material={kit.nickel} />
             </group>
             {[0, 1].map(index => (
                 <mesh key={index} ref={mesh => { cords.current[index] = mesh }} geometry={kit.segment} material={kit.cord} />

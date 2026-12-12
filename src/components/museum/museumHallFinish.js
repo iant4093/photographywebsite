@@ -367,3 +367,18 @@ export function createMuseumRaisedPanels(panels, depths = [0.03, 0.018, 0.014], 
         return merged
     })
 }
+
+const PLACE = { matrix: new THREE.Matrix4(), position: new THREE.Vector3(), rotation: new THREE.Quaternion(), euler: new THREE.Euler(), scale: new THREE.Vector3() }
+// Static parts that share one material, baked into one geometry (one draw):
+// each [geometry, position, scale, rotation] exactly as its mesh placed it.
+export function mergeMuseumPlacedParts(parts) {
+    const pieces = parts.map(([geometry, position = [0, 0, 0], scale = [1, 1, 1], rotation = [0, 0, 0]]) => {
+        const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone()
+        piece.clearGroups()
+        PLACE.matrix.compose(PLACE.position.fromArray(position), PLACE.rotation.setFromEuler(PLACE.euler.fromArray(rotation)), PLACE.scale.fromArray(scale))
+        return piece.applyMatrix4(PLACE.matrix)
+    })
+    const merged = mergeGeometries(pieces, false)
+    pieces.forEach(piece => piece.dispose())
+    return merged
+}

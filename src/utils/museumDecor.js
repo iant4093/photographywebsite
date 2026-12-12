@@ -288,126 +288,130 @@ export function museumReadingProps(layout) {
         part(0, height + 0.002, depth * 0.24, [width * 0.26, 0.004, 0.013], '#b89b61')
     }
 
-    const [deskX, , deskZ] = layout.desk.position
-    support = { id: 'reception', position: [deskX, layout.desk.surfaceY, deskZ], rotationY: 0, size: [layout.desk.countertop.size[0], layout.desk.countertop.size[2]] }
-    const deskTop = support.position[1]
-    book(deskX - 1.36, deskTop, deskZ - 0.01, 0.62, 0.83, 0.095, '#32474e', -0.08)
-    book(deskX - 1.34, deskTop + 0.099, deskZ, 0.57, 0.76, 0.09, '#75484a', 0.06)
-    book(deskX - 1.35, deskTop + 0.193, deskZ, 0.54, 0.73, 0.075, '#a39577', -0.025)
+    // Album rooms build their own bench books (museumReadingProps({ rooms: [room] })),
+    // so a closed room's props leave the render list with its interior.
+    if (layout.desk) {
+        const [deskX, , deskZ] = layout.desk.position
+        support = { id: 'reception', position: [deskX, layout.desk.surfaceY, deskZ], rotationY: 0, size: [layout.desk.countertop.size[0], layout.desk.countertop.size[2]] }
+        const deskTop = support.position[1]
+        book(deskX - 1.36, deskTop, deskZ - 0.01, 0.62, 0.83, 0.095, '#32474e', -0.08)
+        book(deskX - 1.34, deskTop + 0.099, deskZ, 0.57, 0.76, 0.09, '#75484a', 0.06)
+        book(deskX - 1.35, deskTop + 0.193, deskZ, 0.54, 0.73, 0.075, '#a39577', -0.025)
 
-    // An open guestbook and its pen give reception a small human presence.
-    place([deskX + 0.08, deskTop + 0.012, deskZ + 0.02], [0.98, 0.024, 0.65], '#43322a')
-    for (const direction of [-1, 1]) {
-        place([deskX + 0.08 + direction * 0.24, deskTop + 0.034, deskZ + 0.02], [0.455, 0.022, 0.615], '#e5dcc9')
-        for (let line = 0; line < 5; line += 1) {
-            place([deskX + 0.08 + direction * 0.24, deskTop + 0.046, deskZ - 0.14 + line * 0.068], [0.30 - (line % 3) * 0.04, 0.002, 0.008], '#a19580')
+        // An open guestbook and its pen give reception a small human presence.
+        place([deskX + 0.08, deskTop + 0.012, deskZ + 0.02], [0.98, 0.024, 0.65], '#43322a')
+        for (const direction of [-1, 1]) {
+            place([deskX + 0.08 + direction * 0.24, deskTop + 0.034, deskZ + 0.02], [0.455, 0.022, 0.615], '#e5dcc9')
+            for (let line = 0; line < 5; line += 1) {
+                place([deskX + 0.08 + direction * 0.24, deskTop + 0.046, deskZ - 0.14 + line * 0.068], [0.30 - (line % 3) * 0.04, 0.002, 0.008], '#a19580')
+            }
         }
-    }
-    const penYaw = -0.24
-    // Use adjoining sections on one axis so brass and lacquer never occupy
-    // the same top surface when the desk is viewed at a grazing angle.
-    for (const [start, end, width, color, shape] of [
-        [-0.185, -0.144, 0.019, '#433f38', 'chamfer'],
-        [-0.144, 0.14, 0.025, '#3b3833', 'box'],
-        [0.14, 0.188, 0.028, '#b49b61', 'box'],
-    ]) {
-        const along = (start + end) / 2
-        place([deskX + 0.77 + Math.sin(penYaw) * along, deskTop + 0.0155, deskZ + 0.04 + Math.cos(penYaw) * along],
-            [width, width, end - start], color, [0, penYaw, 0], shape, { detail: 'reception-pen' })
-    }
+        const penYaw = -0.24
+        // Use adjoining sections on one axis so brass and lacquer never occupy
+        // the same top surface when the desk is viewed at a grazing angle.
+        for (const [start, end, width, color, shape] of [
+            [-0.185, -0.144, 0.019, '#433f38', 'chamfer'],
+            [-0.144, 0.14, 0.025, '#3b3833', 'box'],
+            [0.14, 0.188, 0.028, '#b49b61', 'box'],
+        ]) {
+            const along = (start + end) / 2
+            place([deskX + 0.77 + Math.sin(penYaw) * along, deskTop + 0.0155, deskZ + 0.04 + Math.cos(penYaw) * along],
+                [width, width, end - start], color, [0, penYaw, 0], shape, { detail: 'reception-pen' })
+        }
 
-    // A banker's lamp on the staff side of the counter: weighted brass foot,
-    // stem and yoke under a cased green glass shade with brass end caps and
-    // a pull chain. It reads from the hall and stays clear of the cat's path.
-    const lampMetal = { roughness: 0.3, metalness: 0.82, detail: 'reception-lamp' }
-    const lamp = (position, size, color, shape = 'box', rotation = [0, 0, 0], properties = lampMetal) => {
-        place([deskX - 0.76 + position[0], deskTop + position[1], deskZ - 0.43 + position[2]], size, color, rotation, shape, { detail: 'reception-lamp', ...properties })
-    }
-    lamp([0, 0.01, 0], [0.085, 0.02, 0.085], '#9c7c45', 'cylinder')
-    lamp([0, 0.027, 0], [0.062, 0.016, 0.062], '#b08f55', 'cylinder')
-    lamp([0, 0.15, 0], [0.011, 0.24, 0.011], '#a8874f', 'cylinder')
-    lamp([0, 0.268, 0], [0.19, 0.012, 0.014], '#a8874f', 'box')
-    for (const side of [-1, 1]) lamp([side * 0.09, 0.282, 0], [0.008, 0.024, 0.008], '#a8874f')
-    lamp([0, 0.3265, 0], [0.13, 0.065, 0.28], '#1f5a3a', 'half-round', [0, Math.PI / 2, 0], { roughness: 0.14, metalness: 0.05 })
-    lamp([0, 0.2955, 0], [0.122, 0.002, 0.272], '#efe3c2', 'box', [0, Math.PI / 2, 0], { roughness: 0.5, metalness: 0 })
-    for (const side of [-1, 1]) lamp([side * 0.141, 0.3255, 0], [0.138, 0.069, 0.006], '#b08f55', 'half-round', [0, Math.PI / 2, 0])
-    lamp([0.05, 0.268, 0.02], [0.003, 0.05, 0.003], '#b08f55')
-    lamp([0.05, 0.239, 0.02], [0.008, 0.012, 0.008], '#b08f55', 'chamfer')
-    // A worn metal-and-leather camera, with its strap resting on the desk,
-    // makes reception feel inhabited. It still shares the reading-detail draw.
-    const metal = { roughness: 0.32, metalness: 0.78 }
-    const leather = { roughness: 0.84, metalness: 0, fineShade: 'underface' }
-    const camera = (position, size, color, shape = 'box', rotation = [0, 0, 0], properties = leather) => {
-        place([deskX + 1.42 + position[0], deskTop + position[1], deskZ + position[2]], size, color, rotation, shape, { detail: 'reception-camera', ...properties })
-    }
-    camera([0, 0.012, -0.01], [0.565, 0.024, 0.23], '#a99e89', 'chamfer', [0, 0, 0], metal)
-    camera([0, 0.16, -0.01], [0.55, 0.27, 0.22], '#38352f', 'chamfer')
-    camera([0, 0.305, -0.01], [0.565, 0.02, 0.23], '#c0b49c', 'chamfer', [0, 0, 0], metal)
-    for (const direction of [-1, 1]) {
-        camera([direction * 0.205, 0.16, 0.109], [0.108, 0.205, 0.018], '#272925', 'chamfer')
-        camera([direction * 0.26, 0.16, 0.12], [0.003, 0.19, 0.002], '#726956')
-        camera([direction * 0.29, 0.235, -0.042], [0.020, 0.020, 0.05], '#aba18b', 'lens-ring', [0, 0, 0], metal)
-    }
-    camera([-0.045, 0.34, -0.005], [0.17, 0.05, 0.14], '#9c9482', 'chamfer', [0, 0, 0], metal)
-    camera([-0.045, 0.341, 0.067], [0.097, 0.027, 0.006], '#253637', 'box', [0, 0, 0], { roughness: 0.15, metalness: 0 })
-    camera([0.18, 0.327, -0.025], [0.043, 0.023, 0.043], '#baae94', 'cylinder', [0, 0, 0], metal)
-    camera([0.18, 0.341, -0.025], [0.014, 0.007, 0.014], '#645e50', 'cylinder', [0, 0, 0], metal)
-    for (const x of [-0.076, -0.014]) camera([x, 0.368, -0.006], [0.011, 0.006, 0.075], '#c3b9a4', 'box', [0, 0, 0], metal)
-    for (const [z, radius, depth, color] of [
-        [0.145, 0.122, 0.11, '#57564c'], [0.205, 0.118, 0.04, '#282e2a'],
-        [0.195, 0.119, 0.006, '#9f9988'], [0.215, 0.119, 0.006, '#9f9988'],
-        [0.24, 0.115, 0.04, '#282d2a'],
-    ]) camera([0, 0.16, z], [radius, depth, radius], color, 'cylinder', [Math.PI / 2, 0, 0], metal)
-    camera([0, 0.16, 0.263], [0.096, 0.006, 0.096], '#253e40', 'cylinder', [Math.PI / 2, 0, 0], { roughness: 0.12, metalness: 0 })
-    camera([0, 0.16, 0.265], [0.105, 0.105, 0.1], '#b6ad96', 'lens-ring', [0, 0, 0], { ...metal, fineShade: 'lens' })
-    for (let index = -3; index <= 3; index += 1) {
-        const angle = index * 0.22
-        camera([Math.sin(angle) * 0.104, 0.16 + Math.cos(angle) * 0.104, 0.272], [0.003, index === 0 ? 0.008 : 0.005, 0.0015], '#eee2c8', 'box', [0, 0, -angle], { roughness: 0.75, metalness: 0 })
-    }
-    const strapPath = [
-        [-0.29, 0.235, -0.042], [-0.35, 0.035, -0.165], [-0.32, 0.006, -0.28],
-        [-0.12, 0.006, -0.395], [0.26, 0.006, -0.4], [0.41, 0.006, -0.285],
-        [0.36, 0.035, -0.16], [0.29, 0.235, -0.042],
-    ]
-    // A centripetal-free Catmull-Rom through the authored points lays the
-    // leather in an easy curve rather than a polygon of straight runs.
-    const smooth = []
-    for (let span = 0; span < strapPath.length - 1; span += 1) {
-        const [p0, p1, p2, p3] = [strapPath[Math.max(0, span - 1)], strapPath[span], strapPath[span + 1], strapPath[Math.min(strapPath.length - 1, span + 2)]]
-        for (let step = 0; step < 4; step += 1) {
-            const t = step / 4
-            smooth.push(p1.map((_, axis) => 0.5 * ((2 * p1[axis]) + (-p0[axis] + p2[axis]) * t
-                + (2 * p0[axis] - 5 * p1[axis] + 4 * p2[axis] - p3[axis]) * t * t + (-p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis]) * t * t * t)))
+        // A banker's lamp on the staff side of the counter: weighted brass foot,
+        // stem and yoke under a cased green glass shade with brass end caps and
+        // a pull chain. It reads from the hall and stays clear of the cat's path.
+        const lampMetal = { roughness: 0.3, metalness: 0.82, detail: 'reception-lamp' }
+        const lamp = (position, size, color, shape = 'box', rotation = [0, 0, 0], properties = lampMetal) => {
+            place([deskX - 0.76 + position[0], deskTop + position[1], deskZ - 0.43 + position[2]], size, color, rotation, shape, { detail: 'reception-lamp', ...properties })
         }
-    }
-    smooth.push(strapPath.at(-1))
-    // Points on the desk stay on it (the curve may dip a hair below).
-    for (const point of smooth) point[1] = Math.max(0.006, point[1])
-    for (let index = 1; index < smooth.length; index += 1) {
-        const a = smooth[index - 1]
-        const b = smooth[index]
-        const dx = b[0] - a[0]
-        const dy = b[1] - a[1]
-        const dz = b[2] - a[2]
-        camera(a.map((value, axis) => (value + b[axis]) / 2), [0.032, 0.006, Math.hypot(dx, dy, dz) + 0.005], '#684b37', 'box', [-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0, 'YXZ'], { ...leather, detail: 'camera-strap' })
-    }
-    // A small contact sheet uses opaque printed blocks, so its nine studies
-    // need no photo requests, alpha layers or dedicated material.
-    const sheetAngle = -0.09
-    const sheet = (x, y, z, size, color) => {
-        place([deskX + 1.905 + x * Math.cos(sheetAngle) + z * Math.sin(sheetAngle), deskTop + y, deskZ + 0.245 - x * Math.sin(sheetAngle) + z * Math.cos(sheetAngle)], size, color, [0, sheetAngle, 0], 'box', { detail: 'contact-sheet', roughness: 0.93, metalness: 0, fineShade: 'underface' })
-    }
-    sheet(0, 0.002, 0, [0.39, 0.003, 0.51], '#d8cfba')
-    sheet(-0.063, 0.004, -0.222, [0.207, 0.001, 0.009], '#565d56')
-    sheet(0.112, 0.004, -0.222, [0.063, 0.001, 0.006], '#927754')
-    const printColors = ['#7f9290', '#869895', '#9c9987', '#898879', '#87929a', '#9b9486', '#75887f', '#8c9c9d', '#8c8980']
-    for (let row = 0; row < 3; row += 1) for (let column = 0; column < 3; column += 1) {
-        const x = (column - 1) * 0.111
-        const z = -0.134 + row * 0.124
-        sheet(x, 0.004, z, [0.101, 0.001, 0.111], '#343c38')
-        sheet(x, 0.005, z - 0.004, [0.092, 0.001, 0.095], printColors[row * 3 + column])
-        sheet(x, 0.006, z + 0.022, [0.092, 0.001, 0.043], row % 2 ? '#4f645d' : '#536462')
-        sheet(x - 0.013, 0.007, z + 0.034, [0.066, 0.001, 0.019], column % 2 ? '#7e7665' : '#657568')
+        lamp([0, 0.01, 0], [0.085, 0.02, 0.085], '#9c7c45', 'cylinder')
+        lamp([0, 0.027, 0], [0.062, 0.016, 0.062], '#b08f55', 'cylinder')
+        lamp([0, 0.15, 0], [0.011, 0.24, 0.011], '#a8874f', 'cylinder')
+        lamp([0, 0.268, 0], [0.19, 0.012, 0.014], '#a8874f', 'box')
+        for (const side of [-1, 1]) lamp([side * 0.09, 0.282, 0], [0.008, 0.024, 0.008], '#a8874f')
+        lamp([0, 0.3265, 0], [0.13, 0.065, 0.28], '#1f5a3a', 'half-round', [0, Math.PI / 2, 0], { roughness: 0.14, metalness: 0.05 })
+        lamp([0, 0.2955, 0], [0.122, 0.002, 0.272], '#efe3c2', 'box', [0, Math.PI / 2, 0], { roughness: 0.5, metalness: 0 })
+        for (const side of [-1, 1]) lamp([side * 0.141, 0.3255, 0], [0.138, 0.069, 0.006], '#b08f55', 'half-round', [0, Math.PI / 2, 0])
+        lamp([0.05, 0.268, 0.02], [0.003, 0.05, 0.003], '#b08f55')
+        lamp([0.05, 0.239, 0.02], [0.008, 0.012, 0.008], '#b08f55', 'chamfer')
+        // A worn metal-and-leather camera, with its strap resting on the desk,
+        // makes reception feel inhabited. It still shares the reading-detail draw.
+        const metal = { roughness: 0.32, metalness: 0.78 }
+        const leather = { roughness: 0.84, metalness: 0, fineShade: 'underface' }
+        const camera = (position, size, color, shape = 'box', rotation = [0, 0, 0], properties = leather) => {
+            place([deskX + 1.42 + position[0], deskTop + position[1], deskZ + position[2]], size, color, rotation, shape, { detail: 'reception-camera', ...properties })
+        }
+        camera([0, 0.012, -0.01], [0.565, 0.024, 0.23], '#a99e89', 'chamfer', [0, 0, 0], metal)
+        camera([0, 0.16, -0.01], [0.55, 0.27, 0.22], '#38352f', 'chamfer')
+        camera([0, 0.305, -0.01], [0.565, 0.02, 0.23], '#c0b49c', 'chamfer', [0, 0, 0], metal)
+        for (const direction of [-1, 1]) {
+            camera([direction * 0.205, 0.16, 0.109], [0.108, 0.205, 0.018], '#272925', 'chamfer')
+            camera([direction * 0.26, 0.16, 0.12], [0.003, 0.19, 0.002], '#726956')
+            camera([direction * 0.29, 0.235, -0.042], [0.020, 0.020, 0.05], '#aba18b', 'lens-ring', [0, 0, 0], metal)
+        }
+        camera([-0.045, 0.34, -0.005], [0.17, 0.05, 0.14], '#9c9482', 'chamfer', [0, 0, 0], metal)
+        camera([-0.045, 0.341, 0.067], [0.097, 0.027, 0.006], '#253637', 'box', [0, 0, 0], { roughness: 0.15, metalness: 0 })
+        camera([0.18, 0.327, -0.025], [0.043, 0.023, 0.043], '#baae94', 'cylinder', [0, 0, 0], metal)
+        camera([0.18, 0.341, -0.025], [0.014, 0.007, 0.014], '#645e50', 'cylinder', [0, 0, 0], metal)
+        for (const x of [-0.076, -0.014]) camera([x, 0.368, -0.006], [0.011, 0.006, 0.075], '#c3b9a4', 'box', [0, 0, 0], metal)
+        for (const [z, radius, depth, color] of [
+            [0.145, 0.122, 0.11, '#57564c'], [0.205, 0.118, 0.04, '#282e2a'],
+            [0.195, 0.119, 0.006, '#9f9988'], [0.215, 0.119, 0.006, '#9f9988'],
+            [0.24, 0.115, 0.04, '#282d2a'],
+        ]) camera([0, 0.16, z], [radius, depth, radius], color, 'cylinder', [Math.PI / 2, 0, 0], metal)
+        camera([0, 0.16, 0.263], [0.096, 0.006, 0.096], '#253e40', 'cylinder', [Math.PI / 2, 0, 0], { roughness: 0.12, metalness: 0 })
+        camera([0, 0.16, 0.265], [0.105, 0.105, 0.1], '#b6ad96', 'lens-ring', [0, 0, 0], { ...metal, fineShade: 'lens' })
+        for (let index = -3; index <= 3; index += 1) {
+            const angle = index * 0.22
+            camera([Math.sin(angle) * 0.104, 0.16 + Math.cos(angle) * 0.104, 0.272], [0.003, index === 0 ? 0.008 : 0.005, 0.0015], '#eee2c8', 'box', [0, 0, -angle], { roughness: 0.75, metalness: 0 })
+        }
+        const strapPath = [
+            [-0.29, 0.235, -0.042], [-0.35, 0.035, -0.165], [-0.32, 0.006, -0.28],
+            [-0.12, 0.006, -0.395], [0.26, 0.006, -0.4], [0.41, 0.006, -0.285],
+            [0.36, 0.035, -0.16], [0.29, 0.235, -0.042],
+        ]
+        // A centripetal-free Catmull-Rom through the authored points lays the
+        // leather in an easy curve rather than a polygon of straight runs.
+        const smooth = []
+        for (let span = 0; span < strapPath.length - 1; span += 1) {
+            const [p0, p1, p2, p3] = [strapPath[Math.max(0, span - 1)], strapPath[span], strapPath[span + 1], strapPath[Math.min(strapPath.length - 1, span + 2)]]
+            for (let step = 0; step < 4; step += 1) {
+                const t = step / 4
+                smooth.push(p1.map((_, axis) => 0.5 * ((2 * p1[axis]) + (-p0[axis] + p2[axis]) * t
+                    + (2 * p0[axis] - 5 * p1[axis] + 4 * p2[axis] - p3[axis]) * t * t + (-p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis]) * t * t * t)))
+            }
+        }
+        smooth.push(strapPath.at(-1))
+        // Points on the desk stay on it (the curve may dip a hair below).
+        for (const point of smooth) point[1] = Math.max(0.006, point[1])
+        for (let index = 1; index < smooth.length; index += 1) {
+            const a = smooth[index - 1]
+            const b = smooth[index]
+            const dx = b[0] - a[0]
+            const dy = b[1] - a[1]
+            const dz = b[2] - a[2]
+            camera(a.map((value, axis) => (value + b[axis]) / 2), [0.032, 0.006, Math.hypot(dx, dy, dz) + 0.005], '#684b37', 'box', [-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0, 'YXZ'], { ...leather, detail: 'camera-strap' })
+        }
+        // A small contact sheet uses opaque printed blocks, so its nine studies
+        // need no photo requests, alpha layers or dedicated material.
+        const sheetAngle = -0.09
+        const sheet = (x, y, z, size, color) => {
+            place([deskX + 1.905 + x * Math.cos(sheetAngle) + z * Math.sin(sheetAngle), deskTop + y, deskZ + 0.245 - x * Math.sin(sheetAngle) + z * Math.cos(sheetAngle)], size, color, [0, sheetAngle, 0], 'box', { detail: 'contact-sheet', roughness: 0.93, metalness: 0, fineShade: 'underface' })
+        }
+        sheet(0, 0.002, 0, [0.39, 0.003, 0.51], '#d8cfba')
+        sheet(-0.063, 0.004, -0.222, [0.207, 0.001, 0.009], '#565d56')
+        sheet(0.112, 0.004, -0.222, [0.063, 0.001, 0.006], '#927754')
+        const printColors = ['#7f9290', '#869895', '#9c9987', '#898879', '#87929a', '#9b9486', '#75887f', '#8c9c9d', '#8c8980']
+        for (let row = 0; row < 3; row += 1) for (let column = 0; column < 3; column += 1) {
+            const x = (column - 1) * 0.111
+            const z = -0.134 + row * 0.124
+            sheet(x, 0.004, z, [0.101, 0.001, 0.111], '#343c38')
+            sheet(x, 0.005, z - 0.004, [0.092, 0.001, 0.095], printColors[row * 3 + column])
+            sheet(x, 0.006, z + 0.022, [0.092, 0.001, 0.043], row % 2 ? '#4f645d' : '#536462')
+            sheet(x - 0.013, 0.007, z + 0.034, [0.066, 0.001, 0.019], column % 2 ? '#7e7665' : '#657568')
+        }
     }
 
     for (const room of layout.rooms) {

@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MUSEUM_WHEELCHAIR_ARMREST, museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
+import { mergeMuseumPlacedParts } from './museumHallFinish'
 
 const UPHOLSTERY = new THREE.MeshStandardMaterial({ color: '#263b43', roughness: 0.75 })
 const METAL = new THREE.MeshStandardMaterial({ color: '#b4c2c6', metalness: 0.7, roughness: 0.3 })
@@ -57,12 +58,11 @@ function wheelGeometry(radius) {
 const REAR_WHEEL = wheelGeometry(0.36)
 const CASTER = wheelGeometry(0.115)
 
-function Wheel({ x, z, radius, wheelRef }) {
-    const geometry = radius > 0.2 ? REAR_WHEEL : CASTER
-    return <group position={[x, radius, z]} rotation={[0, Math.PI / 2, 0]}>
+function Wheel({ x, wheelRef }) {
+    return <group position={[x, 0.36, 0.14]} rotation={[0, Math.PI / 2, 0]}>
         <group ref={wheelRef}>
-            <mesh geometry={geometry.tire} material={RUBBER} />
-            <mesh geometry={geometry.metal} material={METAL} />
+            <mesh geometry={REAR_WHEEL.tire} material={RUBBER} />
+            <mesh geometry={REAR_WHEEL.metal} material={METAL} />
         </group>
     </group>
 }
@@ -146,10 +146,6 @@ function MuseumWheelchairRockets({ thrust }) {
     })
     return <group>
         {ROCKETS.map(([x, y, z], index) => <group key={index} position={[x, y, z]}>
-            <mesh geometry={ROCKET_CANISTER} material={ROCKET_BODY} />
-            <mesh geometry={ROCKET_NOSE} material={ROCKET_BODY} />
-            <mesh geometry={ROCKET_FINS} material={ROCKET_TRIM} />
-            <mesh geometry={ROCKET_NOZZLE} material={ROCKET_TRIM} />
             <group ref={element => { flames.current[index] = element }} name="rocket-flame" position={[0, 0, 0.235]} visible={false}>
                 <mesh geometry={FLAME_CONE} material={FLAME_OUTER} renderOrder={2} />
                 <mesh geometry={FLAME_CONE} material={FLAME_INNER} renderOrder={3} />
@@ -165,19 +161,24 @@ function MuseumWheelchairRockets({ thrust }) {
 
 // Rocket mounts tie the canisters to the back posts.
 const ROCKET_MOUNTS = boxes(SIDES.map(side => [[side * 0.3, 0.66, 0.43], [0.16, 0.03, 0.04]]))
+// Everything that never moves relative to the chair, one draw per material:
+// the casters swivel with the chassis but do not roll.
+const turned = [0, Math.PI / 2, 0]
+const casters = part => SIDES.map(side => [CASTER[part], [side * 0.36, 0.115, -0.49], undefined, turned])
+const rockets = (...geometries) => ROCKETS.flatMap(position => geometries.map(geometry => [geometry, position]))
+const CHASSIS = [
+    [METAL, [[ROCKET_MOUNTS], [FRAME], ...casters('metal')]],
+    [UPHOLSTERY, [[SEAT], ...SIDES.map(side => [ARMREST, [side * armrestX, armrestY, armrestZ]])]],
+    [RUBBER, [[HANDLES], ...casters('tire')]],
+    [ROCKET_BODY, rockets(ROCKET_CANISTER, ROCKET_NOSE)],
+    [ROCKET_TRIM, rockets(ROCKET_FINS, ROCKET_NOZZLE)],
+].map(([material, parts]) => [material, mergeMuseumPlacedParts(parts)])
 
 export function MuseumWheelchairChassis({ leftWheel, rightWheel, thrust = null }) {
     return <group dispose={null}>
-        <mesh geometry={ROCKET_MOUNTS} material={METAL} />
         <MuseumWheelchairRockets thrust={thrust} />
-        <mesh geometry={SEAT} material={UPHOLSTERY} />
-        <mesh geometry={FRAME} material={METAL} />
-        <mesh geometry={HANDLES} material={RUBBER} />
-        {SIDES.map(side => <group key={side}>
-            <mesh geometry={ARMREST} material={UPHOLSTERY} position={[side * armrestX, armrestY, armrestZ]} />
-            <Wheel x={side * 0.51} z={0.14} radius={0.36} wheelRef={side < 0 ? leftWheel : rightWheel} />
-            <Wheel x={side * 0.36} z={-0.49} radius={0.115} />
-        </group>)}
+        {CHASSIS.map(([material, geometry]) => <mesh key={material.uuid} geometry={geometry} material={material} />)}
+        {SIDES.map(side => <Wheel key={side} x={side * 0.51} wheelRef={side < 0 ? leftWheel : rightWheel} />)}
     </group>
 }
 

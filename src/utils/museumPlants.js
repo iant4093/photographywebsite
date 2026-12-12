@@ -28,7 +28,9 @@ export const MUSEUM_PLANT_FORM = Object.freeze({
 })
 
 const LEAF_LENGTHS = [0.64, 0.58, 0.67, 0.6, 0.65, 0.56, 0.62, 0.55]
-const LEAF_HEIGHTS = [0.96, 1.25, 1.08, 1.46, 1.02, 1.35, 1.17, 1.56]
+// A compact crown: short petioles, so little bare stalk shows above the
+// skirt of low leaves (MuseumDressing) that fills in round the soil.
+const LEAF_HEIGHTS = [0.93, 1.1, 1.01, 1.24, 0.97, 1.16, 1.05, 1.3]
 
 export function museumPlantLeaves(variant = 0) {
     return LEAF_LENGTHS.map((length, index) => {
