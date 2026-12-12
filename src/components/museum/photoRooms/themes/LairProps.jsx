@@ -96,35 +96,40 @@ export function AmmoCrates({ crates, position }) {
                 return [geometry, [at[0] + point.x, at[1] + point.y, at[2] + point.z], [rotation[0], rotation[1] + rotationY, rotation[2], 'YXZ']]
             }
             bodies.push(place(new RoundedBoxGeometry(w - 0.02, h - 0.02, d - 0.02, 2, 0.02), [0, h / 2, 0]))
-            // Ribs round the top and bottom, and corner guards up each edge.
-            for (const y of [0.035, h - 0.035]) {
+            // Ribs round the top and bottom, and corner guards up each edge: the
+            // crate spans 0 to h exactly, so it stands on the floor and a crate
+            // stacked at h stands on it.
+            for (const y of [0.025, h - 0.025]) {
                 trims.push(place(new RoundedBoxGeometry(w, 0.05, d, 2, 0.012), [0, y, 0]))
             }
             for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-                trims.push(place(new RoundedBoxGeometry(0.07, h - 0.02, 0.07, 2, 0.012), [sx * (w / 2 - 0.03), h / 2, sz * (d / 2 - 0.03)]))
+                trims.push(place(new RoundedBoxGeometry(0.07, h, 0.07, 2, 0.012), [sx * (w / 2 - 0.03), h / 2, sz * (d / 2 - 0.03)]))
             }
-            // Latches on the front, under the lid seam, and a handle each end.
+            // Latches on the front, under the lid seam, and a handle high on each end.
+            const grip = Math.max(h * 0.62, h - 0.24)
             for (const sx of [-1, 1]) {
                 trims.push(place(new RoundedBoxGeometry(0.07, 0.1, 0.025, 2, 0.006), [sx * w * 0.28, h - 0.12, d / 2 + 0.005]))
-                trims.push(place(new THREE.TorusGeometry(0.06, 0.009, 6, 12, Math.PI), [sx * (w / 2 + 0.012), h * 0.62, 0], [0, Math.PI / 2, Math.PI]))
-                trims.push(place(new THREE.BoxGeometry(0.02, 0.03, 0.16), [sx * (w / 2 + 0.006), h * 0.62, 0]))
+                trims.push(place(new THREE.TorusGeometry(0.06, 0.009, 6, 12, Math.PI), [sx * (w / 2 + 0.012), grip, 0], [0, Math.PI / 2, Math.PI]))
+                trims.push(place(new THREE.BoxGeometry(0.02, 0.03, 0.16), [sx * (w / 2 + 0.006), grip, 0]))
             }
             // The lid seam: a thin proud band.
             trims.push(place(new THREE.BoxGeometry(w + 0.004, 0.012, d + 0.004), [0, h - 0.16, 0]))
-            // Stencils fill each face inside its ribs and guards, at the
-            // texture's 2:1, so the words can never leave the crate.
+            // Stencils on the body's face (it is 1 cm inside the ribs), each
+            // inside its face's clear band at the texture's 2:1: between the
+            // corner guards, above the foot rib and below the latches (front)
+            // or the handle (ends), 3 cm clear of each, so the words never
+            // leave the crate or run under its fittings.
             for (const face of faces) {
                 const across = face === 'front' ? w : d
-                const roomX = across - 0.2
-                const roomY = h - 0.3
-                const decalWidth = Math.min(roomX, roomY * 2)
+                const [low, high] = [0.05 + 0.03, (face === 'front' ? h - 0.17 : grip - 0.075) - 0.03]
+                const decalWidth = Math.min(across - 0.2, (high - low) * 2)
                 const plane = new THREE.PlaneGeometry(decalWidth, decalWidth / 2)
                 // The stencil is painted in the middle half of its square canvas.
                 const uv = plane.getAttribute('uv')
                 for (let index = 0; index < uv.count; index += 1) uv.setY(index, 0.25 + uv.getY(index) * 0.5)
-                const y = (0.06 + h - 0.18) / 2
-                if (face === 'front') decalParts[stencil].push(place(plane, [0, y, d / 2 + 0.002]))
-                else decalParts[stencil].push(place(plane, [-w / 2 - 0.002, y, 0], [0, -Math.PI / 2, 0]))
+                const y = (low + high) / 2
+                if (face === 'front') decalParts[stencil].push(place(plane, [0, y, d / 2 - 0.008]))
+                else decalParts[stencil].push(place(plane, [-w / 2 + 0.008, y, 0], [0, -Math.PI / 2, 0]))
             }
         }
         return { body: mergeParts(bodies), trim: mergeParts(trims), decals: decalParts.map(list => (list.length ? mergeParts(list) : null)) }

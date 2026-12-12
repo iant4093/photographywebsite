@@ -1133,16 +1133,26 @@ function Industry({ theme, quality }) {
         const redRuns = []
         // Out of the rock behind the blast door and back into it behind the monitor wall.
         const full = [2.8, -28]
+        // The wall runs turn into the rock short of the monitor wall's outer
+        // wings (which reach the walls at z -20.7), rather than through them.
+        const wallEnd = -20.3
         for (const side of [-1, 1]) {
-            for (const [from, to] of side < 0 ? [[0.3, -8.7], [-14.1, -26.3]] : [full]) {
+            for (const [from, to] of side < 0 ? [[0.3, -8.7], [-14.1, wallEnd]] : [[full[0], wallEnd]]) {
                 runs.push({ x: side * 10.75, y: 2.5, r: 0.2, from, to }, { x: side * 10.85, y: 3.05, r: 0.13, from, to })
             }
             // Through the trusses where a panel is left open for them.
             redRuns.push({ x: side * 5.75, y: 8.75, r: 0.15, from: full[0], to: full[1] })
             runs.push({ x: side * 6.25, y: 8.78, r: 0.1, from: full[0], to: full[1] })
         }
-        const toGeometry = list => merge(list.map(({ x, y, r, from, to }) => ({ geometry: new THREE.CylinderGeometry(r, r, from - to, 12, 1, true), position: [x, y, (from + to) / 2], rotation: [Math.PI / 2, 0, 0] })))
+        const run = ({ x, y, r, from, to }) => ({ geometry: new THREE.CylinderGeometry(r, r, from - to, 12, 1, true), position: [x, y, (from + to) / 2], rotation: [Math.PI / 2, 0, 0] })
+        const toGeometry = list => merge(list.map(run))
         const rings = []
+        // Each wall run's end: an elbow, and a leg back into the rock through a sleeve.
+        const bends = runs.filter(item => item.to === wallEnd).flatMap(({ x, y, r }) => {
+            rings.push({ geometry: new THREE.CylinderGeometry(r + 0.07, r + 0.07, 0.14, 12), position: [x + Math.sign(x) * 0.55, y, wallEnd], rotation: [0, 0, Math.PI / 2] })
+            return [{ geometry: new THREE.SphereGeometry(r, 12, 8), position: [x, y, wallEnd] },
+                { geometry: new THREE.CylinderGeometry(r, r, 1.4, 12, 1, true), position: [x + Math.sign(x) * 0.7, y, wallEnd], rotation: [0, 0, Math.PI / 2] }]
+        })
         for (const { x, y, r, from, to } of [...runs, ...redRuns]) {
             for (let z = -1.2; z > -26; z -= 2.6) {
                 if (z > from - 0.2 || z < to + 0.2) continue
@@ -1155,9 +1165,9 @@ function Industry({ theme, quality }) {
             if (Math.abs(x) < 7) for (const z of [-23.22, -24.18]) rings.push({ geometry: new THREE.CylinderGeometry(r + 0.06, r + 0.06, 0.08, 12), position: [x, y, z], rotation: [Math.PI / 2, 0, 0] })
             // Wall sleeves where a run meets the silo's posts.
             if (from !== full[0]) rings.push({ geometry: new THREE.CylinderGeometry(r + 0.07, r + 0.07, 0.14, 12), position: [x, y, from - 0.13], rotation: [Math.PI / 2, 0, 0] })
-            if (to !== full[1]) rings.push({ geometry: new THREE.CylinderGeometry(r + 0.07, r + 0.07, 0.14, 12), position: [x, y, to + 0.13], rotation: [Math.PI / 2, 0, 0] })
+            if (to !== full[1] && to !== wallEnd) rings.push({ geometry: new THREE.CylinderGeometry(r + 0.07, r + 0.07, 0.14, 12), position: [x, y, to + 0.13], rotation: [Math.PI / 2, 0, 0] })
         }
-        return { pipes: toGeometry(runs), reds: toGeometry(redRuns), flanges: merge(rings) }
+        return { pipes: merge([...runs.map(run), ...bends]), reds: toGeometry(redRuns), flanges: merge(rings) }
     }, [])
     // Roof trusses spanning the cave, high above the sight line to the screen.
     const trusses = useMemo(() => {

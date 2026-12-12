@@ -8,12 +8,13 @@ import { assemble, cylinder, rounded, unitCylinder } from './auroraStarshipParts
 // tank with a gauge, junction boxes, conduit and a small indicator panel).
 // One vertex-coloured geometry, drawn with one dark metal material.
 
-// An I-section a unit long along y: flanges at ±0.17 (depth), 0.38 wide.
+// An I-section a unit long along y, centred (assemble stretches a part from
+// its middle): flanges at ±0.17 (depth), 0.38 wide.
 function iBeam() {
     const [d, f, w, t] = [0.17, 0.035, 0.19, 0.03]
     const outline = [[-d, -w], [-d + f, -w], [-d + f, -t], [d - f, -t], [d - f, -w], [d, -w], [d, w], [d - f, w], [d - f, t], [-d + f, t], [-d + f, w], [-d, w]]
     const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)))
-    return new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2)
+    return new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 1 }).rotateX(-Math.PI / 2).translate(0, -0.5, 0)
 }
 
 // Ribs: `segments` are [a, b, z] with a and b cross-section points [x, y].
@@ -46,8 +47,42 @@ export function ribGeometry(segments) {
             parts.push([plate, { from: [px - dx * 0.008, py - dy * 0.008, z], to: [px + dx * 0.008, py + dy * 0.008, z], c: '#30363f' }])
         }
     }
+    // Where two beams of a rib meet, a bolted knee plate over the joint; where
+    // one stands on the deck, a base shoe; so no beam ends in a bare cut.
+    // (Ends within 0.2 m are one joint: the ceiling beam stops just short of the side ribs' heads.)
+    const ends = []
+    for (const [a, b, z] of segments) {
+        const angle = Math.atan2(b[1] - a[1], b[0] - a[0])
+        for (const [point, away] of [[a, angle], [b, angle + Math.PI]]) {
+            let end = ends.find(item => item.z === z && Math.hypot(item.point[0] - point[0], item.point[1] - point[1]) < 0.2)
+            if (!end) ends.push(end = { point: [0, 0], z, angles: [], points: [] })
+            end.points.push(point)
+            end.angles.push(away)
+            end.point = [0, 1].map(axis => end.points.reduce((sum, item) => sum + item[axis], 0) / end.points.length)
+        }
+    }
+    const knee = new THREE.BoxGeometry(0.4, 0.46, 0.44)
+    const shoe = new THREE.BoxGeometry(0.42, 0.1, 0.5)
+    for (const { point: [x, y], z, angles } of ends) {
+        if (y === 0) {
+            parts.push([shoe, { p: [x, 0.05, z], c: '#2a3038' }])
+            for (const side of [-0.18, 0.18]) parts.push([bolt, { from: [x - Math.sign(x) * 0.15, 0.1, z + side], to: [x - Math.sign(x) * 0.15, 0.118, z + side], c: '#7d8792' }])
+        } else if (angles.length > 1) {
+            // Square to the bisector of the two beams.
+            const [p, q] = angles
+            const bisector = Math.atan2(Math.sin(p) + Math.sin(q), Math.cos(p) + Math.cos(q))
+            parts.push([knee, { p: [x, y, z], r: [0, 0, bisector], c: '#30363f' }])
+            const [nx, ny] = [Math.cos(bisector), Math.sin(bisector)]
+            for (const side of [-0.15, 0.15]) {
+                for (const along of [-0.12, 0.12]) {
+                    const [px, py] = [x + nx * 0.2 - ny * along, y + ny * 0.2 + nx * along]
+                    parts.push([bolt, { from: [px, py, z + side], to: [px + nx * 0.018, py + ny * 0.018, z + side], c: '#7d8792' }])
+                }
+            }
+        }
+    }
     const geometry = assemble(parts)
-    beam.dispose(); bolt.dispose(); plate.dispose()
+    beam.dispose(); bolt.dispose(); plate.dispose(); knee.dispose(); shoe.dispose()
     return geometry
 }
 

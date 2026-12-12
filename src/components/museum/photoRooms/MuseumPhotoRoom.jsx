@@ -344,7 +344,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
     return <scene ref={room}>
         <ThemeLights theme={theme} spotlightSlots={spotlightSlots} />
         <MuseumDecalSet {...decals} />
-        <ExitPortal portal={world.portals[0]} label={`Back to ${world.album.title ?? 'the album'}`.slice(0, 34)} />
+        <ExitPortal portal={world.portals[0]} label={`Back to ${world.album.title ?? 'the album'}`} />
         <MuseumFlashBursts active={visible} />
         {/* The theme is built in a transition, so React can spread a big
             room's construction over several frames of the passage. */}
