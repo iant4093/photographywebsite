@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PerspectiveCamera, PlaneGeometry, Vector3 } from 'three'
 import museumRendererSource from '../pages/ImmersiveGalleryDesktop.jsx?raw'
 import { MUSEUM_ARTWORK_SURFACES, MUSEUM_DIMENSIONS } from './museumLayout'
+import { MUSEUM_PLAQUE } from './museumFixtureGeometry'
 
 function projectToWindow(point, camera, width, height) {
     const projected = point.clone().project(camera)
@@ -39,7 +40,7 @@ function samplePlaqueDepths(normal, dpr) {
     wallpaper.translate(40, MUSEUM_DIMENSIONS.roomCeilingY / 2, wallpaperZ)
     const slope = wallpaperDepthSlope(wallpaper, camera, width, height)
     const samples = [5, 8, 15, 30, 75].map(distance => {
-        const plaque = new PlaneGeometry(1.72, 0.38)
+        const plaque = new PlaneGeometry(...MUSEUM_PLAQUE.size)
         plaque.rotateY(normal < 0 ? Math.PI : 0)
         plaque.translate(distance, 2.65 + MUSEUM_ARTWORK_SURFACES.plaqueY, normal * plaqueInset)
         const vertices = plaque.getAttribute('position')

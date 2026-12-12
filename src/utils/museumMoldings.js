@@ -630,6 +630,30 @@ function createAlbumArchivoltGeometry() {
     return mergeParts(parts)
 }
 
+// Doorway joinery framing an album arch on one face (wall face at z, facing
+// +z or -z): a pilaster either side on a plinth with a capital, carrying a
+// frieze and cornice that the keystone rises to meet. Clear of the arch's
+// surround (x ±1.82), the walk reveal (nothing below head height stands
+// more than 0.105 m off the 0.12 m wall face) and the crown above.
+export const ALBUM_ARCH_PILASTER = Object.freeze({ x: 2.04, width: 0.32, projection: 0.07, top: 4.86, entablature: 5.0 })
+
+function albumArchFrontispiece(z, face) {
+    const { x, width, projection, top, entablature } = ALBUM_ARCH_PILASTER
+    const piece = (px, y0, y1, w, depth, color) => ({ position: [px, (y0 + y1) / 2, z + face * depth / 2], rotationY: 0, size: [w, y1 - y0, depth], color })
+    return [
+        ...[-1, 1].flatMap(side => [
+            piece(side * x, 0, 0.34, width + 0.1, projection + 0.035, '#6c5d4a'),
+            piece(side * x, 0.34, 0.4, width + 0.05, projection + 0.018, '#8a7a63'),
+            piece(side * x, 0.4, top, width, projection, '#8f806b'),
+            piece(side * x, top - 0.04, top + 0.03, width + 0.06, projection + 0.022, '#a69680'),
+            piece(side * x, top + 0.03, entablature, width + 0.12, projection + 0.035, '#9b8b74'),
+        ]),
+        piece(0, entablature, entablature + 0.15, (2 * x) + width + 0.16, 0.07, '#7c6e5b'),
+        piece(0, entablature + 0.15, entablature + 0.2, (2 * x) + width + 0.3, 0.11, '#9e8e77'),
+        piece(0, entablature + 0.2, entablature + 0.27, (2 * x) + width + 0.4, 0.14, '#a99a83'),
+    ]
+}
+
 function createBlockGeometry() {
     return createBlock(1, 1, 1, 0, 0, 0, 1)
 }
@@ -788,6 +812,7 @@ export const MUSEUM_DOORCASE = Object.freeze({
 })
 
 const OVERDOOR_DEPTH = 0.045
+const ENTRANCE_PANEL_ROWS = [[1.12, 3.92], [4.2, 5.3]]
 
 export function museumRoomMoldingLayout(room) {
     const surfaceOffset = (MUSEUM_DIMENSIONS.roomWallThickness / 2) + MUSEUM_DIMENSIONS.wallSurfaceGap
@@ -871,6 +896,21 @@ export function museumRoomMoldingLayout(room) {
             overdoor.push(wall.place({ u: 0, y: (overdoorBottom + overdoorTop) / 2, out: OVERDOOR_DEPTH / 2, size: [halfWidth * 2, overdoorTop - overdoorBottom, OVERDOOR_DEPTH] }))
             const panelWall = { place: piece => wall.place({ ...piece, out: (piece.out || 0) + OVERDOOR_DEPTH - BASE_FIELD_DEPTH }) }
             panels.push(...panelFrameRuns(panelWall, -halfWidth + 0.16, halfWidth - 0.16, overdoorBottom + 0.12, overdoorTop - 0.12))
+        }
+        // Boiserie either side of the doorcase: a tall panel over the
+        // wainscot and a short frieze panel under the crown, each with a
+        // faintly raised, warmer field, so the plaster wall a visitor faces
+        // on the way out is not one blank expanse.
+        const flatWall = { place: piece => wall.place({ ...piece, out: (piece.out || 0) - BASE_FIELD_DEPTH }) }
+        for (const [a, b] of panelSeries([outer + 0.1, sideSurface - 0.1], 1.7, 0.22)) {
+            for (const direction of [-1, 1]) {
+                const [ua, ub] = [direction * a, direction * b].sort((p, q) => p - q)
+                for (const [bottom, top] of ENTRANCE_PANEL_ROWS) {
+                    panels.push(...panelFrameRuns(flatWall, ua, ub, bottom, top))
+                    overdoor.push({ ...wall.place({ u: (ua + ub) / 2, y: (bottom + top) / 2, out: 0.004,
+                        size: [ub - ua - 0.07, top - bottom - 0.07, 0.008] }), color: '#c9b89f' })
+                }
+            }
         }
     }
 
@@ -1079,6 +1119,7 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
     const arches = []
     const medallions = []
     const beams = []
+    const blocks = []
     const height = wing.height
     for (const bay of bays) {
         const index = wing.bays.indexOf(bay)
@@ -1097,6 +1138,8 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
                 const [ua, ub] = [toU(a), toU(b)].sort((p, q) => p - q)
                 panels.push(...panelFrameRuns(wall, ua, ub))
             }
+            // A walnut picture rail between the frames' lights and the crown.
+            blocks.push({ ...wall.place({ u: 0, y: height - ALBUM_CROWN.height - 0.34, out: 0.016, size: [front - back, 0.05, 0.032] }), color: '#4f3d2e' })
         }
         for (const [z, facing, isArch] of [[front, -1, Boolean(previous)], [back, 1, !last]]) {
             const wall = museumMoldingWall({ originX: 0, originZ: z, normal: [0, facing] })
@@ -1111,7 +1154,10 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
                 base.push(wall.place({ u: 0, y: 0, length: bay.width }))
             }
         }
-        if (previous) arches.push({ position: [0, 0, bay.front], rotationY: 0 })
+        if (previous) {
+            arches.push({ position: [0, 0, bay.front], rotationY: 0 })
+            for (const face of [1, -1]) blocks.push(...albumArchFrontispiece(bay.front + face * ALBUM_ARCH.wallFace, face))
+        }
         medallions.push({ position: [0, height, center], rotationY: 0 })
         // Coffered ceiling: three columns and an odd number of rows, so the
         // chandelier and its medallion sit in the centre coffer.
@@ -1125,8 +1171,17 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
         for (const direction of [-1, 1]) {
             beams.push({ matrix: ceilingBeamMatrix([0, 0, 1], direction * bay.width / 6, height, center, ceilingFront - ceilingBack - (2 * ALBUM_CROWN.depth)) })
         }
+        // A sunk, lighter field in every coffer between the beams (the
+        // centre one carries the chandelier's medallion over it).
+        const columnWidth = (bay.width - (2 * ALBUM_CROWN.depth)) / 3
+        for (let row = 0; row < rows; row += 1) {
+            for (const column of [-1, 0, 1]) {
+                blocks.push({ position: [column * bay.width / 3, height - 0.012, ceilingFront - ((row + 0.5) * rowLength)],
+                    rotationY: 0, size: [columnWidth - 0.42, 0.024, rowLength - 0.42], color: '#9a8d78' })
+            }
+        }
     }
-    return { base, crown, panels, arches, medallions, beams }
+    return { base, crown, panels, arches, medallions, beams, blocks }
 }
 
 // Lowest photo plaque in an album: the tallest print (1.88 m) hangs centred

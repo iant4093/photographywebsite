@@ -41,6 +41,7 @@ import { museumRoomSkylights, museumSkylightCeilingFixtureXs } from './museumSky
 import { ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT, albumPrintWidth, buildMuseumAlbumWing, isAlbumPositionWalkable } from './museumAlbumWing'
 import { MUSEUM_CHANDELIER } from './museumChandeliers'
 import { MUSEUM_PLANT_FORM, museumPlantLeafVertices, museumPlantLeaves } from './museumPlants'
+import { MUSEUM_PLAQUE } from './museumFixtureGeometry'
 
 const EPSILON = 1e-4
 // Camera-height band (wheelchair eye 1.12 m to a jump) plus the near plane.
@@ -263,9 +264,9 @@ describe.each(LAYOUTS)('gallery mouldings (%s layout)', (_, layout) => {
             for (const painting of room.paintings) {
                 const [x, y, z] = painting.position
                 const direction = painting.normal[2]
-                // Frame, plaque (0.38 m tall at plaqueY) and the light's arm
+                // Frame, plaque (MUSEUM_PLAQUE tall at plaqueY) and the light's arm
                 // and hood, out to 0.8 m from the wall.
-                const plaqueBottom = y + MUSEUM_ARTWORK_SURFACES.plaqueY - 0.19
+                const plaqueBottom = y + MUSEUM_ARTWORK_SURFACES.plaqueY - MUSEUM_PLAQUE.size[1] / 2
                 const envelope = new Box3(
                     new Vector3(x - (frameWidth / 2) - 0.2, plaqueBottom - 0.01, Math.min(z - (direction * 0.3), z + (direction * 0.8))),
                     new Vector3(x + (frameWidth / 2) + 0.2, 4.45, Math.max(z - (direction * 0.3), z + (direction * 0.8))),
@@ -348,7 +349,7 @@ describe.each(LAYOUTS)('gallery mouldings (%s layout)', (_, layout) => {
     })
 
     it('keep the crown above every light and the base below every plaque', () => {
-        const lowestPlaque = 2.65 + MUSEUM_ARTWORK_SURFACES.plaqueY - 0.19
+        const lowestPlaque = 2.65 + MUSEUM_ARTWORK_SURFACES.plaqueY - MUSEUM_PLAQUE.size[1] / 2
         expect(BASE_PROFILE_TOP).toBeLessThan(lowestPlaque - 0.1)
         expect(ROOM_CROWN.top - ROOM_CROWN.height).toBeGreaterThan(4.68 + 0.4)
     })
@@ -489,7 +490,7 @@ describe('album wing mouldings', () => {
     it('stay on the bay walls and clear benches and plants', { timeout: 30000 }, () => {
         for (const wing of wings) {
             const parts = museumAlbumMoldingLayout(wing)
-            const boxes = boxesFor({ base: parts.base, panel: parts.panels, albumCrown: parts.crown, flatMedallion: parts.medallions })
+            const boxes = boxesFor({ base: parts.base, panel: parts.panels, albumCrown: parts.crown, flatMedallion: parts.medallions, block: parts.blocks })
             const furniture = [
                 ...wing.bays.flatMap(bay => bay.benches).map(item => footprintBox(item, item.size[1] + 0.3)),
                 ...wing.bays.flatMap(bay => bay.plants).map(plantBoxes),
@@ -499,8 +500,8 @@ describe('album wing mouldings', () => {
                 expect(box.max.y).toBeLessThanOrEqual(wing.height + 0.01)
                 for (const item of furniture) expect(overlaps(box, item), geometry).toBe(false)
             }
-            expectClearOfCamera(bandBoxes({ base: parts.base, panel: parts.panels, albumCrown: parts.crown, albumArchivolt: parts.arches }), (x, z) => isAlbumPositionWalkable(wing, x, z))
-            expectClearOfBody({ base: parts.base, panel: parts.panels, albumArchivolt: parts.arches }, (x, z) => isAlbumPositionWalkable(wing, x, z))
+            expectClearOfCamera(bandBoxes({ base: parts.base, panel: parts.panels, albumCrown: parts.crown, albumArchivolt: parts.arches, block: parts.blocks }), (x, z) => isAlbumPositionWalkable(wing, x, z))
+            expectClearOfBody({ base: parts.base, panel: parts.panels, albumArchivolt: parts.arches, block: parts.blocks }, (x, z) => isAlbumPositionWalkable(wing, x, z))
         }
     })
 

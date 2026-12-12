@@ -6,6 +6,8 @@ import { GLSL_NOISE, LightBeam, glowTexture, seeded, signTexture } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { flutter, inFrame, reelAt, seconds } from './DriveInReel'
+import { Merged } from './DriveInRooftopMerged'
+import { box, cylinder, glowSprite, lathe, partsBuilder, roundedBox, sphere } from './DriveInRooftopParts'
 
 // Things to do at the Starlight Drive-In: honk any car's horn (its lights
 // flash with it), make popcorn at the snack stand, and change the reel in the
@@ -16,8 +18,6 @@ import { flutter, inFrame, reelAt, seconds } from './DriveInReel'
 // that share their programs with the room's own glows, and the leader and
 // kernels are drawn from the start so the room's warm-up compiles them.
 
-const glowSprite = (color, softness = 1.6) => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0,
-    depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
 
 // ------------------------------------------------------------------ horns
 
@@ -82,6 +82,8 @@ export function CarHorns({ cars, scope, active }) {
 // ---------------------------------------------------------------- popcorn
 
 const POPCORN_SECONDS = 4.6
+// The kettle: a lidded steel pot turned from its profile (bottom up, so it faces out).
+const KETTLE = [[0, 0], [0.05, 0], [0.068, 0.012], [0.075, 0.05], [0.08, 0.075], [0.07, 0.08], [0.03, 0.09], [0, 0.092]].map(([r, y]) => new THREE.Vector2(r, y))
 const POPS = [{ at: 0.45, volume: 1 }, { at: 1.5, volume: 0.9 }, { at: 2.5, volume: 0.65 }]
 
 const popcornSign = () => signTexture('drivein-popcorn-crest', 256, 64, (context, width, height) => {
@@ -175,21 +177,44 @@ export function PopcornMachine({ frame, local, envMap, scope, active }) {
         if (warmth.current) warmth.current.material.opacity = 0.28 + 0.6 * heat * (0.85 + 0.15 * flutter(t, 3))
         if (kettle.current) kettle.current.rotation.z = running && t > 3.1 ? -0.95 * Math.sin(Math.PI * Math.min(1, (t - 3.1) / 1.2)) : 0
     })
+    // The cabinet, modelled: a rounded red base with a drawer and chrome kick
+    // plate, round chrome corner posts, a crowned roof with a vent cupola, and
+    // the crest on a chrome-edged backer.
+    const shell = useMemo(() => {
+        const add = partsBuilder()
+        add.add('red', roundedBox(0.38, 0.13, 0.3, 0.015), [0, 0.065, 0])
+        add.add('steel', roundedBox(0.385, 0.025, 0.305, 0.008), [0, 0.0125, 0])
+        add.add('dark', roundedBox(0.2, 0.06, 0.01, 0.004), [0, 0.07, 0.15])
+        add.add('steel', roundedBox(0.07, 0.012, 0.014, 0.005), [0, 0.07, 0.158])
+        add.add('steel', box(0.36, 0.012, 0.28), [0, 0.136, 0])
+        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add.add('steel', cylinder(0.011, 0.011, 0.37, 10), [sx * 0.172, 0.32, sz * 0.127])
+        add.add('red', roundedBox(0.4, 0.045, 0.32, 0.015), [0, 0.525, 0])
+        add.add('steel', box(0.405, 0.01, 0.325), [0, 0.505, 0])
+        add.add('red', lathe('popcorn-cupola', [[0.09, 0], [0.09, 0.03], [0.06, 0.05], [0.02, 0.06], [0, 0.06]], 16), [0.06, 0.545, -0.06])
+        add.add('steel', sphere(0.014, 8, 6), [0.06, 0.612, -0.06])
+        add.add('red', roundedBox(0.37, 0.1, 0.02, 0.008), [0, 0.6, -0.012])
+        for (const side of [-1, 1]) {
+            add.add('steel', box(0.38, 0.008, 0.012), [0, 0.6 + side * 0.052, 0])
+            add.add('steel', box(0.008, 0.11, 0.012), [side * 0.187, 0.6, 0])
+        }
+        return add.build()
+    }, [])
+    const shellMaterials = useMemo(() => ({ red: materials.red, steel: materials.steel, dark: new THREE.MeshStandardMaterial({ color: '#2a1a16', roughness: 0.6 }) }), [materials])
+    useLayoutEffect(() => () => shellMaterials.dark.dispose(), [shellMaterials])
     const [lx, ly, lz] = local
-    const box = (key, material, position, scale) => <mesh key={key} geometry={geometries.unit} material={material} position={position} scale={scale} />
+    const box_ = (key, material, position, scale) => <mesh key={key} geometry={geometries.unit} material={material} position={position} scale={scale} />
     return <group position={[lx, ly, lz]}>
-        {/* Cabinet, glass case on red corner posts, roof and crest. */}
-        {box('base', materials.red, [0, 0.07, 0], [0.38, 0.14, 0.3])}
-        {[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sz]) => box(`${sx}${sz}`, materials.red, [sx * 0.175, 0.32, sz * 0.13], [0.025, 0.36, 0.025]))}
-        {box('roof', materials.red, [0, 0.525, 0], [0.4, 0.05, 0.32])}
-        <mesh position={[0, 0.6, 0]}><planeGeometry args={[0.36, 0.09]} /><meshBasicMaterial map={popcornSign()} toneMapped={false} /></mesh>
+        <Merged parts={shell} materials={shellMaterials} />
+        <mesh position={[0, 0.6, 0.0015]}><planeGeometry args={[0.36, 0.09]} /><meshBasicMaterial map={popcornSign()} toneMapped={false} /></mesh>
         <instancedMesh ref={mesh} args={[geometries.kernel, materials.kernel, kernels.length]} frustumCulled={false} />
         <group ref={kettle} position={[0.02, 0.45, 0]}>
-            <mesh material={materials.steel} position={[0, 0.03, 0]}><cylinderGeometry args={[0.004, 0.004, 0.06, 4]} /></mesh>
-            <mesh material={materials.steel} position={[0, -0.02, 0]}><cylinderGeometry args={[0.075, 0.06, 0.07, 16, 1, true]} /></mesh>
+            <mesh material={materials.steel} position={[0, 0.03, 0]}><cylinderGeometry args={[0.006, 0.006, 0.06, 6]} /></mesh>
+            <mesh material={materials.steel} position={[0, -0.055, 0]}><latheGeometry args={[KETTLE, 20]} /></mesh>
+            {[-1, 1].map(side => <mesh key={side} material={materials.steel} position={[side * 0.065, 0.005, 0]} rotation={[0, 0, side * 0.5]}>
+                <cylinderGeometry args={[0.005, 0.005, 0.05, 5]} /></mesh>)}
         </group>
         <sprite ref={warmth} material={materials.warmth} position={[0, 0.34, 0.05]} scale={[0.75, 0.75, 1]} renderOrder={4} />
-        {box('glass', materials.glass, [0, 0.32, 0], [0.34, 0.36, 0.25])}
+        {box_('glass', materials.glass, [0, 0.32, 0], [0.334, 0.36, 0.244])}
     </group>
 }
 

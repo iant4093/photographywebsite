@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE } from '../kit'
 import { playMuseumSound } from '../../museumSound'
+import { SHUTTLE, SHUTTLE_HOLD, shuttlePosition } from './starshipParts'
 import { happeningCue, happeningStarted, prefersReducedMotion, swell, useGlowMaterial, useRoomLights } from './roomLife'
 import './roomSounds'
 
@@ -18,11 +19,8 @@ import './roomSounds'
 
 // ------------------------------------------------------------------ the shuttle
 
-const SHUTTLE = { arrive: 13, leave: 29 }
-const SHUTTLE_FROM = new THREE.Vector3(26, 7, 48)
-// Beside the side windows, above the crew stations' floating displays.
-const SHUTTLE_HOLD = new THREE.Vector3(17, 5.2, -7.2)
-const SHUTTLE_AWAY = new THREE.Vector3(48, 16, -175)
+// Its flight (beside the side windows, above the crew stations' floating
+// displays) is shared with the asteroid field, which keeps clear of it.
 
 // A small shuttle, nose toward +z: a flattened, tapering hull with a glass
 // canopy, swept wings, a tail fin, two engine nacelles and a livery band;
@@ -79,7 +77,7 @@ function Shuttle({ state, reduced }) {
     }
     const root = useRef(null)
     const puffs = useRef([])
-    const scratch = useMemo(() => ({ ahead: new THREE.Vector3(), hold: new THREE.Vector3(), from: new THREE.Vector3(), away: new THREE.Vector3() }), [])
+    const scratch = useMemo(() => ({ hold: new THREE.Vector3() }), [])
     useFrame(({ clock }) => {
         const target = root.current
         if (!target) return
@@ -90,31 +88,18 @@ function Shuttle({ state, reduced }) {
         target.visible = true
         // Which side of the ship it comes up on.
         const side = state.roll < 0.5 ? 1 : -1
-        scratch.from.set(SHUTTLE_FROM.x * side, SHUTTLE_FROM.y, SHUTTLE_FROM.z)
         scratch.hold.set(SHUTTLE_HOLD.x * side, SHUTTLE_HOLD.y, SHUTTLE_HOLD.z)
-        scratch.away.set(SHUTTLE_AWAY.x * side, SHUTTLE_AWAY.y, SHUTTLE_AWAY.z)
         const t = state.elapsed
         const time = clock.elapsedTime
+        // Gliding up from astern and braking, holding station beside the
+        // windows on its thrusters, then away ahead, accelerating and banking off.
+        shuttlePosition(t, state.seconds, side, target.position)
         let engine
         let bank = 0
-        if (t < SHUTTLE.arrive) {
-            // Gliding up from astern, braking into position.
-            const u = 1 - (1 - t / SHUTTLE.arrive) ** 3
-            target.position.lerpVectors(scratch.from, scratch.hold, u)
-            engine = 0.25 + 0.5 * (1 - u)
-        } else if (t < SHUTTLE.leave) {
-            // Holding station beside the windows, nudged by its thrusters.
-            const hold = t - SHUTTLE.arrive
-            target.position.copy(scratch.hold)
-            target.position.y += Math.sin(hold * 0.6) * 0.12
-            target.position.x += Math.sin(hold * 0.37) * 0.15 * side
-            engine = 0.2
-        } else {
-            // Away ahead, accelerating and banking off.
+        if (t < SHUTTLE.arrive) engine = 0.25 + 0.5 * (1 - (1 - (1 - t / SHUTTLE.arrive) ** 3))
+        else if (t < SHUTTLE.leave) engine = 0.2
+        else {
             const u = Math.min(1, (t - SHUTTLE.leave) / (state.seconds - SHUTTLE.leave))
-            const eased = u * u * u
-            target.position.lerpVectors(scratch.hold, scratch.away, eased)
-            target.position.x += Math.sin(u * Math.PI) * 4 * side
             engine = 0.5 + 0.8 * Math.min(1, u * 3)
             bank = -side * 0.35 * Math.sin(Math.min(1, u * 2) * Math.PI / 2)
         }

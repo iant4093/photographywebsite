@@ -23,6 +23,13 @@ export function createMuseumReceptionFacadeGeometry(desk) {
     return geometry
 }
 
+function paintDark(geometry, color = '#1c1512') {
+    const tint = new THREE.Color(color)
+    const count = geometry.getAttribute('position').count
+    geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).map((_, index) => [tint.r, tint.g, tint.b][index % 3]), 3))
+    return geometry
+}
+
 // Joinery that turns the extruded facade into made furniture: an ogee cornice
 // under the counter, a plinth bead, raised-and-fielded end panels and brass
 // stringing around the name panel. Built once; wood and brass are two draws.
@@ -79,6 +86,52 @@ export function createMuseumReceptionDetailGeometry(desk) {
         brass.push(sweepRectangleProfile({ halfWidth: panelWidth / 2 + 0.026, halfHeight: panelHeight / 2 + 0.026, points: string.map(point => ({ ...point, out: point.out - 0.012 })) })
             .translate(x, endPanels.y, endPanels.frontZ))
     }
+    // The staff side: two drawer pedestals either side of a pair of cupboard
+    // doors, each a fielded panel in a cock bead, with brass bail pulls and
+    // escutcheons. Mirrored onto the back face, seated 1 mm into it.
+    const backZ = -endPanels.frontZ
+    const backPanel = (x, y, width, height) => {
+        const shape = new THREE.Shape()
+        const inset = Math.min(0.03, width * 0.12, height * 0.14)
+        shape.moveTo(-width / 2 + inset, -height / 2 + inset)
+        shape.lineTo(width / 2 - inset, -height / 2 + inset)
+        shape.lineTo(width / 2 - inset, height / 2 - inset)
+        shape.lineTo(-width / 2 + inset, height / 2 - inset)
+        shape.closePath()
+        const raised = new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.007, bevelSize: Math.min(0.02, inset * 0.8), bevelSegments: 1 })
+        wood.push(raised.rotateY(Math.PI).translate(x, y, backZ - 0.007))
+        wood.push(sweepRectangleProfile({ halfWidth: width / 2, halfHeight: height / 2, points: [
+            { out: 0.01, h: -0.001, color: '#b39b83' }, { out: 0.01, h: 0.004, color: '#e2cfb8' }, { out: 0.005, h: 0.009, color: '#efdec8' },
+            { out: 0, h: 0.004, color: '#c8b29a' }, { out: 0, h: -0.001 },
+        ] }).rotateY(Math.PI).translate(x, y, backZ))
+    }
+    const pull = (x, y) => {
+        // A bail handle: a bar on two posts, proud of the drawer front.
+        const bar = new THREE.CylinderGeometry(0.006, 0.006, 0.1, 8).rotateZ(Math.PI / 2).translate(x, y - 0.012, backZ - 0.038)
+        brass.push(bar)
+        for (const side of [-1, 1]) {
+            brass.push(new THREE.CylinderGeometry(0.006, 0.008, 0.032, 8).rotateX(Math.PI / 2).translate(x + side * 0.045, y, backZ - 0.022))
+            brass.push(new THREE.CylinderGeometry(0.014, 0.014, 0.006, 10).rotateX(Math.PI / 2).translate(x + side * 0.045, y, backZ - 0.012))
+        }
+    }
+    const pedestalWidth = 0.8
+    const drawerHeight = 0.19
+    for (const side of [-1, 1]) {
+        const x = side * 1.2
+        for (const level of [-1, 0, 1]) {
+            const y = level * (drawerHeight + 0.022)
+            backPanel(x, y, pedestalWidth, drawerHeight)
+            pull(x, y)
+        }
+        // A cupboard door either side of the centre stile.
+        const doorX = side * 0.34
+        backPanel(doorX, 0, 0.64, 0.61)
+        brass.push(new THREE.SphereGeometry(0.016, 10, 6).translate(side * 0.07, 0.02, backZ - 0.03))
+        brass.push(new THREE.CylinderGeometry(0.008, 0.012, 0.022, 8).rotateX(Math.PI / 2).translate(side * 0.07, 0.02, backZ - 0.012))
+    }
+    // A keyhole escutcheon on the meeting stile, with its dark keyway.
+    brass.push(new THREE.BoxGeometry(0.03, 0.06, 0.004).translate(0, 0.1, backZ - 0.012))
+    wood.push(paintDark(new THREE.BoxGeometry(0.006, 0.022, 0.004).translate(0, 0.1, backZ - 0.0145)))
     const result = { wood: mergeFixtureParts(wood), brass: mergeFixtureParts(brass) }
     result.wood.userData.museumFixture = 'desk-detail'
     result.brass.userData.museumFixture = 'desk-detail'

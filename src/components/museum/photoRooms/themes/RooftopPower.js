@@ -50,3 +50,8 @@ export function usePowered(grid, order, apply) {
         return () => { grid.channels.delete(channel) }
     }, [grid, order])
 }
+
+// The breaker's order down the line: the hut's sign and door lamp, the LIVE
+// sign, the lounge's string lights, then the billboard's tubes top, sides
+// and bottom, and last its lamps.
+export const NEON = { hut: 0, live: 1, lounge: 2, top: 3, sides: 4, bottom: 5, lamps: 6 }

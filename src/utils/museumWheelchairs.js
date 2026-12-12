@@ -61,12 +61,9 @@ export function museumWheelTurnOffset(turnAngle) {
 }
 
 export function museumWheelchairCollisionLayout(layout, chairs, riddenId = null) {
-    return { ...layout, obstacles: [...(layout.obstacles || []), ...chairs.filter(chair => chair.id !== riddenId).map(chair => ({
-        ...chair,
-        // The legacy obstacle helper rotates world offsets into local axes
-        // with the opposite sign from Three.js's rendered Y rotation.
-        rotationY: -chair.rotationY,
-    }))] }
+    // intersectsObstacle turns world offsets into a chair's local axes with
+    // Three's own Y rotation, so a parked chair collides as it is drawn.
+    return { ...layout, obstacles: [...(layout.obstacles || []), ...chairs.filter(chair => chair.id !== riddenId)] }
 }
 
 export function focusedMuseumWheelchair(chairs, position, forward) {

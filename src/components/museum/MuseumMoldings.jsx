@@ -173,7 +173,7 @@ export const MuseumRoomMoldings = memo(function MuseumRoomMoldings({ room, fixtu
         { geometry: 'panel', items: layout.panels, color: '#c2b5a1' },
         { geometry: 'roomCrown', items: layout.crown, color: '#c4b7a2' },
         { geometry: 'doorcase', items: layout.doorcase, color: '#bdae98' },
-        { geometry: 'block', items: [...layout.blocks, ...layout.overdoor.map(item => ({ ...item, color: '#d4c9b8' }))], color: '#ad9c84' },
+        { geometry: 'block', items: [...layout.blocks, ...layout.overdoor.map(item => ({ color: '#d4c9b8', ...item }))], color: '#ad9c84' },
         { geometry: 'flatMedallion', items: medallions, color: '#ddd3c4' },
     ], [layout, medallions])
     return <MoldingGroup name="museum-room-mouldings" parts={parts} />
@@ -218,7 +218,8 @@ export const MuseumAlbumWingMoldings = memo(function MuseumAlbumWingMoldings({ w
             { geometry: 'albumCrown', items: built.crown, capacity: capacity.crown, color: wing.palette[1] },
             { geometry: 'albumArchivolt', items: built.arches, capacity: capacity.arches, color: '#958571' },
             { geometry: 'flatMedallion', items: built.medallions, capacity: capacity.medallions, color: '#a8987f' },
-            { geometry: 'cofferRib', items: built.beams, capacity: capacity.beams, color: '#857a6b' },
+            { geometry: 'cofferRib', items: built.beams, capacity: capacity.beams, color: '#8d816f' },
+            { geometry: 'block', items: built.blocks, capacity: capacity.blocks, color: '#8f806b' },
         ]
     }, [bays, capacity, wing])
     return <MoldingGroup name="museum-album-mouldings" parts={parts} />

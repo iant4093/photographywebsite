@@ -98,8 +98,17 @@ export default function MuseumMorphPass({ phase, destinationBend, motion, reduce
     return phase ? <MorphFrame pass={pass} phase={phase} destinationBend={destinationBend} motion={motion} /> : null
 }
 
+// While a morph is on screen it draws the whole frame (the scene, then the
+// blend over it), so the page's own draw of that frame can be skipped.
+// eslint-disable-next-line react-refresh/only-export-components -- a shared flag, read by the page's renderer
+export const museumMorphFrame = { active: 0 }
+
 function MorphFrame({ pass, phase, destinationBend, motion }) {
     const hasDeparture = useRef(false)
+    useLayoutEffect(() => {
+        museumMorphFrame.active += 1
+        return () => { museumMorphFrame.active -= 1 }
+    }, [])
     useFrame(({ gl, scene, camera }) => {
         gl.render(scene, camera)
         const quad = pass.current ??= createMorphQuad()

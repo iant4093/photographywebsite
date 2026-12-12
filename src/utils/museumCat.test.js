@@ -106,16 +106,17 @@ describe('the pen on the reception desk', () => {
                 const px = cat.x + sin * along + cos * side
                 const pz = cat.z + cos * along - sin * side
                 expect(Math.abs(pz - places.front) > 0 && pz < places.front, `t=${t} paw off the edge`).toBe(true)
-                for (const part of parts) expect(inside(px, pz, part, 0.02), `t=${t} paw on ${part.detail ?? 'a book'} at ${part.position}`).toBe(false)
+                // Look for a hit first and assert once: an expect per part per
+                // sample is slow enough to threaten the CI timeout under coverage.
+                const under = parts.find(part => inside(px, pz, part, 0.02))
+                expect(under, under && `t=${t} paw on ${under.detail ?? 'a book'} at ${under.position}`).toBeUndefined()
             }
             // Its body passes over the low guestbook, but never into a book pile, the bell or the camera.
             for (let along = -0.33; along <= 0.37; along += 0.07) {
                 const bx = cat.x + sin * along
                 const bz = cat.z + cos * along
-                for (const part of parts) {
-                    if (part.position[1] + part.size[1] / 2 < places.top + 0.07) continue
-                    expect(inside(bx, bz, part, 0.1), `t=${t} body in ${part.detail ?? 'a book'} at ${part.position}`).toBe(false)
-                }
+                const hit = parts.find(part => part.position[1] + part.size[1] / 2 >= places.top + 0.07 && inside(bx, bz, part, 0.1))
+                expect(hit, hit && `t=${t} body in ${hit.detail ?? 'a book'} at ${hit.position}`).toBeUndefined()
             }
         }
     })

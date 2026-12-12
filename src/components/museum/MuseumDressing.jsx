@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
+import { museumCounterStoneTexture, museumFrostedGlassTexture, museumLobbyPosterTexture, museumStreetGlowTexture } from './museumHallFinish'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
@@ -14,8 +15,8 @@ import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { museumHallSconcePlacements } from '../../utils/museumSupport'
 import { BENCH_PALETTES, createMuseumRugGeometry } from '../../utils/museumRugs'
-import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
-import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_INNER_LEAF_COUNT, MUSEUM_PLANT_LEAF_DETAIL, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
+import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
+import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_INNER_LEAF_COUNT, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
 import { shareTextureImage } from '../../utils/museumTextureShare'
 import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
 import { applyMuseumLeafSway } from '../../utils/museumAmbient'
@@ -38,13 +39,53 @@ function useTextileMaps(materials, width, depth) {
     return maps
 }
 
-const PLANT_LEAF_GEOMETRY = new THREE.BufferGeometry()
-// The re-tessellated blade carries a lighter midrib, faint lateral veins and
-// darker margins in vertex colour; each instance colour tints it.
-PLANT_LEAF_GEOMETRY.setAttribute('position', new THREE.Float32BufferAttribute(MUSEUM_PLANT_LEAF_DETAIL.positions, 3))
-PLANT_LEAF_GEOMETRY.setAttribute('color', new THREE.Float32BufferAttribute(MUSEUM_PLANT_LEAF_DETAIL.colors, 3))
-PLANT_LEAF_GEOMETRY.setIndex(MUSEUM_PLANT_LEAF_DETAIL.indices)
-PLANT_LEAF_GEOMETRY.computeVertexNormals()
+// A glossy, lance-shaped blade in the envelope of MUSEUM_PLANT_LEAF_MESH
+// (z 0..1 along the leaf, scaled by its length; x by its width): it springs
+// from a narrow petiole, swells, then narrows to a drawn-out drip tip. The
+// midrib is a keel the two halves fold down from, the blade arches up and
+// droops at the tip, twists a little along its length and its margins ripple.
+// Vertex colour carries the pale midrib, curved lateral veins, darker edges
+// and a lighter base; each instance colour tints it.
+const PLANT_LEAF_GEOMETRY = (() => {
+    const rows = 11
+    const columns = 7
+    const positions = []
+    const colors = []
+    for (let row = 0; row < rows; row += 1) {
+        const t = row / (rows - 1)
+        const half = 0.128 * Math.sin(Math.PI * t ** 0.78) ** 0.8 + (1 - t) * 0.006
+        const arch = 0.62 * t * (1 - t) - 0.045 * t ** 4
+        const twist = 0.3 * t
+        for (let column = 0; column < columns; column += 1) {
+            const s = (column / (columns - 1)) * 2 - 1
+            const across = s * half
+            const fold = -0.034 * Math.abs(s) ** 1.5 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.5
+            const ripple = 0.007 * Math.abs(s) ** 3 * Math.sin(t * 31 + (s > 0 ? 0 : 2.1))
+            const lift = fold + ripple
+            positions.push(across * Math.cos(twist) - lift * Math.sin(twist), arch + across * Math.sin(twist) + lift * Math.cos(twist), t)
+            const edge = Math.abs(s)
+            const phase = (((t * 8 - edge * 1.3) % 1) + 1) % 1
+            const vein = Math.max(0, 1 - Math.abs(phase - 0.5) * 7) * (1 - edge) * 0.07
+            const shade = 0.7 + (1 - edge) * 0.17 + vein + (edge < 0.15 ? 0.14 : 0) - edge ** 4 * 0.12 + (1 - t) ** 6 * 0.12
+            const tip = Math.max(0, t - 0.88) * 1.2
+            colors.push(shade * (0.92 + tip), shade, shade * (0.84 - tip * 0.6))
+        }
+    }
+    const indices = []
+    for (let row = 0; row < rows - 1; row += 1) {
+        for (let column = 0; column < columns - 1; column += 1) {
+            const a = row * columns + column
+            const b = a + columns
+            indices.push(a, a + 1, b + 1, a, b + 1, b)
+        }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    return geometry
+})()
 // Glazed planter: foot ring, swelling body, a raised band under the rolled
 // rim and an inner wall that drops to the soil.
 const PLANT_POT_GEOMETRY = new THREE.LatheGeometry([
@@ -71,9 +112,27 @@ const PLANT_SOIL_GEOMETRY = (() => {
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     return geometry
 })()
+// Glazes vary from pot to pot: stone cream, celadon, a fired terracotta and
+// a smoky charcoal, seeded by the plant's position so they stay put.
+const PLANT_POT_GLAZES = ['#b6ab96', '#9fae9c', '#a8735a', '#5d5853', '#c2b49a'].map(color => new THREE.Color(color))
 const PLANT_LEAF_COLORS = ['#527744', '#63834c', '#3e673c', '#73905b'].map(color => new THREE.Color(color))
 const PLANT_YOUNG_LEAF_COLORS = ['#7d9c5c', '#86a664'].map(color => new THREE.Color(color))
-const PLANT_LEAVES_PER_PLANT = MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_INNER_LEAF_COUNT
+// Older, lower leaves arching out over the rim between the petioles. Each
+// rises from the soil outside the ring of stalks (r 0.09 m against their
+// 0.065 m) and climbs away from them faster than they lean out, so no
+// stalk passes through a blade; their tips stay well inside the foliage
+// envelope used for layout.
+const PLANT_SKIRT_LEAVES = Array.from({ length: 8 }, (_, index) => {
+    const angle = index * Math.PI / 4 + Math.PI / 8 + (index % 2 ? 0.05 : -0.05)
+    return {
+        angle,
+        lift: 0.66 + (index % 3) * 0.07,
+        length: 0.42 + (index % 2) * 0.06,
+        width: 0.52,
+        position: [Math.sin(angle) * 0.09, MUSEUM_PLANT_FORM.soilY + 0.012, Math.cos(angle) * 0.09],
+    }
+})
+const PLANT_LEAVES_PER_PLANT = MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_INNER_LEAF_COUNT + PLANT_SKIRT_LEAVES.length
 
 function EnvironmentLighting({ intensity = 0.22 }) {
     const { gl, scene } = useThree()
@@ -92,8 +151,10 @@ function EnvironmentLighting({ intensity = 0.22 }) {
             const material = object.material
             if (!material) return
             if (material.emissiveIntensity > 1) {
-                material.emissive.set(object.position.z > 14 ? '#c3d7e7' : '#ffd49b')
-                material.emissiveIntensity *= object.position.z > 14 ? 0.5 : 0.85
+                // The entrance panels read as daylight through frosted glass:
+                // a cool blue one washed the whole parquet grey at grazing angles.
+                material.emissive.set(object.position.z > 14 ? '#d2cbbd' : '#ffd49b')
+                material.emissiveIntensity *= object.position.z > 14 ? 0.36 : 0.85
             } else {
                 material.color.set(object.isInstancedMesh ? '#46342c' : '#9a8872')
             }
@@ -167,6 +228,8 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                 scale.set(renderScale, renderScale, renderScale),
             )
             setLocalMatrix(pots.current, plantIndex, [0, 0, 0], [0, 0, 0], [1, 1, 1])
+            const glaze = Math.abs(Math.round(plant.position[0] * 3.1 + plant.position[2] * 1.7)) % PLANT_POT_GLAZES.length
+            pots.current?.setColorAt(plantIndex, PLANT_POT_GLAZES[glaze])
             setLocalMatrix(soil.current, plantIndex, [0, 0, 0], [0, 0, 0], [1, 1, 1])
             museumPlantLeaves(renderVariant).forEach((leaf, sourceIndex) => {
                 // Each petiole terminates at its own leaf root. Leaves occupy
@@ -206,6 +269,11 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                 leaves.current?.setColorAt(leafIndex, PLANT_YOUNG_LEAF_COLORS[(sourceIndex + plantIndex) % PLANT_YOUNG_LEAF_COLORS.length])
                 leafIndex += 1
             })
+            PLANT_SKIRT_LEAVES.forEach((leaf, sourceIndex) => {
+                setLocalMatrix(leaves.current, leafIndex, leaf.position, [-leaf.lift, leaf.angle, 0, 'YXZ'], [leaf.width, leaf.length, leaf.length])
+                leaves.current?.setColorAt(leafIndex, PLANT_LEAF_COLORS[(sourceIndex + plantIndex + 2) % PLANT_LEAF_COLORS.length])
+                leafIndex += 1
+            })
         })
         for (const mesh of [pots.current, soil.current, stems.current, leaves.current]) {
             if (!mesh) continue
@@ -221,7 +289,7 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
             <instancedMesh ref={pots} args={[PLANT_POT_GEOMETRY, undefined, plantCount]} castShadow={castDynamicShadows} receiveShadow>
                 <meshPhysicalMaterial
                     {...materials.ceramic}
-                    color="#b6ab96"
+                    color="#ffffff"
                     roughness={0.51}
                     clearcoat={0.18}
                     clearcoatRoughness={0.68}
@@ -235,7 +303,7 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                 <meshStandardMaterial color="#3f5e37" roughness={0.88} />
             </instancedMesh>
             <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, plantCount * PLANT_LEAVES_PER_PLANT]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.58} side={THREE.DoubleSide} onBeforeCompile={applyMuseumLeafSway} />
+                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} onBeforeCompile={applyMuseumLeafSway} />
             </instancedMesh>
         </>
     )
@@ -314,6 +382,8 @@ function SalonRugs({ benches, texture }) {
     )
 }
 
+// Reception's books and guestbook here; each album room draws its own bench
+// books (layout { rooms: [room] }) inside its interior, hidden with it.
 function ReadingRoomDetails({ layout }) {
     const geometry = useMemo(() => {
         // The guestbook pen is drawn by the gallery cat (MuseumCat.jsx),
@@ -457,7 +527,7 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
     return (
         <>
             <instancedMesh ref={upholstery} args={[geometry.upholstery, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
-                <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.68} sheenColor="#d5abb0" sheenRoughness={0.72} emissive="#271216" emissiveIntensity={0.1} />
+                <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.5} sheenColor="#b8a690" sheenRoughness={0.62} emissive="#1d1612" emissiveIntensity={0.1} />
             </instancedMesh>
             <instancedMesh ref={wood} args={[geometry.wood, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
                 <meshStandardMaterial color="#ffffff" vertexColors {...woodMaps} normalScale={[0.2, 0.2]} roughness={0.9} />
@@ -492,7 +562,8 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
             </mesh>
             <mesh position={desk.countertop.position} castShadow receiveShadow>
                 <RoundedBoxShape size={desk.countertop.size} radius={desk.countertop.radius} segments={4} />
-                <meshPhysicalMaterial {...materials.ceramic} color="#d1c7b8" roughness={0.48} clearcoat={0.16} clearcoatRoughness={0.52} />
+                {/* Honed limestone with soft veins; the map carries the colour. */}
+                <meshPhysicalMaterial {...materials.ceramic} map={museumCounterStoneTexture()} color="#f3ece2" roughness={0.42} clearcoat={0.22} clearcoatRoughness={0.4} />
             </mesh>
             <mesh position={desk.panel.position} castShadow>
                 <RoundedBoxShape size={desk.panel.size} radius={desk.panel.radius} segments={4} />
@@ -525,10 +596,24 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
 // noon around the clock). Follows the gallery's eased sky uniforms.
 const ENTRANCE_GLASS = {
     day: new THREE.Color('#abc2cd'), night: new THREE.Color('#4a586c'),
-    glow: new THREE.Color('#829fb5'), sky: new THREE.Color(),
+    glow: new THREE.Color('#829fb5'), sky: new THREE.Color(), street: 0.6,
 }
 function useEntranceGlass() {
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#abc2cd', emissive: '#829fb5', emissiveIntensity: 0.3, roughness: 0.72 }), [])
+    // The frosted map adds a brighter head, the blurred hedges outside and an
+    // etched margin; it multiplies the eased sky colours below.
+    const material = useMemo(() => {
+        const frost = museumFrostedGlassTexture()
+        const glass = new THREE.MeshStandardMaterial({ color: '#abc2cd', emissive: '#829fb5', emissiveIntensity: 0.3, roughness: 0.72, map: frost, emissiveMap: frost })
+        // After dark the street outside glows through the frosting.
+        glass.userData.street = { streetGlow: { value: 0 }, streetMap: { value: museumStreetGlowTexture() } }
+        glass.onBeforeCompile = shader => {
+            Object.assign(shader.uniforms, glass.userData.street)
+            shader.fragmentShader = `uniform sampler2D streetMap;\nuniform float streetGlow;\n${shader.fragmentShader}`
+                .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += texture2D(streetMap, vEmissiveMapUv).rgb * streetGlow;')
+        }
+        glass.customProgramCacheKey = () => 'museum-entrance-street-glass'
+        return glass
+    }, [])
     useLayoutEffect(() => () => material.dispose(), [material])
     useFrame(() => {
         const day = THREE.MathUtils.smoothstep(MUSEUM_SKY_UNIFORMS.skyLight.value.x, 0.02, 0.5)
@@ -537,13 +622,175 @@ function useEntranceGlass() {
         material.color.copy(ENTRANCE_GLASS.night).lerp(ENTRANCE_GLASS.day, day)
         material.emissive.copy(ENTRANCE_GLASS.sky).lerp(ENTRANCE_GLASS.glow, day * 0.7)
         material.emissiveIntensity = 0.2 + 0.1 * day
+        material.userData.street.streetGlow.value = (1 - day) * ENTRANCE_GLASS.street
     })
     return material
+}
+
+// Door furniture on the lobby side of the glass, local to the entrance group:
+// each leaf's stiles, rails and kick plate, a transom bar, push bars and
+// pull handles on stand-offs, and the frames of the two visitor boards. One
+// merged bronze draw.
+// Everything stays behind z -0.21 (world 13.75), the lobby's walk limit
+// plus the visitor radius, so no body or camera can reach into it.
+const ENTRANCE_BOARD = Object.freeze({ xs: [-3.65, 3.65], y: 1.58, size: [1.18, 1.56], z: -0.204 })
+const ENTRANCE_BRONZE_GEOMETRY = (() => {
+    const parts = []
+    const box = (x, y, z, w, h, d) => parts.push(new THREE.BoxGeometry(w, h, d).translate(x, y, z))
+    const rod = (x, y, z, radius, length, axis) => {
+        const geometry = new THREE.CylinderGeometry(radius, radius, length, 10)
+        if (axis === 'x') geometry.rotateZ(Math.PI / 2)
+        if (axis === 'z') geometry.rotateX(Math.PI / 2)
+        parts.push(geometry.translate(x, y, z))
+    }
+    const face = -0.08
+    for (const leafX of [-1.2, 1.2]) {
+        const inner = -Math.sign(leafX)
+        for (const edge of [-1, 1]) box(leafX + edge * 1.035, 2.25, face - 0.02, 0.1, 4.5, 0.04)
+        box(leafX, 4.45, face - 0.02, 2.0, 0.1, 0.04)
+        box(leafX, 3.0, face - 0.02, 2.0, 0.08, 0.04)
+        box(leafX, 0.17, face - 0.02, 2.0, 0.34, 0.04)
+        // A kick plate proud of the bottom rail, and a raised bead above it.
+        box(leafX, 0.16, face - 0.045, 1.9, 0.26, 0.008)
+        box(leafX, 0.36, face - 0.03, 2.0, 0.025, 0.02)
+        // Push bar across the leaf, its stand-offs into the stiles.
+        const barX = leafX - inner * 0.1
+        rod(barX, 1.05, face - 0.1, 0.018, 1.5, 'x')
+        for (const end of [-1, 1]) rod(barX + end * 0.7, 1.05, face - 0.06, 0.011, 0.08, 'z')
+        // A tall pull handle on the meeting stile.
+        const pullX = leafX + inner * 0.96
+        rod(pullX, 1.1, face - 0.1, 0.016, 0.95, 'y')
+        for (const end of [-1, 1]) rod(pullX, 1.1 + end * 0.4, face - 0.06, 0.01, 0.08, 'z')
+    }
+    // Visitor boards: a moulded frame of four bars and a pair of hanging rods.
+    const [boardWidth, boardHeight] = ENTRANCE_BOARD.size
+    for (const x of ENTRANCE_BOARD.xs) {
+        const y = ENTRANCE_BOARD.y
+        const z = ENTRANCE_BOARD.z - 0.001
+        for (const side of [-1, 1]) {
+            box(x, y + side * (boardHeight / 2 + 0.025), z, boardWidth + 0.1, 0.05, 0.014)
+            box(x + side * (boardWidth / 2 + 0.025), y, z, 0.05, boardHeight, 0.014)
+        }
+    }
+    const merged = mergeGeometries(parts.map(part => part.index ? part.toNonIndexed() : part), false)
+    parts.forEach(part => part.dispose())
+    return merged
+})()
+
+function drawEntranceBoard(context, x, width, height, kind) {
+    context.save()
+    context.translate(x, 0)
+    context.fillStyle = '#1e1915'
+    context.fillRect(0, 0, width, height)
+    context.strokeStyle = '#b8935a'
+    context.lineWidth = 6
+    context.strokeRect(26, 26, width - 52, height - 52)
+    context.lineWidth = 2
+    context.strokeRect(40, 40, width - 80, height - 80)
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    const line = (text, y, size, color = '#efe4d0', weight = 500) => {
+        context.font = `${weight} ${size}px Georgia, 'Times New Roman', serif`
+        let fitted = size
+        while (context.measureText(text).width > width - 130 && fitted > 12) {
+            fitted -= 2
+            context.font = `${weight} ${fitted}px Georgia, 'Times New Roman', serif`
+        }
+        context.fillStyle = color
+        context.fillText(text, width / 2, y)
+    }
+    const rule = y => {
+        context.fillStyle = '#b8935a'
+        context.fillRect(width / 2 - 120, y, 240, 3)
+    }
+    if (kind === 'guide') {
+        line('VISITOR GUIDE', 130, 46, '#d7b77c')
+        rule(172)
+        line('Welcome to the Archive', 250, 54)
+        const notes = [
+            ['Galleries', 'Each doorway opens onto a collection'],
+            ['Albums', 'Step through a photograph to walk its wing'],
+            ['Seating', 'Benches in every salon'],
+            ['Assistance', 'Wheelchairs by the desk'],
+        ]
+        notes.forEach(([title, text], index) => {
+            const y = 370 + index * 150
+            line(title.toUpperCase(), y, 32, '#d7b77c')
+            line(text, y + 50, 34, '#e6dccb', 400)
+        })
+        rule(height - 150)
+        line('Please do not touch the exhibits', height - 100, 32, '#cfc3ae', 400)
+    } else {
+        line('GALLERY PLAN', 130, 46, '#d7b77c')
+        rule(172)
+        // A schematic plan: the hall, its side galleries and the lobby.
+        const cx = width / 2
+        const top = 240
+        const bottom = height - 260
+        context.strokeStyle = '#e6dccb'
+        context.lineWidth = 4
+        context.strokeRect(cx - 50, top, 100, bottom - top)
+        const rooms = 4
+        for (let index = 0; index < rooms; index += 1) {
+            const y = top + 30 + index * (bottom - top - 60) / rooms
+            const h = (bottom - top - 60) / rooms - 24
+            for (const side of [-1, 1]) {
+                const x = side < 0 ? cx - 50 - 190 : cx + 50 + 20
+                context.strokeRect(x, y, 170, h)
+                context.fillStyle = 'rgba(184, 147, 90, 0.18)'
+                context.fillRect(x, y, 170, h)
+                context.fillStyle = '#1e1915'
+                context.fillRect(side < 0 ? cx - 52 - 20 : cx + 48, y + h / 2 - 16, 24, 32)
+            }
+        }
+        context.strokeRect(cx - 150, bottom, 300, 120)
+        context.fillStyle = '#c9503f'
+        context.beginPath()
+        context.arc(cx, bottom + 70, 13, 0, Math.PI * 2)
+        context.fill()
+        line('You are here', bottom + 160, 30, '#cfc3ae', 400)
+        line('Lobby', bottom + 30, 26, '#cfc3ae', 400)
+    }
+    context.restore()
+}
+
+// Both boards share one canvas and one draw.
+function useEntranceBoards() {
+    const result = useMemo(() => {
+        const [boardWidth, boardHeight] = ENTRANCE_BOARD.size
+        const tileWidth = 768
+        const tileHeight = Math.round(tileWidth * boardHeight / boardWidth)
+        const canvas = document.createElement('canvas')
+        canvas.width = tileWidth * 2
+        canvas.height = tileHeight
+        const context = canvas.getContext('2d')
+        drawEntranceBoard(context, 0, tileWidth, tileHeight, 'guide')
+        drawEntranceBoard(context, tileWidth, tileWidth, tileHeight, 'plan')
+        const texture = new THREE.CanvasTexture(canvas)
+        texture.colorSpace = THREE.SRGBColorSpace
+        texture.anisotropy = 4
+        const planes = ENTRANCE_BOARD.xs.map((x, index) => {
+            const plane = new THREE.PlaneGeometry(boardWidth, boardHeight).rotateY(Math.PI)
+            const uv = plane.getAttribute('uv')
+            // Turned to face the lobby, u still reads left to right.
+            for (let vertex = 0; vertex < uv.count; vertex += 1) uv.setX(vertex, (index + uv.getX(vertex)) / 2)
+            return plane.translate(x, ENTRANCE_BOARD.y, ENTRANCE_BOARD.z).toNonIndexed()
+        })
+        const geometry = mergeGeometries(planes, false)
+        planes.forEach(plane => plane.dispose())
+        return { texture, geometry }
+    }, [])
+    useEffect(() => () => {
+        result.texture.dispose()
+        result.geometry.dispose()
+    }, [result])
+    return result
 }
 
 function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
     const z = 13.96
     const glass = useEntranceGlass()
+    const boards = useEntranceBoards()
     return (
         <group position={[0, 0, z]}>
             {[-3.65, 3.65].map(x => (
@@ -582,7 +829,60 @@ function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
                 <PlasterMaterial materials={materials} color="#d8d1c5" textured={false} />
             </mesh>
             <LabelPlane title="The Photography Archive" subtitle="Est. 2026" position={[0, 5.4, -0.145]} rotation={[0, Math.PI, 0]} size={[4.35, 0.92]} />
+            <mesh geometry={ENTRANCE_BRONZE_GEOMETRY}>
+                <meshStandardMaterial color="#5a4632" metalness={0.62} roughness={0.36} />
+            </mesh>
+            <mesh geometry={boards.geometry}>
+                <meshBasicMaterial map={boards.texture} toneMapped={false} />
+            </mesh>
         </group>
+    )
+}
+
+// Two framed exhibition posters on the lobby's side walls, above the camera
+// vitrines, where the dark damask otherwise ran unbroken from the doors to
+// the hall. Both prints share one canvas and one draw; both frames another.
+// They stand 3.6 cm off the 4.622 m wall face, far behind the 4.5 m walk line.
+const LOBBY_POSTER = Object.freeze({ z: 8.9, y: 2.68, size: [1.2, 1.65], wall: 4.622, depth: 0.036 })
+const LOBBY_POSTER_GEOMETRY = (() => {
+    const [width, height] = LOBBY_POSTER.size
+    const prints = []
+    const frames = []
+    for (const side of [-1, 1]) {
+        const x = side * (LOBBY_POSTER.wall - LOBBY_POSTER.depth + 0.004)
+        const turn = new THREE.Matrix4().makeRotationY(-side * Math.PI / 2)
+        const print = new THREE.PlaneGeometry(width, height)
+        const uv = print.getAttribute('uv')
+        for (let vertex = 0; vertex < uv.count; vertex += 1) uv.setX(vertex, ((side < 0 ? 0 : 1) + uv.getX(vertex)) / 2)
+        prints.push(print.applyMatrix4(turn).translate(x - side * 0.002, LOBBY_POSTER.y, LOBBY_POSTER.z).toNonIndexed())
+        const bar = 0.075
+        for (const [u, v, w, h] of [[0, (height + bar) / 2, width + 2 * bar, bar], [0, -(height + bar) / 2, width + 2 * bar, bar],
+            [(width + bar) / 2, 0, bar, height], [-(width + bar) / 2, 0, bar, height]]) {
+            frames.push(new RoundedBoxGeometry(w, h, LOBBY_POSTER.depth, 2, 0.012).translate(u, v, 0).applyMatrix4(turn)
+                .translate(side * (LOBBY_POSTER.wall - LOBBY_POSTER.depth / 2), LOBBY_POSTER.y, LOBBY_POSTER.z).toNonIndexed())
+        }
+        // A dark backing board behind the print, visible as a shadow reveal.
+        frames.push(new THREE.BoxGeometry(width + 0.02, height + 0.02, 0.012).applyMatrix4(turn)
+            .translate(side * (LOBBY_POSTER.wall - 0.006), LOBBY_POSTER.y, LOBBY_POSTER.z).toNonIndexed())
+    }
+    const merged = [mergeGeometries(prints, false), mergeGeometries(frames, false)]
+    for (const part of [...prints, ...frames]) part.dispose()
+    return merged
+})()
+
+function LobbyPosters() {
+    const material = useMemo(() => {
+        const map = museumLobbyPosterTexture()
+        return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 0.3, roughness: 0.62 })
+    }, [])
+    useEffect(() => () => material.dispose(), [material])
+    return (
+        <>
+            <mesh geometry={LOBBY_POSTER_GEOMETRY[0]} material={material} />
+            <mesh geometry={LOBBY_POSTER_GEOMETRY[1]}>
+                <meshPhysicalMaterial color="#8a6a3f" metalness={0.6} roughness={0.36} clearcoat={0.2} />
+            </mesh>
+        </>
     )
 }
 
@@ -641,18 +941,23 @@ function InstancedWallSconces({ placements }) {
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
         const scale = new THREE.Vector3(1, 1, 1)
-        placements.forEach(({ side, z }, index) => {
-            const x = side * 4.64
+        placements.forEach(({ side, z: sideZ, x: endX, wallZ }, index) => {
+            // Side-wall fittings ({ side, z }) reach across the hall; the end
+            // wall's ({ x, wallZ }) reach down it, toward the lobby.
+            const endWall = wallZ !== undefined
+            const x = endWall ? endX : side * 4.64
+            const z = endWall ? wallZ : sideZ
+            const [reachX, reachZ] = endWall ? [0, 0.39] : [-side * 0.39, 0]
             // The wall plate and light wash face into the hall. The previous
             // transform was overwritten before it reached an instance, which
             // left a tilted shade floating beside a vertical brass cylinder.
-            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, side > 0 ? Math.PI : 0)
+            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, endWall ? -Math.PI / 2 : side > 0 ? Math.PI : 0)
             matrix.compose(position.set(x, 0, z), rotation, scale)
             brass.current?.setMatrixAt(index, matrix)
             rotation.identity()
-            matrix.compose(position.set(x - (side * 0.39), 3.82, z), rotation, scale)
+            matrix.compose(position.set(x + reachX, 3.82, z + reachZ), rotation, scale)
             shades.current?.setMatrixAt(index, matrix)
-            matrix.compose(position.set(x - (side * 0.39), 3.76, z), rotation, scale.set(0.11, 0.11, 0.11))
+            matrix.compose(position.set(x + reachX, 3.76, z + reachZ), rotation, scale.set(0.11, 0.11, 0.11))
             bulbs.current?.setMatrixAt(index, matrix)
             scale.set(1, 1, 1)
         })
@@ -687,11 +992,15 @@ function InstancedWallSconces({ placements }) {
     )
 }
 
+// A room's own furniture and exhibits live in its interior group, so they
+// leave the render list whenever its curtain is closed.
 export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room, roomIndex, materials, shadowsEnabled }) {
-    const rooms = useMemo(() => [room], [room])
+    const roomLayout = useMemo(() => ({ rooms: [room] }), [room])
     return <>
         <InstancedPlants plants={room.plants} materials={materials} castDynamicShadows={shadowsEnabled} />
-        <InstancedRoomBenches rooms={rooms} paletteOffset={roomIndex} materials={materials} castDynamicShadows={shadowsEnabled} />
+        <InstancedRoomBenches rooms={roomLayout.rooms} paletteOffset={roomIndex} materials={materials} castDynamicShadows={shadowsEnabled} />
+        <ReadingRoomDetails layout={roomLayout} />
+        {room.displays?.length > 0 && <MuseumDisplayBatch displays={room.displays} materials={materials} />}
     </>
 })
 
@@ -700,8 +1009,9 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Pla
         ...layout.dressing.lobbyPlants,
         ...layout.dressing.hallPlants,
     ], [layout.dressing.hallPlants, layout.dressing.lobbyPlants])
+    const hallLayout = useMemo(() => ({ desk: layout.desk, rooms: [], displays: layout.dressing.displays.filter(display => !display.roomId) }), [layout])
     const sconcePlacements = useMemo(
-        () => museumHallSconcePlacements(layout),
+        () => [...museumHallSconcePlacements(layout), ...museumHallEndSconces(layout)],
         [layout],
     )
     return (
@@ -709,10 +1019,11 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Pla
             <EnvironmentLighting intensity={reflectionsEnabled ? 0.22 : 0.15} />
             <RunnerCarpet layout={layout} materials={materials} />
             <LobbyEntrance materials={materials} LabelPlane={LabelPlane} PlasterMaterial={PlasterMaterial} />
+            <LobbyPosters />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={staticPlants} materials={materials} />
-            <ReadingRoomDetails layout={layout} />
-            <MuseumDisplayBatch displays={layout.dressing.displays} materials={materials} />
+            <ReadingRoomDetails layout={hallLayout} />
+            <MuseumDisplayBatch displays={hallLayout.displays} materials={materials} />
             {/* Place sconces on the solid wall between galleries, clear of the
                 room end walls and arched entry trim. Every lens uses the same
                 emissive and baked-light treatment; selective live point lights

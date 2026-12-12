@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { RETURN_PRINT_ASPECT, ALBUM_ARCH_DEPTH, ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT, albumBayAt, albumPrintWidth } from '../../utils/museumAlbumWing'
+import { ALBUM_FRAME_BORDER, RETURN_PRINT_ASPECT, ALBUM_ARCH_DEPTH, ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT, albumBayAt, albumPrintWidth } from '../../utils/museumAlbumWing'
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../utils/mediaUrls'
 
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
@@ -124,14 +124,26 @@ function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, req
     // Shared per print size (cached in museumAlbumFrame); never disposed here.
     const geometry = useMemo(() => albumFrameGeometry(width, height), [width, height])
     const plaque = portal ? 'Return to gallery' : albumPhotoPlaque(image)
+    // The settings plate is sized to its print: a narrow portrait frame gets a
+    // narrower plate (same proportions, so the lettering is not squashed), and
+    // it hangs a steady 10 cm under the frame so it never crowds the wainscot.
+    const plateWidth = portal ? 1.75 : Math.min(1.64, (width + ALBUM_FRAME_BORDER) * 0.72)
+    const plateHeight = portal ? 0.36 : plateWidth * (0.29 / 1.64)
+    const plateY = portal ? -height / 2 - 0.45 : -height / 2 - ALBUM_FRAME_BORDER / 2 - 0.1 - plateHeight / 2
     return <group position={position} rotation={[0, rotationY, 0]}>
         <mesh geometry={geometry}><meshStandardMaterial vertexColors roughness={0.5} metalness={0.35} /></mesh>
         {inspectionWidth && base?.texture
             ? <InspectedPrint image={image} inspectionWidth={inspectionWidth} base={base}
                 loadImage={loadImage} uploadTexture={uploadTexture} requestFrames={requestFrames} width={width} height={height} ripple={ripple} />
             : <PrintSurface texture={base?.texture || placeholder} width={width} height={height} ripple={ripple} />}
-        {plaque && <Label title={plaque}
-            position={[0, -height / 2 - 0.45, 0.042]} size={portal ? [1.75, 0.36] : [1.64, 0.29]} photoPlaque={!portal} />}
+        {plaque && <>
+            {/* A mounting block back to the wall, so the plate is not a label in mid-air. */}
+            <mesh position={[0, plateY, -0.0085]}>
+                <boxGeometry args={[plateWidth + 0.05, plateHeight + 0.05, 0.093]} />
+                <meshStandardMaterial color="#2b2018" roughness={0.55} metalness={0.25} />
+            </mesh>
+            <Label title={plaque} position={[0, plateY, 0.042]} size={[plateWidth, plateHeight]} photoPlaque={!portal} />
+        </>}
     </group>
 }
 
@@ -220,7 +232,7 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
     // Skirting, wainscot, crown and arch joinery are wing-level moulding
     // batches (MuseumAlbumWingMoldings): one draw each for every built bay.
     const ceiling = useMemo(() => [
-        { position: [0, h + 0.1, z], size: [w, 0.2, d], color: '#6d6458' },
+        { position: [0, h + 0.1, z], size: [w, 0.2, d], color: '#8c8172' },
     ], [h, z, w, d])
     return <group>
         <mesh position={[0, 0, z]} rotation={[-Math.PI / 2, 0, 0]}>

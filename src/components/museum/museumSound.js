@@ -545,9 +545,12 @@ function scheduler(bus, bed, events) {
     for (const { every: [low, high], play } of events) {
         const next = () => {
             if (bed.stopped) return
-            const at = random(-18, 18)
-            const out = output(bus, { gain: 1, pan: clamp(at / 18, -0.9, 0.9), wet: 0.45, seconds: 8, destination: bed.gain })
-            play(out, bus, bus.context.currentTime + 0.02)
+            // An emitter out of earshot keeps its rhythm but builds no sound.
+            if (!bed.silent) {
+                const at = random(-18, 18)
+                const out = output(bus, { gain: 1, pan: clamp(at / 18, -0.9, 0.9), wet: 0.45, seconds: 8, destination: bed.gain })
+                play(out, bus, bus.context.currentTime + 0.02)
+            }
             timers.push(window.setTimeout(next, random(low, high) * 1000))
         }
         timers.push(window.setTimeout(next, random(low * 0.3, high * 0.6) * 1000))
@@ -799,8 +802,9 @@ export function createMuseumEmitter(kind, position, reach = 10) {
     emitter.update = () => {
         if (emitter.stopped) return
         if (!emitter.live && !start()) return
-        const { bus, gain, panner } = emitter.live
+        const { bus, gain, panner, bed } = emitter.live
         const { gain: level, pan } = placement(emitter.position, emitter.reach)
+        if (bed) bed.silent = level <= 0
         gain.gain.setTargetAtTime(Math.max(0.0001, level), bus.context.currentTime, 0.25)
         panner?.pan.setTargetAtTime(pan, bus.context.currentTime, 0.25)
     }

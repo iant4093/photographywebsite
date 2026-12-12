@@ -29,13 +29,15 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         obstacles: [
             // Curved command console (three segments) and the big chair.
             box(0, -14.2, 6.2, 1.5), box(-4.35, -13.35, 3, 1.4, -0.55), box(4.35, -13.35, 3, 1.4, 0.55),
-            box(-3.4, -11.9, 1.4, 1.4),
+            box(-5.08, -12.16, 1.4, 1.4),
             // Basalt columns.
             ...[-1, 1].flatMap(side => [box(side * 8.6, -7.5, 1.8, 1.8), box(side * 8.6, -17.5, 1.8, 1.8)]),
             // Server racks (and a barrel) by the entrance, barrel stacks by the monitor wall.
-            ...[-1, 1].flatMap(side => [box(side * 7.35, -3.8, 1.0, 4.6), box(side * 6.55, -20.2, 2.0, 2.0)]),
+            ...[-1, 1].flatMap(side => [box(side * 7.35, -3.75, 1.0, 4.7), box(side * 6.55, -20.2, 2.0, 2.0)]),
             // A torpedo on its trolley and a stack of equipment cases, either side of the walkway.
             box(-5.4, -6.8, 1.3, 3.3), box(5.5, -7.0, 1.7, 2.7),
+            // The work light behind the console.
+            box(-3.2, -16.8, 0.9, 0.9),
             // Cabinets under the monitor wall.
             box(0, -24.05, 12.4, 1.0), ...[-1, 1].map(side => box(side * 7.0, -23.5, 3.3, 1.0, -side * 0.32)),
             // Lava channels along both side walls.
@@ -129,6 +131,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             // at their surface instead of leaning through the glass.
             ...[-1, 1].map(side => box(side * 7.8, -10.3, 0.4, 20.6)),
             box(0, -20.55, 16, 0.9),
+            // The bench before the lockers, the planter by the door and the tool chest.
+            box(3.48, -0.6, 1.7, 0.45, 0, 0.5), box(-5.0, -0.5, 0.7, 0.7, 0, 1.0), box(6.95, -9.4, 0.55, 0.75, 0, 1.0),
         ],
         sky: { top: '#02030a', bottom: '#060818', stars: 1, nebula: 1 },
         // Just the holotable's broad glow on the deck; the ceiling panels and the
@@ -293,6 +297,9 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             // Signpost, lantern pole, camera tripod, skis, ice-fishing hole and three snowy boulders.
             box(-2.9, -5.6, 1.3, 1.3, 0, 2), box(2.78, -6.4, 0.9, 0.4, 0, 2.2), box(-4.2, -21.5, 1, 1, 0, 1.6), box(4.2, -19.6, 0.8, 0.5, -0.3, 1.8),
             box(7.6, -20.6, 1.8, 1.2, 0, 0.6), box(-6.5, -5.8, 1.4, 1.2, 0.3, 0.8), box(6.8, -4.6, 1.2, 1, -0.4, 0.7), box(-12.5, -8, 1.8, 1.5, 0.2, 1),
+            // The drying rack, boots and shovel by the tent, a pack by the fire, a fuel can by the woodpile.
+            box(-10.72, -21.42, 2.1, 0.9, 1.14, 1.45), box(-12.0, -20.41, 0.45, 0.45, 1.34, 0.32), box(-12.41, -18.68, 0.4, 0.35, 0.6, 1.15),
+            box(3.2, -12.35, 0.5, 0.45, -0.5, 0.7), box(10.35, -11.75, 0.45, 0.3, 0.5, 0.5),
         ],
         sky: { top: '#020816', bottom: '#0d2236', stars: 1, aurora: 1 },
         // The fire, tent and igloo are lit by point lights; one broad, faint aurora wash remains.
@@ -310,7 +317,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         // Campfire first (it flickers; phones light the first two), then the tent, the igloo and the lantern.
         points: [
             { position: [5.5, 1.1, -13], color: '#ff8a3c', intensity: 22, distance: 14 },
-            { position: [-12.4, 1.1, -19.6], color: '#ffa860', intensity: 9, distance: 8 },
+            { position: [-12.4, 1.1, -19.6], color: '#ffa860', intensity: 5, distance: 8 },
             { position: [-7.0, 0.8, -13.6], color: '#ffb066', intensity: 6, distance: 7 },
             { position: [2.52, 1.7, -6.4], color: '#ffc070', intensity: 4, distance: 7 },
         ],

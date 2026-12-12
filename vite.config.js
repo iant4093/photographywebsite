@@ -1,8 +1,57 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, parseAst } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { thirdPartyLicenses } from './scripts/third-party-licenses.mjs'
 import { minifyPublicBootstrap } from './scripts/minify-public-bootstrap.mjs'
+
+// Shader source written as template literals reaches the GPU as written: drop
+// its indentation and line comments (and, in builds, its blank lines). The GLSL
+// itself is unchanged; development keeps every line where it was.
+const SHADER_SOURCE = /void main|gl_FragColor|gl_Position|vec[234]\(/
+function squeezeShaderLiterals() {
+  let build = false
+  const squeeze = (raw, afterExpression, beforeExpression) => {
+    const lines = raw.split('\n')
+    const kept = []
+    lines.forEach((line, index) => {
+      const first = index === 0 && afterExpression
+      const last = index === lines.length - 1 && beforeExpression
+      if (!last && !line.trimStart().startsWith('#')) line = line.replace(/\/\/.*$/, '')
+      if (!first) line = line.trimStart()
+      if (!last) line = line.trimEnd()
+      if (line || first || last || !build) kept.push(line)
+    })
+    return kept.join('\n')
+  }
+  return {
+    name: 'squeeze-shader-literals',
+    enforce: 'post',
+    configResolved(config) { build = config.command === 'build' },
+    transform(code, id) {
+      if (id.includes('/node_modules/') || !/\/src\/[^?]*\.jsx?(\?|$)/.test(id) || !SHADER_SOURCE.test(code)) return null
+      let ast
+      try { ast = parseAst(code) } catch { return null }
+      const edits = []
+      const visit = node => {
+        if (Array.isArray(node)) return node.forEach(visit)
+        if (!node || typeof node.type !== 'string') return
+        if (node.type === 'TemplateLiteral' && SHADER_SOURCE.test(node.quasis.map(quasi => quasi.value.raw).join(''))
+          && node.quasis.every(quasi => code.slice(quasi.start, quasi.end) === quasi.value.raw && !quasi.value.raw.includes('\\\n'))) {
+          node.quasis.forEach((quasi, index) => {
+            edits.push([quasi.start, quasi.end, squeeze(quasi.value.raw, index > 0, index < node.quasis.length - 1)])
+          })
+        }
+        if (node.type === 'TaggedTemplateExpression') return visit(node.tag)
+        for (const key of Object.keys(node)) if (key !== 'type' && typeof node[key] === 'object') visit(node[key])
+      }
+      visit(ast)
+      if (!edits.length) return null
+      let result = code
+      for (const [start, end, text] of edits.sort((a, b) => b[0] - a[0])) result = result.slice(0, start) + text + result.slice(end)
+      return { code: result, map: null }
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
@@ -21,7 +70,7 @@ export default defineConfig(({ mode }) => {
     : {}
 
   return {
-    plugins: [react(), tailwindcss(), thirdPartyLicenses(), minifyPublicBootstrap()],
+    plugins: [react(), tailwindcss(), thirdPartyLicenses(), minifyPublicBootstrap(), squeezeShaderLiterals()],
     define: {
       global: 'globalThis',
     },

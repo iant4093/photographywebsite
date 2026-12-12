@@ -63,7 +63,9 @@ describe('museum reading details', () => {
                 if (part.support.id === 'reception') receptionTriangles += triangles
                 return total + triangles
             }, 0)
-            expect(receptionTriangles).toBeLessThan(2_600)
+            // The banker's lamp added about 300 triangles to the reception set,
+            // the camera strap's smooth curve about 250.
+            expect(receptionTriangles).toBeLessThan(3_300)
             const newTriangles = propTriangles - receptionTriangles + benchCount * 2
             expect(newTriangles).toBeLessThan(oldTrianglesPerBench * benchCount)
         }
@@ -73,7 +75,7 @@ describe('museum reading details', () => {
     it('keeps the camera strap grounded, connected and clear of the printed contact sheet', () => {
         const parts = museumReadingProps(layoutFor([6]))
         const strap = parts.filter(part => part.detail === 'camera-strap')
-        expect(strap).toHaveLength(7)
+        expect(strap).toHaveLength(28)
         const endpoints = strap.map(part => {
             const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(...part.rotation))
             return [-1, 1].map(direction => new THREE.Vector3(0, 0, direction * part.size[2] / 2).applyQuaternion(rotation).add(new THREE.Vector3(...part.position)))
@@ -82,7 +84,7 @@ describe('museum reading details', () => {
             expect(Math.min(...endpoints[index].flatMap(a => endpoints[index - 1].map(b => a.distanceTo(b))))).toBeLessThan(0.006)
         }
         const deskTop = strap[0].support.position[1]
-        expect(endpoints.flat().filter(point => point.y < deskTop + 0.012).length).toBeGreaterThanOrEqual(6)
+        expect(endpoints.flat().filter(point => point.y < deskTop + 0.012).length).toBeGreaterThanOrEqual(24)
         const lowStrapBounds = strap.map(part => {
             const geometry = createMuseumReadingPartGeometry(part)
             geometry.computeBoundingBox()
@@ -132,7 +134,9 @@ function overlaps(left, right) {
 
 describe('distributed gallery displays', () => {
     it('connects the sculpture base through both rings with a visible structural spacer', () => {
-        const sculptures = museumGalleryDisplays(layoutFor([6, 6, 6, 6])).filter(display => display.kind === 'sculpture')
+        const sculptures = museumGalleryDisplays(layoutFor([6, 6, 6, 6])).filter(display => display.kind === 'sculpture'
+            && museumGalleryDisplayParts(display).some(part => part.shape === 'ring'))
+        expect(sculptures.length).toBeGreaterThan(0)
         for (const display of sculptures) {
             const parts = museumGalleryDisplayParts(display)
             const support = parts.find(part => part.surface === 'brass' && part.shape === 'box')
@@ -163,6 +167,34 @@ describe('distributed gallery displays', () => {
         }
     })
 
+    it('rotates three seated works through the plinths: rings, a stone cairn and a raised bronze knot', () => {
+        const display = { id: 'test-sculpture', kind: 'sculpture', position: [0, 0, 0], rotationY: 0, size: [0.82, 2.23, 0.7] }
+        const works = [0, 1, 2].map(variant => museumGalleryDisplayParts({ ...display, variant }))
+        expect(works[0].some(part => part.shape === 'ring')).toBe(true)
+        const stones = works[1].filter(part => part.shape === 'pebble')
+        expect(stones.length).toBeGreaterThanOrEqual(4)
+        // Each stone rests in the one below: bottom under the lower one's top.
+        expect(stones[0].position[1] - stones[0].size[1] / 2).toBeCloseTo(1.27, 6)
+        for (let index = 1; index < stones.length; index += 1) {
+            const below = stones[index - 1]
+            const bottom = stones[index].position[1] - stones[index].size[1] / 2
+            expect(bottom).toBeLessThan(below.position[1] + below.size[1] / 2)
+            expect(bottom).toBeGreaterThan(below.position[1])
+        }
+        const knot = works[2].find(part => part.shape === 'knot')
+        const rod = works[2].find(part => part.shape === 'cylinder' && part.size[1] > 0.1)
+        const geometry = createMuseumDisplayPartGeometry(knot)
+        const ray = new THREE.Raycaster(new THREE.Vector3(rod.position[0], 1.27, rod.position[2]), new THREE.Vector3(0, 1, 0))
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
+        mesh.updateMatrixWorld()
+        const hits = ray.intersectObject(mesh)
+        // The rod runs from the plinth top into the knot's lowest tube.
+        expect(rod.position[1] - rod.size[1] / 2).toBeCloseTo(1.27, 6)
+        expect(hits.length).toBeGreaterThan(0)
+        expect(rod.position[1] + rod.size[1] / 2).toBeGreaterThan(hits[0].point.y + 0.01)
+        geometry.dispose()
+    })
+
     it('keeps rendered vertices inside the complete collision footprint and above the floor', () => {
         const layout = layoutFor([1, 6, 26, 70])
         const point = new THREE.Vector3()
@@ -171,15 +203,26 @@ describe('distributed gallery displays', () => {
             for (const part of museumGalleryDisplayParts(display)) {
                 const geometry = createMuseumDisplayPartGeometry(part)
                 const vertices = geometry.getAttribute('position')
+                // Gather the part's extremes, then assert once: an expect per
+                // vertex is slow enough to threaten the CI timeout under coverage.
+                let across = 0
+                let deep = 0
+                let low = Infinity
+                let high = -Infinity
                 for (let index = 0; index < vertices.count; index += 1) {
                     point.fromBufferAttribute(vertices, index)
                     const dx = point.x - display.position[0]
                     const dz = point.z - display.position[2]
-                    expect(Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw))).toBeLessThanOrEqual(display.size[0] / 2 + 1e-5)
-                    expect(Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw))).toBeLessThanOrEqual(display.size[2] / 2 + 1e-5)
-                    expect(point.y).toBeGreaterThanOrEqual(display.position[1] - 1e-5)
-                    expect(point.y).toBeLessThanOrEqual(display.position[1] + display.size[1] + 1e-5)
+                    across = Math.max(across, Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)))
+                    deep = Math.max(deep, Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)))
+                    low = Math.min(low, point.y)
+                    high = Math.max(high, point.y)
                 }
+                const label = `${display.id} ${part.shape} ${part.position.map(v => v.toFixed(2))}`
+                expect(across, label).toBeLessThanOrEqual(display.size[0] / 2 + 1e-5)
+                expect(deep, label).toBeLessThanOrEqual(display.size[2] / 2 + 1e-5)
+                expect(low, label).toBeGreaterThanOrEqual(display.position[1] - 1e-5)
+                expect(high, label).toBeLessThanOrEqual(display.position[1] + display.size[1] + 1e-5)
                 geometry.dispose()
             }
         }
@@ -195,7 +238,11 @@ describe('distributed gallery displays', () => {
                 expect(existing.some(obstacle => overlaps(display, obstacle)), display.id).toBe(false)
                 expect(displays.some(other => other !== display && overlaps(display, other)), display.id).toBe(false)
                 const bounds = footprint(display)
-                if (!display.roomId) {
+                if (display.kind === 'desk-chair') {
+                    // Pushed in behind the reception desk, clear of its counter.
+                    const desk = layout.obstacles.find(obstacle => obstacle.id === 'reception-countertop')
+                    expect(bounds.z + bounds.radiusZ).toBeLessThan(desk.position[2] - desk.size[2] / 2)
+                } else if (!display.roomId) {
                     expect(Math.abs(bounds.x) - bounds.radiusX).toBeGreaterThan(3.7)
                     expect(Math.abs(bounds.x) + bounds.radiusX).toBeLessThan(4.49)
                     for (const room of layout.rooms) {
@@ -215,8 +262,9 @@ describe('distributed gallery displays', () => {
     it('furnishes the full corridor and long room while bounding the geometry to three material draws', () => {
         const layout = layoutFor([26, 10, 6, 9, 7, 4, 2, 4, 6])
         const displays = museumGalleryDisplays(layout)
-        // Five hall consoles and five sculptures, plus the two lobby vitrines.
-        expect(displays.filter(display => !display.roomId)).toHaveLength(12)
+        // Five hall consoles and five sculptures, plus the two lobby vitrines
+        // and the receptionist's chair.
+        expect(displays.filter(display => !display.roomId)).toHaveLength(13)
         expect(displays.filter(display => display.roomId === 'room-0' && display.kind === 'reading-stand')).toHaveLength(4)
         const surfaces = new Set()
         let triangles = 0
@@ -246,8 +294,10 @@ describe('distributed gallery displays', () => {
         }
         expect(surfaces.size).toBe(3)
         // Each room's photography exhibits (vitrine, easel, field camera and
-        // sometimes a sculpture) add about 2.5k triangles to the same batches.
-        expect(triangles).toBeLessThan(55_000)
+        // sometimes a sculpture) add about 2.5k triangles to the same batches;
+        // turned console legs and the cairn and bronze-knot works about 14k;
+        // smooth-turned vases, rings and moulded plinth panels about 9k.
+        expect(triangles).toBeLessThan(86_000)
         const enormous = layoutFor([1000])
         expect(museumGalleryDisplays(enormous).filter(display => display.kind === 'reading-stand')).toHaveLength(4)
     })

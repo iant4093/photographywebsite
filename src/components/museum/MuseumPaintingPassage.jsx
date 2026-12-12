@@ -5,8 +5,11 @@ import * as THREE from 'three'
 
 import { paintingRipple } from '../../utils/museumPaintingRipple'
 import MuseumMorphPass from './MuseumMorphPass'
+import { museumPhotoRoomWarmup } from './photoRooms/museumPhotoThemeLoader'
 
 const PASSAGE_PLAYBACK_RATE = 1.2
+// Longest wait at the end of a jump for a photo room to finish warming up.
+const WARMUP_HOLD = 1
 const smooth = THREE.MathUtils.smoothstep
 
 export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCross, onReveal, onArrive }) {
@@ -51,7 +54,7 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
                 exitPortal = saved.painting
             }
         }
-        flight.current = { elapsed: 0, start, facing, target, orientation, baseFov, focus, exitPortal }
+        flight.current = { elapsed: 0, held: 0, start, facing, target, orientation, baseFov, focus, exitPortal }
         const uniform = paintingRipple(trip.painting)
         return () => {
             uniform.value = -1
@@ -96,6 +99,12 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
             )
         }
         if (t === 1) {
+            // On a slow machine the room may still be compiling: hold the
+            // last moment of the jump a little rather than freeze on arrival.
+            if (jumping && museumPhotoRoomWarmup.pending > 0 && f.held < WARMUP_HOLD) {
+                f.held += dt
+                return
+            }
             flight.current = null
             if (jumping) onCross()
             else onArrive()

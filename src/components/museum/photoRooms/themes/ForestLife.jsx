@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Particles } from '../kit'
+import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { playMuseumSound } from '../../museumSound'
 import {
     bodyGeometry, findMaterials, happeningMarks, occurrenceRandom, prefersReducedMotion, setFlare, setLight, skyUniforms, smooth, swell,
@@ -37,54 +38,85 @@ const stand = new THREE.Vector3()
 
 // A red fox, built facing +z with its feet at the origin: one merged body,
 // and a head, a tail and four legs that move.
+const RUSSET = new THREE.Color('#c4602a')
+const CREAM = new THREE.Color('#efe4d4')
 function foxParts() {
-    const sphere = () => new THREE.SphereGeometry(1, 14, 10)
+    const sphere = (w = 14, h = 10) => new THREE.SphereGeometry(1, w, h)
     const russet = '#c4602a'
+    // Russet on top, darker along the spine, cream underneath.
+    const coat = (colour, x, y) => colour.copy(RUSSET).multiplyScalar(1 - 0.18 * THREE.MathUtils.smoothstep(y, 0.42, 0.47))
+        .lerp(CREAM, THREE.MathUtils.smoothstep(0.32 - y, 0, 0.05))
+    const tail = []
+    for (let index = 0; index <= 12; index += 1) {
+        const t = index / 12
+        tail.push(new THREE.Vector2(0.002 + 0.085 * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.08)), 0.7) * (1 - 0.25 * t), t * 0.48))
+    }
     return {
         body: bodyGeometry([
-            [sphere(), russet, [0, 0.33, 0], [0, 0, 0], [0.12, 0.13, 0.29]],
-            [sphere(), '#efe4d4', [0, 0.29, 0.17], [0, 0, 0], [0.095, 0.1, 0.12]],
-            [sphere(), russet, [0, 0.4, 0.25], [-0.5, 0, 0], [0.075, 0.1, 0.09]],
+            [new THREE.CapsuleGeometry(0.1, 0.34, 6, 14).rotateX(Math.PI / 2), coat, [0, 0.37, -0.01], [0, 0, 0], [1, 1.08, 1]],
+            [sphere(), (colour, x, y, z) => colour.copy(z > 0.24 ? CREAM : RUSSET), [0, 0.38, 0.19], [0, 0, 0], [0.095, 0.115, 0.1]],
+            [new THREE.CylinderGeometry(0.055, 0.08, 0.2, 12), (colour, x, y, z) => colour.copy(z > 0.3 && y < 0.47 ? CREAM : RUSSET), [0, 0.44, 0.27], [0.75, 0, 0]],
+            // Shoulders and haunches over the legs.
+            ...[-1, 1].flatMap(side => [[sphere(), coat, [side * 0.055, 0.35, 0.16], [0, 0, 0], [0.055, 0.075, 0.07]],
+                [sphere(), coat, [side * 0.058, 0.37, -0.17], [0, 0, 0], [0.06, 0.09, 0.09]]]),
         ]),
         head: bodyGeometry([
-            [sphere(), russet, [0, 0, 0], [0, 0, 0], [0.085, 0.08, 0.095]],
-            [sphere(), '#efe4d4', [0, -0.03, 0.04], [0, 0, 0], [0.07, 0.05, 0.07]],
-            [new THREE.ConeGeometry(0.042, 0.13, 10).rotateX(Math.PI / 2), russet, [0, -0.015, 0.12]],
-            [sphere(), '#1a1210', [0, -0.012, 0.185], [0, 0, 0], 0.014],
-            [new THREE.ConeGeometry(0.036, 0.095, 6), '#2e1c12', [-0.048, 0.085, -0.01], [0, 0, 0.25]],
-            [new THREE.ConeGeometry(0.036, 0.095, 6), '#2e1c12', [0.048, 0.085, -0.01], [0, 0, -0.25]],
-            [sphere(), '#14100c', [-0.042, 0.018, 0.075], [0, 0, 0], 0.011],
-            [sphere(), '#14100c', [0.042, 0.018, 0.075], [0, 0, 0], 0.011],
+            [sphere(), russet, [0, 0, 0], [0, 0, 0], [0.078, 0.072, 0.085]],
+            [sphere(), '#f2ebe0', [0, -0.028, 0.035], [0, 0, 0], [0.072, 0.045, 0.07]],
+            [new THREE.ConeGeometry(0.04, 0.13, 12).rotateX(Math.PI / 2), (colour, x, y) => colour.set(y < -0.022 ? '#f2ebe0' : russet), [0, -0.018, 0.12]],
+            [sphere(8, 6), '#120c0a', [0, -0.012, 0.186], [0, 0, 0], 0.013],
+            // Ears: russet fronts, black backs and tips.
+            ...[-1, 1].map(side => [new THREE.ConeGeometry(0.036, 0.1, 8).scale(1, 1, 0.5), (colour, x, y, z) => colour.set(y > 0.11 || z < -0.02 ? '#20140e' : russet),
+                [side * 0.048, 0.085, -0.01], [-0.1, 0, -side * 0.25]]),
+            ...[-1, 1].map(side => [sphere(8, 6), '#2a1606', [side * 0.04, 0.018, 0.07], [0, 0, 0], 0.012]),
+            ...[-1, 1].map(side => [sphere(8, 6), '#e0a030', [side * 0.043, 0.02, 0.066], [0, 0, 0], 0.009]),
         ]),
         // The brush: russet, a white tip.
-        tail: bodyGeometry([[sphere(), (colour, x, y, z) => colour.set(z < -0.3 ? '#f2ece2' : russet), [0, 0, -0.2], [0, 0, 0], [0.065, 0.07, 0.21]]]),
-        leg: bodyGeometry([[new THREE.CylinderGeometry(0.022, 0.016, 0.31, 6).translate(0, -0.155, 0), (colour, x, y) => colour.set(y < -0.14 ? '#1e140e' : russet)]]),
+        tail: bodyGeometry([[new THREE.LatheGeometry(tail, 12).rotateX(-Math.PI / 2), (colour, x, y, z) => colour.copy(z < -0.38 ? CREAM : RUSSET).multiplyScalar(z < -0.38 ? 1 : 0.92 + 0.1 * Math.sin(z * 40)),
+            [0, 0, 0.02]]]),
+        leg: bodyGeometry([
+            [new THREE.CylinderGeometry(0.024, 0.015, 0.29, 7).translate(0, -0.145, 0), (colour, x, y) => colour.set(y < -0.13 ? '#1e140e' : russet)],
+            [sphere(8, 6), '#1e140e', [0, -0.298, 0.01], [0, 0, 0], [0.021, 0.014, 0.03]],
+        ]),
     }
 }
 
 // A doe, built facing +z with its feet at the origin.
 function deerParts() {
     const sphere = () => new THREE.SphereGeometry(1, 16, 12)
-    const coat = (colour, x, y) => colour.set('#9a6a42').lerp(new THREE.Color('#e2d2b6'), THREE.MathUtils.smoothstep(0.9 - y, 0, 0.16))
+    const coat = (colour, x, y) => colour.set('#9a6a42').multiplyScalar(1 - 0.12 * THREE.MathUtils.smoothstep(y, 1.12, 1.22))
+        .lerp(new THREE.Color('#e2d2b6'), THREE.MathUtils.smoothstep(0.9 - y, 0, 0.12))
     return {
         body: bodyGeometry([
-            [sphere(), coat, [0, 1.0, 0], [0, 0, 0], [0.21, 0.24, 0.52]],
-            [sphere(), '#f4efe6', [0, 1.06, -0.5], [0.4, 0, 0], [0.06, 0.09, 0.05]],
+            [new THREE.CapsuleGeometry(0.2, 0.6, 8, 16).rotateX(Math.PI / 2), coat, [0, 1.0, 0], [0, 0, 0], [1, 1.12, 1]],
+            [sphere(), coat, [0, 0.99, 0.34], [0, 0, 0], [0.19, 0.25, 0.2]],
+            [sphere(), coat, [0, 1.04, -0.36], [0, 0, 0], [0.2, 0.23, 0.2]],
+            // Haunches and shoulders, the white rump and the tail.
+            ...[-1, 1].flatMap(side => [[sphere(), coat, [side * 0.09, 0.98, -0.34], [0, 0, 0], [0.11, 0.2, 0.16]], [sphere(), coat, [side * 0.09, 0.98, 0.32], [0, 0, 0], [0.1, 0.18, 0.13]]]),
+            [sphere(), '#f4efe6', [0, 1.04, -0.53], [0.4, 0, 0], [0.09, 0.12, 0.05]],
+            [sphere(), (colour, x, y) => colour.set(y > 1.12 ? '#6a4a30' : '#f4efe6'), [0, 1.1, -0.57], [0.5, 0, 0], [0.04, 0.08, 0.03]],
         ]),
         // Neck and head on one pivot at the shoulders, so it can lower to graze.
         head: bodyGeometry([
-            [new THREE.CylinderGeometry(0.075, 0.11, 0.48, 10).translate(0, 0.24, 0), '#946440', [0, 0, 0], [0.78, 0, 0]],
-            [sphere(), '#946440', [0, 0.39, 0.4], [0.35, 0, 0], [0.085, 0.09, 0.17]],
-            [sphere(), '#2a1c14', [0, 0.32, 0.56], [0, 0, 0], 0.03],
-            [sphere(), '#e8dcc8', [0, 0.33, 0.49], [0, 0, 0], [0.06, 0.035, 0.07]],
-            [new THREE.ConeGeometry(0.045, 0.16, 8).scale(1, 1, 0.45), '#8a5c3a', [-0.08, 0.5, 0.31], [0.2, 0, 0.7]],
-            [new THREE.ConeGeometry(0.045, 0.16, 8).scale(1, 1, 0.45), '#8a5c3a', [0.08, 0.5, 0.31], [0.2, 0, -0.7]],
-            [sphere(), '#120c08', [-0.06, 0.42, 0.47], [0, 0, 0], 0.016],
-            [sphere(), '#120c08', [0.06, 0.42, 0.47], [0, 0, 0], 0.016],
+            [new THREE.CylinderGeometry(0.07, 0.11, 0.5, 12).translate(0, 0.25, 0), (colour, x, y, z) => colour.set(z > 0.12 && y < 0.3 ? '#c8b496' : '#946440'), [0, 0, 0], [0.78, 0, 0]],
+            [sphere(), '#946440', [0, 0.4, 0.38], [0.35, 0, 0], [0.085, 0.09, 0.12]],
+            [new THREE.CylinderGeometry(0.035, 0.06, 0.16, 12).rotateX(Math.PI / 2), (colour, x, y) => colour.set(y < 0.33 ? '#e8dcc8' : '#8a5c3a'), [0, 0.355, 0.5], [0.35, 0, 0]],
+            [sphere(), '#1a120c', [0, 0.33, 0.575], [0, 0, 0], [0.032, 0.026, 0.02]],
+            // Big oval ears, pale inside.
+            ...[-1, 1].map(side => [sphere(), (colour, x, y, z) => colour.set(z > 0.32 ? '#c8a888' : '#8a5c3a'), [side * 0.1, 0.5, 0.32], [0.2, side * 0.5, side * 0.9], [0.03, 0.09, 0.05]]),
+            ...[-1, 1].map(side => [sphere(), '#100a06', [side * 0.065, 0.43, 0.45], [0, 0, 0], 0.017]),
         ]),
-        leg: bodyGeometry([[new THREE.CylinderGeometry(0.035, 0.018, 0.86, 6).translate(0, -0.43, 0), (colour, x, y) => colour.set(y < -0.7 ? '#2a1e16' : '#8a5e3c')]]),
+        leg: bodyGeometry([
+            [new THREE.CylinderGeometry(0.05, 0.03, 0.42, 8).translate(0, -0.21, 0), '#8a5e3c'],
+            [new THREE.CylinderGeometry(0.03, 0.02, 0.42, 7).translate(0, -0.62, 0), (colour, x, y) => colour.set(y < -0.7 ? '#6a4a32' : '#8a5e3c')],
+            [sphere(), '#8a5e3c', [0, -0.42, 0], [0, 0, 0], 0.031],
+            [new THREE.CylinderGeometry(0.018, 0.026, 0.05, 8), '#1e1610', [0, -0.835, 0.006]],
+        ]),
     }
 }
+
+// Built in idle time once this module has loaded, kept for later visits.
+prebuildWhenIdle([() => prebuilt('forest-fox', foxParts), () => prebuilt('forest-deer', deerParts)])
 
 const animalMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })
 
@@ -103,7 +135,11 @@ function easeYaw(object, angle, rate) {
     object.rotation.y += turn * rate
 }
 
-const FOX_LANES = [-14.6, -19.6]
+// The fox's crossings: lanes through the gaps between the oaks, clear of
+// the fallen log, the boulders and the stump. It slips out of the reeds on
+// the stream's near bank (never wading through it) or the far trees.
+const FOX_LANES = [-11.95, -19.5]
+const FOX_ENDS = [-13.55, 17.5]
 const FOX_MARKS = [{ at: 0.4, sound: 'rustle', volume: 0.5 }, { at: 10.2, sound: 'fox-yip', volume: 0.8 }, { at: 21, sound: 'rustle', volume: 0.4 }]
 
 function Fox({ life, active }) {
@@ -111,9 +147,9 @@ function Fox({ life, active }) {
     const head = useRef(null)
     const tail = useRef(null)
     const legs = useRef([])
-    const parts = useMemo(() => foxParts(), [])
+    const parts = prebuilt('forest-fox', foxParts)
     const material = useMemo(() => animalMaterial(), [])
-    useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); material.dispose() }, [parts, material])
+    useLayoutEffect(() => () => material.dispose(), [material])
     const marks = useRef({})
     useFrame(({ camera, clock }, delta) => {
         const group = fox.current
@@ -131,7 +167,9 @@ function Fox({ life, active }) {
         // Out of the trees to the path, a pause to look at whoever is there, and on.
         const first = smooth(0, 8, e)
         const second = smooth(14, 22, e)
-        const x = THREE.MathUtils.lerp(-dir * 17, middle, first) + (dir * 18 - middle) * second
+        const from = dir > 0 ? FOX_ENDS[0] : FOX_ENDS[1]
+        const to = dir > 0 ? FOX_ENDS[1] : FOX_ENDS[0]
+        const x = THREE.MathUtils.lerp(from, middle, first) + (to - middle) * second
         const moving = e < 8 || e > 14 ? 1 - smooth(7, 8, e) * (1 - smooth(14, 15, e)) : 0
         const phase = e * 19
         group.position.set(x, Math.abs(Math.sin(phase)) * 0.025 * moving, z)
@@ -150,7 +188,7 @@ function Fox({ life, active }) {
         if (!active) return
         happeningMarks(now, marks.current, FOX_MARKS, mark => playMuseumSound(mark.sound, { at: [x, 0.4, z], volume: mark.volume, reach: 26 }))
     })
-    return <group ref={fox} visible={false} scale={1.15}>
+    return <group ref={fox} name="fox" visible={false} scale={1.15}>
         <mesh geometry={parts.body} material={material} />
         <group ref={head} position={[0, 0.47, 0.33]}><mesh geometry={parts.head} material={material} /></group>
         <group ref={tail} position={[0, 0.36, -0.26]}><mesh geometry={parts.tail} material={material} /></group>
@@ -162,16 +200,16 @@ function Fox({ life, active }) {
 }
 
 // Where the deer comes out of the trees (from deep in, to the meadow's edge).
-const DEER_SPOTS = [[[13.6, -36], [8.9, -26.6]], [[-12.2, -34], [-8.6, -25.4]]]
+const DEER_SPOTS = [[[7.2, -37.5], [6.4, -26.2]], [[-12.2, -34], [-8.6, -25.4]]]
 const DEER_MARKS = [{ at: 1.2, sound: 'twig-snap', volume: 0.5 }, { at: 17.1, sound: 'twig-snap', volume: 0.7 }, { at: 25.5, sound: 'rustle', volume: 0.5 }]
 
 function Deer({ life, active }) {
     const deer = useRef(null)
     const head = useRef(null)
     const legs = useRef([])
-    const parts = useMemo(() => deerParts(), [])
+    const parts = prebuilt('forest-deer', deerParts)
     const material = useMemo(() => animalMaterial(), [])
-    useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); material.dispose() }, [parts, material])
+    useLayoutEffect(() => () => material.dispose(), [material])
     const marks = useRef({})
     useFrame(({ camera }, delta) => {
         const group = deer.current
@@ -214,7 +252,7 @@ function Deer({ life, active }) {
         if (!active) return
         happeningMarks(now, marks.current, DEER_MARKS, mark => playMuseumSound(mark.sound, { at: [x, 0.6, z], volume: mark.volume, reach: 30 }))
     })
-    return <group ref={deer} visible={false}>
+    return <group ref={deer} name="deer" visible={false}>
         <mesh geometry={parts.body} material={material} />
         <group ref={head} position={[0, 1.12, 0.42]}><mesh geometry={parts.head} material={material} /></group>
         {[[-0.11, 0.34], [0.11, 0.34], [-0.11, -0.36], [0.11, -0.36]].map(([lx, lz], index) => <group key={index}
@@ -285,7 +323,7 @@ function Owl({ life, active, sky }) {
         if (!active) return
         happeningMarks(now, marks.current, OWL_MARKS, mark => playMuseumSound('owl-hoot', { at: mark.at3.toArray(), volume: mark.volume, reach: 40, wet: 0.55 }))
     })
-    return <group ref={owl} visible={false} scale={1.4}>
+    return <group ref={owl} name="owl" visible={false} scale={1.4}>
         <mesh geometry={body} material={material} />
         {[0, 1].map(index => <group key={index} ref={element => { wings.current[index] = element }} position={[index ? -0.1 : 0.1, 0.04, 0]}>
             <mesh geometry={wing} material={material} />
@@ -301,10 +339,10 @@ function Owl({ life, active, sky }) {
 const METEOR_FRAGMENT = /* glsl */`
 uniform float opacity; varying vec2 vUv;
 void main() {
-    float along = vUv.x;
-    float core = exp(-pow((vUv.y - 0.5) * 7.0, 2.0));
-    float a = pow(along, 2.6) * core * opacity;
-    gl_FragColor = vec4(mix(vec3(0.6, 0.75, 1.0), vec3(1.0, 0.97, 0.9), along) * (1.0 + 2.0 * smoothstep(0.92, 1.0, along)), a);
+float along = vUv.x;
+float core = exp(-pow((vUv.y - 0.5) * 7.0, 2.0));
+float a = pow(along, 2.6) * core * opacity;
+gl_FragColor = vec4(mix(vec3(0.6, 0.75, 1.0), vec3(1.0, 0.97, 0.9), along) * (1.0 + 2.0 * smoothstep(0.92, 1.0, along)), a);
 }`
 
 const METEORS = 6
@@ -367,14 +405,14 @@ function Meteors({ life, sky }) {
 const RAINBOW_FRAGMENT = /* glsl */`
 uniform float opacity; varying vec3 vLocal;
 vec3 band(float x) {
-    return clamp(vec3(abs(x * 6.0 - 3.0) - 1.0, 2.0 - abs(x * 6.0 - 2.0), 2.0 - abs(x * 6.0 - 4.0)), 0.0, 1.0);
+return clamp(vec3(abs(x * 6.0 - 3.0) - 1.0, 2.0 - abs(x * 6.0 - 2.0), 2.0 - abs(x * 6.0 - 4.0)), 0.0, 1.0);
 }
 void main() {
-    float r = length(vLocal.xy);
-    float x = clamp((r - 0.9) / 0.1, 0.0, 1.0);
-    float edge = smoothstep(0.0, 0.18, x) * smoothstep(1.0, 0.82, x);
-    float foot = smoothstep(-0.05, 0.35, vLocal.y);
-    gl_FragColor = vec4(band(x) * edge * foot * opacity, 1.0);
+float r = length(vLocal.xy);
+float x = clamp((r - 0.9) / 0.1, 0.0, 1.0);
+float edge = smoothstep(0.0, 0.18, x) * smoothstep(1.0, 0.82, x);
+float foot = smoothstep(-0.05, 0.35, vLocal.y);
+gl_FragColor = vec4(band(x) * edge * foot * opacity, 1.0);
 }`
 
 function Rain({ life, sky, active }) {
@@ -454,7 +492,7 @@ const BREEZE_MARKS = [{ at: 0.3, x: -12, sound: 'wind-gust', volume: 1 }, { at: 
 const DESIGN = {
     fog: new THREE.Color('#c79f74'), dayFog: new THREE.Color('#aeb8b0'), nightFog: new THREE.Color('#0b0f1c'),
     moon: new THREE.Color('#8aa4ff'), white: new THREE.Color('#ffffff'), nightSky: new THREE.Color('#9ab0e8'),
-    treelineNight: new THREE.Color('#1c2436'), treelineDay: new THREE.Color('#e0e4dc'),
+    treelineNight: new THREE.Color('#1c2436'), treelineDay: new THREE.Color('#e0e4dc'), canopy: new THREE.Color('#5c6a48'),
 }
 
 // Sky, fog, lights and glows by the visitor's clock. The glade was designed
@@ -507,7 +545,7 @@ function Daylight({ sky, visible, skyRef, sunRef, firefliesRef, dustRef, treelin
         for (const [material, base] of dust) material.uniforms.opacity.value = base * (1 - 0.75 * night)
         for (const material of treeline) material.color.copy(DESIGN.white).lerp(DESIGN.treelineDay, day).lerp(DESIGN.treelineNight, night)
         if (water) {
-            water.uniforms.skyColour.value.copy(sky.top).multiplyScalar(0.6)
+            water.uniforms.skyColour.value.copy(sky.top).lerp(DESIGN.canopy, 0.6).multiplyScalar(0.55)
             water.uniforms.sunColour.value.copy(sky.sun).lerp(DESIGN.moon, night).multiplyScalar(1 - 0.6 * night)
         }
         if (visible) {
