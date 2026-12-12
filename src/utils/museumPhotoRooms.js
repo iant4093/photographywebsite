@@ -36,6 +36,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             ...[-1, 1].flatMap(side => [box(side * 7.35, -3.75, 1.0, 4.7), box(side * 6.55, -20.2, 2.0, 2.0)]),
             // A torpedo on its trolley and a stack of equipment cases, either side of the walkway.
             box(-5.4, -6.8, 1.3, 3.3), box(5.5, -7.0, 1.7, 2.7),
+            // The work light behind the console.
+            box(-3.2, -16.8, 0.9, 0.9),
             // Cabinets under the monitor wall.
             box(0, -24.05, 12.4, 1.0), ...[-1, 1].map(side => box(side * 7.0, -23.5, 3.3, 1.0, -side * 0.32)),
             // Lava channels along both side walls.

@@ -2,16 +2,18 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, blurredLayer, glowTexture, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, glowTexture, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { LairLife } from './LairLife'
 import { AmmoCrates, CommandChair, WorkLight } from './LairProps'
+import { lavaCrackMaterial, rockPush, rockSurface, stalactiteGeometry } from './LairRock'
+import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
-import { deskDetails, deskGeometry, deskSlope, drumGeometry, keyboardTexture, onDesk, torpedoGeometry } from './LairShapes'
+import { bezelGeometry, deskBackParts, deskDetails, deskGeometry, deskSlope, drumGeometry, keyboardTexture, onDesk, rackParts, torpedoGeometry } from './LairShapes'
 
 // The Island Lair: a command deck carved into a volcano. A curved wall of
 // monitors fills the far end; the photo takes the great centre screen. Lava
@@ -105,66 +107,6 @@ const rockTexture = () => paintedTexture('lair-rock2', 1024, (context, size, ran
         })
     }
 }, { repeat: [3, 2] })
-
-// Glowing lava veins climbing the cave walls from the trenches. Bright at the
-// foot of the wall, thinning out as they climb.
-const veinTexture = () => {
-    const texture = paintedTexture('lair-veins', 1024, (context, size, random) => {
-        context.fillStyle = '#000000'
-        context.fillRect(0, 0, size, size)
-        context.lineCap = 'round'
-        context.lineJoin = 'round'
-        const veins = []
-        const grow = (x, y, angle, reach, width, depth) => {
-            const points = [[x, y]]
-            const top = y - reach
-            while (y > top) {
-                angle += (random() - 0.5) * 0.75
-                angle = Math.max(-Math.PI / 2 - 1.1, Math.min(-Math.PI / 2 + 1.1, angle))
-                x += Math.cos(angle) * 7
-                y += Math.sin(angle) * 7
-                points.push([x, y])
-                if (depth < 2 && random() < 0.03) grow(x, y, angle + (random() < 0.5 ? -0.9 : 0.9), reach * 0.35, width * 0.6, depth + 1)
-            }
-            veins.push({ points, width })
-        }
-        for (let index = 0; index < 8; index += 1) {
-            grow((index + random() * 0.7) * size / 8, size + 8, -Math.PI / 2 + (random() - 0.5) * 0.6, size * (0.12 + random() * 0.4), 2 + random() * 2.5, 0)
-        }
-        // Each vein in four chunks, thinning toward its tip, as whole paths.
-        const strokeVeins = (target, colour, scale) => {
-            target.lineCap = 'round'
-            target.lineJoin = 'round'
-            target.strokeStyle = colour
-            for (const { points, width } of veins) {
-                const chunk = Math.ceil(points.length / 4)
-                for (let part = 0; part < 4; part += 1) {
-                    const slice = points.slice(part * chunk, (part + 1) * chunk + 1)
-                    if (slice.length < 2) continue
-                    target.lineWidth = Math.max(0.5, width * scale * (1 - 0.22 * part))
-                    for (const dx of [-size, 0, size]) {
-                        target.beginPath()
-                        target.moveTo(slice[0][0] + dx, slice[0][1])
-                        for (const [x, y] of slice.slice(1)) target.lineTo(x + dx, y)
-                        target.stroke()
-                    }
-                }
-            }
-        }
-        // A soft glow: wide strokes, blurred once.
-        blurredLayer(context, size, 7, layer => strokeVeins(layer, 'rgba(190,45,0,0.7)', 5))
-        strokeVeins(context, '#ff5a12', 1.6)
-        strokeVeins(context, '#ffd27a', 0.55)
-        // A warm haze along the foot of the wall.
-        const haze = context.createLinearGradient(0, size, 0, size * 0.72)
-        haze.addColorStop(0, 'rgba(255,80,16,0.5)')
-        haze.addColorStop(1, 'rgba(255,80,16,0)')
-        context.fillStyle = haze
-        context.fillRect(0, size * 0.72, size, size * 0.28)
-    }, { repeat: [4, 1] })
-    texture.wrapT = THREE.ClampToEdgeWrapping
-    return texture
-}
 
 // Deck plates: big bevelled steel plates, alternate ones with diamond tread,
 // riveted, scuffed and oil-stained.
@@ -747,24 +689,17 @@ function AlarmLighting({ alarm, consoleTop }) {
 
 // --------------------------------------------------------------------- cave
 
-// A rock surface: a plane pushed in and out by layered waves.
-function rockWall(width, height, seed, depth = 0.9) {
-    const geometry = new THREE.PlaneGeometry(width, height, Math.round(width * 3), Math.round(height * 3))
-    const random = seeded(seed)
-    const waves = Array.from({ length: 9 }, (_, index) => [random() * 6, random() * 6, 0.25 + index * 0.4, random() * 10])
-    const position = geometry.getAttribute('position')
-    for (let index = 0; index < position.count; index += 1) {
-        const x = position.getX(index)
-        const y = position.getY(index)
-        let push = 0
-        for (const [a, b, frequency, phase] of waves) push += Math.sin(x * frequency * (0.5 + a / 6) + phase) * Math.cos(y * frequency * (0.4 + b / 6) - phase) / (1 + frequency)
-        position.setZ(index, push * depth)
-    }
-    geometry.computeVertexNormals()
-    return geometry
-}
-
 const VEIN_GLOW = new THREE.Color('#ff5a1a')
+
+// The cave's rock shell (a few hundred thousand noise samples: built ahead in idle time).
+const caveGeometries = () => ({
+    right: rockSurface(28, 11, 3),
+    leftNear: rockSurface(10, 11, 5),
+    leftFar: rockSurface(13.2, 11, 7),
+    overSilo: rockSurface(5, 3.2, 11, 0.5),
+    end: rockSurface(26, 11, 9),
+    ceiling: rockSurface(26, 30, 17, 1.2, 3),
+})
 
 // The boulders glow where the lava laps at them, hotter in a surge.
 function hotRockMaterial(basalt) {
@@ -793,14 +728,16 @@ function hotRockMaterial(basalt) {
 }
 
 function Cave({ theme, alarm, ambience }) {
-    const { wall, ceiling, basalt, hotRock } = useMemo(() => {
+    const { wall, ceiling, basalt, hotRock, dripstone } = useMemo(() => {
         const rock = rockTexture()
         const relief = reliefMaps(rock, { strength: 2.6, roughness: [0.92, 0.72] })
         const basalt = new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#7d716a', flatShading: true })
         return {
             basalt, hotRock: hotRockMaterial(basalt),
-            wall: new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#c2a898', emissiveMap: veinTexture(), emissive: '#ff5a1a', emissiveIntensity: 1.0 }),
-            ceiling: new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#7a6a62' }),
+            wall: lavaCrackMaterial(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#c8ac9a', vertexColors: true, emissive: '#ff5a1a', emissiveIntensity: 1.0 })),
+            ceiling: new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#80706a', vertexColors: true }),
+            // Stalactites catch a little of the lava's light from below.
+            dripstone: new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#a08c80', vertexColors: true, emissive: '#ff6a2a', emissiveIntensity: 0.07 }),
         }
     }, [])
     // The veins breathe, slowly; under the alarm they flare red, throbbing.
@@ -812,30 +749,33 @@ function Cave({ theme, alarm, ambience }) {
         wall.emissive.copy(VEIN_GLOW).lerp(ALARM_RED, level * 0.7)
         hotRock.userData.heat.value = (0.85 + 0.15 * Math.sin(t * 1.3)) * (1 + 1.6 * ambience.surge + level)
     })
-    const geometries = useMemo(() => ({
-        right: rockWall(28, 11, 3),
-        leftNear: rockWall(10, 11, 5),
-        leftFar: rockWall(13.2, 11, 7),
-        overSilo: rockWall(5, 3.2, 11, 0.5),
-        end: rockWall(26, 11, 9),
-        ceiling: rockWall(26, 30, 17, 1.2),
-    }), [])
-    // Stalactites along the edges of the ceiling, kept clear of the view to the screen.
+    const geometries = useMemo(() => prebuilt('lair-cave', caveGeometries), [])
+    // Stalactites along the edges of the ceiling, kept clear of the view to
+    // the screen, the trusses, catwalks and cable runs, each rooted in the
+    // ceiling's own surface (its broad drape buried in the rock).
     const stalactites = useMemo(() => {
         const random = seeded(41)
-        const items = []
-        for (let index = 0; index < 34; index += 1) {
+        const ceiling = rockPush(17, 1.2)
+        const top = (x, z) => theme.height + 0.4 - ceiling(x, z + 13)
+        const items = [[], []]
+        for (let index = 0; index < 44; index += 1) {
             const side = index % 2 ? 1 : -1
-            const x = side * (7.4 + random() * 3.8)
-            const z = -1 - random() * 24
-            const length = 0.8 + random() * 2.2
-            // None over the monitor wall's top row or the silo's lintel.
-            if (z < -19.5 || x < -10 && z < -8 && z > -14.8) continue
-            items.push({ position: [x, theme.height + 0.4, z], scale: [0.25 + random() * 0.3, length, 0.25 + random() * 0.3], rotation: [Math.PI + (random() - 0.5) * 0.3, random() * 6, 0] })
+            const x = side * (7.2 + random() * 4)
+            const z = -0.6 - random() * 24.6
+            let length = 0.7 + random() * 2.1
+            const width = 0.38 + random() * 0.4
+            if (z < -19.5 || (x < -10 && z < -8 && z > -14.8)) continue
+            if ([-3.5, -9.5, -15.5, -21.2].some(truss => Math.abs(z - truss) < 0.35 + width)) continue
+            const root = Math.max(...[[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => top(x + dx * width * 0.6, z + dz * width * 0.6)))
+            // Clear of the catwalk's handrail, and short over the cable runs sagging between the trusses.
+            const lowest = Math.abs(x) < 7.3 ? 7.0 : (Math.abs(x) < 9.0 ? 8.5 : 7.2)
+            length = Math.min(length, root - lowest)
+            if (length < 0.45) continue
+            items[index % 3 ? 0 : 1].push({ position: [x, root + 0.06, z], scale: [width, length, width * (0.8 + random() * 0.4)], rotation: [(random() - 0.5) * 0.12, random() * 6, (random() - 0.5) * 0.12] })
         }
         return items
     }, [theme])
-    const spike = useMemo(() => new THREE.ConeGeometry(1, 1, 7, 1).translate(0, 0.5, 0), [])
+    const spikes = useMemo(() => [stalactiteGeometry(3), stalactiteGeometry(8, true)], [])
     // Boulders heaped at the foot of the walls, half sunk in the lava.
     const boulders = useMemo(() => {
         const random = seeded(43)
@@ -852,7 +792,14 @@ function Cave({ theme, alarm, ambience }) {
         }
         return items
     }, [])
-    const boulder = useMemo(() => rockGeometry(5, 1, 2, 0.8), [])
+    // Smooth-shaded, the icosahedron's seams welded.
+    const boulder = useMemo(() => {
+        const faceted = rockGeometry(5, 1, 3, 0.8)
+        faceted.deleteAttribute('normal')
+        const geometry = mergeVertices(faceted)
+        geometry.computeVertexNormals()
+        return geometry
+    }, [])
     const columns = useMemo(() => {
         const random = seeded(23)
         const result = []
@@ -877,7 +824,7 @@ function Cave({ theme, alarm, ambience }) {
         <mesh geometry={geometries.end} material={wall} position={[0, 4.6, -theme.length - 0.4]} />
         <mesh geometry={geometries.end} material={wall} position={[0, 4.6, 1.5]} rotation={[0, Math.PI, 0]} />
         <mesh geometry={geometries.ceiling} material={ceiling} position={[0, theme.height + 0.4, -13]} rotation={[Math.PI / 2, 0, 0]} />
-        <Instances geometry={spike} material={ceiling} items={stalactites} />
+        {spikes.map((spike, index) => <Instances key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
         <Instances geometry={boulder} material={hotRock} items={boulders} />
         <Instances geometry={column} material={basalt} items={columns} />
     </group>
@@ -1001,7 +948,7 @@ function LavaChannels({ theme, quality, alarm, ambience }) {
             {/* Lava light thrown up the cave wall. */}
             <mesh position={[side * (half - 0.35), 2.6, middle]} rotation={[0, -side * Math.PI / 2, 0]}>
                 <planeGeometry args={[length, 5.4]} />
-                <meshBasicMaterial map={wallGlow()} color="#ff5a1a" transparent opacity={0.5} blending={THREE.AdditiveBlending}
+                <meshBasicMaterial map={wallGlow()} color="#ff5a1a" transparent opacity={0.36} blending={THREE.AdditiveBlending}
                     depthWrite={false} toneMapped={false} />
             </mesh>
             {rails.filter(rail => Math.sign(rail.x) === side).map(rail => <group key={rail.z}>
@@ -1280,7 +1227,10 @@ function ServerRacks({ alarm }) {
         const step = Math.floor(clock.elapsedTime * 5)
         leds.offset.y = ((step * 37) % 256) / 256
     })
-    const { darkSteel, amber } = materials()
+    const { darkSteel, amber, panel } = materials()
+    const hardware = useMemo(() => rackParts(), [])
+    const label = useMemo(() => new THREE.MeshStandardMaterial({ color: '#d8d4c8', roughness: 0.6, emissive: '#2a2824', emissiveIntensity: 0.5 }), [])
+    useEffect(() => () => { hardware.steel.dispose(); hardware.labels.dispose(); label.dispose() }, [hardware, label])
     const post = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
     const posts = useMemo(() => [-1, 1].flatMap(side => {
         // Rack-local (x along the run, z out of the face) to world.
@@ -1295,7 +1245,9 @@ function ServerRacks({ alarm }) {
     }, [])
     return <group>
         {[-1, 1].map(side => <group key={side} position={[side * 7.35, 0, -3.4]} rotation={[0, -side * Math.PI / 2, 0]}>
-            <mesh material={darkSteel} position={[0, 1.2, -0.06]}><boxGeometry args={[3.7, 2.4, 0.95]} /></mesh>
+            <mesh material={panel} position={[0, 1.2, -0.06]}><boxGeometry args={[3.7, 2.4, 0.95]} /></mesh>
+            <mesh geometry={hardware.steel} material={darkSteel} />
+            <mesh geometry={hardware.labels} material={label} />
             <mesh geometry={face} material={faceMaterial} position={[0, 1.2, 0.42]} />
             {/* Plinth and top cable tray. */}
             <mesh material={darkSteel} position={[0, 2.48, -0.06]}><boxGeometry args={[3.8, 0.16, 1.0]} /></mesh>
@@ -1365,14 +1317,23 @@ function MonitorWall({ screen, photo, portal, alarm }) {
         for (const monitor of monitors) monitor.material.uniforms.alarm.value = level
     })
     for (const monitor of monitors) monitor.material.uniforms.map.value = photo?.texture ?? null
-    const bezels = useMemo(() => monitors.map(monitor => ({ position: monitor.position, rotation: [0, monitor.rotationY, 0], scale: [monitor.width + 0.18, monitor.height + 0.14, 0.2] })), [monitors])
+    // Bezels, one instanced set per size of monitor.
+    const bezels = useMemo(() => {
+        const sizes = new Map()
+        for (const { width, height, position, rotationY } of monitors) {
+            const key = `${width}x${height}`
+            if (!sizes.has(key)) sizes.set(key, { geometry: bezelGeometry(width, height), items: [] })
+            sizes.get(key).items.push({ position, rotation: [0, rotationY, 0] })
+        }
+        return [...sizes.values()]
+    }, [monitors])
+    useEffect(() => () => bezels.forEach(bezel => bezel.geometry.dispose()), [bezels])
     const [cx, cy, cz] = screen.position
     // [x, z, width, height, rotationY]
     const cabinets = useMemo(() => [[cx, cz - 0.1, 11.6, 0.8, 0], ...[-1, 1].flatMap(side => [[cx + side * 7.3, cz + 0.45, 3.0, 1.2, -side * 0.32],
         [cx + side * 10.3, cz + 1.95, 3.0, 1.2, -side * 0.62]])].map(([x, z, width, height, rotation]) => ({
         x, z, width, height, rotation, toe: scaleUV(new THREE.PlaneGeometry(width, 0.18), width / 0.42, 0.43),
     })), [cx, cz])
-    const box = useMemo(() => new THREE.BoxGeometry(1, 1, 1).translate(0, 0, -0.6), [])
     return <group>
         {/* The great screen, a heavy frame and its cabinet. */}
         <mesh material={panel} position={[cx, cy, cz - 0.18]}><boxGeometry args={[11.8, 7.2, 0.3]} /></mesh>
@@ -1386,7 +1347,7 @@ function MonitorWall({ screen, photo, portal, alarm }) {
         {monitors.map((monitor, index) => <group key={index} position={monitor.position} rotation={[0, monitor.rotationY, 0]}>
             <mesh material={monitor.material}><planeGeometry args={[monitor.width, monitor.height - 0.08]} /></mesh>
         </group>)}
-        <Instances geometry={box} material={darkSteel} items={bezels} />
+        {bezels.map(bezel => <Instances key={bezel.geometry.uuid} geometry={bezel.geometry} material={darkSteel} items={bezel.items} />)}
         {/* Cabinets under the wall, with a lit kick strip and hazard-painted toe. */}
         {cabinets.map(({ x, z, width, height, rotation, toe }) => <group key={`${x},${z}`} position={[x, 0, z]} rotation={[0, rotation, 0]}>
             <mesh material={panel} position={[0, height / 2, -0.35]}><boxGeometry args={[width, height, 1.0]} /></mesh>
@@ -1406,7 +1367,7 @@ function MonitorWall({ screen, photo, portal, alarm }) {
 const DESKS = [[0, -14.2, 6.2, 0], [-4.35, -13.35, 3, -0.55], [4.35, -13.35, 3, 0.55]]
 
 function Console({ alarm, scope, active }) {
-    const { panel, red, cyan, darkSteel } = materials()
+    const { panel, red, cyan, darkSteel, amber, warm } = materials()
     const top = useMemo(() => {
         const texture = consoleTexture()
         return new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.9, roughness: 0.3, metalness: 0.2 })
@@ -1415,6 +1376,19 @@ function Console({ alarm, scope, active }) {
     const desks = useMemo(() => DESKS.map(([x, z, width, rotation], index) => ({ x, z, width, rotation, body: deskGeometry(width), details: deskDetails(width),
         screens: [-1, 1].map(side => ({ x: side * width * 0.26, material: monitorMaterial([1, 2, 6, 3, 4, 1][index * 2 + (side > 0 ? 1 : 0)], [0, 0, 1, 1], '#ffffff') })) })), [])
     useTime(desks.flatMap(desk => desk.screens.map(screen => screen.material)))
+    // The desks' backs, all three in one: access panels, cable glands where
+    // the floor cables run in, and service lamps.
+    const backs = useMemo(() => {
+        const matrix = new THREE.Matrix4()
+        const parts = DESKS.map(([x, z, width, rotation], index) => {
+            const glands = index === 0 ? [[-1.6, 3], [0.4, 3], [1.8, 2]] : [[Math.sign(x) * 0.546, 2]]
+            const back = deskBackParts(width, glands)
+            matrix.compose(new THREE.Vector3(x, 0, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotation), new THREE.Vector3(1, 1, 1))
+            return { steel: back.steel.applyMatrix4(matrix), lamps: back.lamps.applyMatrix4(matrix) }
+        })
+        return { steel: mergeGeometries(parts.map(part => part.steel)), lamps: mergeGeometries(parts.map(part => part.lamps)) }
+    }, [])
+    useEffect(() => () => { backs.steel.dispose(); backs.lamps.dispose() }, [backs])
     useEffect(() => () => desks.forEach(desk => { desk.body.dispose(); desk.details.keys.dispose(); desk.details.knobs.dispose(); desk.screens.forEach(screen => screen.material.dispose()) }), [desks])
     // (The desk's bevel stands its faces 12 mm proud of the profile.)
     const [slopeZ, slopeY] = onDesk(0.5, 0.016)
@@ -1436,6 +1410,23 @@ function Console({ alarm, scope, active }) {
             <mesh material={cyan} position={[0, 0.07, 0.525]}><boxGeometry args={[width - 0.3, 0.02, 0.02]} /></mesh>
             {x !== 0 && <AlarmBeacon alarm={alarm} position={[Math.sign(x) * 1.15, 1.26, -0.4]} phase={x} />}
         </group>)}
+        <mesh geometry={backs.steel} material={darkSteel} userData={{ clipOk: true }} />
+        <mesh geometry={backs.lamps} material={amber} />
+        {/* A work light behind the console, aimed at its back and the cable runs, and the light it throws. */}
+        <WorkLight position={[-3.2, 0, -16.8]} yaw={0.85} darkSteel={darkSteel} warm={warm} />
+        <mesh position={[-1.7, 0.014, -15.7]} rotation={[-Math.PI / 2, 0, -0.85]} renderOrder={2}>
+            <planeGeometry args={[3.2, 4.2]} />
+            <meshBasicMaterial map={glowTexture(1.3)} color="#ffb070" transparent opacity={0.5} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+        </mesh>
+        <mesh position={[-1.2, 0.7, -14.875]} rotation={[0, Math.PI, 0]} renderOrder={2}>
+            <planeGeometry args={[3.4, 1.4]} />
+            <meshBasicMaterial map={glowTexture(1.2)} color="#ffb070" transparent opacity={0.34} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+        </mesh>
+        {/* The service lamps' spill on the deck behind each desk. */}
+        {DESKS.map(([x, z, width, rotation]) => <mesh key={x} position={[x - Math.sin(rotation) * 0.9, 0.012, z - Math.cos(rotation) * 0.9]} rotation={[-Math.PI / 2, 0, rotation]} renderOrder={2}>
+            <planeGeometry args={[width + 0.6, 1.4]} />
+            <meshBasicMaterial map={glowTexture(1.4)} color="#ff9a3a" transparent opacity={0.24} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+        </mesh>)}
         <BigRedButton alarm={alarm} scope={scope} active={active} red={red} panel={panel} />
         <AlarmLighting alarm={alarm} consoleTop={top} />
     </group>
@@ -1521,7 +1512,7 @@ function BlastDoor() {
         </group>)}
         <mesh position={[0, 2.6, 0.13]} rotation={[0, 0, Math.PI]}>
             <planeGeometry args={[7, 5.2]} />
-            <meshBasicMaterial map={wallGlow()} color="#ffb070" transparent opacity={0.22} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            <meshBasicMaterial map={wallGlow()} color="#ffb070" transparent opacity={0.34} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
         </mesh>
         <Glow position={[0, 6.3, 0.4]} color="#ff2a1a" size={1.4} opacity={0.6} />
     </group>
@@ -1652,3 +1643,5 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
         <LairLife world={world} visible={visible} ambience={ambience} />
     </group>
 }
+
+prebuildWhenIdle([() => prebuilt('lair-cave', caveGeometries)])

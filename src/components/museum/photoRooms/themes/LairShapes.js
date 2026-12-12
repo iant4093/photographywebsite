@@ -286,3 +286,78 @@ export function torpedoGeometry() {
     for (const z of [-0.2, 0.15]) parts.push([new THREE.CylinderGeometry(0.02, 0.02, 0.03, 8), [0, 0.35, z]])
     return mergeParts(parts)
 }
+
+// ------------------------------------------------- desk backs, racks, bezels
+
+// The back of a desk (desk-local; the back face at z -0.65): two access
+// panels with framed edges, louvred vents, pulls and screws; a gland plate
+// low down wherever floor cables run in ([x, cables]); and a strip of
+// service lamps under the bridge (`lamps`).
+export function deskBackParts(width, glands) {
+    const steel = []
+    const z = -0.65
+    for (const side of [-1, 1]) {
+        const cx = side * width / 4
+        const pw = width / 2 - 0.22
+        for (const y of [0.22, 1.02]) steel.push([new THREE.BoxGeometry(pw, 0.03, 0.024), [cx, y, z - 0.012]])
+        for (const dx of [-1, 1]) steel.push([new THREE.BoxGeometry(0.03, 0.83, 0.024), [cx + dx * pw / 2, 0.62, z - 0.012]])
+        for (let row = 0; row < 5; row += 1) steel.push([new THREE.BoxGeometry(pw * 0.55, 0.012, 0.05), [cx, 0.5 + row * 0.07, z - 0.022], [-0.6, 0, 0]])
+        steel.push([new THREE.BoxGeometry(0.18, 0.022, 0.03), [cx, 0.9, z - 0.03]])
+        for (const [dx, y] of [[-1, 0.27], [1, 0.27], [-1, 0.97], [1, 0.97]]) {
+            steel.push([new THREE.CylinderGeometry(0.011, 0.011, 0.008, 8), [cx + dx * (pw / 2 - 0.06), y, z - 0.004], [Math.PI / 2, 0, 0]])
+        }
+    }
+    for (const [x, count] of glands) steel.push([new THREE.BoxGeometry(count * 0.09 + 0.1, 0.1, 0.03), [x, 0.3, z - 0.012]])
+    const lamps = mergeParts([[new THREE.BoxGeometry(width - 0.5, 0.016, 0.012), [0, 1.16, z - 0.007]]])
+    return { steel: mergeParts(steel), lamps }
+}
+
+// Server-rack hardware for one run of three cabinets (rack-local: the run
+// along x, 3.7 m; the faces at z 0.42; body from z -0.535): swing handles
+// and key locks on each door, louvred side panels at both ends, levelling
+// feet, a cable ladder rising from the top, and small label plates.
+export function rackParts() {
+    const steel = []
+    const labels = []
+    for (const cx of [-1.2, 0, 1.2]) {
+        steel.push([new THREE.BoxGeometry(0.025, 0.26, 0.022), [cx + 0.48, 1.2, 0.5]])
+        for (const dy of [-0.11, 0.11]) steel.push([new THREE.BoxGeometry(0.02, 0.02, 0.06), [cx + 0.48, 1.2 + dy, 0.46]])
+        steel.push([new THREE.CylinderGeometry(0.014, 0.014, 0.03, 10), [cx + 0.48, 1.4, 0.445], [Math.PI / 2, 0, 0]])
+        labels.push([new THREE.BoxGeometry(0.22, 0.06, 0.006), [cx - 0.3, 2.28, 0.428]])
+        // Levelling feet under each corner.
+        for (const dx of [-0.52, 0.52]) for (const z of [-0.45, 0.32]) steel.push([new THREE.CylinderGeometry(0.03, 0.04, 0.04, 8), [cx + dx, 0.02, z]])
+    }
+    for (const end of [-1, 1]) {
+        const x = end * 1.86
+        steel.push([new THREE.BoxGeometry(0.02, 2.2, 0.86), [x, 1.2, -0.06]])
+        for (const [y0, rows] of [[0.35, 7], [1.55, 7]]) {
+            for (let row = 0; row < rows; row += 1) steel.push([new THREE.BoxGeometry(0.035, 0.014, 0.6), [x + end * 0.018, y0 + row * 0.07, -0.06], [0, 0, end * 0.6]])
+        }
+        for (const y of [0.25, 1.2, 2.15]) steel.push([new THREE.BoxGeometry(0.03, 0.02, 0.8), [x + end * 0.012, y, -0.06]])
+    }
+    // A cable ladder from the top tray up toward the catwalk.
+    for (const dz of [-0.2, 0.2]) steel.push([new THREE.BoxGeometry(0.05, 1.6, 0.03), [1.3, 3.36, dz - 0.1]])
+    for (let rung = 0; rung < 6; rung += 1) steel.push([new THREE.BoxGeometry(0.03, 0.02, 0.4), [1.3, 2.7 + rung * 0.27, -0.1]])
+    return { steel: mergeParts(steel), labels: mergeParts(labels) }
+}
+
+// A monitor's bezel and housing (`width` × `height` of picture): a bevelled
+// frame round the glass, a rounded body behind with vents in its top, and a
+// mounting arm back to the wall. The glass at z 0.
+export function bezelGeometry(width, height) {
+    const outer = new THREE.Shape()
+    const w = width / 2 + 0.07
+    const h = height / 2 + 0.05
+    outer.moveTo(-w, -h); outer.lineTo(w, -h); outer.lineTo(w, h); outer.lineTo(-w, h); outer.closePath()
+    const hole = new THREE.Path()
+    const hw = width / 2 + 0.005
+    const hh = height / 2 - 0.035
+    hole.moveTo(-hw, -hh); hole.lineTo(-hw, hh); hole.lineTo(hw, hh); hole.lineTo(hw, -hh); hole.closePath()
+    outer.holes.push(hole)
+    const parts = [[new THREE.ExtrudeGeometry(outer, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 2, curveSegments: 1 }), [0, 0, -0.03]]]
+    parts.push([new THREE.BoxGeometry(width + 0.1, height + 0.06, 0.16), [0, 0, -0.13]])
+    for (let x = -width / 2 + 0.2; x < width / 2 - 0.15; x += 0.12) parts.push([new THREE.BoxGeometry(0.06, 0.012, 0.1), [x, height / 2 + 0.035, -0.13]])
+    parts.push([new THREE.CylinderGeometry(0.05, 0.05, 0.4, 10), [0, 0, -0.4], [Math.PI / 2, 0, 0]])
+    parts.push([new THREE.BoxGeometry(0.3, 0.3, 0.03), [0, 0, -0.22]])
+    return mergeParts(parts)
+}

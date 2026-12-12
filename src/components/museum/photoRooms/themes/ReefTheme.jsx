@@ -11,7 +11,7 @@ import { fireMuseumFlash } from '../../museumEffects'
 import { ReefLife } from './ReefLife'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
-import { bake, limb, liveRockGeometry, rubbleGardenGeometry, seagrassGeometry } from './ReefGarden'
+import { bake, boulderGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
 import { anchorParts, bellJarGeometry, benchParts, cabinetParts, chestParts, chimneyGeometry, crateParts, helmetParts, scallopGeometry, tinyFishGeometry, tripodGeometry } from './ReefShapes'
 
 // Reef Dome: a glass dome on the sea floor, ribbed and riveted in old brass.
@@ -456,15 +456,29 @@ function causticSand() {
             .replace('#include <color_fragment>', `#include <color_fragment>
                 // Broad patches of darker, wetter sand and paler drifts, so the floor never reads flat.
                 float sandPatch = kitNoise(vec3(vCausticWorld.xz * 0.16, 2.0)) * 0.6 + kitNoise(vec3(vCausticWorld.xz * 0.9, 5.0)) * 0.4;
-                diffuseColor.rgb *= (0.58 + 0.5 * sandPatch) * vec3(0.92, 0.88, 0.8);`)
+                diffuseColor.rgb *= (0.58 + 0.5 * sandPatch) * vec3(0.92, 0.88, 0.8);
+                // Wave ripples: skewed ridges (a steep lee face) about 20 cm apart,
+                // bending and breaking up across the floor, raised as a normal so
+                // they catch the light; flattened where the current is slack.
+                vec2 rippleAt = vCausticWorld.xz;
+                vec2 rippleDir = normalize(vec2(0.32, 1.0) + 0.35 * vec2(kitNoise(vec3(rippleAt * 0.11, 7.0)) - 0.5, 0.0));
+                float ripplePhase = dot(rippleAt, rippleDir) * 31.0 + kitNoise(vec3(rippleAt * 0.6, 1.0)) * 9.0 + kitNoise(vec3(rippleAt * 2.2, 4.0)) * 1.6;
+                float rippleFade = 1.0 - smoothstep(0.6, 2.2, fwidth(ripplePhase));
+                float rippleAmount = (0.35 + 0.65 * smoothstep(0.25, 0.65, kitNoise(vec3(rippleAt * 0.3, 3.0)))) * rippleFade;
+                float rippleHeight = sin(ripplePhase) + 0.3 * sin(2.0 * ripplePhase);
+                vec2 rippleSlope = rippleDir * (cos(ripplePhase) + 0.6 * cos(2.0 * ripplePhase)) * 0.42 * rippleAmount;
+                diffuseColor.rgb *= 1.0 + 0.09 * rippleHeight * rippleAmount;`)
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+                normal = normalize(normal + (viewMatrix * vec4(-rippleSlope.x, 0.0, -rippleSlope.y, 0.0)).xyz);`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 float caustic = reefCaustics(vCausticWorld.xz, time);
                 float fade = 1.0 - smoothstep(18.0, 40.0, length(vCausticWorld.xz - vec2(0.0, -12.0)));
-                totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.27 * fade * causticLight + vec3(0.02, 0.05, 0.06);
+                caustic *= 0.7 + 0.3 * rippleHeight * rippleAmount;
+                totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.16 * fade * causticLight + vec3(0.02, 0.05, 0.06);
                 float plankton = pow(kitNoise(vec3(vCausticWorld.xz * 3.0, time * 0.6)), 6.0) * (0.6 + 0.4 * sin(time * 2.0 + vCausticWorld.x));
                 totalEmissiveRadiance += vec3(0.15, 0.95, 0.85) * plankton * causticTide * 1.6;`)
     }
-    material.customProgramCacheKey = () => 'reef-caustics-web-2'
+    material.customProgramCacheKey = () => 'reef-caustics-web-3'
     return material
 }
 
@@ -577,25 +591,29 @@ function PortholeLamps({ angles }) {
 
 // ---------------------------------------------------------------- sea life
 
+// Giant kelp in three heights, a forest round the dome.
+const KELP_HEIGHTS = [4.5, 7.5, 11]
+const kelpForest = index => prebuilt(`reef-kelp:${index}`, () => giantKelpGeometry(5 + index * 7, KELP_HEIGHTS[index]))
+
 function Kelp({ quality }) {
-    const geometry = useMemo(() => kelpGeometry(), [])
+    const geometries = useMemo(() => KELP_HEIGHTS.map((_, index) => kelpForest(index)), [])
     const material = useMemo(() => swayMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide, emissive: '#0f2a10', emissiveIntensity: 0.5 },
-        { amount: 0.16, speed: 0.8 }), [])
+        { amount: 0.005, speed: 0.8 }), [])
     useShaderTime([material])
+    useLayoutEffect(() => () => material.dispose(), [material])
     const items = useMemo(() => {
         const random = seeded(14)
-        const items = []
-        for (let index = 0; index < (quality === 'high' ? 220 : 90); index += 1) {
+        const items = [[], [], []]
+        for (let index = 0; index < (quality === 'high' ? 170 : 70); index += 1) {
             const angle = random() * Math.PI * 2
             const radius = 17 + random() * 24
-            const h = 3 + random() * 8
             const tone = 0.8 + random() * 0.4
-            items.push({ position: [Math.cos(angle) * radius, 0, -12 + Math.sin(angle) * radius * 1.1], rotation: [0, random() * 6, 0],
-                scale: [1 + random() * 0.5, h, 1 + random() * 0.5], color: new THREE.Color(tone, tone, tone * 0.9) })
+            items[Math.min(2, Math.floor(random() * 3.2))].push({ position: [Math.cos(angle) * radius, 0, -12 + Math.sin(angle) * radius * 1.1], rotation: [0, random() * 6, 0],
+                scale: 0.85 + random() * 0.35, color: new THREE.Color(tone, tone, tone * 0.9) })
         }
         return items
     }, [quality])
-    return <Instances geometry={geometry} material={material} items={items} />
+    return <group>{geometries.map((geometry, index) => <Instances key={index} geometry={geometry} material={material} items={items[index]} />)}</group>
 }
 
 // Coral gardens around the dome, plus the two planters inside it.
@@ -698,10 +716,11 @@ function Corals({ quality, planters }) {
 // Boulders outside the dome, crusted with barnacles.
 function Boulders({ quality }) {
     const rock = rockTexture()
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 3, roughness: [0.95, 0.7] }), color: '#e0dccc',
-        emissive: '#123a3a', emissiveIntensity: 0.45 }), [rock])
+    // Coloured by the stone's own vertex paint; the rock texture only roughens its surface.
+    const material = useMemo(() => new THREE.MeshStandardMaterial({ ...reliefMaps(rock, { strength: 3, roughness: [0.95, 0.7] }), color: '#d8d4c8',
+        vertexColors: true, emissive: '#123a3a', emissiveIntensity: 0.3 }), [rock])
     const barnacleMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [])
-    const shapes = useMemo(() => [rockGeometry(141, 1, 3, 0.6), rockGeometry(147, 1, 3, 0.75)], [])
+    const shapes = useMemo(() => [prebuilt('reef-boulder:0', () => boulderGeometry(141)), prebuilt('reef-boulder:1', () => boulderGeometry(147))], [])
     const barnacle = useMemo(() => bake([[new THREE.CylinderGeometry(0.025, 0.06, 0.07, 7, 1, true).translate(0, 0.035, 0), C('#d8d0c0')],
         [new THREE.CircleGeometry(0.024, 7).rotateX(-Math.PI / 2).translate(0, 0.06, 0), C('#3a3430')]]), [])
     const { rocks, barnacles } = useMemo(() => {
@@ -1259,7 +1278,7 @@ function BrassFrame({ screen, photo, portal, brass, dark }) {
 // Mounds of live rock for the coral gardens inside the dome.
 function Planters({ planters, rock }) {
     const material = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 3.4, roughness: [0.95, 0.7] }), vertexColors: true,
-        emissive: '#1a2a28', emissiveIntensity: 0.45 }), [rock])
+        color: '#f4ece4', emissive: '#1a2a28', emissiveIntensity: 0.45 }), [rock])
     return <group>
         {planters.map(({ geometry, position, rotationY, scale }, index) => <mesh key={index} geometry={geometry} material={material}
             position={position} rotation={[0, rotationY, 0]} scale={scale} />)}
@@ -1268,7 +1287,7 @@ function Planters({ planters, rock }) {
 
 // Shells, starfish and pebbles strewn over the sand inside.
 function FloorScatter({ quality, theme }) {
-    const { shells, stars } = useMemo(() => {
+    const { shells, stars, pebbles, shards } = useMemo(() => {
         const random = seeded(51)
         const shells = []
         const stars = []
@@ -1291,8 +1310,55 @@ function FloorScatter({ quality, theme }) {
             list.push({ position: [x, 0, z], rotation: [0, random() * 6, 0], scale: 0.6 + random() * 0.8,
                 color: new THREE.Color(['#f2d6c0', '#e8b890', '#fff0e0', '#ff8a6a', '#ffb050', '#c0a080'][Math.floor(random() * 6)]) })
         }
-        return { shells, stars }
+        // Pebbles and broken shell: scattered thin over the floor, gathered
+        // thicker round the planters and in a band in from the glass.
+        const pebbles = []
+        const shards = []
+        const stones = ['#8a8478', '#6a655c', '#a49a88', '#4a4844', '#b8ac94', '#7a6a58']
+        const shellTones = ['#f4e8dc', '#e8c8b0', '#fff4ea', '#d8b49a', '#f0d0d8']
+        const free = (x, z, margin) => !theme.obstacles.some(({ position: [ox, , oz], size: [w, , d], rotationY = 0, shade }) => {
+            if (shade === false) return false
+            const c = Math.cos(rotationY)
+            const s = Math.sin(rotationY)
+            const lx = (x - ox) * c - (z - oz) * s
+            const lz = (x - ox) * s + (z - oz) * c
+            return Math.abs(lx) < w / 2 + margin && Math.abs(lz) < d / 2 + margin
+        })
+        const centres = [...theme.obstacles.slice(0, 2).map(({ position: [x, , z], size: [w] }) => [x, z, w * 0.75]),
+            ...Array.from({ length: 10 }, (_, index) => { const a = index / 10 * Math.PI * 2 + 0.3; return [Math.cos(a) * DOME.rx * 0.76, DOME.z + Math.sin(a) * DOME.rz * 0.76, 1.0] })]
+        for (let index = 0; index < (quality === 'high' ? 520 : 220); index += 1) {
+            let x
+            let z
+            if (index % 3) {
+                const [cx, cz, reach] = centres[Math.floor(random() * centres.length)]
+                const a = random() * Math.PI * 2
+                const r = reach * (0.55 + random() * 0.7)
+                x = cx + Math.cos(a) * r
+                z = cz + Math.sin(a) * r
+            } else {
+                const a = random() * Math.PI * 2
+                const r = Math.sqrt(random()) * 0.94
+                x = Math.cos(a) * DOME.rx * r
+                z = DOME.z + Math.sin(a) * DOME.rz * r
+            }
+            // Short of the sand drifts and rubble gardens at the glass's foot.
+            if (((x / DOME.rx) ** 2 + ((z - DOME.z) / DOME.rz) ** 2) > 0.68 || (Math.abs(x) < 1.2 && z > -19.4) || !free(x, z, 0.12)) continue
+            if (random() < 0.62) {
+                const size = 0.015 + random() ** 2 * 0.065
+                pebbles.push({ position: [x, size * 0.12, z], rotation: [0, random() * 6, 0], scale: [size * (1 + random() * 0.5), size, size],
+                    color: new THREE.Color(stones[Math.floor(random() * stones.length)]).multiplyScalar(0.85 + random() * 0.3) })
+            } else {
+                const size = 0.018 + random() * 0.03
+                shards.push({ position: [x, 0.004, z], rotation: [random() < 0.3 ? Math.PI : 0, random() * 6, 0], scale: size,
+                    color: new THREE.Color(shellTones[Math.floor(random() * shellTones.length)]) })
+            }
+        }
+        return { shells, stars, pebbles, shards }
     }, [quality, theme])
+    const pebble = useMemo(() => pebbleGeometry(), [])
+    const shard = useMemo(() => shellShardGeometry(), [])
+    const grit = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.85 }), [])
+    useLayoutEffect(() => () => { pebble.dispose(); shard.dispose(); grit.dispose() }, [pebble, shard, grit])
     const shell = useMemo(() => scallopGeometry(), [])
     const star = useMemo(() => {
         const shape = new THREE.Shape()
@@ -1309,6 +1375,8 @@ function FloorScatter({ quality, theme }) {
     return <group>
         <Instances geometry={shell} material={material} items={shells} />
         <Instances geometry={star} material={material} items={stars} />
+        <Instances geometry={pebble} material={grit} items={pebbles} />
+        <Instances geometry={shard} material={material} items={shards} />
     </group>
 }
 
@@ -1459,6 +1527,8 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
             const z = DOME.z + Math.sin(angle) * DOME.rz * r
             if (z > -2.5 && Math.abs(x) < 3) continue
             if (avoid.some(([ax, az, radius]) => Math.hypot(x - ax, z - az) < radius)) continue
+            // Each little garden on its own patch of sand, never grown into the next.
+            if (clusters.some(({ position: [cx, , cz] }) => Math.hypot(x - cx, z - cz) < 0.95)) continue
             clusters.push({ position: [x, 0, z], rotation: [0, random() * 6, 0], scale: 0.8 + random() * 0.6,
                 color: new THREE.Color().setScalar(0.8 + random() * 0.3) })
         }
@@ -1687,6 +1757,9 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
 // The heavy ground cover, built in idle time once the theme has loaded.
 prebuildWhenIdle([
     () => prebuilt('reef-seagrass', () => seagrassGeometry(7)),
+    ...KELP_HEIGHTS.map((_, index) => () => kelpForest(index)),
+    () => prebuilt('reef-boulder:0', () => boulderGeometry(141)),
+    () => prebuilt('reef-boulder:1', () => boulderGeometry(147)),
     () => prebuilt('reef-rubble:0', () => rubbleGardenGeometry(11)),
     () => prebuilt('reef-rubble:1', () => rubbleGardenGeometry(29, '#f0a050', '#a8b4e0')),
     ...[0, 1].map(index => () => {
