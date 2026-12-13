@@ -267,6 +267,8 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
     const jumpDetail = createMuseumAvatarJump(pose, bones, standScale)
     let crouchWeight = 0
     let walkWeight = 0
+    // The stride holds still in the air, so a running jump keeps its split.
+    let airHold = 0
     let emoteWeight = 0
     let wasSitting = null
     let hadSecondary = true
@@ -303,7 +305,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
             })
             return { radius, lowest, top }
         },
-        update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, height = 0, reducedMotion,
+        update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, height = 0, windup = 0, reducedMotion,
             emote, canBlendEmote, tightSpace, viewer, crouch = 0, bench = null, secondary = true }) {
             face.clearHeadOffset()
             emoteBlend.clear()
@@ -335,9 +337,10 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
                 scene.position.y = -floor * standScale
                 if (wasSitting) savedBones.forEach(([bone, rotation]) => bone.quaternion.copy(rotation))
                 walkWeight = MathUtils.damp(walkWeight, emote ? 0 : MathUtils.smoothstep(speed, 0.08, 0.85), 9, delta)
+                airHold = MathUtils.damp(airHold, airborne && !portal ? 1 : 0, 24, delta)
                 idle.setEffectiveWeight(1 - walkWeight)
                 walk.setEffectiveWeight(walkWeight).setEffectiveTimeScale((locomotion.state.backward ? -1 : 1)
-                    * MathUtils.clamp(speed / strideSpeed, 0.45, 2.4))
+                    * MathUtils.clamp(speed / strideSpeed, 0.45, 2.4) * (1 - airHold))
                 const walkTime = walk.time
                 mixer.update(delta)
                 stance.apply(1 - walkWeight)
@@ -360,11 +363,11 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
             scene.rotation.y = locomotion.state.stride
             // An emote, a seat or a portal stands the body up.
             crouchWeight = seatedPose || portal ? 0 : crouch * (1 - emoteWeight)
-            // Knees draw up in the air and give on landing.
-            const jump = jumpDetail.update(delta, { height, airborne, enabled: !seatedPose && !portal && !emote })
-            const landing = jump.landing > crouchWeight
-            const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jump.landing), compact, landing ? jump.hands : 1)
-            jumpDetail.tuck()
+            // Wind-up, take-off, flight and landing (museumAvatarJump).
+            const jumpCrouch = jumpDetail.update(delta, { airborne, windup, speed, enabled: !seatedPose && !portal && !emote })
+            // The jump's crouch swings its own arms rather than resting the hands on the knees.
+            const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jumpCrouch), compact, jumpCrouch > crouchWeight ? 0 : 1)
+            jumpDetail.pose(height, compact)
             if (emote?.emote.speed) {
                 danceVelocity.set(
                     MathUtils.damp(danceVelocity.x, motionX, 19, delta), 0,

@@ -5,6 +5,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { onMuseumKitRenderer } from './kitRenderer'
 import { paintingRipple } from '../../../utils/museumPaintingRipple'
+import { fitPlate } from './signFit'
 
 // ------------------------------------------------------------------ random
 
@@ -586,6 +587,33 @@ void main() {
 const FRAME_DARK = new THREE.MeshStandardMaterial({ color: '#1d1a17', metalness: 0.6, roughness: 0.38 })
 const FRAME_GOLD = new THREE.MeshStandardMaterial({ color: '#c39a5a', metalness: 0.9, roughness: 0.28 })
 
+// The portal's name plate, sized to its text (see fitPlate): canvas pixels
+// per metre, so the lettering is equally sharp on every size of plate.
+const PLAQUE_PX = 440
+const PLAQUE_FONT = size => `500 ${size}px Georgia, serif`
+let plaqueMeasure = null
+function portalPlaque(label) {
+    if (!plaqueMeasure) plaqueMeasure = document.createElement('canvas').getContext('2d')
+    plaqueMeasure.font = PLAQUE_FONT(100)
+    const fit = fitPlate(label, text => plaqueMeasure.measureText(text).width / 100)
+    const texture = signTexture(`portal:${label}`, Math.round(fit.width * PLAQUE_PX), Math.round(fit.height * PLAQUE_PX), (context, width, height) => {
+        context.fillStyle = '#16120e'
+        context.fillRect(0, 0, width, height)
+        const inset = 0.016 * PLAQUE_PX
+        context.strokeStyle = '#b98a4e'
+        context.lineWidth = 0.011 * PLAQUE_PX
+        context.strokeRect(inset, inset, width - 2 * inset, height - 2 * inset)
+        context.fillStyle = '#f1dfbf'
+        const size = fit.font * PLAQUE_PX
+        context.font = PLAQUE_FONT(size)
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        const step = size * 1.22
+        fit.lines.forEach((line, index) => context.fillText(line, width / 2, height / 2 + (index - (fit.lines.length - 1) / 2) * step + size * 0.05))
+    })
+    return { texture, width: fit.width, height: fit.height }
+}
+
 // The way back to the album: a standing doorway of light behind the spawn.
 export function ExitPortal({ portal, label = 'Back to the album', colors = ['#2a3f66', '#b98a4e'] }) {
     const material = useMemo(() => new THREE.ShaderMaterial({
@@ -598,18 +626,7 @@ export function ExitPortal({ portal, label = 'Back to the album', colors = ['#2a
         material.uniforms.time.value = clock.elapsedTime
         material.uniforms.ripple.value = paintingRipple(portal).value
     })
-    const plaque = useMemo(() => signTexture(`portal:${label}`, 512, 96, (context, width, height) => {
-        context.fillStyle = '#16120e'
-        context.fillRect(0, 0, width, height)
-        context.strokeStyle = '#b98a4e'
-        context.lineWidth = 4
-        context.strokeRect(6, 6, width - 12, height - 12)
-        context.fillStyle = '#f1dfbf'
-        context.font = '500 40px Georgia, serif'
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.fillText(label, width / 2, height / 2 + 2)
-    }), [label])
+    const plaque = useMemo(() => portalPlaque(label), [label])
     const [x, y, z] = portal.position
     const width = 1.5
     const height = 2.3
@@ -629,9 +646,10 @@ export function ExitPortal({ portal, label = 'Back to the album', colors = ['#2a
             {[-1, 1].map(side => <mesh key={`beadh${side}`} material={FRAME_GOLD} position={[0, side * (height / 2 + 0.005), 0.06]}>
                 <boxGeometry args={[width, 0.03, 0.04]} />
             </mesh>)}
-            <mesh position={[0, height / 2 + 0.36, 0.08]}>
-                <planeGeometry args={[1.4, 0.26]} />
-                <meshBasicMaterial map={plaque} toneMapped={false} />
+            {/* Its foot stays just above the lintel; a longer name makes it wider, then taller. */}
+            <mesh position={[0, height / 2 + 0.23 + plaque.height / 2, 0.08]}>
+                <planeGeometry args={[plaque.width, plaque.height]} />
+                <meshBasicMaterial map={plaque.texture} toneMapped={false} />
             </mesh>
             <Glow position={[0, 0, 0.25]} color={colors[1]} size={3.4} opacity={0.35} />
         </group>

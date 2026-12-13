@@ -216,11 +216,24 @@ async function standUp(page) {
     }
 }
 
-// Walks up behind a parked chair (facing -z, 1.3 m away) and boards it.
+// Walks up behind a parked chair (facing -z, about 1.3 m away) and boards it.
+// The spot right behind wheelchair-2 is inside the reception desk chair, where
+// no visitor can stand (nor board from): step aside to the nearest open spot
+// with a clear way to the seat, as a visitor would.
 async function board(page, chairId) {
     await standUp(page)
     const chair = (await report(page)).parkedChairs.find(entry => entry.id === chairId)
-    await teleport(page, chair.x, chair.z + 1.3)
+    const spot = await page.evaluate(async ({ id, x, z }) => {
+        const { isMuseumVisitorPositionWalkable, MUSEUM_VISITOR_RADIUS } = await import('/src/utils/museumVisitorMotion.js')
+        const { museumWheelchairPathClear } = await import('/src/utils/museumWheelchairs.js')
+        const { world, chairs } = window.museumPerfWorld()
+        const { collisionWorld } = window.__museumVisitorColliders.current
+        const seat = chairs.find(item => item.id === id)
+        const spots = [1.3, 1.15, 1.45].flatMap(back => [0, 0.3, -0.3, 0.5, -0.5, 0.7, -0.7].map(side => ({ x: x + side, z: z + back })))
+        return spots.find(at => isMuseumVisitorPositionWalkable(collisionWorld, at.x, at.z, MUSEUM_VISITOR_RADIUS)
+            && museumWheelchairPathClear(world, chairs, seat, at, { x, z })) ?? { x, z: z + 1.3 }
+    }, { id: chairId, x: chair.x, z: chair.z })
+    await teleport(page, spot.x, spot.z)
     await face(page, 0)
     await wait(300)
     await page.locator('.museum-wheelchair-hud').getByText('Ride wheelchair').waitFor({ timeout: 8000 })

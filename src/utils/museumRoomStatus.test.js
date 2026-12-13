@@ -16,6 +16,17 @@ describe('museum room status', () => {
         expect(museumRoomStatusView({ mode: 'together', status: 'open', others: 0 }).label).toBe('Just you here')
     })
 
+    it('counts as here only the visitors in this same world', () => {
+        expect(museumRoomStatusView({ mode: 'together', status: 'open', others: 1, nearby: 0 })).toMatchObject({
+            label: 'Just you here · 1 elsewhere', hint: '1 other visitor is exploring another part of the gallery.',
+        })
+        expect(museumRoomStatusView({ mode: 'together', status: 'open', others: 3, nearby: 1, room: 2, rooms: 4 })).toMatchObject({
+            label: '2 visitors here · 2 elsewhere · Room 2', hint: '3 other visitors are exploring now, 1 of them here.',
+        })
+        // Never more here than in the whole gallery.
+        expect(museumRoomStatusView({ mode: 'together', status: 'open', others: 0, nearby: 2 }).label).toBe('Just you here')
+    })
+
     it('treats an unknown or missing status as still connecting', () => {
         expect(museumRoomStatusView({ mode: 'together', status: null }).label).toBe('Connecting…')
         expect(museumRoomStatusView({ mode: 'together', status: 'mystery' }).tone).toBe('pending')

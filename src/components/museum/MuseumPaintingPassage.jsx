@@ -5,6 +5,7 @@ import * as THREE from 'three'
 
 import { paintingRipple } from '../../utils/museumPaintingRipple'
 import MuseumMorphPass from './MuseumMorphPass'
+import { beginMuseumPassageView, endMuseumPassageView, museumPassageCamera, placeMuseumPassageView } from './museumPassageView'
 import { museumPhotoRoomWarmup } from './photoRooms/museumPhotoThemeLoader'
 
 const PASSAGE_PLAYBACK_RATE = 1.2
@@ -12,7 +13,9 @@ const PASSAGE_PLAYBACK_RATE = 1.2
 const WARMUP_HOLD = 1
 const smooth = THREE.MathUtils.smoothstep
 
-export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCross, onReveal, onArrive }) {
+// `view`, `world` and `passableRoomIds` let a third-person view follow the
+// player's avatar through the passage (museumPassageView).
+export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCross, onReveal, onArrive, view = null, world = null, passableRoomIds = null }) {
     const { camera } = useThree()
     const home = useRef(null)
     const flight = useRef(null)
@@ -20,6 +23,7 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
     useLayoutEffect(() => {
         flight.current = null
         if (!trip) return
+        const passage = beginMuseumPassageView(view?.current, camera, trip)
         const start = camera.position.clone()
         const facing = camera.quaternion.clone()
         const baseFov = camera.fov
@@ -30,7 +34,8 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
             // Where to come back to: gallery -> album -> photo nests, so keep a stack.
             if (trip.destination) home.current = [...(home.current ?? []), { position: start, quaternion: facing, painting: trip.painting }]
             orientation = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(start, target, camera.up))
-            const projected = target.clone().project(camera)
+            // Bend the frame about the painting as the frame is drawn (from behind the shoulder in third person).
+            const projected = target.clone().project(passage ? view.current.camera : camera)
             focus.set((projected.x + 1) / 2, (1 - projected.y) / 2)
             // End just in front of the print so the near clip plane cannot cut
             // through it if the visitor approached from an oblique angle.
@@ -54,14 +59,17 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
                 exitPortal = saved.painting
             }
         }
-        flight.current = { elapsed: 0, held: 0, start, facing, target, orientation, baseFov, focus, exitPortal }
+        // Where the avatar steps out, for the third-person view's arrival.
+        const arrival = passage && exitPortal ? { paintingId: exitPortal.id, painting: exitPortal, x: target.x, z: target.z, height: 0,
+            yaw: new THREE.Euler().setFromQuaternion(orientation, 'YXZ').y } : null
+        flight.current = { elapsed: 0, held: 0, start, facing, target, orientation, baseFov, focus, exitPortal, arrival }
         const uniform = paintingRipple(trip.painting)
         return () => {
             uniform.value = -1
             camera.fov = baseFov
             camera.updateProjectionMatrix()
         }
-    }, [camera, trip])
+    }, [camera, trip, view])
 
     useFrame((_, delta) => {
         const f = flight.current
@@ -98,6 +106,7 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
                 THREE.MathUtils.lerp(1 - f.focus.y, 0.5, centered),
             )
         }
+        placeMuseumPassageView(view?.current, camera, { t, reducedMotion, world, passableRoomIds, arrival: f.arrival })
         if (t === 1) {
             // On a slow machine the room may still be compiling: hold the
             // last moment of the jump a little rather than freeze on arrival.
@@ -107,9 +116,12 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
             }
             flight.current = null
             if (jumping) onCross()
-            else onArrive()
+            else {
+                endMuseumPassageView(view?.current)
+                onArrive()
+            }
         }
     })
     return <MuseumMorphPass reducedMotion={reducedMotion} phase={reducedMotion ? null : trip?.phase}
-        destinationBend={trip?.destination ? 0.12 : 1} motion={morph} />
+        destinationBend={trip?.destination ? 0.12 : 1} motion={morph} drawFrom={view ? cam => museumPassageCamera(view, cam) : null} />
 }

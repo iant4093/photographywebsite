@@ -59,7 +59,8 @@ function createMorphQuad() {
     return new FullScreenQuad(material)
 }
 
-export default function MuseumMorphPass({ phase, destinationBend, motion, reducedMotion }) {
+// `drawFrom(camera)`, if given, picks the camera the frame is drawn from.
+export default function MuseumMorphPass({ phase, destinationBend, motion, reducedMotion, drawFrom = null }) {
     const pass = useRef(null)
     useLayoutEffect(() => () => {
         const quad = pass.current
@@ -95,7 +96,7 @@ export default function MuseumMorphPass({ phase, destinationBend, motion, reduce
 
     // Only take over the renderer during the morph. Keep its shader and two
     // frame textures available for the return trip, at the current canvas size.
-    return phase ? <MorphFrame pass={pass} phase={phase} destinationBend={destinationBend} motion={motion} /> : null
+    return phase ? <MorphFrame pass={pass} phase={phase} destinationBend={destinationBend} motion={motion} drawFrom={drawFrom} /> : null
 }
 
 // While a morph is on screen it draws the whole frame (the scene, then the
@@ -103,14 +104,14 @@ export default function MuseumMorphPass({ phase, destinationBend, motion, reduce
 // eslint-disable-next-line react-refresh/only-export-components -- a shared flag, read by the page's renderer
 export const museumMorphFrame = { active: 0 }
 
-function MorphFrame({ pass, phase, destinationBend, motion }) {
+function MorphFrame({ pass, phase, destinationBend, motion, drawFrom }) {
     const hasDeparture = useRef(false)
     useLayoutEffect(() => {
         museumMorphFrame.active += 1
         return () => { museumMorphFrame.active -= 1 }
     }, [])
     useFrame(({ gl, scene, camera }) => {
-        gl.render(scene, camera)
+        gl.render(scene, drawFrom ? drawFrom(camera) : camera)
         const quad = pass.current ??= createMorphQuad()
         const u = quad.material.uniforms
         const frame = phase === 'jump' ? u.departure : u.destination

@@ -84,7 +84,9 @@ export function openMuseumRoom({
     onRosterChange = () => {},
     requestFrames = () => {},
     onStatus = () => {},
-    // Called with the room's head count, including this visitor.
+    // Called with (here, others): the room's head count including this
+    // visitor (every connection), and how many other visitors are exploring
+    // now (null from rooms that do not say; see room.js exploringOthers).
     onPresence = () => {},
     // Called when the room's wheelchair table for the current place changes.
     onWheelchairs = () => {},
@@ -116,10 +118,10 @@ export function openMuseumRoom({
     // the link only gets an occasional keep-alive (see connection.js). The
     // room tells everyone when someone arrives, and this visitor wakes at once.
     const quiet = () => roomCount <= 1
-    function presence(count) {
+    function presence(count, others = null) {
         const wasQuiet = quiet()
         roomCount = count
-        onPresence(count)
+        onPresence(count, others ?? null)
         if (wasQuiet && !quiet() && connection?.open) {
             connection.wake?.()
             lastSentPose = null
@@ -155,6 +157,9 @@ export function openMuseumRoom({
     const claims = new Map()
 
     let connection = null
+    // Before the connection's own pagehide handler drops the link (which
+    // leaves the world), so a rider's last position still goes out.
+    events?.addEventListener('pagehide', reportRide)
     connection = connect({
         url,
         simulate,
@@ -217,7 +222,7 @@ export function openMuseumRoom({
             parked = true
         }
         for (const id of visitors.keys()) fadeOut(id)
-        presence(1)
+        presence(1, 0)
         if (parked) notifyChairs()
     }
 
@@ -516,7 +521,7 @@ export function openMuseumRoom({
                 }
                 resync()
                 receiveChairs(message.chairs)
-                if (message.here !== undefined) presence(message.here)
+                if (message.here !== undefined) presence(message.here, message.others)
                 if (followPending) {
                     const found = message.follow ?? null
                     followPending = false
@@ -526,7 +531,7 @@ export function openMuseumRoom({
                 }
                 return
             case 'presence':
-                presence(message.here)
+                presence(message.here, message.others)
                 return
             case 'followed':
                 if (followWait) answerFollow(message.follow)
@@ -534,7 +539,7 @@ export function openMuseumRoom({
             case 'alive':
                 return
             case 'pong':
-                if (message.here !== undefined) presence(message.here)
+                if (message.here !== undefined) presence(message.here, message.others)
                 if (place) receiveChairs(message.chairs)
                 if (latest && !lastSentPose && ready()) sendPose()
                 checkClaims()
@@ -584,8 +589,12 @@ export function openMuseumRoom({
             }
             case 'chair-park': {
                 if (!inPlace(message)) return
-                if (pendingPark?.req === message.req && message.req != null) pendingPark = null
-                if (!applyPark(message)) return
+                // The answer to this visitor's own release: the chair stays
+                // exactly where they left it here, whatever the room rounded.
+                const own = message.req != null && pendingPark?.req === message.req && pendingPark.chair === message.chair
+                    ? pendingPark.pose : null
+                if (message.req != null && pendingPark?.req === message.req) pendingPark = null
+                if (!applyPark(own ? { ...message, ...own } : message)) return
                 if (ownChair === message.chair && message.req == null && claims.get(message.chair)?.state !== 'pending') {
                     revoke(message.chair)
                 }
@@ -615,8 +624,24 @@ export function openMuseumRoom({
         if (pose) release(chair, pose)
     }
 
+    // The room parks a chair near where it last saw the rider, and a rider
+    // nobody watches sends poses seldom (alone in the room, none at all).
+    // Tell it where the ride ended before getting up, so the chair stays there.
+    function finishRide(chair, at) {
+        const base = held ?? latest
+        if (ownChair !== chair || passage || !base || !samePlace(base, place) || !ready()) return
+        const sent = lastSentPose
+        if (sent?.wheelchair?.id === chair && Math.hypot(sent.x - at.x, sent.z - at.z) < POSE_PREDICTION.position
+            && Math.abs(angleDelta(sent.yaw, at.yaw)) < POSE_PREDICTION.yaw) return
+        latest = { ...base, x: at.x, z: at.z, yaw: at.yaw, speed: 0,
+            wheelchair: { id: chair, wheelAngle: at.wheelAngle, turnAngle: at.turnAngle } }
+        held = null
+        sendPose()
+    }
+
     function release(chair, { x, z, yaw, wheelAngle = 0, turnAngle = 0 }) {
         if (!place) return
+        finishRide(chair, { x, z, yaw, wheelAngle, turnAngle })
         if (ownChair === chair) ownChair = null
         claims.delete(chair)
         request += 1
@@ -651,8 +676,19 @@ export function openMuseumRoom({
         for (const [id, visitor] of visitors) if (visitor.receivedAt < oldest) fadeOut(id)
     }, 1000)
 
+    // Leaving the world (or the page) while riding parks the chair where the
+    // room last saw this visitor: make that where they are.
+    function reportRide() {
+        const newest = held ?? latest
+        const seat = !passage && newest?.wheelchair
+        if (seat && ownChair === seat.id && connection?.open) {
+            finishRide(seat.id, { x: newest.x, z: newest.z, yaw: newest.yaw, wheelAngle: seat.wheelAngle, turnAngle: seat.turnAngle })
+        }
+    }
+
     function leave() {
         if (!latest && !passage) return
+        reportRide()
         latest = null
         passage = null
         arrival = null
@@ -843,6 +879,7 @@ export function openMuseumRoom({
             timers.clearInterval(heartbeat)
             removals.forEach(timer => timers.clearTimeout(timer))
             events?.removeEventListener('pagehide', leave)
+            events?.removeEventListener('pagehide', reportRide)
             events?.document?.removeEventListener('visibilitychange', onVisibility)
             timers.clearTimeout(hiddenLeave)
             connection.close()

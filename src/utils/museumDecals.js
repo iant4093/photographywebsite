@@ -1,5 +1,6 @@
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from './museumLayout'
 import { ALBUM_HANG_HEIGHT } from './museumAlbumWing'
+import { MUSEUM_RUG } from './museumRugs'
 
 // Placement for MuseumDecals: soft contact shadows, corner occlusion and
 // light pools, as plain data so the layouts can be checked without WebGL.
@@ -10,8 +11,11 @@ import { ALBUM_HANG_HEIGHT } from './museumAlbumWing'
 // (a downward fan from a picture light at its top edge).
 export const MUSEUM_DECAL_SHAPES = Object.freeze({ ellipse: 0, box: 1, edge: 2, wash: 3 })
 
-// Floor decals float a few millimetres over parquet, stone and rugs.
+// Floor decals float a few centimetres over parquet and stone. The hall and
+// room runners stand taller and hide them (the pools light the bare floor);
+// a bench's shadow lies on its salon rug instead.
 const FLOOR_Y = 0.024
+const RUG_Y = MUSEUM_RUG.top + 0.003
 const UP = Object.freeze([0, 1, 0])
 
 export function floorShadow(x, z, width, depth, { rotationY = 0, shape = 'ellipse', strength = 0.4, y = FLOOR_Y } = {}) {
@@ -70,10 +74,10 @@ export function pictureWash(position, normal, { width = 4.6, top = 1.55, height 
 }
 
 // Width along the item's local x, depth along its local z.
-function furnitureShadow(item, { margin = 0.35, strength = 0.42, shape = 'box' } = {}) {
+function furnitureShadow(item, { margin = 0.35, strength = 0.42, shape = 'box', y = FLOOR_Y } = {}) {
     const [width, , depth = item.size[1]] = item.size
     return floorShadow(item.position[0], item.position[2], width + margin, depth + margin,
-        { rotationY: item.rotationY ?? 0, shape, strength })
+        { rotationY: item.rotationY ?? 0, shape, strength, y })
 }
 
 // Stretches of [from, to] left after cutting out the gaps.
@@ -131,7 +135,7 @@ export function museumGalleryDecals(layout, { ceilingLights = [], sconces = [] }
             ceilingY: roomCeilingY, inset: 0.15,
             openings: [{ side: entranceSide, from: room.centerZ - doorwayWidth / 2, to: room.centerZ + doorwayWidth / 2 }],
         }))
-        for (const bench of room.benches ?? []) shadows.push(furnitureShadow(bench))
+        for (const bench of room.benches ?? []) shadows.push(furnitureShadow(bench, { y: RUG_Y }))
         for (const plant of room.plants ?? []) shadows.push(plantShadow(plant))
         for (const display of room.displays ?? []) {
             shadows.push(furnitureShadow(display, { margin: 0.4, strength: 0.36 }))

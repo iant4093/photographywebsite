@@ -9,6 +9,9 @@ import {
 
 const ATTACHMENT_VERSION = 1
 const DROP_WINDOW_MS = 10000
+// How far from where the room last saw its rider a chair may be parked, plus
+// what a chair covers at top speed since that pose (a rider with nobody
+// watching sends poses seldom, or not at all while alone in the room).
 const PARK_REACH = 6
 
 function randomString(length, random) {
@@ -219,10 +222,13 @@ export function createMuseumRoom({
     function enterWorld(peer, state, pose) {
         const key = worldKey(pose)
         if (state.world === key) return false
+        const arriving = !state.world
         leaveWorld(peer, state)
         state.world = key
         getWorld(key)
         sendSnapshot(peer, state)
+        // Someone started exploring: everyone's count of who is here changes.
+        if (arriving) announce()
         return true
     }
 
@@ -312,8 +318,16 @@ export function createMuseumRoom({
             return
         }
         const resume = message.resume
-        const previousPeer = resume ? ids.get(resume.id) : null
-        const previous = previousPeer ? peers.get(previousPeer) : null
+        let previousPeer = resume ? ids.get(resume.id) : null
+        let previous = previousPeer ? peers.get(previousPeer) : null
+        if (previous && previous.token === resume.token && message.reload) {
+            // The same visitor's page reloaded before its old socket was seen
+            // closing: that session is over (its seat is left where it was),
+            // and this one takes its place rather than adding a visitor.
+            drop(previousPeer, previous)
+            close(previousPeer, CLOSE_CODES.replaced, 'replaced')
+            previousPeer = previous = null
+        }
         if (previous && previous.token === resume.token) {
             // The same visitor reconnected before its old socket was noticed closing.
             Object.assign(state, previous, { limiter: state.limiter, connectedAt: state.connectedAt, lastSeen: time, dropped: 0, errorAt: -Infinity })
@@ -340,7 +354,8 @@ export function createMuseumRoom({
         ids.set(state.id, peer)
         const resumed = Boolean(previous && previous.token === resume.token)
         send(peer, { type: 'welcome', version: PROTOCOL_VERSION, id: state.id, token: state.token, now: time,
-            maxVisitors, here: visitorCount(), ...(rooms > 1 ? { rooms } : {}), invite: state.invite, resumed, props: true,
+            maxVisitors, here: visitorCount(), others: exploringOthers(state, time), ...(rooms > 1 ? { rooms } : {}), invite: state.invite,
+            resumed, props: true,
             ...(state.world ? { chairs: chairTable(state.world) } : {}),
             ...(message.follow ? { follow: whereIs(message.follow, state, peer, time) } : {}) })
         if (state.world) sendSnapshot(peer, state)
@@ -350,9 +365,25 @@ export function createMuseumRoom({
     }
 
     // Outgoing messages are free, so every visitor hears each change at once.
+    // `here` counts every connection (quiet clients wake when it passes one);
+    // `others` only those exploring now, for the visitor count people see.
     function announce() {
-        const message = { type: 'presence', here: visitorCount() }
-        for (const [peer, state] of peers) if (state.welcomed) send(peer, message)
+        const here = visitorCount()
+        const time = now()
+        for (const [peer, state] of peers) {
+            if (state.welcomed) send(peer, { type: 'presence', here, others: exploringOthers(state, time) })
+        }
+    }
+
+    // Other visitors in a world who were heard from lately. A tab in the
+    // background leaves its world, and a link that dropped without closing
+    // goes silent long before the idle sweep: neither is anyone's company.
+    function exploringOthers(self, time) {
+        let count = 0
+        for (const state of peers.values()) {
+            if (state !== self && state.welcomed && state.world && time - state.lastSeen <= TIMING.visitorExpiryMs) count += 1
+        }
+        return count
     }
 
     // A join link's target, found by the invite code only that visitor was
@@ -449,11 +480,14 @@ export function createMuseumRoom({
                     ...(message.state != null ? { state: message.state } : {}) }, peer)
                 return
             }
-            case 'leave':
+            case 'leave': {
+                const left = Boolean(state.world)
                 leaveWorld(peer, state)
                 state.pose = null
                 persistPeer(peer)
+                if (left) announce()
                 return
+            }
             case 'alive':
                 // The hosted room answers this itself without waking; the
                 // in-browser room (and a room that has not set that up) here.
@@ -462,7 +496,7 @@ export function createMuseumRoom({
             case 'ping':
                 // The head count lets the entry panel show who is here before this
                 // visitor starts publishing and receives their poses.
-                send(peer, { type: 'pong', n: message.n, t: message.t, now: time, here: visitorCount(),
+                send(peer, { type: 'pong', n: message.n, t: message.t, now: time, here: visitorCount(), others: exploringOthers(state, time),
                     ...(state.world ? { chairs: chairTable(state.world) } : {}) })
                 return
             case 'chair-claim': {
@@ -500,7 +534,8 @@ export function createMuseumRoom({
                 if (entry && entry.rider === state.id) {
                     let { x, z } = message
                     const pose = state.pose
-                    if (pose && Math.hypot(x - pose.x, z - pose.z) > PARK_REACH) ({ x, z } = pose)
+                    const reach = PARK_REACH + MOVEMENT.rideSpeed * Math.max(0, time - state.poseAt) / 1000
+                    if (pose && Math.hypot(x - pose.x, z - pose.z) > reach) ({ x, z } = pose)
                     const park = parkChair(state, key, entry, { x, z, yaw: message.yaw,
                         wheelAngle: message.wheelAngle, turnAngle: message.turnAngle })
                     state.lastPark = { chair: message.chair, req: message.req }
@@ -570,15 +605,17 @@ export function createMuseumRoom({
         handle(peer, state, message, time)
     }
 
+    function drop(peer, state) {
+        peers.delete(peer)
+        if (!state.welcomed) return false
+        leaveWorld(peer, state)
+        if (ids.get(state.id) === peer) ids.delete(state.id)
+        return true
+    }
+
     function disconnect(peer) {
         const state = peers.get(peer)
-        if (!state) return
-        peers.delete(peer)
-        if (state.welcomed) {
-            leaveWorld(peer, state)
-            if (ids.get(state.id) === peer) ids.delete(state.id)
-            announce()
-        }
+        if (state && drop(peer, state)) announce()
     }
 
     // Activity the host saw without the room core: an auto-answered `alive`.

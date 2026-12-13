@@ -4,6 +4,7 @@ import { Glow, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '
 import { GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, bake, checkerTexture, boothClutter, menuBoards, standKitchen } from './DriveInInteriors'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { DRIVE_IN_MARQUEE, DRIVE_IN_TOWER as TOWER } from '../../../../utils/museumDriveInLot'
 import { bar, box, cylinder, lathe, metal, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
 
 // The Starlight Drive-In's built pieces, modelled part by part: the speaker
@@ -67,7 +68,7 @@ export function SpeakerPosts({ posts, env }) {
         for (const side of [-1, 1]) add.add('grille', new THREE.CircleGeometry(0.078, 24), [side * 0.22, 0.95, 0.0555])
         return { ...result, ...add.build() }
     }, [])
-    const items = useMemo(() => posts.map(post => ({ position: [post.position[0], 0, post.position[2]] })), [posts])
+    const items = useMemo(() => posts.map(post => ({ position: [post.position[0], 0, post.position[2]], rotation: [0, post.rotationY ?? 0, 0] })), [posts])
     return <MergedInstances name="speaker-posts" parts={parts} materials={materials} items={items} />
 }
 
@@ -88,10 +89,15 @@ const ticketSign = () => signTexture('drivein-tickets', 512, 128, (context, widt
 })
 
 
-// The ticket booth at the gate: a stucco base, a glazed booth lit from
-// inside (counter, register and a roll of tickets), a red roof with a
-// checker band, a ledge to pay across, and the TICKETS sign on its feet.
-const TICKET_GLOWS = [{ position: [0, 1.65, 0], color: '#ffc27a', size: 3.6, opacity: 0.4 }, { position: [0, 2.62, 0], color: '#ffa63a', size: 3.4, opacity: 0.4 }]
+// The ticket booth at the gate, a small kiosk: a stucco base, walls with a
+// framed service window to the lane (the counter runs out through it as the
+// sill, a pay ledge on brackets outside), glazed side windows, a lit room
+// inside (its things on the counter and on a shelf on the solid back wall),
+// a red roof with a checker band, an awning hung from the roof on stays,
+// and the TICKETS sign standing on the roof on posts with kickers.
+// In its frame the service window faces +z; the walls are 1.76 across.
+const TICKET_GLOWS = [{ position: [0, 1.6, 0.1], color: '#ffc27a', size: 3.2, opacity: 0.35 }, { position: [0, 2.62, 0.3], color: '#ffa63a', size: 3.0, opacity: 0.4 }]
+const KIOSK = { outer: 0.88, inner: 0.8, sill: 1.06, head: 1.9, top: 2.06, opening: 0.6, side: [-0.4, 0.5, 1.2] }
 export function TicketBooth({ position, rotationY, stucco, env }) {
     const materials = useMemo(() => ({
         stucco,
@@ -99,56 +105,98 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
         trim: metal('#d8d2c4', 0.3, 0.6, env),
         dark: new THREE.MeshStandardMaterial({ color: '#1c1a18', roughness: 0.7, vertexColors: true }),
         wood: new THREE.MeshStandardMaterial({ color: '#7a5434', roughness: 0.6, vertexColors: true }),
+        concrete: new THREE.MeshStandardMaterial({ color: '#7c7a74', roughness: 0.95, vertexColors: true }),
         board: new THREE.MeshStandardMaterial({ color: '#15181b', roughness: 0.6, vertexColors: true }),
         inside: new THREE.MeshBasicMaterial({ color: '#e7b678', side: THREE.BackSide, toneMapped: false, vertexColors: true }),
         glass: new THREE.MeshStandardMaterial({ color: '#cfe0ea', roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.16, envMap: env,
             envMapIntensity: 1.6, depthWrite: false, vertexColors: true }),
         checker: new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.6 }),
+        awning: new THREE.MeshStandardMaterial({ map: awningTexture([2, 1]), roughness: 0.8 }),
         clutter: new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ffe2bc' }),
     }), [stucco, env])
+    useLayoutEffect(() => () => ['red', 'trim', 'dark', 'wood', 'concrete', 'board', 'inside', 'glass', 'checker', 'awning', 'clutter'].forEach(key => materials[key].dispose()), [materials])
     const parts = useMemo(() => {
         const add = partsBuilder()
-        add.add('stucco', box(1.7, 1.1, 1.7), [0, 0.55, 0])
-        add.add('dark', box(1.76, 0.08, 1.76), [0, 0.04, 0])
-        add.add('trim', box(1.76, 0.04, 1.76), [0, 1.11, 0])
-        // The lit room: its inner walls, a counter, the register and a ticket roll.
-        add.add('inside', new THREE.BoxGeometry(1.56, 0.96, 1.56, 4, 4, 4), [0, 1.61, 0])
-        add.add('wood', box(1.5, 0.05, 0.42), [0, 1.42, 0.52])
-        // Corner posts, a rail at counter height and the transom over the glass.
-        for (const [x, z] of [[-0.79, -0.79], [0.79, -0.79], [-0.79, 0.79], [0.79, 0.79]]) add.add('red', box(0.08, 1.0, 0.08), [x, 1.6, z])
+        const { outer, inner, sill, head, top, opening } = KIOSK
+        const [back, front, low] = KIOSK.side
+        const wall = (outer + inner) / 2
+        const thick = outer - inner
+        add.add('concrete', box(1.96, 0.1, 1.96), [0, 0.05, 0])
+        add.add('stucco', box(outer * 2, sill - 0.1, outer * 2), [0, (sill + 0.1) / 2, 0])
+        add.add('red', box(1.8, 0.06, 1.8), [0, 1.0, 0])
+        // The walls above the counter, piece by piece round their openings.
+        for (const side of [-1, 1]) add.add('stucco', box(outer - opening, top - sill, thick), [side * (outer + opening) / 2, (sill + top) / 2, wall])
+        add.add('stucco', box(opening * 2, top - head, thick), [0, (head + top) / 2, wall])
+        add.add('stucco', box(outer * 2, top - sill, thick), [0, (sill + top) / 2, -wall])
         for (const side of [-1, 1]) {
-            add.add('red', box(1.5, 0.05, 0.05), [0, 2.06, side * 0.79])
-            add.add('red', box(0.05, 0.05, 1.5), [side * 0.79, 2.06, 0])
-            add.add('red', box(0.05, 0.04, 1.5), [side * 0.79, 1.5, 0])
+            const x = side * wall
+            add.add('stucco', box(thick, low - sill, inner * 2), [x, (sill + low) / 2, 0])
+            add.add('stucco', box(thick, top - head, inner * 2), [x, (head + top) / 2, 0])
+            add.add('stucco', box(thick, head - low, back + inner), [x, (low + head) / 2, (back - inner) / 2])
+            add.add('stucco', box(thick, head - low, inner - front), [x, (low + head) / 2, (front + inner) / 2])
+            // The side window's frame on the outside, its sill and its glass.
+            const face = side * (outer + 0.015)
+            for (const z of [back - 0.025, front + 0.025]) add.add('red', box(0.03, head - low + 0.05, 0.05), [face, (low + head + 0.05) / 2, z])
+            add.add('red', box(0.03, 0.05, front - back + 0.1), [face, head + 0.025, (back + front) / 2])
+            add.add('trim', box(0.06, 0.035, front - back + 0.14), [side * (outer + 0.03), low - 0.0175, (back + front) / 2])
+            add.add('glass', box(0.01, head - low, front - back), [x, (low + head) / 2, (back + front) / 2])
         }
-        add.add('red', box(1.5, 0.04, 0.05), [0, 1.5, -0.79])
-        // The front glass stops short: a gap to pay through, over the ledge.
-        add.add('glass', box(1.5, 0.52, 0.01), [0, 1.77, 0.79])
-        add.add('glass', box(1.5, 0.94, 0.01), [0, 1.6, -0.79])
-        for (const side of [-1, 1]) add.add('glass', box(0.01, 0.94, 1.5), [side * 0.79, 1.6, 0])
-        add.add('trim', box(1.0, 0.04, 0.32), [0, 1.14, 0.98])
-        for (const x of [-0.4, 0.4]) add.add('trim', bar([x, 1.12, 0.86], [x, 0.9, 0.86], 0.03, 0.03), [0, 0, 0])
-        for (const x of [-0.4, 0.4]) add.add('trim', bar([x, 0.92, 0.86], [x, 1.12, 1.1], 0.025, 0.025), [0, 0, 0])
-        // Roof: red slab, checker band underneath; the sign on two feet.
-        add.add('red', box(2.3, 0.14, 2.3), [0, 2.16, 0])
-        add.add('board', box(1.9, 0.6, 0.08), [0, 2.62, 0])
-        add.add('trim', box(1.94, 0.03, 0.1), [0, 2.935, 0])
-        add.add('trim', box(1.94, 0.03, 0.1), [0, 2.305, 0])
-        for (const x of [-0.75, 0.75]) {
-            add.add('dark', box(0.05, 0.1, 0.05), [x, 2.27, 0])
-            add.add('dark', box(0.16, 0.012, 0.12), [x, 2.236, 0])
+        // The service window: frame on the face, a sliding sash half across, the other half open to pay through.
+        const face = outer + 0.015
+        for (const side of [-1, 1]) add.add('red', box(0.05, head - sill + 0.01, 0.03), [side * (opening + 0.025), (sill + 0.04 + head + 0.05) / 2, face])
+        add.add('red', box(opening * 2 + 0.1, 0.05, 0.03), [0, head + 0.025, face])
+        add.add('glass', box(opening, head - sill - 0.04, 0.01), [-opening / 2, (sill + 0.04 + head) / 2, wall])
+        add.add('trim', box(0.03, head - sill - 0.04, 0.03), [0, (sill + 0.04 + head) / 2, wall])
+        for (const y of [sill + 0.055, head - 0.015]) add.add('trim', box(opening, 0.03, 0.03), [-opening / 2, y, wall])
+        // The counter inside, and the sill running out through the opening as the pay ledge, on two brackets.
+        add.add('wood', box(inner * 2, 0.04, 0.5), [0, sill + 0.02, inner - 0.25])
+        add.add('wood', box(opening * 2, 0.04, 0.26), [0, sill + 0.02, inner + 0.13])
+        for (const x of [-0.45, 0.45]) {
+            add.add('trim', box(0.06, 0.1, 0.02), [x, 0.9, outer + 0.01])
+            add.add('trim', bar([x, 0.88, outer + 0.012], [x, sill - 0.004, inner + 0.24], 0.03, 0.025), [0, 0, 0])
+        }
+        // The lit room (its near walls are culled, so it shows through the openings).
+        add.add('inside', new THREE.BoxGeometry(1.59, top - 0.005 - (sill + 0.005), 1.59, 4, 4, 4), [0, (top - 0.005 + sill + 0.005) / 2, 0])
+        // Roof: a red slab, the checker band above it and a cap.
+        add.add('red', box(2.1, 0.1, 2.1), [0, top + 0.05, 0])
+        add.add('checker', box(2.12, 0.08, 2.12), [0, top + 0.14, 0])
+        add.add('dark', box(2.0, 0.03, 2.0), [0, top + 0.195, 0])
+        // The awning, hung from the roof's front edge and held out on two stays.
+        const [awnFrom, awnTo] = [[1.07, top - 0.01], [1.5, top - 0.18]]
+        const slope = Math.atan2(awnFrom[1] - awnTo[1], awnTo[0] - awnFrom[0])
+        add.add('awning', box(1.5, 0.015, Math.hypot(awnTo[0] - awnFrom[0], awnFrom[1] - awnTo[1])), [0, (awnFrom[1] + awnTo[1]) / 2, (awnFrom[0] + awnTo[0]) / 2], [slope, 0, 0])
+        add.add('trim', rod([-0.78, awnFrom[1] + 0.005, awnFrom[0] + 0.01], [0.78, awnFrom[1] + 0.005, awnFrom[0] + 0.01], 0.015), [0, 0, 0])
+        for (const x of [-0.7, 0.7]) {
+            add.add('trim', box(0.05, 0.06, 0.04), [x, awnFrom[1] + 0.02, awnFrom[0]])
+            add.add('trim', bar([x, 1.6, outer + 0.012], [x, awnTo[1] - 0.015, awnTo[0] - 0.04], 0.025, 0.02), [0, 0, 0])
+            add.add('trim', box(0.06, 0.08, 0.015), [x, 1.6, outer + 0.0075])
+        }
+        // The TICKETS sign on the roof: a backer with a bright edge, two posts behind, kicked back to the roof.
+        const roof = top + 0.21
+        const [signY, signW, signH, signFace, signDepth] = [roof + 0.36, 1.7, 0.5, 0.14, 0.08]
+        add.add('board', box(signW, signH, signDepth), [0, signY, signFace - signDepth / 2])
+        for (const side of [-1, 1]) {
+            add.add('trim', box(signW + 0.02, 0.03, 0.03), [0, signY + side * signH / 2, signFace - 0.012])
+            add.add('trim', box(0.03, signH + 0.02, 0.03), [side * signW / 2, signY, signFace - 0.012])
+        }
+        const postTop = signY + signH / 2 - 0.06
+        const postZ = signFace - signDepth - 0.025
+        for (const x of [-0.55, 0.55]) {
+            add.add('dark', box(0.05, postTop - roof, 0.05), [x, (postTop + roof) / 2, postZ])
+            add.add('dark', box(0.14, 0.012, 0.12), [x, roof + 0.006, postZ])
+            add.add('dark', bar([x, roof + (postTop - roof) * 0.75, postZ - 0.02], [x, roof + 0.02, postZ - 0.4], 0.035), [0, 0, 0])
+            add.add('dark', box(0.1, 0.012, 0.1), [x, roof + 0.006, postZ - 0.4])
         }
         const built = add.build()
-        built.inside = bake(built.inside, [[0, 1.95, 0, 0.35]], { ambient: 0.75, floor: 1.0 })
+        built.inside = bake(built.inside, [[0, 1.85, 0.1, 0.35]], { ambient: 0.75, floor: 1.0 })
         built.clutter = boothClutter()
         return built
     }, [])
     const sign = useMemo(() => ticketSign(), [])
     return <group name="ticket-booth" position={position} rotation={[0, rotationY, 0]}>
         <Merged parts={parts} materials={materials} />
-        <mesh position={[0, 2.08, 0]} material={materials.checker}><boxGeometry args={[2.1, 0.06, 2.1]} /></mesh>
-        {[-1, 1].map(side => <mesh key={side} position={[0, 2.62, side * 0.042]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
-            <planeGeometry args={[1.8, 0.48]} /><meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} /></mesh>)}
+        <mesh position={[0, KIOSK.top + 0.57, 0.1425]}>
+            <planeGeometry args={[1.6, 0.42]} /><meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} /></mesh>
         <GlowSprites items={TICKET_GLOWS} />
     </group>
 }
@@ -229,7 +277,7 @@ const menuTexture = () => signTexture('drivein-menu2', 256, 288, (context, width
 
 // Frames, sashes and headers round the serving windows, brackets under the
 // counters, the awning's scalloped valance and stays, and the menu board on
-// the end wall. In the stand's frame: the front wall faces +z at z 2.3.
+// the open end wall. In the stand's frame: the front wall faces +z at z 2.3.
 export function StandFittings({ env }) {
     const materials = useMemo(() => ({
         trim: metal('#d8d2c4', 0.3, 0.6, env),
@@ -275,8 +323,8 @@ export function StandFittings({ env }) {
         add.add('valance', valance, [0, edge[1] + 0.005, edge[0] + 0.005])
         valance.dispose()
         add.add('steel', rod([-3.6, edge[1], edge[0]], [3.6, edge[1], edge[0]], 0.018), [0, 0, 0])
-        // The menu board's frame on the +x end wall.
-        add.add('board', roundedBox(0.06, 1.42, 1.28, 0.02), [3.53, 1.9, 0.6])
+        // The menu board's frame on the -x end wall (the +x end meets the projection tower).
+        add.add('board', roundedBox(0.06, 1.42, 1.28, 0.02), [-3.53, 1.9, 0.6])
         return add.build()
     }, [])
     const headers = ['HOT DOGS', 'POPCORN', 'COLD DRINKS']
@@ -284,74 +332,142 @@ export function StandFittings({ env }) {
         <Merged parts={parts} materials={materials} />
         {[-2, 0, 2].map((x, index) => <mesh key={x} position={[x, 2.25, 2.305]}>
             <planeGeometry args={[1.3, 0.18]} /><meshBasicMaterial map={windowHeader(headers[index])} toneMapped={false} /></mesh>)}
-        <mesh material={materials.menu} position={[3.565, 1.9, 0.6]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[1.12, 1.26]} /></mesh>
-        <Glow position={[3.9, 1.9, 0.6]} color="#ffb070" size={1.8} opacity={0.18} />
+        <mesh material={materials.menu} position={[-3.565, 1.9, 0.6]} rotation={[0, -Math.PI / 2, 0]}><planeGeometry args={[1.12, 1.26]} /></mesh>
+        <Glow position={[-3.9, 1.9, 0.6]} color="#ffb070" size={1.8} opacity={0.18} />
     </group>
 }
 
-// ---------------------------------------------------- projection booth
+// ---------------------------------------------------- projection tower
 
-// The booth's fittings: a framed door with a handle and step, a frame round
-// the projection port, a meter and conduit, a roof vent with its cap, a
-// rooftop air unit, and a downpipe. In the booth's frame (4.4 by 3.2).
-export function BoothFittings({ env }) {
+// The projection tower's fittings, in its frame (the front, to the lot and
+// the screen, faces +z): the upper booth's projection port with its frame
+// and sill, the projectionist's look-out port and a louvred vent beside it,
+// a vent stack and an air unit on its roof, a downpipe down its corner; on
+// the ground floor an extinguisher by the rewind window and the meter with
+// its conduit. The ground floor is 6.2 by 4.6 (front at z 2.3, roof at
+// 3.96); the booth on it 4.4 by 3.4 (front at z 1.9, roof at 6.7).
+export function TowerFittings({ env }) {
     const materials = useMemo(() => ({
         trim: metal('#8a2c2c', 0.5, 0.15, env),
         steel: metal('#6a6d70', 0.45, 0.65, env),
         dark: new THREE.MeshStandardMaterial({ color: '#1e2022', roughness: 0.7, vertexColors: true }),
-        door: metal('#5a3d2b', 0.6, 0.1, env),
-        concrete: new THREE.MeshStandardMaterial({ color: '#7c7a74', roughness: 0.95, vertexColors: true }),
-        brass: metal('#c9a45a', 0.3, 0.9, env),
     }), [env])
     const parts = useMemo(() => {
         const add = partsBuilder()
-        // Door on the +z face at x 1.2.
-        add.add('door', roundedBox(0.92, 2.08, 0.05, 0.01), [1.2, 1.28, 1.615])
-        for (const y of [0.75, 1.75]) add.add('door', roundedBox(0.7, 0.75, 0.012, 0.005), [1.2, y, 1.643])
-        for (const side of [-1, 1]) add.add('trim', box(0.07, 2.2, 0.07), [1.2 + side * 0.5, 1.34, 1.62])
-        add.add('trim', box(1.07, 0.07, 0.07), [1.2, 2.44, 1.62])
-        add.add('brass', sphere(0.035, 10, 8), [0.85, 1.25, 1.67])
-        add.add('brass', cylinder(0.03, 0.03, 0.02, 10), [0.85, 1.25, 1.648], [Math.PI / 2, 0, 0])
-        add.add('concrete', box(1.2, 0.12, 0.4), [1.2, 0.06, 1.86])
-        // The projection port's frame and a sill.
+        const { booth, port, front, roof } = TOWER
+        const face = booth.front
+        // The projection port's frame and sill.
         for (const side of [-1, 1]) {
-            add.add('trim', box(1.48, 0.08, 0.08), [0, 2.6 + side * 0.39, -1.62])
-            add.add('trim', box(0.08, 0.86, 0.08), [side * 0.7, 2.6, -1.62])
+            add.add('trim', box(1.48, 0.08, 0.08), [0, port + side * 0.39, face + 0.04])
+            add.add('trim', box(0.08, 0.7, 0.08), [side * 0.7, port, face + 0.04])
         }
-        add.add('trim', box(1.6, 0.05, 0.18), [0, 2.17, -1.66])
-        // The projectionist's look-out port beside it, a louvred vent, and
-        // an extinguisher on its bracket by the corner.
-        add.add('dark', box(0.42, 0.3, 0.02), [-1.35, 2.62, -1.605])
+        add.add('trim', box(1.6, 0.05, 0.18), [0, port - 0.455, face + 0.09])
+        // The look-out port and the louvred vent.
+        add.add('dark', box(0.42, 0.3, 0.02), [-1.45, port + 0.02, face + 0.01])
         for (const side of [-1, 1]) {
-            add.add('trim', box(0.52, 0.05, 0.06), [-1.35, 2.62 + side * 0.175, -1.62])
-            add.add('trim', box(0.05, 0.4, 0.06), [-1.35 + side * 0.235, 2.62, -1.62])
+            add.add('trim', box(0.52, 0.05, 0.06), [-1.45, port + 0.02 + side * 0.175, face + 0.03])
+            add.add('trim', box(0.05, 0.3, 0.06), [-1.45 + side * 0.235, port + 0.02, face + 0.03])
         }
-        add.add('steel', box(0.62, 0.42, 0.04), [1.35, 3.0, -1.615])
-        for (let slat = 0; slat < 5; slat += 1) add.add('dark', box(0.54, 0.05, 0.03), [1.35, 2.85 + slat * 0.075, -1.645], [0.6, 0, 0])
-        add.add('trim', cylinder(0.075, 0.075, 0.42, 14), [-1.75, 0.9, -1.7])
-        add.add('trim', sphere(0.075, 12, 6), [-1.75, 1.11, -1.7], [0, 0, 0], [1, 0.6, 1])
-        add.add('dark', box(0.04, 0.1, 0.03), [-1.75, 1.2, -1.69])
-        add.add('steel', box(0.2, 0.04, 0.1), [-1.75, 0.94, -1.65])
-        add.add('dark', tube([[-1.74, 1.18, -1.72], [-1.68, 1.1, -1.79], [-1.66, 0.9, -1.79], [-1.68, 0.78, -1.77]], 0.01, 10, 5), [0, 0, 0])
-        // Meter and conduit on the -x end.
-        add.add('dark', roundedBox(0.06, 0.4, 0.3, 0.02), [-2.23, 1.5, 0.6])
-        add.add('steel', cylinder(0.08, 0.08, 0.05, 16), [-2.27, 1.55, 0.6], [0, 0, Math.PI / 2])
-        add.add('steel', cylinder(0.018, 0.018, 1.36, 8), [-2.23, 2.38, 0.6])
-        add.add('steel', cylinder(0.018, 0.018, 1.06, 8), [-2.23, 0.77, 0.6])
-        // Roof vent stack with its cap, and a small air unit on curbs.
-        add.add('steel', cylinder(0.18, 0.2, 0.9, 14), [1.2, 4.1, 0.6])
-        add.add('steel', lathe('vent-cap2', [[0, 0.12], [0.3, 0], [0.33, 0], [0.32, 0.02], [0, 0.16]], 18), [1.2, 4.62, 0.6])
-        for (const angle of [0, 2.1, 4.2]) add.add('steel', rod([1.2 + Math.cos(angle) * 0.17, 4.5, 0.6 + Math.sin(angle) * 0.17], [1.2 + Math.cos(angle) * 0.2, 4.63, 0.6 + Math.sin(angle) * 0.2], 0.01), [0, 0, 0])
-        add.add('steel', roundedBox(0.9, 0.55, 0.7, 0.03), [-1.1, 4.06, 0.75])
-        for (const x of [-1.4, -0.8]) add.add('dark', box(0.1, 0.08, 0.8), [x, 3.77, 0.75])
-        add.add('dark', cylinder(0.24, 0.24, 0.02, 20), [-1.1, 4.34, 0.75])
-        // A downpipe on the +x, -z corner.
-        add.add('steel', cylinder(0.04, 0.04, 3.36, 10), [2.3, 1.94, -1.52])
-        add.add('steel', tube([[2.3, 0.3, -1.52], [2.3, 0.12, -1.58], [2.3, 0.05, -1.8]], 0.04, 8, 10), [0, 0, 0])
-        for (const y of [1.0, 2.6]) add.add('dark', box(0.08, 0.03, 0.05), [2.24, y, -1.52])
+        add.add('steel', box(0.62, 0.42, 0.04), [1.45, port + 0.4, face + 0.02])
+        for (let slat = 0; slat < 5; slat += 1) add.add('dark', box(0.54, 0.05, 0.03), [1.45, port + 0.25 + slat * 0.075, face + 0.05], [0.6, 0, 0])
+        // On the booth's roof: a vent stack with its cap, and an air unit on curbs (both behind the sign's kickers).
+        const top = booth.roof
+        add.add('steel', cylinder(0.18, 0.2, 0.9, 14), [1.4, top + 0.45, -0.95])
+        add.add('steel', lathe('vent-cap2', [[0, 0.12], [0.3, 0], [0.33, 0], [0.32, 0.02], [0, 0.16]], 18), [1.4, top + 0.92, -0.95])
+        for (const angle of [0, 2.1, 4.2]) add.add('steel', rod([1.4 + Math.cos(angle) * 0.17, top + 0.8, -0.95 + Math.sin(angle) * 0.17], [1.4 + Math.cos(angle) * 0.2, top + 0.93, -0.95 + Math.sin(angle) * 0.2], 0.01), [0, 0, 0])
+        add.add('steel', roundedBox(0.9, 0.55, 0.7, 0.03), [-1.2, top + 0.355, -0.85])
+        for (const x of [-1.5, -0.9]) add.add('dark', box(0.1, 0.08, 0.8), [x, top + 0.04, -0.85])
+        add.add('dark', cylinder(0.24, 0.24, 0.02, 20), [-1.2, top + 0.64, -0.85])
+        // A downpipe from a hopper under the checker band, down the booth's front corner to the lower roof.
+        const [px, pz, hopper] = [booth.width / 2 + 0.15, face - 0.12, booth.top - 0.12]
+        add.add('steel', box(0.16, 0.08, 0.16), [px, hopper - 0.04, pz])
+        add.add('steel', cylinder(0.04, 0.04, hopper - 0.08 - (roof + 0.2), 10), [px, (hopper - 0.08 + roof + 0.2) / 2, pz])
+        add.add('steel', tube([[px, roof + 0.25, pz], [px, roof + 0.1, pz + 0.06], [px, roof + 0.02, pz + 0.2]], 0.04, 8, 10), [0, 0, 0])
+        for (const y of [roof + 0.9, booth.top - 0.6]) add.add('dark', box(0.16, 0.03, 0.05), [px - 0.08, y, pz])
+        // Ground floor: an extinguisher on its bracket, and the meter with its conduit up to the roof.
+        add.add('trim', cylinder(0.075, 0.075, 0.42, 14), [2.85, 0.9, front + 0.09])
+        add.add('trim', sphere(0.075, 12, 6), [2.85, 1.11, front + 0.09], [0, 0, 0], [1, 0.6, 1])
+        add.add('dark', box(0.04, 0.1, 0.03), [2.85, 1.2, front + 0.1])
+        add.add('steel', box(0.2, 0.04, 0.1), [2.85, 0.94, front + 0.05])
+        add.add('dark', tube([[2.86, 1.18, front + 0.12], [2.92, 1.1, front + 0.19], [2.94, 0.9, front + 0.19], [2.92, 0.78, front + 0.17]], 0.01, 10, 5), [0, 0, 0])
+        add.add('dark', roundedBox(0.3, 0.4, 0.06, 0.02), [-2.85, 1.5, front + 0.03])
+        add.add('steel', cylinder(0.08, 0.08, 0.05, 16), [-2.85, 1.55, front + 0.085], [Math.PI / 2, 0, 0])
+        add.add('steel', cylinder(0.018, 0.018, TOWER.ground - 0.16 - 1.7, 8), [-2.85, (1.7 + TOWER.ground - 0.16) / 2, front + 0.03])
+        add.add('steel', cylinder(0.018, 0.018, 1.3 - 0.3, 8), [-2.85, 0.8, front + 0.03])
         return add.build()
     }, [])
-    return <Merged name="booth-fittings" parts={parts} materials={materials} />
+    return <Merged name="tower-fittings" parts={parts} materials={materials} />
+}
+
+// The restrooms beside the tower (in their frame the front, to the lot,
+// faces +z at 2.3; 5 by 4.6 by 3.4): stucco walls, the teal base and roof
+// slab with the checker band, two doors with their signs and lamps, and a
+// drinking fountain between them.
+const restroomSigns = () => signTexture('drivein-restrooms', 512, 128, (context, width, height) => {
+    context.fillStyle = '#2e6f73'
+    context.fillRect(0, 0, width, height)
+    context.fillStyle = '#fff4dc'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.font = 'bold 66px "Trebuchet MS", sans-serif'
+    ;['GUYS', 'GALS'].forEach((word, index) => context.fillText(word, (index + 0.5) * width / 2, height / 2 + 3))
+    context.strokeStyle = '#f4efe4'
+    context.lineWidth = 6
+    for (const index of [0, 1]) context.strokeRect(index * width / 2 + 8, 8, width / 2 - 16, height - 16)
+})
+const RESTROOM_DOORS = [-1.2, 1.2]
+const RESTROOM_GLOWS = RESTROOM_DOORS.map(x => ({ position: [x, 3.02, 2.45], color: '#ffd9a0', size: 1.6, opacity: 0.45 }))
+export function Restrooms({ position, rotationY, stucco, env }) {
+    const materials = useMemo(() => ({
+        stucco,
+        teal: new THREE.MeshStandardMaterial({ color: '#2e6f73', roughness: 0.6, metalness: 0.2, vertexColors: true }),
+        checker: new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.6 }),
+        door: metal('#3f6f74', 0.5, 0.3, env),
+        steel: metal('#b4b8bc', 0.3, 0.8, env),
+        dark: new THREE.MeshStandardMaterial({ color: '#1e2022', roughness: 0.7, vertexColors: true }),
+        signs: new THREE.MeshBasicMaterial({ map: restroomSigns(), toneMapped: false }),
+        bulb: new THREE.MeshBasicMaterial({ color: '#ffe6b8', toneMapped: false }),
+    }), [stucco, env])
+    useLayoutEffect(() => () => ['teal', 'checker', 'door', 'steel', 'dark', 'signs', 'bulb'].forEach(key => materials[key].dispose()), [materials])
+    const parts = useMemo(() => {
+        const add = partsBuilder()
+        const face = 2.3
+        add.add('stucco', box(5, 3.4, 4.6), [0, 1.7, 0])
+        add.add('teal', box(5.1, 0.3, 4.7), [0, 0.15, 0])
+        add.add('checker', box(5.2, 0.16, 4.8), [0, 3.32, 0])
+        add.add('teal', box(5.4, 0.16, 5), [0, 3.48, 0])
+        for (const [index, x] of RESTROOM_DOORS.entries()) {
+            // A door in its frame, a kick plate and a push plate, a step; its sign above and a lamp over that.
+            add.add('door', roundedBox(0.9, 2.05, 0.05, 0.01), [x, 0.3 + 1.025, face + 0.025])
+            for (const side of [-1, 1]) add.add('dark', box(0.07, 2.16, 0.07), [x + side * 0.5, 0.3 + 1.08, face + 0.035])
+            add.add('dark', box(1.07, 0.07, 0.07), [x, 0.3 + 2.16 + 0.035, face + 0.035])
+            add.add('steel', box(0.8, 0.22, 0.012), [x, 0.43, face + 0.056])
+            add.add('steel', box(0.1, 0.3, 0.012), [x + (index ? -0.3 : 0.3), 1.35, face + 0.056])
+            add.add('dark', box(1.1, 0.29, 0.32), [x, 0.145, face + 0.16])
+            add.add('dark', box(0.84, 0.28, 0.04), [x, 2.86, face + 0.02])
+            const sign = new THREE.PlaneGeometry(0.76, 0.2)
+            const uv = sign.getAttribute('uv')
+            for (let vertex = 0; vertex < uv.count; vertex += 1) uv.setX(vertex, (uv.getX(vertex) + index) / 2)
+            add.add('signs', sign, [x, 2.86, face + 0.041])
+            sign.dispose()
+            add.add('dark', box(0.2, 0.05, 0.18), [x, 3.14, face + 0.09])
+            add.add('bulb', box(0.16, 0.01, 0.14), [x, 3.11, face + 0.09])
+        }
+        // The drinking fountain: a steel basin on a bracket, its bubbler and push button.
+        add.add('steel', roundedBox(0.44, 0.1, 0.3, 0.03), [0, 0.86, face + 0.16])
+        add.add('steel', box(0.2, 0.5, 0.06), [0, 0.56, face + 0.03])
+        add.add('steel', cylinder(0.015, 0.02, 0.06, 8), [0, 0.94, face + 0.14])
+        add.add('dark', cylinder(0.025, 0.025, 0.02, 10), [0.16, 0.88, face + 0.31], [Math.PI / 2, 0, 0])
+        // A vent stack on the roof.
+        add.add('dark', cylinder(0.06, 0.06, 0.4, 10), [1.6, 3.56 + 0.2, -1.2])
+        add.add('steel', cylinder(0.02, 0.1, 0.07, 12), [1.6, 3.56 + 0.43, -1.2])
+        return add.build()
+    }, [])
+    return <group name="restrooms" position={position} rotation={[0, rotationY, 0]}>
+        <Merged parts={parts} materials={materials} />
+        <RoofGravel width={5.3} depth={4.9} y={3.562} />
+        <GlowSprites items={RESTROOM_GLOWS} />
+    </group>
 }
 
 // ------------------------------------------------------- snack bar roof
@@ -451,9 +567,10 @@ const timberTexture = turned => paintedTexture(`drivein-timber${turned ? '-turne
     for (let knot = 0; knot < 3; knot += 1) { context.beginPath(); context.ellipse(random() * size, random() * size, 4, 9, 0, 0, Math.PI * 2); context.fill() }
 })
 
-// The entrance arch's timbers (world frame): posts on footings with steel
-// caps, knee braces, the beam, and the rods the sign hangs from.
-export function GateTimbers({ env }) {
+// The entrance arch's timbers (world frame, the gap centred on `x` in the
+// fence at `z`): posts on footings with steel caps, knee braces, the beam,
+// and the rods the sign hangs from.
+export function GateTimbers({ env, x: centre, z }) {
     const materials = useMemo(() => {
         const post = timberTexture(false)
         const beam = timberTexture(true)
@@ -466,28 +583,29 @@ export function GateTimbers({ env }) {
     }, [env])
     const parts = useMemo(() => {
         const add = partsBuilder()
-        for (const x of [-14.4, -9.6]) {
-            add.add('concrete', roundedBox(0.5, 0.16, 0.5, 0.03), [x, 0.08, 0.6])
-            add.add('post', roundedBox(0.3, 4.66, 0.3, 0.025), [x, 0.16 + 2.33, 0.6])
-            add.add('steel', box(0.34, 0.12, 0.34), [x, 0.22, 0.6])
-            for (const side of [-1, 1]) add.add('steel', cylinder(0.02, 0.02, 0.02, 6), [x + side * 0.1, 0.22, 0.6 + 0.171], [Math.PI / 2, 0, 0])
-            const inward = x < -12 ? 1 : -1
-            add.add('beam', bar([x + inward * 0.14, 4.25, 0.6], [x + inward * 0.5, 4.74, 0.6], 0.12, 0.12), [0, 0, 0])
+        for (const side of [-1, 1]) {
+            const x = centre + side * 2.4
+            add.add('concrete', roundedBox(0.5, 0.16, 0.5, 0.03), [x, 0.08, z])
+            add.add('post', roundedBox(0.3, 4.66, 0.3, 0.025), [x, 0.16 + 2.33, z])
+            add.add('steel', box(0.34, 0.12, 0.34), [x, 0.22, z])
+            for (const bolt of [-1, 1]) add.add('steel', cylinder(0.02, 0.02, 0.02, 6), [x + bolt * 0.1, 0.22, z + 0.171], [Math.PI / 2, 0, 0])
+            add.add('beam', bar([x - side * 0.14, 4.25, z], [x - side * 0.5, 4.74, z], 0.12, 0.12), [0, 0, 0])
+            add.add('steel', box(0.04, 0.24, 0.32), [centre + side * 2.7, 4.85, z])
+            add.add('steel', cylinder(0.012, 0.012, 0.1, 6), [centre + side * 1.6, 4.69, z])
+            add.add('steel', torus(0.03, 0.007, 4, 10), [centre + side * 1.6, 4.63, z])
         }
-        add.add('beam', roundedBox(5.4, 0.22, 0.3, 0.025), [-12, 4.85, 0.6])
-        for (const x of [-14.7, -9.3]) add.add('steel', box(0.04, 0.24, 0.32), [x, 4.85, 0.6])
-        for (const x of [-13.6, -10.4]) {
-            add.add('steel', cylinder(0.012, 0.012, 0.1, 6), [x, 4.69, 0.6])
-            add.add('steel', torus(0.03, 0.007, 4, 10), [x, 4.63, 0.6])
-        }
+        add.add('beam', roundedBox(5.4, 0.22, 0.3, 0.025), [centre, 4.85, z])
         return add.build()
-    }, [])
+    }, [centre, z])
     return <Merged name="entrance-timbers" parts={parts} materials={materials} />
 }
 
-// The marquee's structure (in its own frame): round steel poles on footings
-// with base plates and bolts, a service ladder up one pole, a catwalk under
-// the name box.
+// The marquee's structure (in its own frame, the boards facing +z): a round
+// steel pole either side of the boards (clear of them) on footings with base
+// plates and bolts, arms from the poles to the boards' edges, a service
+// ladder up the right pole's back and a catwalk behind, between the boards.
+// The name box spans x ±2.9 (y 5.7 to 8.3), the letter board ±2.5 (3.6 to 5.5).
+const MARQUEE_POSTS = DRIVE_IN_MARQUEE.posts
 export function MarqueeFrame({ env }) {
     const materials = useMemo(() => ({
         steel: metal('#3d4247', 0.42, 0.7, env),
@@ -495,23 +613,30 @@ export function MarqueeFrame({ env }) {
     }), [env])
     const parts = useMemo(() => {
         const add = partsBuilder()
-        for (const x of [-1.7, 1.7]) {
-            add.add('concrete', roundedBox(0.7, 0.2, 0.7, 0.04), [x, 0.1, 0])
-            add.add('steel', box(0.46, 0.03, 0.46), [x, 0.215, 0])
-            for (const [bx, bz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add.add('steel', cylinder(0.018, 0.018, 0.05, 6), [x + bx * 0.17, 0.25, bz * 0.17])
-            add.add('steel', cylinder(0.12, 0.13, 5.85, 14), [x, 0.23 + 2.925, 0])
+        const z = -0.08
+        for (const side of [-1, 1]) {
+            const x = side * MARQUEE_POSTS
+            add.add('concrete', roundedBox(0.7, 0.2, 0.7, 0.04), [x, 0.1, z])
+            add.add('steel', box(0.46, 0.03, 0.46), [x, 0.215, z])
+            for (const [bx, bz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) add.add('steel', cylinder(0.018, 0.018, 0.05, 6), [x + bx * 0.17, 0.25, z + bz * 0.17])
+            add.add('steel', cylinder(0.12, 0.13, 8.52, 14), [x, 0.23 + 4.26, z])
+            add.add('steel', sphere(0.13, 12, 8), [x, 8.75, z], [0, 0, 0], [1, 0.6, 1])
+            // Arms out to the name box's and the letter board's edges.
+            for (const y of [6.0, 8.0]) add.add('steel', box(0.25, 0.14, 0.14), [side * 3.02, y, z])
+            for (const y of [3.9, 5.2]) add.add('steel', box(0.65, 0.12, 0.12), [side * 2.815, y, z])
         }
-        // Ladder up the right pole's back to the catwalk.
-        for (const side of [-0.2, 0.2]) add.add('steel', cylinder(0.018, 0.018, 5.3, 6), [1.7 + side, 0.25 + 2.65, -0.3])
-        for (let rung = 0; rung < 17; rung += 1) add.add('steel', cylinder(0.012, 0.012, 0.4, 5), [1.7, 0.55 + rung * 0.3, -0.3], [0, 0, Math.PI / 2])
-        for (const side of [-0.2, 0.2]) add.add('steel', box(0.04, 0.04, 0.18), [1.7 + side, 2.5, -0.2])
-        // Catwalk with a rail, under the name box's back.
-        add.add('steel', box(5.6, 0.05, 0.6), [0, 5.6, -0.55])
-        for (let x = -2.7; x <= 2.71; x += 0.9) {
-            add.add('steel', cylinder(0.015, 0.015, 0.9, 6), [x, 6.05, -0.83])
-            add.add('steel', bar([x, 5.58, -0.8], [x, 5.78, -0.25], 0.04), [0, 0, 0])
-        }
-        add.add('steel', cylinder(0.02, 0.02, 5.6, 6), [0, 6.5, -0.83], [0, 0, Math.PI / 2])
+        // Ladder up the right pole's back, on two stand-offs.
+        const ladder = -0.45
+        for (const side of [-0.2, 0.2]) add.add('steel', cylinder(0.018, 0.018, 6.0, 6), [MARQUEE_POSTS + side, 0.25 + 3.0, ladder])
+        for (let rung = 0; rung < 17; rung += 1) add.add('steel', cylinder(0.012, 0.012, 0.4, 5), [MARQUEE_POSTS, 0.55 + rung * 0.3, ladder], [0, 0, Math.PI / 2])
+        for (const y of [2.5, 5.0]) add.add('steel', box(0.04, 0.04, 0.25), [MARQUEE_POSTS, y, (ladder - 0.21) / 2])
+        // Catwalk behind the boards, between them, with its rail and the struts from the letter board's back.
+        add.add('steel', box(5.9, 0.05, 0.6), [0, 5.6, -0.55])
+        for (let x = -2.7; x <= 2.71; x += 0.9) add.add('steel', cylinder(0.015, 0.015, 0.875, 6), [x, 6.06, -0.83])
+        for (const x of [-2.4, -0.8, 0.8, 2.4]) add.add('steel', bar([x, 5.25, -0.2], [x, 5.57, -0.8], 0.04), [0, 0, 0])
+        add.add('steel', cylinder(0.02, 0.02, 5.9, 6), [0, 6.5, -0.83], [0, 0, Math.PI / 2])
+        // The starburst's stem on the name box.
+        add.add('steel', cylinder(0.03, 0.03, 0.6, 8), [0, 8.6, z])
         return add.build()
     }, [])
     return <Merged name="marquee-frame" parts={parts} materials={materials} />

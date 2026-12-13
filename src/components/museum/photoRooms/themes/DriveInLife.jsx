@@ -355,8 +355,8 @@ function FestiveBulbs({ stand }) {
             }
         }
         strand([-3.65, 3.62, 2.52], [3.65, 3.62, 2.52], 0.05, 28)
+        // Down the open end only: the other meets the projection tower.
         strand([-3.65, 3.62, 2.52], [-3.65, 3.62, -2.45], 0.05, 18)
-        strand([3.65, 3.62, 2.52], [3.65, 3.62, -2.45], 0.05, 18)
         strand([-3.55, 2.27, 3.48], [3.55, 2.27, 3.48], 0.18, 26)
         const result = new THREE.BufferGeometry()
         result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))

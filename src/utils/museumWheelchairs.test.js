@@ -1,7 +1,7 @@
 import { buildMuseumAlbumWing, isAlbumPositionWalkable, moveInAlbumWing } from './museumAlbumWing'
 import { describe, expect, it } from 'vitest'
 import { buildMuseumCatalog, buildMuseumLayout, isMuseumPositionWalkable, moveMuseumPosition } from './museumLayout'
-import { createMuseumWheelchairs, focusedMuseumWheelchair, MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairExitPosition, museumWheelchairPathClear, museumWheelTurnOffset, stepMuseumWheelchairDrive } from './museumWheelchairs'
+import { createMuseumWheelchairs, focusedMuseumWheelchair, MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairExitPosition, museumWheelchairPathClear, museumWheelchairsAsLeft, museumWheelTurnOffset, stepMuseumWheelchairDrive } from './museumWheelchairs'
 
 function gallery() {
     return buildMuseumLayout(buildMuseumCatalog([
@@ -10,6 +10,25 @@ function gallery() {
 }
 
 describe('museum wheelchairs', () => {
+    it('builds a world again with its chairs where they were left', () => {
+        const layout = gallery()
+        const first = museumWheelchairsAsLeft(layout, 'museum:left')
+        expect(first).toEqual(createMuseumWheelchairs(layout))
+        Object.assign(first[1], { position: [4, 0, -12], rotationY: 1.2, wheelAngle: -30, turnAngle: 0.4 })
+        // A staged copy shows the same, without taking over what is remembered.
+        const staged = museumWheelchairsAsLeft(layout, 'museum:left', false)
+        expect(staged[1]).toMatchObject({ position: [4, 0, -12], rotationY: 1.2, wheelAngle: -30, turnAngle: 0.4 })
+        staged[1].position[0] = 9
+        const again = museumWheelchairsAsLeft(layout, 'museum:left')
+        expect(again[0]).toEqual(first[0])
+        expect(again[1]).toMatchObject({ position: [4, 0, -12], rotationY: 1.2 })
+        expect(again[1].position).not.toBe(first[1].position)
+        // Another world keeps its own chairs where they were built.
+        expect(museumWheelchairsAsLeft(layout, 'museum:other')).toEqual(createMuseumWheelchairs(layout))
+        for (let index = 0; index < 30; index += 1) museumWheelchairsAsLeft(layout, `album:${index}:1`)
+        expect(museumWheelchairsAsLeft(layout, 'museum:left')).toEqual(createMuseumWheelchairs(layout))
+    })
+
     it('follows a new riding heading immediately and steers without moving at rest', () => {
         const pivot = stepMuseumWheelchairDrive(0, Math.PI / 2, 0, 0, false, 0.05)
         expect(pivot.turn).toBeCloseTo(Math.PI / 2)

@@ -33,6 +33,29 @@ export function createMuseumWheelchairs(layout) {
     }))
 }
 
+// The chairs of each world as they were last left during this visit, keyed
+// by world (museumVisitorSpace): a wing is built again every time it is
+// walked into, and a chair parked there must not be back at its spot.
+const LEFT_CHAIRS = new Map()
+const REMEMBERED_WORLDS = 24
+
+// createMuseumWheelchairs, with each chair where it was left in `key`. With
+// `track` these become the chairs remembered there (they are moved in place).
+export function museumWheelchairsAsLeft(layout, key, track = true) {
+    const chairs = createMuseumWheelchairs(layout)
+    const left = LEFT_CHAIRS.get(key)
+    for (const chair of chairs) {
+        const was = left?.find(other => other.id === chair.id)
+        if (was) Object.assign(chair, { position: [...was.position], rotationY: was.rotationY, wheelAngle: was.wheelAngle, turnAngle: was.turnAngle })
+    }
+    if (track) {
+        LEFT_CHAIRS.delete(key)
+        LEFT_CHAIRS.set(key, chairs)
+        if (LEFT_CHAIRS.size > REMEMBERED_WORLDS) LEFT_CHAIRS.delete(LEFT_CHAIRS.keys().next().value)
+    }
+    return chairs
+}
+
 export function stepMuseumWheelchairDrive(chairYaw, aimYaw, speed, throttle, boosting, delta) {
     const angle = aimYaw - chairYaw
     // Mouse and drag input set the driving direction on this frame. The

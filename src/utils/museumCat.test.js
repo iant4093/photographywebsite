@@ -4,7 +4,7 @@ import { createMuseumWheelchairs } from './museumWheelchairs'
 import { isMuseumPositionWalkable } from './museumLayout'
 import { museumReadingProps } from './museumDecor'
 import {
-    MUSEUM_CAT, MUSEUM_CAT_DESK, museumCatFloorY, MUSEUM_CAT_KNOCK, MUSEUM_CAT_MOTH, MUSEUM_PEN, museumCatAt, museumCatClear, museumCatDeskAt,
+    MUSEUM_CAT, MUSEUM_CAT_DESK, MUSEUM_CAT_HIND, museumCatFloorY, museumCatHindLeg, museumCatHindReach, MUSEUM_CAT_KNOCK, MUSEUM_CAT_MOTH, MUSEUM_PEN, museumCatAt, museumCatClear, museumCatDeskAt,
     museumCatDeskPlaces, museumCatKnocks, museumCatMothAt, museumCatMothChase, museumCatPenAt, museumCatPenFall,
     museumCatRoute, museumCatSchedule,
 } from './museumCat'
@@ -51,6 +51,37 @@ describe('the gallery cat', () => {
         for (let loop = 0; loop < 400; loop += 1) knocks += museumCatKnocks(schedule, (loop + 0.5) * schedule.length) ? 1 : 0
         expect(knocks / 400).toBeGreaterThan(MUSEUM_CAT_DESK.chance - 0.1)
         expect(knocks / 400).toBeLessThan(MUSEUM_CAT_DESK.chance + 0.1)
+    })
+})
+
+describe('the cat sitting down', () => {
+    // The body's hip height and tilt as MuseumCat.jsx blends from walking (0) to sitting (1).
+    const hip = rear => 0.215 - 0.085 * rear
+    const tilt = rear => -0.62 * rear
+
+    it('folds the hind legs with the hock and paw flat on the floor, ahead of the hip', () => {
+        const hindLeg = museumCatHindLeg(1, tilt(1), hip(1))
+        const reach = museumCatHindReach(hindLeg, hip(1))
+        expect(reach.paw).toBeCloseTo(0, 4)
+        expect(reach.hock).toBeCloseTo(MUSEUM_CAT_HIND.pad, 4)
+        // Thigh forward, shin back down, foot lying forward.
+        expect(hindLeg[0]).toBeLessThan(-0.8)
+        expect(hindLeg[1]).toBeGreaterThan(0)
+        expect(hindLeg[2]).toBeCloseTo(-Math.PI / 2)
+        expect(reach.knee).toBeGreaterThan(0.04)
+        expect(reach.toes).toBeGreaterThan(reach.knee)
+    })
+
+    it('keeps the paws on the floor, never through it, all the way down and stands as a straight leg', () => {
+        const paws = []
+        for (let step = 0; step <= 100; step += 1) {
+            const rear = step / 100
+            paws.push(museumCatHindReach(museumCatHindLeg(rear, tilt(rear), hip(rear)), hip(rear)).paw)
+        }
+        expect(Math.min(...paws)).toBeGreaterThan(-0.003)
+        expect(Math.max(...paws)).toBeLessThan(0.003)
+        // Walking (no fold): the leg swings as one straight piece.
+        expect(museumCatHindLeg(0, 0.4, hip(0))).toEqual([0.4, 0.4, 0.4])
     })
 })
 

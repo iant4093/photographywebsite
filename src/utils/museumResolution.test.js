@@ -67,14 +67,31 @@ describe('museum resolution profiles', () => {
         expect(profile.initialDpr).toBe(1.25)
     })
 
-    it('keeps desktop resolution and the Firefox antialiasing exception unchanged', () => {
-        expect(museumResolutionProfile({})).toEqual({
-            initialDpr: 0.8, minDpr: 0.8, maxDpr: 0.8, antialias: true,
-        })
-        expect(museumResolutionProfile({ firefox: true, windowsFirefox: true })).toEqual({
-            initialDpr: 0.68, minDpr: 0.68, maxDpr: 0.68, antialias: false,
-        })
+    it('starts a Retina laptop near native with MSAA inside the desktop pixel budgets', () => {
+        const laptop = { width: 1440, height: 800, devicePixelRatio: 2 }
+        const profile = museumResolutionProfile(laptop)
+        expect(profile).toMatchObject({ initialDpr: 1.44, minDpr: 0.8, maxDpr: 1.86, antialias: true })
+        expect(1440 * 800 * profile.initialDpr ** 2).toBeLessThanOrEqual(2_400_000)
+        expect(1440 * 800 * profile.maxDpr ** 2).toBeLessThanOrEqual(4_000_000)
+        // A smaller window starts at 1.5 and may climb to native.
+        expect(museumResolutionProfile({ ...laptop, width: 1100, height: 700 })).toMatchObject({ initialDpr: 1.5, maxDpr: 2 })
+        // Firefox on a Mac now antialiases as well.
+        expect(museumResolutionProfile({ ...laptop, firefox: true })).toMatchObject({ initialDpr: 1.44, antialias: true })
+    })
+
+    it.each([
+        [1920, 960, 1, 1, 1],
+        [3840, 2000, 1, 0.8, 0.8],
+        [2560, 1300, 1.5, 0.84, 1.09],
+    ])('fits a %sx%s desktop at native %s within the budgets and the old 0.8 floor', (width, height, devicePixelRatio, initialDpr, maxDpr) => {
+        expect(museumResolutionProfile({ width, height, devicePixelRatio })).toMatchObject({ initialDpr, minDpr: 0.8, maxDpr })
+    })
+
+    it('keeps the Windows Firefox and touch Firefox antialiasing exceptions', () => {
+        expect(museumResolutionProfile({ width: 1920, height: 960, devicePixelRatio: 1.5, firefox: true, windowsFirefox: true }))
+            .toMatchObject({ initialDpr: 1, minDpr: 0.68, maxDpr: 1.47, antialias: false })
         expect(museumResolutionProfile({ ...phone, firefox: true }).antialias).toBe(false)
+        expect(museumResolutionProfile({ ...phone, firefox: true })).not.toHaveProperty('overloadAverageMs')
     })
 
     it.each([undefined, null, NaN, Infinity, -Infinity, 0, -20, '3'])(
@@ -229,17 +246,44 @@ describe('museum adaptive resolution', () => {
         expect(sim.controller.snapshot().dpr).toBe(1.5)
     })
 
-    it('preserves fixed desktop and pixel-limited tablet bounds under both fast and slow rendering', () => {
-        for (const profile of [
-            museumResolutionProfile(),
-            museumResolutionProfile({ ...phone, width: 1366, height: 1024 }),
-        ]) {
-            const sim = simulator(profile)
-            sim.run(20_000, 100)
-            sim.run(30_000, 1000 / 120)
-            expect(sim.changes).toHaveLength(0)
-            expect(sim.controller.snapshot().dpr).toBe(profile.initialDpr)
-        }
+    it('preserves pixel-limited tablet bounds under both fast and slow rendering', () => {
+        const profile = museumResolutionProfile({ ...phone, width: 1366, height: 1024 })
+        const sim = simulator(profile)
+        sim.run(20_000, 100)
+        sim.run(30_000, 1000 / 120)
+        expect(sim.changes).toHaveLength(0)
+        expect(sim.controller.snapshot().dpr).toBe(profile.initialDpr)
+    })
+
+    it('raises a healthy desktop toward native resolution and stops at its maximum', () => {
+        const sim = simulator(museumResolutionProfile({ width: 1440, height: 800, devicePixelRatio: 2 }))
+        sim.run(60_000)
+        expect(sim.changes.map(change => change.dpr)).toEqual([1.59, 1.74, 1.86])
+    })
+
+    it('drops an overloaded desktop to its estimated sustainable ratio in one step, then retries slowly', () => {
+        const sim = simulator(museumResolutionProfile({ width: 1440, height: 800, devicePixelRatio: 2 }))
+        // Alternating 60/30 fps: below ~45 fps for the whole window.
+        for (let frame = 0; frame < 260; frame += 1) sim.frame(frame % 2 ? 1000 / 30 : 1000 / 60)
+        expect(sim.changes).toHaveLength(1)
+        expect(sim.changes[0].dpr).toBeCloseTo(1.44 * Math.sqrt(16.7 / 25), 2)
+        // Healthy again: climb back in ordinary steps, but the failed 1.44
+        // needs a much longer healthy streak.
+        sim.run(16_000)
+        expect(sim.changes.map(change => change.dpr)).toEqual([1.18, 1.33])
+        sim.run(10_000)
+        expect(sim.changes).toHaveLength(2)
+        sim.run(16_000)
+        expect(sim.changes.at(-1).dpr).toBe(1.48)
+    })
+
+    it('never drops below the desktop floor and ignores a steady 45 fps', () => {
+        const steady = simulator(museumResolutionProfile({ width: 1920, height: 960, devicePixelRatio: 1 }))
+        steady.run(30_000, 1000 / 45)
+        expect(steady.changes).toHaveLength(0)
+        const slow = simulator(museumResolutionProfile({ width: 1920, height: 960, devicePixelRatio: 1 }))
+        slow.run(60_000, 100)
+        expect(slow.changes.map(change => change.dpr)).toEqual([0.8])
     })
 
     it('reset clears pending measurements but preserves the current drawing-buffer resolution', () => {

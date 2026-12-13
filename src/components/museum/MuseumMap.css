@@ -1,0 +1,197 @@
+/* The M map: the gallery's dark translucent panel, serif title, gold accents. */
+.museum-map {
+  position: fixed;
+  z-index: 11;
+  top: 7.4rem;
+  bottom: 4.6rem;
+  left: 50%;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(70rem, calc(100vw - 2.5rem));
+  color: #eee8dc;
+  border: 1px solid rgba(238, 232, 220, 0.34);
+  background: rgba(23, 20, 17, 0.84);
+  box-shadow: 16px 18px 0 rgba(0, 0, 0, 0.22);
+  transform: translateX(-50%);
+  backdrop-filter: blur(14px);
+  outline: none;
+}
+
+.museum-map:focus-visible {
+  border-color: #d5ad89;
+}
+
+.museum-map-header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.95rem 1.1rem 0.4rem;
+}
+
+.museum-map-header > div {
+  min-width: 0;
+}
+
+.museum-map-kicker {
+  color: #c59a6a;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.museum-map h2 {
+  overflow: hidden;
+  margin: 0.2rem 0 0;
+  font: 400 clamp(1.3rem, 2.4vw, 1.9rem)/1.1 var(--font-serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.museum-map-close {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.45rem 0.6rem;
+  color: #eee8dc;
+  border: 1px solid rgba(238, 232, 220, 0.38);
+  background: rgba(255, 255, 255, 0.04);
+  font: inherit;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.museum-map-close kbd {
+  font-size: 0.62rem;
+}
+
+.museum-map-close:is(:hover, :focus-visible) {
+  border-color: #d5ad89;
+  background: rgba(131, 97, 62, 0.5);
+}
+
+.museum-map-plan {
+  position: relative;
+  min-height: 0;
+  margin: 0 0.6rem;
+}
+
+.museum-map-plan canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.museum-map-compass {
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
+  width: 2.6rem;
+  height: 2.6rem;
+}
+
+.museum-map-compass circle {
+  fill: rgba(23, 20, 17, 0.7);
+  stroke: rgba(213, 173, 137, 0.6);
+}
+
+.museum-map-compass path {
+  fill: #d5ad89;
+}
+
+.museum-map-compass text {
+  fill: #eee8dc;
+  font: 600 8px system-ui, sans-serif;
+  text-anchor: middle;
+}
+
+.museum-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  padding: 0.55rem 1.1rem 0.8rem;
+  color: #c5b9a8;
+  font-size: 0.66rem;
+}
+
+.museum-map-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.museum-map-key {
+  display: inline-block;
+  width: 0.62rem;
+  height: 0.62rem;
+  border: 1.5px solid rgba(20, 17, 14, 0.9);
+  border-radius: 50%;
+}
+
+.museum-map-key--you {
+  border: 0;
+  border-radius: 0;
+  background: #fbf1de;
+  clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
+}
+
+.museum-map-quiet {
+  color: #948777;
+}
+
+.museum-map-hint {
+  margin-inline-start: auto;
+  color: #948777;
+}
+
+/* Touch: the map button sits under Emotes; the panel opens below the buttons. */
+.museum-touch-map {
+  position: fixed;
+  z-index: 9;
+  top: calc(max(8.4rem, calc(env(safe-area-inset-top) + 7.4rem)) + 3.5rem);
+  right: max(1rem, env(safe-area-inset-right));
+  padding: 0.72rem 0.9rem;
+  color: #eee8dc;
+  border: 1px solid rgba(238, 232, 220, 0.4);
+  background: rgba(23, 20, 17, 0.66);
+  font-size: 0.6rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  backdrop-filter: blur(10px);
+  touch-action: manipulation;
+}
+
+.museum-touch-map[aria-expanded="true"] {
+  border-color: rgba(238, 232, 220, 0.85);
+  background: rgba(131, 97, 62, 0.88);
+}
+
+.museum-map--touch {
+  top: calc(max(8.4rem, calc(env(safe-area-inset-top) + 7.4rem)) + 6.6rem);
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  width: min(70rem, calc(100vw - 1.5rem));
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  .museum-touch-map {
+    top: calc(50% + 3.1rem);
+    right: max(0.7rem, env(safe-area-inset-right));
+    transform: translateY(-50%);
+  }
+
+  /* Between the exit link, status and joystick on the left and the buttons on the right. */
+  .museum-map--touch {
+    top: max(0.6rem, env(safe-area-inset-top));
+    right: calc(max(0.7rem, env(safe-area-inset-right)) + 7.6rem);
+    bottom: max(0.6rem, env(safe-area-inset-bottom));
+    left: calc(max(0.7rem, env(safe-area-inset-left)) + 10rem);
+    width: auto;
+    transform: none;
+  }
+}

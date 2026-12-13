@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { buildMuseumAlbumWing } from './museumAlbumWing'
 import { buildMuseumPhotoRoom, MUSEUM_PHOTO_THEMES } from './museumPhotoRooms'
-import { MUSEUM_DECAL_SHAPES, floorEdge, floorShadow, museumAlbumWingDecals, museumPhotoRoomDecals, pictureWash, roomCorners, wallRuns } from './museumDecals'
+import { MUSEUM_DECAL_SHAPES, floorEdge, floorShadow, museumAlbumWingDecals, museumGalleryDecals, museumPhotoRoomDecals, pictureWash, roomCorners, wallRuns } from './museumDecals'
+import { MUSEUM_RUG } from './museumRugs'
 
 const images = Array.from({ length: 9 }, (_, index) => ({ id: `image-${index}`, width: 1500, height: 1000 }))
 const wing = buildMuseumAlbumWing({ albumId: 'album-1', title: 'Album' }, images)
@@ -18,6 +19,19 @@ describe('museum decals', () => {
             expect(decal.size.every(value => value > 0)).toBe(true)
             expect(decal.position.every(Number.isFinite)).toBe(true)
         }
+    })
+
+    it('lays a salon bench shadow on its rug, above the woven top it shades', () => {
+        const bench = { position: [3, 0.4, -2], size: [1.6, 0.5, 0.5], rotationY: 0.3 }
+        const layout = { rooms: [{ side: -1, centerX: 3, centerZ: -2, width: 8, depth: 8,
+            bounds: { minX: -1, maxX: 7, minZ: -6, maxZ: 2 }, benches: [bench] }] }
+        const { shadows, lights } = museumGalleryDecals(layout)
+        const benchShadow = shadows.find(decal => decal.position[0] === 3 && decal.position[2] === -2 && decal.shape === 'box')
+        expect(benchShadow.position[1]).toBeGreaterThan(MUSEUM_RUG.top)
+        expect(benchShadow.position[1]).toBeLessThan(MUSEUM_RUG.top + 0.01)
+        // Pools and corner shading stay just over the bare floor.
+        expect(new Set([...lights, ...shadows].filter(decal => decal !== benchShadow && decal.normal[1] === 1)
+            .map(decal => decal.position[1]))).toEqual(new Set([floorShadow(0, 0, 1, 1).position[1]]))
     })
 
     it('cuts doorways out of wall runs', () => {

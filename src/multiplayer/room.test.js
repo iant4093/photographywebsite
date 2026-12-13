@@ -59,12 +59,12 @@ describe('museum room core', () => {
     it('tells everyone when the head count changes, answers alive, and lets a lone visitor be quiet for long', () => {
         const { room, clock } = setup()
         const first = join(room, 'first', { clock })
-        expect(first.last('presence')).toEqual({ type: 'presence', here: 1 })
+        expect(first.last('presence')).toEqual({ type: 'presence', here: 1, others: 0 })
         const second = join(room, 'second', { world: ALBUM, clock })
-        expect(first.last('presence')).toEqual({ type: 'presence', here: 2 })
-        expect(second.last('presence')).toEqual({ type: 'presence', here: 2 })
+        expect(first.last('presence')).toEqual({ type: 'presence', here: 2, others: 1 })
+        expect(second.last('presence')).toEqual({ type: 'presence', here: 2, others: 1 })
         room.disconnect(second)
-        expect(first.last('presence')).toEqual({ type: 'presence', here: 1 })
+        expect(first.last('presence')).toEqual({ type: 'presence', here: 1, others: 0 })
         send(room, first, { type: 'alive' })
         expect(first.last('alive')).toEqual({ type: 'alive' })
         // Alone, the visitor is swept only after loneIdleTimeoutMs; activity the host saw counts.
@@ -80,6 +80,66 @@ describe('museum room core', () => {
         room.sweep(clock.time)
         expect(first.closed.code).toBe(CLOSE_CODES.idle)
         expect(third.closed.code).toBe(CLOSE_CODES.idle)
+    })
+
+    it('counts as exploring only visitors in a world who were heard from lately', () => {
+        const { room, clock } = setup()
+        const first = join(room, 'first', { clock })
+        // Connected but not in a world yet (the entry panel): in the head count, not exploring.
+        const second = join(room, 'second', { world: null, clock })
+        expect(second.last('welcome')).toMatchObject({ here: 2, others: 1 })
+        expect(first.last('presence')).toEqual({ type: 'presence', here: 2, others: 0 })
+        send(room, second, { type: 'pose', t: clock.time, pose: pose(ALBUM) })
+        expect(first.last('presence')).toEqual({ type: 'presence', here: 2, others: 1 })
+        // A tab left in the background leaves its world: no longer anyone's company.
+        send(room, second, { type: 'leave' })
+        expect(first.last('presence')).toEqual({ type: 'presence', here: 2, others: 0 })
+        first.take()
+        send(room, second, { type: 'leave' })
+        expect(first.take('presence')).toEqual([])
+        send(room, second, { type: 'pose', t: clock.time, pose: pose(MUSEUM) })
+        expect(first.last('presence')).toEqual({ type: 'presence', here: 2, others: 1 })
+        // Moving between worlds changes nobody's count.
+        first.take()
+        send(room, second, { type: 'pose', t: clock.time, pose: pose(ALBUM) })
+        expect(first.take('presence')).toEqual([])
+        // A link that dropped without closing goes silent: the clock replies stop counting it
+        // well before the idle sweep removes it.
+        clock.time += TIMING.visitorExpiryMs - 1
+        send(room, first, { type: 'ping', n: 1, t: 1 })
+        expect(first.last('pong')).toMatchObject({ here: 2, others: 1 })
+        clock.time += 2
+        send(room, first, { type: 'ping', n: 2, t: 2 })
+        expect(first.last('pong')).toMatchObject({ here: 2, others: 0 })
+    })
+
+    it('lets a reloaded page take over its visitor instead of counting it twice', () => {
+        const { room, clock } = setup()
+        const watcher = join(room, 'watcher', { clock })
+        const before = join(room, 'before', { clock })
+        send(room, before, { type: 'chair-claim', req: 1, chair: 'wheelchair-1', ...MUSEUM })
+        send(room, before, { type: 'pose', t: clock.time + 10, pose: pose(MUSEUM, { x: 3, z: 4,
+            wheelchair: { id: 'wheelchair-1', wheelAngle: 0, turnAngle: 0 } }) })
+        watcher.take()
+        // The old page's socket was never seen closing.
+        const after = peer('after')
+        room.connect(after, encodeMessage({ type: 'hello', version: PROTOCOL_VERSION, resume: { id: before.id, token: before.token },
+            reload: true }))
+        expect(before.closed.code).toBe(CLOSE_CODES.replaced)
+        expect(after.last('welcome')).toMatchObject({ id: before.id, token: before.token, resumed: false, here: 2, others: 1 })
+        expect(room.visitorCount).toBe(2)
+        // The old session left, and its chair stays where it was ridden to.
+        expect(watcher.take()).toEqual([
+            expect.objectContaining({ type: 'chair-park', chair: 'wheelchair-1', x: 3, z: 4, by: before.id }),
+            { type: 'leave', id: before.id },
+            { type: 'presence', here: 2, others: 0 },
+        ])
+        // A network reconnect (not a reload) keeps the session as before.
+        send(room, after, { type: 'pose', t: clock.time + 20, pose: pose(MUSEUM) })
+        const again = peer('again')
+        room.connect(again, encodeMessage({ type: 'hello', version: PROTOCOL_VERSION, resume: { id: before.id, token: before.token } }))
+        expect(again.last('welcome')).toMatchObject({ id: before.id, resumed: true })
+        expect(room.visitorCount).toBe(2)
     })
 
     it('passes a quiet friend\'s next pose to the joiner when the welcome had only a stale one', () => {
@@ -343,7 +403,7 @@ describe('museum room core', () => {
         room.receive(visitor, 'not json')
         expect(visitor.take()).toEqual([{ type: 'error', code: 'invalid' }])
         send(room, visitor, { type: 'ping', n: 9, t: 12.5 })
-        expect(visitor.take()).toEqual([{ type: 'pong', n: 9, t: 12.5, now: clock.time, here: 1 }])
+        expect(visitor.take()).toEqual([{ type: 'pong', n: 9, t: 12.5, now: clock.time, here: 1, others: 0 }])
         // Receive without connect (a host that forgot) still works.
         const stray = peer()
         room.receive(stray, encodeMessage({ type: 'hello', version: PROTOCOL_VERSION }))
@@ -423,6 +483,17 @@ describe('museum room core', () => {
         expect(watcher.last('chair-park')).toMatchObject({ chair: 'wheelchair-1', x: 2, z: 8, by: b.id })
         // A park far from the rider is pinned to where the rider is.
         send(room, b, { type: 'chair-park', req: 12, chair: 'wheelchair-2', ...MUSEUM, x: 40, z: 40, yaw: 0 })
+        expect(watcher.last('chair-park')).toMatchObject({ chair: 'wheelchair-2', x: 2, z: 8 })
+        // A rider who sent nothing for a while (nobody watching) may have
+        // driven on that far meanwhile: the chair stays where it was left.
+        claim(b, 13, 'wheelchair-2')
+        send(room, b, { type: 'pose', t: clock.time, pose: { ...riding, x: 2, z: 8, wheelchair: { ...riding.wheelchair, id: 'wheelchair-2' } } })
+        clock.time += 1500
+        send(room, b, { type: 'chair-park', req: 14, chair: 'wheelchair-2', ...MUSEUM, x: 2, z: 30, yaw: 0 })
+        expect(watcher.last('chair-park')).toMatchObject({ chair: 'wheelchair-2', x: 2, z: 30 })
+        claim(b, 15, 'wheelchair-2')
+        clock.time += 1500
+        send(room, b, { type: 'chair-park', req: 16, chair: 'wheelchair-2', ...MUSEUM, x: 2, z: 70, yaw: 0 })
         expect(watcher.last('chair-park')).toMatchObject({ chair: 'wheelchair-2', x: 2, z: 8 })
 
         const pong = (() => {
