@@ -247,6 +247,36 @@ describe('museum room client', () => {
         expect(watcher.roster.current).toEqual([])
     })
 
+    it('leaves a chair exactly where a rider nobody watched got up, for them and for everyone after', async () => {
+        const room = createRoom()
+        // The room's answers to this rider's releases come back rounded off.
+        const rounding = () => (handlers) => createRoomTransport(room.core)({ ...handlers, message(text) {
+            const message = JSON.parse(text)
+            handlers.message(message.type === 'chair-park' ? JSON.stringify({ ...message, x: message.x + 0.25 }) : text)
+        } })
+        const rider = visit(room, { transport: rounding })
+        await settle(2000)
+        rider.client.publish(MUSEUM, stand)
+        await settle()
+        expect(rider.client.wheelchairs.claim('wheelchair-1')).toBe('pending')
+        await settle()
+        const seat = at => ({ id: 'wheelchair-1', wheelAngle: at, turnAngle: 0 })
+        // Alone in the room nothing but the boarding is sent; the ride goes 30 m on.
+        for (let step = 0; step <= 30; step += 1) {
+            rider.client.publish(MUSEUM, { ...stand, z: 10 - step, speed: step < 30 ? 10 : 0, wheelchair: seat(-step) })
+            await settle(100)
+        }
+        rider.client.publish(MUSEUM, { ...stand, x: 1.2, z: -20, parkedWheelchair: { id: 'wheelchair-1', x: 0, z: -20, yaw: 0,
+            wheelAngle: -30, turnAngle: 0, sequence: 1 } })
+        await settle()
+        expect(rider.client.wheelchairs.parked()).toEqual([expect.objectContaining({ id: 'wheelchair-1', x: 0, z: -20 })])
+        const later = visit(room)
+        await settle()
+        later.client.publish(MUSEUM, stand)
+        await settle()
+        expect(later.client.wheelchairs.parked()).toEqual([expect.objectContaining({ id: 'wheelchair-1', x: 0, z: -20, wheelAngle: -30 })])
+    })
+
     it('keeps a chair boarded again right after a lost release from being parked by the retry', async () => {
         const room = createRoom()
         let dropPark = true
@@ -425,13 +455,15 @@ describe('museum room client', () => {
                 return { clock: { synced: true, stampNow: () => 0, roomNow: () => 0, toRoom: t => t, toLocal: t => t },
                     open: true, id: 'vme0000000', status: 'open', send() {}, close() {} }
             },
-            onPresence: count => counts.push(count),
+            onPresence: (count, others) => counts.push([count, others]),
         })
         rooms.push(client)
         feed({ type: 'welcome', version: 1, id: 'vme0000000', token: 'a'.repeat(20), now: 0, maxVisitors: 12, here: 2, resumed: false })
-        feed({ type: 'pong', n: 1, t: 0, now: 0, here: 3 })
+        feed({ type: 'pong', n: 1, t: 0, now: 0, here: 3, others: 1 })
         feed({ type: 'pong', n: 2, t: 0, now: 0 })
-        expect(counts).toEqual([2, 3])
+        feed({ type: 'presence', here: 3, others: 2 })
+        // Older rooms say only how many are connected.
+        expect(counts).toEqual([[2, null], [3, 1], [3, 2]])
     })
 
     it('orders chair news by sequence so late, stale messages are ignored', async () => {

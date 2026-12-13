@@ -220,6 +220,50 @@ describe('museum room connection', () => {
         expect(connection.status).toBe('closed')
     })
 
+    it('resumes the same visitor after a reload instead of adding one, but never in a duplicated tab', async () => {
+        const { room, factory, sockets } = controllableRoom()
+        const saved = new Map()
+        const session = { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value), removeItem: key => saved.delete(key) }
+        const events = new EventTarget()
+        events.navigator = { onLine: true }
+        // The first page's close never reaches the room.
+        const ghostly = () => (handlers) => {
+            const link = createRoomTransport(room)(handlers)
+            return { send: text => link.send(text), close() {} }
+        }
+        const first = open({ transport: ghostly, events, session })
+        await vi.advanceTimersByTimeAsync(0)
+        const { id } = first.connection
+        expect(saved.size).toBe(0)
+        // A page restored from the back-forward cache keeps its visitor in memory.
+        events.dispatchEvent(new Event('pagehide'))
+        expect(saved.size).toBe(1)
+        events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+        expect(saved.size).toBe(0)
+        await vi.advanceTimersByTimeAsync(0)
+        // The old page's socket is still open as far as the room knows: the reload takes over.
+        events.dispatchEvent(new Event('pagehide'))
+        expect(room.visitorCount).toBe(1)
+        const reloaded = open({ transport: factory, events: null, session })
+        expect(saved.size).toBe(0)
+        await vi.advanceTimersByTimeAsync(0)
+        expect(reloaded.connection.id).toBe(id)
+        // Taken over as a new page (nothing of the old session kept), not resumed.
+        expect(reloaded.messages[0]).toMatchObject({ type: 'welcome', id, resumed: false })
+        expect(room.visitorCount).toBe(1)
+        // A duplicate of the live tab finds nothing to resume.
+        const duplicate = open({ transport: factory, events: null, session })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(duplicate.connection.id).not.toBe(id)
+        expect(room.visitorCount).toBe(2)
+        // Another page took this visitor over: carry on as a new one rather than fight over it.
+        sockets[0].cut(CLOSE_CODES.replaced)
+        await vi.advanceTimersByTimeAsync(RECONNECT.baseMs)
+        expect(reloaded.connection.open).toBe(true)
+        expect(reloaded.connection.id).not.toBe(id)
+        for (const { connection } of [first, reloaded, duplicate]) connection.close()
+    })
+
     it('ignores malformed room traffic and messages before the welcome', async () => {
         const { connection, messages } = open({ transport: () => (handlers) => {
             Promise.resolve().then(() => {

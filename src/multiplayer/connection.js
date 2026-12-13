@@ -36,6 +36,11 @@ const SYNC_BURST = [150, 400, 800, 1300]
 const PONG_GRACE_MS = 1000
 const WALK_DELAY_MS = 150
 const RESTING_KEY = 'museum-room-resting-until'
+// This tab's visitor, kept from pagehide to the next load only, so a reload
+// resumes the same visitor instead of adding one beside a session the room
+// has not yet seen close. A duplicated tab never finds it (the live page
+// keeps it in memory), so it joins as another visitor.
+const IDENTITY_KEY = 'museum-room-visitor'
 const DAY_MS = 86_400_000
 
 const nextUtcMidnight = time => (Math.floor(time / DAY_MS) + 1) * DAY_MS
@@ -51,6 +56,15 @@ export function museumRoomUrl(url, index) {
 function defaultStorage() {
     try {
         return globalThis.localStorage ?? null
+    } catch {
+        return null
+    }
+}
+
+// Only the page's own window has a tab session worth resuming.
+function defaultSession(events) {
+    try {
+        return events && events === globalThis.window ? globalThis.sessionStorage ?? null : null
     } catch {
         return null
     }
@@ -93,6 +107,8 @@ export function openMuseumConnection({
     room = 1,
     // Keeps the resting time across reloads (localStorage in the browser).
     storage = defaultStorage(),
+    // Carries this tab's visitor across a reload (sessionStorage in the browser).
+    session = defaultSession(events),
 } = {}) {
     let status = null
     let current = null
@@ -108,7 +124,9 @@ export function openMuseumConnection({
     let lastPingAt = -Infinity
     let lastPongAt = 0
     let pingsSinceWelcome = 0
-    let identity = null
+    let identity = takeIdentity()
+    // A reloaded page resumes its visitor but holds none of its old state.
+    let reloaded = Boolean(identity)
     // This visitor's join-link code (known before 'open' is reported).
     let invite = null
     let welcomed = false
@@ -146,10 +164,31 @@ export function openMuseumConnection({
         return true
     }
 
+    function takeIdentity() {
+        try {
+            const saved = JSON.parse(session?.getItem(IDENTITY_KEY) ?? 'null')
+            session?.removeItem(IDENTITY_KEY)
+            return saved?.url === url && saved.room === roomIndex && typeof saved.id === 'string' && typeof saved.token === 'string'
+                ? { id: saved.id, token: saved.token } : null
+        } catch {
+            return null
+        }
+    }
+
+    function keepIdentity(keep) {
+        try {
+            if (keep && identity) session?.setItem(IDENTITY_KEY, JSON.stringify({ url, room: roomIndex, ...identity }))
+            else session?.removeItem(IDENTITY_KEY)
+        } catch {
+            // Without session storage a reload joins as a new visitor.
+        }
+    }
+
     function sendHello() {
         hellosSent += 1
         helloSentAt = now()
-        sendRaw({ ...hello(), type: 'hello', version: PROTOCOL_VERSION, ...(identity ? { resume: identity } : {}) })
+        sendRaw({ ...hello(), type: 'hello', version: PROTOCOL_VERSION,
+            ...(identity ? { resume: identity, ...(reloaded ? { reload: true } : {}) } : {}) })
     }
 
     // The opening sync burst does not count toward the regular ping cadence.
@@ -262,6 +301,7 @@ export function openMuseumConnection({
                 // Only an unambiguous single hello gives a usable round trip.
                 if (firstWelcome && hellosSent === 1) clock.sample(helloSentAt, message.now, receivedAt)
                 identity = { id: message.id, token: message.token }
+                reloaded = false
                 invite = message.invite ?? invite
                 welcomed = true
                 everOpen = true
@@ -360,6 +400,8 @@ export function openMuseumConnection({
                 clearTimers()
                 if (closed) return
                 if (wasOpen && welcomedAt != null && now() - welcomedAt >= RECONNECT.stableMs) attempt = 0
+                // Another page took over this visitor: carry on as a new one.
+                if (code === CLOSE_CODES.replaced) identity = null
                 if (code === CLOSE_CODES.incompatible || status === 'incompatible') setStatus('incompatible')
                 // Refused before a `resting` message arrived: rest until 00:00 UTC.
                 else if (code === CLOSE_CODES.resting || code === CLOSE_CODES.limited) {
@@ -391,10 +433,13 @@ export function openMuseumConnection({
     }
     const onPageHide = () => {
         suspended = true
+        keepIdentity(true)
         drop(1001, 'page hidden')
     }
     const onPageShow = (event) => {
         if (!suspended || !event?.persisted) return
+        // Back from the page cache with the visitor still in memory.
+        keepIdentity(false)
         suspended = false
         connect()
     }

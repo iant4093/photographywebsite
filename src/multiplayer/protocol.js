@@ -287,6 +287,9 @@ const CLIENT = {
         }
         // This client draws other visitors' prop use. Older rooms ignore it.
         if (value.props === true) message.props = true
+        // A reloaded page resuming its visitor: it holds no seat or place any
+        // more, so the session it replaces leaves. Older rooms ignore it.
+        if (value.reload === true) message.reload = true
         return message
     },
     pose(value) {
@@ -397,11 +400,13 @@ const ROOM = {
         const chairs = normalizeChairList(value.chairs)
         if (chairs === null) return null
         const here = presence(value.here, value.maxVisitors)
+        const others = presence(value.others, value.maxVisitors)
         const rooms = roomCount(value.rooms)
         const follow = normalizeFollow(value.follow)
-        if (here === null || rooms === null || follow === null || (value.invite != null && !matches(INVITE, value.invite))) return null
+        if (here === null || others === null || rooms === null || follow === null || (value.invite != null && !matches(INVITE, value.invite))) return null
         return { type: 'welcome', version: value.version, id: value.id, token: value.token, now: value.now,
-            maxVisitors: value.maxVisitors, ...(here !== undefined ? { here } : {}), ...(rooms ? { rooms } : {}),
+            maxVisitors: value.maxVisitors, ...(here !== undefined ? { here } : {}), ...(others !== undefined ? { others } : {}),
+            ...(rooms ? { rooms } : {}),
             resumed: value.resumed === true, ...(value.invite ? { invite: value.invite } : {}), ...(chairs ? { chairs } : {}),
             ...(follow ? { follow } : {}), ...(value.props === true ? { props: true } : {}) }
     },
@@ -423,9 +428,12 @@ const ROOM = {
         return { type: 'alive' }
     },
     // The room's head count changed (sent to everyone, so quiet clients wake).
+    // `others`: how many other visitors are exploring a world right now
+    // (older rooms omit it).
     presence(value) {
         const here = presence(value.here)
-        return here == null ? null : { type: 'presence', here }
+        const others = presence(value.others)
+        return here == null || others === null ? null : { type: 'presence', here, ...(others !== undefined ? { others } : {}) }
     },
     // A newer position for the join link the welcome answered.
     followed(value) {
@@ -437,8 +445,10 @@ const ROOM = {
         const chairs = normalizeChairList(value.chairs)
         if (chairs === null) return null
         const here = presence(value.here)
-        if (here === null) return null
+        const others = presence(value.others)
+        if (here === null || others === null) return null
         return { type: 'pong', n: value.n, t: value.t, now: value.now, ...(here !== undefined ? { here } : {}),
+            ...(others !== undefined ? { others } : {}),
             ...(chairs ? { chairs } : {}) }
     },
     'chair-grant'(value) {

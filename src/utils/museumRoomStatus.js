@@ -14,21 +14,31 @@ function clockTime(time) {
     }
 }
 
+const visitorCount = value => Math.max(0, Math.floor(Number(value) || 0))
+const otherVisitors = count => `${count} ${count === 1 ? 'other visitor is' : 'other visitors are'}`
+
 // status: the room's latest status (null before the first one).
-// others: visitors in the room besides this one.
+// others: other visitors exploring now, anywhere in the gallery.
+// nearby: how many of them are in this same world (room, album or photo
+// room); all of them when not given. Only those count as "here".
 // room/rooms: the hosted room this visitor is in, of how many; shown only
 // past the first room, so friends can tell why they missed each other.
 // restingUntil: local time the resting room reopens.
 // Returns null when there is nothing to show (exploring alone by choice).
-export function museumRoomStatusView({ mode, status, others = 0, room = 1, rooms = 1, restingUntil = null }) {
+export function museumRoomStatusView({ mode, status, others = 0, nearby = others, room = 1, rooms = 1, restingUntil = null }) {
     if (mode !== 'together') return null
-    const count = Math.max(0, Math.floor(Number(others) || 0)) + 1
+    const total = visitorCount(others)
+    const here = Math.min(total, visitorCount(nearby))
+    const elsewhere = total - here
     switch (MUSEUM_ROOM_STATUSES.includes(status) ? status : 'connecting') {
     case 'open': {
         const where = rooms > 1 && room > 1 ? ` · Room ${room}` : ''
-        return { tone: 'live', solo: false, label: `${visitorsHere(count)}${where}`, invite: true,
-            hint: count > 1 ? `${count - 1} ${count === 2 ? 'other visitor is' : 'other visitors are'} exploring now.`
-                : 'Connected. Other visitors appear as they arrive.' }
+        const away = elsewhere ? ` · ${elsewhere} elsewhere` : ''
+        let hint = 'Connected. Other visitors appear as they arrive.'
+        if (total && !elsewhere) hint = `${otherVisitors(total)} exploring now.`
+        else if (total && !here) hint = `${otherVisitors(total)} exploring another part of the gallery.`
+        else if (total) hint = `${otherVisitors(total)} exploring now, ${here} of them here.`
+        return { tone: 'live', solo: false, label: `${visitorsHere(here + 1)}${away}${where}`, invite: true, hint }
     }
     case 'reconnecting':
         return { tone: 'pending', solo: false, label: 'Reconnecting…', hint: 'Reconnecting to the other visitors…' }
