@@ -36,9 +36,15 @@ function sizeCanvas(canvas, width, height, dpr) {
 
 function shapePath(context, view, item) {
     context.beginPath()
-    if (item.shape === 'circle') {
-        const { x, y } = museumMapProject(view, item.x, item.z)
-        context.arc(x, y, Math.max(1.5, item.radius * view.scale), 0, Math.PI * 2)
+    if (item.shape === 'polygon') {
+        for (const loop of item.loops) {
+            loop.forEach(([x, z], index) => {
+                const point = museumMapProject(view, x, z)
+                if (index) context.lineTo(point.x, point.y)
+                else context.moveTo(point.x, point.y)
+            })
+            context.closePath()
+        }
         return
     }
     // Three's rotation.y carries local (x, z) to world (x cos + z sin, -x sin + z cos).
@@ -58,10 +64,8 @@ const LABEL_FONTS = {
     area: serif => `italic 13px ${serif}`,
     exit: () => '600 11px system-ui, sans-serif',
     screen: () => '600 11px system-ui, sans-serif',
-    album: () => '10.5px system-ui, sans-serif',
-    print: () => '600 10px system-ui, sans-serif',
 }
-const LABEL_COLORS = { room: '#f3e9d8', area: 'rgba(238, 232, 220, 0.5)', exit: GOLD, screen: GOLD, album: '#cdbfab', print: '#bfae97' }
+const LABEL_COLORS = { room: '#f3e9d8', area: 'rgba(238, 232, 220, 0.55)', exit: GOLD, screen: GOLD }
 
 function drawPlan(canvas, space, view, dpr, serif) {
     const context = sizeCanvas(canvas, view.width, view.height, dpr)
@@ -72,22 +76,30 @@ function drawPlan(canvas, space, view, dpr, serif) {
         context.fillStyle = FLOOR[floor.tone] ?? FLOOR.hall
         context.fillRect(a.x, a.y, b.x - a.x, b.y - a.y)
     }
-    context.fillStyle = 'rgba(8, 6, 5, 0.55)'
-    context.strokeStyle = 'rgba(238, 232, 220, 0.12)'
+    // Furniture and no-go ground stay quiet so walls, openings and people
+    // stand out; merged outlines are clipped to the floor they stand on.
+    context.save()
+    context.beginPath()
+    for (const floor of space.floors) {
+        const a = project(floor.minX, floor.minZ)
+        const b = project(floor.maxX, floor.maxZ)
+        context.rect(a.x, a.y, b.x - a.x, b.y - a.y)
+    }
+    context.clip()
     context.lineWidth = 1
     for (const item of space.voids) {
         shapePath(context, view, item)
-        context.fill()
-        context.stroke()
+        context.fillStyle = 'rgba(8, 6, 5, 0.5)'
+        context.fill('evenodd')
     }
     for (const item of space.furniture) {
         shapePath(context, view, item)
-        context.fillStyle = item.kind === 'plant' ? 'rgba(126, 156, 108, 0.32)'
-            : item.kind === 'desk' ? 'rgba(197, 154, 106, 0.42)' : 'rgba(238, 232, 220, 0.17)'
-        context.strokeStyle = item.kind === 'plant' ? 'rgba(150, 182, 128, 0.5)' : 'rgba(238, 232, 220, 0.34)'
-        context.fill()
+        context.fillStyle = item.kind === 'desk' ? 'rgba(197, 154, 106, 0.26)' : 'rgba(238, 232, 220, 0.09)'
+        context.strokeStyle = 'rgba(238, 232, 220, 0.2)'
+        context.fill('evenodd')
         context.stroke()
     }
+    context.restore()
     context.strokeStyle = '#e3d6c0'
     context.lineWidth = Math.min(4, Math.max(1.75, view.scale * 0.2))
     context.lineCap = 'square'
@@ -104,10 +116,15 @@ function drawPlan(canvas, space, view, dpr, serif) {
     context.lineCap = 'butt'
     for (const door of space.doors) {
         const half = door.width / 2
-        const a = door.along === 'x' ? project(door.x - half, door.z) : project(door.x, door.z - half)
-        const b = door.along === 'x' ? project(door.x + half, door.z) : project(door.x, door.z + half)
-        context.strokeStyle = door.kind === 'room' ? 'rgba(213, 173, 137, 0.7)' : GOLD
-        context.lineWidth = door.kind === 'room' ? 1.5 : door.kind === 'exit' || door.kind === 'screen' ? 4 : 3
+        // Album and print frames: a faint line just inside the wall, no label.
+        const frame = door.kind === 'album' || door.kind === 'print'
+        const inset = frame ? 4 / view.scale : 0
+        const x = door.x + (door.nx ?? 0) * inset
+        const z = door.z + (door.nz ?? 0) * inset
+        const a = door.along === 'x' ? project(x - half, z) : project(x, z - half)
+        const b = door.along === 'x' ? project(x + half, z) : project(x, z + half)
+        context.strokeStyle = door.kind === 'room' ? 'rgba(213, 173, 137, 0.7)' : frame ? 'rgba(213, 173, 137, 0.38)' : GOLD
+        context.lineWidth = door.kind === 'room' ? 1.5 : frame ? 2 : 4
         context.setLineDash(door.kind === 'room' ? [4, 4] : [])
         context.beginPath()
         context.moveTo(a.x, a.y)
@@ -124,7 +141,8 @@ function drawPlan(canvas, space, view, dpr, serif) {
     context.setLineDash([])
 
     const candidates = [
-        ...space.labels.map(label => ({ ...project(label.x, label.z), text: label.text, kind: label.kind, priority: label.priority })),
+        ...space.labels.map(label => ({ ...project(label.x, label.z), text: label.text, kind: label.kind, priority: label.priority,
+            nx: label.nx, ny: label.nz })),
         ...space.doors.map(door => ({ ...project(door.x, door.z), text: door.label, kind: door.kind, priority: door.priority,
             nx: door.nx, ny: door.nz })),
     ].filter(candidate => candidate.text && candidate.x > -40 && candidate.y > -40
@@ -265,7 +283,7 @@ export default function MuseumMap({ world, three, touchMode = false, onClose }) 
             const nextSize = `${width}x${height}@${dpr}`
             if (nextSize !== size || !view || (player && museumMapNeedsRecentre(view, player.x, player.z))) {
                 size = nextSize
-                view = museumMapView(space.bounds, width, height, player)
+                view = museumMapView(space.bounds, width, height, player, { minScale: space.minScale })
                 drawPlan(planCanvas.current, space, view, dpr, serif)
             }
             const now = performance.now()
