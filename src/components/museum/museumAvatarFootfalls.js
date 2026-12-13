@@ -45,6 +45,8 @@ export function createMuseumAvatarFootfalls(scene, mixer, idle, walk, bones) {
     const events = []
     return {
         events,
+        // When each foot (left, right) lands, in seconds into the walk.
+        contacts: times,
         clear() {
             events.length = 0
         },
