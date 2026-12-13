@@ -171,11 +171,16 @@ export function standKitchen(windows) {
     // Back counter with its cupboard doors and a steel top, up to the cooler.
     const end = right - 0.66
     add.add('room', slab(end - left, 0.92, 0.55), [(left + end) / 2, floor + 0.46, back + 0.275], [0, 0, 0], 1, '#2e6f73')
-    for (let x = left + 0.45; x < end; x += 0.9) {
-        add.add('room', roundedBox(0.8, 0.7, 0.025, 0.01), [x, floor + 0.42, back + 0.56], [0, 0, 0], 1, '#3a8085')
+    // Its cupboard doors spaced evenly along it, the last stopping short of the counter's end (the cooler stands beyond).
+    const doors = Math.floor((end - left) / 0.9)
+    const pitch = (end - left) / doors
+    for (let door = 0; door < doors; door += 1) {
+        const x = left + pitch * (door + 0.5)
+        add.add('room', roundedBox(pitch - 0.1, 0.7, 0.025, 0.01), [x, floor + 0.42, back + 0.56], [0, 0, 0], 1, '#3a8085')
         add.add('room', roundedBox(0.16, 0.02, 0.03, 0.008), [x, floor + 0.7, back + 0.585], [0, 0, 0], 1, '#c9ccce')
     }
-    add.add('room', box(end - left, 0.08, 0.04), [(left + end) / 2, floor + 0.04, back + 0.53], [0, 0, 0], 1, '#1e3e40')
+    // The kick plate, just proud of the cupboards' face (flush, it would flicker against it).
+    add.add('room', box(end - left, 0.08, 0.04), [(left + end) / 2, floor + 0.04, back + 0.535], [0, 0, 0], 1, '#1e3e40')
     add.add('room', slab(end - left, 0.04, 0.6), [(left + end) / 2, floor + 0.94, back + 0.3], [0, 0, 0], 1, '#c9ccce')
     // A steel backsplash and a shelf of sauce bottles and cups above the counter.
     add.add('room', slab(end - left, 0.3, 0.01), [(left + end) / 2, floor + 1.11, back + 0.012], [0, 0, 0], 1, '#b4b8bc')
@@ -237,16 +242,18 @@ export function standKitchen(windows) {
     }
     add.add('room', box(0.24, 0.3, 0.2), [corn + 0.4, floor + 0.87, front - 0.3], [0, 0.1, 0], 1, '#e8e4dc')
     // Drinks: a soda fountain with its taps and lit labels, cup stacks, a cooler.
+    // The fountain's face is at back + 0.4: the lit strip lies on it, each
+    // tap's flavour label on the strip, the drip tray out in front of it.
     add.add('room', roundedBox(0.7, 0.55, 0.36, 0.03), [drink - 0.25, top + 0.275, back + 0.22], [0, 0, 0], 1, '#c9ccce')
     for (let tap = 0; tap < 4; tap += 1) {
         const x = drink - 0.5 + tap * 0.165
-        add.add('room', box(0.12, 0.09, 0.01), [x, top + 0.45, back + 0.405], [0, 0, 0], 1, ['#d23a2f', '#4a2a1a', '#f2c94c', '#3aa05a'][tap])
+        add.add('room', box(0.1, 0.08, 0.004), [x, top + 0.48, back + 0.4125], [0, 0, 0], 1, ['#d23a2f', '#4a2a1a', '#f2c94c', '#3aa05a'][tap])
         add.add('room', roundedBox(0.05, 0.05, 0.06, 0.012), [x, top + 0.34, back + 0.42], [0, 0, 0], 1, '#d8dcdf')
         add.add('room', cylinder(0.012, 0.016, 0.07, 8), [x, top + 0.29, back + 0.43], [0, 0, 0], 1, '#8a8e92')
         add.add('room', box(0.012, 0.06, 0.012), [x, top + 0.39, back + 0.455], [0.4, 0, 0], 1, '#2a2a2a')
     }
-    add.add('room', box(0.7, 0.03, 0.18), [drink - 0.25, top + 0.04, back + 0.45], [0, 0, 0], 1, '#5a5e62')
-    for (let bar = 0; bar < 9; bar += 1) add.add('room', box(0.006, 0.006, 0.17), [drink - 0.57 + bar * 0.08, top + 0.058, back + 0.45], [0, 0, 0], 1, '#c9ccce')
+    add.add('room', box(0.7, 0.03, 0.18), [drink - 0.25, top + 0.04, back + 0.49], [0, 0, 0], 1, '#5a5e62')
+    for (let bar = 0; bar < 9; bar += 1) add.add('room', box(0.006, 0.006, 0.17), [drink - 0.57 + bar * 0.08, top + 0.058, back + 0.49], [0, 0, 0], 1, '#c9ccce')
     add.add('room', box(0.6, 0.12, 0.01), [drink - 0.25, top + 0.48, back + 0.405], [0, 0, 0], 1, '#fff0d8')
     for (let stack = 0; stack < 3; stack += 1) add.add('room', cylinder(0.045, 0.034, 0.3 + stack * 0.05, 10), [drink + 0.28 + stack * 0.11, top + 0.15 + stack * 0.025, back + 0.3], [0, 0, 0], 1, '#f6f1e6')
     // The bottle cooler in the corner, its glass door lit, bottles on its shelves.

@@ -298,7 +298,7 @@ export function StandFittings({ env }) {
             add.add('glass', box(0.72, 1.06, 0.008), [x + 0.37, 1.55, face + 0.03])
             add.add('trim', box(0.03, 1.06, 0.03), [x + 0.01, 1.55, face + 0.04])
             // Brackets under the counter shelf.
-            for (const side of [-1, 1]) add.add('steel', bar([x + side * 0.6, 0.62, face + 0.01], [x + side * 0.6, 0.9, face + 0.28], 0.03, 0.02), [0, 0, 0])
+            for (const side of [-1, 1]) add.add('steel', bar([x + side * 0.6, 0.58, face + 0.01], [x + side * 0.6, 0.875, face + 0.34], 0.03, 0.02), [0, 0, 0])
         }
         // Awning stays from the wall to its edge, a roller bar at the wall, and the scalloped valance.
         const edge = [3.4, 2.4]
