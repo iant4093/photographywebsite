@@ -1,115 +1,226 @@
 import { MathUtils, Quaternion, Vector3 } from 'three'
-import { MUSEUM_JUMP } from '../../utils/museumMovement'
+import { MUSEUM_JUMP, MUSEUM_JUMP_AIR_TIME } from '../../utils/museumMovement'
 
-const TAKEOFF_SPEED = Math.sqrt(2 * MUSEUM_JUMP.gravity * MUSEUM_JUMP.height)
+const { clamp, lerp, smoothstep, smootherstep } = MathUtils
+const APEX = MUSEUM_JUMP_AIR_TIME / 2
 
-// How a jump reads in the legs. Off the floor the knees draw up toward the
-// apex and reach back down for the floor; on landing the knees give and the
-// hips sink, harder the faster the fall, then spring back.
+// How a jump reads in the body. The wind-up bends the knees and swings the
+// arms back; at take-off the legs push (feet still on the floor) while the
+// arms swing up; in the air the knees draw up to the apex and reach back down
+// for the floor, the arms easing out for balance; on landing the knees give
+// and the arms come forward, then everything hands back to the walk or idle
+// clip. A running jump keeps the stride: the clip holds still in the air
+// with the leading knee driven up and the trailing heel kicked back.
 export const MUSEUM_AVATAR_JUMP = Object.freeze({
-    // How far each foot lifts (m) and comes forward at the apex: left, right.
-    tuckLift: [0.2, 0.27],
-    tuckForward: [0.05, 0.1],
-    // Share of the tuck still held as the feet leave and reach the floor.
-    tuckAtFloor: 0.3,
-    tuckIn: 0.09,
-    // Landing: crouch amount at a full-height fall, how long it takes to
-    // reach it and to recover (s), and how much the hands join in.
-    landingDepth: 0.5,
-    landingPeak: 0.07,
+    // Crouch amount at the bottom of the wind-up (see museumAvatarCrouch).
+    windupDepth: 0.42,
+    // Seconds after take-off for the legs to straighten and the arms to finish swinging up.
+    extension: 0.09,
+    armSwing: 0.13,
+    // Standing jump, at the apex: how far each foot lifts and comes forward (m), left then right.
+    tuckLift: [0.21, 0.26],
+    tuckForward: [-0.02, 0.02],
+    // Running jump, mid-air: where each ankle is below and ahead of its hip
+    // (m). The leading knee drives up and forward, the trailing leg stays
+    // back from the push with its heel raised.
+    lead: [0.56, 0.24],
+    trail: [0.6, -0.36],
+    // Toes point down (radians) as the feet push off, less at the apex, nearly flat to land.
+    toePush: 0.7,
+    toeApex: 0.28,
+    toeLand: 0.12,
+    // Arms, as shoulder flexion from hanging (radians, + forward), and how far
+    // they open sideways: back in the wind-up, up through take-off, forward at
+    // the apex, out for balance on the way down, forward and low to land.
+    armBack: -0.62,
+    armUp: 1.2,
+    armApex: 0.55,
+    armFall: 0.32,
+    armLand: 0.38,
+    armOut: 0.1,
+    armOutFall: 0.5,
+    // Running: the arm on the leading leg's side stays back, the other drives forward.
+    runArm: [-1.2, 0.6],
+    elbow: 0.45,
+    // Landing: crouch amount, how long it takes to reach it and to recover (s).
+    landingDepth: 0.48,
+    runningLandingDepth: 0.26,
+    landingPeak: 0.075,
     landingRecover: 0.42,
-    landingHands: 0.35,
+    runningRecover: 0.3,
 })
 
-// Leg pose for a visitor in the air plus the landing crouch. `height` is the
-// body's height above the floor. update() tracks the jump and returns
-// a crouch amount for the crouch rig, which keeps the feet planted, and
-// tuck() poses the legs afterwards.
+// Poses a visitor's jump. update() tracks the jump and returns a crouch
+// amount for the crouch rig (which keeps the feet planted); pose() then sets
+// the legs, feet and arms over the clip and crouch, and clear() undoes it.
+// `standScale` turns the rig's units into metres.
 export function createMuseumAvatarJump(pose, bones, standScale) {
     const config = MUSEUM_AVATAR_JUMP
     const legs = ['Left', 'Right'].map(side => ({
         thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'],
         ankle: new Vector3(), hip: new Vector3(), plane: new Vector3(), sole: new Quaternion(),
-        saved: [new Quaternion(), new Quaternion(), new Quaternion()],
     }))
-    const state = { tuck: 0, landing: 0, airborne: false }
-    let lastHeight = 0
-    let fallSpeed = 0
-    let airTime = 0
-    let sinceLanding = Infinity
-    let impact = 0
+    const arms = ['Left', 'Right'].map(side => {
+        const arm = bones[side + 'Arm']
+        const forearm = bones[side + 'ForeArm']
+        const hand = bones[side + 'Hand']
+        const sign = Math.sign(pose.position(arm, new Vector3()).x) || 1
+        const length = pose.position(forearm, new Vector3()).distanceTo(pose.position(arm, new Vector3()))
+            + pose.position(hand, new Vector3()).distanceTo(pose.position(forearm, new Vector3()))
+        return { arm, forearm, hand, sign, length, shoulder: new Vector3(), target: new Vector3(), pole: new Vector3() }
+    })
+    const touched = [...legs.flatMap(leg => [leg.thigh, leg.knee, leg.foot]), ...arms.flatMap(arm => [arm.arm, arm.forearm, arm.hand])]
+    const saved = touched.map(bone => [bone, new Quaternion()])
+    const turn = new Quaternion()
+    const axis = new Vector3(1, 0, 0)
+    const direction = new Vector3()
+    const state = { windup: 0, air: null, landing: null, weight: 0, crouch: 0, run: 0, lead: 1 }
     let applied = false
+    let impact = 1
+    let landingDepth = config.landingDepth
+    let recover = config.landingRecover
+
+    // Arm angles for the current moment: flexion, sideways opening, and how much of it shows.
+    const arm = { flex: 0, out: 0, weight: 0 }
+    function armPose() {
+        const { windup, air, landing } = state
+        if (air != null) {
+            const up = smoothstep(air, 0, config.armSwing)
+            const settle = smoothstep(air, config.armSwing, APEX)
+            const fall = smoothstep(air, APEX, MUSEUM_JUMP_AIR_TIME)
+            arm.flex = lerp(lerp(lerp(config.armBack, config.armUp, up), config.armApex, settle), config.armFall, fall)
+            arm.out = lerp(config.armOut, config.armOutFall, fall)
+            arm.weight = 1
+        } else if (landing != null) {
+            const absorb = smoothstep(landing, 0, config.landingPeak)
+            arm.flex = lerp(config.armFall, config.armLand, absorb)
+            arm.out = lerp(config.armOutFall, config.armOut, smoothstep(landing, 0, recover))
+            arm.weight = 1 - smootherstep(landing, config.landingPeak, recover)
+        } else {
+            arm.flex = config.armBack * smoothstep(windup, 0, 1)
+            arm.out = config.armOut
+            arm.weight = smoothstep(windup, 0, 0.6)
+        }
+    }
 
     return {
         state,
         clear() {
             if (!applied) return
-            for (const leg of legs) [leg.thigh, leg.knee, leg.foot].forEach((bone, index) => bone.quaternion.copy(leg.saved[index]))
+            saved.forEach(([bone, rotation]) => bone.quaternion.copy(rotation))
             applied = false
         },
         reset() {
-            lastHeight = 0
-            fallSpeed = 0
-            airTime = 0
-            sinceLanding = Infinity
-            state.tuck = 0
-            state.landing = 0
-            state.airborne = false
+            state.windup = 0
+            state.air = null
+            state.landing = null
+            state.weight = 0
+            state.crouch = 0
         },
-        // Returns the landing crouch amount (0..landingDepth) and how far the hands join in.
-        update(delta, { height = 0, airborne = false, enabled = true }) {
-            const dt = Math.max(delta, 1e-4)
-            const velocity = (height - lastHeight) / dt
-            lastHeight = height
+        // `windup` 0..1 before take-off, `airborne` once off the floor, and
+        // `speed` along the floor. Returns the crouch amount for the crouch rig.
+        update(delta, { airborne = false, windup = 0, speed = 0, enabled = true }) {
             if (!enabled) {
                 this.reset()
-                return { landing: 0, hands: 0 }
+                return 0
             }
             if (airborne) {
-                if (!state.airborne) airTime = 0
-                airTime += delta
-                fallSpeed = MathUtils.damp(fallSpeed, Math.max(0, -velocity), 18, delta)
-                sinceLanding = Infinity
-            } else if (state.airborne) {
-                // Touched down: the faster the fall, the deeper the knees give.
-                sinceLanding = 0
-                impact = MathUtils.clamp(fallSpeed / TAKEOFF_SPEED, 0.35, 1)
-                fallSpeed = 0
-            } else sinceLanding += delta
-            state.airborne = airborne
-
-            // In the air: tuck most at the apex, least as the feet leave or meet the floor.
-            const nearApex = airborne ? 1 - MathUtils.clamp(Math.abs(velocity) / TAKEOFF_SPEED, 0, 1) : 0
-            const target = airborne ? MathUtils.lerp(config.tuckAtFloor, 1, nearApex) * MathUtils.smoothstep(airTime, 0, config.tuckIn) : 0
-            state.tuck = MathUtils.damp(state.tuck, target, airborne ? 16 : 28, delta)
-
-            // Landing: down fast, back up slower.
-            const down = MathUtils.smoothstep(sinceLanding, 0, config.landingPeak)
-            const up = 1 - MathUtils.smootherstep(sinceLanding, config.landingPeak, config.landingRecover)
-            state.landing = Number.isFinite(sinceLanding) ? config.landingDepth * impact * down * up : 0
-            return { landing: state.landing, hands: config.landingHands }
+                if (state.air == null) {
+                    state.air = 0
+                    state.landing = null
+                } else state.air += delta
+            } else if (state.air != null) {
+                // Touched down. A jump cut short (a reset) lands softer.
+                impact = clamp(state.air / MUSEUM_JUMP_AIR_TIME, 0.35, 1)
+                state.air = null
+                state.landing = 0
+            } else if (state.landing != null) {
+                state.landing += delta
+                if (state.landing > Math.max(config.landingRecover, config.runningRecover)) state.landing = null
+            }
+            state.windup = airborne ? 0 : windup
+            // Running is judged before leaving the floor and held through the jump.
+            if (state.air == null) {
+                state.run = smoothstep(speed, 0.9, 2.6)
+                landingDepth = lerp(config.landingDepth, config.runningLandingDepth, state.run)
+                recover = lerp(config.landingRecover, config.runningRecover, state.run)
+            }
+            if (state.air != null) {
+                // The legs straighten as the body leaves the floor.
+                state.crouch = config.windupDepth * (1 - smoothstep(state.air, 0, config.extension))
+            } else if (state.landing != null) {
+                const down = smoothstep(state.landing, 0, config.landingPeak)
+                const up = 1 - smootherstep(state.landing, config.landingPeak, recover)
+                state.crouch = landingDepth * impact * down * up
+            } else state.crouch = config.windupDepth * smoothstep(state.windup, 0, 1)
+            armPose()
+            state.weight = arm.weight
+            return state.crouch
         },
-        // Draws the feet up for the tuck. Runs after the crouch rig, which
-        // plants the feet where the clips put them.
-        tuck() {
-            if (state.tuck > 0.002) {
-                pose.refresh()
-                applied = true
+        // Runs after the crouch rig. `height` is the body's height above the floor (m).
+        pose(height = 0, tight = 0) {
+            if (!(state.weight > 0.002)) return
+            pose.refresh()
+            applied = true
+            saved.forEach(([bone, rotation]) => rotation.copy(bone.quaternion))
+            const air = state.air
+            if (air != null) {
+                if (air === 0) {
+                    // The foot further forward leads; the one behind pushed off.
+                    state.lead = pose.position(legs[0].foot, direction).z > pose.position(legs[1].foot, legs[1].ankle).z ? 0 : 1
+                }
+                const run = state.run
+                // Pushing off: the feet stay on the floor until the legs are straight.
+                const push = 1 - smoothstep(air, 0, config.extension)
+                // Knees draw up toward the apex and reach back down for the floor.
+                const tuck = smoothstep(air, 0.03, APEX * 0.8) * (1 - smoothstep(air, APEX * 1.1, MUSEUM_JUMP_AIR_TIME - 0.015))
+                // A running stride opens just after take-off and closes onto the
+                // (held) walk clip's stride for the landing.
+                const split = run * smoothstep(air, 0.02, 0.16) * (1 - smoothstep(air, APEX * 1.15, MUSEUM_JUMP_AIR_TIME - 0.01))
+                const toe = air < APEX
+                    ? lerp(lerp(0, config.toePush, smoothstep(air, 0, config.extension)), config.toeApex, smoothstep(air, config.extension, APEX))
+                    : lerp(config.toeApex, config.toeLand, smoothstep(air, APEX, MUSEUM_JUMP_AIR_TIME))
                 legs.forEach((leg, index) => {
-                    leg.saved[0].copy(leg.thigh.quaternion)
-                    leg.saved[1].copy(leg.knee.quaternion)
-                    leg.saved[2].copy(leg.foot.quaternion)
-                    pose.position(leg.thigh, leg.hip)
+                    const leading = index === state.lead
                     pose.position(leg.foot, leg.ankle)
                     pose.orientation(leg.foot, leg.sole)
-                    leg.ankle.y += config.tuckLift[index] * state.tuck / standScale
-                    leg.ankle.z += config.tuckForward[index] * state.tuck / standScale
                     // Knees fold forward, a little outward.
-                    leg.plane.set(Math.sign(leg.hip.x) * 0.15, 0, 1)
+                    pose.position(leg.thigh, leg.plane)
+                    leg.plane.set(Math.sign(leg.plane.x) * 0.15, 0, 1)
+                    // A running jump pushes off the trailing foot only.
+                    const pinned = push * (leading ? 1 - run : 1)
+                    leg.ankle.y += (config.tuckLift[index] * tuck * (1 - run) - height * pinned) / standScale
+                    leg.ankle.z += config.tuckForward[index] * tuck * (1 - run) / standScale
+                    if (split > 0) {
+                        const [below, ahead] = leading ? config.lead : config.trail
+                        pose.position(leg.thigh, leg.hip)
+                        leg.hip.y -= below / standScale
+                        leg.hip.z += ahead / standScale
+                        leg.ankle.lerp(leg.hip, split)
+                    }
                     pose.bendLimb(leg.thigh, leg.knee, leg.foot, leg.ankle, leg.plane)
-                    pose.setOrientation(leg.foot, leg.sole)
+                    // Toes point down about the hips' side-to-side axis.
+                    turn.setFromAxisAngle(axis, toe * (leading ? 1 - 0.5 * run : 1))
+                    pose.setOrientation(leg.foot, leg.sole.premultiply(turn))
                 })
             }
+            // Arms: from wherever the clip holds the hand, toward the jump's swing.
+            const flex = arm.flex
+            const out = arm.out * (1 - 0.7 * tight)
+            arms.forEach((limb, index) => {
+                const own = air != null || state.landing != null
+                    ? flex + state.run * config.runArm[index === state.lead ? 0 : 1] * (air != null ? smoothstep(air, 0, config.armSwing) : 1 - smoothstep(state.landing, 0, recover))
+                    : flex
+                pose.position(limb.arm, limb.shoulder)
+                pose.position(limb.hand, limb.target)
+                direction.set(limb.sign * Math.sin(out), -Math.cos(own) * Math.cos(out), Math.sin(own) * Math.cos(out))
+                // A slight bend at the elbow, more as the arm rises.
+                const reach = limb.length * (1 - config.elbow * (0.25 + 0.2 * Math.max(0, Math.sin(own))))
+                direction.multiplyScalar(reach).add(limb.shoulder)
+                limb.target.lerp(direction, state.weight)
+                limb.pole.set(limb.sign * 0.45, -0.35, -1)
+                pose.bendLimb(limb.arm, limb.forearm, limb.hand, limb.target, limb.pole)
+            })
         },
     }
 }

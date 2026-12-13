@@ -9,6 +9,10 @@ import {
     createMuseumJumpState,
     MUSEUM_JUMP,
     museumKeyboardTargetsControl,
+    advanceMuseumJumpReplay,
+    createMuseumJumpReplay,
+    MUSEUM_JUMP_AIR_TIME,
+    museumJumpWindup,
     museumLandingOffset,
     pressMuseumJump,
     releaseMuseumJump,
@@ -111,7 +115,7 @@ describe('museum jumping', () => {
         const state = createMuseumJumpState()
         const apexTime = Math.sqrt(2 * MUSEUM_JUMP.height / MUSEUM_JUMP.gravity)
         pressMuseumJump(state)
-        progressJump(state, apexTime)
+        progressJump(state, MUSEUM_JUMP.windup + apexTime)
         expect(state.height).toBeCloseTo(0.48, 10)
         expect(state.velocity).toBeCloseTo(0, 10)
         expect(state.grounded).toBe(false)
@@ -159,11 +163,48 @@ describe('museum jumping', () => {
         const state = createMuseumJumpState()
         pressMuseumJump(state)
         releaseMuseumJump(state)
-        advanceMuseumJump(state, 1 / 60)
+        progressJump(state, MUSEUM_JUMP.windup)
         expect(state.tookOff).toBe(true)
         progressJump(state, 2)
         expect(state.grounded).toBe(true)
         expect(state.requested).toBe(false)
+    })
+
+    it('winds up for a beat before leaving the floor, dipping the eyes, and ignores a second press meanwhile', () => {
+        const state = createMuseumJumpState()
+        pressMuseumJump(state)
+        const seen = []
+        for (const step of [0.03, 0.03]) {
+            advanceMuseumJump(state, step)
+            seen.push({ grounded: state.grounded, windup: museumJumpWindup(state), offset: museumLandingOffset(state) })
+        }
+        releaseMuseumJump(state)
+        pressMuseumJump(state)
+        const pressedAgain = state.requested
+        advanceMuseumJump(state, MUSEUM_JUMP.windup)
+        expect({ seen: seen.map(item => item.grounded), pressedAgain, tookOff: state.tookOff }).toEqual({ seen: [true, true], pressedAgain: false, tookOff: true })
+        expect(seen[1].windup).toBeGreaterThan(seen[0].windup)
+        expect(Math.min(...seen.map(item => item.offset))).toBeLessThan(0)
+        expect(state.height).toBeGreaterThan(0)
+    })
+
+    it('replays another visitor\'s jump from its rising edge with the same wind-up and arc', () => {
+        const replay = createMuseumJumpReplay()
+        const frames = []
+        const step = 1 / 60
+        // Coarse network heights: up for a while, then back to the floor.
+        for (let t = 0; t < 1.2; t += step) {
+            const data = t > 0.1 && t < 0.6 ? 0.3 : 0
+            advanceMuseumJumpReplay(replay, data, step)
+            frames.push({ ...replay })
+        }
+        const winding = frames.filter(frame => frame.windup > 0)
+        const airborne = frames.filter(frame => frame.airborne)
+        const peak = Math.max(...frames.map(frame => frame.height))
+        expect(winding.length * step).toBeCloseTo(MUSEUM_JUMP.windup, 1)
+        expect(airborne.length * step).toBeCloseTo(MUSEUM_JUMP_AIR_TIME, 1)
+        expect(peak).toBeCloseTo(MUSEUM_JUMP.height, 2)
+        expect(frames.at(-1)).toMatchObject({ height: 0, airborne: false, windup: 0 })
     })
 
     it('resets pending inputs and airborne motion when paused', () => {
@@ -181,7 +222,7 @@ describe('museum jumping', () => {
     it('softens landing without adding motion when walking motion is disabled', () => {
         const state = createMuseumJumpState()
         pressMuseumJump(state)
-        progressJump(state, 0.7)
+        progressJump(state, MUSEUM_JUMP.windup + 0.7)
         expect(museumLandingOffset(state)).toBeLessThan(0)
         expect(museumLandingOffset(state)).toBeGreaterThan(-0.035)
         expect(museumLandingOffset(state, 0)).toBe(0)

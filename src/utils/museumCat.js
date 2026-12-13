@@ -438,3 +438,39 @@ export function museumCatMothAt(chase, elapsed) {
         moth: { x: mx, y: mothSpot.y, z: mz, opacity },
     }
 }
+
+// A hind leg in three parts (lengths in the cat's units, before its 1.15
+// scale): thigh, shin (stifle to hock) and foot (hock to toes), then a paw
+// pad `pad` deep. Straight, they make the walking leg. To sit, the thigh
+// folds forward along the body, the shin runs back down to a hock on the
+// floor and the foot lies flat, pointing forward; the leg also steps out
+// `out` to the side so the folded leg sits beside the rump, not inside it.
+export const MUSEUM_CAT_HIND = Object.freeze({ thigh: 0.075, shin: 0.075, foot: 0.05, pad: 0.015, out: 0.03, sitThigh: -0.9, sitFoot: -Math.PI / 2 })
+
+// World angles of a hind leg's thigh, shin and foot about the cat's
+// side-to-side axis (0 hangs straight down, negative swings forward), for a
+// leg folded `fold` (0 straight at `straight`, 1 sitting) from a hip `hipY`
+// above the floor. The shin bends back just enough to keep the paw on the
+// floor, so the paw stays planted while the rump comes down.
+export function museumCatHindLeg(fold, straight, hipY, out = [0, 0, 0]) {
+    const { thigh, shin, foot, pad, sitThigh, sitFoot } = MUSEUM_CAT_HIND
+    const f = clamp01(fold)
+    const upper = lerp(straight, sitThigh, f)
+    const lower = lerp(straight, sitFoot, f)
+    const reach = (hipY - pad - thigh * Math.cos(upper) - foot * Math.cos(lower)) / shin
+    out[0] = upper
+    out[1] = lerp(upper, Math.acos(Math.min(1, Math.max(-1, reach))), smooth(0, 0.06, f))
+    out[2] = lower
+    return out
+}
+
+// The paw pad's underside and the hock's height above the floor, and how far
+// forward of the hip the paw and the knee are, for those angles.
+export function museumCatHindReach(angles, hipY) {
+    const { thigh, shin, foot, pad } = MUSEUM_CAT_HIND
+    const kneeY = hipY - thigh * Math.cos(angles[0])
+    const hockY = kneeY - shin * Math.cos(angles[1])
+    const kneeZ = -thigh * Math.sin(angles[0])
+    const hockZ = kneeZ - shin * Math.sin(angles[1])
+    return { paw: hockY - foot * Math.cos(angles[2]) - pad, hock: hockY, knee: kneeZ, toes: hockZ - foot * Math.sin(angles[2]) }
+}

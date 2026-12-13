@@ -3,8 +3,8 @@ import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {
-    MUSEUM_CAT, MUSEUM_CAT_DESK, MUSEUM_CAT_KNOCK, MUSEUM_CAT_MOTH, MUSEUM_CAT_MOTH_BATS, MUSEUM_PEN, museumCatAt, museumCatClear,
-    museumCatDeskAt, museumCatDeskPlaces, museumCatFloorY, museumCatKnocks, museumCatMothAt, museumCatMothChase, museumCatPenAt, museumCatPenFall,
+    MUSEUM_CAT, MUSEUM_CAT_DESK, MUSEUM_CAT_HIND, MUSEUM_CAT_KNOCK, MUSEUM_CAT_MOTH, MUSEUM_CAT_MOTH_BATS, MUSEUM_PEN, museumCatAt, museumCatClear,
+    museumCatDeskAt, museumCatDeskPlaces, museumCatFloorY, museumCatHindLeg, museumCatKnocks, museumCatMothAt, museumCatMothChase, museumCatPenAt, museumCatPenFall,
     museumCatPenLands, museumCatRoute, museumCatSchedule,
 } from '../../utils/museumCat'
 import { museumHappeningAt, museumHappeningRandom, nextMuseumHappening } from '../../utils/museumHappenings'
@@ -21,7 +21,7 @@ import './museumGalleryLifeSounds'
 // the guestbook pen onto the floor, and about once an hour it chases a moth
 // (both from the clock, so everyone sees them together). A smooth lathed
 // body and a shaped head painted with vertex colours (white bib, blaze and
-// socks), big eyes with a glint, ears, whiskers and a jointed tail: a few
+// socks), big eyes with a glint, ears, whiskers and a jointed, all-black tail: a few
 // dozen small meshes sharing a handful of materials; no lights, no textures
 // but its shadow (and the moth's wings).
 
@@ -135,11 +135,18 @@ function headGeometry() {
 }
 
 // Legs hang from their hip or shoulder; white socks at the foot.
-function legGeometry(top, sock) {
+function legGeometry(sock) {
     const geometry = new THREE.LatheGeometry(profile([
-        [0.019, -LEG_LENGTH], [0.0185, -0.15], [0.021, -0.1], top === 'rear' ? [0.026, -0.05] : [0.025, -0.05], [0.028, 0.01],
+        [0.019, -LEG_LENGTH], [0.0185, -0.15], [0.021, -0.1], [0.025, -0.05], [0.028, 0.01],
     ], 10), 10)
     return paint(geometry, (x, y) => 1 - smooth(sock - 0.012, sock + 0.012, y))
+}
+
+// A hind leg's thigh, shin and foot, each hanging from its own joint
+// (MUSEUM_CAT_HIND). In line they make the same tapered leg as before.
+function hindGeometry(points, sock = null) {
+    const geometry = new THREE.LatheGeometry(profile(points, 6), 10)
+    return paint(geometry, (x, y) => sock === null ? 0 : 1 - smooth(sock - 0.012, sock + 0.012, y))
 }
 
 // A triangular ear, flat at the front; `inner` is where a smaller copy sits
@@ -277,8 +284,10 @@ function useCatKit() {
             sphere: new THREE.SphereGeometry(1, 18, 12),
             body: bodyGeometry(),
             head: headGeometry(),
-            frontLeg: legGeometry('front', -0.152),
-            rearLeg: legGeometry('rear', -0.168),
+            frontLeg: legGeometry(-0.152),
+            thigh: hindGeometry([[0.0215, -MUSEUM_CAT_HIND.thigh - 0.006], [0.026, -0.05], [0.028, 0.01]]),
+            shin: hindGeometry([[0.0186, -MUSEUM_CAT_HIND.shin - 0.004], [0.0195, -0.04], [0.021, 0.006]]),
+            foot: hindGeometry([[0.019, -MUSEUM_CAT_HIND.foot], [0.0185, -0.025], [0.0187, 0.004]], -0.018),
             ear: earGeometry(),
             whiskers: whiskerGeometry(),
             tail,
@@ -306,18 +315,42 @@ function Ball({ kit, material, position, scale, ...props }) {
     return <mesh geometry={kit.sphere} material={kit[material]} position={position} scale={scale} {...props} />
 }
 
-// Index 0, 1: front legs (right, left: +x is the cat's left); 2, 3: hind legs, with a haunch.
-function Leg({ kit, side, front, onRef, onPaw }) {
-    const index = (front ? 0 : 2) + (side > 0 ? 1 : 0)
+// Index 0, 1: front legs (right, left: +x is the cat's left); 2, 3: hind legs.
+function Leg({ kit, side, onRef, onPaw }) {
+    const index = side > 0 ? 1 : 0
     return (
-        <group ref={group => onRef(index, group)} position={front ? [side * 0.05, -0.005, 0.3] : [side * 0.056, 0, 0.0]}>
-            <mesh geometry={front ? kit.frontLeg : kit.rearLeg} material={kit.coat} />
-            {!front && <Ball kit={kit} material="fur" position={[side * 0.014, -0.04, -0.004]} scale={[0.046, 0.085, 0.074]} />}
+        <group ref={group => onRef(index, group)} position={[side * 0.05, -0.005, 0.3]}>
+            <mesh geometry={kit.frontLeg} material={kit.coat} />
             <Ball kit={kit} material="white" position={[0, -LEG_LENGTH, 0.009]} scale={[0.025, 0.015, 0.031]}
                 ref={paw => onPaw(index, paw)} />
         </group>
     )
 }
+
+// A hind leg: the haunch rides on the thigh, then the stifle, hock and toes
+// joints (onJoints), the paw kept level by the last of them.
+function HindLeg({ kit, side, onRef, onPaw, onJoints }) {
+    const index = 2 + (side > 0 ? 1 : 0)
+    return (
+        <group ref={group => onRef(index, group)} position={[side * 0.056, 0, 0]}>
+            <mesh geometry={kit.thigh} material={kit.coat} />
+            <Ball kit={kit} material="fur" position={[side * 0.014, -0.04, -0.004]} scale={[0.046, 0.085, 0.074]} />
+            <group ref={group => onJoints(index, 0, group)} position={[0, -MUSEUM_CAT_HIND.thigh, 0]}>
+                <Ball kit={kit} material="fur" scale={0.021} />
+                <mesh geometry={kit.shin} material={kit.coat} />
+                <group ref={group => onJoints(index, 1, group)} position={[0, -MUSEUM_CAT_HIND.shin, 0]}>
+                    <Ball kit={kit} material="fur" scale={0.0165} />
+                    <mesh geometry={kit.foot} material={kit.coat} />
+                    <group ref={group => onJoints(index, 2, group)} position={[0, -MUSEUM_CAT_HIND.foot, 0]}>
+                        <Ball kit={kit} material="white" position={[0, 0, 0.009]} scale={[0.025, 0.015, 0.031]}
+                            ref={paw => onPaw(index, paw)} />
+                    </group>
+                </group>
+            </group>
+        </group>
+    )
+}
+const HIND_ANGLES = [0, 0, 0]
 
 function Ear({ kit, side }) {
     return (
@@ -438,6 +471,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
     const live = useRef({ position: [0, 0.3, 0] })
     const setLeg = (index, group) => { legs.current[index] = group }
     const setPaw = (index, paw) => { paws.current[index] = paw }
+    const hindJoints = useRef([])
+    const setJoints = (index, slot, group) => { (hindJoints.current[index] ??= [])[slot] = group }
     const setEye = (index, eye) => { eyes.current[index] = eye }
     const setPupil = (index, pupil) => { pupils.current[index] = pupil }
     const setTail = (index, group) => { tail.current[index] = group }
@@ -775,10 +810,24 @@ export default function MuseumCat({ layout, active, pose: player }) {
                     leg.rotation.z = -paw.amount * 0.4 * paw.sweep
                 }
             } else {
-                leg.rotation.x = swing * pair - pose.rear * 1.15 * (1 - pose.reach) + pose.reach * 1.1 - pose.low * 1.45 + airborne * 0.8
+                // Sitting folds the hind leg (museumCatHindLeg): thigh forward
+                // along the body, hock on the floor, foot flat beside the rump.
+                const tilt = body.current.rotation.x
+                const fold = pose.rear * (1 - pose.reach)
+                museumCatHindLeg(fold, swing * pair + pose.reach * 1.1 - pose.low * 1.45 + airborne * 0.8 + tilt,
+                    body.current.position.y, HIND_ANGLES)
+                leg.position.x = (index === 3 ? 1 : -1) * (0.056 + MUSEUM_CAT_HIND.out * fold)
+                leg.rotation.x = HIND_ANGLES[0] - tilt
+                const joints = hindJoints.current[index]
+                if (joints?.[0] && joints[1] && joints[2]) {
+                    joints[0].rotation.x = HIND_ANGLES[1] - HIND_ANGLES[0]
+                    joints[1].rotation.x = HIND_ANGLES[2] - HIND_ANGLES[1]
+                    // The paw stays level, flat on whatever it stands on.
+                    joints[2].rotation.x = -HIND_ANGLES[2]
+                }
             }
             // Front legs straighten to reach the floor from the raised chest.
-            leg.scale.y = 1 - pose.low * 0.35 + (front ? pose.rear * 0.43 * (1 - pose.reach) : -pose.rear * 0.3 * (1 - pose.reach))
+            leg.scale.y = 1 - pose.low * 0.35 + (front ? pose.rear * 0.43 * (1 - pose.reach) : 0)
             const footPad = paws.current[index]
             if (footPad) footPad.scale.y = 0.015 / leg.scale.y
         })
@@ -927,8 +976,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
                         {[-1, 1].map(side => <Ear key={side} kit={kit} side={side} />)}
                         {[-1, 1].map(side => <Eye key={side} kit={kit} side={side} onRef={setEye} onPupil={setPupil} />)}
                     </group>
-                    {[-1, 1].map(side => <Leg key={`f${side}`} kit={kit} side={side} front onRef={setLeg} onPaw={setPaw} />)}
-                    {[-1, 1].map(side => <Leg key={`r${side}`} kit={kit} side={side} onRef={setLeg} onPaw={setPaw} />)}
+                    {[-1, 1].map(side => <Leg key={`f${side}`} kit={kit} side={side} onRef={setLeg} onPaw={setPaw} />)}
+                    {[-1, 1].map(side => <HindLeg key={`r${side}`} kit={kit} side={side} onRef={setLeg} onPaw={setPaw} onJoints={setJoints} />)}
                     <group ref={tailRoot} position={[0, 0.035, -0.105]}>
                         <TailChain kit={kit} onRef={setTail} index={0} />
                     </group>
@@ -948,10 +997,9 @@ export default function MuseumCat({ layout, active, pose: player }) {
 // Each tail segment hangs off the end of the one before.
 function TailChain({ kit, onRef, index }) {
     if (index >= TAIL_SEGMENTS) return null
-    const tip = index === TAIL_SEGMENTS - 1
     return (
         <group ref={segment => onRef(index, segment)} position={[0, 0, index ? -TAIL_STEP : 0]}>
-            <mesh geometry={kit.tail} material={tip ? kit.white : kit.fur} scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
+            <mesh geometry={kit.tail} material={kit.fur} scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
             <TailChain kit={kit} onRef={onRef} index={index + 1} />
         </group>
     )

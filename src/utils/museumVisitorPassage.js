@@ -13,7 +13,9 @@ export function firstMuseumPainting(layout) {
 }
 
 export function findMuseumPassagePainting(world, id) {
+    // An album wing's exits, then the prints that open onto photo rooms.
     if (world.bays) return world.portals.find(painting => painting.id === id)
+        ?? world.bays.flatMap(bay => bay.prints ?? []).find(painting => painting.id === id) ?? null
     for (const room of world.rooms) {
         const found = room.paintings.find(painting => painting.id === id)
         if (found) return found
