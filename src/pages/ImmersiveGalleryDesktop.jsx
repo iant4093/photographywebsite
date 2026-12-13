@@ -86,6 +86,7 @@ import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
 import MuseumEmoteWheel from '../components/museum/MuseumEmoteWheel'
 import MuseumJoinOptions from '../components/museum/MuseumJoinOptions'
 import MuseumRoomStatus from '../components/museum/MuseumRoomStatus'
+import { useMuseumMap } from '../components/museum/useMuseumMap'
 import { museumMultiplayerUrl, readMuseumAvatarId, readMuseumJoinMode, writeMuseumAvatarId, writeMuseumJoinMode } from '../utils/museumMultiplayerJoin'
 import { museumMultiplayerTarget } from '../multiplayer/options'
 import { museumAlbumIdOfSpace, museumFollowMessage, museumJoinLink, museumRoomStatusView, parseMuseumJoin } from '../utils/museumRoomStatus'
@@ -122,6 +123,7 @@ import {
     createMuseumCrouchState,
     createMuseumJumpState,
     MUSEUM_CROUCH,
+    museumJumpWindup,
     museumKeyboardTargetsControl,
     museumLandingOffset,
     pressMuseumJump,
@@ -143,12 +145,12 @@ import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '
 import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from '../utils/museumThirdPerson'
 import { isMuseumVisitorPositionWalkable, isMuseumWheelchairPositionWalkable, moveMuseumVisitor, museumEmoteFits, museumMovementWorld, museumVisitorSeparation, museumVisitorSpace, rollMuseumWheelchair, MUSEUM_VISITOR_RADIUS } from '../utils/museumVisitorMotion'
 import {
-    createMuseumWheelchairs,
     focusedMuseumWheelchair,
     MUSEUM_WHEELCHAIR,
     museumWheelchairCollisionLayout,
     museumWheelchairExitPosition,
     museumWheelchairPathClear,
+    museumWheelchairsAsLeft,
     stepMuseumWheelchairDrive,
 } from '../utils/museumWheelchairs'
 
@@ -161,6 +163,8 @@ const MuseumLocalVisitors = import.meta.env.DEV || import.meta.env.VITE_MULTIPLA
 // The player's own avatar for third person, in every build, loaded on first use.
 const MuseumSelfAvatar = lazy(() => import('../components/museum/MuseumLocalVisitors')
     .then(module => ({ default: module.MuseumSelfAvatar })))
+// The M map, loaded the first time it opens.
+const MuseumMap = lazy(() => import('../components/museum/MuseumMap'))
 
 // Draws each frame. In third person (and while swinging between views) it
 // draws from the view camera behind the shoulder; otherwise from the eyes.
@@ -169,7 +173,10 @@ const MuseumSelfAvatar = lazy(() => import('../components/museum/MuseumLocalVisi
 function MuseumViewRenderer({ view, travelling }) {
     useFrame(({ gl, scene, camera }) => {
         const current = view?.current
-        if (current && travelling) {
+        // A passage seen from behind the shoulder places the view itself
+        // (museumPassageView); one that never finished lets go here.
+        if (current?.passage && !travelling) current.passage = null
+        if (current && travelling && !current.passage) {
             // Portal passages are choreographed from the eyes; swing back out after.
             current.progress = 0
             current.active = false
@@ -228,6 +235,7 @@ const WALLPAPER_TILE_SIZE = 2.6
 const HALL_WALL_THICKNESS = MUSEUM_DIMENSIONS.hallWallThickness
 const ROOM_SHELL_INSET = MUSEUM_DIMENSIONS.roomShellInset
 const EMPTY_FIXTURES = Object.freeze([])
+const NO_ROOM_OTHERS = Object.freeze({ others: 0, nearby: 0 })
 // The reception lobby (world Z from the first gallery bay to the entrance) is
 // laid in stone; the hall and galleries are oak parquet.
 const LOBBY_STONE_SPAN = Object.freeze([
@@ -4996,7 +5004,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
         if (visitorPose || selfPose) {
             const own = { world, x: seated ? seated.x : camera.position.x, z: seated ? seated.z : camera.position.z,
                 yaw: seated ? seated.yaw : emote && !emote.speed ? touchInput.current.emote.yaw : lookYaw.current, height: jump.height, speed: actualSpeed,
-                crouch: crouched, seat: seated?.id ?? null,
+                windup: museumJumpWindup(jump), crouch: crouched, seat: seated?.id ?? null,
                 emote: emote ? { id: emote.id, startedAt: touchInput.current.emote.startedAt } : null,
                 wheelchair: occupied ? { id: occupied.id, wheelAngle: occupied.wheelAngle, turnAngle: occupied.turnAngle } : null,
                 parkedWheelchair: parkedChair.current?.world === world ? parkedChair.current.pose : null }
@@ -5755,7 +5763,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const photoWorld = isMuseumPhotoRoom(wing) ? wing : isMuseumPhotoRoom(trip?.destination) ? trip.destination : null
     const albumScene = useRef(null)
     const warmView = useRef(null)
-    const chairs = useMemo(() => createMuseumWheelchairs(layout), [layout])
+    const chairs = useMemo(() => museumWheelchairsAsLeft(layout, museumVisitorSpace(layout)), [layout])
     const ride = useRef(null)
     const visitorPose = useRef(null)
     const selfPose = useRef(null)
@@ -5774,10 +5782,14 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     }, [])
     // Chair positions and occupancy belong to a visit, separate from the cached scenery.
     const visitingAlbum = wing || trip?.destination || trip?.returnTo
-    const stagedChairs = useMemo(() => albumWing ? createMuseumWheelchairs(albumWing) : [], [albumWing])
+    // Rebuilt on each visit, with every chair where it was last left (also
+    // for the album shown behind a photo room and on the way back to it).
+    const stagedChairs = useMemo(() => albumWing && visitingAlbum !== albumWing
+        ? museumWheelchairsAsLeft(albumWing, museumVisitorSpace(albumWing), false) : [], [albumWing, visitingAlbum])
     // Photo rooms have no wheelchairs.
     const { chairs: albumChairs, ride: wingRide } = useMemo(() => ({
-        chairs: visitingAlbum && !isMuseumPhotoRoom(visitingAlbum) ? createMuseumWheelchairs(visitingAlbum) : [], ride: { current: null },
+        chairs: visitingAlbum && !isMuseumPhotoRoom(visitingAlbum) ? museumWheelchairsAsLeft(visitingAlbum, museumVisitorSpace(visitingAlbum)) : [],
+        ride: { current: null },
     }), [visitingAlbum])
     const photoTheme = photoWorld ? museumPhotoTheme(photoWorld.theme) : null
     const fog = isMuseumPhotoRoom(wing) ? photoTheme.fog : wing ? { color: '#151310', near: 1e5, far: 2e5 } : { color: '#151310', near: 30, far: 120 }
@@ -5892,12 +5904,14 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 onFirstFrame={onSceneReady}
                 continuous={Boolean(trip || exploring)}
             />
-            {touchMode && <MuseumAdaptiveResolution
+            <MuseumAdaptiveResolution
                 enabled={sceneReady && !portalBusy && Boolean(controlsEnabled.locked || visualPreview || developmentTour || developmentJump)}
+                touchMode={touchMode}
                 firefox={isFirefoxBrowser()}
+                windowsFirefox={isWindowsFirefoxBrowser()}
                 requestFrames={requestMuseumFrames}
                 onDprChange={onResolutionChange}
-            />}
+            />
             <color attach="background" args={[INK]} />
             {/* Always attached (pushed out of sight inside a wing): adding or
                 removing fog changes every shader in the scene. */}
@@ -6032,17 +6046,17 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     view={thirdPerson}
                     avatarId={playerAvatarId}
                     reducedMotion={motionSuppressed}
-                    travelling={Boolean(trip) || portalBusy}
                     lightTextures={Boolean(touchMode)}
                     requestFrames={requestMuseumFrames}
                 />
             </Suspense>}
-            <MuseumViewRenderer view={thirdPerson} travelling={Boolean(trip) || portalBusy} />
+            <MuseumViewRenderer view={thirdPerson} travelling={Boolean(trip)} />
             <MuseumSoundscape kind={!exploring ? null : wing ? (isMuseumPhotoRoom(wing) ? wing.theme : 'wing') : 'gallery'}
                 level={preferences.roomSoundVolume} />
             <MuseumFlashBursts active={!isMuseumPhotoRoom(wing)} />
             <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onCross={onCross}
-                onReveal={localMultiplayer ? announceVisitorArrival : undefined} onArrive={onArrive} />
+                onReveal={localMultiplayer ? announceVisitorArrival : undefined} onArrive={onArrive}
+                view={thirdPerson} world={wing || layout} passableRoomIds={passableRoomIds} />
         </>
     )
 })
@@ -6074,7 +6088,8 @@ export default function ImmersiveGalleryDesktop() {
     const [joinMode, setJoinMode] = useState(() => readMuseumJoinMode(persistentStorage))
     const [playerAvatarId, setPlayerAvatarId] = useState(() => readMuseumAvatarId(persistentStorage))
     const [roomStatus, setRoomStatus] = useState(null)
-    const [roomOthers, setRoomOthers] = useState(0)
+    // Other visitors exploring now: in any world, and in this one.
+    const [roomOthers, setRoomOthers] = useState(NO_ROOM_OTHERS)
     // Shared rooms: which hosted room, this visitor's id, the resting time,
     // and a join link (?join=<room>-<id>) being followed.
     const [roomDetails, setRoomDetails] = useState(null)
@@ -6093,14 +6108,14 @@ export default function ImmersiveGalleryDesktop() {
     const localMultiplayer = avatarPreviewMode || (multiplayerAvailable && (joinMode === 'together' || Boolean(joinTarget)))
     const roomStatusOverride = developmentMultiplayer ? previewParams.get('museum-room-status') : null
     const roomView = avatarPreviewMode ? null
-        : museumRoomStatusView({ mode: localMultiplayer ? 'together' : 'alone', status: roomStatus, others: roomOthers,
+        : museumRoomStatusView({ mode: localMultiplayer ? 'together' : 'alone', status: roomStatus, ...roomOthers,
             room: roomDetails?.room, rooms: roomDetails?.rooms, restingUntil: roomDetails?.restingUntil })
     const chooseJoinMode = useCallback(mode => {
         setJoinMode(mode)
         // An explicit choice outranks the join link the page opened with.
         setJoinTarget(null)
         setRoomStatus(null)
-        setRoomOthers(0)
+        setRoomOthers(NO_ROOM_OTHERS)
         setRoomDetails(null)
         writeMuseumJoinMode(persistentStorage, mode)
     }, [])
@@ -6154,12 +6169,15 @@ export default function ImmersiveGalleryDesktop() {
     const [rendererStatus, setRendererStatus] = useState('ok')
     const [rendererVersion, setRendererVersion] = useState(0)
     const [touchMode, setTouchMode] = useState(() => forceTouchPreview || usesTouchControls())
-    const [mobileDpr, setMobileDpr] = useState(() => museumResolutionProfile({
-        touchMode: true,
+    // Drawing-buffer ratio, owned by MuseumAdaptiveResolution on every device.
+    const [rendererDpr, setRendererDpr] = useState(() => museumResolutionProfile({
+        touchMode,
         width: window.innerWidth,
         height: window.innerHeight,
         devicePixelRatio: window.devicePixelRatio,
         deviceMemory: navigator.deviceMemory,
+        firefox: isFirefoxBrowser(),
+        windowsFirefox: isWindowsFirefoxBrowser(),
     }).initialDpr)
     const [preferences, setPreferences] = useState(() => readMuseumPreferences(persistentStorage, PREFERENCES_KEY))
     const reducedMotion = useReducedMotionPreference()
@@ -6536,6 +6554,9 @@ export default function ImmersiveGalleryDesktop() {
         activeRoomIds: renderedActiveRoomIds,
     }), [locked, renderedActiveRoomId, renderedActiveRoomIds])
     const motionSuppressed = reducedMotion && !motionOverride
+    // The M map of the space the visitor is in (MuseumMap reads the camera and visitors through mapThree).
+    const mapThree = useRef(null)
+    const [mapOpen, setMapOpen] = useMuseumMap(sceneReady && locked && !avatarPreviewMode && !visualPreview && !developmentTour)
     const canvasCamera = useMemo(() => ({
         fov: touchMode ? Math.max(68, preferences.fov) : preferences.fov,
         near: 0.08,
@@ -6553,15 +6574,15 @@ export default function ImmersiveGalleryDesktop() {
         windowsFirefox: isWindowsFirefoxBrowser(),
     }), [touchMode])
     const canvasGl = useMemo(() => ({
-        // Firefox frequently compiles MSAA variants only after the first camera
-        // movement. Browser compositing at a stable DPR is preferable to that
-        // severe cold-start hitch.
+        // MSAA everywhere except Firefox on Windows and Android, where it once
+        // caused a cold-start hitch (see museumResolutionProfile).
         antialias: resolutionProfile.antialias,
         powerPreference: 'high-performance',
         alpha: false,
         stencil: false,
     }), [resolutionProfile.antialias])
-    const handleCanvasCreated = useCallback(({ gl }) => {
+    const handleCanvasCreated = useCallback(({ gl, get }) => {
+        mapThree.current = get
         setMuseumKitRenderer(gl)
         // Three's shader error check makes four synchronous GPU-process round
         // trips per new program, stalling each first draw (70 ms per album
@@ -6591,7 +6612,7 @@ export default function ImmersiveGalleryDesktop() {
                 // Fiber reapplies this prop when the parent renders. Keep it
                 // in sync with the governor so controls/album state updates
                 // cannot reset the drawing buffer to its starting resolution.
-                dpr={touchMode ? mobileDpr : resolutionProfile.initialDpr}
+                dpr={rendererDpr}
                 // The gallery owns its RAF lifecycle so a browser-discarded
                 // hidden-tab callback can never strand Fiber's module-global
                 // loop. MuseumFrameDriver advances continuously only during
@@ -6641,7 +6662,7 @@ export default function ImmersiveGalleryDesktop() {
                         onWheelchairStatus={setWheelchairStatus}
                         onSceneReady={handleSceneReady}
                         onRendererStatus={setRendererStatus}
-                        onResolutionChange={setMobileDpr}
+                        onResolutionChange={setRendererDpr}
                         onPause={pauseGallery}
                         onLock={handleLock}
                         onUnlock={pauseGallery}
@@ -6734,6 +6755,7 @@ export default function ImmersiveGalleryDesktop() {
                     {!wheelchairStatus.riding && <span><kbd>C</kbd> Crouch</span>}
                     <span><kbd>V</kbd> {thirdPersonOn ? 'First person' : 'Third person'}</span>
                     {localMultiplayer && <span><kbd>B</kbd> Hold for emotes</span>}
+                    <span><kbd>M</kbd> Map</span>
                     <span><kbd>Esc</kbd> Pause</span>
                 </div>
             )}
@@ -6741,6 +6763,12 @@ export default function ImmersiveGalleryDesktop() {
                 <MuseumTouchControls input={touchInput} riding={wheelchairStatus.riding} onPause={pauseGallery}
                     thirdPerson={thirdPersonOn} onThirdPerson={chooseThirdPerson} />
             )}
+            {sceneReady && touchMode && locked && !portalBusy && !visualPreview && !developmentJump && (
+                <button type="button" className="museum-touch-map" aria-expanded={mapOpen} onClick={() => setMapOpen(open => !open)}>Map</button>
+            )}
+            {mapOpen && !portalBusy && <Suspense fallback={null}>
+                <MuseumMap world={wing || layout} three={mapThree} touchMode={touchMode} onClose={() => setMapOpen(false)} />
+            </Suspense>}
             {sceneReady && !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump && (
                 <div className="museum-entry-panel">
                     <span className="museum-entry-number">The virtual archive</span>
