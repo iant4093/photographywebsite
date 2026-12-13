@@ -1,7 +1,7 @@
 // Procedural canvas surfaces for the main gallery's architecture: walnut
 // veneer for the hall's raised dado panels, a veined stone counter for the
-// reception desk, frosted entrance glass and the lobby's two exhibition
-// posters. Each is drawn once, on first use, and shared for the session.
+// reception desk and frosted entrance glass, plus the street glow behind it.
+// Each is drawn once, on first use, and shared for the session.
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
@@ -224,114 +224,6 @@ export function museumStreetGlowTexture() {
             context.fill()
         }
         context.fillRect(0, height * 0.93, width, height * 0.07)
-    })
-}
-
-function posterText(context, text, x, y, size, color, { weight = 400, spacing = 0, font = 'Georgia, "Times New Roman", serif', maxWidth = 0 } = {}) {
-    let fitted = size
-    const apply = () => {
-        context.font = `${weight} ${fitted}px ${font}`
-        if ('letterSpacing' in context) context.letterSpacing = `${spacing * fitted}px`
-    }
-    apply()
-    while (maxWidth && context.measureText(text).width > maxWidth && fitted > 10) {
-        fitted -= 2
-        apply()
-    }
-    context.fillStyle = color
-    context.textAlign = 'center'
-    context.fillText(text, x, y)
-    if ('letterSpacing' in context) context.letterSpacing = '0px'
-}
-
-function drawLandscapePoster(context, width, height, random) {
-    const sky = context.createLinearGradient(0, 0, 0, height * 0.7)
-    sky.addColorStop(0, '#d9b9a0')
-    sky.addColorStop(1, '#f1e2cc')
-    context.fillStyle = sky
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#e9c78f'
-    context.beginPath()
-    context.arc(width * 0.64, height * 0.3, width * 0.13, 0, Math.PI * 2)
-    context.fill()
-    // Layered ridges, nearer ones darker.
-    const ridges = ['#a9a294', '#7f8580', '#56625f', '#33403f']
-    ridges.forEach((tone, index) => {
-        const base = height * (0.44 + index * 0.07)
-        const phase = random() * 10
-        context.fillStyle = tone
-        context.beginPath()
-        context.moveTo(0, height)
-        for (let x = 0; x <= width; x += 8) {
-            const y = base - Math.abs(Math.sin(x * 0.006 + phase)) * height * 0.08 - Math.sin(x * 0.021 + phase * 2) * height * 0.015
-            context.lineTo(x, y)
-        }
-        context.lineTo(width, height)
-        context.fill()
-    })
-    context.fillStyle = '#1f2726'
-    context.fillRect(0, height * 0.72, width, height * 0.28)
-    posterText(context, 'LIGHT & DISTANCE', width / 2, height * 0.81, 58, '#efe3cc', { spacing: 0.12, maxWidth: width - 90 })
-    context.fillStyle = '#c9a466'
-    context.fillRect(width / 2 - 70, height * 0.835, 140, 3)
-    posterText(context, 'Photographs from the Archive', width / 2, height * 0.885, 34, '#d8ccb6', { maxWidth: width - 90 })
-    posterText(context, 'GALLERIES I – VII  ·  OPEN DAILY', width / 2, height * 0.945, 22, '#a99c86', { spacing: 0.14, maxWidth: width - 90 })
-}
-
-function drawAperturePoster(context, width, height) {
-    context.fillStyle = '#243229'
-    context.fillRect(0, 0, width, height)
-    const cx = width / 2
-    const cy = height * 0.37
-    const outer = width * 0.33
-    const inner = width * 0.12
-    context.fillStyle = '#2f4035'
-    context.beginPath()
-    context.arc(cx, cy, outer * 1.18, 0, Math.PI * 2)
-    context.fill()
-    // Six iris blades around a hexagonal opening.
-    for (let blade = 0; blade < 6; blade += 1) {
-        const a = blade * Math.PI / 3
-        const b = a + Math.PI / 3
-        context.fillStyle = blade % 2 ? '#c8a564' : '#b48f52'
-        context.beginPath()
-        context.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner)
-        context.lineTo(cx + Math.cos(a + 0.35) * outer, cy + Math.sin(a + 0.35) * outer)
-        context.arc(cx, cy, outer, a + 0.35, b + 0.35)
-        context.lineTo(cx + Math.cos(b) * inner, cy + Math.sin(b) * inner)
-        context.closePath()
-        context.fill()
-        context.strokeStyle = 'rgba(36, 50, 41, 0.8)'
-        context.lineWidth = 3
-        context.stroke()
-    }
-    context.strokeStyle = '#e8dcc2'
-    context.lineWidth = 5
-    context.beginPath()
-    context.arc(cx, cy, outer * 1.08, 0, Math.PI * 2)
-    context.stroke()
-    posterText(context, 'FIELD NOTES', width / 2, height * 0.76, 66, '#efe3cc', { spacing: 0.14, maxWidth: width - 90 })
-    context.fillStyle = '#c9a466'
-    context.fillRect(width / 2 - 70, height * 0.79, 140, 3)
-    posterText(context, 'The cameras, the prints, the process', width / 2, height * 0.845, 32, '#d8ccb6', { maxWidth: width - 90 })
-    posterText(context, 'THE PHOTOGRAPHY ARCHIVE  ·  EST. 2026', width / 2, height * 0.93, 22, '#a3a58f', { spacing: 0.14, maxWidth: width - 90 })
-}
-
-// Two exhibition posters side by side on one canvas: u 0..0.5 and 0.5..1.
-export function museumLobbyPosterTexture() {
-    return canvasTexture('lobby-posters', 1280, 880, (context, width, height) => {
-        const random = seeded(31)
-        const half = width / 2
-        drawLandscapePoster(context, half, height, random)
-        context.save()
-        context.translate(half, 0)
-        drawAperturePoster(context, half, height)
-        context.restore()
-        // A faint paper tooth over both.
-        for (let speck = 0; speck < 5000; speck += 1) {
-            context.fillStyle = random() < 0.5 ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.05)'
-            context.fillRect(random() * width, random() * height, 2, 2)
-        }
     })
 }
 

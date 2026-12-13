@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
-import { museumCounterStoneTexture, museumFrostedGlassTexture, museumLobbyPosterTexture, museumStreetGlowTexture } from './museumHallFinish'
+import { museumCounterStoneTexture, museumFrostedGlassTexture, museumStreetGlowTexture } from './museumHallFinish'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
@@ -839,53 +839,6 @@ function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
     )
 }
 
-// Two framed exhibition posters on the lobby's side walls, above the camera
-// vitrines, where the dark damask otherwise ran unbroken from the doors to
-// the hall. Both prints share one canvas and one draw; both frames another.
-// They stand 3.6 cm off the 4.622 m wall face, far behind the 4.5 m walk line.
-const LOBBY_POSTER = Object.freeze({ z: 8.9, y: 2.68, size: [1.2, 1.65], wall: 4.622, depth: 0.036 })
-const LOBBY_POSTER_GEOMETRY = (() => {
-    const [width, height] = LOBBY_POSTER.size
-    const prints = []
-    const frames = []
-    for (const side of [-1, 1]) {
-        const x = side * (LOBBY_POSTER.wall - LOBBY_POSTER.depth + 0.004)
-        const turn = new THREE.Matrix4().makeRotationY(-side * Math.PI / 2)
-        const print = new THREE.PlaneGeometry(width, height)
-        const uv = print.getAttribute('uv')
-        for (let vertex = 0; vertex < uv.count; vertex += 1) uv.setX(vertex, ((side < 0 ? 0 : 1) + uv.getX(vertex)) / 2)
-        prints.push(print.applyMatrix4(turn).translate(x - side * 0.002, LOBBY_POSTER.y, LOBBY_POSTER.z).toNonIndexed())
-        const bar = 0.075
-        for (const [u, v, w, h] of [[0, (height + bar) / 2, width + 2 * bar, bar], [0, -(height + bar) / 2, width + 2 * bar, bar],
-            [(width + bar) / 2, 0, bar, height], [-(width + bar) / 2, 0, bar, height]]) {
-            frames.push(new RoundedBoxGeometry(w, h, LOBBY_POSTER.depth, 2, 0.012).translate(u, v, 0).applyMatrix4(turn)
-                .translate(side * (LOBBY_POSTER.wall - LOBBY_POSTER.depth / 2), LOBBY_POSTER.y, LOBBY_POSTER.z).toNonIndexed())
-        }
-        // A dark backing board behind the print, visible as a shadow reveal.
-        frames.push(new THREE.BoxGeometry(width + 0.02, height + 0.02, 0.012).applyMatrix4(turn)
-            .translate(side * (LOBBY_POSTER.wall - 0.006), LOBBY_POSTER.y, LOBBY_POSTER.z).toNonIndexed())
-    }
-    const merged = [mergeGeometries(prints, false), mergeGeometries(frames, false)]
-    for (const part of [...prints, ...frames]) part.dispose()
-    return merged
-})()
-
-function LobbyPosters() {
-    const material = useMemo(() => {
-        const map = museumLobbyPosterTexture()
-        return new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 0.3, roughness: 0.62 })
-    }, [])
-    useEffect(() => () => material.dispose(), [material])
-    return (
-        <>
-            <mesh geometry={LOBBY_POSTER_GEOMETRY[0]} material={material} />
-            <mesh geometry={LOBBY_POSTER_GEOMETRY[1]}>
-                <meshPhysicalMaterial color="#8a6a3f" metalness={0.6} roughness={0.36} clearcoat={0.2} />
-            </mesh>
-        </>
-    )
-}
-
 // The plate, arm and lamp base share one dark-brass material, so they are a
 // single merged fitting: one draw for every sconce instead of three. Local +x
 // points from the wall plate into the hall; right-hand sconces turn half a
@@ -1019,7 +972,6 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Pla
             <EnvironmentLighting intensity={reflectionsEnabled ? 0.22 : 0.15} />
             <RunnerCarpet layout={layout} materials={materials} />
             <LobbyEntrance materials={materials} LabelPlane={LabelPlane} PlasterMaterial={PlasterMaterial} />
-            <LobbyPosters />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={staticPlants} materials={materials} />
             <ReadingRoomDetails layout={hallLayout} />

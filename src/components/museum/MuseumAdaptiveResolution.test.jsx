@@ -32,8 +32,8 @@ function frames(count, intervalMs) {
     })
 }
 
-function resolution(enabled = true) {
-    return <MuseumAdaptiveResolution enabled={enabled} firefox={false} requestFrames={requestFrames} onDprChange={onDprChange} />
+function resolution(enabled = true, touchMode = true) {
+    return <MuseumAdaptiveResolution enabled={enabled} touchMode={touchMode} firefox={false} requestFrames={requestFrames} onDprChange={onDprChange} />
 }
 
 beforeEach(() => {
@@ -159,5 +159,19 @@ describe('museum adaptive resolution lifecycle', () => {
         expect(onDprChange.mock.calls).toEqual(fiber.setDpr.mock.calls)
         frames(15, 100)
         expect(fiber.setDpr).toHaveBeenCalledTimes(3)
+    })
+
+    it('governs a desktop drawing buffer too, where a steady 30 fps means overload', () => {
+        fiber.size = { width: 1440, height: 800 }
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 })
+        render(resolution(true, false))
+        expect(fiber.setDpr).toHaveBeenLastCalledWith(1.5)
+        frames(115, 1000 / 30)
+        expect(fiber.setDpr).toHaveBeenCalledOnce()
+        frames(10, 1000 / 30)
+        expect(fiber.setDpr).toHaveBeenCalledTimes(2)
+        expect(fiber.setDpr.mock.lastCall[0]).toBeCloseTo(1.5 * Math.sqrt(16.7 / (1000 / 30)), 2)
+        expect(onDprChange.mock.calls).toEqual(fiber.setDpr.mock.calls)
+        expect(requestFrames).toHaveBeenCalledTimes(2)
     })
 })

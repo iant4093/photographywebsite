@@ -108,8 +108,13 @@ function decalMaterial(mode) {
         transparent: true,
         depthWrite: false,
         blending: mode === 'glow' ? THREE.AdditiveBlending : THREE.NormalBlending,
+        // A constant bias only. A slope factor scaled with each pixel's depth
+        // slope, so past a few metres (sooner at low resolution) floor pools
+        // and shadows lying under the runners and rugs pulled through them,
+        // with a hard edge that slid along ahead of the visitor. Decals sit
+        // above the surface they shade (museumDecals.js) instead.
         polygonOffset: true,
-        polygonOffsetFactor: -2,
+        polygonOffsetFactor: 0,
         polygonOffsetUnits: -4,
         toneMapped: false,
     })

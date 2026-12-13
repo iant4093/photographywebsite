@@ -2,20 +2,24 @@ import { useEffect, useLayoutEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { createMuseumResolutionController, museumResolutionProfile } from '../../utils/museumResolution'
 
-export default function MuseumAdaptiveResolution({ enabled, firefox, requestFrames, onDprChange }) {
+export default function MuseumAdaptiveResolution({ enabled, touchMode = true, firefox, windowsFirefox = false, requestFrames, onDprChange }) {
     const { gl, size, setDpr } = useThree()
+    // Moving a window to another display changes the native ratio.
+    const nativeDpr = window.devicePixelRatio
     const profile = useMemo(() => museumResolutionProfile({
-        touchMode: true,
+        touchMode,
         width: size.width,
         height: size.height,
-        devicePixelRatio: window.devicePixelRatio,
+        devicePixelRatio: nativeDpr,
         deviceMemory: navigator.deviceMemory,
         firefox,
-    }), [size.width, size.height, firefox])
+        windowsFirefox,
+    }), [touchMode, size.width, size.height, nativeDpr, firefox, windowsFirefox])
     const controller = useMemo(() => createMuseumResolutionController({
         ...profile,
-        // Safari's address bar can resize the viewport while walking. Preserve
-        // a learned resolution rather than raising GPU load on every resize.
+        // Safari's address bar (or a dragged desktop window edge) can resize
+        // the viewport while walking. Preserve a learned resolution rather
+        // than raising GPU load on every resize.
         initialDpr: gl.getPixelRatio(),
     }), [gl, profile])
 
@@ -49,7 +53,7 @@ export default function MuseumAdaptiveResolution({ enabled, firefox, requestFram
 
     useFrame(() => {
         // Simulation delta is deliberately clamped by MuseumFrameDriver. Real
-        // wall time is needed to notice sustained slow rendering on a phone.
+        // wall time is needed to notice sustained slow rendering.
         const nextDpr = controller.sample(performance.now(), enabled
             && document.visibilityState !== 'hidden' && document.hasFocus())
         if (nextDpr !== null) {
