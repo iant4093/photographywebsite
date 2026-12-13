@@ -11,10 +11,9 @@ import { box, cylinder, partsBuilder, roundedBox, sphere, torus, transform } fro
 
 // Bakes lamp light into a merged part set's vertex colours: a warm fill,
 // each lamp's fall-off and facing, and a little darkening near the floor.
-// The snack stand's serving windows, and the folks' chairs and coolers by their cars (the third row nearest the entrance).
+// The snack stand's serving windows, and the folks' chairs and coolers in the empty bays (placed in the lot's plan).
 export const STAND_WINDOWS = [-2, 0, 2]
-export const CHAIRS = [[-8.5, -11.3], [-6.9, -11.3], [6.1, -10.9]]
-export const COOLERS = [[-7.7, -9.9, '#c8352e'], [6.0, -9.3, '#2f6fbf']]
+export { DRIVE_IN_CHAIRS as CHAIRS, DRIVE_IN_COOLERS as COOLERS } from '../../../../utils/museumDriveInLot'
 
 // The awning's red and cream stripes, and the black and white checker band under the roofs' eaves.
 export const awningTexture = (repeat = [3, 1]) => paintedTexture('drivein-awning', 256, context => {
@@ -294,42 +293,48 @@ export function standKitchen(windows) {
 
 // ---------------------------------------------------------- ticket booth
 
-// Inside the ticket booth (its frame: the glazed room from y 1.13 to 2.09,
-// the pay gap facing +z): a ticket machine and cash box on the counter, a
-// desk fan, a radio and a mug on a shelf, a clipboard and a calendar, a
-// stool, and the bulb in its shade.
+// Inside the ticket booth (its frame: walls 1.76 across, the room inside
+// 1.59 across from the counter at y 1.1 up to 2.06, the service window
+// facing +z): on the counter a ticket machine with its rolls, a cash box and
+// a coin changer, and a desk fan in the corner; a shelf on the solid back
+// wall with a radio, a mug and spare rolls; a calendar and a clipboard on the
+// side walls beside their windows; and the bulb in its shade. Everything
+// rests on the counter, the shelf or the walls, inside the room.
 export function boothClutter() {
     const add = partsBuilder()
-    const top = 1.445
-    // Ticket issuer: a squat machine with three rolls, tickets curling out.
-    add.add('in', roundedBox(0.3, 0.12, 0.22, 0.02), [0.32, top + 0.06, 0.48], [0, -0.3, 0], 1, '#7a2a24')
-    for (const dx of [-0.08, 0, 0.08]) add.add('in', cylinder(0.04, 0.04, 0.05, 12), [0.32 + dx, top + 0.15, 0.46], [Math.PI / 2, 0, 0], 1, ['#e34b3a', '#e8c23a', '#4a8ad8'][Math.round(dx / 0.08) + 1])
-    add.add('in', box(0.05, 0.004, 0.12), [0.25, top + 0.08, 0.6], [-0.3, -0.3, 0], 1, '#e34b3a')
-    // Cash box and a stack of bills, a coin changer on its belt hook.
-    add.add('in', roundedBox(0.26, 0.08, 0.18, 0.01), [-0.12, top + 0.04, 0.5], [0, 0.15, 0], 1, '#3e5a46')
-    add.add('in', box(0.14, 0.012, 0.07), [-0.12, top + 0.087, 0.5], [0, 0.4, 0], 1, '#a8c49a')
-    add.add('in', roundedBox(0.14, 0.12, 0.06, 0.015), [-0.45, top + 0.06, 0.5], [0, 0.3, 0], 1, '#b8bcc0')
-    for (const dx of [-0.04, 0, 0.04]) add.add('in', cylinder(0.014, 0.014, 0.1, 8), [-0.45 + dx, top + 0.14, 0.5], [0, 0, 0], 1, '#d9b548')
-    // A back shelf: radio, mug, a stack of ticket rolls.
-    add.add('in', box(1.3, 0.03, 0.2), [0, 1.78, -0.67], [0, 0, 0], 1, '#6a4a30')
-    add.add('in', roundedBox(0.28, 0.16, 0.12, 0.03), [-0.3, 1.875, -0.62], [0, 0.2, 0], 1, '#b0402c')
-    add.add('in', box(0.12, 0.08, 0.01), [-0.29, 1.88, -0.556], [0, 0.2, 0], 1, '#e8dcb0')
-    add.add('in', cylinder(0.035, 0.032, 0.09, 10), [0.05, 1.84, -0.6], [0, 0, 0], 1, '#f4efe2')
-    add.add('in', torus(0.025, 0.007, 4, 10), [0.09, 1.845, -0.6], [0, 0, 0], 1, '#f4efe2')
-    for (let roll = 0; roll < 3; roll += 1) add.add('in', cylinder(0.05, 0.05, 0.05, 12), [0.35, 1.82 + roll * 0.052, -0.62], [0, 0, 0], 1, ['#e34b3a', '#e8c23a', '#4a8ad8'][roll])
+    const top = 1.1
+    // Ticket issuer: a squat machine with three rolls seated on top, a ticket curling out toward the window.
+    add.add('in', roundedBox(0.3, 0.12, 0.22, 0.02), [0.3, top + 0.06, 0.5], [0, 0, 0], 1, '#7a2a24')
+    for (const [index, dx] of [-0.08, 0, 0.08].entries()) add.add('in', cylinder(0.04, 0.04, 0.05, 12), [0.3 + dx, top + 0.155, 0.48], [Math.PI / 2, 0, 0], 1, ['#e34b3a', '#e8c23a', '#4a8ad8'][index])
+    add.add('in', box(0.05, 0.004, 0.1), [0.22, top + 0.06, 0.65], [0.45, 0, 0], 1, '#e34b3a')
+    // Cash box with a stack of bills, and a coin changer with its tubes.
+    add.add('in', roundedBox(0.26, 0.08, 0.18, 0.01), [-0.15, top + 0.04, 0.55], [0, 0.15, 0], 1, '#3e5a46')
+    add.add('in', box(0.14, 0.012, 0.07), [-0.15, top + 0.086, 0.55], [0, 0.4, 0], 1, '#a8c49a')
+    add.add('in', roundedBox(0.14, 0.12, 0.06, 0.015), [-0.5, top + 0.06, 0.52], [0, 0.3, 0], 1, '#b8bcc0')
+    for (const dx of [-0.04, 0, 0.04]) add.add('in', cylinder(0.014, 0.014, 0.1, 8), [-0.5 + dx * Math.cos(0.3), top + 0.17, 0.52 - dx * Math.sin(0.3)], [0, 0, 0], 1, '#d9b548')
     // A desk fan on the counter's corner.
-    add.add('in', cylinder(0.06, 0.07, 0.02, 12), [0.6, top + 0.01, 0.44], [0, 0, 0], 1, '#2e6f73')
-    add.add('in', cylinder(0.01, 0.01, 0.14, 6), [0.6, top + 0.08, 0.44], [0, 0, 0], 1, '#2e6f73')
-    add.add('in', torus(0.09, 0.008, 4, 16), [0.6, top + 0.2, 0.44], [0, -0.6, 0], 1, '#2e6f73')
-    add.add('in', cylinder(0.03, 0.03, 0.05, 8), [0.6, top + 0.2, 0.44], [Math.PI / 2, -0.6, 0, 'YXZ'], 1, '#2e6f73')
-    // Clipboard and a calendar on the walls, a stool and a bulb in its shade.
-    add.add('in', box(0.2, 0.28, 0.015), [0.765, 1.75, -0.3], [0, -Math.PI / 2, 0], 1, '#8a6a44')
-    add.add('in', box(0.17, 0.22, 0.004), [0.755, 1.73, -0.3], [0, -Math.PI / 2, 0], 1, '#f4f0e6')
-    add.add('in', box(0.26, 0.34, 0.005), [-0.765, 1.72, -0.2], [0, Math.PI / 2, 0], 1, '#f4efe2')
-    add.add('in', box(0.26, 0.12, 0.006), [-0.763, 1.83, -0.2], [0, Math.PI / 2, 0], 1, '#c4252e')
-    add.add('in', cylinder(0.16, 0.16, 0.04, 14), [0.05, 1.47, -0.3], [0, 0, 0], 1, '#a8302f')
-    add.add('in', cylinder(0.02, 0.02, 0.3, 6), [0.05, 1.3, -0.3], [0, 0, 0], 1, '#8a8e92')
-    add.add('in', cylinder(0.05, 0.13, 0.1, 14, true), [0, 1.99, 0], [0, 0, 0], 1, '#2e6f73')
-    add.add('in', sphere(0.04, 8, 6), [0, 1.93, 0], [0, 0, 0], 1, '#ffffff')
-    return bake(add.build().in, [[0, 1.9, 0, 0.5]], { ambient: 0.6, floor: 1.1 })
+    add.add('in', cylinder(0.06, 0.07, 0.02, 12), [0.6, top + 0.01, 0.42], [0, 0, 0], 1, '#2e6f73')
+    add.add('in', cylinder(0.01, 0.01, 0.14, 6), [0.6, top + 0.09, 0.42], [0, 0, 0], 1, '#2e6f73')
+    add.add('in', torus(0.09, 0.008, 4, 16), [0.6, top + 0.24, 0.42], [0, -0.6, 0], 1, '#2e6f73')
+    add.add('in', cylinder(0.03, 0.03, 0.05, 8), [0.6, top + 0.24, 0.42], [Math.PI / 2, -0.6, 0, 'YXZ'], 1, '#2e6f73')
+    // The back shelf on its brackets: radio, mug, a stack of ticket rolls.
+    const shelf = 1.62
+    add.add('in', box(1.3, 0.03, 0.2), [0, shelf, -0.69], [0, 0, 0], 1, '#6a4a30')
+    for (const x of [-0.55, 0.55]) add.add('in', box(0.02, 0.1, 0.15), [x, shelf - 0.065, -0.715], [0, 0, 0], 1, '#4a3424')
+    const on = shelf + 0.015
+    add.add('in', roundedBox(0.28, 0.16, 0.12, 0.03), [-0.3, on + 0.08, -0.69], [0, 0.2, 0], 1, '#b0402c')
+    add.add('in', box(0.12, 0.08, 0.01), [-0.3 + Math.sin(0.2) * 0.065, on + 0.085, -0.69 + Math.cos(0.2) * 0.065], [0, 0.2, 0], 1, '#e8dcb0')
+    add.add('in', cylinder(0.035, 0.032, 0.09, 10), [0.05, on + 0.045, -0.68], [0, 0, 0], 1, '#f4efe2')
+    add.add('in', torus(0.025, 0.007, 4, 10), [0.09, on + 0.045, -0.68], [0, 0, 0], 1, '#f4efe2')
+    for (let roll = 0; roll < 3; roll += 1) add.add('in', cylinder(0.05, 0.05, 0.05, 12), [0.38, on + 0.025 + roll * 0.052, -0.68], [0, 0, 0], 1, ['#e34b3a', '#e8c23a', '#4a8ad8'][roll])
+    // A calendar and a clipboard on the side walls, behind their windows.
+    add.add('in', box(0.26, 0.34, 0.005), [-0.791, 1.55, -0.6], [0, Math.PI / 2, 0], 1, '#f4efe2')
+    add.add('in', box(0.26, 0.12, 0.006), [-0.79, 1.66, -0.6], [0, Math.PI / 2, 0], 1, '#c4252e')
+    add.add('in', box(0.2, 0.28, 0.015), [0.786, 1.55, -0.6], [0, -Math.PI / 2, 0], 1, '#8a6a44')
+    add.add('in', box(0.17, 0.22, 0.004), [0.776, 1.53, -0.6], [0, -Math.PI / 2, 0], 1, '#f4f0e6')
+    // The bulb in its shade, on a short cord from the ceiling.
+    add.add('in', cylinder(0.006, 0.006, 0.08, 4), [0, 2.015, 0.1], [0, 0, 0], 1, '#222222')
+    add.add('in', cylinder(0.05, 0.13, 0.1, 14, true), [0, 1.925, 0.1], [0, 0, 0], 1, '#2e6f73')
+    add.add('in', sphere(0.04, 8, 6), [0, 1.88, 0.1], [0, 0, 0], 1, '#ffffff')
+    return bake(add.build().in, [[0, 1.85, 0.1, 0.5]], { ambient: 0.6, floor: 1.1 })
 }

@@ -329,7 +329,7 @@ const reelFace = () => signTexture('drivein-reel', 256, 256, (context, size) => 
     disc(8, '#141414')
 })
 
-export function ReelWindow({ position, trim, reelStart }) {
+export function ReelWindow({ position, rotationY = Math.PI / 2, trim, reelStart }) {
     const inside = useMemo(() => new THREE.MeshBasicMaterial({ map: boothInside(), toneMapped: false }), [])
     const face = useMemo(() => new THREE.MeshBasicMaterial({ map: reelFace(), transparent: true, toneMapped: false, color: '#d8cdb8', depthWrite: false }), [])
     const glow = useMemo(() => glowSprite('#ffc98a'), [])
@@ -342,7 +342,7 @@ export function ReelWindow({ position, trim, reelStart }) {
         glow.opacity = 0.3 * state.lamp
     })
     const bar = (key, at, size) => <mesh key={key} material={trim} position={at}><boxGeometry args={size} /></mesh>
-    return <group position={position} rotation={[0, Math.PI / 2, 0]}>
+    return <group position={position} rotation={[0, rotationY, 0]}>
         <mesh material={inside} position={[0, 0, 0.006]}><planeGeometry args={[0.86, 0.66]} /></mesh>
         <mesh ref={spinner} material={face} position={[-0.12, 0.02, 0.016]} renderOrder={2}><planeGeometry args={[0.54, 0.54]} /></mesh>
         {bar('top', [0, 0.365, 0.03], [1.0, 0.07, 0.06])}

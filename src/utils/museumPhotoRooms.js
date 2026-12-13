@@ -1,5 +1,6 @@
 import { ALBUM_HANG_HEIGHT } from './museumAlbumWing'
 import { MUSEUM_DIMENSIONS } from './museumLayout'
+import { DRIVE_IN_CARS, DRIVE_IN_LAMPS, driveInObstacles } from './museumDriveInLot'
 
 // Step into a single photograph: each print in an album wing opens onto its
 // own themed viewing room. The theme is picked by hashing the photo, so every
@@ -69,48 +70,27 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         blurb: 'A summer-night drive-in theatre',
         width: 40, length: 46, height: 40,
         screen: { position: [0, 7.4, -42.4], width: 17, height: 9.6 },
-        obstacles: [
-            // Two rows of parked cars angled toward the screen.
-            ...[-10.5, -3.5, 3.5, 10.5].map((x, index) => box(x, -24, 2.1, 4.6, (index - 1.5) * -0.06)),
-            ...[-7, 0, 7].map((x, index) => box(x, -16, 2.1, 4.6, (index - 1) * -0.05)),
-            // Speaker posts beside each car.
-            ...[-12.6, -5.6, 1.4, 8.4].map(x => box(x, -24.2, 0.3, 0.3)),
-            ...[-9.1, -2.1, 4.9].map(x => box(x, -16.2, 0.3, 0.3)),
-            // Projection booth and concession stand (turned side-on to the lot).
-            box(-7, -6.5, 4.4, 3.2), box(14.3, -9, 5, 7),
-            // Screen tower legs.
-            ...[-7.5, 7.5].map(x => box(x, -42.4, 1.2, 1.4)),
-            // Lamp posts, picnic tables, bins, string-light poles, ticket booth and marquee.
-            ...[[-15.6, -12.5], [-15.6, -29], [15.6, -15.8], [15.6, -30], [-12.2, -38.6], [12.2, -38.6]].map(([x, z]) => box(x, z, 0.5, 0.5, 0, 6)),
-            ...[-7, -10.6].map(z => box(9, z, 2, 1.7)),
-            ...[[11.6, -4.6], [11.6, -13.2], [6.4, -5], [6.4, -12.8], [-12.6, -4.4]].map(([x, z]) => box(x, z, 0.6, 0.6)),
-            box(-15.8, -2.6, 2, 2, 0, 2.6), box(17.4, -21.6, 4.1, 0.7, -0.74, 3),
-            // A third row nearest the entrance (tagged so the theme finds them),
-            // with camp chairs and coolers beside them.
-            ...[[-11, -10.5, 0.04], [-4.4, -11, 0.02], [4.4, -11, -0.03]].map(([x, z, angle]) => ({ ...box(x, z, 2.1, 4.6, angle), car: true })),
-            ...[[-8.5, -11.3], [-6.9, -11.3], [6.1, -10.9]].map(([x, z]) => box(x, z, 0.6, 0.6, 0, 0.9)),
-            ...[[-7.7, -9.9], [6.0, -9.3]].map(([x, z]) => box(x, z, 0.7, 0.5, 0, 0.45)),
-        ],
+        // The lot's plan (rows of bays in arcs, the building at the back, the lane in) is in museumDriveInLot.js.
+        obstacles: driveInObstacles(),
         sky: { top: '#03050f', bottom: '#162038', stars: 1, moon: [-0.35, 0.42, -0.84] },
-        // Real lights carry the near lamps, booth lamp, marquee and stand; a
-        // few broad, faint pools stand in for the far lamps and tail lights.
-        pools: [...[-10.5, -3.5, 3.5, 10.5].map(x => [x, -20.6, 4.4, 3.4, '#ff2a1a', 0.06]),
-            ...[-7, 0, 7].map(x => [x, -12.6, 4.4, 3.4, '#ff2a1a', 0.06]),
-            ...[[-14.4, -29], [14.4, -30], [-11, -38.6], [11, -38.6]].map(([x, z]) => [x, z, 13, 13, '#ffc88a', 0.15]),
-            [-13.6, -2.6, 8, 8, '#ffc27a', 0.14]],
+        // Real lights carry the near lamps, the forecourt, the marquee and the
+        // stand; a few broad, faint pools stand in for the far lamps and tail lights.
+        pools: [...DRIVE_IN_CARS.map(({ x, z, rotationY }) => [x + Math.sin(rotationY) * 3.4, z + Math.cos(rotationY) * 3.4, 4.4, 3.4, '#ff2a1a', 0.06, 'ellipse', rotationY]),
+            ...DRIVE_IN_LAMPS.slice(1, 2).concat(DRIVE_IN_LAMPS.slice(3)).map(([x, z, arm]) => [x + Math.cos(arm) * 1.2, z, 13, 13, '#ffc88a', 0.15]),
+            [-17.2, -2.6, 7, 7, '#ffc27a', 0.14]],
         points: [
-            { position: [-14.4, 5.6, -12.5], color: '#ffc88a', intensity: 75, distance: 17 },
-            { position: [14.4, 5.6, -15.8], color: '#ffc88a', intensity: 75, distance: 17 },
-            { position: [-3.7, 2.9, -6.6], color: '#ffd29e', intensity: 16, distance: 10 },
-            { position: [15.6, 6.2, -20.2], color: '#ff7ab0', intensity: 45, distance: 15 },
+            { position: [-17.8, 5.6, -9], color: '#ffc88a', intensity: 75, distance: 17 },
+            { position: [17.8, 5.6, -12], color: '#ffc88a', intensity: 75, distance: 17 },
+            { position: [0, 3.2, -1.8], color: '#ffd29e', intensity: 16, distance: 10 },
+            { position: [-22, 6.2, 2.2], color: '#ff7ab0', intensity: 45, distance: 15 },
         ],
         spill: 0.28,
         fog: { color: '#0b1020', near: 26, far: 150 },
         light: { ambient: '#2a3758', ambientIntensity: 0.32, sky: '#5a6fa8', ground: '#1a1812', hemiIntensity: 0.5,
             sun: '#a8bfff', sunIntensity: 0.6, sunPosition: [-14, 22, -30] },
         spots: [
-            { color: '#fff1d0', intensity: 160, position: [-6.4, 4.2, -8.2], target: [0, 7.4, -42.4], angle: 0.32, distance: 46 },
-            { color: '#ffb36b', intensity: 60, position: [12.2, 4.6, -9], target: [8.5, 0, -9], angle: 0.95, distance: 13 },
+            { color: '#fff1d0', intensity: 160, position: [0, 5.3, -0.6], target: [0, 7.4, -42.4], angle: 0.32, distance: 46 },
+            { color: '#ffb36b', intensity: 60, position: [6.6, 4.4, -3.2], target: [6.6, 0.4, -0.4], angle: 0.9, distance: 10 },
         ],
     },
     {
@@ -407,8 +387,10 @@ export function buildMuseumPhotoRoom(wing, print, override = null) {
         count: 1,
         height,
         bays: [bay],
-        // The exit portal's frame and plinth are solid.
-        obstacles: [...theme.obstacles, box(0, -0.6, 2.3, 0.7)],
+        // The exit portal's frame and plinth are solid. A moving obstacle (the
+        // drive-in's latecomer) is this room's own copy, for its theme to move.
+        obstacles: [...theme.obstacles.map(obstacle => obstacle.moving ? { ...obstacle, position: [...obstacle.position], size: [...obstacle.size] } : obstacle),
+            box(0, -0.6, 2.3, 0.7)],
         portals: [exit],
         spawn: [0, MUSEUM_DIMENSIONS.eyeHeight, -3],
         screen,

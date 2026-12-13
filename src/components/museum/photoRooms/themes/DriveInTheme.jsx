@@ -5,8 +5,8 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { spruceGeometry, broadleafGeometry } from './DriveInTrees'
-import { bar, glowPointsMaterial, glowSprite, transform } from './DriveInRooftopParts'
-import { Batched, GlowPoints, GlowSprites } from './DriveInRooftopMerged'
+import { bar, box, glowPointsMaterial, glowSprite, partsBuilder, transform } from './DriveInRooftopParts'
+import { Batched, GlowPoints, GlowSprites, Merged } from './DriveInRooftopMerged'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
@@ -16,9 +16,12 @@ import { playMuseumSound } from '../../museumSound'
 import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInProps'
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 import DriveInLife from './DriveInLife'
-import { BoothFittings, CampThings, SignFrame, SpeakerPosts, StandFittings, StandInterior, GateTimbers, MarqueeFrame, RoofGravel, StandRoof, TicketBooth } from './DriveInSet'
+import { CampThings, GateTimbers, MarqueeFrame, Restrooms, RoofGravel, SignFrame, SpeakerPosts, StandFittings, StandInterior, StandRoof, TicketBooth, TowerFittings } from './DriveInSet'
 import { CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, checkerTexture, standShell } from './DriveInInteriors'
-import { happeningCue, happeningStarted, useHappenings, useSeason } from './roomLife'
+import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_BAY, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BINS, DRIVE_IN_BLANKET, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_GATE,
+    DRIVE_IN_LAMPS, DRIVE_IN_MARQUEE, DRIVE_IN_MOVING, DRIVE_IN_POLES, DRIVE_IN_ROWS, DRIVE_IN_TABLES, DRIVE_IN_TOWER as TOWER, driveInArcPoint, driveInArrivalCurve, fitSignLine } from '../../../../utils/museumDriveInLot'
+import { intersectsObstacle } from '../../../../utils/museumLayout'
+import { happeningStarted, useHappenings, useSeason } from './roomLife'
 import './roomSounds'
 
 // What happens on its own (DriveInLife.jsx, and the late arrival below).
@@ -107,10 +110,10 @@ function nightEnvironment() {
     face.addColorStop(1, '#5a5448')
     context.fillStyle = face
     context.fillRect(left, top, right - left, bottom - top)
-    // Stand windows, lamp heads and the marquee off to the sides.
-    for (const [x, y, z, radius, colour] of [[14, 1, -6, 30, 'rgba(255,190,110,0.8)'], [-7, 1, -4, 18, 'rgba(255,230,190,0.7)'],
-        [16, 4, -12, 10, 'rgba(255,210,150,0.9)'], [-15, 4, -10, 10, 'rgba(255,210,150,0.9)'], [16, 4, -27, 8, 'rgba(255,210,150,0.9)'],
-        [-15, 4, -26, 8, 'rgba(255,210,150,0.9)'], [17, 5, -18, 26, 'rgba(255,90,150,0.6)']]) {
+    // The building's windows behind, lamp heads and the marquee off to the sides.
+    for (const [x, y, z, radius, colour] of [[6.6, 1, 0.5, 30, 'rgba(255,190,110,0.8)'], [0, 1.5, 0.5, 18, 'rgba(255,230,190,0.7)'],
+        [17.8, 4, -12, 10, 'rgba(255,210,150,0.9)'], [-17.8, 4, -9, 10, 'rgba(255,210,150,0.9)'], [17.8, 4, -26, 8, 'rgba(255,210,150,0.9)'],
+        [-17.8, 4, -24, 8, 'rgba(255,210,150,0.9)'], [-22, 5, 2.2, 26, 'rgba(255,90,150,0.6)']]) {
         const [px, py] = at(x, y, z)
         glow(px, py, radius, colour)
     }
@@ -151,7 +154,7 @@ const lotTexture = () => paintedTexture('drivein-tarmac4', 1024, (context, size,
 
 // One unrepeated layer over the whole lot: tyre tracks, oil, parking lines,
 // arrows and the wet ground round the puddles.
-const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail3', 1024, (context, size, random) => {
+const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail4', 1024, (context, size, random) => {
     context.clearRect(0, 0, size, size)
     const kx = size / LOT.width
     const kz = size / LOT.depth
@@ -168,9 +171,15 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail3'
         context.fillRect(-rx * kx, -rx * kx, rx * kx * 2, rx * kx * 2)
         context.restore()
     }
-    // Worn driving aisles behind each row and up from the entrance.
-    for (const z of [-19.6, -28]) soft(0, z, 24, 3.2, 'rgba(14,13,12,0.12)')
-    // Tyre tracks: pairs of streaks curving from the aisles into each bay.
+    // Worn driving aisles behind each row (along its arc) and down the lane.
+    for (const radius of DRIVE_IN_ROWS) {
+        for (let x = -12; x <= 12.01; x += 2) {
+            const [px, pz] = driveInArcPoint(radius + 4, x)
+            soft(px, pz, 2.2, 1.6, 'rgba(14,13,12,0.1)')
+        }
+    }
+    for (let z = 0; z >= -34; z -= 2) soft(z > -8 ? DRIVE_IN_GATE.x : -15.8, z, 1.8, 2.2, 'rgba(14,13,12,0.1)')
+    // Tyre tracks: pairs of streaks curving from the aisle behind each bay into it.
     const track = (points, alpha) => {
         for (const side of [-0.86, 0.86]) {
             for (let pass = 0; pass < 3; pass += 1) {
@@ -195,27 +204,39 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail3'
         const dz = 2 * (1 - t) * (control[1] - a[1]) + 2 * t * (b[1] - control[1])
         return [x, z, dx, dz]
     })
-    for (const { x, z } of cars) {
+    for (const { x, z, rotationY } of cars) {
+        // Behind the bay (toward the forecourt) and along the arc.
+        const rear = [Math.sin(rotationY), Math.cos(rotationY)]
+        const along = [Math.cos(rotationY), -Math.sin(rotationY)]
         const from = x < 0 ? -1 : 1
-        track(curve([x + from * 6, z + 5.2], [x, z + 5.4], [x, z + 1.6]), 0.2)
-        track(curve([x - from * 5, z + 6.5], [x - from * 0.5, z + 5], [x, z + 2]), 0.12)
+        const point = (back, side) => [x + rear[0] * back + along[0] * side, z + rear[1] * back + along[1] * side]
+        track(curve(point(4.4, from * 5), point(4.6, 0), point(1.6, 0)), 0.2)
+        track(curve(point(5.4, -from * 4), point(4.2, -from * 0.4), point(2, 0)), 0.12)
         // A faint oil mark under the engine, mostly hidden by the car.
-        soft(x, z - 1.3, 0.7, 0.9, 'rgba(10,10,12,0.22)')
+        const [ox, oz] = point(-1.3, 0)
+        soft(ox, oz, 0.7, 0.9, 'rgba(10,10,12,0.22)')
     }
-    track(curve([-12, 0.5], [-12, -10], [0, -11.6]), 0.16)
-    track(curve([-12, 0.5], [-11, -18], [4, -19.6]), 0.14)
-    track(curve([-14, -11.6], [16, -12], [17, -28]), 0.1)
-    // Parking lines, worn through in places.
+    // The latecomers' way in, worn down the lane and into the back row's end bay.
+    const route = DRIVE_IN_ARRIVAL_ROUTE.slice(2)
+    const lane = route.map(([x, z], index) => {
+        const [nx, nz] = route[Math.min(route.length - 1, index + 1)]
+        const [px, pz] = route[Math.max(0, index - 1)]
+        return [x, z, nx - px, nz - pz]
+    })
+    track(lane, 0.16)
+    // Parking lines between the bays, and at each row's ends, along the arcs' radii.
     context.strokeStyle = 'rgba(232,224,196,0.8)'
     context.lineWidth = 0.13 * kx
-    for (const [z, xs] of [[-24, [-14, -7, 0, 7, 14]], [-16, [-10.5, -3.5, 3.5, 10.5]], [-10.8, [-14.4, -7.7, -1.1, 1.1, 7.7]]]) {
-        for (const x of xs) {
-            const [px, top] = at(x, z - 2.5)
-            const [, bottom] = at(x, z + 2.5)
-            context.beginPath(); context.moveTo(px, top); context.lineTo(px, bottom); context.stroke()
+    const bounds = [DRIVE_IN_BAY_XS[0] - 1.75, ...DRIVE_IN_BAY_XS.slice(1).map((x, index) => (x + DRIVE_IN_BAY_XS[index]) / 2), DRIVE_IN_BAY_XS.at(-1) + 1.75]
+    for (const radius of DRIVE_IN_ROWS) {
+        for (const x of bounds) {
+            const angle = Math.asin(x / radius)
+            const [ax, ay] = at(Math.sin(angle) * (radius - 2.5), DRIVE_IN_ARC_Z + Math.cos(angle) * (radius - 2.5))
+            const [bx, by] = at(Math.sin(angle) * (radius + 2.5), DRIVE_IN_ARC_Z + Math.cos(angle) * (radius + 2.5))
+            context.beginPath(); context.moveTo(ax, ay); context.lineTo(bx, by); context.stroke()
         }
     }
-    // Painted arrows and lettering on the entry lane.
+    // Painted arrows and lettering on the lane.
     context.fillStyle = 'rgba(232,224,196,0.75)'
     const arrow = (x, z) => {
         const [px, py] = at(x, z)
@@ -229,11 +250,11 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail3'
         context.lineTo(px - 0.6 * kx, py - 0.5 * kz)
         context.fill()
     }
-    arrow(-13.9, -6.4)
-    arrow(17, -8)
-    arrow(-17, -20)
+    arrow(DRIVE_IN_GATE.x, -5)
+    arrow(-15.8, -18)
+    arrow(-15.8, -30)
     context.save()
-    const [tx, ty] = at(-12, -4.6)
+    const [tx, ty] = at(DRIVE_IN_GATE.x, -1.8)
     context.translate(tx, ty)
     context.scale(1, 2.2)
     context.font = `bold ${Math.round(0.9 * kx)}px "Trebuchet MS", sans-serif`
@@ -252,7 +273,7 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail3'
     // Years of weather: patched squares of newer asphalt, branching cracks
     // (some sealed with glossy black tar), oil drips down the aisles, and
     // ghosts of the lines painted before the last re-striping.
-    for (const [x, z, w, d] of [[-9.5, -20.5, 3.2, 1.8], [5.5, -27.2, 2.2, 2.6], [12.5, -19, 2.6, 1.6], [-3.5, -8.4, 1.8, 1.3], [-16.5, -31, 2.4, 3.4]]) {
+    for (const [x, z, w, d] of [[-9.5, -17.5, 3.2, 1.8], [5.5, -26.2, 2.2, 2.6], [14.5, -19, 2.6, 1.6], [-3.5, -6.4, 1.8, 1.3], [-16.5, -31, 2.4, 3.4]]) {
         const [px, py] = at(x - w / 2, z - d / 2)
         context.fillStyle = 'rgba(16,16,18,0.2)'
         context.fillRect(px, py, w * kx, d * kz)
@@ -292,11 +313,11 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail3'
         dark = sealed ? 'rgba(6,6,8,0.6)' : 'rgba(8,8,8,0.62)'
         crack(random() * size, random() * size, random() * Math.PI * 2, 18 + random() * 40, sealed ? 3.2 + random() * 1.5 : 1.1 + random() * 0.8, sealed ? 2 : 0)
     }
-    // Alligator cracking where the lane turns in from the gate.
+    // Alligator cracking where the lane comes in at the gate.
     context.strokeStyle = 'rgba(10,10,10,0.35)'
     context.lineWidth = 0.8
     for (let index = 0; index < 40; index += 1) {
-        const [px, py] = at(-12.5 + (random() - 0.5) * 3, -5 + (random() - 0.5) * 4)
+        const [px, py] = at(DRIVE_IN_GATE.x + (random() - 0.5) * 3, -3 + (random() - 0.5) * 4)
         context.beginPath(); context.moveTo(px, py)
         for (let step = 0; step < 4; step += 1) context.lineTo(px + (random() - 0.5) * 18, py + (random() - 0.5) * 18)
         context.stroke()
@@ -308,11 +329,12 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail3'
     }
     context.strokeStyle = 'rgba(232,224,196,0.12)'
     context.lineWidth = 0.1 * kx
-    for (const z of [-24, -16, -10.8]) {
-        for (let x = -16; x <= 16; x += 4.6) {
-            const [px, top] = at(x + 1.3, z - 2.2)
-            const [, bottom] = at(x + 1.3, z + 2.2)
-            context.beginPath(); context.moveTo(px, top); context.lineTo(px, bottom); context.stroke()
+    for (const radius of DRIVE_IN_ROWS) {
+        for (let x = -12.6; x <= 12.6; x += 4.2) {
+            const angle = Math.asin(x / radius)
+            const [ax, ay] = at(Math.sin(angle) * (radius - 2.2), DRIVE_IN_ARC_Z + Math.cos(angle) * (radius - 2.2))
+            const [bx, by] = at(Math.sin(angle) * (radius + 2.2), DRIVE_IN_ARC_Z + Math.cos(angle) * (radius + 2.2))
+            context.beginPath(); context.moveTo(ax, ay); context.lineTo(bx, by); context.stroke()
         }
     }
     // A dirt and gravel fringe where the lot's edge crumbles into the grass.
@@ -757,54 +779,117 @@ function Cars({ cars, tint }) {
     </group>
 }
 
-// A latecomer: a car rolls in through the gate with its lamps on, its
-// beams swinging across the lot as it turns up the row, parks at the end of
-// it and puts its lights out. Once the happening is over it stays parked
-// until nobody is looking its way, then it is gone.
-const ARRIVAL_PATH = [[-12, 40], [-12, 10], [-12.2, 0.6], [-13, -6], [-13.7, -12], [-14.2, -17.4]]
-const ARRIVAL = { drive: 1.5, park: 21 }
-function ArrivingCar({ state }) {
+// A latecomer: a car rolls in off the road through the gate with its lamps
+// on, its beams swinging across the lot as it comes down the lane, noses
+// into the free bay at the end of the back row and puts its lights out. Once
+// the happening is over it stays until nobody is looking its way, then it is
+// gone. It is solid all the while: it moves the room's own obstacle for it
+// (see driveInObstacles), and it never drives into a visitor. It slows and
+// waits while one stands in its way (or near its path ahead), then goes on.
+const ARRIVAL = { drive: 1.5, park: 26 }
+// How near (m, beyond its footprint) a visitor holds it up: a wheelchair's reach and a little more.
+const ARRIVAL_CLEARANCE = 0.95
+const ARRIVAL_LOOKAHEAD = 1.4
+function ArrivingCar({ state, world }) {
     const kit = getCarKit()
     const { batches } = useMemo(() => carBatches(kit, add => addCarParts(kit, add, transform(), 6, seeded(41), { type: 'sedan', paint: ['#5e9ad6', '#f0ebe0'], people: 0.7 })), [kit])
-    const curve = useMemo(() => new THREE.CatmullRomCurve3(ARRIVAL_PATH.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal'), [])
+    const curve = useMemo(() => driveInArrivalCurve(), [])
+    const length = useMemo(() => curve.getLength(), [curve])
+    const obstacle = useMemo(() => world.obstacles.find(item => item.moving === 'drive-in-arrival') ?? null, [world])
+    const home = useMemo(() => obstacle && { position: [...obstacle.position], size: [...obstacle.size], rotationY: obstacle.rotationY }, [obstacle])
+    // Back to its hiding place (inside a leg of the screen) when the room goes.
+    useLayoutEffect(() => () => {
+        if (!obstacle) return
+        obstacle.position.splice(0, 3, ...home.position)
+        obstacle.size.splice(0, 3, ...home.size)
+        obstacle.rotationY = home.rotationY
+    }, [obstacle, home])
     const materials = useMemo(() => ({ head: glowSprite('#fff3da'), tail: glowSprite('#ff3424'), haze: glowSprite('#ffeccc', 2.4),
         pool: new THREE.MeshBasicMaterial({ map: glowTexture(1.2), color: '#fff0d4', transparent: true, opacity: 0, depthWrite: false,
-            blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }) }), [])
+            blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }),
+        shadow: new THREE.MeshBasicMaterial({ map: glowTexture(0.8), color: '#000000', transparent: true, opacity: 0.55, depthWrite: false,
+            polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }) }), [])
     useLayoutEffect(() => () => Object.values(materials).forEach(material => material.dispose()), [materials])
     const group = useRef(null)
     const beams = useRef(null)
     const lamps = useRef(null)
-    const parked = useRef(false)
-    const scratch = useMemo(() => ({ ahead: new THREE.Vector3(), view: new THREE.Vector3(), forward: new THREE.Vector3() }), [])
-    useFrame(({ camera }) => {
+    // This occurrence's own clock: it stands still while the car waits.
+    const run = useRef({ start: -1, clock: 0, rate: 1, parkedAt: -1, cues: 0 })
+    const scratch = useMemo(() => ({ point: new THREE.Vector3(), tangent: new THREE.Vector3(), view: new THREE.Vector3(), forward: new THREE.Vector3(),
+        probe: { position: [0, 0.7, 0], size: [DRIVE_IN_MOVING.width, 1.4, DRIVE_IN_MOVING.length], rotationY: 0 } }), [])
+    // The car's pose `along` (m) its way, into `probe`.
+    const pose = along => {
+        const u = Math.min(1, Math.max(0, along / length))
+        curve.getPointAt(u, scratch.point)
+        const { probe } = scratch
+        probe.position[0] = scratch.point.x
+        probe.position[2] = scratch.point.z
+        if (u >= 0.999) probe.rotationY = DRIVE_IN_ARRIVAL_BAY.rotationY
+        else {
+            curve.getTangentAt(u, scratch.tangent)
+            probe.rotationY = Math.atan2(-scratch.tangent.x, -scratch.tangent.z)
+        }
+        return probe
+    }
+    const distance = clock => THREE.MathUtils.smootherstep(clock, ARRIVAL.drive, ARRIVAL.park) * length
+    const inTheWay = (along, at, reach) => intersectsObstacle(at.x, at.z, pose(along), reach)
+    const hide = () => {
+        if (group.current?.visible) group.current.visible = false
+        if (obstacle && obstacle.size[0]) {
+            obstacle.position.splice(0, 3, ...home.position)
+            obstacle.size.splice(0, 3, ...home.size)
+            obstacle.rotationY = home.rotationY
+        }
+    }
+    useFrame(({ camera }, delta) => {
         const target = group.current
         if (!target) return
+        const own = run.current
+        const visitor = camera.position
         if (!state.live) {
-            // Over: gone, unless it is parked in plain view (then it waits).
-            if (parked.current) {
+            // Over: gone, unless it is in plain view (then it waits).
+            if (target.visible) {
                 camera.getWorldDirection(scratch.forward)
                 scratch.view.subVectors(target.position, camera.position)
-                const distance = scratch.view.length()
-                if (distance < 70 && scratch.view.dot(scratch.forward) / distance > 0.45) return
+                const away = scratch.view.length()
+                if (away < 70 && scratch.view.dot(scratch.forward) / away > 0.45) return
             }
-            parked.current = false
-            if (target.visible) target.visible = false
+            own.start = -1
+            hide()
             return
         }
+        if (own.start !== state.start) {
+            // A new arrival, or one under way as the visitor comes in: join it,
+            // unless that would put the car on top of them (then it starts from the road).
+            Object.assign(own, { start: state.start, clock: state.elapsed, rate: 1, parkedAt: -1, cues: 0 })
+            if (inTheWay(distance(own.clock), visitor, ARRIVAL_CLEARANCE)) own.clock = 0
+            if (own.clock >= ARRIVAL.park) own.parkedAt = own.clock
+        }
+        // Ease off for a visitor near its way ahead; never move onto one.
+        const step = Math.min(delta, 0.1)
+        const now = distance(own.clock)
+        const blocked = now < length - 1e-3 && (inTheWay(Math.min(length, now + ARRIVAL_LOOKAHEAD), visitor, ARRIVAL_CLEARANCE)
+            || inTheWay(distance(own.clock + step), visitor, ARRIVAL_CLEARANCE))
+        own.rate = THREE.MathUtils.damp(own.rate, blocked ? 0 : 1, 6, step)
+        const next = own.clock + step * own.rate
+        if (!inTheWay(distance(next), visitor, ARRIVAL_CLEARANCE)) own.clock = next
+        else own.rate = 0
+        const t = own.clock
+        const at = pose(distance(t))
         target.visible = true
-        const t = state.elapsed
-        const u = THREE.MathUtils.smootherstep(t, ARRIVAL.drive, ARRIVAL.park)
-        curve.getPointAt(u, target.position)
-        if (u < 0.999) {
-            curve.getPointAt(Math.min(1, u + 0.004), scratch.ahead)
-            const dx = scratch.ahead.x - target.position.x
-            const dz = scratch.ahead.z - target.position.z
-            if (dx * dx + dz * dz > 1e-8) target.rotation.y = Math.atan2(-dx, -dz)
-        } else if (!parked.current) target.rotation.y = Math.atan2(0.5, 5.4)
-        parked.current = u >= 0.999
+        target.position.set(at.position[0], 0, at.position[2])
+        target.rotation.y = at.rotationY
+        if (obstacle) {
+            obstacle.position[0] = at.position[0]
+            obstacle.position[2] = at.position[2]
+            obstacle.size[0] = DRIVE_IN_MOVING.width
+            obstacle.size[2] = DRIVE_IN_MOVING.length
+            obstacle.rotationY = at.rotationY
+        }
+        if (own.parkedAt < 0 && t >= ARRIVAL.park) own.parkedAt = t
         // Headlamps up the lane, then out once it has stopped; brake lights as it pulls up.
         const lit = Math.min(1, t / 1.5) * (1 - THREE.MathUtils.smoothstep(t, ARRIVAL.park + 0.8, ARRIVAL.park + 1.6))
-        const braking = THREE.MathUtils.smoothstep(t, ARRIVAL.park - 2.5, ARRIVAL.park - 0.5)
+        const braking = Math.max(THREE.MathUtils.smoothstep(t, ARRIVAL.park - 2.5, ARRIVAL.park - 0.5), t < ARRIVAL.park ? 1 - own.rate : 0)
         const tail = (0.45 + 0.55 * braking) * (1 - THREE.MathUtils.smoothstep(t, ARRIVAL.park + 2.5, ARRIVAL.park + 3.5)) * Math.min(1, t / 1.5)
         materials.head.opacity = 0.9 * lit
         materials.haze.opacity = 0.25 * lit
@@ -812,13 +897,25 @@ function ArrivingCar({ state }) {
         materials.tail.opacity = 0.85 * tail
         if (lamps.current) lamps.current.visible = lit > 0.01 || tail > 0.01
         beams.current?.children.forEach(beam => { beam.material.uniforms.opacity.value = 0.32 * lit })
-        if (happeningStarted(state)) playMuseumSound('room-car', { at: [-12, 0.6, 6], reach: 34 })
-        if (happeningCue(state, 'roll', 10)) playMuseumSound('room-car', { at: [-13.2, 0.6, -8], reach: 34, volume: 0.8 })
-        if (happeningCue(state, 'door', ARRIVAL.park + 3)) playMuseumSound('thud', { at: [-14.2, 0.8, -17.4], reach: 20, volume: 0.35 })
-        if (happeningCue(state, 'door-2', ARRIVAL.park + 4.4)) playMuseumSound('thud', { at: [-14.2, 0.8, -17.4], reach: 20, volume: 0.3 })
+        // Its engine as it comes in off the road and down the lane, and the doors once it has parked.
+        const [bx, , bz] = [DRIVE_IN_ARRIVAL_BAY.x, 0, DRIVE_IN_ARRIVAL_BAY.z]
+        if (happeningStarted(state)) playMuseumSound('room-car', { at: [-15, 0.6, 6], reach: 34 })
+        if (own.cues === 0 && t >= 12) {
+            own.cues = 1
+            if (t < 13) playMuseumSound('room-car', { at: [at.position[0], 0.6, at.position[2]], reach: 34, volume: 0.8 })
+        }
+        if (own.cues === 1 && own.parkedAt >= 0 && t >= own.parkedAt + 3) {
+            own.cues = 2
+            if (t < own.parkedAt + 3.6) playMuseumSound('thud', { at: [bx, 0.8, bz], reach: 20, volume: 0.35 })
+        }
+        if (own.cues === 2 && t >= own.parkedAt + 4.4) {
+            own.cues = 3
+            if (t < own.parkedAt + 5) playMuseumSound('thud', { at: [bx, 0.8, bz], reach: 20, volume: 0.3 })
+        }
     })
     return <group ref={group} visible={false}>
         <Batched name="arriving-car" batches={batches} />
+        <mesh material={materials.shadow} position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}><planeGeometry args={[3.0, 6.2]} /></mesh>
         <group ref={lamps}>
             {[-0.64, 0.64].map(side => <sprite key={`h${side}`} material={materials.head} position={[side, 0.8, -2.6]} scale={[1.6, 1.6, 1]} renderOrder={4} />)}
             {[-0.77, 0.77].map(side => <sprite key={`t${side}`} material={materials.tail} position={[side, 0.86, 2.5]} scale={[1.1, 1.1, 1]} renderOrder={4} />)}
@@ -913,29 +1010,64 @@ function wallMaterial() {
     return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.7, roughness: [0.92, 0.82] }) })
 }
 
-// Where the booth and the snack stand stand, and the things on them to use.
-const BOOTH = { position: [-7, 0, -6.5], rotationY: -0.18 }
-const STAND = { position: [14.5, 0, -9], rotationY: -Math.PI / 2 }
-const REEL_WINDOW = [2.2, 1.85, -0.85]
+// The building at the back of the lot (museumDriveInLot.js): the projection
+// tower in the middle, the snack stand to its right, the restrooms to its left.
+const BOOTH = DRIVE_IN_BUILDING.tower
+const STAND = DRIVE_IN_BUILDING.stand
+// The rewind room's window beside the tower's door (the exit portal), and the popcorn machine on the stand's counter.
+const REEL_WINDOW = [2.1, 1.85, TOWER.front]
 const POPCORN_SPOT = [0.42, 0.99, 2.45]
-// The booth's poster case, wall lamp and sign, and the stand's windows and neon, glowing.
-const BOOTH_GLOWS = [{ position: [2.6, 1.75, 0.45], color: '#ffcf9a', size: 2.4, opacity: 0.3 }, { position: [2.45, 2.9, -0.75], color: '#ffcf8f', size: 2.2, opacity: 0.75 },
-    { position: [0, 4.35, 0.6], color: '#56dfff', size: 5, opacity: 0.35 }]
+// The tower's poster case and wall lamp, its sign, the stand's windows and neon, glowing.
+const BOOTH_GLOWS = [{ position: [-2.1, 1.75, TOWER.front + 0.45], color: '#ffcf9a', size: 2.4, opacity: 0.3 },
+    { position: [-2.1, 2.88, TOWER.front + 0.3], color: '#ffcf8f', size: 2.2, opacity: 0.75 },
+    { position: [0, 7.42, 1.9], color: '#56dfff', size: 5, opacity: 0.35 }]
 const STAND_GLOWS = [{ position: [0, 1.6, 2.9], color: '#ffbf75', size: 8, opacity: 0.42 }, { position: [0, 4.4, 1.0], color: '#ff4f7a', size: 6.5, opacity: 0.5 }]
 const MARQUEE_GLOWS = [{ position: [0, 7.0, 0.6], color: '#ff5aa0', size: 8, opacity: 0.32 }, { position: [0, 4.55, 0.6], color: '#fff0d0', size: 6, opacity: 0.22 },
     { position: [0, 8.9, 0.3], color: '#ffcf6a', size: 3, opacity: 0.5 }]
-const PROJECTOR = inFrame(BOOTH, [0, 2.6, -1.3])
+const PROJECTOR = inFrame(BOOTH, [0, TOWER.port, TOWER.booth.front - 0.4])
+const PROJECTOR_PORT = inFrame(BOOTH, [0, TOWER.port, TOWER.booth.front + 0.05])
 const SNACKS_SIGN = inFrame(STAND, [0, 4.4, 0.6])
-const MARQUEE_SIGN = [17.4, 7, -21.6]
+const MARQUEE_SIGN = inFrame(DRIVE_IN_MARQUEE, [0, 7, 0.4])
 const SHELF = new THREE.BoxGeometry(1.7, 0.08, 0.32)
 const SHELF_MATERIAL = new THREE.MeshStandardMaterial({ color: '#d8d2c4', metalness: 0.5, roughness: 0.3 })
 
-function ProjectionBooth({ reelStart, scope, active }) {
-    const stucco = useMemo(() => wallMaterial(), [])
-    const trim = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8a2c2c', roughness: 0.55, metalness: 0.1 }), [])
-    // Changing the reel: the visitor asks at the lot-side window, where the
-    // feed reel turns; the screen, the beam and the lamp do the rest.
-    const reelSpot = useMemo(() => inFrame(BOOTH, [REEL_WINDOW[0] + 0.1, REEL_WINDOW[1], REEL_WINDOW[2]]), [])
+// The projection tower: a stucco ground floor (the exit portal stands at
+// its door; the rewind room's window and a poster case either side) with
+// the teal roof slab and checker band of the stand beside it, and on it the
+// projection booth, its port to the screen and the STARLIGHT sign on its roof.
+function ProjectionTower({ reelStart, scope, active, stucco }) {
+    const materials = useMemo(() => ({
+        stucco,
+        teal: new THREE.MeshStandardMaterial({ color: '#2e6f73', roughness: 0.6, metalness: 0.2, vertexColors: true }),
+        red: new THREE.MeshStandardMaterial({ color: '#8a2c2c', roughness: 0.55, metalness: 0.1, vertexColors: true }),
+        checker: new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.6 }),
+        case: new THREE.MeshStandardMaterial({ color: '#2a2a2c', metalness: 0.6, roughness: 0.35, vertexColors: true }),
+        // The rewind window's frame (plain meshes, no vertex colours).
+        trim: new THREE.MeshStandardMaterial({ color: '#8a2c2c', roughness: 0.55, metalness: 0.1 }),
+    }), [stucco])
+    useLayoutEffect(() => () => ['teal', 'red', 'checker', 'case', 'trim'].forEach(key => materials[key].dispose()), [materials])
+    const trim = materials.trim
+    const parts = useMemo(() => {
+        const add = partsBuilder()
+        const { width, depth } = BOOTH
+        const { ground, roof, booth } = TOWER
+        add.add('stucco', box(width, ground, depth), [0, ground / 2, 0])
+        add.add('teal', box(width + 0.1, 0.3, depth + 0.1), [0, 0.15, 0])
+        add.add('checker', box(width + 0.2, 0.16, depth + 0.2), [0, ground - 0.08, 0])
+        add.add('teal', box(width + 0.4, roof - ground, depth + 0.4), [0, (ground + roof) / 2, 0])
+        const boothZ = booth.front - booth.depth / 2
+        add.add('stucco', box(booth.width, booth.top - roof, booth.depth), [0, (roof + booth.top) / 2, boothZ])
+        add.add('checker', box(booth.width + 0.2, 0.12, booth.depth + 0.2), [0, booth.top - 0.06, boothZ])
+        add.add('red', box(booth.width + 0.4, booth.roof - booth.top, booth.depth + 0.4), [0, (booth.top + booth.roof) / 2, boothZ])
+        // The poster case on the ground floor's front.
+        add.add('case', box(1.12, 1.6, 0.06), [-2.1, 1.75, TOWER.front + 0.03])
+        // The wall lamp over it.
+        add.add('case', box(0.22, 0.18, 0.34), [-2.1, 2.98, TOWER.front + 0.17])
+        return add.build()
+    }, [])
+    // Changing the reel: the visitor asks at the rewind room's window, where
+    // the feed reel turns; the screen, the beam and the lamp do the rest.
+    const reelSpot = useMemo(() => inFrame(BOOTH, [REEL_WINDOW[0], REEL_WINDOW[1], REEL_WINDOW[2] + 0.1]), [])
     const ticked = useRef(Infinity)
     useMuseumProp({
         id: 'drivein-reel', scope, active, radius: 0.55, position: reelSpot,
@@ -993,30 +1125,27 @@ function ProjectionBooth({ reelStart, scope, active }) {
         context.lineWidth = 6
         context.strokeRect(5, 5, width - 10, height - 10)
     }), [])
-    return <group position={BOOTH.position} rotation={[0, BOOTH.rotationY, 0]}>
-        <mesh material={stucco} position={[0, 1.8, 0]}><boxGeometry args={[4.4, 3.6, 3.2]} /></mesh>
-        <mesh material={trim} position={[0, 3.66, 0]}><boxGeometry args={[4.8, 0.14, 3.6]} /></mesh>
-        <mesh position={[0, 3.56, 0]}><boxGeometry args={[4.6, 0.12, 3.4]} /><meshStandardMaterial map={checkerTexture()} roughness={0.6} /></mesh>
-        <mesh position={[0, 0.12, 0]}><boxGeometry args={[4.5, 0.24, 3.3]} /><meshStandardMaterial color="#3a3632" roughness={0.9} /></mesh>
-        {/* Projection window facing the screen, with the lamp glowing in it. */}
-        <mesh position={[0, 2.6, -1.61]}><planeGeometry args={[1.3, 0.7]} /><meshBasicMaterial ref={lamp} color="#fff3d0" toneMapped={false} /></mesh>
-        <group ref={lampGlow}><Glow position={[0, 2.6, -1.75]} color="#fff1cf" size={2.6} opacity={0.95} /></group>
-        <ReelWindow position={REEL_WINDOW} trim={trim} reelStart={reelStart} />
-        <BoothFittings env={nightEnvironment()} />
-        <RoofGravel width={4.5} depth={3.3} y={3.732} />
-        {/* Lit poster case and a wall lamp on the side facing the lot. */}
-        <mesh position={[2.21, 1.75, 0.45]} rotation={[0, Math.PI / 2, 0]}><boxGeometry args={[1.12, 1.6, 0.06]} /><meshStandardMaterial color="#2a2a2c" metalness={0.6} roughness={0.35} /></mesh>
-        <mesh position={[2.25, 1.75, 0.45]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[0.96, 1.44]} /><meshBasicMaterial map={poster} toneMapped={false} /></mesh>
-        <mesh position={[2.3, 3.05, -0.75]}><boxGeometry args={[0.22, 0.18, 0.34]} /><meshStandardMaterial color="#2e3134" metalness={0.6} roughness={0.4} /></mesh>
-        <mesh position={[2.3, 2.95, -0.75]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[0.2, 0.3]} /><meshBasicMaterial color="#ffe2b4" toneMapped={false} side={THREE.DoubleSide} /></mesh>
-        <SignFrame name="booth-sign" width={3.6} height={1.0} y={4.35} roof={3.73} face={0.26} depth={0.12} env={nightEnvironment()} />
-        <mesh position={[0, 4.35, 0.265]}><planeGeometry args={[3.4, 0.85]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>
+    const { booth, port } = TOWER
+    const signRoof = booth.roof
+    return <group name="projection-tower" position={BOOTH.position} rotation={[0, BOOTH.rotationY, 0]}>
+        <Merged parts={parts} materials={materials} />
+        <RoofGravel width={BOOTH.width + 0.3} depth={BOOTH.depth + 0.3} y={TOWER.roof + 0.002} />
+        <group position={[0, 0, booth.front - booth.depth / 2]}><RoofGravel width={booth.width + 0.3} depth={booth.depth + 0.3} y={booth.roof + 0.002} /></group>
+        {/* The projection port, the lamp glowing in it. */}
+        <mesh position={[0, port, booth.front + 0.005]}><planeGeometry args={[1.3, 0.7]} /><meshBasicMaterial ref={lamp} color="#fff3d0" toneMapped={false} /></mesh>
+        <group ref={lampGlow}><Glow position={[0, port, booth.front + 0.15]} color="#fff1cf" size={2.6} opacity={0.95} /></group>
+        <ReelWindow position={REEL_WINDOW} rotationY={0} trim={trim} reelStart={reelStart} />
+        <TowerFittings env={nightEnvironment()} />
+        <mesh position={[-2.1, 1.75, TOWER.front + 0.062]}><planeGeometry args={[0.96, 1.44]} /><meshBasicMaterial map={poster} toneMapped={false} /></mesh>
+        <mesh position={[-2.1, 2.885, TOWER.front + 0.17]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[0.2, 0.3]} />
+            <meshBasicMaterial color="#ffe2b4" toneMapped={false} side={THREE.DoubleSide} /></mesh>
+        <SignFrame name="booth-sign" width={3.6} height={1.0} y={signRoof + 0.62} roof={signRoof} face={1.5} depth={0.12} env={nightEnvironment()} />
+        <mesh position={[0, signRoof + 0.62, 1.505]}><planeGeometry args={[3.4, 0.85]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>
         <GlowSprites items={BOOTH_GLOWS} />
     </group>
 }
 
-function ConcessionStand({ scope, active }) {
-    const stucco = useMemo(() => wallMaterial(), [])
+function ConcessionStand({ scope, active, stucco }) {
     const neon = useMemo(() => signTexture('drivein-snacks', 512, 160, (context, width, height) => {
         context.clearRect(0, 0, width, height)
         context.font = 'italic bold 96px "Brush Script MT", "Trebuchet MS", cursive'
@@ -1054,8 +1183,21 @@ function ConcessionStand({ scope, active }) {
     </group>
 }
 
+// A line of the letterboard, fitted inside the board with a margin: shrunk,
+// then squeezed across if it is still too long.
+function letterLine(context, text, centreX, y, width, size, min, weight = 'bold') {
+    const font = at => `${weight} ${at}px "Trebuchet MS", "Arial Narrow", sans-serif`
+    const fit = fitSignLine(at => { context.font = font(at); return context.measureText(text).width }, width, size, min)
+    context.font = font(fit.size)
+    context.save()
+    context.translate(centreX, y)
+    context.scale(fit.squeeze, 1)
+    context.fillText(text, 0, 0)
+    context.restore()
+}
+
 // A tall roadside marquee: neon name, chaser bulbs and a letterboard showing
-// tonight's feature (the album).
+// tonight's feature (the album). The boards hang between two poles (MarqueeFrame).
 function Marquee({ position, rotationY, title }) {
     const name = useMemo(() => signTexture('drivein-marquee-name', 1024, 384, (context, width, height) => {
         context.fillStyle = '#0d2a35'
@@ -1081,8 +1223,8 @@ function Marquee({ position, rotationY, title }) {
         context.fillStyle = '#e9fdff'
         context.fillText('DRIVE-IN', width / 2, height * 0.78)
     }), [])
-    const feature = (title || 'Tonight').toUpperCase().slice(0, 22)
-    const board = useMemo(() => signTexture(`drivein-letterboard:${feature}`, 1024, 384, (context, width, height) => {
+    const feature = (title || 'Tonight').toUpperCase().replace(/\s+/g, ' ').trim().slice(0, 40)
+    const board = useMemo(() => signTexture(`drivein-letterboard2:${feature}`, 1024, 384, (context, width, height) => {
         context.fillStyle = '#fbf6e8'
         context.fillRect(0, 0, width, height)
         context.strokeStyle = 'rgba(0,0,0,0.12)'
@@ -1091,19 +1233,13 @@ function Marquee({ position, rotationY, title }) {
         context.fillStyle = '#16120f'
         context.textAlign = 'center'
         context.textBaseline = 'middle'
-        context.font = 'bold 84px "Trebuchet MS", "Arial Narrow", sans-serif'
-        context.fillText('NOW SHOWING', width / 2, 66)
-        let size = 96
-        context.font = `bold ${size}px "Trebuchet MS", "Arial Narrow", sans-serif`
-        while (context.measureText(feature).width > width - 60 && size > 40) {
-            size -= 4
-            context.font = `bold ${size}px "Trebuchet MS", "Arial Narrow", sans-serif`
-        }
+        // Each line inside the board with 70 px to spare at either side.
+        const room = width - 140
+        letterLine(context, 'NOW SHOWING', width / 2, 66, room, 84, 60)
         context.fillStyle = '#b3221d'
-        context.fillText(feature, width / 2, 192)
+        letterLine(context, feature, width / 2, 192, room, 96, 52)
         context.fillStyle = '#16120f'
-        context.font = 'bold 72px "Trebuchet MS", "Arial Narrow", sans-serif'
-        context.fillText('DUSK TIL DAWN', width / 2, 320)
+        letterLine(context, 'DUSK TIL DAWN', width / 2, 320, room, 72, 52)
     }), [feature])
     const { bulbs, halos, rays } = useMemo(() => {
         const bulbs = [[], []]
@@ -1329,12 +1465,13 @@ function Puddles({ puddles }) {
 // The woods' four tree shapes (near and far spruces and broadleaves), built once ahead of time.
 const treeShapes = () => prebuilt('drivein-trees', () => ({ pine: [spruceGeometry(true), spruceGeometry(false)], oak: [broadleafGeometry(true), broadleafGeometry(false)] }))
 
-function Surroundings({ quality }) {
-    const { trees, hills, posts, town } = useMemo(() => {
+function Surroundings({ quality, lot }) {
+    const { trees, hills, posts, rails, town } = useMemo(() => {
         const random = seeded(41)
         // Spruces and broadleaves, near (by the fence) and far: four sets.
         const trees = { pine: [[], []], oak: [[], []] }
         const count = quality === 'high' ? 300 : 130
+        const [mx, , mz] = DRIVE_IN_MARQUEE.position
         for (let index = 0; index < count; index += 1) {
             const angle = random() * Math.PI * 2
             const radius = 30 + random() * 46
@@ -1344,8 +1481,10 @@ function Surroundings({ quality }) {
             const shade = 0.6 + random() * 0.4
             const isPine = random() < 0.7
             const turn = random() * 6
-            // None inside the fence (or leaning over it onto the gate and the booths).
-            if (Math.abs(x) < 23.5 && z > -50 && z < 4) continue
+            // None inside the fence or over the building behind it, on the road in, or by the marquee.
+            if (Math.abs(x) < 23.5 && z > -50 && z < 9) continue
+            if (x > -21 && x < -9 && z > 0) continue
+            if (Math.hypot(x - mx, z - mz) < 7) continue
             const far = radius > 50 ? 1 : 0
             if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color('#0e1c13').multiplyScalar(shade) })
             else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: new THREE.Color('#121e12').multiplyScalar(shade) })
@@ -1354,16 +1493,27 @@ function Surroundings({ quality }) {
             const angle = (index / 9) * Math.PI * 2 + random()
             return { position: [Math.cos(angle) * 110, -6, -23 + Math.sin(angle) * 110], scale: [40 + random() * 30, 14 + random() * 10, 30] }
         })
+        // The front fence runs from the corners to the gate's posts and to the building's ends.
+        const { x: gate, half, fenceZ } = DRIVE_IN_GATE
+        const { left, right } = DRIVE_IN_BUILDING
+        const front = [[-20.4, gate - half], [gate + half, left], [right, 20.4]]
         const posts = []
-        // The front fence leaves the entry lane open between the gate's posts.
-        for (let x = -20; x <= 20; x += 2.5) {
-            if (x < -14.6 || x > -9.4) posts.push({ position: [x, 0.6, 0.6] })
-            posts.push({ position: [x, 0.6, -46.6] })
+        for (const [from, to] of front) {
+            const steps = Math.max(1, Math.round((to - from) / 2.5))
+            for (let step = 0; step <= steps; step += 1) {
+                const x = from + (to - from) * step / steps
+                // Not against the building's walls.
+                if (Math.abs(x - left) < 0.01 || Math.abs(x - right) < 0.01) continue
+                posts.push({ position: [x, 0.6, fenceZ] })
+            }
         }
+        for (let x = -20; x <= 20; x += 2.5) posts.push({ position: [x, 0.6, -46.6] })
         for (let z = 0.6; z >= -46.6; z -= 2.5) posts.push({ position: [-20.4, 0.6, z] }, { position: [20.4, 0.6, z] })
+        const rails = [...front.map(([from, to]) => [(from + to) / 2, fenceZ, to - from - 0.04, 0]),
+            [0, -46.6, 40.8, 0], [-20.4, -23, 47.2, Math.PI / 2], [20.4, -23, 47.2, Math.PI / 2]]
         // A small town's glow low on the horizon, off to one side.
         const town = Array.from({ length: 5 }, (_, index) => ({ position: [60 + index * 9, 2 + random() * 2, -80 - random() * 20], color: '#ffb070', size: 26, opacity: 0.12, softness: 2.4 }))
-        return { trees, hills, posts, town }
+        return { trees, hills, posts, rails, town }
     }, [quality])
     const shapes = useMemo(() => treeShapes(), [])
     const leaves = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, vertexColors: true, side: THREE.DoubleSide }), [])
@@ -1375,16 +1525,25 @@ function Surroundings({ quality }) {
         const map = woodTexture()
         return new THREE.MeshStandardMaterial({ map, color: '#9a8a7a', ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }) })
     }, [])
+    // The road in: tarmac like the lot's (the same texel size), from the gate out to the trees.
+    const road = useMemo(() => {
+        const [width, from, to] = [6, DRIVE_IN_GATE.fenceZ, 70]
+        const geometry = new THREE.PlaneGeometry(width, to - from).rotateX(-Math.PI / 2).translate(DRIVE_IN_GATE.x, 0, (from + to) / 2)
+        const uv = geometry.getAttribute('uv')
+        for (let index = 0; index < uv.count; index += 1) uv.setXY(index, uv.getX(index) * width / LOT.width, uv.getY(index) * (to - from) / LOT.depth)
+        return geometry
+    }, [])
+    useLayoutEffect(() => () => road.dispose(), [road])
     // The woods in one draw (the trees out of view skipped), and the fence's posts and rails in another.
     const batches = useMemo(() => [
         [leaves, ['pine', 'oak'].flatMap(kind => [0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] })))),
             { attributes: ['position', 'normal', 'color'], sort: true }],
         [wood, [...posts.map(item => ({ ...item, geometry: post })),
-            ...[[-17.4, 0.6, 6, 0], [5.4, 0.6, 30, 0], [0, -46.6, 40.8, 0], [-20.4, -23, 47.2, Math.PI / 2], [20.4, -23, 47.2, Math.PI / 2]].flatMap(([x, z, length, rotation]) =>
-                [0.45, 0.95].map(y => ({ geometry: rail, position: [x, y, z], rotation: [0, rotation, 0], scale: [length, 1, 1] })))]],
-    ], [leaves, trees, shapes, wood, posts, post, rail])
+            ...rails.flatMap(([x, z, length, rotation]) => [0.45, 0.95].map(y => ({ geometry: rail, position: [x, y, z], rotation: [0, rotation, 0], scale: [length, 1, 1] })))]],
+    ], [leaves, trees, shapes, wood, posts, rails, post, rail])
     return <group>
         <Batched name="woods" batches={batches} />
+        <mesh name="road" geometry={road} material={lot} position={[0, 0.004, 0]} />
         <Instances geometry={hill} material={hillMaterial} items={hills} />
         <GlowSprites items={town} />
     </group>
@@ -1392,35 +1551,35 @@ function Surroundings({ quality }) {
 
 // ------------------------------------------------------------------- layout
 
-const LAMPS = [[-15.6, -12.5, 0], [-15.6, -29, 0], [15.6, -15.8, Math.PI], [15.6, -30, Math.PI], [-12.2, -38.6, 0], [12.2, -38.6, Math.PI]]
-const TABLES = [[9.0, -7.0, 0], [9.0, -10.6, 0]]
-const BINS = [[11.6, -4.6], [11.6, -13.2]]
+const LAMPS = DRIVE_IN_LAMPS
+const TABLES = DRIVE_IN_TABLES
+const BINS = DRIVE_IN_BINS
+// Puddles in the aisles, on the lane and in front of the screen.
 const PUDDLES = [
-    { x: 1.7, z: -13.4, rx: 1.0, rz: 0.6, angle: -0.3 },
-    { x: 1.6, z: -19.6, rx: 2.2, rz: 1.1, angle: 0.2 },
-    { x: -11.8, z: -19.8, rx: 1.4, rz: 0.8, angle: -0.5 }, { x: 8.6, z: -20.2, rx: 1.6, rz: 0.9, angle: 0.6 },
-    { x: -3.2, z: -28.6, rx: 2.0, rz: 1.2, angle: 0.3 }, { x: 5.0, z: -30.8, rx: 1.3, rz: 0.8, angle: -0.2 },
-    { x: 13.4, z: -26.4, rx: 1.2, rz: 0.7, angle: 0.8 }, { x: -14.4, z: -34.0, rx: 1.7, rz: 1.0, angle: 0.2 },
-    { x: 0.4, z: -35.6, rx: 2.6, rz: 1.3, angle: 0.05 },
+    { x: 1.8, z: -25.0, rx: 1.0, rz: 0.6, angle: -0.3 },
+    { x: -2.0, z: -17.3, rx: 2.0, rz: 1.0, angle: 0.15 },
+    { x: -6.4, z: -25.6, rx: 1.4, rz: 0.8, angle: -0.5 }, { x: 8.6, z: -17.6, rx: 1.6, rz: 0.9, angle: 0.4 },
+    { x: -3.2, z: -34.6, rx: 2.0, rz: 1.2, angle: 0.3 }, { x: 5.0, z: -36.2, rx: 1.3, rz: 0.8, angle: -0.2 },
+    { x: 15.6, z: -20.4, rx: 1.2, rz: 0.7, angle: 0.8 }, { x: -16.0, z: -22.0, rx: 1.7, rz: 1.0, angle: 0.2 },
+    { x: 0.4, z: -39.0, rx: 2.6, rz: 1.3, angle: 0.05 },
 ]
 
-// Warm bulbs over the picnic tables and the gate, bunting to the lamp posts.
+// Warm bulbs over the picnic tables, strung from the stand's roof to two
+// poles and on to a lamp post; bunting from the restrooms to the gate.
+const POLE_TOP = 4.3
+const [POLE_A, POLE_B] = DRIVE_IN_POLES.map(([x, z]) => [x, POLE_TOP, z])
+const STAND_CORNER = [DRIVE_IN_BUILDING.right + 0.1, 3.45, -0.25]
+const GATE_POSTS = [-1, 1].map(side => [DRIVE_IN_GATE.x + side * 2.4, 4.5, DRIVE_IN_GATE.fenceZ - 0.17])
 const STRANDS = {
-    poles: [[6.4, -5.0], [6.4, -12.8], [-12.6, -4.4]],
+    poles: DRIVE_IN_POLES,
     lights: [
-        [[6.4, 4.3, -5.0], [12.15, 3.45, -6.2], 0.5], [[6.4, 4.3, -12.8], [12.15, 3.45, -11.8], 0.5], [[6.4, 4.3, -5.0], [6.4, 4.3, -12.8], 0.7],
-        [[6.4, 4.3, -5.0], [12.15, 3.45, -11.8], 0.8], [[6.4, 4.3, -12.8], [12.15, 3.45, -6.2], 0.8],
-        [[-12.6, 4.3, -4.4], [-9.0, 3.7, -5.0], 0.4], [[-12.6, 4.3, -4.4], [-14.6, 2.32, -3.55], 0.35],
+        [STAND_CORNER, POLE_A, 0.6], [POLE_A, POLE_B, 0.6], [STAND_CORNER, POLE_B, 0.7],
+        [POLE_B, [18.92, 5.3, -12], 0.5],
     ],
     bunting: [
-        [[-9.25, 3.72, -8.0], [-15.5, 5.6, -12.5], 0.6], [[-12.6, 4.2, -4.4], [-15.5, 5.6, -12.5], 0.7],
-        [[12.15, 3.6, -12.4], [15.6, 5.7, -15.8], 0.5],
+        [[DRIVE_IN_BUILDING.left - 0.25, 3.5, -0.25], GATE_POSTS[1], 0.5],
     ],
 }
-
-// Folks' things by their cars: camp chairs, coolers and blankets (the
-// third row nearest the entrance). Chairs face the screen.
-const GROUND_BLANKETS = [[-7.7, -11.0, 2.6, 1.9, 0.05]]
 
 const plaidTexture = () => paintedTexture('drivein-plaid', 256, context => {
     context.fillStyle = '#b8322c'
@@ -1432,13 +1591,15 @@ const plaidTexture = () => paintedTexture('drivein-plaid', 256, context => {
     }
 }, { repeat: [2, 2] })
 
+// Folks' things in the empty bays: camp chairs, coolers and a blanket on the
+// ground, and another blanket over one car's roof. Chairs face the screen.
 function Picnickers({ roofBlanket }) {
     const blanket = useMemo(() => new THREE.MeshStandardMaterial({ map: plaidTexture(), roughness: 0.95, side: THREE.DoubleSide,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
+    const { x, z, rotationY, width, depth } = DRIVE_IN_BLANKET
     return <group name="picnickers">
         <CampThings chairs={CHAIRS} coolers={COOLERS} env={nightEnvironment()} />
-        {GROUND_BLANKETS.map(([x, z, width, depth, angle]) => <mesh key={`${x},${z}`} material={blanket} position={[x, 0.015, z]} rotation={[-Math.PI / 2, 0, angle]}>
-            <planeGeometry args={[width, depth]} /></mesh>)}
+        <mesh material={blanket} position={[x, 0.015, z]} rotation={[-Math.PI / 2, 0, rotationY]}><planeGeometry args={[width, depth]} /></mesh>
         {roofBlanket && <group position={[roofBlanket.position[0], 0, roofBlanket.position[2]]} rotation={[0, roofBlanket.rotationY, 0]}>
             <mesh material={blanket} position={[0, 1.495, -0.2]}><boxGeometry args={[1.66, 0.025, 1.05]} /></mesh>
             <mesh material={blanket} position={[0.83, 1.33, -0.2]} rotation={[0, 0, 0.25]}><boxGeometry args={[0.025, 0.34, 1.05]} /></mesh>
@@ -1446,8 +1607,9 @@ function Picnickers({ roofBlanket }) {
     </group>
 }
 
-// The way in: a lit arch over the entry lane by the ticket booth.
+// The way in: a lit arch over the lane at the gap in the fence.
 function EntranceGate() {
+    const { x, fenceZ } = DRIVE_IN_GATE
     const sign = useMemo(() => signTexture('drivein-entrance', 1024, 192, (context, width, height) => {
         context.fillStyle = '#122a33'
         context.fillRect(0, 0, width, height)
@@ -1462,14 +1624,14 @@ function EntranceGate() {
         context.fillStyle = '#fff2cf'
         context.fillText('ENTRANCE', width / 2, height / 2 + 4)
     }), [])
-    const bulbs = useMemo(() => Array.from({ length: 15 }, (_, index) => ({ position: [-12 - 2.1 + index * 0.3, 4.95, 0.75], color: '#ffd9a0' })), [])
+    const bulbs = useMemo(() => Array.from({ length: 15 }, (_, index) => ({ position: [x - 2.1 + index * 0.3, 4.95, fenceZ + 0.15], color: '#ffd9a0' })), [x, fenceZ])
     return <group>
-        <GateTimbers env={nightEnvironment()} />
-        <mesh position={[-12, 4.2, 0.6]}><boxGeometry args={[3.8, 0.78, 0.12]} /><meshStandardMaterial color="#14181c" roughness={0.6} /></mesh>
-        {[-1, 1].map(side => <mesh key={side} position={[-12, 4.2, 0.6 + side * 0.065]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
+        <GateTimbers env={nightEnvironment()} x={x} z={fenceZ} />
+        <mesh position={[x, 4.2, fenceZ]}><boxGeometry args={[3.8, 0.78, 0.12]} /><meshStandardMaterial color="#14181c" roughness={0.6} /></mesh>
+        {[-1, 1].map(side => <mesh key={side} position={[x, 4.2, fenceZ + side * 0.065]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
             <planeGeometry args={[3.6, 0.66]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>)}
         <GlowPoints items={bulbs} size={0.6} opacity={0.85} />
-        <Glow position={[-12, 4.2, -0.2]} color="#ffcf6a" size={5} opacity={0.22} />
+        <Glow position={[x, 4.2, fenceZ - 0.8]} color="#ffcf6a" size={5} opacity={0.22} />
     </group>
 }
 
@@ -1484,21 +1646,20 @@ function ProjectorBeam({ target, radius, reelStart, life }) {
         beams.current?.children.forEach((child, index) => { child.material.uniforms.opacity.value = (index ? 0.16 : 0.3) * level })
     })
     return <group ref={beams}>
-        <LightBeam from={[-6.7, 2.6, -8.1]} to={target} radiusFrom={0.25} radiusTo={radius * 0.42} color="#fff1d6" opacity={0.3} />
-        <LightBeam from={[-6.7, 2.6, -8.1]} to={target} radiusFrom={0.12} radiusTo={radius * 0.2} color="#fff6e6" opacity={0.16} />
+        <LightBeam from={PROJECTOR_PORT} to={target} radiusFrom={0.25} radiusTo={radius * 0.42} color="#fff1d6" opacity={0.3} />
+        <LightBeam from={PROJECTOR_PORT} to={target} radiusFrom={0.12} radiusTo={radius * 0.2} color="#fff6e6" opacity={0.16} />
     </group>
 }
 
 export default function DriveInTheme({ world, theme, photo, quality, visible }) {
-    // The first seven obstacles are cars; the third row is appended later, tagged.
     const cars = useMemo(() => parkedCars(theme.obstacles), [theme])
-    const speakers = useMemo(() => theme.obstacles.slice(7, 14), [theme])
+    const speakers = useMemo(() => theme.obstacles.filter(obstacle => obstacle.speaker), [theme])
     const lot = useMemo(() => {
         const map = lotTexture()
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.88, 0.72] }), envMap: nightEnvironment(), envMapIntensity: 0.7 })
     }, [])
     const detail = useMemo(() => new THREE.MeshStandardMaterial({
-        map: lotDetailTexture(cars.map(car => ({ x: car.position[0], z: car.position[2] })), PUDDLES), transparent: true, depthWrite: false, roughness: 0.9,
+        map: lotDetailTexture(lotCars(cars), PUDDLES), transparent: true, depthWrite: false, roughness: 0.9,
         polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
     }), [cars])
     const grass = useMemo(() => {
@@ -1506,7 +1667,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2, roughness: [1, 0.85] }) })
     }, [])
     const portal = world.print
-    const boothStucco = useMemo(() => wallMaterial(), [])
+    const stucco = useMemo(() => wallMaterial(), [])
     const tint = useMemo(() => {
         const colour = new THREE.Color(photo?.tint ?? '#ffffff')
         return colour.multiplyScalar(1 / Math.max(0.05, colour.r, colour.g, colour.b))
@@ -1529,7 +1690,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <group ref={sky}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} moon={SKY.moon} /></group>
         <DriveInLife states={states} visible={visible} sky={sky} anchor={anchor} life={life} season={season} screen={world.screen}
             booth={PROJECTOR} stand={STAND} />
-        <ArrivingCar state={states['drive-in-arrival']} />
+        <ArrivingCar state={states['drive-in-arrival']} world={world} />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -23]} material={grass}>
             <planeGeometry args={[400, 400]} />
         </mesh>
@@ -1540,15 +1701,16 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
             <planeGeometry args={[LOT.width, LOT.depth]} />
         </mesh>
         <Puddles puddles={quality === 'high' ? PUDDLES : PUDDLES.slice(0, 7)} />
-        <Surroundings quality={quality} />
+        <Surroundings quality={quality} lot={lot} />
         <ScreenTower screen={world.screen} photo={photo} portal={portal} reelStart={reelStart} life={life} />
         <ProjectorBeam target={beamTarget} radius={Math.hypot(world.screen.width, world.screen.height)} reelStart={reelStart} life={life} />
-        <Particles kind="dust" count={quality === 'high' ? 480 : 180} low={[-6, 2.5, -40]} high={[6, 8, -10]} size={0.045} speed={0.5}
+        <Particles kind="dust" count={quality === 'high' ? 480 : 180} low={[-6, 3, -40]} high={[6, 8.5, -4]} size={0.045} speed={0.5}
             color="#fff2d8" opacity={0.55} seed={11} />
-        <ProjectionBooth reelStart={reelStart} scope={world} active={visible} />
-        <ConcessionStand scope={world} active={visible} />
-        <TicketBooth position={[-15.8, 0, -2.6]} rotationY={Math.PI / 2} stucco={boothStucco} env={nightEnvironment()} />
-        <Marquee position={[17.4, 0, -21.6]} rotationY={-0.74} title={world.album?.title} />
+        <ProjectionTower reelStart={reelStart} scope={world} active={visible} stucco={stucco} />
+        <ConcessionStand scope={world} active={visible} stucco={stucco} />
+        <Restrooms position={DRIVE_IN_BUILDING.restrooms.position} rotationY={DRIVE_IN_BUILDING.restrooms.rotationY} stucco={stucco} env={nightEnvironment()} />
+        <TicketBooth position={DRIVE_IN_BOOTH.position} rotationY={DRIVE_IN_BOOTH.rotationY} stucco={stucco} env={nightEnvironment()} />
+        <Marquee position={DRIVE_IN_MARQUEE.position} rotationY={DRIVE_IN_MARQUEE.rotationY} title={world.album?.title} />
         <Cars cars={cars} tint={tint} />
         <CarHorns cars={cars} scope={world} active={visible} />
         <SpeakerPosts posts={speakers} env={nightEnvironment()} />
@@ -1560,9 +1722,9 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <Strands {...STRANDS} />
         <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
             speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
-        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -2]} size={0.11}
+        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -4]} size={0.11}
             speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={6} />
-        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -2]} size={0.11}
+        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -4]} size={0.11}
             speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={7} />
     </group>
 }
@@ -1570,6 +1732,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
 // Built in idle time once this code has loaded, ahead of the visit: the woods,
 // the cars, the strung lights and the painted ground.
 const DRIVE_IN = museumPhotoTheme('drive-in')
-const parkedCars = obstacles => [...obstacles.slice(0, 7), ...obstacles.filter(obstacle => obstacle.car)]
+const parkedCars = obstacles => obstacles.filter(obstacle => obstacle.car)
+const lotCars = cars => cars.map(car => ({ x: car.position[0], z: car.position[2], rotationY: car.rotationY }))
 prebuildWhenIdle([treeShapes, getCarKit, () => strandParts(STRANDS.lights, STRANDS.bunting), lotTexture, grassTexture, stuccoTexture, woodTexture,
-    () => lotDetailTexture(parkedCars(DRIVE_IN.obstacles).map(car => ({ x: car.position[0], z: car.position[2] })), PUDDLES)])
+    () => lotDetailTexture(lotCars(parkedCars(DRIVE_IN.obstacles)), PUDDLES)])
