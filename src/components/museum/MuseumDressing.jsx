@@ -135,7 +135,8 @@ const PLANT_SKIRT_LEAVES = Array.from({ length: 8 }, (_, index) => {
 const PLANT_LEAVES_PER_PLANT = MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_INNER_LEAF_COUNT + PLANT_SKIRT_LEAVES.length
 
 function EnvironmentLighting({ intensity = 0.22 }) {
-    const { gl, scene } = useThree()
+    const gl = useThree(state => state.gl)
+    const scene = useThree(state => state.scene)
 
     useEffect(() => {
         const pmrem = new THREE.PMREMGenerator(gl)

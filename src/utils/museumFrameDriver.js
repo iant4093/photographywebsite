@@ -1,5 +1,11 @@
 const DEFAULT_SETTLE_DELTA = 1 / 60
 
+// Main-thread milliseconds the last driven frame spent advancing and drawing.
+// The resolution governor compares it with the frame interval: a slow frame
+// with an idle main thread is waiting on the GPU.
+export const museumFrameWork = { ms: 0 }
+const wallClock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
+
 export function createMuseumFrameDriver({
     requestFrame,
     cancelFrame,
@@ -7,6 +13,7 @@ export function createMuseumFrameDriver({
     isVisible = () => true,
     initialTime = 0,
     maximumDelta = 0.05,
+    now = wallClock,
 } = {}) {
     if (typeof requestFrame !== 'function' || typeof cancelFrame !== 'function' || typeof advance !== 'function') {
         throw new TypeError('Museum frame driver requires requestFrame, cancelFrame, and advance functions')
@@ -37,7 +44,9 @@ export function createMuseumFrameDriver({
         lastWallTime = Number.isFinite(Number(wallTime)) ? Number(wallTime) : lastWallTime
         logicalTime += delta
         pendingFrames = Math.max(0, pendingFrames - 1)
+        const started = now()
         advance(logicalTime)
+        museumFrameWork.ms = now() - started
         if (continuous || pendingFrames > 0) schedule()
     }
 

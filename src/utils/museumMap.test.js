@@ -4,12 +4,23 @@ import { buildMuseumCatalog, buildMuseumLayout, MUSEUM_DIMENSIONS } from './muse
 import { developmentMuseumFixtureAlbums } from './museumFixtureAlbums'
 import { buildMuseumPhotoRoom, MUSEUM_PHOTO_THEMES } from './museumPhotoRooms'
 import {
-    museumMapHeading, museumMapNeedsRecentre, museumMapProject, museumMapSpace, museumMapView, museumMapVisitorStyle,
-    museumMapYawForward, placeMuseumMapLabels,
+    MUSEUM_MAP_MIN_AREA, museumMapBlobs, museumMapHeading, museumMapNeedsRecentre, museumMapProject, museumMapSpace, museumMapView,
+    museumMapVisitorStyle, museumMapYawForward, placeMuseumMapLabels,
 } from './museumMap'
 
 const photos = count => Array.from({ length: count }, (_, index) => ({ id: `p-${index}`, width: index % 3 ? 1600 : 1000, height: 1000 }))
 const inside = (bounds, x, z) => x >= bounds.minX - 1e-9 && x <= bounds.maxX + 1e-9 && z >= bounds.minZ - 1e-9 && z <= bounds.maxZ + 1e-9
+const labelled = map => map.doors.filter(door => door.label).map(door => door.label)
+// Even-odd point in a merged outline (all its loops), and the area it encloses.
+const within = (blob, x, z) => blob.loops.reduce((odd, loop) => loop.reduce((flip, [x1, z1], index) => {
+    const [x2, z2] = loop[(index + 1) % loop.length]
+    return (z1 > z) !== (z2 > z) && x < x1 + (z - z1) * (x2 - x1) / (z2 - z1) ? !flip : flip
+}, odd), false)
+const area = blob => blob.loops.reduce((sum, loop) => sum + Math.abs(loop.reduce((twice, [x1, z1], index) => {
+    const [x2, z2] = loop[(index + 1) % loop.length]
+    return twice + x1 * z2 - x2 * z1
+}, 0)) / 2, 0)
+const box = (x, z, width, depth, rotationY = 0) => ({ position: [x, 0.5, z], size: [width, 1, depth], rotationY })
 
 describe('museum map geometry', () => {
     const layout = buildMuseumLayout(buildMuseumCatalog(developmentMuseumFixtureAlbums('archive')))
@@ -26,9 +37,12 @@ describe('museum map geometry', () => {
         })
         const roomDoors = gallery.doors.filter(door => door.kind === 'room')
         expect(roomDoors.map(door => door.label)).toEqual(layout.rooms.map(room => room.name))
+        // Albums are marked on the walls, unlabelled: only the sections are named.
         const albumDoors = gallery.doors.filter(door => door.kind === 'album')
-        const paintings = layout.rooms.flatMap(room => room.paintings)
-        expect(albumDoors.map(door => door.label)).toEqual(paintings.map(painting => painting.album.title))
+        expect(albumDoors).toHaveLength(layout.rooms.flatMap(room => room.paintings).length)
+        expect(albumDoors.filter(door => door.label)).toEqual([])
+        expect(labelled(gallery)).toEqual(layout.rooms.map(room => room.name))
+        expect(gallery.labels.map(label => label.text)).toEqual(['Reception'])
         // Every doorway is a gap in the hall wall: no wall segment crosses one.
         const half = MUSEUM_DIMENSIONS.doorwayWidth / 2
         const blocked = roomDoors.filter(door => gallery.walls.some(([x1, z1, x2, z2]) => x1 === x2 && x1 === door.x
@@ -36,12 +50,12 @@ describe('museum map geometry', () => {
         expect(blocked).toEqual([])
     })
 
-    it('keeps furniture and drops the architecture colliders', () => {
+    it('keeps the big furniture and drops plants, small props and the architecture colliders', () => {
         const kinds = new Set(gallery.furniture.map(item => item.kind))
         expect(kinds.has('desk')).toBe(true)
-        expect(kinds.has('plant')).toBe(true)
-        expect(gallery.furniture.some(item => item.kind === 'console' || item.kind === 'sculpture')).toBe(true)
-        expect([...kinds].filter(kind => /hall-door|portal-curtain|room-wall/.test(kind))).toEqual([])
+        expect(kinds.has('console')).toBe(true)
+        expect([...kinds].filter(kind => /plant|sculpture|camera|easel|chair|reading|hall-door|portal-curtain|room-wall/.test(kind))).toEqual([])
+        expect(gallery.furniture.filter(item => item.width * item.depth < MUSEUM_MAP_MIN_AREA)).toEqual([])
         const benches = layout.rooms.flatMap(room => room.benches)
         expect(gallery.furniture.filter(item => item.shape === 'rect' && benches.some(bench => bench.position[0] === item.x
             && bench.position[2] === item.z))).toHaveLength(benches.length)
@@ -55,13 +69,15 @@ describe('museum map geometry', () => {
         expect(map.floors).toHaveLength(3)
         expect(map.bounds.maxZ).toBe(0)
         expect(map.bounds.minZ).toBe(wing.bays.at(-1).back)
-        expect(map.doors.filter(door => door.kind === 'print').map(door => door.label)).toEqual(['1'])
-        expect(map.doors.filter(door => door.kind === 'exit').map(door => door.label)).toEqual(['Return to gallery', 'Return to gallery'])
+        // The print is marked, unnumbered; only the exits are named.
+        expect(map.doors.filter(door => door.kind === 'print')).toHaveLength(1)
+        expect(labelled(map)).toEqual(['Return to gallery', 'Return to gallery'])
         // The arch between the entrance room and the bay is open.
         const arch = wing.bays[0].back
         expect(map.walls.some(([x1, z1, x2, z2]) => z1 === arch && z2 === arch && Math.min(x1, x2) < 0 && Math.max(x1, x2) > 0)).toBe(false)
         expect(map.walls.some(([x1, z1, , z2]) => z1 === arch && z2 === arch && Math.abs(x1) === wing.bays[0].width / 2)).toBe(true)
         expect(map.furniture.filter(item => item.kind === 'bench')).toHaveLength(1)
+        expect(map.furniture.filter(item => item.kind !== 'bench' && item.width * item.depth < MUSEUM_MAP_MIN_AREA)).toEqual([])
     })
 
     it('draws a 221-print album wing in full', () => {
@@ -69,7 +85,7 @@ describe('museum map geometry', () => {
         const map = museumMapSpace(wing)
         const prints = map.doors.filter(door => door.kind === 'print')
         expect(prints).toHaveLength(221)
-        expect(prints.at(-1).label).toBe('221')
+        expect(labelled(map)).toEqual(['Return to gallery', 'Return to gallery'])
         expect(map.floors).toHaveLength(wing.bays.length)
         expect(map.subtitle).toBe('221 photographs')
         expect(prints.filter(door => !inside(map.bounds, door.x, door.z))).toEqual([])
@@ -91,10 +107,42 @@ describe('museum map geometry', () => {
             expect(map.walls).toHaveLength(4)
             expect(map.doors.find(door => door.kind === 'exit').label).toBe('Back to Rooms')
             expect(map.doors.find(door => door.kind === 'screen').z).toBe(theme.screen.position[2])
-            expect(map.furniture.length + map.voids.length).toBe(theme.obstacles.length + 1)
+            expect(labelled(map)).toEqual(['Back to Rooms', 'The photograph'])
+            // Colliders are merged into at most one outline each for furniture and no-go ground.
+            expect(map.furniture.length).toBeLessThanOrEqual(1)
+            expect(map.voids.length).toBeLessThanOrEqual(1)
+            // The exit portal's plinth is the exit marker, not furniture.
+            const exit = map.doors.find(door => door.kind === 'exit')
+            expect(map.furniture.some(blob => within(blob, exit.x, exit.z))).toBe(false)
         }
         // Zones (lava, water, the glass's curve) become part of the outline.
-        expect(maps.find(([theme]) => theme.id === 'lair')[1].voids.length).toBeGreaterThan(0)
+        expect(maps.find(([theme]) => theme.id === 'lair')[1].voids.length).toBe(1)
+        expect(maps.find(([theme]) => theme.id === 'reef')[1].voids.length).toBe(1)
+    })
+
+    it('merges collider boxes into smooth outlines and drops the tiny ones', () => {
+        // A 2 × 1 m box keeps its place and size, its corners rounded off.
+        const [single] = museumMapBlobs([box(3, -4, 2, 1)])
+        expect(single.loops).toHaveLength(1)
+        expect(area(single)).toBeGreaterThan(1.6)
+        expect(area(single)).toBeLessThan(2.2)
+        expect([within(single, 3, -4), within(single, 3.9, -4), within(single, 4.3, -4), within(single, 3, -4.7)]).toEqual([true, true, false, false])
+        // Overlapping segments become one shape; a post is too small to show.
+        const merged = museumMapBlobs([box(0, 0, 3, 1), box(1.6, 0.4, 1.4, 1, 0.5), box(8, 0, 0.3, 0.3)])[0]
+        expect(merged.loops).toHaveLength(1)
+        expect(within(merged, 8, 0)).toBe(false)
+        expect(museumMapBlobs([box(0, 0, 0.3, 0.3), box(2, 2, 0.5, 0.5)])).toEqual([])
+        // A long thin rail still shows.
+        expect(museumMapBlobs([box(0, 0, 0.15, 4)])[0].loops).toHaveLength(1)
+        // Stepped blocks along a curve trace as one shape that cuts the steps'
+        // inner corners: the outline is smoother than the blocks.
+        const steps = [box(0, 0, 3, 0.6), box(-0.35, 0.6, 2.3, 0.6), box(-0.65, 1.2, 1.7, 0.6), box(-0.95, 1.8, 1.1, 0.6)]
+        const [stair] = museumMapBlobs(steps, { minArea: 0.5 })
+        expect(stair.loops).toHaveLength(1)
+        expect(steps.every(step => within(stair, step.position[0], step.position[2]))).toBe(true)
+        const corners = steps.slice(1).map(step => [step.position[0] + step.size[0] / 2 + 0.05, step.position[2] - 0.25])
+        expect(corners.filter(([x, z]) => within(stair, x, z)).length).toBeGreaterThan(0)
+        expect(museumMapBlobs([])).toEqual([])
     })
 
     it('has no plan for nothing', () => {

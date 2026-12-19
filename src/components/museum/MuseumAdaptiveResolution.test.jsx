@@ -1,6 +1,7 @@
 import { act, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MuseumAdaptiveResolution from './MuseumAdaptiveResolution'
+import { museumFrameWork } from '../../utils/museumFrameDriver'
 
 const fiber = vi.hoisted(() => ({
     frame: null,
@@ -10,7 +11,7 @@ const fiber = vi.hoisted(() => ({
 }))
 
 vi.mock('@react-three/fiber', () => ({
-    useThree: () => fiber,
+    useThree: selector => (selector ? selector(fiber) : fiber),
     useFrame: (callback) => { fiber.frame = callback },
 }))
 
@@ -161,17 +162,29 @@ describe('museum adaptive resolution lifecycle', () => {
         expect(fiber.setDpr).toHaveBeenCalledTimes(3)
     })
 
-    it('governs a desktop drawing buffer too, where a steady 30 fps means overload', () => {
+    it('governs a desktop drawing buffer too, where a steady 30 fps with an idle main thread means overload', () => {
         fiber.size = { width: 1440, height: 800 }
         Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 })
+        museumFrameWork.ms = 2
         render(resolution(true, false))
         expect(fiber.setDpr).toHaveBeenLastCalledWith(1.5)
-        frames(115, 1000 / 30)
+        // Warmup, then two overloaded 2 s windows.
+        frames(175, 1000 / 30)
         expect(fiber.setDpr).toHaveBeenCalledOnce()
         frames(10, 1000 / 30)
         expect(fiber.setDpr).toHaveBeenCalledTimes(2)
-        expect(fiber.setDpr.mock.lastCall[0]).toBeCloseTo(1.5 * Math.sqrt(16.7 / (1000 / 30)), 2)
+        expect(fiber.setDpr.mock.lastCall[0]).toBeCloseTo(1.5 * Math.sqrt(15 / (1000 / 30)), 2)
         expect(onDprChange.mock.calls).toEqual(fiber.setDpr.mock.calls)
         expect(requestFrames).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps a desktop ratio when its slow frames are busy on the main thread', () => {
+        fiber.size = { width: 1440, height: 800 }
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 })
+        museumFrameWork.ms = 30
+        render(resolution(true, false))
+        frames(400, 1000 / 30)
+        expect(fiber.setDpr).toHaveBeenCalledOnce()
+        museumFrameWork.ms = 0
     })
 })

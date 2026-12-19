@@ -1014,9 +1014,10 @@ function wallMaterial() {
 // tower in the middle, the snack stand to its right, the restrooms to its left.
 const BOOTH = DRIVE_IN_BUILDING.tower
 const STAND = DRIVE_IN_BUILDING.stand
-// The rewind room's window beside the tower's door (the exit portal), and the popcorn machine on the stand's counter.
+// The rewind room's window beside the tower's door (the exit portal), and the popcorn machine on the stand's
+// outside counter shelf (0.42 deep from the wall, its top just under the window's sill trim), clear of the sash and frame.
 const REEL_WINDOW = [2.1, 1.85, TOWER.front]
-const POPCORN_SPOT = [0.42, 0.99, 2.45]
+const POPCORN_SPOT = [0.42, 0.965, 2.54]
 // The tower's poster case and wall lamp, its sign, the stand's windows and neon, glowing.
 const BOOTH_GLOWS = [{ position: [-2.1, 1.75, TOWER.front + 0.45], color: '#ffcf9a', size: 2.4, opacity: 0.3 },
     { position: [-2.1, 2.88, TOWER.front + 0.3], color: '#ffcf8f', size: 2.2, opacity: 0.75 },
@@ -1028,7 +1029,7 @@ const PROJECTOR = inFrame(BOOTH, [0, TOWER.port, TOWER.booth.front - 0.4])
 const PROJECTOR_PORT = inFrame(BOOTH, [0, TOWER.port, TOWER.booth.front + 0.05])
 const SNACKS_SIGN = inFrame(STAND, [0, 4.4, 0.6])
 const MARQUEE_SIGN = inFrame(DRIVE_IN_MARQUEE, [0, 7, 0.4])
-const SHELF = new THREE.BoxGeometry(1.7, 0.08, 0.32)
+const SHELF = new THREE.BoxGeometry(1.7, 0.08, 0.42)
 const SHELF_MATERIAL = new THREE.MeshStandardMaterial({ color: '#d8d2c4', metalness: 0.5, roughness: 0.3 })
 
 // The projection tower: a stucco ground floor (the exit portal stands at
@@ -1168,7 +1169,7 @@ function ConcessionStand({ scope, active, stucco }) {
         <mesh position={[0, 3.32, 0]}><boxGeometry args={[7.2, 0.16, 4.8]} /><meshStandardMaterial map={checkerTexture()} roughness={0.6} /></mesh>
         <mesh position={[0, 0.15, 0]}><boxGeometry args={[7.1, 0.3, 4.7]} /><meshStandardMaterial color="#2e6f73" roughness={0.7} /></mesh>
         {/* Serving windows, warm inside, each with its counter shelf. */}
-        <Instances geometry={SHELF} material={SHELF_MATERIAL} items={STAND_WINDOWS.map(x => ({ position: [x, 0.95, 2.45] }))} />
+        <Instances geometry={SHELF} material={SHELF_MATERIAL} items={STAND_WINDOWS.map(x => ({ position: [x, 0.925, 2.5] }))} />
         {/* Striped awning. */}
         <mesh position={[0, 2.725, 2.85]} rotation={[-1.037, 0, 0]}><planeGeometry args={[7.2, 1.278]} />
             <meshStandardMaterial map={awningTexture()} side={THREE.DoubleSide} roughness={0.8} /></mesh>

@@ -1,5 +1,5 @@
 import { ALBUM_DOOR_HALF_WIDTH } from './museumAlbumWing'
-import { MUSEUM_DIMENSIONS, MUSEUM_FRAME_SIZE } from './museumLayout'
+import { MUSEUM_DIMENSIONS, MUSEUM_FRAME_SIZE, intersectsObstacle } from './museumLayout'
 import { isMuseumPhotoRoom, museumPhotoTheme } from './museumPhotoRooms'
 import { MUSEUM_AVATARS } from './museumAvatars'
 
@@ -13,17 +13,25 @@ import { MUSEUM_AVATARS } from './museumAvatars'
 // upright, and a visitor who memorises a room keeps that picture between
 // visits. The player's arrow turns instead of the plan.
 
+// The plan shows what shapes the walk and leaves out the dressing: walls,
+// openings and the big pieces (desk, benches, consoles, large room props).
+// Plants and anything with a footprint under a square metre are left out.
+
 // Obstacles that are architecture (drawn as walls and doorways), not furniture.
 const STRUCTURAL = new Set(['hall-door-wall-panel', 'hall-door-pier', 'hall-far-wall-panel', 'portal-curtain', 'room-wall-presentation'])
+export const MUSEUM_MAP_MIN_AREA = 1
 
 const rect = (minX, maxX, minZ, maxZ, tone) => ({ minX, maxX, minZ, maxZ, tone })
 
 function furnitureOf(obstacle, kind) {
     const [x, , z] = obstacle.position
     const [width, , depth] = obstacle.size
-    // Plants and other round props carry a foliage/body radius in their size.
-    if (obstacle.renderScale != null) return { shape: 'circle', x, z, radius: Math.max(width, depth) / 2, kind: 'plant' }
     return { shape: 'rect', x, z, width, depth, rotation: Number(obstacle.rotationY) || 0, kind: kind ?? obstacle.kind ?? 'furniture' }
+}
+
+// Big furniture only; plants (they carry a render scale) are dressing.
+function significant(obstacle) {
+    return obstacle.renderScale == null && obstacle.size[0] * obstacle.size[2] >= MUSEUM_MAP_MIN_AREA
 }
 
 function boundsOf(floors) {
@@ -57,10 +65,8 @@ function galleryMap(layout) {
         [-hallHalfWidth, layout.hallBackZ, hallHalfWidth, layout.hallBackZ],
     ]
     const doors = []
-    const labels = [
-        { x: 0, z: (layout.hallBackZ + 4) / 2, text: 'Main hall', kind: 'area', priority: 1 },
-        { x: 0, z: layout.desk.position[2] + 2.2, text: 'Reception', kind: 'area', priority: 2 },
-    ]
+    // Named on the hall side of the desk, clear of the spawn behind it.
+    const labels = [{ x: 0, z: layout.desk.position[2] - layout.desk.size[2] / 2, nz: -1, text: 'Reception', kind: 'area', priority: 1 }]
     for (const side of [-1, 1]) {
         const gaps = layout.rooms.filter(room => room.side === side).map(room => [room.centerZ - half, room.centerZ + half])
         walls.push(...wallWithGaps(side * hallHalfWidth, layout.hallBackZ, side * hallHalfWidth, lobbyFrontZ, gaps))
@@ -72,19 +78,22 @@ function galleryMap(layout) {
         // The doorway from the hall, named after the room it opens onto.
         doors.push({ kind: 'room', x: room.innerX, z: room.centerZ, along: 'z', width: doorwayWidth, nx: room.side, nz: 0,
             label: room.name, priority: 0 })
-        // Every framed album is a door into its own wing.
+        // Every framed album is a door into its own wing: a quiet mark on
+        // the wall, unlabelled (the room's name says what hangs there).
         for (const painting of room.paintings) {
             const [x, , z] = painting.position
-            doors.push({ kind: 'album', x, z, along: 'x', width: MUSEUM_FRAME_SIZE[0], nx: painting.normal[0], nz: painting.normal[2],
-                label: painting.album?.title || 'Album', priority: 3 })
+            doors.push({ kind: 'album', x, z, along: 'x', width: MUSEUM_FRAME_SIZE[0], nx: painting.normal[0], nz: painting.normal[2] })
         }
     }
     const furniture = (layout.obstacles ?? [])
-        .filter(obstacle => !STRUCTURAL.has(obstacle.kind) && obstacle.id !== 'reception-countertop')
+        .filter(obstacle => !STRUCTURAL.has(obstacle.kind) && obstacle.id !== 'reception-countertop' && significant(obstacle))
         .map(obstacle => furnitureOf(obstacle, obstacle.id === 'reception-desk' ? 'desk' : undefined))
     return {
         kind: 'gallery',
         title: 'Main gallery',
+        // With only room names on it, the whole floor reads as an overview
+        // well below the scale a wing's corridor needs.
+        minScale: 4,
         subtitle: `${layout.rooms.length} ${layout.rooms.length === 1 ? 'room' : 'rooms'}`,
         bounds: boundsOf(floors),
         floors, walls, doors, furniture, labels, voids: [],
@@ -106,12 +115,10 @@ function wingMap(wing) {
         walls.push(...wallWithGaps(-half, bay.back, half, bay.back, index < last ? arch : []))
         for (const print of bay.prints) {
             const [x, , z] = print.position
-            doors.push({ kind: 'print', x, z, along: 'z', width: print.frameWidth, nx: print.normal[0], nz: print.normal[2],
-                label: String(print.index + 1), priority: 3 })
+            doors.push({ kind: 'print', x, z, along: 'z', width: print.frameWidth, nx: print.normal[0], nz: print.normal[2] })
         }
         for (const bench of bay.benches) furniture.push(furnitureOf(bench, 'bench'))
-        for (const plant of bay.plants) furniture.push(furnitureOf(plant))
-        for (const display of bay.displays ?? []) furniture.push(furnitureOf(display))
+        for (const display of (bay.displays ?? []).filter(significant)) furniture.push(furnitureOf(display))
     })
     for (const portal of wing.portals ?? []) {
         doors.push({ kind: 'exit', x: portal.position[0], z: portal.position[2], along: 'x', width: 2.4,
@@ -132,16 +139,16 @@ function photoRoomMap(room) {
     const floors = [rect(-half, half, bay.back, bay.front, 'room')]
     const walls = [[-half, bay.back, half, bay.back], [-half, bay.front, half, bay.front],
         [-half, bay.back, -half, bay.front], [half, bay.back, half, bay.front]]
-    // Ground the body keeps out of without anything standing on it (lava,
-    // water, the glass's curve) reads as part of the outline, not furniture.
-    const voids = []
-    const furniture = []
-    for (const obstacle of room.obstacles ?? []) {
-        if (obstacle.shade === false) voids.push(furnitureOf(obstacle, 'void'))
-        else furniture.push(furnitureOf(obstacle))
-    }
     const doors = (room.portals ?? []).map(portal => ({ kind: 'exit', x: portal.position[0], z: portal.position[2], along: 'x',
         width: 2.3, nx: portal.normal[0], nz: portal.normal[2], label: `Back to ${room.album?.title || 'the album'}`, priority: 0 }))
+    // A theme's colliders are authored boxes: overlapping segments, stepped
+    // blocks along a curve, posts. Merged into smoothed outlines, they read
+    // as the room's shapes; ground the body keeps out of without anything
+    // standing on it (lava, water, the glass's curve) is part of the outline.
+    // The exit portal's own plinth is the exit marker, not furniture.
+    const boxes = (room.obstacles ?? []).filter(obstacle => !doors.some(door => intersectsBox(door.x, door.z, obstacle)))
+    const voids = museumMapBlobs(boxes.filter(obstacle => obstacle.shade === false), { kind: 'void' })
+    const furniture = museumMapBlobs(boxes.filter(obstacle => obstacle.shade !== false))
     if (room.screen) {
         doors.push({ kind: 'screen', x: room.screen.position[0], z: room.screen.position[2], along: 'x', width: room.screen.width,
             nx: 0, nz: 1, label: 'The photograph', priority: 1 })
@@ -153,6 +160,113 @@ function photoRoomMap(room) {
         bounds: boundsOf(floors),
         floors, walls, doors, furniture, labels: [], voids,
     }
+}
+
+const intersectsBox = (x, z, obstacle) => intersectsObstacle(x, z, obstacle, 0)
+
+// Merge boxes ({ position, size, rotationY }) into smooth outlines: sample
+// them on a `cell` grid, soften the samples twice with a 3×3 box filter (a
+// stair-stepped run of blocks becomes a slope, square corners round off,
+// posts thinner than a cell fade away) and trace the half-way contour with
+// marching squares. Loops enclosing less than `minArea` are dropped. Returns
+// polygons ({ shape: 'polygon', points: [[x, z], ...] }); drawing all loops
+// as one even-odd path keeps any holes.
+export function museumMapBlobs(boxes, { cell = 0.25, minArea = MUSEUM_MAP_MIN_AREA, kind = 'furniture' } = {}) {
+    const shapes = boxes.map((box) => {
+        const [width, , depth] = box.size
+        // A long thin barrier (a rail, a low wall) stays visible.
+        const grow = (size, other) => (other >= 2 ? Math.max(size, 0.6) : size)
+        return { ...box, size: [grow(width, depth), 0, grow(depth, width)], radius: Math.hypot(width, depth) / 2 + 0.3 }
+    })
+    if (!shapes.length) return []
+    const margin = cell * 3
+    const minX = Math.min(...shapes.map(box => box.position[0] - box.radius)) - margin
+    const minZ = Math.min(...shapes.map(box => box.position[2] - box.radius)) - margin
+    const columns = Math.ceil((Math.max(...shapes.map(box => box.position[0] + box.radius)) + margin - minX) / cell) + 1
+    const rows = Math.ceil((Math.max(...shapes.map(box => box.position[2] + box.radius)) + margin - minZ) / cell) + 1
+    let field = new Float32Array(columns * rows)
+    for (const box of shapes) {
+        const fromI = Math.max(0, Math.floor((box.position[0] - box.radius - minX) / cell))
+        const toI = Math.min(columns - 1, Math.ceil((box.position[0] + box.radius - minX) / cell))
+        const fromJ = Math.max(0, Math.floor((box.position[2] - box.radius - minZ) / cell))
+        const toJ = Math.min(rows - 1, Math.ceil((box.position[2] + box.radius - minZ) / cell))
+        for (let j = fromJ; j <= toJ; j += 1) {
+            for (let i = fromI; i <= toI; i += 1) {
+                if (intersectsBox(minX + i * cell, minZ + j * cell, box)) field[j * columns + i] = 1
+            }
+        }
+    }
+    for (let pass = 0; pass < 2; pass += 1) {
+        const soft = new Float32Array(field.length)
+        for (let j = 1; j < rows - 1; j += 1) {
+            for (let i = 1; i < columns - 1; i += 1) {
+                let sum = 0
+                for (let dj = -1; dj <= 1; dj += 1) for (let di = -1; di <= 1; di += 1) sum += field[(j + dj) * columns + i + di]
+                soft[j * columns + i] = sum / 9
+            }
+        }
+        field = soft
+    }
+    // Marching squares. Crossings are keyed by grid edge, so the two
+    // segments meeting at a crossing find each other without float matching.
+    const at = (i, j) => field[j * columns + i]
+    const points = new Map()
+    const links = new Map()
+    const crossing = (i, j, horizontal) => {
+        const key = `${i},${j},${horizontal ? 'h' : 'v'}`
+        if (!points.has(key)) {
+            const from = at(i, j)
+            const to = horizontal ? at(i + 1, j) : at(i, j + 1)
+            const t = (0.5 - from) / (to - from)
+            points.set(key, [minX + (i + (horizontal ? t : 0)) * cell, minZ + (j + (horizontal ? 0 : t)) * cell])
+        }
+        return key
+    }
+    const link = (a, b) => {
+        links.set(a, [...(links.get(a) ?? []), b])
+        links.set(b, [...(links.get(b) ?? []), a])
+    }
+    // Segment table: corners a (top left), b, c, d clockwise; edges T, R, B, L.
+    const table = [[], ['LB'], ['BR'], ['LR'], ['TR'], ['TR', 'LB'], ['TB'], ['TL'],
+        ['TL'], ['TB'], ['TL', 'BR'], ['TR'], ['LR'], ['RB'], ['LB'], []]
+    for (let j = 0; j < rows - 1; j += 1) {
+        for (let i = 0; i < columns - 1; i += 1) {
+            const index = (at(i, j) > 0.5) << 3 | (at(i + 1, j) > 0.5) << 2 | (at(i + 1, j + 1) > 0.5) << 1 | (at(i, j + 1) > 0.5)
+            if (!index || index === 15) continue
+            const edge = { T: () => crossing(i, j, true), R: () => crossing(i + 1, j, false),
+                B: () => crossing(i, j + 1, true), L: () => crossing(i, j, false) }
+            for (const [from, to] of table[index]) link(edge[from](), edge[to]())
+        }
+    }
+    const loops = []
+    const seen = new Set()
+    for (const start of links.keys()) {
+        if (seen.has(start)) continue
+        const loop = []
+        let previous = null
+        let current = start
+        while (current && !seen.has(current)) {
+            seen.add(current)
+            loop.push(points.get(current))
+            const next = links.get(current).find(key => key !== previous && !seen.has(key))
+            previous = current
+            current = next
+        }
+        // Drop points that barely bend the outline.
+        const simple = loop.filter((point, index) => {
+            const before = loop[(index + loop.length - 1) % loop.length]
+            const after = loop[(index + 1) % loop.length]
+            const length = Math.hypot(after[0] - before[0], after[1] - before[1]) || 1
+            return Math.abs((after[0] - before[0]) * (point[1] - before[1]) - (after[1] - before[1]) * (point[0] - before[0])) / length > 0.02
+        })
+        let area = 0
+        simple.forEach((point, index) => {
+            const next = simple[(index + 1) % simple.length]
+            area += point[0] * next[1] - next[0] * point[1]
+        })
+        if (simple.length >= 3 && Math.abs(area / 2) >= minArea) loops.push(simple)
+    }
+    return loops.length ? [{ shape: 'polygon', loops, kind }] : []
 }
 
 // The plan of `world`: the gallery layout, an album wing or a photo room.

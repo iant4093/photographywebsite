@@ -1,20 +1,27 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { createMuseumResolutionController, museumResolutionProfile } from '../../utils/museumResolution'
+import { museumFrameWork } from '../../utils/museumFrameDriver'
+import { disableMuseumGpuTimer, enableMuseumGpuTimer, museumGpuTimer } from '../../utils/museumGpuTimer'
 
 export default function MuseumAdaptiveResolution({ enabled, touchMode = true, firefox, windowsFirefox = false, requestFrames, onDprChange }) {
-    const { gl, size, setDpr } = useThree()
+    // Selected fields only: a whole-store subscription would rerender this on
+    // every drawing-buffer change it makes itself.
+    const gl = useThree(state => state.gl)
+    const width = useThree(state => state.size.width)
+    const height = useThree(state => state.size.height)
+    const setDpr = useThree(state => state.setDpr)
     // Moving a window to another display changes the native ratio.
     const nativeDpr = window.devicePixelRatio
     const profile = useMemo(() => museumResolutionProfile({
         touchMode,
-        width: size.width,
-        height: size.height,
+        width,
+        height,
         devicePixelRatio: nativeDpr,
         deviceMemory: navigator.deviceMemory,
         firefox,
         windowsFirefox,
-    }), [touchMode, size.width, size.height, nativeDpr, firefox, windowsFirefox])
+    }), [touchMode, width, height, nativeDpr, firefox, windowsFirefox])
     const controller = useMemo(() => createMuseumResolutionController({
         ...profile,
         // Safari's address bar (or a dragged desktop window edge) can resize
@@ -22,6 +29,14 @@ export default function MuseumAdaptiveResolution({ enabled, touchMode = true, fi
         // than raising GPU load on every resize.
         initialDpr: gl.getPixelRatio(),
     }), [gl, profile])
+
+    // Desktop: time the main draw on the GPU where the browser allows it
+    // (museumGpuTimer), so only GPU-bound frames cost resolution.
+    useEffect(() => {
+        if (touchMode) return undefined
+        enableMuseumGpuTimer(gl)
+        return () => disableMuseumGpuTimer(gl)
+    }, [gl, touchMode])
 
     // Resize the existing drawing buffer; the world, textures and player stay
     // mounted. The pixel budget also applies after a tablet rotates.
@@ -55,7 +70,8 @@ export default function MuseumAdaptiveResolution({ enabled, touchMode = true, fi
         // Simulation delta is deliberately clamped by MuseumFrameDriver. Real
         // wall time is needed to notice sustained slow rendering.
         const nextDpr = controller.sample(performance.now(), enabled
-            && document.visibilityState !== 'hidden' && document.hasFocus())
+            && document.visibilityState !== 'hidden' && document.hasFocus(), museumFrameWork.ms)
+        museumGpuTimer(gl)?.collect(controller.recordGpu)
         if (nextDpr !== null) {
             setDpr(nextDpr)
             onDprChange(nextDpr)
