@@ -1246,12 +1246,12 @@ class IdentityAndSecretTests(unittest.TestCase):
     def test_rate_limit_identifiers_use_one_exact_secure_parameter(self) -> None:
         self.assertEqual(
             TEMPLATE.count("RATE_LIMIT_HASH_PARAMETER: !Sub '/ian-website/${Stage}/rate-limit-hash'"),
-            7,
+            8,
         )
         # 20 pre-existing reads, the five private-media cookie signers, the two
-        # signed-download URL signers, and the read-only raw photo viewer's
-        # Google credential.
-        self.assertEqual(TEMPLATE.count("Action: ssm:GetParameter"), 27)
+        # signed-download URL signers, the read-only raw photo viewer's Google
+        # credential, and the Cognito pre-authentication gate's marker secret.
+        self.assertEqual(TEMPLATE.count("Action: ssm:GetParameter"), 28)
 
     def test_cognito_client_has_no_public_password_or_srp_flow(self) -> None:
         client = resource_block("UserPoolClient")
@@ -1260,6 +1260,36 @@ class IdentityAndSecretTests(unittest.TestCase):
         self.assertIn("PreventUserExistenceErrors: ENABLED", client)
         self.assertNotIn("ALLOW_USER_PASSWORD_AUTH", client)
         self.assertNotIn("ALLOW_USER_SRP_AUTH", client)
+
+    def test_passkey_flow_keeps_password_sign_in_behind_the_proxy(self) -> None:
+        # ALLOW_USER_AUTH (needed for passkeys) also opens Cognito's public
+        # InitiateAuth API to passwords, so it may only ship together with the
+        # pre-authentication gate that rejects sign-ins without the proxy marker.
+        client = resource_block("UserPoolClient")
+        pool = resource_block("UserPool")
+        gate = resource_block("PreAuthenticationFunction")
+        permission = resource_block("PreAuthenticationInvokePermission")
+        self.assertIn("- ALLOW_USER_AUTH", client)
+        self.assertIn("PreAuthentication: !GetAtt PreAuthenticationFunction.Arn", pool)
+        self.assertIn("- PreAuthenticationInvokePermission", pool)
+        self.assertIn("Handler: pre_authentication.handler", gate)
+        self.assertIn("Timeout: 5", gate)
+        self.assertIn("Principal: cognito-idp.amazonaws.com", permission)
+        self.assertIn("ClientMetadata=site_client_metadata()", (ROOT / "backend/functions/login.py").read_text())
+        self.assertIn(
+            "ClientMetadata=site_client_metadata()",
+            (ROOT / "backend/functions/complete_challenge.py").read_text(),
+        )
+        # Passkeys stay on the site's own domain, need user verification, and
+        # need the Essentials plan.
+        self.assertIn("WebAuthnRelyingPartyID: !Ref FrontendHostname", pool)
+        self.assertIn("WebAuthnUserVerification: required", pool)
+        self.assertIn("UserPoolTier: ESSENTIALS", pool)
+        self.assertIn("MfaConfiguration: OPTIONAL", pool)
+        for factor in ("- PASSWORD", "- WEB_AUTHN"):
+            self.assertIn(factor, pool)
+        code = "\n".join(line for line in (gate + permission).splitlines() if not line.lstrip().startswith("#"))
+        self.assertNotIn("UserPool", code)
 
     def test_admin_mfa_trigger_is_permitted_before_the_pool_attaches_it(self) -> None:
         pool = resource_block("UserPool")
@@ -1270,7 +1300,7 @@ class IdentityAndSecretTests(unittest.TestCase):
             "${AWS::AccountId}:userpool/${AWS::Region}_*'"
         )
         self.assertIn("PreTokenGeneration: !GetAtt PreTokenGenerationFunction.Arn", pool)
-        self.assertIn("DependsOn: PreTokenGenerationInvokePermission", pool)
+        self.assertIn("- PreTokenGenerationInvokePermission", pool.split("Properties:")[0])
         self.assertIn("Principal: cognito-idp.amazonaws.com", permission)
         self.assertIn(f"SourceArn: {pool_pattern}", permission)
         self.assertIn(f"Resource: {pool_pattern}", trigger)

@@ -3,10 +3,13 @@ import { useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../context/auth'
 import { Turnstile } from '@marsidev/react-turnstile'
 import { motion as Motion } from 'framer-motion'
+import { getPasskeyAssertion, passkeyErrorMessage, passkeysSupported } from '../utils/passkeys'
 
-// Login page — email + password only, no sign-up
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+// Login page — passkey or email + password, no sign-up
 function Login({ theme = 'light' }) {
-    const { login, completeNewPassword, completeMfa, user, isAdmin } = useAuth()
+    const { login, completeNewPassword, completeMfa, startPasskeyLogin, completePasskeyLogin, user, isAdmin } = useAuth()
     const navigate = useNavigate()
     const location = useLocation()
     const turnstileRef = useRef()
@@ -17,6 +20,10 @@ function Login({ theme = 'light' }) {
     const [confirmPassword, setConfirmPassword] = useState('')
     const [mfaCode, setMfaCode] = useState('')
     const [challenge, setChallenge] = useState(null)
+    // A started passkey sign-in whose browser prompt can be retried with a
+    // fresh click (Cognito keeps the challenge for three minutes).
+    const [passkeyChallenge, setPasskeyChallenge] = useState(null)
+    const [passkeysAvailable] = useState(passkeysSupported)
     const [error, setError] = useState('')
     const [submitting, setSubmitting] = useState(false)
     const [turnstile, setTurnstile] = useState({ theme, token: null })
@@ -114,6 +121,67 @@ function Login({ theme = 'light' }) {
         }
     }
 
+    async function finishPasskey(pending, signal) {
+        let credential
+        try {
+            credential = await getPasskeyAssertion(pending.credentialRequestOptions, { signal })
+        } catch (passkeyError) {
+            // Keep the challenge so the next click can reopen the prompt.
+            throw new Error(passkeyErrorMessage(passkeyError), { cause: passkeyError })
+        }
+        setPasskeyChallenge(null)
+        await completePasskeyLogin({
+            email: pending.email,
+            credential,
+            challengeSession: pending.challengeSession,
+            signal,
+        })
+    }
+
+    async function handlePasskey() {
+        setError('')
+        if (!EMAIL_PATTERN.test(email.trim())) {
+            setError('Enter your email, then choose Sign in with a passkey.')
+            return
+        }
+        const pending = passkeyChallenge?.email === email.trim() ? passkeyChallenge : null
+        if (!pending && !turnstileToken) {
+            setError('Please verify you are human before continuing.')
+            return
+        }
+
+        setSubmitting(true)
+        authenticationRequest.current?.abort()
+        const controller = new AbortController()
+        authenticationRequest.current = controller
+        try {
+            if (pending) {
+                await finishPasskey(pending, controller.signal)
+                return
+            }
+            const started = await startPasskeyLogin(email.trim(), turnstileToken, controller.signal)
+            // The Turnstile token is spent; let the widget prepare a new one.
+            setTurnstileToken(null)
+            turnstileRef.current?.reset()
+            const next = {
+                email: email.trim(),
+                challengeSession: started.challengeSession,
+                credentialRequestOptions: started.credentialRequestOptions,
+            }
+            setPasskeyChallenge(next)
+            await finishPasskey(next, controller.signal)
+        } catch (err) {
+            if (err?.name === 'AbortError') return
+            setError(err.message || 'Passkey sign-in could not be completed. Please try again.')
+            if (!pending) {
+                turnstileRef.current?.reset()
+                setTurnstileToken(null)
+            }
+        } finally {
+            setSubmitting(false)
+        }
+    }
+
     const pageVariants = {
         initial: { opacity: 0 },
         animate: { opacity: 1, transition: { duration: 0.4, ease: "easeOut" } },
@@ -175,7 +243,10 @@ function Login({ theme = 'light' }) {
                             id="email"
                             type="email"
                             value={email}
-                            onChange={(e) => setEmail(e.target.value)}
+                            onChange={(e) => {
+                                setEmail(e.target.value)
+                                setPasskeyChallenge(null)
+                            }}
                             required
                             autoComplete="email"
                             disabled={Boolean(challenge)}
@@ -189,6 +260,27 @@ function Login({ theme = 'light' }) {
                             Email
                         </label>
                     </div>
+
+                    {!challenge && passkeysAvailable && (
+                        <>
+                            <button
+                                type="button"
+                                onClick={handlePasskey}
+                                disabled={submitting}
+                                className="w-full py-3 rounded-xl border border-amber/60 bg-cream/50 text-charcoal font-semibold hover:border-amber hover:bg-amber/10 transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center gap-2"
+                            >
+                                <svg aria-hidden="true" className="w-5 h-5 text-amber-dark" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.6} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                                </svg>
+                                {passkeyChallenge ? 'Try passkey again' : 'Sign in with a passkey'}
+                            </button>
+                            <div className="my-5 flex items-center gap-3 text-xs text-warm-gray" aria-hidden="true">
+                                <span className="h-px flex-1 bg-warm-border" />
+                                or use your password
+                                <span className="h-px flex-1 bg-warm-border" />
+                            </div>
+                        </>
+                    )}
 
                     {!challenge && <div className="relative mb-6">
                         <input

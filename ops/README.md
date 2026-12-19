@@ -473,6 +473,12 @@ against traffic, privacy and cost.
 - Test login, the forced-password challenge, failures that don't reveal whether
   an account exists, Turnstile, rate limiting, logout and token revocation, and
   Cognito recovery.
+- If the release changed `UserPool`, run
+  `python3 ops/cognito_passkey_settings.py --stack-name <backend stack>` and
+  re-run it with `--apply` if it reports a change. Then check that admin
+  passkey sign-in still works and that a direct Cognito password sign-in
+  (`aws cognito-idp initiate-auth --auth-flow USER_AUTH`) is refused with
+  "Sign in through the website."
 - Test public, private and unlisted album access as an anonymous user, the
   owner, another user and an admin, including the download and ZIP paths.
 - Confirm DynamoDB PITR, deletion protection, S3 versioning, the public-access
@@ -511,6 +517,7 @@ reported by the dry run.
 | `backfill_album_qr_codes.py` | Adds QR codes to older eligible albums |
 | `backfill_album_owner_sub.py`, `backfill_legacy_media_prefix.py`, `tag_existing_media.py` | Migration and audit tools for owner IDs, legacy prefixes and visibility tags |
 | `check_album_indexes.py` | Read-only album GSI readiness |
+| `cognito_passkey_settings.py` | Makes verified passkeys count as multi-factor in the user pool. CloudFormation doesn't reliably apply this setting, so run it with `--apply` after the first passkey release and after any release that changes `UserPool` |
 | `invalidate_media_cache.py` | Full (`/*`) media-CDN invalidation, behind guards |
 | `set_lambda_log_retention.py` | Retention on Lambda-created log groups |
 | `reconcile_durable_work.py`, `sweep_comparison_previews.py`, `recovery_reconstruction.py` | Durable-work repair, comparison-orphan cleanup, offline restore filter ([`MAINTENANCE_AND_RECOVERY.md`](MAINTENANCE_AND_RECOVERY.md)) |

@@ -67,6 +67,7 @@
     "OriginalIndexRefreshFunction": "original-comparisons",
     "OriginalPreviewBucket": "original-comparisons",
     "PreTokenGenerationFunction": "identity",
+    "PreAuthenticationFunction": "identity",
     "PreviewDeadLetterQueue": "shared-platform",
     "PreviewMetadataTable": "shared-platform",
     "PreviewQueue": "shared-platform",

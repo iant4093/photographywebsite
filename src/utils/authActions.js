@@ -8,12 +8,19 @@ function safeLoginError(status) {
     return 'Sign in is temporarily unavailable. Please try again.'
 }
 
-export async function requestAuthentication(kind, input, { timeoutMs = 20_000 } = {}) {
+function requestBody(kind, input) {
     const { email, turnstileToken, challengeSession } = input
-    const login = kind === 'login'
-    const body = login ? { email, password: input.password, turnstileToken }
-        : kind === 'password' ? { email, newPassword: input.newPassword, session: challengeSession, turnstileToken }
-            : { email, challengeName: 'SOFTWARE_TOKEN_MFA', code: input.code, session: challengeSession, turnstileToken }
+    if (kind === 'login') return { email, password: input.password, turnstileToken }
+    if (kind === 'passkey') return { email, method: 'passkey', turnstileToken }
+    if (kind === 'password') return { email, newPassword: input.newPassword, session: challengeSession, turnstileToken }
+    if (kind === 'passkey-complete') return { email, challengeName: 'WEB_AUTHN', credential: input.credential, session: challengeSession }
+    return { email, challengeName: 'SOFTWARE_TOKEN_MFA', code: input.code, session: challengeSession, turnstileToken }
+}
+
+export async function requestAuthentication(kind, input, { timeoutMs = 20_000 } = {}) {
+    // Both 'login' (password) and 'passkey' start a sign-in at /login.
+    const login = kind === 'login' || kind === 'passkey'
+    const body = requestBody(kind, input)
     const apiBase = import.meta.env.VITE_API_BASE_URL || '/api'
     const controller = new AbortController()
     const cancel = () => controller.abort(new DOMException('Sign in cancelled.', 'AbortError'))
@@ -42,6 +49,16 @@ export async function requestAuthentication(kind, input, { timeoutMs = 20_000 } 
         controller.abort()
     }
     if (!response.ok) {
+        if (kind === 'passkey-complete') {
+            throw new Error(response.status === 401 || response.status === 400
+                ? 'Your passkey wasn’t accepted. Try again or sign in with your password.'
+                : 'Passkey sign-in is temporarily unavailable. Please try again.')
+        }
+        if (kind === 'passkey') {
+            throw new Error(response.status === 401 || response.status === 400
+                ? 'Passkey sign-in isn’t available for this account. Use your password.'
+                : safeLoginError(response.status))
+        }
         if (login) {
             const error = new Error(safeLoginError(response.status))
             error.code = response.status === 401 ? 'NotAuthorizedException' : 'LoginFailed'
@@ -55,6 +72,12 @@ export async function requestAuthentication(kind, input, { timeoutMs = 20_000 } 
         throw new Error(response.status === 401 || response.status === 400
             ? 'That verification code was not accepted. Try a fresh code.'
             : 'Verification is temporarily unavailable. Please try again.')
+    }
+    if (kind === 'passkey') {
+        if (data.ChallengeName !== 'WEB_AUTHN' || !data.Session || !data.CredentialRequestOptions?.challenge) {
+            throw new Error('Passkey sign-in is temporarily unavailable. Please try again.')
+        }
+        return data
     }
     const challenge = kind === 'password' ? data.ChallengeName
         : login && ['NEW_PASSWORD_REQUIRED', 'SOFTWARE_TOKEN_MFA'].includes(data.ChallengeName)
@@ -109,4 +132,82 @@ export async function completeMfaSetup(user, code, assertCurrent) {
     }
     assertCurrent()
     return { globallySignedOut }
+}
+
+// Passkeys (WebAuthn credentials) are managed with the signed-in user's own
+// access token. The Cognito SDK has no wrappers for these operations, so they
+// go through its low-level client, still bounded by cognitoOperation.
+async function accessTokenRequest(user, assertCurrent, operation, params, failureMessage) {
+    const session = await cognitoOperation(user, (scoped, done) => scoped.getSession(done), { assertCurrent })
+    if (!session?.isValid()) throw new Error('Your session has expired. Please sign in again.')
+    assertCurrent()
+    const AccessToken = session.getAccessToken().getJwtToken()
+    return cognitoOperation(user, (scoped, done) => scoped.client.request(
+        operation,
+        { ...params, AccessToken },
+        (error, data) => done(error ? new Error(failureMessage) : null, data),
+    ), { assertCurrent })
+}
+
+function passkeySummary(credential) {
+    const created = Number(credential.CreatedAt)
+    return {
+        id: credential.CredentialId,
+        name: credential.FriendlyCredentialName || 'Passkey',
+        createdAt: Number.isFinite(created) ? new Date(created * 1000) : null,
+        attachment: credential.AuthenticatorAttachment || '',
+    }
+}
+
+export async function readPasskeys(user, assertCurrent) {
+    const passkeys = []
+    let NextToken
+    do {
+        const data = await accessTokenRequest(user, assertCurrent, 'ListWebAuthnCredentials',
+            { MaxResults: 20, ...(NextToken ? { NextToken } : {}) },
+            'Your passkeys couldn’t be loaded. Please try again.')
+        passkeys.push(...(data?.Credentials || []).map(passkeySummary))
+        NextToken = data?.NextToken
+    } while (NextToken && passkeys.length < 100)
+    const userData = await cognitoOperation(user, (scoped, done) => scoped.getUserData(done, { bypassCache: true }), { assertCurrent })
+    const settings = userData?.UserMFASettingList || []
+    return {
+        passkeys,
+        totpEnabled: settings.includes('SOFTWARE_TOKEN_MFA'),
+        passkeySignInEnabled: settings.includes('WEB_AUTHN_MFA'),
+    }
+}
+
+export async function beginPasskeySetup(user, assertCurrent) {
+    const data = await accessTokenRequest(user, assertCurrent, 'StartWebAuthnRegistration', {},
+        'Passkey setup couldn’t be started. Please try again.')
+    if (!data?.CredentialCreationOptions?.challenge) throw new Error('Passkey setup couldn’t be started. Please try again.')
+    return data.CredentialCreationOptions
+}
+
+// Passkey sign-in for an account that also has an authenticator app needs
+// Cognito's per-account passkey MFA setting. Cognito only accepts it alongside
+// the authenticator-app setting, which is resent unchanged (on, preferred).
+export async function setPasskeySignIn(user, enabled, assertCurrent) {
+    await accessTokenRequest(user, assertCurrent, 'SetUserMFAPreference', {
+        SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true },
+        WebAuthnMfaSettings: { Enabled: enabled },
+    }, enabled
+        ? 'Your passkey was saved, but passkey sign-in couldn’t be turned on. Try again.'
+        : 'Passkey sign-in couldn’t be turned off. Please try again.')
+}
+
+export async function completePasskeySetup(user, credential, assertCurrent) {
+    await accessTokenRequest(user, assertCurrent, 'CompleteWebAuthnRegistration', { Credential: credential },
+        'The passkey couldn’t be saved. Please try again.')
+    await setPasskeySignIn(user, true, assertCurrent)
+}
+
+export async function deletePasskey(user, credentialId, remaining, assertCurrent) {
+    await accessTokenRequest(user, assertCurrent, 'DeleteWebAuthnCredential', { CredentialId: credentialId },
+        'The passkey couldn’t be removed. Please try again.')
+    if (remaining === 0) {
+        // With no passkeys left the flag does nothing; clearing it is tidy, not required.
+        try { await setPasskeySignIn(user, false, assertCurrent) } catch { /* Best effort. */ }
+    }
 }

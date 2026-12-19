@@ -8,6 +8,7 @@ const auth = vi.hoisted(() => ({
   refreshAdminMfaStatus: vi.fn(),
   beginAdminMfaSetup: vi.fn(),
   completeAdminMfaSetup: vi.fn(),
+  loadAdminPasskeys: vi.fn(),
   logout: vi.fn(),
 }))
 const qr = vi.hoisted(() => ({ toDataURL: vi.fn() }))
@@ -41,6 +42,7 @@ describe('AdminSecurity', () => {
     auth.beginAdminMfaSetup.mockResolvedValue('ABCDEF234567')
     auth.completeAdminMfaSetup.mockResolvedValue({ globallySignedOut: true })
     auth.refreshAdminMfaStatus.mockResolvedValue('required')
+    auth.loadAdminPasskeys.mockResolvedValue({ passkeys: [], totpEnabled: true, passkeySignInEnabled: false })
     qr.toDataURL.mockResolvedValue('data:image/png;base64,qr')
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
@@ -92,10 +94,12 @@ describe('AdminSecurity', () => {
     expect(screen.getByLabelText('Authenticator code')).toHaveValue('')
   })
 
-  it('renders enabled, checking, and fail-closed status views', () => {
+  it('renders enabled, checking, and fail-closed status views', async () => {
     auth.adminMfaStatus = 'enabled'
     const enabled = mounted()
     expect(screen.getByRole('heading', { name: 'Two-factor authentication is enabled' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Passkeys' })).toBeInTheDocument()
+    expect(await screen.findByText('None yet')).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Security' })).toBeInTheDocument()
     expect(screen.getByText('On')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Back to/ })).toBeNull()

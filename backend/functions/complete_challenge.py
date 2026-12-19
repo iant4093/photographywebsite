@@ -1,5 +1,10 @@
-"""Complete Cognito NEW_PASSWORD_REQUIRED from the protected login proxy."""
+"""Complete a Cognito sign-in challenge from the protected login proxy.
 
+Handles a required new password, an authenticator-app code, and a passkey
+(WebAuthn) assertion from the browser.
+"""
+
+import json
 import os
 import re
 
@@ -7,6 +12,7 @@ import boto3
 from aws_request_config import request_config
 
 from audit_helpers import emit_audit_event
+from cognito_gate import site_client_metadata
 from response_helpers import error_response, internal_error, json_response
 from security_helpers import check_rate_limit, verify_turnstile
 from validation_helpers import ValidationError, parse_json_body, require_string, validate_email
@@ -21,6 +27,7 @@ def _audit(event, context, outcome, reason_code, challenge_name=None):
     challenge_type = {
         "NEW_PASSWORD_REQUIRED": "new_password_required",
         "SOFTWARE_TOKEN_MFA": "software_token_mfa",
+        "WEB_AUTHN": "web_authn",
     }.get(challenge_name, "other")
     emit_audit_event(
         event_name="auth.challenge",
@@ -47,6 +54,27 @@ def _validate_new_password(value):
     return password
 
 
+def _validate_passkey_credential(value):
+    """The browser's PublicKeyCredential JSON, re-serialized for Cognito."""
+    if not isinstance(value, dict):
+        raise ValidationError("credential must be an object")
+    response = value.get("response")
+    if (
+        value.get("type") != "public-key"
+        or not isinstance(value.get("id"), str)
+        or not value["id"]
+        or not isinstance(response, dict)
+        or not all(isinstance(response.get(name), str) and response[name] for name in (
+            "clientDataJSON", "authenticatorData", "signature",
+        ))
+    ):
+        raise ValidationError("credential is not a passkey assertion")
+    encoded = json.dumps(value, separators=(",", ":"))
+    if len(encoded) > 16 * 1024:
+        raise ValidationError("credential is too large")
+    return encoded
+
+
 from front_door import verify_front_door_request
 
 
@@ -58,11 +86,19 @@ def handler(event, context):
         body = parse_json_body(event, max_bytes=32 * 1024)
         email = validate_email(body.get("email"))
         session = require_string(body.get("session"), "session", minimum=10, maximum=8192, strip=False)
-        token = require_string(body.get("turnstileToken"), "turnstileToken", maximum=4096)
         challenge_name = require_string(
             body.get("challengeName", "NEW_PASSWORD_REQUIRED"),
             "challengeName",
             maximum=40,
+        )
+        # A passkey assertion cannot be guessed, and the step follows a
+        # Turnstile-checked /login within Cognito's three-minute session, so
+        # it skips a second CAPTCHA (which would interrupt the passkey prompt).
+        # Both rate limits below still apply.
+        needs_turnstile = challenge_name != "WEB_AUTHN"
+        token = (
+            require_string(body.get("turnstileToken"), "turnstileToken", maximum=4096)
+            if needs_turnstile else None
         )
         if challenge_name == "NEW_PASSWORD_REQUIRED":
             challenge_responses = {
@@ -74,6 +110,11 @@ def handler(event, context):
             if not re.fullmatch(r"[0-9]{6}", code):
                 raise ValidationError("code must be a 6-digit number")
             challenge_responses = {"USERNAME": email, "SOFTWARE_TOKEN_MFA_CODE": code}
+        elif challenge_name == "WEB_AUTHN":
+            challenge_responses = {
+                "USERNAME": email,
+                "CREDENTIAL": _validate_passkey_credential(body.get("credential")),
+            }
         else:
             raise ValidationError("Unsupported login challenge")
         ip = ((event or {}).get("requestContext", {}).get("http", {}).get("sourceIp") or "unknown")
@@ -83,7 +124,7 @@ def handler(event, context):
         if not check_rate_limit(ip, "login_challenge_ip", 10, 600, fail_closed=True):
             _audit(event, context, "denied", "rate_limited_ip", challenge_name)
             return error_response(429, "Too many attempts. Please try again later.", code="rate_limited")
-        if not verify_turnstile(token, ip, expected_action="login"):
+        if needs_turnstile and not verify_turnstile(token, ip, expected_action="login"):
             _audit(event, context, "denied", "captcha_failed", challenge_name)
             return error_response(403, "Security verification failed", code="captcha_failed")
         # Account quota stays behind Turnstile: unverified traffic must not be
@@ -98,6 +139,7 @@ def handler(event, context):
             ChallengeName=challenge_name,
             Session=session,
             ChallengeResponses=challenge_responses,
+            ClientMetadata=site_client_metadata(),
         )
         if response.get("ChallengeName"):
             _audit(event, context, "success", "additional_challenge_required", response["ChallengeName"])
