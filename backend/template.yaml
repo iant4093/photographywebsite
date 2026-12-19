@@ -2191,48 +2191,6 @@ Resources:
         - Key: DataClassification
           Value: OperationalWorkPayloads
 
-  RandomPhotoRefreshQueue:
-    Type: AWS::SQS::Queue
-    Properties:
-      QueueName: !Sub 'ian-photography-random-photo-refresh-${Stage}'
-      SqsManagedSseEnabled: true
-      MessageRetentionPeriod: 86400
-      ReceiveMessageWaitTimeSeconds: 20
-      VisibilityTimeout: 300
-      RedrivePolicy:
-        deadLetterTargetArn: !GetAtt AsyncFailureQueue.Arn
-        maxReceiveCount: 5
-      Tags:
-        - Key: Feature
-          Value: discovery
-        - Key: Application
-          Value: IanTruongPhotography
-        - Key: Stage
-          Value: !Ref Stage
-        - Key: DataClassification
-          Value: OperationalWorkPayloads
-
-  HoverPreviewRefreshQueue:
-    Type: AWS::SQS::Queue
-    Properties:
-      QueueName: !Sub 'ian-photography-hover-preview-refresh-${Stage}'
-      SqsManagedSseEnabled: true
-      MessageRetentionPeriod: 86400
-      ReceiveMessageWaitTimeSeconds: 20
-      VisibilityTimeout: 900
-      RedrivePolicy:
-        deadLetterTargetArn: !GetAtt AsyncFailureQueue.Arn
-        maxReceiveCount: 5
-      Tags:
-        - Key: Feature
-          Value: discovery
-        - Key: Application
-          Value: IanTruongPhotography
-        - Key: Stage
-          Value: !Ref Stage
-        - Key: DataClassification
-          Value: OperationalWorkPayloads
-
   # Anonymous-only catalog routes contain no JWT dependency or protected-data
   # branch and are safe to place behind a shared CloudFront cache behavior.
   GetPublicAlbumsFunction:
@@ -2390,11 +2348,15 @@ Resources:
           UPLOAD_WORKER_FUNCTION_NAME: !Ref AddImagesFunction
           THUMBNAIL_WORKER_FUNCTION_NAME: !Ref UpdateImageFunction
           DRIVE_WORKER_FUNCTION_NAME: !Ref GoogleDriveBackupFunction
+          RANDOM_PHOTO_POOL_BUILDER_FUNCTION_NAME: !Ref RandomPhotoPoolBuilderFunction
+          HOVER_PREVIEW_MANIFEST_BUILDER_FUNCTION_NAME: !Ref HoverPreviewManifestBuilderFunction
       Policies:
         - Statement:
             - Effect: Allow
               Action: lambda:InvokeFunction
               Resource:
+                - !GetAtt RandomPhotoPoolBuilderFunction.Arn
+                - !GetAtt HoverPreviewManifestBuilderFunction.Arn
                 - !GetAtt TagMediaObjectFunction.Arn
                 - !GetAtt DeleteImagesFunction.Arn
                 - !GetAtt DeleteAlbumFunction.Arn
@@ -2415,9 +2377,12 @@ Resources:
           Type: SQS
           Properties:
             Queue: !GetAtt CacheInvalidationQueue.Arn
-            BatchSize: 10
+            # Admin edits arrive 20-60 seconds apart. Waiting up to a minute
+            # turns a burst into one CloudFront invalidation (billed per path)
+            # and one rebuild per random-photo or hover-preview refresh.
+            BatchSize: 100
             FunctionResponseTypes: [ReportBatchItemFailures]
-            MaximumBatchingWindowInSeconds: 10
+            MaximumBatchingWindowInSeconds: 60
 
   AlbumWorkWorkerFunction:
     Type: AWS::Serverless::Function
@@ -2490,8 +2455,6 @@ Resources:
           PUBLIC_SUMMARY_INDEX: VisibilityCreatedAtSummaryIndex
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
       Policies:
-        - SQSPollerPolicy:
-            QueueName: !GetAtt HoverPreviewRefreshQueue.QueueName
         - Statement:
             - Effect: Allow
               Action:
@@ -2548,14 +2511,6 @@ Resources:
               OnFailure:
                 Type: SQS
                 Destination: !GetAtt AsyncFailureQueue.Arn
-        RefreshRequests:
-          Type: SQS
-          Properties:
-            Queue: !GetAtt HoverPreviewRefreshQueue.Arn
-            BatchSize: 10
-            MaximumBatchingWindowInSeconds: 10
-            FunctionResponseTypes:
-              - ReportBatchItemFailures
         BoundedReconciliation:
           Type: Schedule
           Properties:
@@ -2584,8 +2539,6 @@ Resources:
       Policies:
         - DynamoDBReadPolicy:
             TableName: !Ref AlbumsTable
-        - SQSPollerPolicy:
-            QueueName: !GetAtt RandomPhotoRefreshQueue.QueueName
         - Statement:
             - Effect: Allow
               Action: sqs:SendMessage
@@ -2600,44 +2553,14 @@ Resources:
                 - dynamodb:BatchGetItem
               Resource: !GetAtt PreviewMetadataTable.Arn
             - Effect: Allow
-              Action:
-                - dynamodb:DescribeStream
-                - dynamodb:GetRecords
-                - dynamodb:GetShardIterator
-                - dynamodb:ListStreams
-              Resource: !GetAtt AlbumsTable.StreamArn
-            - Effect: Allow
               Action: s3:ListBucket
               Resource: !GetAtt ImagesBucket.Arn
               Condition:
                 StringLike:
                   s3:prefix: albums/*
-            - Effect: Allow
-              Action: sqs:SendMessage
-              Resource: !GetAtt AsyncFailureQueue.Arn
+      # Refresh requests arrive through CacheInvalidationWorkerFunction, which
+      # coalesces them from the shared public refresh queue.
       Events:
-        # Retain the established mapping for rollback compatibility, but stop
-        # broad rebuilds for title/description/status writes.
-        AlbumsChanged:
-          Type: DynamoDB
-          Properties:
-            Stream: !GetAtt AlbumsTable.StreamArn
-            StartingPosition: LATEST
-            BatchSize: 100
-            MaximumBatchingWindowInSeconds: 10
-            MaximumRetryAttempts: 3
-            BisectBatchOnFunctionError: true
-            Enabled: false
-            DestinationConfig:
-              OnFailure:
-                Type: SQS
-                Destination: !GetAtt AsyncFailureQueue.Arn
-        RefreshRequests:
-          Type: SQS
-          Properties:
-            Queue: !GetAtt RandomPhotoRefreshQueue.Arn
-            BatchSize: 10
-            MaximumBatchingWindowInSeconds: 10
         HourlyReconciliation:
           Type: Schedule
           Properties:
@@ -3342,7 +3265,6 @@ Resources:
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
-          RANDOM_PHOTO_REFRESH_QUEUE_URL: !Ref RandomPhotoRefreshQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           PREVIEW_QUEUE_URL: !Ref PreviewQueue
           IMAGES_BUCKET: !Ref ImagesBucket
@@ -3415,7 +3337,6 @@ Resources:
               Resource:
                 - !GetAtt CacheInvalidationQueue.Arn
                 - !GetAtt AlbumWorkQueue.Arn
-                - !GetAtt RandomPhotoRefreshQueue.Arn
             - Effect: Allow
               Action: cognito-idp:ListUsers
               Resource: !GetAtt UserPool.Arn
@@ -3484,8 +3405,6 @@ Resources:
           DRIVE_BACKUP_STATE_TABLE: !Ref DriveBackupStateTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
-          RANDOM_PHOTO_REFRESH_QUEUE_URL: !Ref RandomPhotoRefreshQueue
-          HOVER_PREVIEW_REFRESH_QUEUE_URL: !Ref HoverPreviewRefreshQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
@@ -3537,8 +3456,6 @@ Resources:
               Resource:
                 - !GetAtt CacheInvalidationQueue.Arn
                 - !GetAtt AlbumWorkQueue.Arn
-                - !GetAtt RandomPhotoRefreshQueue.Arn
-                - !GetAtt HoverPreviewRefreshQueue.Arn
             - Effect: Allow
               Action: s3:ListBucket
               Resource: !GetAtt ImagesBucket.Arn
@@ -3627,7 +3544,6 @@ Resources:
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
-          RANDOM_PHOTO_REFRESH_QUEUE_URL: !Ref RandomPhotoRefreshQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
           IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
@@ -3690,7 +3606,6 @@ Resources:
               Resource:
                 - !GetAtt CacheInvalidationQueue.Arn
                 - !GetAtt AlbumWorkQueue.Arn
-                - !GetAtt RandomPhotoRefreshQueue.Arn
             - Effect: Allow
               Action:
                 - s3:ListBucket
@@ -3751,7 +3666,6 @@ Resources:
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
-          RANDOM_PHOTO_REFRESH_QUEUE_URL: !Ref RandomPhotoRefreshQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           PREVIEW_QUEUE_URL: !Ref PreviewQueue
           IMAGES_BUCKET: !Ref ImagesBucket
@@ -3817,7 +3731,6 @@ Resources:
               Resource:
                 - !GetAtt CacheInvalidationQueue.Arn
                 - !GetAtt AlbumWorkQueue.Arn
-                - !GetAtt RandomPhotoRefreshQueue.Arn
             - Effect: Allow
               Action:
                 - s3:GetObject
@@ -4293,7 +4206,6 @@ Resources:
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
-          RANDOM_PHOTO_REFRESH_QUEUE_URL: !Ref RandomPhotoRefreshQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
@@ -4347,7 +4259,6 @@ Resources:
               Resource:
                 - !GetAtt CacheInvalidationQueue.Arn
                 - !GetAtt AlbumWorkQueue.Arn
-                - !GetAtt RandomPhotoRefreshQueue.Arn
             - Effect: Allow
               Action:
                 - s3:ListBucket
@@ -4541,7 +4452,6 @@ Resources:
         Variables:
           ALBUMS_TABLE: !Ref AlbumsTable
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
-          RANDOM_PHOTO_REFRESH_QUEUE_URL: !Ref RandomPhotoRefreshQueue
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
           IMAGES_BUCKET: !Ref ImagesBucket
@@ -4583,7 +4493,6 @@ Resources:
               Resource:
                 - !GetAtt CacheInvalidationQueue.Arn
                 - !GetAtt AlbumWorkQueue.Arn
-                - !GetAtt RandomPhotoRefreshQueue.Arn
             - Effect: Allow
               Action:
                 - s3:ListBucketVersions
@@ -5251,7 +5160,6 @@ Resources:
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
-          RANDOM_PHOTO_REFRESH_QUEUE_URL: !Ref RandomPhotoRefreshQueue
           IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
           IMAGES_BUCKET: !Ref ImagesBucket
           OWNER_SUB_CREATED_AT_INDEX: OwnerSubCreatedAtIndex
@@ -5292,7 +5200,6 @@ Resources:
               Resource:
                 - !GetAtt CacheInvalidationQueue.Arn
                 - !GetAtt AlbumWorkQueue.Arn
-                - !GetAtt RandomPhotoRefreshQueue.Arn
             - Effect: Allow
               Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
               Resource:
@@ -5689,9 +5596,6 @@ Outputs:
   HoverPreviewManifestBuilderFunctionName:
     Description: Targeted immutable hover-preview manifest builder.
     Value: !Ref HoverPreviewManifestBuilderFunction
-  HoverPreviewRefreshQueueName:
-    Description: Coalescible hover-preview rebuild work queue.
-    Value: !GetAtt HoverPreviewRefreshQueue.QueueName
   ImagesDistributionId:
     Description: Media CloudFront distribution ID used by guarded invalidation tooling
     Value: !Ref ImagesCloudFront

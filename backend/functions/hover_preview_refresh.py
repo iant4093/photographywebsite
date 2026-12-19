@@ -1,4 +1,8 @@
-"""Cheap, coalescible requests to rebuild one album hover-preview manifest."""
+"""Cheap, coalescible requests to rebuild one album hover-preview manifest.
+
+Requests share the public refresh queue with cache invalidations. Its worker
+forwards each batch's distinct albums in one asynchronous builder invocation.
+"""
 
 import json
 import logging
@@ -12,6 +16,7 @@ from validation_helpers import validate_uuid
 
 
 logger = logging.getLogger("photography_api.hover_preview_refresh")
+HOVER_PREVIEW_REFRESH_KIND = "hover-preview-refresh"
 _sqs = None
 
 
@@ -31,7 +36,7 @@ def _client():
 
 def request_hover_preview_refresh(album_id):
     album_id = validate_uuid(album_id)
-    queue_url = os.environ.get("HOVER_PREVIEW_REFRESH_QUEUE_URL", "").strip()
+    queue_url = os.environ.get("CACHE_INVALIDATION_QUEUE_URL", "").strip()
     if not queue_url:
         return False
     try:
@@ -39,7 +44,7 @@ def request_hover_preview_refresh(album_id):
             QueueUrl=queue_url,
             DelaySeconds=5,
             MessageBody=json.dumps(
-                {"version": 1, "albumId": album_id},
+                {"version": 1, "kind": HOVER_PREVIEW_REFRESH_KIND, "albumId": album_id},
                 separators=(",", ":"),
             ),
         )

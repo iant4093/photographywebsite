@@ -198,30 +198,28 @@ class PreviewWorkerTests(unittest.TestCase):
             with self.subTest(function=logical_id):
                 self.assertNotIn("PreviewDataKey", resource_block(logical_id))
 
-    def test_random_photo_pools_use_targeted_refreshes_and_keep_a_disabled_rollback_mapping(self) -> None:
-        albums = resource_block("AlbumsTable")
+    def test_random_photo_pools_rebuild_from_shared_refresh_queue_and_hourly(self) -> None:
         builder = resource_block("RandomPhotoPoolBuilderFunction")
-        self.assertIn("StreamViewType: KEYS_ONLY", albums)
+        worker = resource_block("CacheInvalidationWorkerFunction")
         for expected in (
             "Handler: random_photo_pool_builder.handler",
             "ReservedConcurrentExecutions: 1",
             "Timeout: 120",
             "MemorySize: 1024", "Architectures: [arm64]",
             "PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable",
-            "Stream: !GetAtt AlbumsTable.StreamArn",
-            "Enabled: false",
-            "Queue: !GetAtt RandomPhotoRefreshQueue.Arn",
             "Schedule: rate(1 hour)",
-            "MaximumBatchingWindowInSeconds: 10",
-            "MaximumRetryAttempts: 3",
-            "BisectBatchOnFunctionError: true",
-            "Destination: !GetAtt AsyncFailureQueue.Arn",
             "dynamodb:BatchWriteItem",
             "dynamodb:BatchGetItem",
-            "dynamodb:GetRecords",
             "s3:ListBucket",
         ):
             self.assertIn(expected, builder)
+        # No queue or stream of its own: the shared worker forwards requests
+        # asynchronously, and the retired rollback stream mapping is gone.
+        for absent in ("Queue: !GetAtt", "Type: DynamoDB", "AlbumsTable.StreamArn", "SQSPollerPolicy"):
+            self.assertNotIn(absent, builder)
+        self.assertIn("RANDOM_PHOTO_POOL_BUILDER_FUNCTION_NAME: !Ref RandomPhotoPoolBuilderFunction", worker)
+        self.assertIn("- !GetAtt RandomPhotoPoolBuilderFunction.Arn", worker)
+        self.assertNotIn("RandomPhotoRefreshQueue", TEMPLATE)
         self.assertIn("SOURCES_RandomPhotoPoolBuilderFunction", MAKEFILE)
 
     def test_random_photo_memory_setting_is_allowed_by_the_release_contract(self) -> None:
@@ -234,8 +232,8 @@ class PreviewWorkerTests(unittest.TestCase):
         public = resource_block("GetPublicAlbumFunction")
         update = resource_block("UpdateImageFunction")
         self.assertIn("Path: /public/featured-photos", public)
-        self.assertIn("RANDOM_PHOTO_REFRESH_QUEUE_URL: !Ref RandomPhotoRefreshQueue", update)
-        self.assertIn("- !GetAtt RandomPhotoRefreshQueue.Arn", update)
+        self.assertIn("CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue", update)
+        self.assertIn("- !GetAtt CacheInvalidationQueue.Arn", update)
         self.assertIn("Action: sqs:SendMessage", update)
         rules = json.loads((ROOT / "ops/ci/release_intent.json").read_text())["rules"]
         rule = next(rule for rule in rules if rule["logicalId"] == "GetPublicAlbumFunctionGetFeaturedPhotosPermission")
@@ -244,7 +242,8 @@ class PreviewWorkerTests(unittest.TestCase):
 
     def test_hover_previews_use_bounded_immutable_materialization(self) -> None:
         metadata = resource_block("PreviewMetadataTable")
-        queue = resource_block("HoverPreviewRefreshQueue")
+        queue = resource_block("CacheInvalidationQueue")
+        worker = resource_block("CacheInvalidationWorkerFunction")
         builder = resource_block("HoverPreviewManifestBuilderFunction")
         update_album = resource_block("UpdateAlbumFunction")
         rewrite = resource_block("PublicPreviewRewriteFunction")
@@ -256,7 +255,6 @@ class PreviewWorkerTests(unittest.TestCase):
             "Timeout: 120",
             "MemorySize: 512",
             "Stream: !GetAtt PreviewMetadataTable.StreamArn",
-            "Queue: !GetAtt HoverPreviewRefreshQueue.Arn",
             "Schedule: rate(1 hour)",
             "MaximumRetryAttempts: 3",
             "BisectBatchOnFunctionError: true",
@@ -267,9 +265,12 @@ class PreviewWorkerTests(unittest.TestCase):
             "CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue",
         ):
             self.assertIn(expected, builder)
-        self.assertIn("VisibilityTimeout: 900", queue)
+        self.assertNotIn("Queue: !GetAtt", builder)
         self.assertIn("deadLetterTargetArn: !GetAtt AsyncFailureQueue.Arn", queue)
-        self.assertIn("HOVER_PREVIEW_REFRESH_QUEUE_URL: !Ref HoverPreviewRefreshQueue", update_album)
+        self.assertIn("HOVER_PREVIEW_MANIFEST_BUILDER_FUNCTION_NAME: !Ref HoverPreviewManifestBuilderFunction", worker)
+        self.assertIn("- !GetAtt HoverPreviewManifestBuilderFunction.Arn", worker)
+        self.assertIn("CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue", update_album)
+        self.assertNotIn("HoverPreviewRefreshQueue", TEMPLATE)
         self.assertIn("manifestPattern = /^hover-", rewrite)
         self.assertIn("SOURCES_HoverPreviewManifestBuilderFunction", MAKEFILE)
         self.assertIn("hover_preview_refresh.py", MAKEFILE)

@@ -36,16 +36,8 @@ class CacheInvalidationTests(unittest.TestCase):
         request = self.client.create_invalidation.call_args.kwargs
         self.assertEqual(request["DistributionId"], "frontend")
         self.assertEqual(request["InvalidationBatch"]["Paths"], {
-            "Quantity": 7,
-            "Items": [
-                "/album/*",
-                "/api/public/albums*",
-                "/api/public/explore*",
-                "/api/public/featured-photos*",
-                "/api/public/random-photos*",
-                "/api/public/social/*",
-                "/video/*",
-            ],
+            "Quantity": 3,
+            "Items": ["/album/*", "/api/public/*", "/video/*"],
         })
         self.assertTrue(request["InvalidationBatch"]["CallerReference"].startswith("album-updated-"))
 
@@ -56,7 +48,7 @@ class CacheInvalidationTests(unittest.TestCase):
                 catalog=True, random_photos=True,
             )
         paths = self.client.create_invalidation.call_args.kwargs['InvalidationBatch']['Paths']
-        self.assertEqual(paths['Quantity'], 7)
+        self.assertEqual(paths['Quantity'], 3)
         covered = [
             '/api/public/albums', '/api/public/albums?category=travel&page=2',
             f'/api/public/albums/{ALBUM_ID}', f'/api/public/albums/{ALBUM_ID}?page=2',
@@ -65,53 +57,49 @@ class CacheInvalidationTests(unittest.TestCase):
             '/api/public/random-photos', '/api/public/random-photos?category=travel',
             f'/album/{ALBUM_ID}', f'/album/{ALBUM_ID}/', f'/video/{ALBUM_ID}',
             f'/api/public/social/album/{ALBUM_ID}', f'/api/public/social/video/{ALBUM_ID}',
+            '/api/public/stats',
         ]
         for url in covered:
             with self.subTest(url=url):
                 self.assertTrue(any(fnmatchcase(url, path) for path in paths['Items']))
-        for url in ['/api/admin/albums', '/api/public/stats', '/index.html', '/assets/app.js',
+        for url in ['/api/admin/albums', '/api/albums', '/index.html', '/assets/app.js',
                     f'/albums/{ALBUM_ID}/photo.jpg', f'/public-previews/{ALBUM_ID}/photo.webp']:
             with self.subTest(url=url):
                 self.assertFalse(any(fnmatchcase(url, path) for path in paths['Items']))
 
-    def test_album_only_batch_keeps_exact_scope_and_removes_duplicates(self):
-        with patch.object(cache_invalidation, "_client", return_value=self.client):
-            cache_invalidation.invalidate_public_api_batch(album_ids=[ALBUM_ID, ALBUM_ID])
-        self.assertEqual(self.client.create_invalidation.call_args.kwargs['InvalidationBatch']['Paths'], {
-            'Quantity': 5, 'Items': [
-                f'/album/{ALBUM_ID}*',
-                f'/api/public/albums/{ALBUM_ID}',
-                f'/api/public/social/album/{ALBUM_ID}',
-                f'/api/public/social/video/{ALBUM_ID}',
-                f'/video/{ALBUM_ID}*',
-            ],
-        })
+    def test_album_batches_use_three_wildcards_because_exact_paths_cost_more(self):
+        # One album needs five exact paths; CloudFront bills a wildcard like any
+        # other path, so every album batch collapses to the same three.
+        for albums in ([ALBUM_ID, ALBUM_ID], [f"{index}1111111-1111-4111-8111-111111111111" for index in range(1, 9)]):
+            with self.subTest(album_count=len(set(albums))), \
+                    patch.object(cache_invalidation, "_client", return_value=self.client):
+                cache_invalidation.invalidate_public_api_batch(album_ids=albums)
+                self.assertEqual(self.client.create_invalidation.call_args.kwargs['InvalidationBatch']['Paths'], {
+                    'Quantity': 3, 'Items': ['/album/*', '/api/public/*', '/video/*'],
+                })
 
-    def test_album_documents_cover_viewer_and_rewritten_paths_only_for_that_album(self):
-        other = "22222222-2222-4222-8222-222222222222"
+    def test_album_wildcards_cover_viewer_and_rewritten_paths_but_not_media(self):
         with patch.object(cache_invalidation, "_client", return_value=self.client):
             cache_invalidation.invalidate_public_api_batch(album_ids=[ALBUM_ID])
         items = self.client.create_invalidation.call_args.kwargs['InvalidationBatch']['Paths']['Items']
         # The social router rewrites /album/<id>[/] and /video/<id>[/] to the
         # anonymous social document, and CloudFront caches the rewritten URL.
         for url in (f'/album/{ALBUM_ID}', f'/album/{ALBUM_ID}/', f'/video/{ALBUM_ID}',
+                    f'/api/public/albums/{ALBUM_ID}',
                     f'/api/public/social/album/{ALBUM_ID}', f'/api/public/social/video/{ALBUM_ID}'):
             with self.subTest(url=url):
                 self.assertTrue(any(fnmatchcase(url, path) for path in items))
-        for url in (f'/album/{other}', f'/api/public/social/album/{other}', '/api/public/albums',
-                    f'/albums/{ALBUM_ID}/original/photo.jpg'):
+        for url in (f'/albums/{ALBUM_ID}/original/photo.jpg', f'/media/albums/{ALBUM_ID}/photo.jpg',
+                    '/api/admin/albums', '/index.html'):
             with self.subTest(url=url):
                 self.assertFalse(any(fnmatchcase(url, path) for path in items))
 
-    def test_many_album_documents_collapse_to_bounded_wildcards(self):
-        albums = [f"{index}1111111-1111-4111-8111-111111111111" for index in range(1, 9)]
+    def test_random_and_featured_only_refreshes_stay_exact(self):
         with patch.object(cache_invalidation, "_client", return_value=self.client):
-            cache_invalidation.invalidate_public_api_batch(album_ids=albums)
-        items = self.client.create_invalidation.call_args.kwargs['InvalidationBatch']['Paths']['Items']
-        # CloudFront allows only 15 wildcard paths in progress per distribution.
-        self.assertLessEqual(sum('*' in path for path in items), 3)
-        self.assertEqual([path for path in items if '*' in path], ['/album/*', '/api/public/social/*', '/video/*'])
-        self.assertEqual(len([path for path in items if path.startswith('/api/public/albums/')]), 8)
+            cache_invalidation.invalidate_public_api_batch(random_photos=True, featured_photos=True)
+        self.assertEqual(self.client.create_invalidation.call_args.kwargs['InvalidationBatch']['Paths'], {
+            'Quantity': 2, 'Items': ['/api/public/featured-photos*', '/api/public/random-photos*'],
+        })
 
     def test_catalog_does_not_skip_album_identity_validation(self):
         with patch.object(cache_invalidation, "_client", return_value=self.client):
@@ -260,13 +248,13 @@ class CacheInvalidationTests(unittest.TestCase):
         self.assertEqual(result, {"invalidated": True, "albumCount": 2, "catalog": False})
         self.client.create_invalidation.assert_called_once()
         items = self.client.create_invalidation.call_args.kwargs["InvalidationBatch"]["Paths"]["Items"]
-        self.assertEqual(items, sorted(set(items)))
+        # Two albums would need ten exact paths; the batch costs three.
+        self.assertEqual(items, ["/album/*", "/api/public/*", "/video/*"])
         for album_id in (ALBUM_ID, other):
-            for path in (f"/album/{album_id}*", f"/video/{album_id}*", f"/api/public/albums/{album_id}",
-                         f"/api/public/social/album/{album_id}", f"/api/public/social/video/{album_id}"):
-                with self.subTest(path=path):
-                    self.assertIn(path, items)
-        self.assertEqual(len(items), 10)
+            for url in (f"/album/{album_id}", f"/video/{album_id}", f"/api/public/albums/{album_id}",
+                        f"/api/public/social/album/{album_id}", f"/api/public/social/video/{album_id}"):
+                with self.subTest(url=url):
+                    self.assertTrue(any(fnmatchcase(url, path) for path in items))
 
     def test_random_photo_queue_message_purges_only_random_photo_paths(self):
         queue = Mock()
@@ -298,10 +286,102 @@ class CacheInvalidationTests(unittest.TestCase):
                 {"body": json.dumps({"version": 1, "catalog": True, "albumId": ALBUM_ID})},
             ]}, None)
         paths = self.client.create_invalidation.call_args.kwargs["InvalidationBatch"]["Paths"]
-        self.assertEqual(paths["Quantity"], 7)
-        self.assertIn("/api/public/albums*", paths["Items"])
-        self.assertIn("/api/public/explore*", paths["Items"])
-        self.assertIn("/api/public/social/*", paths["Items"])
+        self.assertEqual(paths, {"Quantity": 3, "Items": ["/album/*", "/api/public/*", "/video/*"]})
+
+
+
+class PublicRefreshQueueTests(unittest.TestCase):
+    """The shared queue forwards refresh requests to their builders."""
+
+    ENVIRONMENT = {
+        "FRONTEND_DISTRIBUTION_ID": "frontend",
+        "RANDOM_PHOTO_POOL_BUILDER_FUNCTION_NAME": "random-builder",
+        "HOVER_PREVIEW_MANIFEST_BUILDER_FUNCTION_NAME": "hover-builder",
+    }
+
+    def setUp(self):
+        cache_invalidation.reset_cache_invalidation_client_for_tests()
+        cache_invalidation_worker.reset_cache_invalidation_worker_client_for_tests()
+        self.cloudfront = Mock()
+        self.lambda_client = Mock()
+        self.lambda_client.invoke.return_value = {"StatusCode": 202}
+
+    def tearDown(self):
+        cache_invalidation.reset_cache_invalidation_client_for_tests()
+        cache_invalidation_worker.reset_cache_invalidation_worker_client_for_tests()
+
+    def run_worker(self, records, **environment):
+        with patch.dict(os.environ, {**self.ENVIRONMENT, **environment}), \
+                patch.object(cache_invalidation, "_client", return_value=self.cloudfront), \
+                patch.object(cache_invalidation_worker, "_lambda_client", return_value=self.lambda_client):
+            return cache_invalidation_worker.handler({"Records": records}, None)
+
+    def sent_records(self, *bodies):
+        return [{"messageId": f"m{index}", "body": body} for index, body in enumerate(bodies)]
+
+    def test_senders_messages_coalesce_into_one_run_per_builder(self):
+        import hover_preview_refresh
+        import random_pool_refresh
+        queue = Mock()
+        other = "22222222-2222-4222-8222-222222222222"
+        with patch.dict(os.environ, {"CACHE_INVALIDATION_QUEUE_URL": "https://sqs.test/public"}), \
+                patch.object(random_pool_refresh, "_client", return_value=queue), \
+                patch.object(hover_preview_refresh, "_client", return_value=queue):
+            random_pool_refresh.request_random_photo_pool_refresh()
+            random_pool_refresh.request_random_photo_pool_refresh()
+            hover_preview_refresh.request_hover_preview_refresh(other)
+            hover_preview_refresh.request_hover_preview_refresh(ALBUM_ID)
+            hover_preview_refresh.request_hover_preview_refresh(other)
+        self.assertEqual({call.kwargs["QueueUrl"] for call in queue.send_message.call_args_list},
+                         {"https://sqs.test/public"})
+        bodies = [call.kwargs["MessageBody"] for call in queue.send_message.call_args_list]
+        result = self.run_worker(self.sent_records(*bodies))
+        self.assertEqual(result["batchItemFailures"], [])
+        self.assertIs(result["invalidated"], False)
+        self.cloudfront.create_invalidation.assert_not_called()
+        calls = {call.kwargs["FunctionName"]: call.kwargs for call in self.lambda_client.invoke.call_args_list}
+        self.assertEqual(len(self.lambda_client.invoke.call_args_list), 2)
+        self.assertEqual({call["InvocationType"] for call in calls.values()}, {"Event"})
+        self.assertEqual(json.loads(calls["random-builder"]["Payload"]), {"source": "public-refresh-queue"})
+        self.assertEqual(json.loads(calls["hover-builder"]["Payload"]),
+                         {"source": "public-refresh-queue", "albumIds": [ALBUM_ID, other]})
+
+    def test_mixed_batch_still_sends_one_invalidation(self):
+        result = self.run_worker(self.sent_records(
+            json.dumps({"version": 1, "kind": "random-photo-refresh"}),
+            json.dumps({"version": 1, "albumId": ALBUM_ID, "catalog": True}),
+            json.dumps({"version": 1, "featuredPhotos": True}),
+        ))
+        self.assertTrue(result["invalidated"])
+        self.cloudfront.create_invalidation.assert_called_once()
+        self.lambda_client.invoke.assert_called_once()
+        self.assertEqual(result["batchItemFailures"], [])
+
+    def test_builder_dispatch_failure_redelivers_only_its_messages(self):
+        self.lambda_client.invoke.side_effect = [
+            ClientError({"Error": {"Code": "TooManyRequestsException"}}, "Invoke"),
+            {"StatusCode": 202},
+        ]
+        result = self.run_worker([
+            {"messageId": "random", "body": json.dumps({"version": 1, "kind": "random-photo-refresh"})},
+            {"messageId": "hover", "body": json.dumps(
+                {"version": 1, "kind": "hover-preview-refresh", "albumId": ALBUM_ID})},
+            {"messageId": "cache", "body": json.dumps({"version": 1, "randomPhotos": True})},
+        ])
+        self.assertEqual(result["batchItemFailures"], [{"itemIdentifier": "random"}])
+        self.assertTrue(result["invalidated"])
+
+    def test_unconfigured_builder_is_retried_not_dropped(self):
+        result = self.run_worker([{"messageId": "random", "body": json.dumps(
+            {"version": 1, "kind": "random-photo-refresh"})}], RANDOM_PHOTO_POOL_BUILDER_FUNCTION_NAME="")
+        self.assertEqual(result["batchItemFailures"], [{"itemIdentifier": "random"}])
+        self.lambda_client.invoke.assert_not_called()
+
+    def test_invalid_hover_album_is_discarded_like_other_malformed_messages(self):
+        result = self.run_worker([{"messageId": "bad", "body": json.dumps(
+            {"version": 1, "kind": "hover-preview-refresh", "albumId": "../admin"})}])
+        self.assertEqual(result, {"invalidated": False, "albumCount": 0, "catalog": False})
+        self.lambda_client.invoke.assert_not_called()
 
 
 if __name__ == "__main__":

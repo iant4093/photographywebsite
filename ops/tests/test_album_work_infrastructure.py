@@ -37,8 +37,19 @@ class AlbumWorkInfrastructureTests(unittest.TestCase):
         old = self.resources['CacheInvalidationWorkerFunction']['Properties']
         new = self.resources['AlbumWorkWorkerFunction']['Properties']
         self.assertEqual(new['Handler'], 'album_work_worker.handler')
-        self.assertEqual(new['Environment'], old['Environment'])
-        self.assertEqual(new['Policies'][0], old['Policies'][0])
+        # The shared public refresh queue worker also forwards refreshes to the
+        # random-photo and hover-preview builders; the album-work adapters match.
+        refresh_builders = {'RANDOM_PHOTO_POOL_BUILDER_FUNCTION_NAME': 'RandomPhotoPoolBuilderFunction',
+                            'HOVER_PREVIEW_MANIFEST_BUILDER_FUNCTION_NAME': 'HoverPreviewManifestBuilderFunction'}
+        old_variables = dict(old['Environment']['Variables'])
+        for variable, function in refresh_builders.items():
+            self.assertEqual(old_variables.pop(variable), {'Ref': function})
+        self.assertEqual(new['Environment'], {'Variables': old_variables})
+        old_invoke = json.loads(json.dumps(old['Policies'][0]))
+        targets = old_invoke['Statement'][0]['Resource']
+        for function in refresh_builders.values():
+            targets.remove({'Fn::GetAtt': [function, 'Arn']})
+        self.assertEqual(new['Policies'][0], old_invoke)
         self.assertNotIn('cloudfront:', json.dumps(new['Policies']))
         self.assertEqual(new['ReservedConcurrentExecutions'], 2); self.assertEqual(new['Timeout'], 30)
         self.assertEqual(new['RecursiveLoop'], 'Allow')
