@@ -680,6 +680,7 @@ Resources:
                   - logs:DescribeResourcePolicies
                   - logs:GetDataProtectionPolicy
                   - logs:ListTagsForResource
+                  - pricingplanmanager:GetSubscription
                   - s3:GetAccelerateConfiguration
                   - s3:GetAnalyticsConfiguration
                   - s3:GetBucketAbac
