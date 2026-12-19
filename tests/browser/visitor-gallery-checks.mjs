@@ -193,7 +193,8 @@ async function photoDetailCase(width) {
     try {
         const albumId = '11111111-1111-4111-8111-000000000001'
         const photoId = fixture(1).photos[0].id
-        const photo = page.locator('.linen-lightbox-photo-frame.is-loaded:not(.is-outgoing) img.linen-lightbox-edited')
+        const photo = page.locator('.linen-lightbox-photo-frame.is-loaded:not(.is-outgoing) img.linen-lightbox-edited:not(.linen-lightbox-photo-detail)')
+        const detail = page.locator('.linen-lightbox-photo-frame.is-loaded:not(.is-outgoing) img.linen-lightbox-photo-detail')
         await page.goto(origin + '/album/' + albumId + '?photo=' + photoId)
         await photo.waitFor()
         // The next photo starts downloading on dwell. Leaving that photo
@@ -206,16 +207,21 @@ async function photoDetailCase(width) {
         const aborted = page.waitForEvent('requestfailed', { predicate: failed => failed.url() === request.url() })
         await page.keyboard.press('ArrowRight')
         await aborted
-        await photo.and(page.locator('[src^="blob:"]:not([srcset])')).waitFor()
-        const target = await photo.evaluate(async image => {
+        await detail.and(page.locator('[src^="blob:"]:not([srcset])')).waitFor()
+        await page.waitForFunction(() => getComputedStyle(document.querySelector('.linen-lightbox-photo-detail')).opacity === '1')
+        const target = await detail.evaluate(async image => {
             await image.decode()
             const rect = image.getBoundingClientRect()
+            const preview = image.parentElement.querySelector('img.linen-lightbox-edited:not(.linen-lightbox-photo-detail)')
             return {
                 hit: document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === image,
                 width: image.naturalWidth,
+                // The preview stays painted underneath so a slow paint of the
+                // original never exposes the backdrop.
+                previewKept: Boolean(preview?.isConnected && preview.complete),
             }
         })
-        assert.deepEqual(target, { hit: true, width: 1920 }, 'The full-resolution file must be the image under the pointer')
+        assert.deepEqual(target, { hit: true, width: 1920, previewKept: true }, 'The full-resolution file must be the image under the pointer, over the kept preview')
         assert.deepEqual(errors, [])
         const result = { engine, width, check: 'photo dwell upgrades the save target and aborts skipped transfers', passed: true }
         outcomes.push(result); console.log(JSON.stringify(result))
@@ -1147,7 +1153,7 @@ async function mobileMediaMotionCase() {
 
         const dialog = page.locator('.linen-photo-lightbox')
         const backdrop = page.locator('.linen-lightbox-page-backdrop')
-        const photo = dialog.locator('.is-loaded:not(.is-outgoing) img.linen-lightbox-edited')
+        const photo = dialog.locator('.is-loaded:not(.is-outgoing) img.linen-lightbox-edited:not(.linen-lightbox-photo-detail)')
         const tile = page.locator('main [data-lightbox-item]').first()
         const readDocumentPaint = () => [document.documentElement, document.body].map(node => getComputedStyle(node).backgroundColor)
         const documentPaint = await page.evaluate(readDocumentPaint)
