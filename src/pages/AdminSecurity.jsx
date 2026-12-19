@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import QRCode from 'qrcode'
 import { AdminPage, Field, Notice, Panel, PanelLoading, StatusDot } from '../components/admin/AdminKit'
+import PasskeysPanel from '../components/admin/PasskeysPanel'
 import { useAuth } from '../context/auth'
 
 const ISSUER = 'Ian Truong Photography'
@@ -127,9 +128,10 @@ function AdminSecurity() {
     if (adminMfaStatus === 'enabled') {
         return (
             <AdminPage title="Security" narrow>
+                <PasskeysPanel />
                 <Panel title="Two-factor authentication is enabled" action={<StatusDot tone="ok">On</StatusDot>}>
                     <p style={{ margin: 0, color: 'var(--admin-ink-soft)', fontSize: '0.9rem', lineHeight: 1.55 }}>
-                        Sign-in needs your password and an app code.
+                        Password sign-in needs your password and an app code.
                     </p>
                 </Panel>
             </AdminPage>

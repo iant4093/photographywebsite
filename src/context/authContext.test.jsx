@@ -53,6 +53,11 @@ vi.mock('amazon-cognito-identity-js', () => {
         cognito.globalSignOutError ? callbacks.onFailure(cognito.globalSignOutError) : callbacks.onSuccess('SUCCESS')
       ))
       this.signOut = vi.fn()
+      this.client = {
+        request: vi.fn((operation, params, callback) => (
+          cognito.clientError ? callback(cognito.clientError) : callback(null, cognito.clientResponses[operation] || {})
+        )),
+      }
       this.revokeToken = vi.fn(({ callback }) => cognito.revokeHandler ? cognito.revokeHandler(callback) : callback())
       cognito.users.push(this)
     }
@@ -98,6 +103,13 @@ function Harness({ signal }) {
     <button onClick={() => invoke(auth.completeAdminMfaSetup('123456'))}>complete-mfa-setup</button>
     <button onClick={() => invoke(auth.refreshAdminMfaStatus())}>refresh-mfa-status</button>
     <button onClick={() => invoke(auth.getIdToken())}>token</button>
+    <button onClick={() => invoke(auth.startPasskeyLogin('admin@example.com', 'turn', signal))}>passkey-start</button>
+    <button onClick={() => invoke(auth.completePasskeyLogin({ email: 'admin@example.com', credential: { id: 'cred' }, challengeSession: 'pk' }))}>passkey-complete</button>
+    <button onClick={() => invoke(auth.loadAdminPasskeys().then(value => { window.loadedPasskeys = value }))}>load-passkeys</button>
+    <button onClick={() => invoke(auth.beginAdminPasskeySetup().then(value => { window.passkeyOptions = value }))}>begin-passkey</button>
+    <button onClick={() => invoke(auth.completeAdminPasskeySetup({ id: 'new' }))}>complete-passkey</button>
+    <button onClick={() => invoke(auth.enableAdminPasskeySignIn())}>enable-passkey</button>
+    <button onClick={() => invoke(auth.removeAdminPasskey('cred-1', 0))}>remove-last-passkey</button>
     <button onClick={auth.logout}>logout</button>
   </div>
 }
@@ -125,7 +137,116 @@ describe('AuthProvider', () => {
     cognito.preferenceError = null
     cognito.globalSignOutError = null
     cognito.revokeHandler = null
+    cognito.clientError = null
+    cognito.clientResponses = {}
     vi.stubGlobal('fetch', vi.fn())
+  })
+
+  it('starts and completes a passkey sign-in through the login proxy', async () => {
+    const options = { challenge: 'abc', rpId: 'iantruongphotography.com' }
+    fetch
+      .mockResolvedValueOnce(response({ ChallengeName: 'WEB_AUTHN', Session: 'pk', CredentialRequestOptions: options }))
+      .mockResolvedValueOnce(response({ AuthenticationResult: {
+        IdToken: jwt({ email: 'admin@example.com', 'cognito:groups': ['Admins'] }), AccessToken: 'access', RefreshToken: 'refresh',
+      } }))
+    cognito.userData = { UserMFASettingList: ['SOFTWARE_TOKEN_MFA', 'WEB_AUTHN_MFA'] }
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'passkey-start' }))
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('WEB_AUTHN'))
+    expect(fetch.mock.calls[0][0]).toMatch(/\/login$/)
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ email: 'admin@example.com', method: 'passkey', turnstileToken: 'turn' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'passkey-complete' }))
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('admin@example.com|admin|signed|enabled'))
+    expect(fetch.mock.calls[1][0]).toMatch(/\/login\/challenge$/)
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      email: 'admin@example.com', challengeName: 'WEB_AUTHN', credential: { id: 'cred' }, session: 'pk',
+    })
+  })
+
+  it('maps passkey sign-in failures without revealing account details', async () => {
+    fetch
+      .mockResolvedValueOnce(response({}, 401))
+      .mockResolvedValueOnce(response({}, 429))
+      .mockResolvedValueOnce(response({ ChallengeName: 'SELECT_CHALLENGE', Session: 's' }))
+      .mockResolvedValueOnce(response({}, 401))
+      .mockResolvedValueOnce(response({}, 500))
+      .mockResolvedValueOnce(response({ ChallengeName: 'WEB_AUTHN', Session: 'x' }))
+    mount()
+    for (const expected of ['isn’t available for this account', 'Too many login attempts', 'temporarily unavailable']) {
+      fireEvent.click(screen.getByRole('button', { name: 'passkey-start' }))
+      await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent(expected))
+    }
+    for (const expected of ['wasn’t accepted', 'temporarily unavailable', 'response was incomplete']) {
+      fireEvent.click(screen.getByRole('button', { name: 'passkey-complete' }))
+      await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent(expected))
+    }
+    expect(screen.getByTestId('state')).toHaveTextContent('out')
+  })
+
+  it('manages an admin’s passkeys with their own access token', async () => {
+    fetch.mockResolvedValueOnce(response({ AuthenticationResult: {
+      IdToken: jwt({ email: 'admin@example.com', 'cognito:groups': ['Admins'] }), AccessToken: 'access', RefreshToken: 'refresh',
+    } }))
+    cognito.userData = { UserMFASettingList: ['SOFTWARE_TOKEN_MFA'] }
+    cognito.clientResponses = {
+      ListWebAuthnCredentials: { Credentials: [{ CredentialId: 'cred-1', FriendlyCredentialName: 'iCloud Keychain', CreatedAt: 1797595200, AuthenticatorAttachment: 'platform' }] },
+      StartWebAuthnRegistration: { CredentialCreationOptions: { challenge: 'create' } },
+    }
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'login' }))
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('admin|signed|enabled'))
+    const client = cognito.users.at(-1).client
+    const calls = () => client.request.mock.calls.map(([operation, params]) => [operation, params])
+
+    fireEvent.click(screen.getByRole('button', { name: 'load-passkeys' }))
+    await waitFor(() => expect(window.loadedPasskeys).toBeDefined())
+    expect(window.loadedPasskeys).toEqual({
+      passkeys: [{ id: 'cred-1', name: 'iCloud Keychain', createdAt: new Date(1797595200 * 1000), attachment: 'platform' }],
+      totpEnabled: true,
+      passkeySignInEnabled: false,
+    })
+    expect(calls()[0]).toEqual(['ListWebAuthnCredentials', { MaxResults: 20, AccessToken: 'access' }])
+
+    fireEvent.click(screen.getByRole('button', { name: 'begin-passkey' }))
+    await waitFor(() => expect(window.passkeyOptions).toEqual({ challenge: 'create' }))
+
+    client.request.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'complete-passkey' }))
+    await waitFor(() => expect(client.request).toHaveBeenCalledTimes(2))
+    expect(calls()).toEqual([
+      ['CompleteWebAuthnRegistration', { Credential: { id: 'new' }, AccessToken: 'access' }],
+      ['SetUserMFAPreference', {
+        SoftwareTokenMfaSettings: { Enabled: true, PreferredMfa: true },
+        WebAuthnMfaSettings: { Enabled: true },
+        AccessToken: 'access',
+      }],
+    ])
+
+    client.request.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'remove-last-passkey' }))
+    await waitFor(() => expect(client.request).toHaveBeenCalledTimes(2))
+    expect(calls()[0]).toEqual(['DeleteWebAuthnCredential', { CredentialId: 'cred-1', AccessToken: 'access' }])
+    expect(calls()[1][1].WebAuthnMfaSettings).toEqual({ Enabled: false })
+
+    cognito.clientError = new Error('raw provider detail')
+    fireEvent.click(screen.getByRole('button', { name: 'enable-passkey' }))
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('passkey sign-in couldn’t be turned on'))
+    expect(screen.getByTestId('result')).not.toHaveTextContent('raw provider detail')
+    delete window.loadedPasskeys
+    delete window.passkeyOptions
+  })
+
+  it('refuses passkey management for non-admin accounts', async () => {
+    fetch.mockResolvedValueOnce(response({ AuthenticationResult: {
+      IdToken: jwt({ email: 'viewer@example.com', 'cognito:groups': [] }), AccessToken: 'access', RefreshToken: 'refresh',
+    } }))
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'login' }))
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('viewer|signed'))
+    fireEvent.click(screen.getByRole('button', { name: 'begin-passkey' }))
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('Administrator access is required'))
+    expect(cognito.users.at(-1).client.request).not.toHaveBeenCalled()
   })
 
   it('migrates an open tab session to persistent storage', async () => {

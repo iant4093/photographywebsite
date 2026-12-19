@@ -337,6 +337,7 @@ export function AuthProvider({ children }) {
                     challengeName: data.ChallengeName,
                     challengeSession: data.Session,
                     challengeParameters: data.ChallengeParameters || {},
+                    ...(data.CredentialRequestOptions ? { credentialRequestOptions: data.CredentialRequestOptions } : {}),
                 }
             }
             return await establishSession(input.email, data.AuthenticationResult, generation, () => {
@@ -355,6 +356,36 @@ export function AuthProvider({ children }) {
     ), [authenticate])
     const completeNewPassword = useCallback((input) => authenticate('password', input), [authenticate])
     const completeMfa = useCallback((input) => authenticate('mfa', input), [authenticate])
+    // Passkey sign-in is two requests around the browser's passkey prompt:
+    // start (Turnstile-checked) returns a WEB_AUTHN challenge, complete sends
+    // the signed assertion and establishes the session.
+    const startPasskeyLogin = useCallback((email, turnstileToken, signal) => (
+        authenticate('passkey', { email, turnstileToken, signal })
+    ), [authenticate])
+    const completePasskeyLogin = useCallback((input) => authenticate('passkey-complete', input), [authenticate])
+
+    const adminPasskeyAction = useCallback(async (run) => {
+        const generation = sessionGeneration.current
+        if (!user || !isAdmin) throw new Error('Administrator access is required.')
+        const actions = await import('../utils/authActions')
+        assertCurrentSession(generation)
+        return run(actions, () => assertCurrentSession(generation))
+    }, [assertCurrentSession, isAdmin, user])
+    const loadAdminPasskeys = useCallback(() => adminPasskeyAction(
+        ({ readPasskeys }, assertCurrent) => readPasskeys(user, assertCurrent),
+    ), [adminPasskeyAction, user])
+    const beginAdminPasskeySetup = useCallback(() => adminPasskeyAction(
+        ({ beginPasskeySetup }, assertCurrent) => beginPasskeySetup(user, assertCurrent),
+    ), [adminPasskeyAction, user])
+    const completeAdminPasskeySetup = useCallback((credential) => adminPasskeyAction(
+        ({ completePasskeySetup }, assertCurrent) => completePasskeySetup(user, credential, assertCurrent),
+    ), [adminPasskeyAction, user])
+    const enableAdminPasskeySignIn = useCallback(() => adminPasskeyAction(
+        ({ setPasskeySignIn }, assertCurrent) => setPasskeySignIn(user, true, assertCurrent),
+    ), [adminPasskeyAction, user])
+    const removeAdminPasskey = useCallback((credentialId, remaining) => adminPasskeyAction(
+        ({ deletePasskey }, assertCurrent) => deletePasskey(user, credentialId, remaining, assertCurrent),
+    ), [adminPasskeyAction, user])
 
     const logout = useCallback(() => {
         const credentials = storedRefreshToken()
@@ -394,17 +425,31 @@ export function AuthProvider({ children }) {
         login,
         completeNewPassword,
         completeMfa,
+        startPasskeyLogin,
+        completePasskeyLogin,
         refreshAdminMfaStatus,
         beginAdminMfaSetup,
         completeAdminMfaSetup,
+        loadAdminPasskeys,
+        beginAdminPasskeySetup,
+        completeAdminPasskeySetup,
+        enableAdminPasskeySignIn,
+        removeAdminPasskey,
         logout,
         getIdToken,
     }), [
         adminMfaStatus,
         beginAdminMfaSetup,
+        beginAdminPasskeySetup,
         completeAdminMfaSetup,
+        completeAdminPasskeySetup,
         completeMfa,
         completeNewPassword,
+        completePasskeyLogin,
+        enableAdminPasskeySignIn,
+        loadAdminPasskeys,
+        removeAdminPasskey,
+        startPasskeyLogin,
         getIdToken,
         isAdmin,
         loading,
