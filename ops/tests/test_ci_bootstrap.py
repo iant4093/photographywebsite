@@ -170,6 +170,8 @@ class CiBootstrapTemplateTests(unittest.TestCase):
             "lambda:GetEventSourceMapping",
             "lambda:GetPolicy",
             "lambda:ListTags",
+            # The WAF stack's Free-plan subscription; without it drift fails closed.
+            "pricingplanmanager:GetSubscription",
             "s3:GetBucketPolicy",
             "s3:ListBucket",
             "wafv2:GetWebACL",
