@@ -89,7 +89,7 @@ describe('UserDashboard', () => {
     expect(api.fetchAlbum.mock.calls.every(([id]) => id === 'photo')).toBe(true)
   })
 
-  it('uses only owned albums for section navigation, sorting, year filters, and statistics', async () => {
+  it('uses only owned albums for the title band, sorting, year filters, and statistics', async () => {
     api.fetchAlbumsFiltered.mockResolvedValue([
       { ...albums[0], createdAt: '2026-06-01T12:00:00Z', imageCount: 2 },
       { ...albums[0], albumId: 'older', title: 'Older portraits', createdAt: '2025-06-01T12:00:00Z', imageCount: 5 },
@@ -97,10 +97,13 @@ describe('UserDashboard', () => {
       { ...albums[4], category: 'Secret category', imageCount: 100 },
     ])
     mounted()
-    const nav = within(await screen.findByRole('navigation', { name: 'Your photos sections' }))
-    expect(nav.getAllByRole('button').map(button => button.textContent)).toEqual(['People', 'Travel'])
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your Photos' })).toBeInTheDocument()
+    const sectionOrder = () => screen.getAllByRole('heading', { level: 2 }).map(heading => heading.textContent)
+    expect(sectionOrder()).toEqual(['People', 'Travel'])
     selectChoice(screen.getByRole('combobox', { name: 'Sort photos sections' }), '4')
-    expect(nav.getAllByRole('button').map(button => button.textContent)).toEqual(['Travel', 'People'])
+    expect(sectionOrder()).toEqual(['Travel', 'People'])
+    // Travel spans one year, so it has no year filter to offer.
+    expect(screen.queryByRole('combobox', { name: 'Filter Travel photos albums by year' })).toBeNull()
     selectChoice(screen.getByRole('combobox', { name: 'Filter People photos albums by year' }), '2025')
     expect(screen.getByText('Older portraits')).toBeInTheDocument()
     expect(screen.queryByText('Portraits')).toBeNull()
@@ -109,11 +112,13 @@ describe('UserDashboard', () => {
     const stats = within(await screen.findByRole('dialog', { name: 'People photos statistics' }))
     expect(stats.getByText('2')).toBeVisible()
     expect(stats.getByText('7')).toBeVisible()
-    fireEvent.click(stats.getByRole('button', { name: 'Close section statistics' }))
-    const target = screen.getByRole('region', { name: 'People photos' })
-    target.scrollIntoView = vi.fn()
-    fireEvent.click(nav.getByRole('button', { name: 'People' }))
-    expect(target.scrollIntoView).toHaveBeenCalled()
+  })
+
+  it('hides the section sort when there is only one section', async () => {
+    api.fetchAlbumsFiltered.mockResolvedValue([albums[0]])
+    mounted()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Your Photos' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: 'Sort photos sections' })).toBeNull()
   })
 
   it('shows private album stats and confines favorites and downloads to the selected section', async () => {
@@ -256,7 +261,7 @@ describe('UserDashboard', () => {
       else rejectRefresh(new Error('Old selection refresh failed'))
       await pendingRefresh.catch(() => {})
     })
-    expect(screen.getByText('Uncategorized photos', { selector: 'h2' })).toBeInTheDocument()
+    expect(screen.getByText('Uncategorized photos', { selector: 'h1' })).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Photo viewer for Uncategorized photos' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: /^Photograph \d/ })).toHaveAttribute('src', 'https://x.test/new-two')
     expect(screen.getByText('2 / 2')).toBeInTheDocument()
