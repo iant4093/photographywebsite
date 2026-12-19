@@ -26,6 +26,15 @@ describe('museum map geometry', () => {
     const layout = buildMuseumLayout(buildMuseumCatalog(developmentMuseumFixtureAlbums('archive')))
     const gallery = museumMapSpace(layout)
 
+    it('shows the whole gallery at once on a short desktop window', () => {
+        // A 900 px tall browser leaves a map canvas of about 540 x 1150 px.
+        const view = museumMapView(gallery.bounds, 1150, 540, { x: 0, z: 9 }, { minScale: gallery.minScale })
+        expect(view).toMatchObject({ windowedX: false, windowedZ: false })
+        // Fourteen rooms (three bays more than this fixture's seven) still fit a 700 px window.
+        const longer = { ...gallery.bounds, minZ: gallery.bounds.minZ - 3 * MUSEUM_DIMENSIONS.baySpacing }
+        expect(museumMapView(longer, 1150, 360, { x: 0, z: 9 }, { minScale: gallery.minScale }).windowedZ).toBe(false)
+    })
+
     it('draws the main gallery from its layout: hall, rooms, doorways and album doors', () => {
         expect(gallery).toMatchObject({ kind: 'gallery', title: 'Main gallery', subtitle: `${layout.rooms.length} rooms` })
         expect(gallery.floors).toHaveLength(1 + layout.rooms.length)
