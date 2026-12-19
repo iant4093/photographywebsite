@@ -11,14 +11,15 @@ function simulator(profile = museumResolutionProfile(phone)) {
     return {
         controller,
         changes,
-        frame(delta, enabled = true) {
+        frame(delta, enabled = true, { work = 0, gpu = null } = {}) {
             now += delta
-            const dpr = controller.sample(now, enabled)
+            const dpr = controller.sample(now, enabled, work)
+            if (gpu !== null) controller.recordGpu(typeof gpu === 'function' ? gpu(controller.snapshot().dpr) : gpu)
             if (dpr !== null) changes.push({ now, dpr })
             return dpr
         },
-        run(duration, delta = 1000 / 60, enabled = true) {
-            for (let elapsed = 0; elapsed < duration; elapsed += delta) this.frame(delta, enabled)
+        run(duration, delta = 1000 / 60, enabled = true, load = {}) {
+            for (let elapsed = 0; elapsed < duration; elapsed += delta) this.frame(delta, enabled, load)
         },
     }
 }
@@ -67,31 +68,32 @@ describe('museum resolution profiles', () => {
         expect(profile.initialDpr).toBe(1.25)
     })
 
-    it('starts a Retina laptop near native with MSAA inside the desktop pixel budgets', () => {
+    it('starts a Retina laptop at a pixel budget an integrated GPU sustains, with room to rise', () => {
         const laptop = { width: 1440, height: 800, devicePixelRatio: 2 }
         const profile = museumResolutionProfile(laptop)
-        expect(profile).toMatchObject({ initialDpr: 1.44, minDpr: 0.8, maxDpr: 1.86, antialias: true })
-        expect(1440 * 800 * profile.initialDpr ** 2).toBeLessThanOrEqual(2_400_000)
+        expect(profile).toMatchObject({ initialDpr: 1.25, minDpr: 0.8, maxDpr: 1.86, antialias: true, desktop: true })
+        expect(1440 * 800 * profile.initialDpr ** 2).toBeLessThanOrEqual(1_800_000)
         expect(1440 * 800 * profile.maxDpr ** 2).toBeLessThanOrEqual(4_000_000)
-        // A smaller window starts at 1.5 and may climb to native.
-        expect(museumResolutionProfile({ ...laptop, width: 1100, height: 700 })).toMatchObject({ initialDpr: 1.5, maxDpr: 2 })
-        // Firefox on a Mac now antialiases as well.
-        expect(museumResolutionProfile({ ...laptop, firefox: true })).toMatchObject({ initialDpr: 1.44, antialias: true })
+        // A MacBook Air window starts just under 1.25 (1.8 MP).
+        expect(museumResolutionProfile({ ...laptop, height: 820 })).toMatchObject({ initialDpr: 1.23 })
+        // Firefox draws without MSAA on every desktop, at more pixels.
+        expect(museumResolutionProfile({ ...laptop, firefox: true })).toMatchObject({ initialDpr: 1.4, antialias: false })
+        expect(museumResolutionProfile({ ...laptop, height: 820, firefox: true })).toMatchObject({ initialDpr: 1.39 })
     })
 
     it.each([
-        [1920, 960, 1, 1, 1],
+        [1920, 960, 1, 0.98, 1],
         [3840, 2000, 1, 0.8, 0.8],
-        [2560, 1300, 1.5, 0.84, 1.09],
+        [2560, 1300, 1.5, 0.8, 1.09],
     ])('fits a %sx%s desktop at native %s within the budgets and the old 0.8 floor', (width, height, devicePixelRatio, initialDpr, maxDpr) => {
         expect(museumResolutionProfile({ width, height, devicePixelRatio })).toMatchObject({ initialDpr, minDpr: 0.8, maxDpr })
     })
 
     it('keeps the Windows Firefox and touch Firefox antialiasing exceptions', () => {
         expect(museumResolutionProfile({ width: 1920, height: 960, devicePixelRatio: 1.5, firefox: true, windowsFirefox: true }))
-            .toMatchObject({ initialDpr: 1, minDpr: 0.68, maxDpr: 1.47, antialias: false })
+            .toMatchObject({ initialDpr: 0.98, minDpr: 0.68, maxDpr: 1.47, antialias: false })
         expect(museumResolutionProfile({ ...phone, firefox: true }).antialias).toBe(false)
-        expect(museumResolutionProfile({ ...phone, firefox: true })).not.toHaveProperty('overloadAverageMs')
+        expect(museumResolutionProfile({ ...phone, firefox: true })).not.toHaveProperty('desktop')
     })
 
     it.each([undefined, null, NaN, Infinity, -Infinity, 0, -20, '3'])(
@@ -255,37 +257,6 @@ describe('museum adaptive resolution', () => {
         expect(sim.controller.snapshot().dpr).toBe(profile.initialDpr)
     })
 
-    it('raises a healthy desktop toward native resolution and stops at its maximum', () => {
-        const sim = simulator(museumResolutionProfile({ width: 1440, height: 800, devicePixelRatio: 2 }))
-        sim.run(60_000)
-        expect(sim.changes.map(change => change.dpr)).toEqual([1.59, 1.74, 1.86])
-    })
-
-    it('drops an overloaded desktop to its estimated sustainable ratio in one step, then retries slowly', () => {
-        const sim = simulator(museumResolutionProfile({ width: 1440, height: 800, devicePixelRatio: 2 }))
-        // Alternating 60/30 fps: below ~45 fps for the whole window.
-        for (let frame = 0; frame < 260; frame += 1) sim.frame(frame % 2 ? 1000 / 30 : 1000 / 60)
-        expect(sim.changes).toHaveLength(1)
-        expect(sim.changes[0].dpr).toBeCloseTo(1.44 * Math.sqrt(16.7 / 25), 2)
-        // Healthy again: climb back in ordinary steps, but the failed 1.44
-        // needs a much longer healthy streak.
-        sim.run(16_000)
-        expect(sim.changes.map(change => change.dpr)).toEqual([1.18, 1.33])
-        sim.run(10_000)
-        expect(sim.changes).toHaveLength(2)
-        sim.run(16_000)
-        expect(sim.changes.at(-1).dpr).toBe(1.48)
-    })
-
-    it('never drops below the desktop floor and ignores a steady 45 fps', () => {
-        const steady = simulator(museumResolutionProfile({ width: 1920, height: 960, devicePixelRatio: 1 }))
-        steady.run(30_000, 1000 / 45)
-        expect(steady.changes).toHaveLength(0)
-        const slow = simulator(museumResolutionProfile({ width: 1920, height: 960, devicePixelRatio: 1 }))
-        slow.run(60_000, 100)
-        expect(slow.changes.map(change => change.dpr)).toEqual([0.8])
-    })
-
     it('reset clears pending measurements but preserves the current drawing-buffer resolution', () => {
         const sim = simulator()
         sim.run(4_100, 100)
@@ -312,5 +283,111 @@ describe('museum adaptive resolution', () => {
     it('normalizes a malformed controller profile without allowing inverted bounds', () => {
         const controller = createMuseumResolutionController({ minDpr: 1, initialDpr: 9, maxDpr: 0.5 })
         expect(controller.snapshot().dpr).toBe(1)
+    })
+})
+
+describe('desktop resolution governor', () => {
+    const laptop = () => museumResolutionProfile({ width: 1440, height: 800, devicePixelRatio: 2 })
+    const idle = { work: 2 }
+
+    it('holds its starting ratio at 60 Hz without a GPU timer: a capped frame rate proves no headroom', () => {
+        const sim = simulator(laptop())
+        sim.run(60_000, 1000 / 60, true, idle)
+        expect(sim.changes).toHaveLength(0)
+    })
+
+    it('rises on a 120 Hz display only after three windows of spare frame time', () => {
+        const sim = simulator(laptop())
+        sim.run(7_900, 1000 / 120, true, idle)
+        expect(sim.changes).toHaveLength(0)
+        sim.run(300, 1000 / 120, true, idle)
+        expect(sim.changes.map(change => change.dpr)).toEqual([1.4])
+        // A 120 Hz display falling to 60 Hz at a higher ratio is healthy: no
+        // drop, and no further rise.
+        sim.run(30_000, 1000 / 60, true, idle)
+        expect(sim.changes.map(change => change.dpr)).toEqual([1.4])
+    })
+
+    it('rises with measured GPU headroom and stops where the GPU would exceed 9 ms', () => {
+        const sim = simulator(laptop())
+        // GPU time scales with pixels: 5 ms at 1.25.
+        const gpu = dpr => 5 * (dpr / 1.25) ** 2
+        sim.run(60_000, 1000 / 60, true, { work: 2, gpu })
+        expect(sim.changes.map(change => change.dpr)).toEqual([1.4, 1.55])
+        expect(gpu(1.7)).toBeGreaterThan(9)
+    })
+
+    it('drops a GPU-bound desktop in one step to the ratio its GPU sustains', () => {
+        const sim = simulator(laptop())
+        // 24 ms frames, 22 ms of them on the GPU at 1.25, for two windows.
+        sim.run(4_100, 24, true, { work: 3, gpu: 22 })
+        expect(sim.changes).toHaveLength(0)
+        sim.run(2_000, 24, true, { work: 3, gpu: 22 })
+        expect(sim.changes).toHaveLength(1)
+        expect(sim.changes[0].dpr).toBeCloseTo(1.25 * Math.sqrt(10 / 22), 2)
+    })
+
+    it('steps down for frequent missed frames and for sustained hitching on the GPU', () => {
+        const missed = simulator(laptop())
+        for (let frame = 0; frame < 400; frame += 1) missed.frame(frame % 6 ? 1000 / 60 : 1000 / 30, true, { work: 2, gpu: 15 })
+        expect(missed.changes).toHaveLength(1)
+
+        const hitching = simulator(laptop())
+        for (let frame = 0; frame < 500; frame += 1) hitching.frame(frame % 30 ? 1000 / 60 : 70, true, idle)
+        expect(hitching.changes).toHaveLength(1)
+        expect(hitching.changes[0].now).toBeGreaterThan(5_900)
+    })
+
+    it('waits out a second of loading that looks GPU-bound', () => {
+        const sim = simulator(laptop())
+        sim.run(2_500, 1000 / 60, true, idle)
+        sim.run(1_500, 40, true, idle)
+        sim.run(30_000, 1000 / 60, true, idle)
+        expect(sim.changes).toHaveLength(0)
+    })
+
+    it('leaves the ratio alone when the main thread, not the GPU, is slow', () => {
+        const busy = simulator(laptop())
+        busy.run(30_000, 30, true, { work: 28 })
+        expect(busy.changes).toHaveLength(0)
+        const timed = simulator(laptop())
+        timed.run(30_000, 30, true, { work: 4, gpu: 5 })
+        expect(timed.changes).toHaveLength(0)
+        // Loading hitches happen on the main thread too.
+        const loading = simulator(laptop())
+        for (let frame = 0; frame < 3000; frame += 1) {
+            const hitch = frame % 20 === 0
+            loading.frame(hitch ? 120 : 1000 / 60, true, { work: hitch ? 115 : 3 })
+        }
+        expect(loading.changes).toHaveLength(0)
+    })
+
+    it('undoes a drop that did not speed frames up and does not guess again', () => {
+        const sim = simulator(laptop())
+        // 30 fps whatever the ratio (a compositor limit), main thread idle.
+        sim.run(60_000, 1000 / 30, true, idle)
+        expect(sim.changes.map(change => change.dpr)).toEqual([0.84, 1.25])
+    })
+
+    it('never returns to a ratio that was too slow, so it cannot oscillate', () => {
+        const sim = simulator(laptop())
+        // The GPU needs 13 ms at 1.25 and frames suffer above 11 ms of GPU.
+        const gpu = dpr => 13 * (dpr / 1.25) ** 2
+        const frame = dpr => (gpu(dpr) > 11 ? 24 : 1000 / 60)
+        for (let elapsed = 0; elapsed < 120_000;) {
+            const delta = frame(sim.controller.snapshot().dpr)
+            sim.frame(delta, true, { work: 2, gpu })
+            elapsed += delta
+        }
+        const ratios = sim.changes.map(change => change.dpr)
+        expect(ratios[0]).toBeLessThan(1.25)
+        expect(ratios.length).toBeLessThanOrEqual(3)
+        expect(Math.max(...ratios.slice(1), 0)).toBeLessThan(1.25)
+    })
+
+    it('never drops below the desktop floor', () => {
+        const slow = simulator(museumResolutionProfile({ width: 1920, height: 960, devicePixelRatio: 1 }))
+        slow.run(60_000, 100, true, { work: 2, gpu: 95 })
+        expect(slow.changes.map(change => change.dpr)).toEqual([0.8])
     })
 })

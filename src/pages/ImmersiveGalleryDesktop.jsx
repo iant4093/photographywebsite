@@ -3,11 +3,11 @@ import '../components/DisclosureMotion.css'
 /* eslint-disable react-hooks/immutability -- Three.js cameras are intentionally mutable scene objects. */
 import { addAfterEffect, Canvas, useFrame, useLoader, useThree } from '@react-three/fiber'
 import { decode as decodeBlurhash } from 'blurhash'
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Activity, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import * as THREE from 'three'
 import { imageHeaderSize } from '../utils/imageHeaderSize'
-import { buildMuseumPhotoRoom, isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
+import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
 import { MuseumPhotoRoom, preloadMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -82,6 +82,8 @@ import { MUSEUM_AVATARS, museumAvatarPreviewView } from '../utils/museumAvatars'
 import { museumDemoCrowdCount } from '../utils/museumCrowdDemo'
 import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
+import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
+import { compileInSlices, museumWarmDraw } from '../components/museum/museumCompileSlices'
 import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
 import MuseumEmoteWheel from '../components/museum/MuseumEmoteWheel'
 import MuseumJoinOptions from '../components/museum/MuseumJoinOptions'
@@ -101,6 +103,7 @@ import { createMuseumCeilingFixtureGeometry, createMuseumSignFrameGeometry, crea
 import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
 import { createMuseumFrameDriver } from '../utils/museumFrameDriver'
 import { museumResolutionProfile } from '../utils/museumResolution'
+import { museumGpuTimer } from '../utils/museumGpuTimer'
 import { createMuseumArchBand } from '../utils/museumArchitecture'
 import { MUSEUM_MATERIAL_TEXTURES, MUSEUM_MATERIAL_TILE_METERS } from '../utils/museumMaterialAssets'
 import { createMuseumThresholdFloorGeometry, museumFloorTextureTransform, museumSurfaceTextureTransform } from '../utils/museumMaterialMapping'
@@ -141,6 +144,7 @@ import MuseumCat from '../components/museum/MuseumCat'
 import MuseumGalleryHappenings from '../components/museum/MuseumGalleryHappenings'
 import { useMuseumDaylightRig, useMuseumLampLight } from '../components/museum/useMuseumGalleryLights'
 import { focusedMuseumProp } from '../utils/museumProps'
+import { museumDecodeSize } from '../utils/museumDecodeSize'
 import { focusedMuseumBenchSeat, MUSEUM_BENCH, museumBenchStandPosition } from '../utils/museumBenches'
 import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from '../utils/museumThirdPerson'
 import { isMuseumVisitorPositionWalkable, isMuseumWheelchairPositionWalkable, moveMuseumVisitor, museumEmoteFits, museumMovementWorld, museumVisitorSeparation, museumVisitorSpace, rollMuseumWheelchair, MUSEUM_VISITOR_RADIUS } from '../utils/museumVisitorMotion'
@@ -184,7 +188,11 @@ function MuseumViewRenderer({ view, travelling }) {
         }
         // A painting passage's morph draws the whole frame itself, after this.
         if (museumMorphFrame.active) return
+        // Timed on the GPU for the resolution governor where the browser allows.
+        const timer = museumGpuTimer(gl)
+        timer?.begin()
         gl.render(scene, current?.active && current.camera ? current.camera : camera)
+        timer?.end()
     }, 1)
     return null
 }
@@ -2029,7 +2037,7 @@ function museumCoverCropRect(sourceWidth, sourceHeight) {
     }
 }
 
-function loadHtmlImage(url, highPriority = false, targetWidth = 0, signal) {
+function loadHtmlImage(url, highPriority = false, targetWidth = 0, signal, fit = false) {
     return new Promise((resolve, reject) => {
         const image = new Image()
         let settled = false
@@ -2084,10 +2092,15 @@ function loadHtmlImage(url, highPriority = false, targetWidth = 0, signal) {
                     // retain pixels that the physical landscape frame can never
                     // display. Firefox uses this canvas path to keep the crop and
                     // resize work out of WebGL's first texture bind.
-                    const crop = museumCoverCropRect(sourceWidth, sourceHeight)
+                    const crop = fit ? { x: 0, y: 0, width: sourceWidth, height: sourceHeight } : museumCoverCropRect(sourceWidth, sourceHeight)
+                    const size = museumDecodeSize(crop.width, crop.height, targetWidth, { fit, aspect: COVER_FRAME_ASPECT })
+                    if (!size.resized) {
+                        finish(true, image)
+                        return
+                    }
                     const canvas = document.createElement('canvas')
-                    canvas.width = Math.max(1, Math.round(Math.min(targetWidth, crop.width)))
-                    canvas.height = Math.max(1, Math.round(canvas.width / COVER_FRAME_ASPECT))
+                    canvas.width = size.width
+                    canvas.height = size.height
                     canvas.getContext('2d', { alpha: false })?.drawImage(
                         image,
                         crop.x,
@@ -2113,14 +2126,15 @@ function loadHtmlImage(url, highPriority = false, targetWidth = 0, signal) {
     })
 }
 
-async function loadDecodedImage(url, highPriority = false, targetWidth = 0, signal) {
+// `fit`: keep the whole picture, at most `targetWidth` on its long side (prints).
+async function loadDecodedImage(url, highPriority = false, targetWidth = 0, signal, fit = false) {
     // Firefox can postpone a group of createImageBitmap decodes until the
     // compositor becomes idle, making a determinate loading bar appear frozen
     // before releasing one enormous upload burst. Its HTML image decoder is
     // independently scheduled and provides much steadier cold-start pacing.
     const firefox = typeof navigator !== 'undefined' && /firefox/i.test(navigator.userAgent)
     if (firefox || typeof createImageBitmap !== 'function' || typeof fetch !== 'function') {
-        return loadHtmlImage(url, highPriority, targetWidth, signal)
+        return loadHtmlImage(url, highPriority, targetWidth, signal, fit)
     }
     const controller = new AbortController()
     let decoded = null
@@ -2161,15 +2175,19 @@ async function loadDecodedImage(url, highPriority = false, targetWidth = 0, sign
         // already decoded bitmap (below) runs on the main thread instead.
         const headerSize = targetWidth > 0
             ? imageHeaderSize(await Promise.race([blob.slice(0, 65536).arrayBuffer(), interrupted])) : null
-        if (headerSize) {
-            const crop = museumCoverCropRect(headerSize.width, headerSize.height)
-            const resizeWidth = Math.max(1, Math.round(Math.min(targetWidth, crop.width)))
+        const headerCrop = headerSize && (fit ? { x: 0, y: 0, width: headerSize.width, height: headerSize.height }
+            : museumCoverCropRect(headerSize.width, headerSize.height))
+        const headerResize = headerCrop && museumDecodeSize(headerCrop.width, headerCrop.height, targetWidth, { fit, aspect: COVER_FRAME_ASPECT })
+        if (headerResize?.resized) {
+            const crop = headerCrop
             const request = createImageBitmap(blob, Math.round(crop.x), Math.round(crop.y), Math.round(crop.width), Math.round(crop.height), {
                 imageOrientation: 'flipY',
                 premultiplyAlpha: 'none',
-                resizeWidth,
-                resizeHeight: Math.max(1, Math.round(resizeWidth / COVER_FRAME_ASPECT)),
-                resizeQuality: 'high',
+                resizeWidth: headerResize.width,
+                resizeHeight: headerResize.height,
+                // Chrome resizes on the main thread: the high-quality filter
+                // cost a print over 100 ms at a 4x CPU throttle.
+                resizeQuality: fit ? 'medium' : 'high',
             })
             request.then((bitmap) => {
                 if (timedOut || signal?.aborted) bitmap.close?.()
@@ -2191,9 +2209,10 @@ async function loadDecodedImage(url, highPriority = false, targetWidth = 0, sign
             decoded = null
             throw signal.reason || museumAbortError()
         }
-        if (targetWidth > 0 && decoded.width > 0 && decoded.height > 0) {
-            const crop = museumCoverCropRect(decoded.width, decoded.height)
-            const resizeWidth = Math.max(1, Math.round(Math.min(targetWidth, crop.width)))
+        const decodedCrop = fit ? { x: 0, y: 0, width: decoded.width, height: decoded.height } : museumCoverCropRect(decoded.width, decoded.height)
+        const decodedResize = museumDecodeSize(decodedCrop.width, decodedCrop.height, targetWidth, { fit, aspect: COVER_FRAME_ASPECT })
+        if (targetWidth > 0 && decoded.width > 0 && decoded.height > 0 && decodedResize.resized) {
+            const crop = decodedCrop
             const resizeRequest = createImageBitmap(
                 decoded,
                 crop.x,
@@ -2201,9 +2220,9 @@ async function loadDecodedImage(url, highPriority = false, targetWidth = 0, sign
                 crop.width,
                 crop.height,
                 {
-                    resizeWidth,
-                    resizeHeight: Math.max(1, Math.round(resizeWidth / COVER_FRAME_ASPECT)),
-                    resizeQuality: 'high',
+                    resizeWidth: decodedResize.width,
+                    resizeHeight: decodedResize.height,
+                    resizeQuality: fit ? 'medium' : 'high',
                 },
             )
             resizeRequest.then((bitmap) => {
@@ -2233,7 +2252,7 @@ async function loadDecodedImage(url, highPriority = false, targetWidth = 0, sign
         }
         // Safari and cross-origin endpoints do not all expose ImageBitmap in
         // the same way. The async HTML image path remains a robust fallback.
-        return loadHtmlImage(url, highPriority, targetWidth, signal)
+        return loadHtmlImage(url, highPriority, targetWidth, signal, fit)
     } finally {
         window.clearTimeout(timeout)
         signal?.removeEventListener('abort', handleAbort)
@@ -2334,7 +2353,7 @@ function developmentMediaUrl(value) {
 }
 
 function useCoverTexture(album, targetWidth, priority = targetWidth, onPermanentError) {
-    const { gl } = useThree()
+    const gl = useThree(state => state.gl)
     const cacheKey = coverCacheKey(album, targetWidth)
     const pendingLease = useRef(null)
     const [loaded, setLoaded] = useState(() => (
@@ -2621,7 +2640,7 @@ function InstancedPictureLights({ paintings }) {
 }
 
 function FixtureSpotLight({ pose, color, intensity, distance, angle, penumbra, roomId }) {
-    const { scene } = useThree()
+    const scene = useThree(state => state.scene)
     const light = useMuseumLampLight(intensity, roomId)
     const target = useMemo(() => new THREE.Object3D(), [])
 
@@ -2840,7 +2859,7 @@ function DetailPainting({ painting, targetWidth }) {
 }
 
 function CameraAwareRoomPaintings({ room, paintings = room.paintings, active, foreground, allowDetail, inspectionWidth, onTexturePending, onTextureReady, readinessVersion }) {
-    const { camera } = useThree()
+    const camera = useThree(state => state.camera)
     const [detailSelection, setDetailSelection] = useState([])
     const detailSelectionRef = useRef([])
     const selectionKey = useRef('')
@@ -4415,7 +4434,7 @@ function MuseumDragLook({ input }) {
 const MUSEUM_LOOK_PITCH = 1.35
 
 function NativePointerLockControls({ input, onLock, onUnlock }) {
-    const { gl } = useThree()
+    const gl = useThree(state => state.gl)
 
     useEffect(() => {
         let lockedAt = 0
@@ -4489,7 +4508,7 @@ function placeThirdPersonView(view, camera, world, passableRoomIds, yaw, pitch, 
 }
 
 function PlayerController({ layout, wing, startAtPainting, enabled, retainMovement, passableRoomIds, touchMode, touchInput, preferences, motionSuppressed, developmentJump, chairs, ride, visitorPose, selfPose, thirdPerson, onThirdPerson, visitorColliders, onEmoteStatus, onWheelchairStatus, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum }) {
-    const { camera } = useThree()
+    const camera = useThree(state => state.camera)
     const initialTouchMode = useRef(touchMode)
     const wheelchairStatus = useRef('')
     const collisionCache = useRef(null)
@@ -5176,7 +5195,7 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
 }
 
 function PreviewCamera({ mode, roomIndex, layout }) {
-    const { camera } = useThree()
+    const camera = useThree(state => state.camera)
     useEffect(() => {
         const room = layout.rooms[roomIndex] || layout.rooms[0]
         if (mode === 'skylight' && room) {
@@ -5257,7 +5276,7 @@ function PreviewCamera({ mode, roomIndex, layout }) {
 }
 
 function CameraPreferenceSync({ preferences, touchMode }) {
-    const { camera } = useThree()
+    const camera = useThree(state => state.camera)
     useEffect(() => {
         const nextFov = touchMode ? Math.max(68, preferences.fov) : preferences.fov
         if (Math.abs(camera.fov - nextFov) < 0.01) return
@@ -5269,7 +5288,7 @@ function CameraPreferenceSync({ preferences, touchMode }) {
 }
 
 function AnticipatoryRoomPreloader({ layout, activeRoomId, activeRoomIds, enabled }) {
-    const { gl } = useThree()
+    const gl = useThree(state => state.gl)
     useEffect(() => {
         if (!enabled || !layout.rooms.length || navigator.connection?.saveData) return undefined
 
@@ -5325,7 +5344,7 @@ function AnticipatoryRoomPreloader({ layout, activeRoomId, activeRoomIds, enable
 }
 
 function DevelopmentPerformanceProbe({ enabled }) {
-    const { gl } = useThree()
+    const gl = useThree(state => state.gl)
     const getThree = useThree(state => state.get)
     const samples = useRef([])
     // Lets a scripted walk steer from the live camera instead of the
@@ -5401,7 +5420,8 @@ function DevelopmentPerformanceProbe({ enabled }) {
 }
 
 function DevelopmentMuseumTour({ layout, onActiveRoom, onNearbyRooms }) {
-    const { camera, gl } = useThree()
+    const camera = useThree(state => state.camera)
+    const gl = useThree(state => state.gl)
     const state = useRef({
         circuit: 0,
         roomIndex: 0,
@@ -5558,7 +5578,7 @@ function DevelopmentMuseumTour({ layout, onActiveRoom, onNearbyRooms }) {
 }
 
 function RendererHealth({ input, onPause, onStatus }) {
-    const { gl } = useThree()
+    const gl = useThree(state => state.gl)
     const resumePending = useRef(false)
     const resumeStartFrame = useRef(-1)
     const resumeWatchdog = useRef(0)
@@ -5754,15 +5774,23 @@ function MuseumBaseLights({ touchMode, wing = false }) {
     )
 }
 
-const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, trip, portalBusy, veil, startAtPainting, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
+const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
     // Two world slots beside the gallery: the album wing, and a photo room
     // stepped into from one of its prints. Inside a photo room its album stays
     // mounted (hidden), so walking back out is instant and lands at the print.
     const albumCandidate = wing || trip?.destination || preparedWing
-    const albumWing = isMuseumPhotoRoom(albumCandidate) ? albumCandidate.returnTo : albumCandidate
+    // A new wing mounts in a deferred render that React spreads over several
+    // frames, rather than inside the key press (or the approach) that asks for it.
+    const albumWing = useDeferredValue(isMuseumPhotoRoom(albumCandidate) ? albumCandidate.returnTo : albumCandidate)
     const photoWorld = isMuseumPhotoRoom(wing) ? wing : isMuseumPhotoRoom(trip?.destination) ? trip.destination : null
+    // The photo room in use, else the one kept built beside its album
+    // (useMuseumRoomRehearsal). It mounts hidden, so React builds it at idle
+    // priority a slice at a time, and is revealed a deferred render later.
+    const keptRoom = photoWorld ?? (rehearsalRoom && rehearsalRoom.returnTo === albumWing ? rehearsalRoom : null)
+    const roomOnStage = useDeferredValue(photoWorld)
     const albumScene = useRef(null)
     const warmView = useRef(null)
+    const wingWarmup = useRef(null)
     const chairs = useMemo(() => museumWheelchairsAsLeft(layout, museumVisitorSpace(layout)), [layout])
     const ride = useRef(null)
     const visitorPose = useRef(null)
@@ -5795,7 +5823,9 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const fog = isMuseumPhotoRoom(wing) ? photoTheme.fog : wing ? { color: '#151310', near: 1e5, far: 2e5 } : { color: '#151310', near: 30, far: 120 }
     const materials = useMuseumMaterials()
     const spotlightSlots = !touchMode && !isFirefoxBrowser() ? 2 : 1
-    const { gl, scene, camera } = useThree()
+    const gl = useThree(state => state.gl)
+    const scene = useThree(state => state.scene)
+    const camera = useThree(state => state.camera)
     useEffect(() => {
         const room = albumScene.current
         if (!albumWing || !room) return
@@ -5813,26 +5843,42 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // visible. The gallery lighting includes an environment reflection map.
         // A task after the wing mounts, so mounting and compiling are two
         // shorter tasks instead of one long frame.
+        // A few programs per frame (compileInSlices), so the GPU is not busy
+        // with all of them at once in the middle of the portal flight.
         const timer = window.setTimeout(() => {
             if (cancelled) return
-            void gl.compileAsync(room, arrivalCamera).then(() => {
-                if (!cancelled) warmView.current = arrivalCamera
-            })
+            void compileInSlices(gl, room, arrivalCamera, arrivalCamera, { cancelled: () => cancelled })
+                .then(() => cancelled ? undefined : gl.compileAsync(room, arrivalCamera)).then(() => {
+                    if (!cancelled) warmView.current = arrivalCamera
+                })
         }, 0)
         return () => {
             cancelled = true
             window.clearTimeout(timer)
             warmView.current = null
+            wingWarmup.current?.cancel()
+            wingWarmup.current = null
         }
     }, [albumWing, camera, gl, scene])
     useFrame(() => {
         const arrivalCamera = warmView.current
         if (!arrivalCamera) return
-        warmView.current = null
-        if (wing || !albumScene.current) return
+        if (wing || !albumScene.current) {
+            warmView.current = null
+            wingWarmup.current?.cancel()
+            wingWarmup.current = null
+            return
+        }
         // Exercise the first view's buffers and texture bindings before the
-        // handoff. The normal museum draw replaces this pixel in the same frame.
-        renderMuseumWarmup(gl, albumScene.current, arrivalCamera)
+        // handoff, a slice of the wing per frame (museumWarmDraw). The normal
+        // museum draw replaces this pixel in the same frame.
+        wingWarmup.current ??= museumWarmDraw(albumScene.current, arrivalCamera, { slices: 8, gl })
+        if (!wingWarmup.current(gl)) {
+            requestMuseumFrames(2)
+            return
+        }
+        warmView.current = null
+        wingWarmup.current = null
     })
     const pendingRoomWarmup = useRef(null)
     const prepareRoom = useCallback(async (room, signal) => {
@@ -5953,12 +5999,14 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} />
                 </scene>
             </group>}
-            {photoWorld && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === photoWorld}>
-                <Suspense fallback={null}>
-                    <MuseumPhotoRoom key={museumVisitorSpace(photoWorld)} world={photoWorld} visible={wing === photoWorld}
-                        spotlightSlots={spotlightSlots} touchMode={touchMode} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint}
-                        requestFrames={requestMuseumFrames} drawPlaceholder={drawMuseumArtworkPlaceholder} />
-                </Suspense>
+            {keptRoom && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
+                <Activity key={museumVisitorSpace(keptRoom)} mode={roomOnStage && roomOnStage === keptRoom ? 'visible' : 'hidden'}>
+                    <Suspense fallback={null}>
+                        <MuseumPhotoRoom world={keptRoom} visible={wing === keptRoom}
+                            spotlightSlots={spotlightSlots} touchMode={touchMode} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint}
+                            requestFrames={requestMuseumFrames} drawPlaceholder={drawMuseumArtworkPlaceholder} />
+                    </Suspense>
+                </Activity>
             </group>}
             <RendererHealth input={touchInput} onPause={onPause} onStatus={onRendererStatus} />
             <CameraPreferenceSync preferences={preferences} touchMode={touchMode} />
@@ -6155,6 +6203,7 @@ export default function ImmersiveGalleryDesktop() {
     const [activeRoomId, setActiveRoomId] = useState(null)
     const [activeRoomIds, setActiveRoomIds] = useState(null)
     const [focused, setFocused] = useState(null)
+    const rehearsalRoom = useMuseumRoomRehearsal({ wing, trip, focused, override: developmentPhotoTheme })
     // The desk camera's flash, in the face of whoever pressed it.
     const [cameraFlash, setCameraFlash] = useState(0)
     useEffect(() => {
@@ -6431,7 +6480,7 @@ export default function ImmersiveGalleryDesktop() {
         if (painting.isPrint && wing && !isMuseumPhotoRoom(wing)) {
             setFocused(null)
             standMuseumCrouch(touchInput.current.crouch, true)
-            const destination = buildMuseumPhotoRoom(wing, painting, developmentPhotoTheme)
+            const destination = museumRehearsedRoom(rehearsalRoom, wing, painting, developmentPhotoTheme)
             preloadMuseumPhotoTheme(destination.theme)
             setTrip({ painting, destination, phase: 'jump' })
             return
@@ -6462,7 +6511,7 @@ export default function ImmersiveGalleryDesktop() {
                 setLoadingAlbum(false)
             }
         }
-    }, [trip, wing, useDevelopmentFixture, getIdToken, setFocused, prepareAlbum, developmentPhotoTheme])
+    }, [trip, wing, useDevelopmentFixture, getIdToken, setFocused, prepareAlbum, developmentPhotoTheme, rehearsalRoom])
     // Join links: open the friend's album the normal way once the walk has
     // started; MuseumLocalVisitors then places this visitor beside them.
     useEffect(() => {
@@ -6630,6 +6679,7 @@ export default function ImmersiveGalleryDesktop() {
                         sceneReady={sceneReady}
                         wing={wing}
                         preparedWing={preparedWing}
+                        rehearsalRoom={rehearsalRoom}
                         trip={trip}
                         portalBusy={portalBusy}
                         veil={veil}

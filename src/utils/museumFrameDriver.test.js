@@ -93,3 +93,16 @@ describe('museum frame driver', () => {
         expect(advance).toHaveBeenCalledTimes(2)
     })
 })
+
+describe('museum frame work', () => {
+    it('records the main-thread time of each driven frame', async () => {
+        const { museumFrameWork } = await import('./museumFrameDriver')
+        const frames = frameHarness()
+        let clock = 0
+        const driver = createMuseumFrameDriver({ ...frames, now: () => clock, advance: () => { clock += 7 } })
+        driver.request(1)
+        frames.fire(frames.pendingIds()[0], 1000)
+        expect(museumFrameWork.ms).toBe(7)
+        driver.destroy()
+    })
+})

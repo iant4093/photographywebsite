@@ -1,4 +1,4 @@
-import { createElement, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createElement, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../../utils/mediaUrls'
@@ -8,6 +8,7 @@ import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
 import { ExitPortal, setKitRenderer, useLiveFrames } from './kit'
 import { MuseumFlashBursts } from '../MuseumGalleryProps'
+import { compileInSlices, museumSceneTextures, museumWarmDraw } from '../museumCompileSlices'
 
 const MAX_EDGE = 2048
 const MAX_EDGE_TOUCH = 1280
@@ -15,7 +16,7 @@ const MAX_EDGE_TOUCH = 1280
 // The photograph at screen size, plus its average colour for the room's
 // light spill. A blurred placeholder shows until it arrives.
 function usePhoto(image, maxEdge, loadImage, uploadTexture, requestFrames, drawPlaceholder) {
-    const { gl } = useThree()
+    const gl = useThree(state => state.gl)
     const [photo, setPhoto] = useState(null)
     const placeholder = useMemo(() => {
         const canvas = document.createElement('canvas')
@@ -35,7 +36,8 @@ function usePhoto(image, maxEdge, loadImage, uploadTexture, requestFrames, drawP
             for (const url of new Set([preview, mediaDisplayUrl(image), mediaThumbnailUrl(image)])) {
                 if (!url) continue
                 try {
-                    const decoded = await loadImage(url, true, 0, controller.signal)
+                    // Decoded at the size it is shown, off the main thread where the browser can.
+                    const decoded = await loadImage(url, true, maxEdge, controller.signal, true)
                     if (controller.signal.aborted) return
                     const bitmap = typeof ImageBitmap !== 'undefined' && decoded instanceof ImageBitmap
                     const ratio = Math.min(1, maxEdge / Math.max(decoded.width, decoded.height))
@@ -50,11 +52,19 @@ function usePhoto(image, maxEdge, loadImage, uploadTexture, requestFrames, drawP
                         context.drawImage(decoded, 0, 0, source.width, source.height)
                         if (bitmap) decoded.close?.()
                     }
-                    // Average colour from a 4x4 reduction.
+                    // Average colour from a 4x4 reduction, decoded that small (reading
+                    // back a full-size picture stalled the passage for a frame).
+                    const tiny = await loadImage(url, false, 4, controller.signal, true).catch(() => source)
+                    if (controller.signal.aborted) {
+                        if (tiny !== source) tiny.close?.()
+                        source.close?.()
+                        return
+                    }
                     const probe = document.createElement('canvas')
                     probe.width = probe.height = 4
                     const probeContext = probe.getContext('2d', { willReadFrequently: true })
-                    probeContext.drawImage(source, 0, 0, 4, 4)
+                    probeContext.drawImage(tiny, 0, 0, 4, 4)
+                    if (tiny !== source) tiny.close?.()
                     const pixels = probeContext.getImageData(0, 0, 4, 4).data
                     const sum = [0, 0, 0]
                     for (let index = 0; index < pixels.length; index += 4) for (let channel = 0; channel < 3; channel += 1) sum[channel] += pixels[index + channel]
@@ -130,78 +140,9 @@ function ThemeLights({ theme, spotlightSlots }) {
 }
 
 const TEXTURE_UPLOADS_PER_FRAME = 3
-const PROGRAMS_PER_SLICE = 3
-
-// Compile a room's shaders a handful of draws at a time, a frame apart. All at
-// once, a themed room's twenty-odd new programs keep the GPU process busy
-// for a quarter of a second, and the passage's frames wait on it. Each slice
-// compiles stand-in objects that share the real ones' geometry and material,
-// lit by the room (three keys programs by material, object kind and lights).
-// Programs link in parallel (KHR_parallel_shader_compile): a slice starts
-// the next couple and moves on rather than waiting for each to finish, so the
-// room is ready within the passage on a slow machine too; the caller then
-// waits for them all.
-async function compileInSlices(gl, room, camera, view) {
-    const seen = new Set()
-    const proxies = []
-    // What the arrival view shows goes first: if the passage ends before the
-    // rest is ready, only the unseen part is left, and it is not drawn yet.
-    room.updateMatrixWorld(true)
-    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4()
-        .multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse))
-    const later = []
-    room.traverse(object => {
-        if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite) || object.isSkinnedMesh || object.isBatchedMesh) return
-        for (const material of [object.material].flat()) {
-            if (!material) continue
-            const key = `${material.uuid}:${object.type}:${object.geometry?.uuid}:${Boolean(object.instanceColor)}`
-            if (seen.has(key)) continue
-            seen.add(key)
-            let proxy = null
-            if (object.isInstancedMesh) {
-                proxy = new THREE.InstancedMesh(object.geometry, material, 1)
-                proxy.instanceColor = object.instanceColor
-            } else if (object.isMesh) proxy = new THREE.Mesh(object.geometry, material)
-            else if (object.isPoints) proxy = new THREE.Points(object.geometry, material)
-            else if (object.isLineSegments) proxy = new THREE.LineSegments(object.geometry, material)
-            else if (object.isLine) proxy = new THREE.Line(object.geometry, material)
-            else if (object.isSprite) proxy = new THREE.Sprite(material)
-            if (proxy) (!object.frustumCulled || frustum.intersectsObject(object) ? proxies : later).push(proxy)
-        }
-    })
-    proxies.push(...later)
-    // One stand-in at a time (already-compiled ones cost nothing), and a
-    // frame's pause after every couple of new programs.
-    const slice = new THREE.Scene()
-    let compiledAt = gl.info.programs?.length ?? 0
-    for (const proxy of proxies) {
-        slice.add(proxy)
-        gl.compile(slice, camera, room)
-        slice.remove(proxy)
-        const programs = gl.info.programs?.length ?? 0
-        if (programs - compiledAt >= PROGRAMS_PER_SLICE) {
-            compiledAt = programs
-            await new Promise(resolve => requestAnimationFrame(resolve))
-        }
-    }
-}
-const WARM_LAYER = 20
+// The room's programs compile a few per frame during the passage
+// (compileInSlices), so its twenty-odd new programs are no hitch on arrival.
 const WARM_SLICES = 6
-
-// Every texture a room's materials use (maps and shader uniforms), except
-// render targets, which already live on the GPU.
-function roomTextures(root) {
-    const found = new Set()
-    const add = value => { if (value?.isTexture && !value.isRenderTargetTexture && value.image) found.add(value) }
-    root.traverse(object => {
-        for (const material of [object.material].flat()) {
-            if (!material) continue
-            for (const value of Object.values(material)) add(value)
-            for (const uniform of Object.values(material.uniforms ?? {})) add(uniform?.value)
-        }
-    })
-    return [...found]
-}
 
 function Ready({ onReady }) {
     useLayoutEffect(() => { onReady() }, [onReady])
@@ -212,7 +153,9 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
     const theme = museumPhotoTheme(world.theme)
     const quality = touchMode ? 'low' : 'high'
     const photo = usePhoto(world.image, touchMode ? MAX_EDGE_TOUCH : MAX_EDGE, loadImage, uploadTexture, requestFrames, drawPlaceholder)
-    const { gl, scene, camera } = useThree()
+    const gl = useThree(state => state.gl)
+    const scene = useThree(state => state.scene)
+    const camera = useThree(state => state.camera)
     // Theme materials draw their relief maps with this renderer as they build.
     useMemo(() => setKitRenderer(gl), [gl])
     const room = useRef(null)
@@ -231,11 +174,6 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         room.current.environmentIntensity = scene.environmentIntensity
         room.current.fog = scene.fog
     }, [scene])
-    const [built, setBuilt] = useState(false)
-    useEffect(() => {
-        startTransition(() => setBuilt(true))
-        requestFrames(2)
-    }, [requestFrames])
     const warmed = useRef(false)
     const warmView = useRef(null)
     const uploads = useRef([])
@@ -252,7 +190,11 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         return release
     }, [release])
     const warm = useCallback(() => {
-        if (warmed.current || !room.current) return
+        // Shown again (the room was kept, hidden, after a visit): already prepared.
+        if (warmed.current) {
+            release()
+            return
+        }
         warmed.current = true
         const arrival = camera.clone()
         arrival.position.set(...world.spawn)
@@ -263,13 +205,18 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         // Wide, to take in most of the room.
         arrival.fov = 110
         arrival.updateProjectionMatrix()
-        const target = room.current
-        // A task later, so the theme's mount and the compile are separate tasks.
+        // A task later, so the theme's mount and the compile are separate tasks
+        // (and the room's own ref, attached after its children's effects, is set).
         window.setTimeout(() => {
+            const target = room.current
+            if (!target) {
+                release()
+                return
+            }
             // Painted textures rasterise off the main thread; as each one
             // has, it joins the uploads, a few per frame, while the shaders
             // compile alongside.
-            for (const texture of roomTextures(target)) {
+            for (const texture of museumSceneTextures(target)) {
                 void Promise.resolve(texture.userData.ready).then(() => {
                     uploads.current.push(texture)
                     requestFrames(2)
@@ -292,6 +239,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         if (!room.current) return
         if (visible) {
             warmView.current = null
+            slices.current?.cancel()
             slices.current = null
             uploads.current.length = 0
             release()
@@ -304,39 +252,11 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         }
         const arrival = warmView.current
         if (!arrival) return
-        if (!slices.current) {
-            const drawables = []
-            room.current.traverse(object => {
-                if (object.isLight) for (let slice = 0; slice < WARM_SLICES; slice += 1) object.layers.enable(WARM_LAYER + slice)
-                else if (object.isMesh || object.isPoints || object.isSprite || object.isLine) drawables.push(object)
-            })
-            drawables.forEach((object, index) => object.layers.enable(WARM_LAYER + index % WARM_SLICES))
-            slices.current = { next: 0 }
-        }
-        const slice = slices.current.next
-        const scissor = gl.getScissor(new THREE.Vector4())
-        const scissorTest = gl.getScissorTest()
-        try {
-            gl.setScissorTest(true)
-            gl.setScissor(0, 0, 1, 1)
-            arrival.layers.set(WARM_LAYER + slice)
-            for (const yaw of [0, Math.PI]) {
-                arrival.rotation.y = yaw
-                arrival.updateMatrixWorld()
-                gl.render(room.current, arrival)
-            }
-        } finally {
-            gl.setScissor(scissor)
-            gl.setScissorTest(scissorTest)
-        }
-        slices.current.next += 1
-        if (slices.current.next < WARM_SLICES) {
+        slices.current ??= museumWarmDraw(room.current, arrival, { slices: WARM_SLICES, yaws: [0, Math.PI], gl })
+        if (!slices.current(gl)) {
             requestFrames(2)
             return
         }
-        room.current.traverse(object => {
-            for (let index = 0; index < WARM_SLICES; index += 1) object.layers.disable(WARM_LAYER + index)
-        })
         warmView.current = null
         slices.current = null
         release()
@@ -346,12 +266,14 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         <MuseumDecalSet {...decals} />
         <ExitPortal portal={world.portals[0]} label={`Back to ${world.album.title ?? 'the album'}`} />
         <MuseumFlashBursts active={visible} />
-        {/* The theme is built in a transition, so React can spread a big
-            room's construction over several frames of the passage. */}
-        {built && <Suspense fallback={null}>
+        {/* The room always mounts inside a hidden <Activity> (MuseumScene), so
+            React builds the theme at idle priority, a slice at a time, before
+            it is shown: while the visitor looks at the print, or in the
+            passage. */}
+        <Suspense fallback={null}>
             {MUSEUM_PHOTO_THEME_COMPONENTS[world.theme] && createElement(MUSEUM_PHOTO_THEME_COMPONENTS[world.theme],
                 { world, theme, photo, quality, visible, requestFrames })}
             <Ready onReady={warm} />
-        </Suspense>}
+        </Suspense>
     </scene>
 }

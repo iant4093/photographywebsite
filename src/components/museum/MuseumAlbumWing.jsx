@@ -6,6 +6,7 @@ import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../.
 
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
+import { createMuseumDecodeQueue } from '../../utils/museumDecodeQueue'
 import { InstancedPlants, InstancedRoomBenches, MuseumDisplayBatch } from './MuseumDressing'
 import { MuseumExhibitProps, MuseumPlantRustle } from './MuseumGalleryProps'
 import MuseumChandeliers from './MuseumChandeliers'
@@ -15,9 +16,12 @@ import { ArchitectureBatch } from './MuseumAtmosphere'
 import { MuseumAlbumWingMoldings } from './MuseumMoldings'
 
 const hallView = '/assets/museum/gallery-return.webp'
+// Prints decode one at a time, a frame apart (museumDecodeQueue): the arrival
+// bay's first, then the closer look at the print in front of the visitor.
+const printDecodes = createMuseumDecodeQueue()
 
 function usePrintTexture(image, maxEdge, detail, loadImage, uploadTexture, requestFrames, priority = false) {
-    const { gl } = useThree()
+    const gl = useThree(state => state.gl)
     const [print, setPrint] = useState(null)
     useEffect(() => {
         const controller = new AbortController()
@@ -36,7 +40,10 @@ function usePrintTexture(image, maxEdge, detail, loadImage, uploadTexture, reque
             for (const url of new Set(sources)) {
                 if (!url) continue
                 try {
-                    const decoded = await loadImage(url, detail || priority, 0, controller.signal)
+                    // A preview of the frame's width is used as it is (its long edge may
+                    // be longer); anything else is decoded no bigger than the frame needs.
+                    const decoded = await printDecodes(() => loadImage(url, detail || priority, url === preview ? 0 : maxEdge, controller.signal, true),
+                        { priority: detail ? 2 : priority ? 1 : 0, signal: controller.signal })
                     bitmap = typeof ImageBitmap !== 'undefined' && decoded instanceof ImageBitmap ? decoded : null
                     if (controller.signal.aborted) {
                         release()
@@ -256,7 +263,7 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
 const BAYS_PER_FRAME = 2
 
 export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspectionWidth, ...props }) {
-    const { camera } = useThree()
+    const camera = useThree(state => state.camera)
     const [activeBay, setActiveBay] = useState(0)
     const [built, setBuilt] = useState(BAYS_PER_FRAME + 1)
     const [focus, setFocus] = useState(null)

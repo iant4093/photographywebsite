@@ -3,23 +3,42 @@ const WINDOW_MS = 2_000
 const MINIMUM_FRAMES = 20
 const MAX_CONTINUOUS_FRAME_MS = 2_000
 const RESOLUTION_STEP = 0.15
+const GPU_SAMPLES = 256
 
-// Desktop drawing buffers: start near native (1.5 on a Retina display, with
-// MSAA) within a pixel budget a laptop GPU sustains at 60 fps, climb toward
-// native when frames stay healthy, and fall back toward the old fixed 0.8
-// floor only under sustained overload.
-const DESKTOP_START_PIXELS = 2_400_000
+// Desktop drawing buffers. A laptop GPU such as a MacBook Air's has a fifth
+// of the fill rate the old 1.5 -> 2.0 policy was measured on, so start at a
+// pixel budget an integrated GPU keeps at 60 fps (about 1.23 on a 1440 x 820
+// Retina window, sharp with MSAA) and draw more only after the GPU has proven
+// spare time for several seconds. Each change reallocates the drawing buffer,
+// which is itself a hitch, so the governor changes rarely and never returns
+// to a ratio that was too slow.
+const DESKTOP_START_DPR = 1.25
+const DESKTOP_START_PIXELS = 1_800_000
+// Without MSAA (Firefox) edges need more pixels: 1.4 (2.3 MP) without MSAA
+// measured cheaper on the GPU than the old 1.42 with it, and cleaner than 1.25.
+const DESKTOP_NO_MSAA_START_DPR = 1.4
+const DESKTOP_NO_MSAA_START_PIXELS = 2_300_000
 const DESKTOP_MAX_PIXELS = 4_000_000
-const DESKTOP_GOVERNOR = Object.freeze({
-    // Below ~45 fps for a whole window on a 60 Hz display; desktop browsers
-    // do not cap RAF at 30 Hz to save power the way phones do.
-    overloadAverageMs: 22,
-    overloadFrameMs: 24,
-    overloadRatio: 0.25,
-    // Step straight to the estimated sustainable ratio instead of 0.15 at a
-    // time, and wait longer before retrying a ratio that has failed.
-    proportionalStep: true,
-    retryWindows: 10,
+const DESKTOP = Object.freeze({
+    // Two consecutive 2 s windows of frame time over 20 ms (under 50 fps) or frequent frames that
+    // miss two 60 Hz refreshes. Absolute times: a 120 Hz display at 8.3 ms or
+    // one at 16.7 ms are both healthy, so neither triggers anything.
+    overloadAverageMs: 20,
+    missedFrameMs: 30,
+    missedFrameRatio: 0.1,
+    hitchMs: 50,
+    hitchesPerWindow: 3,
+    // The GPU time (or, without a GPU timer, the frame time) a lowered ratio
+    // aims for, leaving the main thread and compositor room on a 60 Hz frame.
+    targetGpuMs: 10,
+    targetFrameMs: 15,
+    // Raising the ratio needs headroom in three consecutive windows: GPU time
+    // at the higher ratio within 9 ms, or, without a GPU timer, frames fast
+    // enough at the higher ratio to fit 11 ms (only a high-refresh display
+    // running well above 60 fps shows that; a 60 Hz one never raises).
+    upgradeWindows: 3,
+    upgradeGpuMs: 9,
+    upgradeFrameMs: 11,
 })
 
 function positiveNumber(value, fallback) {
@@ -39,21 +58,25 @@ export function museumResolutionProfile(options = {}) {
     const nativeDpr = positiveNumber(devicePixelRatio, 1)
     if (!touchMode) {
         // Firefox on Windows keeps its MSAA-free context (its D3D path is
-        // untested here); elsewhere Firefox now pays no measurable hitch for
-        // MSAA, and without it the 0.8 buffer showed hard stair-steps.
+        // untested here). Firefox on a Mac draws without MSAA too: under GPU
+        // load on the walk benchmark MSAA raised its p95 frame from 10 to 17 ms
+        // and made each buffer change a 60 ms hitch; it starts at a higher
+        // ratio instead to keep edges clean.
         const floor = windowsFirefox ? 0.68 : 0.8
         const pixels = positiveNumber(width, 1280) * positiveNumber(height, 800)
         const budgetDpr = budget => Math.sqrt(budget / pixels)
         // Hundredths, rounded down so the budgets hold.
         const hundredths = value => Math.floor(value * 100 + 1e-9) / 100
         const maxDpr = Math.max(floor, hundredths(Math.min(nativeDpr, 2, budgetDpr(DESKTOP_MAX_PIXELS))))
-        const start = hundredths(Math.min(windowsFirefox ? 1 : 1.5, nativeDpr, budgetDpr(DESKTOP_START_PIXELS)))
+        const start = windowsFirefox ? hundredths(Math.min(1, nativeDpr, budgetDpr(DESKTOP_START_PIXELS)))
+            : firefox ? hundredths(Math.min(DESKTOP_NO_MSAA_START_DPR, nativeDpr, budgetDpr(DESKTOP_NO_MSAA_START_PIXELS)))
+                : hundredths(Math.min(DESKTOP_START_DPR, nativeDpr, budgetDpr(DESKTOP_START_PIXELS)))
         return {
             initialDpr: Math.min(maxDpr, Math.max(floor, start)),
             minDpr: floor,
             maxDpr,
-            antialias: !windowsFirefox,
-            ...DESKTOP_GOVERNOR,
+            antialias: !firefox,
+            desktop: true,
         }
     }
 
@@ -73,18 +96,28 @@ export function museumResolutionProfile(options = {}) {
     }
 }
 
+// Percentiles of the first `count` values, sorted in a reused scratch array.
+function percentiles(values, count, scratch, low, high) {
+    const sorted = scratch.subarray(0, count)
+    sorted.set(values.subarray(0, count))
+    sorted.sort()
+    const pick = ratio => sorted[Math.min(count - 1, Math.floor(count * ratio))]
+    return [pick(low), pick(high)]
+}
+
 export function createMuseumResolutionController(profile = {}) {
     const minDpr = positiveNumber(profile?.minDpr, 0.8)
     const maxDpr = Math.max(minDpr, positiveNumber(profile?.maxDpr, minDpr))
     let dpr = Math.min(maxDpr, Math.max(minDpr, positiveNumber(profile?.initialDpr, minDpr)))
-    // Phones keep a 30 Hz power-saving cadence sharp; desktop profiles pass
-    // stricter thresholds (see DESKTOP_GOVERNOR).
+    const desktop = profile?.desktop === true
+    // Phones keep a 30 Hz power-saving cadence sharp: only sustained work
+    // below that floor lowers their resolution.
     const overloadAverageMs = positiveNumber(profile?.overloadAverageMs, 38)
     const overloadFrameMs = positiveNumber(profile?.overloadFrameMs, 38)
     const overloadRatio = positiveNumber(profile?.overloadRatio, 0.2)
     const retryWindows = positiveNumber(profile?.retryWindows, 3)
-    const proportionalStep = profile?.proportionalStep === true
-    // The lowest ratio that has been too slow; returning to it takes longer.
+    // The lowest ratio that has been too slow. Touch retries it after a long
+    // healthy streak; desktop never returns to it.
     let failedDpr = Infinity
     let previousTime = null
     let warmupUntil = null
@@ -92,18 +125,39 @@ export function createMuseumResolutionController(profile = {}) {
     let elapsedMs = 0
     let slowFrames = 0
     let overloadedFrames = 0
+    let missedFrames = 0
+    let hitches = 0
+    let idleFrames = 0
+    let idleElapsedMs = 0
+    let previousHitches = 0
+    let overloadedWindows = 0
     let healthyWindows = 0
+    // Without a GPU timer a step down is a guess: the first window after it
+    // checks the guess, and a drop that did not speed frames up is undone
+    // once and not tried again (the limit is elsewhere, e.g. compositing).
+    let pendingCheck = null
+    let resolutionInsensitive = false
+    let gpuCount = 0
+    const gpuTimes = new Float32Array(GPU_SAMPLES)
+    const gpuScratch = new Float32Array(GPU_SAMPLES)
 
     const clearWindow = () => {
         frames = 0
         elapsedMs = 0
         slowFrames = 0
         overloadedFrames = 0
+        missedFrames = 0
+        hitches = 0
+        idleFrames = 0
+        idleElapsedMs = 0
+        gpuCount = 0
     }
     const reset = () => {
         previousTime = null
         warmupUntil = null
         healthyWindows = 0
+        previousHitches = 0
+        overloadedWindows = 0
         clearWindow()
     }
     const restartAt = (nowMs) => {
@@ -112,9 +166,95 @@ export function createMuseumResolutionController(profile = {}) {
         warmupUntil = nowMs + WARMUP_MS
     }
 
+    function touchDecision(averageMs) {
+        const slowFrameRatio = slowFrames / frames
+        // A stable 30 Hz RAF cadence is common in mobile low-power modes.
+        // It is playable and does not demonstrate GPU overload, so on touch
+        // only sustained work below that floor sacrifices image clarity.
+        if (averageMs > overloadAverageMs && overloadedFrames / frames > overloadRatio) {
+            healthyWindows = 0
+            failedDpr = Math.min(failedDpr, dpr)
+            return Math.max(minDpr, dpr - RESOLUTION_STEP)
+        }
+        if (averageMs < 18.5 && slowFrameRatio <= 0.05) {
+            healthyWindows += 1
+            const upgrade = Math.min(maxDpr, dpr + RESOLUTION_STEP)
+            if (healthyWindows >= (upgrade >= failedDpr - 1e-6 ? retryWindows : 3)) {
+                healthyWindows = 0
+                return upgrade
+            }
+            return dpr
+        }
+        healthyWindows = 0
+        return dpr
+    }
+
+    function desktopDecision(frameMs) {
+        // Judge the frames the main thread mostly waited through; a window of
+        // mostly busy frames is CPU-bound, which resolution cannot fix.
+        const averageMs = idleFrames * 2 >= frames ? idleElapsedMs / idleFrames : 0
+        const [gpuMedian, gpuHigh] = gpuCount >= 8 ? percentiles(gpuTimes, gpuCount, gpuScratch, 0.5, 0.9) : [NaN, NaN]
+        const timed = Number.isFinite(gpuMedian)
+        const sustainedHitching = hitches >= DESKTOP.hitchesPerWindow && previousHitches >= DESKTOP.hitchesPerWindow
+        previousHitches = hitches
+        if (pendingCheck) {
+            const { fromDpr, averageMs: before } = pendingCheck
+            pendingCheck = null
+            if (!timed && frameMs > before * 0.85) {
+                resolutionInsensitive = true
+                healthyWindows = 0
+                return fromDpr
+            }
+        }
+        const overloaded = averageMs > DESKTOP.overloadAverageMs
+            || missedFrames / frames >= DESKTOP.missedFrameRatio
+            || sustainedHitching
+        // A smaller drawing buffer only helps a GPU-bound frame. Measured GPU
+        // time says so directly; without it, slow frames while the main thread
+        // was idle point at the GPU (or the compositor: see pendingCheck).
+        const gpuBound = timed ? gpuMedian >= averageMs * 0.5 || gpuHigh >= 14 : !resolutionInsensitive
+        // Two windows in a row: a room loading in (textures and programs
+        // finishing in the GPU process) can look GPU-bound for a second or two.
+        overloadedWindows = overloaded && gpuBound ? overloadedWindows + 1 : 0
+        if (overloadedWindows >= 2 && dpr > minDpr) {
+            healthyWindows = 0
+            failedDpr = Math.min(failedDpr, dpr)
+            if (!timed) pendingCheck = { fromDpr: dpr, averageMs: frameMs }
+            // Fill cost scales with the pixel count (dpr squared).
+            const estimate = timed
+                ? dpr * Math.sqrt(DESKTOP.targetGpuMs / Math.max(gpuHigh, DESKTOP.targetGpuMs))
+                : dpr * Math.sqrt(DESKTOP.targetFrameMs / averageMs)
+            return Math.max(minDpr, Math.min(dpr - 0.1, estimate))
+        }
+        const upgrade = Math.min(maxDpr, dpr + RESOLUTION_STEP)
+        const growth = (upgrade / dpr) ** 2
+        const steady = frameMs <= 17.5 && missedFrames === 0 && hitches === 0
+        const headroom = timed
+            ? gpuHigh * growth <= DESKTOP.upgradeGpuMs
+            : frameMs * growth <= DESKTOP.upgradeFrameMs
+        if (!overloaded && steady && headroom && upgrade > dpr + 0.01 && upgrade < failedDpr - 0.01) {
+            healthyWindows += 1
+            if (healthyWindows >= DESKTOP.upgradeWindows) {
+                healthyWindows = 0
+                return upgrade
+            }
+            return dpr
+        }
+        healthyWindows = 0
+        return dpr
+    }
+
     return {
         reset,
-        sample(nowMs, enabled = true) {
+        // GPU milliseconds of a finished draw (museumGpuTimer), counted in
+        // the current window.
+        recordGpu(ms) {
+            if (warmupUntil !== null || previousTime === null || !(ms >= 0) || gpuCount >= GPU_SAMPLES) return
+            gpuTimes[gpuCount] = ms
+            gpuCount += 1
+        },
+        // frameWorkMs: main-thread time of the previous frame, when known.
+        sample(nowMs, enabled = true, frameWorkMs = 0) {
             if (!enabled || !Number.isFinite(nowMs) || nowMs < 0) {
                 reset()
                 return null
@@ -140,30 +280,18 @@ export function createMuseumResolutionController(profile = {}) {
             frames += 1
             if (delta > 24) slowFrames += 1
             if (delta > overloadFrameMs) overloadedFrames += 1
+            // Long frames the main thread spent mostly idle: waiting on the
+            // GPU. Loading work (uploads, compiles) shows up as busy instead.
+            if (!(frameWorkMs >= delta * 0.5)) {
+                idleFrames += 1
+                idleElapsedMs += delta
+                if (delta > DESKTOP.missedFrameMs) missedFrames += 1
+                if (delta > DESKTOP.hitchMs) hitches += 1
+            }
             if (elapsedMs < WINDOW_MS || frames < MINIMUM_FRAMES) return null
 
             const averageMs = elapsedMs / frames
-            const slowFrameRatio = slowFrames / frames
-            let nextDpr = dpr
-            // A stable 30 Hz RAF cadence is common in mobile low-power modes.
-            // It is playable and does not demonstrate GPU overload, so on touch
-            // only sustained work below that floor sacrifices image clarity.
-            if (averageMs > overloadAverageMs && overloadedFrames / frames > overloadRatio) {
-                healthyWindows = 0
-                failedDpr = Math.min(failedDpr, dpr)
-                // Fill cost scales with the pixel count (dpr squared).
-                const estimate = proportionalStep ? dpr * Math.sqrt(16.7 / averageMs) : dpr
-                nextDpr = Math.max(minDpr, Math.min(dpr - RESOLUTION_STEP, estimate))
-            } else if (averageMs < 18.5 && slowFrameRatio <= 0.05) {
-                healthyWindows += 1
-                const upgrade = Math.min(maxDpr, dpr + RESOLUTION_STEP)
-                if (healthyWindows >= (upgrade >= failedDpr - 1e-6 ? retryWindows : 3)) {
-                    nextDpr = upgrade
-                    healthyWindows = 0
-                }
-            } else {
-                healthyWindows = 0
-            }
+            let nextDpr = desktop ? desktopDecision(averageMs) : touchDecision(averageMs)
             clearWindow()
             // Hundredths keep repeated steps from drifting (1.7999999...).
             nextDpr = Math.min(maxDpr, Math.max(minDpr, Math.round(nextDpr * 100) / 100))

@@ -1,5 +1,8 @@
 /* Tailwind v4 base import */
 @import "tailwindcss";
+/* Browser test scripts set inline styles in strings (e.g. backdrop-filter)
+   that Tailwind would otherwise emit as unused utility classes. */
+@source not "../tests";
 
 .account-dialog > div {
   max-height: calc(100dvh - 2rem);
