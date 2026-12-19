@@ -39,7 +39,7 @@ class AlbumWorkRecoveryIntegrationTests(unittest.TestCase):
                    'previews': patch.object(upload_followup, 'enqueue_preview_jobs'), 'catalog': patch.object(upload_followup, 'request_public_api_invalidation', return_value=True),
                    'random': patch.object(upload_followup, 'request_random_photo_pool_refresh', return_value=True),
                    'drive': patch.object(upload_followup.drive_backup_jobs, 'state_table', return_value=None),
-                   'environment': patch.dict(os.environ, {'MEDIA_MUTATION_PROTOCOL': '1', 'UPLOAD_WORKER_FUNCTION_NAME': 'upload-worker', 'RANDOM_PHOTO_REFRESH_QUEUE_URL': 'random', 'ALBUM_WORK_QUEUE_URL': 'work'})}
+                   'environment': patch.dict(os.environ, {'MEDIA_MUTATION_PROTOCOL': '1', 'UPLOAD_WORKER_FUNCTION_NAME': 'upload-worker', 'CACHE_INVALIDATION_QUEUE_URL': 'random', 'ALBUM_WORK_QUEUE_URL': 'work'})}
         for name, p in patches.items(): self.mocks[name] = p.start(); self.addCleanup(p.stop)
         p = patch.object(continuation_dispatch.boto3.session, 'Session'); factory = p.start(); self.addCleanup(p.stop)
         factory.return_value.client.return_value.invoke.side_effect = self.invoke

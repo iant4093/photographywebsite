@@ -394,7 +394,7 @@ class ReleaseIntentTests(unittest.TestCase):
             self.assertEqual(rule["action"], "Modify")
             expected_paths = (
                 ["ManagedPolicyArns", "Policies"]
-                if rule["logicalId"] in {"RandomPhotoPoolBuilderFunctionRole", "WorkerZipFunctionRole", "GoogleDriveBackupFunctionRole"}
+                if rule["logicalId"] in {"RandomPhotoPoolBuilderFunctionRole", "HoverPreviewManifestBuilderFunctionRole", "WorkerZipFunctionRole", "GoogleDriveBackupFunctionRole"}
                 else ["Policies"]
             )
             expected_paths.append("Tags")
@@ -485,7 +485,6 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("GetDownloadUrlFunctionSharedOriginalComparisonPermission", "AWS::Lambda::Permission"),
                 ("RandomPhotoPoolBuilderFunction", "AWS::Lambda::Function"),
                 ("RandomPhotoPoolBuilderFunctionRole", "AWS::IAM::Role"),
-                ("RandomPhotoPoolBuilderFunctionAlbumsChanged", "AWS::Lambda::EventSourceMapping"),
                 ("CostReportCacheTable", "AWS::DynamoDB::Table"),
                 ("GetCostReportFunction", "AWS::Lambda::Function"),
                 ("GetCostReportFunctionRole", "AWS::IAM::Role"),
@@ -533,7 +532,6 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("GetAuditLogFunctionGetAuditLogPermission", "AWS::Lambda::Permission"),
                 ("AlbumMediaTable", "AWS::DynamoDB::Table"),
                 ("CacheInvalidationQueue", "AWS::SQS::Queue"),
-                ("RandomPhotoRefreshQueue", "AWS::SQS::Queue"),
                 ("CacheInvalidationWorkerFunction", "AWS::Lambda::Function"),
                 ("CacheInvalidationWorkerFunctionRole", "AWS::IAM::Role"),
                 ("CacheInvalidationWorkerFunctionCacheInvalidationRequests", "AWS::Lambda::EventSourceMapping"),
@@ -544,14 +542,11 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("AlbumMediaBackfillFunctionRole", "AWS::IAM::Role"),
                 ("AlbumMediaBackfillFunctionContinueAlbumMediaBackfill", "AWS::Events::Rule"),
                 ("AlbumMediaBackfillFunctionContinueAlbumMediaBackfillPermission", "AWS::Lambda::Permission"),
-                ("RandomPhotoPoolBuilderFunctionRefreshRequests", "AWS::Lambda::EventSourceMapping"),
                 ("RandomPhotoPoolBuilderFunctionHourlyReconciliation", "AWS::Events::Rule"),
                 ("RandomPhotoPoolBuilderFunctionHourlyReconciliationPermission", "AWS::Lambda::Permission"),
-                ("HoverPreviewRefreshQueue", "AWS::SQS::Queue"),
                 ("HoverPreviewManifestBuilderFunction", "AWS::Lambda::Function"),
                 ("HoverPreviewManifestBuilderFunctionRole", "AWS::IAM::Role"),
                 ("HoverPreviewManifestBuilderFunctionPreviewMetadataChanged", "AWS::Lambda::EventSourceMapping"),
-                ("HoverPreviewManifestBuilderFunctionRefreshRequests", "AWS::Lambda::EventSourceMapping"),
                 ("HoverPreviewManifestBuilderFunctionBoundedReconciliation", "AWS::Events::Rule"),
                 ("HoverPreviewManifestBuilderFunctionBoundedReconciliationPermission", "AWS::Lambda::Permission"),
                 ("HoverPreviewManifestFailureMetricFilter", "AWS::Logs::MetricFilter"),
@@ -633,6 +628,28 @@ class ReleaseIntentTests(unittest.TestCase):
         self.assertEqual(result["Remove"], 6)
         for name in ("WebsiteFeaturesFailingAlarm", "NewPhotosFailedAlarm", "AlbumChangesFailedAlarm", "AlbumDownloadFailedAlarm"):
             resource = {"Action": "Remove", "LogicalResourceId": name, "ResourceType": "AWS::CloudWatch::Alarm"}
+            with self.subTest(name=name), self.assertRaises(release_guard.GateError):
+                release_guard.gate_change_set([{"Changes": [{"ResourceChange": resource}]}], release_intent=intent)
+
+    def test_refresh_queue_merge_removes_only_the_two_queues_and_their_mappings(self):
+        intent = release_guard.load_release_intent(json.loads(
+            (ROOT / "ops/ci/release_intent.json").read_text(encoding="utf-8")
+        ))
+        resources = [
+            {"Action": "Remove", "LogicalResourceId": name, "ResourceType": kind, "PolicyAction": "Delete"}
+            for name, kind in release_guard.REFRESH_QUEUE_MERGE_REMOVALS
+        ]
+        result = release_guard.gate_change_set(
+            [{"Changes": [{"ResourceChange": resource} for resource in resources]}], release_intent=intent
+        )
+        self.assertEqual(result["Remove"], 5)
+        for name, kind in (
+            ("CacheInvalidationQueue", "AWS::SQS::Queue"),
+            ("AsyncFailureQueue", "AWS::SQS::Queue"),
+            ("CacheInvalidationWorkerFunctionCacheInvalidationRequests", "AWS::Lambda::EventSourceMapping"),
+            ("HoverPreviewManifestBuilderFunctionPreviewMetadataChanged", "AWS::Lambda::EventSourceMapping"),
+        ):
+            resource = {"Action": "Remove", "LogicalResourceId": name, "ResourceType": kind, "PolicyAction": "Delete"}
             with self.subTest(name=name), self.assertRaises(release_guard.GateError):
                 release_guard.gate_change_set([{"Changes": [{"ResourceChange": resource}]}], release_intent=intent)
 
@@ -953,7 +970,7 @@ class ReleaseIntentTests(unittest.TestCase):
         ), {"Add": 0, "Modify": 4, "Total": 4})
 
         rejected = []
-        for original, forbidden in [(mapping, "BatchSize"), (mapping, "Enabled"),
+        for original, forbidden in [(mapping, "FilterCriteria"), (mapping, "Enabled"),
                                     *[(role, "AssumeRolePolicyDocument") for role in roles]]:
             item = copy.deepcopy(original)
             item["ResourceChange"]["Details"][0]["Target"]["Name"] = forbidden

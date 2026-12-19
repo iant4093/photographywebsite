@@ -1,4 +1,8 @@
-"""Cheap, coalescible refresh requests for materialized random-photo decks."""
+"""Cheap, coalescible refresh requests for materialized random-photo decks.
+
+Requests share the public refresh queue with cache invalidations. Its worker
+collapses every request in a batch into one asynchronous pool rebuild.
+"""
 
 import json
 import logging
@@ -10,6 +14,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 
 logger = logging.getLogger("photography_api.random_pool_refresh")
+RANDOM_PHOTO_REFRESH_KIND = "random-photo-refresh"
 _sqs = None
 
 
@@ -28,16 +33,18 @@ def _client():
 
 
 def request_random_photo_pool_refresh():
-    queue_url = os.environ.get("RANDOM_PHOTO_REFRESH_QUEUE_URL", "").strip()
+    queue_url = os.environ.get("CACHE_INVALIDATION_QUEUE_URL", "").strip()
     if not queue_url:
-        # During a rolling deployment the existing DynamoDB stream remains the
-        # compatibility trigger until CloudFormation installs the queue event.
+        # The hourly reconciliation schedule still rebuilds the pools.
         return False
     try:
         _client().send_message(
             QueueUrl=queue_url,
             DelaySeconds=10,
-            MessageBody=json.dumps({"version": 1, "refresh": True}, separators=(",", ":")),
+            MessageBody=json.dumps(
+                {"version": 1, "kind": RANDOM_PHOTO_REFRESH_KIND},
+                separators=(",", ":"),
+            ),
         )
         return True
     except (BotoCoreError, ClientError) as error:

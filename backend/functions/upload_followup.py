@@ -61,7 +61,7 @@ def complete(table, album, context=None):
             if not request_public_api_invalidation(album_id=album_id, catalog=True, reason="album-media-added"):
                 raise RuntimeError("Catalog refresh was not accepted")
         run("catalog", invalidate)
-        if album.get("type", "photo") == "photo" and os.environ.get("RANDOM_PHOTO_REFRESH_QUEUE_URL"):
+        if album.get("type", "photo") == "photo" and os.environ.get("CACHE_INVALIDATION_QUEUE_URL"):
             def refresh():
                 if not request_random_photo_pool_refresh():
                     raise RuntimeError("Photo refresh was not accepted")

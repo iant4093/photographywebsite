@@ -221,10 +221,10 @@ deployed. For a temporal rollout:
 ## Random-photo materialized decks
 
 The global and category shuffle endpoints read sharded reference decks from the
-retained `PreviewMetadataTable`. Refresh messages on `RandomPhotoRefreshQueue`
-and an hourly schedule invoke `RandomPhotoPoolBuilderFunction` (reserved
-concurrency of one). Its album-table stream mapping is kept in the template but
-disabled. The builder
+retained `PreviewMetadataTable`. Refresh messages on the shared public refresh
+queue (`CacheInvalidationQueue`) and an hourly schedule invoke
+`RandomPhotoPoolBuilderFunction` (reserved concurrency of one). The queue's
+worker turns each batch's refresh requests into one asynchronous run. The builder
 publishes immutable generation shards, switches each pool's metadata pointer,
 and deletes the superseded shards last.
 

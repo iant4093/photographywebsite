@@ -108,7 +108,21 @@ SIMPLIFIED_EMAIL_ALARM_REMOVALS = {
         "ZipPreparationFailureAlarm",
     )
 }
-APPROVED_REMOVALS = PRINT_REMOVALS | DIAGNOSTIC_ALARM_REMOVALS | SIMPLIFIED_EMAIL_ALARM_REMOVALS
+# December 2026 queue consolidation: random-photo and hover-preview refreshes
+# share CacheInvalidationQueue, whose worker forwards them asynchronously.
+# Each removed queue cost ~270k idle Lambda polls a month. The disabled
+# album-stream mapping was a retired rollback path.
+REFRESH_QUEUE_MERGE_REMOVALS = {
+    ("RandomPhotoRefreshQueue", "AWS::SQS::Queue"): "Delete",
+    ("HoverPreviewRefreshQueue", "AWS::SQS::Queue"): "Delete",
+    ("RandomPhotoPoolBuilderFunctionRefreshRequests", "AWS::Lambda::EventSourceMapping"): "Delete",
+    ("RandomPhotoPoolBuilderFunctionAlbumsChanged", "AWS::Lambda::EventSourceMapping"): "Delete",
+    ("HoverPreviewManifestBuilderFunctionRefreshRequests", "AWS::Lambda::EventSourceMapping"): "Delete",
+}
+APPROVED_REMOVALS = (
+    PRINT_REMOVALS | DIAGNOSTIC_ALARM_REMOVALS | SIMPLIFIED_EMAIL_ALARM_REMOVALS
+    | REFRESH_QUEUE_MERGE_REMOVALS
+)
 SAFE_REPLACEMENTS = frozenset({None, "False"})
 SAFE_RECREATION = frozenset({None, "Never"})
 INTENT_RULE_REQUIRED_KEYS = frozenset(

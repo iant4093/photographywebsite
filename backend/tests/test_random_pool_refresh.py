@@ -13,14 +13,14 @@ class RandomPoolRefreshDispatchTests(unittest.TestCase):
         client = Mock()
         with patch.dict(
             os.environ,
-            {"RANDOM_PHOTO_REFRESH_QUEUE_URL": "https://sqs.test/random-refresh"},
+            {"CACHE_INVALIDATION_QUEUE_URL": "https://sqs.test/public-refresh"},
         ), patch.object(random_pool_refresh, "_client", return_value=client):
             self.assertTrue(random_pool_refresh.request_random_photo_pool_refresh())
 
         client.send_message.assert_called_once_with(
-            QueueUrl="https://sqs.test/random-refresh",
+            QueueUrl="https://sqs.test/public-refresh",
             DelaySeconds=10,
-            MessageBody='{"version":1,"refresh":true}',
+            MessageBody='{"version":1,"kind":"random-photo-refresh"}',
         )
 
     def test_missing_queue_is_a_rollout_safe_noop(self):

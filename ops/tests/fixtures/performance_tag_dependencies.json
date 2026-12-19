@@ -81,16 +81,6 @@
       "cause": "PreviewMetadataTable.StreamArn"
     },
     {
-      "logicalId": "HoverPreviewManifestBuilderFunctionRefreshRequests",
-      "propertyPath": "EventSourceArn",
-      "cause": "HoverPreviewRefreshQueue.Arn"
-    },
-    {
-      "logicalId": "HoverPreviewRefreshQueue",
-      "propertyPath": "RedrivePolicy",
-      "cause": "AsyncFailureQueue.Arn"
-    },
-    {
       "logicalId": "OriginalComparisonQueue",
       "propertyPath": "RedrivePolicy",
       "cause": "OriginalComparisonDeadLetterQueue.Arn"
@@ -149,16 +139,6 @@
       "logicalId": "RandomPhotoPoolBuilderFunctionAlbumsChanged",
       "propertyPath": "EventSourceArn",
       "cause": "AlbumsTable.StreamArn"
-    },
-    {
-      "logicalId": "RandomPhotoPoolBuilderFunctionRefreshRequests",
-      "propertyPath": "EventSourceArn",
-      "cause": "RandomPhotoRefreshQueue.Arn"
-    },
-    {
-      "logicalId": "RandomPhotoRefreshQueue",
-      "propertyPath": "RedrivePolicy",
-      "cause": "AsyncFailureQueue.Arn"
     },
     {
       "logicalId": "TagMediaObjectFunction",

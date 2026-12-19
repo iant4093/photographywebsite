@@ -342,23 +342,41 @@ class HoverPreviewOrchestrationTests(unittest.TestCase):
 
     def test_refresh_helper_validates_and_queues_without_failing_album_edits(self):
         queue = Mock()
-        with patch.dict(os.environ, {"HOVER_PREVIEW_REFRESH_QUEUE_URL": "https://sqs.test/hover"}), patch.object(
+        with patch.dict(os.environ, {"CACHE_INVALIDATION_QUEUE_URL": "https://sqs.test/hover"}), patch.object(
             hover_preview_refresh, "_client", return_value=queue
         ):
             self.assertTrue(hover_preview_refresh.request_hover_preview_refresh(ALBUM_ID))
         payload = json.loads(queue.send_message.call_args.kwargs["MessageBody"])
-        self.assertEqual(payload, {"version": 1, "albumId": ALBUM_ID})
+        self.assertEqual(payload, {"version": 1, "kind": "hover-preview-refresh", "albumId": ALBUM_ID})
         self.assertEqual(queue.send_message.call_args.kwargs["DelaySeconds"], 5)
-        with patch.dict(os.environ, {"HOVER_PREVIEW_REFRESH_QUEUE_URL": ""}):
+        with patch.dict(os.environ, {"CACHE_INVALIDATION_QUEUE_URL": ""}):
             self.assertFalse(hover_preview_refresh.request_hover_preview_refresh(ALBUM_ID))
         with self.assertRaises(ValidationError):
             hover_preview_refresh.request_hover_preview_refresh("bad")
 
         error = ClientError({"Error": {"Code": "AccessDenied"}}, "SendMessage")
-        with patch.dict(os.environ, {"HOVER_PREVIEW_REFRESH_QUEUE_URL": "queue"}), patch.object(
+        with patch.dict(os.environ, {"CACHE_INVALIDATION_QUEUE_URL": "queue"}), patch.object(
             hover_preview_refresh, "_client", return_value=Mock(send_message=Mock(side_effect=error))
         ):
             self.assertFalse(hover_preview_refresh.request_hover_preview_refresh(ALBUM_ID))
+
+    def test_forwarded_albums_rebuild_each_and_raise_for_lambda_retry(self):
+        other = "22222222-2222-4222-8222-222222222222"
+        with patch.object(builder, "rebuild_album_manifest", return_value={"status": "published"}) as rebuild:
+            self.assertEqual(
+                builder.handler({"source": "public-refresh-queue", "albumIds": [ALBUM_ID, other]}, None),
+                {"status": "rebuilt", "processed": 2, "failed": 0},
+            )
+        self.assertEqual([call.args[0] for call in rebuild.call_args_list], [ALBUM_ID, other])
+        with patch.object(builder, "rebuild_album_manifest", side_effect=[RuntimeError("x"), {"status": "published"}]) as rebuild:
+            with self.assertRaises(RuntimeError):
+                builder.handler({"albumIds": [ALBUM_ID, other]}, None)
+        # Every album is attempted before the run fails.
+        self.assertEqual(rebuild.call_count, 2)
+        with patch.object(builder, "rebuild_album_manifest") as rebuild:
+            with self.assertRaises(RuntimeError):
+                builder.handler({"albumIds": ["../admin"]}, None)
+        rebuild.assert_not_called()
 
     def test_handler_coalesces_queue_and_stream_records_and_reports_failures(self):
         other = "22222222-2222-4222-8222-222222222222"
