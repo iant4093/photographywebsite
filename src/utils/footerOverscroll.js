@@ -1,21 +1,21 @@
-const BOTTOM_GRACE_MS = 160
+// Misty only listens to someone who has stopped at the bottom: scrolling into
+// the footer, momentum tails, and quick flicks never count.
+const REST_MS = 2000
 const RELEASE_MS = 550
-const WHEEL_PULL_PX = 300
-const WHEEL_PULL_MS = 220
-const TOUCH_PULL_PX = 120
-const TOUCH_PULL_MS = 180
+const WHEEL_PULL_PX = 650
+const WHEEL_PULL_MS = 900
+const TOUCH_PULL_PX = 200
+const TOUCH_PULL_MS = 650
 const LAYOUT_SETTLE_MS = 750
 const LOADING_CONTENT = '[aria-busy="true"], .animate-spin, .skeleton-shimmer'
 const INTERACTIVE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="slider"], [role="listbox"], [role="dialog"], [aria-modal="true"]'
 
-// Ignore momentum arriving from the page, then accept a normal pull at the
-// footer. Once a pull is intentional, its natural taper must not erase progress.
+// A pull only arms after the page has sat still at the footer for REST_MS with
+// no scroll input. Once armed, its natural taper must not erase progress.
 export function installFooterOverscroll({ onAttempt, onTrigger, onProgress, onCancel }) {
     let bottomSince = null
     let lastWheelAt = -Infinity
-    let lastDelta = 0
-    let falling = 0
-    let momentum = false
+    let lastInputAt = -Infinity
     let wheelArmed = false
     let distance = 0
     let startedAt = null
@@ -29,7 +29,6 @@ export function installFooterOverscroll({ onAttempt, onTrigger, onProgress, onCa
     let pageHeight = root.scrollHeight
     let wasLoading = null
     let stableSince = performance.now()
-    let needsFreshWheel = true
     let settleTimer
 
     const resetPull = () => {
@@ -53,7 +52,6 @@ export function installFooterOverscroll({ onAttempt, onTrigger, onProgress, onCa
             stableSince = performance.now()
             clearTimeout(settleTimer)
             if (!loading) settleTimer = setTimeout(updateBottom, LAYOUT_SETTLE_MS)
-            needsFreshWheel = true
             bottomSince = null
             touch = null
             activeKey = null
@@ -78,11 +76,16 @@ export function installFooterOverscroll({ onAttempt, onTrigger, onProgress, onCa
             && !['hidden', 'clip'].includes(rootStyle.overflowY || rootStyle.overflow)
     }
 
+    // Rested: at the footer, and no scroll, wheel, drag, or key input for REST_MS.
+    const rested = now => bottomSince !== null && now - bottomSince >= REST_MS && now - lastInputAt >= REST_MS
+    const markInput = () => { lastInputAt = performance.now() }
+    const onScroll = () => { markInput(); updateBottom() }
+
     const updateBottom = () => {
         if (!atFooter()) {
             bottomSince = null
             resetPull()
-            if (touch) touch.bottomY = null
+            touch = null
         } else if (bottomSince === null) {
             bottomSince = performance.now()
         }
@@ -119,42 +122,28 @@ export function installFooterOverscroll({ onAttempt, onTrigger, onProgress, onCa
     }
 
     const onWheel = (event) => {
+        const now = performance.now()
+        const wasRested = (updateBottom(), rested(now))
+        lastInputAt = now
         if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey
             || event.deltaY < -6 || !eligibleTarget(event.target)) {
             resetPull()
-            lastDelta = 0
             return
         }
         // Small sign changes and sideways jitter are common during a real
         // trackpad pull. Leave existing progress alone until the release timer.
         if (event.deltaY < 0.5 || Math.abs(event.deltaX) >= event.deltaY) return
-        const now = performance.now()
-        const wasAtBottom = bottomSince !== null
-        const freshGesture = now - lastWheelAt > 160
         const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerHeight : 1
         const delta = event.deltaY * unit
         if (now - lastWheelAt > RELEASE_MS) resetPull()
-        if (freshGesture || (delta >= 6 && delta > lastDelta * 1.3)) {
-            falling = 0
-            momentum = false
-        } else if (delta < lastDelta * 0.97) {
-            falling += 1
-            if (falling >= 3) momentum = true
-        } else if (!momentum) falling = 0
-        lastDelta = delta
         lastWheelAt = now
-        updateBottom()
-        if (freshGesture && pageReady()) needsFreshWheel = false
         if (bottomSince === null) {
             resetPull()
             return
         }
-        // Input begun on a temporary loading footer must end before a fresh
-        // pull can count against the final, settled page.
-        if (needsFreshWheel) return
+        // Only a gesture that begins after resting at the footer can arm.
         if (!wheelArmed) {
-            wheelArmed = (wasAtBottom && freshGesture)
-                || (now - bottomSince >= BOTTOM_GRACE_MS && !momentum)
+            wheelArmed = wasRested
             if (!wheelArmed) return
         }
         clearTimeout(releaseTimer)
@@ -164,16 +153,19 @@ export function installFooterOverscroll({ onAttempt, onTrigger, onProgress, onCa
 
     const onTouchStart = (event) => {
         resetPull()
-        touch = pageReady() && !event.defaultPrevented && event.touches.length === 1 && eligibleTarget(event.target)
-            ? { x: event.touches[0].clientX, bottomY: atFooter() ? event.touches[0].clientY : null, id: event.touches[0].identifier }
+        updateBottom()
+        touch = pageReady() && !event.defaultPrevented && event.touches.length === 1
+            && eligibleTarget(event.target) && rested(performance.now())
+            ? { x: event.touches[0].clientX, bottomY: event.touches[0].clientY, id: event.touches[0].identifier }
             : null
-        if (touch?.bottomY != null) startedAt = performance.now()
+        if (touch) startedAt = performance.now()
     }
     const cancelTouch = () => {
         touch = null
         resetPull()
     }
     const onTouchMove = (event) => {
+        markInput()
         if (!touch) return
         const current = event.touches[0]
         if (event.defaultPrevented || event.touches.length !== 1 || current.identifier !== touch.id
@@ -182,14 +174,14 @@ export function installFooterOverscroll({ onAttempt, onTrigger, onProgress, onCa
             return
         }
         updateBottom()
-        if (bottomSince === null) return
-        // A drag may begin above the footer: only its remaining travel once the
-        // footer is reached contributes. Keep the finger down to activate.
-        touch.bottomY ??= current.clientY
+        if (bottomSince === null) {
+            cancelTouch()
+            return
+        }
+        // Keep the finger down and pulling upward; any reversal starts over.
         const travel = Math.max(0, touch.bottomY - current.clientY)
         if (travel < distance - 6) {
-            touch.bottomY = current.clientY
-            resetPull()
+            cancelTouch()
             return
         }
         if (travel > 0) applyPull(travel, TOUCH_PULL_PX, TOUCH_PULL_MS)
@@ -201,27 +193,36 @@ export function installFooterOverscroll({ onAttempt, onTrigger, onProgress, onCa
         }
         if (!['ArrowDown', 'PageDown', 'End', ' '].includes(event.key)
             || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
-        updateBottom()
+        const now = performance.now()
+        const wasRested = (updateBottom(), rested(now))
+        lastInputAt = now
         if (bottomSince === null || !eligibleTarget(event.target, true)) {
             activeKey = null
             resetPull()
             return
         }
-        if (!event.repeat) { resetPull(); activeKey = event.key }
+        if (!event.repeat) { resetPull(); activeKey = wasRested ? event.key : null }
         if (activeKey !== event.key) return
         clearTimeout(releaseTimer)
         releaseTimer = setTimeout(resetPull, RELEASE_MS + 400)
         applyPull(distance + 48, WHEEL_PULL_PX, WHEEL_PULL_MS)
     }
-    const onKeyUp = () => { activeKey = null; resetPull() }
+    const onKeyUp = () => {
+        if (activeKey) markInput()
+        activeKey = null
+        resetPull()
+    }
     const onBlur = () => {
         bottomSince = null
         activeKey = null
         cancelTouch()
     }
 
+    // Mobile toolbars resize the viewport mid-scroll: restart the rest timer.
+    const onResize = () => { onBlur(); updateBottom() }
+
     const listeners = [
-        [window, 'scroll', updateBottom], [window, 'resize', onBlur],
+        [window, 'scroll', onScroll], [window, 'resize', onResize],
         [window, 'load', updateBottom], [document, 'readystatechange', updateBottom],
         [window, 'wheel', onWheel], [window, 'touchstart', onTouchStart],
         [window, 'touchmove', onTouchMove], [window, 'touchend', cancelTouch],
