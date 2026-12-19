@@ -5,7 +5,6 @@ import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } fr
 import { useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../context/auth'
 import { fetchAlbumsFiltered, fetchAlbum, requestAlbumMediaDownload, requestAlbumZip } from '../utils/api'
-import { motion } from 'framer-motion'
 import PrivateAlbumCatalog from '../components/PrivateAlbumCatalog'
 import SkeletonGrid from '../components/SkeletonGrid'
 import { saveVerticalScroll } from '../utils/scroll'
@@ -20,6 +19,7 @@ import { reuseOriginalPreviews } from '../utils/originalPreviewReuse'
 import { pollZipJob } from '../utils/zipDownload'
 import AlbumHeader from '../components/AlbumHeader'
 import AlbumStats from '../components/AlbumStats'
+import AlbumQrCode from '../components/AlbumQrCode'
 import PhotoLightbox from '../components/PhotoLightbox'
 import { albumPath } from '../utils/albumRoutes'
 
@@ -249,76 +249,77 @@ function UserDashboard() {
     const photoAlbums = useMemo(() => albums.filter(a => a.type !== 'video'), [albums]);
     const videoAlbums = useMemo(() => albums.filter(a => a.type === 'video'), [albums]);
 
-    const pageVariants = {
-        initial: { opacity: 0 },
-        animate: { opacity: 1, transition: { duration: 0.4, ease: "easeOut" } },
-        exit: { opacity: 0, transition: { duration: 0.3, ease: "easeIn" } }
+    const backToAlbums = () => {
+        selectedImageScopeRef.current?.controller.abort()
+        selectedImageScopeRef.current = null
+        setSelectedAlbum(null)
+        setImages([])
+        resetLightbox()
+        setLoadingImages(false)
+        requestAnimationFrame(() => window.scrollTo({ top: savedScrollY.current, behavior: 'instant' }))
     }
 
-
+    // Same frame as the home page catalog and the public album page, so a
+    // client's gallery reads as part of the site rather than a separate app.
     return (
-        <motion.div
-            variants={pageVariants}
-            initial="initial"
-            animate="animate"
-            exit="exit"
+        <div
             aria-busy={loading || loadingImages}
             className="linen-user-dashboard flex-1 bg-cream animate-fade-in"
         >
-            {/* Header section with User Info */}
-            <div className="max-w-5xl mx-auto px-6 py-12 pt-[88px] md:pt-[104px]">
-                {/* Albums grid or selected album view */}
+            <div className="max-w-7xl mx-auto px-6 pt-[88px] md:pt-[104px] pb-16 md:pb-24">
                 {selectedAlbum ? (
-                    /* Album detail view */
-                    <div data-inline-album className="linen-album-page linen-gallery-page linen-gallery-page-embedded animate-fade-in">
+                    <div data-inline-album className="linen-album-page linen-gallery-page linen-gallery-page-embedded animate-fade-in pt-8 md:pt-12">
                         <button
                             data-inline-album-back
-                            onClick={() => {
-                                selectedImageScopeRef.current?.controller.abort()
-                                selectedImageScopeRef.current = null
-                                setSelectedAlbum(null)
-                                setImages([])
-                                resetLightbox()
-                                setLoadingImages(false)
-                                requestAnimationFrame(() => window.scrollTo({ top: savedScrollY.current, behavior: 'instant' }))
-                            }}
+                            onClick={backToAlbums}
                             className="linen-gallery-back inline-flex items-center gap-2 text-sm font-medium text-warm-gray hover:text-amber transition-colors duration-200 mb-8 cursor-pointer"
                         >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                             </svg>
                             Back to Albums
                         </button>
 
                         <AlbumHeader
-                            className="flex flex-col sm:flex-row gap-6 items-start justify-between mb-8 pb-6 border-b border-warm-border"
+                            className="mb-12 flex flex-col md:flex-row md:items-end justify-between gap-6 pb-6 border-b border-warm-gray/10"
+                            titleClassName="min-w-0"
                             title={
-                                <h2 className="font-serif text-3xl font-semibold text-charcoal">{selectedAlbum.title}</h2>
+                                <h1 className="font-serif text-4xl md:text-5xl font-semibold text-charcoal mb-4 w-fit">{selectedAlbum.title}</h1>
                             }
                             details={<>
-                                {selectedAlbum.description && <p className="mt-2 text-warm-gray whitespace-pre-wrap">{selectedAlbum.description}</p>}
+                                {selectedAlbum.description && (
+                                    <p className="text-lg text-warm-gray max-w-2xl leading-relaxed whitespace-pre-wrap">{selectedAlbum.description}</p>
+                                )}
+                                {selectedAlbum.createdAt && !Number.isNaN(Date.parse(selectedAlbum.createdAt)) && (
+                                    <p className="text-sm text-warm-gray/70 mt-4 uppercase tracking-wider font-medium">
+                                        {new Date(selectedAlbum.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
+                                    </p>
+                                )}
                                 {!loadingImages && <AlbumStats images={images} />}
                             </>}
                             actions={
-                                <button
-                                    onClick={downloadAll}
-                                    disabled={downloading || !images.length}
-                                    className="shrink-0 inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber to-amber-dark text-white font-medium hover:from-amber-dark hover:to-amber-dark transition-all shadow-warm hover:shadow-warm-lg disabled:opacity-50 cursor-pointer"
-                                >
-                                    {downloading ? (
-                                        <>
-                                            <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                            {zipStatus === 'rate_limited' ? 'Waiting…' : 'Preparing…'}
-                                        </>
-                                    ) : (
-                                        <>
-                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                            </svg>
-                                            Download All
-                                        </>
-                                    )}
-                                </button>
+                                <div className="flex flex-col items-stretch gap-3 shrink-0 mb-1">
+                                    <AlbumQrCode albumTitle={selectedAlbum.title} qrCodeUrl={selectedAlbum.qrCodeUrl} />
+                                    <button
+                                        onClick={downloadAll}
+                                        disabled={downloading || !images.length}
+                                        className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-medium transition-all duration-300 shadow-warm-sm border border-transparent disabled:opacity-70 disabled:cursor-not-allowed bg-amber text-white hover:bg-amber-dark hover:scale-105 active:scale-95 cursor-pointer"
+                                    >
+                                        {downloading ? (
+                                            <>
+                                                <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                                {zipStatus === 'rate_limited' ? 'Waiting…' : 'Preparing…'}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                                </svg>
+                                                Download All
+                                            </>
+                                        )}
+                                    </button>
+                                </div>
                             }
                         />
 
@@ -328,65 +329,45 @@ function UserDashboard() {
                             </div>
                         )}
 
-                        {/* Images */}
                         {loadingImages ? (
                             <div className="flex justify-center py-20">
                                 <div className="w-10 h-10 border-3 border-amber border-t-transparent rounded-full animate-spin" />
                             </div>
                         ) : (
-                            <AlbumPhotoSections sections={sections} albumTitle={selectedAlbum.title} onOpen={openPhoto} itemLabel="Photo"
-                                onMediaError={() => requestSelectedRefresh('media-error')} />
+                            <div className="mb-12">
+                                <AlbumPhotoSections sections={sections} albumTitle={selectedAlbum.title} onOpen={openPhoto} itemLabel="Photo"
+                                    onMediaError={() => requestSelectedRefresh('media-error')} />
+                                {images.length === 0 && (
+                                    <div className="text-center py-20 text-warm-gray"><p className="text-lg">No photos in this album yet.</p></div>
+                                )}
+                            </div>
                         )}
                     </div>
+                ) : loading ? (
+                    <div className="pt-10 md:pt-14" data-route-loading>
+                        <SkeletonGrid count={6} type="photo" />
+                    </div>
+                ) : albums.length === 0 ? (
+                    <div className="pt-10 md:pt-14">
+                        <div className="linen-section-heading linen-section-heading-no-index mb-14">
+                            <h1 className="col-start-2 max-[720px]:col-start-1 font-serif text-4xl md:text-5xl font-normal text-charcoal inline-block">Your Photos</h1>
+                        </div>
+                        <div className="text-center py-12 text-warm-gray">
+                            <p className="text-lg">{loadError || 'No photos or videos available yet.'}</p>
+                            {!loadError && <p className="text-sm mt-1 text-warm-gray/80">Check back soon!</p>}
+                        </div>
+                    </div>
                 ) : (
-                    /* Albums grid */
-                    <>
-                        {loading ? (
-                            <div className="py-20" data-route-loading>
-                                <SkeletonGrid count={6} type="photo" />
-                            </div>
-                        ) : albums.length === 0 ? (
-                            <div className="text-center py-20">
-                                <svg className="w-16 h-16 mx-auto text-warm-gray/30 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                                </svg>
-                                <p className="text-warm-gray text-lg">{loadError || 'No photos or videos available yet.'}</p>
-                                {!loadError && <p className="text-warm-gray/70 text-sm mt-1">Check back soon!</p>}
-                            </div>
-                        ) : (
-                            <div className="flex flex-col gap-16">
-                                {/* Photos Section */}
-                                {photoAlbums.length > 0 && (
-                                    <div>
-                                        <div className="mb-8">
-                                            <h1 className="font-serif text-4xl font-semibold text-charcoal">Your Photos</h1>
-                                            <p className="mt-2 text-warm-gray">
-                                                Browse and download your photo albums.
-                                            </p>
-                                        </div>
-                                        <div className="flex flex-col gap-8">
-                                            <PrivateAlbumCatalog albums={photoAlbums} mediaType="photo" onOpen={openAlbum} onMediaError={() => requestCoverRefresh('media-error')} />
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* Videos Section */}
-                                {videoAlbums.length > 0 && (
-                                    <div>
-                                        <div className="mb-8">
-                                            <h1 className="font-serif text-4xl font-semibold text-charcoal border-t border-warm-border pt-12 md:pt-0 md:border-none">Your Videos</h1>
-                                            <p className="mt-2 text-warm-gray">
-                                                Watch your private video galleries.
-                                            </p>
-                                        </div>
-                                        <div className="flex flex-col gap-8">
-                                            <PrivateAlbumCatalog albums={videoAlbums} mediaType="video" onOpen={openAlbum} onMediaError={() => requestCoverRefresh('media-error')} />
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
+                    <div className="pt-10 md:pt-14 flex flex-col gap-8">
+                        {photoAlbums.length > 0 && (
+                            <PrivateAlbumCatalog albums={photoAlbums} mediaType="photo" title="Your Photos" headingLevel={1}
+                                onOpen={openAlbum} onMediaError={() => requestCoverRefresh('media-error')} />
                         )}
-                    </>
+                        {videoAlbums.length > 0 && (
+                            <PrivateAlbumCatalog albums={videoAlbums} mediaType="video" title="Your Videos" headingLevel={photoAlbums.length ? 2 : 1}
+                                onOpen={openAlbum} onMediaError={() => requestCoverRefresh('media-error')} />
+                        )}
+                    </div>
                 )}
             </div>
 
@@ -407,7 +388,7 @@ function UserDashboard() {
                     onMediaError={() => requestSelectedRefresh('media-error')}
                 />
             )}
-        </motion.div >
+        </div>
     )
 }
 
