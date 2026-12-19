@@ -1192,22 +1192,7 @@
   text-transform: none;
 }
 
-.museum-room-status i {
-  flex: none;
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 50%;
-  background: #93c47d;
-}
-
-.museum-room-status[data-tone='pending'] i {
-  background: #dcb46c;
-  animation: museum-room-pulse 1.2s ease-in-out infinite alternate;
-}
-
 .museum-room-status[data-tone='solo'] { color: #cbbfae; }
-.museum-room-status[data-tone='solo'] i { background: #9b8f80; }
-.museum-room-status[data-tone='update'] i { background: #e49a64; }
 
 .museum-room-status button {
   flex: none;
@@ -1224,15 +1209,6 @@
   text-transform: uppercase;
   pointer-events: auto;
   touch-action: manipulation;
-}
-
-@keyframes museum-room-pulse {
-  from { opacity: 0.35; }
-  to { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .museum-room-status[data-tone='pending'] i { animation: none; }
 }
 
 @media (pointer: coarse), (max-width: 899px) {

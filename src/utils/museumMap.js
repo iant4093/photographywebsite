@@ -92,8 +92,9 @@ function galleryMap(layout) {
         kind: 'gallery',
         title: 'Main gallery',
         // With only room names on it, the whole floor reads as an overview
-        // well below the scale a wing's corridor needs.
-        minScale: 4,
+        // well below the scale a wing's corridor needs: fit all of it on any
+        // desktop window rather than cutting off the far rooms.
+        minScale: 1.5,
         subtitle: `${layout.rooms.length} ${layout.rooms.length === 1 ? 'room' : 'rooms'}`,
         bounds: boundsOf(floors),
         floors, walls, doors, furniture, labels, voids: [],
