@@ -43,6 +43,11 @@ export async function requestAuthentication(kind, input, { timeoutMs = 20_000 } 
         }))
         data = await wait(response.json().catch(() => ({})))
         controller.signal.throwIfAborted()
+    } catch (error) {
+        // fetch rejects with a TypeError ("Failed to fetch") when offline;
+        // show the same wording as an unavailable sign-in service.
+        if (error instanceof TypeError) throw new Error(safeLoginError(503), { cause: error })
+        throw error
     } finally {
         clearTimeout(timer)
         input.signal?.removeEventListener('abort', cancel)

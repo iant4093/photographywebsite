@@ -293,16 +293,24 @@ describe('Clients (ManageUsers)', () => {
 describe('Login challenge workflow', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     auth.user = null
     auth.isAdmin = false
     auth.login.mockResolvedValue({})
     auth.completeNewPassword.mockResolvedValue({})
     auth.completeMfa.mockResolvedValue({})
+    passkeys.passkeysSupported.mockReturnValue(true)
   })
 
-  const credentials = () => {
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'viewer@example.com' } })
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'OldPassword1!' } })
+  const solve = () => fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+  const toPassword = async (email = 'viewer@example.com') => {
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } })
+    solve()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    return screen.findByLabelText('Password')
+  }
+  const credentials = async () => {
+    fireEvent.change(await toPassword(), { target: { value: 'OldPassword1!' } })
   }
 
   it('redirects existing users according to role', async () => {
@@ -316,18 +324,42 @@ describe('Login challenge workflow', () => {
     expect(await screen.findByText('User destination')).toBeInTheDocument()
   })
 
-  it('requires human verification and maps authorization/fallback failures', async () => {
+  it('asks only for the email first and contacts nobody before a method is chosen', async () => {
     loginRouted()
-    credentials()
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid email address.')
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'Unknown@Example.com ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByRole('alert')).toHaveTextContent(/verify you are human/)
+    solve()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument()
+    expect(screen.getByTestId('signin-email')).toHaveTextContent('unknown@example.com')
+    expect(screen.getByRole('button', { name: 'Use a passkey instead' })).toBeInTheDocument()
+    expect(auth.login).not.toHaveBeenCalled()
+    expect(auth.startPasskeyLogin).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    expect(screen.getByLabelText('Email')).toHaveValue('Unknown@Example.com')
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+  })
+
+  it('requires a password and human verification, and maps failures without revealing accounts', async () => {
+    loginRouted()
+    await toPassword()
     submitForm()
-    expect(screen.getByText(/verify you are human/)).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter your password.')
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'OldPassword1!' } })
     auth.login.mockRejectedValueOnce(Object.assign(new Error('raw'), { code: 'NotAuthorizedException' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
     submitForm()
     expect(await screen.findByText('Incorrect email or password.')).toBeInTheDocument()
+    expect(auth.login).toHaveBeenCalledWith('viewer@example.com', 'OldPassword1!', 'turnstile-token', expect.any(AbortSignal))
     expect(turnstileReset).toHaveBeenCalled()
+    submitForm()
+    expect(screen.getByRole('alert')).toHaveTextContent(/verify you are human/)
     auth.login.mockRejectedValueOnce({})
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    solve()
     submitForm()
     expect(await screen.findByText(/Sign in could not be completed/)).toBeInTheDocument()
   })
@@ -336,13 +368,12 @@ describe('Login challenge workflow', () => {
     auth.login.mockResolvedValueOnce({ challengeName: 'NEW_PASSWORD_REQUIRED', challengeSession: 's1' })
     auth.completeNewPassword.mockResolvedValueOnce({ challengeName: 'SOFTWARE_TOKEN_MFA', challengeSession: 's2' })
     loginRouted()
-    credentials()
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    await credentials()
     submitForm()
     expect(await screen.findByRole('heading', { name: 'Choose a New Password' })).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'StrongPassword1!' } })
     fireEvent.change(screen.getByLabelText('Confirm new password'), { target: { value: 'MismatchPassword1!' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    solve()
     submitForm()
     expect(screen.getByText(/do not match/)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'weak password' } })
@@ -355,7 +386,7 @@ describe('Login challenge workflow', () => {
     expect(await screen.findByRole('heading', { name: 'Verify Your Sign-In' })).toBeInTheDocument()
     expect(auth.completeNewPassword).toHaveBeenCalledWith(expect.objectContaining({ email: 'viewer@example.com', challengeSession: 's1' }))
     fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '12ab' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    solve()
     submitForm()
     expect(screen.getByText(/6-digit code/)).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '1234567' } })
@@ -366,19 +397,17 @@ describe('Login challenge workflow', () => {
   it('handles direct MFA and ordinary successful login', async () => {
     auth.login.mockResolvedValueOnce({ challengeName: 'SOFTWARE_TOKEN_MFA', challengeSession: 'mfa' }).mockResolvedValueOnce({})
     const first = loginRouted()
-    credentials()
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    await credentials()
     submitForm()
     await screen.findByRole('heading', { name: 'Verify Your Sign-In' })
     fireEvent.change(screen.getByLabelText('Authenticator code'), { target: { value: '123456' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    solve()
     submitForm()
     await waitFor(() => expect(auth.completeMfa).toHaveBeenCalled())
     first.unmount()
 
     loginRouted()
-    credentials()
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    await credentials()
     submitForm()
     await waitFor(() => expect(auth.login).toHaveBeenCalledTimes(2))
   })
@@ -390,25 +419,26 @@ describe('Login with a passkey', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     auth.user = null
     auth.isAdmin = false
     passkeys.passkeysSupported.mockReturnValue(true)
+    auth.login.mockResolvedValue({})
     auth.startPasskeyLogin.mockResolvedValue({ challengeName: 'WEB_AUTHN', challengeSession: 'pk-session', credentialRequestOptions: options })
     auth.completePasskeyLogin.mockResolvedValue({})
     passkeys.getPasskeyAssertion.mockResolvedValue(assertion)
   })
 
-  const passkeyButton = () => screen.getByRole('button', { name: /passkey/i })
-
-  it('offers the passkey first and signs in without a password', async () => {
-    loginRouted()
-    const button = passkeyButton()
-    expect(button).toHaveTextContent('Sign in with a passkey')
-    // The passkey button comes before the password field.
-    expect(button.compareDocumentPosition(screen.getByLabelText('Password')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ' admin@example.com ' } })
+  const enterEmail = (email = 'admin@example.com') => {
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: email } })
     fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
-    fireEvent.click(button)
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  }
+
+  it('switches from the password view to a passkey and remembers it on this device', async () => {
+    const first = loginRouted()
+    enterEmail(' Admin@Example.com ')
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a passkey instead' }))
     await waitFor(() => expect(auth.completePasskeyLogin).toHaveBeenCalledWith(expect.objectContaining({
       email: 'admin@example.com', credential: assertion, challengeSession: 'pk-session',
     })))
@@ -416,52 +446,63 @@ describe('Login with a passkey', () => {
     expect(passkeys.getPasskeyAssertion).toHaveBeenCalledWith(options, expect.objectContaining({ signal: expect.any(AbortSignal) }))
     expect(turnstileReset).toHaveBeenCalled()
     expect(auth.login).not.toHaveBeenCalled()
-  })
+    await waitFor(() => expect(localStorage.getItem('itp.login.passkeyEmail')).toMatch(/^[0-9a-f]{64}$/))
+    expect(localStorage.getItem('itp.login.passkeyEmail')).not.toContain('admin')
+    first.unmount()
 
-  it('needs an email and human verification before starting', () => {
+    // Next time the same email goes straight to the passkey prompt.
+    vi.clearAllMocks()
     loginRouted()
-    fireEvent.click(passkeyButton())
-    expect(screen.getByText(/Enter your email/)).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.com' } })
-    fireEvent.click(passkeyButton())
-    expect(screen.getByText(/verify you are human/)).toBeInTheDocument()
-    expect(auth.startPasskeyLogin).not.toHaveBeenCalled()
+    enterEmail('admin@example.com')
+    await waitFor(() => expect(auth.completePasskeyLogin).toHaveBeenCalledTimes(1))
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
   })
 
-  it('reopens a closed passkey prompt on the next click without a new challenge', async () => {
+  it('keeps other emails on the password view even after a passkey sign-in here', async () => {
+    loginRouted()
+    enterEmail('admin@example.com')
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a passkey instead' }))
+    await waitFor(() => expect(localStorage.getItem('itp.login.passkeyEmail')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'client@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument()
+    expect(auth.startPasskeyLogin).toHaveBeenCalledTimes(1)
+  })
+
+  it('reopens a closed passkey prompt on the next click and offers the password', async () => {
     passkeys.getPasskeyAssertion.mockRejectedValueOnce(Object.assign(new Error('closed'), { name: 'NotAllowedError' }))
     loginRouted()
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
-    fireEvent.click(passkeyButton())
+    enterEmail()
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a passkey instead' }))
     expect(await screen.findByText('The passkey prompt was closed.')).toBeInTheDocument()
-    expect(passkeyButton()).toHaveTextContent('Try passkey again')
-    fireEvent.click(passkeyButton())
+    fireEvent.click(screen.getByRole('button', { name: /Try passkey again/ }))
     await waitFor(() => expect(auth.completePasskeyLogin).toHaveBeenCalledTimes(1))
     expect(auth.startPasskeyLogin).toHaveBeenCalledTimes(1)
     expect(passkeys.getPasskeyAssertion).toHaveBeenCalledTimes(2)
   })
 
-  it('starts over after a rejected passkey or a changed email', async () => {
+  it('falls back to the password after a rejected passkey', async () => {
     auth.completePasskeyLogin.mockRejectedValueOnce(new Error('Your passkey wasn’t accepted.'))
     loginRouted()
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
-    fireEvent.click(passkeyButton())
+    enterEmail()
+    fireEvent.click(await screen.findByRole('button', { name: 'Use a passkey instead' }))
     expect(await screen.findByText('Your passkey wasn’t accepted.')).toBeInTheDocument()
-    expect(passkeyButton()).toHaveTextContent('Sign in with a passkey')
-
-    passkeys.getPasskeyAssertion.mockRejectedValueOnce(Object.assign(new Error('closed'), { name: 'NotAllowedError' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Use your password instead' }))
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'Password1!' } })
     fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
-    fireEvent.click(passkeyButton())
-    expect(await screen.findByText('The passkey prompt was closed.')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'other@example.com' } })
-    expect(passkeyButton()).toHaveTextContent('Sign in with a passkey')
+    submitForm()
+    await waitFor(() => expect(auth.login).toHaveBeenCalledWith('admin@example.com', 'Password1!', 'turnstile-token', expect.any(AbortSignal)))
+    expect(localStorage.getItem('itp.login.passkeyEmail')).toBeNull()
   })
 
-  it('hides the passkey option where the browser has no passkey support', () => {
+  it('hides the passkey option where the browser has no passkey support', async () => {
     passkeys.passkeysSupported.mockReturnValue(false)
+    localStorage.setItem('itp.login.passkeyEmail', 'stale')
     loginRouted()
+    enterEmail()
+    expect(await screen.findByLabelText('Password')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /passkey/i })).not.toBeInTheDocument()
   })
 })

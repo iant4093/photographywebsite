@@ -289,6 +289,14 @@ describe('AuthProvider', () => {
     expect(screen.getByTestId('result')).toHaveTextContent(message)
   })
 
+  it('shows a friendly message instead of the browser’s network error', async () => {
+    fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'passkey-start' }))
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('Sign in is temporarily unavailable'))
+    expect(screen.getByTestId('result')).not.toHaveTextContent('Failed to fetch')
+  })
+
   it('returns supported login challenges and rejects incomplete/broken responses', async () => {
     fetch
       .mockResolvedValueOnce(response({ ChallengeName: 'NEW_PASSWORD_REQUIRED', Session: 's', ChallengeParameters: { required: true } }))
