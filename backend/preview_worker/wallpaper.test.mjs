@@ -153,6 +153,21 @@ test('camera EXIF keeps only shooting settings as reduced rationals', async () =
     assert.deepEqual(odd, { IFD2: { ExposureTime: '30/1' } })
 })
 
+test('camera EXIF keeps the exact shutter speed, aperture and focal length', async () => {
+    // A fixed 1/10000 grid turned 1/320 into 31/10000, shown as 1/323.
+    const cases = [
+        ['1/320', '1/320'], ['1/640', '1/640'], ['1/8000', '1/8000'], ['1/4000', '1/4000'],
+        ['1/3', '1/3'], ['1/121', '1/121'], ['1/3448', '1/3448'], ['10/3200', '1/320'],
+        ['13/10', '13/10'], ['30/1', '30/1'], ['1/60', '1/60'],
+    ]
+    for (const [stored, expected] of cases) {
+        const settings = await cameraExif(await solidJpeg(64, 64, { exif: {
+            IFD2: { ExposureTime: stored, FNumber: '71/10', FocalLength: '686/100' },
+        } }))
+        assert.deepEqual(settings.IFD2, { ExposureTime: expected, FNumber: '71/10', FocalLength: '343/50' }, stored)
+    }
+})
+
 test('small sources produce no tiers; oversize tiers are skipped; bad sources fail', async () => {
     assert.deepEqual(await generateWallpaperOutputs(await solidJpeg(2400, 1600), { maxOutputBytes: 1 << 24 }), {})
     const skipped = []

@@ -91,6 +91,7 @@ The frontend is a React single-page app served through CloudFront. The API is a 
 
 **Admin**
 
+- Passkey sign-in (Face ID, Touch ID or a device PIN), with password plus authenticator code as the backup
 - Direct browser-to-S3 uploads, album management, gallery ordering, scheduled publishing and a Recently Deleted bin with automatic purge
 - Videos page hero reel generated server-side with ffmpeg
 - Dashboards for AWS cost (including per-album storage and bandwidth), analytics with Core Web Vitals, site health, and the audit log. GitHub Analytics covers the website, TruongCam, TruongNoiser, TruongScaler, TruongFlix, TruongCleaner, TruongPaper, TruongStream, TruongPhoto, and TruongSync individually and in an All repos view.
@@ -109,6 +110,7 @@ The [Miro architecture board](https://miro.com/app/board/uXjVEYlOMic=/) has thre
 - CloudFront adds a secret origin header to API requests. Every API Lambda checks it ([`front_door.py`](backend/functions/front_door.py)) and rejects requests without it. The default `execute-api` endpoint is disabled.
 - AWS WAF sits in front of both CloudFront distributions, with managed rule groups and per-IP rate limits on the API, the Explore endpoints and the media CDN.
 - API Gateway validates the Cognito token on signed-in routes, and each handler checks album ownership or `Admins` group membership.
+- Password sign-in only works through the site's login handler: a Cognito pre-authentication trigger ([`cognito_gate.py`](backend/functions/cognito_gate.py)) rejects direct calls, so Turnstile and the login rate limits always apply. Passkeys are bound to the site's domain and need user verification.
 
 ### Media
 

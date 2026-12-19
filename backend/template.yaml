@@ -1844,17 +1844,22 @@ Resources:
         - Key: Stage
           Value: !Ref Stage
 
-  # Cognito: proxy-only password authentication, 7-day refresh support, optional TOTP MFA.
+  # Cognito: proxy-only password authentication, passkey sign-in, 7-day refresh
+  # support, optional TOTP MFA.
   UserPool:
     Type: AWS::Cognito::UserPool
-    # Create the invoke permission before attaching the trigger so there is no
+    # Create the invoke permissions before attaching the triggers so there is no
     # deploy window in which Cognito calls a function it may not yet invoke.
-    DependsOn: PreTokenGenerationInvokePermission
+    DependsOn:
+      - PreTokenGenerationInvokePermission
+      - PreAuthenticationInvokePermission
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
       UserPoolName: !Sub 'IanTruongPhotography-Users-${Stage}'
       DeletionProtection: ACTIVE
+      # Passkeys need the Essentials feature plan (already the live plan).
+      UserPoolTier: ESSENTIALS
       # Every ID token issued to an Admins-group member (sign-in and refresh)
       # carries admin_mfa=enabled|missing|unverified from the trigger below.
       # Admin privilege (auth_helpers.is_admin) requires "enabled", so admin MFA
@@ -1862,8 +1867,15 @@ Resources:
       # un-enrolled admin is an ordinary user everywhere. The trigger fails open
       # for login (lookup errors become "unverified", never a rejected sign-in)
       # so an administrator can always reach /admin/security to enroll TOTP.
+      #
+      # Passkey sign-in needs ALLOW_USER_AUTH on the client, which also opens
+      # Cognito's public InitiateAuth API. PreAuthentication rejects every
+      # password sign-in that lacks the login proxy's marker, so password
+      # attempts still have to pass Turnstile and the login rate limits
+      # (see backend/functions/cognito_gate.py).
       LambdaConfig:
         PreTokenGeneration: !GetAtt PreTokenGenerationFunction.Arn
+        PreAuthentication: !GetAtt PreAuthenticationFunction.Arn
       AdminCreateUserConfig:
         AllowAdminCreateUserOnly: true
       AccountRecoverySetting:
@@ -1880,6 +1892,18 @@ Resources:
       MfaConfiguration: OPTIONAL
       EnabledMfas:
         - SOFTWARE_TOKEN_MFA
+      # Passkeys are bound to the site's own domain and must verify the person
+      # (Face ID, Touch ID or a device PIN). A verified passkey counts as
+      # multi-factor, which is what lets an administrator with TOTP enrolled
+      # sign in with a passkey alone; each administrator also opts in per
+      # account (WEB_AUTHN_MFA) when adding a passkey on /admin/security.
+      # The pool-level "passkeys count as MFA" setting
+      # (WebAuthn FactorConfiguration MULTI_FACTOR_WITH_USER_VERIFICATION) is
+      # not set here: CloudFormation does not reliably apply it and SAM's linter
+      # rejects it. ops/cognito_passkey_settings.py applies it after the first
+      # passkey release and after any release that changes this pool.
+      WebAuthnRelyingPartyID: !Ref FrontendHostname
+      WebAuthnUserVerification: required
       Policies:
         PasswordPolicy:
           MinimumLength: 12
@@ -1888,6 +1912,10 @@ Resources:
           RequireNumbers: true
           RequireSymbols: true
           TemporaryPasswordValidityDays: 3
+        SignInPolicy:
+          AllowedFirstAuthFactors:
+            - PASSWORD
+            - WEB_AUTHN
       UserPoolTags:
         Application: IanTruongPhotography
         Stage: !Ref Stage
@@ -1897,8 +1925,12 @@ Resources:
     Properties:
       ClientName: !Sub 'IanTruongPhotography-WebClient-${Stage}'
       UserPoolId: !Ref UserPool
+      # ALLOW_USER_AUTH is required for passkey sign-in. It also enables the
+      # public InitiateAuth API, so the pool's PreAuthentication trigger keeps
+      # password sign-in proxy-only.
       ExplicitAuthFlows:
         - ALLOW_ADMIN_USER_PASSWORD_AUTH
+        - ALLOW_USER_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
       GenerateSecret: false
       PreventUserExistenceErrors: ENABLED
@@ -3027,6 +3059,7 @@ Resources:
           RATE_LIMIT_HASH_PARAMETER: !Sub '/ian-website/${Stage}/rate-limit-hash'
           COGNITO_USER_POOL_ID: !Ref UserPool
           COGNITO_CLIENT_ID: !Ref UserPoolClient
+          WEBAUTHN_RP_ID: !Ref FrontendHostname
           TURNSTILE_SECRET_KEY: !Ref TurnstileSecretKey
           TURNSTILE_SECRET_PARAMETER: !Ref TurnstileSecretArn
           TURNSTILE_EXPECTED_HOSTNAMES: !Ref FrontendHostname
@@ -5395,6 +5428,52 @@ Resources:
     Properties:
       Action: lambda:InvokeFunction
       FunctionName: !Ref PreTokenGenerationFunction
+      Principal: cognito-idp.amazonaws.com
+      SourceArn: !Sub 'arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${AWS::Region}_*'
+
+  # Rejects any password sign-in that did not come through LoginFunction or
+  # CompleteChallengeFunction (see cognito_gate.py). It fails closed: without
+  # the marker secret no one can sign in, exactly as the login proxy already
+  # behaves without its rate-limit secret. Like PreTokenGenerationFunction it
+  # must not reference the pool (the pool references it).
+  PreAuthenticationFunction:
+    Type: AWS::Serverless::Function
+    Metadata: *SafePythonBuild
+    Properties:
+      Tags:
+        Feature: identity
+      CodeUri: ./
+      Handler: pre_authentication.handler
+      # Cognito waits at most five seconds for a synchronous trigger.
+      Timeout: 5
+      MemorySize: 256
+      # Only password and passkey-start sign-ins reach it (no refreshes), all
+      # through Login/CompleteChallenge (5 + 5); a throttled trigger fails the
+      # sign-in, so keep headroom.
+      ReservedConcurrentExecutions: 20
+      Environment:
+        Variables:
+          COGNITO_USER_POOL_ID: ''
+          COGNITO_CLIENT_ID: ''
+          RATE_LIMIT_HASH_PARAMETER: !Sub '/ian-website/${Stage}/rate-limit-hash'
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ian-website/${Stage}/rate-limit-hash'
+        - !If
+          - HasApplicationSecretsKmsKey
+          - Statement:
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Ref ApplicationSecretsKmsKeyArn
+          - !Ref AWS::NoValue
+
+  PreAuthenticationInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref PreAuthenticationFunction
       Principal: cognito-idp.amazonaws.com
       SourceArn: !Sub 'arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${AWS::Region}_*'
 

@@ -109,18 +109,32 @@ function cameraText(value) {
     return CAMERA_TEXT.test(text) ? text : undefined
 }
 
-function gcd(a, b) {
-    return b ? gcd(b, a % b) : a
-}
+const MAX_EXIF_RATIONAL_TERM = 0xffffffff
 
-// EXIF rationals are written as reduced "numerator/denominator" strings.
-function rational(value, denominator) {
+// EXIF rationals are written as reduced "numerator/denominator" strings. exifr
+// hands back the source fraction as a float (1/320 becomes 0.003125), so find
+// the simplest fraction that equals it rather than rounding to a fixed
+// denominator: a fixed 1/10000 grid turned 1/320 into 31/10000, which wallpaper
+// apps show as 1/323. Continued fractions recover the original exactly.
+function rational(value) {
     const number = Number(Array.isArray(value) ? value[0] : value)
     if (!Number.isFinite(number) || number <= 0 || number > 100_000) return undefined
-    const numerator = Math.round(number * denominator)
-    if (numerator < 1) return undefined
-    const divisor = gcd(numerator, denominator)
-    return `${numerator / divisor}/${denominator / divisor}`
+    let [previousNumerator, numerator] = [0, 1]
+    let [previousDenominator, denominator] = [1, 0]
+    let remainder = number
+    for (let step = 0; step < 64; step += 1) {
+        const whole = Math.floor(remainder)
+        const nextNumerator = whole * numerator + previousNumerator
+        const nextDenominator = whole * denominator + previousDenominator
+        if (nextNumerator > MAX_EXIF_RATIONAL_TERM || nextDenominator > MAX_EXIF_RATIONAL_TERM) break
+        ;[previousNumerator, numerator] = [numerator, nextNumerator]
+        ;[previousDenominator, denominator] = [denominator, nextDenominator]
+        const fraction = remainder - whole
+        if (Math.abs(numerator / denominator - number) <= number * 1e-9 || fraction < 1e-12) break
+        remainder = 1 / fraction
+    }
+    if (numerator < 1 || denominator < 1) return undefined
+    return `${numerator}/${denominator}`
 }
 
 // Only camera settings are copied: never serial numbers, owner or copyright
@@ -143,10 +157,10 @@ export async function cameraExif(sourceBytes) {
     const ifd0 = { Make: cameraText(tags.Make), Model: cameraText(tags.Model) }
     const settings = {
         LensModel: cameraText(tags.LensModel),
-        ExposureTime: rational(tags.ExposureTime, 10_000),
-        FNumber: rational(tags.FNumber, 100),
+        ExposureTime: rational(tags.ExposureTime),
+        FNumber: rational(tags.FNumber),
         ISOSpeedRatings: Number.isSafeInteger(iso) && iso > 0 && iso <= 1_000_000 ? String(iso) : undefined,
-        FocalLength: rational(tags.FocalLength, 100),
+        FocalLength: rational(tags.FocalLength),
     }
     const present = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined))
     const exif = { IFD0: present(ifd0), IFD2: present(settings) }

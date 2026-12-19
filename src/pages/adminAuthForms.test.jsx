@@ -12,9 +12,16 @@ const api = vi.hoisted(() => ({
 }))
 const auth = vi.hoisted(() => ({
   getIdToken: vi.fn(), login: vi.fn(), completeNewPassword: vi.fn(), completeMfa: vi.fn(),
+  startPasskeyLogin: vi.fn(), completePasskeyLogin: vi.fn(),
   user: null, isAdmin: false,
 }))
 const turnstileReset = vi.hoisted(() => vi.fn())
+const passkeys = vi.hoisted(() => ({
+  passkeysSupported: vi.fn(() => true),
+  getPasskeyAssertion: vi.fn(),
+  passkeyErrorMessage: vi.fn(() => 'The passkey prompt was closed.'),
+}))
+vi.mock('../utils/passkeys', () => passkeys)
 
 vi.mock('../utils/api', () => api)
 vi.mock('../utils/adminApi', () => api)
@@ -374,5 +381,87 @@ describe('Login challenge workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
     submitForm()
     await waitFor(() => expect(auth.login).toHaveBeenCalledTimes(2))
+  })
+})
+
+describe('Login with a passkey', () => {
+  const options = { challenge: 'abc', rpId: 'iantruongphotography.com' }
+  const assertion = { id: 'cred', type: 'public-key', response: {} }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    auth.user = null
+    auth.isAdmin = false
+    passkeys.passkeysSupported.mockReturnValue(true)
+    auth.startPasskeyLogin.mockResolvedValue({ challengeName: 'WEB_AUTHN', challengeSession: 'pk-session', credentialRequestOptions: options })
+    auth.completePasskeyLogin.mockResolvedValue({})
+    passkeys.getPasskeyAssertion.mockResolvedValue(assertion)
+  })
+
+  const passkeyButton = () => screen.getByRole('button', { name: /passkey/i })
+
+  it('offers the passkey first and signs in without a password', async () => {
+    loginRouted()
+    const button = passkeyButton()
+    expect(button).toHaveTextContent('Sign in with a passkey')
+    // The passkey button comes before the password field.
+    expect(button.compareDocumentPosition(screen.getByLabelText('Password')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: ' admin@example.com ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    fireEvent.click(button)
+    await waitFor(() => expect(auth.completePasskeyLogin).toHaveBeenCalledWith(expect.objectContaining({
+      email: 'admin@example.com', credential: assertion, challengeSession: 'pk-session',
+    })))
+    expect(auth.startPasskeyLogin).toHaveBeenCalledWith('admin@example.com', 'turnstile-token', expect.any(AbortSignal))
+    expect(passkeys.getPasskeyAssertion).toHaveBeenCalledWith(options, expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(turnstileReset).toHaveBeenCalled()
+    expect(auth.login).not.toHaveBeenCalled()
+  })
+
+  it('needs an email and human verification before starting', () => {
+    loginRouted()
+    fireEvent.click(passkeyButton())
+    expect(screen.getByText(/Enter your email/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.com' } })
+    fireEvent.click(passkeyButton())
+    expect(screen.getByText(/verify you are human/)).toBeInTheDocument()
+    expect(auth.startPasskeyLogin).not.toHaveBeenCalled()
+  })
+
+  it('reopens a closed passkey prompt on the next click without a new challenge', async () => {
+    passkeys.getPasskeyAssertion.mockRejectedValueOnce(Object.assign(new Error('closed'), { name: 'NotAllowedError' }))
+    loginRouted()
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    fireEvent.click(passkeyButton())
+    expect(await screen.findByText('The passkey prompt was closed.')).toBeInTheDocument()
+    expect(passkeyButton()).toHaveTextContent('Try passkey again')
+    fireEvent.click(passkeyButton())
+    await waitFor(() => expect(auth.completePasskeyLogin).toHaveBeenCalledTimes(1))
+    expect(auth.startPasskeyLogin).toHaveBeenCalledTimes(1)
+    expect(passkeys.getPasskeyAssertion).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts over after a rejected passkey or a changed email', async () => {
+    auth.completePasskeyLogin.mockRejectedValueOnce(new Error('Your passkey wasn’t accepted.'))
+    loginRouted()
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.com' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    fireEvent.click(passkeyButton())
+    expect(await screen.findByText('Your passkey wasn’t accepted.')).toBeInTheDocument()
+    expect(passkeyButton()).toHaveTextContent('Sign in with a passkey')
+
+    passkeys.getPasskeyAssertion.mockRejectedValueOnce(Object.assign(new Error('closed'), { name: 'NotAllowedError' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    fireEvent.click(passkeyButton())
+    expect(await screen.findByText('The passkey prompt was closed.')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'other@example.com' } })
+    expect(passkeyButton()).toHaveTextContent('Sign in with a passkey')
+  })
+
+  it('hides the passkey option where the browser has no passkey support', () => {
+    passkeys.passkeysSupported.mockReturnValue(false)
+    loginRouted()
+    expect(screen.queryByRole('button', { name: /passkey/i })).not.toBeInTheDocument()
   })
 })

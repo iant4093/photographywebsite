@@ -58,8 +58,8 @@
     {"logicalId": "HeroMediaCachePolicy", "resourceType": "AWS::CloudFront::CachePolicy", "action": "Modify", "propertyPaths": ["CachePolicyConfig"], "allowNoDetails": false},
     {"logicalId": "HeroMediaResponseHeadersPolicy", "resourceType": "AWS::CloudFront::ResponseHeadersPolicy", "action": "Modify", "propertyPaths": ["ResponseHeadersPolicyConfig"], "allowNoDetails": false},
     {"logicalId": "MediaResponseHeadersPolicy", "resourceType": "AWS::CloudFront::ResponseHeadersPolicy", "action": "Modify", "propertyPaths": ["ResponseHeadersPolicyConfig"], "allowNoDetails": false, "allowProtectedModify": true},
-    {"logicalId": "UserPool", "resourceType": "AWS::Cognito::UserPool", "action": "Modify", "propertyPaths": ["UserPoolName", "LambdaConfig"], "allowNoDetails": false, "allowProtectedModify": true},
-    {"logicalId": "UserPoolClient", "resourceType": "AWS::Cognito::UserPoolClient", "action": "Modify", "propertyPaths": ["ClientName", "RefreshTokenValidity"], "allowNoDetails": false, "allowProtectedModify": true},
+    {"logicalId": "UserPool", "resourceType": "AWS::Cognito::UserPool", "action": "Modify", "propertyPaths": ["UserPoolName", "LambdaConfig", "UserPoolTier", "WebAuthnRelyingPartyID", "WebAuthnUserVerification", "Policies"], "allowNoDetails": false, "allowProtectedModify": true},
+    {"logicalId": "UserPoolClient", "resourceType": "AWS::Cognito::UserPoolClient", "action": "Modify", "propertyPaths": ["ClientName", "RefreshTokenValidity", "ExplicitAuthFlows"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "PreviewJobFailureMetricFilter", "resourceType": "AWS::Logs::MetricFilter", "action": "Modify", "propertyPaths": ["FilterPattern", "MetricTransformations"], "allowNoDetails": false},
     {"logicalId": "HoverPreviewManifestFailureMetricFilter", "resourceType": "AWS::Logs::MetricFilter", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
     {"logicalId": "HoverPreviewManifestFailureMetricFilter", "resourceType": "AWS::Logs::MetricFilter", "action": "Modify", "propertyPaths": ["FilterPattern", "MetricTransformations"], "allowNoDetails": false},
@@ -181,6 +181,10 @@
     {"logicalId": "PreTokenGenerationFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "Tags"], "allowNoDetails": false},
     {"logicalId": "PreTokenGenerationFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
     {"logicalId": "PreTokenGenerationInvokePermission", "resourceType": "AWS::Lambda::Permission", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
+    {"logicalId": "PreAuthenticationFunction", "resourceType": "AWS::Lambda::Function", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
+    {"logicalId": "PreAuthenticationFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "Tags"], "allowNoDetails": false},
+    {"logicalId": "PreAuthenticationFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
+    {"logicalId": "PreAuthenticationInvokePermission", "resourceType": "AWS::Lambda::Permission", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
     {"logicalId": "CreateAlbumFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "UpdateAlbumFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "UpdateGalleryOrderFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
@@ -341,6 +345,7 @@
     {"logicalId": "GetSiteHealthFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "GetAuditLogFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "RefreshGitHubAnalyticsFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true},
-    {"logicalId": "PreTokenGenerationFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true}
+    {"logicalId": "PreTokenGenerationFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true},
+    {"logicalId": "PreAuthenticationFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Tags"], "allowNoDetails": false, "allowProtectedModify": true}
   ]
 }
