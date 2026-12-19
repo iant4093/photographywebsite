@@ -90,6 +90,7 @@ describe('PhotoZoomFrame panning', () => {
 })
 
 describe('PhotoZoomFrame detail upgrade', () => {
+    const detailImage = () => document.querySelector('.linen-lightbox-photo-detail')
     const fullResolutionSrc = 'https://media.test/original.jpg'
     const objectUrl = 'blob:https://media.test/image'
     let fetchImage, decode, createObjectURL, revokeObjectURL
@@ -116,7 +117,7 @@ describe('PhotoZoomFrame detail upgrade', () => {
         vi.unstubAllGlobals()
     })
 
-    it('waits 800 ms after the preview loads and replaces the actual image only after the original decodes', async () => {
+    it('waits 800 ms, then shows the decoded original over the preview without removing it', async () => {
         const onLoad = vi.fn()
         let finishDecode
         decode.mockImplementation(() => new Promise(resolve => { finishDecode = resolve }))
@@ -134,14 +135,22 @@ describe('PhotoZoomFrame detail upgrade', () => {
         expect(fetchImage).toHaveBeenCalledWith(fullResolutionSrc, { signal: expect.any(AbortSignal) })
         expect(photo).toHaveAttribute('srcset', props.srcSet)
 
+        expect(detailImage()).toBeNull()
+
         await act(async () => finishDecode())
-        const original = screen.getByAltText('Photo')
-        expect(photo).not.toBeInTheDocument()
+        // The preview stays painted underneath, so a slow first paint of a
+        // very large original shows the preview rather than the backdrop.
+        expect(screen.getByAltText('Photo')).toBe(photo)
+        expect(photo).toHaveAttribute('srcset', props.srcSet)
+        const original = detailImage()
         expect(original).toHaveAttribute('src', objectUrl)
+        expect(original).toHaveAttribute('alt', '')
+        expect(original).toHaveAttribute('aria-hidden', 'true')
         expect(original).not.toHaveAttribute('srcset')
-        expect(original).not.toHaveAttribute('sizes')
+        expect(original.style.opacity).toBe('0')
         expect(frame.getAttribute('style')).toBe(size)
-        fireEvent.load(original)
+        await act(async () => fireEvent.load(original))
+        expect(original.style.opacity).toBe('1')
         expect(onLoad).not.toHaveBeenCalled()
         unmount()
         expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith(objectUrl)
@@ -152,12 +161,12 @@ describe('PhotoZoomFrame detail upgrade', () => {
         const frame = screen.getByRole('button', { name: 'Zoom in on photo' })
         await act(async () => fireEvent.click(frame))
         expect(fetchImage).toHaveBeenCalledWith(props.src, { signal: expect.any(AbortSignal) })
-        expect(screen.getByAltText('Photo')).toHaveAttribute('src', objectUrl)
+        expect(detailImage()).toHaveAttribute('src', objectUrl)
         fireEvent.click(frame)
         fireEvent.click(frame)
         await act(async () => vi.advanceTimersByTimeAsync(1000))
         expect(fetchImage).toHaveBeenCalledOnce()
-        expect(screen.getByAltText('Photo')).toHaveAttribute('src', objectUrl)
+        expect(detailImage()).toHaveAttribute('src', objectUrl)
         unmount()
     })
 
@@ -176,6 +185,7 @@ describe('PhotoZoomFrame detail upgrade', () => {
         await act(async () => finishFetch(imageResponse))
         expect(createObjectURL).not.toHaveBeenCalled()
         expect(screen.getByAltText('Photo')).toHaveAttribute('src', 'https://media.test/third.jpg')
+        expect(detailImage()).toBeNull()
     })
 
     it('aborts when the close animation starts and releases a stale image that is still decoding', async () => {
@@ -193,6 +203,7 @@ describe('PhotoZoomFrame detail upgrade', () => {
         expect(signal.aborted).toBe(true)
         await act(async () => finishDecode())
         expect(screen.getByAltText('Photo')).toHaveAttribute('srcset', props.srcSet)
+        expect(detailImage()).toBeNull()
         unmount()
         expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith(objectUrl)
     })
@@ -203,10 +214,11 @@ describe('PhotoZoomFrame detail upgrade', () => {
         const { unmount } = render(<PhotoZoomFrame {...props} onError={onError} />)
         await act(async () => vi.advanceTimersByTimeAsync(800))
         expect(screen.getByAltText('Photo')).toHaveAttribute('srcset', props.srcSet)
+        expect(detailImage()).toBeNull()
         expect(onError).not.toHaveBeenCalled()
         await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Zoom in on photo' })))
         expect(fetchImage).toHaveBeenCalledTimes(2)
-        expect(screen.getByAltText('Photo')).toHaveAttribute('src', objectUrl)
+        expect(detailImage()).toHaveAttribute('src', objectUrl)
         unmount()
     })
 })

@@ -9,6 +9,7 @@ const percent = value => Math.max(0, Math.min(100, value))
 // The fitted frame owns the border and clipping; only its image is transformed.
 export default function PhotoZoomFrame({ bounds, loaded = false, visible = true, outgoing = false, fading = false, fullResolutionSrc, ...imageProps }) {
     const [naturalSize, setNaturalSize] = useState(null)
+    const [shownDetailUrl, setShownDetailUrl] = useState('')
     const [zoom, setZoom] = useState(INITIAL_ZOOM)
     const frameRef = useRef(null)
     const panRef = useRef(null)
@@ -141,14 +142,10 @@ export default function PhotoZoomFrame({ bounds, loaded = false, visible = true,
                 }}
             >
                 <img
-                    key={detailUrl ? 'full-resolution' : 'preview'}
                     {...imageProps}
                     style={imageStyle}
-                    src={detailUrl || imageProps.src}
-                    srcSet={detailUrl ? undefined : imageProps.srcSet}
-                    sizes={detailUrl ? undefined : imageProps.sizes}
                     draggable={false}
-                    onLoad={detailUrl ? undefined : (event) => {
+                    onLoad={(event) => {
                         const image = event.currentTarget
                         if (!naturalSize && image.naturalWidth > 0 && image.naturalHeight > 0) {
                             setNaturalSize({ width: image.naturalWidth, height: image.naturalHeight })
@@ -156,6 +153,29 @@ export default function PhotoZoomFrame({ bounds, loaded = false, visible = true,
                         imageProps.onLoad?.(event)
                     }}
                 />
+                {/* The original sits over the preview instead of replacing it,
+                    and appears only once this element has decoded. A very large
+                    original can still take a moment to paint after that; the
+                    preview underneath then shows instead of the dark backdrop. */}
+                {detailUrl && (
+                    <img
+                        key={detailUrl}
+                        src={detailUrl}
+                        alt=""
+                        aria-hidden="true"
+                        width={imageProps.width}
+                        height={imageProps.height}
+                        decoding="async"
+                        draggable={false}
+                        className={`${imageProps.className || ''} linen-lightbox-photo-detail`}
+                        style={{ ...imageStyle, opacity: shownDetailUrl === detailUrl ? 1 : 0 }}
+                        onLoad={(event) => {
+                            const image = event.currentTarget
+                            const decoded = typeof image.decode === 'function' ? image.decode() : Promise.resolve()
+                            decoded.catch(() => {}).then(() => setShownDetailUrl(detailUrl))
+                        }}
+                    />
+                )}
             </div>
         </Frame>
     )
