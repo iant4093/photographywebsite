@@ -186,7 +186,7 @@ html[data-theme="dark"] {
 }
 
 /* Page header */
-.admin-page { display: flex; flex-direction: column; gap: 1.6rem; max-width: 76rem; }
+.admin-page { display: flex; flex-direction: column; gap: 1.6rem; width: 100%; max-width: 76rem; margin-inline: auto; }
 .admin-page.is-narrow { max-width: 46rem; }
 
 .admin-page-header {
