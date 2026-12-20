@@ -55,7 +55,6 @@
     "HeroReelFunction": "video",
     "HoverPreviewManifestBuilderFunction": "discovery",
     "ImagesBucket": "shared-platform",
-    "ImagesCloudFront": "public-delivery",
     "ListUsersFunction": "identity",
     "LoginFunction": "identity",
     "MediaAccessLogsBucket": "observability",

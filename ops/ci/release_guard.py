@@ -25,11 +25,9 @@ PROTECTED_LOGICAL_IDS = frozenset(
         "RateLimitHashSecret",
         "ImagesBucket",
         "ImagesBucketPolicy",
-        "MediaResponseHeadersPolicy",
         "MediaAccessLogsBucket",
         "MediaAccessLogsBucketPolicy",
         "ImagesOriginAccessControl",
-        "ImagesCloudFront",
         "MediaConvertRole",
         "UserPool",
         "UserPoolClient",
@@ -124,9 +122,23 @@ REFRESH_QUEUE_MERGE_REMOVALS = {
 MEDIA_TAGGING_BATCH_REMOVALS = {
     ("TagMediaObjectFunctionCreatedAlbumObjectPermission", "AWS::Lambda::Permission"): "Delete",
 }
+# The retired standalone media CDN: the distribution leaves the stack retained
+# (the deploy role may not delete distributions; it is deleted by hand), and
+# the policies and function that only it used are deleted.
+LEGACY_MEDIA_CDN_REMOVALS = {
+    ("ImagesCloudFront", "AWS::CloudFront::Distribution"): "Retain",
+    ("PreviewMediaCachePolicy", "AWS::CloudFront::CachePolicy"): "Delete",
+    ("PreviewMediaResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"): "Delete",
+    ("PublicPreviewCachePolicy", "AWS::CloudFront::CachePolicy"): "Delete",
+    ("PublicPreviewResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"): "Delete",
+    ("PublicPreviewRewriteFunction", "AWS::CloudFront::Function"): "Delete",
+    ("HeroMediaCachePolicy", "AWS::CloudFront::CachePolicy"): "Delete",
+    ("HeroMediaResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"): "Delete",
+    ("MediaResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"): "Delete",
+}
 APPROVED_REMOVALS = (
     PRINT_REMOVALS | DIAGNOSTIC_ALARM_REMOVALS | SIMPLIFIED_EMAIL_ALARM_REMOVALS
-    | REFRESH_QUEUE_MERGE_REMOVALS | MEDIA_TAGGING_BATCH_REMOVALS
+    | REFRESH_QUEUE_MERGE_REMOVALS | MEDIA_TAGGING_BATCH_REMOVALS | LEGACY_MEDIA_CDN_REMOVALS
 )
 SAFE_REPLACEMENTS = frozenset({None, "False"})
 SAFE_RECREATION = frozenset({None, "Never"})
