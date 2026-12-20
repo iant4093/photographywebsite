@@ -750,11 +750,11 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(hero_reel.pointer_document(None), {"schemaVersion": 3, "version": None, "cuts": []})
 
     def test_invalidation_is_optional_and_failure_tolerant(self):
-        with patch.dict(os.environ, {"IMAGES_DISTRIBUTION_ID": ""}):
+        with patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": ""}):
             self.assertFalse(hero_reel._invalidate(["/x"], "ref"))
         cloudfront = Mock()
         cloudfront.create_invalidation.side_effect = client_error("Throttling", "CreateInvalidation")
-        with patch.object(hero_reel, "_client", return_value=cloudfront), patch.dict(os.environ, {"IMAGES_DISTRIBUTION_ID": "E"}):
+        with patch.object(hero_reel, "_client", return_value=cloudfront), patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "E"}):
             self.assertFalse(hero_reel._invalidate(["/x"], "ref"))
 
     def test_poster_goes_through_the_still_hero_pipeline(self):

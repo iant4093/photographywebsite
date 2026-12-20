@@ -119,7 +119,7 @@ class CacheInvalidationTests(unittest.TestCase):
         queue.assert_not_called()
 
     def test_public_preview_invalidation_requires_valid_album_and_distribution(self):
-        with patch.dict(os.environ, {"IMAGES_DISTRIBUTION_ID": "media"}), patch.object(
+        with patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media"}), patch.object(
             cache_invalidation, "_client", return_value=self.client
         ):
             self.assertTrue(cache_invalidation.invalidate_public_previews(ALBUM_ID))
@@ -128,45 +128,48 @@ class CacheInvalidationTests(unittest.TestCase):
         request = self.client.create_invalidation.call_args.kwargs
         self.assertEqual(request["DistributionId"], "media")
         self.assertEqual(request["InvalidationBatch"]["Paths"], {
-            "Quantity": 1,
-            "Items": [f"/public-previews/{ALBUM_ID}/*"],
+            "Quantity": 2,
+            "Items": sorted([f"/public-previews/{ALBUM_ID}/*", f"/media/public-previews/{ALBUM_ID}/*"]),
         })
 
     def test_best_effort_failure_is_false_and_strict_failure_propagates(self):
         error = ClientError({"Error": {"Code": "AccessDenied"}}, "CreateInvalidation")
         self.client.create_invalidation.side_effect = error
-        with patch.dict(os.environ, {"IMAGES_DISTRIBUTION_ID": "media"}), patch.object(
+        with patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media"}), patch.object(
             cache_invalidation, "_client", return_value=self.client
         ):
             self.assertFalse(cache_invalidation.invalidate_public_previews(ALBUM_ID))
             with self.assertRaises(ClientError):
                 cache_invalidation.invalidate_public_previews(ALBUM_ID, strict=True)
 
-    def test_album_media_invalidation_covers_canonical_legacy_and_preview_aliases(self):
+    def test_album_media_invalidation_covers_bucket_and_site_media_paths(self):
         album = {
             "albumId": ALBUM_ID,
             "legacyS3Prefix": "albums/summer-portraits-a1b2c3d4/",
             "s3Prefix": "albums/someone-else/",
         }
-        with patch.dict(os.environ, {"IMAGES_DISTRIBUTION_ID": "media"}), patch.object(
+        with patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media"}), patch.object(
             cache_invalidation, "_client", return_value=self.client
         ):
             self.assertTrue(cache_invalidation.invalidate_album_media(album, strict=True))
         request = self.client.create_invalidation.call_args.kwargs
         self.assertEqual(request["DistributionId"], "media")
         self.assertEqual(request["InvalidationBatch"]["Paths"], {
-            "Quantity": 3,
-            "Items": [
+            "Quantity": 6,
+            "Items": sorted([
                 f"/albums/{ALBUM_ID}/*",
                 "/albums/summer-portraits-a1b2c3d4/*",
                 f"/public-previews/{ALBUM_ID}/*",
-            ],
+                f"/media/albums/{ALBUM_ID}/*",
+                "/media/albums/summer-portraits-a1b2c3d4/*",
+                f"/media/public-previews/{ALBUM_ID}/*",
+            ]),
         })
 
     def test_album_media_invalidation_never_broadens_for_unsafe_legacy_prefix(self):
         for legacy in ("albums/", "albums/*/", "albums/../", "/albums/legacy/", f"albums/{ALBUM_ID}/"):
             with self.subTest(legacy=legacy), patch.dict(
-                os.environ, {"IMAGES_DISTRIBUTION_ID": "media"}
+                os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media"}
             ), patch.object(cache_invalidation, "_client", return_value=self.client):
                 cache_invalidation.invalidate_album_media({
                     "albumId": ALBUM_ID,
@@ -175,15 +178,16 @@ class CacheInvalidationTests(unittest.TestCase):
                 })
                 paths = self.client.create_invalidation.call_args.kwargs["InvalidationBatch"]["Paths"]
                 self.assertEqual(paths, {
-                    "Quantity": 2,
-                    "Items": [f"/albums/{ALBUM_ID}/*", f"/public-previews/{ALBUM_ID}/*"],
+                    "Quantity": 4,
+                    "Items": sorted([f"/albums/{ALBUM_ID}/*", f"/public-previews/{ALBUM_ID}/*",
+                                     f"/media/albums/{ALBUM_ID}/*", f"/media/public-previews/{ALBUM_ID}/*"]),
                 })
 
     def test_album_media_invalidation_rejects_invalid_album_and_propagates_strict_failure(self):
         self.client.create_invalidation.side_effect = ClientError(
             {"Error": {"Code": "AccessDenied"}}, "CreateInvalidation"
         )
-        with patch.dict(os.environ, {"IMAGES_DISTRIBUTION_ID": "media"}), patch.object(
+        with patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media"}), patch.object(
             cache_invalidation, "_client", return_value=self.client
         ):
             with self.assertRaises(validation_helpers.ValidationError):

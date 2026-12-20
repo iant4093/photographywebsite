@@ -93,10 +93,9 @@ def parse_log(lines, totals, *, viewer_prefix="/"):
 def day_bandwidth(day):
     """Bytes served per album on one UTC day, from that day's log files."""
     bucket = os.environ["MEDIA_LOGS_BUCKET"]
-    sources = [(f"media/{os.environ['IMAGES_DISTRIBUTION_ID']}", "/")]
+    # Album media is served only under the site's /media path.
     frontend = os.environ.get("PUBLIC_MEDIA_DISTRIBUTION_ID", "")
-    if frontend:
-        sources.append((f"frontend/{frontend}", "/media/"))
+    sources = [(f"frontend/{frontend}", "/media/")] if frontend else []
     totals = {}
     paginator = _client().get_paginator("list_objects_v2")
     for log_prefix, viewer_prefix in sources:

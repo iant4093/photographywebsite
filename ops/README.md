@@ -164,8 +164,7 @@ is missing, late or broken, the original image and the 800px JPEG are not
 changed.
 
 Historical-media backfill is dry-run by default and dispatches only the
-digest-bound plan from the dry run (`ops/backfill_preview_v3.py`, verified
-read-only with `ops/reconcile_preview_v3.py`). The existing JPEG is the
+digest-bound plan from the dry run (`ops/backfill_preview_v3.py`). The existing JPEG is the
 fallback whenever a complete ready V3 record is missing. Dispatch sends
 `SendMessageBatch` calls of up to 10 messages and needs the
 `--expected-account-id`, `--expected-record-count`,
@@ -348,8 +347,8 @@ bucket, or run a wildcard invalidation to make a failing smoke test pass.
 For an approved media repair, inventory the full paginated keyspace, reject
 unknown or missing tags and cross-album conflicts, bind the apply to the
 reviewed count and plan digest, and rerun the read-only audit afterward. For a
-cache invalidation, use `invalidate_media_cache.py` with the discovered
-distribution guard and wait for it to finish. Then recheck public, private,
+cache invalidation, invalidate the affected `/media/...` paths on the site
+distribution and wait for it to finish. Then recheck public, private,
 unlisted, download, ZIP, expired-URL and anonymous-guess behavior.
 
 ## Frontend and DNS
@@ -513,13 +512,12 @@ reported by the dry run.
 | `observability_preflight.py` | Read-only CloudFront monitoring-subscription ownership check |
 | `security_preflight.py`, `security_budget_preflight.py` | Read-only account-security and budget stack inventory |
 | `disable_inspector_lambda_scanning.py` | Disables paid Inspector Lambda and Lambda code scanning, behind guards |
-| `backfill_preview_v3.py`, `reconcile_preview_v3.py` | Responsive-preview backfill and read-only verification |
+| `backfill_preview_v3.py` | Responsive-preview backfill |
 | `backfill_explore_metadata.py`, `backfill_explore_index.py` | Explore metadata jobs and materialized-index reconciliation |
 | `backfill_album_qr_codes.py` | Adds QR codes to older eligible albums |
 | `backfill_album_owner_sub.py`, `backfill_legacy_media_prefix.py`, `tag_existing_media.py` | Migration and audit tools for owner IDs, legacy prefixes and visibility tags |
 | `check_album_indexes.py` | Read-only album GSI readiness |
 | `cognito_passkey_settings.py` | Makes verified passkeys count as multi-factor in the user pool. CloudFormation doesn't reliably apply this setting, so run it with `--apply` after the first passkey release and after any release that changes `UserPool` |
-| `invalidate_media_cache.py` | Full (`/*`) media-CDN invalidation, behind guards |
 | `set_lambda_log_retention.py` | Retention on Lambda-created log groups |
 | `reconcile_durable_work.py`, `sweep_comparison_previews.py`, `recovery_reconstruction.py` | Durable-work repair, comparison-orphan cleanup, offline restore filter ([`MAINTENANCE_AND_RECOVERY.md`](MAINTENANCE_AND_RECOVERY.md)) |
 | `public_catalog_load_test.py` | Small nonproduction load test; refuses the production account and domain |

@@ -54,7 +54,7 @@ class PublicationRecoveryInfrastructureTests(unittest.TestCase):
 
     def test_thumbnail_cleanup_can_revoke_existing_distribution_cache(self):
         for function in ("UpdateImageFunction", "DeleteAlbumFunction", "DeleteImagesFunction", "DeleteUserFunction"):
-            self.assertEqual(self.allowed(function, {"Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}"}),
+            self.assertEqual(self.allowed(function, {"Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B"}),
                              {"cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"})
 
     def test_new_continuations_reuse_existing_handlers_with_exact_queue_wiring(self):
@@ -90,7 +90,7 @@ class PublicationRecoveryInfrastructureTests(unittest.TestCase):
             self.assertFalse(any(action.startswith("mediaconvert:") for action in self.allowed(function, "*")))
 
     def test_visibility_completion_can_only_read_its_existing_distribution_purge(self):
-        self.assertEqual(self.allowed("UpdateAlbumFunction", {"Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}"}),
+        self.assertEqual(self.allowed("UpdateAlbumFunction", {"Fn::Sub": "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B"}),
                          {"cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"})
 
     def test_video_reconciliation_only_searches_the_existing_default_queue(self):

@@ -25,7 +25,7 @@ class RecoveryFollowupTests(unittest.TestCase):
         client = Mock()
         client.create_invalidation.return_value = {'Invalidation': {'Id': 'purge-id', 'Status': 'InProgress'}}
         client.get_invalidation.return_value = {'Invalidation': {'Id': 'purge-id', 'Status': 'Completed'}}
-        with patch.dict(os.environ, {'IMAGES_DISTRIBUTION_ID': 'distribution'}), patch.object(cache_invalidation, '_client', return_value=client), patch.object(visibility_change, 'prepare_media_revocation', cache_invalidation.prepare_media_revocation), patch.object(visibility_change, 'advance_media_revocation', cache_invalidation.advance_media_revocation), patch.object(cache_invalidation.time, 'time', return_value=1000) as now:
+        with patch.dict(os.environ, {'PUBLIC_MEDIA_DISTRIBUTION_ID': 'distribution'}), patch.object(cache_invalidation, '_client', return_value=client), patch.object(visibility_change, 'prepare_media_revocation', cache_invalidation.prepare_media_revocation), patch.object(visibility_change, 'advance_media_revocation', cache_invalidation.advance_media_revocation), patch.object(cache_invalidation.time, 'time', return_value=1000) as now:
             result = update_album.handler(self.event({'visibility': 'unlisted'}), CONTEXT)
             self.assertEqual(result['statusCode'], 202)
             self.assertEqual(self.album()['status'], 'updating')
@@ -40,7 +40,7 @@ class RecoveryFollowupTests(unittest.TestCase):
         client.get_invalidation.assert_called_once()
 
     def test_lost_purge_response_reuses_identical_provider_token_and_paths(self):
-        with patch.dict(os.environ, {'IMAGES_DISTRIBUTION_ID': 'distribution'}), patch.object(cache_invalidation, '_client') as factory:
+        with patch.dict(os.environ, {'PUBLIC_MEDIA_DISTRIBUTION_ID': 'distribution'}), patch.object(cache_invalidation, '_client') as factory:
             receipt = cache_invalidation.prepare_media_revocation(RECORD, 'operation')
             factory.return_value.create_invalidation.side_effect = [RuntimeError('lost response'), {'Invalidation': {'Id': 'purge', 'Status': 'Completed'}}]
             with self.assertRaises(RuntimeError): cache_invalidation.advance_media_revocation(receipt)

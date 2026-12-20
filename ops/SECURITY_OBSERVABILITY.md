@@ -256,8 +256,6 @@ The application stack owns only application logging, its metrics and its own
 alarms. CloudTrail, GuardDuty, AWS Config, Security Hub, the WAF web ACL, AWS
 Backup, IAM Access Analyzer, the CloudTrail KMS key and the budget are managed
 outside the application stack, so an application release does not change them.
-The application stack does attach the web ACL to the media distribution
-(`ImagesCloudFront` `WebACLId`).
 
 [`SECURITY_ACCOUNT_BASELINE.md`](SECURITY_ACCOUNT_BASELINE.md) covers those
 controls: deployment, evidence retention, drift and rollback.

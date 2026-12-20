@@ -47,7 +47,7 @@ class MediaRevocationTests(unittest.TestCase):
         self.table.delete_item.side_effect = lambda **_: self.order.append("commit")
         self.cloudfront = Mock()
         self.cloudfront.create_invalidation.side_effect = lambda **_: self.order.append("purge")
-        self.stack.enter_context(patch.dict(os.environ, {"IMAGES_DISTRIBUTION_ID": "media"}))
+        self.stack.enter_context(patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media"}))
         self.stack.enter_context(patch.object(cache_invalidation, "_client", return_value=self.cloudfront))
 
     def mock(self, module, name, **kwargs):
@@ -66,12 +66,17 @@ class MediaRevocationTests(unittest.TestCase):
         self.assertEqual(
             self.cloudfront.create_invalidation.call_args.kwargs["InvalidationBatch"]["Paths"],
             {
-                "Quantity": 3,
-                "Items": [
+                "Quantity": 6,
+                # The site distribution caches each object under its bucket path
+                # and its /media viewer path; both are purged.
+                "Items": sorted([
                     f"/albums/{ALBUM_ID}/*",
                     f"/{LEGACY_PREFIX}*",
                     f"/public-previews/{ALBUM_ID}/*",
-                ],
+                    f"/media/albums/{ALBUM_ID}/*",
+                    f"/media/{LEGACY_PREFIX}*",
+                    f"/media/public-previews/{ALBUM_ID}/*",
+                ]),
             },
         )
 
@@ -88,37 +93,34 @@ class MediaRevocationTests(unittest.TestCase):
             "body": json.dumps({"visibility": visibility}),
         }, None)
 
-    def test_media_revocation_waits_for_both_distributions(self):
+    def test_media_revocation_targets_only_the_site_distribution(self):
         self.stack.enter_context(patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "frontend"}))
-        self.cloudfront.create_invalidation.side_effect = [
-            {"Invalidation": {"Id": "old", "Status": "Completed"}},
-            {"Invalidation": {"Id": "new", "Status": "InProgress"}},
-        ]
-        self.cloudfront.get_invalidation.return_value = {
-            "Invalidation": {"Id": "new", "Status": "Completed"}
-        }
+        self.cloudfront.create_invalidation.side_effect = [{"Invalidation": {"Id": "new", "Status": "InProgress"}}]
+        self.cloudfront.get_invalidation.return_value = {"Invalidation": {"Id": "new", "Status": "Completed"}}
         receipt = cache_invalidation.prepare_media_revocation(self.record, "change")
-        self.assertEqual(receipt["distribution"], "media")
-        frontend = receipt["additional"][0]
-        self.assertEqual(frontend["distribution"], "frontend")
-        self.assertIn(f"/albums/{ALBUM_ID}/*", frontend["paths"])
-        self.assertIn(f"/media/albums/{ALBUM_ID}/*", frontend["paths"])
-        self.assertIn(f"/media/public-previews/{ALBUM_ID}/*", frontend["paths"])
+        self.assertEqual(receipt["distribution"], "frontend")
+        self.assertNotIn("additional", receipt)
+        self.assertIn(f"/albums/{ALBUM_ID}/*", receipt["paths"])
+        self.assertIn(f"/media/albums/{ALBUM_ID}/*", receipt["paths"])
+        self.assertIn(f"/media/public-previews/{ALBUM_ID}/*", receipt["paths"])
         self.assertFalse(cache_invalidation.advance_media_revocation(receipt))
-        self.assertTrue(receipt["complete"])
-        self.assertFalse(frontend["complete"])
-        frontend["checkAfter"] = 0
+        receipt["checkAfter"] = 0
         self.assertTrue(cache_invalidation.advance_media_revocation(receipt))
-        self.assertEqual(self.cloudfront.create_invalidation.call_count, 2)
         self.cloudfront.get_invalidation.assert_called_once_with(DistributionId="frontend", Id="new")
 
-    def test_legacy_in_flight_receipt_can_finish_after_the_frontend_is_added(self):
+    def test_receipts_for_the_retired_media_cdn_complete_without_cloudfront_calls(self):
         self.stack.enter_context(patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "frontend"}))
-        receipt = {"distribution": "media", "caller": "old", "paths": ["/albums/old/*"], "id": "old"}
-        self.cloudfront.get_invalidation.return_value = {
-            "Invalidation": {"Id": "old", "Status": "Completed"}
-        }
-        self.assertTrue(cache_invalidation.advance_media_revocation(receipt))
+        for receipt in ({"distribution": "media", "caller": "old", "paths": ["/albums/old/*"], "id": "old"},
+                        {"distribution": "media", "caller": "unsent", "paths": ["/albums/old/*"]}):
+            with self.subTest(receipt=receipt["caller"]):
+                self.assertTrue(cache_invalidation.advance_media_revocation(receipt))
+                self.assertTrue(receipt["complete"])
+        # A two-edge receipt saved before retirement still waits for the site edge.
+        mixed = {"distribution": "media", "caller": "old", "paths": ["/albums/old/*"], "id": "old",
+                 "additional": [{"distribution": "frontend", "caller": "site", "paths": ["/media/albums/old/*"], "id": "site"}]}
+        self.cloudfront.get_invalidation.return_value = {"Invalidation": {"Id": "site", "Status": "InProgress"}}
+        self.assertFalse(cache_invalidation.advance_media_revocation(mixed))
+        self.cloudfront.get_invalidation.assert_called_once_with(DistributionId="frontend", Id="site")
         self.cloudfront.create_invalidation.assert_not_called()
 
     def test_private_transition_blocks_origin_then_purges_before_committing(self):
