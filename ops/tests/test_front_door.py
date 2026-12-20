@@ -485,7 +485,7 @@ class WafAndPreflightTests(unittest.TestCase):
         self.assertIn("Scope: CLOUDFRONT", WAF_TEMPLATE)
         self.assertIn("DefaultAction:\n        Allow: {}", WAF_TEMPLATE)
         # Front door: ACL + 4 rules; legacy media: ACL + 1 rule.
-        self.assertEqual(WAF_TEMPLATE.count("SampledRequestsEnabled: false"), 7)
+        self.assertEqual(WAF_TEMPLATE.count("SampledRequestsEnabled: false"), 5)
         # The observe-only Core Rule Set was retired: it never blocked and recorded no matches.
         self.assertNotIn("AWSManagedRulesCommonRuleSet", WAF_TEMPLATE)
         self.assertNotIn("Count: {}", WAF_TEMPLATE)
@@ -503,17 +503,9 @@ class WafAndPreflightTests(unittest.TestCase):
         front_door = WAF_TEMPLATE.split("  FrontDoorWebAcl:", 1)[1].split("\n  WafLogGroup:", 1)[0]
         self.assertEqual(front_door.count("EvaluationWindowSec: 300"), 2)
         self.assertEqual(front_door.count("RateBasedStatement:"), 2)
-        # The redirect-only legacy CDN has its own single-rule ACL (a flat-rate
-        # plan ACL may serve only one distribution) and an opt-in Free plan.
-        legacy = WAF_TEMPLATE.split("  LegacyMediaWebAcl:", 1)[1].split("\n  LegacyMediaFreePlanSubscription:", 1)[0]
-        self.assertIn("Condition: HasLegacyMediaAcl", legacy)
-        self.assertEqual(legacy.count("- Name:"), 1)
-        self.assertNotIn("ManagedRuleGroupStatement", legacy)
-        subscription = WAF_TEMPLATE.split("  LegacyMediaFreePlanSubscription:", 1)[1].split("\nOutputs:", 1)[0]
-        self.assertIn("Condition: SubscribeLegacyMediaFreePlan", subscription)
-        self.assertIn("PlanTier: FREE", subscription)
-        self.assertIn("!GetAtt LegacyMediaWebAcl.Arn", subscription)
-        self.assertIn("distribution/${LegacyMediaDistributionId}", subscription)
+        # The retired standalone media CDN's dedicated ACL and Free plan are gone.
+        for retired in ("LegacyMediaWebAcl", "LegacyMediaFreePlan", "PricingPlanManager"):
+            self.assertNotIn(retired, WAF_TEMPLATE)
         # The site-wide rule counts every request: no scope-down statement.
         site = front_door.split("        - Name: SitePerIpRateLimit", 1)[1].split("        - Name:", 1)[0]
         self.assertNotIn("ScopeDownStatement", site)
