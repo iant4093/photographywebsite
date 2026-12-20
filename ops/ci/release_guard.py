@@ -143,8 +143,22 @@ SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 # the same preservation rules as every existing parameter (including false).
 REVIEWED_PARAMETER_ADDITIONS = {
     "OriginalComparisonsEnabled": "true",
-    "AlbumWorkRouting": "legacy",
-    "LegacyMediaDeliveryMode": "direct",
+}
+# Finished rollout switches whose final value is now written into the template.
+# A release may drop one only while the deployed stack still holds exactly this
+# value ("****" is how CloudFormation reports a NoEcho parameter), so a switch
+# that was changed by hand can never be silently replaced by the fixed value.
+REVIEWED_PARAMETER_REMOVALS = {
+    "AlbumWorkRouting": "separated",
+    "AlbumIndexDeploymentPhase": "both",
+    "ApplicationSecretsKmsKeyArn": "",
+    "DisableExecuteApiEndpoint": "true",
+    "EnforcePrivateMediaCloudFrontDeny": "true",
+    "FrontDoorEnforcementEnabled": "true",
+    "LegacyMediaDeliveryMode": "redirect-only",
+    "ProvisionApiFrontDoor": "true",
+    "ResendApiKey": "****",
+    "TurnstileSecretKey": "****",
 }
 
 
@@ -420,6 +434,11 @@ def load_parameter_additions(document: Any) -> dict[str, str]:
     return _validated_parameter_additions(document["additions"])
 
 
+def _require_reviewed_removal(key: str, parameter: dict[str, Any]) -> None:
+    if parameter.get("ParameterValue") != REVIEWED_PARAMETER_REMOVALS[key]:
+        raise GateError(f"retired parameter {key} differs from its reviewed final value")
+
+
 def previous_parameter_payload(
     stack: dict[str, Any], *, release_sha: str | None = None,
     parameter_additions: dict[str, str] | None = None,
@@ -439,6 +458,9 @@ def previous_parameter_payload(
         if not isinstance(key, str) or not key or key in seen:
             raise GateError("stack contains an invalid or duplicate parameter key")
         seen.add(key)
+        if key in REVIEWED_PARAMETER_REMOVALS:
+            _require_reviewed_removal(key, parameter)
+            continue
         if key == "ReleaseSha" and release_sha is not None:
             result.append({"ParameterKey": key, "ParameterValue": release_sha})
         else:
@@ -483,7 +505,10 @@ def require_preserved_parameters(
     current = indexed(stack.get("Parameters"), "stack")
     planned = indexed(change_parameters, "change set")
     introduced = set(additions) - set(current)
-    if set(planned) != set(current) | introduced:
+    retired = set(REVIEWED_PARAMETER_REMOVALS) & set(current)
+    for key in retired:
+        _require_reviewed_removal(key, current[key])
+    if set(planned) != (set(current) - retired) | introduced:
         raise GateError("change set parameter keys differ from the preserved stack and reviewed additions")
     for key, parameter in planned.items():
         if key == "ReleaseSha":

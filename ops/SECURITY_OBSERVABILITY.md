@@ -208,8 +208,7 @@ outside that plan:
 1. Run the full backend and infrastructure test suites.
 2. Run `sam validate --lint` and `sam build`.
 3. Create a change set without executing it, keeping the current SSM parameter
-   names and the `AlbumIndexDeploymentPhase` and
-   `EnforcePrivateMediaCloudFrontDeny` values.
+   names.
 4. Pass the tested `ReleaseSha` and the approved retention parameters.
 5. Reject any replacement or removal of data, identity, API, bucket,
    distribution or retained log resources.

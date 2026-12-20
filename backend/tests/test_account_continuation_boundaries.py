@@ -10,7 +10,7 @@ import boto3
 import test_publication_recovery as baseline
 from test_publication_recovery import SUB, CONTEXT
 import cleanup_work, user_email_update, user_deletion, ownership_guard
-import edit_user, delete_user, cache_invalidation_worker
+import edit_user, delete_user, album_work_worker
 
 
 class AccountContinuationBoundariesTests(unittest.TestCase):
@@ -78,9 +78,9 @@ class AccountContinuationBoundariesTests(unittest.TestCase):
         def invoke(**request):
             result = module.handler(json.loads(request['Payload']), CONTEXT)
             return {'Payload':io.BytesIO(json.dumps(result).encode())}
-        with patch.object(module, 'table', self.table), patch.object(module, 'cognito', client), patch.dict(os.environ, {cache_invalidation_worker.WORKERS[kind]:'synthetic'}), patch.object(cache_invalidation_worker.boto3.session, 'Session') as session:
+        with patch.object(module, 'table', self.table), patch.object(module, 'cognito', client), patch.dict(os.environ, {album_work_worker.WORKERS[kind]:'synthetic'}), patch.object(boto3.session, 'Session') as session:
             session.return_value.client.return_value.invoke.side_effect = invoke
-            return cache_invalidation_worker.handler({'Records':[{'messageId':'delivery', 'body':json.dumps({'version':1, 'kind':kind, 'albumId':SUB})}]}, CONTEXT)
+            return album_work_worker.handler({'Records':[{'messageId':'delivery', 'body':json.dumps({'version':1, 'kind':kind, 'albumId':SUB})}]}, CONTEXT)
 
     def test_email_busy_delivery_retries_then_completes_after_crash_lease_expires(self):
         client, clock = self.email_fixture()

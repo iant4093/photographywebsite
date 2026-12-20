@@ -20,7 +20,7 @@ from ops.ci import release_guard  # noqa: E402
 
 
 SHA = "a" * 40
-ADDITION = {"OriginalComparisonsEnabled": "true", "AlbumWorkRouting": "legacy", "LegacyMediaDeliveryMode": "direct"}
+ADDITION = {"OriginalComparisonsEnabled": "true"}
 DOCUMENT = {"version": 1, "additions": ADDITION}
 
 
@@ -35,7 +35,7 @@ def stack(flag=None):
     return {"Parameters": parameters}
 
 
-def request(flag="true", *, existing=False, routing="legacy"):
+def request(flag="true", *, existing=False):
     values = [
         {"ParameterKey": "Stage", "UsePreviousValue": True},
         {"ParameterKey": "ProtectedParameter", "UsePreviousValue": True},
@@ -43,20 +43,14 @@ def request(flag="true", *, existing=False, routing="legacy"):
     ]
     if flag is not None:
         values.append({"ParameterKey": "OriginalComparisonsEnabled", **({"UsePreviousValue": True} if existing else {"ParameterValue": flag})})
-    if routing is not None:
-        values.append({"ParameterKey": "AlbumWorkRouting", "ParameterValue": routing})
-        values.append({"ParameterKey": "LegacyMediaDeliveryMode", "ParameterValue": "direct"})
     return values
 
 
-def resolved(flag="true", *, routing="legacy"):
+def resolved(flag="true"):
     values = copy.deepcopy(stack()["Parameters"])
     values[2]["ParameterValue"] = SHA
     if flag is not None:
         values.append({"ParameterKey": "OriginalComparisonsEnabled", "ParameterValue": flag})
-    if routing is not None:
-        values.append({"ParameterKey": "AlbumWorkRouting", "ParameterValue": routing})
-        values.append({"ParameterKey": "LegacyMediaDeliveryMode", "ParameterValue": "direct"})
     return values
 
 
@@ -118,9 +112,9 @@ class ParameterAdditionPreservationTests(unittest.TestCase):
         for additions in (None, {}):
             with self.subTest(additions=additions):
                 generated = release_guard.previous_parameter_payload(stack(), release_sha=SHA, parameter_additions=additions)
-                self.assertEqual(generated, request(None, routing=None))
+                self.assertEqual(generated, request(None))
                 release_guard.require_preserved_parameters(stack(), generated, release_sha=SHA, parameter_additions=additions)
-                release_guard.require_preserved_parameters(stack(), resolved(None, routing=None), release_sha=SHA, resolved_values=True, parameter_additions=additions)
+                release_guard.require_preserved_parameters(stack(), resolved(None), release_sha=SHA, resolved_values=True, parameter_additions=additions)
                 with self.assertRaises(release_guard.GateError):
                     release_guard.require_preserved_parameters(stack(), request(), release_sha=SHA, parameter_additions=additions)
 
@@ -163,6 +157,42 @@ class ParameterAdditionPreservationTests(unittest.TestCase):
             for planned in invalid:
                 with self.subTest(planned=planned, resolved_mode=resolved_mode), self.assertRaises(release_guard.GateError):
                     release_guard.require_preserved_parameters(stack(), planned, release_sha=SHA, resolved_values=resolved_mode, parameter_additions=ADDITION)
+
+
+class ParameterRemovalTests(unittest.TestCase):
+    """Retired rollout switches leave the request only at their reviewed final value."""
+
+    def retired_stack(self, **overrides):
+        current = stack("true")
+        values = {**release_guard.REVIEWED_PARAMETER_REMOVALS, **overrides}
+        current["Parameters"] += [{"ParameterKey": key, "ParameterValue": value} for key, value in values.items()]
+        return current
+
+    def test_reviewed_switches_are_dropped_and_everything_else_preserved(self):
+        current = self.retired_stack()
+        generated = release_guard.previous_parameter_payload(current, release_sha=SHA, parameter_additions=ADDITION)
+        self.assertEqual(generated, request(existing=True))
+        release_guard.require_preserved_parameters(current, generated, release_sha=SHA, parameter_additions=ADDITION)
+        release_guard.require_preserved_parameters(current, resolved(), release_sha=SHA, resolved_values=True, parameter_additions=ADDITION)
+
+    def test_a_switch_changed_from_its_final_value_blocks_the_release(self):
+        for key, value in (("AlbumWorkRouting", "legacy"), ("FrontDoorEnforcementEnabled", "false"),
+                           ("LegacyMediaDeliveryMode", "direct"), ("ApplicationSecretsKmsKeyArn", "arn:aws:kms:key")):
+            current = self.retired_stack(**{key: value})
+            with self.subTest(key=key), self.assertRaises(release_guard.GateError):
+                release_guard.previous_parameter_payload(current, release_sha=SHA, parameter_additions=ADDITION)
+            with self.subTest(key=key, check="preserved"), self.assertRaises(release_guard.GateError):
+                release_guard.require_preserved_parameters(current, request(existing=True), release_sha=SHA, parameter_additions=ADDITION)
+
+    def test_a_retired_switch_cannot_be_sent_back_to_the_stack(self):
+        current = self.retired_stack()
+        planned = request(existing=True) + [{"ParameterKey": "AlbumWorkRouting", "UsePreviousValue": True}]
+        with self.assertRaises(release_guard.GateError):
+            release_guard.require_preserved_parameters(current, planned, release_sha=SHA, parameter_additions=ADDITION)
+
+    def test_after_removal_the_stack_needs_no_special_handling(self):
+        generated = release_guard.previous_parameter_payload(stack("true"), release_sha=SHA, parameter_additions=ADDITION)
+        self.assertEqual(generated, request(existing=True))
 
 
 class ParameterAdditionCliTests(unittest.TestCase):

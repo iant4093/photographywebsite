@@ -243,16 +243,13 @@ class FrontDoorCoverageContractTests(unittest.TestCase):
                     1,
                 )
 
-    def test_rollout_defaults_are_safe_and_regional_resources_are_retained(self) -> None:
-        self.assertRegex(
-            TEMPLATE_TEXT,
-            r"(?ms)^  FrontDoorEnforcementEnabled:.*?^    Default: 'false'$",
-        )
-        self.assertRegex(
-            TEMPLATE_TEXT,
-            r"(?ms)^  DisableExecuteApiEndpoint:.*?^    Default: 'false'$",
-        )
+    def test_front_door_is_always_enforced_and_regional_resources_are_retained(self) -> None:
+        # The rollout finished: enforcement and the closed default endpoint are
+        # fixed in the template rather than switchable parameters.
+        self.assertNotRegex(TEMPLATE_TEXT, r"(?m)^  (FrontDoorEnforcementEnabled|DisableExecuteApiEndpoint|ProvisionApiFrontDoor):\n    Type:")
+        self.assertIn("FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'", TEMPLATE_TEXT)
         blocks = _resource_blocks()
+        self.assertIn("DisableExecuteApiEndpoint: true", blocks["Api"])
         for logical_id in (
             "ApiFrontDoorCertificate",
             "ApiFrontDoorDomain",

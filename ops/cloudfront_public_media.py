@@ -146,8 +146,8 @@ def main():
     defaults = legacy["DefaultCacheBehavior"]
     if not legacy.get("CacheBehaviors", {}).get("Items"):
         # Redirect-only mode keeps just a default redirect behavior (Free plan), so
-        # there are no media policies to copy. Stage from protected-redirect.
-        raise RuntimeError("The legacy media CDN is redirect-only; set LegacyMediaDeliveryMode=protected-redirect first")
+        # there are no media policies to copy.
+        raise RuntimeError("The legacy media CDN is redirect-only and has no media policies left to copy")
     behaviors = [defaults, *legacy["CacheBehaviors"]["Items"]]
     cache_ids = dict.fromkeys(item["CachePolicyId"] for item in behaviors)
     response_ids = dict.fromkeys(item["ResponseHeadersPolicyId"] for item in behaviors)

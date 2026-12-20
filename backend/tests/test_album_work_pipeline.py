@@ -97,8 +97,9 @@ class AlbumWorkPipelineTests(unittest.TestCase):
             with patch.object(visibility_change, '_queue_client', return_value=client):
                 with self.assertRaises(RuntimeError): visibility_change.enqueue(ALBUM)
             self.assertEqual(client.send_message.call_count, 1); self.assertEqual(client.send_message.call_args.kwargs['QueueUrl'], 'separate')
+        # The cache queue is never a fallback: missing configuration fails the send.
         for current in ('', '  '):
-            with patch.dict(os.environ, {'CACHE_INVALIDATION_QUEUE_URL': 'legacy', 'ALBUM_WORK_QUEUE_URL': current}): self.assertEqual(work_queue.queue_url(), 'legacy')
+            with patch.dict(os.environ, {'CACHE_INVALIDATION_QUEUE_URL': 'legacy', 'ALBUM_WORK_QUEUE_URL': current}): self.assertEqual(work_queue.queue_url(), '')
 
     def test_receipt_checkpoint_is_saved_only_after_selected_queue_send(self):
         pending = {}; client = Mock(); saves = []

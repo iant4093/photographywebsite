@@ -320,24 +320,25 @@ output.
   recovery. Don't rerun an apply against migrated data without a fresh dry run,
   matching record count and digest guards, and a recovery check.
 - Production provider credentials are referenced by their encrypted SSM
-  SecureString parameter names. The legacy `NoEcho` parameters (`ResendApiKey`,
-  `TurnstileSecretKey`) stay empty, and the rate-limit HMAC value
+  SecureString parameter names. The old plaintext parameters are retired, and
+  the rate-limit HMAC value
   (`/ian-website/<stage>/rate-limit-hash`) stays encrypted with scoped read
   access.
 - Provider-side credential rotation is a separate, separately approved task. A
   release must not rotate, revoke, reveal or copy provider credentials.
 
 Each release passes the tested `ReleaseSha`, adds the values listed in
-`ops/ci/release_parameter_additions.json` for new parameters, and keeps every
-other live parameter with `UsePreviousValue`. Application logging and alert
+`ops/ci/release_parameter_additions.json` for new parameters, drops the retired
+rollout switches listed in `REVIEWED_PARAMETER_REMOVALS` (only while each still
+holds its reviewed final value), and keeps every other live parameter with
+`UsePreviousValue`. Application logging and alert
 validation are in [`SECURITY_OBSERVABILITY.md`](SECURITY_OBSERVABILITY.md).
 
 ## Media privacy
 
 Media objects carry `visibility` tags. The media bucket blocks public access
 and denies non-TLS requests. The bucket policy denies the media distribution
-any object not tagged `public` when `EnforcePrivateMediaCloudFrontDeny` is
-`true` (the production setting), and always does so for responsive previews.
+any object not tagged `public`, including responsive previews.
 The frontend distribution can read `albums/*` only through the signed-cookie
 `private-media/*` behavior described in [`PRIVATE_MEDIA.md`](PRIVATE_MEDIA.md).
 The legacy tagging helper (`tag_existing_media.py`) is for aggregate audits and
