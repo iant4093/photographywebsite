@@ -318,6 +318,15 @@ class ReleaseIntentTests(unittest.TestCase):
                 expected_paths.append("Architectures")
             if rule["logicalId"] == "PreviewWorkerFunction":
                 expected_paths.append("Runtime")
+            # Default memory rose to 1024 MB and Python functions moved to arm64.
+            block = template.split(f"\n  {rule['logicalId']}:\n    Type: AWS::Serverless::Function", 1)[1]
+            block = re.split(r"(?m)^  [A-Za-z0-9]+:\n    Type: ", block, maxsplit=1)[0]
+            if "\n      MemorySize:" not in block and "MemorySize" not in expected_paths:
+                expected_paths.append("MemorySize")
+            # HeroReel stays x86_64 but now states it explicitly (a no-op change).
+            arm_or_explicit = "\n      Architectures: [arm64]" in block or rule["logicalId"] == "HeroReelFunction"
+            if arm_or_explicit and "Architectures" not in expected_paths:
+                expected_paths.append("Architectures")
             self.assertEqual(rule["propertyPaths"], expected_paths)
             self.assertFalse(rule["allowNoDetails"])
 

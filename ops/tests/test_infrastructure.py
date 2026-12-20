@@ -1237,6 +1237,20 @@ class IdentityAndSecretTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, globals_section)
 
+    def test_python_functions_run_on_arm_with_matching_native_wheels(self) -> None:
+        from cfnlint.decode import decode_str
+        resources = decode_str(TEMPLATE)[0]["Resources"]
+        x86 = {"HeroReelFunction", "PreviewWorkerFunction"}  # pinned x86 ffmpeg / sharp binaries
+        for name, resource in resources.items():
+            if resource.get("Type") != "AWS::Serverless::Function":
+                continue
+            with self.subTest(function=name):
+                expected = ["x86_64"] if name in x86 else ["arm64"]
+                self.assertEqual(resource["Properties"].get("Architectures"), expected)
+        self.assertNotIn("Architectures", TEMPLATE.split("\nResources:", 1)[0])  # SAM concatenates Globals lists
+        self.assertIn("PIP_PLATFORM ?= manylinux2014_aarch64", MAKEFILE)
+        self.assertIn("ffmpeg-linux-x86_64", MAKEFILE)
+
     def test_release_invariant_outputs_are_fixed_values(self) -> None:
         # release_guard.require_stack_invariants reads these after every deploy.
         from cfnlint.decode import decode_str
