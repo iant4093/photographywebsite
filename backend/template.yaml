@@ -3,11 +3,6 @@ Transform: AWS::Serverless-2016-10-31
 Description: Ian Truong Photography Portfolio - hardened serverless backend
 
 Parameters:
-  AlbumWorkRouting:
-    Type: String
-    Default: legacy
-    AllowedValues: [legacy, separated]
-    Description: Keep legacy delivery until the dedicated consumer is validated; change only with a reviewed cutover.
   Stage:
     Type: String
     Default: prod
@@ -22,16 +17,6 @@ Parameters:
     Default: iantruongphotography.com
     AllowedPattern: '^(?=.{1,253}$)([A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$'
     Description: Exact Turnstile hostname, without scheme, port, path, or trailing dot.
-  ResendApiKey:
-    Type: String
-    Default: ''
-    NoEcho: true
-    Description: Transitional legacy value. Prefer ResendApiKeySecretArn and clear this after migration.
-  TurnstileSecretKey:
-    Type: String
-    Default: ''
-    NoEcho: true
-    Description: Transitional legacy value. Prefer TurnstileSecretArn and clear this after migration.
   ResendApiKeySecretArn:
     Type: String
     Default: ''
@@ -44,10 +29,6 @@ Parameters:
     Type: String
     Default: ''
     Description: Legacy-named parameter containing the encrypted SSM parameter name for the Google credential JSON.
-  ApplicationSecretsKmsKeyArn:
-    Type: String
-    Default: ''
-    Description: Deprecated compatibility parameter; standard SSM parameters use the AWS-managed SSM key.
   GoogleDriveFolderId:
     Type: String
     Default: ''
@@ -56,27 +37,6 @@ Parameters:
     Default: 'true'
     AllowedValues: ['true', 'false']
     Description: Read-only Drive original matching and private before-preview generation.
-  AlbumIndexDeploymentPhase:
-    Type: String
-    Default: none
-    AllowedValues:
-      - none
-      - visibility
-      - summary
-      - both
-    Description: >-
-      Guarded existing-table migration. Deploy visibility first, then summary, then both,
-      waiting for each new index to become ACTIVE. DynamoDB permits only one GSI creation
-      per UpdateTable call.
-  EnforcePrivateMediaCloudFrontDeny:
-    Type: String
-    Default: 'false'
-    AllowedValues:
-      - 'false'
-      - 'true'
-    Description: >-
-      Guarded rollout switch. Enable only after object tags are complete, caches are invalidated,
-      and private HLS has an authorized segment-delivery design.
   ApiThrottleBurstLimit:
     Type: Number
     Default: 50
@@ -91,11 +51,6 @@ Parameters:
     Type: Number
     Default: 30
     AllowedValues: [7, 14, 30, 60, 90, 120, 180, 365]
-  LegacyMediaDeliveryMode:
-    Type: String
-    Default: direct
-    AllowedValues: [direct, protected-redirect, redirect-only]
-    Description: Stage legacy URLs through a protected redirect before retiring its WAF and S3 access.
   MediaAccessLogRetentionDays:
     Type: Number
     Default: 90
@@ -110,13 +65,6 @@ Parameters:
     Default: unknown
     AllowedPattern: '^(unknown|[A-Fa-f0-9]{7,64})$'
     Description: Immutable source revision included in privacy-safe application audit events.
-  ProvisionApiFrontDoor:
-    Type: String
-    Default: 'false'
-    AllowedValues: ['false', 'true']
-    Description: >-
-      Staged switch that creates the retained regional API custom domain, mapping, certificate,
-      and Route53 alias. Keep false until the hosted-zone parameter is reviewed.
   ApiFrontDoorDomainName:
     Type: String
     Default: origin-api.iantruongphotography.com
@@ -126,61 +74,23 @@ Parameters:
     Type: String
     Default: ''
     AllowedPattern: '^(|Z[A-Z0-9]{1,31})$'
-    Description: Exact public Route53 hosted-zone ID required only when ProvisionApiFrontDoor is true.
-  FrontDoorEnforcementEnabled:
-    Type: String
-    Default: 'false'
-    AllowedValues: ['false', 'true']
-    Description: >-
-      Fail-closed origin-header enforcement. Enable only after CloudFront /api canaries pass and
-      direct custom-domain and execute-api negative tests succeed.
+    Description: Exact public Route53 hosted-zone ID for the API front-door custom domain.
   FrontDoorSecretCacheTtlSeconds:
     Type: Number
     Default: 300
     MinValue: 5
     MaxValue: 3600
     Description: Maximum Lambda process-local cache time for the current/previous origin values.
-  DisableExecuteApiEndpoint:
-    Type: String
-    Default: 'false'
-    AllowedValues: ['false', 'true']
-    Description: Final rollout switch; keep false until same-origin CloudFront API tests pass.
-
-Rules:
-  ApiFrontDoorProvisioningRequiresHostedZone:
-    RuleCondition: !Equals [!Ref ProvisionApiFrontDoor, 'true']
-    Assertions:
-      - Assert: !Not [!Equals [!Ref ApiFrontDoorHostedZoneId, '']]
-        AssertDescription: ApiFrontDoorHostedZoneId is required when provisioning the custom domain.
-  FrontDoorEnforcementRequiresClosedBypass:
-    RuleCondition: !Equals [!Ref FrontDoorEnforcementEnabled, 'true']
-    Assertions:
-      - Assert: !Equals [!Ref ProvisionApiFrontDoor, 'true']
-        AssertDescription: The retained API custom domain must be provisioned before enforcement.
-      - Assert: !Equals [!Ref DisableExecuteApiEndpoint, 'true']
-        AssertDescription: The default execute-api endpoint must be disabled when enforcement is enabled.
 
 Conditions:
-  SeparateAlbumWork: !Equals [!Ref AlbumWorkRouting, separated]
   IsPhotoApiProduction:
     !And [!Equals [!Ref Stage, prod], !Equals [!Ref 'AWS::AccountId', '428207759706']]
   EnableOriginalComparisons: !And
     - !Equals [!Ref OriginalComparisonsEnabled, 'true']
     - !Not [!Equals [!Ref GoogleOAuthSecretArn, '']]
-  HasVisibilityIndex: !Not [!Equals [!Ref AlbumIndexDeploymentPhase, none]]
-  HasSummaryIndex: !Or
-    - !Equals [!Ref AlbumIndexDeploymentPhase, summary]
-    - !Equals [!Ref AlbumIndexDeploymentPhase, both]
-  HasOwnerIndex: !Equals [!Ref AlbumIndexDeploymentPhase, both]
   HasResendSecret: !Not [!Equals [!Ref ResendApiKeySecretArn, '']]
   HasTurnstileSecret: !Not [!Equals [!Ref TurnstileSecretArn, '']]
   HasGoogleOAuthSecret: !Not [!Equals [!Ref GoogleOAuthSecretArn, '']]
-  HasApplicationSecretsKmsKey: !Not [!Equals [!Ref ApplicationSecretsKmsKeyArn, '']]
-  EnforcePrivateMediaDeny: !Equals [!Ref EnforcePrivateMediaCloudFrontDeny, 'true']
-  ServeLegacyMediaDirectly: !Equals [!Ref LegacyMediaDeliveryMode, direct]
-  ProtectLegacyMediaDistribution: !Not [!Equals [!Ref LegacyMediaDeliveryMode, redirect-only]]
-  ProvisionApiFrontDoorResources: !Equals [!Ref ProvisionApiFrontDoor, 'true']
-  DisableDefaultApiEndpoint: !Equals [!Ref DisableExecuteApiEndpoint, 'true']
 
 Globals:
   Function:
@@ -197,7 +107,7 @@ Globals:
         PUBLIC_MEDIA_DISTRIBUTION_ID: !If [IsPhotoApiProduction, EIOCCNR8XGQ1B, '']
         RELEASE_SHA: !Ref ReleaseSha
         FRONT_DOOR_CONFIG_PARAMETER: !Sub '/ian-website/${Stage}/front-door-config'
-        FRONT_DOOR_ENFORCEMENT_ENABLED: !Ref FrontDoorEnforcementEnabled
+        FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'
         FRONT_DOOR_SECRET_CACHE_TTL_SECONDS: !Ref FrontDoorSecretCacheTtlSeconds
     Tracing: Active
     LoggingConfig:
@@ -362,13 +272,6 @@ Resources:
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GoogleOAuthSecretArn}'
           - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
-          - !Ref AWS::NoValue
       Events:
         RefreshOriginalIndex:
           Type: Schedule
@@ -424,13 +327,6 @@ Resources:
               - Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GoogleOAuthSecretArn}'
-          - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
           - !Ref AWS::NoValue
       Events:
         OriginalComparisonJobs:
@@ -497,21 +393,12 @@ Resources:
           AttributeType: S
         - AttributeName: shareCode
           AttributeType: S
-        - !If
-          - HasVisibilityIndex
-          - AttributeName: visibility
-            AttributeType: S
-          - !Ref AWS::NoValue
-        - !If
-          - HasVisibilityIndex
-          - AttributeName: createdAt
-            AttributeType: S
-          - !Ref AWS::NoValue
-        - !If
-          - HasOwnerIndex
-          - AttributeName: ownerSub
-            AttributeType: S
-          - !Ref AWS::NoValue
+        - AttributeName: visibility
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
+        - AttributeName: ownerSub
+          AttributeType: S
       KeySchema:
         - AttributeName: albumId
           KeyType: HASH
@@ -524,50 +411,41 @@ Resources:
               KeyType: HASH
           Projection:
             ProjectionType: ALL
-        - !If
-          - HasVisibilityIndex
-          - IndexName: VisibilityCreatedAtIndex
-            KeySchema:
-              - AttributeName: visibility
-                KeyType: HASH
-              - AttributeName: createdAt
-                KeyType: RANGE
-            Projection:
-              ProjectionType: ALL
-          - !Ref AWS::NoValue
-        - !If
-          - HasSummaryIndex
-          - IndexName: VisibilityCreatedAtSummaryIndex
-            KeySchema:
-              - AttributeName: visibility
-                KeyType: HASH
-              - AttributeName: createdAt
-                KeyType: RANGE
-            Projection:
-              ProjectionType: INCLUDE
-              NonKeyAttributes:
-                - status
-                - type
-                - title
-                - description
-                - category
-                - imageCount
-                - coverImageUrl
-                - coverThumbKey
-                - coverBlurhash
-                - legacyS3Prefix
-          - !Ref AWS::NoValue
-        - !If
-          - HasOwnerIndex
-          - IndexName: OwnerSubCreatedAtIndex
-            KeySchema:
-              - AttributeName: ownerSub
-                KeyType: HASH
-              - AttributeName: createdAt
-                KeyType: RANGE
-            Projection:
-              ProjectionType: ALL
-          - !Ref AWS::NoValue
+        - IndexName: VisibilityCreatedAtIndex
+          KeySchema:
+            - AttributeName: visibility
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: VisibilityCreatedAtSummaryIndex
+          KeySchema:
+            - AttributeName: visibility
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: INCLUDE
+            NonKeyAttributes:
+              - status
+              - type
+              - title
+              - description
+              - category
+              - imageCount
+              - coverImageUrl
+              - coverThumbKey
+              - coverBlurhash
+              - legacyS3Prefix
+        - IndexName: OwnerSubCreatedAtIndex
+          KeySchema:
+            - AttributeName: ownerSub
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
       Tags:
         - Key: Feature
           Value: shared-platform
@@ -849,7 +727,6 @@ Resources:
 
   ApiFrontDoorCertificate:
     Type: AWS::CertificateManager::Certificate
-    Condition: ProvisionApiFrontDoorResources
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
@@ -866,7 +743,6 @@ Resources:
 
   ApiFrontDoorDomain:
     Type: AWS::ApiGatewayV2::DomainName
-    Condition: ProvisionApiFrontDoorResources
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
@@ -881,7 +757,6 @@ Resources:
 
   ApiFrontDoorMapping:
     Type: AWS::ApiGatewayV2::ApiMapping
-    Condition: ProvisionApiFrontDoorResources
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     DependsOn:
@@ -895,7 +770,6 @@ Resources:
 
   ApiFrontDoorAlias:
     Type: AWS::Route53::RecordSet
-    Condition: ProvisionApiFrontDoorResources
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
@@ -1036,18 +910,6 @@ Resources:
             Condition:
               Bool:
                 aws:SecureTransport: false
-          - !If
-            - ProtectLegacyMediaDistribution
-            - Sid: AllowThisCloudFrontDistributionReadOnly
-              Effect: Allow
-              Principal:
-                Service: cloudfront.amazonaws.com
-              Action: s3:GetObject
-              Resource: !Sub '${ImagesBucket.Arn}/*'
-              Condition:
-                StringEquals:
-                  AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
-            - !Ref AWS::NoValue
           # The Photo API serves only screen-sized derivatives (wallpaper JPEGs
           # and v3 previews), never originals, so it may read nothing else.
           - !If
@@ -1136,20 +998,17 @@ Resources:
                 AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
               StringNotEquals:
                 s3:ExistingObjectTag/visibility: public
-          - !If
-            - EnforcePrivateMediaDeny
-            - Sid: DenyCloudFrontNonPublicTaggedObjects
-              Effect: Deny
-              Principal:
-                Service: cloudfront.amazonaws.com
-              Action: s3:GetObject
-              Resource: !Sub '${ImagesBucket.Arn}/*'
-              Condition:
-                StringEquals:
-                  AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
-                StringNotEquals:
-                  s3:ExistingObjectTag/visibility: public
-            - !Ref AWS::NoValue
+          - Sid: DenyCloudFrontNonPublicTaggedObjects
+            Effect: Deny
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub '${ImagesBucket.Arn}/*'
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
+              StringNotEquals:
+                s3:ExistingObjectTag/visibility: public
 
   PreviewMediaCachePolicy:
     Type: AWS::CloudFront::CachePolicy
@@ -1686,118 +1545,21 @@ Resources:
           CachedMethods: [GET, HEAD, OPTIONS]
           # Redirect-only mode answers every request from the viewer-request
           # function, so it uses only AWS-managed policies (Free flat-rate plan).
-          CachePolicyId: !If
-            - ProtectLegacyMediaDistribution
-            - 658327ea-f89d-4fab-a63d-7e88639e58f6
-            - 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
-          OriginRequestPolicyId: !If
-            - ProtectLegacyMediaDistribution
-            - 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-            - !Ref AWS::NoValue
-          ResponseHeadersPolicyId: !If
-            - ProtectLegacyMediaDistribution
-            - !Ref MediaResponseHeadersPolicy
-            - !Ref AWS::NoValue
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
           Compress: true
-          FunctionAssociations: !If
-            - ServeLegacyMediaDirectly
-            - !Ref AWS::NoValue
-            - - EventType: viewer-request
-                FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
         # Every legacy path runs the same redirect function, so redirect-only
         # mode needs just the default behavior (Free plan allows five).
-        CacheBehaviors: !If
-          - ProtectLegacyMediaDistribution
-          -
-            - PathPattern: 'public-previews/*'
-              TargetOriginId: S3Origin
-              ViewerProtocolPolicy: redirect-to-https
-              AllowedMethods: [GET, HEAD, OPTIONS]
-              CachedMethods: [GET, HEAD, OPTIONS]
-              CachePolicyId: !Ref PublicPreviewCachePolicy
-              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-              ResponseHeadersPolicyId: !Ref PublicPreviewResponseHeadersPolicy
-              Compress: false
-              FunctionAssociations:
-                - EventType: viewer-request
-                  FunctionARN: !If
-                    - ServeLegacyMediaDirectly
-                    - !GetAtt PublicPreviewRewriteFunction.FunctionMetadata.FunctionARN
-                    - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-            - PathPattern: 'site/hero/versions/*'
-              TargetOriginId: S3Origin
-              ViewerProtocolPolicy: redirect-to-https
-              AllowedMethods: [GET, HEAD, OPTIONS]
-              CachedMethods: [GET, HEAD, OPTIONS]
-              CachePolicyId: !Ref PreviewMediaCachePolicy
-              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-              ResponseHeadersPolicyId: !Ref PreviewMediaResponseHeadersPolicy
-              Compress: false
-              FunctionAssociations: !If
-                - ServeLegacyMediaDirectly
-                - !Ref AWS::NoValue
-                - - EventType: viewer-request
-                    FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-            - PathPattern: 'site/hero/*'
-              TargetOriginId: S3Origin
-              ViewerProtocolPolicy: redirect-to-https
-              AllowedMethods: [GET, HEAD, OPTIONS]
-              CachedMethods: [GET, HEAD, OPTIONS]
-              CachePolicyId: !Ref HeroMediaCachePolicy
-              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-              ResponseHeadersPolicyId: !Ref HeroMediaResponseHeadersPolicy
-              Compress: false
-              FunctionAssociations: !If
-                - ServeLegacyMediaDirectly
-                - !Ref AWS::NoValue
-                - - EventType: viewer-request
-                    FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-            - PathPattern: 'albums/*/preview/v3/*'
-              TargetOriginId: S3Origin
-              ViewerProtocolPolicy: redirect-to-https
-              AllowedMethods: [GET, HEAD, OPTIONS]
-              CachedMethods: [GET, HEAD, OPTIONS]
-              CachePolicyId: !Ref PreviewMediaCachePolicy
-              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-              ResponseHeadersPolicyId: !Ref PreviewMediaResponseHeadersPolicy
-              Compress: false
-              FunctionAssociations: !If
-                - ServeLegacyMediaDirectly
-                - !Ref AWS::NoValue
-                - - EventType: viewer-request
-                    FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-            - PathPattern: 'albums/*/preview/v2/*'
-              TargetOriginId: S3Origin
-              ViewerProtocolPolicy: redirect-to-https
-              AllowedMethods: [GET, HEAD, OPTIONS]
-              CachedMethods: [GET, HEAD, OPTIONS]
-              CachePolicyId: !Ref PreviewMediaCachePolicy
-              OriginRequestPolicyId: 88a5eaf4-2fd4-4709-b370-b4c650ea3fcf
-              ResponseHeadersPolicyId: !Ref PreviewMediaResponseHeadersPolicy
-              Compress: false
-              FunctionAssociations: !If
-                - ServeLegacyMediaDirectly
-                - !Ref AWS::NoValue
-                - - EventType: viewer-request
-                    FunctionARN: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:function/iantruongphotography-legacy-media-redirect-v1'
-          - !Ref AWS::NoValue
         # The Free plan has no access logs. Redirects (307) never counted toward
         # album bandwidth, so redirect-only mode drops this CDN's logs.
-        Logging: !If
-          - ProtectLegacyMediaDistribution
-          - Bucket: !GetAtt MediaAccessLogsBucket.DomainName
-            IncludeCookies: false
-            Prefix: media/
-          - !Ref AWS::NoValue
-        PriceClass: !If [ProtectLegacyMediaDistribution, PriceClass_100, PriceClass_All]
+        PriceClass: PriceClass_All
         # Keep the shared ACL during redirect verification. Redirect-only mode
         # uses the dedicated LegacyMedia ACL from ops/waf_front_door_template.yaml
         # (a flat-rate plan ACL may serve only this distribution), which the
         # WAF stack then subscribes, with this CDN, to the Free plan.
-        WebACLId: !If
-          - ProtectLegacyMediaDistribution
-          - !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-FrontDoor-${Stage}/f65f8e2d-edf5-4853-9b16-64e43cd0554a'
-          - !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-LegacyMedia-${Stage}/dea1f91b-b4d3-4886-bd0a-b36b9e3821fa'
+        WebACLId: !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-LegacyMedia-${Stage}/dea1f91b-b4d3-4886-bd0a-b36b9e3821fa'
       Tags:
         - Key: Feature
           Value: public-delivery
@@ -2003,7 +1765,7 @@ Resources:
         servers:
           - url: /
         paths: {}
-      DisableExecuteApiEndpoint: !If [DisableDefaultApiEndpoint, true, false]
+      DisableExecuteApiEndpoint: true
       FailOnWarnings: true
       PropagateTags: true
       CorsConfiguration:
@@ -2215,7 +1977,7 @@ Resources:
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
           VISIBILITY_CREATED_AT_INDEX: VisibilityCreatedAtIndex
           PUBLIC_SUMMARY_INDEX: VisibilityCreatedAtSummaryIndex
-          ALBUM_INDEX_DEPLOYMENT_PHASE: !Ref AlbumIndexDeploymentPhase
+          ALBUM_INDEX_DEPLOYMENT_PHASE: both
       Policies:
         - !Ref FrontDoorOriginSecretReadPolicy
         - DynamoDBReadPolicy:
@@ -2334,20 +2096,11 @@ Resources:
       Handler: cache_invalidation_worker.handler
       Timeout: 30
       ReservedConcurrentExecutions: 2
-      # Durable jobs intentionally return to this queue between bounded steps.
-      # Their saved retry deadlines remain the cost/termination boundary.
+      # Refresh builders it invokes can enqueue follow-up invalidations here,
+      # so keep Lambda's recursive-loop stop from cutting that chain.
       RecursiveLoop: Allow
       Environment:
         Variables:
-          TAGGING_WORKER_FUNCTION_NAME: !Ref TagMediaObjectFunction
-          MEDIA_DELETION_WORKER_FUNCTION_NAME: !Ref DeleteImagesFunction
-          DELETION_WORKER_FUNCTION_NAME: !Ref DeleteAlbumFunction
-          USER_DELETION_WORKER_FUNCTION_NAME: !Ref DeleteUserFunction
-          USER_EMAIL_WORKER_FUNCTION_NAME: !Ref EditUserFunction
-          VISIBILITY_WORKER_FUNCTION_NAME: !Ref UpdateAlbumFunction
-          UPLOAD_WORKER_FUNCTION_NAME: !Ref AddImagesFunction
-          THUMBNAIL_WORKER_FUNCTION_NAME: !Ref UpdateImageFunction
-          DRIVE_WORKER_FUNCTION_NAME: !Ref GoogleDriveBackupFunction
           RANDOM_PHOTO_POOL_BUILDER_FUNCTION_NAME: !Ref RandomPhotoPoolBuilderFunction
           HOVER_PREVIEW_MANIFEST_BUILDER_FUNCTION_NAME: !Ref HoverPreviewManifestBuilderFunction
       Policies:
@@ -2357,15 +2110,6 @@ Resources:
               Resource:
                 - !GetAtt RandomPhotoPoolBuilderFunction.Arn
                 - !GetAtt HoverPreviewManifestBuilderFunction.Arn
-                - !GetAtt TagMediaObjectFunction.Arn
-                - !GetAtt DeleteImagesFunction.Arn
-                - !GetAtt DeleteAlbumFunction.Arn
-                - !GetAtt DeleteUserFunction.Arn
-                - !GetAtt EditUserFunction.Arn
-                - !GetAtt UpdateAlbumFunction.Arn
-                - !GetAtt AddImagesFunction.Arn
-                - !GetAtt UpdateImageFunction.Arn
-                - !GetAtt GoogleDriveBackupFunction.Arn
         - SQSPollerPolicy:
             QueueName: !GetAtt CacheInvalidationQueue.QueueName
         - Statement:
@@ -2587,7 +2331,7 @@ Resources:
           VISIBILITY_CREATED_AT_INDEX: VisibilityCreatedAtIndex
           PUBLIC_SUMMARY_INDEX: VisibilityCreatedAtSummaryIndex
           OWNER_SUB_CREATED_AT_INDEX: OwnerSubCreatedAtIndex
-          ALBUM_INDEX_DEPLOYMENT_PHASE: !Ref AlbumIndexDeploymentPhase
+          ALBUM_INDEX_DEPLOYMENT_PHASE: both
       Policies:
         - !Ref FrontDoorOriginSecretReadPolicy
         - DynamoDBReadPolicy:
@@ -2806,7 +2550,7 @@ Resources:
         Variables:
           ALBUMS_TABLE: !Ref AlbumsTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
       Policies:
         - Statement:
             - Effect: Allow
@@ -2898,7 +2642,6 @@ Resources:
           RATE_LIMIT_TABLE: !Ref RateLimitTable
           RATE_LIMIT_HASH_PARAMETER: !Sub '/ian-website/${Stage}/rate-limit-hash'
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
-          TURNSTILE_SECRET_KEY: !Ref TurnstileSecretKey
           TURNSTILE_SECRET_PARAMETER: !Ref TurnstileSecretArn
           TURNSTILE_EXPECTED_HOSTNAMES: !Ref FrontendHostname
           # Enabled 2026-09-30 after the frontend private-media/* behavior was
@@ -2950,13 +2693,6 @@ Resources:
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${TurnstileSecretArn}'
           - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
-          - !Ref AWS::NoValue
       Events:
         GetSharedAlbum:
           Type: HttpApi
@@ -2983,7 +2719,6 @@ Resources:
           COGNITO_USER_POOL_ID: !Ref UserPool
           COGNITO_CLIENT_ID: !Ref UserPoolClient
           WEBAUTHN_RP_ID: !Ref FrontendHostname
-          TURNSTILE_SECRET_KEY: !Ref TurnstileSecretKey
           TURNSTILE_SECRET_PARAMETER: !Ref TurnstileSecretArn
           TURNSTILE_EXPECTED_HOSTNAMES: !Ref FrontendHostname
       Policies:
@@ -3005,13 +2740,6 @@ Resources:
               - Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${TurnstileSecretArn}'
-          - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
           - !Ref AWS::NoValue
       Events:
         Login:
@@ -3038,7 +2766,6 @@ Resources:
           RATE_LIMIT_HASH_PARAMETER: !Sub '/ian-website/${Stage}/rate-limit-hash'
           COGNITO_USER_POOL_ID: !Ref UserPool
           COGNITO_CLIENT_ID: !Ref UserPoolClient
-          TURNSTILE_SECRET_KEY: !Ref TurnstileSecretKey
           TURNSTILE_SECRET_PARAMETER: !Ref TurnstileSecretArn
           TURNSTILE_EXPECTED_HOSTNAMES: !Ref FrontendHostname
       Policies:
@@ -3059,13 +2786,6 @@ Resources:
               - Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${TurnstileSecretArn}'
-          - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
           - !Ref AWS::NoValue
       Events:
         LoginChallenge:
@@ -3090,10 +2810,8 @@ Resources:
         Variables:
           RATE_LIMIT_TABLE: !Ref RateLimitTable
           RATE_LIMIT_HASH_PARAMETER: !Sub '/ian-website/${Stage}/rate-limit-hash'
-          TURNSTILE_SECRET_KEY: !Ref TurnstileSecretKey
           TURNSTILE_SECRET_PARAMETER: !Ref TurnstileSecretArn
           TURNSTILE_EXPECTED_HOSTNAMES: !Ref FrontendHostname
-          RESEND_API_KEY: !Ref ResendApiKey
           RESEND_API_KEY_PARAMETER: !Ref ResendApiKeySecretArn
       Policies:
         - !Ref FrontDoorOriginSecretReadPolicy
@@ -3117,13 +2835,6 @@ Resources:
               - Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${ResendApiKeySecretArn}'
-          - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
           - !Ref AWS::NoValue
       Events:
         ContactForm:
@@ -3187,7 +2898,7 @@ Resources:
           ALBUMS_TABLE: !Ref AlbumsTable
           DRIVE_BACKUP_STATE_TABLE: !Ref DriveBackupStateTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           IMAGES_BUCKET: !Ref ImagesBucket
           GOOGLE_DRIVE_FOLDER_ID: !Ref GoogleDriveFolderId
           GOOGLE_OAUTH_PARAMETER: !Ref GoogleOAuthSecretArn
@@ -3237,13 +2948,6 @@ Resources:
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GoogleOAuthSecretArn}'
           - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
-          - !Ref AWS::NoValue
 
   CreateAlbumFunction:
     Type: AWS::Serverless::Function
@@ -3264,7 +2968,7 @@ Resources:
           DRIVE_BACKUP_STATE_TABLE: !Ref DriveBackupStateTable
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           PREVIEW_QUEUE_URL: !Ref PreviewQueue
           IMAGES_BUCKET: !Ref ImagesBucket
@@ -3273,7 +2977,6 @@ Resources:
           COGNITO_USER_POOL_ID: !Ref UserPool
           MEDIACONVERT_ROLE_ARN: !GetAtt MediaConvertRole.Arn
           GOOGLE_DRIVE_SYNC_FUNCTION_NAME: !Ref GoogleDriveBackupFunction
-          RESEND_API_KEY: !Ref ResendApiKey
           RESEND_API_KEY_PARAMETER: !Ref ResendApiKeySecretArn
           VISIBILITY_CREATED_AT_INDEX: VisibilityCreatedAtIndex
           OWNER_SUB_CREATED_AT_INDEX: OwnerSubCreatedAtIndex
@@ -3374,13 +3077,6 @@ Resources:
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${ResendApiKeySecretArn}'
           - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
-          - !Ref AWS::NoValue
       Events:
         CreateAlbum:
           Type: HttpApi
@@ -3404,7 +3100,7 @@ Resources:
           ALBUMS_TABLE: !Ref AlbumsTable
           DRIVE_BACKUP_STATE_TABLE: !Ref DriveBackupStateTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
@@ -3543,7 +3239,7 @@ Resources:
           DRIVE_BACKUP_STATE_TABLE: !Ref DriveBackupStateTable
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
           IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
@@ -3665,7 +3361,7 @@ Resources:
           DRIVE_BACKUP_STATE_TABLE: !Ref DriveBackupStateTable
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           PREVIEW_QUEUE_URL: !Ref PreviewQueue
           IMAGES_BUCKET: !Ref ImagesBucket
@@ -4088,13 +3784,6 @@ Resources:
             - Effect: Allow
               Action: sqs:SendMessage
               Resource: !GetAtt ZipPreparationQueue.Arn
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
-          - !Ref AWS::NoValue
       Events:
         CreateZipAlbum:
           Type: HttpApi
@@ -4205,7 +3894,7 @@ Resources:
           DRIVE_BACKUP_STATE_TABLE: !Ref DriveBackupStateTable
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
@@ -4301,7 +3990,7 @@ Resources:
       Environment:
         Variables:
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           ALBUMS_TABLE: !Ref AlbumsTable
           # Avoid a SAM-generated S3 notification cycle; the physical name is deterministic.
           IMAGES_BUCKET: !Sub 'goldenhour-images-${AWS::AccountId}-${Stage}'
@@ -4399,13 +4088,6 @@ Resources:
             - Effect: Allow
               Action: s3:GetObject
               Resource: !Sub '${ImagesBucket.Arn}/albums/*'
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
-          - !Ref AWS::NoValue
       Events:
         AlbumDownloadUrl:
           Type: HttpApi
@@ -4453,7 +4135,7 @@ Resources:
           ALBUMS_TABLE: !Ref AlbumsTable
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           IMAGES_BUCKET: !Ref ImagesBucket
           IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
@@ -4869,13 +4551,6 @@ Resources:
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GoogleOAuthSecretArn}'
           - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
-          - !Ref AWS::NoValue
       Events:
         GetGoogleDriveUsage:
           Type: HttpApi
@@ -4908,13 +4583,6 @@ Resources:
               - Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GoogleOAuthSecretArn}'
-          - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
           - !Ref AWS::NoValue
       Events:
         GetRawPhotos:
@@ -4991,13 +4659,6 @@ Resources:
               - Effect: Allow
                 Action: ssm:GetParameter
                 Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GoogleOAuthSecretArn}'
-          - !Ref AWS::NoValue
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
           - !Ref AWS::NoValue
       Events:
         DriveUsageDailyRefresh:
@@ -5159,11 +4820,11 @@ Resources:
           ALBUM_MEDIA_TABLE: !Ref AlbumMediaTable
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
           IMAGES_BUCKET: !Ref ImagesBucket
           OWNER_SUB_CREATED_AT_INDEX: OwnerSubCreatedAtIndex
-          ALBUM_INDEX_DEPLOYMENT_PHASE: !Ref AlbumIndexDeploymentPhase
+          ALBUM_INDEX_DEPLOYMENT_PHASE: both
       Policies:
         - Statement:
             - Effect: Allow
@@ -5263,9 +4924,9 @@ Resources:
           COGNITO_USER_POOL_ID: !Ref UserPool
           ALBUMS_TABLE: !Ref AlbumsTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
-          ALBUM_WORK_QUEUE_URL: !If [SeparateAlbumWork, !Ref AlbumWorkQueue, !Ref CacheInvalidationQueue]
+          ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           OWNER_SUB_CREATED_AT_INDEX: OwnerSubCreatedAtIndex
-          ALBUM_INDEX_DEPLOYMENT_PHASE: !Ref AlbumIndexDeploymentPhase
+          ALBUM_INDEX_DEPLOYMENT_PHASE: both
       Policies:
         - Statement:
             - Effect: Allow
@@ -5368,13 +5029,6 @@ Resources:
             - Effect: Allow
               Action: ssm:GetParameter
               Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/ian-website/${Stage}/rate-limit-hash'
-        - !If
-          - HasApplicationSecretsKmsKey
-          - Statement:
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Ref ApplicationSecretsKmsKeyArn
-          - !Ref AWS::NoValue
 
   PreAuthenticationInvokePermission:
     Type: AWS::Lambda::Permission
@@ -5556,14 +5210,12 @@ Resources:
 
 Outputs:
   ApiUrl:
-    Description: Transitional API Gateway endpoint URL; unavailable after DisableExecuteApiEndpoint is true.
+    Description: Default API Gateway endpoint URL; disabled, so only the front door answers.
     Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.amazonaws.com/${Stage}'
   ApiFrontDoorUrl:
-    Condition: ProvisionApiFrontDoorResources
     Description: Same-origin CloudFront origin path target (hostname is not a browser API base).
     Value: !Sub 'https://${ApiFrontDoorDomainName}/api'
   ApiFrontDoorCertificateArn:
-    Condition: ProvisionApiFrontDoorResources
     Description: Regional ACM certificate ARN used by guarded CloudFront preflight checks.
     Value: !Ref ApiFrontDoorCertificate
   FrontDoorOriginSecretArn:
@@ -5573,11 +5225,11 @@ Outputs:
     Description: Encrypted SSM parameter containing the current/previous origin-verification contract.
     Value: !Sub '/ian-website/${Stage}/front-door-config'
   FrontDoorEnforcementEnabled:
-    Description: Current staged origin-verification enforcement state.
-    Value: !Ref FrontDoorEnforcementEnabled
+    Description: Origin-verification enforcement, fixed on now that the rollout is complete.
+    Value: 'true'
   ExecuteApiEndpointDisabled:
     Description: Current staged default API endpoint state.
-    Value: !Ref DisableExecuteApiEndpoint
+    Value: 'true'
   UserPoolId:
     Description: Cognito user pool ID (public client configuration, not a secret)
     Value: !Ref UserPool
@@ -5618,14 +5270,14 @@ Outputs:
     Description: Source revision included in application audit events.
     Value: !Ref ReleaseSha
   AlbumIndexDeploymentPhase:
-    Description: Current conditional GSI rollout phase
-    Value: !Ref AlbumIndexDeploymentPhase
+    Description: All three album indexes are built; fixed now that the rollout is complete.
+    Value: both
   AnalyticsTableName:
     Description: Daily anonymous aggregate analytics table.
     Value: !Ref AnalyticsTable
   PrivateMediaCloudFrontDenyEnforced:
     Description: Guard state for non-public object-tag enforcement at the media CDN origin
-    Value: !Ref EnforcePrivateMediaCloudFrontDeny
+    Value: 'true'
   PrivateMediaPublicKeyId:
     Description: CloudFront public key ID used as the signed-cookie Key-Pair-Id (public, not a secret)
     Value: !Ref PrivateMediaPublicKey

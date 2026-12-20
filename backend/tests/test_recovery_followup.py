@@ -12,7 +12,7 @@ import test_publication_recovery as publication
 from test_publication_recovery import ALBUM, SUB, RECORD, CONTEXT
 import cache_invalidation, visibility_change, update_album, user_email_update
 import create_album, upload_followup, video_jobs, add_images, get_album_media, album_media_store
-import drive_backup_jobs, drive_backup_reconcile, cache_invalidation_worker, google_drive_sync
+import drive_backup_jobs, drive_backup_reconcile, album_work_worker, google_drive_sync
 
 
 class RecoveryFollowupTests(unittest.TestCase):
@@ -201,8 +201,8 @@ class RecoveryFollowupTests(unittest.TestCase):
         client = Mock(); client.invoke.return_value = {'StatusCode': 202}
         entries = ['job#' + '1' * 32, 'job#' + '2' * 32]
         event = {'Records': [{'messageId': str(index), 'body': json.dumps({'version': 1, 'kind': 'album-drive-backup', 'albumId': ALBUM, 'jobEntry': entry})} for index, entry in enumerate(entries)]}
-        with patch.dict(os.environ, {'DRIVE_WORKER_FUNCTION_NAME': 'existing-drive-worker'}), patch.object(cache_invalidation_worker.boto3.session.Session, 'client', return_value=client):
-            result = cache_invalidation_worker.handler(event, CONTEXT)
+        with patch.dict(os.environ, {'DRIVE_WORKER_FUNCTION_NAME': 'existing-drive-worker'}), patch.object(boto3.session.Session, 'client', return_value=client):
+            result = album_work_worker.handler(event, CONTEXT)
         self.assertEqual(result['batchItemFailures'], [])
         self.assertEqual(client.invoke.call_count, 2)
         self.assertEqual({json.loads(call.kwargs['Payload'])['jobEntry'] for call in client.invoke.call_args_list}, set(entries))

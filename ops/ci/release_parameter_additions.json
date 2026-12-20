@@ -1,8 +1,6 @@
 {
   "version": 1,
   "additions": {
-    "OriginalComparisonsEnabled": "true",
-    "AlbumWorkRouting": "legacy",
-    "LegacyMediaDeliveryMode": "direct"
+    "OriginalComparisonsEnabled": "true"
   }
 }

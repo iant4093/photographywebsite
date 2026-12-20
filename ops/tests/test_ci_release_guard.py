@@ -1744,7 +1744,7 @@ class StackGuardTests(unittest.TestCase):
                 built.read_text(), policy, template_kind="built"
             )
         changed = (ROOT / "backend/template.yaml").read_text().replace(
-            "FRONT_DOOR_ENFORCEMENT_ENABLED: !Ref FrontDoorEnforcementEnabled",
+            "FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'",
             "FRONT_DOOR_ENFORCEMENT_ENABLED: 'false'",
         )
         with self.assertRaises(release_guard.GateError):
@@ -2915,7 +2915,7 @@ class WorkflowPolicyTests(unittest.TestCase):
             release_guard.load_parameter_additions(json.loads(
                 (ROOT / parameter_policy).read_text(encoding="utf-8")
             )),
-            {"OriginalComparisonsEnabled": "true", "AlbumWorkRouting": "legacy", "LegacyMediaDeliveryMode": "direct"},
+            {"OriginalComparisonsEnabled": "true"},
         )
         for helper in (plan, execute, collect):
             self.assertIn(

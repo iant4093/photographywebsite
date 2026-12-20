@@ -158,7 +158,7 @@ assert len(servers) == 1
 assert servers[0]["url"] == "/"
 assert servers[0]["x-amazon-apigateway-endpoint-configuration"][
     "disableExecuteApiEndpoint"
-] == {"Fn::If": ["DisableDefaultApiEndpoint", True, False]}
+] is True
 social_route = body["paths"]["/public/social/{albumType}/{albumId}"]
 assert set(social_route) == {"x-amazon-apigateway-any-method"}
 assert social_route["x-amazon-apigateway-any-method"]["security"] == [{"NONE": []}]
@@ -524,7 +524,6 @@ class DataProtectionTests(unittest.TestCase):
         self.assertNotIn("Authorizer: NONE", function)
         self.assertIn("GOOGLE_OAUTH_PARAMETER: !Ref GoogleOAuthSecretArn", function)
         self.assertIn("Action: ssm:GetParameter", function)
-        self.assertIn("Action: kms:Decrypt", function)
         for forbidden in ("dynamodb:", "s3:", "sqs:", "lambda:", "secretsmanager:", "ssm:PutParameter", "kms:*", "Resource: '*'"):
             self.assertNotIn(forbidden, function)
         self.assertIn("SOURCES_GetRawPhotosFunction :=", MAKEFILE)
@@ -612,7 +611,8 @@ class DataProtectionTests(unittest.TestCase):
         self.assertIn("s3:ExistingObjectTag/visibility", policy)
         self.assertIn("StringNotEquals:", policy)
         self.assertIn("s3:ExistingObjectTag/visibility: public", policy)
-        self.assertIn("EnforcePrivateMediaDeny", policy)
+        # The deny is unconditional now that the rollout switch is retired.
+        self.assertNotIn("EnforcePrivateMediaDeny", policy)
 
     def test_destructive_handlers_can_remove_noncurrent_versions(self) -> None:
         for logical_id in ("DeleteAlbumFunction", "DeleteImagesFunction", "DeleteUserFunction"):
@@ -652,9 +652,9 @@ class DataProtectionTests(unittest.TestCase):
         self.assertIn("${ImagesBucket.Arn}/site/hero/current/*", worker)
         self.assertIn("cloudfront:CreateInvalidation", worker)
         self.assertIn("DenyCloudFrontTemporaryZipReads", policy)
-        self.assertIn("PathPattern: 'site/hero/*'", distribution)
-        self.assertIn("PathPattern: 'site/hero/versions/*'", distribution)
-        self.assertIn("Compress: false", distribution)
+        # The legacy media CDN only redirects; hero media is served elsewhere.
+        self.assertIn("iantruongphotography-legacy-media-redirect-v1", distribution)
+        self.assertNotIn("PathPattern: 'site/hero/*'", distribution)
         self.assertIn("DefaultTTL: 86400", cache)
         self.assertIn("Value: public, max-age=0, must-revalidate", headers)
 
@@ -1218,7 +1218,7 @@ class IdentityAndSecretTests(unittest.TestCase):
             globals_section,
         )
         self.assertIn(
-            "FRONT_DOOR_ENFORCEMENT_ENABLED: !Ref FrontDoorEnforcementEnabled",
+            "FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'",
             globals_section,
         )
         self.assertIn(
@@ -1237,11 +1237,23 @@ class IdentityAndSecretTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, globals_section)
 
-    def test_legacy_secret_parameters_are_hidden(self) -> None:
-        for parameter in ("ResendApiKey", "TurnstileSecretKey"):
-            match = re.search(rf"(?ms)^  {parameter}:\n(?P<body>.*?)(?=^  [A-Za-z][A-Za-z0-9]+:\n|^Conditions:)", TEMPLATE)
-            self.assertIsNotNone(match)
-            self.assertIn("NoEcho: true", match.group("body"))
+    def test_release_invariant_outputs_are_fixed_values(self) -> None:
+        # release_guard.require_stack_invariants reads these after every deploy.
+        from cfnlint.decode import decode_str
+        outputs = decode_str(TEMPLATE)[0]["Outputs"]
+        expected = {"AlbumIndexDeploymentPhase": "both", "PrivateMediaCloudFrontDenyEnforced": "true",
+                    "FrontDoorEnforcementEnabled": "true", "ExecuteApiEndpointDisabled": "true"}
+        for key, value in expected.items():
+            with self.subTest(output=key):
+                self.assertEqual(outputs[key]["Value"], value)
+
+    def test_legacy_plaintext_secret_parameters_are_retired(self) -> None:
+        # Secrets come only from encrypted SSM parameters; the old plaintext
+        # parameters and their environment variables are gone.
+        for parameter in ("ResendApiKey", "TurnstileSecretKey", "ApplicationSecretsKmsKeyArn"):
+            self.assertNotRegex(TEMPLATE, rf"(?m)^  {parameter}:$")
+        for variable in ("TURNSTILE_SECRET_KEY:", "RESEND_API_KEY:"):
+            self.assertNotIn(variable, TEMPLATE)
 
     def test_rate_limit_identifiers_use_one_exact_secure_parameter(self) -> None:
         self.assertEqual(
@@ -1455,8 +1467,9 @@ class MigrationAndPackagingTests(unittest.TestCase):
                 tag_existing_media.list_objects_all("bucket", "prefix", None, "region")
 
     def test_gsi_rollout_is_explicit_and_sequential(self) -> None:
-        self.assertIn("AlbumIndexDeploymentPhase", TEMPLATE)
-        self.assertIn("AllowedValues:\n      - none\n      - visibility\n      - summary\n      - both", TEMPLATE)
+        # All three indexes are built; the staged-rollout parameter is retired.
+        self.assertNotIn("  AlbumIndexDeploymentPhase:\n    Type:", TEMPLATE)
+        self.assertIn("ALBUM_INDEX_DEPLOYMENT_PHASE: both", TEMPLATE)
         self.assertIn("VisibilityCreatedAtIndex", resource_block("AlbumsTable"))
         self.assertIn("VisibilityCreatedAtSummaryIndex", resource_block("AlbumsTable"))
         self.assertIn("OwnerSubCreatedAtIndex", resource_block("AlbumsTable"))

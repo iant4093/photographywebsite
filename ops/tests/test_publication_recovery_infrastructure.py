@@ -43,13 +43,13 @@ class PublicationRecoveryInfrastructureTests(unittest.TestCase):
                          {"dynamodb:Query", "dynamodb:BatchWriteItem"})
 
     def test_existing_continuation_queue_can_call_each_recovery_handler(self):
-        worker = self.resources["CacheInvalidationWorkerFunction"]["Properties"]
+        worker = self.resources["AlbumWorkWorkerFunction"]["Properties"]
         for function in ("UpdateAlbumFunction", "AddImagesFunction", "UpdateImageFunction"):
             with self.subTest(function=function):
-                self.assertEqual(self.allowed("CacheInvalidationWorkerFunction", {"Fn::GetAtt": [function, "Arn"]}),
+                self.assertEqual(self.allowed("AlbumWorkWorkerFunction", {"Fn::GetAtt": [function, "Arn"]}),
                                  {"lambda:InvokeFunction"})
-                self.assertIn("sqs:SendMessage", self.allowed(function, {"Fn::GetAtt": ["CacheInvalidationQueue", "Arn"]}))
-        self.assertEqual(worker["Events"]["CacheInvalidationRequests"]["Properties"]["FunctionResponseTypes"],
+                self.assertIn("sqs:SendMessage", self.allowed(function, {"Fn::GetAtt": ["AlbumWorkQueue", "Arn"]}))
+        self.assertEqual(worker["Events"]["AlbumWorkRequests"]["Properties"]["FunctionResponseTypes"],
                          ["ReportBatchItemFailures"])
 
     def test_thumbnail_cleanup_can_revoke_existing_distribution_cache(self):
@@ -62,8 +62,9 @@ class PublicationRecoveryInfrastructureTests(unittest.TestCase):
                                    ("MEDIA_DELETION_WORKER_FUNCTION_NAME", "DeleteImagesFunction"),
                                    ("DELETION_WORKER_FUNCTION_NAME", "DeleteAlbumFunction"),
                                    ("USER_DELETION_WORKER_FUNCTION_NAME", "DeleteUserFunction")):
-            self.assertEqual(self.resources["CacheInvalidationWorkerFunction"]["Properties"]["Environment"]["Variables"][variable], {"Ref": function})
-            self.assertEqual(self.allowed("CacheInvalidationWorkerFunction", {"Fn::GetAtt": [function, "Arn"]}), {"lambda:InvokeFunction"})
+            self.assertEqual(self.resources["AlbumWorkWorkerFunction"]["Properties"]["Environment"]["Variables"][variable], {"Ref": function})
+            self.assertEqual(self.allowed("AlbumWorkWorkerFunction", {"Fn::GetAtt": [function, "Arn"]}), {"lambda:InvokeFunction"})
+            self.assertEqual(self.resources[function]["Properties"]["Environment"]["Variables"]["ALBUM_WORK_QUEUE_URL"], {"Ref": "AlbumWorkQueue"})
             self.assertEqual(self.resources[function]["Properties"]["Environment"]["Variables"]["CACHE_INVALIDATION_QUEUE_URL"], {"Ref": "CacheInvalidationQueue"})
             self.assertEqual(self.allowed(function, {"Fn::GetAtt": ["CacheInvalidationQueue", "Arn"]}), {"sqs:SendMessage"})
 
@@ -99,7 +100,7 @@ class PublicationRecoveryInfrastructureTests(unittest.TestCase):
             self.assertNotIn("mediaconvert:SearchJobs", self.allowed(function, "*"))
 
     def test_backup_deferral_reuses_existing_queue_and_worker_with_exact_wiring(self):
-        self.assertEqual(self.allowed("CacheInvalidationWorkerFunction", {"Fn::GetAtt": ["GoogleDriveBackupFunction", "Arn"]}), {"lambda:InvokeFunction"})
-        self.assertEqual(self.resources["CacheInvalidationWorkerFunction"]["Properties"]["Environment"]["Variables"]["DRIVE_WORKER_FUNCTION_NAME"], {"Ref": "GoogleDriveBackupFunction"})
+        self.assertEqual(self.allowed("AlbumWorkWorkerFunction", {"Fn::GetAtt": ["GoogleDriveBackupFunction", "Arn"]}), {"lambda:InvokeFunction"})
+        self.assertEqual(self.resources["AlbumWorkWorkerFunction"]["Properties"]["Environment"]["Variables"]["DRIVE_WORKER_FUNCTION_NAME"], {"Ref": "GoogleDriveBackupFunction"})
         self.assertEqual(self.allowed("GoogleDriveBackupFunction", {"Fn::GetAtt": ["CacheInvalidationQueue", "Arn"]}), {"sqs:SendMessage"})
         self.assertEqual(self.resources["GoogleDriveBackupFunction"]["Properties"]["Environment"]["Variables"]["CACHE_INVALIDATION_QUEUE_URL"], {"Ref": "CacheInvalidationQueue"})

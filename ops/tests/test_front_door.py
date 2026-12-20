@@ -553,15 +553,17 @@ class WafAndPreflightTests(unittest.TestCase):
         # Signed download URLs are counted; signed-cookie gallery requests are not.
         self.assertEqual(len(re.findall(r"(?m)^\s+SearchString: /private-media/$", WAF_TEMPLATE)), 1)
 
-    def test_media_distribution_shares_the_front_door_web_acl(self) -> None:
+    def test_media_distribution_uses_the_dedicated_free_plan_web_acl(self) -> None:
         sam = (ROOT / "backend" / "template.yaml").read_text(encoding="utf-8")
         media = sam.split("\n  ImagesCloudFront:\n", 1)[1].split("\n  MediaConvertRole:\n", 1)[0]
+        # A flat-rate plan ACL may serve only its own distribution, so the
+        # redirect-only legacy CDN keeps its dedicated LegacyMedia ACL.
         self.assertIn(
-            "- !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/"
-            "IanPhotography-FrontDoor-${Stage}/",
+            "WebACLId: !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/"
+            "IanPhotography-LegacyMedia-${Stage}/",
             media,
         )
-        self.assertIn("WebACLId: !If\n          - ProtectLegacyMediaDistribution", media)
+        self.assertNotIn("IanPhotography-FrontDoor-${Stage}", media)
         self.assertIn("Name: !Sub 'IanPhotography-FrontDoor-${Stage}'", WAF_TEMPLATE)
         self.assertNotIn("AlarmTopicArn", WAF_TEMPLATE)
         self.assertNotIn("AlarmActions:", WAF_TEMPLATE)
@@ -640,17 +642,15 @@ class WafAndPreflightTests(unittest.TestCase):
                 return {
                     "Stacks": [
                         {
-                            "Parameters": [
-                                {
-                                    "ParameterKey": "FrontDoorEnforcementEnabled",
-                                    "ParameterValue": "true",
-                                }
-                            ],
                             "Outputs": [
                                 {
                                     "OutputKey": "FrontDoorConfigParameterName",
                                     "OutputValue": parameter_name,
-                                }
+                                },
+                                {
+                                    "OutputKey": "FrontDoorEnforcementEnabled",
+                                    "OutputValue": "true",
+                                },
                             ],
                         }
                     ]

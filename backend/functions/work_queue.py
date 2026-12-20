@@ -1,9 +1,8 @@
-"""Select one continuation destination while retaining legacy v1 delivery support."""
+"""Album continuation work always goes to the dedicated album work queue."""
 import os
 
 
 def queue_url():
-    # The template supplies the selected URL. Missing configuration falls back
-    # for old artifacts/tests; send failures must never dispatch to both queues.
-    return (os.environ.get("ALBUM_WORK_QUEUE_URL", "").strip()
-            or os.environ.get("CACHE_INVALIDATION_QUEUE_URL", "").strip())
+    # Every sender's template entry supplies ALBUM_WORK_QUEUE_URL; an empty
+    # value makes the caller's send fail rather than reach another queue.
+    return os.environ.get("ALBUM_WORK_QUEUE_URL", "").strip()

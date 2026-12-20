@@ -178,12 +178,12 @@ class AccountDeletionTests(unittest.TestCase):
 
     def test_worker_maps_only_the_validated_subject_to_the_existing_handler(self):
         import io, json, os
-        import cache_invalidation_worker
+        import album_work_worker
         stream = io.BytesIO(b'{"statusCode":202}')
         client = Mock(); client.invoke.return_value = {'Payload':stream}
         with patch.dict(os.environ, {'USER_DELETION_WORKER_FUNCTION_NAME':'existing-user-worker'}), \
              patch('boto3.session.Session.client', return_value=client):
-            cache_invalidation_worker._continue_album_work({'kind':'user-deletion', 'albumId':SUB, 'subject':OTHER})
+            album_work_worker.continue_album_work({'kind':'user-deletion', 'albumId':SUB, 'subject':OTHER})
         self.assertEqual(json.loads(client.invoke.call_args.kwargs['Payload']), {'source':'user-deletion', 'subject':SUB})
         self.assertEqual(client.invoke.call_args.kwargs['FunctionName'], 'existing-user-worker')
         self.assertTrue(stream.closed)

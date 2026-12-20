@@ -21,13 +21,6 @@ if str(HERE) not in sys.path:
 from aws_stack import aws_json, discover_distribution_by_alias, stack_resource  # noqa: E402
 
 
-def _stack_parameters(stack_name: str, profile: str | None, region: str) -> dict[str, str]:
-    stack = aws_json(
-        ["cloudformation", "describe-stacks", "--stack-name", stack_name], profile, region
-    )["Stacks"][0]
-    return {item["ParameterKey"]: item.get("ParameterValue", "") for item in stack.get("Parameters", [])}
-
-
 def _stack_outputs(stack_name: str, profile: str | None, region: str) -> dict[str, str]:
     stack = aws_json(
         ["cloudformation", "describe-stacks", "--stack-name", stack_name], profile, region
@@ -101,7 +94,7 @@ def inspect(args: argparse.Namespace) -> dict[str, Any]:
     if len(parameters) != 1 or parameters[0].get("Name") != parameter_name or parameters[0].get("Type") != "SecureString":
         raise RuntimeError("origin parameter metadata differs")
 
-    parameters = _stack_parameters(args.stack_name, args.profile, args.region)
+    outputs = _stack_outputs(args.stack_name, args.profile, args.region)
     return {
         "account": account,
         "distributionId": distribution_id,
@@ -111,7 +104,7 @@ def inspect(args: argparse.Namespace) -> dict[str, Any]:
         "wafAssociated": True,
         "originHeaderPresent": True,
         "originParameterValueRead": False,
-        "originEnforcementEnabled": parameters.get("FrontDoorEnforcementEnabled") == "true",
+        "originEnforcementEnabled": outputs.get("FrontDoorEnforcementEnabled") == "true",
         "executeApiEndpointDisabled": bool(api.get("DisableExecuteApiEndpoint")),
     }
 

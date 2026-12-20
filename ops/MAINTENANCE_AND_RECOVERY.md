@@ -23,14 +23,13 @@ update bot.
 
 ### Video conversion and timeline frames
 
-The `AlbumWorkRouting` parameter selects the album-work consumer. With
-`legacy` (the template default), album work runs on the shared
-`CacheInvalidationWorkerFunction`. With `separated` (the current production
-value), it runs on `AlbumWorkWorkerFunction` and `AlbumWorkQueue`. Both workers
-hand album work back to SQS between small steps and set `RecursiveLoop: Allow`
-so Lambda doesn't stop those continuation chains. Every other function keeps
-the default recursion protection. Both workers have reserved concurrency of
-two. Video receipts stop automatic retries after 24 hours and move to
+Album work runs on `AlbumWorkWorkerFunction` from `AlbumWorkQueue`. The
+cache invalidation queue carries only public cache clears and refresh requests;
+album work that lands there is discarded. Both workers set
+`RecursiveLoop: Allow`: the album worker hands work back to SQS between small
+steps, and the refresh builders the cache worker starts can queue follow-up
+cache clears. Every other function keeps the default recursion protection.
+Both workers have reserved concurrency of two. Video receipts stop automatic retries after 24 hours and move to
 `unresolved`.
 
 Every three hours `VideoUpgradeFunction` also resumes active, idle video albums

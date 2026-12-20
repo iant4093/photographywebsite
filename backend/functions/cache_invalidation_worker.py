@@ -18,8 +18,6 @@ from cache_invalidation import invalidate_public_api_batch
 from hover_preview_refresh import HOVER_PREVIEW_REFRESH_KIND
 from random_pool_refresh import RANDOM_PHOTO_REFRESH_KIND
 from validation_helpers import ValidationError, validate_uuid
-from continuation_dispatch import WORKERS, continue_album_work as _continue_album_work
-from continuation_batch import resume_batch
 
 
 logger = logging.getLogger("photography_api.cache_invalidation_worker")
@@ -75,7 +73,6 @@ def handler(event, _context):
     reasons = []
     failures = []
     invalidation_records = []
-    work_records = []
     random_refresh_records = []
     hover_refresh_records = {}
     for record in (event or {}).get("Records", []):
@@ -89,10 +86,6 @@ def handler(event, _context):
             if body.get("kind") == HOVER_PREVIEW_REFRESH_KIND:
                 album_id = validate_uuid(body.get("albumId"))
                 hover_refresh_records.setdefault(album_id, []).append(record.get("messageId"))
-                continue
-            if body.get("kind") in WORKERS:
-                body["albumId"] = validate_uuid(body.get("albumId"))
-                work_records.append((record.get("messageId"), body))
                 continue
             if body.get("kind"):
                 raise ValueError("unsupported message kind")
@@ -137,12 +130,11 @@ def handler(event, _context):
             {"source": "public-refresh-queue", "albumIds": sorted(hover_refresh_records)},
             [value for values in hover_refresh_records.values() for value in values],
         ))
-    failures.extend(resume_batch(work_records, _context, _continue_album_work))
     result = {"invalidated": invalidated, "albumCount": len(album_ids), "catalog": catalog}
     if random_refresh_records:
         result["randomPhotoRefresh"] = True
     if hover_refresh_records:
         result["hoverPreviewAlbumCount"] = len(hover_refresh_records)
-    if work_records or random_refresh_records or hover_refresh_records or failures:
+    if random_refresh_records or hover_refresh_records or failures:
         result["batchItemFailures"] = failures
     return result

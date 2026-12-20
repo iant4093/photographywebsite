@@ -325,21 +325,11 @@ class PreviewDeliveryAndOperationsTests(unittest.TestCase):
         self.assertIn("ErrorCode: 403", distribution)
         self.assertIn("ErrorCode: 404", distribution)
         self.assertGreaterEqual(distribution.count("ErrorCachingMinTTL: 0"), 2)
-        self.assertIn("PathPattern: 'public-previews/*'", distribution)
-        self.assertIn("CachePolicyId: !Ref PublicPreviewCachePolicy", distribution)
-        self.assertIn("ResponseHeadersPolicyId: !Ref PublicPreviewResponseHeadersPolicy", distribution)
-        # The per-path behaviors exist only while the legacy CDN serves or
-        # protects media; redirect-only mode keeps just the default behavior.
-        self.assertIn("CacheBehaviors: !If\n          - ProtectLegacyMediaDistribution\n", distribution)
-        self.assertIn(
-            "FunctionARN: !If\n                    - ServeLegacyMediaDirectly\n"
-            "                    - !GetAtt PublicPreviewRewriteFunction.FunctionMetadata.FunctionARN",
-            distribution,
-        )
+        # The legacy CDN is redirect-only (Free plan): one default behavior that
+        # runs the redirect function, and no per-path media behaviors.
+        self.assertNotIn("CacheBehaviors:", distribution)
+        self.assertIn("iantruongphotography-legacy-media-redirect-v1", distribution)
         self.assertNotIn("EventType: viewer-response", distribution)
-        self.assertIn("PathPattern: 'albums/*/preview/v2/*'", distribution)
-        self.assertIn("PathPattern: 'albums/*/preview/v3/*'", distribution)
-        self.assertIn("CachePolicyId: !Ref PreviewMediaCachePolicy", distribution)
 
     def test_public_mutations_have_least_privilege_invalidation_permissions(self) -> None:
         frontend_only = (
