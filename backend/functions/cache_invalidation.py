@@ -66,7 +66,7 @@ def _create_invalidation(distribution_id, paths, reason, *, strict):
     except (BotoCoreError, ClientError) as error:
         logger.error(
             "cloudfront_invalidation_failed distribution_kind=%s error_type=%s",
-            "media" if distribution_id == os.environ.get("IMAGES_DISTRIBUTION_ID") else "frontend",
+            "media" if distribution_id == os.environ.get("PUBLIC_MEDIA_DISTRIBUTION_ID") else "frontend",
             type(error).__name__,
         )
         if strict:
@@ -149,17 +149,15 @@ def request_public_api_invalidation(*, album_id=None, catalog=False, random_phot
 
 
 def media_invalidation_targets(paths):
-    """Invalidate viewer paths and the rewritten S3 keys on the frontend."""
-    legacy = os.environ.get("IMAGES_DISTRIBUTION_ID", "").strip()
+    """Invalidate viewer paths and the rewritten S3 keys on the site distribution.
+
+    Album media is served only by the site (iantruongphotography.com/media); the
+    old standalone media CDN was retired in December 2026.
+    """
     public = os.environ.get("PUBLIC_MEDIA_DISTRIBUTION_ID", "").strip()
-    targets = [(legacy, paths)] if legacy else []
-    if public:
-        canonical = [*paths, *(f"/media{path}" for path in paths)]
-        if public == legacy:
-            targets = [(public, canonical)]
-        else:
-            targets.append((public, canonical))
-    return targets
+    if not public:
+        return []
+    return [(public, [*paths, *(f"/media{path}" for path in paths)])]
 
 
 def invalidate_public_previews(album_id, *, reason="preview-revocation", strict=False):
@@ -216,6 +214,11 @@ def advance_media_revocation(receipt):
 
 def _advance_invalidation(receipt):
     if receipt.get("complete"):
+        return True
+    if receipt.get("distribution") != os.environ.get("PUBLIC_MEDIA_DISTRIBUTION_ID", "").strip():
+        # Receipts saved before the old media CDN was retired name it. That CDN
+        # only redirected to the site, then was deleted: it holds nothing to purge.
+        receipt["complete"] = True
         return True
     now = int(time.time())
     if int(receipt.get("checkAfter", 0)) > now:

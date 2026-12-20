@@ -315,20 +315,14 @@ fallback.
 Since December 2026 the backend (`CLOUDFRONT_DOMAIN: ${FrontendUrl}/media`) and
 frontend (`VITE_CLOUDFRONT_DOMAIN=iantruongphotography.com/media`) emit
 `https://iantruongphotography.com/media/...` URLs directly, so pages no longer
-pay a redirect per image. The legacy CDN only redirects old links; retire it
-once its request metrics stay near zero. Hover-preview manifests embed absolute
-URLs, so rebuild them after a media-base change (invoke the builder until its
-reconciliation completes).
+pay a redirect per image. Hover-preview manifests embed absolute URLs, so
+rebuild them after a media-base change (invoke the builder until its
+reconciliation completes). The S3 access point must reject private objects even
+after a successful signed request to the other behavior.
 
-Use `ops/cloudfront_public_media.py` to stage the site behavior. Enable the
-legacy cache TTLs only after the backend release can invalidate the site
-distribution. The S3 access point must reject private objects even after a
-successful signed request to the other behavior.
-
-The legacy media CDN finished its migration and is now fixed in the template as
-redirect-only: one default redirect behavior with AWS-managed policies, no
-access logs, no shared WAF association or S3 read grant, and its own
-`IanPhotography-LegacyMedia-<stage>` ACL from the WAF stack, which subscribes
-both to the CloudFront Free flat-rate plan (`LegacyMediaFreePlan=subscribed`).
-Only the `--publish-legacy-redirect` mode of `ops/cloudfront_public_media.py`
-applies to it now.
+The old standalone media CDN (`d1twwtwfz1yeo4.cloudfront.net`) redirected old
+links to the site until its traffic fell to near zero, and was retired in
+December 2026. Media revocations, hero publications and usage reports now use
+only the site distribution's `/media` paths; a revocation receipt saved for the
+old CDN completes without a CloudFront call. The `/media` viewer-request
+function source is `ops/cloudfront_public_media.js`.

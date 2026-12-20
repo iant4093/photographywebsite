@@ -606,8 +606,13 @@ class DataProtectionTests(unittest.TestCase):
 
     def test_media_boundary_can_deny_private_and_temporary_objects(self) -> None:
         policy = resource_block("ImagesBucketPolicy")
-        self.assertIn("DenyCloudFrontTemporaryZipReads", policy)
-        self.assertIn("DenyCloudFrontNonPublicTaggedObjects", policy)
+        # Only the site distribution reads the bucket. Public media goes through
+        # the access point, which denies anything not tagged public; signed
+        # private reads never include temporary ZIPs.
+        self.assertIn("DenyNonPublicObjectsThroughPublicMediaAccessPoint", policy)
+        self.assertNotIn("${ImagesCloudFront}", policy)
+        private = policy.split("Sid: AllowFrontendDistributionPrivateMediaReads", 1)[1].split("- Sid:", 1)[0]
+        self.assertNotIn("temp-zips", private)
         self.assertIn("s3:ExistingObjectTag/visibility", policy)
         self.assertIn("StringNotEquals:", policy)
         self.assertIn("s3:ExistingObjectTag/visibility: public", policy)
@@ -635,10 +640,7 @@ class DataProtectionTests(unittest.TestCase):
     def test_admin_hero_upload_queues_responsive_publication_with_least_privilege(self) -> None:
         function = resource_block("HeroCoverFunction")
         worker = resource_block("PreviewWorkerFunction")
-        distribution = resource_block("ImagesCloudFront")
         policy = resource_block("ImagesBucketPolicy")
-        cache = resource_block("HeroMediaCachePolicy")
-        headers = resource_block("HeroMediaResponseHeadersPolicy")
         self.assertIn("Path: /admin/hero/{operation}", function)
         self.assertIn("ReservedConcurrentExecutions: 2", function)
         self.assertIn("${ImagesBucket.Arn}/temp-zips/hero-pending", function)
@@ -651,12 +653,10 @@ class DataProtectionTests(unittest.TestCase):
         self.assertIn("${ImagesBucket.Arn}/site/hero/versions/v1/*", worker)
         self.assertIn("${ImagesBucket.Arn}/site/hero/current/*", worker)
         self.assertIn("cloudfront:CreateInvalidation", worker)
-        self.assertIn("DenyCloudFrontTemporaryZipReads", policy)
-        # The legacy media CDN only redirects; hero media is served elsewhere.
-        self.assertIn("iantruongphotography-legacy-media-redirect-v1", distribution)
-        self.assertNotIn("PathPattern: 'site/hero/*'", distribution)
-        self.assertIn("DefaultTTL: 86400", cache)
-        self.assertIn("Value: public, max-age=0, must-revalidate", headers)
+        # Hero media is served by the site distribution under /media.
+        self.assertIn("distribution/EIOCCNR8XGQ1B", worker)
+        self.assertNotIn("ImagesCloudFront", worker)
+        self.assertNotIn("temp-zips", policy.split("Sid: AllowFrontendPublicMediaAccessPoint", 1)[1].split("- Sid:", 1)[0])
 
     def test_abandoned_pending_uploads_expire_after_recovery_window(self) -> None:
         bucket = resource_block("ImagesBucket")
@@ -1543,7 +1543,6 @@ class MigrationAndPackagingTests(unittest.TestCase):
             "backfill_legacy_media_prefix.py",
             "cloudfront_frontend.py",
             "dns_hardening.py",
-            "invalidate_media_cache.py",
             "set_lambda_log_retention.py",
             "tag_existing_media.py",
         ):

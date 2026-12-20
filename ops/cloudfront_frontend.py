@@ -153,7 +153,7 @@ def multiplayer_origin_source(value: str | None) -> str:
 
 
 def render_csp(
-    baseline: dict[str, Any], *, media_domain: str, api_id: str, region: str, bucket: str,
+    baseline: dict[str, Any], *, api_id: str, region: str, bucket: str, media_domain: str | None = None,
     original_preview_bucket: str | None = None, multiplayer_origin: str | None = None,
 ) -> str:
     s3_origins = " ".join(
@@ -165,7 +165,9 @@ def render_csp(
         )
     )
     policy = baseline["content_security_policy_template"].format(
-        media_origin=f"https://{media_domain}",
+        # Media is same-origin under /media ('self'); the old standalone media
+        # CDN was retired in December 2026.
+        media_origin=f"https://{media_domain}" if media_domain else "",
         api_origin=f"https://{api_id}.execute-api.{region}.amazonaws.com",
         cognito_origin=f"https://cognito-idp.{region}.amazonaws.com",
         s3_origins=s3_origins,
@@ -1188,17 +1190,10 @@ def main() -> int:
         baseline["canonical_alias"], args.profile, args.region
     )
     distribution_id = frontend_summary["Id"]
-    media_distribution_id = stack_resource(
-        args.stack_name, "ImagesCloudFront", args.profile, args.region
-    )
     api_id = stack_resource(args.stack_name, "Api", args.profile, args.region)
     media_bucket = stack_resource(args.stack_name, "ImagesBucket", args.profile, args.region)
-    media_distribution = aws_json(
-        ["cloudfront", "get-distribution", "--id", media_distribution_id], profile=args.profile
-    )["Distribution"]
     baseline["content_security_policy"] = render_csp(
         baseline,
-        media_domain=media_distribution["DomainName"],
         api_id=api_id,
         region=args.region,
         bucket=media_bucket,

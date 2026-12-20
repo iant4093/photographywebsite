@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ops"))
 
 import cloudfront_frontend  # noqa: E402
-import cloudfront_public_media  # noqa: E402
 import front_door_preflight  # noqa: E402
 
 
@@ -447,35 +446,6 @@ class PublicMediaCanaryTests(unittest.TestCase):
         )
         for path in denied:
             self.assertEqual(self.event_result("cloudfront_public_media.js", path)["statusCode"], 404)
-
-    def test_legacy_redirect_and_preflight_preserve_public_links(self):
-        source = "cloudfront_legacy_media_redirect.js"
-        headers = {"origin": {"value": "https://site.test"}}
-        result = self.event_result(source, "/albums/example/photo.jpg", headers=headers)
-        self.assertEqual(result["statusCode"], 307)
-        self.assertEqual(result["headers"]["location"]["value"], "https://site.test/media/albums/example/photo.jpg")
-        self.assertEqual(result["headers"]["access-control-allow-origin"]["value"], "https://site.test")
-        result = self.event_result(source, "/site/hero/index.m3u8", method="OPTIONS", headers={
-            **headers,
-            "access-control-request-method": {"value": "GET"},
-            "access-control-request-headers": {"value": "Range"},
-        })
-        self.assertEqual(result["statusCode"], 204)
-        self.assertEqual(self.event_result(source, "/album-zips/file.zip")["statusCode"], 403)
-
-    def test_public_cache_policies_keep_the_existing_ttl_and_partition(self):
-        original = {"Name": "Existing", "DefaultTTL": 60, "MinTTL": 0, "MaxTTL": 86400,
-                    "ParametersInCacheKeyAndForwardedToOrigin": {}}
-        canary = cloudfront_public_media.cache_policy(original, enable_cache=False)
-        ready = cloudfront_public_media.cache_policy(original, enable_cache=True)
-        self.assertEqual(canary["MaxTTL"], 1)
-        self.assertEqual(ready["MaxTTL"], 86400)
-        revalidate = cloudfront_public_media.cache_policy({**original, "DefaultTTL": 0, "MaxTTL": 0}, enable_cache=True)
-        self.assertEqual((revalidate["DefaultTTL"], revalidate["MaxTTL"]), (0, 1))
-        self.assertEqual(
-            ready["ParametersInCacheKeyAndForwardedToOrigin"]["HeadersConfig"]["Headers"]["Items"],
-            ["x-public-media-cache"],
-        )
 
 
 def signed_download_rules(*, query_search="Signature=", query_transform="URL_DECODE"):

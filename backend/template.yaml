@@ -985,44 +985,6 @@ Resources:
                 s3:DataAccessPointArn: !Sub 'arn:${AWS::Partition}:s3:${AWS::Region}:${AWS::AccountId}:accesspoint/ian-photography-public-media-${Stage}'
               StringNotEquals:
                 s3:ExistingObjectTag/visibility: public
-          - Sid: DenyCloudFrontTemporaryZipReads
-            Effect: Deny
-            Principal:
-              Service: cloudfront.amazonaws.com
-            Action: s3:GetObject
-            Resource:
-              - !Sub '${ImagesBucket.Arn}/temp-zips/*'
-              - !Sub '${ImagesBucket.Arn}/album-zips/*'
-            Condition:
-              StringEquals:
-                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
-          # Preview V2 and V3 are always tag-enforced, independently of the guarded
-          # legacy-media rollout switch. Their zero-TTL edge policy makes every
-          # uncached browser request re-evaluate this origin authorization.
-          - Sid: DenyCloudFrontNonPublicResponsivePreviews
-            Effect: Deny
-            Principal:
-              Service: cloudfront.amazonaws.com
-            Action: s3:GetObject
-            Resource:
-              - !Sub '${ImagesBucket.Arn}/albums/*/preview/v2/*'
-              - !Sub '${ImagesBucket.Arn}/albums/*/preview/v3/*'
-            Condition:
-              StringEquals:
-                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
-              StringNotEquals:
-                s3:ExistingObjectTag/visibility: public
-          - Sid: DenyCloudFrontNonPublicTaggedObjects
-            Effect: Deny
-            Principal:
-              Service: cloudfront.amazonaws.com
-            Action: s3:GetObject
-            Resource: !Sub '${ImagesBucket.Arn}/*'
-            Condition:
-              StringEquals:
-                AWS:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
-              StringNotEquals:
-                s3:ExistingObjectTag/visibility: public
 
   PreviewMediaCachePolicy:
     Type: AWS::CloudFront::CachePolicy
@@ -1535,6 +1497,10 @@ Resources:
 
   ImagesCloudFront:
     Type: AWS::CloudFront::Distribution
+    # Retired: the deploy role may not delete distributions, so the next
+    # release orphans it from the stack and it is deleted by hand.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       DistributionConfig:
         Enabled: true
@@ -2665,7 +2631,6 @@ Resources:
           COST_REPORT_CACHE_TABLE: !Ref CostReportCacheTable
           IMAGES_BUCKET: !Ref ImagesBucket
           MEDIA_LOGS_BUCKET: !Ref MediaAccessLogsBucket
-          IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
       Policies:
         - Statement:
             - Effect: Allow
@@ -3190,7 +3155,6 @@ Resources:
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
-          IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
           FRONTEND_URL: !Ref FrontendUrl
           GOOGLE_DRIVE_SYNC_FUNCTION_NAME: !Ref GoogleDriveBackupFunction
           GALLERY_SETTINGS_TABLE: !Ref GallerySettingsTable
@@ -3254,7 +3218,6 @@ Resources:
             - Effect: Allow
               Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
               Resource:
-                - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
                 - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B'
             - Effect: Allow
               Action: lambda:InvokeFunction
@@ -3330,7 +3293,6 @@ Resources:
           ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
-          IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
           GALLERY_SETTINGS_TABLE: !Ref GallerySettingsTable
       Policies:
         - Statement:
@@ -3412,7 +3374,6 @@ Resources:
             - Effect: Allow
               Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
               Resource:
-                - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
                 - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B'
       Events:
         DeleteAlbum:
@@ -3572,7 +3533,6 @@ Resources:
           ALBUMS_TABLE: !Ref AlbumsTable
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
-          IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
           MAX_PREVIEW_SOURCE_BYTES: '104857600'
           MAX_PREVIEW_OUTPUT_BYTES: '20971520'
       Policies:
@@ -3656,7 +3616,6 @@ Resources:
             - Effect: Allow
               Action: cloudfront:CreateInvalidation
               Resource:
-                - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
                 - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B'
       Events:
         PreviewJobs:
@@ -3990,7 +3949,6 @@ Resources:
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           IMAGES_BUCKET: !Ref ImagesBucket
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
-          IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
       Policies:
         - Statement:
             - Effect: Allow
@@ -4056,7 +4014,6 @@ Resources:
             - Effect: Allow
               Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
               Resource:
-                - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
                 - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B'
       Events:
         DeleteImages:
@@ -4236,7 +4193,6 @@ Resources:
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           IMAGES_BUCKET: !Ref ImagesBucket
-          IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
           # Enabled 2026-09-30 after the frontend private-media/* behavior was
           # bound and verified. Set back to 'false' to return protected media
@@ -4258,7 +4214,6 @@ Resources:
             - Effect: Allow
               Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
               Resource:
-                - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
                 - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B'
         - Statement:
             - Effect: Allow
@@ -4407,7 +4362,6 @@ Resources:
           GALLERY_SETTINGS_TABLE: !Ref GallerySettingsTable
           VISIBILITY_CREATED_AT_INDEX: VisibilityCreatedAtIndex
           IMAGES_BUCKET: !Ref ImagesBucket
-          IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
           HERO_DERIVATIVE_QUEUE_URL: !Ref PreviewQueue
       Policies:
         - Statement:
@@ -4451,7 +4405,6 @@ Resources:
             - Effect: Allow
               Action: cloudfront:CreateInvalidation
               Resource:
-                - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
                 - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B'
             # Each cut encodes in its own invocation; the worker chains them.
             # A name pattern avoids a role -> function -> role cycle.
@@ -4934,7 +4887,6 @@ Resources:
           PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
-          IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront
           IMAGES_BUCKET: !Ref ImagesBucket
           OWNER_SUB_CREATED_AT_INDEX: OwnerSubCreatedAtIndex
           ALBUM_INDEX_DEPLOYMENT_PHASE: both
@@ -4977,7 +4929,6 @@ Resources:
             - Effect: Allow
               Action: [cloudfront:CreateInvalidation, cloudfront:GetInvalidation]
               Resource:
-                - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ImagesCloudFront}'
                 - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/EIOCCNR8XGQ1B'
         - !Ref FrontDoorOriginSecretReadPolicy
         - Statement:

@@ -28,7 +28,7 @@ class DurableHardeningTests(unittest.TestCase):
     s3_event = fixture.PublicationRecoveryTests.s3_event
 
     def provider_purge(self):
-        self.stack.enter_context(patch.dict(os.environ, {"IMAGES_DISTRIBUTION_ID": "media-distribution"}))
+        self.stack.enter_context(patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media-distribution"}))
         self.stack.enter_context(patch.object(cleanup_work, "prepare_media_revocation", cache_invalidation.prepare_media_revocation))
         self.stack.enter_context(patch.object(cleanup_work, "advance_media_revocation", cache_invalidation.advance_media_revocation))
         client = self.stack.enter_context(patch.object(cache_invalidation, "_client")).return_value

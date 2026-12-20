@@ -57,7 +57,7 @@
     {"logicalId": "PreviewMetadataTable", "resourceType": "AWS::DynamoDB::Table", "action": "Modify", "propertyPaths": ["StreamSpecification", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "MediaAccessLogsBucketPolicy", "resourceType": "AWS::S3::BucketPolicy", "action": "Modify", "propertyPaths": ["PolicyDocument"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "ImagesBucketPolicy", "resourceType": "AWS::S3::BucketPolicy", "action": "Modify", "propertyPaths": ["PolicyDocument"], "allowNoDetails": false, "allowProtectedModify": true},
-    {"logicalId": "ImagesCloudFront", "resourceType": "AWS::CloudFront::Distribution", "action": "Modify", "propertyPaths": ["DistributionConfig", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
+    {"logicalId": "ImagesCloudFront", "resourceType": "AWS::CloudFront::Distribution", "action": "Modify", "propertyPaths": ["DeletionPolicy", "DistributionConfig", "Tags", "UpdateReplacePolicy"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "PreviewMediaCachePolicy", "resourceType": "AWS::CloudFront::CachePolicy", "action": "Modify", "propertyPaths": ["CachePolicyConfig"], "allowNoDetails": false},
     {"logicalId": "PreviewMediaResponseHeadersPolicy", "resourceType": "AWS::CloudFront::ResponseHeadersPolicy", "action": "Modify", "propertyPaths": ["ResponseHeadersPolicyConfig"], "allowNoDetails": false},
     {"logicalId": "PublicPreviewCachePolicy", "resourceType": "AWS::CloudFront::CachePolicy", "action": "Modify", "propertyPaths": ["CachePolicyConfig"], "allowNoDetails": false},

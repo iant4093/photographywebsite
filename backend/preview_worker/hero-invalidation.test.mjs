@@ -37,6 +37,18 @@ test('three compact paths cover every current and stale alias while excluding ot
     }
 })
 
+test('the site distribution purges hero paths under its /media prefix', async () => {
+    const input = { ...inputFor(), pathPrefix: '/media' }, paths = heroPaths('photo'), requests = []
+    await invalidateHeroPublication({ send: async c => { requests.push(c.input); return { accepted: true } } }, input)
+    assert.deepEqual(requests[0].InvalidationBatch.Paths.Items, [`/media/${paths.home}`, `/media/${paths.manifest}`, `/media/${paths.current}/*`])
+    const exact = []
+    await invalidateHeroPublication({ send: async c => { exact.push(c.input); if (exact.length === 1) throw quotaError(); return {} } }, input)
+    assert.ok(exact[1].InvalidationBatch.Paths.Items.every(p => p.startsWith('/media/site/hero/')))
+    for (const pathPrefix of ['media', '/media/', '/../x', '/MEDIA', '/media*']) {
+        await assert.rejects(invalidateHeroPublication({ send: async () => ({}) }, { ...inputFor(), pathPrefix }), /prefix/)
+    }
+})
+
 test('explicit wildcard rejection falls back to the full deduplicated exact set with a distinct identity', async () => {
     const input = inputFor(), calls = [], response = { accepted: true }
     const result = await invalidateHeroPublication({ send: async c => { calls.push(c.input); if (calls.length === 1) throw quotaError(); return response } }, input)
@@ -122,7 +134,7 @@ test('invalid jobs, namespace, mode and distribution never reach the provider', 
 // Exercise the real worker and real native encoding with inert SDK boundaries.
 async function publisher(t, { heroType = 'photo', failAt = null, invalidate = async () => ({}), sourceKey = heroPaths(heroType).pending, mode } = {}) {
     const env = { ...process.env }
-    Object.assign(process.env, { AWS_REGION: 'us-west-2', IMAGES_BUCKET: 'synthetic-bucket', IMAGES_DISTRIBUTION_ID: 'synthetic-distribution' })
+    Object.assign(process.env, { AWS_REGION: 'us-west-2', IMAGES_BUCKET: 'synthetic-bucket', PUBLIC_MEDIA_DISTRIBUTION_ID: 'synthetic-distribution' })
     t.after(() => { for (const key of Object.keys(process.env)) if (!(key in env)) delete process.env[key]; Object.assign(process.env, env) })
     const bytes = await sharp({ create: { width: 60, height: 40, channels: 3, background: '#335566' } }).jpeg().toBuffer(), paths = heroPaths(heroType), calls = []
     const oldManifest = Buffer.from(JSON.stringify({ version: B, previousVersion: 'c'.repeat(32) }))

@@ -6,7 +6,7 @@ import { heroPaths, parseHeroJob } from './hero.mjs'
 export const HERO_INVALIDATION_MODE = 'compact'
 
 export async function invalidateHeroPublication(client, {
-    distributionId, job, currentAliases, existingAliases, mode = HERO_INVALIDATION_MODE,
+    distributionId, job, currentAliases, existingAliases, mode = HERO_INVALIDATION_MODE, pathPrefix = '',
 }) {
     const parsed = parseHeroJob(job)
     const paths = heroPaths(parsed.heroType)
@@ -16,8 +16,9 @@ export async function invalidateHeroPublication(client, {
     if (aliases.some(key => typeof key !== 'string' || !key.startsWith(`${paths.current}/`))) {
         throw new Error('Invalid hero alias namespace')
     }
-    const documents = [`/${paths.home}`, `/${paths.manifest}`]
-    const exactPaths = [...new Set([...documents, ...aliases.map(key => `/${key}`)])]
+    if (pathPrefix && !/^\/[a-z]+$/.test(pathPrefix)) throw new Error('Invalid hero invalidation prefix')
+    const documents = [`${pathPrefix}/${paths.home}`, `${pathPrefix}/${paths.manifest}`]
+    const exactPaths = [...new Set([...documents, ...aliases.map(key => `${pathPrefix}/${key}`)])]
     // A content version can be published again after another version. Each
     // publication must purge anew; SDK retries reuse the same command identity.
     const publicationId = randomUUID().replaceAll('-', '')
@@ -30,7 +31,7 @@ export async function invalidateHeroPublication(client, {
     }))
     if (mode === 'exact') return send('exact', exactPaths)
     try {
-        return await send('compact', [...documents, `/${paths.current}/*`])
+        return await send('compact', [...documents, `${pathPrefix}/${paths.current}/*`])
     } catch (error) {
         // Only an explicit provider rejection permits a different request.
         // Ambiguous acceptance/timeouts must preserve the existing SQS retry.

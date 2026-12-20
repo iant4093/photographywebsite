@@ -299,37 +299,15 @@ class PreviewDeliveryAndOperationsTests(unittest.TestCase):
                 # Public media is served by the site itself under /media.
                 self.assertIn("CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'", block)
 
-    def test_protected_preview_delivery_rechecks_visibility_while_public_aliases_are_cached(self) -> None:
+    def test_public_previews_are_served_only_through_the_tag_checked_access_point(self) -> None:
         policy = resource_block("ImagesBucketPolicy")
-        protected_cache = resource_block("PreviewMediaCachePolicy")
-        public_cache = resource_block("PublicPreviewCachePolicy")
-        public_headers = resource_block("PublicPreviewResponseHeadersPolicy")
-        rewrite = resource_block("PublicPreviewRewriteFunction")
-        distribution = resource_block("ImagesCloudFront")
-        self.assertIn("DenyCloudFrontNonPublicResponsivePreviews", policy)
-        self.assertIn("s3:ExistingObjectTag/visibility: public", policy)
-        self.assertIn("/albums/*/preview/v2/*", policy)
-        self.assertIn("/albums/*/preview/v3/*", policy)
-        for expected in ("DefaultTTL: 0", "MaxTTL: 0", "MinTTL: 0"):
-            self.assertIn(expected, protected_cache)
-        for expected in ("DefaultTTL: 86400", "MaxTTL: 86400", "MinTTL: 1"):
-            self.assertIn(expected, public_cache)
-        self.assertIn("EnableAcceptEncodingBrotli: false", protected_cache)
-        self.assertIn("EnableAcceptEncodingGzip: false", protected_cache)
-        self.assertIn("parts[1] !== 'public-previews'", rewrite)
-        self.assertIn("request.uri = '/albums/'", rewrite)
-        self.assertIn("statusCode: 404", rewrite)
-        self.assertIn("private, no-store", rewrite)
-        self.assertNotIn("Cache-Control", public_headers)
-        self.assertIn("CustomErrorResponses:", distribution)
-        self.assertIn("ErrorCode: 403", distribution)
-        self.assertIn("ErrorCode: 404", distribution)
-        self.assertGreaterEqual(distribution.count("ErrorCachingMinTTL: 0"), 2)
-        # The legacy CDN is redirect-only (Free plan): one default behavior that
-        # runs the redirect function, and no per-path media behaviors.
-        self.assertNotIn("CacheBehaviors:", distribution)
-        self.assertIn("iantruongphotography-legacy-media-redirect-v1", distribution)
-        self.assertNotIn("EventType: viewer-response", distribution)
+        public = policy.split("Sid: AllowFrontendPublicMediaAccessPoint", 1)[1].split("- Sid:", 1)[0]
+        self.assertIn("${ImagesBucket.Arn}/albums/*", public)
+        self.assertIn("s3:ExistingObjectTag/visibility: public", public)
+        deny = policy.split("Sid: DenyNonPublicObjectsThroughPublicMediaAccessPoint", 1)[1].split("- Sid:", 1)[0]
+        self.assertIn("Effect: Deny", deny)
+        self.assertIn("s3:ExistingObjectTag/visibility: public", deny)
+        self.assertNotIn("${ImagesCloudFront}", policy)
 
     def test_public_mutations_have_least_privilege_invalidation_permissions(self) -> None:
         frontend_only = (
@@ -348,9 +326,9 @@ class PreviewDeliveryAndOperationsTests(unittest.TestCase):
         self.assertIn("distribution/EIOCCNR8XGQ1B", worker)
         for logical_id in ("UpdateAlbumFunction", "DeleteAlbumFunction", "DeleteImagesFunction", "UpdateImageFunction"):
             block = resource_block(logical_id)
-            self.assertIn("IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront", block)
+            self.assertNotIn("IMAGES_DISTRIBUTION_ID", block)
             self.assertIn("cloudfront:CreateInvalidation", block)
-            self.assertIn("distribution/${ImagesCloudFront}", block)
+            self.assertNotIn("ImagesCloudFront", block)
             self.assertIn("distribution/EIOCCNR8XGQ1B", block)
             self.assertNotIn("Resource: '*'", block)
 
