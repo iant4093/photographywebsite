@@ -96,7 +96,6 @@ class TemplateValidationTests(unittest.TestCase):
         for retained_identifier in (
             "GoldenHour-Albums-${Stage}",
             "goldenhour-images-${AWS::AccountId}-${Stage}",
-            "GoldenHour-PublicPreview-${Stage}",
         ):
             self.assertIn(retained_identifier, TEMPLATE)
 

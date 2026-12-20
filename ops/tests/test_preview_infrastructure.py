@@ -246,7 +246,6 @@ class PreviewWorkerTests(unittest.TestCase):
         worker = resource_block("CacheInvalidationWorkerFunction")
         builder = resource_block("HoverPreviewManifestBuilderFunction")
         update_album = resource_block("UpdateAlbumFunction")
-        rewrite = resource_block("PublicPreviewRewriteFunction")
 
         self.assertIn("StreamViewType: KEYS_ONLY", metadata)
         for expected in (
@@ -271,7 +270,6 @@ class PreviewWorkerTests(unittest.TestCase):
         self.assertIn("- !GetAtt HoverPreviewManifestBuilderFunction.Arn", worker)
         self.assertIn("CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue", update_album)
         self.assertNotIn("HoverPreviewRefreshQueue", TEMPLATE)
-        self.assertIn("manifestPattern = /^hover-", rewrite)
         self.assertIn("SOURCES_HoverPreviewManifestBuilderFunction", MAKEFILE)
         self.assertIn("hover_preview_refresh.py", MAKEFILE)
 

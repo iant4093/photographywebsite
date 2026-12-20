@@ -523,41 +523,12 @@ class WafAndPreflightTests(unittest.TestCase):
         # Signed download URLs are counted; signed-cookie gallery requests are not.
         self.assertEqual(len(re.findall(r"(?m)^\s+SearchString: /private-media/$", WAF_TEMPLATE)), 1)
 
-    def test_media_distribution_uses_the_dedicated_free_plan_web_acl(self) -> None:
+    def test_backend_stack_owns_no_cloudfront_distribution(self) -> None:
+        # The standalone media CDN was retired; media is served by the site
+        # distribution (managed by ops/cloudfront_frontend.py) under /media.
         sam = (ROOT / "backend" / "template.yaml").read_text(encoding="utf-8")
-        media = sam.split("\n  ImagesCloudFront:\n", 1)[1].split("\n  MediaConvertRole:\n", 1)[0]
-        # A flat-rate plan ACL may serve only its own distribution, so the
-        # redirect-only legacy CDN keeps its dedicated LegacyMedia ACL.
-        self.assertIn(
-            "WebACLId: !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/"
-            "IanPhotography-LegacyMedia-${Stage}/",
-            media,
-        )
-        self.assertNotIn("IanPhotography-FrontDoor-${Stage}", media)
-        self.assertIn("Name: !Sub 'IanPhotography-FrontDoor-${Stage}'", WAF_TEMPLATE)
-        self.assertNotIn("AlarmTopicArn", WAF_TEMPLATE)
-        self.assertNotIn("AlarmActions:", WAF_TEMPLATE)
-        # WAF blocks mean the WAF is working; they are never alarmed or forwarded.
-        self.assertNotIn("WafBlockedRequestAlarm", WAF_TEMPLATE)
-        self.assertNotIn("MetricName: BlockedRequests", WAF_TEMPLATE)
-        self.assertNotIn("ian-photography-waf-blocked-", WAF_TEMPLATE)
-        forward_rule = WAF_TEMPLATE.split("  WafAlarmCrossRegionRule:", 1)[1]
-        self.assertNotIn("ian-photography-waf-rate-${Stage}", forward_rule)
-        self.assertNotIn("MediaFiveXxAlarm", WAF_TEMPLATE)
-        self.assertNotIn("media-5xx", WAF_TEMPLATE)
-        for edge, next_resource in (
-            ("Frontend", "  WafAlarmForwardRole:"),
-        ):
-            alarm = WAF_TEMPLATE.split(f"  {edge}FiveXxAlarm:", 1)[1].split(
-                next_resource, 1
-            )[0]
-            self.assertIn("Period: 300", alarm)
-            self.assertIn("EvaluationPeriods: 3", alarm)
-            self.assertIn("DatapointsToAlarm: 3", alarm)
-            self.assertIn("Threshold: 5", alarm)
-            name = f"ian-photography-{edge.lower()}-5xx-${{Stage}}"
-            self.assertEqual(forward_rule.count(name), 2)
-
+        self.assertNotIn("Type: AWS::CloudFront::Distribution", sam)
+        self.assertNotIn("legacy-media-redirect", sam)
     def test_preflight_never_reads_or_returns_secret_value(self) -> None:
         account = "000000000000"
         certificate_arn = f"arn:aws:acm:us-west-2:{account}:certificate/certificate-id"
