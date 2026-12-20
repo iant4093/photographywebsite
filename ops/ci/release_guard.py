@@ -119,9 +119,14 @@ REFRESH_QUEUE_MERGE_REMOVALS = {
     ("RandomPhotoPoolBuilderFunctionAlbumsChanged", "AWS::Lambda::EventSourceMapping"): "Delete",
     ("HoverPreviewManifestBuilderFunctionRefreshRequests", "AWS::Lambda::EventSourceMapping"): "Delete",
 }
+# S3 now notifies MediaTaggingQueue instead of invoking the tagger directly,
+# so SAM's bucket-invoke permission for the old S3 event goes away.
+MEDIA_TAGGING_BATCH_REMOVALS = {
+    ("TagMediaObjectFunctionCreatedAlbumObjectPermission", "AWS::Lambda::Permission"): "Delete",
+}
 APPROVED_REMOVALS = (
     PRINT_REMOVALS | DIAGNOSTIC_ALARM_REMOVALS | SIMPLIFIED_EMAIL_ALARM_REMOVALS
-    | REFRESH_QUEUE_MERGE_REMOVALS
+    | REFRESH_QUEUE_MERGE_REMOVALS | MEDIA_TAGGING_BATCH_REMOVALS
 )
 SAFE_REPLACEMENTS = frozenset({None, "False"})
 SAFE_RECREATION = frozenset({None, "Never"})

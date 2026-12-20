@@ -1,6 +1,10 @@
 {
   "version": 1,
   "rules": [
+    {"logicalId": "MediaTaggingQueue", "resourceType": "AWS::SQS::Queue", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
+    {"logicalId": "MediaTaggingQueuePolicy", "resourceType": "AWS::SQS::QueuePolicy", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
+    {"logicalId": "TagMediaObjectFunctionMediaTaggingRequests", "resourceType": "AWS::Lambda::EventSourceMapping", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
+    {"logicalId": "TagMediaObjectFunctionCreatedAlbumObjectPermission", "resourceType": "AWS::Lambda::Permission", "action": "Remove", "propertyPaths": [], "allowNoDetails": true},
     {"logicalId": "RandomPhotoRefreshQueue", "resourceType": "AWS::SQS::Queue", "action": "Remove", "propertyPaths": [], "allowNoDetails": true},
     {"logicalId": "HoverPreviewRefreshQueue", "resourceType": "AWS::SQS::Queue", "action": "Remove", "propertyPaths": [], "allowNoDetails": true},
     {"logicalId": "RandomPhotoPoolBuilderFunctionRefreshRequests", "resourceType": "AWS::Lambda::EventSourceMapping", "action": "Remove", "propertyPaths": [], "allowNoDetails": true},
@@ -120,7 +124,7 @@
     {"logicalId": "WorkerZipFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "Tags"], "allowNoDetails": false},
     {"logicalId": "DeleteImagesFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "Tags"], "allowNoDetails": false},
     {"logicalId": "TagMediaObjectFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "Tags"], "allowNoDetails": false},
-    {"logicalId": "TagMediaObjectFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
+    {"logicalId": "TagMediaObjectFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["ManagedPolicyArns", "Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "GetDownloadUrlFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "MemorySize", "Tags"], "allowNoDetails": false},
     {"logicalId": "GetDownloadUrlFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "GetDownloadUrlFunctionAlbumOriginalComparisonPermission", "resourceType": "AWS::Lambda::Permission", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
@@ -193,7 +197,7 @@
     {"logicalId": "UpdateImageFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "CreateZipFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "Api", "resourceType": "AWS::ApiGatewayV2::Api", "action": "Modify", "propertyPaths": ["Body", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
-    {"logicalId": "ImagesBucket", "resourceType": "AWS::S3::Bucket", "action": "Modify", "propertyPaths": ["LifecycleConfiguration", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
+    {"logicalId": "ImagesBucket", "resourceType": "AWS::S3::Bucket", "action": "Modify", "propertyPaths": ["LifecycleConfiguration", "NotificationConfiguration", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
     {"logicalId": "AnalyticsTable", "resourceType": "AWS::DynamoDB::Table", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
     {"logicalId": "AnalyticsIngestFunction", "resourceType": "AWS::Lambda::Function", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
     {"logicalId": "AnalyticsIngestFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Add", "propertyPaths": [], "allowNoDetails": true},

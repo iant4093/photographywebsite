@@ -73,6 +73,27 @@ class AlbumWorkInfrastructureTests(unittest.TestCase):
             self.assertIn({'Fn::GetAtt': ['CacheInvalidationQueue', 'Arn']}, grants, function)
             self.assertNotIn('*', grants)
 
+    def test_media_tagging_queue_is_scoped_batched_and_redrives_to_failures(self):
+        queue = self.resources['MediaTaggingQueue']['Properties']
+        self.assertTrue(queue['SqsManagedSseEnabled'])
+        self.assertEqual(queue['RedrivePolicy']['deadLetterTargetArn'], {'Fn::GetAtt': ['AsyncFailureQueue', 'Arn']})
+        tagger = self.resources['TagMediaObjectFunction']['Properties']
+        self.assertGreaterEqual(queue['VisibilityTimeout'], 6 * tagger['Timeout'])
+        statements = self.resources['MediaTaggingQueuePolicy']['Properties']['PolicyDocument']['Statement']
+        allow = next(s for s in statements if s['Effect'] == 'Allow')
+        self.assertEqual(allow['Principal'], {'Service': 's3.amazonaws.com'})
+        self.assertEqual(allow['Action'], 'sqs:SendMessage')
+        self.assertEqual(set(allow['Condition']), {'ArnEquals', 'StringEquals'})
+        self.assertIn('goldenhour-images-', json.dumps(allow['Condition']['ArnEquals']))
+        self.assertTrue(any(s['Effect'] == 'Deny' and s['Condition'] == {'Bool': {'aws:SecureTransport': False}} for s in statements))
+        self.assertEqual(self.resources['ImagesBucket']['DependsOn'], 'MediaTaggingQueuePolicy')
+        events = tagger['Events']
+        self.assertEqual(set(events), {'MediaTaggingRequests'})
+        mapping = events['MediaTaggingRequests']['Properties']
+        self.assertEqual(mapping['FunctionResponseTypes'], ['ReportBatchItemFailures'])
+        self.assertEqual(mapping['BatchSize'], 100)
+        self.assertLessEqual(mapping['ScalingConfig']['MaximumConcurrency'], tagger['ReservedConcurrentExecutions'])
+
     def test_queue_retention_redrive_visibility_and_failure_alarm_ownership(self):
         for name in ('AlbumWorkQueue', 'AlbumWorkDeadLetterQueue'):
             resource = self.resources[name]; properties = resource['Properties']

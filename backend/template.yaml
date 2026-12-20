@@ -784,6 +784,8 @@ Resources:
   # Private S3 origin. Versioning and retained resources support recovery.
   ImagesBucket:
     Type: AWS::S3::Bucket
+    # S3 checks that it may send to the tagging queue when saving notifications.
+    DependsOn: MediaTaggingQueuePolicy
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
@@ -809,6 +811,14 @@ Resources:
       NotificationConfiguration:
         EventBridgeConfiguration:
           EventBridgeEnabled: true
+        QueueConfigurations:
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt MediaTaggingQueue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: albums/
       LifecycleConfiguration:
         Rules:
           - Id: DeleteTemporaryZipObjects
@@ -1931,6 +1941,61 @@ Resources:
           Value: !Ref Stage
         - Key: DataClassification
           Value: OperationalWorkPayloads
+
+  # S3 object-created notifications for albums/. The tagger drains them in
+  # batches so one album lease covers many new objects.
+  MediaTaggingQueue:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      QueueName: !Sub 'ian-photography-media-tagging-${Stage}'
+      SqsManagedSseEnabled: true
+      # Busy albums retry with up to 5-minute backoff for about a day before
+      # the message redrives to the async failure queue (Site health).
+      MessageRetentionPeriod: 172800
+      ReceiveMessageWaitTimeSeconds: 20
+      VisibilityTimeout: 360
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt AsyncFailureQueue.Arn
+        maxReceiveCount: 300
+      Tags:
+        - Key: Feature
+          Value: album-management
+        - Key: Application
+          Value: IanTruongPhotography
+        - Key: Stage
+          Value: !Ref Stage
+        - Key: DataClassification
+          Value: OperationalWorkPayloads
+
+  MediaTaggingQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues:
+        - !Ref MediaTaggingQueue
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowImagesBucketObjectCreatedNotifications
+            Effect: Allow
+            Principal:
+              Service: s3.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt MediaTaggingQueue.Arn
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:s3:::goldenhour-images-${AWS::AccountId}-${Stage}'
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: sqs:*
+            Resource: !GetAtt MediaTaggingQueue.Arn
+            Condition:
+              Bool:
+                aws:SecureTransport: false
 
   CacheInvalidationQueue:
     Type: AWS::SQS::Queue
@@ -3991,6 +4056,7 @@ Resources:
         Variables:
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
+          MEDIA_TAGGING_QUEUE_URL: !Ref MediaTaggingQueue
           ALBUMS_TABLE: !Ref AlbumsTable
           # Avoid a SAM-generated S3 notification cycle; the physical name is deterministic.
           IMAGES_BUCKET: !Sub 'goldenhour-images-${AWS::AccountId}-${Stage}'
@@ -4013,17 +4079,20 @@ Resources:
             - Effect: Allow
               Action: sqs:SendMessage
               Resource: [!GetAtt AsyncFailureQueue.Arn, !GetAtt CacheInvalidationQueue.Arn, !GetAtt AlbumWorkQueue.Arn]
+        - SQSPollerPolicy:
+            QueueName: !GetAtt MediaTaggingQueue.QueueName
       Events:
-        CreatedAlbumObject:
-          Type: S3
+        MediaTaggingRequests:
+          Type: SQS
           Properties:
-            Bucket: !Ref ImagesBucket
-            Events: s3:ObjectCreated:*
-            Filter:
-              S3Key:
-                Rules:
-                  - Name: prefix
-                    Value: albums/
+            Queue: !GetAtt MediaTaggingQueue.Arn
+            # An upload creates objects for minutes; waiting up to 20 seconds
+            # lets one batch (and one album lease) cover many of them.
+            BatchSize: 100
+            MaximumBatchingWindowInSeconds: 20
+            FunctionResponseTypes: [ReportBatchItemFailures]
+            ScalingConfig:
+              MaximumConcurrency: 2
 
   GetDownloadUrlFunction:
     Type: AWS::Serverless::Function

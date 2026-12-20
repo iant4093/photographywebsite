@@ -394,7 +394,7 @@ class ReleaseIntentTests(unittest.TestCase):
             self.assertEqual(rule["action"], "Modify")
             expected_paths = (
                 ["ManagedPolicyArns", "Policies"]
-                if rule["logicalId"] in {"RandomPhotoPoolBuilderFunctionRole", "HoverPreviewManifestBuilderFunctionRole", "WorkerZipFunctionRole", "GoogleDriveBackupFunctionRole"}
+                if rule["logicalId"] in {"RandomPhotoPoolBuilderFunctionRole", "HoverPreviewManifestBuilderFunctionRole", "WorkerZipFunctionRole", "GoogleDriveBackupFunctionRole", "TagMediaObjectFunctionRole"}
                 else ["Policies"]
             )
             expected_paths.append("Tags")
@@ -435,6 +435,9 @@ class ReleaseIntentTests(unittest.TestCase):
             add_rules,
             {
                 ("AlbumWorkQueue", "AWS::SQS::Queue"),
+                ("MediaTaggingQueue", "AWS::SQS::Queue"),
+                ("MediaTaggingQueuePolicy", "AWS::SQS::QueuePolicy"),
+                ("TagMediaObjectFunctionMediaTaggingRequests", "AWS::Lambda::EventSourceMapping"),
                 ("AlbumWorkDeadLetterQueue", "AWS::SQS::Queue"),
                 ("AlbumWorkWorkerFunction", "AWS::Lambda::Function"),
                 ("AlbumWorkWorkerFunctionRole", "AWS::IAM::Role"),
