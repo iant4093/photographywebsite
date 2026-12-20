@@ -4,7 +4,8 @@ SHELL := /bin/bash
 # makefile build method. The allow-list below deliberately copies Python source
 # only; ignored OAuth/service-account JSON files can never enter a Lambda artifact.
 PYTHON ?= python3
-PIP_PLATFORM ?= manylinux2014_x86_64
+# Python functions run on arm64 (template Globals); native wheels must match.
+PIP_PLATFORM ?= manylinux2014_aarch64
 PIP_PYTHON_VERSION ?= 3.12
 NPM ?= npm
 
@@ -66,7 +67,7 @@ SOURCES_OriginalIndexRefreshFunction := original_index_refresh.py original_compa
 SOURCES_OriginalComparisonWorkerFunction := original_comparison_worker.py original_comparison_store.py original_drive.py original_match.py media_access.py original_comparison_access.py validation_helpers.py aws_request_config.py media_mutation.py
 DEPS_OriginalIndexRefreshFunction := google-auth==2.58.1 requests==2.34.2 ExifRead==3.5.1
 DEPS_OriginalComparisonWorkerFunction := google-auth==2.58.1 requests==2.34.2 ExifRead==3.5.1 Pillow==13.0.0
-PIP_PLATFORM_OriginalComparisonWorkerFunction := manylinux_2_28_x86_64
+PIP_PLATFORM_OriginalComparisonWorkerFunction := manylinux_2_28_aarch64
 
 DEPS_GetAlbumFunction := PyJWT==2.15.0 cryptography==50.0.0
 DEPS_GetAdminAlbumMediaFunction := PyJWT==2.15.0 cryptography==50.0.0
