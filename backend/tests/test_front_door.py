@@ -272,8 +272,12 @@ class FrontDoorCoverageContractTests(unittest.TestCase):
             bucket,
         )
         self.assertNotIn("LambdaConfigurations:", bucket)
-        self.assertNotIn("QueueConfigurations:", bucket)
         self.assertNotIn("TopicConfigurations:", bucket)
+        # The only queue notification feeds batched media tagging for albums/.
+        queues = bucket.split("QueueConfigurations:", 1)[1].split("\n      LifecycleConfiguration:", 1)[0]
+        self.assertEqual(queues.count("- Event:"), 1)
+        self.assertIn("Queue: !GetAtt MediaTaggingQueue.Arn", queues)
+        self.assertIn("Value: albums/", queues)
 
     def test_privacy_safe_denials_are_metricized(self) -> None:
         blocks = _resource_blocks()
