@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22 <25"
+    "node": ">=22 <27"
   },
   "scripts": {
     "test": "node --test contract.test.mjs entrypoint.test.mjs explore.test.mjs explore-index.test.mjs hero.test.mjs hero-invalidation.test.mjs photo-worker.test.mjs telemetry.test.mjs wallpaper.test.mjs workflow.test.mjs",
