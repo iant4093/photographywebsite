@@ -82,6 +82,11 @@ export function museumGalleryDisplayParts(display) {
         }
         part(0, height + 0.001, -depth * 0.15, [width * 0.47, 0.002, 0.012], '#b99960', cloth)
         part(0, height + 0.001, depth * 0.23, [width * 0.22, 0.002, 0.008], '#b99960', cloth)
+        // A blind-tooled rule frames the title on each cover.
+        for (const side of [-1, 1]) {
+            part(0.01, height + 0.0004, side * depth * 0.42, [width * 0.86, 0.0008, 0.005], '#a5864f', cloth)
+            part(0.01 + side * width * 0.43, height + 0.0004, 0, [0.005, 0.0008, depth * 0.84], '#a5864f', cloth)
+        }
     }
 
     if (display.kind === 'console') {
@@ -287,6 +292,10 @@ export function museumReadingProps(layout) {
         part(-width / 2 + 0.012, height / 2, 0, [0.024, height - 0.036, depth], color)
         part(0, height + 0.002, -depth * 0.12, [width * 0.52, 0.004, 0.022], '#b89b61')
         part(0, height + 0.002, depth * 0.24, [width * 0.26, 0.004, 0.013], '#b89b61')
+        for (const side of [-1, 1]) {
+            part(0.012, height + 0.0005, side * depth * 0.43, [width * 0.86, 0.001, 0.007], '#a5864f')
+            part(0.012 + side * width * 0.43, height + 0.0005, 0, [0.007, 0.001, depth * 0.86], '#a5864f')
+        }
     }
 
     // Album rooms build their own bench books (museumReadingProps({ rooms: [room] })),

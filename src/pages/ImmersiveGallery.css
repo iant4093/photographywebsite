@@ -241,6 +241,11 @@
   font-size: 0.72rem;
 }
 
+/* A seat or wheelchair prompt sits in the same spot: stack above it. */
+.museum-wheelchair-hud + .museum-interaction:not(.museum-interaction--touch) {
+  bottom: 12rem;
+}
+
 .museum-interaction p {
   overflow: hidden;
   font-size: 0.76rem;

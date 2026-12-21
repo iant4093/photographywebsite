@@ -111,9 +111,11 @@ function usePhoneKit() {
         const ring = new THREE.TorusGeometry(0.047, 0.004, 8, 32)
         const sides = place => [-1, 1].map(place)
         const kit = {
-            // Marbled bakelite and brushed nickel in the phone's own frame, so
-            // the finish stays put on the handset as it is lifted.
-            bakelite: applyMuseumFinish(new THREE.MeshPhysicalMaterial(BAKELITE), 'bakelite', { local: true }),
+            // Marbled bakelite (in world space, so it shares the desk's
+            // lacquered-wood program; the handset only lifts a few
+            // centimetres) and brushed nickel in the phone's own frame, which
+            // shares the cat's program.
+            bakelite: applyMuseumFinish(new THREE.MeshPhysicalMaterial(BAKELITE), 'bakelite'),
             nickel: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c9c2b4', metalness: 0.9, roughness: 0.22 }), 'nickel', { local: true }),
             dialMap: dialTexture(),
             cord: new THREE.MeshStandardMaterial({ color: '#2a2422', roughness: 0.7 }),

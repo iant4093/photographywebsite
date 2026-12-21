@@ -4,10 +4,6 @@ import * as THREE from 'three'
 import { MUSEUM_SKY_STATE, MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { createMuseumChandelierGeometry, museumChandelierGlows } from '../../utils/museumChandeliers'
 import MuseumGlows from './MuseumGlows'
-import { museumFinish } from '../../utils/museumGalleryFinish'
-
-// Tarnish and turning lines over the brushed-brass map.
-const CHANDELIER_BRASS = museumFinish('brass')
 
 // One reusable fixture geometry per surface, three draws for the whole hall.
 // These module-owned geometries survive room visibility changes and are never
@@ -51,7 +47,7 @@ export default function MuseumChandeliers({ positions, ceilingY, materials }) {
     return (
         <group>
             <instancedMesh ref={brass} args={[GEOMETRY.brass, undefined, positions.length]}>
-                <meshStandardMaterial {...materials.brass} color="#ac8751" metalness={0.82} roughness={0.34} {...CHANDELIER_BRASS} />
+                <meshStandardMaterial {...materials.brass} color="#ac8751" metalness={0.82} roughness={0.34} />
             </instancedMesh>
             <instancedMesh ref={opal} args={[GEOMETRY.opal, undefined, positions.length]}>
                 <meshStandardMaterial {...materials.ceramic} color="#ece3d1" roughness={0.42} emissive="#ffe2b3" emissiveIntensity={0.84} />

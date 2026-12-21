@@ -29,13 +29,11 @@ const DARK_BRASS = '#735332'
 const FINISH = {
     brass: museumFinish('brass'),
     stone: museumFinish('stone'),
-    plaster: museumFinish('plaster'),
     wood: museumFinish('wood'),
     cloth: museumFinish('cloth'),
     glaze: museumFinish('glaze'),
     soil: museumFinish('soil'),
     glass: museumFinish('glass'),
-    stem: museumFinish('leaf', { local: true }),
     silk: museumFinish('silk', { local: true }),
     leaf: museumFinish('leaf', { local: true, chain: applyMuseumLeafSway, chainKey: 'leaf-sway' }),
     // Display and reading batches: each part's own finish (paper, cloth,
@@ -321,7 +319,7 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
             </instancedMesh>
             <instancedMesh ref={stems} args={[undefined, undefined, plantCount * MUSEUM_PLANT_FORM.leafCount]} castShadow={castDynamicShadows}>
                 <cylinderGeometry args={[0.75, 1, 1, 6, 1, true]} />
-                <meshStandardMaterial color="#3f5e37" roughness={0.88} {...FINISH.stem} />
+                <meshStandardMaterial color="#3f5e37" roughness={0.88} />
             </instancedMesh>
             <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, plantCount * PLANT_LEAVES_PER_PLANT]} castShadow={castDynamicShadows}>
                 <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} {...FINISH.leaf} />
@@ -549,7 +547,7 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
     return (
         <>
             <instancedMesh ref={upholstery} args={[geometry.upholstery, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
-                <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.5} sheenColor="#b8a690" sheenRoughness={0.62} emissive="#1d1612" emissiveIntensity={0.1} />
+                <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.5} sheenColor="#b8a690" sheenRoughness={0.62} emissive="#1d1612" emissiveIntensity={0.1} {...FINISH.cloth} />
             </instancedMesh>
             <instancedMesh ref={wood} args={[geometry.wood, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
                 <meshStandardMaterial color="#ffffff" vertexColors {...woodMaps} normalScale={[0.2, 0.2]} roughness={0.9} />

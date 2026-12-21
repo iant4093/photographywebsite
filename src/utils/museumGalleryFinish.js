@@ -48,7 +48,8 @@ export function museumFinishKind(name) {
 //   trowel clouding and an orange-peel paint skin. wood: wavy grain and
 //   pores across the face. leaf: in the leaf's unit frame (x across, z
 //   tip-ward), offset per instance: mottle, parallel venation, a waxy
-//   cuticle. soil: grit and bark chips. glass: wiped smudges and fingerprint
+//   cuticle. The main features are centimetres across, so a finish reads from
+//   a few steps away; the finest layer only shows close up. soil: grit and bark chips. glass: wiped smudges and fingerprint
 //   haze (rougher, a little more opaque). silk: vertical warp, horizontal
 //   slubs. museumFinish() returns tint (albedo and emission), rough
 //   (roughness multiplier) and height (metres) for mfPerturb, which bumps the
@@ -93,12 +94,13 @@ void museumFinish(float kind, vec3 P, vec3 N, inout vec3 tint, inout float rough
     vec2 uv = an.y > max(an.x, an.z) ? P.xz : (an.x > an.z ? P.zy : P.xy);
     if (kind < 0.5) return;
     if (kind < 1.5) {
-        float tarnish = mfFbm(P * 5.0 + 3.0);
-        float lines = mfNoise(P * vec3(14.0, 900.0, 14.0));
-        float fade = mfFade(P * 900.0);
-        tint = mix(vec3(0.70, 0.66, 0.56), vec3(1.05, 1.03, 1.0), smoothstep(0.25, 0.72, tarnish));
-        tint *= 1.0 + (lines - 0.5) * 0.12 * fade;
-        rough = mix(1.35, 0.85, smoothstep(0.25, 0.72, tarnish)) * (1.0 + (lines - 0.5) * 0.6 * fade);
+        float tarnish = smoothstep(0.2, 0.74, mfFbm(P * 9.0 + 3.0));
+        float lines = mfNoise(P * vec3(14.0, 420.0, 14.0));
+        float fade = mfFade(P * 420.0);
+        float spots = smoothstep(0.7, 0.86, mfNoise(P * 85.0 + 2.0)) * (1.0 - tarnish) * mfFade(P * 85.0);
+        tint = mix(vec3(0.62, 0.57, 0.48), vec3(1.1, 1.07, 1.02), tarnish) * (1.0 - spots * 0.35);
+        tint *= 1.0 + (lines - 0.5) * 0.2 * fade;
+        rough = mix(1.55, 0.8, tarnish) * (1.0 + (lines - 0.5) * 0.7 * fade);
         height = (lines - 0.5) * 0.000012 * fade;
     } else if (kind < 2.5) {
         float cloud = mfFbm(P * 4.0 + 1.0);
@@ -111,58 +113,66 @@ void museumFinish(float kind, vec3 P, vec3 N, inout vec3 tint, inout float rough
         float scale = mfFbm(P * 14.0);
         float pits = mfNoise(P * 380.0);
         float fade = mfFade(P * 380.0);
-        tint = vec3(0.86 + scale * 0.24) * (1.0 - smoothstep(0.7, 0.95, pits) * 0.25 * fade);
+        tint = vec3(0.66 + scale * 0.6) * (1.0 - smoothstep(0.7, 0.95, pits) * 0.25 * fade);
         rough = (0.85 + scale * 0.35) * (1.0 + (pits - 0.5) * 0.4 * fade);
         height = (pits - 0.5) * 0.00006 * fade;
     } else if (kind < 4.5) {
         float warp = mfFbm(P * 2.2);
         float band = abs(sin((P.x * 1.7 + P.y * 2.9 + P.z * 1.3) * 3.2 + warp * 7.0));
         float vein = (1.0 - smoothstep(0.0, 0.09, band)) * smoothstep(0.3, 0.7, mfNoise(P * 3.1 + 4.0));
+        float fine = abs(sin((P.x * 3.1 - P.y * 2.2 + P.z * 2.7) * 5.0 + mfFbm(P * 5.0 + 8.0) * 9.0));
+        float hair = (1.0 - smoothstep(0.0, 0.07, fine)) * smoothstep(0.42, 0.75, mfNoise(P * 5.3));
         float cloud = mfFbm(P * 6.0 + 9.0);
         float grain = mfNoise(P * 260.0);
         float fade = mfFade(P * 260.0);
-        tint = vec3(mix(0.9, 1.05, cloud)) * (vec3(1.0) - vein * vec3(0.2, 0.21, 0.19));
+        tint = vec3(mix(0.76, 1.14, cloud)) * (vec3(1.0) - vein * vec3(0.4, 0.43, 0.42)) * (vec3(1.0) - hair * vec3(0.2, 0.24, 0.28));
         tint *= 1.0 + (grain - 0.5) * 0.1 * fade;
-        rough = mix(1.12, 0.84, cloud);
+        rough = mix(1.2, 0.7, cloud);
         height = (grain - 0.5) * 0.00005 * fade - vein * 0.00003;
     } else if (kind < 5.5) {
         float fibres = mfNoise(vec3(uv * vec2(1400.0, 380.0), 0.0)) * 0.5 + mfNoise(vec3(uv * vec2(380.0, 1400.0), 3.0)) * 0.5;
         float mottle = mfNoise(vec3(uv * 40.0, 7.0));
         float fade = mfFade(vec3(uv * 1400.0, 0.0));
-        tint = vec3(0.965 + mottle * 0.05) * (1.0 + (fibres - 0.5) * 0.07 * fade);
+        tint = vec3(0.9 + mottle * 0.05 + mfFbm(vec3(uv * 9.0, 2.0)) * 0.13) * (1.0 + (fibres - 0.5) * 0.07 * fade);
         rough = 1.0 + (fibres - 0.5) * 0.1 * fade;
         height = (fibres - 0.5) * 0.000008 * fade;
     } else if (kind < 6.5) {
-        vec2 w = uv * 900.0;
+        vec2 w = uv * 360.0;
         float warp = 0.5 + 0.5 * sin(w.x * 6.2832);
         float weft = 0.5 + 0.5 * sin(w.y * 6.2832);
         float over = step(0.5, fract((floor(w.x) + floor(w.y)) * 0.5));
         float thread = mix(warp, weft, over);
-        float slub = mfNoise(vec3(uv.x * 30.0, uv.y * 900.0, 1.0)) * 0.5 + mfNoise(vec3(uv.x * 900.0, uv.y * 30.0, 2.0)) * 0.5;
+        float slub = mfNoise(vec3(uv.x * 24.0, uv.y * 360.0, 1.0)) * 0.5 + mfNoise(vec3(uv.x * 360.0, uv.y * 24.0, 2.0)) * 0.5;
         float fade = mfFade(vec3(w, 0.0));
+        // Uneven yarn: long streaks along both threads, seen across a room.
+        float yarn = mfNoise(vec3(uv.x * 7.0, uv.y * 105.0, 5.0)) + mfNoise(vec3(uv.x * 105.0, uv.y * 7.0, 6.0)) - 1.0;
+        yarn *= mfFade(vec3(uv * 105.0, 0.0));
         float wear = mfFbm(P * 9.0);
-        tint = vec3(0.94 + wear * 0.1) * (1.0 + ((thread - 0.5) * 0.22 + (slub - 0.5) * 0.12) * fade);
+        tint = vec3(0.76 + wear * 0.46) * (1.0 + yarn * 0.34) * (1.0 + ((thread - 0.5) * 0.34 + (slub - 0.5) * 0.4) * fade);
         rough = 1.0 + (0.5 - thread) * 0.12 * fade;
-        height = thread * 0.00008 * fade;
+        height = thread * 0.00022 * fade + yarn * 0.0003;
     } else if (kind < 7.5) {
-        float pebble = mfNoise(P * 420.0);
-        float coarse = mfNoise(P * 170.0 + 3.0);
-        float crease = mfFbm(P * 26.0);
-        float fade = mfFade(P * 420.0);
-        tint = vec3(0.88 + crease * 0.18) * (1.0 + (pebble - 0.5) * 0.14 * fade);
+        float pebble = mfNoise(P * 260.0);
+        float coarse = mfNoise(P * 110.0 + 3.0);
+        float crease = mfFbm(P * 16.0);
+        float fade = mfFade(P * 260.0);
+        tint = vec3(0.68 + crease * 0.62) * (1.0 + (pebble - 0.5) * 0.35 * fade);
         rough = (0.82 + coarse * 0.36) * (1.0 + (0.5 - pebble) * 0.2 * fade);
-        height = (pebble * 0.6 + coarse * 0.4) * 0.00012 * fade;
+        height = (pebble * 0.6 + coarse * 0.4) * 0.0003 * fade;
     } else if (kind < 8.5) {
         float pool = mfFbm(P * 8.0 + 2.0);
-        float pin = smoothstep(0.9, 0.97, mfNoise(P * 300.0)) * mfFade(P * 300.0);
-        tint = vec3(0.93 + pool * 0.11) * (1.0 - pin * 0.3);
+        float pin = smoothstep(0.8, 0.9, mfNoise(P * 170.0)) * mfFade(P * 170.0);
+        // Craquelure: thin lines where two noise fields cross their middle.
+        vec2 cells = abs(vec2(mfNoise(P * 38.0), mfNoise(P * 38.0 + 11.0)) - 0.5);
+        float craze = (1.0 - smoothstep(0.0, 0.035, min(cells.x, cells.y))) * mfFade(P * 150.0);
+        tint = mix(vec3(0.78, 0.74, 0.66), vec3(1.08), smoothstep(0.3, 0.68, pool)) * (1.0 - pin * 0.45) * (1.0 - craze * vec3(0.16, 0.2, 0.26));
         rough = 0.8 + mfNoise(P * 25.0) * 0.4 + pin * 0.6;
         height = -pin * 0.00004 + pool * 0.0002;
     } else if (kind < 9.5) {
-        float strand = mfNoise(P * vec3(700.0, 700.0, 90.0));
+        float strand = mfNoise(P * vec3(420.0, 420.0, 55.0));
         float clump = mfNoise(P * vec3(90.0, 90.0, 22.0) + 5.0);
-        float fade = mfFade(P * 700.0);
-        tint = vec3(0.86 + clump * 0.2) * (1.0 + (strand - 0.5) * 0.3 * fade);
+        float fade = mfFade(P * 420.0);
+        tint = vec3(0.72 + clump * 0.5) * (1.0 + (strand - 0.5) * 0.6 * fade);
         rough = 0.9 + (strand - 0.5) * 0.3 * fade;
         height = (strand * 0.7 + clump * 0.3) * 0.00025 * fade;
     } else if (kind < 10.5) {
@@ -171,17 +181,18 @@ void museumFinish(float kind, vec3 P, vec3 N, inout vec3 tint, inout float rough
         rough = 0.85 + mfNoise(P * 400.0) * 0.3 * mfFade(P * 400.0);
     } else if (kind < 11.5) {
         float cloud = mfFbm(P * 1.3) * 0.6 + mfNoise(P * 6.0) * 0.4;
-        float peel = mfNoise(P * 150.0);
-        float fade = mfFade(P * 150.0);
-        tint = vec3(0.955 + cloud * 0.08);
-        rough = 0.95 + cloud * 0.1;
-        height = (peel - 0.5) * 0.00012 * fade;
+        float peel = mfNoise(P * 110.0) * 0.6 + mfNoise(P * vec3(34.0, 90.0, 34.0) + 6.0) * 0.4;
+        float fade = mfFade(P * 110.0);
+        float age = mfFbm(P * 3.4 + 4.0);
+        tint = vec3(0.86 + cloud * 0.17 + age * 0.12) * (1.0 + (peel - 0.5) * 0.1 * fade);
+        rough = 0.86 + age * 0.3;
+        height = (peel - 0.5) * 0.0004 * fade;
     } else if (kind < 12.5) {
         float figure = mfFbm(vec3(uv * vec2(3.0, 14.0), 2.0));
         float grain = 0.5 + 0.5 * sin(uv.y * 380.0 + figure * 9.0);
         float pores = mfNoise(vec3(uv * vec2(90.0, 900.0), 4.0));
         float fade = mfFade(vec3(uv * 380.0, 0.0));
-        tint = vec3(0.82 + figure * 0.18 + (grain - 0.5) * 0.18 * fade) * (1.0 - smoothstep(0.8, 1.0, pores) * 0.2 * fade);
+        tint = vec3(0.62 + figure * 0.6 + (grain - 0.5) * 0.24 * fade) * (1.0 - smoothstep(0.8, 1.0, pores) * 0.2 * fade);
         rough = 0.9 + (grain - 0.5) * 0.2 * fade;
         height = (grain - 0.5) * 0.00002 * fade;
     } else if (kind < 13.5) {
