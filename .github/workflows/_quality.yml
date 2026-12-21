@@ -136,7 +136,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: [administration, visitors]
+        # The visitor checks take minutes, so three runners share them.
+        include:
+          - journey: administration
+          - journey: visitors 1/3
+            shard: 1/3
+          - journey: visitors 2/3
+            shard: 2/3
+          - journey: visitors 3/3
+            shard: 3/3
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -169,8 +177,9 @@ jobs:
           VITE_COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID || 'example-client-id' }}
         run: npm run test:browser
       - name: Exercise visitor gallery swipes, viewer loading and navigation
-        if: matrix.journey == 'visitors'
+        if: matrix.shard != ''
         env:
+          VISITOR_SHARD: ${{ matrix.shard }}
           VISITOR_MEDIA_DOMAIN: ${{ vars.VITE_CLOUDFRONT_DOMAIN || 'media.example.invalid' }}
           VISITOR_API_BASE: ${{ vars.VITE_API_BASE_URL || 'https://api.example.invalid/prod' }}
         run: npm run test:browser:visitors

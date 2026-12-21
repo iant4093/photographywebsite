@@ -254,7 +254,12 @@ class BackendScopeTests(unittest.TestCase):
 
     def test_workflows_require_both_browser_groups_and_install_sdk_for_release_and_rollback(self):
         quality = (ROOT / '.github/workflows/_quality.yml').read_text()
-        self.assertIn('journey: [administration, visitors]', quality)
+        self.assertEqual(quality.count('- journey: administration'), 1)
+        # Every visitor check runs on exactly one of the shards.
+        shards = re.findall(r'(?m)^            shard: (\d+)/(\d+)$', quality)
+        self.assertEqual(shards, [(str(n), str(len(shards))) for n in range(1, len(shards) + 1)])
+        self.assertGreater(len(shards), 1)
+        self.assertIn('VISITOR_SHARD: ${{ matrix.shard }}', quality)
         self.assertIn('      - frontend-browser', quality.split('  quality-gate:')[1])
         self.assertIn('verify-manifest release/frontend/dist release/frontend/manifest.json', quality)
         for workflow in ['release-production.yml', 'manual-release.yml']:

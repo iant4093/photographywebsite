@@ -722,7 +722,7 @@ npm run build --prefix multiplayer
 python3 ops/ci/multiplayer_release.py package --output release-multiplayer
 python3 ops/ci/artifact_budget.py --output evidence/multiplayer-artifact-budget.json multiplayer --root release-multiplayer/bundle
 npm run test:browser
-npm run test:browser:visitors
+npm run test:browser:visitors  # CI splits this with VISITOR_SHARD=1/3, 2/3, 3/3
 python3 -m venv .venv-ci
 .venv-ci/bin/pip install -r backend/requirements-dev.txt
 (cd backend && PYTHONPATH=functions ../.venv-ci/bin/coverage run --rcfile=.coveragerc -m unittest discover -s tests -p 'test_*.py')
