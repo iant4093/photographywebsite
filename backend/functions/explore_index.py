@@ -278,28 +278,6 @@ def index_entry_keys(metadata: dict) -> list[dict]:
     ]
 
 
-def sync_metadata_index(table, previous: dict | None, current: dict | None, *, public: bool) -> None:
-    """Idempotently reconcile one preview record's sparse Explore rows."""
-    previous = previous if isinstance(previous, dict) else {}
-    current = current if isinstance(current, dict) else {}
-    previous_keys = {
-        (key["albumId"], key["mediaId"]): key
-        for key in index_entry_keys(previous)
-    }
-    desired_records = desired_index_records(current, public=public)
-    desired_entry_keys = {
-        (record["albumId"], record["mediaId"])
-        for record in desired_records
-        if record.get("recordType") == INDEX_RECORD_TYPE
-    }
-    with table.batch_writer(overwrite_by_pkeys=["albumId", "mediaId"]) as batch:
-        for identity, key in sorted(previous_keys.items()):
-            if identity not in desired_entry_keys:
-                batch.delete_item(Key=key)
-        for record in desired_records:
-            batch.put_item(Item=record)
-
-
 def sync_album_index(table, album: dict, metadata_by_id: dict) -> None:
     """Reconcile an album after an authoritative visibility transition."""
     public = bool(

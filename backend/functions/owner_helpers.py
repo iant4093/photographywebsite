@@ -29,8 +29,8 @@ def albums_owned_by(subject, email):
     subject = str(subject or "").strip()
     email = str(email or "").strip().lower()
     records = {}
-    phase = os.environ.get("ALBUM_INDEX_DEPLOYMENT_PHASE", "none").strip().lower()
-    if subject and phase == "both":
+    owner_filter = Attr("ownerEmail").eq(email)
+    if subject:
         for album in _pages(
             table.query,
             IndexName=os.environ.get("OWNER_SUB_CREATED_AT_INDEX", "OwnerSubCreatedAtIndex"),
@@ -38,15 +38,8 @@ def albums_owned_by(subject, email):
         ):
             if album.get("albumId"):
                 records[album["albumId"]] = album
-        legacy_filter = Attr("ownerSub").not_exists() & Attr("ownerEmail").eq(email)
-        for album in _pages(table.scan, FilterExpression=legacy_filter):
-            if album.get("albumId"):
-                records[album["albumId"]] = album
-        return list(records.values())
-
-    owner_filter = Attr("ownerEmail").eq(email)
-    if subject:
-        owner_filter = Attr("ownerSub").eq(subject) | (Attr("ownerSub").not_exists() & owner_filter)
+        # Email identifies only records from before ownerSub existed.
+        owner_filter = Attr("ownerSub").not_exists() & owner_filter
     for album in _pages(table.scan, FilterExpression=owner_filter):
         if album.get("albumId"):
             records[album["albumId"]] = album

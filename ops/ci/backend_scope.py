@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Compare backend inputs with the actual deployed backend, never a push parent.
 
-Only explicitly frontend-owned paths may skip a backend release. Unknown paths,
-missing Git history, changes to release controls, or a non-ancestor deployment
-all require the normal guarded release. The stable protected stack is required
-even when backend publication can be skipped.
+Only explicitly listed paths that never reach the SAM application may skip a
+backend release: the frontend, tests, documentation, and operator tools and
+templates that are run or deployed by hand. Unknown paths, missing Git history,
+changes to release controls, or a non-ancestor deployment all require the
+normal guarded release. The stable protected stack is required even when
+backend publication can be skipped.
 """
 from __future__ import annotations
 
@@ -25,6 +27,23 @@ SHA = re.compile(r"[0-9a-f]{40}")
 FRONTEND_ROOTS = {"src", "public", "tests", "multiplayer"}
 FRONTEND_FILES = {"index.html", "print.html", "package.json", "package-lock.json",
                   "vite.config.js", "eslint.config.js", "vitest.config.js"}
+TEST_ROOTS = ("backend/tests/", "ops/tests/")
+# Files directly in ops/ are operator tools and manually deployed templates.
+# Release controls live in ops/ci/; the public smoke imports this one tool.
+OPS_RELEASE_FILES = {"ops/public_catalog_load_test.py"}
+# Checked by CI or the weekly audit, never by the backend deployment.
+OPS_CI_FILES = {"ops/ci/artifact_budgets.json", "ops/ci/audit_stacks.json", "ops/ci/frontend_edge_contract.json"}
+
+
+def skips_backend(path):
+    root, _, rest = path.partition("/")
+    if path in FRONTEND_FILES or root in FRONTEND_ROOTS or path.startswith(TEST_ROOTS):
+        return True
+    if path.endswith(".md"):
+        return True
+    if root == "ops" and "/" not in rest:
+        return path not in OPS_RELEASE_FILES
+    return path in OPS_CI_FILES
 
 
 def requires_backend(deployed_sha, target_sha, *, git=subprocess.run):
@@ -39,8 +58,7 @@ def requires_backend(deployed_sha, target_sha, *, git=subprocess.run):
     if result.returncode:
         return True
     paths = result.stdout.decode("utf-8", errors="strict").split("\0")
-    return any(path and path not in FRONTEND_FILES and path.split("/", 1)[0] not in FRONTEND_ROOTS
-               for path in paths)
+    return any(path and not skips_backend(path) for path in paths)
 
 
 def scope(stack, target_sha):

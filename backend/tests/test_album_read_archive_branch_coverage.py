@@ -149,24 +149,13 @@ class GetAlbumBranchTests(unittest.TestCase):
 
 
 class GetAlbumsBranchTests(unittest.TestCase):
-    def test_index_feature_phases_and_count_validation(self):
-        configured = {
-            "VISIBILITY_CREATED_AT_INDEX": "vis",
-            "PUBLIC_SUMMARY_INDEX": "summary",
-            "OWNER_SUB_CREATED_AT_INDEX": "owner",
-        }
-        cases = [
-            ("none", (False, False, False)),
-            ("visibility", (True, False, False)),
-            ("summary", (True, True, False)),
-            ("both", (True, True, True)),
-        ]
-        for phase, expected in cases:
-            with self.subTest(phase=phase), patch.dict(os.environ, {**configured, "ALBUM_INDEX_DEPLOYMENT_PHASE": phase}):
-                self.assertEqual(
-                    tuple(get_albums._index_enabled(kind) for kind in ("visibility", "public_summary", "owner")),
-                    expected,
-                )
+    def test_configured_indexes_and_count_validation(self):
+        kinds = {"visibility": "VISIBILITY_CREATED_AT_INDEX", "public_summary": "PUBLIC_SUMMARY_INDEX",
+                 "owner": "OWNER_SUB_CREATED_AT_INDEX"}
+        for configured in kinds:
+            environment = {name: "index" if kind == configured else "" for kind, name in kinds.items()}
+            with self.subTest(configured=configured), patch.dict(os.environ, environment):
+                self.assertEqual([kind for kind in kinds if get_albums._index_enabled(kind)], [configured])
         for value, expected in ((True, False), (-1, False), (0, True), (Decimal("2"), True), (Decimal("2.5"), False), ("2", False)):
             self.assertEqual(get_albums._valid_image_count(value), expected)
 

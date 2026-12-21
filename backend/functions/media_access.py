@@ -144,15 +144,6 @@ def validate_album_media_key(key, album_id=None, album=None):
     return key
 
 
-def validate_media_key_under_prefix(key, trusted_prefix):
-    """Validate internal worker input against a code-controlled broad prefix."""
-    key = normalize_object_key(key)
-    prefix = normalize_object_key(trusted_prefix).rstrip("/") + "/"
-    if not key.startswith(prefix):
-        raise ValidationError("Media key is outside the trusted namespace")
-    return key
-
-
 def public_url(key):
     key = normalize_object_key(key)
     domain = cdn_domain()

@@ -57,89 +57,12 @@ PROTECTED_RESOURCE_TYPES = frozenset(
     }
 )
 ALLOWED_ACTIONS = frozenset({"Add", "Modify"})
-# Require explicit retention of the retired print checkout secret.
-PRINT_REMOVALS = {
-    ("PrintSessionSecret", "AWS::SecretsManager::Secret"): "Retain",
-    ("PreparePrintFunction", "AWS::Lambda::Function"): "Delete",
-    ("PreparePrintFunctionRole", "AWS::IAM::Role"): "Delete",
-    ("PreparePrintFunctionAlbumPrintSessionPermission", "AWS::Lambda::Permission"): "Delete",
-    ("PreparePrintFunctionSharedPrintSessionPermission", "AWS::Lambda::Permission"): "Delete",
-    ("PreparePrintFunctionRedeemPrintSessionPermission", "AWS::Lambda::Permission"): "Delete",
-}
-# These diagnostic alarms have no notification actions. Keep the removal
-# exception scoped to their exact resource type and logical IDs.
-DIAGNOSTIC_ALARM_REMOVALS = {
-    (name, "AWS::CloudWatch::Alarm"): "Delete"
-    for name in (
-        "AlbumWorkQueueAgeAlarm",
-        "ApiAuthorizationDeniedAlarm",
-        "ApiLatencyAlarm",
-        "AuditFailureAlarm",
-        "FrontDoorDeniedAlarm",
-        "HoverPreviewManifestBuilderErrorsAlarm",
-        "HoverPreviewManifestFailureAlarm",
-        "HoverPreviewRefreshQueueAgeAlarm",
-        "LoginDeniedAlarm",
-        "LoginThrottleAlarm",
-        "OriginalIndexRefreshErrorsAlarm",
-        "PreviewMetadataSystemErrorsAlarm",
-        "PreviewMetadataThrottleAlarm",
-        "PreviewQueueAgeAlarm",
-        "PreviewQueueDepthAlarm",
-        "PreviewWorkerDurationAlarm",
-        "PreviewWorkerErrorsAlarm",
-        "PreviewWorkerFailureAlarm",
-        "PreviewWorkerThrottleAlarm",
-    )
-}
-# December 2026 alert simplification: these emailing alarms were replaced by
-# plainly named alarms with new logical IDs (an alarm rename is a
-# replacement), or moved to the admin Site health page.
-SIMPLIFIED_EMAIL_ALARM_REMOVALS = {
-    (name, "AWS::CloudWatch::Alarm"): "Delete"
-    for name in (
-        "ApiServerErrorAlarm",
-        "AsyncFailureQueueAlarm",
-        "AlbumWorkDeadLetterQueueAlarm",
-        "OriginalComparisonFailureAlarm",
-        "PreviewDeadLetterQueueAlarm",
-        "ZipPreparationFailureAlarm",
-    )
-}
-# December 2026 queue consolidation: random-photo and hover-preview refreshes
-# share CacheInvalidationQueue, whose worker forwards them asynchronously.
-# Each removed queue cost ~270k idle Lambda polls a month. The disabled
-# album-stream mapping was a retired rollback path.
-REFRESH_QUEUE_MERGE_REMOVALS = {
-    ("RandomPhotoRefreshQueue", "AWS::SQS::Queue"): "Delete",
-    ("HoverPreviewRefreshQueue", "AWS::SQS::Queue"): "Delete",
-    ("RandomPhotoPoolBuilderFunctionRefreshRequests", "AWS::Lambda::EventSourceMapping"): "Delete",
-    ("RandomPhotoPoolBuilderFunctionAlbumsChanged", "AWS::Lambda::EventSourceMapping"): "Delete",
-    ("HoverPreviewManifestBuilderFunctionRefreshRequests", "AWS::Lambda::EventSourceMapping"): "Delete",
-}
-# S3 now notifies MediaTaggingQueue instead of invoking the tagger directly,
-# so SAM's bucket-invoke permission for the old S3 event goes away.
-MEDIA_TAGGING_BATCH_REMOVALS = {
-    ("TagMediaObjectFunctionCreatedAlbumObjectPermission", "AWS::Lambda::Permission"): "Delete",
-}
-# The retired standalone media CDN: the distribution leaves the stack retained
-# (the deploy role may not delete distributions; it is deleted by hand), and
-# the policies and function that only it used are deleted.
-LEGACY_MEDIA_CDN_REMOVALS = {
-    ("ImagesCloudFront", "AWS::CloudFront::Distribution"): "Retain",
-    ("PreviewMediaCachePolicy", "AWS::CloudFront::CachePolicy"): "Delete",
-    ("PreviewMediaResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"): "Delete",
-    ("PublicPreviewCachePolicy", "AWS::CloudFront::CachePolicy"): "Delete",
-    ("PublicPreviewResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"): "Delete",
-    ("PublicPreviewRewriteFunction", "AWS::CloudFront::Function"): "Delete",
-    ("HeroMediaCachePolicy", "AWS::CloudFront::CachePolicy"): "Delete",
-    ("HeroMediaResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"): "Delete",
-    ("MediaResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"): "Delete",
-}
-APPROVED_REMOVALS = (
-    PRINT_REMOVALS | DIAGNOSTIC_ALARM_REMOVALS | SIMPLIFIED_EMAIL_ALARM_REMOVALS
-    | REFRESH_QUEUE_MERGE_REMOVALS | MEDIA_TAGGING_BATCH_REMOVALS | LEGACY_MEDIA_CDN_REMOVALS
-)
+# Resources a release may remove, as {(logical ID, type): PolicyAction}, where
+# the value is what CloudFormation must report: "Delete", or "Retain" for a
+# resource that leaves the stack but must survive. Each entry also needs a
+# matching Remove rule in release_intent.json. Add and Remove approvals cover
+# one release: delete them once it has deployed, so nothing stays pre-approved.
+APPROVED_REMOVALS: dict[tuple[str, str], str] = {}
 SAFE_REPLACEMENTS = frozenset({None, "False"})
 SAFE_RECREATION = frozenset({None, "Never"})
 INTENT_RULE_REQUIRED_KEYS = frozenset(

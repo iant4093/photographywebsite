@@ -235,10 +235,6 @@ class PreviewWorkerTests(unittest.TestCase):
         self.assertIn("CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue", update)
         self.assertIn("- !GetAtt CacheInvalidationQueue.Arn", update)
         self.assertIn("Action: sqs:SendMessage", update)
-        rules = json.loads((ROOT / "ops/ci/release_intent.json").read_text())["rules"]
-        rule = next(rule for rule in rules if rule["logicalId"] == "GetPublicAlbumFunctionGetFeaturedPhotosPermission")
-        self.assertEqual(rule["resourceType"], "AWS::Lambda::Permission")
-        self.assertEqual(rule["action"], "Add")
 
     def test_hover_previews_use_bounded_immutable_materialization(self) -> None:
         metadata = resource_block("PreviewMetadataTable")

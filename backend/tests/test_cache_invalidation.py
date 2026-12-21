@@ -118,13 +118,11 @@ class CacheInvalidationTests(unittest.TestCase):
                 cache_invalidation.invalidate_public_api(album_id=ALBUM_ID, catalog=True, strict=True)
         queue.assert_not_called()
 
-    def test_public_preview_invalidation_requires_valid_album_and_distribution(self):
+    def test_media_path_invalidation_targets_the_site_distribution(self):
         with patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media"}), patch.object(
             cache_invalidation, "_client", return_value=self.client
         ):
-            self.assertTrue(cache_invalidation.invalidate_public_previews(ALBUM_ID))
-            with self.assertRaises(validation_helpers.ValidationError):
-                cache_invalidation.invalidate_public_previews("not-an-album")
+            self.assertTrue(cache_invalidation.invalidate_media_paths([f"/public-previews/{ALBUM_ID}/*"], "test"))
         request = self.client.create_invalidation.call_args.kwargs
         self.assertEqual(request["DistributionId"], "media")
         self.assertEqual(request["InvalidationBatch"]["Paths"], {
@@ -138,9 +136,9 @@ class CacheInvalidationTests(unittest.TestCase):
         with patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media"}), patch.object(
             cache_invalidation, "_client", return_value=self.client
         ):
-            self.assertFalse(cache_invalidation.invalidate_public_previews(ALBUM_ID))
+            self.assertFalse(cache_invalidation.invalidate_media_paths(["/albums/x/*"], "test"))
             with self.assertRaises(ClientError):
-                cache_invalidation.invalidate_public_previews(ALBUM_ID, strict=True)
+                cache_invalidation.invalidate_media_paths(["/albums/x/*"], "test", strict=True)
 
     def test_album_media_invalidation_covers_bucket_and_site_media_paths(self):
         album = {

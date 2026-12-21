@@ -66,27 +66,27 @@ class FrontDoorVerifierTests(unittest.TestCase):
         self.assertEqual(front_door._CACHE, {"name": None, "current": None, "previous": None, "expires_at": 0.0})
         self.assertIsNone(front_door._ssm_client)
 
-    def test_enforcement_off_is_backward_compatible_and_never_reads_secret(self) -> None:
-        with patch.dict(os.environ, {"FRONT_DOOR_ENFORCEMENT_ENABLED": "false"}), patch.object(
-            front_door, "_client", side_effect=AssertionError("secret provider should not be called")
-        ):
-            self.assertIsNone(front_door.verify_front_door_request({}, None))
+    def test_no_environment_setting_can_turn_verification_off(self) -> None:
+        for environment in ({}, {"FRONT_DOOR_ENFORCEMENT_ENABLED": "false"}, {"FRONT_DOOR_CONFIG_PARAMETER": " "}):
+            with self.subTest(environment=environment), patch.dict(os.environ, environment), patch.object(
+                front_door, "_client", side_effect=AssertionError("provider should not be called")
+            ):
+                self.assertEqual(test_support.real_front_door_check({}, None)["statusCode"], 403)
 
     def test_current_and_previous_values_are_accepted_from_one_cached_read(self) -> None:
         current, previous, client = self._contract()
         environment = {
-            "FRONT_DOOR_ENFORCEMENT_ENABLED": "true",
             "FRONT_DOOR_CONFIG_PARAMETER": "/ian-website/prod/front-door-config",
             "FRONT_DOOR_SECRET_CACHE_TTL_SECONDS": "300",
         }
         with patch.dict(os.environ, environment), patch.object(front_door, "_ssm_client", client):
             self.assertIsNone(
-                front_door.verify_front_door_request(
+                test_support.real_front_door_check(
                     {"headers": {"X-Origin-Verify": current}}, None
                 )
             )
             self.assertIsNone(
-                front_door.verify_front_door_request(
+                test_support.real_front_door_check(
                     {"headers": {"x-origin-verify": previous}}, None
                 )
             )
@@ -97,18 +97,17 @@ class FrontDoorVerifierTests(unittest.TestCase):
     def test_missing_and_invalid_values_are_fixed_privacy_safe_denials(self) -> None:
         current, previous, client = self._contract()
         environment = {
-            "FRONT_DOOR_ENFORCEMENT_ENABLED": "true",
             "FRONT_DOOR_CONFIG_PARAMETER": "/ian-website/prod/front-door-config",
         }
         supplied = secrets.token_urlsafe(48)
         with patch.dict(os.environ, environment), patch.object(
             front_door, "_ssm_client", client
         ), self.assertLogs("photography_api.front_door", level="WARNING") as captured:
-            missing = front_door.verify_front_door_request({"headers": {}}, None)
-            invalid = front_door.verify_front_door_request(
+            missing = test_support.real_front_door_check({"headers": {}}, None)
+            invalid = test_support.real_front_door_check(
                 {"headers": {"X-Origin-Verify": supplied}}, None
             )
-            non_ascii = front_door.verify_front_door_request(
+            non_ascii = test_support.real_front_door_check(
                 {"headers": {"X-Origin-Verify": "\N{SNOWMAN}" * 32}}, None
             )
         for response in (missing, invalid, non_ascii):
@@ -122,46 +121,29 @@ class FrontDoorVerifierTests(unittest.TestCase):
         for sensitive in (current, previous, supplied, environment["FRONT_DOOR_CONFIG_PARAMETER"]):
             self.assertNotIn(sensitive, observable)
 
-    def test_invalid_configuration_and_provider_failure_fail_closed(self) -> None:
-        with patch.dict(os.environ, {"FRONT_DOOR_ENFORCEMENT_ENABLED": "typo"}), patch.object(
-            front_door, "_client", side_effect=AssertionError("provider should not be called")
-        ):
-            self.assertEqual(front_door.verify_front_door_request({}, None)["statusCode"], 403)
-
+    def test_provider_failure_fails_closed(self) -> None:
         client = MagicMock()
         client.get_parameter.side_effect = RuntimeError("provider details must be redacted")
         environment = {
-            "FRONT_DOOR_ENFORCEMENT_ENABLED": "true",
             "FRONT_DOOR_CONFIG_PARAMETER": "/ian-website/prod/front-door-config",
         }
         with patch.dict(os.environ, environment), patch.object(
             front_door, "_ssm_client", client
         ), self.assertLogs("photography_api.front_door", level="WARNING") as captured:
-            response = front_door.verify_front_door_request(
+            response = test_support.real_front_door_check(
                 {"headers": {"X-Origin-Verify": secrets.token_urlsafe(48)}}, None
             )
         self.assertEqual(response["statusCode"], 403)
         self.assertNotIn("provider details", "\n".join(captured.output) + response["body"])
 
-    def test_handler_denies_before_business_logic_only_when_enforced(self) -> None:
-        self.enterContext(patch.object(get_public_albums.settings_table, "get_item", return_value={}))
-        with patch.dict(
-            os.environ,
-            {
-                "FRONT_DOOR_ENFORCEMENT_ENABLED": "true",
-                "FRONT_DOOR_CONFIG_PARAMETER": "/ian-website/prod/front-door-config",
-            },
-        ), patch.object(get_public_albums, "_fetch_page") as fetch:
+    def test_handler_denies_before_business_logic(self) -> None:
+        with patch.object(get_public_albums, "verify_front_door_request", test_support.real_front_door_check), patch.object(
+            get_public_albums, "_fetch_page"
+        ) as fetch, patch.object(get_public_albums.settings_table, "get_item") as settings:
             denied = get_public_albums.handler({"queryStringParameters": {}}, None)
         self.assertEqual(denied["statusCode"], 403)
         fetch.assert_not_called()
-
-        with patch.dict(os.environ, {"FRONT_DOOR_ENFORCEMENT_ENABLED": "false"}), patch.object(
-            get_public_albums, "_fetch_page", return_value=([], None)
-        ) as fetch:
-            allowed = get_public_albums.handler({"queryStringParameters": {}}, None)
-        self.assertEqual(allowed["statusCode"], 200)
-        fetch.assert_called_once()
+        settings.assert_not_called()
 
 
 class FrontDoorCoverageContractTests(unittest.TestCase):
@@ -247,7 +229,8 @@ class FrontDoorCoverageContractTests(unittest.TestCase):
         # The rollout finished: enforcement and the closed default endpoint are
         # fixed in the template rather than switchable parameters.
         self.assertNotRegex(TEMPLATE_TEXT, r"(?m)^  (FrontDoorEnforcementEnabled|DisableExecuteApiEndpoint|ProvisionApiFrontDoor):\n    Type:")
-        self.assertIn("FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'", TEMPLATE_TEXT)
+        self.assertNotIn("FRONT_DOOR_ENFORCEMENT_ENABLED", TEMPLATE_TEXT)
+        self.assertIn("FRONT_DOOR_CONFIG_PARAMETER: !Sub", TEMPLATE_TEXT)
         blocks = _resource_blocks()
         self.assertIn("DisableExecuteApiEndpoint: true", blocks["Api"])
         for logical_id in (
