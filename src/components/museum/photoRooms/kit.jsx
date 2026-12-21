@@ -579,11 +579,28 @@ void main() {
     vec2 p = (vUv - 0.5) * vec2(0.72, 1.0);
     float r = length(p);
     float angle = atan(p.y, p.x);
-    float swirl = kitFbm(vec3(cos(angle + r * 6.0 - time * 0.8) * 2.0, sin(angle + r * 6.0 - time * 0.8) * 2.0, r * 3.0 - time * 0.4));
-    vec3 colour = mix(colourA, colourB, smoothstep(0.3, 0.75, swirl));
-    colour += vec3(1.0, 0.95, 0.85) * pow(max(0.0, 1.0 - r * 2.6), 3.0) * 1.4;
+    // Two sheets of drawn-out cloud turning at different depths, the inner one faster.
+    float turn = angle + 2.2 * log(r + 0.05) - time * 0.35;
+    vec3 far = vec3(cos(turn), sin(turn), 0.0) * 1.7 + vec3(0.0, 0.0, r * 4.0 - time * 0.22);
+    float broad = kitFbm(far);
+    float inner = angle + 3.1 * log(r + 0.04) - time * 0.6;
+    vec3 close = vec3(cos(inner), sin(inner), 0.0) * 4.6 + vec3(broad * 1.6, 0.0, r * 9.0 - time * 0.5);
+    float strands = 1.0 - abs(kitFbm(close) * 2.0 - 1.0);
+    vec3 colour = mix(colourA * 0.55, colourB, smoothstep(0.32, 0.72, broad));
+    colour = mix(colour, mix(colourB, vec3(1.0, 0.93, 0.8), 0.55), pow(strands, 8.0) * (0.2 + 0.5 * smoothstep(0.5, 0.1, r)));
+    colour += colourA * 0.5 * pow(strands, 3.0) * smoothstep(0.1, 0.45, r);
+    // Motes drawn in along the arms.
+    vec2 mote = vec2(turn * 9.0, log(r + 0.05) * 7.0 + time * 0.7);
+    vec2 cell = floor(mote);
+    float seed = kitHash(vec3(cell, 3.0));
+    float dotted = smoothstep(0.16, 0.0, length((fract(mote) - 0.5 - 0.3 * (vec2(seed, fract(seed * 7.0)) - 0.5)) * vec2(1.0, 0.8)));
+    colour += vec3(1.0, 0.94, 0.8) * dotted * step(0.8, seed) * smoothstep(0.03, 0.12, r) * 0.9;
+    colour += vec3(1.0, 0.95, 0.85) * (pow(max(0.0, 1.0 - r * 2.6), 5.0) * 0.9 + 0.012 / (r + 0.03));
+    // Falling away into the case at its edges.
+    vec2 rim = min(vUv, 1.0 - vUv) * vec2(0.72, 1.0);
+    colour *= mix(0.42, 1.0, smoothstep(0.0, 0.11, min(rim.x, rim.y)));
     if (ripple >= 0.0) colour += vec3(1.0) * exp(-30.0 * abs(r - ripple * 0.7)) * 1.5;
-    gl_FragColor = vec4(colour * (0.85 + 0.25 * sin(time * 1.7)), 1.0);
+    gl_FragColor = vec4(colour * (0.95 + 0.07 * sin(time * 1.1)), 1.0);
     #include <colorspace_fragment>
 }`
 

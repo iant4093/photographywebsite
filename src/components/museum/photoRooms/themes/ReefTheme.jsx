@@ -688,6 +688,42 @@ function Corals({ quality, planters }) {
     </group>
 }
 
+// The reef going on into the haze: three ridgelines, each fainter, with coral
+// heads and sea fans along their crests. One ring, drawn in the water's colour of the hour.
+const RIDGES = /* glsl */`
+uniform vec3 fogColor;
+varying vec3 vAt;
+${GLSL_NOISE}
+void main() {
+    float around = atan(vAt.z, vAt.x);
+    vec3 colour = vec3(0.0);
+    float covered = 0.0;
+    for (int layer = 0; layer < 3; layer += 1) {
+        float depth = float(layer);
+        vec3 along = vec3(cos(around), sin(around), depth * 0.7) * (3.2 + depth * 1.3) + depth * 11.0;
+        float crest = 1.0 + depth * 1.9 + kitNoise(along) * (4.2 + depth * 1.6) + kitNoise(along * 3.7) * 1.3;
+        // Brain corals and boulders swell from the crest; fans and branches stand on it.
+        crest += pow(kitNoise(along * 13.0), 2.0) * 1.1 + pow(kitNoise(along * 34.0 + 3.0), 3.0) * 0.9;
+        float inside = smoothstep(0.0, 0.16 + depth * 0.22, crest - vAt.y);
+        float light = 0.82 + 0.5 * kitNoise(vec3(along.xy * 6.0, vAt.y * 0.9)) * smoothstep(5.0, 0.0, crest - vAt.y);
+        // Nearer ridges are darker; all of them sink into the haze at the sand.
+        vec3 tone = mix(fogColor * (0.2 + 0.1 * depth) * light, fogColor * 0.62, 0.7 * smoothstep(3.0, -0.5, vAt.y));
+        colour = mix(tone, colour, covered);
+        covered = max(covered, inside);
+    }
+    if (covered < 0.02) discard;
+    gl_FragColor = vec4(colour, covered * smoothstep(-0.2, 0.6, vAt.y));
+    #include <colorspace_fragment>
+}`
+function FarReef() {
+    const material = useMemo(() => new THREE.ShaderMaterial({ uniforms: THREE.UniformsUtils.clone(THREE.UniformsLib.fog), fog: true, transparent: true, depthWrite: false,
+        side: THREE.BackSide, toneMapped: false, fragmentShader: RIDGES,
+        vertexShader: 'varying vec3 vAt; void main(){ vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }' }), [])
+    useLayoutEffect(() => () => material.dispose(), [material])
+    const geometry = useMemo(() => new THREE.CylinderGeometry(50, 50, 16, 64, 1, true).translate(0, 7.8, 0), [])
+    return <mesh name="far-reef" geometry={geometry} material={material} position={[0, 0, -12]} renderOrder={-5} />
+}
+
 // Boulders outside the dome, crusted with barnacles.
 function Boulders({ quality }) {
     // Coloured by the stone's own vertex paint; the rock texture only roughens its surface.
@@ -1724,6 +1760,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
             <Bench obstacle={theme.obstacles[6]} wood={wood} brass={brass} />
             <BrassFrame screen={world.screen} photo={photo} portal={world.print} brass={brass} dark={dark} />
         </StaticBatch>
+        <FarReef />
         <Kelp quality={quality} />
         <Boulders quality={quality} />
         <Corals quality={quality} planters={planters} />

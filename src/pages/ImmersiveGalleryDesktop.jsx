@@ -1193,7 +1193,7 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             color={wallpaperTint(color)}
             emissiveMap={map}
             emissive="#d6a27b"
-            emissiveIntensity={2.2}
+            emissiveIntensity={1.8}
             roughness={0.84}
             metalness={0}
             sheen={0.16}
