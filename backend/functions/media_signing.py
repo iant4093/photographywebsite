@@ -65,12 +65,6 @@ def private_media_base_url():
     return base
 
 
-def private_media_url(key):
-    from media_access import private_cdn_url
-
-    return private_cdn_url(key, private_media_base_url())
-
-
 def cloudfront_safe_b64(data):
     """CloudFront's URL-safe base64 variant (``+``/``=``/``/`` -> ``-``/``_``/``~``)."""
     return base64.b64encode(data).decode("ascii").translate(_SAFE_B64)

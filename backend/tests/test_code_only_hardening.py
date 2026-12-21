@@ -19,7 +19,7 @@ from validation_helpers import ValidationError
 
 ALBUM = "11111111-1111-4111-8111-111111111111"
 IP = "192.0.2.83"
-INDEX_ENV = {"ALBUM_INDEX_DEPLOYMENT_PHASE": "both", "PUBLIC_SUMMARY_INDEX": "SummaryIndex", "VISIBILITY_CREATED_AT_INDEX": "VisibilityIndex"}
+INDEX_ENV = {"PUBLIC_SUMMARY_INDEX": "SummaryIndex", "VISIBILITY_CREATED_AT_INDEX": "VisibilityIndex"}
 KEY = {"albumId": ALBUM, "visibility": "public", "createdAt": "2026-01-01T00:00:00Z"}
 
 

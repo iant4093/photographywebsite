@@ -56,7 +56,6 @@ class CatalogTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "ALBUM_INDEX_DEPLOYMENT_PHASE": "both",
                 "PUBLIC_SUMMARY_INDEX": "VisibilityCreatedAtSummaryIndex",
                 "VISIBILITY_CREATED_AT_INDEX": "VisibilityCreatedAtIndex",
             },
@@ -89,7 +88,6 @@ class CatalogTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "ALBUM_INDEX_DEPLOYMENT_PHASE": "both",
                 "PUBLIC_SUMMARY_INDEX": "VisibilityCreatedAtSummaryIndex",
                 "VISIBILITY_CREATED_AT_INDEX": "VisibilityCreatedAtIndex",
             },
@@ -124,7 +122,6 @@ class CatalogTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "ALBUM_INDEX_DEPLOYMENT_PHASE": "both",
                 "PUBLIC_SUMMARY_INDEX": "VisibilityCreatedAtSummaryIndex",
                 "VISIBILITY_CREATED_AT_INDEX": "VisibilityCreatedAtIndex",
             },
@@ -172,7 +169,6 @@ class CatalogTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "ALBUM_INDEX_DEPLOYMENT_PHASE": "both",
                 "PUBLIC_SUMMARY_INDEX": "VisibilityCreatedAtSummaryIndex",
                 "VISIBILITY_CREATED_AT_INDEX": "VisibilityCreatedAtIndex",
             },
@@ -398,7 +394,6 @@ class AdminCatalogProjectionTests(unittest.TestCase):
 
     def setUp(self):
         self.enterContext(mock_aws())
-        self.enterContext(patch.dict(os.environ, {"ALBUM_INDEX_DEPLOYMENT_PHASE": "none"}))
         resource = boto3.resource("dynamodb", region_name="us-west-2")
         table = resource.create_table(
             TableName="albums-projection-test",
@@ -521,23 +516,22 @@ class AdminCatalogProjectionTests(unittest.TestCase):
         batch.assert_not_called()
 
     def test_admin_owner_sub_with_default_visibility_returns_every_visibility(self):
-        for phase in ("none", "both"):
-            with self.subTest(phase=phase):
+        for index in ("", "OwnerSubCreatedAtIndex"):
+            with self.subTest(index=index):
                 table = Mock()
                 table.name = "albums"
                 owned = [record for record in self.records() if record["ownerSub"] == self.OWNER_SUB]
                 table.query.return_value = {"Items": owned}
                 table.scan.return_value = {"Items": owned}
                 with patch.object(get_albums, "table", table), patch.dict(os.environ, {
-                    "ALBUM_INDEX_DEPLOYMENT_PHASE": phase,
-                    "OWNER_SUB_CREATED_AT_INDEX": "OwnerSubCreatedAtIndex",
+                    "OWNER_SUB_CREATED_AT_INDEX": index,
                 }):
                     items = self.admin({"ownerSub": self.OWNER_SUB, "limit": "10"})
                 self.assertEqual(
                     sorted(item["visibility"] for item in items), ["private", "public", "public"],
                 )
-                call = (table.query if phase == "both" else table.scan).call_args.kwargs
-                if phase == "both":
+                call = (table.query if index else table.scan).call_args.kwargs
+                if index:
                     self.assertEqual(call["IndexName"], "OwnerSubCreatedAtIndex")
                     self.assertNotIn("FilterExpression", call)
                 else:
@@ -557,7 +551,7 @@ class AdminCatalogProjectionTests(unittest.TestCase):
         table = Mock()
         table.query.return_value = {"Items": self.records()}
         with patch.object(get_albums, "table", table), patch.dict(os.environ, {
-            "ALBUM_INDEX_DEPLOYMENT_PHASE": "both", "OWNER_SUB_CREATED_AT_INDEX": "OwnerSubCreatedAtIndex",
+            "OWNER_SUB_CREATED_AT_INDEX": "OwnerSubCreatedAtIndex",
         }):
             items = self.admin({"ownerSub": self.OWNER_SUB, "visibility": "private", "limit": "10"})
         self.assertEqual([item["albumId"] for item in items], [self.UNCOUNTED_ID])

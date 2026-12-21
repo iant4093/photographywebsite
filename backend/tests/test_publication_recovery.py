@@ -34,7 +34,7 @@ class PublicationRecoveryTests(unittest.TestCase):
         self.stack = ExitStack(); self.addCleanup(self.stack.close)
         self.stack.enter_context(mock_aws())
         self.stack.enter_context(patch.dict(os.environ, {"MEDIA_MUTATION_PROTOCOL": "1", "ALBUM_MEDIA_TABLE": "media-test",
-            "PREVIEW_METADATA_TABLE": "", "DRIVE_BACKUP_STATE_TABLE": "", "ALBUM_INDEX_DEPLOYMENT_PHASE": "none",
+            "PREVIEW_METADATA_TABLE": "", "DRIVE_BACKUP_STATE_TABLE": "",
             "GOOGLE_DRIVE_SYNC_FUNCTION_NAME": "", "CACHE_INVALIDATION_QUEUE_URL": "queue", "ALBUM_WORK_QUEUE_URL": "queue", "IMAGES_BUCKET": "images-test"}))
         db = boto3.resource("dynamodb", region_name="us-west-2")
         self.table = db.create_table(TableName="albums-test", KeySchema=[{"AttributeName": "albumId", "KeyType": "HASH"}],

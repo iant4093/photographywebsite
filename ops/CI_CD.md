@@ -115,10 +115,11 @@ always runs the WebSocket smoke. See [MULTIPLAYER.md](MULTIPLAYER.md#deploy-flow
 
 Before downloading or packaging backend artifacts, `backend_scope.py` reads the
 stable, protected production stack and compares its actual `ReleaseSha` with
-the target commit, using full Git history. Only changes confined to the explicit
-frontend path allowlist (which includes the separately deployed `multiplayer/`
-Worker) skip backend deployment. Unknown paths, release-control
-changes, missing history, or a non-ancestor deployed revision require the full
+the target commit, using full Git history. Backend deployment is skipped only
+when every change is on its explicit allowlist: the frontend (with the
+separately deployed `multiplayer/` Worker), tests, Markdown, files directly in
+`ops/` (operator tools and hand-deployed templates), and three CI or audit
+contracts in `ops/ci/`. Unknown paths, release-control changes, missing history, or a non-ancestor deployed revision require the full
 guarded backend release. This comparison includes changes from earlier failed
 releases rather than assuming the preceding push reached production. All
 quality domains and public smoke checks still run for frontend-only releases;

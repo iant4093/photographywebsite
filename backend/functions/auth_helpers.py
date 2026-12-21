@@ -259,11 +259,3 @@ def require_admin(event):
 
 def get_caller_claims(event):
     return get_verified_claims(event, required=True)
-
-
-def get_caller_email(event):
-    return str(get_caller_claims(event).get("email", "")).strip().lower()
-
-
-def get_caller_sub(event):
-    return str(get_caller_claims(event).get("sub", "")).strip()

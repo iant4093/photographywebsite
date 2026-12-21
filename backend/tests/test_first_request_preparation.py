@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest.mock import MagicMock, patch
 
-import test_support  # noqa: F401  - establishes isolated AWS test environment
+import test_support  # establishes isolated AWS test environment
 
 import front_door
 import get_download_url
@@ -15,7 +15,7 @@ import original_comparison_access
 import security_helpers
 
 
-ENFORCED = {"FRONT_DOOR_ENFORCEMENT_ENABLED": "true", "FRONT_DOOR_CONFIG_PARAMETER": "/front-door"}
+CONFIGURED = {"FRONT_DOOR_CONFIG_PARAMETER": "/front-door"}
 
 
 class FrontDoorPrefetchTests(unittest.TestCase):
@@ -27,22 +27,21 @@ class FrontDoorPrefetchTests(unittest.TestCase):
         current = "c" * 48
         client = MagicMock()
         client.get_parameter.return_value = {"Parameter": {"Value": json.dumps({"current": current})}}
-        with patch.dict(os.environ, ENFORCED), patch.object(front_door, "_client", return_value=client):
+        with patch.dict(os.environ, CONFIGURED), patch.object(front_door, "_client", return_value=client):
             front_door.prefetch_front_door_secret()
-            self.assertIsNone(front_door.verify_front_door_request({"headers": {"X-Origin-Verify": current}}))
+            self.assertIsNone(test_support.real_front_door_check({"headers": {"X-Origin-Verify": current}}))
         client.get_parameter.assert_called_once_with(Name="/front-door", WithDecryption=True)
 
-    def test_skips_when_not_enforced_or_not_configured(self):
+    def test_skips_when_not_configured(self):
         unused = MagicMock(side_effect=AssertionError("secret should not be read"))
-        for environment in ({"FRONT_DOOR_ENFORCEMENT_ENABLED": "false"}, {**ENFORCED, "FRONT_DOOR_CONFIG_PARAMETER": " "},
-                            {**ENFORCED, "FRONT_DOOR_ENFORCEMENT_ENABLED": "maybe"}):
-            with patch.dict(os.environ, environment), patch.object(front_door, "_client", unused):
-                front_door.prefetch_front_door_secret()
+        with patch.dict(os.environ, {"FRONT_DOOR_CONFIG_PARAMETER": " "}), patch.object(front_door, "_client", unused):
+            front_door.prefetch_front_door_secret()
+        unused.assert_not_called()
 
     def test_provider_failure_is_logged_without_details_and_retried_on_demand(self):
         client = MagicMock()
         client.get_parameter.side_effect = RuntimeError("secret-value-in-error")
-        with patch.dict(os.environ, ENFORCED), patch.object(front_door, "_client", return_value=client), \
+        with patch.dict(os.environ, CONFIGURED), patch.object(front_door, "_client", return_value=client), \
                 self.assertLogs("photography_api.front_door", "WARNING") as logs:
             front_door.prefetch_front_door_secret()
         self.assertEqual(logs.output, ["WARNING:photography_api.front_door:front_door_prefetch_failed"])

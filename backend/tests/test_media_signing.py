@@ -107,15 +107,15 @@ class MediaSigningTests(SigningCase):
                 with self.assertRaises(RuntimeError):
                     media_signing.private_media_base_url()
 
-    def test_private_media_url_encodes_and_refuses_keys_outside_albums(self):
+    def test_private_cdn_url_encodes_and_refuses_keys_outside_albums(self):
         self.enable()
         self.assertEqual(
-            media_signing.private_media_url(f"/albums/{ALBUM_ID}/original/a b+c~d?.jpg"),
+            media_access.private_cdn_url(f"/albums/{ALBUM_ID}/original/a b+c~d?.jpg", BASE_URL),
             f"{BASE_URL}/albums/{ALBUM_ID}/original/a%20b%2Bc~d%3F.jpg",
         )
         for key in ("temp-zips/archive.zip", "site/hero/current.jpg", "../albums/x.jpg", "", None):
             with self.subTest(key=key), self.assertRaises(media_access.ValidationError):
-                media_signing.private_media_url(key)
+                media_access.private_cdn_url(key, BASE_URL)
         with self.assertRaises(RuntimeError):
             media_access.private_cdn_url(f"albums/{ALBUM_ID}/a.jpg", "http://insecure.example")
 

@@ -82,7 +82,6 @@ class BinRulesTests(unittest.TestCase):
         record.assert_called_once_with("a", STAMP, index=INDEX_KEY)
         forget.assert_called_once_with("a", STAMP, index=INDEX_KEY)
         self.assertEqual(due.call_args_list[0], call(NOW - datetime.timedelta(days=30), index=INDEX_KEY))
-        self.assertEqual(trash_bin.purge_after(STAMP), "2026-11-04T12:00:00Z")
 
     def test_bin_operations_are_whole_album_requests(self):
         for body in ({"trash": True, "title": "x"}, {"trash": False}, {"restore": "yes"}, {"trash": True, "restore": True}):

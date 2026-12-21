@@ -2,6 +2,7 @@
 import contextlib
 import io
 import json
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -198,11 +199,28 @@ class BackendScopeTests(unittest.TestCase):
         git = self.git(b'src/page.jsx\0package-lock.json\0index.html\0multiplayer/src/worker.js\0')
         self.assertFalse(backend_scope.requires_backend(A, B, git=git))
         self.assertEqual(git.call_args.args[0][-3:], [A, B, '--'])
-        for path in ['backend/functions/handler.py', 'ops/ci/backend_plan.sh', '.github/workflows/_quality.yml',
-                     '.node-version', 'unknown', 'src-backend/handler.py']:
+        for path in ['backend/tests/test_handler.py', 'ops/tests/test_waf.py', 'README.md', 'ops/CI_CD.md',
+                     'ops/ci_bootstrap_template.yaml', 'ops/cloudfront_frontend.py', 'ops/feature_costs.json',
+                     'ops/ci/artifact_budgets.json', 'ops/ci/audit_stacks.json', 'ops/ci/frontend_edge_contract.json']:
+            with self.subTest(skips=path):
+                self.assertFalse(backend_scope.requires_backend(A, B, git=self.git(path.encode()+b'\0')))
+        for path in ['backend/functions/handler.py', 'backend/template.yaml', 'backend/Makefile', 'backend/requirements.txt',
+                     'backend/preview_worker/index.mjs', 'backend/testsuite/x.py', 'ops/ci/backend_plan.sh',
+                     'ops/ci/release_intent.json', 'ops/ci/release_guard.py', 'ops/public_catalog_load_test.py', 'ops/new/tool.py',
+                     '.github/workflows/_quality.yml', '.node-version', 'unknown', 'src-backend/handler.py']:
             with self.subTest(path=path):
                 self.assertTrue(backend_scope.requires_backend(A, B, git=self.git(path.encode()+b'\0')))
         self.assertFalse(backend_scope.requires_backend(A, B, git=self.git(b'')))
+
+    def test_skipped_ops_files_are_never_used_by_the_backend_deployment(self):
+        root = Path(__file__).resolve().parents[2]
+        release = ''.join((root/'ops/ci'/name).read_text() for name in (
+            'backend_plan.sh', 'backend_execute.sh', 'collect_change_set.sh', 'bind_s3_versions.py', 'release_guard.py',
+            'public_smoke.sh', 'public_posture_smoke.py'))
+        used = {f'ops/{name}' for name in re.findall(r'\bops/([A-Za-z0-9_]+\.[a-z]+)', release)}
+        used |= {f'ops/{name}.py' for name in re.findall(r'from ops import (\w+)', release)}
+        self.assertEqual({path for path in used if backend_scope.skips_backend(path)}, set())
+        self.assertIn('ops/public_catalog_load_test.py', used)
 
     def test_missing_history_invalid_identity_and_rollback_fail_into_full_release(self):
         for deployed, target in [('unknown', B), (A, 'bad')]:

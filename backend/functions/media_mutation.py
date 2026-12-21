@@ -82,11 +82,6 @@ def album_lease(table, album_id, context=None, *, transition=False, creating=Fal
             logger.error("media_lease_release_failed error_type=%s", type(error).__name__)
 
 
-def assert_current_publication(album):
-    if not album or album.get("status", "active") != "active" or album.get("pendingVisibilityChange"):
-        raise MediaMutationBusy("Album publication is not ready")
-
-
 def object_is_committed(album, key):
     """Match sources exactly and only recognized derivatives of saved sources."""
     from media_access import expected_preview_keys, expected_wallpaper_keys, validated_album_qr_key, validated_hover_preview_manifest_key, validate_album_media_key

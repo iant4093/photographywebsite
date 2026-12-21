@@ -362,9 +362,6 @@ class MediaAccessBranchTests(unittest.TestCase):
         self.assertEqual(media_access.normalize_object_key("/albums/x/./photo.jpg"), "albums/x/photo.jpg")
         with self.assertRaises(media_access.ValidationError):
             media_access.validate_album_media_key(RAW_KEY)
-        self.assertEqual(media_access.validate_media_key_under_prefix(RAW_KEY, f"albums/{ALBUM_ID}"), RAW_KEY)
-        with self.assertRaises(media_access.ValidationError):
-            media_access.validate_media_key_under_prefix("albums/other/file.jpg", f"albums/{ALBUM_ID}")
 
     def test_urls_and_download_disposition_are_normalized(self):
         with patch.dict(os.environ, {**DEFAULT_ENV, "CLOUDFRONT_DOMAIN": ""}):

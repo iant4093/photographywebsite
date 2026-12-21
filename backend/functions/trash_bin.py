@@ -33,10 +33,6 @@ def expired(now=None):
     return scheduled_publish.due(now - RETENTION, index=INDEX)
 
 
-def purge_after(trashed_at):
-    return scheduled_publish.format_time(scheduled_publish.parse_time(trashed_at) + RETENTION)
-
-
 def trashed(album, now=None):
     """The album as moved to the bin (unchanged if it is already there)."""
     if album.get("trashedAt"):

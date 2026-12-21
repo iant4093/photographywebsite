@@ -1,9 +1,9 @@
 """Verify that HTTP API requests arrived through the approved CloudFront origin.
 
 The verification value is stored in an encrypted SSM parameter.  It is
-never accepted from query/body data and is never written to logs.  Enforcement
-is deliberately staged off by default; when enabled, any configuration or
-provider failure denies the request.
+never accepted from query/body data and is never written to logs.  Every
+request is verified, and there is no switch to turn that off: any configuration
+or provider failure denies the request.
 """
 
 from __future__ import annotations
@@ -25,16 +25,6 @@ HEADER_NAME = "x-origin-verify"
 _CACHE_LOCK = threading.Lock()
 _CACHE = {"name": None, "current": None, "previous": None, "expires_at": 0.0}
 _ssm_client = None
-
-
-def _enforcement_enabled():
-    value = os.environ.get("FRONT_DOOR_ENFORCEMENT_ENABLED", "false").strip().lower()
-    if value == "false":
-        return False
-    if value == "true":
-        return True
-    # A misspelled production control must not silently disable enforcement.
-    return None
 
 
 def _cache_ttl_seconds():
@@ -131,13 +121,7 @@ def _deny(reason):
 
 
 def verify_front_door_request(event, _context=None):
-    """Return a fixed 403 response when an enforced request is not from CloudFront."""
-    enabled = _enforcement_enabled()
-    if enabled is False:
-        return None
-    if enabled is None:
-        return _deny("invalid_configuration")
-
+    """Return a fixed 403 response when a request is not from CloudFront."""
     parameter_name = os.environ.get("FRONT_DOOR_CONFIG_PARAMETER", "").strip()
     supplied = _request_header(event)
     if not parameter_name:
@@ -163,7 +147,7 @@ def prefetch_front_door_secret():
     Best effort: on failure, verification reads it on demand as before.
     """
     parameter_name = os.environ.get("FRONT_DOOR_CONFIG_PARAMETER", "").strip()
-    if _enforcement_enabled() is not True or not parameter_name:
+    if not parameter_name:
         return
     try:
         _secret_values(parameter_name)

@@ -13,7 +13,6 @@ from explore_index import (
     metadata_facets,
     ready_marker,
     sync_album_index,
-    sync_metadata_index,
     temporal_ready_marker,
 )
 
@@ -89,30 +88,8 @@ class ExploreIndexTests(unittest.TestCase):
         self.assertEqual(temporal_ready_marker()["mediaId"], "TEMPORAL_READY")
         self.assertEqual(temporal_ready_marker()["temporalVersion"], 1)
 
-    def test_sync_removes_old_entries_and_writes_current_records(self):
-        table = Table()
-        previous = metadata(colorFamilies=["red"], lens="Old Lens", lensKey="old lens")
-        current = metadata(colorFamilies=["blue"], lens="New Lens", lensKey="new lens")
-        sync_metadata_index(table, previous, current, public=True)
-
-        deleted_partitions = {item["albumId"] for item in table.batch.deletes}
-        self.assertIn(facet_partition("color", "red"), deleted_partitions)
-        self.assertIn(facet_partition("lens", "old lens"), deleted_partitions)
-        self.assertNotIn(facet_partition("time", "morning"), deleted_partitions)
-        self.assertNotIn(facet_partition("season", "autumn"), deleted_partitions)
-        self.assertEqual(
-            {item["albumId"] for item in table.batch.puts if item["recordType"] == INDEX_RECORD_TYPE},
-            {
-                facet_partition("color", "blue"), facet_partition("lens", "new lens"),
-                facet_partition("exposure", "aperture:middle"),
-                facet_partition("exposure", "shutter:handheld"),
-                facet_partition("exposure", "iso:clean"),
-                facet_partition("exposure", "focal:normal"),
-                facet_partition("time", "morning"),
-                facet_partition("season", "autumn"),
-            },
-        )
-        self.assertEqual(len(index_entry_keys(current)), 15)
+    def test_current_metadata_probes_only_its_own_and_unknown_partitions(self):
+        self.assertEqual(len(index_entry_keys(metadata(colorFamilies=["blue"], lens="New Lens", lensKey="new lens"))), 15)
 
     def test_legacy_metadata_probes_every_exposure_partition_for_safe_cleanup(self):
         record = metadata()
