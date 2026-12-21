@@ -13,6 +13,18 @@ export function museumProgramsPerSlice(gl) {
     return gl.extensions?.has?.('KHR_parallel_shader_compile') ? 3 : 1
 }
 
+// A scene kept hidden (a room rehearsed in a hidden <Activity>) has
+// `visible` off, and three then skips its lights and everything in it.
+function whileShown(root, run) {
+    const visible = root.visible
+    root.visible = true
+    try {
+        return run()
+    } finally {
+        root.visible = visible
+    }
+}
+
 // Compile a scene's shaders a handful of programs at a time, a frame apart.
 // All at once, a themed room's (or an album wing's) twenty-odd new programs
 // keep the GPU busy for a tenth of a second or more, and the passage's frames
@@ -30,7 +42,7 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
         .multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse))
     const objects = []
     root.traverse(object => {
-        if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && !object.isSkinnedMesh && !object.isBatchedMesh) objects.push(object)
+        if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && !object.isSkinnedMesh) objects.push(object)
     })
     let sliceStart = now()
     for (const object of objects) {
@@ -45,7 +57,9 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
             if (seen.has(key)) continue
             seen.add(key)
             let proxy = null
-            if (object.isInstancedMesh) {
+            // A batch stands in for itself: it cannot share its matrices with a copy.
+            if (object.isBatchedMesh) proxy = object
+            else if (object.isInstancedMesh) {
                 proxy = new THREE.InstancedMesh(object.geometry, material, 1)
                 proxy.instanceColor = object.instanceColor
             } else if (object.isMesh) proxy = new THREE.Mesh(object.geometry, material)
@@ -63,8 +77,8 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
     let compiledAt = gl.info.programs?.length ?? 0
     sliceStart = now()
     for (const proxy of proxies) {
-        slice.add(proxy)
-        gl.compile(slice, camera, root)
+        if (!proxy.parent) slice.add(proxy)
+        whileShown(root, () => gl.compile(proxy.parent === slice ? slice : proxy, camera, root))
         slice.remove(proxy)
         const programs = gl.info.programs?.length ?? 0
         if (programs - compiledAt >= programsPerSlice || now() - sliceStart > SLICE_MS) {
@@ -91,63 +105,97 @@ export function museumSceneTextures(root) {
     return [...found]
 }
 
-const WARM_LAYER = 0
-const WARM_LAYERS = 31
+const WARM_LAYER = 1
 const scissor = new THREE.Vector4()
 
-// Draw a scene into a single pixel, a slice of its objects at a time, from
-// `camera` turned to each of `yaws`. The first draw of each object uploads
-// its buffers and prepares its pipeline (macOS drivers finish compiling a
-// program only then: on Firefox that wait is on the main thread); a whole
-// wing or room at once was hundreds of buffer uploads and a third of a
-// second of driver work in one frame of the passage. Lights are in every
-// slice, so the programs match the real draw. Returns a step function: call
-// it once per frame until it returns true. A step draws one slice, or, where
-// programs link synchronously, as many as fit in a few milliseconds.
-export function museumWarmDraw(root, camera, { slices = 6, yaws = [camera.rotation.y], gl = null } = {}) {
-    const synchronous = gl && !gl.extensions?.has?.('KHR_parallel_shader_compile')
-    const count = Math.min(WARM_LAYERS, synchronous ? WARM_LAYERS : slices)
-    let next = 0
-    const drawables = []
+// Draw every object of a scene once into a single pixel, a few new shader
+// programs per call. The first draw of a program is when macOS drivers finish
+// building it (and the first draw of an object uploads its buffers): tens of
+// milliseconds each on a first visit, so a whole room in a handful of slices
+// froze the passage for a second. An object waits its turn until its program
+// has linked, so no draw blocks on a compile still running in the background.
+// Lights are in every draw, so the programs match the real one. Returns a
+// step function: call it once per frame until it returns true. Where programs
+// link synchronously a step takes as many as fit in a few milliseconds.
+// `settled` says whether every program has been requested yet.
+export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerStep = 40, gl = null, settled = () => true } = {}) {
+    const synchronous = Boolean(gl?.extensions) && !gl.extensions.has?.('KHR_parallel_shader_compile')
+    let waiting = []
+    const lights = []
     root.traverse(object => {
-        if (object.isLight) for (let slice = 0; slice < count; slice += 1) object.layers.enable(WARM_LAYER + 1 + slice)
-        else if (object.isMesh || object.isPoints || object.isSprite || object.isLine) drawables.push(object)
+        if (object.isLight) lights.push(object)
+        else if (object.isMesh || object.isPoints || object.isSprite || object.isLine) waiting.push(object)
     })
-    drawables.forEach((object, index) => object.layers.enable(WARM_LAYER + 1 + index % count))
-    const finish = () => root.traverse(object => {
-        for (let index = 0; index < count; index += 1) object.layers.disable(WARM_LAYER + 1 + index)
-    })
+    lights.forEach(light => light.layers.enable(WARM_LAYER))
+    const drawn = new Set()
+    let finished = false
+    const finish = () => {
+        if (!finished) lights.forEach(light => light.layers.disable(WARM_LAYER))
+        finished = true
+    }
+    const programsOf = (renderer, object) => [object.material].flat().filter(Boolean)
+        .map(material => renderer.properties?.get(material).currentProgram ?? null)
+    // The next objects to draw: up to the step's share of programs not drawn before.
+    const take = renderer => {
+        const batch = []
+        const rest = []
+        let fresh = 0
+        for (const object of waiting) {
+            if (batch.length >= objectsPerStep) {
+                rest.push(object)
+                continue
+            }
+            const programs = programsOf(renderer, object)
+            const ready = programs.every(program => (program ? program.isReady?.() ?? true : settled()))
+            const added = programs.filter(program => !drawn.has(program ?? object.material)).length
+            if (!ready || (added && fresh + added > programsPerStep && fresh)) {
+                rest.push(object)
+                continue
+            }
+            programs.forEach(program => drawn.add(program ?? object.material))
+            fresh += added
+            batch.push(object)
+        }
+        waiting = rest
+        return batch
+    }
     const step = renderer => {
-        if (next >= count) return true
+        if (finished) return true
+        const started = now()
+        const layers = camera.layers.mask
         renderer.getScissor(scissor)
         const scissorTest = renderer.getScissorTest()
-        const layers = camera.layers.mask
-        const started = now()
         try {
             renderer.setScissorTest(true)
             renderer.setScissor(0, 0, 1, 1)
+            camera.layers.set(WARM_LAYER)
             do {
-                camera.layers.set(WARM_LAYER + 1 + next)
-                for (const yaw of yaws) {
-                    camera.rotation.y = yaw
-                    camera.updateMatrixWorld()
-                    renderer.render(root, camera)
+                const batch = take(renderer)
+                if (!batch.length) break
+                const culled = batch.map(object => object.frustumCulled)
+                batch.forEach(object => {
+                    object.layers.enable(WARM_LAYER)
+                    object.frustumCulled = false
+                })
+                try {
+                    whileShown(root, () => renderer.render(root, camera))
+                } finally {
+                    batch.forEach((object, index) => {
+                        object.layers.disable(WARM_LAYER)
+                        object.frustumCulled = culled[index]
+                    })
                 }
-                next += 1
-            } while (synchronous && next < count && now() - started < SLICE_MS)
+            } while (synchronous && waiting.length && now() - started < SLICE_MS)
         } finally {
             camera.layers.mask = layers
             renderer.setScissor(scissor)
             renderer.setScissorTest(scissorTest)
         }
-        if (next < count) return false
+        if (waiting.length || !settled()) return false
         finish()
         return true
     }
     // Abandoned part way (the visitor arrived first): leave no layers behind.
-    step.cancel = () => {
-        if (next < count) finish()
-        next = count
-    }
+    step.cancel = finish
     return step
 }

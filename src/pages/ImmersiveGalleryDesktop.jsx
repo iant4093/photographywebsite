@@ -83,6 +83,7 @@ import { MUSEUM_AVATARS, museumAvatarPreviewView } from '../utils/museumAvatars'
 import { museumDemoCrowdCount } from '../utils/museumCrowdDemo'
 import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
+import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { compileInSlices, museumWarmDraw } from '../components/museum/museumCompileSlices'
 import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
@@ -5792,6 +5793,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // priority a slice at a time, and is revealed a deferred render later.
     const keptRoom = photoWorld ?? (rehearsalRoom && rehearsalRoom.returnTo === albumWing ? rehearsalRoom : null)
     const roomOnStage = useDeferredValue(photoWorld)
+    const keptRoomHolder = useRef(null)
     const albumScene = useRef(null)
     const warmView = useRef(null)
     const wingWarmup = useRef(null)
@@ -5876,7 +5878,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // Exercise the first view's buffers and texture bindings before the
         // handoff, a slice of the wing per frame (museumWarmDraw). The normal
         // museum draw replaces this pixel in the same frame.
-        wingWarmup.current ??= museumWarmDraw(albumScene.current, arrivalCamera, { slices: 8, gl })
+        wingWarmup.current ??= museumWarmDraw(albumScene.current, arrivalCamera, { gl })
         if (!wingWarmup.current(gl)) {
             requestMuseumFrames(2)
             return
@@ -6003,7 +6005,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} />
                 </scene>
             </group>}
-            {keptRoom && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
+            {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={!trip && !isMuseumPhotoRoom(wing)} requestFrames={requestMuseumFrames} />}
+            {keptRoom && <group ref={keptRoomHolder} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
                 <Activity key={museumVisitorSpace(keptRoom)} mode={roomOnStage && roomOnStage === keptRoom ? 'visible' : 'hidden'}>
                     <Suspense fallback={null}>
                         <MuseumPhotoRoom world={keptRoom} visible={wing === keptRoom}

@@ -316,6 +316,12 @@ export function makeBatch(material, items, { attributes = ['position', 'normal',
     return mesh
 }
 
+// Frees a batch's GPU copies; drawn again, it uploads them again.
+export function releaseBatch(mesh) {
+    mesh.geometry.dispose()
+    for (const texture of [mesh._matricesTexture, mesh._indirectTexture, mesh._colorsTexture]) texture?.dispose()
+}
+
 // Materials both rooms share: vertex-coloured metal mirroring `env`, a glow
 // sprite whose opacity is set every frame, and halos drawn as points.
 // Metal carries surface detail (roomSurfaces.js, on kit surfaceDetail): bright polished metal

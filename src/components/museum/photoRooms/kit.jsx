@@ -686,16 +686,17 @@ export function rockGeometry(seed, radius = 1, detail = 2, squash = 0.7) {
 
 // Instances from a list of { position, rotation?, scale? }, culled as a set
 // by the bounds of every instance (so a scatter behind the visitor is skipped).
+// Built while rendering, not in an effect: a room rehearsed out of sight runs
+// no effects, and its instance colours decide which shader it needs.
 export function Instances({ geometry, material, items, castShadow = false }) {
-    const mesh = useRef(null)
-    useLayoutEffect(() => {
-        const target = mesh.current
-        if (!target) return
+    const mesh = useMemo(() => {
+        const target = new THREE.InstancedMesh(geometry, material, items.length)
         const matrix = new THREE.Matrix4()
         const quaternion = new THREE.Quaternion()
         const euler = new THREE.Euler()
         const scale = new THREE.Vector3()
         const position = new THREE.Vector3()
+        const color = new THREE.Color()
         items.forEach((item, index) => {
             euler.set(...(item.rotation ?? [0, 0, 0]))
             quaternion.setFromEuler(euler)
@@ -704,15 +705,21 @@ export function Instances({ geometry, material, items, castShadow = false }) {
             position.set(...item.position)
             matrix.compose(position, quaternion, scale)
             target.setMatrixAt(index, matrix)
-            if (item.color) target.setColorAt(index, new THREE.Color(item.color))
+            if (item.color) target.setColorAt(index, color.set(item.color))
         })
-        target.instanceMatrix.needsUpdate = true
-        if (target.instanceColor) target.instanceColor.needsUpdate = true
         target.computeBoundingSphere()
         // Room for foliage that sways in its shader.
         target.boundingSphere.radius += 1
-    }, [items])
-    return <instancedMesh ref={mesh} args={[geometry, material, items.length]} castShadow={castShadow} />
+        return target
+    }, [geometry, material, items])
+    useLayoutEffect(() => () => { mesh.dispose() }, [mesh])
+    return <primitive object={mesh} castShadow={castShadow} />
+}
+
+// Instance colours for an <instancedMesh> whose own effect fills them in, there from its first render (as above).
+export function InstanceColors({ count }) {
+    const colors = useMemo(() => new Float32Array(count * 3).fill(1), [count])
+    return <instancedBufferAttribute attach="instanceColor" args={[colors, 3]} />
 }
 
 // ---------------------------------------------------------- surface detail

@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { prebuilt, prebuildWhenIdle, likelyRoomQuality } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, InstanceColors, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
 import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost } from './ForestSet'
 import { MOSS, SUN_SIDE, barkUV, mossy, trunkGeometry } from './forestShapes'
@@ -1555,7 +1555,7 @@ function Butterflies({ theme, quality }) {
         })
         target.instanceMatrix.needsUpdate = true
     })
-    return <instancedMesh ref={mesh} args={[geometry, material, count * 2]} frustumCulled={false} />
+    return <instancedMesh ref={mesh} args={[geometry, material, count * 2]} frustumCulled={false}><InstanceColors count={count * 2} /></instancedMesh>
 }
 
 // --------------------------------------------------------------- the rest

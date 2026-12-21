@@ -1,8 +1,8 @@
 /* eslint-disable react-hooks/immutability -- Batched glows animate their uniforms in place every frame. */
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { glowPointsMaterial, makeBatch, transform } from './DriveInRooftopParts'
+import { glowPointsMaterial, makeBatch, releaseBatch, transform } from './DriveInRooftopParts'
 
 // Merged part sets (see DriveInRooftopParts.js) as meshes.
 
@@ -38,20 +38,16 @@ function InstancedParts({ geometry, material, matrices }) {
     return <primitive object={mesh} />
 }
 
-// `batches`: [material, items, options] per BatchedMesh. Made and disposed in
-// one effect, so a remount (or StrictMode's double run) never draws a disposed mesh.
+// `batches`: [material, items, options] per BatchedMesh. Made while rendering
+// (a room rehearsed out of sight runs no effects), and only its GPU copies let
+// go on the way out: BatchedMesh.dispose would leave it unfit to show again.
 export function Batched({ batches, name }) {
-    const group = useRef(null)
-    useLayoutEffect(() => {
-        const parent = group.current
-        const meshes = batches.filter(([, items]) => items.length).map(([material, items, options]) => makeBatch(material, items, options))
-        meshes.forEach(mesh => parent.add(mesh))
-        return () => meshes.forEach(mesh => {
-            parent.remove(mesh)
-            mesh.dispose()
-        })
-    }, [batches])
-    return <group ref={group} name={name} />
+    const meshes = useMemo(() => batches.filter(([, items]) => items.length)
+        .map(([material, items, options]) => makeBatch(material, items, options)), [batches])
+    useLayoutEffect(() => () => meshes.forEach(releaseBatch), [meshes])
+    return <group name={name}>
+        {meshes.map(mesh => <primitive key={mesh.uuid} object={mesh} dispose={null} />)}
+    </group>
 }
 
 // Glow sprites (as kit's Glow: additive, camera-facing, unfogged) drawn in one

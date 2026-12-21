@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { Glow, glowTexture, GLSL_NOISE, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
+import { Glow, glowTexture, GLSL_NOISE, InstanceColors, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -783,7 +783,7 @@ function Fish({ quality }) {
         })
         mesh.current.instanceMatrix.needsUpdate = true
     })
-    return <instancedMesh ref={mesh} args={[geometry, material, count]} frustumCulled={false} />
+    return <instancedMesh ref={mesh} args={[geometry, material, count]} frustumCulled={false}><InstanceColors count={count} /></instancedMesh>
 }
 
 function MantaRay() {
