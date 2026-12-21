@@ -68,11 +68,16 @@ function nightEnvironment() {
         return [(Math.atan2(z, x) / (Math.PI * 2) + 0.5) * width, (0.5 - Math.asin(y / length) / Math.PI) * height]
     }
     const sky = context.createLinearGradient(0, 0, 0, height)
-    sky.addColorStop(0, '#02050d')
-    sky.addColorStop(0.38, '#0d1730')
-    sky.addColorStop(0.49, '#2a3758')
-    sky.addColorStop(0.5, '#07090c')
-    sky.addColorStop(1, '#030304')
+    // The dusk the lot stands under, down to its bright last band, and the
+    // lamplit tarmac below: chrome is all horizon.
+    sky.addColorStop(0, '#1a2358')
+    sky.addColorStop(0.28, '#343a80')
+    sky.addColorStop(0.41, '#8a5a9a')
+    sky.addColorStop(0.475, '#ffb48c')
+    sky.addColorStop(0.499, '#ffd9b4')
+    sky.addColorStop(0.5, '#4a3a38')
+    sky.addColorStop(0.62, '#5a4844')
+    sky.addColorStop(1, '#231c1e')
     context.fillStyle = sky
     context.fillRect(0, 0, width, height)
     for (let index = 0; index < 500; index += 1) {
@@ -90,9 +95,9 @@ function nightEnvironment() {
     glow(mx, my, 60, 'rgba(160,180,230,0.35)')
     glow(mx, my, 9, 'rgba(250,250,240,1)')
     // Tree line all round the horizon.
-    context.fillStyle = '#05080a'
-    for (let x = 0; x < width; x += 4) {
-        const tall = 6 + random() * 16
+    context.fillStyle = '#10181a'
+    for (let x = 0; x < width; x += 5) {
+        const tall = 3 + random() * 13
         context.beginPath()
         context.moveTo(x - 6, height / 2 + 1)
         context.lineTo(x, height / 2 - tall)
@@ -507,30 +512,139 @@ function profileTop(points, sx) {
     return top
 }
 
+// The shell itself, lofted from cross-sections along the car: flanks that
+// swell to a waist and tuck in above it, arches cut over the wheels, a nose
+// drawn in to the grille, a crowned hood with a raised centre, and fins
+// standing at the edges of a lower deck. `x` runs from the tail (0) to the nose (4.62).
+const SHELL = { from: -0.09, to: 4.71, half: 0.932, sill: 0.36, arch: 0.43, wheels: [0.92, 3.72] }
+const { clamp: clampTo, smoothstep: ease } = THREE.MathUtils
+function carShell(fin) {
+    const outline = bodyProfile(fin).getPoints(48)
+    // The outline is a run of short straights: averaged along a hand's width, no facet shows in the paint.
+    const TAPS = [-2, -1, 0, 1, 2]
+    const edge = x => TAPS.reduce((sum, tap) => sum + profileTop(outline, clampTo(x + tap * 0.035, 0.05, 4.61)), 0) / TAPS.length + 0.085
+    const half = x => SHELL.half * (1 - 0.15 * ease(x, 4.05, SHELL.to) ** 2 - 0.06 * (1 - ease(x, SHELL.from, 0.55)) ** 2)
+    // Down the middle: the boot lid below the fins, level at the cabin, the hood's low ridge.
+    const middle = x => edge(x) - (fin - 0.86) * 0.62 * (1 - ease(x, 0.35, 1.25)) + 0.032 * ease(x, 3.5, 3.85) * (1 - ease(x, 4.2, 4.62))
+    const top = (x, across) => {
+        const e = Math.min(1, Math.abs(across) / half(x))
+        const ridge = 0.02 * ease(x, 3.5, 3.85) * (1 - ease(x, 4.25, 4.6)) * (1 - ease(Math.abs(Math.abs(across) - 0.3), 0.02, 0.07))
+        return THREE.MathUtils.lerp(middle(x), edge(x), ease(e, 0.6, 0.93)) + 0.022 * (1 - e * e) + ridge
+    }
+    const low = x => Math.max(SHELL.sill, ...SHELL.wheels.map(at => (Math.abs(x - at) < SHELL.arch ? SHELL.sill + Math.sqrt(SHELL.arch ** 2 - (x - at) ** 2) : 0)))
+    const flank = (x, y) => {
+        const t = clampTo((y - 0.36) / Math.max(0.1, edge(x) - 0.36), 0, 1)
+        const waist = t < 0.55 ? 1 - 0.05 * ((0.55 - t) / 0.55) ** 2 : 1 - 0.075 * ((t - 0.55) / 0.45) ** 2.4
+        // The arches flare a little round the wheels.
+        const flare = Math.max(...SHELL.wheels.map(at => 0.02 * (1 - ease(Math.abs(Math.hypot(x - at, y - 0.36) - 0.45), 0, 0.1))))
+        return half(x) * waist + flare
+    }
+    return { edge, half, top, low, flank }
+}
+const FINS = { sedan: 1.0, wagon: 0.94, convertible: 1.04 }
+function shellGeometry(fin) {
+    const { edge, top, low, flank } = carShell(fin)
+    // Closer stations round the arches, where the lower edge turns fast.
+    const stations = Array.from({ length: 61 }, (_, index) => SHELL.from + (SHELL.to - SHELL.from) * index / 60)
+    for (const at of SHELL.wheels) for (let step = 0; step <= 14; step += 1) stations.push(at - SHELL.arch * Math.cos(step / 14 * Math.PI) * 0.9995)
+    stations.sort((a, b) => a - b)
+    const rows = 9
+    const across = [0.93, 0.86, 0.76, 0.62, 0.46, 0.36, 0.3, 0.24, 0.12, 0]
+    const section = x => {
+        const points = []
+        const from = low(x)
+        const shoulder = edge(x) - 0.05
+        for (let row = 0; row <= rows; row += 1) {
+            const y = from + (shoulder - from) * row / rows
+            points.push([flank(x, y), y])
+        }
+        const reach = flank(x, shoulder)
+        for (const share of across) points.push([reach * share, top(x, reach * share)])
+        return points
+    }
+    const sections = stations.map(section)
+    const count = sections[0].length
+    const width = count * 2 - 1
+    const position = []
+    const index = []
+    sections.forEach((points, station) => {
+        const z = 2.31 - stations[station]
+        for (let k = 0; k < width; k += 1) {
+            const [x, y] = points[k < count ? k : width - 1 - k]
+            position.push(k < count ? -x : x, y, z)
+        }
+    })
+    for (let station = 0; station < stations.length - 1; station += 1) {
+        for (let k = 0; k < width - 1; k += 1) {
+            const a = station * width + k
+            index.push(a, a + 1, a + width, a + 1, a + width + 1, a + width)
+        }
+    }
+    const shell = new THREE.BufferGeometry()
+    shell.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+    shell.setIndex(index)
+    shell.computeVertexNormals()
+    // The stations bunch up round the arches: even their normals out along the car, so highlights run clean down the flank.
+    const normal = shell.getAttribute('normal')
+    const mean = new THREE.Vector3()
+    const near = new THREE.Vector3()
+    for (let pass = 0; pass < 3; pass += 1) {
+        const before = normal.clone()
+        for (let station = 1; station < stations.length - 1; station += 1) for (let k = 0; k < width; k += 1) {
+            const at = station * width + k
+            mean.fromBufferAttribute(before, at)
+            for (const other of [at - width, at + width]) mean.add(near.fromBufferAttribute(before, other))
+            normal.setXYZ(at, ...mean.normalize().toArray())
+        }
+    }
+    // The flat of the tail and the nose, closed with fans of their own.
+    const cap = (station, facing) => {
+        const points = sections[station]
+        const z = 2.31 - stations[station]
+        const ring = Array.from({ length: width }, (_, k) => {
+            const [x, y] = points[k < count ? k : width - 1 - k]
+            return [k < count ? -x : x, y, z]
+        })
+        const heart = [0, (ring[0][1] + ring[count - 1][1]) / 2, z]
+        const corners = []
+        for (let k = 0; k < width; k += 1) {
+            const next = ring[(k + 1) % width]
+            corners.push(...(facing > 0 ? [heart, next, ring[k]] : [heart, ring[k], next]).flat())
+        }
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3))
+        geometry.computeVertexNormals()
+        return geometry
+    }
+    const merged = mergeGeometries([shell.toNonIndexed(), cap(0, 1), cap(stations.length - 1, -1)])
+    shell.dispose()
+    return merged
+}
+
 // Shut lines pressed into the paint (door gaps down each flank, the trunk
 // lid and the hood), and the chrome trim (rocker strips, roof drip rails), in
 // the car's frame (z toward the tail, z = 2.31 - x along the profile).
 const TAILGATE = { z: 2.405, half: 0.66, low: 0.56, high: 0.95, handle: 0.84 }
 const DOORS = { sedan: [1.38, 2.05, 3.25], wagon: [1.38, 2.05, 3.25], convertible: [1.55, 3.25] }
 function carSeams(type, fin, roofLength) {
-    const points = bodyProfile(fin).getPoints(48)
+    const shell = carShell(fin)
     const z = sx => 2.31 - sx
     const parts = []
     const line = (from, to, width = 0.009) => parts.push(bar(from, to, width, width).toNonIndexed())
     for (const side of [-1, 1]) {
-        for (const sx of DOORS[type]) line([side * 0.922, 0.4, z(sx)], [side * 0.922, Math.min(0.92, profileTop(points, sx) - 0.03), z(sx)], 0.007)
+        for (const sx of DOORS[type]) {
+            const high = shell.edge(sx) - 0.06
+            for (let step = 0; step < 6; step += 1) {
+                const [a, b] = [0.4 + (high - 0.4) * step / 6, 0.4 + (high - 0.4) * (step + 1) / 6]
+                line([side * (shell.flank(sx, a) + 0.0005), a, z(sx)], [side * (shell.flank(sx, b) + 0.0005), b, z(sx)], 0.007)
+            }
+        }
     }
     // A lid outline on the deck (sedans and convertibles) and on the hood, along the curved top.
     const lid = (from, to, half) => {
-        const top = sx => profileTop(points, sx) + 0.088
-        for (const x of [-half, half]) {
-            for (let step = 0; step < 6; step += 1) {
-                const a = from + (to - from) * step / 6
-                const b = from + (to - from) * (step + 1) / 6
-                line([x, top(a), z(a)], [x, top(b), z(b)])
-            }
-        }
-        for (const sx of [from, to]) line([-half, top(sx), z(sx)], [half, top(sx), z(sx)])
+        const at = (sx, x) => [x, shell.top(sx, x) + 0.0005, z(sx)]
+        for (const x of [-half, half]) for (let step = 0; step < 8; step += 1) line(at(from + (to - from) * step / 8, x), at(from + (to - from) * (step + 1) / 8, x))
+        for (const sx of [from, to]) for (let step = 0; step < 10; step += 1) line(at(sx, half * (step / 5 - 1)), at(sx, half * ((step + 1) / 5 - 1)))
     }
     if (type !== 'wagon') lid(0.3, type === 'convertible' ? 0.86 : 1.06, 0.66)
     lid(3.62, 4.28, 0.64)
@@ -542,7 +656,16 @@ function carSeams(type, fin, roofLength) {
         line([-TAILGATE.half, TAILGATE.low, back], [TAILGATE.half, TAILGATE.low, back])
         trim.push(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 6).rotateZ(Math.PI / 2).translate(0, TAILGATE.handle, back + 0.01).toNonIndexed())
     }
-    for (const side of [-1, 1]) trim.push(new THREE.BoxGeometry(0.02, 0.035, z(DOORS[type][0]) - z(3.25)).translate(side * 0.926, 0.45, (z(DOORS[type][0]) + z(3.25)) / 2).toNonIndexed())
+    // Bright lips round the wheel arches.
+    for (const side of [-1, 1]) for (const at of SHELL.wheels) {
+        const rim = Array.from({ length: 17 }, (_, step) => {
+            const angle = Math.PI * (0.02 + 0.96 * step / 16)
+            const [sx, y] = [at + Math.cos(angle) * (SHELL.arch + 0.008), SHELL.sill + Math.sin(angle) * (SHELL.arch + 0.008)]
+            return new THREE.Vector3(side * (shell.flank(sx, y) + 0.004), y, z(sx))
+        })
+        trim.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim), 24, 0.012, 5).toNonIndexed())
+    }
+    for (const side of [-1, 1]) trim.push(new THREE.BoxGeometry(0.02, 0.035, z(DOORS[type][0]) - z(3.25)).translate(side * 0.898, 0.42, (z(DOORS[type][0]) + z(3.25)) / 2).toNonIndexed())
     if (roofLength) for (const side of [-1, 1]) trim.push(new THREE.CylinderGeometry(0.014, 0.014, roofLength.length, 6).rotateX(Math.PI / 2).translate(side * 0.8, 1.405, roofLength.z).toNonIndexed())
     return { seams: mergeGeometries(parts), trim: mergeGeometries(trim) }
 }
@@ -589,12 +712,7 @@ const halfTube = (radius, tube, angles) => new THREE.LatheGeometry(angles.map(an
 function getCarKit() {
     if (carKit) return carKit
     const env = nightEnvironment()
-    const bodyBevel = { bevelThickness: 0.17, bevelSize: 0.09, bevelSegments: 6 }
-    const bodies = {
-        sedan: profileGeometry(bodyProfile(1.0), 1.5, bodyBevel),
-        wagon: profileGeometry(bodyProfile(0.94), 1.5, bodyBevel),
-        convertible: profileGeometry(bodyProfile(1.04), 1.5, bodyBevel),
-    }
+    const bodies = Object.fromEntries(Object.entries(FINS).map(([type, fin]) => [type, shellGeometry(fin)]))
     const glassBevel = { bevelThickness: 0.03, bevelSize: 0.02, bevelSegments: 2 }
     const glass = {
         sedan: profileGeometry(greenhouse(HOUSES.sedan), 1.46, glassBevel),
@@ -623,13 +741,15 @@ function getCarKit() {
         bodies, glass,
         pillars: { sedan: pillarSet(HOUSES.sedan), wagon: pillarSet(HOUSES.wagon) },
         roofs: { sedan: roofGeometry(HOUSES.sedan), wagon: roofGeometry(HOUSES.wagon) },
-        detail: Object.fromEntries(Object.entries({ sedan: 1.0, wagon: 0.94, convertible: 1.04 }).map(([type, fin]) => [type,
+        detail: Object.fromEntries(Object.entries(FINS).map(([type, fin]) => [type,
             carSeams(type, fin, HOUSES[type] && { length: roofLength(HOUSES[type]) - 0.06, z: -((HOUSES[type].rearRoof + HOUSES[type].frontRoof) / 2 - 2.31) })])),
         // Grille: horizontal chrome bars and short teeth over a dark recess.
         grilleBars: mergeGeometries([
             ...[0.57, 0.63, 0.69, 0.745].map(y => new THREE.CylinderGeometry(0.013, 0.013, 1.36, 8).rotateZ(Math.PI / 2).translate(0, y, -2.468).toNonIndexed()),
             ...[-0.5, -0.3, -0.1, 0.1, 0.3, 0.5].map(x => new THREE.CylinderGeometry(0.009, 0.009, 0.2, 6).translate(x, 0.655, -2.466).toNonIndexed()),
         ]),
+        // What shows behind the wheels: the dark of the arches and the floor pan.
+        underbody: new THREE.BoxGeometry(1.36, 0.6, 4.5).translate(0, 0.58, 0),
         windscreen: new THREE.BoxGeometry(1.5, 0.42, 0.03),
         cockpit: new THREE.BoxGeometry(1.5, 0.05, 2.5),
         tonneau: new THREE.CylinderGeometry(0.11, 0.11, 1.5, 12).rotateZ(Math.PI / 2),
@@ -658,7 +778,9 @@ function getCarKit() {
         bumper: new THREE.CapsuleGeometry(0.085, 1.82, 4, 12).rotateZ(Math.PI / 2),
         overrider: new THREE.SphereGeometry(0.1, 12, 8),
         grille: new THREE.BoxGeometry(1.42, 0.24, 0.06),
-        bezel: new THREE.TorusGeometry(0.13, 0.025, 8, 20),
+        bezel: new THREE.TorusGeometry(0.13, 0.025, 8, 28),
+        // Headlamp pods: painted barrels running back into the fenders.
+        pod: new THREE.LatheGeometry([[0.135, 0], [0.142, -0.05], [0.138, -0.18], [0.105, -0.36], [0.03, -0.52]].map(([r, y]) => new THREE.Vector2(r, y)), 24).rotateX(-Math.PI / 2),
         lamp: new THREE.CircleGeometry(0.115, 20),
         tailLamp: new THREE.CylinderGeometry(0.07, 0.07, 0.12, 12).rotateX(Math.PI / 2),
         spear: new THREE.BoxGeometry(0.03, 0.035, 3.4),
@@ -669,7 +791,7 @@ function getCarKit() {
         // Paint under a clear coat: a faint orange peel and road dust low
         // down (the clear coat keeps its own gloss over it).
         paint: surface(new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05,
-            envMap: env, envMapIntensity: 1.25 }), 'paint', { local: true, mottle: 0.06, grime: 0.25, grimeColor: '#5a4e42', chips: 0.05, rust: 0.05, bump: 0.2 }),
+            envMap: env, envMapIntensity: 1.15 }), 'paint', { local: true, mottle: 0.06, grime: 0.25, grimeColor: '#5a4e42', chips: 0.05, rust: 0.05, bump: 0.2 }),
         glassMaterial: new THREE.MeshStandardMaterial({ color: '#7d8ea3', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.55,
             envMap: env, envMapIntensity: 2.4, depthWrite: false, emissive: '#7d90aa', emissiveMap: glassSheen(), emissiveIntensity: 0.32 }),
         chrome: detailed('chrome', { color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }, { local: true }),
@@ -695,6 +817,7 @@ function addCarParts(kit, add, car, index, random, { type = CAR_TYPES[index % CA
     const [paint, accent] = paints
     const id = transform()
     add(`body-${type}`, kit.bodies[type], kit.paint, car, id, paint)
+    add('underbody', kit.underbody, kit.shadow, car, id)
     add('flash', kit.flash, kit.paint, car, transform([-0.94, 0.66, 0.1]), accent)
     add('flash', kit.flash, kit.paint, car, transform([0.94, 0.66, 0.1]), accent)
     for (const side of [-1, 1]) add('spear', kit.spear, kit.chrome, car, transform([side * 0.955, 0.78, 0.05]))
@@ -744,6 +867,7 @@ function addCarParts(kit, add, car, index, random, { type = CAR_TYPES[index % CA
     add('grille', kit.grille, kit.shadow, car, transform([0, 0.64, -2.43]))
     add('grille-bars', kit.grilleBars, kit.chrome, car, id)
     for (const x of [-0.64, 0.64]) {
+        add('pod', kit.pod, kit.paint, car, transform([x, 0.78, -2.385]), paint)
         add('bezel', kit.bezel, kit.chrome, car, transform([x, 0.78, -2.39]))
         add('headlamp', kit.lamp, kit.headlamp, car, transform([x, 0.78, -2.4], [0, Math.PI, 0]))
         add('tail', kit.tailLamp, kit.tail, car, transform([x * 1.2, 0.86, 2.32]))
@@ -1683,7 +1807,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     const speakers = useMemo(() => theme.obstacles.filter(obstacle => obstacle.speaker), [theme])
     const lot = useMemo(() => {
         const map = lotTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.88, 0.72] }), envMap: nightEnvironment(), envMapIntensity: 0.7 })
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.88, 0.72] }), envMap: nightEnvironment(), envMapIntensity: 0.4 })
     }, [])
     const detail = useMemo(() => new THREE.MeshStandardMaterial({
         map: lotDetailTexture(lotCars(cars), PUDDLES), transparent: true, depthWrite: false, roughness: 0.9,
