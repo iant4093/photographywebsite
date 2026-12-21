@@ -1,12 +1,14 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { Glow, paintedTexture, reliefMaps, rockGeometry, seeded } from '../kit'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { Glow, rockGeometry, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
-import { asset, bake, compose, merge, part } from './forestZenGeometry'
+import { asset, bake, compose } from './forestZenGeometry'
 import { WATER_Y, koiGeometry } from './zenShapes'
 import { detailed } from './roomSurfaces'
+import { shrubCards, sprigTexture, treeMaterial } from './treeCards'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
@@ -153,52 +155,6 @@ export function ShishiOdoshi({ obstacle, active, bamboo, stoneMaterial }) {
 
 // ----------------------------------------------------------------- azaleas
 
-// Clipped azaleas: dense little leaves with clusters of blossom.
-const azaleaTexture = () => paintedTexture('zen-azalea', 512, (context, size, random) => {
-    context.fillStyle = '#24381a'
-    context.fillRect(0, 0, size, size)
-    for (let index = 0; index < 5200; index += 1) {
-        const x = random() * size
-        const y = random() * size
-        context.save()
-        context.translate(x, y)
-        context.rotate(random() * Math.PI * 2)
-        context.fillStyle = ['#2e4a20', '#3a5a28', '#466a30', '#203414', '#52763a'][Math.floor(random() * 5)]
-        context.beginPath(); context.ellipse(0, 0, 5 + random() * 3, 2.2 + random(), 0, 0, Math.PI * 2); context.fill()
-        context.restore()
-    }
-    for (let cluster = 0; cluster < 70; cluster += 1) {
-        const cx = random() * size
-        const cy = random() * size
-        const colour = ['#e8508a', '#f07aa8', '#d8306a', '#f8c0d8'][Math.floor(random() * 4)]
-        for (let bloom = 0; bloom < 6; bloom += 1) {
-            const x = cx + (random() - 0.5) * 22
-            const y = cy + (random() - 0.5) * 22
-            context.fillStyle = colour
-            for (let petal = 0; petal < 5; petal += 1) {
-                const a = petal / 5 * Math.PI * 2
-                context.beginPath(); context.arc(x + Math.cos(a) * 3.2, y + Math.sin(a) * 3.2, 3, 0, Math.PI * 2); context.fill()
-            }
-        }
-    }
-}, { repeat: [3, 2] })
-
-// A cloud-pruned mound: a soft dome with a leafy, lumpy surface.
-function cloudDome(random) {
-    const geometry = new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.62)
-    const position = geometry.getAttribute('position')
-    const phases = [random() * 6, random() * 6, random() * 6]
-    for (let index = 0; index < position.count; index += 1) {
-        const x = position.getX(index)
-        const y = position.getY(index)
-        const z = position.getZ(index)
-        const k = 1 + 0.05 * Math.sin(x * 9 + phases[0]) * Math.sin(z * 8 + phases[1]) + 0.03 * Math.sin(y * 14 + phases[2] + x * 5)
-        position.setXYZ(index, x * k, y * k - 0.3, z * k)
-    }
-    geometry.computeVertexNormals()
-    return geometry
-}
-
 // Built once per theme (first in idle time, below)
 // and kept, so stepping into the garden does not wait on it.
 const azaleaSets = new Map()
@@ -209,31 +165,27 @@ function zenAzaleas(theme) {
 }
 
 function buildAzaleas(theme) {
-    {
-        const random = seeded(1717)
-        const parts = []
-        theme.obstacles.slice(16, 22).forEach(({ position: [x, , z], size: [w, , d] }, index) => {
-            asset(`azalea-${index}`)
-            // Three to five rounded clouds, the biggest in the middle, inside the footprint.
-            const count = 3 + Math.floor(random() * 3)
-            for (let cloud = 0; cloud < count; cloud += 1) {
-                const main = cloud === 0
-                const r = main ? 0.46 : 0.24 + random() * 0.12
-                const a = cloud * 2.4 + random()
-                const reach = main ? 0 : (w / 2 - r) * (0.6 + random() * 0.4)
-                const at = [x + Math.cos(a) * reach, 0, z + Math.sin(a) * reach * (d / w)]
-                const tint = new THREE.Color(index % 2 ? '#ffffff' : '#e8ece0').multiplyScalar(0.85 + random() * 0.2)
-                parts.push(part(cloudDome(random), compose(at, [0, random() * 6, 0], [r * 1.05, r * (main ? 1.3 : 1.1), r]), tint,
-                    (color, point, normal) => color.multiplyScalar(0.55 + 0.45 * Math.max(0, normal.y))))
-            }
+    const random = seeded(1717)
+    const parts = theme.obstacles.slice(16, 22).map(({ position: [x, , z], size: [w, , d] }, index) => {
+        asset(`azalea-${index}`)
+        // Three to five rounded clouds, the biggest in the middle, inside the footprint.
+        const mounds = Array.from({ length: 3 + Math.floor(random() * 3) }, (_, cloud) => {
+            const r = cloud ? 0.24 + random() * 0.1 : 0.42
+            const angle = cloud * 2.4 + random()
+            const reach = cloud ? (w / 2 - r) * (0.6 + random() * 0.4) : 0
+            return [Math.cos(angle) * reach, r * (cloud ? 0.55 : 0.62), Math.sin(angle) * reach * (d / w), r]
         })
-        return parts.length ? merge(parts) : null
-    }
+        return shrubCards(1717 + index, mounds, { tint: index % 2 ? '#ffffff' : '#eef0e2' }).translate(x, 0, z)
+    })
+    if (!parts.length) return null
+    const merged = mergeGeometries(parts, false)
+    parts.forEach(part => part.dispose())
+    return merged
 }
 
 export function Azaleas({ theme }) {
     const geometry = useMemo(() => zenAzaleas(theme), [theme])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ map: azaleaTexture(), ...reliefMaps(azaleaTexture(), { strength: 4, roughness: [0.95, 0.75] }), vertexColors: true }), [])
+    const material = useMemo(() => treeMaterial(sprigTexture(true)), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     return geometry && <mesh name="azaleas" geometry={geometry} material={material} />
 }

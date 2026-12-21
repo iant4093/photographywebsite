@@ -3,6 +3,9 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { ALBUM_HANG_HEIGHT } from '../../../utils/museumAlbumWing'
 import { onMuseumKitRenderer } from './kitRenderer'
 import { paintingRipple } from '../../../utils/museumPaintingRipple'
 import { fitPlate } from './signFit'
@@ -584,8 +587,64 @@ void main() {
     #include <colorspace_fragment>
 }`
 
-const FRAME_DARK = new THREE.MeshStandardMaterial({ color: '#1d1a17', metalness: 0.6, roughness: 0.38 })
-const FRAME_GOLD = new THREE.MeshStandardMaterial({ color: '#c39a5a', metalness: 0.9, roughness: 0.28 })
+// The way out's case: a walnut frame with corner blocks and a keystone, on a
+// stepped, panelled plinth, trimmed in brass. Two draws in all.
+const PORTAL_SIZE = { width: 1.5, height: 2.3, centre: ALBUM_HANG_HEIGHT - 0.25 }
+const portalWood = () => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#4d2d1a', roughness: 0.44 }), 'wood', { scale: 5, axis: [1, 0, 0], grime: 0.2, bump: 0.35 })
+const PORTAL_BRASS = new THREE.MeshStandardMaterial({ color: '#d0a561', metalness: 0.9, roughness: 0.3 })
+function portalGeometry() {
+    const { width, height, centre } = PORTAL_SIZE
+    const wood = []
+    const brass = []
+    const slab = (into, [w, h, d], [x, y, z], radius = 0.012) => into.push(new RoundedBoxGeometry(w, h, d, 1, Math.min(radius, w / 2.2, h / 2.2, d / 2.2)).translate(x, y, z))
+    const plinth = centre - height / 2 - 0.18
+    // Plinth: a wide foot, the panelled body and an overhanging cap.
+    slab(wood, [width + 0.8, 0.09, 0.68], [0, 0.045, 0])
+    slab(wood, [width + 0.7, 0.05, 0.6], [0, 0.115, 0])
+    slab(wood, [width + 0.62, plinth - 0.2, 0.5], [0, 0.14 + (plinth - 0.2) / 2, 0])
+    slab(wood, [width + 0.72, 0.05, 0.6], [0, plinth - 0.055, 0])
+    slab(wood, [width + 0.8, 0.045, 0.67], [0, plinth - 0.01, 0])
+    const panel = (width + 0.62) / 3
+    const tall = plinth - 0.34
+    for (const face of [-1, 1]) {
+        slab(brass, [width + 0.64, 0.012, 0.012], [0, 0.152, face * 0.252], 0.004)
+        slab(brass, [width + 0.64, 0.012, 0.012], [0, plinth - 0.09, face * 0.252], 0.004)
+        for (const column of [-1, 0, 1]) {
+            const x = column * panel
+            const y = 0.14 + (plinth - 0.2) / 2
+            slab(wood, [panel - 0.18, Math.max(0.04, tall - 0.06), 0.03], [x, y, face * 0.25], 0.014)
+            for (const side of [-1, 1]) {
+                slab(brass, [0.01, tall, 0.012], [x + side * (panel / 2 - 0.05), y, face * 0.252], 0.004)
+                slab(brass, [panel - 0.09, 0.01, 0.012], [x, y + side * tall / 2, face * 0.252], 0.004)
+            }
+        }
+    }
+    // Frame: stepped posts and rails, square blocks at the corners, a keystone.
+    for (const side of [-1, 1]) {
+        slab(wood, [0.15, height, 0.18], [side * (width / 2 + 0.085), centre, 0])
+        slab(wood, [0.075, height, 0.24], [side * (width / 2 + 0.115), centre, 0], 0.02)
+        slab(wood, [width, 0.15, 0.18], [0, centre + side * (height / 2 + 0.085), 0])
+        slab(wood, [width, 0.075, 0.24], [0, centre + side * (height / 2 + 0.115), 0], 0.02)
+        slab(brass, [0.022, height, 0.05], [side * (width / 2 + 0.004), centre, 0.055], 0.008)
+        slab(brass, [width, 0.022, 0.05], [0, centre + side * (height / 2 + 0.004), 0.055], 0.008)
+        for (const end of [-1, 1]) {
+            const at = [end * (width / 2 + 0.09), centre + side * (height / 2 + 0.09), 0]
+            slab(wood, [0.2, 0.2, 0.27], at, 0.016)
+            for (const face of [-1, 1]) brass.push(new THREE.SphereGeometry(0.045, 14, 8).scale(1, 1, 0.4).translate(at[0], at[1], face * 0.135),
+                new THREE.TorusGeometry(0.066, 0.007, 6, 20).translate(at[0], at[1], face * 0.137))
+        }
+    }
+    slab(wood, [0.2, 0.22, 0.28], [0, centre + height / 2 + 0.1, 0], 0.03)
+    const merge = parts => {
+        const flat = parts.map(part => (part.index ? part.toNonIndexed() : part))
+        const merged = mergeGeometries(flat, false)
+        flat.forEach(part => part.dispose())
+        return merged
+    }
+    return { wood: merge(wood), brass: merge(brass) }
+}
+// Made with the first room, then shared.
+let portalCase = null
 
 // The portal's name plate, sized to its text (see fitPlate): canvas pixels
 // per metre, so the lettering is equally sharp on every size of plate.
@@ -628,24 +687,11 @@ export function ExitPortal({ portal, label = 'Back to the album', colors = ['#2a
     })
     const plaque = useMemo(() => portalPlaque(label), [label])
     const [x, y, z] = portal.position
-    const width = 1.5
-    const height = 2.3
-    const floorY = y - height / 2 - 0.12
+    const { width, height } = PORTAL_SIZE
+    const frame = useMemo(() => portalCase ??= { ...portalGeometry(), walnut: portalWood() }, [])
     return <group position={[x, 0, z]} rotation={[0, portal.rotationY, 0]}>
         <group position={[0, y, 0]}>
             <mesh material={material} position={[0, 0, 0.02]}><planeGeometry args={[width, height]} /></mesh>
-            {/* Frame: posts, lintel and a gold inner bead. */}
-            {[-1, 1].map(side => <mesh key={side} material={FRAME_DARK} position={[side * (width / 2 + 0.09), 0, 0]}>
-                <boxGeometry args={[0.18, height + 0.36, 0.22]} />
-            </mesh>)}
-            <mesh material={FRAME_DARK} position={[0, height / 2 + 0.09, 0]}><boxGeometry args={[width + 0.36, 0.18, 0.22]} /></mesh>
-            <mesh material={FRAME_DARK} position={[0, -height / 2 - 0.09, 0]}><boxGeometry args={[width + 0.36, 0.18, 0.22]} /></mesh>
-            {[-1, 1].map(side => <mesh key={`bead${side}`} material={FRAME_GOLD} position={[side * (width / 2 + 0.005), 0, 0.06]}>
-                <boxGeometry args={[0.03, height, 0.04]} />
-            </mesh>)}
-            {[-1, 1].map(side => <mesh key={`beadh${side}`} material={FRAME_GOLD} position={[0, side * (height / 2 + 0.005), 0.06]}>
-                <boxGeometry args={[width, 0.03, 0.04]} />
-            </mesh>)}
             {/* Its foot stays just above the lintel; a longer name makes it wider, then taller. */}
             <mesh position={[0, height / 2 + 0.23 + plaque.height / 2, 0.08]}>
                 <planeGeometry args={[plaque.width, plaque.height]} />
@@ -653,10 +699,8 @@ export function ExitPortal({ portal, label = 'Back to the album', colors = ['#2a
             </mesh>
             <Glow position={[0, 0, 0.25]} color={colors[1]} size={3.4} opacity={0.35} />
         </group>
-        {/* Plinth it stands on. */}
-        <mesh material={FRAME_DARK} position={[0, Math.max(0.06, floorY / 2), 0]}>
-            <boxGeometry args={[width + 0.7, Math.max(0.12, floorY), 0.6]} />
-        </mesh>
+        <mesh geometry={frame.wood} material={frame.walnut} dispose={null} />
+        <mesh geometry={frame.brass} material={PORTAL_BRASS} dispose={null} />
     </group>
 }
 

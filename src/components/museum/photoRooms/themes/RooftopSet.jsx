@@ -7,8 +7,9 @@ import { NEON, usePowered } from './RooftopPower'
 import { GlowPoints, GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { detailed } from './roomSurfaces'
+import { shrubCards, sprigTexture, treeMaterial } from './treeCards'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
-import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox, shrubGeometry,
+import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox,
     sphere, torus, tube } from './DriveInRooftopParts'
 
 // The Neon Rooftop's built pieces, modelled part by part: the access hut,
@@ -517,7 +518,8 @@ function buildPlanterParts(seed) {
     const add = partsBuilder()
     add.add('pot', lathe('planter', [[0, 0.02], [0.3, 0.0], [0.33, 0.04], [0.4, 0.6], [0.43, 0.62], [0.43, 0.67], [0.385, 0.67], [0.37, 0.62], [0, 0.62]], 28), [0, 0, 0])
     add.add('soil', cylinder(0.37, 0.37, 0.02, 20), [0, 0.63, 0])
-    add.add('leaves', shrubGeometry(seed, { blobs: 7, radius: 0.28, height: 0.95, spread: 0.18 }), [0, 0.62, 0], [0, 0, 0], 1, '#2a5a32')
+    // A clipped ball on a short stem, over a skirt of grasses.
+    add.add('shrub', shrubCards(seed, [[0, 0.62, 0, 0.34], [0.1, 0.2, 0.06, 0.2], [-0.12, 0.18, -0.05, 0.18]], { trunk: [0.035, 0.4] }), [0, 0.62, 0])
     add.add('leaves', bladesGeometry(seed + 1, { count: 22, height: 0.55, width: 0.03, lean: 0.7, spread: 0.2 }), [0, 0.62, 0], [0, 0, 0], 1, '#3e6a34')
     return add.build()
 }
@@ -538,6 +540,7 @@ export function LoungeFurniture({ chairs, table, planters, env }) {
             pot: detailed('concrete', { color: '#4b4d52', roughness: 0.85, metalness: 0.05, envMap: env, envMapIntensity: 0.4, vertexColors: true }, { tile: 0.7 }),
             soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
             leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
+            shrub: treeMaterial(sprigTexture()),
         }
     }, [env])
     const lounger = useMemo(() => loungerParts(), [])
@@ -811,8 +814,10 @@ const gardenParts = () => prebuilt('roof-garden', () => {
         const shrubs = bed === 2 ? 1 : Math.max(1, Math.round(w))
         for (let index = 0; index < shrubs; index += 1) {
             const tall = bed === 2
-            add.add('leaves', shrubGeometry(60 + bed * 3 + index, tall ? { blobs: 8, radius: 0.26, height: 1.5, spread: 0.12 } : { blobs: 6, radius: 0.22, height: 0.55, spread: 0.16 }),
-                [x + (shrubs > 1 ? (index - (shrubs - 1) / 2) * (w / shrubs) : 0), 0.61, z + (random() - 0.5) * 0.1], [0, random() * 6, 0], 1, tall ? '#2d5a34' : '#376a38')
+            // A three-tier topiary in the square bed; loose rounded shrubs in the long ones.
+            const mounds = tall ? [[0, 0.5, 0, 0.3], [0, 0.95, 0, 0.23], [0, 1.31, 0, 0.16]] : [[0, 0.2, 0, 0.28], [0.24, 0.13, 0.05, 0.2], [-0.22, 0.14, -0.06, 0.22]]
+            add.add('shrub', shrubCards(60 + bed * 3 + index, mounds, tall ? { trunk: [0.03, 1.2] } : {}),
+                [x + (shrubs > 1 ? (index - (shrubs - 1) / 2) * (w / shrubs) : 0), 0.61, z + (random() - 0.5) * 0.1], [0, random() * 6, 0])
         }
         if (bed < 2) {
             for (let index = 0; index < 2; index += 1) {
@@ -847,6 +852,7 @@ export function GardenCorner({ env }) {
             cap: new THREE.MeshStandardMaterial({ map, color: '#b08a66', roughness: 0.7, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
             soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
             leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
+            shrub: treeMaterial(sprigTexture()),
             metal: metal('#25272b', 0.4, 0.7, env),
             light: new THREE.MeshBasicMaterial({ color: '#ffd9a0', toneMapped: false, vertexColors: true }),
         }

@@ -104,6 +104,45 @@ export const leafClumpTexture = () => paintedTexture('leaf-clump-1', TEXTURE_SIZ
     paintBark(context, size, random, ['#3a2f24', '#2a2118', '#524434', '#1f1811'])
 })
 
+// A sprig card for clipped shrubs: many small leaves, and blossom if wanted.
+export const sprigTexture = (blossom = false) => paintedTexture(`shrub-sprig-${blossom ? 'azalea' : 'green'}-1`, TEXTURE_SIZE, (context, size, random) => {
+    context.clearRect(0, 0, size, size)
+    const height = size * (1 - BARK - 0.02)
+    const place = spread => {
+        const angle = random() * Math.PI * 2
+        const r = Math.sqrt(random()) * spread * (0.86 + 0.14 * Math.sin(angle * 6))
+        return [size / 2 + Math.cos(angle) * r * size, height / 2 + Math.sin(angle) * r * height]
+    }
+    const tones = ['#1b3014', '#28451c', '#365a25', '#47702f', '#5f8a3f']
+    for (let index = 0; index < 620; index += 1) {
+        const [x, y] = place(0.46)
+        const l = 13 + random() * 10
+        context.save()
+        context.translate(x, y)
+        context.rotate(random() * Math.PI * 2)
+        context.fillStyle = tones[Math.min(4, Math.floor(index / 620 * 3 + random() * 2.2))]
+        context.beginPath(); context.moveTo(-l / 2, 0)
+        context.quadraticCurveTo(0, -l * 0.5, l / 2, 0)
+        context.quadraticCurveTo(0, l * 0.5, -l / 2, 0)
+        context.fill()
+        context.restore()
+    }
+    if (blossom) for (let index = 0; index < 34; index += 1) {
+        const [x, y] = place(0.4)
+        const r = 9 + random() * 4
+        const [petal, heart] = [['#e8508a', '#a01c50'], ['#f28ab4', '#c23a70'], ['#d93a74', '#8a1440'], ['#f8c4da', '#d86a96']][Math.floor(random() * 4)]
+        const turn = random() * 6
+        for (let k = 0; k < 5; k += 1) {
+            const a = turn + k / 5 * Math.PI * 2
+            context.fillStyle = petal
+            context.beginPath(); context.ellipse(x + Math.cos(a) * r * 0.62, y + Math.sin(a) * r * 0.62, r * 0.62, r * 0.44, a, 0, Math.PI * 2); context.fill()
+        }
+        context.fillStyle = heart
+        context.beginPath(); context.arc(x, y, r * 0.28, 0, Math.PI * 2); context.fill()
+    }
+    paintBark(context, size, random, ['#8a7f70', '#776c5e', '#a09584', '#6a6054'])
+})
+
 // Cut-out foliage. A canvas keeps no colour where it is clear, so filtering
 // blends every edge toward black: dividing by the coverage takes that back
 // out. Shrunk far away, thin needles fall under the cut and trees go bald:
@@ -228,6 +267,58 @@ export function leafyGeometry(seed, { near = true } = {}) {
         }
         paint(card, p => (0.42 + 0.58 * Math.min(1, p.length() / 0.42)) * (0.72 + 0.28 * Math.min(1, Math.max(0, p.y / 0.4 + 0.5))))
         parts.push(card.translate(centre.x, centre.y, centre.z))
+    }
+    return join(parts)
+}
+
+// A clipped shrub: sprig cards standing off one or more mounds, each over a
+// dark core so no light shows through. `mounds` are [x, y, z, radius(, squash)];
+// `trunk` ([radius, height]) puts it on a stem, as a topiary.
+export function shrubCards(seed, mounds, { trunk = null, density = 1, tint = '#ffffff' } = {}) {
+    const random = seeded(seed)
+    const parts = []
+    const point = new THREE.Vector3()
+    const facing = new THREE.Vector3()
+    const turn = new THREE.Quaternion()
+    const forward = new THREE.Vector3(0, 0, 1)
+    const colour = new THREE.Color(tint)
+    const tinted = (geometry, shade) => {
+        paint(geometry, shade)
+        const colours = geometry.getAttribute('color')
+        for (let index = 0; index < colours.count; index += 1) colours.setXYZ(index, colours.getX(index) * colour.r, colours.getY(index) * colour.g, colours.getZ(index) * colour.b)
+        return geometry
+    }
+    if (trunk) parts.push(paint(bark(trunk[0] * 0.8, trunk[0], trunk[1], 7), () => 0.45))
+    for (const [x, y, z, radius, squash = 0.9] of mounds) {
+        const core = new THREE.IcosahedronGeometry(radius * 0.84, 1).scale(1, squash, 1)
+        const coreUv = core.getAttribute('uv')
+        for (let index = 0; index < coreUv.count; index += 1) coreUv.setXY(index, coreUv.getX(index), BARK * 0.4)
+        const coreColours = new Float32Array(coreUv.count * 3)
+        for (let index = 0; index < coreUv.count; index += 1) coreColours.set([0.045, 0.085, 0.03], index * 3)
+        core.setAttribute('color', new THREE.BufferAttribute(coreColours, 3))
+        parts.push(core.translate(x, y, z))
+        const cards = Math.round((46 + radius * 90) * density)
+        for (let index = 0; index < cards; index += 1) {
+            const v = 1 - (index + 0.5) / cards * 1.8
+            const ring = Math.sqrt(Math.max(0, 1 - v * v))
+            const angle = index * 2.39996 + random() * 0.5
+            point.set(Math.cos(angle) * ring, v, Math.sin(angle) * ring)
+            facing.copy(point).add(new THREE.Vector3(random() - 0.5, random() - 0.35, random() - 0.5).multiplyScalar(0.9)).normalize()
+            const size = radius * (0.62 + random() * 0.3)
+            const card = new THREE.PlaneGeometry(size, size)
+            const uv = card.getAttribute('uv')
+            for (let corner = 0; corner < 4; corner += 1) uv.setY(corner, BARK + 0.02 + uv.getY(corner) * (0.98 - BARK))
+            const lift = 0.9 + random() * 0.14
+            card.rotateZ(random() * 6).applyQuaternion(turn.setFromUnitVectors(forward, facing)).translate(point.x * radius * lift, point.y * radius * lift * squash, point.z * radius * lift)
+            const position = card.getAttribute('position')
+            const normal = card.getAttribute('normal')
+            for (let corner = 0; corner < 4; corner += 1) {
+                facing.fromBufferAttribute(position, corner).normalize()
+                normal.setXYZ(corner, facing.x, facing.y + 0.3, facing.z)
+            }
+            tinted(card, p => (0.5 + 0.5 * Math.min(1, p.length() / radius)) * (0.62 + 0.38 * Math.min(1, Math.max(0, p.y / radius * 0.6 + 0.6))))
+            parts.push(card.translate(x, y, z))
+        }
     }
     return join(parts)
 }
