@@ -14,7 +14,7 @@ import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
 import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { museumHallSconcePlacements } from '../../utils/museumSupport'
-import { BENCH_PALETTES, createMuseumRugGeometry } from '../../utils/museumRugs'
+import { BENCH_PALETTES, createMuseumRugGeometry, museumHallCarpetTexture, MUSEUM_HALL_CARPET } from '../../utils/museumRugs'
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
 import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_INNER_LEAF_COUNT, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
 import { shareTextureImage } from '../../utils/museumTextureShare'
@@ -331,39 +331,8 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
 function RunnerCarpet({ layout, materials }) {
     const textileMaps = useTextileMaps(materials, 3.1, layout.hallLength - 0.72)
     const texture = useMemo(() => {
-        const canvas = document.createElement('canvas')
-        canvas.width = 256
-        canvas.height = 1024
-        const context = canvas.getContext('2d')
-        const gradient = context.createLinearGradient(0, 0, 256, 0)
-        gradient.addColorStop(0, '#3b1017')
-        gradient.addColorStop(0.16, '#6d2430')
-        gradient.addColorStop(0.5, '#7e2b36')
-        gradient.addColorStop(0.84, '#6d2430')
-        gradient.addColorStop(1, '#3b1017')
-        context.fillStyle = gradient
-        context.fillRect(0, 0, 256, 1024)
-        context.strokeStyle = '#c49a5b'
-        context.lineWidth = 7
-        context.strokeRect(17, 0, 222, 1024)
-        context.strokeStyle = '#e0bd79'
-        context.lineWidth = 2
-        context.strokeRect(27, 0, 202, 1024)
-        for (let y = 70; y < 1024; y += 128) {
-            context.save()
-            context.translate(128, y)
-            context.rotate(Math.PI / 4)
-            context.strokeStyle = 'rgba(224, 189, 121, 0.58)'
-            context.lineWidth = 3
-            context.strokeRect(-18, -18, 36, 36)
-            context.restore()
-        }
-        const next = new THREE.CanvasTexture(canvas)
-        next.colorSpace = THREE.SRGBColorSpace
-        next.wrapS = THREE.RepeatWrapping
-        next.wrapT = THREE.RepeatWrapping
-        next.repeat.set(1, Math.max(2, layout.hallLength / 18))
-        next.anisotropy = 4
+        const next = shareTextureImage(museumHallCarpetTexture())
+        next.repeat.set(1, Math.max(2, Math.round(layout.hallLength / MUSEUM_HALL_CARPET.tileLength)))
         return next
     }, [layout.hallLength])
 

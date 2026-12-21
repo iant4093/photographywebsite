@@ -122,9 +122,9 @@ export function museumGalleryDisplayParts(display) {
         book(-0.47, 1.115, 0.015, '#39545a', 0.55, 0.09, 0.42, -0.065)
         book(-0.455, 1.205, 0.015, display.variant % 2 ? '#82554a' : '#9a8059', 0.49, 0.078, 0.36, 0.045)
         book(0.17, 0.295, 0, '#6a4446', 0.62, 0.095, 0.36, 0.055)
-        const vaseColor = ['#ded1b6', '#a3b6aa', '#c0a48e'][display.variant % 3]
+        const [vaseColor, budColor] = [['#7fa89a', '#d8c8a6'], ['#8e3a30', '#c9b184'], ['#46689a', '#dcd2bd']][display.variant % 3]
         place([0.51, 1.115, -0.035], [0.21, 0.66, 0.21], vaseColor, 'ceramic', 'vase')
-        place([0.16, 1.115, 0.04], [0.12, 0.36, 0.12], '#cfbf9f', 'ceramic', 'bud-vase')
+        place([0.16, 1.115, 0.04], [0.12, 0.36, 0.12], budColor, 'ceramic', 'bud-vase')
         // A joinery reveal under each drawer and an inset top rail give the
         // shallow console a made object scale without increasing its bounds.
         place([0, 0.927, 0.266], [0.009, 0.17, 0.003], '#251d19')

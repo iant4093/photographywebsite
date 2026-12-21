@@ -77,6 +77,14 @@ function chamferBox() {
     return geometry
 }
 
+// A thrown pot's profile: a smooth curve through its waypoints. Even steps
+// between waypoints keep the lathe's v, so the rim stays where the shading expects it.
+function thrown(waypoints, steps = 2) {
+    const curve = new THREE.SplineCurve(waypoints.map(point => new THREE.Vector2(...point)))
+    return curve.getPoints((waypoints.length - 1) * steps)
+        .map(point => new THREE.Vector2(THREE.MathUtils.clamp(point.x, 0, 1), THREE.MathUtils.clamp(point.y, 0, 1)))
+}
+
 function primitive(shape) {
     if (prototypes.has(shape)) return prototypes.get(shape)
     let geometry
@@ -87,16 +95,16 @@ function primitive(shape) {
     else if (shape === 'reading-cylinder') geometry = new THREE.CylinderGeometry(1, 1, 1, 12)
     else if (shape === 'lens-ring') geometry = new THREE.TorusGeometry(1, 0.065, 4, 24)
     else if (shape === 'ring') geometry = new THREE.TorusGeometry(1, 0.18, 9, 30)
-    else if (shape === 'vase') geometry = new THREE.LatheGeometry([
+    else if (shape === 'vase') geometry = new THREE.LatheGeometry(thrown([
         [0, 0], [0.66, 0], [0.74, 0.04], [0.82, 0.16], [0.89, 0.30], [0.90, 0.40], [0.84, 0.55], [0.66, 0.70],
         [0.50, 0.78], [0.41, 0.86], [0.39, 0.95], [0.42, 1], [0.31, 1], [0.30, 0.82],
         [0.56, 0.66], [0.78, 0.37], [0.59, 0.12], [0, 0.12],
-    ].map(point => new THREE.Vector2(...point)), 28)
-    else if (shape === 'bud-vase') geometry = new THREE.LatheGeometry([
+    ]), 26)
+    else if (shape === 'bud-vase') geometry = new THREE.LatheGeometry(thrown([
         [0, 0], [0.57, 0], [0.86, 0.13], [1, 0.35], [0.84, 0.58],
         [0.30, 0.76], [0.29, 1], [0.20, 1], [0.20, 0.73],
         [0.74, 0.52], [0.85, 0.33], [0.50, 0.11], [0, 0.11],
-    ].map(point => new THREE.Vector2(...point)), 22)
+    ]), 18)
     // A turned table leg, unit height: collar, vase-shaped column, ring and
     // tapered foot. Radius 0.5 at its widest, so `size` is its bounding box.
     else if (shape === 'turned-leg') geometry = new THREE.LatheGeometry([

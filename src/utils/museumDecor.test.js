@@ -297,8 +297,9 @@ describe('distributed gallery displays', () => {
         // sometimes a sculpture) add about 2.5k triangles to the same batches;
         // turned console legs and the cairn and bronze-knot works about 14k;
         // smooth-turned vases, rings and moulded plinth panels about 9k; round
-        // vase outlines and the tooled rules on every book cover about 11k.
-        expect(triangles).toBeLessThan(98_000)
+        // vase outlines and the tooled rules on every book cover about 11k;
+        // smoothly curved pots, whose outlines no longer show corners, 13k.
+        expect(triangles).toBeLessThan(112_000)
         const enormous = layoutFor([1000])
         expect(museumGalleryDisplays(enormous).filter(display => display.kind === 'reading-stand')).toHaveLength(4)
     })

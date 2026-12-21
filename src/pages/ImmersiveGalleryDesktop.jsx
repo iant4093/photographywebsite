@@ -12,7 +12,7 @@ import { MuseumPhotoRoom, preloadMuseumPhotoTheme } from '../components/museum/p
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { createMuseumRoomRunnerGeometry, createMuseumRugAtlas } from '../utils/museumRugs'
+import { createMuseumRoomRunnerGeometry, createMuseumRugAtlas, layMuseumRunnerCarpet, museumHallCarpetTexture } from '../utils/museumRugs'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../utils/museumAmbient'
 import { applyMuseumFinish, museumFinish } from '../utils/museumGalleryFinish'
 import { fetchAlbumForViewing, fetchAllAlbums } from '../utils/api'
@@ -221,16 +221,17 @@ const ARCH_MATERIALS = {
     panelFrame: standard('#8f806d', 0.78),
     panelField: standard('#b9aa95', 0.86),
     panelBase: standard('#6f5f4e', 0.72),
-    returns: standard('#b9aa95', 0.76),
+    // Door linings: panelled walnut, like the wainscot either side.
+    returns: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#5a3420', roughness: 0.5 }), 'wood'),
     pilaster: standard('#b9aa95', 0.74),
     doorBrass: standard('#927044', 0.42, 0.4),
     thresholdBrass: standard(GOLD, 0.38, 0.62),
     placardBrass: standard(GOLD, 0.35, 0.58),
     curtainEdge: standard('#a7804e', 0.38, 0.62),
-    curtainHem: standard('#87643a', 0.44, 0.52),
+    curtainHem: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c08f45', roughness: 0.6, metalness: 0.25, vertexColors: true, side: THREE.DoubleSide }), 'silk'),
     curtainRail: standard('#765630', 0.38, 0.58),
-    curtain: applyMuseumFinish(new THREE.MeshPhysicalMaterial({ color: '#4a1d2b', roughness: 0.82, metalness: 0.01, sheen: 0.72,
-        sheenColor: '#8d5261', sheenRoughness: 0.68, side: THREE.DoubleSide }), 'cloth'),
+    curtain: applyMuseumFinish(new THREE.MeshPhysicalMaterial({ color: '#6e1c2c', roughness: 0.8, metalness: 0, sheen: 0.8, vertexColors: true,
+        sheenColor: '#a0484f', sheenRoughness: 0.45, side: THREE.DoubleSide }), 'cloth'),
 }
 const INK = '#171411'
 const TEXTURE_ROOT = '/assets/museum/textures'
@@ -262,6 +263,7 @@ const PORTAL_PIERS = [-1, 1].flatMap(side => MUSEUM_PORTAL.pierSections.map(sect
 const PORTAL_ARCH_STONE_GEOMETRY = createMuseumArchBand(0, MUSEUM_PORTAL.bandWidth, MUSEUM_PORTAL.depth)
 const PORTAL_ARCH_REVEAL_GEOMETRY = createMuseumArchBand(0.035, 0.08, 0.018)
 const PORTAL_CURTAIN_GEOMETRY = makePortalCurtainGeometry()
+const PORTAL_CURTAIN_HEM_GEOMETRY = makePortalCurtainHemGeometry()
 const MUSEUM_ARTWORK_PLANE_GEOMETRY = new THREE.PlaneGeometry(2.66, 1.76)
 // Moulded frames, mounts and picture lights are triangulated once for the
 // whole museum and instanced per room: no per-room or per-painting builds.
@@ -1191,7 +1193,7 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             color={wallpaperTint(color)}
             emissiveMap={map}
             emissive="#d6a27b"
-            emissiveIntensity={1.3}
+            emissiveIntensity={2.2}
             roughness={0.84}
             metalness={0}
             sheen={0.16}
@@ -3117,36 +3119,54 @@ function useArchSpandrelShape() {
     }, [])
 }
 
-function makePortalCurtainGeometry() {
-    // Sample each full fold at multiple vertices. Fourteen segments landed the
-    // dominant sine wave exactly on its zero crossings and flattened the cloth
-    // back into the two rectangles this treatment was meant to replace.
-    // Folds run straight from top to bottom. Keep the original last two
-    // rows at the hem, where the scallop actually changes the surface.
-    const geometry = new THREE.PlaneGeometry(1, 1, 42, 3)
-    const uv = geometry.getAttribute('uv')
-    const rowY = [0.5, -0.375, -0.4375, -0.5]
+// A velvet curtain, unit wide and high: deep, uneven pleats pinched at the
+// heading and falling fuller to the floor, their valleys baked dark. The gold
+// braid and bullion fringe at the foot ride the same folds.
+function curtainPleat(across, down) {
+    // Pleats wander a little, as gathered cloth does; no two are one width.
+    const phase = across * Math.PI * 15 + Math.sin(across * 9.4 + 0.7) * 0.75 + Math.sin(across * 23) * 0.22 + down * Math.sin(across * 5.1) * 0.5
+    const crest = 0.5 + 0.5 * Math.sin(phase)
+    // Round crowns, narrow valleys.
+    const pleat = Math.pow(crest, 0.62)
+    const fullness = 0.62 + 0.38 * THREE.MathUtils.smoothstep(down, 0.02, 0.35)
+    return { z: -0.055 + pleat * 0.112 * fullness + Math.sin(across * 11 + down * 4) * 0.007, shade: 0.3 + 0.7 * pleat }
+}
+function curtainSheet(rows, place) {
+    const columns = 96
+    const geometry = new THREE.PlaneGeometry(1, 1, columns, rows.length - 1)
     const positions = geometry.getAttribute('position')
-    const vertex = new THREE.Vector3()
+    const uv = geometry.getAttribute('uv')
+    const colors = new Float32Array(positions.count * 3)
     for (let index = 0; index < positions.count; index += 1) {
-        vertex.fromBufferAttribute(positions, index)
-        vertex.y = rowY[Math.floor(index / (geometry.parameters.widthSegments + 1))]
-        uv.setY(index, vertex.y + 0.5)
-        const normalizedX = vertex.x + 0.5
-        const fold = (
-            Math.sin(normalizedX * Math.PI * 14) * 0.042
-            + Math.sin(normalizedX * Math.PI * 7) * 0.018
-        )
-        const scallop = vertex.y < -0.49
-            ? (0.018 + (Math.cos(normalizedX * Math.PI * 8) * 0.018))
-            : 0
-        positions.setXYZ(index, vertex.x, vertex.y + scallop, fold)
+        const across = (index % (columns + 1)) / columns
+        const down = rows[Math.floor(index / (columns + 1))]
+        const { y, z, shade } = place(across, down)
+        positions.setXYZ(index, across - 0.5, y, z)
+        uv.setY(index, y + 0.5)
+        colors.fill(shade, index * 3, index * 3 + 3)
     }
-    positions.needsUpdate = true
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     geometry.computeVertexNormals()
     geometry.computeBoundingBox()
     geometry.computeBoundingSphere()
     return geometry
+}
+function makePortalCurtainGeometry() {
+    return curtainSheet([0, 0.015, 0.04, 0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 0.95, 1], (across, down) => {
+        const { z, shade } = curtainPleat(across, down)
+        // Darker under the rail, and again where the cloth gathers on the floor.
+        const ends = (0.55 + 0.45 * THREE.MathUtils.smoothstep(down, 0, 0.12)) * (1 - 0.25 * THREE.MathUtils.smoothstep(down, 0.9, 1))
+        return { y: 0.5 - down, z, shade: shade * ends }
+    })
+}
+function makePortalCurtainHemGeometry() {
+    return curtainSheet([0.952, 0.96, 0.966, 0.972, 0.985, 0.999], (across, down) => {
+        const { z, shade } = curtainPleat(across, down)
+        // Braid above (proud, with a groove), fringe below it.
+        const braid = down < 0.97
+        const thread = braid ? 1 : 0.62 + 0.38 * Math.sin(across * Math.PI * 96)
+        return { y: 0.5 - down, z: z + (down === 0.96 ? 0.013 : 0.008), shade: (0.45 + 0.55 * shade) * thread }
+    })
 }
 
 function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIXTURES }) {
@@ -3444,9 +3464,7 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
             <mesh position={[-direction * ((panelWidth / 2) - 0.045), 0, 0.07]} scale={[0.045, 4.08, 0.055]} material={ARCH_MATERIALS.curtainEdge}>
                 <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
             </mesh>
-            <mesh position={[0, -2.015, 0.075]} scale={[panelWidth - 0.08, 0.055, 0.05]} material={ARCH_MATERIALS.curtainHem}>
-                <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-            </mesh>
+            <mesh geometry={PORTAL_CURTAIN_HEM_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtainHem} />
         </group>
     )
 
@@ -3734,6 +3752,8 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
         })]),
     ), [materials.fabric])
     useEffect(() => () => Object.values(runnerMaps).forEach(texture => texture.dispose()), [runnerMaps])
+    const runnerCarpet = useMemo(() => layMuseumRunnerCarpet(shareTextureImage(museumHallCarpetTexture()), room.centerZ), [room.centerZ])
+    useEffect(() => () => runnerCarpet.dispose(), [runnerCarpet])
     // The runner stops short of each salon rug, so rug fringe and bound
     // edges lie on the parquet rather than sinking into the runner pile.
     const runner = useMemo(() => createMuseumRoomRunnerGeometry(room, shellCenterX, Math.max(1, shellDepth - 0.48)), [room, shellCenterX, shellDepth])
@@ -3866,7 +3886,8 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
             // Each portal return is a jamb lining with a plinth block, a
             // capital and a raised panel facing the opening, all one draw.
             returns: both(direction => {
-                const z = room.centerZ + (direction * ((MUSEUM_DIMENSIONS.doorwayWidth / 2) + 0.12))
+                // Proud of the hall wall's plaster end, which it covers.
+                const z = room.centerZ + (direction * ((MUSEUM_DIMENSIONS.doorwayWidth / 2) + 0.095))
                 const proud = [thresholdCenterX + room.side * 0.01, z + direction * 0.01]
                 return [[box, [thresholdCenterX, 1.34, z], [thresholdDepth, 2.68, 0.22]],
                     [box, [proud[0], 0.13, proud[1]], [thresholdDepth + 0.02, 0.26, 0.24]],
@@ -3909,7 +3930,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                     skylights={skylights}
                 />
             {runner.fabric && <mesh geometry={runner.fabric} receiveShadow>
-                <meshStandardMaterial {...runnerMaps} normalScale={[0.26, 0.26]} color="#471f2a" roughness={0.96} />
+                <meshStandardMaterial {...runnerMaps} map={runnerCarpet} normalScale={[0.26, 0.26]} color="#d8c8c4" roughness={0.96} />
             </mesh>}
             {runner.edges && <mesh geometry={runner.edges}>
                 <meshPhysicalMaterial {...museumFinish('brass')} color="#a47a43" metalness={0.48} roughness={0.42} />
