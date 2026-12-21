@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { assemble, C, cylinder, rounded, unitCylinder, useDisposable } from './auroraStarshipParts'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { surfaceDetail } from '../kit'
 
 // The Aurora Tundra's lived-in odds and ends: a drying rack by the tent with
 // a plaid blanket, a scarf, mittens and socks pegged on it, boots left by the
@@ -143,8 +144,9 @@ prebuildWhenIdle([() => prebuilt('tundra-camp-cloth', clothGeometry), () => preb
 export default function CampClutter() {
     const [cloth, hard] = [prebuilt('tundra-camp-cloth', clothGeometry), prebuilt('tundra-camp-hard', hardGeometry)]
     const parts = useMemo(() => ({
-        clothMaterial: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, emissive: '#101c2c', emissiveIntensity: 0.35 }),
-        hardMaterial: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.25, emissive: '#101c2c', emissiveIntensity: 0.3 }),
+        // Wool blankets, sacks and canvas bags; moulded and painted camp gear.
+        clothMaterial: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, emissive: '#101c2c', emissiveIntensity: 0.35 }), 'canvas'),
+        hardMaterial: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.25, emissive: '#101c2c', emissiveIntensity: 0.3 }), 'plastic', { scale: 10 }),
     }), [])
     useDisposable(useMemo(() => Object.values(parts), [parts]))
     return <group name="asset:camp-clutter">

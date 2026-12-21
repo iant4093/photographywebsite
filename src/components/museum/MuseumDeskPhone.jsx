@@ -7,6 +7,7 @@ import { registerMuseumProp } from '../../utils/museumProps'
 import { MUSEUM_DESK_PHONE, museumPhoneRinging } from '../../utils/museumDeskPhone'
 import { playMuseumSound } from './museumSound'
 import { mergeMuseumPlacedParts } from './museumHallFinish'
+import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import './museumGalleryLifeSounds'
 
 // A black bakelite desk telephone at the end of the reception counter. Every
@@ -44,6 +45,24 @@ function dialTexture() {
     context.beginPath()
     context.arc(64, 64, 22, 0, Math.PI * 2)
     context.fill()
+    // Age on the enamel and the paper centre: faint flecks and a warm wear
+    // ring where fingers sweep round.
+    let seed = 0x3b9
+    const random = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        return seed / 4294967296
+    }
+    context.fillStyle = 'rgba(90, 72, 48, 0.12)'
+    for (let fleck = 0; fleck < 160; fleck += 1) {
+        const angle = random() * Math.PI * 2
+        const radius = random() * 62
+        context.fillRect(64 + Math.cos(angle) * radius, 64 + Math.sin(angle) * radius, 1 + random(), 1 + random())
+    }
+    context.strokeStyle = 'rgba(120, 92, 60, 0.12)'
+    context.lineWidth = 5
+    context.beginPath()
+    context.arc(64, 64, 56, 0, Math.PI * 2)
+    context.stroke()
     context.fillStyle = '#8e3b32'
     context.fillRect(50, 60, 28, 3)
     context.fillRect(54, 67, 20, 2)
@@ -92,8 +111,10 @@ function usePhoneKit() {
         const ring = new THREE.TorusGeometry(0.047, 0.004, 8, 32)
         const sides = place => [-1, 1].map(place)
         const kit = {
-            bakelite: new THREE.MeshPhysicalMaterial(BAKELITE),
-            nickel: new THREE.MeshStandardMaterial({ color: '#c9c2b4', metalness: 0.9, roughness: 0.22 }),
+            // Marbled bakelite and brushed nickel in the phone's own frame, so
+            // the finish stays put on the handset as it is lifted.
+            bakelite: applyMuseumFinish(new THREE.MeshPhysicalMaterial(BAKELITE), 'bakelite', { local: true }),
+            nickel: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c9c2b4', metalness: 0.9, roughness: 0.22 }), 'nickel', { local: true }),
             dialMap: dialTexture(),
             cord: new THREE.MeshStandardMaterial({ color: '#2a2422', roughness: 0.7 }),
             cradle: mergeMuseumPlacedParts([[new RoundedBoxGeometry(0.2, 0.02, 0.24, 3, 0.008), [0, 0.01, 0]], [bodyGeometry(), [0, 0.012, 0]],

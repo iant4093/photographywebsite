@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MUSEUM_FINISH, museumFinishKind } from './museumGalleryFinish'
 
 const prototypes = new Map()
 
@@ -255,7 +256,26 @@ export function createMuseumDisplayPartGeometry(part) {
         ceramic: { roughness: 0.4, metalness: 0 },
     }[part.surface || 'wood']
     const count = geometry.getAttribute('position').count
+    geometry.setAttribute('museumFinish', new THREE.Float32BufferAttribute(new Float32Array(count).fill(museumDisplayPartFinish(part)), 1))
     geometry.setAttribute('museumRoughness', new THREE.Float32BufferAttribute(new Float32Array(count).fill(part.roughness ?? defaults.roughness), 1))
     geometry.setAttribute('museumMetalness', new THREE.Float32BufferAttribute(new Float32Array(count).fill(part.metalness ?? defaults.metalness), 1))
     return geometry
+}
+
+const FINISH_TONE = {}
+// The surface finish a display part is drawn with (MUSEUM_FINISH): its own
+// `finish` if it names one, otherwise by surface. Wood takes the walnut maps;
+// metals split by tone into blackened iron, grey nickel and brass; everything
+// else on the "ceramic" batch is glazed unless it says it is paper, cloth,
+// leather or stone.
+export function museumDisplayPartFinish(part) {
+    if (part.finish) return museumFinishKind(part.finish)
+    const surface = part.surface || 'wood'
+    if (surface === 'wood') return MUSEUM_FINISH.none
+    if (surface === 'brass') {
+        const hsl = new THREE.Color(part.color).getHSL(FINISH_TONE, THREE.SRGBColorSpace)
+        if (hsl.l < 0.24) return MUSEUM_FINISH.iron
+        return hsl.s < 0.2 ? MUSEUM_FINISH.nickel : MUSEUM_FINISH.brass
+    }
+    return MUSEUM_FINISH.glaze
 }

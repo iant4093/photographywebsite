@@ -6,6 +6,7 @@ import { playMuseumSound } from '../../museumSound'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { asset, bake, compose, merge, part } from './forestZenGeometry'
 import { WATER_Y, koiGeometry } from './zenShapes'
+import { detailed } from './surfaceDetail'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
@@ -24,7 +25,7 @@ export function Tsukubai({ obstacle, active, bamboo }) {
     useMuseumSoundEmitter('water', [x + 0.24, 0.5, z], { reach: 8, active })
     const water = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0a1424', roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.92 }), [])
     const fall = useMemo(() => new THREE.MeshBasicMaterial({ color: '#cfe0ff', transparent: true, opacity: 0.5, depthWrite: false }), [])
-    const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#16120c', roughness: 0.9 }), [])
+    const dark = useMemo(() => detailed('stone', { color: '#16120c', roughness: 0.9 }, { tile: 0.4, stain: ['#2a3418', 0.4] }), [])
     useLayoutEffect(() => () => { water.dispose(); fall.dispose(); dark.dispose() }, [water, fall, dark])
     const pipeLength = Math.hypot(pipeFrom[0] - pipeTo[0], pipeFrom[1] - pipeTo[1])
     const pipeTilt = Math.atan2(pipeFrom[1] - pipeTo[1], pipeFrom[0] - pipeTo[0])
@@ -116,7 +117,7 @@ export function ShishiOdoshi({ obstacle, active, bamboo, stoneMaterial }) {
         const stoneScale = [0.2, (restBottom - 0.02) / stone.boundingBox.max.y, 0.18]
         return { tube, stone, stoneScale, fixed }
     }, [])
-    const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a2216', roughness: 0.9, side: THREE.DoubleSide }), [])
+    const dark = useMemo(() => detailed('stone', { color: '#2a2216', roughness: 0.9, side: THREE.DoubleSide }, { tile: 0.4, stain: ['#2a3418', 0.4] }), [])
     const fall = useMemo(() => new THREE.MeshBasicMaterial({ color: '#cfe0ff', transparent: true, opacity: 0.5, depthWrite: false }), [])
     useLayoutEffect(() => () => { tube.outer.dispose(); tube.inner.dispose(); stone.dispose(); fixed.cane.dispose(); fixed.ends.dispose(); dark.dispose(); fall.dispose() }, [tube, stone, fixed, dark, fall])
     useFrame(({ clock }) => {

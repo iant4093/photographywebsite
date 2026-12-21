@@ -12,6 +12,7 @@ import { createMuseumWheelchairs } from '../../utils/museumWheelchairs'
 import { registerMuseumProp, relayMuseumProp } from '../../utils/museumProps'
 import { playMuseumSound } from './museumSound'
 import './museumGalleryLifeSounds'
+import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 
 // The gallery cat: a tuxedo cat that walks the hall on its own schedule
 // (museumCat.js), sits, washes and naps, turns its head and eyes to visitors
@@ -267,17 +268,19 @@ function useCatKit() {
         const wing = new THREE.PlaneGeometry(0.075, 0.075).translate(0.0375, 0, 0).rotateX(-Math.PI / 2)
         const wingMap = mothWingTexture()
         return {
-            coat: new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.74 }),
-            fur: new THREE.MeshStandardMaterial({ color: FUR, roughness: 0.72 }),
-            white: new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.85 }),
-            pink: new THREE.MeshStandardMaterial({ color: '#c98a84', roughness: 0.6 }),
+            // Short fur (strands along the body, in clumps) in the cat's own
+            // frame, so it moves with it; bare skin on the nose and ears.
+            coat: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.74 }), 'fur', { local: true }),
+            fur: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: FUR, roughness: 0.72 }), 'fur', { local: true }),
+            white: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.85 }), 'fur', { local: true }),
+            pink: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c98a84', roughness: 0.6 }), 'leather', { local: true }),
             eye: new THREE.MeshStandardMaterial({ color: '#c8c055', roughness: 0.2, emissive: '#3a3610', emissiveIntensity: 0.6 }),
             pupil: new THREE.MeshStandardMaterial({ color: '#0b0a08', roughness: 0.15 }),
             glint: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
             whisker: new THREE.LineBasicMaterial({ color: '#f4efe4', transparent: true, opacity: 0.65 }),
             // Jade lacquer, so it shows against the dark desk and the red runner.
             lacquer: new THREE.MeshStandardMaterial({ color: '#2f7a5f', roughness: 0.2, metalness: 0.1, emissive: '#0c2a1f', emissiveIntensity: 0.6 }),
-            gold: new THREE.MeshStandardMaterial({ color: '#b9a066', roughness: 0.3, metalness: 0.85 }),
+            gold: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#b9a066', roughness: 0.3, metalness: 0.85 }), 'brass', { local: true }),
             mothWing: new THREE.MeshStandardMaterial({ map: wingMap, roughness: 0.9, transparent: true, alphaTest: 0.2, side: THREE.DoubleSide,
                 emissive: '#6e624b', emissiveIntensity: 0.9, depthWrite: false }),
             mothBody: new THREE.MeshStandardMaterial({ color: '#8a7a62', roughness: 0.9, transparent: true, emissive: '#3a3226', emissiveIntensity: 0.5 }),

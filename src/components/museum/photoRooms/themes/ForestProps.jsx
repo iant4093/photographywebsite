@@ -9,6 +9,7 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { createMuseumEmitter, playMuseumSound } from '../../museumSound'
 import { birdhouseAt } from './forestShapes'
 import { bake } from './forestZenGeometry'
+import { detailed } from './surfaceDetail'
 
 // Things to do in Firefly Glade: ring the shrine's bell (and fireflies rise
 // from the flowers), knock on the birdhouse (a robin pops out and flies off
@@ -241,10 +242,11 @@ export function ShrineBell({ screen, scope, active }) {
     const get = useThree(state => state.get)
     const ready = useCooldown(1.4)
     const materials = useMemo(() => ({
-        bronze: new THREE.MeshStandardMaterial({ color: '#c08a36', metalness: 0.8, roughness: 0.34, emissive: '#ffb040', emissiveIntensity: 0, vertexColors: true }),
-        hollow: new THREE.MeshStandardMaterial({ color: '#120c06', roughness: 0.9 }),
-        iron: new THREE.MeshStandardMaterial({ color: '#2a2018', metalness: 0.5, roughness: 0.5 }),
-        rope: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }),
+        // Cast bronze with verdigris in its hollows, a forged iron bracket, a hemp rope.
+        bronze: detailed('bronze', { color: '#c08a36', metalness: 0.8, roughness: 0.34, emissive: '#ffb040', emissiveIntensity: 0, vertexColors: true }, { tile: 0.3 }),
+        hollow: detailed('iron', { color: '#120c06', roughness: 0.9 }, { tile: 0.3 }),
+        iron: detailed('iron', { color: '#2a2018', metalness: 0.5, roughness: 0.5 }),
+        rope: detailed('cloth', { vertexColors: true, roughness: 0.95 }, { tile: 0.12 }),
     }), [])
     const suzu = prebuilt('forest-suzu', suzuGeometry)
     const rope = prebuilt('forest-bell-rope', ropeGeometry)
@@ -360,9 +362,10 @@ export function Birdhouse({ bench, scope, active }) {
     const timeline = useRef({ knock: -Infinity, bird: -Infinity, lastKnock: Infinity, lastBird: Infinity })
     const ready = useCooldown(0.6)
     const materials = useMemo(() => ({
-        back: new THREE.MeshStandardMaterial({ color: '#6a4a30', roughness: 0.85 }),
-        wing: new THREE.MeshStandardMaterial({ color: '#4e3522', roughness: 0.85 }),
-        breast: new THREE.MeshStandardMaterial({ color: '#e0662a', roughness: 0.8 }),
+        // Feathers (the beak and the glossy eye stay plain: too small to show more).
+        back: detailed('fur', { color: '#6a4a30', roughness: 0.85 }, { tile: 0.04 }),
+        wing: detailed('fur', { color: '#4e3522', roughness: 0.85 }, { tile: 0.04 }),
+        breast: detailed('fur', { color: '#e0662a', roughness: 0.8 }, { tile: 0.04 }),
         beak: new THREE.MeshStandardMaterial({ color: '#d8a040', roughness: 0.6 }),
         eye: new THREE.MeshStandardMaterial({ color: '#0a0806', roughness: 0.3 }),
     }), [])
@@ -455,7 +458,7 @@ export function StoneSkipping({ scope, active, ripples }) {
     const get = useThree(state => state.get)
     const throwState = useRef({ start: -Infinity, segments: [], last: Infinity, end: -Infinity, ring: 0, splash: 0, flashes: [0, 0, 0] })
     const geometry = useMemo(() => new THREE.SphereGeometry(0.045, 10, 6).scale(1, 0.38, 0.85), [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8a867a', roughness: 0.7 }), [])
+    const material = useMemo(() => detailed('stone', { color: '#8a867a', roughness: 0.7 }, { tile: 0.12, stain: ['#6a685e', 0.3] }), [])
     useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     const work = useMemo(() => ({ forward: new THREE.Vector3(), right: new THREE.Vector3() }), [])
     // Thrown by this visitor from their hand, or by someone else from the

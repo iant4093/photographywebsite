@@ -10,6 +10,7 @@ import {
     tintFog, useDaylight, useHappenings, useNightShade, usePuffs, useRoomLights, useSeason,
 } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
+import { detailed } from './surfaceDetail'
 import './roomAmbienceSounds'
 
 // Firefly Glade through the day and the year, and what wanders through it:
@@ -118,7 +119,8 @@ function deerParts() {
 // Built in idle time once this module has loaded, kept for later visits.
 prebuildWhenIdle([() => prebuilt('forest-fox', foxParts), () => prebuilt('forest-deer', deerParts)])
 
-const animalMaterial = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 })
+// Fur: fine fibre and uneven tone over the coat's vertex colours.
+const animalMaterial = () => detailed('fur', { vertexColors: true, roughness: 0.85 })
 
 // A four-legged gait: diagonal pairs swing together (a trot); `amount` 0 stands.
 function swingLegs(legs, phase, amount, reach = 0.5) {
@@ -285,7 +287,7 @@ function Owl({ life, active, sky }) {
                 [new THREE.ConeGeometry(0.06, 0.14, 6).rotateX(-Math.PI / 2), '#5a4430', [0, -0.02, -0.26]],
             ]),
             wing: bodyGeometry([[new THREE.ShapeGeometry(shape, 8).rotateX(-Math.PI / 2), '#5e4632']]),
-            material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }),
+            material: detailed('fur', { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }, { tile: 0.04 }),
         }
     }, [])
     useLayoutEffect(() => () => { body.dispose(); wing.dispose(); material.dispose() }, [body, wing, material])

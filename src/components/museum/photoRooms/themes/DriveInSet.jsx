@@ -2,8 +2,9 @@ import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { Glow, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
-import { CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, bake, checkerTexture, boothClutter, menuBoards, standKitchen } from './DriveInInteriors'
+import { CANVAS, CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, bake, boothClutter, menuBoards, standKitchen, tileMaterial } from './DriveInInteriors'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { detailed, surfaceDetail } from './surfaceDetail'
 import { DRIVE_IN_MARQUEE, DRIVE_IN_TOWER as TOWER } from '../../../../utils/museumDriveInLot'
 import { bar, box, cylinder, lathe, metal, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
 
@@ -54,11 +55,11 @@ function speakerParts() {
 
 export function SpeakerPosts({ posts, env }) {
     const materials = useMemo(() => ({
-        concrete: new THREE.MeshStandardMaterial({ color: '#8a877f', roughness: 0.95, vertexColors: true }),
+        concrete: detailed('concrete', { color: '#8a877f', roughness: 0.95, vertexColors: true }),
         steel: metal('#5b6266', 0.35, 0.75, env),
         grey: metal('#6f7579', 0.45, 0.5, env),
         housing: metal('#9aa1a4', 0.32, 0.6, env),
-        dark: new THREE.MeshStandardMaterial({ color: '#141516', roughness: 0.7, vertexColors: true }),
+        dark: detailed('rubber', { color: '#141516', roughness: 0.7, vertexColors: true }),
         grille: new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.7, metalness: 0.3 }),
     }), [env])
     const parts = useMemo(() => {
@@ -103,16 +104,16 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
         stucco,
         red: metal('#a8302f', 0.45, 0.2, env),
         trim: metal('#d8d2c4', 0.3, 0.6, env),
-        dark: new THREE.MeshStandardMaterial({ color: '#1c1a18', roughness: 0.7, vertexColors: true }),
-        wood: new THREE.MeshStandardMaterial({ color: '#7a5434', roughness: 0.6, vertexColors: true }),
-        concrete: new THREE.MeshStandardMaterial({ color: '#7c7a74', roughness: 0.95, vertexColors: true }),
-        board: new THREE.MeshStandardMaterial({ color: '#15181b', roughness: 0.6, vertexColors: true }),
-        inside: new THREE.MeshBasicMaterial({ color: '#e7b678', side: THREE.BackSide, toneMapped: false, vertexColors: true }),
+        dark: detailed('paint', { color: '#1c1a18', roughness: 0.7, vertexColors: true }),
+        wood: detailed('timber', { color: '#7a5434', roughness: 0.6, vertexColors: true }, { tile: 0.6 }),
+        concrete: detailed('concrete', { color: '#7c7a74', roughness: 0.95, vertexColors: true }),
+        board: detailed('paint', { color: '#15181b', roughness: 0.6, vertexColors: true }),
+        inside: surfaceDetail(new THREE.MeshBasicMaterial({ color: '#e7b678', side: THREE.BackSide, toneMapped: false, vertexColors: true }), 'paint', { tile: 0.8 }),
         glass: new THREE.MeshStandardMaterial({ color: '#cfe0ea', roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.16, envMap: env,
             envMapIntensity: 1.6, depthWrite: false, vertexColors: true }),
-        checker: new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.6 }),
-        awning: new THREE.MeshStandardMaterial({ map: awningTexture([2, 1]), roughness: 0.8 }),
-        clutter: new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ffe2bc' }),
+        checker: tileMaterial(),
+        awning: detailed('cloth', { map: awningTexture([2, 1]), roughness: 0.8 }, CANVAS),
+        clutter: surfaceDetail(new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ffe2bc' }), 'paint', { tile: 0.6 }),
     }), [stucco, env])
     useLayoutEffect(() => () => ['red', 'trim', 'dark', 'wood', 'concrete', 'board', 'inside', 'glass', 'checker', 'awning', 'clutter'].forEach(key => materials[key].dispose()), [materials])
     const parts = useMemo(() => {
@@ -208,7 +209,7 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
 // centre) over a roof at `roof`, its face at local z = `face`.
 export function SignFrame({ width, height, y, roof, face, depth = 0.1, posts = [-0.35, 0.35], backer = '#14181c', env, name }) {
     const materials = useMemo(() => ({
-        backer: new THREE.MeshStandardMaterial({ color: backer, roughness: 0.55, metalness: 0.4, envMap: env, envMapIntensity: 0.6, vertexColors: true }),
+        backer: metal(backer, 0.55, 0.4, env, { envMapIntensity: 0.6 }),
         trim: metal('#c9c3b4', 0.3, 0.8, env),
         steel: metal('#2e3236', 0.5, 0.7, env),
     }), [backer, env])
@@ -284,8 +285,8 @@ export function StandFittings({ env }) {
         steel: metal('#3a3e42', 0.45, 0.7, env),
         glass: new THREE.MeshStandardMaterial({ color: '#dfe9ee', roughness: 0.05, metalness: 0.4, transparent: true, opacity: 0.18, envMap: env,
             envMapIntensity: 1.6, depthWrite: false, vertexColors: true }),
-        valance: new THREE.MeshStandardMaterial({ map: awningTexture([1 / 2.4, 1]), roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }),
-        board: new THREE.MeshStandardMaterial({ color: '#4a3424', roughness: 0.6, vertexColors: true }),
+        valance: detailed('cloth', { map: awningTexture([1 / 2.4, 1]), roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }, CANVAS),
+        board: detailed('timber', { color: '#4a3424', roughness: 0.6, vertexColors: true }, { tile: 0.6 }),
         menu: new THREE.MeshBasicMaterial({ map: menuTexture(), toneMapped: false }),
     }), [env])
     const parts = useMemo(() => {
@@ -350,7 +351,7 @@ export function TowerFittings({ env }) {
     const materials = useMemo(() => ({
         trim: metal('#8a2c2c', 0.5, 0.15, env),
         steel: metal('#6a6d70', 0.45, 0.65, env),
-        dark: new THREE.MeshStandardMaterial({ color: '#1e2022', roughness: 0.7, vertexColors: true }),
+        dark: detailed('paint', { color: '#1e2022', roughness: 0.7, vertexColors: true }),
     }), [env])
     const parts = useMemo(() => {
         const add = partsBuilder()
@@ -420,11 +421,11 @@ const RESTROOM_GLOWS = RESTROOM_DOORS.map(x => ({ position: [x, 3.02, 2.45], col
 export function Restrooms({ position, rotationY, stucco, env }) {
     const materials = useMemo(() => ({
         stucco,
-        teal: new THREE.MeshStandardMaterial({ color: '#2e6f73', roughness: 0.6, metalness: 0.2, vertexColors: true }),
-        checker: new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.6 }),
+        teal: detailed('paint', { color: '#2e6f73', roughness: 0.6, metalness: 0.2, vertexColors: true }),
+        checker: tileMaterial(),
         door: metal('#3f6f74', 0.5, 0.3, env),
         steel: metal('#b4b8bc', 0.3, 0.8, env),
-        dark: new THREE.MeshStandardMaterial({ color: '#1e2022', roughness: 0.7, vertexColors: true }),
+        dark: detailed('paint', { color: '#1e2022', roughness: 0.7, vertexColors: true }),
         signs: new THREE.MeshBasicMaterial({ map: restroomSigns(), toneMapped: false }),
         bulb: new THREE.MeshBasicMaterial({ color: '#ffe6b8', toneMapped: false }),
     }), [stucco, env])
@@ -482,9 +483,9 @@ const gravelTexture = () => paintedTexture('drivein-roof-gravel', 256, (context,
 export function StandRoof({ env }) {
     const materials = useMemo(() => ({
         steel: metal('#9a9ea2', 0.42, 0.7, env),
-        dark: new THREE.MeshStandardMaterial({ color: '#2a2c2e', roughness: 0.75, vertexColors: true }),
+        dark: detailed('rubber', { color: '#2a2c2e', roughness: 0.75, vertexColors: true }),
         paint: metal('#d8d0bc', 0.55, 0.2, env, { envMapIntensity: 0.5 }),
-        copper: metal('#b0683c', 0.35, 0.85, env),
+        copper: metal('#b0683c', 0.35, 0.85, env, { kind: 'bronze', detail: { stain: ['#3f7a5e', 0.35] } }),
     }), [env])
     const parts = useMemo(() => {
         const add = partsBuilder()
@@ -578,7 +579,7 @@ export function GateTimbers({ env, x: centre, z }) {
             post: new THREE.MeshStandardMaterial({ map: post, ...reliefMaps(post, { strength: 1.8, roughness: [0.95, 0.8] }), vertexColors: true }),
             beam: new THREE.MeshStandardMaterial({ map: beam, ...reliefMaps(beam, { strength: 1.8, roughness: [0.95, 0.8] }), vertexColors: true }),
             steel: metal('#3a3d40', 0.5, 0.7, env),
-            concrete: new THREE.MeshStandardMaterial({ color: '#76736c', roughness: 0.95, vertexColors: true }),
+            concrete: detailed('concrete', { color: '#76736c', roughness: 0.95, vertexColors: true }),
         }
     }, [env])
     const parts = useMemo(() => {
@@ -609,7 +610,7 @@ const MARQUEE_POSTS = DRIVE_IN_MARQUEE.posts
 export function MarqueeFrame({ env }) {
     const materials = useMemo(() => ({
         steel: metal('#3d4247', 0.42, 0.7, env),
-        concrete: new THREE.MeshStandardMaterial({ color: '#76736c', roughness: 0.95, vertexColors: true }),
+        concrete: detailed('concrete', { color: '#76736c', roughness: 0.95, vertexColors: true }),
     }), [env])
     const parts = useMemo(() => {
         const add = partsBuilder()
@@ -681,8 +682,8 @@ function cooler(add, frame, colour) {
 export function CampThings({ chairs, coolers, env }) {
     const materials = useMemo(() => ({
         frame: metal('#2a2c30', 0.4, 0.7, env),
-        fabric: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, vertexColors: true }),
-        plastic: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.42, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
+        fabric: detailed('cloth', { color: '#ffffff', roughness: 0.85, vertexColors: true }, { tile: 0.12 }),
+        plastic: detailed('plastic', { color: '#ffffff', roughness: 0.42, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
     }), [env])
     const parts = useMemo(() => campParts(chairs, coolers), [chairs, coolers])
     return <Merged name="camp-things" parts={parts} materials={materials} />
@@ -708,7 +709,8 @@ const kitchenParts = windows => prebuilt(`drivein-kitchen:${windows}`, () => {
 
 export function StandInterior({ windows }) {
     const { geometry, glass } = useMemo(() => kitchenParts(windows), [windows])
-    const material = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), [])
+    // Lit by its baked lamps (unlit), with grain and wear over the flat paint and steel.
+    const material = useMemo(() => surfaceDetail(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'paint', { tile: 0.8 }), [])
     const glassMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#dfeef4', transparent: true, opacity: 0.16, depthWrite: false }), [])
     const wall = useMemo(() => new THREE.MeshBasicMaterial({ map: menuBoards(), color: '#a48b6e' }), [])
     useLayoutEffect(() => () => { geometry.dispose(); glass.dispose(); material.dispose(); glassMaterial.dispose(); wall.dispose() }, [geometry, glass, material, glassMaterial, wall])

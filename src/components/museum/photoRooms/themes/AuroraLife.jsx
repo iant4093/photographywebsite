@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { glowTexture, seeded } from '../kit'
+import { glowTexture, seeded, surfaceDetail } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useHappenings, useRoomLights } from './roomLife'
 import { DriftField, HappeningLoop } from './SkyLife'
@@ -111,7 +111,9 @@ function foxParts() {
 function Fox({ state }) {
     const parts = useMemo(() => foxParts(), [])
     // Winter-white, a little cream and grey so it shows against the snow.
-    const fur = useMemo(() => new THREE.MeshStandardMaterial({ color: '#d9d4c8', roughness: 0.9, emissive: '#262c38', emissiveIntensity: 0.3 }), [])
+    // Thick fur in soft clumps (it trots, so the detail is in its own space); nose and eyes glossy.
+    const fur = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d9d4c8', roughness: 0.9, emissive: '#262c38', emissiveIntensity: 0.3 }), 'wool',
+        { local: true, scale: 22, grimeColor: '#8a8478', grime: 0.3 }), [])
     const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#202428', roughness: 0.6 }), [])
     useEffect(() => () => {
         Object.values(parts).forEach(geometry => geometry.dispose())
@@ -298,16 +300,16 @@ function FestiveBulbs() {
     }, [])
     const material = useMemo(() => new THREE.PointsMaterial({ size: 0.85, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity: 0.95,
         depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), [])
-    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose() }, [geometry, wire, material])
+    // Weathered spruce poles.
+    const pole = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#3a2c20', roughness: 0.9 }), 'wood', { scale: 8 }), [])
+    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose(); pole.dispose() }, [geometry, wire, material, pole])
     useFrame(({ clock }) => { material.opacity = 0.8 + 0.15 * Math.sin(clock.elapsedTime * 0.9) })
     return <group>
         <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
         <lineSegments geometry={wire}><lineBasicMaterial color="#1a1612" /></lineSegments>
         {/* A pole between the tent and the igloo, and a stick pushed into the igloo's top. */}
-        <mesh position={[-11.4, 1.15, -17.2]}><cylinderGeometry args={[0.035, 0.045, 2.3, 8]} />
-            <meshStandardMaterial color="#3a2c20" roughness={0.9} /></mesh>
-        <mesh position={[-9.72, 2.33, -15.15]}><cylinderGeometry args={[0.02, 0.025, 0.5, 6]} />
-            <meshStandardMaterial color="#3a2c20" roughness={0.9} /></mesh>
+        <mesh material={pole} position={[-11.4, 1.15, -17.2]}><cylinderGeometry args={[0.035, 0.045, 2.3, 8]} /></mesh>
+        <mesh material={pole} position={[-9.72, 2.33, -15.15]}><cylinderGeometry args={[0.02, 0.025, 0.5, 6]} /></mesh>
     </group>
 }
 

@@ -13,6 +13,7 @@ import { likelyRoomQuality, prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { asset, bake, board, compose, craggy, merge, part, pick, swaying, taperedTube, underside, useShaderTime } from './forestZenGeometry'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
+import { detailed } from './surfaceDetail'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -438,18 +439,29 @@ const MATERIALS = {
         return this._maple ??= swaying(new THREE.MeshStandardMaterial({ map: mapleTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.7,
             emissive: '#2a0806', emissiveIntensity: 0.5 }), 0.04, 'zen-sway', [1.2, 1.0])
     },
-    get stalk() { return this._stalk ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-stalk', [1, 7], false), roughness: 0.45 }) },
+    // Waxy culms: the node ridges raised, glossy between the dull streaks.
+    get stalk() {
+        const map = bambooTexture('zen-bamboo-stalk', [1, 7], false)
+        return this._stalk ??= new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2, roughness: [0.6, 0.32] }) })
+    },
     get bambooLeaves() { return this._bambooLeaves ??= swaying(new THREE.MeshStandardMaterial({ map: bambooLeafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.6 }), 0.08, 'zen-sway', [1.2, 1.0]) },
     get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
     get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }) },
     get fence() { return this._fence ??= staggered(new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' })) },
-    get cord() { return this._cord ??= new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 }) },
+    get cord() { return this._cord ??= detailed('cloth', { color: '#ffffff', roughness: 0.95 }, { tile: 0.06 }) },
     get rail() { return this._rail ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-rail', [8, 1], true), roughness: 0.5, vertexColors: true, color: '#b0a088' }) },
     get pad() { return this._pad ??= new THREE.MeshStandardMaterial({ map: padTexture(), roughness: 0.35, side: THREE.DoubleSide }) },
-    get lotus() { return this._lotus ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, emissive: '#5a2040', emissiveIntensity: 0.5, side: THREE.DoubleSide }) },
-    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), color: '#4a4c40', roughness: 0.95 }) },
-    get bronze() { return this._bronze ??= new THREE.MeshStandardMaterial({ color: '#c89a52', roughness: 0.42, metalness: 0.65, vertexColors: true }) },
-    get iron() { return this._iron ??= new THREE.MeshStandardMaterial({ color: '#1a1410', roughness: 0.7, metalness: 0.4 }) },
+    // Petals veined and flushed paler at the edges.
+    get lotus() {
+        return this._lotus ??= detailed('leaf', { vertexColors: true, roughness: 0.5, emissive: '#5a2040', emissiveIntensity: 0.5, side: THREE.DoubleSide },
+            { tile: 0.08, stain: ['#f4dce6', 0.3] })
+    },
+    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.95, 0.75] }), color: '#4a4c40' }) },
+    // Cast bronze lanterns with verdigris; dark forged iron.
+    get bronze() { return this._bronze ??= detailed('bronze', { color: '#c89a52', roughness: 0.42, metalness: 0.65, vertexColors: true }) },
+    get iron() { return this._iron ??= detailed('iron', { color: '#1a1410', roughness: 0.7, metalness: 0.4 }) },
+    // The roof's underside: dark boarded soffit.
+    get soffit() { return this._soffit ??= detailed('timber', { color: '#2a1a12', roughness: 0.9, side: THREE.DoubleSide }, { tile: 1.2 }) },
 }
 
 // Instanced canes with their nodes at their own heights (the texture shifted
@@ -1355,7 +1367,7 @@ function Pavilion({ screen, photo, portal }) {
         <mesh material={MATERIALS.deck} position={[0, 0.39, -24.5]}><boxGeometry args={[9.6, 0.14, 4.2]} /></mesh>
         <mesh geometry={frame} material={MATERIALS.lacquer} />
         <mesh geometry={roof} material={MATERIALS.tiles} position={[0, ROOF_Y + 0.15, -24.5]} />
-        <mesh geometry={roof} position={[0, ROOF_Y + 0.02, -24.5]}><meshStandardMaterial color="#2a1a12" roughness={0.9} side={THREE.DoubleSide} /></mesh>
+        <mesh geometry={roof} material={MATERIALS.soffit} position={[0, ROOF_Y + 0.02, -24.5]} />
         <mesh geometry={ridge} material={MATERIALS.tiles} />
         <mesh geometry={shoji} material={MATERIALS.shoji} />
         {/* The photo on a shoji screen: paper glowing round it, lattice over it. */}
@@ -1456,7 +1468,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         ]
         return sandMaterial(rings, [pond.position[0], pond.position[2], pond.size[0], pond.size[2]])
     }, [obstacles, pond])
-    const earth = useMemo(() => new THREE.MeshStandardMaterial({ map: earthTexture(), roughness: 1 }), [])
+    const earth = useMemo(() => new THREE.MeshStandardMaterial({ map: earthTexture(), ...reliefMaps(earthTexture(), { strength: 2, roughness: [1, 0.85] }) }), [])
     // The sand, with the pond sunk into it.
     const { sandShape, earthShape } = useMemo(() => {
         const hole = { x: pond.position[0], z: pond.position[2], rx: pond.size[0] / 2, rz: pond.size[2] / 2 }

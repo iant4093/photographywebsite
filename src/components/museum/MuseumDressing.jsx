@@ -21,8 +21,27 @@ import { shareTextureImage } from '../../utils/museumTextureShare'
 import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
 import { applyMuseumLeafSway } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
+import { applyMuseumFinish, museumFinish } from '../../utils/museumGalleryFinish'
 
 const DARK_BRASS = '#735332'
+// Procedural surface finishes (museumGalleryFinish): shader arithmetic only,
+// shared per finish, so no texture is painted or uploaded for any of them.
+const FINISH = {
+    brass: museumFinish('brass'),
+    stone: museumFinish('stone'),
+    plaster: museumFinish('plaster'),
+    wood: museumFinish('wood'),
+    cloth: museumFinish('cloth'),
+    glaze: museumFinish('glaze'),
+    soil: museumFinish('soil'),
+    glass: museumFinish('glass'),
+    stem: museumFinish('leaf', { local: true }),
+    silk: museumFinish('silk', { local: true }),
+    leaf: museumFinish('leaf', { local: true, chain: applyMuseumLeafSway, chainKey: 'leaf-sway' }),
+    // Display and reading batches: each part's own finish (paper, cloth,
+    // leather, stone, glaze, brass, nickel, iron) from the geometry.
+    display: museumFinish('none', { attribute: true, chain: applyMuseumDisplayResponse, chainKey: 'display-response' }),
+}
 // Triangulate both bench families (room salons, album bays) when this chunk
 // loads, so neither a room commit nor a portal arrival pays for it.
 createMuseumBenchGeometry([1.86, 0.42, 3.2])
@@ -294,17 +313,18 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
                     roughness={0.51}
                     clearcoat={0.18}
                     clearcoatRoughness={0.68}
+                    {...FINISH.glaze}
                 />
             </instancedMesh>
             <instancedMesh ref={soil} args={[PLANT_SOIL_GEOMETRY, undefined, plantCount]}>
-                <meshStandardMaterial color="#2a2119" vertexColors roughness={1} />
+                <meshStandardMaterial color="#2a2119" vertexColors roughness={1} {...FINISH.soil} />
             </instancedMesh>
             <instancedMesh ref={stems} args={[undefined, undefined, plantCount * MUSEUM_PLANT_FORM.leafCount]} castShadow={castDynamicShadows}>
                 <cylinderGeometry args={[0.75, 1, 1, 6, 1, true]} />
-                <meshStandardMaterial color="#3f5e37" roughness={0.88} />
+                <meshStandardMaterial color="#3f5e37" roughness={0.88} {...FINISH.stem} />
             </instancedMesh>
             <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, plantCount * PLANT_LEAVES_PER_PLANT]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} onBeforeCompile={applyMuseumLeafSway} />
+                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} {...FINISH.leaf} />
             </instancedMesh>
         </>
     )
@@ -366,7 +386,7 @@ function RunnerCarpet({ layout, materials }) {
                 <meshStandardMaterial map={texture} {...textileMaps} roughness={0.97} normalScale={[0.28, 0.28]} />
             </mesh>
             <mesh position={[0, 0.034, centerZ]} geometry={edgeGeometry}>
-                <meshStandardMaterial color="#c6a260" metalness={0.18} roughness={0.72} />
+                <meshStandardMaterial color="#c6a260" metalness={0.18} roughness={0.72} {...FINISH.brass} />
             </mesh>
         </group>
     )
@@ -378,7 +398,7 @@ function SalonRugs({ benches, texture }) {
     useEffect(() => () => geometry.dispose(), [geometry])
     return (
         <mesh geometry={geometry} receiveShadow>
-            <meshStandardMaterial map={texture} roughness={0.97} />
+            <meshStandardMaterial map={texture} roughness={0.97} {...FINISH.cloth} />
         </mesh>
     )
 }
@@ -397,7 +417,7 @@ function ReadingRoomDetails({ layout }) {
     useEffect(() => () => geometry.dispose(), [geometry])
     return (
         <mesh geometry={geometry}>
-            <meshStandardMaterial vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} />
+            <meshStandardMaterial vertexColors roughness={1} metalness={1} {...FINISH.display} />
         </mesh>
     )
 }
@@ -438,6 +458,7 @@ function VitrineGlass({ displays }) {
                 metalness={0.04}
                 clearcoat={0.82}
                 clearcoatRoughness={0.14}
+                {...FINISH.glass}
             />
         </instancedMesh>
     )
@@ -468,8 +489,8 @@ export function MuseumDisplayBatch({ displays, materials }) {
     return (
         <group>
             {geometries.wood && <mesh geometry={geometries.wood}><meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} normalScale={[0.2, 0.2]} roughnessMap={materials.joinery.roughnessMap} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
-            {geometries.brass && <mesh geometry={geometries.brass}><meshStandardMaterial {...materials.brass} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
-            {geometries.ceramic && <mesh geometry={geometries.ceramic}><meshStandardMaterial {...materials.ceramic} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
+            {geometries.brass && <mesh geometry={geometries.brass}><meshStandardMaterial {...materials.brass} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
+            {geometries.ceramic && <mesh geometry={geometries.ceramic}><meshStandardMaterial {...materials.ceramic} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
             <VitrineGlass displays={displays} />
         </group>
     )
@@ -534,7 +555,7 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
                 <meshStandardMaterial color="#ffffff" vertexColors {...woodMaps} normalScale={[0.2, 0.2]} roughness={0.9} />
             </instancedMesh>
             <instancedMesh ref={brass} args={[geometry.brass, undefined, benches.length]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color={DARK_BRASS} metalness={0.72} roughness={0.28} />
+                <meshStandardMaterial color={DARK_BRASS} metalness={0.72} roughness={0.28} {...FINISH.brass} />
             </instancedMesh>
             <SalonRugs benches={benches} texture={materials.rugs.map} />
         </>
@@ -556,7 +577,8 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
         <group position={desk.position}>
             <mesh castShadow receiveShadow position={desk.base.position}>
                 <RoundedBoxShape size={desk.base.size} radius={desk.base.radius} segments={4} />
-                <meshPhysicalMaterial color="#281a14" roughness={0.62} clearcoat={0.12} />
+                {/* Ebonised plinth: dark-stained grain under a thin lacquer. */}
+                <meshPhysicalMaterial color="#2f1f17" roughness={0.62} clearcoat={0.12} {...FINISH.wood} />
             </mesh>
             <mesh geometry={facadeGeometry} castShadow receiveShadow>
                 <WoodMaterial materials={materials} color="#bba18b" roughness={0.95} />
@@ -568,7 +590,7 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
             </mesh>
             <mesh position={desk.panel.position} castShadow>
                 <RoundedBoxShape size={desk.panel.size} radius={desk.panel.radius} segments={4} />
-                <meshPhysicalMaterial color="#201917" roughness={0.66} clearcoat={0.14} clearcoatRoughness={0.66} />
+                <meshPhysicalMaterial color="#241b18" roughness={0.66} clearcoat={0.14} clearcoatRoughness={0.66} {...FINISH.wood} />
             </mesh>
             <mesh position={desk.insert.position}>
                 <RoundedBoxShape size={desk.insert.size} radius={desk.insert.radius} segments={3} />
@@ -580,7 +602,7 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
                 <meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} roughnessMap={materials.joinery.roughnessMap} normalScale={[0.2, 0.2]} color="#bba18b" vertexColors roughness={0.92} />
             </mesh>
             <mesh geometry={detail.brass}>
-                <meshPhysicalMaterial color="#9a7441" metalness={0.68} roughness={0.3} clearcoat={0.2} />
+                <meshPhysicalMaterial color="#9a7441" metalness={0.68} roughness={0.3} clearcoat={0.2} {...FINISH.brass} />
             </mesh>
             <LabelPlane
                 title="Ian Truong Photography"
@@ -683,6 +705,36 @@ function drawEntranceBoard(context, x, width, height, kind) {
     context.translate(x, 0)
     context.fillStyle = '#1e1915'
     context.fillRect(0, 0, width, height)
+    // Printed on a dark, slightly fibrous card: a soft mottle, flecks in the
+    // stock and a faint darkening toward the frame.
+    let seed = kind === 'guide' ? 0x2f6b : 0x51c3
+    const random = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        return seed / 4294967296
+    }
+    for (let blot = 0; blot < 18; blot += 1) {
+        const bx = random() * width
+        const by = random() * height
+        const radius = 60 + random() * 160
+        const mottle = context.createRadialGradient(bx, by, 0, bx, by, radius)
+        mottle.addColorStop(0, random() < 0.5 ? 'rgba(70, 58, 46, 0.16)' : 'rgba(8, 6, 5, 0.18)')
+        mottle.addColorStop(1, 'rgba(0, 0, 0, 0)')
+        context.fillStyle = mottle
+        context.fillRect(bx - radius, by - radius, radius * 2, radius * 2)
+    }
+    context.fillStyle = 'rgba(214, 196, 168, 0.07)'
+    for (let fleck = 0; fleck < 700; fleck += 1) {
+        context.fillRect(random() * width, random() * height, 1 + random() * 3.5, 1 + random() * 1.2)
+    }
+    context.fillStyle = 'rgba(0, 0, 0, 0.18)'
+    for (let fleck = 0; fleck < 300; fleck += 1) {
+        context.fillRect(random() * width, random() * height, 1 + random() * 2, 1 + random() * 2)
+    }
+    const edge = context.createRadialGradient(width / 2, height / 2, Math.min(width, height) * 0.35, width / 2, height / 2, Math.max(width, height) * 0.72)
+    edge.addColorStop(0, 'rgba(0, 0, 0, 0)')
+    edge.addColorStop(1, 'rgba(0, 0, 0, 0.32)')
+    context.fillStyle = edge
+    context.fillRect(0, 0, width, height)
     context.strokeStyle = '#b8935a'
     context.lineWidth = 6
     context.strokeRect(26, 26, width - 52, height - 52)
@@ -755,6 +807,12 @@ function drawEntranceBoard(context, x, width, height, kind) {
     context.restore()
 }
 
+// The entrance piers and lintel: the gallery's plain plaster (same colour
+// and baked warmth as its doorway piers) with a trowelled, painted finish.
+const ENTRANCE_PLASTER = applyMuseumFinish(new THREE.MeshStandardMaterial({
+    color: '#d8d1c5', emissive: '#8d6f59', emissiveIntensity: 0.055, roughness: 0.88, aoMapIntensity: 0,
+}), 'plaster')
+
 // Both boards share one canvas and one draw.
 function useEntranceBoards() {
     const result = useMemo(() => {
@@ -788,7 +846,7 @@ function useEntranceBoards() {
     return result
 }
 
-function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
+function LobbyEntrance({ LabelPlane }) {
     const z = 13.96
     const glass = useEntranceGlass()
     const boards = useEntranceBoards()
@@ -798,11 +856,12 @@ function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
                 <group key={x}>
                     <mesh position={[x, MUSEUM_DIMENSIONS.hallHeight / 2, 0]} receiveShadow>
                         <RoundedBoxShape size={[2.25, MUSEUM_DIMENSIONS.hallHeight, 0.28]} radius={0.065} segments={3} />
-                        <PlasterMaterial materials={materials} color="#d8d1c5" textured={false} />
+                        <primitive object={ENTRANCE_PLASTER} attach="material" />
                     </mesh>
                     <mesh position={[x, 1.45, -0.17]}>
                         <RoundedBoxShape size={[1.6, 2.25, 0.06]} radius={0.045} segments={3} />
-                        <meshStandardMaterial color="#c7b9a6" roughness={0.82} />
+                        {/* A honed limestone surround for each visitor board. */}
+                        <meshStandardMaterial color="#cdbfac" roughness={0.78} {...FINISH.stone} />
                     </mesh>
                 </group>
             ))}
@@ -816,22 +875,22 @@ function LobbyEntrance({ materials, LabelPlane, PlasterMaterial }) {
                     {[-1, 1].map(axis => (
                         <mesh key={axis} position={[axis * 1.08, 0, 0.06]}>
                             <RoundedBoxShape size={[0.07, 4.62, 0.08]} radius={0.025} segments={2} />
-                            <meshStandardMaterial color="#4d3d2d" metalness={0.24} roughness={0.52} />
+                            <meshStandardMaterial color="#4d3d2d" metalness={0.24} roughness={0.52} {...FINISH.brass} />
                         </mesh>
                     ))}
                     <mesh position={[0, 2.27, 0.06]}>
                         <RoundedBoxShape size={[2.23, 0.07, 0.08]} radius={0.025} segments={2} />
-                        <meshStandardMaterial color="#4d3d2d" metalness={0.24} roughness={0.52} />
+                        <meshStandardMaterial color="#4d3d2d" metalness={0.24} roughness={0.52} {...FINISH.brass} />
                     </mesh>
                 </group>
             ))}
             <mesh position={[0, (MUSEUM_DIMENSIONS.hallHeight + 4.525) / 2, 0]}>
                 <RoundedBoxShape size={[5.1, MUSEUM_DIMENSIONS.hallHeight - 4.525, 0.28]} radius={0.07} segments={3} />
-                <PlasterMaterial materials={materials} color="#d8d1c5" textured={false} />
+                <primitive object={ENTRANCE_PLASTER} attach="material" />
             </mesh>
             <LabelPlane title="The Photography Archive" subtitle="Est. 2026" position={[0, 5.4, -0.145]} rotation={[0, Math.PI, 0]} size={[4.35, 0.92]} />
             <mesh geometry={ENTRANCE_BRONZE_GEOMETRY}>
-                <meshStandardMaterial color="#5a4632" metalness={0.62} roughness={0.36} />
+                <meshStandardMaterial color="#5a4632" metalness={0.62} roughness={0.36} {...FINISH.brass} />
             </mesh>
             <mesh geometry={boards.geometry}>
                 <meshBasicMaterial map={boards.texture} toneMapped={false} />
@@ -932,10 +991,10 @@ function InstancedWallSconces({ placements }) {
             <instancedMesh ref={brass} args={[SCONCE_BRASS_GEOMETRY, undefined, placements.length]} castShadow frustumCulled={false}>
                 {/* Clearcoat was invisible on these few centimetres of dark
                     brass; the standard model skips its second specular lobe. */}
-                <meshStandardMaterial color={DARK_BRASS} metalness={0.76} roughness={0.28} />
+                <meshStandardMaterial color={DARK_BRASS} metalness={0.76} roughness={0.28} {...FINISH.brass} />
             </instancedMesh>
             <instancedMesh ref={shades} args={[SCONCE_SHADE_GEOMETRY, undefined, placements.length]} frustumCulled={false}>
-                <meshPhysicalMaterial color="#f3dfbd" emissive="#d99d51" emissiveIntensity={0.7} transparent opacity={0.84} roughness={0.45} side={THREE.DoubleSide} />
+                <meshPhysicalMaterial color="#f3dfbd" emissive="#d99d51" emissiveIntensity={0.7} transparent opacity={0.84} roughness={0.45} side={THREE.DoubleSide} {...FINISH.silk} />
             </instancedMesh>
             <instancedMesh ref={bulbs} args={[undefined, undefined, placements.length]} renderOrder={4} frustumCulled={false}>
                 <sphereGeometry args={[1, 12, 8]} />
@@ -958,7 +1017,7 @@ export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room,
     </>
 })
 
-export default memo(function MuseumDressing({ layout, materials, LabelPlane, PlasterMaterial, WoodMaterial, reflectionsEnabled = true }) {
+export default memo(function MuseumDressing({ layout, materials, LabelPlane, WoodMaterial, reflectionsEnabled = true }) {
     const staticPlants = useMemo(() => [
         ...layout.dressing.lobbyPlants,
         ...layout.dressing.hallPlants,
@@ -972,7 +1031,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Pla
         <group>
             <EnvironmentLighting intensity={reflectionsEnabled ? 0.22 : 0.15} />
             <RunnerCarpet layout={layout} materials={materials} />
-            <LobbyEntrance materials={materials} LabelPlane={LabelPlane} PlasterMaterial={PlasterMaterial} />
+            <LobbyEntrance LabelPlane={LabelPlane} />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={staticPlants} materials={materials} />
             <ReadingRoomDetails layout={hallLayout} />

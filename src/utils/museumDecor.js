@@ -59,8 +59,9 @@ export function museumGalleryDisplayParts(display) {
             ...properties,
         })
     }
-    const paper = { roughness: 0.9, metalness: 0 }
-    const cloth = { roughness: 0.86, metalness: 0 }
+    const paper = { roughness: 0.9, metalness: 0, finish: 'paper' }
+    const cloth = { roughness: 0.86, metalness: 0, finish: 'cloth' }
+    const stone = { finish: 'stone' }
     let bookIndex = 0
     const book = (x, y, z, color, width = 0.52, height = 0.09, depth = 0.40, angle = 0) => {
         const objectId = `${display.id}-book-${bookIndex++}`
@@ -125,9 +126,9 @@ export function museumGalleryDisplayParts(display) {
         place([0, 0.837, 0.266], [1.43, 0.004, 0.003], '#251d19')
     } else if (display.kind === 'sculpture') {
         place([0, 0.055, 0], [0.78, 0.11, 0.66], '#9c826c', 'wood', 'chamfer')
-        place([0, 0.63, 0], [0.52, 1.0, 0.46], '#d2c3a6', 'ceramic', 'chamfer')
+        place([0, 0.63, 0], [0.52, 1.0, 0.46], '#d2c3a6', 'ceramic', 'chamfer', [0, 0, 0], stone)
         place([0, 0.14, 0], [0.60, 0.06, 0.54], '#a38755', 'brass', 'chamfer')
-        place([0, 1.14, 0], [0.68, 0.10, 0.60], '#e0d2b7', 'ceramic', 'chamfer')
+        place([0, 1.14, 0], [0.68, 0.10, 0.60], '#e0d2b7', 'ceramic', 'chamfer', [0, 0, 0], stone)
         place([0, 1.23, 0], [0.42, 0.08, 0.32], '#ac9981', 'wood', 'chamfer')
         // A sunk panel on each side of the column, ringed by a fine bead, and
         // a scotia under the cap, so the plinth reads as moulded stone.
@@ -136,11 +137,11 @@ export function museumGalleryDisplayParts(display) {
             const across = axis ? 0.44 : 0.38
             const at = (u, y, out) => (axis ? [u, y, sign * (face + out)] : [sign * (face + out), y, u])
             const size = (u, h) => (axis ? [u, h, 0.004] : [0.004, h, u])
-            place(at(0, 0.59, 0.0015), size(across, 0.58), '#c8b89b', 'ceramic', 'box', [0, 0, 0], { roughness: 0.7, metalness: 0 })
-            for (const y of [0.29, 0.89]) place(at(0, y, 0.003), size(across + 0.03, 0.012), '#e3d6bd', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0 })
-            for (const u of [-1, 1]) place(at(u * (across + 0.015) / 2, 0.59, 0.003), size(0.012, 0.61), '#e3d6bd', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0 })
+            place(at(0, 0.59, 0.0015), size(across, 0.58), '#c8b89b', 'ceramic', 'box', [0, 0, 0], { roughness: 0.7, metalness: 0, ...stone })
+            for (const y of [0.29, 0.89]) place(at(0, y, 0.003), size(across + 0.03, 0.012), '#e3d6bd', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0, ...stone })
+            for (const u of [-1, 1]) place(at(u * (across + 0.015) / 2, 0.59, 0.003), size(0.012, 0.61), '#e3d6bd', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0, ...stone })
         }
-        place([0, 1.1, 0], [0.56, 0.035, 0.5], '#bfae8f', 'ceramic', 'chamfer')
+        place([0, 1.1, 0], [0.56, 0.035, 0.5], '#bfae8f', 'ceramic', 'chamfer', [0, 0, 0], stone)
         // Three works rotate through the plinths, so a walk down the hall
         // meets a different piece at each one.
         const work = (display.variant || 0) % 3
@@ -153,7 +154,7 @@ export function museumGalleryDisplayParts(display) {
                 [0.22, 0.13, 0.18, -0.012, 0.9, '#6d5c4b', 0.26], [0.15, 0.10, 0.12, 0.02, -0.2, '#e2d9c8', 0.3],
                 [0.09, 0.07, 0.08, 0.006, 0.6, '#2f2d2a', 0.2],
             ]) {
-                place([x, y + height / 2, 0], [width, height, depth], color, 'ceramic', 'pebble', [0, yaw, 0], { roughness, metalness: 0 })
+                place([x, y + height / 2, 0], [width, height, depth], color, 'ceramic', 'pebble', [0, yaw, 0], { roughness, metalness: 0, ...stone })
                 y += height - 0.022
             }
         } else if (work === 2) {
@@ -200,13 +201,13 @@ export function museumGalleryDisplayParts(display) {
             beam([sx * 0.03, 0.105, sz * 0.03], [sx * 0.262, 0.07, sz * 0.262], 0.036, 0.028, '#3a332c', 'brass', iron)
             // Fork and wheel, the axle across the leg.
             seat([sx * 0.27, 0.06, sz * 0.27], [0.03, 0.03, 0.03], '#2f2a25', 'brass', 'chamfer', [0, angle, 0], iron)
-            seat([sx * 0.27, 0.0255, sz * 0.27], [0.025, 0.022, 0.025], '#1e1b19', 'ceramic', 'cylinder', [0, angle, Math.PI / 2], { roughness: 0.6, metalness: 0 })
+            seat([sx * 0.27, 0.0255, sz * 0.27], [0.025, 0.022, 0.025], '#1e1b19', 'ceramic', 'cylinder', [0, angle, Math.PI / 2], { roughness: 0.6, metalness: 0, finish: 'none' })
         }
         seat([0, 0.27, 0], [0.026, 0.3, 0.026], '#6e5a3c', 'brass', 'cylinder', [0, 0, 0], { roughness: 0.4, metalness: 0.8 })
         seat([0, 0.43, 0], [0.07, 0.03, 0.07], '#3a332c', 'brass', 'cylinder', [0, 0, 0], iron)
         seat([0, 0.455, 0], [0.3, 0.02, 0.26], '#3a332c', 'brass', 'chamfer', [0, 0, 0], iron)
         seat([0, 0.49, 0], [0.5, 0.05, 0.46], oak, 'wood', 'chamfer', [0, 0, 0], { fineShade: 'underface' })
-        seat([0, 0.527, 0.01], [0.44, 0.04, 0.4], '#5c2f27', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.58, metalness: 0, fineShade: 'underface' })
+        seat([0, 0.527, 0.01], [0.44, 0.04, 0.4], '#5c2f27', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.58, metalness: 0, fineShade: 'underface', finish: 'leather' })
         // Back: raked stiles, a crest rail, a lower rail and five spindles.
         const rake = (y, z) => [z - (y - 0.51) * 0.16, y]
         for (const side of [-1, 1]) {
@@ -278,10 +279,10 @@ export function museumReadingProps(layout) {
         const rotate = (dx, dz) => [x + dx * Math.cos(angle) + dz * Math.sin(angle), z - dx * Math.sin(angle) + dz * Math.cos(angle)]
         const part = (dx, dy, dz, size, tone, properties = {}) => {
             const [px, pz] = rotate(dx, dz)
-            place([px, y + dy, pz], size, tone, [0, angle, 0], 'box', properties)
+            place([px, y + dy, pz], size, tone, [0, angle, 0], 'box', { finish: 'cloth', ...properties })
         }
         part(0, 0.009, 0, [width, 0.018, depth], color, { fineShade: 'underface' })
-        part(0, height / 2, 0, [width - 0.045, height - 0.036, depth - 0.035], '#d9cdb5', { shape: 'page-block', fineShade: 'paper-edge', roughness: 0.9 })
+        part(0, height / 2, 0, [width - 0.045, height - 0.036, depth - 0.035], '#d9cdb5', { shape: 'page-block', fineShade: 'paper-edge', roughness: 0.9, finish: 'paper' })
         part(0, height - 0.009, 0, [width, 0.018, depth], color, { fineShade: 'underface' })
         part(-width / 2 + 0.012, height / 2, 0, [0.024, height - 0.036, depth], color)
         part(0, height + 0.002, -depth * 0.12, [width * 0.52, 0.004, 0.022], '#b89b61')
@@ -299,11 +300,11 @@ export function museumReadingProps(layout) {
         book(deskX - 1.35, deskTop + 0.193, deskZ, 0.54, 0.73, 0.075, '#a39577', -0.025)
 
         // An open guestbook and its pen give reception a small human presence.
-        place([deskX + 0.08, deskTop + 0.012, deskZ + 0.02], [0.98, 0.024, 0.65], '#43322a')
+        place([deskX + 0.08, deskTop + 0.012, deskZ + 0.02], [0.98, 0.024, 0.65], '#43322a', [0, 0, 0], 'box', { finish: 'leather' })
         for (const direction of [-1, 1]) {
-            place([deskX + 0.08 + direction * 0.24, deskTop + 0.034, deskZ + 0.02], [0.455, 0.022, 0.615], '#e5dcc9')
+            place([deskX + 0.08 + direction * 0.24, deskTop + 0.034, deskZ + 0.02], [0.455, 0.022, 0.615], '#e5dcc9', [0, 0, 0], 'box', { finish: 'paper' })
             for (let line = 0; line < 5; line += 1) {
-                place([deskX + 0.08 + direction * 0.24, deskTop + 0.046, deskZ - 0.14 + line * 0.068], [0.30 - (line % 3) * 0.04, 0.002, 0.008], '#a19580')
+                place([deskX + 0.08 + direction * 0.24, deskTop + 0.046, deskZ - 0.14 + line * 0.068], [0.30 - (line % 3) * 0.04, 0.002, 0.008], '#a19580', [0, 0, 0], 'box', { finish: 'paper' })
             }
         }
         const penYaw = -0.24
@@ -322,7 +323,7 @@ export function museumReadingProps(layout) {
         // A banker's lamp on the staff side of the counter: weighted brass foot,
         // stem and yoke under a cased green glass shade with brass end caps and
         // a pull chain. It reads from the hall and stays clear of the cat's path.
-        const lampMetal = { roughness: 0.3, metalness: 0.82, detail: 'reception-lamp' }
+        const lampMetal = { roughness: 0.3, metalness: 0.82, detail: 'reception-lamp', finish: 'brass' }
         const lamp = (position, size, color, shape = 'box', rotation = [0, 0, 0], properties = lampMetal) => {
             place([deskX - 0.76 + position[0], deskTop + position[1], deskZ - 0.43 + position[2]], size, color, rotation, shape, { detail: 'reception-lamp', ...properties })
         }
@@ -331,15 +332,15 @@ export function museumReadingProps(layout) {
         lamp([0, 0.15, 0], [0.011, 0.24, 0.011], '#a8874f', 'cylinder')
         lamp([0, 0.268, 0], [0.19, 0.012, 0.014], '#a8874f', 'box')
         for (const side of [-1, 1]) lamp([side * 0.09, 0.282, 0], [0.008, 0.024, 0.008], '#a8874f')
-        lamp([0, 0.3265, 0], [0.13, 0.065, 0.28], '#1f5a3a', 'half-round', [0, Math.PI / 2, 0], { roughness: 0.14, metalness: 0.05 })
-        lamp([0, 0.2955, 0], [0.122, 0.002, 0.272], '#efe3c2', 'box', [0, Math.PI / 2, 0], { roughness: 0.5, metalness: 0 })
+        lamp([0, 0.3265, 0], [0.13, 0.065, 0.28], '#1f5a3a', 'half-round', [0, Math.PI / 2, 0], { roughness: 0.14, metalness: 0.05, finish: 'glaze' })
+        lamp([0, 0.2955, 0], [0.122, 0.002, 0.272], '#efe3c2', 'box', [0, Math.PI / 2, 0], { roughness: 0.5, metalness: 0, finish: 'glaze' })
         for (const side of [-1, 1]) lamp([side * 0.141, 0.3255, 0], [0.138, 0.069, 0.006], '#b08f55', 'half-round', [0, Math.PI / 2, 0])
         lamp([0.05, 0.268, 0.02], [0.003, 0.05, 0.003], '#b08f55')
         lamp([0.05, 0.239, 0.02], [0.008, 0.012, 0.008], '#b08f55', 'chamfer')
         // A worn metal-and-leather camera, with its strap resting on the desk,
         // makes reception feel inhabited. It still shares the reading-detail draw.
-        const metal = { roughness: 0.32, metalness: 0.78 }
-        const leather = { roughness: 0.84, metalness: 0, fineShade: 'underface' }
+        const metal = { roughness: 0.32, metalness: 0.78, finish: 'nickel' }
+        const leather = { roughness: 0.84, metalness: 0, fineShade: 'underface', finish: 'leather' }
         const camera = (position, size, color, shape = 'box', rotation = [0, 0, 0], properties = leather) => {
             place([deskX + 1.42 + position[0], deskTop + position[1], deskZ + position[2]], size, color, rotation, shape, { detail: 'reception-camera', ...properties })
         }
@@ -352,7 +353,7 @@ export function museumReadingProps(layout) {
             camera([direction * 0.29, 0.235, -0.042], [0.020, 0.020, 0.05], '#aba18b', 'lens-ring', [0, 0, 0], metal)
         }
         camera([-0.045, 0.34, -0.005], [0.17, 0.05, 0.14], '#9c9482', 'chamfer', [0, 0, 0], metal)
-        camera([-0.045, 0.341, 0.067], [0.097, 0.027, 0.006], '#253637', 'box', [0, 0, 0], { roughness: 0.15, metalness: 0 })
+        camera([-0.045, 0.341, 0.067], [0.097, 0.027, 0.006], '#253637', 'box', [0, 0, 0], { roughness: 0.15, metalness: 0, finish: 'none' })
         camera([0.18, 0.327, -0.025], [0.043, 0.023, 0.043], '#baae94', 'cylinder', [0, 0, 0], metal)
         camera([0.18, 0.341, -0.025], [0.014, 0.007, 0.014], '#645e50', 'cylinder', [0, 0, 0], metal)
         for (const x of [-0.076, -0.014]) camera([x, 0.368, -0.006], [0.011, 0.006, 0.075], '#c3b9a4', 'box', [0, 0, 0], metal)
@@ -361,11 +362,11 @@ export function museumReadingProps(layout) {
             [0.195, 0.119, 0.006, '#9f9988'], [0.215, 0.119, 0.006, '#9f9988'],
             [0.24, 0.115, 0.04, '#282d2a'],
         ]) camera([0, 0.16, z], [radius, depth, radius], color, 'cylinder', [Math.PI / 2, 0, 0], metal)
-        camera([0, 0.16, 0.263], [0.096, 0.006, 0.096], '#253e40', 'cylinder', [Math.PI / 2, 0, 0], { roughness: 0.12, metalness: 0 })
+        camera([0, 0.16, 0.263], [0.096, 0.006, 0.096], '#253e40', 'cylinder', [Math.PI / 2, 0, 0], { roughness: 0.12, metalness: 0, finish: 'none' })
         camera([0, 0.16, 0.265], [0.105, 0.105, 0.1], '#b6ad96', 'lens-ring', [0, 0, 0], { ...metal, fineShade: 'lens' })
         for (let index = -3; index <= 3; index += 1) {
             const angle = index * 0.22
-            camera([Math.sin(angle) * 0.104, 0.16 + Math.cos(angle) * 0.104, 0.272], [0.003, index === 0 ? 0.008 : 0.005, 0.0015], '#eee2c8', 'box', [0, 0, -angle], { roughness: 0.75, metalness: 0 })
+            camera([Math.sin(angle) * 0.104, 0.16 + Math.cos(angle) * 0.104, 0.272], [0.003, index === 0 ? 0.008 : 0.005, 0.0015], '#eee2c8', 'box', [0, 0, -angle], { roughness: 0.75, metalness: 0, finish: 'paper' })
         }
         const strapPath = [
             [-0.29, 0.235, -0.042], [-0.35, 0.035, -0.165], [-0.32, 0.006, -0.28],
@@ -398,7 +399,7 @@ export function museumReadingProps(layout) {
         // need no photo requests, alpha layers or dedicated material.
         const sheetAngle = -0.09
         const sheet = (x, y, z, size, color) => {
-            place([deskX + 1.905 + x * Math.cos(sheetAngle) + z * Math.sin(sheetAngle), deskTop + y, deskZ + 0.245 - x * Math.sin(sheetAngle) + z * Math.cos(sheetAngle)], size, color, [0, sheetAngle, 0], 'box', { detail: 'contact-sheet', roughness: 0.93, metalness: 0, fineShade: 'underface' })
+            place([deskX + 1.905 + x * Math.cos(sheetAngle) + z * Math.sin(sheetAngle), deskTop + y, deskZ + 0.245 - x * Math.sin(sheetAngle) + z * Math.cos(sheetAngle)], size, color, [0, sheetAngle, 0], 'box', { detail: 'contact-sheet', roughness: 0.93, metalness: 0, fineShade: 'underface', finish: 'paper' })
         }
         sheet(0, 0.002, 0, [0.39, 0.003, 0.51], '#d8cfba')
         sheet(-0.063, 0.004, -0.222, [0.207, 0.001, 0.009], '#565d56')

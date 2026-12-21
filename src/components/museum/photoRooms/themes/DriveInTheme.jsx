@@ -17,7 +17,8 @@ import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInPr
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 import DriveInLife from './DriveInLife'
 import { CampThings, GateTimbers, MarqueeFrame, Restrooms, RoofGravel, SignFrame, SpeakerPosts, StandFittings, StandInterior, StandRoof, TicketBooth, TowerFittings } from './DriveInSet'
-import { CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, checkerTexture, standShell } from './DriveInInteriors'
+import { CANVAS, CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, standShell, tileMaterial } from './DriveInInteriors'
+import { detailed, surfaceDetail } from './surfaceDetail'
 import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_BAY, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BINS, DRIVE_IN_BLANKET, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_GATE,
     DRIVE_IN_LAMPS, DRIVE_IN_MARQUEE, DRIVE_IN_MOVING, DRIVE_IN_POLES, DRIVE_IN_ROWS, DRIVE_IN_TABLES, DRIVE_IN_TOWER as TOWER, driveInArcPoint, driveInArrivalCurve, fitSignLine } from '../../../../utils/museumDriveInLot'
 import { intersectsObstacle } from '../../../../utils/museumLayout'
@@ -659,20 +660,23 @@ function getCarKit() {
         plate: new THREE.BoxGeometry(0.32, 0.16, 0.02),
         antenna: new THREE.CylinderGeometry(0.005, 0.008, 1.0, 4),
         mirror: new THREE.BoxGeometry(0.06, 0.08, 0.12),
-        paint: new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05,
-            envMap: env, envMapIntensity: 1.25 }),
+        // Paint under a clear coat: a faint orange peel and road dust low
+        // down (the clear coat keeps its own gloss over it).
+        paint: surfaceDetail(new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05,
+            envMap: env, envMapIntensity: 1.25 }), 'paint', { albedo: [0.05, 0.1, 0.12], rough: [0.04, 0.06, 0.1], bumpScale: 0.25, stain: ['#5a4e42', 0.18] }),
         glassMaterial: new THREE.MeshStandardMaterial({ color: '#7d8ea3', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.55,
             envMap: env, envMapIntensity: 2.4, depthWrite: false, emissive: '#7d90aa', emissiveMap: glassSheen(), emissiveIntensity: 0.32 }),
-        chrome: new THREE.MeshStandardMaterial({ color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }),
-        capChrome: new THREE.MeshStandardMaterial({ color: '#e4e9ee', metalness: 1, roughness: 0.16, envMap: env, envMapIntensity: 1.6,
+        chrome: detailed('chrome', { color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }),
+        capChrome: detailed('chrome', { color: '#e4e9ee', metalness: 1, roughness: 0.16, envMap: env, envMapIntensity: 1.6,
             emissive: '#9aa4b0', emissiveMap: hubcapRings(), emissiveIntensity: 0.45 }),
         seam: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }),
-        rubber: new THREE.MeshStandardMaterial({ color: '#121315', roughness: 0.85 }),
-        rim: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.35, metalness: 0.3, envMap: env, envMapIntensity: 0.8 }),
-        whitewallMaterial: new THREE.MeshStandardMaterial({ color: '#ece8df', roughness: 0.55 }),
-        interior: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.006 }),
+        rubber: detailed('rubber', { color: '#121315', roughness: 0.85 }, { tile: 0.3 }),
+        rim: detailed('paint', { color: '#ffffff', roughness: 0.35, metalness: 0.3, envMap: env, envMapIntensity: 0.8 }, { tile: 0.6 }),
+        whitewallMaterial: detailed('rubber', { color: '#ece8df', roughness: 0.55 }, { tile: 0.3, albedo: [0.12, 0.05, 0.1] }),
+        // Vinyl seats and door cards.
+        interior: detailed('vinyl', { color: '#ffffff', roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.006 }),
         shadow: new THREE.MeshStandardMaterial({ color: '#0c0b0b', roughness: 0.9 }),
-        headlamp: new THREE.MeshStandardMaterial({ color: '#cfd4d8', roughness: 0.1, metalness: 0.4, envMap: env, envMapIntensity: 1.6 }),
+        headlamp: detailed('chrome', { color: '#cfd4d8', roughness: 0.1, metalness: 0.4, envMap: env, envMapIntensity: 1.6 }, { tile: 0.3 }),
         tail: new THREE.MeshBasicMaterial({ color: '#ff3b2f', toneMapped: false }),
         plateMaterial: new THREE.MeshStandardMaterial({ map: plateTexture(), roughness: 0.5, metalness: 0.2 }),
     }
@@ -933,7 +937,8 @@ function ArrivingCar({ state, world }) {
 
 // The screen: a panelled white face on a steel lattice tower, photo projected on it.
 function ScreenTower({ screen, photo, portal, reelStart, life }) {
-    const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4c4f52', metalness: 0.75, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 0.8 }), [])
+    const steel = useMemo(() => detailed('rust', { color: '#4c4f52', metalness: 0.75, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 0.8 },
+        { tile: 1.6, stain: ['#5a3624', 0.4] }), [])
     const panel = useMemo(() => {
         const map = screenPanelTexture()
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.2, roughness: [0.95, 0.8] }), emissive: '#2a2c30',
@@ -1030,7 +1035,8 @@ const PROJECTOR_PORT = inFrame(BOOTH, [0, TOWER.port, TOWER.booth.front + 0.05])
 const SNACKS_SIGN = inFrame(STAND, [0, 4.4, 0.6])
 const MARQUEE_SIGN = inFrame(DRIVE_IN_MARQUEE, [0, 7, 0.4])
 const SHELF = new THREE.BoxGeometry(1.7, 0.08, 0.42)
-const SHELF_MATERIAL = new THREE.MeshStandardMaterial({ color: '#d8d2c4', metalness: 0.5, roughness: 0.3 })
+// Stainless counter shelves, scuffed by trays.
+const SHELF_MATERIAL = detailed('steel', { color: '#d8d2c4', metalness: 0.5, roughness: 0.3 })
 
 // The projection tower: a stucco ground floor (the exit portal stands at
 // its door; the rewind room's window and a poster case either side) with
@@ -1039,12 +1045,12 @@ const SHELF_MATERIAL = new THREE.MeshStandardMaterial({ color: '#d8d2c4', metaln
 function ProjectionTower({ reelStart, scope, active, stucco }) {
     const materials = useMemo(() => ({
         stucco,
-        teal: new THREE.MeshStandardMaterial({ color: '#2e6f73', roughness: 0.6, metalness: 0.2, vertexColors: true }),
-        red: new THREE.MeshStandardMaterial({ color: '#8a2c2c', roughness: 0.55, metalness: 0.1, vertexColors: true }),
-        checker: new THREE.MeshStandardMaterial({ map: checkerTexture(), roughness: 0.6 }),
-        case: new THREE.MeshStandardMaterial({ color: '#2a2a2c', metalness: 0.6, roughness: 0.35, vertexColors: true }),
+        teal: detailed('paint', { color: '#2e6f73', roughness: 0.6, metalness: 0.2, vertexColors: true }),
+        red: detailed('paint', { color: '#8a2c2c', roughness: 0.55, metalness: 0.1, vertexColors: true }),
+        checker: tileMaterial(),
+        case: detailed('steel', { color: '#2a2a2c', metalness: 0.6, roughness: 0.35, vertexColors: true }),
         // The rewind window's frame (plain meshes, no vertex colours).
-        trim: new THREE.MeshStandardMaterial({ color: '#8a2c2c', roughness: 0.55, metalness: 0.1 }),
+        trim: detailed('paint', { color: '#8a2c2c', roughness: 0.55, metalness: 0.1 }),
     }), [stucco])
     useLayoutEffect(() => () => ['teal', 'red', 'checker', 'case', 'trim'].forEach(key => materials[key].dispose()), [materials])
     const trim = materials.trim
@@ -1162,17 +1168,24 @@ function ConcessionStand({ scope, active, stucco }) {
     }), [])
     const shell = useMemo(() => standShell(STAND_WINDOWS), [])
     useLayoutEffect(() => () => shell.dispose(), [shell])
+    // The teal roof slab and plinth (painted concrete), the tile band and the canvas awning.
+    const standMaterials = useMemo(() => ({
+        slab: detailed('paint', { color: '#2e6f73', roughness: 0.5, metalness: 0.2 }, { tile: 1.8 }),
+        tiles: tileMaterial(),
+        plinth: detailed('concrete', { color: '#2e6f73', roughness: 0.7 }, { stain: ['#24312e', 0.35] }),
+        awning: detailed('cloth', { map: awningTexture(), side: THREE.DoubleSide, roughness: 0.8 }, CANVAS),
+    }), [])
+    useLayoutEffect(() => () => Object.values(standMaterials).forEach(material => material.dispose()), [standMaterials])
     return <group name="concession-stand" position={STAND.position} rotation={[0, STAND.rotationY, 0]}>
         <mesh material={stucco} geometry={shell} />
         <StandInterior windows={STAND_WINDOWS} />
-        <mesh position={[0, 3.48, 0]}><boxGeometry args={[7.4, 0.16, 5]} /><meshStandardMaterial color="#2e6f73" roughness={0.5} metalness={0.2} /></mesh>
-        <mesh position={[0, 3.32, 0]}><boxGeometry args={[7.2, 0.16, 4.8]} /><meshStandardMaterial map={checkerTexture()} roughness={0.6} /></mesh>
-        <mesh position={[0, 0.15, 0]}><boxGeometry args={[7.1, 0.3, 4.7]} /><meshStandardMaterial color="#2e6f73" roughness={0.7} /></mesh>
+        <mesh material={standMaterials.slab} position={[0, 3.48, 0]}><boxGeometry args={[7.4, 0.16, 5]} /></mesh>
+        <mesh material={standMaterials.tiles} position={[0, 3.32, 0]}><boxGeometry args={[7.2, 0.16, 4.8]} /></mesh>
+        <mesh material={standMaterials.plinth} position={[0, 0.15, 0]}><boxGeometry args={[7.1, 0.3, 4.7]} /></mesh>
         {/* Serving windows, warm inside, each with its counter shelf. */}
         <Instances geometry={SHELF} material={SHELF_MATERIAL} items={STAND_WINDOWS.map(x => ({ position: [x, 0.925, 2.5] }))} />
         {/* Striped awning. */}
-        <mesh position={[0, 2.725, 2.85]} rotation={[-1.037, 0, 0]}><planeGeometry args={[7.2, 1.278]} />
-            <meshStandardMaterial map={awningTexture()} side={THREE.DoubleSide} roughness={0.8} /></mesh>
+        <mesh material={standMaterials.awning} position={[0, 2.725, 2.85]} rotation={[-1.037, 0, 0]}><planeGeometry args={[7.2, 1.278]} /></mesh>
         <StandFittings env={nightEnvironment()} />
         <StandRoof env={nightEnvironment()} />
         <PopcornMachine frame={STAND} local={POPCORN_SPOT} envMap={nightEnvironment()} scope={scope} active={active} />
@@ -1268,7 +1281,8 @@ function Marquee({ position, rotationY, title }) {
     const haloMaterials = useMemo(() => [glowPointsMaterial(0.75, 0.9), glowPointsMaterial(0.75, 0.9)], [])
     const ray = useMemo(() => new THREE.BoxGeometry(0.06, 1.0, 0.04).translate(0, 0.55, 0), [])
     const gold = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffcf6a', toneMapped: false }), [])
-    const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3d4247', metalness: 0.7, roughness: 0.4, envMap: nightEnvironment(), envMapIntensity: 1 }), [])
+    // The sign boxes: painted sheet steel, rain-streaked.
+    const steel = useMemo(() => detailed('paint', { color: '#3d4247', metalness: 0.7, roughness: 0.4, envMap: nightEnvironment(), envMapIntensity: 1 }), [])
     // Chase: the two sets of bulbs trade places.
     useFrame(({ clock }) => {
         const phase = Math.floor(clock.elapsedTime * 2.6) % 2
@@ -1296,7 +1310,7 @@ function Marquee({ position, rotationY, title }) {
 // Tall lamp posts with a shaded head over the lot.
 function LampPosts({ lamps }) {
     const parts = useMemo(() => {
-        const steel = new THREE.MeshStandardMaterial({ color: '#2f3336', metalness: 0.7, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 1 })
+        const steel = detailed('paint', { color: '#2f3336', metalness: 0.7, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 1 })
         const bulb = new THREE.MeshBasicMaterial({ color: '#fff0d2', toneMapped: false })
         const arm = new THREE.CylinderGeometry(0.045, 0.045, 1.3, 8).rotateZ(Math.PI / 2).translate(0.6, 0, 0)
         return [
@@ -1351,7 +1365,7 @@ function PicnicArea({ tables }) {
     }, [tables])
     const cup = useMemo(() => new THREE.CylinderGeometry(0.045, 0.035, 0.14, 10), [])
     const box = useMemo(() => new THREE.BoxGeometry(0.11, 0.16, 0.08), [])
-    const paper = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }), [])
+    const paper = useMemo(() => detailed('cloth', { color: '#ffffff', roughness: 0.7 }, { tile: 0.1, albedo: [0.12, 0.06, 0.1] }), [])
     const popcorn = useMemo(() => new THREE.MeshStandardMaterial({ map: awningTexture(), roughness: 0.7 }), [])
     return <group>
         {parts.map(({ geometry, material }, index) => <Instances key={index} geometry={geometry} material={material} items={items[index]} />)}
@@ -1363,7 +1377,8 @@ function PicnicArea({ tables }) {
 function TrashBins({ bins }) {
     const can = useMemo(() => new THREE.CylinderGeometry(0.3, 0.27, 0.9, 16), [])
     const lid = useMemo(() => new THREE.SphereGeometry(0.31, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), [])
-    const metal = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2d5d58', metalness: 0.5, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 1 }), [])
+    // Painted steel bins, dented and grimy.
+    const metal = useMemo(() => detailed('paint', { color: '#2d5d58', metalness: 0.5, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 1 }, { tile: 0.6 }), [])
     return <group>
         <Instances geometry={can} material={metal} items={bins.map(([x, z]) => ({ position: [x, 0.45, z] }))} />
         <Instances geometry={lid} material={metal} items={bins.map(([x, z]) => ({ position: [x, 0.9, z] }))} />
@@ -1424,9 +1439,9 @@ function Strands({ lights = [], bunting = [], poles = [] }) {
         shape.lineTo(-0.17, 0)
         return new THREE.ShapeGeometry(shape)
     }, [])
-    const cloth = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, side: THREE.DoubleSide }), [])
+    const cloth = useMemo(() => detailed('cloth', { color: '#ffffff', roughness: 0.85, side: THREE.DoubleSide }, { tile: 0.1 }), [])
     const pole = useMemo(() => new THREE.CylinderGeometry(0.07, 0.09, 4.4, 8), [])
-    const wood = useMemo(() => new THREE.MeshStandardMaterial({ map: woodTexture(), color: '#8a7a6a', roughness: 0.9 }), [])
+    const wood = useMemo(() => new THREE.MeshStandardMaterial({ map: woodTexture(), color: '#8a7a6a', ...reliefMaps(woodTexture(), { strength: 2.4, roughness: [0.95, 0.75] }) }), [])
     return <group>
         <mesh name="strand-wires" geometry={wire}><meshStandardMaterial color="#121110" roughness={0.6} /></mesh>
         <Instances geometry={bulb} material={bulbMaterial} items={bulbs.map(({ position }) => ({ position }))} />
@@ -1611,6 +1626,8 @@ function Picnickers({ roofBlanket }) {
 // The way in: a lit arch over the lane at the gap in the fence.
 function EntranceGate() {
     const { x, fenceZ } = DRIVE_IN_GATE
+    // The sign's painted steel box.
+    const signBox = useMemo(() => detailed('paint', { color: '#14181c', roughness: 0.6 }), [])
     const sign = useMemo(() => signTexture('drivein-entrance', 1024, 192, (context, width, height) => {
         context.fillStyle = '#122a33'
         context.fillRect(0, 0, width, height)
@@ -1628,7 +1645,7 @@ function EntranceGate() {
     const bulbs = useMemo(() => Array.from({ length: 15 }, (_, index) => ({ position: [x - 2.1 + index * 0.3, 4.95, fenceZ + 0.15], color: '#ffd9a0' })), [x, fenceZ])
     return <group>
         <GateTimbers env={nightEnvironment()} x={x} z={fenceZ} />
-        <mesh position={[x, 4.2, fenceZ]}><boxGeometry args={[3.8, 0.78, 0.12]} /><meshStandardMaterial color="#14181c" roughness={0.6} /></mesh>
+        <mesh material={signBox} position={[x, 4.2, fenceZ]}><boxGeometry args={[3.8, 0.78, 0.12]} /></mesh>
         {[-1, 1].map(side => <mesh key={side} position={[x, 4.2, fenceZ + side * 0.065]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
             <planeGeometry args={[3.6, 0.66]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>)}
         <GlowPoints items={bulbs} size={0.6} opacity={0.85} />

@@ -9,6 +9,7 @@ import {
     museumRoomMedallions,
     museumRoomMoldingLayout,
 } from '../../utils/museumMoldings'
+import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 
 // Every moulding shares one material: vertex tones baked into each profile
 // times a per-instance colour. One program serves the hall, every room and
@@ -17,11 +18,12 @@ import {
 const MOLDINGS_DISABLED = import.meta.env.DEV && typeof window !== 'undefined'
     && new URLSearchParams(window.location.search).get('museum-mouldings') === '0'
 
-const MOLDING_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 })
+// Painted plaster: a faint trowelled cloud and paint skin (shader detail).
+const MOLDING_MATERIAL = applyMuseumFinish(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0 }), 'plaster')
 MOLDING_MATERIAL.name = 'museum-moulding'
 // The batched path gets its own material so the two program variants never
 // alternate on one material.
-const BATCHED_MOLDING_MATERIAL = MOLDING_MATERIAL.clone()
+const BATCHED_MOLDING_MATERIAL = applyMuseumFinish(MOLDING_MATERIAL.clone(), 'plaster')
 BATCHED_MOLDING_MATERIAL.name = 'museum-moulding-batched'
 
 const multiDrawSupport = new WeakMap()

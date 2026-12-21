@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { MUSEUM_AVATAR_RUN, MUSEUM_RUN_BLEND, MUSEUM_RUN_CYCLE, museumGaitRate, museumRunFoot, museumRunWeight } from './museumAvatarRun'
+import { MUSEUM_AVATAR_RUN, MUSEUM_RUN_BLEND, MUSEUM_RUN_CYCLE, museumGaitRate, museumRunArm, museumRunFoot, museumRunGait, museumRunPersonality,
+    museumRunWeight } from './museumAvatarRun'
 
 const { stance, speed, cadence, ball } = MUSEUM_AVATAR_RUN
 
@@ -47,4 +48,38 @@ it('blends from a walk to a run by speed, with the stride and cadence both growi
     expect(strides.every((stride, index) => !index || stride >= strides[index - 1] - 1e-9)).toBe(true)
     expect(strides[3]).toBeCloseTo(MUSEUM_RUN_CYCLE)
     expect(museumGaitRate(0.1, walkCycle, 0, 0.3)).toBe(0.3)
+})
+
+it('gives each model its own stride, still carried back at the floor\'s speed, with every swing leaving and meeting the floor smoothly', () => {
+    const seeds = [1, 77, 4242, 0xdeadbeef, 123456789]
+    const gaits = seeds.map(seed => museumRunGait(museumRunPersonality(seed)))
+    const cycles = gaits.map(gait => gait.cycle)
+    // A planted ankle's travel before the heel rises, per second.
+    const floorSpeeds = gaits.map(gait => {
+        const [a, b] = [0.02, 0.09].map(p => museumRunFoot(p, [0, 0, 0], gait)[0])
+        return (a - b) / (0.07 / gait.cadence)
+    })
+    const lifted = gaits.flatMap(gait => [0.9, 1.1].map(lift => Array.from({ length: 201 }, (_, index) => museumRunFoot(index / 200, [0, 0, 0], gait, lift))))
+    const jumps = lifted.map(path => Math.max(...path.slice(1).map((point, index) => Math.hypot(point[0] - path[index][0], point[1] - path[index][1]))))
+    expect(new Set(cycles.map(cycle => cycle.toFixed(4))).size).toBe(seeds.length)
+    expect(Math.min(...cycles)).toBeGreaterThan(MUSEUM_RUN_CYCLE * 0.94)
+    expect(Math.max(...cycles)).toBeLessThan(MUSEUM_RUN_CYCLE * 1.06)
+    expect(Math.min(...floorSpeeds)).toBeCloseTo(speed, 5)
+    expect(Math.max(...floorSpeeds)).toBeCloseTo(speed, 5)
+    expect(Math.max(...jumps)).toBeLessThan(0.02)
+    expect(Math.min(...lifted.flat().map(point => point[1]))).toBeGreaterThan(-0.01)
+    expect(museumRunPersonality(77)).toEqual(museumRunPersonality(77))
+    expect(museumGaitRate(speed, 2.6, 1, 0, gaits[1].cycle) * gaits[1].cycle).toBeCloseTo(speed)
+})
+
+it('pumps the arms higher in front than behind, the elbow closing as the arm comes through, the forearm never turned outward', () => {
+    const samples = Array.from({ length: 64 }, (_, index) => museumRunArm(index / 64 * Math.PI * 2, {}, [0, 0, 0, 0]))
+    const flex = samples.map(sample => sample[0])
+    const forward = samples[32]
+    const back = samples[0]
+    const widths = Array.from({ length: 40 }, (_, seed) => museumRunPersonality(seed * 997 + 3).armWidth)
+    expect(Math.max(...flex) - MUSEUM_AVATAR_RUN.armMiddle).toBeGreaterThan(MUSEUM_AVATAR_RUN.armMiddle - Math.min(...flex))
+    expect(forward[1]).toBeLessThan(back[1])
+    expect(Math.min(...samples.map(sample => sample[2]))).toBeGreaterThan(0)
+    expect(Math.max(...widths)).toBeLessThanOrEqual(1)
 })

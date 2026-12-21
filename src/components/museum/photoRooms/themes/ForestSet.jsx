@@ -6,6 +6,7 @@ import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { asset, board, compose, fitText, merge, part, pick } from './forestZenGeometry'
 import { MOSS, barkUV, birdhouseAt, mossy, trunkGeometry, woodUV } from './forestShapes'
+import { detailed, paperFibreTexture } from './surfaceDetail'
 
 // Firefly Glade's built things: the timber shrine round the photo, the
 // bench and the birdhouse beside it, the signpost by the entrance, the
@@ -88,9 +89,11 @@ const shakeTexture = () => paintedTexture('forest-shakes', 512, (context, size, 
 const SET = {
     get oak() { return this._oak ??= new THREE.MeshStandardMaterial({ map: oakTexture(), ...reliefMaps(oakTexture(), { strength: 2.6, roughness: [0.92, 0.72] }), vertexColors: true }) },
     get shakes() { return this._shakes ??= new THREE.MeshStandardMaterial({ map: shakeTexture(), ...reliefMaps(shakeTexture(), { strength: 3.2, roughness: [0.95, 0.8] }), vertexColors: true }) },
-    get iron() { return this._iron ??= new THREE.MeshStandardMaterial({ color: '#2e2925', metalness: 0.65, roughness: 0.5, vertexColors: true }) },
-    get paper() { return this._paper ??= new THREE.MeshBasicMaterial({ color: '#ffc272', toneMapped: false }) },
-    get stone() { return this._stone ??= new THREE.MeshStandardMaterial({ color: '#8f8b80', roughness: 0.92, vertexColors: true }) },
+    // Forged iron: pitted, a bloom of rust; footing stones with lichen.
+    get iron() { return this._iron ??= detailed('iron', { color: '#2e2925', metalness: 0.65, roughness: 0.5, vertexColors: true }) },
+    // Lantern paper lit from inside (unlit): its fibres and uneven thickness show against the glow.
+    get paper() { return this._paper ??= new THREE.MeshBasicMaterial({ map: paperFibreTexture(), color: '#ffcc80', toneMapped: false }) },
+    get stone() { return this._stone ??= detailed('stone', { color: '#8f8b80', roughness: 0.92, vertexColors: true }) },
 }
 
 

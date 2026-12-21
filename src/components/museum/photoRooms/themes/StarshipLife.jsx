@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE } from '../kit'
+import { GLSL_NOISE, surfaceDetail } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { SHUTTLE, SHUTTLE_HOLD, shuttlePosition } from './starshipParts'
 import { happeningCue, happeningStarted, prefersReducedMotion, swell, useGlowMaterial, useRoomLights } from './roomLife'
@@ -53,11 +53,14 @@ function shuttleParts() {
 function Shuttle({ state, reduced }) {
     const parts = useMemo(() => shuttleParts(), [])
     const materials = useMemo(() => ({
-        hull: new THREE.MeshStandardMaterial({ color: '#c8cfd8', metalness: 0.55, roughness: 0.45, emissive: '#1c2533', emissiveIntensity: 0.6, fog: false }),
-        dark: new THREE.MeshStandardMaterial({ color: '#2a3038', metalness: 0.7, roughness: 0.35, fog: false }),
+        // Weathered hull plating and dark alloy (the detail flies with the shuttle).
+        hull: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#c8cfd8', metalness: 0.55, roughness: 0.45, emissive: '#1c2533', emissiveIntensity: 0.6, fog: false }),
+            'paintedMetal', { local: true, scale: 3, rust: 0, chips: 0.3, grime: 0.5, grimeColor: '#3a3a3c', chipColor: '#8a9098' }),
+        dark: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#2a3038', metalness: 0.7, roughness: 0.35, fog: false }), 'anodised', { local: true, scale: 4 }),
         glass: new THREE.MeshStandardMaterial({ color: '#0d1826', metalness: 0.9, roughness: 0.1, emissive: '#3a7aa8', emissiveIntensity: 0.5, fog: false }),
         windows: new THREE.MeshBasicMaterial({ color: '#ffe2a8', toneMapped: false, fog: false }),
-        band: new THREE.MeshStandardMaterial({ color: '#e0762c', metalness: 0.3, roughness: 0.5, emissive: '#3a1a08', emissiveIntensity: 0.6, fog: false }),
+        band: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#e0762c', metalness: 0.3, roughness: 0.5, emissive: '#3a1a08', emissiveIntensity: 0.6, fog: false }),
+            'paintedMetal', { local: true, scale: 3, rust: 0, chips: 0.4, grime: 0.4, grimeColor: '#3a3a3c', chipColor: '#8a9098' }),
         nozzle: new THREE.MeshBasicMaterial({ color: '#8fd0ff', toneMapped: false, fog: false }),
         plume: new THREE.MeshBasicMaterial({ color: '#5aa8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending,
             toneMapped: false, fog: false, side: THREE.DoubleSide }),

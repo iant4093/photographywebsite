@@ -715,6 +715,204 @@ export function Instances({ geometry, material, items, castShadow = false }) {
     return <instancedMesh ref={mesh} args={[geometry, material, items.length]} castShadow={castShadow} />
 }
 
+// ---------------------------------------------------------- surface detail
+//
+// surfaceDetail(material, preset, overrides?) gives a plain-coloured
+// MeshStandardMaterial / MeshPhysicalMaterial (colour or vertex colours, no
+// map needed) a procedural surface computed in the shader from position,
+// so it needs no UVs, no texture and no download, and reads the same on a
+// 20 m rail and a 5 cm knob:
+//   - mottle: broad tone and roughness variation (nothing is one flat colour)
+//   - grime: dark blotches, heavier near the floor (world y < ~0.8 m)
+//   - chips: patches where paint has flaked to bare metal (chipColor, shinier)
+//   - rust: streaks running down vertical faces from fixings and seams
+//   - grain: fibres stretched along `axis` (wood, brushed metal)
+//   - weave: a fine cross-hatch (canvas, upholstery, wool)
+//   - sparkle: specks of near-zero roughness that glint (snow, frost, sand)
+//   - pits: fine pitting / pores (concrete, cast iron, coral, rubber)
+//   - bump: how strongly all of that tilts the normal
+// Every preset compiles to the SAME program (only uniforms differ), so a
+// room pays for one extra program per base material variant at most
+// (e.g. instanced or not), whichever presets it uses. Detail fades out with
+// distance to avoid shimmer. The material's colour, roughness and metalness
+// stay the base; the detail varies around them.
+//
+// Patterns run in world space (good for static and StaticBatch-ed meshes);
+// pass { local: true } for anything that moves, so the detail moves with it.
+// `scale` is pattern cells a metre (bigger = finer). Composes with an existing
+// onBeforeCompile (its key is kept in the cache key). Returns the material.
+//
+//   surfaceDetail(new THREE.MeshStandardMaterial({ color: '#3a3c41', metalness: 0.8, roughness: 0.4 }), 'paintedMetal')
+//   surfaceDetail(material, 'wood', { axis: [0, 1, 0] })
+export const SURFACE_PRESETS = {
+    // Painted steel: grime, flaked paint showing bright steel, rust streaks.
+    paintedMetal: { scale: 5, mottle: 0.18, grime: 0.55, chips: 0.5, rust: 0.4, bump: 0.5, pits: 0.15,
+        grimeColor: '#2a2420', chipColor: '#76787c', rustColor: '#6a3418', chipMetal: 0.9, roughness: [0.85, 1.3] },
+    // Bare, used structural steel: tone variation, a little grime and rust, scuffs.
+    bareMetal: { scale: 4, mottle: 0.25, grime: 0.4, chips: 0.18, rust: 0.18, bump: 0.35, pits: 0.2,
+        grimeColor: '#1e1a17', chipColor: '#b8bcc2', rustColor: '#5a3420', chipMetal: 1, roughness: [0.75, 1.35] },
+    // Brushed / machined metal: fine lines along `axis`, faint fingerprints.
+    brushedMetal: { scale: 6, mottle: 0.12, grime: 0.15, grain: 0.35, bump: 0.15, axis: [1, 0, 0],
+        grimeColor: '#4a4a4c', roughness: [0.8, 1.25] },
+    // Anodised / satin trim: subtle tone, very fine brushing, edge-light scuffs.
+    anodised: { scale: 8, mottle: 0.1, grime: 0.12, chips: 0.12, grain: 0.18, bump: 0.12, axis: [0, 1, 0],
+        grimeColor: '#3a3c40', chipColor: '#c8ccd2', chipMetal: 1, roughness: [0.85, 1.2] },
+    // Rubber and cable jackets: dust, scuffs, fine pores, matte variation.
+    rubber: { scale: 9, mottle: 0.2, grime: 0.35, pits: 0.4, bump: 0.35, grimeColor: '#8a8478', roughness: [0.9, 1.1] },
+    // Painted / moulded plastic: soft tone variation, light grime, faint scuffs.
+    plastic: { scale: 6, mottle: 0.12, grime: 0.25, chips: 0.1, bump: 0.12, grimeColor: '#4a443c', chipColor: '#e8e4dc',
+        chipMetal: 0, roughness: [0.8, 1.3] },
+    // Timber: grain along `axis` (default up), knots of tone, weathered grey.
+    wood: { scale: 3, mottle: 0.3, grime: 0.3, grain: 0.8, pits: 0.1, bump: 0.6, axis: [0, 1, 0],
+        grimeColor: '#3a3028', roughness: [0.85, 1.15] },
+    // Woven cloth (canvas, sacking, upholstery): weave, sun fade and dirt.
+    canvas: { scale: 4, mottle: 0.22, grime: 0.35, weave: 0.6, bump: 0.45, weaveScale: 90, grimeColor: '#4a4034', roughness: [0.95, 1.05] },
+    // Wool and fur: soft clumps and fibre noise, no shine.
+    wool: { scale: 14, mottle: 0.3, pits: 0.55, grain: 0.3, bump: 0.6, axis: [0, 1, 0], grimeColor: '#6a6050', grime: 0.15, roughness: [0.95, 1.05] },
+    // Sea-worn metal or wood: pale salt crust, verdigris/rust streaks, pitting.
+    seaworn: { scale: 4, mottle: 0.3, grime: 0.45, chips: 0.35, rust: 0.45, pits: 0.4, bump: 0.6,
+        grimeColor: '#1e2e2c', chipColor: '#a8b8a8', rustColor: '#3a6a58', chipMetal: 0.2, roughness: [0.85, 1.3] },
+    // Stone, concrete, cast and coral: pits, mottling and grime.
+    stone: { scale: 3, mottle: 0.35, grime: 0.35, pits: 0.6, bump: 0.7, grimeColor: '#2e2a26', roughness: [0.9, 1.1] },
+    // Ice: frosty milky patches (rougher), hairline cracks, a little glint.
+    ice: { scale: 2.5, mottle: 0.25, grime: 0.4, cracks: 0.6, sparkle: 0.35, bump: 0.25, grimeColor: '#f4fbff', roughness: [0.6, 3.5] },
+    // Snow: soft drifts of tone, and a sparkle of glinting grains.
+    snow: { scale: 5, mottle: 0.12, sparkle: 0.7, pits: 0.25, bump: 0.35, roughness: [0.9, 1.05] },
+}
+
+const SURFACE_VERTEX_PARS = 'uniform float surfaceLocal;\nvarying vec3 vSurfacePos;\nvarying vec3 vSurfaceNormal;\nvarying float vSurfaceHeight;'
+const SURFACE_VERTEX = /* glsl */`
+{
+    vec4 surfaceLocalPos = vec4(transformed, 1.0);
+    vec3 surfaceN = objectNormal;
+    #ifdef USE_INSTANCING
+        surfaceLocalPos = instanceMatrix * surfaceLocalPos;
+        surfaceN = mat3(instanceMatrix) * surfaceN;
+    #endif
+    vec4 surfaceWorld = modelMatrix * surfaceLocalPos;
+    vSurfacePos = mix(surfaceWorld.xyz, surfaceLocalPos.xyz, surfaceLocal);
+    vSurfaceNormal = normalize(mix(mat3(modelMatrix) * surfaceN, surfaceN, surfaceLocal));
+    vSurfaceHeight = surfaceWorld.y;
+}`
+const SURFACE_FRAGMENT_PARS = /* glsl */`
+uniform vec4 surfaceA; // scale, mottle, grime, chips
+uniform vec4 surfaceB; // rust, grain, weave, bump
+uniform vec4 surfaceC; // sparkle, pits, cracks, weaveScale
+uniform vec4 surfaceD; // chipMetal, roughness low, roughness high, -
+uniform vec3 surfaceAxis; uniform vec3 surfaceGrime; uniform vec3 surfaceChip; uniform vec3 surfaceRust;
+varying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vSurfaceHeight;`
+const SURFACE_COLOR = /* glsl */`
+vec3 surfaceP = vSurfacePos * surfaceA.x;
+vec3 surfaceN = normalize(vSurfaceNormal);
+// How many pattern cells a pixel spans: fine detail fades out before it shimmers.
+float surfacePixel = length(fwidth(surfaceP));
+float surfaceFine = 1.0 - smoothstep(0.25, 0.9, surfacePixel * 3.0);
+float surfaceMid = 1.0 - smoothstep(0.35, 1.2, surfacePixel);
+float surfaceBroad = kitNoise(surfaceP * 0.23 + 5.1);
+float surfaceDetailNoise = kitNoise(surfaceP * 1.7 + 1.3);
+// Grime: blotches, gathering low down (dirt splashed up from the floor) and in hollows.
+float surfaceLow = 1.0 - smoothstep(0.0, 0.8, vSurfaceHeight);
+float surfaceGrimeMask = smoothstep(0.45, 0.85, surfaceBroad * 0.55 + surfaceDetailNoise * 0.45 + surfaceLow * 0.25) * surfaceA.z;
+// Chips: small flakes of paint gone, with a crisp edge, in clusters (knocks).
+float surfaceChipNoise = kitNoise(surfaceP * 4.5 + 17.0) * 0.75 + mix(0.125, kitNoise(surfaceP * 14.0 + 3.0) * 0.25, surfaceFine);
+float surfaceChipAt = 0.8 - 0.2 * surfaceA.w;
+float surfaceChipMask = smoothstep(surfaceChipAt, surfaceChipAt + 0.025, surfaceChipNoise) * smoothstep(0.4, 0.7, surfaceBroad + surfaceLow * 0.2)
+    * min(1.0, surfaceA.w * 4.0) * surfaceMid;
+// Rust streaks: noise stretched tall, on faces that are not floors or ceilings.
+float surfaceStreak = kitNoise(vec3(surfaceP.x * 2.6, surfaceP.y * 0.22, surfaceP.z * 2.6) + 9.0);
+float surfaceRustMask = smoothstep(0.55, 0.9, surfaceStreak) * smoothstep(0.35, 0.75, surfaceBroad + 0.25)
+    * (1.0 - abs(surfaceN.y)) * surfaceB.x;
+// Grain along an axis (wood fibres, brushing).
+vec3 surfaceAlong = normalize(surfaceAxis);
+vec3 surfaceAcross = surfaceP - surfaceAlong * dot(surfaceP, surfaceAlong);
+float surfaceGrainNoise = kitNoise(surfaceAcross * 7.0 + surfaceAlong * dot(surfaceP, surfaceAlong) * 0.35);
+float surfaceGrainLine = 0.5 + 0.5 * sin(length(surfaceAcross.xz + surfaceAcross.y) * 22.0 + surfaceGrainNoise * 6.0);
+float surfaceGrain = mix(surfaceGrainNoise, surfaceGrainLine, 0.45) * surfaceB.y * surfaceMid;
+// Weave: two sets of threads across the surface.
+vec3 surfaceU = normalize(cross(surfaceN, abs(surfaceN.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+vec3 surfaceV = cross(surfaceN, surfaceU);
+vec2 surfaceThread = vec2(dot(vSurfacePos, surfaceU), dot(vSurfacePos, surfaceV)) * surfaceC.w;
+float surfaceWeave = (0.5 + 0.25 * (sin(surfaceThread.x) + sin(surfaceThread.y)) * sign(sin(surfaceThread.x * 0.5) * sin(surfaceThread.y * 0.5)))
+    * surfaceB.z * (1.0 - smoothstep(0.4, 1.2, length(fwidth(surfaceThread)) * 0.35));
+// Pits and pores; hairline cracks.
+float surfacePits = smoothstep(0.62, 0.8, kitNoise(surfaceP * 11.0 + 7.0)) * surfaceC.y * surfaceFine;
+float surfaceCrack = (1.0 - smoothstep(0.0, 0.035, abs(kitNoise(surfaceP * 1.3 + 2.0) - 0.5))) * surfaceC.z * surfaceMid;
+// Sparkle: rare grains that turn mirror-smooth.
+float surfaceSpark = step(1.0 - 0.06 * surfaceC.x, kitHash(floor(vSurfacePos * 70.0))) * surfaceFine;
+vec3 surfaceColour = diffuseColor.rgb * (1.0 + (surfaceBroad - 0.5) * surfaceA.y * 1.6 + (surfaceDetailNoise - 0.5) * surfaceA.y * 0.6);
+surfaceColour *= 1.0 + (surfaceGrain - 0.5 * surfaceB.y) * 0.55 - surfaceWeave * 0.28 - surfacePits * 0.35;
+surfaceColour = mix(surfaceColour, surfaceColour * surfaceGrime * 2.2, surfaceGrimeMask * 0.7);
+surfaceColour = mix(surfaceColour, surfaceRust * (0.7 + 0.6 * surfaceDetailNoise), surfaceRustMask * 0.75);
+surfaceColour = mix(surfaceColour, surfaceGrime, surfaceCrack * 0.5);
+surfaceColour = mix(surfaceColour, surfaceChip * (0.85 + 0.3 * surfaceDetailNoise), surfaceChipMask);
+diffuseColor.rgb = max(surfaceColour, vec3(0.0));
+// Height for the bump: chips and pits sunk, grime and rust a little proud.
+float surfaceHeight = -surfaceChipMask * 0.6 - surfacePits * 0.5 - surfaceCrack * 0.4 + surfaceRustMask * 0.25 + surfaceGrimeMask * 0.15
+    + surfaceGrain * 0.5 - surfaceWeave * 0.8 + (surfaceDetailNoise - 0.5) * 0.25 * surfaceFine;`
+const SURFACE_ROUGHNESS = /* glsl */`
+roughnessFactor *= mix(surfaceD.y, surfaceD.z, clamp(surfaceBroad * 0.6 + surfaceDetailNoise * 0.4 + surfaceGrimeMask * 0.5, 0.0, 1.0));
+roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, surfaceChipMask);
+roughnessFactor = mix(roughnessFactor, 0.95, surfaceRustMask * 0.8);
+roughnessFactor = mix(roughnessFactor, 0.06, surfaceSpark);
+roughnessFactor = clamp(roughnessFactor, 0.03, 1.0);`
+const SURFACE_METALNESS = /* glsl */`
+metalnessFactor = mix(metalnessFactor, surfaceD.x, surfaceChipMask);
+metalnessFactor = mix(metalnessFactor, 0.1, max(surfaceRustMask * 0.8, surfaceGrimeMask * 0.4));`
+const SURFACE_NORMAL = /* glsl */`
+{
+    // Bump from the procedural height (as three's bump map, from derivatives).
+    vec3 surfaceSigmaX = dFdx(-vViewPosition);
+    vec3 surfaceSigmaY = dFdy(-vViewPosition);
+    vec3 surfaceR1 = cross(surfaceSigmaY, normal);
+    vec3 surfaceR2 = cross(normal, surfaceSigmaX);
+    float surfaceDet = dot(surfaceSigmaX, surfaceR1) * faceDirection;
+    float surfaceH = surfaceHeight * surfaceB.w * 0.004 / max(surfaceA.x, 0.001) * surfaceA.x;
+    vec3 surfaceGrad = sign(surfaceDet) * (dFdx(surfaceH) * surfaceR1 + dFdy(surfaceH) * surfaceR2);
+    normal = normalize(abs(surfaceDet) * normal - surfaceGrad);
+}`
+
+function surfaceUniforms(options) {
+    const o = { scale: 4, mottle: 0, grime: 0, chips: 0, rust: 0, grain: 0, weave: 0, bump: 0.3, sparkle: 0, pits: 0, cracks: 0, weaveScale: 80,
+        chipMetal: 0.9, roughness: [0.9, 1.1], axis: [1, 0, 0], grimeColor: '#2a2420', chipColor: '#9a9ca0', rustColor: '#6a3418', ...options }
+    return {
+        surfaceLocal: { value: o.local ? 1 : 0 },
+        surfaceA: { value: new THREE.Vector4(o.scale, o.mottle, o.grime, o.chips) },
+        surfaceB: { value: new THREE.Vector4(o.rust, o.grain, o.weave, o.bump) },
+        surfaceC: { value: new THREE.Vector4(o.sparkle, o.pits, o.cracks, o.weaveScale) },
+        surfaceD: { value: new THREE.Vector4(o.chipMetal, o.roughness[0], o.roughness[1], 0) },
+        surfaceAxis: { value: new THREE.Vector3(...o.axis) },
+        surfaceGrime: { value: new THREE.Color(o.grimeColor) },
+        surfaceChip: { value: new THREE.Color(o.chipColor) },
+        surfaceRust: { value: new THREE.Color(o.rustColor) },
+    }
+}
+
+export function surfaceDetail(material, preset = 'bareMetal', overrides = {}) {
+    const options = { ...(SURFACE_PRESETS[preset] ?? {}), ...overrides }
+    const uniforms = surfaceUniforms(options)
+    material.userData.surface = uniforms
+    const previous = material.onBeforeCompile
+    const previousKey = material.customProgramCacheKey?.()
+    const chained = previous && previous !== THREE.Material.prototype.onBeforeCompile
+    material.onBeforeCompile = (shader, renderer) => {
+        if (chained) previous.call(material, shader, renderer)
+        Object.assign(shader.uniforms, uniforms)
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', `#include <common>\n${SURFACE_VERTEX_PARS}`)
+            .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${SURFACE_VERTEX}`)
+        const noise = shader.fragmentShader.includes('float kitHash(') ? '' : GLSL_NOISE
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\n${SURFACE_FRAGMENT_PARS}\n${noise}`)
+            .replace('#include <color_fragment>', `#include <color_fragment>\n${SURFACE_COLOR}`)
+            .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${SURFACE_ROUGHNESS}`)
+            .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>\n${SURFACE_METALNESS}`)
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SURFACE_NORMAL}`)
+    }
+    const key = chained ? `${previousKey}+kit-surface` : 'kit-surface'
+    material.customProgramCacheKey = () => key
+    return material
+}
+
 // The gallery's canvas usually exists before this module loads; take its
 // renderer now, so idle-time prebuilds (before any room mounts) get relief.
 onMuseumKitRenderer(setKitRenderer)
