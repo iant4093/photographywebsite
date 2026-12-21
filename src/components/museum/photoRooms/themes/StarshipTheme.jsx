@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, glowTexture, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, glowTexture, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -361,6 +361,9 @@ function Planet({ drive }) {
         root.current.scale.setScalar(Math.max(scale, 0.001))
     })
     const sunDirection = useMemo(() => new THREE.Vector3(0.8, 0.3, 0.5).normalize(), [])
+    // The small moon: dusty regolith, cratered (in its own space, as the planet turns).
+    const moon = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#8e8f96', roughness: 1, fog: false }), 'stone',
+        { local: true, scale: 0.9, mottle: 0.5, pits: 0.7, cracks: 0.3, grime: 0.4, bump: 1.2 }), [])
     const surface = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, sunDirection: { value: sunDirection } },
         vertexShader: 'varying vec3 vNormalWorld; varying vec3 vLocal; void main(){ vLocal = position; vNormalWorld = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -390,14 +393,16 @@ function Planet({ drive }) {
         <mesh material={atmosphere} scale={1.06}><sphereGeometry args={[36, 64, 48]} /></mesh>
         <mesh geometry={ring} material={ringMaterial} rotation={[Math.PI / 2 - 0.2, 0, 0]} />
         {/* A small moon. */}
-        <mesh position={[95, 32, 40]}><sphereGeometry args={[5, 32, 24]} /><meshStandardMaterial color="#8e8f96" roughness={1} fog={false} /></mesh>
+        <mesh material={moon} position={[95, 32, 40]}><sphereGeometry args={[5, 32, 24]} /></mesh>
     </group>
 }
 
 // Rocks tumbling past the side windows.
 function Asteroids({ quality, drive }) {
     const geometry = useMemo(() => rockGeometry(13, 1, 1, 0.9), [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#6d6660', roughness: 0.95, flatShading: true, fog: false }), [])
+    // Pitted, dusty rock (in each rock's own space, as the field turns).
+    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#6d6660', roughness: 0.95, flatShading: true, fog: false }), 'stone',
+        { local: true, scale: 3, mottle: 0.45, pits: 0.6, cracks: 0.25 }), [])
     const items = useMemo(() => {
         const random = seeded(61)
         const count = quality === 'high' ? 46 : 18
@@ -622,6 +627,10 @@ const grimeTexture = () => paintedTexture('ship-grime', 256, (context, size, ran
     }
 }, { repeat: [2, 2] })
 
+// Kit surface detail for the ship's painted fittings: scuffed and grimy, small
+// chips to bright alloy, never rusty.
+const SHIP_WEAR = { rust: 0, chips: 0.3, grime: 0.4, grimeColor: '#3a3a3c', chipColor: '#a8aeb6', scale: 6 }
+
 let shared = null
 function materials() {
     if (shared) return shared
@@ -631,11 +640,13 @@ function materials() {
     shared = {
         hull: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#c4ccd8', metalness: 0.35, side: THREE.DoubleSide }),
         hullDark: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#6a7280', metalness: 0.5, side: THREE.DoubleSide }),
-        frame: new THREE.MeshStandardMaterial({ color: '#22272f', metalness: 0.8, roughness: 0.32 }),
+        // Window frames, conduits and trims: dark anodised alloy, finely brushed, scuffed on the edges.
+        frame: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#22272f', metalness: 0.8, roughness: 0.32 }), 'anodised', { chipColor: '#8a929e' }),
         // Ribs and wall machinery, coloured per vertex, under a film of wear.
         structure: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, map: grime, ...reliefMaps(grime, { strength: 1.2, roughness: [0.6, 0.36] }) }),
         // Painted and bare metal fittings, coloured per vertex.
-        fit: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 }),
+        // (Worn as a well-kept ship's are: scuffs and grime, small chips, no rust.)
+        fit: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 }), 'paintedMetal', SHIP_WEAR),
         cyan: new THREE.MeshBasicMaterial({ color: '#57dcff', toneMapped: false }),
         amber: new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false }),
         red: new THREE.MeshBasicMaterial({ color: '#ff4a3a', toneMapped: false }),
@@ -1366,8 +1377,10 @@ function ExitWall() {
     }), [])
     const parts = useMemo(() => ({ locker: prebuilt('ship-locker', lockerGeometry), cabinet: prebuilt('ship-cabinet', extinguisherCabinet), metal: materials().fit, bench: prebuilt('ship-bench', benchGeometry), planter: prebuilt('ship-planter', planterGeometry), helmet: prebuilt('ship-helmet', helmetGeometry),
         helmetPaint: new THREE.MeshStandardMaterial({ map: helmetPaintTexture(), roughness: 0.26, metalness: 0.05 }),
-        helmetFit: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }),
-        visor: new THREE.MeshStandardMaterial({ color: '#c99a3e', roughness: 0.12, metalness: 1, envMapIntensity: 1.2 }),
+        helmetFit: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 }), 'plastic', { scale: 12 }),
+        // Gold-film visor: smudges and faint wipe marks in its sheen.
+        visor: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#c99a3e', roughness: 0.12, metalness: 1, envMapIntensity: 1.2 }), 'brushedMetal',
+            { scale: 14, grime: 0.3, grimeColor: '#6a5a3a', roughness: [0.7, 2.4] }),
         lamp: new THREE.MeshBasicMaterial({ color: '#ffc6f2', toneMapped: false }),
         paint: (texture => new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.4, roughness: [0.62, 0.34] }), vertexColors: true, metalness: 0.4 }))(lockerPaintTexture()),
         leaf: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, side: THREE.DoubleSide }),

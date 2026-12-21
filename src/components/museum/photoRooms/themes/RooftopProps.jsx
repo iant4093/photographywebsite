@@ -7,6 +7,7 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { POWER, POWER_SECONDS, mainsLive, neonLevel, seconds } from './RooftopPower'
+import { detailed } from './roomSurfaces'
 
 // Things to do on the Neon Rooftop: flip the breaker by the hut door (the
 // roof's neon goes out sign by sign and stutters back), stomp in a puddle,
@@ -39,8 +40,8 @@ const breakerLabel = () => signTexture('roof-breaker-label', 256, 128, (context,
 // while it cycles it tells each powered part how lit to be, and keeps
 // `grid.live` (the fans and the hum) up to date.
 export function Breaker({ grid, position, rotationY, world, scope, active }) {
-    const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#5d6268', metalness: 0.7, roughness: 0.42 }), [])
-    const knob = useMemo(() => new THREE.MeshStandardMaterial({ color: '#c8261c', roughness: 0.35 }), [])
+    const steel = useMemo(() => detailed('paint', { color: '#5d6268', metalness: 0.7, roughness: 0.42 }, { tile: 0.5 }), [])
+    const knob = useMemo(() => detailed('plastic', { color: '#c8261c', roughness: 0.35 }, { tile: 0.3 }), [])
     const lamp = useMemo(() => new THREE.MeshBasicMaterial({ color: '#45ff74', toneMapped: false }), [])
     const halo = useMemo(() => new THREE.SpriteMaterial({ map: glowTexture(1.6), color: '#45ff74', transparent: true, opacity: 0.7, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, fog: false }), [])

@@ -5,12 +5,13 @@ import * as THREE from 'three'
 import { prebuilt, prebuildWhenIdle, likelyRoomQuality } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, InstanceColors, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
 import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost } from './ForestSet'
 import { MOSS, SUN_SIDE, barkUV, mossy, trunkGeometry } from './forestShapes'
 import { asset, compose, craggy, inFootprint, merge, part, pick, swaying, underside, useShaderTime } from './forestZenGeometry'
 import { ForestLife } from './ForestLife'
+import { detailed } from './roomSurfaces'
 import { useSeason } from './roomAmbience'
 
 // Firefly Glade: a clearing in an old forest at golden hour. A dirt path
@@ -289,26 +290,52 @@ const leafTexture = () => paintedTexture('forest-leaves-2', 512, (context, size,
     }
 })
 
-// One fern frond: a stem with paired leaflets, tapering to the tip (base at the bottom).
-const fernTexture = () => paintedTexture('forest-fern', 512, (context, size, random) => {
+// One fern frond: a stem with paired leaflets, tapering to the tip (base at
+// the bottom). Each leaflet darker at its root and paler at its tip, with a
+// pale midrib, fine side veins, and here and there a browned, sun-scorched end.
+const fernTexture = () => paintedTexture('forest-fern-2', 512, (context, size, random) => {
     context.clearRect(0, 0, size, size)
     const c = size / 2
-    context.strokeStyle = '#4e6a24'
+    const stem = context.createLinearGradient(0, size, 0, 0)
+    stem.addColorStop(0, '#5a4a22')
+    stem.addColorStop(0.3, '#4e6a24')
+    stem.addColorStop(1, '#6a8a30')
+    context.strokeStyle = stem
     context.lineWidth = 4
     context.beginPath(); context.moveTo(c, size); context.lineTo(c, 6); context.stroke()
+    const greens = [[111, 154, 52], [95, 138, 44], [127, 168, 60], [86, 128, 42]]
     for (let y = size - 30; y > 12; y -= 11) {
         const t = 1 - y / size
         const length = Math.sin(Math.PI * Math.min(1, t * 1.05)) * size * 0.4 * (1 - t * 0.25) + 6
         for (const side of [-1, 1]) {
+            const [r, g, b] = pick(random, greens)
+            const scorched = random() < 0.12
             context.save()
             context.translate(c, y)
             context.rotate(side * (Math.PI / 2 - 0.45))
-            context.fillStyle = pick(random, ['#6f9a34', '#5f8a2c', '#7fa83c', '#56802a'])
+            const leaflet = context.createLinearGradient(0, 0, length, 0)
+            leaflet.addColorStop(0, `rgb(${r * 0.72},${g * 0.72},${b * 0.7})`)
+            leaflet.addColorStop(0.65, `rgb(${r},${g},${b})`)
+            leaflet.addColorStop(1, scorched ? 'rgb(150,118,52)' : `rgb(${Math.min(255, r * 1.18)},${Math.min(255, g * 1.15)},${b * 1.05})`)
+            context.fillStyle = leaflet
             context.beginPath()
             context.moveTo(0, 0)
             context.quadraticCurveTo(length * 0.5, -side * 7, length, 0)
             context.quadraticCurveTo(length * 0.5, side * 7, 0, 0)
             context.fill()
+            // Midrib, then pinnule veins angled toward the tip.
+            context.strokeStyle = 'rgba(214,232,150,0.45)'
+            context.lineWidth = 0.9
+            context.beginPath(); context.moveTo(1, 0); context.lineTo(length - 2, 0); context.stroke()
+            context.strokeStyle = 'rgba(40,64,18,0.35)'
+            context.lineWidth = 0.6
+            context.beginPath()
+            for (let x = 4; x < length - 4; x += 4) {
+                const reach = 5.5 * Math.sin(Math.PI * x / length)
+                context.moveTo(x, 0); context.lineTo(x + 2.5, -reach)
+                context.moveTo(x, 0); context.lineTo(x + 2.5, reach)
+            }
+            context.stroke()
             context.restore()
         }
     }
@@ -509,9 +536,9 @@ const MATERIALS = {
     get fern() { return this._fern ??= swaying(new THREE.MeshStandardMaterial({ map: fernTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8, vertexColors: true }), 0.05, 'forest-sway', [1.3, 1.1]) },
     get litter() { return this._litter ??= new THREE.MeshStandardMaterial({ map: litterTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }) },
     get bloom() { return this._bloom ??= new THREE.MeshStandardMaterial({ map: bloomTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6 }) },
-    get stem() { return this._stem ??= new THREE.MeshStandardMaterial({ color: '#4a6a26', roughness: 0.8 }) },
-    get cap() { return this._cap ??= new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45 }) },
-    get capStem() { return this._capStem ??= new THREE.MeshStandardMaterial({ color: '#efe4cc', roughness: 0.8 }) },
+    get stem() { return this._stem ??= detailed('leaf', { color: '#4a6a26', roughness: 0.8 }) },
+    get cap() { return this._cap ??= detailed('fungus', { color: '#ffffff', roughness: 0.45 }) },
+    get capStem() { return this._capStem ??= detailed('fungus', { color: '#efe4cc', roughness: 0.8 }, { stain: ['#9a8a6a', 0.25] }) },
 }
 
 // ------------------------------------------------------------------ grass
@@ -1528,7 +1555,7 @@ function Butterflies({ theme, quality }) {
         })
         target.instanceMatrix.needsUpdate = true
     })
-    return <instancedMesh ref={mesh} args={[geometry, material, count * 2]} frustumCulled={false} />
+    return <instancedMesh ref={mesh} args={[geometry, material, count * 2]} frustumCulled={false}><InstanceColors count={count * 2} /></instancedMesh>
 }
 
 // --------------------------------------------------------------- the rest

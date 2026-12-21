@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { playMuseumSound } from '../../museumSound'
+import { InstanceColors, surfaceDetail } from '../kit'
 import { bodyGeometry, happeningMarks, prefersReducedMotion, setFlare, setLight, smooth, swell, useHappenings, usePuffs, useRoomLights, useSeason } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
 import './roomAmbienceSounds'
@@ -93,7 +94,8 @@ function Gondola({ life, active }) {
                     [box(0.06, 0.14, 0.06), '#1c1c1e', [0.45, 0.1, 0]],
                 ]),
             },
-            material: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.5 }),
+            // Painted steel, chipped and oily (the detail rides with the moving car).
+            material: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.5 }), 'paintedMetal', { local: true }),
             glass: new THREE.MeshBasicMaterial({ color: '#ffb02a', toneMapped: false }),
         }
     }, [])
@@ -272,7 +274,9 @@ function FestiveLights() {
     })
     return <group>
         <mesh geometry={wire} material={materials.wire} />
-        <instancedMesh ref={bulbs} args={[bulb, materials.bulb, items.length]} frustumCulled={false} />
+        <instancedMesh ref={bulbs} args={[bulb, materials.bulb, items.length]} frustumCulled={false}>
+            <InstanceColors count={items.length} />
+        </instancedMesh>
     </group>
 }
 

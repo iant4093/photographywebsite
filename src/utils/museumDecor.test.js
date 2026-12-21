@@ -65,7 +65,7 @@ describe('museum reading details', () => {
             }, 0)
             // The banker's lamp added about 300 triangles to the reception set,
             // the camera strap's smooth curve about 250.
-            expect(receptionTriangles).toBeLessThan(3_300)
+            expect(receptionTriangles).toBeLessThan(3_350)
             const newTriangles = propTriangles - receptionTriangles + benchCount * 2
             expect(newTriangles).toBeLessThan(oldTrianglesPerBench * benchCount)
         }
@@ -296,8 +296,9 @@ describe('distributed gallery displays', () => {
         // Each room's photography exhibits (vitrine, easel, field camera and
         // sometimes a sculpture) add about 2.5k triangles to the same batches;
         // turned console legs and the cairn and bronze-knot works about 14k;
-        // smooth-turned vases, rings and moulded plinth panels about 9k.
-        expect(triangles).toBeLessThan(86_000)
+        // smooth-turned vases, rings and moulded plinth panels about 9k; round
+        // vase outlines and the tooled rules on every book cover about 11k.
+        expect(triangles).toBeLessThan(98_000)
         const enormous = layoutFor([1000])
         expect(museumGalleryDisplays(enormous).filter(display => display.kind === 'reading-stand')).toHaveLength(4)
     })

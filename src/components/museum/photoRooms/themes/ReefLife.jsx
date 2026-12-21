@@ -2,7 +2,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { Particles } from '../kit'
+import { Particles, surfaceDetail } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import {
     bodyGeometry, findMaterials, happeningMarks, occurrenceRandom, prefersReducedMotion, setLight, skyUniforms, smooth, swell, tintFog,
@@ -54,7 +54,9 @@ function Whale({ life, active }) {
     const fluke = useRef(null)
     const flippers = useRef([])
     const parts = useMemo(() => whaleParts(), [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), [])
+    // Grey-blue skin: mottled, scarred and barnacled in patches (local: it swims).
+    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 'stone',
+        { local: true, scale: 1.5, mottle: 0.4, pits: 0.35, grime: 0.35, grimeColor: '#d0d8dc', bump: 0.3 }), [])
     useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); material.dispose() }, [parts, material])
     const marks = useRef({})
     useFrame(({ clock }) => {

@@ -21,6 +21,7 @@ import { createMuseumAvatarStance } from './museumAvatarStance'
 import { createMuseumAvatarBenchPose } from './museumAvatarBench'
 import { createMuseumAvatarJump } from './museumAvatarJump'
 import { museumGaitRate, museumRunClip, museumRunWeight } from './museumAvatarRun'
+import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
 import { addMuseumEyeGlints, tuneMuseumAvatarMaterials } from './museumAvatarLook'
 import { museumEmoteFace } from './museumGestures'
 
@@ -187,7 +188,7 @@ function createFaceMotion(head, eyeBones, meshes, seed) {
     }
 }
 
-function createAvatarRig(gltf, eyeHeight, visitorId) {
+function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const scene = clone(gltf.scene)
     const bones = {}
     const skeletons = new Set()
@@ -249,16 +250,22 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
     const strideSpeed = walking.stride * bones.Hips.parent.getWorldScale(new Vector3()).x * standScale || 1.2
     const footfalls = createMuseumAvatarFootfalls(scene, mixer, idle, walk, bones)
     const stance = createMuseumAvatarStance(scene, mixer, idle, walk, bones)
-    // A real run (museumAvatarRun), blended in by speed on the walk's own cycle.
+    // A real run (museumAvatarRun), each model's own, blended in by speed on
+    // the walk's own cycle. It holds two strides, so the clip is placed by a
+    // running count of strides rather than played by the mixer.
     const walkDuration = walk.getClip().duration
     const contacts = footfalls.contacts.length === 2 ? footfalls.contacts : [0, walkDuration / 2]
-    const run = mixer.clipAction(museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts }))
-        .setEffectiveWeight(0).play()
-    const runDuration = run.getClip().duration
+    const running = museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts,
+        seed: museumAvatarSeed(avatarId ?? visitorId) })
+    const run = mixer.clipAction(running.clip).setEffectiveWeight(0).setEffectiveTimeScale(0).play()
+    const runStride = running.clip.duration / running.cycles
     // Metres one walk cycle covers when played at its own pace.
     const walkCycle = strideSpeed * walkDuration
     idle.time = idle.getClip().duration * seed
     mixer.update(0)
+    // Pushing off, leaning, banking and settling over both gaits (from the idle pose).
+    const runMotion = createMuseumAvatarRunMotion(pose, bones, { seed, phases: contacts.map(time => time / walkDuration) })
+    let strides = 0
     const reach = []
     for (const side of SIDES) {
         const arm = bones[side + 'Arm']
@@ -324,6 +331,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
             crouchDetail.clear()
             locomotion.clear()
             idleDetail.clear()
+            runMotion.clear()
             footfalls.clear()
             stance.clear()
             // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
@@ -352,19 +360,27 @@ function createAvatarRig(gltf, eyeHeight, visitorId) {
                 // Walking backwards or crouched stays a walk.
                 runWeight = MathUtils.damp(runWeight, emote || locomotion.state.backward || crouch > 0.3 ? 0 : museumRunWeight(speed), 5, delta)
                 // One shared cycle: the cadence and stride both grow with speed, so a planted foot keeps pace with the floor.
-                const rate = (locomotion.state.backward ? -1 : 1) * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration), 3.2)
-                    * (1 - airHold)
+                const rate = (locomotion.state.backward ? -1 : 1)
+                    * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle), 3.2) * (1 - airHold)
                 walk.setEffectiveWeight(walkWeight * (1 - runWeight)).setEffectiveTimeScale(rate * walkDuration)
-                run.setEffectiveWeight(walkWeight * runWeight).setEffectiveTimeScale(rate * runDuration)
+                run.setEffectiveWeight(walkWeight * runWeight)
+                strides += rate * delta
+                run.time = (((strides % running.cycles) + running.cycles) % running.cycles) * runStride
                 const walkTime = walk.time
                 mixer.update(delta)
-                run.time = walk.time / walkDuration * runDuration
+                // Keep the count on the walk's own phase, which footfalls follow.
+                const drift = walk.time / walkDuration - (((strides % 1) + 1) % 1)
+                strides += drift - Math.round(drift)
                 stance.apply(1 - walkWeight)
+                runMotion.update(delta, { speed, gait: walkWeight, run: runWeight, cycle: strides,
+                    forwardSpeed: locomotion.state.forwardSpeed, yawRate: locomotion.state.yawRate,
+                    enabled: !emote && !portal && airHold < .5 })
                 // A shuffle into an emote or a faded-out stride makes no sound.
                 if (!emote && !airborne && !portal && walkWeight > .35) footfalls.update(walkTime)
                 if (portalReach > 0) reach.forEach(([bone, rotation]) => bone.quaternion.slerp(rotation, portalReach))
             }
             const changedSeat = wasSitting !== sitting
+            if (changedSeat || portal) runMotion.reset()
             wasSitting = sitting
             const seatedPose = Boolean(sitting)
             const bodyMotion = MathUtils.smoothstep(speed, 0.08, riding ? 1.7 : 0.63)
@@ -437,7 +453,7 @@ export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, acto
     const gltf = useGLTF(`/assets/museum/avatars/${avatar.id}.glb?v=4`, false, false, withMeshopt)
     // Every visitor shares the cached model, so its textures shrink once.
     if (lightTextures) use(lightenAvatarTextures(gltf))
-    const actor = useMemo(() => createAvatarRig(gltf, eyeHeight, visitorId), [gltf, eyeHeight, visitorId])
+    const actor = useMemo(() => createAvatarRig(gltf, eyeHeight, visitorId, avatar.id), [gltf, eyeHeight, visitorId, avatar.id])
     useLayoutEffect(() => {
         actorRef.current = actor
         requestFrames()

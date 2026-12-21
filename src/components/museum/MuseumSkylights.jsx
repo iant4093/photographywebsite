@@ -6,6 +6,10 @@ import { createMuseumSkylightGeometry, createMuseumSkylightShaftGeometry } from 
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_STATE, MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { MUSEUM_SKYLIGHT_GLASS_FRAGMENT, MUSEUM_SKYLIGHT_GLASS_VERTEX } from './museumSkylightGlass'
+import { museumFinish } from '../../utils/museumGalleryFinish'
+
+// The lantern's painted frame (shader detail only).
+const SKYLIGHT_FRAME_FINISH = museumFinish('plaster')
 
 // The beam geometry is each opening swept down its ray. Per-vertex shaft
 // attributes carry the opening, so all beams in a room share one draw;
@@ -218,7 +222,7 @@ export default function MuseumSkylights({ room }) {
                     draw per room; no textures, dynamic lights, offscreen
                     glass or React updates. */}
                 <mesh geometry={geometry.frames}>
-                    <meshStandardMaterial vertexColors color="#ffffff" roughness={0.82} />
+                    <meshStandardMaterial vertexColors color="#ffffff" roughness={0.82} {...SKYLIGHT_FRAME_FINISH} />
                 </mesh>
                 {/* Daylit glass is a light source, not a lit surface: an
                     unlit pane reads brighter and skips light evaluation. Its

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { blurredLayer, Glow, glowTexture, GLSL_NOISE, Instances, paintedTexture, Particles, PhotoScreen, reliefMaps, seeded, SkyDome, speckle, useTime } from '../kit'
+import { blurredLayer, Glow, glowTexture, GLSL_NOISE, Instances, paintedTexture, Particles, PhotoScreen, reliefMaps, seeded, SkyDome, speckle, surfaceDetail, useTime } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -84,6 +84,11 @@ function drawSnow(context, size, random, { ripples = 70, grains = 26000, hollows
         context.fillRect(random() * size, random() * size, s, s)
     }
 }
+
+// Kit surface detail sets: old leather (creases, pale scuffs) and conifer
+// needles / shrub twigs (soft tufts, no shine).
+const LEATHER = { scale: 18, mottle: 0.35, pits: 0.35, grime: 0.35, grimeColor: '#a08070', bump: 0.5, roughness: [0.85, 1.2] }
+const NEEDLES = { scale: 6, mottle: 0.5, pits: 0.8, grain: 0.4, sparkle: 0.5, grime: 0, bump: 1.4 }
 
 const snowTexture = () => paintedTexture('tundra-snow-sastrugi', 1024, (context, size, random) => drawSnow(context, size, random), { repeat: [42, 42] })
 const snowPropTexture = () => paintedTexture('tundra-snow-prop', 512, (context, size, random) => drawSnow(context, size, random, { ripples: 0, grains: 9000, hollows: 0.05 }),
@@ -816,8 +821,10 @@ function SledBells({ obstacle, scope, active }) {
             playMuseumSound('jingle', { at })
         },
     })
-    const brass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#d2a443', metalness: 0.85, roughness: 0.28, emissive: '#5a3a08', emissiveIntensity: 0.55 }), [])
-    const leather = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a2416', roughness: 0.75 }), [])
+    // Brass bells, tarnished in the creases; an old leather strap, creased and scuffed pale.
+    const brass = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d2a443', metalness: 0.85, roughness: 0.28, emissive: '#5a3a08', emissiveIntensity: 0.55 }),
+        'anodised', { scale: 30, mottle: 0.25, grime: 0.4, grimeColor: '#3a2a10', chips: 0 }), [])
+    const leather = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#4a2416', roughness: 0.75 }), 'stone', LEATHER), [])
     const bell = useMemo(() => new THREE.SphereGeometry(0.036, 14, 10), [])
     const slot = useMemo(() => new THREE.TorusGeometry(0.036, 0.006, 4, 16), [])
     const cord = useMemo(() => new THREE.CylinderGeometry(0.004, 0.004, 0.06, 4).translate(0, -0.03, 0), [])
@@ -894,7 +901,7 @@ function IceMonolith({ screen, photo, portal, rimMaterial, crystals }) {
         for (let index = 0; index < uv.count; index += 1) uv.setXY(index, uv.getX(index) / 9, uv.getY(index) / 9)
         return geometry
     }, [width, height])
-    const back = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0d2233', roughness: 0.6, emissive: '#06121c' }), [])
+    const back = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#0d2233', roughness: 0.6, emissive: '#06121c' }), 'paintedMetal', { rust: 0.15, chips: 0.3 }), [])
     const pedestalHeight = y - height / 2 - 0.45
     return <group>
         <group position={[x, y, z]}>
@@ -912,7 +919,8 @@ function IceMonolith({ screen, photo, portal, rimMaterial, crystals }) {
 
 function Spruces({ quality }) {
     const variants = SPRUCES.map(([seed, fine]) => spruceShape(seed, fine))
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, emissive: '#0b1826', emissiveIntensity: 0.5 }), [])
+    // Needle clumps: soft, tufted, no shine.
+    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, emissive: '#0b1826', emissiveIntensity: 0.5 }), 'wool', NEEDLES), [])
     const groups = useMemo(() => {
         const random = seeded(55)
         const result = [[], [], [], []]
@@ -951,7 +959,8 @@ function Mountains() {
 
 // Wind-carved ridges and drifts across the plain, low enough to walk over.
 function Drifts({ quality }) {
-    const snowProp = useMemo(() => new THREE.MeshStandardMaterial({ color: '#dce6f1', roughness: 0.8, emissive: '#16304a', emissiveIntensity: 0.22 }), [])
+    // Wind-packed snow: soft tone drifts and glinting grains.
+    const snowProp = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#dce6f1', roughness: 0.8, emissive: '#16304a', emissiveIntensity: 0.22 }), 'snow'), [])
     const { ridges, mounds } = useMemo(() => {
         const random = seeded(77)
         const ridges = []
@@ -1059,7 +1068,8 @@ function FrozenLake({ snowProp }) {
         return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true), 128, 0.32, 8, true)
     }, [])
     const ridgeDrift = useMemo(() => driftGeometry(9), [])
-    const slabMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9fd8f4', roughness: 0.1, metalness: 0.1, emissive: '#1d5a7a', emissiveIntensity: 0.45 }), [])
+    // Pushed-up ice slabs: clear, with frosted patches and hairline cracks.
+    const slabMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#9fd8f4', roughness: 0.1, metalness: 0.1, emissive: '#1d5a7a', emissiveIntensity: 0.45 }), 'ice'), [])
     return <group>
         <mesh material={lake} position={[LAKE.x, 0.008, LAKE.z]} rotation={[-Math.PI / 2, 0, 0]} scale={[LAKE.rx, LAKE.rz, 1]}>
             <circleGeometry args={[1, 64]} />
@@ -1156,7 +1166,7 @@ function CampDetails({ theme, quality, bark, snowProp }) {
         return items
     }, [theme, quality])
     const shrubShapes = useMemo(() => [shrubGeometry(3), shrubGeometry(8)], [])
-    const shrubMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: '#16304a', emissiveIntensity: 0.22 }), [])
+    const shrubMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: '#16304a', emissiveIntensity: 0.22 }), 'wool', NEEDLES), [])
     return <group>
         <group name="asset:shrubs" userData={{ soft: true }}>
             {shrubs.map((items, index) => <Instances key={index} geometry={shrubShapes[index]} material={shrubMaterial} items={items} />)}

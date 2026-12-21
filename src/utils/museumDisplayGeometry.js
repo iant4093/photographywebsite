@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MUSEUM_FINISH, museumFinishKind } from './museumGalleryFinish'
 
 const prototypes = new Map()
 
@@ -90,12 +91,12 @@ function primitive(shape) {
         [0, 0], [0.66, 0], [0.74, 0.04], [0.82, 0.16], [0.89, 0.30], [0.90, 0.40], [0.84, 0.55], [0.66, 0.70],
         [0.50, 0.78], [0.41, 0.86], [0.39, 0.95], [0.42, 1], [0.31, 1], [0.30, 0.82],
         [0.56, 0.66], [0.78, 0.37], [0.59, 0.12], [0, 0.12],
-    ].map(point => new THREE.Vector2(...point)), 18)
+    ].map(point => new THREE.Vector2(...point)), 28)
     else if (shape === 'bud-vase') geometry = new THREE.LatheGeometry([
         [0, 0], [0.57, 0], [0.86, 0.13], [1, 0.35], [0.84, 0.58],
         [0.30, 0.76], [0.29, 1], [0.20, 1], [0.20, 0.73],
         [0.74, 0.52], [0.85, 0.33], [0.50, 0.11], [0, 0.11],
-    ].map(point => new THREE.Vector2(...point)), 16)
+    ].map(point => new THREE.Vector2(...point)), 22)
     // A turned table leg, unit height: collar, vase-shaped column, ring and
     // tapered foot. Radius 0.5 at its widest, so `size` is its bounding box.
     else if (shape === 'turned-leg') geometry = new THREE.LatheGeometry([
@@ -255,7 +256,26 @@ export function createMuseumDisplayPartGeometry(part) {
         ceramic: { roughness: 0.4, metalness: 0 },
     }[part.surface || 'wood']
     const count = geometry.getAttribute('position').count
+    geometry.setAttribute('museumFinish', new THREE.Float32BufferAttribute(new Float32Array(count).fill(museumDisplayPartFinish(part)), 1))
     geometry.setAttribute('museumRoughness', new THREE.Float32BufferAttribute(new Float32Array(count).fill(part.roughness ?? defaults.roughness), 1))
     geometry.setAttribute('museumMetalness', new THREE.Float32BufferAttribute(new Float32Array(count).fill(part.metalness ?? defaults.metalness), 1))
     return geometry
+}
+
+const FINISH_TONE = {}
+// The surface finish a display part is drawn with (MUSEUM_FINISH): its own
+// `finish` if it names one, otherwise by surface. Wood takes the walnut maps;
+// metals split by tone into blackened iron, grey nickel and brass; everything
+// else on the "ceramic" batch is glazed unless it says it is paper, cloth,
+// leather or stone.
+export function museumDisplayPartFinish(part) {
+    if (part.finish) return museumFinishKind(part.finish)
+    const surface = part.surface || 'wood'
+    if (surface === 'wood') return MUSEUM_FINISH.none
+    if (surface === 'brass') {
+        const hsl = new THREE.Color(part.color).getHSL(FINISH_TONE, THREE.SRGBColorSpace)
+        if (hsl.l < 0.24) return MUSEUM_FINISH.iron
+        return hsl.s < 0.2 ? MUSEUM_FINISH.nickel : MUSEUM_FINISH.brass
+    }
+    return MUSEUM_FINISH.glaze
 }

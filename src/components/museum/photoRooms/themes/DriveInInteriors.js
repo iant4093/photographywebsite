@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { paintedTexture, seeded, signTexture } from '../kit'
 import { box, cylinder, partsBuilder, roundedBox, sphere, torus, transform } from './DriveInRooftopParts'
+import { detailed } from './roomSurfaces'
 
 // The rooms behind the Starlight's windows, seen from the lot: the snack
 // bar's kitchen (a back counter with the hot-dog roller, popcorn warmer and
@@ -15,19 +16,76 @@ import { box, cylinder, partsBuilder, roundedBox, sphere, torus, transform } fro
 export const STAND_WINDOWS = [-2, 0, 2]
 export { DRIVE_IN_CHAIRS as CHAIRS, DRIVE_IN_COOLERS as COOLERS } from '../../../../utils/museumDriveInLot'
 
-// The awning's red and cream stripes, and the black and white checker band under the roofs' eaves.
-export const awningTexture = (repeat = [3, 1]) => paintedTexture('drivein-awning', 256, context => {
+// The awning's red and cream stripes (sun-faded unevenly, a little grime in
+// the weave), and the black and white checker band under the roofs' eaves:
+// glazed tiles, each a touch off its neighbour's tone, in grey grout.
+export const awningTexture = (repeat = [3, 1]) => paintedTexture('drivein-awning-2', 256, (context, size, random) => {
     for (let index = 0; index < 8; index += 1) {
         context.fillStyle = index % 2 ? '#f4efe4' : '#c4252e'
         context.fillRect(index * 32, 0, 32, 256)
     }
+    // Fading and grime, soft and wide, then the weave's fine cross lines.
+    for (let index = 0; index < 26; index += 1) {
+        const x = random() * size
+        const y = random() * size
+        const r = 20 + random() * 50
+        const gradient = context.createRadialGradient(x, y, 0, x, y, r)
+        gradient.addColorStop(0, random() < 0.6 ? 'rgba(255,240,226,0.16)' : 'rgba(60,40,30,0.14)')
+        gradient.addColorStop(1, 'rgba(0,0,0,0)')
+        context.fillStyle = gradient
+        context.fillRect(x - r, y - r, r * 2, r * 2)
+    }
+    context.fillStyle = 'rgba(0,0,0,0.07)'
+    for (let line = 0; line < size; line += 2) context.fillRect(0, line, size, 1)
+    context.fillStyle = 'rgba(255,255,255,0.05)'
+    for (let line = 1; line < size; line += 3) context.fillRect(line, 0, 1, size)
 }, { repeat })
-export const checkerTexture = () => paintedTexture('drivein-checker', 128, context => {
+export const checkerTexture = () => paintedTexture('drivein-checker-2', 256, (context, size, random) => {
+    context.fillStyle = '#7d7a72'
+    context.fillRect(0, 0, size, size)
+    const w = size / 8
+    const h = size / 2
     for (let x = 0; x < 8; x += 1) for (let y = 0; y < 2; y += 1) {
-        context.fillStyle = (x + y) % 2 ? '#f2ece0' : '#16191c'
-        context.fillRect(x * 16, y * 64, 16, 64)
+        const light = (x + y) % 2
+        const tone = (light ? 236 : 24) + (random() - 0.5) * (light ? 16 : 12)
+        const glaze = context.createLinearGradient(0, y * h, 0, y * h + h)
+        glaze.addColorStop(0, `rgb(${tone + 6},${tone + 4},${tone})`)
+        glaze.addColorStop(1, `rgb(${tone - 8},${tone - 9},${tone - 12})`)
+        context.fillStyle = glaze
+        context.fillRect(x * w + 1.5, y * h + 1.5, w - 3, h - 3)
+        // Crazing in the glaze of the pale tiles.
+        if (light) {
+            context.strokeStyle = 'rgba(120,112,100,0.22)'
+            context.lineWidth = 0.6
+            context.beginPath()
+            for (let crack = 0; crack < 3; crack += 1) {
+                let cx = x * w + 2 + random() * (w - 4)
+                let cy = y * h + 2 + random() * (h - 4)
+                context.moveTo(cx, cy)
+                for (let step = 0; step < 4; step += 1) {
+                    cx = Math.min(x * w + w - 2, Math.max(x * w + 2, cx + (random() - 0.5) * 12))
+                    cy = Math.min(y * h + h - 2, Math.max(y * h + 2, cy + (random() - 0.5) * 16))
+                    context.lineTo(cx, cy)
+                }
+            }
+            context.stroke()
+        }
+    }
+    // Grime settled along the bottom edge of each row.
+    for (let y = 0; y < 2; y += 1) {
+        const grime = context.createLinearGradient(0, y * h + h * 0.6, 0, y * h + h)
+        grime.addColorStop(0, 'rgba(50,42,30,0)')
+        grime.addColorStop(1, 'rgba(50,42,30,0.22)')
+        context.fillStyle = grime
+        context.fillRect(0, y * h + h * 0.6, size, h * 0.4)
     }
 }, { repeat: [14, 1] })
+
+// Glazed tile: glossy, with a few scuffs in the shine (a fresh material per
+// use, so a room's disposing it leaves the others alone).
+export const tileMaterial = () => detailed('plastic', { map: checkerTexture(), roughness: 0.3 }, { tile: 0.5 })
+// Awning canvas: the weave's grain, a little more grime than cloth indoors.
+export const CANVAS = { tile: 0.2, stain: ['#3a2a22', 0.25] }
 
 export function bake(geometry, lamps, { ambient = 0.42, floor = 0.3, warm = [1, 0.86, 0.66] } = {}) {
     const position = geometry.getAttribute('position')

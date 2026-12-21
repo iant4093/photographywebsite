@@ -9,6 +9,7 @@ export default defineConfig([
     'dist/**',
     'src/editor/vendor/**',
     'coverage/**',
+    'test-results/**',
     '**/.venv*/**',
     'backend/.aws-sam/**',
     'website_review/**',

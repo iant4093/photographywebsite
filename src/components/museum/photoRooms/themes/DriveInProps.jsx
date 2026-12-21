@@ -8,6 +8,7 @@ import { playMuseumSound } from '../../museumSound'
 import { flutter, inFrame, reelAt, seconds } from './DriveInReel'
 import { Merged } from './DriveInRooftopMerged'
 import { box, cylinder, glowSprite, lathe, partsBuilder, roundedBox, sphere } from './DriveInRooftopParts'
+import { detailed } from './roomSurfaces'
 
 // Things to do at the Starlight Drive-In: honk any car's horn (its lights
 // flash with it), make popcorn at the snack stand, and change the reel in the
@@ -102,8 +103,9 @@ const popcornSign = () => signTexture('drivein-popcorn-crest', 256, 64, (context
 export function PopcornMachine({ frame, local, envMap, scope, active }) {
     const world = useMemo(() => inFrame(frame, [local[0], local[1] + 0.3, local[2]]), [frame, local])
     const materials = useMemo(() => ({
-        red: new THREE.MeshStandardMaterial({ color: '#b8261f', roughness: 0.4, metalness: 0.3 }),
-        steel: new THREE.MeshStandardMaterial({ color: '#d8dde2', metalness: 1, roughness: 0.18, envMap, envMapIntensity: 1.4 }),
+        // Red enamel and stainless steel, finger-marked and scuffed.
+        red: detailed('paint', { color: '#b8261f', roughness: 0.4, metalness: 0.3 }, { tile: 0.5 }),
+        steel: detailed('steel', { color: '#d8dde2', metalness: 1, roughness: 0.18, envMap, envMapIntensity: 1.4 }, { tile: 0.4 }),
         glass: new THREE.MeshStandardMaterial({ color: '#e4eef4', roughness: 0.04, metalness: 0.6, transparent: true, opacity: 0.2,
             envMap, envMapIntensity: 1.8, depthWrite: false }),
         kernel: new THREE.MeshStandardMaterial({ color: '#fff2c8', emissive: '#ffb04a', emissiveIntensity: 0.32, roughness: 0.85, flatShading: true }),
@@ -199,7 +201,7 @@ export function PopcornMachine({ frame, local, envMap, scope, active }) {
         }
         return add.build()
     }, [])
-    const shellMaterials = useMemo(() => ({ red: materials.red, steel: materials.steel, dark: new THREE.MeshStandardMaterial({ color: '#2a1a16', roughness: 0.6 }) }), [materials])
+    const shellMaterials = useMemo(() => ({ red: materials.red, steel: materials.steel, dark: detailed('paint', { color: '#2a1a16', roughness: 0.6 }, { tile: 0.5 }) }), [materials])
     useLayoutEffect(() => () => shellMaterials.dark.dispose(), [shellMaterials])
     const [lx, ly, lz] = local
     const box_ = (key, material, position, scale) => <mesh key={key} geometry={geometries.unit} material={material} position={position} scale={scale} />

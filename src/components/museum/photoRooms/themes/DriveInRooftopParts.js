@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { glowTexture, seeded } from '../kit'
+import { surface } from './roomSurfaces'
 
 // Modelling helpers shared by the Starlight Drive-In and the Neon Rooftop:
 // an asset is built from many small parts (rounded boxes, lathed shells,
@@ -315,10 +316,20 @@ export function makeBatch(material, items, { attributes = ['position', 'normal',
     return mesh
 }
 
+// Frees a batch's GPU copies; drawn again, it uploads them again.
+export function releaseBatch(mesh) {
+    mesh.geometry.dispose()
+    for (const texture of [mesh._matricesTexture, mesh._indirectTexture, mesh._colorsTexture]) texture?.dispose()
+}
+
 // Materials both rooms share: vertex-coloured metal mirroring `env`, a glow
 // sprite whose opacity is set every frame, and halos drawn as points.
-export const metal = (color, roughness, metalness, env, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap: env,
-    envMapIntensity: 1, vertexColors: true, ...extra })
+// Metal carries surface detail (roomSurfaces.js, on kit surfaceDetail): bright polished metal
+// reads as chrome, bare metal as worn steel, the rest as painted steel;
+// `kind` picks another and `detail` overrides its numbers.
+export const metalKind = (roughness, metalness) => (metalness >= 0.95 && roughness <= 0.25 ? 'chrome' : metalness >= 0.6 ? 'steel' : 'paint')
+export const metal = (color, roughness, metalness, env, { kind = metalKind(roughness, metalness), detail, ...extra } = {}) => surface(
+    new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap: env, envMapIntensity: 1, vertexColors: true, ...extra }), kind, detail)
 export const glowSprite = (color, softness = 1.6) => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0,
     depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
 export const glowPointsMaterial = (size, opacity) => new THREE.PointsMaterial({ size, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity,

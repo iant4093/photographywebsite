@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { Glow, reliefMaps } from '../kit'
+import { Glow, reliefMaps, surfaceDetail } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { chairParts, drabTexture, leatherTexture, stencilTexture } from './LairShapes'
@@ -35,8 +35,9 @@ export function CommandChair({ scope, active, position, rotation = 0 }) {
         return {
             leather: new THREE.MeshPhysicalMaterial({ map: grain, ...reliefMaps(grain, { strength: 1.4, roughness: [0.62, 0.42] }), clearcoat: 0.45, clearcoatRoughness: 0.45, sheen: 0.3 }),
             button: new THREE.MeshPhysicalMaterial({ color: '#3a080a', roughness: 0.35, clearcoat: 0.6 }),
-            chrome: new THREE.MeshStandardMaterial({ color: '#d4d8dc', metalness: 1, roughness: 0.16 }),
-            dark: new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.3, roughness: 0.55 }),
+            // Polished chrome with fine swirl marks; the dark parts satin plastic, scuffed. (Local: the seat spins.)
+            chrome: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d4d8dc', metalness: 1, roughness: 0.16 }), 'brushedMetal', { local: true, scale: 10, roughness: [0.7, 1.6] }),
+            dark: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.3, roughness: 0.55 }), 'plastic', { local: true, grimeColor: '#5a5650' }),
         }
     }, [])
     useDisposed(useMemo(() => [Object.values(parts), Object.values(materials)], [parts, materials]))
@@ -140,7 +141,8 @@ export function AmmoCrates({ crates, position }) {
             polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false })
         return {
             body: new THREE.MeshStandardMaterial({ map: drab, ...reliefMaps(drab, { strength: 1.6, roughness: [0.8, 0.55] }), metalness: 0.35 }),
-            trim: new THREE.MeshStandardMaterial({ color: '#4a5236', metalness: 0.5, roughness: 0.5 }),
+            // Corner caps and hasps: olive paint, chipped to steel and edged with rust.
+            trim: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#4a5236', metalness: 0.5, roughness: 0.5 }), 'paintedMetal', { scale: 8 }),
             decals: [decal([['AMMUNITION', 0.42], ['LOT 7-44  ·  HANDLE WITH CARE', 0.2]], 'ammo'),
                 decal([['DEMOLITION', 0.42], ['KEEP DRY  ·  NO NAKED FLAME', 0.2]], 'demo')],
         }

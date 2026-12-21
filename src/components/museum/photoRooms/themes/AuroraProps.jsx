@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { assemble, cylinder, fitText, rope, rounded, tube, unitCylinder, UP, useDisposable } from './auroraStarshipParts'
-import { Glow, Instances, paintedTexture, reliefMaps, seeded, speckle } from '../kit'
+import { Glow, Instances, paintedTexture, reliefMaps, seeded, speckle, surfaceDetail } from '../kit'
 import { driftGeometry } from './auroraScenery'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 
@@ -380,8 +380,9 @@ export function Tent({ obstacle, snowProp, quality }) {
     const materials = useMemo(() => ({
         cloth: glowingCanvas(new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.2, roughness: [0.96, 0.86] }), side: THREE.DoubleSide,
             emissive: '#ff9a4a', emissiveMap: canvas, emissiveIntensity: 1.0 })),
-        wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 }),
-        iron: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.7 }),
+        // Tent poles and pegs: weathered timber; stove and fittings: black iron with rust.
+        wood: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 }), 'wood', { scale: 6 }),
+        iron: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.7 }), 'bareMetal', { scale: 8, rust: 0.35 }),
         fire: new THREE.MeshBasicMaterial({ color: '#ff9a3a', toneMapped: false }),
         flame: new THREE.MeshBasicMaterial({ color: '#ffd38a', toneMapped: false }),
     }), [canvas])
@@ -481,7 +482,8 @@ export function Igloo({ obstacle, snowProp }) {
             // Cut snow: the packed grain of the snowfield, with its relief.
             ice: new THREE.MeshStandardMaterial({ map: snowProp.map, ...reliefMaps(snowProp.map, { strength: 2.6, roughness: [0.9, 0.6] }), color: '#f4f8fd',
                 emissive: '#1a2a3a', emissiveIntensity: 0.3 }),
-            joints: new THREE.MeshStandardMaterial({ color: '#b8c8da', roughness: 0.9, emissive: '#0e1a28', emissiveIntensity: 0.3 }),
+            // Packed snow in the joints between blocks.
+            joints: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#b8c8da', roughness: 0.9, emissive: '#0e1a28', emissiveIntensity: 0.3 }), 'snow', { scale: 12 }),
             inside: new THREE.MeshBasicMaterial({ map: glow, side: THREE.BackSide, toneMapped: false }),
             vent: new THREE.MeshBasicMaterial({ color: '#3a2012' }),
         }
@@ -549,7 +551,8 @@ function Snowshoes({ position, yaw }) {
         }
         return assemble(parts)
     }, [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [])
+    // Ash frames and rawhide lacing: grain and wear.
+    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), 'wood', { scale: 10, axis: [0, 0, 1] }), [])
     useDisposable(useMemo(() => [geometry, material], [geometry, material]))
     return <group position={position} rotation={[0, yaw, 0]}><mesh geometry={geometry} material={material} rotation={[0.28, 0, 0]} /></group>
 }
@@ -607,7 +610,8 @@ export function Sled({ obstacle, snowProp }) {
     const canvas = tentCanvasTexture()
     const { wood, cargo, iron, snow } = prebuilt('tundra-sled-parts', sledParts)
     const materials = useMemo(() => ({
-        wood: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }),
+        // Sled runners and slats: timber, grain along the sled.
+        wood: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), 'wood', { scale: 6, axis: [0, 0, 1] }),
         cloth: new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.4, roughness: [0.95, 0.85] }), vertexColors: true }),
     }), [canvas])
     useDisposable(useMemo(() => [wood, cargo, iron, snow, Object.values(materials)], [wood, cargo, iron, snow, materials]))
@@ -670,7 +674,9 @@ export function FireSide({ bark, snowProp }) {
     const materials = useMemo(() => ({
         bark: new THREE.MeshStandardMaterial({ map: bark, ...reliefMaps(bark, { strength: 3, roughness: [0.95, 0.8] }) }),
         grain: new THREE.MeshStandardMaterial({ map: grain, roughness: 0.85 }),
-        enamel: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1 }),
+        // Enamelware: glossy, chipped to black iron at the rims, sooty.
+        enamel: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1 }), 'paintedMetal',
+            { scale: 14, rust: 0.05, chips: 0.45, chipColor: '#1a1a1c', chipMetal: 0.5, grime: 0.35 }),
     }), [bark, grain])
     useDisposable(useMemo(() => [parts.log.bark, parts.log.ends, parts.kettle, parts.mug, parts.snow, Object.values(materials)], [parts, materials]))
     return <group name="asset:fireside">
@@ -743,8 +749,8 @@ export function Woodpile({ position, rotationY, bark, snowProp }) {
         piece: [new THREE.MeshStandardMaterial({ map: grain, roughness: 0.85 }), new THREE.MeshStandardMaterial({ map: split, vertexColors: true, roughness: 0.9 })],
         bark: new THREE.MeshStandardMaterial({ map: bark, ...reliefMaps(bark, { strength: 3, roughness: [0.95, 0.8] }) }),
         grain: new THREE.MeshStandardMaterial({ map: grain, roughness: 0.85 }),
-        axe: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.5 }),
-        stake: new THREE.MeshStandardMaterial({ color: '#4a3524', roughness: 0.9 }),
+        axe: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.5 }), 'bareMetal', { scale: 12, rust: 0.3 }),
+        stake: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#4a3524', roughness: 0.9 }), 'wood', { scale: 6 }),
     }), [bark, grain, split])
     useDisposable(useMemo(() => [piece, stump.bark, stump.ends, axe, snow, materials.piece, materials.bark, materials.grain, materials.axe, materials.stake],
         [piece, stump, axe, snow, materials]))
@@ -916,11 +922,11 @@ export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp
         text, yaw, y, material: new THREE.MeshStandardMaterial({ map: boardTexture(text), roughness: 0.85 }) })), [])
     const materials = useMemo(() => ({
         wood: new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: 0.85 }),
-        painted: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 }),
-        metal: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.6 }),
+        painted: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 }), 'paintedMetal', { scale: 8, rust: 0.2 }),
+        metal: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.6 }), 'bareMetal', { scale: 8 }),
         flame: new THREE.MeshBasicMaterial({ color: '#ffd28a', toneMapped: false }),
         hole: new THREE.MeshBasicMaterial({ map: holeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
-        slush: new THREE.MeshStandardMaterial({ color: '#dceefa', roughness: 0.75, emissive: '#16304a', emissiveIntensity: 0.25 }),
+        slush: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#dceefa', roughness: 0.75, emissive: '#16304a', emissiveIntensity: 0.25 }), 'ice', { scale: 8, cracks: 0.2 }),
     }), [bark])
     useDisposable(useMemo(() => [Object.values(parts).filter(item => item.isBufferGeometry), parts.lantern.metal, parts.lantern.globe,
         Object.values(materials), boards.map(board => board.material)], [parts, materials, boards]))

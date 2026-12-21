@@ -6,10 +6,14 @@ import { museumRoomCofferPanels } from '../../utils/museumSkylights'
 import { advanceMuseumAmbient, trackMuseumVisitor, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { MuseumRoomMoldings } from './MuseumMoldings'
+import { museumFinish } from '../../utils/museumGalleryFinish'
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1)
 const UNIT_PLANE = new THREE.PlaneGeometry(1, 1)
 const EMPTY_FIXTURE_XS = Object.freeze([])
+// Piers, coffers and soffits are painted plaster: a trowelled cloud and an
+// orange-peel skin (shader detail only).
+const PLASTER_FINISH = museumFinish('plaster')
 
 export function ArchitectureBatch({ items, color = '#ffffff', luminous = false, roughness = 0.78, castShadow = false, receiveShadow = false }) {
     const mesh = useRef(null)
@@ -32,7 +36,7 @@ export function ArchitectureBatch({ items, color = '#ffffff', luminous = false, 
         <instancedMesh ref={mesh} args={[UNIT_BOX, undefined, items.length]} castShadow={castShadow} receiveShadow={receiveShadow}>
             {luminous
                 ? <meshBasicMaterial color={color} toneMapped={false} />
-                : <meshStandardMaterial color={color} roughness={roughness} />}
+                : <meshStandardMaterial color={color} roughness={roughness} {...PLASTER_FINISH} />}
         </instancedMesh>
     )
 }

@@ -14,6 +14,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createMuseumRoomRunnerGeometry, createMuseumRugAtlas } from '../utils/museumRugs'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../utils/museumAmbient'
+import { applyMuseumFinish, museumFinish } from '../utils/museumGalleryFinish'
 import { fetchAlbumForViewing, fetchAllAlbums } from '../utils/api'
 import useMuseumPreparation from '../hooks/useMuseumPreparation'
 import { albumCoverPreviewSrcSet, albumCoverUrl } from '../utils/mediaUrls'
@@ -82,6 +83,7 @@ import { MUSEUM_AVATARS, museumAvatarPreviewView } from '../utils/museumAvatars'
 import { museumDemoCrowdCount } from '../utils/museumCrowdDemo'
 import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
+import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { compileInSlices, museumWarmDraw } from '../components/museum/museumCompileSlices'
 import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
@@ -212,7 +214,7 @@ const GOLD = '#9b7747'
 // sign and room repeats (each room used to compile its own copies). Plain
 // metals are MeshStandardMaterial: with no clearcoat or sheen the physical
 // model shaded them identically.
-const standard = (color, roughness, metalness = 0) => new THREE.MeshStandardMaterial({ color, roughness, metalness })
+const standard = (color, roughness, metalness = 0) => applyMuseumFinish(new THREE.MeshStandardMaterial({ color, roughness, metalness }), metalness ? 'brass' : 'plaster')
 const ARCH_MATERIALS = {
     signSurround: standard('#eee5d6', 0.72),
     signField: standard('#181411', 0.74),
@@ -227,8 +229,8 @@ const ARCH_MATERIALS = {
     curtainEdge: standard('#a7804e', 0.38, 0.62),
     curtainHem: standard('#87643a', 0.44, 0.52),
     curtainRail: standard('#765630', 0.38, 0.58),
-    curtain: new THREE.MeshPhysicalMaterial({ color: '#4a1d2b', roughness: 0.82, metalness: 0.01, sheen: 0.72,
-        sheenColor: '#8d5261', sheenRoughness: 0.68, side: THREE.DoubleSide }),
+    curtain: applyMuseumFinish(new THREE.MeshPhysicalMaterial({ color: '#4a1d2b', roughness: 0.82, metalness: 0.01, sheen: 0.72,
+        sheenColor: '#8d5261', sheenRoughness: 0.68, side: THREE.DoubleSide }), 'cloth'),
 }
 const INK = '#171411'
 const TEXTURE_ROOT = '/assets/museum/textures'
@@ -1070,7 +1072,7 @@ function PlasterMaterial({ materials, color = HALL_PAINT, side, roughness = 0.88
     // Untextured plaster (piers, arch stones, ceilings) is one shared
     // material per colour across every doorway and room.
     if (!textured && side === undefined && roughness === 0.88) {
-        if (!PLAIN_PLASTER.has(color)) PLAIN_PLASTER.set(color, new THREE.MeshStandardMaterial({ color, emissive: '#8d6f59', emissiveIntensity: 0.055, roughness, aoMapIntensity: 0 }))
+        if (!PLAIN_PLASTER.has(color)) PLAIN_PLASTER.set(color, applyMuseumFinish(new THREE.MeshStandardMaterial({ color, emissive: '#8d6f59', emissiveIntensity: 0.055, roughness, aoMapIntensity: 0 }), 'plaster'))
         return <primitive object={PLAIN_PLASTER.get(color)} attach="material" />
     }
     return (
@@ -1521,10 +1523,10 @@ function InstancedCeilingFixtures({ positions, ceilingY }) {
     return (
         <>
             <instancedMesh ref={housings} args={[CEILING_FIXTURE_GEOMETRY.housing, undefined, positions.length]}>
-                <meshStandardMaterial color="#5d4a38" metalness={0.54} roughness={0.42} />
+                <meshStandardMaterial {...museumFinish('brass')} color="#5d4a38" metalness={0.54} roughness={0.42} />
             </instancedMesh>
             <instancedMesh ref={reflectors} args={[CEILING_FIXTURE_GEOMETRY.reflector, undefined, positions.length]}>
-                <meshPhysicalMaterial color="#c6a875" metalness={0.62} roughness={0.31} clearcoat={0.18} />
+                <meshPhysicalMaterial {...museumFinish('brass')} color="#c6a875" metalness={0.62} roughness={0.31} clearcoat={0.18} />
             </instancedMesh>
             <instancedMesh ref={lenses} args={[undefined, undefined, positions.length]}>
                 <circleGeometry args={[0.19, 16]} />
@@ -3040,7 +3042,7 @@ function RoomSalonBays({ room, ceilingY, materials }) {
                         </mesh>
                         <mesh position={[x, ceilingY - 0.48, room.centerZ]} rotation={[Math.PI / 2, 0, 0]}>
                             <ringGeometry args={[medallionOuter - 0.14, medallionOuter, 24]} />
-                            <meshStandardMaterial color={localAccent} metalness={0.5} roughness={0.5} side={THREE.DoubleSide} />
+                            <meshStandardMaterial {...museumFinish('brass')} color={localAccent} metalness={0.5} roughness={0.5} side={THREE.DoubleSide} />
                         </mesh>
                         <mesh position={[x, ceilingY - 0.475, room.centerZ]} rotation={[Math.PI / 2, 0, 0]}>
                             <circleGeometry args={[medallionOuter - 0.17, 24]} />
@@ -3054,7 +3056,7 @@ function RoomSalonBays({ room, ceilingY, materials }) {
                                 </mesh>
                                 <mesh position={[0, 0, -direction * 0.112]} scale={[0.055, 4.44, 0.026]}>
                                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                                    <meshStandardMaterial color={localAccent} metalness={0.48} roughness={0.52} />
+                                    <meshStandardMaterial {...museumFinish('brass')} color={localAccent} metalness={0.48} roughness={0.52} />
                                 </mesh>
                                 <mesh position={[0, 2.6, -direction * 0.02]} scale={[0.44, 0.22, 0.34]}>
                                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
@@ -3068,15 +3070,15 @@ function RoomSalonBays({ room, ceilingY, materials }) {
                         ))}
                         <mesh position={[x, 0.026, room.centerZ]}>
                             <boxGeometry args={[floorInlayWidth, 0.025, room.width - 1.05]} />
-                            <meshStandardMaterial color={['#5c4434', '#4f4037', '#664a39'][salonStyle]} roughness={0.82} />
+                            <meshStandardMaterial {...museumFinish('wood')} color={['#5c4434', '#4f4037', '#664a39'][salonStyle]} roughness={0.82} />
                         </mesh>
                         <mesh position={[x - (floorInlayWidth / 2), 0.045, room.centerZ]}>
                             <boxGeometry args={[0.035, 0.025, room.width - 1.1]} />
-                            <meshStandardMaterial color={localAccent} metalness={0.42} roughness={0.58} />
+                            <meshStandardMaterial {...museumFinish('brass')} color={localAccent} metalness={0.42} roughness={0.58} />
                         </mesh>
                         <mesh position={[x + (floorInlayWidth / 2), 0.045, room.centerZ]}>
                             <boxGeometry args={[0.035, 0.025, room.width - 1.1]} />
-                            <meshStandardMaterial color={localAccent} metalness={0.42} roughness={0.58} />
+                            <meshStandardMaterial {...museumFinish('brass')} color={localAccent} metalness={0.42} roughness={0.58} />
                         </mesh>
                     </group>
                 )
@@ -3277,7 +3279,7 @@ function FarDoorWall({ side, centerZ, materials, sconcePlacements = EMPTY_FIXTUR
             <group position={[wallX - side * (HALL_WALL_THICKNESS / 2), 0, centerZ]} rotation={[0, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0]}>
                 <mesh position={[0, 1.35, 0.01]} scale={[MUSEUM_DIMENSIONS.baySpacing - 0.84, 2.12, 0.02]}>
                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                    <meshStandardMaterial color="#9c8c78" roughness={0.84} />
+                    <meshStandardMaterial {...museumFinish('plaster')} color="#9c8c78" roughness={0.84} />
                 </mesh>
                 <HallRaisedPanels panels={FAR_WALL_PANELS} depths={FAR_WALL_DEPTHS} offset={0.02} />
             </group>
@@ -3322,10 +3324,10 @@ function HallEndWallDado({ z }) {
             <HallRaisedPanels panels={END_WALL_PANELS} depths={END_WALL_DEPTHS} />
             <mesh position={[0, 2.36, 0.02]} scale={[9.04, 0.07, 0.04]}>
                 <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                <meshStandardMaterial color="#8f806d" roughness={0.74} />
+                <meshStandardMaterial {...museumFinish('plaster')} color="#8f806d" roughness={0.74} />
             </mesh>
             <mesh geometry={END_WALL_SURROUND} position={[0, 3.82, 0]}>
-                <meshPhysicalMaterial color="#9b7747" metalness={0.54} roughness={0.38} clearcoat={0.2} />
+                <meshPhysicalMaterial {...museumFinish('brass')} color="#9b7747" metalness={0.54} roughness={0.38} clearcoat={0.2} />
             </mesh>
         </group>
     )
@@ -3582,11 +3584,11 @@ function RoomFocalLandmark({ room, materials }) {
                     scale={[0.04, backdropHeight - 0.24, backdropWidth - 0.24]}
                 >
                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                    <meshPhysicalMaterial color="#ad8250" metalness={0.68} roughness={0.3} clearcoat={0.24} />
+                    <meshPhysicalMaterial {...museumFinish('brass')} color="#ad8250" metalness={0.68} roughness={0.3} clearcoat={0.24} />
                 </mesh>
                 <mesh position={[-room.side * 0.145, 0, 0]} scale={[0.026, backdropHeight - 0.44, backdropWidth - 0.44]}>
                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                    <meshStandardMaterial color="#66423a" emissive="#1d0e0c" emissiveIntensity={0.12} roughness={0.68} />
+                    <meshStandardMaterial {...museumFinish('cloth')} color="#66423a" emissive="#1d0e0c" emissiveIntensity={0.12} roughness={0.68} />
                 </mesh>
                 {/* Deep side stiles plus projecting crown/plinth returns turn
                     the illuminated field into architecture instead of a dark
@@ -3626,10 +3628,11 @@ function RoomFocalLandmark({ room, materials }) {
                 rotation={[0, room.side < 0 ? Math.PI / 2 : -Math.PI / 2, 0]}
             >
                 <mesh geometry={nicheGeometry} scale={[1.08, 1.08, 1]} castShadow receiveShadow>
-                    <meshPhysicalMaterial color="#a77a45" metalness={0.62} roughness={0.32} clearcoat={0.28} />
+                    <meshPhysicalMaterial {...museumFinish('brass')} color="#a77a45" metalness={0.62} roughness={0.32} clearcoat={0.28} />
                 </mesh>
                 <mesh geometry={nicheGeometry} position={[0, 0, 0.085]} scale={[0.94, 0.94, 0.72]} receiveShadow>
                     <meshPhysicalMaterial
+                        {...museumFinish('plaster')}
                         color="#5a342c"
                         emissive="#321711"
                         emissiveIntensity={0.12}
@@ -3639,6 +3642,7 @@ function RoomFocalLandmark({ room, materials }) {
                 </mesh>
                 <mesh geometry={nicheGeometry} position={[0, 0, 0.145]} scale={[0.81, 0.81, 0.48]} receiveShadow>
                     <meshPhysicalMaterial
+                        {...museumFinish('plaster')}
                         color="#2c1c19"
                         emissive="#190b08"
                         emissiveIntensity={0.06}
@@ -3654,12 +3658,12 @@ function RoomFocalLandmark({ room, materials }) {
                 </mesh>
                 <mesh position={[0, 0.83, 0]} scale={[1.7, 0.12, 1.7]} castShadow receiveShadow>
                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                    <meshPhysicalMaterial color="#8f6b42" metalness={0.5} roughness={0.4} clearcoat={0.22} />
+                    <meshPhysicalMaterial {...museumFinish('brass')} color="#8f6b42" metalness={0.5} roughness={0.4} clearcoat={0.22} />
                 </mesh>
                 {landmark.variant === 0 && (
                     <mesh position={[0, 1.7, 0]} rotation={[0.22, 0.48, 0.06]} castShadow>
                         <torusKnotGeometry args={[0.52, 0.14, 64, 10, 2, 3]} />
-                        <meshPhysicalMaterial color="#a47843" metalness={0.82} roughness={0.22} clearcoat={0.3} />
+                        <meshPhysicalMaterial {...museumFinish('brass')} color="#a47843" metalness={0.82} roughness={0.22} clearcoat={0.3} />
                     </mesh>
                 )}
                 {landmark.variant === 1 && (
@@ -3672,6 +3676,7 @@ function RoomFocalLandmark({ room, materials }) {
                             <mesh key={index} position={entry.slice(0, 3)} rotation={entry.slice(3)} castShadow>
                                 <torusGeometry args={[0.58 - (index * 0.035), 0.075, 10, 42]} />
                                 <meshPhysicalMaterial
+                                    {...museumFinish('brass')}
                                     color={index === 1 ? '#c3a36e' : '#8e673c'}
                                     metalness={0.78}
                                     roughness={0.25}
@@ -3685,15 +3690,15 @@ function RoomFocalLandmark({ room, materials }) {
                     <group position={[0, 1.5, 0]} rotation={[0, 0.36, 0]}>
                         <mesh rotation={[0.18, 0, -0.42]} castShadow>
                             <capsuleGeometry args={[0.22, 1.18, 8, 14]} />
-                            <meshPhysicalMaterial color="#a68259" metalness={0.62} roughness={0.3} clearcoat={0.32} />
+                            <meshPhysicalMaterial {...museumFinish('brass')} color="#a68259" metalness={0.62} roughness={0.3} clearcoat={0.32} />
                         </mesh>
                         <mesh position={[0.16, 0.55, 0.05]} scale={[0.5, 0.8, 0.5]} castShadow>
                             <sphereGeometry args={[0.55, 18, 12]} />
-                            <meshPhysicalMaterial color="#c0a57c" metalness={0.48} roughness={0.34} clearcoat={0.28} />
+                            <meshPhysicalMaterial {...museumFinish('brass')} color="#c0a57c" metalness={0.48} roughness={0.34} clearcoat={0.28} />
                         </mesh>
                         <mesh position={[-0.22, -0.48, -0.08]} scale={[0.62, 0.45, 0.62]} castShadow>
                             <sphereGeometry args={[0.48, 18, 12]} />
-                            <meshPhysicalMaterial color="#795735" metalness={0.66} roughness={0.28} clearcoat={0.3} />
+                            <meshPhysicalMaterial {...museumFinish('brass')} color="#795735" metalness={0.66} roughness={0.28} clearcoat={0.3} />
                         </mesh>
                     </group>
                 )}
@@ -3898,7 +3903,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                 <meshStandardMaterial {...runnerMaps} normalScale={[0.26, 0.26]} color="#471f2a" roughness={0.96} />
             </mesh>}
             {runner.edges && <mesh geometry={runner.edges}>
-                <meshPhysicalMaterial color="#a47a43" metalness={0.48} roughness={0.42} />
+                <meshPhysicalMaterial {...museumFinish('brass')} color="#a47a43" metalness={0.48} roughness={0.42} />
             </mesh>}
             <mesh position={[shellCenterX, ceilingY, room.centerZ]}>
                 <boxGeometry args={[shellDepth, 0.18, roomWidth]} />
@@ -5788,6 +5793,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // priority a slice at a time, and is revealed a deferred render later.
     const keptRoom = photoWorld ?? (rehearsalRoom && rehearsalRoom.returnTo === albumWing ? rehearsalRoom : null)
     const roomOnStage = useDeferredValue(photoWorld)
+    const keptRoomHolder = useRef(null)
     const albumScene = useRef(null)
     const warmView = useRef(null)
     const wingWarmup = useRef(null)
@@ -5872,7 +5878,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // Exercise the first view's buffers and texture bindings before the
         // handoff, a slice of the wing per frame (museumWarmDraw). The normal
         // museum draw replaces this pixel in the same frame.
-        wingWarmup.current ??= museumWarmDraw(albumScene.current, arrivalCamera, { slices: 8, gl })
+        wingWarmup.current ??= museumWarmDraw(albumScene.current, arrivalCamera, { gl })
         if (!wingWarmup.current(gl)) {
             requestMuseumFrames(2)
             return
@@ -5999,7 +6005,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} />
                 </scene>
             </group>}
-            {keptRoom && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
+            {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={!trip && !isMuseumPhotoRoom(wing)} requestFrames={requestMuseumFrames} />}
+            {keptRoom && <group ref={keptRoomHolder} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
                 <Activity key={museumVisitorSpace(keptRoom)} mode={roomOnStage && roomOnStage === keptRoom ? 'visible' : 'hidden'}>
                     <Suspense fallback={null}>
                         <MuseumPhotoRoom world={keptRoom} visible={wing === keptRoom}

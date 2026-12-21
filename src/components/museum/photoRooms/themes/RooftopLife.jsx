@@ -8,6 +8,7 @@ import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, 
 import { DriftField, HappeningLoop, SkyFlyer } from './SkyLife'
 import { box, cylinder, lathe, partsBuilder, sphere } from './DriveInRooftopParts'
 import './roomSounds'
+import { detailed } from './roomSurfaces'
 
 // The Neon Rooftop comes alive: the sky follows the visitor's clock (morning
 // haze over the towers, a sunset, the neon night), a downpour sweeps across
@@ -282,7 +283,7 @@ function Pigeon({ index, state, parts, materials }) {
 
 function Pigeons({ state }) {
     const parts = useMemo(() => pigeonParts(), [])
-    const materials = useMemo(() => ({ bird: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.05 }) }), [])
+    const materials = useMemo(() => ({ bird: detailed('fur', { vertexColors: true, roughness: 0.78, metalness: 0.05 }, { tile: 0.04 }) }), [])
     useEffect(() => () => {
         Object.values(parts).forEach(geometry => geometry.dispose())
         Object.values(materials).forEach(material => material.dispose())

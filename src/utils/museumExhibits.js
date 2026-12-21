@@ -34,11 +34,11 @@ export function museumExhibitExtents(kind, yaw) {
     return [(cos * width + sin * depth) / 2, (sin * width + cos * depth) / 2]
 }
 
-const paper = { roughness: 0.9, metalness: 0 }
-const cloth = { roughness: 0.88, metalness: 0 }
-const leather = { roughness: 0.74, metalness: 0, fineShade: 'underface' }
-const chrome = { roughness: 0.26, metalness: 0.86 }
-const lensGlass = { roughness: 0.08, metalness: 0.1 }
+const paper = { roughness: 0.9, metalness: 0, finish: 'paper' }
+const cloth = { roughness: 0.88, metalness: 0, finish: 'cloth' }
+const leather = { roughness: 0.74, metalness: 0, fineShade: 'underface', finish: 'leather' }
+const chrome = { roughness: 0.26, metalness: 0.86, finish: 'nickel' }
+const lensGlass = { roughness: 0.08, metalness: 0.1, finish: 'none' }
 const FELTS = ['#2e4641', '#552c30', '#2b3a4d', '#4a3f2c']
 const CHROME = '#c6c2b8'
 const BLACK = '#22201e'

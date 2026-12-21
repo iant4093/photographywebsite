@@ -6,6 +6,7 @@ import { Breaker } from './RooftopProps'
 import { NEON, usePowered } from './RooftopPower'
 import { GlowPoints, GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { detailed } from './roomSurfaces'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox, shrubGeometry,
     sphere, torus, tube } from './DriveInRooftopParts'
@@ -186,7 +187,7 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
         const map = brickTexture()
         return {
             brick: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.2, roughness: [0.95, 0.75] }), vertexColors: true }),
-            concrete: new THREE.MeshStandardMaterial({ color: '#77777a', roughness: 0.95, vertexColors: true }),
+            concrete: detailed('concrete', { color: '#77777a', roughness: 0.95, vertexColors: true }),
             steel: metal('#4a4f55', 0.38, 0.8, env),
             door: metal('#56707a', 0.42, 0.5, env),
             bright: metal('#b9bec4', 0.22, 1, env),
@@ -368,11 +369,12 @@ function buildHvacParts(width, depth, radius) {
 export function HvacDetails({ width, depth, radius, env }) {
     const parts = useMemo(() => hvacParts(width, depth, radius), [width, depth, radius])
     const materials = useMemo(() => ({
-        frame: metal('#8c9196', 0.35, 0.85, env),
+        // Galvanised casing, copper refrigerant lines going green at the joints.
+        frame: metal('#8c9196', 0.35, 0.85, env, { kind: 'galvanised' }),
         bright: metal('#c9ced3', 0.2, 1, env),
         grey: metal('#6b7076', 0.45, 0.6, env),
-        dark: new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.8, vertexColors: true }),
-        copper: metal('#b8734a', 0.3, 0.9, env),
+        dark: detailed('rubber', { color: '#16171a', roughness: 0.8, vertexColors: true }),
+        copper: metal('#b8734a', 0.3, 0.9, env, { kind: 'bronze', detail: { stain: ['#3f7a5e', 0.35] } }),
         plate: new THREE.MeshStandardMaterial({ map: ratingPlate(), roughness: 0.5 }),
     }), [env])
     return <group>
@@ -388,11 +390,12 @@ export function HvacDetails({ width, depth, radius, env }) {
 // valve, a ladder on stand-offs and a finial on the conical roof.
 export function WaterTower({ position, env, wood }) {
     const materials = useMemo(() => ({
-        steel: metal('#2c2e31', 0.42, 0.75, env),
-        rust: metal('#4a3428', 0.7, 0.4, env),
-        concrete: new THREE.MeshStandardMaterial({ color: '#6c6c70', roughness: 0.95, vertexColors: true }),
+        // A painted steel stand bleeding rust at its joints, rusted hoops, a weathered steel cone.
+        steel: metal('#2c2e31', 0.42, 0.75, env, { kind: 'paint', detail: { stain: ['#5a3420', 0.45] } }),
+        rust: metal('#4a3428', 0.7, 0.4, env, { kind: 'rust' }),
+        concrete: detailed('concrete', { color: '#6c6c70', roughness: 0.95, vertexColors: true }),
         wood,
-        roof: metal('#3a3f44', 0.5, 0.6, env),
+        roof: metal('#3a3f44', 0.5, 0.6, env, { kind: 'rust', detail: { stain: ['#5a3a26', 0.4] } }),
     }), [env, wood])
     const parts = useMemo(() => {
         const add = partsBuilder()
@@ -525,14 +528,16 @@ export function LoungeFurniture({ chairs, table, planters, env }) {
     const materials = useMemo(() => {
         const fabric = fabricTexture()
         return {
-            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b07a4e', roughness: 0.55, envMap: env, envMapIntensity: 0.6, vertexColors: true }),
+            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b07a4e', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: [0.7, 0.45] }),
+                envMap: env, envMapIntensity: 0.6, vertexColors: true }),
             cushion: new THREE.MeshStandardMaterial({ color: '#2e5d73', roughness: 0.9, roughnessMap: fabric, bumpMap: fabric, bumpScale: 0.6, vertexColors: true }),
             metal: metal('#222326', 0.35, 0.6, env),
             glass: new THREE.MeshStandardMaterial({ color: '#c8d8e0', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.35, envMap: env, depthWrite: false, vertexColors: true }),
             bottle: new THREE.MeshStandardMaterial({ color: '#2f5a2a', roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.75, envMap: env, vertexColors: true }),
-            pot: new THREE.MeshStandardMaterial({ color: '#4b4d52', roughness: 0.85, metalness: 0.05, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
-            soil: new THREE.MeshStandardMaterial({ color: '#1e1712', roughness: 1, vertexColors: true }),
-            leaves: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
+            // Fibre-cement planters, potting mix, leaves.
+            pot: detailed('concrete', { color: '#4b4d52', roughness: 0.85, metalness: 0.05, envMap: env, envMapIntensity: 0.4, vertexColors: true }, { tile: 0.7 }),
+            soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
+            leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
         }
     }, [env])
     const lounger = useMemo(() => loungerParts(), [])
@@ -601,7 +606,7 @@ export function SkylightCurb({ w, d, h, env }) {
         const map = membraneTexture()
         return {
             membrane: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.2, roughness: [0.96, 0.85] }), vertexColors: true }),
-            flashing: metal('#a4a9ae', 0.48, 0.75, env, { envMapIntensity: 0.7 }),
+            flashing: metal('#a4a9ae', 0.48, 0.75, env, { envMapIntensity: 0.7, kind: 'galvanised' }),
         }
     }, [env])
     const parts = useMemo(() => {
@@ -639,8 +644,8 @@ function buildVentParts() {
 
 export function RoofVents({ positions, env }) {
     const materials = useMemo(() => ({
-        steel: metal('#ffffff', 0.5, 0.7, env, { envMapIntensity: 0.7 }),
-        screen: new THREE.MeshStandardMaterial({ color: '#1a1b1e', roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }),
+        steel: metal('#ffffff', 0.5, 0.7, env, { envMapIntensity: 0.7, kind: 'galvanised' }),
+        screen: detailed('paint', { color: '#1a1b1e', roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }),
     }), [env])
     const parts = useMemo(() => ventParts(), [])
     const items = useMemo(() => positions.map(([x, z], index) => ({ position: [x, 0, z], rotation: [0, index * 1.3, 0] })), [positions])
@@ -761,7 +766,7 @@ export function Crates({ env }) {
         return {
             boards: new THREE.MeshStandardMaterial({ map, color: '#c8b498', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), vertexColors: true }),
             battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 1.4, roughness: [0.97, 0.88] }), vertexColors: true }),
-            strap: new THREE.MeshStandardMaterial({ color: '#4a4c50', roughness: 0.55, metalness: 0.7, envMap: env, envMapIntensity: 0.5, vertexColors: true }),
+            strap: metal('#4a4c50', 0.55, 0.7, env, { envMapIntensity: 0.5 }),
             paper: new THREE.MeshStandardMaterial({ map: shippingLabel(), roughness: 0.95 }),
             label: new THREE.MeshStandardMaterial({ map: crateStencil(), transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
         }
@@ -840,8 +845,8 @@ export function GardenCorner({ env }) {
         return {
             boards: new THREE.MeshStandardMaterial({ map, color: '#8a6a50', ...reliefMaps(map, { strength: 1.4, roughness: [0.9, 0.7] }), vertexColors: true }),
             cap: new THREE.MeshStandardMaterial({ map, color: '#b08a66', roughness: 0.7, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
-            soil: new THREE.MeshStandardMaterial({ color: '#1e1712', roughness: 1, vertexColors: true }),
-            leaves: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
+            soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
+            leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
             metal: metal('#25272b', 0.4, 0.7, env),
             light: new THREE.MeshBasicMaterial({ color: '#ffd9a0', toneMapped: false, vertexColors: true }),
         }
@@ -882,7 +887,7 @@ export function Parapets({ half, length, concrete, cap }) {
         }
         return add.build()
     }, [half, length])
-    const materials = useMemo(() => ({ concrete, cap, drain: new THREE.MeshStandardMaterial({ color: '#141416', roughness: 0.6, metalness: 0.5, vertexColors: true }) }),
+    const materials = useMemo(() => ({ concrete, cap, drain: detailed('iron', { color: '#141416', roughness: 0.6, metalness: 0.5, vertexColors: true }) }),
         [concrete, cap])
     return <Merged name="parapets" parts={parts} materials={materials} />
 }
@@ -895,8 +900,8 @@ export function Parapets({ half, length, concrete, cap }) {
 export function BillboardExtras({ legHeight, frameW, env }) {
     const materials = useMemo(() => ({
         steel: metal('#3b3e44', 0.32, 0.85, env),
-        concrete: new THREE.MeshStandardMaterial({ color: '#6c6c70', roughness: 0.95, vertexColors: true }),
-        dark: new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.7, vertexColors: true }),
+        concrete: detailed('concrete', { color: '#6c6c70', roughness: 0.95, vertexColors: true }),
+        dark: detailed('rubber', { color: '#16171a', roughness: 0.7, vertexColors: true }),
     }), [env])
     const parts = useMemo(() => {
         const add = partsBuilder()
@@ -929,7 +934,7 @@ export function BillboardExtras({ legHeight, frameW, env }) {
 // the feed arm holding the LNB at the focus; a cable runs off to the duct.
 export function SatelliteDish({ position, rotationY, env }) {
     const materials = useMemo(() => ({
-        concrete: new THREE.MeshStandardMaterial({ color: '#7d7b77', roughness: 0.95, vertexColors: true }),
+        concrete: detailed('concrete', { color: '#7d7b77', roughness: 0.95, vertexColors: true }),
         steel: metal('#5d636a', 0.4, 0.8, env),
         bowl: metal('#c9ccd0', 0.42, 0.55, env),
         dark: metal('#1b1c1f', 0.6, 0.3, env),

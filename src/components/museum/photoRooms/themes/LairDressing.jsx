@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
-import { signTexture } from '../kit'
+import { signTexture, surfaceDetail } from '../kit'
 import { lathe, mergeParts, rod } from './LairReefShapes'
 
 // Set dressing for the Island Lair (see LairTheme): danger plates hung on
@@ -103,7 +103,9 @@ function extinguisherParts() {
 export function Extinguishers({ darkSteel }) {
     const parts = useMemo(() => extinguisherParts(), [])
     const materials = useMemo(() => ({
-        paint: new THREE.MeshPhysicalMaterial({ color: '#b3160e', roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.3 }),
+        // Glossy red, a few knocks and some dust.
+        paint: surfaceDetail(new THREE.MeshPhysicalMaterial({ color: '#b3160e', roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.3 }), 'paintedMetal',
+            { scale: 9, chips: 0.25, rust: 0.05, grime: 0.3, chipColor: '#c8c8c8' }),
         gauge: new THREE.MeshStandardMaterial({ color: '#e8e4da', emissive: '#403a30', emissiveIntensity: 0.4, roughness: 0.3 }),
     }), [])
     useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); Object.values(materials).forEach(material => material.dispose()) }, [parts, materials])

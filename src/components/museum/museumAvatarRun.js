@@ -1,14 +1,18 @@
 import { AnimationClip, Euler, MathUtils, Quaternion, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack } from 'three'
 
 const { lerp, smoothstep } = MathUtils
+const TAU = Math.PI * 2
 
 // A running gait for the avatars, whose models only carry a walk. It is
-// built once per model as an ordinary clip: the rig is posed at a few dozen
-// moments of the cycle (feet on a stride path by IK, arms pumping, torso
-// leaning and counter-turning, hips bouncing) and each bone recorded, so a
-// running visitor costs one more clip in the mixer and no per-frame solving.
-// Its foot contacts fall at the same moments of the cycle as the walk's, so
-// the two blend by speed without the feet fighting.
+// built once per model as an ordinary clip: the rig is posed at many moments
+// of two strides (feet on a stride path by IK, arms pumping with the elbows
+// and wrists following through, the spine counter-turning in a wave from the
+// pelvis up, the head held steady against the bounce) and each bone recorded,
+// so a running visitor costs one more clip in the mixer and no per-frame
+// solving. Its foot contacts fall at the same moments of the cycle as the
+// walk's, so the two blend by speed without the feet fighting. Each model
+// runs its own way (museumRunPersonality) and no two of its steps are quite
+// alike; museumAvatarRunMotion adds the moment-to-moment dynamics on top.
 export const MUSEUM_AVATAR_RUN = Object.freeze({
     // The sprint it is built for (m/s) and its cadence (full cycles, two
     // steps, per second): one cycle covers speed / cadence metres.
@@ -23,28 +27,62 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     // above the floor, m, toes-down pitch): heel kicked up behind, knee
     // driven up in front, the leg reaching out and pawing back to land.
     swing: [
-        [0.38, -0.66, 0.26, 0.8],
-        [0.53, -0.3, 0.44, 0.5],
-        [0.7, 0.12, 0.4, 0.05],
+        [0.38, -0.68, 0.33, 0.95],
+        [0.53, -0.32, 0.55, 0.65],
+        [0.7, 0.13, 0.47, 0.1],
         [0.86, 0.42, 0.16, -0.22],
     ],
-    toeOff: 0.55,
+    toeOff: 0.68,
     // The ankle sits this far behind and above the ball of the foot (m):
     // pushing off, the heel rises about the ball, which stays put.
     ball: [0.16, 0.11],
-    // Hips lower and bounce (m), lowest at mid-stance and highest in flight;
+    // A foot lands a little on its outer edge and rolls flat (radians).
+    landRoll: 0.05,
+    // Hips lower and bounce (m), lowest at mid-stance and highest in flight,
+    // drift over the standing foot (m) and drop on the swinging side (rad);
     // the torso leans from the hips and the chest turns against the pelvis.
     hipDrop: 0.05,
-    bounce: 0.022,
-    pelvisPitch: 0.07,
-    lean: [0.07, 0.06, 0.05],
-    pelvisTwist: 0.13,
-    chestTwist: 0.17,
+    bounce: 0.036,
+    sway: 0.02,
+    pelvisPitch: 0.13,
+    pelvisRoll: 0.085,
+    lean: [0.11, 0.1, 0.07],
+    pelvisTwist: 0.2,
+    chestTwist: 0.3,
+    // The counter-turn travels up the spine: each bone's share lags the
+    // pelvis by this much of a cycle, and the spine bends against the pelvis drop.
+    spineLag: [0.015, 0.035, 0.06],
+    sideBend: 0.6,
+    // Head steadied against the body: share of the lean, turn and roll it
+    // takes back (split with the neck), and a small nod lagging the bounce.
+    headSteady: [0.8, 0.85, 0.75],
+    neckShare: 0.4,
+    headNod: 0.03,
     // Shoulder flexion (radians, + forward) about which the arms pump, and
-    // how far each way; elbows held at about a right angle.
-    armMiddle: 0.12,
-    armSwing: 0.68,
-    elbow: Math.PI / 2,
+    // how far each way (the forward swing a little higher than the back);
+    // the arm trails its leg by `armLag` of a cycle.
+    armMiddle: 0.02,
+    armSwing: 0.86,
+    armReach: 0.06,
+    armLag: 0.025,
+    // Elbow angle about a right angle (a touch open), closing as the arm comes
+    // through and opening behind, a little after the shoulder turns.
+    elbow: Math.PI / 2 - 0.22,
+    elbowSwing: 0.2,
+    elbowLag: 0.07,
+    // How far the forearm crosses toward the body, more in front than behind.
+    across: [0.22, 0.14],
+    // Collarbone drawn forward and lifted with the arm (radians).
+    clavicle: [0.15, 0.06],
+    // Relaxed wrists: a slight droop that trails the forearm's swing.
+    wrist: [0.12, 0.26, 0.12],
+    // Hands held as loose fists: each finger joint's curl from the idle's open
+    // hand (radians), closing a little more as the arm drives back.
+    curl: [0.62, 0.95, 0.45],
+    curlPulse: 0.12,
+    // Strides in the baked loop, and samples a stride.
+    cycles: 2,
+    samples: 32,
 })
 
 // Metres a full run cycle covers, and the gait's blend window by speed (m/s):
@@ -58,15 +96,81 @@ export function museumRunWeight(speed) {
 }
 
 // Cycles per second for a gait mixing a walk whose cycle covers `walkCycle`
-// metres with the run by `run` (0..1), so a planted foot keeps pace with the
-// floor: both the cadence and the stride grow with speed.
-export function museumGaitRate(speed, walkCycle, run, slowest = 0) {
-    return Math.max(slowest, speed / lerp(walkCycle, MUSEUM_RUN_CYCLE, run))
+// metres with a run whose cycle covers `runCycle` by `run` (0..1), so a
+// planted foot keeps pace with the floor: both the cadence and the stride grow with speed.
+export function museumGaitRate(speed, walkCycle, run, slowest = 0, runCycle = MUSEUM_RUN_CYCLE) {
+    return Math.max(slowest, speed / lerp(walkCycle, runCycle, run))
+}
+
+// A small seeded generator (mulberry32).
+export function museumRunRandom(seed) {
+    let state = (seed >>> 0) || 0x9e3779b9
+    return () => {
+        state = (state + 0x6d2b79f5) | 0
+        let t = Math.imul(state ^ (state >>> 15), 1 | state)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+}
+
+// How one model runs, from its seed: a longer stride at a lower cadence or
+// a shorter, quicker one, how high the knees come and the heels kick, how
+// much it bounces and leans, how the arms are carried, and the small
+// left-right differences every runner has. Arms only ever narrow, so the
+// run keeps inside the walk's collision envelope.
+export function museumRunPersonality(seed = 0) {
+    const random = museumRunRandom(seed)
+    const between = (low, high) => lerp(low, high, random())
+    const side = amount => {
+        const value = between(-amount, amount)
+        return [1 + value, 1 - value]
+    }
+    return {
+        stride: between(0.95, 1.05),
+        kneeLift: between(0.9, 1.12),
+        heelKick: between(0.85, 1.1),
+        bounce: between(0.75, 1.3),
+        lean: between(0.85, 1.2),
+        twist: between(0.85, 1.2),
+        armSwing: between(0.86, 1.03),
+        // Interior elbow angle offset (radians): - holds the hands higher.
+        elbow: between(-0.08, 0.1),
+        armWidth: between(0.75, 1),
+        narrow: between(0.84, 0.92),
+        armSide: side(0.06),
+        elbowSide: [between(-0.05, 0.05), between(-0.05, 0.05)],
+        liftSide: side(0.035),
+        headTilt: between(-0.03, 0.03),
+        headPitch: between(-0.03, 0.03),
+        // Stride to stride: how much the arms, twist, bounce and knee lift
+        // wander over the baked loop, and where each wave starts.
+        variation: between(0.04, 0.08),
+        waves: [random(), random(), random(), random()].map(value => value * TAU),
+        stepLift: [[between(-1, 1), between(-1, 1)], [between(-1, 1), between(-1, 1)]],
+    }
+}
+
+// The stride path for a personality: its cycle length and cadence at the
+// baked speed, where the foot lands and the swing's knots.
+export function museumRunGait({ stride = 1, kneeLift = 1, heelKick = 1 } = {}) {
+    const { stance, land, swing, speed, toeOff, ball } = MUSEUM_AVATAR_RUN
+    const cycle = MUSEUM_RUN_CYCLE * stride
+    const cadence = speed / cycle
+    const gait = { stance, speed, cadence, cycle, toeOff, ball,
+        // A longer stride lands further ahead, keeping the stance centred under the hips.
+        land: land + (cycle - MUSEUM_RUN_CYCLE) * stance / 2 }
+    const step = 0.06
+    const slope = -speed / cadence
+    const lifts = [heelKick, (heelKick + kneeLift) / 2, kneeLift, kneeLift]
+    gait.knots = [[stance - step, ...planted(gait, stance - step, [0, 0, 0])], [stance, ...planted(gait, stance, [0, 0, 0])],
+        ...swing.map(([p, forward, height, pitch], index) => [p, forward * Math.min(1, stride), height * lifts[index], pitch]),
+        [1, gait.land, 0, -0.05], [1 + step, gait.land + slope * step, 0, -0.05]]
+    return gait
 }
 
 // Planted: carried back at the floor's speed, rolling up onto the ball of the foot at the end.
-function planted(p, out) {
-    const { stance, land, toeOff, speed, cadence, ball: [back, up] } = MUSEUM_AVATAR_RUN
+function planted(gait, p, out) {
+    const { stance, land, toeOff, speed, cadence, ball: [back, up] } = gait
     const t = p / stance
     const pitch = t < 0.4 ? lerp(-0.05, 0, t / 0.4) : lerp(0, toeOff, smoothstep(t, 0.4, 1))
     const angle = Math.atan2(up, back) + Math.max(0, pitch)
@@ -77,22 +181,16 @@ function planted(p, out) {
     return out
 }
 
-const knots = (() => {
-    const { stance, land, swing, speed, cadence } = MUSEUM_AVATAR_RUN
-    // Ahead of and after the swing: points on the stance path, so the swing
-    // leaves and meets the floor at the stance's own speed.
-    const step = 0.06
-    const slope = -speed / cadence
-    return [[stance - step, ...planted(stance - step, [0, 0, 0])], [stance, ...planted(stance, [0, 0, 0])], ...swing,
-        [1, land, 0, -0.05], [1 + step, land + slope * step, 0, -0.05]]
-})()
+const DEFAULT_GAIT = museumRunGait()
 
 // Ankle path relative to its hip for a foot `psi` (0..1) after its own
 // touchdown: [forward (m), height above the floor (m), toes-down pitch].
-export function museumRunFoot(psi, out = [0, 0, 0]) {
+// `lift` raises (or lowers) this one swing, easing in and out of the floor.
+export function museumRunFoot(psi, out = [0, 0, 0], gait = DEFAULT_GAIT, lift = 1) {
     const p = ((psi % 1) + 1) % 1
-    if (p <= MUSEUM_AVATAR_RUN.stance) return planted(p, out)
+    if (p <= gait.stance) return planted(gait, p, out)
     // Swinging: a cubic Hermite through the knots, tangents from neighbours.
+    const knots = gait.knots
     let i = 1
     while (knots[i + 1][0] < p) i += 1
     const [a, b] = [knots[i], knots[i + 1]]
@@ -109,13 +207,28 @@ export function museumRunFoot(psi, out = [0, 0, 0]) {
         const mb = (knots[i + 2][k] - a[k]) / (knots[i + 2][0] - a[0])
         out[k - 1] = h00 * a[k] + h10 * h * ma + h01 * b[k] + h11 * h * mb
     }
+    if (lift !== 1) out[1] *= 1 + (lift - 1) * Math.sin(Math.PI * (p - gait.stance) / (1 - gait.stance))
     return out
 }
 
-const SAMPLES = 32
+// The arm's pump for one side at phase `local` (radians after its own foot
+// lands, already lagged): shoulder flexion, interior elbow angle, how far the
+// forearm crosses in (share of its length) and the wrist's droop.
+export function museumRunArm(local, { swing = MUSEUM_AVATAR_RUN.armSwing, elbow = 0, width = 1 } = {}, out = [0, 0, 0, 0]) {
+    const config = MUSEUM_AVATAR_RUN
+    // -1 with the arm back (its own foot landing), +1 through in front.
+    const s = -Math.cos(local)
+    out[0] = config.armMiddle + swing * s * (1 + config.armReach * s)
+    out[1] = config.elbow + elbow + config.elbowSwing * Math.cos(local - TAU * config.elbowLag)
+    out[2] = width * (config.across[0] + config.across[1] * s)
+    out[3] = config.wrist[0] + config.wrist[1] * Math.sin(local - TAU * config.wrist[2])
+    return out
+}
+
 const built = new WeakMap()
 
 function jointTurn(pose, bone) {
+    if (!bone) return () => {}
     const rest = pose.orientation(bone)
     const inverse = rest.clone().invert()
     const offset = new Quaternion()
@@ -128,12 +241,15 @@ function jointTurn(pose, bone) {
 
 // Builds (once per model) the run clip for a rig whose walk is `walk` (an
 // action in `mixer`, with `idle`), its left and right foot contacts at
-// `contacts` (seconds into the walk). `floor` and `standScale` as in the
-// avatar rig. Leaves the mixer as it found it.
-export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts }) {
+// `contacts` (seconds into the walk), running as the model's `seed` has it.
+// `floor` and `standScale` as in the avatar rig. Leaves the mixer as it found
+// it. Returns the clip, how many strides it holds and the metres one covers.
+export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed = 0 }) {
     const source = walk.getClip()
     if (built.has(source)) return built.get(source)
     const config = MUSEUM_AVATAR_RUN
+    const traits = museumRunPersonality(seed)
+    const gait = museumRunGait(traits)
     const metres = 1 / standScale
     const walkDuration = source.duration
     const phases = contacts.map(time => time / walkDuration)
@@ -149,6 +265,8 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     const legs = ['Left', 'Right'].map(side => ({ thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'] }))
     const flat = legs.map(leg => pose.orientation(leg.foot))
     const ankleHeight = legs.reduce((sum, leg) => sum + pose.position(leg.foot).y, 0) / 2 - floor
+    // Feet land on lines under the hips as they stand, not as they sway.
+    const footX = legs.map(leg => pose.position(leg.thigh).x * traits.narrow)
     const restHips = hips.position.clone()
     // Hips travel in their parent's units, which may be scaled (as in museumAvatarCrouch).
     const toParent = pose.orientation(hips.parent).invert()
@@ -162,10 +280,21 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
         const hand = bones[side + 'Hand']
         const sign = Math.sign(pose.position(arm).x) || 1
         return { arm, forearm, hand, sign, upper: pose.position(forearm).distanceTo(pose.position(arm)),
-            lower: pose.position(hand).distanceTo(pose.position(forearm)) }
+            lower: pose.position(hand).distanceTo(pose.position(forearm)),
+            turnClavicle: jointTurn(pose, bones[side + 'Shoulder']), turnHand: jointTurn(pose, hand) }
+    })
+    // Fingers curl about the line across the knuckles, from the open hand they idle in.
+    const digits = arms.map(({ sign }, which) => {
+        const side = ['Left', 'Right'][which]
+        const joints = ['Index', 'Middle', 'Ring', 'Pinky'].map(finger => [1, 2, 3].map(joint => bones[side + 'Hand' + finger + joint]))
+        if (joints.flat().some(bone => !bone)) return []
+        const across = pose.position(joints[0][0]).sub(pose.position(joints[3][0])).normalize()
+        return joints.flatMap(digit => digit.map((bone, joint) => ({ bone, joint, sign, rest: bone.quaternion.clone(),
+            axis: across.clone().applyQuaternion(pose.orientation(bone).invert()) })))
     })
     const turnPelvis = jointTurn(pose, hips)
     const turnSpine = [bones.Spine, bones.Spine1, bones.Spine2].map(bone => jointTurn(pose, bone))
+    const turnNeck = jointTurn(pose, bones.Neck)
     const turnHead = jointTurn(pose, bones.Head)
 
     // The walk's tracks name every bone it moves; the run records the same.
@@ -174,10 +303,13 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     const tracked = source.tracks.filter(track => track.name.endsWith('.quaternion'))
         .map(track => ({ name: track.name, bone: scene.getObjectByName(track.name.slice(0, -'.quaternion'.length)), values: [] }))
         .filter(entry => entry.bone)
+    const moved = new Set(tracked.map(entry => entry.bone))
+    for (const { bone } of digits.flat()) if (!moved.has(bone)) tracked.push({ name: `${bone.name}.quaternion`, bone, values: [] })
     const hipsTrack = source.tracks.find(track => /Hips\.position$/.test(track.name))
     const hipsValues = []
     const times = []
     const foot = [0, 0, 0]
+    const pump = [0, 0, 0, 0]
     const ankle = new Vector3()
     const shoulder = new Vector3()
     const target = new Vector3()
@@ -186,8 +318,10 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     const lower = new Vector3()
     const offset = new Vector3()
     const turn = new Quaternion()
+    const roll = new Quaternion()
     const sole = new Quaternion()
     const side = new Vector3(1, 0, 0)
+    const ahead = new Vector3(0, 0, 1)
     // The walk's own hips, centred: the run keeps its gentle side-to-side.
     const meanHips = new Vector3()
     if (hipsTrack) {
@@ -197,55 +331,102 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
         meanHips.z = restHips.z
     } else meanHips.copy(restHips)
 
-    for (let index = 0; index <= SAMPLES; index += 1) {
-        const phase = index / SAMPLES
-        times.push(phase / config.cadence)
+    const leanTotal = (config.pelvisPitch + config.lean[0] + config.lean[1] + config.lean[2]) * traits.lean
+    const twist = (config.chestTwist + config.pelvisTwist) * traits.twist
+    const count = config.cycles * config.samples
+    for (let index = 0; index <= count; index += 1) {
+        // Phase over the whole loop (0..cycles) and within the stride (0..1).
+        const loop = index / config.samples
+        const phase = loop % 1
+        times.push(loop / gait.cadence)
         walk.time = phase * walkDuration
         mixer.update(0)
-        // Pelvis: lower, bouncing on each step, tipped forward and turned with the leading leg.
-        const stride = Math.cos(2 * Math.PI * (phase - phases[0]))
-        const bob = -Math.cos(4 * Math.PI * (phase - phases[0] - config.stance / 2))
-        offset.set(0, (-config.hipDrop + config.bounce * bob) * metres / unit, 0).applyQuaternion(toParent)
+        // Slow waves over the loop: no stride repeats the one before exactly.
+        const wave = k => 1 + traits.variation * Math.sin(Math.PI * loop + traits.waves[k])
+        const from = TAU * (phase - phases[0])
+        const stride = Math.cos(from)
+        // Pelvis: lower, bouncing on each step, tipped forward, turned with
+        // the leading leg, dropping on the swinging side and drifting over the standing foot.
+        const midStance = from - Math.PI * config.stance
+        const bob = -Math.cos(2 * midStance)
+        const over = Math.cos(midStance)
+        offset.set(config.sway * over * metres / unit, (-config.hipDrop + config.bounce * traits.bounce * wave(2) * bob) * metres / unit, 0)
+            .applyQuaternion(toParent)
         hips.position.set(lerp(meanHips.x, hips.position.x, 0.5), meanHips.y, meanHips.z).add(offset)
-        turnPelvis(config.pelvisPitch, -config.pelvisTwist * stride)
-        // Chest leans on and turns back against the pelvis; the head stays level and forward.
-        turnSpine.forEach((apply, bone) => apply(config.lean[bone], (config.chestTwist + config.pelvisTwist) * stride / 3))
-        turnHead(-(config.pelvisPitch + config.lean[0] + config.lean[1] + config.lean[2]) * 0.8, -config.chestTwist * stride * 0.6)
+        const pelvisYaw = -config.pelvisTwist * traits.twist * stride
+        const pelvisRoll = config.pelvisRoll * over
+        turnPelvis(config.pelvisPitch * traits.lean, pelvisYaw, pelvisRoll)
+        // The chest leans on and turns back against the pelvis in a wave up
+        // the spine, bending away from the dropping hip.
+        let spineYaw = 0
+        let spineRoll = 0
+        turnSpine.forEach((apply, bone) => {
+            const yaw = twist * wave(1) * Math.cos(from - TAU * config.spineLag[bone]) / 3
+            const bendBack = -config.sideBend * config.pelvisRoll * Math.cos(midStance - TAU * config.spineLag[bone]) / 3
+            spineYaw += yaw
+            spineRoll += bendBack
+            apply(config.lean[bone] * traits.lean, yaw, bendBack)
+        })
+        // The head keeps its eyes level and forward, nodding a touch after each landing.
+        const [steadyPitch, steadyYaw, steadyRoll] = config.headSteady
+        const headPitch = -leanTotal * steadyPitch + traits.headPitch + config.headNod * Math.cos(2 * midStance - 1.1)
+        const headYaw = -(pelvisYaw + spineYaw) * steadyYaw
+        const headRoll = -(pelvisRoll + spineRoll) * steadyRoll + traits.headTilt
+        turnNeck(headPitch * config.neckShare, headYaw * config.neckShare, headRoll * config.neckShare)
+        turnHead(headPitch * (1 - config.neckShare), headYaw * (1 - config.neckShare), headRoll * (1 - config.neckShare))
         pose.refresh()
         legs.forEach((leg, which) => {
-            museumRunFoot(phase - phases[which], foot)
+            const psi = loop - phases[which]
+            const step = ((Math.floor(psi) % config.cycles) + config.cycles) % config.cycles
+            const lift = traits.liftSide[which] * (1 + traits.variation * traits.stepLift[which][step])
+            museumRunFoot(psi, foot, gait, lift)
             pose.position(leg.thigh, ankle)
-            ankle.x *= 0.9
+            ankle.x = footX[which]
             ankle.y = floor + ankleHeight + foot[1] * metres
             ankle.z += foot[0] * metres
             bend.set(Math.sign(ankle.x) * 0.1, 0, 1)
             pose.bendLimb(leg.thigh, leg.knee, leg.foot, ankle, bend)
-            pose.setOrientation(leg.foot, sole.copy(flat[which]).premultiply(turn.setFromAxisAngle(side, foot[2])))
+            // Toes down by the path's pitch; landing on the outer edge, rolling flat.
+            const p = ((psi % 1) + 1) % 1
+            const edge = p <= gait.stance ? -Math.sign(footX[which]) * config.landRoll * (1 - smoothstep(p / gait.stance, 0, 0.35)) : 0
+            sole.copy(flat[which]).premultiply(turn.setFromAxisAngle(side, foot[2])).premultiply(roll.setFromAxisAngle(ahead, edge))
+            pose.setOrientation(leg.foot, sole)
         })
         arms.forEach((limb, which) => {
-            // Each arm swings against its own leg: back as that foot lands.
-            const swing = config.armMiddle - config.armSwing * Math.cos(2 * Math.PI * (phase - phases[which]))
-            upper.set(limb.sign * 0.14, -Math.cos(swing), Math.sin(swing)).normalize()
-            // The forearm a right angle on, forward and a little across the body.
-            lower.set(0, upper.z, -upper.y).applyAxisAngle(side, config.elbow - Math.PI / 2)
-            lower.x = -limb.sign * 0.22
+            // Each arm swings against its own leg, a moment behind it: back as that foot lands.
+            const local = TAU * (loop - phases[which] - config.armLag)
+            museumRunArm(local, { swing: config.armSwing * traits.armSwing * traits.armSide[which] * wave(0),
+                elbow: traits.elbow + traits.elbowSide[which], width: traits.armWidth }, pump)
+            const [flex, elbow, across, wrist] = pump
+            const s = -Math.cos(local)
+            // The collarbone comes forward and up with the arm.
+            limb.turnClavicle(0, -limb.sign * config.clavicle[0] * s, limb.sign * config.clavicle[1] * Math.max(0, s))
+            upper.set(limb.sign * 0.14 * traits.armWidth, -Math.cos(flex), Math.sin(flex)).normalize()
+            // The forearm at the elbow's angle, forward and a little across the body.
+            lower.set(0, upper.z, -upper.y).applyAxisAngle(side, elbow - Math.PI / 2)
+            lower.x = -limb.sign * across
             lower.normalize()
             pose.position(limb.arm, shoulder)
             target.copy(shoulder).addScaledVector(upper, limb.upper).addScaledVector(lower, limb.lower * 0.98)
             bend.copy(upper).sub(lower).setX(limb.sign * 0.4)
             pose.bendLimb(limb.arm, limb.forearm, limb.hand, target, bend)
+            limb.turnHand(wrist, 0, -limb.sign * 0.5 * wrist)
+            for (const { bone, joint, sign, rest, axis } of digits[which]) {
+                bone.quaternion.copy(rest).multiply(turn.setFromAxisAngle(axis, -sign * config.curl[joint] * (1 - config.curlPulse * s)))
+            }
         })
         for (const entry of tracked) entry.values.push(...entry.bone.quaternion.toArray())
         hipsValues.push(hips.position.x, hips.position.y, hips.position.z)
     }
 
+    digits.flat().forEach(({ bone, rest }) => bone.quaternion.copy(rest))
     walk.time = walkTime
     idle.setEffectiveWeight(weights[0])
     walk.setEffectiveWeight(weights[1])
     mixer.update(0)
     const tracks = tracked.map(entry => new QuaternionKeyframeTrack(entry.name, times, entry.values))
     if (hipsTrack) tracks.push(new VectorKeyframeTrack(hipsTrack.name, times, hipsValues))
-    const clip = new AnimationClip('Run', 1 / config.cadence, tracks)
-    built.set(source, clip)
-    return clip
+    const result = { clip: new AnimationClip('Run', config.cycles / gait.cadence, tracks), cycles: config.cycles, cycle: gait.cycle, traits }
+    built.set(source, result)
+    return result
 }

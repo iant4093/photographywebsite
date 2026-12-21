@@ -5,6 +5,11 @@ import { useMuseumProp } from './useMuseumProp'
 import { playMuseumSound } from './museumSound'
 import { BURST_SECONDS, fireMuseumFlash, museumFlashBursts, flashMuseumScreen } from './museumEffects'
 import MuseumDeskPhone from './MuseumDeskPhone'
+import { museumFinish } from '../../utils/museumGalleryFinish'
+
+// Turned dark wood under the bell, its brass polished bright on top and
+// duller where hands do not reach (museumGalleryFinish).
+const BELL_FINISH = { wood: museumFinish('wood'), brass: museumFinish('brass') }
 
 // Small things to do in the gallery and album wings: ring the reception
 // bell, set off the desk camera's flash, fire an exhibit's flashbulb, pick
@@ -106,20 +111,20 @@ function DeskBell({ scope, desk, active }) {
         <group position={position}>
             <mesh position={[0, 0.007, 0]} castShadow receiveShadow>
                 <cylinderGeometry args={[0.074, 0.078, 0.014, 32]} />
-                <meshStandardMaterial color="#2b1d15" roughness={0.55} />
+                <meshStandardMaterial color="#3a271c" roughness={0.55} {...BELL_FINISH.wood} />
             </mesh>
             <mesh position={[0, 0.014, 0]} scale={[1, 0.82, 1]} castShadow>
                 <sphereGeometry args={[0.06, 32, 14, 0, Math.PI * 2, 0, Math.PI / 2]} />
-                <meshPhysicalMaterial color="#c9a25a" metalness={0.9} roughness={0.22} clearcoat={0.4} />
+                <meshPhysicalMaterial color="#c9a25a" metalness={0.9} roughness={0.22} clearcoat={0.4} {...BELL_FINISH.brass} />
             </mesh>
             <group ref={plunger} position={[0, 0.083, 0]}>
                 <mesh position={[0, -0.008, 0]}>
                     <cylinderGeometry args={[0.005, 0.005, 0.016, 10]} />
-                    <meshStandardMaterial color="#8d7347" metalness={0.85} roughness={0.3} />
+                    <meshStandardMaterial color="#8d7347" metalness={0.85} roughness={0.3} {...BELL_FINISH.brass} />
                 </mesh>
                 <mesh>
                     <sphereGeometry args={[0.011, 14, 10]} />
-                    <meshPhysicalMaterial color="#d9b46a" metalness={0.9} roughness={0.2} />
+                    <meshStandardMaterial color="#d9b46a" metalness={0.9} roughness={0.2} {...BELL_FINISH.brass} />
                 </mesh>
             </group>
         </group>

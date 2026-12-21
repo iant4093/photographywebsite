@@ -8,6 +8,7 @@ import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
 import { ExitPortal, setKitRenderer, useLiveFrames } from './kit'
 import { MuseumFlashBursts } from '../MuseumGalleryProps'
+import { MUSEUM_ROOM_BUILT } from '../MuseumRoomWarmup'
 import { compileInSlices, museumSceneTextures, museumWarmDraw } from '../museumCompileSlices'
 
 const MAX_EDGE = 2048
@@ -140,9 +141,6 @@ function ThemeLights({ theme, spotlightSlots }) {
 }
 
 const TEXTURE_UPLOADS_PER_FRAME = 3
-// The room's programs compile a few per frame during the passage
-// (compileInSlices), so its twenty-odd new programs are no hitch on arrival.
-const WARM_SLICES = 6
 
 function Ready({ onReady }) {
     useLayoutEffect(() => { onReady() }, [onReady])
@@ -230,10 +228,8 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         requestFrames(2)
     }, [camera, gl, release, requestFrames, world.spawn])
     // Before the visitor arrives, upload the room's textures a few at a time,
-    // then draw it into a single pixel, both ways round, a slice of its
-    // objects per frame (lights in every slice, so the programs match): the
-    // GPU prepares each draw's pipeline on first use, and a whole themed room
-    // at once would be one long frame of the passage.
+    // then draw whatever MuseumRoomWarmup did not get to while the visitor
+    // looked at the print, a program at a time (museumWarmDraw).
     const slices = useRef(null)
     useFrame(() => {
         if (!room.current) return
@@ -252,7 +248,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         }
         const arrival = warmView.current
         if (!arrival) return
-        slices.current ??= museumWarmDraw(room.current, arrival, { slices: WARM_SLICES, yaws: [0, Math.PI], gl })
+        slices.current ??= museumWarmDraw(room.current, arrival, { gl })
         if (!slices.current(gl)) {
             requestFrames(2)
             return
@@ -274,6 +270,8 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
             {MUSEUM_PHOTO_THEME_COMPONENTS[world.theme] && createElement(MUSEUM_PHOTO_THEME_COMPONENTS[world.theme],
                 { world, theme, photo, quality, visible, requestFrames })}
             <Ready onReady={warm} />
+            {/* In place as soon as the theme is built, shown or not (MuseumRoomWarmup looks for it). */}
+            <group name={MUSEUM_ROOM_BUILT} />
         </Suspense>
     </scene>
 }

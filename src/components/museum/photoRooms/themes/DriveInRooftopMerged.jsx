@@ -1,8 +1,8 @@
 /* eslint-disable react-hooks/immutability -- Batched glows animate their uniforms in place every frame. */
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useLayoutEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { glowPointsMaterial, makeBatch, transform } from './DriveInRooftopParts'
+import { glowPointsMaterial, makeBatch, releaseBatch, transform } from './DriveInRooftopParts'
 
 // Merged part sets (see DriveInRooftopParts.js) as meshes.
 
@@ -38,20 +38,16 @@ function InstancedParts({ geometry, material, matrices }) {
     return <primitive object={mesh} />
 }
 
-// `batches`: [material, items, options] per BatchedMesh. Made and disposed in
-// one effect, so a remount (or StrictMode's double run) never draws a disposed mesh.
+// `batches`: [material, items, options] per BatchedMesh. Made while rendering
+// (a room rehearsed out of sight runs no effects), and only its GPU copies let
+// go on the way out: BatchedMesh.dispose would leave it unfit to show again.
 export function Batched({ batches, name }) {
-    const group = useRef(null)
-    useLayoutEffect(() => {
-        const parent = group.current
-        const meshes = batches.filter(([, items]) => items.length).map(([material, items, options]) => makeBatch(material, items, options))
-        meshes.forEach(mesh => parent.add(mesh))
-        return () => meshes.forEach(mesh => {
-            parent.remove(mesh)
-            mesh.dispose()
-        })
-    }, [batches])
-    return <group ref={group} name={name} />
+    const meshes = useMemo(() => batches.filter(([, items]) => items.length)
+        .map(([material, items, options]) => makeBatch(material, items, options)), [batches])
+    useLayoutEffect(() => () => meshes.forEach(releaseBatch), [meshes])
+    return <group name={name}>
+        {meshes.map(mesh => <primitive key={mesh.uuid} object={mesh} dispose={null} />)}
+    </group>
 }
 
 // Glow sprites (as kit's Glow: additive, camera-facing, unfogged) drawn in one
@@ -67,6 +63,13 @@ void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     mv.xy += corner * shape.x;
     gl_Position = projectionMatrix * mv;
+    // A card facing the camera slices into the ground and the wall it hangs
+    // on, showing a hard line. Depth-test it as if it hung nearer the viewer.
+    float nearer = min(-mv.z - 0.3, min(shape.x * 0.45, 3.4));
+    if (nearer > 0.0) {
+        vec4 front = projectionMatrix * vec4(mv.xy, mv.z + nearer, 1.0);
+        gl_Position.z = front.z / front.w * gl_Position.w;
+    }
     vUv = corner + 0.5;
     float level = shape.z >= 0.0 ? levels[int(shape.z)] : 1.0;
     float blink = tint.a < 0.0 ? 0.25 + 0.75 * max(0.0, sin(time * 2.2 + shape.y)) : 1.0;

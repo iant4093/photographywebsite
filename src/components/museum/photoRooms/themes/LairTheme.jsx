@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, glowTexture, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, glowTexture, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -539,11 +539,17 @@ function materials() {
         panel: new THREE.MeshStandardMaterial({ map: panel, ...reliefMaps(panel, { strength: 2.4, roughness: [0.7, 0.4] }), color: '#b8bcc4', metalness: 0.7 }),
         hazard: new THREE.MeshStandardMaterial({ map: hazard, ...reliefMaps(hazard, { strength: 1.2, roughness: [0.85, 0.55] }), metalness: 0.3 }),
         grate: new THREE.MeshStandardMaterial({ map: grate, ...reliefMaps(grate, { strength: 3, roughness: [0.8, 0.45] }), metalness: 0.75 }),
-        steel: new THREE.MeshStandardMaterial({ color: '#3a3c41', metalness: 0.85, roughness: 0.38 }),
-        darkSteel: new THREE.MeshStandardMaterial({ color: '#1c1d21', metalness: 0.8, roughness: 0.45 }),
-        pipe: new THREE.MeshStandardMaterial({ color: '#5b4a3a', metalness: 0.7, roughness: 0.42 }),
-        redPipe: new THREE.MeshStandardMaterial({ color: '#6e1d16', metalness: 0.55, roughness: 0.4 }),
-        cable: new THREE.MeshStandardMaterial({ color: '#0b0b0c', roughness: 0.55, metalness: 0.2 }),
+        // Rails, flanges, the gantry: bare steel, scuffed and a little rusty.
+        steel: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#3a3c41', metalness: 0.85, roughness: 0.38 }), 'bareMetal'),
+        // Catwalks, trusses, kerbs and bezels: dark paint, chipped to the steel, grimy near the deck.
+        darkSteel: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#1c1d21', metalness: 0.8, roughness: 0.45 }), 'paintedMetal', { chipColor: '#6a6c70' }),
+        // Painted pipe runs, streaked with rust from the flanges and brackets.
+        pipe: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#5b4a3a', metalness: 0.7, roughness: 0.42 }), 'paintedMetal', { rust: 0.6 }),
+        redPipe: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#6e1d16', metalness: 0.55, roughness: 0.4 }), 'paintedMetal', { chips: 0.35 }),
+        // Cable jackets: dusty rubber.
+        cable: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#0b0b0c', roughness: 0.55, metalness: 0.2 }), 'rubber', { grime: 0.25 }),
+        // Valve handwheels: red paint, knocked about (lit by the room, not glowing).
+        valve: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#a3170f', metalness: 0.45, roughness: 0.45 }), 'paintedMetal', { scale: 9, chips: 0.6, rust: 0.1 }),
         warm: new THREE.MeshBasicMaterial({ color: '#ffd9a8', toneMapped: false }),
         cyan: new THREE.MeshBasicMaterial({ color: '#38e8ff', toneMapped: false }),
         red: new THREE.MeshBasicMaterial({ color: '#ff3020', toneMapped: false }),
@@ -1222,7 +1228,9 @@ function Industry({ theme, quality }) {
     const shadeItems = useMemo(() => lamps.map(([x, z]) => ({ position: [x, 7.2, z] })), [lamps])
     const bulbItems = useMemo(() => lamps.map(([x, z]) => ({ position: [x, 6.97, z] })), [lamps])
     const rodItems = useMemo(() => lamps.map(([x, z]) => ({ position: [x, 7.95, z], scale: [1, 1.0, 1] })), [lamps])
-    const shadeMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2f3a33', metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide }), [])
+    // Green enamel shades, chipped and sooty.
+    const shadeMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#2f3a33', metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide }),
+        'paintedMetal', { chipColor: '#8a8c88', rust: 0.2 }), [])
     return <group>
         <mesh geometry={catwalk} material={darkSteel} />
         {[-1, 1].map(side => <mesh key={side} geometry={deck} material={grate} position={[side * 10.25, 5.72, -11]} rotation={[-Math.PI / 2, 0, 0]} />)}
@@ -1261,7 +1269,7 @@ function ServerRacks({ alarm }) {
     })
     const { darkSteel, amber, panel } = materials()
     const hardware = useMemo(() => rackParts(), [])
-    const label = useMemo(() => new THREE.MeshStandardMaterial({ color: '#d8d4c8', roughness: 0.6, emissive: '#2a2824', emissiveIntensity: 0.5 }), [])
+    const label = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d8d4c8', roughness: 0.6, emissive: '#2a2824', emissiveIntensity: 0.5 }), 'plastic'), [])
     useEffect(() => () => { hardware.steel.dispose(); hardware.labels.dispose(); label.dispose() }, [hardware, label])
     const post = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
     const posts = useMemo(() => [-1, 1].flatMap(side => {
@@ -1564,10 +1572,14 @@ const CRATES = [
 
 function Foreground() {
     const { panel, darkSteel, steel, hazard, amber, warm } = materials()
-    const paint = useMemo(() => new THREE.MeshStandardMaterial({ color: '#b8901e', roughness: 0.7, metalness: 0.1 }), [])
-    const torpedoMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#56605a', metalness: 0.55, roughness: 0.38 }), [])
-    const band = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9a2218', metalness: 0.3, roughness: 0.5 }), [])
-    const rubber = useMemo(() => new THREE.MeshStandardMaterial({ color: '#111113', roughness: 0.85 }), [])
+    // Walkway lines: deck paint worn through to the plates where boots go.
+    const paint = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#b8901e', roughness: 0.7, metalness: 0.1 }), 'paintedMetal',
+        { chips: 0.7, rust: 0, chipColor: '#3a3c40', chipMetal: 0.55 }), [])
+    // Naval grey-green, scuffed; a red warhead band; rubber pads and tyres.
+    const torpedoMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#56605a', metalness: 0.55, roughness: 0.38 }), 'paintedMetal',
+        { chips: 0.3, rust: 0.25 }), [])
+    const band = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#9a2218', metalness: 0.3, roughness: 0.5 }), 'paintedMetal', { rust: 0.1 }), [])
+    const rubber = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#111113', roughness: 0.85 }), 'rubber'), [])
     const torpedo = useMemo(() => torpedoGeometry(), [])
     // The trolley: a deck on two axles, push handle, saddles with rubber
     // pads and straps over the hull.
@@ -1636,7 +1648,7 @@ function controlBoxParts() {
 
 // Pipes, valves, control boxes and a sign around the blast door.
 function ExitWall() {
-    const { pipe, steel, red, darkSteel, panel, amber, warm } = materials()
+    const { pipe, steel, red, valve, darkSteel, panel, amber, warm } = materials()
     const controls = useMemo(() => controlBoxParts(), [])
     useEffect(() => () => Object.values(controls).forEach(geometry => geometry.dispose()), [controls])
     const sign = useMemo(() => signTexture('lair-command-sign', 512, 96, (context, width, height) => {
@@ -1656,7 +1668,7 @@ function ExitWall() {
             <mesh material={pipe} position={[0, 4.4, 0]}><cylinderGeometry args={[0.16, 0.16, 8.8, 14]} /></mesh>
             <mesh material={pipe} position={[side * 0.42, 4.4, 0.05]}><cylinderGeometry args={[0.1, 0.1, 8.8, 12]} /></mesh>
             {[0.7, 3.4, 6.8].map(y => <mesh key={y} material={steel} position={[0, y, 0]}><cylinderGeometry args={[0.21, 0.21, 0.12, 14]} /></mesh>)}
-            <mesh material={red} position={[0, 1.55, -0.22]}><torusGeometry args={[0.26, 0.035, 8, 24]} /></mesh>
+            <mesh material={valve} position={[0, 1.55, -0.22]}><torusGeometry args={[0.26, 0.035, 8, 24]} /></mesh>
             <mesh material={steel} position={[0, 1.55, -0.15]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.04, 0.04, 0.16, 8]} /></mesh>
             <mesh material={darkSteel} position={[side * 1.0, 1.35, -0.06]}><boxGeometry args={[0.7, 0.9, 0.22]} /></mesh>
             <group position={[side * 1.0, 1.35, -0.17]} rotation={[0, Math.PI, 0]}>

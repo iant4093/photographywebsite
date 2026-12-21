@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { Glow, glowTexture, GLSL_NOISE, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle } from '../kit'
+import { Glow, glowTexture, GLSL_NOISE, InstanceColors, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -23,6 +23,12 @@ import { anchorParts, bellJarGeometry, benchParts, cabinetParts, chestParts, chi
 const SKY = { top: '#03243a', bottom: '#0b5268', horizon: '#0f6c80' }
 const DOME = { z: -12, rx: 12.5, ry: 9.6, rz: 14.5 }
 const C = hex => new THREE.Color(hex)
+
+// Surface detail (kit surfaceDetail) for the vertex-coloured coral: polyp
+// pits, chalky mottling and a pale bleached crust in patches.
+const CORAL = { scale: 14, mottle: 0.35, pits: 0.6, grime: 0.3, grimeColor: '#e8dcd0', bump: 0.8 }
+// Wood that has spent years under water: grain, salt bloom and dark rot.
+const SEA_WOOD = { scale: 3, grime: 0.5, grimeColor: '#1a1a14', mottle: 0.35, pits: 0.3 }
 
 // ----------------------------------------------------------------- textures
 
@@ -495,7 +501,9 @@ vView = -mv.xyz; vNormalView = normalMatrix * normal; vWorld = (modelMatrix * ve
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2, roughness: [0.6, 0.35] }), metalness: 0.45, color: '#c0a880',
             emissive: '#3a2a12', emissiveIntensity: 0.4 })
     }, [])
-    const rivetMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#e8c07a', metalness: 0.6, roughness: 0.3, emissive: '#4a3414', emissiveIntensity: 0.5 }), [])
+    // Brass rivet heads, tarnished and greening in the damp.
+    const rivetMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#e8c07a', metalness: 0.6, roughness: 0.3, emissive: '#4a3414', emissiveIntensity: 0.5 }),
+        'seaworn', { scale: 12, chips: 0.2, rust: 0.2, chipColor: '#6a9a84', chipMetal: 0.2 }), [])
     // Ribs, rings and the footing are built in world space so their sections stay round.
     const { ribs, rings, base, rivets } = useMemo(() => {
         const ribs = []
@@ -668,7 +676,8 @@ function Corals({ quality, planters }) {
         const fan = fanTexture()
         return {
             brain: new THREE.MeshStandardMaterial({ map: brain, ...reliefMaps(brain, { strength: 3.5, roughness: [0.9, 0.6] }) }),
-            solid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: '#1a1020', emissiveIntensity: 0.3 }),
+            // Coral: polyp pits and a chalky, mottled skin.
+            solid: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: '#1a1020', emissiveIntensity: 0.3 }), 'stone', CORAL),
             fan: swayMaterial({ map: fan, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.7 }, { amount: 0.12, speed: 0.6 }),
             anemone: swayMaterial({ vertexColors: true, roughness: 0.5, emissive: '#2a0a20', emissiveIntensity: 0.6 }, { amount: 0.9, speed: 1.4 }),
         }
@@ -690,7 +699,7 @@ function Boulders({ quality }) {
     // Coloured by the stone's own vertex paint; the rock texture only roughens its surface.
     const material = useMemo(() => new THREE.MeshStandardMaterial({ ...reliefMaps(rock, { strength: 3, roughness: [0.95, 0.7] }), color: '#d8d4c8',
         vertexColors: true, emissive: '#123a3a', emissiveIntensity: 0.3 }), [rock])
-    const barnacleMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), [])
+    const barnacleMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), 'stone', { scale: 30, pits: 0.5, grime: 0.2 }), [])
     const shapes = useMemo(() => [prebuilt('reef-boulder:0', () => boulderGeometry(141)), prebuilt('reef-boulder:1', () => boulderGeometry(147))], [])
     const barnacle = useMemo(() => bake([[new THREE.CylinderGeometry(0.025, 0.06, 0.07, 7, 1, true).translate(0, 0.035, 0), C('#d8d0c0')],
         [new THREE.CircleGeometry(0.024, 7).rotateX(-Math.PI / 2).translate(0, 0.06, 0), C('#3a3430')]]), [])
@@ -774,7 +783,7 @@ function Fish({ quality }) {
         })
         mesh.current.instanceMatrix.needsUpdate = true
     })
-    return <instancedMesh ref={mesh} args={[geometry, material, count]} frustumCulled={false} />
+    return <instancedMesh ref={mesh} args={[geometry, material, count]} frustumCulled={false}><InstanceColors count={count} /></instancedMesh>
 }
 
 function MantaRay() {
@@ -788,7 +797,9 @@ function MantaRay() {
         shape.lineTo(0, -1.1)
         return new THREE.ShapeGeometry(shape, 12)
     }, [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2c3a44', roughness: 0.6, side: THREE.DoubleSide }), [])
+    // Mottled, faintly spotted skin (it glides, so the detail rides with it).
+    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#2c3a44', roughness: 0.6, side: THREE.DoubleSide }), 'stone',
+        { local: true, scale: 2, mottle: 0.45, pits: 0.3, grime: 0.3, grimeColor: '#c8d4dc', bump: 0.2 }), [])
     useFrame(({ clock }) => {
         if (!ray.current) return
         const t = clock.elapsedTime * 0.05
@@ -811,7 +822,9 @@ function Turtle() {
     const flippers = useRef([])
     const shell = shellTexture()
     const carapace = useMemo(() => new THREE.MeshStandardMaterial({ map: shell, ...reliefMaps(shell, { strength: 2.5, roughness: [0.7, 0.4] }) }), [shell])
-    const skin = useMemo(() => new THREE.MeshStandardMaterial({ color: '#7a8456', roughness: 0.7 }), [])
+    // Scaly, leathery skin.
+    const skin = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#7a8456', roughness: 0.7 }), 'stone',
+        { local: true, scale: 22, mottle: 0.4, pits: 0.6, grime: 0.3, grimeColor: '#2a3020', bump: 0.6 }), [])
     useFrame(({ clock }) => {
         if (!turtle.current) return
         const t = clock.elapsedTime * 0.06 + 2
@@ -1040,7 +1053,9 @@ function TreasureChest({ obstacle, wood, brass, scope, active }) {
     const heap = useMemo(() => new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.46, 0.075, 0.27), [])
     useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); heap.dispose(); lidWood.dispose() }, [parts, heap, lidWood])
     const coin = useMemo(() => new THREE.CylinderGeometry(0.05, 0.05, 0.012, 12), [])
-    const gold = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffcc55', metalness: 1, roughness: 0.25, emissive: '#7a4a00', emissiveIntensity: 0.5 }), [])
+    // Old gold: rubbed bright on the high spots, dull and dark in the worn ones.
+    const gold = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#ffcc55', metalness: 1, roughness: 0.25, emissive: '#7a4a00', emissiveIntensity: 0.5 }),
+        'anodised', { scale: 20, mottle: 0.3, grime: 0.35, grimeColor: '#4a3010', chips: 0 }), [])
     const [open, setOpen] = useState(true)
     const lid = useRef(null)
     const glow = useRef(null)
@@ -1139,7 +1154,8 @@ const HELMET_BUBBLES = { count: 34, scatter: [0.06, 0.04, 0.06], rise: 0.85, lif
 function DivingHelmet({ obstacle, wood, brass, scope, active }) {
     const [x, , z] = obstacle.position
     const parts = useMemo(() => ({ ...helmetParts(), crate: crateParts(0.8) }), [])
-    const batten = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3a2614', roughness: 0.85 }), [])
+    // Waterlogged battens: grain, salt and dark rot.
+    const batten = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#3a2614', roughness: 0.85 }), 'wood', SEA_WOOD), [])
     useLayoutEffect(() => () => {
         parts.brass.dispose(); parts.glass.dispose(); parts.crate.boards.dispose(); parts.crate.battens.dispose(); batten.dispose()
     }, [parts, batten])
@@ -1328,7 +1344,7 @@ function FloorScatter({ quality, theme }) {
     }, [quality, theme])
     const pebble = useMemo(() => pebbleGeometry(), [])
     const shard = useMemo(() => shellShardGeometry(), [])
-    const grit = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.85 }), [])
+    const grit = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ roughness: 0.85 }), 'stone', { scale: 25, sparkle: 0.3 }), [])
     useLayoutEffect(() => () => { pebble.dispose(); shard.dispose(); grit.dispose() }, [pebble, shard, grit])
     const shell = useMemo(() => scallopGeometry(), [])
     const star = useMemo(() => {
@@ -1341,7 +1357,9 @@ function FloorScatter({ quality, theme }) {
         }
         return new THREE.ExtrudeGeometry(shape, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.012, bevelSegments: 1 }).rotateX(-Math.PI / 2)
     }, [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide }), [])
+    // Shells and starfish: chalky, finely pitted, sun-bleached in patches.
+    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide }), 'stone',
+        { scale: 30, pits: 0.4, grime: 0.15, grimeColor: '#6a5a4a', bump: 0.4 }), [])
     useLayoutEffect(() => () => { shell.dispose(); star.dispose(); material.dispose() }, [shell, star, material])
     return <group>
         <Instances geometry={shell} material={material} items={shells} />
@@ -1418,8 +1436,13 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#cfefff', transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.1, depthWrite: false }), [])
     const water = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a9ab8', transparent: true, opacity: 0.38, roughness: 0.1, emissive: '#0e5a70', emissiveIntensity: 0.7,
         depthWrite: false }), [])
-    const rope = useMemo(() => new THREE.MeshStandardMaterial({ color: '#b49a6a', roughness: 0.95 }), [])
-    const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0e1a1e', metalness: 0.4, roughness: 0.15, emissive: '#0a3040', emissiveIntensity: 0.5 }), [])
+    // Hemp rope: twisted fibres, salt-stained.
+    const rope = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#b49a6a', roughness: 0.95 }), 'wool', { scale: 30, grain: 0.7, grime: 0.3, grimeColor: '#5a4a30' }), [])
+    // Gunmetal fittings, salt-crusted and pitted.
+    const dark = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#0e1a1e', metalness: 0.4, roughness: 0.15, emissive: '#0a3040', emissiveIntensity: 0.5 }), 'seaworn',
+        { chipColor: '#5a6a66' }), [])
+    // Sand in the bottom of the tank.
+    const tankSand = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d8c89c', roughness: 0.9 }), 'stone', { scale: 30, pits: 0.3, sparkle: 0.4, bump: 0.3 }), [])
     const coil = useMemo(() => ropeGeometry(), [])
     const fish = useRef(null)
     const fishGeometryTiny = useMemo(() => tinyFishGeometry(), [])
@@ -1518,7 +1541,7 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 3, roughness: [0.95, 0.7] }), color: '#d8ccbc', emissive: '#1a2a28', emissiveIntensity: 0.4 })
     }, [])
     useLayoutEffect(() => () => clumpRock.dispose(), [clumpRock])
-    const clumpMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#10181a', emissiveIntensity: 0.35 }), [])
+    const clumpMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#10181a', emissiveIntensity: 0.35 }), 'stone', CORAL), [])
     const mounds = useMemo(() => driftsGeometry(drifts), [drifts])
     useLayoutEffect(() => () => mounds.dispose(), [mounds])
     return <group>
@@ -1533,7 +1556,7 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
             <mesh material={brass} position={[0, 0.72, 0]}><boxGeometry args={[1.34, 0.04, 0.64]} /></mesh>
             <mesh material={water} position={[0, 1.0, 0]}><boxGeometry args={[1.18, 0.5, 0.46]} /></mesh>
             <mesh material={glass} position={[0, 1.03, 0]}><boxGeometry args={[1.22, 0.58, 0.5]} /></mesh>
-            <mesh position={[0, 0.77, 0]}><boxGeometry args={[1.18, 0.06, 0.46]} /><meshStandardMaterial color="#d8c89c" roughness={0.9} /></mesh>
+            <mesh material={tankSand} position={[0, 0.77, 0]}><boxGeometry args={[1.18, 0.06, 0.46]} /></mesh>
             {[[-0.61, -0.25], [0.61, -0.25], [-0.61, 0.25], [0.61, 0.25]].map(([x, z]) => <mesh key={`${x},${z}`} material={brass} position={[x, 1.03, z]}>
                 <boxGeometry args={[0.035, 0.6, 0.035]} />
             </mesh>)}
@@ -1624,8 +1647,10 @@ function EntranceDetails({ theme, brass }) {
         polygonOffset: true, polygonOffsetFactor: -2 }), [])
     const jar = useMemo(() => new THREE.MeshStandardMaterial({ color: '#dff6ff', transparent: true, opacity: 0.18, roughness: 0.05, depthWrite: false }), [])
     const coral = useMemo(() => staghornGeometry(13), [])
-    const coralMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, color: '#ff7a8a', roughness: 0.6, emissive: '#3a0a14', emissiveIntensity: 0.4 }), [])
-    const iron = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a3a30', roughness: 0.8, metalness: 0.5, emissive: '#1a1410', emissiveIntensity: 0.3 }), [])
+    const coralMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, color: '#ff7a8a', roughness: 0.6, emissive: '#3a0a14', emissiveIntensity: 0.4 }), 'stone', CORAL), [])
+    // The anchor and chain: rust over old iron, flaking, salt-crusted.
+    const iron = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#4a3a30', roughness: 0.8, metalness: 0.5, emissive: '#1a1410', emissiveIntensity: 0.3 }), 'seaworn',
+        { rustColor: '#7a3a18', chipColor: '#9a8a78', rust: 0.6 }), [])
     // The chain from the ring, curling away over the sand (clear of the
     // periscope), its links alternately lying flat and standing on edge.
     const links = useMemo(() => {
@@ -1681,7 +1706,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: [0.55, 0.28] }), metalness: 0.5, color: '#f6e0b0',
             emissive: '#4a3414', emissiveIntensity: 0.45 })
     }, [])
-    const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1d2a30', metalness: 0.6, roughness: 0.5 }), [])
+    const dark = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#1d2a30', metalness: 0.6, roughness: 0.5 }), 'seaworn', { chipColor: '#6a7a76' }), [])
     const wood = useMemo(() => {
         const map = woodTexture()
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.9, 0.7] }) })

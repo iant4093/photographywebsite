@@ -11,6 +11,7 @@ import {
 import { Flare } from './roomAmbienceParts'
 import './roomAmbienceSounds'
 import { WATER_Y, koiGeometry, pondBedY } from './zenShapes'
+import { detailed } from './roomSurfaces'
 
 // The Moon Garden through the day and the year, and its visitors: a heron
 // dropping in to fish at the pond, a breeze that rings the wind chime and
@@ -74,7 +75,7 @@ function Heron({ life, active, garden }) {
     const legs = useRef([])
     const wings = useRef([])
     const parts = useMemo(() => heronParts(), [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }), [])
+    const material = useMemo(() => detailed('fur', { vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }, { tile: 0.04 }), [])
     useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); material.dispose() }, [parts, material])
     const work = useMemo(() => ({ point: new THREE.Vector3(), ahead: new THREE.Vector3(), control: new THREE.Vector3(), struck: null }), [])
     const marks = useRef({})

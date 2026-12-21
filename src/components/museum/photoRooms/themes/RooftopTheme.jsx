@@ -13,6 +13,7 @@ import { AccessHut, BillboardExtras, Crates, GardenCorner, HvacDetails, LiveSign
 import { box, partsBuilder } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites } from './DriveInRooftopMerged'
 import RooftopLife from './RooftopLife'
+import { detailed } from './roomSurfaces'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { useRoomLights, useSeason } from './roomLife'
 
@@ -574,6 +575,10 @@ function signCentre(position, size, { face: [fx, fz], at, size: [, height] }) {
     return [position[0] + fx * (size[0] / 2 + 0.6) + at[2] * fz, Math.min(at[1], position[1] + size[1] / 2 - height / 2 - 0.8), position[2] + fz * (size[2] / 2 + 0.6) + at[2] * fx]
 }
 
+// The neighbours' sign boxes: one painted sheet-steel material for them all.
+let signBoxMaterial = null
+const signBox = () => (signBoxMaterial ??= detailed('paint', { color: '#0b0910', roughness: 0.6, metalness: 0.4 }))
+
 function NeighbourSign({ position, size, sign }) {
     const texture = useMemo(() => signTexture(`roof-neighbour:${sign.text}`, sign.vertical ? 256 : 1024, sign.vertical ? 1024 : 256, (context, width, height) => {
         context.fillStyle = '#0a0610'
@@ -606,7 +611,7 @@ function NeighbourSign({ position, size, sign }) {
     const rotationY = Math.atan2(...sign.face)
     return <group position={centre} rotation={[0, rotationY, 0]}>
         {/* The sign's box, bridging back to the tower's face. */}
-        <mesh position={[0, 0, -0.32]}><boxGeometry args={[sign.size[0] + 0.3, sign.size[1] + 0.3, 0.6]} /><meshStandardMaterial color="#0b0910" roughness={0.6} metalness={0.4} /></mesh>
+        <mesh material={signBox()} position={[0, 0, -0.32]}><boxGeometry args={[sign.size[0] + 0.3, sign.size[1] + 0.3, 0.6]} /></mesh>
         <mesh position={[0, 0, 0.01]}><planeGeometry args={sign.size} /><meshBasicMaterial map={texture} toneMapped={false} /></mesh>
     </group>
 }
@@ -638,7 +643,8 @@ function useTube(grid, order, colour) {
 }
 
 function Billboard({ screen, photo, portal, grid }) {
-    const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3b3e44', metalness: 0.85, roughness: 0.32, envMap: neonEnvironment(), envMapIntensity: 1.2 }), [])
+    const steel = useMemo(() => detailed('paint', { color: '#3b3e44', metalness: 0.85, roughness: 0.32, envMap: neonEnvironment(), envMapIntensity: 1.2 },
+        { stain: ['#4e3022', 0.35] }), [])
     const pink = useTube(grid, NEON.top, '#ff4fb4')
     const pinkBelow = useTube(grid, NEON.bottom, '#ff4fb4')
     const cyan = useTube(grid, NEON.sides, '#3fe0ff')
@@ -729,8 +735,8 @@ function Hvac({ obstacle, grid, scope, active, id }) {
         },
     })
     const shell = useMemo(() => withRelief(louvreTexture(), { strength: 2.2, roughness: [0.6, 0.3] }, { metalness: 0.6, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
-    const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1a1b1d', roughness: 0.6 }), [])
-    const blade = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9ea3a8', metalness: 0.8, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const dark = useMemo(() => detailed('paint', { color: '#1a1b1d', roughness: 0.6 }), [])
+    const blade = useMemo(() => detailed('galvanised', { color: '#9ea3a8', metalness: 0.8, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1 }, { tile: 0.5 }), [])
     const lid = useMemo(() => withRelief(lidTexture(), { strength: 1.2, roughness: [0.75, 0.4] }, { metalness: 0.5, envMap: neonEnvironment(), envMapIntensity: 0.7 }), [])
     const fan = useRef(null)
     useFrame((_, delta) => {
@@ -774,10 +780,12 @@ function Hvac({ obstacle, grid, scope, active, id }) {
 // Ducts along the left parapet into the hut, a pipe run along the right one,
 // mushroom vents breathing steam, and a dish on a tripod.
 function Services({ quality }) {
-    const galvanised = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8b9097', metalness: 0.85, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1.3 }), [])
-    const pipe = useMemo(() => new THREE.MeshStandardMaterial({ color: '#7a3a2a', metalness: 0.6, roughness: 0.4, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
-    const yellow = useMemo(() => new THREE.MeshStandardMaterial({ color: '#c8a42a', metalness: 0.5, roughness: 0.45, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
-    const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1d1e22', roughness: 0.7 }), [])
+    // Galvanised ducts (spangle, white rust, rain runs), a red-oxide water
+    // main flaking to rust, the yellow gas line, black rubber pipe stands.
+    const galvanised = useMemo(() => detailed('galvanised', { color: '#8b9097', metalness: 0.85, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1.3 }), [])
+    const pipe = useMemo(() => detailed('rust', { color: '#7a3a2a', metalness: 0.6, roughness: 0.4, envMap: neonEnvironment(), envMapIntensity: 1 }, { stain: ['#5a2c18', 0.5] }), [])
+    const yellow = useMemo(() => detailed('paint', { color: '#c8a42a', metalness: 0.5, roughness: 0.45, envMap: neonEnvironment(), envMapIntensity: 1 }, { tile: 0.8 }), [])
+    const dark = useMemo(() => detailed('rubber', { color: '#1d1e22', roughness: 0.7 }), [])
     const unit = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
     const tube = useMemo(() => new THREE.CylinderGeometry(1, 1, 1, 14), [])
     const parts = useMemo(() => {
@@ -874,7 +882,7 @@ function Lounge({ grid }) {
 // A pyramid skylight over the stairwell below, warm light glowing up through it.
 const SKYLIGHT = [3.4, -11]
 function Skylight({ position }) {
-    const frame = useMemo(() => new THREE.MeshStandardMaterial({ color: '#5c636b', metalness: 0.7, roughness: 0.42, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
+    const frame = useMemo(() => detailed('steel', { color: '#5c636b', metalness: 0.7, roughness: 0.42, envMap: neonEnvironment(), envMapIntensity: 1 }, { tile: 0.5 }), [])
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#a8bccb', metalness: 0.15, roughness: 0.04, transparent: true, opacity: 0.38,
         depthWrite: false, envMap: neonEnvironment(), envMapIntensity: 1.8 }), [])
     const below = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#ffc58a', transparent: true, toneMapped: false, depthWrite: false }), [])
@@ -1089,7 +1097,8 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     const roof = useMemo(() => withRelief(roofTexture(), { strength: 1.5, roughness: [0.34, 0.2] },
         { metalness: 0.2, envMap: neonEnvironment(), envMapIntensity: 1.15 }), [])
     const concrete = useMemo(() => withRelief(concreteTexture(), { strength: 1.4, roughness: [0.92, 0.7] }, { envMap: neonEnvironment(), envMapIntensity: 0.5 }), [])
-    const cap = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8c9096', metalness: 0.8, roughness: 0.25, envMap: neonEnvironment(), envMapIntensity: 1.4 }), [])
+    // The parapets' galvanised coping.
+    const cap = useMemo(() => detailed('galvanised', { color: '#8c9096', metalness: 0.8, roughness: 0.25, envMap: neonEnvironment(), envMapIntensity: 1.4 }), [])
     const staves = useMemo(() => withRelief(stavesTexture(), { strength: 2.4, roughness: [0.9, 0.55] }, { envMap: neonEnvironment(), envMapIntensity: 0.6 }), [])
     const half = theme.width / 2
     const [hvacA, hvacB] = [theme.obstacles[1], theme.obstacles[2]]
