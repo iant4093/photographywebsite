@@ -23,7 +23,7 @@ function paintBark(context, size, random, tones) {
 
 // One bough, trunk end at the left and tip at the right: twigs swept toward
 // the tip, each bristling with needles, and snow lying along them if wanted.
-export const boughTexture = (snow = false) => paintedTexture(`fir-bough-${snow ? 'snow' : 'green'}-3`, TEXTURE_SIZE, (context, size, random) => {
+export const boughTexture = (snow = false) => paintedTexture(`fir-bough-${snow ? 'snow' : 'green'}-4`, TEXTURE_SIZE, (context, size, random) => {
     context.clearRect(0, 0, size, size)
     const height = size * (1 - BARK - 0.02)
     const middle = height / 2
@@ -72,7 +72,8 @@ export const boughTexture = (snow = false) => paintedTexture(`fir-bough-${snow ?
             }
         }
     }
-    paintBark(context, size, random, ['#33261b', '#241a12', '#4a3828', '#1c140d'])
+    // Rime on the tundra's trunks.
+    paintBark(context, size, random, snow ? ['#8d9298', '#a9b3bd', '#6a625c', '#c3ced8'] : ['#33261b', '#241a12', '#4a3828', '#1c140d'])
 })
 
 // A clump of leaves with a ragged edge.
