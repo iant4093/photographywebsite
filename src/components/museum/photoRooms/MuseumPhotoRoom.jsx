@@ -170,12 +170,12 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         const cast = !touchMode && theme.light.shadows !== false
         const light = createRoomSun(theme, cast)
         const run = cast ? createRoomShadows(light) : null
-        return { sun: light, shadows: run, shadowData: { warmShadows: run?.warm ?? null } }
+        return { sun: light, shadows: run, shadowData: { prepareShadows: run?.prepare ?? null, warmShadows: run?.warm ?? null } }
     }, [theme, touchMode])
     useLayoutEffect(() => () => { sun.shadow?.map?.dispose(); if (sun.shadow) sun.shadow.map = null }, [sun])
     useFrame((_, delta) => {
         if (!room.current || !shadows) return
-        if (visible) shadows.update(room.current, delta)
+        if (visible) shadows.update(gl, room.current, delta)
         else shadows.hide()
     })
     // The room is drawn and compiled as its own scene: same environment and fog
@@ -262,6 +262,11 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         }
         const arrival = warmView.current
         if (!arrival) return
+        // Its shadow map first: draws that sample a missing map prepare nothing.
+        if (shadows && !shadows.warm(gl, room.current)) {
+            requestFrames(2)
+            return
+        }
         slices.current ??= museumWarmDraw(room.current, arrival, { gl })
         if (!slices.current(gl)) {
             requestFrames(2)

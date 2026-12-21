@@ -10,7 +10,7 @@ const POLL_MS = 120
 // A first-visit draw can take a few frames' worth of time: unseen while the
 // visitor stands at a print, a stutter while they turn or walk. Moving, only
 // one frame in this many does any work.
-const MOVING_EVERY = 5
+const MOVING_EVERY = 20
 
 // Prepares the graphics side of the photo room kept hidden beside its album
 // (useMuseumRoomRehearsal): its shader programs, textures, and the first draw
@@ -55,6 +55,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
                     requestFrames(2)
                 })
             }
+            target.userData.prepareShadows?.(gl, target)
             void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled }).then(() => {
                 if (cancelled) return
                 next.compiled = true
@@ -96,14 +97,13 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             gl.initTexture(texture)
             return
         }
+        // The room's shadow map first (roomShadows): a draw that samples a map
+        // not yet made is skipped by the driver, and prepares nothing.
+        current.shaded ||= current.target.userData.warmShadows?.(gl, current.target) ?? true
+        if (!current.shaded) return
         // Drawn as each program links, while the rest are still compiling.
         current.draw ??= museumWarmDraw(current.target, current.arrival, { gl, settled: () => current.compiled })
-        if (!current.drawn) {
-            current.drawn = current.draw(gl)
-            return
-        }
-        // Last, the room's shadow map (roomShadows).
-        if (current.target.userData.warmShadows?.(gl, current.target) ?? true) job.current = null
+        if (current.draw(gl)) job.current = null
     })
     return null
 }

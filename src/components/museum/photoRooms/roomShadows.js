@@ -72,6 +72,8 @@ export function markRoomShadows(scene, excluded = new Set()) {
             box.getSize(size)
             if (box.max.y < 0.1 || Math.max(size.x, size.z) > 70) return
         }
+        // One side for all: fewer kinds of depth program, and thin cards cast from both faces.
+        materials.forEach(material => { material.shadowSide = THREE.DoubleSide })
         object.castShadow = true
         casters.push(object)
     })
@@ -82,34 +84,99 @@ const poseOf = object => ({ matrix: object.matrixWorld.clone(), version: object.
 const moved = (object, pose) => (object.instanceMatrix?.version ?? object._matricesTexture?.version ?? 0) !== pose.version
     || pose.matrix.elements.some((value, index) => Math.abs(value - object.matrixWorld.elements[index]) > 1e-3)
 
-// Runs a room's shadow map: `warm(gl, scene)` draws it a few casters a call
-// while the room is still hidden (each kind of caster has its own small depth
-// program to build) and returns true when done; `update(scene, delta)`, once
-// the room is shown, redraws it for what its effects added and again without
-// whatever turns out to move.
+// Which small depth program a caster is drawn with (three hands the colour map
+// to it whether or not it cuts holes).
+const kindOf = object => {
+    const [material] = [object.material].flat()
+    return [object.isInstancedMesh ? 'instanced' : object.isBatchedMesh ? 'batched' : 'mesh', Boolean(object.instanceColor ?? object._colorsTexture),
+        Boolean(material.map), Boolean(material.alphaMap), material.alphaTest > 0].join('|')
+}
+
+// Runs a room's shadow map. `warm(gl, scene)` draws it a few casters a call
+// while the room is still hidden and returns true when done; `update(gl,
+// scene, delta)`, once the room is shown, carries on where that got to, adds what the
+// room's effects made, and drops whatever turns out to move. Never more than
+// one new kind of caster at a time: each has its own program to build.
 export function createRoomShadows(sun) {
     const excluded = new Set()
-    let pending = null
-    let time = -1
+    const ready = new Set()
+    const drawn = new Set()
+    // Each kind's depth program, compiled ahead in the background.
+    const kinds = new Map()
+    const target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false })
+    const request = (gl, scene, object) => {
+        const own = object.material
+        const [{ map, alphaMap, alphaTest }] = [own].flat()
+        const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map, alphaMap, alphaTest })
+        const visible = scene.visible
+        const previous = gl.getRenderTarget()
+        // As three draws them, or the program goes unused: into a target,
+        // without fog, lit by the room (its light count is in the key).
+        const { fog } = scene
+        scene.fog = null
+        scene.visible = true
+        object.material = depth
+        gl.setRenderTarget(target)
+        try {
+            gl.compile(object, blind, scene)
+        } finally {
+            object.material = own
+            gl.setRenderTarget(previous)
+            scene.visible = visible
+            scene.fog = fog
+        }
+        kinds.set(kindOf(object), depth)
+    }
+    const linked = (gl, kind) => gl.properties.get(kinds.get(kind)).currentProgram?.isReady?.() ?? true
     let poses = null
+    let time = -1
     let checks = 0
-    const redraw = scene => {
-        const casters = markRoomShadows(scene, excluded)
-        sun.shadow.needsUpdate = true
-        return casters
+    // Casters let in so far, and the next few.
+    const advance = (gl, scene) => {
+        const waiting = markRoomShadows(scene, excluded).filter(object => {
+            object.castShadow = ready.has(object)
+            return !object.castShadow
+        })
+        let fresh = false
+        let count = 0
+        for (const object of waiting) {
+            if (count >= CASTERS_PER_STEP) break
+            const kind = kindOf(object)
+            if (!kinds.has(kind)) request(gl, scene, object)
+            if (!linked(gl, kind)) continue
+            // One kind drawn for the first time a call.
+            if (!drawn.has(kind)) {
+                if (fresh) continue
+                fresh = true
+                drawn.add(kind)
+            }
+            ready.add(object)
+            object.castShadow = true
+            count += 1
+        }
+        if (count || !waiting.length) sun.shadow.needsUpdate = true
+        return waiting.length <= count
     }
     // Looking away from everything: only the shadow map is drawn.
     const blind = new THREE.PerspectiveCamera(10, 1, 0.1, 1)
     blind.position.set(0, -900, 0)
     blind.updateMatrixWorld()
+    let warmed = false
+    let settled = false
+    // three draws shadows before it counts a frame's lights, so the first draw
+    // of a scene (and the first frame a room is on) still has the last count,
+    // and would build every depth program twice. Let one plain draw go first.
+    let primed = false
+    let frames = 0
     return {
+        // Asks for every kind of depth program the room will need so far.
+        prepare(gl, scene) {
+            for (const object of markRoomShadows(scene, excluded)) if (!kinds.has(kindOf(object))) request(gl, scene, object)
+        },
         warm(gl, scene) {
-            if (!pending) {
-                pending = markRoomShadows(scene)
-                pending.forEach(object => { object.castShadow = false })
-            }
-            pending.splice(0, CASTERS_PER_STEP).forEach(object => { object.castShadow = true })
-            sun.shadow.needsUpdate = true
+            if (warmed) return true
+            if (primed) warmed = advance(gl, scene)
+            primed = true
             const visible = scene.visible
             scene.visible = true
             try {
@@ -117,22 +184,26 @@ export function createRoomShadows(sun) {
             } finally {
                 scene.visible = visible
             }
-            return pending.length === 0
+            return warmed
         },
-        update(scene, delta) {
+        update(gl, scene, delta) {
             if (time < 0) {
                 time = 0
                 checks = 0
-                poses = new Map(redraw(scene).map(object => [object, poseOf(object)]))
-                return
+                settled = false
+                frames = 0
+                poses = new Map()
+                scene.traverse(object => { if (object.isMesh) poses.set(object, poseOf(object)) })
             }
+            frames += 1
+            if (!settled && frames > 2) settled = advance(gl, scene)
             if (checks >= CHECKS.length) return
             time += delta
             if (time < CHECKS[checks]) return
             checks += 1
-            const movers = [...poses].filter(([object, pose]) => moved(object, pose)).map(([object]) => object)
-            movers.forEach(object => excluded.add(object))
-            poses = new Map(redraw(scene).map(object => [object, poses.get(object) ?? poseOf(object)]))
+            poses.forEach((pose, object) => { if (moved(object, pose)) excluded.add(object) })
+            scene.traverse(object => { if (object.isMesh && !poses.has(object)) poses.set(object, poseOf(object)) })
+            settled = false
         },
         hide() { time = -1 },
     }
