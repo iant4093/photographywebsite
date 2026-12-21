@@ -13,6 +13,7 @@ import { registerMuseumProp, relayMuseumProp } from '../../utils/museumProps'
 import { playMuseumSound } from './museumSound'
 import './museumGalleryLifeSounds'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
+import { CAT_FUR_RANGE, CAT_FUR_SHELLS, createCatFurMaterial, growCatFur, showCatFur } from './museumCatFur'
 
 // The gallery cat: a tuxedo cat that walks the hall on its own schedule
 // (museumCat.js), sits, washes and naps, turns its head and eyes to visitors
@@ -271,6 +272,14 @@ function useCatKit() {
             // Short fur (strands along the body, in clumps) in the cat's own
             // frame, so it moves with it; bare skin on the nose and ears.
             coat: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.74 }), 'fur', { local: true }),
+            // The hairs standing off them, seen from close by (museumCatFur.js):
+            // a full coat on the body, close-cropped on the face and legs.
+            longHair: createCatFurMaterial({ vertexColors: true, length: 0.017 }),
+            faceHair: createCatFurMaterial({ vertexColors: true, length: 0.0075 }),
+            legHair: createCatFurMaterial({ vertexColors: true, length: 0.009, comb: [0, -1, -0.3] }),
+            haunchHair: createCatFurMaterial({ color: FUR, length: 0.015, comb: [0, -0.8, -0.6] }),
+            tailHair: createCatFurMaterial({ color: FUR, length: 0.017 }),
+            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0055, comb: [0, -0.4, -0.8] }),
             fur: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: FUR, roughness: 0.72 }), 'fur', { local: true }),
             white: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.85 }), 'fur', { local: true }),
             pink: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c98a84', roughness: 0.6 }), 'leather', { local: true }),
@@ -314,6 +323,10 @@ function useCatKit() {
 
 const INNER_EAR = innerEarOffset()
 
+function Fur({ kit, geometry, hair, ...props }) {
+    return <instancedMesh args={[geometry, kit[hair], CAT_FUR_SHELLS]} {...props} ref={growCatFur} />
+}
+
 function Ball({ kit, material, position, scale, ...props }) {
     return <mesh geometry={kit.sphere} material={kit[material]} position={position} scale={scale} {...props} />
 }
@@ -324,8 +337,11 @@ function Leg({ kit, side, onRef, onPaw }) {
     return (
         <group ref={group => onRef(index, group)} position={[side * 0.05, -0.005, 0.3]}>
             <mesh geometry={kit.frontLeg} material={kit.coat} />
+            <Fur kit={kit} geometry={kit.frontLeg} hair="legHair" />
             <Ball kit={kit} material="white" position={[0, -LEG_LENGTH, 0.009]} scale={[0.025, 0.015, 0.031]}
-                ref={paw => onPaw(index, paw)} />
+                ref={paw => onPaw(index, paw)}>
+                <Fur kit={kit} geometry={kit.sphere} hair="pawHair" />
+            </Ball>
         </group>
     )
 }
@@ -337,16 +353,21 @@ function HindLeg({ kit, side, onRef, onPaw, onJoints }) {
     return (
         <group ref={group => onRef(index, group)} position={[side * 0.056, 0, 0]}>
             <mesh geometry={kit.thigh} material={kit.coat} />
+            <Fur kit={kit} geometry={kit.sphere} hair="haunchHair" position={[side * 0.014, -0.04, -0.004]} scale={[0.046, 0.085, 0.074]} />
             <Ball kit={kit} material="fur" position={[side * 0.014, -0.04, -0.004]} scale={[0.046, 0.085, 0.074]} />
             <group ref={group => onJoints(index, 0, group)} position={[0, -MUSEUM_CAT_HIND.thigh, 0]}>
                 <Ball kit={kit} material="fur" scale={0.021} />
                 <mesh geometry={kit.shin} material={kit.coat} />
+                <Fur kit={kit} geometry={kit.shin} hair="legHair" />
                 <group ref={group => onJoints(index, 1, group)} position={[0, -MUSEUM_CAT_HIND.shin, 0]}>
                     <Ball kit={kit} material="fur" scale={0.0165} />
                     <mesh geometry={kit.foot} material={kit.coat} />
+                    <Fur kit={kit} geometry={kit.foot} hair="legHair" />
                     <group ref={group => onJoints(index, 2, group)} position={[0, -MUSEUM_CAT_HIND.foot, 0]}>
                         <Ball kit={kit} material="white" position={[0, 0, 0.009]} scale={[0.025, 0.015, 0.031]}
-                            ref={paw => onPaw(index, paw)} />
+                            ref={paw => onPaw(index, paw)}>
+                            <Fur kit={kit} geometry={kit.sphere} hair="pawHair" />
+                        </Ball>
                     </group>
                 </group>
             </group>
@@ -520,6 +541,11 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const cat = state.current
         const now = Date.now() / 1000
         const time = frame.clock.elapsedTime
+        const furred = frame.camera.position.distanceToSquared(root.current.position) < CAT_FUR_RANGE ** 2
+        if (furred !== cat.furred) {
+            cat.furred = furred
+            showCatFur(root.current, furred)
+        }
         const own = player?.current
         const self = own && own.world === layout && Number.isFinite(own.x) ? own : null
         const eye = layout.spawn?.[1] ?? 1.6
@@ -968,12 +994,18 @@ export default function MuseumCat({ layout, active, pose: player }) {
                 {/* Pivot at the hips, so sitting tips the front up. */}
                 <group ref={body} position={[0, 0.215, -0.16]}>
                     <mesh geometry={kit.body} material={kit.coat} />
+                    <Fur kit={kit} geometry={kit.body} hair="longHair" />
                     <group ref={head} position={[0, 0.122, 0.395]} scale={1.07}>
                         <mesh geometry={kit.head} material={kit.coat} />
+                        <Fur kit={kit} geometry={kit.head} hair="faceHair" />
                         {[-1, 1].map(side => (
-                            <Ball key={side} kit={kit} material="white" position={[side * 0.016, -0.03, 0.068]} scale={[0.02, 0.016, 0.02]} />
+                            <Ball key={side} kit={kit} material="white" position={[side * 0.016, -0.03, 0.068]} scale={[0.02, 0.016, 0.02]}>
+                                <Fur kit={kit} geometry={kit.sphere} hair="pawHair" />
+                            </Ball>
                         ))}
-                        <Ball kit={kit} material="white" position={[0, -0.046, 0.062]} scale={[0.017, 0.011, 0.016]} />
+                        <Ball kit={kit} material="white" position={[0, -0.046, 0.062]} scale={[0.017, 0.011, 0.016]}>
+                            <Fur kit={kit} geometry={kit.sphere} hair="pawHair" />
+                        </Ball>
                         <Ball kit={kit} material="pink" position={[0, -0.015, 0.085]} scale={[0.0105, 0.0072, 0.007]} />
                         <lineSegments geometry={kit.whiskers} material={kit.whisker} />
                         {[-1, 1].map(side => <Ear key={side} kit={kit} side={side} />)}
@@ -1003,6 +1035,7 @@ function TailChain({ kit, onRef, index }) {
     return (
         <group ref={segment => onRef(index, segment)} position={[0, 0, index ? -TAIL_STEP : 0]}>
             <mesh geometry={kit.tail} material={kit.fur} scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
+            <Fur kit={kit} geometry={kit.tail} hair="tailHair" scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
             <TailChain kit={kit} onRef={onRef} index={index + 1} />
         </group>
     )
