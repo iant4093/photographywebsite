@@ -1027,7 +1027,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
     )
     return (
         <group>
-            <EnvironmentLighting intensity={reflectionsEnabled ? 0.22 : 0.15} />
+            <EnvironmentLighting intensity={reflectionsEnabled ? 0.34 : 0.2} />
             <RunnerCarpet layout={layout} materials={materials} />
             <LobbyEntrance LabelPlane={LabelPlane} />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />

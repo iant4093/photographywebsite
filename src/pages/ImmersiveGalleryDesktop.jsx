@@ -1142,6 +1142,12 @@ function applyBakedBounceToEmission(shader) {
     `)
 }
 
+const WALLPAPER_TINTS = new Map()
+function wallpaperTint(color) {
+    if (!WALLPAPER_TINTS.has(color)) WALLPAPER_TINTS.set(color, new THREE.Color(color).multiplyScalar(2.8))
+    return WALLPAPER_TINTS.get(color)
+}
+
 function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, skylightPool = false }) {
     const surfaceMaps = useMemo(() => {
         const transform = museumSurfaceTextureTransform({ width, height, center: centerZ, shapeUv, reverseU, phase, tileSize: MUSEUM_MATERIAL_TILE_METERS.fabric })
@@ -1180,10 +1186,12 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             normalScale={[0.25, 0.25]}
             aoMap={materials.wallpaper.aoMap}
             aoMapIntensity={0.46}
-            color={color}
+            // The oxblood damask is a dark cloth: lit as painted, everything
+            // away from a lamp fell to black and its pattern with it.
+            color={wallpaperTint(color)}
             emissiveMap={map}
             emissive="#d6a27b"
-            emissiveIntensity={0.43}
+            emissiveIntensity={1.3}
             roughness={0.84}
             metalness={0}
             sheen={0.16}
@@ -1386,13 +1394,14 @@ function FloorMaterial({
             {...floorMaps}
             normalScale={[0.26, 0.26]}
             color={color}
-            emissive="#3f2b20"
-            emissiveIntensity={0.065}
+            emissive="#5a3c28"
+            emissiveIntensity={0.12}
             metalness={0}
             roughness={0.96}
             aoMapIntensity={0.5}
-            clearcoat={0.26}
-            clearcoatRoughness={0.38}
+            // Waxed boards and honed stone: a clear polish over the grain.
+            clearcoat={0.55}
+            clearcoatRoughness={0.24}
             vertexColors={vertexColors}
             defines={skylightPool ? SKYLIGHT_POOL : undefined}
             onBeforeCompile={parquet.onBeforeCompile}
@@ -5757,13 +5766,13 @@ function MuseumBaseLights({ touchMode, wing = false }) {
     const sky = useMemo(() => combinedSky(touchMode, wing), [touchMode, wing])
     // Time of day: brighter and cooler by day, lamplit at night.
     const base = useMemo(() => ({
-        ambient: touchMode ? 0.20 : 0.18, ambientColor: '#efd4ac', sky: sky[0], ground: sky[1], hemisphere: sky[2],
-        directional: touchMode ? 0.32 : 0.30, directionalColor: '#ead8bd',
+        ambient: touchMode ? 0.32 : 0.31, ambientColor: '#efd4ac', sky: sky[0], ground: sky[1], hemisphere: sky[2],
+        directional: touchMode ? 0.42 : 0.44, directionalColor: '#ead8bd',
     }), [sky, touchMode])
     const { ambient, hemisphere, directional } = useMuseumDaylightRig(base)
     return (
         <>
-            <ambientLight ref={ambient} intensity={touchMode ? 0.20 : 0.18} color="#efd4ac" />
+            <ambientLight ref={ambient} intensity={touchMode ? 0.32 : 0.31} color="#efd4ac" />
             {/* The former cool back-fill directional is folded into a slightly
                 cooler, stronger sky term: one fewer punctual light for every
                 lit fragment, which matters most on phone GPUs. */}
@@ -5771,7 +5780,7 @@ function MuseumBaseLights({ touchMode, wing = false }) {
             <directionalLight
                 ref={directional}
                 position={[-6, 10, 12]}
-                intensity={touchMode ? 0.32 : 0.30}
+                intensity={touchMode ? 0.42 : 0.44}
                 color="#ead8bd"
                 castShadow={false}
             />
