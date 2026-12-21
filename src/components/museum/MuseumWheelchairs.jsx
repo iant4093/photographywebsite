@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { mergeMuseumPlacedParts } from './museumHallFinish'
 import { museumWheelchairFlameMaterial, museumWheelchairMaterials } from './museumWheelchairMaterials'
 import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, LEGS, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED,
     REAR_WHEEL_AT, REAR_WHEELS, ROCKETS, SEAT, SHOES, SIDES } from './museumWheelchairModel'
 
-const CLOTHING = new THREE.MeshStandardMaterial({ color: '#54585b', roughness: 0.85 })
-const SHOE_MATERIAL = new THREE.MeshStandardMaterial({ color: '#252a2b', roughness: 0.85 })
+// The rider's denim and shoe leather: the gallery's shared finish, in the
+// chair's own frame so the weave rides along.
+const CLOTHING = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#4a5a72', roughness: 0.88 }), 'cloth', { local: true })
+const SHOE_MATERIAL = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#5a3b28', roughness: 0.55 }), 'leather', { local: true })
 
 function Wheel({ side, wheelRef, materials }) {
     const wheel = REAR_WHEELS[side]

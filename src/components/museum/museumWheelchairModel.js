@@ -132,11 +132,36 @@ export const HANDLES = grips(SIDES.map(side => [[side * 0.38, 1.12, 0.434], [0.0
 // Rubber-capped footplates, clear of the casters.
 export const FOOTPLATES = grips(SIDES.map(side => [[side * 0.18, 0.17, -0.575], [0.22, 0.03, 0.25]]), 0.08)
 
-export const LEGS = boxes(SIDES.flatMap(side => [
-    [[side * 0.17, 0.65, -0.18], [0.23, 0.17, 0.54]],
-    [[side * 0.17, 0.43, -0.42], [0.18, 0.42, 0.17]],
-]), 1)
-export const SHOES = boxes(SIDES.map(side => [[side * 0.17, 0.25, -0.57], [0.2, 0.12, 0.29]]), 1)
+// The rider's own legs, seen looking down in first person: thighs tapering to
+// a bent knee, shins into a cuff, and shoes on a sole.
+function limb(from, to, radiusFrom, radiusTo, flatten = 1) {
+    const a = new THREE.Vector3(...from)
+    const along = new THREE.Vector3(...to).sub(a)
+    const length = along.length()
+    const geometry = new THREE.CylinderGeometry(radiusTo, radiusFrom, length, 16, 5).translate(0, length / 2, 0)
+    // Cloth folds: shallow rings that ride unevenly round the limb.
+    const position = geometry.attributes.position
+    for (let i = 0; i < position.count; i += 1) {
+        const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)]
+        if (Math.hypot(x, z) < 1e-6) continue
+        const fold = 1 + 0.035 * Math.sin(y * 38 + Math.atan2(z, x) * 2)
+        position.setXYZ(i, x * fold, y, z * fold)
+    }
+    geometry.scale(1, 1, flatten)
+    geometry.computeVertexNormals()
+    geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), along.normalize()))
+    return geometry.translate(a.x, a.y, a.z)
+}
+export const LEGS = merge(SIDES.flatMap(side => [
+    limb([side * 0.165, 0.675, 0.09], [side * 0.172, 0.67, -0.37], 0.115, 0.086, 0.8),
+    new THREE.SphereGeometry(0.087, 16, 10).scale(1, 0.95, 1).translate(side * 0.172, 0.665, -0.37),
+    limb([side * 0.172, 0.665, -0.385], [side * 0.172, 0.27, -0.5], 0.084, 0.068),
+]))
+export const SHOES = merge(SIDES.flatMap(side => [
+    roundedBox([side * 0.172, 0.24, -0.575], [0.115, 0.085, 0.27], 0.04, 1),
+    roundedBox([side * 0.172, 0.275, -0.51], [0.1, 0.09, 0.12], 0.035, 1),
+    roundedBox([side * 0.172, 0.197, -0.578], [0.125, 0.024, 0.285], 0.011, 1),
+]))
 
 // ----------------------------------------------------------------- wheels
 

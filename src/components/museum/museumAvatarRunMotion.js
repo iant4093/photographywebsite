@@ -14,9 +14,9 @@ const STEP = 1 / 120
 // few bone offsets a frame, no solving.
 export const MUSEUM_AVATAR_RUN_MOTION = Object.freeze({
     // Torso lean (radians) per m/s² of change in speed, most forward and back.
-    lean: 0.012,
-    leanForward: 0.1,
-    leanBack: 0.06,
+    lean: 0.022,
+    leanForward: 0.2,
+    leanBack: 0.15,
     // Extra arm pump (share of the run's swing) while speeding up, at most.
     drive: 0.25,
     driveAt: 12,
@@ -24,10 +24,10 @@ export const MUSEUM_AVATAR_RUN_MOTION = Object.freeze({
     brake: 0.022,
     brakeMost: 0.2,
     // Torso bank into a turn (radians per m/s · rad/s), at most.
-    bank: 0.02,
-    bankMost: 0.09,
+    bank: 0.036,
+    bankMost: 0.2,
     // Stride to stride: how far the arm swing and the chest turn wander.
-    wander: [0.12, 0.05],
+    wander: [0.2, 0.09],
 })
 
 // Spring with velocity: an underdamped one overshoots and settles.

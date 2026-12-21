@@ -27,12 +27,12 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     // above the floor, m, toes-down pitch): heel kicked up behind, knee
     // driven up in front, the leg reaching out and pawing back to land.
     swing: [
-        [0.38, -0.66, 0.26, 0.8],
-        [0.53, -0.3, 0.44, 0.5],
-        [0.7, 0.12, 0.4, 0.05],
+        [0.38, -0.68, 0.33, 0.95],
+        [0.53, -0.32, 0.55, 0.65],
+        [0.7, 0.13, 0.47, 0.1],
         [0.86, 0.42, 0.16, -0.22],
     ],
-    toeOff: 0.55,
+    toeOff: 0.68,
     // The ankle sits this far behind and above the ball of the foot (m):
     // pushing off, the heel rises about the ball, which stays put.
     ball: [0.16, 0.11],
@@ -42,13 +42,13 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     // drift over the standing foot (m) and drop on the swinging side (rad);
     // the torso leans from the hips and the chest turns against the pelvis.
     hipDrop: 0.05,
-    bounce: 0.022,
-    sway: 0.014,
-    pelvisPitch: 0.07,
-    pelvisRoll: 0.05,
-    lean: [0.07, 0.06, 0.05],
-    pelvisTwist: 0.13,
-    chestTwist: 0.17,
+    bounce: 0.036,
+    sway: 0.02,
+    pelvisPitch: 0.13,
+    pelvisRoll: 0.085,
+    lean: [0.11, 0.1, 0.07],
+    pelvisTwist: 0.2,
+    chestTwist: 0.3,
     // The counter-turn travels up the spine: each bone's share lags the
     // pelvis by this much of a cycle, and the spine bends against the pelvis drop.
     spineLag: [0.015, 0.035, 0.06],
@@ -61,21 +61,25 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     // Shoulder flexion (radians, + forward) about which the arms pump, and
     // how far each way (the forward swing a little higher than the back);
     // the arm trails its leg by `armLag` of a cycle.
-    armMiddle: 0.12,
-    armSwing: 0.66,
+    armMiddle: 0.02,
+    armSwing: 0.86,
     armReach: 0.06,
     armLag: 0.025,
     // Elbow angle about a right angle (a touch open), closing as the arm comes
     // through and opening behind, a little after the shoulder turns.
-    elbow: Math.PI / 2 + 0.04,
-    elbowSwing: 0.12,
+    elbow: Math.PI / 2 - 0.22,
+    elbowSwing: 0.2,
     elbowLag: 0.07,
     // How far the forearm crosses toward the body, more in front than behind.
-    across: [0.17, 0.07],
+    across: [0.22, 0.14],
     // Collarbone drawn forward and lifted with the arm (radians).
-    clavicle: [0.09, 0.04],
+    clavicle: [0.15, 0.06],
     // Relaxed wrists: a slight droop that trails the forearm's swing.
-    wrist: [0.12, 0.16, 0.12],
+    wrist: [0.12, 0.26, 0.12],
+    // Hands held as loose fists: each finger joint's curl from the idle's open
+    // hand (radians), closing a little more as the arm drives back.
+    curl: [0.62, 0.95, 0.45],
+    curlPulse: 0.12,
     // Strides in the baked loop, and samples a stride.
     cycles: 2,
     samples: 32,
@@ -279,6 +283,15 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
             lower: pose.position(hand).distanceTo(pose.position(forearm)),
             turnClavicle: jointTurn(pose, bones[side + 'Shoulder']), turnHand: jointTurn(pose, hand) }
     })
+    // Fingers curl about the line across the knuckles, from the open hand they idle in.
+    const digits = arms.map(({ sign }, which) => {
+        const side = ['Left', 'Right'][which]
+        const joints = ['Index', 'Middle', 'Ring', 'Pinky'].map(finger => [1, 2, 3].map(joint => bones[side + 'Hand' + finger + joint]))
+        if (joints.flat().some(bone => !bone)) return []
+        const across = pose.position(joints[0][0]).sub(pose.position(joints[3][0])).normalize()
+        return joints.flatMap(digit => digit.map((bone, joint) => ({ bone, joint, sign, rest: bone.quaternion.clone(),
+            axis: across.clone().applyQuaternion(pose.orientation(bone).invert()) })))
+    })
     const turnPelvis = jointTurn(pose, hips)
     const turnSpine = [bones.Spine, bones.Spine1, bones.Spine2].map(bone => jointTurn(pose, bone))
     const turnNeck = jointTurn(pose, bones.Neck)
@@ -290,6 +303,8 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     const tracked = source.tracks.filter(track => track.name.endsWith('.quaternion'))
         .map(track => ({ name: track.name, bone: scene.getObjectByName(track.name.slice(0, -'.quaternion'.length)), values: [] }))
         .filter(entry => entry.bone)
+    const moved = new Set(tracked.map(entry => entry.bone))
+    for (const { bone } of digits.flat()) if (!moved.has(bone)) tracked.push({ name: `${bone.name}.quaternion`, bone, values: [] })
     const hipsTrack = source.tracks.find(track => /Hips\.position$/.test(track.name))
     const hipsValues = []
     const times = []
@@ -396,11 +411,15 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
             bend.copy(upper).sub(lower).setX(limb.sign * 0.4)
             pose.bendLimb(limb.arm, limb.forearm, limb.hand, target, bend)
             limb.turnHand(wrist, 0, -limb.sign * 0.5 * wrist)
+            for (const { bone, joint, sign, rest, axis } of digits[which]) {
+                bone.quaternion.copy(rest).multiply(turn.setFromAxisAngle(axis, -sign * config.curl[joint] * (1 - config.curlPulse * s)))
+            }
         })
         for (const entry of tracked) entry.values.push(...entry.bone.quaternion.toArray())
         hipsValues.push(hips.position.x, hips.position.y, hips.position.z)
     }
 
+    digits.flat().forEach(({ bone, rest }) => bone.quaternion.copy(rest))
     walk.time = walkTime
     idle.setEffectiveWeight(weights[0])
     walk.setEffectiveWeight(weights[1])
