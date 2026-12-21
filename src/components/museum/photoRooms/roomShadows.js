@@ -57,6 +57,22 @@ const lit = material => material.isMeshStandardMaterial || material.isMeshLamber
 const solid = material => material.visible !== false && !material.isShaderMaterial && material.depthWrite !== false
     && (!material.transparent || material.alphaTest > 0) && material.side !== THREE.BackSide
 
+// A shadow has no colour. Instance colours, and maps that cut no holes, would
+// only split the depth program into more kinds: they are put aside for the draw.
+const putAside = new Map()
+function beforeShadow(renderer, object, camera, shadowCamera, geometry, depth) {
+    putAside.set(object, [object.instanceColor, object._colorsTexture])
+    if (object.isInstancedMesh) object.instanceColor = null
+    if (object.isBatchedMesh) object._colorsTexture = null
+    if (!(depth.alphaTest > 0)) depth.map = depth.alphaMap = null
+}
+function afterShadow(renderer, object) {
+    const [instanceColor, colorsTexture] = putAside.get(object) ?? []
+    putAside.delete(object)
+    if (object.isInstancedMesh) object.instanceColor = instanceColor
+    if (object.isBatchedMesh) object._colorsTexture = colorsTexture
+}
+
 // What casts and what receives. Skies, water, glows and glass do neither;
 // floors and anything lying flat on them only receive.
 export function markRoomShadows(scene, excluded = new Set()) {
@@ -75,6 +91,8 @@ export function markRoomShadows(scene, excluded = new Set()) {
         }
         // One side for all: fewer kinds of depth program, and thin cards cast from both faces.
         materials.forEach(material => { material.shadowSide = THREE.DoubleSide })
+        object.onBeforeShadow = beforeShadow
+        object.onAfterShadow = afterShadow
         object.castShadow = true
         casters.push(object)
     })
@@ -85,12 +103,11 @@ const poseOf = object => ({ matrix: object.matrixWorld.clone(), version: object.
 const moved = (object, pose) => (object.instanceMatrix?.version ?? object._matricesTexture?.version ?? 0) !== pose.version
     || pose.matrix.elements.some((value, index) => Math.abs(value - object.matrixWorld.elements[index]) > 1e-3)
 
-// Which small depth program a caster is drawn with (three hands the colour map
-// to it whether or not it cuts holes).
+// Which small depth program a caster is drawn with.
 const kindOf = object => {
     const [material] = [object.material].flat()
-    return [object.isInstancedMesh ? 'instanced' : object.isBatchedMesh ? 'batched' : 'mesh', Boolean(object.instanceColor ?? object._colorsTexture),
-        Boolean(material.map), Boolean(material.alphaMap), material.alphaTest > 0].join('|')
+    const cut = material.alphaTest > 0
+    return [object.isInstancedMesh ? 'instanced' : object.isBatchedMesh ? 'batched' : 'mesh', cut && Boolean(material.map), cut && Boolean(material.alphaMap), cut].join('|')
 }
 
 // Runs a room's shadow map. `warm(gl, scene)` draws it a few casters a call
@@ -111,6 +128,7 @@ export function createRoomShadows(sun) {
         const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide, map, alphaMap, alphaTest })
         const visible = scene.visible
         const previous = gl.getRenderTarget()
+        beforeShadow(gl, object, null, null, null, depth)
         // As three draws them, or the program goes unused: into a target,
         // without fog, lit by the room (its light count is in the key).
         const { fog } = scene
@@ -119,8 +137,10 @@ export function createRoomShadows(sun) {
         object.material = depth
         gl.setRenderTarget(target)
         try {
-            gl.compile(object, blind, scene)
+            // Through a camera that sees every layer: `blind` misses the lights.
+            gl.compile(object, asking, scene)
         } finally {
+            afterShadow(gl, object)
             object.material = own
             gl.setRenderTarget(previous)
             scene.visible = visible
@@ -165,6 +185,8 @@ export function createRoomShadows(sun) {
     blind.position.set(0, -900, 0)
     blind.layers.set(SHADOW_LAYER)
     blind.updateMatrixWorld()
+    const asking = new THREE.PerspectiveCamera()
+    asking.layers.enableAll()
     let warmed = false
     let settled = false
     // three draws shadows before it counts a frame's lights, so the first draw
