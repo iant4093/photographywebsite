@@ -349,9 +349,31 @@ void main() {
         window *= corner * (1.0 - crown) * (1.0 - plain);
         // Facade texture: brick courses, concrete floor bands, glass spandrels.
         float grain = 0.9 + 0.12 * kitNoise(vec3(facade * vec2(1.3, 2.4), vSeed * 30.0));
-        float courses = style > 0.5 && style < 1.5 ? 0.93 + 0.07 * step(0.18, fract(facade.y * 4.0)) : 1.0;
+        // Close towers earn finer work, gone before it could shimmer.
+        float pixel = fwidth(facade.x) + fwidth(facade.y);
+        float fine = 1.0 - smoothstep(0.03, 0.09, pixel);
+        // Rain runs down from every sill, soot gathers under the crown.
+        float streak = kitNoise(vec3(facade.x * 3.4, facade.y * 0.16, vSeed * 9.0));
+        grain *= 1.0 - 0.3 * smoothstep(0.5, 0.85, streak) - 0.16 * smoothstep(0.55, 0.9, kitNoise(vec3(facade * 0.11, 4.0 + vSeed)));
+        float courses = 1.0;
+        if (style > 0.5 && style < 1.5) {
+            // Brick, laid in stretcher bond, each one its own shade.
+            vec2 laid = vec2(facade.x * 3.6, facade.y * 9.0);
+            laid.x += 0.5 * mod(floor(laid.y), 2.0);
+            vec2 joint = step(vec2(0.06, 0.14), fract(laid));
+            float brick = mix(1.18, 0.8 + 0.34 * kitHash(vec3(floor(laid), 5.0)), joint.x * joint.y);
+            courses = mix(0.98, brick, fine);
+        }
         float band = style > 1.5 ? 1.0 - 0.18 * step(inCell.y, 0.12) : 1.0;
         float cap = 1.0 - 0.35 * step(vSize.y - 0.25, top);
+        // A pale lintel over each opening and a sill below it, casting a line of shade.
+        float bay = step(opening.x - 0.05, inCell.x) * step(inCell.x, opening.y + 0.05) * corner * (1.0 - crown) * (1.0 - plain) * step(0.5, style) * step(style, 1.5);
+        float sill = bay * step(opening.z - 0.045, inCell.y) * step(inCell.y, opening.z);
+        float lintel = bay * step(opening.w, inCell.y) * step(inCell.y, opening.w + 0.07);
+        float under = bay * step(opening.z - 0.11, inCell.y) * step(inCell.y, opening.z - 0.045);
+        // Storey ledges on the taller brick and concrete fronts.
+        float ledge = step(0.5, style) * (1.0 - plain) * step(mod(cell.y, 5.0), 0.5) * step(inCell.y, 0.07);
+        cap *= (1.0 + 0.4 * (sill + lintel) + 0.3 * ledge) * (1.0 - 0.38 * under);
         vec3 wall = stone * grain * courses * band * cap * (1.0 + 0.12 * crown) * (0.8 + 0.2 * n.x);
         // Plant rooms and stair bulkheads: steel panels with seams, a louvred
         // intake, a door with a lamp over it.
@@ -376,7 +398,14 @@ void main() {
         float blind = inCell.y > mix(0.5, 0.85, kitHash(vec3(cell, 21.0))) && kitHash(vec3(cell, 5.0)) > 0.45 ? 0.4 : 1.0;
         float lamp = 0.85 + 0.3 * (1.0 - smoothstep(0.25, 0.8, inCell.y));
         // By day the panes mirror the sky, a little different pane to pane.
-        vec3 pane = sky * (style < 0.5 ? 0.55 : 0.4) * (0.8 + 0.35 * kitHash(vec3(cell, 17.0))) + 0.02;
+        // Clouds and the towers opposite slide across the glass as you move.
+        vec3 look = reflect(normalize(vWorld - cameraPosition), n);
+        float cloud = smoothstep(0.42, 0.72, kitNoise(look * vec3(3.0, 5.0, 3.0) + kitHash(vec3(cell, 17.0)) * 0.35));
+        float across2 = smoothstep(0.02, -0.02, look.y - 0.16 + 0.2 * kitHash(vec3(floor(atan(look.z, look.x) * 9.0), 2.0, 7.0)));
+        vec3 pane = mix(sky * (0.5 + 0.55 * cloud), stone * 0.45 + sky * 0.1, across2 * 0.75) * (style < 0.5 ? 1.0 : 0.72) * (0.85 + 0.25 * kitHash(vec3(cell, 17.0))) + 0.02;
+        // Set back in the wall: the head and one jamb shade the pane.
+        float inset = style < 0.5 ? 0.0 : max(smoothstep(opening.w - 0.09, opening.w - 0.05, inCell.y), smoothstep(opening.x + 0.055, opening.x + 0.03, inCell.x));
+        pane *= 1.0 - 0.6 * inset;
         colour = mix(colour, mix(colour * 0.4, pane, day), window * bars);
         colour = mix(colour, glass * 1.4 * flicker * level * blind * lamp, window * bars * lit * (1.0 - 0.45 * day));
         // The bulkhead door's lamp, a warm spot at night.

@@ -382,8 +382,21 @@ function snowMaterial() {
                 float wash = kitNoise(vec3(vSnowWorld.x * 0.045 + time * 0.035, vSnowWorld.z * 0.07, time * 0.05));
                 float hue = kitNoise(vec3(vSnowWorld.xz * 0.02 + 7.0, time * 0.02));
                 totalEmissiveRadiance += mix(vec3(0.08, 0.75, 0.42), vec3(0.42, 0.2, 0.85), smoothstep(0.35, 0.7, hue)) * smoothstep(0.4, 0.8, wash) * 0.07;`)
+            // The far slopes: snow still glows under the aurora where the fog
+            // would turn it black, with wind-carved relief and dark stands of pine.
+            .replace('#include <fog_fragment>', `#include <fog_fragment>
+                float farSnow = smoothstep(38.0, 100.0, eyeDistance);
+                if (farSnow > 0.0) {
+                    vec3 slope = vSnowWorld * vec3(0.05, 0.1, 0.05);
+                    float carve = kitNoise(slope) * 0.6 + kitNoise(slope * vec3(2.7, 4.0, 2.7) + 4.0) * 0.4;
+                    float carveLit = clamp(0.5 + (carve - kitNoise(slope + vec3(0.14, 0.2, 0.1)) * 0.6 - kitNoise((slope + vec3(0.05, 0.07, 0.04)) * vec3(2.7, 4.0, 2.7) + 4.0) * 0.4) * 2.6, 0.0, 1.0);
+                    vec3 slopeColour = mix(vec3(0.2, 0.29, 0.41), vec3(0.5, 0.63, 0.74), carveLit) + vec3(-0.02, 0.05, 0.03) * wash;
+                    float stand = kitNoise(vec3(vSnowWorld.xz * 0.045, 2.0)) + 0.5 * (kitNoise(vec3(vSnowWorld.xz * 0.9, vSnowWorld.y * 0.6)) - 0.5);
+                    slopeColour = mix(slopeColour, vec3(0.09, 0.15, 0.2), smoothstep(0.56, 0.64, stand) * 0.8);
+                    gl_FragColor.rgb = mix(gl_FragColor.rgb, slopeColour, farSnow * 0.85);
+                }`)
     }
-    material.customProgramCacheKey = () => 'tundra-snow-glint'
+    material.customProgramCacheKey = () => 'tundra-snow-slopes'
     return material
 }
 
@@ -869,9 +882,47 @@ function Spruces({ quality }) {
     </group>
 }
 
+// The vertex colours carry the big shapes (moonlit snow, dark couloirs, haze);
+// each pixel then breaks them up: crags lit from the moon's side, snow lying
+// in the hollows, wind-scoured streaks, and a breath of aurora on the snow.
+const MOUNTAIN_VERTEX = /* glsl */`
+varying vec3 vAt; varying vec3 vTone;
+void main() {
+    vAt = position;
+    vTone = color;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`
+const MOUNTAIN = /* glsl */`
+varying vec3 vAt; varying vec3 vTone;
+${GLSL_NOISE}
+float crag(vec3 p) {
+    float total = 0.0;
+    float size = 0.5;
+    for (int octave = 0; octave < 4; octave += 1) {
+        total += size * (1.0 - abs(kitNoise(p) * 2.0 - 1.0));
+        p = p * 2.13 + 7.3;
+        size *= 0.5;
+    }
+    return total;
+}
+void main() {
+    // Taller than wide, so gullies run down the slope.
+    vec3 p = vAt * vec3(0.11, 0.065, 0.11);
+    float height = crag(p);
+    float lit = clamp(0.5 + (height - crag(p + vec3(0.09, 0.16, 0.12))) * 3.2, 0.0, 1.0);
+    float up = smoothstep(9.0, 30.0, vAt.y);
+    float lies = smoothstep(0.42, 0.6, 0.72 * kitNoise(vAt * vec3(0.16, 0.42, 0.16) + 3.0) + 0.42 * (1.0 - height) + 0.3 * up - 0.1);
+    float base = dot(vTone, vec3(0.333));
+    vec3 rock = vTone * mix(0.45, 1.5, lit);
+    vec3 snow = max(vTone, vec3(0.055, 0.085, 0.135) + base * 0.55) * mix(0.62, 2.0, lit) + vec3(0.0, 0.035, 0.028) * up * lit;
+    vec3 colour = mix(rock, snow, lies * smoothstep(4.0, 13.0, vAt.y));
+    gl_FragColor = vec4(colour, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+}`
 function Mountains() {
     const [near, far] = [mountainShape('near'), mountainShape('far')]
-    const material = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }), [])
+    const material = useMemo(() => new THREE.ShaderMaterial({ vertexColors: true, side: THREE.DoubleSide, vertexShader: MOUNTAIN_VERTEX, fragmentShader: MOUNTAIN }), [])
     return <group>
         <mesh geometry={far} material={material} renderOrder={-9} />
         <mesh geometry={near} material={material} renderOrder={-8} />

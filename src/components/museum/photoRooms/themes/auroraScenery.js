@@ -108,8 +108,8 @@ export function snowRockMaterial(parameters) {
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', '#include <common>\nvarying float vSnow;')
             .replace('#include <color_fragment>', `#include <color_fragment>
-                float rockGrain = dot(diffuseColor.rgb, vec3(0.333));
-                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.77, 0.86) * (0.9 + 0.25 * rockGrain), vSnow);`)
+                float snowGrain = dot(diffuseColor.rgb, vec3(0.333));
+                diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.7, 0.77, 0.86) * (0.9 + 0.25 * snowGrain), vSnow);`)
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.78, vSnow);')
             // The night's fill takes the stone's own colour, so its bands show in shadow.
             .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mix(vColor.rgb * 2.2, vec3(1.0), vSnow);')

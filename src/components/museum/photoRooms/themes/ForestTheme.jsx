@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { prebuilt, prebuildWhenIdle, likelyRoomQuality } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { boughTexture, firGeometry, leafClumpTexture, leafyGeometry, treeMaterial } from './treeCards'
 import { GLSL_NOISE, Glow, InstanceColors, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
 import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost } from './ForestSet'
@@ -1605,6 +1606,34 @@ const TREELINES = {
     near: ['forest-treeline-near-3', 11, { haze: 0.12, mx: 1024 / (2 * Math.PI * 44 / 5), my: 1024 / 28, top: 26 }],
     far: ['forest-treeline-far-3', 23, { haze: 0.2, mx: 1024 / (2 * Math.PI * 58 / 5), my: 1024 / 36, top: 34 }],
 }
+// Real trees between the glade's own and the painted wood, so the background
+// parts and overlaps as you walk instead of sliding by as one flat wall.
+const deepWoodShapes = () => prebuilt('forest-deep-wood', () => [leafyGeometry(83, { near: false }), leafyGeometry(84, { near: false }), firGeometry(85, { near: false, spread: 0.32 })])
+function DeepWood({ season, quality }) {
+    const shapes = useMemo(() => deepWoodShapes(), [])
+    const leaves = useMemo(() => treeMaterial(leafClumpTexture(), { color: '#c4bd94' }), [])
+    const needles = useMemo(() => treeMaterial(boughTexture(), { color: '#a5a884' }), [])
+    useLayoutEffect(() => { leaves.color.set('#c4bd94').multiply(new THREE.Color(FOLIAGE[season] ?? '#ffffff')) }, [leaves, season])
+    const items = useMemo(() => {
+        const random = seeded(407)
+        const kinds = [[], [], []]
+        const count = quality === 'high' ? 58 : 36
+        for (let index = 0; index < count; index += 1) {
+            const angle = (index + random() * 0.8) / count * Math.PI * 2
+            const reach = 31 + random() * 10
+            const kind = random() < 0.24 ? 2 : random() < 0.5 ? 0 : 1
+            const tall = kind === 2 ? 12 + random() * 6 : 8 + random() * 4
+            const wide = tall * (0.85 + random() * 0.3)
+            const shade = 0.62 + random() * 0.4
+            kinds[kind].push({ position: [Math.cos(angle) * reach, -0.1, -19 + Math.sin(angle) * reach], rotation: [0, random() * 6.28, (random() - 0.5) * 0.06],
+                scale: [wide, tall, wide], color: `rgb(${Math.round(shade * 250)},${Math.round(shade * 246)},${Math.round(shade * 225)})` })
+        }
+        return kinds
+    }, [quality])
+    return <group name="deep-wood">
+        {items.map((list, index) => <Instances key={index} geometry={shapes[index]} material={index === 2 ? needles : leaves} items={list} />)}
+    </group>
+}
 function Treeline() {
     const near = useMemo(() => new THREE.MeshBasicMaterial({ map: treelineTexture(...TREELINES.near), alphaTest: 0.5, side: THREE.DoubleSide }), [])
     const far = useMemo(() => new THREE.MeshBasicMaterial({ map: treelineTexture(...TREELINES.far), alphaTest: 0.5, side: THREE.DoubleSide }), [])
@@ -1648,6 +1677,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <group ref={skyRef}><SkyDome top="#4f7fc0" bottom="#f4c088" horizon="#ffd6a0" sun={SUN} sunColor="#ffd28a" moon={MOON} /></group>
         <mesh material={ground} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -19]}><planeGeometry args={[200, 200]} /></mesh>
         <group ref={treelineRef}><Treeline /></group>
+        <DeepWood season={season.season} quality={quality} />
         <Path />
         <Grass theme={theme} quality={quality} ambience={ambience} />
         <Forest theme={theme} quality={quality} />
@@ -1689,7 +1719,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
 }
 
 prebuildWhenIdle([
-    floorTexture, pathTexture, barkTexture, leafTexture, fernTexture,
+    floorTexture, pathTexture, barkTexture, leafTexture, fernTexture, deepWoodShapes, () => leafClumpTexture(), () => boughTexture(),
     () => treelineTexture(...TREELINES.near),
     () => treelineTexture(...TREELINES.far),
     () => { const theme = museumPhotoTheme('forest'); if (theme) buildGrassOnce(theme) },
