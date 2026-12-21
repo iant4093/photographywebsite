@@ -2444,86 +2444,97 @@ async function floatingEdgeCase(width) {
     } finally { releaseAlbum?.(); await context.close() }
 }
 
-try {
+// List every check first, then run this shard's share of them.
+const checks = []
+const add = (check, ...args) => checks.push(() => check(...args))
+{
     const albumTitlesOnly = process.env.VISITOR_ALBUM_TITLES_ONLY === '1'
     const photoCardMotionOnly = process.env.VISITOR_PHOTO_CARD_MOTION_ONLY === '1'
     const widths = engine === 'firefox' || albumTitlesOnly || photoCardMotionOnly ? [1440] : [1440, 390]
     for (const width of widths) {
         if (photoCardMotionOnly) {
-            await slowPhotoCardMotionCase(width, 'motion module')
-            await slowPhotoCardMotionCase(width, 'photo')
+            add(slowPhotoCardMotionCase, width, 'motion module')
+            add(slowPhotoCardMotionCase, width, 'photo')
             continue
         }
         if (albumTitlesOnly) {
-            await wrappedAlbumTitleMotionCase(width)
-            await slowAlbumTitleMotionCase(width, 'photo')
-            await slowAlbumTitleMotionCase(width, 'video')
-            await slowAlbumTitleMotionCase(width, 'photo', true)
-            await albumLowerEdgeOpeningCase(width)
-            await albumLowerEdgeOpeningCase(width, true)
-            await routeCardClipCase(width)
-            await routeCardClipCase(width, true)
-            await routeCardClipCase(width, true, true)
-            await routeCardEdgeOnlyCase(width)
-            await routeCardEdgeOnlyCase(width, true)
-            await floatingEdgeCase(width)
+            add(wrappedAlbumTitleMotionCase, width)
+            add(slowAlbumTitleMotionCase, width, 'photo')
+            add(slowAlbumTitleMotionCase, width, 'video')
+            add(slowAlbumTitleMotionCase, width, 'photo', true)
+            add(albumLowerEdgeOpeningCase, width)
+            add(albumLowerEdgeOpeningCase, width, true)
+            add(routeCardClipCase, width)
+            add(routeCardClipCase, width, true)
+            add(routeCardClipCase, width, true, true)
+            add(routeCardEdgeOnlyCase, width)
+            add(routeCardEdgeOnlyCase, width, true)
+            add(floatingEdgeCase, width)
             continue
         }
         if (process.env.VISITOR_SHARE_HANDOFF_ONLY === '1') {
-            await viewerCase(width, false, 'featured')
+            add(viewerCase, width, false, 'featured')
             continue
         }
         if (process.env.VISITOR_VIEWERS_ONLY === '1') {
-            await photoDetailCase(width)
-            await viewerCase(width)
-            await viewerCase(width, true)
-            await viewerCase(width, false, 'featured')
+            add(photoDetailCase, width)
+            add(viewerCase, width)
+            add(viewerCase, width, true)
+            add(viewerCase, width, false, 'featured')
             continue
         }
-        if (baselineRoot) for (const count of [85, 300]) for (const baseline of [true, false, false, true]) await performanceCase({ width, count, baseline })
-        else await performanceCase({ width, count: 85 })
+        if (baselineRoot) for (const count of [85, 300]) for (const baseline of [true, false, false, true]) add(performanceCase, { width, count, baseline })
+        else add(performanceCase, { width, count: 85 })
         if (process.env.VISITOR_COMPARE_ONLY === '1') continue
-        if (baselineRoot) await stressCase(width, true)
-        await stressCase(width)
-        await pageFadeCase(width)
+        if (baselineRoot) add(stressCase, width, true)
+        add(stressCase, width)
+        add(pageFadeCase, width)
         if (width < 500) {
-            await mobileAlbumHeaderCase()
-            await mobileScrollAndAutoplayCase()
-            await mobileToolbarLayoutCase()
-            await mobileMediaMotionCase()
+            add(mobileAlbumHeaderCase)
+            add(mobileScrollAndAutoplayCase)
+            add(mobileToolbarLayoutCase)
+            add(mobileMediaMotionCase)
         } else {
-            await routeCardMotionCase(width)
-            await wrappedAlbumTitleMotionCase(width)
-            await slowAlbumTitleMotionCase(width, 'photo')
-            await slowAlbumTitleMotionCase(width, 'video')
-            await slowAlbumTitleMotionCase(width, 'photo', true)
-            await albumLowerEdgeOpeningCase(width)
-            await albumLowerEdgeOpeningCase(width, true)
-            await routeCardClipCase(width)
-            await routeCardClipCase(width, true)
-            await routeCardClipCase(width, true, true)
-            await routeCardEdgeOnlyCase(width)
-            await routeCardEdgeOnlyCase(width, true)
-            await floatingEdgeCase(width)
-            await videoLightboxFrameCase(width)
-            await routeSectionMotionCase(width)
-            await routeTimelineLandingCase(width)
-            await lightboxStabilityCase(width)
-            await slowPhotoCardMotionCase(width, 'motion module')
-            await slowPhotoCardMotionCase(width, 'photo')
+            add(routeCardMotionCase, width)
+            add(wrappedAlbumTitleMotionCase, width)
+            add(slowAlbumTitleMotionCase, width, 'photo')
+            add(slowAlbumTitleMotionCase, width, 'video')
+            add(slowAlbumTitleMotionCase, width, 'photo', true)
+            add(albumLowerEdgeOpeningCase, width)
+            add(albumLowerEdgeOpeningCase, width, true)
+            add(routeCardClipCase, width)
+            add(routeCardClipCase, width, true)
+            add(routeCardClipCase, width, true, true)
+            add(routeCardEdgeOnlyCase, width)
+            add(routeCardEdgeOnlyCase, width, true)
+            add(floatingEdgeCase, width)
+            add(videoLightboxFrameCase, width)
+            add(routeSectionMotionCase, width)
+            add(routeTimelineLandingCase, width)
+            add(lightboxStabilityCase, width)
+            add(slowPhotoCardMotionCase, width, 'motion module')
+            add(slowPhotoCardMotionCase, width, 'photo')
         }
-        await qrMotionCase(width)
-        await exploreHandoffCase(width)
-        await calendarYearCase(width)
-        await photoDetailCase(width)
-        await viewerCase(width)
-        await viewerCase(width, true)
-        await viewerCase(width, false, 'featured')
+        add(qrMotionCase, width)
+        add(exploreHandoffCase, width)
+        add(calendarYearCase, width)
+        add(photoDetailCase, width)
+        add(viewerCase, width)
+        add(viewerCase, width, true)
+        add(viewerCase, width, false, 'featured')
     }
+}
+const [shard, shards] = (process.env.VISITOR_SHARD || '1/1').split('/').map(Number)
+assert.ok(Number.isInteger(shard) && Number.isInteger(shards) && shard >= 1 && shard <= shards, 'VISITOR_SHARD must look like 1/3')
+const mine = checks.filter((_, index) => index % shards === shard - 1)
+assert.ok(mine.length, 'This shard has no checks')
+
+try {
+    for (const check of mine) await check()
 } finally {
     await browser.close(); server.close()
-    if (evidence) await writeFile(resolve(evidence, `${engine}-visitor-results.json`), JSON.stringify({
+    if (evidence) await writeFile(resolve(evidence, `${engine}-visitor-results${shards > 1 ? `-${shard}` : ''}.json`), JSON.stringify({
         scope: 'Local production builds, synthetic 85/300-album catalogs, generated raster WebP covers. CPU4 only on Chromium, DPR3 mobile. All API/media intercepted; no production writes. Lab results, not real-device or field percentiles.', outcomes,
     }, null, 2) + '\n')
 }
-console.log(`Passed ${outcomes.length} visitor browser checks (${engine}).`)
+console.log(`Passed ${outcomes.length} results from ${mine.length} of ${checks.length} visitor browser checks (${engine}, shard ${shard}/${shards}).`)
