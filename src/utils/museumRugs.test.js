@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildMuseumLayout } from './museumLayout'
-import { MUSEUM_RUG, MUSEUM_ROOM_RUNNER, createMuseumRoomRunnerGeometry, museumRoomRunnerSegments, museumRugSize } from './museumRugs'
+import * as THREE from 'three'
+import { MUSEUM_HALL_CARPET, MUSEUM_RUG, MUSEUM_ROOM_RUNNER, createMuseumRoomRunnerGeometry, layMuseumRunnerCarpet, museumRoomRunnerSegments, museumRugSize } from './museumRugs'
 
 function layoutFor(counts) {
     return buildMuseumLayout(counts.map((count, index) => ({
@@ -30,5 +31,16 @@ describe('segmented gallery runners', () => {
             fabric.dispose()
             edges.dispose()
         }
+    })
+
+    it('lays the hall’s carpet across a runner edge to edge, repeating along it', () => {
+        const texture = layMuseumRunnerCarpet(new THREE.Texture(), 7)
+        const half = MUSEUM_ROOM_RUNNER.width / 2
+        const at = (x, z) => new THREE.Vector2(x, z).applyMatrix3(texture.matrix)
+        expect(at(0, 7 - half).x).toBeCloseTo(0)
+        expect(at(0, 7 + half).x).toBeCloseTo(1)
+        expect(at(MUSEUM_HALL_CARPET.tileLength, 7).y - at(0, 7).y).toBeCloseTo(1)
+        // Its own matrix, not one three.js would rebuild from offset and repeat.
+        expect(texture.matrixAutoUpdate).toBe(false)
     })
 })
