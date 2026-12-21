@@ -816,8 +816,8 @@ float surfaceGrimeMask = smoothstep(0.45, 0.85, surfaceBroad * 0.55 + surfaceDet
 // Chips: small flakes of paint gone, with a crisp edge, in clusters (knocks).
 float surfaceChipNoise = kitNoise(surfaceP * 4.5 + 17.0) * 0.75 + mix(0.125, kitNoise(surfaceP * 14.0 + 3.0) * 0.25, surfaceFine);
 float surfaceChipAt = 0.8 - 0.2 * surfaceA.w;
-float surfaceChipMask = smoothstep(surfaceChipAt, surfaceChipAt + 0.025, surfaceChipNoise) * smoothstep(0.4, 0.7, surfaceBroad + surfaceLow * 0.2)
-    * min(1.0, surfaceA.w * 4.0) * surfaceMid;
+float surfaceChipMask = smoothstep(surfaceChipAt, surfaceChipAt + 0.025 + fwidth(surfaceChipNoise), surfaceChipNoise) * smoothstep(0.4, 0.7, surfaceBroad + surfaceLow * 0.2)
+    * min(1.0, surfaceA.w * 4.0) * (1.0 - smoothstep(0.12, 0.5, surfacePixel * 4.5));
 // Rust streaks: noise stretched tall, on faces that are not floors or ceilings.
 float surfaceStreak = kitNoise(vec3(surfaceP.x * 2.6, surfaceP.y * 0.22, surfaceP.z * 2.6) + 9.0);
 float surfaceRustMask = smoothstep(0.55, 0.9, surfaceStreak) * smoothstep(0.35, 0.75, surfaceBroad + 0.25)
@@ -868,7 +868,12 @@ const SURFACE_NORMAL = /* glsl */`
     float surfaceDet = dot(surfaceSigmaX, surfaceR1) * faceDirection;
     float surfaceH = surfaceHeight * surfaceB.w * 0.004 / max(surfaceA.x, 0.001) * surfaceA.x;
     vec3 surfaceGrad = sign(surfaceDet) * (dFdx(surfaceH) * surfaceR1 + dFdy(surfaceH) * surfaceR2);
-    normal = normalize(abs(surfaceDet) * normal - surfaceGrad);
+    vec3 surfaceBumped = normalize(abs(surfaceDet) * normal - surfaceGrad);
+    normal = normalize(mix(normal, surfaceBumped, surfaceMid));
+    // Bumps finer than a pixel would flash as single bright dots: spread
+    // their highlight over a wider lobe instead (not for snow's glints).
+    vec3 surfaceVary = fwidth(normal);
+    roughnessFactor = mix(min(1.0, sqrt(roughnessFactor * roughnessFactor + min(0.5 * dot(surfaceVary, surfaceVary), 0.4))), roughnessFactor, surfaceSpark);
 }`
 
 function surfaceUniforms(options) {
