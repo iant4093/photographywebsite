@@ -22,7 +22,7 @@ describe('SectionStats', () => {
         expect(screen.getByText('Jan 2, 2024 – Aug 27, 2026')).toBeInTheDocument()
         expect(screen.getByText('54')).toBeInTheDocument()
         const close = screen.getByRole('button', { name: 'Close section statistics' })
-        expect(close).toHaveFocus()
+        await waitFor(() => expect(close).toHaveFocus())
         fireEvent.keyDown(window, { key: 'Tab' })
         expect(close).toHaveFocus()
         fireEvent.keyDown(window, { key: 'Escape' })

@@ -178,7 +178,8 @@ describe('Admin photo upload', () => {
       ],
     }))
     // The success panel replaces the form with next steps for the client album.
-    expect(screen.getByText('Album created.')).toHaveFocus()
+    // Focus moves in an effect, just after the panel's text appears.
+    await waitFor(() => expect(screen.getByText('Album created.')).toHaveFocus())
     expect(screen.queryByLabelText('Title')).toBeNull()
     expect(screen.getByRole('link', { name: 'Open in Albums' })).toHaveAttribute('href', '/admin/manage?type=photo&scope=client%40example.com&album=created')
     expect(screen.queryByRole('link', { name: /View on site/ })).toBeNull()

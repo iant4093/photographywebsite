@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PanelLoading } from '../AdminKit'
 import SiteSelect from '../../SiteSelect'
 import useMediaQuery from '../../../hooks/useMediaQuery'
@@ -218,7 +218,8 @@ export default function SwipeFavorites({
         })
     }, [adjust, history, notify, onChanged, writeFavorite])
 
-    useEffect(() => {
+    // Attach with the paint, so a quick key press acts on the photo now on top.
+    useLayoutEffect(() => {
         if (!active) return undefined
         const onKeyDown = (event) => {
             if (event.defaultPrevented || event.altKey) return

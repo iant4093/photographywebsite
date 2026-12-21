@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest'
-import { afterEach, vi } from 'vitest'
+import { afterAll, afterEach, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
 
 // Node can expose experimental storage globals that override JSDOM and do not
@@ -75,4 +75,24 @@ afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.clearAllMocks()
+})
+
+// Closing a page cancels its timers, but the test environment only deletes the
+// window. A timer a file leaves pending (such as the delayed analytics flush)
+// would then fire without one and fail the run on a slow machine.
+const pendingTimers = new Set()
+for (const name of ['setTimeout', 'setInterval']) {
+  globalThis[name] = new Proxy(globalThis[name], {
+    apply(target, self, args) {
+      const timer = Reflect.apply(target, self, args)
+      pendingTimers.add(timer)
+      return timer
+    },
+  })
+}
+
+afterAll(() => {
+  vi.useRealTimers()
+  for (const timer of pendingTimers) clearTimeout(timer)
+  pendingTimers.clear()
 })
