@@ -36,13 +36,15 @@ table = dynamodb.Table(os.environ["ALBUMS_TABLE"])
 settings_table = dynamodb.Table(os.environ["GALLERY_SETTINGS_TABLE"])
 
 
+INDEX_VARIABLES = {
+    "visibility": "VISIBILITY_CREATED_AT_INDEX",
+    "public_summary": "PUBLIC_SUMMARY_INDEX",
+    "owner": "OWNER_SUB_CREATED_AT_INDEX",
+}
+
+
 def _index_enabled(kind):
-    phase = os.environ.get("ALBUM_INDEX_DEPLOYMENT_PHASE", "none").lower()
-    if kind == "visibility":
-        return phase in {"visibility", "summary", "both"} and bool(os.environ.get("VISIBILITY_CREATED_AT_INDEX"))
-    if kind == "public_summary":
-        return phase in {"summary", "both"} and bool(os.environ.get("PUBLIC_SUMMARY_INDEX"))
-    return phase == "both" and bool(os.environ.get("OWNER_SUB_CREATED_AT_INDEX"))
+    return bool(os.environ.get(INDEX_VARIABLES[kind]))
 
 
 def _type_filter(album_type):

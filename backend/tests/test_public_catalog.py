@@ -116,7 +116,6 @@ class PublicCatalogListTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "ALBUM_INDEX_DEPLOYMENT_PHASE": "both",
                 "PUBLIC_SUMMARY_INDEX": "VisibilityCreatedAtSummaryIndex",
                 "VISIBILITY_CREATED_AT_INDEX": "VisibilityCreatedAtIndex",
             },
@@ -165,7 +164,6 @@ class PublicCatalogListTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "ALBUM_INDEX_DEPLOYMENT_PHASE": "both",
                 "PUBLIC_SUMMARY_INDEX": "VisibilityCreatedAtSummaryIndex",
                 "VISIBILITY_CREATED_AT_INDEX": "VisibilityCreatedAtIndex",
             },
@@ -195,7 +193,6 @@ class PublicCatalogListTests(unittest.TestCase):
         with patch.dict(
             os.environ,
             {
-                "ALBUM_INDEX_DEPLOYMENT_PHASE": "summary",
                 "PUBLIC_SUMMARY_INDEX": "VisibilityCreatedAtSummaryIndex",
                 "VISIBILITY_CREATED_AT_INDEX": "VisibilityCreatedAtIndex",
             },

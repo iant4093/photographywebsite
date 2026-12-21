@@ -160,11 +160,6 @@ def media_invalidation_targets(paths):
     return [(public, [*paths, *(f"/media{path}" for path in paths)])]
 
 
-def invalidate_public_previews(album_id, *, reason="preview-revocation", strict=False):
-    """Purge the cacheable namespace before/after a public visibility transition."""
-    return invalidate_media_paths([f"/public-previews/{validate_uuid(album_id)}/*"], reason, strict=strict)
-
-
 def invalidate_media_paths(paths, reason, *, strict=False):
     results = [
         _create_invalidation(distribution, viewer_paths, reason, strict=strict)

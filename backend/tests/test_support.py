@@ -42,6 +42,14 @@ DEFAULT_ENV = {
 for key, value in DEFAULT_ENV.items():
     os.environ.setdefault(key, value)
 
+import front_door  # noqa: E402 - needs the test environment above
+
+# Handler unit cases call handlers directly, as if CloudFront had already
+# vouched for the request. Production has no such switch: test_front_door
+# exercises the real check and proves every HTTP handler runs it first.
+real_front_door_check = front_door.verify_front_door_request
+front_door.verify_front_door_request = lambda _event, _context=None: None
+
 
 def response_body(response):
     return json.loads(response["body"])

@@ -115,7 +115,7 @@ describe('GitHub analytics admin page', () => {
     fireEvent.click(comparison.getByRole('button', { name: 'TruongCleaner' }))
     expect(await screen.findByText('iant4093/TruongCleaner')).toBeInTheDocument()
     expect(picker).toHaveAttribute('value', 'TruongCleaner')
-    expect(picker).toHaveFocus()
+    await waitFor(() => expect(picker).toHaveFocus())
     expect(api.fetchGitHubAnalytics).toHaveBeenLastCalledWith('admin-token', { signal: expect.any(AbortSignal), repo: 'TruongCleaner' })
   })
 

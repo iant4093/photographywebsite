@@ -109,7 +109,6 @@ Globals:
         PUBLIC_MEDIA_DISTRIBUTION_ID: !If [IsPhotoApiProduction, EIOCCNR8XGQ1B, '']
         RELEASE_SHA: !Ref ReleaseSha
         FRONT_DOOR_CONFIG_PARAMETER: !Sub '/ian-website/${Stage}/front-door-config'
-        FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'
         FRONT_DOOR_SECRET_CACHE_TTL_SECONDS: !Ref FrontDoorSecretCacheTtlSeconds
     Tracing: Active
     LoggingConfig:
@@ -1687,7 +1686,6 @@ Resources:
           CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'
           VISIBILITY_CREATED_AT_INDEX: VisibilityCreatedAtIndex
           PUBLIC_SUMMARY_INDEX: VisibilityCreatedAtSummaryIndex
-          ALBUM_INDEX_DEPLOYMENT_PHASE: both
       Policies:
         - !Ref FrontDoorOriginSecretReadPolicy
         - DynamoDBReadPolicy:
@@ -2046,7 +2044,6 @@ Resources:
           VISIBILITY_CREATED_AT_INDEX: VisibilityCreatedAtIndex
           PUBLIC_SUMMARY_INDEX: VisibilityCreatedAtSummaryIndex
           OWNER_SUB_CREATED_AT_INDEX: OwnerSubCreatedAtIndex
-          ALBUM_INDEX_DEPLOYMENT_PHASE: both
       Policies:
         - !Ref FrontDoorOriginSecretReadPolicy
         - DynamoDBReadPolicy:
@@ -4564,7 +4561,6 @@ Resources:
           ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           IMAGES_BUCKET: !Ref ImagesBucket
           OWNER_SUB_CREATED_AT_INDEX: OwnerSubCreatedAtIndex
-          ALBUM_INDEX_DEPLOYMENT_PHASE: both
       Policies:
         - Statement:
             - Effect: Allow
@@ -4666,7 +4662,6 @@ Resources:
           CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue
           ALBUM_WORK_QUEUE_URL: !Ref AlbumWorkQueue
           OWNER_SUB_CREATED_AT_INDEX: OwnerSubCreatedAtIndex
-          ALBUM_INDEX_DEPLOYMENT_PHASE: both
       Policies:
         - Statement:
             - Effect: Allow

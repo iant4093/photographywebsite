@@ -435,232 +435,40 @@ class ReleaseIntentTests(unittest.TestCase):
             self.assertTrue(rule["allowProtectedModify"])
             self.assertFalse(rule["allowNoDetails"])
 
-        add_rules = {
-            (rule["logicalId"], rule["resourceType"])
-            for rule in document["rules"]
-            if rule["action"] == "Add"
-        }
-        self.assertEqual(
-            add_rules,
-            {
-                ("AlbumWorkQueue", "AWS::SQS::Queue"),
-                ("MediaTaggingQueue", "AWS::SQS::Queue"),
-                ("MediaTaggingQueuePolicy", "AWS::SQS::QueuePolicy"),
-                ("TagMediaObjectFunctionMediaTaggingRequests", "AWS::Lambda::EventSourceMapping"),
-                ("AlbumWorkDeadLetterQueue", "AWS::SQS::Queue"),
-                ("AlbumWorkWorkerFunction", "AWS::Lambda::Function"),
-                ("AlbumWorkWorkerFunctionRole", "AWS::IAM::Role"),
-                ("AlbumWorkWorkerFunctionAlbumWorkRequests", "AWS::Lambda::EventSourceMapping"),
-                ("AlbumChangesFailedAlarm", "AWS::CloudWatch::Alarm"),
-                ("HeroReelFunction", "AWS::Lambda::Function"),
-                ("HeroReelFunctionRole", "AWS::IAM::Role"),
-                ("HeroReelFunctionReconcile", "AWS::Events::Rule"),
-                ("HeroReelFunctionReconcilePermission", "AWS::Lambda::Permission"),
-                ("VideoUpgradeFunction", "AWS::Lambda::Function"),
-                ("VideoUpgradeFunctionRole", "AWS::IAM::Role"),
-                ("VideoUpgradeFunctionQueueUpgrades", "AWS::Events::Rule"),
-                ("VideoUpgradeFunctionQueueUpgradesPermission", "AWS::Lambda::Permission"),
-                ("AlbumUsageFunction", "AWS::Lambda::Function"),
-                ("AlbumUsageFunctionRole", "AWS::IAM::Role"),
-                ("AlbumUsageFunctionDailyUsage", "AWS::Events::Rule"),
-                ("AlbumUsageFunctionDailyUsagePermission", "AWS::Lambda::Permission"),
-                ("UpdateAlbumFunctionPublishScheduled", "AWS::Events::Rule"),
-                ("UpdateAlbumFunctionPublishScheduledPermission", "AWS::Lambda::Permission"),
-                ("DeleteAlbumFunctionPurgeRecentlyDeleted", "AWS::Events::Rule"),
-                ("DeleteAlbumFunctionPurgeRecentlyDeletedPermission", "AWS::Lambda::Permission"),
-                ("ZipPreparationQueue", "AWS::SQS::Queue"),
-                ("ZipPreparationDeadLetterQueue", "AWS::SQS::Queue"),
-                ("AlbumDownloadFailedAlarm", "AWS::CloudWatch::Alarm"),
-                ("ZipArchiveRefreshFunction", "AWS::Lambda::Function"),
-                ("ZipArchiveRefreshFunctionRole", "AWS::IAM::Role"),
-                ("ZipArchiveRefreshFunctionAlbumsChanged", "AWS::Lambda::EventSourceMapping"),
-                ("ZipArchiveRefreshFunctionReconcileArchives", "AWS::Events::Rule"),
-                ("ZipArchiveRefreshFunctionReconcileArchivesPermission", "AWS::Lambda::Permission"),
-                ("WorkerZipFunctionArchiveJobs", "AWS::Lambda::EventSourceMapping"),
-                ("AdminDriveBackupsFunction", "AWS::Lambda::Function"),
-                ("AdminDriveBackupsFunctionRole", "AWS::IAM::Role"),
-                ("AdminDriveBackupsFunctionManageBackupsPermission", "AWS::Lambda::Permission"),
-                ("DriveBackupStateTable", "AWS::DynamoDB::Table"),
-                ("GoogleDriveBackupFunctionBackupIntents", "AWS::Lambda::EventSourceMapping"),
-                ("AnalyticsTable", "AWS::DynamoDB::Table"),
-                ("AnalyticsIngestFunction", "AWS::Lambda::Function"),
-                ("AnalyticsIngestFunctionRole", "AWS::IAM::Role"),
-                ("AnalyticsIngestFunctionIngestAnalyticsPermission", "AWS::Lambda::Permission"),
-                ("GetAnalyticsReportFunction", "AWS::Lambda::Function"),
-                ("GetAnalyticsReportFunctionRole", "AWS::IAM::Role"),
-                ("GetAnalyticsReportFunctionGetAnalyticsReportPermission", "AWS::Lambda::Permission"),
-                ("GetPublicAlbumFunctionGetAlbumSocialPreviewPermission", "AWS::Lambda::Permission"),
-                ("GetPublicAlbumFunctionGetRandomPhotosPermission", "AWS::Lambda::Permission"),
-                ("GetPublicAlbumFunctionGetFeaturedPhotosPermission", "AWS::Lambda::Permission"),
-                ("GetPublicAlbumFunctionGetExplorePermission", "AWS::Lambda::Permission"),
-                ("GetDownloadUrlFunctionAlbumOriginalComparisonPermission", "AWS::Lambda::Permission"),
-                ("GetDownloadUrlFunctionSharedOriginalComparisonPermission", "AWS::Lambda::Permission"),
-                ("RandomPhotoPoolBuilderFunction", "AWS::Lambda::Function"),
-                ("RandomPhotoPoolBuilderFunctionRole", "AWS::IAM::Role"),
-                ("CostReportCacheTable", "AWS::DynamoDB::Table"),
-                ("GetCostReportFunction", "AWS::Lambda::Function"),
-                ("GetCostReportFunctionRole", "AWS::IAM::Role"),
-                ("GetCostReportFunctionGetCostReportPermission", "AWS::Lambda::Permission"),
-                ("DriveUsageCacheTable", "AWS::DynamoDB::Table"),
-                ("GetGoogleDriveUsageFunction", "AWS::Lambda::Function"),
-                ("GetGoogleDriveUsageFunctionRole", "AWS::IAM::Role"),
-                ("GetGoogleDriveUsageFunctionGetGoogleDriveUsagePermission", "AWS::Lambda::Permission"),
-                ("GetRawPhotosFunction", "AWS::Lambda::Function"),
-                ("GetRawPhotosFunctionRole", "AWS::IAM::Role"),
-                ("GetRawPhotosFunctionGetRawPhotosPermission", "AWS::Lambda::Permission"),
-                ("GetPhotographyStatsFunction", "AWS::Lambda::Function"),
-                ("GetPhotographyStatsFunctionRole", "AWS::IAM::Role"),
-                ("GetPhotographyStatsFunctionGetPhotographyStatsPermission", "AWS::Lambda::Permission"),
-                ("RefreshGoogleDriveUsageFunction", "AWS::Lambda::Function"),
-                ("RefreshGoogleDriveUsageFunctionRole", "AWS::IAM::Role"),
-                ("RefreshGoogleDriveUsageFunctionDriveUsageDailyRefresh", "AWS::Events::Rule"),
-                ("RefreshGoogleDriveUsageFunctionDriveUsageDailyRefreshPermission", "AWS::Lambda::Permission"),
-                ("GallerySettingsTable", "AWS::DynamoDB::Table"),
-                ("UpdateGalleryOrderFunction", "AWS::Lambda::Function"),
-                ("UpdateGalleryOrderFunctionRole", "AWS::IAM::Role"),
-                ("UpdateGalleryOrderFunctionUpdateGalleryOrderPermission", "AWS::Lambda::Permission"),
-                ("PrivateMediaPublicKey", "AWS::CloudFront::PublicKey"),
-                ("PrivateMediaKeyGroup", "AWS::CloudFront::KeyGroup"),
-                ("PrivateMediaOriginAccessControl", "AWS::CloudFront::OriginAccessControl"),
-                ("PrivateMediaCachePolicy", "AWS::CloudFront::CachePolicy"),
-                ("PrivateMediaResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"),
-                ("PrivateMediaRewriteFunction", "AWS::CloudFront::Function"),
-                ("GitHubAnalyticsCacheTable", "AWS::DynamoDB::Table"),
-                ("GetGitHubAnalyticsFunction", "AWS::Lambda::Function"),
-                ("GetGitHubAnalyticsFunctionRole", "AWS::IAM::Role"),
-                ("GetGitHubAnalyticsFunctionGetGitHubAnalyticsPermission", "AWS::Lambda::Permission"),
-                ("RefreshGitHubAnalyticsFunction", "AWS::Lambda::Function"),
-                ("RefreshGitHubAnalyticsFunctionRole", "AWS::IAM::Role"),
-                ("RefreshGitHubAnalyticsFunctionGitHubAnalyticsHourlyRefresh", "AWS::Events::Rule"),
-                ("RefreshGitHubAnalyticsFunctionGitHubAnalyticsHourlyRefreshPermission", "AWS::Lambda::Permission"),
-                ("GetSiteHealthFunction", "AWS::Lambda::Function"),
-                ("GetSiteHealthFunctionRole", "AWS::IAM::Role"),
-                ("GetSiteHealthFunctionGetSiteHealthPermission", "AWS::Lambda::Permission"),
-                ("GetAuditLogFunction", "AWS::Lambda::Function"),
-                ("GetAuditLogFunctionRole", "AWS::IAM::Role"),
-                ("GetAuditLogFunctionGetAuditLogPermission", "AWS::Lambda::Permission"),
-                ("AlbumMediaTable", "AWS::DynamoDB::Table"),
-                ("CacheInvalidationQueue", "AWS::SQS::Queue"),
-                ("CacheInvalidationWorkerFunction", "AWS::Lambda::Function"),
-                ("CacheInvalidationWorkerFunctionRole", "AWS::IAM::Role"),
-                ("CacheInvalidationWorkerFunctionCacheInvalidationRequests", "AWS::Lambda::EventSourceMapping"),
-                ("GetAdminAlbumMediaFunction", "AWS::Lambda::Function"),
-                ("GetAdminAlbumMediaFunctionRole", "AWS::IAM::Role"),
-                ("GetAdminAlbumMediaFunctionGetAdminAlbumMediaPermission", "AWS::Lambda::Permission"),
-                ("AlbumMediaBackfillFunction", "AWS::Lambda::Function"),
-                ("AlbumMediaBackfillFunctionRole", "AWS::IAM::Role"),
-                ("AlbumMediaBackfillFunctionContinueAlbumMediaBackfill", "AWS::Events::Rule"),
-                ("AlbumMediaBackfillFunctionContinueAlbumMediaBackfillPermission", "AWS::Lambda::Permission"),
-                ("RandomPhotoPoolBuilderFunctionHourlyReconciliation", "AWS::Events::Rule"),
-                ("RandomPhotoPoolBuilderFunctionHourlyReconciliationPermission", "AWS::Lambda::Permission"),
-                ("HoverPreviewManifestBuilderFunction", "AWS::Lambda::Function"),
-                ("HoverPreviewManifestBuilderFunctionRole", "AWS::IAM::Role"),
-                ("HoverPreviewManifestBuilderFunctionPreviewMetadataChanged", "AWS::Lambda::EventSourceMapping"),
-                ("HoverPreviewManifestBuilderFunctionBoundedReconciliation", "AWS::Events::Rule"),
-                ("HoverPreviewManifestBuilderFunctionBoundedReconciliationPermission", "AWS::Lambda::Permission"),
-                ("HoverPreviewManifestFailureMetricFilter", "AWS::Logs::MetricFilter"),
-                ("OriginalComparisonTable", "AWS::DynamoDB::Table"),
-                ("OriginalPreviewBucket", "AWS::S3::Bucket"),
-                ("OriginalPreviewBucketPolicy", "AWS::S3::BucketPolicy"),
-                ("OriginalComparisonDeadLetterQueue", "AWS::SQS::Queue"),
-                ("OriginalComparisonQueue", "AWS::SQS::Queue"),
-                ("NewPhotosFailedAlarm", "AWS::CloudWatch::Alarm"),
-                ("WebsiteFeaturesFailingAlarm", "AWS::CloudWatch::Alarm"),
-                ("OriginalIndexRefreshFunction", "AWS::Lambda::Function"),
-                ("OriginalIndexRefreshFunctionRole", "AWS::IAM::Role"),
-                ("OriginalComparisonWorkerFunction", "AWS::Lambda::Function"),
-                ("OriginalComparisonWorkerFunctionRole", "AWS::IAM::Role"),
-                ("OriginalIndexRefreshFunctionRefreshOriginalIndex", "AWS::Events::Rule"),
-                ("OriginalIndexRefreshFunctionRefreshOriginalIndexPermission", "AWS::Lambda::Permission"),
-                ("OriginalComparisonWorkerFunctionOriginalComparisonJobs", "AWS::Lambda::EventSourceMapping"),
-                ("PreTokenGenerationFunction", "AWS::Lambda::Function"),
-                ("PreTokenGenerationFunctionRole", "AWS::IAM::Role"),
-                ("PreTokenGenerationInvokePermission", "AWS::Lambda::Permission"),
-                ("PreAuthenticationFunction", "AWS::Lambda::Function"),
-                ("PreAuthenticationFunctionRole", "AWS::IAM::Role"),
-                ("PreAuthenticationInvokePermission", "AWS::Lambda::Permission"),
-            },
-        )
-        for rule in document["rules"]:
-            if rule["action"] == "Add":
-                self.assertEqual(rule["propertyPaths"], [])
-                self.assertTrue(rule["allowNoDetails"])
+        # Add and Remove approvals cover one release and are deleted after it
+        # deploys, so an old approval can never re-add or re-remove a resource.
+        self.assertEqual({rule["action"] for rule in document["rules"]}, {"Modify"})
+        self.assertEqual(release_guard.APPROVED_REMOVALS, {})
 
-        self.assertEqual(
-            {(rule["logicalId"], rule["resourceType"]) for rule in document["rules"] if rule["action"] == "Remove"},
-            set(release_guard.APPROVED_REMOVALS),
-        )
+    def test_removal_needs_both_approvals_and_the_reviewed_policy_action(self):
+        secret, queue = ("RetiredSecret", "AWS::SecretsManager::Secret"), ("RetiredQueue", "AWS::SQS::Queue")
+        approved = {secret: "Retain", queue: "Delete"}
+        rules = [{"logicalId": name, "resourceType": kind, "action": "Remove", "propertyPaths": [], "allowNoDetails": True}
+                 for name, kind in approved]
 
-    def test_print_removal_requires_exact_intent_and_confirmed_secret_retention(self):
-        intent = release_guard.load_release_intent(json.loads(
-            (ROOT / "ops/ci/release_intent.json").read_text(encoding="utf-8")
-        ))
-        resources = [
-            {"Action": "Remove", "LogicalResourceId": logical_id, "ResourceType": resource_type, "PolicyAction": policy}
-            for (logical_id, resource_type), policy in release_guard.PRINT_REMOVALS.items()
-        ]
-        result = release_guard.gate_change_set(
-            [{"Changes": [{"ResourceChange": resource} for resource in resources]}], release_intent=intent
-        )
-        self.assertEqual(result["Remove"], 6)
-        secret = next(resource for resource in resources if resource["PolicyAction"] == "Retain")
-        for resource in (
-            secret | {"PolicyAction": "Delete"},
-            {key: value for key, value in secret.items() if key != "PolicyAction"},
-            secret | {"LogicalResourceId": "RateLimitHashSecret"},
-            secret | {"ResourceType": "AWS::DynamoDB::Table"},
-        ):
-            with self.subTest(resource=resource), self.assertRaises(release_guard.GateError):
-                release_guard.gate_change_set([{"Changes": [{"ResourceChange": resource}]}], release_intent=intent)
+        def removal(key, policy):
+            resource = {"Action": "Remove", "LogicalResourceId": key[0], "ResourceType": key[1]}
+            return {"ResourceChange": resource | ({"PolicyAction": policy} if policy else {})}
+
+        with patch.object(release_guard, "APPROVED_REMOVALS", approved):
+            intent = release_guard.load_release_intent({"version": 1, "rules": rules})
+            result = release_guard.gate_change_set(
+                [{"Changes": [removal(secret, "Retain"), removal(queue, "Delete")]}], release_intent=intent
+            )
+            self.assertEqual(result["Remove"], 2)
+            for item in (
+                removal(secret, "Delete"), removal(secret, None), removal(queue, "Retain"),
+                removal(("OtherSecret", secret[1]), "Retain"), removal((secret[0], "AWS::DynamoDB::Table"), "Retain"),
+            ):
+                with self.subTest(item=item), self.assertRaises(release_guard.GateError):
+                    release_guard.gate_change_set([{"Changes": [item]}], release_intent=intent)
+            # The reviewed list alone, without a matching intent rule, is not enough.
+            for incomplete in (None, release_guard.load_release_intent({"version": 1, "rules": rules[1:]})):
+                with self.subTest(intent=incomplete), self.assertRaises(release_guard.GateError):
+                    release_guard.gate_change_set([{"Changes": [removal(secret, "Retain")]}], release_intent=incomplete)
+        # Nor is an intent rule without the reviewed list.
         with self.assertRaises(release_guard.GateError):
-            release_guard.gate_change_set([{"Changes": [{"ResourceChange": secret}]}])
-
-    def test_diagnostic_alarm_retirement_preserves_required_alarms(self):
-        intent = release_guard.load_release_intent(json.loads(
-            (ROOT / "ops/ci/release_intent.json").read_text(encoding="utf-8")
-        ))
-        resources = [
-            {"Action": "Remove", "LogicalResourceId": name, "ResourceType": kind, "PolicyAction": "Delete"}
-            for name, kind in release_guard.DIAGNOSTIC_ALARM_REMOVALS
-        ]
-        result = release_guard.gate_change_set(
-            [{"Changes": [{"ResourceChange": resource} for resource in resources]}], release_intent=intent
-        )
-        self.assertEqual(result["Remove"], 19)
-        retired = [
-            {"Action": "Remove", "LogicalResourceId": name, "ResourceType": kind, "PolicyAction": "Delete"}
-            for name, kind in release_guard.SIMPLIFIED_EMAIL_ALARM_REMOVALS
-        ]
-        result = release_guard.gate_change_set(
-            [{"Changes": [{"ResourceChange": resource} for resource in retired]}], release_intent=intent
-        )
-        self.assertEqual(result["Remove"], 6)
-        for name in ("WebsiteFeaturesFailingAlarm", "NewPhotosFailedAlarm", "AlbumChangesFailedAlarm", "AlbumDownloadFailedAlarm"):
-            resource = {"Action": "Remove", "LogicalResourceId": name, "ResourceType": "AWS::CloudWatch::Alarm"}
-            with self.subTest(name=name), self.assertRaises(release_guard.GateError):
-                release_guard.gate_change_set([{"Changes": [{"ResourceChange": resource}]}], release_intent=intent)
-
-    def test_refresh_queue_merge_removes_only_the_two_queues_and_their_mappings(self):
-        intent = release_guard.load_release_intent(json.loads(
-            (ROOT / "ops/ci/release_intent.json").read_text(encoding="utf-8")
-        ))
-        resources = [
-            {"Action": "Remove", "LogicalResourceId": name, "ResourceType": kind, "PolicyAction": "Delete"}
-            for name, kind in release_guard.REFRESH_QUEUE_MERGE_REMOVALS
-        ]
-        result = release_guard.gate_change_set(
-            [{"Changes": [{"ResourceChange": resource} for resource in resources]}], release_intent=intent
-        )
-        self.assertEqual(result["Remove"], 5)
-        for name, kind in (
-            ("CacheInvalidationQueue", "AWS::SQS::Queue"),
-            ("AsyncFailureQueue", "AWS::SQS::Queue"),
-            ("CacheInvalidationWorkerFunctionCacheInvalidationRequests", "AWS::Lambda::EventSourceMapping"),
-            ("HoverPreviewManifestBuilderFunctionPreviewMetadataChanged", "AWS::Lambda::EventSourceMapping"),
-        ):
-            resource = {"Action": "Remove", "LogicalResourceId": name, "ResourceType": kind, "PolicyAction": "Delete"}
-            with self.subTest(name=name), self.assertRaises(release_guard.GateError):
-                release_guard.gate_change_set([{"Changes": [{"ResourceChange": resource}]}], release_intent=intent)
+            release_guard.gate_change_set([{"Changes": [removal(queue, "Delete")]}], release_intent=intent)
 
     def test_private_media_edge_release_is_bounded_to_reviewed_changes(self):
         intent = release_guard.load_release_intent(json.loads(
@@ -691,9 +499,15 @@ class ReleaseIntentTests(unittest.TestCase):
               for logical_id in signers],
         ]
         self.assertEqual(release_guard.gate_change_set(
-            [{"Changes": additions + modifications}],
+            [{"Changes": modifications}],
             release_intent=intent, release_dependencies=dependencies,
-        ), {"Add": 6, "Modify": 11, "Total": 17})
+        ), {"Add": 0, "Modify": 11, "Total": 11})
+        # Its additions deployed long ago, so they are no longer approved.
+        for item in additions:
+            with self.subTest(item=item), self.assertRaises(release_guard.GateError):
+                release_guard.gate_change_set(
+                    [{"Changes": [item]}], release_intent=intent, release_dependencies=dependencies,
+                )
 
         # An initial Add never authorizes a later in-place edit of the key or
         # its group; rotation is a separate reviewed release.
@@ -770,13 +584,13 @@ class ReleaseIntentTests(unittest.TestCase):
             property_name="Body",
         )
         self.assertEqual(release_guard.gate_change_set(
-            [{"Changes": additions + [role_change, api_change]}],
+            [{"Changes": [role_change, api_change]}],
             release_intent=intent,
-        ), {"Add": 2, "Modify": 2, "Total": 4})
+        ), {"Add": 0, "Modify": 2, "Total": 2})
 
         # The new role exception is for inline comparison reads only; it does
-        # not approve other IAM properties, replacements, or unrelated routes.
-        rejected = []
+        # not approve other IAM properties, replacements, or new routes.
+        rejected = list(additions)
         for property_name in ("ManagedPolicyArns", "AssumeRolePolicyDocument", "RoleName"):
             item = copy.deepcopy(role_change)
             item["ResourceChange"]["Details"][0]["Target"]["Name"] = property_name
@@ -826,9 +640,9 @@ class ReleaseIntentTests(unittest.TestCase):
             property_name="RefreshTokenValidity",
         )
         self.assertEqual(release_guard.gate_change_set(
-            [{"Changes": additions + [pool, client]}],
+            [{"Changes": [pool, client]}],
             release_intent=intent, release_dependencies=dependencies,
-        ), {"Add": 3, "Modify": 2, "Total": 5})
+        ), {"Add": 0, "Modify": 2, "Total": 2})
 
         # Later releases update the trigger's code/environment; CloudFormation
         # then conservatively re-evaluates the pool's LambdaConfig reference.
@@ -852,7 +666,7 @@ class ReleaseIntentTests(unittest.TestCase):
             release_intent=intent, release_dependencies=dependencies,
         ), {"Add": 0, "Modify": 3, "Total": 3})
 
-        rejected = []
+        rejected = list(additions)  # deployed long ago; no longer approved
         for original, forbidden in (
             (pool, "MfaConfiguration"),
             (pool, "EnabledMfas"),
@@ -915,9 +729,9 @@ class ReleaseIntentTests(unittest.TestCase):
         )
         login_function = change(logical_id="LoginFunction", property_name="Environment")
         self.assertEqual(release_guard.gate_change_set(
-            [{"Changes": additions + pool_changes + [client, login_function]}],
+            [{"Changes": pool_changes + [client, login_function]}],
             release_intent=intent, release_dependencies=dependencies,
-        ), {"Add": 3, "Modify": 7, "Total": 10})
+        ), {"Add": 0, "Modify": 7, "Total": 7})
 
         cascade = copy.deepcopy(pool_changes[0])
         cascade["ResourceChange"]["Details"][0].update({
@@ -931,6 +745,7 @@ class ReleaseIntentTests(unittest.TestCase):
         ), {"Add": 0, "Modify": 2, "Total": 2})
 
         rejected = [
+            *additions,  # deployed long ago; no longer approved
             change(
                 logical_id="PreAuthenticationFunctionRole", resource_type="AWS::IAM::Role",
                 property_name="Policies",
@@ -1753,8 +1568,8 @@ class StackGuardTests(unittest.TestCase):
                 built.read_text(), policy, template_kind="built"
             )
         changed = (ROOT / "backend/template.yaml").read_text().replace(
-            "FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'",
-            "FRONT_DOOR_ENFORCEMENT_ENABLED: 'false'",
+            "FRONT_DOOR_CONFIG_PARAMETER: !Sub '/ian-website/${Stage}/front-door-config'",
+            "FRONT_DOOR_CONFIG_PARAMETER: ''",
         )
         with self.assertRaises(release_guard.GateError):
             release_guard.require_environment_contract(changed, policy, template_kind="source")

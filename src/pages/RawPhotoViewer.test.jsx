@@ -78,7 +78,7 @@ describe('Raw photo viewer admin page', () => {
         expect(screen.getByRole('status')).toHaveTextContent('Loading camera backups')
         expect(await screen.findByRole('heading', { level: 1, name: 'Camera backups' })).toBeInTheDocument()
         expect(api.fetchRawPhotoFolder).toHaveBeenCalledWith('admin-token', '', { signal: expect.any(AbortSignal) })
-        expect(screen.getByText('2 folders')).toBeInTheDocument()
+        expect(await screen.findByText('2 folders')).toBeInTheDocument()
         const folders = within(screen.getByRole('list', { name: 'Folders' }))
         const tile = folders.getByRole('link', { name: '2026' })
         expect(tile).toHaveAttribute('href', '/admin/raw-photos?folder=year-2026')

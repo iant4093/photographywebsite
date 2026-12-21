@@ -1208,7 +1208,7 @@ class PrivateMediaEdgeTests(unittest.TestCase):
 
 
 class IdentityAndSecretTests(unittest.TestCase):
-    def test_global_environment_contains_only_identifiers_and_rollout_controls(self) -> None:
+    def test_global_environment_contains_only_identifiers(self) -> None:
         globals_section = TEMPLATE.split("Globals:", 1)[1].split("Resources:", 1)[0]
         self.assertIn("COGNITO_USER_POOL_ID: !Ref UserPool", globals_section)
         self.assertIn("COGNITO_CLIENT_ID: !Ref UserPoolClient", globals_section)
@@ -1216,10 +1216,8 @@ class IdentityAndSecretTests(unittest.TestCase):
             "FRONT_DOOR_CONFIG_PARAMETER: !Sub '/ian-website/${Stage}/front-door-config'",
             globals_section,
         )
-        self.assertIn(
-            "FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'",
-            globals_section,
-        )
+        # The check itself has no off switch, only the parameter it reads.
+        self.assertNotIn("FRONT_DOOR_ENFORCEMENT_ENABLED", TEMPLATE)
         self.assertIn(
             "FRONT_DOOR_SECRET_CACHE_TTL_SECONDS: !Ref FrontDoorSecretCacheTtlSeconds",
             globals_section,
@@ -1482,7 +1480,7 @@ class MigrationAndPackagingTests(unittest.TestCase):
     def test_gsi_rollout_is_explicit_and_sequential(self) -> None:
         # All three indexes are built; the staged-rollout parameter is retired.
         self.assertNotIn("  AlbumIndexDeploymentPhase:\n    Type:", TEMPLATE)
-        self.assertIn("ALBUM_INDEX_DEPLOYMENT_PHASE: both", TEMPLATE)
+        self.assertNotIn("ALBUM_INDEX_DEPLOYMENT_PHASE", TEMPLATE)
         self.assertIn("VisibilityCreatedAtIndex", resource_block("AlbumsTable"))
         self.assertIn("VisibilityCreatedAtSummaryIndex", resource_block("AlbumsTable"))
         self.assertIn("OwnerSubCreatedAtIndex", resource_block("AlbumsTable"))

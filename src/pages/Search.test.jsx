@@ -235,6 +235,6 @@ describe('Search', () => {
         }))
         fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
         await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
-        expect(screen.getAllByTestId('search-result')).toHaveLength(3)
+        await waitFor(() => expect(screen.getAllByTestId('search-result')).toHaveLength(3))
     })
 })

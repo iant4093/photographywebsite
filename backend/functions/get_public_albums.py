@@ -44,13 +44,11 @@ def _valid_image_count(value):
     return isinstance(value, Decimal) and value >= 0 and value == value.to_integral_value()
 
 
+INDEX_VARIABLES = {"summary": "PUBLIC_SUMMARY_INDEX", "visibility": "VISIBILITY_CREATED_AT_INDEX"}
+
+
 def _index_enabled(index_name):
-    phase = os.environ.get("ALBUM_INDEX_DEPLOYMENT_PHASE", "none").lower()
-    if index_name == "summary":
-        return phase in {"summary", "both"} and bool(os.environ.get("PUBLIC_SUMMARY_INDEX"))
-    return phase in {"visibility", "summary", "both"} and bool(
-        os.environ.get("VISIBILITY_CREATED_AT_INDEX")
-    )
+    return bool(os.environ.get(INDEX_VARIABLES[index_name]))
 
 
 def _active_filter(album_type):

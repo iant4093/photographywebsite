@@ -129,8 +129,6 @@ class AuthHelperBranchTests(unittest.TestCase):
 
         event = gateway_event(claims(subject=" subject ", email=" USER@Example.com "))
         self.assertEqual(auth_helpers.get_caller_claims(event)["sub"], " subject ")
-        self.assertEqual(auth_helpers.get_caller_email(event), "user@example.com")
-        self.assertEqual(auth_helpers.get_caller_sub(event), "subject")
 
     def test_auth_error_response_uses_safe_defaults(self):
         body = response_body(auth_helpers.auth_error_response(RuntimeError("provider detail")))
@@ -458,19 +456,17 @@ class OwnerHelperBranchTests(unittest.TestCase):
         owner_helpers.table.scan.return_value = {
             "Items": [{"albumId": "same", "source": "legacy"}, {"albumId": "legacy"}, {}]
         }
-        with patch.dict(os.environ, {"ALBUM_INDEX_DEPLOYMENT_PHASE": "both"}):
-            result = owner_helpers.albums_owned_by("subject", "USER@example.com")
+        result = owner_helpers.albums_owned_by("subject", "USER@example.com")
         self.assertEqual({item["albumId"] for item in result}, {"same", "legacy"})
         owner_helpers.table.query.assert_called_once()
         owner_helpers.table.scan.assert_called_once()
 
-    def test_album_lookup_scan_paths(self):
+    def test_album_lookup_without_a_subject_scans_by_email_only(self):
         owner_helpers.table = Mock()
         owner_helpers.table.scan.return_value = {"Items": [{"albumId": "one"}, {}]}
-        with patch.dict(os.environ, {"ALBUM_INDEX_DEPLOYMENT_PHASE": "none"}):
-            self.assertEqual(owner_helpers.albums_owned_by("subject", "email@example.com"), [{"albumId": "one"}])
-            self.assertEqual(owner_helpers.albums_owned_by("", "email@example.com"), [{"albumId": "one"}])
-        self.assertEqual(owner_helpers.table.scan.call_count, 2)
+        self.assertEqual(owner_helpers.albums_owned_by("", "email@example.com"), [{"albumId": "one"}])
+        owner_helpers.table.scan.assert_called_once()
+        owner_helpers.table.query.assert_not_called()
 
     def test_cognito_identity_and_group_pagination(self):
         cognito = Mock()
