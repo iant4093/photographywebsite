@@ -12,6 +12,7 @@ const MARGIN = 7
 // Seconds after a room is shown at which movers are looked for.
 const CHECKS = [1.2, 5]
 const CASTERS_PER_STEP = 30
+const SHADOW_LAYER = 2
 
 // The room's sun, aimed at the middle of the floor. Made while rendering: a
 // room rehearsed out of sight runs no effects, and a shadow decides its shaders.
@@ -157,9 +158,12 @@ export function createRoomShadows(sun) {
         if (count || !waiting.length) sun.shadow.needsUpdate = true
         return waiting.length <= count
     }
-    // Looking away from everything: only the shadow map is drawn.
+    // Looking away from everything, at a layer only the lights and the casters
+    // are on for that draw: nothing but the shadow map is drawn (objects never
+    // culled would otherwise all have their first draw here, in one frame).
     const blind = new THREE.PerspectiveCamera(10, 1, 0.1, 1)
     blind.position.set(0, -900, 0)
+    blind.layers.set(SHADOW_LAYER)
     blind.updateMatrixWorld()
     let warmed = false
     let settled = false
@@ -178,11 +182,15 @@ export function createRoomShadows(sun) {
             if (primed) warmed = advance(gl, scene)
             primed = true
             const visible = scene.visible
+            const shown = [...ready]
+            scene.traverse(object => { if (object.isLight) shown.push(object) })
+            shown.forEach(object => object.layers.enable(SHADOW_LAYER))
             scene.visible = true
             try {
                 gl.render(scene, blind)
             } finally {
                 scene.visible = visible
+                shown.forEach(object => object.layers.disable(SHADOW_LAYER))
             }
             return warmed
         },
