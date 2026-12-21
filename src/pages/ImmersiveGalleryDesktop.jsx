@@ -6675,7 +6675,8 @@ export default function ImmersiveGalleryDesktop() {
                 // play and otherwise renders short settling bursts.
                 frameloop="never"
                 performance={canvasPerformance}
-                shadows={false}
+                // Only photo rooms have a light that casts (roomShadows).
+                shadows={touchMode ? false : 'percentage'}
                 gl={canvasGl}
                 onCreated={handleCanvasCreated}
             >

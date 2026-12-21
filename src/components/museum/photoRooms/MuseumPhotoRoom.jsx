@@ -6,6 +6,7 @@ import { museumPhotoTheme } from '../../../utils/museumPhotoRooms'
 import { museumPhotoRoomDecals } from '../../../utils/museumDecals'
 import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
+import { createRoomShadows, createRoomSun } from './roomShadows'
 import { ExitPortal, setKitRenderer, useLiveFrames } from './kit'
 import { MuseumFlashBursts } from '../MuseumGalleryProps'
 import { MUSEUM_ROOM_BUILT } from '../MuseumRoomWarmup'
@@ -106,7 +107,7 @@ function museumPhotoPointSlots(spotlightSlots) {
     return spotlightSlots >= 2 ? 4 : 2
 }
 
-function ThemeLights({ theme, spotlightSlots }) {
+function ThemeLights({ theme, sun, spotlightSlots }) {
     const { light, spots, points = [] } = theme
     const targets = useRef([])
     const lights = useRef([])
@@ -121,7 +122,7 @@ function ThemeLights({ theme, spotlightSlots }) {
     return <>
         <ambientLight color={light.ambient} intensity={light.ambientIntensity} />
         <hemisphereLight args={[light.sky, light.ground, light.hemiIntensity]} />
-        <directionalLight color={light.sun} intensity={light.sunIntensity} position={light.sunPosition} castShadow={false} />
+        <primitive object={sun} />
         {Array.from({ length: spotlightSlots }, (_, index) => {
             const spot = spots[index] ?? spots[0]
             return <group key={index}>
@@ -164,6 +165,19 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         return museumPhotoRoomDecals(world, theme, tint)
     }, [world, theme, photo.tint])
     useLiveFrames(visible, requestFrames)
+    // Its sun casts real shadows (roomShadows); phones keep the contact decals only.
+    const { sun, shadows, shadowData } = useMemo(() => {
+        const cast = !touchMode && theme.light.shadows !== false
+        const light = createRoomSun(theme, cast)
+        const run = cast ? createRoomShadows(light) : null
+        return { sun: light, shadows: run, shadowData: { warmShadows: run?.warm ?? null } }
+    }, [theme, touchMode])
+    useLayoutEffect(() => () => { sun.shadow?.map?.dispose(); if (sun.shadow) sun.shadow.map = null }, [sun])
+    useFrame((_, delta) => {
+        if (!room.current || !shadows) return
+        if (visible) shadows.update(room.current, delta)
+        else shadows.hide()
+    })
     // The room is drawn and compiled as its own scene: same environment and fog
     // as the page's, so it shares their shader variants.
     useLayoutEffect(() => {
@@ -257,8 +271,8 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         slices.current = null
         release()
     })
-    return <scene ref={room}>
-        <ThemeLights theme={theme} spotlightSlots={spotlightSlots} />
+    return <scene ref={room} userData={shadowData}>
+        <ThemeLights theme={theme} sun={sun} spotlightSlots={spotlightSlots} />
         <MuseumDecalSet {...decals} />
         <ExitPortal portal={world.portals[0]} label={`Back to ${world.album.title ?? 'the album'}`} />
         <MuseumFlashBursts active={visible} />

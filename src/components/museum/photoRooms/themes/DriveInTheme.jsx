@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { spruceGeometry, broadleafGeometry } from './DriveInTrees'
+import { boughTexture, firGeometry, leafClumpTexture, leafyGeometry, treeMaterial } from './treeCards'
 import { bar, box, glowPointsMaterial, glowSprite, partsBuilder, transform } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites, Merged } from './DriveInRooftopMerged'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
@@ -1485,7 +1485,8 @@ function Puddles({ puddles }) {
 }
 
 // The woods' four tree shapes (near and far spruces and broadleaves), built once ahead of time.
-const treeShapes = () => prebuilt('drivein-trees', () => ({ pine: [spruceGeometry(true), spruceGeometry(false)], oak: [broadleafGeometry(true), broadleafGeometry(false)] }))
+const treeShapes = () => prebuilt('drivein-trees', () => ({ pine: [firGeometry(61, { spread: 0.52 }), firGeometry(62, { near: false, spread: 0.52 })],
+    oak: [leafyGeometry(71), leafyGeometry(72, { near: false })] }))
 
 function Surroundings({ quality, lot }) {
     const { trees, hills, posts, rails, town } = useMemo(() => {
@@ -1508,8 +1509,8 @@ function Surroundings({ quality, lot }) {
             if (x > -21 && x < -9 && z > 0) continue
             if (Math.hypot(x - mx, z - mz) < 7) continue
             const far = radius > 50 ? 1 : 0
-            if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color('#0e1c13').multiplyScalar(shade) })
-            else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: new THREE.Color('#121e12').multiplyScalar(shade) })
+            if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color(1.25, 1.5, 1.4).multiplyScalar(shade) })
+            else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: new THREE.Color(1.4, 1.55, 1.3).multiplyScalar(shade) })
         }
         const hills = Array.from({ length: 9 }, (_, index) => {
             const angle = (index / 9) * Math.PI * 2 + random()
@@ -1538,7 +1539,8 @@ function Surroundings({ quality, lot }) {
         return { trees, hills, posts, rails, town }
     }, [quality])
     const shapes = useMemo(() => treeShapes(), [])
-    const leaves = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95, vertexColors: true, side: THREE.DoubleSide }), [])
+    const needles = useMemo(() => treeMaterial(boughTexture()), [])
+    const leaves = useMemo(() => treeMaterial(leafClumpTexture()), [])
     const hill = useMemo(() => new THREE.SphereGeometry(1, 16, 10), [])
     const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0a1010', roughness: 1 }), [])
     const post = useMemo(() => new THREE.BoxGeometry(0.12, 1.2, 0.12), [])
@@ -1558,11 +1560,12 @@ function Surroundings({ quality, lot }) {
     useLayoutEffect(() => () => road.dispose(), [road])
     // The woods in one draw (the trees out of view skipped), and the fence's posts and rails in another.
     const batches = useMemo(() => [
-        [leaves, ['pine', 'oak'].flatMap(kind => [0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] })))),
-            { attributes: ['position', 'normal', 'color'], sort: true }],
+        ...[['pine', needles], ['oak', leaves]].map(([kind, material]) => [material,
+            [0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] }))),
+            { attributes: ['position', 'normal', 'uv', 'color'], sort: true }]),
         [wood, [...posts.map(item => ({ ...item, geometry: post })),
             ...rails.flatMap(([x, z, length, rotation]) => [0.45, 0.95].map(y => ({ geometry: rail, position: [x, y, z], rotation: [0, rotation, 0], scale: [length, 1, 1] })))]],
-    ], [leaves, trees, shapes, wood, posts, rails, post, rail])
+    ], [needles, leaves, trees, shapes, wood, posts, rails, post, rail])
     return <group>
         <Batched name="woods" batches={batches} />
         <mesh name="road" geometry={road} material={lot} position={[0, 0.004, 0]} />

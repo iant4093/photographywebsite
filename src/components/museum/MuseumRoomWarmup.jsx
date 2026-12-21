@@ -98,7 +98,12 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         }
         // Drawn as each program links, while the rest are still compiling.
         current.draw ??= museumWarmDraw(current.target, current.arrival, { gl, settled: () => current.compiled })
-        if (current.draw(gl)) job.current = null
+        if (!current.drawn) {
+            current.drawn = current.draw(gl)
+            return
+        }
+        // Last, the room's shadow map (roomShadows).
+        if (current.target.userData.warmShadows?.(gl, current.target) ?? true) job.current = null
     })
     return null
 }
