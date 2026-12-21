@@ -208,8 +208,7 @@ outside that plan:
 1. Run the full backend and infrastructure test suites.
 2. Run `sam validate --lint` and `sam build`.
 3. Create a change set without executing it, keeping the current SSM parameter
-   names and the `AlbumIndexDeploymentPhase` and
-   `EnforcePrivateMediaCloudFrontDeny` values.
+   names.
 4. Pass the tested `ReleaseSha` and the approved retention parameters.
 5. Reject any replacement or removal of data, identity, API, bucket,
    distribution or retained log resources.
@@ -257,8 +256,6 @@ The application stack owns only application logging, its metrics and its own
 alarms. CloudTrail, GuardDuty, AWS Config, Security Hub, the WAF web ACL, AWS
 Backup, IAM Access Analyzer, the CloudTrail KMS key and the budget are managed
 outside the application stack, so an application release does not change them.
-The application stack does attach the web ACL to the media distribution
-(`ImagesCloudFront` `WebACLId`).
 
 [`SECURITY_ACCOUNT_BASELINE.md`](SECURITY_ACCOUNT_BASELINE.md) covers those
 controls: deployment, evidence retention, drift and rollback.

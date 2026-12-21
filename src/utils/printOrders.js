@@ -2,7 +2,7 @@ import { cdnBase } from './mediaUrls'
 
 const ORDER_PAGE = 'https://www.pictorem.com/order.html'
 const PRO_ID = 'HQ1RAJ10HOD'
-const MEDIA_BASE = cdnBase || 'https://d1twwtwfz1yeo4.cloudfront.net'
+const MEDIA_BASE = cdnBase || 'https://iantruongphotography.com/media'
 const PRINT_SOURCE_EXTENSION = /\.(jpe?g|png)$/i
 
 function printImageUrl(value) {

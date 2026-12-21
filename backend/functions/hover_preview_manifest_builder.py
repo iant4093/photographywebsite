@@ -480,7 +480,28 @@ def _reconciliation_page(now=None):
     }
 
 
+def _rebuild_forwarded_albums(album_ids):
+    """Rebuild albums forwarded by the shared public refresh queue worker.
+
+    Lambda retries a failed asynchronous run, so raise after trying every
+    album. Rebuilding an album that already succeeded is idempotent.
+    """
+    failed = 0
+    for value in album_ids:
+        try:
+            rebuild_album_manifest(validate_uuid(value))
+        except Exception as error:
+            failed += 1
+            logger.error("hover_preview_manifest_failed error_type=%s", type(error).__name__)
+    if failed:
+        raise RuntimeError(f"{failed} hover preview manifest rebuilds failed")
+    return {"status": "rebuilt", "processed": len(album_ids), "failed": 0}
+
+
 def handler(event, _context):
+    forwarded = (event or {}).get("albumIds")
+    if isinstance(forwarded, list):
+        return _rebuild_forwarded_albums(forwarded)
     records = (event or {}).get("Records")
     if not isinstance(records, list):
         return _reconciliation_page()

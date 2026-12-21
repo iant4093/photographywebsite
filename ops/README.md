@@ -164,8 +164,7 @@ is missing, late or broken, the original image and the 800px JPEG are not
 changed.
 
 Historical-media backfill is dry-run by default and dispatches only the
-digest-bound plan from the dry run (`ops/backfill_preview_v3.py`, verified
-read-only with `ops/reconcile_preview_v3.py`). The existing JPEG is the
+digest-bound plan from the dry run (`ops/backfill_preview_v3.py`). The existing JPEG is the
 fallback whenever a complete ready V3 record is missing. Dispatch sends
 `SendMessageBatch` calls of up to 10 messages and needs the
 `--expected-account-id`, `--expected-record-count`,
@@ -221,10 +220,10 @@ deployed. For a temporal rollout:
 ## Random-photo materialized decks
 
 The global and category shuffle endpoints read sharded reference decks from the
-retained `PreviewMetadataTable`. Refresh messages on `RandomPhotoRefreshQueue`
-and an hourly schedule invoke `RandomPhotoPoolBuilderFunction` (reserved
-concurrency of one). Its album-table stream mapping is kept in the template but
-disabled. The builder
+retained `PreviewMetadataTable`. Refresh messages on the shared public refresh
+queue (`CacheInvalidationQueue`) and an hourly schedule invoke
+`RandomPhotoPoolBuilderFunction` (reserved concurrency of one). The queue's
+worker turns each batch's refresh requests into one asynchronous run. The builder
 publishes immutable generation shards, switches each pool's metadata pointer,
 and deletes the superseded shards last.
 
@@ -320,24 +319,25 @@ output.
   recovery. Don't rerun an apply against migrated data without a fresh dry run,
   matching record count and digest guards, and a recovery check.
 - Production provider credentials are referenced by their encrypted SSM
-  SecureString parameter names. The legacy `NoEcho` parameters (`ResendApiKey`,
-  `TurnstileSecretKey`) stay empty, and the rate-limit HMAC value
+  SecureString parameter names. The old plaintext parameters are retired, and
+  the rate-limit HMAC value
   (`/ian-website/<stage>/rate-limit-hash`) stays encrypted with scoped read
   access.
 - Provider-side credential rotation is a separate, separately approved task. A
   release must not rotate, revoke, reveal or copy provider credentials.
 
 Each release passes the tested `ReleaseSha`, adds the values listed in
-`ops/ci/release_parameter_additions.json` for new parameters, and keeps every
-other live parameter with `UsePreviousValue`. Application logging and alert
+`ops/ci/release_parameter_additions.json` for new parameters, drops the retired
+rollout switches listed in `REVIEWED_PARAMETER_REMOVALS` (only while each still
+holds its reviewed final value), and keeps every other live parameter with
+`UsePreviousValue`. Application logging and alert
 validation are in [`SECURITY_OBSERVABILITY.md`](SECURITY_OBSERVABILITY.md).
 
 ## Media privacy
 
 Media objects carry `visibility` tags. The media bucket blocks public access
 and denies non-TLS requests. The bucket policy denies the media distribution
-any object not tagged `public` when `EnforcePrivateMediaCloudFrontDeny` is
-`true` (the production setting), and always does so for responsive previews.
+any object not tagged `public`, including responsive previews.
 The frontend distribution can read `albums/*` only through the signed-cookie
 `private-media/*` behavior described in [`PRIVATE_MEDIA.md`](PRIVATE_MEDIA.md).
 The legacy tagging helper (`tag_existing_media.py`) is for aggregate audits and
@@ -347,8 +347,8 @@ bucket, or run a wildcard invalidation to make a failing smoke test pass.
 For an approved media repair, inventory the full paginated keyspace, reject
 unknown or missing tags and cross-album conflicts, bind the apply to the
 reviewed count and plan digest, and rerun the read-only audit afterward. For a
-cache invalidation, use `invalidate_media_cache.py` with the discovered
-distribution guard and wait for it to finish. Then recheck public, private,
+cache invalidation, invalidate the affected `/media/...` paths on the site
+distribution and wait for it to finish. Then recheck public, private,
 unlisted, download, ZIP, expired-URL and anonymous-guess behavior.
 
 ## Frontend and DNS
@@ -512,13 +512,12 @@ reported by the dry run.
 | `observability_preflight.py` | Read-only CloudFront monitoring-subscription ownership check |
 | `security_preflight.py`, `security_budget_preflight.py` | Read-only account-security and budget stack inventory |
 | `disable_inspector_lambda_scanning.py` | Disables paid Inspector Lambda and Lambda code scanning, behind guards |
-| `backfill_preview_v3.py`, `reconcile_preview_v3.py` | Responsive-preview backfill and read-only verification |
+| `backfill_preview_v3.py` | Responsive-preview backfill |
 | `backfill_explore_metadata.py`, `backfill_explore_index.py` | Explore metadata jobs and materialized-index reconciliation |
 | `backfill_album_qr_codes.py` | Adds QR codes to older eligible albums |
 | `backfill_album_owner_sub.py`, `backfill_legacy_media_prefix.py`, `tag_existing_media.py` | Migration and audit tools for owner IDs, legacy prefixes and visibility tags |
 | `check_album_indexes.py` | Read-only album GSI readiness |
 | `cognito_passkey_settings.py` | Makes verified passkeys count as multi-factor in the user pool. CloudFormation doesn't reliably apply this setting, so run it with `--apply` after the first passkey release and after any release that changes `UserPool` |
-| `invalidate_media_cache.py` | Full (`/*`) media-CDN invalidation, behind guards |
 | `set_lambda_log_retention.py` | Retention on Lambda-created log groups |
 | `reconcile_durable_work.py`, `sweep_comparison_previews.py`, `recovery_reconstruction.py` | Durable-work repair, comparison-orphan cleanup, offline restore filter ([`MAINTENANCE_AND_RECOVERY.md`](MAINTENANCE_AND_RECOVERY.md)) |
 | `public_catalog_load_test.py` | Small nonproduction load test; refuses the production account and domain |

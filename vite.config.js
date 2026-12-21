@@ -56,7 +56,7 @@ function squeezeShaderLiterals() {
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
-  const mediaDomain = env.VITE_CLOUDFRONT_DOMAIN || 'd1twwtwfz1yeo4.cloudfront.net'
+  const mediaDomain = env.VITE_CLOUDFRONT_DOMAIN || 'iantruongphotography.com/media'
   const mediaOrigin = new URL(`https://${mediaDomain}`).origin
   // /api writes go to live data, so the dev server proxies it to production
   // only on explicit opt-in. Without it, dev /api requests fail by design.

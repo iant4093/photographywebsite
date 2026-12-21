@@ -82,7 +82,7 @@ class PreviewWorkerTests(unittest.TestCase):
 
         package = json.loads((ROOT / "backend" / "preview_worker" / "package.json").read_text(encoding="utf-8"))
         lock = json.loads((ROOT / "backend" / "preview_worker" / "package-lock.json").read_text(encoding="utf-8"))
-        self.assertEqual(package["engines"]["node"], ">=22 <25")
+        self.assertEqual(package["engines"]["node"], ">=22 <27")
         self.assertEqual(package["dependencies"]["sharp"], "0.35.5")
         for dependency in (
             "@aws-sdk/client-cloudfront",
@@ -198,30 +198,28 @@ class PreviewWorkerTests(unittest.TestCase):
             with self.subTest(function=logical_id):
                 self.assertNotIn("PreviewDataKey", resource_block(logical_id))
 
-    def test_random_photo_pools_use_targeted_refreshes_and_keep_a_disabled_rollback_mapping(self) -> None:
-        albums = resource_block("AlbumsTable")
+    def test_random_photo_pools_rebuild_from_shared_refresh_queue_and_hourly(self) -> None:
         builder = resource_block("RandomPhotoPoolBuilderFunction")
-        self.assertIn("StreamViewType: KEYS_ONLY", albums)
+        worker = resource_block("CacheInvalidationWorkerFunction")
         for expected in (
             "Handler: random_photo_pool_builder.handler",
             "ReservedConcurrentExecutions: 1",
             "Timeout: 120",
             "MemorySize: 1024", "Architectures: [arm64]",
             "PREVIEW_METADATA_TABLE: !Ref PreviewMetadataTable",
-            "Stream: !GetAtt AlbumsTable.StreamArn",
-            "Enabled: false",
-            "Queue: !GetAtt RandomPhotoRefreshQueue.Arn",
             "Schedule: rate(1 hour)",
-            "MaximumBatchingWindowInSeconds: 10",
-            "MaximumRetryAttempts: 3",
-            "BisectBatchOnFunctionError: true",
-            "Destination: !GetAtt AsyncFailureQueue.Arn",
             "dynamodb:BatchWriteItem",
             "dynamodb:BatchGetItem",
-            "dynamodb:GetRecords",
             "s3:ListBucket",
         ):
             self.assertIn(expected, builder)
+        # No queue or stream of its own: the shared worker forwards requests
+        # asynchronously, and the retired rollback stream mapping is gone.
+        for absent in ("Queue: !GetAtt", "Type: DynamoDB", "AlbumsTable.StreamArn", "SQSPollerPolicy"):
+            self.assertNotIn(absent, builder)
+        self.assertIn("RANDOM_PHOTO_POOL_BUILDER_FUNCTION_NAME: !Ref RandomPhotoPoolBuilderFunction", worker)
+        self.assertIn("- !GetAtt RandomPhotoPoolBuilderFunction.Arn", worker)
+        self.assertNotIn("RandomPhotoRefreshQueue", TEMPLATE)
         self.assertIn("SOURCES_RandomPhotoPoolBuilderFunction", MAKEFILE)
 
     def test_random_photo_memory_setting_is_allowed_by_the_release_contract(self) -> None:
@@ -234,8 +232,8 @@ class PreviewWorkerTests(unittest.TestCase):
         public = resource_block("GetPublicAlbumFunction")
         update = resource_block("UpdateImageFunction")
         self.assertIn("Path: /public/featured-photos", public)
-        self.assertIn("RANDOM_PHOTO_REFRESH_QUEUE_URL: !Ref RandomPhotoRefreshQueue", update)
-        self.assertIn("- !GetAtt RandomPhotoRefreshQueue.Arn", update)
+        self.assertIn("CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue", update)
+        self.assertIn("- !GetAtt CacheInvalidationQueue.Arn", update)
         self.assertIn("Action: sqs:SendMessage", update)
         rules = json.loads((ROOT / "ops/ci/release_intent.json").read_text())["rules"]
         rule = next(rule for rule in rules if rule["logicalId"] == "GetPublicAlbumFunctionGetFeaturedPhotosPermission")
@@ -244,10 +242,10 @@ class PreviewWorkerTests(unittest.TestCase):
 
     def test_hover_previews_use_bounded_immutable_materialization(self) -> None:
         metadata = resource_block("PreviewMetadataTable")
-        queue = resource_block("HoverPreviewRefreshQueue")
+        queue = resource_block("CacheInvalidationQueue")
+        worker = resource_block("CacheInvalidationWorkerFunction")
         builder = resource_block("HoverPreviewManifestBuilderFunction")
         update_album = resource_block("UpdateAlbumFunction")
-        rewrite = resource_block("PublicPreviewRewriteFunction")
 
         self.assertIn("StreamViewType: KEYS_ONLY", metadata)
         for expected in (
@@ -256,7 +254,6 @@ class PreviewWorkerTests(unittest.TestCase):
             "Timeout: 120",
             "MemorySize: 512",
             "Stream: !GetAtt PreviewMetadataTable.StreamArn",
-            "Queue: !GetAtt HoverPreviewRefreshQueue.Arn",
             "Schedule: rate(1 hour)",
             "MaximumRetryAttempts: 3",
             "BisectBatchOnFunctionError: true",
@@ -267,10 +264,12 @@ class PreviewWorkerTests(unittest.TestCase):
             "CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue",
         ):
             self.assertIn(expected, builder)
-        self.assertIn("VisibilityTimeout: 900", queue)
+        self.assertNotIn("Queue: !GetAtt", builder)
         self.assertIn("deadLetterTargetArn: !GetAtt AsyncFailureQueue.Arn", queue)
-        self.assertIn("HOVER_PREVIEW_REFRESH_QUEUE_URL: !Ref HoverPreviewRefreshQueue", update_album)
-        self.assertIn("manifestPattern = /^hover-", rewrite)
+        self.assertIn("HOVER_PREVIEW_MANIFEST_BUILDER_FUNCTION_NAME: !Ref HoverPreviewManifestBuilderFunction", worker)
+        self.assertIn("- !GetAtt HoverPreviewManifestBuilderFunction.Arn", worker)
+        self.assertIn("CACHE_INVALIDATION_QUEUE_URL: !Ref CacheInvalidationQueue", update_album)
+        self.assertNotIn("HoverPreviewRefreshQueue", TEMPLATE)
         self.assertIn("SOURCES_HoverPreviewManifestBuilderFunction", MAKEFILE)
         self.assertIn("hover_preview_refresh.py", MAKEFILE)
 
@@ -298,47 +297,15 @@ class PreviewDeliveryAndOperationsTests(unittest.TestCase):
                 # Public media is served by the site itself under /media.
                 self.assertIn("CLOUDFRONT_DOMAIN: !Sub '${FrontendUrl}/media'", block)
 
-    def test_protected_preview_delivery_rechecks_visibility_while_public_aliases_are_cached(self) -> None:
+    def test_public_previews_are_served_only_through_the_tag_checked_access_point(self) -> None:
         policy = resource_block("ImagesBucketPolicy")
-        protected_cache = resource_block("PreviewMediaCachePolicy")
-        public_cache = resource_block("PublicPreviewCachePolicy")
-        public_headers = resource_block("PublicPreviewResponseHeadersPolicy")
-        rewrite = resource_block("PublicPreviewRewriteFunction")
-        distribution = resource_block("ImagesCloudFront")
-        self.assertIn("DenyCloudFrontNonPublicResponsivePreviews", policy)
-        self.assertIn("s3:ExistingObjectTag/visibility: public", policy)
-        self.assertIn("/albums/*/preview/v2/*", policy)
-        self.assertIn("/albums/*/preview/v3/*", policy)
-        for expected in ("DefaultTTL: 0", "MaxTTL: 0", "MinTTL: 0"):
-            self.assertIn(expected, protected_cache)
-        for expected in ("DefaultTTL: 86400", "MaxTTL: 86400", "MinTTL: 1"):
-            self.assertIn(expected, public_cache)
-        self.assertIn("EnableAcceptEncodingBrotli: false", protected_cache)
-        self.assertIn("EnableAcceptEncodingGzip: false", protected_cache)
-        self.assertIn("parts[1] !== 'public-previews'", rewrite)
-        self.assertIn("request.uri = '/albums/'", rewrite)
-        self.assertIn("statusCode: 404", rewrite)
-        self.assertIn("private, no-store", rewrite)
-        self.assertNotIn("Cache-Control", public_headers)
-        self.assertIn("CustomErrorResponses:", distribution)
-        self.assertIn("ErrorCode: 403", distribution)
-        self.assertIn("ErrorCode: 404", distribution)
-        self.assertGreaterEqual(distribution.count("ErrorCachingMinTTL: 0"), 2)
-        self.assertIn("PathPattern: 'public-previews/*'", distribution)
-        self.assertIn("CachePolicyId: !Ref PublicPreviewCachePolicy", distribution)
-        self.assertIn("ResponseHeadersPolicyId: !Ref PublicPreviewResponseHeadersPolicy", distribution)
-        # The per-path behaviors exist only while the legacy CDN serves or
-        # protects media; redirect-only mode keeps just the default behavior.
-        self.assertIn("CacheBehaviors: !If\n          - ProtectLegacyMediaDistribution\n", distribution)
-        self.assertIn(
-            "FunctionARN: !If\n                    - ServeLegacyMediaDirectly\n"
-            "                    - !GetAtt PublicPreviewRewriteFunction.FunctionMetadata.FunctionARN",
-            distribution,
-        )
-        self.assertNotIn("EventType: viewer-response", distribution)
-        self.assertIn("PathPattern: 'albums/*/preview/v2/*'", distribution)
-        self.assertIn("PathPattern: 'albums/*/preview/v3/*'", distribution)
-        self.assertIn("CachePolicyId: !Ref PreviewMediaCachePolicy", distribution)
+        public = policy.split("Sid: AllowFrontendPublicMediaAccessPoint", 1)[1].split("- Sid:", 1)[0]
+        self.assertIn("${ImagesBucket.Arn}/albums/*", public)
+        self.assertIn("s3:ExistingObjectTag/visibility: public", public)
+        deny = policy.split("Sid: DenyNonPublicObjectsThroughPublicMediaAccessPoint", 1)[1].split("- Sid:", 1)[0]
+        self.assertIn("Effect: Deny", deny)
+        self.assertIn("s3:ExistingObjectTag/visibility: public", deny)
+        self.assertNotIn("${ImagesCloudFront}", policy)
 
     def test_public_mutations_have_least_privilege_invalidation_permissions(self) -> None:
         frontend_only = (
@@ -357,9 +324,9 @@ class PreviewDeliveryAndOperationsTests(unittest.TestCase):
         self.assertIn("distribution/EIOCCNR8XGQ1B", worker)
         for logical_id in ("UpdateAlbumFunction", "DeleteAlbumFunction", "DeleteImagesFunction", "UpdateImageFunction"):
             block = resource_block(logical_id)
-            self.assertIn("IMAGES_DISTRIBUTION_ID: !Ref ImagesCloudFront", block)
+            self.assertNotIn("IMAGES_DISTRIBUTION_ID", block)
             self.assertIn("cloudfront:CreateInvalidation", block)
-            self.assertIn("distribution/${ImagesCloudFront}", block)
+            self.assertNotIn("ImagesCloudFront", block)
             self.assertIn("distribution/EIOCCNR8XGQ1B", block)
             self.assertNotIn("Resource: '*'", block)
 

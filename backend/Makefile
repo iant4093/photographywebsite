@@ -4,7 +4,8 @@ SHELL := /bin/bash
 # makefile build method. The allow-list below deliberately copies Python source
 # only; ignored OAuth/service-account JSON files can never enter a Lambda artifact.
 PYTHON ?= python3
-PIP_PLATFORM ?= manylinux2014_x86_64
+# Python functions run on arm64 (template Globals); native wheels must match.
+PIP_PLATFORM ?= manylinux2014_aarch64
 PIP_PYTHON_VERSION ?= 3.12
 NPM ?= npm
 
@@ -15,7 +16,7 @@ SOURCES_GetPublicAlbumsFunction := public_catalog_cursor.py cursor_helpers.py fr
 SOURCES_GetPublicAlbumFunction := cursor_helpers.py explore_index.py front_door.py get_public_album.py explore_budget.py media_access.py random_photo_pools.py response_helpers.py validation_helpers.py original_comparison_access.py featured_photo_pools.py aws_request_config.py media_mutation.py album_slugs.py
 SOURCES_RandomPhotoPoolBuilderFunction := cache_invalidation.py media_access.py random_photo_pool_builder.py random_photo_pools.py validation_helpers.py original_comparison_access.py featured_photo_pools.py aws_request_config.py media_mutation.py performance_observation.py
 SOURCES_AlbumWorkWorkerFunction := album_work_worker.py continuation_batch.py continuation_dispatch.py validation_helpers.py
-SOURCES_CacheInvalidationWorkerFunction := cache_invalidation.py cache_invalidation_worker.py media_access.py original_comparison_access.py validation_helpers.py aws_request_config.py media_mutation.py continuation_batch.py continuation_dispatch.py
+SOURCES_CacheInvalidationWorkerFunction := cache_invalidation.py cache_invalidation_worker.py hover_preview_refresh.py random_pool_refresh.py media_access.py original_comparison_access.py validation_helpers.py aws_request_config.py media_mutation.py
 SOURCES_HoverPreviewManifestBuilderFunction := album_media_store.py cache_invalidation.py hover_preview_manifest_builder.py media_access.py validation_helpers.py original_comparison_access.py aws_request_config.py media_mutation.py
 SOURCES_GetAlbumsFunction := public_catalog_cursor.py album_access.py audit_helpers.py auth_helpers.py cursor_helpers.py front_door.py gallery_order.py get_albums.py media_access.py response_helpers.py validation_helpers.py original_comparison_access.py aws_request_config.py media_mutation.py performance_observation.py
 SOURCES_GetAlbumFunction := album_access.py audit_helpers.py auth_helpers.py cursor_helpers.py front_door.py get_album.py media_access.py media_signing.py response_helpers.py secret_helpers.py validation_helpers.py original_comparison_access.py aws_request_config.py media_mutation.py performance_observation.py
@@ -66,7 +67,7 @@ SOURCES_OriginalIndexRefreshFunction := original_index_refresh.py original_compa
 SOURCES_OriginalComparisonWorkerFunction := original_comparison_worker.py original_comparison_store.py original_drive.py original_match.py media_access.py original_comparison_access.py validation_helpers.py aws_request_config.py media_mutation.py
 DEPS_OriginalIndexRefreshFunction := google-auth==2.58.1 requests==2.34.2 ExifRead==3.5.1
 DEPS_OriginalComparisonWorkerFunction := google-auth==2.58.1 requests==2.34.2 ExifRead==3.5.1 Pillow==13.0.0
-PIP_PLATFORM_OriginalComparisonWorkerFunction := manylinux_2_28_x86_64
+PIP_PLATFORM_OriginalComparisonWorkerFunction := manylinux_2_28_aarch64
 
 DEPS_GetAlbumFunction := PyJWT==2.15.0 cryptography==50.0.0
 DEPS_GetAdminAlbumMediaFunction := PyJWT==2.15.0 cryptography==50.0.0

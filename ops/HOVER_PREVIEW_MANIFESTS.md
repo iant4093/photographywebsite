@@ -36,11 +36,13 @@ to the album-detail request.
 ## Keeping manifests current
 
 Writes to `PreviewMetadataTable` invoke the builder through the table's
-`KEYS_ONLY` stream. Cover and visibility changes on photo albums send a
-targeted refresh message to the hover-preview refresh queue, and messages for
-the same album in one batch are handled with a single rebuild. Both event
-sources report partial batch failures, and failed records go to the
-async-failure queue.
+`KEYS_ONLY` stream, which reports partial batch failures and sends failed
+records to the async-failure queue. Cover and visibility changes on photo
+albums send a targeted refresh message to the shared public refresh queue
+(`CacheInvalidationQueue`). Its worker waits up to a minute to batch messages,
+then invokes the builder asynchronously once with that batch's distinct albums.
+The builder tries every album and fails the run if any rebuild failed, so
+Lambda retries it; a dispatch failure leaves the messages on the queue.
 
 The builder has reserved concurrency of two. Every hour a scheduled run
 also processes up to twenty public albums per reconciliation page, keeping
@@ -59,7 +61,7 @@ Then check all of these:
 2. One ready manifest returns JSON, the immutable cache header, the expected
    version, and two to twelve valid 640px WebP URLs from the same album.
 3. A sample of the referenced previews load through CloudFront.
-4. The refresh queue has no old messages, the async-failure queue is empty,
+4. The public refresh queue has no old messages, the async-failure queue is empty,
    and none of the three hover-preview alarms is in `ALARM`.
 5. Opening an album, keyboard focus, pointer-down navigation prefetch, cover
    updates, private/public switches, and albums with fewer than two eligible

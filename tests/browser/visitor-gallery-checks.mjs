@@ -13,7 +13,7 @@ const baselineRoot = process.env.VISITOR_BASELINE_ROOT && resolve(process.env.VI
 const evidence = process.env.VISITOR_EVIDENCE_DIR && resolve(process.env.VISITOR_EVIDENCE_DIR)
 const engine = process.env.VISITOR_BROWSER || 'chromium'
 // A host, optionally with the fixed path the site serves media under (host/media).
-const mediaDomain = (process.env.VISITOR_MEDIA_DOMAIN || 'd1twwtwfz1yeo4.cloudfront.net').replace(/\/+$/, '')
+const mediaDomain = (process.env.VISITOR_MEDIA_DOMAIN || 'iantruongphotography.com/media').replace(/\/+$/, '')
 const isMediaUrl = url => url.href.startsWith(`https://${mediaDomain}/`)
 const apiPrefix = new URL(process.env.VISITOR_API_BASE || '/api', 'https://visitor.invalid').pathname.replace(/\/+$/, '')
 const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' }

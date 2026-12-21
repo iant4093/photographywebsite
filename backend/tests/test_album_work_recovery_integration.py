@@ -12,7 +12,6 @@ from moto import mock_aws
 import add_images
 import album_media_store
 import album_work_worker
-import cache_invalidation_worker
 import continuation_dispatch
 import upload_followup
 
@@ -39,7 +38,7 @@ class AlbumWorkRecoveryIntegrationTests(unittest.TestCase):
                    'previews': patch.object(upload_followup, 'enqueue_preview_jobs'), 'catalog': patch.object(upload_followup, 'request_public_api_invalidation', return_value=True),
                    'random': patch.object(upload_followup, 'request_random_photo_pool_refresh', return_value=True),
                    'drive': patch.object(upload_followup.drive_backup_jobs, 'state_table', return_value=None),
-                   'environment': patch.dict(os.environ, {'MEDIA_MUTATION_PROTOCOL': '1', 'UPLOAD_WORKER_FUNCTION_NAME': 'upload-worker', 'RANDOM_PHOTO_REFRESH_QUEUE_URL': 'random', 'ALBUM_WORK_QUEUE_URL': 'work'})}
+                   'environment': patch.dict(os.environ, {'MEDIA_MUTATION_PROTOCOL': '1', 'UPLOAD_WORKER_FUNCTION_NAME': 'upload-worker', 'CACHE_INVALIDATION_QUEUE_URL': 'random', 'ALBUM_WORK_QUEUE_URL': 'work'})}
         for name, p in patches.items(): self.mocks[name] = p.start(); self.addCleanup(p.stop)
         p = patch.object(continuation_dispatch.boto3.session, 'Session'); factory = p.start(); self.addCleanup(p.stop)
         factory.return_value.client.return_value.invoke.side_effect = self.invoke
@@ -58,7 +57,7 @@ class AlbumWorkRecoveryIntegrationTests(unittest.TestCase):
     def saved(self): return self.albums.get_item(Key={'albumId': ALBUM}, ConsistentRead=True).get('Item')
 
     def test_duplicate_delivery_and_mixed_consumers_finish_each_stage_once(self):
-        for first, second in ((album_work_worker, cache_invalidation_worker), (cache_invalidation_worker, album_work_worker)):
+        for first, second in ((album_work_worker, album_work_worker),):
             with self.subTest(first=first.__name__):
                 self.albums.put_item(Item=self.album)
                 for name in ('tags', 'comparisons', 'previews', 'catalog', 'random'): self.mocks[name].reset_mock()
@@ -76,7 +75,7 @@ class AlbumWorkRecoveryIntegrationTests(unittest.TestCase):
         saved = self.saved(); self.assertEqual(saved['pendingMediaUpload']['done'], ['tags', 'comparisons'])
         self.assertEqual(saved['images'], self.album['images']); self.assertNotIn('mediaLeaseOwner', saved)
         self.mocks['previews'].side_effect = None
-        self.assertEqual(self.consume(cache_invalidation_worker)['batchItemFailures'], [])
+        self.assertEqual(self.consume(album_work_worker)['batchItemFailures'], [])
         self.mocks['tags'].assert_called_once(); self.mocks['comparisons'].assert_called_once()
         self.assertEqual(self.mocks['previews'].call_count, 2); self.assertNotIn('pendingMediaUpload', self.saved())
 

@@ -12,7 +12,7 @@ import test_publication_recovery as publication
 from test_publication_recovery import ALBUM, SUB, RECORD, CONTEXT
 import cache_invalidation, visibility_change, update_album, user_email_update
 import create_album, upload_followup, video_jobs, add_images, get_album_media, album_media_store
-import drive_backup_jobs, drive_backup_reconcile, cache_invalidation_worker, google_drive_sync
+import drive_backup_jobs, drive_backup_reconcile, album_work_worker, google_drive_sync
 
 
 class RecoveryFollowupTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class RecoveryFollowupTests(unittest.TestCase):
         client = Mock()
         client.create_invalidation.return_value = {'Invalidation': {'Id': 'purge-id', 'Status': 'InProgress'}}
         client.get_invalidation.return_value = {'Invalidation': {'Id': 'purge-id', 'Status': 'Completed'}}
-        with patch.dict(os.environ, {'IMAGES_DISTRIBUTION_ID': 'distribution'}), patch.object(cache_invalidation, '_client', return_value=client), patch.object(visibility_change, 'prepare_media_revocation', cache_invalidation.prepare_media_revocation), patch.object(visibility_change, 'advance_media_revocation', cache_invalidation.advance_media_revocation), patch.object(cache_invalidation.time, 'time', return_value=1000) as now:
+        with patch.dict(os.environ, {'PUBLIC_MEDIA_DISTRIBUTION_ID': 'distribution'}), patch.object(cache_invalidation, '_client', return_value=client), patch.object(visibility_change, 'prepare_media_revocation', cache_invalidation.prepare_media_revocation), patch.object(visibility_change, 'advance_media_revocation', cache_invalidation.advance_media_revocation), patch.object(cache_invalidation.time, 'time', return_value=1000) as now:
             result = update_album.handler(self.event({'visibility': 'unlisted'}), CONTEXT)
             self.assertEqual(result['statusCode'], 202)
             self.assertEqual(self.album()['status'], 'updating')
@@ -40,7 +40,7 @@ class RecoveryFollowupTests(unittest.TestCase):
         client.get_invalidation.assert_called_once()
 
     def test_lost_purge_response_reuses_identical_provider_token_and_paths(self):
-        with patch.dict(os.environ, {'IMAGES_DISTRIBUTION_ID': 'distribution'}), patch.object(cache_invalidation, '_client') as factory:
+        with patch.dict(os.environ, {'PUBLIC_MEDIA_DISTRIBUTION_ID': 'distribution'}), patch.object(cache_invalidation, '_client') as factory:
             receipt = cache_invalidation.prepare_media_revocation(RECORD, 'operation')
             factory.return_value.create_invalidation.side_effect = [RuntimeError('lost response'), {'Invalidation': {'Id': 'purge', 'Status': 'Completed'}}]
             with self.assertRaises(RuntimeError): cache_invalidation.advance_media_revocation(receipt)
@@ -201,8 +201,8 @@ class RecoveryFollowupTests(unittest.TestCase):
         client = Mock(); client.invoke.return_value = {'StatusCode': 202}
         entries = ['job#' + '1' * 32, 'job#' + '2' * 32]
         event = {'Records': [{'messageId': str(index), 'body': json.dumps({'version': 1, 'kind': 'album-drive-backup', 'albumId': ALBUM, 'jobEntry': entry})} for index, entry in enumerate(entries)]}
-        with patch.dict(os.environ, {'DRIVE_WORKER_FUNCTION_NAME': 'existing-drive-worker'}), patch.object(cache_invalidation_worker.boto3.session.Session, 'client', return_value=client):
-            result = cache_invalidation_worker.handler(event, CONTEXT)
+        with patch.dict(os.environ, {'DRIVE_WORKER_FUNCTION_NAME': 'existing-drive-worker'}), patch.object(boto3.session.Session, 'client', return_value=client):
+            result = album_work_worker.handler(event, CONTEXT)
         self.assertEqual(result['batchItemFailures'], [])
         self.assertEqual(client.invoke.call_count, 2)
         self.assertEqual({json.loads(call.kwargs['Payload'])['jobEntry'] for call in client.invoke.call_args_list}, set(entries))

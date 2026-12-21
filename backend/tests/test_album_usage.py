@@ -86,7 +86,7 @@ class UsageRunTests(unittest.TestCase):
         self.enterContext(mock_aws())
         self.enterContext(patch.dict(os.environ, {
             "COST_REPORT_CACHE_TABLE": "cost-cache", "ALBUMS_TABLE": "albums-usage", "IMAGES_BUCKET": "images-usage",
-            "MEDIA_LOGS_BUCKET": "logs-usage", "IMAGES_DISTRIBUTION_ID": DIST,
+            "MEDIA_LOGS_BUCKET": "logs-usage", "PUBLIC_MEDIA_DISTRIBUTION_ID": DIST,
         }))
         self.enterContext(patch.object(album_usage, "_s3", None))
         self.enterContext(patch.object(album_usage, "_dynamodb", None))
@@ -107,12 +107,12 @@ class UsageRunTests(unittest.TestCase):
         s3.put_object(Bucket="images-usage", Key=f"albums/{B}/original/b.mp4", Body=b"x" * 900)
         s3.put_object(Bucket="images-usage", Key="albums/legacy-folder/c.jpg", Body=b"x" * 5)
         # Two days of logs: one file on the oldest window day, two on another.
-        s3.put_object(Bucket="logs-usage", Key=f"media/{DIST}.2026-09-04-10.aaa.gz", Body=log((f"/albums/{A}/original/a.jpg", 1000)))
-        s3.put_object(Bucket="logs-usage", Key=f"media/{DIST}.2026-10-03-01.bbb.gz", Body=log((f"/albums/{B}/original/b.mp4", 40)))
-        s3.put_object(Bucket="logs-usage", Key=f"media/{DIST}.2026-10-03-02.ccc.gz", Body=log((f"/albums/{A}/thumbnail/a.jpg", 5), ("/site/x", 9)))
+        s3.put_object(Bucket="logs-usage", Key=f"frontend/{DIST}.2026-09-04-10.aaa.gz", Body=log((f"/media/albums/{A}/original/a.jpg", 1000)))
+        s3.put_object(Bucket="logs-usage", Key=f"frontend/{DIST}.2026-10-03-01.bbb.gz", Body=log((f"/media/albums/{B}/original/b.mp4", 40)))
+        s3.put_object(Bucket="logs-usage", Key=f"frontend/{DIST}.2026-10-03-02.ccc.gz", Body=log((f"/media/albums/{A}/thumbnail/a.jpg", 5), ("/media/site/x", 9)))
         # Outside the window, or not yet complete enough to count.
-        s3.put_object(Bucket="logs-usage", Key=f"media/{DIST}.2026-09-03-10.old.gz", Body=log((f"/albums/{A}/x", 99999)))
-        s3.put_object(Bucket="logs-usage", Key=f"media/{DIST}.2026-10-04-10.new.gz", Body=log((f"/albums/{A}/x", 77777)))
+        s3.put_object(Bucket="logs-usage", Key=f"frontend/{DIST}.2026-09-03-10.old.gz", Body=log((f"/media/albums/{A}/x", 99999)))
+        s3.put_object(Bucket="logs-usage", Key=f"frontend/{DIST}.2026-10-04-10.new.gz", Body=log((f"/media/albums/{A}/x", 77777)))
         self.now = dt.datetime(2026, 10, 5, 6, tzinfo=dt.timezone.utc)
 
     def run_job(self, remaining=300_000):
@@ -148,15 +148,15 @@ class UsageRunTests(unittest.TestCase):
         # Nothing new to read on a repeat run the same day.
         self.assertEqual(self.run_job()["processed"], 0)
 
-    def test_cutover_day_counts_both_edges_and_ignores_redirects_and_private_routes(self):
-        self.enterContext(patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "FRONTEND"}))
+    def test_site_logs_count_media_paths_and_ignore_retired_cdn_logs(self):
         s3 = boto3.client("s3", region_name="us-west-2")
+        # Old standalone-media-CDN log files no longer count (it was retired).
         s3.put_object(
-            Bucket="logs-usage", Key=f"media/{DIST}.2026-10-03-03.redirect.gz",
-            Body=log((f"/albums/{A}/thumbnail/a.jpg", 430, 307)),
+            Bucket="logs-usage", Key="media/OLDCDN.2026-10-03-03.legacy.gz",
+            Body=log((f"/albums/{A}/thumbnail/a.jpg", 430)),
         )
         s3.put_object(
-            Bucket="logs-usage", Key="frontend/FRONTEND.2026-10-03-03.media.gz",
+            Bucket="logs-usage", Key=f"frontend/{DIST}.2026-10-03-03.media.gz",
             Body=log((f"/media/public-previews/{A}/v3/abc-w640.webp", 125),
                      (f"/private-media/albums/{A}/original/a.jpg", 10000),
                      ("/assets/app.js", 50000), ("/media/site/hero/home", 9)),
@@ -164,7 +164,7 @@ class UsageRunTests(unittest.TestCase):
         self.run_job()
         summary = self.summary()
         rows = {row["albumId"]: row for row in summary["byBandwidth"]}
-        self.assertEqual(rows[A]["bandwidthBytes"], 1130)
+        self.assertEqual(rows[A]["bandwidthBytes"], 1005 + 125)
         self.assertEqual(summary["otherBandwidthBytes"], 18)
 
     def test_a_run_stops_reading_logs_when_time_is_short(self):

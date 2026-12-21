@@ -19,7 +19,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ops"))
 
 import cloudfront_frontend  # noqa: E402
-import cloudfront_public_media  # noqa: E402
 import front_door_preflight  # noqa: E402
 
 
@@ -448,35 +447,6 @@ class PublicMediaCanaryTests(unittest.TestCase):
         for path in denied:
             self.assertEqual(self.event_result("cloudfront_public_media.js", path)["statusCode"], 404)
 
-    def test_legacy_redirect_and_preflight_preserve_public_links(self):
-        source = "cloudfront_legacy_media_redirect.js"
-        headers = {"origin": {"value": "https://site.test"}}
-        result = self.event_result(source, "/albums/example/photo.jpg", headers=headers)
-        self.assertEqual(result["statusCode"], 307)
-        self.assertEqual(result["headers"]["location"]["value"], "https://site.test/media/albums/example/photo.jpg")
-        self.assertEqual(result["headers"]["access-control-allow-origin"]["value"], "https://site.test")
-        result = self.event_result(source, "/site/hero/index.m3u8", method="OPTIONS", headers={
-            **headers,
-            "access-control-request-method": {"value": "GET"},
-            "access-control-request-headers": {"value": "Range"},
-        })
-        self.assertEqual(result["statusCode"], 204)
-        self.assertEqual(self.event_result(source, "/album-zips/file.zip")["statusCode"], 403)
-
-    def test_public_cache_policies_keep_the_existing_ttl_and_partition(self):
-        original = {"Name": "Existing", "DefaultTTL": 60, "MinTTL": 0, "MaxTTL": 86400,
-                    "ParametersInCacheKeyAndForwardedToOrigin": {}}
-        canary = cloudfront_public_media.cache_policy(original, enable_cache=False)
-        ready = cloudfront_public_media.cache_policy(original, enable_cache=True)
-        self.assertEqual(canary["MaxTTL"], 1)
-        self.assertEqual(ready["MaxTTL"], 86400)
-        revalidate = cloudfront_public_media.cache_policy({**original, "DefaultTTL": 0, "MaxTTL": 0}, enable_cache=True)
-        self.assertEqual((revalidate["DefaultTTL"], revalidate["MaxTTL"]), (0, 1))
-        self.assertEqual(
-            ready["ParametersInCacheKeyAndForwardedToOrigin"]["HeadersConfig"]["Headers"]["Items"],
-            ["x-public-media-cache"],
-        )
-
 
 def signed_download_rules(*, query_search="Signature=", query_transform="URL_DECODE"):
     """Live-ACL shape of the signed-download rate rule (CLI blob form for the path)."""
@@ -515,7 +485,7 @@ class WafAndPreflightTests(unittest.TestCase):
         self.assertIn("Scope: CLOUDFRONT", WAF_TEMPLATE)
         self.assertIn("DefaultAction:\n        Allow: {}", WAF_TEMPLATE)
         # Front door: ACL + 4 rules; legacy media: ACL + 1 rule.
-        self.assertEqual(WAF_TEMPLATE.count("SampledRequestsEnabled: false"), 7)
+        self.assertEqual(WAF_TEMPLATE.count("SampledRequestsEnabled: false"), 5)
         # The observe-only Core Rule Set was retired: it never blocked and recorded no matches.
         self.assertNotIn("AWSManagedRulesCommonRuleSet", WAF_TEMPLATE)
         self.assertNotIn("Count: {}", WAF_TEMPLATE)
@@ -533,17 +503,9 @@ class WafAndPreflightTests(unittest.TestCase):
         front_door = WAF_TEMPLATE.split("  FrontDoorWebAcl:", 1)[1].split("\n  WafLogGroup:", 1)[0]
         self.assertEqual(front_door.count("EvaluationWindowSec: 300"), 2)
         self.assertEqual(front_door.count("RateBasedStatement:"), 2)
-        # The redirect-only legacy CDN has its own single-rule ACL (a flat-rate
-        # plan ACL may serve only one distribution) and an opt-in Free plan.
-        legacy = WAF_TEMPLATE.split("  LegacyMediaWebAcl:", 1)[1].split("\n  LegacyMediaFreePlanSubscription:", 1)[0]
-        self.assertIn("Condition: HasLegacyMediaAcl", legacy)
-        self.assertEqual(legacy.count("- Name:"), 1)
-        self.assertNotIn("ManagedRuleGroupStatement", legacy)
-        subscription = WAF_TEMPLATE.split("  LegacyMediaFreePlanSubscription:", 1)[1].split("\nOutputs:", 1)[0]
-        self.assertIn("Condition: SubscribeLegacyMediaFreePlan", subscription)
-        self.assertIn("PlanTier: FREE", subscription)
-        self.assertIn("!GetAtt LegacyMediaWebAcl.Arn", subscription)
-        self.assertIn("distribution/${LegacyMediaDistributionId}", subscription)
+        # The retired standalone media CDN's dedicated ACL and Free plan are gone.
+        for retired in ("LegacyMediaWebAcl", "LegacyMediaFreePlan", "PricingPlanManager"):
+            self.assertNotIn(retired, WAF_TEMPLATE)
         # The site-wide rule counts every request: no scope-down statement.
         site = front_door.split("        - Name: SitePerIpRateLimit", 1)[1].split("        - Name:", 1)[0]
         self.assertNotIn("ScopeDownStatement", site)
@@ -553,39 +515,12 @@ class WafAndPreflightTests(unittest.TestCase):
         # Signed download URLs are counted; signed-cookie gallery requests are not.
         self.assertEqual(len(re.findall(r"(?m)^\s+SearchString: /private-media/$", WAF_TEMPLATE)), 1)
 
-    def test_media_distribution_shares_the_front_door_web_acl(self) -> None:
+    def test_backend_stack_owns_no_cloudfront_distribution(self) -> None:
+        # The standalone media CDN was retired; media is served by the site
+        # distribution (managed by ops/cloudfront_frontend.py) under /media.
         sam = (ROOT / "backend" / "template.yaml").read_text(encoding="utf-8")
-        media = sam.split("\n  ImagesCloudFront:\n", 1)[1].split("\n  MediaConvertRole:\n", 1)[0]
-        self.assertIn(
-            "- !Sub 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/"
-            "IanPhotography-FrontDoor-${Stage}/",
-            media,
-        )
-        self.assertIn("WebACLId: !If\n          - ProtectLegacyMediaDistribution", media)
-        self.assertIn("Name: !Sub 'IanPhotography-FrontDoor-${Stage}'", WAF_TEMPLATE)
-        self.assertNotIn("AlarmTopicArn", WAF_TEMPLATE)
-        self.assertNotIn("AlarmActions:", WAF_TEMPLATE)
-        # WAF blocks mean the WAF is working; they are never alarmed or forwarded.
-        self.assertNotIn("WafBlockedRequestAlarm", WAF_TEMPLATE)
-        self.assertNotIn("MetricName: BlockedRequests", WAF_TEMPLATE)
-        self.assertNotIn("ian-photography-waf-blocked-", WAF_TEMPLATE)
-        forward_rule = WAF_TEMPLATE.split("  WafAlarmCrossRegionRule:", 1)[1]
-        self.assertNotIn("ian-photography-waf-rate-${Stage}", forward_rule)
-        self.assertNotIn("MediaFiveXxAlarm", WAF_TEMPLATE)
-        self.assertNotIn("media-5xx", WAF_TEMPLATE)
-        for edge, next_resource in (
-            ("Frontend", "  WafAlarmForwardRole:"),
-        ):
-            alarm = WAF_TEMPLATE.split(f"  {edge}FiveXxAlarm:", 1)[1].split(
-                next_resource, 1
-            )[0]
-            self.assertIn("Period: 300", alarm)
-            self.assertIn("EvaluationPeriods: 3", alarm)
-            self.assertIn("DatapointsToAlarm: 3", alarm)
-            self.assertIn("Threshold: 5", alarm)
-            name = f"ian-photography-{edge.lower()}-5xx-${{Stage}}"
-            self.assertEqual(forward_rule.count(name), 2)
-
+        self.assertNotIn("Type: AWS::CloudFront::Distribution", sam)
+        self.assertNotIn("legacy-media-redirect", sam)
     def test_preflight_never_reads_or_returns_secret_value(self) -> None:
         account = "000000000000"
         certificate_arn = f"arn:aws:acm:us-west-2:{account}:certificate/certificate-id"
@@ -640,17 +575,15 @@ class WafAndPreflightTests(unittest.TestCase):
                 return {
                     "Stacks": [
                         {
-                            "Parameters": [
-                                {
-                                    "ParameterKey": "FrontDoorEnforcementEnabled",
-                                    "ParameterValue": "true",
-                                }
-                            ],
                             "Outputs": [
                                 {
                                     "OutputKey": "FrontDoorConfigParameterName",
                                     "OutputValue": parameter_name,
-                                }
+                                },
+                                {
+                                    "OutputKey": "FrontDoorEnforcementEnabled",
+                                    "OutputValue": "true",
+                                },
                             ],
                         }
                     ]

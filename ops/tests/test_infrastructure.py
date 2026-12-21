@@ -96,7 +96,6 @@ class TemplateValidationTests(unittest.TestCase):
         for retained_identifier in (
             "GoldenHour-Albums-${Stage}",
             "goldenhour-images-${AWS::AccountId}-${Stage}",
-            "GoldenHour-PublicPreview-${Stage}",
         ):
             self.assertIn(retained_identifier, TEMPLATE)
 
@@ -158,7 +157,7 @@ assert len(servers) == 1
 assert servers[0]["url"] == "/"
 assert servers[0]["x-amazon-apigateway-endpoint-configuration"][
     "disableExecuteApiEndpoint"
-] == {"Fn::If": ["DisableDefaultApiEndpoint", True, False]}
+] is True
 social_route = body["paths"]["/public/social/{albumType}/{albumId}"]
 assert set(social_route) == {"x-amazon-apigateway-any-method"}
 assert social_route["x-amazon-apigateway-any-method"]["security"] == [{"NONE": []}]
@@ -524,7 +523,6 @@ class DataProtectionTests(unittest.TestCase):
         self.assertNotIn("Authorizer: NONE", function)
         self.assertIn("GOOGLE_OAUTH_PARAMETER: !Ref GoogleOAuthSecretArn", function)
         self.assertIn("Action: ssm:GetParameter", function)
-        self.assertIn("Action: kms:Decrypt", function)
         for forbidden in ("dynamodb:", "s3:", "sqs:", "lambda:", "secretsmanager:", "ssm:PutParameter", "kms:*", "Resource: '*'"):
             self.assertNotIn(forbidden, function)
         self.assertIn("SOURCES_GetRawPhotosFunction :=", MAKEFILE)
@@ -607,12 +605,18 @@ class DataProtectionTests(unittest.TestCase):
 
     def test_media_boundary_can_deny_private_and_temporary_objects(self) -> None:
         policy = resource_block("ImagesBucketPolicy")
-        self.assertIn("DenyCloudFrontTemporaryZipReads", policy)
-        self.assertIn("DenyCloudFrontNonPublicTaggedObjects", policy)
+        # Only the site distribution reads the bucket. Public media goes through
+        # the access point, which denies anything not tagged public; signed
+        # private reads never include temporary ZIPs.
+        self.assertIn("DenyNonPublicObjectsThroughPublicMediaAccessPoint", policy)
+        self.assertNotIn("${ImagesCloudFront}", policy)
+        private = policy.split("Sid: AllowFrontendDistributionPrivateMediaReads", 1)[1].split("- Sid:", 1)[0]
+        self.assertNotIn("temp-zips", private)
         self.assertIn("s3:ExistingObjectTag/visibility", policy)
         self.assertIn("StringNotEquals:", policy)
         self.assertIn("s3:ExistingObjectTag/visibility: public", policy)
-        self.assertIn("EnforcePrivateMediaDeny", policy)
+        # The deny is unconditional now that the rollout switch is retired.
+        self.assertNotIn("EnforcePrivateMediaDeny", policy)
 
     def test_destructive_handlers_can_remove_noncurrent_versions(self) -> None:
         for logical_id in ("DeleteAlbumFunction", "DeleteImagesFunction", "DeleteUserFunction"):
@@ -635,10 +639,7 @@ class DataProtectionTests(unittest.TestCase):
     def test_admin_hero_upload_queues_responsive_publication_with_least_privilege(self) -> None:
         function = resource_block("HeroCoverFunction")
         worker = resource_block("PreviewWorkerFunction")
-        distribution = resource_block("ImagesCloudFront")
         policy = resource_block("ImagesBucketPolicy")
-        cache = resource_block("HeroMediaCachePolicy")
-        headers = resource_block("HeroMediaResponseHeadersPolicy")
         self.assertIn("Path: /admin/hero/{operation}", function)
         self.assertIn("ReservedConcurrentExecutions: 2", function)
         self.assertIn("${ImagesBucket.Arn}/temp-zips/hero-pending", function)
@@ -651,12 +652,10 @@ class DataProtectionTests(unittest.TestCase):
         self.assertIn("${ImagesBucket.Arn}/site/hero/versions/v1/*", worker)
         self.assertIn("${ImagesBucket.Arn}/site/hero/current/*", worker)
         self.assertIn("cloudfront:CreateInvalidation", worker)
-        self.assertIn("DenyCloudFrontTemporaryZipReads", policy)
-        self.assertIn("PathPattern: 'site/hero/*'", distribution)
-        self.assertIn("PathPattern: 'site/hero/versions/*'", distribution)
-        self.assertIn("Compress: false", distribution)
-        self.assertIn("DefaultTTL: 86400", cache)
-        self.assertIn("Value: public, max-age=0, must-revalidate", headers)
+        # Hero media is served by the site distribution under /media.
+        self.assertIn("distribution/EIOCCNR8XGQ1B", worker)
+        self.assertNotIn("ImagesCloudFront", worker)
+        self.assertNotIn("temp-zips", policy.split("Sid: AllowFrontendPublicMediaAccessPoint", 1)[1].split("- Sid:", 1)[0])
 
     def test_abandoned_pending_uploads_expire_after_recovery_window(self) -> None:
         bucket = resource_block("ImagesBucket")
@@ -1218,7 +1217,7 @@ class IdentityAndSecretTests(unittest.TestCase):
             globals_section,
         )
         self.assertIn(
-            "FRONT_DOOR_ENFORCEMENT_ENABLED: !Ref FrontDoorEnforcementEnabled",
+            "FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'",
             globals_section,
         )
         self.assertIn(
@@ -1237,11 +1236,37 @@ class IdentityAndSecretTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, globals_section)
 
-    def test_legacy_secret_parameters_are_hidden(self) -> None:
-        for parameter in ("ResendApiKey", "TurnstileSecretKey"):
-            match = re.search(rf"(?ms)^  {parameter}:\n(?P<body>.*?)(?=^  [A-Za-z][A-Za-z0-9]+:\n|^Conditions:)", TEMPLATE)
-            self.assertIsNotNone(match)
-            self.assertIn("NoEcho: true", match.group("body"))
+    def test_python_functions_run_on_arm_with_matching_native_wheels(self) -> None:
+        from cfnlint.decode import decode_str
+        resources = decode_str(TEMPLATE)[0]["Resources"]
+        x86 = {"HeroReelFunction", "PreviewWorkerFunction"}  # pinned x86 ffmpeg / sharp binaries
+        for name, resource in resources.items():
+            if resource.get("Type") != "AWS::Serverless::Function":
+                continue
+            with self.subTest(function=name):
+                expected = ["x86_64"] if name in x86 else ["arm64"]
+                self.assertEqual(resource["Properties"].get("Architectures"), expected)
+        self.assertNotIn("Architectures", TEMPLATE.split("\nResources:", 1)[0])  # SAM concatenates Globals lists
+        self.assertIn("PIP_PLATFORM ?= manylinux2014_aarch64", MAKEFILE)
+        self.assertIn("ffmpeg-linux-x86_64", MAKEFILE)
+
+    def test_release_invariant_outputs_are_fixed_values(self) -> None:
+        # release_guard.require_stack_invariants reads these after every deploy.
+        from cfnlint.decode import decode_str
+        outputs = decode_str(TEMPLATE)[0]["Outputs"]
+        expected = {"AlbumIndexDeploymentPhase": "both", "PrivateMediaCloudFrontDenyEnforced": "true",
+                    "FrontDoorEnforcementEnabled": "true", "ExecuteApiEndpointDisabled": "true"}
+        for key, value in expected.items():
+            with self.subTest(output=key):
+                self.assertEqual(outputs[key]["Value"], value)
+
+    def test_legacy_plaintext_secret_parameters_are_retired(self) -> None:
+        # Secrets come only from encrypted SSM parameters; the old plaintext
+        # parameters and their environment variables are gone.
+        for parameter in ("ResendApiKey", "TurnstileSecretKey", "ApplicationSecretsKmsKeyArn"):
+            self.assertNotRegex(TEMPLATE, rf"(?m)^  {parameter}:$")
+        for variable in ("TURNSTILE_SECRET_KEY:", "RESEND_API_KEY:"):
+            self.assertNotIn(variable, TEMPLATE)
 
     def test_rate_limit_identifiers_use_one_exact_secure_parameter(self) -> None:
         self.assertEqual(
@@ -1455,8 +1480,9 @@ class MigrationAndPackagingTests(unittest.TestCase):
                 tag_existing_media.list_objects_all("bucket", "prefix", None, "region")
 
     def test_gsi_rollout_is_explicit_and_sequential(self) -> None:
-        self.assertIn("AlbumIndexDeploymentPhase", TEMPLATE)
-        self.assertIn("AllowedValues:\n      - none\n      - visibility\n      - summary\n      - both", TEMPLATE)
+        # All three indexes are built; the staged-rollout parameter is retired.
+        self.assertNotIn("  AlbumIndexDeploymentPhase:\n    Type:", TEMPLATE)
+        self.assertIn("ALBUM_INDEX_DEPLOYMENT_PHASE: both", TEMPLATE)
         self.assertIn("VisibilityCreatedAtIndex", resource_block("AlbumsTable"))
         self.assertIn("VisibilityCreatedAtSummaryIndex", resource_block("AlbumsTable"))
         self.assertIn("OwnerSubCreatedAtIndex", resource_block("AlbumsTable"))
@@ -1516,7 +1542,6 @@ class MigrationAndPackagingTests(unittest.TestCase):
             "backfill_legacy_media_prefix.py",
             "cloudfront_frontend.py",
             "dns_hardening.py",
-            "invalidate_media_cache.py",
             "set_lambda_log_retention.py",
             "tag_existing_media.py",
         ):

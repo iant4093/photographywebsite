@@ -28,19 +28,6 @@ Parameters:
     Default: ''
     AllowedPattern: '^(|arn:[A-Za-z0-9-]+:kms:[A-Za-z0-9-]+:[0-9]{12}:key/[A-Fa-f0-9-]+)$'
     Description: Optional existing KMS key whose policy already permits CloudWatch Logs in us-east-1.
-  LegacyMediaDistributionId:
-    Type: String
-    Default: ''
-    AllowedPattern: '^$|^[A-Z0-9]{12,20}$'
-    Description: Redirect-only legacy media CDN that gets its own web ACL for the CloudFront Free flat-rate plan.
-  LegacyMediaFreePlan:
-    Type: String
-    Default: disabled
-    AllowedValues: [disabled, acl-only, subscribed]
-    Description: >-
-      acl-only creates the legacy CDN's dedicated web ACL so the main stack can
-      attach it; subscribed then puts the CDN and that ACL on the Free flat-rate
-      plan, which never bills overage.
   SitePerIpRequestLimit:
     Type: Number
     Default: 5000
@@ -71,12 +58,6 @@ Conditions:
   HasFrontendDistribution: !Not [!Equals [!Ref FrontendDistributionId, '']]
   HasSecurityEventBus: !Not [!Equals [!Ref SecurityEventBusArn, '']]
   HasLogsKmsKey: !Not [!Equals [!Ref LogsKmsKeyArn, '']]
-  HasLegacyMediaAcl: !And
-    - !Not [!Equals [!Ref LegacyMediaDistributionId, '']]
-    - !Not [!Equals [!Ref LegacyMediaFreePlan, disabled]]
-  SubscribeLegacyMediaFreePlan: !And
-    - !Condition HasLegacyMediaAcl
-    - !Equals [!Ref LegacyMediaFreePlan, subscribed]
 
 Resources:
   FrontDoorWebAcl:
@@ -307,58 +288,6 @@ Resources:
           Arn: !Ref SecurityEventBusArn
           RoleArn: !GetAtt WafAlarmForwardRole.Arn
 
-  # The legacy media CDN only returns redirects. A flat-rate plan needs a web
-  # ACL used by no other distribution, so it gets its own; the plan covers the
-  # ACL, its rule, and requests, and blocked requests never count.
-  LegacyMediaWebAcl:
-    Type: AWS::WAFv2::WebACL
-    Condition: HasLegacyMediaAcl
-    Properties:
-      Name: !Sub 'IanPhotography-LegacyMedia-${Stage}'
-      Description: Dedicated Free-plan protection for the redirect-only legacy media CDN
-      Scope: CLOUDFRONT
-      DefaultAction:
-        Allow: {}
-      VisibilityConfig:
-        CloudWatchMetricsEnabled: true
-        MetricName: !Sub 'IanPhotographyLegacyMedia-${Stage}'
-        SampledRequestsEnabled: false
-      Rules:
-        - Name: LegacyRedirectPerIpLimit
-          Priority: 0
-          Action:
-            Block: {}
-          Statement:
-            RateBasedStatement:
-              Limit: 1000
-              EvaluationWindowSec: 300
-              AggregateKeyType: IP
-          VisibilityConfig:
-            CloudWatchMetricsEnabled: true
-            MetricName: LegacyRedirectPerIpLimit
-            SampledRequestsEnabled: false
-      Tags:
-        - Key: Application
-          Value: IanTruongPhotography
-        - Key: Stage
-          Value: !Ref Stage
-
-  LegacyMediaFreePlanSubscription:
-    Type: AWS::PricingPlanManager::Subscription
-    Condition: SubscribeLegacyMediaFreePlan
-    Metadata:
-      # The live CloudFormation registry has this type before cfn-lint's bundled schema.
-      cfn-lint:
-        config:
-          ignore_checks: [E3006]
-    Properties:
-      PlanFamily: CloudFront
-      PlanTier: FREE
-      UsageLevel: DEFAULT
-      ResourceArns:
-        - !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${LegacyMediaDistributionId}'
-        - !GetAtt LegacyMediaWebAcl.Arn
-
 Outputs:
   WebAclArn:
     Description: Associate this exact ARN through the guarded frontend CloudFront tool.
@@ -374,7 +303,3 @@ Outputs:
   WafAlarmCrossRegionRouting:
     Description: Whether exact edge 5xx alarm transitions are forwarded to the home-region security bus.
     Value: !If [HasSecurityEventBus, ENABLED, DISABLED]
-  LegacyMediaWebAclArn:
-    Condition: HasLegacyMediaAcl
-    Description: Attach this exact ARN to the legacy media CDN (backend/template.yaml ImagesCloudFront).
-    Value: !GetAtt LegacyMediaWebAcl.Arn

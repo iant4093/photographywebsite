@@ -169,16 +169,8 @@ class OriginalInfrastructureTests(unittest.TestCase):
                     "Fn::Sub": "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GoogleOAuthSecretArn}",
                 })
                 self.assertEqual(self.function(logical_id)["Environment"]["Variables"]["GOOGLE_OAUTH_PARAMETER"], {"Ref": "GoogleOAuthSecretArn"})
-                kms_branches = [
-                    policy["Fn::If"] for policy in self.function(logical_id)["Policies"]
-                    if isinstance(policy, dict) and "Fn::If" in policy
-                    and policy["Fn::If"][0] == "HasApplicationSecretsKmsKey"
-                ]
-                self.assertEqual(kms_branches, [[
-                    "HasApplicationSecretsKmsKey",
-                    {"Statement": [{"Effect": "Allow", "Action": "kms:Decrypt", "Resource": {"Ref": "ApplicationSecretsKmsKeyArn"}}]},
-                    {"Ref": "AWS::NoValue"},
-                ]])
+                # No optional customer-key branch: SSM uses the AWS-managed key.
+                self.assertNotIn("kms:Decrypt", json.dumps(self.function(logical_id)["Policies"]))
                 self.assertNotIn("kms:GenerateDataKey", actions)
 
     def test_api_readers_can_sign_only_before_previews_and_cannot_read_drive_credentials(self):
@@ -302,7 +294,7 @@ class OriginalInfrastructureTests(unittest.TestCase):
             self.assertTrue(all(package in requirements and "==" in package for package in packages))
             self.assertTrue({"google-auth", "requests", "ExifRead"}.issubset({package.split("==")[0] for package in packages}))
         self.assertTrue(any(package.startswith("Pillow==") for package in deps["OriginalComparisonWorkerFunction"].split()))
-        self.assertIn("PIP_PLATFORM_OriginalComparisonWorkerFunction := manylinux_2_28_x86_64", self.makefile)
+        self.assertIn("PIP_PLATFORM_OriginalComparisonWorkerFunction := manylinux_2_28_aarch64", self.makefile)
         self.assertIn("--only-binary=:all:", self.makefile)
 
     def test_physical_names_fit_existing_release_role_without_credential_reads(self):

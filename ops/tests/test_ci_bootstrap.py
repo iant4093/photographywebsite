@@ -170,6 +170,8 @@ class CiBootstrapTemplateTests(unittest.TestCase):
             "lambda:GetEventSourceMapping",
             "lambda:GetPolicy",
             "lambda:ListTags",
+            # The WAF stack's Free-plan subscription; without it drift fails closed.
+            "pricingplanmanager:GetSubscription",
             "s3:GetBucketPolicy",
             "s3:ListBucket",
             "wafv2:GetWebACL",
@@ -1009,7 +1011,6 @@ fi
             'Action': ['wafv2:AssociateWebACL', 'wafv2:DisassociateWebACL', 'wafv2:GetWebACL'],
             'Resource': [
                 {'Fn::Sub': 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-FrontDoor-prod/*'},
-                {'Fn::Sub': 'arn:${AWS::Partition}:wafv2:us-east-1:${AWS::AccountId}:global/webacl/IanPhotography-LegacyMedia-prod/*'},
             ],
         })
         self.assertEqual(by_sid['AssociateApplicationDistributionWebAcl']['Action'],

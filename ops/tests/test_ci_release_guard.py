@@ -318,6 +318,15 @@ class ReleaseIntentTests(unittest.TestCase):
                 expected_paths.append("Architectures")
             if rule["logicalId"] == "PreviewWorkerFunction":
                 expected_paths.append("Runtime")
+            # Default memory rose to 1024 MB and Python functions moved to arm64.
+            block = template.split(f"\n  {rule['logicalId']}:\n    Type: AWS::Serverless::Function", 1)[1]
+            block = re.split(r"(?m)^  [A-Za-z0-9]+:\n    Type: ", block, maxsplit=1)[0]
+            if "\n      MemorySize:" not in block and "MemorySize" not in expected_paths:
+                expected_paths.append("MemorySize")
+            # HeroReel stays x86_64 but now states it explicitly (a no-op change).
+            arm_or_explicit = "\n      Architectures: [arm64]" in block or rule["logicalId"] == "HeroReelFunction"
+            if arm_or_explicit and "Architectures" not in expected_paths:
+                expected_paths.append("Architectures")
             self.assertEqual(rule["propertyPaths"], expected_paths)
             self.assertFalse(rule["allowNoDetails"])
 
@@ -394,7 +403,7 @@ class ReleaseIntentTests(unittest.TestCase):
             self.assertEqual(rule["action"], "Modify")
             expected_paths = (
                 ["ManagedPolicyArns", "Policies"]
-                if rule["logicalId"] in {"RandomPhotoPoolBuilderFunctionRole", "WorkerZipFunctionRole", "GoogleDriveBackupFunctionRole"}
+                if rule["logicalId"] in {"RandomPhotoPoolBuilderFunctionRole", "HoverPreviewManifestBuilderFunctionRole", "WorkerZipFunctionRole", "GoogleDriveBackupFunctionRole", "TagMediaObjectFunctionRole"}
                 else ["Policies"]
             )
             expected_paths.append("Tags")
@@ -435,6 +444,9 @@ class ReleaseIntentTests(unittest.TestCase):
             add_rules,
             {
                 ("AlbumWorkQueue", "AWS::SQS::Queue"),
+                ("MediaTaggingQueue", "AWS::SQS::Queue"),
+                ("MediaTaggingQueuePolicy", "AWS::SQS::QueuePolicy"),
+                ("TagMediaObjectFunctionMediaTaggingRequests", "AWS::Lambda::EventSourceMapping"),
                 ("AlbumWorkDeadLetterQueue", "AWS::SQS::Queue"),
                 ("AlbumWorkWorkerFunction", "AWS::Lambda::Function"),
                 ("AlbumWorkWorkerFunctionRole", "AWS::IAM::Role"),
@@ -485,7 +497,6 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("GetDownloadUrlFunctionSharedOriginalComparisonPermission", "AWS::Lambda::Permission"),
                 ("RandomPhotoPoolBuilderFunction", "AWS::Lambda::Function"),
                 ("RandomPhotoPoolBuilderFunctionRole", "AWS::IAM::Role"),
-                ("RandomPhotoPoolBuilderFunctionAlbumsChanged", "AWS::Lambda::EventSourceMapping"),
                 ("CostReportCacheTable", "AWS::DynamoDB::Table"),
                 ("GetCostReportFunction", "AWS::Lambda::Function"),
                 ("GetCostReportFunctionRole", "AWS::IAM::Role"),
@@ -508,9 +519,6 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("UpdateGalleryOrderFunction", "AWS::Lambda::Function"),
                 ("UpdateGalleryOrderFunctionRole", "AWS::IAM::Role"),
                 ("UpdateGalleryOrderFunctionUpdateGalleryOrderPermission", "AWS::Lambda::Permission"),
-                ("PublicPreviewCachePolicy", "AWS::CloudFront::CachePolicy"),
-                ("PublicPreviewResponseHeadersPolicy", "AWS::CloudFront::ResponseHeadersPolicy"),
-                ("PublicPreviewRewriteFunction", "AWS::CloudFront::Function"),
                 ("PrivateMediaPublicKey", "AWS::CloudFront::PublicKey"),
                 ("PrivateMediaKeyGroup", "AWS::CloudFront::KeyGroup"),
                 ("PrivateMediaOriginAccessControl", "AWS::CloudFront::OriginAccessControl"),
@@ -533,7 +541,6 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("GetAuditLogFunctionGetAuditLogPermission", "AWS::Lambda::Permission"),
                 ("AlbumMediaTable", "AWS::DynamoDB::Table"),
                 ("CacheInvalidationQueue", "AWS::SQS::Queue"),
-                ("RandomPhotoRefreshQueue", "AWS::SQS::Queue"),
                 ("CacheInvalidationWorkerFunction", "AWS::Lambda::Function"),
                 ("CacheInvalidationWorkerFunctionRole", "AWS::IAM::Role"),
                 ("CacheInvalidationWorkerFunctionCacheInvalidationRequests", "AWS::Lambda::EventSourceMapping"),
@@ -544,14 +551,11 @@ class ReleaseIntentTests(unittest.TestCase):
                 ("AlbumMediaBackfillFunctionRole", "AWS::IAM::Role"),
                 ("AlbumMediaBackfillFunctionContinueAlbumMediaBackfill", "AWS::Events::Rule"),
                 ("AlbumMediaBackfillFunctionContinueAlbumMediaBackfillPermission", "AWS::Lambda::Permission"),
-                ("RandomPhotoPoolBuilderFunctionRefreshRequests", "AWS::Lambda::EventSourceMapping"),
                 ("RandomPhotoPoolBuilderFunctionHourlyReconciliation", "AWS::Events::Rule"),
                 ("RandomPhotoPoolBuilderFunctionHourlyReconciliationPermission", "AWS::Lambda::Permission"),
-                ("HoverPreviewRefreshQueue", "AWS::SQS::Queue"),
                 ("HoverPreviewManifestBuilderFunction", "AWS::Lambda::Function"),
                 ("HoverPreviewManifestBuilderFunctionRole", "AWS::IAM::Role"),
                 ("HoverPreviewManifestBuilderFunctionPreviewMetadataChanged", "AWS::Lambda::EventSourceMapping"),
-                ("HoverPreviewManifestBuilderFunctionRefreshRequests", "AWS::Lambda::EventSourceMapping"),
                 ("HoverPreviewManifestBuilderFunctionBoundedReconciliation", "AWS::Events::Rule"),
                 ("HoverPreviewManifestBuilderFunctionBoundedReconciliationPermission", "AWS::Lambda::Permission"),
                 ("HoverPreviewManifestFailureMetricFilter", "AWS::Logs::MetricFilter"),
@@ -633,6 +637,28 @@ class ReleaseIntentTests(unittest.TestCase):
         self.assertEqual(result["Remove"], 6)
         for name in ("WebsiteFeaturesFailingAlarm", "NewPhotosFailedAlarm", "AlbumChangesFailedAlarm", "AlbumDownloadFailedAlarm"):
             resource = {"Action": "Remove", "LogicalResourceId": name, "ResourceType": "AWS::CloudWatch::Alarm"}
+            with self.subTest(name=name), self.assertRaises(release_guard.GateError):
+                release_guard.gate_change_set([{"Changes": [{"ResourceChange": resource}]}], release_intent=intent)
+
+    def test_refresh_queue_merge_removes_only_the_two_queues_and_their_mappings(self):
+        intent = release_guard.load_release_intent(json.loads(
+            (ROOT / "ops/ci/release_intent.json").read_text(encoding="utf-8")
+        ))
+        resources = [
+            {"Action": "Remove", "LogicalResourceId": name, "ResourceType": kind, "PolicyAction": "Delete"}
+            for name, kind in release_guard.REFRESH_QUEUE_MERGE_REMOVALS
+        ]
+        result = release_guard.gate_change_set(
+            [{"Changes": [{"ResourceChange": resource} for resource in resources]}], release_intent=intent
+        )
+        self.assertEqual(result["Remove"], 5)
+        for name, kind in (
+            ("CacheInvalidationQueue", "AWS::SQS::Queue"),
+            ("AsyncFailureQueue", "AWS::SQS::Queue"),
+            ("CacheInvalidationWorkerFunctionCacheInvalidationRequests", "AWS::Lambda::EventSourceMapping"),
+            ("HoverPreviewManifestBuilderFunctionPreviewMetadataChanged", "AWS::Lambda::EventSourceMapping"),
+        ):
+            resource = {"Action": "Remove", "LogicalResourceId": name, "ResourceType": kind, "PolicyAction": "Delete"}
             with self.subTest(name=name), self.assertRaises(release_guard.GateError):
                 release_guard.gate_change_set([{"Changes": [{"ResourceChange": resource}]}], release_intent=intent)
 
@@ -953,7 +979,7 @@ class ReleaseIntentTests(unittest.TestCase):
         ), {"Add": 0, "Modify": 4, "Total": 4})
 
         rejected = []
-        for original, forbidden in [(mapping, "BatchSize"), (mapping, "Enabled"),
+        for original, forbidden in [(mapping, "FilterCriteria"), (mapping, "Enabled"),
                                     *[(role, "AssumeRolePolicyDocument") for role in roles]]:
             item = copy.deepcopy(original)
             item["ResourceChange"]["Details"][0]["Target"]["Name"] = forbidden
@@ -1727,7 +1753,7 @@ class StackGuardTests(unittest.TestCase):
                 built.read_text(), policy, template_kind="built"
             )
         changed = (ROOT / "backend/template.yaml").read_text().replace(
-            "FRONT_DOOR_ENFORCEMENT_ENABLED: !Ref FrontDoorEnforcementEnabled",
+            "FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'",
             "FRONT_DOOR_ENFORCEMENT_ENABLED: 'false'",
         )
         with self.assertRaises(release_guard.GateError):
@@ -2898,7 +2924,7 @@ class WorkflowPolicyTests(unittest.TestCase):
             release_guard.load_parameter_additions(json.loads(
                 (ROOT / parameter_policy).read_text(encoding="utf-8")
             )),
-            {"OriginalComparisonsEnabled": "true", "AlbumWorkRouting": "legacy", "LegacyMediaDeliveryMode": "direct"},
+            {"OriginalComparisonsEnabled": "true"},
         )
         for helper in (plan, execute, collect):
             self.assertIn(

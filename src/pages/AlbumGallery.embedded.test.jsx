@@ -32,7 +32,7 @@ const data = {
     album: { albumId: 'a1', title: 'Coastal Light', createdAt: '2026-01-01', visibility: 'public' },
     images: [
         {
-            id: 'one', downloadUrl: `https://${cdnDomain || 'd1twwtwfz1yeo4.cloudfront.net'}/albums/a1/original/one.jpg`, url: 'https://media.test/one.jpg', thumbnailUrl: 'https://media.test/one-thumb.jpg',
+            id: 'one', downloadUrl: `https://${cdnDomain || 'iantruongphotography.com/media'}/albums/a1/original/one.jpg`, url: 'https://media.test/one.jpg', thumbnailUrl: 'https://media.test/one-thumb.jpg',
             width: 2400, height: 1600, exif: { model: 'Canon EOS R7', lens: 'Sigma 18-50mm F2.8' },
             before: { status: 'ready', url: 'https://media.test/one-original.jpg', width: 2400, height: 1600 },
         },

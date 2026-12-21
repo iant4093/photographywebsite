@@ -18,18 +18,17 @@ class AlbumWorkInfrastructureTests(unittest.TestCase):
         if errors: raise AssertionError(errors)
         cls.resources = cls.template['Resources']
 
-    def test_cutover_defaults_to_legacy_and_parameter_preservation_is_explicit(self):
-        parameter = self.template['Parameters']['AlbumWorkRouting']
-        self.assertEqual(parameter['Default'], 'legacy'); self.assertEqual(parameter['AllowedValues'], ['legacy', 'separated'])
-        self.assertEqual(self.template['Conditions']['SeparateAlbumWork'], {'Fn::Equals': [{'Ref': 'AlbumWorkRouting'}, 'separated']})
+    def test_album_work_always_uses_the_dedicated_queue(self):
+        self.assertNotIn('AlbumWorkRouting', self.template['Parameters'])
+        self.assertNotIn('SeparateAlbumWork', self.template['Conditions'])
         additions = json.loads((ROOT / 'ops/ci/release_parameter_additions.json').read_text())
-        self.assertEqual(additions['additions']['AlbumWorkRouting'], 'legacy')
+        self.assertNotIn('AlbumWorkRouting', additions['additions'])
         wired = set()
         for name, resource in self.resources.items():
             env = resource.get('Properties', {}).get('Environment', {}).get('Variables', {})
             if 'ALBUM_WORK_QUEUE_URL' in env:
                 wired.add(name)
-                self.assertEqual(env['ALBUM_WORK_QUEUE_URL'], {'Fn::If': ['SeparateAlbumWork', {'Ref': 'AlbumWorkQueue'}, {'Ref': 'CacheInvalidationQueue'}]})
+                self.assertEqual(env['ALBUM_WORK_QUEUE_URL'], {'Ref': 'AlbumWorkQueue'})
                 self.assertEqual(env['CACHE_INVALIDATION_QUEUE_URL'], {'Ref': 'CacheInvalidationQueue'})
         self.assertEqual(wired, PRODUCERS)
 
@@ -37,8 +36,20 @@ class AlbumWorkInfrastructureTests(unittest.TestCase):
         old = self.resources['CacheInvalidationWorkerFunction']['Properties']
         new = self.resources['AlbumWorkWorkerFunction']['Properties']
         self.assertEqual(new['Handler'], 'album_work_worker.handler')
-        self.assertEqual(new['Environment'], old['Environment'])
-        self.assertEqual(new['Policies'][0], old['Policies'][0])
+        # The public refresh queue worker invokes only the two refresh builders;
+        # every album-work adapter lives on the dedicated consumer.
+        refresh_builders = {'RANDOM_PHOTO_POOL_BUILDER_FUNCTION_NAME': 'RandomPhotoPoolBuilderFunction',
+                            'HOVER_PREVIEW_MANIFEST_BUILDER_FUNCTION_NAME': 'HoverPreviewManifestBuilderFunction'}
+        self.assertEqual(old['Environment']['Variables'], {name: {'Ref': function} for name, function in refresh_builders.items()})
+        self.assertEqual(old['Policies'][0]['Statement'][0]['Resource'],
+                         [{'Fn::GetAtt': [function, 'Arn']} for function in refresh_builders.values()])
+        import sys
+        sys.path.insert(0, str(ROOT / 'backend/functions'))
+        from continuation_dispatch import WORKERS
+        self.assertEqual(set(new['Environment']['Variables']), set(WORKERS.values()))
+        targets = new['Policies'][0]['Statement'][0]['Resource']
+        self.assertEqual(sorted(t['Fn::GetAtt'][0] for t in targets),
+                         sorted(v['Ref'] for v in new['Environment']['Variables'].values()))
         self.assertNotIn('cloudfront:', json.dumps(new['Policies']))
         self.assertEqual(new['ReservedConcurrentExecutions'], 2); self.assertEqual(new['Timeout'], 30)
         self.assertEqual(new['RecursiveLoop'], 'Allow')
@@ -61,6 +72,27 @@ class AlbumWorkInfrastructureTests(unittest.TestCase):
             self.assertIn({'Fn::GetAtt': ['AlbumWorkQueue', 'Arn']}, grants, function)
             self.assertIn({'Fn::GetAtt': ['CacheInvalidationQueue', 'Arn']}, grants, function)
             self.assertNotIn('*', grants)
+
+    def test_media_tagging_queue_is_scoped_batched_and_redrives_to_failures(self):
+        queue = self.resources['MediaTaggingQueue']['Properties']
+        self.assertTrue(queue['SqsManagedSseEnabled'])
+        self.assertEqual(queue['RedrivePolicy']['deadLetterTargetArn'], {'Fn::GetAtt': ['AsyncFailureQueue', 'Arn']})
+        tagger = self.resources['TagMediaObjectFunction']['Properties']
+        self.assertGreaterEqual(queue['VisibilityTimeout'], 6 * tagger['Timeout'])
+        statements = self.resources['MediaTaggingQueuePolicy']['Properties']['PolicyDocument']['Statement']
+        allow = next(s for s in statements if s['Effect'] == 'Allow')
+        self.assertEqual(allow['Principal'], {'Service': 's3.amazonaws.com'})
+        self.assertEqual(allow['Action'], 'sqs:SendMessage')
+        self.assertEqual(set(allow['Condition']), {'ArnEquals', 'StringEquals'})
+        self.assertIn('goldenhour-images-', json.dumps(allow['Condition']['ArnEquals']))
+        self.assertTrue(any(s['Effect'] == 'Deny' and s['Condition'] == {'Bool': {'aws:SecureTransport': False}} for s in statements))
+        self.assertEqual(self.resources['ImagesBucket']['DependsOn'], 'MediaTaggingQueuePolicy')
+        events = tagger['Events']
+        self.assertEqual(set(events), {'MediaTaggingRequests'})
+        mapping = events['MediaTaggingRequests']['Properties']
+        self.assertEqual(mapping['FunctionResponseTypes'], ['ReportBatchItemFailures'])
+        self.assertEqual(mapping['BatchSize'], 100)
+        self.assertLessEqual(mapping['ScalingConfig']['MaximumConcurrency'], tagger['ReservedConcurrentExecutions'])
 
     def test_queue_retention_redrive_visibility_and_failure_alarm_ownership(self):
         for name in ('AlbumWorkQueue', 'AlbumWorkDeadLetterQueue'):
@@ -105,13 +137,15 @@ class AlbumWorkInfrastructureTests(unittest.TestCase):
         self.assertNotIn('alarm:ian-website-AlbumWorkQueueAgeAlarm-*', source)
         self.assertNotIn('alarm:ian-website-*', source)
 
-    def test_parameter_guard_rejects_automatic_cutover_and_preserves_existing_routing(self):
+    def test_parameter_guard_retires_routing_only_from_the_separated_value(self):
         from ops.ci import release_guard
         safe = release_guard.load_parameter_additions(json.loads((ROOT / 'ops/ci/release_parameter_additions.json').read_text()))
         for bad in ({**safe, 'AlbumWorkRouting': 'separated'}, {**safe, 'Unexpected': 'value'}, {'AlbumWorkRouting': 'legacy'}):
             with self.assertRaises(release_guard.GateError): release_guard.load_parameter_additions({'version': 1, 'additions': bad})
         payload = release_guard.previous_parameter_payload({'Parameters': [{'ParameterKey': 'AlbumWorkRouting', 'ParameterValue': 'separated'}]}, parameter_additions=safe)
-        self.assertIn({'ParameterKey': 'AlbumWorkRouting', 'UsePreviousValue': True}, payload)
+        self.assertNotIn('AlbumWorkRouting', json.dumps(payload))
+        with self.assertRaises(release_guard.GateError):
+            release_guard.previous_parameter_payload({'Parameters': [{'ParameterKey': 'AlbumWorkRouting', 'ParameterValue': 'legacy'}]}, parameter_additions=safe)
 
     def test_existing_queue_visibility_dependency_preserves_its_mapping(self):
         import copy

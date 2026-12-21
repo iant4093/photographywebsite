@@ -157,7 +157,7 @@ The [Miro architecture board](https://miro.com/app/board/uXjVEYlOMic=/) has thre
 
 ## Running locally
 
-Requires Node.js 24 (see [`.node-version`](.node-version)) and Python 3.12.
+Requires Node.js 26 (see [`.node-version`](.node-version)) and Python 3.12.
 
 ```bash
 npm ci

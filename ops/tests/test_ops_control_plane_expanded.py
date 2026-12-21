@@ -19,7 +19,6 @@ import aws_stack
 import check_album_indexes
 import dns_hardening
 import disable_inspector_lambda_scanning as inspector
-import invalidate_media_cache
 import security_preflight
 import set_lambda_log_retention
 from ops.ci import coverage_gate
@@ -245,56 +244,6 @@ class InvalidationTests(MainMixin, unittest.TestCase):
             return {"Invalidation": {"Id": "INV", "Status": "InProgress"}}
         raise AssertionError(arguments)
 
-    def test_dry_run_apply_guards_and_exact_invalidation(self):
-        with patch.object(invalidate_media_cache, "stack_resource", return_value="DIST"), patch.object(
-            invalidate_media_cache, "aws_json", side_effect=self.fake_aws
-        ):
-            result, output = self.run_main(invalidate_media_cache, "--stack-name", "stack")
-        self.assertEqual(result, 0)
-        self.assertEqual(json.loads(output)["paths"], ["/*"])
-        guard_values = (("wrong", "DIST"), ("123", "wrong"))
-        for account, distribution in guard_values:
-            with self.subTest(account=account), patch.object(
-                invalidate_media_cache, "stack_resource", return_value="DIST"
-            ), patch.object(invalidate_media_cache, "aws_json", side_effect=self.fake_aws), self.assertRaises(
-                SystemExit
-            ):
-                self.run_main(
-                    invalidate_media_cache,
-                    "--stack-name",
-                    "stack",
-                    "--apply",
-                    "--expected-account-id",
-                    account,
-                    "--confirm-distribution-id",
-                    distribution,
-                )
-        calls = []
-
-        def recording(arguments, profile, region):
-            calls.append(arguments)
-            return self.fake_aws(arguments, profile, region)
-
-        with patch.object(invalidate_media_cache, "stack_resource", return_value="DIST"), patch.object(
-            invalidate_media_cache, "aws_json", side_effect=recording
-        ):
-            result, output = self.run_main(
-                invalidate_media_cache,
-                "--stack-name",
-                "stack",
-                "--apply",
-                "--expected-account-id",
-                "123",
-                "--confirm-distribution-id",
-                "DIST",
-            )
-        self.assertEqual(result, 0)
-        create = next(call for call in calls if call[:2] == ["cloudfront", "create-invalidation"])
-        batch = json.loads(create[-1])
-        self.assertEqual(batch["Paths"], {"Quantity": 1, "Items": ["/*"]})
-
-
-class DnsHardeningTests(MainMixin, unittest.TestCase):
     def distribution(self, *, www=True, redirect=True, deployed=True):
         function_items = (
             [{"EventType": "viewer-request", "FunctionARN": "arn:function/example-test-www-redirect-v1"}]

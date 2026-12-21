@@ -243,16 +243,13 @@ class FrontDoorCoverageContractTests(unittest.TestCase):
                     1,
                 )
 
-    def test_rollout_defaults_are_safe_and_regional_resources_are_retained(self) -> None:
-        self.assertRegex(
-            TEMPLATE_TEXT,
-            r"(?ms)^  FrontDoorEnforcementEnabled:.*?^    Default: 'false'$",
-        )
-        self.assertRegex(
-            TEMPLATE_TEXT,
-            r"(?ms)^  DisableExecuteApiEndpoint:.*?^    Default: 'false'$",
-        )
+    def test_front_door_is_always_enforced_and_regional_resources_are_retained(self) -> None:
+        # The rollout finished: enforcement and the closed default endpoint are
+        # fixed in the template rather than switchable parameters.
+        self.assertNotRegex(TEMPLATE_TEXT, r"(?m)^  (FrontDoorEnforcementEnabled|DisableExecuteApiEndpoint|ProvisionApiFrontDoor):\n    Type:")
+        self.assertIn("FRONT_DOOR_ENFORCEMENT_ENABLED: 'true'", TEMPLATE_TEXT)
         blocks = _resource_blocks()
+        self.assertIn("DisableExecuteApiEndpoint: true", blocks["Api"])
         for logical_id in (
             "ApiFrontDoorCertificate",
             "ApiFrontDoorDomain",
@@ -275,8 +272,12 @@ class FrontDoorCoverageContractTests(unittest.TestCase):
             bucket,
         )
         self.assertNotIn("LambdaConfigurations:", bucket)
-        self.assertNotIn("QueueConfigurations:", bucket)
         self.assertNotIn("TopicConfigurations:", bucket)
+        # The only queue notification feeds batched media tagging for albums/.
+        queues = bucket.split("QueueConfigurations:", 1)[1].split("\n      LifecycleConfiguration:", 1)[0]
+        self.assertEqual(queues.count("- Event:"), 1)
+        self.assertIn("Queue: !GetAtt MediaTaggingQueue.Arn", queues)
+        self.assertIn("Value: albums/", queues)
 
     def test_privacy_safe_denials_are_metricized(self) -> None:
         blocks = _resource_blocks()

@@ -413,7 +413,9 @@ async function publishHero(job, manifest, sourceContentType) {
         ServerSideEncryption: 'AES256',
     }))
     await invalidateHeroPublication(cloudfront, {
-        distributionId: requiredEnvironment('IMAGES_DISTRIBUTION_ID'),
+        // Hero media is served by the site distribution under /media.
+        distributionId: requiredEnvironment('PUBLIC_MEDIA_DISTRIBUTION_ID'),
+        pathPrefix: '/media',
         job, currentAliases, existingAliases,
     })
     await deleteHeroVersion(oldManifest?.previousVersion, job.heroType)

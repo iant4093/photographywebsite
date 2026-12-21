@@ -157,9 +157,14 @@ unknown keys, and changes with no property detail (unless the rule is an `Add`
 that sets `allowNoDetails`) fail.
 
 `ops/ci/release_parameter_additions.json` allows
-`OriginalComparisonsEnabled=true` and `AlbumWorkRouting=legacy`, only when
-those parameters do not exist on the stack yet. Planning and execution both
-validate it. Once a parameter exists, its current value is kept like any other.
+`OriginalComparisonsEnabled=true`, only when that parameter does not exist on
+the stack yet. Planning and execution both validate it. Once a parameter exists,
+its current value is kept like any other.
+
+`REVIEWED_PARAMETER_REMOVALS` in `ops/ci/release_guard.py` lists finished
+rollout switches whose final value is now written into the template. A release
+leaves one out of the request only while the live stack still holds exactly
+that value; any other value stops the release.
 
 Backend execution uses a separate role. The stack must reach `UPDATE_COMPLETE`,
 and the credential-free public smoke must pass, before the frontend deploys. An

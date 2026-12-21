@@ -13,7 +13,8 @@ import test_publication_recovery as fixture
 from test_publication_recovery import ALBUM, RAW, THUMB, NEW, RECORD, CONTEXT
 import cache_invalidation, cleanup_work, video_cleanup, visibility_change
 import delete_album, delete_images, delete_user, update_image, tag_media_object
-import get_album_media, album_media_store, cache_invalidation_worker
+import boto3
+import get_album_media, album_media_store, album_work_worker
 from validation_helpers import ValidationError
 
 
@@ -27,7 +28,7 @@ class DurableHardeningTests(unittest.TestCase):
     s3_event = fixture.PublicationRecoveryTests.s3_event
 
     def provider_purge(self):
-        self.stack.enter_context(patch.dict(os.environ, {"IMAGES_DISTRIBUTION_ID": "media-distribution"}))
+        self.stack.enter_context(patch.dict(os.environ, {"PUBLIC_MEDIA_DISTRIBUTION_ID": "media-distribution"}))
         self.stack.enter_context(patch.object(cleanup_work, "prepare_media_revocation", cache_invalidation.prepare_media_revocation))
         self.stack.enter_context(patch.object(cleanup_work, "advance_media_revocation", cache_invalidation.advance_media_revocation))
         client = self.stack.enter_context(patch.object(cache_invalidation, "_client")).return_value
@@ -302,13 +303,13 @@ class VideoCleanupTests(unittest.TestCase):
             ("album-deletion", {}), ("album-media-deletion", {}),
             ("album-object-tagging", {"key": RAW, "firstAttemptAt": 1000, "attempt": 1}),
             ("album-object-tagging", {"key": THUMB, "firstAttemptAt": 1000, "attempt": 1}))]
-        with patch.object(cache_invalidation_worker, "_continue_album_work") as resume:
-            result = cache_invalidation_worker.handler({"Records": [{"messageId": str(i), "body": json.dumps(body)} for i, body in enumerate(bodies)]}, None)
+        with patch.object(album_work_worker, "continue_album_work") as resume:
+            result = album_work_worker.handler({"Records": [{"messageId": str(i), "body": json.dumps(body)} for i, body in enumerate(bodies)]}, None)
         self.assertEqual(resume.call_count, 4)
         self.assertEqual(result["batchItemFailures"], [])
-        with patch.dict(os.environ, {"TAGGING_WORKER_FUNCTION_NAME": "tagger"}), patch.object(cache_invalidation_worker.boto3.session, "Session") as factory:
+        with patch.dict(os.environ, {"TAGGING_WORKER_FUNCTION_NAME": "tagger"}), patch.object(boto3.session, "Session") as factory:
             factory.return_value.client.return_value.invoke.return_value = {"Payload": io.BytesIO(b'{"statusCode":200}')}
-            cache_invalidation_worker._continue_album_work(bodies[2])
+            album_work_worker.continue_album_work(bodies[2])
             payload = json.loads(factory.return_value.client.return_value.invoke.call_args.kwargs["Payload"])
         self.assertEqual(payload["source"], "album-object-tagging")
         self.assertEqual(payload["key"], RAW)

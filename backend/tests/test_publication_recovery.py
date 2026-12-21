@@ -14,7 +14,7 @@ import boto3
 from botocore.exceptions import ClientError
 from moto import mock_aws
 
-import add_images, album_media_store, cache_invalidation_worker, delete_images, delete_album
+import add_images, album_media_store, album_work_worker, cache_invalidation_worker, delete_images, delete_album
 import deletion_helpers, media_access, media_mutation, owner_helpers, tag_media_object, update_album, update_image
 import cleanup_work
 import upload_followup, user_email_update, visibility_change, zip_archive_refresh
@@ -35,7 +35,7 @@ class PublicationRecoveryTests(unittest.TestCase):
         self.stack.enter_context(mock_aws())
         self.stack.enter_context(patch.dict(os.environ, {"MEDIA_MUTATION_PROTOCOL": "1", "ALBUM_MEDIA_TABLE": "media-test",
             "PREVIEW_METADATA_TABLE": "", "DRIVE_BACKUP_STATE_TABLE": "", "ALBUM_INDEX_DEPLOYMENT_PHASE": "none",
-            "GOOGLE_DRIVE_SYNC_FUNCTION_NAME": "", "RANDOM_PHOTO_REFRESH_QUEUE_URL": "queue", "IMAGES_BUCKET": "images-test"}))
+            "GOOGLE_DRIVE_SYNC_FUNCTION_NAME": "", "CACHE_INVALIDATION_QUEUE_URL": "queue", "ALBUM_WORK_QUEUE_URL": "queue", "IMAGES_BUCKET": "images-test"}))
         db = boto3.resource("dynamodb", region_name="us-west-2")
         self.table = db.create_table(TableName="albums-test", KeySchema=[{"AttributeName": "albumId", "KeyType": "HASH"}],
             AttributeDefinitions=[{"AttributeName": "albumId", "AttributeType": "S"}], BillingMode="PAY_PER_REQUEST")
@@ -58,7 +58,7 @@ class PublicationRecoveryTests(unittest.TestCase):
         self.stack.enter_context(patch.object(tag_media_object, "_queue_client", self.queue))
         self.stack.enter_context(patch.object(cleanup_work, "prepare_media_revocation", return_value={"id": "synthetic"}))
         self.stack.enter_context(patch.object(cleanup_work, "advance_media_revocation", return_value=True))
-        self.stack.enter_context(patch.dict(os.environ, {"CACHE_INVALIDATION_QUEUE_URL": "queue"}))
+        self.stack.enter_context(patch.dict(os.environ, {"CACHE_INVALIDATION_QUEUE_URL": "queue", "ALBUM_WORK_QUEUE_URL": "queue"}))
         self.stack.enter_context(patch.object(visibility_change, "advance_media_revocation", return_value=True))
         self.stack.enter_context(patch.object(visibility_change, "prepare_media_revocation", return_value={"id": "synthetic"}))
         self.stack.enter_context(patch.object(update_image, "invalidate_album_media", return_value=True))
@@ -333,23 +333,28 @@ class PublicationRecoveryTests(unittest.TestCase):
         self.assertEqual(self.tag(RAW), "private")
 
     def test_queue_continuations_isolate_failures_deduplicate_and_preserve_normal_invalidations(self):
-        event = {"Records": [{"messageId": "one", "body": json.dumps({"version": 1, "kind": "album-visibility", "albumId": ALBUM})},
-                              {"messageId": "two", "body": json.dumps({"version": 1, "kind": "album-visibility", "albumId": ALBUM})},
-                              {"messageId": "catalog", "body": json.dumps({"version": 1, "catalog": True})}]}
-        with patch.object(cache_invalidation_worker, "_continue_album_work", side_effect=RuntimeError("busy")) as work, patch.object(cache_invalidation_worker, "invalidate_public_api_batch"):
-            result = cache_invalidation_worker.handler(event, CONTEXT)
-        work.assert_called_once()
-        self.assertTrue(result["invalidated"])
+        work = [{"messageId": "one", "body": json.dumps({"version": 1, "kind": "album-visibility", "albumId": ALBUM})},
+                {"messageId": "two", "body": json.dumps({"version": 1, "kind": "album-visibility", "albumId": ALBUM})}]
+        catalog = {"messageId": "catalog", "body": json.dumps({"version": 1, "catalog": True})}
+        with patch.object(album_work_worker, "continue_album_work", side_effect=RuntimeError("busy")) as resume:
+            result = album_work_worker.handler({"Records": work}, CONTEXT)
+        resume.assert_called_once()
         self.assertEqual(result["batchItemFailures"], [{"itemIdentifier": "one"}, {"itemIdentifier": "two"}])
-        with patch.object(cache_invalidation_worker, "_continue_album_work") as work, patch.object(cache_invalidation_worker, "invalidate_public_api_batch"):
-            result = cache_invalidation_worker.handler(event, SimpleNamespace(get_remaining_time_in_millis=lambda: 1000))
-        work.assert_not_called(); self.assertEqual(len(result["batchItemFailures"]), 2)
+        with patch.object(album_work_worker, "continue_album_work") as resume:
+            result = album_work_worker.handler({"Records": work}, SimpleNamespace(get_remaining_time_in_millis=lambda: 1000))
+        resume.assert_not_called(); self.assertEqual(len(result["batchItemFailures"]), 2)
+        # The public refresh queue only invalidates; album work that lands there
+        # is discarded instead of being run by the wrong consumer.
+        with patch.object(cache_invalidation_worker, "invalidate_public_api_batch") as invalidate:
+            result = cache_invalidation_worker.handler({"Records": [*work, catalog]}, CONTEXT)
+        invalidate.assert_called_once()
+        self.assertTrue(result["invalidated"]); self.assertNotIn("batchItemFailures", result)
 
     def test_queue_invocation_validates_and_closes_response_stream(self):
         stream = io.BytesIO(b'{"statusCode":202}')
         client = Mock(); client.invoke.return_value = {"Payload": stream}
         with patch.dict(os.environ, {"VISIBILITY_WORKER_FUNCTION_NAME": "existing-worker"}), patch.object(boto3.session.Session, "client", return_value=client):
-            cache_invalidation_worker._continue_album_work({"kind": "album-visibility", "albumId": ALBUM})
+            album_work_worker.continue_album_work({"kind": "album-visibility", "albumId": ALBUM})
         self.assertTrue(stream.closed)
         self.assertEqual(json.loads(client.invoke.call_args.kwargs["Payload"]), {"source": "album-visibility", "albumId": ALBUM})
 
