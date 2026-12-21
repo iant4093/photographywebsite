@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { prebuilt, prebuildWhenIdle, likelyRoomQuality } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, InstanceColors, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, InstanceColors, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
 import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost } from './ForestSet'
 import { MOSS, SUN_SIDE, barkUV, mossy, trunkGeometry } from './forestShapes'
@@ -160,70 +160,71 @@ const pathTexture = () => paintedTexture('forest-path', 512, (context, size, ran
     }
 }, { repeat: [1, 1 / 2.4] })
 
-// Bark: deep vertical furrows between corky plates, with lichen.
-const barkTexture = () => paintedTexture('forest-bark-4', 512, (context, size, random) => {
-    context.fillStyle = '#8a7660'
+// Bark: long corky ridges that split and join up the trunk, each cracked across
+// into plates, over dark furrows, with grey weathering and lichen.
+const barkTexture = () => paintedTexture('forest-bark-6', 512, (context, size, random) => {
+    context.fillStyle = '#2b2119'
     context.fillRect(0, 0, size, size)
-    for (let index = 0; index < 260; index += 1) {
-        const x = random() * size
-        const y = random() * size
-        const w = 6 + random() * 16
-        const h = 30 + random() * 90
-        const tone = 110 + random() * 60
-        wrapped(context, size, x, y, 120, () => {
-            context.fillStyle = `rgb(${tone},${tone * 0.86},${tone * 0.7})`
-            context.beginPath(); context.ellipse(0, 0, w, h / 2, 0, 0, Math.PI * 2); context.fill()
-        })
-    }
-    // Fibre and grain over the plates: short streaks up the trunk, light and dark, and fine grit.
-    for (let index = 0; index < 3200; index += 1) {
-        const x = random() * size
-        const y = random() * size
-        const h = 4 + random() * 22
-        const light = random() < 0.45
-        const alpha = 0.12 + random() * 0.2
-        wrapped(context, size, x, y, 30, () => {
-            context.fillStyle = light ? `rgba(196,172,140,${alpha})` : `rgba(40,30,20,${alpha + 0.08})`
-            context.fillRect(0, 0, 1 + (index % 3 === 0 ? 1 : 0), h)
-        })
-    }
-    for (let index = 0; index < 7000; index += 1) {
-        context.fillStyle = random() < 0.5 ? 'rgba(30,22,14,0.35)' : 'rgba(210,190,160,0.25)'
-        context.fillRect(random() * size, random() * size, 1, 1)
-    }
-    for (let index = 0; index < 70; index += 1) {
-        const x0 = random() * size
-        const width = 2 + random() * 5
-        context.strokeStyle = `rgba(28,20,14,${0.6 + random() * 0.35})`
-        context.lineWidth = width
-        // Wandering, but periodic top to bottom so the tile has no seam.
-        const waves = [[1, random() * 6, 3 + random() * 6], [2 + Math.floor(random() * 3), random() * 6, 1 + random() * 3], [7, random() * 6, 0.8]]
-        for (const dx of [-size, 0, size]) {
-            context.beginPath()
-            for (let y = 0; y <= size; y += 8) {
-                const x = x0 + dx + waves.reduce((sum, [k, p, a]) => sum + a * Math.sin(y / size * Math.PI * 2 * k + p), 0)
-                context.lineTo(x, y)
+    const columns = 11
+    const step = size / columns
+    // Each ridge wanders on the same slow waves as its neighbours, so furrows stay open between them.
+    const drift = (column, y) => Math.sin(y / size * Math.PI * 2 + column * 1.9) * 7 + Math.sin(y / size * Math.PI * 4 + column * 0.8) * 4.5 + Math.sin(y / size * Math.PI * 10 + column * 2.7) * 1.8
+    for (const pass of [0, 1]) for (let column = 0; column < columns; column += 1) {
+        let y = random() * 60
+        const end = y + size
+        while (y < end - 14) {
+            const h = Math.min(end - y, 26 + random() * 74)
+            const w = step * (0.66 + random() * 0.4) * (pass ? 0.72 : 1)
+            const tone = (pass ? 128 : 96) + random() * 40
+            const skew = (random() - 0.5) * 6
+            const cx = (column + 0.5) * step
+            const jag = Array.from({ length: 9 }, () => (random() - 0.5) * 4.5)
+            const plate = (dx, dy, grow) => {
+                context.beginPath()
+                for (let k = 0; k <= 8; k += 1) {
+                    const t = k / 8
+                    const pinch = Math.sin(Math.PI * Math.min(0.94, Math.max(0.06, t))) ** 0.32
+                    context.lineTo(cx + drift(column, y + t * h) - (w / 2 + grow) * pinch + jag[k] + dx, y + t * h + dy + skew * 0.4)
+                }
+                for (let k = 8; k >= 0; k -= 1) {
+                    const t = k / 8
+                    const pinch = Math.sin(Math.PI * Math.min(0.94, Math.max(0.06, t))) ** 0.32
+                    context.lineTo(cx + drift(column, y + t * h) + (w / 2 + grow) * pinch + jag[8 - k] + dx, y + t * h + dy - skew * 0.4)
+                }
+                context.closePath(); context.fill()
             }
-            context.stroke()
+            for (const oy of [0, -size]) for (const ox of [-size, 0, size]) {
+                if ((column > 0 && ox > 0) || (column < columns - 1 && ox < 0)) continue
+                context.save(); context.translate(ox, oy)
+                context.fillStyle = 'rgba(18,13,9,0.55)'; plate(2.4, 3, 1.5)
+                context.fillStyle = `rgb(${tone * 0.8},${tone * 0.69},${tone * 0.56})`; plate(0, 0, 0)
+                context.fillStyle = `rgb(${tone},${tone * 0.88},${tone * 0.74})`; plate(-1.6, -1.8, -w * 0.13)
+                context.restore()
+            }
+            y += h + 2.5
         }
     }
-    for (let index = 0; index < 220; index += 1) {
-        const x = random() * size
-        const y = random() * size
-        context.strokeStyle = `rgba(30,22,15,${0.35 + random() * 0.35})`
-        context.lineWidth = 1 + random()
-        context.beginPath(); context.moveTo(x, y); context.lineTo(x + 6 + random() * 14, y + (random() - 0.5) * 4); context.stroke()
+    // Fibre up the plates, cracks across them, and grit.
+    for (let index = 0; index < 4200; index += 1) {
+        const light = random() < 0.5
+        context.fillStyle = light ? `rgba(206,186,156,${0.08 + random() * 0.18})` : `rgba(26,18,12,${0.14 + random() * 0.24})`
+        context.fillRect(random() * size, random() * size, 1, 4 + random() * 20)
     }
-    for (let index = 0; index < 50; index += 1) {
+    for (let index = 0; index < 340; index += 1) {
         const x = random() * size
         const y = random() * size
-        const r = 3 + random() * 10
-        wrapped(context, size, x, y, 14, () => {
-            context.fillStyle = random() < 0.5 ? 'rgba(160,170,120,0.45)' : 'rgba(110,130,60,0.5)'
-            context.beginPath(); context.arc(0, 0, r, 0, Math.PI * 2); context.fill()
+        context.strokeStyle = `rgba(24,16,10,${0.3 + random() * 0.4})`
+        context.lineWidth = 0.7 + random() * 1.2
+        context.beginPath(); context.moveTo(x, y); context.lineTo(x + 7 + random() * 15, y + (random() - 0.5) * 6); context.stroke()
+    }
+    for (let index = 0; index < 90; index += 1) {
+        const r = 2 + random() * 9
+        const colour = pick(random, ['rgba(168,178,140,0.32)', 'rgba(118,138,72,0.36)', 'rgba(190,192,176,0.25)'])
+        wrapped(context, size, random() * size, random() * size, 14, () => {
+            for (let k = 0; k < 7; k += 1) { context.fillStyle = colour; context.beginPath(); context.arc(Math.cos(k * 2.4) * r * 0.6, Math.sin(k * 2.4) * r * 0.6, r * 0.42, 0, Math.PI * 2); context.fill() }
         })
     }
-}, { repeat: [3, 2.2] })
+}, { repeat: [3, 1.6] })
 
 // The cut face of a log, weathered: rings under a grey wash, radial checks
 // opened by drying, a dark bark rim and green algae creeping in from it.
@@ -377,22 +378,6 @@ const bloomTexture = () => paintedTexture('forest-bloom', 128, context => {
     context.beginPath(); context.arc(0, 0, 13, 0, Math.PI * 2); context.fill()
 })
 
-const rockTexture = () => paintedTexture('forest-rock-2', 512, (context, size, random) => {
-    speckle(context, size, random, {
-        base: '#8c887c', flecks: ['#77746a', '#a29e90', '#5c5a52', '#b0ab9c', '#6f6c60'],
-        blotches: [['rgba(60,58,52,0.45)', 30, 60], ['rgba(170,166,150,0.4)', 30, 50], ['rgba(150,160,110,0.35)', 16, 30]], count: 18000,
-    })
-    for (let index = 0; index < 40; index += 1) {
-        context.strokeStyle = 'rgba(40,38,34,0.6)'
-        context.lineWidth = 1 + random() * 1.5
-        let x = random() * size
-        let y = random() * size
-        context.beginPath(); context.moveTo(x, y)
-        for (let step = 0; step < 6; step += 1) { x += (random() - 0.5) * 40; y += (random() - 0.5) * 40; context.lineTo(x, y) }
-        context.stroke()
-    }
-}, { repeat: [2, 2] })
-
 // A far treeline painted as a matte: the wood going back in four depths,
 // each further one washed paler by the haze, trunks with a lit edge rising
 // into a continuous canopy, spruces among the oaks, undergrowth at the foot
@@ -527,11 +512,11 @@ const MATERIALS = {
     },
     get logEnd() { return this._logEnd ??= new THREE.MeshStandardMaterial({ map: logEndTexture(), ...reliefMaps(logEndTexture(), { strength: 2 }) }) },
     get rock() {
-        return this._rock ??= new THREE.MeshStandardMaterial({ map: rockTexture(), ...reliefMaps(rockTexture(), { strength: 3, roughness: [0.95, 0.7] }), vertexColors: true })
+        return this._rock ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#b9b4a4', roughness: 0.88, vertexColors: true }), { scale: 1.7, moss: 0.85 })
     },
-    get pebble() { return this._pebble ??= new THREE.MeshStandardMaterial({ map: rockTexture(), ...reliefMaps(rockTexture(), { strength: 3, roughness: [0.9, 0.5] }) }) },
+    get pebble() { return this._pebble ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#c4bfb0', roughness: 0.7 }), { scale: 6, cleft: 0.4 }) },
     // Stream stones: darker and glossy where the water keeps them wet.
-    get wetStone() { return this._wetStone ??= new THREE.MeshStandardMaterial({ map: rockTexture(), ...reliefMaps(rockTexture(), { strength: 3, roughness: [0.5, 0.22] }), vertexColors: true }) },
+    get wetStone() { return this._wetStone ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#8f8b80', roughness: 0.3, vertexColors: true }), { scale: 4, cleft: 0.4 }) },
     get leaves() { return this._leaves ??= swaying(new THREE.MeshStandardMaterial({ map: leafTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.75, vertexColors: true }), 0.06, 'forest-sway', [1.3, 1.1]) },
     get fern() { return this._fern ??= swaying(new THREE.MeshStandardMaterial({ map: fernTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.8, vertexColors: true }), 0.05, 'forest-sway', [1.3, 1.1]) },
     get litter() { return this._litter ??= new THREE.MeshStandardMaterial({ map: litterTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }) },
@@ -1704,7 +1689,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
 }
 
 prebuildWhenIdle([
-    floorTexture, pathTexture, barkTexture, rockTexture, leafTexture, fernTexture,
+    floorTexture, pathTexture, barkTexture, leafTexture, fernTexture,
     () => treelineTexture(...TREELINES.near),
     () => treelineTexture(...TREELINES.far),
     () => { const theme = museumPhotoTheme('forest'); if (theme) buildGrassOnce(theme) },

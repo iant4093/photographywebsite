@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
 import { KoiFood, ZenLanterns } from './ZenProps'
 import { ZenLife } from './ZenLife'
 import { useSeason } from './roomAmbience'
@@ -416,7 +416,7 @@ const padTexture = () => paintedTexture('zen-lilypad', 256, context => {
 
 const MATERIALS = {
     get stone() {
-        return this._stone ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.95, 0.65] }), vertexColors: true })
+        return this._stone ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#dcdad2', roughness: 0.82, vertexColors: true }), { scale: 2.6, cleft: 0.35, moss: 0.3, mossColor: '#5c6f36', dark: '#77746c', light: '#e4e0d4' })
     },
     get pebble() { return this._pebble ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.8, 0.4] }) }) },
     get moss() { return this._moss ??= new THREE.MeshStandardMaterial({ map: mossTexture(), ...reliefMaps(mossTexture(), { strength: 4, roughness: [1, 0.85] }), color: '#c8d2b4', vertexColors: true }) },

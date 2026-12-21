@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { Glow, glowTexture, GLSL_NOISE, InstanceColors, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
+import { Glow, glowTexture, GLSL_NOISE, InstanceColors, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, stoneSurface, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -62,11 +62,6 @@ const brassTexture = (repeat = [1, 1]) => paintedTexture('reef-brass', 512, (con
         context.stroke()
     }
 }, { repeat })
-
-const rockTexture = () => paintedTexture('reef-rock', 512, (context, size, random) => speckle(context, size, random, {
-    base: '#5a5a52', flecks: ['#4a4a44', '#6c6a5e', '#3a3a36', '#7d7a6a', '#5e6e5a', '#8a5a6a'],
-    blotches: [['rgba(20,20,18,0.45)', 26, 60], ['rgba(90,140,90,0.35)', 22, 55], ['rgba(170,90,120,0.25)', 14, 40]], count: 18000, flecksSize: [0.8, 3],
-}), { repeat: [2, 2] })
 
 // Meandering grooves for brain coral.
 const brainTexture = () => paintedTexture('reef-brain', 512, (context, size, random) => {
@@ -695,10 +690,9 @@ function Corals({ quality, planters }) {
 
 // Boulders outside the dome, crusted with barnacles.
 function Boulders({ quality }) {
-    const rock = rockTexture()
     // Coloured by the stone's own vertex paint; the rock texture only roughens its surface.
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ ...reliefMaps(rock, { strength: 3, roughness: [0.95, 0.7] }), color: '#d8d4c8',
-        vertexColors: true, emissive: '#123a3a', emissiveIntensity: 0.3 }), [rock])
+    const material = useMemo(() => stoneSurface(new THREE.MeshStandardMaterial({ color: '#d8d4c8', roughness: 0.9,
+        vertexColors: true, emissive: '#123a3a', emissiveIntensity: 0.3 }), { scale: 1.3, bump: 1.4, moss: 0.55, mossColor: '#4f7a5a' }), [])
     const barnacleMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), 'stone', { scale: 30, pits: 0.5, grime: 0.2 }), [])
     const shapes = useMemo(() => [prebuilt('reef-boulder:0', () => boulderGeometry(141)), prebuilt('reef-boulder:1', () => boulderGeometry(147))], [])
     const barnacle = useMemo(() => bake([[new THREE.CylinderGeometry(0.025, 0.06, 0.07, 7, 1, true).translate(0, 0.035, 0), C('#d8d0c0')],
@@ -908,9 +902,8 @@ function Jellyfish({ quality }) {
 // Volcanic vents outside the glass, each sending up a column of bubbles.
 function Vents({ quality }) {
     const vents = useMemo(() => [[-11, -22], [12, -4], [-13, -3], [10, -25]].map(([x, z], index) => ({ x, z, index, scale: 0.8 + (index % 3) * 0.15 })), [])
-    const rock = rockTexture()
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 3.4, roughness: [0.95, 0.75] }), vertexColors: true,
-        emissive: '#2a1206', emissiveIntensity: 0.4 }), [rock])
+    const material = useMemo(() => stoneSurface(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9,
+        emissive: '#2a1206', emissiveIntensity: 0.4 }), { scale: 2.6, bump: 1.6, light: '#f4e8d4', dark: '#6a5a4c' }), [])
     // Lumpy mineral chimneys, a little different each: dark sulphide stacks
     // banded in rust and ochre, crusted pale round the hot lip.
     const chimneys = useMemo(() => [1, 2].map(seed => bake([[chimneyGeometry(seed), point => {
@@ -1263,9 +1256,9 @@ function BrassFrame({ screen, photo, portal, brass, dark }) {
 }
 
 // Mounds of live rock for the coral gardens inside the dome.
-function Planters({ planters, rock }) {
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 3.4, roughness: [0.95, 0.7] }), vertexColors: true,
-        color: '#f4ece4', emissive: '#1a2a28', emissiveIntensity: 0.45 }), [rock])
+function Planters({ planters }) {
+    const material = useMemo(() => stoneSurface(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88,
+        color: '#f4ece4', emissive: '#1a2a28', emissiveIntensity: 0.45 }), { scale: 2.8, bump: 1.4 }), [])
     return <group>
         {planters.map(({ geometry, position, rotationY, scale }, index) => <mesh key={index} geometry={geometry} material={material}
             position={position} rotation={[0, rotationY, 0]} scale={scale} />)}
@@ -1536,10 +1529,8 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     // Two rubble gardens, alternated along the glass.
     const gardens = useMemo(() => [prebuilt('reef-rubble:0', () => rubbleGardenGeometry(11)), prebuilt('reef-rubble:1', () => rubbleGardenGeometry(29, '#f0a050', '#a8b4e0'))], [])
     const gardenItems = useMemo(() => [clusters.filter((_, index) => index % 2 === 0), clusters.filter((_, index) => index % 2 === 1)], [clusters])
-    const clumpRock = useMemo(() => {
-        const map = rockTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 3, roughness: [0.95, 0.7] }), color: '#d8ccbc', emissive: '#1a2a28', emissiveIntensity: 0.4 })
-    }, [])
+    const clumpRock = useMemo(() => stoneSurface(new THREE.MeshStandardMaterial({ color: '#d8ccbc', roughness: 0.9, emissive: '#1a2a28', emissiveIntensity: 0.4 }),
+        { scale: 2.4, bump: 1.3, moss: 0.4, mossColor: '#5a7a5c' }), [])
     useLayoutEffect(() => () => clumpRock.dispose(), [clumpRock])
     const clumpMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#10181a', emissiveIntensity: 0.35 }), 'stone', CORAL), [])
     const mounds = useMemo(() => driftsGeometry(drifts), [drifts])
@@ -1700,7 +1691,6 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
     const skyRef = useRef(null)
     const raysRef = useRef(null)
     useShaderTime([sand])
-    const rock = rockTexture()
     const brass = useMemo(() => {
         const map = brassTexture()
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: [0.55, 0.28] }), metalness: 0.5, color: '#f6e0b0',
@@ -1725,7 +1715,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
             <Dome />
             <PortholeLamps angles={lampAngles} />
             <Vents quality={quality} />
-            <Planters planters={planters} rock={rock} />
+            <Planters planters={planters} />
             <DomeDetails theme={theme} quality={quality} brass={brass} wood={wood} sand={sand} room={world} active={visible} />
             <EntranceDetails theme={theme} brass={brass} />
             <TreasureChest obstacle={theme.obstacles[3]} wood={wood} brass={brass} scope={world} active={visible} />

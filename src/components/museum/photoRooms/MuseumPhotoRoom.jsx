@@ -141,6 +141,13 @@ function ThemeLights({ theme, sun, spotlightSlots }) {
     </>
 }
 
+// Raises a scene's reflections; returns how to put them back.
+function strengthenReflections(scene, factor) {
+    const before = scene.environmentIntensity
+    scene.environmentIntensity = before * factor
+    return () => { scene.environmentIntensity = before }
+}
+
 const TEXTURE_UPLOADS_PER_FRAME = 3
 
 function Ready({ onReady }) {
@@ -186,6 +193,12 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         room.current.environmentIntensity = scene.environmentIntensity
         room.current.fog = scene.fog
     }, [scene])
+    // Shown, the room is drawn as part of the page's scene, whose one
+    // reflection map is all its metal and glass have to mirror: as strong as
+    // the room's own light suits while a visitor is inside.
+    useLayoutEffect(() => {
+        return visible ? strengthenReflections(scene, theme.light.reflections ?? 1) : undefined
+    }, [scene, theme, visible])
     const warmed = useRef(false)
     const warmView = useRef(null)
     const uploads = useRef([])

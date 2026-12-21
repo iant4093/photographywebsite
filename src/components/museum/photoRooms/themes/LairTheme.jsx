@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, glowTexture, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
+import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, glowTexture, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -750,13 +750,21 @@ const UNDERGLOW = `
 float lavaBelow = smoothstep(4.5, 10.8, abs(vLavaWorld.x)) * (0.5 + 0.5 * kitNoise(vLavaWorld * 0.7)) * (1.0 + smoothstep(8.6, 6.2, vLavaWorld.y));
 totalEmissiveRadiance += vec3(4.0, 1.2, 0.28) * diffuseColor.rgb * lavaBelow * lavaHeat;`
 
+// The columns stand between deck and trench: lit up their lava side, dying away with height.
+const COLUMN_GLOW = `
+float lavaSide = smoothstep(8.1, 9.5, abs(vLavaWorld.x)) * smoothstep(4.6, 0.0, vLavaWorld.y);
+totalEmissiveRadiance += vec3(2.2, 0.62, 0.14) * diffuseColor.rgb * lavaSide * lavaHeat;`
+
 function Cave({ theme, alarm, ambience }) {
-    const { wall, ceiling, basalt, hotRock, dripstone } = useMemo(() => {
+    const { wall, ceiling, columnRock, hotRock, dripstone } = useMemo(() => {
         const rock = rockTexture()
         const relief = reliefMaps(rock, { strength: 2.6, roughness: [0.92, 0.72] })
         const basalt = new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#7d716a', flatShading: true })
         return {
-            basalt, hotRock: hotRockMaterial(basalt),
+            hotRock: stoneSurface(hotRockMaterial(basalt), { scale: 1.8, cleft: 1, bump: 1.4, dark: '#5c4a42', light: '#d0b4a2' }),
+            // The columns: jointed basalt, lit from below on the lava's side.
+            columnRock: stoneSurface(lavaLit(new THREE.MeshStandardMaterial({ color: '#75665e', roughness: 0.82, flatShading: true }), 'lair-column-glow', COLUMN_GLOW),
+                { scale: 1.5, cleft: 1, bump: 1.5, dark: '#54463f', light: '#d8c0b0' }),
             wall: lavaCrackMaterial(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#c8ac9a', vertexColors: true, emissive: '#ff5a1a', emissiveIntensity: 1.0 })),
             ceiling: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#80706a', vertexColors: true }), 'lair-underglow', UNDERGLOW),
             // Stalactites catch a little of the lava's light from below.
@@ -839,7 +847,8 @@ function Cave({ theme, alarm, ambience }) {
         }
         return result
     }, [theme])
-    const column = useMemo(() => new THREE.CylinderGeometry(0.42, 0.45, 1, 6), [])
+    // Hexagonal, with a worn chamfer round the top so each reads as its own stone.
+    const column = useMemo(() => new THREE.LatheGeometry([[0.455, -0.5], [0.42, -0.42], [0.42, 0.485], [0.38, 0.5], [0, 0.5]].map(([r, y]) => new THREE.Vector2(r, y)), 6), [])
     const half = theme.width / 2
     return <group>
         <mesh geometry={geometries.right} material={wall} position={[half + 0.6, 4.6, -13]} rotation={[0, -Math.PI / 2, 0]} />
@@ -851,7 +860,7 @@ function Cave({ theme, alarm, ambience }) {
         <mesh geometry={geometries.ceiling} material={ceiling} position={[0, theme.height + 0.4, -13]} rotation={[Math.PI / 2, 0, 0]} />
         {spikes.map((spike, index) => <Instances key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
         <Instances geometry={boulder} material={hotRock} items={boulders} />
-        <Instances geometry={column} material={basalt} items={columns} />
+        <Instances geometry={column} material={columnRock} items={columns} />
     </group>
 }
 

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { blurredLayer, Glow, glowTexture, GLSL_NOISE, Instances, paintedTexture, Particles, PhotoScreen, reliefMaps, seeded, SkyDome, speckle, surfaceDetail, useTime } from '../kit'
+import { blurredLayer, Glow, glowTexture, GLSL_NOISE, iceSurface, Instances, paintedTexture, Particles, PhotoScreen, reliefMaps, stoneSurface, seeded, SkyDome, speckle, surfaceDetail, useTime } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -315,7 +315,7 @@ function mountainGeometry({ radius, base, height, seed, rock, snow, haze, hazeAm
 function crystalGeometry() {
     const prism = new THREE.CylinderGeometry(0.18, 0.22, 0.75, 6, 1).translate(0, 0.375, 0)
     const tip = new THREE.ConeGeometry(0.18, 0.25, 6).translate(0, 0.875, 0)
-    return bake([[prism, p => C('#3f8fc4').lerp(C('#bfeaff'), Math.min(1, p.y / 0.75))], [tip, C('#e8fbff')]])
+    return bake([[prism, p => C('#3f8fc4').lerp(C('#bfeaff'), Math.min(1, p.y / 0.75))], [tip, p => C('#a9e2fb').lerp(C('#eefcff'), THREE.MathUtils.clamp((p.y - 0.75) / 0.22, 0, 1))]])
 }
 
 // Snowfield: flat where visitors walk, rising into drifts and ridges beyond
@@ -1254,15 +1254,14 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         const map = snowPropTexture()
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.6, roughness: [0.9, 0.6] }), emissive: '#16304a', emissiveIntensity: 0.22 })
     }, [])
-    const rock = rockTexture()
     const bark = barkTexture()
-    const rockMaterial = useMemo(() => snowRockMaterial({ map: rock, ...reliefMaps(rock, { strength: 2.8, roughness: [0.95, 0.65] }), color: '#e6e6e6',
-        emissive: '#3a4a5e', emissiveIntensity: 0.5 }), [rock])
+    const rockMaterial = useMemo(() => stoneSurface(snowRockMaterial({ color: '#f2f0ec', roughness: 0.85,
+        emissive: '#3a4a5e', emissiveIntensity: 0.5 }), { scale: 1.8, bump: 1.3 }), [])
     const glacier = glacierTexture()
     const rimMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: glacier, ...reliefMaps(glacier, { strength: 2.2, roughness: [0.4, 0.06], invert: true }),
         metalness: 0.1, emissive: '#3a8cc0', emissiveIntensity: 0.32 }), [glacier])
-    const crystalMaterial = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.08, metalness: 0.2, flatShading: true,
-        emissive: '#2a88c0', emissiveIntensity: 0.6 }), [])
+    const crystalMaterial = useMemo(() => iceSurface(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.06, metalness: 0.1, flatShading: true,
+        emissive: '#2a88c0', emissiveIntensity: 0.55 }), { scale: 1.9 }), [])
     const crystalShape = useMemo(() => crystalGeometry(), [])
     const rocks = useMemo(() => theme.obstacles.slice(2, 6), [theme])
     // The rocks and the boulders out on the snow, in one geometry.
@@ -1292,7 +1291,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <IceMonolith screen={world.screen} photo={photo} portal={world.print} rimMaterial={rimMaterial}
             crystals={<group name="asset:crystals" userData={{ soft: true }}><Instances geometry={crystalShape} material={crystalMaterial} items={crystals.items} /></group>} />
         <Glows items={crystals.glows} color="#7fe6ff" opacity={0.18} softness={2} />
-        <Campfire position={[fire[0], 0, fire[2]]} quality={quality} bark={bark} rock={rock} snowProp={snowProp} light={theme.points?.[0]} scope={world} active={visible} />
+        <Campfire position={[fire[0], 0, fire[2]]} quality={quality} bark={bark} rock={rockTexture()} snowProp={snowProp} light={theme.points?.[0]} scope={world} active={visible} />
         <CampDetails theme={theme} quality={quality} bark={bark} snowProp={snowProp} />
         <Woodpile position={[woodpile.position[0], 0, woodpile.position[2]]} rotationY={woodpile.rotationY} bark={bark} snowProp={snowProp} />
         <Igloo obstacle={theme.obstacles[1]} snowProp={snowProp} />

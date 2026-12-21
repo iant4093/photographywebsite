@@ -972,3 +972,118 @@ export function surfaceDetail(material, preset = 'bareMetal', overrides = {}) {
 // The gallery's canvas usually exists before this module loads; take its
 // renderer now, so idle-time prebuilds (before any room mounts) get relief.
 onMuseumKitRenderer(setKitRenderer)
+
+// ------------------------------------------------------------ rock and ice
+
+// Natural stone worked out in the shader from position, so a boulder has no
+// seams or stretched texels and stays crisp from across the room to arm's
+// length: broad tone, weathered clefts, grain, and moss (or snow, or weed)
+// settling on whatever faces up. The material's colour (and vertex paint)
+// tints it. One program whatever the numbers.
+//   stoneSurface(new THREE.MeshStandardMaterial({ color: '#8d897c' }), { moss: 0.7 })
+const ROCK_PARS = /* glsl */`
+uniform vec4 rockShape; // scale, cleft depth, bump, moss amount
+uniform vec3 rockDark; uniform vec3 rockLight; uniform vec3 rockMoss; uniform float rockLocal;
+varying vec3 vRockPos; varying vec3 vRockNormal;
+float rockFbm(vec3 p) { return kitNoise(p) * 0.55 + kitNoise(p * 2.1 + 3.7) * 0.29 + kitNoise(p * 4.3 + 9.1) * 0.16; }`
+const ROCK_COLOR = /* glsl */`
+vec3 rockP = vRockPos * rockShape.x;
+float rockPixel = length(fwidth(rockP));
+float rockBroad = rockFbm(rockP * 0.55 + 11.0);
+float rockMid = rockFbm(rockP * 2.4 + rockBroad * 1.3);
+float rockFine = mix(0.5, rockFbm(rockP * 10.0), 1.0 - smoothstep(0.08, 0.3, rockPixel));
+float rockGrain = mix(0.5, kitNoise(rockP * 46.0), 1.0 - smoothstep(0.02, 0.07, rockPixel));
+// Clefts: where a warped noise crosses its middle, wide ones and hairlines.
+float rockWarp = rockBroad * 2.2 + rockMid * 0.5;
+float rockCleft = 1.0 - smoothstep(0.0, 0.045 + rockPixel * 0.05, abs(kitNoise(rockP * vec3(0.9, 1.3, 0.9) + rockWarp) - 0.5));
+float rockHair = (1.0 - smoothstep(0.0, 0.03, abs(kitNoise(rockP * 2.9 + rockWarp + 7.0) - 0.5))) * (1.0 - smoothstep(0.1, 0.35, rockPixel));
+rockCleft = max(rockCleft * smoothstep(0.35, 0.65, rockMid + 0.1), rockHair * 0.55) * rockShape.y;
+float rockTone = clamp(rockBroad * 0.45 + rockMid * 0.45 + rockFine * 0.35 - 0.12 + (rockGrain - 0.5) * 0.22, 0.0, 1.0);
+vec3 rockColour = mix(rockDark, rockLight, smoothstep(0.22, 0.82, rockTone));
+rockColour *= 1.0 - rockCleft * 0.62;
+float rockGrown = smoothstep(0.42, 0.78, normalize(vRockNormal).y * 0.75 + (rockMid - 0.5) * 0.9 + (rockFine - 0.5) * 0.5 + rockCleft * 0.15) * rockShape.w;
+diffuseColor.rgb *= mix(rockColour, rockMoss * (0.6 + 0.8 * rockFine), rockGrown);
+float rockHeight = rockBroad * 0.02 + rockMid * 0.018 + rockFine * 0.007 + rockGrain * 0.0016 - rockCleft * 0.02 + rockGrown * (0.004 + rockFine * 0.006);`
+const ROCK_NORMAL = /* glsl */`
+{
+    vec3 rockX = dFdx(-vViewPosition);
+    vec3 rockY = dFdy(-vViewPosition);
+    vec3 rockR1 = cross(rockY, normal);
+    vec3 rockR2 = cross(normal, rockX);
+    float rockDet = dot(rockX, rockR1) * faceDirection;
+    float rockH = rockHeight * rockShape.z / rockShape.x * 2.0;
+    vec3 rockBumped = normalize(abs(rockDet) * normal - sign(rockDet) * (dFdx(rockH) * rockR1 + dFdy(rockH) * rockR2));
+    normal = normalize(mix(normal, rockBumped, 1.0 - smoothstep(0.35, 1.1, rockPixel)));
+}`
+export function stoneSurface(material, { scale = 1.6, cleft = 0.8, bump = 1, moss = 0, mossColor = '#4d6128', dark = '#6d6a62', light = '#d6d1c2', local = false } = {}) {
+    const uniforms = {
+        rockShape: { value: new THREE.Vector4(scale, cleft, bump, moss) }, rockLocal: { value: local ? 1 : 0 },
+        rockDark: { value: new THREE.Color(dark) }, rockLight: { value: new THREE.Color(light) }, rockMoss: { value: new THREE.Color(mossColor) },
+    }
+    // Over whatever the material already patches (snow lying on it, lava light under it).
+    const previous = material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile ? null : material.onBeforeCompile
+    const previousKey = previous ? material.customProgramCacheKey() : ''
+    material.onBeforeCompile = (shader, renderer) => {
+        previous?.call(material, shader, renderer)
+        Object.assign(shader.uniforms, uniforms)
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float rockLocal;\nvarying vec3 vRockPos;\nvarying vec3 vRockNormal;')
+            .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+            {
+                vec4 rockAt = vec4(transformed, 1.0);
+                vec3 rockN = objectNormal;
+                #ifdef USE_INSTANCING
+                    rockAt = instanceMatrix * rockAt;
+                    rockN = mat3(instanceMatrix) * rockN;
+                #endif
+                vRockPos = mix((modelMatrix * rockAt).xyz, position, rockLocal);
+                vRockNormal = normalize(mat3(modelMatrix) * rockN);
+            }`)
+        shader.fragmentShader = shader.fragmentShader
+            .replace('void main() {', `${shader.fragmentShader.includes('float kitHash(') ? '' : GLSL_NOISE}\n${ROCK_PARS}\nvoid main() {`)
+            .replace('#include <color_fragment>', `#include <color_fragment>\n${ROCK_COLOR}`)
+            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * mix(1.12, 0.8, rockTone) + rockCleft * 0.15 + rockGrown * 0.2, 0.05, 1.0);')
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${ROCK_NORMAL}`)
+    }
+    material.customProgramCacheKey = () => `kit-rock${previousKey}`
+    return material
+}
+
+// Clear ice: light caught inside it. Fractures and bubbles are looked up a
+// little behind the surface, along the view, so they slide against the faces
+// as you move; edges brighten where you look along them.
+export function iceSurface(material, { scale = 2.4, depth = 0.22, glow = '#9fe6ff', local = false } = {}) {
+    const uniforms = { iceShape: { value: new THREE.Vector3(scale, depth, local ? 1 : 0) }, iceGlow: { value: new THREE.Color(glow) } }
+    material.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms, uniforms)
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform vec3 iceShape;\nvarying vec3 vIcePos;\nvarying vec3 vIceEye;')
+            .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+            {
+                vec4 iceAt = vec4(transformed, 1.0);
+                #ifdef USE_INSTANCING
+                    iceAt = instanceMatrix * iceAt;
+                #endif
+                vec3 iceWorld = (modelMatrix * iceAt).xyz;
+                vIcePos = mix(iceWorld, position, iceShape.z);
+                vIceEye = iceWorld - cameraPosition;
+            }`)
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\n${GLSL_NOISE}\nuniform vec3 iceShape; uniform vec3 iceGlow; varying vec3 vIcePos; varying vec3 vIceEye;
+            float iceSheet(vec3 p) { float n = kitNoise(p + kitNoise(p * 0.7 + 4.0) * 1.6); return 1.0 - smoothstep(0.0, 0.05, abs(n - 0.5)); }`)
+            .replace('#include <color_fragment>', `#include <color_fragment>
+            vec3 iceIn = normalize(vIceEye) * iceShape.y;
+            float iceNear = iceSheet((vIcePos + iceIn * 0.5) * iceShape.x * vec3(1.6, 0.8, 1.6));
+            float iceFar = iceSheet((vIcePos + iceIn * 1.6) * iceShape.x * vec3(1.1, 0.6, 1.1) + 8.0);
+            float iceCloud = kitNoise((vIcePos + iceIn) * iceShape.x * 1.3 + 2.0) * 0.6 + kitNoise((vIcePos + iceIn * 2.2) * iceShape.x * 3.1) * 0.4;
+            float iceBubble = smoothstep(0.8, 0.88, kitNoise((vIcePos + iceIn * 0.8) * iceShape.x * 16.0)) * (1.0 - smoothstep(0.15, 0.5, length(fwidth(vIcePos)) * iceShape.x * 16.0));
+            diffuseColor.rgb *= 0.5 + iceCloud * 0.85;
+            diffuseColor.rgb += iceGlow * (iceNear * 0.42 + iceFar * 0.2 + iceBubble * 0.35);`)
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            float iceEdge = pow(1.0 - clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 2.6);
+            totalEmissiveRadiance *= 0.35 + iceCloud * 0.9;
+            totalEmissiveRadiance += iceGlow * (iceEdge * 0.55 + iceNear * 0.12 + iceFar * 0.07);`)
+    }
+    material.customProgramCacheKey = () => 'kit-ice'
+    return material
+}
