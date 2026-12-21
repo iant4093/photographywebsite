@@ -13,7 +13,7 @@ import { AccessHut, BillboardExtras, Crates, GardenCorner, HvacDetails, LiveSign
 import { box, partsBuilder } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites } from './DriveInRooftopMerged'
 import RooftopLife from './RooftopLife'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { useRoomLights, useSeason } from './roomLife'
 

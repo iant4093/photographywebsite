@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { Glow, PhotoScreen, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture } from '../kit'
+import { Glow, PhotoScreen, blurredLayer, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture } from '../kit'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { asset, board, compose, fitText, merge, part, pick } from './forestZenGeometry'
 import { MOSS, barkUV, birdhouseAt, mossy, trunkGeometry, woodUV } from './forestShapes'
-import { detailed, paperFibreTexture } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 
 // Firefly Glade's built things: the timber shrine round the photo, the
 // bench and the birdhouse beside it, the signpost by the entrance, the
@@ -85,6 +85,46 @@ const shakeTexture = () => paintedTexture('forest-shakes', 512, (context, size, 
         context.fillRect(0, row * h + h - 4, size, 4)
     }
 })
+
+// A dot drawn at (x, y) and its wrapped copies, so the texture tiles.
+function wrappedDot(context, size, x, y, r) {
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+        if (x + dx < -r || x + dx > size + r || y + dy < -r || y + dy > size + r) continue
+        context.beginPath(); context.arc(x + dx, y + dy, r, 0, Math.PI * 2); context.fill()
+    }
+}
+
+// Paper with long fibres and a few inclusions, for lanterns lit from inside
+// (white, so a material's colour gives the paper's tint).
+const paperFibreTexture = () => paintedTexture('forest-paper-fibre', 256, (context, size, random) => {
+    context.fillStyle = '#f4efe4'
+    context.fillRect(0, 0, size, size)
+    // Cloudy thickness: thicker paper glows a little less.
+    blurredLayer(context, size, 8, layer => {
+        for (let index = 0; index < 60; index += 1) {
+            layer.fillStyle = `rgba(${random() < 0.5 ? '190,180,160' : '255,255,250'},${0.25 + random() * 0.3})`
+            wrappedDot(layer, size, random() * size, random() * size, 8 + random() * 26)
+        }
+    })
+    context.lineCap = 'round'
+    for (let index = 0; index < 420; index += 1) {
+        const x = random() * size
+        const y = random() * size
+        const angle = random() * Math.PI
+        const length = 6 + random() * 30
+        context.strokeStyle = random() < 0.7 ? `rgba(150,136,110,${0.15 + random() * 0.25})` : `rgba(255,255,255,${0.3 + random() * 0.3})`
+        context.lineWidth = 0.5 + random() * 0.8
+        context.beginPath()
+        context.moveTo(x, y)
+        context.quadraticCurveTo(x + Math.cos(angle) * length * 0.5 + (random() - 0.5) * 6, y + Math.sin(angle) * length * 0.5 + (random() - 0.5) * 6,
+            x + Math.cos(angle) * length, y + Math.sin(angle) * length)
+        context.stroke()
+    }
+    for (let index = 0; index < 40; index += 1) {
+        context.fillStyle = `rgba(110,90,60,${0.2 + random() * 0.3})`
+        wrappedDot(context, size, random() * size, random() * size, 0.6 + random() * 1.4)
+    }
+}, { repeat: [2, 1] })
 
 const SET = {
     get oak() { return this._oak ??= new THREE.MeshStandardMaterial({ map: oakTexture(), ...reliefMaps(oakTexture(), { strength: 2.6, roughness: [0.92, 0.72] }), vertexColors: true }) },

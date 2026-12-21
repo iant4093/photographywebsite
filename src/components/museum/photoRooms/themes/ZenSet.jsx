@@ -6,7 +6,7 @@ import { playMuseumSound } from '../../museumSound'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { asset, bake, compose, merge, part } from './forestZenGeometry'
 import { WATER_Y, koiGeometry } from './zenShapes'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 

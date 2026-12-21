@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { paintedTexture, seeded, signTexture } from '../kit'
 import { box, cylinder, partsBuilder, roundedBox, sphere, torus, transform } from './DriveInRooftopParts'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 
 // The rooms behind the Starlight's windows, seen from the lot: the snack
 // bar's kitchen (a back counter with the hot-dog roller, popcorn warmer and

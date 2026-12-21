@@ -9,7 +9,7 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { createMuseumEmitter, playMuseumSound } from '../../museumSound'
 import { birdhouseAt } from './forestShapes'
 import { bake } from './forestZenGeometry'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 
 // Things to do in Firefly Glade: ring the shrine's bell (and fireflies rise
 // from the flowers), knock on the birdhouse (a robin pops out and flies off
@@ -243,10 +243,10 @@ export function ShrineBell({ screen, scope, active }) {
     const ready = useCooldown(1.4)
     const materials = useMemo(() => ({
         // Cast bronze with verdigris in its hollows, a forged iron bracket, a hemp rope.
-        bronze: detailed('bronze', { color: '#c08a36', metalness: 0.8, roughness: 0.34, emissive: '#ffb040', emissiveIntensity: 0, vertexColors: true }, { tile: 0.3 }),
-        hollow: detailed('iron', { color: '#120c06', roughness: 0.9 }, { tile: 0.3 }),
+        bronze: detailed('bronze', { color: '#c08a36', metalness: 0.8, roughness: 0.34, emissive: '#ffb040', emissiveIntensity: 0, vertexColors: true }, { tile: 0.3, local: true }),
+        hollow: detailed('iron', { color: '#120c06', roughness: 0.9 }, { tile: 0.3, local: true }),
         iron: detailed('iron', { color: '#2a2018', metalness: 0.5, roughness: 0.5 }),
-        rope: detailed('cloth', { vertexColors: true, roughness: 0.95 }, { tile: 0.12 }),
+        rope: detailed('cloth', { vertexColors: true, roughness: 0.95 }, { tile: 0.12, local: true }),
     }), [])
     const suzu = prebuilt('forest-suzu', suzuGeometry)
     const rope = prebuilt('forest-bell-rope', ropeGeometry)
@@ -458,7 +458,7 @@ export function StoneSkipping({ scope, active, ripples }) {
     const get = useThree(state => state.get)
     const throwState = useRef({ start: -Infinity, segments: [], last: Infinity, end: -Infinity, ring: 0, splash: 0, flashes: [0, 0, 0] })
     const geometry = useMemo(() => new THREE.SphereGeometry(0.045, 10, 6).scale(1, 0.38, 0.85), [])
-    const material = useMemo(() => detailed('stone', { color: '#8a867a', roughness: 0.7 }, { tile: 0.12, stain: ['#6a685e', 0.3] }), [])
+    const material = useMemo(() => detailed('stone', { color: '#8a867a', roughness: 0.7 }, { tile: 0.12, local: true, stain: ['#6a685e', 0.3] }), [])
     useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     const work = useMemo(() => ({ forward: new THREE.Vector3(), right: new THREE.Vector3() }), [])
     // Thrown by this visitor from their hand, or by someone else from the

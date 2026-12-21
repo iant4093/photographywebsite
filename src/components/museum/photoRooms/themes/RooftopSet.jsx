@@ -6,7 +6,7 @@ import { Breaker } from './RooftopProps'
 import { NEON, usePowered } from './RooftopPower'
 import { GlowPoints, GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox, shrubGeometry,
     sphere, torus, tube } from './DriveInRooftopParts'

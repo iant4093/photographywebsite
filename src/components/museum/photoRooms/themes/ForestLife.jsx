@@ -10,7 +10,7 @@ import {
     tintFog, useDaylight, useHappenings, useNightShade, usePuffs, useRoomLights, useSeason,
 } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 import './roomAmbienceSounds'
 
 // Firefly Glade through the day and the year, and what wanders through it:

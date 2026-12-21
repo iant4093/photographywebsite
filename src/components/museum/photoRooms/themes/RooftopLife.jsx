@@ -8,7 +8,7 @@ import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, 
 import { DriftField, HappeningLoop, SkyFlyer } from './SkyLife'
 import { box, cylinder, lathe, partsBuilder, sphere } from './DriveInRooftopParts'
 import './roomSounds'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 
 // The Neon Rooftop comes alive: the sky follows the visitor's clock (morning
 // haze over the towers, a sunset, the neon night), a downpour sweeps across

@@ -7,7 +7,7 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { POWER, POWER_SECONDS, mainsLive, neonLevel, seconds } from './RooftopPower'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 
 // Things to do on the Neon Rooftop: flip the breaker by the hut door (the
 // roof's neon goes out sign by sign and stutters back), stomp in a puddle,

@@ -8,7 +8,7 @@ import { playMuseumSound } from '../../museumSound'
 import { flutter, inFrame, reelAt, seconds } from './DriveInReel'
 import { Merged } from './DriveInRooftopMerged'
 import { box, cylinder, glowSprite, lathe, partsBuilder, roundedBox, sphere } from './DriveInRooftopParts'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 
 // Things to do at the Starlight Drive-In: honk any car's horn (its lights
 // flash with it), make popcorn at the snack stand, and change the reel in the

@@ -11,7 +11,7 @@ import {
 import { Flare } from './roomAmbienceParts'
 import './roomAmbienceSounds'
 import { WATER_Y, koiGeometry, pondBedY } from './zenShapes'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 
 // The Moon Garden through the day and the year, and its visitors: a heron
 // dropping in to fish at the pond, a breeze that rings the wind chime and

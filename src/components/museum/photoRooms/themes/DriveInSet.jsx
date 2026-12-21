@@ -4,7 +4,7 @@ import { Glow, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '
 import { GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { CANVAS, CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, bake, boothClutter, menuBoards, standKitchen, tileMaterial } from './DriveInInteriors'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { detailed, surfaceDetail } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 import { DRIVE_IN_MARQUEE, DRIVE_IN_TOWER as TOWER } from '../../../../utils/museumDriveInLot'
 import { bar, box, cylinder, lathe, metal, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
 
@@ -108,12 +108,12 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
         wood: detailed('timber', { color: '#7a5434', roughness: 0.6, vertexColors: true }, { tile: 0.6 }),
         concrete: detailed('concrete', { color: '#7c7a74', roughness: 0.95, vertexColors: true }),
         board: detailed('paint', { color: '#15181b', roughness: 0.6, vertexColors: true }),
-        inside: surfaceDetail(new THREE.MeshBasicMaterial({ color: '#e7b678', side: THREE.BackSide, toneMapped: false, vertexColors: true }), 'paint', { tile: 0.8 }),
+        inside: new THREE.MeshBasicMaterial({ color: '#e7b678', side: THREE.BackSide, toneMapped: false, vertexColors: true }),
         glass: new THREE.MeshStandardMaterial({ color: '#cfe0ea', roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.16, envMap: env,
             envMapIntensity: 1.6, depthWrite: false, vertexColors: true }),
         checker: tileMaterial(),
         awning: detailed('cloth', { map: awningTexture([2, 1]), roughness: 0.8 }, CANVAS),
-        clutter: surfaceDetail(new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ffe2bc' }), 'paint', { tile: 0.6 }),
+        clutter: new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ffe2bc' }),
     }), [stucco, env])
     useLayoutEffect(() => () => ['red', 'trim', 'dark', 'wood', 'concrete', 'board', 'inside', 'glass', 'checker', 'awning', 'clutter'].forEach(key => materials[key].dispose()), [materials])
     const parts = useMemo(() => {
@@ -709,8 +709,7 @@ const kitchenParts = windows => prebuilt(`drivein-kitchen:${windows}`, () => {
 
 export function StandInterior({ windows }) {
     const { geometry, glass } = useMemo(() => kitchenParts(windows), [windows])
-    // Lit by its baked lamps (unlit), with grain and wear over the flat paint and steel.
-    const material = useMemo(() => surfaceDetail(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'paint', { tile: 0.8 }), [])
+    const material = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), [])
     const glassMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#dfeef4', transparent: true, opacity: 0.16, depthWrite: false }), [])
     const wall = useMemo(() => new THREE.MeshBasicMaterial({ map: menuBoards(), color: '#a48b6e' }), [])
     useLayoutEffect(() => () => { geometry.dispose(); glass.dispose(); material.dispose(); glassMaterial.dispose(); wall.dispose() }, [geometry, glass, material, glassMaterial, wall])

@@ -11,7 +11,7 @@ import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost 
 import { MOSS, SUN_SIDE, barkUV, mossy, trunkGeometry } from './forestShapes'
 import { asset, compose, craggy, inFootprint, merge, part, pick, swaying, underside, useShaderTime } from './forestZenGeometry'
 import { ForestLife } from './ForestLife'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 import { useSeason } from './roomAmbience'
 
 // Firefly Glade: a clearing in an old forest at golden hour. A dirt path

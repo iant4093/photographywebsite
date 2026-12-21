@@ -18,7 +18,7 @@ import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInRee
 import DriveInLife from './DriveInLife'
 import { CampThings, GateTimbers, MarqueeFrame, Restrooms, RoofGravel, SignFrame, SpeakerPosts, StandFittings, StandInterior, StandRoof, TicketBooth, TowerFittings } from './DriveInSet'
 import { CANVAS, CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, standShell, tileMaterial } from './DriveInInteriors'
-import { detailed, surfaceDetail } from './surfaceDetail'
+import { detailed, surface } from './roomSurfaces'
 import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_BAY, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BINS, DRIVE_IN_BLANKET, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_GATE,
     DRIVE_IN_LAMPS, DRIVE_IN_MARQUEE, DRIVE_IN_MOVING, DRIVE_IN_POLES, DRIVE_IN_ROWS, DRIVE_IN_TABLES, DRIVE_IN_TOWER as TOWER, driveInArcPoint, driveInArrivalCurve, fitSignLine } from '../../../../utils/museumDriveInLot'
 import { intersectsObstacle } from '../../../../utils/museumLayout'
@@ -128,16 +128,16 @@ function nightEnvironment() {
 
 // Even, fine-grained gravel tarmac: no large blotches, so the tiles never
 // show as a mottled repeat across the lot.
-const lotTexture = () => paintedTexture('drivein-tarmac4', 1024, (context, size, random) => {
+const lotTexture = () => paintedTexture('drivein-tarmac5', 1024, (context, size, random) => {
     speckle(context, size, random, {
-        base: '#5d5a53', flecks: ['#6b675f', '#4f4c46', '#77726a', '#56534c', '#837d72', '#47443f'], count: 60000, flecksSize: [0.8, 2.6],
+        base: '#5d5a53', flecks: ['#767167', '#45423d', '#888276', '#4e4b45', '#9a9385', '#38352f'], count: 60000, flecksSize: [0.8, 2.6],
     })
     // Loose stones catching the light, and a few hairline cracks.
     for (let index = 0; index < 1100; index += 1) {
         const x = random() * size
         const y = random() * size
         const r = 1.2 + random() * 2.6
-        context.fillStyle = ['#716b5e', '#7c7568', '#625d53'][Math.floor(random() * 3)]
+        context.fillStyle = ['#8a8372', '#9b927f', '#6d675b'][Math.floor(random() * 3)]
         context.beginPath(); context.ellipse(x, y, r, r * (0.6 + random() * 0.4), random() * 3, 0, Math.PI * 2); context.fill()
         context.fillStyle = 'rgba(0,0,0,0.25)'
         context.fillRect(x - r * 0.6, y + r * 0.6, r * 1.4, 1.2)
@@ -155,7 +155,7 @@ const lotTexture = () => paintedTexture('drivein-tarmac4', 1024, (context, size,
 
 // One unrepeated layer over the whole lot: tyre tracks, oil, parking lines,
 // arrows and the wet ground round the puddles.
-const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail4', 1024, (context, size, random) => {
+const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail5', 1024, (context, size, random) => {
     context.clearRect(0, 0, size, size)
     const kx = size / LOT.width
     const kz = size / LOT.depth
@@ -271,12 +271,18 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail4'
         context.fillRect(random() * size, random() * size, s, s)
     }
     context.globalCompositeOperation = 'source-over'
+    // Sun-bleached and damp-darkened ground, in broad uneven drifts.
+    for (let index = 0; index < 110; index += 1) {
+        const x = (random() - 0.5) * LOT.width
+        const z = LOT.z + (random() - 0.5) * LOT.depth
+        soft(x, z, 0.7 + random() * 2.6, 0.6 + random() * 2, index % 5 < 2 ? `rgba(176,166,146,${0.1 + random() * 0.14})` : `rgba(9,9,12,${0.16 + random() * 0.2})`)
+    }
     // Years of weather: patched squares of newer asphalt, branching cracks
     // (some sealed with glossy black tar), oil drips down the aisles, and
     // ghosts of the lines painted before the last re-striping.
     for (const [x, z, w, d] of [[-9.5, -17.5, 3.2, 1.8], [5.5, -26.2, 2.2, 2.6], [14.5, -19, 2.6, 1.6], [-3.5, -6.4, 1.8, 1.3], [-16.5, -31, 2.4, 3.4]]) {
         const [px, py] = at(x - w / 2, z - d / 2)
-        context.fillStyle = 'rgba(16,16,18,0.2)'
+        context.fillStyle = 'rgba(14,14,17,0.42)'
         context.fillRect(px, py, w * kx, d * kz)
         context.strokeStyle = 'rgba(8,8,8,0.35)'
         context.lineWidth = 1.2
@@ -285,7 +291,7 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail4'
     // Each crack: crumbled, paler edges either side of its dark line, so it still reads under the lamps at night.
     let dark = ''
     const score = width => {
-        context.strokeStyle = 'rgba(168,160,146,0.2)'
+        context.strokeStyle = 'rgba(176,168,152,0.34)'
         context.lineWidth = width + 2.4
         context.stroke()
         context.strokeStyle = dark
@@ -326,7 +332,7 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail4'
     for (let index = 0; index < 70; index += 1) {
         const x = (random() - 0.5) * LOT.width * 0.8
         const z = LOT.z + (random() - 0.5) * LOT.depth * 0.8
-        soft(x, z, 0.12 + random() * 0.4, 0.1 + random() * 0.35, `rgba(8,8,10,${0.12 + random() * 0.2})`)
+        soft(x, z, 0.12 + random() * 0.4, 0.1 + random() * 0.35, `rgba(6,6,9,${0.28 + random() * 0.35})`)
     }
     context.strokeStyle = 'rgba(232,224,196,0.12)'
     context.lineWidth = 0.1 * kx
@@ -662,21 +668,21 @@ function getCarKit() {
         mirror: new THREE.BoxGeometry(0.06, 0.08, 0.12),
         // Paint under a clear coat: a faint orange peel and road dust low
         // down (the clear coat keeps its own gloss over it).
-        paint: surfaceDetail(new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05,
-            envMap: env, envMapIntensity: 1.25 }), 'paint', { albedo: [0.05, 0.1, 0.12], rough: [0.04, 0.06, 0.1], bumpScale: 0.25, stain: ['#5a4e42', 0.18] }),
+        paint: surface(new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05,
+            envMap: env, envMapIntensity: 1.25 }), 'paint', { local: true, mottle: 0.06, grime: 0.25, grimeColor: '#5a4e42', chips: 0.05, rust: 0.05, bump: 0.2 }),
         glassMaterial: new THREE.MeshStandardMaterial({ color: '#7d8ea3', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.55,
             envMap: env, envMapIntensity: 2.4, depthWrite: false, emissive: '#7d90aa', emissiveMap: glassSheen(), emissiveIntensity: 0.32 }),
-        chrome: detailed('chrome', { color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }),
+        chrome: detailed('chrome', { color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }, { local: true }),
         capChrome: detailed('chrome', { color: '#e4e9ee', metalness: 1, roughness: 0.16, envMap: env, envMapIntensity: 1.6,
-            emissive: '#9aa4b0', emissiveMap: hubcapRings(), emissiveIntensity: 0.45 }),
+            emissive: '#9aa4b0', emissiveMap: hubcapRings(), emissiveIntensity: 0.45 }, { local: true }),
         seam: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }),
-        rubber: detailed('rubber', { color: '#121315', roughness: 0.85 }, { tile: 0.3 }),
-        rim: detailed('paint', { color: '#ffffff', roughness: 0.35, metalness: 0.3, envMap: env, envMapIntensity: 0.8 }, { tile: 0.6 }),
-        whitewallMaterial: detailed('rubber', { color: '#ece8df', roughness: 0.55 }, { tile: 0.3, albedo: [0.12, 0.05, 0.1] }),
+        rubber: detailed('rubber', { color: '#121315', roughness: 0.85 }, { tile: 0.3, local: true }),
+        rim: detailed('paint', { color: '#ffffff', roughness: 0.35, metalness: 0.3, envMap: env, envMapIntensity: 0.8 }, { tile: 0.6, local: true }),
+        whitewallMaterial: detailed('rubber', { color: '#ece8df', roughness: 0.55 }, { tile: 0.3, local: true, grime: 0.2 }),
         // Vinyl seats and door cards.
-        interior: detailed('vinyl', { color: '#ffffff', roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.006 }),
+        interior: detailed('vinyl', { color: '#ffffff', roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.006 }, { local: true }),
         shadow: new THREE.MeshStandardMaterial({ color: '#0c0b0b', roughness: 0.9 }),
-        headlamp: detailed('chrome', { color: '#cfd4d8', roughness: 0.1, metalness: 0.4, envMap: env, envMapIntensity: 1.6 }, { tile: 0.3 }),
+        headlamp: detailed('chrome', { color: '#cfd4d8', roughness: 0.1, metalness: 0.4, envMap: env, envMapIntensity: 1.6 }, { tile: 0.3, local: true }),
         tail: new THREE.MeshBasicMaterial({ color: '#ff3b2f', toneMapped: false }),
         plateMaterial: new THREE.MeshStandardMaterial({ map: plateTexture(), roughness: 0.5, metalness: 0.2 }),
     }
@@ -1365,7 +1371,7 @@ function PicnicArea({ tables }) {
     }, [tables])
     const cup = useMemo(() => new THREE.CylinderGeometry(0.045, 0.035, 0.14, 10), [])
     const box = useMemo(() => new THREE.BoxGeometry(0.11, 0.16, 0.08), [])
-    const paper = useMemo(() => detailed('cloth', { color: '#ffffff', roughness: 0.7 }, { tile: 0.1, albedo: [0.12, 0.06, 0.1] }), [])
+    const paper = useMemo(() => detailed('cloth', { color: '#ffffff', roughness: 0.7 }, { tile: 0.1, weave: 0.2 }), [])
     const popcorn = useMemo(() => new THREE.MeshStandardMaterial({ map: awningTexture(), roughness: 0.7 }), [])
     return <group>
         {parts.map(({ geometry, material }, index) => <Instances key={index} geometry={geometry} material={material} items={items[index]} />)}

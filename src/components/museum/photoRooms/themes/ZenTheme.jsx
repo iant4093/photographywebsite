@@ -13,7 +13,7 @@ import { likelyRoomQuality, prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { asset, bake, board, compose, craggy, merge, part, pick, swaying, taperedTube, underside, useShaderTime } from './forestZenGeometry'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
-import { detailed } from './surfaceDetail'
+import { detailed } from './roomSurfaces'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
