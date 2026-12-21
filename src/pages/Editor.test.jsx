@@ -518,7 +518,7 @@ describe('Photo Editor page', () => {
         await user.click(screen.getByRole('button', { name: 'Close photo' }))
         await waitFor(() => expect(mocks.clearEditorSession).toHaveBeenCalledWith('source-a', expect.any(Number)))
         expect(screen.getByText('No photo open')).toBeInTheDocument()
-        expect(screen.getByText('No saved session')).toBeInTheDocument()
+        expect(await screen.findByText('No saved session')).toBeInTheDocument()
         expect(screen.getByRole('button', { name: /Drop a photo or RAW file here/ })).toBeInTheDocument()
     })
     it('does not let delayed close cleanup overwrite a newly opened photo', async () => {

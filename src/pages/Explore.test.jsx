@@ -236,7 +236,7 @@ describe('Explore', () => {
     render(<MemoryRouter initialEntries={['/explore/seasons?season=autumn']}><Explore /></MemoryRouter>)
 
     expect(await screen.findByRole('heading', { name: 'Season Explorer' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Winter/ })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: /Winter/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: /^Autumn/ })).toHaveAttribute('aria-pressed', 'true')
     await waitFor(() => expect(exploreApi.fetchExplorePhotos).toHaveBeenCalledWith(
       { mode: 'season', value: 'autumn', limit: 24, seed: '0123456789abcdef' },

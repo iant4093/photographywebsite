@@ -421,7 +421,7 @@ describe('VideoGallery', () => {
     gallery(<VideoGallery />, '/video/v-album?play=1')
     expect(await screen.findByText('Playing v1')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'Video player for Video Album' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Close video player' })).toHaveFocus()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close video player' })).toHaveFocus())
     expect(screen.getByText('1 / 2')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Next video' }))
     expect(screen.getByText('Playing v2')).toBeInTheDocument()
