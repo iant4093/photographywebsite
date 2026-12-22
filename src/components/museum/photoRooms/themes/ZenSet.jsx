@@ -1,8 +1,9 @@
+/* eslint-disable react-hooks/immutability -- Shader uniforms are animated in place every frame. */
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { Glow, rockGeometry, seeded } from '../kit'
+import { GLSL_NOISE, Glow, paintedTexture, rockGeometry, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { asset, bake, compose } from './forestZenGeometry'
@@ -10,6 +11,7 @@ import { WATER_Y, koiGeometry, koiMaterial } from './zenShapes'
 import { detailed } from './roomSurfaces'
 import { shrubCards, sprigTexture } from './treeCards'
 import { ZEN_AIR, windyFoliage } from './forestFoliage'
+import { SEASON } from './forestSeasons'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
@@ -23,10 +25,88 @@ import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 const pipeFrom = [0.95, 0.8]
 const pipeTo = [0.24, 0.74]
 
-export function Tsukubai({ obstacle, active, bamboo }) {
+// The bowl's water, clear to its mossy stone floor: rings running out from
+// where the pipe's thread of water lands (and back off the rim), the bamboo
+// and the sky lying on it, and something from the trees afloat, turning.
+const BASIN = /* glsl */`
+uniform float time; uniform vec3 skyLow; uniform vec3 skyHigh; uniform vec3 grove; uniform float daylight; uniform vec3 moonDir; uniform vec3 afloat; uniform float leafy;
+varying vec2 vAt; varying vec3 vWorld;
+${GLSL_NOISE}
+float surface(vec2 at) {
+    float d = length(at - vec2(0.25, 0.0));
+    float back = 0.62 - length(at);
+    return sin(d * 95.0 - time * 13.0) * exp(-d * 6.5) * 0.0034 + sin(back * 70.0 - time * 9.0) * 0.0006
+        + (kitNoise(vec3(at * 14.0, time * 0.9)) - 0.5) * 0.004;
+}
+void main() {
+    vec2 at = vAt * 0.3;
+    float h = surface(at);
+    vec3 normal = normalize(vec3((h - surface(at + vec2(0.004, 0.0))) / 0.004, 1.0, -(h - surface(at + vec2(0.0, 0.004))) / 0.004));
+    vec3 view = normalize(cameraPosition - vWorld);
+    float light = 0.16 + 0.95 * daylight;
+    // The floor of the bowl, bent by the surface: pale stone, moss creeping down from the rim, the light netted on it.
+    vec2 bed = at - vec2(view.x, -view.z) / max(view.y, 0.3) * 0.09 + vec2(normal.x, -normal.z) * 0.05;
+    float deep = smoothstep(0.3, 0.05, length(bed));
+    float grain = kitNoise(vec3(bed * 40.0, 2.0));
+    vec3 stone = mix(vec3(0.2, 0.25, 0.1), vec3(0.4, 0.47, 0.42), smoothstep(0.25, 0.6, deep + (grain - 0.5) * 0.5)) * (0.7 + 0.5 * grain);
+    float net = 1.0 - abs(kitNoise(vec3(bed * 24.0 + normal.xz * 0.6, time * 0.5)) * 2.0 - 1.0);
+    vec3 body = stone * mix(vec3(0.3, 0.52, 0.46), vec3(0.75, 0.85, 0.8), smoothstep(0.05, 0.3, length(bed))) * light * (0.55 + 0.75 * pow(net, 6.0) * (0.3 + daylight));
+    vec3 bounce = reflect(-view, normal); bounce.y = abs(bounce.y);
+    float angle = atan(bounce.x, bounce.z);
+    vec3 mirrored = mix(grove * (0.5 + 0.8 * kitNoise(vec3(angle * 30.0, bounce.y * 2.0, 3.0))), mix(skyLow, skyHigh, bounce.y), smoothstep(0.36, 0.5, bounce.y));
+    mirrored += vec3(0.85, 0.9, 1.0) * pow(max(dot(bounce, moonDir), 0.0), 220.0) * 2.0;
+    float fresnel = 0.06 + 0.94 * pow(1.0 - clamp(dot(view, normal), 0.0, 1.0), 4.0);
+    vec3 colour = mix(body, mirrored, clamp(fresnel * 1.2 + 0.1, 0.0, 1.0));
+    colour += (skyHigh + 0.25 * daylight) * smoothstep(0.12, 0.5, length(normal.xz)) * 0.55;
+    // Where the thread lands: a little boil of white.
+    float boil = smoothstep(0.036, 0.008, length(at - vec2(0.25, 0.0)) + (kitNoise(vec3(at * 90.0, time * 5.0)) - 0.5) * 0.02);
+    colour = mix(colour, vec3(0.75, 0.85, 0.95) * (0.3 + 0.8 * daylight), boil * 0.75);
+    // Afloat: three of them, pushed round the bowl by the current, each with its own shadow on the floor.
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float round0 = time * (0.05 + 0.012 * fi) + fi * 2.3;
+        vec2 c = vec2(cos(round0), sin(round0)) * (0.13 + 0.045 * fi) + vec2(-0.03, 0.0);
+        float spin = fi * 2.0 + time * 0.13 + 0.4 * sin(time * 0.4 + fi);
+        mat2 turned = mat2(cos(spin), -sin(spin), sin(spin), cos(spin));
+        vec2 q = turned * (at - c) / (0.036 + 0.01 * leafy);
+        vec2 s = turned * (bed - c * 0.92) / 0.04;
+        float a = atan(q.x, q.y);
+        float petal = 1.0 - length(q * vec2(1.35, 1.0)) - 0.25 * smoothstep(0.25, 0.0, abs(q.x)) * step(0.55, q.y);
+        float maple = (0.42 + 0.58 * pow(abs(cos(a * 2.5)), 1.6)) * (1.0 - 0.3 * abs(a) / 3.14) - length(q);
+        float shape = mix(petal, maple, leafy);
+        colour *= 1.0 - 0.4 * smoothstep(1.0, 0.3, length(s)) * step(shape, 0.0);
+        colour = mix(colour, afloat * (0.8 + 0.35 * fract(fi * 0.62)) * (0.2 + 0.9 * daylight) * (0.86 + 0.2 * smoothstep(0.08, 0.0, abs(q.x))), smoothstep(0.0, 0.06, shape));
+    }
+    // Wet stone closing in at the rim.
+    colour *= mix(0.4, 1.0, smoothstep(1.0, 0.88, length(vAt)));
+    gl_FragColor = vec4(colour, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+}`
+const AFLOAT = { spring: ['#ffc2d6', 0], summer: ['#ffd0de', 0], autumn: ['#e0301c', 1], winter: ['#c02a20', 1] }
+
+export function Tsukubai({ obstacle, active, bamboo, garden }) {
     const [x, , z] = obstacle.position
     useMuseumSoundEmitter('water', [x + 0.24, 0.5, z], { reach: 8, active })
-    const water = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0a1424', roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.92 }), [])
+    const water = useMemo(() => {
+        const [colour, leafy] = AFLOAT[SEASON.season]
+        return new THREE.ShaderMaterial({
+            uniforms: { time: { value: 0 }, skyLow: { value: new THREE.Color(0.05, 0.07, 0.16) }, skyHigh: { value: new THREE.Color(0.12, 0.14, 0.28) }, grove: { value: new THREE.Color('#243c18') },
+                daylight: { value: 0 }, moonDir: { value: new THREE.Vector3(0, 1, 0) }, afloat: { value: new THREE.Color(colour) }, leafy: { value: leafy } },
+            vertexShader: 'varying vec2 vAt; varying vec3 vWorld; void main(){ vAt = uv * 2.0 - 1.0; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }',
+            fragmentShader: BASIN, fog: false,
+        })
+    }, [])
+    useFrame(({ clock }) => {
+        const { uniforms } = water
+        uniforms.time.value = clock.elapsedTime
+        // The pond's sky and hour are the basin's too.
+        const pond = garden?.water?.uniforms
+        if (!pond) return
+        uniforms.skyLow.value.copy(pond.skyLow.value); uniforms.skyHigh.value.copy(pond.skyHigh.value); uniforms.grove.value.copy(pond.grove.value)
+        uniforms.moonDir.value.copy(pond.moonDir.value)
+        uniforms.daylight.value = pond.daylight.value
+    })
     const fall = useMemo(() => new THREE.MeshBasicMaterial({ color: '#cfe0ff', transparent: true, opacity: 0.5, depthWrite: false }), [])
     const dark = useMemo(() => detailed('stone', { color: '#16120c', roughness: 0.9 }, { tile: 0.4, stain: ['#2a3418', 0.4] }), [])
     useLayoutEffect(() => () => { water.dispose(); fall.dispose(); dark.dispose() }, [water, fall, dark])
@@ -184,9 +264,31 @@ function buildAzaleas(theme) {
     return merged
 }
 
+// In full flower in spring, a few late blooms in summer, bronze in autumn, rimed in winter.
+const AZALEA_LIGHT = { spring: [1, 0.95, 0.95], summer: [1, 0.91, 0.86], autumn: [2.6, 0.72, 0.5], winter: [4.6, 2.3, 9] }
+const azaleaPicture = () => SEASON.season !== 'spring' ? sprigTexture(!SEASON.leaves && !SEASON.snow) : paintedTexture('zen-azalea-bloom', 512, (context, size, random) => {
+    context.drawImage(sprigTexture(true).userData.canvas, 0, 0)
+    for (let index = 0; index < 150; index += 1) {
+        const angle = random() * Math.PI * 2
+        const r = Math.sqrt(random()) * 0.42 * size
+        const s = 13 + random() * 9
+        context.save()
+        context.translate(size / 2 + Math.cos(angle) * r, size * 0.45 + Math.sin(angle) * r * 0.9)
+        context.rotate(random() * 6)
+        for (let petal = 0; petal < 5; petal += 1) {
+            context.rotate(Math.PI * 2 / 5)
+            context.fillStyle = ['#e8488c', '#f06aa4', '#f890bc', '#d8387c'][Math.floor(index / 38)]
+            context.beginPath(); context.ellipse(0, -s * 0.55, s * 0.34, s * 0.58, 0, 0, Math.PI * 2); context.fill()
+        }
+        context.fillStyle = '#a81e58'
+        context.beginPath(); context.arc(0, 0, s * 0.18, 0, Math.PI * 2); context.fill()
+        context.restore()
+    }
+})
+
 export function Azaleas({ theme }) {
     const geometry = useMemo(() => zenAzaleas(theme), [theme])
-    const material = useMemo(() => windyFoliage(sprigTexture(true), { air: ZEN_AIR, bend: [0.05, 1.3, 0.02], through: 0.5 }, { color: '#fff4ee' }), [])
+    const material = useMemo(() => windyFoliage(azaleaPicture(), { air: ZEN_AIR, bend: [0.05, 1.3, 0.02], through: 0.5 }, { color: new THREE.Color(...AZALEA_LIGHT[SEASON.season]) }), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     return geometry && <mesh name="azaleas" geometry={geometry} material={material} />
 }

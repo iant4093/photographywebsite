@@ -11,7 +11,8 @@ import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { museumSeason } from '../../../../utils/museumDaylight'
 import { likelyRoomQuality, prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { asset, bake, board, compose, craggy, merge, part, pick, taperedTube, underside } from './forestZenGeometry'
-import { ZEN_AIR, leafBall, windyFoliage } from './forestFoliage'
+import { ZEN_AIR, crownTexture, leafBall, windyFoliage } from './forestFoliage'
+import { SEASON, dye, paleTexture, snowLaden } from './forestSeasons'
 import { FallingLeaves, Fireflies, GroundMist } from './ForestAir'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
@@ -38,7 +39,7 @@ const mossTop = (amount = 1) => (color, point, normal) => {
     color.lerp(MOSS, THREE.MathUtils.clamp(moss, 0, 0.85))
 }
 const MOSS_TOP = mossTop
-const SNOW = new THREE.Color('#f2f5fa')
+const SNOW = new THREE.Color(2.3, 2.45, 2.65)
 // In winter, a dusting of snow where the moss would be (a little on everything that faces up).
 const snowTop = (amount = 1) => (color, point, normal) => {
     const snow = THREE.MathUtils.smoothstep(normal.y, 0.45, 0.9) * (0.75 + 0.25 * Math.sin(point.x * 7.3 + point.z * 5.1)) * Math.max(0.55, amount)
@@ -448,6 +449,34 @@ const padTexture = () => paintedTexture('zen-lilypad-2', 256, (context, size, ra
 
 // ------------------------------------------------------------- materials
 
+// The cherry flowers in spring and summer, turns gold in autumn and stands
+// under snow in winter; the maples open green in spring.
+const inFlower = !SEASON.leaves && !SEASON.snow
+const blossomPicture = () => inFlower ? blossomTexture() : paleTexture('forest-crown', crownTexture(), { keep: 0.1 })
+const maplePicture = () => SEASON.blossom ? paleTexture('zen-maple', mapleTexture()) : mapleTexture()
+const CHERRY = { autumn: [['#f0a020', '#ffd04a'], ['#e8741c', '#f6b430'], ['#f2bc34', '#dc6a20']], winter: [['#e6eef6', '#ffffff', 0.9], ['#dce8f4', '#f4f8fc', 0.8]] }[SEASON.season]
+const MAPLES = { spring: [['#b8ea3a', '#dcf870', 0.45], ['#96d832', '#ccf05c', 0.4], ['#c8ee4c', '#f0b858', 0.4]], winter: [['#e6eef6', '#ffffff', 0.7], ['#d6e2ee', '#f4f8fc', 0.6]] }[SEASON.season]
+// What lies on the sand under the cherry: [colours, how many times the summer's, how far it reaches, size].
+const UNDER_CHERRY = {
+    spring: [['#f08ab0', '#f8b4cc', '#e8709c', '#ffd6e4', '#f49cbc'], 3.4, 5.6, 2],
+    summer: [['#f7c6d6', '#fbe0ea', '#f2a7c0', '#ffffff', '#ead0d8'], 1, 3.8, 1],
+    autumn: [['#f0a020', '#e87a1c', '#ffcc40', '#c85a18', '#d89a28'], 1.5, 4.8, 2.3],
+    winter: [['#ffffff', '#eef4fa'], 0.2, 3, 1],
+}[SEASON.season]
+const UNDER_MAPLES = {
+    spring: [['#b8dc4a', '#d8b85a', '#96c83a'], 0.25, 2.4, 1],
+    summer: [['#c81e24', '#e0402a', '#a01820', '#d86a2a', '#8a2a1a'], 1, 2.6, 1],
+    autumn: [['#e01e20', '#f0502a', '#b01820', '#f0802a', '#c83418'], 4.2, 4.4, 2.5],
+    winter: [['#8a2a1a', '#a01820', '#6a2a1e'], 0.6, 2.6, 1],
+}[SEASON.season]
+// The leaves in the air round each: [shape, colour, other colour, share].
+const FALLING = {
+    spring: { cherry: ['petal', '#f59abc', '#ffd8e6', 1.5], maples: ['maple', '#b8dc4a', '#e8d070', 0.3] },
+    summer: { cherry: ['petal', '#f7bfd2', '#fff2f6', 1], maples: ['maple', '#d8402a', '#ff9a44', 1] },
+    autumn: { cherry: ['leaf', '#f0a020', '#ffd04a', 0.6], maples: ['maple', '#d8242a', '#ff8a34', 1.6] },
+    winter: { cherry: ['petal', '#ffffff', '#eef4fa', 0.3], maples: ['petal', '#ffffff', '#eef4fa', 0.4] },
+}[SEASON.season]
+
 const BAMBOO_BEND = [0.016, 1.75, 0.03]
 const MATERIALS = {
     get stone() {
@@ -467,8 +496,8 @@ const MATERIALS = {
     get chochin() { return this._chochin ??= new THREE.MeshBasicMaterial({ map: chochinTexture(), toneMapped: false }) },
     get bark() { return this._bark ??= new THREE.MeshStandardMaterial({ map: zenBarkTexture(), ...reliefMaps(zenBarkTexture(), { strength: 3, roughness: [0.95, 0.75] }), color: new THREE.Color(1.9, 1.75, 1.65), vertexColors: true }) },
     // Everything that grows leaves shares the wind and the glade's foliage program.
-    get blossom() { return this._blossom ??= windyFoliage(blossomTexture(), { air: ZEN_AIR, bend: [0.035, 1, 0.045], through: 0.5 }) },
-    get maple() { return this._maple ??= windyFoliage(mapleTexture(), { air: ZEN_AIR, bend: [0.04, 1, 0.05], through: 0.9 }) },
+    get blossom() { return this._blossom ??= windyFoliage(blossomPicture(), { air: ZEN_AIR, bend: [0.035, 1, 0.045], through: 0.5 }) },
+    get maple() { return this._maple ??= windyFoliage(maplePicture(), { air: ZEN_AIR, bend: [0.04, 1, 0.05], through: 0.9 }) },
     // Tall canes lean and spring back from the root, their leaves with them.
     get stalk() { return this._stalk ??= windyFoliage(bambooTexture('zen-bamboo-stalk', [1, 7], false), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.12 }, { roughness: 0.42 }) },
     get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }) },
@@ -1077,7 +1106,7 @@ const MOSS_FOOT = (color, point) => color.lerp(MOSS, THREE.MathUtils.clamp(0.5 -
 
 // A gnarled ornamental tree: a curving trunk, arching limbs and a canopy of
 // cards. Returns its wood (merged parts) and canopy cards.
-function gnarled(random, [x, z], { height, spread, limbs, masses, squash, colours, wood, foliage, bark = '#ffffff' }) {
+function gnarled(random, [x, z], { height, spread, limbs, masses, squash, colours, wood, foliage, bark = '#ffffff', wears = null }) {
     const lean = random() * Math.PI * 2
     const trunkCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(Math.cos(lean) * 0.3, height * 0.35, Math.sin(lean) * 0.3),
@@ -1118,6 +1147,7 @@ function gnarled(random, [x, z], { height, spread, limbs, masses, squash, colour
         const offset = new THREE.Vector3(random() * 2 - 1, (random() * 2 - 1) * squash, random() * 2 - 1).multiplyScalar(first ? 0.1 : spread * 0.34)
         const size = spread * (first ? 0.34 + random() * 0.1 : 0.2 + random() * 0.12)
         const colour = pick(random, colours).clone().multiplyScalar((0.78 + 0.16 * THREE.MathUtils.clamp((c.y + offset.y - height * 0.8) / 1.4, 0, 1.4)) * (0.92 + random() * 0.16))
+        if (wears) dye(colour, wears[index % wears.length], (index * 0.618) % 1, 0.85)
         foliage.push({ position: [x + c.x + offset.x, c.y + offset.y + size * 0.15, z + c.z + offset.z], rotation: [(random() - 0.5) * 0.5, random() * 6.28, (random() - 0.5) * 0.5],
             scale: [size, size * squash, size], color: colour })
     }
@@ -1134,24 +1164,24 @@ function buildTrees(theme, quality) {
         const sakura = theme.obstacles[1].position
         asset('sakura')
         gnarled(random, [sakura[0], sakura[2]], { height: 3.7, spread: 2.3, limbs: 6, masses: Math.round(58 * many), squash: 0.72,
-            colours: shades(['#ffffff', '#fff0f5', '#ffe0ea'], 1.25), wood: woodParts, foliage: blossomCards })
+            colours: shades(['#ffffff', '#fff0f5', '#ffe0ea'], 1.25), wood: woodParts, foliage: blossomCards, wears: CHERRY })
         for (const [number, obstacle] of theme.obstacles.slice(13, 15).entries()) {
             asset(`maple-${number}`)
             gnarled(random, [obstacle.position[0], obstacle.position[2]], { height: 3.1, spread: 2.1, limbs: 5, masses: Math.round(50 * many), squash: 0.5,
-                colours: shades(number ? ['#f0602a', '#e8482a', '#ff8a34', '#d8382a'] : ['#e0302a', '#c8242a', '#f0482a', '#b01c26'], 1.3), wood: woodParts, foliage: mapleCards, bark: '#b0aaa8' })
+                colours: shades(number ? ['#f0602a', '#e8482a', '#ff8a34', '#d8382a'] : ['#e0302a', '#c8242a', '#f0482a', '#b01c26'], 1.3), wood: woodParts, foliage: mapleCards, bark: '#b0aaa8', wears: MAPLES })
         }
         // Petals and leaves fallen on the sand under each tree, thickest near the trunk.
         const fallen = []
-        const scatter = ([tx, , tz], count, colours, reach) => {
-            for (let index = 0; index < count; index += 1) {
+        const scatter = ([tx, , tz], usual, [colours, times, reach, large]) => {
+            for (let index = 0; index < usual * times; index += 1) {
                 const a = random() * Math.PI * 2
                 const d = Math.pow(random(), 0.7) * reach
-                const s = 0.035 + random() * 0.03
+                const s = (0.035 + random() * 0.03) * large
                 fallen.push({ position: [tx + Math.cos(a) * d, 0.006 + random() * 0.004, tz + Math.sin(a) * d], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.4, 0, random() * 6],
                     scale: [s, s * 1.2, 1], color: pick(random, colours) })
             }
         }
-        scatter(sakura, Math.round(900 * many), ['#f7c6d6', '#fbe0ea', '#f2a7c0', '#ffffff', '#ead0d8'], 3.8)
+        scatter(sakura, Math.round(900 * many), UNDER_CHERRY)
         // Dry bamboo leaves blown in under the fence, among the river stones.
         const half = theme.width / 2 + 0.3
         for (let index = 0; index < Math.round(260 * many); index += 1) {
@@ -1164,7 +1194,7 @@ function buildTrees(theme, quality) {
             fallen.push({ position: [x, 0.008 + random() * 0.006, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.5, 0, random() * 6], scale: [s * 0.45, s * 2.8, 1],
                 color: pick(random, ['#b8a878', '#a09060', '#c8b888', '#8a8a58', '#9a7a50']) })
         }
-        for (const obstacle of theme.obstacles.slice(13, 15)) scatter(obstacle.position, Math.round(220 * many), ['#c81e24', '#e0402a', '#a01820', '#d86a2a', '#8a2a1a'], 2.6)
+        for (const obstacle of theme.obstacles.slice(13, 15)) scatter(obstacle.position, Math.round(220 * many), UNDER_MAPLES)
         return { wood: merge(woodParts), blossom: blossomCards, maple: mapleCards, fallen }
     }
 }
@@ -1173,18 +1203,21 @@ function Trees({ theme, quality, fallingRef }) {
     const { wood, blossom, maple, fallen } = useMemo(() => prebuilt(`zen-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)), [theme, quality])
     const card = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
     const ball = useMemo(() => prebuilt('forest-leaf-ball', () => leafBall(9)), [])
+    const laden = useMemo(() => SEASON.snow ? prebuilt('zen-cherry-ball-snow', () => snowLaden(leafBall(9), [0.42, 0.45, 0.5])) : ball, [ball])
+    // A maple keeps its red under the snow.
+    const ladenMaple = useMemo(() => SEASON.snow ? prebuilt('zen-maple-ball-snow', () => snowLaden(leafBall(9), [0.75, 0.05, 0.05])) : ball, [ball])
     const [sx, , sz] = theme.obstacles[1].position
     return <group name="trees">
         <mesh geometry={wood} material={MATERIALS.bark} />
-        <group name="canopy"><Instances geometry={ball} material={MATERIALS.blossom} items={blossom} /></group>
-        <group name="canopy"><Instances geometry={ball} material={MATERIALS.maple} items={maple} /></group>
+        <group name="canopy"><Instances geometry={laden} material={MATERIALS.blossom} items={blossom} /></group>
+        <group name="canopy"><Instances geometry={ladenMaple} material={MATERIALS.maple} items={maple} /></group>
         <group name="lily"><Instances geometry={card} material={MATERIALS.fallen} items={fallen} /></group>
         {/* Petals and leaves let go, tumble down the wind and lie on the sand a while. */}
         <group ref={fallingRef}>
-            <FallingLeaves air={ZEN_AIR} shape="petal" count={quality === 'high' ? 260 : 100} low={[sx - 3.4, 0, sz - 3.2]} high={[sx + 2.6, 4.6, sz + 3.2]} size={0.075} fall={0.55} rest={9} carry={1.1}
-                color="#f7bfd2" colorB="#fff2f6" seed={3} />
-            {theme.obstacles.slice(13, 15).map(({ position: [x, , z] }, index) => <FallingLeaves key={index} air={ZEN_AIR} shape="maple" count={quality === 'high' ? 46 : 18}
-                low={[x - 2.8, 0, z - 2.6]} high={[x + 2.4, 3.8, z + 2.6]} size={0.085} fall={0.6} rest={12} carry={0.8} color={index ? '#e8642c' : '#c8242a'} colorB="#ff9a44" seed={31 + index * 7} />)}
+            <FallingLeaves air={ZEN_AIR} shape={FALLING.cherry[0]} count={Math.round((quality === 'high' ? 260 : 100) * FALLING.cherry[3])} low={[sx - 3.4, 0, sz - 3.2]} high={[sx + 2.6, 4.6, sz + 3.2]} size={FALLING.cherry[0] === 'leaf' ? 0.13 : 0.085} fall={0.55} rest={9} carry={1.1}
+                color={FALLING.cherry[1]} colorB={FALLING.cherry[2]} seed={3} />
+            {theme.obstacles.slice(13, 15).map(({ position: [x, , z] }, index) => <FallingLeaves key={index} air={ZEN_AIR} shape={FALLING.maples[0]} count={Math.round((quality === 'high' ? 46 : 18) * FALLING.maples[3])}
+                low={[x - 2.8, 0, z - 2.6]} high={[x + 2.4, 3.8, z + 2.6]} size={0.11} fall={0.6} rest={12} carry={0.8} color={FALLING.maples[1]} colorB={FALLING.maples[2]} seed={31 + index * 7} />)}
         </group>
     </group>
 }
@@ -1573,7 +1606,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
     const firefliesRef = useRef(null)
     const fallingRef = useRef(null)
     const mistRef = useRef(null)
-    useLayoutEffect(() => { MATERIALS.moss.color.set(season.snow ? '#e4e8e4' : '#c8d2b4') }, [season])
+    useLayoutEffect(() => { if (season.snow) MATERIALS.moss.color.setRGB(6.5, 4.2, 13); else MATERIALS.moss.color.set('#c8d2b4') }, [season])
     const pond = obstacles[0]
     const garden = useMemo(() => createGarden(), [])
     const lanterns = useMemo(() => obstacles.slice(2, 6), [obstacles])
@@ -1611,7 +1644,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         <mesh material={earth} geometry={earthShape} position={[0, -0.02, -14]} />
         <Stones theme={theme} winter={season.snow} />
         <ZenLanterns lanterns={lanterns} scope={world} active={visible} garden={garden} />
-        {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} bamboo={MATERIALS.fence} />}
+        {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} bamboo={MATERIALS.fence} garden={garden} />}
         {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} bamboo={MATERIALS.fence} stoneMaterial={MATERIALS.pebble} />}
         <Azaleas theme={theme} />
         <Gate />

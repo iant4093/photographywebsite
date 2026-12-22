@@ -14,6 +14,7 @@ import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost 
 import { BARK_TILE, MOSS, SUN_SIDE, barkUV, mossy, trunkGeometry } from './forestShapes'
 import { asset, compose, craggy, inFootprint, merge, part, pick, taperedTube, underside } from './forestZenGeometry'
 import { ForestLife } from './ForestLife'
+import { SEASON, crownFor, dye, paleTexture, seasonKey, snowLaden } from './forestSeasons'
 import { detailed } from './roomSurfaces'
 import { useSeason } from './roomAmbience'
 
@@ -84,13 +85,16 @@ const mergeParts = list => mergeGeometries(list.map(item => {
 // -------------------------------------------------------------- textures
 
 // Forest floor: soil, moss and last year's leaves, with twigs.
-const floorTexture = () => paintedTexture('forest-floor', 1024, (context, size, random) => {
+const floorTexture = () => paintedTexture(`forest-floor-${seasonKey()}`, 1024, (context, size, random) => {
     speckle(context, size, random, {
-        base: '#3b3a22', flecks: ['#4a5a2a', '#2e2c18', '#5b6a30', '#6b5d36', '#3a2e1c', '#7a6a40'],
-        blotches: [['rgba(78,104,40,0.2)', 60, 140], ['rgba(36,28,16,0.18)', 50, 110], ['rgba(120,96,52,0.14)', 40, 100]], count: 26000, flecksSize: [0.8, 2.8],
+        ...(SEASON.snow
+            ? { base: '#b6c6dc', flecks: ['#cddaec', '#a2b2c8', '#e2ecf8', '#8e98a6', '#d4e0f0'], blotches: [['rgba(222,234,252,0.35)', 60, 140], ['rgba(110,108,100,0.16)', 40, 90]] }
+            : { base: '#3b3a22', flecks: ['#4a5a2a', '#2e2c18', '#5b6a30', '#6b5d36', '#3a2e1c', '#7a6a40'],
+                blotches: [['rgba(78,104,40,0.2)', 60, 140], ['rgba(36,28,16,0.18)', 50, 110], ['rgba(120,96,52,0.14)', 40, 100]] }),
+        count: 26000, flecksSize: [0.8, 2.8],
     })
-    const leaves = ['#7a5a2c', '#8c6a32', '#5e4424', '#9a7a3c', '#6b6a32', '#4c3a20', '#a5803e']
-    for (let index = 0; index < 1500; index += 1) {
+    const leaves = SEASON.leaves ? ['#c8781e', '#d8982a', '#a8441a', '#e0b03a', '#8a5a24', '#b8321a', '#6b4a22'] : ['#7a5a2c', '#8c6a32', '#5e4424', '#9a7a3c', '#6b6a32', '#4c3a20', '#a5803e']
+    for (let index = 0; index < (SEASON.leaves ? 2600 : SEASON.snow ? 260 : 1500); index += 1) {
         const x = random() * size
         const y = random() * size
         const length = 9 + random() * 11
@@ -120,9 +124,10 @@ const floorTexture = () => paintedTexture('forest-floor', 1024, (context, size, 
 }, { repeat: [18, 18] })
 
 // Packed dirt for the path: pebbles, ruts and a few leaves.
-const pathTexture = () => paintedTexture('forest-path', 512, (context, size, random) => {
+const pathTexture = () => paintedTexture(`forest-path-${SEASON.snow ? 'snow' : 'dirt'}`, 512, (context, size, random) => {
     speckle(context, size, random, {
-        base: '#82684a', flecks: ['#6d553a', '#9a8060', '#5a4430', '#a89070', '#74603e'],
+        // In winter: snow trodden into the dirt.
+        ...(SEASON.snow ? { base: '#aebccf', flecks: ['#cad8ea', '#dfeaf8', '#968f8a', '#bccadc', '#84786c'] } : { base: '#82684a', flecks: ['#6d553a', '#9a8060', '#5a4430', '#a89070', '#74603e'] }),
         // Many small, faint blotches: the tile repeats every 2.4 m along the
         // path, so any large dark patch would read as a stripe across it.
         blotches: [['rgba(160,130,92,0.1)', 110, 26], ['rgba(70,52,32,0.1)', 110, 24], ['rgba(90,100,50,0.07)', 40, 22]], count: 14000, flecksSize: [0.6, 2.2],
@@ -342,14 +347,24 @@ const bloomTexture = () => paintedTexture('forest-bloom', 128, context => {
     context.beginPath(); context.arc(0, 0, 13, 0, Math.PI * 2); context.fill()
 })
 
-// A far treeline painted as a matte: the wood going back in four depths,
-// each further one washed paler by the haze, trunks with a lit edge rising
-// into a continuous canopy, spruces among the oaks, undergrowth at the foot
-// and the forest floor below it (in the ground's own tone, so no seam shows).
+// What the far wood is painted in through the year: its leaves (nearest the
+// trees that stand in front of it), the mist between them, and its floor.
+const FAR_WOOD = {
+    spring: { leaves: ['#7fae38', '#94c044', '#6a9a34', '#f2a9c6', '#a8cf58'], mist: [196, 206, 160], floor: '#3a4a20' },
+    summer: { leaves: ['#4f7a2c', '#5f8a34', '#446c28', '#74963c'], mist: [178, 172, 122], floor: '#2a2e18' },
+    autumn: { leaves: ['#d8901e', '#c85a1c', '#e0ac34', '#a83a1c', '#a08a2c'], mist: [222, 172, 104], floor: '#5a3a1c' },
+    winter: { leaves: ['#d4dee8', '#c4d0dc', '#e6eef4'], mist: [204, 208, 208], floor: '#c2cad2' },
+}
+
+// A far treeline painted as a matte: the wood going back in five depths, each
+// further one drowned deeper in lit mist, its crowns, hazels and brambles
+// stamped from the same leaves the real trees wear, so the wood goes on past
+// them instead of ending at a wall of posts. Sun falls through in slants.
 // Wrapped round the clearing five times; `mx`/`my` are pixels per metre
 // across and up, `top` the cylinder's top above the ground in metres.
 const treelineTexture = (key, seed, { haze, mx, my, top }) => {
-    const texture = paintedTexture(key, 1024, (context, size, outer) => {
+    const { leaves, mist, floor } = FAR_WOOD[SEASON.season]
+    const texture = paintedTexture(`${key}-${SEASON.season}`, 1024, (context, size, outer) => {
         context.clearRect(0, 0, size, size)
         // Each shape draws from its own seed, so its wrapped copies match.
         let random = outer
@@ -359,107 +374,122 @@ const treelineTexture = (key, seed, { haze, mx, my, top }) => {
         }
         const Y = metres => (top - metres) * my
         const ground = Y(0)
-        const dab = (x, y, rx, ry, colour) => {
-            context.fillStyle = colour
-            context.beginPath(); context.ellipse(x, y, rx, ry, random() * 3, 0, Math.PI * 2); context.fill()
+        // Clumps of leaf, each colour in a sunlit and a shaded copy: bright on top, dark underneath.
+        const picture = paleTexture('forest-crown', crownTexture(), { keep: 0.1 }).userData.canvas
+        const clump = (colour, light) => {
+            const stamp = document.createElement('canvas')
+            stamp.width = stamp.height = 112
+            const pen = stamp.getContext('2d')
+            pen.drawImage(picture, 0, 0, picture.width, picture.height * 0.9, 0, 0, 112, 112)
+            pen.globalCompositeOperation = 'source-atop'
+            const [r, g, b] = new THREE.Color(colour).getStyle().match(/\d+/g)
+            pen.globalAlpha = 0.72
+            const shade = pen.createLinearGradient(20, 0, 0, 112)
+            const at = k => `rgb(${Math.round(Math.min(255, r * k))},${Math.round(Math.min(255, g * k))},${Math.round(Math.min(255, b * k))})`
+            shade.addColorStop(0, at(1.25 * light)); shade.addColorStop(0.45, at(0.8 * light)); shade.addColorStop(1, at(0.36 * light))
+            pen.fillStyle = shade
+            pen.fillRect(0, 0, 112, 112)
+            return stamp
         }
-        const wash = alpha => {
+        const sunlit = leaves.map(colour => clump(colour, 1.05))
+        const shaded = leaves.map(colour => clump(colour, 0.6))
+        const stamp = (image, x, metres, wide) => {
+            const w = wide * mx * 1.15
+            const h = wide * my
+            context.save()
+            context.translate(x, Y(metres))
+            context.scale(random() < 0.5 ? -1 : 1, 1)
+            context.rotate((random() - 0.5) * 0.5)
+            context.drawImage(image, -w / 2, -h / 2, w, h)
+            context.restore()
+        }
+        const veil = alpha => {
             context.globalCompositeOperation = 'source-atop'
-            context.fillStyle = `rgba(172,150,112,${alpha})`
+            const light = context.createLinearGradient(0, Y(11), 0, ground)
+            light.addColorStop(0, `rgba(${mist},${alpha * 0.75})`)
+            light.addColorStop(0.62, `rgba(${mist.map(value => Math.min(255, value * 1.12))},${alpha})`)
+            light.addColorStop(1, `rgba(${mist.map(value => value * 0.8)},${alpha * 0.7})`)
+            context.fillStyle = light
             context.fillRect(0, 0, size, size)
             context.globalCompositeOperation = 'source-over'
         }
-        // The deepest wood: haze, darker toward the floor.
+        // The deepest wood: nothing but lit mist, darker up under the leaves and at the floor.
         const deep = context.createLinearGradient(0, Y(12), 0, ground)
-        deep.addColorStop(0, '#74694c')
-        deep.addColorStop(0.7, '#544c34')
-        deep.addColorStop(1, '#302c1c')
+        deep.addColorStop(0, `rgb(${mist.map(value => value * 0.52)})`)
+        deep.addColorStop(0.55, `rgb(${mist.map(value => value * 0.98)})`)
+        deep.addColorStop(1, `rgb(${mist.map(value => value * 0.6)})`)
         context.fillStyle = deep
         context.fillRect(0, Y(13), size, size)
-        for (let layer = 0; layer < 4; layer += 1) {
-            const near = layer / 3
-            const trunks = Math.round([46, 34, 22, 13][layer] * mx / 18)
-            const tone = 1 - near * 0.55
-            const leaf = near < 0.5 ? ['#3e4a2a', '#46522e', '#384426', '#4e5832'] : ['#1c2612', '#24301a', '#2a361c', '#18200e', '#202a14']
-            for (let index = 0; index < trunks; index += 1) {
+        const DEPTHS = 5
+        for (let layer = 0; layer < DEPTHS; layer += 1) {
+            const near = layer / (DEPTHS - 1)
+            const count = Math.round([40, 27, 18, 11, 6][layer] * mx / 18)
+            for (let index = 0; index < count; index += 1) {
                 const x = outer() * size
-                const w = (0.3 + 0.35 * near + random() * 0.3) * mx
-                const crown = 7 + random() * 5 + near * 2
-                const spruce = layer > 0 && layer < 3 && random() < 0.03
-                copy(x, 90, () => {
-                    // The trunk, flaring at the foot, a lit edge on the sun side.
+                copy(x, 110, () => {
+                    const w = (0.2 + 0.34 * near + random() * random() * 0.45) * mx
+                    const crown = 6.5 + random() * 4.5
+                    const lean = (random() - 0.5) * 1.6 * mx
                     const base = ground + (random() - 0.3) * 4
-                    const r = Math.round(60 * tone + random() * 10)
-                    context.fillStyle = `rgb(${r},${Math.round(r * 0.78)},${Math.round(r * 0.58)})`
+                    // The trunk: round, dark on one side and catching the light down the other, flaring into its roots.
+                    const wood = context.createLinearGradient(-w * 0.6, 0, w * 0.6, 0)
+                    wood.addColorStop(0, '#231a12'); wood.addColorStop(0.5, '#4c3a2a'); wood.addColorStop(0.8, '#94724e'); wood.addColorStop(1, '#5a4632')
+                    context.fillStyle = wood
                     context.beginPath()
-                    context.moveTo(-w * 0.32, Y(crown + 3)); context.lineTo(w * 0.32, Y(crown + 3))
-                    context.lineTo(w * 0.5, base - w); context.quadraticCurveTo(w * 0.55, base, w * 1.1, base)
-                    context.lineTo(-w * 1.1, base); context.quadraticCurveTo(-w * 0.55, base, -w * 0.5, base - w); context.fill()
-                    context.fillStyle = `rgba(${170 - near * 40},${128 - near * 30},${80 - near * 20},${0.35 - near * 0.12})`
-                    context.fillRect(w * 0.12, Y(crown + 2), w * 0.24, base - Y(crown + 2) - w)
-                    if (spruce) {
-                        // Tiers of drooping boughs, narrowing to the tip.
-                        const tip = crown + 7 + random() * 4
-                        for (let y = 2.5; y < tip; y += 0.3 + random() * 0.35) {
-                            for (const side of [-1, 1]) {
-                                const reach = (tip - y) * (0.22 + random() * 0.14) * mx
-                                const droop = (0.4 + random() * 0.6) * my
-                                for (let d = random() * 0.2; d < 1; d += 0.18 + random() * 0.2) {
-                                    dab(side * reach * d, Y(y) + d * d * droop, (0.2 + random() * 0.25) * mx, (0.15 + random() * 0.15) * my, pick(random, ['#1e2814', '#24301a', '#1a2210']))
-                                }
-                            }
-                        }
-                        return
+                    context.moveTo(lean - w * 0.26, Y(crown + 3)); context.lineTo(lean + w * 0.26, Y(crown + 3))
+                    context.quadraticCurveTo(w * 0.36, Y(crown * 0.5), w * 0.5, base - w * 1.6); context.quadraticCurveTo(w * 0.6, base - w * 0.2, w * 1.25, base)
+                    context.lineTo(-w * 1.25, base); context.quadraticCurveTo(-w * 0.6, base - w * 0.2, -w * 0.5, base - w * 1.6)
+                    context.quadraticCurveTo(-w * 0.36, Y(crown * 0.5), lean - w * 0.26, Y(crown + 3)); context.fill()
+                    // Boughs forking off it at their own heights.
+                    context.lineCap = 'round'
+                    for (let limb = 0; limb < 3; limb += 1) {
+                        const side = limb % 2 ? 1 : -1
+                        const from = crown * (0.45 + random() * 0.4)
+                        const reach = (1.2 + random() * 1.8) * mx
+                        context.strokeStyle = side > 0 ? '#5e4834' : '#33271b'
+                        context.lineWidth = w * (0.2 + random() * 0.16)
+                        context.beginPath(); context.moveTo(lean * from / (crown + 3), Y(from)); context.quadraticCurveTo(side * reach * 0.45, Y(from + 0.5), side * reach, Y(from + 1.5 + random())); context.stroke()
+                        for (let leaf = 0; leaf < 3; leaf += 1) stamp(pick(random, shaded), side * reach * (0.7 + random() * 0.5), from + 1.4 + random() * 1.4, 1.5 + random() * 1.3)
                     }
-                    // Limbs into a crown of leafy dabs, sun-lit on its upper right.
-                    for (const side of [-1, 1]) {
-                        context.strokeStyle = context.fillStyle
-                        context.lineWidth = w * 0.3
-                        context.beginPath(); context.moveTo(0, Y(crown - 1)); context.quadraticCurveTo(side * w * 1.5, Y(crown + 0.5), side * w * 3, Y(crown + 2.2)); context.stroke()
-                    }
-                    const rx = (3 + random() * 2.2) * mx
-                    const ry = (3 + random() * 1.8) * my
-                    const cy = Y(crown + 2.6)
-                    for (let blob = 0; blob < 70 + near * 60; blob += 1) {
+                    const kind = Math.floor(random() * leaves.length)
+                    for (let leaf = 0; leaf < 16; leaf += 1) {
                         const a = random() * Math.PI * 2
                         const d = Math.sqrt(random())
-                        dab(Math.cos(a) * d * rx, cy + Math.sin(a) * d * ry * (Math.sin(a) > 0 ? 0.75 : 1), (0.25 + random() * 0.35) * mx, (0.25 + random() * 0.35) * my, pick(random, leaf))
-                    }
-                    for (let blob = 0; blob < 22; blob += 1) {
-                        const a = -Math.PI / 2 + random() * Math.PI * 0.6
-                        const d = 0.55 + random() * 0.4
-                        dab(Math.cos(a) * d * rx, cy + Math.sin(a) * d * ry, (0.15 + random() * 0.2) * mx, (0.15 + random() * 0.2) * my,
-                            `rgba(${120 - near * 30},${118 - near * 26},${52},${0.45 + near * 0.2})`)
+                        stamp((Math.sin(a) * d > 0.05 ? sunlit : shaded)[kind], lean + Math.cos(a) * d * 3.6 * mx, crown + 2.6 + Math.sin(a) * d * 2.6, 2 + random() * 1.8)
                     }
                 })
             }
-            // Saplings and hazel between the trunks, breaking up the colonnade.
-            for (let index = 0; index < trunks * 0.7; index += 1) {
+            // Hazel, holly and bramble between the trunks, in clumps from knee to twice head height.
+            for (let index = 0; index < count * 1.5; index += 1) {
                 const x = outer() * size
-                copy(x, 60, () => {
-                    const h = 1.5 + random() * 3.5
-                    for (let blob = 0; blob < 40; blob += 1) {
-                        const a = random() * Math.PI * 2
-                        const d = Math.sqrt(random())
-                        dab(Math.cos(a) * d * (1 + h * 0.3) * mx, Y(h * (0.55 + 0.45 * Math.sin(a) * d)), (0.2 + random() * 0.3) * mx, (0.2 + random() * 0.3) * my, pick(random, leaf))
+                copy(x, 90, () => {
+                    const tall = 0.8 + random() * random() * 4.4
+                    const kind = Math.floor(random() * leaves.length)
+                    for (let leaf = 0; leaf < 5 + tall * 3; leaf += 1) {
+                        const up = random()
+                        stamp((up > 0.45 ? sunlit : shaded)[kind], (random() - 0.5) * (1.3 + tall * 0.5) * (1.2 - up * 0.6) * mx, up * tall, 0.7 + random() * 0.9)
                     }
                 })
             }
-            // Undergrowth along the foot, then this depth's floor.
-            for (let index = 0; index < 260 + near * 260; index += 1) {
-                const x = random() * size
-                const h = (0.3 + random() * (1.2 + near)) * my
-                const colour = pick(random, near < 0.5 ? ['#3a4428', '#444e2e', '#36402a'] : ['#1a2410', '#222e16', '#2a361c', '#16200c'])
-                copy(x, 30, () => dab(0, ground - h * 0.4, (0.3 + random() * 0.5) * mx, h * 0.6, colour))
+            // Low growth hiding every trunk's foot, then this depth's floor.
+            for (let index = 0; index < 90; index += 1) {
+                const x = outer() * size
+                copy(x, 30, () => stamp(pick(random, random() < 0.5 ? shaded : sunlit), 0, 0.1 + random() * 0.35, 0.7 + random() * 0.8))
             }
-            context.fillStyle = '#2e2a1a'
-            context.fillRect(0, ground + 1, size, size)
-            if (layer < 3) wash(haze * (1.6 - layer * 0.3))
+            if (layer < DEPTHS - 1) veil(haze * (2.15 - layer * 0.3))
+            // Sun slanting down through this depth.
+            if (layer === 1 || layer === 2) for (let index = 0; index < 9; index += 1) {
+                const x = outer() * size
+                copy(x, 130, () => {
+                    const wide = (0.5 + random() * 1.1) * mx
+                    const beam = context.createLinearGradient(0, Y(10), 0, ground)
+                    beam.addColorStop(0, 'rgba(255,246,214,0)'); beam.addColorStop(0.35, 'rgba(255,246,214,0.26)'); beam.addColorStop(1, 'rgba(255,246,214,0.05)')
+                    context.fillStyle = beam
+                    context.beginPath(); context.moveTo(60, Y(10)); context.lineTo(60 + wide, Y(10)); context.lineTo(wide * 1.6 - 40, ground); context.lineTo(-40, ground); context.fill()
+                })
+            }
         }
         // The floor fades into the ground in front.
-        const floor = context.createLinearGradient(0, ground - 2, 0, size)
-        floor.addColorStop(0, '#2a2616')
-        floor.addColorStop(1, '#262214')
         context.fillStyle = floor
         context.fillRect(0, ground + 2, size, size)
     }, { repeat: [5, 1], seed })
@@ -470,21 +500,25 @@ const treelineTexture = (key, seed, { haze, mx, my, top }) => {
 
 // ------------------------------------------------------------- materials
 
+// Dyed by season (forestSeasons.js); the painted greens in summer.
+const leafPicture = () => SEASON.season === 'summer' ? crownTexture() : paleTexture('forest-crown', crownTexture(), { keep: 0.1 })
+const grassPicture = () => SEASON.leaves || SEASON.snow ? paleTexture('forest-meadow', meadowTexture()) : meadowTexture()
+
 const MATERIALS = {
     get bark() {
         return this._bark ??= new THREE.MeshStandardMaterial({ map: barkTexture(), ...reliefMaps(barkTexture(), { strength: 5, roughness: [1, 0.8] }), vertexColors: true })
     },
     get logEnd() { return this._logEnd ??= new THREE.MeshStandardMaterial({ map: logEndTexture(), ...reliefMaps(logEndTexture(), { strength: 2 }) }) },
     get rock() {
-        return this._rock ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#b9b4a4', roughness: 0.88, vertexColors: true }), { scale: 1.7, moss: 0.85 })
+        return this._rock ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#b9b4a4', roughness: 0.88, vertexColors: true }), { scale: 1.7, moss: 0.85, ...(SEASON.snow ? { mossColor: '#dfe7ee' } : {}) })
     },
     get pebble() { return this._pebble ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#c4bfb0', roughness: 0.7 }), { scale: 6, cleft: 0.4 }) },
     // Stream stones: darker and glossy where the water keeps them wet.
     get wetStone() { return this._wetStone ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#8f8b80', roughness: 0.3, vertexColors: true }), { scale: 4, cleft: 0.4 }) },
     // Everything green shares the foliage program (forestFoliage.js); crowns sway wide and slow, small plants quickly.
-    get leaves() { return this._leaves ??= windyFoliage(crownTexture(), { bend: [0.06, 0.9, 0.055], through: 0.85 }) },
+    get leaves() { return this._leaves ??= windyFoliage(leafPicture(), { bend: [0.06, 0.9, 0.055], through: 0.85 }) },
     get fern() { return this._fern ??= windyFoliage(fernTexture(), { bend: [0.28, 1.4, 0.014], through: 0.7 }) },
-    get meadow() { return this._meadow ??= windyFoliage(meadowTexture(), { bend: [0.5, 1.5, 0.014], through: 0.75 }) },
+    get meadow() { return this._meadow ??= windyFoliage(grassPicture(), { bend: [0.5, 1.5, 0.014], through: 0.75 }) },
     get litter() { return this._litter ??= new THREE.MeshStandardMaterial({ map: litterTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }) },
     get bloom() { return this._bloom ??= windyFoliage(bloomTexture(), { bend: [0.46, 1.5, 0.006], through: 0.5 }) },
     get stem() { return this._stem ??= windyFoliage(stemTexture(), { bend: [0.46, 1.5, 0.006], through: 0.3 }) },
@@ -515,12 +549,14 @@ function buildGrass(theme, quality) {
     const random = seeded(77)
     const blocked = clear(theme, 0.06, 1.05, quality)
     const high = quality === 'high'
-    const straw = new THREE.Color('#ddd488')
-    const deep = new THREE.Color('#8ccc58')
-    const tint = (x, z) => new THREE.Color().copy(straw).lerp(deep, THREE.MathUtils.clamp(lush(x, z) + (random() - 0.5) * 0.5, 0, 1)).multiplyScalar(0.8 + random() * 0.35)
+    // Autumn: tawny and gold, green only in the damp hollows. Winter: rimed straw standing out of the snow.
+    const [straw, deep, bright] = (SEASON.leaves ? ['#e8ac48', '#9aa63a', 0.62] : SEASON.snow ? ['#c8a468', '#f0f4f8', 0.8] : SEASON.blossom ? ['#d6e07a', '#8ee04c', 1.12] : ['#ddd488', '#8ccc58', 1])
+        .map(value => typeof value === 'string' ? new THREE.Color(value) : value)
+    const short = SEASON.snow ? 0.55 : 1
+    const tint = (x, z) => new THREE.Color().copy(straw).lerp(deep, THREE.MathUtils.clamp(lush(x, z) + (random() - 0.5) * 0.5, 0, 1)).multiplyScalar((0.8 + random() * 0.35) * bright)
     const items = [[], []]
     const plant = (x, z, tall, wide, color) => items[random() < 0.5 ? 0 : 1].push({ position: [x, 0, z], rotation: [0, random() * Math.PI * 2, 0], scale: [wide, tall, wide], color })
-    for (let index = 0; index < (high ? 7600 : 2800); index += 1) {
+    for (let index = 0; index < (high ? 7600 : 2800) * (SEASON.snow ? 0.4 : 1); index += 1) {
         const x = (random() - 0.5) * 42
         const z = -random() * 44 + 3
         // Keep the path to the photo, the shrine and the stream clear; it thins and shortens toward the path.
@@ -528,9 +564,9 @@ function buildGrass(theme, quality) {
         if (edge < 0.02 + 0.3 * random() || (z > -1.4 && Math.abs(x) < 1.8) || (x < -13.7 && x > -16.8) || blocked(x, z)) continue
         const rich = lush(x, z)
         const tall = (0.2 + 0.36 * random() + 0.3 * rich * random()) * THREE.MathUtils.lerp(0.45, 1, THREE.MathUtils.smoothstep(edge, 0, 1.3))
-        plant(x, z, tall, 0.42 + random() * 0.4 + tall * 0.35, tint(x, z))
+        plant(x, z, tall * short, 0.42 + random() * 0.4 + tall * 0.35, tint(x, z))
     }
-    const reeds = ['#a8c46a', '#bcd070', '#8fb05a', '#d0c078'].map(colour => new THREE.Color(colour))
+    const reeds = (SEASON.leaves || SEASON.snow ? ['#7a5a2a', '#8a6a34', '#6a5a30', '#94743a'] : ['#a8c46a', '#bcd070', '#8fb05a', '#d0c078']).map(colour => new THREE.Color(colour))
     // Grass hanging over the water from both edges, hiding the line where the
     // bank meets it, and reeds standing along both banks.
     for (let index = 0; index < (high ? 620 : 240); index += 1) {
@@ -553,12 +589,15 @@ function Grass({ theme, quality }) {
 // One ball of leaves in a crown: gold where it catches the sun, deep green
 // underneath and toward the crown's heart.
 const LEAF_TONES = { lit: new THREE.Color('#fff2b8').multiplyScalar(2.1), base: new THREE.Color('#d4ec98').multiplyScalar(1.75), shade: new THREE.Color('#90ac74').multiplyScalar(1.15) }
-function leafMass(cards, random, position, radius, { heart = null, hue = 0, dark = 0, blocked = null, squash = 0.8 } = {}) {
+// (Its own random numbers, so a wood keeps its shape from season to season.)
+const turning = seeded(911)
+function leafMass(cards, random, position, radius, { heart = null, hue = 0, dark = 0, blocked = null, squash = 0.8, wears = null } = {}) {
     if (blocked?.(position[0], position[1], position[2], radius * 0.9)) return
     const out = new THREE.Vector3(...position).sub(heart ? new THREE.Vector3(...heart) : new THREE.Vector3(...position).setY(position[1] - 1)).normalize()
     const sun = Math.max(0, out.dot(SUN_SIDE))
     const color = LEAF_TONES.shade.clone().lerp(LEAF_TONES.base, THREE.MathUtils.clamp(0.6 + 0.45 * out.y, 0, 1)).lerp(LEAF_TONES.lit, sun * 0.6)
         .offsetHSL(hue, 0, 0).multiplyScalar((1 - dark * 0.42) * (0.86 + random() * 0.24))
+    if (wears) dye(color, wears, turning())
     cards.push({ position, rotation: [(random() - 0.5) * 0.7, random() * 6.28, (random() - 0.5) * 0.7], scale: [radius, radius * squash, radius], color })
 }
 
@@ -597,8 +636,9 @@ function buildForest(trees, theme, quality) {
     const high = quality === 'high'
     // Ivy keeps to the trunk's shady side.
     const SHADY = Math.atan2(-SUN_SIDE.z, -SUN_SIDE.x)
+    const evergreen = color => SEASON.season === 'summer' ? color : dye(color, SEASON.snow ? ['#b9c8bc', '#8fa888'] : SEASON.leaves ? ['#8a2f1c', '#5c7a30'] : ['#5c8a34', '#6f9c3c'], turning(), 0.6)
     const ivyGreens = ['#d0f0a8', '#b4d890', '#e4f4b4', '#a0c484'].map(colour => new THREE.Color(colour).multiplyScalar(1.5))
-    const tree = (x, z, { height, radius, dark = 0, limbs = 5, twigs = 2, spread = 1, segments = 14, ivy = false }) => {
+    const tree = (x, z, { height, radius, dark = 0, limbs = 5, twigs = 2, spread = 1, segments = 14, ivy = false, wears = null }) => {
         const lean = [(random() - 0.5) * 0.5, (random() - 0.5) * 0.5]
         const trunkHeight = height * 0.62
         const axis = y => [x + lean[0] * y * y / trunkHeight, y, z + lean[1] * y * y / trunkHeight]
@@ -612,7 +652,7 @@ function buildForest(trees, theme, quality) {
             // Pressed flat against the bark, facing out from it.
             const size = 0.16 + random() * 0.16
             cards.push({ position: [ax + Math.cos(a) * r, y, az + Math.sin(a) * r], rotation: [0, -a, random() * 6], scale: [0.07, size * 1.35, size],
-                color: pick(random, ivyGreens).clone().multiplyScalar(0.8 + random() * 0.5) })
+                color: evergreen(pick(random, ivyGreens).clone().multiplyScalar(0.8 + random() * 0.5)) })
         }
         const hue = (random() - 0.5) * 0.05
         const top = axis(trunkHeight)
@@ -640,40 +680,42 @@ function buildForest(trees, theme, quality) {
             const length = height * (fork ? 0.25 : 0.22 + random() * 0.1) * spread
             const direction = new THREE.Vector3(Math.cos(angle) * Math.cos(rise), Math.sin(rise), Math.sin(angle) * Math.cos(rise))
             const { curve, end } = limb(axis(y), direction, length, radius * (fork ? 0.38 : 0.3), fork ? 0.04 : -0.07)
-            leafMass(cards, random, [end.x, end.y + 0.25, end.z], height * (0.15 + random() * 0.04) * spread, { heart, hue, dark, blocked })
+            leafMass(cards, random, [end.x, end.y + 0.25, end.z], height * (0.15 + random() * 0.04) * spread, { heart, hue, dark, blocked, wears })
             for (let twig = 0; twig < twigs; twig += 1) {
                 const from = curve.getPoint(0.5 + 0.25 * twig)
                 const turn = angle + (twig % 2 ? -1 : 1) * (0.7 + random() * 0.5)
                 const way = new THREE.Vector3(Math.cos(turn) * 0.85, 0.3 + random() * 0.5, Math.sin(turn) * 0.85).normalize()
                 const { end: tip } = limb(from.toArray(), way, length * (0.5 + random() * 0.2), radius * 0.11, 0.02)
-                leafMass(cards, random, [tip.x, tip.y + 0.1, tip.z], height * (0.1 + random() * 0.035) * spread, { heart, hue, dark, blocked })
+                leafMass(cards, random, [tip.x, tip.y + 0.1, tip.z], height * (0.1 + random() * 0.035) * spread, { heart, hue, dark, blocked, wears })
             }
         }
         // The crown's roof over the fork.
         for (let index = 0; index < (segments > 10 ? 5 : 3); index += 1) {
             const a = index * 2.4 + random()
             const r = index ? height * 0.13 * spread : 0
-            leafMass(cards, random, [top[0] + Math.cos(a) * r, height * (0.8 + (index ? 0.02 : 0.1) + random() * 0.05), top[2] + Math.sin(a) * r], height * (0.13 + random() * 0.04) * spread, { heart, hue, dark, blocked })
+            leafMass(cards, random, [top[0] + Math.cos(a) * r, height * (0.8 + (index ? 0.02 : 0.1) + random() * 0.05), top[2] + Math.sin(a) * r], height * (0.13 + random() * 0.04) * spread, { heart, hue, dark, blocked, wears })
         }
     }
     // The oaks round the clearing (their trunks are the room's obstacles).
     trees.forEach(({ position: [x, , z] }, index) => {
         asset(`oak-${index}`)
-        tree(x, z, { height: 9.5 + random() * 4, radius: 0.5 + random() * 0.16, ivy: index % 3 !== 1, limbs: high ? 6 : 5, twigs: high ? 3 : 2 })
+        tree(x, z, { height: 9.5 + random() * 4, radius: 0.5 + random() * 0.16, ivy: index % 3 !== 1, wears: crownFor(index), limbs: high ? 6 : 5, twigs: high ? 3 : 2 })
     })
     // A second ring of trees deeper in, darker in their own shade.
     ringTrees(quality).forEach(([x, z], index) => {
         asset(`ring-${index}`)
-        tree(x, z, { height: 11 + random() * 6, radius: 0.45 + random() * 0.2, dark: 0.5, limbs: 4, twigs: 1, spread: 1.15, segments: 8 })
+        tree(x, z, { height: 11 + random() * 6, radius: 0.45 + random() * 0.2, dark: 0.5, limbs: 4, twigs: 1, spread: 1.15, segments: 8, wears: crownFor(index * 7 + 2) })
     })
     // Undergrowth along the forest edge: hazel and bramble, each a few masses of leaf of one kind.
+    let bushes = 0
     const bush = (x, z, size, hue) => {
         if (blocked(x, 0.8, z, size)) return
+        const wears = crownFor(bushes += 1)
         for (let mass = 0; mass < (high ? 5 : 3); mass += 1) {
             const a = mass * 2.4 + random()
             const r = mass ? size * (0.45 + random() * 0.4) : 0
             const s = size * (mass ? 0.42 + random() * 0.25 : 0.72)
-            leafMass(cards, random, [x + Math.cos(a) * r, s * 0.62 + random() * 0.12, z + Math.sin(a) * r], s, { heart: [x, -0.2, z], hue, dark: 0.12, squash: 0.95 })
+            leafMass(cards, random, [x + Math.cos(a) * r, s * 0.62 + random() * 0.12, z + Math.sin(a) * r], s, { heart: [x, -0.2, z], hue, dark: 0.12, squash: 0.95, wears })
         }
     }
     for (let index = 0; index < (high ? 44 : 22); index += 1) {
@@ -839,9 +881,10 @@ function buildTrees(theme, quality) {
     }
 }
 
+const crownBall = () => SEASON.snow ? prebuilt('forest-leaf-ball-snow', () => snowLaden(leafBall(9))) : prebuilt('forest-leaf-ball', () => leafBall(9))
 function Forest({ theme, quality }) {
     const { trunks, cards, caps } = useMemo(() => prebuilt(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)), [theme, quality])
-    const ball = useMemo(() => prebuilt('forest-leaf-ball', () => leafBall(9)), [])
+    const ball = useMemo(() => crownBall(), [])
     return <group name="woods">
         <mesh geometry={trunks} material={MATERIALS.bark} />
         <mesh geometry={caps} material={MATERIALS.logEnd} />
@@ -850,6 +893,22 @@ function Forest({ theme, quality }) {
 }
 
 // ---------------------------------------------------------- ground cover
+
+// What has fallen on the path and under the trees, and how much of it.
+const LITTER = {
+    spring: { tones: ['#fbd3e0', '#fff4f6', '#f6b4cc', '#ffe6ee'], many: 0.75, size: 0.62 },
+    summer: { tones: ['#8a7a42', '#a08a4a', '#7a8a3a', '#6a5a30'], many: 0.3, size: 0.9 },
+    autumn: { tones: ['#d8821e', '#b8441a', '#e8b030', '#c8601c', '#f0c040', '#a02c18', '#8a5a2a'], many: 1.7, size: 1.15 },
+    winter: { tones: ['#8a6a48', '#6a4e36', '#a08460'], many: 0.35, size: 0.95 },
+}
+// Spring: sheets of bluebells with primroses and wood anemones among them. Autumn: the last asters.
+const FLOWERS = {
+    spring: { species: [['#5a5ae8', '#7a6cf4'], ['#6a50dc', '#8a78f0'], ['#fff06a', '#ffe23a'], ['#5a5ae8', '#8a84ff'], ['#ffffff', '#f4f0ff']], drifts: 2.3, tall: 1.05 },
+    summer: { species: [['#ffffff', '#f4f0e0'], ['#ffd23a', '#f6b82a'], ['#b06ad8', '#9a58c8'], ['#ff8a5a', '#f06a3a'], ['#ff9ac0', '#f27aa8'], ['#8ab4ff', '#6a94f0']], drifts: 1, tall: 1 },
+    autumn: { species: [['#a058d0', '#8a48b8'], ['#e8a028', '#d87a1c']], drifts: 0.35, tall: 0.9 },
+    winter: { species: [['#ffffff', '#f0f6ff']], drifts: 0.25, tall: 0.4 },
+}
+const BERRIES = [['#d81e1e', '#b01414'], ['#ffffff', '#f0f6ff']]
 
 function GroundCover({ theme, quality }) {
     const high = quality === 'high'
@@ -879,6 +938,7 @@ function GroundCover({ theme, quality }) {
         const flowerBlocked = clear(theme, 0.15, 1.3, quality)
         const shroomBlocked = clear(theme, 0.4, 1.55, quality)
         const addFern = (x, z, s = 1) => {
+            if (SEASON.snow && random() < 0.6) return
             if (fernBlocked(x, z) || onPath(x, z, 0.4) || (x < -13.6 && x > -16.8) || (z > -1.6 && Math.abs(x) < 2)) return
             fernItems.push({ position: [x, 0, z], rotation: [0, random() * 6, 0], scale: (0.8 + random() * 0.7) * s, color: pick(random, fernTints) })
         }
@@ -898,25 +958,33 @@ function GroundCover({ theme, quality }) {
         }
         // Fallen leaves: thick along the path's edges and under the trees.
         const litterItems = []
-        const autumn = ['#c8842e', '#a8622a', '#d8a440', '#8a5a2a', '#b89a4a', '#7a6a32', '#e0b050'].map(colour => new THREE.Color(colour))
-        const addLeaf = (x, z) => litterItems.push({ position: [x, 0.018 + random() * 0.01, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.5, 0, random() * 6],
-            scale: [0.1 + random() * 0.07, 0.1 + random() * 0.07, 1], color: pick(random, autumn) })
-        for (let index = 0; index < (high ? 1400 : 500); index += 1) {
+        // (Autumn: a carpet of them, caught in the grass too. Spring: blossom. Otherwise a few old ones.)
+        const { tones, many, size: leafSize } = LITTER[SEASON.season]
+        const fallen = tones.map(colour => new THREE.Color(colour))
+        const addLeaf = (x, z, y = 0.018 + random() * 0.01, tilt = 0.5) => litterItems.push({ position: [x, y, z], rotation: [-Math.PI / 2 + (random() - 0.5) * tilt, 0, random() * 6],
+            scale: [(0.1 + random() * 0.07) * leafSize, (0.1 + random() * 0.07) * leafSize, 1], color: pick(random, fallen) })
+        for (let index = 0; index < (high ? 1400 : 500) * many; index += 1) {
             const z = 0.2 - random() * 31
             const across = (random() - 0.5) * pathWidth(z) * (random() < 0.6 ? 1.05 : 0.6)
             if (z > -1.4 && Math.abs(across) < 1.4) continue
             addLeaf(pathX(z) + across, z)
         }
-        for (const [x, , z] of trees) for (let index = 0; index < (high ? 40 : 16); index += 1) {
+        for (const [x, , z] of trees) for (let index = 0; index < (high ? 40 : 16) * Math.max(1, many); index += 1) {
             const a = random() * Math.PI * 2
             const d = 0.6 + Math.sqrt(random()) * 2.6
             addLeaf(x + Math.cos(a) * d, z + Math.sin(a) * d)
         }
+        if (SEASON.leaves || SEASON.blossom) for (let index = 0; index < (high ? 2200 : 700); index += 1) {
+            const x = (random() - 0.5) * 25
+            const z = -random() * 33
+            if (!onPath(x, z, 0.1) && x > -13.4) addLeaf(x, z, 0.1 + random() * 0.32, 1.6)
+        }
         // Wildflowers in drifts through the meadow.
         const bloomItems = []
         const stemItems = []
-        const species = [['#ffffff', '#f4f0e0'], ['#ffd23a', '#f6b82a'], ['#b06ad8', '#9a58c8'], ['#ff8a5a', '#f06a3a'], ['#ff9ac0', '#f27aa8'], ['#8ab4ff', '#6a94f0']]
-        const drifts = high ? 34 : 18
+        const { species, drifts: thick, tall: stature } = FLOWERS[SEASON.season]
+        const head = SEASON.blossom ? 1.35 : 1
+        const drifts = Math.round((high ? 34 : 18) * thick)
         for (let drift = 0; drift < drifts; drift += 1) {
             const cx = (random() - 0.5) * 26
             const cz = -3 - random() * 26
@@ -925,9 +993,9 @@ function GroundCover({ theme, quality }) {
                 const x = cx + (random() - 0.5) * 3.2
                 const z = cz + (random() - 0.5) * 3.2
                 if (flowerBlocked(x, z) || onPath(x, z, 0.3) || x < -13.4 || (z > -1.6 && Math.abs(x) < 2)) continue
-                const h = 0.32 + random() * 0.4
+                const h = (0.32 + random() * 0.4) * stature
                 stemItems.push({ position: [x, h / 2, z], rotation: [(random() - 0.5) * 0.2, 0, (random() - 0.5) * 0.2], scale: [1, h, 1] })
-                bloomItems.push({ position: [x, h, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.9, 0, random() * 6], scale: 0.1 + random() * 0.07,
+                bloomItems.push({ position: [x, h, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.9, 0, random() * 6], scale: (0.1 + random() * 0.07) * head,
                     color: random() < 0.5 ? a : b })
             }
         }
@@ -938,7 +1006,7 @@ function GroundCover({ theme, quality }) {
         for (let clump = 0; clump < (high ? 40 : 22); clump += 1) {
             const cx = sx + (random() - 0.5) * bedWidth * (0.6 + 0.4 * random())
             const cz = sz + 0.85 + Math.sqrt(random()) * 1.3
-            const kind = pick(random, species)
+            const kind = pick(random, SEASON.snow ? BERRIES : species)
             const tall = 0.14 + random() * 0.18
             fernItems.push({ position: [cx, 0, cz], rotation: [0, random() * 6, 0], scale: 0.3 + random() * 0.18, color: pick(random, fernTints) })
             for (let index = 0; index < (high ? 7 : 4); index += 1) {
@@ -1049,6 +1117,7 @@ function rockLayout(theme) {
 // Two sets of fissures across a boulder (0 away from one, 1 in it), in its own space.
 const fissure = p => Math.max(...[[0.8, 0.25, 0.55, 6.2], [-0.35, 0.5, 0.8, 5.1]].map(([a, b, c, k]) =>
     1 - THREE.MathUtils.smoothstep(Math.abs(Math.sin((p.x * a + p.y * b + p.z * c) * k + 1.6 * Math.sin(p.y * 4.1 + p.x * 2.3))), 0.04, 0.24)))
+const SNOW_ON_STONE = new THREE.Color(1.7, 1.8, 1.9)
 const LICHEN = new THREE.Color('#c4c6ae')
 const ALGAE = new THREE.Color('#5e6e3a')
 const DRY = new THREE.Color('#d8d2c0')
@@ -1073,7 +1142,7 @@ function buildRocks(theme) {
         const mossTop = inverse => (color, point, normal) => {
             const boulder = inverse
             const moss = THREE.MathUtils.smoothstep(normal.y, 0.25, 0.75) * (0.7 + 0.3 * Math.sin(point.x * 5 + point.z * 4))
-            color.lerp(MOSS, THREE.MathUtils.clamp(moss, 0, 0.9))
+            color.lerp(SEASON.snow ? SNOW_ON_STONE : MOSS, THREE.MathUtils.clamp(moss, 0, 0.9))
             if (!boulder) return
             const lichen = Math.sin(point.x * 9.1 + Math.sin(point.z * 7.3)) * Math.sin(point.z * 8.7 + point.y * 6.1) * Math.sin(point.y * 7.9 - point.x * 3.3)
             color.lerp(lichen > 0 ? LICHEN : LICHEN_GOLD, THREE.MathUtils.smoothstep(Math.abs(lichen), 0.22, 0.42) * 0.7 * (1 - moss * 0.8))
@@ -1468,8 +1537,7 @@ function buildGround(theme) {
     const trees = trunks(theme).map(([x, , z]) => [x, z, 0.55])
     const solids = [...rockLayout(theme).map(({ at, reach }) => [at[0], at[2], reach * 0.75]),
         ...theme.obstacles.filter(isLog).flatMap(({ position: [x, , z], size: [w], rotationY }) => [-0.4, -0.2, 0, 0.2, 0.4].map(k => [x + Math.cos(rotationY) * w * k, z - Math.sin(rotationY) * w * k, 0.35]))]
-    const moss = new THREE.Color('#9fd05e')
-    const mould = new THREE.Color('#c08a5a')
+    const [moss, mould] = (SEASON.leaves ? ['#b8a44c', '#d8904a'] : SEASON.snow ? ['#ffffff', '#c4b8a8'] : ['#9fd05e', '#c08a5a']).map(colour => new THREE.Color(colour))
     const colour = new THREE.Color()
     const positions = []
     const uvs = []
@@ -1560,17 +1628,16 @@ function Path() {
 // Distant forest: two painted rings round the clearing (44 m and 58 m out,
 // 28 m and 36 m tall, the texture repeating five times round each).
 const TREELINES = {
-    near: ['forest-treeline-near-3', 11, { haze: 0.12, mx: 1024 / (2 * Math.PI * 44 / 5), my: 1024 / 28, top: 26 }],
-    far: ['forest-treeline-far-3', 23, { haze: 0.2, mx: 1024 / (2 * Math.PI * 58 / 5), my: 1024 / 36, top: 34 }],
+    near: ['forest-treeline-near-4', 11, { haze: 0.12, mx: 1024 / (2 * Math.PI * 44 / 5), my: 1024 / 28, top: 26 }],
+    far: ['forest-treeline-far-4', 23, { haze: 0.2, mx: 1024 / (2 * Math.PI * 58 / 5), my: 1024 / 36, top: 34 }],
 }
 // Real trees between the glade's own and the painted wood, so the background
 // parts and overlaps as you walk instead of sliding by as one flat wall.
 const deepWoodShapes = () => prebuilt('forest-deep-wood', () => [leafyGeometry(83, { near: false }), leafyGeometry(84, { near: false }), firGeometry(85, { near: false, spread: 0.32 })])
-function DeepWood({ season, quality }) {
+function DeepWood({ quality }) {
     const shapes = useMemo(() => deepWoodShapes(), [])
-    const leaves = useMemo(() => windyFoliage(crownTexture(), { bend: [0.03, 0.9, 0.03], through: 0.7, haze: 0.016 }, { color: '#c4bd94' }), [])
-    const needles = useMemo(() => windyFoliage(boughTexture(), { bend: [0.03, 0.9, 0.03], through: 0.5, haze: 0.014 }, { color: '#b5bc98' }), [])
-    useLayoutEffect(() => { leaves.color.set('#c4bd94').multiply(new THREE.Color(FOLIAGE[season] ?? '#ffffff')) }, [leaves, season])
+    const leaves = useMemo(() => windyFoliage(leafPicture(), { bend: [0.03, 0.9, 0.03], through: 0.7, haze: 0.016 }, { color: '#c4bd94' }), [])
+    const needles = useMemo(() => windyFoliage(boughTexture(SEASON.snow), { bend: [0.03, 0.9, 0.03], through: 0.5, haze: 0.014 }, { color: '#b5bc98' }), [])
     const items = useMemo(() => {
         const random = seeded(407)
         const kinds = [[], [], []]
@@ -1582,8 +1649,10 @@ function DeepWood({ season, quality }) {
             const tall = kind === 2 ? 12 + random() * 6 : 8 + random() * 4
             const wide = tall * (0.85 + random() * 0.3)
             const shade = 0.62 + random() * 0.4
+            const wears = crownFor(index * 11 + 1)
             kinds[kind].push({ position: [Math.cos(angle) * reach, -0.1, -19 + Math.sin(angle) * reach], rotation: [0, random() * 6.28, (random() - 0.5) * 0.06],
-                scale: [wide, tall, wide], color: `rgb(${Math.round(shade * 250)},${Math.round(shade * 246)},${Math.round(shade * 225)})` })
+                scale: [wide, tall, wide],
+                color: wears && kind < 2 ? new THREE.Color(wears[0]).multiplyScalar(shade * 0.8) : `rgb(${Math.round(shade * 250)},${Math.round(shade * 246)},${Math.round(shade * 225)})` })
         }
         return kinds
     }, [quality])
@@ -1607,8 +1676,10 @@ const SHAFTS = [[3.4, -11, 0.3], [-7.4, -17, 0.27], [5.2, -22, 0.26], [-9, -25, 
 const MIST = [[-15.2, 0.02, -6, 0.9, 7, 1.3], [12.5, 0, -17, 0.8, 9, 1.7], [-15, 0.02, -15, 1, 8, 1.4], [-8, 0, -31.5, 0.75, 9, 1.8], [-15.4, 0.02, -24, 1, 8, 1.5], [9, 0, -33, 0.8, 9, 1.9],
     [16, 0, -7, 0.8, 9, 1.8], [-15, 0.02, -33, 0.95, 8, 1.6], [18.5, 0, -26, 0.9, 11, 2.2], [-20.5, 0, -11, 0.9, 11, 2.2], [-21, 0, -27, 0.9, 11, 2.3], [0, 0, -40, 0.9, 14, 2.6], [11, 0, 4.5, 0.8, 11, 2], [-10, 0, 5, 0.8, 11, 2]]
 
-// The canopy's colour through the year (multiplied into its leaves).
-const FOLIAGE = { spring: '#e2ffd0', summer: '#ffffff', autumn: '#ffb070', winter: '#c8ccbc' }
+// The ferns through the year: fresh, deep, copper, frosted (multiplied into their green).
+const BRACKEN = { spring: [1, 1.1, 0.9], summer: [1, 1, 1], autumn: [2.1, 0.82, 0.4], winter: [0.95, 0.42, 0.7] }
+// Stray leaves always on the air: [colour, other colour, share of the summer's].
+const ADRIFT = { spring: ['#fbd8e4', '#c8e07a', 0.6], summer: ['#d8a040', '#9fb04a', 0.6], autumn: ['#f0a82a', '#d8581e', 1], winter: ['#8a6a48', '#a08460', 0.25] }
 
 export default function ForestTheme({ world, theme, photo, quality, visible }) {
     // Groups round the parts the time of day restyles (read in ForestLife's frames).
@@ -1621,10 +1692,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const leavesRef = useRef(null)
     const mistRef = useRef(null)
     const season = useSeason()
-    useLayoutEffect(() => {
-        MATERIALS.leaves.color.set(FOLIAGE[season.season] ?? '#ffffff')
-        MATERIALS.fern.color.set(season.season === 'autumn' ? '#ffd090' : season.season === 'winter' ? '#d0d4c4' : '#ffffff')
-    }, [season])
+    useLayoutEffect(() => { MATERIALS.fern.color.setRGB(...BRACKEN[season.season]) }, [season])
     // Where skipped stones touched the stream, for the water's rings.
     const ripples = useMemo(() => Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)), [])
     const bench = theme.obstacles.find(obstacle => obstacle.size[0] === 0.7 && obstacle.size[2] === 1.9)
@@ -1637,7 +1705,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <group ref={skyRef}><SkyDome top="#4f7fc0" bottom="#f4c088" horizon="#ffd6a0" sun={SUN} sunColor="#ffd28a" moon={MOON} /></group>
         <mesh geometry={land} material={ground} />
         <group ref={treelineRef}><Treeline /></group>
-        <DeepWood season={season.season} quality={quality} />
+        <DeepWood quality={quality} />
         <Path />
         <Grass theme={theme} quality={quality} />
         <Forest theme={theme} quality={quality} />
@@ -1647,8 +1715,8 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         {post && <ForestSignpost post={post} />}
         {stump && <ForestAxe stump={stump} />}
         <ForestFootbridge bark={MATERIALS.bark} at={FOOTBRIDGE} />
-        <Clover quality={quality} />
-        <group name="butterflies"><Butterflies theme={theme} quality={quality} /></group>
+        {!season.snow && <Clover quality={quality} />}
+        {!season.snow && <group name="butterflies"><Butterflies theme={theme} quality={quality} /></group>}
         <group ref={streamRef} name="stream"><Stream theme={theme} quality={quality} ripples={ripples} /></group>
         <ForestShrine screen={world.screen} photo={photo} portal={world.print} bark={MATERIALS.bark} />
         <group name="shrine"><ShrineBell screen={world.screen} scope={world} active={visible} /></group>
@@ -1669,7 +1737,8 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
             <Fireflies count={quality === 'high' ? 300 : 110} low={[-14, 0.25, -33]} high={[14, 3.2, -2]} seed={22} />
         </group>
         <group ref={leavesRef}>
-            <FallingLeaves count={quality === 'high' ? 110 : 40} low={[-13, 0, -32]} high={[13, 9, -2]} size={0.13} fall={0.75} rest={14} color="#d8a040" colorB="#9fb04a" seed={23} />
+            <FallingLeaves count={Math.round((quality === 'high' ? 110 : 40) * ADRIFT[season.season][2])} low={[-13, 0, -32]} high={[13, 9, -2]} size={0.13} fall={0.75} rest={14}
+                color={ADRIFT[season.season][0]} colorB={ADRIFT[season.season][1]} seed={23} />
         </group>
         <GroundMist ref={mistRef} banks={quality === 'high' ? MIST : MIST.filter((_, index) => index % 2 === 0)} />
         <ForestLife world={world} visible={visible} quality={quality} skyRef={skyRef} sunRef={sunRef} firefliesRef={firefliesRef} dustRef={dustRef}
@@ -1678,8 +1747,8 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
 }
 
 prebuildWhenIdle([
-    floorTexture, pathTexture, barkTexture, meadowTexture, fernTexture, deepWoodShapes, () => crownTexture(), () => boughTexture(),
-    () => prebuilt('forest-leaf-ball', () => leafBall(9)),
+    floorTexture, pathTexture, barkTexture, meadowTexture, fernTexture, deepWoodShapes, () => crownTexture(), () => boughTexture(SEASON.snow),
+    leafPicture, grassPicture, crownBall,
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-ground:${theme.id}`, () => buildGround(theme)) },
     () => treelineTexture(...TREELINES.near),
     () => treelineTexture(...TREELINES.far),

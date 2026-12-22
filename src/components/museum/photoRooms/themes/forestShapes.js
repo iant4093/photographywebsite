@@ -1,9 +1,12 @@
 import * as THREE from 'three'
+import { SEASON } from './forestSeasons'
 
 // Shapes shared by Firefly Glade's set pieces, trees and props.
 
 export const SUN_SIDE = new THREE.Vector3(0.55, 0.35, -0.82).normalize()
-export const MOSS = new THREE.Color('#7f9a3c')
+// What gathers on everything that lies still: moss, or in winter snow (blown against the same side).
+// (Far past white: it is multiplied into dark bark.)
+export const MOSS = SEASON.snow ? new THREE.Color(5, 5.6, 6.2) : new THREE.Color('#7f9a3c')
 
 // Bark tinted mossy low on the trunk and on the side away from the sun.
 export const mossy = (low, high = 0.55) => (color, point, normal) => {
