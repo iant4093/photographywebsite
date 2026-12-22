@@ -175,6 +175,7 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         }
         for (const [material, base] of rays) material.uniforms.opacity.value = base * day * (1 + 2.2 * sun) * (1 - 0.7 * glow)
         swimmerLight.light.value = day * (1 + 0.6 * sun) * (1 - 0.6 * glow)
+        swimmerLight.tide.value = glow
         if (sand.userData.light) {
             sand.userData.light.value = day * (1 + 1.6 * sun) * (1 - 0.6 * glow)
             sand.userData.tide.value = glow

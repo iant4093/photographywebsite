@@ -387,10 +387,12 @@ float caustic = reefCaustics(vCausticWorld.xz, time);
 float fade = 1.0 - smoothstep(18.0, 40.0, length(vCausticWorld.xz - vec2(0.0, -12.0)));
 caustic *= 0.7 + 0.3 * rippleHeight * rippleAmount;
 totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.42 * fade * causticLight + vec3(0.02, 0.05, 0.06);
-float plankton = pow(kitNoise(vec3(vCausticWorld.xz * 3.0, time * 0.6)), 6.0) * (0.6 + 0.4 * sin(time * 2.0 + vCausticWorld.x));
-totalEmissiveRadiance += vec3(0.15, 0.95, 0.85) * plankton * causticTide * 1.6;`)
+// The tide: waves of blue light rolling in over the sand, full of sparks.
+float planktonWave = pow(kitNoise(vec3(vCausticWorld.xz * 0.35 + vec2(time * 0.25, 0.0), time * 0.15)), 2.0);
+float plankton = planktonWave * (1.3 * pow(kitNoise(vec3(vCausticWorld.xz * 2.6, time * 0.4)), 2.0) + 1.5 * smoothstep(0.8, 0.95, kitNoise(vec3(vCausticWorld.xz * 14.0, time * 0.9))));
+totalEmissiveRadiance += vec3(0.06, 0.62, 0.95) * plankton * causticTide * 2.4;`)
     }
-    material.customProgramCacheKey = () => 'reef-caustics-web-4'
+    material.customProgramCacheKey = () => 'reef-caustics-web-5'
     return material
 }
 

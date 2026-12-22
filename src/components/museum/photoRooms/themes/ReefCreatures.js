@@ -12,7 +12,8 @@ import { GLSL_NOISE, seeded } from '../kit'
 const C = hex => new THREE.Color(hex)
 const { lerp, smoothstep, clamp } = THREE.MathUtils
 
-const uniforms = { time: { value: 0 }, light: { value: 1 } }
+// (`tide`: how brightly the glowing plankton light up whatever swims through them.)
+const uniforms = { time: { value: 0 }, light: { value: 1 }, tide: { value: 0 } }
 export const swimmerLight = uniforms
 
 let material = null
@@ -22,6 +23,7 @@ export function swimmerMaterial() {
     material.onBeforeCompile = shader => {
         shader.uniforms.swimTime = uniforms.time
         shader.uniforms.swimLight = uniforms.light
+        shader.uniforms.swimTide = uniforms.tide
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nattribute vec3 flex; attribute vec4 swim; varying vec3 vSwim;')
             .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -32,16 +34,18 @@ transformed.y += flex.y * swim.z * swimWave;
 transformed.x *= 1.0 - 0.1 * abs(flex.y * swim.z * swimWave);`)
             .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSwim = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;')
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nuniform float swimTime; uniform float swimLight; varying vec3 vSwim;\n${GLSL_NOISE}`)
+            .replace('#include <common>', `#include <common>\nuniform float swimTime; uniform float swimLight; uniform float swimTide; varying vec3 vSwim;\n${GLSL_NOISE}`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 // The light the surface nets together slides over every back; the sea lights the rest.
 vec3 swimFace = inverseTransformDirection(normal, viewMatrix);
 vec2 swimAt = vSwim.xz * 1.5 + vSwim.y * 0.4 + 0.5 * vec2(kitNoise(vec3(vSwim.xz * 1.1, swimTime * 0.4)), kitNoise(vec3(vSwim.xz * 1.1 + 6.0, swimTime * 0.4)));
 float swimNet = pow(1.0 - abs(kitNoise(vec3(swimAt * 1.6, swimTime * 0.55)) * 2.0 - 1.0), 6.0);
 totalEmissiveRadiance += diffuseColor.rgb * (vec3(0.1, 0.15, 0.17) + vec3(0.05, 0.12, 0.13) * (0.5 + 0.5 * swimFace.y)) * (0.45 + 0.55 * swimLight);
-totalEmissiveRadiance += (diffuseColor.rgb * 0.8 + 0.12) * vec3(0.5, 0.95, 1.0) * swimNet * max(swimFace.y, 0.0) * swimLight * 0.5;`)
+totalEmissiveRadiance += (diffuseColor.rgb * 0.8 + 0.12) * vec3(0.5, 0.95, 1.0) * swimNet * max(swimFace.y, 0.0) * swimLight * 0.5;
+float swimEdge = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.0);
+totalEmissiveRadiance += vec3(0.05, 0.75, 0.8) * swimTide * (swimEdge * 0.9 + 1.6 * step(0.8, kitNoise(vSwim * 17.0 + swimTime * 0.8)));`)
     }
-    material.customProgramCacheKey = () => 'reef-swimmer'
+    material.customProgramCacheKey = () => 'reef-swimmer-2'
     return material
 }
 

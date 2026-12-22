@@ -110,7 +110,7 @@ void main() {
         alpha = (0.62 - 0.35 * abs(vAcross)) * (1.0 - u);
     }
     // Lit from within: brighter against dark water.
-    colour *= mix(1.25, 0.95, light);
+    colour *= mix(1.3, 0.95, light);
     gl_FragColor = vec4(colour, alpha * (1.0 - 0.72 * vFog));
     #include <colorspace_fragment>
 }`
