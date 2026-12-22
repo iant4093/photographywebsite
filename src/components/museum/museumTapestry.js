@@ -183,9 +183,14 @@ function stir(shader) {
     shader.vertexShader = `attribute float hang;\nuniform float museumAmbientTime;\nuniform float museumAmbientMotion;\nuniform vec4 museumVisitor;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         {
             float along = position.x + position.z;
-            float near = (1.0 - smoothstep(0.7, 3.2, distance(position.xz, museumVisitor.xz))) * museumVisitor.w * museumAmbientMotion;
-            float wave = 0.016 * sin(museumAmbientTime * 0.9 + along * 1.7 - position.y * 1.3) + near * (0.10 + 0.05 * sin(museumAmbientTime * 5.0 + along * 5.0 + position.y * 2.0));
-            transformed += normal * hang * hang * max(wave, -0.03);
+            float near = (1.0 - smoothstep(1.0, 3.8, distance(position.xz, museumVisitor.xz))) * museumVisitor.w * museumAmbientMotion;
+            // It lifts off the wall and a fold runs across it in the draught, then it swings back and settles.
+            float fold = museumAmbientTime * 4.2 - along * 3.4 + position.y * 1.5;
+            float wave = 0.02 * sin(museumAmbientTime * 0.9 + along * 1.7 - position.y * 1.3) + near * (0.19 + 0.13 * sin(fold));
+            #ifdef USE_COLOR
+                vColor.rgb *= 1.0 + hang * (near * 0.42 * cos(fold) + 0.05 * cos(museumAmbientTime * 0.9 + along * 1.7 - position.y * 1.3));
+            #endif
+            transformed += normal * hang * sqrt(hang) * max(wave, -0.03);
         }`)}`
 }
 
@@ -375,7 +380,7 @@ export function createMuseumTapestryGeometry(hangings, prints = []) {
         const fold = (u, v) => 0.05 + 0.02 * (0.35 + v) * Math.sin(u * 13 + design * 2 + v * 0.8)
         const lit = (u, v) => 0.98 + 0.34 * Math.cos(u * 13 + design * 2 + v * 0.8) * (0.35 + v) * 0.6
         const corner = [(design % 2) * CELL[0], Math.floor(design / 2) * CELL[1]]
-        sheet(16, 5, (u, v) => ({ at: [(u - 0.5) * width, -0.07 - v * height, fold(u, v)], uv: [corner[0] + u * CELL[0], corner[1] + v * CELL[1]], shade: lit(u, v), hang: v }))
+        sheet(16, 6, (u, v) => ({ at: [(u - 0.5) * width, -0.07 - v * height, fold(u, v)], uv: [corner[0] + u * CELL[0], corner[1] + v * CELL[1]], shade: lit(u, v), hang: v }))
         const gold = [SHEET[0] * 0.25, PRINTS - FOOT / 2]
         const wood = [SHEET[0] * 0.75, PRINTS - FOOT / 2]
         // Knotted fringe: every other thread in shadow, their ends uneven.
