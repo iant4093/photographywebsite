@@ -9,7 +9,7 @@ describe('the cat’s fur', () => {
         const shader = { uniforms: {}, vertexShader, fragmentShader }
         material.onBeforeCompile(shader)
         expect(shader.uniforms.furLength.value).toBe(0.01)
-        expect(shader.vertexShader).toContain('vFurRoot = position')
+        expect(shader.vertexShader).toContain('vFurRoot = furRoot')
         expect(shader.fragmentShader).toContain('furHair < ')
         // One program for every length of hair.
         expect(material.customProgramCacheKey()).toBe(createCatFurMaterial({ length: 0.02 }).customProgramCacheKey())

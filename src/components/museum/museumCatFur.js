@@ -22,12 +22,13 @@ export function createCatFurMaterial({ length, comb = [0, 0, -1], ...parameters 
     material.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, uniforms)
         shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nuniform float furLength;\nuniform vec3 furComb;\nvarying float vFurHeight;\nvarying vec3 vFurRoot;')
+            .replace('#include <common>', '#include <common>\nattribute vec3 furRoot;\nuniform float furLength;\nuniform vec3 furComb;\nvarying float vFurHeight;\nvarying vec3 vFurRoot;')
             .replace('#include <begin_vertex>', `#include <begin_vertex>
                 vFurHeight = (float(gl_InstanceID) + 1.0) / ${CAT_FUR_SHELLS}.0;
                 // Parts may be stretched spheres: hairs stay the same length on all of them.
                 vec3 furStretch = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
-                vFurRoot = position * furStretch;
+                // Rooted in the skin at rest, so the coat bends with it instead of swimming.
+                vFurRoot = furRoot * furStretch;
                 vec3 furOut = normalize(normal / furStretch);
                 vec3 furLay = furComb - furOut * dot(furComb, furOut);
                 transformed += (furOut * vFurHeight * 0.8 + furLay * vFurHeight * vFurHeight * 0.85) * furLength / furStretch;`)

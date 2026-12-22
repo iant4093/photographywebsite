@@ -87,6 +87,11 @@ export function museumCatRoute(layout) {
     ]
 }
 
+// Seconds of gathering pace after a rest, and of slowing into one; and how
+// far short of a passing waypoint the cat starts to round the corner (m).
+const PACE = 0.5
+const CORNER = 0.45
+
 // Phases of one loop: rest at a waypoint (if it has one), then walk on.
 export function museumCatSchedule(route, speed = MUSEUM_CAT.speed) {
     const phases = []
@@ -103,13 +108,66 @@ export function museumCatSchedule(route, speed = MUSEUM_CAT.speed) {
             })
             time += point.rest.seconds
         }
-        const seconds = Math.hypot(dx, dz) / speed
-        phases.push({ kind: 'walk', start: time, seconds, from: point.at, to: next.at, heading })
+        const length = Math.hypot(dx, dz)
+        const [away, arrive] = [point.rest ? PACE : 0, next.rest ? PACE : 0]
+        const seconds = length / speed + (away + arrive) / 2
+        phases.push({ kind: 'walk', start: time, seconds, from: point.at, to: next.at, heading, length, away, arrive })
         time += seconds
+    })
+    // Corners the cat walks straight through are rounded off.
+    const walks = phases.filter(phase => phase.kind === 'walk')
+    walks.forEach((phase, index) => {
+        const after = walks[(index + 1) % walks.length]
+        if (phase.arrive) return
+        phase.corner = Math.min(CORNER, phase.length / 2, after.length / 2)
+        after.cornerBefore = phase.corner
+        after.before = phase
+        phase.after = after
     })
     const desk = phases.find(phase => phase.desk)
     const tidy = phases.find(phase => phase.tidy)
     return { phases, length: time, deskStart: desk?.start ?? null, tidyStart: tidy?.start ?? null }
+}
+
+// Metres along a leg `t` seconds in: up to speed, along, and slowing down.
+function catPaced({ seconds, length, away, arrive }, t) {
+    const speed = length / (seconds - (away + arrive) / 2)
+    if (t < away) return speed * t * t / (2 * away)
+    const left = seconds - t
+    if (left < arrive) return length - speed * left * left / (2 * arrive)
+    return speed * (t - away / 2)
+}
+
+// On a rounded corner between two legs, `u` 0..1 through it.
+function catCorner(into, out, size, u) {
+    const [cx, cz] = into.to
+    const ix = Math.sin(into.heading) * size
+    const iz = Math.cos(into.heading) * size
+    const ox = Math.sin(out.heading) * size
+    const oz = Math.cos(out.heading) * size
+    const a = (1 - u) * (1 - u)
+    const b = u * u
+    return { x: cx - ix * a + ox * b, z: cz - iz * a + oz * b, heading: Math.atan2(ix * (1 - u) + ox * u, iz * (1 - u) + oz * u) }
+}
+
+// What it does through a rest: stands a moment, settles down, and gets up
+// again before it leaves. After a nap (it curls right round for the middle of
+// one) it bows into a long stretch, then humps its back.
+export function museumCatRestPose(pose, elapsed, seconds) {
+    const left = seconds - elapsed
+    if (pose === 'loaf') {
+        if (elapsed < 0.5) return 'stand'
+        if (elapsed < 1.4) return 'sit'
+        if (left < 1.1) return 'stand'
+        if (left < 2.9) return 'arch'
+        if (left < 5.1) return 'bow'
+        if (left < 5.8) return 'stand'
+        if (left < 7.6 || elapsed < 5.5) return 'loaf'
+        return 'sleep'
+    }
+    if (elapsed < 0.35 || left < 0.75) return 'stand'
+    if (pose === 'groom' && (elapsed < 1.9 || left < 2)) return 'sit'
+    return pose
 }
 
 // Where the cat is `seconds` into its day: { x, z, heading, pose, moving,
@@ -124,23 +182,21 @@ export function museumCatAt(schedule, seconds) {
         else high = middle - 1
     }
     const phase = schedule.phases[low]
-    const progress = Math.min(1, (t - phase.start) / Math.max(phase.seconds, 1e-6))
+    const elapsed = Math.min(phase.seconds, t - phase.start)
+    const remaining = phase.seconds - elapsed
     if (phase.kind === 'rest') {
         return {
             x: phase.at[0], z: phase.at[1], heading: phase.heading, pose: phase.pose, moving: false,
-            remaining: phase.seconds * (1 - progress), elapsed: phase.seconds * progress, desk: phase.desk,
+            remaining, elapsed, seconds: phase.seconds, desk: phase.desk,
         }
     }
-    return {
-        x: phase.from[0] + (phase.to[0] - phase.from[0]) * progress,
-        z: phase.from[1] + (phase.to[1] - phase.from[1]) * progress,
-        heading: phase.heading,
-        pose: 'walk',
-        moving: true,
-        remaining: phase.seconds * (1 - progress),
-        elapsed: phase.seconds * progress,
-        desk: false,
-    }
+    const along = catPaced(phase, elapsed)
+    const place = phase.corner && along > phase.length - phase.corner
+        ? catCorner(phase, phase.after, phase.corner, (along - phase.length + phase.corner) / (2 * phase.corner))
+        : phase.cornerBefore && along < phase.cornerBefore
+            ? catCorner(phase.before, phase, phase.cornerBefore, 0.5 + along / (2 * phase.cornerBefore))
+            : { x: phase.from[0] + Math.sin(phase.heading) * along, z: phase.from[1] + Math.cos(phase.heading) * along, heading: phase.heading }
+    return { ...place, pose: 'walk', moving: true, remaining, elapsed, seconds: phase.seconds, desk: false }
 }
 
 // Whether the cat knocks the pen off on the loop of its day that `seconds`
@@ -161,7 +217,7 @@ export const MUSEUM_CAT_KNOCK = Object.freeze({
 const DOWN_HEADING = 1.25
 
 // The cat during its rest by the desk: { x, y, z, heading, pose, moving,
-// air (0..1 in a hop), lean (extra body pitch), paw: { amount, sweep },
+// air (0..1 in a hop), lean (extra body pitch), paw: { amount (raised), strike (down on the pen), sweep },
 // look: [x, y, z] | null }. Without a knock it just sits, then washes.
 export function museumCatDeskAt(desk, elapsed, knock) {
     const places = museumCatDeskPlaces(desk)
@@ -170,7 +226,7 @@ export function museumCatDeskAt(desk, elapsed, knock) {
     const counter = [places.pen.x, top + 0.02, places.front - 0.1]
     const result = { x: spot[0], y: 0, z: spot[1], heading: Math.PI, pose: 'sit', moving: false, air: 0, lean: 0, paw: null, look: null }
     if (!knock) {
-        result.pose = elapsed < 14 ? 'sit' : 'groom'
+        result.pose = museumCatRestPose(elapsed < 14 ? 'sit' : 'groom', elapsed, MUSEUM_CAT_DESK.seconds)
         // Gazes up at the counter for a while first.
         if (elapsed < 12) result.look = counter
         return result
@@ -178,7 +234,7 @@ export function museumCatDeskAt(desk, elapsed, knock) {
     const penFloor = museumCatPenFall(places, 12)
     if (elapsed < k.up[0]) {
         // Eyes the counter, then gathers itself.
-        result.pose = elapsed < 1.3 ? 'sit' : 'crouch'
+        result.pose = elapsed < 0.35 ? 'stand' : elapsed < 1.1 ? 'sit' : 'crouch'
         result.look = [land[0], top + 0.1, land[1]]
     } else if (elapsed < k.up[1]) {
         const u = (elapsed - k.up[0]) / (k.up[1] - k.up[0])
@@ -208,10 +264,10 @@ export function museumCatDeskAt(desk, elapsed, knock) {
         // Each pat: the paw rises high, hangs, then comes down on the pen.
         for (const start of k.pats) {
             const u = (elapsed - start) / 0.6
-            if (u > 0 && u < 1) result.paw = { amount: u < 0.55 ? smooth(0, 0.4, u) : 1 - smooth(0.55, 1, u), sweep: 0.2 }
+            if (u > 0 && u < 1) result.paw = { amount: Math.min(smooth(0, 0.35, u), 1 - smooth(0.84, 1, u)), strike: smooth(0.5, 0.74, u), sweep: 0.1 * smooth(0.74, 0.9, u) }
         }
         const u = (elapsed - k.swipe) / 0.5
-        if (u > 0 && u < 1) result.paw = { amount: Math.sin(Math.PI * Math.min(1, u * 1.3)), sweep: lerp(-0.6, 1, u) }
+        if (u > 0 && u < 1) result.paw = { amount: Math.min(smooth(0, 0.25, u), 1 - smooth(0.8, 1, u)), strike: smooth(0.2, 0.46, u), sweep: smooth(0.46, 0.75, u) }
     } else if (elapsed < k.down[0]) {
         // Peers over the edge after it.
         Object.assign(result, { x: perch[0], z: perch[1], y: top, heading: turnTo(Math.PI / 2, DOWN_HEADING, smooth(k.peer[1], k.down[0], elapsed)), pose: 'perch' })
@@ -229,7 +285,8 @@ export function museumCatDeskAt(desk, elapsed, knock) {
     } else {
         // Sits and regards the pen, then washes as though nothing happened.
         result.heading = Math.atan2(penFloor.x - spot[0], penFloor.z - spot[1])
-        result.pose = elapsed < k.groom ? 'sit' : 'groom'
+        // Takes the landing in its legs, then sits.
+        result.pose = elapsed < k.down[1] + 0.35 ? 'crouch' : museumCatRestPose(elapsed < k.groom ? 'sit' : 'groom', elapsed, MUSEUM_CAT_DESK.seconds)
         if (elapsed < k.groom - 1) result.look = [penFloor.x, 0, penFloor.z]
     }
     return result
@@ -437,40 +494,4 @@ export function museumCatMothAt(chase, elapsed) {
         cat: { x: cx, y, z: cz, heading, pose, moving: step > 0.08, look: t < 19 ? [mx, mothSpot.y, mz] : null, hunt: t > 1 && t < 19 },
         moth: { x: mx, y: mothSpot.y, z: mz, opacity },
     }
-}
-
-// A hind leg in three parts (lengths in the cat's units, before its 1.15
-// scale): thigh, shin (stifle to hock) and foot (hock to toes), then a paw
-// pad `pad` deep. Straight, they make the walking leg. To sit, the thigh
-// folds forward along the body, the shin runs back down to a hock on the
-// floor and the foot lies flat, pointing forward; the leg also steps out
-// `out` to the side so the folded leg sits beside the rump, not inside it.
-export const MUSEUM_CAT_HIND = Object.freeze({ thigh: 0.075, shin: 0.075, foot: 0.05, pad: 0.015, out: 0.03, sitThigh: -0.9, sitFoot: -Math.PI / 2 })
-
-// World angles of a hind leg's thigh, shin and foot about the cat's
-// side-to-side axis (0 hangs straight down, negative swings forward), for a
-// leg folded `fold` (0 straight at `straight`, 1 sitting) from a hip `hipY`
-// above the floor. The shin bends back just enough to keep the paw on the
-// floor, so the paw stays planted while the rump comes down.
-export function museumCatHindLeg(fold, straight, hipY, out = [0, 0, 0]) {
-    const { thigh, shin, foot, pad, sitThigh, sitFoot } = MUSEUM_CAT_HIND
-    const f = clamp01(fold)
-    const upper = lerp(straight, sitThigh, f)
-    const lower = lerp(straight, sitFoot, f)
-    const reach = (hipY - pad - thigh * Math.cos(upper) - foot * Math.cos(lower)) / shin
-    out[0] = upper
-    out[1] = lerp(upper, Math.acos(Math.min(1, Math.max(-1, reach))), smooth(0, 0.06, f))
-    out[2] = lower
-    return out
-}
-
-// The paw pad's underside and the hock's height above the floor, and how far
-// forward of the hip the paw and the knee are, for those angles.
-export function museumCatHindReach(angles, hipY) {
-    const { thigh, shin, foot, pad } = MUSEUM_CAT_HIND
-    const kneeY = hipY - thigh * Math.cos(angles[0])
-    const hockY = kneeY - shin * Math.cos(angles[1])
-    const kneeZ = -thigh * Math.sin(angles[0])
-    const hockZ = kneeZ - shin * Math.sin(angles[1])
-    return { paw: hockY - foot * Math.cos(angles[2]) - pad, hock: hockY, knee: kneeZ, toes: hockZ - foot * Math.sin(angles[2]) }
 }
