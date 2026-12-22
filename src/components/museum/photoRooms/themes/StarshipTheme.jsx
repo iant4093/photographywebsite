@@ -414,19 +414,27 @@ function Runway({ drive }) {
 // the windows. Lanes of dashes race astern; `warp` stretches them from points
 // into long streaks with bright heads, and tints the tube blue.
 const TUNNEL = /* glsl */`uniform float travel; uniform float warp; uniform float opacity; varying vec2 vUv; ${GLSL_NOISE}
+// One depth of starlight: \`lanes\` round the tube, each star its own length, brightness and pace.
+vec3 stars(float lanes, float pace, float thin, float seed) {
+    float u = vUv.x * lanes; float lane = floor(u);
+    float h = kitHash(vec3(lane, 1.3, seed)); float g = kitHash(vec3(lane, 2.9, seed));
+    float q = (vUv.y * 220.0 - travel * pace * (0.6 + 0.8 * h)) / (18.0 + 34.0 * g) + h * 17.0;
+    float f = fract(q); float star = kitHash(vec3(lane, floor(q), seed + 2.0));
+    float len = mix(0.012, 0.35 + 0.6 * g, warp);
+    float streak = smoothstep(1.0 - len, 1.0, f) * (1.0 - smoothstep(0.992, 1.0, f));
+    float across = abs(fract(u) - 0.5 - 0.3 * (g - 0.5));
+    // Each splits a little, blue before and gold behind, as it is drawn out.
+    float body = smoothstep(thin * (0.35 + 0.65 * streak), 0.0, across);
+    vec3 tint = mix(vec3(0.35, 0.55, 1.0), vec3(1.0, 0.86, 0.7), pow(streak, 5.0) * (0.4 + 0.6 * h));
+    return tint * body * streak * streak * step(0.5, star) * (0.4 + 1.9 * star * star * star);
+}
 void main(){
-    float u = vUv.x * 260.0;
-    float lane = floor(u);
-    float h = kitHash(vec3(lane, 1.3, 7.1));
-    float q = (vUv.y * 220.0 - travel * (0.7 + 0.6 * h)) / 26.0 + h * 17.0;
-    float f = fract(q);
-    float on = step(0.55, kitHash(vec3(lane, floor(q), 3.7)));
-    float len = mix(0.015, 0.8, warp);
-    float streak = pow(smoothstep(1.0 - len, 1.0, f), 2.0) * (1.0 - smoothstep(0.985, 1.0, f));
-    float width = smoothstep(0.5, 0.12, abs(fract(u) - 0.5));
     float far = smoothstep(0.0, 0.35, vUv.y);
-    vec3 colour = mix(vec3(0.4, 0.6, 1.0), vec3(1.2, 1.25, 1.3), streak * streak) * streak * on * width * 2.2;
-    colour += vec3(0.04, 0.1, 0.3) * warp * (0.6 + 0.4 * kitNoise(vec3(vUv.x * 12.0, vUv.y * 3.0 - travel * 0.004, 0.0)));
+    vec3 colour = stars(230.0, 1.0, 0.2, 3.0) * 1.6 + stars(610.0, 0.7, 0.3, 11.0) * 0.8 + stars(97.0, 1.5, 0.075, 23.0) * 2.4;
+    // Folded space: sheets of blue and violet wrung round the tube.
+    float a = vUv.x * 6.28318 + vUv.y * 2.2 - travel * 0.0011;
+    float wisp = kitNoise(vec3(cos(a) * 2.4, sin(a) * 2.4, vUv.y * 5.0 - travel * 0.008)) * 0.6 + kitNoise(vec3(cos(a) * 7.0, sin(a) * 7.0, vUv.y * 13.0 - travel * 0.02)) * 0.4;
+    colour += (mix(vec3(0.005, 0.02, 0.11), vec3(0.12, 0.3, 0.95), smoothstep(0.4, 0.85, wisp)) + vec3(0.34, 0.07, 0.5) * smoothstep(0.55, 0.9, 1.0 - wisp)) * warp;
     gl_FragColor = vec4(colour * far, opacity);
 }`
 
@@ -1042,7 +1050,7 @@ function useHoloModels(quality) {
             const r = 0.18 + random() * 0.46
             return { position: [Math.cos(angle) * r, -0.08 + random() * 0.2, Math.sin(angle) * r], scale: 0.4 + random() * 0.9, rotation: [random() * 6, random() * 6, 0] }
         })
-        const rock = asteroidGeometry(5, 3).scale(0.045, 0.045, 0.045)
+        const rock = asteroidGeometry(5, 3).scale(0.07, 0.07, 0.07)
         const sweep = new THREE.CircleGeometry(0.66, 24, 0, 0.8).rotateX(-Math.PI / 2)
         const rings = [0.25, 0.45, 0.66].map(r => new THREE.RingGeometry(r - 0.006, r, 64).rotateX(-Math.PI / 2))
         // Two spiral arms of stars round a warm core.
@@ -1140,7 +1148,7 @@ function Holotable({ quality, scope, active }) {
         display.current.scale.set(1 + 0.3 * (1 - eased), Math.max(0.02, eased), 1 + 0.3 * (1 - eased))
         modes.current.forEach((group, index) => { if (group) group.visible = index === state.shown })
         const flicker = state.t < 1 ? 0.6 + 0.4 * Math.sin(t * 90) : 1
-        holo.uniforms.opacity.value = globe.uniforms.opacity.value = 0.95 * flicker
+        holo.uniforms.opacity.value = globe.uniforms.opacity.value = 0.75 * flicker
         table.uniforms.busy.value = 1 - eased
         ringMaterial.opacity = 0.6 * flicker
         flashMaterial.opacity = 0.6 * (1 - eased) * (state.t < 1 ? 1 : 0)
