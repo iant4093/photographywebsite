@@ -17,7 +17,7 @@ import { registerMuseumProp, relayMuseumProp } from '../../utils/museumProps'
 import { playMuseumSound } from './museumSound'
 import './museumGalleryLifeSounds'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
-import { CAT_FUR_RANGE, CAT_FUR_SHELLS, createCatFurMaterial, growCatFur, showCatFur } from './museumCatFur'
+import { CAT_FUR_RANGE, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, createCatFurMaterial, growCatFur, showCatFur } from './museumCatFur'
 
 // The gallery cat: a tuxedo cat that walks the hall on its own schedule
 // (museumCat.js), sits, washes and naps, turns its head and eyes to visitors
@@ -77,7 +77,7 @@ function bodyGeometry() {
     const geometry = new THREE.LatheGeometry(profile([
         [0, -0.135], [0.044, -0.13], [0.077, -0.112], [0.094, -0.08], [0.1, -0.035], [0.095, 0.025], [0.085, 0.09],
         [0.088, 0.15], [0.096, 0.21], [0.093, 0.26], [0.078, 0.31], [0.063, 0.35], [0.056, 0.39], [0.053, 0.43], [0.04, 0.462], [0, 0.475],
-    ], 34), 18)
+    ], 30), 16)
     geometry.rotateX(Math.PI / 2)
     geometry.deleteAttribute('uv')
     geometry.deleteAttribute('normal')
@@ -169,14 +169,14 @@ function headGeometry() {
 
 // Leg bones hang from their joint, tapering; `sock` is where the white begins.
 function boneGeometry(points, sock = null) {
-    const geometry = new THREE.LatheGeometry(profile(points, 8), 10)
+    const geometry = new THREE.LatheGeometry(profile(points, 6), 8)
     return paint(geometry, (x, y) => sock === null ? 0 : 1 - smooth(sock - 0.012, sock + 0.012, y))
 }
 
 // A paw: a low pad with four toes at the front.
 function pawGeometry() {
-    const toe = (x, z, r) => new THREE.SphereGeometry(r, 8, 6).scale(0.92, 0.95, 1.25).translate(x, -0.002, z)
-    const merged = mergeGeometries([new THREE.SphereGeometry(1, 14, 9).scale(0.0235, 0.0155, 0.028),
+    const toe = (x, z, r) => new THREE.SphereGeometry(r, 6, 4).scale(0.92, 0.95, 1.25).translate(x, -0.002, z)
+    const merged = mergeGeometries([new THREE.SphereGeometry(1, 10, 6).scale(0.0235, 0.0155, 0.028),
         toe(-0.0165, 0.018, 0.009), toe(-0.0058, 0.025, 0.0098), toe(0.0058, 0.025, 0.0098), toe(0.0165, 0.018, 0.009)])
     merged.deleteAttribute('uv')
     return merged
@@ -311,7 +311,7 @@ function mothWingTexture() {
 
 function useCatKit() {
     const kit = useMemo(() => {
-        const tail = new THREE.CapsuleGeometry(0.0195, 0.042, 4, 10).rotateX(Math.PI / 2).translate(0, 0, -TAIL_STEP / 2)
+        const tail = new THREE.CapsuleGeometry(0.0195, 0.042, 3, 8).rotateX(Math.PI / 2).translate(0, 0, -TAIL_STEP / 2)
         const r = MUSEUM_PEN.radius
         const half = MUSEUM_PEN.length / 2
         // The pen lies along z: nib at -z, cap at +z.
@@ -327,10 +327,10 @@ function useCatKit() {
             // a full coat on the body, close-cropped on the face and legs.
             longHair: createCatFurMaterial({ vertexColors: true, length: 0.017 }),
             faceHair: createCatFurMaterial({ vertexColors: true, length: 0.0075 }),
-            legHair: createCatFurMaterial({ vertexColors: true, length: 0.009, comb: [0, -1, -0.3] }),
+            legHair: createCatFurMaterial({ vertexColors: true, length: 0.009, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -1, -0.3] }),
             haunchHair: createCatFurMaterial({ color: FUR, length: 0.015, comb: [0, -0.8, -0.6] }),
             tailHair: createCatFurMaterial({ color: FUR, length: 0.017 }),
-            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0055, comb: [0, -0.4, -0.8] }),
+            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0055, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -0.4, -0.8] }),
             fur: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: FUR, roughness: 0.72 }), 'fur', { local: true }),
             white: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.85 }), 'fur', { local: true }),
             pink: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c98a84', roughness: 0.6 }), 'leather', { local: true }),
@@ -344,7 +344,8 @@ function useCatKit() {
             mothWing: new THREE.MeshStandardMaterial({ map: wingMap, roughness: 0.9, transparent: true, alphaTest: 0.2, side: THREE.DoubleSide,
                 emissive: '#6e624b', emissiveIntensity: 0.9, depthWrite: false }),
             mothBody: new THREE.MeshStandardMaterial({ color: '#8a7a62', roughness: 0.9, transparent: true, emissive: '#3a3226', emissiveIntensity: 0.5 }),
-            sphere: rooted(new THREE.SphereGeometry(1, 18, 12)),
+            sphere: rooted(new THREE.SphereGeometry(1, 14, 9)),
+            bead: rooted(new THREE.SphereGeometry(1, 10, 7)),
             body: rooted(bodyGeometry()),
             head: rooted(headGeometry()),
             upper: rooted(boneGeometry([[0.0212, -CAT_BONES.upper - 0.004], [0.025, -0.06], [0.03, -0.005], [0.024, 0.02]])),
@@ -375,12 +376,14 @@ function useCatKit() {
     return kit
 }
 
-function Fur({ kit, geometry, hair, ...props }) {
-    return <instancedMesh args={[geometry, kit[hair], CAT_FUR_SHELLS]} {...props} ref={growCatFur} />
+// Short coats (legs, paws, muzzle) need fewer shells for the same length.
+function Fur({ kit, geometry, hair, short = false, ...props }) {
+    return <instancedMesh args={[geometry, kit[hair], short ? CAT_FUR_SHORT_SHELLS : CAT_FUR_SHELLS]} {...props} ref={growCatFur} />
 }
 
-function Ball({ kit, material, position, scale, ...props }) {
-    return <mesh geometry={kit.sphere} material={kit[material]} position={position} scale={scale} {...props} />
+// `shape`: 'bead' for the small ones, which need fewer facets.
+function Ball({ kit, material, position, scale, shape = 'sphere', ...props }) {
+    return <mesh geometry={kit[shape]} material={kit[material]} position={position} scale={scale} {...props} />
 }
 
 // Index 0, 1: front legs (right, left: +x is the cat's left); 2, 3: hind legs.
@@ -389,7 +392,7 @@ function Ball({ kit, material, position, scale, ...props }) {
 function Paw({ kit }) {
     return (
         <mesh geometry={kit.paw} material={kit.white} position={[0, 0, 0.008]}>
-            <Fur kit={kit} geometry={kit.paw} hair="pawHair" />
+            <Fur kit={kit} geometry={kit.paw} hair="pawHair" short />
         </mesh>
     )
 }
@@ -397,7 +400,7 @@ function Bone({ kit, name, hair = 'legHair' }) {
     return (
         <>
             <mesh geometry={kit[name]} material={kit.coat} />
-            <Fur kit={kit} geometry={kit[name]} hair={hair} />
+            <Fur kit={kit} geometry={kit[name]} hair={hair} short />
         </>
     )
 }
@@ -416,7 +419,7 @@ function Leg({ kit, side, onRef, onJoint }) {
             <Bone kit={kit} name="upper" />
             <Haunch kit={kit} position={[side * -0.004, -0.022, 0]} scale={[0.031, 0.062, 0.043]} />
             <group ref={group => onJoint(index, 0, group)} position={[0, -CAT_BONES.upper, 0]}>
-                <Ball kit={kit} material="fur" scale={0.0208} />
+                <Ball kit={kit} shape="bead" material="fur" scale={0.0208} />
                 <Bone kit={kit} name="fore" />
                 <group ref={group => onJoint(index, 1, group)} position={[0, -CAT_BONES.fore, 0]}><Paw kit={kit} /></group>
             </group>
@@ -431,10 +434,10 @@ function HindLeg({ kit, side, onRef, onJoint }) {
             <Bone kit={kit} name="thigh" />
             <Haunch kit={kit} position={[side * 0.006, -0.034, -0.006]} scale={[0.043, 0.08, 0.064]} />
             <group ref={group => onJoint(index, 0, group)} position={[0, -CAT_BONES.thigh, 0]}>
-                <Ball kit={kit} material="fur" scale={0.0212} />
+                <Ball kit={kit} shape="bead" material="fur" scale={0.0212} />
                 <Bone kit={kit} name="shin" />
                 <group ref={group => onJoint(index, 1, group)} position={[0, -CAT_BONES.shin, 0]}>
-                    <Ball kit={kit} material="fur" scale={0.0162} />
+                    <Ball kit={kit} shape="bead" material="fur" scale={0.0162} />
                     <Bone kit={kit} name="foot" />
                     <group ref={group => onJoint(index, 2, group)} position={[0, -CAT_BONES.foot, 0]}><Paw kit={kit} /></group>
                 </group>
@@ -463,7 +466,7 @@ function Eye({ kit, side, onRef, onPupil }) {
         <group ref={eye => onRef(index, eye)} position={[side * 0.036, 0.013, 0.066]} rotation={[-0.08, side * 0.42, 0]}>
             <Ball kit={kit} material="eye" scale={[0.0158, 0.015, 0.009]} />
             <Ball kit={kit} material="pupil" position={[0, 0, 0.0045]} scale={[PUPIL.x, PUPIL.y, PUPIL.z]} ref={pupil => onPupil(index, pupil)} />
-            <Ball kit={kit} material="glint" position={[0.0045, 0.0055, 0.0085]} scale={0.0032} />
+            <Ball kit={kit} shape="bead" material="glint" position={[0.0045, 0.0055, 0.0085]} scale={0.0032} />
         </group>
     )
 }
@@ -548,7 +551,7 @@ function catWash(time, out) {
     const lerp = THREE.MathUtils.lerp
     out.x = lerp(-0.012, lerp(-0.066, -0.026, down), wiping)
     out.y = lerp(-0.085, lerp(0.045, -0.05, down), wiping)
-    out.z = lerp(0.082 + bob * 0.006, lerp(0.012, 0.088, down), wiping)
+    out.z = lerp(0.07 + bob * 0.008, lerp(0.012, 0.088, down), wiping)
     out.toes = lerp(-0.9, -0.5 + 0.6 * down, wiping)
     out.nod = lerp(0.28 + bob * 0.13, 0.12 + down * 0.3, wiping)
     out.turn = lerp(-0.12, -0.32 + down * 0.2, wiping)
@@ -1210,15 +1213,15 @@ export default function MuseumCat({ layout, active, pose: player }) {
                     <mesh geometry={kit.head} material={kit.coat} />
                     <Fur kit={kit} geometry={kit.head} hair="faceHair" />
                     {[-1, 1].map(side => (
-                        <Ball key={side} kit={kit} material="white" position={[side * 0.016, -0.03, 0.068]} scale={[0.02, 0.016, 0.02]}>
-                            <Fur kit={kit} geometry={kit.sphere} hair="pawHair" />
+                        <Ball key={side} kit={kit} shape="bead" material="white" position={[side * 0.016, -0.03, 0.068]} scale={[0.02, 0.016, 0.02]}>
+                            <Fur kit={kit} geometry={kit.bead} hair="pawHair" short />
                         </Ball>
                     ))}
-                    <Ball kit={kit} material="white" position={[0, -0.046, 0.062]} scale={[0.017, 0.011, 0.016]}>
-                        <Fur kit={kit} geometry={kit.sphere} hair="pawHair" />
+                    <Ball kit={kit} shape="bead" material="white" position={[0, -0.046, 0.062]} scale={[0.017, 0.011, 0.016]}>
+                        <Fur kit={kit} geometry={kit.bead} hair="pawHair" short />
                     </Ball>
-                    <Ball kit={kit} material="pink" position={[0, -0.015, 0.085]} scale={[0.0105, 0.0072, 0.007]} />
-                    <Ball kit={kit} material="pink" position={[0, -0.043, 0.07]} scale={[0.0085, 0.004, 0.018]} rotation={[0.5, 0, 0]} visible={false} ref={tongue} />
+                    <Ball kit={kit} shape="bead" material="pink" position={[0, -0.015, 0.085]} scale={[0.0105, 0.0072, 0.007]} />
+                    <Ball kit={kit} shape="bead" material="pink" position={[0, -0.043, 0.07]} scale={[0.0085, 0.004, 0.018]} rotation={[0.5, 0, 0]} visible={false} ref={tongue} />
                     <lineSegments geometry={kit.whiskers} material={kit.whisker} />
                     {[-1, 1].map(side => <Ear key={side} kit={kit} side={side} onRef={setEar} />)}
                     {[-1, 1].map(side => <Eye key={side} kit={kit} side={side} onRef={setEye} onPupil={setPupil} />)}

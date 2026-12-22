@@ -74,13 +74,13 @@ function chandelierCrystal() {
     const strand = (from, to, sag, beads) => {
         for (let step = 1; step < beads; step += 1) {
             const t = step / beads
-            bead([0, 1, 2].map(axis => from[axis] + (to[axis] - from[axis]) * t - (axis === 1 ? sag * 4 * t * (1 - t) : 0)), 0.019, 0.026)
+            bead([0, 1, 2].map(axis => from[axis] + (to[axis] - from[axis]) * t - (axis === 1 ? sag * 4 * t * (1 - t) : 0)), 0.021, 0.03)
         }
     }
     for (let arm = 0; arm < armCount; arm += 1) {
         const [here, next] = [rim(arm), rim(arm + 1)]
-        strand(here, next, 0.2, 16)
-        strand([0.04 * Math.cos(arm), -0.8, 0.04 * Math.sin(arm)], [here[0], here[1] + 0.03, here[2]], 0.2, 17)
+        strand(here, next, 0.2, 13)
+        strand([0.04 * Math.cos(arm), -0.8, 0.04 * Math.sin(arm)], [here[0], here[1] + 0.03, here[2]], 0.2, 14)
         // Pear drops: one at each swag's low point, one under each arm.
         bead([(here[0] + next[0]) / 2, here[1] - 0.265, (here[2] + next[2]) / 2], 0.034, 0.085)
         bead([here[0] * 0.98, here[1] - 0.1, here[2] * 0.98], 0.024, 0.06)

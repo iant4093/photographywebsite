@@ -3215,7 +3215,7 @@ function makePortalCurtainHemGeometry() {
     // The same braid runs up both upright edges, on the same folds.
     const edges = [0, 1].map(side => {
         const columns = 3
-        const rows = 14
+        const rows = 7
         const edge = new THREE.PlaneGeometry(1, 1, columns, rows)
         const positions = edge.getAttribute('position')
         const colors = new Float32Array(positions.count * 3)
@@ -3255,16 +3255,16 @@ function makePlacardParts(width, height, { scoop, thickness, bead, ornaments = f
         shape.absarc(-w, -h, r, Math.PI / 2, 0, true)
         return shape
     }
-    const board = new THREE.ExtrudeGeometry(outline(0.02), { depth: thickness - 0.014, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.014, bevelSegments: 2, curveSegments: 10, steps: 1 })
+    const board = new THREE.ExtrudeGeometry(outline(0.02), { depth: thickness - 0.014, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.014, bevelSegments: 1, curveSegments: 6, steps: 1 })
     const ring = (inset, wide) => {
         const shape = outline(inset)
         shape.holes.push(outline(inset + wide))
-        return new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.005, bevelSegments: 1, curveSegments: 10, steps: 1 }).translate(0, 0, thickness)
+        return new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.005, bevelSegments: 1, curveSegments: 6, steps: 1 }).translate(0, 0, thickness)
     }
     const gilding = [ring(bead, 0.022)]
     if (ornaments) {
         gilding.push(ring(bead + 0.055, 0.008))
-        const petal = new THREE.SphereGeometry(1, 8, 6)
+        const petal = new THREE.SphereGeometry(1, 6, 4)
         const flower = (x, y, size) => {
             for (let index = 0; index < 8; index += 1) {
                 const angle = index * Math.PI / 4
@@ -3319,8 +3319,8 @@ function makeEndWallDrape() {
         return { y: -0.02 - v * (0.2 + 0.78 * bow ** 0.85), z: 0.05 + (0.035 + 0.045 * bow) * loose + 0.024 * fold * (0.35 + 0.65 * bow), shade: (0.5 + 0.5 * (fold * 0.5 + 0.5)) * (0.75 + 0.25 * bow) }
     }
     for (const middle of [-span, 0, span]) {
-        sheet(cloth, 26, 40, (across, v) => { const { y, z, shade } = fall(across, v); return [middle + (across - 0.5) * span, y, z, shade] })
-        sheet(fringe, 40, 3, (across, v) => { const { y, z, shade } = fall(across, 1); return [middle + (across - 0.5) * span, y + 0.02 - v * 0.13, z + 0.008, (0.6 + 0.4 * shade) * (v > 0.2 ? 0.72 + 0.28 * Math.sin(across * 300) : 1.1)] })
+        sheet(cloth, 16, 27, (across, v) => { const { y, z, shade } = fall(across, v); return [middle + (across - 0.5) * span, y, z, shade] })
+        sheet(fringe, 32, 2, (across, v) => { const { y, z, shade } = fall(across, 1); return [middle + (across - 0.5) * span, y + 0.02 - v * 0.13, z + 0.008, (0.6 + 0.4 * shade) * (v > 0.2 ? 0.72 + 0.28 * Math.sin(across * 300) : 1.1)] })
     }
     const tail = (x, wide, long, slant) => {
         const place = (across, v) => {
@@ -3329,8 +3329,8 @@ function makeEndWallDrape() {
             const length = long * (1 - 0.45 * (slant > 0 ? 1 - across : slant < 0 ? across : Math.abs(across - 0.5) * 2))
             return [x + (across - 0.5) * wide * (0.75 + 0.35 * v), 0.03 - v * length, 0.09 + 0.036 * pleat, (0.45 + 0.55 * (pleat * 0.5 + 0.5))]
         }
-        sheet(cloth, 28, 10, place)
-        sheet(fringe, 28, 2, (across, v) => { const at = place(across, 1); return [at[0], at[1] + 0.02 - v * 0.1, at[2] + 0.006, 0.6 + 0.4 * at[3]] })
+        sheet(cloth, 21, 5, place)
+        sheet(fringe, 21, 1, (across, v) => { const at = place(across, 1); return [at[0], at[1] + 0.02 - v * 0.1, at[2] + 0.006, 0.6 + 0.4 * at[3]] })
     }
     tail(-span * 1.5 - 0.02, 0.62, 1.75, -1)
     tail(span * 1.5 + 0.02, 0.62, 1.75, 1)

@@ -91,8 +91,8 @@ function useTextileMaps(materials, width, depth) {
 // Vertex colour carries the pale midrib, curved lateral veins, darker edges
 // and a lighter base; each instance colour tints it.
 const PLANT_LEAF_GEOMETRY = (() => {
-    const rows = 11
-    const columns = 7
+    const rows = 10
+    const columns = 5
     const positions = []
     const colors = []
     for (let row = 0; row < rows; row += 1) {
@@ -685,7 +685,7 @@ const LOBBY_MIRROR = (() => {
         const long = [0.3, 0.17, 0.23, 0.17][index % 4]
         rays.push(new THREE.ConeGeometry(0.0165, long, 4, 1).scale(1, 1, 0.55).translate(0, 0.33 + long / 2, 0.035).rotateZ(angle))
     }
-    const beads = Array.from({ length: 36 }, (_, index) => new THREE.SphereGeometry(0.0135, 8, 6).translate(Math.sin(index * Math.PI / 18) * 0.268, Math.cos(index * Math.PI / 18) * 0.268, 0.085))
+    const beads = Array.from({ length: 36 }, (_, index) => new THREE.SphereGeometry(0.0135, 6, 4).translate(Math.sin(index * Math.PI / 18) * 0.268, Math.cos(index * Math.PI / 18) * 0.268, 0.085))
     return {
         gilt: joinParts([...rays, ...beads, new THREE.TorusGeometry(0.31, 0.038, 12, 56).scale(1, 1, 0.9).translate(0, 0, 0.045), new THREE.TorusGeometry(0.236, 0.016, 8, 48).translate(0, 0, 0.075)]),
         // A shallow bull's-eye, bulging into the room.

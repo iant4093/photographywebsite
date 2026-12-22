@@ -168,11 +168,11 @@ function urn() {
         [0.3, 0], [0.3, 0.045], [0.22, 0.075], [0.115, 0.15], [0.1, 0.2], [0.15, 0.225], [0.3, 0.29], [0.375, 0.37], [0.36, 0.43], [0.335, 0.47],
         [0.33, 0.62], [0.355, 0.78], [0.42, 0.9], [0.49, 0.955], [0.5, 0.985], [0.46, 1], [0.38, 0.93], [0.3, 0.8], [0, 0.74],
     ].map(point => new THREE.Vector2(...point)))
-    return sheets([{ rows: 34, columns: 48, at: (across, up) => {
+    return sheets([{ rows: 26, columns: 36, at: (across, up) => {
         const { x, y } = outline.getPoint(1 - up)
         const angle = -across * Math.PI * 2
         const gadroon = Math.max(0, 1 - Math.abs(y - 0.32) / 0.12) * 0.075 * (Math.abs(Math.sin(angle * 9)) - 0.5) * (x > 0.12 ? 1 : 0)
-        const flute = y > 0.52 && y < 0.82 && x > 0.32 ? 0.035 * (Math.abs(Math.sin(angle * 12)) - 0.6) : 0
+        const flute = y > 0.52 && y < 0.82 && x > 0.32 ? 0.035 * (Math.abs(Math.sin(angle * 9)) - 0.6) : 0
         const r = Math.min(0.5, x * (1 + gadroon + flute))
         return [Math.sin(angle) * r, y - 0.5, Math.cos(angle) * r]
     } }], false)

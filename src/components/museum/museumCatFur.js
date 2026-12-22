@@ -5,6 +5,7 @@ import * as THREE from 'three'
 // The copies are instances (gl_InstanceID says how far out), so each part's
 // whole coat is one draw; the cat hides them once hairs would be under a pixel.
 export const CAT_FUR_SHELLS = 14
+export const CAT_FUR_SHORT_SHELLS = 8
 export const CAT_FUR_RANGE = 5
 
 const NOISE = /* glsl */`
@@ -16,15 +17,15 @@ float furNoise(vec3 x) {
 }`
 
 // `length` in metres; `comb` the way the tips lie, in the part's own frame.
-export function createCatFurMaterial({ length, comb = [0, 0, -1], ...parameters }) {
+export function createCatFurMaterial({ length, comb = [0, 0, -1], shells = CAT_FUR_SHELLS, ...parameters }) {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.86, side: THREE.DoubleSide, ...parameters })
-    const uniforms = { furLength: { value: length }, furComb: { value: new THREE.Vector3(...comb) } }
+    const uniforms = { furLength: { value: length }, furComb: { value: new THREE.Vector3(...comb) }, furShells: { value: shells } }
     material.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, uniforms)
         shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nattribute vec3 furRoot;\nuniform float furLength;\nuniform vec3 furComb;\nvarying float vFurHeight;\nvarying vec3 vFurRoot;')
+            .replace('#include <common>', '#include <common>\nattribute vec3 furRoot;\nuniform float furLength;\nuniform float furShells;\nuniform vec3 furComb;\nvarying float vFurHeight;\nvarying vec3 vFurRoot;')
             .replace('#include <begin_vertex>', `#include <begin_vertex>
-                vFurHeight = (float(gl_InstanceID) + 1.0) / ${CAT_FUR_SHELLS}.0;
+                vFurHeight = (float(gl_InstanceID) + 1.0) / furShells;
                 // Parts may be stretched spheres: hairs stay the same length on all of them.
                 vec3 furStretch = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
                 // Rooted in the skin at rest, so the coat bends with it instead of swimming.
@@ -48,7 +49,7 @@ export function createCatFurMaterial({ length, comb = [0, 0, -1], ...parameters 
 const IDENTITY = new THREE.Matrix4()
 export function growCatFur(mesh) {
     if (!mesh) return
-    for (let index = 0; index < CAT_FUR_SHELLS; index += 1) mesh.setMatrixAt(index, IDENTITY)
+    for (let index = 0; index < mesh.count; index += 1) mesh.setMatrixAt(index, IDENTITY)
     mesh.instanceMatrix.needsUpdate = true
     // Never in the way of a click or a look.
     mesh.raycast = () => {}

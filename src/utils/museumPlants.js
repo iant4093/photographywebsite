@@ -190,7 +190,7 @@ export const MUSEUM_PLANT_FLOWERS = Object.freeze([[0.5, 0.17, 1.42], [2.7, 0.2,
 // reaching out along z): a stalk that rises, then bows over, with paired
 // leaflets hanging from it, folded along their middles.
 export const MUSEUM_PALM_REACH = 0.545
-export function createMuseumPalmFrond(pairs = 15) {
+export function createMuseumPalmFrond(pairs = 13) {
     const positions = []
     const colors = []
     const indices = []
@@ -201,7 +201,7 @@ export function createMuseumPalmFrond(pairs = 15) {
         return positions.length / 3 - 1
     }
     // The stalk: a thin ribbon creased along its length.
-    const steps = 9
+    const steps = 6
     for (let step = 0; step <= steps; step += 1) {
         const t = step / steps
         const [, y, z] = spine(t)
