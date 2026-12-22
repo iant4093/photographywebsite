@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo } from 'react'
 import * as THREE from 'three'
+import { SEASON } from './forestSeasons'
 import { GLSL_NOISE, seeded, useTime } from '../kit'
 import { FOREST_AIR, WIND_GLSL } from './forestFoliage'
 
@@ -209,27 +210,31 @@ void main() {
     gl_PointSize = min(size * pixelRatio * (0.7 + 0.6 * more.w) * (0.45 + 0.55 * vGlow) * (240.0 / max(-mv.z, 0.7)), 150.0);
 }`
 const FLY_FRAGMENT = /* glsl */`
-uniform vec3 colour; uniform vec3 colourB; uniform float opacity;
+uniform vec3 colour; uniform vec3 colourB; uniform vec3 heart; uniform float opacity;
 varying float vGlow; varying float vSeed;
 void main() {
     float r = length(gl_PointCoord - 0.5) * 2.0;
     if (r > 1.0) discard;
     float core = smoothstep(0.12, 0.03, r);
     float halo = pow(1.0 - r, 3.2);
-    vec3 light = mix(colour, colourB, vSeed) * halo * 0.75 + vec3(1.0, 1.0, 0.72) * core * 1.3;
+    vec3 light = mix(colour, colourB, vSeed) * halo * 0.75 + heart * core * 1.3;
     gl_FragColor = vec4(light * vGlow * opacity, 1.0);
     #include <colorspace_fragment>
 }`
 
+// In winter there are none: the same lights, small, pale and quick to go, are
+// frost hanging in the air and catching the moon.
 export function Fireflies({ count, low, high, size = 0.6, color = '#c8f03a', colorB = '#ffcf4a', seed = 61 }) {
+    const frost = SEASON.snow
     const { geometry, material } = useDrawn(() => {
         const points = new THREE.BufferGeometry()
         points.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3))
         points.setAttribute('seed', new THREE.BufferAttribute(seeds(count, seed), 4))
         points.setAttribute('more', new THREE.BufferAttribute(seeds(count, seed + 1), 4))
         return { geometry: points, material: new THREE.ShaderMaterial({
-            uniforms: { time: { value: 0 }, low: { value: new THREE.Vector3(...low) }, high: { value: new THREE.Vector3(...high) }, size: { value: size },
-                colour: { value: new THREE.Color(color) }, colourB: { value: new THREE.Color(colorB) }, opacity: { value: 1 },
+            uniforms: { time: { value: 0 }, low: { value: new THREE.Vector3(...low) }, high: { value: new THREE.Vector3(...high) }, size: { value: frost ? size * 0.42 : size },
+                colour: { value: new THREE.Color(frost ? '#9cc4ff' : color) }, colourB: { value: new THREE.Color(frost ? '#e6f0ff' : colorB) },
+                heart: { value: frost ? new THREE.Vector3(0.9, 0.96, 1) : new THREE.Vector3(1, 1, 0.72) }, opacity: { value: 1 },
                 pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) } },
             vertexShader: FLY_VERTEX, fragmentShader: FLY_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
         }) }

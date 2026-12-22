@@ -414,9 +414,9 @@ const SUN_WAY = new THREE.Vector3(16, 21, -22).normalize()
 // Under snow the shade is blue however low the sun: its gold stays on what it strikes.
 const SNOWY = SEASON.snow
 const DESIGN = {
-    fog: new THREE.Color(SNOWY ? '#a9a6c6' : '#c79f74'), dayFog: new THREE.Color(SNOWY ? '#b4c2d6' : '#aeb8b0'), shade: new THREE.Color('#8fb0f0'), matte: new THREE.Color(SNOWY ? '#b9c6ea' : '#ffffff'), nightFog: new THREE.Color('#0b0f1c'),
+    fog: new THREE.Color(SNOWY ? '#a9a6c6' : '#c79f74'), dayFog: new THREE.Color(SNOWY ? '#b4c2d6' : '#aeb8b0'), shade: new THREE.Color('#8fb0f0'), matte: new THREE.Color(SNOWY ? '#b9c6ea' : '#ffffff'), nightFog: new THREE.Color(SNOWY ? '#1b2744' : '#0b0f1c'),
     moon: new THREE.Color('#8aa4ff'), white: new THREE.Color('#ffffff'), nightSky: new THREE.Color('#9ab0e8'),
-    treelineNight: new THREE.Color('#1c2436'), treelineDay: new THREE.Color('#e0e4dc'), canopy: new THREE.Color('#5c6a48'), mirrored: new THREE.Color('#1c2e18'),
+    treelineNight: new THREE.Color(SNOWY ? '#43557e' : '#1c2436'), treelineDay: new THREE.Color('#e0e4dc'), canopy: new THREE.Color('#5c6a48'), mirrored: new THREE.Color('#1c2e18'),
     dayMist: new THREE.Color('#eef4ee'), nightMist: new THREE.Color('#5a78b8'), moonWay: new THREE.Vector3(-0.32, 0.5, -0.8).normalize(),
 }
 
@@ -492,9 +492,10 @@ function Daylight({ sky, visible, skyRef, sunRef, firefliesRef, dustRef, treelin
         }
         if (!lights.ready) return
         // Brighter and whiter by day; moonlit at night, the shrine's lanterns carrying it.
-        setLight(lights.ambient, 1 + 1.6 * day - 0.35 * night, night > 0 ? DESIGN.moon : SNOWY ? DESIGN.shade : sky.sun, night > 0 ? night * 0.6 : SNOWY ? 0.9 : day * 0.5)
-        setLight(lights.hemi, 1 + 1.5 * day - 0.4 * night, night > 0 ? DESIGN.nightSky : SNOWY ? DESIGN.shade : DESIGN.white, night > 0 ? night * 0.7 : SNOWY ? 0.85 : day * 0.45)
-        setLight(lights.sun, 1 + 0.35 * day - 0.58 * night, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.6)
+        // (Snow throws the moonlight back up: a winter's night is blue, not black.)
+        setLight(lights.ambient, 1 + 1.6 * day + (SNOWY ? 0.35 : -0.35) * night, night > 0 ? DESIGN.moon : SNOWY ? DESIGN.shade : sky.sun, night > 0 ? night * 0.6 : SNOWY ? 0.9 : day * 0.5)
+        setLight(lights.hemi, 1 + 1.5 * day + (SNOWY ? 0.3 : -0.4) * night, night > 0 ? DESIGN.nightSky : SNOWY ? DESIGN.shade : DESIGN.white, night > 0 ? night * 0.7 : SNOWY ? 0.85 : day * 0.45)
+        setLight(lights.sun, 1 + 0.35 * day - (SNOWY ? 0.15 : 0.58) * night, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.6)
         setLight(lights.points[0], 1 - 0.1 * day - 0.88 * night, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.5)
         for (const index of [1, 2, 3]) setLight(lights.points[index], 1 - 0.2 * day + 0.45 * night)
     })

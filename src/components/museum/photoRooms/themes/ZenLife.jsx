@@ -2,6 +2,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { SEASON } from './forestSeasons'
 import { Particles } from '../kit'
 import { ZEN_AIR } from './forestFoliage'
 import { FallingLeaves } from './ForestAir'
@@ -540,7 +541,7 @@ function Daylight({ sky, visible, garden, skyRef, glowsRef, firefliesRef, mistRe
         setLight(lights.ambient, 1 + 0.9 * day, sky.sun, day * 0.6)
         setLight(lights.hemi, 1 + 0.9 * day, DESIGN.daySky, day * 0.8)
         setLight(lights.sun, 1 + 1.35 * day, sky.sun, day)
-        setLight(lights.spots[0], (0.55 + 0.45 * lamps) * (1 - 0.75 * day * sky.strength))
+        setLight(lights.spots[0], (0.55 + 0.45 * lamps) * (1 - (SEASON.snow ? 0.93 : 0.75) * day * sky.strength))
         setLight(lights.spots[1], (0.4 + 0.6 * lamps) * (1 - 0.8 * day * sky.strength))
         setLight(lights.points[2], (0.5 + 0.5 * lamps) * (1 - 0.65 * day * sky.strength))
     })

@@ -14,6 +14,8 @@ import { asset, bake, board, compose, craggy, merge, part, pick, taperedTube, un
 import { ZEN_AIR, crownTexture, leafBall, windyFoliage } from './forestFoliage'
 import { SEASON, dye, paleTexture, snowLaden } from './forestSeasons'
 import { FallingLeaves, Fireflies, GroundMist } from './ForestAir'
+import { SettledSnow } from './SettledSnow'
+import { zenSnow } from './zenDrifts'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
 import { detailed } from './roomSurfaces'
@@ -500,7 +502,7 @@ const MATERIALS = {
     get maple() { return this._maple ??= windyFoliage(maplePicture(), { air: ZEN_AIR, bend: [0.04, 1, 0.05], through: 0.9 }) },
     // Tall canes lean and spring back from the root, their leaves with them.
     get stalk() { return this._stalk ??= windyFoliage(bambooTexture('zen-bamboo-stalk', [1, 7], false), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.12 }, { roughness: 0.42 }) },
-    get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }) },
+    get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }, SEASON.snow ? { color: new THREE.Color(1.9, 1.5, 3.2) } : {}) },
     get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
     get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: '#18262a', emissiveMap: groveTexture(), emissiveIntensity: 1.6 }) },
     get fence() { return this._fence ??= staggered(new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' })) },
@@ -1005,6 +1007,7 @@ const GIBOSHI = Array.from({ length: 13 }, (_, index) => {
     return new THREE.Vector2(r, index > 9 ? 0.18 + (index - 9) * 0.022 : u * 0.18)
 })
 
+const BRIDGE_ARCH = u => 0.18 + 1.25 * Math.sin(Math.PI * u) ** 0.85
 function buildBridge(obstacle) {
     const [cx, , cz] = obstacle.position
     const length = obstacle.size[0] - 0.2
@@ -1014,8 +1017,7 @@ function buildBridge(obstacle) {
         const planks = []
         const bronze = []
         const steps = 28
-        const rise = 1.25
-        const arch = u => 0.18 + rise * Math.sin(Math.PI * u) ** 0.85
+        const arch = BRIDGE_ARCH
         const point = u => [cx - length / 2 + u * length, arch(u)]
         const slope = u => Math.atan2(arch(u + 0.01) - arch(u - 0.01), length * 0.02)
         for (let index = 0; index < steps; index += 1) {
@@ -1390,17 +1392,18 @@ function buildBamboo(theme, quality) {
 
 // A hipped roof whose ridge runs across and whose eaves sweep up at the
 // corners, concave like a temple roof. Tiles run down the slope.
+const roofHeight = (across, along) => {
+    const x = across / 6
+    const z = along / 3.2
+    const hip = Math.max(0, Math.abs(x) - 0.4) / 0.6
+    const ridge = 1 - Math.max(hip, Math.abs(z))
+    const corner = Math.pow(Math.abs(x) * Math.abs(z), 3) * 0.8
+    return Math.pow(Math.max(ridge, 0), 1.5) * 2.0 + corner + (1 - Math.abs(z)) * 0.05
+}
 function roofGeometry() {
     const geometry = new THREE.PlaneGeometry(12, 6.4, 48, 24)
     const position = geometry.getAttribute('position')
-    for (let index = 0; index < position.count; index += 1) {
-        const x = position.getX(index) / 6
-        const z = position.getY(index) / 3.2
-        const hip = Math.max(0, Math.abs(x) - 0.4) / 0.6
-        const ridge = 1 - Math.max(hip, Math.abs(z))
-        const corner = Math.pow(Math.abs(x) * Math.abs(z), 3) * 0.8
-        position.setZ(index, Math.pow(Math.max(ridge, 0), 1.5) * 2.0 + corner + (1 - Math.abs(z)) * 0.05)
-    }
+    for (let index = 0; index < position.count; index += 1) position.setZ(index, roofHeight(position.getX(index), position.getY(index)))
     geometry.rotateX(-Math.PI / 2)
     geometry.computeVertexNormals()
     return geometry
@@ -1598,6 +1601,18 @@ const PAPER = { get shoji() { return MATERIALS.shoji }, get chochin() { return M
 
 const MIST = [[-6.5, 0, -10.2, 0.8, 5.5, 0.8], [-6.6, 0, -13, 0.8, 5.5, 0.9], [-11.6, 0, -17, 0.7, 7, 1.3], [11.6, 0, -18, 0.7, 7, 1.3], [11.8, 0, -8, 0.6, 7, 1.2], [-7.5, 0, -27.6, 0.7, 8, 1.4], [8, 0, -27.6, 0.7, 8, 1.4]]
 
+// What the snow lies on and drifts against (zenDrifts.js).
+const snowLayout = theme => {
+    const { obstacles } = theme
+    const bridge = obstacles[11]
+    const half = theme.width / 2 + 0.3
+    return { roofAt: roofHeight, roof: [0, ROOF_Y + 0.15, -24.5], gate: { top: 3.09, z: 0.9 },
+        bridge: bridge && { x: bridge.position[0], z: bridge.position[2], length: bridge.size[0] - 0.2, archAt: BRIDGE_ARCH },
+        lanterns: obstacles.slice(2, 6).map(({ position: [x, , z] }) => [x, z]), fence: { half, back: -theme.length - 0.3, front: 0.9, high: 1.94 },
+        banked: [1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21].filter(index => obstacles[index]).map(index => { const { position: [x, , z], size: [w, , d] } = obstacles[index]; return index > 1 && index < 6 ? [x, z, 0.4, 0.4, 0.4] : [x, z, w, d] }),
+        open: [[4.6, -3.4, 3.4, 2], [-9.9, -11.5, 2, 5], [9.4, -9.8, 3, 4.4], [3.6, -12.4, 3.2, 1.8], [-4.2, -18.6, 2.8, 1.8], [9.6, -21.4, 2.8, 2.4]] }
+}
+
 export default function ZenTheme({ world, theme, photo, quality, visible }) {
     const obstacles = theme.obstacles
     const season = useSeason()
@@ -1622,8 +1637,11 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
             ...obstacles.slice(13, 15).map(({ position: [x, , z] }) => [x, z, 0.6, 0.6]),
             ...obstacles.slice(16, 22).map(({ position: [x, , z] }) => [x, z, 0.75, 0.65]),
         ]
-        return sandMaterial(rings, [pond.position[0], pond.position[2], pond.size[0], pond.size[2]])
-    }, [obstacles, pond])
+        const raked = sandMaterial(rings, [pond.position[0], pond.position[2], pond.size[0], pond.size[2]])
+        // In winter it is the snow that is raked.
+        if (season.snow) raked.color.setRGB(0.98, 1.1, 1.36)
+        return raked
+    }, [obstacles, pond, season])
     const earth = useMemo(() => new THREE.MeshStandardMaterial({ map: earthTexture(), ...reliefMaps(earthTexture(), { strength: 2, roughness: [1, 0.85] }) }), [])
     // The sand, with the pond sunk into it.
     const { sandShape, earthShape } = useMemo(() => {
@@ -1643,6 +1661,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         <mesh name="sand" material={sand} geometry={sandShape} position={[0, 0, -14]} />
         <mesh material={earth} geometry={earthShape} position={[0, -0.02, -14]} />
         <Stones theme={theme} winter={season.snow} />
+        {season.snow && <SettledSnow shape={zenSnow(theme.id, () => snowLayout(theme))} />}
         <ZenLanterns lanterns={lanterns} scope={world} active={visible} garden={garden} />
         {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} bamboo={MATERIALS.fence} garden={garden} />}
         {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} bamboo={MATERIALS.fence} stoneMaterial={MATERIALS.pebble} />}
@@ -1671,7 +1690,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
 
 // Built in idle time while the visitor is still on the other side of the
 // print (this module is fetched ahead, on the approach).
-prebuildWhenIdle([sandTexture, groveTexture, stoneTexture, woodTexture, () => zenStones(museumPhotoTheme('zen'), museumSeason().snow),
+prebuildWhenIdle([...(museumSeason().snow ? [() => { const theme = museumPhotoTheme('zen'); zenSnow(theme.id, () => snowLayout(theme)) }] : []), sandTexture, groveTexture, stoneTexture, woodTexture, () => zenStones(museumPhotoTheme('zen'), museumSeason().snow),
     ...[[buildBamboo, 'bamboo'], [buildTrees, 'trees']].map(([build, key]) => () => {
         const theme = museumPhotoTheme('zen')
         prebuilt(`zen-${key}:${theme.id}:${likelyRoomQuality()}`, () => build(theme, likelyRoomQuality()))

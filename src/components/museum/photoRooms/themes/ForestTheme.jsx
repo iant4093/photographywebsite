@@ -8,6 +8,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { boughTexture, firGeometry, leafyGeometry } from './treeCards'
 import { FOREST_AIR, crownTexture, leafBall, meadowTexture, meadowTuft, stemTexture, windyFoliage } from './forestFoliage'
 import { FallingLeaves, Fireflies, GroundMist } from './ForestAir'
+import { SettledSnow } from './SettledSnow'
+import { forestSnow } from './forestDrifts'
 import { GLSL_NOISE, Glow, InstanceColors, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
 import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost } from './ForestSet'
@@ -157,7 +159,7 @@ const pathTexture = () => paintedTexture(`forest-path-${SEASON.snow ? 'snow' : '
         })
     }
     const leaves = ['#8c6a32', '#a5803e', '#6b4a22', '#b8923e']
-    for (let index = 0; index < 120; index += 1) {
+    for (let index = 0; index < (SEASON.snow ? 14 : 120); index += 1) {
         const x = random() * size
         const y = random() * size
         const length = 10 + random() * 10
@@ -550,13 +552,13 @@ function buildGrass(theme, quality) {
     const blocked = clear(theme, 0.06, 1.05, quality)
     const high = quality === 'high'
     // Autumn: tawny and gold, green only in the damp hollows. Winter: rimed straw standing out of the snow.
-    const [straw, deep, bright] = (SEASON.leaves ? ['#e8ac48', '#9aa63a', 0.62] : SEASON.snow ? ['#c8a468', '#f0f4f8', 0.8] : SEASON.blossom ? ['#d6e07a', '#8ee04c', 1.12] : ['#ddd488', '#8ccc58', 1])
+    const [straw, deep, bright] = (SEASON.leaves ? ['#e8ac48', '#9aa63a', 0.62] : SEASON.snow ? ['#cbbfa8', '#f2f6fc', 0.95] : SEASON.blossom ? ['#d6e07a', '#8ee04c', 1.12] : ['#ddd488', '#8ccc58', 1])
         .map(value => typeof value === 'string' ? new THREE.Color(value) : value)
     const short = SEASON.snow ? 0.55 : 1
     const tint = (x, z) => new THREE.Color().copy(straw).lerp(deep, THREE.MathUtils.clamp(lush(x, z) + (random() - 0.5) * 0.5, 0, 1)).multiplyScalar((0.8 + random() * 0.35) * bright)
     const items = [[], []]
     const plant = (x, z, tall, wide, color) => items[random() < 0.5 ? 0 : 1].push({ position: [x, 0, z], rotation: [0, random() * Math.PI * 2, 0], scale: [wide, tall, wide], color })
-    for (let index = 0; index < (high ? 7600 : 2800) * (SEASON.snow ? 0.4 : 1); index += 1) {
+    for (let index = 0; index < (high ? 7600 : 2800) * (SEASON.snow ? 0.3 : 1); index += 1) {
         const x = (random() - 0.5) * 42
         const z = -random() * 44 + 3
         // Keep the path to the photo, the shrine and the stream clear; it thins and shortens toward the path.
@@ -899,7 +901,7 @@ const LITTER = {
     spring: { tones: ['#fbd3e0', '#fff4f6', '#f6b4cc', '#ffe6ee'], many: 0.75, size: 0.62 },
     summer: { tones: ['#8a7a42', '#a08a4a', '#7a8a3a', '#6a5a30'], many: 0.3, size: 0.9 },
     autumn: { tones: ['#d8821e', '#b8441a', '#e8b030', '#c8601c', '#f0c040', '#a02c18', '#8a5a2a'], many: 1.7, size: 1.15 },
-    winter: { tones: ['#8a6a48', '#6a4e36', '#a08460'], many: 0.35, size: 0.95 },
+    winter: { tones: ['#8a6a48', '#6a4e36', '#a08460'], many: 0.1, size: 0.95 },
 }
 // Spring: sheets of bluebells with primroses and wood anemones among them. Autumn: the last asters.
 const FLOWERS = {
@@ -938,7 +940,7 @@ function GroundCover({ theme, quality }) {
         const flowerBlocked = clear(theme, 0.15, 1.3, quality)
         const shroomBlocked = clear(theme, 0.4, 1.55, quality)
         const addFern = (x, z, s = 1) => {
-            if (SEASON.snow && random() < 0.6) return
+            if (SEASON.snow && random() < 0.75) return
             if (fernBlocked(x, z) || onPath(x, z, 0.4) || (x < -13.6 && x > -16.8) || (z > -1.6 && Math.abs(x) < 2)) return
             fernItems.push({ position: [x, 0, z], rotation: [0, random() * 6, 0], scale: (0.8 + random() * 0.7) * s, color: pick(random, fernTints) })
         }
@@ -1677,9 +1679,13 @@ const MIST = [[-15.2, 0.02, -6, 0.9, 7, 1.3], [12.5, 0, -17, 0.8, 9, 1.7], [-15,
     [16, 0, -7, 0.8, 9, 1.8], [-15, 0.02, -33, 0.95, 8, 1.6], [18.5, 0, -26, 0.9, 11, 2.2], [-20.5, 0, -11, 0.9, 11, 2.2], [-21, 0, -27, 0.9, 11, 2.3], [0, 0, -40, 0.9, 14, 2.6], [11, 0, 4.5, 0.8, 11, 2], [-10, 0, 5, 0.8, 11, 2]]
 
 // The ferns through the year: fresh, deep, copper, frosted (multiplied into their green).
-const BRACKEN = { spring: [1, 1.1, 0.9], summer: [1, 1, 1], autumn: [2.1, 0.82, 0.4], winter: [0.95, 0.42, 0.7] }
+const BRACKEN = { spring: [1, 1.1, 0.9], summer: [1, 1, 1], autumn: [2.1, 0.82, 0.4], winter: [1.7, 0.62, 0.7] }
 // Stray leaves always on the air: [colour, other colour, share of the summer's].
 const ADRIFT = { spring: ['#fbd8e4', '#c8e07a', 0.6], summer: ['#d8a040', '#9fb04a', 0.6], autumn: ['#f0a82a', '#d8581e', 1], winter: ['#8a6a48', '#a08460', 0.25] }
+
+// What the snow drifts against, and what it leaves clear.
+const snowLayout = theme => ({ trunks: theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1).map(({ position }) => position), ring: ringTrees('high'), logs: theme.obstacles.filter(isLog),
+    bench: theme.obstacles.find(({ size }) => size[0] === 0.7 && size[2] === 1.9), pathX, pathWidth, blocked: clear(theme, 0.5, 0.4, 'high'), streamX: -15.2 })
 
 export default function ForestTheme({ world, theme, photo, quality, visible }) {
     // Groups round the parts the time of day restyles (read in ForestLife's frames).
@@ -1717,6 +1723,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <Forest theme={theme} quality={quality} />
         <GroundCover theme={theme} quality={quality} />
         <Rocks theme={theme} />
+        {season.snow && <SettledSnow shape={forestSnow(theme.id, () => snowLayout(theme))} />}
         {bench && <ForestBench bench={bench} />}
         {post && <ForestSignpost post={post} />}
         {stump && <ForestAxe stump={stump} />}
@@ -1760,6 +1767,7 @@ prebuildWhenIdle([
     () => treelineTexture(...TREELINES.far),
     () => { const theme = museumPhotoTheme('forest'); if (theme) buildGrassOnce(theme) },
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-trees:${theme.id}:${likelyRoomQuality()}`, () => buildTrees(theme, likelyRoomQuality())) },
+    () => { const theme = museumPhotoTheme('forest'); if (theme && SEASON.snow) forestSnow(theme.id, () => snowLayout(theme)) },
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)) },
 ])
 

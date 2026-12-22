@@ -397,7 +397,9 @@ void main() {
     light *= fresnel * wet * (0.9 + 0.1 * grain) * mix(1.0, 0.7, pool);
     // Standing water holds the sky, brokenly, however steeply it is looked into.
     // (Dark straight down, brighter toward its far side, and streaked by the ripples.)
-    float skin = 0.55 + 0.9 * smoothstep(0.3, 0.8, kitNoise(vec3(vWorld.xz * vec2(1.3, 5.5) + wave * 30.0, time * 0.25)));
+    // (Under a bright sky the streaks would read as marble.)
+    float streaks = smoothstep(0.3, 0.8, kitNoise(vec3(vWorld.xz * vec2(1.3, 5.5) + wave * 30.0, time * 0.25)));
+    float skin = mix(0.55 + 0.9 * streaks, 0.94 + 0.12 * streaks, smoothstep(0.03, 0.2, dot(sky, vec3(0.33))));
     light += sky * pool * pool * (0.14 + 0.86 * fresnel) * skin;
     light /= 1.0 + 0.45 * max(light.r, max(light.g, light.b));
     gl_FragColor = vec4(light * smoothstep(60.0, 30.0, away), 1.0);
