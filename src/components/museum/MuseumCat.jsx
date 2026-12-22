@@ -1078,7 +1078,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const nuzzle = cat.petted ? Math.sin(time * 2.3) : 0
         const wash = pose.groom > 0.01 ? catWash(time, WASH) : WASH
         head.current.position.set(NECK.x, NECK.y + 0.008, NECK.z)
-        head.current.rotation.set(pose.head + lean * 0.4 - cat.lookPitch * 0.75 + stride * 0.03 * Math.sin(beat * 2 + 2.4) + pose.groom * wash.nod + pawUp * 0.28,
+        head.current.rotation.set(pose.head + lean * 0.4 - cat.lookPitch * (cat.petted ? 0.2 : 0.75) + stride * 0.03 * Math.sin(beat * 2 + 2.4) + pose.groom * wash.nod + pawUp * 0.28,
             NECK.yaw + cat.lookYaw * 0.6 + pose.groom * wash.turn + nuzzle * 0.22,
             pose.groom * wash.tilt + nuzzle * 0.3 + sleeping * 0.22 - cat.lookYaw * 0.12, 'YXZ')
         if (tongue.current) {

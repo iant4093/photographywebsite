@@ -31,7 +31,7 @@ export const CAT_POSES = Object.freeze({
     // Front paws walked out, rump in the air; then the back humped high.
     bow: { ...STAND, hy: 0.262, pelvis: 0.85, chest: 0.2, neck: -0.85, head: -0.2, fz: 0.27, foot: 0.3, tail: 1.2, eyes: 0.1, ears: -0.4 },
     arch: { ...STAND, hy: 0.25, pelvis: -0.95, chest: 0.85, neck: 0.1, head: 0.45, fz: 0.03, bz: -0.1, foot: 0.3, tail: 1.25, eyes: 0.15, ears: -0.3 },
-    petted: { ...STAND, hy: 0.262, pelvis: -0.42, chest: 0.32, neck: -1.15, head: -0.32, fz: 0.085, bz: -0.14, foot: 0.3, tail: 1.35, eyes: 0.1, knead: 0.55, ears: -0.45 },
+    petted: { ...STAND, hy: 0.258, pelvis: -0.68, chest: 0.52, neck: -1.0, head: -0.02, fz: 0.085, bz: -0.14, foot: 0.3, tail: 1.35, eyes: 0.1, knead: 0.55, ears: -0.45 },
     pettedSit: { ...SIT, neck: -1.35, head: -0.42, wrap: 0.7, tail: 0.25, eyes: 0.08, ears: -0.45 },
     pettedLoaf: { ...LOAF, neck: -1.1, head: -0.25, tuck: 0, fz: 0.19, eyes: 0.08, knead: 1, wrap: 0.7, ears: -0.45 },
     // Gathered to spring, or to pounce: low at the front, haunches loaded.
