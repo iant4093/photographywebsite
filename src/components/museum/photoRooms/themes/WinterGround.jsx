@@ -1,0 +1,25 @@
+import { useLayoutEffect, useMemo } from 'react'
+import { Instances } from '../kit'
+import { boughTexture, treeMaterial } from './treeCards'
+import { snowMaterial } from './snowDrifts'
+import { FestiveLights } from './FestiveLights'
+import { SnowTracks } from './SnowTracks'
+
+// A room's winter, from the pieces its own file shapes ({ lying, field, solid,
+// prints, fir, firs, lights }, each built once): the snow over its ground, the
+// snow and the things standing in it, the tracks, and the lights and fir trees
+// of the year's end.
+export function WinterGround({ winter, light, visible, level = null, needles = '#93b8a2', tone }) {
+    const { lying, field, solid, prints, fir, firs, lights } = winter
+    const bearing = useMemo(() => [light[0], light[2]], [light])
+    const snow = useMemo(() => snowMaterial({ sun: bearing, color: tone }), [bearing, tone])
+    const boughs = useMemo(() => fir ? treeMaterial(boughTexture(true), { color: needles }) : null, [fir, needles])
+    useLayoutEffect(() => () => { snow.dispose(); boughs?.dispose() }, [snow, boughs])
+    return <group name="winter-ground">
+        {field && <mesh name="snow" geometry={field()} material={snow} renderOrder={0.5} dispose={null} />}
+        {solid && <mesh name="snow-lying" geometry={solid()} material={snow} dispose={null} />}
+        <SnowTracks old={prints?.() ?? null} light={bearing} heightAt={lying} visible={visible} />
+        {fir && <Instances geometry={fir()} material={boughs} items={firs} />}
+        {lights && <FestiveLights items={lights()} level={level} visible={visible} />}
+    </group>
+}

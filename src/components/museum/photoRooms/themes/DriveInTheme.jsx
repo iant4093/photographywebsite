@@ -14,6 +14,9 @@ import { playMuseumSound } from '../../museumSound'
 import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInProps'
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 import { LightStrings, Moths, NeonSign, WetMirror } from './DriveInRooftopMotion'
+import { WinterGround } from './WinterGround'
+import { driveInWinter, prebuildDriveInWinter } from './driveInSnow'
+import { bareTree } from './winterTrees'
 import DriveInLife from './DriveInLife'
 import { ArrivingCar, Cars } from './DriveInCars'
 import { carPiece } from './DriveInCarShapes'
@@ -644,7 +647,7 @@ function Marquee({ position, rotationY, title }) {
         context.strokeRect(14, 14, width - 28, height - 28)
     }), [])
     const feature = (title || 'Tonight').toUpperCase().replace(/\s+/g, ' ').trim().slice(0, 40)
-    const board = useMemo(() => signTexture(`drivein-letterboard2:${feature}`, 1024, 384, (context, width, height) => {
+    const board = useMemo(() => signTexture(`drivein-letterboard2:${SEASON.festive}:${feature}`, 1024, 384, (context, width, height) => {
         context.fillStyle = '#fbf6e8'
         context.fillRect(0, 0, width, height)
         context.strokeStyle = 'rgba(0,0,0,0.12)'
@@ -659,7 +662,7 @@ function Marquee({ position, rotationY, title }) {
         context.fillStyle = '#b3221d'
         letterLine(context, feature, width / 2, 192, room, 96, 52)
         context.fillStyle = '#16120f'
-        letterLine(context, 'DUSK TIL DAWN', width / 2, 320, room, 72, 52)
+        letterLine(context, SEASON.festive ? 'HAPPY HOLIDAYS' : 'DUSK TIL DAWN', width / 2, 320, room, 72, 52)
     }), [feature])
     const { bulbs, halos, rays } = useMemo(() => {
         const bulbs = [[], [], []]
@@ -848,7 +851,7 @@ function Puddles({ puddles, mirrored }) {
 
 // The woods' four tree shapes (near and far spruces and broadleaves), built once ahead of time.
 const treeShapes = () => prebuilt('drivein-trees', () => ({ pine: [firGeometry(61, { spread: 0.52 }), firGeometry(62, { near: false, spread: 0.52 })],
-    oak: [leafyGeometry(71), leafyGeometry(72, { near: false })] }))
+    oak: SEASON.snow ? [bareTree(71), bareTree(72, { near: false })] : [leafyGeometry(71), leafyGeometry(72, { near: false })] }))
 
 // The hills behind, wooded to the top: rows of crowns, each row a little
 // lighter than the one behind it, with the dusk along their western edges.
@@ -896,7 +899,7 @@ function Surroundings({ quality, lot }) {
         const random = seeded(41)
         // Spruces and broadleaves, near (by the fence) and far: four sets.
         const trees = { pine: [[], []], oak: [[], []] }
-        const wood = { pine: SEASON.snow ? [1.5, 1.65, 2] : [1.25, 1.5, 1.4], oak: [1.4, 1.55, 1.3] }
+        const wood = { pine: SEASON.snow ? [0.92, 1.12, 1.16] : [1.25, 1.5, 1.4], oak: [1.4, 1.55, 1.3] }
         const count = quality === 'high' ? 300 : 130
         const [mx, , mz] = DRIVE_IN_MARQUEE.position
         for (let index = 0; index < count; index += 1) {
@@ -1145,6 +1148,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     const states = useHappenings(world, HAPPENINGS, visible)
     const season = useSeason()
     const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color(), nudge: null, cloth: new THREE.Color(0.4, 0.4, 0.45), wet: { level: 1, rain: 0, sky: new THREE.Color(0, 0, 0) } }), [])
+    const winter = useMemo(() => season.snow ? driveInWinter(quality, PUDDLES) : null, [season, quality])
     const sky = useRef(null)
     const anchor = useRef(null)
     // The projector's whirr from the booth, and the buzz of the neon.
@@ -1188,15 +1192,18 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <StringPoles poles={DRIVE_IN_POLES} />
         <LightStrings name="strand-wires" strands={STRANDS} light={life.cloth} />
         <LightStrings name="bunting" strands={BUNTING} light={life.cloth} wind={1.5} />
-        <Moths lamps={quality === 'high' ? LAMP_HEADS : LAMP_HEADS.slice(0, 3)} />
+        {!season.snow && <Moths lamps={quality === 'high' ? LAMP_HEADS : LAMP_HEADS.slice(0, 3)} />}
         {/* Fat and onions: the kitchen's fan breathes over the roof. */}
         <Particles kind="ember" count={quality === 'high' ? 46 : 20} low={[8.6, 4.5, 3.6]} high={[9.1, 8.2, 4.1]} size={0.9} speed={0.4} color="#8a7a78" opacity={0.2} additive={false} seed={15} />
-        <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
-            speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
-        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -4]} size={0.11}
-            speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={6} />
-        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -4]} size={0.11}
-            speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={7} />
+        {!season.snow && <>
+            <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
+                speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
+            <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -4]} size={0.11}
+                speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={6} />
+            <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -4]} size={0.11}
+                speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={7} />
+        </>}
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} />}
     </group>
 }
 
@@ -1207,3 +1214,4 @@ const parkedCars = obstacles => obstacles.filter(obstacle => obstacle.car)
 const lotCars = cars => cars.map(car => ({ x: car.position[0], z: car.position[2], rotationY: car.rotationY }))
 prebuildWhenIdle([treeShapes, lotTexture, grassTexture, stuccoTexture, woodTexture,
     () => lotDetailTexture(lotCars(parkedCars(DRIVE_IN.obstacles)), PUDDLES)])
+prebuildDriveInWinter(PUDDLES)

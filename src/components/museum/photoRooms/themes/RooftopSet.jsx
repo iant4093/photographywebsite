@@ -510,8 +510,8 @@ function buildPlanterParts(seed) {
     const add = partsBuilder()
     add.add('pot', lathe('planter', [[0, 0.02], [0.3, 0.0], [0.33, 0.04], [0.4, 0.6], [0.43, 0.62], [0.43, 0.67], [0.385, 0.67], [0.37, 0.62], [0, 0.62]], 28), [0, 0, 0])
     add.add('soil', cylinder(0.37, 0.37, 0.02, 20), [0, 0.63, 0])
-    // A clipped ball on a short stem, over a skirt of grasses.
-    add.add('shrub', shrubCards(seed, [[0, 0.62, 0, 0.34], [0.1, 0.2, 0.06, 0.2], [-0.12, 0.18, -0.05, 0.18]], { trunk: [0.035, 0.4] }), [0, 0.62, 0])
+    // A clipped ball on a short stem, over a skirt of grasses (at the end of the year a fir: RooftopWinter).
+    if (!SEASON.festive) add.add('shrub', shrubCards(seed, [[0, 0.62, 0, 0.34], [0.1, 0.2, 0.06, 0.2], [-0.12, 0.18, -0.05, 0.18]], { trunk: [0.035, 0.4] }), [0, 0.62, 0])
     add.add('leaves', bladesGeometry(seed + 1, { count: 22, height: 0.55, width: 0.03, lean: 0.7, spread: 0.2 }), [0, 0.62, 0], [0, 0, 0], 1, '#3e6a34')
     return add.build()
 }
@@ -820,7 +820,7 @@ const gardenParts = () => prebuilt('roof-garden', () => {
                 [x + (random() - 0.5) * (w - 0.3), 0.61, z + (random() - 0.5) * (d - 0.3)], [0, random() * 6, 0], 0.8 + random() * 0.5,
                 SEASON.leaves ? (random() < 0.5 ? '#8a5a1c' : '#a87828') : SEASON.snow ? (random() < 0.5 ? '#9a8a68' : '#b8b4a8') : random() < 0.5 ? '#2c5222' : '#41622a')
         }
-        const shrubs = bed === 2 ? 1 : Math.max(1, Math.round(w))
+        const shrubs = bed === 2 ? (SEASON.festive ? 0 : 1) : Math.max(1, Math.round(w))
         for (let index = 0; index < shrubs; index += 1) {
             const tall = bed === 2
             // A three-tier topiary in the square bed; loose rounded shrubs in the long ones.

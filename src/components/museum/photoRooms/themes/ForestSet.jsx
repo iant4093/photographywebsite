@@ -313,7 +313,8 @@ const LANTERN_DROP = 0.75
 
 // The shrine's merged geometry for a photo of this size (built once, ahead
 // of time when the theme loads, so stepping in stays smooth).
-const shrineGeometry = ({ position: [, y], width, height }) => prebuilt(`forest-shrine:${width}:${height}:${y}`, () => buildShrine(width, height, y))
+// eslint-disable-next-line react-refresh/only-export-components -- (Winter's snow lies on its roof: ForestTheme.)
+export const shrineGeometry = ({ position: [, y], width, height }) => prebuilt(`forest-shrine:${width}:${height}:${y}`, () => buildShrine(width, height, y))
 
 // Chamfered rather than rounded: the shrine has many boards and is seen from a few metres.
 const plank = (width, height, depth, radius) => board(width, height, depth, radius, 1)
