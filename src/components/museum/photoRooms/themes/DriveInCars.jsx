@@ -200,8 +200,8 @@ export function Cars({ cars, tint, life, visible }) {
     }, [rigs])
     useLayoutEffect(() => {
         life.nudge = index => {
-            rigs[index]?.push(PITCH, 0.09)
-            rigs[index]?.push(HEAVE, 0.12)
+            rigs[index]?.push(PITCH, 0.16)
+            rigs[index]?.push(HEAVE, 0.2)
             crowd.startle(index)
         }
         return () => { life.nudge = null }
@@ -216,11 +216,11 @@ export function Cars({ cars, tint, life, visible }) {
         rigs.forEach((rig, index) => {
             if (!reduced && evening.shown > next[index]) {
                 // Somebody shifts over, or drops back in the seat, or the kids are at it again.
-                next[index] = evening.shown + (index % 4 === 1 ? 3 + random() * 9 : 9 + random() * 22)
+                next[index] = evening.shown + (index % 4 === 1 ? 2.5 + random() * 6 : 6 + random() * 14)
                 const side = random() < 0.5 ? -1 : 1
-                rig.push(ROLL, side * (0.05 + random() * 0.09))
-                rig.push(HEAVE, -0.05 - random() * 0.07)
-                rig.push(PITCH, (random() - 0.5) * 0.07)
+                rig.push(ROLL, side * (0.11 + random() * 0.14))
+                rig.push(HEAVE, -0.09 - random() * 0.1)
+                rig.push(PITCH, (random() - 0.5) * 0.16)
             }
             if (rig.step(step)) rig.poseBody()
             // The dome light: on for a few seconds, its filament warming and cooling.
@@ -235,7 +235,7 @@ export function Cars({ cars, tint, life, visible }) {
                 domes.getAttribute('color').needsUpdate = true
             }
         })
-        crowd.update(t, step, scratch.carPose, reduced)
+        crowd.update(t, step, scratch.carPose, reduced, life.wet.level)
         // Aerials whip a little after their car, and tremble in the breeze.
         AERIALS.forEach((car, index) => {
             const rig = rigs[car]

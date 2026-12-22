@@ -50,7 +50,8 @@ export function nightEnvironment() {
     const [mx, my] = at(...SKY.moon)
     glow(mx, my, 60, 'rgba(160,180,230,0.35)')
     glow(mx, my, 9, 'rgba(250,250,240,1)')
-    // Tree line all round the horizon.
+    // Tree line all round the horizon, out of focus: crisp, it reads as rust and camouflage on dark paint.
+    context.filter = 'blur(5px)'
     context.fillStyle = '#10181a'
     for (let x = 0; x < width; x += 5) {
         const tall = 3 + random() * 13
@@ -60,6 +61,7 @@ export function nightEnvironment() {
         context.lineTo(x + 6, height / 2 + 1)
         context.fill()
     }
+    context.filter = 'none'
     // The screen, straight ahead, and its glow in the haze.
     const [sx, top] = at(0, 12.2 - 1.9, -40)
     const [, bottom] = at(0, 2.4 - 1.9, -40)

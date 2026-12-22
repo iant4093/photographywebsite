@@ -433,6 +433,73 @@ const SHELF = new THREE.BoxGeometry(1.7, 0.08, 0.42)
 // Stainless counter shelves, scuffed by trays.
 const SHELF_MATERIAL = detailed('steel', { color: '#d8d2c4', metalness: 0.5, roughness: 0.3 })
 
+// Next week's feature: a rocket over a ringed planet, in three printed colours and a lot of nerve.
+const moviePoster = () => signTexture('drivein-poster3', 384, 576, (context, width, height) => {
+    const random = seeded(6)
+    const sky = context.createLinearGradient(0, 0, 0, height)
+    for (const [at, colour] of [[0, '#12183e'], [0.45, '#4a2a6a'], [0.72, '#d8532e'], [1, '#f6b04a']]) sky.addColorStop(at, colour)
+    context.fillStyle = sky
+    context.fillRect(0, 0, width, height)
+    for (let star = 0; star < 90; star += 1) {
+        context.fillStyle = `rgba(255,244,214,${0.3 + random() * 0.7})`
+        context.fillRect(random() * width, random() * height * 0.55, 1.5 + random() * 1.5, 1.5 + random() * 1.5)
+    }
+    // The planet and its rings.
+    context.save()
+    context.translate(width * 0.68, height * 0.36)
+    const ring = front => {
+        context.strokeStyle = 'rgba(255,214,140,0.9)'
+        for (const [r, wide] of [[128, 9], [146, 4]]) {
+            context.lineWidth = wide
+            context.beginPath(); context.ellipse(0, 0, r, r * 0.24, -0.35, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); context.stroke()
+        }
+    }
+    ring(false)
+    const ball = context.createRadialGradient(-28, -30, 8, 0, 0, 82)
+    ball.addColorStop(0, '#ffe9b0'); ball.addColorStop(0.5, '#e8743a'); ball.addColorStop(1, '#5a1c3a')
+    context.fillStyle = ball
+    context.beginPath(); context.arc(0, 0, 80, 0, Math.PI * 2); context.fill()
+    ring(true)
+    context.restore()
+    // The rocket, climbing out of the dunes on its flame.
+    context.save()
+    context.translate(width * 0.3, height * 0.55)
+    context.rotate(0.38)
+    const flame = context.createLinearGradient(0, 70, 0, 190)
+    flame.addColorStop(0, '#fff6d0'); flame.addColorStop(0.4, '#ffb02e'); flame.addColorStop(1, 'rgba(255,90,30,0)')
+    context.fillStyle = flame
+    context.beginPath(); context.moveTo(-17, 70); context.quadraticCurveTo(-26, 130, 0, 190); context.quadraticCurveTo(26, 130, 17, 70); context.fill()
+    context.fillStyle = '#b8261f'
+    for (const side of [-1, 1]) { context.beginPath(); context.moveTo(side * 18, 22); context.quadraticCurveTo(side * 50, 50, side * 46, 94); context.lineTo(side * 14, 66); context.fill() }
+    const hull = context.createLinearGradient(-26, 0, 26, 0)
+    hull.addColorStop(0, '#8d97a8'); hull.addColorStop(0.35, '#ffffff'); hull.addColorStop(1, '#59627a')
+    context.fillStyle = hull
+    context.beginPath(); context.moveTo(0, -100); context.quadraticCurveTo(34, -30, 20, 74); context.lineTo(-20, 74); context.quadraticCurveTo(-34, -30, 0, -100); context.fill()
+    context.fillStyle = '#b8261f'
+    context.beginPath(); context.moveTo(0, -100); context.quadraticCurveTo(14, -72, 19, -50); context.lineTo(-19, -50); context.quadraticCurveTo(-14, -72, 0, -100); context.fill()
+    context.fillStyle = '#1c2a4a'
+    for (const y of [-26, 8]) { context.beginPath(); context.arc(0, y, 9, 0, Math.PI * 2); context.fill() }
+    context.restore()
+    context.fillStyle = '#2a1420'
+    context.beginPath(); context.moveTo(0, height * 0.86)
+    for (let x = 0; x <= width; x += 12) context.lineTo(x, height * (0.83 + 0.03 * Math.sin(x * 0.021) + 0.012 * Math.sin(x * 0.07)))
+    context.lineTo(width, height); context.lineTo(0, height); context.fill()
+    context.textAlign = 'center'
+    context.font = 'italic bold 25px Georgia, serif'
+    context.fillStyle = '#ffe9c2'
+    context.fillText('Coming soon', width / 2, 44)
+    context.font = 'bold 60px "Arial Narrow", "Trebuchet MS", sans-serif'
+    context.lineWidth = 9
+    context.strokeStyle = '#7a1420'
+    for (const [line, y] of [['MOON', 102], ['RIDERS', 158]]) { context.strokeText(line, width / 2, y); context.fillStyle = '#ffd84a'; context.fillText(line, width / 2, y) }
+    context.font = 'bold 19px "Trebuchet MS", sans-serif'
+    context.fillStyle = '#f6d9a0'
+    context.fillText('IN BLAZING STARLIGHT COLOUR', width / 2, height - 30)
+    context.strokeStyle = '#f5d9a0'
+    context.lineWidth = 8
+    context.strokeRect(7, 7, width - 14, height - 14)
+})
+
 // The projection tower: a stucco ground floor (the exit portal stands at
 // its door; the rewind room's window and a poster case either side) with
 // the teal roof slab and checker band of the stand beside it, and on it the
@@ -494,28 +561,7 @@ function ProjectionTower({ reelStart, scope, active, stucco }) {
         lamp.current?.color.setScalar(state.lamp)
         if (lampGlow.current) lampGlow.current.children[0].material.opacity = 0.95 * state.lamp
     })
-    const poster = useMemo(() => signTexture('drivein-poster2', 256, 384, (context, width, height) => {
-        const gradient = context.createLinearGradient(0, 0, 0, height)
-        gradient.addColorStop(0, '#1c2f5a')
-        gradient.addColorStop(0.6, '#b8452e')
-        gradient.addColorStop(1, '#f2b35a')
-        context.fillStyle = gradient
-        context.fillRect(0, 0, width, height)
-        context.fillStyle = '#ffe9c2'
-        context.beginPath(); context.arc(width * 0.62, height * 0.5, 40, 0, Math.PI * 2); context.fill()
-        context.fillStyle = '#1a1410'
-        context.beginPath(); context.moveTo(0, height * 0.72)
-        for (let x = 0; x <= width; x += 16) context.lineTo(x, height * (0.66 + 0.05 * Math.sin(x * 0.05)))
-        context.lineTo(width, height); context.lineTo(0, height); context.fill()
-        context.fillStyle = '#fff4dc'
-        context.font = 'bold 34px Georgia, serif'
-        context.textAlign = 'center'
-        context.fillText('COMING', width / 2, 58)
-        context.fillText('SOON', width / 2, 96)
-        context.strokeStyle = '#f5d9a0'
-        context.lineWidth = 6
-        context.strokeRect(5, 5, width - 10, height - 10)
-    }), [])
+    const poster = useMemo(() => moviePoster(), [])
     const { booth, port } = TOWER
     const signRoof = booth.roof
     return <group name="projection-tower" position={BOOTH.position} rotation={[0, BOOTH.rotationY, 0]}>

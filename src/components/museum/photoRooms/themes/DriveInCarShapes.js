@@ -97,7 +97,7 @@ function shellGeometry(style) {
     const { edge, top, low, flank } = carShell(style)
     const [cabinRear, cabinFront] = CABINS[style]
     // Closer stations round the arches, where the lower edge turns fast, and one at either end of the cabin.
-    const stations = Array.from({ length: 34 }, (_, index) => SHELL.from + (SHELL.to - SHELL.from) * index / 33)
+    const stations = Array.from({ length: 28 }, (_, index) => SHELL.from + (SHELL.to - SHELL.from) * index / 27)
     for (const at of SHELL.wheels) for (let step = 0; step <= 12; step += 1) stations.push(at - SHELL.arch * Math.cos(step / 12 * Math.PI) * 0.9995)
     stations.push(cabinRear, cabinFront)
     stations.sort((a, b) => a - b)
@@ -558,7 +558,7 @@ function buildStyle(style) {
         add.add('chrome', pipe([0.02, 0.16, 0.4, 0.75, 1.1].map(sx => [side * Math.min(crest, shell.half(sx) * 0.9), shell.top(sx, shell.half(sx) * 0.9) + 0.004, zOf(sx)]), 0.012, 8, 4))
         for (const sx of style === 'convertible' ? [1.82] : [1.56, 2.38]) {
             const x = side * (shell.flank(sx, 0.88) + 0.02)
-            add.add('chrome', roundedBox(0.024, 0.024, 0.15, 0.01), [x, 0.88, zOf(sx)])
+            add.add('chrome', box(0.024, 0.024, 0.15), [x, 0.88, zOf(sx)])
             add.add('chrome', new THREE.SphereGeometry(0.017, 6, 4), [x - side * 0.008, 0.88, zOf(sx) - 0.055])
         }
         // A round mirror on its stalk, on the front wing.
@@ -574,7 +574,7 @@ function buildStyle(style) {
         add.add('body', new THREE.LatheGeometry([[0.13, 0], [0.146, -0.01], [0.148, -0.08], [0.14, -0.22], [0.105, -0.4], [0.03, -0.56]].map(([r, y]) => new THREE.Vector2(r, y)), 22).rotateX(-Math.PI / 2), [x, 0.775, -2.455])
         // The hood over the lamp.
         add.add('body', new THREE.CylinderGeometry(0.147, 0.15, 0.055, 18, 1, true, -Math.PI / 2, Math.PI).rotateX(-Math.PI / 2), [x, 0.775, -2.472])
-        add.add('chrome', new THREE.TorusGeometry(0.127, 0.02, 6, 24), [x, 0.775, -2.462])
+        add.add('chrome', new THREE.TorusGeometry(0.127, 0.02, 5, 20), [x, 0.775, -2.462])
         add.add('lens', new THREE.SphereGeometry(0.19, 18, 4, 0, Math.PI * 2, 0, 0.66).rotateX(-Math.PI / 2), [x, 0.775, -2.325])
         add.add('amber', new THREE.SphereGeometry(0.036, 10, 3, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2), [side * 0.7, 0.585, -2.43], [0, 0, 0], [1, 1, 0.6])
         add.add('chrome', new THREE.TorusGeometry(0.038, 0.008, 4, 12), [side * 0.7, 0.585, -2.43])
@@ -624,7 +624,7 @@ function buildStyle(style) {
     // Bumpers wrapped round the corners, with bullets in front and uprights behind.
     const wrap = facing => [[-0.99, 1.86], [-0.985, 2.14], [-0.9, 2.36], [-0.6, 2.425], [0, 2.44], [0.6, 2.425], [0.9, 2.36], [0.985, 2.14], [0.99, 1.86]].map(([x, z]) => [x, 0, z * facing])
     for (const facing of [-1, 1]) {
-        add.add('chrome', pipe(wrap(facing), 0.052, 26, 7), [0, 0.44, 0], [0, 0, 0], [1, 1.5, 1])
+        add.add('chrome', pipe(wrap(facing), 0.052, 22, 7), [0, 0.44, 0], [0, 0, 0], [1, 1.5, 1])
         add.add('chrome', pipe(wrap(facing), 0.02, 22, 4), [0, 0.505, facing * 0.03])
         for (const x of [-0.42, 0.42]) {
             if (facing < 0) add.add('chrome', new THREE.LatheGeometry([[0.085, 0], [0.083, 0.03], [0.062, 0.075], [0.03, 0.105], [0.0001, 0.115]].map(([r, y]) => new THREE.Vector2(r, y)), 18).rotateX(-Math.PI / 2), [x, 0.475, -2.44])
@@ -642,15 +642,15 @@ function buildStyle(style) {
 function buildWheel() {
     const add = partsBuilder()
     const turned = (profile, segments = 26) => new THREE.LatheGeometry(profile.map(([r, x]) => new THREE.Vector2(r, x)), segments).rotateZ(-Math.PI / 2)
-    add.add('tyre', turned([[0.24, -0.11], [0.32, -0.115], [0.362, -0.1], [0.38, -0.07], [0.385, 0], [0.38, 0.07], [0.362, 0.1], [0.322, 0.114], [0.24, 0.112]], 28))
-    for (let block = 0; block < 22; block += 1) {
-        const angle = block / 22 * Math.PI * 2
+    add.add('tyre', turned([[0.24, -0.11], [0.32, -0.115], [0.362, -0.1], [0.38, -0.07], [0.385, 0], [0.38, 0.07], [0.362, 0.1], [0.322, 0.114], [0.24, 0.112]], 24))
+    for (let block = 0; block < 16; block += 1) {
+        const angle = block / 16 * Math.PI * 2
         add.add('tyre', box(0.13, 0.012, 0.045), [0, Math.cos(angle) * 0.381, Math.sin(angle) * 0.381], [angle, 0, 0])
     }
-    add.add('white', turned([[0.327, 0.1125], [0.322, 0.1185], [0.29, 0.121], [0.25, 0.1195], [0.236, 0.113]], 28))
-    add.add('rim', turned([[0.235, 0.112], [0.225, 0.1], [0.2, 0.085], [0.17, 0.09]], 24))
+    add.add('white', turned([[0.327, 0.1125], [0.322, 0.1185], [0.29, 0.121], [0.25, 0.1195], [0.236, 0.113]], 24))
+    add.add('rim', turned([[0.235, 0.112], [0.225, 0.1], [0.2, 0.085], [0.17, 0.09]], 18))
     // (Its profile from the lip in to the crown, so the faces point outward.)
-    add.add('cap', turned([[0.2, 0.09], [0.206, 0.1], [0.192, 0.112], [0.165, 0.11], [0.15, 0.122], [0.12, 0.138], [0.085, 0.146], [0.0001, 0.15]], 24))
+    add.add('cap', turned([[0.2, 0.09], [0.206, 0.1], [0.192, 0.112], [0.165, 0.11], [0.15, 0.122], [0.12, 0.138], [0.085, 0.146], [0.0001, 0.15]], 18))
     add.add('rim', turned([[0.07, 0.146], [0.066, 0.158], [0.04, 0.166], [0.0001, 0.168]], 12))
     for (let bar = 0; bar < 3; bar += 1) {
         const angle = bar / 3 * Math.PI * 2

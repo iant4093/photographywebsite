@@ -23,7 +23,7 @@ const GLYPHS = {
     L: [0.54, [[0, 1], [0, 0], [1, 0]]],
     M: [0.82, [[0, 0], [0, 1], [0.5, 0.34], [1, 1], [1, 0]]],
     N: [0.68, [[0, 0], [0, 1], [1, 0], [1, 1]]],
-    O: [0.76, arc(0.5, 0.5, 0.5, 0.5, 96, 444, 20)],
+    O: [0.76, arc(0.5, 0.5, 0.5, 0.5, 96, 444, 17)],
     R: [0.64, [[0, 0], [0, 1], [0.5, 1], ...arc(0.5, 0.75, 0.46, 0.25, 90, -90), [0.06, 0.5]], [[0.44, 0.44], [1, 0]]],
     S: [0.62, [...arc(0.5, 0.75, 0.48, 0.25, 35, 270, 10), ...arc(0.5, 0.25, 0.5, 0.25, 90, -145, 10)]],
     T: [0.64, [[0, 1], [1, 1]], [[0.5, 0.93], [0.5, 0]]],
@@ -39,7 +39,7 @@ export const neonWidth = text => [...text].reduce((sum, letter) => sum + (GLYPHS
 
 // A glass tube along a flat line of points, at `depth`: sharp corners are
 // bent round a small radius, as a glass bender would, and the ends closed.
-function bentTube(path, radius, depth, sides = 7) {
+function bentTube(path, radius, depth, sides = 6) {
     const line = path.filter((point, at) => !at || Math.hypot(point[0] - path[at - 1][0], point[1] - path[at - 1][1]) > 1e-4)
     const points = []
     line.forEach((point, at) => {
@@ -51,8 +51,8 @@ function bentTube(path, radius, depth, sides = 7) {
         if ((into[0] * out[0] + into[1] * out[1]) / (a * b) > 0.8) { points.push(point); return }
         const bend = Math.min(a * 0.4, b * 0.4, radius * 2.6)
         const [from, to] = [[point[0] - into[0] / a * bend, point[1] - into[1] / a * bend], [point[0] + out[0] / b * bend, point[1] + out[1] / b * bend]]
-        for (let step = 0; step <= 4; step += 1) {
-            const t = step / 4
+        for (let step = 0; step <= 3; step += 1) {
+            const t = step / 3
             points.push([0, 1].map(axis => (1 - t) ** 2 * from[axis] + 2 * (1 - t) * t * point[axis] + t * t * to[axis]))
         }
     })

@@ -252,8 +252,8 @@ function Helicopter({ state, life, reduced }) {
 // uneven crest, thin or gone where the wind has scoured it: one mesh for all.
 function snowGeometry(drifts) {
     const parts = drifts.map(({ position: [x, y, z], turn = 0, scale: [w, h, d] }, number) => {
-        const columns = Math.min(90, Math.max(7, Math.round(w / 0.2)))
-        const rows = Math.min(90, Math.max(7, Math.round(d / 0.2)))
+        const columns = Math.min(90, Math.max(7, Math.round(w / 0.28)))
+        const rows = Math.min(90, Math.max(7, Math.round(d / 0.28)))
         const geometry = new THREE.PlaneGeometry(1, 1, columns, rows).rotateX(-Math.PI / 2)
         const at = geometry.getAttribute('position')
         for (let index = 0; index < at.count; index += 1) {

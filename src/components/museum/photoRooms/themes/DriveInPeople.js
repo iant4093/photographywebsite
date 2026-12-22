@@ -13,9 +13,9 @@ const { damp, lerp, smoothstep: ease } = THREE.MathUtils
 
 // ------------------------------------------------------------------ shapes
 
-const turned = (profile, segments = 12) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments)
+const turned = (profile, segments = 9) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments)
 // A limb from the origin along -y, thicker at the top, rounded at both ends.
-const limb = (length, top, bottom, segments = 7) => turned([[0.0001, -length - bottom * 0.9], [bottom * 0.75, -length - bottom * 0.6], [bottom, -length], [(top + bottom) / 2 * 1.04, -length * 0.5],
+const limb = (length, top, bottom, segments = 6) => turned([[0.0001, -length - bottom * 0.9], [bottom * 0.75, -length - bottom * 0.6], [bottom, -length], [(top + bottom) / 2 * 1.04, -length * 0.5],
     [top, 0], [top * 0.75, top * 0.6], [0.0001, top * 0.9]], segments)
 
 function buildPeople() {
@@ -26,24 +26,24 @@ function buildPeople() {
     }
     // A chest from the seat (y 0) to the shoulders (0.44), facing -z.
     const chest = one(add => {
-        add.add('p', turned([[0.0001, -0.02], [0.105, 0], [0.12, 0.08], [0.108, 0.17], [0.125, 0.3], [0.128, 0.36], [0.1, 0.415], [0.048, 0.445], [0.042, 0.46]], 14), [0, 0, 0], [0, 0, 0], [1.32, 1, 0.86])
+        add.add('p', turned([[0.0001, -0.02], [0.105, 0], [0.12, 0.08], [0.108, 0.17], [0.125, 0.3], [0.128, 0.36], [0.1, 0.415], [0.048, 0.445], [0.042, 0.46]], 11), [0, 0, 0], [0, 0, 0], [1.32, 1, 0.86])
         // An open collar.
         for (const side of [-1, 1]) add.add('p', new THREE.BoxGeometry(0.055, 0.012, 0.075), [side * 0.036, 0.437, -0.045], [0.6, side * 0.5, side * -0.3], 1, '#f4f0e8')
     })
     // The head from the top of the neck, with its face to -z.
     const head = one(add => {
         add.add('p', turned([[0.04, -0.075], [0.038, 0.02]], 9))
-        add.add('p', new THREE.SphereGeometry(0.1, 14, 11), [0, 0.095, 0], [0, 0, 0], [0.88, 1.08, 0.98])
-        add.add('p', new THREE.SphereGeometry(0.056, 10, 6), [0, 0.03, -0.034], [0, 0, 0], [0.98, 0.72, 1])
-        add.add('p', new THREE.SphereGeometry(0.015, 7, 5), [0, 0.078, -0.1], [0, 0, 0], [0.85, 1.15, 1.1])
+        add.add('p', new THREE.SphereGeometry(0.1, 12, 8), [0, 0.095, 0], [0, 0, 0], [0.88, 1.08, 0.98])
+        add.add('p', new THREE.SphereGeometry(0.056, 8, 5), [0, 0.03, -0.034], [0, 0, 0], [0.98, 0.72, 1])
+        add.add('p', new THREE.SphereGeometry(0.015, 6, 4), [0, 0.078, -0.1], [0, 0, 0], [0.85, 1.15, 1.1])
         for (const side of [-1, 1]) {
-            add.add('p', new THREE.SphereGeometry(0.021, 7, 5), [side * 0.087, 0.085, 0.008], [0, 0, 0], [0.45, 1.1, 0.8])
-            add.add('p', new THREE.SphereGeometry(0.0125, 8, 5), [side * 0.034, 0.102, -0.0885], [0, 0, 0], [1, 1.25, 0.6], '#0c0a0a')
+            add.add('p', new THREE.SphereGeometry(0.021, 6, 4), [side * 0.087, 0.085, 0.008], [0, 0, 0], [0.45, 1.1, 0.8])
+            add.add('p', new THREE.SphereGeometry(0.0125, 7, 4), [side * 0.034, 0.102, -0.0885], [0, 0, 0], [1, 1.25, 0.6], '#0c0a0a')
             add.add('p', new THREE.BoxGeometry(0.032, 0.006, 0.01), [side * 0.035, 0.129, -0.089], [0, side * -0.3, side * -0.1], 1, '#3a261c')
         }
-        add.add('p', new THREE.TorusGeometry(0.02, 0.0036, 3, 8, Math.PI), [0, 0.05, -0.089], [0.25, 0, Math.PI], 1, '#7a2420')
+        add.add('p', new THREE.TorusGeometry(0.02, 0.0036, 3, 8, Math.PI), [0, 0.05, -0.0945], [0.25, 0, Math.PI], 1, '#7a2420')
     })
-    const crown = (add, drop, scale = 1) => add.add('p', new THREE.SphereGeometry(0.108, 14, 7, 0, Math.PI * 2, 0, drop), [0, 0.1, 0.008], [0.32, 0, 0], [0.92 * scale, 1.1 * scale, 1.02 * scale])
+    const crown = (add, drop, scale = 1) => add.add('p', new THREE.SphereGeometry(0.108, 12, 5, 0, Math.PI * 2, 0, drop), [0, 0.1, 0.008], [0.32, 0, 0], [0.92 * scale, 1.1 * scale, 1.02 * scale])
     const hair = [
         // Short back and sides under a quiff.
         one(add => {
@@ -53,7 +53,7 @@ function buildPeople() {
         // A bob, curled in at the jaw.
         one(add => {
             crown(add, 1.5, 1.05)
-            add.add('p', turned([[0.1, 0.115], [0.114, 0.06], [0.112, 0.01], [0.09, -0.012]], 14), [0, 0, 0.018], [0, 0, 0], [0.94, 1, 0.98])
+            add.add('p', turned([[0.1, 0.115], [0.114, 0.06], [0.112, 0.01], [0.09, -0.012]], 12), [0, 0, 0.018], [0, 0, 0], [0.94, 1, 0.98])
         }),
         // A ponytail in a scarf.
         one(add => {
@@ -79,11 +79,11 @@ function buildPeople() {
         sleeve: one(add => add.add('p', limb(0.2, 0.05, 0.042))),
         forearm: one(add => {
             add.add('p', limb(0.19, 0.034, 0.026))
-            add.add('p', new THREE.SphereGeometry(0.036, 8, 6), [0, -0.225, 0], [0, 0, 0], [0.75, 1.15, 0.95])
+            add.add('p', new THREE.SphereGeometry(0.036, 7, 5), [0, -0.225, 0], [0, 0, 0], [0.75, 1.15, 0.95])
         }),
-        thigh: one(add => add.add('p', limb(0.38, 0.078, 0.056, 8))),
+        thigh: one(add => add.add('p', limb(0.38, 0.078, 0.056, 7))),
         shin: one(add => {
-            add.add('p', limb(0.34, 0.054, 0.042, 8))
+            add.add('p', limb(0.34, 0.054, 0.042, 7))
             add.add('p', new THREE.SphereGeometry(0.052, 9, 6), [0, -0.385, -0.04], [0, 0, 0], [0.85, 0.7, 1.75], '#2c2220')
         }),
         apron: one(add => add.add('p', new THREE.CylinderGeometry(0.148, 0.156, 0.36, 12, 1, true, Math.PI * 0.6, Math.PI * 0.8), [0, 0.12, 0], [0, 0, 0], [1.16, 1, 0.92])),
@@ -151,7 +151,8 @@ const toss = (seed, at) => {
 }
 
 // Everyone as one BatchedMesh. `update(t, delta, carPose)` poses them:
-// `carPose(index)` is the matrix of a car's body as it stands now.
+// `carPose(index)` is the matrix of a car's body as it stands now, `film` how
+// bright the picture is (they mind when it breaks).
 export function createCrowd(folk, material) {
     const parts = peopleShapes()
     const items = []
@@ -163,7 +164,7 @@ export function createCrowd(folk, material) {
     const cast = folk.map(one => {
         const { glow = 1 } = one
         return {
-            ...one, yaw: 0, pitch: 0, sway: 0, reach: 0, bounce: 0, startle: 0, x: one.seat[0],
+            ...one, yaw: 0, pitch: 0, sway: 0, reach: 0, arms: 0, point: 0, bounce: 0, startle: 0, x: one.seat[0],
             ids: {
                 chest: add(parts.chest, one.shirt, glow), head: add(parts.head, one.skin, glow), hair: add(parts.hair[one.hair], one.hairColour, glow),
                 sleeves: [0, 1].map(() => add(parts.sleeve, one.shirt, glow)), forearms: [0, 1].map(() => add(parts.forearm, one.skin, glow)),
@@ -183,7 +184,7 @@ export function createCrowd(folk, material) {
     const position = V()
     const scale = V()
     const UP = new THREE.Vector3(0, -1, 0)
-    const [from, to, elbow, along, aim] = [V(), V(), V(), V(), V()]
+    const [from, to, elbow, along, aim, up] = [V(), V(), V(), V(), V(), V()]
     const place = (target, x, y, z, rx, ry, rz, s) => target.compose(position.set(x, y, z), quaternion.setFromEuler(euler.set(rx, ry, rz, 'YXZ')), scale.setScalar(s))
     const between = (target, a, b) => {
         along.subVectors(b, a).normalize()
@@ -215,23 +216,34 @@ export function createCrowd(folk, material) {
         elbow.set(side * 0.105, -0.34, -0.36)
         mesh.setMatrixAt(one.ids.shins[which], scratch.multiplyMatrices(base, between(joint, to, elbow)))
     }
-    const pose = (one, t, delta, carPose, calm) => {
+    const pose = (one, t, delta, carPose, calm, film) => {
         const { seed, partner, ids } = one
-        // What they are up to: their evening is cut into spells of 5 to 9 seconds.
-        const spell = 5 + seed * 4
+        // What they are up to: their evening is cut into spells of 3 to 7 seconds.
+        const spell = 3.4 + seed * 3.4
         const slot = Math.floor(t / spell + seed * 10)
         const into = (t / spell + seed * 10 - slot) * spell
         const mood = calm ? 1 : toss(seed, slot)
-        const talking = partner && mood < 0.34
-        const laughing = talking && mood < 0.14
-        const eating = one.popcorn && mood > 0.34 && mood < 0.8
+        // The film breaks: they look round at the booth, and the rowdier half throw their arms up.
+        const cross = !calm && !one.staff && !one.across && film < 0.45 && seed > 0.25
+        const talking = !cross && partner && mood < 0.42
+        const laughing = talking && mood < 0.2
+        const eating = !cross && one.popcorn && mood > 0.42 && mood < 0.85
         const glance = mood > 0.92
+        const pointing = !cross && !one.staff && !one.popcorn && mood > 0.5 && mood < 0.62
+        const stretching = !cross && !one.staff && !one.popcorn && mood > 0.72 && mood < 0.8
         let yaw = 0.05 * Math.sin(t * 0.31 + seed * 20)
         let pitch = one.across ? -0.02 : -0.1 + 0.02 * Math.sin(t * 0.23 + seed * 9)
         if (talking && into < spell - 0.8) {
-            yaw = -partner * (0.75 + 0.2 * seed)
-            pitch = 0.04 + 0.07 * Math.sin(t * 5.2 + seed * 7) * (Math.sin(t * 1.3 + seed) > 0 ? 1 : 0.2)
+            yaw = -partner * (0.95 + 0.25 * seed)
+            pitch = 0.04 + 0.13 * Math.sin(t * 5.2 + seed * 7) * (Math.sin(t * 1.3 + seed) > 0 ? 1 : 0.2)
         } else if (glance) yaw = (seed > 0.5 ? 1 : -1) * 0.9 * ease(into, 0, 0.5) * (1 - ease(into, 2, 2.6))
+        if (cross) {
+            yaw = (seed > 0.6 ? 1 : -1) * (1.15 + 0.2 * Math.sin(t * 2.2 + seed * 9))
+            pitch = -0.06
+        }
+        // Both arms: 0 at rest, 1 flung up (a protest, or a good stretch); and one pointing at the picture.
+        const fling = cross && seed > 0.5 ? 0.8 + 0.2 * Math.sin(t * 7 + seed * 20) : stretching ? ease(into, 0.2, 0.9) * (1 - ease(into, 2, 2.7)) : 0
+        const point = pointing ? ease(into, 0.2, 0.6) * (1 - ease(into, 1.9, 2.5)) : 0
         let hand = 0
         if (eating) {
             // Dip into the carton, up to the mouth, a chew, again.
@@ -266,10 +278,12 @@ export function createCrowd(folk, material) {
         one.yaw = damp(one.yaw, yaw, 5.5, step)
         one.pitch = damp(one.pitch, pitch, 7, step)
         one.reach = damp(one.reach, one.staff ? busy : hand, 12, step)
-        one.sway = damp(one.sway, (talking ? -partner * 0.07 : 0) + 0.018 * Math.sin(t * 0.4 + seed * 30), 2.5, step)
+        one.arms = damp(one.arms, fling, 9, step)
+        one.point = damp(one.point, point, 9, step)
+        one.sway = damp(one.sway, (talking ? -partner * 0.13 : 0) + 0.03 * Math.sin(t * 0.4 + seed * 30), 2.5, step)
         one.startle = damp(one.startle, 0, 3, step)
         const breath = 0.004 * Math.sin(t * 1.5 + seed * 40)
-        const shake = laughing ? 0.012 * Math.abs(Math.sin(t * 11)) * ease(into, 0.4, 0.9) * (1 - ease(into, spell - 1.6, spell - 1)) : 0
+        const shake = laughing ? 0.022 * Math.abs(Math.sin(t * 11)) * ease(into, 0.4, 0.9) * (1 - ease(into, spell - 1.6, spell - 1)) : 0
         const y = one.seat[1] + breath + shake + (one.staff ? one.bounce : 0) + one.startle * 0.05
         // The seat in the room: in a car's rocking body, the stand's frame, or on the ground.
         place(local, x, y, one.seat[2], 0, turn, 0, one.size)
@@ -292,9 +306,11 @@ export function createCrowd(folk, material) {
         } else {
             aim.set(ids.carton >= 0 ? -0.1 : -0.12, ids.carton >= 0 ? 0.12 : 0.05, ids.carton >= 0 ? -0.18 : -0.2)
             if (one.across) aim.set(-0.12, 0.27, -0.3)
+            aim.lerp(up.set(-0.2, 0.74, -0.06), one.arms)
             arm(one, -1)
             aim.set(lerp(ids.carton >= 0 ? -0.03 : 0.12, 0.02, one.reach), lerp(ids.carton >= 0 ? 0.24 : 0.05, 0.5, one.reach), lerp(-0.2, -0.135, one.reach))
             if (one.across) aim.set(0.12, 0.27 + (talking ? 0.05 * Math.sin(t * 6) : 0), -0.3)
+            aim.lerp(up.set(0.2, 0.74, -0.06), one.arms).lerp(up.set(0.1, 0.52, -0.42), one.point)
             arm(one, 1)
         }
         if (ids.thighs) for (const side of [-1, 1]) leg(one, side)
@@ -303,6 +319,6 @@ export function createCrowd(folk, material) {
         mesh, cast,
         // Someone leaned on a horn: everyone in that car jumps.
         startle(car) { for (const one of cast) if (one.car === car) one.startle = 1 },
-        update(t, delta, carPose, calm = false) { for (const one of cast) pose(one, t, delta, carPose, calm) },
+        update(t, delta, carPose, calm = false, film = 1) { for (const one of cast) pose(one, t, delta, carPose, calm, film) },
     }
 }

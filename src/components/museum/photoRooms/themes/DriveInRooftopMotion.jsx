@@ -50,9 +50,11 @@ function stringGeometry(strands) {
         if (normal) into.normal.push(...normal)
         return into.position.length / 3 - 1
     }
-    const bulb = new THREE.SphereGeometry(1, 9, 7)
-    const [ballAt, ballOut] = [bulb.getAttribute('position'), bulb.getAttribute('normal')]
+    // Small bulbs a long way up need fewer corners.
+    const balls = [new THREE.SphereGeometry(1, 9, 6), new THREE.SphereGeometry(1, 6, 4)]
     strands.forEach(({ from, to, sag, bulbs = 0, colours = ['#ffd9a0'], flags = 0, size = 0.05 }) => {
+        const bulb = balls[size < 0.04 ? 1 : 0]
+        const [ballAt, ballOut] = [bulb.getAttribute('position'), bulb.getAttribute('normal')]
         const phase = random() * 40
         const run = Math.hypot(to[0] - from[0], to[2] - from[2]) || 1
         const across = [-(to[2] - from[2]) / run, (to[0] - from[0]) / run]
@@ -120,7 +122,7 @@ function stringGeometry(strands) {
             }
         }
     })
-    bulb.dispose()
+    balls.forEach(ball => ball.dispose())
     const build = (from, sizes) => {
         const geometry = new THREE.BufferGeometry()
         for (const [name, size] of sizes) geometry.setAttribute(name, new THREE.Float32BufferAttribute(from[name], size))

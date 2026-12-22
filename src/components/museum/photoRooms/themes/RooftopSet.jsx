@@ -965,7 +965,7 @@ export function SatelliteDish({ position, rotationY, env }) {
             }
             bowl.add('rib', bar(at(step / 4), at((step + 1) / 4), 0.012, 0.012), [0, 0, 0])
         }
-        for (const r of [0.22, 0.42, 0.625]) bowl.add('rib', torus(r, r > 0.6 ? 0.014 : 0.006, 4, 32), [0, 0.15 * (r / 0.62) ** 2 + 0.016, 0], [Math.PI / 2, 0, 0])
+        for (const r of [0.22, 0.42, 0.625]) bowl.add('rib', torus(r, r > 0.6 ? 0.014 : 0.006, 3, 24), [0, 0.15 * (r / 0.62) ** 2 + 0.016, 0], [Math.PI / 2, 0, 0])
         add.add('steel', torus(0.1, 0.02, 6, 16), [centre[0], centre[1] - 0.02 * up[1], centre[2] - 0.02 * up[2]], [tilt - Math.PI / 2, 0, 0])
         add.add('steel', rod([0, 1.05, 0.03], [0, centre[1] + 0.3 * Math.sin(tilt) - 0.03, centre[2] - 0.3 * Math.cos(tilt)], 0.016, 6), [0, 0, 0])
         // Feed arm from the bowl's lower lip up to the LNB at the focus.
