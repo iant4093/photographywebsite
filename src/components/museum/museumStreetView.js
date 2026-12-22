@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { museumSeason } from '../../utils/museumDaylight'
+import { museumHappeningAt, museumNow } from '../../utils/museumHappenings'
 import { CAR_CELL, FOLK_CELL, museumStreetWardrobe, paintStreetCars, paintStreetFolk } from './museumStreetLife'
 
 // The street outside the front doors. It is worked out in the door glass's own
@@ -199,33 +200,10 @@ function paintHouses(snow, festive) {
 
 // ------------------------------------------------- the kerb: lamps and trees
 
-// Something on the pavement by the doors for each season: a snowman, tubs of
-// tulips, a café table, a heap of pumpkins.
+// Something on the pavement by the doors for each season: tubs of tulips, a café table, a heap of pumpkins.
 function paintCorner(season, oval, line) {
     const x = -1.15
-    if (season === 'winter') {
-        for (const [y, r] of [[0.34, 0.4], [0.88, 0.29], [1.3, 0.21]]) {
-            oval('#c3d0e2', x, y, r)
-            oval('#eef3fb', x + r * 0.1, y + r * 0.1, r * 0.88)
-            oval('#ffffff', x + r * 0.26, y + r * 0.3, r * 0.5)
-        }
-        for (const side of [-1, 1]) {
-            const hand = [x + side * 0.72, 1.18 + side * 0.08]
-            line('#4a3426', 0.035, [[x + side * 0.24, 0.94], hand])
-            for (const way of [-0.09, 0.02, 0.12]) line('#4a3426', 0.022, [hand, [hand[0] + side * 0.1, hand[1] + way]])
-        }
-        line('#c4242c', 0.1, [[x - 0.2, 1.1], [x, 1.06], [x + 0.2, 1.1]])
-        line('#c4242c', 0.09, [[x + 0.13, 1.07], [x + 0.2, 0.74]])
-        for (const y of [1.02, 0.92, 0.79]) oval('#1c1a1a', x + 0.02, y, 0.024)
-        for (const side of [-1, 1]) oval('#17171a', x + side * 0.075, 1.36, 0.024)
-        line('#ee7a22', 0.05, [[x, 1.3], [x + 0.17, 1.28]])
-        for (let dot = -2; dot < 3; dot += 1) oval('#17171a', x + dot * 0.045, 1.205 + dot * dot * 0.009, 0.013)
-        line('#1c1c22', 0.05, [[x - 0.27, 1.47], [x + 0.27, 1.47]])
-        line('#1c1c22', 0.32, [[x, 1.47 + 0.16], [x, 1.66]])
-        line('#1c1c22', 0.3, [[x - 0.03, 1.62], [x + 0.03, 1.62]])
-        line('#c4242c', 0.05, [[x - 0.16, 1.52], [x + 0.16, 1.52]])
-        return
-    }
+    if (season === 'winter') return
     if (season === 'summer') {
         // A café table, a chair either side and a parasol.
         line('#e8e4d8', 0.04, [[x, 0], [x, 2.3]])
@@ -365,7 +343,7 @@ function paintKerb(season) {
 const FOLK = [[0, 1, 1.22, 3], [1, -1, 1.45, 11], [2, 1, 1.22, 2.35], [3, -1, 0.86, 24], [6, -1, 0.86, 23.05], [4, 1, 1.36, 19], [5, -1, 1.1, 1.5]]
 const PARS = /* glsl */`
 uniform sampler2D streetDay; uniform sampler2D streetNight; uniform sampler2D streetKerb; uniform sampler2D streetFolk; uniform sampler2D streetCars;
-uniform vec3 streetLegs[6]; uniform vec3 streetSleeves[6]; uniform vec3 streetFall;
+uniform vec3 streetLegs[6]; uniform vec3 streetSleeves[6]; uniform vec3 streetFall; uniform vec3 streetNow; uniform float streetShift;
 const vec4 FOLK[7] = vec4[7](${FOLK.map(one => `vec4(${one.map(value => value.toFixed(2)).join(', ')})`).join(', ')});
 const float FOLK_CELL = ${FOLK_CELL.toFixed(2)};
 const vec2 CAR_CELL = vec2(${CAR_CELL.map(value => value.toFixed(2)).join(', ')});
@@ -375,10 +353,20 @@ float streetHash(vec2 p) { p = fract(p * vec2(0.1031, 0.1130)); p += dot(p, p.yx
 float streetNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(streetHash(i), streetHash(i + vec2(1, 0)), f.x), mix(streetHash(i + vec2(0, 1)), streetHash(i + 1.0), f.x), f.y); }
 float streetLimb(vec2 p, vec2 a, vec2 b, float r) { vec2 along = b - a; return length(p - a - along * clamp(dot(p - a, along) / dot(along, along), 0.0, 1.0)) - r; }
+// One of the painted figures q metres from its foot; crisp when it is larger than it was painted.
+vec4 streetFigure(float cell, vec2 q, float metre) {
+    if (abs(q.x) > 1.18 || q.y < 0.0 || q.y > 2.36) return vec4(0.0);
+    vec4 body = textureLod(streetFolk, (vec2(mod(cell, 4.0), 2.0 - floor(cell / 4.0)) + vec2(q.x / FOLK_CELL + 0.5, max(q.y, 0.01) / FOLK_CELL)) * vec2(0.25, 1.0 / 3.0), log2(max(metre * 106.7, 1.0)));
+    body.rgb /= max(body.a, 0.05);
+    float grain = metre * 106.7;
+    body.a = mix(clamp((body.a - 0.5) / max(grain, 0.25) + 0.5, 0.0, 1.0), body.a, smoothstep(0.5, 1.0, grain));
+    return body;
+}
 vec3 streetView(vec3 at, vec3 ray) {
     float day = smoothstep(0.02, 0.6, skyLight.x);
     float snow = skyWeather.y;
-    float t = museumAmbientTime;
+    // (Everyone's street runs from the same clock, so nobody always arrives to the same taxi.)
+    float t = museumAmbientTime + streetShift;
     vec3 low = pow(skyHorizon, vec3(2.2));
     vec3 air = low * mix(0.55, 0.9, day);
     // (The sky's colour, half its strength, warmed where the sun is out.)
@@ -475,8 +463,8 @@ vec3 streetView(vec3 at, vec3 ray) {
             }
         }
         float lod = log2(max(fwidth(walk.y) / tall * 106.7, 1.0));
-        vec2 place = vec2(mod(cell, 4.0), 1.0 - floor(cell / 4.0));
-        vec4 body = textureLod(streetFolk, (place + vec2(q.x / FOLK_CELL + 0.5, max(q.y, 0.01) / FOLK_CELL)) * vec2(0.25, 0.5), lod);
+        vec2 place = vec2(mod(cell, 4.0), 2.0 - floor(cell / 4.0));
+        vec4 body = textureLod(streetFolk, (place + vec2(q.x / FOLK_CELL + 0.5, max(q.y, 0.01) / FOLK_CELL)) * vec2(0.25, 1.0 / 3.0), lod);
         if (abs(q.x) < 1.15) colour = mix(colour, body.rgb / max(body.a, 0.05) * streetlit, body.a);
         // The near arm, for those with a hand free.
         if (cell < 2.0) {
@@ -491,7 +479,7 @@ vec3 streetView(vec3 at, vec3 ray) {
             colour = mix(colour, vec3(0.62, 0.36, 0.25) * streetlit, 1.0 - smoothstep(0.0, fine, length(q - hand - vec2(0.012, -0.055)) - 0.042));
         }
         if (skyWeather.x > 0.05 && cell != 2.0 && !dog) {
-            vec4 brolly = textureLod(streetFolk, (vec2(3.0, 0.0) + vec2(q.x / FOLK_CELL + 0.5, q.y / FOLK_CELL)) * vec2(0.25, 0.5), lod);
+            vec4 brolly = textureLod(streetFolk, (vec2(3.0, 1.0) + vec2(q.x / FOLK_CELL + 0.5, max(q.y, 0.02) / FOLK_CELL)) * vec2(0.25, 1.0 / 3.0), lod);
             vec3 cloth = i == 0 ? vec3(0.62, 0.07, 0.08) : i == 1 ? vec3(0.03, 0.035, 0.05) : i == 3 ? vec3(0.05, 0.20, 0.15) : i == 5 ? vec3(0.75, 0.48, 0.05) : vec3(0.08, 0.17, 0.42);
             colour = mix(colour, brolly.rgb / max(brolly.a, 0.05) * cloth * streetlit, brolly.a * smoothstep(0.05, 0.25, skyWeather.x));
         }
@@ -542,6 +530,41 @@ vec3 streetView(vec3 at, vec3 ray) {
             colour += wet * under * (vec3(1.0, 0.88, 0.62) * exp(-abs(c.x - 2.1) * 4.0) * mix(0.5, 0.12, day) + vec3(1.0, 0.08, 0.04) * exp(-abs(c.x + 2.1) * 4.5) * mix(0.55, 0.1, day)) * (0.6 + 0.4 * streetNoise(vec2(c.x * 3.0, c.y * 14.0 - t * 2.0)));
         }
     }
+    // Now and then a delivery bicycle goes by, close in to the kerb.
+    if (streetNow.x == 1.0) {
+        vec2 p = at.xy + slope * 4.0;
+        float along = streetNow.y * 4.4 - 14.0;
+        vec2 q = p - vec2(along, 0.0);
+        float metre = max(fwidth(p.y), 0.001);
+        float fine = metre * 1.3;
+        if (abs(q.x) < 1.2 && q.y < 2.4 && q.y > -0.1) {
+            float turn = along / 0.42;
+            colour *= 1.0 - 0.4 * exp(-q.y * q.y * 90.0) * (1.0 - smoothstep(0.6, 1.0, abs(q.x)));
+            for (int side = 0; side < 2; side++) {
+                float a = -turn + (side == 0 ? 3.14159 : 0.0);
+                vec2 hip = vec2(-0.2, 0.96);
+                vec2 foot = vec2(-0.02, 0.34) + 0.16 * vec2(cos(a), sin(a));
+                vec2 span = foot - hip;
+                float reach = min(length(span), 0.85);
+                float half_ = 0.5 * reach;
+                vec2 knee = hip + 0.5 * span + sqrt(max(0.0, 0.1892 - half_ * half_)) * normalize(vec2(-span.y, span.x));
+                float leg = min(streetLimb(q, hip, knee, 0.078), streetLimb(q, knee, foot, 0.055));
+                colour = mix(colour, streetLegs[1] * 1.6 * streetlit * (side == 0 ? 0.5 : 1.0), 1.0 - smoothstep(0.0, fine, leg));
+                colour = mix(colour, vec3(0.03) * (0.4 + streetlit), 1.0 - smoothstep(0.0, fine, streetLimb(q, foot + vec2(-0.05, -0.02), foot + vec2(0.11, -0.03), 0.04)));
+            }
+            for (int wheel = 0; wheel < 2; wheel++) {
+                vec2 d = q - vec2(wheel == 0 ? -0.53 : 0.53, 0.34);
+                float r = length(d);
+                colour = mix(colour, vec3(0.02), 1.0 - smoothstep(0.0, fine, abs(r - 0.315) - 0.02));
+                float spoke = abs(fract((atan(d.y, d.x) + along / 0.34) * 1.2732) - 0.5) * r * 0.785;
+                colour = mix(colour, vec3(0.5) * streetlit, 0.6 * (1.0 - smoothstep(0.004, 0.004 + fine, spoke)) * step(r, 0.3));
+            }
+            vec4 rider = streetFigure(9.0, q + vec2(0.0, 0.008 * sin(turn * 2.0)) * step(0.9, q.y), metre);
+            colour = mix(colour, rider.rgb * streetlit, rider.a);
+            float lamp = length(q - vec2(0.56, 0.8));
+            colour += vec3(1.0, 0.85, 0.55) * lamps * ((1.0 - smoothstep(0.03, 0.03 + fine, lamp)) + 0.3 * exp(-lamp * lamp * 14.0));
+        }
+    }
     // The kerb on this side.
     vec2 near = at.xy + slope * ${NEAR.toFixed(1)};
     vec2 bough = near;
@@ -552,6 +575,39 @@ vec3 streetView(vec3 at, vec3 ray) {
         float grain = fwidth(near.y) * 114.0;
         kerbside.a = mix(clamp((kerbside.a - 0.5) / max(grain, 0.2) + 0.5, 0.0, 1.0), kerbside.a, smoothstep(0.5, 1.0, grain));
         colour = mix(colour, kerbside.rgb / max(kerbside.a, 0.05) * (lit + vec3(0.10, 0.06, 0.03) * lamps), kerbside.a);
+    }
+    float nearly = max(fwidth(near.y), 0.001);
+    if (snow > 0.5) {
+        // The snowman: he sags and leans as rain gets into him, and somebody pats him back into shape after.
+        float sag = streetNow.z;
+        vec2 q = near - vec2(-1.15, 0.0);
+        float down = q.y / (1.0 - 0.52 * sag);
+        q = vec2((q.x - 0.28 * sag * smoothstep(0.7, 1.9, down)) / (1.0 + 0.42 * sag * (1.0 - smoothstep(0.0, 1.1, down))), down);
+        colour = mix(colour, vec3(0.80, 0.84, 0.92) * lit, 0.7 * sag * (1.0 - smoothstep(0.7, 1.0, length((near - vec2(-1.1, 0.02)) * vec2(1.0, 7.0)))));
+        vec4 man = streetFigure(8.0, q, nearly);
+        colour = mix(colour, man.rgb * (lit + vec3(0.16, 0.10, 0.05) * lamps) * (1.0 - 0.12 * sag), man.a);
+    }
+    if (streetNow.x == 3.0) {
+        // Carol singers come along to the lamp, sing a while and go on; notes drift up from them.
+        float come = 1.0 - smoothstep(0.0, 7.0, streetNow.y);
+        float go = smoothstep(38.0, 46.0, streetNow.y);
+        float moving = min(1.0, 4.0 * come * (1.0 - come)) + min(1.0, 4.0 * go * (1.0 - go));
+        vec2 q = near - vec2(0.95 + 9.0 * come - 11.0 * go, 0.0);
+        float who = floor((q.x + 0.84) / 0.56);
+        q.y -= 0.03 * moving * abs(sin(t * 5.0 + who * 1.3));
+        q.x += (1.0 - moving) * 0.022 * sin(t * 1.5 + who * 0.8) * smoothstep(0.2, 1.6, q.y);
+        vec4 choir = streetFigure(10.0, q, nearly);
+        colour = mix(colour, choir.rgb * (lit + vec3(0.30, 0.19, 0.09) * lamps), choir.a);
+        float lantern = length(q - vec2(-0.8, 1.86));
+        colour += lamps * vec3(1.0, 0.68, 0.32) * (0.7 * exp(-lantern * lantern * 40.0) + 0.22 * exp(-lantern * 2.2));
+        for (int i = 0; i < 4; i++) {
+            float f = float(i);
+            float life = fract(t * 0.21 + f * 0.25);
+            vec2 d = q - vec2(-0.5 + 0.42 * f + 0.12 * sin(t * 1.3 + f * 2.0), 1.75 + life * 1.1);
+            float note = min(length((d + vec2(0.0, 0.0)) * vec2(1.0, 1.35)) - 0.042, max(abs(d.x - 0.036) - 0.009, abs(d.y - 0.09) - 0.09));
+            note = min(note, max(abs(d.x - 0.065) - 0.035, abs(d.y - 0.165 + 0.5 * (d.x - 0.036)) - 0.014));
+            colour = mix(colour, vec3(1.0, 0.86, 0.55) * mix(0.9, 0.4, day), (1.0 - smoothstep(0.0, nearly * 1.4, note)) * sin(life * 3.14159) * (1.0 - moving) * 0.9);
+        }
     }
     for (int i = 0; i < 2; i++) {
         vec2 d = near - vec2(i == 0 ? ${LAMPS[0].toFixed(1)} : ${LAMPS[1].toFixed(1)}, 3.76);
@@ -592,8 +648,40 @@ vec3 streetView(vec3 at, vec3 ray) {
             colour += (lit * 0.35 + vec3(0.10, 0.07, 0.04) * lamps) * streak * 0.5;
         }
     }
+    if (streetNow.x == 2.0) {
+        // A snowball: thrown from across the road, bursts on the glass, and slides off it.
+        vec2 aim = vec2(0.92, 1.82);
+        float flight = clamp(streetNow.y / 0.75, 0.0, 1.0);
+        if (flight < 1.0) {
+            vec2 p = at.xy + slope * mix(8.0, 0.05, flight) - (aim + vec2(2.2 * (1.0 - flight), 1.5 * flight * (1.0 - flight)));
+            colour = mix(colour, vec3(0.94, 0.96, 1.0) * (lit * 1.3 + 0.12 * lamps), 1.0 - smoothstep(0.075, 0.075 + 2.0 * fwidth(p.y), length(p)));
+        } else {
+            float after = streetNow.y - 0.75;
+            float slide = 0.03 * after * after * 0.35;
+            vec2 p = at.xy - aim + vec2(0.0, slide);
+            p.y *= p.y > 0.0 ? 1.0 / (1.0 + slide * 1.4) : 1.0;
+            float size = 0.30 * (1.0 - exp(-after * 26.0)) * (1.0 - 0.35 * smoothstep(3.0, 12.0, after));
+            vec4 burst = streetFigure(11.0, p / max(size, 0.01) + vec2(0.0, 1.2), fwidth(at.y) / max(size, 0.01));
+            float melt = smoothstep(4.0, 13.0, after + 2.5 * streetNoise(at.xy * 24.0));
+            colour = mix(colour, burst.rgb * (lit * 1.25 + vec3(0.18, 0.14, 0.10) * lamps), burst.a * 0.94 * (1.0 - melt));
+        }
+    }
     return colour;
 }`
+
+// Every few minutes, for whoever happens to be looking: a delivery bicycle, a
+// snowball at the glass, or (at the end of the year) three carol singers. From
+// the shared clock, so visitors standing together see it together.
+const SURPRISES = ['bicycle', 'snowball', 'carols']
+const LASTS = { bicycle: 7, snowball: 16, carols: 47 }
+const SURPRISE = Object.freeze({ id: 'street-surprise', every: 210, seconds: 47, chance: 0.85 })
+export function museumStreetSurprise(now, { snow, festive, rain }) {
+    const occurrence = museumHappeningAt('gallery', SURPRISE, now)
+    if (!occurrence) return null
+    const among = SURPRISES.filter(kind => kind === 'bicycle' || (snow && !rain && (kind === 'snowball' || festive)))
+    const kind = among[Math.floor(occurrence.roll * among.length)]
+    return occurrence.elapsed < LASTS[kind] ? { kind, elapsed: occurrence.elapsed } : null
+}
 
 // What comes off the trees in the wind.
 const FALLING = { spring: '#f8c6d8', autumn: '#d9762a' }
@@ -615,7 +703,7 @@ const picture = (element, colorSpace = THREE.SRGBColorSpace) => {
 export function createMuseumStreetGlass() {
     const glass = new THREE.MeshStandardMaterial({ color: '#0d1113', emissive: '#ffffff', emissiveIntensity: 1, roughness: 0.08, metalness: 0 })
     const uniforms = { streetDay: { value: BLANK() }, streetNight: { value: BLANK() }, streetKerb: { value: BLANK() }, streetFolk: { value: BLANK() }, streetCars: { value: BLANK() },
-        streetLegs: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetSleeves: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetFall: { value: new THREE.Color(0, 0, 0) } }
+        streetLegs: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetSleeves: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetFall: { value: new THREE.Color(0, 0, 0) }, streetNow: { value: new THREE.Vector3() }, streetShift: { value: 0 } }
     glass.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, uniforms, { skyTop: MUSEUM_SKY_UNIFORMS.skyTop, skyHorizon: MUSEUM_SKY_UNIFORMS.skyHorizon,
             skyLight: MUSEUM_SKY_UNIFORMS.skyLight, skyWeather: MUSEUM_SKY_UNIFORMS.skyWeather, museumAmbientTime: MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime })
@@ -626,11 +714,26 @@ export function createMuseumStreetGlass() {
             .replace('#include <common>', `#include <common>\n${PARS}`)
             .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = streetView(vStreet, normalize(vStreet - cameraPosition));')
     }
-    glass.customProgramCacheKey = () => 'museum-street-glass-3'
+    glass.userData.street = uniforms
+    glass.customProgramCacheKey = () => 'museum-street-glass-4'
     const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 3000 }) : callback => setTimeout(callback, 60)
+    let looked = 0
+    glass.onBeforeRender = () => {
+        const now = museumNow()
+        const passed = Math.min(2, now - looked)
+        looked = now
+        const { value } = uniforms.streetNow
+        const { season, festive } = museumSeason()
+        const surprise = museumStreetSurprise(now, { snow: season === 'winter', festive, rain: MUSEUM_SKY_UNIFORMS.skyWeather.value.x > 0.2 })
+        value.x = surprise ? SURPRISES.indexOf(surprise.kind) + 1 : 0
+        value.y = surprise ? surprise.elapsed : 0
+        // Half a minute of rain has the snowman in a heap; it takes a couple of minutes to put him right.
+        value.z = Math.min(1, Math.max(0, value.z + passed * (MUSEUM_SKY_UNIFORMS.skyWeather.value.x > 0.2 ? 1 / 30 : -1 / 120)))
+    }
     // Paints the street; the function it returns lets go of everything.
     return { glass, open() {
         let live = true
+        uniforms.streetShift.value = Math.max(0, museumNow() % 1800 - MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime.value)
         const { season, snow, festive } = museumSeason()
         const show = (name, element) => {
             uniforms[name].value.dispose()

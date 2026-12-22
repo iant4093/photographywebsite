@@ -60,7 +60,7 @@ const WARDROBE = {
 export const museumStreetWardrobe = season => WARDROBE[season]
 
 export function paintStreetFolk(season, festive) {
-    const [element, context] = canvas(FOLK_PX * 4, FOLK_PX * 2)
+    const [element, context] = canvas(FOLK_PX * 4, FOLK_PX * 3)
     context.lineCap = context.lineJoin = 'round'
     const cold = season === 'winter'
     const cool = cold || season === 'autumn'
@@ -214,6 +214,77 @@ export function paintStreetFolk(season, festive) {
         at.fill('#ffffff', [[-0.56, 1.8], [-0.44, 2.14, 0.06, 2.18], [0.56, 2.14, 0.68, 1.8], [0.5, 1.87, 0.38, 1.8], [0.22, 1.88, 0.06, 1.8], [-0.1, 1.88, -0.26, 1.8], [-0.42, 1.87, -0.56, 1.8]])
         for (const [x, bend] of [[-0.26, -0.22], [0.38, 0.32]]) at.line('rgba(0,0,0,0.28)', 0.012, [[0.06, 2.17], [bend, 2.08, x, 1.81]])
         at.fill('rgba(0,0,0,0.2)', [[-0.56, 1.8], [-0.44, 2.14, 0.06, 2.18], [-0.24, 2.08, -0.26, 1.8], [-0.42, 1.87, -0.56, 1.8]])
+    }
+    if (cold) { // The snowman by the doors (the glass lets him sag when it rains).
+        const at = cell(8)
+        for (const [y, r] of [[0.34, 0.4], [0.88, 0.29], [1.3, 0.21]]) {
+            at.oval('#c3d0e2', 0, y, r)
+            at.oval('#eef3fb', r * 0.1, y + r * 0.1, r * 0.88)
+            at.oval('#ffffff', r * 0.26, y + r * 0.3, r * 0.5)
+        }
+        for (const side of [-1, 1]) {
+            const hand = [side * 0.72, 1.18 + side * 0.08]
+            at.line('#4a3426', 0.035, [[side * 0.24, 0.94], hand])
+            for (const way of [-0.09, 0.02, 0.12]) at.line('#4a3426', 0.022, [hand, [hand[0] + side * 0.1, hand[1] + way]])
+        }
+        at.line('#c4242c', 0.1, [[-0.2, 1.1], [0, 1.02, 0.2, 1.1]])
+        at.line('#c4242c', 0.09, [[0.13, 1.07], [0.2, 0.74]])
+        for (const y of [1.0, 0.9, 0.77]) at.oval('#1c1a1a', 0.02, y, 0.024)
+        for (const side of [-1, 1]) at.oval('#17171a', side * 0.075, 1.36, 0.024)
+        at.line('#ee7a22', 0.05, [[0, 1.3], [0.17, 1.28]])
+        for (let dot = -2; dot < 3; dot += 1) at.oval('#17171a', dot * 0.045, 1.205 + dot * dot * 0.009, 0.013)
+        at.line('#1c1c22', 0.05, [[-0.27, 1.47], [0.27, 1.47]])
+        at.fill('#1c1c22', [[-0.17, 1.47], [-0.15, 1.8], [0.15, 1.8], [0.17, 1.47]])
+        at.line('#c4242c', 0.05, [[-0.15, 1.53], [0.15, 1.53]])
+    }
+    { // Somebody on a delivery bicycle (wheels and legs are the glass's).
+        const at = cell(9)
+        const frame = festive ? '#b8262e' : '#2f6a5a'
+        at.line(frame, 0.035, [[-0.53, 0.34], [-0.2, 0.84], [0.4, 0.78], [-0.02, 0.3], [-0.53, 0.34]])
+        at.line(frame, 0.035, [[-0.02, 0.3], [-0.2, 0.88]])
+        at.line(frame, 0.035, [[0.38, 0.86], [0.53, 0.34]])
+        at.line('#1a1614', 0.07, [[-0.32, 0.93], [-0.1, 0.92]])
+        at.line('#2a2624', 0.03, [[0.38, 0.84], [0.36, 1.04], [0.46, 1.06]])
+        // The basket on the front, full.
+        const load = festive ? ['#c8323c', '#e8d9b4', '#2f6a8c'] : season === 'autumn' ? ['#e07a24', '#c85a1c', '#e8a83c'] : season === 'spring' ? ['#e8648a', '#f4c83c', '#f6efe2'] : ['#c89a5a', '#d8b078', '#b8803c']
+        if (festive) { at.box(load[0], 0.5, 1.1, 0.24, 0.22); at.box('#f2e2b8', 0.6, 1.1, 0.035, 0.22); at.box(load[1], 0.7, 1.1, 0.2, 0.15); at.box(load[2], 0.55, 1.32, 0.18, 0.12) } else for (let item = 0; item < 9; item += 1) at.oval(load[item % 3], 0.5 + (item % 5) * 0.1, 1.13 + Math.floor(item / 5) * 0.09 + (item % 2) * 0.03, 0.07)
+        at.fill('#a8743c', [[0.46, 1.12], [0.94, 1.12], [0.88, 0.84], [0.52, 0.84]])
+        for (const y of [0.92, 1.0, 1.08]) at.line('#7a4c24', 0.014, [[0.5, y], [0.92, y]])
+        // Leaning into it.
+        at.fill(cold ? '#d8a62c' : '#e8dcc0', [[-0.32, 0.92], [-0.3, 1.3, -0.02, 1.5], [0.14, 1.52, 0.16, 1.38], [0.1, 1.1, -0.06, 0.9]])
+        at.fill('rgba(0,0,0,0.2)', [[-0.32, 0.92], [-0.3, 1.3, -0.02, 1.5], [-0.06, 1.3, -0.16, 0.92]])
+        face(at, 0.14, 1.64, '#d8a184', '#b07a5c')
+        if (cool) { bobble(at, 0.125, 1.64, '#c8323c', '#f4ecdc'); at.fill('#f4ecdc', [[0, 1.56], [0.1, 1.5, 0.2, 1.54], [0.2, 1.46], [0.06, 1.42, -0.04, 1.48]]); at.fill('#f4ecdc', [[0, 1.55], [-0.2, 1.62, -0.42, 1.52], [-0.4, 1.44], [-0.2, 1.5, 0, 1.46]]) } else at.fill('#d8c49a', [[0, 1.69], [0.02, 1.8, 0.14, 1.8], [0.26, 1.78, 0.3, 1.7]])
+        at.line(cold ? '#c08e1c' : '#cfc09c', 0.1, [[0.02, 1.38], [0.16, 1.14, 0.4, 1.07]])
+        at.oval('#d8a184', 0.42, 1.07, 0.04)
+    }
+    { // Three carol singers, heads together over their books.
+        const at = cell(10)
+        for (const [x, tall, dress, hat, skin, shade] of [[-0.55, 1, '#7a1f2c', '#e8dcc4', '#e6b594', '#c78f70'], [0.02, 1.06, '#20344e', '#c8323c', '#8a5638', '#6b4028'], [0.56, 0.86, '#2c5a42', '#d8a62c', '#f0c4a6', '#d29c7c']]) {
+            at.line('#1a1412', 0.09, [[x - 0.07, 0.04], [x + 0.08, 0.04]])
+            at.fill(dress, [[x - 0.13, 1.4 * tall], [x, 1.52 * tall, x + 0.13, 1.4 * tall], [x + 0.26, 0.08], [x - 0.26, 0.08]])
+            at.fill('rgba(0,0,0,0.25)', [[x - 0.13, 1.4 * tall], [x - 0.06, 1.44 * tall], [x - 0.1, 0.08], [x - 0.26, 0.08]])
+            at.oval(shade, x, 1.5 * tall, 0.055, 0.07)
+            at.oval(skin, x, 1.6 * tall, 0.105, 0.125)
+            for (const side of [-1, 1]) { at.oval('#1c1410', x + side * 0.04, 1.625 * tall, 0.012, 0.016); at.oval('rgba(220,80,60,0.45)', x + side * 0.062, 1.575 * tall, 0.024) }
+            at.oval('#5a1a18', x, 1.555 * tall, 0.02, 0.028)
+            at.fill(hat, [[x - 0.12, 1.64 * tall], [x - 0.1, 1.8 * tall, x, 1.8 * tall], [x + 0.1, 1.8 * tall, x + 0.12, 1.64 * tall], [x, 1.69 * tall, x - 0.12, 1.64 * tall]])
+            at.oval('#fbf6ea', x, 1.8 * tall, 0.04)
+            at.line(hat, 0.07, [[x - 0.1, 1.46 * tall], [x, 1.42 * tall, x + 0.1, 1.46 * tall]])
+            for (const side of [-1, 1]) { at.line(dress, 0.085, [[x + side * 0.13, 1.34 * tall], [x + side * 0.19, 1.14 * tall], [x + side * 0.08, 1.1 * tall]]); at.fill('#f6efdc', [[x, 1.08 * tall], [x + side * 0.13, 1.13 * tall], [x + side * 0.13, 1.25 * tall], [x, 1.2 * tall]]) }
+        }
+        // Their lantern on its pole.
+        at.line('#3a2a1c', 0.03, [[-0.94, 0.04], [-0.94, 2.0], [-0.8, 2.06]])
+        at.fill('#2a2018', [[-0.89, 1.97], [-0.71, 1.97], [-0.8, 2.05]])
+        at.box('#ffd88a', -0.87, 1.76, 0.14, 0.2)
+        at.line('#2a2018', 0.018, [[-0.87, 1.76], [-0.87, 1.96], [-0.73, 1.96], [-0.73, 1.76], [-0.87, 1.76]])
+    }
+    { // A snowball, burst on the glass.
+        const at = cell(11)
+        for (let lump = 0; lump < 46; lump += 1) {
+            const [turn, away] = [lump * 2.39996, 0.62 * Math.sqrt(lump / 46)]
+            at.oval(lump % 3 ? '#f4f8fd' : '#dbe6f2', Math.cos(turn) * away * (lump % 5 ? 0.72 : 1.15), 1.2 + Math.sin(turn) * away * (lump % 4 ? 0.74 : 1.1), 0.26 * (1 - lump / 60) * (lump % 5 ? 1 : 0.45))
+        }
     }
     return element
 }
