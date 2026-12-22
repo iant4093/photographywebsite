@@ -20,5 +20,6 @@ it('gives every plain lit material white colours, and keeps colours a material i
     expect(plain.map.image.data).toEqual(new Uint8Array([255, 255, 255, 255]))
     expect(ignoring.map).toBe(plain.map)
     expect(plain.defaultAttributeValues.color).toEqual([1, 1, 1])
-    expect([...many.instanceColor.array]).toEqual(Array(9).fill(1))
+    // Repeats without colours of their own stay so: pieces added later count on that kind.
+    expect(many.instanceColor).toBeNull()
 })

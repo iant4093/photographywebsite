@@ -4,7 +4,10 @@ import * as THREE from 'three'
 // two shader programs, and a first visit pays a slow frame for each. Here
 // every lit material of a room takes colours, white where a shape has none:
 // it looks the same, and the pairs become one. One without a picture gets a
-// single white dot for the same reason. Run before anything compiles.
+// single white dot for the same reason. (Repeated pieces keep to whether they
+// have colours of their own: that only changes the cheap half of a program,
+// and pieces added once the room is shown rely on both kinds being there.)
+// Run before anything compiles.
 const WHITE = Object.freeze({ color: [1, 1, 1] })
 let dot = null
 function whiteDot() {
@@ -37,14 +40,10 @@ export function shareRoomPrograms(scene) {
     const plain = new Map()
     scene.traverse(object => {
         if (!object.isMesh || object.isSkinnedMesh) return
-        const materials = [object.material].flat()
-        for (const material of materials) {
+        for (const material of [object.material].flat()) {
             if (!material?.isMeshStandardMaterial) continue
             material.map ??= whiteDot()
             if (!material.vertexColors) plain.set(material, [...plain.get(material) ?? [], object])
-        }
-        if (object.isInstancedMesh && !object.instanceColor && materials.every(material => material?.isMeshStandardMaterial)) {
-            object.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(object.instanceMatrix.count * 3).fill(1), 3)
         }
     })
     for (const [material, wearers] of plain) {
