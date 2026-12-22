@@ -1,9 +1,9 @@
 /* eslint-disable react-hooks/immutability -- Light panels and holograms animate in place. */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, glowTexture, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
+import { GLSL_NOISE, Glow, glowTexture, Instances, LightBeam, Particles, PhotoScreen, paintedTexture, reliefMaps, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -12,10 +12,10 @@ import { fitText } from './auroraStarshipParts'
 import { Glows, useCooldown, useGlowSprite } from './auroraStarshipGlows'
 import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeometry, crateLabels, emitterBase, extinguisherCabinet, helmetGeometry, holotablePedestal, lockerGeometry, onFace, planterGeometry,
     deckPaint, pylonGeometry, shuttleClearance, stagePanels, toolChestGeometry } from './starshipParts'
-import { asteroidGeometry, hologramMaterial, keyLampMaterial, keysTexture, passingTraffic, PLANET, RINGS, runwayMaterial, shipModel, STATION_HOLO, STATION_SCREEN, tableMaterial, WORLD_VERTEX } from './starshipDisplays'
-import { useHappenings } from './roomLife'
+import { asteroidGeometry, hologramMaterial, keyLampMaterial, keysTexture, passingTraffic, PLANET, RINGS, runwayMaterial, shipModel, SPACE, STATION_HOLO, STATION_SCREEN, tableMaterial, WORLD_VERTEX } from './starshipDisplays'
+import { useHappenings, useSeason } from './roomLife'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { bulkheadGeometry, cableTrayGeometry, CORE, coreGeometry, coreMaterial, greebleGeometry, NACELLE, nacelleGeometry, ribGeometry } from './starshipHull'
+import { bulkheadGeometry, cableTrayGeometry, CORE, coreGeometry, coreMaterial, greebleGeometry, hullLivery, NACELLE, nacelleGeometry, ribGeometry } from './starshipHull'
 
 // What happens on its own (StarshipLife.jsx).
 const HAPPENINGS = [
@@ -98,98 +98,61 @@ function scaleUV(geometry, u, v) {
 
 // ----------------------------------------------------------------- textures
 
-// Hull plating: a random subdivision into panels, with seams, bolts, vents,
-// hatches and stencilled labels.
-const hullTexture = () => paintedTexture('ship-hull-2', 1024, (context, size, random) => {
-    speckle(context, size, random, { base: '#69727f', flecks: ['#717a87', '#616a76', '#7a8390', '#59616d'], count: 20000,
-        blotches: [['rgba(0,0,0,0.1)', 30, 110], ['rgba(255,255,255,0.03)', 20, 90]] })
-    const panels = []
-    const split = (x, y, w, h, depth) => {
-        if (depth > 3 || (w < 300 && h < 300 && random() < 0.45) || w < 110 || h < 110) { panels.push([x, y, w, h]); return }
-        if (w > h) {
-            const cut = Math.round(w * (0.3 + random() * 0.4) / 16) * 16
-            split(x, y, cut, h, depth + 1); split(x + cut, y, w - cut, h, depth + 1)
-        } else {
-            const cut = Math.round(h * (0.3 + random() * 0.4) / 16) * 16
-            split(x, y, w, cut, depth + 1); split(x, y + cut, w, h - cut, depth + 1)
-        }
-    }
-    split(0, 0, size, size, 0)
-    const labels = ['C-12', 'O2', 'PWR', 'B-07', 'COOLANT', 'DECK 3', 'AUX', '7A', 'GRAV']
-    for (const [x, y, w, h] of panels) {
-        const tone = -6 + random() * 10
-        context.fillStyle = tone > 0 ? `rgba(255,255,255,${tone / 160})` : `rgba(0,0,0,${-tone / 90})`
+// Hull plating, four metres a tile: a few great plates of one quiet grey,
+// tight double seams between them, flush bolts, and one louvre and one access
+// hatch to the tile. (Colour and lettering are set over it: see hullLivery.)
+const hullTexture = () => paintedTexture('ship-hull-3', 1024, (context, size, random) => {
+    speckle(context, size, random, { base: '#69727f', flecks: ['#6d7683', '#656e7a', '#717a87'], count: 9000,
+        blotches: [['rgba(0,0,0,0.07)', 16, 160], ['rgba(255,255,255,0.03)', 14, 150]] })
+    const plates = [[0, 0, 640, 452], [640, 0, 384, 452], [0, 452, 384, 572], [384, 452, 640, 572]]
+    plates.forEach(([x, y, w, h], index) => {
+        context.fillStyle = ['rgba(255,255,255,0.07)', 'rgba(0,0,0,0.1)', 'rgba(0,0,0,0.04)', 'rgba(255,255,255,0.03)'][index]
         context.fillRect(x, y, w, h)
-        // The ship's livery: a good many plates in pale grey, the odd one in orange or deep teal.
-        const paint = random()
-        const coat = paint < 0.34 ? 'rgba(196,205,216,0.42)' : paint > 0.945 ? 'rgba(206,100,36,0.78)' : paint > 0.84 ? 'rgba(26,84,102,0.7)' : null
-        if (coat) {
-            context.fillStyle = coat
-            context.fillRect(x + 6, y + 6, w - 8, h - 8)
-            // Rubbed back to the metal along its edges.
-            for (let chip = 0; chip < 26; chip += 1) {
-                const along = random()
-                const [cx, cy] = random() < 0.5 ? [x + 6 + along * (w - 14), random() < 0.5 ? y + 6 : y + h - 8] : [random() < 0.5 ? x + 6 : x + w - 8, y + 6 + along * (h - 14)]
-                context.fillStyle = '#6b7480'
-                context.fillRect(cx - random() * 6, cy - random() * 5, 3 + random() * 12, 2 + random() * 6)
-            }
-        }
-        // Grime settling at the foot of each panel.
-        const grime = context.createLinearGradient(0, y + h * 0.6, 0, y + h)
-        grime.addColorStop(0, 'rgba(10,12,16,0)'); grime.addColorStop(1, 'rgba(10,12,16,0.22)')
-        context.fillStyle = grime
-        context.fillRect(x, y + h * 0.6, w, h * 0.4)
-        context.fillStyle = '#16191e'
-        context.fillRect(x, y, w, 4); context.fillRect(x, y, 4, h)
-        context.fillStyle = 'rgba(255,255,255,0.16)'
-        context.fillRect(x + 4, y + 4, w - 4, 2); context.fillRect(x + 4, y + 4, 2, h - 4)
-        for (const [bx, by] of [[x + 12, y + 12], [x + w - 12, y + 12], [x + 12, y + h - 12], [x + w - 12, y + h - 12]]) {
+        // Rolled a little hollow: lighter across the middle, dimmer at the foot.
+        const roll = context.createLinearGradient(0, y, 0, y + h)
+        roll.addColorStop(0, 'rgba(255,255,255,0.05)'); roll.addColorStop(0.5, 'rgba(255,255,255,0)'); roll.addColorStop(1, 'rgba(8,10,16,0.24)')
+        context.fillStyle = roll
+        context.fillRect(x, y, w, h)
+        // The seam, and a step inside it.
+        context.fillStyle = '#14171c'
+        context.fillRect(x, y, w, 7); context.fillRect(x, y, 7, h)
+        context.fillStyle = 'rgba(255,255,255,0.22)'
+        context.fillRect(x + 7, y + 7, w - 7, 3); context.fillRect(x + 7, y + 7, 3, h - 7)
+        context.strokeStyle = 'rgba(12,15,20,0.45)'
+        context.lineWidth = 3
+        context.strokeRect(x + 30, y + 30, w - 53, h - 53)
+        for (const [bx, by] of [[x + 19, y + 19], [x + w - 12, y + 19], [x + 19, y + h - 12], [x + w - 12, y + h - 12], [x + w / 2, y + 19], [x + w / 2, y + h - 12]]) {
             context.fillStyle = 'rgba(0,0,0,0.5)'
-            context.beginPath(); context.arc(bx + 1, by + 1, 4, 0, Math.PI * 2); context.fill()
+            context.beginPath(); context.arc(bx + 1, by + 1, 5, 0, Math.PI * 2); context.fill()
             context.fillStyle = '#8f96a2'
-            context.beginPath(); context.arc(bx, by, 3.5, 0, Math.PI * 2); context.fill()
+            context.beginPath(); context.arc(bx, by, 4, 0, Math.PI * 2); context.fill()
         }
-        const kind = random()
-        if (kind < 0.22 && w > 140) {
-            // Vent slots.
-            const rows = Math.min(8, Math.floor((h - 50) / 18))
-            for (let row = 0; row < rows; row += 1) {
-                context.fillStyle = '#0d0f13'
-                context.fillRect(x + 28, y + 28 + row * 18, w - 56, 8)
-                context.fillStyle = 'rgba(255,255,255,0.1)'
-                context.fillRect(x + 28, y + 36 + row * 18, w - 56, 2)
-            }
-        } else if (kind < 0.42) {
-            // A recessed hatch with a label.
-            const hw = Math.min(w - 50, 150)
-            const hh = Math.min(h - 50, 90)
-            const hx = x + (w - hw) / 2
-            const hy = y + (h - hh) / 2
-            context.fillStyle = 'rgba(0,0,0,0.35)'
-            context.fillRect(hx, hy, hw, hh)
-            context.fillStyle = 'rgba(255,255,255,0.1)'
-            context.fillRect(hx + 3, hy + hh - 3, hw - 3, 3); context.fillRect(hx + hw - 3, hy + 3, 3, hh - 3)
-            context.fillStyle = 'rgba(225,232,240,0.55)'
-            context.font = 'bold 20px Arial, sans-serif'
-            context.fillText(labels[Math.floor(random() * labels.length)], hx + 10, hy + 28)
-        } else if (kind < 0.5 && w > 120) {
-            // Hazard chevrons along the panel's foot.
-            for (let k = 0; k < (w - 30) / 22; k += 1) {
-                context.fillStyle = k % 2 ? '#1a1a1a' : '#c8961c'
-                context.beginPath()
-                const bx = x + 16 + k * 22
-                context.moveTo(bx, y + h - 34); context.lineTo(bx + 22, y + h - 34); context.lineTo(bx + 12, y + h - 18); context.lineTo(bx - 10, y + h - 18)
-                context.closePath(); context.fill()
-            }
-        }
+    })
+    // The louvre, low in the tall plate.
+    for (let row = 0; row < 6; row += 1) {
+        context.fillStyle = '#0d0f13'
+        context.fillRect(74, 806 + row * 24, 236, 12)
+        context.fillStyle = 'rgba(255,255,255,0.13)'
+        context.fillRect(74, 818 + row * 24, 236, 3)
     }
-    // Fine scratches.
-    for (let index = 0; index < 260; index += 1) {
-        const x = random() * size
-        const y = random() * size
-        const angle = random() * Math.PI
-        const length = 6 + random() * 40
-        context.strokeStyle = `rgba(230,235,245,${0.04 + random() * 0.08})`
+    // The hatch, round-cornered, with its two latches.
+    context.fillStyle = 'rgba(0,0,0,0.13)'
+    context.strokeStyle = '#1b1f26'
+    context.lineWidth = 6
+    context.beginPath(); context.roundRect(724, 116, 216, 216, 34); context.fill(); context.stroke()
+    context.fillStyle = '#2b3038'
+    context.fillRect(748, 206, 14, 40); context.fillRect(902, 206, 14, 40)
+    // Streaks from the seams, and long fine scratches.
+    for (let index = 0; index < 26; index += 1) {
+        const [x, y, l] = [random() * size, [0, 452][index % 2] + 8, 40 + random() * 150]
+        const run = context.createLinearGradient(0, y, 0, y + l)
+        run.addColorStop(0, 'rgba(14,16,22,0.22)'); run.addColorStop(1, 'rgba(14,16,22,0)')
+        context.fillStyle = run
+        context.fillRect(x, y, 3 + random() * 8, l)
+    }
+    for (let index = 0; index < 90; index += 1) {
+        const [x, y, angle, length] = [random() * size, random() * size, random() * Math.PI, 10 + random() * 70]
+        context.strokeStyle = `rgba(230,235,245,${0.03 + random() * 0.07})`
         context.lineWidth = 1
         context.beginPath(); context.moveTo(x, y); context.lineTo(x + Math.cos(angle) * length, y + Math.sin(angle) * length); context.stroke()
     }
@@ -493,6 +456,20 @@ function Hyperspace({ drive }) {
 }
 
 // The sky dome, blue-shifted and starless while the ship is in hyperspace.
+// Deep space, drawn by the ship itself (starshipDisplays' SPACE): laid out for what its windows look on to.
+function SpaceDome() {
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: { top: { value: new THREE.Color(SKY.top) }, bottom: { value: new THREE.Color(SKY.bottom) }, horizon: { value: new THREE.Color(SKY.horizon) }, time: { value: 0 }, stars: { value: 1 }, nebula: { value: 1 } },
+        vertexShader: 'varying vec3 vDirection; void main(){ vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
+        fragmentShader: SPACE, side: THREE.BackSide, depthWrite: false, fog: false,
+    }), [])
+    useTime([material])
+    useEffect(() => () => material.dispose(), [material])
+    const dome = useRef(null)
+    useFrame(({ camera }) => dome.current?.position.copy(camera.position))
+    return <mesh ref={dome} material={material} renderOrder={1000} frustumCulled={false}><sphereGeometry args={[175, 48, 24]} /></mesh>
+}
+
 function StarshipSky({ drive, life }) {
     const holder = useRef(null)
     const found = useRef(null)
@@ -513,7 +490,7 @@ function StarshipSky({ drive, life }) {
         uniforms.nebula.value = 1 + 0.7 * life.nebula
     })
     return <group ref={holder}>
-        <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} nebula={1} />
+        <SpaceDome />
     </group>
 }
 
@@ -687,7 +664,7 @@ function shipStructure() {
     const bays = [-1, 1].flatMap(side => [-2.3, -10.1].map(z => [side, z]))
     // The trays hang between the light panels and the middle strip.
     const trays = cableTrayGeometry([-1.35, 1.35], COVE_TOP[1] - 0.42, BACK - 0.35, FRONT + 0.45, RIBS, COVE_TOP[1] - 0.3)
-    return mergeGeometries([ribGeometry(segments), greebleGeometry(bays, LOWER, WINDOW_TOP), trays, bulkheadGeometry(BACK - 0.01)], false)
+    return mergeGeometries([ribGeometry(segments), greebleGeometry(bays, LOWER, WINDOW_TOP), trays, bulkheadGeometry(BACK - 0.01), hullLivery(LOWER, WINDOW_TOP, COVE_TOP, BACK, FRONT)], false)
 }
 
 function conduitGeometry() {
@@ -1062,6 +1039,9 @@ function Crates() {
 
 // The holotable's other pictures: this ship, a tactical plot of the asteroid
 // field outside, and the galaxy. Built once; only the one showing is drawn.
+// Fetched only for the end of December.
+const HologramHat = lazy(() => import('./StarshipFestive'))
+
 function useHoloModels(quality) {
     return useMemo(() => {
         // A delta-winged ship like the crest's.
@@ -1123,6 +1103,7 @@ function Holotable({ quality, scope, active, life }) {
     const starMaterial = useMemo(() => new THREE.PointsMaterial({ size: 0.035, map: glowTexture(1.6), vertexColors: true, transparent: true, opacity: 0.9,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }), [])
     const models = useHoloModels(quality)
+    const season = useSeason()
     const flashMaterial = useGlowSprite('#7fe9ff')
     useEffect(() => () => {
         for (const item of [holo, ringMaterial, sweepMaterial, contactMaterial, starMaterial]) item.dispose()
@@ -1200,9 +1181,10 @@ function Holotable({ quality, scope, active, life }) {
         <LightBeam from={[0, 0.82, 0]} to={[0, 1.6, 0]} radiusFrom={0.95} radiusTo={0.6} color="#5fe4ff" opacity={0.2} />
         <group ref={display} position={[0, 1.24, 0]}>
             {/* The planet outside, its rings and a moon. */}
-            <group ref={element => { modes.current[0] = element }}>
+            <group ref={element => { modes.current[0] = element }} position={[0, season.festive ? -0.15 : 0, 0]} scale={season.festive ? 0.86 : 1}>{/* (In its hat it sits lower, still clear of the photograph.) */}
                 <group ref={element => { spinners.current[0] = element }}>
                     <mesh material={globe}><sphereGeometry args={[0.32, 48, 32]} /></mesh>
+                    {season.festive && <Suspense fallback={null}><HologramHat /></Suspense>}
                     <mesh material={ringMaterial} rotation={[1.3, 0.2, 0]}><ringGeometry args={[0.44, 0.47, 48]} /></mesh>
                     <group ref={orbit} rotation={[1.1, -0.4, 0]}>
                         <mesh material={ringMaterial}><ringGeometry args={[0.6, 0.615, 48]} /></mesh>

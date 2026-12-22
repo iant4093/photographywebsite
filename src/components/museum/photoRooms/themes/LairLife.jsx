@@ -333,7 +333,7 @@ export function LairLife({ world, visible, ambience, quality }) {
     const marks = useRef({})
     const jetMarks = useRef({})
     const reduced = useMemo(() => prefersReducedMotion(), [])
-    const geysers = useMemo(() => lavaGeysers(quality === 'high' ? 240 : 80), [quality])
+    const geysers = useMemo(() => lavaGeysers(quality === 'high' ? 340 : 110), [quality])
     useLayoutEffect(() => () => { geysers.geometry.dispose(); geysers.material.dispose() }, [geysers])
     useFrame(({ clock }) => {
         const surge = life.get('lair-surge')

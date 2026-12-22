@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { GLSL_NOISE, surfaceDetail } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { SHUTTLE, SHUTTLE_HOLD, shuttlePosition } from './starshipParts'
-import { happeningCue, happeningStarted, prefersReducedMotion, swell, useGlowMaterial, useRoomLights } from './roomLife'
+import { happeningCue, happeningStarted, prefersReducedMotion, swell, useGlowMaterial, useRoomLights, useSeason } from './roomLife'
 import './roomSounds'
 
 // The Observation Deck comes alive (space has no time of day): a shuttle
@@ -79,6 +79,8 @@ function Shuttle({ state, reduced }) {
         beacon: useGlowMaterial('#ff4a2a', 1.4),
     }
     const root = useRef(null)
+    // At the end of December its nose is lit, very red.
+    const season = useSeason()
     const puffs = useRef([])
     const scratch = useMemo(() => ({ hold: new THREE.Vector3() }), [])
     useFrame(({ clock }) => {
@@ -140,6 +142,7 @@ function Shuttle({ state, reduced }) {
         {[-1.75, 1.75].map(x => <mesh key={`p${x}`} geometry={parts.plume} material={materials.plume} position={[x, -0.32, -2.92]} renderOrder={5} />)}
         {[-1.75, 1.75].map(x => <sprite key={x} material={glows.engine} position={[x, -0.32, -3.1]} scale={[2.2, 2.2, 1]} renderOrder={4} />)}
         <sprite material={glows.cockpit} position={[0, 0.5, 1.8]} scale={[1.6, 1.6, 1]} renderOrder={4} />
+        {season.festive && <><sprite material={glows.red} position={[0, 0.02, 3.42]} scale={[2.6, 2.6, 1]} renderOrder={4} /><sprite material={glows.red} position={[0, 0.02, 3.42]} scale={[1.1, 1.1, 1]} renderOrder={4} /></>}
         <sprite material={glows.red} position={[3.7, -0.12, -1.7]} scale={[1.2, 1.2, 1]} renderOrder={4} />
         <sprite material={glows.green} position={[-3.7, -0.12, -1.7]} scale={[1.2, 1.2, 1]} renderOrder={4} />
         {[[3.7, -0.1, -2.05], [-3.7, -0.1, -2.05], [0, 2.05, -3.0]].map((position, index) => <sprite key={`s${index}`} material={glows.strobe}
