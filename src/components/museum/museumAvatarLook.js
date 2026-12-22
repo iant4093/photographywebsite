@@ -123,6 +123,11 @@ function cropHair(material, detail = SKIN) {
     material.customProgramCacheKey = () => 'museum-avatar-crop'
 }
 
+// Anything else worn over the body: the clothes' shader with neither skin nor threads in it.
+export function plainMuseumCloth(material) {
+    cropHair(material, new Vector3())
+}
+
 // Some of the models carry a colour for every point, all of them white: the
 // same picture, but a shader of its own in every room for those that do.
 function dropWhiteColours({ geometry, material }) {

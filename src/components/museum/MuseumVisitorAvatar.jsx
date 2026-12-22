@@ -29,6 +29,7 @@ import { museumLooseWalk, museumRelaxedClip, museumRelaxedFingers } from './muse
 import { createMuseumAvatarRider } from './museumAvatarRider'
 import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
 import { addMuseumEyeGlints, tuneMuseumAvatarMaterials } from './museumAvatarLook'
+import { createMuseumWinterWear } from './museumAvatarWinter'
 import { createMuseumAvatarFace, MUSEUM_FACE_MORPHS } from './museumAvatarFace'
 
 const SIDES = ['Left', 'Right']
@@ -110,6 +111,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const seed = museumAvatarSeed(visitorId) / 0x100000000
     const face = createMuseumAvatarFace(bones, faceMeshes, seed)
     tuneMuseumAvatarMaterials(scene)
+    const winter = createMuseumWinterWear(gltf, scene, bones, seed, museumAvatarSeed(avatarId ?? visitorId))
     const hair = createMuseumHairMotion(scene, bones, { seed })
     const cloth = createMuseumClothMotion(scene, bones, { seed })
     const glints = addMuseumEyeGlints(bones, scene)
@@ -263,7 +265,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             return { radius, lowest, top }
         },
         update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, height = 0, windup = 0, reducedMotion,
-            emote, canBlendEmote, tightSpace, company = null, art = null, crouch = 0, bench = null, secondary = true }) {
+            emote, canBlendEmote, tightSpace, company = null, art = null, crouch = 0, bench = null, secondary = true, cold = false }) {
             // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
             const sitting = riding ? 'chair' : bench ? 'bench' : null
             if (portal || reducedMotion) poseChange.cancel()
@@ -425,6 +427,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 ? (1 - MathUtils.smoothstep(crouchWeight, 0, .6)) * (1 - emoteWeight) : 0)
             poseChange.update(delta, sitting ? 0 : speed)
             seen = true
+            winter.update(delta, cold, speed, secondary && !portal && !reducedMotion)
             // Catchlights are sub-pixel past full detail; skip their draws.
             glints.update(secondary ? face.closed ?? 0 : 1)
             return seatedPose ? seatedEyes : eyeHeight - crouchDrop
@@ -432,6 +435,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
         contacts: ['LeftToeBase', 'RightToeBase', 'Hips', 'Spine2', 'Head', 'LeftHand', 'RightHand'].map(name => bones[name]),
         dispose() {
             hair.dispose()
+            winter.dispose()
             cloth.dispose()
             skeletons.forEach(skeleton => skeleton.dispose())
         },

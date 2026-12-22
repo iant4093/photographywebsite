@@ -22,6 +22,7 @@ import {
 import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
+import { museumRoomIsCold } from './museumAvatarWinter'
 import { createMuseumCompany, leaveMuseumCompany, reportMuseumCompany } from './museumAvatarCompany'
 import { museumRiderView } from './museumRiderDrive'
 import { MUSEUM_AVATARS, museumAvatarForRosterVisitor, museumAvatarPreviewView, museumAvatarSeed } from '../../utils/museumAvatars'
@@ -226,6 +227,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     const company = useMemo(() => createMuseumCompany(self ? 'player' : visitor.id, museumAvatarSeed(visitor.id) / 0x100000000), [self, visitor.id])
     useEffect(() => (self ? () => { museumRiderView.selfShown = false } : undefined), [self])
     const avatar = museumAvatarForRosterVisitor(visitor)
+    const cold = useMemo(() => museumRoomIsCold(world), [world])
 
     useFrame(({ camera }, frameDelta) => {
         const delta = Math.max(0, Math.min(frameDelta, 0.05))
@@ -403,7 +405,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         place.idle = level.secondary && !warp && !jump.airborne && shown.speed < 0.6 && !reducedMotion
         place.wall = wallTime
         place.now = now
-        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary,
+        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, cold,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
             emote: playing, canBlendEmote, company: company.update(Math.min(detail.owed, 0.1), place), art: detail.art, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
