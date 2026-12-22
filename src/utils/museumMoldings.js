@@ -994,7 +994,7 @@ export function museumVaultRosettes(ribs, chandelierZs, columns = VAULT_COFFER_C
         const hasChandelier = chandelierZs.some(value => value < zs[index] && value > zs[index + 1])
         for (let column = 0; column < columns; column += 1) {
             if (hasChandelier && column === Math.floor(columns / 2)) continue
-            rosettes.push({ angle: VAULT_COFFER_START + (step * (column + 0.5)), z })
+            rosettes.push({ angle: VAULT_COFFER_START + (step * (column + 0.5)), z, depth: zs[index] - zs[index + 1] })
         }
     }
     return rosettes

@@ -842,12 +842,12 @@ function LobbyEntrance({ LabelPlane }) {
                     {[-1, 1].map(axis => (
                         <mesh key={axis} position={[axis * 1.08, 0, 0.06]}>
                             <RoundedBoxShape size={[0.07, 4.62, 0.08]} radius={0.025} segments={2} />
-                            <meshStandardMaterial color="#4d3d2d" metalness={0.24} roughness={0.52} {...FINISH.brass} />
+                            <meshStandardMaterial color="#9c7a4a" metalness={0.45} roughness={0.42} {...FINISH.brass} />
                         </mesh>
                     ))}
                     <mesh position={[0, 2.27, 0.06]}>
                         <RoundedBoxShape size={[2.23, 0.07, 0.08]} radius={0.025} segments={2} />
-                        <meshStandardMaterial color="#4d3d2d" metalness={0.24} roughness={0.52} {...FINISH.brass} />
+                        <meshStandardMaterial color="#9c7a4a" metalness={0.45} roughness={0.42} {...FINISH.brass} />
                     </mesh>
                 </group>
             ))}
@@ -857,7 +857,7 @@ function LobbyEntrance({ LabelPlane }) {
             </mesh>
             <LabelPlane title="The Photography Archive" subtitle="Est. 2026" position={[0, 5.4, -0.145]} rotation={[0, Math.PI, 0]} size={[4.35, 0.92]} />
             <mesh geometry={ENTRANCE_BRONZE_GEOMETRY}>
-                <meshStandardMaterial color="#5a4632" metalness={0.62} roughness={0.36} {...FINISH.brass} />
+                <meshStandardMaterial color="#b08a52" metalness={0.6} roughness={0.34} {...FINISH.brass} />
             </mesh>
             <mesh geometry={boards.geometry}>
                 <meshBasicMaterial map={boards.texture} toneMapped={false} />

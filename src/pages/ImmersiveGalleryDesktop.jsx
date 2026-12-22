@@ -110,6 +110,7 @@ import { createMuseumArchBand } from '../utils/museumArchitecture'
 import { MUSEUM_MATERIAL_TEXTURES, MUSEUM_MATERIAL_TILE_METERS } from '../utils/museumMaterialAssets'
 import { createMuseumThresholdFloorGeometry, museumFloorTextureTransform, museumSurfaceTextureTransform } from '../utils/museumMaterialMapping'
 import '../utils/museumLightLoop'
+import MuseumVaultPaintings from '../components/museum/MuseumVaultPaintings'
 import { shareTextureImage } from '../utils/museumTextureShare'
 import {
     applyMuseumParquetFloor,
@@ -1417,7 +1418,7 @@ function BakedIrradianceFloor({
     position,
     size,
     materials,
-    color = '#73573f',
+    color = '#94704f',
     mode = 'room',
     fixtures = EMPTY_FIXTURES,
     occluders = EMPTY_FIXTURES,
@@ -3537,6 +3538,7 @@ function VaultedCeiling({ layout, centerZ, materials, fixtures }) {
                 <CeilingMaterial materials={materials} hallLength={layout.hallLength} />
             </mesh>
             <MuseumHallMoldings layout={layout} />
+            <MuseumVaultPaintings layout={layout} />
         </group>
     )
 }
@@ -3925,7 +3927,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                     position={[room.centerX, -0.11, room.centerZ]}
                     size={[room.depth, roomWidth]}
                     materials={materials}
-                    color="#a18a73"
+                    color="#cbb093"
                     fixtures={roomFloorFixtures}
                     occluders={roomFloorOccluders}
                     skylights={skylights}
@@ -4083,7 +4085,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                 position={[0, -0.11, hallCenterZ]}
                 size={[MUSEUM_DIMENSIONS.hallHalfWidth * 2, layout.hallLength]}
                 materials={materials}
-                color="#a18a73"
+                color="#cbb093"
                 mode="hall"
                 fixtures={hallFloorFixtures}
                 occluders={hallFloorOccluders}

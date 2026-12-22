@@ -196,7 +196,7 @@ export const MuseumHallMoldings = memo(function MuseumHallMoldings({ layout }) {
             { geometry: 'hallRib', items: hall.vaultRibs, color: '#bcae9a' },
             { geometry: 'vaultCofferRib', items: hall.cofferRibs, color: '#c6b9a5' },
             { geometry: 'cofferRib', items: hall.longitudinal, color: '#c6b9a5' },
-            { geometry: 'rosette', items: hall.rosettes, color: '#b59466' },
+            { geometry: 'rosette', items: hall.rosettes, color: '#e0b25c' },
             { geometry: 'vaultMedallion', items: hall.medallions, color: '#d3c7b3' },
             { geometry: 'hallArchivolt', items: hall.archivolts, color: '#bfb19c' },
         ]
