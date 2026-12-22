@@ -18,6 +18,9 @@ export const MUSEUM_AVATAR_STEPS = Object.freeze({
     settleAfter: 0.3,
     // The same mid-stride, before the shoe is let go rather than wring the leg.
     strideSlack: [0.24, 0.75],
+    // Setting off (this long, s), a foot is picked up sooner, if the other is there to stand on.
+    setOff: 0.7,
+    setOffSlack: 0.12,
     // A shoe this near the floor (m) has landed; this far off it has lifted.
     touch: [0.016, 0.028],
     // How fast a swinging foot makes up the difference (per second).
@@ -121,6 +124,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
     let held = false
     let applied = false
     let still = 0
+    let striding = 1
     let last = 1
     let drop = 0
 
@@ -190,6 +194,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
 
     function stride() {
         state.standing = false
+        striding = 0
         for (const foot of feet) {
             foot.carry = 1
             foot.step = 1
@@ -209,6 +214,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
     }
 
     function followClip(foot, delta) {
+        const other = feet[0] === foot ? feet[1] : feet[0]
         const heel = heelUp(foot)
         const ball = ballUp(foot)
         const low = Math.min(heel, ball)
@@ -218,7 +224,8 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             if (onBall !== foot.onBall) pin(foot, onBall)
             foot.placed.copy(foot.pin)
             if (foot.onBall) foot.placed.sub(point.subVectors(foot.wantedBall, foot.wanted).applyAxisAngle(up, wrap(foot.facing - foot.heading)))
-            const strained = Math.hypot(foot.placed.x - foot.wanted.x, foot.placed.z - foot.wanted.z) > config.strideSlack[0]
+            const reach = Math.hypot(foot.placed.x - foot.wanted.x, foot.placed.z - foot.wanted.z)
+            const strained = reach > config.strideSlack[0] || (striding < config.setOff && other.planted && reach > config.setOffSlack)
                 || Math.abs(wrap(foot.heading - foot.facing)) > config.strideSlack[1]
             if (low > config.touch[1] || strained) {
                 foot.planted = false
@@ -226,14 +233,17 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             }
             return
         }
-        const keep = Math.exp(-config.catchUp * (foot.tired ? 1.6 : 1) * delta)
-        foot.placed.x = foot.wanted.x + (foot.placed.x - foot.last.x) * keep
-        foot.placed.z = foot.wanted.z + (foot.placed.z - foot.last.z) * keep
+        // (One let go of while the clip still has it down is off the floor before it goes anywhere.)
+        const keep = Math.exp(-config.catchUp * (foot.tired ? 2.4 * smoothstep(foot.hop, config.lift * 0.3, config.lift * 0.8) : 1) * delta)
+        const grounded = foot.tired ? 1 - smoothstep(foot.hop, config.lift * 0.3, config.lift * 0.8) : 0
+        const [heldX, heldZ] = [foot.placed.x, foot.placed.z]
+        foot.placed.x = lerp(foot.wanted.x + (foot.placed.x - foot.last.x) * keep, heldX, grounded)
+        foot.placed.z = lerp(foot.wanted.z + (foot.placed.z - foot.last.z) * keep, heldZ, grounded)
         foot.facing = foot.heading - wrap(foot.lastHeading - foot.facing) * keep
         const behind = Math.hypot(foot.placed.x - foot.wanted.x, foot.placed.z - foot.wanted.z)
         if (low > config.touch[1]) foot.tired = false
         // Let go of while the clip still has it down: it hops over to catch up.
-        foot.hop = damp(foot.hop, foot.tired ? config.lift * smoothstep(behind, 0.02, 0.12) : 0, 24, delta)
+        foot.hop = damp(foot.hop, foot.tired ? 1.25 * config.lift * smoothstep(behind, 0.015, 0.07) : 0, foot.tired ? 34 : 24, delta)
         if (low < config.touch[0] && (!foot.tired || behind < 0.03) && foot.hop < 0.012) {
             foot.planted = true
             foot.tired = false
@@ -359,7 +369,10 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             if (state.standing) {
                 for (const foot of feet) stepUp(foot, delta)
                 if (feet.every(landed) || braking) chooseStep(!braking && standing < 0.97 && speed > 0.25)
-            } else for (const foot of feet) followClip(foot, delta)
+            } else {
+                striding += delta
+                for (const foot of feet) followClip(foot, delta)
+            }
             state.stepping = feet.findIndex(inStep)
             state.slip = Math.max(feet[0].away, feet[1].away)
             // The knees take a stop, and give a little for a leg at full stretch.

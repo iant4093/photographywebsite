@@ -146,6 +146,56 @@ describe('planted feet', () => {
         expect(steps.state.slip).toBeLessThan(.05)
     })
 
+    it('are picked up, not dragged, when somebody darts to the side', () => {
+        const rigged = rig()
+        const { root, scene, bones, pose } = rigged
+        const steps = createMuseumAvatarSteps(scene, pose, bones, 1)
+        const rest = ['Left', 'Right'].map(side => [side + 'UpLeg', side + 'Leg', side + 'Foot'].map(name => bones[name].quaternion.clone()))
+        const ankles = ['Left', 'Right'].map(side => pose.position(bones[side + 'Foot']))
+        const plane = new Vector3(0, 0, 1)
+        const previous = []
+        const before = []
+        let dragged = 0
+        let worst = 0
+        let cycle = 0
+        for (let frame = 0; frame < 110; frame += 1) {
+            const since = Math.max(0, frame - 20) / 60
+            const speed = 1.6 * Math.min(1, since / 0.18)
+            const striding = Math.min(1, since / 0.25)
+            root.position.x += speed / 60
+            cycle += speed / 60 / 1.1
+            steps.clear()
+            pose.refresh()
+            ;['Left', 'Right'].forEach((side, index) => ['UpLeg', 'Leg', 'Foot'].forEach((part, bone) => bones[side + part].quaternion.copy(rest[index][bone])))
+            // A sideways stride, coming in as the standing pose goes out.
+            ankles.forEach((ankle, index) => {
+                const side = ['Left', 'Right'][index]
+                const p = (cycle + index / 2) % 1
+                const down = p < .5
+                const goal = ankle.clone()
+                goal.y += (down ? 0 : .12 * Math.sin((p - .5) * 2 * Math.PI)) * striding
+                goal.x += (down ? .55 * (.25 - p) * 2 : .55 * (-.25 + (p - .5)) * 2) * .5 * striding
+                pose.bendLimb(bones[side + 'UpLeg'], bones[side + 'Leg'], bones[side + 'Foot'], goal, plane)
+            })
+            root.updateMatrixWorld(true)
+            steps.update(1 / 60, 1, { standing: 1 - striding, vx: speed, vz: 0, cycle })
+            root.updateMatrixWorld(true)
+            ;['Left', 'Right'].forEach((side, index) => {
+                const foot = at(bones[side + 'Foot'])
+                const low = foot.y < .13
+                if (low && before[index]) {
+                    const moved = Math.hypot(foot.x - previous[index].x, foot.z - previous[index].z)
+                    dragged += moved
+                    worst = Math.max(worst, moved)
+                }
+                before[index] = low
+                previous[index] = foot
+            })
+        }
+        expect(dragged).toBeLessThan(.1)
+        expect(worst).toBeLessThan(.02)
+    })
+
     it('are set down differently by two visitors in the same model', () => {
         const styles = [.13, .47, .82].map(museumFootingStyle)
         expect(new Set(styles.map(style => style.stride.toFixed(4))).size).toBe(3)
