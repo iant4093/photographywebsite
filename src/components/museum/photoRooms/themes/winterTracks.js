@@ -189,7 +189,7 @@ export function trackedSnow(prints, heightAt) {
 export const STRIDE = 0.66
 export function stepsOf() {
     const walkers = new Map()
-    return (id, x, z, land, rolling = false) => {
+    return (id, x, z, land, rolling = false, paces = STRIDE, wide = 0.11) => {
         const walker = walkers.get(id)
         if (!walker) {
             walkers.set(id, { x, z, side: 1 })
@@ -197,7 +197,7 @@ export function stepsOf() {
         }
         const [dx, dz] = [x - walker.x, z - walker.z]
         const gone = Math.hypot(dx, dz)
-        const stride = rolling ? SIZES.wheel[1] : STRIDE
+        const stride = rolling ? SIZES.wheel[1] : paces
         if (gone < stride) return
         walker.x = x
         walker.z = z
@@ -206,6 +206,6 @@ export function stepsOf() {
         walker.side = -walker.side
         const turn = Math.atan2(-dx, -dz)
         if (rolling) for (const side of [-1, 1]) land(x - dx / 2 + Math.cos(turn) * side * 0.29, z - dz / 2 - Math.sin(turn) * side * 0.29, turn, side, gone / stride)
-        else land(x + Math.cos(turn) * walker.side * 0.11, z - Math.sin(turn) * walker.side * 0.11, turn - walker.side * 0.12, walker.side)
+        else land(x + Math.cos(turn) * walker.side * wide, z - Math.sin(turn) * walker.side * wide, turn - (wide > 0.1 ? walker.side * 0.12 : 0), walker.side)
     }
 }

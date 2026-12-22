@@ -108,7 +108,7 @@ export function forestWinter(id, quality, layout) {
     }
     return {
         lying,
-        field: () => prebuilt(`forest-snow:${id}`, () => snowField({ low: [-25, -44], high: [25, 4], step: quality === 'high' ? 0.42 : 0.65, base: 0.016, depth: depthOver(layout()) })),
+        field: () => prebuilt(`forest-snow:${id}`, () => snowField({ low: [-25, -44], high: [25, 4], fine: quality === 'high' ? 128 : 64, base: 0.016, depth: depthOver(layout()) })),
         solid: () => prebuilt(`forest-snow-lying:${id}`, () => buildLying(layout())),
         prints: () => prebuilt(`forest-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(layout()), lying)),
         ...(SEASON.festive ? { fir, firs: FIRS_STAND, lights: () => prebuilt(`forest-festive:${id}`, () => festiveItems(layout())) } : {}),

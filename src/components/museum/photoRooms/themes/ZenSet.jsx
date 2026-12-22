@@ -11,7 +11,7 @@ import { WATER_Y, koiGeometry, koiMaterial } from './zenShapes'
 import { detailed } from './roomSurfaces'
 import { shrubCards, sprigTexture } from './treeCards'
 import { ZEN_AIR, windyFoliage } from './forestFoliage'
-import { SEASON } from './forestSeasons'
+import { SEASON, paleTexture } from './forestSeasons'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
@@ -265,8 +265,10 @@ function buildAzaleas(theme) {
 }
 
 // In full flower in spring, a few late blooms in summer, bronze in autumn, rimed in winter.
-const AZALEA_LIGHT = { spring: [1, 0.95, 0.95], summer: [1, 0.91, 0.86], autumn: [2.6, 0.72, 0.5], winter: [4.6, 2.3, 9] }
-const azaleaPicture = () => SEASON.season !== 'spring' ? sprigTexture(!SEASON.leaves && !SEASON.snow) : paintedTexture('zen-azalea-bloom', 512, (context, size, random) => {
+const AZALEA_LIGHT = { spring: [1, 0.95, 0.95], summer: [0.42, 0.56, 1.25], autumn: [2.6, 0.72, 0.5], winter: [4.6, 2.3, 9] }
+// (By summer the hydrangeas are out instead: the same heads of flower, blue.)
+const azaleaPicture = () => SEASON.blossom ? bloomTexture() : SEASON.season === 'summer' ? paleTexture('zen-hydrangea', bloomTexture()) : sprigTexture()
+const bloomTexture = () => paintedTexture('zen-azalea-bloom', 512, (context, size, random) => {
     context.drawImage(sprigTexture(true).userData.canvas, 0, 0)
     for (let index = 0; index < 150; index += 1) {
         const angle = random() * Math.PI * 2

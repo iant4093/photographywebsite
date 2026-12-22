@@ -15,12 +15,15 @@ import { Batched, GlowPoints, GlowSprites } from './DriveInRooftopMerged'
 import { LightStrings, NeonSign, WetMirror } from './DriveInRooftopMotion'
 import RooftopLife from './RooftopLife'
 import { WinterGround } from './WinterGround'
+import { SeasonScene } from './SeasonScene'
+import { prebuildSeason, rooftopSeason } from './seasonRooms'
 import { prebuildRooftopWinter, rooftopWinter } from './rooftopSnow'
 import { SEASON } from './forestSeasons'
 import { Expressway, Searchlights } from './RooftopTraffic'
 import { FAN_SPEED, cooling, inTheRoad } from './RooftopMotion'
 import { detailed } from './roomSurfaces'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { prefersReducedMotion, useRoomLights, useSeason } from './roomLife'
 
 // Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
@@ -1259,6 +1262,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     const season = useSeason()
     const life = useMemo(() => ({ day: 0, rain: 0, flash: 0, top: new THREE.Color(SKY.top), horizon: new THREE.Color(SKY.horizon), storm: new THREE.Color('#3a3f4c'), wet: { level: 1, rain: 0, signs: [1, 1, 1, 1], sky: new THREE.Color(0, 0, 0) } }), [])
     const winter = useMemo(() => season.snow ? rooftopWinter(theme, quality, PUDDLES) : null, [season, theme, quality])
+    const dressed = useMemo(() => rooftopSeason(theme, quality), [theme, quality])
     const lampsByDay = useMemo(() => () => 1 - 0.6 * life.day, [life])
     const sky = useRef(null)
     const anchor = useRef(null)
@@ -1312,6 +1316,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         {/* A neon box sign standing on the right parapet's coping. */}
         <LiveSign position={[half + 0.66, 1.96, -11]} grid={grid} env={neonEnvironment()} />
         {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} level={lampsByDay} tone="#adbcd4" />}
+        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} level={lampsByDay} />}
         {/* In winter the drizzle is a light snowfall. */}
         {season.snow
             ? <Particles kind="snow" count={quality === 'high' ? 900 : 350} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.07} speed={0.7}
@@ -1326,3 +1331,4 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
 prebuildWhenIdle([neonEnvironment, roofTexture, () => roofDetailTexture(PUDDLES), concreteTexture, stavesTexture, louvreTexture, lidTexture,
     () => prebuilt('roof-city-props', cityProps)])
 prebuildRooftopWinter(PUDDLES)
+prebuildSeason('rooftop', () => rooftopSeason(museumPhotoTheme('rooftop'), likelyRoomQuality()))

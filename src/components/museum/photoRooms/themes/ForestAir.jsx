@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { SEASON } from './forestSeasons'
 import { GLSL_NOISE, seeded, useTime } from '../kit'
 import { FOREST_AIR, WIND_GLSL } from './forestFoliage'
+import { roomWindUniform } from './roomWind'
 
 // What hangs and drifts in the air of the outdoor rooms: leaves and petals
 // that tumble down and settle, ground mist, and fireflies. Each is one draw,
@@ -126,7 +127,7 @@ export function FallingLeaves({ count, low, high, size = 0.12, fall = 0.7, rest 
     const { geometry, material } = useDrawn(() => ({
         geometry: quads(count, [['seed', seeds(count, seed), 4], ['more', seeds(count, seed + 1), 4]]),
         material: new THREE.ShaderMaterial({
-            uniforms: { time: air.time, wind: air.wind, sunWay: air.sunWay, low: { value: new THREE.Vector3(...low) }, high: { value: new THREE.Vector3(...high) },
+            uniforms: { museumAmbientTime: roomWindUniform, time: air.time, wind: air.wind, sunWay: air.sunWay, low: { value: new THREE.Vector3(...low) }, high: { value: new THREE.Vector3(...high) },
                 size: { value: size }, fall: { value: fall }, rest: { value: rest }, carry: { value: carry },
                 colour: { value: new THREE.Color(color) }, colourB: { value: new THREE.Color(colorB ?? color) }, shape: { value: SHAPES[shape] ?? 0 } },
             vertexShader: LEAF_VERTEX, fragmentShader: LEAF_FRAGMENT, transparent: true, side: THREE.DoubleSide, depthWrite: false,

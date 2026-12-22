@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE, paintedTexture, seeded } from '../kit'
+import { ROOM_GUST, roomWindUniform } from './roomWind'
 import { leafClumpTexture, treeMaterial } from './treeCards'
 
 // Everything green in Firefly Glade (and the Moon Garden's trees and bamboo) shares one program: cut-out cards (as the
@@ -22,12 +23,15 @@ export const ZEN_AIR = createAir([15, 17, -16])
 
 // How far a plant leans at `at` (world, metres). Also used by the falling leaves.
 export const WIND_GLSL = /* glsl */`
+${ROOM_GUST}
 uniform float time; uniform vec4 wind;
 const vec2 WIND_WAY = vec2(0.87, 0.49);
 float windPush(vec3 at) {
     float along = dot(at.xz, WIND_WAY);
     float gust = smoothstep(0.44, 0.78, kitNoise(vec3(along * 0.17 - time * 0.62, dot(at.xz, vec2(-WIND_WAY.y, WIND_WAY.x)) * 0.1, time * 0.07)));
     float front = at.x * wind.z - wind.y;
+    // (The patches ride on the broad front that crosses the whole room: roomWind.js.)
+    gust = gust * 0.45 + roomGust(at.xz, museumAmbientTime) * 0.75;
     return wind.w * (0.14 + 0.86 * gust) + wind.x * exp(-front * front * 0.02) * 1.5;
 }`
 
@@ -70,7 +74,7 @@ const FRAGMENT = /* glsl */`
 export function windyFoliage(map, { bend = [0.2, 1.4, 0.01], through = 0.6, haze = 0, air = FOREST_AIR } = {}, parameters = {}) {
     const material = treeMaterial(map, parameters, { wind: false })
     const cards = material.onBeforeCompile
-    const uniforms = { time: air.time, wind: air.wind, sunGlow: air.sunGlow, sunWay: air.sunWay,
+    const uniforms = { museumAmbientTime: roomWindUniform, time: air.time, wind: air.wind, sunGlow: air.sunGlow, sunWay: air.sunWay,
         foliageBend: { value: new THREE.Vector3(...bend) }, foliageThrough: { value: through }, foliageHaze: { value: haze } }
     material.onBeforeCompile = shader => {
         cards(shader)

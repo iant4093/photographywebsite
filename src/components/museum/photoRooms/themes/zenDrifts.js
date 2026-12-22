@@ -214,7 +214,7 @@ export function zenWinter(id, quality, layout) {
     }
     return {
         lying,
-        field: () => prebuilt(`zen-snow:${id}`, () => { const { fence: { half, back } } = layout(); return snowField({ low: [-half, back], high: [half, 0.4], step: quality === 'high' ? 0.2 : 0.34, depth: depth() }) }),
+        field: () => prebuilt(`zen-snow:${id}`, () => { const { fence: { half, back } } = layout(); return snowField({ low: [-half, back], high: [half, 0.4], fine: quality === 'high' ? 128 : 64, depth: depth() }) }),
         solid: () => prebuilt(`zen-snow-lying:${id}`, () => buildSnow(layout())),
         prints: () => prebuilt(`zen-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(), lying)),
         lights: () => prebuilt(`zen-festive:${id}`, () => festiveItems(layout())),

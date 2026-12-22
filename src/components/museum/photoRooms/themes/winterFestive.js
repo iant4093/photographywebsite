@@ -20,7 +20,7 @@ export function dressedTree({ at: [x, y, z], height, spread = 0.36, turns = 7, s
     let f = 0.03
     let count = 0
     while (f < 0.95) {
-        items.push({ position: point(f + (random() - 0.5) * 0.02, angle, 0.98 + random() * 0.1), color: colours[count % colours.length], size: bulb * (0.85 + random() * 0.35) })
+        items.push({ position: point(f + (random() - 0.5) * 0.02, angle, 0.98 + random() * 0.1), color: colours[count % colours.length], size: bulb * (0.85 + random() * 0.35), sway: 0.3 + f * f * height * 0.22 })
         const step = gap / Math.max(0.12, reach(f))
         angle += step
         f += step / (Math.PI * 2 * turns)
@@ -28,9 +28,9 @@ export function dressedTree({ at: [x, y, z], height, spread = 0.36, turns = 7, s
     }
     for (let index = 0; index < baubles; index += 1) {
         const up = 0.04 + 0.84 * (1 - Math.sqrt(1 - (index + 0.5) / baubles))
-        items.push({ position: point(up, index * 2.39996 + random() * 0.5, 1.0), kind: 'bauble', color: ['#d8202a', '#e8b13a', '#c8d4e4', '#b01a24', '#2a8a4a'][index % 5], size: height * 0.034 * (0.85 + random() * 0.4) })
+        items.push({ position: point(up, index * 2.39996 + random() * 0.5, 1.0), kind: 'bauble', color: ['#d8202a', '#e8b13a', '#c8d4e4', '#b01a24', '#2a8a4a'][index % 5], size: height * 0.034 * (0.85 + random() * 0.4), sway: 0.3 + up * up * height * 0.22 })
     }
-    if (star) items.push({ position: [x, y + height * 1.02, z], kind: 'star', color: gold, size: star })
+    if (star) items.push({ position: [x, y + height * 1.02, z], kind: 'star', color: gold, size: star, sway: 0.3 + height * 0.22 })
     return items
 }
 
@@ -53,7 +53,7 @@ export function strungLights(points, { gap = 0.3, sag = 0, colours = BULBS, bulb
         const count = Math.max(2, Math.round(Math.hypot(...from.map((value, axis) => to[axis] - value)) / gap))
         for (let step = 0; step < count; step += 1) {
             const t = step / count
-            items.push({ position: [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t - sag * 4 * t * (1 - t), from[2] + (to[2] - from[2]) * t], color: colours[number % colours.length], size: bulb })
+            items.push({ position: [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t - sag * 4 * t * (1 - t), from[2] + (to[2] - from[2]) * t], color: colours[number % colours.length], size: bulb, sway: sag * 14 * t * (1 - t) })
             number += 1
         }
     }
@@ -66,7 +66,7 @@ export function festiveGeometry(items) {
     const colour = new THREE.Color()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(items.flatMap(item => item.position), 3))
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(items.flatMap(item => colour.set(item.color ?? '#ffd48a').toArray()), 3))
-    geometry.setAttribute('bulb', new THREE.Float32BufferAttribute(items.flatMap((item, index) => [item.size ?? 0.3, KIND[item.kind ?? 'light'], (index * 0.618) % 1]), 3))
+    geometry.setAttribute('bulb', new THREE.Float32BufferAttribute(items.flatMap((item, index) => [item.size ?? 0.3, KIND[item.kind ?? 'light'], (index * 0.618) % 1, item.sway ?? 0]), 4))
     geometry.computeBoundingSphere()
     geometry.boundingSphere.radius += 1
     return geometry
@@ -75,7 +75,7 @@ export function festiveGeometry(items) {
 // ------------------------------------------------------------ things in the snow
 
 const paint = new THREE.Color()
-const painted = (geometry, colour, shade = null) => {
+export const painted = (geometry, colour, shade = null) => {
     const position = geometry.getAttribute('position')
     const colours = new Float32Array(position.count * 3)
     paint.set(colour)
@@ -86,7 +86,7 @@ const painted = (geometry, colour, shade = null) => {
     geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
     return geometry
 }
-const standing = (parts, { position, turn = 0, scale = 1 }) => parts.map(part => part.scale(scale, scale, scale).rotateY(turn).translate(...position))
+export const standing = (parts, { position, turn = 0, scale = 1 }) => parts.map(part => part.scale(scale, scale, scale).rotateY(turn).translate(...position))
 
 // A snowman 1.5 m tall at `scale` 1, looking toward +z.
 export function snowman({ scarf = '#c81e2a', hat = '#26262c', ...place }) {

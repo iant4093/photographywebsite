@@ -3,6 +3,7 @@ import { Instances } from '../kit'
 import { boughTexture, treeMaterial } from './treeCards'
 import { snowMaterial } from './snowDrifts'
 import { FestiveLights } from './FestiveLights'
+import { BoughSnow } from './BoughSnow'
 import { SnowTracks } from './SnowTracks'
 
 // A room's winter, from the pieces its own file shapes ({ lying, field, solid,
@@ -11,7 +12,7 @@ import { SnowTracks } from './SnowTracks'
 // of the year's end (`needles` makes the firs' material, where the room has a
 // kind of its own already).
 export function WinterGround({ winter, light, visible, level = null, needles = null, tone }) {
-    const { lying, field, solid, prints, fir, firs, lights } = winter
+    const { lying, field, solid, prints, fir, firs, lights, shed } = winter
     const bearing = useMemo(() => [light[0], light[2]], [light])
     const snow = useMemo(() => snowMaterial({ sun: bearing, color: tone }), [bearing, tone])
     const deep = useMemo(() => snowMaterial({ sun: bearing, color: tone, solid: true }), [bearing, tone])
@@ -23,6 +24,7 @@ export function WinterGround({ winter, light, visible, level = null, needles = n
         {solid && <mesh name="snow-lying" geometry={solid()} material={snow} dispose={null} />}
         <SnowTracks old={prints?.() ?? null} light={bearing} heightAt={lying} visible={visible} />
         {fir && <Instances geometry={fir()} material={boughs} items={firs} />}
+        {shed && <BoughSnow from={shed} />}
         {lights && <FestiveLights items={lights()} level={level} visible={visible} />}
     </group>
 }

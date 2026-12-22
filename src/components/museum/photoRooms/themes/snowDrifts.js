@@ -9,9 +9,21 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils
 // drawn out: snow throws so much light about that its shape would all but
 // vanish, so those turned from the sun go blue. Wind has combed its top into
 // fine ripples.
-const SNOW_PARS = 'uniform vec2 snowSun;'
+const SNOW_PARS = 'uniform vec2 snowSun; uniform float snowLitter;'
+// `snowLitter`: the same field, of fallen leaves or petals (seasonGround.js).
+// Its picture says in its alpha how soon each leaf falls: one shows once
+// enough lies there, so a carpet thins leaf by leaf.
 const SNOW_EDGE = /* glsl */`#include <color_fragment>
-{
+if (snowLitter > 0.5) {
+    #ifdef USE_MAP
+        float fallen = sampledDiffuseColor.a;
+        float between = max(fwidth(fallen) * 0.7, 0.05);
+        diffuseColor.rgb = diffuse * sampledDiffuseColor.rgb * vColor.rgb * (0.78 + 0.44 * surfaceBroad);
+        diffuseColor.a = smoothstep(-between, between, fallen - 1.0 + vColor.a);
+        surfaceHeight += (sampledDiffuseColor.g + sampledDiffuseColor.r) * 2.2 * surfaceMid;
+    #endif
+    if (diffuseColor.a < 0.01) discard;
+} else {
     float snowThin = diffuseColor.a;
     float snowCrumbs = (surfaceDetailNoise * 0.3 + surfaceBroad * 0.7 - 0.5) * 0.8 * smoothstep(0.0, 0.2, snowThin) * (1.0 - smoothstep(0.7, 1.0, snowThin));
     diffuseColor.a = smoothstep(0.08, 0.8, snowThin + snowCrumbs);
@@ -35,18 +47,24 @@ const SNOW_EDGE = /* glsl */`#include <color_fragment>
 // `solid`: for snow too deep to see through (snowField's `userData.deep`): drawn
 // first and as it is, so nothing under it is worked out for nothing. (Its odd
 // blending is only so that three gives it the same shader.)
-export function snowMaterial({ sun = [-1, -1], color = '#ccd7e8', solid = false } = {}) {
+export function snowMaterial({ sun = [-1, -1], color = '#ccd7e8', solid = false, litter = null } = {}) {
     const material = new THREE.MeshStandardMaterial({ color, roughness: 0.92, emissive: '#2a3448', emissiveIntensity: 0.16,
         vertexColors: true, transparent: !solid, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2,
         ...(solid ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor } : {}) })
     const bearing = { value: new THREE.Vector2(...sun).normalize() }
+    const kind = { value: litter ? 1 : 0 }
+    if (litter) {
+        material.map = litter
+        material.emissive.set('#000000')
+    }
     material.defaultAttributeValues = { color: [1, 1, 1, 1] }
     material.onBeforeCompile = shader => {
         shader.uniforms.snowSun = bearing
+        shader.uniforms.snowLitter = kind
         shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${SNOW_PARS}`).replace('#include <color_fragment>', SNOW_EDGE)
     }
     material.customProgramCacheKey = () => 'museum-snow'
-    return surfaceDetail(material, 'snow', { scale: 7, mottle: 0.3, bump: 1, sparkle: 0.22 })
+    return surfaceDetail(material, 'snow', { scale: 7, mottle: 0.3, bump: 1, sparkle: litter ? 0 : 0.22 })
 }
 
 // Smooth noise over the ground, 0 to 1: metres in, whatever the scale asked for.
@@ -86,47 +104,110 @@ const tint = (colours, index, hollow, alpha) => {
     colours.set([255 * lerp(1, 0.68, deep), 255 * lerp(1, 0.78, deep), 255 * lerp(1, 0.96, deep), 255 * clamp(alpha, 0, 1)], index * 4)
 }
 
+// Which corners of a square grid of heights (2^n + 1 a side) are worth a
+// triangle: fine where the snow turns, wide where it runs level, and no
+// cracks between (right-angled triangles, halved until each is `close`).
+function drawnFrom(heights, side, close) {
+    const max = side - 1
+    const smallest = max * max * 2 - 2
+    const parents = smallest - max * max
+    const errors = new Float32Array(heights.length)
+    for (let triangle = smallest - 1; triangle >= 0; triangle -= 1) {
+        let id = triangle + 2
+        let [ax, ay, bx, by, cx, cy] = [0, 0, 0, 0, 0, 0]
+        if (id & 1) bx = by = cx = max
+        else ax = ay = cy = max
+        while ((id >>= 1) > 1) {
+            const [mx, my] = [(ax + bx) >> 1, (ay + by) >> 1]
+            if (id & 1) { bx = ax; by = ay; ax = cx; ay = cy } else { ax = bx; ay = by; bx = cx; by = cy }
+            cx = mx
+            cy = my
+        }
+        const [mx, my] = [(ax + bx) >> 1, (ay + by) >> 1]
+        const middle = my * side + mx
+        // (The middle of the other half's long side.)
+        const [ox, oy] = [mx + my - ay, my + ax - mx]
+        let error = Math.max(errors[middle], Math.abs((heights[ay * side + ax] + heights[by * side + bx]) / 2 - heights[middle]))
+        if (triangle < parents) error = Math.max(error, errors[((ay + oy) >> 1) * side + ((ax + ox) >> 1)], errors[((by + oy) >> 1) * side + ((bx + ox) >> 1)])
+        errors[middle] = error
+    }
+    const triangles = []
+    const halve = (ax, ay, bx, by, cx, cy) => {
+        const [mx, my] = [(ax + bx) >> 1, (ay + by) >> 1]
+        if (Math.abs(ax - cx) + Math.abs(ay - cy) > 1 && errors[my * side + mx] > close) {
+            halve(cx, cy, ax, ay, mx, my)
+            halve(bx, by, cx, cy, mx, my)
+        } else triangles.push([ay * side + ax, by * side + bx, cy * side + cx])
+    }
+    halve(0, 0, max, max, max, 0)
+    halve(max, max, 0, 0, 0, max)
+    return triangles
+}
+
 // A field of snow lying over a floor: `depth(x, z)` is how thick it is there
-// in metres, bare ground at 0. One mesh, without the squares that hold none.
-export function snowField({ low: [x0, z0], high: [x1, z1], step = 0.25, base = 0.006, depth }) {
-    const columns = Math.round((x1 - x0) / step)
-    const rows = Math.round((z1 - z0) / step)
-    const across = columns + 1
-    const heights = new Float32Array(across * (rows + 1))
+// in metres, bare ground at 0. Worked out on a grid of `fine` squares a side
+// (a power of two), and drawn within `close` metres of that.
+// With `cover(x, z)` (0 to 1) it is a carpet of leaves: how thickly they lie,
+// `depth` only how high they are heaped.
+export function snowField({ low: [x0, z0], high: [x1, z1], fine = 128, close = 0.012, base = 0.006, depth, cover = null }) {
+    const side = fine + 1
+    const step = Math.max(x1 - x0, z1 - z0) / fine
+    const heights = new Float32Array(side * side)
+    const shown = new Float32Array(side * side)
+    const wanted = new Float32Array(side * side)
     const position = new Float32Array(heights.length * 3)
+    const normals = new Float32Array(heights.length * 3)
     const colours = new Uint8ClampedArray(heights.length * 4)
-    for (let row = 0; row <= rows; row += 1) for (let column = 0; column <= columns; column += 1) {
-        const at = row * across + column
+    for (let row = 0; row < side; row += 1) for (let column = 0; column < side; column += 1) {
+        const at = row * side + column
         const [x, z] = [x0 + column * step, z0 + row * step]
-        heights[at] = Math.max(0, depth(x, z))
+        const inside = x <= x1 + 1e-6 && z <= z1 + 1e-6
+        shown[at] = inside && cover ? clamp(cover(x, z), 0, 1) : 0
+        heights[at] = inside && (!cover || shown[at] > 0) ? Math.max(0, depth(x, z)) : 0
+        if (!cover) shown[at] = smoothstep(heights[at], 0, 0.075)
+        // (Where it thins matters as much as how high it stands.)
+        wanted[at] = heights[at] + shown[at] * 0.05
         position.set([x, base + heights[at], z], at * 3)
     }
-    const height = (row, column) => heights[clamp(row, 0, rows) * across + clamp(column, 0, columns)]
-    for (let row = 0; row <= rows; row += 1) for (let column = 0; column <= columns; column += 1) {
-        const at = row * across + column
+    const height = (row, column) => heights[clamp(row, 0, fine) * side + clamp(column, 0, fine)]
+    const way = new THREE.Vector3()
+    for (let row = 0; row < side; row += 1) for (let column = 0; column < side; column += 1) {
+        const at = row * side + column
         const round = (height(row - 2, column) + height(row + 2, column) + height(row, column - 2) + height(row, column + 2)) / 4
-        tint(colours, at, 0.14 + (round - heights[at]) * 14, smoothstep(heights[at], 0, 0.075))
+        if (cover) colours.set([255, 255, 255, shown[at] * 255], at * 4)
+        else tint(colours, at, 0.14 + (round - heights[at]) * 14, shown[at])
+        // Lit by the snow's own shape, however few triangles stand for it.
+        way.set(height(row, column - 1) - height(row, column + 1), step * 2, height(row - 1, column) - height(row + 1, column)).normalize().toArray(normals, at * 3)
     }
-    // Squares that hide the ground wholly, and those it shows through.
+    // Triangles that hide the ground wholly, and those it shows through; only the points they use.
+    const kept = new Int32Array(heights.length).fill(-1)
+    const order = []
     const index = []
     const deep = []
-    for (let row = 0; row < rows; row += 1) for (let column = 0; column < columns; column += 1) {
-        const a = row * across + column
-        if (heights[a] + heights[a + 1] + heights[a + across] + heights[a + across + 1] <= 0) continue
-        const covers = [a, a + 1, a + across, a + across + 1].every(corner => colours[corner * 4 + 3] === 255)
-        ;(covers ? deep : index).push(a, a + across, a + 1, a + 1, a + across, a + across + 1)
+    for (const corners of drawnFrom(wanted, side, close)) {
+        if (corners.every(at => shown[at] <= 0)) continue
+        const covers = !cover && corners.every(at => colours[at * 4 + 3] === 255)
+        for (const at of corners) {
+            if (kept[at] < 0) kept[at] = order.push(at) - 1
+            ;(covers ? deep : index).push(kept[at])
+        }
+    }
+    const pick = (values, size, Type) => {
+        const result = new Type(order.length * size)
+        order.forEach((at, slot) => { for (let part = 0; part < size; part += 1) result[slot * size + part] = values[at * size + part] })
+        return result
     }
     const field = new THREE.BufferGeometry()
-    field.setAttribute('position', new THREE.BufferAttribute(position, 3))
-    field.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(colours.buffer), 4, true))
-    field.setIndex([...index, ...deep])
-    field.computeVertexNormals()
+    field.setAttribute('position', new THREE.BufferAttribute(pick(position, 3, Float32Array), 3))
+    field.setAttribute('normal', new THREE.BufferAttribute(pick(normals, 3, Float32Array), 3))
+    field.setAttribute('color', new THREE.BufferAttribute(pick(colours, 4, Uint8Array), 4, true))
+    if (cover) field.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(order.flatMap(at => [position[at * 3], position[at * 3 + 2]])), 2))
+    field.setIndex(index)
     if (deep.length) {
-        const cover = new THREE.BufferGeometry()
-        for (const [name, attribute] of Object.entries(field.attributes)) cover.setAttribute(name, attribute)
-        cover.setIndex(deep)
-        field.setIndex(index)
-        field.userData.deep = cover
+        const sheet = new THREE.BufferGeometry()
+        for (const [name, attribute] of Object.entries(field.attributes)) sheet.setAttribute(name, attribute)
+        sheet.setIndex(deep)
+        field.userData.deep = sheet
     }
     return field
 }

@@ -156,7 +156,7 @@ export function driveInWinter(quality, puddles) {
     })
     return {
         lying,
-        field: () => prebuilt(`drivein-snow:${quality}`, () => snowField({ low: [-20.4, -46.5], high: [20.4, 0.5], step: quality === 'high' ? 0.42 : 0.62, depth: depthOver(puddles) })),
+        field: () => prebuilt(`drivein-snow:${quality}`, () => snowField({ low: [-20.4, -46.5], high: [20.4, 0.5], fine: quality === 'high' ? 128 : 64, depth: depthOver(puddles) })),
         solid: () => prebuilt('drivein-snow-lying', buildLying),
         prints: () => prebuilt('drivein-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
         ...(SEASON.festive ? { lights: () => prebuilt('drivein-festive', festiveItems) } : {}),

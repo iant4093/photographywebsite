@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { prefersReducedMotion, useDaylight } from './roomLife'
+import { ROOM_GUST, roomWindUniform } from './roomWind'
 import { festiveGeometry } from './winterFestive'
 
 // A room's lights for the end of the year, with the baubles and stars among
@@ -13,11 +14,20 @@ export function FestiveLights({ items, level = null, visible = true }) {
     const daylight = useDaylight(visible)
     const geometry = useMemo(() => festiveGeometry(items), [items])
     const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 }, scale: { value: 400 }, level: { value: 1 }, calm: { value: prefersReducedMotion() ? 1 : 0 } },
-        vertexShader: /* glsl */`attribute vec3 color; attribute vec3 bulb; uniform float time; uniform float scale; uniform float calm; varying vec3 vColour; varying float vKind; varying float vBright; varying float vSmall;
+        uniforms: { museumAmbientTime: roomWindUniform, time: { value: 0 }, scale: { value: 400 }, level: { value: 1 }, calm: { value: prefersReducedMotion() ? 1 : 0 } },
+        vertexShader: /* glsl */`attribute vec3 color; attribute vec4 bulb; ${ROOM_GUST} uniform float time; uniform float scale; uniform float calm; varying vec3 vColour; varying float vKind; varying float vBright; varying float vSmall;
             void main() {
-                vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                // Swinging with whatever they hang on as a gust goes by.
+                float gust = roomGust(position.xz, museumAmbientTime);
+                vec3 hung = position;
+                hung.xz += vec2(0.87, 0.49) * bulb.w * gust * (0.055 + 0.06 * sin(time * 1.9 + position.x * 0.55 + position.z * 0.4)) * (1.0 - calm);
+                vec4 mv = modelViewMatrix * vec4(hung, 1.0);
                 gl_Position = projectionMatrix * mv;
+                // A glow is no card to be sliced by the post it hangs on: tested as if it hung a little nearer.
+                if (bulb.y < 0.5 || bulb.y > 1.5) {
+                    vec4 front = projectionMatrix * vec4(mv.xy, min(-0.1, mv.z + bulb.x * 0.42), 1.0);
+                    gl_Position.z = front.z / front.w * gl_Position.w;
+                }
                 float size = bulb.x * scale * projectionMatrix[1][1] / max(0.4, -mv.z);
                 gl_PointSize = max(size, 2.0);
                 float breath = 0.72 + 0.28 * sin(time * (0.7 + bulb.z * 1.3) + bulb.z * 43.0);
