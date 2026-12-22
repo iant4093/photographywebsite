@@ -1,11 +1,11 @@
 /* eslint-disable react-hooks/immutability -- Lights, uniforms, fog and instance matrices are written in place every frame. */
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Particles } from '../kit'
 import { FISH, swimmerLight, whaleGeometry } from './ReefCreatures'
 import { pose } from './ReefSwim'
-import { useSwimmers } from './ReefSwimmerSet'
+import { reefThreats, useSwimmers } from './ReefSwimmerSet'
 import { playMuseumSound } from '../../museumSound'
 import {
     findMaterials, happeningMarks, occurrenceRandom, prefersReducedMotion, setLight, skyUniforms, smooth, swell, tintFog,
@@ -13,7 +13,7 @@ import {
 } from './roomAmbience'
 import './roomAmbienceSounds'
 
-// Out past the glass of the Reef Dome: a whale glides by in the blue, a
+// Out past the glass of the Reef Dome: a whale comes by close along the glass, a
 // bait ball of silver fish whirls up by the glass, the sun breaks through
 // the surface now and then, and once in a long while the water lights up
 // with glowing plankton. The light from above follows the visitor's day.
@@ -29,32 +29,51 @@ const HAPPENINGS = [
 
 const WHALE_MARKS = [{ at: 2, volume: 0.9 }, { at: 15, volume: 0.7 }]
 
-function Whale({ life, active }) {
+// Out of the haze ahead, over the photo, round the shoulder of the dome and
+// down one side, close along the glass, its eye going by the visitors.
+const WHALE_ROUTE = new THREE.CatmullRomCurve3([[40, 13, -46], [22, 13.5, -36], [2, 13.2, -31], [-15.5, 10.6, -26], [-20.5, 7.4, -13], [-20.5, 7.0, 0], [-27, 9.5, 16], [-42, 13, 32]]
+    .map(point => new THREE.Vector3(...point)), false, 'centripetal')
+
+function Whale({ life, active, passing }) {
     const mesh = useSwimmers('whale', whaleGeometry, 1)
-    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), at: new THREE.Vector3(), face: new THREE.Vector3() }), [])
+    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), at: new THREE.Vector3(), face: new THREE.Vector3(), x: 0, y: -99, z: 0, reach: 8.5 }), [])
     const marks = useRef({})
+    // The schools part before it.
+    useEffect(() => {
+        reefThreats.push(work)
+        return () => { reefThreats.splice(reefThreats.indexOf(work), 1) }
+    }, [work])
     useFrame(({ clock }) => {
         const now = life.get('reef-whale')
         mesh.visible = Boolean(now)
+        passing.near = 0
         if (!now) {
+            work.y = -99
             happeningMarks(null, marks.current)
             return
         }
-        // Across the far side of the dome, beyond the photo, one way or the other.
+        // Down the left side of the dome or the right.
         const dir = now.roll < 0.5 ? 1 : -1
         const t = now.progress
-        const x = dir * (-44 + 88 * t)
-        const z = -31 - 3 * Math.sin(Math.PI * t)
+        const { at, face } = work
+        WHALE_ROUTE.getPoint(t, at)
+        WHALE_ROUTE.getPoint(Math.min(1, t + 0.012), face).sub(at)
+        if (t > 0.985) face.set(-15, 3.5, 16)
+        at.x *= dir
+        face.x *= dir
         const beat = clock.elapsedTime * 0.95
-        const y = 11.5 + 1.6 * Math.sin(t * 5) + 1.5 * occurrenceRandom(now, 1) - 0.35 * Math.sin(beat - 0.6)
-        // It rolls a little toward the dome in passing, one flipper lifted, and its whole back is in the stroke.
-        pose(work.matrix, work.at.set(x, y, z), work.face.set(dir, 0.09 * Math.cos(t * 5), -0.107 * Math.cos(Math.PI * t)), dir * (0.1 + 0.28 * Math.sin(Math.PI * t)), 1.2)
+        at.y += 0.8 * occurrenceRandom(now, 1) - 0.35 * Math.sin(beat - 0.6)
+        // It rolls its pale throat and an eye toward the dome in passing, its whole back in the stroke.
+        const close = smooth(0.3, 0.5, t) * (1 - smooth(0.72, 0.9, t))
+        pose(work.matrix, at, face, dir * (0.08 + 0.42 * close), 1.2)
         mesh.setMatrixAt(0, work.matrix)
         mesh.instanceMatrix.needsUpdate = true
         mesh.userData.swim.setXYZW(0, beat, 0, 1, 0)
         mesh.userData.swim.needsUpdate = true
+        work.x = at.x; work.y = at.y; work.z = at.z
+        passing.near = close
         if (!active) return
-        happeningMarks(now, marks.current, WHALE_MARKS, mark => playMuseumSound('whale-song', { at: [x * 0.5, y, z * 0.6], volume: mark.volume, reach: 60, wet: 0.75 }))
+        happeningMarks(now, marks.current, WHALE_MARKS, mark => playMuseumSound('whale-song', { at: [at.x * 0.6, at.y, at.z * 0.8], volume: mark.volume, reach: 60, wet: 0.75 }))
     })
     return <primitive object={mesh} />
 }
@@ -150,8 +169,10 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
     const lights = useRoomLights(anchor)
     const found = useRef(null)
     const sparkles = useRef(null)
+    // How near the whale is: its bulk shades the dome.
+    const passing = useMemo(() => ({ near: 0 }), [])
     const marks = useRef({})
-    const work = useMemo(() => ({ fog: new THREE.Color(), top: new THREE.Color(theme.sky.top), bottom: new THREE.Color(theme.sky.bottom), baseFog: new THREE.Color(theme.fog.color) }), [theme])
+    const work = useMemo(() => ({ fog: new THREE.Color(), top: new THREE.Color(theme.sky.top), bottom: new THREE.Color(theme.sky.bottom), horizon: null, baseFog: new THREE.Color(theme.fog.color) }), [theme])
     useFrame(({ scene }) => {
         if (!found.current) {
             if (!skyRef.current || !raysRef.current) return
@@ -163,26 +184,33 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         }
         const { dome, rays, sparkle } = found.current
         // Night above the water dims what comes down from the surface.
-        const day = 0.3 + 0.7 * (1 - sky.night)
+        const shade = 1 - 0.4 * passing.near
+        const day = (0.3 + 0.7 * (1 - sky.night)) * shade
         const burst = life.get('reef-sunburst')
         const sun = burst ? swell(burst.progress, 0.25, 0.35) * (0.85 + 0.15 * Math.sin(burst.elapsed * 1.9)) : 0
         const tide = life.get('reef-glow')
         const glow = tide ? swell(tide.progress, 0.15, 0.2) : 0
+        const night = sky.night
         if (dome) {
             dome.water.value = day * (1 + 0.9 * sun) * (1 - 0.5 * glow)
-            dome.top.value.copy(work.top).multiplyScalar(0.55 + 0.45 * day)
-            dome.bottom.value.copy(work.bottom).multiplyScalar(0.5 + 0.5 * day).lerp(NIGHT_WATER, 0.4 * glow)
+            dome.top.value.copy(work.top).multiplyScalar(0.2 + 0.8 * day)
+            work.horizon ??= dome.horizon.value.clone()
+            dome.horizon.value.copy(work.horizon).multiplyScalar(0.24 + 0.76 * day).lerp(NIGHT_WATER, 0.5 * glow)
+            dome.bottom.value.copy(work.bottom).multiplyScalar(0.22 + 0.78 * day).lerp(NIGHT_WATER, 0.4 * glow)
         }
         for (const [material, base] of rays) material.uniforms.opacity.value = base * day * (1 + 2.2 * sun) * (1 - 0.7 * glow)
         swimmerLight.light.value = day * (1 + 0.6 * sun) * (1 - 0.6 * glow)
         swimmerLight.tide.value = glow
         if (sand.userData.light) {
             sand.userData.light.value = day * (1 + 1.6 * sun) * (1 - 0.6 * glow)
-            sand.userData.tide.value = glow
+            // Any night, a little of it stirs wherever a visitor treads.
+            sand.userData.tide.value = Math.max(glow, 0.24 * night)
         }
-        for (const material of sparkle) material.uniforms.opacity.value = glow
-        sparkles.current.visible = glow > 0.01
-        if (visible) tintFog(scene, work.fog.copy(work.baseFog).multiplyScalar(0.55 + 0.45 * day).lerp(NIGHT_WATER, 0.5 * glow))
+        // A few sparks drift in the dark water every night.
+        const drifting = Math.max(glow, 0.32 * night)
+        for (const material of sparkle) material.uniforms.opacity.value = drifting
+        sparkles.current.visible = drifting > 0.01
+        if (visible) tintFog(scene, work.fog.copy(work.baseFog).multiplyScalar(0.24 + 0.76 * day).lerp(NIGHT_WATER, 0.5 * glow))
         if (visible && (burst || tide)) {
             happeningMarks(burst, marks.current.burst ??= {}, [{ at: 0.6 }], () => playMuseumSound('shimmer', { volume: 0.7 }))
             happeningMarks(tide, marks.current.tide ??= {}, TIDE_MARKS, mark => playMuseumSound('twinkle', { volume: mark.volume }))
@@ -190,15 +218,15 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         if (!lights.ready) return
         setLight(lights.spots[1], day * (1 + 0.9 * sun) * (1 - 0.6 * glow))
         // By night the dome's own lamps carry the room.
-        setLight(lights.hemi, (0.5 + 0.5 * day) * (1 + 0.25 * sun) * (1 - 0.35 * glow))
-        setLight(lights.ambient, (0.6 + 0.4 * day) * (1 - 0.3 * glow))
+        setLight(lights.hemi, (0.32 + 0.68 * day) * (1 + 0.25 * sun) * (1 - 0.55 * glow))
+        setLight(lights.ambient, (0.42 + 0.58 * day) * (1 - 0.4 * glow))
         setLight(lights.sun, day * (1 + 0.6 * sun) * (1 - 0.5 * glow))
     })
     return <group ref={anchor}>
-        <Whale life={life} active={visible} />
+        <Whale life={life} active={visible} passing={passing} />
         <Swirl life={life} active={visible} />
         {/* Glowing plankton in the water all round the dome, never inside
-            the glass (shown only in a glow tide). */}
+            the glass (all alight in a glow tide, a few by night). */}
         <group ref={sparkles} visible={false}>
             {PLANKTON.map(([low, high, count, size], index) => <Particles key={index} kind="firefly" count={Math.round(count * (quality === 'high' ? 1 : 0.4))}
                 low={low} high={high} size={size} speed={0.35} color="#5af4ff" colorB="#8affc0" opacity={0} seed={88 + index} />)}

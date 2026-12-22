@@ -6,7 +6,7 @@ import { seeded } from '../kit'
 import { prefersReducedMotion } from './roomAmbience'
 import { crabGeometry, FISH, mantaGeometry, sharkGeometry, swimmerLight, turtleGeometry } from './ReefCreatures'
 import { jellyfish } from './ReefJelly'
-import { useSwimmers } from './ReefSwimmerSet'
+import { reefThreats, useSwimmers } from './ReefSwimmerSet'
 import { CRABS, createSchool, GLASS, mantaPath, pose, schoolPath, stepSchool } from './ReefSwim'
 
 // Everything alive outside the Reef Dome's glass, and the crabs on the sand
@@ -23,10 +23,14 @@ const SCHOOLS = [
     { kind: 'anthias', count: 40, near: 1.42, sway: 0.12, height: 4.6, climb: 1.4, speed: -1.0, spread: [1.3, 0.8, 2.6], size: 0.75, seed: 5.5 },
 ]
 
-function School({ plan, threats, share }) {
+function School({ plan, threats, schools, share }) {
     const count = Math.max(6, Math.round(plan.count * share))
     const mesh = useSwimmers(plan.kind, FISH[plan.kind], count)
     const school = useMemo(() => createSchool({ ...plan, count }, seeded(Math.round(plan.seed * 100))), [plan, count])
+    useEffect(() => {
+        schools.push(school)
+        return () => { schools.splice(schools.indexOf(school), 1) }
+    }, [schools, school])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), at: new THREE.Vector3(), face: new THREE.Vector3() }), [])
     const reduced = useMemo(() => prefersReducedMotion(), [])
     useFrame(({ clock }, delta) => {
@@ -55,7 +59,7 @@ const TURTLE = { near: 1.4, sway: 0.09, height: 3.6, climb: 1.7, seed: 4.1 }
 // A lone swimmer on its way along `path(u, out)` at `pace` radians a second, its
 // heading eased and its bank taken from how hard it is turning.
 function useCruiser(mesh, { path, pace, start, size, lean, reach }, stroke) {
-    const state = useMemo(() => ({ u: start, at: new THREE.Vector3(), next: new THREE.Vector3(), face: new THREE.Vector3(0, 0, 1), was: 0, turn: 0, matrix: new THREE.Matrix4(), first: true, x: 0, y: -99, z: 0, reach }), [start, reach])
+    const state = useMemo(() => ({ u: start, at: new THREE.Vector3(), next: new THREE.Vector3(), face: new THREE.Vector3(0, 0, 1), pushed: new THREE.Vector3(), was: 0, turn: 0, matrix: new THREE.Matrix4(), first: true, x: 0, y: -99, z: 0, reach }), [start, reach])
     useFrame(({ clock }, delta) => {
         const dt = Math.min(delta, 0.05)
         const t = clock.elapsedTime
@@ -63,7 +67,14 @@ function useCruiser(mesh, { path, pace, start, size, lean, reach }, stroke) {
         state.u += pace * swim.pace * dt
         path(state.u, state.at)
         path(state.u + Math.sign(pace) * 0.03, state.next)
-        state.next.sub(state.at).normalize()
+        state.next.sub(state.at)
+        if (swim.push) {
+            // Off its beat after something: its way is what it swims plus how fast it is drawn aside.
+            state.next.multiplyScalar(Math.abs(pace) * swim.pace / 0.03).addScaledVector(swim.push, 1 / Math.max(dt, 0.001)).addScaledVector(state.pushed, -1 / Math.max(dt, 0.001))
+            state.pushed.copy(swim.push)
+            state.at.add(swim.push)
+        }
+        state.next.normalize()
         const heading = Math.atan2(state.next.x, state.next.z)
         if (state.first) { state.face.copy(state.next); state.was = heading; state.first = false }
         const change = Math.atan2(Math.sin(heading - state.was), Math.cos(heading - state.was)) / Math.max(dt, 0.001)
@@ -80,15 +91,36 @@ function useCruiser(mesh, { path, pace, start, size, lean, reach }, stroke) {
     return state
 }
 
-function Shark({ threats }) {
+// How a charge goes: drawn off its beat, through the school, and back (0 → 1 → 0).
+const HUNT_SECONDS = 6.5
+const lunge = p => (p > 0 && p < 1 ? THREE.MathUtils.smoothstep(p, 0, 0.42) * (1 - THREE.MathUtils.smoothstep(p, 0.5, 1)) : 0)
+
+function Shark({ threats, schools }) {
     const mesh = useSwimmers('shark', sharkGeometry, 1)
-    const swim = useMemo(() => ({ phase: 0, side: 1, up: 1, bend: 0.34, pace: 1, lift: 0 }), [])
-    // Unhurried, but every so often a burst that sends the fish flying.
-    const state = useCruiser(mesh, { path: (u, out) => schoolPath(SHARK, u, out), pace: 0.075, start: 0.6, size: 1, lean: 0.9, reach: 3.4 }, (t, dt) => {
-        const burst = Math.max(0, Math.sin(t * 0.19)) ** 12
-        swim.pace = 0.85 + 1.5 * burst
-        swim.side = 0.75 + 0.55 * burst
-        swim.phase += dt * (2.6 + 5 * burst)
+    const swim = useMemo(() => ({ phase: 0, side: 1, up: 1, bend: 0.34, pace: 1, lift: 0, push: new THREE.Vector3() }), [])
+    const hunt = useMemo(() => ({ prey: null, start: -99, next: 5, beat: new THREE.Vector3(), heart: new THREE.Vector3(), drive: 0 }), [])
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    // Unhurried, until a school comes within reach: then it drives straight
+    // through the heart of it and the fish fly apart.
+    const state = useCruiser(mesh, { path: (u, out) => schoolPath(SHARK, u, out), pace: 0.075, start: 0.6, size: 1, lean: 0.9, reach: 4.6 }, (t, dt, at) => {
+        schoolPath(SHARK, at.u, hunt.beat)
+        if (!hunt.prey && !reduced && t > hunt.next) {
+            let nearest = 9
+            for (const school of schools) {
+                const away = schoolPath(school, school.u, hunt.heart).distanceTo(hunt.beat)
+                if (away < nearest) { nearest = away; hunt.prey = school }
+            }
+            if (hunt.prey) hunt.start = t
+        }
+        const p = (t - hunt.start) / HUNT_SECONDS
+        if (hunt.prey) {
+            schoolPath(hunt.prey, hunt.prey.u, swim.push).sub(hunt.beat).multiplyScalar(lunge(p))
+            if (p >= 1) { hunt.prey = null; hunt.next = t + 9 + 9 * ((t * 3.7) % 1); swim.push.set(0, 0, 0) }
+        }
+        hunt.drive += ((hunt.prey && p < 0.6 ? 1 : 0) - hunt.drive) * (1 - Math.exp(-dt * 3.5))
+        swim.pace = 0.85 + 0.9 * hunt.drive
+        swim.side = 0.75 + 0.75 * hunt.drive
+        swim.phase += dt * (2.6 + 7.5 * hunt.drive)
         return swim
     })
     useEffect(() => {
@@ -203,12 +235,13 @@ function Crabs({ quality }) {
 }
 
 export function ReefSwimmers({ quality }) {
-    const threats = useMemo(() => [], [])
+    const threats = reefThreats
+    const schools = useMemo(() => [], [])
     const time = useRef(swimmerLight.time)
     useFrame(({ clock }) => { time.current.value = clock.elapsedTime })
     return <group>
-        {SCHOOLS.map((plan, index) => <School key={index} plan={plan} threats={threats} share={quality === 'high' ? 1 : 0.4} />)}
-        <Shark threats={threats} />
+        {SCHOOLS.map((plan, index) => <School key={index} plan={plan} threats={threats} schools={schools} share={quality === 'high' ? 1 : 0.4} />)}
+        <Shark threats={threats} schools={schools} />
         <Manta />
         <Turtle />
         <Jellyfish quality={quality} />

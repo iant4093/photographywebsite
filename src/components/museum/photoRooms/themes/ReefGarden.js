@@ -177,59 +177,68 @@ export function seagrassGeometry(seed, shoots = 9) {
     return bake(parts)
 }
 
-// Giant kelp `height` metres tall (one of a few heights; scaled uniformly):
-// a holdfast, a slender stipe wandering up, and blades set alternately along
-// it, each on a gas-filled float, crowded into a drooping canopy at the top.
+// A stand of giant kelp, its tallest stipe about `height` metres: three to
+// five stipes from one holdfast, each its own height and lean, with broad
+// crinkled blades set alternately along it on gas-filled floats, small and
+// ragged low down, long and crowded in a drooping canopy at the top.
 export function giantKelpGeometry(seed, height) {
     const random = seeded(seed)
-    const parts = []
-    const path = []
-    for (let step = 0; step <= 8; step += 1) {
-        const t = step / 8
-        path.push(new THREE.Vector3(Math.sin(t * 3 + seed) * 0.25 * t, t * height, Math.cos(t * 2.3 + seed) * 0.2 * t))
-    }
-    const curve = new THREE.CatmullRomCurve3(path)
-    const stipe = C('#5a4a1e')
-    parts.push([new THREE.TubeGeometry(curve, 14, 0.018, 4), stipe])
-    parts.push([rockGeometry(seed, 0.09, 0, 0.5), C('#4a3a1a')])
-    const bladeColour = C('#6a6a1e')
-    const tipColour = C('#b8a040')
-    const floatColour = C('#8a7a2a')
-    for (let y = 0.8; y < height + 0.4; y += 0.42 + random() * 0.3) {
-        const t = Math.min(1, y / height)
-        const at = curve.getPointAt(t)
-        const angle = random() * Math.PI * 2
-        const out = [Math.cos(angle), Math.sin(angle)]
-        // The canopy's blades hang over; lower down they reach up and out.
-        const droop = y > height - 1.2 ? 0.9 + random() * 0.5 : 0.35 + random() * 0.25
-        const length = 0.8 + random() * 0.5
-        const width = 0.07 + random() * 0.05
-        parts.push([new THREE.SphereGeometry(0.035, 4, 2).scale(1, 1.5, 1).translate(at.x + out[0] * 0.04, at.y, at.z + out[1] * 0.04), floatColour])
-        const rows = 5
-        const positions = []
-        const indices = []
-        for (let row = 0; row <= rows; row += 1) {
-            const s = row / rows
-            const reach = 0.05 + s * length * Math.sin(droop)
-            const rise = s * length * Math.cos(droop) - (droop > 0.9 ? s * s * length * 0.5 : 0)
-            const cx = at.x + out[0] * reach
-            const cz = at.z + out[1] * reach
-            const w = width * Math.sin(Math.PI * Math.min(1, 0.15 + s * 0.95)) + 0.008
-            const ruffle = Math.sin(s * 17 + y) * 0.015
-            for (const side of [-1, 0, 1]) {
-                positions.push(cx - out[1] * w * side, at.y + rise + (side ? ruffle * side : 0.01), cz + out[0] * w * side)
-            }
-            if (row < rows) {
-                const i = row * 3
-                indices.push(i, i + 1, i + 3, i + 1, i + 4, i + 3, i + 1, i + 2, i + 4, i + 2, i + 5, i + 4)
-            }
+    const parts = [[rockGeometry(seed, 0.2, 0, 0.5), C('#4a3a1a')]]
+    const bladeColour = C('#59661a')
+    const tipColour = C('#b9a93c')
+    const rust = C('#8a5420')
+    const floatColour = C('#a8963a')
+    const stipes = 3 + Math.floor(random() * 2.99)
+    for (let stem = 0; stem < stipes; stem += 1) {
+        const tall = height * (stem ? 0.42 + random() * 0.5 : 1)
+        const way = stem / stipes * Math.PI * 2 + random()
+        const lean = (stem ? 0.5 + random() * 0.8 : 0.2) * (0.5 + tall / 12)
+        const twist = random() * 6
+        const path = []
+        for (let step = 0; step <= 7; step += 1) {
+            const t = step / 7
+            path.push(new THREE.Vector3(Math.cos(way) * (0.08 + lean * t ** 1.4) + Math.sin(t * 5 + twist) * 0.22 * t, t * tall, Math.sin(way) * (0.08 + lean * t ** 1.4) + Math.cos(t * 4 + twist) * 0.2 * t))
         }
-        const geometry = new THREE.BufferGeometry()
-        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-        geometry.setIndex(indices)
-        geometry.computeVertexNormals()
-        const base = at.y
-        parts.push([geometry, p => bladeColour.clone().lerp(tipColour, Math.min(1, Math.abs(p.y - base) / length + t * 0.3))])
+        const curve = new THREE.CatmullRomCurve3(path)
+        parts.push([new THREE.TubeGeometry(curve, Math.round(6 + tall), 0.024, 3), C('#6a5a20')])
+        let angle = random() * 6
+        for (let y = 0.5; y < tall + 0.3; y += (y > tall - 1.4 ? 0.2 : 0.4) + random() * 0.22) {
+            const t = Math.min(1, y / tall)
+            const at = curve.getPointAt(t)
+            angle += 2.4 + random() * 0.8
+            const out = [Math.cos(angle), Math.sin(angle)]
+            // The canopy's blades hang over; lower down they reach up and out.
+            const droop = y > tall - 1.4 ? 1.0 + random() * 0.7 : 0.45 + random() * 0.4
+            const length = (0.55 + 0.75 * t) * (0.8 + random() * 0.6)
+            const width = (0.11 + random() * 0.09) * (0.7 + 0.5 * t)
+            const old = random() < 0.16
+            parts.push([new THREE.SphereGeometry(0.045, 4, 2).scale(1, 1.6, 1).translate(at.x + out[0] * 0.05, at.y, at.z + out[1] * 0.05), floatColour])
+            const rows = 5
+            const positions = []
+            const indices = []
+            const tilt = (random() - 0.5) * 0.9
+            for (let row = 0; row <= rows; row += 1) {
+                const s = row / rows
+                const reach = 0.05 + s * length * Math.sin(droop)
+                const rise = s * length * Math.cos(droop) - (droop > 0.95 ? s * s * length * 0.7 : s * s * length * 0.25)
+                const cx = at.x + out[0] * reach
+                const cz = at.z + out[1] * reach
+                const w = width * Math.sin(Math.PI * Math.min(1, 0.1 + s * 0.9)) ** 0.7 + 0.006
+                const ruffle = Math.sin(row * 2.6 + y * 3) * 0.05 * (0.4 + s)
+                for (const side of [-1, 0, 1]) {
+                    positions.push(cx - out[1] * w * side, at.y + rise + (side ? ruffle * side + tilt * w * side : 0.03), cz + out[0] * w * side)
+                }
+                if (row < rows) {
+                    const i = row * 3
+                    indices.push(i, i + 1, i + 3, i + 1, i + 4, i + 3, i + 1, i + 2, i + 4, i + 2, i + 5, i + 4)
+                }
+            }
+            const geometry = new THREE.BufferGeometry()
+            geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+            geometry.setIndex(indices)
+            geometry.computeVertexNormals()
+            parts.push([geometry, p => bladeColour.clone().lerp(old ? rust : tipColour, Math.min(1, 0.75 * Math.hypot(p.x - at.x, p.z - at.z) / length + (old ? 0.45 : t * 0.25)))])
+        }
     }
     return bake(parts)
 }
