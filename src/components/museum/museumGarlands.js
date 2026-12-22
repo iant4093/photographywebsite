@@ -172,7 +172,7 @@ export function garlandLengths(look) {
     const piece = make => {
         const [green, trim, lights] = [[], [], []]
         make(green, trim, lights)
-        return { green: merged(green), trim: merged(trim), lights: style.lights ? lights : [] }
+        return { green: merged(green), trim: trim.length ? merged(trim) : null, lights: style.lights ? lights : [] }
     }
     const long = { size: style.size, segments: 1, tones: style.tones, outward }
     const made = {
@@ -227,6 +227,6 @@ export function hangSwags(places, [ax, ay, az], [bx, , bz], facing, nominal = SW
 // Everything hung at `places` ({ swag, knot, arch, wreath }: matrices), a geometry a draw.
 export function hangGarlands(look, places) {
     const made = garlandLengths(look)
-    const each = part => Object.entries(places).filter(([, list]) => list.length).map(([name, list]) => [made[name][part], list])
+    const each = part => Object.entries(places).filter(([name, list]) => list.length && made[name][part]).map(([name, list]) => [made[name][part], list])
     return { green: copied(each('green')), trim: copied(each('trim')), glow: copiedPoints(each('lights')) }
 }
