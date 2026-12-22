@@ -20,7 +20,8 @@ import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
 import { createMuseumAvatarStance } from './museumAvatarStance'
 import { createMuseumAvatarBenchPose } from './museumAvatarBench'
 import { createMuseumAvatarJump } from './museumAvatarJump'
-import { museumGaitRate, museumRunClip, museumRunWeight } from './museumAvatarRun'
+import { MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, museumRunClip, museumRunWeight } from './museumAvatarRun'
+import { museumLooseWalk, museumRelaxedClip } from './museumAvatarWalk'
 import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
 import { addMuseumEyeGlints, tuneMuseumAvatarMaterials } from './museumAvatarLook'
 import { museumEmoteFace } from './museumGestures'
@@ -243,22 +244,37 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const restHip = bones.Hips.position.clone()
 
     const mixer = new AnimationMixer(scene)
-    const idle = mixer.clipAction(museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Idle')).clip).play()
+    const modelSeed = museumAvatarSeed(avatarId ?? visitorId)
+    const hands = { scene, pose, bones, seed: modelSeed }
     const walking = museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Walk'))
-    const walk = mixer.clipAction(walking.clip).setEffectiveWeight(0).play()
+    const [idleClip, walkClip] = [museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Idle')).clip, walking.clip]
+        .map(clip => museumRelaxedClip(clip, hands))
+    const idle = mixer.clipAction(idleClip).play()
+    // The captured walk, loosened up once per model over the same footsteps (museumAvatarWalk).
+    const captured = mixer.clipAction(walkClip).setEffectiveWeight(0).play()
+    const capturedContacts = createMuseumAvatarFootfalls(scene, mixer, idle, captured, bones).contacts
+    const looseWalk = capturedContacts.length === 2
+        ? museumLooseWalk({ scene, mixer, idle, walk: captured, bones, pose, standScale, contacts: capturedContacts, seed: modelSeed }) : walkClip
+    if (looseWalk !== walkClip) {
+        captured.stop()
+        mixer.uncacheAction(walkClip)
+    }
+    const walk = mixer.clipAction(looseWalk).setEffectiveWeight(0).play()
     // Play the stride at the visitor's real speed so the planted foot stays put.
     const strideSpeed = walking.stride * bones.Hips.parent.getWorldScale(new Vector3()).x * standScale || 1.2
     const footfalls = createMuseumAvatarFootfalls(scene, mixer, idle, walk, bones)
     const stance = createMuseumAvatarStance(scene, mixer, idle, walk, bones)
-    // A real run (museumAvatarRun), each model's own, blended in by speed on
-    // the walk's own cycle. It holds two strides, so the clip is placed by a
-    // running count of strides rather than played by the mixer.
+    // A real jog and run (museumAvatarRun), each model's own, blended in by
+    // speed on the walk's own cycle. They hold two strides, so the clips are
+    // placed by a running count of strides rather than played by the mixer.
     const walkDuration = walk.getClip().duration
     const contacts = footfalls.contacts.length === 2 ? footfalls.contacts : [0, walkDuration / 2]
-    const running = museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts,
-        seed: museumAvatarSeed(avatarId ?? visitorId) })
-    const run = mixer.clipAction(running.clip).setEffectiveWeight(0).setEffectiveTimeScale(0).play()
+    const gait = { scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed: modelSeed }
+    const running = museumRunClip(gait)
+    const jogging = museumRunClip({ ...gait, config: MUSEUM_AVATAR_JOG })
+    const [run, jog] = [running, jogging].map(({ clip }) => mixer.clipAction(clip).setEffectiveWeight(0).setEffectiveTimeScale(0).play())
     const runStride = running.clip.duration / running.cycles
+    const jogStride = jogging.clip.duration / jogging.cycles
     // Metres one walk cycle covers when played at its own pace.
     const walkCycle = strideSpeed * walkDuration
     idle.time = idle.getClip().duration * seed
@@ -284,6 +300,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     let crouchWeight = 0
     let walkWeight = 0
     let runWeight = 0
+    let jogWeight = 0
     // The stride holds still in the air, so a running jump keeps its split.
     let airHold = 0
     let emoteWeight = 0
@@ -358,21 +375,27 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 airHold = MathUtils.damp(airHold, airborne && !portal ? 1 : 0, 24, delta)
                 idle.setEffectiveWeight(1 - walkWeight)
                 // Walking backwards or crouched stays a walk.
-                runWeight = MathUtils.damp(runWeight, emote || locomotion.state.backward || crouch > 0.3 ? 0 : museumRunWeight(speed), 5, delta)
+                const walkOnly = Boolean(emote) || locomotion.state.backward || crouch > 0.3
+                runWeight = MathUtils.damp(runWeight, walkOnly ? 0 : museumRunWeight(speed), 5, delta)
+                // Slowing right down keeps the jog's stride until the feet settle, rather than breaking into a walk for two frames.
+                if (walkOnly || speed > 0.85) jogWeight = MathUtils.damp(jogWeight, walkOnly ? 0 : museumJogWeight(speed), 8, delta)
                 // One shared cycle: the cadence and stride both grow with speed, so a planted foot keeps pace with the floor.
                 const rate = (locomotion.state.backward ? -1 : 1)
-                    * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle), 3.2) * (1 - airHold)
-                walk.setEffectiveWeight(walkWeight * (1 - runWeight)).setEffectiveTimeScale(rate * walkDuration)
+                    * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle, jogWeight, jogging.cycle), 3.2) * (1 - airHold)
+                walk.setEffectiveWeight(walkWeight * (1 - jogWeight) * (1 - runWeight)).setEffectiveTimeScale(rate * walkDuration)
+                jog.setEffectiveWeight(walkWeight * jogWeight * (1 - runWeight))
                 run.setEffectiveWeight(walkWeight * runWeight)
                 strides += rate * delta
-                run.time = (((strides % running.cycles) + running.cycles) % running.cycles) * runStride
+                const strideTime = ((strides % running.cycles) + running.cycles) % running.cycles
+                run.time = strideTime * runStride
+                jog.time = strideTime * jogStride
                 const walkTime = walk.time
                 mixer.update(delta)
                 // Keep the count on the walk's own phase, which footfalls follow.
                 const drift = walk.time / walkDuration - (((strides % 1) + 1) % 1)
                 strides += drift - Math.round(drift)
                 stance.apply(1 - walkWeight)
-                runMotion.update(delta, { speed, gait: walkWeight, run: runWeight, cycle: strides,
+                runMotion.update(delta, { speed, gait: walkWeight, run: runWeight, jog: jogWeight, cycle: strides,
                     forwardSpeed: locomotion.state.forwardSpeed, yawRate: locomotion.state.yawRate,
                     enabled: !emote && !portal && airHold < .5 })
                 // A shuffle into an emote or a faded-out stride makes no sound.
