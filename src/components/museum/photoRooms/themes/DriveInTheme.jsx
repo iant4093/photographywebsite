@@ -2,7 +2,6 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { boughTexture, firGeometry, grassTuft, grassTuftTexture, leafClumpTexture, leafyGeometry, treeMaterial } from './treeCards'
 import { box, glowPointsMaterial, partsBuilder, transform } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites, Merged } from './DriveInRooftopMerged'
@@ -14,6 +13,8 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInProps'
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
+import { LightStrings, Moths, NeonSign, WetMirror } from './DriveInRooftopMotion'
+import { neonLevelAt } from './DriveInRooftopNeon'
 import DriveInLife from './DriveInLife'
 import { ArrivingCar, Cars } from './DriveInCars'
 import { carPiece } from './DriveInCarShapes'
@@ -23,7 +24,7 @@ import { CANVAS, CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, standShell, tile
 import { detailed } from './roomSurfaces'
 import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BINS, DRIVE_IN_BLANKET, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_GATE,
     DRIVE_IN_LAMPS, DRIVE_IN_MARQUEE, DRIVE_IN_POLES, DRIVE_IN_ROWS, DRIVE_IN_TABLES, DRIVE_IN_TOWER as TOWER, driveInArcPoint, fitSignLine } from '../../../../utils/museumDriveInLot'
-import { useHappenings, useSeason } from './roomLife'
+import { prefersReducedMotion, useHappenings, useSeason } from './roomLife'
 import './roomSounds'
 
 // What happens on its own (DriveInLife.jsx, and the late arrival in DriveInCars.jsx).
@@ -41,14 +42,6 @@ const LOT = { width: 41, depth: 47.4, z: -23 }
 
 // ------------------------------------------------------------------ helpers
 
-
-// A wire hanging between two points.
-function catenary(a, b, sag, steps) {
-    return Array.from({ length: steps + 1 }, (_, step) => {
-        const t = step / steps
-        return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(Math.PI * t) * sag, a[2] + (b[2] - a[2]) * t]
-    })
-}
 
 // ----------------------------------------------------------------- textures
 
@@ -377,6 +370,7 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
         const state = reelAt(seconds() - reelStart.current)
         const showing = state.flash > 0 ? 1 + 0.6 * state.flash : state.count >= 0 ? 0.6 : 0.12
         const level = (1 + (showing - 1) * state.overlay) * (1 - 0.85 * life.hiccup)
+        life.wet.level = level
         light.current?.children.forEach((glow, index) => { glow.material.opacity = (index ? 0.08 : 0.2) * level })
         if (picture.current) picture.current.position.y = life.jitter
         dark.opacity = life.hiccup * 0.9
@@ -500,17 +494,6 @@ function ProjectionTower({ reelStart, scope, active, stucco }) {
         lamp.current?.color.setScalar(state.lamp)
         if (lampGlow.current) lampGlow.current.children[0].material.opacity = 0.95 * state.lamp
     })
-    const sign = useMemo(() => signTexture('drivein-booth', 512, 128, (context, width, height) => {
-        context.fillStyle = '#101418'
-        context.fillRect(0, 0, width, height)
-        context.font = 'bold 74px "Trebuchet MS", sans-serif'
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.shadowColor = '#7fe9ff'
-        context.shadowBlur = 22
-        context.fillStyle = '#c9f7ff'
-        context.fillText('STARLIGHT', width / 2, height / 2 + 4)
-    }), [])
     const poster = useMemo(() => signTexture('drivein-poster2', 256, 384, (context, width, height) => {
         const gradient = context.createLinearGradient(0, 0, 0, height)
         gradient.addColorStop(0, '#1c2f5a')
@@ -548,7 +531,7 @@ function ProjectionTower({ reelStart, scope, active, stucco }) {
         <mesh position={[-2.1, 2.885, TOWER.front + 0.17]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[0.2, 0.3]} />
             <meshBasicMaterial color="#ffe2b4" toneMapped={false} side={THREE.DoubleSide} /></mesh>
         <SignFrame name="booth-sign" width={3.6} height={1.0} y={signRoof + 0.62} roof={signRoof} face={1.5} depth={0.12} env={nightEnvironment()} />
-        <mesh position={[0, signRoof + 0.62, 1.505]}><planeGeometry args={[3.4, 0.85]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>
+        <NeonSign sign={BOOTH_LETTERS} position={[0, signRoof + 0.62, 1.505]} />
         <GlowSprites items={BOOTH_GLOWS} />
     </group>
 }
@@ -568,6 +551,9 @@ function ConcessionStand({ scope, active, stucco }) {
         context.fillText('Snacks', width / 2, height / 2)
     }), [])
     const shell = useMemo(() => standShell(STAND_WINDOWS), [])
+    const script = useRef(null)
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    useFrame(({ clock }) => { script.current?.color.setScalar(reduced ? 1 : neonLevelAt(clock.elapsedTime, 0.71, 0.1)) })
     useLayoutEffect(() => () => shell.dispose(), [shell])
     // The teal roof slab and plinth (painted concrete), the tile band and the canvas awning.
     const standMaterials = useMemo(() => ({
@@ -593,7 +579,7 @@ function ConcessionStand({ scope, active, stucco }) {
         {/* Neon script on the roof, on its framed backer. */}
         <SignFrame name="snacks-sign" width={4.5} height={1.5} y={4.42} roof={3.56} face={0.56} depth={0.12} posts={[-0.35, 0, 0.35]} backer="#123236"
             env={nightEnvironment()} />
-        <mesh position={[0, 4.4, 0.565]}><planeGeometry args={[4.2, 1.3]} /><meshBasicMaterial map={neon} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <mesh position={[0, 4.4, 0.565]}><planeGeometry args={[4.2, 1.3]} /><meshBasicMaterial ref={script} map={neon} transparent toneMapped={false} depthWrite={false} /></mesh>
         <GlowSprites items={STAND_GLOWS} />
     </group>
 }
@@ -611,10 +597,14 @@ function letterLine(context, text, centreX, y, width, size, min, weight = 'bold'
     context.restore()
 }
 
+const DRIVE_IN_LETTERS = { lines: [{ text: 'DRIVE-IN', height: 0.42, colour: '#35d8ff' }], tube: 0.033, stand: 0.07, faults: [4], seed: 3 }
+const BOOTH_LETTERS = { lines: [{ text: 'STARLIGHT', height: 0.5, colour: '#46dcff' }], border: { width: 3.36, height: 0.84, colour: '#ff5a9a' }, tube: 0.034, stand: 0.07, faults: [6], seed: 7 }
+const ENTRANCE_LETTERS = { lines: [{ text: 'ENTRANCE', height: 0.36, colour: '#ffb62e' }], tube: 0.027, stand: 0.055, seed: 11 }
+
 // A tall roadside marquee: neon name, chaser bulbs and a letterboard showing
 // tonight's feature (the album). The boards hang between two poles (MarqueeFrame).
 function Marquee({ position, rotationY, title }) {
-    const name = useMemo(() => signTexture('drivein-marquee-name', 1024, 384, (context, width, height) => {
+    const name = useMemo(() => signTexture('drivein-marquee-name2', 1024, 384, (context, width, height) => {
         context.fillStyle = '#0d2a35'
         context.fillRect(0, 0, width, height)
         context.strokeStyle = '#f6d58a'
@@ -630,13 +620,6 @@ function Marquee({ position, rotationY, title }) {
         context.strokeText('Starlight', width / 2, height * 0.4)
         context.fillStyle = '#fff0f6'
         context.fillText('Starlight', width / 2, height * 0.4)
-        context.font = 'bold 84px "Trebuchet MS", sans-serif'
-        context.shadowColor = '#4fe3ff'
-        context.strokeStyle = '#7febff'
-        context.lineWidth = 5
-        context.strokeText('DRIVE-IN', width / 2, height * 0.78)
-        context.fillStyle = '#e9fdff'
-        context.fillText('DRIVE-IN', width / 2, height * 0.78)
     }), [])
     const feature = (title || 'Tonight').toUpperCase().replace(/\s+/g, ' ').trim().slice(0, 40)
     const board = useMemo(() => signTexture(`drivein-letterboard2:${feature}`, 1024, 384, (context, width, height) => {
@@ -657,48 +640,67 @@ function Marquee({ position, rotationY, title }) {
         letterLine(context, 'DUSK TIL DAWN', width / 2, 320, room, 72, 52)
     }), [feature])
     const { bulbs, halos, rays } = useMemo(() => {
-        const bulbs = [[], []]
-        const halos = [[], []]
+        const bulbs = [[], [], []]
+        const halos = [[], [], []]
         const parent = transform(position, [0, rotationY, 0])
+        // Round the edge in order, so the light runs along it.
+        const [cy, w, h] = [7.0, 2.7, 1.1]
+        const edge = [[-w, h], [w, h], [w, -h], [-w, -h], [-w, h]]
         let index = 0
-        const ring = (cx, cy, width, height, spacing) => {
-            const perimeter = []
-            for (let x = -width / 2; x <= width / 2 + 1e-6; x += spacing) perimeter.push([x, height / 2], [x, -height / 2])
-            for (let y = -height / 2 + spacing; y < height / 2 - 1e-6; y += spacing) perimeter.push([-width / 2, y], [width / 2, y])
-            for (const [x, y] of perimeter) {
-                const local = [cx + x, cy + y, 0.2]
-                bulbs[index % 2].push({ position: local })
-                halos[index % 2].push({ position: new THREE.Vector3(...local).applyMatrix4(parent).toArray(), color: '#ffd27a' })
+        for (let side = 0; side < 4; side += 1) {
+            const [from, to] = [edge[side], edge[side + 1]]
+            const steps = Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) / 0.3)
+            for (let step = 0; step < steps; step += 1) {
+                const local = [from[0] + (to[0] - from[0]) * step / steps, cy + from[1] + (to[1] - from[1]) * step / steps, 0.2]
+                bulbs[index % 3].push({ position: local })
+                halos[index % 3].push({ position: new THREE.Vector3(...local).applyMatrix4(parent).toArray(), color: '#ffd27a' })
                 index += 1
             }
         }
-        ring(0, 7.0, 5.4, 2.2, 0.3)
         // A starburst on top.
-        const rays = Array.from({ length: 14 }, (_, ray) => ({ position: [0, 8.9, 0.05], rotation: [0, 0, ray / 14 * Math.PI * 2], scale: [1, 0.4 + (ray % 2) * 0.45, 1] }))
+        const rays = Array.from({ length: 14 }, (_, ray) => ({ position: [0, 0, 0], rotation: [0, 0, ray / 14 * Math.PI * 2], scale: [1, 0.4 + (ray % 2) * 0.45, 1] }))
         return { bulbs, halos, rays }
     }, [position, rotationY])
     const bulbGeometry = useMemo(() => new THREE.SphereGeometry(0.055, 8, 6), [])
-    const on = useMemo(() => [new THREE.MeshBasicMaterial({ color: '#ffe7a8', toneMapped: false }), new THREE.MeshBasicMaterial({ color: '#ffe7a8', toneMapped: false })], [])
-    const haloMaterials = useMemo(() => [glowPointsMaterial(0.75, 0.9), glowPointsMaterial(0.75, 0.9)], [])
+    const on = useMemo(() => [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: '#ffe7a8', toneMapped: false })), [])
+    const haloMaterials = useMemo(() => [0, 1, 2].map(() => glowPointsMaterial(0.75, 0.9)), [])
+    const filament = useMemo(() => ({ hot: new THREE.Color('#fff0c0'), cold: new THREE.Color('#4a2c12') }), [])
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    const script = useRef(null)
+    const star = useRef(null)
     const ray = useMemo(() => new THREE.BoxGeometry(0.06, 1.0, 0.04).translate(0, 0.55, 0), [])
     const gold = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffcf6a', toneMapped: false }), [])
     // The sign boxes: painted sheet steel, rain-streaked.
     const steel = useMemo(() => detailed('paint', { color: '#3d4247', metalness: 0.7, roughness: 0.4, envMap: nightEnvironment(), envMapIntensity: 1 }), [])
-    // Chase: the two sets of bulbs trade places.
+    // The chase: a third of the bulbs flare in turn, each cooling slowly after.
+    // Every so often the whole edge blinks twice together, then runs on.
     useFrame(({ clock }) => {
-        const phase = Math.floor(clock.elapsedTime * 2.6) % 2
-        on.forEach((material, set) => { material.color.set(set === phase ? '#fff0c0' : '#6a4a22') })
-        haloMaterials.forEach((material, set) => { material.opacity = set === phase ? 0.95 : 0.12 })
+        const t = clock.elapsedTime
+        const show = t % 14
+        on.forEach((material, set) => {
+            const p = (t * 1.5 - set / 3 + 1) % 1
+            let level = p < 0.1 ? p / 0.1 : Math.exp(-(p - 0.1) * 4.2)
+            if (show > 12) level = Math.max(0, Math.sin((show - 12) * Math.PI * 2)) ** 0.5
+            if (reduced) level = 0.7
+            material.color.copy(filament.cold).lerp(filament.hot, level)
+            haloMaterials[set].opacity = 0.08 + 0.87 * level
+        })
+        script.current?.color.setScalar(reduced ? 1 : neonLevelAt(t, 0.43, 0.12))
+        if (star.current) {
+            star.current.rotation.z = reduced ? 0 : t * 0.12
+            star.current.scale.setScalar(reduced ? 1 : 1 + 0.07 * Math.sin(t * 2.1) + 0.03 * Math.sin(t * 5.3))
+        }
     })
     return <group>
         <group position={position} rotation={[0, rotationY, 0]}>
             <MarqueeFrame env={nightEnvironment()} />
             <mesh material={steel} position={[0, 7.0, -0.08]}><boxGeometry args={[5.8, 2.6, 0.3]} /></mesh>
-            <mesh position={[0, 7.0, 0.08]}><planeGeometry args={[5.2, 1.95]} /><meshBasicMaterial map={name} toneMapped={false} /></mesh>
+            <mesh position={[0, 7.0, 0.08]}><planeGeometry args={[5.2, 1.95]} /><meshBasicMaterial ref={script} map={name} toneMapped={false} /></mesh>
+            <NeonSign sign={DRIVE_IN_LETTERS} position={[0, 6.42, 0.1]} />
             <mesh material={steel} position={[0, 4.55, -0.06]}><boxGeometry args={[5.0, 1.9, 0.26]} /></mesh>
             <mesh position={[0, 4.55, 0.08]}><planeGeometry args={[4.7, 1.62]} /><meshBasicMaterial map={board} toneMapped={false} color="#f2ead6" /></mesh>
             {bulbs.map((items, set) => <Instances key={set} geometry={bulbGeometry} material={on[set]} items={items} />)}
-            <Instances geometry={ray} material={gold} items={rays} />
+            <group ref={star} position={[0, 8.9, 0.05]}><Instances geometry={ray} material={gold} items={rays} /></group>
             <mesh position={[0, 8.9, 0.08]}><circleGeometry args={[0.22, 16]} /><meshBasicMaterial color="#fff2c8" toneMapped={false} /></mesh>
             <GlowSprites items={MARQUEE_GLOWS} />
         </group>
@@ -787,70 +789,13 @@ function TrashBins({ bins }) {
     </group>
 }
 
-// Warm bulbs and pennant bunting strung on sagging wires.
-function strandParts(lights, bunting) {
-    return prebuilt(`drivein-strands:${lights}:${bunting}`, () => {
-        const random = seeded(13)
-        const lines = []
-        const bulbs = []
-        const flags = []
-        const colours = ['#d8322c', '#f3efe4', '#2f6fbf', '#f2c230', '#2f9c95']
-        for (const [a, b, sag] of lights) {
-            const points = catenary(a, b, sag, 18)
-            lines.push(points)
-            points.forEach((point, index) => {
-                if (index % 2 === 1) bulbs.push({ position: [point[0], point[1] - 0.08, point[2]], color: random() < 0.15 ? '#ffb27a' : '#ffd9a0' })
-            })
-        }
-        for (const [a, b, sag] of bunting) {
-            const steps = Math.max(6, Math.round(Math.hypot(b[0] - a[0], b[2] - a[2]) / 0.42))
-            const points = catenary(a, b, sag, steps)
-            lines.push(points)
-            points.forEach((point, index) => {
-                if (!index) return
-                const previous = points[index - 1]
-                // No pennant right at either end, where the line is tied off.
-                if (index === 1 || index === points.length - 1) return
-                const mid = previous.map((value, axis) => (value + point[axis]) / 2)
-                flags.push({ position: mid, rotation: [0, -Math.atan2(point[2] - previous[2], point[0] - previous[0]), Math.atan2(point[1] - previous[1], Math.hypot(point[0] - previous[0], point[2] - previous[2]))],
-                    color: colours[index % colours.length] })
-            })
-        }
-        // The wires as thin cables, a socket over each bulb.
-        const parts = lines.map(points => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point))), points.length * 2, 0.009, 4, false).toNonIndexed())
-        for (const { position: [x, y, z] } of bulbs) parts.push(new THREE.CylinderGeometry(0.02, 0.026, 0.07, 8).translate(x, y + 0.085, z).toNonIndexed())
-        const wire = mergeGeometries(parts)
-        parts.forEach(part => part.dispose())
-        // Each span's bounds, for clipping checks in development.
-        wire.userData.parts = lines.flatMap(points => points.slice(1).map((point, index) => new THREE.Box3().setFromPoints([new THREE.Vector3(...points[index]),
-            new THREE.Vector3(...point)]).expandByScalar(0.01)))
-        return { wire, bulbs, flags }
-    })
-}
-
-function Strands({ lights = [], bunting = [], poles = [] }) {
-    const { wire, bulbs, flags } = useMemo(() => strandParts(lights, bunting), [lights, bunting])
-    useLayoutEffect(() => () => wire.dispose(), [wire])
-    const bulb = useMemo(() => new THREE.SphereGeometry(0.065, 10, 8), [])
-    const bulbMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffe0aa', toneMapped: false }), [])
-    const flag = useMemo(() => {
-        const shape = new THREE.Shape()
-        shape.moveTo(-0.17, 0)
-        shape.lineTo(0.17, 0)
-        shape.lineTo(0, -0.34)
-        shape.lineTo(-0.17, 0)
-        return new THREE.ShapeGeometry(shape)
-    }, [])
-    const cloth = useMemo(() => detailed('cloth', { color: '#ffffff', roughness: 0.85, side: THREE.DoubleSide }, { tile: 0.1 }), [])
+// The timber poles the warm bulbs over the picnic tables are strung from
+// (the strings themselves swing in the wind: LightStrings).
+function StringPoles({ poles }) {
     const pole = useMemo(() => new THREE.CylinderGeometry(0.07, 0.09, 4.4, 8), [])
     const wood = useMemo(() => new THREE.MeshStandardMaterial({ map: woodTexture(), color: '#8a7a6a', ...reliefMaps(woodTexture(), { strength: 2.4, roughness: [0.95, 0.75] }) }), [])
-    return <group>
-        <mesh name="strand-wires" geometry={wire}><meshStandardMaterial color="#121110" roughness={0.6} /></mesh>
-        <Instances geometry={bulb} material={bulbMaterial} items={bulbs.map(({ position }) => ({ position }))} />
-        <GlowPoints items={bulbs} size={0.75} opacity={0.75} />
-        {flags.length > 0 && <Instances geometry={flag} material={cloth} items={flags} />}
-        {poles.length > 0 && <Instances geometry={pole} material={wood} items={poles.map(([x, z]) => ({ position: [x, 2.2, z] }))} />}
-    </group>
+    const items = useMemo(() => poles.map(([x, z]) => ({ position: [x, 2.2, z] })), [poles])
+    return <Instances geometry={pole} material={wood} items={items} />
 }
 
 // Low puddles of rainwater: dark, glassy, mirroring the screen and the sky.
@@ -1050,16 +995,14 @@ const POLE_TOP = 4.3
 const [POLE_A, POLE_B] = DRIVE_IN_POLES.map(([x, z]) => [x, POLE_TOP, z])
 const STAND_CORNER = [DRIVE_IN_BUILDING.right + 0.1, 3.45, -0.25]
 const GATE_POSTS = [-1, 1].map(side => [DRIVE_IN_GATE.x + side * 2.4, 4.5, DRIVE_IN_GATE.fenceZ - 0.17])
-const STRANDS = {
-    poles: DRIVE_IN_POLES,
-    lights: [
-        [STAND_CORNER, POLE_A, 0.6], [POLE_A, POLE_B, 0.6], [STAND_CORNER, POLE_B, 0.7],
-        [POLE_B, [18.92, 5.3, -12], 0.5],
-    ],
-    bunting: [
-        [[DRIVE_IN_BUILDING.left - 0.25, 3.5, -0.25], GATE_POSTS[1], 0.5],
-    ],
-}
+const strand = (from, to, sag) => ({ from, to, sag, bulbs: Math.round(Math.hypot(to[0] - from[0], to[2] - from[2]) / 0.8), colours: ['#ffd9a0', '#ffd9a0', '#ffcf8c', '#ffb27a'], size: 0.06 })
+const STRANDS = [strand(STAND_CORNER, POLE_A, 0.6), strand(POLE_A, POLE_B, 0.6), strand(STAND_CORNER, POLE_B, 0.7), strand(POLE_B, [18.92, 5.3, -12], 0.5)]
+const BUNTING = [{ from: [DRIVE_IN_BUILDING.left - 0.25, 3.5, -0.25], to: GATE_POSTS[1], sag: 0.5, flags: 11 }]
+// Where the moths are: under the heads of the lamp posts.
+const LAMP_HEADS = DRIVE_IN_LAMPS.map(([x, z, angle]) => [x + Math.cos(angle) * 1.2, 5.8, z - Math.sin(angle) * 1.2])
+// What the puddles and the damp lot mirror besides the picture: the snack bar's windows and neon, and the projector's port.
+const MIRRORED = [{ position: [6.6, 1.55, 0.1], width: 5.6, height: 1.1, axis: 'z', colour: '#ffbf7a', power: 1.1 }, { position: [6.6, 4.4, 1.7], width: 3.6, height: 0.9, axis: 'z', colour: '#ff4f7a', power: 1 },
+    { position: [0, 5.2, 0.4], width: 1.3, height: 0.7, axis: 'z', colour: '#fff1cf', power: 1 }, { position: [-23.4, 6, 3.2], width: 5, height: 4.4, axis: 'z', colour: '#ff9ac0', power: 0.7 }]
 
 const plaidTexture = () => paintedTexture('drivein-plaid', 256, context => {
     context.fillStyle = '#b8322c'
@@ -1091,19 +1034,12 @@ function EntranceGate() {
     const { x, fenceZ } = DRIVE_IN_GATE
     // The sign's painted steel box.
     const signBox = useMemo(() => detailed('paint', { color: '#14181c', roughness: 0.6 }), [])
-    const sign = useMemo(() => signTexture('drivein-entrance', 1024, 192, (context, width, height) => {
+    const sign = useMemo(() => signTexture('drivein-entrance2', 1024, 192, (context, width, height) => {
         context.fillStyle = '#122a33'
         context.fillRect(0, 0, width, height)
         context.strokeStyle = '#f6d58a'
         context.lineWidth = 8
         context.strokeRect(10, 10, width - 20, height - 20)
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.font = 'bold 104px "Trebuchet MS", sans-serif'
-        context.shadowColor = '#ffcf6a'
-        context.shadowBlur = 20
-        context.fillStyle = '#fff2cf'
-        context.fillText('ENTRANCE', width / 2, height / 2 + 4)
     }), [])
     const bulbs = useMemo(() => Array.from({ length: 15 }, (_, index) => ({ position: [x - 2.1 + index * 0.3, 4.95, fenceZ + 0.15], color: '#ffd9a0' })), [x, fenceZ])
     return <group>
@@ -1111,6 +1047,7 @@ function EntranceGate() {
         <mesh material={signBox} position={[x, 4.2, fenceZ]}><boxGeometry args={[3.8, 0.78, 0.12]} /></mesh>
         {[-1, 1].map(side => <mesh key={side} position={[x, 4.2, fenceZ + side * 0.065]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
             <planeGeometry args={[3.6, 0.66]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>)}
+        <NeonSign sign={ENTRANCE_LETTERS} position={[x, 4.2, fenceZ - 0.068]} rotation={[0, Math.PI, 0]} />
         <GlowPoints items={bulbs} size={0.6} opacity={0.85} />
         <Glow position={[x, 4.2, fenceZ - 0.8]} color="#ffcf6a" size={5} opacity={0.22} />
     </group>
@@ -1160,7 +1097,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     // `life` carries their levels to the screen, the beam and the sky).
     const states = useHappenings(world, HAPPENINGS, visible)
     const season = useSeason()
-    const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color(), nudge: null }), [])
+    const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color(), nudge: null, cloth: new THREE.Color(0.4, 0.4, 0.45), wet: { level: 1, rain: 0 } }), [])
     const sky = useRef(null)
     const anchor = useRef(null)
     // The projector's whirr from the booth, and the buzz of the neon.
@@ -1182,6 +1119,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
             <planeGeometry args={[LOT.width, LOT.depth]} />
         </mesh>
         <Puddles puddles={quality === 'high' ? PUDDLES : PUDDLES.slice(0, 7)} />
+        {quality === 'high' && <WetMirror area={[0, LOT.z, LOT.width, LOT.depth]} puddles={PUDDLES} screen={world.screen} photo={photo} signs={MIRRORED} damp={0.34} state={life.wet} strength={2.6} />}
         <Surroundings quality={quality} lot={lot} />
         <ScreenTower screen={world.screen} photo={photo} portal={portal} reelStart={reelStart} life={life} />
         <ProjectorBeam target={beamTarget} radius={Math.hypot(world.screen.width, world.screen.height)} reelStart={reelStart} life={life} />
@@ -1200,7 +1138,12 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <TrashBins bins={BINS} />
         <Picnickers roofBlanket={cars[9]} />
         <EntranceGate />
-        <Strands {...STRANDS} />
+        <StringPoles poles={DRIVE_IN_POLES} />
+        <LightStrings name="strand-wires" strands={STRANDS} light={life.cloth} />
+        <LightStrings name="bunting" strands={BUNTING} light={life.cloth} wind={1.5} />
+        <Moths lamps={quality === 'high' ? LAMP_HEADS : LAMP_HEADS.slice(0, 3)} />
+        {/* Fat and onions: the kitchen's fan breathes over the roof. */}
+        <Particles kind="ember" count={quality === 'high' ? 46 : 20} low={[8.6, 4.5, 3.6]} high={[9.1, 8.2, 4.1]} size={0.9} speed={0.4} color="#8a7a78" opacity={0.2} additive={false} seed={15} />
         <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
             speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
         <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -4]} size={0.11}
@@ -1215,5 +1158,5 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
 const DRIVE_IN = museumPhotoTheme('drive-in')
 const parkedCars = obstacles => obstacles.filter(obstacle => obstacle.car)
 const lotCars = cars => cars.map(car => ({ x: car.position[0], z: car.position[2], rotationY: car.rotationY }))
-prebuildWhenIdle([treeShapes, () => strandParts(STRANDS.lights, STRANDS.bunting), lotTexture, grassTexture, stuccoTexture, woodTexture,
+prebuildWhenIdle([treeShapes, lotTexture, grassTexture, stuccoTexture, woodTexture,
     () => lotDetailTexture(lotCars(parkedCars(DRIVE_IN.obstacles)), PUDDLES)])

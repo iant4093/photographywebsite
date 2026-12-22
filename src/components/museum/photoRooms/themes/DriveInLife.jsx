@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { glowTexture, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useRoomLights } from './roomLife'
+import { LightStrings } from './DriveInRooftopMotion'
 import { SkyFlyer } from './SkyLife'
 import { flutter, inFrame } from './DriveInReel'
 import './roomSounds'
@@ -32,6 +33,7 @@ function DriveInSky({ sky, anchor, life, visible }) {
         // Dusk at most: the screen must still read, so daylight stops at the hour before the show.
         const dusk = THREE.MathUtils.smoothstep(daylight.strength, 0.02, 0.4)
         life.dusk = dusk
+        life.cloth.setRGB(0.34 + 0.4 * dusk, 0.33 + 0.33 * dusk, 0.4 + 0.3 * dusk)
         const uniforms = found.current
         if (uniforms) {
             uniforms.top.value.copy(NIGHT.top).lerp(DUSK.top, dusk)
@@ -331,48 +333,13 @@ function Plane({ state }) {
 // ------------------------------------------------------------------ the season
 
 // Coloured bulbs along the snack bar's roof and awning, at the end of the year.
+const FESTIVE = ['#ff3a3a', '#3aff6a', '#ffd23a', '#4a8aff', '#ff7ad8']
 function FestiveBulbs({ stand }) {
-    const { geometry, wire } = useMemo(() => {
-        const colours = ['#ff3a3a', '#3aff6a', '#ffd23a', '#4a8aff', '#ff7ad8']
-        const positions = []
-        const colourList = []
-        const segments = []
-        const colour = new THREE.Color()
-        let count = 0
-        const strand = (a, b, sag, steps) => {
-            let previous = null
-            for (let step = 0; step <= steps; step += 1) {
-                const t = step / steps
-                const local = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(Math.PI * t) * sag, a[2] + (b[2] - a[2]) * t]
-                const point = inFrame(stand, local)
-                if (previous) segments.push(...previous, ...point)
-                previous = point
-                if (step % 2 === 1) {
-                    positions.push(point[0], point[1] - 0.05, point[2])
-                    colour.set(colours[count % colours.length]).toArray(colourList, colourList.length)
-                    count += 1
-                }
-            }
-        }
-        strand([-3.65, 3.62, 2.52], [3.65, 3.62, 2.52], 0.05, 28)
+    const strands = useMemo(() => [[[-3.65, 3.62, 2.52], [3.65, 3.62, 2.52], 0.08, 18],
         // Down the open end only: the other meets the projection tower.
-        strand([-3.65, 3.62, 2.52], [-3.65, 3.62, -2.45], 0.05, 18)
-        strand([-3.55, 2.27, 3.48], [3.55, 2.27, 3.48], 0.18, 26)
-        const result = new THREE.BufferGeometry()
-        result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-        result.setAttribute('color', new THREE.Float32BufferAttribute(colourList, 3))
-        const lines = new THREE.BufferGeometry()
-        lines.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
-        return { geometry: result, wire: lines }
-    }, [stand])
-    const material = useMemo(() => new THREE.PointsMaterial({ size: 0.5, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity: 0.95,
-        depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), [])
-    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose() }, [geometry, wire, material])
-    useFrame(({ clock }) => { material.opacity = 0.8 + 0.15 * Math.sin(clock.elapsedTime * 1.1) })
-    return <group>
-        <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
-        <lineSegments geometry={wire}><lineBasicMaterial color="#121110" /></lineSegments>
-    </group>
+        [[-3.65, 3.62, 2.52], [-3.65, 3.62, -2.45], 0.08, 12], [[-3.55, 2.27, 3.48], [3.55, 2.27, 3.48], 0.2, 16]]
+        .map(([from, to, sag, bulbs]) => ({ from: inFrame(stand, from), to: inFrame(stand, to), sag, bulbs, colours: FESTIVE, size: 0.034 })), [stand])
+    return <LightStrings name="festive-bulbs" strands={strands} halo={0.5} opacity={0.75} wind={0.8} />
 }
 
 // ------------------------------------------------------------------ all of it

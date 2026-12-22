@@ -1,9 +1,12 @@
-import { useLayoutEffect, useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Glow, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { CANVAS, CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, bake, boothClutter, menuBoards, standKitchen, tileMaterial } from './DriveInInteriors'
+import { NeonSign } from './DriveInRooftopMotion'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { prefersReducedMotion } from './roomLife'
 import { detailed } from './roomSurfaces'
 import { DRIVE_IN_MARQUEE, DRIVE_IN_TOWER as TOWER } from '../../../../utils/museumDriveInLot'
 import { bar, box, cylinder, lathe, metal, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
@@ -42,13 +45,13 @@ function speakerParts() {
     for (const side of [-1, 1]) {
         add.add('steel', box(0.02, 0.07, 0.02), [side * 0.22, 1.1, 0])
         // The speaker: housing, grille rim, nameplate, knob, and hanging tab.
-        add.add('housing', roundedBox(0.22, 0.27, 0.11, 0.035, 2), [side * 0.22, 0.93, 0])
-        add.add('steel', torus(0.083, 0.008, 6, 24), [side * 0.22, 0.95, 0.056])
+        add.add('housing', roundedBox(0.22, 0.27, 0.11, 0.03), [side * 0.22, 0.93, 0])
+        add.add('steel', torus(0.083, 0.008, 4, 18), [side * 0.22, 0.95, 0.056])
         add.add('steel', roundedBox(0.12, 0.025, 0.01, 0.004), [side * 0.22, 0.835, 0.056])
         add.add('dark', cylinder(0.016, 0.018, 0.025, 10), [side * 0.22 + side * 0.06, 1.07, 0.02])
         add.add('housing', roundedBox(0.05, 0.03, 0.03, 0.01), [side * 0.22, 1.07, 0])
         // The cord: from the speaker's foot, looping down and back to the junction box.
-        add.add('dark', tube([[side * 0.22, 0.8, -0.02], [side * 0.2, 0.62, -0.05], [side * 0.12, 0.52, -0.04], [side * 0.04, 0.6, 0.02], [side * 0.03, 0.8, 0.07]], 0.007, 24, 5), [0, 0, 0])
+        add.add('dark', tube([[side * 0.22, 0.8, -0.02], [side * 0.2, 0.62, -0.05], [side * 0.12, 0.52, -0.04], [side * 0.04, 0.6, 0.02], [side * 0.03, 0.8, 0.07]], 0.007, 12, 4), [0, 0, 0])
     }
     return add.build()
 }
@@ -75,20 +78,7 @@ export function SpeakerPosts({ posts, env }) {
 
 // ------------------------------------------------------------ ticket booth
 
-const ticketSign = () => signTexture('drivein-tickets', 512, 128, (context, width, height) => {
-    context.clearRect(0, 0, width, height)
-    context.font = 'bold 84px "Trebuchet MS", sans-serif'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    context.shadowColor = '#ffb02e'
-    context.shadowBlur = 24
-    context.strokeStyle = '#ffcf6e'
-    context.lineWidth = 5
-    context.strokeText('TICKETS', width / 2, height / 2)
-    context.fillStyle = '#fff4d6'
-    context.fillText('TICKETS', width / 2, height / 2)
-})
-
+const TICKET_LETTERS = { lines: [{ text: 'TICKETS', height: 0.28, colour: '#ffa42e' }], border: { width: 1.56, height: 0.4, colour: '#ff4a3a' }, tube: 0.021, stand: 0.045, faults: [3], seed: 5 }
 
 // The ticket booth at the gate, a small kiosk: a stucco base, walls with a
 // framed service window to the lane (the counter runs out through it as the
@@ -114,8 +104,9 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
         checker: tileMaterial(),
         awning: detailed('cloth', { map: awningTexture([2, 1]), roughness: 0.8 }, CANVAS),
         clutter: new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ffe2bc' }),
+        fan: new THREE.MeshBasicMaterial({ color: '#c8b98a', side: THREE.DoubleSide }),
     }), [stucco, env])
-    useLayoutEffect(() => () => ['red', 'trim', 'dark', 'wood', 'concrete', 'board', 'inside', 'glass', 'checker', 'awning', 'clutter'].forEach(key => materials[key].dispose()), [materials])
+    useLayoutEffect(() => () => ['red', 'trim', 'dark', 'wood', 'concrete', 'board', 'inside', 'glass', 'checker', 'awning', 'clutter', 'fan'].forEach(key => materials[key].dispose()), [materials])
     const parts = useMemo(() => {
         const add = partsBuilder()
         const { outer, inner, sill, head, top, opening } = KIOSK
@@ -193,11 +184,28 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
         built.clutter = boothClutter()
         return built
     }, [])
-    const sign = useMemo(() => ticketSign(), [])
+    // The desk fan: turning its head slowly from side to side, blades spinning.
+    const fan = useRef(null)
+    const blades = useMemo(() => {
+        const add = partsBuilder()
+        for (let blade = 0; blade < 3; blade += 1) add.add('clutter', new THREE.CircleGeometry(0.038, 10), [Math.cos(blade * 2.094) * 0.042, Math.sin(blade * 2.094) * 0.042, 0], [0.35, 0.35, blade * 2.094], [1.15, 0.8, 1], '#d8cfa8')
+        return add.build().clutter
+    }, [])
+    useLayoutEffect(() => () => blades.dispose(), [blades])
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    useFrame(({ clock }) => {
+        if (!fan.current || reduced) return
+        const t = clock.elapsedTime
+        fan.current.rotation.y = -0.6 + 0.5 * Math.sin(t * 0.7)
+        fan.current.children[0].rotation.z = t * 27
+    })
     return <group name="ticket-booth" position={position} rotation={[0, rotationY, 0]}>
         <Merged parts={parts} materials={materials} />
-        <mesh position={[0, KIOSK.top + 0.57, 0.1425]}>
-            <planeGeometry args={[1.6, 0.42]} /><meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <NeonSign sign={TICKET_LETTERS} position={[0, KIOSK.top + 0.57, 0.141]} />
+        <group ref={fan} position={[0.6, 1.34, 0.42]} rotation={[0, -0.6, 0]}>
+            <mesh geometry={blades} material={materials.fan} position={[0, 0, 0.02]} />
+            <mesh material={materials.fan} position={[0, 0, 0.012]}><torusGeometry args={[0.092, 0.005, 4, 18]} /></mesh>
+        </group>
         <GlowSprites items={TICKET_GLOWS} />
     </group>
 }
