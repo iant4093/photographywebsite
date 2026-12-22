@@ -7,6 +7,8 @@ import { stepsOf, trackGeometry, trackMaterial, writeTrack } from './winterTrack
 // and everyone walking here leaves fresh ones, which snow over again.
 const FRESH = 90
 const FADING = 26
+// Eyes lower than this are a wheelchair's rider's.
+const SEATED = 1.4
 
 export function SnowTracks({ old, light, heightAt, visible }) {
     const scene = useThree(state => state.scene)
@@ -16,11 +18,11 @@ export function SnowTracks({ old, light, heightAt, visible }) {
     useLayoutEffect(() => () => { material.dispose(); fresh.dispose() }, [material, fresh])
     const land = useRef(null)
     useLayoutEffect(() => {
-        land.current = (x, z, turn, side) => {
+        land.current = (x, z, turn, side, wheel = 0) => {
             const y = heightAt(x, z)
             if (y === null) return
             const { track } = fresh.attributes
-            writeTrack(fresh, walk.next, 'boot', x, y + 0.004, z, turn, { mirror: side })
+            writeTrack(fresh, walk.next, wheel ? 'wheel' : 'boot', x, y + 0.004, z, turn, { mirror: side, long: wheel || 1 })
             walk.next = (walk.next + 1) % FRESH
             // The oldest fill in, a little with each new one.
             for (let age = 0; age < FADING; age += 1) {
@@ -32,7 +34,7 @@ export function SnowTracks({ old, light, heightAt, visible }) {
     }, [fresh, heightAt, walk])
     useFrame(({ camera, clock }) => {
         if (!visible) return
-        walk.step('self', camera.position.x, camera.position.z, land.current)
+        walk.step('self', camera.position.x, camera.position.z, land.current, camera.position.y < SEATED)
         // Whoever else is here: their figures are looked up now and then.
         if (clock.elapsedTime - walk.looked > 2) {
             walk.looked = clock.elapsedTime
@@ -43,7 +45,7 @@ export function SnowTracks({ old, light, heightAt, visible }) {
             if (!figure.visible) continue
             const { x, z } = figure.position
             // (One's own figure, seen from behind.)
-            if (Math.abs(x - camera.position.x) + Math.abs(z - camera.position.z) > 0.3) walk.step(figure.uuid, x, z, land.current)
+            if (Math.abs(x - camera.position.x) + Math.abs(z - camera.position.z) > 0.3) walk.step(figure.uuid, x, z, land.current, Boolean(figure.getObjectByName('wheelchair')?.visible))
         }
     })
     return <group name="snow-tracks">

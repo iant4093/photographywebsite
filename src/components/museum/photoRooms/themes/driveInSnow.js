@@ -143,7 +143,7 @@ function festiveItems() {
 
 const fir = () => prebuilt('drivein-dressed-fir', () => firGeometry(33, { spread: SPREAD }))
 // They stand with the rest of the woods, in the same draw (DriveInTheme's Surroundings).
-export const dressedFirs = () => FIRS.map(({ position, height }, index) => ({ geometry: fir(), position, scale: [height, height, height], rotation: [0, index * 2.1, 0], color: new THREE.Color(0.34, 0.6, 0.45) }))
+export const dressedFirs = () => FIRS.map(({ position, height }, index) => ({ geometry: fir(), position, scale: [height, height, height], rotation: [0, index * 2.1, 0], color: new THREE.Color(0.22, 0.46, 0.32) }))
 
 // What WinterGround draws: each piece built once.
 export function driveInWinter(quality, puddles) {

@@ -488,7 +488,8 @@ varying vec3 vWorld; varying vec3 vNormalWorld; varying vec3 vColour;
 void main() {
     vec3 n = normalize(vNormalWorld);
     float light = 0.55 + 0.35 * max(n.y, 0.0) + 0.12 * n.x;
-    float lying = snowed * smoothstep(0.35, 0.6, n.y);
+    // (The great fir shakes most of it off.)
+    float lying = snowed * smoothstep(0.35, 0.6, n.y) * (1.0 - 0.85 * step(vColour.r * 1.5, vColour.g));
     vec3 colour = mix(mix(vColour * 0.07, vec3(0.12, 0.11, 0.19), lying), mix(vColour, citySnow, lying) * mix(vec3(1.0), sky, 0.2), day) * light;
     // Colours past white are lamps and lit windows.
     float bright = max(vColour.r, max(vColour.g, vColour.b));
@@ -1310,7 +1311,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         <Crates env={neonEnvironment()} />
         {/* A neon box sign standing on the right parapet's coping. */}
         <LiveSign position={[half + 0.66, 1.96, -11]} grid={grid} env={neonEnvironment()} />
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} level={lampsByDay} tone="#bccadf" />}
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} level={lampsByDay} tone="#adbcd4" />}
         {/* In winter the drizzle is a light snowfall. */}
         {season.snow
             ? <Particles kind="snow" count={quality === 'high' ? 900 : 350} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.07} speed={0.7}

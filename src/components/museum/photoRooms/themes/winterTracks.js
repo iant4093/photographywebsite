@@ -184,11 +184,12 @@ export function trackedSnow(prints, heightAt) {
     return geometry
 }
 
-// Everyone's fresh prints: feed it where each walker is and it says when a foot comes down.
+// Everyone's fresh prints: feed it where each walker is and it says when a foot
+// comes down (or, `rolling`, when a wheelchair has gone another tyre's length).
 export const STRIDE = 0.66
 export function stepsOf() {
     const walkers = new Map()
-    return (id, x, z, land) => {
+    return (id, x, z, land, rolling = false) => {
         const walker = walkers.get(id)
         if (!walker) {
             walkers.set(id, { x, z, side: 1 })
@@ -196,13 +197,15 @@ export function stepsOf() {
         }
         const [dx, dz] = [x - walker.x, z - walker.z]
         const gone = Math.hypot(dx, dz)
-        if (gone < STRIDE) return
+        const stride = rolling ? SIZES.wheel[1] : STRIDE
+        if (gone < stride) return
         walker.x = x
         walker.z = z
         // Placed somewhere new rather than walked there.
         if (gone > STRIDE * 2.5) return
         walker.side = -walker.side
         const turn = Math.atan2(-dx, -dz)
-        land(x + Math.cos(turn) * walker.side * 0.11, z - Math.sin(turn) * walker.side * 0.11, turn - walker.side * 0.12, walker.side)
+        if (rolling) for (const side of [-1, 1]) land(x - dx / 2 + Math.cos(turn) * side * 0.29, z - dz / 2 - Math.sin(turn) * side * 0.29, turn, side, gone / stride)
+        else land(x + Math.cos(turn) * walker.side * 0.11, z - Math.sin(turn) * walker.side * 0.11, turn - walker.side * 0.12, walker.side)
     }
 }

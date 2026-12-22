@@ -76,3 +76,11 @@ it('dresses a tree within its own boughs, with a star over it', () => {
     }
     expect(festiveGeometry(items).getAttribute('position').count).toBe(items.length)
 })
+
+it('leaves a pair of tyre marks behind a wheelchair', () => {
+    const step = stepsOf()
+    const marks = []
+    for (let z = 0; z > -1.05; z -= 0.17) step('chair', 0, z, (x, _, turn, side, long) => marks.push([x, side, long]), true)
+    expect(marks).toHaveLength(6)
+    marks.forEach(([x, side, long]) => { expect(x).toBeCloseTo(side * 0.29); expect(long).toBeGreaterThanOrEqual(1) })
+})
