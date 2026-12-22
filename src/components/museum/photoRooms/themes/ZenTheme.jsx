@@ -446,7 +446,7 @@ const MATERIALS = {
     },
     get bambooLeaves() { return this._bambooLeaves ??= swaying(new THREE.MeshStandardMaterial({ map: bambooLeafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.6 }), 0.08, 'zen-sway', [1.2, 1.0]) },
     get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
-    get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }) },
+    get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: '#18262a', emissiveMap: groveTexture(), emissiveIntensity: 1.6 }) },
     get fence() { return this._fence ??= staggered(new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' })) },
     get cord() { return this._cord ??= detailed('cloth', { color: '#ffffff', roughness: 0.95 }, { tile: 0.06 }) },
     get rail() { return this._rail ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-rail', [8, 1], true), roughness: 0.5, vertexColors: true, color: '#b0a088' }) },
@@ -1102,7 +1102,8 @@ function Trees({ theme, quality }) {
 
 // The painted grove sinks into shade as the lanterns take over at night.
 const GROVE_DAY = new THREE.Color('#ffffff')
-const GROVE_NIGHT = new THREE.Color('#3a4434')
+// (never to black: moonlight still finds the nearer stalks)
+const GROVE_NIGHT = new THREE.Color('#a9bfa4')
 
 // A cord tie round a batten (along x, the garden toward +z): two crossed
 // wraps, a knot and two short loose ends.

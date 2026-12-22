@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
+import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -42,9 +42,11 @@ function neonEnvironment() {
         return [(Math.atan2(z, x) / (Math.PI * 2) + 0.5) * width, (0.5 - Math.asin(y / length) / Math.PI) * height]
     }
     const sky = context.createLinearGradient(0, 0, 0, height)
-    sky.addColorStop(0, '#050309')
-    sky.addColorStop(0.3, '#160a24')
-    sky.addColorStop(0.47, '#4a1f52')
+    // Lit from below by the whole city: even straight up is a deep violet,
+    // so standing water holds a sky rather than a hole.
+    sky.addColorStop(0, '#2b1d52')
+    sky.addColorStop(0.3, '#4b2a70')
+    sky.addColorStop(0.47, '#b0588c')
     sky.addColorStop(0.5, '#2a1434')
     sky.addColorStop(0.62, '#0d0814')
     sky.addColorStop(1, '#040306')
@@ -932,11 +934,48 @@ function Lounge({ grid }) {
 
 // A pyramid skylight over the stairwell below, warm light glowing up through it.
 const SKYLIGHT = [3.4, -11]
+// What shows through it: the stairs turning down round a lamplit landing.
+const stairwellTexture = () => paintedTexture('roof-stairwell', 256, (context, size, random) => {
+    const wall = context.createRadialGradient(size * 0.62, size * 0.5, 8, size * 0.5, size * 0.5, size * 0.75)
+    wall.addColorStop(0, '#ffe9c0')
+    wall.addColorStop(0.35, '#f0b56c')
+    wall.addColorStop(1, '#6a3c1c')
+    context.fillStyle = wall
+    context.fillRect(0, 0, size, size)
+    // Treads down the left and along the far side, each deeper in shade.
+    for (let step = 0; step < 9; step += 1) {
+        const y = size * (0.1 + step * 0.085)
+        context.fillStyle = `rgba(${70 + step * 14},${44 + step * 9},${26 + step * 6},0.9)`
+        context.fillRect(size * 0.06, y, size * 0.34, size * 0.06)
+        context.fillStyle = 'rgba(255,226,170,0.7)'
+        context.fillRect(size * 0.06, y, size * 0.34, 2.5)
+    }
+    for (let step = 0; step < 6; step += 1) {
+        const x = size * (0.44 + step * 0.085)
+        context.fillStyle = `rgba(${150 - step * 14},${98 - step * 10},${56 - step * 6},0.9)`
+        context.fillRect(x, size * 0.72, size * 0.06, size * 0.22)
+        context.fillStyle = 'rgba(255,226,170,0.55)'
+        context.fillRect(x, size * 0.72, 2.5, size * 0.22)
+    }
+    context.strokeStyle = '#3a2214'
+    context.lineWidth = 5
+    context.beginPath(); context.moveTo(size * 0.43, size * 0.06); context.lineTo(size * 0.43, size * 0.69); context.lineTo(size * 0.96, size * 0.69); context.stroke()
+    const lamp = context.createRadialGradient(size * 0.7, size * 0.36, 2, size * 0.7, size * 0.36, size * 0.17)
+    lamp.addColorStop(0, '#fffdf2')
+    lamp.addColorStop(0.3, 'rgba(255,240,200,0.9)')
+    lamp.addColorStop(1, 'rgba(255,214,140,0)')
+    context.fillStyle = lamp
+    context.fillRect(0, 0, size, size)
+    for (let index = 0; index < 400; index += 1) {
+        context.fillStyle = `rgba(40,20,8,${random() * 0.09})`
+        context.fillRect(random() * size, random() * size, 2, 2)
+    }
+}, { repeat: [1, 1] })
 function Skylight({ position }) {
     const frame = useMemo(() => detailed('steel', { color: '#5c636b', metalness: 0.7, roughness: 0.42, envMap: neonEnvironment(), envMapIntensity: 1 }, { tile: 0.5 }), [])
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#a8bccb', metalness: 0.15, roughness: 0.04, transparent: true, opacity: 0.38,
         depthWrite: false, envMap: neonEnvironment(), envMapIntensity: 1.8 }), [])
-    const below = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#ffc58a', transparent: true, toneMapped: false, depthWrite: false }), [])
+    const below = useMemo(() => new THREE.MeshBasicMaterial({ map: stairwellTexture(), color: '#ffe3bd', toneMapped: false }), [])
     // Four triangular panes on a rectangular curb, meeting at the apex.
     const [w, d, base, apex] = [0.86, 0.67, 0.44, 0.84]
     const panes = useMemo(() => {
@@ -974,7 +1013,7 @@ function Skylight({ position }) {
         <mesh material={below} position={[0, base + 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[1.7, 1.34]} /></mesh>
         <mesh geometry={panes} material={glass} renderOrder={2} />
         <Instances geometry={bar} material={frame} items={bars} />
-        <Glow position={[0, 0.75, 0]} color="#ffb86a" size={3.0} opacity={0.18} softness={2.4} />
+        <Glow position={[0, 0.75, 0]} color="#ffb86a" size={3.4} opacity={0.32} softness={2.4} />
     </group>
 }
 
@@ -1033,7 +1072,7 @@ function Puddles({ puddles }) {
         result.rotateX(-Math.PI / 2)
         return result
     }, [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a4658', roughness: 0.07, metalness: 1, envMap: neonEnvironment(), envMapIntensity: 0.8,
+    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8f8aa8', roughness: 0.05, metalness: 1, envMap: neonEnvironment(), envMapIntensity: 0.9,
         alphaMap: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
     const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.01, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
     return <Instances geometry={geometry} material={material} items={items} />
