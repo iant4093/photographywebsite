@@ -238,15 +238,15 @@ export const MuseumAlbumWingMoldings = memo(function MuseumAlbumWingMoldings({ w
     const built = useMemo(() => museumAlbumMoldingLayout(wing, bays), [bays, wing])
     const parts = useMemo(() => {
         return [
-            { geometry: 'base', items: built.base, capacity: capacity.base, color: '#7b6b55' },
+            { geometry: 'base', items: built.base, capacity: capacity.base, color: '#b3a48c' },
             { geometry: 'panel', items: built.panels, capacity: capacity.panels, color: GILT },
-            { geometry: 'albumCrown', items: built.crown, capacity: capacity.crown, color: wing.palette[1] },
-            { geometry: 'albumArchivolt', items: built.arches, capacity: capacity.arches, color: '#958571' },
+            { geometry: 'albumCrown', items: built.crown, capacity: capacity.crown, color: '#c0b39c' },
+            { geometry: 'albumArchivolt', items: built.arches, capacity: capacity.arches, color: '#c9bca6' },
             { geometry: 'flatMedallion', items: built.medallions, capacity: capacity.medallions, color: '#a8987f' },
-            { geometry: 'cofferRib', items: built.beams, capacity: capacity.beams, color: '#8d816f' },
+            { geometry: 'cofferRib', items: built.beams, capacity: capacity.beams, color: '#b9ab94' },
             { geometry: 'block', items: built.blocks, capacity: capacity.blocks, color: '#8f806b' },
         ]
-    }, [built, capacity, wing])
+    }, [built, capacity])
     return <>
         <MoldingGroup name="museum-album-mouldings" parts={parts} />
         <WainscotVeneers items={built.veneers} />

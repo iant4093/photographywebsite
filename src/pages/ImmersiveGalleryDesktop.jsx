@@ -1174,13 +1174,23 @@ function PlasterMaterial({ materials, color = HALL_PAINT, side, roughness = 0.88
 
 // Stable per device class: every wall covering / plaster surface shares one
 // program per vertex-colour variant, exactly as before the finish existed.
+// The album wings hang the same damask in other colours: how bright the crimson
+// cloth is at a point is how bright the dye is (w: 0 leaves it crimson).
+const DAMASK_DYES = { crimson: { value: new THREE.Vector4(1, 1, 1, 0) }, green: { value: new THREE.Vector4(0.12, 0.56, 0.36, 1) }, blue: { value: new THREE.Vector4(0.09, 0.25, 0.62, 1) } }
+function applyDamaskDye(shader, dye = DAMASK_DYES.crimson) {
+    shader.uniforms.damaskDye = dye
+    shader.fragmentShader = `uniform vec4 damaskDye;\n${shader.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.r * damaskDye.rgb, damaskDye.w);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = mix(totalEmissiveRadiance, totalEmissiveRadiance.r * damaskDye.rgb, damaskDye.w);')}`
+}
 const SURFACE_FINISH_PROPS = {
     wallcovering: [false, true].map(detail => ({
-        onBeforeCompile: shader => {
+        onBeforeCompile(shader) {
             applyBakedBounceToEmission(shader)
             applyMuseumWallcoveringFinish(shader, { detail })
+            applyDamaskDye(shader, this.userData?.damaskDye)
         },
-        customProgramCacheKey: MUSEUM_SURFACE_FINISH_KEYS.wallcovering[detail ? 'detail' : 'base'],
+        customProgramCacheKey: () => `${MUSEUM_SURFACE_FINISH_KEYS.wallcovering[detail ? 'detail' : 'base']()}-dyed`,
     })),
     plaster: [false, true].map(detail => ({
         onBeforeCompile: shader => {
@@ -1230,7 +1240,7 @@ function wallpaperTint(color) {
     return WALLPAPER_TINTS.get(color)
 }
 
-function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, skylightPool = false }) {
+function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, skylightPool = false, dye = null }) {
     const surfaceMaps = useMemo(() => {
         const transform = museumSurfaceTextureTransform({ width, height, center: centerZ, shapeUv, reverseU, phase, tileSize: MUSEUM_MATERIAL_TILE_METERS.fabric })
         return {
@@ -1284,6 +1294,7 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             side={side}
             vertexColors={vertexColors}
             defines={skylightPool ? SKYLIGHT_POOL : undefined}
+            userData-damaskDye={DAMASK_DYES[dye ?? 'crimson']}
             {...wallcoveringFinish(materials)}
         />
     )

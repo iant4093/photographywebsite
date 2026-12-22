@@ -404,6 +404,16 @@ function SalonRugs({ benches, texture }) {
 
 // Reception's books and guestbook here; each album room draws its own bench
 // books (layout { rooms: [room] }) inside its interior, hidden with it.
+// One in the middle of every room of an album, under its chandelier, in
+// another colour from the rugs beneath the benches.
+export function MuseumCentreRugs({ bays, wing, materials }) {
+    const rugs = useMemo(() => bays.map(bay => ({
+        bench: { position: [0, 0, (bay.front + bay.back) / 2], size: [bay.benches.length ? 1.25 : 1.85, 0, 0], rugLength: bay.benches.length ? Math.min(4.6, bay.length * 0.42) : 3.9 },
+        variant: wing.bays.indexOf(bay) + 1,
+    })), [bays, wing])
+    return <SalonRugs benches={rugs} texture={materials.rugs.map} />
+}
+
 function ReadingRoomDetails({ layout }) {
     const geometry = useMemo(() => {
         // The guestbook pen is drawn by the gallery cat (MuseumCat.jsx),
