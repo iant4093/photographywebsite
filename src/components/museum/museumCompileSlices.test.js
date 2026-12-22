@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { museumProgramsPerSlice, museumWarmDraw } from './museumCompileSlices'
+import { museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
 
 function renderer(parallel) {
     const drawn = []
@@ -62,5 +62,30 @@ describe('museumWarmDraw', () => {
 
     it('links one program per slice without parallel compile', () => {
         expect([museumProgramsPerSlice(renderer(true)), museumProgramsPerSlice(renderer(false))]).toEqual([3, 1])
+    })
+})
+
+describe('uploadMuseumTextures', () => {
+    const picture = () => new THREE.DataTexture(new Uint8Array(4), 1, 1)
+    const wearing = map => new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map }))
+
+    it('sends each picture in sight once, and leaves a closed room for later', async () => {
+        const [shown, shut] = [picture(), picture()]
+        const scene = new THREE.Scene()
+        const closed = new THREE.Group()
+        closed.visible = false
+        closed.add(wearing(shut))
+        scene.add(wearing(shown), wearing(shown), closed)
+        const sent = []
+        await uploadMuseumTextures({ initTexture: texture => sent.push(texture) }, scene)
+        expect(sent).toEqual([shown])
+    })
+
+    it('stops as soon as it is no longer wanted', async () => {
+        const scene = new THREE.Scene()
+        scene.add(wearing(picture()), wearing(picture()), wearing(picture()))
+        const sent = []
+        await uploadMuseumTextures({ initTexture: texture => sent.push(texture) }, scene, { cancelled: () => sent.length === 1 })
+        expect(sent).toHaveLength(1)
     })
 })
