@@ -319,10 +319,11 @@ const REDUCED = prefersReducedMotion()
 // ground between them, shivering in the wind and jumping under the rain.
 // `screen`: { position, width, height }; `signs`: up to four of { position,
 // width, height, axis ('x' faces along x, 'z' along z), colour }.
-// `state`: { level, rain } read every frame (levels of the picture's light).
+// `state`: { level, rain, sky, signs } read every frame (the picture's light, how
+// hard it rains, the sky's colour and each sign's light).
 const SIGNS = 4
 const MIRROR_FRAGMENT = /* glsl */`
-uniform sampler2D map; uniform float time; uniform float level; uniform float rain; uniform float damp; uniform vec3 screen; uniform vec2 half_; uniform vec3 edgeA; uniform vec3 edgeB;
+uniform sampler2D map; uniform float time; uniform float level; uniform float rain; uniform float damp; uniform vec3 sky; uniform vec3 screen; uniform vec2 half_; uniform vec3 edgeA; uniform vec3 edgeB;
 uniform vec4 puddles[PUDDLES]; uniform float turns[PUDDLES];
 uniform vec4 signAt[${SIGNS}]; uniform vec2 signHalf[${SIGNS}]; uniform vec3 signColour[${SIGNS}];
 varying vec3 vWorld;
@@ -354,7 +355,7 @@ void main() {
     float fresnel = 0.06 + 0.94 * pow(1.0 - clamp(-dot(view, n), 0.0, 1.0), 4.0);
     float rough = mix(0.16, 0.012, pool);
     vec3 light = vec3(0.0);
-    if (ray.z < -0.001) {
+    if (ray.z < -0.001 && vWorld.z > screen.z + 0.3) {
         float reach = (screen.z - vWorld.z) / ray.z;
         vec2 hit = (vWorld + ray * reach).xy - screen.xy;
         float soft = rough * reach + 0.05;
@@ -368,9 +369,11 @@ void main() {
         }
         light += seen / 5.0 * level;
         // The tubes round it.
-        vec2 rim = abs(hit) - half_ - 0.25;
-        float outside = length(max(rim, 0.0)) + min(max(rim.x, rim.y), 0.0);
-        light += (abs(rim.x) < abs(rim.y) ? edgeB : edgeA) * exp(-abs(outside) / (0.09 + soft * 0.8)) * 0.8 * level;
+        // Each a line of light, spread thinner the rougher the water.
+        vec2 rim = abs(hit) - half_ - 0.28;
+        float wide = 0.1 + soft * 0.75;
+        vec2 line = exp(-rim * rim / (wide * wide)) * smoothstep(vec2(wide * 1.5), vec2(0.0), rim.yx) * (0.1 + 0.05 / wide) * 1.5;
+        light += (edgeB * line.x + edgeA * line.y) * level;
     }
     for (int index = 0; index < ${SIGNS}; index++) {
         vec4 sign_ = signAt[index];
@@ -387,6 +390,8 @@ void main() {
         light += signColour[index] * exp(-dot(q, q) * 1.6) * signHalf[index].y / (signHalf[index].y + soft * 0.6);
     }
     light *= fresnel * wet * (0.9 + 0.1 * grain) * mix(1.0, 0.7, pool);
+    // Standing water holds the sky, brokenly, however steeply it is looked into.
+    light += sky * pool * (0.45 + 0.55 * fresnel) * (0.8 + 0.4 * kitNoise(vec3(ray.xz * 3.0, 5.0)));
     light /= 1.0 + 0.45 * max(light.r, max(light.g, light.b));
     gl_FragColor = vec4(light * smoothstep(60.0, 30.0, away), 1.0);
     #include <colorspace_fragment>
@@ -395,7 +400,7 @@ export function WetMirror({ area, puddles, screen, photo, signs = [], edges = ['
     const material = useMemo(() => new THREE.ShaderMaterial({
         defines: { PUDDLES: puddles.length },
         uniforms: {
-            map: { value: null }, time: { value: 0 }, level: { value: 1 }, rain: { value: 0 }, damp: { value: damp },
+            map: { value: null }, time: { value: 0 }, level: { value: 1 }, rain: { value: 0 }, damp: { value: damp }, sky: { value: new THREE.Color(0, 0, 0) },
             screen: { value: new THREE.Vector3(...screen.position) }, half_: { value: new THREE.Vector2(screen.width / 2, screen.height / 2) },
             edgeA: { value: new THREE.Color(edges[0]) }, edgeB: { value: new THREE.Color(edges[1]) },
             puddles: { value: puddles.map(({ x, z, rx, rz }) => new THREE.Vector4(x, z, rx, rz)) }, turns: { value: puddles.map(({ angle }) => angle) },
@@ -415,6 +420,7 @@ export function WetMirror({ area, puddles, screen, photo, signs = [], edges = ['
         uniforms.time.value = REDUCED ? 0 : clock.elapsedTime
         uniforms.level.value = (state.level ?? 1) * strength
         uniforms.rain.value = state.rain ?? 0
+        if (state.sky) uniforms.sky.value.copy(state.sky)
         if (state.signs) uniforms.signColour.value.forEach((colour, index) => colour.copy(base[index]).multiplyScalar(state.signs[index] ?? 1))
     })
     const [x, z, width, length] = area

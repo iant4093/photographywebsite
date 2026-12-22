@@ -33,6 +33,7 @@ function DriveInSky({ sky, anchor, life, visible }) {
         // Dusk at most: the screen must still read, so daylight stops at the hour before the show.
         const dusk = THREE.MathUtils.smoothstep(daylight.strength, 0.02, 0.4)
         life.dusk = dusk
+        life.wet.sky.copy(NIGHT.bottom).lerp(DUSK.horizon, dusk).multiplyScalar(0.35 + 0.25 * dusk)
         life.cloth.setRGB(0.34 + 0.4 * dusk, 0.33 + 0.33 * dusk, 0.4 + 0.3 * dusk)
         const uniforms = found.current
         if (uniforms) {

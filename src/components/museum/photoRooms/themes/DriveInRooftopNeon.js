@@ -40,8 +40,9 @@ export const neonWidth = text => [...text].reduce((sum, letter) => sum + (GLYPHS
 // A sign's tubes and its halos' cards. `lines` are { text, x, y, height,
 // colour } (centred at x, y) or, `vertical`, stacked letters; `border`
 // adds a tube round the edge ({ width, height, colour }). `faults` names the
-// letters (by place in the sign) that are on their way out.
-export function neonGeometry({ lines = [], border = null, tube = 0.018, stand = 0.05, faults = [], seed = 1 }) {
+// letters (by place in the sign) that are on their way out. `runs` are bare
+// lengths of tube ({ points, colour, fault }).
+export function neonGeometry({ lines = [], runs = [], border = null, tube = 0.018, stand = 0.05, faults = [], seed = 1 }) {
     const parts = []
     const halo = { position: [], corner: [], colour: [], cell: [], index: [] }
     const tint = new THREE.Color()
@@ -85,6 +86,12 @@ export function neonGeometry({ lines = [], border = null, tube = 0.018, stand = 
             number += 1
         })
     }
+    runs.forEach(({ points, colour, fault }, at) => {
+        const cell = [((at + 1) * 0.6180339 + seed * 0.317) % 1, fault ? 0.5 : 0.02]
+        bend(points, colour, cell)
+        const [[ax, ay], [bx, by]] = [points[0], points.at(-1)]
+        card((ax + bx) / 2, (ay + by) / 2, Math.abs(bx - ax) + 0.9, Math.abs(by - ay) + 0.9, colour, cell)
+    })
     if (border) {
         const [w, h] = [border.width / 2, border.height / 2]
         const r = Math.min(w, h) * 0.14

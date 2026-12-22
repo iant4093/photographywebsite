@@ -1097,7 +1097,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     // `life` carries their levels to the screen, the beam and the sky).
     const states = useHappenings(world, HAPPENINGS, visible)
     const season = useSeason()
-    const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color(), nudge: null, cloth: new THREE.Color(0.4, 0.4, 0.45), wet: { level: 1, rain: 0 } }), [])
+    const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color(), nudge: null, cloth: new THREE.Color(0.4, 0.4, 0.45), wet: { level: 1, rain: 0, sky: new THREE.Color(0, 0, 0) } }), [])
     const sky = useRef(null)
     const anchor = useRef(null)
     // The projector's whirr from the booth, and the buzz of the neon.

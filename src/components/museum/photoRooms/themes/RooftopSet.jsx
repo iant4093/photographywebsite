@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { Breaker } from './RooftopProps'
 import { NEON, usePowered } from './RooftopPower'
+import { NeonSign } from './DriveInRooftopMotion'
 import { GlowPoints, GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { detailed } from './roomSurfaces'
@@ -19,7 +20,7 @@ import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricB
 // ----------------------------------------------------------------- textures
 
 // Red-brown brick in stretcher bond, a metre square per tile.
-const brickTexture = () => paintedTexture('roof-brick', 512, (context, size, random) => {
+const brickTexture = () => paintedTexture('roof-brick2', 512, (context, size, random) => {
     context.fillStyle = '#6e6a66'
     context.fillRect(0, 0, size, size)
     const courses = 12
@@ -51,8 +52,12 @@ const brickTexture = () => paintedTexture('roof-brick', 512, (context, size, ran
         context.fillRect(random() * size, 0, 2 + random() * 6, size)
     }
     for (let index = 0; index < 18; index += 1) {
-        context.fillStyle = 'rgba(230,226,220,0.08)'
-        context.beginPath(); context.arc(random() * size, random() * size, 6 + random() * 18, 0, Math.PI * 2); context.fill()
+        const [x, y, radius] = [random() * size, random() * size, 14 + random() * 40]
+        const bloom = context.createRadialGradient(x, y, 0, x, y, radius)
+        bloom.addColorStop(0, 'rgba(230,226,220,0.14)')
+        bloom.addColorStop(1, 'rgba(230,226,220,0)')
+        context.fillStyle = bloom
+        context.fillRect(x - radius, y - radius, radius * 2, radius * 2)
     }
 })
 
@@ -87,32 +92,14 @@ const fabricTexture = () => paintedTexture('roof-fabric', 128, (context, size, r
 }, { repeat: [3, 3], color: false })
 
 
-function neonTexture(key, text, colour, font) {
-    return signTexture(key, 512, 160, (context, width, height) => {
-        context.clearRect(0, 0, width, height)
-        context.font = font
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.shadowColor = colour
-        context.shadowBlur = 28
-        context.lineWidth = 6
-        context.strokeStyle = colour
-        context.strokeText(text, width / 2, height / 2)
-        context.fillStyle = '#ffffff'
-        context.fillText(text, width / 2, height / 2)
-    })
-}
-
 // --------------------------------------------------------------- LIVE sign
 
 // A box sign standing on the right parapet's cap: a dark backer on two
 // posts bolted to the coping, its neon face toward the roof, with a ballast
 // box and a conduit dropping over the far side. In its own frame x runs
 // along the parapet, +z out over the roof.
+const LIVE_LETTERS = { lines: [{ text: 'LIVE', height: 0.5, colour: '#ff2d92' }], border: { width: 2.36, height: 0.76, colour: '#38d6ff' }, tube: 0.031, stand: 0.06, faults: [1], seed: 4 }
 export function LiveSign({ position, grid, env }) {
-    const texture = useMemo(() => neonTexture('roof-live', 'LIVE', '#ff3d9a', 'bold 96px "Trebuchet MS", sans-serif'), [])
-    const face = useRef(null)
-    usePowered(grid, NEON.live, level => face.current?.material.color.setScalar(0.05 + 0.95 * level))
     const materials = useMemo(() => ({
         backer: metal('#17131c', 0.45, 0.6, env),
         trim: metal('#8a8f96', 0.3, 0.9, env),
@@ -142,8 +129,7 @@ export function LiveSign({ position, grid, env }) {
     const glow = useMemo(() => [{ order: NEON.live, position: [x - 0.55, y, z], color: '#ff3d9a', size: 4, opacity: 0.5 }], [x, y, z])
     return <group name="live-sign">
         <Merged parts={parts} materials={materials} position={[x, 0, z]} rotation={[0, -Math.PI / 2, 0]} />
-        <mesh ref={face} position={[x - 0.003, y, z]} rotation={[0, -Math.PI / 2, 0]}><planeGeometry args={[2.46, 0.8]} />
-            <meshBasicMaterial map={texture} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <NeonSign sign={LIVE_LETTERS} position={[x - 0.004, y, z]} rotation={[0, -Math.PI / 2, 0]} grid={grid} order={NEON.live} spill={0.7} />
         <GlowSprites grid={grid} items={glow} />
     </group>
 }
@@ -173,6 +159,7 @@ const doorLabel = () => signTexture('roof-door-label', 256, 160, (context, width
 // a steel door in a frame with its lamp, closer and kick plate, the breaker
 // with its conduits, a louvred vent, a downpipe, and on the roof the NOODLES
 // sign on its rack, an antenna mast with an aircraft light and a dish.
+const NOODLE_LETTERS = { lines: [{ text: 'NOODLES', height: 0.37, colour: '#ff9a1e' }], border: { width: 2.5, height: 0.78, colour: '#ff4a2a' }, tube: 0.026, stand: 0.055, faults: [3], seed: 9 }
 const mastHeight = 7
 const mast = [-0.6, -0.6]
 const signZ = -0.3
@@ -187,21 +174,18 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
     const materials = useMemo(() => {
         const map = brickTexture()
         return {
-            brick: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.2, roughness: [0.95, 0.75] }), vertexColors: true }),
+            brick: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.97, 0.84] }), color: '#d8c6bc', vertexColors: true }),
             concrete: detailed('concrete', { color: '#77777a', roughness: 0.95, vertexColors: true }),
             steel: metal('#4a4f55', 0.38, 0.8, env),
-            door: metal('#56707a', 0.42, 0.5, env),
+            door: metal('#56707a', 0.42, 0.5, env, { detail: { chips: 0.14, rust: 0.3 } }),
             bright: metal('#b9bec4', 0.22, 1, env),
             dark: metal('#202226', 0.6, 0.4, env),
             label: new THREE.MeshStandardMaterial({ map: doorLabel(), roughness: 0.6 }),
         }
     }, [env])
-    const sign = useMemo(() => neonTexture('roof-noodles', 'NOODLES', '#ffb02e', 'bold 88px "Trebuchet MS", sans-serif'), [])
-    const signFace = useRef(null)
     const doorLamp = useRef(null)
     const lampLit = useMemo(() => new THREE.Color('#ffe6b0'), [])
     usePowered(grid, NEON.hut, level => {
-        signFace.current?.material.color.setScalar(0.05 + 0.95 * level)
         doorLamp.current?.color.copy(lampLit).multiplyScalar(0.08 + 0.92 * level)
     })
     const beacon = useRef(null)
@@ -299,8 +283,7 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
         {/* The door lamp's lens, under its housing. */}
         <mesh position={[hx + 0.08, 2.515, 0.4]}><boxGeometry args={[0.1, 0.012, 0.24]} />
             <meshBasicMaterial ref={doorLamp} color="#ffe6b0" toneMapped={false} /></mesh>
-        <mesh ref={signFace} position={[hx - 0.235, 3.68, signZ]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[2.56, 0.84]} />
-            <meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <NeonSign sign={NOODLE_LETTERS} position={[hx - 0.235, 3.68, signZ]} rotation={[0, Math.PI / 2, 0]} grid={grid} order={NEON.hut} spill={0.7} />
         <GlowSprites grid={grid} items={glows} />
         {/* The roof's breaker, beside the door. */}
         <Breaker grid={grid} position={[hx, 1.35, -0.95]} rotationY={Math.PI / 2} world={[x + hx + 0.12, 1.35, z - 0.95]}
@@ -942,7 +925,7 @@ export function SatelliteDish({ position, rotationY, env }) {
     const materials = useMemo(() => ({
         concrete: detailed('concrete', { color: '#7d7b77', roughness: 0.95, vertexColors: true }),
         steel: metal('#5d636a', 0.4, 0.8, env),
-        bowl: metal('#c9ccd0', 0.42, 0.55, env),
+        bowl: metal('#c9ccd0', 0.42, 0.55, env, { detail: { chips: 0, rust: 0.3, grime: 0.45 } }),
         dark: metal('#1b1c1f', 0.6, 0.3, env),
     }), [env])
     const parts = useMemo(() => {
