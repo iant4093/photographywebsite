@@ -958,7 +958,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         Object.assign(LAID, pose)
         LAID.hy += stride * (0.005 + 0.007 * feet.trot) * Math.cos(beat * 2 + 0.6)
         LAID.hx += stride * 0.007 * Math.sin(beat) + wiggle * 0.011
-        LAID.hz += pawUp * 0.03
+        LAID.hz += pawUp * 0.1
         LAID.pelvis += lean + stride * 0.045 * Math.sin(beat * 2) - airborne * 0.12
         LAID.chest += lean - stride * 0.03 * Math.sin(beat * 2 + 0.5) + airborne * 0.1 - pawUp * 0.12
         LAID.neck += lean * 0.5 + stride * 0.05 * Math.sin(beat * 2 + 1.2) + cat.lookPitch * -0.35
@@ -1015,7 +1015,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
             }
             if (index === 0 && paw) {
                 // The right forepaw rises, hangs over the pen, and comes down on it.
-                SPARE.set(JOINT.x - 0.02 - paw.sweep * 0.1, JOINT.y - 0.005 - paw.strike * 0.1, JOINT.z + 0.165 + paw.strike * 0.03)
+                SPARE.set(JOINT.x - 0.02 - paw.sweep * 0.1, JOINT.y + 0.02 - paw.strike * 0.12, JOINT.z + 0.16 + paw.strike * 0.045)
                 AIM.lerp(SPARE, paw.amount)
                 toes = paw.amount * (0.2 + 0.7 * paw.strike)
             }

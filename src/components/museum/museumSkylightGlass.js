@@ -144,13 +144,18 @@ export const MUSEUM_SKYLIGHT_GLASS_FRAGMENT = `
         sky = mix(sky, grey * mix(0.75, 1.0, sun), overcast * 0.85);
 
         // Clouds drift across (thicker when it rains).
-        float field = fbm(dome * 1.7 + vec2(t * 0.012, t * 0.007));
-        float cover = mix(0.42 + sunset * 0.12, 0.95, overcast);
+        vec2 drift = dome * 1.7 + vec2(t * 0.034, t * 0.019) * (1.0 + overcast * 0.8);
+        float field = fbm(drift + 0.35 * fbm(drift * 1.9 - t * 0.012));
+        float cover = mix(0.4 + sunset * 0.14, 0.95, overcast);
         float cloud = smoothstep(1.0 - cover, 1.0 - cover + 0.2, field + 0.08);
         vec3 cloudLit = mix(mix(skyHorizon, vec3(1.0), 0.6), skySun * vec3(1.0, 0.78, 0.62), sunset * 0.75)
             * (0.3 + 0.8 * sun + 0.45 * sunset);
         vec3 cloudShade = mix(skyTop * 0.75 + 0.03, vec3(0.5, 0.53, 0.58) * (0.2 + 0.7 * sun), overcast);
-        vec3 cloudColor = mix(cloudLit, cloudShade, clamp(smoothstep(0.5, 0.95, field) * 0.5 + overcast * 0.75, 0.0, 1.0));
+        // Relief: the side toward the sun is thinner air and glows; thick
+        // bellies and lee sides fall into a blue-grey shade.
+        float toward = fbm(drift + vec2(0.16, 0.11) + 0.35 * fbm(drift * 1.9 - t * 0.012));
+        float lee = clamp(0.5 + (toward - field) * 3.4, 0.0, 1.0);
+        vec3 cloudColor = mix(cloudLit, cloudShade, clamp(lee * 0.62 + smoothstep(0.5, 0.95, field) * 0.35 + overcast * 0.5, 0.0, 1.0));
         cloudColor = mix(cloudColor, skyTop * 1.5 + vec3(0.015, 0.015, 0.02), dark);
         sky = mix(sky, cloudColor, cloud * mix(0.9, 0.5, dark));
 
@@ -209,7 +214,7 @@ export const MUSEUM_SKYLIGHT_GLASS_FRAGMENT = `
         sky = mix(sky, vec3(dot(sky, vec3(0.3, 0.5, 0.2))) * 0.82, shaded * 0.55);
 
         // Daylit glass glows: a little washed out and brighter than the sky.
-        vec3 color = mix(sky, vec3(1.0), 0.16 * day * (1.0 - shaded * 0.6)) * (0.9 + 0.45 * day);
+        vec3 color = mix(sky, vec3(1.0), 0.16 * day * (1.0 - shaded * 0.6)) * (0.86 + 0.16 * day);
         // At night it holds a faint warm reflection of the lamplit room.
         color += vec3(0.05, 0.034, 0.02) * dark * (0.7 + 0.4 * lampWarmth);
 
@@ -236,32 +241,34 @@ export const MUSEUM_SKYLIGHT_GLASS_FRAGMENT = `
         // rim around a bright fleck.
         float rain = skyWeather.x;
         if (rain > 0.001) {
-            vec2 grid = vWorld.xz * 16.0;
+            vec2 grid = vWorld.xz * 11.0;
             vec2 cell = floor(grid);
             vec2 r = hash22(cell);
-            float life = fract(t * (0.04 + 0.07 * r.x) + r.y);
+            float life = fract(t * (0.09 + 0.16 * r.x) + r.y);
             float present = step(1.0 - rain * 0.6, hash12(cell + 3.7));
-            float radius = (0.08 + 0.26 * r.y * r.y) * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.85, 1.0, life));
+            float radius = (0.09 + 0.27 * r.y * r.y) * (1.0 + 0.5 * exp(-life * 26.0)) * smoothstep(0.0, 0.03, life) * (1.0 - smoothstep(0.85, 1.0, life));
             vec2 f = fract(grid) - (0.3 + 0.4 * r);
             float distance = length(f);
             float bead = present * (1.0 - smoothstep(radius * 0.82, radius, distance));
             // Shaded like a lens: darker toward one side, a bright fleck on the other.
             float side = dot(f / max(radius, 1e-4), vec2(0.6, 0.8));
-            color = mix(color, color * (0.66 + 0.22 * side), bead * 0.85);
+            color = mix(color, color * (0.5 + 0.34 * side), bead * 0.9);
             float fleck = bead * (1.0 - smoothstep(0.0, radius * 0.3, length(f + vec2(0.36, 0.46) * radius)));
             color += fleck * (0.1 + 0.28 * day);
-            float lane = 0.085;
+            float lane = 0.1;
             float column = floor(m.x / lane);
             float seed = hash12(vec2(column, 11.0));
             if (seed < rain * 0.75) {
-                float speed = 0.09 + 0.2 * hash12(vec2(column, 5.0));
-                float headZ = mod(t * speed + seed * 9.0, PANE.y + 1.5) - PANE.y * 0.5 - 0.75;
+                // They run, catch on the glass, and run on.
+                float speed = 0.2 + 0.34 * hash12(vec2(column, 5.0));
+                float run = t * speed + 0.16 * sin(t * (1.1 + seed * 2.0) + seed * 30.0);
+                float headZ = mod(run + seed * 9.0, PANE.y + 1.5) - PANE.y * 0.5 - 0.75;
                 float behind = headZ - m.y;
                 float x = (column + 0.5) * lane + (seed - 0.5) * 0.03 + sin(m.y * 8.0 + seed * 20.0) * 0.01;
-                float width = 0.004 + 0.005 * (1.0 - smoothstep(0.0, 0.3, behind));
+                float width = 0.007 + 0.009 * (1.0 - smoothstep(0.0, 0.3, behind));
                 float trail = step(0.0, behind) * exp(-behind * 2.2);
                 float line = (1.0 - smoothstep(width * 0.5, width, abs(m.x - x))) * trail;
-                float drop = 1.0 - smoothstep(0.011, 0.018, length(vec2(m.x - x, behind * 0.6)));
+                float drop = 1.0 - smoothstep(0.016, 0.026, length(vec2(m.x - x, behind * 0.6)));
                 color = mix(color, color * 0.55, max(line * 0.7, drop * 0.85));
                 color += drop * (0.1 + 0.25 * day);
             }

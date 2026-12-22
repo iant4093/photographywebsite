@@ -92,9 +92,14 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
             veil.current.style.opacity = String(jumping ? t : 1 - t)
         } else {
             const strength = jumping ? smooth(t, 0, 0.91) : 1 - smooth(t, 0.08, 0.96)
-            const distance = jumping ? 0.50 * t + 0.50 * t * t : 1 - (1 - t) ** 2
+            // Into a picture: rock back a hand's breadth, then plunge. Out of one:
+            // step down onto the floor and let the knees take it.
+            const distance = jumping ? 0.24 * t + 0.76 * t * t - 0.085 * Math.sin(Math.PI * Math.min(1, t / 0.34)) : 1 - (1 - t) ** 2.4
             camera.position.lerpVectors(f.start, f.target, distance)
+            if (!jumping && !enteringRoom) camera.position.y += 0.1 * (1 - t) ** 2 - 0.085 * Math.sin(Math.PI * smooth(t, 0.32, 1))
             camera.quaternion.slerpQuaternions(f.facing, f.orientation, smooth(t, 0, jumping ? 0.5 : 1))
+            // Banks as it goes through, and comes upright.
+            if (!enteringRoom) camera.rotateZ((jumping ? 0.075 * Math.sin(Math.PI * smooth(t, 0.2, 1)) : -0.03 * Math.sin(Math.PI * smooth(t, 0, 0.8))))
             camera.fov = f.baseFov + (enteringRoom ? 3 : 18) * (jumping ? smooth(t, 0.35, 0.95) : strength)
             camera.updateProjectionMatrix()
             if (jumping) paintingRipple(trip.painting).value = Math.min(1, t / 0.7)

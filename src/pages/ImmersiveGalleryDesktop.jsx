@@ -1233,12 +1233,14 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             color={wallpaperTint(color)}
             emissiveMap={map}
             emissive="#d6a27b"
-            emissiveIntensity={1.8}
-            roughness={0.84}
+            emissiveIntensity={2.1}
+            roughness={0.78}
             metalness={0}
-            sheen={0.16}
-            sheenColor="#6d242d"
-            sheenRoughness={0.88}
+            // Silk damask: the cloth lights up where it is seen edge-on, down
+            // the length of a wall.
+            sheen={0.55}
+            sheenColor="#a8323f"
+            sheenRoughness={0.5}
             side={side}
             vertexColors={vertexColors}
             defines={skylightPool ? SKYLIGHT_POOL : undefined}

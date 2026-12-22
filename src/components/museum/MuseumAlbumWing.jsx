@@ -126,6 +126,24 @@ function InspectedPrint({ image, inspectionWidth, loadImage, uploadTexture, requ
     return <PrintSurface texture={detail?.texture || base.texture} width={width} height={height} ripple={ripple} />
 }
 
+// The strip inside a frame's picture light, found by the pale tint its builder
+// gives it, is redrawn unlit: the lamp over every print is on.
+const LAMP_STRIP_MATERIAL = new THREE.MeshBasicMaterial({ color: '#ffd9a0', toneMapped: false })
+const lampStrips = new WeakMap()
+function lampStripGeometry(frame) {
+    if (lampStrips.has(frame)) return lampStrips.get(frame)
+    const { position, color } = frame.attributes
+    const strip = []
+    for (let index = 0; index < position.count; index += 3) {
+        if (color.getX(index) > 0.99 && color.getZ(index) > 0.35 && color.getZ(index) < 0.45) {
+            for (let corner = 0; corner < 3; corner += 1) strip.push(position.getX(index + corner), position.getY(index + corner) - 0.0015, position.getZ(index + corner) + 0.0015)
+        }
+    }
+    const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(strip, 3))
+    lampStrips.set(frame, geometry)
+    return geometry
+}
+
 // `ripple`: the print object itself (or the return portal), so stepping into it ripples the picture.
 function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, requestFrames, Label, inspectionWidth, portal,
     drawPlaceholder, arrivalPrint = false, ripple = portal }) {
@@ -145,6 +163,7 @@ function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, req
     const plateY = portal ? -height / 2 - 0.45 : -height / 2 - ALBUM_FRAME_BORDER / 2 - 0.1 - plateHeight / 2
     return <group position={position} rotation={[0, rotationY, 0]}>
         <mesh geometry={geometry}><meshStandardMaterial vertexColors roughness={0.5} metalness={0.35} {...WING_FINISH.gilt} /></mesh>
+        <mesh geometry={lampStripGeometry(geometry)} material={LAMP_STRIP_MATERIAL} />
         {inspectionWidth && base?.texture
             ? <InspectedPrint image={image} inspectionWidth={inspectionWidth} base={base}
                 loadImage={loadImage} uploadTexture={uploadTexture} requestFrames={requestFrames} width={width} height={height} ripple={ripple} />
@@ -249,10 +268,16 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
     ], [h, z, w, d])
     const paintings = useMemo(() => museumAlbumCoffers(bay, h, index > 0, last).fields
         .map(({ position: [x, y, fieldZ], size: [width, thickness, depth] }) => ({ x, y: y - thickness / 2 - 0.004, z: fieldZ, width: width - 0.12, depth: depth - 0.12 })), [bay, h, index, last])
+    // Mirrored in the boards: the chandelier, and the lamps over the prints.
+    const lamps = useMemo(() => ({ axis: 'z', rows: [
+        { at: 0, y: h - 1.36, size: 0.95, gain: 0.9, along: [z] },
+        ...[-1, 1].map(side => ({ at: side * (w / 2 - 0.4), y: ALBUM_HANG_HEIGHT + 1.15, size: 0.42, gain: 0.6,
+            along: bay.prints.filter(print => print.position[0] * side > 0).map(print => print.position[2]) })),
+    ] }), [bay, h, w, z])
     return <group>
         <mesh position={[0, 0, z]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[w, d]} />
-            <Floor materials={materials} color="#96816e" width={w} depth={d} centerX={0} centerZ={z} />
+            <Floor materials={materials} color="#96816e" width={w} depth={d} centerX={0} centerZ={z} lamps={lamps} />
         </mesh>
         <ArchitectureBatch items={ceiling} roughness={0.8} />
         <MuseumCeilingPaintings fields={paintings} />

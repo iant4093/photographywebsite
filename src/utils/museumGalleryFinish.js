@@ -98,9 +98,9 @@ void museumFinish(float kind, vec3 P, vec3 N, inout vec3 tint, inout float rough
         float lines = mfNoise(P * vec3(14.0, 420.0, 14.0));
         float fade = mfFade(P * 420.0);
         float spots = smoothstep(0.7, 0.86, mfNoise(P * 85.0 + 2.0)) * (1.0 - tarnish) * mfFade(P * 85.0);
-        tint = mix(vec3(0.62, 0.57, 0.48), vec3(1.1, 1.07, 1.02), tarnish) * (1.0 - spots * 0.35);
+        tint = mix(vec3(0.82, 0.76, 0.64), vec3(1.16, 1.12, 1.04), tarnish) * (1.0 - spots * 0.3);
         tint *= 1.0 + (lines - 0.5) * 0.2 * fade;
-        rough = mix(1.55, 0.8, tarnish) * (1.0 + (lines - 0.5) * 0.7 * fade);
+        rough = mix(1.35, 0.8, tarnish) * (1.0 + (lines - 0.5) * 0.7 * fade);
         height = (lines - 0.5) * 0.000012 * fade;
     } else if (kind < 2.5) {
         float cloud = mfFbm(P * 4.0 + 1.0);

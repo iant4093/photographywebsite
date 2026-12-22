@@ -45,7 +45,7 @@ function applyPlantSway(shader) {
             float brushed = (1.0 - smoothstep(0.45, 1.75, length(from))) * museumVisitor.w * museumAmbientMotion;
             vec2 aside = from / max(0.2, length(from));
             float shiver = sin(t * 15.0 + swayPhase * 3.0);
-            stir += vec3(aside.x, -0.35, aside.y) * brushed * (0.24 + 0.07 * shiver) + vec3(0.0, 0.05 * shiver * brushed, 0.0);
+            stir += vec3(aside.x, -0.35, aside.y) * brushed * (0.42 + 0.1 * shiver) + vec3(0.0, 0.07 * shiver * brushed, 0.0);
             stir *= reach;
             // Back into the blade's own (turned and stretched) frame.
             transformed += vec3(dot(leafFrame[0], stir) / dot(leafFrame[0], leafFrame[0]), dot(leafFrame[1], stir) / dot(leafFrame[1], leafFrame[1]), dot(leafFrame[2], stir) / dot(leafFrame[2], leafFrame[2]));
