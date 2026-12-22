@@ -462,8 +462,8 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 ? (1 - bodyMotion) * (1 - crouchWeight) * (1 - emoteWeight) : 0)
             // Wind-up, take-off, flight and landing (museumAvatarJump).
             const jumpCrouch = jumpDetail.update(delta, { airborne, windup, speed, enabled: !seatedPose && !portal && !emote })
-            // The jump's crouch swings its own arms rather than resting the hands on the knees.
-            const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jumpCrouch), compact, jumpCrouch > crouchWeight ? 0 : 1)
+            // The jump's crouch swings its own arms rather than resting the hands on the knees; so does creeping along.
+            const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jumpCrouch), compact, jumpCrouch > crouchWeight ? 0 : 1 - .85 * walkWeight)
             jumpDetail.pose(height, compact)
             if (emote?.emote.speed) {
                 danceVelocity.set(

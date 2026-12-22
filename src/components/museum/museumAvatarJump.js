@@ -1,4 +1,5 @@
-import { MathUtils, Quaternion, Vector3 } from 'three'
+import { Euler, MathUtils, Quaternion, Vector3 } from 'three'
+import { museumTorsoBones } from './museumAvatarPose'
 import { MUSEUM_JUMP, MUSEUM_JUMP_AIR_TIME } from '../../utils/museumMovement'
 
 const { clamp, lerp, smoothstep, smootherstep } = MathUtils
@@ -18,13 +19,13 @@ export const MUSEUM_AVATAR_JUMP = Object.freeze({
     extension: 0.09,
     armSwing: 0.13,
     // Standing jump, at the apex: how far each foot lifts and comes forward (m), left then right.
-    tuckLift: [0.21, 0.26],
-    tuckForward: [-0.02, 0.02],
+    tuckLift: [0.24, 0.33],
+    tuckForward: [-0.05, 0.05],
     // Running jump, mid-air: where each ankle is below and ahead of its hip
     // (m). The leading knee drives up and forward, the trailing leg stays
     // back from the push with its heel raised.
-    lead: [0.56, 0.24],
-    trail: [0.6, -0.36],
+    lead: [0.5, 0.4],
+    trail: [0.52, -0.56],
     // Toes point down (radians) as the feet push off, less at the apex, nearly flat to land.
     toePush: 0.7,
     toeApex: 0.28,
@@ -33,12 +34,24 @@ export const MUSEUM_AVATAR_JUMP = Object.freeze({
     // they open sideways: back in the wind-up, up through take-off, forward at
     // the apex, out for balance on the way down, forward and low to land.
     armBack: -0.62,
-    armUp: 1.2,
+    armUp: 1.45,
     armApex: 0.55,
     armFall: 0.32,
     armLand: 0.38,
     armOut: 0.1,
     armOutFall: 0.5,
+    // The back (radians, + forward): folded over the wind-up, thrown long at
+    // take-off, rounded over the tuck, folded again as the legs give. The
+    // head stays out of most of it, and looks down for the floor.
+    spineWindup: 0.24,
+    spineReach: -0.16,
+    spineTuck: 0.16,
+    spineLand: 0.3,
+    spineRun: 0.7,
+    headKeep: 0.75,
+    headLook: 0.16,
+    // A running leap turns the chest toward the leading leg's far arm.
+    spineTwist: 0.24,
     // Running: the arm on the leading leg's side stays back, the other drives forward.
     runArm: [-1.2, 0.6],
     elbow: 0.45,
@@ -69,7 +82,10 @@ export function createMuseumAvatarJump(pose, bones, standScale) {
             + pose.position(hand, new Vector3()).distanceTo(pose.position(forearm, new Vector3()))
         return { arm, forearm, hand, sign, length, shoulder: new Vector3(), target: new Vector3(), pole: new Vector3() }
     })
-    const touched = [...legs.flatMap(leg => [leg.thigh, leg.knee, leg.foot]), ...arms.flatMap(arm => [arm.arm, arm.forearm, arm.hand])]
+    const back = [...museumTorsoBones(bones), bones.Head].filter(Boolean).map(bone => ({ bone, rest: pose.orientation(bone) }))
+    const euler = new Euler(0, 0, 0, 'YXZ')
+    const inverse = new Quaternion()
+    const touched = [...back.map(({ bone }) => bone), ...legs.flatMap(leg => [leg.thigh, leg.knee, leg.foot]), ...arms.flatMap(arm => [arm.arm, arm.forearm, arm.hand])]
     const saved = touched.map(bone => [bone, new Quaternion()])
     const turn = new Quaternion()
     const axis = new Vector3(1, 0, 0)
@@ -100,6 +116,17 @@ export function createMuseumAvatarJump(pose, bones, standScale) {
             arm.flex = config.armBack * smoothstep(windup, 0, 1)
             arm.out = config.armOut
             arm.weight = smoothstep(windup, 0, 0.6)
+        }
+    }
+
+    // Bends the back and head about the rig's own axes.
+    function bendBack(pitch, head, yaw) {
+        const last = back.length - 1
+        for (let index = 0; index <= last; index += 1) {
+            const { bone, rest } = back[index]
+            if (index === last) turn.setFromEuler(euler.set(head, -yaw, 0))
+            else turn.setFromEuler(euler.set(pitch / last, yaw / last, 0))
+            bone.quaternion.multiply(turn.premultiply(inverse.copy(rest).invert()).multiply(rest))
         }
     }
 
@@ -164,6 +191,19 @@ export function createMuseumAvatarJump(pose, bones, standScale) {
             applied = true
             saved.forEach(([bone, rotation]) => rotation.copy(bone.quaternion))
             const air = state.air
+            const calm = lerp(1, config.spineRun, state.run)
+            if (air != null) {
+                const reach = smoothstep(air, 0, 0.1) * (1 - smoothstep(air, 0.12, APEX))
+                const round = smoothstep(air, 0.1, APEX) * (1 - 0.5 * smoothstep(air, APEX, MUSEUM_JUMP_AIR_TIME))
+                const pitch = calm * (config.spineWindup * (1 - smoothstep(air, 0, 0.1)) + config.spineReach * reach + config.spineTuck * round)
+                const twist = state.run * config.spineTwist * smoothstep(air, 0.02, 0.18) * (1 - smoothstep(air, APEX, MUSEUM_JUMP_AIR_TIME))
+                bendBack(pitch, -config.headKeep * pitch + config.headLook * smoothstep(air, APEX, MUSEUM_JUMP_AIR_TIME), state.lead ? twist : -twist)
+            } else {
+                const fold = state.landing != null
+                    ? config.spineLand * impact * smoothstep(state.landing, 0, config.landingPeak * 1.5) * (1 - smootherstep(state.landing, config.landingPeak * 1.4, recover * 1.15))
+                    : config.spineWindup * smoothstep(state.windup, 0, 1)
+                bendBack(calm * fold, -config.headKeep * calm * fold, 0)
+            }
             if (air != null) {
                 if (air === 0) {
                     // The foot further forward leads; the one behind pushed off.
