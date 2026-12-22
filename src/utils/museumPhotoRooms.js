@@ -331,12 +331,12 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         pools: [[0, -12, 16, 20, '#5fe8ff', 0.05]],
         shadowStrength: 0.34,
         fog: { color: '#0a4258', near: 8, far: 62 },
-        light: { reflections: 1.8, ambient: '#1d5a6e', ambientIntensity: 0.36, sky: '#5fe0ff', ground: '#0d2a2a', hemiIntensity: 0.5,
-            sun: '#b8f2ff', sunIntensity: 1.7, sunPosition: [8, 20, -9] },
+        light: { reflections: 1.8, ambient: '#1d5a6e', ambientIntensity: 0.36, sky: '#8fdcea', ground: '#2a2a20', hemiIntensity: 0.5,
+            sun: '#f2f0dc', sunIntensity: 1.7, sunPosition: [8, 20, -9] },
         spots: [
-            { color: '#7ff0ff', intensity: 60, position: [0, 8.4, -14], target: [0, 3, -20.6], angle: 0.8, distance: 14 },
+            { color: '#d8f2f0', intensity: 48, position: [0, 8.4, -14], target: [0, 3, -20.6], angle: 0.8, distance: 14 },
             // Daylight filtering down through the glass, high and wide so it fades smoothly.
-            { color: '#a8ecff', intensity: 50, position: [0, 9, -10], target: [0, 0, -11], angle: 1.25, distance: 22 },
+            { color: '#ffeccb', intensity: 40, position: [0, 9, -10], target: [0, 0, -11], angle: 1.25, distance: 22 },
         ],
         // Porthole lamps by the entrance first (phones light two), then the chest's glow and a lamp at the back.
         points: [

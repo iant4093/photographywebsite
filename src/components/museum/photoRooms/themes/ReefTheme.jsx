@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/immutability -- Fish, rays, turtles, jellies, swaying coral and the chest's lid animate their three.js objects in place. */
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -15,7 +15,7 @@ import { useSwimmers } from './ReefSwimmerSet'
 import { ReefSwimmers } from './ReefSwimmers'
 import { StaticBatch } from './LairReefBatch'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { useDaylight } from './roomAmbience'
+import { useDaylight, useSeason } from './roomAmbience'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
 import { pinnacleGeometry, wreckGeometry, wreckMatrix } from './ReefDeep'
@@ -372,7 +372,7 @@ function causticSand() {
 // Broad patches of darker, wetter sand and paler drifts, so the floor never reads flat.
 float sandPatch = kitNoise(vec3(vCausticWorld.xz * 0.16, 2.0)) * 0.6 + kitNoise(vec3(vCausticWorld.xz * 0.9, 5.0)) * 0.4;
 float sandDune = smoothstep(0.34, 0.66, kitNoise(vec3(vCausticWorld.xz * vec2(0.13, 0.2) + 3.0, 8.0)) * 0.7 + kitNoise(vec3(vCausticWorld.xz * 0.45, 9.0)) * 0.3);
-diffuseColor.rgb *= (0.3 + 0.34 * sandPatch) * mix(vec3(0.72, 0.54, 0.36), vec3(1.42, 1.06, 0.6), sandDune);
+diffuseColor.rgb *= (0.3 + 0.34 * sandPatch) * mix(vec3(0.8, 0.54, 0.33), vec3(1.62, 1.08, 0.56), sandDune);
 // Fine dark silt and crushed shell gathered in the troughs.
 diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(0.55, 0.8, kitNoise(vec3(vCausticWorld.xz * 3.1, 6.0))) * (1.0 - sandDune);
 // Wave ripples: skewed ridges (a steep lee face) about 20 cm apart,
@@ -761,6 +761,7 @@ const deepRocks = () => prebuilt('reef-deep:rocks', pinnacleGeometry)
 const WRECK_LIGHTS = [[-5.4, 3.2, 1.2, 5], [0.2, 1.6, 1.8, 6.5], [-7.6, 3.6, 0, 3.4]]
 function Deep({ material, quality }) {
     const day = useDaylight()
+    const season = useSeason()
     const lights = useMemo(() => WRECK_LIGHTS.map(([x, y, z, size]) => ({ position: new THREE.Vector3(x, y, z).applyMatrix4(wreckMatrix()), size })), [])
     const group = useRef(null)
     useFrame(({ clock }) => {
@@ -774,6 +775,7 @@ function Deep({ material, quality }) {
         {/* Air still finding its way out of her hold, in a thin, wandering string. */}
         <Particles kind="bubble" count={quality === 'high' ? 46 : 18} low={[lights[1].position.x - 0.5, 1.5, lights[1].position.z - 0.5]} high={[lights[1].position.x + 0.5, 17, lights[1].position.z + 0.5]}
             size={0.24} speed={1.1} color="#c8fff0" opacity={0.75} seed={91} />
+        {season.festive && <Suspense fallback={null}><WreckLights /></Suspense>}
         <group ref={group}>{lights.map(({ position, size }, index) => <Glow key={index} position={position} color="#5dffc0" size={size} opacity={0.5} />)}</group>
     </group>
 }
@@ -800,6 +802,10 @@ function Vents({ quality }) {
         </group>)}
     </group>
 }
+
+// Fetched only for the end of December (ReefFestive.jsx).
+const HelmetHat = lazy(() => import('./ReefFestive').then(module => ({ default: module.HelmetHat })))
+const WreckLights = lazy(() => import('./ReefFestive').then(module => ({ default: module.WreckLights })))
 
 // ------------------------------------------------------------- bursts
 
@@ -1044,6 +1050,7 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
         parts.brass.dispose(); parts.glass.dispose(); parts.crate.boards.dispose(); parts.crate.battens.dispose(); parts.hose.dispose(); batten.dispose()
     }, [parts, batten])
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1a3038', metalness: 0.3, roughness: 0.05, emissive: '#2a6a7a', emissiveIntensity: 0.4 }), [])
+    const season = useSeason()
     const head = useRef(null)
     const tap = useRef(-10)
     const bubbles = useMemo(() => ({ start: -100 }), [])
@@ -1079,6 +1086,7 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
         <group ref={head} position={[0, 0.8, 0]} userData={{ dynamic: true }}>
             <mesh geometry={parts.brass} material={brass} />
             <mesh geometry={parts.glass} material={glass} />
+            {season.festive && <Suspense fallback={null}><HelmetHat /></Suspense>}
         </group>
         <Burst burst={bubbles} position={[0, 1.64, -0.04]} {...HELMET_BUBBLES} />
     </group>
