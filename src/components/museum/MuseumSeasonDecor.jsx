@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { museumTouch } from '../../utils/museumLayers'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_STATE } from '../../utils/museumGallerySky'
 import { museumChandelierSway } from '../../utils/museumChandeliers'
 import { museumVaultHeightAt } from '../../utils/museumLayout'
 import { museumHallWallDressing, museumRoomWallDressing } from '../../utils/museumRoomDressing'
-import { compose, garlandMaterials, garlandPhone, hangGarlands, hangSwags, merged, tinted } from './museumGarlands'
+import { compose, garlandMaterials, hangGarlands, hangSwags, merged, tinted } from './museumGarlands'
 import { GARLAND_MATERIAL } from './museumFestiveLights'
 import MuseumGlows from './MuseumGlows'
 
@@ -38,7 +39,7 @@ export function MuseumRoomGarlands({ room, look }) {
         // Out of the festive season only the wall with the room's name is dressed.
         for (const { from, to, facing } of look === 'festive' ? swags : swags.slice(2)) hangSwags(all, from, to, facing)
         for (const { position, facing } of wreaths) all.wreath.push(compose(position, [0, facing, 0], 0.86))
-        return () => hangGarlands(look, all, garlandPhone())
+        return () => hangGarlands(look, all, museumTouch())
     }, [look, room])
     return <Hung look={look} build={build} />
 }
@@ -49,7 +50,7 @@ export function MuseumWingGarlands({ bay, height, look }) {
         const all = none()
         const x = bay.width / 2 - 0.06
         for (const side of [-1, 1]) hangSwags(all, [side * x, height - 0.02, bay.front - 0.4], [side * x, 0, bay.back + 0.4], -side * Math.PI / 2)
-        return () => hangGarlands(look, all, garlandPhone())
+        return () => hangGarlands(look, all, museumTouch())
     }, [bay, height, look])
     return <Hung look={look} build={build} />
 }
@@ -118,7 +119,7 @@ export function MuseumHallGarlands({ layout, look }) {
         const all = none()
         for (const { position, facing } of arches) all.arch.push(compose(position, [0, facing, 0]))
         if (look === 'festive') for (const { from, to, facing } of swags) hangSwags(all, from, to, facing)
-        return [() => hangGarlands(look, all, garlandPhone()), stars]
+        return [() => hangGarlands(look, all, museumTouch()), stars]
     }, [layout, look])
     return <>
         <Hung look={look} build={build} />

@@ -12,7 +12,9 @@ import MuseumHallWindow from './MuseumHallWindow'
 import { MuseumHallWallDressing, MuseumRoomWallDressing } from './MuseumWallDressing'
 import { createMuseumStreetGlass } from './museumStreetView'
 import { museumCounterStoneTexture, museumLampPoolTexture } from './museumHallFinish'
-import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
+import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry, museumPartIsSmall, prewarmMuseumFigures } from '../../utils/museumDisplayGeometry'
+import { layeredIndex, museumTouch } from '../../utils/museumLayers'
+import { MUSEUM_FIGURES } from '../../utils/museumSculptures'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
 import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
@@ -76,6 +78,7 @@ const FINISH = {
 // Triangulate both bench families (room salons, album bays) when this chunk
 // loads, so neither a room commit nor a portal arrival pays for it.
 createMuseumBenchGeometry([1.86, 0.42, 3.2])
+prewarmMuseumFigures(Object.keys(MUSEUM_FIGURES))
 createMuseumBenchGeometry([0.78, 0.42, 1.85])
 function useTextileMaps(materials, width, depth) {
     const maps = useMemo(() => Object.fromEntries(
@@ -466,29 +469,43 @@ function VitrineGlass({ displays }) {
 // Oiled walnut, lighter than the panelling behind it.
 const DISPLAY_WOOD = new THREE.Color(1.75, 1.6, 1.5)
 export function MuseumDisplayBatch({ displays, materials }) {
-    const geometries = useMemo(() => {
-        const bySurface = { wood: [], brass: [], ceramic: [] }
-        for (const display of displays) {
-            for (const part of museumGalleryDisplayParts(display)) {
-                bySurface[part.surface].push(createMuseumDisplayPartGeometry(part))
+    const layers = useMemo(() => Object.fromEntries(['wood', 'brass', 'ceramic'].map(surface => {
+        const parts = []
+        const spans = []
+        let at = 0
+        const add = (list, plain) => {
+            const from = at
+            for (const part of list) {
+                const geometry = createMuseumDisplayPartGeometry(part, plain)
+                at += geometry.getAttribute('position').count
+                parts.push(geometry)
             }
+            return [from, at - from]
         }
-        return Object.fromEntries(Object.entries(bySurface).map(([surface, parts]) => {
-            const merged = parts.length ? mergeGeometries(parts) : null
-            parts.forEach(part => part.dispose())
-            merged?.computeBoundingSphere()
-            return [surface, merged]
-        }))
-    }, [displays])
+        for (const display of displays) {
+            const list = museumGalleryDisplayParts(display).filter(part => part.surface === surface)
+            if (list.length) spans.push({ x: display.position[0], z: display.position[2], near: add(list, false), far: add(list.filter(part => !museumPartIsSmall(part)), true) })
+        }
+        if (!parts.length) return [surface, null]
+        const geometry = mergeGeometries(parts)
+        parts.forEach(part => part.dispose())
+        geometry.computeBoundingSphere()
+        return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 5 : 9) }]
+    })), [displays])
     useEffect(() => () => {
-        Object.values(geometries).forEach(geometry => geometry?.dispose())
-    }, [geometries])
+        Object.values(layers).forEach(layer => layer?.geometry.dispose())
+    }, [layers])
+    useFrame(({ camera }) => {
+        layers.wood?.show(camera.position)
+        layers.brass?.show(camera.position)
+        layers.ceramic?.show(camera.position)
+    })
     if (!displays.length) return null
     return (
         <group>
-            {geometries.wood && <mesh geometry={geometries.wood}><meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} normalScale={[0.2, 0.2]} roughnessMap={materials.joinery.roughnessMap} color={DISPLAY_WOOD} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
-            {geometries.brass && <mesh geometry={geometries.brass}><meshStandardMaterial {...materials.brass} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
-            {geometries.ceramic && <mesh geometry={geometries.ceramic}><meshStandardMaterial {...materials.ceramic} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
+            {layers.wood && <mesh geometry={layers.wood.geometry}><meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} normalScale={[0.2, 0.2]} roughnessMap={materials.joinery.roughnessMap} color={DISPLAY_WOOD} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
+            {layers.brass && <mesh geometry={layers.brass.geometry}><meshStandardMaterial {...materials.brass} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
+            {layers.ceramic && <mesh geometry={layers.ceramic.geometry}><meshStandardMaterial {...materials.ceramic} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
             <VitrineGlass displays={displays} />
         </group>
     )

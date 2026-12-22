@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { MUSEUM_FINISH, museumFinishKind } from './museumGalleryFinish'
+import { createMuseumFigure } from './museumSculptures'
 
 const prototypes = new Map()
 
@@ -251,6 +252,30 @@ function primitive(shape) {
         geometry.translate(0, -0.25, -0.5).scale(1, 2, 1)
         geometry.computeVertexNormals()
     }
+    else if (shape.startsWith('figure:')) geometry = createMuseumFigure(shape.slice(7).replace('*', ''), shape.endsWith('*'))
+    // The fluted drum of a round pedestal, unit wide and high.
+    else if (shape === 'drum') {
+        geometry = sheets([{ rows: 1, columns: 80, at: (across, up) => {
+            const angle = -across * Math.PI * 2
+            const r = 0.5 - 0.045 * Math.sqrt(Math.abs(Math.sin(angle * 10)))
+            return [Math.sin(angle) * r, up - 0.5, Math.cos(angle) * r]
+        } }], false)
+    }
+    // A turned moulding: torus, scotia, torus. Unit wide and high.
+    else if (shape === 'turned-base') geometry = new THREE.LatheGeometry(thrown([[0, 0], [0.94, 0], [1, 0.16], [0.94, 0.34], [0.8, 0.42], [0.76, 0.58], [0.84, 0.7], [0.88, 0.82], [0.84, 0.94], [0, 1]], 2).map(({ x, y }) => new THREE.Vector2(x * 0.5, y - 0.5)), 28)
+    // Plain versions, for across a room (createMuseumDisplayPartGeometry's `plain`).
+    else if (shape === 'cylinder*' || shape === 'reading-cylinder*') geometry = new THREE.CylinderGeometry(1, 1, 1, 6)
+    else if (shape === 'lens-ring*') geometry = new THREE.TorusGeometry(1, 0.08, 3, 9)
+    else if (shape === 'hoop*') geometry = new THREE.TorusGeometry(0.965, 0.035, 3, 18)
+    else if (shape === 'pebble*') geometry = new THREE.SphereGeometry(0.5, 7, 5)
+    else if (shape === 'drum*') geometry = new THREE.CylinderGeometry(0.48, 0.48, 1, 12)
+    else if (shape === 'turned-base*') geometry = new THREE.CylinderGeometry(0.42, 0.48, 1, 12)
+    else if (shape === 'turned-leg*') geometry = new THREE.CylinderGeometry(0.34, 0.24, 1, 5)
+    else if (shape === 'vase*') geometry = new THREE.LatheGeometry([[0, 0], [0.7, 0], [0.9, 0.35], [0.66, 0.7], [0.4, 0.95], [0.42, 1], [0.3, 0.8], [0, 0.6]].map(([radius, y]) => new THREE.Vector2(radius, y)), 10)
+    else if (shape === 'bud-vase*') geometry = new THREE.LatheGeometry([[0, 0], [0.57, 0], [1, 0.35], [0.3, 0.76], [0.29, 1], [0, 0.9]].map(([radius, y]) => new THREE.Vector2(radius, y)), 8)
+    else if (shape === 'urn*') geometry = new THREE.LatheGeometry([[0.3, 0], [0.11, 0.18], [0.36, 0.36], [0.33, 0.6], [0.5, 0.98], [0.3, 0.8]].map(([radius, y]) => new THREE.Vector2(radius, y - 0.5)), 12)
+    else if (shape === 'bloom*') geometry = new THREE.LatheGeometry([[0.05, 0], [0.36, 0.1], [0.45, 0.24], [0.2, 0.3], [0, 0.42]].map(([radius, y]) => new THREE.Vector2(radius, y)), 7)
+    else if (shape === 'drape*') geometry = new THREE.PlaneGeometry(1, 1, 4, 3).rotateX(-Math.PI / 2).translate(0, 0.35, 0)
     else geometry = new THREE.BoxGeometry(1, 1, 1)
     if (geometry.index) {
         const source = geometry
@@ -261,8 +286,15 @@ function primitive(shape) {
     return geometry
 }
 
-function createPartGeometry(part) {
-    const source = primitive(part.shape)
+// Shapes with a plainer version of their own; a chamfer is simply a box from there.
+const PLAIN = new Set(['cylinder', 'reading-cylinder', 'lens-ring', 'hoop', 'pebble', 'drum', 'turned-base', 'turned-leg', 'vase', 'bud-vase', 'urn', 'bloom', 'drape'])
+const plainShape = shape => (PLAIN.has(shape) || shape?.startsWith('figure:') ? `${shape}*` : shape === 'chamfer' || shape === 'page-block' ? 'box' : shape)
+// Too small to be seen from across a room.
+export const museumPartIsSmall = part => !part.shape?.startsWith('contact') && Math.max(...part.size) < 0.045
+
+function createPartGeometry(part, plain) {
+    const source = primitive(plain ? plainShape(part.shape) : part.shape)
+    const tone = source.getAttribute('tone')
     const geometry = source.clone()
     const positions = source.getAttribute('position')
     const normals = source.getAttribute('normal')
@@ -309,10 +341,11 @@ function createPartGeometry(part) {
         }
         // Under a lamp of its own (a vitrine's), brighter than the room.
         if (part.lit) shade *= part.lit
-        colors[index * 3] = color.r * shade
-        colors[index * 3 + 1] = color.g * shade
-        colors[index * 3 + 2] = color.b * shade
+        colors[index * 3] = color.r * shade * (tone ? tone.getX(index) : 1)
+        colors[index * 3 + 1] = color.g * shade * (tone ? tone.getY(index) : 1)
+        colors[index * 3 + 2] = color.b * shade * (tone ? tone.getZ(index) : 1)
     }
+    if (tone) geometry.deleteAttribute('tone')
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     geometry.scale(...part.size)
     if (!part.shape || part.shape === 'box' || part.shape === 'chamfer' || part.shape === 'page-block') {
@@ -387,8 +420,8 @@ export function createMuseumReadingPartGeometry(part) {
     })
 }
 
-export function createMuseumDisplayPartGeometry(part) {
-    const geometry = createPartGeometry(part)
+export function createMuseumDisplayPartGeometry(part, plain = false) {
+    const geometry = createPartGeometry(part, plain)
     const defaults = {
         // Walnut's absolute roughness map provides the final response (~.53);
         // this coefficient only leaves a little room for its satin finish.
@@ -419,4 +452,15 @@ export function museumDisplayPartFinish(part) {
         return hsl.s < 0.2 ? MUSEUM_FINISH.nickel : MUSEUM_FINISH.brass
     }
     return MUSEUM_FINISH.glaze
+}
+
+// Models the figures ahead of time, one whenever the page is idle.
+export function prewarmMuseumFigures(names) {
+    const queue = names.flatMap(name => [`figure:${name}*`, `figure:${name}`])
+    const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 4000 }) : callback => setTimeout(callback, 60)
+    const next = () => {
+        primitive(queue.shift())
+        if (queue.length) idle(next)
+    }
+    idle(next)
 }

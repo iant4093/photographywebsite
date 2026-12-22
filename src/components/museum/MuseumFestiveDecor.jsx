@@ -1,10 +1,11 @@
 import { useCallback } from 'react'
 import * as THREE from 'three'
+import { museumTouch } from '../../utils/museumLayers'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
 import { createMuseumReceptionDesk } from '../../utils/museumReceptionDesk'
 import { firGeometry, leafyGeometry } from './photoRooms/themes/treeCards'
 import { seeded } from './photoRooms/kit'
-import { bow, compose, evergreen, garlandColours, garlandPhone, garlandSprigs, GOLD, layeredGeometry, merged, RED, star, tinted } from './museumGarlands'
+import { bow, compose, evergreen, garlandColours, garlandSprigs, GOLD, layeredGeometry, merged, RED, star, tinted } from './museumGarlands'
 import { Hung } from './MuseumSeasonDecor'
 import { GARLAND } from './museumFestiveLights'
 
@@ -205,7 +206,7 @@ export default function MuseumFestiveDecor({ plants, look }) {
         // (Phones keep the plain copy until they are nearly among it.)
         const [near, far] = [dress(plants, look, false), dress(plants, look, true)]
         const layers = part => {
-            const layered = layeredGeometry([{ x: 0, z: 9.5, near: [[near[part], HERE]], far: [[far[part], HERE]] }], garlandPhone() ? 8 : 15)
+            const layered = layeredGeometry([{ x: 0, z: 9.5, near: [[near[part], HERE]], far: [[far[part], HERE]] }], museumTouch() ? 8 : 15)
             near[part].dispose()
             far[part].dispose()
             return layered
