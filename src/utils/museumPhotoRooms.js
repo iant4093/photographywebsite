@@ -291,7 +291,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         spots: [
             // High and wide, so the fire's light falls off smoothly instead of ending at a cone's rim.
             // A broad wash of aurora light from high above, and a cool light on the photo's ice.
-            { color: '#8fe8cc', intensity: 18, position: [-2, 30, -18], target: [0, 0, -18], angle: 1.1, distance: 60 },
+            { color: '#5cf0b4', intensity: 420, position: [-2, 30, -18], target: [0, 0, -18], angle: 1.1, distance: 60 },
             { color: '#7fe8ff', intensity: 50, position: [0, 7.5, -24], target: [0, 2.5, -33], angle: 0.95, distance: 18 },
         ],
         // Campfire first (it flickers; phones light the first two), then the tent, the igloo and the lantern.
