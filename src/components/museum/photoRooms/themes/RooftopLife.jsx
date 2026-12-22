@@ -259,7 +259,7 @@ function SnowDusting({ half, length, hut, hvacs }) {
             ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half - 0.32), 0.005, -length / 6 - span * length / 3], scale: [1.1, 0.24, length / 3 + 0.3] }))),
             { position: [0, 0.005, -length + 0.34], scale: [half * 2 - 1.6, 0.22, 1.1] },
             ...[[-6.4, -8.6, 3.2, 1.7, 0.4], [4.4, -5.2, 2.6, 1.5, -0.3], [7.4, -17.6, 3.4, 1.9, 0.8], [-4.2, -21.8, 3.6, 1.8, -0.5], [3.4, -24.6, 2.4, 1.3, 0.2], [-10, -24.4, 2.8, 2, 1.1]]
-                .map(([x, z, w, d, turn]) => ({ position: [x, 0.004, z], turn, scale: [w * 1.25, 0.05, d * 1.3], pool: true })),
+                .map(([x, z, w, d, turn]) => ({ position: [x, 0.004, z], turn, scale: [w * 1.25, 0.1, d * 1.3], pool: true })),
             { position: [hut.position[0], 3.1, hut.position[2]], scale: [hut.size[0] + 0.14, 0.1, hut.size[2] + 0.14] },
             // On the crates (as RooftopSet stacks them).
             { position: [11.1, 1.52, -1.55], turn: 0.3, scale: [0.84, 0.13, 0.9] }, { position: [10.25, 0.87, -2.72], turn: -0.2, scale: [1.12, 0.13, 0.76] },

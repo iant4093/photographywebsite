@@ -35,7 +35,6 @@ function DriveInSky({ sky, anchor, life, visible }) {
         // Dusk at most: the screen must still read, so daylight stops at the hour before the show.
         const dusk = THREE.MathUtils.smoothstep(daylight.strength, 0.02, 0.4)
         life.dusk = dusk
-        life.wet.sky.copy(NIGHT.bottom).lerp(DUSK.horizon, dusk).multiplyScalar(0.35 + 0.25 * dusk)
         life.cloth.setRGB(0.34 + 0.4 * dusk, 0.33 + 0.33 * dusk, 0.4 + 0.3 * dusk)
         const uniforms = found.current
         if (uniforms) {
@@ -43,6 +42,8 @@ function DriveInSky({ sky, anchor, life, visible }) {
             uniforms.bottom.value.copy(NIGHT.bottom).lerp(DUSK.bottom, dusk)
             uniforms.horizon.value.copy(NIGHT.horizon).lerp(DUSK.horizon, dusk)
             uniforms.stars.value = 1 - 0.75 * dusk
+            // What the puddles hold: the sky some way up, as it is now.
+            life.wet.sky.copy(uniforms.bottom.value).lerp(uniforms.top.value, 0.35).lerp(uniforms.horizon.value, 0.12 * dusk).multiplyScalar(0.7)
             // A burst of fireworks lights the sky a little.
             if (life.burst > 0) uniforms.horizon.value.lerp(life.burstColour, life.burst * 0.25)
         }
@@ -367,7 +368,7 @@ function LotSnow({ stand }) {
             // Heaped round each lamp's foot, and what the plough missed.
             ...DRIVE_IN_LAMPS.map(([x, z], index) => ({ position: [x, 0.004, z], turn: index, scale: [2.1, 0.2, 1.7], pool: true })),
             ...[[-8.6, -8.4, 2.6, 1.5, 0.3], [6.2, -20.6, 3, 1.4, -0.4], [-11.4, -27.6, 2.8, 1.6, 0.9], [9.4, -34.4, 3.2, 1.7, 0.2], [-2.6, -39.2, 3.4, 1.6, -0.2], [15.6, -19.4, 2.4, 1.6, 1.2]]
-                .map(([x, z, w, d, turn]) => ({ position: [x, 0.003, z], turn, scale: [w, 0.04, d], pool: true })),
+                .map(([x, z, w, d, turn]) => ({ position: [x, 0.003, z], turn, scale: [w, 0.1, d], pool: true })),
             // The roofs.
             { position: [boothX, DRIVE_IN_TOWER.booth.roof, boothZ + 0.4 - DRIVE_IN_TOWER.booth.front + DRIVE_IN_TOWER.booth.depth / 2], scale: [DRIVE_IN_TOWER.booth.width, 0.13, DRIVE_IN_TOWER.booth.depth] },
             { position: [stand.position[0], 3.555, stand.position[2]], scale: [7.36, 0.13, 4.9] },

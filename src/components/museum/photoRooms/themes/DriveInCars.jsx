@@ -13,6 +13,8 @@ import { flutter } from './DriveInReel'
 import { nightEnvironment, woodTexture } from './DriveInNight'
 import { glowPointsMaterial, glowSprite, makeBatch, releaseBatch, transform } from './DriveInRooftopParts'
 import { GlowPoints, LampBeam } from './DriveInRooftopMerged'
+import { SEASON } from './forestSeasons'
+import { snowMaterial } from './snowDrifts'
 import { happeningStarted, prefersReducedMotion } from './roomLife'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { detailed, surface } from './roomSurfaces'
@@ -98,6 +100,7 @@ function carMaterials() {
         lens: detailed('chrome', { color: '#dfe4e8', roughness: 0.1, metalness: 0.4, envMap: env, envMapIntensity: 1.6, emissive: '#cfd8e4', emissiveIntensity: 0.12 }, { tile: 0.3, local: true }),
         lights: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
         timber: new THREE.MeshStandardMaterial({ map: timber, roughness: 0.45, envMap: env, envMapIntensity: 0.5 }),
+        snow: snowMaterial(),
         plate: new THREE.MeshStandardMaterial({ map: plateSheet(), roughness: 0.5, metalness: 0.2 }),
         people: detailed('plastic', { color: '#ffffff', roughness: 0.75, vertexColors: true }, { local: true, grime: 0.05, chips: 0, bump: 0.05, mottle: 0.06 }),
     }
@@ -135,6 +138,7 @@ function buildCars(cars) {
         for (const side of [-1, 1]) for (const front of [true, false]) for (const [key, geometry] of Object.entries(carPiece('wheel'))) finish(key, geometry, wheels, { side, front })
         add('plate', plates[plate % plates.length], matrix, undefined, (mesh, id) => body.push({ mesh, id }))
         const load = (material, geometry, colour) => add(material, geometry, matrix, colour, (mesh, id) => body.push({ mesh, id }))
+        if (extras.snow) load('snow', carPiece(`snow-${style}`))
         if (extras.rack) load('chrome', carPiece('rack'))
         if (extras.board) {
             const { deck, stripe } = extras.boardOn ??= Object.fromEntries(Object.entries(carPiece('board')).map(([key, geometry]) => [key, geometry.clone().rotateY(0.03).translate(0.16, 1.585, 0.75)]))
@@ -172,7 +176,7 @@ export function Cars({ cars, tint, life, visible }) {
         const random = seeded(5)
         const lot = cars.map((obstacle, index) => ({
             matrix: transform([obstacle.position[0], 0, obstacle.position[2]], [0, obstacle.rotationY + (random() - 0.5) * 0.03, 0]),
-            style: STYLES[index % STYLES.length], livery: LIVERIES[index % LIVERIES.length], plate: index, extras: { ...EXTRAS[index] },
+            style: STYLES[index % STYLES.length], livery: LIVERIES[index % LIVERIES.length], plate: index, extras: { ...EXTRAS[index], snow: SEASON.snow && index !== 9 }, // (The last has a blanket over its roof.)
         }))
         const { meshes, rigs } = buildCars(lot)
         const point = (index, x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(lot[index].matrix).toArray()

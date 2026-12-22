@@ -820,7 +820,7 @@ function StringPoles({ poles }) {
 }
 
 // Low puddles of rainwater: dark, glassy, mirroring the screen and the sky.
-function Puddles({ puddles }) {
+function Puddles({ puddles, mirrored }) {
     const geometry = useMemo(() => {
         const random = seeded(8)
         const shape = new THREE.Shape()
@@ -840,8 +840,8 @@ function Puddles({ puddles }) {
         result.rotateX(-Math.PI / 2)
         return result
     }, [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#4a5060', roughness: 0.06, metalness: 1, envMap: nightEnvironment(), envMapIntensity: 0.75,
-        alphaMap: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
+    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#163838', roughness: 0.06, metalness: 1, envMap: nightEnvironment(), envMapIntensity: mirrored ? 0.25 : 0.9, // (The mirror laid over them brings the sky.)
+        alphaMap: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [mirrored])
     const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.012, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
     return <Instances geometry={geometry} material={material} items={items} />
 }
@@ -1111,8 +1111,8 @@ function ProjectorBeam({ target, radius, reelStart, life }) {
         beams.current?.children.forEach((child, index) => { child.material.uniforms.opacity.value = (index ? 0.16 : 0.3) * level })
     })
     return <group ref={beams}>
-        <LightBeam from={PROJECTOR_PORT} to={target} radiusFrom={0.25} radiusTo={radius * 0.42} color="#fff1d6" opacity={0.3} />
-        <LightBeam from={PROJECTOR_PORT} to={target} radiusFrom={0.12} radiusTo={radius * 0.2} color="#fff6e6" opacity={0.16} />
+        <LightBeam from={PROJECTOR_PORT} to={target} radiusFrom={0.25} radiusTo={radius * 0.3} color="#fff1d6" opacity={0.3} melt={0.45} />
+        <LightBeam from={PROJECTOR_PORT} to={target} radiusFrom={0.12} radiusTo={radius * 0.2} color="#fff6e6" opacity={0.16} melt={0.45} />
     </group>
 }
 
@@ -1165,7 +1165,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.006, LOT.z]} material={detail} renderOrder={1}>
             <planeGeometry args={[LOT.width, LOT.depth]} />
         </mesh>
-        <Puddles puddles={quality === 'high' ? PUDDLES : PUDDLES.slice(0, 7)} />
+        <Puddles puddles={quality === 'high' ? PUDDLES : PUDDLES.slice(0, 7)} mirrored={quality === 'high'} />
         {quality === 'high' && <WetMirror area={[0, LOT.z, LOT.width, LOT.depth]} puddles={PUDDLES} screen={world.screen} photo={photo} signs={MIRRORED} damp={0.34} state={life.wet} strength={2.6} />}
         <Surroundings quality={quality} lot={lot} />
         <ScreenTower screen={world.screen} photo={photo} portal={portal} reelStart={reelStart} life={life} />

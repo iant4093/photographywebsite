@@ -65,14 +65,46 @@ function carGeometry() {
     }
     return add.build().p
 }
+// Its windows are lit rooms, not blank panes: a bright ceiling over a warm
+// wall, folk sitting and standing against it, and two pairs of doors.
 function trainGeometry() {
+    const random = seeded(31)
     const add = partsBuilder()
-    add.add('p', box(13.6, 2.7, 2.3), [0, 2.0, 0], [0, 0, 0], 1, '#b8bcc4')
-    add.add('p', box(13.3, 0.25, 2.0), [0, 3.44, 0], [0, 0, 0], 1, '#7a7e86')
-    add.add('p', box(12.6, 0.6, 1.8), [0, 0.5, 0], [0, 0, 0], 1, '#1c1c20')
-    add.add('p', box(13.64, 0.22, 2.34), [0, 1.35, 0], [0, 0, 0], 1, '#c8343a')
-    for (const side of [-1, 1]) for (let window = 0; window < 8; window += 1) {
-        add.add('p', box(1.15, 0.95, 0.04), [-5.6 + window * 1.6, 2.4, side * 1.16], [0, 0, 0], 1, new THREE.Color(3.0, 2.7, 1.9))
+    const put = (size, at, colour) => add.add('p', box(...size), at, [0, 0, 0], 1, colour)
+    const [wall, ceiling, lamp] = [new THREE.Color(1.62, 1.3, 0.86), new THREE.Color(2.2, 1.95, 1.45), new THREE.Color(3.4, 3.2, 2.7)]
+    put([13.6, 2.7, 2.3], [0, 2.0, 0], '#b8bcc4')
+    put([13.3, 0.25, 2.0], [0, 3.44, 0], '#7a7e86')
+    for (const x of [-3.8, 3.8]) put([2.6, 0.32, 1.5], [x, 3.66, 0], '#5c6068')
+    put([12.6, 0.6, 1.8], [0, 0.5, 0], '#1c1c20')
+    for (const x of [-4.6, 4.6]) put([2.7, 0.7, 2.0], [x, 0.34, 0], '#121216')
+    put([13.64, 0.22, 2.34], [0, 1.35, 0], '#c8343a')
+    put([13.64, 0.07, 2.34], [0, 1.16, 0], '#e8e4da')
+    for (const side of [-1, 1]) {
+        const out = depth => side * (1.15 + depth)
+        for (let window = 0; window < 8; window += 1) {
+            const x = -5.6 + window * 1.6
+            const door = window === 2 || window === 5
+            const [wide, tall, y] = door ? [1.2, 1.75, 2.12] : [1.24, 0.98, 2.4]
+            put([wide + 0.1, tall + 0.1, 0.03], [x, y, out(0.01)], '#2a2c32')
+            put([wide, tall, 0.03], [x, y, out(0.022)], wall)
+            put([wide, 0.2, 0.03], [x, y + tall / 2 - 0.1, out(0.03)], ceiling)
+            put([wide * 0.8, 0.05, 0.03], [x, y + tall / 2 - 0.09, out(0.036)], lamp)
+            if (door) {
+                put([0.09, tall, 0.03], [x, y, out(0.05)], '#8a8e96')
+                put([wide, 0.62, 0.03], [x, y - tall / 2 + 0.31, out(0.045)], '#a4a8b0')
+            }
+            // Who is by it: heads and shoulders, seated low or standing at the pole.
+            for (let seat = 0; seat < 2; seat += 1) {
+                if (random() < 0.42) continue
+                const stands = door || random() < 0.3
+                const at = x + (seat - 0.5) * 0.58 + (random() - 0.5) * 0.12
+                const head = y + (stands ? 0.16 : -0.1) + random() * 0.06
+                const tone = ['#241c1a', '#1c2028', '#2c2420', '#20242c'][Math.floor(random() * 4)]
+                add.add('p', new THREE.CircleGeometry(0.11, 10), [at, head, out(0.054)], [0, side > 0 ? 0 : Math.PI, 0], [1, 1.2, 1], tone)
+                const foot = door ? y - tall / 2 + 0.62 : y - tall / 2
+                put([0.38, head - 0.13 - foot, 0.012], [at, (head - 0.13 + foot) / 2, out(0.046)], tone)
+            }
+        }
     }
     return add.build().p
 }

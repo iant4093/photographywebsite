@@ -489,7 +489,8 @@ export function Glow({ position, color = '#ffffff', size = 1, opacity = 1, softn
 }
 
 // A soft cone of light (a projector beam, a sunbeam, a hologram emitter).
-export function LightBeam({ from, to, radiusFrom = 0.05, radiusTo = 2, color = '#fff2d8', opacity = 0.12 }) {
+// `melt`: how much of its far end fades away (0 to 1), for one seen from inside or against the sky.
+export function LightBeam({ from, to, radiusFrom = 0.05, radiusTo = 2, color = '#fff2d8', opacity = 0.12, melt = 0 }) {
     const { position, quaternion, length } = useMemo(() => {
         const a = new THREE.Vector3(...from)
         const b = new THREE.Vector3(...to)
@@ -501,20 +502,20 @@ export function LightBeam({ from, to, radiusFrom = 0.05, radiusTo = 2, color = '
         }
     }, [from, to])
     const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { colour: { value: new THREE.Color(color) }, opacity: { value: opacity }, time: { value: 0 } },
+        uniforms: { colour: { value: new THREE.Color(color) }, opacity: { value: opacity }, time: { value: 0 }, melt: { value: melt } },
         vertexShader: `varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
             void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = normalize(-mv.xyz);
             vNormalView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }`,
-        fragmentShader: `uniform vec3 colour; uniform float opacity; uniform float time; varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
+        fragmentShader: `uniform vec3 colour; uniform float opacity; uniform float time; uniform float melt; varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
             ${GLSL_NOISE}
             void main(){
                 float edge = pow(abs(dot(vNormalView, vView)), 1.4);
-                float along = smoothstep(0.0, 0.15, vUv.y) * (0.35 + 0.65 * vUv.y);
+                float along = smoothstep(0.0, 0.15, vUv.y) * (0.35 + 0.65 * vUv.y) * (melt > 0.0 ? smoothstep(1.0, 1.0 - melt, vUv.y) : 1.0);
                 float dust = 0.75 + 0.25 * kitNoise(vec3(vUv * vec2(12.0, 6.0), time * 0.3));
                 gl_FragColor = vec4(colour, edge * along * dust * opacity);
             }`,
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-    }), [color, opacity])
+    }), [color, opacity, melt])
     useTime([material])
     return <mesh position={position} quaternion={quaternion} material={material} renderOrder={6}>
         {/* Wide end at the target (top of the cylinder points along `to - from`). */}
@@ -893,18 +894,21 @@ uniform vec4 surfaceB; // rust, grain, weave, bump
 uniform vec4 surfaceC; // sparkle, pits, cracks, weaveScale
 uniform vec4 surfaceD; // chipMetal, roughness low, roughness high, -
 uniform vec3 surfaceAxis; uniform vec3 surfaceGrime; uniform vec3 surfaceChip; uniform vec3 surfaceRust;
-varying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vSurfaceHeight;`
+varying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vSurfaceHeight;
+const mat3 surfaceTilt = mat3(0.7131, 0.6325, -0.3024, -0.3099, 0.6714, 0.6732, 0.6288, -0.3864, 0.6748);`
 // Each mark is only worked out on a surface that has it, and where it is near
 // enough to show: a painted panel across the room costs two lookups, not nine.
 const SURFACE_COLOR = /* glsl */`
 vec3 surfaceP = vSurfacePos * surfaceA.x;
+// The noise's own grid, tilted: square to a wall or floor its cells show as blocks.
+vec3 surfaceQ = surfaceTilt * surfaceP;
 vec3 surfaceN = normalize(vSurfaceNormal);
 // How many pattern cells a pixel spans: fine detail fades out before it shimmers.
 float surfacePixel = length(fwidth(surfaceP));
 float surfaceFine = 1.0 - smoothstep(0.25, 0.9, surfacePixel * 3.0);
 float surfaceMid = 1.0 - smoothstep(0.35, 1.2, surfacePixel);
-float surfaceBroad = kitNoise(surfaceP * 0.23 + 5.1);
-float surfaceDetailNoise = kitNoise(surfaceP * 1.7 + 1.3);
+float surfaceBroad = kitNoise(surfaceQ * 0.23 + 5.1);
+float surfaceDetailNoise = kitNoise(surfaceQ * 1.7 + 1.3);
 // Grime: blotches, gathering low down (dirt splashed up from the floor) and in hollows.
 float surfaceLow = 1.0 - smoothstep(0.0, 0.8, vSurfaceHeight);
 float surfaceGrimeMask = smoothstep(0.45, 0.85, surfaceBroad * 0.55 + surfaceDetailNoise * 0.45 + surfaceLow * 0.25) * surfaceA.z;
@@ -913,7 +917,7 @@ float surfaceChipMask = 0.0;
 if (surfaceA.w > 0.0) {
     float surfaceChipFade = 1.0 - smoothstep(0.12, 0.5, surfacePixel * 4.5);
     float surfaceChipNoise = 0.125;
-    if (surfaceChipFade > 0.0) surfaceChipNoise = kitNoise(surfaceP * 4.5 + 17.0) * 0.75 + (surfaceFine > 0.0 ? mix(0.125, kitNoise(surfaceP * 14.0 + 3.0) * 0.25, surfaceFine) : 0.125);
+    if (surfaceChipFade > 0.0) surfaceChipNoise = kitNoise(surfaceQ * 4.5 + 17.0) * 0.75 + (surfaceFine > 0.0 ? mix(0.125, kitNoise(surfaceQ * 14.0 + 3.0) * 0.25, surfaceFine) : 0.125);
     float surfaceChipAt = 0.8 - 0.2 * surfaceA.w;
     surfaceChipMask = smoothstep(surfaceChipAt, surfaceChipAt + 0.025 + fwidth(surfaceChipNoise), surfaceChipNoise) * smoothstep(0.4, 0.7, surfaceBroad + surfaceLow * 0.2)
         * min(1.0, surfaceA.w * 4.0) * surfaceChipFade;
@@ -942,9 +946,9 @@ if (surfaceB.z > 0.0) {
 }
 // Pits and pores; hairline cracks.
 float surfacePits = surfaceC.y * surfaceFine;
-if (surfacePits > 0.0) surfacePits *= smoothstep(0.62, 0.8, kitNoise(surfaceP * 11.0 + 7.0));
+if (surfacePits > 0.0) surfacePits *= smoothstep(0.62, 0.8, kitNoise(surfaceQ * 11.0 + 7.0));
 float surfaceCrack = surfaceC.z * surfaceMid;
-if (surfaceCrack > 0.0) surfaceCrack *= 1.0 - smoothstep(0.0, 0.035, abs(kitNoise(surfaceP * 1.3 + 2.0) - 0.5));
+if (surfaceCrack > 0.0) surfaceCrack *= 1.0 - smoothstep(0.0, 0.035, abs(kitNoise(surfaceQ * 1.3 + 2.0) - 0.5));
 // Sparkle: rare grains that turn mirror-smooth.
 float surfaceSpark = step(1.0 - 0.06 * surfaceC.x, kitHash(floor(vSurfacePos * 70.0))) * surfaceFine;
 vec3 surfaceColour = diffuseColor.rgb * (1.0 + (surfaceBroad - 0.5) * surfaceA.y * 1.6 + (surfaceDetailNoise - 0.5) * surfaceA.y * 0.6);
@@ -1044,7 +1048,7 @@ uniform vec3 rockDark; uniform vec3 rockLight; uniform vec3 rockMoss; uniform fl
 varying vec3 vRockPos; varying vec3 vRockNormal;
 float rockFbm(vec3 p) { return kitNoise(p) * 0.55 + kitNoise(p * 2.1 + 3.7) * 0.29 + kitNoise(p * 4.3 + 9.1) * 0.16; }`
 const ROCK_COLOR = /* glsl */`
-vec3 rockP = vRockPos * rockShape.x;
+vec3 rockP = mat3(0.7131, 0.6325, -0.3024, -0.3099, 0.6714, 0.6732, 0.6288, -0.3864, 0.6748) * vRockPos * rockShape.x; // (Tilted, as the noise's grid is above.)
 float rockPixel = length(fwidth(rockP));
 float rockBroad = rockFbm(rockP * 0.55 + 11.0);
 float rockMid = rockFbm(rockP * 2.4 + rockBroad * 1.3);

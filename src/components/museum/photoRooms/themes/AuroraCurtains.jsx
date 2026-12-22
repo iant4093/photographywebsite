@@ -16,7 +16,7 @@ const RIBBONS = [
     { at: [10, 52, 96], height: 56, fold: 26, seed: 13.9, strength: 0.75 },
 ]
 const ACROSS = 150
-const COLUMNS = 220
+const COLUMNS = 420
 const ROWS = 5
 
 function ribbons() {
@@ -67,10 +67,10 @@ void main() {
     vec3 p = vec3(middle.x + here.x, middle.y + hem + position.y * tall, middle.z + here.y - position.y * position.y * 16.0 * sign(-middle.z + 0.001));
     // Seen edge-on the sheet is deep, and bright.
     vec2 sight = normalize(p.xz);
-    vec2 along = normalize(on + 1e-5);
-    float facing = sight.x * along.y - sight.y * along.x;
-    // (Kept with its sign, and worked out per pixel: across a fold it passes through nothing.)
-    vEdge = facing;
+    // How fast the ribbon runs across the view here, one being its even pace.
+    // (Kept with its sign, and worked out per pixel: across a fold it passes
+    // through nothing, smoothly however sharply the ribbon turns back.)
+    vEdge = (sight.x * on.y - sight.y * on.x) / ${(0.002 * 2 * ACROSS).toFixed(2)};
     vAt = position.xy; vSeed = s; vStrength = shape.z;
     vec4 clip = projectionMatrix * viewMatrix * vec4(p + vec3(cameraPosition.x, 0.0, cameraPosition.z), 1.0);
     gl_Position = clip;
@@ -83,8 +83,8 @@ ${GLSL_NOISE}
 void main() {
     float u = vAt.x; float v = vAt.y;
     // Light is thin right where the sheet turns away: without this a fold ends like cut paper.
-    float facing = abs(vEdge);
-    float edge = smoothstep(0.0, 0.42, facing) / (0.32 + facing);
+    float facing = min(abs(vEdge), 1.0);
+    float edge = 1.15 * smoothstep(0.0, 0.8, facing) / (0.42 + facing);
     // Rays: fine shivering ones inside broad ones, each its own height.
     float broad = kitNoise(vec3(u * 26.0 + vSeed, time * 0.09, vSeed));
     float rays = kitNoise(vec3(u * 120.0 + sin(time * 0.2 + u * 9.0) * 1.5, time * 0.35, vSeed + 3.0));

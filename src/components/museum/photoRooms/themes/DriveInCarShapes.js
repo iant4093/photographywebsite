@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { box, partsBuilder, roundedBox } from './DriveInRooftopParts'
+import { SEASON } from './forestSeasons'
 import { prebuilt } from './roomPrebuild'
 
 // The Starlight's 1950s cars, modelled in three styles: a finned sedan with a
@@ -709,11 +710,35 @@ function buildBlanket() {
     }, [0, 1, 0])
 }
 
+// Snow that settled while they watched: a soft cap on the roof and
+// a thinner one on the boot. The hood is still warm: it melted there.
+const lying = (u, v) => Math.max(0, (1 - Math.abs(u * 2 - 1) ** 7) * (1 - Math.abs(v * 2 - 1) ** 7)) ** 0.5
+const drifted = (x, sx, seed) => 0.72 + 0.16 * Math.sin(x * 5.3 + sx * 2.1 + seed) + 0.12 * Math.sin(sx * 7.7 - x * 3.1 + seed * 2)
+function buildSnow(style, seed) {
+    const shell = carShell(style)
+    const parts = []
+    // Between two points along the car and `half` either way across it: `height(sx, x)` is what it lies on, `deep(sx, x)` how much.
+    const patch = (from, to, half, height, deep, columns, rows) => parts.push(sheet(columns, rows, (u, v) => {
+        const sx = lerp(from, to, v)
+        const x = (u * 2 - 1) * half * (0.96 + 0.04 * Math.sin(sx * 9 + seed))
+        return [x, height(sx, x) - 0.012 + (deep(sx, x) + 0.012) * lying(u, v), zOf(sx)]
+    }, [0, 1, 0]))
+    if (HOUSES[style]) {
+        const { rearRoof, frontRoof } = HOUSES[style]
+        patch(rearRoof - 0.04, frontRoof + 0.07, 0.72, (sx, x) => roofTop(style, x, zOf(sx)), (sx, x) => 0.1 * drifted(x, sx, seed), 14, 18)
+    }
+    if (style !== 'wagon') patch(0.2, CABINS[style][0] - 0.2, 0.68, shell.top, (sx, x) => 0.075 * drifted(x, sx, seed + 2), 14, 10)
+    const merged = mergeGeometries(parts)
+    parts.forEach(part => part.dispose())
+    return merged
+}
+
 // Built a style at a time, in idle time ahead of the visit (roomPrebuild.js).
 const pieces = {
     ...Object.fromEntries(CAR_STYLES.map(style => [style, () => buildStyle(style)])),
     wheel: buildWheel, rack: buildRack, board: buildBoard, cases: buildCases, blanket: buildBlanket,
+    ...Object.fromEntries(CAR_STYLES.map((style, index) => [`snow-${style}`, () => buildSnow(style, index * 1.7)])),
     antenna: () => new THREE.CylinderGeometry(0.003, 0.006, 0.95, 5).translate(0, 0.475, 0),
 }
 export const carPiece = name => prebuilt(`drivein-car:${name}`, pieces[name])
-export const carPieceTasks = Object.keys(pieces).map(name => () => carPiece(name))
+export const carPieceTasks = Object.keys(pieces).filter(name => SEASON.snow || !name.startsWith('snow-')).map(name => () => carPiece(name))
