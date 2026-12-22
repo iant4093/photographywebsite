@@ -32,10 +32,15 @@ float windPush(vec3 at) {
 }`
 
 const VERTEX = /* glsl */`
-#ifdef USE_INSTANCING
 {
+#ifdef USE_INSTANCING
     vec3 stands = instanceMatrix[3].xyz;
     vec3 at = (instanceMatrix * vec4(position, 1.0)).xyz;
+#else
+    // Several plants in one mesh, already where they stand: a metre of it sways as one.
+    vec3 at = position;
+    vec3 stands = floor(position + 0.5);
+#endif
     float seed = fract(sin(dot(stands.xz, vec2(12.9898, 78.233))) * 43758.5453);
     float push = windPush(stands);
     float lift = pow(max(at.y, 0.0), foliageBend.y) * foliageBend.x;
@@ -44,10 +49,13 @@ const VERTEX = /* glsl */`
     float shiver = sin(time * (7.0 + seed * 4.0) + dot(position, vec3(5.0, 3.0, 4.0))) * push * foliageBend.z;
     vec2 lean = (WIND_WAY * (push + sway) + vec2(-WIND_WAY.y, WIND_WAY.x) * sway * 0.6) * lift + shiver;
     vec3 moved = vec3(lean.x, -dot(lean, lean) / max(at.y, 0.25) * 0.5, lean.y);
+#ifdef USE_INSTANCING
     // From the room's axes back into the instance's own.
     transformed += moved * mat3(instanceMatrix) / vec3(dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz), dot(instanceMatrix[1].xyz, instanceMatrix[1].xyz), dot(instanceMatrix[2].xyz, instanceMatrix[2].xyz));
-}
-#endif`
+#else
+    transformed += moved;
+#endif
+}`
 
 const FRAGMENT = /* glsl */`
 {

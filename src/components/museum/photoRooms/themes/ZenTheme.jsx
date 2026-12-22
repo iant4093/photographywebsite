@@ -470,7 +470,7 @@ const MATERIALS = {
     get blossom() { return this._blossom ??= windyFoliage(blossomTexture(), { air: ZEN_AIR, bend: [0.035, 1, 0.045], through: 0.5 }) },
     get maple() { return this._maple ??= windyFoliage(mapleTexture(), { air: ZEN_AIR, bend: [0.04, 1, 0.05], through: 0.9 }) },
     // Tall canes lean and spring back from the root, their leaves with them.
-    get stalk() { return this._stalk ??= windyFoliage(bambooTexture('zen-bamboo-stalk', [1, 7], false), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.12 }, { roughness: 0.42, side: THREE.FrontSide }) },
+    get stalk() { return this._stalk ??= windyFoliage(bambooTexture('zen-bamboo-stalk', [1, 7], false), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.12 }, { roughness: 0.42 }) },
     get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }) },
     get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
     get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: '#18262a', emissiveMap: groveTexture(), emissiveIntensity: 1.6 }) },

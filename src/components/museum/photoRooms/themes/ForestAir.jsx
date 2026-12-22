@@ -180,7 +180,7 @@ export function GroundMist({ ref, banks, color = '#dfe4e0', opacity = 0.5, seed 
         }),
     }))
     useTime([material])
-    return <mesh ref={ref} geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
+    return <mesh ref={ref} name="mist" geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
 }
 
 // ----------------------------------------------------------- fireflies

@@ -8,12 +8,12 @@ import { FallingLeaves } from './ForestAir'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { playMuseumSound } from '../../museumSound'
 import {
-    bodyGeometry, findMaterials, happeningMarks, occurrenceRandom, prefersReducedMotion, setFlare, setLight, skyUniforms, smooth, swell,
+    findMaterials, happeningMarks, occurrenceRandom, prefersReducedMotion, setFlare, setLight, skyUniforms, smooth, swell,
     tintFog, useDaylight, useHappenings, useNightShade, usePuffs, useRoomLights, useSeason,
 } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
 import { detailed } from './roomSurfaces'
-import { createAnimal, doeShapes, foxShapes, poseDoe, poseFox } from './forestAnimals'
+import { bead, createAnimal, doeShapes, feathered, foxShapes, poseDoe, poseFox, skin, whole } from './forestAnimals'
 import './roomAmbienceSounds'
 
 // Firefly Glade through the day and the year, and what wanders through it:
@@ -42,7 +42,7 @@ const stand = new THREE.Vector3()
 
 // Built in idle time once this module has loaded, kept for later visits.
 const foxParts = () => foxShapes('red')
-prebuildWhenIdle([() => prebuilt('forest-fox', foxParts), () => prebuilt('forest-doe', doeShapes)])
+prebuildWhenIdle([() => prebuilt('forest-fox', foxParts), () => prebuilt('forest-doe', doeShapes), () => prebuilt('forest-owl', () => owlParts())])
 
 // Fur: fine fibre and uneven tone over the coat's vertex colours.
 const animalMaterial = () => detailed('fur', { vertexColors: true, roughness: 0.9 }, { mottle: 0.2, pits: 0.2, grain: 0.2, bump: 0.35 })
@@ -165,32 +165,37 @@ const OWL_FROM = new THREE.Vector3(-10.2, 6.4, -18)
 const OWL_TO = new THREE.Vector3(9.6, 6.8, -21)
 const OWL_MARKS = [{ at: 0.4, volume: 0.7, at3: OWL_FROM }, { at: 10.4, volume: 0.55, at3: OWL_TO }]
 
+// A tawny owl facing +z: a stout body, a round head with pale face discs, and
+// broad wings in two lengths.
+function owlParts() {
+    const brown = new THREE.Color('#7a5a3c')
+    const dark = new THREE.Color('#4a3524')
+    const pale = new THREE.Color('#b8a47e')
+    const barred = (colour, x, y, z) => colour.copy(brown).lerp(pale, smooth(0.02, -0.07, y) * 0.8).lerp(dark, 0.55 * smooth(0.2, 0.8, Math.sin(z * 70 + Math.sin(x * 60) * 1.4)))
+    return {
+        body: skin([[0, 0.0, -0.34, 0.05, 0.008, 0.008], [0, 0.0, -0.24, 0.07, 0.02, 0.02], [0, 0, -0.14, 0.09, 0.06, 0.07], [0, 0, 0, 0.12, 0.1, 0.115], [0, 0.01, 0.11, 0.115, 0.1, 0.11], [0, 0.02, 0.17, 0.08, 0.075, 0.08]], barred, { radial: 14, steps: 4 }),
+        head: whole([
+            skin([[0, 0, -0.06, 0.05, 0.05, 0.05], [0, 0.01, 0, 0.1, 0.095, 0.09], [0, 0.005, 0.06, 0.098, 0.09, 0.09], [0, 0, 0.1, 0.06, 0.056, 0.056], [0, 0, 0.112, 0.02, 0.02, 0.02]], (colour, x, y, z) => barred(colour, x, 0.05, z), { radial: 16, steps: 4 }),
+            ...[-1, 1].flatMap(side => [bead([side * 0.043, 0.008, 0.088], [0.044, 0.05, 0.022], '#e6d6b4', [0, side * 0.42, 0]), bead([side * 0.043, 0.014, 0.107], [0.017, 0.017, 0.009], '#120c08', [0, side * 0.3, 0])]),
+            bead([0, -0.012, 0.118], [0.009, 0.02, 0.012], '#c9a24a'),
+        ]),
+        arm: feathered(0.26, 0.23, 0.22, brown, dark, 6, 0, pale),
+        hand: feathered(0.28, 0.2, 0.06, brown, dark, 7, 0.6, pale),
+    }
+}
+
 function Owl({ life, active, sky }) {
     const owl = useRef(null)
+    const head = useRef(null)
     const wings = useRef([])
     const eyes = useRef([])
-    const { body, wing, material } = useMemo(() => {
-        const sphere = () => new THREE.SphereGeometry(1, 12, 10)
-        const shape = new THREE.Shape()
-        shape.moveTo(0, 0.08)
-        shape.quadraticCurveTo(0.35, 0.12, 0.62, -0.02)
-        shape.quadraticCurveTo(0.4, -0.12, 0, -0.1)
-        return {
-            body: bodyGeometry([
-                [sphere(), '#6a5038', [0, 0, 0], [0.4, 0, 0], [0.14, 0.12, 0.22]],
-                [sphere(), '#7a6046', [0, 0.06, 0.18], [0, 0, 0], [0.11, 0.1, 0.1]],
-                [sphere(), '#d8c8a8', [0, 0.05, 0.26], [0, 0, 0], [0.08, 0.07, 0.03]],
-                [new THREE.ConeGeometry(0.06, 0.14, 6).rotateX(-Math.PI / 2), '#5a4430', [0, -0.02, -0.26]],
-            ]),
-            wing: bodyGeometry([[new THREE.ShapeGeometry(shape, 8).rotateX(-Math.PI / 2), '#5e4632']]),
-            material: detailed('fur', { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }, { tile: 0.04 }),
-        }
-    }, [])
-    useLayoutEffect(() => () => { body.dispose(); wing.dispose(); material.dispose() }, [body, wing, material])
+    const parts = prebuilt('forest-owl', owlParts)
+    const material = useMemo(() => detailed('fur', { vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }, { tile: 0.04, bump: 0.25 }), [])
+    useLayoutEffect(() => () => material.dispose(), [material])
     const marks = useRef({})
     const work = useMemo(() => ({ ahead: new THREE.Vector3(), point: new THREE.Vector3() }), [])
-    // Up across the gap in the canopy, so it crosses the night sky as a silhouette.
-    const at = (t, target) => target.lerpVectors(OWL_FROM, OWL_TO, t).setY(THREE.MathUtils.lerp(OWL_FROM.y, OWL_TO.y, t) + Math.sin(Math.PI * t) * 2.8)
+    // Up across the gap in the canopy, over the crowns, so it crosses the night sky.
+    const at = (t, target) => target.lerpVectors(OWL_FROM, OWL_TO, t).setY(THREE.MathUtils.lerp(OWL_FROM.y, OWL_TO.y, t) + Math.sin(Math.PI * t) * 5.2)
     useFrame(({ clock }) => {
         const group = owl.current
         if (!group) return
@@ -205,28 +210,44 @@ function Owl({ life, active, sky }) {
         at(t, work.point)
         at(Math.min(1, t + 0.01), work.ahead)
         group.position.copy(work.point)
-        if (t < 0.995 && t > 0.005) group.lookAt(work.ahead.x, work.point.y, work.ahead.z)
-        else group.rotation.set(0, e < 6 ? 2.2 : -1.2, 0)
         const flying = smooth(2.6, 3.2, e) * (1 - smooth(9.3, 9.8, e))
-        const flap = flying * (0.25 + 0.55 * Math.max(0, Math.sin(clock.elapsedTime * 5)) * (1 - smooth(4.5, 6, e) * (1 - smooth(8, 8.6, e)) * 0.8))
-        const folded = 1 - flying
-        wings.current.forEach((item, index) => {
-            if (!item) return
+        if (t < 0.995 && t > 0.005) group.lookAt(work.ahead)
+        else group.rotation.set(0, e < 6 ? 2.2 : -1.2, 0)
+        // Silent, deep beats with long glides between them.
+        const beatAt = clock.elapsedTime * 6.4
+        const effort = Math.max(1 - smooth(4.2, 4.8, e), smooth(0.1, 0.6, Math.sin(e * 1.9)) * 0.8, smooth(8.4, 8.9, e))
+        const beat = Math.sin(beatAt) * effort
+        const late = Math.sin(beatAt - 0.9) * effort
+        group.position.y -= 0.05 * beat * flying
+        wings.current.forEach((wing, index) => {
+            if (!wing?.arm || !wing.hand) return
             const side = index ? -1 : 1
-            item.rotation.z = side * (flap - 0.1)
-            item.scale.set(side * (1 - folded * 0.75), 1, 1)
+            wing.arm.scale.set(side, 1, 1)
+            wing.arm.rotation.set(0.1 * late * flying, side * THREE.MathUtils.lerp(1.4, 0.05, flying), side * THREE.MathUtils.lerp(-0.2, 0.1 + 0.6 * beat, flying), 'YXZ')
+            wing.hand.rotation.set(0, THREE.MathUtils.lerp(2.4, 0.1 + 0.25 * Math.max(0, beat), flying), THREE.MathUtils.lerp(0, 0.4 * late - 0.08, flying), 'YXZ')
         })
+        // Perched, its head swivels in quick turns and long looks, as only an owl's does.
+        if (head.current) {
+            const turn = Math.sin(e * 1.1) * 1.3
+            head.current.rotation.y = (Math.round(turn * 1.5) / 1.5 * 0.6 + turn * 0.4) * (1 - flying)
+        }
         // Eye-shine: two small amber points, brightest while it sits and looks.
-        eyes.current.forEach(eye => setFlare(eye, 0.85 * (1 - flying * 0.5)))
+        eyes.current.forEach(eye => setFlare(eye, 0.7 * (1 - flying * 0.6)))
         if (!active) return
         happeningMarks(now, marks.current, OWL_MARKS, mark => playMuseumSound('owl-hoot', { at: mark.at3.toArray(), volume: mark.volume, reach: 40, wet: 0.55 }))
     })
-    return <group ref={owl} name="owl" visible={false} scale={1.4}>
-        <mesh geometry={body} material={material} />
-        {[0, 1].map(index => <group key={index} ref={element => { wings.current[index] = element }} position={[index ? -0.1 : 0.1, 0.04, 0]}>
-            <mesh geometry={wing} material={material} />
+    const armAt = index => element => { (wings.current[index] ??= {}).arm = element }
+    const handAt = index => element => { (wings.current[index] ??= {}).hand = element }
+    return <group ref={owl} name="owl" visible={false} scale={1.5}>
+        <mesh geometry={parts.body} material={material} />
+        <group ref={head} position={[0, 0.06, 0.2]}>
+            <mesh geometry={parts.head} material={material} />
+            {[-1, 1].map((side, index) => <Flare key={side} ref={element => { eyes.current[index] = element }} position={[side * 0.043, 0.014, 0.125]} color="#ffc850" size={0.16} />)}
+        </group>
+        {[0, 1].map(index => <group key={index} ref={armAt(index)} position={[index ? -0.09 : 0.09, 0.05, 0.05]}>
+            <mesh geometry={parts.arm} material={material} />
+            <group ref={handAt(index)} position={[0.25, 0, 0.01]}><mesh geometry={parts.hand} material={material} /></group>
         </group>)}
-        {[-1, 1].map((side, index) => <Flare key={side} ref={element => { eyes.current[index] = element }} position={[side * 0.045, 0.08, 0.3]} color="#ffd860" size={0.24} />)}
     </group>
 }
 

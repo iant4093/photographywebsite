@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { bodyGeometry } from './roomAmbience'
 
 // Four-legged animals for the outdoor rooms (the glade's fox and doe, the
 // tundra's arctic fox): bodies drawn over a spine as one smooth skin, legs of
@@ -192,7 +193,7 @@ export function doeShapes() {
     ], coat, { radial: 20, steps: 5 })
     const neckTone = (colour, x, y, z) => colour.copy(flank).lerp(back, smooth(-z + y * 0.62, 0, 0.12) * 0.7).lerp(pale, smooth(z - y * 0.72, 0.06, 0.1) * 0.8).multiplyScalar(0.88 + 0.2 * fleck(x, y, z, 0.5))
     // The neck, on a pivot at the shoulders (so it can lower to graze).
-    const neck = skin([[0, -0.13, -0.06, 0.075, 0.12, 0.1], [0, -0.01, 0.02, 0.085, 0.13, 0.11], [0, 0.12, 0.1, 0.068, 0.098, 0.085], [0, 0.26, 0.17, 0.052, 0.07, 0.062], [0, 0.38, 0.215, 0.046, 0.056, 0.052], [0, 0.43, 0.23, 0.03, 0.03, 0.03]],
+    const neck = skin([[0, -0.07, -0.02, 0.05, 0.05, 0.06], [0, -0.01, 0.01, 0.085, 0.1, 0.11], [0, 0.12, 0.1, 0.068, 0.098, 0.085], [0, 0.26, 0.17, 0.052, 0.07, 0.062], [0, 0.38, 0.215, 0.046, 0.056, 0.052], [0, 0.43, 0.23, 0.03, 0.03, 0.03]],
         neckTone, { radial: 14, steps: 4 })
     // The head, on its own pivot at the top of the neck.
     const head = whole([
@@ -226,6 +227,37 @@ export function doeShapes() {
         ]).scale(1, hind ? 1.058 : 1, 1)),
         frame: { hip: 0.838, bones: [[0.415, 0.43], [0.425, 0.455]], legs: [[-0.085, 0.33], [0.085, 0.33], [-0.09, -0.36], [0.09, -0.36]], neck: [0, 1.06, 0.4], head: [0, 0.4, 0.225], tail: [0, 1.1, -0.5], bend: 0.2 },
     }
+}
+
+// ---------------------------------------------------------------- wings
+
+// A stretch of wing: overlapping feathers fanned back from a leading edge,
+// “sweep” swinging the outer ones round to point along the wing.
+const WING_PALE = new THREE.Color('#a9b3bd')
+export function feathered(length, root, tip, near, far, count, sweep, pale = WING_PALE) {
+    const parts = []
+    const tone = new THREE.Color()
+    const quill = (at, angle, reach, width, drop, colour) => {
+        const blade = new THREE.PlaneGeometry(width, reach, 2, 4).rotateX(-Math.PI / 2).translate(0, 0, -reach / 2)
+        const position = blade.getAttribute('position')
+        for (let index = 0; index < position.count; index += 1) {
+            const back = -position.getZ(index) / reach
+            position.setX(index, position.getX(index) * (1 - 0.75 * Math.max(0, back - 0.75) / 0.25))
+            position.setY(index, 0.02 * Math.sin(Math.PI * back) - 0.012 * Math.abs(position.getX(index)) / width - drop)
+        }
+        blade.rotateY(angle).translate(at, 0, 0.05)
+        parts.push([blade, (out, x, y, z) => out.copy(colour).multiplyScalar(0.8 + 0.35 * (0.5 + 0.5 * Math.sin(x * 60 + z * 12)))])
+    }
+    for (let index = 0; index < count; index += 1) {
+        const t = index / (count - 1)
+        tone.copy(near).lerp(far, t * 0.8)
+        quill(t * length, -sweep * t * 1.5, THREE.MathUtils.lerp(root, sweep ? root * 1.25 : tip * 1.05, t), length / count * 1.9, 0.004 * index, tone.clone().lerp(far, 0.45))
+        // Coverts: a paler, shorter row over their roots.
+        quill(t * length * 0.92, -sweep * t, root * 0.5, length / count * 1.9, -0.012 + 0.002 * index, tone.clone().lerp(pale, sweep ? 0.12 : 0.35))
+    }
+    // The leading edge, rounded.
+    parts.push([new THREE.CylinderGeometry(0.02 - 0.008 * (sweep ? 1 : 0), 0.026 - 0.008 * (sweep ? 1 : 0), length, 7).rotateZ(-Math.PI / 2).translate(length / 2, 0, 0.055), `#${near.clone().lerp(pale, 0.25).getHexString()}`])
+    return bodyGeometry(parts)
 }
 
 // ---------------------------------------------------------------- gaits

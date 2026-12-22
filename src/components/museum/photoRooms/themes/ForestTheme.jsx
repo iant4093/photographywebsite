@@ -504,7 +504,7 @@ const clear = (theme, pad, treePad, quality) => {
     const trees = trunks(theme, quality)
     const rocks = rockLayout(theme)
     return (x, z) => blocks.some(obstacle => inFootprint(obstacle, x, z, pad)) || trees.some(([tx, , tz]) => Math.hypot(x - tx, z - tz) < treePad)
-        || rocks.some(({ at, reach }) => Math.hypot(x - at[0], z - at[2]) < reach + pad)
+        || rocks.some(({ at, reach }) => Math.hypot(x - at[0], z - at[2]) < reach * 0.84 + pad)
         || (Math.abs(x - FOOTBRIDGE[0]) < 2.3 + pad && Math.abs(z - FOOTBRIDGE[1]) < 0.8 + pad)
 }
 
@@ -1435,9 +1435,12 @@ function Butterflies({ theme, quality }) {
                     z = tz + az / d * room
                 }
             }
-            scare.wing += dt * (13 + 14 * push)
+            // A flurry of wingbeats that lifts it, then a moment's glide on spread wings, sinking.
+            const flurry = Math.max(push, THREE.MathUtils.smoothstep(Math.sin(clock.elapsedTime * (1.5 + flight.speed) + flight.phase * 3), -0.45, 0.1))
+            scare.wing += dt * (15 + 14 * push) * (0.12 + 0.88 * flurry)
+            y += 0.045 * Math.cos((scare.wing + flight.phase) * 2) * flurry
             const yaw = Math.atan2(Math.cos(t * 0.5) * 0.9 + Math.cos(t * 1.7) * 0.5, -Math.sin(t * 0.37) * 0.67)
-            const beat = 0.15 + 1.0 * Math.abs(Math.sin(scare.wing + flight.phase))
+            const beat = THREE.MathUtils.lerp(0.42, -0.1 + 1.35 * Math.abs(Math.sin(scare.wing + flight.phase)), flurry)
             for (const side of [1, -1]) {
                 matrix.makeTranslation(x, y, z).multiply(turn.makeRotationY(yaw)).multiply(flap.makeRotationZ(side * beat))
                     .multiply(flip.makeScale(side, 1, 1)).multiply(wing.copy(flat))
@@ -1549,7 +1552,7 @@ function Path() {
     // Fully rough, so it never mirrors the environment.
     const material = useMemo(() => {
         const { normalMap } = reliefMaps(pathTexture(), { strength: 2, roughness: [1, 1] })
-        return new THREE.MeshStandardMaterial({ map: pathTexture(), vertexColors: true, transparent: true, depthWrite: false, normalMap, roughness: 1 })
+        return new THREE.MeshStandardMaterial({ map: pathTexture(), color: '#d8dcdc', vertexColors: true, transparent: true, depthWrite: false, normalMap, roughness: 1 })
     }, [])
     return <mesh geometry={geometry} material={material} />
 }

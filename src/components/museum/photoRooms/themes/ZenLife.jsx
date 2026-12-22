@@ -15,7 +15,7 @@ import './roomAmbienceSounds'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { WATER_Y, koiGeometry, koiMaterial, pondBedY } from './zenShapes'
 import { detailed } from './roomSurfaces'
-import { bead, bendLeg, skin, whole } from './forestAnimals'
+import { bead, bendLeg, feathered, skin, whole } from './forestAnimals'
 
 // The Moon Garden through the day and the year, and its visitors: a heron
 // dropping in to fish at the pond, a breeze that rings the wind chime and
@@ -76,35 +76,6 @@ function heronParts() {
         hand: feathered(0.5, 0.27, 0.05, slate, slate, 8, 0.75),
     }
 }
-
-// A stretch of wing: overlapping feathers fanned back from a leading edge,
-// “sweep” swinging the outer ones round to point along the wing.
-function feathered(length, root, tip, near, far, count, sweep) {
-    const parts = []
-    const tone = new THREE.Color()
-    const quill = (at, angle, reach, width, drop, colour) => {
-        const blade = new THREE.PlaneGeometry(width, reach, 2, 4).rotateX(-Math.PI / 2).translate(0, 0, -reach / 2)
-        const position = blade.getAttribute('position')
-        for (let index = 0; index < position.count; index += 1) {
-            const back = -position.getZ(index) / reach
-            position.setX(index, position.getX(index) * (1 - 0.75 * Math.max(0, back - 0.75) / 0.25))
-            position.setY(index, 0.02 * Math.sin(Math.PI * back) - 0.012 * Math.abs(position.getX(index)) / width - drop)
-        }
-        blade.rotateY(angle).translate(at, 0, 0.05)
-        parts.push([blade, (out, x, y, z) => out.copy(colour).multiplyScalar(0.8 + 0.35 * (0.5 + 0.5 * Math.sin(x * 60 + z * 12)))])
-    }
-    for (let index = 0; index < count; index += 1) {
-        const t = index / (count - 1)
-        tone.copy(near).lerp(far, t * 0.8)
-        quill(t * length, -sweep * t * 1.5, THREE.MathUtils.lerp(root, sweep ? root * 1.25 : tip * 1.05, t), length / count * 1.9, 0.004 * index, tone.clone().lerp(far, 0.45))
-        // Coverts: a paler, shorter row over their roots.
-        quill(t * length * 0.92, -sweep * t, root * 0.5, length / count * 1.9, -0.012 + 0.002 * index, tone.clone().lerp(WING_PALE, sweep ? 0.12 : 0.35))
-    }
-    // The leading edge, rounded.
-    parts.push([new THREE.CylinderGeometry(0.02 - 0.008 * (sweep ? 1 : 0), 0.026 - 0.008 * (sweep ? 1 : 0), length, 7).rotateZ(-Math.PI / 2).translate(length / 2, 0, 0.055), `#${near.clone().lerp(WING_PALE, 0.25).getHexString()}`])
-    return bodyGeometry(parts)
-}
-const WING_PALE = new THREE.Color('#a9b3bd')
 
 // It wades in the shallows near the bank, its feet on the sunken pond's bed.
 const HERON_LAND = new THREE.Vector3(-5.2, 0, -9.6)

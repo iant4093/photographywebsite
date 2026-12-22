@@ -8,7 +8,8 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { asset, bake, compose } from './forestZenGeometry'
 import { WATER_Y, koiGeometry, koiMaterial } from './zenShapes'
 import { detailed } from './roomSurfaces'
-import { shrubCards, sprigTexture, treeMaterial } from './treeCards'
+import { shrubCards, sprigTexture } from './treeCards'
+import { ZEN_AIR, windyFoliage } from './forestFoliage'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
@@ -185,7 +186,7 @@ function buildAzaleas(theme) {
 
 export function Azaleas({ theme }) {
     const geometry = useMemo(() => zenAzaleas(theme), [theme])
-    const material = useMemo(() => treeMaterial(sprigTexture(true)), [])
+    const material = useMemo(() => windyFoliage(sprigTexture(true), { air: ZEN_AIR, bend: [0.05, 1.3, 0.02], through: 0.5 }, { color: '#fff4ee' }), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     return geometry && <mesh name="azaleas" geometry={geometry} material={material} />
 }
