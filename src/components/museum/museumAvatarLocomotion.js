@@ -37,7 +37,7 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     const roll = spring(95, .45)
     const right = new Vector3()
     const state = { speed: 0, forwardSpeed: 0, acceleration: 0, yawRate: 0, lean: 0, tilt: 0, gazeYaw: 0, gazePitch: 0, interest: 0,
-        stride: 0, backward: false, vx: 0, vz: 0 }
+        stride: 0, slide: 0, backward: false, vx: 0, vz: 0 }
     let started = false
     let applied = false
     let lastForwardSpeed = 0
@@ -46,6 +46,8 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     const attended = new Vector3()
     let chest = 0
     let backing = 0
+    let going = 0
+    let sliding = 0
     const over = seed < .5 ? 1 : -1
     // A picture in front holds the eyes, which travel over it point by point.
     let absorbed = 0
@@ -77,7 +79,9 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             saved.forEach(([bone, base]) => bone.quaternion.copy(base))
             applied = false
         },
-        update(delta, { riding = false, emoteWeight = 0, portal = false, company = null, art = null, eyeHeight = 1.6 } = {}) {
+        // `slides`: whether the feet can step sideways under hips that face ahead
+        // (museumAvatarSteps); without them the hips turn the way the body goes.
+        update(delta, { slides = false, riding = false, emoteWeight = 0, portal = false, company = null, art = null, eyeHeight = 1.6 } = {}) {
             const parent = scene.parent
             parent.updateWorldMatrix(true, false)
             position.setFromMatrixPosition(parent.matrixWorld)
@@ -104,12 +108,16 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             else if (forwardSpeed < -.12 * state.speed) state.backward = true
             else if (forwardSpeed > .12 * state.speed) state.backward = false
             const travel = state.backward ? Math.atan2(-sideSpeed, -forwardSpeed) : Math.atan2(sideSpeed, forwardSpeed)
-            if (walking || riding || portal || emoteWeight > .5) state.stride = damp(state.stride, walking ? clamp(travel, -1.5, 1.5) : 0, 9, delta)
+            const across = walking && slides ? MathUtils.smoothstep(Math.abs(travel), .55, 1.15) * (1 - MathUtils.smoothstep(state.speed, 3.6, 4.6)) : 0
+            going = damp(going, walking ? clamp(travel, -1.57, 1.57) : 0, 12, delta)
+            if (walking || riding || portal || emoteWeight > .5) state.stride = damp(state.stride, walking ? clamp(travel, -1.5, 1.5) * (1 - .82 * across) : 0, 9, delta)
             else {
                 // Turning on the spot, the eyes and shoulders go first and the hips hang back with the feet.
                 steady = Math.abs(turn) > .25 ? 0 : steady + delta
                 state.stride = museumHipLag(state.stride, turn * step, steady, delta)
             }
+            sliding = damp(sliding, across, 9, delta)
+            state.slide = sliding * (going - state.stride)
             lastForwardSpeed = forwardSpeed
             previous.copy(position)
             lastForward.copy(forward)

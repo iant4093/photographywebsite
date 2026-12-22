@@ -25,7 +25,7 @@ import { createMuseumAvatarSteps } from './museumAvatarSteps'
 import { createMuseumAvatarBenchPose } from './museumAvatarBench'
 import { createMuseumAvatarJump } from './museumAvatarJump'
 import { createMuseumPace, MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, museumRunClip, museumRunWeight } from './museumAvatarRun'
-import { museumLooseWalk, MUSEUM_WALKERS, museumRelaxedClip, museumRelaxedFingers } from './museumAvatarWalk'
+import { museumLooseWalk, MUSEUM_WALKERS, museumRelaxedClip, museumRelaxedFingers, museumTallIdle } from './museumAvatarWalk'
 import { createMuseumAvatarRider } from './museumAvatarRider'
 import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
 import { addMuseumEyeGlints, tuneMuseumAvatarMaterials } from './museumAvatarLook'
@@ -161,7 +161,13 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const walking = museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Walk'))
     const [idleClip, walkClip] = [museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Idle')).clip, walking.clip]
         .map(clip => museumRelaxedClip(clip, hands))
-    const idle = mixer.clipAction(idleClip).play()
+    const bentIdle = mixer.clipAction(idleClip).play()
+    const tallIdle = museumTallIdle({ mixer, idle: bentIdle, bones, pose, standScale })
+    if (tallIdle !== idleClip) {
+        bentIdle.stop()
+        mixer.uncacheAction(idleClip)
+    }
+    const idle = mixer.clipAction(tallIdle).play()
     // The captured walk, loosened up once per model over the same footsteps (museumAvatarWalk).
     const captured = mixer.clipAction(walkClip).setEffectiveWeight(0).play()
     const capturedContacts = createMuseumAvatarFootfalls(scene, mixer, idle, captured, bones).contacts
@@ -333,7 +339,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 // Slowing right down keeps the jog's stride until the feet settle, rather than breaking into a walk for two frames.
                 if (walkOnly || speed > 0.85) jogWeight = MathUtils.damp(jogWeight, walkOnly ? 0 : museumJogWeight(speed), 8, delta)
                 // Creeping and backing away are done in smaller steps.
-                shorten = MathUtils.damp(shorten, (1 - .4 * Math.min(1, crouch)) * (locomotion.state.backward ? .8 : 1), 8, delta)
+                shorten = MathUtils.damp(shorten, (1 - .4 * Math.min(1, crouch)) * (locomotion.state.backward ? .8 : 1) * (1 - .3 * Math.abs(Math.sin(locomotion.state.slide))), 8, delta)
                 // One shared cycle: the cadence and stride both grow with speed, so a planted foot keeps pace with the floor.
                 const pace = (locomotion.state.backward ? -1 : 1)
                     * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle, jogWeight, jogging.cycle) / steps.stride(onFloor * walkWeight, shorten), 3.2) * (1 - airHold)
@@ -372,7 +378,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             compact = tightSpace && !portal ? Math.min(1, compact + delta * 12) : Math.max(0, compact - delta * 7)
             emoteWeight = MathUtils.damp(emoteWeight, emote ? (GESTURES.has(emote.emote.id) ? .6 : 1) : 0, 8, delta)
             const seatedEyes = riding ? seatEyeHeight : bench ? benchPose.eyeHeight(bench.seatY) : eyeHeight
-            locomotion.update(delta, { riding: seatedPose, emoteWeight, portal, company: reducedMotion ? null : company, art: reducedMotion ? null : art, eyeHeight: seatedEyes })
+            locomotion.update(delta, { slides: secondary && crouch < .5, riding: seatedPose, emoteWeight, portal, company: reducedMotion ? null : company, art: reducedMotion ? null : art, eyeHeight: seatedEyes })
             // Hips face the travel direction; the spine and head turn back to the view.
             scene.rotation.y = locomotion.state.stride
             // Shoes keep their place on the floor, mid-stride and standing, and step to catch up.
@@ -382,6 +388,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             footing.braking = braking
             footing.cycle = strides
             footing.shorten = shorten
+            footing.slide = locomotion.state.slide
             footing.vx = locomotion.state.vx
             footing.vz = locomotion.state.vz
             steps.update(delta, onFloor * (1 - emoteWeight), footing)
