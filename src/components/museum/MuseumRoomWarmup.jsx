@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Matrix4 } from 'three'
 import { shareRoomPrograms } from './photoRooms/sharePrograms'
 import { compileInSlices, museumSceneTextures, museumWarmDraw } from './museumCompileSlices'
+import { museumVisitorStandIns } from './museumVisitorPrograms'
 
 // The marker a photo room mounts beside its theme once the theme is built.
 export const MUSEUM_ROOM_BUILT = 'museum-room-built'
@@ -25,6 +26,8 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
     const scene = useThree(state => state.scene)
     const camera = useThree(state => state.camera)
     const job = useRef(null)
+    // The visitors' stand-ins, whose programs last as long as the room does.
+    const visitors = useRef(null)
     useEffect(() => {
         if (!room || !active) return undefined
         let cancelled = false
@@ -57,6 +60,10 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
                 })
             }
             shareRoomPrograms(target)
+            // Whoever is in the museum may be in there too: their shaders under this room's lights.
+            visitors.current?.dispose()
+            visitors.current = museumVisitorStandIns(scene)
+            if (visitors.current) target.add(visitors.current.group)
             target.userData.prepareShadows?.(gl, target)
             void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled }).then(() => {
                 if (cancelled) return
@@ -79,6 +86,9 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
     useEffect(() => () => {
         const target = prepared.current
         prepared.current = null
+        // Out first: their shapes are the visitors' own.
+        visitors.current?.dispose()
+        visitors.current = null
         target?.traverse(object => {
             object.geometry?.dispose()
             if (object.isInstancedMesh) object.dispose()

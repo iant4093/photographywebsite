@@ -54,7 +54,7 @@ export function shareRoomPrograms(scene) {
     // Lit materials that take no colours yet, and who wears them.
     const plain = new Map()
     scene.traverse(object => {
-        if (!object.isMesh || object.isSkinnedMesh) return
+        if (!object.isMesh || object.isSkinnedMesh || object.userData.standIn) return
         for (const material of [object.material].flat()) {
             if (!material?.isMeshStandardMaterial) continue
             material.map ??= whiteDot()

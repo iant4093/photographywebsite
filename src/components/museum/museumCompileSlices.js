@@ -42,7 +42,8 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
         .multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse))
     const objects = []
     root.traverse(object => {
-        if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && !object.isSkinnedMesh) objects.push(object)
+        if ((object.isMesh || object.isPoints || object.isLine || object.isSprite)
+            && (!object.isSkinnedMesh || object.userData.standIn)) objects.push(object)
     })
     let sliceStart = now()
     for (const object of objects) {
@@ -58,7 +59,8 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
             seen.add(key)
             let proxy = null
             // A batch stands in for itself: it cannot share its matrices with a copy.
-            if (object.isBatchedMesh) proxy = object
+            // So do the copies of the visitors (museumVisitorStandIns).
+            if (object.isBatchedMesh || object.userData.standIn) proxy = object
             else if (object.isInstancedMesh) {
                 proxy = new THREE.InstancedMesh(object.geometry, material, 1)
                 proxy.instanceColor = object.instanceColor
@@ -117,15 +119,17 @@ const scissor = new THREE.Vector4()
 // Lights are in every draw, so the programs match the real one. Returns a
 // step function: call it once per frame until it returns true. Where programs
 // link synchronously a step takes as many as fit in a few milliseconds.
-// `settled` says whether every program has been requested yet.
-export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerStep = 40, gl = null, settled = () => true } = {}) {
+// `settled` says whether every program has been requested yet; `objects` draws
+// only those of the scene's.
+export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerStep = 40, gl = null, settled = () => true, objects = null } = {}) {
     const synchronous = Boolean(gl?.extensions) && !gl.extensions.has?.('KHR_parallel_shader_compile')
     let waiting = []
     const lights = []
     root.traverse(object => {
         if (object.isLight) lights.push(object)
-        else if (object.isMesh || object.isPoints || object.isSprite || object.isLine) waiting.push(object)
+        else if (!objects && (object.isMesh || object.isPoints || object.isSprite || object.isLine)) waiting.push(object)
     })
+    if (objects) waiting.push(...objects)
     lights.forEach(light => light.layers.enable(WARM_LAYER))
     const drawn = new Set()
     let finished = false

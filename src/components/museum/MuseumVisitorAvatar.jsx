@@ -1,4 +1,5 @@
-import { use, useLayoutEffect, useMemo } from 'react'
+import { use, useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
 // The deep path: drei's barrel pulls in VideoTexture's dynamic hls.js import,
 // which drags Vite's preload helper (and three and hls with it) into the site entry.
 import { useGLTF } from '@react-three/drei/core/Gltf.js'
@@ -12,6 +13,7 @@ import { createMuseumAvatarPose } from './museumAvatarPose'
 import { createMuseumAvatarPostures } from './museumAvatarPostures'
 import { createMuseumAvatarEmotes } from './museumAvatarEmotes'
 import { createMuseumEmoteBlend } from './museumEmoteMotion'
+import { prepareMuseumVisitor } from './museumVisitorPrograms'
 import { museumInPlaceClip } from './museumAvatarClips'
 import { createMuseumHairMotion } from './museumHairMotion'
 import { createMuseumClothMotion } from './museumClothMotion'
@@ -523,14 +525,29 @@ export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, acto
     // Every visitor shares the cached model, so its textures shrink once.
     if (lightTextures) use(lightenAvatarTextures(gltf))
     const actor = useMemo(() => createAvatarRig(gltf, eyeHeight, visitorId, avatar.id), [gltf, eyeHeight, visitorId, avatar.id])
+    // Handed over, and so shown, once drawing them holds up no frame (museumVisitorPrograms).
+    const preparing = useRef(null)
+    const gl = useThree(state => state.gl)
+    const camera = useThree(state => state.camera)
+    const world = useThree(state => state.scene)
     useLayoutEffect(() => {
-        actorRef.current = actor
-        requestFrames()
+        const visitor = prepareMuseumVisitor(gl, world, camera, actor.scene)
+        preparing.current = visitor
+        requestFrames(2)
         return () => {
+            preparing.current = null
+            visitor.dispose()
             actorRef.current = null
             actor.dispose()
         }
-    }, [actor, actorRef, requestFrames])
+    }, [actor, actorRef, camera, gl, requestFrames, world])
+    useFrame(() => {
+        if (!preparing.current) return
+        requestFrames(2)
+        if (!preparing.current.step()) return
+        preparing.current = null
+        actorRef.current = actor
+    })
     return <group rotation-y={Math.PI}>
         <primitive object={actor.scene} />
     </group>
