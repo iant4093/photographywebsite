@@ -42,16 +42,16 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     // drift over the standing foot (m) and drop on the swinging side (rad);
     // the torso leans from the hips and the chest turns against the pelvis.
     hipDrop: 0.05,
-    bounce: 0.036,
-    sway: 0.02,
+    bounce: 0.044,
+    sway: 0.024,
     pelvisPitch: 0.13,
-    pelvisRoll: 0.085,
+    pelvisRoll: 0.11,
     lean: [0.11, 0.1, 0.07],
-    pelvisTwist: 0.2,
-    chestTwist: 0.3,
+    pelvisTwist: 0.23,
+    chestTwist: 0.37,
     // The counter-turn travels up the spine: each bone's share lags the
     // pelvis by this much of a cycle, and the spine bends against the pelvis drop.
-    spineLag: [0.015, 0.035, 0.06],
+    spineLag: [0.02, 0.045, 0.075],
     sideBend: 0.6,
     // Head steadied against the body: share of the lean, turn and roll it
     // takes back (split with the neck), and a small nod lagging the bounce.
@@ -61,13 +61,13 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     // Shoulder flexion (radians, + forward) about which the arms pump, and
     // how far each way (the forward swing a little higher than the back);
     // the arm trails its leg by `armLag` of a cycle.
-    armMiddle: 0.02,
+    armMiddle: -0.09,
     armSwing: 0.86,
     armReach: 0.06,
     armLag: 0.025,
     // Elbow angle about a right angle (a touch open), closing as the arm comes
     // through and opening behind, a little after the shoulder turns.
-    elbow: Math.PI / 2 - 0.22,
+    elbow: Math.PI / 2 - 0.12,
     elbowSwing: 0.2,
     elbowLag: 0.07,
     // How far the forearm crosses toward the body, more in front than behind.
@@ -80,26 +80,120 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     // hand (radians), closing a little more as the arm drives back.
     curl: [0.62, 0.95, 0.45],
     curlPulse: 0.12,
+    // Rounded shoulders at the bottom of each step, open again in flight (radians).
+    breathe: 0.045,
     // Strides in the baked loop, and samples a stride.
     cycles: 2,
     samples: 32,
+})
+
+// The gallery's everyday pace (3.25 m/s) is past where a person can walk: the
+// walk clip has to scuttle to keep up. This is the easy jog people break into
+// there: a longer stride at a relaxed cadence, soft low knees, the body nearly
+// upright and the arms loose and low.
+export const MUSEUM_AVATAR_JOG = Object.freeze({
+    ...MUSEUM_AVATAR_RUN,
+    speed: 3.25,
+    cadence: 1.36,
+    stance: 0.35,
+    land: 0.35,
+    swing: [
+        [0.46, -0.58, 0.25, 0.86],
+        [0.59, -0.27, 0.36, 0.55],
+        [0.75, 0.17, 0.25, 0.05],
+        [0.89, 0.43, 0.09, -0.24],
+    ],
+    toeOff: 0.62,
+    hipDrop: 0.045,
+    bounce: 0.034,
+    sway: 0.026,
+    pelvisPitch: 0.085,
+    pelvisRoll: 0.09,
+    lean: [0.06, 0.05, 0.03],
+    pelvisTwist: 0.17,
+    chestTwist: 0.27,
+    spineLag: [0.02, 0.045, 0.08],
+    headNod: 0.035,
+    armMiddle: -0.1,
+    armSwing: 0.52,
+    armReach: 0.12,
+    armLag: 0.04,
+    elbow: Math.PI / 2 + 0.06,
+    elbowSwing: 0.34,
+    elbowLag: 0.06,
+    across: [0.2, 0.15],
+    clavicle: [0.1, 0.035],
+    wrist: [0.18, 0.3, 0.15],
+    curl: [0.42, 0.62, 0.34],
+    breathe: 0.03,
 })
 
 // Metres a full run cycle covers, and the gait's blend window by speed (m/s):
 // a walk up to `from`, a run from `to`.
 export const MUSEUM_RUN_CYCLE = MUSEUM_AVATAR_RUN.speed / MUSEUM_AVATAR_RUN.cadence
 export const MUSEUM_RUN_BLEND = Object.freeze({ from: 3.7, to: 4.9 })
+export const MUSEUM_JOG_CYCLE = MUSEUM_AVATAR_JOG.speed / MUSEUM_AVATAR_JOG.cadence
+export const MUSEUM_JOG_BLEND = Object.freeze({ from: 1.9, to: 2.8 })
 
 // How much of the run shows at a speed (before smoothing over time).
 export function museumRunWeight(speed) {
     return smoothstep(speed, MUSEUM_RUN_BLEND.from, MUSEUM_RUN_BLEND.to)
 }
 
+// How far past a walk a speed is: 0 walking, 1 jogging (or running).
+export function museumJogWeight(speed) {
+    return smoothstep(speed, MUSEUM_JOG_BLEND.from, MUSEUM_JOG_BLEND.to)
+}
+
 // Cycles per second for a gait mixing a walk whose cycle covers `walkCycle`
-// metres with a run whose cycle covers `runCycle` by `run` (0..1), so a
+// metres with a jog by `jog` (0..1) and that with a run by `run`, so a
 // planted foot keeps pace with the floor: both the cadence and the stride grow with speed.
-export function museumGaitRate(speed, walkCycle, run, slowest = 0, runCycle = MUSEUM_RUN_CYCLE) {
-    return Math.max(slowest, speed / lerp(walkCycle, runCycle, run))
+export function museumGaitRate(speed, walkCycle, run, slowest = 0, runCycle = MUSEUM_RUN_CYCLE, jog = 0, jogCycle = MUSEUM_JOG_CYCLE) {
+    return Math.max(slowest, speed / lerp(lerp(walkCycle, jogCycle, jog), runCycle, run))
+}
+
+const SPRING_STEP = 1 / 120
+
+// Spring with velocity: an underdamped one overshoots and settles.
+export function createMuseumSpring(stiffness, ratio) {
+    const damping = 2 * ratio * Math.sqrt(stiffness)
+    const state = { value: 0, speed: 0 }
+    return Object.assign(state, {
+        step(target, delta) {
+            let remaining = Math.min(delta, 0.25)
+            while (remaining > 1e-5) {
+                const h = Math.min(SPRING_STEP, remaining)
+                remaining -= h
+                state.speed += (stiffness * (target - state.value) - damping * state.speed) * h
+                state.value += state.speed * h
+            }
+            return state.value
+        },
+        reset() {
+            state.value = 0
+            state.speed = 0
+        },
+    })
+}
+
+// The legs' signed pace (cycles a second, - backwards). It follows `pace` as it
+// is, except when the direction changes: then the legs wind down and back up
+// the other way over a sixth of a second rather than reversing in a frame.
+export function createMuseumPace() {
+    let value = 0
+    let from = 0
+    let turned = 1
+    let backward = false
+    return (pace, delta) => {
+        if (pace < 0 !== backward) {
+            backward = pace < 0
+            turned = 0
+            from = value
+        }
+        turned = Math.min(1, turned + delta * 6)
+        value = lerp(from, pace, smoothstep(turned, 0, 1))
+        return value
+    }
 }
 
 // A small seeded generator (mulberry32).
@@ -152,13 +246,14 @@ export function museumRunPersonality(seed = 0) {
 
 // The stride path for a personality: its cycle length and cadence at the
 // baked speed, where the foot lands and the swing's knots.
-export function museumRunGait({ stride = 1, kneeLift = 1, heelKick = 1 } = {}) {
-    const { stance, land, swing, speed, toeOff, ball } = MUSEUM_AVATAR_RUN
-    const cycle = MUSEUM_RUN_CYCLE * stride
+export function museumRunGait({ stride = 1, kneeLift = 1, heelKick = 1 } = {}, config = MUSEUM_AVATAR_RUN) {
+    const { stance, land, swing, speed, toeOff, ball } = config
+    const usual = speed / config.cadence
+    const cycle = usual * stride
     const cadence = speed / cycle
     const gait = { stance, speed, cadence, cycle, toeOff, ball,
         // A longer stride lands further ahead, keeping the stance centred under the hips.
-        land: land + (cycle - MUSEUM_RUN_CYCLE) * stance / 2 }
+        land: land + (cycle - usual) * stance / 2 }
     const step = 0.06
     const slope = -speed / cadence
     const lifts = [heelKick, (heelKick + kneeLift) / 2, kneeLift, kneeLift]
@@ -214,18 +309,17 @@ export function museumRunFoot(psi, out = [0, 0, 0], gait = DEFAULT_GAIT, lift = 
 // The arm's pump for one side at phase `local` (radians after its own foot
 // lands, already lagged): shoulder flexion, interior elbow angle, how far the
 // forearm crosses in (share of its length) and the wrist's droop.
-export function museumRunArm(local, { swing = MUSEUM_AVATAR_RUN.armSwing, elbow = 0, width = 1 } = {}, out = [0, 0, 0, 0]) {
-    const config = MUSEUM_AVATAR_RUN
+export function museumRunArm(local, { swing, elbow = 0, width = 1 } = {}, out = [0, 0, 0, 0], config = MUSEUM_AVATAR_RUN) {
     // -1 with the arm back (its own foot landing), +1 through in front.
     const s = -Math.cos(local)
-    out[0] = config.armMiddle + swing * s * (1 + config.armReach * s)
+    out[0] = config.armMiddle + (swing ?? config.armSwing) * s * (1 + config.armReach * s)
     out[1] = config.elbow + elbow + config.elbowSwing * Math.cos(local - TAU * config.elbowLag)
     out[2] = width * (config.across[0] + config.across[1] * s)
     out[3] = config.wrist[0] + config.wrist[1] * Math.sin(local - TAU * config.wrist[2])
     return out
 }
 
-const built = new WeakMap()
+const built = new Map([[MUSEUM_AVATAR_RUN, new WeakMap()], [MUSEUM_AVATAR_JOG, new WeakMap()]])
 
 function jointTurn(pose, bone) {
     if (!bone) return () => {}
@@ -243,13 +337,14 @@ function jointTurn(pose, bone) {
 // action in `mixer`, with `idle`), its left and right foot contacts at
 // `contacts` (seconds into the walk), running as the model's `seed` has it.
 // `floor` and `standScale` as in the avatar rig. Leaves the mixer as it found
-// it. Returns the clip, how many strides it holds and the metres one covers.
-export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed = 0 }) {
+// it. `config` is the gait: the run or the jog. Returns the clip, how many
+// strides it holds and the metres one covers.
+export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed = 0, config = MUSEUM_AVATAR_RUN }) {
     const source = walk.getClip()
-    if (built.has(source)) return built.get(source)
-    const config = MUSEUM_AVATAR_RUN
+    const known = built.get(config)
+    if (known.has(source)) return known.get(source)
     const traits = museumRunPersonality(seed)
-    const gait = museumRunGait(traits)
+    const gait = museumRunGait(traits, config)
     const metres = 1 / standScale
     const walkDuration = source.duration
     const phases = contacts.map(time => time / walkDuration)
@@ -365,11 +460,11 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
             const bendBack = -config.sideBend * config.pelvisRoll * Math.cos(midStance - TAU * config.spineLag[bone]) / 3
             spineYaw += yaw
             spineRoll += bendBack
-            apply(config.lean[bone] * traits.lean, yaw, bendBack)
+            apply(config.lean[bone] * traits.lean - config.breathe * bob / 3, yaw, bendBack)
         })
         // The head keeps its eyes level and forward, nodding a touch after each landing.
         const [steadyPitch, steadyYaw, steadyRoll] = config.headSteady
-        const headPitch = -leanTotal * steadyPitch + traits.headPitch + config.headNod * Math.cos(2 * midStance - 1.1)
+        const headPitch = -leanTotal * steadyPitch + config.breathe * bob + traits.headPitch + config.headNod * Math.cos(2 * midStance - 1.1)
         const headYaw = -(pelvisYaw + spineYaw) * steadyYaw
         const headRoll = -(pelvisRoll + spineRoll) * steadyRoll + traits.headTilt
         turnNeck(headPitch * config.neckShare, headYaw * config.neckShare, headRoll * config.neckShare)
@@ -396,7 +491,7 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
             // Each arm swings against its own leg, a moment behind it: back as that foot lands.
             const local = TAU * (loop - phases[which] - config.armLag)
             museumRunArm(local, { swing: config.armSwing * traits.armSwing * traits.armSide[which] * wave(0),
-                elbow: traits.elbow + traits.elbowSide[which], width: traits.armWidth }, pump)
+                elbow: traits.elbow + traits.elbowSide[which], width: traits.armWidth }, pump, config)
             const [flex, elbow, across, wrist] = pump
             const s = -Math.cos(local)
             // The collarbone comes forward and up with the arm.
@@ -426,7 +521,7 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     mixer.update(0)
     const tracks = tracked.map(entry => new QuaternionKeyframeTrack(entry.name, times, entry.values))
     if (hipsTrack) tracks.push(new VectorKeyframeTrack(hipsTrack.name, times, hipsValues))
-    const result = { clip: new AnimationClip('Run', config.cycles / gait.cadence, tracks), cycles: config.cycles, cycle: gait.cycle, traits }
-    built.set(source, result)
+    const result = { clip: new AnimationClip(config === MUSEUM_AVATAR_JOG ? 'Jog' : 'Run', config.cycles / gait.cadence, tracks), cycles: config.cycles, cycle: gait.cycle, traits }
+    known.set(source, result)
     return result
 }

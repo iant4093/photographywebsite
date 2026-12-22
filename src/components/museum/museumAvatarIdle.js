@@ -42,6 +42,8 @@ export function createMuseumAvatarIdle(pose, bones, seed) {
     const hips = bones.Hips
     const spine = [bones.Spine, bones.Spine1, bones.Spine2]
     const [rotateWaist, rotateRibs, rotateChest] = spine.map(bone => jointOffset(pose, bone))
+    const upper = [bones.Head, bones.LeftShoulder, bones.RightShoulder].filter(Boolean)
+    const [rotateHead, rotateLeft, rotateRight] = [bones.Head, bones.LeftShoulder, bones.RightShoulder].map(bone => (bone ? jointOffset(pose, bone) : null))
     const hipsPosition = new Vector3()
     const pelvisOffset = new Vector3()
     const rootToHipsParent = pose.orientation(hips.parent).invert()
@@ -49,7 +51,7 @@ export function createMuseumAvatarIdle(pose, bones, seed) {
         limbContact(pose, bones[side + 'UpLeg'], bones[side + 'Leg'], bones[side + 'Foot'], new Vector3(0, 0, 1)))
     const hands = ['Left', 'Right'].map(side =>
         limbContact(pose, bones[side + 'Arm'], bones[side + 'ForeArm'], bones[side + 'Hand'], new Vector3(0, -1, -0.2)))
-    const savedSpine = spine.map(bone => [bone, new Quaternion()])
+    const savedSpine = [...spine, ...upper].map(bone => [bone, new Quaternion()])
     const savedFeet = feet.flatMap(contact => contact.bones).map(bone => [bone, new Quaternion()])
     const savedHands = hands.flatMap(contact => contact.bones).map(bone => [bone, new Quaternion()])
     const state = { weight: 0, breath: 0, contactDrift: 0 }
@@ -101,12 +103,18 @@ export function createMuseumAvatarIdle(pose, bones, seed) {
             const sway = state.weight
             const inhale = state.breath
             if (!riding) {
-                pelvisOffset.set(0.046 * sway, -0.021 * Math.abs(sway) - 0.008 * strength, 0.009 * inhale)
+                // Onto one leg, that hip pushed out and up, the other knee going soft.
+                pelvisOffset.set(0.062 * sway, -0.026 * Math.abs(sway) - 0.008 * strength, 0.009 * inhale - 0.012 * Math.abs(sway))
                 hips.position.add(pelvisOffset.applyQuaternion(rootToHipsParent))
             }
-            rotateWaist(0.008 * inhale, sway * (riding ? 0.042 : 0.026), -0.042 * sway)
-            rotateRibs(-0.018 * inhale, 0.032 * sway, 0.022 * sway)
-            rotateChest(-0.023 * inhale, -0.016 * sway, -0.021 * sway)
+            // The hips tilt with the weight and the ribs and shoulders tilt back over them.
+            rotateWaist(0.008 * inhale, sway * (riding ? 0.042 : 0.06), sway * (riding ? -0.042 : 0.07))
+            rotateRibs(-0.024 * inhale, (riding ? 0.032 : -0.02) * sway, (riding ? 0.022 : -0.075) * sway)
+            rotateChest(-0.03 * inhale, (riding ? -0.016 : -0.03) * sway, (riding ? -0.021 : -0.055) * sway)
+            // The head stays over the chest and the shoulders rise with each breath.
+            rotateHead?.(0.03 * inhale, 0, (riding ? 0.01 : 0.035) * sway)
+            rotateLeft?.(0, 0, 0.03 * inhale)
+            rotateRight?.(0, 0, -0.03 * inhale)
             for (const contact of contacts) state.contactDrift = Math.max(state.contactDrift, contact.restore())
         },
     }

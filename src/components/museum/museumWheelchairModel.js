@@ -194,6 +194,37 @@ export const SHOES = merge(SIDES.flatMap(side => [
     roundedBox([side * 0.172, 0.197, -0.578], [0.125, 0.024, 0.285], 0.011, 1),
 ]))
 
+// The rider's gloved hand and sleeve, seen in first person: the wrist at the
+// origin, the hand pointing along -z with its back up, the fingers folded as
+// over a rim or the end of an armrest. `side` puts the thumb inside.
+function finger(base, lengths, angles, radius) {
+    const at = new THREE.Vector3(...base)
+    const step = new THREE.Vector3()
+    let angle = 0
+    return lengths.map((length, joint) => {
+        angle += angles[joint]
+        step.set(0, -Math.sin(angle), -Math.cos(angle))
+        const thick = radius * (1 - 0.1 * joint)
+        const part = new THREE.CapsuleGeometry(thick, length, 4, 10).rotateX(Math.PI / 2 - angle)
+            .translate(...at.clone().addScaledVector(step, length / 2).toArray())
+        at.addScaledVector(step, length)
+        return part
+    })
+}
+export const HANDS = Object.fromEntries(SIDES.map(side => [side, {
+    glove: merge([
+        roundedBox([0, -0.004, -0.052], [0.084, 0.034, 0.1], 0.0165, 1),
+        // The heel of the hand, and the knuckles standing a little proud.
+        roundedBox([side * 0.006, -0.012, -0.022], [0.07, 0.034, 0.05], 0.0165, 1),
+        ...[-1.5, -0.5, 0.5, 1.5].flatMap(slot => finger([slot * 0.0205, 0.001 - Math.abs(slot) * 0.002, -0.098 + Math.abs(slot + side * 0.4) * 0.004],
+            [0.036 - Math.abs(slot + side * 0.5) * 0.003, 0.025, 0.017], [0.32, 0.72, 0.6], 0.0106)),
+        ...finger([0, 0, 0], [0.036, 0.028], [0.35, 0.35], 0.0118).map(part => part.rotateY(side * 0.72).translate(-side * 0.036, -0.012, -0.03)),
+        // Cuff of the glove.
+        limb([0, -0.002, 0.004], [0, 0.002, 0.04], 0.034, 0.037, 0.86),
+    ]),
+    sleeve: limb([0, 0.002, 0.028], [side * 0.012, 0.012, 0.32], 0.041, 0.058, 0.9),
+}]))
+
 // ----------------------------------------------------------------- wheels
 
 // A tyre: u runs round the wheel (`treads` texture repeats), v round the

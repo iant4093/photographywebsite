@@ -10,6 +10,7 @@ import {
     isMuseumVisitorPositionWalkable,
     isMuseumWheelchairPositionWalkable,
     moveMuseumVisitor,
+    museumArtInView,
     MUSEUM_VISITOR_RADIUS,
     museumEmoteFits,
     museumVisitorAngle,
@@ -21,6 +22,7 @@ import {
 import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
+import { museumRiderView } from './museumRiderDrive'
 import { MUSEUM_AVATARS, museumAvatarForRosterVisitor, museumAvatarPreviewView, museumAvatarSeed } from '../../utils/museumAvatars'
 import { museumCrowdDetail, museumCrowdLodProfile, museumCrowdUpdateDue, museumVisitorInView, planMuseumCrowdLod } from '../../utils/museumCrowdLod'
 import { museumEmoteAt, museumEmoteEffect } from '../../utils/museumEmotes'
@@ -215,6 +217,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     // this visitor's slot so reduced-rate updates spread over frames.
     const lodDetail = useRef(null)
     useEffect(() => () => lod.current?.entries.delete(visitor.id), [lod, visitor.id])
+    useEffect(() => (self ? () => { museumRiderView.selfShown = false } : undefined), [self])
     const avatar = museumAvatarForRosterVisitor(visitor)
 
     useFrame(({ camera }, frameDelta) => {
@@ -261,6 +264,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         else updateMuseumVisitorVisibility(shown, drawnFrom.position, warp ?? shown)
         const actor = actorRef.current
         root.current.visible = Boolean(shown.visible && actor)
+        if (self) museumRiderView.selfShown = root.current.visible
         contactShadows.current.visible = false
         const presence = visitorPresence(visitor, now)
         // A fading visitor is no longer in anyone's way.
@@ -372,10 +376,17 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         // On a bench: others bump into the legs, not the shared cushion.
         const benchSeat = !warp && shown.seat ? museumBenchSeat(world, shown.seat) : null
         root.current.userData.seatCentre = benchSeat ? museumBenchSitterCentre(benchSeat) : null
+        // The picture they stand before, looked up a few times a second.
+        const looking = shown.speed < 0.35 && !riding && !warp && level.secondary
+        if (!looking) detail.art = null
+        else if (now > (detail.artAt ?? 0)) {
+            detail.artAt = now + 400
+            detail.art = museumArtInView(world, shown.x, shown.z, shown.yaw)
+        }
         if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
-            emote: playing, canBlendEmote, viewer: camera.position, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
+            emote: playing, canBlendEmote, viewer: camera.position, art: detail.art, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
                 || neighbours.some(other => Math.hypot(other.x - shown.x, other.z - shown.z) < 0.60 + other.radius)),
         })
         if (sample) {
