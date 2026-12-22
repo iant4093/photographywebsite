@@ -2,11 +2,31 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { seeded } from '../kit'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
-import { CRABS, createSchool, GLASS, mantaPath, pose, stepSchool } from './ReefSwim'
+import { clearOfGlass, CRABS, createSchool, GLASS, mantaPath, pose, stepSchool, WHALE_ROUTE } from './ReefSwim'
 
 const inGlass = (x, y, z) => Math.hypot(x / GLASS.rx, Math.max(0, y) / GLASS.ry, (z - GLASS.z) / GLASS.rz)
 
 describe('the reef swimming', () => {
+    it('brings the whale close along the glass but never into it', () => {
+        const at = new THREE.Vector3()
+        let nearest = Infinity
+        for (let step = 0; step <= 300; step += 1) {
+            WHALE_ROUTE.getPoint(step / 300, at)
+            // Half its beam and a flipper: about three metres.
+            nearest = Math.min(nearest, Math.hypot(at.x / (GLASS.rx + 3), at.y / (GLASS.ry + 3), (at.z - GLASS.z) / (GLASS.rz + 3)))
+        }
+        expect(nearest).toBeGreaterThan(1)
+        expect(nearest).toBeLessThan(1.6)
+    })
+
+    it('sends a shark that cuts a corner round the dome', () => {
+        expect(clearOfGlass(new THREE.Vector3(20, 3, -12))).toEqual(new THREE.Vector3(20, 3, -12))
+        for (const point of [[9, 3, -20], [-4, 2, -25], [1, 3, -11]]) {
+            const { x, z } = clearOfGlass(new THREE.Vector3(...point))
+            expect(Math.hypot(x / GLASS.rx, (z - GLASS.z) / GLASS.rz)).toBeGreaterThan(1)
+        }
+    })
+
     it('keeps a school together, moving, and outside the glass, whatever startles it', () => {
         const school = createSchool({ count: 30, near: 1.35, sway: 0.1, height: 3, climb: 1.2, speed: 1.1, spread: [1.5, 0.8, 3], size: 1, seed: 0.4 }, seeded(4))
         const shark = { x: 0, y: 3, z: 0, reach: 3.4 }

@@ -55,6 +55,39 @@ export function chestParts() {
     return { body, metal: mergeParts(metal), lidWood, lidMetal }
 }
 
+// Heaped over the coins (chest-local): gold plate and a crown, pearls run
+// over the brim and down the front, cut rubies and emeralds.
+export function hoardParts() {
+    const gold = [
+        // The crown, tipped back on the heap: a band, its points and their beads.
+        ...(() => {
+            const parts = [[new THREE.CylinderGeometry(0.115, 0.105, 0.05, 24, 1, true)], [new THREE.TorusGeometry(0.108, 0.008, 6, 24), [0, -0.024, 0], [Math.PI / 2, 0, 0]]]
+            for (let point = 0; point < 8; point += 1) {
+                const a = point / 8 * Math.PI * 2
+                parts.push([new THREE.ConeGeometry(0.032, 0.085, 4), [Math.sin(a) * 0.115, 0.06, Math.cos(a) * 0.115], [0.12 * Math.cos(a), a, -0.12 * Math.sin(a)]])
+                parts.push([new THREE.SphereGeometry(0.013, 6, 5), [Math.sin(a) * 0.12, 0.11, Math.cos(a) * 0.12]])
+            }
+            return [[mergeParts(parts), [0.2, 0.665, -0.02], [0.35, 0.3, -0.22]]]
+        })(),
+        // A goblet leaning on it, and a dish standing against the back.
+        [lathe([[0.001, 0], [0.055, 0], [0.05, 0.012], [0.014, 0.03], [0.012, 0.08], [0.022, 0.09], [0.05, 0.115], [0.062, 0.16], [0.06, 0.2], [0.054, 0.2], [0.05, 0.13], [0.001, 0.115]], 18), [-0.12, 0.6, 0.06], [0.3, 0, 0.35]],
+        [lathe([[0.001, 0], [0.09, 0.004], [0.14, 0.02], [0.145, 0.028], [0.09, 0.014], [0.001, 0.01]], 26), [-0.26, 0.68, -0.13], [1.15, 0.25, 0]],
+    ]
+    const bead = () => new THREE.SphereGeometry(0.0155, 7, 5)
+    const pearls = []
+    const string = (points, count) => {
+        const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)))
+        for (let index = 0; index < count; index += 1) pearls.push([bead(), curve.getPointAt(index / (count - 1)).toArray()])
+    }
+    string([[-0.3, 0.615, 0.06], [-0.24, 0.63, 0.2], [-0.2, 0.575, 0.325], [-0.17, 0.42, 0.332], [-0.08, 0.34, 0.334], [0.02, 0.43, 0.332], [0.05, 0.575, 0.325], [0.1, 0.62, 0.17]], 40)
+    const cut = (r, at, turn) => [new THREE.OctahedronGeometry(r, 0).scale(1, 0.75, 1), at, turn]
+    return {
+        gold: mergeParts(gold), pearls: mergeParts(pearls),
+        rubies: mergeParts([cut(0.032, [0.02, 0.635, 0.12], [0.3, 0.4, 0]), cut(0.024, [0.33, 0.6, 0.16], [0.1, 1, 0.4]), cut(0.026, [-0.35, 0.6, -0.02], [0, 0.2, 0.3]), cut(0.022, [0.2, 0.655, 0.105], [0, 0, 0])]),
+        emeralds: mergeParts([cut(0.03, [0.14, 0.62, 0.2], [0.2, 0.9, 0.1]), cut(0.024, [-0.06, 0.625, 0.2], [0.4, 0.1, 0]), cut(0.026, [0.38, 0.59, 0.02], [0, 0.5, 0.2])]),
+    }
+}
+
 // ----------------------------------------------------------------- helmet
 
 // A brass diving helmet on its crate: the corselet (breastplate) flaring
@@ -103,6 +136,17 @@ export function helmetParts() {
     return { brass: mergeParts(brass), glass: mergeParts(glass) }
 }
 
+// The helmet's air hose (crate-local, the crate 0.8 m): from the elbow at the
+// back, over the edge and down, then a coil hung against the crate's back.
+export function hoseGeometry() {
+    const points = [[0.12, 1.46, -0.44], [0.13, 1.4, -0.49], [0.16, 1.05, -0.47], [0.24, 0.6, -0.45]]
+    for (let step = 0; step <= 36; step += 1) {
+        const a = step / 36 * Math.PI * 2 * 3
+        points.push([Math.cos(a) * (0.24 - step * 0.0012), 0.42 + Math.sin(a) * 0.24, -0.44 - (step % 12) * 0.001])
+    }
+    return rod(points, 0.026, 120, 6)
+}
+
 // A slatted packing crate: boards on each face and darker battens round
 // every edge. `s` the side; local origin at its base.
 export function crateParts(s = 0.9) {
@@ -134,6 +178,22 @@ export function benchParts(length) {
         frame.push([rod(at([[-0.2, 0.2], [0, 0.26], [0.2, 0.2]]), 0.016, 10, 6)])
         for (const z of [-0.27, 0.27]) frame.push([new THREE.CylinderGeometry(0.04, 0.045, 0.02, 10), [x, 0.01, z]])
     }
+    // A low back of turned spindles under a rolled rail, a scallop at its middle.
+    const back = 0.27
+    slats.push([new RoundedBoxGeometry(length - 0.12, 0.07, 0.045, 2, 0.015), [0, 0.86, back + 0.035], [-0.12, 0, 0]])
+    slats.push([new RoundedBoxGeometry(length - 0.3, 0.045, 0.035, 1, 0.01), [0, 0.55, back - 0.005], [-0.12, 0, 0]])
+    for (const side of [-1, 1]) frame.push([rod([[side * (length / 2 - 0.15), 0.43, 0.2], [side * (length / 2 - 0.15), 0.62, back], [side * (length / 2 - 0.15), 0.88, back + 0.04]], 0.022, 8, 8)])
+    for (let index = 0; index < 13; index += 1) {
+        const x = (index / 12 - 0.5) * (length - 0.42)
+        if (Math.abs(x) > 0.24) frame.push([new THREE.CylinderGeometry(0.011, 0.014, 0.28, 6), [x, 0.705, back + 0.015], [0.12, 0, 0]])
+    }
+    // The scallop: ribs fanned from a hinge.
+    for (let rib = 0; rib < 9; rib += 1) {
+        const a = (rib / 8 - 0.5) * 2.3
+        const reach = 0.2 - 0.035 * Math.abs(a)
+        frame.push([new THREE.SphereGeometry(1, 6, 5).scale(0.026, reach / 2 + 0.02, 0.02), [Math.sin(a) * reach * 0.62, 0.6 + Math.cos(a) * reach * 0.62, back + 0.012], [0.12, 0, -a]])
+    }
+    frame.push([new THREE.SphereGeometry(0.035, 8, 6), [0, 0.59, back + 0.01]])
     // A stretcher between the ends.
     frame.push([new THREE.CylinderGeometry(0.018, 0.018, length - 0.3, 8), [0, 0.22, 0], [0, 0, Math.PI / 2]])
     return { slats: mergeParts(slats), frame: mergeParts(frame) }

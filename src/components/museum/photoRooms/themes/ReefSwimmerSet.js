@@ -3,6 +3,9 @@ import * as THREE from 'three'
 import { swimmerMaterial } from './ReefCreatures'
 import { prebuilt } from './roomPrebuild'
 
+// What the schools keep clear of ({ x, y, z, reach }): the shark, the passing whale.
+export const reefThreats = []
+
 // A set of one animal: an instanced mesh with the `swim` each one is drawn with.
 export function useSwimmers(name, build, count) {
     const mesh = useMemo(() => {

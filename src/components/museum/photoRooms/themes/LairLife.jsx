@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { playMuseumSound } from '../../museumSound'
 import { InstanceColors, surfaceDetail } from '../kit'
+import { alarmLevel, exhaustGeometry, exhaustMaterial } from './LairSilo'
 import { bodyGeometry, happeningMarks, prefersReducedMotion, setFlare, setLight, smooth, swell, useHappenings, usePuffs, useRoomLights, useSeason } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
 import './roomAmbienceSounds'
@@ -20,8 +21,8 @@ const HAPPENINGS = [
     { id: 'lair-launch-test', every: 3600, seconds: 32 },
 ]
 
-// The silo's rocket (see LairTheme's Silo): its nozzle and the fire pit.
-const SILO = { x: -16.6, z: -11.4, nozzle: -11, pit: -12.9 }
+// The silo's rocket (see LairTheme's Silo) and its nozzle.
+const SILO = { x: -16.6, z: -11.4, nozzle: -11 }
 
 // ------------------------------------------------------------------ steam
 
@@ -146,70 +147,80 @@ const CART_MARKS = [
 
 // ------------------------------------------------------------ test burn
 
-// Countdown (the silo's warning lights blink), ignition, a long burn with
-// smoke boiling up the shaft, and shutdown. `ambience.burn` lights the shaft
-// and the lava light by the opening.
+// Countdown (the whole deck goes to red alert), ignition: fire boils up the
+// shaft round the rocket and a wall of smoke and sparks rolls out over the
+// rail; a long burn, then shutdown and the smoke thinning. `ambience.burn`
+// lights the shaft and the lava light by the opening, `ambience.warn` is the
+// countdown's red.
 const BURN_ON = 4
 const BURN_OFF = 26
 
 function TestBurn({ life, active, ambience }) {
-    const flame = useRef(null)
+    const fire = useRef(null)
     const glows = useRef([])
     const warnings = useRef([])
-    const smoke = usePuffs({ count: 240, color: '#9a8474', colorB: '#d4b8a0', size: 2.8, opacity: 0.7, emit: 22, life: 9, drift: [0, 11, 0],
+    const smoke = usePuffs({ count: 240, color: '#b8642c', colorB: '#8a6a58', size: 2.8, opacity: 0.62, emit: 22, life: 9, drift: [0, 11, 0],
         spread: [3.8, 2.5, 3.8], lift: 0.025, grow: 1.6, seed: 21 })
-    useLayoutEffect(() => { smoke.material.uniforms.origin.value.set(SILO.x, -5, SILO.z) }, [smoke])
-    const { outer, core } = useMemo(() => ({
-        outer: new THREE.MeshBasicMaterial({ color: '#ff9a40', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
-        core: new THREE.MeshBasicMaterial({ color: '#fff0c8', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
-    }), [])
-    useLayoutEffect(() => () => { outer.dispose(); core.dispose() }, [outer, core])
+    // What the ignition throws out through the opening, over the bridge.
+    const blast = usePuffs({ count: 110, color: '#d08850', colorB: '#6e5a50', size: 1.5, opacity: 0.55, emit: 3.2, life: 5.5, drift: [4.6, 0.7, 0],
+        spread: [0.8, 1.6, 3.6], lift: 0.06, grow: 2.6, seed: 23 })
+    const sparks = usePuffs({ count: 160, color: '#ffb050', colorB: '#ff6a20', size: 0.09, opacity: 1, additive: true, emit: 21, life: 2.2, drift: [2.6, 3.6, 0],
+        spread: [2.4, 2.4, 4.4], lift: -0.12, grow: 0.4, seed: 24 })
+    useLayoutEffect(() => {
+        smoke.material.uniforms.origin.value.set(SILO.x, -5, SILO.z)
+        blast.material.uniforms.origin.value.set(-12.4, 1.0, SILO.z)
+        sparks.material.uniforms.origin.value.set(-13.4, 0.4, SILO.z)
+    }, [smoke, blast, sparks])
+    const [geometry, material] = useMemo(() => [exhaustGeometry(), exhaustMaterial()], [])
+    useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     const marks = useRef({})
     const reduced = useMemo(() => prefersReducedMotion(), [])
     useFrame(({ clock }) => {
         const now = life.get('lair-launch-test')
         const t = clock.elapsedTime
         if (!now) {
-            ambience.burn = 0
-            if (flame.current) flame.current.visible = false
+            ambience.burn = ambience.warn = ambience.alarm.drill = 0
+            if (fire.current) fire.current.visible = false
             glows.current.forEach(glow => setFlare(glow, 0))
             warnings.current.forEach(glow => setFlare(glow, 0))
-            smoke.userData.setAge(-1)
+            for (const puffs of [smoke, blast, sparks]) puffs.userData.setAge(-1)
             happeningMarks(null, marks.current)
             return
         }
         const e = now.elapsed
-        const burn = smooth(BURN_ON, BURN_ON + 1.2, e) * (1 - smooth(BURN_OFF - 0.5, BURN_OFF + 1.5, e))
-        const flicker = reduced ? 1 : 0.86 + 0.1 * Math.sin(t * 37) + 0.06 * Math.sin(t * 23.3 + 1)
-        ambience.burn = burn * flicker
-        if (flame.current) {
-            flame.current.visible = burn > 0.01
-            flame.current.scale.set(0.7 + 0.3 * burn, (0.5 + 0.5 * burn) * flicker, 0.7 + 0.3 * burn)
-        }
-        outer.opacity = 0.75 * burn
-        core.opacity = 0.95 * burn
+        const burn = smooth(BURN_ON, BURN_ON + 0.5, e) * (1 - smooth(BURN_OFF - 0.5, BURN_OFF + 1.5, e))
+        const flicker = reduced ? 1 : 0.88 + 0.09 * Math.sin(t * 37) + 0.06 * Math.sin(t * 23.3 + 1)
+        // It leaps up the shaft as it lights, then settles to a roar.
+        const kick = burn * Math.exp(-Math.max(0, e - BURN_ON - 0.4) * 0.8)
+        ambience.burn = burn * flicker * (1 + 0.5 * kick)
+        ambience.alarm.drill = smooth(0, 0.4, e) * (1 - smooth(BURN_ON + 1.5, BURN_ON + 3, e))
+        if (fire.current) fire.current.visible = burn > 0.005
+        material.uniforms.time.value = reduced ? t * 0.35 : t
+        material.uniforms.burn.value = burn
+        material.uniforms.reach.value = burn * (0.7 + 0.3 * flicker) * (0.72 + 0.45 * kick)
         setFlare(glows.current[0], 0.95 * burn * flicker)
-        setFlare(glows.current[1], 0.5 * burn * flicker)
-        setFlare(glows.current[2], 0.22 * burn)
+        setFlare(glows.current[1], 0.6 * burn * flicker)
+        setFlare(glows.current[2], Math.min(1, (0.26 + 0.5 * kick) * burn))
         // The warning lights blink through the countdown and the burn.
         const blink = reduced ? 0.6 : (Math.sin(t * 6) > 0 ? 1 : 0.15)
         const warning = smooth(0, 0.5, e) * (1 - smooth(BURN_OFF + 1, BURN_OFF + 3, e)) * blink
+        ambience.warn = warning * (1 - burn)
         warnings.current.forEach(glow => setFlare(glow, 0.9 * warning))
-        smoke.userData.setAge(e - BURN_ON - 0.4)
+        smoke.userData.setAge(e - BURN_ON - 0.2)
+        blast.userData.setAge(e - BURN_ON - 0.1)
+        sparks.userData.setAge(reduced ? -1 : e - BURN_ON)
         if (!active) return
         happeningMarks(now, marks.current, BURN_MARKS, mark => playMuseumSound(mark.sound, { at: [SILO.x + 4, 0, SILO.z], volume: mark.volume, reach: 40, wet: 0.5 }))
     })
     return <group>
-        <group ref={flame} position={[SILO.x, SILO.nozzle, SILO.z]} visible={false}>
-            {/* Cones pointing down out of the nozzle into the pit. */}
-            <mesh material={outer} position={[0, -2.2, 0]} rotation={[Math.PI, 0, 0]}><coneGeometry args={[1.05, 4.4, 20, 1, true]} /></mesh>
-            <mesh material={core} position={[0, -1.3, 0]} rotation={[Math.PI, 0, 0]}><coneGeometry args={[0.55, 2.6, 16, 1, true]} /></mesh>
-        </group>
+        <mesh ref={fire} geometry={geometry} material={material} position={[SILO.x, 0, SILO.z]} visible={false} renderOrder={4} />
         <Flare ref={element => { glows.current[0] = element }} position={[SILO.x, SILO.nozzle - 0.8, SILO.z]} color="#ffc070" size={11} />
         <Flare ref={element => { glows.current[1] = element }} position={[SILO.x, -4, SILO.z]} color="#ff7a2a" size={20} softness={2.2} />
-        <Flare ref={element => { glows.current[2] = element }} position={[-12.2, 2.4, SILO.z]} color="#ff9040" size={9} softness={2.4} />
-        {[-9.62, -13.18].map((z, index) => <Flare key={z} ref={element => { warnings.current[index] = element }} position={[-10.85, 7.0, z]} color="#ff2a1a" size={2.4} />)}
+        <Flare ref={element => { glows.current[2] = element }} position={[-12.2, 1.8, SILO.z]} color="#ff8030" size={13} softness={2.4} />
+        {[-9.62, -13.18].map((z, index) => <Flare key={z} ref={element => { warnings.current[index] = element }} position={[-10.6, 6.6, z]} color="#ff2a1a" size={3.4} />)}
         <primitive object={smoke} />
+        <primitive object={blast} />
+        <primitive object={sparks} />
     </group>
 }
 const BURN_MARKS = [
@@ -282,14 +293,18 @@ function FestiveLights() {
 
 // ------------------------------------------------------------------ room
 
-// `ambience` ({ surge, burn }) is read by the theme's lava, veins and glows.
+const ALERT = new THREE.Color('#ff1c0c')
+const FIRE = new THREE.Color('#ff9a40')
+
+// `ambience` ({ surge, burn, warn, alarm }) is read by the theme's lava, veins, silo and glows.
 export function LairLife({ world, visible, ambience }) {
     const anchor = useRef(null)
     const life = useHappenings(world, HAPPENINGS, visible)
     const lights = useRoomLights(anchor)
     const season = useSeason()
     const marks = useRef({})
-    useFrame(() => {
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    useFrame(({ clock }) => {
         const surge = life.get('lair-surge')
         ambience.surge = surge ? swell(surge.progress, 0.25, 0.4) * (0.85 + 0.15 * Math.sin(surge.elapsed * 1.7)) : 0
         if (visible && surge) {
@@ -298,10 +313,20 @@ export function LairLife({ world, visible, ambience }) {
             })
         } else happeningMarks(null, marks.current)
         if (!lights.ready) return
+        // Red alert: the deck's own lamps fail to a glimmer and red light
+        // throbs in their place, one side and then the other.
+        const alert = alarmLevel(ambience.alarm)
+        const beat = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(clock.elapsedTime * 6.5)
+        setLight(lights.points[0], 1 + alert * (4.6 * beat - 0.8), ALERT, alert)
+        setLight(lights.points[1], 1 + alert * (3.8 - 4.6 * beat), ALERT, alert)
+        setLight(lights.spots[0], 1 + alert * (2 + 7 * beat), ALERT, alert)
+        setLight(lights.spots[1], 1 - 0.8 * alert)
+        setLight(lights.hemi, 1 - 0.3 * alert, ALERT, 0.85 * alert)
+        setLight(lights.ambient, 1 - 0.25 * alert, ALERT, 0.5 * alert)
         // The lava under each rail (points 2 and 3, on desktops) heaves with
         // the surge; the left one, by the silo, flares with the test burn.
-        setLight(lights.points[2], 1 + 1.4 * ambience.surge + 2.4 * ambience.burn)
-        setLight(lights.points[3], 1 + 1.4 * ambience.surge)
+        setLight(lights.points[2], 1 + 1.4 * ambience.surge + 6 * ambience.burn, FIRE, 0.6 * Math.min(1, ambience.burn))
+        setLight(lights.points[3], 1 + 1.4 * ambience.surge + 0.8 * ambience.burn)
     })
     return <group ref={anchor}>
         <Steam life={life} active={visible} />

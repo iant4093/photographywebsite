@@ -235,12 +235,12 @@ void main() {
 
 // The table's glass: rings of light turning at their own rates under it, a
 // fine hexagonal weave, a pulse that runs out from the middle now and then.
-const TABLE = /* glsl */`uniform float time; uniform float busy; varying vec2 vAt;
+const TABLE = /* glsl */`uniform float time; uniform float busy; uniform float speaking; uniform float voice; varying vec2 vAt;
 ${TOOLS}
 float hex(vec2 p) { p = abs(p); return max(dot(p, vec2(0.5, 0.866)), p.x); }
 void main() {
     float r = length(vAt); float a = atan(vAt.y, vAt.x); float h = hex(vAt);
-    vec3 ink = vec3(0.16, 0.76, 1.0);
+    vec3 ink = mix(vec3(0.16, 0.76, 1.0), vec3(1.0, 0.5, 0.1), speaking);
     vec3 c = vec3(0.004, 0.022, 0.034) + ink * 0.05 * smoothstep(1.2, 0.0, r);
     vec2 s = vec2(1.0, 1.732); vec2 q = vAt * 15.0;
     vec2 ga = mod(q, s) - s * 0.5; vec2 gb = mod(q - s * 0.5, s) - s * 0.5;
@@ -256,11 +256,14 @@ void main() {
     // Its lit border: light running round the six sides.
     float rim = step(1.17, h) * step(h, 1.212);
     c += ink * step(1.13, h) * step(h, 1.142) * 0.9 + mix(ink, vec3(0.75, 1.0, 1.0), pow(0.5 + 0.5 * cos(a * 3.0 - time * 1.4), 6.0)) * rim * (0.55 + 0.8 * pow(0.5 + 0.5 * cos(a * 3.0 - time * 1.4), 6.0));
+    // The ship's voice, drawn as a ring that quivers with it.
+    float word = kitNoise(vec3(cos(a) * 5.0, sin(a) * 5.0, time * 9.0)) + 0.6 * kitNoise(vec3(cos(a) * 13.0, sin(a) * 13.0, time * 14.0)) - 0.8;
+    c += vec3(1.0, 0.72, 0.36) * speaking * (smoothstep(0.03, 0.008, abs(r - 0.74 - word * 0.42 * voice)) * 1.6 + 0.5 * smoothstep(0.07, 0.0, abs(r - 0.74 + word * 0.3 * voice)));
     c *= 1.0 + 1.4 * busy;
     gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
 }`
-export const tableMaterial = () => new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, busy: { value: 0 } }, fragmentShader: TABLE, fog: false, toneMapped: false,
+export const tableMaterial = () => new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, busy: { value: 0 }, speaking: { value: 0 }, voice: { value: 0 } }, fragmentShader: TABLE, fog: false, toneMapped: false,
     vertexShader: 'varying vec2 vAt; void main(){ vAt = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }' })
 
 // Things made of light: brightest at the edges, ruled by fine lines, a line
@@ -408,7 +411,8 @@ void main(){ vUv = uv; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = 
 // to the screen, faster and closer as the drive winds up.
 const RUNWAY = /* glsl */`uniform float travel; uniform vec3 colour; varying vec2 vUv; varying vec3 vWorld;
 void main() {
-    float s = fract(-vWorld.z * 0.21 - travel);
+    // (Lines across the ship run outward from the middle.)
+    float s = fract((abs(vWorld.x) - vWorld.z) * 0.21 - travel);
     float bead = pow(s, 14.0) + 0.6 * smoothstep(0.985, 1.0, s);
     float across = smoothstep(0.5, 0.36, abs(vUv.x - 0.5));
     gl_FragColor = vec4(colour * across * (0.5 + 2.2 * bead) + vec3(0.5) * bead * across, 1.0);
@@ -473,11 +477,11 @@ void main() {
     colour = mix(colour, vec3(1.0, 0.86, 0.68), smoothstep(0.05, 0.0, abs(storm - 0.25)) * 0.7);
     colour = mix(colour, vec3(0.34, 0.3, 0.34), smoothstep(0.72, 0.98, abs(lat)) * 0.65);
     float day = dot(normalize(vNormalWorld), sunDirection);
-    float light = smoothstep(-0.12, 0.85, day);
+    float light = smoothstep(-0.04, 0.7, day);
     // The rings' shadow, a dark band across the belly.
     float shade = 1.0 - 0.6 * smoothstep(0.075, 0.03, abs(lat - 0.16 - 0.1 * p.x)) * (0.6 + 0.4 * sin(lat * 240.0));
-    colour = pow(colour, vec3(1.5)); colour *= 0.012 + 0.95 * light * shade;
-    colour += vec3(0.5, 0.14, 0.03) * smoothstep(0.2, 0.0, abs(day)) * 0.28;
+    colour = pow(colour, vec3(2.1)); colour *= 0.006 + 0.92 * light * shade;
+    colour += vec3(0.62, 0.13, 0.02) * smoothstep(0.17, 0.0, abs(day - 0.04)) * 0.34;
     // Lightning, deep in the night side's cloud.
     vec3 cell = floor(p * 9.0); float when = floor(time * 1.4 + kitHash(cell) * 20.0);
     float flash = step(0.985, kitHash(cell + when)) * exp(-fract(time * 1.4 + kitHash(cell) * 20.0) * 7.0);

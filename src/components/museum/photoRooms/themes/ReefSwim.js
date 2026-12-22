@@ -172,5 +172,22 @@ export function mantaPath(u, out) {
     return out.set(s * 20.5, 7.2 + 6.0 * c * c * c * c + 0.6 * Math.sin(u * 3), GLASS.z + Math.sin(u * 2) * 15)
 }
 
+// A point that has strayed too near the glass (`near` 1 is the glass itself),
+// moved straight out from the dome's middle at its own height.
+export function clearOfGlass(point, near = 1.24) {
+    const up = Math.min(near, Math.max(0, point.y) / GLASS.ry)
+    const out = Math.hypot(point.x / GLASS.rx, (point.z - GLASS.z) / GLASS.rz)
+    const least = Math.sqrt(near * near - up * up)
+    if (out >= least) return point
+    const k = least / Math.max(out, 0.01)
+    return point.set(point.x * k, point.y, GLASS.z + (point.z - GLASS.z) * k)
+}
+
+// The whale's way by (mirrored for the other side): out of the haze ahead,
+// over the photo, round the shoulder of the dome and down one side, close
+// along the glass, its eye going by the visitors.
+export const WHALE_ROUTE = new THREE.CatmullRomCurve3([[40, 13, -46], [22, 13.5, -36], [2, 13.2, -31], [-15.5, 10.6, -26], [-20.5, 7.4, -13], [-20.5, 7.0, 0], [-27, 9.5, 16], [-42, 13, 32]]
+    .map(point => new THREE.Vector3(...point)), false, 'centripetal')
+
 // Each crab's own beat of sand: [x, z, the way it runs, how far]. All clear of the furniture.
 export const CRABS = [[-3.0, -7.4, 0.5, 0.9], [4.3, -15.2, 2.2, 0.9], [-7.4, -13.2, 1.2, 1.1], [8.0, -16.4, 0.2, 0.8], [-3.2, -16.2, 0.9, 0.8], [7.6, -5.8, 1.9, 0.8]]
