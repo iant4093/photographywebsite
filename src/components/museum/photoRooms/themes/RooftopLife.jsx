@@ -2,10 +2,10 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { glowTexture } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useHappenings, useRoomLights } from './roomLife'
+import { snowGeometry, snowMaterial } from './snowDrifts'
 import { DriftField, HappeningLoop, Rainfall, SeasonFall, SkyFlyer } from './SkyLife'
 import { LightStrings } from './DriveInRooftopMotion'
 import { Pigeons } from './RooftopPigeons'
@@ -248,42 +248,9 @@ function Helicopter({ state, life, reduced }) {
 
 // ------------------------------------------------------------------ the seasons
 
-// Snow lying where it settled: along the parapet caps, on the hut's roof, the
-// units' lids and the crates. Each drift is a mound with soft shoulders and an
-// uneven crest, thin or gone where the wind has scoured it: one mesh for all.
-function snowGeometry(drifts) {
-    const parts = drifts.map(({ position: [x, y, z], turn = 0, scale: [w, h, d], pool = false }, number) => {
-        const columns = Math.min(90, Math.max(7, Math.round(w / 0.28)))
-        const rows = Math.min(90, Math.max(7, Math.round(d / 0.28)))
-        const geometry = new THREE.PlaneGeometry(1, 1, columns, rows).rotateX(-Math.PI / 2)
-        const at = geometry.getAttribute('position')
-        for (let index = 0; index < at.count; index += 1) {
-            const [u, v] = [at.getX(index), at.getZ(index)]
-            const [px, pz] = [x + u * w, z + v * d]
-            const wave = 0.5 + 0.25 * Math.sin(px * 2.9 + number * 2.1 + Math.sin(pz * 1.3)) + 0.25 * Math.sin(pz * 3.4 + number + Math.sin(px * 2.7) * 1.4)
-            const [edgeU, edgeV] = [1 - (Math.abs(u) * 2) ** 5, 1 - (Math.abs(v) * 2) ** 5]
-            const lift = h * (0.5 + 1.1 * wave) * Math.max(0, edgeU * edgeV) ** 0.4
-            // The rims wander in and out instead of running dead straight.
-            const ragged = 1 - 0.1 * (1 - wave)
-            if (pool) {
-                // A shallow pool of it: the square drawn into a round with a wandering shore.
-                const reach = Math.max(Math.abs(u), Math.abs(v)) * 2
-                const way = Math.atan2(v, u)
-                const shore = reach * (0.8 + 0.16 * Math.sin(way * 3 + number * 2) + 0.09 * Math.sin(way * 7 + number))
-                at.setXYZ(index, Math.cos(way) * shore * w / 2, h * (1 - reach ** 3) - 0.006, Math.sin(way) * shore * d / 2)
-                continue
-            }
-            at.setXYZ(index, u * w * (w < d ? ragged : 1), lift - 0.004, v * d * (d <= w ? ragged : 1))
-        }
-        geometry.computeVertexNormals()
-        return geometry.rotateY(turn).translate(x, y, z).toNonIndexed()
-    })
-    const merged = mergeGeometries(parts)
-    parts.forEach(part => part.dispose())
-    return merged
-}
+// Along the parapet caps, on the hut's roof, the units' lids and the crates.
 function SnowDusting({ half, length, hut, hvacs }) {
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#e6edf8', roughness: 0.92, emissive: '#2a3448', emissiveIntensity: 0.2 }), [])
+    const material = useMemo(() => snowMaterial(), [])
     const geometry = useMemo(() => {
         const drifts = [
             { position: [0, 1.162, 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] }, { position: [0, 1.162, -length - 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] },

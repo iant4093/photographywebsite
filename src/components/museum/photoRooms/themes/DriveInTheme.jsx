@@ -916,11 +916,11 @@ function Surroundings({ quality, lot }) {
             if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color(...wood.pine).multiplyScalar(shade) })
             else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: crownFor(index) ? new THREE.Color(crownFor(index)[0]).multiplyScalar(shade * 1.25) : new THREE.Color(...wood.oak).multiplyScalar(shade) })
         }
-        // What the trees have let fall, blown against the kerbs and round the lamps: flat clumps of the same leaves (or old snow).
+        // What the trees have let fall, blown against the kerbs and round the lamps: flat clumps of the same leaves. (Snow lies in banks: LotSnow.)
         const drifts = []
         const drift = (x, z, size) => drifts.push({ position: [x, 0.016 + (drifts.length % 7) * 0.003, z], rotation: [0, random() * 6, 0], scale: [size, 1, size * (0.6 + random() * 0.4)],
             color: new THREE.Color(shedBy(drifts.length)).multiplyScalar(0.75 + random() * 0.35) })
-        if (SEASON.season !== 'summer') for (let index = 0; index < (quality === 'high' ? 1100 : 380); index += 1) {
+        if (SEASON.leaves || SEASON.blossom) for (let index = 0; index < (quality === 'high' ? 1100 : 380); index += 1) {
             const pick = random()
             const back = random() ** 2.4
             const [lx, lz] = DRIVE_IN_LAMPS[index % DRIVE_IN_LAMPS.length]
