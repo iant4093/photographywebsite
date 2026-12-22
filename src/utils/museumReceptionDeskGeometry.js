@@ -23,6 +23,10 @@ export function createMuseumReceptionFacadeGeometry(desk) {
     return geometry
 }
 
+function tintWood(geometry, color) {
+    return paintDark(geometry, color)
+}
+
 function paintDark(geometry, color = '#1c1512') {
     const tint = new THREE.Color(color)
     const count = geometry.getAttribute('position').count
@@ -73,6 +77,34 @@ export function createMuseumReceptionDetailGeometry(desk) {
         ] }).translate(x, endPanels.y, endPanels.frontZ))
     }
     field.dispose()
+    // A row of dentils under the cornice, and a reeded pilaster either side of
+    // the name panel between brass blocks.
+    const dentil = new THREE.BoxGeometry(0.032, 0.026, 0.02)
+    const dentils = 34
+    for (let index = -dentils; index <= dentils; index += 1) wood.push(tintWood(dentil.clone(), '#f2e2cc').translate(index * 0.0615, cornice.bottomY - 0.012, endPanels.frontZ + 0.009))
+    wood.push(tintWood(new THREE.BoxGeometry(4.28, 0.008, 0.012), '#e0cdb6').translate(0, cornice.bottomY - 0.03, endPanels.frontZ + 0.005))
+    const [columnBottom, columnTop] = [endPanels.y - panelHeight / 2 - 0.02, endPanels.y + panelHeight / 2 + 0.02]
+    for (const side of [-1, 1]) {
+        const x = side * (panel.size[0] / 2 + 0.047)
+        for (const reed of [-1, 0, 1]) {
+            wood.push(tintWood(new THREE.CylinderGeometry(0.0115, 0.0115, columnTop - columnBottom, 8, 1, true).toNonIndexed(), '#efdcc4')
+                .translate(x + reed * 0.023, (columnTop + columnBottom) / 2, endPanels.frontZ + 0.004))
+        }
+        for (const y of [columnBottom, columnTop]) {
+            brass.push(new THREE.BoxGeometry(0.084, 0.026, 0.034).translate(x, y, endPanels.frontZ + 0.012))
+            brass.push(new THREE.SphereGeometry(0.012, 10, 6).scale(1, 1, 0.7).translate(x, y, endPanels.frontZ + 0.03))
+        }
+    }
+    // A brass foot rail on turned brackets along the visitors' side.
+    const railZ = endPanels.frontZ + 0.05
+    const railY = plinthBead.y + 0.036
+    brass.push(new THREE.CylinderGeometry(0.017, 0.017, 3.36, 12).rotateZ(Math.PI / 2).translate(0, railY, railZ))
+    for (const x of [-1.68, 1.68]) brass.push(new THREE.SphereGeometry(0.027, 12, 8).translate(x, railY, railZ))
+    for (const x of [-1.5, -0.75, 0, 0.75, 1.5]) {
+        brass.push(new THREE.CylinderGeometry(0.01, 0.014, 0.05, 8).rotateX(Math.PI / 2).translate(x, railY, endPanels.frontZ + 0.024))
+        brass.push(new THREE.CylinderGeometry(0.025, 0.025, 0.03, 12).rotateZ(Math.PI / 2).translate(x, railY, railZ))
+        brass.push(new THREE.CylinderGeometry(0.03, 0.034, 0.01, 12).rotateX(Math.PI / 2).translate(x, railY, endPanels.frontZ + 0.006))
+    }
     // Brass stringing just outside the name panel's edge.
     const [nameWidth, nameHeight] = panel.size
     const string = []
@@ -121,7 +153,13 @@ export function createMuseumReceptionDetailGeometry(desk) {
         for (const level of [-1, 0, 1]) {
             const y = level * (drawerHeight + 0.022)
             backPanel(x, y, pedestalWidth, drawerHeight)
-            pull(x, y)
+            pull(x, y - 0.014)
+            // A card frame over each pull, and a shadow line under the drawer.
+            for (const [dx, dy, w, h] of [[0, 0.019, 0.11, 0.004], [0, -0.019, 0.11, 0.004], [-0.053, 0, 0.004, 0.042], [0.053, 0, 0.004, 0.042]]) {
+                brass.push(new THREE.BoxGeometry(w, h, 0.005).translate(x + dx, y + 0.05 + dy, backZ - 0.0155))
+            }
+            wood.push(paintDark(new THREE.BoxGeometry(0.1, 0.034, 0.002).translate(x, y + 0.05, backZ - 0.0145), '#fff2d8'))
+            wood.push(paintDark(new THREE.BoxGeometry(pedestalWidth + 0.02, 0.007, 0.004).translate(x, y - drawerHeight / 2 - 0.0125, backZ - 0.001)))
         }
         // A cupboard door either side of the centre stile.
         const doorX = side * 0.34

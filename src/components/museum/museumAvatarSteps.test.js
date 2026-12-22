@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createMuseumPoseChange } from './museumAvatarChange'
 import { createMuseumAvatarPose, museumTorsoBones } from './museumAvatarPose'
 import { createMuseumAvatarPostures, museumPostureHabits } from './museumAvatarPostures'
-import { createMuseumAvatarSteps, museumHipLag } from './museumAvatarSteps'
+import { createMuseumAvatarSteps, museumFootingStyle, museumHipLag } from './museumAvatarSteps'
 
 // A standing figure whose thighs hang from the first spine bone, as in the visitors' rigs.
 function rig() {
@@ -78,6 +78,78 @@ describe('planted feet', () => {
         steps.update(1 / 60, 0)
         root.updateMatrixWorld(true)
         expect(at(bones.LeftFoot).x - rest.x).toBeCloseTo(5.1, 6)
+    })
+
+    // Legs swung by hand: each foot is down for half of a stride, carried back under the body.
+    function strider(rigged, stride) {
+        const { bones, pose } = rigged
+        const rest = ['Left', 'Right'].map(side => [side + 'UpLeg', side + 'Leg', side + 'Foot'].map(name => [bones[name], bones[name].quaternion.clone()]))
+        const plane = new Vector3(0, 0, 1)
+        const ankles = ['Left', 'Right'].map(side => pose.position(bones[side + 'Foot']))
+        return cycle => {
+            pose.refresh()
+            rest.flat().forEach(([bone, rotation]) => bone.quaternion.copy(rotation))
+            ankles.forEach((ankle, index) => {
+                const side = ['Left', 'Right'][index]
+                const p = ((cycle + index / 2) % 1 + 1) % 1
+                const down = p < .5
+                const goal = ankle.clone()
+                goal.y += down ? .02 : .02 + .16 * Math.sin((p - .5) * 2 * Math.PI)
+                goal.z += down ? stride * (.25 - p) : stride * (-.25 + (p - .5))
+                if (down) goal.y -= .02
+                pose.bendLimb(bones[side + 'UpLeg'], bones[side + 'Leg'], bones[side + 'Foot'], goal, plane)
+            })
+        }
+    }
+
+    it('stay where they land round a bend, and through a stop with one step in front', () => {
+        const rigged = rig()
+        const { root, scene, bones, pose } = rigged
+        const steps = createMuseumAvatarSteps(scene, pose, bones, 1)
+        const pace = strider(rigged, 1)
+        let speed = 1.5
+        let cycle = 0
+        let slid = 0
+        let held = 0
+        let deepest = 0
+        const previous = []
+        const before = []
+        for (let frame = 0; frame < 300; frame += 1) {
+            const stopping = frame > 150
+            if (stopping) speed *= Math.exp(-11 / 60)
+            const standing = stopping ? Math.min(1, (frame - 150) / 20) : 0
+            root.rotation.y += stopping ? 0 : 1.4 / 60
+            root.position.x += Math.sin(root.rotation.y) * speed / 60
+            root.position.z += Math.cos(root.rotation.y) * speed / 60
+            cycle += speed / 60
+            steps.clear()
+            pace(standing < 1 ? cycle : 0)
+            if (standing >= 1) for (const side of ['Left', 'Right']) for (const part of ['UpLeg', 'Leg', 'Foot']) bones[side + part].quaternion.identity()
+            root.updateMatrixWorld(true)
+            steps.update(1 / 60, 1, { standing, braking: stopping && speed > .1, vx: Math.sin(root.rotation.y) * speed, vz: Math.cos(root.rotation.y) * speed })
+            root.updateMatrixWorld(true)
+            deepest = Math.max(deepest, steps.state.drop)
+            ;['Left', 'Right'].forEach((side, index) => {
+                const foot = at(bones[side + 'Foot'])
+                const low = foot.y < .125
+                if (low && before[index] && frame > 20) {
+                    slid = Math.max(slid, Math.hypot(foot.x - previous[index].x, foot.z - previous[index].z))
+                    held += 1
+                }
+                before[index] = low
+                previous[index] = foot
+            })
+        }
+        expect(held).toBeGreaterThan(200)
+        expect(slid).toBeLessThan(.012)
+        expect(deepest).toBeGreaterThan(.01)
+        expect(steps.state.slip).toBeLessThan(.05)
+    })
+
+    it('are set down differently by two visitors in the same model', () => {
+        const styles = [.13, .47, .82].map(museumFootingStyle)
+        expect(new Set(styles.map(style => style.stride.toFixed(4))).size).toBe(3)
+        expect(museumFootingStyle(.47)).toEqual(styles[1])
     })
 
     it('leave the hips behind a turn within reach, and let them come round once it is over', () => {

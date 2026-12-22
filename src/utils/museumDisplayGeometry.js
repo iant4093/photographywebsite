@@ -121,24 +121,36 @@ function sheets(list, both = true) {
     return geometry
 }
 
-// A full-blown garden rose, facing up, 1 across: ruffled cups of petals
-// opening one inside another round a tight bud.
+// A full-blown garden rose, facing up, 1 across: rings of separate petals, each
+// cupped along its length and rolled back at the lip, laid over the next round a
+// spiral bud.
 function bloom() {
-    const cup = (radius, foot, lip, flare, petals, turn) => ({
-        rows: 2, columns: petals * 2, at: (across, up) => {
-            const angle = across * Math.PI * 2 + turn
-            const petal = Math.abs(Math.sin(across * Math.PI * petals))
-            const r = (foot + (radius - foot) * up ** 0.55) * (1 - 0.07 * (1 - petal) * up)
-            return [Math.sin(angle) * r, lip * up ** (1.15 + flare) - 0.05 * (1 - petal) * up - flare * 0.1 * up * up, Math.cos(angle) * r]
+    const petal = (turn, { foot, reach, lip, roll, spread, columns = 4, rows = 3 }) => ({
+        rows, columns, at: (across, up) => {
+            const s = across * 2 - 1
+            const open = Math.max(0, up - 0.62) / 0.38
+            // Narrow where it is held, full above the middle, rounded at the tip.
+            const angle = turn + s * spread * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(0.62, 0.12 + up * 0.62)))
+            const tip = 1 - 0.27 * s * s * up * up
+            // One edge tucks under the petal beside it.
+            const r = (foot + (reach - foot) * up ** 0.62) * tip + 0.022 * s * up + roll * 0.09 * open * open
+            return [Math.sin(angle) * r, lip * up ** 1.05 * tip - roll * 0.15 * open * open + 0.03 * s * s * open, Math.cos(angle) * r]
         },
     })
-    const cups = [cup(0.5, 0.1, 0.3, 0.55, 6, 0), cup(0.4, 0.09, 0.4, 0.2, 5, 0.5), cup(0.27, 0.08, 0.45, 0, 4, 1.1)]
-    const bud = { rows: 2, columns: 6, at: (across, up) => {
-        const angle = across * Math.PI * 2
-        const r = 0.16 * Math.cos(up * Math.PI / 2 * 0.98)
-        return [Math.sin(angle) * r, 0.26 + 0.2 * Math.sin(up * Math.PI / 2), Math.cos(angle) * r]
+    const ring = (count, start, options) => Array.from({ length: count }, (_, index) => petal(start + index / count * Math.PI * 2,
+        { ...options, lip: options.lip * (1 + 0.09 * Math.sin(index * 2.7 + start)), reach: options.reach * (1 + 0.05 * Math.cos(index * 3.9)) }))
+    const heart = { rows: 2, columns: 10, at: (across, up) => {
+        // Two turns of a tight furled petal, closing toward the tip.
+        const angle = across * Math.PI * 4
+        const r = (0.045 + 0.11 * across) * (1.05 - 0.62 * up * up)
+        return [Math.sin(angle) * r, 0.18 + 0.28 * up - 0.03 * across, Math.cos(angle) * r]
     } }
-    return sheets([...cups, bud])
+    return sheets([
+        ...ring(5, 0, { foot: 0.07, reach: 0.45, lip: 0.22, roll: 1, spread: 0.8 }),
+        ...ring(4, 0.63, { foot: 0.06, reach: 0.37, lip: 0.36, roll: 0.8, spread: 1.0 }),
+        ...ring(3, 0.2, { foot: 0.05, reach: 0.26, lip: 0.45, roll: 0.5, spread: 1.25, rows: 2 }),
+        heart,
+    ])
 }
 
 // A spray of round leaves (eucalyptus) up a curving stem, 1 tall.
@@ -264,7 +276,7 @@ function createPartGeometry(part) {
             shade = inside ? 0.40 + Math.min(1, y) * 0.53 : 0.85 + Math.min(1, y / 0.18) * 0.15
         } else if (part.shape === 'bloom') {
             // Deep between the petals, pale at their open edges.
-            shade = 0.55 + 0.85 * Math.min(1, Math.hypot(positions.getX(index), positions.getZ(index)) * 1.5 + y * 0.5)
+            shade = 0.42 + 0.95 * Math.min(1, Math.max(Math.hypot(positions.getX(index), positions.getZ(index)) * 1.35, 0) * 0.55 + Math.max(0, y) * 1.25)
         } else if (part.shape === 'sprig') {
             shade = 0.72 + 0.34 * Math.min(1, Math.hypot(positions.getX(index), positions.getZ(index)) * 6)
         } else if (part.shape === 'urn') {
@@ -282,6 +294,8 @@ function createPartGeometry(part) {
         } else if (part.fineShade === 'lens') {
             shade = 0.80 + Math.max(0, normals.getZ(index)) * 0.20
         }
+        // Under a lamp of its own (a vitrine's), brighter than the room.
+        if (part.lit) shade *= part.lit
         colors[index * 3] = color.r * shade
         colors[index * 3 + 1] = color.g * shade
         colors[index * 3 + 2] = color.b * shade

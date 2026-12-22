@@ -22,7 +22,7 @@ export function griddyStep(beat, foot, beatSeconds) {
     const travelTime = (beatSeconds / SHUFFLES_PER_BEAT) * (support / 2 - phase + swing)
     return {
         travelTime,
-        lift: (foot ? .163 : .10) * height * arc ** 1.26,
+        lift: (foot ? .205 : .118) * height * arc ** 1.26,
         forward: foot ? -.111 - .18 * arc : .115 + .108 * arc,
         lateral: (foot ? .025 : .038) * arc,
         pitch: foot ? -.62 * rock - .20 * arc : .30 * heel - .16 * rock,
@@ -34,7 +34,7 @@ export function griddyBody(beat) {
     const count = euclideanModulo(beat, 8)
     const phase = euclideanModulo(beat * SHUFFLES_PER_BEAT, 1)
     const flight = smoothstep(phase, .12, .50) * (1 - smoothstep(phase, .56, .91))
-    const rise = lerp(-.051, .019, flight)
+    const rise = lerp(-.078, .030, flight)
     const load = Math.sin(phase * 2 * Math.PI + .46)
     const glasses = (smoothstep(count, 2.16, 2.59) * (1 - smoothstep(count, 2.70, 3.23)))
         + (smoothstep(count, 6.07, 6.40) * (1 - smoothstep(count, 6.59, 7.03)))

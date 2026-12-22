@@ -24,6 +24,7 @@ import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { applyMuseumFinish, museumFinish } from '../../utils/museumGalleryFinish'
 
 const DARK_BRASS = '#735332'
+const LAMP_BRASS = '#a87c43'
 
 // The air stirs every leaf a little, each in its own time, and a visitor
 // brushing past pushes the whole plant over: leaves within reach lean away,
@@ -578,6 +579,11 @@ function DeskLampLight({ surfaceY }) {
     )
 }
 
+// The staff side and the ends stand in the counter's shade: walnut a good deal
+// lighter than the wainscot's, its raised work lighter again, or none of the
+// joinery can be made out.
+const DESK_CARCASS = new THREE.Color(1.0, 0.6, 0.37)
+const DESK_JOINERY = new THREE.Color(1.75, 1.05, 0.64)
 function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
     const desk = layout.desk
     const facadeGeometry = useMemo(() => createMuseumReceptionFacadeGeometry(desk), [desk])
@@ -597,7 +603,7 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
                 <meshPhysicalMaterial color="#2f1f17" roughness={0.62} clearcoat={0.12} {...FINISH.wood} />
             </mesh>
             <mesh geometry={facadeGeometry} castShadow receiveShadow>
-                <WoodMaterial materials={materials} color="#bba18b" roughness={0.95} />
+                <WoodMaterial materials={materials} color={DESK_CARCASS} roughness={0.95} />
             </mesh>
             <mesh position={desk.countertop.position} castShadow receiveShadow>
                 <RoundedBoxShape size={desk.countertop.size} radius={desk.countertop.radius} segments={4} />
@@ -615,10 +621,10 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
             {/* Cornice, plinth bead, fielded end panels and their cock beads
                 share one joinery draw; the brass stringing is the second. */}
             <mesh geometry={detail.wood} castShadow receiveShadow>
-                <meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} roughnessMap={materials.joinery.roughnessMap} normalScale={[0.2, 0.2]} color="#bba18b" vertexColors roughness={0.92} />
+                <meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} roughnessMap={materials.joinery.roughnessMap} normalScale={[0.2, 0.2]} color={DESK_JOINERY} vertexColors roughness={0.8} />
             </mesh>
             <mesh geometry={detail.brass}>
-                <meshPhysicalMaterial color="#9a7441" metalness={0.68} roughness={0.3} clearcoat={0.2} {...FINISH.brass} />
+                <meshPhysicalMaterial color="#c2944f" metalness={0.74} roughness={0.26} clearcoat={0.2} {...FINISH.brass} />
             </mesh>
             <DeskLampLight surfaceY={desk.surfaceY - desk.position[1]} />
             <LabelPlane
@@ -1076,14 +1082,21 @@ const SCONCE_BRASS_GEOMETRY = (() => {
         new THREE.Vector3(0.06, 3.52, 0), new THREE.Vector3(0.2, 3.4, 0),
         new THREE.Vector3(0.39, 3.4, 0), new THREE.Vector3(0.39, 3.55, 0),
     )
-    const arm = new THREE.TubeGeometry(curve, 10, 0.022, 6, false)
+    const arm = new THREE.TubeGeometry(curve, 12, 0.024, 7, false)
     const scroll = new THREE.TubeGeometry(new THREE.CubicBezierCurve3(
         new THREE.Vector3(0.07, 3.66, 0), new THREE.Vector3(0.18, 3.7, 0),
         new THREE.Vector3(0.26, 3.56, 0), new THREE.Vector3(0.2, 3.44, 0),
     ), 8, 0.011, 5, false)
     const cup = lathe([[0.012, 3.53], [0.03, 3.55], [0.07, 3.6], [0.11, 3.61], [0.11, 3.625], [0.06, 3.63], [0.05, 3.7], [0.058, 3.72], [0, 3.725]], 12)
         .translate(0.39, 0, 0)
-    const parts = [rosette, arm, scroll, cup].map(part => part.index ? part.toNonIndexed() : part)
+    // Gilt hoops round the shade's two edges, and turned drops hung under the cup.
+    const hoops = [[0.302, 4.032, 0.011], [0.187, 3.608, 0.009]].map(([radius, y, tube]) => new THREE.TorusGeometry(radius, tube, 3, 18).rotateX(Math.PI / 2).translate(0.39, y, 0))
+    const finial = lathe([[0, 3.42], [0.012, 3.43], [0.026, 3.455], [0.014, 3.48], [0.03, 3.5], [0.014, 3.53]], 7).translate(0.39, 0, 0)
+    const drops = Array.from({ length: 6 }, (_, index) => {
+        const angle = index / 6 * Math.PI * 2
+        return new THREE.OctahedronGeometry(0.016).scale(0.8, 2, 0.8).translate(0.39 + Math.cos(angle) * 0.102, 3.572, Math.sin(angle) * 0.102)
+    })
+    const parts = [rosette, arm, scroll, cup, ...hoops, finial, ...drops].map(part => part.index ? part.toNonIndexed() : part)
     const geometry = mergeGeometries(parts, false)
     parts.forEach(part => part.dispose())
     return geometry
@@ -1153,7 +1166,7 @@ function InstancedWallSconces({ placements }) {
             <instancedMesh ref={brass} args={[SCONCE_BRASS_GEOMETRY, undefined, placements.length]} castShadow frustumCulled={false}>
                 {/* Clearcoat was invisible on these few centimetres of dark
                     brass; the standard model skips its second specular lobe. */}
-                <meshStandardMaterial color={DARK_BRASS} metalness={0.76} roughness={0.28} {...FINISH.brass} />
+                <meshStandardMaterial color={LAMP_BRASS} metalness={0.76} roughness={0.28} {...FINISH.brass} />
             </instancedMesh>
             <instancedMesh ref={shades} args={[SCONCE_SHADE_GEOMETRY, undefined, placements.length]} frustumCulled={false}>
                 <meshPhysicalMaterial color="#f3dfbd" emissive="#d99d51" emissiveIntensity={0.7} transparent opacity={0.84} roughness={0.45} side={THREE.DoubleSide} {...FINISH.silk} />

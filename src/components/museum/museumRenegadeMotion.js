@@ -173,10 +173,10 @@ export function museumRenegadeFrame(elapsed) {
     const chestGroove = .5 + .5 * Math.cos(2 * Math.PI * (seconds - GROOVE_START - .05) / GROOVE_SECONDS)
     return {
         arms,
-        hip: [.092 * weight, -.03 - .085 * Math.max(drop, -.1) - .034 * groove, -.04 * fold - .01 * groove],
-        pelvis: [.13 * fold + .05 * groove, .42 * hipTurn, -.62 * tip - .05 * weight],
-        spine: [.36 * chestFold + .03 + .05 * chestGroove, .78 * chestTurn, 1.25 * chestTip],
-        head: [.62 * nod - .18 * chestFold - .05 * chestGroove, .60 * headTurn - .36 * chestTurn,
+        hip: [.122 * weight, -.025 - .115 * Math.max(drop, -.1) - .052 * groove, -.05 * fold - .018 * groove],
+        pelvis: [.13 * fold + .075 * groove, .42 * hipTurn, -.62 * tip - .05 * weight],
+        spine: [.36 * chestFold + .03 + .085 * chestGroove, .78 * chestTurn, 1.25 * chestTip],
+        head: [.62 * nod - .18 * chestFold - .085 * chestGroove, .60 * headTurn - .36 * chestTurn,
             -.55 * chestTip + .08 * weight],
         clavicles: arms.map(({ hand }, index) => ({
             up: .05 + .13 * smoothstep(hand[1], .2, 2.4), forward: .05 + .09 * smoothstep(-(index ? -1 : 1) * hand[0], -.4, 1.1),

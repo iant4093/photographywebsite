@@ -46,6 +46,9 @@ export function museumGalleryDisplays(layout) {
     return displays
 }
 
+// Half-leather bindings: calf, morocco, forest and black.
+const BOOK_HIDES = ['#6b4129', '#5d2524', '#2e4636', '#2f2724']
+
 // Blush and cream; ivory and butter; coral and apricot. Leaves to suit.
 const BOUQUETS = [['#f0b3ac', '#f7e6d0', '#7f9c80'], ['#f6ecd8', '#f0d089', '#6f9168'], ['#ef8d6b', '#f6cf9a', '#86a07c']]
 
@@ -69,12 +72,17 @@ export function museumGalleryDisplayParts(display) {
     const book = (x, y, z, color, width = 0.52, height = 0.09, depth = 0.40, angle = 0) => {
         const objectId = `${display.id}-book-${bookIndex++}`
         const part = (dx, dy, dz, size, tone, properties = cloth, surface = 'ceramic') => {
-            place([x + dx * Math.cos(angle) + dz * Math.sin(angle), y + dy, z - dx * Math.sin(angle) + dz * Math.cos(angle)], size, tone, surface, 'box', [0, angle, 0], { objectId, ...properties })
+            place([x + dx * Math.cos(angle) + dz * Math.sin(angle), y + dy, z - dx * Math.sin(angle) + dz * Math.cos(angle)], size, tone, surface, 'box', [0, angle, properties.roll ?? 0], { objectId, ...properties })
         }
         part(0, 0.009, 0, [width, 0.018, depth], color, { ...cloth, detail: 'book-cover', fineShade: 'underface' })
         part(0, height / 2, 0, [width - 0.036, height - 0.036, depth - 0.026], '#d8cab3', { ...paper, detail: 'book-paper', shape: 'page-block', fineShade: 'paper-edge' })
         part(0, height - 0.009, 0, [width, 0.018, depth], color, { ...cloth, detail: 'book-cover', fineShade: 'underface' })
-        part(-width / 2 + 0.009, height / 2, 0, [0.018, height - 0.036, depth], color)
+        // A rounded leather spine, turned over the boards, and leather corners.
+        const calf = { ...cloth, finish: 'leather' }
+        const hide = BOOK_HIDES[(bookIndex + display.variant) % BOOK_HIDES.length]
+        part(-width / 2 + 0.009, height / 2, 0, [height - 0.002, 0.018, depth], hide, { ...calf, shape: 'half-round', roll: Math.PI / 2 })
+        part(-width / 2 + width * 0.09, height + 0.0002, 0, [width * 0.15, 0.0012, depth], hide, calf)
+        for (const side of [-1, 1]) part(width / 2 - 0.0225, height + 0.0002, side * (depth / 2 - 0.0225), [0.045, 0.0012, 0.045], hide, calf)
         // Thin page signatures and spine bands break up the solid blocks. They
         // stay below the upper cover, so the next book rests on a flat surface.
         for (const fraction of [0.38, 0.64]) {
@@ -318,16 +326,22 @@ export function museumReadingProps(layout) {
     const place = (position, size, color, rotation = [0, 0, 0], shape = 'box', properties = {}) => {
         parts.push({ position, size, color, rotation, shape, support, ...properties })
     }
-    const book = (x, y, z, width, depth, height, color, angle = 0) => {
+    const book = (x, y, z, width, depth, height, color, angle = 0, leather = '#5a3527') => {
         const rotate = (dx, dz) => [x + dx * Math.cos(angle) + dz * Math.sin(angle), z - dx * Math.sin(angle) + dz * Math.cos(angle)]
         const part = (dx, dy, dz, size, tone, properties = {}) => {
             const [px, pz] = rotate(dx, dz)
-            place([px, y + dy, pz], size, tone, [0, angle, 0], 'box', { finish: 'cloth', ...properties })
+            place([px, y + dy, pz], size, tone, [0, angle, properties.roll ?? 0], 'box', { finish: 'cloth', ...properties })
         }
         part(0, 0.009, 0, [width, 0.018, depth], color, { fineShade: 'underface' })
         part(0, height / 2, 0, [width - 0.045, height - 0.036, depth - 0.035], '#d9cdb5', { shape: 'page-block', fineShade: 'paper-edge', roughness: 0.9, finish: 'paper' })
         part(0, height - 0.009, 0, [width, 0.018, depth], color, { fineShade: 'underface' })
-        part(-width / 2 + 0.012, height / 2, 0, [0.024, height - 0.036, depth], color)
+        const hide = { finish: 'leather', roughness: 0.6 }
+        part(-width / 2 + 0.012, height / 2, 0, [height - 0.002, 0.024, depth], leather, { ...hide, shape: 'half-round', roll: Math.PI / 2 })
+        part(-width / 2 + width * 0.09, height + 0.0002, 0, [width * 0.15, 0.0012, depth], leather, hide)
+        for (const side of [-1, 1]) part(width / 2 - 0.035, height + 0.0002, side * (depth / 2 - 0.035), [0.07, 0.0012, 0.07], leather, hide)
+        // Gilt either side of the raised bands down the spine, and a silk marker.
+        for (const at of [-0.36, -0.18, 0.18, 0.36]) part(-width / 2 + 0.0115, height / 2 + 0.0004, at * depth, [0.0235, height * 0.86, 0.011], '#c9a55e', { finish: 'brass', roughness: 0.4, metalness: 0.7 })
+        part(width * 0.1, height * 0.42, depth / 2 + 0.004, [0.012, 0.004, 0.05], '#9c2f2c', { roughness: 0.8 })
         part(0, height + 0.002, -depth * 0.12, [width * 0.52, 0.004, 0.022], '#b89b61')
         part(0, height + 0.002, depth * 0.24, [width * 0.26, 0.004, 0.013], '#b89b61')
         for (const side of [-1, 1]) {
@@ -342,9 +356,9 @@ export function museumReadingProps(layout) {
         const [deskX, , deskZ] = layout.desk.position
         support = { id: 'reception', position: [deskX, layout.desk.surfaceY, deskZ], rotationY: 0, size: [layout.desk.countertop.size[0], layout.desk.countertop.size[2]] }
         const deskTop = support.position[1]
-        book(deskX - 1.36, deskTop, deskZ - 0.01, 0.62, 0.83, 0.095, '#32474e', -0.08)
-        book(deskX - 1.34, deskTop + 0.099, deskZ, 0.57, 0.76, 0.09, '#75484a', 0.06)
-        book(deskX - 1.35, deskTop + 0.193, deskZ, 0.54, 0.73, 0.075, '#a39577', -0.025)
+        book(deskX - 1.36, deskTop, deskZ - 0.01, 0.62, 0.83, 0.095, '#32474e', -0.08, '#6e4229')
+        book(deskX - 1.34, deskTop + 0.099, deskZ, 0.57, 0.76, 0.09, '#75484a', 0.06, '#3d2a24')
+        book(deskX - 1.35, deskTop + 0.193, deskZ, 0.54, 0.73, 0.075, '#a39577', -0.025, '#5b2d2a')
 
         // An open guestbook and its pen give reception a small human presence.
         place([deskX + 0.08, deskTop + 0.012, deskZ + 0.02], [0.98, 0.024, 0.65], '#43322a', [0, 0, 0], 'box', { finish: 'leather' })

@@ -112,7 +112,7 @@ function DeskBell({ scope, desk, active }) {
         // the whole bell rocks on its base.
         const fade = Math.exp(-t * 3.2)
         plunger.current.position.y = 0.083 - 0.016 * Math.exp(-t * 9) * Math.cos(Math.max(0, t - 0.05) * 34)
-        bell.current.rotation.set(0.05 * fade * Math.sin(t * 38), 0, 0.045 * fade * Math.sin(t * 31 + 0.6))
+        bell.current.rotation.set(0.12 * fade * Math.sin(t * 38), 0, 0.1 * fade * Math.sin(t * 31 + 0.6))
         bell.current.scale.set(1 + 0.035 * fade * Math.sin(t * 95), 1, 1 - 0.035 * fade * Math.sin(t * 95))
     })
     return (
@@ -187,7 +187,7 @@ export function MuseumExhibitProps({ displays, scope, active }) {
 }
 
 // A rustle when the visitor brushes past a plant (the leaves shake in the
-// leaf shader, museumAmbient.js).
+// leaf shader, MuseumDressing.jsx).
 export function MuseumPlantRustle({ plants, active }) {
     const last = useRef(new Map())
     const previous = useRef(null)
