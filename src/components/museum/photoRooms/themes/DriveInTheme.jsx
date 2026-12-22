@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { boughTexture, firGeometry, leafClumpTexture, leafyGeometry, treeMaterial } from './treeCards'
+import { boughTexture, firGeometry, grassTuft, grassTuftTexture, leafClumpTexture, leafyGeometry, treeMaterial } from './treeCards'
 import { bar, box, glowPointsMaterial, glowSprite, partsBuilder, transform } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites, Merged } from './DriveInRooftopMerged'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
@@ -1071,7 +1071,7 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
         { tile: 1.6, stain: ['#5a3624', 0.4] }), [])
     const panel = useMemo(() => {
         const map = screenPanelTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.2, roughness: [0.95, 0.8] }), emissive: '#2a2c30',
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.3, roughness: [0.95, 0.84] }), emissive: '#2a2c30',
             emissiveIntensity: 0.55, emissiveMap: map })
     }, [])
     const [x, y, z] = screen.position
@@ -1142,7 +1142,7 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
 
 function wallMaterial() {
     const map = stuccoTexture()
-    return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.7, roughness: [0.92, 0.82] }) })
+    return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.22, roughness: [0.94, 0.84] }) })
 }
 
 // The building at the back of the lot (museumDriveInLot.js): the projection
@@ -1440,7 +1440,8 @@ function Marquee({ position, rotationY, title }) {
 // Tall lamp posts with a shaded head over the lot.
 function LampPosts({ lamps }) {
     const parts = useMemo(() => {
-        const steel = detailed('paint', { color: '#2f3336', metalness: 0.7, roughness: 0.45, envMap: nightEnvironment(), envMapIntensity: 1 })
+        // Park-green enamel over cast steel.
+        const steel = detailed('paint', { color: '#4f6f62', metalness: 0.35, roughness: 0.4, envMap: nightEnvironment(), envMapIntensity: 0.9 })
         const bulb = new THREE.MeshBasicMaterial({ color: '#fff0d2', toneMapped: false })
         const arm = new THREE.CylinderGeometry(0.045, 0.045, 1.3, 8).rotateZ(Math.PI / 2).translate(0.6, 0, 0)
         return [
@@ -1612,8 +1613,45 @@ function Puddles({ puddles }) {
 const treeShapes = () => prebuilt('drivein-trees', () => ({ pine: [firGeometry(61, { spread: 0.52 }), firGeometry(62, { near: false, spread: 0.52 })],
     oak: [leafyGeometry(71), leafyGeometry(72, { near: false })] }))
 
+// The hills behind, wooded to the top: rows of crowns, each row a little
+// lighter than the one behind it, with the dusk along their western edges.
+const hillWoods = () => paintedTexture('drivein-hill-woods', 512, (context, size, random) => {
+    context.fillStyle = '#131d1c'
+    context.fillRect(0, 0, size, size)
+    for (let row = 0; row < 26; row += 1) {
+        const y = row / 26 * size
+        for (let index = 0; index < 44; index += 1) {
+            const x = (index + random()) / 44 * size
+            const tall = 26 + random() * 26
+            const wide = 5 + random() * 6
+            const tone = 20 + random() * 16
+            const lit = 0.1 + random() * 0.16
+            for (const [at, down] of [[x, y], [x - size, y], [x, y + size]]) {
+                context.fillStyle = `rgb(${tone * 0.8},${tone * 1.25},${tone * 1.05})`
+                context.beginPath(); context.moveTo(at, down - tall); context.lineTo(at + wide, down + 8); context.lineTo(at - wide, down + 8); context.fill()
+                context.fillStyle = `rgba(150,110,120,${lit})`
+                context.beginPath(); context.moveTo(at, down - tall); context.lineTo(at + wide, down + 8); context.lineTo(at + wide * 0.35, down + 8); context.fill()
+            }
+        }
+    }
+}, { repeat: [22, 7] })
+// Treetops break the ridge line.
+const hillShape = () => prebuilt('drivein-hill', () => {
+    const geometry = new THREE.SphereGeometry(1, 150, 28, 0, Math.PI * 2, 0, Math.PI * 0.55)
+    const position = geometry.getAttribute('position')
+    const random = seeded(19)
+    const jag = Array.from({ length: 151 }, () => 0.985 + random() * 0.05)
+    for (let index = 0; index < position.count; index += 1) {
+        const [column, row] = [index % 151, Math.floor(index / 151)]
+        const broad = 1 + 0.05 * Math.sin(column / 150 * Math.PI * 10) * Math.sin(row * 0.4)
+        const spike = column === 150 ? jag[0] : jag[column]
+        position.setXYZ(index, position.getX(index) * broad, position.getY(index) * broad * (row ? spike * (0.99 + random() * 0.025) : 1), position.getZ(index) * broad)
+    }
+    geometry.computeVertexNormals()
+    return geometry
+})
 function Surroundings({ quality, lot }) {
-    const { trees, hills, posts, rails, town } = useMemo(() => {
+    const { trees, hills, posts, rails, town, tufts } = useMemo(() => {
         const random = seeded(41)
         // Spruces and broadleaves, near (by the fence) and far: four sets.
         const trees = { pine: [[], []], oak: [[], []] }
@@ -1658,20 +1696,41 @@ function Surroundings({ quality, lot }) {
         for (let z = 0.6; z >= -46.6; z -= 2.5) posts.push({ position: [-20.4, 0.6, z] }, { position: [20.4, 0.6, z] })
         const rails = [...front.map(([from, to]) => [(from + to) / 2, fenceZ, to - from - 0.04, 0]),
             [0, -46.6, 40.8, 0], [-20.4, -23, 47.2, Math.PI / 2], [20.4, -23, 47.2, Math.PI / 2]]
+        // Rough grass where nobody mows: along the fence, round the lamps and further out.
+        const tufts = []
+        const tuft = (x, z, tall) => {
+            // Not on the road in, nor inside the building.
+            if (Math.abs(x - gate) < 3.3 && z > 0) return
+            if (x > left - 0.6 && x < right + 0.6 && z > -1 && z < 9) return
+            const shade = 0.75 + random() * 0.5
+            tufts.push({ position: [x, -0.03, z], rotation: [0, random() * 6, 0], scale: [tall * (0.9 + random() * 0.5), tall, tall * (0.9 + random() * 0.5)], color: new THREE.Color(shade * 1.1, shade * 1.1, shade * 0.85) })
+        }
+        const every = quality === 'high' ? 0.42 : 1.1
+        for (let z = 0.4; z > -46.6; z -= every) for (const side of [-1, 1]) tuft(side * (20.45 + random() ** 2 * 1.7), z + random() * 0.4, 0.28 + random() * 0.4)
+        for (let x = -20; x < 20; x += every) tuft(x + random() * 0.4, -46.7 - random() ** 2 * 1.7, 0.28 + random() * 0.4)
+        for (let x = -20.3; x < 20.4; x += every) tuft(x, fenceZ + 0.25 + random() ** 2 * 1.6, 0.28 + random() * 0.4)
+        for (let z = fenceZ + 1; z < 44; z += every * 1.6) for (const side of [-1, 1]) tuft(gate + side * (3.45 + random() ** 2 * 3), z, 0.25 + random() * 0.45)
+        for (let index = 0; index < (quality === 'high' ? 260 : 60); index += 1) {
+            const angle = random() * Math.PI * 2
+            const [x, z] = [Math.cos(angle) * (24 + random() * 14), -23 + Math.sin(angle) * (28 + random() * 12)]
+            if (Math.abs(x) > 21.5 || z < -48.5) tuft(x, z, 0.4 + random() * 0.6)
+        }
         // A small town's glow low on the horizon, off to one side.
         const town = Array.from({ length: 5 }, (_, index) => ({ position: [60 + index * 9, 2 + random() * 2, -80 - random() * 20], color: '#ffb070', size: 26, opacity: 0.12, softness: 2.4 }))
-        return { trees, hills, posts, rails, town }
+        return { trees, hills, posts, rails, town, tufts }
     }, [quality])
     const shapes = useMemo(() => treeShapes(), [])
     const needles = useMemo(() => treeMaterial(boughTexture()), [])
     const leaves = useMemo(() => treeMaterial(leafClumpTexture()), [])
-    const hill = useMemo(() => new THREE.SphereGeometry(1, 16, 10), [])
-    const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0a1010', roughness: 1 }), [])
+    const hill = useMemo(() => hillShape(), [])
+    const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: hillWoods(), roughness: 1, emissive: '#2a2136', emissiveIntensity: 0.35 }), [])
+    const blades = useMemo(() => treeMaterial(grassTuftTexture()), [])
+    const tuftShapes = useMemo(() => [grassTuft(3), grassTuft(8)], [])
     const post = useMemo(() => new THREE.BoxGeometry(0.12, 1.2, 0.12), [])
     const rail = useMemo(() => new THREE.BoxGeometry(1, 0.1, 0.05), [])
     const wood = useMemo(() => {
         const map = woodTexture()
-        return new THREE.MeshStandardMaterial({ map, color: '#9a8a7a', ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }) })
+        return new THREE.MeshStandardMaterial({ map, color: '#d2bfa8', ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }) })
     }, [])
     // The road in: tarmac like the lot's (the same texel size), from the gate out to the trees.
     const road = useMemo(() => {
@@ -1687,9 +1746,10 @@ function Surroundings({ quality, lot }) {
         ...[['pine', needles], ['oak', leaves]].map(([kind, material]) => [material,
             [0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] }))),
             { attributes: ['position', 'normal', 'uv', 'color'], sort: true }]),
+        [blades, tufts.map((item, index) => ({ ...item, geometry: tuftShapes[index % 2] })), { attributes: ['position', 'normal', 'uv', 'color'], sort: true }],
         [wood, [...posts.map(item => ({ ...item, geometry: post })),
             ...rails.flatMap(([x, z, length, rotation]) => [0.45, 0.95].map(y => ({ geometry: rail, position: [x, y, z], rotation: [0, rotation, 0], scale: [length, 1, 1] })))]],
-    ], [needles, leaves, trees, shapes, wood, posts, rails, post, rail])
+    ], [needles, leaves, blades, tufts, tuftShapes, trees, shapes, wood, posts, rails, post, rail])
     return <group>
         <Batched name="woods" batches={batches} />
         <mesh name="road" geometry={road} material={lot} position={[0, 0.004, 0]} />

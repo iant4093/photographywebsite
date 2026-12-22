@@ -163,16 +163,38 @@ const concreteTexture = () => paintedTexture('roof-concrete-relief', 512, (conte
     }
 }, { repeat: [8, 1] })
 
-const louvreTexture = () => paintedTexture('roof-louvre', 256, (context, size, random) => {
-    speckle(context, size, random, { base: '#7c8186', flecks: ['#6f7479', '#8a8f94', '#62666b'], count: 3000 })
-    for (let y = 0; y < size; y += 16) {
-        context.fillStyle = 'rgba(15,16,18,0.85)'
-        context.fillRect(10, y + 9, size - 20, 5)
-        context.fillStyle = 'rgba(200,205,210,0.3)'
-        context.fillRect(10, y + 7, size - 20, 2)
+// The units' intake panels: folded slats, each catching light along its lip
+// and dark beneath it, in a screwed frame; grime and a little rust run down.
+const louvreTexture = () => paintedTexture('roof-louvre-2', 512, (context, size, random) => {
+    context.fillStyle = '#858a8f'
+    context.fillRect(0, 0, size, size)
+    const pitch = 32
+    for (let y = 0; y < size; y += pitch) {
+        const slat = context.createLinearGradient(0, y, 0, y + pitch)
+        for (const [at, colour] of [[0, '#5f6468'], [0.18, '#8d9297'], [0.62, '#b4b9bd'], [0.68, '#d6dadd'], [0.72, '#1a1b1e'], [0.92, '#0e0f11'], [1, '#3a3d40']]) slat.addColorStop(at, colour)
+        context.fillStyle = slat
+        context.fillRect(18, y, size - 36, pitch)
     }
-    context.fillStyle = 'rgba(120,60,30,0.25)'
-    for (let index = 0; index < 12; index += 1) context.fillRect(random() * size, random() * size, 2 + random() * 4, 20 + random() * 60)
+    for (const x of [0, size - 18]) {
+        context.fillStyle = '#9da2a7'
+        context.fillRect(x, 0, 18, size)
+        context.fillStyle = 'rgba(20,22,24,0.55)'
+        context.fillRect(x || 16, 0, 2, size)
+        for (let y = 16; y < size; y += 64) {
+            context.fillStyle = '#5c6064'
+            context.beginPath(); context.arc(x + 9, y, 3.4, 0, Math.PI * 2); context.fill()
+        }
+    }
+    // Soft dirt, gathered under the slats and drawn down by rain.
+    for (let index = 0; index < 46; index += 1) {
+        const [x, y, tall] = [random() * size, random() * size, 40 + random() * 150]
+        const run = context.createLinearGradient(0, y, 0, y + tall)
+        const colour = random() < 0.3 ? '112,62,34' : '34,30,28'
+        run.addColorStop(0, `rgba(${colour},${0.1 + random() * 0.2})`)
+        run.addColorStop(1, `rgba(${colour},0)`)
+        context.fillStyle = run
+        context.fillRect(x, y, 3 + random() * 9, tall)
+    }
 }, { repeat: [2, 1] })
 
 // Galvanised sheet weathered on the units' lids: dull spangle, rust round
@@ -812,7 +834,7 @@ function Services({ quality }) {
     // Galvanised ducts (spangle, white rust, rain runs), a red-oxide water
     // main flaking to rust, the yellow gas line, black rubber pipe stands.
     const galvanised = useMemo(() => detailed('galvanised', { color: '#8b9097', metalness: 0.85, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1.3 }), [])
-    const pipe = useMemo(() => detailed('rust', { color: '#7a3a2a', metalness: 0.6, roughness: 0.4, envMap: neonEnvironment(), envMapIntensity: 1 }, { stain: ['#5a2c18', 0.5] }), [])
+    const pipe = useMemo(() => detailed('rust', { color: '#7d5a4a', metalness: 0.6, roughness: 0.4, envMap: neonEnvironment(), envMapIntensity: 1 }, { stain: ['#5a2c18', 0.5] }), [])
     const yellow = useMemo(() => detailed('paint', { color: '#c8a42a', metalness: 0.5, roughness: 0.45, envMap: neonEnvironment(), envMapIntensity: 1 }, { tile: 0.8 }), [])
     const dark = useMemo(() => detailed('rubber', { color: '#1d1e22', roughness: 0.7 }), [])
     const unit = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])

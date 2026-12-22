@@ -322,3 +322,47 @@ export function shrubCards(seed, mounds, { trunk = null, density = 1, tint = '#f
     }
     return join(parts)
 }
+
+// Rough grass standing at the edges of things: long blades fanning from one
+// foot, a few gone to straw or seed.
+export const grassTuftTexture = () => paintedTexture('grass-tuft-1', 512, (context, size, random) => {
+    context.clearRect(0, 0, size, size)
+    const tones = ['#26361a', '#344a20', '#45602a', '#587636', '#8a8448', '#6d7a3a']
+    for (let index = 0; index < 150; index += 1) {
+        const late = index / 150
+        const foot = size * (0.5 + (random() - 0.5) * 0.62)
+        const tall = size * (0.34 + random() * 0.6)
+        const lean = (foot / size - 0.5) * size * 0.5 + (random() - 0.5) * size * 0.34
+        const tip = Math.min(size - 6, Math.max(6, foot + lean))
+        const wide = 3.5 + random() * 5
+        const colour = tones[Math.min(tones.length - 1, Math.floor(late * 3.4 + random() * 2.6))]
+        context.fillStyle = colour
+        context.beginPath()
+        context.moveTo(foot - wide, size)
+        context.quadraticCurveTo(foot - wide * 0.6 + lean * 0.2, size - tall * 0.6, tip, size - tall)
+        context.quadraticCurveTo(foot + wide * 0.6 + lean * 0.2, size - tall * 0.6, foot + wide, size)
+        context.fill()
+        if (random() < 0.12) {
+            context.fillStyle = '#a89a62'
+            for (let seed = 0; seed < 6; seed += 1) {
+                context.beginPath(); context.ellipse(tip + (random() - 0.5) * 7, Math.max(6, size - tall + seed * 5), 2.6, 5, (random() - 0.5), 0, Math.PI * 2); context.fill()
+            }
+        }
+    }
+})
+// Three crossed cards, a unit tall, darker at the foot.
+export function grassTuft(seed) {
+    const random = seeded(seed)
+    return join([0, 1, 2].map(turn => {
+        const card = new THREE.PlaneGeometry(1.25, 1, 1, 2).translate(0, 0.5, 0)
+        // Clear of the picture's edges, whose wrap would draw the blades' feet above their tips.
+        const uv = card.getAttribute('uv')
+        for (let index = 0; index < uv.count; index += 1) uv.setXY(index, 0.03 + uv.getX(index) * 0.94, 0.03 + uv.getY(index) * 0.94)
+        const position = card.getAttribute('position')
+        for (let index = 0; index < position.count; index += 1) position.setZ(index, position.getY(index) ** 2 * (0.16 + random() * 0.1))
+        card.rotateY(turn * Math.PI / 3 + random() * 0.5)
+        const normal = card.getAttribute('normal')
+        for (let index = 0; index < normal.count; index += 1) normal.setXYZ(index, 0, 1, 0)
+        return paint(card, p => 0.4 + 0.6 * Math.min(1, p.y * 1.4))
+    }))
+}

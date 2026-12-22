@@ -423,7 +423,7 @@ export function Restrooms({ position, rotationY, stucco, env }) {
         stucco,
         teal: detailed('paint', { color: '#2e6f73', roughness: 0.6, metalness: 0.2, vertexColors: true }),
         checker: tileMaterial(),
-        door: metal('#3f6f74', 0.5, 0.3, env),
+        door: metal('#3f7c80', 0.5, 0.2, env, { detail: { chips: 0.12, rust: 0.1 } }),
         steel: metal('#b4b8bc', 0.3, 0.8, env),
         dark: detailed('paint', { color: '#1e2022', roughness: 0.7, vertexColors: true }),
         signs: new THREE.MeshBasicMaterial({ map: restroomSigns(), toneMapped: false }),

@@ -392,11 +392,11 @@ export function HvacDetails({ width, depth, radius, env }) {
 export function WaterTower({ position, env, wood }) {
     const materials = useMemo(() => ({
         // A painted steel stand bleeding rust at its joints, rusted hoops, a weathered steel cone.
-        steel: metal('#2c2e31', 0.42, 0.75, env, { kind: 'paint', detail: { stain: ['#5a3420', 0.45] } }),
-        rust: metal('#4a3428', 0.7, 0.4, env, { kind: 'rust' }),
+        steel: metal('#6c7278', 0.42, 0.6, env, { kind: 'paint', detail: { stain: ['#7a4426', 0.45] } }),
+        rust: metal('#7c5640', 0.7, 0.4, env, { kind: 'rust' }),
         concrete: detailed('concrete', { color: '#6c6c70', roughness: 0.95, vertexColors: true }),
         wood,
-        roof: metal('#3a3f44', 0.5, 0.6, env, { kind: 'rust', detail: { stain: ['#5a3a26', 0.4] } }),
+        roof: metal('#6d747b', 0.5, 0.6, env, { kind: 'rust', detail: { stain: ['#5a3a26', 0.4] } }),
     }), [env, wood])
     const parts = useMemo(() => {
         const add = partsBuilder()
@@ -530,7 +530,7 @@ export function LoungeFurniture({ chairs, table, planters, env }) {
     const materials = useMemo(() => {
         const fabric = fabricTexture()
         return {
-            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b07a4e', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: [0.7, 0.45] }),
+            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b39a7c', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: [0.7, 0.45] }),
                 envMap: env, envMapIntensity: 0.6, vertexColors: true }),
             cushion: new THREE.MeshStandardMaterial({ color: '#2e5d73', roughness: 0.9, roughnessMap: fabric, bumpMap: fabric, bumpScale: 0.6, vertexColors: true }),
             metal: metal('#222326', 0.35, 0.6, env),
@@ -580,7 +580,7 @@ export function LoungeFurniture({ chairs, table, planters, env }) {
 
 // The string-light poles: a steel pole on a bolted base with an eye at the top.
 export function LoungePoles({ poles, env }) {
-    const materials = useMemo(() => ({ metal: metal('#222326', 0.35, 0.6, env) }), [env])
+    const materials = useMemo(() => ({ metal: metal('#565b61', 0.35, 0.6, env) }), [env])
     const parts = useMemo(() => {
         const add = partsBuilder()
         add.add('metal', cylinder(0.05, 0.06, 2.85, 10), [0, 1.45, 0])
@@ -853,7 +853,7 @@ export function GardenCorner({ env }) {
             soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
             leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
             shrub: treeMaterial(sprigTexture()),
-            metal: metal('#25272b', 0.4, 0.7, env),
+            metal: metal('#50565d', 0.4, 0.6, env),
             light: new THREE.MeshBasicMaterial({ color: '#ffd9a0', toneMapped: false, vertexColors: true }),
         }
     }, [env])
@@ -905,7 +905,7 @@ export function Parapets({ half, length, concrete, cap }) {
 // and a ladder from the roof to the deck's front edge.
 export function BillboardExtras({ legHeight, frameW, env }) {
     const materials = useMemo(() => ({
-        steel: metal('#3b3e44', 0.32, 0.85, env),
+        steel: metal('#747a81', 0.36, 0.7, env),
         concrete: detailed('concrete', { color: '#6c6c70', roughness: 0.95, vertexColors: true }),
         dark: detailed('rubber', { color: '#16171a', roughness: 0.7, vertexColors: true }),
     }), [env])
