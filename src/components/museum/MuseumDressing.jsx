@@ -8,6 +8,7 @@ import { museumSeason } from '../../utils/museumDaylight'
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
+import MuseumHallWindow from './MuseumHallWindow'
 import { MuseumHallWallDressing, MuseumRoomWallDressing } from './MuseumWallDressing'
 import { createMuseumStreetGlass } from './museumStreetView'
 import { museumCounterStoneTexture, museumLampPoolTexture } from './museumHallFinish'
@@ -1158,9 +1159,15 @@ export function InstancedWallSconces({ placements }) {
 const MuseumFestiveDecor = lazy(() => import('./MuseumFestiveDecor'))
 const MuseumRoomGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumRoomGarlands })))
 const MuseumHallGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumHallGarlands })))
+const MuseumWingGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumWingGarlands })))
 const garlandLook = () => {
     const { season, festive } = museumSeason()
     return festive ? 'festive' : season === 'autumn' || season === 'spring' ? season : null
+}
+
+export function MuseumBayGarlands({ bay, height }) {
+    const [look] = useState(garlandLook)
+    return look === 'festive' && <Suspense fallback={null}><MuseumWingGarlands bay={bay} height={height} look={look} /></Suspense>
 }
 
 // A room's own furniture and exhibits live in its interior group, so they
@@ -1201,6 +1208,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
             <InstancedPlants plants={staticPlants} materials={materials} />
             {festive && <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} /></Suspense>}
             <MuseumHallWallDressing layout={layout} />
+            <MuseumHallWindow z={layout.hallBackZ + 0.135} />
             {look && <Suspense fallback={null}><MuseumHallGarlands layout={layout} look={look} /></Suspense>}
             <ReadingRoomDetails layout={hallLayout} />
             <MuseumDisplayBatch displays={hallLayout.displays} materials={materials} />

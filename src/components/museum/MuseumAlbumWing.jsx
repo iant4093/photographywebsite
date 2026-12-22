@@ -7,13 +7,13 @@ import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../.
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
 import { createMuseumDecodeQueue } from '../../utils/museumDecodeQueue'
-import { InstancedPlants, InstancedRoomBenches, MuseumDisplayBatch } from './MuseumDressing'
+import { InstancedPlants, InstancedRoomBenches, MuseumDisplayBatch, MuseumBayGarlands } from './MuseumDressing'
 import { MuseumExhibitProps, MuseumPlantRustle } from './MuseumGalleryProps'
 import MuseumChandeliers from './MuseumChandeliers'
 import { MuseumDecalSet } from './MuseumDecals'
 import { museumAlbumWingDecals } from '../../utils/museumDecals'
-import { ArchitectureBatch, MuseumCeilingPaintings } from './MuseumAtmosphere'
-import { museumAlbumCoffers } from '../../utils/museumMoldings'
+import { ArchitectureBatch, MuseumCeilingPaintings, MuseumFrieze } from './MuseumAtmosphere'
+import { ALBUM_CROWN, ALBUM_RAIL_DROP, museumAlbumCoffers } from '../../utils/museumMoldings'
 import { MuseumAlbumWingMoldings } from './MuseumMoldings'
 import { museumFinish } from '../../utils/museumGalleryFinish'
 
@@ -268,6 +268,14 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
     ], [h, z, w, d])
     const paintings = useMemo(() => museumAlbumCoffers(bay, h, index > 0, last).fields
         .map(({ position: [x, y, fieldZ], size: [width, thickness, depth] }) => ({ x, y: y - thickness / 2 - 0.004, z: fieldZ, width: width - 0.12, depth: depth - 0.12 })), [bay, h, index, last])
+    // A painted frieze over the picture rail, along both walls and across a wing's ends.
+    const friezes = useMemo(() => {
+        const [low, high] = [h - ALBUM_CROWN.height - ALBUM_RAIL_DROP + 0.045, h - ALBUM_CROWN.height - 0.02]
+        const band = (position, facing, length) => ({ position, facing, length, height: high - low })
+        const y = (low + high) / 2
+        return [...[-1, 1].map(side => band([side * (w / 2 - 0.014), y, z], -side * Math.PI / 2, d - 0.3)),
+            ...(index ? [] : [band([0, y, bay.front - 0.014], Math.PI, w - 0.06)]), ...(last ? [band([0, y, bay.back + 0.014], 0, w - 0.06)] : [])]
+    }, [bay.back, bay.front, d, h, index, last, w, z])
     // Mirrored in the boards: the chandelier, and the lamps over the prints.
     const lamps = useMemo(() => ({ axis: 'z', rows: [
         { at: 0, y: h - 1.36, size: 0.95, gain: 0.9, along: [z] },
@@ -281,10 +289,12 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
         </mesh>
         <ArchitectureBatch items={ceiling} roughness={0.8} />
         <MuseumCeilingPaintings fields={paintings} />
+        <MuseumFrieze friezes={friezes} />
         {[-1, 1].map(side => <SalonWall key={side} bay={bay} side={side} wing={wing} materials={materials} Wallpaper={Wallpaper} />)}
         {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} />
             : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} />}
         {last && <EndWall width={w} height={h} z={bay.back} rotationY={0} Wallpaper={Wallpaper} materials={materials} />}
+        <MuseumBayGarlands bay={bay} height={h - ALBUM_CROWN.height - ALBUM_RAIL_DROP} />
         {bay.displays?.length > 0 && <MuseumDisplayBatch displays={bay.displays} materials={materials} />}
         {hang && bay.prints.map(print => <FramedPrint key={print.index} {...print} {...printProps} ripple={print} arrivalPrint={index === 1}
             inspectionWidth={focus === print.index ? inspectionWidth : 0} />)}

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { museumHallWallDressing, museumRoomWallDressing } from '../../utils/museumRoomDressing'
+import { MuseumFrieze } from './MuseumAtmosphere'
 import { DAMASK_WASH_MATERIAL, WASH_MATERIAL } from './museumLampWash'
 import { createMuseumTapestryGeometry, museumTapestryMaterial } from './museumTapestry'
 
@@ -34,7 +35,7 @@ function LampWash({ lamps, material }) {
 }
 
 export function MuseumRoomWallDressing({ room, Sconces }) {
-    const { sconces, tapestries } = useMemo(() => museumRoomWallDressing(room), [room])
+    const { sconces, tapestries, friezes } = useMemo(() => museumRoomWallDressing(room), [room])
     const [damask, plaster] = useMemo(() => {
         const lamps = sconces.map(({ x, z, nx }) => ({ position: [x, 3.82, z], facing: nx * Math.PI / 2, plaster: nx === room.side }))
         return [[...lamps.filter(lamp => !lamp.plaster), ...tapestries.map(({ position: [x, , z], facing }) => ({ position: [x, 4.3, z], facing, reach: 1.25 }))], lamps.filter(lamp => lamp.plaster)]
@@ -43,6 +44,7 @@ export function MuseumRoomWallDressing({ room, Sconces }) {
         <Sconces placements={sconces} />
         <LampWash lamps={damask} material={DAMASK_WASH_MATERIAL} />
         <LampWash lamps={plaster} material={WASH_MATERIAL} />
+        <MuseumFrieze friezes={friezes} />
         {tapestries.length > 0 && <Tapestries hangings={tapestries} />}
     </>
 }

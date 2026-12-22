@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
 import { museumRoomCofferPanels } from '../../utils/museumSkylights'
-import { createMuseumCeilingFieldGeometry, museumCeilingPaint } from './museumCeilingPainting'
+import { createMuseumCeilingFieldGeometry, createMuseumFriezeGeometry, museumCeilingPaint } from './museumCeilingPainting'
 import { advanceMuseumAmbient, trackMuseumVisitor, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { WASH_BOTTOM_Y, WASH_MATERIAL, WASH_SIZE } from './museumLampWash'
 import { MuseumRoomMoldings } from './MuseumMoldings'
@@ -88,6 +88,12 @@ export function MuseumCeilingPaintings({ fields }) {
     const geometry = useMemo(() => createMuseumCeilingFieldGeometry(fields), [fields])
     useLayoutEffect(() => () => geometry.dispose(), [geometry])
     return <mesh name="museum-ceiling-paintings" geometry={geometry} material={museumCeilingPaint()} />
+}
+
+export function MuseumFrieze({ friezes }) {
+    const geometry = useMemo(() => createMuseumFriezeGeometry(friezes), [friezes])
+    useLayoutEffect(() => () => geometry.dispose(), [geometry])
+    return <mesh name="museum-frieze" geometry={geometry} material={museumCeilingPaint()} />
 }
 
 export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs, fixtureXs = EMPTY_FIXTURE_XS }) {

@@ -34,7 +34,15 @@ export function museumRoomWallDressing(room) {
         { from: [outer - room.side * 0.02, GARLAND_HEIGHT.room, room.centerZ - half + 0.42], to: [outer - room.side * 0.02, 0, room.centerZ + half - 0.42], facing: end },
     ]
     const wreaths = [-1, 1].map(way => ({ position: [entrance, 4.86, room.centerZ + way * Math.min(half - 1.02, 3.72)], facing: -end }))
-    return { sconces, tapestries, swags, wreaths }
+    // A painted frieze between the picture rail and the crown, round three walls.
+    const [low, high] = [4.77, 5.53]
+    const length = Math.abs(room.outerX - room.side * ROOM_FACE - entrance)
+    const middle = (room.outerX - room.side * ROOM_FACE + entrance) / 2
+    const friezes = [
+        ...[-1, 1].map(way => ({ position: [middle, (low + high) / 2, room.centerZ + way * (half - ROOM_FACE - 0.006)], facing: way < 0 ? 0 : Math.PI, length, height: high - low })),
+        { position: [outer - room.side * 0.006, (low + high) / 2, room.centerZ], facing: end, length: (half - ROOM_FACE) * 2, height: high - low },
+    ]
+    return { sconces, tapestries, swags, wreaths, friezes }
 }
 
 export function museumHallWallDressing(layout) {
@@ -60,6 +68,6 @@ export function museumHallWallDressing(layout) {
     }
     // Big paper stars hang down the middle, between the chandeliers.
     const stars = Array.from({ length: bays + 1 }, (_, bay) => (bay ? firstBayZ + baySpacing / 2 - bay * baySpacing : (lobbyFrontZ + firstBayZ * 3) / 4))
-        .map(z => [0, 6.62, z]).filter(([, , z]) => z > layout.hallBackZ + 2)
+        .map(z => [0, 6.62, z]).filter(([, , z]) => z > layout.hallBackZ + 14)
     return { tapestries, arches, swags, stars }
 }

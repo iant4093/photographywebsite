@@ -39,6 +39,17 @@ export function MuseumRoomGarlands({ room, look }) {
     return <Hung look={look} places={places} />
 }
 
+// Along both walls of an album bay, from its picture rail.
+export function MuseumWingGarlands({ bay, height, look }) {
+    const places = useMemo(() => {
+        const all = none()
+        const x = bay.width / 2 - 0.06
+        for (const side of [-1, 1]) hangSwags(all, [side * x, height - 0.02, bay.front - 0.4], [side * x, 0, bay.back + 0.4], -side * Math.PI / 2)
+        return all
+    }, [bay, height])
+    return <Hung look={look} places={places} />
+}
+
 // A many-pointed paper star: a long point out of each face and corner of a ball.
 const STAR_GEOMETRY = (() => {
     const parts = []
