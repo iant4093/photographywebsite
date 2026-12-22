@@ -45,12 +45,60 @@ function hairWeights(mesh, head, skull) {
     return result
 }
 
+// Which way the strands run in the texture differs from card to card: along,
+// across or aslant. For every vertex, how far across the strands of its card it is
+// and how far along them (in texture widths), found from where the card leads away from
+// the crown. Shading that breaks the light into strands follows it; laid over
+// the texture's own axes it drew bars across half the cards.
+export function museumHairGrain(geometry, crown) {
+    const { position, uv } = geometry.attributes
+    if (!uv) return new Float32Array(position.count * 2)
+    const index = geometry.index
+    const count = index ? index.count : position.count
+    const at = slot => (index ? index.getX(slot) : slot)
+    const card = Int32Array.from({ length: position.count }, (_, vertex) => vertex)
+    const root = vertex => {
+        while (card[vertex] !== vertex) vertex = card[vertex] = card[card[vertex]]
+        return vertex
+    }
+    for (let slot = 0; slot < count; slot += 3) {
+        card[root(at(slot + 1))] = root(at(slot))
+        card[root(at(slot + 2))] = root(at(slot))
+    }
+    const point = new Vector3()
+    const away = Float32Array.from({ length: position.count }, (_, vertex) => point.fromBufferAttribute(position, vertex).distanceTo(crown))
+    const alongU = new Float32Array(position.count)
+    const alongV = new Float32Array(position.count)
+    for (let slot = 0; slot < count; slot += 3) {
+        const [a, b, c] = [at(slot), at(slot + 1), at(slot + 2)]
+        const [u1, v1, u2, v2] = [uv.getX(b) - uv.getX(a), uv.getY(b) - uv.getY(a), uv.getX(c) - uv.getX(a), uv.getY(c) - uv.getY(a)]
+        const area = u1 * v2 - u2 * v1
+        if (Math.abs(area) < 1e-12) continue
+        // The slope of that distance over the texture, weighed by the triangle's size there.
+        const sign = Math.sign(area)
+        const card0 = root(a)
+        alongU[card0] += sign * ((away[b] - away[a]) * v2 - (away[c] - away[a]) * v1)
+        alongV[card0] += sign * ((away[c] - away[a]) * u1 - (away[b] - away[a]) * u2)
+    }
+    const grain = new Float32Array(position.count * 2)
+    for (let vertex = 0; vertex < position.count; vertex += 1) {
+        const of = root(vertex)
+        const length = Math.hypot(alongU[of], alongV[of])
+        const [u, v] = length > 1e-9 ? [alongU[of] / length, alongV[of] / length] : [0, 1]
+        grain[vertex * 2] = uv.getX(vertex) * v - uv.getY(vertex) * u
+        grain[vertex * 2 + 1] = uv.getX(vertex) * u + uv.getY(vertex) * v
+    }
+    return grain
+}
+
 function sway(material, uniforms) {
     material.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, uniforms)
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
 attribute float hairSway;
+attribute vec2 hairGrain;
+varying vec2 vHairGrain;
 uniform vec3 hairTrail;
 uniform vec3 hairSwing;
 uniform vec3 hairPivot;
@@ -72,6 +120,7 @@ varying float vHairDepth;`)
     // Never push hair into the head or back.
     moved -= outward * min(dot(moved, outward), 0.0) * .9;
     transformed += moved;
+    vHairGrain = hairGrain;
     // The way out of the head of hair here, round the skull and level below
     // it, and how far out (m): what the cards are lit by.
     vec3 outOfHair = transformed - hairPivot;
@@ -85,6 +134,7 @@ varying float vHairDepth;`)
         // head of hair, and break that light into strands.
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>
+varying vec2 vHairGrain;
 varying vec3 vHairOut;
 varying float vHairDepth;
 float hairNoise(float x) {
@@ -93,9 +143,12 @@ float hairNoise(float x) {
     float t = fract(x);
     return mix(h.x, h.y, t * t * (3.0 - 2.0 * t));
 }`)
+            // The haze round the cards' edges is the texture's padding showing through, not hair.
+            .replace('#include <map_fragment>', `#include <map_fragment>
+diffuseColor.a = smoothstep(0.1, 0.66, diffuseColor.a);`)
             .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-float hairWave = vMapUv.y * 9.0;
-float hairStrand = 0.55 * hairNoise(vMapUv.x * 170.0 + 0.7 * sin(hairWave)) + 0.45 * hairNoise(vMapUv.x * 410.0 - 0.5 * sin(hairWave * 1.7));
+float hairWave = vHairGrain.y * 9.0;
+float hairStrand = 0.55 * hairNoise(vHairGrain.x * 170.0 + 0.7 * sin(hairWave)) + 0.45 * hairNoise(vHairGrain.x * 410.0 - 0.5 * sin(hairWave * 1.7));
 // Darker where locks part and down between them.
 float hairShade = mix(0.62, 1.16, smoothstep(0.15, 0.85, hairStrand)) * mix(0.66, 1.0, smoothstep(0.082, 0.122, vHairDepth));
 diffuseColor.rgb *= hairShade;
@@ -115,11 +168,18 @@ totalEmissiveRadiance *= hairShade;`)
             // The shine sits on the strands that stand proud, not over the whole card like a sheet of foil.
             .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 material.specularColor *= mix(0.12, 1.15, smoothstep(0.35, 0.8, hairStrand));
+// Seen edge on it went silver, as glass does.
+material.specularF90 *= 0.25;
 #ifdef USE_SHEEN
-    material.sheenColor *= hairShade * 0.8;
+    material.sheenColor *= hairShade * 0.45;
 #endif`)
     }
     material.customProgramCacheKey = () => 'museum-hair-sway'
+}
+
+// The crown of the head in the mesh's own (undeformed) space.
+function crownIn(mesh, skull) {
+    return mesh.worldToLocal(skull.clone().add(new Vector3(0, .1, -.02)))
 }
 
 // Hair trails the head as a damped spring for position and turn, and droops
@@ -146,6 +206,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
         const result = hairWeights(mesh, head, skullRest)
         longest = Math.max(longest, result.longest)
         if (!mesh.geometry.getAttribute('hairSway')) mesh.geometry.setAttribute('hairSway', new BufferAttribute(result.weights, 1))
+        if (!mesh.geometry.getAttribute('hairGrain')) mesh.geometry.setAttribute('hairGrain', new BufferAttribute(museumHairGrain(mesh.geometry, crownIn(mesh, skullRest)), 2))
         mesh.material = mesh.material.clone()
         // One pass for both sides (lit from the way out of the hair, they
         // hardly differ), and one shader for the solid core and the soft edges:

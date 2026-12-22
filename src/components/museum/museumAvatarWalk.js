@@ -36,6 +36,12 @@ export const MUSEUM_AVATAR_WALK = Object.freeze({
     wristLag: 0.2,
     // How the shoulders ride with the arms.
     clavicle: 0.05,
+    // The fingers close a little as the hand comes through and fall open
+    // behind, each finger a moment after the last (a share of the relaxed fold, always and by turns).
+    fingers: [0.22, 0.42],
+    fingerLag: [0.05, 0.025],
+    // The palms roll in as the arm swings ahead (radians).
+    wristRoll: 0.22,
 })
 
 // How a hand hangs when nobody is minding it: each finger folds a little more
@@ -144,6 +150,7 @@ export function museumLooseWalk({ scene, mixer, idle, walk, bones, pose, standSc
     hips.position.y -= 1
     const toParent = pose.orientation(hips.parent).invert()
     // Turns a bone about one of the rig's own axes, whatever pose it is in.
+    const folds = museumRelaxedFingers(pose, bones)
     const rotate = (bone, axis, angle) => {
         if (bone && angle) pose.setOrientation(bone, pose.orientation(bone, held).premultiply(turn.setFromAxisAngle(axis, angle)))
     }
@@ -191,6 +198,15 @@ export function museumLooseWalk({ scene, mixer, idle, walk, bones, pose, standSc
             const fold = config.elbow + traits.elbow + config.elbowSwing * traits.arms[which] * -Math.cos(local - TAU * config.elbowLag)
             rotate(bones[side + 'ForeArm'], axisX, -Math.max(0, fold))
             rotate(bones[side + 'Hand'], axisX, config.wristSwing * Math.cos(local - TAU * config.wristLag))
+            rotate(bones[side + 'ForeArm'], axisY, -sign * config.wristRoll * Math.max(0, swing))
+        })
+        folds.forEach(([bone, fold], order) => {
+            // Four fingers of three joints, then the thumb, for each hand.
+            const digit = Math.floor(order / 3)
+            const local = TAU * (phase - phases[digit < 5 ? 0 : 1] - config.armLag)
+            const curl = config.fingers[0] - config.fingers[1] * Math.cos(local - TAU * (config.fingerLag[0] + config.fingerLag[1] * (digit % 5)))
+            turn.identity().slerp(fold, Math.abs(curl))
+            bone.quaternion.multiply(curl < 0 ? turn.conjugate() : turn)
         })
         // The eyes stay where the capture had them.
         pose.setOrientation(bones.Head, head)

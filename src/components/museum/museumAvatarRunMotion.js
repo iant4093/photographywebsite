@@ -14,15 +14,15 @@ const TAU = Math.PI * 2
 // few bone offsets a frame, no solving.
 export const MUSEUM_AVATAR_RUN_MOTION = Object.freeze({
     // Torso lean (radians) per m/s² of change in speed, most forward and back.
-    lean: 0.022,
-    leanForward: 0.2,
-    leanBack: 0.15,
+    lean: 0.042,
+    leanForward: 0.42,
+    leanBack: 0.2,
     // Extra arm pump (share of the run's swing) while speeding up, at most.
     drive: 0.25,
     driveAt: 12,
     // Arms swung on forward (radians) per m/s² of braking, at most.
-    brake: 0.022,
-    brakeMost: 0.2,
+    brake: 0.026,
+    brakeMost: 0.27,
     // Torso bank into a turn (radians per m/s · rad/s), at most.
     bank: 0.036,
     bankMost: 0.2,
@@ -35,8 +35,13 @@ export const MUSEUM_AVATAR_RUN_MOTION = Object.freeze({
     jogShare: 0.85,
     // Coming to a stop the chest nods on over the feet and rocks back
     // (radians per m/s² of braking, at most), the last of the pace leaving it.
-    settle: 0.012,
-    settleMost: 0.13,
+    settle: 0.017,
+    settleMost: 0.2,
+    // Turning on the spot, loose arms are left behind by the shoulders and
+    // swing on past them after (radians per rad/s, at most), a little away from the sides.
+    swirl: 0.1,
+    swirlMost: 0.34,
+    swirlOut: 0.3,
     // The walk's own arm swing (radians), for the extra on top.
     walkSwing: 0.4,
 })
@@ -101,13 +106,14 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
     const turnNeck = jointTurn(pose, bones.Neck)
     const turnArms = arms.map(limb => ({ arm: jointTurn(pose, limb.arm), forearm: jointTurn(pose, limb.forearm),
         sign: Math.sign(limb.arm ? pose.position(limb.arm).x : 1) || 1 }))
-    const lean = spring(60, 0.45)
+    const lean = spring(130, 0.5)
     const brake = spring(55, 0.32)
     const bank = spring(70, 0.55)
     const drive = spring(90, 0.8)
     const settle = spring(48, 0.3)
-    const springs = [lean, brake, bank, drive, settle]
-    const state = { lean: 0, brake: 0, bank: 0, drive: 0, settle: 0, acceleration: 0 }
+    const swirl = spring(42, 0.24)
+    const springs = [lean, brake, bank, drive, settle, swirl]
+    const state = { swirl: 0, lean: 0, brake: 0, bank: 0, drive: 0, settle: 0, acceleration: 0 }
     let stepIndex = 0
     let stepBlend = 0
     let speed = null
@@ -149,19 +155,22 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
             if (speed == null) speed = target
             const before = speed
             // Networked speeds arrive in steps: smooth before differentiating.
-            speed = damp(speed, target, 10, step)
+            speed = damp(speed, target, target > speed + 0.5 ? 18 : 10, step)
             acceleration = damp(acceleration, clamp((speed - before) / step, -20, 20), 8, step)
             state.acceleration = acceleration
             active = damp(active, enabled ? 1 : 0, 12, step)
             const on = enabled ? 1 : 0
             const shown = lerp(lerp(config.walkShare, config.jogShare, jog), 1, run)
-            state.lean = lean.step(on * gait * clamp(acceleration * config.lean, -config.leanBack, config.leanForward), step)
+            // Into a sprint the weight goes first, before the legs have found their stride.
+            const thrown = Math.max(gait, smoothstep(acceleration, 1.5, 5))
+            state.lean = lean.step(on * thrown * clamp(acceleration * config.lean, -config.leanBack, config.leanForward), step)
             state.brake = brake.step(on * clamp(-acceleration * config.brake, 0, config.brakeMost), step)
             state.settle = settle.step(on * clamp(-acceleration * config.settle, 0, config.settleMost), step)
             state.drive = drive.step(on * gait * clamp(acceleration / config.driveAt, 0, 1), step)
             state.bank = bank.step(on * Math.max(run, 0.85 * jog) * clamp(-forwardSpeed * yawRate * config.bank, -config.bankMost, config.bankMost), step)
+            state.swirl = swirl.step(on * (1 - 0.75 * gait) * clamp(yawRate * config.swirl, -config.swirlMost, config.swirlMost), step)
             const striding = active * gait * shown
-            const weight = Math.abs(state.lean) + Math.abs(state.brake) + Math.abs(state.bank) + Math.abs(state.drive) + Math.abs(state.settle) + striding
+            const weight = Math.abs(state.lean) + Math.abs(state.brake) + Math.abs(state.bank) + Math.abs(state.drive) + Math.abs(state.settle) + Math.abs(state.swirl) + striding
             if (weight * active < 1e-3) return
 
             for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
@@ -192,9 +201,12 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
                 // Mostly behind: a hand pumped higher in front would rise past the head.
                 const extra = active * gait * (state.drive * config.drive + shown * own) * swing * s * (s > 0 ? 0.45 : 1)
                 // Shoulder flexion is negative pitch about the rig's side axis.
-                limb.arm?.(-(extra + active * state.brake), 0, -limb.sign * striding * carriage.armIn)
+                // Turning to the left, the left arm is left in front and the right one behind.
+                const trail = active * state.swirl * limb.sign * (which ? 0.85 : 1)
+                limb.arm?.(-(extra + active * state.brake + trail), 0,
+                    limb.sign * (active * Math.abs(state.swirl) * config.swirlOut - striding * carriage.armIn))
                 // Elbows bend a little more as the arms swing on through a stop.
-                limb.forearm?.(-(striding * carriage.elbow + active * state.brake * 0.6), 0, 0)
+                limb.forearm?.(-(striding * carriage.elbow + active * (state.brake * 0.6 + 0.5 * Math.abs(state.swirl))), 0, 0)
             }
         },
     }

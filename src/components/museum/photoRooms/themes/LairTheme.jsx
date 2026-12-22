@@ -13,7 +13,8 @@ import { ALARM_SECONDS, alarmLevel, createAlarm, SHAFT_LAMPS, shaftLightMaterial
 import { LairMotion } from './LairMotion'
 import { AmmoCrates, CommandChair, WorkLight } from './LairProps'
 import { LAVA_END, lavaGeometry, lavaMaterial, lavaSpatter } from './LairLava'
-import { CRACKS, lavaCrackMaterial, rockPush, rockSurface, stalactiteGeometry } from './LairRock'
+import { CRACKS, lavaCrackMaterial, openVent, rockPush, rockSurface, stalactiteGeometry, VENT, ventGeometry } from './LairRock'
+import { LairVent } from './LairVent'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
 import { CONSOLE_TILE, consoleLampMaterial, consoleTexture, MONITOR, rackLampMaterial } from './LairScreens'
@@ -73,15 +74,48 @@ function strokePath(context, points) {
 
 // ----------------------------------------------------------------- textures
 
-const rockTexture = () => paintedTexture('lair-rock2', 1024, (context, size, random) => {
-    speckle(context, size, random, {
-        base: '#3a2d27', flecks: ['#4a3a32', '#1d1613', '#5a463b', '#6a4e3e', '#7e5236', '#120d0b'],
-        blotches: [['rgba(0,0,0,0.3)', 60, 120], ['rgba(140,70,35,0.1)', 40, 90], ['rgba(255,240,220,0.04)', 30, 70]],
-        count: 42000, flecksSize: [0.8, 3.2],
-    })
+// Broken basalt: slabs and chips, each with its own tilt to the light, so the
+// relief made from it reads as hewn facets rather than grain.
+const rockTexture = () => paintedTexture('lair-rock3', 1024, (context, size, random) => {
+    context.fillStyle = '#2c2624'
+    context.fillRect(0, 0, size, size)
+    const tones = [[70, 60, 54], [54, 47, 44], [84, 68, 57], [44, 39, 38], [96, 74, 58]]
+    for (let index = 0; index < 900; index += 1) {
+        const reach = 14 + (1 - index / 900) * 80 * (0.5 + random() * 0.7)
+        const [x, y, corners, spin] = [random() * size, random() * size, 5 + Math.floor(random() * 3), random() * Math.PI * 2]
+        const points = Array.from({ length: corners }, (_, k) => {
+            const turn = spin + (k + random() * 0.6) / corners * Math.PI * 2
+            const r = reach * (0.7 + random() * 0.4)
+            return [Math.cos(turn) * r * 1.25, Math.sin(turn) * r * 0.75]
+        })
+        const tone = tones[Math.floor(random() * tones.length)]
+        const lit = 0.75 + random() * 0.75
+        const tilt = random() * Math.PI * 2
+        // (Only the copies that reach the tile's edges are drawn again across them.)
+        for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) {
+            if (Math.abs(x + dx - size / 2) > size / 2 + reach * 1.4 || Math.abs(y + dy - size / 2) > size / 2 + reach) continue
+            context.save()
+            context.translate(x + dx, y + dy)
+            const slope = context.createLinearGradient(Math.cos(tilt) * reach, Math.sin(tilt) * reach, -Math.cos(tilt) * reach, -Math.sin(tilt) * reach)
+            const shade = k => `rgb(${tone.map(value => Math.round(value * lit * k)).join(',')})`
+            slope.addColorStop(0, shade(1.35)); slope.addColorStop(1, shade(0.5))
+            context.fillStyle = slope
+            context.beginPath(); context.moveTo(...points[0])
+            for (const point of points.slice(1)) context.lineTo(...point)
+            context.closePath(); context.fill()
+            context.strokeStyle = 'rgba(8,5,4,0.6)'
+            context.lineWidth = 2.2
+            context.stroke()
+            context.restore()
+        }
+    }
+    for (let index = 0; index < 9000; index += 1) {
+        context.fillStyle = random() < 0.5 ? 'rgba(10,7,6,0.3)' : 'rgba(170,140,120,0.14)'
+        context.fillRect(random() * size, random() * size, 1 + random() * 2, 1 + random() * 2)
+    }
     // Fissures: dark meandering cracks with a lighter lip above them.
     context.lineCap = 'round'
-    for (let index = 0; index < 80; index += 1) {
+    for (let index = 0; index < 34; index += 1) {
         let x = random() * size
         let y = random() * size
         let angle = random() * Math.PI * 2
@@ -107,7 +141,7 @@ const rockTexture = () => paintedTexture('lair-rock2', 1024, (context, size, ran
 
 // Deck plates: big bevelled steel plates, alternate ones with diamond tread,
 // riveted, scuffed and oil-stained.
-const deckTexture = () => paintedTexture('lair-deck', 1024, (context, size, random) => {
+const deckTexture = () => paintedTexture('lair-deck2', 1024, (context, size, random) => {
     speckle(context, size, random, {
         base: '#2d2f33', flecks: ['#34373c', '#26282c', '#3d4045', '#1e2023', '#45474b'],
         blotches: [['rgba(0,0,0,0.12)', 30, 110], ['rgba(110,60,30,0.06)', 18, 80]],
@@ -117,8 +151,9 @@ const deckTexture = () => paintedTexture('lair-deck', 1024, (context, size, rand
     for (let px = 0; px < 2; px += 1) for (let py = 0; py < 2; py += 1) {
         const x0 = px * plate
         const y0 = py * plate
-        // Every plate treaded, so the deck reads evenly from a distance.
-        {
+        // Two treaded plates, two of smooth, darker steel, on the diagonal.
+        const smooth = (px + py) % 2 === 1
+        if (smooth) { context.fillStyle = 'rgba(12,13,17,0.5)'; context.fillRect(x0, y0, plate, plate) } else {
             for (let gy = 0; gy < plate; gy += 28) for (let gx = 0; gx < plate; gx += 28) {
                 context.save()
                 context.translate(x0 + gx + 14, y0 + gy + 14)
@@ -162,6 +197,89 @@ const deckTexture = () => paintedTexture('lair-deck', 1024, (context, size, rand
         gradient.addColorStop(0, 'rgba(5,4,3,0.2)'); gradient.addColorStop(1, 'rgba(5,4,3,0)')
         context.fillStyle = gradient
         context.fillRect(x - r, y - r, 2 * r, 2 * r)
+    }
+})
+
+// What years of work have left on the deck, drawn over the plates from wall
+// to wall (17.6 by 27 m, the door's end at the foot): a gear ring round the
+// seal, bay numbers, lanes, the path worn by boots, oil and soot.
+const deckMarksTexture = () => paintedTexture('lair-deck-marks', 1024, (context, size, random) => {
+    context.clearRect(0, 0, size, size)
+    // Metres: x from the middle, z as in the room.
+    context.scale(size / 17.6, size / 27)
+    context.translate(8.8, 26.5)
+    const spill = (x, z, r, colour, alpha, squash = 1) => {
+        context.save()
+        context.translate(x, z)
+        context.scale(1, squash)
+        const pool = context.createRadialGradient(0, 0, 0, 0, 0, r)
+        pool.addColorStop(0, `rgba(${colour},${alpha})`); pool.addColorStop(0.6, `rgba(${colour},${alpha * 0.7})`); pool.addColorStop(1, `rgba(${colour},0)`)
+        context.fillStyle = pool
+        context.fillRect(-r, -r, r * 2, r * 2)
+        context.restore()
+    }
+    // Soot drifting in from the trenches; steel burnished along the way in and round the desk.
+    for (let index = 0; index < 90; index += 1) spill((random() < 0.5 ? -1 : 1) * (7.2 + random() * 1.6), -random() * 26, 0.5 + random() * 1.3, '6,4,3', 0.16 + random() * 0.2, 1.4)
+    for (let index = 0; index < 70; index += 1) spill((random() - 0.5) * 2.2, -random() * 12, 0.4 + random() * 0.7, '190,196,206', 0.05, 1.5)
+    for (let index = 0; index < 16; index += 1) spill((random() - 0.5) * 14, -random() * 25, 0.25 + random() * 0.7, '4,4,6', 0.55, 0.6 + random())
+    // The gear ring: teeth in worn orange round the seal, a bay number at each quarter.
+    const paint = 'rgba(226,96,28,0.92)'
+    context.save()
+    context.translate(0, -8)
+    context.strokeStyle = paint
+    context.lineWidth = 0.13
+    context.beginPath(); context.arc(0, 0, 2.55, 0, Math.PI * 2); context.stroke()
+    context.fillStyle = paint
+    for (let tooth = 0; tooth < 24; tooth += 1) {
+        context.save(); context.rotate(tooth / 24 * Math.PI * 2)
+        context.beginPath(); context.moveTo(-0.2, 2.6); context.lineTo(0.2, 2.6); context.lineTo(0.13, 2.95); context.lineTo(-0.13, 2.95); context.closePath(); context.fill()
+        context.restore()
+    }
+    context.restore()
+    // Bay stencils, read by someone coming in.
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    const stencil = (text, x, z, height, colour) => {
+        context.save()
+        context.translate(x, z)
+        context.scale(height / 100, height / 100)
+        context.fillStyle = colour
+        context.font = 'bold 100px Impact, "Arial Black", sans-serif'
+        context.fillText(text, 0, 0)
+        context.restore()
+    }
+    const pale = 'rgba(222,214,196,0.85)'
+    stencil('07', 0, -2.75, 1.7, pale)
+    stencil('COMMAND', 0, -4.35, 0.55, pale)
+    stencil('SILO', -6.4, -11.6, 0.8, pale)
+    stencil('STORES', 6.3, -11.6, 0.6, pale)
+    // Arrows: to the silo, and on to the desk.
+    context.fillStyle = pale
+    for (const [x, z, turn] of [[-7.7, -11.6, -Math.PI / 2], [0, -5.0, 0]]) {
+        context.save(); context.translate(x, z); context.rotate(turn)
+        context.beginPath(); context.moveTo(-0.38, 0.1); context.lineTo(0, -0.28); context.lineTo(0.38, 0.1); context.lineTo(0.38, 0.32); context.lineTo(0, -0.06); context.lineTo(-0.38, 0.32); context.closePath(); context.fill()
+        context.restore()
+    }
+    // Boxes taped out for the torpedo and the cases.
+    context.strokeStyle = 'rgba(226,170,40,0.85)'
+    context.lineWidth = 0.09
+    for (const [x, z, w, h] of [[-5.6, -6.8, 2.3, 4.2], [5.75, -7.0, 2.4, 3.6]]) {
+        for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+            context.beginPath()
+            context.moveTo(x + sx * w / 2, z + sz * (h / 2 - 0.7)); context.lineTo(x + sx * w / 2, z + sz * h / 2); context.lineTo(x + sx * (w / 2 - 0.7), z + sz * h / 2)
+            context.stroke()
+        }
+    }
+    // Tyres have been round the ring; paint is scuffed away everywhere.
+    context.strokeStyle = 'rgba(5,5,6,0.3)'
+    context.lineWidth = 0.16
+    for (const [lane, bend] of [[-1.1, 0.5], [-0.55, 0.5], [1.7, -0.9], [2.25, -0.9]]) {
+        context.beginPath(); context.moveTo(lane, 0); context.bezierCurveTo(lane + bend, -5, lane * 2.4 + bend, -8, lane * 3 + bend * 3, -12.5); context.stroke()
+    }
+    context.globalCompositeOperation = 'destination-out'
+    for (let index = 0; index < 2600; index += 1) {
+        context.fillStyle = `rgba(0,0,0,${0.3 + random() * 0.6})`
+        context.fillRect((random() - 0.5) * 17.6, -random() * 26.5, 0.02 + random() * random() * 0.35, 0.015 + random() * 0.05)
     }
 })
 
@@ -634,6 +752,19 @@ function clearOfDoor(geometry) {
     return geometry
 }
 
+// The ceiling's height over the deck at (x, z).
+const roofHeight = () => {
+    const push = rockPush(17, 1.2)
+    return (x, z) => 9.4 - push(x, z + 13)
+}
+
+// Daylight or moonlight on the rock of the volcano's throat (LairVent).
+const VENT_GLOW = { value: new THREE.Color('#9cbcff') }
+// The lava's light on the roof and columns, turned to crimson by the alarm.
+const LAVA_TINT = { value: new THREE.Color('#ffffff') }
+const LAVA_CALM = new THREE.Color('#ffffff')
+const LAVA_ALERT = new THREE.Color(1.5, 0.2, 0.1)
+
 // The cave's rock shell (a few hundred thousand noise samples: built ahead in idle time).
 const caveGeometries = () => ({
     right: rockSurface(28, 11, 3),
@@ -641,7 +772,8 @@ const caveGeometries = () => ({
     leftFar: rockSurface(13.2, 11, 7),
     overSilo: rockSurface(5, 3.2, 11, 0.5),
     end: clearOfDoor(rockSurface(26, 11, 9)),
-    ceiling: rockSurface(26, 30, 17, 1.2, 3),
+    ceiling: openVent(rockSurface(26, 30, 17, 1.2, 3)),
+    vent: ventGeometry(roofHeight()),
 })
 
 // Rock lit by the lava: `glsl` adds to the emissive light, given the
@@ -650,6 +782,8 @@ function lavaLit(material, key, glsl) {
     material.userData.heat = { value: 1 }
     material.onBeforeCompile = shader => {
         shader.uniforms.lavaHeat = material.userData.heat
+        shader.uniforms.ventGlow = VENT_GLOW
+        shader.uniforms.lavaTint = LAVA_TINT
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nvarying vec3 vLavaWorld;')
             .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
@@ -659,7 +793,7 @@ lavaWorld = instanceMatrix * lavaWorld;
 #endif
 vLavaWorld = (modelMatrix * lavaWorld).xyz;`)
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nuniform float lavaHeat;\nvarying vec3 vLavaWorld;\n${GLSL_NOISE}\n${CRACKS}`)
+            .replace('#include <common>', `#include <common>\nuniform float lavaHeat;\nuniform vec3 ventGlow;\nuniform vec3 lavaTint;\nvarying vec3 vLavaWorld;\n${GLSL_NOISE}\n${CRACKS}`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${glsl}`)
     }
     material.customProgramCacheKey = () => key
@@ -670,7 +804,7 @@ vLavaWorld = (modelMatrix * lavaWorld).xyz;`)
 function hotRockMaterial(basalt) {
     const material = basalt.clone()
     material.flatShading = false
-    return lavaLit(material, 'lair-hot-rock-2', `
+    return lavaLit(material, 'lair-hot-rock-3', `
 float lavaLap = 1.0 - smoothstep(-0.1, 0.1, vLavaWorld.y + 0.1 * (kitNoise(vLavaWorld * 3.0) - 0.5));
 float lavaCrack = smoothstep(0.74, 0.84, kitNoise(vLavaWorld * 6.0)) * (1.0 - smoothstep(0.0, 0.3, vLavaWorld.y));
 totalEmissiveRadiance += vec3(0.6, 0.085, 0.006) * (lavaLap * lavaLap + lavaCrack * 0.6) * lavaHeat;`)
@@ -684,18 +818,25 @@ vec3 lavaFace = inverseTransformDirection(normal, viewMatrix);
 vec3 lavaFrom = normalize(vec3(sign(vLavaWorld.x) * (10.0 - min(abs(vLavaWorld.x), 9.6)), -vLavaWorld.y * 0.8, 1.4 * sin(vLavaWorld.z * 0.6)));
 float lavaRelief = pow(clamp(dot(lavaFace, lavaFrom) * 0.5 + 0.5, 0.0, 1.0), 3.0);
 float lavaBelow = (0.24 + 0.76 * smoothstep(3.0, 10.8, abs(vLavaWorld.x))) * (0.55 + 0.45 * kitNoise(vLavaWorld * vec3(0.5, 0.5, 0.35) + vec3(0.0, 0.0, lavaHeat * 0.4))) * (1.0 + smoothstep(8.6, 6.2, vLavaWorld.y));
-totalEmissiveRadiance += vec3(24.0, 8.6, 3.0) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.5) * lavaBelow * lavaRelief * lavaHeat;
+totalEmissiveRadiance += lavaTint * vec3(24.0, 8.6, 3.0) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.5) * lavaBelow * lavaRelief * lavaHeat;
 // Seams of heat branching across the roof, live in some places and long cold in others.
 vec2 lavaSeam = vLavaWorld.xz * 0.36 + 0.8 * vec2(kitNoise(vLavaWorld * 0.6), kitNoise(vLavaWorld * 0.6 + 5.0)) + 0.16 * vec2(kitNoise(vLavaWorld * 2.4), kitNoise(vLavaWorld * 2.4 + 5.0));
 float lavaSeamAt = lairCrack(lavaSeam);
 float lavaSeamWide = 0.008 + 0.04 * pow(kitNoise(vLavaWorld * 0.9 + 2.0), 2.0);
 float lavaLive = smoothstep(0.46, 0.68, kitNoise(vLavaWorld * 0.24 + 8.0));
-totalEmissiveRadiance += (vec3(2.6, 0.75, 0.12) * smoothstep(lavaSeamWide, 0.0, lavaSeamAt) * 0.7 + vec3(0.3, 0.05, 0.008) * pow(smoothstep(0.2, 0.0, lavaSeamAt), 2.0)) * lavaLive * (0.35 + 0.4 * lavaHeat);`
+totalEmissiveRadiance += lavaTint * (vec3(2.6, 0.75, 0.12) * smoothstep(lavaSeamWide, 0.0, lavaSeamAt) * 0.7 + vec3(0.3, 0.05, 0.008) * pow(smoothstep(0.2, 0.0, lavaSeamAt), 2.0)) * lavaLive * (0.35 + 0.4 * lavaHeat);
+// Cold light down the volcano's throat: bright on the rock high up it, catching the lip and the roof round the mouth.
+vec2 ventAway = vLavaWorld.xz - vec2(${VENT.x.toFixed(2)}, ${VENT.z.toFixed(2)});
+float ventNear = length(ventAway);
+float ventInside = smoothstep(${(VENT.radius + 0.9).toFixed(2)}, ${(VENT.radius - 0.2).toFixed(2)}, ventNear);
+float ventFace = clamp(0.5 - 0.5 * dot(lavaFace.xz, ventAway / max(ventNear, 0.1)) + 0.35 * lavaFace.y, 0.0, 1.0);
+totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(0.0), ventInside * smoothstep(8.8, 11.0, vLavaWorld.y) * 0.85);
+totalEmissiveRadiance += ventGlow * (0.25 + diffuseColor.rgb * 9.0) * ventFace * ventFace * ventInside * (0.12 + 0.6 * smoothstep(8.6, 14.5, vLavaWorld.y));`
 
 // The columns stand between deck and trench: lit up their lava side, dying away with height.
 const COLUMN_GLOW = `
 float lavaSide = smoothstep(8.1, 9.5, abs(vLavaWorld.x)) * smoothstep(4.6, 0.0, vLavaWorld.y);
-totalEmissiveRadiance += vec3(2.2, 0.62, 0.14) * diffuseColor.rgb * lavaSide * lavaHeat;`
+totalEmissiveRadiance += lavaTint * vec3(2.2, 0.62, 0.14) * diffuseColor.rgb * lavaSide * lavaHeat;`
 
 function Cave({ theme, alarm, ambience }) {
     const { wall, ceiling, columnRock, hotRock, dripstone } = useMemo(() => {
@@ -705,13 +846,13 @@ function Cave({ theme, alarm, ambience }) {
         return {
             hotRock: stoneSurface(hotRockMaterial(basalt), { scale: 1.8, cleft: 1, bump: 1.4, dark: '#5c4a42', light: '#d0b4a2' }),
             // The columns: jointed basalt, lit from below on the lava's side.
-            columnRock: stoneSurface(lavaLit(new THREE.MeshStandardMaterial({ color: '#75665e', roughness: 0.82, flatShading: true }), 'lair-column-glow', COLUMN_GLOW),
+            columnRock: stoneSurface(lavaLit(new THREE.MeshStandardMaterial({ color: '#75665e', roughness: 0.82, flatShading: true }), 'lair-column-glow-2', COLUMN_GLOW),
                 { scale: 1.5, cleft: 1, bump: 1.5, dark: '#54463f', light: '#d8c0b0' }),
             wall: lavaCrackMaterial(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#c8ac9a', vertexColors: true, emissive: '#ff5a1a', emissiveIntensity: 1.0 })),
-            ceiling: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#80706a', vertexColors: true }), 'lair-underglow-2', UNDERGLOW),
+            ceiling: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#80706a', vertexColors: true }), 'lair-underglow-3', UNDERGLOW),
             // Stalactites catch a little of the lava's light from below.
             dripstone: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#a08c80', vertexColors: true, emissive: '#ff6a2a', emissiveIntensity: 0.07 }),
-                'lair-underglow-2', UNDERGLOW),
+                'lair-underglow-3', UNDERGLOW),
         }
     }, [])
     // The veins breathe, slowly; under the alarm they flare red, throbbing.
@@ -721,6 +862,7 @@ function Cave({ theme, alarm, ambience }) {
         wall.emissiveIntensity = (0.95 + 0.25 * Math.sin(t * 0.9) + 0.08 * Math.sin(t * 2.7)) * (1 + level * (1.1 + 0.7 * Math.sin(seconds() * 7)))
             * (1 + 1.5 * ambience.surge + 0.35 * ambience.burn)
         wall.emissive.copy(VEIN_GLOW).lerp(ALARM_RED, level * 0.7)
+        LAVA_TINT.value.copy(LAVA_CALM).lerp(LAVA_ALERT, level * (0.75 + 0.25 * Math.sin(seconds() * 7)))
         hotRock.userData.heat.value = (0.85 + 0.15 * Math.sin(t * 1.3)) * (1 + 1.6 * ambience.surge + level)
         ceiling.userData.heat.value = dripstone.userData.heat.value = 1.6 * (0.9 + 0.1 * Math.sin(t * 0.9)) * (1 + 1.2 * ambience.surge + 0.6 * level)
     })
@@ -742,6 +884,7 @@ function Cave({ theme, alarm, ambience }) {
             if (z < -19.5 || (x < -10 && z < -8 && z > -14.8)) continue
             if ([-3.5, -9.5, -15.5, -21.2].some(truss => Math.abs(z - truss) < 0.35 + width)) continue
             const root = Math.max(...[[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => top(x + dx * width * 0.6, z + dz * width * 0.6)))
+            if (Math.hypot(x - VENT.x, z - VENT.z) < VENT.radius * 1.7) continue
             // Clear of the catwalk's handrail, and short over the cable runs sagging between the trusses.
             const lowest = Math.abs(x) < 7.3 ? 7.0 : (Math.abs(x) < 9.0 ? 8.5 : 7.2)
             length = Math.min(length, root - lowest)
@@ -800,6 +943,7 @@ function Cave({ theme, alarm, ambience }) {
         <mesh geometry={geometries.end} material={wall} position={[0, 4.6, -theme.length - 0.4]} />
         <mesh geometry={geometries.end} material={wall} position={[0, 4.6, 1.5]} rotation={[0, Math.PI, 0]} />
         <mesh geometry={geometries.ceiling} material={ceiling} position={[0, theme.height + 0.4, -13]} rotation={[Math.PI / 2, 0, 0]} />
+        <mesh geometry={geometries.vent} material={ceiling} />
         {spikes.map((spike, index) => <Instances key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
         <Instances geometry={boulder} material={hotRock} items={boulders} />
         <Instances geometry={column} material={columnRock} items={columns} />
@@ -808,7 +952,7 @@ function Cave({ theme, alarm, ambience }) {
 
 // ---------------------------------------------------------------- the deck
 
-function Deck() {
+function Deck({ ambience }) {
     const { floor, plates } = useMemo(() => {
         const deck = deckTexture()
         return {
@@ -836,25 +980,40 @@ function Deck() {
     const across = useMemo(() => hazardStrip(13.4), [])
     // Lava-lit vent grilles let the trench's glow up through the deck.
     const vent = useMemo(() => {
-        const texture = paintedTexture('lair-vent-glow', 256, context => {
+        const texture = paintedTexture('lair-vent-glow-2', 256, context => {
             context.fillStyle = '#000000'
             context.fillRect(0, 0, 256, 256)
+            // Hotter toward the middle of the channel below, in drifts.
+            const heat = context.createLinearGradient(0, 0, 256, 0)
+            for (const [at, colour] of [[0, '#5a1204'], [0.25, '#e8480e'], [0.5, '#ffb050'], [0.75, '#e8480e'], [1, '#5a1204']]) heat.addColorStop(at, colour)
             for (let y = 8; y < 256; y += 16) {
-                context.fillStyle = '#ff6a1a'
-                context.fillRect(10, y, 236, 7)
+                context.fillStyle = heat
+                context.fillRect(10, y, 236, 8)
+                context.fillStyle = `rgba(0,0,0,${0.22 + 0.22 * Math.sin(y * 0.0491)})`
+                context.fillRect(10, y, 236, 8)
             }
         })
-        return new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.7, roughness: 0.5, emissiveMap: texture, emissive: '#ff7a2a', emissiveIntensity: 1.1 })
+        return new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.7, roughness: 0.5, emissiveMap: texture, emissive: '#ffa648', emissiveIntensity: 1.6 })
     }, [])
+    // Long grilles either side of the way in, over channels of the same lava, and the short ones between the columns.
+    const grilles = useMemo(() => mergeGeometries([
+        ...[-1, 1].flatMap(side => [-10.5, -14.8].map(z => scaleUV(new THREE.PlaneGeometry(0.9, 1.8), 1, 1).rotateX(-Math.PI / 2).translate(side * 7.3, 0, z))),
+        ...[-1, 1].flatMap(side => [-2.1, -4.7, -7.3, -9.9].map(z => scaleUV(new THREE.PlaneGeometry(0.42, 2.4), 1, 1.4).rotateX(-Math.PI / 2).translate(side * 4.05, 0, z))),
+    ]), [])
+    // The lava under the grilles heaves with the rest of it.
+    useFrame(({ clock }) => {
+        const t = clock.elapsedTime
+        vent.emissiveIntensity = (1.9 + 0.3 * Math.sin(t * 0.9) + 0.12 * Math.sin(t * 2.3 + 1)) * (1 + 1.4 * ambience.surge + 0.8 * alarmLevel(ambience.alarm))
+    })
+    const marks = useMemo(() => new THREE.MeshStandardMaterial({ map: deckMarksTexture(), transparent: true, depthWrite: false, roughness: 0.6, metalness: 0.3 }), [])
     return <group>
         <mesh geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -13]} />
         {/* Hazard stripes along both trench edges and before the monitor wall. */}
         {[-1, 1].map(side => <mesh key={side} geometry={edge} material={hazard} position={[side * 8.5, 0.006, -13.2]} rotation={[-Math.PI / 2, 0, 0]} />)}
         <mesh geometry={across} material={hazard} position={[0, 0.006, -22.75]} rotation={[-Math.PI / 2, 0, Math.PI / 2]} />
-        {/* Vent grilles between the columns. */}
-        {[-1, 1].flatMap(side => [-10.5, -14.8].map(z => <mesh key={`${side}${z}`} material={vent} position={[side * 7.3, 0.008, z]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.9, 1.8]} />
-        </mesh>))}
+        <mesh geometry={grilles} material={vent} position={[0, 0.009, 0]} />
+        {/* Everything stencilled, worn and spilled on the plates. */}
+        <mesh material={marks} position={[0, 0.004, -13]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[17.6, 27]} /></mesh>
         {/* The lair's seal, inlaid in the floor before the console. */}
         <mesh position={[0, 0.012, -8]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[4.2, 4.2]} />
             <meshBasicMaterial map={emblem} transparent opacity={0.85} toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>
@@ -1647,7 +1806,7 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
     return <group>
         {/* Everything that stands still drawn in a handful of batches. */}
         <StaticBatch>
-        <Deck />
+        <Deck ambience={ambience} />
         <Cave theme={theme} alarm={alarm} ambience={ambience} />
         <LavaChannels theme={theme} quality={quality} alarm={alarm} ambience={ambience} />
         <RailPlates darkSteel={materials().darkSteel} />
@@ -1665,9 +1824,11 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
         <CommandChair scope={world} active={visible} position={CHAIR} rotation={0.69} />
         <Particles kind="dust" count={quality === 'high' ? 260 : 100} low={[-8, 0.5, -24]} high={[8, 8, -2]} size={0.035} speed={0.4}
             color="#ffcf9a" opacity={0.45} seed={4} />
+        <LairVent alarm={alarm} glow={VENT_GLOW} quality={quality} />
         <LairMotion quality={quality} ambience={ambience} darkSteel={materials().darkSteel} warm={materials().warm} />
-        <LairLife world={world} visible={visible} ambience={ambience} />
+        <LairLife world={world} visible={visible} ambience={ambience} quality={quality} />
     </group>
 }
 
-prebuildWhenIdle([() => prebuilt('lair-cave', caveGeometries), () => prebuilt('lair-lava:true', () => lavaGeometry(true))])
+// (The big painted sheets too: they are drawn on the main thread.)
+prebuildWhenIdle([rockTexture, deckTexture, deckMarksTexture, () => prebuilt('lair-cave', caveGeometries), () => prebuilt('lair-lava:true', () => lavaGeometry(true))])

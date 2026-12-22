@@ -26,16 +26,31 @@ export const MUSEUM_POSTURES = Object.freeze({
     hair: { hold: [0.5, 1.1], move: 0.7, head: [0.05, -0.09], chest: 0, arms: [
         { from: 'Head', wrist: [0.135, 0.035, -0.015], fingers: [-0.45, 0.5, -0.75], elbow: [0.75, 0.1, 0.55], path: [0.06, 0, 0.16] },
         null] },
+    // A look at the watch.
+    watch: { hold: [1.1, 2], move: 0.65, head: [0.34, 0.03], chest: 0.04, arms: [
+        { from: 'Hips', wrist: [0.02, 0.3, 0.25], fingers: [-0.95, -0.12, 0.2], elbow: [0.7, -0.7, -0.2], path: [0.05, 0, 0.08] },
+        null] },
+    // Fingers to the collar, setting it straight.
+    collar: { hold: [0.7, 1.5], move: 0.7, head: [-0.08, -0.05], chest: -0.03, arms: [
+        { from: 'Head', wrist: [0.075, -0.2, 0.15], fingers: [-0.6, 0.7, -0.35], elbow: [0.4, -1, 0.1], path: [0.05, 0, 0.1] },
+        null] },
+    // Saying something: a hand up in front, open, beating time to the words; the other lifts a little with it.
+    talk: { hold: [60, 60], move: 0.45, head: [0, 0], chest: 0.02, arms: [
+        { from: 'Hips', wrist: [0.12, 0.27, 0.27], fingers: [-0.2, 0.42, 0.9], elbow: [0.5, -1, -0.35], path: [0.05, 0, 0.05], beat: 1 },
+        { from: 'Hips', wrist: [0.13, 0.1, 0.17], fingers: [-0.4, -0.1, 0.9], elbow: [0.6, -0.8, -0.5], path: [0.03, 0, 0.03], beat: 0.45 }] },
 })
-const NAMES = Object.keys(MUSEUM_POSTURES)
+// `talk` is taken up when there is something to say, not from a whim.
+const NAMES = Object.keys(MUSEUM_POSTURES).filter(name => name !== 'talk')
 const SIDES = ['Left', 'Right']
+// Done now and then rather than stood in.
+const QUICK = new Set(['hair', 'watch', 'collar'])
 
 // Which postures a visitor likes, how long they go between them, and which
 // arm leads, from their seed (0..1).
 export function museumPostureHabits(seed = 0) {
     const random = museumRunRandom(Math.floor(seed * 0x100000000) ^ 0x1f83d9ab)
-    const likes = NAMES.map(name => (name === 'hair' ? 0.25 : 0.3) + random() * (name === 'hair' ? 0.4 : 1))
-    return { random, likes, lead: random() < 0.35 ? 0 : 1, patience: lerp(0.75, 1.5, random()) }
+    const likes = NAMES.map(name => (QUICK.has(name) ? 0.2 + random() * 0.4 : 0.3 + random()))
+    return { random, likes, lead: random() < 0.35 ? 0 : 1, patience: lerp(0.75, 1.5, random()), hands: lerp(0.45, 0.95, random()) }
 }
 
 export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0) {
@@ -62,6 +77,8 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0) {
     let applied = false
     let strength = 0
     let lead = habits.lead
+    let words = 0
+    let gestures = null
 
     function choose() {
         let total = 0
@@ -84,8 +101,10 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0) {
         },
         // `amount`: how free the visitor is to stand about (0 while walking,
         // emoting, seated or hemmed in).
-        update(delta, amount) {
+        // `talk` (0..1): in the middle of saying something.
+        update(delta, amount, talk = 0) {
             if (!available) return
+            words += delta
             if (amount < 0.5) {
                 // On the move again: drop the arms at once and start waiting afresh.
                 clock = 0
@@ -101,6 +120,19 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0) {
                 lead = random() < 0.2 ? 1 - habits.lead : habits.lead
                 until = clock + current.move + lerp(...current.hold, random())
             }
+            // Some things are said with the hands, some without.
+            if (talk < 0.3) gestures = null
+            else gestures ??= random() < habits.hands
+            const speaks = talk >= 0.3 && gestures
+            if (speaks && amount >= 0.5) {
+                if (!current) {
+                    state.name = 'talk'
+                    current = MUSEUM_POSTURES.talk
+                    progress = 0
+                    leaving = false
+                    until = Infinity
+                } else if (state.name !== 'talk') leaving = true
+            } else if (state.name === 'talk' && current && !speaks) leaving = true
             if (!current) {
                 state.weight = state.pitch = state.roll = state.chest = 0
                 return
@@ -138,6 +170,13 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0) {
                 goal.x += limb.sign * reach.wrist[0] / standScale
                 goal.y += reach.wrist[1] / standScale
                 goal.z += reach.wrist[2] / standScale
+                if (reach.beat) {
+                    // Never quite the same beat twice.
+                    const beat = Math.sin(words * 6.1 + index) * (0.6 + 0.4 * Math.sin(words * 1.7))
+                    goal.y += reach.beat * 0.055 * beat / standScale
+                    goal.x += limb.sign * reach.beat * 0.05 * Math.sin(words * 3.3 + 1.3 * index) / standScale
+                    goal.z += reach.beat * 0.03 * Math.sin(words * 2.3) / standScale
+                }
                 goal.lerp(wrist, 1 - w)
                 goal.x += limb.sign * reach.path[0] * arc / standScale
                 goal.y += reach.path[1] * arc / standScale
@@ -148,7 +187,8 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0) {
                 pole.lerp(aim, w)
                 pose.bendLimb(limb.arm, limb.elbow, limb.hand, goal, pole)
                 held.copy(limb.hand.quaternion)
-                pose.aimBone(limb.hand, limb.fingers, aim.set(limb.sign * reach.fingers[0], reach.fingers[1], reach.fingers[2]))
+                pose.aimBone(limb.hand, limb.fingers, aim.set(limb.sign * reach.fingers[0],
+                    reach.fingers[1] + (reach.beat ? 0.35 * reach.beat * Math.sin(words * 6.1 + index - 0.7) : 0), reach.fingers[2]))
                 limb.hand.quaternion.slerp(held, 1 - w)
             }
         },

@@ -157,7 +157,7 @@ const PLANKTON = [
 // `sand` is the caustic sand (its `userData.light` scales the caustics and
 // `userData.tide` turns them to glowing plankton); the refs are groups round
 // the sky and the light beams from the surface.
-export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme }) {
+export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme, shine }) {
     const anchor = useRef(null)
     const life = useHappenings(world, HAPPENINGS, visible)
     const sky = useDaylight(visible)
@@ -212,6 +212,8 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         }
         if (!lights.ready) return
         setLight(lights.spots[1], day * (1 + 0.9 * sun) * (1 - 0.6 * glow))
+        // The chest's gold (a desktop's third point light).
+        setLight(lights.points[2], shine.value)
         // By night the dome's own lamps carry the room.
         setLight(lights.hemi, (0.32 + 0.68 * day) * (1 + 0.25 * sun) * (1 - 0.55 * glow))
         setLight(lights.ambient, (0.42 + 0.58 * day) * (1 - 0.4 * glow))

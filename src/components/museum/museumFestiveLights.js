@@ -48,8 +48,8 @@ export const GARLAND_MATERIAL = new THREE.ShaderMaterial({
         vTone = seed;
         float twinkle = 0.7 + 0.3 * sin(museumAmbientTime * (0.6 + seed * 0.9) + seed * 40.0);
         float distance = -view.z;
-        vGlow = twinkle * lampGain * (1.0 - smoothstep(18.0, 40.0, distance));
-        gl_PointSize = clamp(44.0 / max(1.0, distance), 2.5, 10.0);
+        vGlow = twinkle * lampGain * (1.0 - smoothstep(30.0, 85.0, distance));
+        gl_PointSize = clamp(120.0 / max(1.0, distance), 4.0, 22.0);
     }
 `,
     fragmentShader: `

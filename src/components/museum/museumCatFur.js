@@ -37,10 +37,10 @@ export function createCatFurMaterial({ length, comb = [0, 0, -1], shells = CAT_F
             .replace('#include <common>', `#include <common>\nvarying float vFurHeight;\nvarying vec3 vFurRoot;\n${NOISE}`)
             .replace('#include <color_fragment>', `#include <color_fragment>
                 float furTuft = furNoise(vFurRoot * 130.0);
-                float furHair = furNoise(vFurRoot * 620.0) * 0.72 + furTuft * 0.28;
+                float furHair = furNoise(vFurRoot * 880.0) * 0.76 + furTuft * 0.24;
                 // Hairs thin toward their tips, and no two tufts are one length.
                 if (furHair < 0.3 + 0.44 * vFurHeight) discard;
-                diffuseColor.rgb *= mix(0.42, 1.45, vFurHeight * (0.6 + 0.6 * furTuft));`)
+                diffuseColor.rgb *= mix(0.5, 1.4, vFurHeight * (0.6 + 0.6 * furTuft));`)
     }
     material.customProgramCacheKey = () => 'museum-cat-fur'
     return material

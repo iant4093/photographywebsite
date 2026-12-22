@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { playMuseumSound } from '../../museumSound'
 import { InstanceColors, surfaceDetail } from '../kit'
+import { JETS, lavaGeysers } from './LairGeysers'
 import { alarmLevel, exhaustGeometry, exhaustMaterial } from './LairSilo'
 import { bodyGeometry, happeningMarks, prefersReducedMotion, setFlare, setLight, smooth, swell, useHappenings, usePuffs, useRoomLights, useSeason } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
@@ -297,21 +298,30 @@ const ALERT = new THREE.Color('#ff1c0c')
 const FIRE = new THREE.Color('#ff9a40')
 
 // `ambience` ({ surge, burn, warn, alarm }) is read by the theme's lava, veins, silo and glows.
-export function LairLife({ world, visible, ambience }) {
+export function LairLife({ world, visible, ambience, quality }) {
     const anchor = useRef(null)
     const life = useHappenings(world, HAPPENINGS, visible)
     const lights = useRoomLights(anchor)
     const season = useSeason()
     const marks = useRef({})
+    const jetMarks = useRef({})
     const reduced = useMemo(() => prefersReducedMotion(), [])
+    const geysers = useMemo(() => lavaGeysers(quality === 'high' ? 240 : 80), [quality])
+    useLayoutEffect(() => () => { geysers.geometry.dispose(); geysers.material.dispose() }, [geysers])
     useFrame(({ clock }) => {
         const surge = life.get('lair-surge')
+        geysers.visible = Boolean(surge) && !reduced
+        if (surge) geysers.material.uniforms.age.value = surge.elapsed
         ambience.surge = surge ? swell(surge.progress, 0.25, 0.4) * (0.85 + 0.15 * Math.sin(surge.elapsed * 1.7)) : 0
         if (visible && surge) {
             happeningMarks(surge, marks.current, SURGE_MARKS, mark => {
                 for (const side of [-1, 1]) playMuseumSound('lava-surge', { at: [side * 9.9, 0, mark.z], volume: mark.volume, reach: 16 })
             })
-        } else happeningMarks(null, marks.current)
+            if (!reduced) happeningMarks(surge, jetMarks.current, JET_MARKS, mark => playMuseumSound('lava-surge', { at: [mark.x, 0.5, mark.z], volume: 0.4, reach: 12 }))
+        } else {
+            happeningMarks(null, marks.current)
+            happeningMarks(null, jetMarks.current)
+        }
         if (!lights.ready) return
         // Red alert: the deck's own lamps fail to a glimmer and red light
         // throbs in their place, one side and then the other.
@@ -332,7 +342,9 @@ export function LairLife({ world, visible, ambience }) {
         <Steam life={life} active={visible} />
         <Gondola life={life} active={visible} />
         <TestBurn life={life} active={visible} ambience={ambience} />
+        <primitive object={geysers} />
         {season.festive && <FestiveLights />}
     </group>
 }
+const JET_MARKS = JETS.map(([side, z, at]) => ({ at, x: side * 10, z }))
 const SURGE_MARKS = [{ at: 0.2, z: -8, volume: 0.9 }, { at: 6.5, z: -18, volume: 0.6 }]

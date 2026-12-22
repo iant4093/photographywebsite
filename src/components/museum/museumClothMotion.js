@@ -170,7 +170,10 @@ export function createMuseumClothMotion(scene, bones, { seed = 0 } = {}) {
     const uniforms = { clothTrail: { value: new Vector3() }, clothSwing: { value: new Vector3() }, clothPivot: { value: new Vector3() },
         clothLegs: { value: Array.from({ length: 8 }, () => new Vector3()) }, clothAxis: { value: [new Vector3(), new Vector3()] } }
     // The skin shares this material; only the outfit gets the swing.
-    mesh.material = mesh.material.clone()
+    const worn = mesh.material
+    mesh.material = worn.clone()
+    // (A copy forgets how the cloth itself was finished: museumAvatarLook.)
+    mesh.material.onBeforeCompile = worn.onBeforeCompile
     sway(mesh.material, uniforms)
     // Lets development checks read the live swing.
     mesh.material.userData.clothSway = uniforms

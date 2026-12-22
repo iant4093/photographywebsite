@@ -282,4 +282,30 @@ describe('sitting down', () => {
         expect(Math.max(...steps)).toBeLessThan(0.12)
         expect(angles.at(-1)).toBeLessThan(1e-6)
     })
+
+    it('steps back onto a seat without a jump, the shoes on the floor until they are picked up', () => {
+        const { root, scene, bones, pose } = rig()
+        const change = createMuseumPoseChange(scene, bones, pose)
+        const was = bones.Hips.getWorldPosition(new Vector3())
+        const shoe = bones.RightFoot.getWorldPosition(new Vector3())
+        // The seat is behind them: the body is put there at once.
+        root.position.z = -0.58
+        change.capture({ seat: 'down' })
+        const at = new Vector3()
+        let last = was.clone()
+        let most = 0
+        for (let frame = 0; frame < 90; frame += 1) {
+            change.clear()
+            change.update(1 / 60)
+            root.updateMatrixWorld(true)
+            bones.Hips.getWorldPosition(at)
+            most = Math.max(most, at.distanceTo(last))
+            last = at.clone()
+            if (frame === 8) expect(bones.RightFoot.getWorldPosition(new Vector3()).distanceTo(shoe)).toBeLessThan(0.02)
+        }
+        expect(most).toBeLessThan(0.04)
+        expect(at.z).toBeCloseTo(was.z - 0.58, 3)
+        expect(scene.position.x).toBeCloseTo(0)
+        expect(change.state.left).toBe(0)
+    })
 })

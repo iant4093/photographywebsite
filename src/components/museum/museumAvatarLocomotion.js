@@ -18,7 +18,9 @@ function jointTurn(pose, bone) {
 
 // Reads how the visitor is moving across the floor and leans the body into
 // it: forward when setting off, back as it stops, into the turn, with the head
-// and eyes leading the new direction. Idle visitors now and then look at you.
+// and eyes leading the new direction. Standing, they look at the picture before
+// them or at whoever has their attention (museumAvatarCompany), and the chest
+// comes round after the eyes.
 export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     const spine = museumTorsoBones(bones)
     const turns = spine.map(bone => jointTurn(pose, bone))
@@ -40,8 +42,9 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     let applied = false
     let lastForwardSpeed = 0
     let clock = seed * 7
-    let nextLook = 1.5 + 3 * seed
-    let looking = false
+    // Where the attention was last, so it can be let go of gently.
+    const attended = new Vector3()
+    let chest = 0
     // A picture in front holds the eyes, which travel over it point by point.
     let absorbed = 0
     let nextPoint = 0
@@ -72,7 +75,7 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             saved.forEach(([bone, base]) => bone.quaternion.copy(base))
             applied = false
         },
-        update(delta, { riding = false, emoteWeight = 0, portal = false, viewer = null, art = null, eyeHeight = 1.6 } = {}) {
+        update(delta, { riding = false, emoteWeight = 0, portal = false, company = null, art = null, eyeHeight = 1.6 } = {}) {
             const parent = scene.parent
             parent.updateWorldMatrix(true, false)
             position.setFromMatrixPosition(parent.matrixWorld)
@@ -133,30 +136,27 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
                 gazeYaw += share * clamp(Math.atan2(target.x, target.z) + pointX / distance, -1.1, 1.1)
                 gazePitch += share * clamp(-Math.atan2(target.y + pointY - eyeHeight, distance), -.45, .35)
             }
-            if (viewer && free > .5 && state.speed < .35) {
+            const interested = company && free > .3 && state.speed < 2.6 ? company.weight : 0
+            if (interested) attended.set(company.x, company.y, company.z)
+            state.interest = damp(state.interest, interested, company?.eager ? 7 : 4.2, delta)
+            if (state.interest > .005) {
                 toLocal.copy(parent.matrixWorld).invert()
-                target.copy(viewer).applyMatrix4(toLocal)
-                const distance = Math.hypot(target.x, target.z)
-                const yaw = Math.atan2(target.x, target.z)
-                const near = distance < 5 && distance > .4 && Math.abs(yaw) < 1.75
-                if (clock > nextLook) {
-                    looking = near && !looking
-                    nextLook = clock + (looking ? 2.2 + 2.4 * ((Math.sin(clock * 3.1 + seed * 11) + 1) / 2) : 3 + 4 * ((Math.cos(clock * 2.3 + seed * 5) + 1) / 2))
-                }
-                if (!near) looking = false
-                state.interest = damp(state.interest, looking ? 1 : 0, 3.2, delta)
-                gazeYaw += state.interest * yaw
-                gazePitch += state.interest * clamp(-Math.atan2(target.y - eyeHeight, distance), -.45, .45)
-            } else state.interest = damp(state.interest, 0, 4, delta)
+                target.copy(attended).applyMatrix4(toLocal)
+                const distance = Math.max(.4, Math.hypot(target.x, target.z))
+                gazeYaw += state.interest * clamp(Math.atan2(target.x, target.z), -1.9, 1.9)
+                gazePitch += state.interest * clamp(-Math.atan2(target.y - eyeHeight, distance), -.45, .6)
+            }
+            // Past a glance the shoulders come round too, a moment later.
+            chest = damp(chest, state.speed < .35 ? clamp(gazeYaw - Math.sign(gazeYaw) * Math.min(Math.abs(gazeYaw), .3), -1, 1) * .5 * free * (riding ? .6 : 1) : 0, 3, delta)
             // The head keeps facing the way the visitor looks, not the way the hips turned.
-            state.gazeYaw = clamp(gazeYaw - .3 * state.stride, -1.6, 1.6)
+            state.gazeYaw = clamp(gazeYaw - .3 * state.stride - chest, -1.6, 1.6)
             state.gazePitch = gazePitch
 
-            if (Math.abs(state.lean) + Math.abs(state.tilt) + Math.abs(state.stride) < .0005) return
+            if (Math.abs(state.lean) + Math.abs(state.tilt) + Math.abs(state.stride) + Math.abs(chest) < .0005) return
             saved.forEach(([bone, base]) => base.copy(bone.quaternion))
             const share = 1 / turns.length
             // The spine unwinds most of the hip turn so the chest stays square to the view.
-            for (const apply of turns) apply(state.lean * share, -.55 * state.stride * share, state.tilt * share)
+            for (const apply of turns) apply(state.lean * share, (chest - .55 * state.stride) * share, state.tilt * share)
             // Keep the eyes level while the body leans.
             turnHead(-.45 * state.lean, -.15 * state.stride, -.5 * state.tilt)
             applied = true

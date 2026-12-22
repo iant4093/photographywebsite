@@ -5,6 +5,7 @@ import { Glow, LightBeam, surfaceDetail } from '../kit'
 import { bodyGeometry, prefersReducedMotion, setFlare, usePuffs } from './roomAmbience'
 import { swingLamp } from './LairReefShapes'
 import { Flare } from './roomAmbienceParts'
+import { alarmLevel } from './LairSilo'
 
 // The Island Lair's idle machinery (see LairTheme): lamps swinging on their
 // rods whenever the mountain shifts, warning beacons turning at their own
@@ -14,7 +15,9 @@ import { Flare } from './roomAmbienceParts'
 const LAMPS = [-3.5, -9.5].flatMap(z => [-6, 6].map(x => [x, z]))
 const PIVOT = 8.45
 
-function HangingLamps({ quality, ambience, darkSteel, warm }) {
+function HangingLamps({ quality, ambience, darkSteel, warm: rest }) {
+    const warm = useMemo(() => rest.clone(), [rest])
+    useEffect(() => () => warm.dispose(), [warm])
     const reduced = useMemo(() => prefersReducedMotion(), [])
     // Green enamel shades, chipped and sooty; a cage over the lamp.
     const { shade, bulb, rod, paint } = useMemo(() => {
@@ -38,6 +41,7 @@ function HangingLamps({ quality, ambience, darkSteel, warm }) {
     useEffect(() => () => { for (const item of [shade, bulb, rod, paint]) item.dispose() }, [shade, bulb, rod, paint])
     const meshes = useRef([])
     const beams = useRef([])
+    const halos = useRef(null)
     // Each hangs on a rod of its own length, so each has its own beat.
     const lamps = useMemo(() => LAMPS.map(([x, z], index) => ({ at: new THREE.Vector3(x, PIVOT, z), x: 0.03 * (index % 2 ? 1 : -1), z: 0.02, speedX: 0, speedZ: 0, stiffness: 7.2 + index * 0.55, phase: index * 2.1 })), [])
     const work = useMemo(() => ({ push: { x: 0, z: 0 }, base: new THREE.Matrix4(), part: new THREE.Matrix4(), turn: new THREE.Quaternion(), euler: new THREE.Euler(), one: new THREE.Vector3(1, 1, 1), at: new THREE.Vector3() }), [])
@@ -45,6 +49,17 @@ function HangingLamps({ quality, ambience, darkSteel, warm }) {
         const t = clock.elapsedTime
         const dt = Math.min(delta, 0.04)
         const { push, base, part, turn, euler, one, at } = work
+        // On red alert the bulbs gutter out and burn red, on the lights' own beat (LairLife).
+        const alert = alarmLevel(ambience.alarm)
+        const beat = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(t * 6.5)
+        warm.color.copy(rest.color).lerp(BULB_RED, alert).multiplyScalar(1 - alert * (0.85 - 0.85 * beat))
+        halos.current ??= beams.current.flatMap(group => group.children.map(({ material }) => [material, material.uniforms?.opacity.value ?? material.opacity, (material.uniforms?.colour.value ?? material.color)]).map(entry => [...entry, entry[2].clone()]))
+        for (const [material, opacity, colour, own] of halos.current) {
+            const level = opacity * (1 - alert * (0.8 - 1.6 * beat))
+            if (material.uniforms) material.uniforms.opacity.value = level
+            else material.opacity = level
+            colour.copy(own).lerp(BULB_RED, alert)
+        }
         // The mountain's own restlessness: faint always, shoving hard in a surge or a burn.
         const shake = (reduced ? 0.15 : 1) * (0.1 + 1.7 * ambience.surge + 1.1 * ambience.burn)
         lamps.forEach((lamp, index) => {
@@ -69,6 +84,7 @@ function HangingLamps({ quality, ambience, darkSteel, warm }) {
         </group>)}
     </group>
 }
+const BULB_RED = new THREE.Color('#ff2410')
 const HANG = { rod: new THREE.Matrix4().makeTranslation(0, -0.45, 0), shade: new THREE.Matrix4().makeTranslation(0, -1.25, 0), bulb: new THREE.Matrix4().makeTranslation(0, -1.47, 0) }
 const LAMP_BEAM = { from: [0, -1.5, 0], to: [0, -8.4, 0] }
 

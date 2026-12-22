@@ -61,7 +61,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         ],
         spots: [
             { color: '#ff5a2a', intensity: 90, position: [0, 8.6, -17], target: [0, 0, -14], angle: 0.8, distance: 18 },
-            { color: '#6fd2ff', intensity: 60, position: [0, 8.4, -20], target: [0, 4, -23.6], angle: 0.75, distance: 14 },
+            // Daylight or moonlight falling down the volcano's throat on to the torpedo.
+            { color: '#a9c8ff', intensity: 420, position: [-4.4, 13.5, -6.4], target: [-5, 0, -6.8], angle: 0.2, distance: 24 },
         ],
     },
     {
@@ -120,11 +121,11 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         pools: [[0, -9.4, 8, 8, '#3fd8ff', 0.1, 'ellipse', 0, true]],
         fog: { color: '#05070f', near: 40, far: 160 },
         light: { reflections: 2.2, ambient: '#34466e', ambientIntensity: 0.62, sky: '#8fc0ff', ground: '#1c2438', hemiIntensity: 1.05,
-            sun: '#cfe3ff', sunIntensity: 1.6, sunPosition: [14, 13, -30] },
+            sun: '#ffdcb4', sunIntensity: 0.95, sunPosition: [14, 13, -30] },
         // The ceiling's light panels first, then the crew stations' screens.
         points: [
-            { position: [0, 6.1, -5.6], color: '#d8e8ff', intensity: 32, distance: 14 },
-            { position: [0, 6.1, -13.0], color: '#d8e8ff', intensity: 32, distance: 14 },
+            { position: [0, 5.6, -5.6], color: '#d8e8ff', intensity: 30, distance: 14 },
+            { position: [0, 5.6, -13.0], color: '#d8e8ff', intensity: 30, distance: 14 },
             { position: [-5.4, 2.4, -9.85], color: '#4fc8ff', intensity: 10, distance: 8 },
             { position: [5.4, 2.4, -9.85], color: '#4fc8ff', intensity: 10, distance: 8 },
         ],
@@ -329,7 +330,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         // The lamps and the chest are lit by point lights; one broad, faint wash of sea light remains.
         pools: [[0, -12, 16, 20, '#5fe8ff', 0.05]],
         shadowStrength: 0.34,
-        fog: { color: '#0a4258', near: 8, far: 46 },
+        fog: { color: '#0a4258', near: 8, far: 62 },
         light: { reflections: 1.8, ambient: '#1d5a6e', ambientIntensity: 0.36, sky: '#5fe0ff', ground: '#0d2a2a', hemiIntensity: 0.5,
             sun: '#b8f2ff', sunIntensity: 1.7, sunPosition: [8, 20, -9] },
         spots: [
