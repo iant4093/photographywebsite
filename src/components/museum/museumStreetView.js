@@ -3,7 +3,6 @@ import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { museumSeason } from '../../utils/museumDaylight'
 import { museumHappeningAt, museumNow } from '../../utils/museumHappenings'
-import { CAR_CELL, FOLK_CELL, museumStreetWardrobe, paintStreetCars, paintStreetFolk } from './museumStreetLife'
 
 // The street outside the front doors. It is worked out in the door glass's own
 // shader (nothing is built or drawn beyond the glass): each pixel follows the
@@ -21,6 +20,9 @@ const SPAN = 36
 const HIGH = 11.25
 const NEAR_SPAN = 18
 const NEAR_HIGH = 9
+// The painted people's and vehicles' pictures, in metres (museumStreetLife.js, loaded once there is time to paint).
+export const FOLK_CELL = 2.4
+export const CAR_CELL = [5.4, 2.4]
 const LAMPS = [-2.7, 6.2]
 const TREES = [2.5, -6.4]
 
@@ -685,6 +687,16 @@ export function museumStreetSurprise(now, { snow, festive, rain }) {
 
 // Seconds the street runs ahead of the ambient clock (also for its light on the lobby floor).
 export const STREET_SHIFT = { value: 0 }
+// What each wears on their legs and arm, per season, as the glass needs them:
+// [trousers, sleeve] in the order they are painted.
+const WARDROBE = {
+    winter: [['#2a2430', '#8c1f2a'], ['#20242c', '#1f2c46'], ['#5a2f4c', '#d8a62c'], ['#3c342a', '#6a4a2c'], ['#2c3a50', '#b2502a'], ['#241f1c', '#1f4a3a']],
+    spring: [['#c9a78a', '#d86a86'], ['#4a4e58', '#7a8a9a'], ['#c9a78a', '#f0c040'], ['#6a5c48', '#8a9a6a'], ['#34486a', '#d8d2c4'], ['#7a4a3a', '#3f8f86']],
+    summer: [['#d2a184', '#d2a184'], ['#b8a88a', '#e8e4d8'], ['#d8ab90', '#e8604a'], ['#a08a68', '#c8d4dc'], ['#4a6a8c', '#d8a184'], ['#6b4230', '#6b4230']],
+    autumn: [['#4a3438', '#b0522c'], ['#2c3038', '#5a5048'], ['#5a4030', '#c03a2c'], ['#4a4032', '#7a6438'], ['#2f3c52', '#8a3a30'], ['#3a2a20', '#6a7a3c']],
+}
+export const museumStreetWardrobe = season => WARDROBE[season]
+
 // What comes off the trees in the wind.
 const FALLING = { spring: '#f8c6d8', autumn: '#d9762a' }
 const BLANK = () => {
@@ -753,12 +765,15 @@ export function createMuseumStreetGlass() {
         const clothes = museumStreetWardrobe(season)
         clothes.forEach(([trousers, sleeve], index) => { uniforms.streetLegs.value[index].set(trousers); uniforms.streetSleeves.value[index].set(sleeve) })
         uniforms.streetFall.value.set(FALLING[season] ?? '#000000')
+        // (Without it, should it fail to load, the street is simply empty.)
+        const life = import('./museumStreetLife').catch(() => null)
         let night = null
         const steps = [() => {
             const [day, lights] = paintHouses(snow, festive)
             night = lights
             show('streetDay', day)
-        }, () => show('streetNight', night), () => show('streetKerb', paintKerb(season)), () => show('streetFolk', paintStreetFolk(season, festive)), () => show('streetCars', paintStreetCars(season, festive))]
+        }, () => show('streetNight', night), () => show('streetKerb', paintKerb(season)), () => life.then(painter => painter && live && show('streetFolk', painter.paintStreetFolk(season, festive))),
+        () => life.then(painter => painter && live && show('streetCars', painter.paintStreetCars(season, festive)))]
         const next = () => {
             if (!live) return
             steps.shift()?.()
