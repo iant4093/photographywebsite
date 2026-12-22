@@ -123,6 +123,9 @@ export async function uploadMuseumTextures(gl, root, { cancelled = () => false, 
     }
 }
 
+// Programs already drawn with once, by any warm-up: the driver has them, so a
+// second room that shares them goes through in a few frames.
+const built = new WeakSet()
 const WARM_LAYER = 1
 const scissor = new THREE.Vector4()
 
@@ -167,16 +170,20 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             }
             const programs = programsOf(renderer, object)
             const ready = programs.every(program => (program ? program.isReady?.() ?? true : settled()))
-            const added = programs.filter(program => !drawn.has(program ?? object.material)).length
+            const added = programs.filter(program => !drawn.has(program ?? object.material) && !(program && built.has(program))).length
             if (!ready || (added && fresh + added > programsPerStep && fresh)) {
                 rest.push(object)
                 continue
             }
-            programs.forEach(program => drawn.add(program ?? object.material))
+            programs.forEach(program => {
+                drawn.add(program ?? object.material)
+                if (program) built.add(program)
+            })
             fresh += added
             batch.push(object)
         }
         waiting = rest
+        step.fresh = fresh
         return batch
     }
     const step = renderer => {
@@ -215,6 +222,8 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
         finish()
         return true
     }
+    // How many programs the last step was the first to draw with.
+    step.fresh = 0
     // Abandoned part way (the visitor arrived first): leave no layers behind.
     step.cancel = finish
     return step

@@ -962,7 +962,7 @@ function createMuseumRoomWarmup(gl, scene, camera, room) {
     interior?.traverse(object => {
         if (object.isMesh || object.isPoints || object.isLine || object.isSprite) objects.push(object)
     })
-    if (!objects.length) return { step: () => true, cancel() {} }
+    if (!objects.length) return { step: () => true, fresh: () => 0, cancel() {} }
     const warmCamera = camera.clone()
     const depth = Math.max(3.2, Math.min(room.depth * 0.48, room.depth - 1.4))
     warmCamera.position.set(room.innerX + room.side * depth, 2.45, room.centerZ)
@@ -970,6 +970,7 @@ function createMuseumRoomWarmup(gl, scene, camera, room) {
     const draw = museumWarmDraw(scene, warmCamera, { gl, objects })
     return {
         cancel: draw.cancel,
+        fresh: () => draw.fresh,
         // Runs just before the normal scene draw, which replaces the warmup pixel.
         step() {
             const { visible } = interior
@@ -6192,17 +6193,19 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             pendingRoomWarmup.current = () => {
                 try {
                     warmup ??= createMuseumRoomWarmup(gl, scene, camera, room)
-                    if (!warmup.step()) return
+                    const done = warmup.step()
+                    if (!done) return warmup.fresh()
                 } catch (error) {
                     pendingRoomWarmup.current = null
                     warmup?.cancel()
                     signal.removeEventListener('abort', cancel)
                     reject(error)
-                    return
+                    return 0
                 }
                 pendingRoomWarmup.current = null
                 signal.removeEventListener('abort', cancel)
                 resolve()
+                return 0
             }
             signal.addEventListener('abort', cancel, { once: true })
             requestMuseumFrames()
@@ -6217,8 +6220,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // and leave room between two of them while somebody is walking.
         roomWarmupRest.current -= 1
         if (roomWarmupRest.current > 0 || delta > 0.04) return
-        roomWarmupRest.current = exploring ? 5 : 1
-        run()
+        // (Only after one that was new: the rest cost no more than any draw.)
+        roomWarmupRest.current = run() && exploring ? 5 : 1
     })
     const preparationFailed = useCallback(() => onRendererStatus?.('restart'), [onRendererStatus])
     // (From behind the start screen on: most of it is done before the first step.)
