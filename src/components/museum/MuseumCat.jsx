@@ -589,6 +589,7 @@ function catWash(time, out) {
     return out
 }
 
+const lerpTo = THREE.MathUtils.lerp
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 
 // Whether either place is on screen and near enough to notice.
@@ -625,6 +626,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
     const head = useRef(null)
     const tongue = useRef(null)
     const collar = useRef(null)
+    const roller = useRef(null)
     const ears = useRef([])
     const eyes = useRef([])
     const pupils = useRef([])
@@ -976,6 +978,11 @@ export default function MuseumCat({ layout, active, pose: player }) {
 
         root.current.position.set(x, y, z)
         root.current.rotation.y = cat.heading
+        // Over it goes, about the middle of its body, and squirms there from side to side.
+        const over = pose.roll + 0.38 * smooth(1.6, 2.4, pose.roll) * Math.sin(time * 2.7) * (0.6 + 0.4 * Math.sin(time * 0.9))
+        const deep = 0.1 * Math.min(1, pose.roll)
+        roller.current.rotation.z = over
+        roller.current.position.set(deep * Math.sin(over), deep * (1 - Math.cos(over)) - 0.028 * Math.sin(Math.min(Math.PI, over)), 0)
         const spot = live.current.position
         spot[0] = x
         spot[1] = y + 0.28 - pose.flat * 0.1
@@ -1027,6 +1034,14 @@ export default function MuseumCat({ layout, active, pose: player }) {
             const ahead = front ? 0.085 : 0.095
             SPARE.set(JOINT.x + Math.sin(FRAME.yaw) * ahead - side * 0.008 * Math.cos(FRAME.yaw), 0.02, JOINT.z + Math.cos(FRAME.yaw) * ahead + side * 0.008 * Math.sin(FRAME.yaw))
             AIM.lerp(SPARE, pose.tuck)
+            if (pose.roll > 0.05) {
+                // On its back: paws held up over it, curled at the wrist, each batting at nothing in its own time.
+                const bat = Math.sin(time * (front ? 5.1 : 2.6) + index * 2.1) * (0.5 + 0.5 * Math.sin(time * 0.8 + index))
+                SPARE.set(JOINT.x + side * 0.02, JOINT.y - (front ? 0.125 : 0.15) - 0.035 * bat, JOINT.z + (front ? 0.075 + 0.05 * bat : 0.06 - 0.03 * bat))
+                const up = Math.min(1, pose.roll / 1.6)
+                AIM.lerp(SPARE, up)
+                toes = lerpTo(toes, front ? 0.9 + 0.4 * bat : 0.5, up)
+            }
             if (airborne) {
                 // Stretched out in the leap; the front paws reach for the landing.
                 SPARE.set(JOINT.x, JOINT.y - (front ? 0.13 : 0.15), JOINT.z + (front ? 0.15 : -0.15))
@@ -1112,7 +1127,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         head.current.position.set(NECK.x, NECK.y + 0.008, NECK.z)
         head.current.rotation.set(pose.head + lean * 0.4 - cat.lookPitch * (cat.petted ? 0.2 : 0.75) + stride * 0.065 * Math.sin(beat * 2 + 2.4) + pose.groom * wash.nod + pawUp * 0.28,
             NECK.yaw + cat.lookYaw * 0.6 + pose.groom * wash.turn + nuzzle * 0.22,
-            pose.groom * wash.tilt + nuzzle * 0.3 + sleeping * 0.22 - cat.lookYaw * 0.12, 'YXZ')
+            pose.groom * wash.tilt + nuzzle * 0.3 + sleeping * 0.22 - cat.lookYaw * 0.12 - pose.roll * 0.52, 'YXZ')
         // Its collar sits where the neck narrows, the bell swinging a little with each step.
         catSpineAt(spine, CAT_SPINE.neck - 0.045, FRAME)
         collar.current.position.set(FRAME.x, FRAME.y, FRAME.z)
@@ -1249,6 +1264,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
                     <planeGeometry args={[1, 1]} />
                     <meshBasicMaterial map={kit.shadow} transparent depthWrite={false} opacity={0.5} />
                 </mesh>
+                <group ref={roller}>
                 <mesh geometry={kit.body} material={kit.coat} />
                 <Fur kit={kit} geometry={kit.body} hair="longHair" />
                 <group ref={head}>
@@ -1276,6 +1292,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
                 {[-1, 1].map(side => <HindLeg key={`r${side}`} kit={kit} side={side} onRef={setLeg} onJoint={setJoint} />)}
                 <group ref={tailRoot}>
                     <TailChain kit={kit} onRef={setTail} index={0} />
+                </group>
                 </group>
             </group>
             {[0, 1, 2].map(index => (

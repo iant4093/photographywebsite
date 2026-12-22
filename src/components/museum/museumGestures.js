@@ -146,14 +146,18 @@ export function museumLaughPose(seconds) {
     }
 }
 
-const POINT_TURN = museumCurve([[0, 0], [.10, -.35], [.31, -1.25], [.54, 1.30], [.70, .90], [.92, .98], [1.07, .62], [1.21, 1.28],
-    [1.36, .93], [1.72, .98], [2.06, -.03], [2.17, -.05], [2.29, 0]])
+const POINT_TURN = museumCurve([[0, 0], [.10, -.35], [.31, -1.25], [.54, 1.30], [.70, .86], [.88, .80], [1.06, .20], [1.22, 1.46],
+    [1.36, .90], [1.50, 1.16], [1.72, .90], [2.06, -.06], [2.17, -.05], [2.29, 0]])
 const POINT_COCK = museumCurve([[.02, 0], [.30, 1], [.40, .86], [.56, 0]])
-const POINT_REACH = museumCurve([[.28, 0], [.40, .40], [.52, 1.055], [.64, .955], [.80, 1], [1.02, .955], [1.09, .90], [1.20, 1.05], [1.34, .97],
-    [1.70, .985], [1.80, .93], [2.12, .08], [2.27, 0]])
+const POINT_REACH = museumCurve([[.28, 0], [.40, .40], [.52, 1.055], [.64, .955], [.80, 1], [.94, .94], [1.08, .70], [1.22, 1.08], [1.34, .95],
+    [1.47, 1.03], [1.70, .97], [1.80, .93], [2.12, .08], [2.27, 0]])
 const POINT_HEAD = museumCurve([[0, 0], [.14, .4], [.34, .65], [.58, -.75], [.78, .1], [1.06, -.35], [1.22, .85], [1.44, .1], [1.9, .2], [2.3, 0]])
 
+// Between the two jabs a look round at whoever it is for: that one, there!
+const POINT_GLANCE = museumCurve([[.72, 0], [.92, 1], [1.06, .95], [1.22, -.08], [1.34, 0]])
+
 export function museumPointFrame(seconds) {
+    const glance = POINT_GLANCE(seconds)
     const hips = POINT_TURN(seconds + .025)
     const chest = POINT_TURN(seconds - .025)
     const trailing = POINT_TURN(seconds - .10)
@@ -165,7 +169,7 @@ export function museumPointFrame(seconds) {
         hip: [-.045 * Math.max(0, hips) + .035 * Math.min(0, hips), -.068 * Math.abs(hips), (hips > 0 ? .100 : .09) * hips],
         pelvis: [.055 * hips, .25 * hips, .045 * hips],
         spine: [.130 * chest + .02 * Math.max(0, -chest), .40 * chest, .060 * chest],
-        head: [.13 * POINT_HEAD(seconds) - .08 * Math.max(0, trailing), -.54 * trailing, -.070 * trailing + .03 * POINT_HEAD(seconds - .08)],
+        head: [.13 * POINT_HEAD(seconds) - .08 * Math.max(0, trailing), -.54 * trailing + 1.05 * glance, -.070 * trailing + .03 * POINT_HEAD(seconds - .08) + .12 * glance],
         clavicles: [{ up: .015, forward: -.06 * chest }, { up: .05 * Math.max(0, chest), forward: .15 * chest }],
         arms: [{
             weight: .85 * between(seconds, .08, .38, 1.74, 2.3),
@@ -174,7 +178,7 @@ export function museumPointFrame(seconds) {
             hand: [-.04, -.90, .40], thumb: [-.40, .20, .89],
             curl: [.46, .56, .64, .70], spread: 0, thumbIn: .42,
         }, null],
-        feet: [{ forward: 0, lift: 0, heel: .52 * step }, {
+        feet: [{ forward: 0, lift: 0, heel: .52 * step + .25 * between(seconds, 1.08, 1.2, 1.24, 1.42) }, {
             forward: .27 * step,
             lift: .120 * (between(seconds, .28, .36, .38, .50) + between(seconds, 1.76, 1.88, 1.92, 2.07)),
             heel: -.22 * between(seconds, .36, .44, .46, .56),
@@ -229,6 +233,8 @@ export function museumClapFrame(seconds) {
 }
 
 const LANDING = museumCurve([[.615, 0], [.672, .30], [.728, 1], [.772, .84], [.845, .25], [.905, -.10], [.955, .02], [1, 0]])
+// Stuck it: chest out, arms flung up and wide, and held for a beat.
+const LANDING_PRIDE = museumCurve([[.765, 0], [.78, .02], [.838, 1.10], [.862, .97], [.885, .98], [.94, .52], [1, 0]])
 const LANDING_ARMS = museumCurve([[.60, 0], [.70, .55], [.765, 1], [.83, .72], [.92, .10], [1, 0]])
 
 export function museumFlipFrame(progress) {
@@ -238,20 +244,22 @@ export function museumFlipFrame(progress) {
     const skull = LANDING(progress - .045)
     const swing = LANDING_ARMS(progress)
     const upright = smootherstep(progress, .612, .745)
+    const pride = LANDING_PRIDE(progress)
     const arm = {
-        weight: MathUtils.clamp(swing * 1.15, 0, 1) * (1 - smootherstep(progress, .90, .99)),
-        upper: [.42 - .10 * chest, -.52 - .25 * (1 - swing), .34 + .42 * swing],
-        fore: [.22, -.30 + .30 * swing, .88],
-        hand: [.10, -.22 + .28 * LANDING_ARMS(progress - .02), .95], thumb: [-.75, .65, .10],
-        curl: [.20, .26, .33, .40], spread: .16, thumbIn: .12,
+        weight: Math.max(MathUtils.clamp(swing * 1.15, 0, 1) * (1 - smootherstep(progress, .90, .99)), MathUtils.clamp(pride * 1.4, 0, 1)),
+        upper: mix([.42 - .10 * chest, -.52 - .25 * (1 - swing), .34 + .42 * swing], [.80, .46, .10], pride),
+        fore: mix([.22, -.30 + .30 * swing, .88], [.46, .88, .12], pride),
+        hand: mix([.10, -.22 + .28 * LANDING_ARMS(progress - .02), .95], [.62, .78, .05], pride),
+        thumb: mix([-.75, .65, .10], [-.6, .3, -.7], pride),
+        curl: [.20, .26, .33, .40].map(fold => fold * (1 - .6 * pride)), spread: .16 + .2 * pride, thumbIn: .12,
     }
     return {
         load,
         capture: 1 - upright,
         hip: [0, -.085 * load - .255 * landing, -.03 * load - .105 * landing],
         pelvis: .38 * landing * upright,
-        spine: .34 * chest * upright,
-        head: -.42 * skull * upright,
+        spine: .34 * chest * upright - .20 * pride,
+        head: -.42 * skull * upright - .10 * pride,
         arms: [arm, { ...arm, upper: arm.upper.map((value, axis) => value + [.05, .07, -.06][axis]) }],
     }
 }
@@ -274,7 +282,7 @@ export function museumEmoteFace(action) {
     }
     if (id === 'backflip') {
         const effort = between(seconds, .25, .6, .8, 1.15)
-        const proud = between(seconds, 1.42, 1.64, 1.78, 1.93)
+        const proud = between(seconds, 1.40, 1.58, 1.82, 1.93)
         return { smile: .58 * proud, jaw: .08 * effort, squint: .40 * effort }
     }
     if (id === 'worm') return { smile: .30 * between(seconds, .5, 1, 4.6, 5.3), jaw: .10 * between(seconds, .8, 1.1, 4, 4.4), squint: .18 }

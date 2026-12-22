@@ -60,6 +60,8 @@ describe('the cat at rest', () => {
             expect(museumCatRestPose(pose, 0.1, seconds)).toBe('stand')
             expect(museumCatRestPose(pose, seconds - 0.1, seconds)).toBe('stand')
         }
+        const roll = Array.from({ length: 24 }, (_, step) => museumCatRestPose('roll', step / 2, 12)).filter((pose, index, all) => pose !== all[index - 1])
+        expect(roll).toEqual(['stand', 'sit', 'loaf', 'roll', 'loaf', 'sit', 'stand'])
         const nap = Array.from({ length: 52 }, (_, step) => museumCatRestPose('loaf', step / 2, 26)).filter((pose, index, all) => pose !== all[index - 1])
         expect(nap).toEqual(['stand', 'sit', 'loaf', 'sleep', 'loaf', 'stand', 'bow', 'arch', 'stand'])
     })

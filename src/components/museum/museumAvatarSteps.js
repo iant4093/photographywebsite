@@ -42,6 +42,10 @@ export const MUSEUM_AVATAR_STEPS = Object.freeze({
     brakeDip: 0.075,
     // Most the hips come down for a leg at full stretch (m).
     mostDrop: 0.11,
+    // Standing, the leg that bears the weight is all but straight (share of its
+    // length); the captures stand with both knees bent. Most it lifts the hips (m).
+    tall: 0.986,
+    mostRise: 0.075,
     // Beyond this a foot is let go of altogether (a teleport, a shove).
     lost: 1.1,
 })
@@ -69,9 +73,14 @@ const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 
 // `standScale` turns rig units into metres. The rig faces its own +Z and must
 // be standing in its idle pose, which is what the feet come back to.
-export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed = null, phases = [0, 0.5] } = {}) {
+export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed = null, phases = [0, 0.5], character = null } = {}) {
     const config = MUSEUM_AVATAR_STEPS
     const style = seed == null ? null : museumFootingStyle(seed)
+    if (style && character?.stride) {
+        style.stride *= character.stride
+        style.width += character.width
+        style.toeOut += character.toeOut
+    }
     const hips = bones.Hips
     const feet = ['Left', 'Right'].map(side => ({
         thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'], toe: bones[side + 'ToeBase'],
@@ -119,7 +128,9 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         hips.position.y = y
         pose.position(hips)
     }
-    const state = { stepping: -1, steps: 0, weight: 0, slip: 0, standing: true, drop: 0 }
+    const state = { stepping: -1, steps: 0, weight: 0, slip: 0, standing: true, drop: 0, rise: 0 }
+    // (Only a rig that would otherwise stand on bent knees needs solving while it is still.)
+    const standsTall = available && feet.every(foot => pose.position(foot.thigh).distanceTo(foot.restAnkle) < foot.length * (config.tall - 0.004))
     const sink = createMuseumSpring(120, 0.55)
     let held = false
     let applied = false
@@ -127,6 +138,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
     let striding = 1
     let last = 1
     let drop = 0
+    let rise = 0
 
     // Where the pose has this foot, in the rig and on the gallery's floor.
     function read(foot, lead) {
@@ -137,7 +149,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             // This visitor's own way of setting it down.
             const own = 1 - lead.still
             const raised = Math.max(0, Math.min(heelUp(foot), ballUp(foot)) - 0.02)
-            point.set(foot.sign * style.width * own / standScale, raised * (style.lift - 1) * own / standScale, (foot.ankle.z - foot.restAnkle.z) * (style.stride - 1) * own)
+            point.set(foot.sign * style.width * own / standScale, raised * (style.lift - 1) * own / standScale, (foot.ankle.z - foot.restAnkle.z) * (style.stride * lead.shorten - 1) * own)
             foot.ankle.add(point)
             foot.ball.add(point).sub(foot.ankle)
             turn.setFromAxisAngle(up, foot.sign * style.toeOut * own)
@@ -289,12 +301,13 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         lift(feet[next], next, lerp(config.duration, config.quickest, hurry))
     }
 
-    const lead = { x: 0, z: 0, aheadX: 0, aheadZ: 0, still: 1, yaw: 0 }
+    const lead = { x: 0, z: 0, aheadX: 0, aheadZ: 0, still: 1, yaw: 0, shorten: 1 }
 
     return {
         state,
         // Share of the usual stride this visitor's covers, `striding` 0..1.
-        stride: striding => (style ? 1 + (style.stride - 1) * striding : 1),
+        // `shorten`: smaller steps still, creeping or going backwards.
+        stride: (striding, shorten = 1) => (style ? 1 + (style.stride * shorten - 1) * striding : 1),
         // The foot (0 left, 1 right) that is further back, to set off with.
         trailing() {
             return feet[0].away > feet[1].away + 0.02 ? 0 : feet[1].away > feet[0].away + 0.02 ? 1 : 1 - last
@@ -313,13 +326,15 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         // the air, dancing); `standing` how much of the pose is standing rather
         // than striding. `braking` has the visitor coming to a stop, `vx`, `vz`
         // are its speed across the floor (m/s), `cycle` its count of strides. Runs once the rig is posed and turned.
-        update(delta, amount, { standing = 1, braking = false, vx = 0, vz = 0, cycle = 0 } = {}) {
+        update(delta, amount, { standing = 1, braking = false, vx = 0, vz = 0, cycle = 0, shorten = 1 } = {}) {
+            lead.shorten = shorten
             state.weight = amount
             if (!available || amount < 0.02 || !(delta > 0)) {
                 held = false
                 state.stepping = -1
                 sink.reset()
                 drop = 0
+                rise = 0
                 return
             }
             scene.updateWorldMatrix(true, false)
@@ -378,7 +393,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             // The knees take a stop, and give a little for a leg at full stretch.
             const sunk = sink.step(state.standing && braking ? config.brakeDip * smoothstep(speed, 0.3, 2.6) : 0, delta)
             const quiet = state.standing && state.stepping < 0 && standing > 0.995 && Math.abs(sunk) + drop < 0.0005
-            if (quiet && state.slip < 0.0015 && feet.every(atRest)) return
+            if (quiet && !standsTall && state.slip < 0.0015 && feet.every(atRest)) return
 
             applied = true
             hipsPosition.copy(hips.position)
@@ -388,6 +403,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             const arc = moving ? Math.sin(Math.PI * moving.step) : 0
             const upright = smoothstep(standing, 0.6, 1)
             let short = 0
+            let room = config.mostRise / standScale
             for (const foot of feet) {
                 pose.position(foot.knee, foot.plane).sub(pose.position(foot.thigh, point))
                 foot.plane.z += 0.16
@@ -441,11 +457,15 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
                 const across = Math.hypot(foot.goal.x - point.x, foot.goal.z - point.z)
                 const most = foot.length * 0.992
                 short = Math.max(short, point.y - foot.goal.y - Math.sqrt(Math.max(0, most * most - across * across)))
+                const straight = foot.length * config.tall
+                if (foot !== moving) room = Math.min(room, foot.goal.y + Math.sqrt(Math.max(0, straight * straight - across * across)) - point.y)
             }
             drop = damp(drop, clamp(short, 0, config.mostDrop / standScale), 26, delta)
+            rise = damp(rise, state.standing ? Math.max(0, room) * upright * (1 - smoothstep(sunk, 0.004, 0.03)) : 0, 9, delta)
+            state.rise = rise * standScale
             state.drop = (drop + sunk / standScale) * standScale
             offset.set(moving ? -moving.sign * config.shift * arc / standScale : 0,
-                -config.dip * arc / standScale - drop - sunk / standScale, 0).multiplyScalar(amount / unit)
+                -config.dip * arc / standScale - drop - sunk / standScale + rise, 0).multiplyScalar(amount / unit)
             hips.position.add(offset.applyQuaternion(toHipsParent))
             if (style && !state.standing) {
                 // Up and over each standing foot, more or less than the clip has it.

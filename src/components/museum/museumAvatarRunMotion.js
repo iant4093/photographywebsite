@@ -93,7 +93,7 @@ function jitter(seed, step, channel) {
 }
 
 // `phases` are the walk's left and right foot contacts as shares of its cycle.
-export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0, 0.5] } = {}) {
+export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0, 0.5], held = null } = {}) {
     const config = MUSEUM_AVATAR_RUN_MOTION
     const carriage = museumRunCarriage(seed)
     const spine = museumTorsoBones(bones)
@@ -201,12 +201,14 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
                 // Mostly behind: a hand pumped higher in front would rise past the head.
                 const extra = active * gait * (state.drive * config.drive + shown * own) * swing * s * (s > 0 ? 0.45 : 1)
                 // Shoulder flexion is negative pitch about the rig's side axis.
+                // A hand in a pocket stays there until its owner runs.
+                const free = held?.[which] ? Math.max(run, jog) : 1
                 // Turning to the left, the left arm is left in front and the right one behind.
                 const trail = active * state.swirl * limb.sign * (which ? 0.85 : 1)
-                limb.arm?.(-(extra + active * state.brake + trail), 0,
-                    limb.sign * (active * Math.abs(state.swirl) * config.swirlOut - striding * carriage.armIn))
+                limb.arm?.(-free * (extra + active * state.brake + trail), 0,
+                    free * limb.sign * (active * Math.abs(state.swirl) * config.swirlOut - striding * carriage.armIn))
                 // Elbows bend a little more as the arms swing on through a stop.
-                limb.forearm?.(-(striding * carriage.elbow + active * (state.brake * 0.6 + 0.5 * Math.abs(state.swirl))), 0, 0)
+                limb.forearm?.(-free * (striding * carriage.elbow + active * (state.brake * 0.6 + 0.5 * Math.abs(state.swirl))), 0, 0)
             }
         },
     }

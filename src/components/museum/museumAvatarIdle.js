@@ -80,7 +80,7 @@ export function createMuseumAvatarIdle(pose, bones, seed) {
         update(delta, amount, riding, speed = 0) {
             clock += delta
             const running = riding ? 0 : MathUtils.smoothstep(speed, 2.4, 4.6)
-            effort = MathUtils.damp(effort, running, running > effort ? 0.7 : 0.2, delta)
+            effort = MathUtils.damp(effort, running, running > effort ? 0.5 : 0.2, delta)
             state.effort = effort
             breathing += delta * (1 + 2.1 * effort)
             if (clock >= nextShift) {
@@ -109,7 +109,7 @@ export function createMuseumAvatarIdle(pose, bones, seed) {
             savedLimbs.forEach(([bone, base]) => base.copy(bone.quaternion))
             contacts.forEach(contact => contact.save())
             const sway = state.weight
-            const inhale = state.breath * (1 + 2.6 * effort)
+            const inhale = state.breath * (1 + 4.6 * effort)
             if (!riding) {
                 // Onto one leg, that hip pushed out and up, the other knee going soft.
                 pelvisOffset.set(0.062 * sway, -0.026 * Math.abs(sway) - 0.008 * strength, 0.009 * inhale - 0.012 * Math.abs(sway))

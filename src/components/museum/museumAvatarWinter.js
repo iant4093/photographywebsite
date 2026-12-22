@@ -42,7 +42,8 @@ export function museumScarfShape(points, neck, head, seed = 0) {
         const x = points[i] - lean(y, 'x')
         const z = points[i + 2] - lean(y, 'z')
         const far = Math.hypot(x, z)
-        if (far > 0.094) continue
+        // Shoulders, not neck; but an open collar's points stand further out than that in front.
+        if (far > (z > 0.015 ? 0.14 : 0.094)) continue
         const way = Math.floor((Math.atan2(x, z) / TAU + 1) * ways) % ways
         out[way] = Math.max(out[way], far)
     }
@@ -192,13 +193,13 @@ function scarfGeometry(source, scene, body, bones, seed) {
     const points = []
     const point = new Vector3()
     scene.traverse(mesh => {
-        if (!mesh.isSkinnedMesh || mesh.material.transparent || mesh.material.alphaTest) return
+        if (!mesh.isSkinnedMesh || mesh.material.transparent || mesh.material.alphaTest || mesh.name === 'scarf') return
         for (let vertex = 0; vertex < mesh.geometry.attributes.position.count; vertex += 1) {
             mesh.getVertexPosition(vertex, point).applyMatrix4(mesh.matrixWorld)
             points.push(point.x, point.y, point.z)
         }
     })
-    const joint = bone => bone.getWorldPosition(new Vector3())
+    const joint = bone => new Vector3().setFromMatrixPosition(bone.matrixWorld)
     const neck = joint(bones.Neck)
     const { position, uv, index } = museumScarfShape(points, neck, joint(bones.Head), seed)
     const heights = [bones.Neck, bones.Spine2, bones.Spine1].map(bone => joint(bone).y)
@@ -253,12 +254,13 @@ function puffTexture() {
     return puff
 }
 
-// Breath on the air of a cold room: a few soft puffs that leave the mouth,
-// slow, spread and are gone. They stay where they were breathed as the visitor walks on.
+// Breath on the air of a cold room: a thin puff that shows a hand's width in
+// front of the lips, slows, spreads and is gone. It stays where it was breathed as
+// the visitor walks on.
 function createBreath(scene, bones, random) {
     // The way the face points, in the head's own frame (the rig faces +z).
     const face = new Vector3(0, 0, 1).applyQuaternion(bones.Head.getWorldQuaternion(new Quaternion()).invert())
-    const puffs = Array.from({ length: 4 }, () => {
+    const puffs = Array.from({ length: 2 }, () => {
         const sprite = new Sprite(new SpriteMaterial({ map: puffTexture(), color: '#e9eef4', transparent: true, opacity: 0, depthWrite: false }))
         sprite.name = 'breath'
         sprite.visible = false
@@ -281,20 +283,19 @@ function createBreath(scene, bones, random) {
             if (!mount) return
             if (puffs[0].sprite.parent !== mount) for (const { sprite } of puffs) mount.add(sprite)
             clock += delta
-            const breath = lerp(3.4, 1.05, effort)
+            const breath = lerp(3.6, 1.15, effort)
             if (clock > breath) {
-                // One breath out is two puffs, close together.
                 const item = puffs[next]
                 next = (next + 1) % puffs.length
-                clock = next % 2 ? breath - 0.16 : -0.25 * random()
+                clock = -0.5 * random()
                 item.age = 0
-                item.life = lerp(1.9, 1.1, effort) * (0.85 + 0.3 * random())
+                item.life = lerp(1.7, 1, effort) * (0.85 + 0.3 * random())
                 item.size = 0.8 + 0.4 * random() + 0.3 * effort
                 bones.Head.updateWorldMatrix(true, false)
                 ahead.copy(face).transformDirection(bones.Head.matrixWorld)
-                item.at.setFromMatrixPosition(bones.Head.matrixWorld).addScaledVector(ahead, 0.15)
-                item.at.y += 0.015
-                item.drift.copy(ahead).multiplyScalar(0.34 + 0.1 * random() + 0.75 * speed)
+                item.at.setFromMatrixPosition(bones.Head.matrixWorld).addScaledVector(ahead, 0.235)
+                item.at.y += 0.005
+                item.drift.copy(ahead).multiplyScalar(0.42 + 0.14 * random() + 0.35 * effort + 0.75 * speed)
                 item.drift.y += 0.02
             }
             for (const item of puffs) {
@@ -310,8 +311,8 @@ function createBreath(scene, bones, random) {
                 item.sprite.visible = true
                 item.sprite.position.copy(item.at)
                 mount.worldToLocal(item.sprite.position)
-                item.sprite.scale.setScalar(item.size * (0.06 + 0.3 * Math.sqrt(t)))
-                item.sprite.material.opacity = 0.34 * smoothstep(t, 0, 0.1) * (1 - t) ** 1.4
+                item.sprite.scale.setScalar(item.size * (0.05 + 0.26 * t ** 0.7))
+                item.sprite.material.opacity = lerp(0.36, 0.5, effort) * smoothstep(t, 0, 0.18) * (1 - t) ** 1.2
             }
         },
         dispose() {
@@ -323,34 +324,63 @@ function createBreath(scene, bones, random) {
     }
 }
 
-// `update` puts the scarf on in the cold, and takes it off. Make it before
-// anything else poses the rig or finishes the clothes a second time.
+// One fitting a frame, however many walk into the snow together.
+let nextFitting = 0
+
+// `update` puts the scarf on in the cold, and takes it off. It is only knitted
+// when somebody first steps into a cold room; make this while the rig stands in
+// its rest pose, which is what the scarf will be fitted to.
 export function createMuseumWinterWear(source, scene, bones, seed = 0, modelSeed = 0) {
     let body = null
+    const skeletons = new Set()
     scene.traverse(mesh => {
-        if (!body && mesh.isSkinnedMesh && /_body$/.test(mesh.material?.name)) body = mesh
+        if (!mesh.isSkinnedMesh) return
+        skeletons.add(mesh.skeleton)
+        if (!body && /_body$/.test(mesh.material?.name)) body = mesh
     })
     if (!body || !bones.Neck || !bones.Spine2 || !bones.Spine1 || typeof document === 'undefined') return { update() {}, dispose() {} }
+    scene.updateMatrixWorld(true)
+    const rest = new Map()
+    for (const skeleton of skeletons) for (const bone of skeleton.bones) if (!rest.has(bone)) rest.set(bone, bone.matrixWorld.clone())
+    const cloth = body.material
     const random = museumRunRandom(Math.floor(seed * 0x100000000) ^ 0x3c2d1e0f)
     const colour = COLOURS[Math.floor(random() * COLOURS.length)]
-    const scarf = new SkinnedMesh(scarfGeometry(source, scene, body, bones, modelSeed), woolMaterial(body.material, colour))
-    scarf.name = 'scarf'
-    scarf.bind(body.skeleton, body.bindMatrix)
-    scarf.position.copy(body.position)
-    scarf.quaternion.copy(body.quaternion)
-    scarf.scale.copy(body.scale)
-    scarf.boundingSphere = scarf.geometry.boundingSphere
-    scarf.boundingBox = scarf.geometry.boundingBox
-    scarf.frustumCulled = false
-    scarf.castShadow = body.castShadow
-    scarf.receiveShadow = body.receiveShadow
-    scarf.visible = false
-    body.parent.add(scarf)
     const breath = createBreath(scene, bones, random)
+    let scarf = null
+
+    function fit() {
+        const now = performance.now()
+        if (!shapes.has(source)) {
+            if (now < nextFitting) return
+            nextFitting = now + 30
+        }
+        // Back in the rest pose for as long as it takes to measure.
+        const posed = new Map()
+        for (const [bone, matrix] of rest) {
+            posed.set(bone, bone.matrixWorld.clone())
+            bone.matrixWorld.copy(matrix)
+        }
+        const geometry = scarfGeometry(source, scene, body, bones, modelSeed)
+        for (const [bone, matrix] of posed) bone.matrixWorld.copy(matrix)
+        scarf = new SkinnedMesh(geometry, woolMaterial(cloth, colour))
+        scarf.name = 'scarf'
+        scarf.bind(body.skeleton, body.bindMatrix)
+        scarf.position.copy(body.position)
+        scarf.quaternion.copy(body.quaternion)
+        scarf.scale.copy(body.scale)
+        scarf.boundingSphere = geometry.boundingSphere
+        scarf.boundingBox = geometry.boundingBox
+        scarf.frustumCulled = false
+        scarf.castShadow = body.castShadow
+        scarf.receiveShadow = body.receiveShadow
+        body.parent.add(scarf)
+    }
+
     return {
         // `close`: near enough for breath to show.
         update(delta, cold, speed, effort, close) {
-            scarf.visible = cold
+            if (cold && !scarf) fit()
+            if (scarf) scarf.visible = cold
             if (cold && close) breath.update(delta, speed, effort)
             else breath.hide()
         },
