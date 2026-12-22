@@ -90,7 +90,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             sun: '#a8bfff', sunIntensity: 1.9, sunPosition: [-16, 20, -24] },
         spots: [
             { color: '#fff1d0', intensity: 160, position: [0, 5.3, -0.6], target: [0, 7.4, -42.4], angle: 0.32, distance: 46 },
-            { color: '#ffb36b', intensity: 60, position: [6.6, 4.4, -3.2], target: [6.6, 0.4, -0.4], angle: 0.9, distance: 10 },
+            { color: '#ffb36b', intensity: 34, position: [6.6, 4.4, -3.2], target: [6.6, 0.4, -0.4], angle: 0.9, distance: 10 },
         ],
     },
     {
@@ -245,7 +245,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         pools: [[-5, -21.5, 4, 8, '#ff3d9a', 0.06, 'ellipse', 0, true], [5, -21.5, 4, 8, '#38d8ff', 0.06, 'ellipse', 0, true]],
         points: [
             { position: [0, 2.6, -24.2], color: '#ffd0e8', intensity: 45, distance: 16 },
-            { position: [-6.5, 3.4, -6.8], color: '#ffa040', intensity: 26, distance: 11 },
+            { position: [-6.5, 3.4, -6.8], color: '#ffb064', intensity: 22, distance: 11 },
             { position: [9, 2.2, -22.4], color: '#ffc27a', intensity: 18, distance: 9 },
             { position: [11.8, 1.9, -11], color: '#ff3d9a', intensity: 14, distance: 8 },
         ],

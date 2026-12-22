@@ -380,8 +380,8 @@ export function boothClutter() {
     // A desk fan on the counter's corner.
     add.add('in', cylinder(0.06, 0.07, 0.02, 12), [0.6, top + 0.01, 0.42], [0, 0, 0], 1, '#2e6f73')
     add.add('in', cylinder(0.01, 0.01, 0.14, 6), [0.6, top + 0.09, 0.42], [0, 0, 0], 1, '#2e6f73')
-    add.add('in', torus(0.09, 0.008, 4, 16), [0.6, top + 0.24, 0.42], [0, -0.6, 0], 1, '#2e6f73')
-    add.add('in', cylinder(0.03, 0.03, 0.05, 8), [0.6, top + 0.24, 0.42], [Math.PI / 2, -0.6, 0, 'YXZ'], 1, '#2e6f73')
+    // (Its head turns: the blades and their guard are TicketBooth's.)
+    add.add('in', sphere(0.03, 8, 6), [0.6, top + 0.24, 0.415], [0, 0, 0], 1, '#2e6f73')
     // The back shelf on its brackets: radio, mug, a stack of ticket rolls.
     const shelf = 1.62
     add.add('in', box(1.3, 0.03, 0.2), [0, shelf, -0.69], [0, 0, 0], 1, '#6a4a30')

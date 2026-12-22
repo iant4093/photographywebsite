@@ -50,6 +50,31 @@ export function Batched({ batches, name }) {
     </group>
 }
 
+// A lamp's beam: a hollow cone of lit haze from `from` to `to`, brightest at
+// the lamp and gone well before its far end, so it never shows an edge.
+// `uniforms.opacity` is set every frame by its owner.
+export function LampBeam({ from, to, radiusFrom = 0.1, radiusTo = 1.6, color = '#fff2d8' }) {
+    const place = useMemo(() => {
+        const a = new THREE.Vector3(...from)
+        const direction = new THREE.Vector3(...to).sub(a)
+        const length = direction.length()
+        return { position: a, length, quaternion: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize()) }
+    }, [from, to])
+    const geometry = useMemo(() => new THREE.CylinderGeometry(radiusTo, radiusFrom, 1, 24, 6, true).translate(0, 0.5, 0), [radiusFrom, radiusTo])
+    const material = useMemo(() => new THREE.ShaderMaterial({
+        uniforms: { colour: { value: new THREE.Color(color) }, opacity: { value: 0 } },
+        vertexShader: `varying float vAlong; varying vec3 vNormalView; varying vec3 vView;
+            void main(){ vAlong = uv.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = normalize(-mv.xyz);
+            vNormalView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }`,
+        fragmentShader: `uniform vec3 colour; uniform float opacity; varying float vAlong; varying vec3 vNormalView; varying vec3 vView;
+            void main(){ float edge = pow(abs(dot(vNormalView, vView)), 1.6); float far = 1.0 - vAlong;
+            gl_FragColor = vec4(colour, edge * far * far * smoothstep(0.0, 0.04, vAlong) * opacity); }`,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+    }), [color])
+    useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+    return <mesh geometry={geometry} material={material} position={place.position} quaternion={place.quaternion} scale={[1, place.length, 1]} renderOrder={6} />
+}
+
 // Glow sprites (as kit's Glow: additive, camera-facing, unfogged) drawn in one
 // call. Each item: { position, color, size, opacity, softness }, optionally
 // `order` (dimmed with that circuit of `grid`) and `phase` (blinks, as the
