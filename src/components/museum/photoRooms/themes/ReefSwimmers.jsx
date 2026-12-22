@@ -58,7 +58,7 @@ function School({ plan, threats, schools, share }) {
 // round the rock, dawdling on the lee side and darting past the open one.
 const HOMES = [0, 1, 2]
 function Homebodies({ share }) {
-    const each = Math.max(7, Math.round(20 * share))
+    const each = Math.max(6, Math.round(13 * share))
     const mesh = useSwimmers('anthias', FISH.anthias, each * HOMES.length)
     const fish = useMemo(() => {
         const random = seeded(47)
@@ -281,6 +281,25 @@ function Crabs({ quality }) {
 export function ReefSwimmers({ quality }) {
     const threats = reefThreats
     const schools = useMemo(() => [], [])
+    // Whoever is in the dome: walk along the glass and the nearest fish shy off
+    // it, the harder for a quick step; stand still a while and the curious ones come in to look.
+    const visitor = useMemo(() => ({ x: 0, y: 1.6, z: 0, reach: 0, lure: 0, still: 0, was: new THREE.Vector3(0, -99, 0), pace: 0 }), [])
+    useEffect(() => {
+        threats.push(visitor)
+        return () => { threats.splice(threats.indexOf(visitor), 1) }
+    }, [threats, visitor])
+    useFrame(({ camera }, delta) => {
+        const dt = Math.max(0.001, Math.min(delta, 0.1))
+        const stepped = Math.hypot(camera.position.x - visitor.was.x, camera.position.z - visitor.was.z) / dt
+        visitor.was.copy(camera.position)
+        // (Put down somewhere else is not a run.)
+        const pace = stepped > 12 ? 0 : stepped
+        visitor.pace += (pace - visitor.pace) * (1 - Math.exp(-dt * (pace > visitor.pace ? 9 : 1.4)))
+        visitor.still = visitor.pace < 0.25 ? visitor.still + dt : 0
+        visitor.x = camera.position.x; visitor.y = camera.position.y + 0.6; visitor.z = camera.position.z
+        visitor.reach = visitor.pace > 0.3 ? 3.6 + 1.3 * Math.min(3.5, visitor.pace) : 0
+        visitor.lure = THREE.MathUtils.smoothstep(visitor.still, 2.5, 6)
+    })
     const time = useRef(swimmerLight.time)
     useFrame(({ clock }) => { time.current.value = clock.elapsedTime })
     return <group>

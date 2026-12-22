@@ -399,6 +399,8 @@ function Runway({ drive, life }) {
 // Hyperspace: a long tube of streaking starlight round the ship, seen through
 // the windows. Lanes of dashes race astern; `warp` stretches them from points
 // into long streaks with bright heads, and tints the tube blue.
+// How far the far end has wandered off, by the distance travelled (Hyperspace moves its bloom the same way).
+const WIND = 'vec2(34.0 * sin(travel * 0.0021), 20.0 * sin(travel * 0.0033 + 1.0))'
 const TUNNEL = /* glsl */`uniform float travel; uniform float warp; uniform float opacity; varying vec2 vUv; ${GLSL_NOISE}
 // One depth of starlight: \`lanes\` round the tube, each star its own length, brightness and pace.
 vec3 stars(float lanes, float pace, float thin, float seed) {
@@ -421,6 +423,10 @@ void main(){
     float a = vUv.x * 6.28318 + vUv.y * 2.2 - travel * 0.0011;
     float wisp = kitNoise(vec3(cos(a) * 2.4, sin(a) * 2.4, vUv.y * 5.0 - travel * 0.008)) * 0.6 + kitNoise(vec3(cos(a) * 7.0, sin(a) * 7.0, vUv.y * 13.0 - travel * 0.02)) * 0.4;
     colour += (mix(vec3(0.005, 0.02, 0.11), vec3(0.12, 0.3, 0.95), smoothstep(0.4, 0.85, wisp)) + vec3(0.34, 0.07, 0.5) * smoothstep(0.55, 0.9, 1.0 - wisp)) * warp;
+    // Every so often a fold goes by: a hoop of light down the whole length of the tube, bright at its lip.
+    float fold = fract(vUv.y * 0.8 - travel * 0.0024);
+    colour *= 1.0 + 1.6 * exp(-fold * 9.0) * warp;
+    colour += vec3(0.25, 0.5, 1.0) * exp(-fold * 60.0) * (0.35 + 0.65 * wisp) * warp;
     gl_FragColor = vec4(colour * far, opacity);
 }`
 
@@ -428,7 +434,9 @@ function Hyperspace({ drive }) {
     const geometry = useMemo(() => new THREE.CylinderGeometry(26, 26, 220, 48, 1, true).rotateX(Math.PI / 2), [])
     const material = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { travel: { value: 0 }, warp: { value: 0 }, opacity: { value: 0 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        // The way ahead winds, and the tube with it: hardly at all by the ship, far over at the end of it.
+        vertexShader: `varying vec2 vUv; uniform float travel; uniform float warp; void main(){ vUv = uv; float ahead = clamp(0.5 - position.z / 220.0, 0.0, 1.0);
+vec3 p = position; p.xy += ${WIND} * ahead * ahead * warp; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }`,
         fragmentShader: TUNNEL, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.BackSide, fog: false,
     }), [])
     const glow = useGlowSprite('#9fd2ff', 1.3)
@@ -447,6 +455,8 @@ function Hyperspace({ drive }) {
             bloom.current.visible = on || state.flash > 0
             glow.opacity = Math.min(1, 0.45 * state.warp + state.flash)
             bloom.current.scale.setScalar(70 + 150 * state.flash)
+            const { travel } = state
+            bloom.current.position.set(34 * Math.sin(travel * 0.0021) * state.warp, 3.4 + 20 * Math.sin(travel * 0.0033 + 1) * state.warp, -190)
         }
     })
     return <group>
@@ -1181,7 +1191,7 @@ function Holotable({ quality, scope, active, life }) {
         <LightBeam from={[0, 0.82, 0]} to={[0, 1.6, 0]} radiusFrom={0.95} radiusTo={0.6} color="#5fe4ff" opacity={0.2} />
         <group ref={display} position={[0, 1.24, 0]}>
             {/* The planet outside, its rings and a moon. */}
-            <group ref={element => { modes.current[0] = element }} position={[0, season.festive ? -0.15 : 0, 0]} scale={season.festive ? 0.86 : 1}>{/* (In its hat it sits lower, still clear of the photograph.) */}
+            <group ref={element => { modes.current[0] = element }} position={[0, season.festive ? -0.2 : 0, 0]} scale={season.festive ? 0.7 : 1}>{/* (In its hat it sits lower, still clear of the photograph.) */}
                 <group ref={element => { spinners.current[0] = element }}>
                     <mesh material={globe}><sphereGeometry args={[0.32, 48, 32]} /></mesh>
                     {season.festive && <Suspense fallback={null}><HologramHat /></Suspense>}

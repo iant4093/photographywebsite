@@ -19,6 +19,7 @@ import { useDaylight, useSeason } from './roomAmbience'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
 import { pinnacleGeometry, wreckGeometry, wreckMatrix } from './ReefDeep'
+import { COIN_SECONDS, COINS, FEED_SECONDS, slideCoin, stepTankFish, tankFish } from './ReefTouch'
 import { octopusMosaicTexture } from './ReefMosaic'
 import { anchorParts, bellJarGeometry, benchParts, cabinetParts, chestParts, chimneyGeometry, crateParts, helmetParts, hoardParts, hoseGeometry, scallopGeometry, tripodGeometry } from './ReefShapes'
 
@@ -227,12 +228,12 @@ function kelpGeometry() {
 }
 
 // Staghorn coral: a few levels of forking branches, pale at the tips.
-function staghornGeometry(seed) {
+function staghornGeometry(seed, sides = 5) {
     const random = seeded(seed)
     const parts = []
     const grow = (from, direction, length, radius, depth) => {
         const to = from.clone().addScaledVector(direction, length)
-        parts.push([limb(from, to, radius, radius * 0.72), p => C('#ffffff').multiplyScalar(0.55 + 0.45 * Math.min(1, p.y / 0.9))])
+        parts.push([limb(from, to, radius, radius * 0.72, sides), p => C('#ffffff').multiplyScalar(0.55 + 0.45 * Math.min(1, p.y / 0.9))])
         if (depth === 0) return
         for (let child = 0; child < 2 + (random() < 0.4 ? 1 : 0); child += 1) {
             const next = direction.clone().applyAxisAngle(new THREE.Vector3(random() - 0.5, 0, random() - 0.5).normalize(), 0.35 + random() * 0.45)
@@ -310,12 +311,20 @@ function swayMaterial(parameters, { amount = 0.18, speed = 0.8 } = {}) {
             .replace('#include <begin_vertex>', `#include <begin_vertex>
 vec3 swayRoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 float swayHeight = max(position.y, 0.0);
-float swayTime = time * swaySpeed + swayRoot.x * 0.3 + swayRoot.z * 0.2;
 float swayBend = swayHeight * swayHeight * swayAmount;
-transformed.x += sin(swayTime + position.y * 2.2) * swayBend;
-transformed.z += sin(swayTime * 0.8 + position.y * 1.7 + 1.3) * swayBend * 0.6;`)
+// One current through all of it: a long swell rolling across the sea floor, so a
+// whole bed leans over together, the next a moment later, and all lift back in
+// the slack. Its tops follow after their roots; each has a flutter of its own.
+float swell = time * 0.62 - dot(swayRoot.xz, vec2(0.086, 0.05)) - position.y * 0.1;
+float swayPush = 0.55 + 1.05 * (sin(swell) + 0.35 * sin(swell * 2.3 + 0.8)) * (0.75 + 0.25 * sin(time * 0.11));
+vec3 swayWay = normalize(transpose(mat3(instanceMatrix)) * vec3(0.86, 0.0, 0.5));
+float swayTime = time * swaySpeed * 1.6 + swayRoot.x * 1.3 + swayRoot.z * 1.7;
+transformed += swayWay * swayPush * swayBend;
+transformed.x += sin(swayTime + position.y * 2.2) * swayBend * 0.22;
+transformed.z += sin(swayTime * 0.8 + position.y * 1.7 + 1.3) * swayBend * 0.18;
+transformed.y -= 0.35 * abs(swayPush) * swayBend;`)
     }
-    material.customProgramCacheKey = () => 'reef-sway'
+    material.customProgramCacheKey = () => 'reef-sway-2'
     return material
 }
 
@@ -505,7 +514,7 @@ vView = -mv.xyz; vNormalView = normalMatrix * normal; vWorld = (modelMatrix * ve
         const base = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 96 }, (_, step) => domePoint(step / 96 * Math.PI * 2, 0)), true), 192, 0.38, 10, true)
         return { ribs, rings, base, rivets }
     }, [])
-    const rivet = useMemo(() => new THREE.SphereGeometry(0.045, 6, 4), [])
+    const rivet = useMemo(() => new THREE.SphereGeometry(0.045, 5, 3), [])
     return <group>
         <mesh material={glass} position={[0, 0, DOME.z]} scale={[DOME.rx, DOME.ry, DOME.rz]}>
             <sphereGeometry args={[1, 64, 32, 0, Math.PI * 2, 0, Math.PI / 2]} />
@@ -557,7 +566,10 @@ function Kelp({ quality }) {
             const angle = random() * Math.PI * 2
             const radius = 18 + random() ** 0.8 * 20
             const tone = 0.75 + random() * 0.5
-            items[Math.min(2, Math.floor(random() * 3.2))].push({ position: [Math.cos(angle) * radius, 0, -12 + Math.sin(angle) * radius * 1.1], rotation: [0, random() * 6, 0],
+            // (Not behind the photo's frame, nor lost in the haze: counted, so the rest stand where they did.)
+            const list = items[Math.min(2, Math.floor(random() * 3.2))]
+            const lost = radius > 34 || (Math.sin(angle) < -0.94 && Math.abs(Math.cos(angle) * radius) < 5)
+            ;(lost ? [] : list).push({ position: [Math.cos(angle) * radius, 0, -12 + Math.sin(angle) * radius * 1.1], rotation: [0, random() * 6, 0],
                 scale: 0.7 + random() * 0.55, color: new THREE.Color(tone * (0.85 + random() * 0.35), tone, tone * 0.85) })
         }
         return items
@@ -623,6 +635,14 @@ function Corals({ quality, planters }) {
             // Outside the glass.
             if ((x / DOME.rx) ** 2 + ((z - DOME.z) / DOME.rz) ** 2 > 1.13) place(x, z)
         }
+        // Nothing where the photo's frame always stands in the way.
+        const hidden = ({ position: [x, , z] }) => z < -25.8 && Math.abs(x) < 3.2
+        for (const kind of ['brain', 'fan', 'tube', 'anemone', 'urchin']) sets[kind] = sets[kind].filter(item => !hidden(item))
+        // Far out, three-sided branches do; nobody can count them.
+        const near = ({ position: [x, , z] }) => (x / DOME.rx) ** 2 + ((z - DOME.z) / DOME.rz) ** 2 < 2.0
+        sets.staghorn = sets.staghorn.map(items => items.filter(item => !hidden(item)))
+        sets.farStaghorn = sets.staghorn.flat().filter(item => !near(item))
+        sets.staghorn = sets.staghorn.map(items => items.filter(near))
         // Planters inside: a little garden on each, every piece set down on
         // the rock's surface where it is flat enough to hold it.
         const surface = planterSurface(planters)
@@ -646,7 +666,7 @@ function Corals({ quality, planters }) {
         return sets
     }, [quality, planters])
     const geometries = useMemo(() => ({
-        brain: rockGeometry(81, 1, 3, 0.8), staghorn: [staghornGeometry(5), staghornGeometry(9)], tube: tubeGeometry(3), anemone: anemoneGeometry(), urchin: urchinGeometry(),
+        brain: rockGeometry(81, 1, 3, 0.8), staghorn: [staghornGeometry(5), staghornGeometry(9)], farStaghorn: staghornGeometry(5, 3), tube: tubeGeometry(3), anemone: anemoneGeometry(), urchin: urchinGeometry(),
         fan: new THREE.PlaneGeometry(1.4, 1.3, 6, 6).translate(0, 0.65, 0),
     }), [])
     const materials = useMemo(() => {
@@ -664,6 +684,7 @@ function Corals({ quality, planters }) {
     return <group>
         <Instances geometry={geometries.brain} material={materials.brain} items={sets.brain} />
         {sets.staghorn.map((items, index) => <Instances key={index} geometry={geometries.staghorn[index]} material={materials.solid} items={items} />)}
+        <Instances geometry={geometries.farStaghorn} material={materials.solid} items={sets.farStaghorn} />
         <Instances geometry={geometries.tube} material={materials.solid} items={sets.tube} />
         <Instances geometry={geometries.urchin} material={materials.solid} items={sets.urchin} />
         <Instances geometry={geometries.fan} material={materials.fan} items={sets.fan} />
@@ -948,6 +969,9 @@ function TreasureChest({ obstacle, wood, brass, scope, active, shine }) {
     const motion = useRef({ angle: LID_OPEN, speed: 0, target: LID_OPEN, shut: false, flare: 0, last: -10 })
     const bubbles = useMemo(() => ({ start: -100 }), [])
     const glints = useMemo(() => ({ start: -100 }), [])
+    // Coins shaken loose as it opens.
+    const loose = useRef(null)
+    const spill = useMemo(() => ({ start: -100, out: false, at: new THREE.Vector3(), euler: new THREE.Euler(), turn: new THREE.Quaternion(), size: new THREE.Vector3(), matrix: new THREE.Matrix4() }), [])
     const sound = useMemo(() => [x, 0.6, z], [x, z])
     useMuseumProp({
         id: 'reef-chest', scope, active, radius: 0.55, position: [x, 0.6, z],
@@ -975,6 +999,7 @@ function TreasureChest({ obstacle, wood, brass, scope, active, shine }) {
             if (!opening) return 0
             state.flare = 1
             glints.start = now + 0.2
+            spill.start = now
             if (now - bubbles.start > burstSeconds(CHEST_BUBBLES)) bubbles.start = now + 0.25
             playMuseumSound('sparkle', { at: sound })
             playMuseumSound('bubbles', { at: sound, volume: 0.6 })
@@ -1013,6 +1038,16 @@ function TreasureChest({ obstacle, wood, brass, scope, active, shine }) {
         const openness = THREE.MathUtils.clamp(state.angle / LID_OPEN, 0, 1)
         glow.current.material.opacity = 0.06 + 0.44 * openness + 0.7 * state.flare
         glow.current.scale.setScalar(2.2 + 1.4 * state.flare)
+        const since = seconds() - spill.start
+        if (loose.current && (since < COIN_SECONDS + 1 || spill.out)) {
+            spill.out = since < COIN_SECONDS
+            loose.current.visible = spill.out
+            for (let index = 0; index < COINS; index += 1) {
+                spill.size.setScalar(slideCoin(index, since, spill.at, spill.euler))
+                loose.current.setMatrixAt(index, spill.matrix.compose(spill.at, spill.turn.setFromEuler(spill.euler), spill.size))
+            }
+            loose.current.instanceMatrix.needsUpdate = true
+        }
         // The gold's own light (a room light, set in ReefLife) is shut in with it.
         shine.value = openness * (1 + 1.6 * state.flare)
     })
@@ -1026,6 +1061,7 @@ function TreasureChest({ obstacle, wood, brass, scope, active, shine }) {
         </group>
         <mesh geometry={heap} material={gold} position={[0, 0.54, 0.02]} />
         <Instances geometry={coin} material={gold} items={coins} />
+        <instancedMesh ref={loose} args={[coin, gold, COINS]} visible={false} frustumCulled={false} userData={{ dynamic: true }} />
         <mesh geometry={hoard.gold} material={gold} />
         {Object.entries(jewels).map(([name, material]) => <mesh key={name} geometry={hoard[name]} material={material} />)}
         <sprite ref={glow} position={[0, 0.75, 0]} scale={[2.2, 2.2, 1]} renderOrder={4} userData={{ dynamic: true }}>
@@ -1052,6 +1088,13 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1a3038', metalness: 0.3, roughness: 0.05, emissive: '#2a6a7a', emissiveIntensity: 0.4 }), [])
     const season = useSeason()
     const head = useRef(null)
+    const tenant = useRef(null)
+    const pupils = useRef(null)
+    const lids = useMemo(() => {
+        const pair = (w, h) => mergeGeometries([-1, 1].map(side => new THREE.CircleGeometry(1, 18).scale(w, h, 1).rotateZ(side * -0.18).translate(side * 0.046, 0, 0)))
+        return { eye: pair(0.034, 0.027), pupil: pair(0.019, 0.0085), glow: new THREE.MeshBasicMaterial({ color: '#ffd23c', toneMapped: false }), dark: new THREE.MeshBasicMaterial({ color: '#100a06' }) }
+    }, [])
+    useLayoutEffect(() => () => Object.values(lids).forEach(item => item.dispose()), [lids])
     const tap = useRef(-10)
     const bubbles = useMemo(() => ({ start: -100 }), [])
     const sound = useMemo(() => [x, 1.2, z], [x, z])
@@ -1073,9 +1116,18 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
         if (!head.current) return
         const age = seconds() - tap.current
         const ring = age < 3 ? Math.exp(-age * 2.6) : 0
-        head.current.rotation.z = Math.sin(age * 17) * 0.07 * ring
-        head.current.rotation.x = Math.sin(age * 13 + 1) * 0.035 * ring
+        // Knocked back on its collar, and rocking to rest: heavy, so slow.
+        const rock = age < 6 ? Math.exp(-age * 1.25) : 0
+        head.current.rotation.z = Math.sin(age * 8.4) * 0.13 * rock
+        head.current.rotation.x = -Math.sin(age * 7.1) * 0.1 * rock
         glass.emissiveIntensity = 0.4 + 2.2 * ring
+        // Somebody lives in there: woken, it opens its eyes, looks one way and the other, blinks, and goes back to sleep.
+        const awake = THREE.MathUtils.smoothstep(age, 0.7, 0.95) * (1 - THREE.MathUtils.smoothstep(age, 5.0, 5.7))
+        const blink = 1 - Math.max(0, 1 - Math.abs(age - 3.1) / 0.11) - Math.max(0, 1 - Math.abs(age - 3.42) / 0.11)
+        const look = THREE.MathUtils.smoothstep(age, 1.4, 1.6) - 2 * THREE.MathUtils.smoothstep(age, 2.2, 2.45) + THREE.MathUtils.smoothstep(age, 3.6, 3.9)
+        tenant.current.visible = awake > 0.01
+        tenant.current.scale.y = Math.max(0.05, awake * blink)
+        pupils.current.position.x = 0.011 * look
     })
     return <group position={[x, 0, z]} rotation={[0, -0.6, 0]}>
         <mesh geometry={parts.crate.boards} material={wood} />
@@ -1086,6 +1138,10 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
         <group ref={head} position={[0, 0.8, 0]} userData={{ dynamic: true }}>
             <mesh geometry={parts.brass} material={brass} />
             <mesh geometry={parts.glass} material={glass} />
+            <group ref={tenant} position={[0, 0.478, 0.298]} visible={false}>
+                <mesh geometry={lids.eye} material={lids.glow} />
+                <mesh ref={pupils} geometry={lids.pupil} material={lids.dark} position={[0, 0, 0.003]} />
+            </group>
             {season.festive && <Suspense fallback={null}><HelmetHat /></Suspense>}
         </group>
         <Burst burst={bubbles} position={[0, 1.64, -0.04]} {...HELMET_BUBBLES} />
@@ -1332,8 +1388,7 @@ function ropeGeometry() {
     return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 320, 0.032, 6)
 }
 
-const FEED_SECONDS = 8
-const TANK_FLAKES = { count: 30, scatter: [0.8, 0.03, 0.26], rise: -0.07, life: 4.5, spread: 0.9, size: 0.03, color: '#e8a24a', opacity: 0.95,
+const TANK_FLAKES = { count: 64, scatter: [0.86, 0.03, 0.26], rise: -0.07, life: 4.5, spread: 1.1, size: 0.045, color: '#e8a24a', opacity: 0.95,
     shape: 'dot', additive: false, seed: 11 }
 
 // Set dressing inside the dome: a little aquarium on a cabinet, a brass
@@ -1354,6 +1409,7 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     const tankSand = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d8c89c', roughness: 0.9 }), 'stone', { scale: 30, pits: 0.3, sparkle: 0.4, bump: 0.3 }), [])
     const coil = useMemo(() => ropeGeometry(), [])
     const fish = useSwimmers('anthias', FISH.anthias, 5)
+    const shoal = useMemo(() => tankFish(5), [])
     // The cabinet, a rock and swaying weed in the tank, and the periscope's tripod.
     const furniture = useMemo(() => ({ cabinet: cabinetParts(), tripod: tripodGeometry(1.1, 0.42), stone: rockGeometry(7, 1, 1, 0.7) }), [])
     const weed = useMemo(() => swayMaterial({ color: '#4a8a3a', roughness: 0.6, side: THREE.DoubleSide, emissive: '#10300c', emissiveIntensity: 0.6 }, { amount: 0.6, speed: 1.1 }), [])
@@ -1365,11 +1421,11 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
         furniture.cabinet.wood.dispose(); furniture.cabinet.metal.dispose(); furniture.tripod.dispose()
         furniture.stone.dispose(); weed.dispose(); weedGeometry.dispose()
     }, [furniture, weed, weedGeometry])
-    const scratch = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), ahead: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0),
-        swim: new THREE.Vector3(), dart: new THREE.Vector3() }), [])
+    const scratch = useMemo(() => ({ matrix: new THREE.Matrix4(), ahead: new THREE.Vector3() }), [])
+    const lamp = useRef({ opacity: 0 })
     // Feeding time: flakes drift down from the surface and the fish dart up
     // to snap at them, nibbling, then go back to their rounds.
-    const feed = useMemo(() => ({ start: -100, nibbled: true, hunger: 0 }), [])
+    const feed = useMemo(() => ({ start: -100, nibbled: true }), [])
     const flakes = useMemo(() => ({ start: -100 }), [])
     const tankAt = useMemo(() => [tank.position[0], 1.1, tank.position[2]], [tank])
     useMuseumProp({
@@ -1386,30 +1442,25 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     })
     useFrame(({ clock }, delta) => {
         const t = clock.elapsedTime
-        const { matrix, position, ahead, swim, dart } = scratch
+        const dt = Math.min(delta, 0.05)
+        const { matrix, ahead } = scratch
         const strokes = fish.userData.swim
         const age = seconds() - feed.start
-        // Eased toward, so a second feeding mid-meal never makes them jump.
-        const hungry = age > 0.4 && age < FEED_SECONDS - 2 ? 1 : 0
-        feed.hunger += (hungry - feed.hunger) * Math.min(1, delta * 2.5)
-        const hunger = feed.hunger < 0.001 ? 0 : feed.hunger
         if (!feed.nibbled && age > 1.1) {
             feed.nibbled = true
             playMuseumSound('pop', { at: tankAt, volume: 0.55 })
         }
-        for (let index = 0; index < 5; index += 1) {
-            const at = (time, target) => {
-                swim.set(Math.sin(time * 0.6 + index * 1.3) * 0.5, 0.95 + Math.sin(time * 0.9 + index) * 0.15, Math.cos(time * 0.45 + index * 2.1) * 0.18)
-                if (!hunger) return target.copy(swim)
-                // Quick, jerky passes just under the surface.
-                dart.set(Math.sin(time * 2.1 + index * 1.7) * 0.42, 1.17 + Math.sin(time * 9 + index * 3) * 0.02, Math.cos(time * 1.7 + index * 2.3) * 0.13)
-                return target.copy(swim).lerp(dart, hunger)
-            }
-            at(t, position)
-            at(t + 0.05, ahead)
-            pose(matrix, position, ahead.sub(position), 0, 0.27)
-            fish.setMatrixAt(index, matrix)
-            strokes.setXYZW(index, t * (9 + 6 * hunger) + index * 2, 0.9, 1, 0.6 * Math.sin(t * 0.5 + index * 1.9))
+        // The lamp in the lid comes up for the meal and dies down after it.
+        lamp.current.opacity = 0.16 + 0.5 * THREE.MathUtils.smoothstep(age, 0, 0.5) * (1 - THREE.MathUtils.smoothstep(age, FEED_SECONDS - 2, FEED_SECONDS + 1))
+        for (const one of shoal) {
+            stepTankFish(one, t, dt, age)
+            const speed = one.move.length()
+            // (Held level when it hangs still, so it never flips over.)
+            ahead.copy(one.move).setY(one.move.y * 0.7)
+            if (speed < 0.03) ahead.set(Math.sin(one.index * 2.4), 0, 0.4)
+            pose(matrix, one.at, ahead, one.turn * -0.16, 0.36)
+            fish.setMatrixAt(one.index, matrix)
+            strokes.setXYZW(one.index, one.beat, 0.8 + 0.5 * Math.min(1, speed), 1, one.turn * -0.3)
         }
         fish.instanceMatrix.needsUpdate = true
         strokes.needsUpdate = true
@@ -1468,7 +1519,10 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
             <mesh material={brass} position={[0, 1.33, 0]}><boxGeometry args={[1.26, 0.04, 0.54]} /></mesh>
             <primitive object={fish} />
             <Burst burst={flakes} position={[0, 1.22, 0]} {...TANK_FLAKES} />
-            <Glow position={[0, 1.05, 0]} color="#6fe8ff" size={1.8} opacity={0.12} />
+            <mesh position={[0, 1.302, 0]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[1.0, 0.07]} /><meshBasicMaterial color="#fff2cc" toneMapped={false} /></mesh>
+            <sprite position={[0, 1.16, 0]} scale={[1.9, 1.1, 1]} renderOrder={4} userData={{ dynamic: true }}>
+                <spriteMaterial ref={lamp} map={glowTexture()} color="#ffe6a8" transparent opacity={0.16} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
+            </sprite>
         </group>
         {/* A brass periscope on its tripod, angled up through the glass. */}
         <group position={[scope.position[0], 0, scope.position[2]]} rotation={[0, 0.7, 0]}>
