@@ -1692,7 +1692,13 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const leavesRef = useRef(null)
     const mistRef = useRef(null)
     const season = useSeason()
-    useLayoutEffect(() => { MATERIALS.fern.color.setRGB(...BRACKEN[season.season]) }, [season])
+    useLayoutEffect(() => {
+        MATERIALS.fern.color.setRGB(...BRACKEN[season.season])
+        // Phones draw no shade under the trees: paler plants would wash out in the open sun.
+        const lit = quality === 'high' ? 1 : 0.66
+        if (season.season !== 'summer') MATERIALS.leaves.color.setScalar(lit)
+        if (season.leaves || season.snow) MATERIALS.meadow.color.setScalar(lit)
+    }, [season, quality])
     // Where skipped stones touched the stream, for the water's rings.
     const ripples = useMemo(() => Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -100, 0)), [])
     const bench = theme.obstacles.find(obstacle => obstacle.size[0] === 0.7 && obstacle.size[2] === 1.9)

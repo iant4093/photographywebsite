@@ -1191,7 +1191,7 @@ function CampDetails({ theme, quality, bark, snowProp }) {
         for (const point of trail) avoid.push([point.x, point.z, 1.1])
         const items = [[], []]
         let tries = 0
-        while (items[0].length + items[1].length < (quality === 'high' ? 70 : 32) * (THAWED ? 1.6 : 1) && tries < 900) {
+        while (items[0].length + items[1].length < (quality === 'high' ? 70 : 32) * (THAWED ? 1.35 : 1) && tries < 900) {
             tries += 1
             const x = (random() - 0.5) * 35
             const z = -1.5 - random() * 37

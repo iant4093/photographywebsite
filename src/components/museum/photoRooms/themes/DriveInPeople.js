@@ -159,8 +159,9 @@ function buildPeople() {
             add.add('p', limb(0.19, 0.034, 0.026))
             // A hand: the palm, four fingers lying together and curled in a little, the thumb apart.
             add.add('p', new THREE.SphereGeometry(0.031, 8, 5), [0, -0.216, 0], [0, 0, 0], [0.62, 1.05, 1])
-            for (let finger = 0; finger < 4; finger += 1) add.add('p', limb(0.036 - Math.abs(finger - 1.4) * 0.005, 0.0088, 0.0072, 5), [0, -0.236 + Math.abs(finger - 1.5) * 0.004, -0.0225 + finger * 0.0148], [0, 0, 0.34])
-            add.add('p', limb(0.026, 0.0098, 0.0078, 5), [0.004, -0.208, -0.027], [-0.75, 0, 0.3])
+            const digit = (length, top) => new THREE.CylinderGeometry(top, top * 0.72, length, 5).translate(0, -length / 2, 0)
+            for (let finger = 0; finger < 4; finger += 1) add.add('p', digit(0.044 - Math.abs(finger - 1.4) * 0.005, 0.0092), [0, -0.234 + Math.abs(finger - 1.5) * 0.004, -0.0225 + finger * 0.0148], [0, 0, 0.34])
+            add.add('p', digit(0.034, 0.0102), [0.004, -0.208, -0.027], [-0.75, 0, 0.3])
         }),
         thigh: one(add => {
             add.add('p', limb(0.38, 0.078, 0.056, 7))

@@ -1082,7 +1082,7 @@ const PUDDLES = [
 const MIRRORED = [{ position: [13.6, 1.96, -11], width: 2.4, height: 0.8, axis: 'x', colour: '#ff3d9a', power: 1.5 }, { position: [-7.1, 3.68, -6.8], width: 2.5, height: 0.8, axis: 'x', colour: '#ffa42a', power: 1.4 },
     { position: [-28.4, 7, -14], width: 3.4, height: 11, axis: 'x', colour: '#ff3d9a', power: 0.9 }, { position: [29.4, 9, -30], width: 10, height: 3, axis: 'x', colour: '#3fe0ff', power: 0.9 }]
 const FRAME_COLOURS = ['#ff3aa6', '#2fd6ff']
-function Puddles({ puddles }) {
+function Puddles({ puddles, sky = null }) {
     const geometry = useMemo(() => {
         const random = seeded(4)
         const shape = new THREE.Shape()
@@ -1103,6 +1103,8 @@ function Puddles({ puddles }) {
     }, [])
     const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8f8aa8', roughness: 0.05, metalness: 1, envMap: neonEnvironment(), envMapIntensity: 0.8,
         alphaMap: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
+    // On phones (no mirror laid over them) they take the day's sky themselves: what they reflect is painted for the night.
+    useFrame(() => { if (sky) material.emissive.copy(sky.top).lerp(sky.horizon, 0.4).multiplyScalar(0.62 * sky.day) })
     const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.01, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
     return <Instances geometry={geometry} material={material} items={items} />
 }
@@ -1264,7 +1266,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         <mesh material={roofDetail} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, ROOF.z]} renderOrder={-1}>
             <planeGeometry args={[ROOF.width, ROOF.length]} />
         </mesh>
-        <Puddles puddles={puddles} />
+        <Puddles puddles={puddles} sky={quality === 'high' ? null : life} />
         {quality === 'high' && <WetMirror area={[0, ROOF.z, ROOF.width, ROOF.length]} puddles={PUDDLES} screen={world.screen} photo={photo} signs={MIRRORED} edges={FRAME_COLOURS} damp={0.5} state={life.wet} strength={1.9} />}
         <PuddleSplash puddles={puddles} scope={world} active={visible} />
         {quality === 'high' && !season.snow && <RainRipples width={theme.width} length={theme.length} life={life} />}
