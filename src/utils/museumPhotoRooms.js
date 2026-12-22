@@ -330,7 +330,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         // The lamps and the chest are lit by point lights; one broad, faint wash of sea light remains.
         pools: [[0, -12, 16, 20, '#5fe8ff', 0.05]],
         shadowStrength: 0.34,
-        fog: { color: '#0a4258', near: 8, far: 46 },
+        fog: { color: '#0a4258', near: 8, far: 62 },
         light: { reflections: 1.8, ambient: '#1d5a6e', ambientIntensity: 0.36, sky: '#5fe0ff', ground: '#0d2a2a', hemiIntensity: 0.5,
             sun: '#b8f2ff', sunIntensity: 1.7, sunPosition: [8, 20, -9] },
         spots: [

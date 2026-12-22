@@ -15,8 +15,10 @@ import { useSwimmers } from './ReefSwimmerSet'
 import { ReefSwimmers } from './ReefSwimmers'
 import { StaticBatch } from './LairReefBatch'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { useDaylight } from './roomAmbience'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
+import { pinnacleGeometry, wreckGeometry, wreckMatrix } from './ReefDeep'
 import { octopusMosaicTexture } from './ReefMosaic'
 import { anchorParts, bellJarGeometry, benchParts, cabinetParts, chestParts, chimneyGeometry, crateParts, helmetParts, hoardParts, hoseGeometry, scallopGeometry, tripodGeometry } from './ReefShapes'
 
@@ -369,7 +371,10 @@ function causticSand() {
             .replace('#include <color_fragment>', `#include <color_fragment>
 // Broad patches of darker, wetter sand and paler drifts, so the floor never reads flat.
 float sandPatch = kitNoise(vec3(vCausticWorld.xz * 0.16, 2.0)) * 0.6 + kitNoise(vec3(vCausticWorld.xz * 0.9, 5.0)) * 0.4;
-diffuseColor.rgb *= (0.58 + 0.5 * sandPatch) * vec3(0.92, 0.88, 0.8);
+float sandDune = smoothstep(0.34, 0.66, kitNoise(vec3(vCausticWorld.xz * vec2(0.13, 0.2) + 3.0, 8.0)) * 0.7 + kitNoise(vec3(vCausticWorld.xz * 0.45, 9.0)) * 0.3);
+diffuseColor.rgb *= (0.3 + 0.34 * sandPatch) * mix(vec3(0.72, 0.54, 0.36), vec3(1.42, 1.06, 0.6), sandDune);
+// Fine dark silt and crushed shell gathered in the troughs.
+diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(0.55, 0.8, kitNoise(vec3(vCausticWorld.xz * 3.1, 6.0))) * (1.0 - sandDune);
 // Wave ripples: skewed ridges (a steep lee face) about 20 cm apart,
 // bending and breaking up across the floor, raised as a normal so
 // they catch the light; flattened where the current is slack.
@@ -380,7 +385,7 @@ float rippleFade = 1.0 - smoothstep(0.6, 2.2, fwidth(ripplePhase));
 float rippleAmount = (0.35 + 0.65 * smoothstep(0.25, 0.65, kitNoise(vec3(rippleAt * 0.3, 3.0)))) * rippleFade;
 float rippleHeight = sin(ripplePhase) + 0.3 * sin(2.0 * ripplePhase);
 vec2 rippleSlope = rippleDir * (cos(ripplePhase) + 0.6 * cos(2.0 * ripplePhase)) * 0.42 * rippleAmount;
-diffuseColor.rgb *= 1.0 + 0.09 * rippleHeight * rippleAmount;
+diffuseColor.rgb *= 1.0 + 0.16 * rippleHeight * rippleAmount;
 // The sand goes dark under the glowing tide.
 diffuseColor.rgb *= 1.0 - 0.72 * causticTide;`)
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -389,7 +394,7 @@ normal = normalize(normal + (viewMatrix * vec4(-rippleSlope.x, 0.0, -rippleSlope
 float fade = 1.0 - smoothstep(18.0, 40.0, length(vCausticWorld.xz - vec2(0.0, -12.0)));
 float caustic = fade * causticLight > 0.0 ? reefCaustics(vCausticWorld.xz, time) : 0.0;
 caustic *= 0.7 + 0.3 * rippleHeight * rippleAmount;
-totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.42 * fade * causticLight + vec3(0.02, 0.05, 0.06);
+totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.5 * fade * causticLight + vec3(0.02, 0.05, 0.06);
 // The tide: waves of blue light rolling in over the sand, full of sparks.
 if (causticTide > 0.0) {
 float planktonWave = pow(kitNoise(vec3(vCausticWorld.xz * 0.35 + vec2(time * 0.25, 0.0), time * 0.15)), 2.0);
@@ -405,7 +410,7 @@ plankton += exp(-planktonNear * planktonNear * 0.28) * (0.5 + 1.6 * planktonSpar
 totalEmissiveRadiance += mix(vec3(0.0, 0.1, 0.75), vec3(0.05, 0.62, 1.0), min(plankton * 0.8, 1.0)) * plankton * causticTide * 1.15;
 }`)
     }
-    material.customProgramCacheKey = () => 'reef-caustics-web-7'
+    material.customProgramCacheKey = () => 'reef-caustics-web-8'
     return material
 }
 
@@ -490,6 +495,13 @@ vView = -mv.xyz; vNormalView = normalMatrix * normal; vWorld = (modelMatrix * ve
                 rivets.push({ position: p.addScaledVector(inward, 0.1).toArray() })
             }
         }
+        // The crown the ribs meet in: a brass collar and boss turned in steps, ringed with
+        // rivets, over an inner ring with a many-pointed star between.
+        const crown = new THREE.LatheGeometry([[1.62, 0.12], [1.72, -0.05], [1.62, -0.2], [1.42, -0.22], [1.36, -0.1], [1.4, 0.12]].reverse().map(([x, y]) => new THREE.Vector2(x, y)), 48)
+        const boss = new THREE.LatheGeometry([[0.95, 0.1], [0.95, -0.2], [0.8, -0.32], [0.62, -0.28], [0.56, -0.42], [0.36, -0.52], [0.2, -0.48], [0.14, -0.62], [0.05, -0.74], [0.001, -0.76]].reverse().map(([x, y]) => new THREE.Vector2(x, y)), 32)
+        const star = mergeGeometries(Array.from({ length: 20 }, (_, index) => new THREE.ConeGeometry(index % 2 ? 0.09 : 0.14, index % 2 ? 0.62 : 0.86, 4).rotateZ(-Math.PI / 2).translate(index % 2 ? 1.1 : 1.2, -0.3, 0).rotateY((index + 0.5) / 20 * Math.PI * 2)))
+        for (const piece of [crown, boss, star]) rings.push(piece.translate(0, DOME.ry - 0.14, DOME.z))
+        for (let step = 0; step < 20; step += 1) rivets.push({ position: [Math.cos(step / 20 * Math.PI * 2) * 1.52, DOME.ry - 0.35, DOME.z + Math.sin(step / 20 * Math.PI * 2) * 1.52], scale: 1.6 })
         const base = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 96 }, (_, step) => domePoint(step / 96 * Math.PI * 2, 0)), true), 192, 0.38, 10, true)
         return { ribs, rings, base, rivets }
     }, [])
@@ -517,7 +529,9 @@ function PortholeLamps({ angles }) {
         {lamps.map(({ position, yaw, theta }) => <group key={theta} position={position} rotation={[0, yaw, 0]}>
             <mesh material={brass}><torusGeometry args={[0.24, 0.06, 8, 20]} /></mesh>
             <mesh material={lens} position={[0, 0, 0.01]}><circleGeometry args={[0.2, 20]} /></mesh>
-            <mesh material={brass} position={[0, 0, -0.06]}><cylinderGeometry args={[0.28, 0.28, 0.08, 20]} /></mesh>
+            <mesh material={brass} position={[0, 0, -0.06]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.32, 0.36, 0.1, 20]} /></mesh>
+            {/* A ship's bulkhead lamp: a guard of three bowed bars over the glass. */}
+            {[0, 1, 2].map(bar => <mesh key={bar} material={brass} rotation={[Math.PI / 2, bar * Math.PI / 3 + 0.26, 0]} scale={[1, 0.7, 1]}><torusGeometry args={[0.23, 0.018, 5, 12, Math.PI]} /></mesh>)}
             <Glow position={[0, 0, 0.3]} color="#ffbe78" size={2.2} opacity={0.55} />
             <Glow position={[0, -0.6, 0.9]} color="#ff9a5a" size={4} opacity={0.18} />
         </group>)}
@@ -736,6 +750,28 @@ function Boulders({ quality }) {
     return <group>
         {rocks.map((items, index) => <Instances key={index} geometry={shapes[index]} material={material} items={items} />)}
         <Instances geometry={barnacle} material={barnacleMaterial} items={barnacles} />
+        <Deep material={material} />
+    </group>
+}
+
+// The wreck, the arch and the pinnacles out in the blue (ReefDeep.js), in the boulders' stone.
+const deepWreck = () => prebuilt('reef-deep:wreck', wreckGeometry)
+const deepRocks = () => prebuilt('reef-deep:rocks', pinnacleGeometry)
+// Something still burns in the wreck's cabin and hold: cold green light through the broken planks.
+const WRECK_LIGHTS = [[-5.4, 3.2, 1.2, 5], [0.2, 1.6, 1.8, 6.5], [-7.6, 3.6, 0, 3.4]]
+function Deep({ material }) {
+    const day = useDaylight()
+    const lights = useMemo(() => WRECK_LIGHTS.map(([x, y, z, size]) => ({ position: new THREE.Vector3(x, y, z).applyMatrix4(wreckMatrix()), size })), [])
+    const group = useRef(null)
+    useFrame(({ clock }) => {
+        const t = clock.elapsedTime
+        // Each guttering in its own time.
+        group.current?.children.forEach((sprite, index) => { sprite.material.opacity = 0.5 + 0.35 * day.night + 0.16 * Math.sin(t * (0.7 + index * 0.31) + index * 2) + 0.08 * Math.sin(t * (2.9 + index)) })
+    })
+    return <group userData={{ dynamic: true }}>
+        <mesh geometry={deepWreck()} material={material} dispose={null} />
+        <mesh geometry={deepRocks()} material={material} dispose={null} />
+        <group ref={group}>{lights.map(({ position, size }, index) => <Glow key={index} position={position} color="#5dffc0" size={size} opacity={0.5} />)}</group>
     </group>
 }
 
@@ -1618,7 +1654,7 @@ prebuildWhenIdle([
     () => prebuilt('reef-swimmer:whale', whaleGeometry), () => prebuilt('reef-swimmer:crab', crabGeometry),
     () => prebuilt('reef-seagrass', () => seagrassGeometry(7)), () => prebuilt('reef-seagrass-thin', () => seagrassGeometry(11, 5)),
     ...KELP_HEIGHTS.map((_, index) => () => kelpForest(index)),
-    () => prebuilt('reef-boulder:0', () => boulderGeometry(141)),
+    () => prebuilt('reef-boulder:0', () => boulderGeometry(141)), deepWreck, deepRocks,
     () => prebuilt('reef-boulder:1', () => boulderGeometry(147)),
     () => prebuilt('reef-rubble:0', () => rubbleGardenGeometry(11)),
     () => prebuilt('reef-rubble:1', () => rubbleGardenGeometry(29, '#f0a050', '#a8b4e0')),
