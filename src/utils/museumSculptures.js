@@ -198,7 +198,7 @@ const TONES = {
 }
 export function createMuseumFigure(name, plain = false) {
     const { field, box, cell, scale, shift = 0, rods = [], surface } = FIGURES[name]
-    const { points, faces } = skin(field, box, cell * (plain ? 2.3 : 1))
+    const { points, faces } = skin(field, box, cell * (plain ? 2.8 : 1))
     const { hollow, body, proud } = TONES[surface]
     const dressed = points.map(([x, y, z]) => {
         const e = 0.004

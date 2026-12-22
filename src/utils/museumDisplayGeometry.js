@@ -155,16 +155,16 @@ function bloom() {
 }
 
 // A spray of round leaves (eucalyptus) up a curving stem, 1 tall.
-function sprig() {
+function sprig(plain = false) {
     const stem = t => [0.02 * Math.sin(t * 5), t, 0.16 * t * t]
     const list = [{ rows: 3, columns: 1, at: (across, up) => stem(up).map((value, axis) => value + (axis === 0 ? (across - 0.5) * 0.012 : 0)) }]
-    for (let pair = 0; pair < 5; pair += 1) {
+    for (let pair = 0; pair < 5; pair += plain ? 2 : 1) {
         const t = 0.24 + pair * 0.175
         const size = 0.19 - pair * 0.018
         const [x, y, z] = stem(Math.min(1, t))
         for (const side of [-1, 1]) {
             const turn = pair * 0.9 + (side > 0 ? 0 : Math.PI)
-            list.push({ rows: 2, columns: 1, at: (across, up) => {
+            list.push({ rows: plain ? 1 : 2, columns: 1, at: (across, up) => {
                 const out = size * up * 1.25
                 const half = size * 0.5 * Math.sin(Math.PI * (0.1 + 0.8 * up)) * (across - 0.5) * 2
                 return [x + Math.cos(turn) * out - Math.sin(turn) * half, y + out * 0.5 - size * 0.3 * up * up, z + Math.sin(turn) * out + Math.cos(turn) * half]
@@ -275,6 +275,7 @@ function primitive(shape) {
     else if (shape === 'bud-vase*') geometry = new THREE.LatheGeometry([[0, 0], [0.57, 0], [1, 0.35], [0.3, 0.76], [0.29, 1], [0, 0.9]].map(([radius, y]) => new THREE.Vector2(radius, y)), 8)
     else if (shape === 'urn*') geometry = new THREE.LatheGeometry([[0.3, 0], [0.11, 0.18], [0.36, 0.36], [0.33, 0.6], [0.5, 0.98], [0.3, 0.8]].map(([radius, y]) => new THREE.Vector2(radius, y - 0.5)), 12)
     else if (shape === 'bloom*') geometry = new THREE.LatheGeometry([[0.05, 0], [0.36, 0.1], [0.45, 0.24], [0.2, 0.3], [0, 0.42]].map(([radius, y]) => new THREE.Vector2(radius, y)), 7)
+    else if (shape === 'sprig*') geometry = sprig(true)
     else if (shape === 'drape*') geometry = new THREE.PlaneGeometry(1, 1, 4, 3).rotateX(-Math.PI / 2).translate(0, 0.35, 0)
     else geometry = new THREE.BoxGeometry(1, 1, 1)
     if (geometry.index) {
@@ -287,7 +288,7 @@ function primitive(shape) {
 }
 
 // Shapes with a plainer version of their own; a chamfer is simply a box from there.
-const PLAIN = new Set(['cylinder', 'reading-cylinder', 'lens-ring', 'hoop', 'pebble', 'drum', 'turned-base', 'turned-leg', 'vase', 'bud-vase', 'urn', 'bloom', 'drape'])
+const PLAIN = new Set(['cylinder', 'reading-cylinder', 'lens-ring', 'hoop', 'pebble', 'drum', 'turned-base', 'turned-leg', 'vase', 'bud-vase', 'urn', 'bloom', 'sprig', 'drape'])
 const plainShape = shape => (PLAIN.has(shape) || shape?.startsWith('figure:') ? `${shape}*` : shape === 'chamfer' || shape === 'page-block' ? 'box' : shape)
 // Too small to be seen from across a room.
 export const museumPartIsSmall = part => !part.shape?.startsWith('contact') && Math.max(...part.size) < 0.045

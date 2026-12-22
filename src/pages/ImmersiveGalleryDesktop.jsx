@@ -293,6 +293,8 @@ const LOBBY_STONE_SPAN = Object.freeze([
     MUSEUM_DIMENSIONS.lobbyFrontZ + 40,
 ])
 const ARCHITECTURAL_ROUNDED_BOX = new RoundedBoxGeometry(1, 1, 1, 2, 0.045)
+// A third of the triangles, for the many parts whose corners sit in a moulding.
+const PLAIN_ROUNDED_BOX = new RoundedBoxGeometry(1, 1, 1, 1, 0.045)
 const THRESHOLD_FLOOR_GEOMETRY = createMuseumThresholdFloorGeometry(ARCHITECTURAL_ROUNDED_BOX)
 const PORTAL_PIERS = [-1, 1].flatMap(side => MUSEUM_PORTAL.pierSections.map(section => ({
     position: [side * (MUSEUM_DIMENSIONS.doorwayWidth + MUSEUM_PORTAL.bandWidth) / 2, section.y, MUSEUM_PORTAL.depth / 2],
@@ -3369,11 +3371,11 @@ function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIX
     // panels' four layers, the two piers and the doorway's brass.
     const merged = useMemo(() => {
         const panelX = wallX - side * ((thickness / 2) + 0.045)
-        const layer = (dx, dy, scale) => [-1, 1].map(direction => [ARCHITECTURAL_ROUNDED_BOX, [panelX + dx, 1.42 + dy, centerZ + direction * panelOffset], scale])
+        const layer = (dx, dy, scale, box = PLAIN_ROUNDED_BOX) => [-1, 1].map(direction => [box, [panelX + dx, 1.42 + dy, centerZ + direction * panelOffset], scale])
         const pier = new THREE.BoxGeometry(thickness, MUSEUM_DIMENSIONS.hallHeight, pierWidth)
         const strip = new THREE.BoxGeometry()
         const parts = {
-            frame: layer(0, 0, [0.075, 1.72, Math.max(0.5, panelWidth - 0.16)]),
+            frame: layer(0, 0, [0.075, 1.72, Math.max(0.5, panelWidth - 0.16)], ARCHITECTURAL_ROUNDED_BOX),
             field: layer(-side * 0.046, 0, [0.08, 1.42, Math.max(0.35, panelWidth - 0.46)]),
             veneer: layer(-side * 0.082, 0, [0.034, 1.22, Math.max(0.24, panelWidth - 0.68)]),
             base: layer(0, -1.03, [0.11, 0.2, panelWidth + 0.02]),
@@ -4103,10 +4105,10 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                 // Proud of the hall wall's plaster end, which it covers.
                 const z = room.centerZ + (direction * ((MUSEUM_DIMENSIONS.doorwayWidth / 2) + 0.095))
                 const proud = [thresholdCenterX + room.side * 0.01, z + direction * 0.01]
-                return [[box, [thresholdCenterX, 1.34, z], [thresholdDepth, 2.68, 0.22]],
-                    [box, [proud[0], 0.13, proud[1]], [thresholdDepth + 0.02, 0.26, 0.24]],
-                    [box, [proud[0], 2.62, proud[1]], [thresholdDepth + 0.02, 0.12, 0.24]],
-                    [box, [thresholdCenterX, 1.42, z - direction * 0.112], [Math.max(0.2, thresholdDepth - 0.2), 2.0, 0.014]]]
+                return [[PLAIN_ROUNDED_BOX, [thresholdCenterX, 1.34, z], [thresholdDepth, 2.68, 0.22]],
+                    [PLAIN_ROUNDED_BOX, [proud[0], 0.13, proud[1]], [thresholdDepth + 0.02, 0.26, 0.24]],
+                    [PLAIN_ROUNDED_BOX, [proud[0], 2.62, proud[1]], [thresholdDepth + 0.02, 0.12, 0.24]],
+                    [PLAIN_ROUNDED_BOX, [thresholdCenterX, 1.42, z - direction * 0.112], [Math.max(0.2, thresholdDepth - 0.2), 2.0, 0.014]]]
             }).flat(),
         }).map(([name, list]) => [name, mergeMuseumPlacedParts(list)]))
         wall.dispose()
