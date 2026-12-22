@@ -991,15 +991,15 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const sleeping = pose.flat * (1 - pose.eyes)
         const wiggle = poseName === 'crouch' && cat.busy && !airborne ? Math.sin(time * 15) : 0
         Object.assign(LAID, pose)
-        LAID.hy += stride * (0.005 + 0.007 * feet.trot) * Math.cos(beat * 2 + 0.6)
-        LAID.hx += stride * 0.007 * Math.sin(beat) + wiggle * 0.011
+        LAID.hy += stride * (0.009 + 0.007 * feet.trot) * Math.cos(beat * 2 + 0.6)
+        LAID.hx += stride * 0.013 * Math.sin(beat) + wiggle * 0.011
         LAID.hz += pawUp * 0.1
         LAID.pelvis += lean + stride * 0.045 * Math.sin(beat * 2) - airborne * 0.12
         LAID.chest += lean - stride * 0.03 * Math.sin(beat * 2 + 0.5) + airborne * 0.1 - pawUp * 0.12
-        LAID.neck += lean * 0.5 + stride * 0.05 * Math.sin(beat * 2 + 1.2) + cat.lookPitch * -0.35
+        LAID.neck += lean * 0.5 + stride * 0.085 * Math.sin(beat * 2 + 1.2) + cat.lookPitch * -0.35
         LAID.curl += THREE.MathUtils.clamp(body.spin * 0.22, -0.7, 0.7) * (1 - pose.flat)
         const { spine } = kit.body.userData
-        layCatSpine(spine, LAID, cat.lookYaw * 0.4 + pose.groom * -0.25, stride * 0.09 * Math.sin(beat + 0.4) + wiggle * 0.08, stride * 0.1 * Math.sin(beat + 1))
+        layCatSpine(spine, LAID, cat.lookYaw * 0.4 + pose.groom * -0.25, stride * 0.15 * Math.sin(beat + 0.4) + wiggle * 0.08, stride * 0.15 * Math.sin(beat + 1))
         // Slow, deep breaths asleep; petted, a purr runs through it.
         const breath = sleeping > 0.6 ? 0.055 * Math.sin(time * 1.45) : 0.022 * Math.sin(time * 2.7)
         bendBody(kit.body, breath + (cat.petted ? 0.012 * Math.sin(time * 46) : 0), pose.flat)
@@ -1017,7 +1017,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
             const step = feet.paws[index]
             catSpineAt(spine, front ? CAT_SPINE.shoulder : 0, FRAME)
             // Shoulder blades ride up and down under the skin as each paw takes weight.
-            const blade = front ? pose.sh + stride * 0.014 * Math.cos((step.beat - 0.32) * Math.PI * 2) : -0.012 * (1 - pose.flat)
+            const blade = front ? pose.sh + stride * 0.02 * Math.cos((step.beat - 0.32) * Math.PI * 2) : -0.012 * (1 - pose.flat)
             catPointAt(FRAME, side * (front ? 0.044 : 0.052 + 0.014 * pose.flat), blade, JOINT)
             const dx = (step.x - x) / CAT_SCALE
             const dz = (step.z - z) / CAT_SCALE
@@ -1110,7 +1110,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const nuzzle = cat.petted ? Math.sin(time * 2.3) : 0
         const wash = pose.groom > 0.01 ? catWash(time, WASH) : WASH
         head.current.position.set(NECK.x, NECK.y + 0.008, NECK.z)
-        head.current.rotation.set(pose.head + lean * 0.4 - cat.lookPitch * (cat.petted ? 0.2 : 0.75) + stride * 0.03 * Math.sin(beat * 2 + 2.4) + pose.groom * wash.nod + pawUp * 0.28,
+        head.current.rotation.set(pose.head + lean * 0.4 - cat.lookPitch * (cat.petted ? 0.2 : 0.75) + stride * 0.065 * Math.sin(beat * 2 + 2.4) + pose.groom * wash.nod + pawUp * 0.28,
             NECK.yaw + cat.lookYaw * 0.6 + pose.groom * wash.turn + nuzzle * 0.22,
             pose.groom * wash.tilt + nuzzle * 0.3 + sleeping * 0.22 - cat.lookYaw * 0.12, 'YXZ')
         // Its collar sits where the neck narrows, the bell swinging a little with each step.
