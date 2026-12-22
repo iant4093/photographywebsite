@@ -1,0 +1,53 @@
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import * as THREE from 'three'
+import { museumHallWallDressing, museumRoomWallDressing } from '../../utils/museumRoomDressing'
+import { DAMASK_WASH_MATERIAL, WASH_MATERIAL } from './museumLampWash'
+import { createMuseumTapestryGeometry, museumTapestryMaterial } from './museumTapestry'
+
+const QUAD = new THREE.PlaneGeometry(1, 1)
+const UP = new THREE.Vector3(0, 1, 0)
+
+function Tapestries({ hangings }) {
+    const geometry = useMemo(() => createMuseumTapestryGeometry(hangings), [hangings])
+    useEffect(() => () => geometry.dispose(), [geometry])
+    return <mesh name="museum-tapestries" geometry={geometry} material={museumTapestryMaterial()} receiveShadow />
+}
+
+// Lamplight on the wall round each fitting, down to the skirting and up to the
+// crown (the picture lights' own wash, one way up and the other).
+function LampWash({ lamps, material }) {
+    const mesh = useRef(null)
+    useLayoutEffect(() => {
+        const matrix = new THREE.Matrix4()
+        const [turn, flip, roll] = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI)]
+        lamps.forEach(({ position: [x, y, z], facing, reach = 1 }, index) => {
+            turn.setFromAxisAngle(UP, facing)
+            const out = new THREE.Vector3(Math.sin(facing), 0, Math.cos(facing)).multiplyScalar(0.012)
+            // The wash's lamp is 1.32 of its 4.6 m above its middle.
+            mesh.current.setMatrixAt(index * 2, matrix.compose(new THREE.Vector3(x, y - 1.32, z).add(out), turn, new THREE.Vector3(3.6 * reach, 4.6, 1)))
+            mesh.current.setMatrixAt(index * 2 + 1, matrix.compose(new THREE.Vector3(x, y + 0.72, z).add(out), flip.copy(turn).multiply(roll), new THREE.Vector3(3 * reach, 2.5, 1)))
+        })
+        mesh.current.instanceMatrix.needsUpdate = true
+        mesh.current.computeBoundingSphere()
+    }, [lamps])
+    return <instancedMesh ref={mesh} args={[QUAD, undefined, lamps.length * 2]} material={material} renderOrder={1} />
+}
+
+export function MuseumRoomWallDressing({ room, Sconces }) {
+    const { sconces, tapestries } = useMemo(() => museumRoomWallDressing(room), [room])
+    const [damask, plaster] = useMemo(() => {
+        const lamps = sconces.map(({ x, z, nx }) => ({ position: [x, 3.82, z], facing: nx * Math.PI / 2, plaster: nx === room.side }))
+        return [[...lamps.filter(lamp => !lamp.plaster), ...tapestries.map(({ position: [x, , z], facing }) => ({ position: [x, 4.3, z], facing, reach: 1.25 }))], lamps.filter(lamp => lamp.plaster)]
+    }, [room.side, sconces, tapestries])
+    return <>
+        <Sconces placements={sconces} />
+        <LampWash lamps={damask} material={DAMASK_WASH_MATERIAL} />
+        <LampWash lamps={plaster} material={WASH_MATERIAL} />
+        {tapestries.length > 0 && <Tapestries hangings={tapestries} />}
+    </>
+}
+
+export function MuseumHallWallDressing({ layout }) {
+    const { tapestries } = useMemo(() => museumHallWallDressing(layout), [layout])
+    return <Tapestries hangings={tapestries} />
+}

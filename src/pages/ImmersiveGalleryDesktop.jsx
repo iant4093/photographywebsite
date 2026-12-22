@@ -102,7 +102,7 @@ import MuseumSkylights from '../components/museum/MuseumSkylights'
 import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightPool } from '../utils/museumSkylights'
 import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
-import { createMuseumCeilingFixtureGeometry, createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
+import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
 import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
 import { createMuseumFrameDriver } from '../utils/museumFrameDriver'
 import { museumResolutionProfile } from '../utils/museumResolution'
@@ -310,7 +310,6 @@ const GALLERY_FRAME_GEOMETRY = (() => {
     return { gilt, mount: createMuseumGalleryMountGeometry(liner) }
 })()
 const PICTURE_LIGHT_GEOMETRY = createMuseumPictureLightGeometry()
-const CEILING_FIXTURE_GEOMETRY = createMuseumCeilingFixtureGeometry()
 const SIGN_FRAME_GEOMETRY = createMuseumSignFrameGeometry()
 const SIGN_BOARD = makePlacardParts(MUSEUM_PORTAL.signSurroundWidth, MUSEUM_PORTAL.signSurroundHeight, { scoop: 0.17, thickness: 0.1, bead: 0.055 })
 const END_PLACARD = makePlacardParts(5.86, 2.46, { scoop: 0.34, thickness: 0.05, bead: 0.2, ornaments: true })
@@ -1574,73 +1573,6 @@ function WoodMaterial({ materials, color = '#bba18b', roughness = 0.95 }) {
             roughness={roughness}
             aoMapIntensity={0.46}
         />
-    )
-}
-
-function InstancedCeilingFixtures({ positions, ceilingY }) {
-    const housings = useRef(null)
-    const reflectors = useRef(null)
-    const lenses = useRef(null)
-    const glows = useRef(null)
-
-    useEffect(() => {
-        const position = new THREE.Vector3()
-        const rotation = new THREE.Quaternion()
-        const scale = new THREE.Vector3(1, 1, 1)
-        const matrix = new THREE.Matrix4()
-        // CircleGeometry faces +Z. Rotate that normal toward -Y so the visible
-        // lens and halo face the room rather than the ceiling cavity.
-        const lensRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0))
-        positions.forEach(([x, z], index) => {
-            rotation.identity()
-            matrix.compose(position.set(x, ceilingY, z), rotation, scale)
-            housings.current?.setMatrixAt(index, matrix)
-            matrix.compose(position.set(x, ceilingY - 0.075, z), rotation, scale)
-            reflectors.current?.setMatrixAt(index, matrix)
-            matrix.compose(position.set(x, ceilingY - 0.142, z), lensRotation, scale)
-            lenses.current?.setMatrixAt(index, matrix)
-            matrix.compose(position.set(x, ceilingY - 0.153, z), lensRotation, scale.set(1.65, 1.65, 1.65))
-            glows.current?.setMatrixAt(index, matrix)
-            scale.set(1, 1, 1)
-        })
-        for (const mesh of [housings.current, reflectors.current, lenses.current, glows.current]) {
-            if (!mesh) continue
-            mesh.instanceMatrix.needsUpdate = true
-            mesh.computeBoundingSphere?.()
-        }
-    }, [ceilingY, positions])
-
-    if (!positions.length) return null
-    return (
-        <>
-            <instancedMesh ref={housings} args={[CEILING_FIXTURE_GEOMETRY.housing, undefined, positions.length]}>
-                <meshStandardMaterial {...museumFinish('brass')} color="#5d4a38" metalness={0.54} roughness={0.42} />
-            </instancedMesh>
-            <instancedMesh ref={reflectors} args={[CEILING_FIXTURE_GEOMETRY.reflector, undefined, positions.length]}>
-                <meshPhysicalMaterial {...museumFinish('brass')} color="#c6a875" metalness={0.62} roughness={0.31} clearcoat={0.18} />
-            </instancedMesh>
-            <instancedMesh ref={lenses} args={[undefined, undefined, positions.length]}>
-                <circleGeometry args={[0.19, 16]} />
-                <meshStandardMaterial
-                    color="#fff0d3"
-                    emissive="#e2a65d"
-                    emissiveIntensity={1.35}
-                    roughness={0.38}
-                    toneMapped={false}
-                />
-            </instancedMesh>
-            <instancedMesh ref={glows} args={[undefined, undefined, positions.length]} renderOrder={8}>
-                <circleGeometry args={[0.22, 16]} />
-                <meshBasicMaterial
-                    color="#ffd8a6"
-                    transparent
-                    opacity={0.16}
-                    depthWrite={false}
-                    blending={THREE.AdditiveBlending}
-                    toneMapped={false}
-                />
-            </instancedMesh>
-        </>
     )
 }
 
@@ -3983,6 +3915,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
     const ceilingFixtureY = MUSEUM_DIMENSIONS.roomFixtureY
     const lightXs = useMemo(() => museumRoomCeilingFixtureXs(room, 4), [room])
     const visibleLightXs = useMemo(() => museumSkylightCeilingFixtureXs(room, 4), [room])
+    const chandeliers = useMemo(() => visibleLightXs.map(x => [x, room.centerZ]), [room.centerZ, visibleLightXs])
     const endPlacardPose = useMemo(() => museumEndWallPlacardPose(room), [room])
     const { depth: shellDepth, centerX: shellCenterX } = museumRoomShell(room)
     const runnerMaps = useMemo(() => Object.fromEntries(
@@ -4008,7 +3941,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
     )
     // The ceiling lamps, and the picture lights along both walls, in the polish.
     const roomFloorLamps = useMemo(() => ({ axis: 'x', rows: [
-        { at: room.centerZ, y: ceilingFixtureY - 0.15, size: 0.2, gain: 0.7, along: visibleLightXs },
+        { at: room.centerZ, y: ceilingFixtureY - 1.36, size: 0.95, gain: 0.9, along: visibleLightXs },
         ...[-1, 1].map(side => ({ at: room.centerZ + side * (roomWidth / 2 - 0.55), y: 3.9, size: 0.5, gain: 0.75,
             along: room.paintings.filter(painting => Math.sign(painting.position[2] - room.centerZ) === side).map(painting => painting.position[0]) })),
     ] }), [ceilingFixtureY, room.centerZ, room.paintings, roomWidth, visibleLightXs])
@@ -4246,10 +4179,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                 onTextureReady={markPaintingReady}
                 readinessVersion={readinessVersion}
             />
-            <InstancedCeilingFixtures
-                positions={visibleLightXs.map(x => [x, room.centerZ])}
-                ceilingY={ceilingFixtureY}
-            />
+            <MuseumChandeliers positions={chandeliers} ceilingY={ceilingFixtureY} materials={materials} />
             </group>}
             <AnimatedPortalGate
                 roomId={room.id}

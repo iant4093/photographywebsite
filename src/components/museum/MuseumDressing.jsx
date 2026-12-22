@@ -8,6 +8,7 @@ import { museumSeason } from '../../utils/museumDaylight'
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
+import { MuseumHallWallDressing, MuseumRoomWallDressing } from './MuseumWallDressing'
 import { createMuseumStreetGlass } from './museumStreetView'
 import { museumCounterStoneTexture, museumLampPoolTexture } from './museumHallFinish'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
@@ -1089,7 +1090,7 @@ const SCONCE_SHADE_GEOMETRY = (() => {
     return shade
 })()
 
-function InstancedWallSconces({ placements }) {
+export function InstancedWallSconces({ placements }) {
     const glows = useMemo(() => museumSconceGlows(placements), [placements])
     const brass = useRef(null)
     const shades = useRef(null)
@@ -1100,11 +1101,13 @@ function InstancedWallSconces({ placements }) {
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
         const scale = new THREE.Vector3(1, 1, 1)
-        placements.forEach(({ side, z: sideZ, x: endX, wallZ }, index) => {
+        placements.forEach(({ side: hallSide, z: sideZ, x: endX, wallZ, nx }, index) => {
+            // In a room ({ x, z, nx }) they reach along nx from wherever they are.
+            const side = nx ? -nx : hallSide
             // Side-wall fittings ({ side, z }) reach across the hall; the end
             // wall's ({ x, wallZ }) reach down it, toward the lobby.
             const endWall = wallZ !== undefined
-            const x = endWall ? endX : side * 4.64
+            const x = endWall || nx ? endX : side * 4.64
             const z = endWall ? wallZ : sideZ
             const [reachX, reachZ] = endWall ? [0, 0.39] : [-side * 0.39, 0]
             // The wall plate and light wash face into the hall. The previous
@@ -1151,23 +1154,34 @@ function InstancedWallSconces({ placements }) {
     )
 }
 
+// What the season hangs on the walls: museumGarlands.js, loaded when needed.
+const MuseumFestiveDecor = lazy(() => import('./MuseumFestiveDecor'))
+const MuseumRoomGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumRoomGarlands })))
+const MuseumHallGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumHallGarlands })))
+const garlandLook = () => {
+    const { season, festive } = museumSeason()
+    return festive ? 'festive' : season === 'autumn' || season === 'spring' ? season : null
+}
+
 // A room's own furniture and exhibits live in its interior group, so they
 // leave the render list whenever its curtain is closed.
 export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room, roomIndex, materials, shadowsEnabled }) {
     const roomLayout = useMemo(() => ({ rooms: [room] }), [room])
+    const [look] = useState(garlandLook)
     return <>
         <InstancedPlants plants={room.plants} materials={materials} castDynamicShadows={shadowsEnabled} />
         <InstancedRoomBenches rooms={roomLayout.rooms} paletteOffset={roomIndex} materials={materials} castDynamicShadows={shadowsEnabled} />
         <ReadingRoomDetails layout={roomLayout} />
         {room.displays?.length > 0 && <MuseumDisplayBatch displays={room.displays} materials={materials} />}
+        <MuseumRoomWallDressing room={room} Sconces={InstancedWallSconces} />
+        {look && <Suspense fallback={null}><MuseumRoomGarlands room={room} look={look} /></Suspense>}
     </>
 })
 
-const MuseumFestiveDecor = lazy(() => import('./MuseumFestiveDecor'))
-
 export default memo(function MuseumDressing({ layout, materials, LabelPlane, WoodMaterial, reflectionsEnabled = true }) {
     // At the end of the year dressed firs stand in for the lobby's two plants.
-    const [festive] = useState(() => museumSeason().festive)
+    const [look] = useState(garlandLook)
+    const festive = look === 'festive'
     const staticPlants = useMemo(() => [
         ...(festive ? [] : layout.dressing.lobbyPlants),
         ...layout.dressing.hallPlants,
@@ -1186,6 +1200,8 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={staticPlants} materials={materials} />
             {festive && <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} /></Suspense>}
+            <MuseumHallWallDressing layout={layout} />
+            {look && <Suspense fallback={null}><MuseumHallGarlands layout={layout} look={look} /></Suspense>}
             <ReadingRoomDetails layout={hallLayout} />
             <MuseumDisplayBatch displays={hallLayout.displays} materials={materials} />
             {/* Place sconces on the solid wall between galleries, clear of the
