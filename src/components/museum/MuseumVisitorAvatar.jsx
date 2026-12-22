@@ -412,7 +412,8 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             postures.update(delta, secondary && !seatedPose && !portal && !emote && !airborne && !windup && !tightSpace && !reducedMotion
                 ? (1 - bodyMotion) * (1 - crouchWeight) * (1 - emoteWeight) : 0, company?.talk ?? 0)
             // Wind-up, take-off, flight and landing (museumAvatarJump).
-            const jumpCrouch = jumpDetail.update(delta, { airborne, windup, speed, enabled: !seatedPose && !portal && !emote })
+            // A picture is leapt into and out of: the legs do as in a jump, the arms reach ahead.
+            const jumpCrouch = jumpDetail.update(delta, { airborne: airborne || portal, windup, speed, enabled: !seatedPose && !emote })
             // Stopping after a long sprint: hands on the knees until the worst is over.
             windedWeight = MathUtils.damp(windedWeight, stoops && secondary && !seatedPose && !portal && !emote && !airborne && !reducedMotion && speed < .25
                 ? MathUtils.smoothstep(idleDetail.state.effort, .58, .74) : 0, speed < .25 ? 4.5 : 12, delta)
@@ -421,7 +422,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jumpCrouch, stooped), compact,
                 jumpCrouch > Math.max(crouchWeight, stooped) ? 0 : stooped > crouchWeight ? windedWeight * 2.4 : 1 - walkWeight,
                 jumpCrouch > crouchWeight ? 0 : walkWeight, .42 * windedWeight)
-            jumpDetail.pose(height, compact)
+            jumpDetail.pose(height, compact, portal ? 0 : 1)
             if (emote?.emote.speed) {
                 danceVelocity.set(
                     MathUtils.damp(danceVelocity.x, motionX, 19, delta), 0,

@@ -199,7 +199,8 @@ export function createMuseumAvatarJump(pose, bones, standScale, seed = null) {
             return state.crouch
         },
         // Runs after the crouch rig. `height` is the body's height above the floor (m).
-        pose(height = 0, tight = 0) {
+        // `swing` 0..1: how much of the arms' own part is played.
+        pose(height = 0, tight = 0, swing = 1) {
             if (!(state.weight > 0.002)) return
             pose.refresh()
             applied = true
@@ -258,6 +259,7 @@ export function createMuseumAvatarJump(pose, bones, standScale, seed = null) {
                     pose.setOrientation(leg.foot, leg.sole.premultiply(turn))
                 })
             }
+            if (swing <= 0) return
             // Arms: from wherever the clip holds the hand, toward the jump's swing.
             const flex = arm.flex
             const out = arm.out * (1 - 0.7 * tight)
