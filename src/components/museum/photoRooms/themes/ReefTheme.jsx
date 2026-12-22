@@ -9,7 +9,7 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { ReefLife } from './ReefLife'
-import { FISH, mantaGeometry, sharkGeometry, turtleGeometry } from './ReefCreatures'
+import { crabGeometry, FISH, mantaGeometry, sharkGeometry, turtleGeometry, whaleGeometry } from './ReefCreatures'
 import { pose } from './ReefSwim'
 import { useSwimmers } from './ReefSwimmerSet'
 import { ReefSwimmers } from './ReefSwimmers'
@@ -1586,6 +1586,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
 prebuildWhenIdle([
     ...Object.keys(FISH).map(kind => () => prebuilt(`reef-swimmer:${kind}`, FISH[kind])), () => prebuilt('reef-swimmer:manta', mantaGeometry),
     () => prebuilt('reef-swimmer:turtle', turtleGeometry), () => prebuilt('reef-swimmer:shark', sharkGeometry),
+    () => prebuilt('reef-swimmer:whale', whaleGeometry), () => prebuilt('reef-swimmer:crab', crabGeometry),
     () => prebuilt('reef-seagrass', () => seagrassGeometry(7)), () => prebuilt('reef-seagrass-thin', () => seagrassGeometry(11, 5)),
     ...KELP_HEIGHTS.map((_, index) => () => kelpForest(index)),
     () => prebuilt('reef-boulder:0', () => boulderGeometry(141)),
