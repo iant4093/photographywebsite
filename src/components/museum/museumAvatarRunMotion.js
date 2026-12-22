@@ -14,15 +14,15 @@ const TAU = Math.PI * 2
 // few bone offsets a frame, no solving.
 export const MUSEUM_AVATAR_RUN_MOTION = Object.freeze({
     // Torso lean (radians) per m/s² of change in speed, most forward and back.
-    lean: 0.022,
-    leanForward: 0.2,
-    leanBack: 0.15,
+    lean: 0.042,
+    leanForward: 0.42,
+    leanBack: 0.2,
     // Extra arm pump (share of the run's swing) while speeding up, at most.
     drive: 0.25,
     driveAt: 12,
     // Arms swung on forward (radians) per m/s² of braking, at most.
-    brake: 0.022,
-    brakeMost: 0.2,
+    brake: 0.026,
+    brakeMost: 0.27,
     // Torso bank into a turn (radians per m/s · rad/s), at most.
     bank: 0.036,
     bankMost: 0.2,
@@ -35,8 +35,8 @@ export const MUSEUM_AVATAR_RUN_MOTION = Object.freeze({
     jogShare: 0.85,
     // Coming to a stop the chest nods on over the feet and rocks back
     // (radians per m/s² of braking, at most), the last of the pace leaving it.
-    settle: 0.012,
-    settleMost: 0.13,
+    settle: 0.017,
+    settleMost: 0.2,
     // Turning on the spot, loose arms are left behind by the shoulders and
     // swing on past them after (radians per rad/s, at most), a little away from the sides.
     swirl: 0.1,
@@ -106,7 +106,7 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
     const turnNeck = jointTurn(pose, bones.Neck)
     const turnArms = arms.map(limb => ({ arm: jointTurn(pose, limb.arm), forearm: jointTurn(pose, limb.forearm),
         sign: Math.sign(limb.arm ? pose.position(limb.arm).x : 1) || 1 }))
-    const lean = spring(60, 0.45)
+    const lean = spring(130, 0.5)
     const brake = spring(55, 0.32)
     const bank = spring(70, 0.55)
     const drive = spring(90, 0.8)
@@ -155,13 +155,15 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
             if (speed == null) speed = target
             const before = speed
             // Networked speeds arrive in steps: smooth before differentiating.
-            speed = damp(speed, target, 10, step)
+            speed = damp(speed, target, target > speed + 0.5 ? 18 : 10, step)
             acceleration = damp(acceleration, clamp((speed - before) / step, -20, 20), 8, step)
             state.acceleration = acceleration
             active = damp(active, enabled ? 1 : 0, 12, step)
             const on = enabled ? 1 : 0
             const shown = lerp(lerp(config.walkShare, config.jogShare, jog), 1, run)
-            state.lean = lean.step(on * gait * clamp(acceleration * config.lean, -config.leanBack, config.leanForward), step)
+            // Into a sprint the weight goes first, before the legs have found their stride.
+            const thrown = Math.max(gait, smoothstep(acceleration, 1.5, 5))
+            state.lean = lean.step(on * thrown * clamp(acceleration * config.lean, -config.leanBack, config.leanForward), step)
             state.brake = brake.step(on * clamp(-acceleration * config.brake, 0, config.brakeMost), step)
             state.settle = settle.step(on * clamp(-acceleration * config.settle, 0, config.settleMost), step)
             state.drive = drive.step(on * gait * clamp(acceleration / config.driveAt, 0, 1), step)

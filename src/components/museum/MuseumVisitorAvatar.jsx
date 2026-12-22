@@ -360,7 +360,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             const bodyMotion = MathUtils.smoothstep(speed, 0.08, riding ? 1.7 : 0.63)
             const idleWeight = !emote ? 1 : GESTURES.has(emote.emote.id) ? .28 : 0
             // Breathing, weight shifts and the hair spring only read up close.
-            if (secondary) idleDetail.update(delta, reducedMotion || portal || airborne || tightSpace ? 0 : idleWeight * (1 - bodyMotion) ** 2, seatedPose)
+            if (secondary) idleDetail.update(delta, reducedMotion || portal || airborne || tightSpace ? 0 : idleWeight * (1 - bodyMotion) ** 2, seatedPose, speed)
             compact = tightSpace && !portal ? Math.min(1, compact + delta * 12) : Math.max(0, compact - delta * 7)
             emoteWeight = MathUtils.damp(emoteWeight, emote ? (GESTURES.has(emote.emote.id) ? .6 : 1) : 0, 8, delta)
             const seatedEyes = riding ? seatEyeHeight : bench ? benchPose.eyeHeight(bench.seatY) : eyeHeight
@@ -427,7 +427,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 ? (1 - MathUtils.smoothstep(crouchWeight, 0, .6)) * (1 - emoteWeight) : 0)
             poseChange.update(delta, sitting ? 0 : speed)
             seen = true
-            winter.update(delta, cold, speed, secondary && !portal && !reducedMotion)
+            winter.update(delta, cold, speed, idleDetail.state.effort, secondary && !portal && !reducedMotion)
             // Catchlights are sub-pixel past full detail; skip their draws.
             glints.update(secondary ? face.closed ?? 0 : 1)
             return seatedPose ? seatedEyes : eyeHeight - crouchDrop

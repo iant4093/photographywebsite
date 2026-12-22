@@ -5,7 +5,7 @@ import { museumSeason } from '../../utils/museumDaylight'
 import { museumRunRandom } from './museumAvatarRun'
 import { plainMuseumCloth } from './museumAvatarLook'
 
-const { clamp, damp, lerp, smoothstep } = MathUtils
+const { clamp, lerp, smoothstep } = MathUtils
 const TAU = Math.PI * 2
 
 // A woollen scarf for the rooms with snow on the ground. It is knitted once per model, round
@@ -267,7 +267,6 @@ function createBreath(scene, bones, random) {
     })
     const ahead = new Vector3()
     let clock = random() * 3
-    let effort = 0
     let next = 0
     return {
         hide() {
@@ -276,12 +275,11 @@ function createBreath(scene, bones, random) {
                 item.sprite.visible = false
             }
         },
-        // `speed` m/s: out of breath, they come quick and thick.
-        update(delta, speed) {
+        // `effort` 0..1: out of breath, they come quick and thick.
+        update(delta, speed, effort) {
             const mount = scene.parent
             if (!mount) return
             if (puffs[0].sprite.parent !== mount) for (const { sprite } of puffs) mount.add(sprite)
-            effort = damp(effort, clamp(speed / 5, 0, 1), speed > effort * 5 ? 0.8 : 0.25, delta)
             clock += delta
             const breath = lerp(3.4, 1.05, effort)
             if (clock > breath) {
@@ -351,9 +349,9 @@ export function createMuseumWinterWear(source, scene, bones, seed = 0, modelSeed
     const breath = createBreath(scene, bones, random)
     return {
         // `close`: near enough for breath to show.
-        update(delta, cold, speed, close) {
+        update(delta, cold, speed, effort, close) {
             scarf.visible = cold
-            if (cold && close) breath.update(delta, speed)
+            if (cold && close) breath.update(delta, speed, effort)
             else breath.hide()
         },
         dispose: breath.dispose,
