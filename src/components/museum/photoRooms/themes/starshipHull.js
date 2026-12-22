@@ -189,7 +189,7 @@ export const CORE = { xs: [2.95, 3.75, 4.55], low: 2.95, high: 5.75, radius: 0.2
 
 export function bulkheadGeometry(z) {
     const parts = []
-    const box = (w, h, d, r = 0.03) => rounded(w, h, d, r, 2)
+    const box = (w, h, d, r = 0.03) => rounded(w, h, d, r, 1)
     // `out` is how far a part's middle stands off the wall.
     const put = (geometry, x, y, out, c, r) => parts.push([geometry, { p: [x, y, z - out], c, r }])
     const [pale, mid, dark, black, orange, steel] = ['#98a3b1', '#4c5663', '#262c35', '#12151a', '#b8541c', '#7d8792']

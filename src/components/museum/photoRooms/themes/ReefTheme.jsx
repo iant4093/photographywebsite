@@ -750,7 +750,7 @@ function Boulders({ quality }) {
     return <group>
         {rocks.map((items, index) => <Instances key={index} geometry={shapes[index]} material={material} items={items} />)}
         <Instances geometry={barnacle} material={barnacleMaterial} items={barnacles} />
-        <Deep material={material} />
+        <Deep material={material} quality={quality} />
     </group>
 }
 
@@ -759,7 +759,7 @@ const deepWreck = () => prebuilt('reef-deep:wreck', wreckGeometry)
 const deepRocks = () => prebuilt('reef-deep:rocks', pinnacleGeometry)
 // Something still burns in the wreck's cabin and hold: cold green light through the broken planks.
 const WRECK_LIGHTS = [[-5.4, 3.2, 1.2, 5], [0.2, 1.6, 1.8, 6.5], [-7.6, 3.6, 0, 3.4]]
-function Deep({ material }) {
+function Deep({ material, quality }) {
     const day = useDaylight()
     const lights = useMemo(() => WRECK_LIGHTS.map(([x, y, z, size]) => ({ position: new THREE.Vector3(x, y, z).applyMatrix4(wreckMatrix()), size })), [])
     const group = useRef(null)
@@ -771,6 +771,9 @@ function Deep({ material }) {
     return <group userData={{ dynamic: true }}>
         <mesh geometry={deepWreck()} material={material} dispose={null} />
         <mesh geometry={deepRocks()} material={material} dispose={null} />
+        {/* Air still finding its way out of her hold, in a thin, wandering string. */}
+        <Particles kind="bubble" count={quality === 'high' ? 46 : 18} low={[lights[1].position.x - 0.5, 1.5, lights[1].position.z - 0.5]} high={[lights[1].position.x + 0.5, 17, lights[1].position.z + 0.5]}
+            size={0.24} speed={1.1} color="#c8fff0" opacity={0.75} seed={91} />
         <group ref={group}>{lights.map(({ position, size }, index) => <Glow key={index} position={position} color="#5dffc0" size={size} opacity={0.5} />)}</group>
     </group>
 }
@@ -894,7 +897,7 @@ const CHEST_GLINTS = { count: 30, scatter: [0.8, 0.3, 0.4], rise: 0.15, life: 1.
 // thud and a puff of bubbles, open it and it swings back on its hinge in a
 // flare of gold, glints and bubbles. Re-asked mid-swing, the lid simply
 // turns round from wherever it is.
-function TreasureChest({ obstacle, wood, brass, scope, active }) {
+function TreasureChest({ obstacle, wood, brass, scope, active, shine }) {
     const [x, , z] = obstacle.position
     // Coins strewn over the heap inside (kept within the shut lid's hollow,
     // and off the hinge's sweep) and spilled flat on the sand in front.
@@ -1004,6 +1007,8 @@ function TreasureChest({ obstacle, wood, brass, scope, active }) {
         const openness = THREE.MathUtils.clamp(state.angle / LID_OPEN, 0, 1)
         glow.current.material.opacity = 0.06 + 0.44 * openness + 0.7 * state.flare
         glow.current.scale.setScalar(2.2 + 1.4 * state.flare)
+        // The gold's own light (a room light, set in ReefLife) is shut in with it.
+        shine.value = openness * (1 + 1.6 * state.flare)
     })
     return <group position={[x, 0, z]} rotation={[0, 0.5, 0]}>
         <mesh geometry={parts.body} material={wood} />
@@ -1592,6 +1597,8 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
     useMuseumSoundEmitter('water', [12, 0.5, -4], { reach: 9, active: visible })
     useMuseumSoundEmitter('water', [-11, 0.5, -22], { reach: 9, active: visible })
     const sand = useMemo(() => causticSand(), [])
+    // How brightly the open chest shines, for ReefLife.
+    const shine = useMemo(() => ({ value: 1 }), [])
     // Groups round the sky and the surface's light beams, for ReefLife.
     const skyRef = useRef(null)
     const raysRef = useRef(null)
@@ -1623,7 +1630,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
             <Planters planters={planters} />
             <DomeDetails theme={theme} quality={quality} brass={brass} wood={wood} sand={sand} room={world} active={visible} />
             <EntranceDetails theme={theme} brass={brass} />
-            <TreasureChest obstacle={theme.obstacles[3]} wood={wood} brass={brass} scope={world} active={visible} />
+            <TreasureChest obstacle={theme.obstacles[3]} wood={wood} brass={brass} scope={world} active={visible} shine={shine} />
             <DivingHelmet obstacle={theme.obstacles[4]} wood={wood} brass={brass} scope={world} active={visible} />
             <Bench obstacle={theme.obstacles[5]} wood={wood} brass={brass} />
             <Bench obstacle={theme.obstacles[6]} wood={wood} brass={brass} />
@@ -1643,7 +1650,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
         </group>
         <Particles kind="dust" count={quality === 'high' ? 300 : 120} low={[-25, 0.5, -38]} high={[25, 14, 14]} size={0.05} speed={0.3}
             color="#bfefff" opacity={0.5} seed={13} />
-        <ReefLife world={world} visible={visible} quality={quality} sand={sand} skyRef={skyRef} raysRef={raysRef} theme={theme} />
+        <ReefLife world={world} visible={visible} quality={quality} sand={sand} skyRef={skyRef} raysRef={raysRef} theme={theme} shine={shine} />
     </group>
 }
 
