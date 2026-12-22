@@ -110,7 +110,7 @@ const smooth = THREE.MathUtils.smoothstep
 // Coats: the glade's red fox and the tundra's white one.
 export const FOX_COATS = {
     red: { back: '#7d3c1c', flank: '#ad6030', belly: '#ece0cc', sock: '#1d1410', ear: '#1d1410', tip: '#f6efe4', eye: '#c98a1e' },
-    arctic: { back: '#dfe6ee', flank: '#f4f7fa', belly: '#ffffff', sock: '#e4eaf0', ear: '#d3dbe4', tip: '#ffffff', eye: '#3a2a1a' },
+    arctic: { back: '#a9b7c9', flank: '#e6ebf2', belly: '#ffffff', sock: '#c3cdd9', ear: '#8f9db0', tip: '#ffffff', eye: '#3a2a1a' },
 }
 
 // A fox facing +z, feet at y = 0: { body, head, tail: [root, brush], upper: [front, hind], lower: [front, hind], frame }.

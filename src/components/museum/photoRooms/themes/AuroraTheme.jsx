@@ -12,8 +12,11 @@ import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
 import { Glows, useCooldown, useGlowSprite } from './auroraStarshipGlows'
-import { boulderGeometry, driftGeometry, snowRockMaterial } from './auroraScenery'
-import { boughTexture, firGeometry, treeMaterial } from './treeCards'
+import { TUNDRA_AIR, boulderGeometry, driftGeometry, ladenBoughTexture, snowRockMaterial } from './auroraScenery'
+import { AuroraCurtains } from './AuroraCurtains'
+import { GroundMist } from './ForestAir'
+import { windyFoliage } from './forestFoliage'
+import { firGeometry } from './treeCards'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { useSeason } from './roomLife'
 
@@ -97,7 +100,7 @@ const snowPropTexture = () => paintedTexture('tundra-snow-prop', 512, (context, 
 
 // Lake ice: deep blue-green with milky clouds, frozen bubbles and a web of
 // white cracks.
-function drawIce(context, size, random, { stops, crack = 0.75, cracks: crackCount = 30 }) {
+function drawIce(context, size, random, { stops, crack = 0.75, cracks: crackCount = 30, frost = 0 }) {
     const gradient = context.createRadialGradient(size / 2, size / 2, size * 0.05, size / 2, size / 2, size * 0.72)
     gradient.addColorStop(0, stops[0])
     gradient.addColorStop(0.6, stops[1])
@@ -106,26 +109,48 @@ function drawIce(context, size, random, { stops, crack = 0.75, cracks: crackCoun
     context.fillRect(0, 0, size, size)
     speckle(context, size, random, { base: 'rgba(0,0,0,0)', flecks: ['rgba(200,230,255,0.25)'], count: 0,
         blotches: [['rgba(205,232,250,0.16)', 40, size * 0.08], ['rgba(4,20,36,0.4)', 24, size * 0.09], ['rgba(150,210,235,0.12)', 20, size * 0.16]] })
-    // Cracks: wandering lines that branch.
+    // Cracks: long straight runs that kink and fork, as ice breaks, with a pale
+    // sheet of fracture standing under one side of the bigger ones.
     const cracks = []
-    for (let index = 0; index < crackCount; index += 1) cracks.push([random() * size, random() * size, random() * Math.PI * 2, 30 + random() * 90, 1.2 + random() * 1.6])
+    for (let index = 0; index < crackCount; index += 1) cracks.push([random() * size, random() * size, random() * Math.PI * 2, 4 + Math.floor(random() * 6), 0.7 + random() * random() * 1.8])
     while (cracks.length) {
-        const [sx, sy, angle0, steps, width] = cracks.pop()
+        const [sx, sy, angle0, runs, width] = cracks.pop()
         let [x, y, angle] = [sx, sy, angle0]
         const points = [[x, y]]
-        for (let step = 0; step < steps; step += 1) {
-            angle += (random() - 0.5) * 0.7
-            x += Math.cos(angle) * 6
-            y += Math.sin(angle) * 6
-            points.push([x, y])
-            if (width > 0.7 && random() < 0.05) cracks.push([x, y, angle + (random() < 0.5 ? 1 : -1) * (0.6 + random()), steps * 0.4, width * 0.6])
+        for (let step = 0; step < runs; step += 1) {
+            angle += (random() - 0.5) * 0.55
+            const run = size * (0.025 + random() * 0.07)
+            // Each run chipped a little on its way.
+            for (let k = 1; k <= 4; k += 1) points.push([x + Math.cos(angle) * run * k / 4 + (random() - 0.5) * 1.6, y + Math.sin(angle) * run * k / 4 + (random() - 0.5) * 1.6])
+            x += Math.cos(angle) * run
+            y += Math.sin(angle) * run
+            if (width > 0.6 && random() < 0.4) cracks.push([x, y, angle + (random() < 0.5 ? 1 : -1) * (0.5 + random() * 0.7), Math.ceil(runs * 0.5), width * 0.55])
         }
-        for (const [colour, lineWidth] of [['rgba(190,235,255,0.12)', width * 5], [`rgba(238,250,255,${crack})`, width]]) {
+        if (width > 1.1) {
+            const [ox, oy] = [Math.cos(angle0 + 1.3) * size * 0.022, Math.sin(angle0 + 1.3) * size * 0.022]
+            context.fillStyle = 'rgba(190,226,246,0.13)'
+            context.beginPath()
+            points.forEach(([px, py], index) => (index ? context.lineTo(px, py) : context.moveTo(px, py)))
+            points.slice().reverse().forEach(([px, py], index) => context.lineTo(px + ox * Math.sin(Math.PI * index / points.length), py + oy * Math.sin(Math.PI * index / points.length)))
+            context.fill()
+        }
+        for (const [colour, lineWidth] of [['rgba(190,235,255,0.1)', width * 4], [`rgba(238,250,255,${crack * Math.min(1, 0.45 + width * 0.35)})`, width]]) {
             context.strokeStyle = colour
             context.lineWidth = lineWidth
             context.beginPath()
             points.forEach(([px, py], index) => (index ? context.lineTo(px, py) : context.moveTo(px, py)))
             context.stroke()
+        }
+    }
+    // Hoar frost and blown snow in feathered patches.
+    if (frost) for (let index = 0; index < frost; index += 1) {
+        const x = random() * size
+        const y = random() * size
+        for (let flake = 0; flake < 260; flake += 1) {
+            const r = random() ** 0.7 * size * 0.09
+            const a = random() * Math.PI * 2
+            context.fillStyle = `rgba(232,243,252,${0.35 * (1 - r / (size * 0.09))})`
+            context.beginPath(); context.ellipse(x + Math.cos(a) * r * 1.9, y + Math.sin(a) * r * 0.7, 3 + random() * 9, 1.5 + random() * 3, 0.2, 0, Math.PI * 2); context.fill()
         }
     }
     // Frozen bubbles in strings.
@@ -137,17 +162,17 @@ function drawIce(context, size, random, { stops, crack = 0.75, cracks: crackCoun
             y += (random() - 0.5) * 18
             context.fillStyle = `rgba(235,248,255,${0.25 + random() * 0.4})`
             context.beginPath()
-            context.arc(x, y, 1 + random() * 3.5, 0, Math.PI * 2)
+            context.arc(x, y, (0.5 + random() * 1.3) * size / 512, 0, Math.PI * 2)
             context.fill()
         }
     }
 }
 
-const iceTexture = () => paintedTexture('tundra-lake-ice', 1024, (context, size, random) => drawIce(context, size, random,
-    { stops: ['#173f58', '#24597a', '#6d9cbc'] }), { repeat: [1, 1] })
+const iceTexture = () => paintedTexture('tundra-lake-ice-3', 1024, (context, size, random) => drawIce(context, size, random,
+    { stops: ['#123a52', '#1f5472', '#6d9cbc'], cracks: 24, frost: 9 }), { repeat: [1, 1] })
 // Glacier ice for the photo's slab: pale and milky, finely crazed.
-const glacierTexture = () => paintedTexture('tundra-glacier', 512, (context, size, random) => drawIce(context, size, random,
-    { stops: ['#d5eefa', '#a9d5ee', '#c8e6f6'], crack: 0.5, cracks: 16 }), { repeat: [1, 1], seed: 5 })
+const glacierTexture = () => paintedTexture('tundra-glacier-3', 512, (context, size, random) => drawIce(context, size, random,
+    { stops: ['#d5eefa', '#a9d5ee', '#c8e6f6'], crack: 0.6, cracks: 14 }), { repeat: [1, 1], seed: 5 })
 
 const rockTexture = () => paintedTexture('tundra-rock2', 512, (context, size, random) => {
     speckle(context, size, random, {
@@ -352,7 +377,7 @@ const SPRUCES = [[5, false], [9, false], [13, true], [17, true]]
 const spruceShape = (seed, near) => prebuilt(`tundra-fir:${seed}`, () => firGeometry(seed, { near }))
 const mountainShape = key => prebuilt(`tundra-mountains:${key}`, () => mountainGeometry(MOUNTAINS[key]))
 prebuildWhenIdle([...ROCKS.map(([seed, options]) => () => rockShape(seed, options)), ...SPRUCES.map(([seed, fine]) => () => spruceShape(seed, fine)),
-    () => mountainShape('far'), () => mountainShape('near'), () => prebuilt('tundra-snowfield', snowfield), snowTexture, snowPropTexture, rockTexture, barkTexture,
+    () => mountainShape('far'), () => mountainShape('near'), () => prebuilt('tundra-snowfield', snowfield), snowTexture, snowPropTexture, rockTexture, barkTexture, ladenBoughTexture,
     iceTexture, glacierTexture])
 
 // ---------------------------------------------------------------- materials
@@ -397,7 +422,7 @@ function snowMaterial() {
                     float carveLit = clamp(0.5 + (carve - kitNoise(slope + vec3(0.14, 0.2, 0.1)) * 0.6 - kitNoise((slope + vec3(0.05, 0.07, 0.04)) * vec3(2.7, 4.0, 2.7) + 4.0) * 0.4) * 2.6, 0.0, 1.0);
                     vec3 slopeColour = mix(vec3(0.2, 0.29, 0.41), vec3(0.5, 0.63, 0.74), carveLit) + vec3(-0.02, 0.05, 0.03) * wash;
                     float stand = kitNoise(vec3(vSnowWorld.xz * 0.045, 2.0)) + 0.5 * (kitNoise(vec3(vSnowWorld.xz * 0.9, vSnowWorld.y * 0.6)) - 0.5);
-                    slopeColour = mix(slopeColour, vec3(0.09, 0.15, 0.2), smoothstep(0.56, 0.64, stand) * 0.8);
+                    slopeColour = mix(slopeColour, vec3(0.09, 0.15, 0.2), smoothstep(0.5, 0.78, stand) * 0.6);
                     gl_FragColor.rgb = mix(gl_FragColor.rgb, slopeColour, farSnow * 0.85);
                 }`)
     }
@@ -428,10 +453,12 @@ function lakeMaterial() {
                     float fi = float(i);
                     vec2 q = R.xz / (up + 0.25) * (1.2 + 0.35 * fi);
                     float curtain = kitNoise(vec3(q.x * 1.4 + time * 0.05 + fi * 3.0, q.y * 0.4, time * 0.08 + fi));
-                    a += exp(-pow((q.y + 1.5 - 0.6 * fi + 0.8 * (curtain - 0.5)) * 1.6, 2.0)) * (0.5 + 0.5 * kitNoise(vec3(q.x * 9.0, time * 0.6, fi)));
+                    // Each stands on a crisp hem and fades away behind it, in rays, as the curtains overhead do.
+                    float off = q.y + 1.5 - 0.7 * fi + 1.3 * (curtain - 0.5);
+                    a += smoothstep(-0.05, 0.05, off) * exp(-max(off, 0.0) * 2.3) * (0.25 + 1.1 * kitNoise(vec3(q.x * 13.0, time * 0.5, fi)));
                 }
                 vec3 sky = mix(vec3(0.07, 0.17, 0.26), vec3(0.01, 0.03, 0.08), smoothstep(0.0, 0.6, up));
-                sky += mix(vec3(0.15, 1.0, 0.55), vec3(0.55, 0.25, 0.95), smoothstep(0.25, 0.8, up)) * a * smoothstep(0.02, 0.35, up) * 0.9;
+                sky += mix(vec3(0.15, 1.0, 0.55), vec3(0.55, 0.25, 0.95), smoothstep(0.25, 0.8, up)) * a * smoothstep(0.02, 0.35, up) * 1.15;
                 float fresnel = 0.25 + 0.75 * pow(1.0 - max(V.y, 0.0), 3.0);
                 float clear = 1.0 - smoothstep(0.3, 0.6, dot(diffuseColor.rgb, vec3(0.333)));
                 totalEmissiveRadiance += sky * fresnel * (0.1 + 0.3 * clear);`)
@@ -451,21 +478,30 @@ function useShaderTime(materials) {
 // Tongues of flame licking upward: a body that narrows as it rises, broken
 // into flickering tongues by noise scrolling up through it, white-hot at the core.
 const FLAME = /* glsl */`
-uniform float time; uniform float seed; varying vec2 vUv;
+uniform float time; uniform float seed; uniform float surge; varying vec2 vUv;
 ${GLSL_NOISE}
 void main() {
-    vec2 uv = vUv;
-    float n = kitFbm(vec3(uv.x * 4.0 + seed, uv.y * 3.0 - time * 3.2, time * 0.6 + seed));
-    float n2 = kitNoise(vec3(uv.x * 9.0 - seed, uv.y * 6.0 - time * 5.0, seed));
-    float x = (uv.x - 0.5) + (n - 0.5) * 0.4 * uv.y;
-    float width = 0.44 * (1.0 - uv.y * 0.8) * (0.8 + 0.2 * sin(time * 9.0 + seed * 4.0));
-    float body = smoothstep(width, width * 0.15, abs(x));
-    float tongues = smoothstep(0.25, 0.65, n + n2 * 0.45 - uv.y * 0.75 + 0.38);
-    float flame = body * tongues * smoothstep(0.0, 0.1, uv.y);
-    float core = smoothstep(0.55, 0.95, flame) * (1.0 - uv.y);
-    vec3 colour = mix(vec3(1.1, 0.16, 0.02), vec3(2.4, 1.05, 0.22), smoothstep(0.15, 0.7, flame));
-    colour = mix(colour, vec3(3.0, 2.5, 1.5), core);
-    gl_FragColor = vec4(colour, flame);
+    float y = vUv.y;
+    // Hot air pulls the flame up in fits: it climbs faster the higher it gets, and sways as a whole.
+    float climb = time * (2.1 + 0.5 * sin(seed)) - y * 0.5;
+    float x = (vUv.x - 0.5) * 2.0;
+    x += (kitNoise(vec3(y * 1.4 - climb * 0.55, seed, time * 0.5)) - 0.5) * 0.85 * y;
+    x += (kitNoise(vec3(vUv.x * 5.0 + seed, y * 3.4 - climb * 1.5, time * 0.7)) - 0.5) * 0.55 * smoothstep(0.02, 0.6, y);
+    // Pinched at the foot, full a quarter of the way up, drawn out to a tip.
+    float girth = 0.86 * pow(clamp(y * 5.5, 0.0, 1.0), 0.45) * pow(1.0 - y, 0.85);
+    float inside = 1.0 - abs(x) / max(girth, 0.001);
+    // Tongues tear off and leap: holes eaten in from the top, rising with it.
+    float torn = kitNoise(vec3(x * 2.3 + seed * 2.0, y * 3.2 - climb * 1.7, time * 0.6)) * 0.65 + kitNoise(vec3(x * 5.0, y * 7.5 - climb * 2.7, seed)) * 0.35;
+    float heat = inside + 0.25 - smoothstep(0.12, 1.0, y) * (1.5 - 0.35 * surge) * torn * 1.12;
+    float a = smoothstep(0.0, 0.3, heat) * smoothstep(0.0, 0.07, y) * (1.0 - 0.8 * smoothstep(0.45, 1.0, y));
+    if (a < 0.004) discard;
+    float h = clamp(heat, 0.0, 1.0) * (1.12 - 0.75 * y);
+    // Deep red at the edge, orange, then yellow at the heart; a breath of blue at the coals.
+    vec3 colour = mix(vec3(0.5, 0.035, 0.004), vec3(1.0, 0.2, 0.018), smoothstep(0.02, 0.28, h));
+    colour = mix(colour, vec3(1.15, 0.5, 0.07), smoothstep(0.25, 0.55, h));
+    colour = mix(colour, vec3(1.35, 1.0, 0.42), smoothstep(0.58, 0.95, h));
+    colour = mix(colour, vec3(0.16, 0.22, 0.6), (1.0 - smoothstep(0.0, 0.1, y)) * 0.4);
+    gl_FragColor = vec4(colour, a * 0.72);
 }`
 
 // A firewood round leaning into the fire, a unit long: ridged bark, burnt
@@ -619,8 +655,13 @@ function useFlickeringLight(anchor, at, base, stoke) {
         }
         if (!light.current) return
         const t = clock.elapsedTime
-        light.current.intensity = base * (0.86 + 0.08 * Math.sin(t * 7.3) + 0.06 * Math.sin(t * 13.1 + 1.3) + 0.04 * Math.sin(t * 23.7))
-            * (1 + 0.45 * stoke.current.surge)
+        // Not a hum but a fire: a slow breathing, quick licks that come in fits, and now and then a dip as a log settles.
+        const fits = 0.5 + 0.5 * Math.sin(t * 0.83 + Math.sin(t * 0.31) * 2)
+        const licks = Math.sin(t * 9.1 + 2.2 * Math.sin(t * 2.3)) * 0.6 + Math.sin(t * 17.3 + 1.7 * Math.sin(t * 5.1)) * 0.4
+        const dip = Math.max(0, Math.sin(t * 0.57 + 1.1 * Math.sin(t * 0.19))) ** 14
+        light.current.intensity = base * (0.88 + 0.07 * Math.sin(t * 1.9) + (0.05 + 0.1 * fits) * licks - 0.28 * dip) * (1 + 0.45 * stoke.current.surge)
+        // The light sways with the flames, so shading on the logs and faces round it moves too.
+        light.current.position.y = at[1] + 0.09 * licks + 0.12 * stoke.current.surge
     })
 }
 
@@ -660,7 +701,7 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
         flameGroup.current?.scale.set(1 + 0.18 * surge, 1 + 0.3 * surge, 1 + 0.18 * surge)
     })
     const flames = useMemo(() => [0, 1, 2, 3, 4].map(seed => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 }, seed: { value: seed * 3.7 } },
+        uniforms: { time: { value: 0 }, seed: { value: seed * 3.7 }, surge: { value: 0 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: FLAME, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
     })), [])
@@ -705,14 +746,15 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
         emissiveIntensity: 0.7 }), [bark])
     useFrame(({ clock }) => {
         const t = clock.elapsedTime
+        for (const flame of flames) flame.uniforms.surge.value = stoke.current.surge
         charred.emissiveIntensity = (0.6 + 0.15 * Math.sin(t * 2.3) + 0.1 * Math.sin(t * 5.1 + 1)) * (1 + 0.9 * stoke.current.surge)
     })
     const flameShapes = useMemo(() => {
         const random = seeded(21)
         return flames.map((material, index) => {
-            const height = index === 4 ? 0.9 : 1.2 + random() * 0.45
+            const height = index === 4 ? 0.75 : 1.35 + random() * 0.65
             return { material, position: [(random() - 0.5) * 0.18, 0.08 + height / 2, (random() - 0.5) * 0.18], rotation: [0, index * 0.72 + random() * 0.3, 0],
-                size: [index === 4 ? 0.9 : 1.05 + random() * 0.3, height] }
+                size: [index === 4 ? 1.0 : 1.1 + random() * 0.3, height] }
         })
     }, [flames])
     const stoneMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 2.4 }), color: '#c4beb6', vertexColors: true }), [rock])
@@ -726,9 +768,9 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
                 <planeGeometry args={size} />
             </mesh>)}
         </group>
-        <FireGlow position={[0, 0.35, 0]} color="#fff0c0" size={1.5} opacity={0.85} speed={1.4} seed={5} stoke={stoke} boost={0.3} />
-        <FireGlow position={[0, 0.9, 0]} color="#ff8a2a" size={5} opacity={0.6} speed={1} seed={0} stoke={stoke} boost={0.45} />
-        <FireGlow position={[0, 0.15, 0]} color="#ff5a14" size={9} opacity={0.26} speed={0.7} seed={2} stoke={stoke} boost={0.5} />
+        <FireGlow position={[0, 0.35, 0]} color="#ffc070" size={1.7} opacity={0.32} speed={1.4} seed={5} stoke={stoke} boost={0.3} />
+        <FireGlow position={[0, 0.9, 0]} color="#ff8a2a" size={4.6} opacity={0.26} speed={1} seed={0} stoke={stoke} boost={0.45} />
+        <FireGlow position={[0, 0.15, 0]} color="#ff5a14" size={9} opacity={0.12} speed={0.7} seed={2} stoke={stoke} boost={0.5} />
         <SparkBurst stoke={stoke} index={0} count={high ? 90 : 50} />
         <SparkBurst stoke={stoke} index={1} count={high ? 90 : 50} />
         <Particles kind="ember" count={high ? 90 : 40} low={[-0.4, 0.3, -0.4]} high={[0.5, 3.8, 0.5]} size={0.05} speed={1.3} color="#ffc060" colorB="#ff4a10" seed={6} />
@@ -859,7 +901,8 @@ function IceMonolith({ screen, photo, portal, rimMaterial, crystals }) {
 
 function Spruces({ quality }) {
     const variants = SPRUCES.map(([seed, fine]) => spruceShape(seed, fine))
-    const material = useMemo(() => treeMaterial(boughTexture(true), { emissive: '#0b1826', emissiveIntensity: 0.35 }), [])
+    const material = useMemo(() => windyFoliage(ladenBoughTexture(), { air: TUNDRA_AIR, bend: [0.006, 1.1, 0.02], through: 0 }, { emissive: '#16304a', emissiveIntensity: 0.3, roughness: 0.9, envMapIntensity: 0.2, color: '#e4efff' }), [])
+    useFrame(({ clock }) => { TUNDRA_AIR.time.value = clock.elapsedTime })
     const groups = useMemo(() => {
         const random = seeded(55)
         const result = [[], [], [], []]
@@ -903,7 +946,7 @@ ${GLSL_NOISE}
 float crag(vec3 p) {
     float total = 0.0;
     float size = 0.5;
-    for (int octave = 0; octave < 4; octave += 1) {
+    for (int octave = 0; octave < 5; octave += 1) {
         total += size * (1.0 - abs(kitNoise(p) * 2.0 - 1.0));
         p = p * 2.13 + 7.3;
         size *= 0.5;
@@ -912,14 +955,16 @@ float crag(vec3 p) {
 }
 void main() {
     // Taller than wide, so gullies run down the slope.
-    vec3 p = vAt * vec3(0.11, 0.065, 0.11);
+    vec3 p = vAt * vec3(0.13, 0.06, 0.13);
+    p += 0.9 * vec3(kitNoise(vAt * 0.05), 0.0, kitNoise(vAt * 0.05 + 9.0));
     float height = crag(p);
-    float lit = clamp(0.5 + (height - crag(p + vec3(0.09, 0.16, 0.12))) * 3.2, 0.0, 1.0);
+    float lit = clamp(0.42 + (height - crag(p + vec3(0.045, 0.09, 0.06))) * 6.5, 0.0, 1.0);
+    lit = lit * lit * (3.0 - 2.0 * lit);
     float up = smoothstep(9.0, 30.0, vAt.y);
     float lies = smoothstep(0.42, 0.6, 0.72 * kitNoise(vAt * vec3(0.16, 0.42, 0.16) + 3.0) + 0.42 * (1.0 - height) + 0.3 * up - 0.1);
     float base = dot(vTone, vec3(0.333));
     vec3 rock = vTone * mix(0.45, 1.5, lit);
-    vec3 snow = max(vTone, vec3(0.055, 0.085, 0.135) + base * 0.55) * mix(0.62, 2.0, lit) + vec3(0.0, 0.035, 0.028) * up * lit;
+    vec3 snow = max(vTone, vec3(0.055, 0.085, 0.135) + base * 0.55) * mix(0.42, 2.3, lit) + vec3(0.0, 0.05, 0.036) * up * lit;
     vec3 colour = mix(rock, snow, lies * smoothstep(4.0, 13.0, vAt.y));
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
@@ -1160,6 +1205,7 @@ function CampDetails({ theme, quality, bark, snowProp }) {
 // the shooting stars.
 function AuroraSky({ sky }) {
     const holder = useRef(null)
+    const curtains = useRef(null)
     const found = useRef({ material: null, wash: null, base: 0, tries: 0 })
     useFrame(({ clock }, delta) => {
         const step = Math.min(delta, 0.05)
@@ -1186,14 +1232,22 @@ function AuroraSky({ sky }) {
         const flare = Math.max(state.flare, state.surge)
         // Run the curtains' clock ahead while they flare, so they visibly ripple.
         state.offset += step * flare * 3
+        if (curtains.current) {
+            const { time, level, flare: burst } = curtains.current.material.uniforms
+            time.value = clock.elapsedTime + state.offset * 4
+            level.value = state.level * (1 + 0.8 * flare)
+            burst.value = flare
+        }
         if (parts.material) {
-            parts.material.uniforms.aurora.value = state.level * (1 + 0.65 * flare)
+            // The dome keeps only the diffuse glow the curtains stand in.
+            parts.material.uniforms.aurora.value = 0.16 * state.level * (1 + 0.65 * flare)
             parts.material.uniforms.time.value = clock.elapsedTime + state.offset
         }
         if (parts.wash) parts.wash.intensity = parts.base * (0.55 + 0.45 * state.level) * (1 + 0.6 * flare)
     })
     return <group ref={holder}>
         <SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} aurora={1} />
+        <AuroraCurtains ref={curtains} />
     </group>
 }
 
@@ -1302,6 +1356,9 @@ function AuroraCamera({ obstacle, sky, scope, active }) {
     return <sprite ref={sprite} material={material} position={[x - 0.07, 1.44, z - 0.13]} visible={false} renderOrder={6} />
 }
 
+// Snow smoking low off the crust, out toward the trees.
+const SPINDRIFT = [[-14, 0, -9, 0.8, 10, 0.9], [14, 0, -30, 0.9, 11, 1.1], [-15, 0, -31, 0.9, 11, 1.1], [16, 0, -15, 0.7, 9, 0.9], [6, 0, -38, 0.9, 12, 1.2], [-6, 0, 2.5, 0.8, 11, 1], [22, 0, -22, 1, 14, 1.8], [-23, 0, -20, 1, 14, 1.8]]
+
 export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const ground = useMemo(() => snowMaterial(), [])
     useShaderTime([ground])
@@ -1354,6 +1411,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <Tent obstacle={tent} snowProp={snowProp} quality={quality} />
         <Sled obstacle={sled} snowProp={snowProp} />
         <CampClutter />
+        <GroundMist banks={SPINDRIFT} color="#9fc0dc" opacity={0.3} seed={71} />
         <mesh name="asset:rocks" geometry={rockField} material={rockMaterial} />
         <Particles kind="snow" count={quality === 'high' ? 1600 : 600} low={[-20, 0, -42]} high={[20, 12, 3]} size={0.07} speed={0.8}
             color="#ffffff" opacity={0.85} additive={false} seed={44} />
