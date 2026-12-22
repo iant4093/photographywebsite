@@ -332,12 +332,15 @@ varying vec3 vWorld;
 ${GLSL_NOISE}
 float inside(vec2 p, vec2 h, float soft) { vec2 d = smoothstep(h + soft, h - soft, abs(p)); return d.x * d.y; }
 void main() {
+    if (distance(vWorld, cameraPosition) > 60.0) discard;
     // How wet: standing water in the puddles, patches of damp elsewhere.
     float pool = 0.0;
     for (int index = 0; index < PUDDLES; index++) {
         vec2 d = vWorld.xz - puddles[index].xy;
         float c = cos(turns[index]); float s = sin(turns[index]);
         d = vec2(c * d.x - s * d.y, s * d.x + c * d.y) / puddles[index].zw;
+        // Well clear of this one.
+        if (dot(d, d) > 1.2) continue;
         float r = length(d) + 0.1 * sin(atan(d.y, d.x) * 3.0 + float(index) * 2.0);
         pool = max(pool, 1.0 - smoothstep(0.62, 0.98, r));
     }

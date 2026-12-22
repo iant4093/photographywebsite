@@ -305,7 +305,7 @@ void main() {
     float up = d.y;
     vec3 colour = mix(bottom, top, smoothstep(-0.08, 0.65, up));
     colour = mix(colour, horizon, exp(-abs(up) * 9.0) * 0.55);
-    if (stars > 0.0) {
+    if (stars > 0.0 && up > 0.0) {
         vec3 p = d * 420.0;
         vec3 cell = floor(p);
         float h = kitHash(cell);
@@ -336,15 +336,15 @@ void main() {
     if (moonOn > 0.0) {
         float c = dot(d, normalize(moon));
         float disc = smoothstep(0.99955, 0.99975, c);
-        float crater = kitFbm(d * 220.0) * 0.25;
-        colour = mix(colour, vec3(0.92, 0.93, 0.88) * (0.85 - crater), disc);
+        if (disc > 0.0) colour = mix(colour, vec3(0.92, 0.93, 0.88) * (0.85 - kitFbm(d * 220.0) * 0.25), disc);
         colour += vec3(0.55, 0.6, 0.75) * pow(max(c, 0.0), 900.0) * 0.6 + vec3(0.2, 0.24, 0.35) * pow(max(c, 0.0), 40.0) * 0.25;
     }
     if (sunOn > 0.0) {
         float c = max(dot(d, normalize(sun)), 0.0);
         colour += sunColor * (smoothstep(0.9993, 0.9997, c) * 6.0 + pow(c, 220.0) * 1.4 + pow(c, 12.0) * 0.35);
     }
-    if (water > 0.0) {
+    if (water > 0.0) colour += vec3(0.16, 0.5, 0.58) * pow(max(up, 0.0), 2.0) * water * 0.55;
+    if (water > 0.0 && up > 0.16) {
         // The surface from below: a moving net of light where waves focus the
         // day, seen on a ceiling of water, and overhead the bright round
         // window through which all the sky above is squeezed.
@@ -355,7 +355,6 @@ void main() {
         float focus = pow(net, 9.0) + pow(fine, 8.0) * 0.45;
         float ceiling = smoothstep(0.16, 0.6, up);
         float window = smoothstep(0.62, 0.86, up + (kitNoise(vec3(drift * 3.0, time * 0.3)) - 0.5) * 0.16);
-        colour += vec3(0.16, 0.5, 0.58) * pow(max(up, 0.0), 2.0) * water * 0.55;
         colour += vec3(0.5, 0.95, 1.0) * focus * ceiling * mix(0.2, 0.75, window) * water;
         colour += vec3(0.4, 0.75, 0.8) * window * water * 0.38;
     }
@@ -373,7 +372,8 @@ export function SkyDome({ top, bottom, horizon = null, stars = 0, moon = null, s
             sun: { value: new THREE.Vector3(...(sun ?? [0, 1, 0])) }, sunOn: { value: sun ? 1 : 0 }, sunColor: { value: new THREE.Color(sunColor) },
             nebula: { value: nebula }, aurora: { value: aurora }, water: { value: water },
         },
-        vertexShader: 'varying vec3 vDirection; void main(){ vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        // As far off as anything can be, and drawn once everything solid is: only the sky that shows is worked out.
+        vertexShader: 'varying vec3 vDirection; void main(){ vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
         fragmentShader: SKY_FRAGMENT,
         side: THREE.BackSide, depthWrite: false, fog: false,
     }), [top, bottom, horizon, stars, moon, sun, sunColor, nebula, aurora, water])
@@ -382,7 +382,7 @@ export function SkyDome({ top, bottom, horizon = null, stars = 0, moon = null, s
     // Follows the viewer so the sky never shows an edge.
     const dome = useRef(null)
     useFrame(({ camera }) => dome.current?.position.copy(camera.position))
-    return <mesh ref={dome} material={material} renderOrder={-10} frustumCulled={false}>
+    return <mesh ref={dome} material={material} renderOrder={1000} frustumCulled={false}>
         <sphereGeometry args={[radius, 48, 24]} />
     </mesh>
 }
@@ -759,32 +759,47 @@ export function rockGeometry(seed, radius = 1, detail = 2, squash = 0.7) {
 // by the bounds of every instance (so a scatter behind the visitor is skipped).
 // Built while rendering, not in an effect: a room rehearsed out of sight runs
 // no effects, and its instance colours decide which shader it needs.
+// A crowd of heavy shapes standing all round the room is drawn as four, by the
+// quarter it stands in: those behind the visitor are then skipped whole.
+const HEAVY = 24000
+export function instanceQuarters(geometry, items) {
+    const triangles = (geometry.index?.count ?? geometry.getAttribute('position').count) / 3
+    if (items.length < 12 || triangles * items.length < HEAVY) return [items]
+    const x = items.reduce((sum, item) => sum + item.position[0], 0) / items.length
+    const z = items.reduce((sum, item) => sum + item.position[2], 0) / items.length
+    const quarters = [[], [], [], []]
+    for (const item of items) quarters[(item.position[0] > x ? 1 : 0) + (item.position[2] > z ? 2 : 0)].push(item)
+    return quarters.filter(quarter => quarter.length)
+}
+
+function instanced(geometry, material, items) {
+    const target = new THREE.InstancedMesh(geometry, material, items.length)
+    const matrix = new THREE.Matrix4()
+    const quaternion = new THREE.Quaternion()
+    const euler = new THREE.Euler()
+    const scale = new THREE.Vector3()
+    const position = new THREE.Vector3()
+    const color = new THREE.Color()
+    items.forEach((item, index) => {
+        euler.set(...(item.rotation ?? [0, 0, 0]))
+        quaternion.setFromEuler(euler)
+        const s = item.scale ?? 1
+        scale.set(...(Array.isArray(s) ? s : [s, s, s]))
+        position.set(...item.position)
+        matrix.compose(position, quaternion, scale)
+        target.setMatrixAt(index, matrix)
+        if (item.color) target.setColorAt(index, color.set(item.color))
+    })
+    target.computeBoundingSphere()
+    // Room for foliage that sways in its shader.
+    target.boundingSphere.radius += 1
+    return target
+}
+
 export function Instances({ geometry, material, items, castShadow = false }) {
-    const mesh = useMemo(() => {
-        const target = new THREE.InstancedMesh(geometry, material, items.length)
-        const matrix = new THREE.Matrix4()
-        const quaternion = new THREE.Quaternion()
-        const euler = new THREE.Euler()
-        const scale = new THREE.Vector3()
-        const position = new THREE.Vector3()
-        const color = new THREE.Color()
-        items.forEach((item, index) => {
-            euler.set(...(item.rotation ?? [0, 0, 0]))
-            quaternion.setFromEuler(euler)
-            const s = item.scale ?? 1
-            scale.set(...(Array.isArray(s) ? s : [s, s, s]))
-            position.set(...item.position)
-            matrix.compose(position, quaternion, scale)
-            target.setMatrixAt(index, matrix)
-            if (item.color) target.setColorAt(index, color.set(item.color))
-        })
-        target.computeBoundingSphere()
-        // Room for foliage that sways in its shader.
-        target.boundingSphere.radius += 1
-        return target
-    }, [geometry, material, items])
-    useLayoutEffect(() => () => { mesh.dispose() }, [mesh])
-    return <primitive object={mesh} castShadow={castShadow} />
+    const meshes = useMemo(() => instanceQuarters(geometry, items).map(quarter => instanced(geometry, material, quarter)), [geometry, material, items])
+    useLayoutEffect(() => () => { meshes.forEach(mesh => mesh.dispose()) }, [meshes])
+    return meshes.map(mesh => <primitive key={mesh.uuid} object={mesh} castShadow={castShadow} />)
 }
 
 // Instance colours for an <instancedMesh> whose own effect fills them in, there from its first render (as above).
@@ -879,6 +894,8 @@ uniform vec4 surfaceC; // sparkle, pits, cracks, weaveScale
 uniform vec4 surfaceD; // chipMetal, roughness low, roughness high, -
 uniform vec3 surfaceAxis; uniform vec3 surfaceGrime; uniform vec3 surfaceChip; uniform vec3 surfaceRust;
 varying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vSurfaceHeight;`
+// Each mark is only worked out on a surface that has it, and where it is near
+// enough to show: a painted panel across the room costs two lookups, not nine.
 const SURFACE_COLOR = /* glsl */`
 vec3 surfaceP = vSurfacePos * surfaceA.x;
 vec3 surfaceN = normalize(vSurfaceNormal);
@@ -892,29 +909,42 @@ float surfaceDetailNoise = kitNoise(surfaceP * 1.7 + 1.3);
 float surfaceLow = 1.0 - smoothstep(0.0, 0.8, vSurfaceHeight);
 float surfaceGrimeMask = smoothstep(0.45, 0.85, surfaceBroad * 0.55 + surfaceDetailNoise * 0.45 + surfaceLow * 0.25) * surfaceA.z;
 // Chips: small flakes of paint gone, with a crisp edge, in clusters (knocks).
-float surfaceChipNoise = kitNoise(surfaceP * 4.5 + 17.0) * 0.75 + mix(0.125, kitNoise(surfaceP * 14.0 + 3.0) * 0.25, surfaceFine);
-float surfaceChipAt = 0.8 - 0.2 * surfaceA.w;
-float surfaceChipMask = smoothstep(surfaceChipAt, surfaceChipAt + 0.025 + fwidth(surfaceChipNoise), surfaceChipNoise) * smoothstep(0.4, 0.7, surfaceBroad + surfaceLow * 0.2)
-    * min(1.0, surfaceA.w * 4.0) * (1.0 - smoothstep(0.12, 0.5, surfacePixel * 4.5));
+float surfaceChipMask = 0.0;
+if (surfaceA.w > 0.0) {
+    float surfaceChipFade = 1.0 - smoothstep(0.12, 0.5, surfacePixel * 4.5);
+    float surfaceChipNoise = 0.125;
+    if (surfaceChipFade > 0.0) surfaceChipNoise = kitNoise(surfaceP * 4.5 + 17.0) * 0.75 + (surfaceFine > 0.0 ? mix(0.125, kitNoise(surfaceP * 14.0 + 3.0) * 0.25, surfaceFine) : 0.125);
+    float surfaceChipAt = 0.8 - 0.2 * surfaceA.w;
+    surfaceChipMask = smoothstep(surfaceChipAt, surfaceChipAt + 0.025 + fwidth(surfaceChipNoise), surfaceChipNoise) * smoothstep(0.4, 0.7, surfaceBroad + surfaceLow * 0.2)
+        * min(1.0, surfaceA.w * 4.0) * surfaceChipFade;
+}
 // Rust streaks: noise stretched tall, on faces that are not floors or ceilings.
-float surfaceStreak = kitNoise(vec3(surfaceP.x * 2.6, surfaceP.y * 0.22, surfaceP.z * 2.6) + 9.0);
-float surfaceRustMask = smoothstep(0.55, 0.9, surfaceStreak) * smoothstep(0.35, 0.75, surfaceBroad + 0.25)
-    * (1.0 - abs(surfaceN.y)) * surfaceB.x;
+float surfaceRustMask = 0.0;
+if (surfaceB.x > 0.0) surfaceRustMask = smoothstep(0.55, 0.9, kitNoise(vec3(surfaceP.x * 2.6, surfaceP.y * 0.22, surfaceP.z * 2.6) + 9.0))
+    * smoothstep(0.35, 0.75, surfaceBroad + 0.25) * (1.0 - abs(surfaceN.y)) * surfaceB.x;
 // Grain along an axis (wood fibres, brushing).
-vec3 surfaceAlong = normalize(surfaceAxis);
-vec3 surfaceAcross = surfaceP - surfaceAlong * dot(surfaceP, surfaceAlong);
-float surfaceGrainNoise = kitNoise(surfaceAcross * 7.0 + surfaceAlong * dot(surfaceP, surfaceAlong) * 0.35);
-float surfaceGrainLine = 0.5 + 0.5 * sin(length(surfaceAcross.xz + surfaceAcross.y) * 22.0 + surfaceGrainNoise * 6.0);
-float surfaceGrain = mix(surfaceGrainNoise, surfaceGrainLine, 0.45) * surfaceB.y * surfaceMid;
+float surfaceGrain = 0.0;
+if (surfaceB.y * surfaceMid > 0.0) {
+    vec3 surfaceAlong = normalize(surfaceAxis);
+    vec3 surfaceAcross = surfaceP - surfaceAlong * dot(surfaceP, surfaceAlong);
+    float surfaceGrainNoise = kitNoise(surfaceAcross * 7.0 + surfaceAlong * dot(surfaceP, surfaceAlong) * 0.35);
+    float surfaceGrainLine = 0.5 + 0.5 * sin(length(surfaceAcross.xz + surfaceAcross.y) * 22.0 + surfaceGrainNoise * 6.0);
+    surfaceGrain = mix(surfaceGrainNoise, surfaceGrainLine, 0.45) * surfaceB.y * surfaceMid;
+}
 // Weave: two sets of threads across the surface.
-vec3 surfaceU = normalize(cross(surfaceN, abs(surfaceN.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-vec3 surfaceV = cross(surfaceN, surfaceU);
-vec2 surfaceThread = vec2(dot(vSurfacePos, surfaceU), dot(vSurfacePos, surfaceV)) * surfaceC.w;
-float surfaceWeave = (0.5 + 0.25 * (sin(surfaceThread.x) + sin(surfaceThread.y)) * sign(sin(surfaceThread.x * 0.5) * sin(surfaceThread.y * 0.5)))
-    * surfaceB.z * (1.0 - smoothstep(0.4, 1.2, length(fwidth(surfaceThread)) * 0.35));
+float surfaceWeave = 0.0;
+if (surfaceB.z > 0.0) {
+    vec3 surfaceU = normalize(cross(surfaceN, abs(surfaceN.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 surfaceV = cross(surfaceN, surfaceU);
+    vec2 surfaceThread = vec2(dot(vSurfacePos, surfaceU), dot(vSurfacePos, surfaceV)) * surfaceC.w;
+    surfaceWeave = (0.5 + 0.25 * (sin(surfaceThread.x) + sin(surfaceThread.y)) * sign(sin(surfaceThread.x * 0.5) * sin(surfaceThread.y * 0.5)))
+        * surfaceB.z * (1.0 - smoothstep(0.4, 1.2, length(fwidth(surfaceThread)) * 0.35));
+}
 // Pits and pores; hairline cracks.
-float surfacePits = smoothstep(0.62, 0.8, kitNoise(surfaceP * 11.0 + 7.0)) * surfaceC.y * surfaceFine;
-float surfaceCrack = (1.0 - smoothstep(0.0, 0.035, abs(kitNoise(surfaceP * 1.3 + 2.0) - 0.5))) * surfaceC.z * surfaceMid;
+float surfacePits = surfaceC.y * surfaceFine;
+if (surfacePits > 0.0) surfacePits *= smoothstep(0.62, 0.8, kitNoise(surfaceP * 11.0 + 7.0));
+float surfaceCrack = surfaceC.z * surfaceMid;
+if (surfaceCrack > 0.0) surfaceCrack *= 1.0 - smoothstep(0.0, 0.035, abs(kitNoise(surfaceP * 1.3 + 2.0) - 0.5));
 // Sparkle: rare grains that turn mirror-smooth.
 float surfaceSpark = step(1.0 - 0.06 * surfaceC.x, kitHash(floor(vSurfacePos * 70.0))) * surfaceFine;
 vec3 surfaceColour = diffuseColor.rgb * (1.0 + (surfaceBroad - 0.5) * surfaceA.y * 1.6 + (surfaceDetailNoise - 0.5) * surfaceA.y * 0.6);
@@ -1018,12 +1048,16 @@ vec3 rockP = vRockPos * rockShape.x;
 float rockPixel = length(fwidth(rockP));
 float rockBroad = rockFbm(rockP * 0.55 + 11.0);
 float rockMid = rockFbm(rockP * 2.4 + rockBroad * 1.3);
-float rockFine = mix(0.5, rockFbm(rockP * 10.0), 1.0 - smoothstep(0.08, 0.3, rockPixel));
-float rockGrain = mix(0.5, kitNoise(rockP * 46.0), 1.0 - smoothstep(0.02, 0.07, rockPixel));
+// Finer than a pixel from here, it is not worked out at all.
+float rockFine = 1.0 - smoothstep(0.08, 0.3, rockPixel);
+rockFine = rockFine > 0.0 ? mix(0.5, rockFbm(rockP * 10.0), rockFine) : 0.5;
+float rockGrain = 1.0 - smoothstep(0.02, 0.07, rockPixel);
+rockGrain = rockGrain > 0.0 ? mix(0.5, kitNoise(rockP * 46.0), rockGrain) : 0.5;
 // Clefts: where a warped noise crosses its middle, wide ones and hairlines.
 float rockWarp = rockBroad * 2.2 + rockMid * 0.5;
 float rockCleft = 1.0 - smoothstep(0.0, 0.045 + rockPixel * 0.05, abs(kitNoise(rockP * vec3(0.9, 1.3, 0.9) + rockWarp) - 0.5));
-float rockHair = (1.0 - smoothstep(0.0, 0.03, abs(kitNoise(rockP * 2.9 + rockWarp + 7.0) - 0.5))) * (1.0 - smoothstep(0.1, 0.35, rockPixel));
+float rockHair = 1.0 - smoothstep(0.1, 0.35, rockPixel);
+if (rockHair > 0.0) rockHair *= 1.0 - smoothstep(0.0, 0.03, abs(kitNoise(rockP * 2.9 + rockWarp + 7.0) - 0.5));
 rockCleft = max(rockCleft * smoothstep(0.35, 0.65, rockMid + 0.1), rockHair * 0.55) * rockShape.y;
 float rockTone = clamp(rockBroad * 0.45 + rockMid * 0.45 + rockFine * 0.35 - 0.12 + (rockGrain - 0.5) * 0.22, 0.0, 1.0);
 vec3 rockColour = mix(rockDark, rockLight, smoothstep(0.22, 0.82, rockTone));

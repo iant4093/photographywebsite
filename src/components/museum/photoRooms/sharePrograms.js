@@ -55,6 +55,10 @@ export function shareRoomPrograms(scene) {
     const plain = new Map()
     scene.traverse(object => {
         if (!object.isMesh || object.isSkinnedMesh || object.userData.standIn) return
+        // Cut-out leaves can't hide what is behind them until each pixel is looked
+        // up: after the solid things, those behind a wall or a car cost nothing.
+        const cutOut = [object.material].flat().every(material => material?.alphaTest > 0 && !material.transparent)
+        if (cutOut && object.renderOrder === 0) object.renderOrder = 1
         for (const material of [object.material].flat()) {
             if (!material?.isMeshStandardMaterial) continue
             material.map ??= whiteDot()

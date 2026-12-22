@@ -386,11 +386,12 @@ diffuseColor.rgb *= 1.0 - 0.72 * causticTide;`)
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 normal = normalize(normal + (viewMatrix * vec4(-rippleSlope.x, 0.0, -rippleSlope.y, 0.0)).xyz);`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-float caustic = reefCaustics(vCausticWorld.xz, time);
 float fade = 1.0 - smoothstep(18.0, 40.0, length(vCausticWorld.xz - vec2(0.0, -12.0)));
+float caustic = fade * causticLight > 0.0 ? reefCaustics(vCausticWorld.xz, time) : 0.0;
 caustic *= 0.7 + 0.3 * rippleHeight * rippleAmount;
 totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.42 * fade * causticLight + vec3(0.02, 0.05, 0.06);
 // The tide: waves of blue light rolling in over the sand, full of sparks.
+if (causticTide > 0.0) {
 float planktonWave = pow(kitNoise(vec3(vCausticWorld.xz * 0.35 + vec2(time * 0.25, 0.0), time * 0.15)), 2.0);
 float planktonSpark = smoothstep(0.72, 0.92, kitNoise(vec3(vCausticWorld.xz * 14.0, time * 0.9)));
 float plankton = planktonWave * (1.5 * pow(kitNoise(vec3(vCausticWorld.xz * 2.6, time * 0.4)), 2.0) + 2.6 * planktonSpark);
@@ -401,9 +402,10 @@ plankton += smoothstep(0.022, 0.0, planktonEdge) * (0.25 + 0.9 * kitNoise(vec3(v
 float planktonNear = length(vCausticWorld.xz - cameraPosition.xz);
 float planktonRing = smoothstep(0.32, 0.0, abs(planktonNear - mod(time * 1.3, 5.2)));
 plankton += exp(-planktonNear * planktonNear * 0.28) * (0.5 + 1.6 * planktonSpark) + planktonRing * exp(-planktonNear * 0.42) * 1.5;
-totalEmissiveRadiance += mix(vec3(0.0, 0.1, 0.75), vec3(0.05, 0.62, 1.0), min(plankton * 0.8, 1.0)) * plankton * causticTide * 1.15;`)
+totalEmissiveRadiance += mix(vec3(0.0, 0.1, 0.75), vec3(0.05, 0.62, 1.0), min(plankton * 0.8, 1.0)) * plankton * causticTide * 1.15;
+}`)
     }
-    material.customProgramCacheKey = () => 'reef-caustics-web-6'
+    material.customProgramCacheKey = () => 'reef-caustics-web-7'
     return material
 }
 
