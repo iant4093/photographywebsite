@@ -2,16 +2,23 @@ import { expect, it } from 'vitest'
 import * as THREE from 'three'
 import { shareRoomPrograms } from './sharePrograms'
 
-it('gives every plain lit material white colours, and leaves deliberate ones alone', () => {
+it('gives every plain lit material white colours, and keeps colours a material ignored unseen', () => {
     const scene = new THREE.Scene()
     const box = new THREE.BoxGeometry()
     const coloured = new THREE.BoxGeometry()
     coloured.setAttribute('color', new THREE.BufferAttribute(new Float32Array(coloured.attributes.position.count * 3), 3))
     const [plain, ignoring, glow] = [new THREE.MeshStandardMaterial(), new THREE.MeshStandardMaterial(), new THREE.MeshBasicMaterial()]
     const many = new THREE.InstancedMesh(box, plain, 3)
-    scene.add(new THREE.Mesh(box, plain), new THREE.Mesh(coloured, ignoring), new THREE.Mesh(box, glow), many)
+    const shrine = new THREE.Mesh(coloured, ignoring)
+    scene.add(new THREE.Mesh(box, plain), shrine, new THREE.Mesh(box, glow), many)
     shareRoomPrograms(scene)
-    expect([plain, ignoring, glow].map(material => material.vertexColors)).toEqual([true, false, false])
+    expect([plain, ignoring, glow].map(material => material.vertexColors)).toEqual([true, true, false])
+    // The same buffers, less the colours.
+    expect(shrine.geometry.attributes.color).toBeUndefined()
+    expect(shrine.geometry.attributes.position).toBe(coloured.attributes.position)
+    // The same white dot for every material without a picture.
+    expect(plain.map.image.data).toEqual(new Uint8Array([255, 255, 255, 255]))
+    expect(ignoring.map).toBe(plain.map)
     expect(plain.defaultAttributeValues.color).toEqual([1, 1, 1])
     expect([...many.instanceColor.array]).toEqual(Array(9).fill(1))
 })

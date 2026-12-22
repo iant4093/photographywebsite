@@ -109,6 +109,7 @@ import { museumGpuTimer } from '../utils/museumGpuTimer'
 import { createMuseumArchBand } from '../utils/museumArchitecture'
 import { MUSEUM_MATERIAL_TEXTURES, MUSEUM_MATERIAL_TILE_METERS } from '../utils/museumMaterialAssets'
 import { createMuseumThresholdFloorGeometry, museumFloorTextureTransform, museumSurfaceTextureTransform } from '../utils/museumMaterialMapping'
+import '../utils/museumLightLoop'
 import { shareTextureImage } from '../utils/museumTextureShare'
 import {
     applyMuseumParquetFloor,
