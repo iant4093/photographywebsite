@@ -2543,6 +2543,8 @@ function useCoverTexture(album, targetWidth, priority = targetWidth, onPermanent
     return activeLoaded
 }
 
+// Leaf burnished past what the brass maps give back, so a frame carries across the room.
+const FRAME_LEAF = new THREE.Color(1.95, 1.78, 1.5)
 // The moulded frames of one style (museumFrameStyles.js), chosen by album.
 function GalleryFrames({ style, paintings, materials }) {
     const frames = useRef(null)
@@ -2561,7 +2563,7 @@ function GalleryFrames({ style, paintings, materials }) {
         <instancedMesh ref={frames} args={[GALLERY_FRAME_GEOMETRY.gilt[style], undefined, hung.length]} castShadow receiveShadow>
             <meshPhysicalMaterial
                 {...materials.brass}
-                color="#ffffff"
+                color={FRAME_LEAF}
                 vertexColors
                 roughness={0.36}
                 metalness={0.7}

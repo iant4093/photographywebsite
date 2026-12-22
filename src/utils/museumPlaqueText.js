@@ -171,17 +171,17 @@ export function drawMuseumPlaque(context, lines, x, y, width, height) {
     const captionY = height * rows.caption
 
     spaced(context, '0.5px')
-    context.font = `500 ${Math.round(unit * 0.27)}px Georgia, 'Times New Roman', serif`
+    context.font = `600 ${Math.round(unit * 0.285)}px Georgia, 'Times New Roman', serif`
     engrave(context, fitText(context, lines.title, textWidth), center, titleY, textWidth, INK, true, true)
     if (lines.meta) {
         spaced(context, `${Math.max(1, Math.round(unit * 0.025))}px`)
         context.font = `600 ${Math.round(unit * 0.115)}px Georgia, 'Times New Roman', serif`
-        engrave(context, fitText(context, lines.meta.toUpperCase(), textWidth), center, metaY, textWidth, '#3d2510', true, true)
+        engrave(context, fitText(context, lines.meta.toUpperCase(), textWidth), center, metaY, textWidth, INK, true, true)
     }
     if (hasCaption) {
         spaced(context, '0px')
         context.font = `italic 400 ${Math.round(unit * 0.12)}px Georgia, 'Times New Roman', serif`
-        engrave(context, fitText(context, lines.caption, textWidth), center, captionY, textWidth, '#3d2510', true, true)
+        engrave(context, fitText(context, lines.caption, textWidth), center, captionY, textWidth, INK, true, true)
     }
     spaced(context, '0px')
     context.restore()

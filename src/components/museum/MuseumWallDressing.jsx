@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { museumEaselPrint } from '../../utils/museumExhibits'
 import { museumHallWallDressing, museumRoomWallDressing, museumWingLamps } from '../../utils/museumRoomDressing'
 import { MuseumFrieze } from './MuseumAtmosphere'
 import { DAMASK_WASH_MATERIAL, WASH_MATERIAL } from './museumLampWash'
@@ -8,8 +9,10 @@ import { createMuseumTapestryGeometry, museumTapestryMaterial } from './museumTa
 const QUAD = new THREE.PlaneGeometry(1, 1)
 const UP = new THREE.Vector3(0, 1, 0)
 
-function Tapestries({ hangings }) {
-    const geometry = useMemo(() => createMuseumTapestryGeometry(hangings), [hangings])
+const NONE = []
+const easelPrints = displays => (displays ?? NONE).filter(({ kind }) => kind === 'print-easel').map(museumEaselPrint)
+function Tapestries({ hangings, prints }) {
+    const geometry = useMemo(() => createMuseumTapestryGeometry(hangings, prints), [hangings, prints])
     useEffect(() => () => geometry.dispose(), [geometry])
     return <mesh name="museum-tapestries" geometry={geometry} material={museumTapestryMaterial()} receiveShadow />
 }
@@ -36,6 +39,7 @@ function LampWash({ lamps, material }) {
 
 export function MuseumRoomWallDressing({ room, Sconces }) {
     const { sconces, tapestries, friezes } = useMemo(() => museumRoomWallDressing(room), [room])
+    const prints = useMemo(() => easelPrints(room.displays), [room.displays])
     const [damask, plaster] = useMemo(() => {
         const lamps = sconces.map(({ x, z, normal: [nx] }) => ({ position: [x, 3.82, z], facing: nx * Math.PI / 2, plaster: nx === room.side }))
         return [[...lamps.filter(lamp => !lamp.plaster), ...tapestries.map(({ position: [x, , z], facing }) => ({ position: [x, 4.3, z], facing, reach: 1.25, up: 0 }))], lamps.filter(lamp => lamp.plaster)]
@@ -45,7 +49,7 @@ export function MuseumRoomWallDressing({ room, Sconces }) {
         <LampWash lamps={damask} material={DAMASK_WASH_MATERIAL} />
         <LampWash lamps={plaster} material={WASH_MATERIAL} />
         <MuseumFrieze friezes={friezes} />
-        {tapestries.length > 0 && <Tapestries hangings={tapestries} />}
+        {tapestries.length + prints.length > 0 && <Tapestries hangings={tapestries} prints={prints} />}
     </>
 }
 
@@ -61,9 +65,11 @@ export function MuseumHallWallDressing({ layout }) {
 export function MuseumWingWallDressing({ wing, bays, Sconces }) {
     const sconces = useMemo(() => museumWingLamps(bays, wing), [bays, wing])
     const lamps = useMemo(() => sconces.map(({ x, z, normal: [, out], spread }) => ({ position: [x, 3.82, z], facing: out > 0 ? 0 : Math.PI, reach: 0.4 + 0.5 * spread })), [sconces])
+    const prints = useMemo(() => easelPrints(bays.flatMap(bay => bay.displays ?? NONE)), [bays])
     if (!sconces.length) return null
     return <>
         <Sconces placements={sconces} />
         <LampWash lamps={lamps} material={DAMASK_WASH_MATERIAL} />
+        {prints.length > 0 && <Tapestries hangings={NONE} prints={prints} />}
     </>
 }
