@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { GLSL_NOISE } from '../kit'
 import { assemble, cylinder, rounded, unitCylinder } from './auroraStarshipParts'
 
 // The Observation Deck's structure (StarshipTheme.jsx): I-beam ribs with
@@ -177,3 +178,97 @@ export function greebleGeometry(bays, lower, top) {
     })
     return mergeGeometries(geometries, false)
 }
+
+// ------------------------------------------------------------- bulkhead
+
+// The bulkhead behind the entrance (its face at z `z`, the room toward -z):
+// a heavy frame round the door and, over the lockers on each side, the
+// drive's core: three glass columns of plasma (coreGeometry) between
+// flanged collars in a ribbed recess, fed by pipes along the top.
+export const CORE = { xs: [2.95, 3.75, 4.55], low: 2.95, high: 5.75, radius: 0.24, out: 0.32 }
+
+export function bulkheadGeometry(z) {
+    const parts = []
+    const box = (w, h, d, r = 0.03) => rounded(w, h, d, r, 2)
+    // `out` is how far a part's middle stands off the wall.
+    const put = (geometry, x, y, out, c, r) => parts.push([geometry, { p: [x, y, z - out], c, r }])
+    const [pale, mid, dark, black, orange, steel] = ['#98a3b1', '#4c5663', '#262c35', '#12151a', '#b8541c', '#7d8792']
+    const { xs, low, high, radius, out } = CORE
+    for (const side of [-1, 1]) {
+        // The door's frame: a post in two depths, a bolted shoe.
+        put(box(0.5, 3.3, 0.3), side * 2.2, 1.65, 0.15, mid)
+        put(box(0.26, 3.0, 0.12), side * 2.2, 1.7, 0.34, pale)
+        put(box(0.6, 0.34, 0.4), side * 2.2, 0.17, 0.2, dark)
+        for (let k = 0; k < 5; k += 1) put(cylinder(0.035, 0.035, 0.03, 6).rotateX(Math.PI / 2), side * 2.2, 0.62 + k * 0.62, 0.41, steel)
+        // The recess's back plate, its louvres seen between the columns, and its side posts.
+        put(box(2.75, 3.9, 0.06), side * 3.75, 4.35, 0.03, black)
+        for (let k = 0; k < 17; k += 1) put(new THREE.BoxGeometry(2.6, 0.035, 0.07), side * 3.75, low - 0.05 + k * 0.18, 0.08, dark, [0.6, 0, 0])
+        for (const x of [2.42, 5.08]) {
+            put(box(0.2, 3.5, 0.42), side * x, 4.35, 0.21, mid)
+            for (let k = 0; k < 6; k += 1) put(cylinder(0.025, 0.025, 0.025, 6).rotateX(Math.PI / 2), side * x, 2.9 + k * 0.56, 0.43, steel)
+        }
+        // Collars top and bottom, each column gripped by flanges, and a waist band braced to the posts.
+        for (const [y, up] of [[low - 0.2, 1], [high + 0.2, -1]]) {
+            put(box(2.85, 0.42, 0.62), side * 3.75, y, 0.31, pale)
+            put(box(2.6, 0.1, 0.04), side * 3.75, y, 0.63, orange)
+            for (const x of xs) {
+                put(cylinder(radius + 0.12, radius + 0.15, 0.16, 20), side * x, y + up * 0.28, out, mid)
+                put(cylinder(radius + 0.06, radius + 0.06, 0.12, 20), side * x, y + up * 0.4, out, steel)
+            }
+        }
+        put(box(2.6, 0.14, 0.1), side * 3.75, 4.35, 0.12, mid)
+        for (const x of xs) for (const y of [3.85, 4.85]) put(new THREE.TorusGeometry(radius + 0.03, 0.028, 6, 24).rotateX(Math.PI / 2), side * x, y, out, steel)
+        for (const y of [3.85, 4.85]) put(box(2.6, 0.05, 0.05), side * 3.75, y, 0.1, steel)
+        // Feed pipes from the top collar over to the ribs, and down past the lockers.
+        for (const [dy, r, c] of [[0.02, 0.07, '#8a5a3a'], [-0.18, 0.05, '#56626f']]) {
+            parts.push([unitCylinder(r, 10), { from: [side * 5.15, high + 0.2 + dy, z - 0.2], to: [side * 5.75, high + 0.2 + dy, z - 0.2], c }])
+        }
+        parts.push([unitCylinder(0.06, 10), { from: [side * 5.35, 0.1, z - 0.1], to: [side * 5.35, 4.6, z - 0.1], c: '#8a5a3a' }])
+        parts.push([unitCylinder(0.04, 10), { from: [side * 5.55, 0.1, z - 0.08], to: [side * 5.55, 4.4, z - 0.08], c: '#56626f' }])
+        for (let y = 0.5; y < 4.4; y += 0.65) put(box(0.42, 0.06, 0.1, 0.015), side * 5.45, y, 0.09, steel)
+        // The livery: an orange band with a pale pinstripe, over the lockers and out to the ribs.
+        put(new THREE.BoxGeometry(5.2, 0.2, 0.03), side * 5.05, 2.4, 0.03, orange)
+        put(new THREE.BoxGeometry(5.2, 0.045, 0.03), side * 5.05, 2.245, 0.03, '#d8dde4')
+    }
+    // The lintel, a lamp housing under it and the sign's bracket over it.
+    put(box(4.95, 0.5, 0.36), 0, 3.6, 0.18, mid)
+    for (const x of [-2.2, 2.2]) put(box(0.4, 0.36, 0.1), x, 3.6, 0.38, pale)
+    put(box(3.6, 0.24, 0.12), 0, 3.6, 0.36, orange)
+    for (let k = -5; k <= 5; k += 1) put(new THREE.BoxGeometry(0.11, 0.17, 0.01), k * 0.32, 3.6, 0.425, black, [0, 0, 0.45])
+    for (const x of [-1.6, 1.6]) put(box(0.12, 1.0, 0.1), x, 4.3, 0.05, mid)
+    // Over the sign, a ribbed air intake up to the ceiling.
+    put(box(3.9, 1.1, 0.12), 0, 5.85, 0.06, dark)
+    for (let k = 0; k < 6; k += 1) put(box(3.6, 0.06, 0.16, 0.02), 0, 5.42 + k * 0.17, 0.14, mid, [0.5, 0, 0])
+    return assemble(parts)
+}
+
+// The plasma in the core's columns, one geometry for all six.
+export function coreGeometry(z) {
+    const { xs, low, high, radius, out } = CORE
+    return mergeGeometries([-1, 1].flatMap(side => xs.map(x => new THREE.CylinderGeometry(radius, radius, high - low, 20, 1, true).translate(side * x, (low + high) / 2, z - out))))
+}
+
+// Plasma climbing the glass: twisted ropes of light round a white-hot heart,
+// with a knot of charge riding up each column in its own time.
+export const coreMaterial = () => new THREE.ShaderMaterial({
+    uniforms: { flow: { value: 0 }, power: { value: 1 }, colour: { value: new THREE.Color('#1c9dff') } },
+    vertexShader: `varying vec2 vUv; varying vec3 vAt; varying vec3 vNormalView; varying vec3 vView;
+void main(){ vUv = uv; vAt = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = normalize(-mv.xyz); vNormalView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float flow; uniform float power; uniform vec3 colour; varying vec2 vUv; varying vec3 vAt; varying vec3 vNormalView; varying vec3 vView;
+${GLSL_NOISE}
+void main(){
+    float column = floor(vAt.x * 1.25 + 20.0);
+    float facing = abs(dot(vNormalView, vView));
+    float climb = vAt.y * 1.6 - flow * (0.9 + 0.25 * kitHash(vec3(column, 1.0, 2.0)));
+    float turn = vUv.x * 6.2832;
+    float rope = pow(0.5 + 0.5 * sin(turn * 2.0 + climb * 2.4 + 2.0 * kitNoise(vec3(climb, column, 0.0))), 4.0) + 0.7 * pow(0.5 + 0.5 * sin(turn * 3.0 - climb * 1.7), 7.0);
+    float cloud = kitNoise(vec3(vUv.x * 5.0, climb * 1.3, column));
+    float heart = pow(facing, 3.0);
+    float knot = exp(-pow((fract((vUv.y - flow * 0.11) * 0.8 + column * 0.37) - 0.5) * 14.0, 2.0));
+    float glass = pow(1.0 - facing, 3.0);
+    float ends = smoothstep(0.0, 0.07, vUv.y) * smoothstep(1.0, 0.93, vUv.y);
+    vec3 light = colour * (0.05 + 0.8 * rope * facing + 0.4 * cloud * cloud * heart) + vec3(0.75, 0.95, 1.0) * (rope * rope * heart * 0.3 + knot * heart * (0.5 + cloud)) + vec3(0.35, 0.5, 0.6) * glass * 0.5;
+    gl_FragColor = vec4(light * power + vec3(0.6, 0.9, 1.0) * (1.0 - ends) * 0.5 * power, 1.0);
+    #include <colorspace_fragment>
+}`, fog: false, toneMapped: false,
+})
