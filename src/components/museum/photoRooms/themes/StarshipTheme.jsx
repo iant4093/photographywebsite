@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, glowTexture, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
+import { GLSL_NOISE, Glow, glowTexture, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -12,6 +12,7 @@ import { fitText } from './auroraStarshipParts'
 import { Glows, useCooldown, useGlowSprite } from './auroraStarshipGlows'
 import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeometry, crateLabels, emitterBase, extinguisherCabinet, helmetGeometry, holotablePedestal, lockerGeometry, onFace, planterGeometry,
     pylonGeometry, shuttleClearance, toolChestGeometry } from './starshipParts'
+import { asteroidGeometry, hologramMaterial, keyLampMaterial, keysTexture, passingTraffic, PLANET, RINGS, runwayMaterial, shipModel, STATION_HOLO, STATION_SCREEN, tableMaterial, WORLD_VERTEX } from './starshipDisplays'
 import { useHappenings } from './roomLife'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { cableTrayGeometry, greebleGeometry, ribGeometry } from './starshipHull'
@@ -278,71 +279,7 @@ const crateLabelTexture = () => paintedTexture('ship-crate-label', 512, (context
     context.strokeRect(3, 3, size - 6, h - 6)
 }, { repeat: [1, 1] })
 
-// Station desks: rows of backlit keys.
-const keysTexture = () => paintedTexture('ship-keys', 512, (context, size, random) => {
-    context.fillStyle = '#0f1318'
-    context.fillRect(0, 0, size, size)
-    const colours = ['#3fd8ff', '#3fd8ff', '#9ff0ff', '#ffb347', '#ff5a5a', '#6dff9a']
-    for (let row = 0; row < 6; row += 1) {
-        for (let column = 0; column < 20; column += 1) {
-            if (random() < 0.3) continue
-            context.fillStyle = colours[Math.floor(random() * colours.length)]
-            context.globalAlpha = 0.35 + random() * 0.65
-            context.fillRect(10 + column * 25, 30 + row * 78, 17, random() < 0.2 ? 40 : 14)
-        }
-    }
-    context.globalAlpha = 1
-})
-
-// A floating display: thin cyan UI on black, shown additively.
-function holoTexture(key, seed) {
-    return signTexture(`ship-holo-${key}`, 512, 256, (context, width, height) => {
-        const random = seeded(seed)
-        context.fillStyle = '#000000'
-        context.fillRect(0, 0, width, height)
-        context.strokeStyle = '#59e3ff'
-        context.fillStyle = '#59e3ff'
-        context.lineWidth = 2
-        // Corner brackets.
-        for (const [x, y, dx, dy] of [[6, 6, 1, 1], [width - 6, 6, -1, 1], [6, height - 6, 1, -1], [width - 6, height - 6, -1, -1]]) {
-            context.beginPath(); context.moveTo(x, y + dy * 26); context.lineTo(x, y); context.lineTo(x + dx * 26, y); context.stroke()
-        }
-        // A radial gauge, a bar chart and lines of readout.
-        context.beginPath(); context.arc(90, 128, 62, 0, Math.PI * 2); context.stroke()
-        context.lineWidth = 8
-        context.beginPath(); context.arc(90, 128, 50, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (0.3 + random() * 0.6)); context.stroke()
-        context.lineWidth = 2
-        for (let bar = 0; bar < 9; bar += 1) {
-            const h = 20 + random() * 90
-            context.globalAlpha = 0.5 + random() * 0.5
-            context.fillRect(190 + bar * 16, 200 - h, 10, h)
-        }
-        context.globalAlpha = 0.85
-        for (let line = 0; line < 8; line += 1) context.fillRect(350, 40 + line * 22, 30 + random() * 120, 6)
-        context.globalAlpha = 1
-        context.beginPath()
-        for (let x = 0; x < 150; x += 4) context.lineTo(190 + x, 224 + Math.sin(x * 0.15 + seed) * 8 * random())
-        context.stroke()
-    })
-}
-
 // ------------------------------------------------------------------ planet
-
-const PLANET = /* glsl */`
-uniform float time; uniform vec3 sunDirection; varying vec3 vNormalWorld; varying vec3 vLocal;
-${GLSL_NOISE}
-void main() {
-    vec3 p = normalize(vLocal);
-    float bands = sin(p.y * 22.0 + kitFbm(p * 3.0 + vec3(time * 0.01, 0.0, 0.0)) * 4.0);
-    float storms = kitFbm(p * 7.0 + 3.0);
-    vec3 colour = mix(vec3(0.55, 0.32, 0.22), vec3(0.95, 0.78, 0.55), 0.5 + 0.5 * bands);
-    colour = mix(colour, vec3(0.75, 0.42, 0.3), smoothstep(0.6, 0.8, storms) * 0.6);
-    float light = max(dot(normalize(vNormalWorld), sunDirection), 0.0);
-    colour *= 0.04 + 1.1 * light;
-    gl_FragColor = vec4(colour, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-}`
 
 const ATMOSPHERE = /* glsl */`
 varying vec3 vNormalView; uniform vec3 colour;
@@ -377,10 +314,7 @@ function Planet({ drive }) {
     const ring = useMemo(() => new THREE.RingGeometry(46, 74, 128, 1), [])
     const ringMaterial = useMemo(() => new THREE.ShaderMaterial({
         vertexShader: 'varying vec2 vPosition; void main(){ vPosition = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `varying vec2 vPosition; ${GLSL_NOISE}
-            void main(){ float r = length(vPosition); float band = kitNoise(vec3(r * 0.9, 0.0, 0.0)) * kitNoise(vec3(r * 3.1, 1.0, 0.0));
-            float a = smoothstep(46.0, 49.0, r) * (1.0 - smoothstep(70.0, 74.0, r)) * (0.25 + 0.75 * band);
-            gl_FragColor = vec4(vec3(0.95, 0.82, 0.66) * 0.9, a * 0.8); }`,
+        fragmentShader: RINGS,
         transparent: true, side: THREE.DoubleSide, depthWrite: false, fog: false,
     }), [])
     const group = useRef(null)
@@ -399,10 +333,10 @@ function Planet({ drive }) {
 
 // Rocks tumbling past the side windows.
 function Asteroids({ quality, drive }) {
-    const geometry = useMemo(() => rockGeometry(13, 1, 1, 0.9), [])
-    // Pitted, dusty rock (in each rock's own space, as the field turns).
-    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#6d6660', roughness: 0.95, flatShading: true, fog: false }), 'stone',
-        { local: true, scale: 3, mottle: 0.45, pits: 0.6, cracks: 0.25 }), [])
+    const geometries = useMemo(() => [0, 1].map(index => prebuilt(`ship-asteroid:${index}`, () => asteroidGeometry(13 + index * 8, index ? 3 : 6))), [])
+    // Pitted, dusty rock (in each rock's own space, as they turn).
+    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#8a7f76', roughness: 0.95, fog: false }), 'stone',
+        { local: true, scale: 2, mottle: 0.5, pits: 0.5, cracks: 0.25, bump: 1 }), [])
     const items = useMemo(() => {
         const random = seeded(61)
         const count = quality === 'high' ? 46 : 18
@@ -417,14 +351,27 @@ function Asteroids({ quality, drive }) {
             const s = 0.4 + random() * random() * 5
             const position = [side * distance, -12 + random() * 40, 8 - random() * 90]
             const scale = [s, s * (0.6 + random() * 0.6), s * (0.7 + random() * 0.5)]
-            const rotation = [random() * 6, random() * 6, random() * 6]
-            if (clear(...position, s)) items.push({ position, scale, rotation })
+            // Each tumbles about an axis of its own, the small ones quicker.
+            const axis = new THREE.Vector3(random() - 0.5, random() - 0.5, random() - 0.5).normalize()
+            if (clear(...position, s)) items.push({ position: new THREE.Vector3(...position), scale: new THREE.Vector3(...scale), axis, angle: random() * 6, speed: (random() < 0.5 ? -1 : 1) * (0.05 + random() * 0.22) / Math.sqrt(s) })
         }
         return items
     }, [quality])
+    // The big ones finely modelled, the pebbles plainly.
+    const kinds = useMemo(() => [items.filter(item => item.scale.x > 1.5), items.filter(item => item.scale.x <= 1.5)], [items])
+    const meshes = useMemo(() => geometries.map((geometry, kind) => {
+        const mesh = new THREE.InstancedMesh(geometry, material, kinds[kind].length)
+        mesh.frustumCulled = false
+        return mesh
+    }), [geometries, material, kinds])
+    useEffect(() => () => { meshes.forEach(mesh => mesh.dispose()); material.dispose() }, [meshes, material])
+    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), turn: new THREE.Quaternion() }), [])
     const group = useRef(null)
     const field = useRef(null)
-    useFrame((_, delta) => {
+    useFrame(({ clock }, delta) => {
+        const { matrix, turn } = work
+        kinds.forEach((list, kind) => list.forEach((item, index) => meshes[kind].setMatrixAt(index, matrix.compose(item.position, turn.setFromAxisAngle(item.axis, item.angle + clock.elapsedTime * item.speed), item.scale))))
+        for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true
         if (group.current) group.current.rotation.z += delta * 0.004
         // In hyperspace the field whips past astern; on arrival it glides in from ahead.
         if (field.current) {
@@ -434,9 +381,33 @@ function Asteroids({ quality, drive }) {
     })
     return <group ref={field}>
         <group ref={group}>
-            <Instances geometry={geometry} material={material} items={items} />
+            {meshes.map((mesh, index) => <primitive key={index} object={mesh} />)}
         </group>
     </group>
+}
+
+// Dust sliding past the glass and other ships' lights in the distance (gone in hyperspace).
+function Passing({ quality, drive }) {
+    const points = useMemo(() => passingTraffic(quality === 'high' ? 380 : 140), [quality])
+    useEffect(() => () => { points.geometry.dispose(); points.material.dispose() }, [points])
+    useFrame(({ clock }) => {
+        const { time, travel, hide } = points.material.uniforms
+        time.value = clock.elapsedTime
+        travel.value = drive.current.travel
+        hide.value = Math.min(1, drive.current.warp * 4)
+    })
+    return <primitive object={points} />
+}
+
+// The two lines of light down the deck; the beads on them run with the ship's own speed.
+function Runway({ drive }) {
+    const { cyan } = materials()
+    const material = useMemo(() => runwayMaterial(cyan.color), [cyan])
+    useEffect(() => () => material.dispose(), [material])
+    useFrame((_, delta) => { material.uniforms.travel.value += Math.min(delta, 0.05) * (0.16 + 1.5 * Math.max(drive.current.warp, drive.current.rumble)) })
+    return [-2.1, 2.1].map(x => <mesh key={x} material={material} position={[x, 0.005, -8.6]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[0.05, 14.4]} />
+    </mesh>)
 }
 
 // ---------------------------------------------------------------- hyperdrive
@@ -445,19 +416,27 @@ function Asteroids({ quality, drive }) {
 // the windows. Lanes of dashes race astern; `warp` stretches them from points
 // into long streaks with bright heads, and tints the tube blue.
 const TUNNEL = /* glsl */`uniform float travel; uniform float warp; uniform float opacity; varying vec2 vUv; ${GLSL_NOISE}
+// One depth of starlight: \`lanes\` round the tube, each star its own length, brightness and pace.
+vec3 stars(float lanes, float pace, float thin, float seed) {
+    float u = vUv.x * lanes; float lane = floor(u);
+    float h = kitHash(vec3(lane, 1.3, seed)); float g = kitHash(vec3(lane, 2.9, seed));
+    float q = (vUv.y * 220.0 - travel * pace * (0.6 + 0.8 * h)) / (18.0 + 34.0 * g) + h * 17.0;
+    float f = fract(q); float star = kitHash(vec3(lane, floor(q), seed + 2.0));
+    float len = mix(0.012, 0.35 + 0.6 * g, warp);
+    float streak = smoothstep(1.0 - len, 1.0, f) * (1.0 - smoothstep(0.992, 1.0, f));
+    float across = abs(fract(u) - 0.5 - 0.3 * (g - 0.5));
+    // Each splits a little, blue before and gold behind, as it is drawn out.
+    float body = smoothstep(thin * (0.35 + 0.65 * streak), 0.0, across);
+    vec3 tint = mix(vec3(0.35, 0.55, 1.0), vec3(1.0, 0.86, 0.7), pow(streak, 5.0) * (0.4 + 0.6 * h));
+    return tint * body * streak * streak * step(0.5, star) * (0.4 + 1.9 * star * star * star);
+}
 void main(){
-    float u = vUv.x * 260.0;
-    float lane = floor(u);
-    float h = kitHash(vec3(lane, 1.3, 7.1));
-    float q = (vUv.y * 220.0 - travel * (0.7 + 0.6 * h)) / 26.0 + h * 17.0;
-    float f = fract(q);
-    float on = step(0.55, kitHash(vec3(lane, floor(q), 3.7)));
-    float len = mix(0.015, 0.8, warp);
-    float streak = pow(smoothstep(1.0 - len, 1.0, f), 2.0) * (1.0 - smoothstep(0.985, 1.0, f));
-    float width = smoothstep(0.5, 0.12, abs(fract(u) - 0.5));
     float far = smoothstep(0.0, 0.35, vUv.y);
-    vec3 colour = mix(vec3(0.4, 0.6, 1.0), vec3(1.2, 1.25, 1.3), streak * streak) * streak * on * width * 2.2;
-    colour += vec3(0.04, 0.1, 0.3) * warp * (0.6 + 0.4 * kitNoise(vec3(vUv.x * 12.0, vUv.y * 3.0 - travel * 0.004, 0.0)));
+    vec3 colour = stars(230.0, 1.0, 0.2, 3.0) * 1.6 + stars(610.0, 0.7, 0.3, 11.0) * 0.8 + stars(97.0, 1.5, 0.075, 23.0) * 2.4;
+    // Folded space: sheets of blue and violet wrung round the tube.
+    float a = vUv.x * 6.28318 + vUv.y * 2.2 - travel * 0.0011;
+    float wisp = kitNoise(vec3(cos(a) * 2.4, sin(a) * 2.4, vUv.y * 5.0 - travel * 0.008)) * 0.6 + kitNoise(vec3(cos(a) * 7.0, sin(a) * 7.0, vUv.y * 13.0 - travel * 0.02)) * 0.4;
+    colour += (mix(vec3(0.005, 0.02, 0.11), vec3(0.12, 0.3, 0.95), smoothstep(0.4, 0.85, wisp)) + vec3(0.34, 0.07, 0.5) * smoothstep(0.55, 0.9, 1.0 - wisp)) * warp;
     gl_FragColor = vec4(colour * far, opacity);
 }`
 
@@ -639,11 +618,11 @@ function materials() {
     const grime = grimeTexture()
     shared = {
         hull: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#c4ccd8', metalness: 0.35, side: THREE.DoubleSide }),
-        hullDark: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#6a7280', metalness: 0.5, side: THREE.DoubleSide }),
+        hullDark: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#8d97a8', metalness: 0.42, side: THREE.DoubleSide }),
         // Window frames, conduits and trims: dark anodised alloy, finely brushed, scuffed on the edges.
         frame: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#22272f', metalness: 0.8, roughness: 0.32 }), 'anodised', { chipColor: '#8a929e' }),
         // Ribs and wall machinery, coloured per vertex, under a film of wear.
-        structure: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, map: grime, ...reliefMaps(grime, { strength: 1.2, roughness: [0.6, 0.36] }) }),
+        structure: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, map: grime, ...reliefMaps(grime, { strength: 0.35, roughness: [0.6, 0.4] }) }),
         // Painted and bare metal fittings, coloured per vertex.
         // (Worn as a well-kept ship's are: scuffs and grime, small chips, no rust.)
         fit: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 }), 'paintedMetal', SHIP_WEAR),
@@ -793,74 +772,9 @@ function Hull({ theme }) {
 
 // ---------------------------------------------------------------- stations
 
-// Station screens; during a scan a bright line wipes across each (later the
-// further it is from the station that started it) and leaves it lit.
-// Each of the eight screens shows its own readout (by its `seed`): signal
-// traces, a sensor sweep with contacts, system gauges, or a contour plot of
-// the field outside. A scan from the desk sweeps across them all.
-const STATION_SCREEN = /* glsl */`uniform float time; uniform float scan; uniform vec3 origin;
-varying vec2 vUv; varying vec3 vWorld; varying float vSeed; ${GLSL_NOISE}
-float line(float d, float w) { return smoothstep(w, 0.0, abs(d)); }
-void main(){
-    vec2 g = vUv * vec2(6.0, 3.0);
-    float cell = kitHash(vec3(floor(g), 2.0 + vSeed));
-    float mode = mod(vSeed, 4.0);
-    vec3 ink = vec3(0.25, 0.85, 1.0);
-    vec3 c = vec3(0.002, 0.011, 0.02) + vec3(0.0, 0.012, 0.018) * line(fract(vUv.x * 23.0) - 0.5, 0.04) + vec3(0.0, 0.012, 0.018) * line(fract(vUv.y * 8.0) - 0.5, 0.04);
-    vec2 p = vec2(vUv.x * 2.875, vUv.y);
-    // Text-like rows down the right-hand side of every readout.
-    float rows = step(2.25, p.x) * step(0.5, fract(vUv.y * 14.0)) * step(fract(vUv.y * 14.0), 0.8)
-        * step(p.x, 2.35 + 0.45 * kitHash(vec3(floor(vUv.y * 14.0), vSeed, floor(time * 0.5 + vSeed))));
-    if (mode < 1.0) {
-        float wave = line(fract(vUv.y * 3.0) - 0.5 - 0.3 * sin(vUv.x * 30.0 + time * 2.0 + cell * 6.0), 0.03);
-        float bars = step(fract(g.y), 0.2 + 0.6 * kitNoise(vec3(floor(g.x * 3.0), time, cell))) * step(0.6, cell);
-        c += ink * (wave * 0.8 + bars * 0.4) + vec3(1.0, 0.6, 0.2) * step(0.97, cell) * 0.5;
-    } else if (mode < 2.0) {
-        vec2 q = p - vec2(0.62, 0.5);
-        float r = length(q);
-        float a = atan(q.y, q.x);
-        float sweep = mod(time * 1.3 + vSeed - a, 6.2832);
-        float disc = step(r, 0.44);
-        c += ink * disc * (line(fract(r * 9.0) - 0.5, 0.05) * 0.25 + line(q.x, 0.004) * 0.3 + line(q.y, 0.004) * 0.3 + exp(-sweep * 3.0) * 0.55);
-        for (int i = 0; i < 5; i++) {
-            float fi = float(i);
-            vec2 b = vec2(kitHash(vec3(fi, vSeed, 1.0)) - 0.5, kitHash(vec3(fi, vSeed, 2.0)) - 0.5) * 0.6;
-            float ba = mod(time * 1.3 + vSeed - atan(b.y, b.x), 6.2832);
-            c += vec3(1.0, 0.7, 0.3) * smoothstep(0.025, 0.0, length(q - b)) * exp(-ba * 0.7) * 1.4;
-        }
-        c += ink * line(r - 0.44, 0.006) * 0.8;
-    } else if (mode < 3.0) {
-        float column = floor(p.x / 0.28);
-        float level = 0.15 + 0.7 * kitNoise(vec3(column * 1.7, time * 0.4, vSeed));
-        float inBar = step(0.06, fract(p.x / 0.28)) * step(fract(p.x / 0.28), 0.8) * step(p.x, 2.2) * step(0.12, vUv.y);
-        float filled = step(vUv.y, 0.12 + level * 0.78) * step(0.5, fract(vUv.y * 24.0));
-        vec3 tone = mix(ink, vec3(1.0, 0.65, 0.25), step(0.8, level));
-        c += tone * inBar * (filled * 0.75 + 0.08) + ink * line(vUv.y - 0.1, 0.006) * 0.6 * step(p.x, 2.2);
-    } else {
-        float h = kitFbm(vec3(p * 2.2 + vec2(time * 0.04, 0.0), vSeed));
-        c += ink * line(fract(h * 9.0) - 0.5, 0.09) * 0.55 * step(p.x, 2.2);
-        vec2 ship = vec2(0.9 + 0.5 * sin(time * 0.2 + vSeed), 0.5 + 0.25 * sin(time * 0.31));
-        c += vec3(1.0, 0.7, 0.3) * line(length(p - ship) - 0.04, 0.008) * 1.2;
-    }
-    c += ink * rows * 0.45;
-    float t = scan - distance(vWorld.xz, origin.xz) * 0.06;
-    if (t > 0.0 && t < 3.0) {
-        float x = t / 0.8;
-        c += vec3(0.55, 1.0, 1.0) * exp(-pow((vUv.x - x) / 0.012, 2.0)) * 1.4;
-        c += vec3(0.15, 0.5, 0.7) * step(vUv.x, x) * exp(-max(t - 0.8, 0.0) * 1.4) * (0.5 + 0.5 * step(0.5, cell));
-    }
-    c *= 1.0 - 0.15 * sin(vUv.y * 400.0);
-    c *= 1.0 - 0.5 * pow(length(vUv - 0.5) * 1.3, 3.0);
-    gl_FragColor = vec4(c, 1.0);
-    #include <colorspace_fragment>
-}`
-
 // The screens carry a per-screen `seed` (Stations).
 const SCREEN_VERTEX = `attribute float seed; varying vec2 vUv; varying vec3 vWorld; varying float vSeed;
 void main(){ vUv = uv; vSeed = seed; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }`
-
-const WORLD_VERTEX = `varying vec2 vUv; varying vec3 vWorld;
-void main(){ vUv = uv; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }`
 
 // The scan over the floating displays: a line sweeps down each one, then a
 // contact is marked, an amber ring pulsing somewhere on the readout.
@@ -912,6 +826,14 @@ function ScanControl({ placement, scan, scope, active }) {
 
 // Station parts in station space: +z points into the room, x along the wall.
 const STATION_PLACEMENTS = [-1, 1].flatMap(side => STATIONS.map(z => ({ side, z, rotation: -side * Math.PI / 2 })))
+// The desk's working surface: its run of keys repeats every 1.08 m, two runs in turn.
+function deskSurface({ side, z }) {
+    const plane = new THREE.PlaneGeometry(3.86, 0.54)
+    const uv = plane.getAttribute('uv')
+    const half = (side > 0) === (z === STATIONS[0]) ? 0 : 0.5
+    for (let index = 0; index < uv.count; index += 1) uv.setXY(index, uv.getX(index) * 3.86 / 1.08 + half, uv.getY(index) * 0.5 + half)
+    return plane
+}
 function stationParts() {
     const placements = STATION_PLACEMENTS
     const local = (placement, position, rotation = [0, 0, 0], scale = 1) => {
@@ -945,7 +867,7 @@ function stationParts() {
     for (const placement of placements) {
         bases.push({ geometry: body, ...local(placement, [0, 0, 0]) })
         fittings.push({ geometry: fitting, ...local(placement, [0, 0, 0]) })
-        desks.push({ geometry: new THREE.PlaneGeometry(3.9, 0.54), ...local(placement, [0, 0.868, 0.29], [-Math.PI / 2 + 0.22, 0, 0]) })
+        desks.push({ geometry: deskSurface(placement), ...local(placement, [0, 0.885, 0.294], [-Math.PI / 2 + 0.22, 0, 0]) })
         for (const x of [-1.0, 1.0]) {
             const plane = new THREE.PlaneGeometry(1.84, 0.64)
             plane.setAttribute('seed', new THREE.Float32BufferAttribute(new Float32Array(4).fill(screens.length * 5 + 2), 1))
@@ -963,7 +885,7 @@ function stationParts() {
     return result
 }
 
-function Stations({ scope, active }) {
+function Stations({ scope, active, drive }) {
     const { hull, cyan, fit } = materials()
     const scan = useRef({ age: 99, reported: true, origin: new THREE.Vector3() })
     const screen = useMemo(() => new THREE.ShaderMaterial({
@@ -1001,8 +923,9 @@ function Stations({ scope, active }) {
     })
     const desk = useMemo(() => {
         const texture = keysTexture()
-        return new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 1.1, roughness: 0.3, metalness: 0.3 })
+        return new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.7, roughness: 0.62, metalness: 0 })
     }, [])
+    const keys = useMemo(() => keyLampMaterial(desk.map), [desk])
     const cushion = useMemo(() => {
         // Woven upholstery: a fine twill read through the roughness.
         const weave = paintedTexture('ship-upholstery', 256, (context, size, random) => {
@@ -1013,21 +936,28 @@ function Stations({ scope, active }) {
         }, { repeat: [6, 6] })
         return new THREE.MeshStandardMaterial({ map: weave, vertexColors: true, roughness: 0.85, metalness: 0 })
     }, [])
-    const holo = useMemo(() => new THREE.MeshBasicMaterial({ map: holoTexture('station', 5), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending,
-        depthWrite: false, side: THREE.DoubleSide, toneMapped: false }), [])
-    useFrame(({ clock }) => { holo.opacity = 0.62 + 0.1 * Math.sin(clock.elapsedTime * 3.1) + 0.05 * Math.sin(clock.elapsedTime * 17.0) })
+    const holo = useMemo(() => new THREE.ShaderMaterial({ uniforms: { time: screen.uniforms.time, level: { value: 0.9 } }, vertexShader: WORLD_VERTEX, fragmentShader: STATION_HOLO,
+        transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false }), [screen])
+    useEffect(() => () => { desk.dispose(); keys.dispose(); holo.dispose() }, [desk, keys, holo])
+    useTime([keys])
+    // Steady but for the odd dropped frame, and the dip as the drive takes the power.
+    useFrame(({ clock }) => {
+        const t = clock.elapsedTime
+        holo.uniforms.level.value = (0.92 - (Math.sin(t * 0.7) * Math.sin(t * 1.9) > 0.93 ? 0.4 * (0.5 + 0.5 * Math.sin(t * 60)) : 0)) * (1 - 0.6 * drive.current.dim)
+    })
     const placements = STATION_PLACEMENTS
     const parts = prebuilt('ship-stations', stationParts)
     return <group name="asset:stations">
         <mesh geometry={parts.bases} material={hull} />
         <mesh geometry={parts.fittings} material={fit} />
         <mesh geometry={parts.desks} material={desk} />
+        <mesh geometry={parts.desks} material={keys} renderOrder={1} />
         <mesh geometry={parts.screens} material={screen} />
         <mesh geometry={parts.holos} material={holo} renderOrder={3} />
         <mesh ref={overlayMesh} geometry={parts.holos} material={overlay} renderOrder={4} visible={false} />
         <mesh ref={pingMesh} geometry={deck} material={ping} renderOrder={4} visible={false} />
         <mesh geometry={parts.strips} material={cyan} />
-        <Chairs items={parts.chairs} frame={fit} cushion={cushion} />
+        <Chairs items={parts.chairs} frame={fit} cushion={cushion} drive={drive} />
         <Glows items={placements.map(({ side, z }) => [[side * 6.0, 2.4, z], 3.2])} color="#3fd8ff" opacity={0.12} />
         {placements.map(placement => <ScanControl key={`${placement.side}${placement.z}`} placement={placement} scan={scan} scope={scope} active={active} />)}
     </group>
@@ -1036,24 +966,41 @@ function Stations({ scope, active }) {
 // The crew chairs: those within a few metres of the eye drawn in full, the
 // rest with one bevel step fewer (no visible difference at that distance).
 const CHAIR_NEAR = 4.5
-function Chairs({ items, frame, cushion }) {
+function Chairs({ items, frame, cushion, drive }) {
     const [near, far] = [prebuilt('ship-chair', chairGeometries), prebuilt('ship-chair-far', () => chairGeometries(true))]
     const holder = useRef(null)
     const meshes = useRef([])
     const matrices = useMemo(() => items.map(({ position, rotation }) => new THREE.Matrix4().compose(new THREE.Vector3(...position),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)), new THREE.Vector3(1, 1, 1))), [items])
+    // A jump swings them on their casters: each turns its own way, overshoots and settles.
+    const swing = useMemo(() => items.map((_, index) => ({ angle: 0, speed: 0, side: index % 3 ? 1 : -1, loose: 0.7 + (index * 0.37) % 0.6 })), [items])
+    const kicked = useRef(0)
+    const swung = useMemo(() => ({ turn: new THREE.Matrix4(), matrix: new THREE.Matrix4() }), [])
     const shown = useRef(-1)
     const eye = useMemo(() => new THREE.Vector3(), [])
-    useFrame(({ camera }) => {
+    useFrame(({ camera }, delta) => {
         if (!holder.current) return
+        const { kick } = drive.current
+        const jump = kick > kicked.current + 0.3
+        kicked.current = kick
+        let moving = false
+        for (const chair of swing) {
+            if (jump) chair.speed += chair.side * chair.loose * 3.2 * kick
+            if (!chair.speed && !chair.angle) continue
+            const dt = Math.min(delta, 0.04)
+            chair.speed += (-11 * chair.angle - 1.5 * chair.speed) * dt
+            chair.angle += chair.speed * dt
+            if (Math.abs(chair.speed) + Math.abs(chair.angle) < 0.002) chair.speed = chair.angle = 0
+            moving = true
+        }
         holder.current.worldToLocal(eye.copy(camera.position))
         let mask = 0
         matrices.forEach((matrix, index) => { if (Math.hypot(eye.x - matrix.elements[12], eye.z - matrix.elements[14]) < CHAIR_NEAR) mask |= 1 << index })
-        if (mask === shown.current) return
+        if (mask === shown.current && !moving) return
         shown.current = mask
         meshes.current.forEach((mesh, slot) => {
             let count = 0
-            matrices.forEach((matrix, index) => { if (Boolean(mask & (1 << index)) === slot < 2) mesh.setMatrixAt(count++, matrix) })
+            matrices.forEach((matrix, index) => { if (Boolean(mask & (1 << index)) === slot < 2) mesh.setMatrixAt(count++, swung.matrix.multiplyMatrices(matrix, swung.turn.makeRotationY(swing[index].angle))) })
             mesh.count = count
             mesh.visible = count > 0
             mesh.instanceMatrix.needsUpdate = true
@@ -1096,11 +1043,8 @@ function Crates() {
 // field outside, and the galaxy. Built once; only the one showing is drawn.
 function useHoloModels(quality) {
     return useMemo(() => {
-        // A delta-winged ship like the crest's: a flattened three-sided cone
-        // nose-first, a fin, and two engines.
-        const hull = new THREE.ConeGeometry(0.26, 0.82, 3, 3).rotateX(-Math.PI / 2).rotateZ(Math.PI).scale(1.45, 0.32, 1)
-        const fin = new THREE.ConeGeometry(0.07, 0.24, 3, 1).scale(0.35, 1, 1).translate(0, 0.1, 0.24)
-        const engine = new THREE.CylinderGeometry(0.045, 0.055, 0.16, 8, 1).rotateX(Math.PI / 2)
+        // A delta-winged ship like the crest's.
+        const hull = shipModel()
         // Rocks scattered over the plot, and the sweep of its radar.
         const random = seeded(83)
         const rocks = Array.from({ length: 11 }, () => {
@@ -1108,7 +1052,7 @@ function useHoloModels(quality) {
             const r = 0.18 + random() * 0.46
             return { position: [Math.cos(angle) * r, -0.08 + random() * 0.2, Math.sin(angle) * r], scale: 0.4 + random() * 0.9, rotation: [random() * 6, random() * 6, 0] }
         })
-        const rock = new THREE.IcosahedronGeometry(0.04, 0)
+        const rock = asteroidGeometry(5, 3).scale(0.07, 0.07, 0.07)
         const sweep = new THREE.CircleGeometry(0.66, 24, 0, 0.8).rotateX(-Math.PI / 2)
         const rings = [0.25, 0.45, 0.66].map(r => new THREE.RingGeometry(r - 0.006, r, 64).rotateX(-Math.PI / 2))
         // Two spiral arms of stars round a warm core.
@@ -1129,7 +1073,7 @@ function useHoloModels(quality) {
         const galaxy = new THREE.BufferGeometry()
         galaxy.setAttribute('position', new THREE.BufferAttribute(positions, 3))
         galaxy.setAttribute('color', new THREE.BufferAttribute(colours, 3))
-        return { hull, fin, engine, rocks, rock, sweep, rings, galaxy }
+        return { hull, rocks, rock, sweep, rings, galaxy }
     }, [quality])
 }
 
@@ -1143,8 +1087,9 @@ function Holotable({ quality, scope, active }) {
         kick: new THREE.LatheGeometry([new THREE.Vector2(1.625, 0.14), new THREE.Vector2(1.625, 0.17)], 6),
     }), [])
     useEffect(() => () => { pedestal.dispose(); kick.dispose() }, [pedestal, kick])
-    const holo = useMemo(() => new THREE.MeshBasicMaterial({ color: '#59e3ff', wireframe: true, transparent: true, opacity: 0.55,
-        blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [])
+    const { holo, globe, table } = useMemo(() => ({ holo: hologramMaterial('#59e3ff'), globe: hologramMaterial('#59e3ff', true), table: tableMaterial() }), [])
+    useEffect(() => () => { globe.dispose(); table.dispose() }, [globe, table])
+    useTime([holo, globe, table])
     const ringMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#9ff0ff', transparent: true, opacity: 0.6, side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [])
     const sweepMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#59e3ff', transparent: true, opacity: 0.22, side: THREE.DoubleSide,
@@ -1157,7 +1102,7 @@ function Holotable({ quality, scope, active }) {
     const flashMaterial = useGlowSprite('#7fe9ff')
     useEffect(() => () => {
         for (const item of [holo, ringMaterial, sweepMaterial, contactMaterial, starMaterial]) item.dispose()
-        for (const item of [models.hull, models.fin, models.engine, models.rock, models.sweep, models.galaxy, ...models.rings]) item.dispose()
+        for (const item of [models.hull, models.rock, models.sweep, models.galaxy, ...models.rings]) item.dispose()
     }, [holo, ringMaterial, sweepMaterial, contactMaterial, starMaterial, models])
     const display = useRef(null)
     const modes = useRef([])
@@ -1205,7 +1150,8 @@ function Holotable({ quality, scope, active }) {
         display.current.scale.set(1 + 0.3 * (1 - eased), Math.max(0.02, eased), 1 + 0.3 * (1 - eased))
         modes.current.forEach((group, index) => { if (group) group.visible = index === state.shown })
         const flicker = state.t < 1 ? 0.6 + 0.4 * Math.sin(t * 90) : 1
-        holo.opacity = 0.55 * flicker
+        holo.uniforms.opacity.value = globe.uniforms.opacity.value = 0.75 * flicker
+        table.uniforms.busy.value = 1 - eased
         ringMaterial.opacity = 0.6 * flicker
         flashMaterial.opacity = 0.6 * (1 - eased) * (state.t < 1 ? 1 : 0)
         if (flash.current) flash.current.visible = state.t < 1
@@ -1220,20 +1166,17 @@ function Holotable({ quality, scope, active }) {
     return <group name="asset:holotable" position={[0, 0, -9.4]}>
         <mesh geometry={pedestal} material={hullDark} />
         <mesh geometry={kick} material={cyan} />
-        <mesh position={[0, 0.811, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}><ringGeometry args={[1.0, 1.4, 6]} />
-            <meshBasicMaterial color="#3ed3ff" toneMapped={false} /></mesh>
-        <mesh position={[0, 0.812, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}><circleGeometry args={[1.0, 6]} />
-            <meshBasicMaterial color="#082430" toneMapped={false} /></mesh>
+        <mesh material={table} position={[0, 0.813, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.4, 6, Math.PI / 6]} /></mesh>
         <LightBeam from={[0, 0.82, 0]} to={[0, 1.6, 0]} radiusFrom={0.95} radiusTo={0.6} color="#5fe4ff" opacity={0.2} />
         <group ref={display} position={[0, 1.24, 0]}>
             {/* The planet outside, its rings and a moon. */}
             <group ref={element => { modes.current[0] = element }}>
                 <group ref={element => { spinners.current[0] = element }}>
-                    <mesh material={holo}><icosahedronGeometry args={[0.32, 2]} /></mesh>
+                    <mesh material={globe}><sphereGeometry args={[0.32, 48, 32]} /></mesh>
                     <mesh material={ringMaterial} rotation={[1.3, 0.2, 0]}><ringGeometry args={[0.44, 0.47, 48]} /></mesh>
                     <group ref={orbit} rotation={[1.1, -0.4, 0]}>
                         <mesh material={ringMaterial}><ringGeometry args={[0.6, 0.615, 48]} /></mesh>
-                        <mesh material={holo} position={[0.61, 0, 0]}><icosahedronGeometry args={[0.05, 1]} /></mesh>
+                        <mesh material={holo} position={[0.61, 0, 0]}><icosahedronGeometry args={[0.05, 3]} /></mesh>
                     </group>
                 </group>
             </group>
@@ -1241,9 +1184,7 @@ function Holotable({ quality, scope, active }) {
             <group ref={element => { modes.current[1] = element }} visible={false}>
                 <group ref={element => { spinners.current[1] = element }} rotation={[0.25, 0, 0]} scale={1.25}>
                     <mesh geometry={models.hull} material={holo} />
-                    <mesh geometry={models.fin} material={holo} />
-                    {[-0.11, 0.11].map(x => <mesh key={x} geometry={models.engine} material={holo} position={[x, 0, 0.3]} />)}
-                    <Glow position={[0, 0, 0.42]} color="#7fe9ff" size={0.35} opacity={0.7} />
+                    {[-0.2, 0.2].map(x => <Glow key={x} position={[x, 0, 0.5]} color="#7fe9ff" size={0.24} opacity={0.8} />)}
                 </group>
             </group>
             {/* The asteroid field as a plot: range rings, rocks, a radar sweep and one contact. */}
@@ -1337,7 +1278,21 @@ function Foreground() {
         return new THREE.MeshStandardMaterial({ color: '#1a1f26', metalness: 0.1, roughness: 0.85, emissiveMap: texture, emissive: '#5fdcff', emissiveIntensity: 0.6 })
     }, [])
     const ring = useRef(null)
-    useFrame((_, delta) => { if (ring.current) ring.current.rotation.y += delta * 0.15 })
+    // It swings to a bearing, listens a while, and swings to the next: heavy, so it starts slowly and overruns.
+    const seek = useRef({ goal: 0.8, speed: 0, wait: 3, turn: 0 })
+    useFrame((_, delta) => {
+        if (!ring.current) return
+        const state = seek.current
+        const dt = Math.min(delta, 0.04)
+        state.wait -= dt
+        if (state.wait < 0) {
+            state.turn += 1
+            state.goal += (state.turn % 3 ? 1 : -1) * (0.7 + 1.1 * ((state.turn * 0.618) % 1))
+            state.wait = 5 + 5 * ((state.turn * 0.414) % 1)
+        }
+        state.speed += THREE.MathUtils.clamp(3.2 * (state.goal - ring.current.rotation.y) - 2.1 * state.speed, -0.9, 0.9) * dt
+        ring.current.rotation.y += state.speed * dt
+    })
     const struts = useMemo(() => Array.from({ length: 4 }, (_, index) => {
         const angle = index * Math.PI / 2 + Math.PI / 4
         return { position: [Math.cos(angle) * 1.25, 6.24, Math.sin(angle) * 1.25] }
@@ -1568,7 +1523,7 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
 
 // The lockers' painted canvases are drawn in idle time ahead of a visit.
 // So are the heavier props' shapes (kept for later visits, not disposed).
-prebuildWhenIdle([grimeTexture, () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
+prebuildWhenIdle([grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13, 6)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21, 3)), () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
     () => prebuilt('ship-crate-labels', crateLabels), () => prebuilt('ship-locker', lockerGeometry), () => prebuilt('ship-cabinet', extinguisherCabinet),
     () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
     () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
@@ -1612,21 +1567,18 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
         return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.7, roughness: [0.58, 0.46] }), metalness: 0.5, color: '#c2cad6' })
     }, [])
     const plates = useMemo(() => scaleUV(new THREE.PlaneGeometry(LOWER[0] * 2, BACK - FRONT), LOWER[0] * 2 / 4, (BACK - FRONT) / 4), [])
-    const { cyan } = materials()
     return <group ref={anchor}>
         <StarshipSky drive={drive} life={life} />
         <StarshipLife states={states} life={life} anchor={anchor} />
         <Planet drive={drive} />
         <Asteroids quality={quality} drive={drive} />
+        <Passing quality={quality} drive={drive} />
         <Hyperspace drive={drive} />
         <mesh geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, (BACK + FRONT) / 2]} />
-        {/* Runway lights down the deck toward the screen. */}
-        {[-2.1, 2.1].map(x => <mesh key={x} material={cyan} position={[x, 0.005, -8.6]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.04, 14.4]} />
-        </mesh>)}
+        <Runway drive={drive} />
         <group ref={interior}>
             <Hull theme={theme} />
-            <Stations scope={world} active={visible} />
+            <Stations scope={world} active={visible} drive={drive} />
             <Crates />
             <Foreground />
             <ExitWall />
