@@ -1,3 +1,4 @@
+import { MUSEUM_AMBIENT_UNIFORMS } from '../../../../utils/museumAmbient'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { paintedTexture, seeded } from '../kit'
@@ -147,9 +148,34 @@ export const sprigTexture = (blossom = false) => paintedTexture(`shrub-sprig-${b
 // blends every edge toward black: dividing by the coverage takes that back
 // out. Shrunk far away, thin needles fall under the cut and trees go bald:
 // coverage is raised with the mip level to keep them as full as up close.
-export function treeMaterial(map, parameters = {}) {
+// `wind: false` for a caller that moves its trees itself.
+export function treeMaterial(map, parameters = {}, { wind = true } = {}) {
     const material = new THREE.MeshStandardMaterial({ map, alphaTest: 0.4, vertexColors: true, side: THREE.DoubleSide, roughness: 0.92, ...parameters })
     material.onBeforeCompile = shader => {
+        // Wind: whole trees lean and recover as gusts cross the ground, each by
+        // its own height and time, and the outer boughs tremble on their own.
+        if (wind) shader.uniforms.museumAmbientTime = MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime
+        if (wind) shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float museumAmbientTime;')
+            .replace('#include <begin_vertex>', `#include <begin_vertex>
+            {
+                mat4 rooted = modelMatrix;
+                #ifdef USE_INSTANCING
+                    rooted = modelMatrix * instanceMatrix;
+                #endif
+                #ifdef USE_BATCHING
+                    rooted = modelMatrix * batchingMatrix;
+                #endif
+                vec2 root = rooted[3].xz;
+                float height = clamp(position.y, 0.0, 1.6);
+                float gust = 0.5 + 0.5 * sin(museumAmbientTime * 0.42 + root.x * 0.09 + root.y * 0.06) * sin(museumAmbientTime * 0.23 + root.x * 0.05 - root.y * 0.08);
+                float sway = sin(museumAmbientTime * 1.15 + root.x * 0.7 + root.y * 0.4) * 0.6 + 0.4;
+                float reach = length(position.xz);
+                float tremble = sin(museumAmbientTime * 3.7 + position.x * 17.0 + position.y * 23.0 + root.x) * reach;
+                transformed.x += height * height * gust * sway * 0.035 + tremble * gust * 0.022;
+                transformed.z += height * height * gust * cos(museumAmbientTime * 0.9 + root.y) * 0.016 + tremble * gust * 0.014;
+                transformed.y += tremble * gust * 0.02;
+            }`)
         shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
             vec4 foliage = texture2D(map, vMapUv);
             vec2 foliageStep = fwidth(vMapUv) * ${TEXTURE_SIZE}.0;
@@ -159,7 +185,7 @@ export function treeMaterial(map, parameters = {}) {
             // The crown's normals hold from either side of a card; the far side is only a little dimmer.
             .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal *= faceDirection;\ndiffuseColor.rgb *= faceDirection > 0.0 ? 1.0 : 0.82;')
     }
-    material.customProgramCacheKey = () => 'museum-tree-card'
+    material.customProgramCacheKey = () => (wind ? 'museum-tree-card' : 'museum-tree-card-still')
     return material
 }
 

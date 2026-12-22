@@ -68,7 +68,7 @@ const FRAGMENT = /* glsl */`
 // that grows with height, and how much its leaves shiver. `through`: how much
 // sun it lets pass. `haze`: lit air between the visitor and far-off trees.
 export function windyFoliage(map, { bend = [0.2, 1.4, 0.01], through = 0.6, haze = 0, air = FOREST_AIR } = {}, parameters = {}) {
-    const material = treeMaterial(map, parameters)
+    const material = treeMaterial(map, parameters, { wind: false })
     const cards = material.onBeforeCompile
     const uniforms = { time: air.time, wind: air.wind, sunGlow: air.sunGlow, sunWay: air.sunWay,
         foliageBend: { value: new THREE.Vector3(...bend) }, foliageThrough: { value: through }, foliageHaze: { value: haze } }
