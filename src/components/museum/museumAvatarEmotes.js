@@ -1049,7 +1049,7 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) 
             const { emote, seconds } = action ?? {}
             if (!emote) return
             const fadeIn = emote.bpm ? .32 : .23
-            const fadeOut = emote.id === 'backflip' ? .40 : .34
+            const fadeOut = emote.id === 'backflip' ? .20 : .34
             const blend = MathUtils.smootherstep(seconds, 0, fadeIn)
                 * (emote.duration ? 1 - MathUtils.smootherstep(seconds, emote.duration - fadeOut, emote.duration) : 1)
             savePose()
