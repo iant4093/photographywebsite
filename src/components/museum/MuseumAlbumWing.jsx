@@ -5,6 +5,7 @@ import { ALBUM_FRAME_BORDER, RETURN_PRINT_ASPECT, ALBUM_ARCH_DEPTH, ALBUM_DOOR_H
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../utils/mediaUrls'
 
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
+import { museumFrameStyle } from '../../utils/museumFrameStyles'
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
 import { createMuseumDecodeQueue } from '../../utils/museumDecodeQueue'
 import { InstancedPlants, InstancedRoomBenches, InstancedWallSconces, MuseumDisplayBatch, MuseumBayGarlands } from './MuseumDressing'
@@ -147,14 +148,14 @@ function lampStripGeometry(frame) {
 
 // `ripple`: the print object itself (or the return portal), so stepping into it ripples the picture.
 function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, requestFrames, Label, inspectionWidth, portal,
-    drawPlaceholder, arrivalPrint = false, ripple = portal }) {
+    drawPlaceholder, arrivalPrint = false, ripple = portal, frameStyle = 0 }) {
     const base = usePrintTexture(image, 960, false, loadImage, uploadTexture, requestFrames, arrivalPrint)
     const placeholder = usePrintPlaceholder(image, drawPlaceholder, Boolean(base?.texture))
     const aspect = portal ? RETURN_PRINT_ASPECT : (image?.width / image?.height) || base?.aspect || 1.5
     const width = albumPrintWidth(aspect)
     const height = width / aspect
     // Shared per print size (cached in museumAlbumFrame); never disposed here.
-    const geometry = useMemo(() => albumFrameGeometry(width, height), [width, height])
+    const geometry = useMemo(() => albumFrameGeometry(width, height, frameStyle), [width, height, frameStyle])
     const plaque = portal ? 'Return to gallery' : albumPhotoPlaque(image)
     // The settings plate is sized to its print: a narrow portrait frame gets a
     // narrower plate (same proportions, so the lettering is not squashed), and
@@ -358,6 +359,8 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
             if (focus !== candidate) setFocus(candidate)
         } else if (!retain && focus !== null) setFocus(null)
     })
+    // The same frame as the album's painting out in the gallery.
+    const frameStyle = museumFrameStyle(wing.album.albumId)
     const rooms = useMemo(() => wing.bays.slice(first, last + 1), [wing, first, last])
     const exhibits = useMemo(() => wing.bays.flatMap(room => room.displays ?? []), [wing])
     const plants = useMemo(() => rooms.flatMap(room => room.plants), [rooms])
@@ -373,9 +376,9 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
         <MuseumWingWallDressing wing={wing} bays={builtRooms} Sconces={InstancedWallSconces} />
         {rooms.map((bay, i) => first + i < built && <Salon key={first + i} index={first + i}
             bay={bay} wing={wing} focus={first + i === activeBay ? focus : null} inspectionWidth={inspectionWidth}
-            hang={Math.abs(first + i - activeBay) <= 2} {...props} />)}
+            hang={Math.abs(first + i - activeBay) <= 2} frameStyle={frameStyle} {...props} />)}
         {wing.portals.map((portal, i) => (i === 0 ? first === 0 : last === wing.bays.length - 1)
-            && <FramedPrint key={portal.id} {...portal} image={hallView} portal={portal} arrivalPrint={i === 0} {...props} />)}
+            && <FramedPrint key={portal.id} {...portal} image={hallView} portal={portal} arrivalPrint={i === 0} frameStyle={frameStyle} {...props} />)}
         <MuseumExhibitProps displays={exhibits} scope={wing} active={visible} />
         <MuseumPlantRustle plants={plants} active={visible} />
     </group>

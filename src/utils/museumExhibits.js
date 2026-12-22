@@ -186,35 +186,23 @@ export function museumExhibitParts(display, place) {
             print(side * (width / 2 - 0.022), height / 2, 0, [0.044, height - 0.088, 0.03], frame, frameSurface, {})
         }
         print(0, height / 2, 0.006, [width - 0.088, height - 0.088, 0.006], '#e2d9c6')
-        const [pw, ph] = [width - 0.2, height - 0.2]
-        const tone = variant % 4 === 3 ? ['#d1bea0', '#a48f72', '#6e5d49', '#3d3229'] : ['#d6d6d1', '#a5a6a2', '#6c6d6a', '#323331']
-        const photo = (x, v, size, color, roll = 0) => print(x, height / 2 + v, 0.0105, size, color, 'ceramic', paper, roll)
-        photo(0, 0, [pw, ph, 0.002], tone[0])
-        if (portrait) {
-            // A head-and-shoulders study against a dark backdrop.
-            photo(0, 0, [pw - 0.002, ph - 0.002, 0.003], tone[3])
-            photo(0, -ph * 0.34, [pw * 0.72, ph * 0.3, 0.004], tone[2])
-            photo(0, ph * 0.06, [pw * 0.3, ph * 0.36, 0.004], tone[1])
-            photo(-pw * 0.03, ph * 0.1, [pw * 0.14, ph * 0.2, 0.0045], tone[0])
-        } else if (variant % 2) {
-            // Seascape: pale sky, a hard horizon and a glinting sea.
-            photo(0, ph * 0.18, [pw, ph * 0.62, 0.003], tone[1])
-            photo(0, ph * 0.34, [pw, ph * 0.28, 0.0035], tone[0])
-            photo(0, -ph * 0.3, [pw, ph * 0.38, 0.003], tone[2])
-            photo(pw * 0.12, -ph * 0.22, [pw * 0.18, ph * 0.035, 0.0035], tone[0])
-            photo(pw * 0.08, -ph * 0.32, [pw * 0.1, ph * 0.025, 0.0035], tone[1])
-            photo(0, -ph * 0.105, [pw, 0.004, 0.0035], tone[3])
-        } else {
-            // Mountains: two peaks (squares turned on end, their lower halves
-            // under the valley floor) against a pale sky.
-            const diamond = Math.PI / 4
-            photo(0, ph * 0.19, [pw, ph * 0.62, 0.003], tone[0])
-            photo(pw * 0.1, -ph * 0.12, [ph * 0.42, ph * 0.42, 0.0035], tone[1], diamond)
-            photo(-pw * 0.2, -ph * 0.12, [ph * 0.3, ph * 0.3, 0.004], tone[2], diamond)
-            photo(0, -ph * 0.31, [pw, ph * 0.38, 0.0045], tone[3])
-            photo(pw * 0.18, -ph * 0.2, [pw * 0.3, ph * 0.03, 0.005], tone[2])
-        }
+        // (The photograph itself is museumEaselPrint, hung by museumTapestry.js.)
+        print(0, height / 2, 0.0092, [width - 0.19, height - 0.19, 0.002], '#4a443c')
     }
+}
+
+// Where an easel's photograph lies: its middle, how it is turned, its size and
+// which picture it is. The same tray and lean as the easel's own parts above.
+export function museumEaselPrint(display) {
+    const variant = display.variant || 0
+    const portrait = variant % 3 === 2
+    const [width, height] = portrait ? [0.52, 0.68] : [0.74, 0.56]
+    const [yaw, tilt] = [display.rotationY || 0, Math.atan2(0.22, 1.78)]
+    const ledgeZ = 0.1 - 0.22 * (0.86 / 1.78)
+    const [v, w] = [height / 2, 0.0115]
+    const [y, z] = [0.875 + v * Math.cos(tilt) + w * Math.sin(tilt), ledgeZ + 0.04 - v * Math.sin(tilt) + w * Math.cos(tilt)]
+    const [px, , pz] = display.position
+    return { position: [px + z * Math.sin(yaw), y, pz + z * Math.cos(yaw)], yaw, tilt, size: [width - 0.2, height - 0.2], portrait, picture: variant % 4 }
 }
 
 // Vintage cameras for the vitrine, built on its felt deck at `draw`'s origin.

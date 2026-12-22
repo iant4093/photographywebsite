@@ -12,7 +12,11 @@ import { MUSEUM_TAPESTRY } from '../../utils/museumRoomDressing'
 const CELL = [512, 640]
 // Along the foot of the picture: gold thread for the fringe, dark wood for the pole.
 const FOOT = 16
-const SHEET = [CELL[0] * 2, CELL[1] * 2 + FOOT]
+// Under that, the photographs for the easels: four wide, and four tall.
+const WIDE = [256, 170]
+const TALL = [120, 170]
+const PRINTS = CELL[1] * 2 + FOOT
+const SHEET = [CELL[0] * 2, PRINTS + WIDE[1] + TALL[1]]
 const SEASONS = [
     { field: '#1d3f3c', deep: '#122a2b', crown: ['#f3b9cd', '#fbe0e8', '#e58fae', '#ffffff'], fruit: null, bloom: ['#f7d9e2', '#f2b84e', '#e87f8e', '#fbf3dc'], border: '#7a2432' },
     { field: '#17384a', deep: '#0e2432', crown: ['#4f8a3e', '#79ab4c', '#356a35', '#a3c45c'], fruit: '#d8402c', bloom: ['#f7f0da', '#e9b23c', '#d9553f', '#8fb7d8'], border: '#6e1f2c' },
@@ -179,10 +183,143 @@ function stir(shader) {
     shader.vertexShader = `attribute float hang;\nuniform float museumAmbientTime;\nuniform float museumAmbientMotion;\nuniform vec4 museumVisitor;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
         {
             float along = position.x + position.z;
-            float near = (1.0 - smoothstep(0.7, 3.2, distance(position.xz, museumVisitor.xz))) * museumVisitor.w * museumAmbientMotion;
-            float wave = 0.016 * sin(museumAmbientTime * 0.9 + along * 1.7 - position.y * 1.3) + near * (0.10 + 0.05 * sin(museumAmbientTime * 5.0 + along * 5.0 + position.y * 2.0));
-            transformed += normal * hang * hang * max(wave, -0.03);
+            float near = (1.0 - smoothstep(1.0, 3.8, distance(position.xz, museumVisitor.xz))) * museumVisitor.w * museumAmbientMotion;
+            // It lifts off the wall and a fold runs across it in the draught, then it swings back and settles.
+            float fold = museumAmbientTime * 4.2 - along * 3.4 + position.y * 1.5;
+            float wave = 0.02 * sin(museumAmbientTime * 0.9 + along * 1.7 - position.y * 1.3) + near * (0.19 + 0.13 * sin(fold));
+            #ifdef USE_COLOR
+                vColor.rgb *= 1.0 + hang * (near * 0.42 * cos(fold) + 0.05 * cos(museumAmbientTime * 0.9 + along * 1.7 - position.y * 1.3));
+            #endif
+            transformed += normal * hang * sqrt(hang) * max(wave, -0.03);
         }`)}`
+}
+
+// Silver prints, a little warm: a mountain lake, the sea at a lighthouse, a
+// wet street at night and a lone tree in snow; or a portrait, a stair, a flower
+// and a tower.
+function develop(context) {
+    const random = random32(301)
+    const grey = (value, alpha = 1) => `rgba(${value}, ${Math.round(value * 0.965)}, ${Math.round(value * 0.9)}, ${alpha})`
+    const cell = (tall, index, draw) => {
+        const [w, h] = tall ? TALL : WIDE
+        context.save()
+        context.translate(index * w, PRINTS + (tall ? WIDE[1] : 0))
+        context.beginPath(); context.rect(0, 0, w, h); context.clip()
+        const wash = (stops, top = 0, bottom = h) => {
+            const sky = context.createLinearGradient(0, top, 0, bottom)
+            stops.forEach(([at, value]) => sky.addColorStop(at, grey(value)))
+            context.fillStyle = sky
+            context.fillRect(0, top, w, bottom - top)
+        }
+        const shape = (value, points, alpha = 1) => {
+            context.fillStyle = grey(value, alpha)
+            context.beginPath()
+            points.forEach(([x, y], step) => context[step ? 'lineTo' : 'moveTo'](x * w, y * h))
+            context.fill()
+        }
+        const glow = (value, x, y, r, alpha = 1) => {
+            const light = context.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * h)
+            light.addColorStop(0, grey(value, alpha)); light.addColorStop(1, grey(value, 0))
+            context.fillStyle = light
+            context.fillRect(0, 0, w, h)
+        }
+        const ridge = (value, base, rise, peaks, seed) => {
+            const line = [[0, 1.1]]
+            for (let step = 0; step <= 40; step += 1) { const x = step / 40; line.push([x, base - rise * Math.abs(Math.sin(x * peaks + seed)) ** 1.6 - 0.016 * Math.sin(step * 2.9 + seed) - random() * 0.012]) }
+            shape(value, [...line, [1, 1.1]])
+        }
+        draw({ wash, shape, glow, ridge, w, h })
+        for (let grain = 0; grain < 900; grain += 1) { context.fillStyle = grey(random() < 0.5 ? 20 : 240, 0.07); context.fillRect(random() * w, random() * h, 1.2, 1.2) }
+        const edge = context.createRadialGradient(w / 2, h / 2, h * 0.35, w / 2, h / 2, w * 0.62)
+        edge.addColorStop(0, 'rgba(0,0,0,0)'); edge.addColorStop(1, 'rgba(0,0,0,0.5)')
+        context.fillStyle = edge
+        context.fillRect(0, 0, w, h)
+        context.restore()
+    }
+    cell(false, 0, ({ wash, ridge, glow, shape }) => {
+        wash([[0, 88], [0.4, 214], [1, 230]])
+        glow(255, 0.68, 0.2, 0.5, 0.9)
+        ridge(168, 0.56, 0.3, 5, 0.6); ridge(108, 0.6, 0.2, 7, 2.2); ridge(52, 0.62, 0.08, 13, 1)
+        wash([[0, 150], [0.25, 196], [1, 62]], 106, 170)
+        for (let ripple = 0; ripple < 26; ripple += 1) { const y = 0.64 + ripple * 0.014; shape(ripple % 2 ? 230 : 70, [[random() * 0.9, y], [random(), y + 0.004], [random(), y + 0.008]], 0.4) }
+        for (let fir = 0; fir < 15; fir += 1) { const [x, t] = [fir / 15 * 0.42 + random() * 0.02, 0.2 + 0.2 * random() * (1 - fir / 17)]; shape(14, [[x - 0.018, 0.99], [x, 0.98 - t], [x + 0.018, 0.99]]) }
+    })
+    cell(false, 1, ({ wash, glow, shape, w, h }) => {
+        wash([[0, 44], [0.5, 150], [0.62, 226]])
+        for (let cloud = 0; cloud < 16; cloud += 1) glow(cloud % 3 ? 210 : 30, random(), random() * 0.42, 0.12 + random() * 0.14, 0.4)
+        wash([[0, 196], [0.12, 92], [1, 22]], h * 0.6, h)
+        for (let wave = 0; wave < 90; wave += 1) { const y = 0.61 + (wave / 90) ** 1.6 * 0.38; const x = random(); shape(240, [[x, y], [x + 0.02 + wave * 0.0009, y - 0.004], [x + 0.05 + wave * 0.001, y + 0.004]], 0.55) }
+        shape(12, [[0.55, 0.72], [0.66, 0.54], [0.78, 0.5], [0.92, 0.56], [1, 0.62], [1, 0.8], [0.7, 0.78]])
+        shape(236, [[0.765, 0.52], [0.775, 0.2], [0.805, 0.2], [0.815, 0.52]]); shape(30, [[0.768, 0.4], [0.771, 0.31], [0.809, 0.31], [0.812, 0.4]])
+        shape(18, [[0.768, 0.2], [0.772, 0.14], [0.79, 0.09], [0.808, 0.14], [0.812, 0.2]])
+        context.globalCompositeOperation = 'lighter'
+        shape(90, [[0.775, 0.16], [0, 0.02], [0, 0.22]], 0.45)
+        context.globalCompositeOperation = 'source-over'
+        glow(255, 0.785, 0.165, 0.1); context.fillStyle = '#fff'; context.fillRect(w * 0.779, h * 0.15, 3, 4)
+    })
+    cell(false, 2, ({ wash, glow, shape }) => {
+        wash([[0, 18], [0.6, 74], [1, 26]])
+        for (const side of [-1, 1]) for (let house = 0; house < 5; house += 1) {
+            const [a, b] = [0.5 + side * (0.62 - house * 0.12), 0.5 + side * (0.5 - house * 0.11)]
+            shape(34 + house * 11, [[a, -0.1 + house * 0.09], [b, house * 0.095], [b, 0.72 - house * 0.035], [a, 0.78 - house * 0.04]])
+            for (let pane = 0; pane < 7; pane += 1) { const x = a + (b - a) * (0.2 + (pane % 2) * 0.4); const y = 0.16 + house * 0.06 + Math.floor(pane / 2) * (0.13 - house * 0.02); if (random() < 0.7) shape(232, [[x, y], [x + 0.022, y + 0.004], [x + 0.022, y + 0.07 - house * 0.008], [x, y + 0.07 - house * 0.008]], 0.9) }
+        }
+        for (const [x, y, r] of [[0.36, 0.42, 0.12], [0.66, 0.38, 0.16], [0.44, 0.5, 0.07], [0.55, 0.52, 0.06]]) { glow(255, x, y, r); glow(220, x, 0.86, r * 0.9, 0.6) }
+        for (let streak = 0; streak < 46; streak += 1) { const [x, y] = [0.12 + random() * 0.76, 0.72 + random() * 0.27]; shape(238, [[x, y], [x + 0.03 + random() * 0.04, y + 0.004], [x, y + 0.009]], 0.45) }
+        shape(6, [[0.49, 0.9], [0.485, 0.7], [0.495, 0.6], [0.515, 0.6], [0.53, 0.7], [0.522, 0.9]]); shape(6, [[0.43, 0.61], [0.46, 0.53], [0.506, 0.505], [0.556, 0.53], [0.584, 0.61]])
+    })
+    const branch = (x, y, turn, long, wide, w, h) => {
+        const to = [x + Math.sin(turn) * long, y - Math.cos(turn) * long]
+        context.strokeStyle = grey(16)
+        context.lineWidth = wide
+        context.beginPath(); context.moveTo(x * h, y * h); context.lineTo(to[0] * h, to[1] * h); context.stroke()
+        if (wide > 0.5) for (const way of [-0.5, 0.08, 0.55]) branch(...to, turn + way + (random() - 0.5) * 0.4, long * 0.7, wide * 0.6, w, h)
+    }
+    cell(false, 3, ({ wash, glow, shape, w, h }) => {
+        wash([[0, 168], [0.7, 238], [1, 222]])
+        glow(255, 0.3, 0.3, 0.6)
+        shape(250, [[0, 0.74], [0.4, 0.68], [1, 0.76], [1, 1], [0, 1]]); shape(196, [[0, 0.86], [0.6, 0.8], [1, 0.9], [1, 1], [0, 1]], 0.7)
+        branch(0.96, 0.75, 0.04, 0.18, 6, w, h)
+        shape(150, [[0.64, 0.73], [0.63, 0.75], [0.1, 0.96], [0.2, 0.96]], 0.35)
+    })
+    cell(true, 0, ({ wash, glow, shape }) => {
+        wash([[0, 40], [1, 24]])
+        glow(120, 0.75, 0.3, 0.5, 0.7)
+        shape(30, [[0.08, 1], [0.16, 0.78], [0.38, 0.68], [0.64, 0.68], [0.86, 0.78], [0.95, 1]]); shape(226, [[0.42, 0.7], [0.5, 0.86], [0.6, 0.7]])
+        shape(168, [[0.42, 0.72], [0.42, 0.56], [0.6, 0.56], [0.6, 0.72], [0.51, 0.78]])
+        context.fillStyle = grey(206); context.beginPath(); context.ellipse(TALL[0] * 0.51, TALL[1] * 0.42, 21, 30, 0.04, 0, 7); context.fill()
+        glow(90, 0.3, 0.44, 0.17, 0.75)
+        shape(18, [[0.3, 0.5], [0.27, 0.3], [0.38, 0.18], [0.58, 0.16], [0.72, 0.26], [0.72, 0.42], [0.66, 0.3], [0.46, 0.28], [0.36, 0.36]])
+        for (const x of [0.45, 0.6]) shape(28, [[x - 0.04, 0.41], [x, 0.4], [x + 0.04, 0.415], [x, 0.425]])
+        shape(110, [[0.47, 0.525], [0.53, 0.52], [0.59, 0.525], [0.53, 0.54]]); shape(150, [[0.535, 0.42], [0.555, 0.485], [0.52, 0.485]])
+    })
+    cell(true, 1, ({ wash, shape, glow }) => {
+        wash([[0, 226], [1, 120]])
+        for (let step = 0; step < 34; step += 1) {
+            const [a, r] = [step * 0.42, 0.52 - step * 0.0145]
+            const at = (angle, radius) => [0.5 + Math.cos(angle) * radius * 1.35, 0.5 + Math.sin(angle) * radius]
+            shape(step % 2 ? 40 : 188 - step * 2, [at(a, r), at(a + 0.42, r - 0.012), at(a + 0.42, r * 0.62), at(a, r * 0.64)])
+        }
+        glow(255, 0.5, 0.5, 0.12)
+    })
+    cell(true, 2, ({ wash, shape, glow }) => {
+        wash([[0, 12], [1, 20]])
+        shape(70, [[0.49, 1], [0.47, 0.5], [0.52, 0.5], [0.53, 1]])
+        for (let petal = 0; petal < 15; petal += 1) {
+            const a = petal * 2.39996
+            const r = 0.33 - petal * 0.014
+            const at = (angle, reach) => [0.5 + Math.cos(angle) * reach * 1.35, 0.36 + Math.sin(angle) * reach]
+            shape(150 + petal * 7, [at(a, 0.02), at(a - 0.42, r * 0.7), at(a - 0.1, r), at(a + 0.14, r * 0.97), at(a + 0.42, r * 0.68)], 0.92)
+        }
+        glow(40, 0.5, 0.36, 0.05)
+    })
+    cell(true, 3, ({ wash, shape, glow }) => {
+        wash([[0, 70], [0.8, 220], [1, 160]])
+        glow(250, 0.2, 0.6, 0.5, 0.8)
+        for (let side = -1; side <= 1; side += 2) shape(18, [[0.5 + side * 0.02, 0.04], [0.5 + side * 0.05, 0.4], [0.5 + side * 0.4, 0.96], [0.5 + side * 0.28, 0.96], [0.5 + side * 0.015, 0.42]])
+        for (let brace = 0; brace < 13; brace += 1) { const [y, wide] = [0.1 + brace * 0.066, 0.03 + (brace / 13) ** 1.7 * 0.33]; shape(18, [[0.5 - wide, y], [0.5 + wide, y + 0.05], [0.5 + wide, y + 0.062], [0.5 - wide, y + 0.012]]); shape(18, [[0.5 + wide, y], [0.5 - wide, y + 0.05], [0.5 - wide, y + 0.062], [0.5 + wide, y + 0.012]]) }
+        shape(12, [[0, 0.97], [1, 0.94], [1, 1], [0, 1]])
+    })
 }
 
 let cloth = null
@@ -195,14 +332,15 @@ export function museumTapestryMaterial() {
     context.fillStyle = '#3a2226'
     context.fillRect(0, 0, ...SHEET)
     context.fillStyle = '#d6a650'
-    context.fillRect(0, SHEET[1] - FOOT, SHEET[0] / 2, FOOT)
+    context.fillRect(0, PRINTS - FOOT, SHEET[0] / 2, FOOT)
     context.fillStyle = '#7a4c2c'
-    context.fillRect(SHEET[0] / 2, SHEET[1] - FOOT, SHEET[0] / 2, FOOT)
+    context.fillRect(SHEET[0] / 2, PRINTS - FOOT, SHEET[0] / 2, FOOT)
     const texture = new THREE.CanvasTexture(canvas)
     texture.colorSpace = THREE.SRGBColorSpace
     texture.anisotropy = 8
     cloth = applyMuseumFinish(new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, emissiveMap: texture, emissive: '#ffd9b0', emissiveIntensity: 0.22 }), 'cloth', { chain: stir, chainKey: 'tapestry-stir' })
     const steps = SEASONS.map((season, index) => () => weave(context, (index % 2) * CELL[0], Math.floor(index / 2) * CELL[1], season, index === 3, 90 + index * 17))
+    steps.push(() => develop(context))
     const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 2500 }) : callback => setTimeout(callback, 40)
     const next = () => {
         steps.shift()()
@@ -213,8 +351,9 @@ export function museumTapestryMaterial() {
     return cloth
 }
 
-// The hangings as one geometry: { position (its top middle), facing, design }.
-export function createMuseumTapestryGeometry(hangings) {
+// The hangings as one geometry: { position (its top middle), facing, design },
+// and with them the photographs on the easels (museumEaselPrint).
+export function createMuseumTapestryGeometry(hangings, prints = []) {
     const { width, height } = MUSEUM_TAPESTRY
     const parts = []
     const turn = new THREE.Matrix4()
@@ -241,12 +380,12 @@ export function createMuseumTapestryGeometry(hangings) {
         const fold = (u, v) => 0.05 + 0.02 * (0.35 + v) * Math.sin(u * 13 + design * 2 + v * 0.8)
         const lit = (u, v) => 0.98 + 0.34 * Math.cos(u * 13 + design * 2 + v * 0.8) * (0.35 + v) * 0.6
         const corner = [(design % 2) * CELL[0], Math.floor(design / 2) * CELL[1]]
-        sheet(16, 5, (u, v) => ({ at: [(u - 0.5) * width, -0.07 - v * height, fold(u, v)], uv: [corner[0] + u * CELL[0], corner[1] + v * CELL[1]], shade: lit(u, v), hang: v }))
-        const gold = [SHEET[0] * 0.25, SHEET[1] - FOOT / 2]
-        const wood = [SHEET[0] * 0.75, SHEET[1] - FOOT / 2]
+        sheet(16, 6, (u, v) => ({ at: [(u - 0.5) * width, -0.07 - v * height, fold(u, v)], uv: [corner[0] + u * CELL[0], corner[1] + v * CELL[1]], shade: lit(u, v), hang: v }))
+        const gold = [SHEET[0] * 0.25, PRINTS - FOOT / 2]
+        const wood = [SHEET[0] * 0.75, PRINTS - FOOT / 2]
         // Knotted fringe: every other thread in shadow, their ends uneven.
-        sheet(48, 1, (u, v) => {
-            const thread = Math.round(u * 48)
+        sheet(30, 1, (u, v) => {
+            const thread = Math.round(u * 30)
             return { at: [(u - 0.5) * width, -0.06 - height - v * (0.13 - 0.05 * (thread % 2)), fold(u, 1) + 0.008], uv: gold, shade: (thread % 2 ? 0.35 : 1.25) * (v > 0.5 ? 0.8 : 1), hang: 1 }
         })
         const solid = (geometry, uv, shade) => {
@@ -257,9 +396,19 @@ export function createMuseumTapestryGeometry(hangings) {
             geometry.setAttribute('hang', new THREE.BufferAttribute(new Float32Array(count), 1))
             parts.push(geometry.applyMatrix4(place))
         }
-        solid(new THREE.CylinderGeometry(0.032, 0.032, width + 0.26, 7).rotateZ(Math.PI / 2).translate(0, 0, 0.06), wood, 0.9)
-        for (const side of [-1, 1]) solid(new THREE.SphereGeometry(0.062, 8, 6).translate(side * (width / 2 + 0.17), 0, 0.06), gold, 1.1)
-        for (let tab = 0; tab < 6; tab += 1) solid(new THREE.CylinderGeometry(0.039, 0.039, 0.13, 6, 1, true).rotateZ(Math.PI / 2).translate(((tab + 0.5) / 6 - 0.5) * width, 0, 0.06), gold, 0.95)
+        solid(new THREE.CylinderGeometry(0.032, 0.032, width + 0.26, 6).rotateZ(Math.PI / 2).translate(0, 0, 0.06), wood, 0.9)
+        for (const side of [-1, 1]) solid(new THREE.SphereGeometry(0.062, 7, 4).translate(side * (width / 2 + 0.17), 0, 0.06), gold, 1.1)
+        for (let tab = 0; tab < 6; tab += 1) solid(new THREE.CylinderGeometry(0.039, 0.039, 0.13, 5, 1, true).rotateZ(Math.PI / 2).translate(((tab + 0.5) / 6 - 0.5) * width, 0, 0.06), gold, 0.95)
+    }
+    for (const { position, yaw, tilt, size, portrait, picture } of prints) {
+        const print = new THREE.PlaneGeometry(...size)
+        const uvs = print.getAttribute('uv')
+        const [w, h] = portrait ? TALL : WIDE
+        const top = PRINTS + (portrait ? WIDE[1] : 0)
+        for (let index = 0; index < 4; index += 1) uvs.setXY(index, (picture * w + 1 + uvs.getX(index) * (w - 2)) / SHEET[0], 1 - (top + 1 + (1 - uvs.getY(index)) * (h - 2)) / SHEET[1])
+        print.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12).fill(1.25), 3))
+        print.setAttribute('hang', new THREE.BufferAttribute(new Float32Array(4), 1))
+        parts.push(print.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-tilt, yaw, 0, 'YXZ')).setPosition(...position)))
     }
     const geometry = mergeGeometries(parts, false)
     parts.forEach(part => part.dispose())

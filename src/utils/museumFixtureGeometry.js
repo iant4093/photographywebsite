@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { MUSEUM_ARTWORK_SURFACES, MUSEUM_DIMENSIONS, MUSEUM_FRAME_SIZE } from './museumLayout'
+import { museumFrameCarving, museumFrameProfile } from './museumFrameStyles'
 
 // Shared, procedurally built fixture geometry. Every builder runs once per
 // module (or once per distinct size) and is then instanced, so a room or album
@@ -237,22 +238,27 @@ const GALLERY_FRAME_FILLET_ROWS = [
 ]
 const LINEN = '#e4dac7'
 
-export function createMuseumGalleryFrameGeometry() {
+// `style`: museumFrameStyles.js; 0 is the carved gilt authored here.
+const GALLERY_RELIEF = Object.freeze({ wide: 0.16, back: -0.04, low: 0.085, high: 0.196 })
+export function createMuseumGalleryFrameGeometry(style = 0) {
     const { halfWidth, halfHeight, floorZ } = MUSEUM_GALLERY_FRAME
     const gilt = [
-        sweepRectangleProfile(inset(halfWidth, halfHeight, GALLERY_FRAME_GILT_ROWS)),
+        sweepRectangleProfile(inset(halfWidth, halfHeight, style ? museumFrameProfile(style, GALLERY_RELIEF) : GALLERY_FRAME_GILT_ROWS)),
         sweepRectangleProfile(inset(halfWidth, halfHeight, GALLERY_FRAME_FILLET_ROWS)),
     ]
-    // Corner shells sit on the torus and open toward the outer corner. Their
-    // skirt drops to 8.6 cm, below every moulding surface they cover.
-    const shell = createShellOrnament({ radius: 0.115, top: 0.15, back: 0.086, dome: 0.05, rib: 0.016, spread: 1 })
-    for (const [x, y] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
-        const corner = shell.clone()
-        corner.rotateZ(Math.atan2(-x, y))
-        corner.translate(x * (halfWidth - 0.135), y * (halfHeight - 0.135), 0)
-        gilt.push(paint(corner, GILT.body))
+    if (style) for (const [part, color] of museumFrameCarving(style, halfWidth, halfHeight, GALLERY_RELIEF, createShellOrnament)) gilt.push(paint(part, color))
+    else {
+        // Corner shells sit on the torus and open toward the outer corner. Their
+        // skirt drops to 8.6 cm, below every moulding surface they cover.
+        const shell = createShellOrnament({ radius: 0.115, top: 0.15, back: 0.086, dome: 0.05, rib: 0.016, spread: 1 })
+        for (const [x, y] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+            const corner = shell.clone()
+            corner.rotateZ(Math.atan2(-x, y))
+            corner.translate(x * (halfWidth - 0.135), y * (halfHeight - 0.135), 0)
+            gilt.push(paint(corner, GILT.body))
+        }
+        shell.dispose()
     }
-    shell.dispose()
     const liner = [
         // Linen liner sloping up to the slip, then the mount floor under the
         // print edge. One sweep, so the joins are exact.

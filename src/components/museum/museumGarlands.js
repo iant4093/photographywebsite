@@ -75,7 +75,7 @@ export function copiedPoints(entries) {
 }
 
 // Sprigs laid along a line of points, each turned a little further round it.
-export function evergreen(into, points, random, { size = 0.3, each = 0.1, outward = null, segments = 2, tones = null } = {}) {
+export function evergreen(into, points, random, { size = 0.3, each = 0.1, outward = null, segments = 2, tones = null, cards = 3 } = {}) {
     const [along, out, side, at] = Array.from({ length: 4 }, () => new THREE.Vector3())
     const basis = new THREE.Matrix4()
     const curve = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)))
@@ -84,11 +84,11 @@ export function evergreen(into, points, random, { size = 0.3, each = 0.1, outwar
         const t = index / count
         curve.getPointAt(t, at)
         curve.getTangentAt(t, along)
-        for (let sprig = 0; sprig < 3; sprig += 1) {
+        for (let sprig = 0; sprig < cards; sprig += 1) {
             const card = new THREE.PlaneGeometry(size * (0.85 + random() * 0.4), size * 0.72, segments, 1).translate(size * 0.35, 0, 0)
             const uv = card.getAttribute('uv')
             for (let corner = 0; corner < uv.count; corner += 1) uv.setY(corner, 0.14 + uv.getY(corner) * 0.84)
-            const turn = sprig * 2.1 + index * 0.9 + random() * 0.6
+            const turn = sprig * (cards < 3 ? 1.3 : 2.1) + index * 0.9 + random() * 0.6
             side.crossVectors(along, outward ?? out.set(0, 0, -1)).normalize()
             const face = (outward ?? out.set(0, 0, -1)).clone().multiplyScalar(Math.cos(turn)).addScaledVector(side, Math.sin(turn))
             if (face.dot(outward ?? out) < -0.35) face.multiplyScalar(-1)
@@ -107,6 +107,12 @@ export const RED = '#a3161c'
 export const GOLD = '#e0a93c'
 export function bow(into, [x, y, z], size, turn = 0, colour = RED, [round, along] = [6, 16]) {
     const place = matrix => compose([x, y, z], [0, turn, 0], size).multiply(matrix)
+    if (round < 4) {
+        // Far down the hall: two loops and a tail, a few flat faces each.
+        for (const side of [-1, 1]) into.push(tinted(new THREE.ConeGeometry(0.42, 1, 3, 1, true), colour, place(compose([side * 0.5, 0.12, 0], [0, 0, side * 1.45], [1, 1, 0.4]))))
+        into.push(tinted(new THREE.ConeGeometry(0.42, 1.5, 3, 1, true), colour, place(compose([0, -0.7, 0], [0, 0, 0], [1, 1, 0.2]))))
+        return
+    }
     for (const side of [-1, 1]) {
         into.push(tinted(new THREE.TorusGeometry(0.5, 0.15, round, along), colour, place(compose([side * 0.55, 0.12, 0], [0, 0, side * 0.5], [1, 0.62, 0.8]))))
         into.push(tinted(new THREE.BoxGeometry(0.26, 1.5, 0.05), colour, place(compose([side * 0.32, -0.85, 0], [0, 0, side * 0.3]))))
@@ -125,14 +131,20 @@ export function star(points = 5, outer = 0.15, inner = 0.062) {
 }
 
 // What each season is dressed in. `tones` turn the painted green leaves.
+const LEAVES = { map: leafClumpTexture, color: [1, 1, 1], size: 0.34 }
 const LOOKS = {
     festive: { map: () => boughTexture(false), color: [1.9, 2.15, 1.7], ribbon: RED, berries: [RED, GOLD, RED, '#e9e2d2'], lights: true, size: 0.3 },
-    autumn: { map: leafClumpTexture, color: [1, 1, 1], ribbon: '#8c4a16', berries: ['#c8501a', '#e09a2c', '#7a1c14'], size: 0.34,
-        tones: [[9, 1.5, 0.5], [7, 0.8, 0.4], [9.5, 3, 0.7], [5, 1.2, 0.6]] },
+    // After the lights come down: fir under frost, with silver and pale blue.
+    winter: { map: () => boughTexture(false), color: [1.9, 2.15, 1.9], ribbon: '#7fa6c8', berries: ['#e8eef4', '#9fb8ce', '#f6f8fb'], size: 0.3, tones: [[1, 1, 1.1], [1.7, 1.5, 2.4], [5.5, 3.6, 9], [1.1, 1.05, 1.3]] },
+    autumn: { ...LEAVES, ribbon: '#8c4a16', berries: ['#c8501a', '#e09a2c', '#7a1c14'], tones: [[9, 1.5, 0.5], [7, 0.8, 0.4], [9.5, 3, 0.7], [5, 1.2, 0.6]] },
     // (Apple blossom: the same painted leaves, most of them turned to petals.)
-    spring: { map: leafClumpTexture, color: [1, 1, 1], ribbon: '#f0e2c4', berries: [], size: 0.34,
-        tones: [[24, 4.6, 30], [30, 8.5, 44], [17, 2.4, 19], [28, 7, 38], [1.9, 2.3, 1.5]] },
+    spring: { ...LEAVES, ribbon: '#f0e2c4', berries: [], tones: [[24, 4.6, 30], [30, 8.5, 44], [17, 2.4, 19], [28, 7, 38], [1.9, 2.3, 1.5]] },
+    // Bay leaves, oranges and lemons.
+    summer: { ...LEAVES, ribbon: '#f2e4c0', berries: ['#f08a1c', '#f5c832', '#ee7d18'], fruit: 1.35, tones: [[1.7, 2.2, 1.3], [1.2, 1.7, 1.0], [2.4, 2.7, 1.2]] },
 }
+export const garlandColours = look => LOOKS[look]
+export const garlandSprigs = look => ({ size: LOOKS[look].size, tones: LOOKS[look].tones })
+
 const materials = new Map()
 let trimMaterial = null
 export function garlandMaterials(look) {
@@ -151,40 +163,48 @@ const strung = (curve, random, lights, spacing, out, offset = 0.1) => {
         lights.push(at.x + (random() - 0.5) * 0.14, at.y + (random() - 0.5) * 0.14, at.z + out * (offset + random() * 0.05))
     }
 }
-const berried = (curve, random, trim, { berries }, out, each = 0.42) => {
+const berried = (curve, random, trim, { berries, fruit = 1 }, out, each = 0.42) => {
     const count = berries.length ? Math.round(curve.getLength() / each) : 0
     for (let index = 0; index < count; index += 1) {
         const at = curve.getPointAt((index + 0.5) / count)
-        trim.push(tinted(new THREE.SphereGeometry(0.05 + random() * 0.018, 6, 4), berries[index % berries.length], compose([at.x + (random() - 0.5) * 0.1, at.y - 0.06, at.z + out * 0.12])))
+        trim.push(tinted(new THREE.SphereGeometry((0.05 + random() * 0.018) * fruit, 6, 4), berries[index % berries.length], compose([at.x + (random() - 0.5) * 0.1, at.y - 0.06, at.z + out * 0.12])))
     }
 }
 
-// Lengths of garland, facing +z with the wall at z = 0: a swag a metre wide
-// (stretched to fit), an arch's worth, and a wreath a metre across.
-// (There are a hundred bows down the hall: fewer sides than the lobby's.)
-const LEAN = [4, 9]
+// How much goes into a length: up close, on a phone, and far down the hall
+// (fewer, larger sprigs and flat bows, which look the same from there).
+const DETAIL = {
+    near: { each: 1, cards: 3, size: 1, berries: 1, bow: [4, 9] },
+    phone: { each: 1.5, cards: 2, size: 1.25, berries: 1.6, bow: [4, 6] },
+    far: { each: 2.6, cards: 2, size: 1.6, berries: 0, bow: [3, 3] },
+}
+// Lengths of garland, facing +z with the wall at z = 0: a swag (stretched to
+// fit), the drop where two meet, an arch's worth, and a wreath.
 const lengths = new Map()
-export function garlandLengths(look) {
-    if (lengths.has(look)) return lengths.get(look)
+export function garlandLengths(look, detail = 'near') {
+    const key = `${look}:${detail}`
+    if (lengths.has(key)) return lengths.get(key)
     const random = seeded(412)
     const style = LOOKS[look]
+    const { each, cards, size, berries, bow: sides } = DETAIL[detail]
     const outward = new THREE.Vector3(0, 0, 1)
     const piece = make => {
         const [green, trim, lights] = [[], [], []]
         make(green, trim, lights)
-        return { green: merged(green), trim: trim.length ? merged(trim) : null, lights: style.lights ? lights : [] }
+        return { green: merged(green), trim: trim.length ? merged(trim) : null, lights: style.lights && detail !== 'far' ? lights : [] }
     }
-    const long = { size: style.size, segments: 1, tones: style.tones, outward }
+    const long = { size: style.size * size, segments: 1, tones: style.tones, outward, cards }
+    const dot = (curve, trim, spacing) => { if (berries) berried(curve, random, trim, style, 1, spacing * berries) }
     const made = {
         swag: piece((green, trim, lights) => {
             const line = Array.from({ length: 9 }, (_, step) => [(step / 8 - 0.5) * SWAG.width, -SWAG.sag * Math.sin(Math.PI * step / 8), 0.06])
-            const curve = evergreen(green, line, random, { ...long, each: 0.105 })
-            berried(curve, random, trim, style, 1)
+            const curve = evergreen(green, line, random, { ...long, each: 0.105 * each })
+            dot(curve, trim, 0.42)
             strung(curve, random, lights, 0.075, 1)
         }),
         knot: piece((green, trim, lights) => {
-            evergreen(green, [[0, 0.02, 0.06], [0.01, -0.3, 0.07], [0, -0.62, 0.06]], random, { ...long, each: 0.1 })
-            bow(trim, [0, 0, 0.2], 0.17, 0, style.ribbon, LEAN)
+            evergreen(green, [[0, 0.02, 0.06], [0.01, -0.3, 0.07], [0, -0.62, 0.06]], random, { ...long, each: 0.1 * each })
+            bow(trim, [0, 0, 0.2], 0.17, 0, style.ribbon, sides)
             for (let index = 0; index < 8; index += 1) lights.push((random() - 0.5) * 0.14, -0.1 - index * 0.07, 0.17)
         }),
         arch: piece((green, trim, lights) => {
@@ -193,20 +213,20 @@ export function garlandLengths(look) {
                 const angle = Math.PI * (1 - step / 16)
                 return [Math.cos(angle) * rx, ARCH.spring + Math.sin(angle) * ry, 0]
             }), [rx + 0.03, ARCH.foot, 0]]
-            const curve = evergreen(green, line, random, { ...long, size: style.size * 1.05, each: 0.095 })
-            berried(curve, random, trim, style, 1, 0.36)
+            const curve = evergreen(green, line, random, { ...long, size: long.size * 1.05, each: 0.095 * each })
+            dot(curve, trim, 0.36)
             strung(curve, random, lights, 0.075, 1)
-            for (const side of [-1, 1]) bow(trim, [side * rx, ARCH.spring + 0.02, 0.17], 0.18, 0, style.ribbon, LEAN)
+            for (const side of [-1, 1]) bow(trim, [side * rx, ARCH.spring + 0.02, 0.17], 0.18, 0, style.ribbon, sides)
         }),
         wreath: piece((green, trim, lights) => {
             const ring = Array.from({ length: 17 }, (_, step) => [Math.cos(step / 16 * Math.PI * 2) * 0.38, Math.sin(step / 16 * Math.PI * 2) * 0.38, 0.05])
-            const curve = evergreen(green, ring, random, { ...long, size: 0.27, each: 0.055 })
-            berried(curve, random, trim, style, 1, 0.16)
+            const curve = evergreen(green, ring, random, { ...long, size: 0.27 * size, each: 0.055 * each })
+            dot(curve, trim, 0.16)
             strung(curve, random, lights, 0.06, 1)
-            bow(trim, [0, -0.4, 0.18], 0.17, 0, style.ribbon)
+            bow(trim, [0, -0.4, 0.18], 0.17, 0, style.ribbon, sides)
         }),
     }
-    lengths.set(look, made)
+    lengths.set(key, made)
     return made
 }
 export const SWAG = Object.freeze({ width: 2.9, sag: 0.36 })
@@ -224,9 +244,61 @@ export function hangSwags(places, [ax, ay, az], [bx, , bz], facing, nominal = SW
     }
 }
 
-// Everything hung at `places` ({ swag, knot, arch, wreath }: matrices), a geometry a draw.
-export function hangGarlands(look, places) {
-    const made = garlandLengths(look)
-    const each = part => Object.entries(places).filter(([name, list]) => list.length && made[name][part]).map(([name, list]) => [made[name][part], list])
-    return { green: copied(each('green')), trim: copied(each('trim')), glow: copiedPoints(each('lights')) }
+// Touch devices get about half of everything.
+export const garlandPhone = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches)
+
+// One geometry holding two versions of each stretch of decoration ({ x, z,
+// near: [[geometry, places]], far: [...] }); `show(camera)` puts the full one
+// on what is within reach and the plain one on the rest, by rewriting which
+// vertices are drawn, and only when something changes sides.
+export function layeredGeometry(stretches, reach) {
+    const live = stretches.filter(({ near }) => near.length)
+    const geometry = copied(live.flatMap(({ near, far }) => [...near, ...far]))
+    const size = entries => entries.reduce((sum, [part, places]) => sum + part.getAttribute('position').count * places.length, 0)
+    let at = 0
+    const spans = live.map(({ x, z, near, far }) => {
+        const span = { x, z, near: [at, size(near)], far: [at + size(near), size(far)], close: false }
+        at += span.near[1] + span.far[1]
+        return span
+    })
+    const index = new THREE.BufferAttribute(new Uint32Array(spans.reduce((sum, span) => sum + Math.max(span.near[1], span.far[1]), 0)), 1)
+    geometry.setIndex(index)
+    const show = ({ x, z }, first = false) => {
+        let changed = first
+        for (const span of spans) {
+            const close = Math.hypot(span.x - x, span.z - z) < reach + (span.close ? 2 : 0)
+            if (close !== span.close) { span.close = close; changed = true }
+        }
+        if (!changed) return
+        let count = 0
+        for (const span of spans) {
+            const [from, length] = span.close ? span.near : span.far
+            for (let step = 0; step < length; step += 1) index.array[count + step] = from + step
+            count += length
+        }
+        geometry.setDrawRange(0, count)
+        index.needsUpdate = true
+    }
+    show({ x: Infinity, z: 0 }, true)
+    return { geometry, show }
+}
+
+// Everything hung at `places` ({ swag, knot, arch, wreath }: matrices): leaves
+// and trimmings, each a draw, and the lights.
+const STRETCH = 9
+export function hangGarlands(look, places, phone = false) {
+    const [near, far] = [garlandLengths(look, phone ? 'phone' : 'near'), garlandLengths(look, 'far')]
+    const stretches = new Map()
+    for (const [name, list] of Object.entries(places)) for (const place of list) {
+        const [x, z] = [place.elements[12], place.elements[14]].map(value => Math.round(value / STRETCH) * STRETCH)
+        const key = `${x}:${z}`
+        if (!stretches.has(key)) stretches.set(key, { x, z, hung: {} })
+        ;(stretches.get(key).hung[name] ??= []).push(place)
+    }
+    const layers = part => layeredGeometry([...stretches.values()].map(({ x, z, hung }) => {
+        const entries = made => Object.entries(hung).filter(([name]) => made[name][part]).map(([name, list]) => [made[name][part], list])
+        return { x, z, near: entries(near), far: entries(far) }
+    }), phone ? 7 : 12)
+    const lights = Object.entries(places).filter(([, list]) => list.length).map(([name, list]) => [near[name].lights, list])
+    return { green: layers('green'), trim: layers('trim'), glow: copiedPoints(lights) }
 }

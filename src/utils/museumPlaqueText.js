@@ -25,11 +25,11 @@ function fitText(context, text, maxWidth) {
 
 // Lettering is cut into the plate: a dark lip above each stroke (and, for the
 // title, a faint highlight below it) reads as engraving under the top light.
-function engrave(context, text, x, y, maxWidth, color, highlight = false) {
-    context.fillStyle = 'rgba(0, 0, 0, 0.55)'
+function engrave(context, text, x, y, maxWidth, color, highlight = false, brass = false) {
+    context.fillStyle = `rgba(0, 0, 0, ${brass ? 0.25 : 0.55})`
     context.fillText(text, x, y - 1, maxWidth)
     if (highlight) {
-        context.fillStyle = 'rgba(255, 236, 200, 0.14)'
+        context.fillStyle = `rgba(255, 236, 200, ${brass ? 0.55 : 0.14})`
         context.fillText(text, x, y + 1, maxWidth)
     }
     context.fillStyle = color
@@ -40,52 +40,81 @@ function spaced(context, value) {
     if ('letterSpacing' in context) context.letterSpacing = value
 }
 
-const GOLD = '#c59d62'
+// Cut into the brass and filled with black wax.
+const INK = '#2c190a'
 const plateTemplates = new Map()
 
 // The plate, bevel, rules and centre ornament are identical on every label.
 // Paint them once per tile size and stamp the bitmap, so a room's atlas only
 // pays for its lettering.
-function plateTemplate(width, height, hasCaption) {
-    const key = `${width}x${height}:${hasCaption ? 1 : 0}`
+function plateTemplate(width, height, hasCaption, hasRule) {
+    const key = `${width}x${height}:${hasCaption ? 1 : 0}:${hasRule ? 1 : 0}`
     let canvas = plateTemplates.get(key)
     if (canvas) return canvas
     canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
     const context = canvas.getContext('2d')
+    // Brushed brass, brightest where the picture light falls on it, darkening
+    // to old lacquer in the corners.
     const plate = context.createLinearGradient(0, 0, 0, height)
-    plate.addColorStop(0, '#2a211b')
-    plate.addColorStop(0.55, '#1f1814')
-    plate.addColorStop(1, '#171210')
+    plate.addColorStop(0, '#d9b56c')
+    plate.addColorStop(0.3, '#c69f58')
+    plate.addColorStop(1, '#8f6a34')
     context.fillStyle = plate
+    context.fillRect(0, 0, width, height)
+    let grain = 17
+    for (let line = 0; line < height * 1.6; line += 1) {
+        grain = (grain * 16807) % 2147483647
+        context.fillStyle = grain % 2 ? 'rgba(255, 240, 200, 0.07)' : 'rgba(70, 42, 12, 0.07)'
+        context.fillRect((grain % 97) / 97 * width * 0.4, grain % height, width * (0.4 + (grain % 53) / 90), 1)
+    }
+    const lacquer = context.createRadialGradient(width / 2, height * 0.35, height * 0.3, width / 2, height / 2, width * 0.6)
+    lacquer.addColorStop(0, 'rgba(60, 32, 8, 0)')
+    lacquer.addColorStop(1, 'rgba(60, 32, 8, 0.42)')
+    context.fillStyle = lacquer
     context.fillRect(0, 0, width, height)
     // A bevelled edge drawn into the face: light top/left, dark bottom/right.
     const bevel = Math.max(2, Math.round(height * 0.035))
-    context.fillStyle = 'rgba(255, 228, 182, 0.16)'
+    context.fillStyle = 'rgba(255, 246, 216, 0.55)'
     context.fillRect(0, 0, width, bevel)
     context.fillRect(0, 0, bevel, height)
     context.fillStyle = 'rgba(0, 0, 0, 0.45)'
     context.fillRect(0, height - bevel, width, bevel)
     context.fillRect(width - bevel, 0, bevel, height)
     const inset = bevel + Math.round(height * 0.05)
-    context.strokeStyle = GOLD
+    context.strokeStyle = INK
     context.lineWidth = Math.max(1.5, height * 0.018)
     context.strokeRect(inset, inset, width - inset * 2, height - inset * 2)
     const inner = plateInner(width, height)
     context.lineWidth = 1
-    context.strokeStyle = 'rgba(197, 157, 98, 0.6)'
+    context.strokeStyle = 'rgba(58, 34, 12, 0.55)'
     context.strokeRect(inner, inner, width - inner * 2, height - inner * 2)
-    context.fillStyle = GOLD
-    for (const [cx, cy] of [[inset, inset], [width - inset, inset], [inset, height - inset], [width - inset, height - inset]]) {
+    // A slotted screw in each corner.
+    const screw = Math.max(3, plaqueUnit(width, height) * 0.055)
+    const away = inner + screw * 1.9
+    for (const [cx, cy, turn] of [[away, away, 0.5], [width - away, away, -0.7], [away, height - away, 1.2], [width - away, height - away, 0.1]]) {
+        const head = context.createRadialGradient(cx - screw * 0.3, cy - screw * 0.4, screw * 0.1, cx, cy, screw)
+        head.addColorStop(0, '#f6dfa4')
+        head.addColorStop(1, '#7a5626')
+        context.fillStyle = 'rgba(40, 20, 6, 0.6)'
+        context.beginPath(); context.arc(cx, cy + 1, screw * 1.18, 0, Math.PI * 2); context.fill()
+        context.fillStyle = head
+        context.beginPath(); context.arc(cx, cy, screw, 0, Math.PI * 2); context.fill()
+        context.strokeStyle = 'rgba(40, 20, 6, 0.8)'
+        context.lineWidth = Math.max(1, screw * 0.28)
         context.beginPath()
-        context.arc(cx, cy, Math.max(1.5, height * 0.022), 0, Math.PI * 2)
-        context.fill()
+        context.moveTo(cx - Math.cos(turn) * screw * 0.75, cy - Math.sin(turn) * screw * 0.75)
+        context.lineTo(cx + Math.cos(turn) * screw * 0.75, cy + Math.sin(turn) * screw * 0.75)
+        context.stroke()
     }
+    context.lineWidth = 1
+    context.fillStyle = INK
+    if (hasRule === false) { plateTemplates.set(key, canvas); return canvas }
     const center = width / 2
     const ruleY = height * plaqueRows(width, height, hasCaption).rule
     const ruleHalf = width * 0.08
-    context.strokeStyle = 'rgba(197, 157, 98, 0.85)'
+    context.strokeStyle = 'rgba(58, 34, 12, 0.85)'
     context.beginPath()
     context.moveTo(center - ruleHalf, ruleY)
     context.lineTo(center - 5, ruleY)
@@ -126,31 +155,33 @@ function plateInner(width, height) {
 
 export function drawMuseumPlaque(context, lines, x, y, width, height) {
     const hasCaption = Boolean(lines.caption)
-    context.drawImage(plateTemplate(width, height, hasCaption), x, y)
+    // A plate with a single line (a print's settings) carries it in the middle.
+    const single = !hasCaption && !lines.meta
+    context.drawImage(plateTemplate(width, height, hasCaption, !single), x, y)
     context.save()
     context.translate(x, y)
-    const textWidth = width - plateInner(width, height) * 2 - plaqueUnit(width, height) * 0.2
+    const textWidth = width - plateInner(width, height) * 2 - plaqueUnit(width, height) * 0.55
     const center = width / 2
     context.textAlign = 'center'
     context.textBaseline = 'middle'
     const rows = plaqueRows(width, height, hasCaption)
     const unit = plaqueUnit(width, height)
-    const titleY = height * rows.title
+    const titleY = height * (single ? 0.52 : rows.title)
     const metaY = height * rows.meta
     const captionY = height * rows.caption
 
     spaced(context, '0.5px')
-    context.font = `500 ${Math.round(unit * 0.27)}px Georgia, 'Times New Roman', serif`
-    engrave(context, fitText(context, lines.title, textWidth), center, titleY, textWidth, '#f1e6d2', true)
+    context.font = `600 ${Math.round(unit * 0.285)}px Georgia, 'Times New Roman', serif`
+    engrave(context, fitText(context, lines.title, textWidth), center, titleY, textWidth, INK, true, true)
     if (lines.meta) {
         spaced(context, `${Math.max(1, Math.round(unit * 0.025))}px`)
         context.font = `600 ${Math.round(unit * 0.115)}px Georgia, 'Times New Roman', serif`
-        engrave(context, fitText(context, lines.meta.toUpperCase(), textWidth), center, metaY, textWidth, '#cdb185')
+        engrave(context, fitText(context, lines.meta.toUpperCase(), textWidth), center, metaY, textWidth, INK, true, true)
     }
     if (hasCaption) {
         spaced(context, '0px')
         context.font = `italic 400 ${Math.round(unit * 0.12)}px Georgia, 'Times New Roman', serif`
-        engrave(context, fitText(context, lines.caption, textWidth), center, captionY, textWidth, '#b9ab94')
+        engrave(context, fitText(context, lines.caption, textWidth), center, captionY, textWidth, INK, true, true)
     }
     spaced(context, '0px')
     context.restore()
