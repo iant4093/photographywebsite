@@ -22,9 +22,9 @@ function jellyGeometry() {
             }
         }
     }
-    sheet(18, 40, (u, v) => [0, u, v * Math.PI * 2, 0])
-    for (let strand = 0; strand < 22; strand += 1) sheet(18, 1, (u, v) => [1, u, strand / 22 * Math.PI * 2, v * 2 - 1])
-    for (let arm = 0; arm < 5; arm += 1) sheet(20, 3, (u, v) => [2, u, arm / 5 * Math.PI * 2 + 0.3, v * 2 - 1])
+    sheet(12, 32, (u, v) => [0, u, v * Math.PI * 2, 0])
+    for (let strand = 0; strand < 18; strand += 1) sheet(13, 1, (u, v) => [1, u, strand / 18 * Math.PI * 2, v * 2 - 1])
+    for (let arm = 0; arm < 5; arm += 1) sheet(16, 2, (u, v) => [2, u, arm / 5 * Math.PI * 2 + 0.3, v * 2 - 1])
     const geometry = new THREE.InstancedBufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(jelly.length), 3))
     geometry.setAttribute('jelly', new THREE.Float32BufferAttribute(jelly, 3))

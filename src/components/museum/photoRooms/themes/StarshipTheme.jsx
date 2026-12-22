@@ -333,7 +333,7 @@ function Planet({ drive }) {
 
 // Rocks tumbling past the side windows.
 function Asteroids({ quality, drive }) {
-    const geometries = useMemo(() => [0, 1].map(index => prebuilt(`ship-asteroid:${index}`, () => asteroidGeometry(13 + index * 8))), [])
+    const geometries = useMemo(() => [0, 1].map(index => prebuilt(`ship-asteroid:${index}`, () => asteroidGeometry(13 + index * 8, index ? 3 : 6))), [])
     // Pitted, dusty rock (in each rock's own space, as they turn).
     const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#8a7f76', roughness: 0.95, fog: false }), 'stone',
         { local: true, scale: 2, mottle: 0.5, pits: 0.5, cracks: 0.25, bump: 1 }), [])
@@ -357,18 +357,20 @@ function Asteroids({ quality, drive }) {
         }
         return items
     }, [quality])
+    // The big ones finely modelled, the pebbles plainly.
+    const kinds = useMemo(() => [items.filter(item => item.scale.x > 1.5), items.filter(item => item.scale.x <= 1.5)], [items])
     const meshes = useMemo(() => geometries.map((geometry, kind) => {
-        const mesh = new THREE.InstancedMesh(geometry, material, items.filter((_, index) => index % 2 === kind).length)
+        const mesh = new THREE.InstancedMesh(geometry, material, kinds[kind].length)
         mesh.frustumCulled = false
         return mesh
-    }), [geometries, material, items])
+    }), [geometries, material, kinds])
     useEffect(() => () => { meshes.forEach(mesh => mesh.dispose()); material.dispose() }, [meshes, material])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), turn: new THREE.Quaternion() }), [])
     const group = useRef(null)
     const field = useRef(null)
     useFrame(({ clock }, delta) => {
         const { matrix, turn } = work
-        items.forEach((item, index) => meshes[index % 2].setMatrixAt(index >> 1, matrix.compose(item.position, turn.setFromAxisAngle(item.axis, item.angle + clock.elapsedTime * item.speed), item.scale)))
+        kinds.forEach((list, kind) => list.forEach((item, index) => meshes[kind].setMatrixAt(index, matrix.compose(item.position, turn.setFromAxisAngle(item.axis, item.angle + clock.elapsedTime * item.speed), item.scale))))
         for (const mesh of meshes) mesh.instanceMatrix.needsUpdate = true
         if (group.current) group.current.rotation.z += delta * 0.004
         // In hyperspace the field whips past astern; on arrival it glides in from ahead.
@@ -1521,7 +1523,7 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
 
 // The lockers' painted canvases are drawn in idle time ahead of a visit.
 // So are the heavier props' shapes (kept for later visits, not disposed).
-prebuildWhenIdle([grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21)), () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
+prebuildWhenIdle([grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13, 6)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21, 3)), () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
     () => prebuilt('ship-crate-labels', crateLabels), () => prebuilt('ship-locker', lockerGeometry), () => prebuilt('ship-cabinet', extinguisherCabinet),
     () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
     () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])

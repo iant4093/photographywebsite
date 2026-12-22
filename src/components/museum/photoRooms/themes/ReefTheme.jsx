@@ -526,9 +526,9 @@ function Kelp({ quality }) {
     const items = useMemo(() => {
         const random = seeded(14)
         const items = [[], [], []]
-        for (let index = 0; index < (quality === 'high' ? 170 : 70); index += 1) {
+        for (let index = 0; index < (quality === 'high' ? 150 : 64); index += 1) {
             const angle = random() * Math.PI * 2
-            const radius = 17 + random() * 24
+            const radius = 17 + random() * 21
             const tone = 0.8 + random() * 0.4
             items[Math.min(2, Math.floor(random() * 3.2))].push({ position: [Math.cos(angle) * radius, 0, -12 + Math.sin(angle) * radius * 1.1], rotation: [0, random() * 6, 0],
                 scale: 0.85 + random() * 0.35, color: new THREE.Color(tone, tone, tone * 0.9) })
@@ -1192,14 +1192,16 @@ function FloorScatter({ quality, theme }) {
 // Beds of sea grass on the sand inside the glass, in loose patches clear of
 // the furniture, the walkway and the compass. Soft: a visitor wades through.
 function SeaGrass({ quality, theme }) {
-    const geometry = useMemo(() => prebuilt('reef-seagrass', () => seagrassGeometry(7)), [])
+    // Full tufts where a visitor wades; thinner ones beyond the glass.
+    const [geometry, thin] = useMemo(() => [prebuilt('reef-seagrass', () => seagrassGeometry(7)), prebuilt('reef-seagrass-thin', () => seagrassGeometry(11, 5))], [])
     const material = useMemo(() => swayMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide, emissive: '#0c2410', emissiveIntensity: 0.45 },
         { amount: 0.5, speed: 1.0 }), [])
     useShaderTime([material])
     useLayoutEffect(() => () => material.dispose(), [material])
-    const items = useMemo(() => {
+    const [items, beyond] = useMemo(() => {
         const random = seeded(64)
         const items = []
+        const beyond = []
         const clear = (x, z) => {
             if (((x / DOME.rx) ** 2 + ((z - DOME.z) / DOME.rz) ** 2) > 0.8) return false
             if (Math.abs(x) < 1.5 && z > -19.6) return false
@@ -1236,12 +1238,12 @@ function SeaGrass({ quality, theme }) {
                 if ((x / DOME.rx) ** 2 + ((z - DOME.z) / DOME.rz) ** 2 < 1.12) continue
                 const size = 0.8 + random() * 0.9
                 const tone = 0.7 + random() * 0.45
-                items.push({ position: [x, 0, z], rotation: [0, random() * 6, 0], scale: [size, size * (0.9 + random() * 0.7), size], color: new THREE.Color(tone * 0.9, tone, tone * 0.95) })
+                beyond.push({ position: [x, 0, z], rotation: [0, random() * 6, 0], scale: [size, size * (0.9 + random() * 0.7), size], color: new THREE.Color(tone * 0.9, tone, tone * 0.95) })
             }
         }
-        return items
+        return [items, beyond]
     }, [quality, theme])
-    return <group userData={{ soft: true }}><Instances geometry={geometry} material={material} items={items} /></group>
+    return <group userData={{ soft: true }}><Instances geometry={geometry} material={material} items={items} /><Instances geometry={thin} material={material} items={beyond} /></group>
 }
 
 // A rope coil: a flat spiral of rope.
@@ -1584,7 +1586,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
 prebuildWhenIdle([
     ...Object.keys(FISH).map(kind => () => prebuilt(`reef-swimmer:${kind}`, FISH[kind])), () => prebuilt('reef-swimmer:manta', mantaGeometry),
     () => prebuilt('reef-swimmer:turtle', turtleGeometry), () => prebuilt('reef-swimmer:shark', sharkGeometry),
-    () => prebuilt('reef-seagrass', () => seagrassGeometry(7)),
+    () => prebuilt('reef-seagrass', () => seagrassGeometry(7)), () => prebuilt('reef-seagrass-thin', () => seagrassGeometry(11, 5)),
     ...KELP_HEIGHTS.map((_, index) => () => kelpForest(index)),
     () => prebuilt('reef-boulder:0', () => boulderGeometry(141)),
     () => prebuilt('reef-boulder:1', () => boulderGeometry(147)),

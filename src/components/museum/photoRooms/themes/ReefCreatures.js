@@ -121,7 +121,7 @@ function fishGeometry({ depth, girth, tail = 0.13, fork = 0.6, dorsal = 0.07, tr
     const height = t => depth * (Math.sin(Math.PI * Math.min(1, t * 0.94 + 0.03) ** 0.72) ** 0.85 * (1 - 0.12 * t) + 0.14 * t)
     const at = t => 0.25 - 0.5 * t
     const girthAt = t => girth * Math.sin(Math.PI * Math.min(1, t * 0.95 + 0.05) ** 0.6) ** 0.8 + 0.004
-    const body = skin(18, 10, (t, v) => {
+    const body = skin(13, 8, (t, v) => {
         const a = v * Math.PI * 2
         const h = height(t)
         const w = girthAt(t)
@@ -136,31 +136,31 @@ function fishGeometry({ depth, girth, tail = 0.13, fork = 0.6, dorsal = 0.07, tr
     const tint = (shade, k) => shade.clone().multiplyScalar(k)
     const parts = [body,
         // The tail, forked, its rays showing.
-        flat(4, 8, (u, v) => {
+        flat(2, 6, (u, v) => {
             const s = v * 2 - 1
             const reach = tail * (0.45 + (1 - 0.45) * Math.abs(s) ** (0.6 + fork))
             return [s * lerp(0.022, tail * 0.92, u ** 0.8), -0.24 - reach * u]
         }, (u, v) => tint(fin, 0.7 + 0.35 * Math.abs(Math.sin(v * 25)) + 0.1 * u)),
         // Dorsal and anal fins swept back along the body.
-        flat(2, 9, (u, v) => {
+        flat(1, 7, (u, v) => {
             const t = 0.24 + 0.6 * v
             return [height(t) * 0.94 + u * (dorsal * Math.sin(Math.PI * (0.12 + 0.8 * v)) ** 0.6), at(t) - u * 0.05]
         }, (u, v) => tint(fin, 0.65 + 0.35 * Math.abs(Math.sin(v * 30)) + 0.15 * u)),
-        flat(2, 5, (u, v) => {
+        flat(1, 4, (u, v) => {
             const t = 0.56 + 0.3 * v
             return [-height(t) * 0.9 - u * dorsal * 0.75 * Math.sin(Math.PI * (0.2 + 0.7 * v)), at(t) - u * 0.05]
         }, (u, v) => tint(fin, 0.65 + 0.35 * Math.abs(Math.sin(v * 20))))]
     // A streamer from the front of the back fin, trailing up and over the tail.
-    if (trail) parts.push(skin(12, 1, (u, v) => {
+    if (trail) parts.push(skin(8, 1, (u, v) => {
         const z = at(0.36) - trail * 1.5 * u ** 1.6 - (v - 0.5) * 0.05 * (1 - u) ** 0.8
         return { p: [0, height(0.36) + trail * Math.sin(u * 2.1), z], c: tint(fin, 1), f: [0.03 + 0.12 * u, 0, (0.25 - z) * 8] }
     }))
     const eye = girthAt(0.13) * 0.93
     for (const side of [-1, 1]) {
         // Paired fins that scull, out of step with the tail.
-        parts.push(skin(2, 3, (u, v) => ({ p: [side * (girth * 0.86 + u * 0.05), -depth * 0.22 - u * 0.028 + (v - 0.5) * 0.012, 0.085 - u * 0.07 - (v - 0.5) * 0.05 * (0.3 + u)], c: tint(fin, 1.05), f: [0.02, u * 0.05, 2.2 + side * 0.6] })))
-        parts.push(part(ball(0.0135 + depth * 0.03, [side * (eye - 0.004), height(0.13) * 0.26, 0.185], [0.6, 1, 1], [8, 6]), C('#f4f0dc')))
-        parts.push(part(ball(0.0095 + depth * 0.02, [side * (eye + 0.0025), height(0.13) * 0.26, 0.187], [0.6, 1, 1], [6, 5]), C('#050608')))
+        parts.push(skin(1, 2, (u, v) => ({ p: [side * (girth * 0.86 + u * 0.05), -depth * 0.22 - u * 0.028 + (v - 0.5) * 0.012, 0.085 - u * 0.07 - (v - 0.5) * 0.05 * (0.3 + u)], c: tint(fin, 1.05), f: [0.02, u * 0.05, 2.2 + side * 0.6] })))
+        parts.push(part(ball(0.0135 + depth * 0.03, [side * (eye - 0.004), height(0.13) * 0.26, 0.185], [0.6, 1, 1], [6, 4]), C('#f4f0dc')))
+        parts.push(part(ball(0.0095 + depth * 0.02, [side * (eye + 0.0025), height(0.13) * 0.26, 0.187], [0.6, 1, 1], [5, 3]), C('#050608')))
     }
     return join(parts.map(item => item.toNonIndexed()))
 }

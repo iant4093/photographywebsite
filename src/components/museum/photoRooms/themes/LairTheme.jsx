@@ -637,13 +637,13 @@ vec3 lavaFace = inverseTransformDirection(normal, viewMatrix);
 vec3 lavaFrom = normalize(vec3(sign(vLavaWorld.x) * (10.0 - min(abs(vLavaWorld.x), 9.6)), -vLavaWorld.y * 0.8, 1.4 * sin(vLavaWorld.z * 0.6)));
 float lavaRelief = pow(clamp(dot(lavaFace, lavaFrom) * 0.5 + 0.5, 0.0, 1.0), 3.0);
 float lavaBelow = (0.24 + 0.76 * smoothstep(3.0, 10.8, abs(vLavaWorld.x))) * (0.55 + 0.45 * kitNoise(vLavaWorld * vec3(0.5, 0.5, 0.35) + vec3(0.0, 0.0, lavaHeat * 0.4))) * (1.0 + smoothstep(8.6, 6.2, vLavaWorld.y));
-totalEmissiveRadiance += vec3(15.0, 5.2, 1.7) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.5) * lavaBelow * lavaRelief * lavaHeat;
+totalEmissiveRadiance += vec3(24.0, 8.6, 3.0) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.5) * lavaBelow * lavaRelief * lavaHeat;
 // Seams of heat branching across the roof, live in some places and long cold in others.
 vec2 lavaSeam = vLavaWorld.xz * 0.36 + 0.8 * vec2(kitNoise(vLavaWorld * 0.6), kitNoise(vLavaWorld * 0.6 + 5.0)) + 0.16 * vec2(kitNoise(vLavaWorld * 2.4), kitNoise(vLavaWorld * 2.4 + 5.0));
 float lavaSeamAt = lairCrack(lavaSeam);
 float lavaSeamWide = 0.008 + 0.04 * pow(kitNoise(vLavaWorld * 0.9 + 2.0), 2.0);
-float lavaLive = smoothstep(0.42, 0.62, kitNoise(vLavaWorld * 0.24 + 8.0));
-totalEmissiveRadiance += (vec3(2.6, 0.75, 0.12) * smoothstep(lavaSeamWide, 0.0, lavaSeamAt) + vec3(0.42, 0.07, 0.01) * pow(smoothstep(0.2, 0.0, lavaSeamAt), 2.0)) * lavaLive * (0.35 + 0.4 * lavaHeat);`
+float lavaLive = smoothstep(0.46, 0.68, kitNoise(vLavaWorld * 0.24 + 8.0));
+totalEmissiveRadiance += (vec3(2.6, 0.75, 0.12) * smoothstep(lavaSeamWide, 0.0, lavaSeamAt) * 0.7 + vec3(0.3, 0.05, 0.008) * pow(smoothstep(0.2, 0.0, lavaSeamAt), 2.0)) * lavaLive * (0.35 + 0.4 * lavaHeat);`
 
 // The columns stand between deck and trench: lit up their lava side, dying away with height.
 const COLUMN_GLOW = `

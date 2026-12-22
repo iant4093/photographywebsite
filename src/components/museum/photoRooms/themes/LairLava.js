@@ -214,7 +214,7 @@ function fallGeometry([name, z, height, width]) {
 export function lavaGeometry(fine = true) {
     const length = TRENCH.top - LAVA_END
     const trench = side => {
-        const plane = new THREE.PlaneGeometry(TRENCH.half * 2, length, fine ? 22 : 10, fine ? 190 : 80).rotateX(-Math.PI / 2)
+        const plane = new THREE.PlaneGeometry(TRENCH.half * 2, length, fine ? 16 : 10, fine ? 150 : 80).rotateX(-Math.PI / 2)
             .translate(side * TRENCH.x, TRENCH.y, (TRENCH.top + LAVA_END) / 2)
         plane.deleteAttribute('normal')
         plane.deleteAttribute('uv')
