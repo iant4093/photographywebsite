@@ -536,13 +536,13 @@ function materials() {
     const hazard = hazardTexture()
     const grate = grateTexture()
     shared = {
-        panel: new THREE.MeshStandardMaterial({ map: panel, ...reliefMaps(panel, { strength: 2.4, roughness: [0.7, 0.4] }), color: '#b8bcc4', metalness: 0.7 }),
+        panel: new THREE.MeshStandardMaterial({ map: panel, ...reliefMaps(panel, { strength: 2.4, roughness: [0.7, 0.4] }), color: new THREE.Color(1.75, 1.8, 1.95), metalness: 0.35 }),
         hazard: new THREE.MeshStandardMaterial({ map: hazard, ...reliefMaps(hazard, { strength: 1.2, roughness: [0.85, 0.55] }), metalness: 0.3 }),
         grate: new THREE.MeshStandardMaterial({ map: grate, ...reliefMaps(grate, { strength: 3, roughness: [0.8, 0.45] }), metalness: 0.75 }),
         // Rails, flanges, the gantry: bare steel, scuffed and a little rusty.
-        steel: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#3a3c41', metalness: 0.85, roughness: 0.38 }), 'bareMetal'),
+        steel: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#72777f', metalness: 0.8, roughness: 0.38 }), 'bareMetal'),
         // Catwalks, trusses, kerbs and bezels: dark paint, chipped to the steel, grimy near the deck.
-        darkSteel: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#1c1d21', metalness: 0.8, roughness: 0.45 }), 'paintedMetal', { chipColor: '#6a6c70' }),
+        darkSteel: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#4b4f58', metalness: 0.6, roughness: 0.45 }), 'paintedMetal', { chipColor: '#8a8d92' }),
         // Painted pipe runs, streaked with rust from the flanges and brackets.
         pipe: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#5b4a3a', metalness: 0.7, roughness: 0.42 }), 'paintedMetal', { rust: 0.6 }),
         redPipe: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#6e1d16', metalness: 0.55, roughness: 0.4 }), 'paintedMetal', { chips: 0.35 }),

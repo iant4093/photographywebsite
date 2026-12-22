@@ -10,7 +10,6 @@ import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { ReefLife } from './ReefLife'
 import { StaticBatch } from './LairReefBatch'
-import { wrapped } from './LairReefShapes'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
@@ -63,32 +62,24 @@ const brassTexture = (repeat = [1, 1]) => paintedTexture('reef-brass', 512, (con
     }
 }, { repeat })
 
-// Meandering grooves for brain coral.
-const brainTexture = () => paintedTexture('reef-brain', 512, (context, size, random) => {
-    context.fillStyle = '#f2e6d2'
-    context.fillRect(0, 0, size, size)
-    context.lineCap = 'round'
-    for (let index = 0; index < 70; index += 1) {
-        let x = random() * size
-        let y = random() * size
-        let angle = random() * Math.PI * 2
-        const points = [[x, y]]
-        for (let step = 0; step < 50; step += 1) {
-            angle += (random() - 0.5) * 0.9
-            x += Math.cos(angle) * 5
-            y += Math.sin(angle) * 5
-            points.push([x, y])
-        }
-        wrapped(context, size, () => {
-            for (const [colour, width] of [['rgba(120,90,70,0.5)', 7], ['rgba(70,45,35,0.9)', 2.5]]) {
-                context.strokeStyle = colour
-                context.lineWidth = width
-                context.beginPath()
-                points.forEach(([px, py], i) => (i ? context.lineTo(px, py) : context.moveTo(px, py)))
-                context.stroke()
-            }
-        })
+// Brain coral's maze of ridges: a dozen ripples of one width laid across each
+// other in every direction, which settles into winding walls and valleys.
+const brainTexture = () => paintedTexture('reef-brain-maze-2', 256, (context, size, random) => {
+    const waves = []
+    for (let index = 0; index < 13; index += 1) {
+        const angle = index / 13 * Math.PI
+        // Whole ripples across the tile, so it repeats without a seam.
+        waves.push([Math.round(Math.cos(angle) * 17), Math.round(Math.sin(angle) * 17), random() * Math.PI * 2])
     }
+    const picture = context.createImageData(size, size)
+    for (let y = 0; y < size; y += 1) for (let x = 0; x < size; x += 1) {
+        let sum = 0
+        for (const [kx, ky, phase] of waves) sum += Math.cos((kx * x + ky * y) / size * Math.PI * 2 + phase)
+        const wall = Math.min(1, Math.max(0, sum / 3.6 + 0.72))
+        const lit = 0.62 + 0.38 * wall * wall * (3 - 2 * wall) + (random() - 0.5) * 0.05
+        picture.data.set([250 * lit, 238 * lit ** 1.12, 218 * lit ** 1.25, 255], (y * size + x) * 4)
+    }
+    context.putImageData(picture, 0, 0)
 }, { repeat: [3, 2] })
 
 // A sea fan's lattice, drawn white on transparent so instances can tint it.
@@ -634,11 +625,19 @@ function Corals({ quality, planters }) {
             if (small) item.scale = Array.isArray(item.scale) ? item.scale.map(value => value * 0.6) : item.scale * 0.6
             list.push(item)
         }
-        const count = quality === 'high' ? 240 : 100
+        const count = quality === 'high' ? 324 : 126
+        let reef = [0, 0]
         for (let index = 0; index < count; index += 1) {
-            const angle = random() * Math.PI * 2
-            const radius = 1.06 + random() * 0.9
-            place(Math.cos(angle) * DOME.rx * radius, DOME.z + Math.sin(angle) * DOME.rz * radius)
+            // Most of it crowds onto reefs of its own, all round the glass, a few strays between.
+            if (index % 9 === 0) {
+                const angle = (index / count + random() * 0.03) * Math.PI * 2 * 5
+                const radius = 1.16 + random() ** 1.8 * 0.6
+                reef = [Math.cos(angle) * DOME.rx * radius, DOME.z + Math.sin(angle) * DOME.rz * radius]
+            }
+            const [turn, away] = [random() * Math.PI * 2, index % 9 < 7 ? 0.25 + random() * 1.1 : 1.6 + random() * 2.4]
+            const [x, z] = [reef[0] + Math.cos(turn) * away, reef[1] + Math.sin(turn) * away]
+            // Outside the glass.
+            if ((x / DOME.rx) ** 2 + ((z - DOME.z) / DOME.rz) ** 2 > 1.13) place(x, z)
         }
         // Planters inside: a little garden on each, every piece set down on
         // the rock's surface where it is flat enough to hold it.
@@ -670,7 +669,7 @@ function Corals({ quality, planters }) {
         const brain = brainTexture()
         const fan = fanTexture()
         return {
-            brain: new THREE.MeshStandardMaterial({ map: brain, ...reliefMaps(brain, { strength: 3.5, roughness: [0.9, 0.6] }) }),
+            brain: new THREE.MeshStandardMaterial({ map: brain, ...reliefMaps(brain, { strength: 2.2, roughness: [0.9, 0.6] }) }),
             // Coral: polyp pits and a chalky, mottled skin.
             solid: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: '#1a1020', emissiveIntensity: 0.3 }), 'stone', CORAL),
             fan: swayMaterial({ map: fan, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.7 }, { amount: 0.12, speed: 0.6 }),
@@ -1433,6 +1432,19 @@ function SeaGrass({ quality, theme }) {
                 const size = 0.7 + random() * 0.7
                 const tone = 0.8 + random() * 0.35
                 items.push({ position: [x, 0, z], rotation: [0, random() * 6, 0], scale: [size, size * (0.8 + random() * 0.5), size], color: new THREE.Color(tone, tone, tone * 0.9) })
+            }
+        }
+        // Meadows of it outside, among the boulders.
+        for (let patch = 0; patch < (quality === 'high' ? 34 : 12); patch += 1) {
+            const angle = random() * Math.PI * 2
+            const reach = 1.12 + random() * 0.75
+            const [cx, cz] = [Math.cos(angle) * DOME.rx * reach, DOME.z + Math.sin(angle) * DOME.rz * reach]
+            for (let tuft = 0; tuft < 7; tuft += 1) {
+                const [x, z] = [cx + (random() - 0.5) * 2.4, cz + (random() - 0.5) * 2.4]
+                if ((x / DOME.rx) ** 2 + ((z - DOME.z) / DOME.rz) ** 2 < 1.12) continue
+                const size = 0.8 + random() * 0.9
+                const tone = 0.7 + random() * 0.45
+                items.push({ position: [x, 0, z], rotation: [0, random() * 6, 0], scale: [size, size * (0.9 + random() * 0.7), size], color: new THREE.Color(tone * 0.9, tone, tone * 0.95) })
             }
         }
         return items

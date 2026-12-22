@@ -806,7 +806,7 @@ void main(){
     float cell = kitHash(vec3(floor(g), 2.0 + vSeed));
     float mode = mod(vSeed, 4.0);
     vec3 ink = vec3(0.25, 0.85, 1.0);
-    vec3 c = vec3(0.02, 0.06, 0.1);
+    vec3 c = vec3(0.002, 0.011, 0.02) + vec3(0.0, 0.012, 0.018) * line(fract(vUv.x * 23.0) - 0.5, 0.04) + vec3(0.0, 0.012, 0.018) * line(fract(vUv.y * 8.0) - 0.5, 0.04);
     vec2 p = vec2(vUv.x * 2.875, vUv.y);
     // Text-like rows down the right-hand side of every readout.
     float rows = step(2.25, p.x) * step(0.5, fract(vUv.y * 14.0)) * step(fract(vUv.y * 14.0), 0.8)
