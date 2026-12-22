@@ -7,7 +7,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
-import { museumCounterStoneTexture, museumFrostedGlassTexture, museumLampPoolTexture, museumStreetGlowTexture } from './museumHallFinish'
+import { createMuseumStreetGlass } from './museumStreetView'
+import { museumCounterStoneTexture, museumLampPoolTexture } from './museumHallFinish'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
@@ -782,40 +783,11 @@ function LobbyWallPieces({ layout }) {
     )
 }
 
-// The entrance's frosted glass shows the sky outside: pale daylight by day,
-// the sunset's colour at dusk and a deep blue at night (it used to glow like
-// noon around the clock). Follows the gallery's eased sky uniforms.
-const ENTRANCE_GLASS = {
-    day: new THREE.Color('#abc2cd'), night: new THREE.Color('#4a586c'),
-    glow: new THREE.Color('#829fb5'), sky: new THREE.Color(), street: 0.6,
-}
+// The front doors look out on the street (museumStreetView.js).
 function useEntranceGlass() {
-    // The frosted map adds a brighter head, the blurred hedges outside and an
-    // etched margin; it multiplies the eased sky colours below.
-    const material = useMemo(() => {
-        const frost = museumFrostedGlassTexture()
-        const glass = new THREE.MeshStandardMaterial({ color: '#abc2cd', emissive: '#829fb5', emissiveIntensity: 0.3, roughness: 0.72, map: frost, emissiveMap: frost })
-        // After dark the street outside glows through the frosting.
-        glass.userData.street = { streetGlow: { value: 0 }, streetMap: { value: museumStreetGlowTexture() } }
-        glass.onBeforeCompile = shader => {
-            Object.assign(shader.uniforms, glass.userData.street)
-            shader.fragmentShader = `uniform sampler2D streetMap;\nuniform float streetGlow;\n${shader.fragmentShader}`
-                .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += texture2D(streetMap, vEmissiveMapUv).rgb * streetGlow;')
-        }
-        glass.customProgramCacheKey = () => 'museum-entrance-street-glass'
-        return glass
-    }, [])
-    useLayoutEffect(() => () => material.dispose(), [material])
-    useFrame(() => {
-        const day = THREE.MathUtils.smoothstep(MUSEUM_SKY_UNIFORMS.skyLight.value.x, 0.02, 0.5)
-        const horizon = MUSEUM_SKY_UNIFORMS.skyHorizon.value
-        ENTRANCE_GLASS.sky.setRGB(horizon.x, horizon.y, horizon.z, THREE.SRGBColorSpace)
-        material.color.copy(ENTRANCE_GLASS.night).lerp(ENTRANCE_GLASS.day, day)
-        material.emissive.copy(ENTRANCE_GLASS.sky).lerp(ENTRANCE_GLASS.glow, day * 0.7)
-        material.emissiveIntensity = 0.2 + 0.1 * day
-        material.userData.street.streetGlow.value = (1 - day) * ENTRANCE_GLASS.street
-    })
-    return material
+    const street = useMemo(() => createMuseumStreetGlass(), [])
+    useEffect(() => street.open(), [street])
+    return street.glass
 }
 
 // Door furniture on the lobby side of the glass, local to the entrance group:
@@ -1035,8 +1007,6 @@ function LobbyEntrance({ LabelPlane }) {
             ))}
             {[-1.2, 1.2].map(x => (
                 <group key={x} position={[x, 2.25, -0.03]}>
-                    {/* Frosted daylight glass needs no offscreen refraction
-                        pass, keeping the added gallery detail affordable. */}
                     <mesh material={glass}>
                         <RoundedBoxShape size={[2.18, 4.5, 0.1]} radius={0.035} segments={3} />
                     </mesh>
