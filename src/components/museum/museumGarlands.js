@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { boughTexture, leafClumpTexture, sprigTexture, treeMaterial } from './photoRooms/themes/treeCards'
+import { boughTexture, leafClumpTexture, treeMaterial } from './photoRooms/themes/treeCards'
 import { seeded } from './photoRooms/kit'
 
 // Greenery to dress the museum with, for whichever season it is: fir with
@@ -129,7 +129,9 @@ const LOOKS = {
     festive: { map: () => boughTexture(false), color: [1.9, 2.15, 1.7], ribbon: RED, berries: [RED, GOLD, RED, '#e9e2d2'], lights: true, size: 0.3 },
     autumn: { map: leafClumpTexture, color: [1, 1, 1], ribbon: '#8c4a16', berries: ['#c8501a', '#e09a2c', '#7a1c14'], size: 0.34,
         tones: [[9, 1.5, 0.5], [7, 0.8, 0.4], [9.5, 3, 0.7], [5, 1.2, 0.6]] },
-    spring: { map: () => sprigTexture(true), color: [1.5, 1.45, 1.4], ribbon: '#e6d6b8', berries: ['#f6e7ee', '#f0b8cc', '#fff4d8'], size: 0.34 },
+    // (Apple blossom: the same painted leaves, most of them turned to petals.)
+    spring: { map: leafClumpTexture, color: [1, 1, 1], ribbon: '#f0e2c4', berries: [], size: 0.34,
+        tones: [[24, 4.6, 30], [30, 8.5, 44], [17, 2.4, 19], [28, 7, 38], [1.9, 2.3, 1.5]] },
 }
 const materials = new Map()
 let trimMaterial = null
@@ -150,7 +152,7 @@ const strung = (curve, random, lights, spacing, out, offset = 0.1) => {
     }
 }
 const berried = (curve, random, trim, { berries }, out, each = 0.42) => {
-    const count = Math.round(curve.getLength() / each)
+    const count = berries.length ? Math.round(curve.getLength() / each) : 0
     for (let index = 0; index < count; index += 1) {
         const at = curve.getPointAt((index + 0.5) / count)
         trim.push(tinted(new THREE.SphereGeometry(0.05 + random() * 0.018, 7, 5), berries[index % berries.length], compose([at.x + (random() - 0.5) * 0.1, at.y - 0.06, at.z + out * 0.12])))

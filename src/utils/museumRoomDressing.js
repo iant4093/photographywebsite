@@ -18,7 +18,7 @@ export function museumRoomWallDressing(room) {
     const end = -room.side * Math.PI / 2
     const [outer, entrance] = [room.outerX - room.side * ROOM_FACE, room.side * (hallHalfWidth + hallWallThickness / 2 + 0.01)]
     const reach = Math.min(half - 0.95, 3.95)
-    const lamp = (x, z, nx) => ({ x, z: room.centerZ + z, nx, nz: 0 })
+    const lamp = (x, z, nx) => ({ x, z: room.centerZ + z, normal: [nx, 0] })
     const sconces = [-1, 1].flatMap(way => [lamp(outer, way * reach, -room.side), lamp(entrance, way * Math.min(half - 1.02, 3.72), room.side)])
     // A stretch of side wall that faces a picture but has none of its own.
     const bare = [-1, 1].flatMap(way => {
@@ -70,4 +70,14 @@ export function museumHallWallDressing(layout) {
     const stars = Array.from({ length: bays + 1 }, (_, bay) => (bay ? firstBayZ + baySpacing / 2 - bay * baySpacing : (lobbyFrontZ + firstBayZ * 3) / 4))
         .map(z => [0, 6.62, z]).filter(([, , z]) => z > layout.hallBackZ + 14)
     return { tapestries, arches, swags, stars }
+}
+
+// Lamps either side of every arch between an album's bays, on both faces of the wall.
+export function museumWingLamps(bays, wing) {
+    return bays.flatMap(bay => {
+        const previous = wing.bays[wing.bays.indexOf(bay) - 1]
+        if (!previous) return []
+        return [[previous, 1], [bay, -1]].flatMap(([{ width }, out]) => [-1, 1].map(side => (
+            { x: side * Math.min((2.3 + width / 2) / 2, 3.3), z: bay.front + out * 0.13, normal: [0, out], spread: Math.min(1, (width / 2 - 2.3) / 1.9) })))
+    })
 }

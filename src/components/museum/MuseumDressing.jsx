@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { museumSeason } from '../../utils/museumDaylight'
-import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
+import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows, museumSconceMount } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
 import MuseumHallWindow from './MuseumHallWindow'
@@ -1102,22 +1102,14 @@ export function InstancedWallSconces({ placements }) {
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
         const scale = new THREE.Vector3(1, 1, 1)
-        placements.forEach(({ side: hallSide, z: sideZ, x: endX, wallZ, nx }, index) => {
-            // In a room ({ x, z, nx }) they reach along nx from wherever they are.
-            const side = nx ? -nx : hallSide
-            // Side-wall fittings ({ side, z }) reach across the hall; the end
-            // wall's ({ x, wallZ }) reach down it, toward the lobby.
-            const endWall = wallZ !== undefined
-            const x = endWall || nx ? endX : side * 4.64
-            const z = endWall ? wallZ : sideZ
-            const [reachX, reachZ] = endWall ? [0, 0.39] : [-side * 0.39, 0]
-            // The wall plate and light wash face into the hall. The previous
-            // transform was overwritten before it reached an instance, which
-            // left a tilted shade floating beside a vertical brass cylinder.
-            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, endWall ? -Math.PI / 2 : side > 0 ? Math.PI : 0)
+        placements.forEach((placement, index) => {
+            const { x, z, normal: [nx, nz] } = museumSconceMount(placement)
+            // The wall plate faces out along the wall's normal, the arm (local +x) reaching along it.
+            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan2(-nz, nx))
             matrix.compose(position.set(x, 0, z), rotation, scale)
             brass.current?.setMatrixAt(index, matrix)
             rotation.identity()
+            const [reachX, reachZ] = [nx * 0.39, nz * 0.39]
             matrix.compose(position.set(x + reachX, 3.82, z + reachZ), rotation, scale)
             shades.current?.setMatrixAt(index, matrix)
             matrix.compose(position.set(x + reachX, 3.76, z + reachZ), rotation, scale.set(0.11, 0.11, 0.11))

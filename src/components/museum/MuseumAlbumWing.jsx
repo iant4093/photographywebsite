@@ -7,10 +7,11 @@ import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../.
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
 import { createMuseumDecodeQueue } from '../../utils/museumDecodeQueue'
-import { InstancedPlants, InstancedRoomBenches, MuseumDisplayBatch, MuseumBayGarlands } from './MuseumDressing'
+import { InstancedPlants, InstancedRoomBenches, InstancedWallSconces, MuseumDisplayBatch, MuseumBayGarlands } from './MuseumDressing'
 import { MuseumExhibitProps, MuseumPlantRustle } from './MuseumGalleryProps'
 import MuseumChandeliers from './MuseumChandeliers'
 import { MuseumDecalSet } from './MuseumDecals'
+import { MuseumWingWallDressing } from './MuseumWallDressing'
 import { museumAlbumWingDecals } from '../../utils/museumDecals'
 import { ArchitectureBatch, MuseumCeilingPaintings, MuseumFrieze } from './MuseumAtmosphere'
 import { ALBUM_CROWN, ALBUM_RAIL_DROP, museumAlbumCoffers } from '../../utils/museumMoldings'
@@ -274,8 +275,8 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
         const band = (position, facing, length) => ({ position, facing, length, height: high - low })
         const y = (low + high) / 2
         return [...[-1, 1].map(side => band([side * (w / 2 - 0.014), y, z], -side * Math.PI / 2, d - 0.3)),
-            ...(index ? [] : [band([0, y, bay.front - 0.014], Math.PI, w - 0.06)]), ...(last ? [band([0, y, bay.back + 0.014], 0, w - 0.06)] : [])]
-    }, [bay.back, bay.front, d, h, index, last, w, z])
+            ...(previous ? [band([0, y, bay.front - 0.134], Math.PI, w - 0.06), band([0, y, bay.front + 0.134], 0, previous.width - 0.06)] : [band([0, y, bay.front - 0.014], Math.PI, w - 0.06)]), ...(last ? [band([0, y, bay.back + 0.014], 0, w - 0.06)] : [])]
+    }, [bay.back, bay.front, d, h, last, previous, w, z])
     // Mirrored in the boards: the chandelier, and the lamps over the prints.
     const lamps = useMemo(() => ({ axis: 'z', rows: [
         { at: 0, y: h - 1.36, size: 0.95, gain: 0.9, along: [z] },
@@ -369,6 +370,7 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
         <InstancedPlants plants={plants} materials={props.materials} />
         <MuseumAlbumWingMoldings wing={wing} bays={builtRooms} />
         <MuseumDecalSet {...decals} />
+        <MuseumWingWallDressing wing={wing} bays={builtRooms} Sconces={InstancedWallSconces} />
         {rooms.map((bay, i) => first + i < built && <Salon key={first + i} index={first + i}
             bay={bay} wing={wing} focus={first + i === activeBay ? focus : null} inspectionWidth={inspectionWidth}
             hang={Math.abs(first + i - activeBay) <= 2} {...props} />)}

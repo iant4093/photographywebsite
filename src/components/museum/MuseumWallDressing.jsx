@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
-import { museumHallWallDressing, museumRoomWallDressing } from '../../utils/museumRoomDressing'
+import { museumHallWallDressing, museumRoomWallDressing, museumWingLamps } from '../../utils/museumRoomDressing'
 import { MuseumFrieze } from './MuseumAtmosphere'
 import { DAMASK_WASH_MATERIAL, WASH_MATERIAL } from './museumLampWash'
 import { createMuseumTapestryGeometry, museumTapestryMaterial } from './museumTapestry'
@@ -37,7 +37,7 @@ function LampWash({ lamps, material }) {
 export function MuseumRoomWallDressing({ room, Sconces }) {
     const { sconces, tapestries, friezes } = useMemo(() => museumRoomWallDressing(room), [room])
     const [damask, plaster] = useMemo(() => {
-        const lamps = sconces.map(({ x, z, nx }) => ({ position: [x, 3.82, z], facing: nx * Math.PI / 2, plaster: nx === room.side }))
+        const lamps = sconces.map(({ x, z, normal: [nx] }) => ({ position: [x, 3.82, z], facing: nx * Math.PI / 2, plaster: nx === room.side }))
         return [[...lamps.filter(lamp => !lamp.plaster), ...tapestries.map(({ position: [x, , z], facing }) => ({ position: [x, 4.3, z], facing, reach: 1.25 }))], lamps.filter(lamp => lamp.plaster)]
     }, [room.side, sconces, tapestries])
     return <>
@@ -52,4 +52,14 @@ export function MuseumRoomWallDressing({ room, Sconces }) {
 export function MuseumHallWallDressing({ layout }) {
     const { tapestries } = useMemo(() => museumHallWallDressing(layout), [layout])
     return <Tapestries hangings={tapestries} />
+}
+
+export function MuseumWingWallDressing({ wing, bays, Sconces }) {
+    const sconces = useMemo(() => museumWingLamps(bays, wing), [bays, wing])
+    const lamps = useMemo(() => sconces.map(({ x, z, normal: [, out], spread }) => ({ position: [x, 3.82, z], facing: out > 0 ? 0 : Math.PI, reach: 0.4 + 0.5 * spread })), [sconces])
+    if (!sconces.length) return null
+    return <>
+        <Sconces placements={sconces} />
+        <LampWash lamps={lamps} material={DAMASK_WASH_MATERIAL} />
+    </>
 }

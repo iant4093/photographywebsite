@@ -510,13 +510,20 @@ export function museumReadingProps(layout) {
 // 0.39 m into the hall).
 export const MUSEUM_SCONCE_GLOW = Object.freeze({ wallX: 4.64, reach: 0.39, y: 3.8, radius: 0.62, strength: 0.85 })
 
+// Where a fitting is fixed and which way its wall faces: { side, z } on the
+// hall's side walls, { x, wallZ } on its end wall, { x, z, normal } anywhere.
+export function museumSconceMount({ side, z, x, wallZ, normal }) {
+    if (normal) return { x, z, normal }
+    return wallZ === undefined ? { x: side * MUSEUM_SCONCE_GLOW.wallX, z, normal: [-side, 0] } : { x, z: wallZ, normal: [0, 1] }
+}
+
 export function museumSconceGlows(placements = []) {
-    // End-wall fittings ({ x, wallZ }) reach out along +z instead, a room's ({ x, z, nx }) along nx.
-    return placements.map(({ side, z, x, wallZ, nx }) => ({
-        position: nx ? [x + nx * MUSEUM_SCONCE_GLOW.reach, MUSEUM_SCONCE_GLOW.y, z] : wallZ === undefined
-            ? [side * (MUSEUM_SCONCE_GLOW.wallX - MUSEUM_SCONCE_GLOW.reach), MUSEUM_SCONCE_GLOW.y, z]
-            : [x, MUSEUM_SCONCE_GLOW.y, wallZ + MUSEUM_SCONCE_GLOW.reach],
-        radius: MUSEUM_SCONCE_GLOW.radius,
-        strength: MUSEUM_SCONCE_GLOW.strength,
-    }))
+    return placements.map(placement => {
+        const { x, z, normal: [nx, nz] } = museumSconceMount(placement)
+        return {
+            position: [x + nx * MUSEUM_SCONCE_GLOW.reach, MUSEUM_SCONCE_GLOW.y, z + nz * MUSEUM_SCONCE_GLOW.reach],
+            radius: MUSEUM_SCONCE_GLOW.radius,
+            strength: MUSEUM_SCONCE_GLOW.strength,
+        }
+    })
 }
