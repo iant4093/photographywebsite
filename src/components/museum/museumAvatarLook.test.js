@@ -20,6 +20,10 @@ it('gives cropped scalps their nap while heads and bodies go on sharing one shad
     // Every hook still finds its place in three's shader.
     expect(shader.uniforms.cropHair).toBe(cropped.userData.cropHair)
     expect(shader.fragmentShader.match(/cropMask/g).length).toBeGreaterThan(8)
+    expect(shader.fragmentShader).toContain('reflectedLight.directDiffuse += bodySkin')
+    // Skin all over a head; on a body, clothes with the bare arms told apart by colour.
+    expect(shader.uniforms.bodyDetail.value.x).toBe(1)
+    expect(body.userData.bodyDetail.value.y).toBe(1)
 })
 
 it('drops colours that are white all over, so that every body shares one shader, and keeps real ones', () => {
