@@ -460,8 +460,14 @@ float rim = pow(1.0 - abs(dot(n, v)), 2.5);
 vec3 r = reflect(-v, n);
 float streak = smoothstep(0.55, 1.0, sin(r.x * 9.0 + r.y * 2.0) * 0.5 + 0.5) * smoothstep(-0.2, 0.6, r.y);
 float shimmer = smoothstep(0.62, 0.9, kitNoise(vec3(vWorld.xz * 0.5 + vWorld.y * 0.3, time * 0.4)));
-vec3 colour = vec3(0.6, 0.95, 1.0) * (0.07 + rim * 0.7) + vec3(0.8, 0.95, 1.0) * streak * 0.07 + vec3(0.5, 0.9, 1.0) * shimmer * 0.05;
-gl_FragColor = vec4(colour, 0.05 + rim * 0.35);
+// Long soft highlights following the curve of each pane, and salt bloom along the frames.
+float along = atan(vWorld.z + 12.0, vWorld.x);
+float pane = abs(fract(along / 0.314159 + 0.5) - 0.5) * 2.0;
+float sheen = smoothstep(0.42, 0.5, pane) * smoothstep(0.62, 0.52, pane) + 0.5 * smoothstep(0.66, 0.69, pane) * smoothstep(0.75, 0.71, pane);
+sheen *= smoothstep(0.6, 2.2, vWorld.y) * smoothstep(8.6, 5.0, vWorld.y) * (0.6 + 0.4 * kitNoise(vec3(vWorld * 0.7)));
+float salt = smoothstep(0.8, 1.0, 1.0 - pane) * 0.5 + smoothstep(0.55, 0.95, kitNoise(vWorld * 3.1)) * 0.3;
+vec3 colour = vec3(0.6, 0.95, 1.0) * (0.07 + rim * 0.9) + vec3(0.8, 0.95, 1.0) * (streak * 0.1 + sheen * 0.85 + salt * 0.22) + vec3(0.5, 0.9, 1.0) * shimmer * 0.08;
+gl_FragColor = vec4(colour, 0.09 + rim * 0.4 + sheen * 0.1);
 }`
 
 function domePoint(theta, phi) {

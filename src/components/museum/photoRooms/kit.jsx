@@ -345,9 +345,19 @@ void main() {
         colour += sunColor * (smoothstep(0.9993, 0.9997, c) * 6.0 + pow(c, 220.0) * 1.4 + pow(c, 12.0) * 0.35);
     }
     if (water > 0.0) {
-        float rays = pow(max(up, 0.0), 2.0) * (0.55 + 0.45 * kitNoise(vec3(d.x * 14.0, d.z * 14.0, time * 0.4)));
-        colour += vec3(0.25, 0.75, 0.85) * rays * water * 0.7;
-        colour += vec3(0.6, 0.95, 1.0) * smoothstep(0.92, 1.0, up) * kitNoise(vec3(d.xz * 30.0, time)) * water;
+        // The surface from below: a moving net of light where waves focus the
+        // day, seen on a ceiling of water, and overhead the bright round
+        // window through which all the sky above is squeezed.
+        vec2 sheet = d.xz / max(up, 0.12);
+        vec2 drift = sheet + 0.22 * vec2(kitNoise(vec3(sheet * 1.7, time * 0.25)), kitNoise(vec3(sheet * 1.7 + 9.0, time * 0.25)));
+        float net = 1.0 - abs(kitNoise(vec3(drift * 5.0, time * 0.45)) * 2.0 - 1.0);
+        float fine = 1.0 - abs(kitNoise(vec3(drift * 11.0 + 4.0, time * 0.7)) * 2.0 - 1.0);
+        float focus = pow(net, 9.0) + pow(fine, 8.0) * 0.45;
+        float ceiling = smoothstep(0.16, 0.6, up);
+        float window = smoothstep(0.62, 0.86, up + (kitNoise(vec3(drift * 3.0, time * 0.3)) - 0.5) * 0.16);
+        colour += vec3(0.16, 0.5, 0.58) * pow(max(up, 0.0), 2.0) * water * 0.55;
+        colour += vec3(0.5, 0.95, 1.0) * focus * ceiling * mix(0.2, 0.75, window) * water;
+        colour += vec3(0.4, 0.75, 0.8) * window * water * 0.38;
     }
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
