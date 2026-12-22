@@ -455,7 +455,8 @@ function buildLoungerParts() {
         add.add('wood', roundedBox(0.05, 0.05, 0.08, 0.012), [side * 0.32, 0.12, 0.88])
     }
     for (const lz of [-0.9, 0.0, 0.88]) add.add('wood', roundedBox(0.6, 0.05, 0.05, 0.012), [0, 0.28, lz])
-    for (let slat = 0; slat < 12; slat += 1) add.add('wood', roundedBox(0.6, 0.022, 0.07, 0.008), [0, 0.34, -0.92 + slat * 0.1])
+    // (Plain slats: the mattress lies on them.)
+    for (let slat = 0; slat < 12; slat += 1) add.add('wood', box(0.6, 0.022, 0.07), [0, 0.34, -0.92 + slat * 0.1])
     // The raised back: slats on a tilted frame, propped on a stay.
     const tilt = -0.9
     const pivot = [0, 0.35, 0.3]
@@ -463,7 +464,7 @@ function buildLoungerParts() {
     const normal = [0, Math.cos(-tilt), -Math.sin(-tilt)]
     for (let slat = 0; slat < 6; slat += 1) {
         const d = 0.06 + slat * 0.11
-        add.add('wood', roundedBox(0.6, 0.022, 0.07, 0.008), [0, pivot[1] + along[1] * d, pivot[2] + along[2] * d], [tilt, 0, 0])
+        add.add('wood', box(0.6, 0.022, 0.07), [0, pivot[1] + along[1] * d, pivot[2] + along[2] * d], [tilt, 0, 0])
     }
     for (const side of [-1, 1]) add.add('wood', roundedBox(0.04, 0.04, 0.7, 0.012), [side * 0.28, pivot[1] + along[1] * 0.35 - normal[1] * 0.03, pivot[2] + along[2] * 0.35 - normal[2] * 0.03], [tilt, 0, 0])
     add.add('metal', rod([-0.26, 0.31, 0.78], [-0.26, pivot[1] + along[1] * 0.45 - normal[1] * 0.04, pivot[2] + along[2] * 0.45 - normal[2] * 0.04], 0.012), [0, 0, 0])
@@ -670,8 +671,8 @@ function buildCrateParts() {
         add.add('strap', box(0.05, 0.02, 0.06), [x, 0.512, 0.15])
     }
     for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
-        add.add('strap', cylinder(0.009, 0.009, 0.006, 6), [a * 0.46, b * 0.46, c * 0.503], [Math.PI / 2, 0, 0])
-        add.add('strap', cylinder(0.009, 0.009, 0.006, 6), [c * 0.503, a * 0.46, b * 0.36], [0, 0, Math.PI / 2])
+        add.add('strap', cylinder(0.009, 0.009, 0.006, 4), [a * 0.46, b * 0.46, c * 0.503], [Math.PI / 2, 0, 0])
+        add.add('strap', cylinder(0.009, 0.009, 0.006, 4), [c * 0.503, a * 0.46, b * 0.36], [0, 0, Math.PI / 2])
     }
     // A shipping label on the -x face, clear of the battens.
     add.add('paper', box(0.004, 0.17, 0.24), [-0.483, 0.12, 0.05])
@@ -786,17 +787,17 @@ export function Crates({ env }) {
 // what they and the street trees shed lies along the parapets.)
 const turned = SEASON.leaves || SEASON.snow
 const sprigPicture = () => turned ? paleTexture('roof-sprig', sprigTexture(), { keep: 0.1 }) : sprigTexture(SEASON.blossom)
-const SHRUBS = { spring: [1.5, 1.35, 1.35], summer: [1, 1, 1], autumn: [1, 0.2, 0.05], winter: [0.85, 0.95, 1.1] }
-const bedTint = index => turned ? crownFor(index * 2 + 3)[0] : SEASON.blossom ? '#ffffff' : undefined
+const SHRUBS = { spring: [1.5, 1.35, 1.35], summer: [1, 1, 1], autumn: [0.62, 0.13, 0.025], winter: [0.5, 0.56, 0.64] }
+const bedTint = index => turned ? new THREE.Color(crownFor(index * 2 + 3)[0]).multiplyScalar(0.55) : SEASON.blossom ? '#ffffff' : undefined
 function roofLitter() {
     const random = seeded(88)
-    return fallenClumps(Array.from({ length: SEASON.snow ? 220 : 420 }, (_, index) => {
-        const off = random() ** (SEASON.snow ? 1.3 : 2.2)
+    return fallenClumps(Array.from({ length: 420 }, (_, index) => {
+        const off = random() ** 2.2
         const side = index % 5
         const along = random()
         // Down both sides, across both ends, and some anywhere.
         const [x, z] = side < 2 ? [(side ? 1 : -1) * (12.7 - off * 3), -along * 30] : side < 4 ? [(along - 0.5) * 25, side === 2 ? -29.7 + off * 3 : -0.4 - off * 3] : [(along - 0.5) * 24, -random() * 29]
-        return { x, z, y: 0.02 + (index % 6) * 0.003, size: (SEASON.snow ? 0.7 : 0.22) + random() * (SEASON.snow ? 1.2 : 0.42), turn: random() * 6, colour: shedBy(index) }
+        return { x, z, y: 0.02 + (index % 6) * 0.003, size: 0.22 + random() * 0.42, turn: random() * 6, colour: shedBy(index) }
     }))
 }
 const BEDS = [[-11, -1.4, 2.3, 0.9], [-8.4, -1.4, 2.3, 0.9], [-12.2, -4.0, 0.9, 0.9]]
@@ -838,7 +839,7 @@ const gardenParts = () => prebuilt('roof-garden', () => {
             }
         }
     })
-    if (SEASON.season !== 'summer') add.add('shrub', roofLitter())
+    if (SEASON.leaves || SEASON.blossom) add.add('shrub', roofLitter())
     // The bench: three seat slats and two back slats on steel ends.
     const [bx, bz] = [-9.7, -2.9]
     for (let slat = 0; slat < 3; slat += 1) add.add('cap', roundedBox(1.6, 0.035, 0.12, 0.012), [bx, 0.44, bz - 0.14 + slat * 0.14])
