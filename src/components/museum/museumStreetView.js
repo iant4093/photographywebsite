@@ -683,6 +683,8 @@ export function museumStreetSurprise(now, { snow, festive, rain }) {
     return occurrence.elapsed < LASTS[kind] ? { kind, elapsed: occurrence.elapsed } : null
 }
 
+// Seconds the street runs ahead of the ambient clock (also for its light on the lobby floor).
+export const STREET_SHIFT = { value: 0 }
 // What comes off the trees in the wind.
 const FALLING = { spring: '#f8c6d8', autumn: '#d9762a' }
 const BLANK = () => {
@@ -703,7 +705,7 @@ const picture = (element, colorSpace = THREE.SRGBColorSpace) => {
 export function createMuseumStreetGlass() {
     const glass = new THREE.MeshStandardMaterial({ color: '#0d1113', emissive: '#ffffff', emissiveIntensity: 1, roughness: 0.08, metalness: 0 })
     const uniforms = { streetDay: { value: BLANK() }, streetNight: { value: BLANK() }, streetKerb: { value: BLANK() }, streetFolk: { value: BLANK() }, streetCars: { value: BLANK() },
-        streetLegs: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetSleeves: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetFall: { value: new THREE.Color(0, 0, 0) }, streetNow: { value: new THREE.Vector3() }, streetShift: { value: 0 } }
+        streetLegs: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetSleeves: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetFall: { value: new THREE.Color(0, 0, 0) }, streetNow: { value: new THREE.Vector3() }, streetShift: STREET_SHIFT }
     glass.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, uniforms, { skyTop: MUSEUM_SKY_UNIFORMS.skyTop, skyHorizon: MUSEUM_SKY_UNIFORMS.skyHorizon,
             skyLight: MUSEUM_SKY_UNIFORMS.skyLight, skyWeather: MUSEUM_SKY_UNIFORMS.skyWeather, museumAmbientTime: MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime })
@@ -742,7 +744,7 @@ export function createMuseumStreetGlass() {
     // Paints the street; the function it returns lets go of everything.
     return { glass, open() {
         let live = true
-        uniforms.streetShift.value = Math.max(0, museumNow() % 1800 - MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime.value)
+        STREET_SHIFT.value = Math.max(0, museumNow() % 1800 - MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime.value)
         const { season, snow, festive } = museumSeason()
         const show = (name, element) => {
             uniforms[name].value.dispose()

@@ -28,4 +28,5 @@ export function layeredIndex(geometry, spans, reach) {
 }
 
 // Touch devices get the plain versions sooner.
-export const museumTouch = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches)
+let touch = null
+export const museumTouch = () => (touch ??= typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches))

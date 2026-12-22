@@ -69,14 +69,14 @@ const FIGURES = {
             mound(0.12, 0.1, 0.026),
         ]) },
     // A young woman's head, her hair knotted up, in marble.
-    bust: { ...MARBLE, scale: 1.3, box: [-0.235, 0.0, -0.19, 0.235, 0.62, 0.14], cell: 0.0128,
+    bust: { ...MARBLE, scale: 1.3, box: [-0.235, 0.0, -0.19, 0.235, 0.62, 0.14], cell: 0.0118,
         field: (() => {
-            const hair = melt(0.02, [mass(0, 0.505, -0.028, 0.084, 0.088, 0.092), mass(0, 0.52, -0.135, 0.043, 0.04, 0.036), limb(0.06, 0.5, 0.03, 0.03, 0.4, -0.08, 0.022, 0.018), limb(-0.06, 0.5, 0.03, -0.03, 0.4, -0.08, 0.022, 0.018)])
+            const hair = melt(0.02, [mass(0, 0.522, -0.034, 0.08, 0.072, 0.084), mass(0, 0.53, -0.135, 0.043, 0.04, 0.036), limb(0.066, 0.505, 0.012, 0.034, 0.405, -0.08, 0.019, 0.018), limb(-0.066, 0.505, 0.012, -0.034, 0.405, -0.08, 0.019, 0.018)])
             const head = melt(0.02, [mass(0, 0.482, 0, 0.07, 0.09, 0.08), mass(0, 0.42, 0.03, 0.05, 0.055, 0.05), mass(0, 0.392, 0.062, 0.021, 0.018, 0.018),
                 ...both(side => mass(side * 0.038, 0.442, 0.05, 0.024, 0.024, 0.024))])
-            const features = melt(0.008, [limb(0, 0.49, 0.074, 0, 0.452, 0.098, 0.0085, 0.0125), mass(0, 0.499, 0.068, 0.05, 0.0085, 0.014), mass(0, 0.424, 0.078, 0.021, 0.0055, 0.0125), mass(0, 0.4135, 0.075, 0.017, 0.006, 0.0125)])
-            const sockets = both(side => mass(side * 0.028, 0.479, 0.086, 0.0165, 0.0095, 0.013))
-            const eyes = both(side => mass(side * 0.028, 0.477, 0.066, 0.0145, 0.011, 0.0115))
+            const features = melt(0.008, [limb(0, 0.492, 0.074, 0, 0.452, 0.096, 0.0095, 0.0135), mass(0, 0.499, 0.068, 0.05, 0.0085, 0.014), mass(0, 0.424, 0.078, 0.021, 0.0055, 0.0125), mass(0, 0.4135, 0.075, 0.017, 0.006, 0.0125)])
+            const sockets = both(side => mass(side * 0.028, 0.478, 0.089, 0.0175, 0.0105, 0.0135))
+            const eyes = both(side => mass(side * 0.028, 0.476, 0.0675, 0.0145, 0.0105, 0.012))
             const chest = melt(0.05, [mass(0, 0.15, -0.02, 0.19, 0.1, 0.085), mass(0, 0.08, 0, 0.12, 0.09, 0.09), limb(0, 0.2, -0.02, 0, 0.38, 0, 0.056, 0.045), ...both(side => limb(0, 0.31, 0.03, side * 0.07, 0.4, -0.02, 0.016, 0.018))])
             return (x, y, z) => {
                 let face = head(x, y, z)
@@ -86,7 +86,7 @@ const FIGURES = {
                 const h = Math.max(0.012 - Math.abs(face - f), 0) / 0.012
                 face = Math.min(face, f) - h * h * 0.003
                 // Waves combed back, and a mantle gathered over the shoulders.
-                const waves = hair(x, y, z) + 0.0042 * Math.sin(Math.atan2(x, y - 0.44) * 17 + z * 26)
+                const waves = hair(x, y, z) + 0.0032 * Math.sin(Math.atan2(x, y - 0.44) * 17 + z * 26)
                 const fold = y < 0.24 ? 0.007 * Math.sin((x * 0.9 + y * 1.3) * 62 + 3 * Math.sin(x * 9)) * smooth(0.24, 0.17, y) : 0
                 return Math.max(Math.min(face, waves, chest(x, y, z) - fold), 0.035 - y)
             }

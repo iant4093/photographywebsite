@@ -8,6 +8,8 @@ import { museumSeason } from '../../utils/museumDaylight'
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows, museumSconceMount } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
+import MuseumDeskLife from './MuseumDeskLife'
+import MuseumDoorLight from './MuseumDoorLight'
 import MuseumHallWindow from './MuseumHallWindow'
 import { MuseumHallWallDressing, MuseumRoomWallDressing } from './MuseumWallDressing'
 import { createMuseumStreetGlass } from './museumStreetView'
@@ -1219,6 +1221,8 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
             <RunnerCarpet layout={layout} materials={materials} />
             <LobbyEntrance LabelPlane={LabelPlane} />
             <LobbyWallPieces layout={layout} />
+            <MuseumDoorLight />
+            <MuseumDeskLife desk={layout.desk} />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={layout.dressing.hallPlants} materials={materials} />
             <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} look={look} /></Suspense>

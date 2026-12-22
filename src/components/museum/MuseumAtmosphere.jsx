@@ -49,6 +49,7 @@ function PictureLightWash({ paintings }) {
         const position = new THREE.Vector3()
         const scale = new THREE.Vector3(WASH_SIZE[0], WASH_SIZE[1], 1)
         const rotation = new THREE.Quaternion()
+        const rail = new THREE.Vector3(3.7, 0.5, 1)
         paintings.forEach((painting, index) => {
             const direction = painting.normal[2]
             rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, painting.rotationY)
@@ -56,12 +57,16 @@ function PictureLightWash({ paintings }) {
             position.set(painting.position[0], WASH_BOTTOM_Y + WASH_SIZE[1] / 2, painting.position[2] - direction * 0.115)
             matrix.compose(position, rotation, scale)
             mesh.current.setMatrixAt(index, matrix)
+            // And over the frame's own top rail, which catches the most of it.
+            position.set(painting.position[0], painting.position[1] + 1.04, painting.position[2] + direction * 0.222)
+            matrix.compose(position, rotation, rail)
+            mesh.current.setMatrixAt(paintings.length + index, matrix)
         })
         mesh.current.instanceMatrix.needsUpdate = true
         mesh.current.computeBoundingSphere()
     }, [paintings])
     return (
-        <instancedMesh ref={mesh} args={[UNIT_PLANE, undefined, paintings.length]} material={WASH_MATERIAL} renderOrder={1} />
+        <instancedMesh ref={mesh} args={[UNIT_PLANE, undefined, paintings.length * 2]} material={WASH_MATERIAL} renderOrder={1} />
     )
 }
 
