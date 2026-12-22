@@ -1,9 +1,9 @@
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 import { museumTorsoBones } from './museumAvatarPose'
+import { createMuseumSpring as spring } from './museumAvatarRun'
 import { museumHipLag } from './museumAvatarSteps'
 
 const { clamp, damp } = MathUtils
-const STEP = 1 / 120
 
 function jointTurn(pose, bone) {
     const rest = pose.orientation(bone)
@@ -14,27 +14,6 @@ function jointTurn(pose, bone) {
         offset.setFromEuler(euler.set(pitch, yaw, roll)).premultiply(inverse).multiply(rest)
         bone.quaternion.multiply(offset)
     }
-}
-
-function spring(stiffness, ratio) {
-    const damping = 2 * ratio * Math.sqrt(stiffness)
-    const state = { value: 0, speed: 0 }
-    return Object.assign(state, {
-        step(target, delta) {
-            let remaining = delta
-            while (remaining > 1e-5) {
-                const h = Math.min(STEP, remaining)
-                remaining -= h
-                state.speed += (stiffness * (target - state.value) - damping * state.speed) * h
-                state.value += state.speed * h
-            }
-            return state.value
-        },
-        reset() {
-            state.value = 0
-            state.speed = 0
-        },
-    })
 }
 
 // Reads how the visitor is moving across the floor and leans the body into

@@ -63,7 +63,7 @@ export function museumWalkPersonality(seed = 0) {
 
 // Rest-pose turns that fold each finger and thumb of both hands, as
 // [bone, offset] to multiply onto whatever holds the hand open.
-function relaxedFingers(pose, bones, amount) {
+export function museumRelaxedFingers(pose, bones, amount = 1) {
     const { joints, fingers, thumb } = MUSEUM_RELAXED_HAND
     return SIDES.flatMap(side => {
         const digits = ['Index', 'Middle', 'Ring', 'Pinky'].map(finger => [1, 2, 3].map(joint => bones[`${side}Hand${finger}${joint}`]))
@@ -87,7 +87,7 @@ const relaxed = new WeakMap()
 // The same clip with its hands at rest. Call while the rig is in its bind pose.
 export function museumRelaxedClip(clip, { scene, pose, bones, seed = 0 }) {
     if (relaxed.has(clip)) return relaxed.get(clip)
-    const folds = new Map(relaxedFingers(pose, bones, museumWalkPersonality(seed).hands).map(([bone, offset]) => [`${bone.name}.quaternion`, { bone, offset }]))
+    const folds = new Map(museumRelaxedFingers(pose, bones, museumWalkPersonality(seed).hands).map(([bone, offset]) => [`${bone.name}.quaternion`, { bone, offset }]))
     const value = new Quaternion()
     const tracks = clip.tracks.map(track => {
         const fold = folds.get(track.name)

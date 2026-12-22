@@ -1,10 +1,9 @@
 import { Euler, MathUtils, Quaternion } from 'three'
 import { museumTorsoBones } from './museumAvatarPose'
-import { MUSEUM_AVATAR_JOG, MUSEUM_AVATAR_RUN, museumRunRandom } from './museumAvatarRun'
+import { createMuseumSpring as spring, MUSEUM_AVATAR_JOG, MUSEUM_AVATAR_RUN, museumRunRandom } from './museumAvatarRun'
 
 const { clamp, damp, lerp, smoothstep } = MathUtils
 const TAU = Math.PI * 2
-const STEP = 1 / 120
 
 // Live dynamics over the walk and run clips, for the player's own avatar and
 // for other visitors (who replay from their networked position and speed):
@@ -41,28 +40,6 @@ export const MUSEUM_AVATAR_RUN_MOTION = Object.freeze({
     // The walk's own arm swing (radians), for the extra on top.
     walkSwing: 0.4,
 })
-
-// Spring with velocity: an underdamped one overshoots and settles.
-function spring(stiffness, ratio) {
-    const damping = 2 * ratio * Math.sqrt(stiffness)
-    const state = { value: 0, speed: 0 }
-    return Object.assign(state, {
-        step(target, delta) {
-            let remaining = Math.min(delta, 0.25)
-            while (remaining > 1e-5) {
-                const h = Math.min(STEP, remaining)
-                remaining -= h
-                state.speed += (stiffness * (target - state.value) - damping * state.speed) * h
-                state.value += state.speed * h
-            }
-            return state.value
-        },
-        reset() {
-            state.value = 0
-            state.speed = 0
-        },
-    })
-}
 
 // Rotation about the rig's own axes, measured from the pose the rig was in
 // when created (as in museumAvatarLocomotion).

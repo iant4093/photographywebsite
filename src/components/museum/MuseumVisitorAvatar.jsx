@@ -16,6 +16,7 @@ import { museumInPlaceClip } from './museumAvatarClips'
 import { createMuseumHairMotion } from './museumHairMotion'
 import { createMuseumClothMotion } from './museumClothMotion'
 import { createMuseumAvatarLocomotion } from './museumAvatarLocomotion'
+import { createMuseumPoseChange } from './museumAvatarChange'
 import { createMuseumAvatarCrouch } from './museumAvatarCrouch'
 import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
 import { createMuseumAvatarStance } from './museumAvatarStance'
@@ -23,7 +24,8 @@ import { createMuseumAvatarSteps } from './museumAvatarSteps'
 import { createMuseumAvatarBenchPose } from './museumAvatarBench'
 import { createMuseumAvatarJump } from './museumAvatarJump'
 import { MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, museumRunClip, museumRunWeight } from './museumAvatarRun'
-import { museumLooseWalk, museumRelaxedClip } from './museumAvatarWalk'
+import { museumLooseWalk, museumRelaxedClip, museumRelaxedFingers } from './museumAvatarWalk'
+import { createMuseumAvatarRider } from './museumAvatarRider'
 import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
 import { addMuseumEyeGlints, tuneMuseumAvatarMaterials } from './museumAvatarLook'
 import { museumEmoteFace } from './museumGestures'
@@ -230,6 +232,8 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const seatOffset = 0.69 - hip.y * seatScale
     const seatEyeHeight = eyes.y * seatScale + seatOffset
     const atChair = (x, y, z) => new Vector3(x / seatScale, (y - seatOffset) / seatScale, z / seatScale)
+    const relaxed = museumRelaxedFingers(pose, bones)
+    const relaxHands = pairs => relaxed.forEach(([bone, fold]) => pairs.find(([other]) => other === bone)?.[1].multiply(fold))
     const savedBones = Object.values(bones).map(bone => [bone, bone.quaternion.clone()])
 
     // The source rig faces +Z. The chair and the gallery avatar both face -Z.
@@ -245,8 +249,11 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
         pose.aimBone(hand, fingers, new Vector3(0, -0.075, 1))
     }
     const seated = savedBones.map(([bone]) => [bone, bone.quaternion.clone()])
+    relaxHands(seated)
     savedBones.forEach(([bone, rotation]) => bone.quaternion.copy(rotation))
-    const benchPose = createMuseumAvatarBenchPose(pose, bones, standScale, savedBones)
+    const riderDetail = createMuseumAvatarRider(pose, bones, { seatScale, seatOffset, seated, seed })
+    const benchPose = createMuseumAvatarBenchPose(pose, bones, standScale, savedBones, undefined, seed)
+    relaxHands(benchPose.quaternions)
     const restHip = bones.Hips.position.clone()
 
     const mixer = new AnimationMixer(scene)
@@ -307,6 +314,8 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const postures = createMuseumAvatarPostures(pose, bones, standScale, seed)
     const crouchDetail = createMuseumAvatarCrouch(pose, bones, standScale)
     const jumpDetail = createMuseumAvatarJump(pose, bones, standScale)
+    const poseChange = createMuseumPoseChange(scene, bones)
+    const riderMotion = { forwardSpeed: 0, yawRate: 0, acceleration: 0, amount: 1 }
     let crouchWeight = 0
     let walkWeight = 0
     let runWeight = 0
@@ -315,6 +324,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     let airHold = 0
     let emoteWeight = 0
     let wasSitting = null
+    let seen = false
     let hadSecondary = true
     let compact = 0
     return {
@@ -352,11 +362,17 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
         },
         update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, height = 0, windup = 0, reducedMotion,
             emote, canBlendEmote, tightSpace, viewer, art = null, crouch = 0, bench = null, secondary = true }) {
+            // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
+            const sitting = riding ? 'chair' : bench ? 'bench' : null
+            if (portal || reducedMotion) poseChange.cancel()
+            else if (seen && sitting !== wasSitting) poseChange.capture()
+            poseChange.clear()
             face.clearHeadOffset()
             emoteBlend.clear()
             emoteDetail.clear()
             jumpDetail.clear()
             crouchDetail.clear()
+            riderDetail.clear()
             postures.clear()
             steps.clear()
             locomotion.clear()
@@ -364,8 +380,6 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             runMotion.clear()
             footfalls.clear()
             stance.clear()
-            // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
-            const sitting = riding ? 'chair' : bench ? 'bench' : null
             if (riding) {
                 if (wasSitting !== 'chair') {
                     scene.scale.setScalar(seatScale)
@@ -416,6 +430,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 if (portalReach > 0) reach.forEach(([bone, rotation]) => bone.quaternion.slerp(rotation, portalReach))
             }
             const changedSeat = wasSitting !== sitting
+            if (changedSeat) riderDetail.reset()
             if (changedSeat || portal) runMotion.reset()
             wasSitting = sitting
             const seatedPose = Boolean(sitting)
@@ -432,6 +447,14 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             // Standing feet keep their place on the floor and step to catch up.
             steps.update(delta, secondary && !seatedPose && !portal && !emote && !airborne && airHold < .3
                 ? (1 - MathUtils.smoothstep(walkWeight, .12, .62)) * (1 - emoteWeight) : 0)
+            // Pushing the wheels, braced under boost, swayed by the ride.
+            if (riding && !portal) {
+                riderMotion.forwardSpeed = locomotion.state.forwardSpeed
+                riderMotion.yawRate = locomotion.state.yawRate
+                riderMotion.acceleration = locomotion.state.acceleration
+                riderMotion.amount = (1 - emoteWeight) * (emote ? 0 : 1)
+                riderDetail.update(delta, riderMotion)
+            }
             // An emote, a seat or a portal stands the body up.
             crouchWeight = seatedPose || portal ? 0 : crouch * (1 - emoteWeight)
             // Hands behind the back, to the chin: what a visitor does while they look.
@@ -473,6 +496,8 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             if (changedSeat || portal) cloth.reset()
             cloth.update(delta, secondary && !seatedPose && !portal
                 ? (1 - MathUtils.smoothstep(crouchWeight, 0, .6)) * (1 - emoteWeight) : 0)
+            poseChange.update(delta)
+            seen = true
             // Catchlights are sub-pixel past full detail; skip their draws.
             glints.update(secondary ? face.closed ?? 0 : 1)
             return seatedPose ? seatedEyes : eyeHeight - crouchDrop

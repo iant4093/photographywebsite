@@ -152,6 +152,30 @@ export function museumGaitRate(speed, walkCycle, run, slowest = 0, runCycle = MU
     return Math.max(slowest, speed / lerp(lerp(walkCycle, jogCycle, jog), runCycle, run))
 }
 
+const SPRING_STEP = 1 / 120
+
+// Spring with velocity: an underdamped one overshoots and settles.
+export function createMuseumSpring(stiffness, ratio) {
+    const damping = 2 * ratio * Math.sqrt(stiffness)
+    const state = { value: 0, speed: 0 }
+    return Object.assign(state, {
+        step(target, delta) {
+            let remaining = Math.min(delta, 0.25)
+            while (remaining > 1e-5) {
+                const h = Math.min(SPRING_STEP, remaining)
+                remaining -= h
+                state.speed += (stiffness * (target - state.value) - damping * state.speed) * h
+                state.value += state.speed * h
+            }
+            return state.value
+        },
+        reset() {
+            state.value = 0
+            state.speed = 0
+        },
+    })
+}
+
 // A small seeded generator (mulberry32).
 export function museumRunRandom(seed) {
     let state = (seed >>> 0) || 0x9e3779b9
