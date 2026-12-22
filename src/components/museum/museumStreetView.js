@@ -718,15 +718,24 @@ export function createMuseumStreetGlass() {
     glass.customProgramCacheKey = () => 'museum-street-glass-4'
     const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 3000 }) : callback => setTimeout(callback, 60)
     let looked = 0
+    let asked = 0
+    let kind = 0
+    let since = 0
     glass.onBeforeRender = () => {
         const now = museumNow()
         const passed = Math.min(2, now - looked)
         looked = now
         const { value } = uniforms.streetNow
-        const { season, festive } = museumSeason()
-        const surprise = museumStreetSurprise(now, { snow: season === 'winter', festive, rain: MUSEUM_SKY_UNIFORMS.skyWeather.value.x > 0.2 })
-        value.x = surprise ? SURPRISES.indexOf(surprise.kind) + 1 : 0
-        value.y = surprise ? surprise.elapsed : 0
+        // (What is going on is only worked out four times a second.)
+        if (now - asked > 0.25) {
+            asked = now
+            const { snow, festive } = museumSeason()
+            const surprise = museumStreetSurprise(now, { snow, festive, rain: MUSEUM_SKY_UNIFORMS.skyWeather.value.x > 0.2 })
+            kind = surprise ? SURPRISES.indexOf(surprise.kind) + 1 : 0
+            since = surprise ? now - surprise.elapsed : now
+        }
+        value.x = kind
+        value.y = now - since
         // Half a minute of rain has the snowman in a heap; it takes a couple of minutes to put him right.
         value.z = Math.min(1, Math.max(0, value.z + passed * (MUSEUM_SKY_UNIFORMS.skyWeather.value.x > 0.2 ? 1 / 30 : -1 / 120)))
     }
