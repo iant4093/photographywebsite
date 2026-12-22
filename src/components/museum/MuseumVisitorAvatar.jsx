@@ -121,7 +121,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const meshPoint = new Vector3()
     const eyes = pose.position(bones.LeftEye).lerp(pose.position(bones.RightEye), 0.5)
     const standScale = eyeHeight / (eyes.y - floor)
-    const emoteDetail = createMuseumAvatarEmotes(scene, pose, bones, floor, standScale)
+    const emoteDetail = createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, seed)
     const emoteBlend = createMuseumEmoteBlend(bones)
     const danceVelocity = new Vector3()
     const seatScale = Math.min(standScale, 1.1)

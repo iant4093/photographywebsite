@@ -4,7 +4,7 @@ import { createMuseumArmClearance } from './museumArmClearance'
 import capturedMotion from './museumCapturedEmotes.json'
 import danceMotion from './museumDanceMotion.json'
 import { museumCaptureRotation, museumEmoteFrame } from './museumEmoteMotion'
-import { museumClapFrame, museumFlipFrame, museumLaughPose, museumPointFrame, museumWaveFrame } from './museumGestures'
+import { museumClapFrame, museumDanceReady, museumEmoteManner, museumFlipFrame, museumLaughPose, museumMirrorFrame, museumPointFrame, museumWaveFrame } from './museumGestures'
 import { griddyBody, griddyStep } from './museumGriddyMotion'
 import { museumRenegadeFrame } from './museumRenegadeMotion'
 import { museumWormFrame } from './museumWormMotion'
@@ -21,7 +21,8 @@ const CAPTURE_CHILDREN = {
     RightUpLeg: 'RightLeg', RightLeg: 'RightFoot', RightFoot: 'RightToeBase',
 }
 
-export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) {
+export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, seed = null) {
+    const manner = museumEmoteManner(seed)
     const limbs = ['Left', 'Right'].map(side => ({
         arm: bones[side + 'Arm'], elbow: bones[side + 'ForeArm'], hand: bones[side + 'Hand'],
         clavicle: bones[side + 'Shoulder'],
@@ -380,7 +381,13 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) 
     // Lay a whole-body performance over the current idle pose. The pelvis
     // leads, the feet stay planted unless the performance steps, and the arms
     // are aimed from the moving chest.
-    function performBody({ hip: travel, pelvis, spine, head, clavicles, feet }, blend, riding) {
+    // Everyone puts more or less of themselves into it.
+    const inOwnWay = ([pitch, yaw, roll], tip = 0) => [pitch * manner.size, yaw * manner.turn, roll * manner.turn + tip]
+    function performBody({ hip: travel, clavicles, feet, ...frame }, blend, riding) {
+        const pelvis = inOwnWay(frame.pelvis)
+        const spine = inOwnWay(frame.spine)
+        const head = inOwnWay(frame.head, manner.tip * blend)
+        travel = [travel[0] * Math.min(1.1, manner.turn), travel[1] * manner.bounce, travel[2] * Math.min(1.1, manner.size)]
         if (riding) armrests.forEach(saveArmrest)
         else {
             saveStance()
@@ -439,12 +446,16 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) 
     }
 
     function playWave(seconds, blend, riding) {
-        const frame = museumWaveFrame(seconds, riding)
+        // Nobody hears a wave: it may come a little early or late.
+        const own = seconds + manner.late * Math.sin(Math.PI * MathUtils.clamp(seconds / 3.34, 0, 1))
+        const left = manner.left && !riding
+        const frame = left ? museumMirrorFrame(museumWaveFrame(own, riding)) : museumWaveFrame(own, riding)
+        const lead = left ? 0 : 1
         performBody(frame, blend, riding)
         getChestFrame()
-        if (!riding) performArm(danceLimbs[0], frame.arms[0], blend)
-        performArm(danceLimbs[1], frame.arms[1], blend)
-        if (!riding) clearArmFromChest(danceLimbs[1], blend * frame.arms[1].weight)
+        if (!riding) performArm(danceLimbs[1 - lead], frame.arms[1 - lead], blend)
+        performArm(danceLimbs[lead], frame.arms[lead], blend)
+        if (!riding) clearArmFromChest(danceLimbs[lead], blend * frame.arms[lead].weight)
     }
 
     function playClap(seconds, blend, riding) {
@@ -497,6 +508,11 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) 
 
     function playRenegade(seconds, blend) {
         const frame = museumRenegadeFrame(seconds)
+        const ready = museumDanceReady(seconds)
+        const pulse = .5 + .5 * Math.cos(2 * Math.PI * seconds * 138 / 60)
+        frame.hip = [frame.hip[0], frame.hip[1] - .10 * ready - .030 * pulse, frame.hip[2]]
+        frame.spine = [frame.spine[0] + .16 * ready + .04 * pulse, frame.spine[1], frame.spine[2]]
+        frame.head = [frame.head[0] - .12 * ready + manner.nod * (1.6 * pulse - .5), frame.head[1], frame.head[2]]
         performBody(frame, blend, false)
         getChestFrame()
         const unit = pointReach / 2.95
@@ -684,6 +700,7 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) 
 
     function playWorm(seconds, blend) {
         const frame = museumWormFrame(seconds)
+        frame.sway *= 1.5 * manner.turn * (manner.left ? -1 : 1)
         saveStance()
         armrests.forEach(saveArmrest)
         pose.position(hip, point)
@@ -879,17 +896,20 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) 
         const sample = channel => .001 * sampleFrame(channel)
         const wristSample = channel => .001 * wristFrame(channel)
         const griddy = id === 'griddy' ? griddyBody(beat) : null
+        const ready = museumDanceReady(beat * beatSeconds)
+        // Down into each beat and nodding with it, each in their own measure.
+        const pulse = .5 + .5 * Math.cos(2 * Math.PI * beat)
 
         // Samples hold pelvis translation, pelvis/chest/head rotations, then
         // nineteen channels per arm and nine per leg.
         const load = griddy?.load ?? 0
         const x = griddy ? .39 * sample(0) + .020 * load : sample(0)
-        const y = griddy ? griddy.rise - .061 + .22 * sample(1) : sample(1)
+        const y = (griddy ? griddy.rise * lerp(1, manner.bounce, .5) - .061 + .22 * sample(1) : sample(1)) - .034 * manner.bounce * pulse - .10 * ready
         const z = griddy ? .024 + .48 * sample(2) : sample(2)
         hip.position.add(point.set(x, y, z)
             .multiplyScalar(strideScale * blend).applyQuaternion(hipBasisInverse))
-        applyDanceRotation('Hips', sample(3), sample(4) + .062 * load, sample(5) + .072 * load, blend)
-        const [pitch, yaw, roll] = [6, 7, 8].map(sample)
+        applyDanceRotation('Hips', sample(3) + .10 * ready, sample(4) * manner.turn + .062 * load, sample(5) * manner.turn + .072 * load, blend)
+        const [pitch, yaw, roll] = [sample(6) + .16 * ready + .05 * (manner.size - 1) + .035 * manner.bounce * pulse, sample(7) * manner.turn, sample(8) * manner.turn]
         for (const [name, weight] of [['Spine', .27], ['Spine1', .62], ['Spine2', 1]]) {
             applyDanceRotation(name, lerp(sample(3), pitch, weight), lerp(sample(4), yaw, weight),
                 lerp(sample(5) + .066 * load, roll - .096 * load, weight), blend)
@@ -897,7 +917,7 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) 
         applyDanceRotation('Neck', lerp(pitch, sample(9), .45), lerp(yaw, sample(10), .45),
             lerp(roll, sample(11), .45), blend)
         const travelLook = griddy && velocity.lengthSq() > .02 ? MathUtils.clamp(velocity.x * .06, -.13, .13) : 0
-        applyDanceRotation('Head', sample(9) - .023 * load, sample(10) + travelLook, sample(11) + .018 * load, blend)
+        applyDanceRotation('Head', sample(9) - .023 * load + manner.nod * (1.6 * pulse - .5) - .12 * ready, sample(10) + travelLook, sample(11) + .018 * load + manner.tip, blend)
         danceLimbs.forEach((limb, index) => {
             danceArm(limb, index, sample, wristSample, blend)
             if (griddy) {
