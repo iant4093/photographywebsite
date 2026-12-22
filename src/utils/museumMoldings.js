@@ -433,8 +433,8 @@ export function museumMoldingGeometry(name) {
     case 'doorcase': return cached(name, () => straightMoldingGeometry(DOORCASE_PROFILE))
     case 'cofferRib': return cached(name, () => straightMoldingGeometry(COFFER_RIB_PROFILE))
     case 'pilaster': return cached(name, () => createPilasterGeometry())
-    case 'hallRib': return cached(name, () => createVaultRibGeometry(HALL_RIB_PROFILE, 30))
-    case 'vaultCofferRib': return cached(name, () => createVaultRibGeometry(COFFER_RIB_PROFILE, 22))
+    case 'hallRib': return cached(name, () => createVaultRibGeometry(HALL_RIB_PROFILE, 24))
+    case 'vaultCofferRib': return cached(name, () => createVaultRibGeometry(COFFER_RIB_PROFILE, 17))
     case 'hallArchivolt': return cached(name, () => createHallArchivoltGeometry())
     case 'albumArchivolt': return cached(name, () => createAlbumArchivoltGeometry())
     case 'rosette': return cached(name, () => createRosetteGeometry())
@@ -566,7 +566,7 @@ function createHallArchivoltGeometry() {
         radius: radius + offset,
         rise: MUSEUM_PORTAL.rise + offset,
         springY: MUSEUM_PORTAL.springHeight,
-        segments: 44,
+        segments: 34,
     }))
     band.translate(0, 0, MUSEUM_PORTAL.depth)
     const keystone = createKeystone({
@@ -684,9 +684,9 @@ export const ROSETTE = Object.freeze({ radius: 0.2, drop: 0.08 })
 function createRosetteGeometry() {
     // From the rim (seated 1 cm into the vault) to the centre boss.
     return turnedGeometry([
-        [-0.01, ROSETTE.radius, SHADE], [0.012, ROSETTE.radius, 0.95], [0.03, 0.17, 1.02], [0.036, 0.12, 0.88],
-        [0.05, 0.09, 1.04], [0.072, 0.05, 1.06], [ROSETTE.drop, 0, 1.06],
-    ], 0, 12)
+        [-0.01, ROSETTE.radius, SHADE], [0.012, ROSETTE.radius, 0.95], [0.036, 0.13, 0.9],
+        [0.068, 0.06, 1.05], [ROSETTE.drop, 0, 1.06],
+    ], 0, 9)
 }
 
 // Ceiling medallion around a fixture canopy: a turned ring whose clear
