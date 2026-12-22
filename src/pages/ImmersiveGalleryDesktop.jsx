@@ -85,7 +85,7 @@ import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
-import { compileInSlices, museumWarmDraw } from '../components/museum/museumCompileSlices'
+import { compileInSlices, museumWarmDraw, uploadMuseumTextures } from '../components/museum/museumCompileSlices'
 import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
 import MuseumEmoteWheel from '../components/museum/MuseumEmoteWheel'
 import MuseumJoinOptions from '../components/museum/MuseumJoinOptions'
@@ -482,20 +482,28 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
     const [programsReady, setProgramsReady] = useState(false)
 
     // The entrance veil is up until the first frame. Link the initial scene's
-    // programs in parallel first so that frame does not block on each link.
+    // programs in parallel first, and draw what the visitor will see as they
+    // come ready, one a frame into a single pixel (museumWarmDraw): all in the
+    // first frame, the page stood still behind its veil for three seconds.
     // Start after this commit's passive effects, which install the reflection
-    // environment every lit program depends on; recompile if it changes.
+    // environment every lit program depends on; begin again if it changes.
     useEffect(() => {
         let cancelled = false
-        const compile = () => {
-            const environment = scene.environment
-            compileMuseumPrograms(gl, scene, camera, scene).then(() => {
+        const nextFrame = () => new Promise(resolve => window.requestAnimationFrame(resolve))
+        const open = async () => {
+            let environment
+            do {
+                environment = scene.environment
+                let linked = false
+                const compiled = compileMuseumPrograms(gl, scene, camera, scene).then(() => { linked = true })
+                void uploadMuseumTextures(gl, scene, { cancelled: () => cancelled || linked }).catch(() => {})
+                await warmMuseumView(gl, scene, camera, { linked: () => linked, cancelled: () => cancelled, nextFrame })
+                await compiled
                 if (cancelled) return
-                if (scene.environment !== environment) compile()
-                else setProgramsReady(true)
-            })
+            } while (scene.environment !== environment)
+            setProgramsReady(true)
         }
-        const timer = window.setTimeout(compile, 0)
+        const timer = window.setTimeout(() => { open().catch(() => { if (!cancelled) setProgramsReady(true) }) }, 0)
         return () => {
             cancelled = true
             window.clearTimeout(timer)
@@ -907,6 +915,34 @@ function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 40
             finish()
         }
     })
+}
+
+// Draws everything in the camera's view once into a single pixel, a program a
+// frame, while the rest are still linking. Gives up after `patience`
+// milliseconds (a lost context never finishes linking): the first real frame
+// then does what is left.
+async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame, patience = 9000 }) {
+    camera.updateMatrixWorld()
+    scene.updateMatrixWorld()
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    const objects = []
+    scene.traverseVisible(object => {
+        if ((object.isMesh || object.isPoints || object.isLine || object.isSprite)
+            && (!object.frustumCulled || frustum.intersectsObject(object))) objects.push(object)
+    })
+    if (!objects.length) return
+    const draw = museumWarmDraw(scene, camera, { gl, objects, settled: linked })
+    const started = performance.now()
+    try {
+        while (!cancelled() && performance.now() - started < patience) {
+            await nextFrame()
+            if (cancelled() || draw(gl)) break
+        }
+    } finally {
+        draw.cancel()
+        // Nothing cast a shadow in these.
+        gl.shadowMap.needsUpdate = true
+    }
 }
 
 // Three updates world matrices even for invisible descendants. Closed rooms

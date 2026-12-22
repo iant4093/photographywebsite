@@ -93,11 +93,12 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
 }
 
 // Every texture a scene's materials use (maps and shader uniforms), except
-// render targets, which already live on the GPU.
-export function museumSceneTextures(root) {
+// render targets, which already live on the GPU. `shown` leaves out what is
+// hidden now (a closed room's come with the room).
+export function museumSceneTextures(root, { shown = false } = {}) {
     const found = new Set()
     const add = value => { if (value?.isTexture && !value.isRenderTargetTexture && value.image) found.add(value) }
-    root.traverse(object => {
+    root[shown ? 'traverseVisible' : 'traverse'](object => {
         for (const material of [object.material].flat()) {
             if (!material) continue
             for (const value of Object.values(material)) add(value)
@@ -105,6 +106,21 @@ export function museumSceneTextures(root) {
         }
     })
     return [...found]
+}
+
+// Sends the textures of what `root` shows to the GPU a few milliseconds' worth
+// at a time. Done while its programs link in the background, the first frame
+// finds them there; left to that frame, it took over a second for the gallery's.
+export async function uploadMuseumTextures(gl, root, { cancelled = () => false, slice = 12 } = {}) {
+    let started = now()
+    for (const texture of museumSceneTextures(root, { shown: true })) {
+        if (now() - started > slice) {
+            await new Promise(resolve => setTimeout(resolve, 0))
+            started = now()
+        }
+        if (cancelled()) return
+        gl.initTexture(texture)
+    }
 }
 
 const WARM_LAYER = 1
