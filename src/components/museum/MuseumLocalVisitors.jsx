@@ -402,7 +402,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         place.x = shown.x
         place.z = shown.z
         place.yaw = shown.yaw
-        place.idle = level.secondary && !warp && !jump.airborne && shown.speed < 2.6 && !reducedMotion
+        // Those a little further off turn their heads too; only the small bones of the face are saved for close by.
+        place.idle = (level.secondary || tier === 'mid') && !warp && !jump.airborne && shown.speed < 2.6 && !reducedMotion
         place.strolling = shown.speed > 0.6 && !riding
         place.wall = wallTime
         place.now = now

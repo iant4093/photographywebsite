@@ -13,10 +13,10 @@ export const CAT_SPINE = Object.freeze({ shoulder: 0.25, neck: 0.445, tail: -0.1
 // (negative raises its front end). curl: the back bent round to its left.
 // sh: shoulder joints above the breastbone. fx/fz, bx/bz: where the front and
 // back paws stand. foot: how far the hind feet lie back (1.5 flat on the
-// hock). tuck: paws folded under. tail: raised; wrap: laid round its feet.
+// hock). roll: over onto its side and back (radians). tuck: paws folded under. tail: raised; wrap: laid round its feet.
 const STAND = {
     hy: 0.25, hz: -0.15, hx: 0, pelvis: 0.05, chest: -0.05, neck: -0.92, head: 0.04, curl: 0, sh: -0.02, fx: 0.036, fz: 0.108, bx: 0.046, bz: -0.158,
-    foot: 0.5, tuck: 0, tail: 0.85, wrap: 0, eyes: 1, flat: 0, groom: 0, reach: 0, knead: 0, ears: 0,
+    foot: 0.5, tuck: 0, tail: 0.85, wrap: 0, eyes: 1, flat: 0, groom: 0, reach: 0, knead: 0, ears: 0, roll: 0,
 }
 const SIT = { ...STAND, hy: 0.128, hz: -0.1, pelvis: -0.98, chest: -0.36, neck: -1.12, head: -0.02, sh: -0.03, fx: 0.03, fz: 0.082, bx: 0.078, bz: 0.012, foot: 1.45, tail: 0, wrap: 1 }
 const LOAF = { ...STAND, hy: 0.09, hz: -0.13, pelvis: 0, chest: -0.06, neck: -0.85, head: 0.05, sh: 0.03, fz: 0.1, bx: 0.07, bz: -0.03, foot: 1.5, tuck: 1, tail: 0, wrap: 1, eyes: 0.4, flat: 1 }
@@ -26,6 +26,8 @@ export const CAT_POSES = Object.freeze({
     sit: SIT,
     groom: { ...SIT, neck: -0.72, head: 0.3, eyes: 0.35, groom: 1 },
     loaf: LOAF,
+    // Flopped over on its back, paws in the air.
+    roll: { ...LOAF, hy: 0.088, neck: -0.5, head: 0.45, curl: 0.45, tuck: 1, eyes: 0.8, wrap: 0, tail: -0.25, ears: 0.2, roll: 2.2 },
     // Curled round with its chin on its hind paws.
     sleep: { ...LOAF, hy: 0.084, hz: -0.09, hx: -0.1, curl: 2.35, chest: 0.02, neck: 0.02, head: 0.25, eyes: 0 },
     // Front paws walked out, rump in the air; then the back humped high.
@@ -44,7 +46,7 @@ export const CAT_POSES = Object.freeze({
 })
 export const CAT_POSE_KEYS = Object.freeze(Object.keys(STAND))
 // How briskly each part follows: the hips lead, the head is quick, the tail trails.
-const RATE = { neck: 8.5, head: 9, eyes: 9, ears: 12, tail: 3.4, wrap: 3.2, chest: 6.2, curl: 3.6, groom: 5, tuck: 6, fz: 7 }
+const RATE = { neck: 8.5, head: 9, eyes: 9, ears: 12, tail: 3.4, wrap: 3.2, chest: 6.2, curl: 3.6, groom: 5, tuck: 6, fz: 7, roll: 3 }
 
 export function createCatPose(name = 'walk') {
     return { value: { ...CAT_POSES[name] }, speed: Object.fromEntries(CAT_POSE_KEYS.map(key => [key, 0])) }

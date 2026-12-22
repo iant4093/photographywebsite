@@ -69,7 +69,7 @@ export function museumCatRoute(layout) {
         { at: [-1.7, along(0.06)] },
         { at: [-0.8, along(0.16)], rest: { pose: 'loaf', seconds: 32 } },
         { at: [1.3, along(0.3)] },
-        { at: [2.4, along(0.36)], rest: { pose: 'sit', seconds: 12 } },
+        { at: [2.4, along(0.36)], rest: { pose: 'roll', seconds: 12 } },
         { at: [0.6, along(0.52)] },
         { at: [-1.1, along(0.66)], rest: { pose: 'loaf', seconds: 26 } },
         { at: [1.2, along(0.86)] },
@@ -152,7 +152,8 @@ function catCorner(into, out, size, u) {
 
 // What it does through a rest: stands a moment, settles down, and gets up
 // again before it leaves. After a nap (it curls right round for the middle of
-// one) it bows into a long stretch, then humps its back.
+// one) it bows into a long stretch, then humps its back. In one place it likes
+// the floor so well that it flops over and rolls about on its back.
 export function museumCatRestPose(pose, elapsed, seconds) {
     const left = seconds - elapsed
     if (pose === 'loaf') {
@@ -166,6 +167,7 @@ export function museumCatRestPose(pose, elapsed, seconds) {
         return 'sleep'
     }
     if (elapsed < 0.35 || left < 0.75) return 'stand'
+    if (pose === 'roll') return elapsed < 1.5 || left < 1.8 ? 'sit' : elapsed < 2.5 || left < 2.9 ? 'loaf' : 'roll'
     if (pose === 'groom' && (elapsed < 1.9 || left < 2)) return 'sit'
     return pose
 }
