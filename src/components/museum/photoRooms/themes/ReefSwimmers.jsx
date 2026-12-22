@@ -169,8 +169,10 @@ function Crabs({ quality }) {
         const { matrix, turn, euler, at, scale } = work
         const swim = mesh.userData.swim
         crabs.forEach((crab, index) => {
-            const [cos, sin] = [Math.cos(crab.way), Math.sin(crab.way)]
-            const [x, z] = [crab.x + cos * crab.along, crab.z + sin * crab.along]
+            const cos = Math.cos(crab.way)
+            const sin = Math.sin(crab.way)
+            const x = crab.x + cos * crab.along
+            const z = crab.z + sin * crab.along
             const close = Math.hypot(camera.position.x - x, camera.position.z - z) < 1.9
             crab.wait -= dt * (close ? 6 : 1)
             // It stands a while, then scuttles sideways somewhere else, in a rush if crowded.

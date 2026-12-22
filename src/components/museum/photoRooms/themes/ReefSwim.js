@@ -64,10 +64,13 @@ export function stepSchool(school, t, dt, threats, calm = false) {
     }
     const since = t - school.alarm
     const roll = t * 0.11 + school.seed
-    const [rc, rs] = [Math.cos(roll), Math.sin(roll)]
+    const rc = Math.cos(roll)
+    const rs = Math.sin(roll)
     const cruise = Math.abs(school.speed)
     for (let i = 0; i < count; i += 1) {
-        const [x, y, z] = [i * 3, i * 3 + 1, i * 3 + 2]
+        const x = i * 3
+        const y = x + 1
+        const z = x + 2
         // Its place in the school, which turns slowly inside out; those behind come later along the leader's track.
         const back = place[z] / metres * Math.sign(school.speed)
         schoolPath(school, school.u + back, lead)
@@ -88,15 +91,20 @@ export function stepSchool(school, t, dt, threats, calm = false) {
         ax *= hold; ay *= hold; az *= hold
         let fright = 0
         if (since < 2.4) {
-            const [dx, dy, dz] = [at[x] - school.alarmAt.x, at[y] - school.alarmAt.y, at[z] - school.alarmAt.z]
+            const dx = at[x] - school.alarmAt.x
+            const dy = at[y] - school.alarmAt.y
+            const dz = at[z] - school.alarmAt.z
             const d = Math.hypot(dx, dy, dz) + 0.05
             // The shock crosses the school at 7 m/s; each bolts as it arrives.
-            const own_ = since - d / 7
-            if (own_ > 0) fright = Math.exp(-own_ * 5.5) * 26 / d
+            const felt = since - d / 7
+            if (felt > 0) fright = Math.exp(-felt * 5.5) * 26 / d
             ax += dx * fright; ay += dy * fright * 0.6; az += dz * fright
         }
-        for (const threat of threats) {
-            const [dx, dy, dz] = [at[x] - threat.x, at[y] - threat.y, at[z] - threat.z]
+        for (let which = 0; which < threats.length; which += 1) {
+            const threat = threats[which]
+            const dx = at[x] - threat.x
+            const dy = at[y] - threat.y
+            const dz = at[z] - threat.z
             const d = Math.hypot(dx, dy, dz) + 0.05
             if (d < threat.reach) {
                 const f = (1 - d / threat.reach) * 22 / d
@@ -105,7 +113,9 @@ export function stepSchool(school, t, dt, threats, calm = false) {
             }
         }
         // Never through the glass, the sand or each other's surface.
-        const [ex, ey, ez] = [at[x] / GLASS.rx, Math.max(0, at[y]) / GLASS.ry, (at[z] - GLASS.z) / GLASS.rz]
+        const ex = at[x] / GLASS.rx
+        const ey = Math.max(0, at[y]) / GLASS.ry
+        const ez = (at[z] - GLASS.z) / GLASS.rz
         const shell = Math.hypot(ex, ey, ez)
         if (shell < 1.16) {
             const f = (1.16 - shell) * 90
@@ -127,7 +137,8 @@ export function stepSchool(school, t, dt, threats, calm = false) {
         }
         // It turns its nose after the way it moves, quicker in a fright.
         const ease = 1 - Math.exp(-dt * (4.5 + fright))
-        const [fx, fz] = [face[x], face[z]]
+        const fx = face[x]
+        const fz = face[z]
         face[x] = lerp(face[x], move[x] / speed, ease)
         face[y] = lerp(face[y], clamp(move[y] / speed, -0.55, 0.55), ease)
         face[z] = lerp(face[z], move[z] / speed, ease)
@@ -146,7 +157,8 @@ export function pose(matrix, position, face, roll, size) {
     forward.copy(face).normalize()
     right.set(forward.z, 0, -forward.x).normalize()
     up.crossVectors(forward, right)
-    const [c, s] = [Math.cos(roll), Math.sin(roll)]
+    const c = Math.cos(roll)
+    const s = Math.sin(roll)
     later.copy(right).multiplyScalar(c).addScaledVector(up, s)
     up.multiplyScalar(c).addScaledVector(right, -s)
     matrix.makeBasis(later.multiplyScalar(size), up.multiplyScalar(size), forward.multiplyScalar(size)).setPosition(position)

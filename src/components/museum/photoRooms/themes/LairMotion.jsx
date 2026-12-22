@@ -39,7 +39,7 @@ function HangingLamps({ quality, ambience, darkSteel, warm }) {
     const meshes = useRef([])
     const beams = useRef([])
     // Each hangs on a rod of its own length, so each has its own beat.
-    const lamps = useMemo(() => LAMPS.map(([x, z], index) => ({ at: [x, PIVOT, z], x: 0.03 * (index % 2 ? 1 : -1), z: 0.02, speedX: 0, speedZ: 0, stiffness: 7.2 + index * 0.55, phase: index * 2.1 })), [])
+    const lamps = useMemo(() => LAMPS.map(([x, z], index) => ({ at: new THREE.Vector3(x, PIVOT, z), x: 0.03 * (index % 2 ? 1 : -1), z: 0.02, speedX: 0, speedZ: 0, stiffness: 7.2 + index * 0.55, phase: index * 2.1 })), [])
     const work = useMemo(() => ({ push: { x: 0, z: 0 }, base: new THREE.Matrix4(), part: new THREE.Matrix4(), turn: new THREE.Quaternion(), euler: new THREE.Euler(), one: new THREE.Vector3(1, 1, 1), at: new THREE.Vector3() }), [])
     useFrame(({ clock }, delta) => {
         const t = clock.elapsedTime
@@ -52,7 +52,7 @@ function HangingLamps({ quality, ambience, darkSteel, warm }) {
             push.z = shake * 0.8 * Math.sin(t * 2.2 + lamp.phase * 1.7) * Math.sin(t * 0.29 + lamp.phase * 2)
             swingLamp(lamp, push, dt)
             turn.setFromEuler(euler.set(lamp.x, 0, lamp.z))
-            base.compose(at.set(...lamp.at), turn, one)
+            base.compose(at.copy(lamp.at), turn, one)
             meshes.current[0]?.setMatrixAt(index, part.copy(base).multiply(HANG.rod))
             meshes.current[1]?.setMatrixAt(index, part.copy(base).multiply(HANG.shade))
             meshes.current[2]?.setMatrixAt(index, part.copy(base).multiply(HANG.bulb))
