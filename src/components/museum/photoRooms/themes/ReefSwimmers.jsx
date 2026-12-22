@@ -297,7 +297,7 @@ export function ReefSwimmers({ quality }) {
         visitor.pace += (pace - visitor.pace) * (1 - Math.exp(-dt * (pace > visitor.pace ? 9 : 1.4)))
         visitor.still = visitor.pace < 0.25 ? visitor.still + dt : 0
         visitor.x = camera.position.x; visitor.y = camera.position.y + 0.6; visitor.z = camera.position.z
-        visitor.reach = visitor.pace > 0.3 ? 3.6 + 1.3 * Math.min(3.5, visitor.pace) : 0
+        visitor.reach = visitor.pace > 0.3 ? 6.6 + 1.5 * Math.min(3.5, visitor.pace) : 0
         visitor.lure = THREE.MathUtils.smoothstep(visitor.still, 2.5, 6)
     })
     const time = useRef(swimmerLight.time)

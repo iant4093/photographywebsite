@@ -1451,7 +1451,7 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
             playMuseumSound('pop', { at: tankAt, volume: 0.55 })
         }
         // The lamp in the lid comes up for the meal and dies down after it.
-        lamp.current.opacity = 0.16 + 0.5 * THREE.MathUtils.smoothstep(age, 0, 0.5) * (1 - THREE.MathUtils.smoothstep(age, FEED_SECONDS - 2, FEED_SECONDS + 1))
+        lamp.current.opacity = 0.1 + 0.2 * THREE.MathUtils.smoothstep(age, 0, 0.5) * (1 - THREE.MathUtils.smoothstep(age, FEED_SECONDS - 2, FEED_SECONDS + 1))
         for (const one of shoal) {
             stepTankFish(one, t, dt, age)
             const speed = one.move.length()
