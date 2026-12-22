@@ -14,9 +14,11 @@ export function WinterGround({ winter, light, visible, level = null, needles = n
     const { lying, field, solid, prints, fir, firs, lights } = winter
     const bearing = useMemo(() => [light[0], light[2]], [light])
     const snow = useMemo(() => snowMaterial({ sun: bearing, color: tone }), [bearing, tone])
+    const deep = useMemo(() => snowMaterial({ sun: bearing, color: tone, solid: true }), [bearing, tone])
     const boughs = useMemo(() => fir ? needles?.() ?? treeMaterial(boughTexture(true), { color: '#93b8a2' }) : null, [fir, needles])
-    useLayoutEffect(() => () => { snow.dispose(); boughs?.dispose() }, [snow, boughs])
+    useLayoutEffect(() => () => { snow.dispose(); deep.dispose(); boughs?.dispose() }, [snow, deep, boughs])
     return <group name="winter-ground">
+        {field?.().userData.deep && <mesh name="snow-deep" geometry={field().userData.deep} material={deep} renderOrder={-1} dispose={null} />}
         {field && <mesh name="snow" geometry={field()} material={snow} renderOrder={0.5} dispose={null} />}
         {solid && <mesh name="snow-lying" geometry={solid()} material={snow} dispose={null} />}
         <SnowTracks old={prints?.() ?? null} light={bearing} heightAt={lying} visible={visible} />

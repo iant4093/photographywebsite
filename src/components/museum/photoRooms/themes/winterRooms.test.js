@@ -9,8 +9,12 @@ describe('lying snow', () => {
         const field = snowField({ low: [0, 0], high: [4, 4], step: 0.5, depth: x => Math.max(0, x - 2) * 0.1 })
         const colour = field.getAttribute('color')
         const position = field.getAttribute('position')
-        expect(field.index.count / 6).toBe(32)
-        for (const at of field.index.array) expect(position.getX(at)).toBeGreaterThanOrEqual(2)
+        // What is too deep to see through is a sheet of its own, on the same points.
+        const { deep } = field.userData
+        expect(deep.getAttribute('position')).toBe(position)
+        expect((field.index.count + deep.index.count) / 6).toBe(32)
+        for (const at of [...field.index.array, ...deep.index.array]) expect(position.getX(at)).toBeGreaterThanOrEqual(2)
+        for (const at of deep.index.array) expect(colour.getW(at)).toBe(1)
         expect(colour.getW(4)).toBe(0)
         expect(colour.getW(8)).toBeCloseTo(1, 2)
     })

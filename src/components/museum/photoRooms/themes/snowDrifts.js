@@ -32,9 +32,13 @@ const SNOW_EDGE = /* glsl */`#include <color_fragment>
 // `sun`: where the light comes from, [x, z]. It writes depth though its edge is
 // see-through: what lies under it (the floor's painted shade, the feet of
 // things) must stay under it.
-export function snowMaterial({ sun = [-1, -1], color = '#ccd7e8' } = {}) {
+// `solid`: for snow too deep to see through (snowField's `userData.deep`): drawn
+// first and as it is, so nothing under it is worked out for nothing. (Its odd
+// blending is only so that three gives it the same shader.)
+export function snowMaterial({ sun = [-1, -1], color = '#ccd7e8', solid = false } = {}) {
     const material = new THREE.MeshStandardMaterial({ color, roughness: 0.92, emissive: '#2a3448', emissiveIntensity: 0.16,
-        vertexColors: true, transparent: true, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 })
+        vertexColors: true, transparent: !solid, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2,
+        ...(solid ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor } : {}) })
     const bearing = { value: new THREE.Vector2(...sun).normalize() }
     material.defaultAttributeValues = { color: [1, 1, 1, 1] }
     material.onBeforeCompile = shader => {
@@ -103,17 +107,27 @@ export function snowField({ low: [x0, z0], high: [x1, z1], step = 0.25, base = 0
         const round = (height(row - 2, column) + height(row + 2, column) + height(row, column - 2) + height(row, column + 2)) / 4
         tint(colours, at, 0.14 + (round - heights[at]) * 14, smoothstep(heights[at], 0, 0.075))
     }
+    // Squares that hide the ground wholly, and those it shows through.
     const index = []
+    const deep = []
     for (let row = 0; row < rows; row += 1) for (let column = 0; column < columns; column += 1) {
         const a = row * across + column
         if (heights[a] + heights[a + 1] + heights[a + across] + heights[a + across + 1] <= 0) continue
-        index.push(a, a + across, a + 1, a + 1, a + across, a + across + 1)
+        const covers = [a, a + 1, a + across, a + across + 1].every(corner => colours[corner * 4 + 3] === 255)
+        ;(covers ? deep : index).push(a, a + across, a + 1, a + 1, a + across, a + across + 1)
     }
     const field = new THREE.BufferGeometry()
     field.setAttribute('position', new THREE.BufferAttribute(position, 3))
     field.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(colours.buffer), 4, true))
-    field.setIndex(index)
+    field.setIndex([...index, ...deep])
     field.computeVertexNormals()
+    if (deep.length) {
+        const cover = new THREE.BufferGeometry()
+        for (const [name, attribute] of Object.entries(field.attributes)) cover.setAttribute(name, attribute)
+        cover.setIndex(deep)
+        field.setIndex(index)
+        field.userData.deep = cover
+    }
     return field
 }
 
