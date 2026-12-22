@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { mergeMuseumPlacedParts } from './museumHallFinish'
 import { museumWheelchairFlameMaterial, museumWheelchairMaterials } from './museumWheelchairMaterials'
-import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, LEGS, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED,
+import { createMuseumRiderDrive, museumRiderView } from './museumRiderDrive'
+import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, HANDS, LEGS, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED,
     REAR_WHEEL_AT, REAR_WHEELS, ROCKETS, SEAT, SHOES, SIDES } from './museumWheelchairModel'
 
 // The rider's denim and shoe leather: the gallery's shared finish, in the
@@ -142,6 +143,41 @@ export function MuseumWheelchairLegs({ trousers = CLOTHING, shoes = SHOE_MATERIA
     </group>
 }
 
+// The player's own hands in first person. They rest on the ends of the
+// armrests, go down to the push-rims to drive and brake, and hold on tight
+// when the rockets light. The wheels are out of sight beside the player, so
+// the whole stroke is brought forward to where it can be seen.
+const REST = [0.392, 0.93, -0.47]
+const RIM = [0.535, 0.45, -0.3]
+const RIM_RADIUS = 0.38
+function placeHand(hand, side, stroke, drive, time) {
+    const onRim = Math.max(drive.push, drive.brake) * (1 - drive.brace)
+    const radius = RIM_RADIUS + 0.15 * stroke.off
+    const shake = drive.brace * 0.004
+    const lerp = THREE.MathUtils.lerp
+    hand.position.set(
+        side * lerp(REST[0], RIM[0] + 0.03 * stroke.off, onRim) + shake * Math.sin(time * 67 + side),
+        lerp(REST[1], RIM[1] + radius * Math.cos(stroke.angle), onRim) + 0.07 * Math.sin(Math.PI * onRim) + shake * Math.sin(time * 83),
+        lerp(REST[2] - 0.035 * drive.brace, RIM[2] - radius * Math.sin(stroke.angle), onRim))
+    // Down over the rim as it pushes; flat along the armrest otherwise.
+    hand.rotation.set(
+        lerp(-0.06 - 0.12 * drive.brace, -0.5 - 0.55 * stroke.angle + 0.35 * stroke.off, onRim),
+        side * lerp(0.1, 0.2, onRim), side * lerp(-0.05, -0.35 + 0.25 * stroke.off, onRim))
+}
+
+function MuseumWheelchairHands({ drive }) {
+    const hands = useRef([])
+    useFrame(({ clock }) => {
+        hands.current.forEach((hand, index) => {
+            if (hand) placeHand(hand, SIDES[index], drive.sides[index].stroke, drive, clock.elapsedTime)
+        })
+    })
+    return SIDES.map((side, index) => <group key={side} ref={element => { hands.current[index] = element }} rotation-order="YXZ">
+        <mesh geometry={HANDS[side].glove} material={SHOE_MATERIAL} />
+        <mesh geometry={HANDS[side].sleeve} material={CLOTHING} />
+    </group>)
+}
+
 function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
     const group = useRef(null)
     const leftWheel = useRef(null)
@@ -149,30 +185,63 @@ function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
     const rider = useRef(null)
     const thrust = useRef(0)
     const travel = useRef(null)
+    const [drive] = useState(createMuseumRiderDrive)
+    // The player moves a ridden chair after this component's frame. Stand it
+    // where it is when the frame is drawn, not a frame behind: at full boost
+    // that is a hand's length between the rider's eyes and the armrests.
+    useLayoutEffect(() => {
+        const holder = group.current
+        holder.updateMatrixWorld = function (force) {
+            this.position.set(chair.position[0], chair.position[1], chair.position[2])
+            this.rotation.y = chair.rotationY
+            THREE.Group.prototype.updateMatrixWorld.call(this, force)
+        }
+        return () => { delete holder.updateMatrixWorld }
+    }, [chair])
     useFrame((_, frameDelta) => {
         if (!group.current) return
-        // The chair's own speed (it is driven elsewhere) lights the rockets.
-        const last = travel.current
+        // The chair's own speed (it is driven elsewhere) lights the rockets
+        // and moves the rider's hands.
         const delta = Math.max(frameDelta, 1e-3)
-        const speed = last ? Math.hypot(chair.position[0] - last[0], chair.position[2] - last[1]) / delta : 0
-        travel.current = [chair.position[0], chair.position[2]]
-        thrust.current = ride.current === chair.id && speed < 40 ? museumWheelchairThrust(speed) : 0
-        group.current.position.set(...chair.position)
-        group.current.rotation.y = chair.rotationY
+        const last = travel.current ??= { x: chair.position[0], z: chair.position[2], yaw: chair.rotationY, speed: 0, turn: 0, acceleration: 0 }
+        const dx = (chair.position[0] - last.x) / delta
+        const dz = (chair.position[2] - last.z) / delta
+        const moved = Math.hypot(dx, dz)
+        const speed = moved < 40 ? moved : 0
+        const riding = ride.current === chair.id
+        thrust.current = riding ? museumWheelchairThrust(speed) : 0
+        if (riding) {
+            const before = last.speed
+            const ahead = speed ? -(dx * Math.sin(chair.rotationY) + dz * Math.cos(chair.rotationY)) : 0
+            const turned = Math.atan2(Math.sin(chair.rotationY - last.yaw), Math.cos(chair.rotationY - last.yaw)) / delta
+            last.speed = THREE.MathUtils.damp(last.speed, ahead, 12, delta)
+            last.turn = THREE.MathUtils.damp(last.turn, THREE.MathUtils.clamp(turned, -6, 6), 10, delta)
+            last.acceleration = THREE.MathUtils.damp(last.acceleration, THREE.MathUtils.clamp((last.speed - before) / delta, -14, 14), 9, delta)
+            drive.update(Math.min(delta, 0.1), last.speed, last.turn, last.acceleration)
+        } else if (last.speed || drive.push) {
+            last.speed = last.turn = last.acceleration = 0
+            drive.reset()
+        }
+        last.x = chair.position[0]
+        last.z = chair.position[2]
+        last.yaw = chair.rotationY
         const turn = museumWheelTurnOffset(chair.turnAngle)
         leftWheel.current.rotation.z = chair.wheelAngle + turn
         rightWheel.current.rotation.z = chair.wheelAngle - turn
         const occupied = ride.current === chair.id
-        rider.current.visible = occupied
+        rider.current.visible = occupied && !museumRiderView.selfShown
+        // Knees swing out a touch in a turn.
+        rider.current.rotation.z = THREE.MathUtils.clamp(-last.speed * last.turn * 0.003, -0.05, 0.05)
         const visitorColliders = visitorCollidersRef?.current
         const riddenElsewhere = visitorColliders?.world === world && visitorColliders?.riddenChairIds?.has(chair.id)
         group.current.visible = occupied || !riddenElsewhere
     })
     return <group ref={group} name={chair.id} position={chair.position} rotation={[0, chair.rotationY, 0]} dispose={null}>
         <MuseumWheelchairChassis leftWheel={leftWheel} rightWheel={rightWheel} thrust={thrust} />
-        {/* Armrests frame the level view; legs and footrests are visible below. */}
+        {/* Armrests and hands frame the level view; legs and footrests are visible below. */}
         <group ref={rider} visible={false}>
             <MuseumWheelchairLegs />
+            <MuseumWheelchairHands drive={drive} />
         </group>
     </group>
 }

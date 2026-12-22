@@ -22,6 +22,7 @@ import {
 import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
+import { museumRiderView } from './museumRiderDrive'
 import { MUSEUM_AVATARS, museumAvatarForRosterVisitor, museumAvatarPreviewView, museumAvatarSeed } from '../../utils/museumAvatars'
 import { museumCrowdDetail, museumCrowdLodProfile, museumCrowdUpdateDue, museumVisitorInView, planMuseumCrowdLod } from '../../utils/museumCrowdLod'
 import { museumEmoteAt, museumEmoteEffect } from '../../utils/museumEmotes'
@@ -216,6 +217,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     // this visitor's slot so reduced-rate updates spread over frames.
     const lodDetail = useRef(null)
     useEffect(() => () => lod.current?.entries.delete(visitor.id), [lod, visitor.id])
+    useEffect(() => (self ? () => { museumRiderView.selfShown = false } : undefined), [self])
     const avatar = museumAvatarForRosterVisitor(visitor)
 
     useFrame(({ camera }, frameDelta) => {
@@ -262,6 +264,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         else updateMuseumVisitorVisibility(shown, drawnFrom.position, warp ?? shown)
         const actor = actorRef.current
         root.current.visible = Boolean(shown.visible && actor)
+        if (self) museumRiderView.selfShown = root.current.visible
         contactShadows.current.visible = false
         const presence = visitorPresence(visitor, now)
         // A fading visitor is no longer in anyone's way.
