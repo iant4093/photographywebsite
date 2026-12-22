@@ -178,8 +178,8 @@ function archParts() {
 
 // Where each stands: [x, z, turn]. All beyond 1.7 times the dome's reach, where nothing swims a round.
 export const WRECK = { x: -19.3, z: -31.2, turn: 0.55, list: 0.24, sunk: -0.7 }
-export const PINNACLES = [[14.5, -36, 9.5, 2.4, 3], [30, -14, 11.5, 2.9, 5], [-29.5, -9, 9, 2.6, 8], [-31, 5, 12, 3, 12], [-13, 15, 9, 2.3, 4], [6, 19, 7, 2.1, 7], [23, 16, 11.5, 2.8, 9], [31, -30, 13, 3.2, 14]]
-export const ARCH = { x: 24.5, z: -30, turn: -0.75 }
+export const PINNACLES = [[14.5, -36, 9.5, 2.4, 3], [30, -14, 11.5, 2.9, 5], [-29.5, -9, 9, 2.6, 8], [-31, 5, 12, 3, 12], [-13, 15, 9, 2.3, 4], [6, 19, 7, 2.1, 7], [18, 17, 11.5, 2.8, 9], [31, -30, 13, 3.2, 14]]
+export const ARCH = { x: 25, z: -30.5, turn: -0.75 }
 
 // Seen again by the wreck's lights: a point in its own frame, in the room.
 export function wreckMatrix() {
