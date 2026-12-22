@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { MUSEUM_AVATAR_JOG, MUSEUM_AVATAR_RUN, MUSEUM_JOG_CYCLE, museumJogWeight, MUSEUM_RUN_BLEND, MUSEUM_RUN_CYCLE, museumGaitRate, museumRunArm, museumRunFoot, museumRunGait, museumRunPersonality,
+import { createMuseumPace, MUSEUM_AVATAR_JOG, MUSEUM_AVATAR_RUN, MUSEUM_JOG_CYCLE, museumJogWeight, MUSEUM_RUN_BLEND, MUSEUM_RUN_CYCLE, museumGaitRate, museumRunArm, museumRunFoot, museumRunGait, museumRunPersonality,
     museumRunWeight } from './museumAvatarRun'
 
 const { stance, speed, cadence, ball } = MUSEUM_AVATAR_RUN
@@ -102,4 +102,15 @@ it('jogs at the gallery\'s everyday pace: planted feet keep up with the floor, b
     expect(speeds[27] / rates[27]).toBeCloseTo(MUSEUM_JOG_CYCLE)
     // The walk alone would need two and a quarter strides a second here.
     expect(Math.max(...rates)).toBeLessThan(1.85)
+})
+
+it('turns the legs round within a sixth of a second when the direction changes, and otherwise keeps the pace asked for', () => {
+    const ease = createMuseumPace()
+    const forward = Array.from({ length: 20 }, () => ease(1.4, 1 / 60))
+    const back = Array.from({ length: 30 }, () => ease(-1.2, 1 / 60))
+    const steps = back.map((value, index) => Math.abs(value - (index ? back[index - 1] : 1.4)))
+    expect(forward.at(-1)).toBeCloseTo(1.4)
+    expect(Math.max(...steps)).toBeLessThan(0.5)
+    expect(back[11]).toBeCloseTo(-1.2)
+    expect(ease(-2, 1 / 60)).toBeCloseTo(-2)
 })

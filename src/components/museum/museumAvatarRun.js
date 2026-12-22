@@ -176,6 +176,26 @@ export function createMuseumSpring(stiffness, ratio) {
     })
 }
 
+// The legs' signed pace (cycles a second, - backwards). It follows `pace` as it
+// is, except when the direction changes: then the legs wind down and back up
+// the other way over a sixth of a second rather than reversing in a frame.
+export function createMuseumPace() {
+    let value = 0
+    let from = 0
+    let turned = 1
+    let backward = false
+    return (pace, delta) => {
+        if (pace < 0 !== backward) {
+            backward = pace < 0
+            turned = 0
+            from = value
+        }
+        turned = Math.min(1, turned + delta * 6)
+        value = lerp(from, pace, smoothstep(turned, 0, 1))
+        return value
+    }
+}
+
 // A small seeded generator (mulberry32).
 export function museumRunRandom(seed) {
     let state = (seed >>> 0) || 0x9e3779b9

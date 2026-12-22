@@ -23,7 +23,7 @@ import { createMuseumAvatarStance } from './museumAvatarStance'
 import { createMuseumAvatarSteps } from './museumAvatarSteps'
 import { createMuseumAvatarBenchPose } from './museumAvatarBench'
 import { createMuseumAvatarJump } from './museumAvatarJump'
-import { MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, museumRunClip, museumRunWeight } from './museumAvatarRun'
+import { createMuseumPace, MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, museumRunClip, museumRunWeight } from './museumAvatarRun'
 import { museumLooseWalk, museumRelaxedClip, museumRelaxedFingers } from './museumAvatarWalk'
 import { createMuseumAvatarRider } from './museumAvatarRider'
 import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
@@ -320,8 +320,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     let walkWeight = 0
     let runWeight = 0
     let jogWeight = 0
-    let rate = 0
-    let turnaround = 1
+    const easePace = createMuseumPace()
     // The stride holds still in the air, so a running jump keeps its split.
     let airHold = 0
     let emoteWeight = 0
@@ -411,10 +410,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 // One shared cycle: the cadence and stride both grow with speed, so a planted foot keeps pace with the floor.
                 const pace = (locomotion.state.backward ? -1 : 1)
                     * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle, jogWeight, jogging.cycle), 3.2) * (1 - airHold)
-                // Changing between forwards and backwards, the legs wind down and back up rather than reversing in a frame.
-                if (pace * rate < 0) turnaround = 0
-                turnaround = Math.min(1, turnaround + delta * 5)
-                rate = turnaround < 1 ? MathUtils.lerp(rate, pace, turnaround * turnaround) : pace
+                const rate = easePace(pace, delta)
                 walk.setEffectiveWeight(walkWeight * (1 - jogWeight) * (1 - runWeight)).setEffectiveTimeScale(rate * walkDuration)
                 jog.setEffectiveWeight(walkWeight * jogWeight * (1 - runWeight))
                 run.setEffectiveWeight(walkWeight * runWeight)
