@@ -1,9 +1,10 @@
 /* eslint-disable react-hooks/immutability -- Three.js scene environment state is managed by the renderer lifecycle. */
 import { useFrame, useThree } from '@react-three/fiber'
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { museumSeason } from '../../utils/museumDaylight'
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
@@ -1162,11 +1163,15 @@ export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room,
     </>
 })
 
+const MuseumFestiveDecor = lazy(() => import('./MuseumFestiveDecor'))
+
 export default memo(function MuseumDressing({ layout, materials, LabelPlane, WoodMaterial, reflectionsEnabled = true }) {
+    // At the end of the year dressed firs stand in for the lobby's two plants.
+    const [festive] = useState(() => museumSeason().festive)
     const staticPlants = useMemo(() => [
-        ...layout.dressing.lobbyPlants,
+        ...(festive ? [] : layout.dressing.lobbyPlants),
         ...layout.dressing.hallPlants,
-    ], [layout.dressing.hallPlants, layout.dressing.lobbyPlants])
+    ], [festive, layout.dressing.hallPlants, layout.dressing.lobbyPlants])
     const hallLayout = useMemo(() => ({ desk: layout.desk, rooms: [], displays: layout.dressing.displays.filter(display => !display.roomId) }), [layout])
     const sconcePlacements = useMemo(
         () => [...museumHallSconcePlacements(layout), ...museumHallEndSconces(layout)],
@@ -1180,6 +1185,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
             <LobbyWallPieces layout={layout} />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={staticPlants} materials={materials} />
+            {festive && <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} /></Suspense>}
             <ReadingRoomDetails layout={hallLayout} />
             <MuseumDisplayBatch displays={hallLayout.displays} materials={materials} />
             {/* Place sconces on the solid wall between galleries, clear of the
