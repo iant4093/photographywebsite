@@ -909,48 +909,44 @@ function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 40
     })
 }
 
-function renderMuseumWarmup(gl, scene, camera) {
-    const scissor = gl.getScissor(new THREE.Vector4())
-    const scissorTest = gl.getScissorTest()
-    try {
-        gl.setScissorTest(true)
-        gl.setScissor(0, 0, 1, 1)
-        gl.render(scene, camera)
-    } finally {
-        gl.setScissor(scissor)
-        gl.setScissorTest(scissorTest)
-    }
-}
-
 // Three updates world matrices even for invisible descendants. Closed rooms
 // and the gallery on the other side of a portal can skip that entire walk.
 function updateVisibleGroupMatrices(force) {
     if (this.visible) THREE.Group.prototype.updateMatrixWorld.call(this, force)
 }
 
-function prewarmMuseumRoomInterior(gl, scene, camera, room) {
-    const roomGroup = scene.getObjectByName(`museum-interior-${room.id}`)
-    if (!roomGroup) return
+// Draws a closed room once into a single pixel, one new shader program per
+// step (museumWarmDraw): all sixteen in one frame stood the gallery still for
+// most of a second as a visitor set off. `step` returns true once it is done.
+function createMuseumRoomWarmup(gl, scene, camera, room) {
+    const interior = scene.getObjectByName(`museum-interior-${room.id}`)
+    const objects = []
+    interior?.traverse(object => {
+        if (object.isMesh || object.isPoints || object.isLine || object.isSprite) objects.push(object)
+    })
+    if (!objects.length) return { step: () => true, cancel() {} }
     const warmCamera = camera.clone()
     const depth = Math.max(3.2, Math.min(room.depth * 0.48, room.depth - 1.4))
     warmCamera.position.set(room.innerX + room.side * depth, 2.45, room.centerZ)
     warmCamera.lookAt(room.outerX - room.side * 0.7, 2.35, room.centerZ)
-
-    // This runs just before the normal scene draw, which replaces the warmup pixel.
-    const visible = roomGroup.visible
-    const culled = []
-    roomGroup.traverse(object => {
-        if (object.frustumCulled) {
-            culled.push(object)
-            object.frustumCulled = false
-        }
-    })
-    roomGroup.visible = true
-    try {
-        renderMuseumWarmup(gl, scene, warmCamera)
-    } finally {
-        roomGroup.visible = visible
-        for (const object of culled) object.frustumCulled = true
+    const draw = museumWarmDraw(scene, warmCamera, { gl, objects })
+    return {
+        cancel: draw.cancel,
+        // Runs just before the normal scene draw, which replaces the warmup pixel.
+        step() {
+            const { visible } = interior
+            const { autoUpdate, needsUpdate } = gl.shadowMap
+            // The hall's shadow map stays as it is: these draws only sample it.
+            gl.shadowMap.autoUpdate = gl.shadowMap.needsUpdate = false
+            interior.visible = true
+            try {
+                return draw(gl)
+            } finally {
+                interior.visible = visible
+                gl.shadowMap.autoUpdate = autoUpdate
+                gl.shadowMap.needsUpdate = needsUpdate
+            }
+        },
     }
 }
 
@@ -6134,6 +6130,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         warmView.current = null
         wingWarmup.current = null
     })
+    const exploring = controlsEnabled.locked || visualPreview || developmentTour || developmentJump
     const pendingRoomWarmup = useRef(null)
     const prepareRoom = useCallback(async (room, signal) => {
         await waitForMuseumVisible(signal)
@@ -6144,32 +6141,46 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // Room preparation is serial. Aborting a visit also releases a job
         // waiting for the next frame while the canvas is paused.
         await new Promise((resolve, reject) => {
+            let warmup = null
             const cancel = () => {
                 pendingRoomWarmup.current = null
+                warmup?.cancel()
                 resolve()
             }
             pendingRoomWarmup.current = () => {
-                signal.removeEventListener('abort', cancel)
                 try {
-                    prewarmMuseumRoomInterior(gl, scene, camera, room)
-                    resolve()
+                    warmup ??= createMuseumRoomWarmup(gl, scene, camera, room)
+                    if (!warmup.step()) return
                 } catch (error) {
+                    pendingRoomWarmup.current = null
+                    warmup?.cancel()
+                    signal.removeEventListener('abort', cancel)
                     reject(error)
+                    return
                 }
+                pendingRoomWarmup.current = null
+                signal.removeEventListener('abort', cancel)
+                resolve()
             }
             signal.addEventListener('abort', cancel, { once: true })
             requestMuseumFrames()
         })
     }, [gl, scene, camera])
-    useFrame(() => {
+    const roomWarmupRest = useRef(0)
+    useFrame((_, delta) => {
         const run = pendingRoomWarmup.current
         if (!run) return
-        pendingRoomWarmup.current = null
+        requestMuseumFrames(2)
+        // A new program can hold its frame up a little: let the pace recover,
+        // and leave room between two of them while somebody is walking.
+        roomWarmupRest.current -= 1
+        if (roomWarmupRest.current > 0 || delta > 0.04) return
+        roomWarmupRest.current = exploring ? 5 : 1
         run()
     })
     const preparationFailed = useCallback(() => onRendererStatus?.('restart'), [onRendererStatus])
-    const exploring = controlsEnabled.locked || visualPreview || developmentTour || developmentJump
-    const prepareNearby = sceneReady && exploring && !wing && !portalBusy
+    // (From behind the start screen on: most of it is done before the first step.)
+    const prepareNearby = sceneReady && !wing && !portalBusy
     const preparedRooms = useMuseumPreparation({
         rooms: layout.rooms,
         initialIds: controlsEnabled.activeRoomIds,
