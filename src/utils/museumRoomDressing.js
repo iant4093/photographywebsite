@@ -48,7 +48,10 @@ export function museumRoomWallDressing(room) {
 export function museumHallWallDressing(layout) {
     const bays = Math.max(1, Math.ceil(layout.rooms.length / 2))
     const front = firstBayZ + baySpacing / 2 + 0.7
-    const tapestries = []
+    // The lobby's long walls: a hanging by the way in, and a pair of lamps about the clock and the mirror.
+    const middle = (layout.dressing?.lobbyPlants?.[0]?.position[2] ?? 11.1) - 2.25
+    const tapestries = [-1, 1].map(side => ({ position: [side * HALL_FACE, MUSEUM_TAPESTRY.hallTop, 4.1], facing: -side * Math.PI / 2, design: side < 0 ? 0 : 1 }))
+    const lamps = [-1, 1].flatMap(side => [-1.9, 1.9].map(way => ({ side, z: middle + way })))
     const arches = []
     const swags = []
     for (const side of [-1, 1]) {
@@ -69,7 +72,7 @@ export function museumHallWallDressing(layout) {
     // Big paper stars hang down the middle, between the chandeliers.
     const stars = Array.from({ length: bays + 1 }, (_, bay) => (bay ? firstBayZ + baySpacing / 2 - bay * baySpacing : (lobbyFrontZ + firstBayZ * 3) / 4))
         .map(z => [0, 6.62, z]).filter(([, , z]) => z > layout.hallBackZ + 14)
-    return { tapestries, arches, swags, stars }
+    return { tapestries, lamps, arches, swags, stars }
 }
 
 // Lamps either side of every arch between an album's bays, on both faces of the wall.

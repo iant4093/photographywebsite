@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { MUSEUM_TAPESTRY } from '../../utils/museumRoomDressing'
 
@@ -172,6 +173,18 @@ function weave(context, left, top, { field, deep, crown, fruit, bloom, border },
     context.restore()
 }
 
+// The cloth breathes on its pole, and billows a little as someone goes by.
+function stir(shader) {
+    Object.assign(shader.uniforms, MUSEUM_AMBIENT_UNIFORMS)
+    shader.vertexShader = `attribute float hang;\nuniform float museumAmbientTime;\nuniform float museumAmbientMotion;\nuniform vec4 museumVisitor;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+            float along = position.x + position.z;
+            float near = (1.0 - smoothstep(0.7, 3.2, distance(position.xz, museumVisitor.xz))) * museumVisitor.w * museumAmbientMotion;
+            float wave = 0.016 * sin(museumAmbientTime * 0.9 + along * 1.7 - position.y * 1.3) + near * (0.10 + 0.05 * sin(museumAmbientTime * 5.0 + along * 5.0 + position.y * 2.0));
+            transformed += normal * hang * hang * max(wave, -0.03);
+        }`)}`
+}
+
 let cloth = null
 export function museumTapestryMaterial() {
     if (cloth) return cloth
@@ -188,7 +201,7 @@ export function museumTapestryMaterial() {
     const texture = new THREE.CanvasTexture(canvas)
     texture.colorSpace = THREE.SRGBColorSpace
     texture.anisotropy = 8
-    cloth = applyMuseumFinish(new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, emissiveMap: texture, emissive: '#ffd9b0', emissiveIntensity: 0.22 }), 'cloth')
+    cloth = applyMuseumFinish(new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, emissiveMap: texture, emissive: '#ffd9b0', emissiveIntensity: 0.22 }), 'cloth', { chain: stir, chainKey: 'tapestry-stir' })
     const steps = SEASONS.map((season, index) => () => weave(context, (index % 2) * CELL[0], Math.floor(index / 2) * CELL[1], season, index === 3, 90 + index * 17))
     const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 2500 }) : callback => setTimeout(callback, 40)
     const next = () => {
@@ -211,12 +224,15 @@ export function createMuseumTapestryGeometry(hangings) {
             const plane = new THREE.PlaneGeometry(1, 1, columns, rows)
             const [points, uvs] = [plane.getAttribute('position'), plane.getAttribute('uv')]
             const colours = new Float32Array(points.count * 3)
+            const hangs = new Float32Array(points.count)
             for (let index = 0; index < points.count; index += 1) {
-                const { at, uv, shade } = shape(uvs.getX(index), 1 - uvs.getY(index))
+                const { at, uv, shade, hang } = shape(uvs.getX(index), 1 - uvs.getY(index))
                 points.setXYZ(index, ...at)
                 uvs.setXY(index, uv[0] / SHEET[0], 1 - uv[1] / SHEET[1])
                 colours.fill(shade, index * 3, index * 3 + 3)
+                hangs[index] = hang
             }
+            plane.setAttribute('hang', new THREE.BufferAttribute(hangs, 1))
             plane.setAttribute('color', new THREE.BufferAttribute(colours, 3))
             plane.computeVertexNormals()
             parts.push(plane.applyMatrix4(place))
@@ -225,19 +241,20 @@ export function createMuseumTapestryGeometry(hangings) {
         const fold = (u, v) => 0.05 + 0.02 * (0.35 + v) * Math.sin(u * 13 + design * 2 + v * 0.8)
         const lit = (u, v) => 0.98 + 0.34 * Math.cos(u * 13 + design * 2 + v * 0.8) * (0.35 + v) * 0.6
         const corner = [(design % 2) * CELL[0], Math.floor(design / 2) * CELL[1]]
-        sheet(16, 3, (u, v) => ({ at: [(u - 0.5) * width, -0.07 - v * height, fold(u, v)], uv: [corner[0] + u * CELL[0], corner[1] + v * CELL[1]], shade: lit(u, v) }))
+        sheet(16, 5, (u, v) => ({ at: [(u - 0.5) * width, -0.07 - v * height, fold(u, v)], uv: [corner[0] + u * CELL[0], corner[1] + v * CELL[1]], shade: lit(u, v), hang: v }))
         const gold = [SHEET[0] * 0.25, SHEET[1] - FOOT / 2]
         const wood = [SHEET[0] * 0.75, SHEET[1] - FOOT / 2]
         // Knotted fringe: every other thread in shadow, their ends uneven.
         sheet(48, 1, (u, v) => {
             const thread = Math.round(u * 48)
-            return { at: [(u - 0.5) * width, -0.06 - height - v * (0.13 - 0.05 * (thread % 2)), fold(u, 1) + 0.008], uv: gold, shade: (thread % 2 ? 0.35 : 1.25) * (v > 0.5 ? 0.8 : 1) }
+            return { at: [(u - 0.5) * width, -0.06 - height - v * (0.13 - 0.05 * (thread % 2)), fold(u, 1) + 0.008], uv: gold, shade: (thread % 2 ? 0.35 : 1.25) * (v > 0.5 ? 0.8 : 1), hang: 1 }
         })
         const solid = (geometry, uv, shade) => {
             const count = geometry.getAttribute('position').count
             const uvs = geometry.getAttribute('uv')
             for (let index = 0; index < count; index += 1) uvs.setXY(index, uv[0] / SHEET[0], 1 - uv[1] / SHEET[1])
             geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(shade), 3))
+            geometry.setAttribute('hang', new THREE.BufferAttribute(new Float32Array(count), 1))
             parts.push(geometry.applyMatrix4(place))
         }
         solid(new THREE.CylinderGeometry(0.032, 0.032, width + 0.26, 7).rotateZ(Math.PI / 2).translate(0, 0, 0.06), wood, 0.9)

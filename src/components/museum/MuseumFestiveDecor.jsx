@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
+import { createMuseumReceptionDesk } from '../../utils/museumReceptionDesk'
 import { firGeometry } from './photoRooms/themes/treeCards'
 import { seeded } from './photoRooms/kit'
 import { bow, compose, evergreen, garlandMaterials, GOLD, merged, RED, star, tinted } from './museumGarlands'
@@ -74,6 +75,20 @@ function build(plants) {
     }
     bow(trim, [0, 4.74, Z - 0.36], 0.17, Math.PI)
     for (const side of [-1, 1]) bow(trim, [side * 2.32, 4.72, Z - 0.36], 0.13, Math.PI)
+    // In swags along the front of the reception desk, under its cornice.
+    const desk = createMuseumReceptionDesk()
+    const front = desk.position[2] + 0.64
+    const counter = desk.position[1] + desk.cornice.bottomY + 0.02
+    for (let swag = 0; swag < 4; swag += 1) {
+        const line = Array.from({ length: 9 }, (_, step) => [(swag + step / 8 - 2) * 1.04, counter - 0.11 * Math.sin(Math.PI * step / 8), front])
+        const curve = evergreen(green, line, random, { size: 0.15, each: 0.045, segments: 1, outward: new THREE.Vector3(0, 0, 1) })
+        for (let index = 0; index < 15; index += 1) {
+            const at = curve.getPointAt((index + 0.5) / 15)
+            if (index % 3) light(at.x, at.y + (random() - 0.5) * 0.05, at.z + 0.07)
+            else trim.push(tinted(new THREE.SphereGeometry(0.022, 8, 6), index % 6 ? GOLD : RED, compose([at.x, at.y - 0.03, at.z + 0.06])))
+        }
+    }
+    for (let end = 0; end <= 4; end += 1) bow(trim, [(end - 2) * 1.04, counter + 0.02, front + 0.07], 0.085)
     // A wreath over each notice board.
     for (const side of [-1, 1]) {
         const [x, y, z] = [side * 3.65, 3.42, Z - 0.21]
@@ -89,13 +104,13 @@ function build(plants) {
     }
     // Greenery along the strings of lights under the cornice (garlandPositions), a bow where they meet.
     const wallX = MUSEUM_DIMENSIONS.hallHalfWidth - MUSEUM_DIMENSIONS.hallWallThickness / 2 - GARLAND.inset + 0.02
-    const front = Z - 0.7
+    const lobbyFront = Z - 0.7
     const back = MUSEUM_DIMENSIONS.firstBayZ + MUSEUM_DIMENSIONS.baySpacing / 2 + 0.75
-    const length = (front - back) / GARLAND.swags
+    const length = (lobbyFront - back) / GARLAND.swags
     for (const side of [-1, 1]) for (let swag = 0; swag < GARLAND.swags; swag += 1) {
-        const line = Array.from({ length: 9 }, (_, step) => [side * wallX, GARLAND.top - GARLAND.sag * Math.sin(Math.PI * step / 8), front - (swag + step / 8) * length])
+        const line = Array.from({ length: 9 }, (_, step) => [side * wallX, GARLAND.top - GARLAND.sag * Math.sin(Math.PI * step / 8), lobbyFront - (swag + step / 8) * length])
         evergreen(green, line, random, { size: 0.26, each: 0.11, outward: new THREE.Vector3(-side, 0, 0) })
-        bow(trim, [side * (wallX - 0.1), GARLAND.top - 0.02, front - swag * length], 0.12, -side * Math.PI / 2)
+        bow(trim, [side * (wallX - 0.1), GARLAND.top - 0.02, lobbyFront - swag * length], 0.12, -side * Math.PI / 2)
     }
     const glow = new THREE.BufferGeometry()
     glow.setAttribute('position', new THREE.Float32BufferAttribute(lights, 3))

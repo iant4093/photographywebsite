@@ -139,7 +139,7 @@ function bloom() {
     })
     const ring = (count, start, options) => Array.from({ length: count }, (_, index) => petal(start + index / count * Math.PI * 2,
         { ...options, lip: options.lip * (1 + 0.09 * Math.sin(index * 2.7 + start)), reach: options.reach * (1 + 0.05 * Math.cos(index * 3.9)) }))
-    const heart = { rows: 2, columns: 10, at: (across, up) => {
+    const heart = { rows: 2, columns: 8, at: (across, up) => {
         // Two turns of a tight furled petal, closing toward the tip.
         const angle = across * Math.PI * 4
         const r = (0.045 + 0.11 * across) * (1.05 - 0.62 * up * up)
@@ -147,8 +147,8 @@ function bloom() {
     } }
     return sheets([
         ...ring(5, 0, { foot: 0.07, reach: 0.45, lip: 0.22, roll: 1, spread: 0.8 }),
-        ...ring(4, 0.63, { foot: 0.06, reach: 0.37, lip: 0.36, roll: 0.8, spread: 1.0 }),
-        ...ring(3, 0.2, { foot: 0.05, reach: 0.26, lip: 0.45, roll: 0.5, spread: 1.25, rows: 2 }),
+        ...ring(4, 0.63, { foot: 0.06, reach: 0.37, lip: 0.36, roll: 0.8, spread: 1.0, rows: 2 }),
+        ...ring(3, 0.2, { foot: 0.05, reach: 0.26, lip: 0.45, roll: 0.5, spread: 1.25, rows: 2, columns: 3 }),
         heart,
     ])
 }

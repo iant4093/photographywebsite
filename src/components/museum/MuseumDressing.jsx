@@ -22,6 +22,7 @@ import { BENCH_PALETTES, createMuseumRugGeometry, museumHallCarpetTexture, MUSEU
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
 import { createMuseumPalmFrond, MUSEUM_PLANT_FORM, MUSEUM_PLANT_FLOWERS, MUSEUM_PLANT_UPRIGHTS, museumPalmFronds, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
 import { shareTextureImage } from '../../utils/museumTextureShare'
+import { museumHallWallDressing } from '../../utils/museumRoomDressing'
 import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
@@ -1187,7 +1188,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
     ], [festive, layout.dressing.hallPlants, layout.dressing.lobbyPlants])
     const hallLayout = useMemo(() => ({ desk: layout.desk, rooms: [], displays: layout.dressing.displays.filter(display => !display.roomId) }), [layout])
     const sconcePlacements = useMemo(
-        () => [...museumHallSconcePlacements(layout), ...museumHallEndSconces(layout)],
+        () => [...museumHallSconcePlacements(layout), ...museumHallEndSconces(layout), ...museumHallWallDressing(layout).lamps],
         [layout],
     )
     return (

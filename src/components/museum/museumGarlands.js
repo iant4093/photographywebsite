@@ -155,7 +155,7 @@ const berried = (curve, random, trim, { berries }, out, each = 0.42) => {
     const count = berries.length ? Math.round(curve.getLength() / each) : 0
     for (let index = 0; index < count; index += 1) {
         const at = curve.getPointAt((index + 0.5) / count)
-        trim.push(tinted(new THREE.SphereGeometry(0.05 + random() * 0.018, 7, 5), berries[index % berries.length], compose([at.x + (random() - 0.5) * 0.1, at.y - 0.06, at.z + out * 0.12])))
+        trim.push(tinted(new THREE.SphereGeometry(0.05 + random() * 0.018, 6, 4), berries[index % berries.length], compose([at.x + (random() - 0.5) * 0.1, at.y - 0.06, at.z + out * 0.12])))
     }
 }
 
