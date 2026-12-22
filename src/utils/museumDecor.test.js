@@ -299,7 +299,9 @@ describe('distributed gallery displays', () => {
         // smooth-turned vases, rings and moulded plinth panels about 9k; round
         // vase outlines and the tooled rules on every book cover about 11k;
         // smoothly curved pots, whose outlines no longer show corners, 13k.
-        expect(triangles).toBeLessThan(112_000)
+        // roses and eucalyptus in the big vases (under 2k a vase), and the
+        // marble urn and armillary sphere among the sculptures, 41k.
+        expect(triangles).toBeLessThan(156_000)
         const enormous = layoutFor([1000])
         expect(museumGalleryDisplays(enormous).filter(display => display.kind === 'reading-stand')).toHaveLength(4)
     })

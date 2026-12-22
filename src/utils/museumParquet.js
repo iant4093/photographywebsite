@@ -53,12 +53,23 @@ export function museumHerringboneCell(x, y, ratio = MUSEUM_PARQUET.plankRatio) {
 }
 
 export const MUSEUM_PARQUET_KEYS = Object.freeze({
-    detail: () => 'museum-parquet-v1-detail',
-    base: () => 'museum-parquet-v1',
+    detail: () => 'museum-parquet-v2-detail',
+    base: () => 'museum-parquet-v2',
 })
+
+// Lamps mirrored in the polish. They hang in up to three rows running along
+// the floor's length (or its width), so each pixel only looks up the nearest
+// lamp of each row. A row: `at` across the floor (m, world), `y`, `size` (the
+// lamp's half width, m), `gain`, and where its lamps are `along` it.
+export const MUSEUM_PARQUET_LAMPS = 8
+const NO_LAMP = 1e4
 
 export function createMuseumParquetUniforms() {
     return {
+        museumParquetRows: { value: Array.from({ length: 3 }, () => [0, 0, 0, 0]).flat() },
+        museumParquetLamps: { value: new Array(MUSEUM_PARQUET_LAMPS * 3).fill(NO_LAMP) },
+        // 1 when the rows run along world x (a room), 0 along z (the hall).
+        museumParquetRowAxis: { value: 0 },
         // x/y: floor size (m), z: hidden inset under walls (m),
         // w: field start (m from the visible edge); <= 0 lays border boards only.
         museumParquetFrame: { value: [1, 1, 0, MUSEUM_PARQUET.fieldStart] },
@@ -74,6 +85,7 @@ export function setMuseumParquetUniforms(uniforms, {
     inset = MUSEUM_PARQUET.inset.wing,
     fieldStart = MUSEUM_PARQUET.fieldStart,
     stone = null,
+    lamps = null,
 } = {}) {
     const frame = uniforms.museumParquetFrame.value
     frame[0] = Math.max(0.001, Math.abs(Number(width) || 1))
@@ -86,6 +98,16 @@ export function setMuseumParquetUniforms(uniforms, {
     zone[2] = stone ? stone[1] : 0
     // Run the zigzag down the longer side of the room.
     zone[3] = frame[0] > frame[1] * 1.08 ? 1 : 0
+    const rows = uniforms.museumParquetRows?.value
+    if (rows) {
+        rows.fill(0)
+        uniforms.museumParquetLamps.value.fill(NO_LAMP)
+        uniforms.museumParquetRowAxis.value = lamps?.axis === 'x' ? 1 : 0
+        for (const [row, { at, y, size, gain, along }] of (lamps?.rows ?? []).slice(0, 3).entries()) {
+            rows.splice(row * 4, 4, at, y, size, along.length ? gain : 0)
+            along.slice(0, MUSEUM_PARQUET_LAMPS).forEach((place, index) => { uniforms.museumParquetLamps.value[row * MUSEUM_PARQUET_LAMPS + index] = place })
+        }
+    }
     return uniforms
 }
 
@@ -94,6 +116,10 @@ const BOARD_JOINTS_GLSL = MUSEUM_OAK_SCAN_BOARD_JOINTS.map(value => value.toFixe
 const PARQUET_COMMON = /* glsl */`
 uniform vec4 museumParquetFrame;
 uniform vec4 museumParquetZone;
+uniform vec4 museumParquetRows[3];
+uniform float museumParquetLamps[${MUSEUM_PARQUET_LAMPS * 3}];
+uniform float museumParquetRowAxis;
+uniform float museumParquetLampGain;
 const float PQ_TILE = 1.7;
 const float PQ_W = ${MUSEUM_PARQUET.plankWidth.toFixed(4)};
 const float PQ_N = ${MUSEUM_PARQUET.plankRatio.toFixed(1)};
@@ -348,21 +374,67 @@ const PARQUET_NORMAL = /* glsl */`
 const PARQUET_CLEARCOAT = /* glsl */`
     #include <lights_physical_fragment>
     #ifdef USE_CLEARCOAT
-        material.clearcoat *= (pqStone ? 4.5 : mix(0.8, 2.0, pqPolish)) * (1.0 - 0.6 * pqSeamLine);
-        material.clearcoatRoughness = clamp(material.clearcoatRoughness * (pqStone ? 0.42 : mix(1.2, 0.85, pqPolish)), 0.0525, 1.0);
+        material.clearcoat *= (pqStone ? 0.5 : mix(0.5, 1.1, pqPolish)) * (1.0 - 0.6 * pqSeamLine);
+        material.clearcoatRoughness = clamp(material.clearcoatRoughness * (pqStone ? 1.6 : mix(1.9, 1.4, pqPolish)), 0.0525, 1.0);
     #endif
+`
+
+// Each row's nearest lamp, mirrored: the highlight of a polished but slightly
+// uneven surface, so it draws out toward the viewer and breaks from board to
+// board where they lie a hair off level.
+const PARQUET_REFLECTIONS = /* glsl */`
+    {
+        vec3 eyeDir = normalize(inverseTransformDirection(normalize(vViewPosition), viewMatrix));
+        vec3 at = cameraPosition - inverseTransformDirection(normalize(vViewPosition), viewMatrix) * length(vViewPosition);
+        vec2 lie = (vec2(pqH1, pqH2) - 0.5) * (pqStone ? 0.006 : 0.03) * pqVary;
+        vec3 glow = vec3(0.0);
+        for (int row = 0; row < 3; row += 1) {
+            vec4 lamps = museumParquetRows[row];
+            if (lamps.w <= 0.0) continue;
+            bool alongX = museumParquetRowAxis > 0.5;
+            float here = alongX ? at.x : at.z;
+            // Where the mirrored line of sight reaches the row's height.
+            float mirrored = here - (alongX ? eyeDir.x : eyeDir.z) * (lamps.y - at.y) / max(0.02, eyeDir.y);
+            // The two lamps either side of it: one alone would cut off where the
+            // next takes over.
+            vec2 best = vec2(1e5);
+            vec2 place = vec2(0.0);
+            for (int lamp = 0; lamp < ${MUSEUM_PARQUET_LAMPS}; lamp += 1) {
+                float candidate = museumParquetLamps[row * ${MUSEUM_PARQUET_LAMPS} + lamp];
+                float off = abs(candidate - mirrored);
+                if (off < best.x) { best = vec2(off, best.x); place = vec2(candidate, place.x); }
+                else if (off < best.y) { best.y = off; place.y = candidate; }
+            }
+            for (int side = 0; side < 2; side += 1) {
+                if (best[side] > 60.0) continue;
+                vec3 to = (alongX ? vec3(place[side], lamps.y, lamps.x) : vec3(lamps.x, lamps.y, place[side])) - at;
+                float away = length(to);
+                vec3 middle = normalize(to / away + eyeDir);
+                float spread = (pqStone ? 0.05 : mix(0.105, 0.07, pqPolish)) + 0.35 * lamps.z / away;
+                vec2 slope = middle.xz / max(0.05, middle.y) + lie;
+                float mirror = exp(-dot(slope, slope) / (spread * spread));
+                float grazing = 1.0 - max(0.0, dot(eyeDir, middle));
+                float sheen = 0.16 + 0.84 * grazing * grazing * grazing;
+                glow += mirror * sheen * lamps.w * 20.0 / (6.0 + away * away * 0.3) * vec3(1.0, 0.72, 0.42);
+            }
+        }
+        outgoingLight += glow * museumParquetLampGain * (1.0 - 0.75 * pqSeamLine) * (0.55 + 0.6 * pqPolish) * mix(0.75, 1.0, smoothstep(0.0, 0.25, pqEdgeDist));
+    }
+    #include <opaque_fragment>
 `
 
 // Patches a MeshPhysicalMaterial floor that already uses map + normalMap +
 // roughnessMap + aoMap. Call from onBeforeCompile with the material's own
 // uniform object and pair it with MUSEUM_PARQUET_KEYS so all floors share one
 // program per device class.
-export function applyMuseumParquetFloor(shader, uniforms, { detail = true } = {}) {
-    Object.assign(shader.uniforms, uniforms)
+// `lampGain`: a shared uniform for how bright the lamps burn just now.
+export function applyMuseumParquetFloor(shader, uniforms, { detail = true, lampGain = { value: 1 } } = {}) {
+    Object.assign(shader.uniforms, uniforms, { museumParquetLampGain: lampGain })
     shader.fragmentShader = `${detail ? '#define MUSEUM_SURFACE_DETAIL\n' : ''}${shader.fragmentShader}`
         .replace('#include <common>', `#include <common>\n${PARQUET_COMMON}`)
         .replace('#include <map_fragment>', `${PARQUET_RESOLVE}\n#ifdef USE_MAP\n${PARQUET_MAP}\n#endif`)
         .replace('#include <roughnessmap_fragment>', PARQUET_ROUGHNESS)
         .replace('#include <normal_fragment_maps>', PARQUET_NORMAL)
         .replace('#include <lights_physical_fragment>', PARQUET_CLEARCOAT)
+        .replace('#include <opaque_fragment>', PARQUET_REFLECTIONS)
 }

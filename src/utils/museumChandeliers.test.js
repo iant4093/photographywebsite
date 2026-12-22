@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createMuseumChandelierGeometry, MUSEUM_CHANDELIER, MUSEUM_CHANDELIER_GLOW, museumChandelierGlows, museumChandelierLightCenters } from './museumChandeliers'
+import { createMuseumChandelierGeometry, MUSEUM_CHANDELIER, MUSEUM_CHANDELIER_GLOW, museumChandelierGlows, museumChandelierLightCenters, museumChandelierSway } from './museumChandeliers'
 import { MUSEUM_DIMENSIONS, museumVaultHeightAt } from './museumLayout'
 
 describe('museum chandeliers', () => {
@@ -24,11 +24,11 @@ describe('museum chandeliers', () => {
         const separation = 2 * MUSEUM_CHANDELIER.armRadius * Math.sin(Math.PI / MUSEUM_CHANDELIER.armCount)
         expect(separation - 2 * MUSEUM_CHANDELIER.shadeRadius).toBeGreaterThan(0.4)
         const geometries = createMuseumChandelierGeometry()
-        const triangles = Object.values(geometries).reduce((count, geometry) => count + geometry.index.count / 3, 0)
-        expect(Object.keys(geometries)).toHaveLength(3)
-        // Chain, turned stem, scrolls and drip pans: still a few thousand
+        const triangles = Object.values(geometries).reduce((count, geometry) => count + (geometry.index ?? geometry.attributes.position).count / 3, 0)
+        expect(Object.keys(geometries)).toHaveLength(4)
+        // Chain, turned stem, scrolls, drip pans and strands of crystal: a few thousand
         // triangles, built once and instanced for every fixture.
-        expect(triangles).toBeLessThan(4500)
+        expect(triangles).toBeLessThan(6200)
         Object.values(geometries).forEach(geometry => geometry.dispose())
     })
 
@@ -52,5 +52,16 @@ describe('museum chandeliers', () => {
         }
         // The broad halo stays clear of the vault so it never shows a cut line.
         expect(ring.position[1] + ring.radius * 0.55).toBeLessThan(ceilingY)
+    })
+
+    it('swings gently by itself, wider when the air is stirred, and never in step with its neighbour', () => {
+        const still = Array.from({ length: 200 }, (_, step) => [...museumChandelierSway(step * 0.1, 0, 0, [0, 0])])
+        const stirred = Array.from({ length: 200 }, (_, step) => [...museumChandelierSway(step * 0.1, 0, 1, [0, 0])])
+        const next = Array.from({ length: 200 }, (_, step) => [...museumChandelierSway(step * 0.1, 1, 0, [0, 0])])
+        const widest = list => Math.max(...list.flat().map(Math.abs))
+        expect(widest(still)).toBeLessThan(0.012)
+        expect(widest(stirred)).toBeGreaterThan(widest(still) * 3)
+        expect(widest(stirred)).toBeLessThan(0.06)
+        expect(still.some(([x], step) => Math.sign(x) !== Math.sign(next[step][0]))).toBe(true)
     })
 })

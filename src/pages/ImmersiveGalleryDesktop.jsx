@@ -216,9 +216,42 @@ const GOLD = '#9b7747'
 // sign and room repeats (each room used to compile its own copies). Plain
 // metals are MeshStandardMaterial: with no clearcoat or sheen the physical
 // model shaded them identically.
+// Hanging velvet: the pleats breathe with the air, billow away from someone
+// hurrying past, and ripple from the trailing hem while a curtain is drawn
+// (AnimatedPortalGate shears the panel by how far its foot lags; the shader
+// reads that lag back from the matrix). Pinned at the rail, freest at the foot.
+function applyCurtainMotion(shader) {
+    Object.assign(shader.uniforms, MUSEUM_AMBIENT_UNIFORMS)
+    shader.vertexShader = `uniform float museumAmbientTime;\nuniform float museumAmbientMotion;\nuniform vec4 museumVisitor;
+    float curtainWave(vec2 p) {
+        float down = 0.5 - p.y;
+        float hang = down * down;
+        float t = museumAmbientTime;
+        vec3 at = (modelMatrix * vec4(p, 0.0, 1.0)).xyz;
+        float along = at.x + at.z;
+        float wave = hang * (0.03 * sin(t * 0.75 + along * 1.6) + 0.018 * sin(t * 1.6 - along * 3.1 + down * 3.0));
+        float lag = dot(modelMatrix[1].xyz, normalize(modelMatrix[0].xyz));
+        wave += abs(lag) * down * 0.42 * sin(p.x * 15.0 - down * 5.0 + t * 9.0);
+        vec2 from = at.xz - museumVisitor.xz;
+        float near = (1.0 - smoothstep(0.6, 3.0, length(from))) * museumVisitor.w * museumAmbientMotion;
+        float away = dot(normalize(from + 1e-4), normalize(modelMatrix[2].xz));
+        return wave + near * hang * (0.26 * away + 0.07 * sin(t * 6.5 + p.x * 12.0 + down * 4.0));
+    }
+    ${shader.vertexShader.replace('#include <defaultnormal_vertex>', `
+        float curtainAt = curtainWave(position.xy);
+        // Lean the folds' normals into the wave, so the light runs along it.
+        objectNormal = normalize(objectNormal - vec3((curtainWave(position.xy + vec2(0.02, 0.0)) - curtainAt) / 0.02, (curtainWave(position.xy + vec2(0.0, 0.05)) - curtainAt) / 0.05, 0.0) * objectNormal.z);
+        #include <defaultnormal_vertex>`).replace('#include <begin_vertex>', `#include <begin_vertex>
+        // Pleats deepen as the panel gathers.
+        transformed.z *= 1.0 + 0.45 * (1.0 - clamp(length(modelMatrix[0].xyz) / ${MUSEUM_PORTAL_CURTAIN.panelWidth.toFixed(2)}, 0.0, 1.0));
+        transformed.z += curtainAt;`)}`
+}
+const curtainFinish = name => ({ chain: applyCurtainMotion, chainKey: `curtain-${name}` })
+const velvet = (color, sheenColor) => applyMuseumFinish(new THREE.MeshPhysicalMaterial({ color, roughness: 0.8, metalness: 0, sheen: 0.8, vertexColors: true,
+    sheenColor, sheenRoughness: 0.45, side: THREE.DoubleSide }), 'cloth', curtainFinish('velvet'))
+const bullion = () => applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#d09a49', roughness: 0.55, metalness: 0.25, vertexColors: true, side: THREE.DoubleSide }), 'silk', curtainFinish('bullion'))
 const standard = (color, roughness, metalness = 0) => applyMuseumFinish(new THREE.MeshStandardMaterial({ color, roughness, metalness }), metalness ? 'brass' : 'plaster')
 const ARCH_MATERIALS = {
-    signSurround: standard('#eee5d6', 0.72),
     signField: standard('#181411', 0.74),
     panelFrame: standard('#8f806d', 0.78),
     panelField: standard('#b9aa95', 0.86),
@@ -228,12 +261,14 @@ const ARCH_MATERIALS = {
     pilaster: standard('#b9aa95', 0.74),
     doorBrass: standard('#927044', 0.42, 0.4),
     thresholdBrass: standard(GOLD, 0.38, 0.62),
-    placardBrass: standard(GOLD, 0.35, 0.58),
-    curtainEdge: standard('#a7804e', 0.38, 0.62),
-    curtainHem: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c08f45', roughness: 0.6, metalness: 0.25, vertexColors: true, side: THREE.DoubleSide }), 'silk'),
+    curtainHem: bullion(),
     curtainRail: standard('#765630', 0.38, 0.58),
-    curtain: applyMuseumFinish(new THREE.MeshPhysicalMaterial({ color: '#6e1c2c', roughness: 0.8, metalness: 0, sheen: 0.8, vertexColors: true,
-        sheenColor: '#a0484f', sheenRoughness: 0.45, side: THREE.DoubleSide }), 'cloth'),
+    curtain: velvet('#7d1f31', '#b8525a'),
+    // The end wall's swags, in the ceiling's blue-green.
+    drape: velvet('#1f6158', '#6fb3a0'),
+    signBoard: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#6b4028', roughness: 0.46 }), 'wood'),
+    placardField: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#1c4a43', roughness: 0.82, emissive: '#0d2a25', emissiveIntensity: 0.5 }), 'cloth'),
+    ornament: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c0914a', roughness: 0.34, metalness: 0.66 }), 'brass'),
 }
 const INK = '#171411'
 const TEXTURE_ROOT = '/assets/museum/textures'
@@ -276,6 +311,9 @@ const GALLERY_FRAME_GEOMETRY = (() => {
 const PICTURE_LIGHT_GEOMETRY = createMuseumPictureLightGeometry()
 const CEILING_FIXTURE_GEOMETRY = createMuseumCeilingFixtureGeometry()
 const SIGN_FRAME_GEOMETRY = createMuseumSignFrameGeometry()
+const SIGN_BOARD = makePlacardParts(MUSEUM_PORTAL.signSurroundWidth, MUSEUM_PORTAL.signSurroundHeight, { scoop: 0.17, thickness: 0.1, bead: 0.055 })
+const END_PLACARD = makePlacardParts(5.86, 2.46, { scoop: 0.34, thickness: 0.05, bead: 0.2, ornaments: true })
+const END_WALL_DRAPE = makeEndWallDrape()
 // Image decoding and GPU promotion are the only workloads in this scene that
 // can create multi-frame stalls. Keep every authored frame photographic at a
 // compact base tier, then selectively sharpen what the visitor can inspect.
@@ -1360,6 +1398,7 @@ function FloorMaterial({
     pattern = 'field',
     inset = MUSEUM_PARQUET.inset.wing,
     stone = null,
+    lamps = null,
     skylightPool = false,
 }) {
     const floorMaps = useMemo(() => {
@@ -1378,7 +1417,7 @@ function FloorMaterial({
             key: () => `${(detail ? MUSEUM_PARQUET_KEYS.detail : MUSEUM_PARQUET_KEYS.base)()}-sheen`,
             onBeforeCompile: shader => {
                 applyBakedBounceToEmission(shader)
-                applyMuseumParquetFloor(shader, uniforms, { detail })
+                applyMuseumParquetFloor(shader, uniforms, { detail, lampGain: MUSEUM_SKY_UNIFORMS.lampGain })
                 shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', PARQUET_WOOD_SHEEN)
             },
         }
@@ -1391,7 +1430,8 @@ function FloorMaterial({
         inset,
         fieldStart: pattern === 'threshold' ? 0 : MUSEUM_PARQUET.fieldStart,
         stone: Number.isFinite(stoneStart) && Number.isFinite(stoneEnd) ? [stoneStart, stoneEnd] : null,
-    }), [depth, inset, parquet, pattern, stoneEnd, stoneStart, width])
+        lamps,
+    }), [depth, inset, lamps, parquet, pattern, stoneEnd, stoneStart, width])
     return (
         <meshPhysicalMaterial
             {...materials.floor}
@@ -1423,6 +1463,7 @@ function BakedIrradianceFloor({
     fixtures = EMPTY_FIXTURES,
     occluders = EMPTY_FIXTURES,
     skylights = EMPTY_FIXTURES,
+    lamps = null,
 }) {
     const [width, depth] = size
     const [worldX, worldY, worldZ] = position
@@ -1466,6 +1507,7 @@ function BakedIrradianceFloor({
                 centerZ={position[2]}
                 inset={mode === 'hall' ? MUSEUM_PARQUET.inset.hall : MUSEUM_PARQUET.inset.room}
                 stone={mode === 'hall' ? LOBBY_STONE_SPAN : null}
+                lamps={lamps}
                 skylightPool={skylights.length > 0}
             />
         </mesh>
@@ -1823,9 +1865,8 @@ function CategoryDoorSign({ room, side, centerZ, materials }) {
     // same shallow assembly, including when viewed from directly underneath.
     return (
         <group position={pose.sign} rotation={[0, pose.rotationY, 0]}>
-            <mesh position={[0, 0, -0.14]} scale={[MUSEUM_PORTAL.signSurroundWidth, MUSEUM_PORTAL.signSurroundHeight, 0.1]} material={ARCH_MATERIALS.signSurround}>
-                <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-            </mesh>
+            <mesh geometry={SIGN_BOARD.board} position={[0, 0, -0.19]} material={ARCH_MATERIALS.signBoard} castShadow />
+            <mesh geometry={SIGN_BOARD.bead} position={[0, 0, -0.19]} material={ARCH_MATERIALS.ornament} />
             {/* Moulded gilt frame with carved corner shells, shared by every sign. */}
             <mesh geometry={SIGN_FRAME_GEOMETRY} material={signFrameMaterial(materials.brass)} castShadow receiveShadow />
             <mesh position={[0, 0, 0.05]} scale={[3.04, 0.68, 0.06]} material={ARCH_MATERIALS.signField}>
@@ -3162,13 +3203,150 @@ function makePortalCurtainGeometry() {
     })
 }
 function makePortalCurtainHemGeometry() {
-    return curtainSheet([0.952, 0.96, 0.966, 0.972, 0.985, 0.999], (across, down) => {
+    const foot = curtainSheet([0.952, 0.96, 0.966, 0.972, 0.985, 0.999], (across, down) => {
         const { z, shade } = curtainPleat(across, down)
         // Braid above (proud, with a groove), fringe below it.
         const braid = down < 0.97
         const thread = braid ? 1 : 0.62 + 0.38 * Math.sin(across * Math.PI * 96)
         return { y: 0.5 - down, z: z + (down === 0.96 ? 0.013 : 0.008), shade: (0.45 + 0.55 * shade) * thread }
     })
+    // The same braid runs up both upright edges, on the same folds.
+    const edges = [0, 1].map(side => {
+        const columns = 3
+        const rows = 14
+        const edge = new THREE.PlaneGeometry(1, 1, columns, rows)
+        const positions = edge.getAttribute('position')
+        const colors = new Float32Array(positions.count * 3)
+        for (let index = 0; index < positions.count; index += 1) {
+            const step = (index % (columns + 1)) / columns
+            const across = side ? 1 - 0.03 * (1 - step) : 0.03 * step
+            const down = 0.004 + 0.95 * Math.floor(index / (columns + 1)) / rows
+            const { z, shade } = curtainPleat(across, down)
+            positions.setXYZ(index, across - 0.5, 0.5 - down, z + (step > 0 && step < 1 ? 0.016 : 0.004))
+            colors.fill((0.55 + 0.45 * shade) * (step > 0 && step < 1 ? 1 : 0.7), index * 3, index * 3 + 3)
+        }
+        edge.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+        edge.computeVertexNormals()
+        return edge
+    })
+    const merged = mergeGeometries([foot, ...edges], false)
+    ;[foot, ...edges].forEach(part => part.dispose())
+    merged.computeBoundingSphere()
+    return merged
+}
+
+// A name board: a flat panel with scooped corners, back at z 0, and gilding on
+// its face (a bead following the outline; with `ornaments`, a rosette in each
+// scoop and a small crest over and under the middle).
+function makePlacardParts(width, height, { scoop, thickness, bead, ornaments = false }) {
+    const outline = inset => {
+        const [w, h, r] = [width / 2 - inset, height / 2 - inset, scoop + (inset ? 0.02 : 0)]
+        const shape = new THREE.Shape()
+        shape.moveTo(-w + r, -h)
+        shape.lineTo(w - r, -h)
+        shape.absarc(w, -h, r, Math.PI, Math.PI / 2, true)
+        shape.lineTo(w, h - r)
+        shape.absarc(w, h, r, -Math.PI / 2, -Math.PI, true)
+        shape.lineTo(-w + r, h)
+        shape.absarc(-w, h, r, 0, -Math.PI / 2, true)
+        shape.lineTo(-w, -h + r)
+        shape.absarc(-w, -h, r, Math.PI / 2, 0, true)
+        return shape
+    }
+    const board = new THREE.ExtrudeGeometry(outline(0.02), { depth: thickness - 0.014, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.014, bevelSegments: 2, curveSegments: 10, steps: 1 })
+    const ring = (inset, wide) => {
+        const shape = outline(inset)
+        shape.holes.push(outline(inset + wide))
+        return new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.005, bevelSegments: 1, curveSegments: 10, steps: 1 }).translate(0, 0, thickness)
+    }
+    const gilding = [ring(bead, 0.022)]
+    if (ornaments) {
+        gilding.push(ring(bead + 0.055, 0.008))
+        const petal = new THREE.SphereGeometry(1, 8, 6)
+        const flower = (x, y, size) => {
+            for (let index = 0; index < 8; index += 1) {
+                const angle = index * Math.PI / 4
+                gilding.push(petal.clone().scale(size * 0.42, size * 0.2, size * 0.14).rotateZ(angle).translate(x + Math.cos(angle) * size * 0.55, y + Math.sin(angle) * size * 0.55, thickness + 0.008))
+            }
+            gilding.push(petal.clone().scale(size * 0.26, size * 0.26, size * 0.24).translate(x, y, thickness + 0.012))
+        }
+        for (const x of [-1, 1]) for (const y of [-1, 1]) flower(x * (width / 2 - bead - 0.33), y * (height / 2 - bead - 0.33), 0.125)
+        for (const y of [-1, 1]) {
+            flower(0, y * (height / 2 - bead - 0.2), 0.085)
+            // Laurel sprays running out from the crest.
+            for (const side of [-1, 1]) for (let leaf = 0; leaf < 9; leaf += 1) {
+                const [t, up] = [leaf / 8, leaf % 2 ? 1 : -1]
+                gilding.push(petal.clone().scale(0.062 - 0.022 * t, 0.018, 0.012).rotateZ(side * (0.18 + up * 0.5))
+                    .translate(side * (0.14 + t * 0.86), y * (height / 2 - bead - 0.2) + up * 0.022 - y * 0.05 * t * t, thickness + 0.006))
+            }
+        }
+        petal.dispose()
+    }
+    const parts = gilding.map(part => (part.index ? part.toNonIndexed() : part))
+    const merged = mergeGeometries(parts, false)
+    merged.computeBoundingSphere()
+    gilding.forEach(part => part.dispose())
+    return { board, bead: merged }
+}
+
+// Swags over the hall's end wall: three falls of velvet between rosettes on a
+// gilt pole, a pleated tail at each end and short ones between, all fringed.
+// In the wall's frame (pole at y 0), within 0.17 m of it.
+function makeEndWallDrape() {
+    const cloth = []
+    const fringe = []
+    const sheet = (list, columns, rows, place) => {
+        const plane = new THREE.PlaneGeometry(1, 1, columns, rows)
+        const positions = plane.getAttribute('position')
+        const colors = new Float32Array(positions.count * 3)
+        for (let index = 0; index < positions.count; index += 1) {
+            const [x, y, z, shade] = place((index % (columns + 1)) / columns, Math.floor(index / (columns + 1)) / rows)
+            positions.setXYZ(index, x, y, z)
+            colors.fill(shade, index * 3, index * 3 + 3)
+        }
+        plane.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+        plane.computeVertexNormals()
+        list.push(plane)
+    }
+    const span = 2.72
+    const fall = (across, v) => {
+        // Folds hang in catenaries from both rosettes, deeper toward the hem.
+        const bow = 4 * across * (1 - across)
+        const fold = Math.sin(v * Math.PI * 9 + bow * 1.2)
+        const loose = Math.sin(Math.PI * Math.min(1, v * 1.05 + 0.05))
+        return { y: -0.02 - v * (0.2 + 0.78 * bow ** 0.85), z: 0.05 + (0.035 + 0.045 * bow) * loose + 0.024 * fold * (0.35 + 0.65 * bow), shade: (0.5 + 0.5 * (fold * 0.5 + 0.5)) * (0.75 + 0.25 * bow) }
+    }
+    for (const middle of [-span, 0, span]) {
+        sheet(cloth, 26, 40, (across, v) => { const { y, z, shade } = fall(across, v); return [middle + (across - 0.5) * span, y, z, shade] })
+        sheet(fringe, 40, 3, (across, v) => { const { y, z, shade } = fall(across, 1); return [middle + (across - 0.5) * span, y + 0.02 - v * 0.13, z + 0.008, (0.6 + 0.4 * shade) * (v > 0.2 ? 0.72 + 0.28 * Math.sin(across * 300) : 1.1)] })
+    }
+    const tail = (x, wide, long, slant) => {
+        const place = (across, v) => {
+            const pleat = Math.sin(across * Math.PI * 7)
+            // Stepped hem: longest at the outside.
+            const length = long * (1 - 0.45 * (slant > 0 ? 1 - across : slant < 0 ? across : Math.abs(across - 0.5) * 2))
+            return [x + (across - 0.5) * wide * (0.75 + 0.35 * v), 0.03 - v * length, 0.09 + 0.036 * pleat, (0.45 + 0.55 * (pleat * 0.5 + 0.5))]
+        }
+        sheet(cloth, 28, 10, place)
+        sheet(fringe, 28, 2, (across, v) => { const at = place(across, 1); return [at[0], at[1] + 0.02 - v * 0.1, at[2] + 0.006, 0.6 + 0.4 * at[3]] })
+    }
+    tail(-span * 1.5 - 0.02, 0.62, 1.75, -1)
+    tail(span * 1.5 + 0.02, 0.62, 1.75, 1)
+    tail(-span / 2, 0.34, 0.78, 0)
+    tail(span / 2, 0.34, 0.78, 0)
+    const pole = new THREE.CylinderGeometry(0.036, 0.036, span * 3 + 0.5, 12).rotateZ(Math.PI / 2).translate(0, 0.05, 0.085)
+    const brass = [pole]
+    for (const x of [-1.5, -0.5, 0.5, 1.5]) {
+        brass.push(new THREE.SphereGeometry(0.085, 14, 8).scale(1, 1, 0.45).translate(x * span, 0.02, 0.15), new THREE.TorusGeometry(0.095, 0.016, 6, 20).translate(x * span, 0.02, 0.14))
+    }
+    for (const side of [-1, 1]) brass.push(new THREE.SphereGeometry(0.07, 12, 9).translate(side * (span * 1.5 + 0.27), 0.05, 0.085))
+    const join = list => {
+        const merged = mergeGeometries(list, false)
+        list.forEach(part => part.dispose())
+        merged.computeBoundingSphere()
+        return merged
+    }
+    return { cloth: join(cloth), fringe: join(fringe), brass: join(brass) }
 }
 
 function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIXTURES }) {
@@ -3357,6 +3535,11 @@ function HallEndWallDado({ z }) {
                 <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
                 <meshStandardMaterial {...museumFinish('plaster')} color="#8f806d" roughness={0.74} />
             </mesh>
+            <group position={[0, 6.12, 0.005]}>
+                <mesh geometry={END_WALL_DRAPE.cloth} material={ARCH_MATERIALS.drape} />
+                <mesh geometry={END_WALL_DRAPE.fringe} material={ARCH_MATERIALS.curtainHem} />
+                <mesh geometry={END_WALL_DRAPE.brass} material={ARCH_MATERIALS.ornament} />
+            </group>
             <mesh geometry={END_WALL_SURROUND} position={[0, 3.82, 0]}>
                 <meshPhysicalMaterial {...museumFinish('brass')} color="#9b7747" metalness={0.54} roughness={0.38} clearcoat={0.2} />
             </mesh>
@@ -3405,6 +3588,10 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
     // Walking briskly past, the curtains billow away from the visitor a
     // little and swing back: one damped swing about their rail.
     const sway = useRef({ angle: 0, speed: 0, still: true })
+    // How far the foot of the cloth trails its rail as it is drawn (m): it lags,
+    // catches up, swings past and settles.
+    const hem = useRef({ lag: 0, speed: 0, x: null })
+    const panelMatrix = useMemo(() => new THREE.Matrix4(), [])
     const gentle = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, [])
     useFrame(({ camera }, frameDelta) => {
         const delta = Math.min(frameDelta, 0.05)
@@ -3436,25 +3623,40 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
             }
         }
         const target = open ? 1 : 0
-        if (progress.current === target) {
-            reportPassability(open && progress.current >= MUSEUM_PORTAL_CURTAIN.passableProgress)
-            reportClosed(!open && progress.current === 0)
-            return
+        const drawing = progress.current !== target
+        if (drawing) {
+            progress.current = THREE.MathUtils.damp(
+                progress.current,
+                target,
+                // Brisk enough that a boosting wheelchair meets an open doorway.
+                open ? 9 : 7.5,
+                Math.min(frameDelta, 0.05),
+            )
+            if (Math.abs(progress.current - target) < 0.001) progress.current = target
+            else requestMuseumFrames(2)
         }
-        progress.current = THREE.MathUtils.damp(
-            progress.current,
-            target,
-            // Brisk enough that a boosting wheelchair meets an open doorway.
-            open ? 9 : 7.5,
-            Math.min(frameDelta, 0.05),
-        )
-        if (Math.abs(progress.current - target) < 0.001) progress.current = target
-        else requestMuseumFrames(2)
-        const eased = progress.current * progress.current * (3 - (2 * progress.current))
-        for (const [panel, direction] of [[leftPanel.current, -1], [rightPanel.current, 1]]) {
-            if (!panel) continue
-            panel.position.x = direction * THREE.MathUtils.lerp(closedOffset, openOffset, eased)
-            panel.scale.x = THREE.MathUtils.lerp(1, bunchedScale, eased)
+        const cloth = hem.current
+        if (drawing || cloth.lag || cloth.x === null) {
+            const eased = progress.current * progress.current * (3 - (2 * progress.current))
+            const place = THREE.MathUtils.lerp(closedOffset, openOffset, eased)
+            const wide = THREE.MathUtils.lerp(1, bunchedScale, eased)
+            if (cloth.x !== null && delta > 0 && !gentle) {
+                const pace = THREE.MathUtils.clamp((place - cloth.x) / delta, -5, 5)
+                cloth.speed += ((-pace * 0.17 - cloth.lag) * 62 - cloth.speed * 5.2) * delta
+                cloth.lag = THREE.MathUtils.clamp(cloth.lag + cloth.speed * delta, -0.5, 0.5)
+                if (!drawing && Math.abs(cloth.lag) < 0.002 && Math.abs(cloth.speed) < 0.01) cloth.lag = cloth.speed = 0
+                else requestMuseumFrames(2)
+            }
+            cloth.x = place
+            for (const [panel, direction] of [[leftPanel.current, -1], [rightPanel.current, 1]]) {
+                if (!panel) continue
+                panel.position.x = direction * place
+                // Gathered to `wide`, and sheared so the foot trails the rail.
+                const trail = direction * cloth.lag * (0.35 + 0.65 * Math.min(1, wide * 1.6))
+                panelMatrix.set(wide, -trail / 4.16, 0, trail / 2, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+                panel.children[0].matrix.copy(panelMatrix)
+                panel.children[0].matrixWorldNeedsUpdate = true
+            }
         }
         reportPassability(open && progress.current >= MUSEUM_PORTAL_CURTAIN.passableProgress)
         reportClosed(!open && progress.current === 0)
@@ -3462,11 +3664,10 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
 
     const renderPanel = (direction, ref) => (
         <group ref={ref} position={[direction * closedOffset, 2.075, 0]}>
-            <mesh geometry={PORTAL_CURTAIN_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtain} receiveShadow />
-            <mesh position={[-direction * ((panelWidth / 2) - 0.045), 0, 0.07]} scale={[0.045, 4.08, 0.055]} material={ARCH_MATERIALS.curtainEdge}>
-                <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-            </mesh>
-            <mesh geometry={PORTAL_CURTAIN_HEM_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtainHem} />
+            <group matrixAutoUpdate={false}>
+                <mesh geometry={PORTAL_CURTAIN_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtain} receiveShadow />
+                <mesh geometry={PORTAL_CURTAIN_HEM_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtainHem} />
+            </group>
         </group>
     )
 
@@ -3769,6 +3970,12 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
         () => lightXs.map(x => Number((x - room.centerX).toFixed(3))),
         [lightXs, room.centerX],
     )
+    // The ceiling lamps, and the picture lights along both walls, in the polish.
+    const roomFloorLamps = useMemo(() => ({ axis: 'x', rows: [
+        { at: room.centerZ, y: ceilingFixtureY - 0.15, size: 0.2, gain: 0.7, along: visibleLightXs },
+        ...[-1, 1].map(side => ({ at: room.centerZ + side * (roomWidth / 2 - 0.55), y: 3.9, size: 0.5, gain: 0.75,
+            along: room.paintings.filter(painting => Math.sign(painting.position[2] - room.centerZ) === side).map(painting => painting.position[0]) })),
+    ] }), [ceilingFixtureY, room.centerZ, room.paintings, roomWidth, visibleLightXs])
     const roomFloorOccluders = useMemo(() => [
         ...room.benches.map(item => bakedFloorOccluder(item, room.centerX, room.centerZ, 0.14)),
         ...room.plants.map(item => bakedFloorOccluder(item, room.centerX, room.centerZ, 0.075)),
@@ -3874,14 +4081,12 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
     ), [room.id])
     const roomTint = ['#d8cab8', '#c9cbbd', '#d3c2bb', '#c7bdaf'][roomVariant]
     // Mirrored static pairs (side walls, their contact shadows and corner
-    // pilasters, the portal returns, the end placard's brass caps), one draw each.
+    // pilasters, the portal returns), one draw each.
     const pairs = useMemo(() => {
         const box = ARCHITECTURAL_ROUNDED_BOX
         const wall = new THREE.BoxGeometry(shellDepth, ceilingY, wallThickness)
         const strip = new THREE.BoxGeometry(Math.max(0.5, shellDepth - 0.3), 0.02, 0.12)
         const both = place => [-1, 1].map(place)
-        const caps = [...both(direction => [box, [-room.side * 0.035, direction * 1.12, 0], [0.075, 0.09, 5.78]]),
-            ...both(direction => [box, [-room.side * 0.035, 0, direction * 2.83], [0.075, 2.32, 0.09]])]
         const geometries = Object.fromEntries(Object.entries({
             walls: both(direction => [wall, [shellCenterX, ceilingY / 2, room.centerZ + direction * (roomWidth / 2)]]),
             contact: both(direction => [strip, [shellCenterX, 0.012, room.centerZ + direction * ((roomWidth / 2) - 0.245)]]),
@@ -3897,7 +4102,6 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                     [box, [proud[0], 2.62, proud[1]], [thresholdDepth + 0.02, 0.12, 0.24]],
                     [box, [thresholdCenterX, 1.42, z - direction * 0.112], [Math.max(0.2, thresholdDepth - 0.2), 2.0, 0.014]]]
             }).flat(),
-            caps,
         }).map(([name, list]) => [name, mergeMuseumPlacedParts(list)]))
         wall.dispose()
         strip.dispose()
@@ -3931,6 +4135,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                     fixtures={roomFloorFixtures}
                     occluders={roomFloorOccluders}
                     skylights={skylights}
+                    lamps={roomFloorLamps}
                 />
             {runner.fabric && <mesh geometry={runner.fabric} receiveShadow>
                 <meshStandardMaterial {...runnerMaps} map={runnerCarpet} normalScale={[0.26, 0.26]} color="#d8c8c4" roughness={0.96} />
@@ -3970,14 +4175,15 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
             </mesh>
             <mesh geometry={pairs.pilasters} material={ARCH_MATERIALS.pilaster} />
             <group position={endPlacardPose.backing}>
-                {/* A dark walnut veneer panel rather than a flat black slab. Its
-                    props match the reception desk's inset panel, so it shares
-                    that already-compiled program; only the tint differs. */}
-                <mesh receiveShadow scale={[0.055, 2.28, 5.65]}>
-                    <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
-                    <meshStandardMaterial {...materials.joinery} normalScale={[0.2, 0.2]} color="#d2ad8a" roughness={0.95} />
-                </mesh>
-                <mesh geometry={pairs.caps} material={ARCH_MATERIALS.placardBrass} />
+                {/* A walnut board with scooped corners, a field of the ceiling's
+                    blue-green cloth inside its gilding, turned to face the room. */}
+                <group rotation={[0, endPlacardPose.rotationY, 0]} position={[-room.side * -0.03, 0, 0]}>
+                    <mesh geometry={END_PLACARD.board} material={ARCH_MATERIALS.signBoard} receiveShadow />
+                    <mesh position={[0, 0, 0.052]} scale={[5.28, 1.88, 0.006]} material={ARCH_MATERIALS.placardField}>
+                        <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
+                    </mesh>
+                    <mesh geometry={END_PLACARD.bead} material={ARCH_MATERIALS.ornament} />
+                </group>
             </group>
             <LabelPlane
                 title={room.name}
@@ -4073,6 +4279,12 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
         () => ceilingLights.map(z => z - hallCenterZ),
         [ceilingLights, hallCenterZ],
     )
+    // What the polish mirrors: the chandeliers down the middle, and the sconces
+    // along either wall.
+    const hallFloorLamps = useMemo(() => ({ axis: 'z', rows: [
+        { at: 0, y: museumVaultHeightAt(0) - 1.36, size: 0.95, gain: 1, along: ceilingLights },
+        ...[-1, 1].map(side => ({ at: side * 4.25, y: 3.8, size: 0.24, gain: 0.8, along: hallSconcePlacements.filter(sconce => sconce.side === side).map(sconce => sconce.z) })),
+    ] }), [ceilingLights, hallSconcePlacements])
     const hallFloorOccluders = useMemo(() => [
         bakedFloorOccluder(layout.desk, 0, hallCenterZ, 0.16),
         ...layout.dressing.lobbyPlants.map(item => bakedFloorOccluder(item, 0, hallCenterZ, 0.075)),
@@ -4089,6 +4301,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                 mode="hall"
                 fixtures={hallFloorFixtures}
                 occluders={hallFloorOccluders}
+                lamps={hallFloorLamps}
             />
             <VaultedCeiling layout={layout} centerZ={hallCenterZ} materials={materials} fixtures={ceilingLights} />
             {[-1, 1].map(side => (

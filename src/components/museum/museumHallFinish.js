@@ -274,3 +274,25 @@ export function mergeMuseumPlacedParts(parts) {
     pieces.forEach(piece => piece.dispose())
     return merged
 }
+
+// Lamplight falling on a counter: brightest a little in front of the lamp,
+// gone before the edges.
+let lampPool = null
+export function museumLampPoolTexture() {
+    if (lampPool) return lampPool
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 128
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#000000'
+    context.fillRect(0, 0, 128, 128)
+    const gradient = context.createRadialGradient(64, 46, 0, 64, 60, 62)
+    gradient.addColorStop(0, '#ffd592')
+    gradient.addColorStop(0.3, '#c08a45')
+    gradient.addColorStop(0.65, '#3d2610')
+    gradient.addColorStop(1, '#000000')
+    context.fillStyle = gradient
+    context.fillRect(0, 0, 128, 128)
+    lampPool = new THREE.CanvasTexture(canvas)
+    lampPool.colorSpace = THREE.SRGBColorSpace
+    return lampPool
+}

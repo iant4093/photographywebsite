@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { buildMuseumLayout } from './museumLayout'
-import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_LEAF_MESH, museumPlantFoliageRadius, museumPlantLeaves, museumPlantLeafVertices } from './museumPlants'
+import {
+    MUSEUM_PLANT_FORM, MUSEUM_PLANT_LEAF_MESH, museumPlantFoliageRadius, museumPlantLeaves, museumPlantLeafVertices, museumPalmRadius, MUSEUM_PLANT_UPRIGHTS, MUSEUM_PLANT_FLOWERS,
+} from './museumPlants'
 
 describe('museum plants', () => {
     it('keeps leaf blades above the pot and in separate angular sectors', () => {
@@ -61,6 +63,16 @@ describe('museum plants', () => {
             const radius = museumPlantFoliageRadius(plant.renderScale, plant.renderVariant)
             expect(4.56 - Math.abs(plant.position[0]) - radius).toBeCloseTo(MUSEUM_PLANT_FORM.wallClearance)
             expect(Math.abs(plant.position[0]) - radius).toBeGreaterThan(2.7)
+        }
+    })
+
+    it('keeps a palm, and a broadleaf\'s tall leaves and flowers, within the room reserved for the plant', () => {
+        for (const seed of [0, 1, 2, 3, 7]) expect(museumPalmRadius(seed)).toBeLessThanOrEqual(museumPlantFoliageRadius(1, 1))
+        for (const leaf of [...MUSEUM_PLANT_UPRIGHTS, ...MUSEUM_PLANT_FLOWERS]) {
+            for (const [x, y, z] of museumPlantLeafVertices(leaf)) {
+                expect(Math.hypot(x, z)).toBeLessThan(museumPlantFoliageRadius(1, 0))
+                expect(y).toBeGreaterThan(MUSEUM_PLANT_FORM.soilY)
+            }
         }
     })
 })

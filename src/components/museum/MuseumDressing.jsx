@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
-import { museumCounterStoneTexture, museumFrostedGlassTexture, museumStreetGlowTexture } from './museumHallFinish'
+import { museumCounterStoneTexture, museumFrostedGlassTexture, museumLampPoolTexture, museumStreetGlowTexture } from './museumHallFinish'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
@@ -16,14 +16,41 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { museumHallSconcePlacements } from '../../utils/museumSupport'
 import { BENCH_PALETTES, createMuseumRugGeometry, museumHallCarpetTexture, MUSEUM_HALL_CARPET } from '../../utils/museumRugs'
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
-import { MUSEUM_PLANT_FORM, MUSEUM_PLANT_INNER_LEAF_COUNT, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
+import { createMuseumPalmFrond, MUSEUM_PLANT_FORM, MUSEUM_PLANT_FLOWERS, MUSEUM_PLANT_UPRIGHTS, museumPalmFronds, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
 import { shareTextureImage } from '../../utils/museumTextureShare'
 import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
-import { applyMuseumLeafSway } from '../../utils/museumAmbient'
+import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { applyMuseumFinish, museumFinish } from '../../utils/museumGalleryFinish'
 
 const DARK_BRASS = '#735332'
+
+// The air stirs every leaf a little, each in its own time, and a visitor
+// brushing past pushes the whole plant over: leaves within reach lean away,
+// shivering, and swing back as they go. A blade's root (at its local origin)
+// never leaves its stalk; the further out, the further it travels.
+function applyPlantSway(shader) {
+    Object.assign(shader.uniforms, MUSEUM_AMBIENT_UNIFORMS)
+    shader.vertexShader = `uniform float museumAmbientTime;\nuniform float museumAmbientMotion;\nuniform vec4 museumVisitor;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+            mat3 leafFrame = mat3(modelMatrix) * mat3(instanceMatrix);
+            vec3 leafRoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+            float swayPhase = dot(leafRoot.xz, vec2(1.7, 2.3)) + leafRoot.y * 3.1 + dot(leafFrame[2].xz, vec2(4.1, 2.7));
+            float reach = dot(transformed.yz, transformed.yz);
+            float t = museumAmbientTime;
+            // Slow breaths of air that pass through the plant from side to side.
+            float air = 0.55 + 0.45 * sin(t * 0.23 + leafRoot.x * 0.4 + leafRoot.z * 0.3);
+            vec3 stir = vec3(sin(t * 0.9 + swayPhase), 0.7 * sin(t * 1.35 + swayPhase * 1.7), cos(t * 0.77 + swayPhase * 1.3)) * 0.034 * air;
+            vec2 from = leafRoot.xz - museumVisitor.xz;
+            float brushed = (1.0 - smoothstep(0.45, 1.75, length(from))) * museumVisitor.w * museumAmbientMotion;
+            vec2 aside = from / max(0.2, length(from));
+            float shiver = sin(t * 15.0 + swayPhase * 3.0);
+            stir += vec3(aside.x, -0.35, aside.y) * brushed * (0.24 + 0.07 * shiver) + vec3(0.0, 0.05 * shiver * brushed, 0.0);
+            stir *= reach;
+            // Back into the blade's own (turned and stretched) frame.
+            transformed += vec3(dot(leafFrame[0], stir) / dot(leafFrame[0], leafFrame[0]), dot(leafFrame[1], stir) / dot(leafFrame[1], leafFrame[1]), dot(leafFrame[2], stir) / dot(leafFrame[2], leafFrame[2]));
+        #endif`)}`
+}
 // Procedural surface finishes (museumGalleryFinish): shader arithmetic only,
 // shared per finish, so no texture is painted or uploaded for any of them.
 const FINISH = {
@@ -35,7 +62,7 @@ const FINISH = {
     soil: museumFinish('soil'),
     glass: museumFinish('glass'),
     silk: museumFinish('silk', { local: true }),
-    leaf: museumFinish('leaf', { local: true, chain: applyMuseumLeafSway, chainKey: 'leaf-sway' }),
+    leaf: museumFinish('leaf', { local: true, chain: applyPlantSway, chainKey: 'plant-sway' }),
     // Display and reading batches: each part's own finish (paper, cloth,
     // leather, stone, glaze, brass, nickel, iron) from the geometry.
     display: museumFinish('none', { attribute: true, chain: applyMuseumDisplayResponse, chainKey: 'display-response' }),
@@ -132,8 +159,8 @@ const PLANT_SOIL_GEOMETRY = (() => {
 // Glazes vary from pot to pot: stone cream, celadon, a fired terracotta and
 // a smoky charcoal, seeded by the plant's position so they stay put.
 const PLANT_POT_GLAZES = ['#b6ab96', '#9fae9c', '#a8735a', '#5d5853', '#c2b49a'].map(color => new THREE.Color(color))
-const PLANT_LEAF_COLORS = ['#527744', '#63834c', '#3e673c', '#73905b'].map(color => new THREE.Color(color))
-const PLANT_YOUNG_LEAF_COLORS = ['#7d9c5c', '#86a664'].map(color => new THREE.Color(color))
+const PLANT_LEAF_COLORS = ['#4f8446', '#689450', '#3a7040', '#7ea45c'].map(color => new THREE.Color(color))
+const PLANT_YOUNG_LEAF_COLORS = ['#8fb562', '#9dc070'].map(color => new THREE.Color(color))
 // Older, lower leaves arching out over the rim between the petioles. Each
 // rises from the soil outside the ring of stalks (r 0.09 m against their
 // 0.065 m) and climbs away from them faster than they lean out, so no
@@ -149,7 +176,29 @@ const PLANT_SKIRT_LEAVES = Array.from({ length: 8 }, (_, index) => {
         position: [Math.sin(angle) * 0.09, MUSEUM_PLANT_FORM.soilY + 0.012, Math.cos(angle) * 0.09],
     }
 })
-const PLANT_LEAVES_PER_PLANT = MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_INNER_LEAF_COUNT + PLANT_SKIRT_LEAVES.length
+const PLANT_FROND_COLORS = ['#558c4a', '#6b9c50', '#457a44', '#7fa858'].map(color => new THREE.Color(color))
+const PLANT_FLOWER_COLOR = new THREE.Color('#f6efdc').multiplyScalar(1.5)
+const PLANT_FROND_GEOMETRY = (() => {
+    const { positions, colors, indices } = createMuseumPalmFrond()
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+    geometry.setIndex(indices)
+    geometry.computeVertexNormals()
+    return geometry
+})()
+// Every blade of a broadleaf plant ({ position, lift, angle, width, length }):
+// its crown, young leaves, skirt, a sheaf of tall upright ones between them
+// and a few white flowers held above.
+function broadleafBlades(variant) {
+    return [
+        ...museumPlantLeaves(variant).map((leaf, index) => ({ ...leaf, color: PLANT_LEAF_COLORS[index % 4] })),
+        ...museumPlantInnerLeaves(variant).map((leaf, index) => ({ ...leaf, color: PLANT_YOUNG_LEAF_COLORS[index % 2] })),
+        ...PLANT_SKIRT_LEAVES.map((leaf, index) => ({ ...leaf, color: PLANT_LEAF_COLORS[(index + 2) % 4] })),
+        ...MUSEUM_PLANT_UPRIGHTS.map((leaf, index) => ({ ...leaf, color: index % 3 ? PLANT_LEAF_COLORS[(index + 1) % 4] : PLANT_YOUNG_LEAF_COLORS[index % 2] })),
+        ...MUSEUM_PLANT_FLOWERS.map(leaf => ({ ...leaf, color: PLANT_FLOWER_COLOR })),
+    ]
+}
 
 function EnvironmentLighting({ intensity = 0.22 }) {
     const gl = useThree(state => state.gl)
@@ -206,11 +255,19 @@ function RoundedBoxShape({ size, radius = 0.08, segments = 3 }) {
     return <primitive object={geometry} attach="geometry" />
 }
 
+// Two kinds of plant share the pots: a broadleaf in flower and a parlour palm.
+const isPalm = plant => plant.renderVariant === 1
 export function InstancedPlants({ plants, materials, castDynamicShadows = false }) {
     const pots = useRef(null)
     const soil = useRef(null)
     const stems = useRef(null)
     const leaves = useRef(null)
+    const fronds = useRef(null)
+    const counts = useMemo(() => {
+        const palms = plants.filter(isPalm).length
+        const broad = plants.length - palms
+        return { leaves: broad * broadleafBlades(0).length, stems: broad * (MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_FLOWERS.length), fronds: palms * museumPalmFronds().length }
+    }, [plants])
     const plantCount = plants.length
 
     useLayoutEffect(() => {
@@ -221,79 +278,42 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
         const scale = new THREE.Vector3()
-        const rootRotation = new THREE.Quaternion()
+        const euler = new THREE.Euler()
         const stemStart = new THREE.Vector3()
         const stemEnd = new THREE.Vector3()
         const stemDirection = new THREE.Vector3()
         const up = new THREE.Vector3(0, 1, 0)
-        let stemIndex = 0
-        let leafIndex = 0
-
-        const setLocalMatrix = (mesh, index, localPosition, localRotation, localScale) => {
-            rotation.setFromEuler(new THREE.Euler(...localRotation))
-            local.compose(position.set(...localPosition), rotation, scale.set(...localScale))
-            matrix.multiplyMatrices(root, local)
-            mesh?.setMatrixAt(index, matrix)
+        const next = { stems: 0, leaves: 0, fronds: 0 }
+        const blade = (mesh, index, leaf) => {
+            local.compose(position.set(...leaf.position), rotation.setFromEuler(euler.set(-leaf.lift, leaf.angle, leaf.roll ?? 0, 'YXZ')), scale.set(leaf.width, leaf.length, leaf.length))
+            mesh.setMatrixAt(index, matrix.multiplyMatrices(root, local))
+            mesh.setColorAt(index, leaf.color)
         }
-
+        // Each petiole ends at its own leaf's root.
+        const stem = (from, to, radius) => {
+            stemStart.set(...from)
+            stemEnd.set(...to)
+            stemDirection.subVectors(stemEnd, stemStart)
+            const length = stemDirection.length()
+            local.compose(position.copy(stemStart).add(stemEnd).multiplyScalar(0.5), rotation.setFromUnitVectors(up, stemDirection.normalize()), scale.set(radius, length, radius))
+            stems.current.setMatrixAt(next.stems++, matrix.multiplyMatrices(root, local))
+        }
         plants.forEach((plant, plantIndex) => {
-            const renderScale = plant.renderScale || 1
-            const renderVariant = plant.renderVariant || 0
-            rootRotation.setFromEuler(new THREE.Euler(0, plant.rotationY || 0, 0))
-            root.compose(
-                position.set(...plant.position),
-                rootRotation,
-                scale.set(renderScale, renderScale, renderScale),
-            )
-            setLocalMatrix(pots.current, plantIndex, [0, 0, 0], [0, 0, 0], [1, 1, 1])
+            const size = plant.renderScale || 1
+            root.compose(position.set(...plant.position), rotation.setFromEuler(euler.set(0, plant.rotationY || 0, 0, 'XYZ')), scale.set(size, size, size))
+            pots.current.setMatrixAt(plantIndex, root)
             const glaze = Math.abs(Math.round(plant.position[0] * 3.1 + plant.position[2] * 1.7)) % PLANT_POT_GLAZES.length
-            pots.current?.setColorAt(plantIndex, PLANT_POT_GLAZES[glaze])
-            setLocalMatrix(soil.current, plantIndex, [0, 0, 0], [0, 0, 0], [1, 1, 1])
-            museumPlantLeaves(renderVariant).forEach((leaf, sourceIndex) => {
-                // Each petiole terminates at its own leaf root. Leaves occupy
-                // separate radial sectors, so no stalk pierces another blade.
-                stemStart.set(...leaf.stemStart)
-                stemEnd.set(...leaf.position)
-                stemDirection.subVectors(stemEnd, stemStart)
-                const stemLength = stemDirection.length()
-                rotation.setFromUnitVectors(up, stemDirection.normalize())
-                local.compose(
-                    position.copy(stemStart).add(stemEnd).multiplyScalar(0.5),
-                    rotation,
-                    scale.set(MUSEUM_PLANT_FORM.stemRadius, stemLength, MUSEUM_PLANT_FORM.stemRadius),
-                )
-                matrix.multiplyMatrices(root, local)
-                stems.current?.setMatrixAt(stemIndex, matrix)
-                stemIndex += 1
-                setLocalMatrix(
-                    leaves.current,
-                    leafIndex,
-                    leaf.position,
-                    [-leaf.lift, leaf.angle, 0, 'YXZ'],
-                    [leaf.width, leaf.length, leaf.length],
-                )
-                leaves.current?.setColorAt(leafIndex, PLANT_LEAF_COLORS[(sourceIndex + plantIndex) % PLANT_LEAF_COLORS.length])
-                leafIndex += 1
-            })
-            museumPlantInnerLeaves(renderVariant).forEach((leaf, sourceIndex) => {
-                setLocalMatrix(
-                    leaves.current,
-                    leafIndex,
-                    leaf.position,
-                    [-leaf.lift, leaf.angle, 0, 'YXZ'],
-                    [leaf.width, leaf.length, leaf.length],
-                )
-                // Young growth reads a little lighter than the mature blades.
-                leaves.current?.setColorAt(leafIndex, PLANT_YOUNG_LEAF_COLORS[(sourceIndex + plantIndex) % PLANT_YOUNG_LEAF_COLORS.length])
-                leafIndex += 1
-            })
-            PLANT_SKIRT_LEAVES.forEach((leaf, sourceIndex) => {
-                setLocalMatrix(leaves.current, leafIndex, leaf.position, [-leaf.lift, leaf.angle, 0, 'YXZ'], [leaf.width, leaf.length, leaf.length])
-                leaves.current?.setColorAt(leafIndex, PLANT_LEAF_COLORS[(sourceIndex + plantIndex + 2) % PLANT_LEAF_COLORS.length])
-                leafIndex += 1
-            })
+            pots.current.setColorAt(plantIndex, PLANT_POT_GLAZES[glaze])
+            soil.current.setMatrixAt(plantIndex, root)
+            if (isPalm(plant)) {
+                museumPalmFronds(plantIndex).forEach((frond, index) => blade(fronds.current, next.fronds++, { ...frond, color: PLANT_FROND_COLORS[(index + plantIndex) % PLANT_FROND_COLORS.length] }))
+                return
+            }
+            for (const leaf of museumPlantLeaves(plant.renderVariant || 0)) stem(leaf.stemStart, leaf.position, MUSEUM_PLANT_FORM.stemRadius)
+            for (const flower of MUSEUM_PLANT_FLOWERS) stem(flower.stemStart, flower.position, 0.007)
+            for (const leaf of broadleafBlades(plant.renderVariant || 0)) blade(leaves.current, next.leaves++, leaf)
         })
-        for (const mesh of [pots.current, soil.current, stems.current, leaves.current]) {
+        for (const mesh of [pots.current, soil.current, stems.current, leaves.current, fronds.current]) {
             if (!mesh) continue
             mesh.instanceMatrix.needsUpdate = true
             if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
@@ -317,13 +337,16 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
             <instancedMesh ref={soil} args={[PLANT_SOIL_GEOMETRY, undefined, plantCount]}>
                 <meshStandardMaterial color="#2a2119" vertexColors roughness={1} {...FINISH.soil} />
             </instancedMesh>
-            <instancedMesh ref={stems} args={[undefined, undefined, plantCount * MUSEUM_PLANT_FORM.leafCount]} castShadow={castDynamicShadows}>
+            {counts.stems > 0 && <instancedMesh ref={stems} args={[undefined, undefined, counts.stems]} castShadow={castDynamicShadows}>
                 <cylinderGeometry args={[0.75, 1, 1, 6, 1, true]} />
-                <meshStandardMaterial color="#3f5e37" roughness={0.88} />
-            </instancedMesh>
-            <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, plantCount * PLANT_LEAVES_PER_PLANT]} castShadow={castDynamicShadows}>
+                <meshStandardMaterial color="#4a6f3e" roughness={0.88} />
+            </instancedMesh>}
+            {counts.leaves > 0 && <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, counts.leaves]} castShadow={castDynamicShadows}>
                 <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} {...FINISH.leaf} />
-            </instancedMesh>
+            </instancedMesh>}
+            {counts.fronds > 0 && <instancedMesh ref={fronds} args={[PLANT_FROND_GEOMETRY, undefined, counts.fronds]} castShadow={castDynamicShadows}>
+                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} {...FINISH.leaf} />
+            </instancedMesh>}
         </>
     )
 }
@@ -531,6 +554,30 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
     )
 }
 
+// The banker's lamp is lit: a bright strip under its green shade, a halo, and
+// a warm pool on the stone round its foot.
+const DESK_LAMP = Object.freeze({ x: -0.76, y: 0.292, z: -0.43 })
+function DeskLampLight({ surfaceY }) {
+    const pool = useRef(null)
+    const texture = useMemo(() => museumLampPoolTexture(), [])
+    useFrame(() => {
+        if (pool.current) pool.current.opacity = 0.62 * MUSEUM_SKY_UNIFORMS.lampGain.value
+    })
+    return (
+        <group position={[DESK_LAMP.x, surfaceY, DESK_LAMP.z]}>
+            <mesh position={[0, DESK_LAMP.y, 0]} rotation-x={Math.PI / 2}>
+                <planeGeometry args={[0.262, 0.108]} />
+                <meshBasicMaterial color="#ffe0a4" toneMapped={false} />
+            </mesh>
+            {/* Over the counter only: the pool stops at its back edge. */}
+            <mesh position={[0, 0.0035, 0.2]} rotation-x={-Math.PI / 2} renderOrder={2}>
+                <planeGeometry args={[1.5, 0.98]} />
+                <meshBasicMaterial ref={pool} map={texture} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} opacity={0.62} />
+            </mesh>
+        </group>
+    )
+}
+
 function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
     const desk = layout.desk
     const facadeGeometry = useMemo(() => createMuseumReceptionFacadeGeometry(desk), [desk])
@@ -573,6 +620,7 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
             <mesh geometry={detail.brass}>
                 <meshPhysicalMaterial color="#9a7441" metalness={0.68} roughness={0.3} clearcoat={0.2} {...FINISH.brass} />
             </mesh>
+            <DeskLampLight surfaceY={desk.surfaceY - desk.position[1]} />
             <LabelPlane
                 title="Ian Truong Photography"
                 subtitle="Welcome · Explore every room"
