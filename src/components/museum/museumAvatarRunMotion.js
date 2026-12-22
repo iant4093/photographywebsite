@@ -62,16 +62,18 @@ export function museumRunCarriage(seed = 0) {
     const random = museumRunRandom(Math.floor(seed * 0x100000000) ^ 0x5bd1e995)
     const between = (low, high) => lerp(low, high, random())
     return {
-        lean: between(-0.025, 0.045),
+        lean: between(-0.045, 0.085),
         // One shoulder carried a little lower, and a slight tilt of the head.
-        shoulders: between(-0.03, 0.03),
-        tilt: between(-0.045, 0.045),
-        elbow: between(-0.06, 0.06),
+        shoulders: between(-0.045, 0.045),
+        tilt: between(-0.07, 0.07),
+        elbow: between(-0.24, 0.26),
         armIn: between(0, 0.05),
-        armSwing: between(-0.16, 0.16),
+        armSwing: between(-0.36, 0.3),
         // The two arms never quite match.
-        uneven: between(-0.12, 0.12),
-        head: between(-0.05, 0.05),
+        uneven: between(-0.2, 0.2),
+        // The chest turned harder against the hips, or hardly at all (radians).
+        twist: between(-0.1, 0.14),
+        head: between(-0.08, 0.07),
         noise: Math.floor(random() * 0x7fffffff),
     }
 }
@@ -171,7 +173,7 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
             // Torso: lean (shared up the spine), bank, and this stride's extra turn.
             const pitch = active * (state.lean + state.settle + striding * carriage.lean)
             const roll = active * state.bank + striding * (carriage.shoulders + config.drift[0] * drift(4, stepCount))
-            const yaw = striding * config.wander[1] * wander(1) * Math.cos(TAU * (phase - phases[0]))
+            const yaw = striding * (carriage.twist + config.wander[1] * wander(1)) * Math.cos(TAU * (phase - phases[0]))
             for (const apply of turnSpine) apply(pitch * share, yaw * share, roll * share)
             // The head takes most of it back, keeping the eyes steady, and
             // wanders a little of its own accord.

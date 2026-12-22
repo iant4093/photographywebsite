@@ -35,7 +35,7 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     const roll = spring(95, .45)
     const right = new Vector3()
     const state = { speed: 0, forwardSpeed: 0, acceleration: 0, yawRate: 0, lean: 0, tilt: 0, gazeYaw: 0, gazePitch: 0, interest: 0,
-        stride: 0, backward: false }
+        stride: 0, backward: false, vx: 0, vz: 0 }
     let started = false
     let applied = false
     let lastForwardSpeed = 0
@@ -81,6 +81,8 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             const step = Math.max(delta, 1e-4)
             velocity.x = damp(velocity.x, (position.x - previous.x) / step, 12, delta)
             velocity.z = damp(velocity.z, (position.z - previous.z) / step, 12, delta)
+            state.vx = velocity.x
+            state.vz = velocity.z
             const forwardSpeed = velocity.x * forward.x + velocity.z * forward.z
             state.acceleration = damp(state.acceleration, clamp((forwardSpeed - lastForwardSpeed) / step, -12, 12), 9, delta)
             const turn = (lastForward.z * forward.x - lastForward.x * forward.z) / step

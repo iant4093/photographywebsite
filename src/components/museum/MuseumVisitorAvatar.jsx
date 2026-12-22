@@ -87,6 +87,8 @@ function lightenAvatarTextures(gltf) {
     }
     return lightened.get(gltf)
 }
+// A foot leaves the floor about this share of a stride after it landed.
+const SET_OFF = .38
 const GESTURES = new Set(['wave', 'laugh', 'point', 'clap'])
 const FACE_MORPHS = ['eyeBlinkLeft', 'eyeBlinkRight', 'mouthSmileLeft', 'mouthSmileRight', 'cheekSquintLeft', 'cheekSquintRight', 'jawOpen']
 
@@ -310,7 +312,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     mixer.update(0)
 
     const locomotion = createMuseumAvatarLocomotion(scene, pose, bones, seed)
-    const steps = createMuseumAvatarSteps(scene, pose, bones, standScale)
+    const steps = createMuseumAvatarSteps(scene, pose, bones, standScale, { seed, phases: contacts.map(time => time / walkDuration) })
     const postures = createMuseumAvatarPostures(pose, bones, standScale, seed)
     const crouchDetail = createMuseumAvatarCrouch(pose, bones, standScale)
     const jumpDetail = createMuseumAvatarJump(pose, bones, standScale)
@@ -324,6 +326,11 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     // The stride holds still in the air, so a running jump keeps its split.
     let airHold = 0
     let emoteWeight = 0
+    let recentPace = 0
+    let lastPace = 0
+    let braking = false
+    let onFloor = 0
+    const footing = { standing: 1, braking: false, vx: 0, vz: 0, cycle: 0 }
     let wasSitting = null
     let seen = false
     let hadSecondary = true
@@ -399,6 +406,16 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 scene.scale.setScalar(standScale)
                 scene.position.y = -floor * standScale
                 if (wasSitting) savedBones.forEach(([bone, rotation]) => bone.quaternion.copy(rotation))
+                // Set off with the foot that is further back, from the moment it leaves the floor.
+                if (!emote && walkWeight < .04 && speed > .2 && lastPace < .2) {
+                    const phase = contacts[steps.trailing()] / walkDuration + SET_OFF
+                    strides = Math.floor(strides) + phase % 1
+                    walk.time = (strides % 1) * walkDuration
+                }
+                // Coming to a stop: the pace falls well below what it just was.
+                recentPace = Math.max(speed, MathUtils.damp(recentPace, speed, 5, delta))
+                braking = speed < 2.8 && speed < recentPace * (braking ? .8 : .56) && recentPace > .5
+                lastPace = speed
                 walkWeight = MathUtils.damp(walkWeight, emote ? 0 : MathUtils.smoothstep(speed, 0.08, 0.85), 9, delta)
                 airHold = MathUtils.damp(airHold, airborne && !portal ? 1 : 0, 24, delta)
                 idle.setEffectiveWeight(1 - walkWeight)
@@ -409,7 +426,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 if (walkOnly || speed > 0.85) jogWeight = MathUtils.damp(jogWeight, walkOnly ? 0 : museumJogWeight(speed), 8, delta)
                 // One shared cycle: the cadence and stride both grow with speed, so a planted foot keeps pace with the floor.
                 const pace = (locomotion.state.backward ? -1 : 1)
-                    * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle, jogWeight, jogging.cycle), 3.2) * (1 - airHold)
+                    * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle, jogWeight, jogging.cycle) / steps.stride(onFloor * walkWeight), 3.2) * (1 - airHold)
                 const rate = easePace(pace, delta)
                 walk.setEffectiveWeight(walkWeight * (1 - jogWeight) * (1 - runWeight)).setEffectiveTimeScale(rate * walkDuration)
                 jog.setEffectiveWeight(walkWeight * jogWeight * (1 - runWeight))
@@ -446,9 +463,15 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             locomotion.update(delta, { riding: seatedPose, emoteWeight, portal, viewer, art: reducedMotion ? null : art, eyeHeight: seatedEyes })
             // Hips face the travel direction; the spine and head turn back to the view.
             scene.rotation.y = locomotion.state.stride
-            // Standing feet keep their place on the floor and step to catch up.
-            steps.update(delta, secondary && !seatedPose && !portal && !emote && !airborne && airHold < .3
-                ? (1 - MathUtils.smoothstep(walkWeight, .12, .62)) * (1 - emoteWeight) : 0)
+            // Shoes keep their place on the floor, mid-stride and standing, and step to catch up.
+            onFloor = secondary && !seatedPose && !portal && !emote && !airborne && airHold < .3
+                ? Math.min(1, onFloor + delta * 8) : 0
+            footing.standing = 1 - walkWeight
+            footing.braking = braking
+            footing.cycle = strides
+            footing.vx = locomotion.state.vx
+            footing.vz = locomotion.state.vz
+            steps.update(delta, onFloor * (1 - emoteWeight), footing)
             // Pushing the wheels, braced under boost, swayed by the ride.
             if (riding && !portal) {
                 riderMotion.forwardSpeed = locomotion.state.forwardSpeed
