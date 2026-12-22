@@ -33,6 +33,9 @@ function overgrown(base, seed, amount = 1) {
 
 export const WRECK_LENGTH = 16
 
+// What is left of her ropes, end to end, in her own frame.
+export const RIGGING = [[V(4.5, 10.8, 0.4), V(2.6, 4.0, 2.4)], [V(4.5, 10.8, 0.4), V(3.4, 4.0, 2.4)], [V(4.5, 10.8, 0.2), V(3.0, 4.0, -2.4)], [V(4.6, 12.2, 0.3), V(12.0, 7.3, 0.2)], [V(-5.2, 9.2, -0.2), V(4.4, 10.4, 0.2)], [V(5.5, 9.4, 3.0), V(5.8, 5.4, 3.3)], [V(3.1, 8.6, -2.8), V(3.0, 5.2, -3.0)]]
+
 // The hull's skin at `t` (stern 0 to bow 1) and `k` (keel 0 to gunwale 1), port side positive.
 function hullPoint(t, k, side, out = 0) {
     const wide = 2.5 * Math.min(1, (1 - t) * 2.8 + 0.02) ** 0.6 * (0.72 + 0.28 * Math.min(1, t * 4))
@@ -107,7 +110,7 @@ function wreckParts() {
     mast(V(7.4, 4.6, 0), V(12.2, 7.4, 0.2), 0.2)
     // Rigging still hanging: shrouds, a stay, and ropes trailing off the yard.
     const rope = C('#4a4438')
-    for (const [from, to] of [[V(4.5, 10.8, 0.4), V(2.6, 4.0, 2.4)], [V(4.5, 10.8, 0.4), V(3.4, 4.0, 2.4)], [V(4.5, 10.8, 0.2), V(3.0, 4.0, -2.4)], [V(4.6, 12.2, 0.3), V(12.0, 7.3, 0.2)], [V(-5.2, 9.2, -0.2), V(4.4, 10.4, 0.2)], [V(5.5, 9.4, 3.0), V(5.8, 5.4, 3.3)], [V(3.1, 8.6, -2.8), V(3.0, 5.2, -3.0)]]) {
+    for (const [from, to] of RIGGING) {
         parts.push([limb(from, to, 0.035, 0.035, 3), rope])
     }
     // Coral heads and barrel sponges that have settled along the rail and decks.
@@ -124,30 +127,83 @@ function wreckParts() {
 
 // ------------------------------------------------------------------- rock
 
-// A pinnacle: stacked ledges narrowing to a crown, plate corals out from its sides.
-function pinnacleParts(seed, height, radius) {
+// Smooth 3D swells for shaping rock, -1..1.
+const swells = (x, y, z, seed) => Math.sin(x * 1.1 + seed + 0.9 * Math.sin(z * 0.8)) * Math.cos(z * 1.3 - seed * 0.7 + 0.6 * Math.sin(y * 0.9)) * 0.6
+    + Math.sin(x * 2.7 - y * 1.1 + seed * 2.3) * Math.cos(z * 2.4 + y * 1.6) * 0.28 + Math.sin(x * 5.3 + y * 4.1) * Math.sin(z * 5.9 - y * 3.3 + seed) * 0.12
+
+// How a pinnacle stands: its middle line leans and wanders, and it narrows
+// from a spread foot by way of a waist and a shoulder to a rounded crown.
+function pinnacleShape(seed, height, radius) {
+    const spine = up => [Math.sin(up * 2.3 + seed) * radius * 0.5 * up, Math.cos(up * 1.9 + seed * 1.7) * radius * 0.45 * up]
+    const girth = up => radius * ((1 - up) ** 1.5 * 0.75 + 0.42 + 0.14 * Math.sin(up * 7.5 + seed)) * Math.sqrt(Math.max(0, 1 - up ** 5))
+    // The skin, `turn` round it and `up` it.
+    return (up, turn) => {
+        const [sx, sz] = spine(up)
+        const y = up * height
+        const r = girth(up)
+        const swell = 1 + 0.42 * swells(Math.cos(turn) * r * 0.8, y * 0.55, Math.sin(turn) * r * 0.8, seed)
+        return V(sx + Math.cos(turn) * r * swell, y - 0.35 + 0.35 * swells(y * 0.4, turn, seed, 2) * up, sz + Math.sin(turn) * r * swell)
+    }
+}
+
+// A sea fan: a flat net of branches, spread across the current.
+function fanLimbs(seed, size) {
     const random = seeded(seed)
     const parts = []
-    const shape = new THREE.CylinderGeometry(radius * 0.42, radius * 1.15, height, 18, 16)
-    const position = shape.getAttribute('position')
-    for (let index = 0; index < position.count; index += 1) {
-        const p = V(position.getX(index), position.getY(index), position.getZ(index))
-        const up = p.y / height + 0.5
-        const turn = Math.atan2(p.z, p.x)
-        const ledge = 0.16 * Math.sin(up * height * 2.1 + Math.sin(turn * 2 + seed) * 1.6)
-        const lump = 0.3 * Math.sin(turn * 3 + seed + up * 5) * Math.sin(up * 9 + seed * 2) + 0.13 * Math.sin(turn * 7 + up * 13 + seed)
-        const swell = 1 + ledge + lump
-        position.setXYZ(index, p.x * swell + Math.sin(up * 3 + seed) * radius * 0.35, p.y + height / 2 - 0.3 + (up > 0.99 ? lump : 0), p.z * swell + Math.cos(up * 2.4 + seed) * radius * 0.3)
+    const grow = (from, angle, length, r, depth) => {
+        const to = V(from.x + Math.sin(angle) * length, from.y + Math.cos(angle) * length, from.z + (random() - 0.5) * 0.05 * size)
+        parts.push(limb(from, to, r, r * 0.7, 3))
+        if (!depth) return
+        for (const side of [-1, 1]) grow(to, angle + side * (0.28 + random() * 0.3), length * (0.72 + random() * 0.14), r * 0.72, depth - 1)
     }
+    grow(V(0, -0.1, 0), (random() - 0.5) * 0.3, size * 0.32, size * 0.045, 3)
+    return parts
+}
+
+function pinnacleParts(seed, height, radius) {
+    const random = seeded(seed)
+    const skin = pinnacleShape(seed, height, radius)
+    const around = 26
+    const rows = Math.round(height * 2.6)
+    const shape = new THREE.PlaneGeometry(1, 1, around, rows)
+    const position = shape.getAttribute('position')
+    for (let row = 0; row <= rows; row += 1) for (let step = 0; step <= around; step += 1) {
+        const p = skin(row / rows, -(step % around) / around * Math.PI * 2)
+        position.setXYZ(row * (around + 1) + step, p.x, p.y, p.z)
+    }
+    // (The plane's rows run down; these run up, so its faces are turned.)
+    const index = shape.index.array
+    for (let k = 0; k < index.length; k += 3) [index[k + 1], index[k + 2]] = [index[k + 2], index[k + 1]]
     shape.computeVertexNormals()
-    parts.push([shape, overgrown(C('#6d7270'), seed, 1.25)])
-    for (let index = 0; index < 9; index += 1) {
-        const [turn, up, s] = [random() * Math.PI * 2, 0.25 + random() * 0.7, 0.5 + random() * 0.8]
-        const reach = radius * (1.15 - 0.6 * up)
-        const colour = GROWTH[(index + seed) % GROWTH.length]
-        parts.push([new THREE.CylinderGeometry(s, s * 0.35, s * 0.32, 11).rotateX((random() - 0.5) * 0.3)
-            .translate(Math.cos(turn) * reach + Math.sin(up * 3 + seed) * radius * 0.35, up * height, Math.sin(turn) * reach + Math.cos(up * 2.4 + seed) * radius * 0.3),
-        (p, n) => colour.clone().multiplyScalar(n.y > 0.4 ? 1.5 : 0.8)])
+    const parts = [[shape, overgrown(C('#8f958f'), seed, 1.3)]]
+    const at = (up, turn, sink = 0) => {
+        const p = skin(up, turn)
+        const out = p.clone().sub(skin(up, turn + Math.PI)).setY(0).normalize()
+        return [p.addScaledVector(out, -sink), out]
+    }
+    // Sea fans along its edges, standing out into the current and leaning up.
+    const fans = Math.round(4 + height * 0.45)
+    for (let k = 0; k < fans; k += 1) {
+        const turn = k * 2.4 + random()
+        const up = 0.3 + 0.68 * ((k + random() * 0.6) / fans)
+        const [p, out] = at(up, turn, 0.12)
+        const size = 0.8 + random() * 0.9
+        const tilt = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), out.clone().multiplyScalar(0.85).add(V(0, 0.75 + up * 0.8, 0)).normalize())
+        const matrix = new THREE.Matrix4().compose(p, tilt.multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), random() * 3)), V(1, 1, 1))
+        const colour = GROWTH[(k + seed) % 3].clone().multiplyScalar(1.35)
+        for (const geometry of fanLimbs(seed * 31 + k, size)) parts.push([geometry.applyMatrix4(matrix), colour])
+    }
+    // Barrel and tube sponges in clumps, and soft corals swelling from every ledge.
+    for (let k = 0; k < Math.round(7 + height); k += 1) {
+        const [p, out] = at(0.12 + random() * 0.84, random() * Math.PI * 2, 0.05)
+        const colour = GROWTH[(k * 2 + seed) % GROWTH.length]
+        const s = 0.16 + random() * 0.3
+        if (k % 3 === 0) {
+            for (let tube = 0; tube < 3; tube += 1) {
+                const h = s * (2.2 + random() * 2)
+                parts.push([limb(p.clone().add(V((random() - 0.5) * s * 2, -0.05, (random() - 0.5) * s * 2)), p.clone().addScaledVector(out, h * 0.45).add(V((random() - 0.5) * s, h, (random() - 0.5) * s)), s * 0.32, s * 0.46, 7), q => colour.clone().multiplyScalar(0.9 + 0.8 * Math.min(1, Math.max(0, q.y - p.y) / h))])
+            }
+        } else parts.push([new THREE.IcosahedronGeometry(s, 1).scale(1.3, 0.75 + random() * 0.4, 1.3).translate(p.x, p.y, p.z), (q, n) => colour.clone().multiplyScalar((n.y > 0.1 ? 1.5 : 0.8) * (0.8 + 0.4 * patch(q, 7, k)))])
     }
     return parts
 }

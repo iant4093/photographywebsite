@@ -491,6 +491,61 @@ void main() {
     #include <colorspace_fragment>
 }`
 
+// Space outside the windows, in layers: a deep field of faint stars, the
+// galaxy's pale river with dust lanes torn through it, great banks of cloud
+// lit from within and dark in front, a few near stars burning with a cross of
+// light, and the sun's own glare off to starboard.
+export const SPACE = /* glsl */`
+uniform vec3 top; uniform vec3 bottom; uniform vec3 horizon; uniform float time; uniform float stars; uniform float nebula;
+varying vec3 vDirection;
+${GLSL_NOISE}
+float field(vec3 d, float scale, float rare, float size) {
+    vec3 p = d * scale; vec3 cell = floor(p); float h = kitHash(cell);
+    vec3 off = fract(p) - 0.5 - 0.3 * (vec3(fract(h * 41.0), fract(h * 73.0), fract(h * 97.0)) - 0.5);
+    return step(rare, h) * smoothstep(size, 0.0, length(off)) * (0.35 + 0.65 * fract(h * 1313.0));
+}
+void main() {
+    vec3 d = normalize(vDirection);
+    vec3 colour = mix(bottom, top, smoothstep(-0.2, 0.7, d.y));
+    colour = mix(colour, horizon, exp(-abs(d.y) * 7.0) * 0.35);
+    // Banks of cloud, folded over themselves.
+    vec3 q = d * 2.1 + vec3(0.0, 0.0, time * 0.003);
+    vec3 fold = vec3(kitFbm(q + 1.7), kitFbm(q * 1.3 + 9.2), kitNoise(q * 1.1 + 4.0)) - 0.5;
+    float bank = kitFbm(q * 1.4 + fold * 2.6);
+    float wisp = kitFbm(q * 4.2 + fold * 4.0 + 3.0);
+    float thick = smoothstep(0.48, 0.76, bank + (wisp - 0.5) * 0.3);
+    float core = smoothstep(0.6, 0.86, bank + (wisp - 0.5) * 0.22);
+    // Dark dust, nearer than the glow: it cuts edges into it.
+    float dust = smoothstep(0.47, 0.63, kitFbm(q * 2.6 - fold * 2.0 + 21.0));
+    // The river of the galaxy, across the view ahead and down to port.
+    float river = dot(d, normalize(vec3(0.42, 0.78, -0.3)));
+    float along = exp(-river * river * 26.0);
+    vec3 hue = mix(vec3(0.04, 0.3, 0.52), vec3(0.42, 0.1, 0.5), smoothstep(0.3, 0.7, kitNoise(d * 1.5 + 11.0) + fold.x * 0.5));
+    colour += hue * thick * (0.15 + 1.25 * wisp * wisp) * nebula * (1.0 - 0.8 * dust);
+    colour += mix(vec3(1.0, 0.5, 0.35), vec3(0.7, 0.85, 1.0), wisp) * core * core * 0.75 * nebula * (1.0 - 0.75 * dust);
+    colour += vec3(0.3, 0.33, 0.44) * along * (0.25 + 1.1 * wisp) * (1.0 - 0.7 * dust) * (0.3 + 0.7 * wisp) * 0.16 * stars;
+    // Stars behind it all, thicker along the river, dimmed by the dust.
+    float veil = 1.0 - 0.75 * max(dust * max(thick, along), core * 0.8);
+    float far = field(d, 330.0, 0.985 - 0.02 * along, 0.5) * 0.5 + field(d, 190.0, 0.988, 0.42);
+    colour += vec3(0.86, 0.92, 1.0) * far * veil * stars;
+    // The near ones: coloured, twinkling not at all out here, each with its cross of light.
+    vec3 p = d * 30.0; vec3 cell = floor(p); float h = kitHash(cell);
+    if (h > 0.985) {
+        vec3 to = fract(p) - 0.5;
+        vec3 side = normalize(cross(d, vec3(0.0, 1.0, 0.0))); vec3 rise = cross(side, d);
+        vec2 at = vec2(dot(to, side), dot(to, rise));
+        float r = length(at);
+        float flare = exp(-r * 26.0) * 3.0 + exp(-r * 9.0) * 0.35 + (exp(-abs(at.x) * 130.0) * exp(-abs(at.y) * 11.0) + exp(-abs(at.y) * 130.0) * exp(-abs(at.x) * 11.0)) * 0.9;
+        colour += mix(vec3(0.6, 0.78, 1.0), vec3(1.0, 0.76, 0.5), step(0.6, fract(h * 517.0))) * flare * smoothstep(0.5, 0.2, r) * stars;
+    }
+    // The sun, by which the deck is lit.
+    float sun = max(dot(d, normalize(vec3(14.0, 13.0, -30.0))), 0.0);
+    colour += vec3(1.0, 0.82, 0.58) * (smoothstep(0.9985, 0.9993, sun) * 4.0 + pow(sun, 260.0) * 0.7 + pow(sun, 30.0) * 0.045) * stars;
+    gl_FragColor = vec4(colour, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+}`
+
 // Its rings: hundreds of ringlets and two clear gaps, dark where the planet's shadow falls.
 export const RINGS = /* glsl */`varying vec2 vPosition;
 ${GLSL_NOISE}

@@ -1,10 +1,11 @@
 /* eslint-disable react-hooks/immutability -- Lights, uniforms and the shared ambience are written in place every frame. */
-import { useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { playMuseumSound } from '../../museumSound'
 import { InstanceColors, surfaceDetail } from '../kit'
+import { CART, cartAlong, swingLoad } from './LairCart'
 import { JETS, lavaGeysers } from './LairGeysers'
 import { alarmLevel, exhaustGeometry, exhaustMaterial } from './LairSilo'
 import { bodyGeometry, happeningMarks, prefersReducedMotion, setFlare, setLight, smooth, swell, useHappenings, usePuffs, useRoomLights, useSeason } from './roomAmbience'
@@ -71,7 +72,20 @@ const STEAM_MARKS = [{ at: 0, volume: 0.9 }, { at: 3.2, volume: 0.45 }]
 // into the rock on the right. An amber beacon turns.
 const GONDOLA = { z: -15.5, rail: 8.16, from: -13, to: 13 }
 
-function Gondola({ life, active }) {
+function Gondola({ life, active, festive }) {
+    // Sparks where the brake shoes bite, and again as the wheels scrabble off.
+    const sparks = usePuffs({ count: 46, color: '#ffe0a0', colorB: '#ff7a20', size: 0.07, opacity: 1, additive: true, emit: 0.45, life: 0.8, drift: [1.3, -0.9, 0],
+        spread: [0.35, 0.05, 0.16], lift: -0.9, grow: 0.3, seed: 31 })
+    const load = useMemo(() => ({ angle: 0, speed: 0, start: 0 }), [])
+    // At the end of December the load is presents (fetched with the rest of the season's things).
+    const [gifts, setGifts] = useState(null)
+    useEffect(() => {
+        if (!festive) return undefined
+        let here = true
+        let made = null
+        import('./LairParcels').then(({ parcels }) => { if (here) setGifts(made = parcels()) }, () => {})
+        return () => { here = false; made?.dispose() }
+    }, [festive])
     const trolley = useRef(null)
     const car = useRef(null)
     const beacon = useRef(null)
@@ -104,45 +118,58 @@ function Gondola({ life, active }) {
     useLayoutEffect(() => () => { body.trolley.dispose(); body.car.dispose(); material.dispose(); glass.dispose() }, [body, material, glass])
     const marks = useRef({})
     const reduced = useMemo(() => prefersReducedMotion(), [])
-    useFrame(({ clock }) => {
+    useFrame(({ clock }, delta) => {
         const group = trolley.current
         if (!group) return
         const now = life.get('lair-cart')
         group.visible = Boolean(now)
         if (!now) {
+            sparks.userData.setAge(-1)
             happeningMarks(null, marks.current)
             return
         }
-        // Out to the middle, a pause, then on: speed eases at each end.
+        // Hauled out to the middle, braked, and on (LairCart).
         const e = now.elapsed
-        const first = smooth(1, 10, e)
-        const second = smooth(13.5, 23, e)
-        const along = first * 0.5 + second * 0.5
-        const x = GONDOLA.from + (GONDOLA.to - GONDOLA.from) * along
+        const span = GONDOLA.to - GONDOLA.from
+        const x = GONDOLA.from + span * cartAlong(e)
         group.position.set(x, GONDOLA.rail, GONDOLA.z)
-        // The car swings a little on its hangers as it starts and stops.
-        const jerk = Math.exp(-Math.max(0, e - 10) * 1.2) * (e > 10 ? 1 : 0) + Math.exp(-Math.max(0, e - 13.5) * 1.2) * (e > 13.5 ? -1 : 0)
-        if (car.current) car.current.rotation.z = (reduced ? 0.3 : 1) * 0.07 * jerk * Math.sin(Math.max(0, e - 10) * 3.4)
+        // The car is thrown forward by the brake and left behind by the haul, and swings itself out.
+        if (load.start !== now.start) { load.start = now.start; load.angle = load.speed = 0 }
+        const dt = Math.min(delta, 0.04)
+        const step = 1 / 60
+        const acceleration = span * (cartAlong(e + step) - 2 * cartAlong(e) + cartAlong(e - step)) / step / step
+        swingLoad(load, THREE.MathUtils.clamp(acceleration, -5, 5), dt)
+        if (car.current) {
+            car.current.rotation.z = (reduced ? 0.25 : 1) * load.angle
+            // The motor's shudder, while it hauls.
+            const hauling = (e > CART.away && e < CART.stop) || (e > CART.again && e < CART.gone)
+            car.current.position.y = -0.72 + (hauling && !reduced ? 0.006 * Math.sin(clock.elapsedTime * 41) : 0)
+        }
+        const strike = e < CART.again ? e - CART.stop + 0.4 : e - CART.again
+        sparks.material.uniforms.origin.value.set(x, GONDOLA.rail + 0.12, GONDOLA.z)
+        sparks.material.uniforms.drift.value.x = e < CART.again ? 1.5 : -1.2
+        sparks.userData.setAge(reduced ? -1 : strike)
         const turning = reduced ? 0.6 : 0.25 + 0.75 * Math.max(0, Math.sin(clock.elapsedTime * 5.5)) ** 3
         setFlare(beacon.current, 0.85 * turning)
         setFlare(lamp.current, 0.6)
         if (!active) return
         happeningMarks(now, marks.current, CART_MARKS, mark => playMuseumSound(mark.sound, { at: [x, GONDOLA.rail, GONDOLA.z], volume: mark.volume, reach: 22 }))
     })
-    return <group ref={trolley} visible={false}>
+    return <><primitive object={sparks} /><group ref={trolley} visible={false}>
         <mesh geometry={body.trolley} material={material} />
         <group ref={car} position={[0, -0.72, 0]}>
             <mesh geometry={body.car} material={material} />
+            {gifts && <mesh geometry={gifts} material={material} />}
             <mesh material={glass} position={[0.45, 0.22, 0]}><cylinderGeometry args={[0.07, 0.07, 0.12, 10]} /></mesh>
             <mesh material={glass} position={[0, -0.36, 0.441]}><planeGeometry args={[0.5, 0.1]} /></mesh>
             <Flare ref={beacon} position={[0.45, 0.24, 0]} color="#ffa424" size={1.8} />
             <Flare ref={lamp} position={[0, -0.36, 0.6]} color="#ffd9a0" size={1} />
         </group>
-    </group>
+    </group></>
 }
 const CART_MARKS = [
-    { at: 0.4, sound: 'lift-clank', volume: 0.5 }, { at: 0.9, sound: 'lift-hum', volume: 0.9 }, { at: 5.8, sound: 'lift-hum', volume: 0.7 },
-    { at: 10.1, sound: 'lift-clank', volume: 0.6 }, { at: 12.4, sound: 'beeps', volume: 0.3 }, { at: 13.4, sound: 'lift-hum', volume: 0.9 },
+    { at: 0.4, sound: 'lift-clank', volume: 0.5 }, { at: 0.9, sound: 'lift-hum', volume: 0.9 }, { at: 5.8, sound: 'lift-hum', volume: 0.6 },
+    { at: 9.3, sound: 'lift-clank', volume: 0.8 }, { at: 9.8, sound: 'creak', volume: 0.35 }, { at: 12.4, sound: 'beeps', volume: 0.3 }, { at: 13.4, sound: 'lift-hum', volume: 0.9 },
     { at: 18.3, sound: 'lift-hum', volume: 0.6 },
 ]
 
@@ -306,7 +333,7 @@ export function LairLife({ world, visible, ambience, quality }) {
     const marks = useRef({})
     const jetMarks = useRef({})
     const reduced = useMemo(() => prefersReducedMotion(), [])
-    const geysers = useMemo(() => lavaGeysers(quality === 'high' ? 240 : 80), [quality])
+    const geysers = useMemo(() => lavaGeysers(quality === 'high' ? 340 : 110), [quality])
     useLayoutEffect(() => () => { geysers.geometry.dispose(); geysers.material.dispose() }, [geysers])
     useFrame(({ clock }) => {
         const surge = life.get('lair-surge')
@@ -340,7 +367,7 @@ export function LairLife({ world, visible, ambience, quality }) {
     })
     return <group ref={anchor}>
         <Steam life={life} active={visible} />
-        <Gondola life={life} active={visible} />
+        <Gondola life={life} active={visible} festive={season.festive} />
         <TestBurn life={life} active={visible} ambience={ambience} />
         <primitive object={geysers} />
         {season.festive && <FestiveLights />}

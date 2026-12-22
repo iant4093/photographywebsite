@@ -45,3 +45,16 @@ export function swingLamp(lamp, push, dt) {
     lamp.x = THREE.MathUtils.clamp(lamp.x + lamp.speedX * dt, -0.32, 0.32)
     lamp.z = THREE.MathUtils.clamp(lamp.z + lamp.speedZ * dt, -0.32, 0.32)
 }
+
+// A white dot for the map of a plain material that joins the room late (the
+// season's things): the rest were given one before anything compiled
+// (sharePrograms.js), so with it they are drawn by the same shader.
+let dot = null
+export function whiteDot() {
+    if (!dot) {
+        dot = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+        dot.colorSpace = THREE.SRGBColorSpace
+        dot.needsUpdate = true
+    }
+    return dot
+}

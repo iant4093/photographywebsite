@@ -279,7 +279,7 @@ void main(){
 // pylons, bow at the -z end: a plated spindle with hoops, fins and lit ports.
 // `glow` is what burns in them: the intake's cap, a grille down the inner
 // flank and the nozzle.
-export const NACELLE = { x: 22, y: 3.9, bow: -23, stern: -2.5, radius: 1.45 }
+export const NACELLE = { x: 29, y: 3.5, bow: -25, stern: 0, radius: 1.95 }
 
 export function nacelleGeometry() {
     const { x, y, bow, stern, radius } = NACELLE
@@ -304,7 +304,7 @@ export function nacelleGeometry() {
         // A dorsal fin and a ventral one, swept back.
         for (const up of [1, -1]) parts.push([rounded(0.16, 1.5, 4.6, 0.06, 1), { p: [side * x, y + up * (radius + 0.4), stern - 4.2], r: [up * 0.16, 0, 0], c: '#4c5663' }])
         // The pylon, low between the hull and the spindle.
-        parts.push([rounded(x - 8.2, 0.5, 4.2, 0.12, 1), { p: [side * (x + 7.8) / 2, y - 2.3, -12], r: [0, 0, side * 0.16], c: '#3a424d' }])
+        parts.push([rounded(x - 8.2, 0.6, 5, 0.12, 1), { p: [side * (x + 7.8) / 2, y - 3.1, -12], r: [0, 0, side * 0.08], c: '#3a424d' }])
         parts.push([rounded(0.8, 1.9, 5, 0.2, 1), { p: [side * x, y - 1.6, -12], c: '#2b323b' }])
         lights.push(new THREE.SphereGeometry(radius * 0.74, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2).translate(side * x, y, bow + 0.05))
         lights.push(new THREE.CircleGeometry(radius * 0.6, 24).translate(side * x, y, stern + 0.02))
@@ -313,4 +313,27 @@ export function nacelleGeometry() {
         for (let k = 0; k < 7; k += 1) lights.push(new THREE.BoxGeometry(0.05, 0.12, 0.2).translate(side * (x - radius * 0.97), y + 0.35, bow + (0.12 + k * 0.03) * length))
     }
     return { hull: assemble(parts), glow: mergeGeometries(lights.map(light => light.toNonIndexed()), false) }
+}
+
+// The livery over the calm plating: one broad orange band the length of the
+// cove with a pale pinstripe under it, a teal one along the lower wall, and a
+// darker field between the ceiling's beams either side of the lights. Each
+// stands a finger proud of the plates and breaks at nothing, so the eye runs down the deck.
+export function hullLivery(lower, top, cove, back, front) {
+    const parts = []
+    const length = back - front
+    const stripe = (side, a, b, from, to, c) => {
+        // Between two cross-section points, from `from` to `to` of the way up.
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]]
+        const wide = Math.hypot(dx, dy)
+        const at = (from + to) / 2
+        parts.push([new THREE.BoxGeometry(0.03, wide * (to - from), length), { p: [side * (a[0] + dx * at - 0.012), a[1] + dy * at - 0.012, (back + front) / 2], r: [0, 0, -side * Math.atan2(dx, dy)], c }])
+    }
+    for (const side of [-1, 1]) {
+        stripe(side, top, cove, 0.3, 0.52, '#a8481a')
+        stripe(side, top, cove, 0.24, 0.265, '#c3cad3')
+        stripe(side, [lower[0], 0], lower, 0.7, 0.92, '#17505f')
+        parts.push([new THREE.BoxGeometry(1.1, 0.03, length), { p: [side * 4.55, cove[1] - 0.012, (back + front) / 2], c: '#1b2027' }])
+    }
+    return assemble(parts)
 }

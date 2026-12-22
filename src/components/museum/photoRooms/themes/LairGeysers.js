@@ -47,7 +47,7 @@ void main() {
     vec2 way = (modelViewMatrix * vec4(speed, 0.0)).xy;
     vWay = way / max(length(way), 0.001) * min(length(way) * 0.2, 0.86);
     gl_Position = alive > 0.5 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
-    gl_PointSize = (0.1 + 0.2 * drop.z * drop.z * drop.w) * pixelRatio * 620.0 / max(-mv.z, 0.5);
+    gl_PointSize = (0.1 + 0.11 * drop.z * drop.w) * pixelRatio * 620.0 / max(-mv.z, 0.5);
 }`,
         fragmentShader: /* glsl */`varying float vHeat; varying float vSeed; varying vec2 vWay;
 void main() {
@@ -55,7 +55,9 @@ void main() {
     float stretch = length(vWay);
     vec2 along = stretch > 0.01 ? vWay / stretch : vec2(0.0, 1.0);
     vec2 q = vec2(dot(p, along), dot(p, vec2(-along.y, along.x)) / (1.0 - 0.8 * stretch));
-    float r = length(q);
+    // Torn gobs, no two the same, tumbling round.
+    float round = atan(q.y, q.x) + vHeat * 5.0;
+    float r = length(q) * (1.18 + 0.2 * sin(round * 2.0 + vSeed * 40.0) + 0.14 * sin(round * 5.0 + vSeed * 90.0));
     if (r > 1.0) discard;
     vec3 colour = mix(vec3(0.42, 0.03, 0.0), vec3(1.0, 0.3, 0.03), smoothstep(0.0, 0.5, vHeat));
     // A white-hot heart in a crusting, darker rim.
