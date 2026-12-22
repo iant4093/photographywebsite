@@ -209,7 +209,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     const contactPoint = useMemo(() => new THREE.Vector3(), [])
     const leftWheel = useRef(null)
     const chairThrust = useRef(0)
-    const about = useRef({ world: null, x: 0, z: 0, yaw: 0, idle: false, wall: 0, now: 0 })
+    const about = useRef({ world: null, x: 0, z: 0, yaw: 0, idle: false, strolling: false, wall: 0, now: 0 })
     const rightWheel = useRef(null)
     const demoStartedAt = useRef(null)
     const measuredAt = useRef(-Infinity)
@@ -402,7 +402,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         place.x = shown.x
         place.z = shown.z
         place.yaw = shown.yaw
-        place.idle = level.secondary && !warp && !jump.airborne && shown.speed < 0.6 && !reducedMotion
+        place.idle = level.secondary && !warp && !jump.airborne && shown.speed < 2.6 && !reducedMotion
+        place.strolling = shown.speed > 0.6 && !riding
         place.wall = wallTime
         place.now = now
         if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, cold,

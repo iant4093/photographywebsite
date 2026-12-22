@@ -136,7 +136,7 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
                 gazeYaw += share * clamp(Math.atan2(target.x, target.z) + pointX / distance, -1.1, 1.1)
                 gazePitch += share * clamp(-Math.atan2(target.y + pointY - eyeHeight, distance), -.45, .35)
             }
-            const interested = company && free > .3 && state.speed < .6 ? company.weight : 0
+            const interested = company && free > .3 && state.speed < 2.6 ? company.weight : 0
             if (interested) attended.set(company.x, company.y, company.z)
             state.interest = damp(state.interest, interested, company?.eager ? 7 : 4.2, delta)
             if (state.interest > .005) {

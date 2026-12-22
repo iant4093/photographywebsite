@@ -21,6 +21,8 @@ export const MUSEUM_COMPANY = Object.freeze({
     cat: 2.4,
     // How far round (radians from straight ahead) the head will go for them.
     reach: 1.9,
+    // The same on the move: only what is well ahead, and nearly there.
+    strolling: 1.05,
     // The same person is greeted again only after this long (s).
     greetAgain: 40,
     greeting: 2,
@@ -88,7 +90,7 @@ export function createMuseumCompany(id, seed = 0) {
         // Counts up each time the head should nod.
         nods: 0,
     }
-    const me = { x: 0, z: 0, yaw: 0 }
+    const me = { x: 0, z: 0, yaw: 0, strolling: false }
     const greeted = new Map()
     const remark = {}
     const own = museumAvatarSeed(id)
@@ -109,14 +111,14 @@ export function createMuseumCompany(id, seed = 0) {
         const distance = Math.hypot(other.x - me.x, other.z - me.z)
         if (distance < 0.25 || distance > MUSEUM_COMPANY.show) return 0
         const bearing = Math.abs(museumBearing(me, other))
-        if (bearing > MUSEUM_COMPANY.reach) return 0
+        if (bearing > (me.strolling ? MUSEUM_COMPANY.strolling : MUSEUM_COMPANY.reach)) return 0
         const ahead = 1 - 0.25 * bearing
         if (other.kind === 'cat') return distance < MUSEUM_COMPANY.cat ? 0.9 * ahead : 0
         if (other.emote) return (3.4 - 0.2 * distance) * ahead
         if (other.speed > 2.8) return distance < MUSEUM_COMPANY.runner ? 2.6 * ahead : 0
         if (distance < MUSEUM_COMPANY.arrive && other.speed > 0.4) return 1.8 * ahead
         if (distance < MUSEUM_COMPANY.friend) return (1.7 - 0.2 * distance) * (0.5 + 0.5 * Math.cos(museumBearing(other, me) / 2)) * ahead
-        return distance < MUSEUM_COMPANY.glance ? 0.5 * ahead : 0
+        return !me.strolling && distance < MUSEUM_COMPANY.glance ? 0.5 * ahead : 0
     }
 
     function look(now) {
@@ -161,13 +163,14 @@ export function createMuseumCompany(id, seed = 0) {
 
     return {
         state,
-        // `idle`: standing or sitting, free to look about. Returns the state.
-        update(delta, { world, x, z, yaw, idle, wall, now }) {
+        // `idle`: free to look about, standing, sitting or (`strolling`) at a walk. Returns the state.
+        update(delta, { world, x, z, yaw, idle, strolling = false, wall, now }) {
             clock += delta
             me.world = world
             me.x = x
             me.z = z
             me.yaw = yaw
+            me.strolling = strolling
             if (!idle) {
                 focus = null
                 resting = true
@@ -209,7 +212,7 @@ export function createMuseumCompany(id, seed = 0) {
                 state.smile = Math.max(state.smile, facing ? 0.38 : 0.15)
                 // Two visitors side by side have the odd quiet word. Nobody
                 // speaks for the player, or at them.
-                if (facing && focus.kind === 'visitor' && focus.speed < 0.3) {
+                if (facing && !strolling && focus.kind === 'visitor' && focus.speed < 0.3) {
                     museumRemark(own, focus.seed, wall, remark)
                     const saying = remark.speaker && remark.progress > 0.02 && remark.progress < 1
                     if (saying && remark.speaker > 0) {

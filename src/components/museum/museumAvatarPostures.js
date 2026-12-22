@@ -26,6 +26,14 @@ export const MUSEUM_POSTURES = Object.freeze({
     hair: { hold: [0.5, 1.1], move: 0.7, head: [0.05, -0.09], chest: 0, arms: [
         { from: 'Head', wrist: [0.135, 0.035, -0.015], fingers: [-0.45, 0.5, -0.75], elbow: [0.75, 0.1, 0.55], path: [0.06, 0, 0.16] },
         null] },
+    // A look at the watch.
+    watch: { hold: [1.1, 2], move: 0.65, head: [0.34, 0.03], chest: 0.04, arms: [
+        { from: 'Hips', wrist: [0.02, 0.3, 0.25], fingers: [-0.95, -0.12, 0.2], elbow: [0.7, -0.7, -0.2], path: [0.05, 0, 0.08] },
+        null] },
+    // Fingers to the collar, setting it straight.
+    collar: { hold: [0.7, 1.5], move: 0.7, head: [-0.08, -0.05], chest: -0.03, arms: [
+        { from: 'Head', wrist: [0.075, -0.2, 0.15], fingers: [-0.6, 0.7, -0.35], elbow: [0.4, -1, 0.1], path: [0.05, 0, 0.1] },
+        null] },
     // Saying something: a hand up in front, open, beating time to the words; the other lifts a little with it.
     talk: { hold: [60, 60], move: 0.45, head: [0, 0], chest: 0.02, arms: [
         { from: 'Hips', wrist: [0.12, 0.27, 0.27], fingers: [-0.2, 0.42, 0.9], elbow: [0.5, -1, -0.35], path: [0.05, 0, 0.05], beat: 1 },
@@ -34,12 +42,14 @@ export const MUSEUM_POSTURES = Object.freeze({
 // `talk` is taken up when there is something to say, not from a whim.
 const NAMES = Object.keys(MUSEUM_POSTURES).filter(name => name !== 'talk')
 const SIDES = ['Left', 'Right']
+// Done now and then rather than stood in.
+const QUICK = new Set(['hair', 'watch', 'collar'])
 
 // Which postures a visitor likes, how long they go between them, and which
 // arm leads, from their seed (0..1).
 export function museumPostureHabits(seed = 0) {
     const random = museumRunRandom(Math.floor(seed * 0x100000000) ^ 0x1f83d9ab)
-    const likes = NAMES.map(name => (name === 'hair' ? 0.25 : 0.3) + random() * (name === 'hair' ? 0.4 : 1))
+    const likes = NAMES.map(name => (QUICK.has(name) ? 0.2 + random() * 0.4 : 0.3 + random()))
     return { random, likes, lead: random() < 0.35 ? 0 : 1, patience: lerp(0.75, 1.5, random()), hands: lerp(0.45, 0.95, random()) }
 }
 
