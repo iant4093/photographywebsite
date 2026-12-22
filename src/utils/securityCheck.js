@@ -33,8 +33,11 @@ export function createSecurityCheck({ restartWidget, onPrompt }) {
         rejectAll(new SecurityCheckError())
     }
 
-    // A visitor who has been asked to click gets as long as they need.
+    // A visitor who has been asked to click gets as long as they need. Otherwise
+    // the wait keeps running: a failing widget reports an error on every retry,
+    // and restarting the wait each time would never let it end.
     function setInteractive(next) {
+        if (next === interactive) return
         interactive = next
         for (const waiter of waiters) waiter.schedule()
     }
