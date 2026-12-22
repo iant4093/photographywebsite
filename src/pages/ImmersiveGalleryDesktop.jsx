@@ -85,6 +85,7 @@ import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
+import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
 import { compileInSlices, museumWarmDraw, uploadMuseumTextures } from '../components/museum/museumCompileSlices'
 import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
 import MuseumEmoteWheel from '../components/museum/MuseumEmoteWheel'
@@ -495,6 +496,7 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
             do {
                 environment = scene.environment
                 let linked = false
+                shareRoomPrograms(scene)
                 const compiled = compileMuseumPrograms(gl, scene, camera, scene).then(() => { linked = true })
                 void uploadMuseumTextures(gl, scene, { cancelled: () => cancelled || linked }).catch(() => {})
                 await warmMuseumView(gl, scene, camera, { linked: () => linked, cancelled: () => cancelled, nextFrame })
@@ -6133,6 +6135,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // with all of them at once in the middle of the portal flight.
         const timer = window.setTimeout(() => {
             if (cancelled) return
+            shareRoomPrograms(room)
             void compileInSlices(gl, room, arrivalCamera, arrivalCamera, { cancelled: () => cancelled })
                 .then(() => cancelled ? undefined : gl.compileAsync(room, arrivalCamera)).then(() => {
                     if (!cancelled) warmView.current = arrivalCamera
@@ -6172,7 +6175,10 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         await waitForMuseumVisible(signal)
         if (signal.aborted) return
         const interior = scene.getObjectByName(`museum-interior-${room.id}`)
-        if (interior) await compileMuseumPrograms(gl, interior, camera, scene, { signal })
+        if (interior) {
+            shareRoomPrograms(interior)
+            await compileMuseumPrograms(gl, interior, camera, scene, { signal })
+        }
         if (signal.aborted) return
         // Room preparation is serial. Aborting a visit also releases a job
         // waiting for the next frame while the canvas is paused.
