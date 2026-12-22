@@ -69,7 +69,8 @@ void main() {
     vec2 sight = normalize(p.xz - cameraPosition.xz);
     vec2 along = normalize(on + 1e-5);
     float facing = abs(sight.x * along.y - sight.y * along.x);
-    vEdge = 1.0 / (0.32 + facing);
+    // Light is thin right where the sheet turns away: without this a fold ends like cut paper.
+    vEdge = smoothstep(0.0, 0.5, facing) / (0.32 + facing);
     vAt = position.xy; vSeed = s; vStrength = shape.z;
     vec4 clip = projectionMatrix * viewMatrix * vec4(p + vec3(cameraPosition.x, 0.0, cameraPosition.z), 1.0);
     gl_Position = clip;
