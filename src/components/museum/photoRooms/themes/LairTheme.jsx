@@ -13,7 +13,7 @@ import { ALARM_SECONDS, alarmLevel, createAlarm, SHAFT_LAMPS, shaftLightMaterial
 import { LairMotion } from './LairMotion'
 import { AmmoCrates, CommandChair, WorkLight } from './LairProps'
 import { LAVA_END, lavaGeometry, lavaMaterial, lavaSpatter } from './LairLava'
-import { CRACKS, lavaCrackMaterial, openVent, rockPush, rockSurface, stalactiteGeometry, VENT, ventGeometry } from './LairRock'
+import { CRACKS, lavaCrackMaterial, openVent, rockPush, rockSkin, rockSurface, stalactiteGeometry, VENT, ventGeometry } from './LairRock'
 import { LairVent } from './LairVent'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
@@ -778,7 +778,7 @@ const caveGeometries = () => ({
 
 // Rock lit by the lava: `glsl` adds to the emissive light, given the
 // fragment's world position (vLavaWorld) and a heat the room animates.
-function lavaLit(material, key, glsl) {
+function lavaLit(material, key, glsl, skin = false) {
     material.userData.heat = { value: 1 }
     material.onBeforeCompile = shader => {
         shader.uniforms.lavaHeat = material.userData.heat
@@ -795,6 +795,7 @@ vLavaWorld = (modelMatrix * lavaWorld).xyz;`)
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\nuniform float lavaHeat;\nuniform vec3 ventGlow;\nuniform vec3 lavaTint;\nvarying vec3 vLavaWorld;\n${GLSL_NOISE}\n${CRACKS}`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${glsl}`)
+        if (skin) rockSkin(shader, 'vLavaWorld')
     }
     material.customProgramCacheKey = () => key
     return material
@@ -849,10 +850,10 @@ function Cave({ theme, alarm, ambience }) {
             columnRock: stoneSurface(lavaLit(new THREE.MeshStandardMaterial({ color: '#75665e', roughness: 0.82, flatShading: true }), 'lair-column-glow-2', COLUMN_GLOW),
                 { scale: 1.5, cleft: 1, bump: 1.5, dark: '#54463f', light: '#d8c0b0' }),
             wall: lavaCrackMaterial(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#c8ac9a', vertexColors: true, emissive: '#ff5a1a', emissiveIntensity: 1.0 })),
-            ceiling: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#80706a', vertexColors: true }), 'lair-underglow-3', UNDERGLOW),
+            ceiling: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#80706a', vertexColors: true }), 'lair-underglow-4', UNDERGLOW, true),
             // Stalactites catch a little of the lava's light from below.
             dripstone: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#a08c80', vertexColors: true, emissive: '#ff6a2a', emissiveIntensity: 0.07 }),
-                'lair-underglow-3', UNDERGLOW),
+                'lair-underglow-4', UNDERGLOW, true),
         }
     }, [])
     // The veins breathe, slowly; under the alarm they flare red, throbbing.
