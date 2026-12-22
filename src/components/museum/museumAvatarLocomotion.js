@@ -1,4 +1,6 @@
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
+import { museumTorsoBones } from './museumAvatarPose'
+import { museumHipLag } from './museumAvatarSteps'
 
 const { clamp, damp } = MathUtils
 const STEP = 1 / 120
@@ -39,7 +41,7 @@ function spring(stiffness, ratio) {
 // it: forward when setting off, back as it stops, into the turn, with the head
 // and eyes leading the new direction. Idle visitors now and then look at you.
 export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
-    const spine = [bones.Spine, bones.Spine1, bones.Spine2]
+    const spine = museumTorsoBones(bones)
     const turns = spine.map(bone => jointTurn(pose, bone))
     const turnHead = jointTurn(pose, bones.Head)
     const saved = [...spine, bones.Head].map(bone => [bone, new Quaternion()])
@@ -61,6 +63,13 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     let clock = seed * 7
     let nextLook = 1.5 + 3 * seed
     let looking = false
+    // A picture in front holds the eyes, which travel over it point by point.
+    let absorbed = 0
+    let nextPoint = 0
+    let pointX = 0
+    let pointY = 0
+    // Seconds since the view last turned, standing.
+    let steady = 1
 
     function reset() {
         started = true
@@ -84,7 +93,7 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             saved.forEach(([bone, base]) => bone.quaternion.copy(base))
             applied = false
         },
-        update(delta, { riding = false, emoteWeight = 0, portal = false, viewer = null, eyeHeight = 1.6 } = {}) {
+        update(delta, { riding = false, emoteWeight = 0, portal = false, viewer = null, art = null, eyeHeight = 1.6 } = {}) {
             const parent = scene.parent
             parent.updateWorldMatrix(true, false)
             position.setFromMatrixPosition(parent.matrixWorld)
@@ -109,7 +118,12 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             else if (forwardSpeed < -.12 * state.speed) state.backward = true
             else if (forwardSpeed > .12 * state.speed) state.backward = false
             const travel = state.backward ? Math.atan2(-sideSpeed, -forwardSpeed) : Math.atan2(sideSpeed, forwardSpeed)
-            state.stride = damp(state.stride, walking ? clamp(travel, -1.5, 1.5) : 0, 9, delta)
+            if (walking || riding || portal || emoteWeight > .5) state.stride = damp(state.stride, walking ? clamp(travel, -1.5, 1.5) : 0, 9, delta)
+            else {
+                // Turning on the spot, the eyes and shoulders go first and the hips hang back with the feet.
+                steady = Math.abs(turn) > .25 ? 0 : steady + delta
+                state.stride = museumHipLag(state.stride, turn * step, steady, delta)
+            }
             lastForwardSpeed = forwardSpeed
             previous.copy(position)
             lastForward.copy(forward)
@@ -124,6 +138,20 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             clock += delta
             let gazeYaw = clamp(state.yawRate * .24, -.55, .55) * free
             let gazePitch = 0
+            absorbed = damp(absorbed, art && free > .5 && state.speed < .35 ? 1 : 0, 2.6, delta)
+            if (absorbed > .01 && art) {
+                if (clock > nextPoint) {
+                    pointX = .42 * Math.sin(clock * 5.7 + seed * 29)
+                    pointY = .24 * Math.sin(clock * 3.9 + seed * 17) + .04
+                    nextPoint = clock + 1.1 + 2.4 * ((Math.sin(clock * 2.9 + seed * 13) + 1) / 2)
+                }
+                toLocal.copy(parent.matrixWorld).invert()
+                target.set(art.x, art.y, art.z).applyMatrix4(toLocal)
+                const distance = Math.max(.4, Math.hypot(target.x, target.z))
+                const share = absorbed * (1 - state.interest)
+                gazeYaw += share * clamp(Math.atan2(target.x, target.z) + pointX / distance, -1.1, 1.1)
+                gazePitch += share * clamp(-Math.atan2(target.y + pointY - eyeHeight, distance), -.45, .35)
+            }
             if (viewer && free > .5 && state.speed < .35) {
                 toLocal.copy(parent.matrixWorld).invert()
                 target.copy(viewer).applyMatrix4(toLocal)
@@ -137,7 +165,7 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
                 if (!near) looking = false
                 state.interest = damp(state.interest, looking ? 1 : 0, 3.2, delta)
                 gazeYaw += state.interest * yaw
-                gazePitch = state.interest * clamp(-Math.atan2(target.y - eyeHeight, distance), -.45, .45)
+                gazePitch += state.interest * clamp(-Math.atan2(target.y - eyeHeight, distance), -.45, .45)
             } else state.interest = damp(state.interest, 0, 4, delta)
             // The head keeps facing the way the visitor looks, not the way the hips turned.
             state.gazeYaw = clamp(gazeYaw - .3 * state.stride, -1.6, 1.6)
@@ -145,9 +173,9 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
 
             if (Math.abs(state.lean) + Math.abs(state.tilt) + Math.abs(state.stride) < .0005) return
             saved.forEach(([bone, base]) => base.copy(bone.quaternion))
-            const shares = [.30, .36, .34]
+            const share = 1 / turns.length
             // The spine unwinds most of the hip turn so the chest stays square to the view.
-            turns.forEach((apply, index) => apply(state.lean * shares[index], -.55 * state.stride * shares[index], state.tilt * shares[index]))
+            for (const apply of turns) apply(state.lean * share, -.55 * state.stride * share, state.tilt * share)
             // Keep the eyes level while the body leans.
             turnHead(-.45 * state.lean, -.15 * state.stride, -.5 * state.tilt)
             applied = true

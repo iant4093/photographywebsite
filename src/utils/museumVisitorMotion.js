@@ -525,3 +525,34 @@ export function updateMuseumVisitorVisibility(display, camera, position = displa
     display.nearCamera = distance < hideDistance + (display.nearCamera ? 0.13 : 0)
     display.visible = Boolean(display.space && !display.nearCamera)
 }
+
+const ART = new WeakMap()
+
+// The picture a visitor standing at (x, z) and facing `yaw` would be looking
+// at: the nearest one ahead that faces them. Returns { x, y, z } or null.
+export function museumArtInView(world, x, z, yaw, reach = 5.5) {
+    if (!ART.has(world)) {
+        ART.set(world, [...(world.rooms ?? []).flatMap(room => room.paintings ?? []), ...(world.bays ?? []).flatMap(bay => bay.prints ?? [])]
+            .filter(art => art.position && art.normal)
+            .map(({ position, normal }) => ({ x: position[0], y: position[1], z: position[2], nx: normal[0], nz: normal[2] })))
+    }
+    const forwardX = -Math.sin(yaw)
+    const forwardZ = -Math.cos(yaw)
+    let best = null
+    let nearest = Infinity
+    for (const art of ART.get(world)) {
+        const dx = art.x - x
+        const dz = art.z - z
+        const distance = Math.hypot(dx, dz)
+        if (distance > reach || distance < 0.3) continue
+        const ahead = (dx * forwardX + dz * forwardZ) / distance
+        // In front of the visitor, on the side the picture hangs on.
+        if (ahead < 0.6 || dx * art.nx + dz * art.nz > -0.2) continue
+        const score = distance * (2 - ahead)
+        if (score < nearest) {
+            nearest = score
+            best = art
+        }
+    }
+    return best
+}

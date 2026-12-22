@@ -10,6 +10,7 @@ import {
     isMuseumVisitorPositionWalkable,
     isMuseumWheelchairPositionWalkable,
     moveMuseumVisitor,
+    museumArtInView,
     MUSEUM_VISITOR_RADIUS,
     museumEmoteFits,
     museumVisitorAngle,
@@ -372,10 +373,17 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         // On a bench: others bump into the legs, not the shared cushion.
         const benchSeat = !warp && shown.seat ? museumBenchSeat(world, shown.seat) : null
         root.current.userData.seatCentre = benchSeat ? museumBenchSitterCentre(benchSeat) : null
+        // The picture they stand before, looked up a few times a second.
+        const looking = shown.speed < 0.35 && !riding && !warp && level.secondary
+        if (!looking) detail.art = null
+        else if (now > (detail.artAt ?? 0)) {
+            detail.artAt = now + 400
+            detail.art = museumArtInView(world, shown.x, shown.z, shown.yaw)
+        }
         if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
-            emote: playing, canBlendEmote, viewer: camera.position, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
+            emote: playing, canBlendEmote, viewer: camera.position, art: detail.art, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
                 || neighbours.some(other => Math.hypot(other.x - shown.x, other.z - shown.z) < 0.60 + other.radius)),
         })
         if (sample) {
