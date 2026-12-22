@@ -8,6 +8,9 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import AuroraLife from './AuroraLife'
+import { WinterGround } from './WinterGround'
+import { Spindrift } from './Spindrift'
+import { TUNDRA_WIND, auroraWinter } from './auroraSnow'
 import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
@@ -18,7 +21,8 @@ import { GroundMist } from './ForestAir'
 import { windyFoliage } from './forestFoliage'
 import { boughTexture, firGeometry } from './treeCards'
 import { SEASON, paleTexture } from './forestSeasons'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { useSeason } from './roomLife'
 
 // Aurora Tundra: a frozen plain under the northern lights. The photo is set in
@@ -208,27 +212,6 @@ const barkTexture = () => paintedTexture('tundra-bark', 512, (context, size, ran
     }
 }, { repeat: [1, 2] })
 
-const footprintTexture = () => paintedTexture('tundra-footprint', 128, context => {
-    context.clearRect(0, 0, 128, 128)
-    const print = (cx, cy, rx, ry) => {
-        const gradient = context.createRadialGradient(cx, cy, 0, cx, cy, Math.max(rx, ry))
-        gradient.addColorStop(0, 'rgba(255,255,255,0.95)')
-        gradient.addColorStop(0.75, 'rgba(255,255,255,0.7)')
-        gradient.addColorStop(1, 'rgba(255,255,255,0)')
-        context.fillStyle = gradient
-        context.save()
-        context.translate(cx, cy)
-        context.scale(rx / Math.max(rx, ry), ry / Math.max(rx, ry))
-        context.translate(-cx, -cy)
-        context.beginPath()
-        context.arc(cx, cy, Math.max(rx, ry), 0, Math.PI * 2)
-        context.fill()
-        context.restore()
-    }
-    print(64, 40, 26, 34)
-    print(64, 98, 20, 22)
-}, { color: true })
-
 // --------------------------------------------------------------- geometries
 
 // Merge parts into one geometry with vertex colours. A part is
@@ -382,7 +365,9 @@ const boughPicture = () => SEASON.leaves ? paleTexture('tundra-bough', boughText
 const spruceShape = (seed, near) => prebuilt(`tundra-fir:${seed}`, () => firGeometry(seed, { near }))
 const mountainShape = key => prebuilt(`tundra-mountains:${key}`, () => mountainGeometry(MOUNTAINS[key]))
 prebuildWhenIdle([...ROCKS.map(([seed, options]) => () => rockShape(seed, options)), ...SPRUCES.map(([seed, fine]) => () => spruceShape(seed, fine)),
-    () => mountainShape('far'), () => mountainShape('near'), () => prebuilt('tundra-snowfield', snowfield), snowTexture, snowPropTexture, rockTexture, barkTexture, boughPicture,
+    () => mountainShape('far'), () => mountainShape('near'), () => prebuilt('tundra-snowfield', snowfield),
+    ...['field', 'solid', 'prints', ...(SEASON.festive ? ['fir', 'lights'] : [])].map(piece => () => { const theme = museumPhotoTheme('aurora'); if (theme) auroraWinter(theme, likelyRoomQuality(), LAKE)[piece]() }),
+    snowTexture, snowPropTexture, rockTexture, barkTexture, boughPicture,
     iceTexture, glacierTexture])
 
 // ---------------------------------------------------------------- materials
@@ -985,83 +970,6 @@ function Mountains() {
     </group>
 }
 
-// Wind-carved ridges and drifts across the plain, low enough to walk over.
-function Drifts({ quality }) {
-    // Wind-packed snow: soft tone drifts and glinting grains.
-    const snowProp = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#dce6f1', roughness: 0.8, emissive: '#16304a', emissiveIntensity: 0.22 }), 'snow'), [])
-    const { ridges, mounds } = useMemo(() => {
-        const random = seeded(77)
-        const ridges = []
-        const mounds = []
-        const props = [[5.5, -13, 4], [-9.5, -15, 4.5], [-14, -20.5, 4], [-5.4, -9.2, 2.5], [8.9, -11, 2.5], [0, -33, 7]]
-        const clear = (x, z) => Math.abs(x) < 2.2 && z > -31 || Math.hypot(x - LAKE.x, (z - LAKE.z) * LAKE.rx / LAKE.rz) < LAKE.rx + 0.6
-            || props.some(([px, pz, r]) => Math.hypot(x - px, z - pz) < r)
-        for (let index = 0; index < (quality === 'high' ? 90 : 40); index += 1) {
-            const x = (random() - 0.5) * 36
-            const z = -2 - random() * 37
-            if (clear(x, z) || (Math.abs(x) < 11 && z > -28)) continue
-            ridges.push({ position: [x, 0, z], rotation: [0, 0.35 + (random() - 0.5) * 0.3, 0], scale: [0.9 + random() * 1.8, 0.035 + random() * 0.05, 0.2 + random() * 0.3] })
-        }
-        // Drifts banked against the edges of the camp.
-        for (let index = 0; index < 34; index += 1) {
-            const side = index % 2 ? 1 : -1
-            mounds.push({ position: [side * (16.5 + random() * 3), 0, -2 - random() * 37], rotation: [0, random() * 6, 0],
-                scale: [1.5 + random() * 2.5, 0.25 + random() * 0.45, 1.2 + random() * 2] })
-        }
-        return { ridges, mounds }
-    }, [quality])
-    const ridge = useMemo(() => {
-        const geometry = new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2)
-        // Sastrugi: a sharp windward crest that tails off downwind.
-        const position = geometry.getAttribute('position')
-        for (let index = 0; index < position.count; index += 1) {
-            const x = position.getX(index)
-            position.setY(index, position.getY(index) * (1 + 0.6 * Math.max(0, -x)) * (x > 0 ? 1 - x * 0.4 : 1))
-        }
-        geometry.computeVertexNormals()
-        return geometry
-    }, [])
-    const mound = useMemo(() => driftGeometry(5), [])
-    return <group name="asset:drifts" userData={{ soft: true }}>
-        <Instances geometry={ridge} material={snowProp} items={ridges} />
-        <Instances geometry={mound} material={snowProp} items={mounds} />
-    </group>
-}
-
-// Boot prints between the tent, the fire, the igloo and the photo, and a
-// fox's line of prints across the plain.
-function Footprints() {
-    const items = useMemo(() => {
-        const result = []
-        const trail = (points, { stride = 0.72, spread = 0.14, scale = 1, seed = 1 }) => {
-            const random = seeded(seed)
-            const curve = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)))
-            const length = curve.getLength()
-            const steps = Math.floor(length / stride)
-            for (let step = 0; step < steps; step += 1) {
-                const t = step / steps
-                const p = curve.getPointAt(t)
-                const tangent = curve.getTangentAt(t)
-                const side = step % 2 ? 1 : -1
-                const yaw = Math.atan2(tangent.x, tangent.z)
-                result.push({ position: [p.x - tangent.z * spread * side, 0.012, p.z + tangent.x * spread * side],
-                    rotation: [0, yaw + (random() - 0.5) * 0.25, 0], scale: [scale * (0.9 + random() * 0.2), 1, scale * (0.9 + random() * 0.2)] })
-            }
-        }
-        trail([[0.6, -2.2], [2.4, -6], [4.4, -10.4], [4.6, -11.8]], { seed: 2 })
-        trail([[6.4, -14.4], [3.5, -17], [-3, -18.5], [-10, -19.6], [-12.2, -19.8]], { seed: 3 })
-        trail([[-7.2, -13.2], [-5.2, -11.6], [-3.6, -7.4], [-1.2, -3.2]], { seed: 4 })
-        trail([[-1.8, -3.0], [-4.6, -6.6], [-6.0, -8.0]], { seed: 6, stride: 0.66 })
-        trail([[6.3, -14.6], [5.4, -20], [3, -26], [2.7, -30.8]], { seed: 5 })
-        trail([[-17, -6], [-9, -4.6], [-2, -26], [8, -36], [17, -34]], { seed: 9, stride: 0.42, spread: 0.02, scale: 0.42 })
-        return result
-    }, [])
-    const geometry = useMemo(() => new THREE.PlaneGeometry(0.15, 0.3).rotateX(-Math.PI / 2), [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ map: footprintTexture(), color: '#6f86a8', transparent: true, opacity: 0.55, depthWrite: false,
-        polygonOffset: true, polygonOffsetFactor: -2, roughness: 1 }), [])
-    return <Instances geometry={geometry} material={material} items={items} />
-}
-
 function FrozenLake({ snowProp }) {
     const lake = useMemo(() => lakeMaterial(), [])
     useShaderTime([lake])
@@ -1374,6 +1282,8 @@ function AuroraCamera({ obstacle, sky, scope, active }) {
 // Snow smoking low off the crust, out toward the trees.
 const SPINDRIFT = [[-14, 0, -9, 0.8, 10, 0.9], [14, 0, -30, 0.9, 11, 1.1], [-15, 0, -31, 0.9, 11, 1.1], [16, 0, -15, 0.7, 9, 0.9], [6, 0, -38, 0.9, 12, 1.2], [-6, 0, 2.5, 0.8, 11, 1], [22, 0, -22, 1, 14, 1.8], [-23, 0, -20, 1, 14, 1.8]]
 
+const dressedNeedles = () => windyFoliage(boughTexture(true), { air: TUNDRA_AIR, bend: [0.006, 1.1, 0.02], through: 0 }, { color: '#93b8a2', roughness: 0.9 })
+
 export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const ground = useMemo(() => snowMaterial(), [])
     useShaderTime([ground])
@@ -1395,6 +1305,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     // The rocks and the boulders out on the snow, in one geometry.
     const rockField = useMemo(() => prebuilt(`tundra-rock-field:${theme.obstacles.length}`, () => rockFieldGeometry(theme.obstacles)), [theme])
     const crystals = useCrystals(world.screen, rocks, quality)
+    const winter = useMemo(() => auroraWinter(theme, quality, LAKE), [theme, quality])
     // Obstacles: 0 fire, 1 igloo, 2-5 rocks, 6 photo, 7-8 seats, 9 sled, 10 tent, 11 woodpile.
     const [sled, tent, woodpile] = [theme.obstacles[9], theme.obstacles[10], theme.obstacles[11]]
     const fire = theme.obstacles[0].position
@@ -1413,8 +1324,8 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <Mountains />
         <mesh geometry={field} material={ground} position={[0, 0, -20]} />
         <Spruces quality={quality} />
-        <Drifts quality={quality} />
-        <Footprints />
+        <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#d3deee" needles={dressedNeedles} />
+        {quality === 'high' && <Spindrift low={[-24, -46]} high={[24, 4]} wind={TUNDRA_WIND} heightAt={winter.lying} />}
         <FrozenLake snowProp={snowProp} />
         <IceMonolith screen={world.screen} photo={photo} portal={world.print} rimMaterial={rimMaterial}
             crystals={<group name="asset:crystals" userData={{ soft: true }}><Instances geometry={crystalShape} material={crystalMaterial} items={crystals.items} /></group>} />

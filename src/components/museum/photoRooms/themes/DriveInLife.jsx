@@ -7,7 +7,6 @@ import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useRoomLights } from './roomLife'
 import { LightStrings } from './DriveInRooftopMotion'
 import { SeasonFall, SkyFlyer } from './SkyLife'
-import { snowGeometry, snowMaterial } from './snowDrifts'
 import { DRIVE_IN_BUILDING, DRIVE_IN_GATE, DRIVE_IN_LAMPS, DRIVE_IN_TOWER } from '../../../../utils/museumDriveInLot'
 import { flutter, inFrame } from './DriveInReel'
 import './roomSounds'
@@ -346,39 +345,6 @@ function FestiveBulbs({ stand }) {
     return <LightStrings name="festive-bulbs" strands={strands} halo={0.5} opacity={0.75} wind={0.8} />
 }
 
-// Winter: ploughed up along the fences and round the lamps, thin pools the
-// plough missed, a cap on every roof, and the white country beyond the fence.
-function LotSnow({ stand }) {
-    const material = useMemo(() => snowMaterial(), [])
-    const geometry = useMemo(() => {
-        const { x: gate, half, fenceZ } = DRIVE_IN_GATE
-        const { tower, restrooms, left, right } = DRIVE_IN_BUILDING
-        const [roadLeft, roadRight] = [gate - half - 0.5, gate + half + 0.5]
-        const span = (from, to, z, depth, height, grain) => ({ position: [(from + to) / 2, 0.006, z], scale: [to - from, height, depth], grain })
-        const [boothX, , boothZ] = tower.position
-        return snowGeometry([
-            // Against the fences, inside: in lengths, so that the crest rises and falls.
-            ...[-1, 1].flatMap(side => Array.from({ length: 6 }, (_, index) => ({ position: [side * 19.75, 0.006, -4.2 - index * 7.6], scale: [1.3 + 0.35 * Math.sin(index * 2.3 + side), 0.3, 8], grain: 0.3 }))),
-            ...Array.from({ length: 5 }, (_, index) => span(-20 + index * 8, -11.8 + index * 8, -45.9, 1.5, 0.32, 0.3)),
-            span(right + 0.4, 20.2, fenceZ - 0.7, 1.2, 0.26, 0.3),
-            // Outside, all the way to the trees.
-            ...[-1, 1].map(side => ({ position: [side * 27.6, -0.03, -23], scale: [14, 0.34, 62], grain: 0.8 })),
-            span(-34, 34, -54, 14.6, 0.34, 0.8), span(-34, roadLeft - 0.4, 12, 22, 0.3, 0.8), span(roadRight + 0.4, left - 0.4, 12, 22, 0.3, 0.8),
-            span(right + 0.4, 34, 12, 22, 0.3, 0.8),
-            // Heaped round each lamp's foot, and what the plough missed.
-            ...DRIVE_IN_LAMPS.map(([x, z], index) => ({ position: [x, 0.004, z], turn: index, scale: [2.1, 0.2, 1.7], pool: true })),
-            ...[[-8.6, -8.4, 2.6, 1.5, 0.3], [6.2, -20.6, 3, 1.4, -0.4], [-11.4, -27.6, 2.8, 1.6, 0.9], [9.4, -34.4, 3.2, 1.7, 0.2], [-2.6, -39.2, 3.4, 1.6, -0.2], [15.6, -19.4, 2.4, 1.6, 1.2]]
-                .map(([x, z, w, d, turn]) => ({ position: [x, 0.003, z], turn, scale: [w, 0.1, d], pool: true })),
-            // The roofs.
-            { position: [boothX, DRIVE_IN_TOWER.booth.roof, boothZ + 0.4 - DRIVE_IN_TOWER.booth.front + DRIVE_IN_TOWER.booth.depth / 2], scale: [DRIVE_IN_TOWER.booth.width, 0.13, DRIVE_IN_TOWER.booth.depth] },
-            { position: [stand.position[0], 3.555, stand.position[2]], scale: [7.36, 0.13, 4.9] },
-            { position: [restrooms.position[0], 3.555, restrooms.position[2]], scale: [5.34, 0.13, 4.94] },
-        ])
-    }, [stand])
-    useEffect(() => () => { material.dispose(); geometry.dispose() }, [material, geometry])
-    return <mesh name="snow" geometry={geometry} material={material} />
-}
-
 // ------------------------------------------------------------------ all of it
 
 export default function DriveInLife({ states, visible, quality, sky, anchor, life, season, screen, booth, stand }) {
@@ -389,7 +355,6 @@ export default function DriveInLife({ states, visible, quality, sky, anchor, lif
         <Fireworks state={states['drive-in-fireworks']} life={life} screen={screen} reduced={reduced} />
         <Plane state={states['drive-in-plane']} />
         <SeasonFall season={season} low={[-20, 0, -46]} high={[20, 9, -1]} count={quality === 'high' ? 240 : 90} wind={0.8} level={() => 0.4 + 0.35 * life.dusk} />
-        {season.snow && <LotSnow stand={stand} />}
         {season.festive && <FestiveBulbs stand={stand} />}
     </group>
 }

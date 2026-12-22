@@ -148,7 +148,7 @@ function buildCars(cars) {
         if (extras.cases) for (const [key, geometry] of Object.entries(carPiece('cases'))) load('vinyl', geometry, { tan: '#a8703c', red: '#9a2c24', strap: '#3a2418' }[key])
     })
     const meshes = Object.fromEntries([...byMaterial].map(([material, items]) => {
-        const mesh = makeBatch(kit[material], items)
+        const mesh = makeBatch(kit[material], items, material === 'snow' ? { attributes: ['position', 'normal', 'color'], sort: false } : {})
         mesh.name = `cars-${material}`
         return [material, mesh]
     }))

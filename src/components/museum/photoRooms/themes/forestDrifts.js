@@ -1,35 +1,116 @@
-import { seeded } from '../kit'
+import * as THREE from 'three'
+import { firGeometry } from './treeCards'
 import { prebuilt } from './roomPrebuild'
-import { snowGeometry } from './snowDrifts'
+import { SEASON } from './forestSeasons'
+import { groundNoise, mergeSnow, snowField, snowGeometry, snowOver } from './snowDrifts'
+import { trackedSnow, walked } from './winterTracks'
+import { BULBS, dressedTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
 
-// Winter in the glade: snow banked along the path, drifted over the grass and
-// round every trunk, and lying on the logs and the bench. One mesh, all of it
-// low enough to walk through.
-function buildSnow({ trunks, ring, logs, bench, pathX, pathWidth, blocked, streamX }) {
-    const random = seeded(505)
-    const drifts = []
-    const free = (x, z, reach) => Math.abs(x - streamX) > 1.6 + reach * 0.5 && !(z > -1.6 && Math.abs(x) < 2.2) && Math.abs(x - pathX(z)) > pathWidth(z) / 2 + reach * 0.42 && !blocked(x, z)
-    for (const [x, , z] of trunks) drifts.push({ position: [x + 0.15, -0.02, z + 0.2], turn: random() * 6, scale: [2.9 + random() * 0.8, 0.34, 2.6 + random() * 0.6], pool: true, grain: 0.3 })
-    for (const [x, z] of ring) drifts.push({ position: [x, -0.02, z], turn: random() * 6, scale: [3.6, 0.42, 3.2], pool: true, grain: 0.55 })
-    // Banks where the path is kept clear.
-    for (let z = -2.6; z > -28; z -= 1.9) for (const side of [-1, 1]) {
-        const x = pathX(z) + side * (pathWidth(z) / 2 + 0.55 + random() * 0.25)
-        if (blocked(x, z)) continue
-        drifts.push({ position: [x, -0.03, z], turn: Math.atan2(pathX(z - 1) - pathX(z + 1), -2) + Math.PI + (random() - 0.5) * 0.25, scale: [1.0 + random() * 0.5, 0.2 + random() * 0.1, 2.5 + random() * 0.7], pool: true, grain: 0.3 })
+// Winter in the glade: snow over the whole clearing, thin and leafy under the
+// oaks and trodden along the path, banked against every trunk, lying on the
+// limbs, logs, boulders and the shrine's roof, with the tracks of everything
+// that has crossed it. At the end of the year somebody has dressed two firs,
+// wound lights up the oaks by the shrine and built a snowman on the far bank.
+
+const { smoothstep } = THREE.MathUtils
+
+function depthOver({ trunks, ring, logs, pathX, pathWidth, streamX }) {
+    const trees = [...trunks.map(([x, , z]) => [x, z, 0.62]), ...ring.map(([x, z]) => [x, z, 0.42])]
+    return (x, z) => {
+        const broad = groundNoise(x * 0.24 + 7, z * 0.24)
+        const small = groundNoise(x * 1.15, z * 1.15 + 3)
+        let depth = 0.05 + 0.2 * broad * broad + 0.05 * small
+        for (const [tx, tz, r] of trees) {
+            const [dx, dz] = [x - tx, z - tz]
+            const d = Math.hypot(dx, dz)
+            if (d > 4.5) continue
+            // Heaped on the side the wind blew from, a bare hollow on the other.
+            const windward = 0.5 + 0.5 * (dx * 0.6 + dz * 0.8) / (d || 1)
+            depth += 0.26 * windward * Math.exp(-(((d - r - 0.2) / 0.62) ** 2))
+            depth *= 1 - (1 - windward) ** 1.6 * 0.96 * (1 - smoothstep(d, r + 0.5, r + 1.9 + small * 0.8))
+        }
+        for (const [ax, az, bx, bz] of logs) {
+            const [dx, dz] = [bx - ax, bz - az]
+            const t = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1)
+            depth += 0.2 * Math.exp(-((Math.hypot(x - ax - dx * t, z - az - dz * t) / 0.75) ** 2)) * (0.5 + broad)
+        }
+        // The path, trodden thin, with what was kicked aside along it.
+        if (z > -30.5) {
+            const edge = Math.abs(x - pathX(z)) - pathWidth(z) / 2 + (small - 0.5) * 0.5
+            depth *= 0.13 + 0.87 * smoothstep(edge, -0.75, 0.35)
+            depth += 0.1 * Math.exp(-(((edge - 0.5) / 0.32) ** 2)) * (0.5 + broad)
+        }
+        // Down to nothing at the stream's banks.
+        depth *= smoothstep(Math.abs(x - streamX) + (small - 0.5) * 0.3, 1.2, 1.95)
+        return depth < 0.003 ? 0 : depth
     }
-    // And broad drifts over the open ground.
-    for (let index = 0; index < 90; index += 1) {
-        const x = (random() - 0.5) * 34
-        const z = -1 - random() * 36
-        const wide = 3 + random() * 3.6
-        if (!free(x, z, wide)) continue
-        drifts.push({ position: [x, -0.04, z], turn: random() * 6, scale: [wide, 0.16 + random() * 0.14, wide * (0.55 + random() * 0.3)], pool: true, grain: 0.42 })
-    }
-    for (const { position: [x, , z], size: [w, height, d], rotationY = 0 } of logs) {
-        drifts.push({ position: [x, height * 0.86, z], turn: rotationY, scale: [w * 0.86, 0.13, d * 0.52], grain: 0.16 })
-    }
-    if (bench) drifts.push({ position: [bench.position[0] + 0.02, 0.475, bench.position[2]], scale: [0.4, 0.05, 1.6], grain: 0.12 })
-    return snowGeometry(drifts)
 }
 
-export const forestSnow = (id, layout) => prebuilt(`forest-snow:${id}`, () => buildSnow(layout()))
+function buildLying({ rocks, wood, roofs, bench, house, post, stump }) {
+    const parts = [
+        snowOver(rocks(), { thick: 0.09, steep: [0.3, 0.75] }),
+        // Limbs and fallen logs; not so high or so far off that nobody could see it.
+        snowOver(wood(), { thick: 0.05, steep: [0.42, 0.85], keep: (x, y, z) => y > 0.12 && y < 7.5 && Math.abs(x) < 14.5 && z > -37 && z < 1 }),
+        ...roofs().map(([shape, x, y, z]) => snowOver(shape.clone().translate(x, y, z), { thick: 0.15, steep: [0.3, 0.6] })),
+    ]
+    const drifts = []
+    if (bench) drifts.push({ position: [bench.position[0] + 0.02, 0.475, bench.position[2]], scale: [0.42, 0.09, 1.64], grain: 0.1 }, { position: [bench.position[0] + 0.24, 0.945, bench.position[2]], scale: [0.08, 0.06, 1.62], grain: 0.1 })
+    if (post) drifts.push({ position: [post.position[0], 1.8, post.position[2]], scale: [0.27, 0.11, 0.27], pool: true, grain: 0.025 })
+    if (stump) drifts.push({ position: [stump.position[0], 0.52, stump.position[2]], scale: [0.95, 0.1, 0.95], pool: true, grain: 0.1 })
+    if (house) for (const side of [-1, 1]) {
+        const slope = snowGeometry([{ position: [0, 0, 0], scale: [0.27, 0.06, 0.46], grain: 0.05 }]).rotateZ(-side * 0.62).translate(house[0] + side * 0.11, house[1] + 0.235, house[2])
+        parts.push(slope)
+    }
+    parts.push(snowGeometry(drifts))
+    if (SEASON.festive) parts.push(
+        ...snowman({ position: [-17.9, 0.12, -8.2], turn: 1.45, scale: 1.25, scarf: '#c81e2a' }), ...snowman({ position: [-18.3, 0.12, -9.7], turn: 1.15, scale: 0.8, scarf: '#2a7a4a', hat: '#5a2030' }),
+        ...[-1, 1].flatMap(side => wreath({ position: [side * 4.2, 4.1, -30.98], radius: 0.36, thick: 0.1 })),
+        ...present({ position: [-18.1, 0.1, -12.2], turn: 0.5, size: [0.5, 0.36, 0.5], paper: '#b8202c' }), ...present({ position: [-17.8, 0.1, -13.6], turn: -0.4, size: [0.4, 0.5, 0.4], paper: '#26508a', ribbon: '#ffffff' }),
+    )
+    return mergeSnow(parts)
+}
+
+const OLD_PRINTS = ({ pathX }) => [
+    // Boots along the path, there and back.
+    ...walked('boot', Array.from({ length: 12 }, (_, step) => [pathX(-0.6 - step * 2.5) + 0.42, -0.6 - step * 2.5]), { seed: 1, strength: 0.9 }),
+    ...walked('boot', Array.from({ length: 11 }, (_, step) => [pathX(-27 + step * 2.4) - 0.5, -27 + step * 2.4]), { seed: 2, strength: 0.7 }),
+    ...walked('dog', Array.from({ length: 11 }, (_, step) => [pathX(-1.5 - step * 2.5) + 0.95 + 0.5 * Math.sin(step * 1.9), -1.5 - step * 2.5]), { seed: 3 }),
+    // The fox's own line, straight as a needle; a hare; the doe out of the trees.
+    ...walked('fox', [[-13.2, -9.6], [-8.4, -10.7], [-3.4, -10.6], [2, -12.9], [6.2, -13.4], [11.6, -10.6], [17, -9.4]], { seed: 4 }),
+    ...walked('hare', [[12.6, -3.2], [8.8, -4.4], [5.2, -3.6], [3.4, -6], [5.6, -8.4], [10, -7.6], [15, -5.2]], { seed: 5 }),
+    ...walked('hare', [[-12.6, -16], [-8.8, -15.6], [-5, -17.4], [-3.6, -20], [-6.2, -24.4], [-12, -25.6]], { seed: 6 }),
+    ...walked('deer', [[7.2, -37.5], [6.6, -31], [6.4, -26.2], [8.4, -22.4], [6.8, -18.4], [11.2, -12.6], [16.6, -12.8]], { seed: 7 }),
+    ...walked('deer', [[-12.2, -34], [-10.4, -29.6], [-8.6, -25.4], [-5.8, -19.6], [-6.8, -13.2], [-11.6, -10.2]], { seed: 8 }),
+    ...walked('bird', [[3.6, -6.4], [4.6, -7.2], [4, -8.4], [5.2, -9]]), ...walked('bird', [[-3.4, -7], [-4.6, -6.2], [-5, -4.6], [-3.8, -3.8]]), ...walked('bird', [[2.8, -15], [3.8, -16.2], [2.9, -17.4]]),
+]
+
+const FIRS = [{ position: [-18.7, -0.03, -13.2], height: 7.6 }, { position: [18.9, -0.03, -17.4], height: 6.8 }]
+const SPREAD = 0.31
+
+function festiveItems({ trunks }) {
+    const items = FIRS.flatMap(({ position, height }, index) => dressedTree({ at: position, height, spread: SPREAD, seed: index + 7, turns: 9, gap: 0.36, bulb: 0.44, star: 1.4, baubles: 44, colours: index ? BULBS : undefined }))
+    // Up the oaks either side of the way to the shrine.
+    for (const [x, , z] of trunks) if (Math.abs(x) < 10.6 && z > -30) items.push(...woundLights({ at: [x, 0.35, z], top: 3.7, radius: 0.72, taper: 0.76, turns: 7, gap: 0.42, bulb: 0.4, colours: ['#ffc870', '#ffb050', '#ffe0a0'] }))
+    // Hung along the shrine's beam, and from oak to oak over the path (above the line from the way in to the photo).
+    items.push(...strungLights([-4.9, -2.45, 0, 2.45, 4.9].map(x => [x, 6.04, -30.72]), { gap: 0.27, sag: 0.2, bulb: 0.34 }))
+    items.push(...strungLights([[-6.2, 3.7, -8], [6.9, 3.8, -10.5]], { gap: 0.42, sag: 0.75, bulb: 0.42 }))
+    return items
+}
+
+const fir = () => prebuilt('forest-dressed-fir', () => firGeometry(45, { spread: SPREAD }))
+const FIRS_STAND = FIRS.map(({ position, height }, index) => ({ position, scale: height, rotation: [0, index * 2.1, 0] }))
+
+// What WinterGround draws: each piece built once. `layout()` says where the wood's things stand.
+export function forestWinter(id, quality, layout) {
+    const lying = (x, z) => {
+        const deep = prebuilt(`forest-snow-depth:${id}`, () => depthOver(layout()))(x, z)
+        return deep > 0.008 ? 0.02 + deep : null
+    }
+    return {
+        lying,
+        field: () => prebuilt(`forest-snow:${id}`, () => snowField({ low: [-25, -44], high: [25, 4], step: quality === 'high' ? 0.42 : 0.65, base: 0.016, depth: depthOver(layout()) })),
+        solid: () => prebuilt(`forest-snow-lying:${id}`, () => buildLying(layout())),
+        prints: () => prebuilt(`forest-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(layout()), lying)),
+        ...(SEASON.festive ? { fir, firs: FIRS_STAND, lights: () => prebuilt(`forest-festive:${id}`, () => festiveItems(layout())) } : {}),
+    }
+}

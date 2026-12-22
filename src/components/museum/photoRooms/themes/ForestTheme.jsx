@@ -8,12 +8,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { boughTexture, firGeometry, leafyGeometry } from './treeCards'
 import { FOREST_AIR, crownTexture, leafBall, meadowTexture, meadowTuft, stemTexture, windyFoliage } from './forestFoliage'
 import { FallingLeaves, Fireflies, GroundMist } from './ForestAir'
-import { SettledSnow } from './SettledSnow'
-import { forestSnow } from './forestDrifts'
+import { WinterGround } from './WinterGround'
+import { forestWinter } from './forestDrifts'
 import { GLSL_NOISE, Glow, InstanceColors, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
-import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost } from './ForestSet'
-import { BARK_TILE, MOSS, SUN_SIDE, barkUV, mossy, trunkGeometry } from './forestShapes'
+import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost, shrineGeometry } from './ForestSet'
+import { BARK_TILE, MOSS, SUN_SIDE, barkUV, birdhouseAt, mossy, trunkGeometry } from './forestShapes'
 import { asset, compose, craggy, inFootprint, merge, part, pick, taperedTube, underside } from './forestZenGeometry'
 import { ForestLife } from './ForestLife'
 import { SEASON, crownFor, dye, paleTexture, seasonKey, snowLaden } from './forestSeasons'
@@ -519,7 +519,7 @@ const MATERIALS = {
     get wetStone() { return this._wetStone ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#8f8b80', roughness: 0.3, vertexColors: true }), { scale: 4, cleft: 0.4 }) },
     // Everything green shares the foliage program (forestFoliage.js); crowns sway wide and slow, small plants quickly.
     get leaves() { return this._leaves ??= windyFoliage(leafPicture(), { bend: [0.06, 0.9, 0.055], through: 0.85 }) },
-    get fern() { return this._fern ??= windyFoliage(fernTexture(), { bend: [0.28, 1.4, 0.014], through: 0.7 }) },
+    get fern() { return this._fern ??= windyFoliage(SEASON.snow ? paleTexture('forest-fern', fernTexture()) : fernTexture(), { bend: [0.28, 1.4, 0.014], through: 0.7 }) },
     get meadow() { return this._meadow ??= windyFoliage(grassPicture(), { bend: [0.5, 1.5, 0.014], through: 0.75 }) },
     get litter() { return this._litter ??= new THREE.MeshStandardMaterial({ map: litterTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }) },
     get bloom() { return this._bloom ??= windyFoliage(bloomTexture(), { bend: [0.46, 1.5, 0.006], through: 0.5 }) },
@@ -568,7 +568,7 @@ function buildGrass(theme, quality) {
         const tall = (0.2 + 0.36 * random() + 0.3 * rich * random()) * THREE.MathUtils.lerp(0.45, 1, THREE.MathUtils.smoothstep(edge, 0, 1.3))
         plant(x, z, tall * short, 0.42 + random() * 0.4 + tall * 0.35, tint(x, z))
     }
-    const reeds = (SEASON.leaves || SEASON.snow ? ['#7a5a2a', '#8a6a34', '#6a5a30', '#94743a'] : ['#a8c46a', '#bcd070', '#8fb05a', '#d0c078']).map(colour => new THREE.Color(colour))
+    const reeds = (SEASON.snow ? ['#d6cbb8', '#e8e6e2', '#c2b49c', '#eef2f6'] : SEASON.leaves ? ['#7a5a2a', '#8a6a34', '#6a5a30', '#94743a'] : ['#a8c46a', '#bcd070', '#8fb05a', '#d0c078']).map(colour => new THREE.Color(colour))
     // Grass hanging over the water from both edges, hiding the line where the
     // bank meets it, and reeds standing along both banks.
     for (let index = 0; index < (high ? 620 : 240); index += 1) {
@@ -1679,13 +1679,23 @@ const MIST = [[-15.2, 0.02, -6, 0.9, 7, 1.3], [12.5, 0, -17, 0.8, 9, 1.7], [-15,
     [16, 0, -7, 0.8, 9, 1.8], [-15, 0.02, -33, 0.95, 8, 1.6], [18.5, 0, -26, 0.9, 11, 2.2], [-20.5, 0, -11, 0.9, 11, 2.2], [-21, 0, -27, 0.9, 11, 2.3], [0, 0, -40, 0.9, 14, 2.6], [11, 0, 4.5, 0.8, 11, 2], [-10, 0, 5, 0.8, 11, 2]]
 
 // The ferns through the year: fresh, deep, copper, frosted (multiplied into their green).
-const BRACKEN = { spring: [1, 1.1, 0.9], summer: [1, 1, 1], autumn: [2.1, 0.82, 0.4], winter: [1.7, 0.62, 0.7] }
+const BRACKEN = { spring: [1, 1.1, 0.9], summer: [1, 1, 1], autumn: [2.1, 0.82, 0.4], winter: [0.62, 0.64, 0.66] }
 // Stray leaves always on the air: [colour, other colour, share of the summer's].
 const ADRIFT = { spring: ['#fbd8e4', '#c8e07a', 0.6], summer: ['#d8a040', '#9fb04a', 0.6], autumn: ['#f0a82a', '#d8581e', 1], winter: ['#8a6a48', '#a08460', 0.25] }
 
 // What the snow drifts against, and what it leaves clear.
-const snowLayout = (theme, quality) => ({ trunks: theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1).map(({ position }) => position), ring: ringTrees(quality), logs: theme.obstacles.filter(isLog),
-    bench: theme.obstacles.find(({ size }) => size[0] === 0.7 && size[2] === 1.9), pathX, pathWidth, blocked: clear(theme, 0.5, 0.4, quality), streamX: -15.2 })
+const snowLayout = (theme, quality) => ({
+    trunks: theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1).map(({ position }) => position), ring: ringTrees(quality),
+    logs: theme.obstacles.filter(isLog).map(({ position: [x, , z], size: [w], rotationY }) => [-1, 1].flatMap(end => [x + Math.cos(rotationY) * w * 0.48 * end, z - Math.sin(rotationY) * w * 0.48 * end])),
+    bench: theme.obstacles.find(({ size }) => size[0] === 0.7 && size[2] === 1.9), post: theme.obstacles.find(({ size }) => size[0] === 0.4 && size[2] === 0.4),
+    stump: theme.obstacles.find(({ size }) => size[0] === 1 && size[2] === 1), house: birdhouseAt(theme.obstacles.find(({ size }) => size[0] === 0.7 && size[2] === 1.9)),
+    pathX, pathWidth, streamX: -15.2,
+    rocks: () => prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)),
+    wood: () => prebuilt(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)).trunks,
+    roofs: () => [[shrineGeometry(theme.screen).shakes, theme.screen.position[0], 0, theme.screen.position[2]]],
+})
+const dressedNeedles = () => windyFoliage(boughTexture(true), { bend: [0.012, 0.9, 0.02], through: 0.3 }, { color: '#93b8a2' })
+const winterOf = (theme, quality) => forestWinter(`${theme.id}:${quality}`, quality, () => snowLayout(theme, quality))
 
 export default function ForestTheme({ world, theme, photo, quality, visible }) {
     // Groups round the parts the time of day restyles (read in ForestLife's frames).
@@ -1698,6 +1708,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const leavesRef = useRef(null)
     const mistRef = useRef(null)
     const season = useSeason()
+    const winter = useMemo(() => season.snow ? winterOf(theme, quality) : null, [season, theme, quality])
     useLayoutEffect(() => {
         MATERIALS.fern.color.setRGB(...BRACKEN[season.season])
         // Phones draw no shade under the trees: paler plants would wash out in the open sun.
@@ -1723,7 +1734,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <Forest theme={theme} quality={quality} />
         <GroundCover theme={theme} quality={quality} />
         <Rocks theme={theme} />
-        {season.snow && <SettledSnow shape={forestSnow(`${theme.id}:${quality}`, () => snowLayout(theme, quality))} />}
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#b4c2d8" needles={dressedNeedles} />}
         {bench && <ForestBench bench={bench} />}
         {post && <ForestSignpost post={post} />}
         {stump && <ForestAxe stump={stump} />}
@@ -1738,7 +1749,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <StreamSound active={visible} />
         <group ref={sunRef} name="sun">
             {shafts.map(([x, z, opacity]) => <LightBeam key={`${x}${z}`} from={[x + SHAFT.x * 19, SHAFT.y * 19, z + SHAFT.z * 19]} to={[x, 0, z]}
-                radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} />)}
+                radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} melt={season.snow ? 0.45 : 0} />)}
             {/* The sun's glare low between the trunks on the right. */}
             <Glow position={[SUN[0] * 60, 6 + SUN[1] * 60, -19 + SUN[2] * 60]} color="#ffc070" size={34} opacity={0.32} softness={2.2} />
         </group>
@@ -1767,8 +1778,8 @@ prebuildWhenIdle([
     () => treelineTexture(...TREELINES.far),
     () => { const theme = museumPhotoTheme('forest'); if (theme) buildGrassOnce(theme) },
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-trees:${theme.id}:${likelyRoomQuality()}`, () => buildTrees(theme, likelyRoomQuality())) },
-    () => { const theme = museumPhotoTheme('forest'); if (theme && SEASON.snow) forestSnow(`${theme.id}:${likelyRoomQuality()}`, () => snowLayout(theme, likelyRoomQuality())) },
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)) },
+    ...['field', 'solid', 'prints', ...(SEASON.festive ? ['fir', 'lights'] : [])].map(piece => () => { const theme = museumPhotoTheme('forest'); if (theme && SEASON.snow) winterOf(theme, likelyRoomQuality())[piece]() }),
 ])
 
 function buildGrassOnce(theme) {

@@ -5,7 +5,6 @@ import * as THREE from 'three'
 import { glowTexture } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useHappenings, useRoomLights } from './roomLife'
-import { snowGeometry, snowMaterial } from './snowDrifts'
 import { DriftField, HappeningLoop, Rainfall, SeasonFall, SkyFlyer } from './SkyLife'
 import { LightStrings } from './DriveInRooftopMotion'
 import { Pigeons } from './RooftopPigeons'
@@ -16,8 +15,8 @@ import './roomSounds'
 // the roof now and then (with thunder, some nights), planes cross the
 // skyline, pigeons drop onto the parapet, a siren wails streets away, and,
 // rarely, a helicopter's searchlight sweeps the roof. By the season: autumn
-// leaves blow across, winter dusts the ledges with snow, and at the end of
-// the year strings of coloured bulbs line the parapets.
+// leaves blow across, and at the end of the year strings of
+// coloured bulbs line the parapets (winter's snow is RooftopWinter's).
 
 const HAPPENINGS = [
     { id: 'rooftop-downpour', every: 300, seconds: 50 },
@@ -248,37 +247,6 @@ function Helicopter({ state, life, reduced }) {
 
 // ------------------------------------------------------------------ the seasons
 
-// Along the parapet caps, on the hut's roof, the units' lids and the crates.
-function SnowDusting({ half, length, hut, hvacs }) {
-    const material = useMemo(() => snowMaterial(), [])
-    const geometry = useMemo(() => {
-        const drifts = [
-            { position: [0, 1.162, 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] }, { position: [0, 1.162, -length - 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] },
-            ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half + 0.6), 1.162, -length / 6 - span * length / 3], scale: [0.5, 0.1, length / 3 + 0.3] }))),
-            // Blown against the parapets' feet, and lying in shallow pools over the deck.
-            ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half - 0.32), 0.005, -length / 6 - span * length / 3], scale: [1.1, 0.24, length / 3 + 0.3] }))),
-            { position: [0, 0.005, -length + 0.34], scale: [half * 2 - 1.6, 0.22, 1.1] },
-            ...[[-6.4, -8.6, 3.2, 1.7, 0.4], [4.4, -5.2, 2.6, 1.5, -0.3], [7.4, -17.6, 3.4, 1.9, 0.8], [-4.2, -21.8, 3.6, 1.8, -0.5], [3.4, -24.6, 2.4, 1.3, 0.2], [-10, -24.4, 2.8, 2, 1.1]]
-                .map(([x, z, w, d, turn]) => ({ position: [x, 0.004, z], turn, scale: [w * 1.25, 0.1, d * 1.3], pool: true })),
-            { position: [hut.position[0], 3.1, hut.position[2]], scale: [hut.size[0] + 0.14, 0.1, hut.size[2] + 0.14] },
-            // On the crates (as RooftopSet stacks them).
-            { position: [11.1, 1.52, -1.55], turn: 0.3, scale: [0.84, 0.13, 0.9] }, { position: [10.25, 0.87, -2.72], turn: -0.2, scale: [1.12, 0.13, 0.76] },
-        ]
-        // On the units' lids, round the fan's shroud (never across it: the fan turns there).
-        for (const { position: [px, , pz], size: [w, , d], rotationY: turn } of hvacs) {
-            const clear = Math.min(w, d) * 0.38 + 0.1
-            const at = (lx, lz) => [px + Math.cos(turn) * lx + Math.sin(turn) * lz, 1.558, pz - Math.sin(turn) * lx + Math.cos(turn) * lz]
-            for (const side of [-1, 1]) {
-                if (d / 2 - clear > 0.08) drifts.push({ position: at(0, side * (clear + d / 2) / 2), turn, scale: [w * 0.98, 0.1, d / 2 - clear + 0.03] })
-                if (w / 2 - clear > 0.08) drifts.push({ position: at(side * (clear + w / 2) / 2, 0), turn, scale: [w / 2 - clear + 0.03, 0.1, d * 0.98] })
-            }
-        }
-        return snowGeometry(drifts)
-    }, [half, length, hut, hvacs])
-    useEffect(() => () => { material.dispose(); geometry.dispose() }, [material, geometry])
-    return <mesh name="snow" geometry={geometry} material={material} />
-}
-
 // Strings of coloured bulbs along both side parapets, for the end of the year.
 const FESTIVE = ['#ff3a3a', '#3aff6a', '#ffd23a', '#4a8aff', '#ffffff']
 function FestiveStrings({ half, length }) {
@@ -302,7 +270,6 @@ export default function RooftopLife({ world, theme, visible, quality, sky, ancho
         <Pigeons state={states['rooftop-pigeons']} quality={quality} />
         <Siren state={states['rooftop-siren']} />
         <Helicopter state={states['rooftop-helicopter']} life={life} reduced={reduced} />
-        {season.snow && <SnowDusting half={half} length={theme.length} hut={theme.obstacles[3]} hvacs={[theme.obstacles[1], theme.obstacles[2]]} />}
         {season.festive && <FestiveStrings half={half} length={theme.length} />}
         <SeasonFall season={season} low={[-14, 0, -30]} high={[14, 8, 0]} count={quality === 'high' ? 220 : 90} wind={1.5} carry={3} level={() => 0.34 + 0.66 * life.day} />
     </group>
