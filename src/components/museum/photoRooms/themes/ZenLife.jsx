@@ -358,7 +358,7 @@ function SkyLanterns({ life, active }) {
         }
         return new THREE.LatheGeometry(points, 16)
     }, [])
-    const materials = useMemo(() => Array.from({ length: SKY_LANTERNS }, () => new THREE.MeshBasicMaterial({ color: '#ffb468', transparent: true, opacity: 0,
+    const materials = useMemo(() => Array.from({ length: SKY_LANTERNS }, () => new THREE.MeshBasicMaterial({ color: '#ffb468', transparent: true, opacity: 0, forceSinglePass: true,
         toneMapped: false, side: THREE.DoubleSide, depthWrite: false })), [])
     useLayoutEffect(() => () => { paper.dispose(); materials.forEach(material => material.dispose()) }, [paper, materials])
     const marks = useRef({})

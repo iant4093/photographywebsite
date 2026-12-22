@@ -78,15 +78,28 @@ function cropHair(material) {
     material.customProgramCacheKey = () => 'museum-avatar-crop'
 }
 
+// Some of the models carry a colour for every point, all of them white: the
+// same picture, but a shader of its own in every room for those that do.
+function dropWhiteColours({ geometry, material }) {
+    const colours = geometry.getAttribute('color')
+    if (!colours || Array.isArray(material)) return
+    for (let index = 0; index < colours.count; index += 1) for (let part = 0; part < colours.itemSize; part += 1) {
+        if (colours.getComponent(index, part) < .999) return
+    }
+    geometry.deleteAttribute('color')
+}
+
 // The source materials glow with a copy of their own colour so they read in a
 // dim room, which flattens every face. Trade most of that for real highlights:
 // a soft sheen on skin, a tighter shine on hair and less glow on fabric.
 export function tuneMuseumAvatarMaterials(scene) {
     scene.traverse(object => {
         if (!object.isMesh) return
+        dropWhiteColours(object)
         for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
             if (!material?.isMeshPhysicalMaterial || TUNED.has(material)) continue
             TUNED.add(material)
+            if (!object.geometry.getAttribute('color')) material.vertexColors = false
             if (/_(head|body)$/.test(material.name)) cropHair(material)
             if (/_head$/.test(material.name)) {
                 material.roughness = .5

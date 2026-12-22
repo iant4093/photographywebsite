@@ -1,4 +1,4 @@
-import { BufferAttribute, MathUtils, Matrix3, Matrix4, Quaternion, SkinnedMesh, Vector3 } from 'three'
+import { CustomBlending, OneFactor, ZeroFactor, BufferAttribute, MathUtils, Matrix3, Matrix4, Quaternion, SkinnedMesh, Vector3 } from 'three'
 
 const { clamp, smoothstep } = MathUtils
 const WEIGHTS = new WeakMap()
@@ -112,6 +112,12 @@ tbn[1] = cross(normal, downHair);
 tbn[2] = normal;`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 totalEmissiveRadiance *= hairShade;`)
+            // The shine sits on the strands that stand proud, not over the whole card like a sheet of foil.
+            .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+material.specularColor *= mix(0.12, 1.15, smoothstep(0.35, 0.8, hairStrand));
+#ifdef USE_SHEEN
+    material.sheenColor *= hairShade * 0.8;
+#endif`)
     }
     material.customProgramCacheKey = () => 'museum-hair-sway'
 }
@@ -141,6 +147,11 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
         longest = Math.max(longest, result.longest)
         if (!mesh.geometry.getAttribute('hairSway')) mesh.geometry.setAttribute('hairSway', new BufferAttribute(result.weights, 1))
         mesh.material = mesh.material.clone()
+        // One pass for both sides (lit from the way out of the hair, they
+        // hardly differ), and one shader for the solid core and the soft edges:
+        // each more is another pause the first time somebody is seen in a room.
+        mesh.material.forceSinglePass = true
+        mesh.material.alphaTest = .004
         sway(mesh.material, uniforms)
         materials.push(mesh.material)
         // Draw the solid core of the cards first with depth, then the soft
@@ -149,6 +160,10 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
         core.transparent = false
         core.alphaTest = .62
         core.depthWrite = true
+        // (Written as it is: only so that three gives it the edges' shader.)
+        core.blending = CustomBlending
+        core.blendSrc = OneFactor
+        core.blendDst = ZeroFactor
         sway(core, uniforms)
         const solid = new SkinnedMesh(mesh.geometry, core)
         solid.name = `${mesh.name}-core`
