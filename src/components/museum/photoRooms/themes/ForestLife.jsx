@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Particles } from '../kit'
 import { FOREST_AIR } from './forestFoliage'
+import { SEASON } from './forestSeasons'
 import { FallingLeaves } from './ForestAir'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { playMuseumSound } from '../../museumSound'
@@ -410,8 +411,10 @@ const BREEZE_MARKS = [{ at: 0.3, x: -12, sound: 'wind-gust', volume: 1 }, { at: 
 // ------------------------------------------------------- time of day
 
 const SUN_WAY = new THREE.Vector3(16, 21, -22).normalize()
+// Under snow the shade is blue however low the sun: its gold stays on what it strikes.
+const SNOWY = SEASON.snow
 const DESIGN = {
-    fog: new THREE.Color('#c79f74'), dayFog: new THREE.Color('#aeb8b0'), nightFog: new THREE.Color('#0b0f1c'),
+    fog: new THREE.Color(SNOWY ? '#a9a6c6' : '#c79f74'), dayFog: new THREE.Color(SNOWY ? '#b4c2d6' : '#aeb8b0'), shade: new THREE.Color('#8fb0f0'), matte: new THREE.Color(SNOWY ? '#b9c6ea' : '#ffffff'), nightFog: new THREE.Color('#0b0f1c'),
     moon: new THREE.Color('#8aa4ff'), white: new THREE.Color('#ffffff'), nightSky: new THREE.Color('#9ab0e8'),
     treelineNight: new THREE.Color('#1c2436'), treelineDay: new THREE.Color('#e0e4dc'), canopy: new THREE.Color('#5c6a48'), mirrored: new THREE.Color('#1c2e18'),
     dayMist: new THREE.Color('#eef4ee'), nightMist: new THREE.Color('#5a78b8'), moonWay: new THREE.Vector3(-0.32, 0.5, -0.8).normalize(),
@@ -463,11 +466,11 @@ function Daylight({ sky, visible, skyRef, sunRef, firefliesRef, dustRef, treelin
             material.uniforms.colour.value.copy(sky.sun).lerp(DESIGN.white, 0.25).lerp(DESIGN.moon, night)
         })
         // Leaves lit through by the sun, or barely by the moon.
-        FOREST_AIR.sunGlow.value.copy(sky.sun).lerp(DESIGN.moon, night).multiplyScalar((1 - night) * (0.75 + 0.55 * golden) + 0.06 * night)
+        FOREST_AIR.sunGlow.value.copy(sky.sun).lerp(DESIGN.moon, night).multiplyScalar(((1 - night) * (0.75 + 0.55 * golden) + 0.06 * night) * (SNOWY ? 0.35 : 1))
         FOREST_AIR.sunWay.value.copy(night > 0.5 ? DESIGN.moonWay : SUN_WAY)
         if (mistRef.current) {
             const { colour: tone, opacity } = mistRef.current.material.uniforms
-            tone.value.copy(sky.horizon).lerp(DESIGN.dayMist, 0.35 + 0.4 * day).multiplyScalar(1 - 0.3 * golden).lerp(DESIGN.nightMist, night).multiplyScalar(1 - 0.72 * night)
+            tone.value.copy(sky.horizon).lerp(DESIGN.dayMist, SNOWY ? 0.75 : 0.35 + 0.4 * day).multiplyScalar(1 - 0.3 * golden).lerp(DESIGN.nightMist, night).multiplyScalar(1 - 0.72 * night)
             opacity.value = 0.55 - 0.2 * day + 0.12 * night
         }
         for (const [material, base] of glare) {
@@ -476,7 +479,7 @@ function Daylight({ sky, visible, skyRef, sunRef, firefliesRef, dustRef, treelin
         }
         for (const material of flies) material.uniforms.opacity.value = Math.max(0.55 * golden * (1 - day), night)
         for (const [material, base] of dust) material.uniforms.opacity.value = base * (1 - 0.75 * night)
-        for (const material of treeline) material.color.copy(DESIGN.white).lerp(DESIGN.treelineDay, day).lerp(DESIGN.treelineNight, night)
+        for (const material of treeline) material.color.copy(DESIGN.matte).lerp(DESIGN.treelineDay, day).lerp(DESIGN.treelineNight, night)
         if (water) {
             water.uniforms.skyColour.value.copy(sky.top).lerp(DESIGN.canopy, 0.6).multiplyScalar(0.55)
             water.uniforms.lightLevel.value = (0.45 + 0.55 * day + 0.2 * golden) * (1 - 0.8 * night)
@@ -489,8 +492,8 @@ function Daylight({ sky, visible, skyRef, sunRef, firefliesRef, dustRef, treelin
         }
         if (!lights.ready) return
         // Brighter and whiter by day; moonlit at night, the shrine's lanterns carrying it.
-        setLight(lights.ambient, 1 + 1.6 * day - 0.35 * night, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night * 0.6 : day * 0.5)
-        setLight(lights.hemi, 1 + 1.5 * day - 0.4 * night, night > 0 ? DESIGN.nightSky : DESIGN.white, night > 0 ? night * 0.7 : day * 0.45)
+        setLight(lights.ambient, 1 + 1.6 * day - 0.35 * night, night > 0 ? DESIGN.moon : SNOWY ? DESIGN.shade : sky.sun, night > 0 ? night * 0.6 : SNOWY ? 0.9 : day * 0.5)
+        setLight(lights.hemi, 1 + 1.5 * day - 0.4 * night, night > 0 ? DESIGN.nightSky : SNOWY ? DESIGN.shade : DESIGN.white, night > 0 ? night * 0.7 : SNOWY ? 0.85 : day * 0.45)
         setLight(lights.sun, 1 + 0.35 * day - 0.58 * night, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.6)
         setLight(lights.points[0], 1 - 0.1 * day - 0.88 * night, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.5)
         for (const index of [1, 2, 3]) setLight(lights.points[index], 1 - 0.2 * day + 0.45 * night)

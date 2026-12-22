@@ -874,7 +874,7 @@ const hillWoods = () => paintedTexture('drivein-hill-woods', 512, (context, size
 }, { repeat: [22, 7] })
 // Treetops break the ridge line.
 const hillShape = () => prebuilt('drivein-hill', () => {
-    const geometry = new THREE.SphereGeometry(1, 150, 28, 0, Math.PI * 2, 0, Math.PI * 0.55)
+    const geometry = new THREE.SphereGeometry(1, 150, 20, 0, Math.PI * 2, 0, Math.PI * 0.55)
     const position = geometry.getAttribute('position')
     const random = seeded(19)
     const jag = Array.from({ length: 151 }, () => 0.985 + random() * 0.05)
