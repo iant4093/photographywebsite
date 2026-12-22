@@ -503,7 +503,6 @@ function buildStyle(style) {
     }
 
     // Shut lines: door gaps down each flank, the lids' outlines along the curved top.
-    const line = (from, to) => add.add('seam', pipe([from, to], 0.0045, 1, 3))
     for (const side of [-1, 1]) for (const sx of DOORS[style]) {
         const high = shell.edge(sx) - 0.06
         const points = Array.from({ length: 7 }, (_, step) => {
@@ -513,9 +512,23 @@ function buildStyle(style) {
         add.add('seam', pipe([...points, [side * (OPENING + 0.02), shell.top(sx, OPENING) + 0.001, zOf(sx)]], 0.0045, 7, 3))
     }
     const lid = (from, to, half) => {
-        const at = (sx, x) => [x, shell.top(sx, x) + 0.0005, zOf(sx)]
-        for (const x of [-half, half]) for (let step = 0; step < 6; step += 1) line(at(lerp(from, to, step / 6), x), at(lerp(from, to, (step + 1) / 6), x))
-        for (const sx of [from, to]) for (let step = 0; step < 8; step += 1) line(at(sx, half * (step / 4 - 1)), at(sx, half * ((step + 1) / 4 - 1)))
+        // Round the outline once, its corners eased, in one continuous line lying on the curve.
+        const round = Math.min(0.1, half / 3, (to - from) / 3)
+        const [middle, long] = [(from + to) / 2, (to - from) / 2]
+        const outline = Array.from({ length: 73 }, (_, step) => {
+            const angle = step / 72 * Math.PI * 2
+            const [c, d] = [Math.cos(angle), Math.sin(angle)]
+            // A rounded rectangle, met by a ray from its middle.
+            const straight = Math.min(half / Math.max(1e-6, Math.abs(c)), long / Math.max(1e-6, Math.abs(d)))
+            let [x, along] = [c * straight, d * straight]
+            const [ox, oy] = [Math.abs(x) - (half - round), Math.abs(along) - (long - round)]
+            if (ox > 0 && oy > 0) {
+                const pull = round / Math.hypot(ox, oy)
+                if (pull < 1) [x, along] = [Math.sign(x) * (half - round + ox * pull), Math.sign(along) * (long - round + oy * pull)]
+            }
+            return [x, shell.top(middle + along, x) + 0.0028, zOf(middle + along)]
+        })
+        add.add('seam', pipe(outline.slice(0, -1), 0.0045, 96, 3, true))
     }
     if (style !== 'wagon') lid(0.24, style === 'convertible' ? 0.82 : 1.06, 0.66)
     lid(3.62, 4.34, 0.64)
