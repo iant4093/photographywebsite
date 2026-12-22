@@ -3,20 +3,22 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { GLSL_NOISE, paintedTexture, seeded } from '../kit'
 import { leafClumpTexture, treeMaterial } from './treeCards'
 
-// Everything green in Firefly Glade shares one program: cut-out cards (as the
+// Everything green in Firefly Glade (and the Moon Garden's trees and bamboo) shares one program: cut-out cards (as the
 // other outdoor rooms' trees) that lean before the same wind and let the sun
 // through. The wind is a field over the whole glade: gusts are patches a few
 // metres across that travel downwind, so grass, ferns and crowns bow one
 // after another as each passes, then spring back.
 
-// What the air is doing, shared by every plant (and written once a frame).
+// What the air of a room is doing, shared by every plant in it (and written once a frame).
 //   wind: a passing breeze's strength, where its front is along x, which way it runs, and the everyday wind.
-export const FOREST_AIR = {
+export const createAir = sunPosition => ({
     time: { value: 0 },
     wind: { value: new THREE.Vector4(0, -100, 1, 1) },
     sunGlow: { value: new THREE.Color('#ffd9a0') },
-    sunWay: { value: new THREE.Vector3(16, 21, -22).normalize() },
-}
+    sunWay: { value: new THREE.Vector3(...sunPosition).normalize() },
+})
+export const FOREST_AIR = createAir([16, 21, -22])
+export const ZEN_AIR = createAir([15, 17, -16])
 
 // How far a plant leans at `at` (world, metres). Also used by the falling leaves.
 export const WIND_GLSL = /* glsl */`

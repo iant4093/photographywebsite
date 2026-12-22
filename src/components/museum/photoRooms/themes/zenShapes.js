@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { bead, skin, whole } from './forestAnimals'
 
 // Shapes shared by the Moon Garden's theme, props and happenings: the pond
 // sunk into the sand (its water level and the shape of its bed), and koi.
@@ -60,85 +61,95 @@ export function sandGeometry(width, length, centre, hole) {
     return geometry
 }
 
-// Koi varieties as colour functions of (x along the body from nose, y, z, side).
-const RED = new THREE.Color('#e2421c')
-const WHITE = new THREE.Color('#f6f0e6')
-const BLACK = new THREE.Color('#151214')
-const GOLD = new THREE.Color('#f2a43a')
-const patch = (x, z, seed) => Math.sin(x * 23 + seed) * Math.sin(z * 31 + seed * 2.3) + Math.sin(x * 11 + seed * 0.7) * 0.6
+// Koi varieties as colour functions of (t from nose to tail, side -1..1, up -1..1).
+const RED = new THREE.Color('#e0401a')
+const WHITE = new THREE.Color('#fbf6ec')
+const BLACK = new THREE.Color('#17141a')
+const GOLD = new THREE.Color('#f4a52e')
+// Soft-edged patches over the back, in different places for each fish.
+const patch = (t, side, seed, k = 1) => Math.sin(t * 9 * k + seed * 1.7 + side * 0.8) + 0.7 * Math.sin(t * 17 * k - side * 2.1 + seed * 3.1) + 0.35 * Math.sin(side * 4 + t * 5 + seed)
+const over = (value, edge) => THREE.MathUtils.smoothstep(value, edge, edge + 0.22)
+const back = up => THREE.MathUtils.smoothstep(up, -0.35, 0.05)
 export const KOI = [
-    // Kohaku: white with big red patches on the back.
-    (colour, along, y, side, seed) => colour.copy(y > -0.005 && patch(along, side, seed) > -0.1 ? RED : WHITE),
+    // Kohaku: white with red patches on the back.
+    (colour, t, side, up, seed) => colour.copy(WHITE).lerp(RED, over(patch(t, side, seed), 0.25) * back(up)),
     // Ogon: all gold, paler belly.
-    (colour, along, y) => colour.copy(GOLD).lerp(WHITE, THREE.MathUtils.smoothstep(-y, 0.0, 0.05) * 0.5),
+    (colour, t, side, up) => colour.copy(GOLD).lerp(WHITE, 0.45 * (1 - back(up))),
     // Sanke: white, red patches and small black spots.
-    (colour, along, y, side, seed) => colour.copy(y > -0.005 && patch(along, side, seed) > 0.2 ? RED : WHITE).lerp(BLACK, Math.sin(along * 61 + seed) * Math.sin(side * 77) > 0.75 && y > 0 ? 1 : 0),
+    (colour, t, side, up, seed) => colour.copy(WHITE).lerp(RED, over(patch(t, side, seed), 0.45) * back(up)).lerp(BLACK, over(patch(t, side, seed + 4, 2.6), 1.15) * back(up)),
     // Showa: black with red and white.
-    (colour, along, y, side, seed) => colour.copy(patch(along, side, seed) > 0.3 ? RED : patch(along + 0.3, side, seed + 1) > 0 ? BLACK : WHITE),
-    // Chagoi-orange with a white head.
-    (colour, along) => colour.copy(along < 0.12 ? WHITE : GOLD).lerp(RED, 0.25),
+    (colour, t, side, up, seed) => colour.copy(BLACK).lerp(WHITE, over(patch(t, side, seed + 2), 0.35)).lerp(RED, over(patch(t, side, seed), 0.5) * back(up)),
+    // Tancho: pure white but for one red cap.
+    (colour, t, side, up) => colour.copy(WHITE).lerp(RED, (1 - THREE.MathUtils.smoothstep(Math.hypot((t - 0.17) * 7, side * 1.1), 0.35, 0.5)) * back(up)),
+    // Hi utsuri: orange over black.
+    (colour, t, side, up, seed) => colour.copy(GOLD).lerp(RED, 0.4).lerp(BLACK, over(patch(t, side, seed, 1.4), 0.6) * back(up)),
 ]
 
-// A koi facing -z, its nose at z = -0.3, about 0.6 m long: a lathed body,
-// pectoral and dorsal fins merged with it, and a separate forked tail
-// (pivoting at its root, at z = 0.27) that the caller swings.
+// A koi facing -z, its nose at z = -0.3, about 0.7 m long: a full-shouldered
+// body tapering to the wrist of a broad forked tail, with sail-like fins. It
+// swims by bending in its shader (koiMaterial).
 export function koiGeometry(variety, seed = 1) {
-    const profile = []
-    for (let index = 0; index <= 16; index += 1) {
-        const t = index / 16
-        const r = 0.075 * Math.pow(Math.sin(Math.PI * Math.min(1, Math.pow(t, 0.75) * 0.96 + 0.02)), 0.8) * (1 - 0.35 * t) + 0.004
-        profile.push(new THREE.Vector2(r, t * 0.58))
-    }
-    const basis = (a, b, c) => new THREE.Matrix4().makeBasis(new THREE.Vector3(...a), new THREE.Vector3(...b), new THREE.Vector3(...c))
-    const body = new THREE.LatheGeometry(profile, 16).rotateX(Math.PI / 2).translate(0, 0, -0.3).scale(0.82, 0.9, 1)
-    const fin = (w, l) => {
-        const shape = new THREE.Shape()
-        shape.moveTo(0, 0); shape.quadraticCurveTo(w, l * 0.3, w * 0.7, l); shape.quadraticCurveTo(w * 0.2, l * 0.6, 0, 0)
-        return new THREE.ShapeGeometry(shape, 6)
-    }
+    const paint = KOI[variety % KOI.length]
+    const body = skin([
+        [0, -0.006, -0.3, 0.012, 0.01, 0.01], [0, 0, -0.27, 0.036, 0.03, 0.028], [0, 0.004, -0.2, 0.06, 0.054, 0.05], [0, 0.006, -0.1, 0.07, 0.072, 0.064], [0, 0.005, 0.02, 0.062, 0.068, 0.06],
+        [0, 0.003, 0.14, 0.041, 0.048, 0.042], [0, 0.002, 0.23, 0.02, 0.03, 0.028], [0, 0.002, 0.28, 0.01, 0.028, 0.027],
+    ], (colour, x, y, z) => paint(colour, (z + 0.3) / 0.7, x / 0.07, y / 0.06, seed), { radial: 14, steps: 4 })
     const parts = [body]
-    // Pectoral fins out to the sides, swept back and down; a dorsal fin on top.
-    for (const side of [-1, 1]) {
-        parts.push(fin(0.08, 0.09).applyMatrix4(basis([side, 0, 0], [0, 0, 1], [0, -side, 0])).rotateZ(side * -0.3).translate(side * 0.05, -0.035, -0.17))
-    }
-    parts.push(fin(0.045, 0.2).applyMatrix4(basis([0, 1, 0], [0, 0, 1], [1, 0, 0])).translate(0, 0.055, -0.1))
-    const tailShape = new THREE.Shape()
-    tailShape.moveTo(0, 0); tailShape.quadraticCurveTo(0.07, 0.06, 0.1, 0.17); tailShape.quadraticCurveTo(0.03, 0.12, 0, 0.11)
-    tailShape.quadraticCurveTo(-0.03, 0.12, -0.1, 0.17); tailShape.quadraticCurveTo(-0.07, 0.06, 0, 0)
-    // The tail stands upright: shape x is up, shape y runs back along +z.
-    const tail = new THREE.ShapeGeometry(tailShape, 6).applyMatrix4(basis([0, 1, 0], [0, 0, 1], [1, 0, 0]))
-    const merged = mergeFlat(parts)
-    const paint = (geometry, offset) => {
-        const position = geometry.getAttribute('position')
-        const colours = new Float32Array(position.count * 3)
+    // A fin: a fan of rays from its root, paler and thinner to its edge. `at` maps (along, out) to the fish's space.
+    const fin = (rays, at) => {
+        const positions = []
+        const colours = []
         const colour = new THREE.Color()
-        for (let index = 0; index < position.count; index += 1) {
-            const along = (position.getZ(index) + 0.32 + offset) / 0.62
-            KOI[variety % KOI.length](colour, along, position.getY(index), position.getX(index), seed)
-            colours.set([colour.r, colour.g, colour.b], index * 3)
+        const vertex = (ray, k) => {
+            const point = at(rays[ray], k)
+            positions.push(...point)
+            paint(colour, (point[2] + 0.3) / 0.7, 0, 0.5, seed)
+            colour.lerp(WHITE, 0.35 + 0.35 * k).multiplyScalar(ray % 2 ? 0.9 : 1.05)
+            colours.push(colour.r, colour.g, colour.b)
         }
-        geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+        for (let ray = 0; ray < rays.length - 1; ray += 1) for (const [from, to] of [[0, 0.5], [0.5, 1]]) {
+            vertex(ray, from); vertex(ray, to); vertex(ray + 1, from)
+            vertex(ray + 1, from); vertex(ray, to); vertex(ray + 1, to)
+        }
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
+        geometry.computeVertexNormals()
+        return geometry
     }
-    paint(merged, 0)
-    paint(tail, 0.27)
-    return { body: merged, tail }
+    // Forked tail (upright), dorsal, and pectoral and pelvic fins spread to the sides. Rays: [angle or place, length].
+    parts.push(fin([[-0.75, 0.17], [-0.6, 0.175], [-0.4, 0.15], [-0.18, 0.115], [0, 0.1], [0.18, 0.115], [0.4, 0.15], [0.6, 0.175], [0.75, 0.17]],
+        ([angle, reach], k) => [0, 0.002 + angle * 0.03 * (1 - k) + Math.sin(angle) * reach * k, 0.275 + Math.cos(angle) * reach * k]))
+    parts.push(fin([[0, 0.02], [0.12, 0.062], [0.3, 0.066], [0.55, 0.045], [0.8, 0.03], [1, 0.02]],
+        ([place, reach], k) => [0, 0.062 - 0.03 * place ** 2 + reach * k, -0.13 + place * 0.24 + reach * k * 0.6]))
+    for (const side of [-1, 1]) {
+        parts.push(fin([[0.35, 0.1], [0.6, 0.12], [0.9, 0.115], [1.2, 0.09], [1.5, 0.06]],
+            ([angle, reach], k) => [side * (0.045 + Math.cos(angle) * reach * k), -0.034 - 0.022 * k, -0.17 + 0.03 * angle * (1 - k) + Math.sin(angle) * reach * k]))
+        parts.push(fin([[0.6, 0.05], [0.9, 0.06], [1.2, 0.055], [1.5, 0.04]],
+            ([angle, reach], k) => [side * (0.034 + Math.cos(angle) * reach * k), -0.042 - 0.012 * k, 0.05 + 0.02 * angle * (1 - k) + Math.sin(angle) * reach * k]))
+        parts.push(bead([side * 0.041, 0.012, -0.255], 0.0072, '#0c0a0c'))
+    }
+    return whole(parts)
 }
 
-function mergeFlat(list) {
-    const positions = []
-    const normals = []
-    for (const geometry of list) {
-        const flat = geometry.index ? geometry.toNonIndexed() : geometry
-        flat.computeVertexNormals()
-        positions.push(...flat.getAttribute('position').array)
-        normals.push(...flat.getAttribute('normal').array)
-        if (flat !== geometry) flat.dispose()
-        geometry.dispose()
+// Koi skin, bending as it swims: `swim` is (where in its beat, how hard, how
+// far its body curves into a turn). A wave runs down the body, small at the
+// head and widest at the tail.
+export function koiMaterial(parameters = {}) {
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, side: THREE.DoubleSide, ...parameters })
+    material.userData.swim = { value: new THREE.Vector3() }
+    material.userData.movesOnly = true
+    material.onBeforeCompile = shader => {
+        shader.uniforms.swim = material.userData.swim
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 swim;')
+            .replace('#include <begin_vertex>', `#include <begin_vertex>
+float koiAlong = clamp((position.z + 0.3) / 0.74, 0.0, 1.0);
+transformed.x += (0.012 + 0.085 * koiAlong * koiAlong) * swim.y * sin(swim.x - koiAlong * 4.0) + swim.z * (koiAlong - 0.3) * (koiAlong - 0.3) * 0.32;
+// The side fins row a little with the beat.
+transformed.y += sin(swim.x * 0.5) * 0.12 * max(0.0, abs(position.x) - 0.06) * (0.4 + swim.y);`)
     }
-    const result = new THREE.BufferGeometry()
-    result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    result.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-    return result
+    material.customProgramCacheKey = () => 'zen-koi'
+    return material
 }
 
 // The basin stone, hollowed: a rough outer wall, a rounded lip and a bowl.

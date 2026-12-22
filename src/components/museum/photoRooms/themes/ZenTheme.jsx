@@ -10,7 +10,9 @@ import { useSeason } from './roomAmbience'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { museumSeason } from '../../../../utils/museumDaylight'
 import { likelyRoomQuality, prebuildWhenIdle, prebuilt } from './roomPrebuild'
-import { asset, bake, board, compose, craggy, merge, part, pick, swaying, taperedTube, underside, useShaderTime } from './forestZenGeometry'
+import { asset, bake, board, compose, craggy, merge, part, pick, taperedTube, underside } from './forestZenGeometry'
+import { ZEN_AIR, leafBall, windyFoliage } from './forestFoliage'
+import { FallingLeaves, Fireflies, GroundMist } from './ForestAir'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
 import { detailed } from './roomSurfaces'
@@ -243,7 +245,7 @@ const bambooLeafTexture = () => paintedTexture('zen-bamboo-leaves', 512, (contex
 // The grove beyond the planted stalks, painted on a ring: stalks crowding
 // back into green shade under a ragged crown of leaves (clear above it).
 const groveTexture = () => {
-    const texture = paintedTexture('zen-grove', 1024, (context, size, random) => {
+    const texture = paintedTexture('zen-grove-2', 1024, (context, size, random) => {
         context.clearRect(0, 0, size, size)
         const crown = x => size * (0.16 + 0.05 * Math.sin(x / size * Math.PI * 2 * 3 + 1) + 0.03 * Math.sin(x / size * Math.PI * 2 * 11))
         const depth = context.createLinearGradient(0, size * 0.2, 0, size)
@@ -259,7 +261,7 @@ const groveTexture = () => {
                 const top = crown(x) + random() * size * 0.12
                 const tone = 70 + layer * 35 + random() * 30
                 for (const dx of [-size, 0, size]) {
-                    context.fillStyle = `rgb(${tone * 0.8},${tone},${tone * 0.5})`
+                    context.fillStyle = `rgb(${tone * 0.86},${tone * 0.94},${tone * 0.56})`
                     context.fillRect(x + dx, top, w, size - top)
                     context.fillStyle = 'rgba(20,30,10,0.6)'
                     for (let y = top + 30 + random() * 40; y < size; y += 50 + random() * 30) context.fillRect(x + dx - 1, y, w + 2, 2)
@@ -289,7 +291,7 @@ const groveTexture = () => {
 
 // Japanese maple leaves: seven narrow, pointed lobes fanned from the stalk,
 // pale so instance colours give the red (each leaf a little lighter or darker).
-const mapleTexture = () => paintedTexture('zen-maple-2', 512, (context, size, random) => {
+const mapleTexture = () => paintedTexture('zen-maple-3', 512, (context, size, random) => {
     context.clearRect(0, 0, size, size)
     context.strokeStyle = '#3a2418'
     context.lineWidth = 2
@@ -297,11 +299,11 @@ const mapleTexture = () => paintedTexture('zen-maple-2', 512, (context, size, ra
         const angle = random() * Math.PI * 2
         context.beginPath(); context.moveTo(size / 2, size / 2); context.lineTo(size / 2 + Math.cos(angle) * size * 0.4, size / 2 + Math.sin(angle) * size * 0.4); context.stroke()
     }
-    for (let index = 0; index < 620; index += 1) {
-        const r = Math.sqrt(random()) * size * 0.42
+    for (let index = 0; index < 360; index += 1) {
+        const r = Math.sqrt(random()) * size * 0.45
         const a = random() * Math.PI * 2
-        const s = 7 + random() * 6
-        const tone = 170 + random() * 85
+        const s = 15 + random() * 11
+        const tone = 150 + index / 360 * 80 + random() * 25
         context.save()
         context.translate(size / 2 + Math.cos(a) * r, size / 2 + Math.sin(a) * r)
         context.rotate(random() * Math.PI * 2)
@@ -372,48 +374,81 @@ const zenBarkTexture = () => paintedTexture('zen-bark', 512, (context, size, ran
     }
 }, { repeat: [2, 1] })
 
-const blossomTexture = () => paintedTexture('zen-blossom-2', 512, (context, size, random) => {
+// Cherry blossom in full flower: bunches of five-petalled blooms, blushing at
+// their hearts, the shaded ones behind a deeper pink, a few young leaves.
+const blossomTexture = () => paintedTexture('zen-blossom-3', 512, (context, size, random) => {
     context.clearRect(0, 0, size, size)
-    context.strokeStyle = '#3a2620'
-    context.lineWidth = 2
+    context.strokeStyle = '#5a3a34'
+    context.lineWidth = 3
     for (let index = 0; index < 7; index += 1) {
-        const angle = random() * Math.PI * 2
-        context.beginPath(); context.moveTo(size / 2, size / 2); context.lineTo(size / 2 + Math.cos(angle) * size * 0.38, size / 2 + Math.sin(angle) * size * 0.38); context.stroke()
+        const angle = index / 7 * Math.PI * 2 + random() * 0.6
+        context.beginPath(); context.moveTo(size / 2, size / 2)
+        context.quadraticCurveTo(size / 2 + Math.cos(angle + 0.3) * size * 0.2, size / 2 + Math.sin(angle + 0.3) * size * 0.2, size / 2 + Math.cos(angle) * size * 0.42, size / 2 + Math.sin(angle) * size * 0.42); context.stroke()
     }
-    const pinks = ['#f7c6d6', '#f2a7c0', '#fbe0ea', '#e98bab', '#ffffff', '#f8d2de']
-    for (let index = 0; index < 420; index += 1) {
-        const r = Math.sqrt(random()) * size * 0.42
-        const a = random() * Math.PI * 2
-        const x = size / 2 + Math.cos(a) * r
-        const y = size / 2 + Math.sin(a) * r
-        const s = 5 + random() * 5
-        context.fillStyle = pick(random, pinks)
-        for (let petal = 0; petal < 5; petal += 1) {
-            const t = petal / 5 * Math.PI * 2
-            context.beginPath(); context.arc(x + Math.cos(t) * s * 0.6, y + Math.sin(t) * s * 0.6, s * 0.55, 0, Math.PI * 2); context.fill()
+    const petals = [['#d989a6', '#c26b8c'], ['#eba9c0', '#d983a2'], ['#f6c8d6', '#e79ab4'], ['#fde4ec', '#f3b3c8'], ['#fff6f8', '#f7c4d4']]
+    for (let index = 0; index < 330; index += 1) {
+        const late = index / 330
+        const angle = random() * Math.PI * 2
+        const r = Math.sqrt(random()) * size * 0.45 * (0.82 + 0.18 * Math.sin(angle * 5))
+        const x = size / 2 + Math.cos(angle) * r
+        const y = size / 2 + Math.sin(angle) * r
+        const s = 10 + random() * 7
+        const [rim, heart] = petals[Math.min(petals.length - 1, Math.floor(late * 3.4 + random() * 1.8))]
+        if (random() < 0.05) {
+            context.fillStyle = '#a8784a'
+            context.beginPath(); context.ellipse(x, y, s * 1.3, s * 0.45, random() * 6, 0, Math.PI * 2); context.fill()
+            continue
         }
-        context.fillStyle = '#c04a6a'
-        context.beginPath(); context.arc(x, y, 1.6, 0, Math.PI * 2); context.fill()
+        context.save()
+        context.translate(x, y)
+        context.rotate(random() * 6)
+        context.scale(1, 0.62 + random() * 0.38)
+        for (let petal = 0; petal < 5; petal += 1) {
+            context.rotate(Math.PI * 2 / 5)
+            const tone = context.createLinearGradient(0, 0, 0, -s)
+            tone.addColorStop(0, heart); tone.addColorStop(0.55, rim); tone.addColorStop(1, rim)
+            context.fillStyle = tone
+            context.beginPath(); context.moveTo(0, 0)
+            context.bezierCurveTo(-s * 0.75, -s * 0.35, -s * 0.5, -s * 1.05, -s * 0.12, -s); context.lineTo(0, -s * 0.86); context.lineTo(s * 0.12, -s)
+            context.bezierCurveTo(s * 0.5, -s * 1.05, s * 0.75, -s * 0.35, 0, 0); context.fill()
+        }
+        context.strokeStyle = '#b84a6c'
+        context.lineWidth = 1
+        for (let thread = 0; thread < 5; thread += 1) { context.rotate(1.26); context.beginPath(); context.moveTo(0, 0); context.lineTo(0, -s * 0.42); context.stroke() }
+        context.restore()
     }
 })
 
-const padTexture = () => paintedTexture('zen-lilypad', 256, context => {
+// A lily pad from above: veins forking out from the stalk to a bronzed rim, a waxy bloom between them.
+const padTexture = () => paintedTexture('zen-lilypad-2', 256, (context, size, random) => {
     const c = 128
-    const fill = context.createRadialGradient(c, c, 10, c, c, 128)
-    fill.addColorStop(0, '#4a7a30')
-    fill.addColorStop(1, '#2a4a1c')
+    const fill = context.createRadialGradient(c, c, 6, c, c, 128)
+    fill.addColorStop(0, '#7f9a4a')
+    fill.addColorStop(0.35, '#4f7436')
+    fill.addColorStop(0.86, '#36562a')
+    fill.addColorStop(1, '#6a4a2c')
     context.fillStyle = fill
     context.fillRect(0, 0, 256, 256)
-    context.strokeStyle = 'rgba(140,180,90,0.45)'
-    context.lineWidth = 2
-    for (let index = 0; index < 18; index += 1) {
-        const a = index / 18 * Math.PI * 2
-        context.beginPath(); context.moveTo(c, c); context.lineTo(c + Math.cos(a) * 128, c + Math.sin(a) * 128); context.stroke()
+    for (let index = 0; index < 500; index += 1) {
+        const a = random() * Math.PI * 2
+        const r = Math.sqrt(random()) * 124
+        context.fillStyle = random() < 0.5 ? 'rgba(150,176,96,0.16)' : 'rgba(24,40,18,0.18)'
+        context.beginPath(); context.ellipse(c + Math.cos(a) * r, c + Math.sin(a) * r, 3 + random() * 8, 2 + random() * 3, a, 0, Math.PI * 2); context.fill()
+    }
+    context.strokeStyle = 'rgba(160,186,108,0.5)'
+    for (let index = 0; index < 15; index += 1) {
+        const a = index / 15 * Math.PI * 2 + 0.1
+        const at = (r, turn = 0) => [c + Math.cos(a + turn) * r, c + Math.sin(a + turn) * r]
+        context.lineWidth = 1.6
+        context.beginPath(); context.moveTo(c, c); context.lineTo(...at(72)); context.stroke()
+        context.lineWidth = 0.9
+        for (const turn of [-0.13, 0.13]) { context.beginPath(); context.moveTo(...at(70)); context.lineTo(...at(122, turn)); context.stroke() }
     }
 })
 
 // ------------------------------------------------------------- materials
 
+const BAMBOO_BEND = [0.016, 1.75, 0.03]
 const MATERIALS = {
     get stone() {
         return this._stone ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#dcdad2', roughness: 0.82, vertexColors: true }), { scale: 2.6, cleft: 0.35, moss: 0.3, mossColor: '#5c6f36', dark: '#77746c', light: '#e4e0d4' })
@@ -431,32 +466,24 @@ const MATERIALS = {
     get shoji() { return this._shoji ??= new THREE.MeshBasicMaterial({ map: shojiTexture(), color: '#d8a868', toneMapped: false }) },
     get chochin() { return this._chochin ??= new THREE.MeshBasicMaterial({ map: chochinTexture(), toneMapped: false }) },
     get bark() { return this._bark ??= new THREE.MeshStandardMaterial({ map: zenBarkTexture(), ...reliefMaps(zenBarkTexture(), { strength: 3, roughness: [0.95, 0.75] }), color: new THREE.Color(1.9, 1.75, 1.65), vertexColors: true }) },
-    get blossom() {
-        return this._blossom ??= swaying(new THREE.MeshStandardMaterial({ map: blossomTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.7,
-            emissive: '#3a1a22', emissiveIntensity: 0.45 }), 0.04, 'zen-sway', [1.2, 1.0])
-    },
-    get maple() {
-        return this._maple ??= swaying(new THREE.MeshStandardMaterial({ map: mapleTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.7,
-            emissive: '#2a0806', emissiveIntensity: 0.5 }), 0.04, 'zen-sway', [1.2, 1.0])
-    },
-    // Waxy culms: the node ridges raised, glossy between the dull streaks.
-    get stalk() {
-        const map = bambooTexture('zen-bamboo-stalk', [1, 7], false)
-        return this._stalk ??= new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2, roughness: [0.6, 0.32] }) })
-    },
-    get bambooLeaves() { return this._bambooLeaves ??= swaying(new THREE.MeshStandardMaterial({ map: bambooLeafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.6 }), 0.08, 'zen-sway', [1.2, 1.0]) },
+    // Everything that grows leaves shares the wind and the glade's foliage program.
+    get blossom() { return this._blossom ??= windyFoliage(blossomTexture(), { air: ZEN_AIR, bend: [0.035, 1, 0.045], through: 0.5 }) },
+    get maple() { return this._maple ??= windyFoliage(mapleTexture(), { air: ZEN_AIR, bend: [0.04, 1, 0.05], through: 0.9 }) },
+    // Tall canes lean and spring back from the root, their leaves with them.
+    get stalk() { return this._stalk ??= windyFoliage(bambooTexture('zen-bamboo-stalk', [1, 7], false), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.12 }, { roughness: 0.42, side: THREE.FrontSide }) },
+    get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }) },
     get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
     get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: '#18262a', emissiveMap: groveTexture(), emissiveIntensity: 1.6 }) },
     get fence() { return this._fence ??= staggered(new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' })) },
     get cord() { return this._cord ??= detailed('cloth', { color: '#ffffff', roughness: 0.95 }, { tile: 0.06 }) },
     get rail() { return this._rail ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-rail', [8, 1], true), roughness: 0.5, vertexColors: true, color: '#b0a088' }) },
-    get pad() { return this._pad ??= new THREE.MeshStandardMaterial({ map: padTexture(), roughness: 0.35, side: THREE.DoubleSide }) },
+    get pad() { return this._pad ??= new THREE.MeshStandardMaterial({ map: padTexture(), roughness: 0.35, side: THREE.DoubleSide, color: new THREE.Color(1.7, 1.7, 1.5) }) },
     // Petals veined and flushed paler at the edges.
     get lotus() {
         return this._lotus ??= detailed('leaf', { vertexColors: true, roughness: 0.5, emissive: '#5a2040', emissiveIntensity: 0.5, side: THREE.DoubleSide },
             { tile: 0.08, stain: ['#f4dce6', 0.3] })
     },
-    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.95, 0.75] }), color: '#4a4c40' }) },
+    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.95, 0.75] }), color: '#5e6650' }) },
     // Cast bronze lanterns with verdigris; dark forged iron.
     get bronze() { return this._bronze ??= detailed('bronze', { color: '#c89a52', roughness: 0.42, metalness: 0.65, vertexColors: true }) },
     get iron() { return this._iron ??= detailed('iron', { color: '#1a1410', roughness: 0.7, metalness: 0.4 }) },
@@ -524,7 +551,7 @@ rakeGrad = mix(vec2(0.0, 1.0), away, ring) * cos(phase * 6.2831853) * fade;
 }`)
             .replace('#include <map_fragment>', `#include <map_fragment>
 rake();
-diffuseColor.rgb *= 1.0 + 0.13 * rakeHeight;
+diffuseColor.rgb *= 1.0 + 0.2 * rakeHeight;
 // Broad, faint changes of tone: warmer and cooler drifts, a darker scuff here and there.
 float drift = kitNoise(vec3(vRakeWorld.xz * 0.2, 1.7));
 // Damp and darker in a band round the pond, drying out unevenly.
@@ -533,7 +560,7 @@ float damp = 1.0 - smoothstep(0.0, 0.42 + 0.18 * kitNoise(vec3(vRakeWorld.xz * 1
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.8, 0.8, 0.76), damp);
 diffuseColor.rgb *= (0.9 + 0.14 * drift + 0.05 * kitNoise(vec3(vRakeWorld.xz * 1.4, 4.1))) * mix(vec3(0.97, 0.99, 1.03), vec3(1.03, 1.0, 0.93), drift);`)
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-normal = normalize(normal + (viewMatrix * vec4(-rakeGrad.x * 0.6, 0.0, -rakeGrad.y * 0.6, 0.0)).xyz);`)
+normal = normalize(normal + (viewMatrix * vec4(-rakeGrad.x * 0.8, 0.0, -rakeGrad.y * 0.8, 0.0)).xyz);`)
     }
     material.customProgramCacheKey = () => `zen-sand-2-${rings.length}`
     return material
@@ -763,52 +790,90 @@ function Stones({ theme, winter }) {
 
 const POND = /* glsl */`
 uniform float time; uniform vec3 moonColour; uniform vec3 moonDir; uniform vec3 warmColour; uniform vec4 warm[4]; uniform vec4 drops[6];
-uniform vec3 skyLow; uniform vec3 skyHigh; uniform float breeze;
+uniform vec3 skyLow; uniform vec3 skyHigh; uniform float breeze; uniform vec3 sunColour; uniform vec3 grove; uniform vec4 arch; uniform float daylight;
 varying vec2 vUv; varying vec3 vWorld;
 ${GLSL_NOISE}
+// How high the water stands: a slow swell, small wind ripples, rings where koi
+// touch the surface, and where food lands.
+float wind;
+float surface(vec2 at) {
+vec2 p = (at - arch.xy) / arch.w;
+float h = (kitNoise(vec3(at * 1.1, time * 0.22)) - 0.5) * 0.06 + (kitNoise(vec3(at * 3.7 + vec2(-time * 0.25, time * 0.12), time * 0.3)) - 0.5) * 0.016;
+h += wind * (kitNoise(vec3(at.x * 9.0 + time * 4.0, at.y * 13.0, time * 1.6)) - 0.5) * 0.05;
+for (int i = 0; i < 3; i++) {
+float fi = float(i);
+float turn = floor(time * 0.16 + fi * 0.37);
+float t = fract(time * 0.16 + fi * 0.37);
+vec2 c = vec2(sin(fi * 2.1 + turn * 1.7), cos(fi * 1.7 + turn * 2.3)) * vec2(1.6, 1.3);
+float d = length(at - arch.xy - c) - t * 1.9;
+h += sin(d * 30.0) * exp(-abs(d) * 9.0) * (1.0 - t) * (1.0 - t) * 0.011;
+}
+for (int i = 0; i < 6; i++) {
+float age = time - drops[i].z;
+if (age < 0.0 || age > 2.8) continue;
+float d = length(at - drops[i].xy) - age * 0.5;
+h += drops[i].w * sin(d * 42.0) * exp(-abs(d) * 11.0) * (1.0 - age / 2.8) * smoothstep(0.0, 0.1, age) * 0.022;
+}
+return h;
+}
+// The red bridge mirrored: where the bounced ray meets its near and far sides.
+float archAt(float x) { float u = (x - arch.z) / 8.4; return u > 0.0 && u < 1.0 ? 0.18 + 1.25 * pow(sin(3.14159 * u), 0.85) : -9.0; }
+vec4 side(vec3 from, vec3 ray, float z) {
+float t = (z - from.z) / ray.z;
+if (t < 0.0) return vec4(0.0, 0.0, 0.0, -1.0);
+vec3 hit = from + ray * t;
+float y = hit.y - archAt(hit.x);
+float beam = step(abs(y + 0.12), 0.12);
+float u = (hit.x - arch.z) / 8.4;
+float rail = step(abs(y - 0.86), 0.05) + step(abs(y - 0.45), 0.035) + step(abs(fract(u * 7.14) - 0.5), 0.045) * step(0.0, y) * step(y, 0.9);
+return vec4(vec3(0.42, 0.045, 0.03) * (0.45 + 0.75 * step(0.3, y)), min(1.0, beam + rail));
+}
 void main() {
 vec2 p = (vUv - 0.5) * 2.0;
 float r = length(p);
+wind = breeze * smoothstep(0.35, 0.65, kitNoise(vec3(vWorld.xz * 0.9 - vec2(-time * 0.8, 0.0), time * 0.2)));
 vec3 view = normalize(cameraPosition - vWorld);
-float fresnel = pow(1.0 - clamp(view.y, 0.0, 1.0), 4.0);
-// Rings where koi touch the surface.
-float rings = 0.0;
-for (int i = 0; i < 3; i++) {
-float fi = float(i);
-float t = fract(time * 0.16 + fi * 0.37);
-vec2 c = vec2(sin(fi * 2.1 + floor(time * 0.16 + fi * 0.37) * 1.7), cos(fi * 1.7 + floor(time * 0.16 + fi * 0.37) * 2.3)) * 0.5;
-float d = length(p - c) - t * 0.8;
-rings += sin(d * 70.0) * exp(-abs(d) * 22.0) * (1.0 - t);
-}
-// Rings where food lands and koi take it (world space, from KoiFood).
-float fed = 0.0;
-for (int i = 0; i < 6; i++) {
-float age = time - drops[i].z;
-if (age < 0.0 || age > 2.4) continue;
-float d = length(vWorld.xz - drops[i].xy) - age * 0.42;
-fed += drops[i].w * sin(d * 60.0) * exp(-abs(d) * 16.0) * (1.0 - age / 2.4);
-}
-rings += fed * 3.0;
-float n = kitFbm(vec3(vWorld.xz * 1.3, time * 0.18));
-// A breeze (ZenLife): cat's paws of ripples skating across the water.
-float paws = breeze * (kitNoise(vec3(vWorld.x * 5.0 - time * 3.0, vWorld.z * 7.0, time * 1.3)) - 0.5) * smoothstep(0.3, 0.7, kitNoise(vec3(vWorld.xz * 0.9 - vec2(time * 0.8, 0.0), time * 0.2)));
-vec3 normal = normalize(vec3((n - 0.5) * 0.3 + rings * 0.05 + paws * 0.9, 1.0, (kitNoise(vec3(vWorld.xz * 2.6, time * 0.4)) - 0.5) * 0.3 + rings * 0.05 + paws * 0.6));
-vec3 reflected = reflect(-view, normal);
-vec3 deep = vec3(0.006, 0.016, 0.03);
-vec3 sky = mix(skyLow, skyHigh, clamp(reflected.y, 0.0, 1.0));
-vec3 colour = mix(deep, sky, clamp(0.25 + fresnel * 0.75, 0.0, 1.0));
-float facing = max(dot(reflected, moonDir), 0.0);
-colour += moonColour * (pow(facing, 400.0) * 3.0 + pow(facing, 30.0) * 0.5 * step(0.55, kitNoise(vec3(vWorld.xz * 16.0, time * 1.4))) + pow(facing, 5.0) * 0.08);
+float h = surface(vWorld.xz);
+vec3 normal = normalize(vec3((h - surface(vWorld.xz + vec2(0.03, 0.0))) / 0.03, 1.0, (h - surface(vWorld.xz + vec2(0.0, 0.03))) / 0.03));
+float fresnel = 0.05 + 0.95 * pow(1.0 - clamp(dot(view, normal), 0.0, 1.0), 4.0);
+vec3 bounce = reflect(-view, normal);
+bounce.y = abs(bounce.y);
+// The garden upside down: bamboo with its canes, ragged at the top, then the sky.
+float angle = atan(bounce.x, bounce.z);
+float edge = 0.4 + 0.1 * kitNoise(vec3(angle * 9.0, 1.0, 2.0)) + 0.05 * kitNoise(vec3(angle * 40.0, 1.0, 5.0));
+float canes = 0.55 + 0.75 * kitNoise(vec3(angle * 60.0, bounce.y * 2.0, 3.0));
+vec3 mirrored = mix(grove * canes * (0.55 + bounce.y), mix(skyLow, skyHigh, clamp(bounce.y, 0.0, 1.0)), smoothstep(edge - 0.02, edge + 0.05, bounce.y));
+float facing = max(dot(bounce, moonDir), 0.0);
+mirrored += moonColour * (smoothstep(0.9965, 0.9985, facing) * 3.0 + pow(facing, 60.0) * 0.35 + pow(facing, 6.0) * 0.06);
+// Nearest thing first: the far side of the bridge, its deck from below, then the near side over both.
+float towards = bounce.z > 0.0 ? 1.0 : -1.0;
+vec4 far = side(vWorld, bounce, arch.y + 0.78 * towards);
+vec4 near = side(vWorld, bounce, arch.y - 0.78 * towards);
+vec3 red = vec3(1.0) * (0.35 + 0.65 * daylight);
+if (far.a > 0.5) mirrored = far.rgb * red;
+float t0 = (arch.y - 0.78 * towards - vWorld.z) / bounce.z;
+float t1 = (arch.y + 0.78 * towards - vWorld.z) / bounce.z;
+vec3 in0 = vWorld + bounce * max(t0, 0.0); vec3 in1 = vWorld + bounce * max(t1, 0.0);
+if (t1 > 0.0 && in0.y < archAt(in0.x) && in1.y > archAt(in1.x) - 0.05) mirrored = vec3(0.075, 0.045, 0.03) * red;
+if (near.a > 0.5) mirrored = near.rgb * red;
+// The water itself: green and clear, light netted on the bed where the day reaches it.
+float depth = smoothstep(1.0, 0.45, r);
+vec3 body = mix(vec3(0.05, 0.07, 0.035), vec3(0.012, 0.045, 0.034), depth) * (0.25 + 1.15 * daylight);
+vec2 bedAt = vWorld.xz - view.xz / max(view.y, 0.35) * 0.3 + normal.xz * 0.6;
+float net = 1.0 - abs(kitNoise(vec3(bedAt * 2.6 + 0.4 * kitNoise(vec3(bedAt * 1.3, time * 0.2)), time * 0.35)) * 2.0 - 1.0);
+body += sunColour * pow(net, 16.0) * 0.2 * daylight * (0.4 + 0.6 * depth);
+vec3 colour = mix(body, mirrored, clamp(fresnel * 1.25 + 0.12, 0.0, 1.0));
 // Lantern light trembling on the water nearest to them.
 for (int i = 0; i < 4; i++) {
 float d = length(vWorld.xz - warm[i].xy);
-colour += warmColour * warm[i].z * exp(-d * 0.9) * (0.6 + 0.6 * kitNoise(vec3(vWorld.xz * 6.0, time)));
+float broken = smoothstep(0.35, 0.75, kitNoise(vec3(vWorld.xz * vec2(7.0, 11.0) + normal.xz * 14.0, time * 0.9)));
+colour += warmColour * warm[i].z * exp(-d * 1.25) * (0.15 + 1.2 * broken) * (1.0 - 0.75 * daylight);
 }
-colour += vec3(0.32, 0.36, 0.5) * max(fed, 0.0) * 0.35;
-colour *= mix(0.45, 1.0, smoothstep(1.0, 0.75, r));
-// Clear enough looking down to see the koi; a mirror at a glance.
-float alpha = max(mix(0.55, 0.97, clamp(fresnel * 1.4 + 0.1, 0.0, 1.0)), smoothstep(0.82, 1.0, r));
-gl_FragColor = vec4(colour, alpha);
+// Crests of the rings catch the sky.
+colour += (skyLow + skyHigh) * smoothstep(0.03, 0.14, length(normal.xz)) * 0.22;
+colour *= mix(0.55, 1.0, smoothstep(1.0, 0.86, r));
+float alpha = clamp(mix(0.3, 0.42, depth) + fresnel * 1.1, 0.0, 0.97);
+gl_FragColor = vec4(colour, max(alpha, smoothstep(0.9, 1.0, r) * 0.9));
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 }`
@@ -816,6 +881,23 @@ gl_FragColor = vec4(colour, alpha);
 // The lanterns whose light trembles on the water (warm[0] and warm[1]); the
 // bridge's two (warm[2], warm[3]) never go out.
 const POND_LANTERNS = [[0, 0.35], [2, 0.3]]
+
+// A lily pad: notched, dished a little at its middle, its rim turned up here and there.
+function lilyPad() {
+    const pad = new THREE.RingGeometry(0.02, 1, 28, 4, 0.18, Math.PI * 2 - 0.36)
+    const position = pad.getAttribute('position')
+    for (let index = 0; index < position.count; index += 1) {
+        const x = position.getX(index)
+        const y = position.getY(index)
+        const r = Math.hypot(x, y)
+        const a = Math.atan2(y, x)
+        const k = 1 + 0.035 * Math.sin(a * 5 + 1)
+        position.setXYZ(index, x * k, y * k, 0.03 * r + 0.1 * Math.max(0, r - 0.8) / 0.2 * (0.45 + 0.55 * Math.sin(a * 3 + 0.6)))
+    }
+    pad.rotateX(-Math.PI / 2)
+    pad.computeVertexNormals()
+    return pad
+}
 
 function Pond({ obstacle, garden, piers }) {
     const [x, , z] = obstacle.position
@@ -825,10 +907,12 @@ function Pond({ obstacle, garden, piers }) {
             warmColour: { value: new THREE.Color('#ff9a4a') },
             warm: { value: [[-3.2, -9.2, 0.35], [-3.2, -14.2, 0.3], [-2.4, -10.5, 0.25], [-10.6, -10.5, 0.25]].map(([a, b, c]) => new THREE.Vector4(a, b, c, 0)) },
             drops: { value: garden.drops }, skyLow: { value: new THREE.Color(0.05, 0.07, 0.16) }, skyHigh: { value: new THREE.Color(0.12, 0.14, 0.28) },
-            breeze: { value: 0 } },
+            breeze: { value: 0 }, sunColour: { value: new THREE.Color('#fff0d8') }, grove: { value: new THREE.Color('#243c18') }, daylight: { value: 0 },
+            // The pond's centre, where the bridge starts, and the pond's half-depth.
+            arch: { value: new THREE.Vector4(x, z, x - 4.2, depth / 2) } },
         vertexShader: 'varying vec2 vUv; varying vec3 vWorld; void main(){ vUv = uv; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: POND, fog: false, transparent: true, depthWrite: false,
-    }), [garden])
+    }), [garden, x, z, depth])
     useTime([water])
     // ZenLife tints its sky by the time of day and ruffles it in a breeze.
     useLayoutEffect(() => {
@@ -842,14 +926,15 @@ function Pond({ obstacle, garden, piers }) {
         const random = seeded(4)
         const items = []
         const blooms = []
-        for (let index = 0; index < 16; index += 1) {
+        for (let index = 0; index < 60; index += 1) {
             const a = random() * Math.PI * 2
-            const r = 0.35 + random() * 0.55
-            const position = [x + Math.cos(a) * r * width * 0.45, WATER_Y + 0.004, z + Math.sin(a) * r * depth * 0.42]
+            const r = 0.4 + random() * 0.55
+            const position = [x + Math.cos(a) * r * width * 0.45, WATER_Y + 0.008 + (index % 3) * 0.004, z + Math.sin(a) * r * depth * 0.42]
             if (Math.abs(position[2] - z) < 1.1) continue
-            const s = 0.22 + random() * 0.22
-            items.push({ position, rotation: [0, random() * 6, 0], scale: s, color: pick(random, ['#ffffff', '#d8f0c0', '#c0d8a8']) })
-            if (random() < 0.4) blooms.push({ position: [position[0], WATER_Y - 0.012, position[2]], rotation: [0, random() * 6, 0], scale: 0.8 + random() * 0.5 })
+            const s = 0.14 + random() * random() * 0.34
+            if (items.some(({ position: [ox, , oz], scale }) => Math.hypot(ox - position[0], oz - position[2]) < (scale + s) * 0.8)) continue
+            items.push({ position, rotation: [0, random() * 6, 0], scale: s, color: pick(random, ['#ffffff', '#e8e0a8', '#c8d0a0', '#d0b088']) })
+            if (s > 0.2 && random() < 0.6) blooms.push({ position: [position[0], WATER_Y - 0.012, position[2]], rotation: [0, random() * 6, 0], scale: 0.8 + random() * 0.5 })
         }
         return { pads: items, flowers: blooms }
     }, [x, z, width, depth])
@@ -863,7 +948,7 @@ function Pond({ obstacle, garden, piers }) {
         }
         petals.push(part(new THREE.SphereGeometry(0.025, 8, 6), compose([0, 0.06, 0]), '#ffd040'))
         return {
-            pad: new THREE.CircleGeometry(1, 24, 0.3, Math.PI * 2 - 0.3).rotateX(-Math.PI / 2),
+            pad: lilyPad(),
             lotus: merge(petals),
         }
     }, [])
@@ -992,7 +1077,7 @@ const MOSS_FOOT = (color, point) => color.lerp(MOSS, THREE.MathUtils.clamp(0.5 -
 
 // A gnarled ornamental tree: a curving trunk, arching limbs and a canopy of
 // cards. Returns its wood (merged parts) and canopy cards.
-function gnarled(random, [x, z], { height, spread, limbs, cards, colours, wood, foliage, bark = '#ffffff' }) {
+function gnarled(random, [x, z], { height, spread, limbs, masses, squash, colours, wood, foliage, bark = '#ffffff' }) {
     const lean = random() * Math.PI * 2
     const trunkCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, -0.1, 0), new THREE.Vector3(Math.cos(lean) * 0.3, height * 0.35, Math.sin(lean) * 0.3),
@@ -1026,16 +1111,19 @@ function gnarled(random, [x, z], { height, spread, limbs, cards, colours, wood, 
         }
     }
     centres.push(trunkCurve.getPoint(1).add(new THREE.Vector3(0, 0.4, 0)))
-    const lit = new THREE.Color('#ffffff')
-    for (let index = 0; index < cards; index += 1) {
+    // Clouds of leaf at the end of every branch, smaller ones filling between, paler on top.
+    for (let index = 0; index < masses; index += 1) {
+        const first = index < centres.length
         const c = centres[index % centres.length]
-        const offset = new THREE.Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1).normalize().multiplyScalar(Math.cbrt(random()) * spread * 0.62)
-        const colour = new THREE.Color(pick(random, colours)).lerp(lit, Math.max(0, offset.y / spread) * 0.25)
-        foliage.push({ position: [x + c.x + offset.x, c.y + offset.y * 0.55, z + c.z + offset.z], rotation: [random() * 3, random() * 3, random() * 3],
-            scale: 0.8 + random() * 0.7, color: colour })
+        const offset = new THREE.Vector3(random() * 2 - 1, (random() * 2 - 1) * squash, random() * 2 - 1).multiplyScalar(first ? 0.1 : spread * 0.34)
+        const size = spread * (first ? 0.34 + random() * 0.1 : 0.2 + random() * 0.12)
+        const colour = pick(random, colours).clone().multiplyScalar((0.78 + 0.16 * THREE.MathUtils.clamp((c.y + offset.y - height * 0.8) / 1.4, 0, 1.4)) * (0.92 + random() * 0.16))
+        foliage.push({ position: [x + c.x + offset.x, c.y + offset.y + size * 0.15, z + c.z + offset.z], rotation: [(random() - 0.5) * 0.5, random() * 6.28, (random() - 0.5) * 0.5],
+            scale: [size, size * squash, size], color: colour })
     }
 }
 
+const shades = (list, gain) => list.map(colour => new THREE.Color(colour).multiplyScalar(gain))
 function buildTrees(theme, quality) {
     {
         const random = seeded(15)
@@ -1045,12 +1133,12 @@ function buildTrees(theme, quality) {
         const many = quality === 'high' ? 1 : 0.55
         const sakura = theme.obstacles[1].position
         asset('sakura')
-        gnarled(random, [sakura[0], sakura[2]], { height: 3.7, spread: 2.3, limbs: 6, cards: Math.round(460 * many),
-            colours: ['#ffffff', '#ffe8f0', '#f8d0e0'], wood: woodParts, foliage: blossomCards })
+        gnarled(random, [sakura[0], sakura[2]], { height: 3.7, spread: 2.3, limbs: 6, masses: Math.round(58 * many), squash: 0.72,
+            colours: shades(['#ffffff', '#fff0f5', '#ffe0ea'], 1.25), wood: woodParts, foliage: blossomCards })
         for (const [number, obstacle] of theme.obstacles.slice(13, 15).entries()) {
             asset(`maple-${number}`)
-            gnarled(random, [obstacle.position[0], obstacle.position[2]], { height: 3.1, spread: 2.1, limbs: 5, cards: Math.round(380 * many),
-                colours: ['#e0302a', '#c81e24', '#f0582a', '#a01820', '#ff7a30'], wood: woodParts, foliage: mapleCards, bark: '#b0aaa8' })
+            gnarled(random, [obstacle.position[0], obstacle.position[2]], { height: 3.1, spread: 2.1, limbs: 5, masses: Math.round(50 * many), squash: 0.5,
+                colours: shades(number ? ['#f0602a', '#e8482a', '#ff8a34', '#d8382a'] : ['#e0302a', '#c8242a', '#f0482a', '#b01c26'], 1.3), wood: woodParts, foliage: mapleCards, bark: '#b0aaa8' })
         }
         // Petals and leaves fallen on the sand under each tree, thickest near the trunk.
         const fallen = []
@@ -1063,7 +1151,7 @@ function buildTrees(theme, quality) {
                     scale: [s, s * 1.2, 1], color: pick(random, colours) })
             }
         }
-        scatter(sakura, Math.round(420 * many), ['#f7c6d6', '#fbe0ea', '#f2a7c0', '#ffffff', '#ead0d8'], 3.0)
+        scatter(sakura, Math.round(900 * many), ['#f7c6d6', '#fbe0ea', '#f2a7c0', '#ffffff', '#ead0d8'], 3.8)
         // Dry bamboo leaves blown in under the fence, among the river stones.
         const half = theme.width / 2 + 0.3
         for (let index = 0; index < Math.round(260 * many); index += 1) {
@@ -1081,27 +1169,30 @@ function buildTrees(theme, quality) {
     }
 }
 
-function Trees({ theme, quality }) {
+function Trees({ theme, quality, fallingRef }) {
     const { wood, blossom, maple, fallen } = useMemo(() => prebuilt(`zen-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)), [theme, quality])
     const card = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
-    useShaderTime([MATERIALS.blossom, MATERIALS.maple])
+    const ball = useMemo(() => prebuilt('forest-leaf-ball', () => leafBall(9)), [])
     const [sx, , sz] = theme.obstacles[1].position
     return <group name="trees">
         <mesh geometry={wood} material={MATERIALS.bark} />
-        <group name="canopy"><Instances geometry={card} material={MATERIALS.blossom} items={blossom} /></group>
-        <group name="canopy"><Instances geometry={card} material={MATERIALS.maple} items={maple} /></group>
+        <group name="canopy"><Instances geometry={ball} material={MATERIALS.blossom} items={blossom} /></group>
+        <group name="canopy"><Instances geometry={ball} material={MATERIALS.maple} items={maple} /></group>
         <group name="lily"><Instances geometry={card} material={MATERIALS.fallen} items={fallen} /></group>
-        <Particles kind="petal" count={quality === 'high' ? 150 : 60} low={[sx - 3.5, 0.1, sz - 3.5]} high={[sx + 5, 5, sz + 3.5]} size={0.09} speed={0.35}
-            color="#f6c3d5" colorB="#ffffff" additive={false} seed={3} />
-        {theme.obstacles.slice(13, 15).map(({ position: [x, , z] }, index) => <Particles key={index} kind="petal" count={quality === 'high' ? 40 : 16}
-            low={[x - 3, 0.1, z - 3]} high={[x + 3, 4.2, z + 3]} size={0.1} speed={0.3} color="#d8341e" colorB="#ff8a3a" additive={false} seed={31 + index} />)}
+        {/* Petals and leaves let go, tumble down the wind and lie on the sand a while. */}
+        <group ref={fallingRef}>
+            <FallingLeaves air={ZEN_AIR} shape="petal" count={quality === 'high' ? 260 : 100} low={[sx - 3.4, 0, sz - 3.2]} high={[sx + 2.6, 4.6, sz + 3.2]} size={0.075} fall={0.55} rest={9} carry={1.1}
+                color="#f7bfd2" colorB="#fff2f6" seed={3} />
+            {theme.obstacles.slice(13, 15).map(({ position: [x, , z] }, index) => <FallingLeaves key={index} air={ZEN_AIR} shape="maple" count={quality === 'high' ? 46 : 18}
+                low={[x - 2.8, 0, z - 2.6]} high={[x + 2.4, 3.8, z + 2.6]} size={0.085} fall={0.6} rest={12} carry={0.8} color={index ? '#e8642c' : '#c8242a'} colorB="#ff9a44" seed={31 + index * 7} />)}
+        </group>
     </group>
 }
 
 // --------------------------------------------------------- fence & bamboo
 
 // The painted grove sinks into shade as the lanterns take over at night.
-const GROVE_DAY = new THREE.Color('#ffffff')
+const GROVE_DAY = new THREE.Color('#a8aa9c')
 // (never to black: moonlight still finds the nearer stalks)
 const GROVE_NIGHT = new THREE.Color('#a9bfa4')
 
@@ -1127,7 +1218,6 @@ function Bamboo({ theme, quality, garden }) {
     })
     const { poles, rails, stalks, leaves, pebbles, knots } = useMemo(() => prebuilt(`zen-bamboo:${theme.id}:${quality}`, () => buildBamboo(theme, quality)), [theme, quality])
     const geometries = useMemo(() => prebuilt('zen-bamboo-shapes', bambooShapes), [])
-    useShaderTime([MATERIALS.bambooLeaves])
     return <group name="bamboo">
         <group name="fence"><Instances geometry={geometries.pole} material={MATERIALS.fence} items={poles} /></group>
         <mesh name="fence-rails" geometry={rails} material={MATERIALS.rail} />
@@ -1141,8 +1231,9 @@ function Bamboo({ theme, quality, garden }) {
 
 const bambooShapes = () => ({
     pole: new THREE.CylinderGeometry(0.06, 0.065, 1, 8),
-    stalk: new THREE.CylinderGeometry(0.06, 0.06, 1, 8, 1, true),
-    leaf: new THREE.PlaneGeometry(1.2, 1.2),
+    // In lengths, so it can bend.
+    stalk: part(new THREE.CylinderGeometry(0.045, 0.06, 1, 6, 3, true)),
+    leaf: part(new THREE.PlaneGeometry(1.2, 1.2)),
     pebble: underside(rockGeometry(21, 1, 1, 0.6)),
     knot: cordKnot(),
 })
@@ -1208,7 +1299,9 @@ function buildBamboo(theme, quality) {
         const stalkItems = []
         const leafItems = []
         const count = quality === 'high' ? 240 : 100
-        const greens = ['#9ab868', '#b8c878', '#88a858', '#c0c080', '#a8b870']
+        // Young canes bright, old ones straw or bluish, those at the back sunk in shade.
+        const greens = ['#f4e8c8', '#ffeec0', '#d8dcc0', '#ffe0a8', '#c8d4c8', '#fff4d4'].map(colour => new THREE.Color(colour))
+        const sprays = ['#fff8dc', '#f0ecc8', '#dce0c0', '#ffeeb8'].map(colour => new THREE.Color(colour))
         for (let index = 0; index < count; index += 1) {
             let x
             let z
@@ -1222,14 +1315,15 @@ function buildBamboo(theme, quality) {
                 z = 5 - random() * 36
             }
             const h = 6 + random() * 5
+            const deep = 1 - 0.55 * THREE.MathUtils.clamp((Math.max(Math.abs(x) - half, back - z, z - front) - 0.6) / 5, 0, 1)
             const r = 0.05 + random() * 0.05
             const tilt = [(random() - 0.5) * 0.08, 0, (random() - 0.5) * 0.08]
-            stalkItems.push({ position: [x, h / 2, z], rotation: tilt, scale: [r / 0.06, h, r / 0.06], color: pick(random, greens) })
+            stalkItems.push({ position: [x, h / 2, z], rotation: tilt, scale: [r / 0.06, h, r / 0.06], color: pick(random, greens).clone().multiplyScalar(deep * (0.8 + random() * 0.4)) })
             for (let leaf = 0; leaf < (quality === 'high' ? 11 : 5); leaf += 1) {
                 const y = h * (0.45 + random() * 0.55)
                 const a = random() * Math.PI * 2
                 leafItems.push({ position: [x + Math.cos(a) * 0.5 + tilt[2] * y, y, z + Math.sin(a) * 0.5 - tilt[0] * y], rotation: [random() * 3, random() * 3, random() * 3],
-                    scale: 1.3 + random() * 0.9, color: pick(random, ['#ffffff', '#d8e8c0', '#b8c8a0']) })
+                    scale: 1.1 + random() * 0.9, color: pick(random, sprays).clone().multiplyScalar(1.35 * (0.45 + 0.55 * deep) * (0.6 + 0.5 * y / h)) })
             }
         }
         // A border of dark river stones where the sand meets the fence.
@@ -1312,7 +1406,10 @@ function pavilionFrame() {
 
 const CHOCHIN = [[-4.8, -22.2], [4.8, -22.2], [-4.8, -26.6], [4.8, -26.6]]
 
-function Pavilion({ screen, photo, portal }) {
+// From the beam down to the middle of a lantern.
+const WIRE = 1.42
+
+function Pavilion({ screen, photo, portal, garden }) {
     const { frame, roof, stone } = useMemo(() => prebuilt('zen-pavilion', pavilionFrame), [])    // Ridge cap with onigawara at the ends.
     const ridge = useMemo(() => {
         const tile = [new THREE.BoxGeometry(5.2, 0.24, 0.34).translate(0, ROOF_Y + 2.12, -24.5)]
@@ -1345,20 +1442,43 @@ function Pavilion({ screen, photo, portal }) {
         return items
     }, [width, height, screenPanel])
     const bar = useMemo(() => new THREE.BoxGeometry(0.04, 1, 0.04), [])
-    // Chochin hanging from the eaves, outside the photo's frame: paper
-    // bodies in one mesh, their wires and caps in another.
+    // Chochin hanging from the eaves, outside the photo's frame, each on its own
+    // wire from the beam: paper bodies in one draw, wires and caps in another.
     const chochin = useMemo(() => {
         const points = []
         for (let index = 0; index <= 16; index += 1) {
             const t = index / 16
-            points.push(new THREE.Vector2(0.06 + Math.sin(Math.PI * t) * 0.28, (t - 0.5) * 0.8))
+            points.push(new THREE.Vector2(0.06 + Math.sin(Math.PI * t) * 0.28, (t - 0.5) * 0.8 - WIRE))
         }
         return {
-            paper: bake(CHOCHIN.map(([px, pz]) => [new THREE.LatheGeometry(points, 24), [px, 3.7, pz]])),
-            caps: bake(CHOCHIN.flatMap(([px, pz]) => [[new THREE.CylinderGeometry(0.01, 0.01, 1.1, 4), [px, 4.65, pz]],
-                ...[0.42, -0.42].map(y => [new THREE.CylinderGeometry(0.1, 0.1, 0.06, 12), [px, 3.7 + y, pz]])])),
+            paper: new THREE.LatheGeometry(points, 24),
+            caps: bake([[new THREE.CylinderGeometry(0.01, 0.01, 1.1, 4), [0, 0.95 - WIRE, 0]], ...[0.42, -0.42].map(y => [new THREE.CylinderGeometry(0.1, 0.1, 0.06, 12), [0, y - WIRE, 0]]),
+                // A tassel below.
+                [new THREE.CylinderGeometry(0.012, 0.03, 0.2, 8), [0, -0.56 - WIRE, 0]]]),
         }
     }, [])
+    const swing = useMemo(() => ({ matrix: new THREE.Matrix4(), turn: new THREE.Euler(), at: new THREE.Vector3(), quaternion: new THREE.Quaternion(), one: new THREE.Vector3(1, 1, 1) }), [])
+    const paperRef = useRef(null)
+    const capsRef = useRef(null)
+    const haloRefs = useRef([])
+    useFrame(({ clock }) => {
+        if (!paperRef.current || !capsRef.current) return
+        const { matrix, turn, at, quaternion, one } = swing
+        const t = clock.elapsedTime
+        CHOCHIN.forEach(([px, pz], index) => {
+            // A pendulum of that length swings once in about 2.4 s; a gust pushes it over and sets it going.
+            const gust = garden.breeze ?? 0
+            const lively = 0.035 + 0.02 * Math.sin(t * 0.23 + index * 1.9) + 0.13 * gust
+            turn.set(lively * 0.6 * Math.sin(t * 2.35 + index * 2.1), 0.3 * Math.sin(t * 0.5 + index), lively * Math.sin(t * 2.6 + index * 1.4) - 0.1 * gust)
+            quaternion.setFromEuler(turn)
+            matrix.compose(at.set(px, 3.7 + WIRE, pz), quaternion, one)
+            paperRef.current.setMatrixAt(index, matrix)
+            capsRef.current.setMatrixAt(index, matrix)
+            haloRefs.current[index]?.position.set(0, -WIRE, 0).applyQuaternion(quaternion).add(at)
+        })
+        paperRef.current.instanceMatrix.needsUpdate = true
+        capsRef.current.instanceMatrix.needsUpdate = true
+    })
     // The glowing shoji along the back and sides, one mesh.
     const shoji = useMemo(() => bake([[new THREE.PlaneGeometry(8.8, 3.7), [0, 2.3, -26.12]],
         ...[-1, 1].map(side => [new THREE.PlaneGeometry(3.4, 3.7), [side * 4.42, 2.3, -24.4], [0, -side * Math.PI / 2, 0]])]), [])
@@ -1379,9 +1499,9 @@ function Pavilion({ screen, photo, portal }) {
             <mesh material={dark} position={[0, screenPanel.middle + 0.05, -0.06]}><boxGeometry args={[width + 1.6, screenPanel.outerH + 0.1, 0.06]} /></mesh>
             <Glow position={[0, 0, -0.5]} color="#ffd9a0" size={Math.max(width, height) * 2.2} opacity={0.22} />
         </group>
-        <mesh geometry={chochin.paper} material={MATERIALS.chochin} />
-        <mesh geometry={chochin.caps} material={dark} />
-        {CHOCHIN.map(([px, pz]) => <group key={`${px},${pz}`} position={[px, 3.7, pz]}>
+        <instancedMesh ref={paperRef} args={[chochin.paper, MATERIALS.chochin, CHOCHIN.length]} frustumCulled={false} />
+        <instancedMesh ref={capsRef} args={[chochin.caps, dark, CHOCHIN.length]} frustumCulled={false} />
+        {CHOCHIN.map(([px, pz], index) => <group key={`${px},${pz}`} ref={element => { haloRefs.current[index] = element }} position={[px, 3.7, pz]}>
             <Glow color="#ff7a4a" size={2.6} opacity={0.65} />
             <Glow color="#ff8a4a" size={7} opacity={0.1} softness={2.4} />
         </group>)}
@@ -1440,17 +1560,19 @@ function createGarden() {
     }
 }
 
-// What ZenLife restyles by the time of day and stirs in a breeze.
+// What ZenLife restyles by the time of day.
 const PAPER = { get shoji() { return MATERIALS.shoji }, get chochin() { return MATERIALS.chochin } }
-const SWAYING = () => [MATERIALS.blossom, MATERIALS.maple, MATERIALS.bambooLeaves]
+
+const MIST = [[-6.5, 0, -10.2, 0.8, 5.5, 0.8], [-6.6, 0, -13, 0.8, 5.5, 0.9], [-11.6, 0, -17, 0.7, 7, 1.3], [11.6, 0, -18, 0.7, 7, 1.3], [11.8, 0, -8, 0.6, 7, 1.2], [-7.5, 0, -27.6, 0.7, 8, 1.4], [8, 0, -27.6, 0.7, 8, 1.4]]
 
 export default function ZenTheme({ world, theme, photo, quality, visible }) {
     const obstacles = theme.obstacles
     const season = useSeason()
-    const swaying = useMemo(() => SWAYING(), [])
     const skyRef = useRef(null)
     const glowsRef = useRef(null)
     const firefliesRef = useRef(null)
+    const fallingRef = useRef(null)
+    const mistRef = useRef(null)
     useLayoutEffect(() => { MATERIALS.moss.color.set(season.snow ? '#e4e8e4' : '#c8d2b4') }, [season])
     const pond = obstacles[0]
     const garden = useMemo(() => createGarden(), [])
@@ -1498,18 +1620,18 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         <KoiFood pond={pond} scope={world} active={visible} garden={garden} />
         <group ref={glowsRef}>
             {obstacles[11] && <Bridge obstacle={obstacles[11]} />}
-            <Pavilion screen={world.screen} photo={photo} portal={world.print} />
+            <Pavilion screen={world.screen} photo={photo} portal={world.print} garden={garden} />
         </group>
-        <Trees theme={theme} quality={quality} />
+        <Trees theme={theme} quality={quality} fallingRef={fallingRef} />
         <Bamboo theme={theme} quality={quality} garden={garden} />
-        {/* The moon's halo low in the sky, and a breath of mist over the pond. */}
-        <Glow position={[pond.position[0], 0.5, pond.position[2]]} color="#8aa0d8" size={9} opacity={0.08} softness={2.5} />
+        {/* A breath of mist over the pond and under the bamboo. */}
+        <GroundMist ref={mistRef} banks={MIST} />
         <group ref={firefliesRef}>
-            <Particles kind="firefly" count={quality === 'high' ? 60 : 30} low={[-11, 0.3, -27]} high={[11, 2.5, -3]} size={0.1} speed={0.5} color="#ffe08a" seed={13} />
+            <Fireflies count={quality === 'high' ? 90 : 40} low={[-11, 0.3, -27]} high={[11, 2.6, -3]} size={0.42} color="#ffd060" colorB="#d8f05a" seed={13} />
         </group>
         <Particles kind="dust" count={quality === 'high' ? 160 : 60} low={[-11, 0.3, -27]} high={[11, 5, -3]} size={0.025} speed={0.2}
             color="#c8d4ff" opacity={0.45} seed={14} />
-        <ZenLife world={world} visible={visible} quality={quality} garden={garden} paper={PAPER} swaying={swaying} skyRef={skyRef} glowsRef={glowsRef}
+        <ZenLife world={world} visible={visible} quality={quality} garden={garden} paper={PAPER} fallingRef={fallingRef} mistRef={mistRef} skyRef={skyRef} glowsRef={glowsRef}
             firefliesRef={firefliesRef} />
     </group>
 }
