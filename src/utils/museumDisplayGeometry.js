@@ -208,12 +208,12 @@ function primitive(shape) {
         [0, 0], [0.66, 0], [0.74, 0.04], [0.82, 0.16], [0.89, 0.30], [0.90, 0.40], [0.84, 0.55], [0.66, 0.70],
         [0.50, 0.78], [0.41, 0.86], [0.39, 0.95], [0.42, 1], [0.31, 1], [0.30, 0.82],
         [0.56, 0.66], [0.78, 0.37], [0.59, 0.12], [0, 0.12],
-    ]), 26)
+    ]), 18)
     else if (shape === 'bud-vase') geometry = new THREE.LatheGeometry(thrown([
         [0, 0], [0.57, 0], [0.86, 0.13], [1, 0.35], [0.84, 0.58],
         [0.30, 0.76], [0.29, 1], [0.20, 1], [0.20, 0.73],
         [0.74, 0.52], [0.85, 0.33], [0.50, 0.11], [0, 0.11],
-    ]), 18)
+    ]), 14)
     // A turned table leg, unit height: collar, vase-shaped column, ring and
     // tapered foot. Radius 0.5 at its widest, so `size` is its bounding box.
     else if (shape === 'turned-leg') geometry = new THREE.LatheGeometry([

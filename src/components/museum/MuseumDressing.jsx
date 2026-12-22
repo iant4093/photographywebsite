@@ -1050,22 +1050,22 @@ const SCONCE_BRASS_GEOMETRY = (() => {
     const lathe = (rows, segments) => new THREE.LatheGeometry(rows.map(([radius, y]) => new THREE.Vector2(radius, y)), segments)
     // Stepped rosette on the wall (turned about +x), a swan-neck arm and a
     // turned candle cup with drip pan directly under the shade.
-    const rosette = lathe([[0, 0.001], [0.2, 0.001], [0.205, 0.014], [0.17, 0.026], [0.16, 0.04], [0.09, 0.055], [0.06, 0.075], [0, 0.08]], 16)
+    const rosette = lathe([[0, 0.001], [0.2, 0.001], [0.205, 0.014], [0.17, 0.026], [0.16, 0.04], [0.09, 0.055], [0.06, 0.075], [0, 0.08]], 11)
         .rotateZ(-Math.PI / 2).translate(0, 3.6, 0)
     const curve = new THREE.CubicBezierCurve3(
         new THREE.Vector3(0.06, 3.52, 0), new THREE.Vector3(0.2, 3.4, 0),
         new THREE.Vector3(0.39, 3.4, 0), new THREE.Vector3(0.39, 3.55, 0),
     )
-    const arm = new THREE.TubeGeometry(curve, 12, 0.024, 7, false)
+    const arm = new THREE.TubeGeometry(curve, 8, 0.024, 5, false)
     const scroll = new THREE.TubeGeometry(new THREE.CubicBezierCurve3(
         new THREE.Vector3(0.07, 3.66, 0), new THREE.Vector3(0.18, 3.7, 0),
         new THREE.Vector3(0.26, 3.56, 0), new THREE.Vector3(0.2, 3.44, 0),
-    ), 8, 0.011, 5, false)
-    const cup = lathe([[0.012, 3.53], [0.03, 3.55], [0.07, 3.6], [0.11, 3.61], [0.11, 3.625], [0.06, 3.63], [0.05, 3.7], [0.058, 3.72], [0, 3.725]], 12)
+    ), 6, 0.011, 4, false)
+    const cup = lathe([[0.012, 3.53], [0.03, 3.55], [0.07, 3.6], [0.11, 3.61], [0.11, 3.625], [0.06, 3.63], [0.05, 3.7], [0.058, 3.72], [0, 3.725]], 9)
         .translate(0.39, 0, 0)
     // Gilt hoops round the shade's two edges, and turned drops hung under the cup.
-    const hoops = [[0.302, 4.032, 0.011], [0.187, 3.608, 0.009]].map(([radius, y, tube]) => new THREE.TorusGeometry(radius, tube, 3, 18).rotateX(Math.PI / 2).translate(0.39, y, 0))
-    const finial = lathe([[0, 3.42], [0.012, 3.43], [0.026, 3.455], [0.014, 3.48], [0.03, 3.5], [0.014, 3.53]], 7).translate(0.39, 0, 0)
+    const hoops = [[0.302, 4.032, 0.011], [0.187, 3.608, 0.009]].map(([radius, y, tube]) => new THREE.TorusGeometry(radius, tube, 3, 14).rotateX(Math.PI / 2).translate(0.39, y, 0))
+    const finial = lathe([[0, 3.42], [0.012, 3.43], [0.026, 3.455], [0.014, 3.48], [0.03, 3.5], [0.014, 3.53]], 5).translate(0.39, 0, 0)
     const drops = Array.from({ length: 6 }, (_, index) => {
         const angle = index / 6 * Math.PI * 2
         return new THREE.OctahedronGeometry(0.016).scale(0.8, 2, 0.8).translate(0.39 + Math.cos(angle) * 0.102, 3.572, Math.sin(angle) * 0.102)
@@ -1155,7 +1155,7 @@ const MuseumHallGarlands = lazy(() => import('./MuseumSeasonDecor').then(module 
 const MuseumWingGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumWingGarlands })))
 const garlandLook = () => {
     const { season, festive } = museumSeason()
-    return festive ? 'festive' : season === 'autumn' || season === 'spring' ? season : null
+    return festive ? 'festive' : season
 }
 
 export function MuseumBayGarlands({ bay, height }) {
@@ -1174,18 +1174,13 @@ export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room,
         <ReadingRoomDetails layout={roomLayout} />
         {room.displays?.length > 0 && <MuseumDisplayBatch displays={room.displays} materials={materials} />}
         <MuseumRoomWallDressing room={room} Sconces={InstancedWallSconces} />
-        {look && <Suspense fallback={null}><MuseumRoomGarlands room={room} look={look} /></Suspense>}
+        <Suspense fallback={null}><MuseumRoomGarlands room={room} look={look} /></Suspense>
     </>
 })
 
 export default memo(function MuseumDressing({ layout, materials, LabelPlane, WoodMaterial, reflectionsEnabled = true }) {
-    // At the end of the year dressed firs stand in for the lobby's two plants.
+    // Each season's own trees stand in for the lobby's two plants.
     const [look] = useState(garlandLook)
-    const festive = look === 'festive'
-    const staticPlants = useMemo(() => [
-        ...(festive ? [] : layout.dressing.lobbyPlants),
-        ...layout.dressing.hallPlants,
-    ], [festive, layout.dressing.hallPlants, layout.dressing.lobbyPlants])
     const hallLayout = useMemo(() => ({ desk: layout.desk, rooms: [], displays: layout.dressing.displays.filter(display => !display.roomId) }), [layout])
     const sconcePlacements = useMemo(
         () => [...museumHallSconcePlacements(layout), ...museumHallEndSconces(layout), ...museumHallWallDressing(layout).lamps],
@@ -1198,11 +1193,11 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
             <LobbyEntrance LabelPlane={LabelPlane} />
             <LobbyWallPieces layout={layout} />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
-            <InstancedPlants plants={staticPlants} materials={materials} />
-            {festive && <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} /></Suspense>}
+            <InstancedPlants plants={layout.dressing.hallPlants} materials={materials} />
+            <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} look={look} /></Suspense>
             <MuseumHallWallDressing layout={layout} />
             <MuseumHallWindow z={layout.hallBackZ + 0.135} />
-            {look && <Suspense fallback={null}><MuseumHallGarlands layout={layout} look={look} /></Suspense>}
+            <Suspense fallback={null}><MuseumHallGarlands layout={layout} look={look} /></Suspense>
             <ReadingRoomDetails layout={hallLayout} />
             <MuseumDisplayBatch displays={hallLayout.displays} materials={materials} />
             {/* Place sconces on the solid wall between galleries, clear of the

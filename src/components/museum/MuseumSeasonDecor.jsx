@@ -6,7 +6,7 @@ import { MUSEUM_SKY_STATE } from '../../utils/museumGallerySky'
 import { museumChandelierSway } from '../../utils/museumChandeliers'
 import { museumVaultHeightAt } from '../../utils/museumLayout'
 import { museumHallWallDressing, museumRoomWallDressing } from '../../utils/museumRoomDressing'
-import { compose, garlandMaterials, hangGarlands, hangSwags, merged, tinted } from './museumGarlands'
+import { compose, garlandMaterials, garlandPhone, hangGarlands, hangSwags, merged, tinted } from './museumGarlands'
 import { GARLAND_MATERIAL } from './museumFestiveLights'
 import MuseumGlows from './MuseumGlows'
 
@@ -14,13 +14,17 @@ import MuseumGlows from './MuseumGlows'
 // every doorway, along the walls, and at the end of the year with lights in
 // them and paper stars glowing down the middle of the hall.
 
-function Hung({ look, places }) {
-    const { green, trim, glow } = useMemo(() => hangGarlands(look, places), [look, places])
+export function Hung({ name = 'museum-garlands', look, build }) {
+    const { green, trim, glow } = useMemo(() => build(), [build])
     const materials = garlandMaterials(look)
-    useEffect(() => () => { green.dispose(); trim.dispose(); glow.dispose() }, [green, trim, glow])
-    return <group name="museum-garlands">
-        <mesh geometry={green} material={materials.green} />
-        <mesh geometry={trim} material={materials.trim} />
+    useEffect(() => () => { green.geometry.dispose(); trim.geometry.dispose(); glow.dispose() }, [green, trim, glow])
+    useFrame(({ camera }) => {
+        green.show(camera.position)
+        trim.show(camera.position)
+    })
+    return <group name={name}>
+        <mesh geometry={green.geometry} material={materials.green} />
+        <mesh geometry={trim.geometry} material={materials.trim} />
         {look === 'festive' && <points geometry={glow} material={GARLAND_MATERIAL} renderOrder={6} />}
     </group>
 }
@@ -28,26 +32,26 @@ function Hung({ look, places }) {
 const none = () => ({ swag: [], knot: [], arch: [], wreath: [] })
 
 export function MuseumRoomGarlands({ room, look }) {
-    const places = useMemo(() => {
+    const build = useMemo(() => {
         const { swags, wreaths } = museumRoomWallDressing(room)
         const all = none()
         // Out of the festive season only the wall with the room's name is dressed.
         for (const { from, to, facing } of look === 'festive' ? swags : swags.slice(2)) hangSwags(all, from, to, facing)
         for (const { position, facing } of wreaths) all.wreath.push(compose(position, [0, facing, 0], 0.86))
-        return all
+        return () => hangGarlands(look, all, garlandPhone())
     }, [look, room])
-    return <Hung look={look} places={places} />
+    return <Hung look={look} build={build} />
 }
 
 // Along both walls of an album bay, from its picture rail.
 export function MuseumWingGarlands({ bay, height, look }) {
-    const places = useMemo(() => {
+    const build = useMemo(() => {
         const all = none()
         const x = bay.width / 2 - 0.06
         for (const side of [-1, 1]) hangSwags(all, [side * x, height - 0.02, bay.front - 0.4], [side * x, 0, bay.back + 0.4], -side * Math.PI / 2)
-        return all
-    }, [bay, height])
-    return <Hung look={look} places={places} />
+        return () => hangGarlands(look, all, garlandPhone())
+    }, [bay, height, look])
+    return <Hung look={look} build={build} />
 }
 
 // A many-pointed paper star: a long point out of each face and corner of a ball.
@@ -109,15 +113,15 @@ function PaperStars({ at }) {
 }
 
 export function MuseumHallGarlands({ layout, look }) {
-    const [places, stars] = useMemo(() => {
+    const [build, stars] = useMemo(() => {
         const { arches, swags, stars } = museumHallWallDressing(layout)
         const all = none()
         for (const { position, facing } of arches) all.arch.push(compose(position, [0, facing, 0]))
         if (look === 'festive') for (const { from, to, facing } of swags) hangSwags(all, from, to, facing)
-        return [all, stars]
+        return [() => hangGarlands(look, all, garlandPhone()), stars]
     }, [layout, look])
     return <>
-        <Hung look={look} places={places} />
+        <Hung look={look} build={build} />
         {look === 'festive' && <PaperStars at={stars} />}
     </>
 }
