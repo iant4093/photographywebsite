@@ -9,6 +9,7 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { LairLife } from './LairLife'
+import { ALARM_SECONDS, alarmLevel, createAlarm, SHAFT_LAMPS, shaftLightMaterial } from './LairSilo'
 import { LairMotion } from './LairMotion'
 import { AmmoCrates, CommandChair, WorkLight } from './LairProps'
 import { LAVA_END, lavaGeometry, lavaMaterial, lavaSpatter } from './LairLava'
@@ -18,7 +19,7 @@ import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
 import { CONSOLE_TILE, consoleLampMaterial, consoleTexture, MONITOR, rackLampMaterial } from './LairScreens'
 import { StaticBatch } from './LairReefBatch'
 import { wrapped } from './LairReefShapes'
-import { bezelGeometry, deskBackParts, deskDetails, deskGeometry, deskSlope, drumGeometry, keyboardTexture, onDesk, rackParts, torpedoGeometry } from './LairShapes'
+import { bezelGeometry, deskBackParts, deskDetails, deskGeometry, deskSlope, drumGeometry, keyboardTexture, onDesk, rackParts, torpedoFittings, torpedoHull, torpedoTexture } from './LairShapes'
 
 // The Island Lair: a command deck carved into a volcano. A curved wall of
 // monitors fills the far end; the photo takes the great centre screen. Lava
@@ -175,6 +176,21 @@ const hazardTexture = () => paintedTexture('lair-hazard', 512, (context, size, r
         context.lineTo(k * band + band / 2 + size, size); context.lineTo(k * band + size, size)
         context.closePath(); context.fill()
     }
+    // Paint walked off in patches down to dark plate, and long scrapes where cargo was dragged.
+    for (let index = 0; index < 26; index += 1) {
+        const x = random() * size
+        const y = random() * size
+        for (let chip = 0; chip < 26; chip += 1) {
+            const away = random() * random() * 70
+            const turn = random() * Math.PI * 2
+            context.fillStyle = `rgba(${random() < 0.75 ? '44,42,42' : '96,92,88'},${0.55 + random() * 0.4})`
+            context.beginPath(); context.ellipse(x + Math.cos(turn) * away, y + Math.sin(turn) * away * 0.7, 2 + random() * 11, 1.5 + random() * 7, random() * 3, 0, Math.PI * 2); context.fill()
+        }
+    }
+    for (let index = 0; index < 12; index += 1) {
+        const y = random() * size
+        for (let line = 0; line < 5; line += 1) { context.fillStyle = `rgba(30,28,27,${0.3 + random() * 0.4})`; context.fillRect(random() * 120, y + line * 4, 160 + random() * 300, 1 + random() * 2) }
+    }
     // Worn paint: scrapes down to bare steel, and grime.
     for (let index = 0; index < 900; index += 1) {
         context.fillStyle = random() < 0.6 ? `rgba(40,36,30,${0.2 + random() * 0.4})` : `rgba(150,150,150,${0.2 + random() * 0.3})`
@@ -319,6 +335,49 @@ const concreteTexture = () => paintedTexture('lair-concrete', 512, (context, siz
     for (let x = 0; x < size; x += 256) { context.fillStyle = '#1f1d1b'; context.fillRect(x, 0, 4, size) }
 })
 
+// A leaf of the blast door: thick plate in worn ochre-grey, its number a storey
+// high, bolt heads round the frame and years of knocks and rust.
+const blastDoorTexture = () => paintedTexture('lair-blast-door', 1024, (context, size, random) => {
+    speckle(context, size, random, { base: '#7d7a70', flecks: ['#88857a', '#6e6b62', '#959184'], count: 14000,
+        blotches: [['rgba(30,20,12,0.22)', 30, 160], ['rgba(190,170,130,0.1)', 20, 120]] })
+    context.fillStyle = '#b8541f'
+    context.fillRect(0, size * 0.36, size, size * 0.3)
+    context.fillStyle = '#ddd2b8'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.font = 'bold 400px Impact, "Arial Black", sans-serif'
+    // Stencil bridges cut through the numeral.
+    context.fillText('07', size / 2, size * 0.515)
+    context.fillStyle = '#b8541f'
+    for (const x of [0.375, 0.64]) context.fillRect(size * x - 7, size * 0.37, 14, size * 0.28)
+    context.fillStyle = '#25211c'
+    context.font = 'bold 46px Arial, sans-serif'
+    context.fillText('SEALED IN USE   ·   STAND CLEAR', size / 2, size * 0.7)
+    const plate = (x, y, w, h) => {
+        context.fillStyle = 'rgba(12,10,8,0.85)'; context.fillRect(x, y, w, 6); context.fillRect(x, y, 6, h)
+        context.fillStyle = 'rgba(255,245,220,0.2)'; context.fillRect(x + 6, y + 6, w - 6, 3); context.fillRect(x + 6, y + 6, 3, h - 6)
+        for (let k = 0.5; k < w / 64; k += 1) for (const by of [y + 24, y + h - 20]) {
+            context.fillStyle = 'rgba(10,8,6,0.7)'; context.beginPath(); context.arc(x + k * 64 + 2, by + 3, 10, 0, Math.PI * 2); context.fill()
+            context.fillStyle = '#a8a498'; context.beginPath(); context.arc(x + k * 64, by, 8, 0, Math.PI * 2); context.fill()
+        }
+    }
+    for (const [x, y, w, h] of [[0, 0, 512, 369], [512, 0, 512, 369], [0, 369, 1024, 307], [0, 676, 640, 348], [640, 676, 384, 348]]) plate(x, y, w, h)
+    // Rust weeping from the seams, chips and scrapes at the height of a trolley.
+    for (let index = 0; index < 130; index += 1) {
+        const x = random() * size
+        const y = [0, 369, 676][Math.floor(random() * 3)] + 8
+        const long = 40 + random() * 220
+        const run = context.createLinearGradient(0, y, 0, y + long)
+        run.addColorStop(0, `rgba(96,40,14,${0.2 + random() * 0.4})`); run.addColorStop(1, 'rgba(96,40,14,0)')
+        context.fillStyle = run; context.fillRect(x, y, 2 + random() * 9, long)
+    }
+    for (let index = 0; index < 420; index += 1) {
+        const low = random() < 0.6
+        context.fillStyle = random() < 0.6 ? 'rgba(38,32,28,0.7)' : 'rgba(170,165,152,0.6)'
+        context.fillRect(random() * size, low ? size * (0.72 + random() * 0.26) : random() * size, 3 + random() * 34, 1 + random() * 5)
+    }
+})
+
 // The rocket's skin, top of the canvas at the nose tip and down to the
 // base, by height (local y 19.3 to -1.4; see Silo). The visitor sees it from
 // the deck down to the nose, the canvas's top half.
@@ -440,24 +499,12 @@ function hazardStrip(length, width = 0.42) {
 // ------------------------------------------------------------------ alarm
 
 // The big red button sounds the alarm: one shared record of when it was
-// pressed, which the beacons, lava, cave veins and monitors each read in
-// their own frame. A press re-renders nothing, and every effect fades out
-// on the same clock.
-const ALARM_SECONDS = 6.2
+// pressed (LairSilo), which the beacons, lava, cave veins, lamps and monitors
+// each read in their own frame. A press re-renders nothing, and every effect
+// fades out on the same clock.
 // Long enough that the room has calmed before it can be set off again.
 const ALARM_REARM = 7.5
 const seconds = () => performance.now() / 1000
-
-function createAlarm() {
-    return { start: -100, calmed: true }
-}
-
-// 0 at rest, 1 while sounding: a snap up, a hold, then a slow fade.
-function alarmLevel(alarm, now = seconds()) {
-    const age = now - alarm.start
-    if (age < 0 || age > ALARM_SECONDS) return 0
-    return Math.min(1, age / 0.2) * (1 - THREE.MathUtils.smoothstep(age, ALARM_SECONDS - 1.8, ALARM_SECONDS))
-}
 
 const ALARM_RED = new THREE.Color('#ff1a0c')
 const REST_CYAN = new THREE.Color('#38e8ff')
@@ -906,7 +953,7 @@ function LavaChannels({ theme, quality, alarm, ambience }) {
 // a rocket on its pad, gantry alongside.
 const SILO = { x: -16.6, z: -11.4, radius: 5 }
 
-function Silo({ quality }) {
+function Silo({ quality, ambience }) {
     const { x: cx, z: cz, radius } = SILO
     const { shaft, rocketMaterial } = useMemo(() => {
         const concrete = concreteTexture()
@@ -917,6 +964,17 @@ function Silo({ quality }) {
         }
     }, [])
     const { steel, darkSteel, hazard, grate, warm, red } = materials()
+    // The lamps' light on the wall, the pit's glow, and a test burn's blaze.
+    const wash = useMemo(() => shaftLightMaterial(), [])
+    useEffect(() => () => wash.dispose(), [wash])
+    useFrame(({ clock }) => {
+        const { time, burn, warn } = wash.uniforms
+        time.value = clock.elapsedTime
+        burn.value = ambience.burn
+        warn.value = ambience.warn
+        // The rocket's skin takes the fire's light from below.
+        rocketMaterial.emissive.setRGB(0.3 * ambience.burn + 0.2 * ambience.warn, 0.07 * ambience.burn, 0.008 * ambience.burn)
+    })
     const shaftGeometry = useMemo(() => scaleUV(new THREE.CylinderGeometry(radius, radius, 32, 48, 1, true), 8, 7), [radius])
     // Ribs ring the shaft except across the opening into the room.
     const rib = useMemo(() => new THREE.TorusGeometry(radius - 0.15, 0.14, 6, 40, Math.PI * 2 - 1.5).rotateZ(0.75), [radius])
@@ -958,13 +1016,13 @@ function Silo({ quality }) {
         return merge(parts)
     }, [cx, cz])
     const lintel = useMemo(() => scaleUV(new THREE.PlaneGeometry(5.8, 0.5), 5.8 / 0.5, 1), [])
-    // Lamps on the shaft wall, ringed at intervals, and red beacons.
+    // Bulkhead lamps on the shaft wall, ringed at intervals: a glowing lens in a cage of steel.
     const lamps = useMemo(() => {
         const items = []
         // Between the ribs (at -6, 0, 6 and 12).
-        for (const y of [-8, -3, 3, 9, 14.5]) {
-            for (let index = 0; index < 18; index += 1) {
-                const angle = index / 18 * Math.PI * 2
+        for (const y of SHAFT_LAMPS.rows) {
+            for (let index = 0; index < SHAFT_LAMPS.around; index += 1) {
+                const angle = index / SHAFT_LAMPS.around * Math.PI * 2
                 // Skip the part of the ring hidden behind the room's wall.
                 if (Math.cos(angle) > 0.75) continue
                 items.push({ position: [cx + Math.cos(angle) * (radius - 0.08), y, cz + Math.sin(angle) * (radius - 0.08)], rotation: [0, -angle, 0] })
@@ -972,10 +1030,16 @@ function Silo({ quality }) {
         }
         return items
     }, [cx, cz, radius])
-    const lamp = useMemo(() => new THREE.BoxGeometry(0.12, 0.22, 0.4), [])
+    const lamp = useMemo(() => new THREE.CylinderGeometry(0.1, 0.13, 0.3, 8, 1).translate(-0.14, 0, 0), [])
+    const cage = useMemo(() => merge([
+        { geometry: new THREE.BoxGeometry(0.06, 0.62, 0.42), position: [-0.02, 0, 0] },
+        ...[0.2, -0.2].map(y => ({ geometry: new THREE.BoxGeometry(0.3, 0.07, 0.34), position: [-0.15, y, 0] })),
+        { geometry: new THREE.BoxGeometry(0.03, 0.4, 0.03), position: [-0.29, 0, 0] },
+    ]), [])
     const frame = useMemo(() => scaleUV(new THREE.PlaneGeometry(1.0, 7.8), 1, 7.8 / 0.42 / 2.4), [])
     return <group>
         <mesh geometry={shaftGeometry} material={shaft} position={[cx, 0, cz]} />
+        <mesh geometry={shaftGeometry} material={wash} position={[cx, 0, cz]} scale={[0.985, 1, 0.985]} renderOrder={1} />
         {/* Ribs ringing the shaft. */}
         {[-6, 0, 6, 12].map(y => <mesh key={y} geometry={rib} material={darkSteel} position={[cx, y, cz]} rotation={[Math.PI / 2, 0, 0]} />)}
         {/* The fire pit far below, and its glow rising up the shaft. */}
@@ -989,6 +1053,7 @@ function Silo({ quality }) {
         </group>
         <mesh geometry={gantry} material={steel} />
         <Instances geometry={lamp} material={warm} items={lamps} />
+        <Instances geometry={cage} material={darkSteel} items={lamps} />
         <mesh material={red} position={[cx - 3, 15.1, cz]}><sphereGeometry args={[0.18, 12, 8]} /></mesh>
         <Particles kind="ember" count={quality === 'high' ? 50 : 18} low={[cx - 4, -12, cz - 4]} high={[cx + 3, 14, cz + 4]}
             size={1.6} speed={0.35} color="#6a5850" opacity={0.18} additive={false} seed={29} />
@@ -1335,7 +1400,7 @@ function Console({ alarm, scope, active }) {
         </mesh>
         <mesh position={[-1.2, 0.7, -14.875]} rotation={[0, Math.PI, 0]} renderOrder={2}>
             <planeGeometry args={[3.4, 1.4]} />
-            <meshBasicMaterial map={glowTexture(1.2)} color="#ffb070" transparent opacity={0.34} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            <meshBasicMaterial map={glowTexture(1.2)} color="#ffb070" transparent opacity={0.42} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
         </mesh>
         {/* The service lamps' spill on the deck behind each desk. */}
         {DESKS.map(([x, z, width, rotation]) => <mesh key={x} position={[x - Math.sin(rotation) * 0.9, 0.012, z - Math.cos(rotation) * 0.9]} rotation={[-Math.PI / 2, 0, rotation]} renderOrder={2}>
@@ -1402,11 +1467,21 @@ const CHAIR = [-5.08, 0, -12.16]
 
 // A blast door behind the way out, sealed.
 function BlastDoor() {
-    const { darkSteel, hazard, red, warm } = materials()
+    const { darkSteel, steel, hazard, red, warm } = materials()
     const door = useMemo(() => {
-        const texture = panelTexture()
-        return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 2.4, roughness: [0.7, 0.4] }), color: '#c8b8a8', metalness: 0.35 })
+        const texture = blastDoorTexture()
+        return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.2, roughness: [0.75, 0.42] }), metalness: 0.35 })
     }, [])
+    // Braces bolted across each leaf, and the rams that would drive them apart.
+    const [braces, rams] = useMemo(() => [
+        merge([-1, 1].flatMap(side => [
+            ...[1.35, 3.95].map(y => ({ geometry: new THREE.BoxGeometry(2.7, 0.26, 0.16), position: [side * 2.0, y, 0.17] })),
+        ])),
+        merge([-1, 1].flatMap(side => [1.35, 3.95].flatMap(y => [
+            { geometry: new THREE.CylinderGeometry(0.07, 0.07, 1.5, 10), position: [side * 1.7, y, 0.3], rotation: [0, 0, Math.PI / 2] },
+            { geometry: new THREE.CylinderGeometry(0.12, 0.12, 0.9, 10), position: [side * 2.8, y, 0.3], rotation: [0, 0, Math.PI / 2] },
+        ]))),
+    ], [])
     const chevrons = useMemo(() => scaleUV(new THREE.PlaneGeometry(7, 0.6), 7 / 0.6, 1), [])
     const edge = useMemo(() => scaleUV(new THREE.PlaneGeometry(0.5, 4.4), 1, 4.4 / 0.5), [])
     return <group position={[0, 0, 0.12]} rotation={[0, Math.PI, 0]}>
@@ -1416,6 +1491,8 @@ function BlastDoor() {
         {/* Hazard paint along the doors' meeting edges, and the seam between them. */}
         {[-1, 1].map(side => <mesh key={`edge${side}`} geometry={edge} material={hazard} position={[side * 0.3, 2.6, 0.105]} />)}
         <mesh material={darkSteel} position={[0, 2.6, 0.06]}><boxGeometry args={[0.04, 5.2, 0.12]} /></mesh>
+        <mesh geometry={braces} material={darkSteel} />
+        <mesh geometry={rams} material={steel} />
         <mesh geometry={chevrons} material={hazard} position={[0, 5.7, 0.36]} />
         <mesh geometry={chevrons} material={hazard} position={[0, 0.3, 0.11]} />
         <mesh material={red} position={[0, 6.3, 0.2]}><boxGeometry args={[0.6, 0.14, 0.1]} /></mesh>
@@ -1449,12 +1526,14 @@ function Foreground() {
     // Walkway lines: deck paint worn through to the plates where boots go.
     const paint = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#b8901e', roughness: 0.7, metalness: 0.1 }), 'paintedMetal',
         { chips: 0.7, rust: 0, chipColor: '#3a3c40', chipMetal: 0.55 }), [])
-    // Naval grey-green, scuffed; a red warhead band; rubber pads and tyres.
+    // Naval grey-green, scuffed; rubber pads and tyres.
     const torpedoMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#56605a', metalness: 0.55, roughness: 0.38 }), 'paintedMetal',
         { chips: 0.3, rust: 0.25 }), [])
-    const band = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#9a2218', metalness: 0.3, roughness: 0.5 }), 'paintedMetal', { rust: 0.1 }), [])
     const rubber = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#111113', roughness: 0.85 }), 'rubber'), [])
-    const torpedo = useMemo(() => torpedoGeometry(), [])
+    const torpedo = useMemo(() => torpedoFittings(), [])
+    // The hull has a painted skin of its own: seams, hatches, stencils, bands.
+    const hull = useMemo(() => torpedoHull(), [])
+    const skin = useMemo(() => { const map = torpedoTexture(); return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.7, roughness: [0.6, 0.34] }), metalness: 0.4 }) }, [])
     // The trolley: a deck on two axles, push handle, saddles with rubber
     // pads and straps over the hull.
     const trolley = useMemo(() => mergeGeometries([
@@ -1470,7 +1549,7 @@ function Foreground() {
     const pads = useMemo(() => mergeGeometries([-0.8, 0.8].map(z => new THREE.BoxGeometry(0.3, 0.03, 0.17).translate(0, 0.675, z))), [])
     const wheels = useMemo(() => [-1, 1].flatMap(x => [-1.1, 1.1].map(z => ({ position: [x * 0.53, 0.16, z], rotation: [0, 0, Math.PI / 2] }))), [])
     const wheel = useMemo(() => new THREE.CylinderGeometry(0.16, 0.16, 0.09, 20), [])
-    useEffect(() => () => { torpedo.dispose(); trolley.dispose(); straps.dispose(); pads.dispose() }, [torpedo, trolley, straps, pads])
+    useEffect(() => () => { torpedo.dispose(); hull.dispose(); skin.dispose(); trolley.dispose(); straps.dispose(); pads.dispose() }, [torpedo, hull, skin, trolley, straps, pads])
     const lines = useMemo(() => new THREE.PlaneGeometry(0.09, 9.1), [])
     const studs = useMemo(() => [-1, 1].flatMap(side => Array.from({ length: 7 }, (_, index) => ({ position: [side * 3.0, 0.012, -2.2 - index * 1.4], rotation: [-Math.PI / 2, 0, 0] }))), [])
     const stud = useMemo(() => new THREE.CircleGeometry(0.06, 12), [])
@@ -1486,7 +1565,7 @@ function Foreground() {
             <Instances geometry={wheel} material={rubber} items={wheels} />
             <group position={[0, 1.02, 0]}>
                 <mesh geometry={torpedo} material={torpedoMaterial} />
-                <mesh material={band} position={[0, 0, -0.75]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.343, 0.343, 0.14, 32, 1, true]} /></mesh>
+                <mesh geometry={hull} material={skin} />
                 <mesh material={steel} position={[0, 0, -1.44]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.012, 0.03, 0.08, 10]} /></mesh>
             </group>
         </group>
@@ -1559,8 +1638,8 @@ function ExitWall() {
 
 export default function LairTheme({ world, theme, photo, quality, visible }) {
     const alarm = useMemo(() => createAlarm(), [])
-    // The room's happenings (LairLife): how hard the lava is surging, how hot the rocket burns.
-    const ambience = useMemo(() => ({ surge: 0, burn: 0 }), [])
+    // The room's happenings (LairLife): how hard the lava is surging, how hot the rocket burns, its countdown's red, and the alarm.
+    const ambience = useMemo(() => ({ surge: 0, burn: 0, warn: 0, alarm }), [alarm])
     // Lava bubbling in both trenches, and the server racks humming.
     useMuseumSoundEmitter('lava', [-9.9, 0, -12], { reach: 12, active: visible })
     useMuseumSoundEmitter('lava', [9.9, 0, -12], { reach: 12, active: visible })
@@ -1574,7 +1653,7 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
         <LavaChannels theme={theme} quality={quality} alarm={alarm} ambience={ambience} />
         <RailPlates darkSteel={materials().darkSteel} />
         <FloorCables cable={materials().cable} hazard={materials().hazard} />
-        <Silo quality={quality} />
+        <Silo quality={quality} ambience={ambience} />
         <Industry theme={theme} />
         <ServerRacks alarm={alarm} />
         <Barrels />
