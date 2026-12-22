@@ -13,7 +13,7 @@ import { createMuseumAvatarPose } from './museumAvatarPose'
 import { createMuseumAvatarPostures } from './museumAvatarPostures'
 import { createMuseumAvatarEmotes } from './museumAvatarEmotes'
 import { createMuseumEmoteBlend } from './museumEmoteMotion'
-import { prepareMuseumVisitor } from './museumVisitorPrograms'
+import { prepareMuseumVisitor, restMuseumBounds } from './museumVisitorPrograms'
 import { museumInPlaceClip } from './museumAvatarClips'
 import { createMuseumHairMotion } from './museumHairMotion'
 import { createMuseumClothMotion } from './museumClothMotion'
@@ -211,6 +211,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             if (FACE_MORPHS.every(name => object.morphTargetDictionary?.[name] != null)) faceMeshes.push(object)
             // Rest-pose bounds miss limbs in the chair and during a portal stretch.
             object.frustumCulled = false
+            restMuseumBounds(object)
         }
     })
     scene.updateMatrixWorld(true)

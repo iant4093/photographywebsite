@@ -63,6 +63,15 @@ describe('museumVisitorStandIns', () => {
         expect(group.children.some(copy => copy.layers.test(new THREE.PerspectiveCamera().layers))).toBe(false)
     })
 
+    it('never has a body measured vertex by vertex', () => {
+        const scene = new THREE.Scene()
+        const { model, body } = visitor()
+        scene.add(model)
+        const [copy] = museumVisitorStandIns(scene).group.children
+        expect(copy.boundingSphere).toBe(body.geometry.boundingSphere)
+        expect(copy.boundingSphere.radius).toBeGreaterThan(0)
+    })
+
     it('is nothing in an empty museum', () => {
         expect(museumVisitorStandIns(new THREE.Scene())).toBeNull()
     })

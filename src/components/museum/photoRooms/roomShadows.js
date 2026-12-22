@@ -78,7 +78,7 @@ function afterShadow(renderer, object) {
 export function markRoomShadows(scene, excluded = new Set()) {
     const casters = []
     scene.traverse(object => {
-        if (!object.isMesh) return
+        if (!object.isMesh || object.userData.standIn) return
         const materials = [object.material].flat().filter(Boolean)
         object.receiveShadow = materials.some(lit)
         object.castShadow = false

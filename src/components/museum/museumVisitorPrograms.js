@@ -15,6 +15,17 @@ export function museumMaterialTwin(material) {
     return twin
 }
 
+// To put draws in order, three asks a skinned body for its bounds, and works
+// them out by posing every vertex: a tenth of a second or more each, all in
+// the frame they are first drawn. Bodies here are never culled, so the shape's
+// own bounds do.
+export function restMuseumBounds(mesh) {
+    if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere()
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+    mesh.boundingSphere = mesh.geometry.boundingSphere
+    mesh.boundingBox = mesh.geometry.boundingBox
+}
+
 function visitorModels(scene) {
     const models = []
     scene.traverse(object => { if (object.name === 'visitor-model') models.push(object) })
@@ -43,6 +54,7 @@ export function museumVisitorStandIns(scene, models = visitorModels(scene)) {
             if (mesh.isSkinnedMesh) {
                 copy = new THREE.SkinnedMesh(mesh.geometry, material)
                 copy.bind(mesh.skeleton, mesh.bindMatrix)
+                restMuseumBounds(copy)
             } else copy = new THREE.Mesh(mesh.geometry, material)
             copy.receiveShadow = mesh.receiveShadow
             copy.frustumCulled = false
