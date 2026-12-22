@@ -557,6 +557,7 @@ vColor.rgb *= mix(0.32, 1.12, position.y);
 vColor.rgb = mix(vColor.rgb, vColor.rgb * vec3(1.45, 1.2, 0.62), position.y * position.y * 0.7);`)
     }
     material.customProgramCacheKey = () => 'forest-grass'
+    material.userData.movesOnly = true
     return material
 }
 

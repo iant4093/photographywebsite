@@ -62,3 +62,7 @@ ShaderChunk.lights_fragment_begin = museumLightLoop(ShaderChunk.lights_fragment_
 // that differ only in this builds the whole surface shader twice.
 export const FACING_CHUNKS = Object.freeze(['normal_fragment_begin', 'normal_fragment_maps', 'clearcoat_normal_fragment_begin'])
 for (const name of FACING_CHUNKS) ShaderChunk[name] = ShaderChunk[name].replaceAll('#ifdef DOUBLE_SIDED', '#if 1 // either side')
+
+// The gallery's canvas has no transparency of its own, so what a solid
+// surface writes there is never read: solid and see-through share a shader.
+ShaderChunk.opaque_fragment = ShaderChunk.opaque_fragment.replace('#ifdef OPAQUE', '#if 0 // solid')

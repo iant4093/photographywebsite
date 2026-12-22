@@ -4,7 +4,8 @@ import * as THREE from 'three'
 // two shader programs, and a first visit pays a slow frame for each. Here
 // every lit material of a room takes colours, white where a shape has none:
 // it looks the same, and the pairs become one. One without a picture gets a
-// single white dot for the same reason. (Repeated pieces keep to whether they
+// single white dot for the same reason, and one without bumps the same dot as
+// its (switched off) relief and its gloss. (Repeated pieces keep to whether they
 // have colours of their own: that only changes the cheap half of a program,
 // and pieces added once the room is shown rely on both kinds being there.)
 // Run before anything compiles.
@@ -16,6 +17,20 @@ function whiteDot() {
     dot.colorSpace = THREE.SRGBColorSpace
     dot.needsUpdate = true
     return dot
+}
+const flat = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+flat.needsUpdate = true
+// Only surfaces shaded by three's own code: worked ones (kit.jsx) carry their
+// relief in theirs. `userData.movesOnly` marks a patch that only moves vertices.
+const ownShading = material => material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile || material.userData.movesOnly
+function flatRelief(material) {
+    if (material.bumpMap || material.alphaTest > 0 || !ownShading(material)) return
+    if (!material.normalMap) {
+        if (material.roughnessMap) return
+        material.normalMap = flat
+        material.normalScale.set(0, 0)
+    }
+    material.roughnessMap ??= flat
 }
 // The same shape (and the same GPU buffers) without colours nothing uses.
 const bare = new WeakMap()
@@ -43,14 +58,16 @@ export function shareRoomPrograms(scene) {
         for (const material of [object.material].flat()) {
             if (!material?.isMeshStandardMaterial) continue
             material.map ??= whiteDot()
+            flatRelief(material)
             if (!material.vertexColors) plain.set(material, [...plain.get(material) ?? [], object])
         }
     })
+    const ignoresColour = new Set(plain.keys())
     for (const [material, wearers] of plain) {
         // Colours the material leaves out on purpose must stay unseen; a batch
-        // or a shape with several materials cannot drop them.
+        // cannot drop them, nor a shape whose other material shows them.
         const painted = wearers.filter(object => object.geometry?.attributes.color)
-        if (painted.some(object => object.isBatchedMesh || Array.isArray(object.material))) continue
+        if (painted.some(object => object.isBatchedMesh || ![object.material].flat().every(other => ignoresColour.has(other)))) continue
         painted.forEach(object => { object.geometry = withoutColour(object.geometry) })
         material.vertexColors = true
         material.defaultAttributeValues = WHITE
