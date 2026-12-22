@@ -220,6 +220,15 @@ function primitive(shape) {
         [0, 1], [0.5, 1], [0.5, 0.84], [0.36, 0.8], [0.3, 0.7], [0.4, 0.5], [0.27, 0.3],
         [0.34, 0.26], [0.25, 0.22], [0.22, 0.1], [0.3, 0.03], [0.26, 0], [0, 0],
     ].reverse().map(([radius, y]) => new THREE.Vector2(radius, y - 0.5)), 8)
+    // Velvet laid in a glazed case: smooth in the middle, gathered in soft
+    // folds toward its edges. A unit square, up to a unit high.
+    else if (shape === 'drape') {
+        const heightAt = (x, z) => {
+            const edge = Math.min(1, Math.max(0, Math.max(Math.abs(x), Math.abs(z) * 0.92) * 2 - 0.5) / 0.5)
+            return edge * (0.5 + 0.3 * Math.sin(x * 21 + z * 9) + 0.2 * Math.sin(x * 9 - z * 23 + 1))
+        }
+        geometry = sheets([{ rows: 9, columns: 20, at: (u, v) => [u - 0.5, heightAt(u - 0.5, 0.5 - v), 0.5 - v] }], false)
+    }
     // A polished river stone: a flattened sphere, unit bounding box.
     else if (shape === 'pebble') geometry = new THREE.SphereGeometry(0.5, 12, 8)
     // An abstract bronze: a trefoil knot sized to a unit bounding box.
@@ -277,6 +286,10 @@ function createPartGeometry(part) {
         } else if (part.shape === 'bloom') {
             // Deep between the petals, pale at their open edges.
             shade = 0.42 + 0.95 * Math.min(1, Math.max(Math.hypot(positions.getX(index), positions.getZ(index)) * 1.35, 0) * 0.55 + Math.max(0, y) * 1.25)
+        } else if (part.shape === 'drape') {
+            // The lamp's pool in the middle, the folds' valleys in shadow.
+            const reach = Math.hypot(positions.getX(index), positions.getZ(index) * 0.8) * 2
+            shade = (0.3 + 0.95 * Math.exp(-reach * reach * 1.5)) * (reach > 0.4 ? 0.6 + 0.55 * y : 1)
         } else if (part.shape === 'sprig') {
             shade = 0.72 + 0.34 * Math.min(1, Math.hypot(positions.getX(index), positions.getZ(index)) * 6)
         } else if (part.shape === 'urn') {

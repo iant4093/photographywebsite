@@ -1,3 +1,4 @@
+import { museumSeason } from './museumDaylight'
 import { MUSEUM_EXHIBIT_SIZES, museumExhibitParts, museumRoomExhibits } from './museumExhibits'
 import { createMuseumReceptionDesk } from './museumReceptionDesk'
 
@@ -49,8 +50,14 @@ export function museumGalleryDisplays(layout) {
 // Half-leather bindings: calf, morocco, forest and black.
 const BOOK_HIDES = ['#6b4129', '#5d2524', '#2e4636', '#2f2724']
 
-// Blush and cream; ivory and butter; coral and apricot. Leaves to suit.
-const BOUQUETS = [['#f0b3ac', '#f7e6d0', '#7f9c80'], ['#f6ecd8', '#f0d089', '#6f9168'], ['#ef8d6b', '#f6cf9a', '#86a07c']]
+// Flowers cut for the season ([main, second, leaves]): tulip colours, dahlias,
+// red winter roses in dark leaves, and the summer garden's blush and butter.
+const BOUQUETS = {
+    spring: [['#f4a8bc', '#fff0b8', '#7fae6a'], ['#f7d24a', '#f6ecd8', '#6f9f58'], ['#d8a0dc', '#f7e2ee', '#82ad74']],
+    autumn: [['#e2702c', '#f0b040', '#8a7a3c'], ['#b83a24', '#ee9a34', '#8f6a34'], ['#f2c04a', '#c8502a', '#7f7a40']],
+    winter: [['#d41f2a', '#f6efe2', '#2f5a3c'], ['#f4efe6', '#d8242e', '#35624a'], ['#b8141f', '#e8b848', '#2c5438']],
+    summer: [['#f0b3ac', '#f7e6d0', '#7f9c80'], ['#f6ecd8', '#f0d089', '#6f9168'], ['#ef8d6b', '#f6cf9a', '#86a07c']],
+}
 
 export function museumGalleryDisplayParts(display) {
     const parts = []
@@ -104,7 +111,7 @@ export function museumGalleryDisplayParts(display) {
     // (x, y, z): blooms domed over the lip, sprays leaning out between them.
     const petal = { roughness: 0.78, metalness: 0, finish: 'none' }
     const bouquet = (x, y, z, variant) => {
-        const [main, second, leaf] = BOUQUETS[variant % BOUQUETS.length]
+        const [main, second, leaf] = BOUQUETS[museumSeason().season][variant % 3]
         for (let index = 0; index < 6; index += 1) {
             const angle = index * 2.399 + variant
             const lean = 0.45 + (index % 3) * 0.22
