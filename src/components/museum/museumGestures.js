@@ -45,10 +45,13 @@ function mix(a, b, amount) {
 
 const WAVE_LIFT = museumCurve([[0, 0], [.16, -.05], [.60, 1.09], [.82, .97], [1.10, 1], [2.36, 1.01], [2.54, 1.04],
     [2.98, .02], [3.14, -.035], [3.34, 0]])
-const WAVE_SWING = museumCurve([[.42, 0], [.63, .56], [.85, -.58], [1.06, .70], [1.29, -.64], [1.51, .61], [1.76, -.52],
-    [2.02, .45], [2.28, -.36], [2.50, .16], [2.72, 0]])
-const WAVE_BODY = museumCurve([[0, 0], [.20, -.30], [.58, 1.12], [.86, .93], [1.45, 1.04], [2.30, .94], [2.86, .03],
-    [3.07, -.07], [3.34, 0]])
+// Three big sweeps, then smaller and quicker ones as the greeting runs out.
+const WAVE_SWING = museumCurve([[.42, 0], [.65, .72], [.92, -.84], [1.20, .92], [1.47, -.80], [1.72, .66], [1.94, -.50],
+    [2.14, .38], [2.33, -.26], [2.52, .12], [2.72, 0]])
+// Sinks and gathers first, springs up into the wave, and drops out of it past
+// upright before coming to rest.
+const WAVE_BODY = museumCurve([[0, 0], [.21, -.62], [.56, 1.20], [.84, .90], [1.45, 1.05], [2.30, .92], [2.84, -.05],
+    [3.05, -.13], [3.34, 0]])
 const WAVE_NOD = museumCurve([[.06, 0], [.22, .6], [.47, -1], [.78, -.25], [1.2, -.42], [1.7, -.2], [2.3, -.34], [2.8, .1], [3.2, 0]])
 
 export function museumWaveFrame(seconds, seated = false) {
@@ -65,10 +68,10 @@ export function museumWaveFrame(seconds, seated = false) {
     const arc = seated ? 0 : Math.sin(Math.PI * MathUtils.clamp(forearm, 0, 1))
     const trailing = WAVE_BODY(seconds - .13)
     return {
-        hip: [.052 * body + .012 * sway, -.020 * Math.abs(body) - .015 * Math.abs(sway), .012 * body],
-        pelvis: [.018 * body, -.035 * body, -.062 * body - .018 * sway],
-        spine: [-.045 * chest, .115 * chest - .025 * sway, -.085 * chest + .052 * sway],
-        head: [.11 * WAVE_NOD(seconds), -.07 * chest + .025 * hand, .105 * trailing - .05 * hand],
+        hip: [.086 * Math.max(0, body) + .040 * sway, (body < 0 ? .115 : .012) * body - .030 * Math.abs(sway), .030 * body],
+        pelvis: [.018 * body - .10 * Math.min(0, body), -.050 * body, -.080 * body - .060 * sway],
+        spine: [-.075 * chest - .16 * Math.min(0, chest), .150 * chest - .055 * sway, -.115 * chest + .135 * sway],
+        head: [.16 * WAVE_NOD(seconds), -.09 * chest + .040 * hand, .150 * trailing - .105 * hand],
         clavicles: [{ up: .02 * body, forward: 0 }, { up: .17 * lift + .025 * swing, forward: .05 * lift }],
         arms: [{
             weight: .62 * between(seconds, .06, .44, 2.45, 3.12),
@@ -90,12 +93,16 @@ export function museumWaveFrame(seconds, seated = false) {
                 + .26 * (1 - MathUtils.clamp(wrist, 0, 1))),
             spread: .34 * MathUtils.clamp(wrist, 0, 1) + .10 * Math.abs(fingers), thumbIn: .14 + .12 * Math.abs(fingers),
         }],
-        feet: [null, { forward: 0, lift: 0, heel: .22 * between(seconds, .30, .62, 2.35, 2.86) }],
+        // Up on the toes on the waving side, the heel working with the swing.
+        feet: [{ forward: 0, lift: 0, heel: .22 * between(seconds, .30, .52, .60, .95) },
+            { forward: 0, lift: 0, heel: (.42 + .16 * sway) * between(seconds, .30, .56, 2.35, 2.86) }],
     }
 }
 
-const LAUGH_BEND = museumCurve([[0, 0], [.18, .10], [.47, -.66], [.68, -.58], [.80, -.18], [1.02, .82], [1.24, .99], [1.45, .86],
-    [1.69, .64], [1.95, .34], [2.24, .20], [2.46, -.02], [2.70, -.20], [2.98, .03], [3.26, 0]])
+// Head back on the breath, thrown forward by the big one, half way up, doubled
+// over again by the next, then up with a hand to the eye.
+const LAUGH_BEND = museumCurve([[0, 0], [.16, .14], [.46, -1.0], [.64, -.86], [.78, -.20], [.98, .96], [1.18, 1.12], [1.38, .74],
+    [1.55, .62], [1.74, .98], [1.92, .86], [2.18, .34], [2.42, .02], [2.70, -.24], [2.98, .03], [3.26, 0]])
 const LAUGH_TURN = museumCurve([[0, 0], [.5, .35], [.95, -.8], [1.4, -.55], [1.75, .35], [2.02, -.42], [2.24, .55], [2.47, -.50], [2.70, .34],
     [2.95, -.08], [3.2, 0]])
 
@@ -113,15 +120,17 @@ export function museumLaughPose(seconds) {
     // A last breath lifts the shoulders, then lets the whole frame drop.
     const sigh = between(seconds, 2.28, 2.62, 2.66, 3.06)
     const held = between(seconds, .58, .98, 2.0, 2.62)
-    const slap = between(seconds, .78, 1.03, 1.64, 2.12)
+    const slap = between(seconds, .78, 1.03, 1.68, 2.04)
+    // A finger under the eye as it dies down.
+    const wipe = between(seconds, 2.02, 2.38, 2.74, 3.08)
     return {
-        hip: [.028 * turn - .018 * slap, -.125 * fold - .026 * belly - .012 * Math.max(0, -bend), -.11 * fold + .045 * Math.max(0, -bend)],
-        pelvis: [.24 * fold - .05 * Math.max(0, -bend) + .035 * belly, .05 * turn, .035 * turn],
-        spine: [.56 * chest + .125 * ribs - .10 * inhale, .10 * LAUGH_TURN(seconds - .06), .07 * turn],
-        head: [(neck > 0 ? -.16 : .52) * neck + .12 * skull - .07 * inhale, .24 * LAUGH_TURN(seconds - .14), -.09 * turn],
+        hip: [.045 * turn - .018 * slap, -.165 * fold - .036 * belly - .020 * Math.max(0, -bend), -.150 * fold + .075 * Math.max(0, -bend)],
+        pelvis: [.33 * fold - .08 * Math.max(0, -bend) + .040 * belly, .08 * turn, .055 * turn],
+        spine: [(chest > 0 ? .66 : .42) * chest + .155 * ribs - .08 * inhale, .15 * LAUGH_TURN(seconds - .06), .10 * turn],
+        head: [(neck > 0 ? -.18 : .60) * neck + .17 * skull - .07 * inhale + .16 * wipe, .28 * LAUGH_TURN(seconds - .14) - .12 * wipe, -.12 * turn - .16 * wipe],
         clavicles: [{ up: .20 * shoulders + .14 * inhale + .12 * sigh - .05 * fold, forward: .10 * fold },
             { up: .17 * ribs + .15 * inhale + .13 * sigh - .04 * fold, forward: .13 * fold }],
-        held, slap,
+        held, slap, wipe, stroke: smoothstep(seconds, 2.36, 2.72),
         bellyHand: [.048 + .02 * shoulders, -.205 + .028 * belly, .030 + .018 * inhale + .012 * ribs],
         arms: [{
             weight: between(seconds, .10, .42, 2.42, 3.1),
@@ -130,12 +139,15 @@ export function museumLaughPose(seconds) {
             hand: [-.05, -.90, .42 - .16 * skull], thumb: [-.32, .30, .90],
             curl: [.22, .28, .34, .42].map(value => value + .22 * skull), spread: .10, thumbIn: .22 + .18 * shoulders,
         }, null],
-        feet: null,
+        // One foot comes up off the floor with the big one and is put down again.
+        feet: [{ forward: 0, lift: 0, heel: .34 * between(seconds, .30, .46, .60, .80) },
+            { forward: .05 * between(seconds, .86, 1.02, 1.9, 2.2), lift: .10 * between(seconds, .84, .97, .98, 1.10),
+                heel: .30 * between(seconds, .30, .46, .60, .80) }],
     }
 }
 
-const POINT_TURN = museumCurve([[0, 0], [.10, -.25], [.31, -1], [.54, 1.22], [.70, .90], [.94, .98], [1.08, .80], [1.21, 1.16],
-    [1.36, .95], [1.72, .98], [2.10, .04], [2.24, -.06], [2.4, 0]])
+const POINT_TURN = museumCurve([[0, 0], [.10, -.35], [.31, -1.25], [.54, 1.30], [.70, .90], [.92, .98], [1.07, .62], [1.21, 1.28],
+    [1.36, .93], [1.72, .98], [2.06, -.03], [2.17, -.05], [2.29, 0]])
 const POINT_COCK = museumCurve([[.02, 0], [.30, 1], [.40, .86], [.56, 0]])
 const POINT_REACH = museumCurve([[.28, 0], [.40, .40], [.52, 1.055], [.64, .955], [.80, 1], [1.02, .955], [1.09, .90], [1.20, 1.05], [1.34, .97],
     [1.70, .985], [1.80, .93], [2.12, .08], [2.27, 0]])
@@ -150,21 +162,21 @@ export function museumPointFrame(seconds) {
         cock: POINT_COCK(seconds),
         reach: POINT_REACH(seconds),
         hand: POINT_REACH(seconds - .035),
-        hip: [-.030 * Math.max(0, hips) + .02 * Math.min(0, hips), -.026 * Math.abs(hips), .085 * hips],
-        pelvis: [.035 * hips, .16 * hips, .025 * hips],
-        spine: [.055 * chest - .035 * Math.max(0, -chest), .30 * chest, .035 * chest],
-        head: [.065 * POINT_HEAD(seconds), -.36 * trailing, -.045 * trailing + .03 * POINT_HEAD(seconds - .08)],
+        hip: [-.045 * Math.max(0, hips) + .035 * Math.min(0, hips), -.068 * Math.abs(hips), (hips > 0 ? .100 : .09) * hips],
+        pelvis: [.055 * hips, .25 * hips, .045 * hips],
+        spine: [.130 * chest + .02 * Math.max(0, -chest), .40 * chest, .060 * chest],
+        head: [.13 * POINT_HEAD(seconds) - .08 * Math.max(0, trailing), -.54 * trailing, -.070 * trailing + .03 * POINT_HEAD(seconds - .08)],
         clavicles: [{ up: .015, forward: -.06 * chest }, { up: .05 * Math.max(0, chest), forward: .15 * chest }],
         arms: [{
             weight: .85 * between(seconds, .08, .38, 1.74, 2.3),
-            upper: [.28 + .04 * trailing, -.92, -.06 - .22 * trailing],
-            fore: [.06, -.84, .34 + .18 * POINT_TURN(seconds - .16)],
+            upper: [.34 + .06 * trailing, -.88, -.06 - .46 * trailing],
+            fore: [.10, -.70, .44 + .30 * POINT_TURN(seconds - .16)],
             hand: [-.04, -.90, .40], thumb: [-.40, .20, .89],
             curl: [.46, .56, .64, .70], spread: 0, thumbIn: .42,
         }, null],
-        feet: [{ forward: 0, lift: 0, heel: .30 * step }, {
-            forward: .21 * step,
-            lift: .085 * (between(seconds, .28, .36, .38, .50) + between(seconds, 1.76, 1.88, 1.92, 2.07)),
+        feet: [{ forward: 0, lift: 0, heel: .52 * step }, {
+            forward: .27 * step,
+            lift: .120 * (between(seconds, .28, .36, .38, .50) + between(seconds, 1.76, 1.88, 1.92, 2.07)),
             heel: -.22 * between(seconds, .36, .44, .46, .56),
         }],
     }
@@ -172,7 +184,7 @@ export function museumPointFrame(seconds) {
 
 // The five palm contacts in the recorded claps.
 export const MUSEUM_CLAP_CONTACTS = [.704, 1.188, 1.608, 1.989, 2.345]
-const CLAP_OPEN = [.175, .205, .175, .155, .14]
+const CLAP_OPEN = [.24, .30, .27, .24, .21]
 
 function clapGap(seconds) {
     let next = 0
@@ -180,8 +192,8 @@ function clapGap(seconds) {
     const start = next ? MUSEUM_CLAP_CONTACTS[next - 1] : .28
     const end = next < MUSEUM_CLAP_CONTACTS.length ? MUSEUM_CLAP_CONTACTS[next] : 2.86
     const t = MathUtils.clamp((seconds - start) / (end - start), 0, 1)
-    if (next === MUSEUM_CLAP_CONTACTS.length) return .17 * smootherstep(t, 0, 1)
-    if (!next) return .21 * (1 - smoothstep(t, .48, 1) ** 1.5)
+    if (next === MUSEUM_CLAP_CONTACTS.length) return .26 * smootherstep(t, 0, 1)
+    if (!next) return .30 * (1 - smoothstep(t, .48, 1) ** 1.5)
     // Open on the rebound, hang, then drive the palms together.
     return CLAP_OPEN[next] * Math.sin(Math.PI * t ** .84) ** 1.3
 }
@@ -204,14 +216,15 @@ export function museumClapFrame(seconds) {
         reach,
         gap: clapGap(seconds),
         contact: Math.max(0, 1 - clapGap(seconds) / .07),
-        rise: .115 + .026 * smoothstep(seconds, .9, 2.2) - .020 * pulse,
-        hip: [.052 * sway, -.030 * reach - .032 * pulse - .02 * prepare, -.01 * reach],
-        pelvis: [.03 * pulse, .05 * sway, -.045 * sway],
-        spine: [-.05 * reach + .085 * chest + .04 * prepare, .075 * CLAP_SWAY(seconds - .07) * reach, .06 * CLAP_SWAY(seconds - .05) * reach],
-        head: [-.05 * reach + .115 * skull, .055 * CLAP_SWAY(seconds - .16) * reach, -.09 * CLAP_SWAY(seconds - .12) * reach],
+        // The hands work their way up to the chin as it warms up.
+        rise: .115 + .135 * smoothstep(seconds, .8, 2.3) - .040 * pulse,
+        hip: [.098 * sway, -.018 * reach - .075 * pulse - .05 * prepare, -.01 * reach - .03 * pulse],
+        pelvis: [.07 * pulse, .10 * sway, -.095 * sway],
+        spine: [-.10 * reach + .185 * chest + .10 * prepare, .13 * CLAP_SWAY(seconds - .07) * reach, .125 * CLAP_SWAY(seconds - .05) * reach],
+        head: [-.09 * reach + .20 * skull, .08 * CLAP_SWAY(seconds - .16) * reach, -.17 * CLAP_SWAY(seconds - .12) * reach],
         clavicles: [{ up: .05 * reach + .03 * chest, forward: .10 * reach + .04 * pulse },
             { up: .05 * reach + .035 * pulse, forward: .10 * reach + .05 * pulse }],
-        feet: [{ forward: 0, lift: 0, heel: .20 * Math.max(0, -sway) }, { forward: 0, lift: 0, heel: .20 * Math.max(0, sway) }],
+        feet: [{ forward: 0, lift: 0, heel: .46 * Math.max(0, -sway) }, { forward: 0, lift: 0, heel: .46 * Math.max(0, sway) }],
     }
 }
 

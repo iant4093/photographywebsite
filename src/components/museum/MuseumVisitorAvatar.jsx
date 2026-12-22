@@ -11,7 +11,7 @@ import { createMuseumAvatarIdle } from './museumAvatarIdle'
 import { createMuseumAvatarPose } from './museumAvatarPose'
 import { createMuseumAvatarPostures } from './museumAvatarPostures'
 import { createMuseumAvatarEmotes } from './museumAvatarEmotes'
-import { createMuseumEmoteBlend } from './museumEmoteMotion'
+import { createMuseumEmoteBlend, museumEmoteCutShort, museumEmoteOnFloor } from './museumEmoteMotion'
 import { museumInPlaceClip } from './museumAvatarClips'
 import { createMuseumHairMotion } from './museumHairMotion'
 import { createMuseumClothMotion } from './museumClothMotion'
@@ -326,6 +326,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     // The stride holds still in the air, so a running jump keeps its split.
     let airHold = 0
     let emoteWeight = 0
+    let lastEmote = null
     let recentPace = 0
     let lastPace = 0
     let braking = false
@@ -374,6 +375,12 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             const sitting = riding ? 'chair' : bench ? 'bench' : null
             if (portal || reducedMotion) poseChange.cancel()
             else if (seen && sitting !== wasSitting) poseChange.capture()
+            else if (seen && lastEmote && !sitting && museumEmoteCutShort(lastEmote, emote)) {
+                // Off the floor (or out of a flip) in one scramble; otherwise the legs come back as the arms do.
+                if (museumEmoteOnFloor(lastEmote.emote)) poseChange.capture({ seconds: .46, dip: 0 })
+                else if (canBlendEmote) poseChange.capture({ seconds: .3, dip: .02, lowerOnly: true })
+            }
+            lastEmote = emote ? { emote: emote.emote, seconds: emote.seconds } : null
             poseChange.clear()
             face.clearHeadOffset()
             emoteBlend.clear()

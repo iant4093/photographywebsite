@@ -614,6 +614,27 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) 
         }
         clearArmFromChest(danceLimbs[1], blend * frame.held)
         clearArmFromChest(danceLimbs[0], blend * (1 - frame.slap))
+        const wipe = frame.wipe * blend
+        if (wipe > .002) wipeEye(danceLimbs[0], bones.LeftEye, wipe, frame.stroke)
+    }
+
+    // The side of the first finger drawn outward under the eye.
+    function wipeEye({ arm, elbow, hand, handToPalm, sign, digits, curlAxes }, eye, weight, stroke) {
+        pose.position(eye, wristPoint)
+        pose.position(hand, elbowPoint)
+        follow.set(-sign * .62, .74, .12).normalize()
+        offset.copy(getPalmFrame(follow, point.set(sign * .3, .35, -.9))).multiply(handToPalm)
+        pose.orientation(hand, desired).slerp(offset, weight)
+        // The wrist sits a hand's length down and out from the finger.
+        target.copy(wristPoint).add(point.set(sign * (.012 + .030 * stroke), -.026 - .008 * stroke, .034).multiplyScalar(1 / standScale))
+            .addScaledVector(follow, -pointReach * .26)
+        target.lerp(elbowPoint, 1 - weight)
+        target.z += strideScale * .10 * Math.sin(Math.PI * weight)
+        pose.bendLimb(arm, elbow, hand, target, bend.set(sign * .55, -.80, .10))
+        pose.setOrientation(hand, desired)
+        digits.forEach((digit, finger) => digit.forEach((bone, joint) => {
+            bone.quaternion.multiply(offset.setFromAxisAngle(curlAxes[finger][joint], -sign * weight * (finger ? .62 + .1 * finger : .12) * [.8, 1, .5][joint]))
+        }))
     }
 
     function playBackflip(progress, blend) {
@@ -867,11 +888,11 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale) 
         const z = griddy ? .024 + .48 * sample(2) : sample(2)
         hip.position.add(point.set(x, y, z)
             .multiplyScalar(strideScale * blend).applyQuaternion(hipBasisInverse))
-        applyDanceRotation('Hips', sample(3), sample(4) + .030 * load, sample(5) + .035 * load, blend)
+        applyDanceRotation('Hips', sample(3), sample(4) + .062 * load, sample(5) + .072 * load, blend)
         const [pitch, yaw, roll] = [6, 7, 8].map(sample)
         for (const [name, weight] of [['Spine', .27], ['Spine1', .62], ['Spine2', 1]]) {
             applyDanceRotation(name, lerp(sample(3), pitch, weight), lerp(sample(4), yaw, weight),
-                lerp(sample(5) + .038 * load, roll - .050 * load, weight), blend)
+                lerp(sample(5) + .066 * load, roll - .096 * load, weight), blend)
         }
         applyDanceRotation('Neck', lerp(pitch, sample(9), .45), lerp(yaw, sample(10), .45),
             lerp(roll, sample(11), .45), blend)
