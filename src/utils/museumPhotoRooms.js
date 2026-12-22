@@ -90,7 +90,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             sun: '#a8bfff', sunIntensity: 1.9, sunPosition: [-16, 20, -24] },
         spots: [
             { color: '#fff1d0', intensity: 160, position: [0, 5.3, -0.6], target: [0, 7.4, -42.4], angle: 0.32, distance: 46 },
-            { color: '#ffb36b', intensity: 60, position: [6.6, 4.4, -3.2], target: [6.6, 0.4, -0.4], angle: 0.9, distance: 10 },
+            { color: '#ffb36b', intensity: 34, position: [6.6, 4.4, -3.2], target: [6.6, 0.4, -0.4], angle: 0.9, distance: 10 },
         ],
     },
     {

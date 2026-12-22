@@ -157,7 +157,7 @@ export function TicketBooth({ position, rotationY, stucco, env }) {
             add.add('trim', bar([x, 0.88, outer + 0.012], [x, sill - 0.004, inner + 0.24], 0.03, 0.025), [0, 0, 0])
         }
         // The lit room (its near walls are culled, so it shows through the openings).
-        add.add('inside', new THREE.BoxGeometry(1.59, top - 0.005 - (sill + 0.005), 1.59, 4, 4, 4), [0, (top - 0.005 + sill + 0.005) / 2, 0])
+        add.add('inside', new THREE.BoxGeometry(1.59, top - 0.005 - (sill + 0.005), 1.59, 14, 10, 14), [0, (top - 0.005 + sill + 0.005) / 2, 0])
         // Roof: a red slab, the checker band above it and a cap.
         add.add('red', box(2.1, 0.1, 2.1), [0, top + 0.05, 0])
         add.add('checker', box(2.12, 0.08, 2.12), [0, top + 0.14, 0])
