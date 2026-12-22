@@ -66,11 +66,11 @@ void main() {
     float tall = middle.w * (0.72 + 0.28 * sin(u * 7.3 + s * 4.0 + time * 0.08));
     vec3 p = vec3(middle.x + here.x, middle.y + hem + position.y * tall, middle.z + here.y - position.y * position.y * 16.0 * sign(-middle.z + 0.001));
     // Seen edge-on the sheet is deep, and bright.
-    vec2 sight = normalize(p.xz - cameraPosition.xz);
+    vec2 sight = normalize(p.xz);
     vec2 along = normalize(on + 1e-5);
-    float facing = abs(sight.x * along.y - sight.y * along.x);
-    // Light is thin right where the sheet turns away: without this a fold ends like cut paper.
-    vEdge = smoothstep(0.0, 0.5, facing) / (0.32 + facing);
+    float facing = sight.x * along.y - sight.y * along.x;
+    // (Kept with its sign, and worked out per pixel: across a fold it passes through nothing.)
+    vEdge = facing;
     vAt = position.xy; vSeed = s; vStrength = shape.z;
     vec4 clip = projectionMatrix * viewMatrix * vec4(p + vec3(cameraPosition.x, 0.0, cameraPosition.z), 1.0);
     gl_Position = clip;
@@ -82,6 +82,9 @@ varying vec2 vAt; varying float vSeed; varying float vStrength; varying float vE
 ${GLSL_NOISE}
 void main() {
     float u = vAt.x; float v = vAt.y;
+    // Light is thin right where the sheet turns away: without this a fold ends like cut paper.
+    float facing = abs(vEdge);
+    float edge = smoothstep(0.0, 0.42, facing) / (0.32 + facing);
     // Rays: fine shivering ones inside broad ones, each its own height.
     float broad = kitNoise(vec3(u * 26.0 + vSeed, time * 0.09, vSeed));
     float rays = kitNoise(vec3(u * 120.0 + sin(time * 0.2 + u * 9.0) * 1.5, time * 0.35, vSeed + 3.0));
@@ -100,7 +103,7 @@ void main() {
     vec3 colour = mix(green, vec3(0.42, 0.2, 0.95), smoothstep(0.22, 0.75, v + 0.2 * (broad - 0.5)));
     colour = mix(vec3(1.0, 0.24, 0.52), colour, smoothstep(0.02, 0.085, v + 0.03 * rays - 0.02 * flare));
     // The brightest folds go toward white, never flat.
-    float power = light * vEdge * vStrength * level * 0.62;
+    float power = light * edge * vStrength * level * 0.62;
     colour = mix(colour, vec3(0.75, 1.0, 0.85), smoothstep(0.9, 2.2, power) * 0.5) * power / (1.0 + 0.32 * power);
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>

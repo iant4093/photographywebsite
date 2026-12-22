@@ -97,7 +97,26 @@ function clothGeometry() {
         ]),
     ])
     pack.rotateX(-0.32).translate(0, 0.03, 0)
-    return mergeGeometries([place(rack, AT.rack), place(boots, AT.boots), place(pack, AT.pack)], false)
+    return lined(mergeGeometries([place(rack, AT.rack), place(boots, AT.boots), place(pack, AT.pack)], false))
+}
+
+// Every face given a back of its own, so cloth needs no two-sided shader.
+function lined(geometry) {
+    const back = geometry.index ? geometry.toNonIndexed() : geometry.clone()
+    const front = back.clone()
+    for (const [name, attribute] of Object.entries(back.attributes)) {
+        const { array, itemSize } = attribute
+        for (let face = 0; face < attribute.count; face += 3) for (let part = 0; part < itemSize; part += 1) {
+            const [a, b] = [(face + 1) * itemSize + part, (face + 2) * itemSize + part]
+            const kept = array[a]
+            array[a] = array[b]
+            array[b] = kept
+        }
+        if (name === 'normal') for (let index = 0; index < array.length; index += 1) array[index] *= -1
+    }
+    const both = mergeGeometries([front, back], false)
+    ;[geometry, front, back].forEach(item => item.dispose())
+    return both
 }
 
 function hardGeometry() {
@@ -145,7 +164,7 @@ export default function CampClutter() {
     const [cloth, hard] = [prebuilt('tundra-camp-cloth', clothGeometry), prebuilt('tundra-camp-hard', hardGeometry)]
     const parts = useMemo(() => ({
         // Wool blankets, sacks and canvas bags; moulded and painted camp gear.
-        clothMaterial: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, emissive: '#101c2c', emissiveIntensity: 0.35 }), 'canvas'),
+        clothMaterial: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, emissive: '#101c2c', emissiveIntensity: 0.35 }), 'canvas'),
         hardMaterial: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.25, emissive: '#101c2c', emissiveIntensity: 0.3 }), 'plastic', { scale: 10 }),
     }), [])
     useDisposable(useMemo(() => Object.values(parts), [parts]))
