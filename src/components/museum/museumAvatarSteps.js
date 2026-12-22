@@ -42,6 +42,10 @@ export const MUSEUM_AVATAR_STEPS = Object.freeze({
     brakeDip: 0.075,
     // Most the hips come down for a leg at full stretch (m).
     mostDrop: 0.11,
+    // Standing, the leg that bears the weight is all but straight (share of its
+    // length); the captures stand with both knees bent. Most it lifts the hips (m).
+    tall: 0.986,
+    mostRise: 0.075,
     // Beyond this a foot is let go of altogether (a teleport, a shove).
     lost: 1.1,
 })
@@ -119,7 +123,9 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         hips.position.y = y
         pose.position(hips)
     }
-    const state = { stepping: -1, steps: 0, weight: 0, slip: 0, standing: true, drop: 0 }
+    const state = { stepping: -1, steps: 0, weight: 0, slip: 0, standing: true, drop: 0, rise: 0 }
+    // (Only a rig that would otherwise stand on bent knees needs solving while it is still.)
+    const standsTall = available && feet.every(foot => pose.position(foot.thigh).distanceTo(foot.restAnkle) < foot.length * (config.tall - 0.004))
     const sink = createMuseumSpring(120, 0.55)
     let held = false
     let applied = false
@@ -127,6 +133,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
     let striding = 1
     let last = 1
     let drop = 0
+    let rise = 0
 
     // Where the pose has this foot, in the rig and on the gallery's floor.
     function read(foot, lead) {
@@ -320,6 +327,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
                 state.stepping = -1
                 sink.reset()
                 drop = 0
+                rise = 0
                 return
             }
             scene.updateWorldMatrix(true, false)
@@ -378,7 +386,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             // The knees take a stop, and give a little for a leg at full stretch.
             const sunk = sink.step(state.standing && braking ? config.brakeDip * smoothstep(speed, 0.3, 2.6) : 0, delta)
             const quiet = state.standing && state.stepping < 0 && standing > 0.995 && Math.abs(sunk) + drop < 0.0005
-            if (quiet && state.slip < 0.0015 && feet.every(atRest)) return
+            if (quiet && !standsTall && state.slip < 0.0015 && feet.every(atRest)) return
 
             applied = true
             hipsPosition.copy(hips.position)
@@ -388,6 +396,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             const arc = moving ? Math.sin(Math.PI * moving.step) : 0
             const upright = smoothstep(standing, 0.6, 1)
             let short = 0
+            let room = config.mostRise / standScale
             for (const foot of feet) {
                 pose.position(foot.knee, foot.plane).sub(pose.position(foot.thigh, point))
                 foot.plane.z += 0.16
@@ -441,11 +450,15 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
                 const across = Math.hypot(foot.goal.x - point.x, foot.goal.z - point.z)
                 const most = foot.length * 0.992
                 short = Math.max(short, point.y - foot.goal.y - Math.sqrt(Math.max(0, most * most - across * across)))
+                const straight = foot.length * config.tall
+                if (foot !== moving) room = Math.min(room, foot.goal.y + Math.sqrt(Math.max(0, straight * straight - across * across)) - point.y)
             }
             drop = damp(drop, clamp(short, 0, config.mostDrop / standScale), 26, delta)
+            rise = damp(rise, state.standing ? Math.max(0, room) * upright * (1 - smoothstep(sunk, 0.004, 0.03)) : 0, 9, delta)
+            state.rise = rise * standScale
             state.drop = (drop + sunk / standScale) * standScale
             offset.set(moving ? -moving.sign * config.shift * arc / standScale : 0,
-                -config.dip * arc / standScale - drop - sunk / standScale, 0).multiplyScalar(amount / unit)
+                -config.dip * arc / standScale - drop - sunk / standScale + rise, 0).multiplyScalar(amount / unit)
             hips.position.add(offset.applyQuaternion(toHipsParent))
             if (style && !state.standing) {
                 // Up and over each standing foot, more or less than the clip has it.

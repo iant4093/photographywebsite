@@ -383,6 +383,12 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 riderMotion.acceleration = locomotion.state.acceleration
                 riderMotion.amount = (1 - emoteWeight) * (emote ? 0 : 1)
                 riderDetail.update(delta, riderMotion)
+                // Rockets lit: the face shows it.
+                const thrill = reducedMotion ? 0 : riderDetail.state.drive.brace
+                if (company && thrill > .05) {
+                    company.smile = Math.max(company.smile, thrill)
+                    company.brow = Math.max(company.brow, .9 * thrill)
+                }
             }
             // An emote, a seat or a portal stands the body up.
             crouchWeight = seatedPose || portal ? 0 : crouch * (1 - emoteWeight)
