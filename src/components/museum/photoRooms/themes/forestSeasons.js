@@ -30,6 +30,26 @@ export function paleTexture(key, source, { keep = 0, lift = 1 } = {}) {
     }, { repeat: source.repeat.toArray() })
 }
 
+// A cut-out picture of leaves with snow lying along the upper edge of each, `deep` pixels of it.
+export function ladenTexture(key, source, deep = 6) {
+    const original = source.userData.canvas
+    return paintedTexture(`${key}-laden`, original.width, (context, size) => {
+        context.drawImage(original, 0, 0)
+        const rim = document.createElement('canvas')
+        rim.width = rim.height = size
+        const layer = rim.getContext('2d')
+        layer.drawImage(original, 0, 0)
+        layer.globalCompositeOperation = 'source-in'
+        layer.fillStyle = '#f4f8ff'
+        layer.fillRect(0, 0, size, size)
+        layer.globalCompositeOperation = 'destination-out'
+        layer.drawImage(original, 0, deep)
+        // Hanging a little over the leaf's edge, so that it shows from far off too.
+        context.drawImage(rim, 0, 1)
+        context.drawImage(rim, 0, -deep * 0.5)
+    }, { repeat: source.repeat.toArray() })
+}
+
 // What each tree of a wood wears: [main colour, the colour it is turning to or
 // opening from, how much it lights up
 // even in shade (blossom and snow do)], most common first. No entry (summer) keeps the painted greens.
