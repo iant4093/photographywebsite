@@ -434,6 +434,8 @@ function VitrineGlass({ displays }) {
 // Every display station (consoles, sculptures, reading stands and the
 // photography exhibits) in three material batches: none adds a live light,
 // shadow pass or program. Used by the gallery and by each album bay.
+// Oiled walnut, lighter than the panelling behind it.
+const DISPLAY_WOOD = new THREE.Color(1.75, 1.6, 1.5)
 export function MuseumDisplayBatch({ displays, materials }) {
     const geometries = useMemo(() => {
         const bySurface = { wood: [], brass: [], ceramic: [] }
@@ -455,7 +457,7 @@ export function MuseumDisplayBatch({ displays, materials }) {
     if (!displays.length) return null
     return (
         <group>
-            {geometries.wood && <mesh geometry={geometries.wood}><meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} normalScale={[0.2, 0.2]} roughnessMap={materials.joinery.roughnessMap} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
+            {geometries.wood && <mesh geometry={geometries.wood}><meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} normalScale={[0.2, 0.2]} roughnessMap={materials.joinery.roughnessMap} color={DISPLAY_WOOD} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
             {geometries.brass && <mesh geometry={geometries.brass}><meshStandardMaterial {...materials.brass} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
             {geometries.ceramic && <mesh geometry={geometries.ceramic}><meshStandardMaterial {...materials.ceramic} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
             <VitrineGlass displays={displays} />

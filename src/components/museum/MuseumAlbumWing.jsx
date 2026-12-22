@@ -12,7 +12,8 @@ import { MuseumExhibitProps, MuseumPlantRustle } from './MuseumGalleryProps'
 import MuseumChandeliers from './MuseumChandeliers'
 import { MuseumDecalSet } from './MuseumDecals'
 import { museumAlbumWingDecals } from '../../utils/museumDecals'
-import { ArchitectureBatch } from './MuseumAtmosphere'
+import { ArchitectureBatch, MuseumCeilingPaintings } from './MuseumAtmosphere'
+import { museumAlbumCoffers } from '../../utils/museumMoldings'
 import { MuseumAlbumWingMoldings } from './MuseumMoldings'
 import { museumFinish } from '../../utils/museumGalleryFinish'
 
@@ -246,12 +247,15 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
     const ceiling = useMemo(() => [
         { position: [0, h + 0.1, z], size: [w, 0.2, d], color: '#8c8172' },
     ], [h, z, w, d])
+    const paintings = useMemo(() => museumAlbumCoffers(bay, h, index > 0, last).fields
+        .map(({ position: [x, y, fieldZ], size: [width, thickness, depth] }) => ({ x, y: y - thickness / 2 - 0.004, z: fieldZ, width: width - 0.12, depth: depth - 0.12 })), [bay, h, index, last])
     return <group>
         <mesh position={[0, 0, z]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[w, d]} />
             <Floor materials={materials} color="#96816e" width={w} depth={d} centerX={0} centerZ={z} />
         </mesh>
         <ArchitectureBatch items={ceiling} roughness={0.8} />
+        <MuseumCeilingPaintings fields={paintings} />
         {[-1, 1].map(side => <SalonWall key={side} bay={bay} side={side} wing={wing} materials={materials} Wallpaper={Wallpaper} />)}
         {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} />
             : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} />}

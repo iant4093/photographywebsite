@@ -222,7 +222,8 @@ export const MUSEUM_SKYLIGHT_GLASS_FRAGMENT = `
             float shelter = max(1.0 - smoothstep(0.0, 0.5, edge), (1.0 - smoothstep(0.0, 0.2, bar)) * 0.7);
             float drift = fbm(vWorld.xz * 2.4 + 3.0) + fbm(vWorld.xz * 9.0) * 0.25;
             float depth = shelter * 0.8 + drift * 0.75 - 0.62 - (1.0 - skyWeather.y) * 0.8;
-            float snow = smoothstep(0.0, 0.12, depth);
+            // Lying thin at its edge, the glass still shows through.
+            float snow = smoothstep(-0.12, 0.3, depth + (fbm(vWorld.xz * 26.0) - 0.5) * 0.2);
             float thick = smoothstep(0.08, 0.6, depth);
             vec3 lit = vec3(0.86, 0.9, 0.96) * (0.55 + 0.6 * sun);
             vec3 lamplit = vec3(0.13, 0.12, 0.13) + vec3(0.09, 0.06, 0.03) * lampWarmth;

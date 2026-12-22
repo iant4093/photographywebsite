@@ -39,9 +39,9 @@ const cloth = { roughness: 0.88, metalness: 0, finish: 'cloth' }
 const leather = { roughness: 0.74, metalness: 0, fineShade: 'underface', finish: 'leather' }
 const chrome = { roughness: 0.26, metalness: 0.86, finish: 'nickel' }
 const lensGlass = { roughness: 0.08, metalness: 0.1, finish: 'none' }
-const FELTS = ['#2e4641', '#552c30', '#2b3a4d', '#4a3f2c']
+const FELTS = ['#4b7065', '#8c464d', '#4a6586', '#85714a']
 const CHROME = '#c6c2b8'
-const BLACK = '#22201e'
+const BLACK = '#4b4640'
 
 // `place(position, size, color, surface, shape, rotation, properties)` in the
 // display's local frame, as museumGalleryDisplayParts provides it.

@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
 import { museumRoomCofferPanels } from '../../utils/museumSkylights'
+import { createMuseumCeilingFieldGeometry, museumCeilingPaint } from './museumCeilingPainting'
 import { advanceMuseumAmbient, trackMuseumVisitor, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { MuseumRoomMoldings } from './MuseumMoldings'
@@ -130,7 +131,19 @@ export function MuseumCofferedCeiling({ room }) {
             ...inset.map(item => ({ ...item, color: '#d1c2a8' })),
         ]
     }, [room])
-    return <ArchitectureBatch items={panels} />
+    const fields = useMemo(() => museumRoomCofferPanels(room).inset.filter(({ size: [width, , depth] }) => width > 0.5 && depth > 0.5)
+        .map(({ position: [x, y, z], size: [width, thickness, depth] }) => ({ x, y: y - thickness / 2 - 0.004, z, width: width - 0.16, depth: depth - 0.16 })), [room])
+    return <>
+        <ArchitectureBatch items={panels} />
+        <MuseumCeilingPaintings fields={fields} />
+    </>
+}
+
+// The painted fields within the coffers (museumCeilingPainting.js), one draw.
+export function MuseumCeilingPaintings({ fields }) {
+    const geometry = useMemo(() => createMuseumCeilingFieldGeometry(fields), [fields])
+    useLayoutEffect(() => () => geometry.dispose(), [geometry])
+    return <mesh name="museum-ceiling-paintings" geometry={geometry} material={museumCeilingPaint()} />
 }
 
 export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs, fixtureXs = EMPTY_FIXTURE_XS }) {
