@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Matrix4 } from 'three'
+import { shareRoomPrograms } from './photoRooms/sharePrograms'
 import { compileInSlices, museumSceneTextures, museumWarmDraw } from './museumCompileSlices'
 
 // The marker a photo room mounts beside its theme once the theme is built.
@@ -55,6 +56,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
                     requestFrames(2)
                 })
             }
+            shareRoomPrograms(target)
             target.userData.prepareShadows?.(gl, target)
             void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled }).then(() => {
                 if (cancelled) return

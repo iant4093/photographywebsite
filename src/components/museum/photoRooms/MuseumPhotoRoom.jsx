@@ -6,6 +6,7 @@ import { museumPhotoTheme } from '../../../utils/museumPhotoRooms'
 import { museumPhotoRoomDecals } from '../../../utils/museumDecals'
 import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
+import { shareRoomPrograms } from './sharePrograms'
 import { createRoomShadows, createRoomSun } from './roomShadows'
 import { ExitPortal, setKitRenderer, useLiveFrames } from './kit'
 import { MuseumFlashBursts } from '../MuseumGalleryProps'
@@ -192,6 +193,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         room.current.environment = scene.environment
         room.current.environmentIntensity = scene.environmentIntensity
         room.current.fog = scene.fog
+        shareRoomPrograms(room.current)
     }, [scene])
     // Shown, the room is drawn as part of the page's scene, whose one
     // reflection map is all its metal and glass have to mirror: as strong as
