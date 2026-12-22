@@ -6,9 +6,10 @@ import { Glow, rockGeometry, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { asset, bake, compose } from './forestZenGeometry'
-import { WATER_Y, koiGeometry } from './zenShapes'
+import { WATER_Y, koiGeometry, koiMaterial } from './zenShapes'
 import { detailed } from './roomSurfaces'
-import { shrubCards, sprigTexture, treeMaterial } from './treeCards'
+import { shrubCards, sprigTexture } from './treeCards'
+import { ZEN_AIR, windyFoliage } from './forestFoliage'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
@@ -185,7 +186,7 @@ function buildAzaleas(theme) {
 
 export function Azaleas({ theme }) {
     const geometry = useMemo(() => zenAzaleas(theme), [theme])
-    const material = useMemo(() => treeMaterial(sprigTexture(true)), [])
+    const material = useMemo(() => windyFoliage(sprigTexture(true), { air: ZEN_AIR, bend: [0.05, 1.3, 0.02], through: 0.5 }, { color: '#fff4ee' }), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     return geometry && <mesh name="azaleas" geometry={geometry} material={material} />
 }
@@ -199,11 +200,11 @@ export function Azaleas({ theme }) {
 const KOI_DEPTH = WATER_Y - 0.1
 export function Koi({ center, radius, bounds, feed, piers = [] }) {
     const fish = useMemo(() => Array.from({ length: 6 }, (_, index) => koiGeometry(index, index * 3.7 + 1)), [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.035 }), [])
-    useLayoutEffect(() => () => { fish.forEach(({ body, tail }) => { body.dispose(); tail.dispose() }); material.dispose() }, [fish, material])
+    // One program for all of them, each its own beat.
+    const materials = useMemo(() => fish.map(() => koiMaterial({ emissive: '#ffffff', emissiveIntensity: 0.05 })), [fish])
+    useLayoutEffect(() => () => { fish.forEach(body => body.dispose()); materials.forEach(material => material.dispose()) }, [fish, materials])
     const refs = useRef([])
-    const tails = useRef([])
-    const motion = useMemo(() => fish.map(() => ({ x: 0, z: 0, heading: 0, placed: false })), [fish])
+    const motion = useMemo(() => fish.map((_, index) => ({ x: 0, z: 0, heading: 0, placed: false, beat: index * 2, pace: 0, turn: 0 })), [fish])
     useFrame(({ clock }, delta) => {
         const dt = Math.min(delta, 0.05)
         const now = clock.elapsedTime
@@ -212,7 +213,8 @@ export function Koi({ center, radius, bounds, feed, piers = [] }) {
         const follow = 1 - Math.exp(-dt * 5)
         refs.current.forEach((koi, index) => {
             if (!koi) return
-            const t = now * (0.22 + index * 0.035) + index * 1.3
+            // A few strong strokes, then a long glide: its place on the round runs ahead and lags.
+            const t = now * (0.2 + index * 0.03) + 0.42 * Math.sin(now * (0.47 + index * 0.05) + index * 2.3) + index * 1.3
             const dir = index % 2 ? 1 : -1
             let x = center[0] + Math.cos(t * dir) * radius[0] * (0.55 + 0.1 * index)
             let z = center[1] + Math.sin(t * dir) * radius[1] * (0.55 + 0.08 * index)
@@ -243,20 +245,24 @@ export function Koi({ center, radius, bounds, feed, piers = [] }) {
             state.z += vz * follow
             if (Math.hypot(vx, vz) > 0.002) {
                 const turn = Math.atan2(-vx, -vz) - state.heading
-                state.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 7)
+                const eased = Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 4.5)
+                state.heading += eased
+                state.turn += (THREE.MathUtils.clamp(eased / Math.max(dt, 1e-3) * 0.55, -1, 1) - state.turn) * Math.min(1, dt * 5)
             }
+            // The tail beats as hard as it is going.
+            const speed = Math.hypot(vx, vz) * follow / Math.max(dt, 1e-3)
+            state.pace += (speed - state.pace) * Math.min(1, dt * 4)
+            const hard = THREE.MathUtils.clamp(0.16 + state.pace * 1.5, 0, 1)
+            state.beat += dt * (2.6 + 13 * hard)
+            materials[index].userData.swim.value.set(state.beat, hard, state.turn)
             // Deeper on their rounds, up under the surface (mouths at it) when fed.
-            koi.position.set(state.x, KOI_DEPTH + 0.075 * pull + 0.01 * Math.sin(now * 0.7 + index), state.z)
-            koi.rotation.y = state.heading
-            const tail = tails.current[index]
-            if (tail) tail.rotation.y = Math.sin(now * (6 + 7 * pull) + index) * 0.4
+            koi.position.set(state.x, KOI_DEPTH - 0.035 * (1 - pull) * (0.5 + 0.5 * Math.sin(now * 0.23 + index * 1.9)) + 0.075 * pull + 0.01 * Math.sin(now * 0.7 + index), state.z)
+            // Leaning into its turns, nose up when it feeds.
+            koi.rotation.set(0.3 * pull, state.heading, 0.35 * state.turn, 'YXZ')
         })
     })
     return <group name="koi">
-        {fish.map(({ body, tail }, index) => <group key={index} ref={element => { refs.current[index] = element }}>
-            <mesh geometry={body} material={material} />
-            <group ref={element => { tails.current[index] = element }} position={[0, 0, 0.27]}><mesh geometry={tail} material={material} /></group>
-        </group>)}
+        {fish.map((body, index) => <mesh key={index} ref={element => { refs.current[index] = element }} geometry={body} material={materials[index]} />)}
     </group>
 }
 

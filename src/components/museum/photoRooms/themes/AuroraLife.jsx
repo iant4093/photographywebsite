@@ -7,6 +7,9 @@ import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useHappenings, useRoomLights } from './roomLife'
 import { DriftField, HappeningLoop } from './SkyLife'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
+import { createAnimal, foxShapes, poseFox } from './forestAnimals'
+import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
+import { usePuffs } from './roomAmbience'
 import './roomSounds'
 
 // The Aurora Tundra comes alive. It is always night here, but the visitor's
@@ -57,12 +60,12 @@ function AuroraNight({ sky, holder, anchor, surge, visible }) {
         const room = lights.current
         if (!room) return
         const { base } = room
-        room.ambient.intensity = base.ambient.intensity * (1 + 1.1 * twilight)
+        room.ambient.intensity = base.ambient.intensity * (1 + 0.7 * twilight)
         if (room.hemisphere) {
             room.hemisphere.intensity = base.hemisphere.intensity * (1 + 0.9 * twilight)
             room.hemisphere.color.copy(base.hemisphere.color).lerp(TWILIGHT_SKY, twilight * 0.7)
         }
-        if (room.directional) room.directional.intensity = base.directional.intensity * (1 + 1.6 * twilight)
+        if (room.directional) room.directional.intensity = base.directional.intensity * (1 + 0.95 * twilight)
     })
     return null
 }
@@ -94,47 +97,36 @@ function Flurry({ state, quality, visible }) {
 const FOX_PATH = AURORA_FOX_PATH
 const FOX_PAUSE = { at: 0.42, seconds: 4 }
 
-// A winter fox, nose toward +z: a lathed body and head, a long muzzle,
-// pointed ears, slim legs with dark paws and a big brush of a tail.
-function foxParts() {
-    const lathe = (profile, segments = 12) => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments)
-    const body = lathe([[0, -0.3], [0.07, -0.27], [0.12, -0.16], [0.135, 0], [0.13, 0.14], [0.11, 0.24], [0.06, 0.3], [0, 0.31]], 14).rotateX(Math.PI / 2).scale(1, 1.05, 1)
-    const head = new THREE.SphereGeometry(0.1, 14, 10).scale(1.05, 0.9, 1)
-    const snout = lathe([[0, 0], [0.055, 0.0], [0.045, 0.07], [0.025, 0.14], [0, 0.155]], 10).rotateX(Math.PI / 2)
-    const ear = new THREE.ConeGeometry(0.038, 0.1, 4).scale(1, 1, 0.45)
-    const tail = lathe([[0, 0], [0.04, 0.02], [0.085, 0.12], [0.095, 0.26], [0.07, 0.38], [0.03, 0.45], [0, 0.47]], 12).rotateX(-Math.PI / 2)
-    const leg = new THREE.CylinderGeometry(0.022, 0.016, 0.26, 6).translate(0, -0.13, 0)
-    const paw = new THREE.SphereGeometry(0.024, 8, 6).scale(1, 0.6, 1.4).translate(0, -0.26, 0.01)
-    return { body, head, snout, ear, tail, leg, paw }
-}
+const FOX_SCALE = 1.35
+const foxParts = () => foxShapes('arctic')
+prebuildWhenIdle([() => prebuilt('tundra-fox', foxParts)])
+
+// While it waits it hears something under the snow: head cocked one way and
+// the other, a crouch, then a leap high and a dive nose first; it comes up,
+// shakes itself, and goes on.
+const POUNCE = { listen: 0.3, crouch: 1.35, leap: 1.75, land: 2.45, up: 3.05 }
+const between = (a, b, x) => THREE.MathUtils.smoothstep(x, a, b)
 
 function Fox({ state }) {
-    const parts = useMemo(() => foxParts(), [])
-    // Winter-white, a little cream and grey so it shows against the snow.
-    // Thick fur in soft clumps (it trots, so the detail is in its own space); nose and eyes glossy.
-    const fur = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d9d4c8', roughness: 0.9, emissive: '#262c38', emissiveIntensity: 0.3 }), 'wool',
-        { local: true, scale: 22, grimeColor: '#8a8478', grime: 0.3 }), [])
-    const dark = useMemo(() => new THREE.MeshStandardMaterial({ color: '#202428', roughness: 0.6 }), [])
-    useEffect(() => () => {
-        Object.values(parts).forEach(geometry => geometry.dispose())
-        fur.dispose()
-        dark.dispose()
-    }, [parts, fur, dark])
+    // Winter-white fur, a little blue in the shade so it shows against the snow.
+    const fur = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, emissive: '#1c2636', emissiveIntensity: 0.3 }), 'wool',
+        { local: true, scale: 30, mottle: 0.12, pits: 0.2, grain: 0.2, grime: 0, bump: 0.35 }), [])
+    const fox = useMemo(() => createAnimal(prebuilt('tundra-fox', foxParts), fur), [fur])
+    useEffect(() => () => fur.dispose(), [fur])
     const curve = useMemo(() => new THREE.CatmullRomCurve3(FOX_PATH.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal'), [])
-    const root = useRef(null)
-    const head = useRef(null)
-    const tail = useRef(null)
-    const legs = useRef([])
-    const ahead = useMemo(() => new THREE.Vector3(), [])
-    useFrame(() => {
-        const target = root.current
-        if (!target) return
+    const length = useMemo(() => curve.getLength(), [curve])
+    const work = useMemo(() => ({ ahead: new THREE.Vector3(), start: null, strides: 0, last: 0, yaw: 0, pace: 0 }), [])
+    const puff = usePuffs({ count: 60, color: '#d4e2f2', colorB: '#ffffff', size: 0.3, opacity: 0.85, emit: 0.18, life: 1.1, drift: [0, 0.55, 0], spread: [0.5, 0.25, 0.5], lift: -0.9, grow: 1.4, seed: 47 })
+    useFrame(({ clock }, delta) => {
+        const { group, trunk, head } = fox
         if (!state.live) {
-            if (target.visible) target.visible = false
+            if (group.visible) group.visible = false
+            puff.userData.setAge(-1)
             return
         }
-        target.visible = true
+        group.visible = true
         if (happeningStarted(state)) playMuseumSound('room-howl', { at: [-70, 8, -90], reach: 260 })
+        const dt = Math.min(delta, 0.05)
         // Trots, stops on the rise for a look at the camp, trots on.
         const total = state.seconds
         const pauseStart = FOX_PAUSE.at * total
@@ -142,44 +134,47 @@ function Fox({ state }) {
         const t = state.elapsed
         const travelled = t < pauseStart ? t : t < pauseStart + FOX_PAUSE.seconds ? pauseStart : t - FOX_PAUSE.seconds
         const u = Math.min(1, travelled / moving)
-        const paused = t >= pauseStart && t < pauseStart + FOX_PAUSE.seconds
-        curve.getPointAt(u, target.position)
-        curve.getPointAt(Math.min(1, u + 0.005), ahead)
-        const dx = ahead.x - target.position.x
-        const dz = ahead.z - target.position.z
-        if (dx * dx + dz * dz > 1e-8) target.rotation.y = Math.atan2(dx, dz)
-        const gait = paused ? 0 : t * 13
-        const bob = paused ? 0 : Math.abs(Math.sin(gait)) * 0.03
-        target.position.y = bob
-        legs.current.forEach((leg, index) => {
-            if (leg) leg.rotation.x = Math.sin(gait + (index === 0 || index === 3 ? 0 : Math.PI)) * 0.6
-        })
-        if (head.current) {
-            // On the rise it turns its head toward the fire.
-            const look = paused ? Math.sin(Math.min(1, (t - pauseStart) / 0.8) * Math.PI / 2) * 0.9 * (1 - Math.max(0, (t - pauseStart - FOX_PAUSE.seconds + 0.8) / 0.8)) : 0
-            head.current.rotation.y = look
-            head.current.position.y = 0.36 + (paused ? 0.03 : Math.sin(gait * 2) * 0.01)
-        }
-        if (tail.current) tail.current.rotation.y = Math.sin(t * (paused ? 1.5 : 6)) * 0.2
+        const p = t - pauseStart
+        const { position } = group
+        curve.getPointAt(u, position)
+        curve.getPointAt(Math.min(1, u + 0.005), work.ahead)
+        const dx = work.ahead.x - position.x
+        const dz = work.ahead.z - position.z
+        if (dx * dx + dz * dz > 1e-8) work.yaw = Math.atan2(dx, dz)
+        if (work.start !== state.start) Object.assign(work, { start: state.start, last: u, pace: 0 })
+        // Strides follow the ground covered, so its feet stay where they land.
+        const step = Math.abs(u - work.last) * length
+        work.last = u
+        work.strides += step / (0.62 * FOX_SCALE)
+        work.pace += (step / Math.max(dt, 1e-3) - work.pace) * Math.min(1, dt * 7)
+        const paused = p > 0 && p < FOX_PAUSE.seconds
+        // The leap carries it on a little; it gives that back over its next few strides.
+        const leap = paused ? THREE.MathUtils.clamp((p - POUNCE.leap) / (POUNCE.land - POUNCE.leap), 0, 1) : 0
+        const ahead = 0.85 * (p < 0 ? 0 : paused ? leap : 1 - between(FOX_PAUSE.seconds, FOX_PAUSE.seconds + 3.5, p))
+        position.x += Math.sin(work.yaw) * ahead
+        position.z += Math.cos(work.yaw) * ahead
+        const dive = paused ? leap * (1 - between(POUNCE.up, POUNCE.up + 0.35, p)) : 0
+        const crouch = paused ? between(POUNCE.crouch - 0.35, POUNCE.crouch, p) * (1 - between(POUNCE.leap, POUNCE.leap + 0.1, p)) : 0
+        const shake = paused ? between(3.35, 3.45, p) * (1 - between(3.7, 3.95, p)) : 0
+        position.y = Math.sin(Math.PI * leap) * 0.62 - 0.1 * (leap >= 1 ? dive : 0)
+        group.rotation.set(0, work.yaw, 0)
+        const listening = paused ? between(0, POUNCE.listen, p) * (1 - between(POUNCE.leap - 0.1, POUNCE.leap, p)) : 0
+        poseFox(fox, { t: clock.elapsedTime, dt, strides: work.strides, amount: between(0.05, 0.6, work.pace) * (paused ? 0 : 1), run: 1, stride: 0.62,
+            look: listening * 0.5 * Math.sin(p * 2.6), sniff: 0.45 * listening * between(0.5, 1, p) })
+        // Up off its haunches, over, and down on its nose.
+        if (leap > 0 && leap < 1) trunk.rotation.x += -0.75 * Math.cos(Math.PI * leap) + 0.25 * leap
+        else trunk.rotation.x += 0.95 * dive
+        trunk.rotation.z += 0.16 * Math.sin(p * 46) * shake
+        trunk.position.y += 0.1 * dive - 0.07 * crouch
+        head.rotation.z = listening * 0.42 * Math.sin(p * 3.4) + 0.3 * Math.sin(p * 46 + 1) * shake
+        // Snow thrown up where it goes in.
+        puff.material.uniforms.origin.value.set(position.x + Math.sin(work.yaw) * 0.45, 0.06, position.z + Math.cos(work.yaw) * 0.45)
+        puff.userData.setAge(paused ? p - POUNCE.land + 0.05 : -1)
     })
-    return <group ref={root} visible={false} scale={1.35}>
-        <mesh geometry={parts.body} material={fur} position={[0, 0.3, 0]} />
-        <group ref={head} position={[0, 0.36, 0.34]}>
-            <mesh geometry={parts.head} material={fur} />
-            <mesh geometry={parts.snout} material={fur} position={[0, -0.03, 0.06]} />
-            {[-1, 1].map(side => <mesh key={side} geometry={parts.ear} material={fur} position={[side * 0.05, 0.1, -0.02]} rotation={[-0.15, 0, -side * 0.25]} />)}
-            <mesh material={dark} position={[0, -0.025, 0.215]}><sphereGeometry args={[0.016, 6, 5]} /></mesh>
-            {[-1, 1].map(side => <mesh key={`eye${side}`} material={dark} position={[side * 0.045, 0.02, 0.085]}><sphereGeometry args={[0.011, 6, 5]} /></mesh>)}
-        </group>
-        <group ref={tail} position={[0, 0.34, -0.3]}>
-            <mesh geometry={parts.tail} material={fur} rotation={[0.55, 0, 0]} />
-        </group>
-        {[[-0.065, 0.19], [0.065, 0.19], [-0.065, -0.19], [0.065, -0.19]].map(([x, z], index) => <group key={index} ref={element => { legs.current[index] = element }}
-            position={[x, 0.27, z]}>
-            <mesh geometry={parts.leg} material={fur} />
-            <mesh geometry={parts.paw} material={dark} />
-        </group>)}
-    </group>
+    return <>
+        <primitive object={fox.group} name="fox" visible={false} scale={FOX_SCALE} />
+        <primitive object={puff} />
+    </>
 }
 
 // ------------------------------------------------------------------ a meteor shower
