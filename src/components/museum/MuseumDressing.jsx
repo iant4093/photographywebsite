@@ -631,6 +631,151 @@ function ReceptionDesk({ layout, materials, LabelPlane, WoodMaterial }) {
     )
 }
 
+// Over the lobby's two camera cases: a regulator clock keeping the visitor's
+// own time, its pendulum swinging, and facing it a gilt sunburst mirror. In the
+// wall's frame (x along it, y from the floor, +z into the room).
+const LOBBY_WALL = Object.freeze({ x: 4.635, y: 2.95 })
+const CLOCK = Object.freeze({ dialY: 0.36, dialRadius: 0.2, bobY: -0.3, pivotY: 0.12 })
+const joinParts = parts => {
+    const flat = parts.map(part => (part.index ? part.toNonIndexed() : part))
+    const merged = mergeGeometries(flat, false)
+    parts.forEach(part => part.dispose())
+    merged.computeBoundingSphere()
+    return merged
+}
+const LOBBY_CLOCK = (() => {
+    const box = (x, y, z, w, h, d, r = 0.012) => new RoundedBoxGeometry(w, h, d, 2, r).translate(x, y, z)
+    const ring = (y, radius, tube, z) => new THREE.TorusGeometry(radius, tube, 8, 40).translate(0, y, z)
+    const { dialY, bobY } = CLOCK
+    const turned = (x, height, y) => new THREE.LatheGeometry([[0, 0], [0.022, 0], [0.022, 0.04], [0.013, 0.07], [0.018, 0.2], [0.02, 0.5], [0.016, 0.8], [0.012, 0.93], [0.022, 0.96], [0.022, 1], [0, 1]]
+        .map(([r, t]) => new THREE.Vector2(r, t * height)), 10).translate(x, y, 0.15)
+    const crest = new THREE.Shape()
+    crest.moveTo(-0.33, 0)
+    crest.bezierCurveTo(-0.3, 0.1, -0.14, 0.05, -0.1, 0.15)
+    crest.bezierCurveTo(-0.07, 0.23, 0.07, 0.23, 0.1, 0.15)
+    crest.bezierCurveTo(0.14, 0.05, 0.3, 0.1, 0.33, 0)
+    return {
+        wood: joinParts([
+            box(0, 0, 0.012, 0.56, 1.3, 0.024), box(-0.255, 0, 0.08, 0.05, 1.3, 0.14), box(0.255, 0, 0.08, 0.05, 1.3, 0.14),
+            box(0, 0.665, 0.09, 0.68, 0.05, 0.19), box(0, 0.625, 0.085, 0.62, 0.04, 0.16), box(0, -0.665, 0.09, 0.68, 0.05, 0.19), box(0, -0.625, 0.085, 0.62, 0.04, 0.16),
+            box(0, 0.105, 0.09, 0.46, 0.03, 0.12, 0.008), turned(-0.255, 1.16, -0.58), turned(0.255, 1.16, -0.58),
+            new THREE.ExtrudeGeometry(crest, { depth: 0.045, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.01, bevelSegments: 2, curveSegments: 10 }).translate(0, 0.69, 0.05),
+            new THREE.LatheGeometry([[0, -0.14], [0.02, -0.13], [0.03, -0.1], [0.05, -0.07], [0.12, -0.02], [0.2, 0], [0, 0]].map(([r, y]) => new THREE.Vector2(r, y)), 16).scale(1.3, 1, 0.45).translate(0, -0.69, 0.07),
+        ]),
+        back: new THREE.PlaneGeometry(0.47, 1.2).translate(0, 0, 0.0255),
+        brass: joinParts([
+            ring(dialY, 0.212, 0.014, 0.1), ring(dialY, 0.192, 0.004, 0.106),
+            new THREE.SphereGeometry(0.028, 12, 9).translate(0, 0.93, 0.07), new THREE.SphereGeometry(0.02, 10, 8).translate(-0.3, 0.72, 0.075), new THREE.SphereGeometry(0.02, 10, 8).translate(0.3, 0.72, 0.075),
+        ]),
+        dial: new THREE.CircleGeometry(0.2, 40).translate(0, dialY, 0.094),
+        // Rod, bob and rating nut, hung from the pivot.
+        pendulum: joinParts([
+            new THREE.CylinderGeometry(0.004, 0.004, CLOCK.pivotY - bobY, 6).translate(0, (bobY - CLOCK.pivotY) / 2, 0),
+            new THREE.SphereGeometry(0.082, 28, 12).scale(1, 1, 0.2).translate(0, bobY - CLOCK.pivotY, 0), new THREE.TorusGeometry(0.082, 0.006, 6, 32).translate(0, bobY - CLOCK.pivotY, 0),
+            new THREE.CylinderGeometry(0.012, 0.012, 0.018, 8).translate(0, bobY - CLOCK.pivotY - 0.1, 0),
+        ]),
+        hour: joinParts([new THREE.BoxGeometry(0.013, 0.1, 0.003).translate(0, 0.04, 0), new THREE.CircleGeometry(0.02, 16).translate(0, 0.082, 0.002), new THREE.ConeGeometry(0.009, 0.035, 4).translate(0, 0.112, 0)]),
+        minute: joinParts([new THREE.BoxGeometry(0.008, 0.17, 0.003).translate(0, 0.066, 0), new THREE.CircleGeometry(0.013, 14).translate(0, 0.1, 0.002), new THREE.CircleGeometry(0.014, 14)]),
+    }
+})()
+const LOBBY_MIRROR = (() => {
+    const rays = []
+    for (let index = 0; index < 48; index += 1) {
+        const angle = index * Math.PI / 24
+        const long = [0.3, 0.17, 0.23, 0.17][index % 4]
+        rays.push(new THREE.ConeGeometry(0.0165, long, 4, 1).scale(1, 1, 0.55).translate(0, 0.33 + long / 2, 0.035).rotateZ(angle))
+    }
+    const beads = Array.from({ length: 36 }, (_, index) => new THREE.SphereGeometry(0.0135, 8, 6).translate(Math.sin(index * Math.PI / 18) * 0.268, Math.cos(index * Math.PI / 18) * 0.268, 0.085))
+    return {
+        gilt: joinParts([...rays, ...beads, new THREE.TorusGeometry(0.31, 0.038, 12, 56).scale(1, 1, 0.9).translate(0, 0, 0.045), new THREE.TorusGeometry(0.236, 0.016, 8, 48).translate(0, 0, 0.075)]),
+        // A shallow bull's-eye, bulging into the room.
+        glass: new THREE.SphereGeometry(0.62, 40, 12, 0, Math.PI * 2, 0, 0.39).rotateX(Math.PI / 2).translate(0, 0, -0.5),
+    }
+})()
+function clockDialTexture() {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 512
+    const context = canvas.getContext('2d')
+    const paper = context.createRadialGradient(256, 256, 40, 256, 256, 256)
+    paper.addColorStop(0, '#fbf3e0')
+    paper.addColorStop(0.75, '#f0e3c6')
+    paper.addColorStop(1, '#cdb88f')
+    context.fillStyle = paper
+    context.fillRect(0, 0, 512, 512)
+    context.translate(256, 256)
+    context.strokeStyle = context.fillStyle = '#231a14'
+    context.lineWidth = 3
+    for (const radius of [226, 210]) {
+        context.beginPath()
+        context.arc(0, 0, radius, 0, Math.PI * 2)
+        context.stroke()
+    }
+    for (let minute = 0; minute < 60; minute += 1) {
+        context.save()
+        context.rotate(minute * Math.PI / 30)
+        context.fillRect(minute % 5 ? -1.2 : -3.5, -226, minute % 5 ? 2.4 : 7, 16)
+        context.restore()
+    }
+    context.font = '600 54px Georgia, serif'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    for (const [index, numeral] of ['XII', 'I', 'II', 'III', 'IIII', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].entries()) {
+        context.save()
+        context.rotate(index * Math.PI / 6)
+        context.translate(0, -174)
+        if (index > 3 && index < 9) context.rotate(Math.PI)
+        context.scale(0.82, 1.15)
+        context.fillText(numeral, 0, 0)
+        context.restore()
+    }
+    context.font = 'italic 24px Georgia, serif'
+    context.fillText('The Archive', 0, -72)
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    texture.anisotropy = 4
+    return texture
+}
+function LobbyWallPieces({ layout }) {
+    const z = (layout.dressing.lobbyPlants[0]?.position[2] ?? 11.1) - 2.25
+    const dial = useMemo(() => clockDialTexture(), [])
+    useEffect(() => () => dial.dispose(), [dial])
+    const pendulum = useRef(null)
+    const hour = useRef(null)
+    const minute = useRef(null)
+    const looked = useRef(-1)
+    useFrame(() => {
+        if (!pendulum.current) return
+        // One swing a second, held still with the rest of the room's motion.
+        pendulum.current.rotation.z = 0.115 * Math.sin(MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime.value * Math.PI)
+        const second = Math.floor(Date.now() / 1000)
+        if (second === looked.current) return
+        looked.current = second
+        const now = new Date()
+        const minutes = now.getMinutes() + now.getSeconds() / 60
+        minute.current.rotation.z = -minutes * Math.PI / 30
+        hour.current.rotation.z = -(now.getHours() % 12 + minutes / 60) * Math.PI / 6
+    })
+    return (
+        <>
+            <group position={[-LOBBY_WALL.x, LOBBY_WALL.y, z]} rotation-y={Math.PI / 2} name="museum-lobby-clock">
+                <mesh geometry={LOBBY_CLOCK.wood}><meshStandardMaterial color="#8a5334" roughness={0.45} {...FINISH.wood} /></mesh>
+                <mesh geometry={LOBBY_CLOCK.back}><meshStandardMaterial color="#2c1a12" roughness={0.7} {...FINISH.wood} /></mesh>
+                <mesh geometry={LOBBY_CLOCK.brass}><meshStandardMaterial color="#d8ac5c" metalness={0.7} roughness={0.26} {...FINISH.brass} /></mesh>
+                <mesh geometry={LOBBY_CLOCK.dial}><meshStandardMaterial map={dial} roughness={0.6} emissiveMap={dial} emissive="#ffe6bd" emissiveIntensity={0.22} /></mesh>
+                <mesh ref={pendulum} geometry={LOBBY_CLOCK.pendulum} position={[0, CLOCK.pivotY, 0.075]}><meshStandardMaterial color="#e2b768" metalness={0.75} roughness={0.2} {...FINISH.brass} /></mesh>
+                <group position={[0, CLOCK.dialY, 0.1]}>
+                    <mesh ref={hour} geometry={LOBBY_CLOCK.hour}><meshBasicMaterial color="#17110d" /></mesh>
+                    <mesh ref={minute} geometry={LOBBY_CLOCK.minute} position-z={0.004}><meshBasicMaterial color="#17110d" /></mesh>
+                </group>
+            </group>
+            <group position={[LOBBY_WALL.x, LOBBY_WALL.y, z]} rotation-y={-Math.PI / 2} name="museum-lobby-mirror">
+                <mesh geometry={LOBBY_MIRROR.gilt}><meshStandardMaterial color="#d2a455" metalness={0.68} roughness={0.3} {...FINISH.brass} /></mesh>
+                <mesh geometry={LOBBY_MIRROR.glass}><meshStandardMaterial color="#e4e2da" metalness={0.75} roughness={0.12} emissive="#3b2a20" emissiveIntensity={1} /></mesh>
+            </group>
+        </>
+    )
+}
+
 // The entrance's frosted glass shows the sky outside: pale daylight by day,
 // the sunset's colour at dusk and a deep blue at night (it used to glow like
 // noon around the clock). Follows the gallery's eased sky uniforms.
@@ -1049,6 +1194,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
             <EnvironmentLighting intensity={reflectionsEnabled ? 0.34 : 0.2} />
             <RunnerCarpet layout={layout} materials={materials} />
             <LobbyEntrance LabelPlane={LabelPlane} />
+            <LobbyWallPieces layout={layout} />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
             <InstancedPlants plants={staticPlants} materials={materials} />
             <ReadingRoomDetails layout={hallLayout} />

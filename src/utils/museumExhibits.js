@@ -99,9 +99,9 @@ export function museumExhibitParts(display, place) {
             const angle = Math.PI + leg * Math.PI * 2 / 3
             const foot = [Math.sin(angle) * 0.4, 0.012, Math.cos(angle) * 0.4]
             const top = [Math.sin(angle) * 0.07, head - 0.02, Math.cos(angle) * 0.07]
-            beam(foot, top, 0.042, 0.032, '#c39a6a', 'wood', { fineShade: 'joint' })
-            beam(foot, lerp(foot, top, 0.07), 0.046, 0.036, '#a6884f', 'brass')
-            beam(lerp(foot, top, 0.52), lerp(foot, top, 0.58), 0.05, 0.04, '#a6884f', 'brass')
+            beam(foot, top, 0.042, 0.032, '#e8bd86', 'wood', { fineShade: 'joint' })
+            beam(foot, lerp(foot, top, 0.07), 0.046, 0.036, '#cda75c', 'brass')
+            beam(lerp(foot, top, 0.52), lerp(foot, top, 0.58), 0.05, 0.04, '#cda75c', 'brass')
         }
         place([0, head, 0], [0.11, 0.045, 0.11], '#b38a5e', 'wood', 'cylinder')
         place([0, head + 0.028, 0], [0.075, 0.012, 0.075], '#b09257', 'brass', 'cylinder')
@@ -113,24 +113,24 @@ export function museumExhibitParts(display, place) {
         // Bed, rear standard with ground glass, square leather bellows and a
         // brass lens on a black lens board.
         const bed = head + 0.049
-        camera([0, bed, 0], [0.22, 0.03, 0.46], '#c49c6e', 'wood', 'chamfer')
+        camera([0, bed, 0], [0.22, 0.03, 0.46], '#efc48c', 'wood', 'chamfer')
         for (const x of [-0.08, 0.08]) camera([x, bed + 0.019, 0], [0.012, 0.008, 0.44], '#b49757', 'brass')
         for (const x of [-0.12, 0.12]) camera([x, bed, 0.12], [0.018, 0.02, 0.018], '#b49757', 'brass', 'cylinder', [0, 0, Math.PI / 2])
         const rearY = bed + 0.165
-        camera([0, rearY, -0.15], [0.27, 0.3, 0.035], '#c9a173', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'joint' })
+        camera([0, rearY, -0.15], [0.27, 0.3, 0.035], '#f0c892', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'joint' })
         camera([0, rearY, -0.1685], [0.21, 0.23, 0.003], '#a3a59d', 'ceramic', 'box', [0, 0, 0], { roughness: 0.55, metalness: 0 })
-        for (const x of [-0.152, 0.152]) camera([x, rearY - 0.01, -0.15], [0.022, 0.32, 0.03], '#b38a5e', 'wood', 'box')
+        for (const x of [-0.152, 0.152]) camera([x, rearY - 0.01, -0.15], [0.022, 0.32, 0.03], '#dcb07a', 'wood', 'box')
         const frontY = bed + 0.135
-        for (const x of [-0.1, 0.1]) camera([x, frontY - 0.01, 0.15], [0.022, 0.23, 0.028], '#b38a5e', 'wood', 'box')
+        for (const x of [-0.1, 0.1]) camera([x, frontY - 0.01, 0.15], [0.022, 0.23, 0.028], '#dcb07a', 'wood', 'box')
         camera([0, frontY, 0.15], [0.17, 0.17, 0.014], BLACK, 'ceramic', 'box', [0, 0, 0], leather)
         const pleats = 9
         for (let index = 0; index < pleats; index += 1) {
             const t = (index + 0.5) / pleats
             const size = (0.235 + (0.15 - 0.235) * t) * (index % 2 ? 0.94 : 1)
-            camera([0, rearY + (frontY - rearY) * t, -0.13 + 0.27 * t], [size, size, 0.031], index % 2 ? '#2a201c' : '#3b2c25', 'ceramic', 'box', [0, 0, 0], leather)
+            camera([0, rearY + (frontY - rearY) * t, -0.13 + 0.27 * t], [size, size, 0.031], index % 2 ? '#6e2a26' : '#a5443a', 'ceramic', 'box', [0, 0, 0], leather)
         }
         for (const [z, radius, length, color, surface, properties] of [
-            [0.183, 0.046, 0.052, '#b3935a', 'brass', {}],
+            [0.183, 0.046, 0.052, '#e0b765', 'brass', {}],
             [0.214, 0.04, 0.012, BLACK, 'ceramic', leather],
             [0.221, 0.033, 0.004, '#1f3a3d', 'ceramic', lensGlass],
         ]) camera([0, frontY, z], [radius, length, radius], color, surface, 'cylinder', [Math.PI / 2, 0, 0], properties)
