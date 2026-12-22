@@ -1,0 +1,268 @@
+import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
+import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
+import { MUSEUM_TAPESTRY } from '../../utils/museumRoomDressing'
+
+// Woven hangings for the walls that carry no pictures: the four seasons of one
+// tree in a field of flowers, with a stag, and a fox who has set up a camera to
+// take its portrait. One picture holds all four, painted while the page is
+// idle; a wall of hangings (cloth, fringe and pole) is one draw.
+
+const CELL = [512, 640]
+// Along the foot of the picture: gold thread for the fringe, dark wood for the pole.
+const FOOT = 16
+const SHEET = [CELL[0] * 2, CELL[1] * 2 + FOOT]
+const SEASONS = [
+    { field: '#1d3f3c', deep: '#122a2b', crown: ['#f3b9cd', '#fbe0e8', '#e58fae', '#ffffff'], fruit: null, bloom: ['#f7d9e2', '#f2b84e', '#e87f8e', '#fbf3dc'], border: '#7a2432' },
+    { field: '#17384a', deep: '#0e2432', crown: ['#4f8a3e', '#79ab4c', '#356a35', '#a3c45c'], fruit: '#d8402c', bloom: ['#f7f0da', '#e9b23c', '#d9553f', '#8fb7d8'], border: '#6e1f2c' },
+    { field: '#3f2a1c', deep: '#2a1a12', crown: ['#d9772a', '#b8431f', '#eeaa3c', '#8f2c1a'], fruit: '#e8b03a', bloom: ['#e9c06a', '#c9552c', '#f2e2bc', '#a86f9a'], border: '#23463c' },
+    { field: '#1b2f4c', deep: '#101d33', crown: ['#dfe9f2', '#b9cbdc', '#ffffff', '#8fa8c2'], fruit: '#c3262b', bloom: ['#ffffff', '#c9d9ea', '#c3262b', '#e4c67c'], border: '#5f1b2a' },
+]
+
+const random32 = seed => () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 4294967296
+}
+
+function weave(context, left, top, { field, deep, crown, fruit, bloom, border }, winter, seed) {
+    const [w, h] = CELL
+    const random = random32(seed)
+    const pick = list => list[Math.floor(random() * list.length)]
+    const gold = '#d9ae5c'
+    const fill = (colour, draw) => { context.fillStyle = colour; context.beginPath(); draw(); context.fill() }
+    const oval = (colour, x, y, rx, ry, turn = 0) => fill(colour, () => context.ellipse(x, y, rx, ry, turn, 0, Math.PI * 2))
+    const line = (colour, width, points) => {
+        context.strokeStyle = colour
+        context.lineWidth = width
+        context.beginPath()
+        points.forEach((point, index) => (point.length === 4 ? context.quadraticCurveTo(...point) : context[index ? 'lineTo' : 'moveTo'](...point)))
+        context.stroke()
+    }
+    const leaf = (colour, x, y, turn, long, wide) => {
+        context.save()
+        context.translate(x, y)
+        context.rotate(turn)
+        fill(colour, () => { context.moveTo(0, 0); context.quadraticCurveTo(long / 2, -wide, long, 0); context.quadraticCurveTo(long / 2, wide, 0, 0) })
+        context.restore()
+    }
+    const flower = (x, y, r, colour, heart = gold) => {
+        for (let petal = 0; petal < 5; petal += 1) oval(colour, x + Math.cos(petal * 1.257) * r * 0.62, y + Math.sin(petal * 1.257) * r * 0.62, r * 0.5, r * 0.5)
+        oval(heart, x, y, r * 0.34, r * 0.34)
+    }
+    context.save()
+    context.beginPath()
+    context.rect(left, top, w, h)
+    context.clip()
+    context.translate(left, top)
+    context.lineCap = context.lineJoin = 'round'
+    // The field, darker toward its edges, sown with little plants in flower.
+    const ground = context.createRadialGradient(w / 2, h * 0.45, 60, w / 2, h / 2, h * 0.62)
+    ground.addColorStop(0, field)
+    ground.addColorStop(1, deep)
+    context.fillStyle = ground
+    context.fillRect(0, 0, w, h)
+    for (let plant = 0; plant < 190; plant += 1) {
+        const [x, y] = [58 + ((plant * 0.618) % 1) * (w - 116), 66 + (plant + random()) / 190 * (h - 128)]
+        const green = pick(winter ? ['#6f8a94', '#8fa6ae'] : ['#5f8a4c', '#7da05a', '#456f45'])
+        line(green, 2, [[x, y + 12], [x + (random() - 0.5) * 6, y, x + (random() - 0.5) * 8, y - 6]])
+        for (const side of [-1, 1]) leaf(green, x, y + 7, side > 0 ? -0.5 : Math.PI + 0.5, 10, 3.5)
+        flower(x, y - 7, 5 + random() * 3, pick(bloom), pick([gold, '#fff2cf']))
+    }
+    // A little hill for the tree and the beasts to stand on.
+    fill(winter ? '#dbe5ee' : '#4b6a3a', () => { context.moveTo(40, h - 96); context.quadraticCurveTo(w * 0.3, h - 182, w / 2, h - 176); context.quadraticCurveTo(w * 0.72, h - 170, w - 40, h - 100); context.lineTo(w - 40, h - 40); context.lineTo(40, h - 40) })
+    for (let tuft = 0; tuft < 120; tuft += 1) {
+        const x = 56 + random() * (w - 112)
+        const y = h - 160 + Math.abs(x / w - 0.5) ** 2 * 260 + random() * 96
+        leaf(pick(winter ? ['#f4f8fc', '#b9cbdc', '#c9d7e4'] : ['#6f9350', '#86a85c', '#35522e']), x, y, -1.57 + (random() - 0.5), 13, 2.6)
+        if (tuft % 5 === 0) flower(x, y - 9, 5.5, pick(bloom))
+    }
+    // The tree: a forked trunk, then boughs laden for the season.
+    const wood = ['#4a3224', '#6b4a32']
+    const tips = []
+    const grow = (x, y, turn, long, wide, depth) => {
+        const to = [x + Math.sin(turn) * long, y - Math.cos(turn) * long]
+        const bend = [(x + to[0]) / 2 + (random() - 0.5) * long * 0.35, (y + to[1]) / 2]
+        line(wood[0], wide, [[x, y], [...bend, ...to]])
+        line(wood[1], wide * 0.45, [[x - wide * 0.16, y], [bend[0] - wide * 0.16, bend[1], to[0] - wide * 0.1, to[1]]])
+        if (depth > 1) tips.push(to)
+        if (depth > 3) return
+        for (const way of depth < 1 ? [-0.75, 0.05, 0.8] : [-0.5, 0.5]) grow(...to, turn + way * (0.86 - depth * 0.06) + (random() - 0.5) * 0.3, long * (0.74 + random() * 0.1), wide * 0.6, depth + 1)
+    }
+    grow(w / 2, h - 170, 0.02, 116, 27, 0)
+    for (const side of [-1, 1]) line(wood[0], 12, [[w / 2 + side * 4, h - 176], [w / 2 + side * 22, h - 168, w / 2 + side * 34, h - 156]])
+    for (const [x, y] of tips) for (let spray = 0; spray < (winter ? 9 : 17); spray += 1) {
+        const [turn, away] = [random() * 6.283, Math.sqrt(random()) * 34]
+        const at = [x + Math.cos(turn) * away, y + Math.sin(turn) * away]
+        if (at[0] < 62 || at[0] > w - 62 || at[1] < 66) continue
+        leaf(pick(crown), ...at, random() * 6.283, 13 + random() * 7, 4.6)
+        if (fruit && spray % 8 === 0) { oval(fruit, ...at, 6.5, 6.5); oval('rgba(255,255,255,0.5)', at[0] - 2, at[1] - 2, 1.8, 1.8) }
+    }
+    // Birds in it, each facing its own way.
+    for (const [x, y, way, coat] of [[158, 208, 1, '#3f7fae'], [352, 176, -1, '#d0502e'], [286, 316, 1, '#e6c25c'], [118, 332, -1, '#c9553a']]) {
+        oval(coat, x, y, 15, 9.5, way * -0.25)
+        oval(coat, x + way * 13, y - 9, 7, 6.5)
+        leaf('#f3e6c8', x - way * 2, y + 1, way > 0 ? 2.8 : 0.34, 24, 5)
+        leaf(gold, x + way * 18, y - 9, way > 0 ? 0 : Math.PI, 8, 2.6)
+        oval('#1a1410', x + way * 15, y - 10.5, 1.4, 1.4)
+    }
+    // The stag, head up, keeping very still.
+    const stag = ['#b8743c', '#8f5428', '#ecd3a4']
+    const [sx, sy] = [366, h - 168]
+    for (const [x, back] of [[-38, 1], [-26, 0], [26, 1], [36, 0]]) line(back ? stag[1] : stag[0], 8, [[sx + x, sy + 12], [sx + x + (x < 0 ? -4 : 3), sy + 44], [sx + x + (x < 0 ? 1 : 0), sy + 76]])
+    fill(stag[0], () => { context.moveTo(sx - 52, sy - 8); context.quadraticCurveTo(sx - 20, sy - 26, sx + 22, sy - 20); context.quadraticCurveTo(sx - 6 + 48, sy - 26, sx + 40, sy + 6); context.quadraticCurveTo(sx + 30, sy + 26, sx - 6, sy + 20); context.quadraticCurveTo(sx - 58, sy + 26, sx - 52, sy - 8) })
+    // Its neck turns back toward the camera.
+    fill(stag[0], () => { context.moveTo(sx - 54, sy + 6); context.quadraticCurveTo(sx - 74, sy - 30, sx - 62, sy - 66); context.lineTo(sx - 40, sy - 62); context.quadraticCurveTo(sx - 38, sy - 34, sx - 14, sy - 18) })
+    oval(stag[0], sx - 62, sy - 72, 21, 11, 0.28)
+    oval(stag[2], sx - 50, sy - 8, 9, 20, 0.35)
+    oval('#2a1a10', sx - 81, sy - 66, 4, 3.4)
+    oval('#1a1009', sx - 62, sy - 76, 2.4, 2.4)
+    leaf(stag[1], sx - 44, sy - 78, -0.35, 18, 5)
+    for (const lean of [-1, 0.6]) {
+        const root = [sx - 50 + lean * 5, sy - 82]
+        const tip = [root[0] + lean * 34, root[1] - 58]
+        line('#e9d2a0', 5, [root, [root[0] + lean * 34, root[1] - 16, ...tip]])
+        for (const t of [0.3, 0.55, 0.8]) line('#e9d2a0', 3.6, [[root[0] + lean * 34 * t * 1.12, root[1] - 58 * t ** 1.5], [root[0] + lean * 34 * t * 1.12 - lean * 14, root[1] - 58 * t ** 1.5 - 20]])
+    }
+    for (let spot = 0; spot < 11; spot += 1) oval(stag[2], sx - 32 + spot * 6.4, sy - 9 + (spot % 3) * 8, 2.7, 2.2)
+    leaf(stag[2], sx + 40, sy - 8, 0.9, 18, 6)
+    // The fox under the cloth of its plate camera.
+    const [fx, fy] = [150, h - 176]
+    for (const x of [-30, 2, 26]) line('#8a5a34', 5.5, [[fx + 4, fy + 6], [fx + x + 6, fy + 86]])
+    fill('#a86c3c', () => context.rect(fx - 14, fy - 30, 14, 38))
+    for (let pleat = 0; pleat < 6; pleat += 1) fill(pleat % 2 ? '#7c2a24' : '#a8443a', () => context.rect(fx + pleat * 5, fy - 27 + pleat * 1.6, 5.4, 32 - pleat * 3.2))
+    fill('#a86c3c', () => context.rect(fx + 29, fy - 20, 7, 22))
+    oval(gold, fx + 41, fy - 9, 6, 8)
+    oval('#22363c', fx + 45, fy - 9, 2.6, 5)
+    fill('#d4682c', () => { context.moveTo(fx - 66, fy + 84); context.quadraticCurveTo(fx - 76, fy + 20, fx - 46, fy + 2); context.quadraticCurveTo(fx - 18, fy - 6, fx - 24, fy + 30); context.lineTo(fx - 32, fy + 84) })
+    oval('#f4e4c6', fx - 34, fy + 40, 8, 24, 0.1)
+    fill('#d4682c', () => { context.moveTo(fx - 58, fy + 80); context.quadraticCurveTo(fx - 112, fy + 86, fx - 98, fy + 32); context.quadraticCurveTo(fx - 84, fy + 62, fx - 52, fy + 60) })
+    leaf('#f8efdc', fx - 97, fy + 34, 1.2, 26, 9)
+    // Its head, ears up, peering in.
+    fill('#d4682c', () => { context.moveTo(fx - 62, fy - 22); context.lineTo(fx - 58, fy - 46); context.lineTo(fx - 45, fy - 32); context.lineTo(fx - 34, fy - 45); context.lineTo(fx - 28, fy - 24); context.lineTo(fx - 13, fy - 9); context.quadraticCurveTo(fx - 36, fy + 10, fx - 58, fy - 2) })
+    fill('#f8efdc', () => { context.moveTo(fx - 13, fy - 9); context.quadraticCurveTo(fx - 30, fy + 6, fx - 48, fy - 1); context.quadraticCurveTo(fx - 32, fy - 6, fx - 26, fy - 14) })
+    oval('#1a1009', fx - 13, fy - 9, 3, 3)
+    oval('#1a1009', fx - 34, fy - 19, 2.4, 2.6)
+    // The border: roses on a vine, between two gold fillets.
+    const edge = 46
+    context.fillStyle = border
+    for (const box of [[0, 0, w, edge], [0, h - edge, w, edge], [0, 0, edge, h], [w - edge, 0, edge, h]]) context.fillRect(...box)
+    context.strokeStyle = gold
+    for (const [at, width] of [[4, 5], [edge, 4], [edge - 6, 1.5]]) { context.lineWidth = width; context.strokeRect(at, at, w - at * 2, h - at * 2) }
+    const middle = edge / 2 + 1
+    const run = (from, to, place, turned) => {
+        const steps = Math.round((to - from) / 14)
+        const wave = Array.from({ length: steps + 1 }, (_, step) => { const s = from + (to - from) * step / steps; return place(s, Math.sin((s - from) / (to - from) * Math.PI * 2 * Math.round((to - from) / 74)) * 8) })
+        line('#8aa85e', 2.4, wave)
+        wave.forEach(([x, y], step) => {
+            leaf('#8aa85e', x, y, (step % 2 ? 0.9 : -0.9) + (turned ? 1.57 : 0), 13, 4)
+            if (step % 3 === 1) flower(x, y, 9.5, pick(bloom))
+        })
+    }
+    run(edge, w - edge, (s, wave) => [s, middle + wave])
+    run(edge, w - edge, (s, wave) => [s, h - middle + wave])
+    run(edge, h - edge, (s, wave) => [middle + wave, s], true)
+    run(edge, h - edge, (s, wave) => [w - middle + wave, s], true)
+    for (const [x, y] of [[middle, middle], [w - middle, middle], [middle, h - middle], [w - middle, h - middle]]) {
+        oval(gold, x, y, 19, 19)
+        oval(border, x, y, 15, 15)
+        flower(x, y, 13, '#f3e2bc', '#c8892c')
+    }
+    // Threads: the ribs of the weave catch the light.
+    for (let rib = 0; rib < h; rib += 4) { context.fillStyle = rib % 8 ? 'rgba(255,240,210,0.05)' : 'rgba(10,6,4,0.10)'; context.fillRect(0, rib, w, 2) }
+    context.restore()
+}
+
+// The cloth breathes on its pole, and billows a little as someone goes by.
+function stir(shader) {
+    Object.assign(shader.uniforms, MUSEUM_AMBIENT_UNIFORMS)
+    shader.vertexShader = `attribute float hang;\nuniform float museumAmbientTime;\nuniform float museumAmbientMotion;\nuniform vec4 museumVisitor;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+            float along = position.x + position.z;
+            float near = (1.0 - smoothstep(0.7, 3.2, distance(position.xz, museumVisitor.xz))) * museumVisitor.w * museumAmbientMotion;
+            float wave = 0.016 * sin(museumAmbientTime * 0.9 + along * 1.7 - position.y * 1.3) + near * (0.10 + 0.05 * sin(museumAmbientTime * 5.0 + along * 5.0 + position.y * 2.0));
+            transformed += normal * hang * hang * max(wave, -0.03);
+        }`)}`
+}
+
+let cloth = null
+export function museumTapestryMaterial() {
+    if (cloth) return cloth
+    const canvas = document.createElement('canvas')
+    canvas.width = SHEET[0]
+    canvas.height = SHEET[1]
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#3a2226'
+    context.fillRect(0, 0, ...SHEET)
+    context.fillStyle = '#d6a650'
+    context.fillRect(0, SHEET[1] - FOOT, SHEET[0] / 2, FOOT)
+    context.fillStyle = '#7a4c2c'
+    context.fillRect(SHEET[0] / 2, SHEET[1] - FOOT, SHEET[0] / 2, FOOT)
+    const texture = new THREE.CanvasTexture(canvas)
+    texture.colorSpace = THREE.SRGBColorSpace
+    texture.anisotropy = 8
+    cloth = applyMuseumFinish(new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, emissiveMap: texture, emissive: '#ffd9b0', emissiveIntensity: 0.22 }), 'cloth', { chain: stir, chainKey: 'tapestry-stir' })
+    const steps = SEASONS.map((season, index) => () => weave(context, (index % 2) * CELL[0], Math.floor(index / 2) * CELL[1], season, index === 3, 90 + index * 17))
+    const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 2500 }) : callback => setTimeout(callback, 40)
+    const next = () => {
+        steps.shift()()
+        if (steps.length) idle(next)
+        else texture.needsUpdate = true
+    }
+    idle(next)
+    return cloth
+}
+
+// The hangings as one geometry: { position (its top middle), facing, design }.
+export function createMuseumTapestryGeometry(hangings) {
+    const { width, height } = MUSEUM_TAPESTRY
+    const parts = []
+    const turn = new THREE.Matrix4()
+    for (const { position, facing, design } of hangings) {
+        const place = turn.makeRotationY(facing).setPosition(...position).clone()
+        const sheet = (columns, rows, shape) => {
+            const plane = new THREE.PlaneGeometry(1, 1, columns, rows)
+            const [points, uvs] = [plane.getAttribute('position'), plane.getAttribute('uv')]
+            const colours = new Float32Array(points.count * 3)
+            const hangs = new Float32Array(points.count)
+            for (let index = 0; index < points.count; index += 1) {
+                const { at, uv, shade, hang } = shape(uvs.getX(index), 1 - uvs.getY(index))
+                points.setXYZ(index, ...at)
+                uvs.setXY(index, uv[0] / SHEET[0], 1 - uv[1] / SHEET[1])
+                colours.fill(shade, index * 3, index * 3 + 3)
+                hangs[index] = hang
+            }
+            plane.setAttribute('hang', new THREE.BufferAttribute(hangs, 1))
+            plane.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+            plane.computeVertexNormals()
+            parts.push(plane.applyMatrix4(place))
+        }
+        // It hangs in shallow folds that open toward the foot.
+        const fold = (u, v) => 0.05 + 0.02 * (0.35 + v) * Math.sin(u * 13 + design * 2 + v * 0.8)
+        const lit = (u, v) => 0.98 + 0.34 * Math.cos(u * 13 + design * 2 + v * 0.8) * (0.35 + v) * 0.6
+        const corner = [(design % 2) * CELL[0], Math.floor(design / 2) * CELL[1]]
+        sheet(16, 5, (u, v) => ({ at: [(u - 0.5) * width, -0.07 - v * height, fold(u, v)], uv: [corner[0] + u * CELL[0], corner[1] + v * CELL[1]], shade: lit(u, v), hang: v }))
+        const gold = [SHEET[0] * 0.25, SHEET[1] - FOOT / 2]
+        const wood = [SHEET[0] * 0.75, SHEET[1] - FOOT / 2]
+        // Knotted fringe: every other thread in shadow, their ends uneven.
+        sheet(48, 1, (u, v) => {
+            const thread = Math.round(u * 48)
+            return { at: [(u - 0.5) * width, -0.06 - height - v * (0.13 - 0.05 * (thread % 2)), fold(u, 1) + 0.008], uv: gold, shade: (thread % 2 ? 0.35 : 1.25) * (v > 0.5 ? 0.8 : 1), hang: 1 }
+        })
+        const solid = (geometry, uv, shade) => {
+            const count = geometry.getAttribute('position').count
+            const uvs = geometry.getAttribute('uv')
+            for (let index = 0; index < count; index += 1) uvs.setXY(index, uv[0] / SHEET[0], 1 - uv[1] / SHEET[1])
+            geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3).fill(shade), 3))
+            geometry.setAttribute('hang', new THREE.BufferAttribute(new Float32Array(count), 1))
+            parts.push(geometry.applyMatrix4(place))
+        }
+        solid(new THREE.CylinderGeometry(0.032, 0.032, width + 0.26, 7).rotateZ(Math.PI / 2).translate(0, 0, 0.06), wood, 0.9)
+        for (const side of [-1, 1]) solid(new THREE.SphereGeometry(0.062, 8, 6).translate(side * (width / 2 + 0.17), 0, 0.06), gold, 1.1)
+        for (let tab = 0; tab < 6; tab += 1) solid(new THREE.CylinderGeometry(0.039, 0.039, 0.13, 6, 1, true).rotateZ(Math.PI / 2).translate(((tab + 0.5) / 6 - 0.5) * width, 0, 0.06), gold, 0.95)
+    }
+    const geometry = mergeGeometries(parts, false)
+    parts.forEach(part => part.dispose())
+    geometry.computeBoundingSphere()
+    return geometry
+}

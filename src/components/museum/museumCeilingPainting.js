@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 // Painted fields for the flat coffered ceilings of the galleries and album
 // wings, in the hall vault's colours: a gilt fillet and beads round a
@@ -107,6 +108,22 @@ export function createMuseumCeilingFieldGeometry(fields) {
     geometry.setIndex(index)
     geometry.computeBoundingSphere()
     return geometry
+}
+
+// The same painting on a wall: friezes of { position, facing, length, height },
+// each its own strip of bordered panels about two metres long.
+export function createMuseumFriezeGeometry(friezes) {
+    const parts = friezes.flatMap(({ position, facing, length, height }) => {
+        const panels = Math.max(1, Math.round(length / 2.1))
+        const place = new THREE.Matrix4().makeRotationY(facing).setPosition(...position).multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2))
+        return Array.from({ length: panels }, (_, index) => createMuseumCeilingFieldGeometry([
+            { x: ((index + 0.5) / panels - 0.5) * length, y: 0, z: 0, width: length / panels - 0.03, depth: height },
+        ]).applyMatrix4(place))
+    })
+    const merged = mergeGeometries(parts)
+    parts.forEach(part => part.dispose())
+    merged.computeBoundingSphere()
+    return merged
 }
 
 let paint = null

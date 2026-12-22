@@ -1102,6 +1102,8 @@ export function museumHallMoldingLayout(layout) {
 
 // A coffer beam under a flat ceiling: local X along the beam, local Z down.
 export const ALBUM_BEAM_SCALE = 1.6
+// How far under the crown an album wing's picture rail runs; a painted frieze fills the space.
+export const ALBUM_RAIL_DROP = 0.82
 // A bay's coffered ceiling: three columns and an odd number of rows, so the
 // chandelier and its medallion sit in the centre coffer.
 export function museumAlbumCoffers(bay, height, hasPrevious, last) {
@@ -1157,7 +1159,7 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
                 panels.push(...panelFrameRuns(wall, ua, ub))
             }
             // A walnut picture rail between the frames' lights and the crown.
-            blocks.push({ ...wall.place({ u: 0, y: height - ALBUM_CROWN.height - 0.34, out: 0.016, size: [front - back, 0.05, 0.032] }), color: '#4f3d2e' })
+            blocks.push({ ...wall.place({ u: 0, y: height - ALBUM_CROWN.height - ALBUM_RAIL_DROP, out: 0.016, size: [front - back, 0.05, 0.032] }), color: '#4f3d2e' })
         }
         for (const [z, facing, isArch] of [[front, -1, Boolean(previous)], [back, 1, !last]]) {
             const wall = museumMoldingWall({ originX: 0, originZ: z, normal: [0, facing] })

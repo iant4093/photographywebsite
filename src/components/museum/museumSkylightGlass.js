@@ -231,7 +231,7 @@ export const MUSEUM_SKYLIGHT_GLASS_FRAGMENT = `
             float snow = smoothstep(-0.12, 0.3, depth + (fbm(vWorld.xz * 26.0) - 0.5) * 0.2);
             float thick = smoothstep(0.08, 0.6, depth);
             vec3 lit = vec3(0.86, 0.9, 0.96) * (0.55 + 0.6 * sun);
-            vec3 lamplit = vec3(0.13, 0.12, 0.13) + vec3(0.09, 0.06, 0.03) * lampWarmth;
+            vec3 lamplit = mix(vec3(0.26, 0.30, 0.42), vec3(0.36, 0.36, 0.43), thick) * (0.85 + 0.25 * lampWarmth);
             vec3 snowColor = mix(lit, lamplit, dark) * (1.0 - thick * 0.24);
             color = mix(color, snowColor, snow);
         }
