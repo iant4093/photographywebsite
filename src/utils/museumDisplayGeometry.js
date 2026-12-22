@@ -125,7 +125,7 @@ function sheets(list, both = true) {
 // cupped along its length and rolled back at the lip, laid over the next round a
 // spiral bud.
 function bloom() {
-    const petal = (turn, { foot, reach, lip, roll, spread, columns = 5, rows = 3 }) => ({
+    const petal = (turn, { foot, reach, lip, roll, spread, columns = 4, rows = 3 }) => ({
         rows, columns, at: (across, up) => {
             const s = across * 2 - 1
             const open = Math.max(0, up - 0.62) / 0.38
@@ -139,7 +139,7 @@ function bloom() {
     })
     const ring = (count, start, options) => Array.from({ length: count }, (_, index) => petal(start + index / count * Math.PI * 2,
         { ...options, lip: options.lip * (1 + 0.09 * Math.sin(index * 2.7 + start)), reach: options.reach * (1 + 0.05 * Math.cos(index * 3.9)) }))
-    const heart = { rows: 3, columns: 12, at: (across, up) => {
+    const heart = { rows: 2, columns: 10, at: (across, up) => {
         // Two turns of a tight furled petal, closing toward the tip.
         const angle = across * Math.PI * 4
         const r = (0.045 + 0.11 * across) * (1.05 - 0.62 * up * up)
