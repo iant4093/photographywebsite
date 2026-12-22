@@ -370,6 +370,11 @@ function snowMaterial() {
             .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;')
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\nuniform float time;\nvarying vec3 vSnowWorld;\n${GLSL_NOISE}`)
+            // Wind has laid it unevenly: blue in the hollows, bright on the crests.
+            .replace('#include <color_fragment>', `#include <color_fragment>
+                float lain = kitNoise(vec3(vSnowWorld.x * 0.16 + vSnowWorld.z * 0.05, vSnowWorld.z * 0.42, 1.0)) * 0.65
+                    + kitNoise(vec3(vSnowWorld.x * 0.7, vSnowWorld.z * 1.7, 5.0)) * 0.35;
+                diffuseColor.rgb *= mix(vec3(0.58, 0.7, 0.88), vec3(1.02), smoothstep(0.26, 0.68, lain));`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
                 vec3 toEye = cameraPosition - vSnowWorld;
                 float eyeDistance = length(toEye);
@@ -396,7 +401,7 @@ function snowMaterial() {
                     gl_FragColor.rgb = mix(gl_FragColor.rgb, slopeColour, farSnow * 0.85);
                 }`)
     }
-    material.customProgramCacheKey = () => 'tundra-snow-slopes'
+    material.customProgramCacheKey = () => 'tundra-snow-drifts'
     return material
 }
 
@@ -404,7 +409,7 @@ function snowMaterial() {
 // strongest at grazing angles) except where it is cracked and milky.
 function lakeMaterial() {
     const map = iceTexture()
-    const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.6, roughness: [0.5, 0.05], invert: true }),
+    const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.35, roughness: [0.42, 0.05], invert: true }),
         color: '#3c566c', metalness: 0.25, emissive: '#000000', envMapIntensity: 0.25 })
     material.onBeforeCompile = shader => {
         shader.uniforms.time = { value: 0 }

@@ -1611,8 +1611,8 @@ const TREELINES = {
 const deepWoodShapes = () => prebuilt('forest-deep-wood', () => [leafyGeometry(83, { near: false }), leafyGeometry(84, { near: false }), firGeometry(85, { near: false, spread: 0.32 })])
 function DeepWood({ season, quality }) {
     const shapes = useMemo(() => deepWoodShapes(), [])
-    const leaves = useMemo(() => treeMaterial(leafClumpTexture(), { color: '#c4bd94' }), [])
-    const needles = useMemo(() => treeMaterial(boughTexture(), { color: '#a5a884' }), [])
+    const leaves = useMemo(() => treeMaterial(leafClumpTexture(), { color: '#c4bd94', emissive: '#3b3324', emissiveIntensity: 0.55 }), [])
+    const needles = useMemo(() => treeMaterial(boughTexture(), { color: '#a5a884', emissive: '#2c3020', emissiveIntensity: 0.5 }), [])
     useLayoutEffect(() => { leaves.color.set('#c4bd94').multiply(new THREE.Color(FOLIAGE[season] ?? '#ffffff')) }, [leaves, season])
     const items = useMemo(() => {
         const random = seeded(407)

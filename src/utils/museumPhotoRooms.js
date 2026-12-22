@@ -286,12 +286,12 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         pools: [[-3, -22, 32, 26, '#3cffb4', 0.035, 'ellipse', 0.3, true]],
         shadowStrength: 0.3,
         fog: { color: '#0c1a2a', near: 24, far: 130 },
-        light: { reflections: 1.6, ambient: '#4f7fd0', ambientIntensity: 0.42, sky: '#69ffc8', ground: '#c9d8ee', hemiIntensity: 0.28,
-            sun: '#9fd8ff', sunIntensity: 1.5, sunPosition: [18, 17, -20] },
+        light: { reflections: 1.6, ambient: '#4f7fd0', ambientIntensity: 0.34, sky: '#69ffc8', ground: '#9fb4d8', hemiIntensity: 0.2,
+            sun: '#b4dcff', sunIntensity: 1.55, sunPosition: [18, 17, -20] },
         spots: [
             // High and wide, so the fire's light falls off smoothly instead of ending at a cone's rim.
             // A broad wash of aurora light from high above, and a cool light on the photo's ice.
-            { color: '#9ff0d8', intensity: 110, position: [-2, 30, -18], target: [0, 0, -18], angle: 1.1, distance: 60 },
+            { color: '#9ff0d8', intensity: 62, position: [-2, 30, -18], target: [0, 0, -18], angle: 1.1, distance: 60 },
             { color: '#7fe8ff', intensity: 50, position: [0, 7.5, -24], target: [0, 2.5, -33], angle: 0.95, distance: 18 },
         ],
         // Campfire first (it flickers; phones light the first two), then the tent, the igloo and the lantern.
