@@ -1,0 +1,56 @@
+import { describe, expect, it } from 'vitest'
+import * as THREE from 'three'
+import { seeded } from '../kit'
+import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
+import { CRABS, createSchool, GLASS, mantaPath, pose, stepSchool } from './ReefSwim'
+
+const inGlass = (x, y, z) => Math.hypot(x / GLASS.rx, Math.max(0, y) / GLASS.ry, (z - GLASS.z) / GLASS.rz)
+
+describe('the reef swimming', () => {
+    it('keeps a school together, moving, and outside the glass, whatever startles it', () => {
+        const school = createSchool({ count: 30, near: 1.35, sway: 0.1, height: 3, climb: 1.2, speed: 1.1, spread: [1.5, 0.8, 3], size: 1, seed: 0.4 }, seeded(4))
+        const shark = { x: 0, y: 3, z: 0, reach: 3.4 }
+        for (let step = 0; step < 60 * 60; step += 1) {
+            // A shark that keeps cutting through the middle of them.
+            const at = Math.floor(step / 300) % 2 ? 0 : 60
+            shark.x = school.at[0] + at
+            shark.y = school.at[1]
+            shark.z = school.at[2]
+            stepSchool(school, step / 60, 1 / 60, [shark])
+            for (let index = 0; index < 30; index += 1) {
+                const [x, y, z] = school.at.subarray(index * 3, index * 3 + 3)
+                expect(Number.isFinite(x + y + z)).toBe(true)
+                if (inGlass(x, y, z) < 1.05 || y < 0.2) throw new Error(`fish ${index} at ${x}, ${y}, ${z} on step ${step}`)
+            }
+        }
+        const middle = [0, 1, 2].map(axis => Array.from({ length: 30 }, (_, index) => school.at[index * 3 + axis]).reduce((a, b) => a + b) / 30)
+        for (let index = 0; index < 30; index += 1) expect(Math.hypot(...middle.map((value, axis) => school.at[index * 3 + axis] - value))).toBeLessThan(12)
+    })
+    it('sails the manta clear of the dome, wing tips and all', () => {
+        const at = new THREE.Vector3()
+        for (let u = 0; u < Math.PI * 2; u += 0.02) {
+            mantaPath(u, at)
+            const out = new THREE.Vector3(at.x / GLASS.rx ** 2, at.y / GLASS.ry ** 2, (at.z - GLASS.z) / GLASS.rz ** 2).normalize()
+            // Its deepest downstroke reaches 1.6 m below its back.
+            expect(inGlass(...at.clone().addScaledVector(out, -1.7).toArray())).toBeGreaterThan(1.02)
+        }
+    })
+    it('poses a swimmer nose first and the right way up', () => {
+        const matrix = pose(new THREE.Matrix4(), new THREE.Vector3(1, 2, 3), new THREE.Vector3(1, 0, 0), 0, 2)
+        expect(new THREE.Vector3(0, 0, 1).applyMatrix4(matrix).toArray()).toEqual([3, 2, 3])
+        expect(new THREE.Vector3(0, 1, 0).applyMatrix4(matrix).y).toBeCloseTo(4)
+        expect(matrix.determinant()).toBeGreaterThan(0)
+    })
+    it('gives every crab a run clear of the furniture and inside the glass', () => {
+        const { obstacles } = museumPhotoTheme('reef')
+        for (const [x, z, way, reach] of CRABS) for (const along of [-reach, 0, reach]) {
+            const [cx, cz] = [x + Math.cos(way) * along, z + Math.sin(way) * along]
+            expect(inGlass(cx, 0, cz)).toBeLessThan(0.86)
+            for (const { position: [ox, , oz], size: [w, , d], rotationY = 0 } of obstacles) {
+                const [c, s] = [Math.cos(rotationY), Math.sin(rotationY)]
+                const [lx, lz] = [(cx - ox) * c - (cz - oz) * s, (cx - ox) * s + (cz - oz) * c]
+                if (Math.abs(lx) < w / 2 + 0.2 && Math.abs(lz) < d / 2 + 0.2) throw new Error(`crab ${x},${z} at ${cx},${cz} meets ${ox},${oz}`)
+            }
+        }
+    })
+})

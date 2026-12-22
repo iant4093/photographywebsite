@@ -151,15 +151,6 @@ export function cabinetParts() {
     return { wood: mergeParts(wood), metal: mergeParts(metal) }
 }
 
-// A little fish, nose along +z: a deep body, a forked tail and fins.
-export function tinyFishGeometry() {
-    const body = new THREE.SphereGeometry(1, 10, 6).scale(0.012, 0.026, 0.045)
-    const tail = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -0.035), new THREE.Vector3(0, 0.022, -0.065), new THREE.Vector3(0, 0, -0.055),
-        new THREE.Vector3(0, 0, -0.035), new THREE.Vector3(0, 0, -0.055), new THREE.Vector3(0, -0.022, -0.065)])
-    const fin = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.02, 0.01), new THREE.Vector3(0, 0.04, -0.02), new THREE.Vector3(0, 0.02, -0.03)])
-    return mergeParts([[body], [tail], [fin]])
-}
-
 // --------------------------------------------------------------- anchor
 
 // An old admiralty anchor lying on its side: shank, a curved crown with

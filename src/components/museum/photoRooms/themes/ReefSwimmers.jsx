@@ -1,0 +1,215 @@
+/* eslint-disable react-hooks/immutability -- Animals, their strokes and their state are moved in place every frame. */
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
+import { seeded } from '../kit'
+import { prefersReducedMotion } from './roomAmbience'
+import { crabGeometry, FISH, mantaGeometry, sharkGeometry, swimmerLight, turtleGeometry } from './ReefCreatures'
+import { jellyfish } from './ReefJelly'
+import { useSwimmers } from './ReefSwimmerSet'
+import { CRABS, createSchool, GLASS, mantaPath, pose, schoolPath, stepSchool } from './ReefSwim'
+
+// Everything alive outside the Reef Dome's glass, and the crabs on the sand
+// within: schools of four kinds of fish, a reef shark they scatter from, a
+// manta ray that sails over the dome, a turtle and jellyfish.
+
+// ---------------------------------------------------------------- schools
+
+const SCHOOLS = [
+    { kind: 'anthias', count: 64, near: 1.36, sway: 0.1, height: 2.5, climb: 1.0, speed: 1.05, spread: [1.5, 0.8, 3.0], size: 0.8, seed: 0.4 },
+    { kind: 'fusilier', count: 74, near: 1.52, sway: 0.16, height: 5.8, climb: 2.0, speed: -1.75, spread: [1.6, 1.0, 4.6], size: 1.05, seed: 1.9 },
+    { kind: 'tang', count: 30, near: 1.38, sway: 0.1, height: 3.7, climb: 1.4, speed: -0.95, spread: [1.4, 1.0, 2.6], size: 1.0, seed: 3.3 },
+    { kind: 'idol', count: 14, near: 1.33, sway: 0.06, height: 2.9, climb: 1.1, speed: 0.75, spread: [1.0, 0.8, 1.7], size: 1.25, seed: 4.6 },
+    { kind: 'anthias', count: 40, near: 1.42, sway: 0.12, height: 4.6, climb: 1.4, speed: -1.0, spread: [1.3, 0.8, 2.6], size: 0.75, seed: 5.5 },
+]
+
+function School({ plan, threats, share }) {
+    const count = Math.max(6, Math.round(plan.count * share))
+    const mesh = useSwimmers(plan.kind, FISH[plan.kind], count)
+    const school = useMemo(() => createSchool({ ...plan, count }, seeded(Math.round(plan.seed * 100))), [plan, count])
+    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), at: new THREE.Vector3(), face: new THREE.Vector3() }), [])
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    useFrame(({ clock }, delta) => {
+        const { matrix, at, face } = work
+        stepSchool(school, clock.elapsedTime, Math.min(delta, 0.05), threats, reduced)
+        const swim = mesh.userData.swim
+        for (let index = 0; index < count; index += 1) {
+            at.fromArray(school.at, index * 3)
+            face.fromArray(school.face, index * 3)
+            const turn = school.turn[index]
+            const effort = Math.max(0, school.effort[index])
+            mesh.setMatrixAt(index, pose(matrix, at, face, turn * -0.22, school.size[index]))
+            swim.setXYZW(index, school.phase[index], 0.75 + 0.8 * effort + 0.12 * Math.abs(turn), 1, turn * -0.32)
+        }
+        mesh.instanceMatrix.needsUpdate = true
+        swim.needsUpdate = true
+    })
+    return <primitive object={mesh} />
+}
+
+// ---------------------------------------------------------- the big ones
+
+const SHARK = { near: 1.5, sway: 0.13, height: 3.3, climb: 1.3, seed: 2.2 }
+const TURTLE = { near: 1.4, sway: 0.09, height: 3.6, climb: 1.7, seed: 4.1 }
+
+// A lone swimmer on its way along `path(u, out)` at `pace` radians a second, its
+// heading eased and its bank taken from how hard it is turning.
+function useCruiser(mesh, { path, pace, start, size, lean, reach }, stroke) {
+    const state = useMemo(() => ({ u: start, at: new THREE.Vector3(), next: new THREE.Vector3(), face: new THREE.Vector3(0, 0, 1), was: 0, turn: 0, matrix: new THREE.Matrix4(), first: true, x: 0, y: -99, z: 0, reach }), [start, reach])
+    useFrame(({ clock }, delta) => {
+        const dt = Math.min(delta, 0.05)
+        const t = clock.elapsedTime
+        const swim = stroke(t, dt, state)
+        state.u += pace * swim.pace * dt
+        path(state.u, state.at)
+        path(state.u + Math.sign(pace) * 0.03, state.next)
+        state.next.sub(state.at).normalize()
+        const heading = Math.atan2(state.next.x, state.next.z)
+        if (state.first) { state.face.copy(state.next); state.was = heading; state.first = false }
+        const change = Math.atan2(Math.sin(heading - state.was), Math.cos(heading - state.was)) / Math.max(dt, 0.001)
+        state.was = heading
+        state.turn += (THREE.MathUtils.clamp(change, -1.5, 1.5) - state.turn) * (1 - Math.exp(-dt * 1.6))
+        state.face.lerp(state.next, 1 - Math.exp(-dt * 3))
+        state.at.y += swim.lift
+        state.x = state.at.x; state.y = state.at.y; state.z = state.at.z
+        mesh.setMatrixAt(0, pose(state.matrix, state.at, state.face, -state.turn * lean + (swim.roll ?? 0), size))
+        mesh.instanceMatrix.needsUpdate = true
+        mesh.userData.swim.setXYZW(0, swim.phase, swim.side, swim.up, -state.turn * swim.bend)
+        mesh.userData.swim.needsUpdate = true
+    })
+    return state
+}
+
+function Shark({ threats }) {
+    const mesh = useSwimmers('shark', sharkGeometry, 1)
+    const swim = useMemo(() => ({ phase: 0, side: 1, up: 1, bend: 0.34, pace: 1, lift: 0 }), [])
+    // Unhurried, but every so often a burst that sends the fish flying.
+    const state = useCruiser(mesh, { path: (u, out) => schoolPath(SHARK, u, out), pace: 0.075, start: 0.6, size: 1, lean: 0.9, reach: 3.4 }, (t, dt) => {
+        const burst = Math.max(0, Math.sin(t * 0.19)) ** 12
+        swim.pace = 0.85 + 1.5 * burst
+        swim.side = 0.75 + 0.55 * burst
+        swim.phase += dt * (2.6 + 5 * burst)
+        return swim
+    })
+    useEffect(() => {
+        threats.push(state)
+        return () => { threats.splice(threats.indexOf(state), 1) }
+    }, [threats, state])
+    return <primitive object={mesh} />
+}
+
+function Manta() {
+    const mesh = useSwimmers('manta', mantaGeometry, 1)
+    const swim = useMemo(() => ({ phase: 0, side: 1, up: 1, bend: 0.05, pace: 1, lift: 0, power: 1 }), [])
+    // Four or five slow beats, the last held in a long glide: up it comes on each downstroke.
+    useCruiser(mesh, { path: mantaPath, pace: 0.085, start: 5.2, size: 1.2, lean: 1.5, reach: 0 }, (t, dt) => {
+        const work = THREE.MathUtils.smoothstep(Math.sin(t * 0.27) + 0.35 * Math.sin(t * 0.11), -0.55, 0.1)
+        swim.power += (work - swim.power) * (1 - Math.exp(-dt * 1.2))
+        // Down faster than up.
+        swim.phase += dt * 1.75 * (0.25 + 0.75 * swim.power) * (1 - 0.32 * Math.cos(swim.phase))
+        swim.up = 0.12 + 0.78 * swim.power
+        swim.pace = 0.8 + 0.35 * swim.power
+        swim.lift = -0.16 * Math.sin(swim.phase - 0.5) * swim.power
+        return swim
+    })
+    return <primitive object={mesh} />
+}
+
+function Turtle() {
+    const mesh = useSwimmers('turtle', turtleGeometry, 1)
+    const swim = useMemo(() => ({ phase: 0, side: 0.6, up: 1, bend: 0.12, pace: 1, lift: 0, power: 1, roll: 0 }), [])
+    // It flies: a strong pull down, a slow recovery, a few strokes and then a coast with its flippers held.
+    useCruiser(mesh, { path: (u, out) => schoolPath(TURTLE, u, out), pace: -0.047, start: 2.6, size: 1.05, lean: 1.3, reach: 0 }, (t, dt) => {
+        const work = THREE.MathUtils.smoothstep(Math.sin(t * 0.41 + 1) + 0.4 * Math.sin(t * 0.17), -0.35, 0.25)
+        swim.power += (work - swim.power) * (1 - Math.exp(-dt * 1.5))
+        swim.phase += dt * 2.5 * (0.2 + 0.8 * swim.power) * (1 - 0.5 * Math.cos(swim.phase))
+        swim.up = 0.2 + 0.85 * swim.power
+        const pull = Math.max(0, -Math.cos(swim.phase))
+        swim.pace += (0.65 + 1.0 * pull * swim.power - swim.pace) * (1 - Math.exp(-dt * 2))
+        swim.lift = -0.05 * Math.sin(swim.phase) * swim.power
+        swim.roll = 0.07 * Math.sin(t * 0.5)
+        return swim
+    })
+    return <primitive object={mesh} />
+}
+
+// ------------------------------------------------------------- jellyfish
+
+const JELLY_TINTS = ['#ff7ac8', '#b48cff', '#ffb27a', '#6fc8ff', '#ff8fa8']
+
+function Jellyfish({ quality }) {
+    const mesh = useMemo(() => {
+        const random = seeded(93)
+        const count = quality === 'high' ? 15 : 7
+        return jellyfish(Array.from({ length: count }, (_, index) => {
+            const angle = index / count * Math.PI * 2 + random() * 0.4
+            const away = 1.3 + random() * 0.45
+            const size = 0.8 + random() ** 2 * 1.5
+            return { at: [Math.cos(angle) * GLASS.rx * away, 3.2 + random() * 6.5, GLASS.z + Math.sin(angle) * GLASS.rz * away], size, phase: random(), beat: 1.7 + size * 1.1 + random() * 0.7, lean: 0.12 + random() * 0.3,
+                drift: random() < 0.5 ? -1 : 1, tint: JELLY_TINTS[Math.floor(random() * JELLY_TINTS.length)] }
+        }), swimmerLight.light)
+    }, [quality])
+    useEffect(() => () => { mesh.geometry.dispose(); mesh.material.dispose() }, [mesh])
+    useFrame(({ clock }) => { mesh.material.uniforms.time.value = clock.elapsedTime })
+    return <primitive object={mesh} />
+}
+
+// ------------------------------------------------------------------ crabs
+
+const between = (n, seed) => { const v = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return v - Math.floor(v) }
+
+function Crabs({ quality }) {
+    const count = quality === 'high' ? CRABS.length : 4
+    const mesh = useSwimmers('crab', crabGeometry, count)
+    const crabs = useMemo(() => CRABS.slice(0, count).map(([x, z, way, reach], index) => ({ x, z, way, reach, along: 0, goal: 0, wait: 1 + index * 0.7, step: 0, phase: 0, speed: 0, claws: 0, number: index })), [count])
+    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), turn: new THREE.Quaternion(), euler: new THREE.Euler(0, 0, 0, 'YXZ'), at: new THREE.Vector3(), scale: new THREE.Vector3(1.25, 1.25, 1.25) }), [])
+    useFrame(({ clock, camera }, delta) => {
+        const t = clock.elapsedTime
+        const dt = Math.min(delta, 0.05)
+        const { matrix, turn, euler, at, scale } = work
+        const swim = mesh.userData.swim
+        crabs.forEach((crab, index) => {
+            const [cos, sin] = [Math.cos(crab.way), Math.sin(crab.way)]
+            const [x, z] = [crab.x + cos * crab.along, crab.z + sin * crab.along]
+            const close = Math.hypot(camera.position.x - x, camera.position.z - z) < 1.9
+            crab.wait -= dt * (close ? 6 : 1)
+            // It stands a while, then scuttles sideways somewhere else, in a rush if crowded.
+            if (crab.wait <= 0 && Math.abs(crab.goal - crab.along) < 0.02) {
+                crab.step += 1
+                const roll = between(crab.step, crab.number)
+                crab.goal = close ? (crab.along > 0 ? -crab.reach : crab.reach) : (roll * 2 - 1) * crab.reach
+                crab.wait = 2 + 7 * between(crab.step, crab.number + 9)
+            }
+            const left = crab.goal - crab.along
+            const want = Math.abs(left) < 0.02 ? 0 : Math.sign(left) * Math.min(close ? 1.5 : 0.65, Math.abs(left) * 5 + 0.08)
+            crab.speed += (want - crab.speed) * (1 - Math.exp(-dt * 14))
+            crab.along += crab.speed * dt
+            crab.phase += Math.abs(crab.speed) * dt * 42
+            crab.claws += ((close ? 1 : 0) - crab.claws) * (1 - Math.exp(-dt * 5))
+            const moving = Math.min(1, Math.abs(crab.speed) * 3)
+            // Idle: it shifts its weight and picks at the sand.
+            const pick = Math.max(0, Math.sin(t * 1.7 + index * 2.4)) ** 3 * (1 - moving)
+            euler.set(-0.22 * crab.claws + 0.05 * pick, -crab.way, 0.05 * Math.sin(crab.phase * 0.5) * moving)
+            matrix.compose(at.set(crab.x + cos * crab.along, 0.012 + 0.02 * crab.claws + 0.006 * Math.abs(Math.sin(crab.phase)) * moving, crab.z + sin * crab.along), turn.setFromEuler(euler), scale)
+            mesh.setMatrixAt(index, matrix)
+            swim.setXYZW(index, moving > 0.05 ? crab.phase : t * 3.2 + index, moving, 0.12 * pick + moving + 0.7 * crab.claws, 0)
+        })
+        mesh.instanceMatrix.needsUpdate = true
+        swim.needsUpdate = true
+    })
+    return <primitive object={mesh} />
+}
+
+export function ReefSwimmers({ quality }) {
+    const threats = useMemo(() => [], [])
+    const time = useRef(swimmerLight.time)
+    useFrame(({ clock }) => { time.current.value = clock.elapsedTime })
+    return <group>
+        {SCHOOLS.map((plan, index) => <School key={index} plan={plan} threats={threats} share={quality === 'high' ? 1 : 0.4} />)}
+        <Shark threats={threats} />
+        <Manta />
+        <Turtle />
+        <Jellyfish quality={quality} />
+        <Crabs quality={quality} />
+    </group>
+}

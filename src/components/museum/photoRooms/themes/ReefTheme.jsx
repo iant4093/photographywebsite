@@ -9,11 +9,15 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { ReefLife } from './ReefLife'
+import { FISH, mantaGeometry, sharkGeometry, turtleGeometry } from './ReefCreatures'
+import { pose } from './ReefSwim'
+import { useSwimmers } from './ReefSwimmerSet'
+import { ReefSwimmers } from './ReefSwimmers'
 import { StaticBatch } from './LairReefBatch'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
-import { anchorParts, bellJarGeometry, benchParts, cabinetParts, chestParts, chimneyGeometry, crateParts, helmetParts, scallopGeometry, tinyFishGeometry, tripodGeometry } from './ReefShapes'
+import { anchorParts, bellJarGeometry, benchParts, cabinetParts, chestParts, chimneyGeometry, crateParts, helmetParts, scallopGeometry, tripodGeometry } from './ReefShapes'
 
 // Reef Dome: a glass dome on the sea floor, ribbed and riveted in old brass.
 // Kelp and coral sway outside, fish school around the glass, a turtle and
@@ -173,33 +177,6 @@ function speckleBlotches(context, size, random, blotches) {
     }
 }
 
-const shellTexture = () => paintedTexture('reef-turtle-shell', 256, (context, size, random) => {
-    context.fillStyle = '#5a5a2e'
-    context.fillRect(0, 0, size, size)
-    const cell = size / 5
-    for (let row = -1; row < 7; row += 1) for (let column = -1; column < 7; column += 1) {
-        const x = column * cell + (row % 2) * cell / 2
-        const y = row * cell * 0.86
-        const gradient = context.createRadialGradient(x, y, 2, x, y, cell * 0.55)
-        gradient.addColorStop(0, `rgba(${150 + random() * 40},${120 + random() * 30},60,1)`)
-        gradient.addColorStop(1, 'rgba(60,55,25,1)')
-        context.fillStyle = gradient
-        context.beginPath()
-        for (let side = 0; side < 6; side += 1) {
-            const angle = side / 6 * Math.PI * 2 + Math.PI / 6
-            const px = x + Math.cos(angle) * cell * 0.52
-            const py = y + Math.sin(angle) * cell * 0.52
-            if (side) context.lineTo(px, py)
-            else context.moveTo(px, py)
-        }
-        context.closePath()
-        context.fill()
-        context.strokeStyle = '#2a2a14'
-        context.lineWidth = 3
-        context.stroke()
-    }
-}, { repeat: [1, 1] })
-
 // --------------------------------------------------------------- geometries
 
 // Kelp: three tapered, ruffled fronds that twist as they rise, olive at the
@@ -313,17 +290,6 @@ function urchinGeometry() {
     return bake(parts)
 }
 
-// A fish half a metre long, nose along +z: a fat body, a forked tail and a
-// dorsal fin, dark on the back and pale on the belly.
-function fishGeometry() {
-    const body = new THREE.SphereGeometry(1, 10, 6).scale(0.07, 0.11, 0.26)
-    const tail = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, -0.2), new THREE.Vector3(0, 0.11, -0.36), new THREE.Vector3(0, 0, -0.3),
-        new THREE.Vector3(0, 0, -0.2), new THREE.Vector3(0, 0, -0.3), new THREE.Vector3(0, -0.11, -0.36)])
-    const fin = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.09, 0.06), new THREE.Vector3(0, 0.17, -0.08), new THREE.Vector3(0, 0.09, -0.12)])
-    for (const part of [tail, fin]) part.computeVertexNormals()
-    return bake([[body, p => C('#2a2f38').lerp(C('#ffffff'), THREE.MathUtils.smoothstep(-p.y, -0.05, 0.08))], [tail, C('#d8d8d8')], [fin, C('#a0a0a0')]])
-}
-
 // ---------------------------------------------------------------- materials
 
 // A standard material that sways in the current, rooted at each instance's
@@ -347,23 +313,6 @@ transformed.x += sin(swayTime + position.y * 2.2) * swayBend;
 transformed.z += sin(swayTime * 0.8 + position.y * 1.7 + 1.3) * swayBend * 0.6;`)
     }
     material.customProgramCacheKey = () => 'reef-sway'
-    return material
-}
-
-// Fish bodies flex side to side, more toward the tail.
-function fishMaterial() {
-    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.45, side: THREE.DoubleSide })
-    material.onBeforeCompile = shader => {
-        shader.uniforms.time = { value: 0 }
-        material.userData.shader = shader
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nuniform float time;')
-            .replace('#include <begin_vertex>', `#include <begin_vertex>
-vec3 fishRoot = instanceMatrix[3].xyz;
-float fishTail = smoothstep(0.1, -0.36, position.z);
-transformed.x += sin(time * 11.0 + fishRoot.x * 3.0 + fishRoot.y * 5.0 - position.z * 9.0) * 0.045 * (0.25 + fishTail);`)
-    }
-    material.customProgramCacheKey = () => 'reef-fish-swim'
     return material
 }
 
@@ -437,11 +386,11 @@ normal = normalize(normal + (viewMatrix * vec4(-rippleSlope.x, 0.0, -rippleSlope
 float caustic = reefCaustics(vCausticWorld.xz, time);
 float fade = 1.0 - smoothstep(18.0, 40.0, length(vCausticWorld.xz - vec2(0.0, -12.0)));
 caustic *= 0.7 + 0.3 * rippleHeight * rippleAmount;
-totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.16 * fade * causticLight + vec3(0.02, 0.05, 0.06);
+totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.42 * fade * causticLight + vec3(0.02, 0.05, 0.06);
 float plankton = pow(kitNoise(vec3(vCausticWorld.xz * 3.0, time * 0.6)), 6.0) * (0.6 + 0.4 * sin(time * 2.0 + vCausticWorld.x));
 totalEmissiveRadiance += vec3(0.15, 0.95, 0.85) * plankton * causticTide * 1.6;`)
     }
-    material.customProgramCacheKey = () => 'reef-caustics-web-3'
+    material.customProgramCacheKey = () => 'reef-caustics-web-4'
     return material
 }
 
@@ -772,171 +721,6 @@ function Boulders({ quality }) {
     return <group>
         {rocks.map((items, index) => <Instances key={index} geometry={shapes[index]} material={material} items={items} />)}
         <Instances geometry={barnacle} material={barnacleMaterial} items={barnacles} />
-    </group>
-}
-
-// Schools circling the dome: each fish keeps its place in its school, which
-// itself breathes and rolls as it swims.
-function Fish({ quality }) {
-    const count = quality === 'high' ? 160 : 70
-    const mesh = useRef(null)
-    const geometry = useMemo(() => fishGeometry(), [])
-    const material = useMemo(() => fishMaterial(), [])
-    useShaderTime([material])
-    const schools = useMemo(() => {
-        const random = seeded(71)
-        return Array.from({ length: count }, (_, index) => {
-            const school = index % 5
-            return { school, offset: new THREE.Vector3((random() - 0.5) * 2.6, (random() - 0.5) * 1.3, (random() - 0.5) * 2.6), phase: random() * 0.25, size: 0.8 + random() * 0.4,
-                colour: ['#ffd23f', '#5ad1ff', '#ff7b54', '#c0e8ff', '#9aff7a'][school] }
-        })
-    }, [count])
-    useLayoutEffect(() => {
-        schools.forEach((item, index) => mesh.current?.setColorAt(index, new THREE.Color(item.colour)))
-        if (mesh.current?.instanceColor) mesh.current.instanceColor.needsUpdate = true
-    }, [schools])
-    const scratch = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), ahead: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0),
-        offset: new THREE.Vector3(), scale: new THREE.Matrix4() }), [])
-    useFrame(({ clock }) => {
-        if (!mesh.current) return
-        const t = clock.elapsedTime
-        const { matrix, position, ahead, up, offset, scale } = scratch
-        schools.forEach((item, index) => {
-            const speed = [0.12, -0.09, 0.15, -0.07, 0.1][item.school]
-            const radius = [17, 20, 23, 19, 15.5][item.school]
-            const height = [3, 6, 4.5, 8, 2][item.school]
-            const angle = t * speed + item.school * 1.7 + item.phase
-            const breathe = 1 + 0.25 * Math.sin(t * 0.4 + item.school)
-            offset.copy(item.offset).multiplyScalar(breathe).applyAxisAngle(up, t * 0.2 + item.school)
-            const loop = (a, target) => target.set(Math.cos(a) * radius, height + Math.sin(a * 2 + item.school) * 1.2, -12 + Math.sin(a) * radius * 1.1).add(offset)
-            loop(angle, position)
-            loop(angle + Math.sign(speed) * 0.02, ahead)
-            matrix.lookAt(ahead, position, up)
-            matrix.multiply(scale.makeScale(item.size, item.size, item.size))
-            matrix.setPosition(position)
-            mesh.current.setMatrixAt(index, matrix)
-        })
-        mesh.current.instanceMatrix.needsUpdate = true
-    })
-    return <instancedMesh ref={mesh} args={[geometry, material, count]} frustumCulled={false}><InstanceColors count={count} /></instancedMesh>
-}
-
-function MantaRay() {
-    const ray = useRef(null)
-    const wings = useRef([])
-    const body = useMemo(() => {
-        const shape = new THREE.Shape()
-        shape.moveTo(0, 1.4)
-        shape.quadraticCurveTo(0.7, 0.5, 2.6, -0.2)
-        shape.quadraticCurveTo(0.8, -0.3, 0.3, -1.0)
-        shape.lineTo(0, -1.1)
-        return new THREE.ShapeGeometry(shape, 12)
-    }, [])
-    // Mottled, faintly spotted skin (it glides, so the detail rides with it).
-    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#2c3a44', roughness: 0.6, side: THREE.DoubleSide }), 'stone',
-        { local: true, scale: 2, mottle: 0.45, pits: 0.3, grime: 0.3, grimeColor: '#c8d4dc', bump: 0.2 }), [])
-    useFrame(({ clock }) => {
-        if (!ray.current) return
-        const t = clock.elapsedTime * 0.05
-        ray.current.position.set(Math.cos(t) * 26, 13 + Math.sin(t * 3) * 1.5, -12 + Math.sin(t) * 30)
-        ray.current.rotation.y = -t + Math.PI
-        const flap = Math.sin(clock.elapsedTime * 1.3) * 0.35
-        if (wings.current[0]) wings.current[0].rotation.z = flap
-        if (wings.current[1]) wings.current[1].rotation.z = -flap
-    })
-    return <group ref={ray} scale={1.6}>
-        <mesh ref={element => { wings.current[0] = element }} geometry={body} material={material} rotation={[-Math.PI / 2, 0, 0]} />
-        <mesh ref={element => { wings.current[1] = element }} geometry={body} material={material} rotation={[-Math.PI / 2, 0, 0]} scale={[-1, 1, 1]} />
-        <mesh material={material} position={[0, 0, 1.4]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.03, 0.01, 1.8, 4]} /></mesh>
-    </group>
-}
-
-// A sea turtle gliding a slow loop around the dome.
-function Turtle() {
-    const turtle = useRef(null)
-    const flippers = useRef([])
-    const shell = shellTexture()
-    const carapace = useMemo(() => new THREE.MeshStandardMaterial({ map: shell, ...reliefMaps(shell, { strength: 2.5, roughness: [0.7, 0.4] }) }), [shell])
-    // Scaly, leathery skin.
-    const skin = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#7a8456', roughness: 0.7 }), 'stone',
-        { local: true, scale: 22, mottle: 0.4, pits: 0.6, grime: 0.3, grimeColor: '#2a3020', bump: 0.6 }), [])
-    useFrame(({ clock }) => {
-        if (!turtle.current) return
-        const t = clock.elapsedTime * 0.06 + 2
-        turtle.current.position.set(Math.cos(t) * 19, 5.5 + Math.sin(t * 2) * 1.2, -12 + Math.sin(t) * 22)
-        turtle.current.rotation.set(Math.sin(t * 2) * 0.1, -t, 0)
-        const stroke = Math.sin(clock.elapsedTime * 1.1)
-        flippers.current.forEach((flipper, index) => {
-            if (!flipper) return
-            const side = index % 2 ? 1 : -1
-            flipper.rotation.z = side * (index < 2 ? stroke * 0.6 : stroke * 0.25)
-        })
-    })
-    return <group ref={turtle} scale={1.4}>
-        <mesh material={carapace} scale={[0.55, 0.22, 0.7]}><sphereGeometry args={[1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
-        <mesh material={skin} scale={[0.52, 0.08, 0.66]}><sphereGeometry args={[1, 18, 8]} /></mesh>
-        <mesh material={skin} position={[0, 0.02, 0.0]} scale={[0.13, 0.11, 0.18]}>
-            <sphereGeometry args={[1, 12, 8]} />
-        </mesh>
-        <mesh material={skin} position={[0, 0.04, 0.82]} scale={[0.13, 0.1, 0.17]}><sphereGeometry args={[1, 12, 8]} /></mesh>
-        {[[-1, 0.35, 0.8], [1, 0.35, 0.8], [-1, -0.45, 0.4], [1, -0.45, 0.4]].map(([side, z, size], index) => <group key={index}
-            ref={element => { flippers.current[index] = element }} position={[side * 0.45, 0, z]}>
-            <mesh material={skin} position={[side * 0.3 * size, 0, -0.08]} rotation={[0, side * -0.5, 0]} scale={[0.38 * size, 0.035, 0.13 * size]}>
-                <sphereGeometry args={[1, 12, 6]} />
-            </mesh>
-        </group>)}
-    </group>
-}
-
-// Jellyfish pulsing as they drift, glowing softly.
-function Jellyfish({ quality }) {
-    const count = quality === 'high' ? 9 : 5
-    const bells = useRef(null)
-    const tentacles = useRef(null)
-    const bell = useMemo(() => new THREE.SphereGeometry(0.4, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), [])
-    const strands = useMemo(() => {
-        const parts = []
-        for (let index = 0; index < 10; index += 1) {
-            const angle = index / 10 * Math.PI * 2
-            const r = index % 2 ? 0.3 : 0.12
-            const points = Array.from({ length: 8 }, (_, step) => new THREE.Vector3(Math.cos(angle) * r * (1 - step * 0.05) + Math.sin(step + index) * 0.05, -step * 0.22,
-                Math.sin(angle) * r * (1 - step * 0.05)))
-            parts.push([new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 12, index % 2 ? 0.008 : 0.025, 3), C('#ffffff')])
-        }
-        return bake(parts)
-    }, [])
-    const bellMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ff9ee0', transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false,
-        side: THREE.DoubleSide }), [])
-    const strandMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#d9a8ff', transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }), [])
-    const jellies = useMemo(() => {
-        const random = seeded(93)
-        return Array.from({ length: count }, (_, index) => {
-            const angle = index / count * Math.PI * 2 + random()
-            const radius = 1.15 + random() * 0.6
-            return { x: Math.cos(angle) * DOME.rx * radius, z: DOME.z + Math.sin(angle) * DOME.rz * radius, y: 3 + random() * 7, phase: random() * 10, size: 0.7 + random() * 0.8 }
-        })
-    }, [count])
-    const scratch = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3() }), [])
-    useFrame(({ clock }) => {
-        if (!bells.current || !tentacles.current) return
-        const t = clock.elapsedTime
-        const { matrix, position, quaternion, scale } = scratch
-        jellies.forEach((jelly, index) => {
-            const beat = Math.sin(t * 1.6 + jelly.phase)
-            position.set(jelly.x + Math.sin(t * 0.1 + jelly.phase) * 1.5, jelly.y + Math.sin(t * 0.25 + jelly.phase) * 1.2 + beat * 0.08, jelly.z)
-            scale.set(jelly.size * (1 + beat * 0.12), jelly.size * (1 - beat * 0.15), jelly.size * (1 + beat * 0.12))
-            matrix.compose(position, quaternion, scale)
-            bells.current.setMatrixAt(index, matrix)
-            scale.set(jelly.size, jelly.size * (1 + beat * 0.08), jelly.size)
-            matrix.compose(position, quaternion, scale)
-            tentacles.current.setMatrixAt(index, matrix)
-        })
-        bells.current.instanceMatrix.needsUpdate = true
-        tentacles.current.instanceMatrix.needsUpdate = true
-    })
-    return <group>
-        <instancedMesh ref={bells} args={[bell, bellMaterial, count]} frustumCulled={false} renderOrder={6} />
-        <instancedMesh ref={tentacles} args={[strands, strandMaterial, count]} frustumCulled={false} renderOrder={6} />
     </group>
 }
 
@@ -1481,7 +1265,7 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     // Obstacles 11 tank, 12 periscope.
     const [tank, scope] = [theme.obstacles[11], theme.obstacles[12]]
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#cfefff', transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.1, depthWrite: false }), [])
-    const water = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a9ab8', transparent: true, opacity: 0.38, roughness: 0.1, emissive: '#0e5a70', emissiveIntensity: 0.7,
+    const water = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a9ab8', transparent: true, opacity: 0.2, roughness: 0.1, emissive: '#0e5a70', emissiveIntensity: 0.7,
         depthWrite: false }), [])
     // Hemp rope: twisted fibres, salt-stained.
     const rope = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#b49a6a', roughness: 0.95 }), 'wool', { scale: 30, grain: 0.7, grime: 0.3, grimeColor: '#5a4a30' }), [])
@@ -1491,21 +1275,18 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     // Sand in the bottom of the tank.
     const tankSand = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d8c89c', roughness: 0.9 }), 'stone', { scale: 30, pits: 0.3, sparkle: 0.4, bump: 0.3 }), [])
     const coil = useMemo(() => ropeGeometry(), [])
-    const fish = useRef(null)
-    const fishGeometryTiny = useMemo(() => tinyFishGeometry(), [])
-    const fishMaterialTiny = useMemo(() => new THREE.MeshStandardMaterial({ color: '#ff9a30', roughness: 0.35, metalness: 0.2, emissive: '#a04a00', emissiveIntensity: 0.6,
-        side: THREE.DoubleSide }), [])
+    const fish = useSwimmers('anthias', FISH.anthias, 5)
     // The cabinet, a rock and swaying weed in the tank, and the periscope's tripod.
     const furniture = useMemo(() => ({ cabinet: cabinetParts(), tripod: tripodGeometry(1.1, 0.42), stone: rockGeometry(7, 1, 1, 0.7) }), [])
     const weed = useMemo(() => swayMaterial({ color: '#4a8a3a', roughness: 0.6, side: THREE.DoubleSide, emissive: '#10300c', emissiveIntensity: 0.6 }, { amount: 0.6, speed: 1.1 }), [])
     const weedGeometry = useMemo(() => kelpGeometry(), [])
     const weeds = useMemo(() => [[-0.42, -0.1, 0.32], [-0.3, 0.08, 0.24], [0.4, 0.06, 0.28], [0.12, -0.12, 0.2], [-0.05, 0.1, 0.16]].map(([x, z, h], index) => ({
-        position: [x, 0.8, z], rotation: [0, index * 1.3, 0], scale: [0.22, h, 0.22] })), [])
+        position: [x, 0.8, z], rotation: [0, index * 1.3, 0], scale: [0.13, h * 1.35, 0.13] })), [])
     useShaderTime([weed])
     useLayoutEffect(() => () => {
-        fishGeometryTiny.dispose(); fishMaterialTiny.dispose(); furniture.cabinet.wood.dispose(); furniture.cabinet.metal.dispose(); furniture.tripod.dispose()
+        furniture.cabinet.wood.dispose(); furniture.cabinet.metal.dispose(); furniture.tripod.dispose()
         furniture.stone.dispose(); weed.dispose(); weedGeometry.dispose()
-    }, [fishGeometryTiny, fishMaterialTiny, furniture, weed, weedGeometry])
+    }, [furniture, weed, weedGeometry])
     const scratch = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), ahead: new THREE.Vector3(), up: new THREE.Vector3(0, 1, 0),
         swim: new THREE.Vector3(), dart: new THREE.Vector3() }), [])
     // Feeding time: flakes drift down from the surface and the fish dart up
@@ -1526,9 +1307,9 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
         },
     })
     useFrame(({ clock }, delta) => {
-        if (!fish.current) return
         const t = clock.elapsedTime
-        const { matrix, position, ahead, up, swim, dart } = scratch
+        const { matrix, position, ahead, swim, dart } = scratch
+        const strokes = fish.userData.swim
         const age = seconds() - feed.start
         // Eased toward, so a second feeding mid-meal never makes them jump.
         const hungry = age > 0.4 && age < FEED_SECONDS - 2 ? 1 : 0
@@ -1548,11 +1329,12 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
             }
             at(t, position)
             at(t + 0.05, ahead)
-            matrix.lookAt(ahead, position, up)
-            matrix.setPosition(position)
-            fish.current.setMatrixAt(index, matrix)
+            pose(matrix, position, ahead.sub(position), 0, 0.27)
+            fish.setMatrixAt(index, matrix)
+            strokes.setXYZW(index, t * (9 + 6 * hunger) + index * 2, 0.9, 1, 0.6 * Math.sin(t * 0.5 + index * 1.9))
         }
-        fish.current.instanceMatrix.needsUpdate = true
+        fish.instanceMatrix.needsUpdate = true
+        strokes.needsUpdate = true
     })
     // Coral, anemones and shells clustered along the inside of the glass, and
     // rippled sand drifted against its foot.
@@ -1606,9 +1388,9 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
                 <boxGeometry args={[0.035, 0.6, 0.035]} />
             </mesh>)}
             <mesh material={brass} position={[0, 1.33, 0]}><boxGeometry args={[1.26, 0.04, 0.54]} /></mesh>
-            <instancedMesh ref={fish} args={[fishGeometryTiny, fishMaterialTiny, 5]} frustumCulled={false} />
+            <primitive object={fish} />
             <Burst burst={flakes} position={[0, 1.22, 0]} {...TANK_FLAKES} />
-            <Glow position={[0, 1.05, 0]} color="#6fe8ff" size={1.8} opacity={0.35} />
+            <Glow position={[0, 1.05, 0]} color="#6fe8ff" size={1.8} opacity={0.12} />
         </group>
         {/* A brass periscope on its tripod, angled up through the glass. */}
         <group position={[scope.position[0], 0, scope.position[2]]} rotation={[0, 0.7, 0]}>
@@ -1782,10 +1564,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
         <Kelp quality={quality} />
         <Boulders quality={quality} />
         <Corals quality={quality} planters={planters} />
-        <Fish quality={quality} />
-        <MantaRay />
-        <Turtle />
-        <Jellyfish quality={quality} />
+        <ReefSwimmers quality={quality} />
         <FloorScatter quality={quality} theme={theme} />
         <SeaGrass quality={quality} theme={theme} />
         {/* God rays slanting down from the surface, kept to the sides of the view. */}
@@ -1801,6 +1580,8 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
 
 // The heavy ground cover, built in idle time once the theme has loaded.
 prebuildWhenIdle([
+    ...Object.keys(FISH).map(kind => () => prebuilt(`reef-swimmer:${kind}`, FISH[kind])), () => prebuilt('reef-swimmer:manta', mantaGeometry),
+    () => prebuilt('reef-swimmer:turtle', turtleGeometry), () => prebuilt('reef-swimmer:shark', sharkGeometry),
     () => prebuilt('reef-seagrass', () => seagrassGeometry(7)),
     ...KELP_HEIGHTS.map((_, index) => () => kelpForest(index)),
     () => prebuilt('reef-boulder:0', () => boulderGeometry(141)),
