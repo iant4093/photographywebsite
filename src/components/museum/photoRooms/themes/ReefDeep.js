@@ -160,11 +160,12 @@ function fanLimbs(seed, size) {
     return parts
 }
 
-function pinnacleParts(seed, height, radius) {
+// `seen`: how much grows on it (those behind the way in, or half hidden, get less).
+function pinnacleParts(seed, height, radius, seen = 1) {
     const random = seeded(seed)
     const skin = pinnacleShape(seed, height, radius)
-    const around = 26
-    const rows = Math.round(height * 2.6)
+    const around = 20
+    const rows = Math.round(height * 1.9)
     const shape = new THREE.PlaneGeometry(1, 1, around, rows)
     const position = shape.getAttribute('position')
     for (let row = 0; row <= rows; row += 1) for (let step = 0; step <= around; step += 1) {
@@ -182,7 +183,7 @@ function pinnacleParts(seed, height, radius) {
         return [p.addScaledVector(out, -sink), out]
     }
     // Sea fans along its edges, standing out into the current and leaning up.
-    const fans = Math.round(4 + height * 0.45)
+    const fans = Math.round((4 + height * 0.45) * seen)
     for (let k = 0; k < fans; k += 1) {
         const turn = k * 2.4 + random()
         const up = 0.3 + 0.68 * ((k + random() * 0.6) / fans)
@@ -194,7 +195,7 @@ function pinnacleParts(seed, height, radius) {
         for (const geometry of fanLimbs(seed * 31 + k, size)) parts.push([geometry.applyMatrix4(matrix), colour])
     }
     // Barrel and tube sponges in clumps, and soft corals swelling from every ledge.
-    for (let k = 0; k < Math.round(7 + height); k += 1) {
+    for (let k = 0; k < Math.round((7 + height) * seen); k += 1) {
         const [p, out] = at(0.12 + random() * 0.84, random() * Math.PI * 2, 0.05)
         const colour = GROWTH[(k * 2 + seed) % GROWTH.length]
         const s = 0.16 + random() * 0.3
@@ -245,7 +246,7 @@ export function wreckMatrix() {
 
 export const wreckGeometry = () => bake(wreckParts()).applyMatrix4(wreckMatrix())
 export const pinnacleGeometry = () => {
-    const parts = PINNACLES.map(([x, z, height, radius, seed]) => bake(pinnacleParts(seed, height, radius)).translate(x, 0, z))
+    const parts = PINNACLES.map(([x, z, height, radius, seed], index) => bake(pinnacleParts(seed, height, radius, index < 3 ? 1 : 0.5)).translate(x, 0, z))
     parts.push(bake(archParts()).rotateY(ARCH.turn).translate(ARCH.x, 0, ARCH.z))
     return mergeGeometries(parts, false)
 }
