@@ -7,7 +7,7 @@ import { prefersReducedMotion } from './roomAmbience'
 import { crabGeometry, FISH, mantaGeometry, sharkGeometry, swimmerLight, turtleGeometry } from './ReefCreatures'
 import { jellyfish } from './ReefJelly'
 import { reefThreats, useSwimmers } from './ReefSwimmerSet'
-import { CRABS, createSchool, GLASS, mantaPath, pose, schoolPath, stepSchool } from './ReefSwim'
+import { clearOfGlass, CRABS, createSchool, GLASS, mantaPath, pose, schoolPath, stepSchool } from './ReefSwim'
 
 // Everything alive outside the Reef Dome's glass, and the crabs on the sand
 // within: schools of four kinds of fish, a reef shark they scatter from, a
@@ -102,7 +102,7 @@ function Shark({ threats, schools }) {
     const reduced = useMemo(() => prefersReducedMotion(), [])
     // Unhurried, until a school comes within reach: then it drives straight
     // through the heart of it and the fish fly apart.
-    const state = useCruiser(mesh, { path: (u, out) => schoolPath(SHARK, u, out), pace: 0.075, start: 0.6, size: 1, lean: 0.9, reach: 4.6 }, (t, dt, at) => {
+    const state = useCruiser(mesh, { path: (u, out) => schoolPath(SHARK, u, out), pace: 0.075, start: 0.6, size: 1.45, lean: 0.9, reach: 4.9 }, (t, dt, at) => {
         schoolPath(SHARK, at.u, hunt.beat)
         if (!hunt.prey && !reduced && t > hunt.next) {
             let nearest = 9
@@ -114,7 +114,9 @@ function Shark({ threats, schools }) {
         }
         const p = (t - hunt.start) / HUNT_SECONDS
         if (hunt.prey) {
-            schoolPath(hunt.prey, hunt.prey.u, swim.push).sub(hunt.beat).multiplyScalar(lunge(p))
+            schoolPath(hunt.prey, hunt.prey.u, swim.push).sub(hunt.beat).multiplyScalar(lunge(p)).add(hunt.beat)
+            // Round the dome, never through it.
+            clearOfGlass(swim.push).sub(hunt.beat)
             if (p >= 1) { hunt.prey = null; hunt.next = t + 9 + 9 * ((t * 3.7) % 1); swim.push.set(0, 0, 0) }
         }
         hunt.drive += ((hunt.prey && p < 0.6 ? 1 : 0) - hunt.drive) * (1 - Math.exp(-dt * 3.5))

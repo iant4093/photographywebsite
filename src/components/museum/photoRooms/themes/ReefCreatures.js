@@ -283,13 +283,13 @@ export function sharkGeometry() {
     const at = t => 1.1 - 1.95 * t
     const radius = t => 0.2 * Math.sin(Math.PI * Math.min(1, t * 0.9 + 0.04) ** 0.72) ** 0.9 * (1 - 0.35 * t) + 0.022
     const flexAt = z => [0.02 + 0.34 * smoothstep(-z, -0.7, 1.15) ** 1.7, 0, (1.1 - z) * 1.9]
-    const grey = C('#5d7280')
+    const grey = C('#44596a')
     const body = skin(20, 14, (t, v) => {
         const a = v * Math.PI * 2
         const r = radius(t)
         const y = Math.cos(a) * r * (Math.cos(a) > 0 ? 1 : 0.8)
         const z = at(t)
-        const colour = mix('#e9f0f0', '#526774', smoothstep(Math.cos(a) + 0.1 * Math.sin(t * 9), -0.12, 0.12))
+        const colour = mix('#e9f0f0', '#3a4e5e', smoothstep(Math.cos(a) + 0.1 * Math.sin(t * 9), -0.12, 0.12))
         if (t > 0.86) colour.lerp(grey, smoothstep(t, 0.86, 0.94))
         if (t > 0.27 && t < 0.37 && Math.abs(Math.cos(a)) < 0.55 && Math.sin(t * 330) > 0.4) colour.multiplyScalar(0.45)
         if (t < 0.13 && t > 0.05 && Math.cos(a) < -0.55 && Math.cos(a) > -0.75) colour.set('#4a3038')

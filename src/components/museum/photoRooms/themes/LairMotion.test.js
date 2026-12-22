@@ -1,8 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { LAVA_FALLS, lavaGeometry } from './LairLava'
 import { swingLamp } from './LairReefShapes'
+import { ALARM_SECONDS, alarmLevel, createAlarm } from './LairSilo'
 
 describe('the lair in motion', () => {
+    it('sounds the alarm for a press or for the rocket, and calms again', () => {
+        const alarm = createAlarm()
+        expect(alarmLevel(alarm, 10)).toBe(0)
+        alarm.start = 10
+        expect(alarmLevel(alarm, 11)).toBe(1)
+        expect(alarmLevel(alarm, 10 + ALARM_SECONDS + 0.1)).toBe(0)
+        // The countdown raises it by itself, and lets it go.
+        alarm.drill = 0.6
+        expect(alarmLevel(alarm, 100)).toBe(0.6)
+        alarm.drill = 0
+        expect(alarmLevel(alarm, 100)).toBe(0)
+    })
+
     it('swings a lamp and lets it settle, never past its stop', () => {
         const lamp = { x: 0, z: 0, speedX: 0, speedZ: 0, stiffness: 7 }
         let widest = 0

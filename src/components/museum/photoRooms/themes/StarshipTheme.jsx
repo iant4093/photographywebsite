@@ -341,7 +341,7 @@ function Planet({ drive }) {
     useFrame((_, delta) => { if (group.current) group.current.rotation.y += Math.min(delta, 0.05) * 0.024 })
     return <group ref={root} position={[-38, -14, -125]} rotation={[0.25, 0, 0.32]}>
         <group ref={group}>
-            <mesh material={surface}><sphereGeometry args={[36, 96, 64]} /></mesh>
+            <mesh material={surface}><sphereGeometry args={[36, 72, 48]} /></mesh>
         </group>
         <mesh material={atmosphere} scale={1.06}><sphereGeometry args={[36, 64, 48]} /></mesh>
         <mesh geometry={ring} material={ringMaterial} rotation={[Math.PI / 2 - 0.2, 0, 0]} />

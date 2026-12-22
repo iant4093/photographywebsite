@@ -223,7 +223,7 @@ export function drumGeometry() {
         [0.286, 0.285], [0.297, 0.297], [0.297, 0.307], [0.286, 0.319],
         [0.286, 0.56], [0.297, 0.572], [0.297, 0.582], [0.286, 0.594],
         [0.286, 0.84], [0.292, 0.852], [0.294, 0.87], [0.282, H], [0.268, 0.872], [0.262, 0.862], [0.001, 0.862]]
-    const body = lathe(profile, 24)
+    const body = lathe(profile, 20)
     const position = body.getAttribute('position')
     const uv = body.getAttribute('uv')
     for (let index = 0; index < position.count; index += 1) uv.setY(index, position.getY(index) / H)
@@ -233,9 +233,8 @@ export function drumGeometry() {
 
 // ---------------------------------------------------------------- torpedo
 
-// The torpedo: a turned body with a fuse at the nose, guide studs, lifting
-// lugs, cruciform bevelled fins, a shroud ring and a four-bladed screw. Nose
-// along -z, 2.92 m long, centred.
+// The torpedo, nose along -z, 2.92 m long, centred: a turned hull, and the
+// studs, lugs, fins, shroud ring and four-bladed screw fixed to it.
 // The hull (nose toward -z), its skin mapped by length so stencils keep their shape.
 export function torpedoHull() {
     const profile = [[0.001, 0], [0.03, 0.005], [0.05, 0.03], [0.16, 0.06], [0.23, 0.12], [0.285, 0.22], [0.32, 0.34], [0.335, 0.44], [0.34, 0.55], [0.34, 2.3], [0.3, 2.56],

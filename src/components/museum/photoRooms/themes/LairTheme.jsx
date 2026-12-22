@@ -1016,7 +1016,7 @@ function Silo({ quality, ambience }) {
         return merge(parts)
     }, [cx, cz])
     const lintel = useMemo(() => scaleUV(new THREE.PlaneGeometry(5.8, 0.5), 5.8 / 0.5, 1), [])
-    // Bulkhead lamps on the shaft wall, ringed at intervals: a glowing lens in a cage of steel.
+    // Bulkhead lamps on the shaft wall, ringed at intervals: a glowing lens between steel caps.
     const lamps = useMemo(() => {
         const items = []
         // Between the ribs (at -6, 0, 6 and 12).
@@ -1030,11 +1030,10 @@ function Silo({ quality, ambience }) {
         }
         return items
     }, [cx, cz, radius])
-    const lamp = useMemo(() => new THREE.CylinderGeometry(0.1, 0.13, 0.3, 8, 1).translate(-0.14, 0, 0), [])
+    const lamp = useMemo(() => new THREE.CylinderGeometry(0.1, 0.13, 0.3, 6, 1, true).translate(-0.14, 0, 0), [])
     const cage = useMemo(() => merge([
         { geometry: new THREE.BoxGeometry(0.06, 0.62, 0.42), position: [-0.02, 0, 0] },
         ...[0.2, -0.2].map(y => ({ geometry: new THREE.BoxGeometry(0.3, 0.07, 0.34), position: [-0.15, y, 0] })),
-        { geometry: new THREE.BoxGeometry(0.03, 0.4, 0.03), position: [-0.29, 0, 0] },
     ]), [])
     const frame = useMemo(() => scaleUV(new THREE.PlaneGeometry(1.0, 7.8), 1, 7.8 / 0.42 / 2.4), [])
     return <group>

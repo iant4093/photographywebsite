@@ -537,7 +537,7 @@ function Kelp({ quality }) {
     const items = useMemo(() => {
         const random = seeded(14)
         const items = [[], [], []]
-        for (let index = 0; index < (quality === 'high' ? 62 : 28); index += 1) {
+        for (let index = 0; index < (quality === 'high' ? 54 : 26); index += 1) {
             const angle = random() * Math.PI * 2
             const radius = 18 + random() ** 0.8 * 20
             const tone = 0.75 + random() * 0.5

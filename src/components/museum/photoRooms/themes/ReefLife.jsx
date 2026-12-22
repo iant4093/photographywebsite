@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Particles } from '../kit'
 import { FISH, swimmerLight, whaleGeometry } from './ReefCreatures'
-import { pose } from './ReefSwim'
+import { pose, WHALE_ROUTE } from './ReefSwim'
 import { reefThreats, useSwimmers } from './ReefSwimmerSet'
 import { playMuseumSound } from '../../museumSound'
 import {
@@ -28,11 +28,6 @@ const HAPPENINGS = [
 // ------------------------------------------------------------------ whale
 
 const WHALE_MARKS = [{ at: 2, volume: 0.9 }, { at: 15, volume: 0.7 }]
-
-// Out of the haze ahead, over the photo, round the shoulder of the dome and
-// down one side, close along the glass, its eye going by the visitors.
-const WHALE_ROUTE = new THREE.CatmullRomCurve3([[40, 13, -46], [22, 13.5, -36], [2, 13.2, -31], [-15.5, 10.6, -26], [-20.5, 7.4, -13], [-20.5, 7.0, 0], [-27, 9.5, 16], [-42, 13, 32]]
-    .map(point => new THREE.Vector3(...point)), false, 'centripetal')
 
 function Whale({ life, active, passing }) {
     const mesh = useSwimmers('whale', whaleGeometry, 1)
