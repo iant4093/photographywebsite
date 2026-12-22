@@ -35,19 +35,24 @@ export function museumScarfShape(points, neck, head, seed = 0) {
     // How far out the neck and collar come all round (24 ways), just where it is worn.
     const ways = 24
     const out = new Float32Array(ways).fill(0.05)
+    // The under turn hangs lower in front, over the points of an open collar.
+    const under = new Float32Array(ways).fill(0.05)
     const lean = (y, axis) => lerp(neck[axis], head[axis], clamp((y - neck.y) / Math.max(1e-3, head.y - neck.y), -0.5, 1))
     for (let i = 0; i < points.length; i += 3) {
         const y = points[i + 1]
-        if (y < neck.y + 0.005 || y > neck.y + 0.085) continue
+        if (y < neck.y - 0.04 || y > neck.y + 0.085) continue
         const x = points[i] - lean(y, 'x')
         const z = points[i + 2] - lean(y, 'z')
         const far = Math.hypot(x, z)
         // Shoulders, not neck; but an open collar's points stand further out than that in front.
-        if (far > (z > 0.015 ? 0.14 : 0.094)) continue
         const way = Math.floor((Math.atan2(x, z) / TAU + 1) * ways) % ways
+        if (z > 0.72 * Math.abs(x) && far < 0.128) under[way] = Math.max(under[way], far)
+        if (y < neck.y + 0.005) continue
+        if (far > (z > 0.015 ? 0.14 : z > -0.03 && y > neck.y + 0.028 ? 0.125 : 0.094)) continue
         out[way] = Math.max(out[way], far)
+        under[way] = Math.max(under[way], far)
     }
-    const reach = angle => {
+    const reach = (out, angle) => {
         const at = ((angle / TAU + 1) % 1) * ways - 0.5
         const low = Math.floor(at)
         const of = way => Math.max(out[(way + ways) % ways], out[(way + ways - 1) % ways] * 0.94, out[(way + 1) % ways] * 0.94)
@@ -75,14 +80,14 @@ export function museumScarfShape(points, neck, head, seed = 0) {
         }
     }
     // Two turns round the neck, the under one wider and lower in front, bunched here and slack there.
-    for (const turn of [{ y: 0.01, drop: 0.036, thick: 0.017, tall: 0.031, over: 0.004, phase: 6 * random(), tilt: 0.008 * hand },
-        { y: 0.046, drop: 0.026, thick: 0.0145, tall: 0.027, over: -0.003, phase: 6 * random(), tilt: -0.013 * hand }]) {
+    for (const turn of [{ round: under, y: 0.012, drop: 0.032, thick: 0.017, tall: 0.033, over: 0.011, phase: 6 * random(), tilt: 0.008 * hand },
+        { round: out, y: 0.046, drop: 0.026, thick: 0.0145, tall: 0.027, over: -0.003, phase: 6 * random(), tilt: -0.013 * hand }]) {
         const close = grid(ROUND, TUBE)
         for (let row = 0; row <= ROUND; row += 1) {
             const angle = row / ROUND * TAU
             const bunch = 1 + 0.13 * Math.sin(5 * angle + turn.phase) + 0.09 * Math.sin(8 * angle + 2 * turn.phase)
             const y = neck.y + turn.y - turn.drop * (0.5 + 0.5 * Math.cos(angle)) + turn.tilt * Math.sin(angle)
-            const from = reach(angle) + turn.over + turn.thick * 0.72
+            const from = reach(turn.round, angle) + turn.over + turn.thick * 0.72
             for (let column = 0; column <= TUBE; column += 1) {
                 const round = column / TUBE * TAU
                 const far = from + Math.cos(round) * turn.thick * bunch
