@@ -1830,4 +1830,5 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
     </group>
 }
 
-prebuildWhenIdle([() => prebuilt('lair-cave', caveGeometries), () => prebuilt('lair-lava:true', () => lavaGeometry(true))])
+// (The big painted sheets too: they are drawn on the main thread.)
+prebuildWhenIdle([rockTexture, deckTexture, deckMarksTexture, () => prebuilt('lair-cave', caveGeometries), () => prebuilt('lair-lava:true', () => lavaGeometry(true))])
