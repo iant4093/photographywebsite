@@ -119,7 +119,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         // stations' screens are real lights.
         pools: [[0, -9.4, 8, 8, '#3fd8ff', 0.1, 'ellipse', 0, true]],
         fog: { color: '#05070f', near: 40, far: 160 },
-        light: { reflections: 2.2, ambient: '#2a3a60', ambientIntensity: 0.5, sky: '#7fb6ff', ground: '#141a2c', hemiIntensity: 0.8,
+        light: { reflections: 2.2, ambient: '#34466e', ambientIntensity: 0.62, sky: '#8fc0ff', ground: '#1c2438', hemiIntensity: 1.05,
             sun: '#cfe3ff', sunIntensity: 1.6, sunPosition: [14, 13, -30] },
         // The ceiling's light panels first, then the crew stations' screens.
         points: [

@@ -211,27 +211,58 @@ function Comet({ state }) {
 // ------------------------------------------------------------------ an announcement
 
 // A chime, then the bridge lights dip while the ship speaks, the deck strips
-// glow amber, and everything comes back up.
-function Announcement({ state, life, anchor }) {
+// glow amber, and everything comes back up. It also has the room's own
+// lights in hand, so it carries hyperspace's light through the bridge.
+const WARP_BLUE = new THREE.Color('#3f74ff')
+const AMBER = new THREE.Color('#ff9a3a')
+
+// `sun`: phones have no shadow map, so the hull would let the full sun in; they get less of it.
+function Announcement({ state, life, anchor, drive, reduced, sun }) {
     const lights = useRoomLights(anchor)
-    useFrame(() => {
+    useFrame(({ clock }) => {
         if (!state.live) {
             life.lights = 1
             life.amber = 0
+            life.voice = 0
         } else {
             if (happeningStarted(state)) playMuseumSound('room-ship-chime', { at: [0, 6, -9], reach: 40 })
             if (happeningCue(state, 'after', 8.5)) playMuseumSound('room-ship-chime', { at: [0, 6, -9], reach: 40, volume: 0.5 })
             const t = state.elapsed
             const dip = THREE.MathUtils.smoothstep(t, 1.2, 2.4) * (1 - THREE.MathUtils.smoothstep(t, 7, 9))
-            life.lights = 1 - 0.45 * dip
+            life.lights = 1 - 0.78 * dip
             life.amber = dip * (0.6 + 0.4 * Math.sin(t * 3.2) ** 2)
+            // Words and the gaps between them.
+            life.voice = reduced ? 0.3 * dip : dip * (0.25 + 0.75 * Math.abs(Math.sin(t * 7.1) * Math.sin(t * 2.3 + 0.6)))
         }
         const room = lights.current
         if (!room) return
         for (let index = 0; index < 2; index += 1) {
             const light = room.points[index]
-            if (light && room.base.points[index]) light.intensity = room.base.points[index].intensity * life.lights
+            if (light && room.base.points[index]) light.intensity = room.base.points[index].intensity * life.lights * (1 - 0.45 * drive.current.warp)
         }
+        // In hyperspace the light at the windows is the tunnel's: blue, and
+        // beating as it streams by; each jump floods the bridge for a moment.
+        const { warp, flash } = drive.current
+        const beat = reduced ? 0.6 : 0.6 + 0.4 * Math.sin(clock.elapsedTime * 9) * Math.sin(clock.elapsedTime * 3.7)
+        const { directional, hemisphere, base } = room
+        if (directional) {
+            directional.color.copy(base.directional.color).lerp(WARP_BLUE, warp)
+            directional.intensity = base.directional.intensity * sun * (1 + warp * (3.4 * beat - 0.6) + 2.5 * flash)
+        }
+        if (hemisphere) {
+            hemisphere.color.copy(base.hemisphere.color).lerp(WARP_BLUE, 0.8 * warp)
+            hemisphere.intensity = base.hemisphere.intensity * (0.35 + 0.65 * life.lights + 0.7 * warp * beat + 1.4 * flash)
+        }
+        for (let index = 2; index < 4; index += 1) {
+            const light = room.points[index]
+            const was = room.base.points[index]
+            if (!light || !was) continue
+            light.color.copy(was.color).lerp(AMBER, Math.min(1, life.amber * 1.4)).lerp(WARP_BLUE, 0.7 * warp)
+            light.intensity = was.intensity * (1 + 1.2 * life.amber + 4 * warp * beat)
+        }
+        // The spot over the holotable takes its colour.
+        const spot = room.spots[0]
+        if (spot) spot.color.copy(room.base.spots[0].color).lerp(AMBER, Math.min(1, life.amber * 1.4))
     })
     return null
 }
@@ -243,14 +274,25 @@ uniform float time; uniform vec3 sunDirection; varying vec3 vNormalWorld; varyin
 ${GLSL_NOISE}
 void main() {
     vec3 p = normalize(vLocal);
-    float bands = kitFbm(vec3(p.x * 2.0, p.y * 9.0, p.z * 2.0) + vec3(time * 0.004, 0.0, 0.0));
-    float storms = kitFbm(p * 5.0 + 9.0);
-    vec3 colour = mix(vec3(0.16, 0.36, 0.56), vec3(0.55, 0.74, 0.86), bands);
-    colour = mix(colour, vec3(0.08, 0.22, 0.42), smoothstep(0.62, 0.8, storms) * 0.7);
-    // Polar caps.
-    colour = mix(colour, vec3(0.86, 0.9, 0.95), smoothstep(0.82, 0.92, abs(p.y)));
-    float light = max(dot(normalize(vNormalWorld), sunDirection), 0.0);
-    colour *= 0.03 + 0.85 * light;
+    // Dark seas under plates of blue ice, the ice split by long rust-stained cracks.
+    float land = kitFbm(p * 2.3 + 4.0);
+    float grain = kitFbm(p * 11.0 + land * 3.0);
+    float ice = smoothstep(0.44, 0.54, land + (grain - 0.5) * 0.25);
+    vec3 colour = mix(vec3(0.004, 0.03, 0.085), vec3(0.16, 0.34, 0.46) * (0.55 + 0.9 * grain), ice);
+    float crack = min(abs(kitNoise(p * 7.0 + grain) - 0.5), abs(kitNoise(p * 13.0 + 7.0) - 0.5) * 1.4);
+    colour = mix(colour, vec3(0.3, 0.1, 0.035), smoothstep(0.035, 0.004, crack) * ice * 0.85);
+    // Snow at the poles, ragged at its edge.
+    colour = mix(colour, vec3(0.62, 0.7, 0.78), smoothstep(0.7, 0.84, abs(p.y) + (grain - 0.5) * 0.3));
+    // Weather: bands of cloud drawn into long curls, their shadow a little to one side.
+    vec3 wind = p + 0.16 * vec3(kitNoise(p * 3.0 + time * 0.01), 0.0, kitNoise(p * 3.0 + 8.0));
+    float cloud = smoothstep(0.5, 0.74, kitFbm(vec3(wind.x * 3.0 + time * 0.012, wind.y * 7.5, wind.z * 3.0)));
+    colour = mix(colour, vec3(0.6, 0.68, 0.76), cloud * 0.85);
+    float day = dot(normalize(vNormalWorld), sunDirection);
+    float light = smoothstep(-0.03, 0.85, day);
+    colour *= 0.008 + 0.8 * light;
+    // Sunset round the terminator, and lights on the ice in the dark.
+    colour += vec3(0.55, 0.16, 0.05) * smoothstep(0.16, 0.0, abs(day - 0.03)) * (0.12 + 0.3 * cloud);
+    colour += vec3(1.0, 0.62, 0.25) * smoothstep(0.02, -0.12, day) * ice * step(0.84, kitNoise(p * 60.0)) * smoothstep(0.5, 0.7, kitNoise(p * 8.0)) * 0.9;
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -273,7 +315,7 @@ function PassingWorld({ state, life }) {
         vertexShader: 'varying vec3 vNormalView; void main(){ vNormalView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: RIM_FRAGMENT, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide, fog: false,
     }), [])
-    const sphere = useMemo(() => new THREE.SphereGeometry(40, 64, 48), [])
+    const sphere = useMemo(() => new THREE.SphereGeometry(44, 64, 48), [])
     useEffect(() => () => { surface.dispose(); rim.dispose(); sphere.dispose() }, [surface, rim, sphere])
     useFrame(({ clock }) => {
         const target = root.current
@@ -285,13 +327,14 @@ function PassingWorld({ state, life }) {
         }
         target.visible = true
         const p = state.progress
-        // Lit from the ship's side, so its day face shows through the glass.
-        sunDirection.set(-(state.roll < 0.5 ? 1 : -1) * 0.75, 0.3, 0.55).normalize()
+        // Lit from astern and a little to the ship's side: night lies across part
+        // of it, and the terminator creeps over as it goes by.
+        sunDirection.set(-(state.roll < 0.5 ? 1 : -1) * 0.42, 0.34, 0.84).normalize()
         // Ahead to astern past the side windows (the photo fills the great one), slowly turning.
         const side = state.roll < 0.5 ? 1 : -1
         // Within the camera's reach (220 m).
-        target.position.set(side * 135, -8 + 8 * Math.sin(p * Math.PI), -125 + 200 * THREE.MathUtils.smoothstep(p, 0, 1))
-        if (inner.current) inner.current.rotation.y = clock.elapsedTime * 0.01
+        target.position.set(side * 130, -8 + 8 * Math.sin(p * Math.PI), -125 + 200 * THREE.MathUtils.smoothstep(p, 0, 1))
+        if (inner.current) inner.current.rotation.y = clock.elapsedTime * 0.018
         // Swelling out of the distance as it comes on, dwindling as it goes.
         target.scale.setScalar(Math.max(0.02, THREE.MathUtils.smoothstep(p, 0, 0.18) * (1 - THREE.MathUtils.smoothstep(p, 0.82, 1))))
         surface.uniforms.time.value = clock.elapsedTime
@@ -306,12 +349,12 @@ function PassingWorld({ state, life }) {
 
 // ------------------------------------------------------------------ all of it
 
-export default function StarshipLife({ states, life, anchor }) {
+export default function StarshipLife({ states, life, anchor, drive, quality }) {
     const reduced = useMemo(() => prefersReducedMotion(), [])
     return <group>
         <Shuttle state={states['starship-shuttle']} reduced={reduced} />
         <Comet state={states['starship-comet']} />
-        <Announcement state={states['starship-announce']} life={life} anchor={anchor} />
+        <Announcement state={states['starship-announce']} life={life} anchor={anchor} drive={drive} reduced={reduced} sun={quality === 'high' ? 1 : 0.35} />
         <PassingWorld state={states['starship-flyby']} life={life} />
     </group>
 }

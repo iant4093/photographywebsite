@@ -11,7 +11,7 @@ import StarshipLife from './StarshipLife'
 import { fitText } from './auroraStarshipParts'
 import { Glows, useCooldown, useGlowSprite } from './auroraStarshipGlows'
 import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeometry, crateLabels, emitterBase, extinguisherCabinet, helmetGeometry, holotablePedestal, lockerGeometry, onFace, planterGeometry,
-    pylonGeometry, shuttleClearance, toolChestGeometry } from './starshipParts'
+    deckPaint, pylonGeometry, shuttleClearance, stagePanels, toolChestGeometry } from './starshipParts'
 import { asteroidGeometry, hologramMaterial, keyLampMaterial, keysTexture, passingTraffic, PLANET, RINGS, runwayMaterial, shipModel, STATION_HOLO, STATION_SCREEN, tableMaterial, WORLD_VERTEX } from './starshipDisplays'
 import { useHappenings } from './roomLife'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
@@ -100,8 +100,8 @@ function scaleUV(geometry, u, v) {
 
 // Hull plating: a random subdivision into panels, with seams, bolts, vents,
 // hatches and stencilled labels.
-const hullTexture = () => paintedTexture('ship-hull', 1024, (context, size, random) => {
-    speckle(context, size, random, { base: '#5d6470', flecks: ['#646b77', '#565d68', '#6b727e', '#4e545e'], count: 20000,
+const hullTexture = () => paintedTexture('ship-hull-2', 1024, (context, size, random) => {
+    speckle(context, size, random, { base: '#69727f', flecks: ['#717a87', '#616a76', '#7a8390', '#59616d'], count: 20000,
         blotches: [['rgba(0,0,0,0.1)', 30, 110], ['rgba(255,255,255,0.03)', 20, 90]] })
     const panels = []
     const split = (x, y, w, h, depth) => {
@@ -120,6 +120,20 @@ const hullTexture = () => paintedTexture('ship-hull', 1024, (context, size, rand
         const tone = -6 + random() * 10
         context.fillStyle = tone > 0 ? `rgba(255,255,255,${tone / 160})` : `rgba(0,0,0,${-tone / 90})`
         context.fillRect(x, y, w, h)
+        // The ship's livery: a good many plates in pale grey, the odd one in orange or deep teal.
+        const paint = random()
+        const coat = paint < 0.34 ? 'rgba(196,205,216,0.42)' : paint > 0.945 ? 'rgba(206,100,36,0.78)' : paint > 0.84 ? 'rgba(26,84,102,0.7)' : null
+        if (coat) {
+            context.fillStyle = coat
+            context.fillRect(x + 6, y + 6, w - 8, h - 8)
+            // Rubbed back to the metal along its edges.
+            for (let chip = 0; chip < 26; chip += 1) {
+                const along = random()
+                const [cx, cy] = random() < 0.5 ? [x + 6 + along * (w - 14), random() < 0.5 ? y + 6 : y + h - 8] : [random() < 0.5 ? x + 6 : x + w - 8, y + 6 + along * (h - 14)]
+                context.fillStyle = '#6b7480'
+                context.fillRect(cx - random() * 6, cy - random() * 5, 3 + random() * 12, 2 + random() * 6)
+            }
+        }
         // Grime settling at the foot of each panel.
         const grime = context.createLinearGradient(0, y + h * 0.6, 0, y + h)
         grime.addColorStop(0, 'rgba(10,12,16,0)'); grime.addColorStop(1, 'rgba(10,12,16,0.22)')
@@ -182,14 +196,18 @@ const hullTexture = () => paintedTexture('ship-hull', 1024, (context, size, rand
 })
 
 // Deck plates, a metre square: anti-slip studs, vent grilles and bolts.
-const deckTexture = () => paintedTexture('ship-deck2', 1024, (context, size, random) => {
-    speckle(context, size, random, { base: '#2c323b', flecks: ['#323843', '#262b33', '#3a414c', '#20242b'], count: 22000,
+const deckTexture = () => paintedTexture('ship-deck3', 1024, (context, size, random) => {
+    speckle(context, size, random, { base: '#363d48', flecks: ['#3e4652', '#2f3540', '#48515e', '#282e37'], count: 22000,
         blotches: [['rgba(0,0,0,0.1)', 24, 100]] })
     const cell = size / 4
     for (let px = 0; px < 4; px += 1) for (let py = 0; py < 4; py += 1) {
         const x = px * cell
         const y = py * cell
         const kind = (px * 3 + py * 5 + Math.floor(random() * 2)) % 5
+        // No two plates quite the same grey; one in five is a dark rubber tread.
+        const tone = random()
+        context.fillStyle = tone < 0.2 ? 'rgba(8,10,14,0.55)' : tone > 0.68 ? `rgba(168,182,200,${0.1 + random() * 0.14})` : `rgba(0,0,0,${random() * 0.16})`
+        context.fillRect(x, y, cell, cell)
         if (kind === 0) {
             for (let row = 0; row < 7; row += 1) {
                 context.fillStyle = '#0c0e12'
@@ -297,7 +315,8 @@ function Planet({ drive }) {
         root.current.visible = scale > 0.02
         root.current.scale.setScalar(Math.max(scale, 0.001))
     })
-    const sunDirection = useMemo(() => new THREE.Vector3(0.8, 0.3, 0.5).normalize(), [])
+    // From ahead and to the right, so night lies across the limb nearest the ship.
+    const sunDirection = useMemo(() => new THREE.Vector3(0.86, 0.38, 0.3).normalize(), [])
     // The small moon: dusty regolith, cratered (in its own space, as the planet turns).
     const moon = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#8e8f96', roughness: 1, fog: false }), 'stone',
         { local: true, scale: 0.9, mottle: 0.5, pits: 0.7, cracks: 0.3, grime: 0.4, bump: 1.2 }), [])
@@ -319,7 +338,7 @@ function Planet({ drive }) {
     }), [])
     const group = useRef(null)
     useTime([surface])
-    useFrame((_, delta) => { if (group.current) group.current.rotation.y += delta * 0.01 })
+    useFrame((_, delta) => { if (group.current) group.current.rotation.y += Math.min(delta, 0.05) * 0.024 })
     return <group ref={root} position={[-38, -14, -125]} rotation={[0.25, 0, 0.32]}>
         <group ref={group}>
             <mesh material={surface}><sphereGeometry args={[36, 96, 64]} /></mesh>
@@ -400,11 +419,11 @@ function Passing({ quality, drive }) {
 }
 
 // The two lines of light down the deck; the beads on them run with the ship's own speed.
-function Runway({ drive }) {
+function Runway({ drive, life }) {
     const { cyan } = materials()
     const material = useMemo(() => runwayMaterial(cyan.color), [cyan])
     useEffect(() => () => material.dispose(), [material])
-    useFrame((_, delta) => { material.uniforms.travel.value += Math.min(delta, 0.05) * (0.16 + 1.5 * Math.max(drive.current.warp, drive.current.rumble)) })
+    useFrame((_, delta) => { material.uniforms.travel.value += Math.min(delta, 0.05) * (0.16 + 1.5 * Math.max(drive.current.warp, drive.current.rumble) + 0.7 * life.amber) })
     return [-2.1, 2.1].map(x => <mesh key={x} material={material} position={[x, 0.005, -8.6]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[0.05, 14.4]} />
     </mesh>)
@@ -617,12 +636,12 @@ function materials() {
     const relief = reliefMaps(hull, { strength: 2.2, roughness: [0.62, 0.46] })
     const grime = grimeTexture()
     shared = {
-        hull: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#c4ccd8', metalness: 0.35, side: THREE.DoubleSide }),
-        hullDark: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: '#8d97a8', metalness: 0.42, side: THREE.DoubleSide }),
+        hull: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: new THREE.Color(1.25, 1.32, 1.45), metalness: 0.3, side: THREE.DoubleSide }),
+        hullDark: new THREE.MeshStandardMaterial({ map: hull, ...relief, color: new THREE.Color(0.82, 0.88, 1.0), metalness: 0.36, side: THREE.DoubleSide }),
         // Window frames, conduits and trims: dark anodised alloy, finely brushed, scuffed on the edges.
         frame: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#22272f', metalness: 0.8, roughness: 0.32 }), 'anodised', { chipColor: '#8a929e' }),
         // Ribs and wall machinery, coloured per vertex, under a film of wear.
-        structure: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, map: grime, ...reliefMaps(grime, { strength: 0.35, roughness: [0.6, 0.4] }) }),
+        structure: new THREE.MeshStandardMaterial({ vertexColors: true, color: new THREE.Color(2.1, 2.2, 2.4), metalness: 0.4, map: grime, ...reliefMaps(grime, { strength: 0.35, roughness: [0.6, 0.4] }) }),
         // Painted and bare metal fittings, coloured per vertex.
         // (Worn as a well-kept ship's are: scuffs and grime, small chips, no rust.)
         fit: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.55 }), 'paintedMetal', SHIP_WEAR),
@@ -1080,7 +1099,10 @@ function useHoloModels(quality) {
 const HOLO_MODES = 4
 const MORPH_SECONDS = 0.6
 
-function Holotable({ quality, scope, active }) {
+const HOLO_CYAN = new THREE.Color('#59e3ff')
+const HOLO_AMBER = new THREE.Color('#ffa230')
+
+function Holotable({ quality, scope, active, life }) {
     const { hullDark, cyan } = materials()
     const { pedestal, kick } = useMemo(() => ({
         pedestal: holotablePedestal(),
@@ -1152,6 +1174,12 @@ function Holotable({ quality, scope, active }) {
         const flicker = state.t < 1 ? 0.6 + 0.4 * Math.sin(t * 90) : 1
         holo.uniforms.opacity.value = globe.uniforms.opacity.value = 0.75 * flicker
         table.uniforms.busy.value = 1 - eased
+        // While the ship speaks the table turns amber and draws its voice.
+        const speaking = Math.min(1, life.amber * 1.5)
+        table.uniforms.speaking.value = speaking
+        table.uniforms.voice.value = life.voice
+        holo.uniforms.colour.value.copy(HOLO_CYAN).lerp(HOLO_AMBER, speaking)
+        globe.uniforms.colour.value.copy(holo.uniforms.colour.value)
         ringMaterial.opacity = 0.6 * flicker
         flashMaterial.opacity = 0.6 * (1 - eased) * (state.t < 1 ? 1 : 0)
         if (flash.current) flash.current.visible = state.t < 1
@@ -1211,14 +1239,19 @@ function Holotable({ quality, scope, active }) {
     </group>
 }
 
-function HoloScreen({ screen, photo, portal }) {
+function HoloScreen({ screen, photo, portal, drive }) {
     const { hullDark, cyan } = materials()
     const edge = useMemo(() => new THREE.MeshBasicMaterial({ color: '#7fe9ff', toneMapped: false }), [])
     const [x, y, z] = screen.position
     const { width, height } = screen
     const metal = materials().fit
-    const { base, pylon } = useMemo(() => ({ base: emitterBase(width + 1.6), pylon: pylonGeometry(y + 1.2) }), [width, y])
-    useEffect(() => () => { for (const item of [base, pylon, edge]) item.dispose() }, [base, pylon, edge])
+    const { base, pylon, panels, tracks } = useMemo(() => ({ base: emitterBase(width + 1.6), pylon: pylonGeometry(y + 1.2), panels: stagePanels(width + 1.4),
+        tracks: new THREE.PlaneGeometry(0.028, width + 1.3).rotateZ(Math.PI / 2) }), [width, y])
+    useEffect(() => () => { for (const item of [base, pylon, panels, tracks, edge]) item.dispose() }, [base, pylon, panels, tracks, edge])
+    // Light runs along the stage's face, faster when the drive is up.
+    const track = useMemo(() => runwayMaterial(cyan.color), [cyan])
+    useEffect(() => () => track.dispose(), [track])
+    useFrame((_, delta) => { track.uniforms.travel.value += Math.min(delta, 0.05) * (0.22 + 1.2 * drive.current.warp) })
     return <group name="asset:photo-emitter" position={[x, 0, z]}>
         <group position={[0, y, 0]}>
             <PhotoScreen photo={photo} width={width} height={height} portal={portal}
@@ -1234,6 +1267,8 @@ function HoloScreen({ screen, photo, portal }) {
             <Glow position={[-side * 0.2, y, 0.1]} color="#5fe4ff" size={1.6} opacity={0.6} />
         </group>)}
         <mesh geometry={base} material={hullDark} />
+        <mesh geometry={panels} material={metal} />
+        {[0.2, 0.92].map(at => <mesh key={at} geometry={tracks} material={track} position={[0, at, 0.79]} />)}
         <mesh material={edge} position={[0, 1.124, 0.3]}><boxGeometry args={[width + 1.4, 0.016, 0.04]} /></mesh>
         <mesh material={cyan} position={[0, 0.045, 0.63]}><boxGeometry args={[width + 1.4, 0.02, 0.02]} /></mesh>
     </group>
@@ -1526,7 +1561,7 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
 prebuildWhenIdle([grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13, 6)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21, 3)), () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
     () => prebuilt('ship-crate-labels', crateLabels), () => prebuilt('ship-locker', lockerGeometry), () => prebuilt('ship-cabinet', extinguisherCabinet),
     () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
-    () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
+    () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-deck-paint', deckPaint), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
 
 const PANEL_LIGHT = new THREE.Color('#dcecff')
 const CYAN_LIGHT = new THREE.Color('#57dcff')
@@ -1536,16 +1571,20 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
     // The hyperdrive's state, run by the throttle and read by everything it moves.
     const drive = useRef({ phase: 'idle', t: 0, warp: 0, travel: 0, flash: 0, kick: 0, rumble: 0, dim: 0, lever: 0, planet: 1, asteroids: 0, dropEarly: false })
     const interior = useRef(null)
+    const shown = useRef(0)
     // The happenings (StarshipLife); `life` carries the lights' dip and the nebula's glow.
     const states = useHappenings(world, HAPPENINGS, visible)
-    const life = useMemo(() => ({ lights: 1, amber: 0, nebula: 0 }), [])
+    const life = useMemo(() => ({ lights: 1, amber: 0, voice: 0, nebula: 0 }), [])
     const anchor = useRef(null)
-    useFrame(({ clock }) => {
+    useFrame(({ clock }, delta) => {
         const state = drive.current
+        shown.current = visible ? shown.current + delta : 0
         const { panelLight, cyan: strip } = materials()
         // The bridge (not the visitor's view) shudders as the drive spools
         // up and kicks at each jump; the lights dip and flicker with it.
-        const shake = Math.max(state.rumble, state.kick)
+        // (Not in the first seconds: whatever moves then is taken for a mover and
+        // left out of the room's shadow map, and the hull would let the sun through.)
+        const shake = shown.current > 7 ? Math.max(state.rumble, state.kick) : 0
         const t = clock.elapsedTime
         if (interior.current) {
             interior.current.position.set(shake * 0.012 * Math.sin(t * 37), shake * 0.008 * Math.sin(t * 53 + 1), 0)
@@ -1567,15 +1606,18 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
         return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.7, roughness: [0.58, 0.46] }), metalness: 0.5, color: '#c2cad6' })
     }, [])
     const plates = useMemo(() => scaleUV(new THREE.PlaneGeometry(LOWER[0] * 2, BACK - FRONT), LOWER[0] * 2 / 4, (BACK - FRONT) / 4), [])
+    // Markings painted on the plates: the holotable's keep-clear ring, the crew's mats, the way in.
+    const paint = useMemo(() => prebuilt('ship-deck-paint', deckPaint), [])
     return <group ref={anchor}>
         <StarshipSky drive={drive} life={life} />
-        <StarshipLife states={states} life={life} anchor={anchor} />
+        <StarshipLife states={states} life={life} anchor={anchor} drive={drive} quality={quality} />
         <Planet drive={drive} />
         <Asteroids quality={quality} drive={drive} />
         <Passing quality={quality} drive={drive} />
         <Hyperspace drive={drive} />
         <mesh geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, (BACK + FRONT) / 2]} />
-        <Runway drive={drive} />
+        <Runway drive={drive} life={life} />
+        <mesh geometry={paint} material={materials().fit} />
         <group ref={interior}>
             <Hull theme={theme} />
             <Stations scope={world} active={visible} drive={drive} />
@@ -1583,8 +1625,8 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
             <Foreground />
             <ExitWall />
             <ToolChest />
-            <Holotable quality={quality} scope={world} active={visible} />
-            <HoloScreen screen={world.screen} photo={photo} portal={world.print} />
+            <Holotable quality={quality} scope={world} active={visible} life={life} />
+            <HoloScreen screen={world.screen} photo={photo} portal={world.print} drive={drive} />
             <HyperdriveThrottle screen={world.screen} drive={drive} scope={world} active={visible} />
         </group>
         <Particles kind="dust" count={quality === 'high' ? 160 : 60} low={[-6, 0.4, -19]} high={[6, 6, -1.5]} size={0.025} speed={0.3}

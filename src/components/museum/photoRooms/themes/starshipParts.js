@@ -407,6 +407,58 @@ export function emitterBase(width) {
     return geometry
 }
 
+// The stage's face: painted access panels with vents, pulls and a stripe of
+// the ship's orange, framed between dark uprights (local to the photo's base).
+export function stagePanels(width, bays = 6) {
+    const parts = []
+    const wide = width / bays
+    // The face leans out a little toward its top.
+    const lean = 0.068
+    for (let bay = 0; bay < bays; bay += 1) {
+        const x = (bay - (bays - 1) / 2) * wide
+        const pale = bay % 3 === 1
+        parts.push([rounded(wide - 0.12, 0.58, 0.05, 0.02, 1), { p: [x, 0.56, 0.735], r: [lean, 0, 0], c: pale ? '#b9c3cf' : '#66717f' }])
+        parts.push([new THREE.BoxGeometry(wide - 0.12, 0.05, 0.012), { p: [x, 0.77, 0.777], r: [lean, 0, 0], c: '#e07a28' }])
+        for (let row = 0; row < 4; row += 1) parts.push([new THREE.BoxGeometry(wide * 0.42, 0.022, 0.014), { p: [x - wide * 0.17, 0.4 + row * 0.055, 0.752 + row * 0.004], r: [lean, 0, 0], c: '#0e1116' }])
+        parts.push([new THREE.BoxGeometry(wide * 0.2, 0.03, 0.035), { p: [x + wide * 0.26, 0.62, 0.785], c: '#20252c' }])
+        for (const dx of [-1, 1]) for (const y of [0.32, 0.8]) parts.push([new THREE.CylinderGeometry(0.014, 0.014, 0.012, 6).rotateX(Math.PI / 2), { p: [x + dx * (wide / 2 - 0.11), y, 0.745 + (y - 0.32) * 0.068], c: '#d4dae2' }])
+        parts.push([new THREE.BoxGeometry(0.05, 0.72, 0.06), { p: [x - wide / 2, 0.56, 0.735], r: [lean, 0, 0], c: '#262c34' }])
+    }
+    parts.push([new THREE.BoxGeometry(0.05, 0.72, 0.06), { p: [width / 2, 0.56, 0.735], r: [lean, 0, 0], c: '#262c34' }])
+    return assemble(parts)
+}
+
+// Paint on the deck plates (all flat, just clear of them): a hexagon of
+// warning ticks round the holotable, dark mats with orange borders before the
+// crew stations, chevrons leading in, and a striped line before the stage.
+export function deckPaint() {
+    const parts = []
+    const flat = (w, d) => new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2)
+    const [white, orange, dark] = ['#c9d2dc', '#e08a2a', '#14171c']
+    const y = 0.006
+    const table = -9.4
+    // Six sides, their corners in line with the table's.
+    for (let side = 0; side < 6; side += 1) {
+        const turn = side * Math.PI / 3 + Math.PI / 6
+        const [sx, sz] = [Math.sin(turn), Math.cos(turn)]
+        const at = (out, along) => [sx * out + sz * along, y, table + sz * out - sx * along]
+        parts.push([flat(2.42, 0.06), { p: at(2.1, 0), r: [0, turn, 0], c: orange }])
+        for (let tick = 0; tick < 9; tick += 1) parts.push([flat(0.12, 0.2), { p: at(2.24, (tick - 4) * 0.27), r: [0, turn, 0], c: tick % 2 ? white : orange }])
+    }
+    for (const side of [-1, 1]) for (const z of [-6.5, -13.2]) {
+        parts.push([flat(1.3, 4.5), { p: [side * 4.85, y - 0.001, z], c: dark }])
+        for (const dx of [-1, 1]) parts.push([flat(0.06, 4.62), { p: [side * 4.85 + dx * 0.68, y, z], c: orange }])
+        for (const dz of [-1, 1]) parts.push([flat(1.42, 0.06), { p: [side * 4.85, y, z + dz * 2.28], c: orange }])
+        for (let bar = 0; bar < 14; bar += 1) parts.push([flat(1.1, 0.05), { p: [side * 4.85, y, z - 2.0 + bar * 0.31], c: '#2c323a' }])
+    }
+    // Chevrons on the way in, pointing to the photo.
+    for (const z of [-1.7, -2.5, -3.3]) for (const side of [-1, 1]) parts.push([flat(0.95, 0.2), { p: [side * 0.38, y, z + 0.22], r: [0, side * -0.55, 0], c: white }])
+    // The line before the stage.
+    parts.push([flat(9.6, 0.3), { p: [0, y - 0.001, -15.95], c: dark }])
+    for (let bar = 0; bar < 27; bar += 1) parts.push([flat(0.15, 0.36), { p: [(bar - 13) * 0.35, y, -15.95], r: [0, 0.6, 0], c: orange }])
+    return assemble(parts)
+}
+
 // An emitter pylon `height` tall: foot, shaft, a vented collar and a cap.
 export function pylonGeometry(height) {
     return assemble([
