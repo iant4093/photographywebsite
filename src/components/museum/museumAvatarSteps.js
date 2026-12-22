@@ -59,6 +59,9 @@ export function museumFootingStyle(seed = 0) {
     }
 }
 
+const landed = foot => foot.step >= 1
+const inStep = foot => foot.step < 1
+const atRest = foot => foot.carry < 0.01 && Math.abs(foot.turned) < 0.01
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 
 // `standScale` turns rig units into metres. The rig faces its own +Z and must
@@ -149,6 +152,8 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         foot.away = Math.hypot(foot.home.x - foot.placed.x, foot.home.z - foot.placed.z)
         foot.turned = wrap(foot.homeHeading - foot.facing)
     }
+
+    const astray = foot => Math.hypot(foot.wanted.x - foot.placed.x, foot.wanted.z - foot.placed.z) > config.lost
 
     // How far the lowest part of the shoe is off the floor (m), from the standing pose.
     const heelUp = foot => (foot.ankle.y - foot.restAnkle.y) * standScale
@@ -254,11 +259,14 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
     }
 
     function chooseStep(setOff) {
-        const [left, right] = feet
+        const left = feet[0]
+        const right = feet[1]
         const moved = Math.max(left.away, right.away)
         const turned = Math.max(Math.abs(left.turned), Math.abs(right.turned))
         const settled = still > config.settleAfter
-        const [slack, twist] = settled ? config.settledSlack : config.slack
+        const loose = settled ? config.settledSlack : config.slack
+        const slack = loose[0]
+        const twist = loose[1]
         const a = left.planted ? Math.max(left.away / slack, Math.abs(left.turned) / twist) : 0
         const b = right.planted ? Math.max(right.away / slack, Math.abs(right.turned) / twist) : 0
         if (setOff || Math.max(a, b) <= 1) return
@@ -321,7 +329,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
                 foot.lastHeading = foot.heading
                 read(foot, lead)
             }
-            if (!held || feet.some(foot => Math.hypot(foot.wanted.x - foot.placed.x, foot.wanted.z - foot.placed.z) > config.lost)) {
+            if (!held || feet.some(astray)) {
                 // Take hold of the feet where they are now. One that was
                 // swinging finishes its step.
                 held = true
@@ -350,14 +358,14 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             still += delta
             if (state.standing) {
                 for (const foot of feet) stepUp(foot, delta)
-                if (feet.every(foot => foot.step >= 1) || braking) chooseStep(!braking && standing < 0.97 && speed > 0.25)
+                if (feet.every(landed) || braking) chooseStep(!braking && standing < 0.97 && speed > 0.25)
             } else for (const foot of feet) followClip(foot, delta)
-            state.stepping = feet.findIndex(foot => foot.step < 1)
-            state.slip = Math.max(...feet.map(foot => foot.away))
+            state.stepping = feet.findIndex(inStep)
+            state.slip = Math.max(feet[0].away, feet[1].away)
             // The knees take a stop, and give a little for a leg at full stretch.
             const sunk = sink.step(state.standing && braking ? config.brakeDip * smoothstep(speed, 0.3, 2.6) : 0, delta)
-            const quiet = state.standing && state.stepping < 0 && standing > 0.995 && Math.abs(sunk) + drop < 0.0005 && feet.every(foot => foot.carry < 0.01)
-            if (quiet && state.slip < 0.0015 && feet.every(foot => Math.abs(foot.turned) < 0.01)) return
+            const quiet = state.standing && state.stepping < 0 && standing > 0.995 && Math.abs(sunk) + drop < 0.0005
+            if (quiet && state.slip < 0.0015 && feet.every(atRest)) return
 
             applied = true
             hipsPosition.copy(hips.position)
@@ -400,7 +408,8 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
                     // Left behind by the body, the heel comes up about the ball.
                     const behind = (foot.restAnkle.z - goal.z) * standScale
                     pitch = 0.75 * smoothstep(behind, 0.1, 0.5) * (1 - upright)
-                    const [back, high] = [foot.restToe.z, -foot.restToe.y]
+                    const back = foot.restToe.z
+                    const high = -foot.restToe.y
                     const swung = Math.atan2(high, back) + pitch
                     const length = Math.hypot(back, high)
                     height += length * Math.sin(swung) - high

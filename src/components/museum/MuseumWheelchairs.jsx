@@ -148,20 +148,25 @@ export function MuseumWheelchairLegs({ trousers = CLOTHING, shoes = SHOE_MATERIA
 
 // The player's own hands in first person. They rest on the ends of the
 // armrests, go down to the push-rims to drive and brake, and hold on tight
-// when the rockets light. The wheels are out of sight beside the player, so
-// the whole stroke is brought forward to where it can be seen.
+// when the rockets light. Looking ahead, the wheels are out of sight below the
+// armrests, so the whole stroke is brought up and forward to where it can be
+// seen; looking down at the wheels, the hands are on the rims themselves.
 const REST = [0.392, 0.93, -0.47]
 const RIM = [0.535, 0.45, -0.3]
 const RIM_RADIUS = 0.38
-function placeHand(hand, side, stroke, drive, time) {
+const RAISED = [0.475, 0.665, -0.47]
+function placeHand(hand, side, stroke, drive, time, raised) {
     const onRim = drive.rim
-    const radius = RIM_RADIUS + 0.15 * stroke.off
-    const shake = drive.brace * 0.004
     const lerp = THREE.MathUtils.lerp
+    const radius = lerp(RIM_RADIUS, 0.34, raised) + 0.15 * stroke.off
+    const shake = drive.brace * 0.004
+    const x = lerp(RIM[0], RAISED[0], raised)
+    const y = lerp(RIM[1], RAISED[1], raised)
+    const z = lerp(RIM[2], RAISED[2], raised)
     hand.position.set(
-        side * lerp(REST[0], RIM[0] + 0.03 * stroke.off, onRim) + shake * Math.sin(time * 67 + side),
-        lerp(REST[1], RIM[1] + radius * Math.cos(stroke.angle), onRim) + 0.07 * Math.sin(Math.PI * onRim) + shake * Math.sin(time * 83),
-        lerp(REST[2] - 0.035 * drive.brace, RIM[2] - radius * Math.sin(stroke.angle), onRim))
+        side * lerp(REST[0], x + 0.03 * stroke.off, onRim) + shake * Math.sin(time * 67 + side),
+        lerp(REST[1], y + radius * Math.cos(stroke.angle), onRim) + 0.07 * Math.sin(Math.PI * onRim) + shake * Math.sin(time * 83),
+        lerp(REST[2] - 0.035 * drive.brace, z - radius * Math.sin(stroke.angle), onRim))
     // Down over the rim as it pushes; flat along the armrest otherwise.
     hand.rotation.set(
         lerp(-0.06 - 0.12 * drive.brace, -0.5 - 0.55 * stroke.angle + 0.35 * stroke.off, onRim),
@@ -170,11 +175,13 @@ function placeHand(hand, side, stroke, drive, time) {
 
 function MuseumWheelchairHands({ drive }) {
     const hands = useRef([])
-    useFrame(({ clock }) => {
+    useFrame(({ clock, camera }) => {
         // Only while they show: the chair is parked most of the time.
         if (!hands.current[0]?.parent.visible) return
+        // How far down the player is looking (the view is turned 'YXZ').
+        const raised = 1 - THREE.MathUtils.smoothstep(-camera.rotation.x, 0.3, 0.75)
         for (let index = 0; index < SIDES.length; index += 1) {
-            placeHand(hands.current[index], SIDES[index], drive.sides[index].stroke, drive, clock.elapsedTime)
+            placeHand(hands.current[index], SIDES[index], drive.sides[index].stroke, drive, clock.elapsedTime, raised)
         }
     })
     return SIDES.map((side, index) => <group key={side} ref={element => { hands.current[index] = element }} rotation-order="YXZ">

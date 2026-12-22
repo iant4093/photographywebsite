@@ -39,30 +39,3 @@ export function advanceMuseumAmbient(delta, motionSuppressed, uniforms = MUSEUM_
     uniforms.museumAmbientTime.value = (uniforms.museumAmbientTime.value + step) % MUSEUM_AMBIENT_CYCLE
     return uniforms.museumAmbientTime.value
 }
-
-// Leaves flutter in the building's gentle air movement. The blade's local z
-// runs from its stem (0) to its tip (1), so a squared weight keeps every
-// root attached to its petiole. Each leaf instance gets its own phase from
-// its world position: no per-instance attributes, CPU work or matrix updates.
-export const MUSEUM_LEAF_SWAY = Object.freeze({ lift: 0.04, side: 0.025, rustle: 0.07 })
-
-// Three calls onBeforeCompile(shader, renderer): take no optional arguments.
-export function applyMuseumLeafSway(shader) {
-    shader.uniforms.museumAmbientTime = MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime
-    shader.uniforms.museumAmbientMotion = MUSEUM_AMBIENT_UNIFORMS.museumAmbientMotion
-    shader.uniforms.museumVisitor = MUSEUM_AMBIENT_UNIFORMS.museumVisitor
-    shader.vertexShader = `uniform float museumAmbientTime;\nuniform float museumAmbientMotion;\nuniform vec4 museumVisitor;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-            float swayPhase = dot(instanceMatrix[3].xz, vec2(1.7, 2.3)) + instanceMatrix[3].y * 3.1;
-            float swayTip = transformed.z * transformed.z;
-            float swayTime = museumAmbientTime;
-            transformed.y += (sin(swayTime * 1.1 + swayPhase) * 0.6 + sin(swayTime * 2.3 + swayPhase * 1.7) * 0.4)
-                * swayTip * ${MUSEUM_LEAF_SWAY.lift.toFixed(3)};
-            transformed.x += cos(swayTime * 0.9 + swayPhase) * swayTip * ${MUSEUM_LEAF_SWAY.side.toFixed(3)};
-            // Brushed: leaves near a moving visitor shake, then settle.
-            vec3 leafWorld = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-            float brushed = (1.0 - smoothstep(0.35, 1.1, distance(leafWorld.xz, museumVisitor.xz))) * museumVisitor.w * museumAmbientMotion;
-            transformed.y += sin(swayTime * 17.0 + swayPhase * 3.0) * swayTip * ${MUSEUM_LEAF_SWAY.rustle.toFixed(3)} * brushed;
-            transformed.x += sin(swayTime * 13.0 + swayPhase * 2.0) * swayTip * ${MUSEUM_LEAF_SWAY.rustle.toFixed(3)} * 0.8 * brushed;
-        #endif`)}`
-}
