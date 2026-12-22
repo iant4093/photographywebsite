@@ -3,9 +3,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import * as THREE from 'three'
 
 export const BENCH_PALETTES = [
-    { base: '#342126', cushion: '#683a43', frame: '#6e4b38', rugOuter: '#3e282c', rugInner: '#5b3940', rugBorder: '#8a744f', rugCenter: '#48292f' },
-    { base: '#252c31', cushion: '#4f6570', frame: '#5b4334', rugOuter: '#273137', rugInner: '#3f535d', rugBorder: '#9a8257', rugCenter: '#30444e' },
-    { base: '#352d22', cushion: '#70604b', frame: '#7a5a3f', rugOuter: '#393128', rugInner: '#5b4e3d', rugBorder: '#a28958', rugCenter: '#493d30' },
+    { base: '#342126', cushion: '#7a2f3d', frame: '#6e4b38', rugOuter: '#3e282c', rugInner: '#5b3940', rugBorder: '#8a744f', rugCenter: '#48292f' },
+    { base: '#252c31', cushion: '#3f6676', frame: '#5b4334', rugOuter: '#273137', rugInner: '#3f535d', rugBorder: '#9a8257', rugCenter: '#30444e' },
+    { base: '#352d22', cushion: '#7d6540', frame: '#7a5a3f', rugOuter: '#393128', rugInner: '#5b4e3d', rugBorder: '#a28958', rugCenter: '#493d30' },
 ]
 
 // One small atlas serves every salon rug: a 256 px tile per colourway and a
@@ -296,4 +296,150 @@ export function createMuseumRoomRunnerGeometry(room, centerX, length) {
         return merged
     }
     return { fabric: merge(fabric), edges: merge(edges) }
+}
+
+// The hall's long carpet: a woven crimson field of ogee lattice and
+// rosettes with a medallion each stride, between vine-scroll borders and
+// gold guard lines. One tile is 3.1 m wide by 6.2 m long and repeats end to end.
+export const MUSEUM_HALL_CARPET = Object.freeze({ width: 512, height: 1024, tileLength: 6.2 })
+
+function drawMuseumHallCarpet(context) {
+    const { width, height } = MUSEUM_HALL_CARPET
+    const random = pseudoRandom(977)
+    const gold = '#c99f5c'
+    const pale = '#ead0a0'
+    const middle = width / 2
+    context.fillStyle = '#4a0f1a'
+    context.fillRect(0, 0, width, height)
+    const field = 96
+    context.fillStyle = '#7d2230'
+    context.fillRect(field, 0, width - field * 2, height)
+    // Abrash: the dye runs a little lighter and darker down the length.
+    for (let y = 0; y < height; y += 4) {
+        const wave = Math.sin(y / height * Math.PI * 6) * 0.05 + Math.sin(y / height * Math.PI * 14 + 1) * 0.03
+        context.fillStyle = wave > 0 ? `rgba(255,150,130,${wave})` : `rgba(20,0,8,${-wave * 1.6})`
+        context.fillRect(field, y, width - field * 2, 4)
+    }
+    const petal = (x, y, angle, length, wide, fill) => {
+        context.save()
+        context.translate(x, y)
+        context.rotate(angle)
+        context.fillStyle = fill
+        context.beginPath()
+        context.moveTo(0, 0)
+        context.quadraticCurveTo(length * 0.45, -wide, length, 0)
+        context.quadraticCurveTo(length * 0.45, wide, 0, 0)
+        context.fill()
+        context.restore()
+    }
+    const rosette = (x, y, petals, length, wide, fill, heart) => {
+        for (let index = 0; index < petals; index += 1) petal(x, y, index / petals * Math.PI * 2, length, wide, fill)
+        context.fillStyle = heart
+        context.beginPath()
+        context.arc(x, y, length * 0.26, 0, Math.PI * 2)
+        context.fill()
+    }
+    // Field: an ogee lattice of leafy stems, a rosette in every cell.
+    context.save()
+    context.beginPath()
+    context.rect(field, 0, width - field * 2, height)
+    context.clip()
+    const [cellX, cellY] = [80, 128]
+    for (let column = -3; column <= 3; column += 1) {
+        for (const side of [-1, 1]) {
+            context.strokeStyle = 'rgba(58,8,20,0.8)'
+            context.lineWidth = 5
+            context.beginPath()
+            for (let y = -8; y <= height + 8; y += 8) context.lineTo(middle + column * cellX + side * Math.cos(y / cellY * Math.PI * 2) * cellX / 4, y)
+            context.stroke()
+            context.strokeStyle = 'rgba(201,140,88,0.5)'
+            context.lineWidth = 1.6
+            context.stroke()
+        }
+        for (let row = 0; row <= height / cellY * 2; row += 1) {
+            const y = row * cellY / 2
+            const x = middle + (column + (row % 2 ? 0.5 : 0)) * cellX
+            rosette(x, y, 8, 15, 5, 'rgba(196,96,84,0.72)', 'rgba(226,186,120,0.8)')
+            for (const up of [-1, 1]) petal(x, y + up * 18, up * Math.PI / 2, 16, 5, 'rgba(66,12,26,0.85)')
+        }
+    }
+    context.restore()
+    // Medallions on the centre line, whole across the tile's own joins.
+    for (const y of [0, height / 2, height]) {
+        const lozenge = (rx, ry, fill, stroke) => {
+            context.beginPath()
+            for (let step = 0; step <= 64; step += 1) {
+                const angle = step / 64 * Math.PI * 2
+                const lobe = 1 + 0.09 * Math.cos(angle * 8)
+                context.lineTo(middle + Math.cos(angle) * rx * lobe, y + Math.sin(angle) * ry * lobe)
+            }
+            context.fillStyle = fill
+            context.fill()
+            context.strokeStyle = stroke
+            context.lineWidth = 3
+            context.stroke()
+        }
+        lozenge(92, 122, '#3a0d18', gold)
+        lozenge(74, 100, '#5e1624', 'rgba(201,159,92,0.6)')
+        rosette(middle, y, 16, 88, 9, 'rgba(178,74,68,0.75)', '#3a0d18')
+        rosette(middle, y, 12, 58, 8, gold, '#3a0d18')
+        rosette(middle, y, 8, 30, 7, pale, '#7d2230')
+    }
+    // Borders, mirrored: guard lines, then a vine with a palmette in each turn.
+    for (const side of [-1, 1]) {
+        const at = x => middle + side * (middle - x)
+        const band = (from, to, fill) => {
+            context.fillStyle = fill
+            context.fillRect(Math.min(at(from), at(to)), 0, to - from, height)
+        }
+        band(0, 18, '#2e0912')
+        band(18, 24, gold)
+        band(24, 80, '#2a1420')
+        band(80, 84, gold)
+        band(84, 92, '#2e0912')
+        band(92, 96, pale)
+        for (let y = 4; y < height; y += 16) {
+            context.fillStyle = gold
+            context.fillRect(Math.min(at(85), at(91)), y, 6, 8)
+        }
+        context.strokeStyle = gold
+        context.lineWidth = 3
+        context.beginPath()
+        for (let y = -8; y <= height + 8; y += 4) context.lineTo(at(52 + Math.sin(y / 128 * Math.PI * 2) * 15), y)
+        context.stroke()
+        for (let turn = 0; turn <= height / 64; turn += 1) {
+            const y = turn * 64 + 32
+            const lean = Math.sin(y / 128 * Math.PI * 2)
+            rosette(at(52 - lean * 10), y, 7, 15, 5, '#b5504c', pale)
+            for (const up of [-1, 1]) petal(at(52 + lean * 15), y, up * 0.9 + (side * lean > 0 ? Math.PI : 0), 17, 5, '#8f8a58')
+        }
+        for (let turn = 0; turn <= height / 64; turn += 1) petal(at(52), turn * 64, turn % 2 ? 0.7 : -0.7, 13, 4, '#c98a6a')
+    }
+    // The pile: every tuft of wool a shade off its neighbour.
+    for (let index = 0; index < 26000; index += 1) {
+        context.fillStyle = random() < 0.5 ? 'rgba(255,220,190,0.07)' : 'rgba(10,0,4,0.13)'
+        context.fillRect(Math.floor(random() * width / 2) * 2, Math.floor(random() * height / 3) * 3, 2, 3)
+    }
+}
+
+// One woven image serves the hall and every room runner; each lays it out with its own transform.
+let hallCarpet = null
+export function museumHallCarpetTexture() {
+    if (hallCarpet) return hallCarpet
+    const canvas = document.createElement('canvas')
+    canvas.width = MUSEUM_HALL_CARPET.width
+    canvas.height = MUSEUM_HALL_CARPET.height
+    drawMuseumHallCarpet(canvas.getContext('2d'))
+    hallCarpet = new THREE.CanvasTexture(canvas)
+    hallCarpet.colorSpace = THREE.SRGBColorSpace
+    hallCarpet.wrapS = hallCarpet.wrapT = THREE.RepeatWrapping
+    hallCarpet.anisotropy = 8
+    return hallCarpet
+}
+
+// Turns the runner geometry's metres (x along the room, z across it) into the carpet's tile.
+export function layMuseumRunnerCarpet(texture, centerZ) {
+    texture.matrixAutoUpdate = false
+    texture.matrix.set(0, 1 / MUSEUM_ROOM_RUNNER.width, 0.5 - centerZ / MUSEUM_ROOM_RUNNER.width, 1 / MUSEUM_HALL_CARPET.tileLength, 0, 0, 0, 0, 1)
+    return texture
 }

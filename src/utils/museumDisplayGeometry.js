@@ -77,6 +77,119 @@ function chamferBox() {
     return geometry
 }
 
+// A thrown pot's profile: a smooth curve through its waypoints. Even steps
+// between waypoints keep the lathe's v, so the rim stays where the shading expects it.
+function thrown(waypoints, steps = 2) {
+    const curve = new THREE.SplineCurve(waypoints.map(point => new THREE.Vector2(...point)))
+    return curve.getPoints((waypoints.length - 1) * steps)
+        .map(point => new THREE.Vector2(THREE.MathUtils.clamp(point.x, 0, 1), THREE.MathUtils.clamp(point.y, 0, 1)))
+}
+
+// Grids of points as triangles, `both` sides if they are thin sheets.
+function sheets(list, both = true) {
+    const positions = []
+    const normals = []
+    const [a, b, c, u, v] = Array.from({ length: 5 }, () => new THREE.Vector3())
+    for (const { rows, columns, at } of list) {
+        const grid = Array.from({ length: rows + 1 }, (_, row) => Array.from({ length: columns + 1 }, (_, column) => at(column / columns, row / rows)))
+        // Smooth normals from each point's neighbours on its own sheet.
+        const normalAt = (row, column) => {
+            u.fromArray(grid[row][Math.min(columns, column + 1)]).sub(a.fromArray(grid[row][Math.max(0, column - 1)]))
+            v.fromArray(grid[Math.min(rows, row + 1)][column]).sub(b.fromArray(grid[Math.max(0, row - 1)][column]))
+            c.crossVectors(u, v)
+            return c.lengthSq() > 1e-12 ? c.normalize().toArray() : [0, 1, 0]
+        }
+        const facing = grid.map((line, row) => line.map((_, column) => normalAt(row, column)))
+        const corner = (row, column, sign) => {
+            positions.push(...grid[row][column])
+            normals.push(...facing[row][column].map(value => value * sign))
+        }
+        for (let row = 0; row < rows; row += 1) for (let column = 0; column < columns; column += 1) {
+            for (const sign of both ? [1, -1] : [1]) {
+                const order = [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]
+                for (let index = 0; index < 6; index += 3) {
+                    const face = order.slice(index, index + 3)
+                    for (const [r, k] of sign > 0 ? face : [face[0], face[2], face[1]]) corner(row + r, column + k, sign)
+                }
+            }
+        }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(positions.length / 3 * 2), 2))
+    return geometry
+}
+
+// A full-blown garden rose, facing up, 1 across: rings of separate petals, each
+// cupped along its length and rolled back at the lip, laid over the next round a
+// spiral bud.
+function bloom() {
+    const petal = (turn, { foot, reach, lip, roll, spread, columns = 4, rows = 3 }) => ({
+        rows, columns, at: (across, up) => {
+            const s = across * 2 - 1
+            const open = Math.max(0, up - 0.62) / 0.38
+            // Narrow where it is held, full above the middle, rounded at the tip.
+            const angle = turn + s * spread * (0.3 + 0.7 * Math.sin(Math.PI * Math.min(0.62, 0.12 + up * 0.62)))
+            const tip = 1 - 0.27 * s * s * up * up
+            // One edge tucks under the petal beside it.
+            const r = (foot + (reach - foot) * up ** 0.62) * tip + 0.022 * s * up + roll * 0.09 * open * open
+            return [Math.sin(angle) * r, lip * up ** 1.05 * tip - roll * 0.15 * open * open + 0.03 * s * s * open, Math.cos(angle) * r]
+        },
+    })
+    const ring = (count, start, options) => Array.from({ length: count }, (_, index) => petal(start + index / count * Math.PI * 2,
+        { ...options, lip: options.lip * (1 + 0.09 * Math.sin(index * 2.7 + start)), reach: options.reach * (1 + 0.05 * Math.cos(index * 3.9)) }))
+    const heart = { rows: 2, columns: 10, at: (across, up) => {
+        // Two turns of a tight furled petal, closing toward the tip.
+        const angle = across * Math.PI * 4
+        const r = (0.045 + 0.11 * across) * (1.05 - 0.62 * up * up)
+        return [Math.sin(angle) * r, 0.18 + 0.28 * up - 0.03 * across, Math.cos(angle) * r]
+    } }
+    return sheets([
+        ...ring(5, 0, { foot: 0.07, reach: 0.45, lip: 0.22, roll: 1, spread: 0.8 }),
+        ...ring(4, 0.63, { foot: 0.06, reach: 0.37, lip: 0.36, roll: 0.8, spread: 1.0 }),
+        ...ring(3, 0.2, { foot: 0.05, reach: 0.26, lip: 0.45, roll: 0.5, spread: 1.25, rows: 2 }),
+        heart,
+    ])
+}
+
+// A spray of round leaves (eucalyptus) up a curving stem, 1 tall.
+function sprig() {
+    const stem = t => [0.02 * Math.sin(t * 5), t, 0.16 * t * t]
+    const list = [{ rows: 3, columns: 1, at: (across, up) => stem(up).map((value, axis) => value + (axis === 0 ? (across - 0.5) * 0.012 : 0)) }]
+    for (let pair = 0; pair < 5; pair += 1) {
+        const t = 0.24 + pair * 0.175
+        const size = 0.19 - pair * 0.018
+        const [x, y, z] = stem(Math.min(1, t))
+        for (const side of [-1, 1]) {
+            const turn = pair * 0.9 + (side > 0 ? 0 : Math.PI)
+            list.push({ rows: 2, columns: 1, at: (across, up) => {
+                const out = size * up * 1.25
+                const half = size * 0.5 * Math.sin(Math.PI * (0.1 + 0.8 * up)) * (across - 0.5) * 2
+                return [x + Math.cos(turn) * out - Math.sin(turn) * half, y + out * 0.5 - size * 0.3 * up * up, z + Math.sin(turn) * out + Math.cos(turn) * half]
+            } })
+        }
+    }
+    return sheets(list)
+}
+
+// A marble campana urn, 1 across and 1 tall: a gadrooned bowl, a fluted bell
+// and a turned-out lip over a stepped foot.
+function urn() {
+    const outline = new THREE.SplineCurve([
+        [0.3, 0], [0.3, 0.045], [0.22, 0.075], [0.115, 0.15], [0.1, 0.2], [0.15, 0.225], [0.3, 0.29], [0.375, 0.37], [0.36, 0.43], [0.335, 0.47],
+        [0.33, 0.62], [0.355, 0.78], [0.42, 0.9], [0.49, 0.955], [0.5, 0.985], [0.46, 1], [0.38, 0.93], [0.3, 0.8], [0, 0.74],
+    ].map(point => new THREE.Vector2(...point)))
+    return sheets([{ rows: 26, columns: 36, at: (across, up) => {
+        const { x, y } = outline.getPoint(1 - up)
+        const angle = -across * Math.PI * 2
+        const gadroon = Math.max(0, 1 - Math.abs(y - 0.32) / 0.12) * 0.075 * (Math.abs(Math.sin(angle * 9)) - 0.5) * (x > 0.12 ? 1 : 0)
+        const flute = y > 0.52 && y < 0.82 && x > 0.32 ? 0.035 * (Math.abs(Math.sin(angle * 9)) - 0.6) : 0
+        const r = Math.min(0.5, x * (1 + gadroon + flute))
+        return [Math.sin(angle) * r, y - 0.5, Math.cos(angle) * r]
+    } }], false)
+}
+
 function primitive(shape) {
     if (prototypes.has(shape)) return prototypes.get(shape)
     let geometry
@@ -87,16 +200,20 @@ function primitive(shape) {
     else if (shape === 'reading-cylinder') geometry = new THREE.CylinderGeometry(1, 1, 1, 12)
     else if (shape === 'lens-ring') geometry = new THREE.TorusGeometry(1, 0.065, 4, 24)
     else if (shape === 'ring') geometry = new THREE.TorusGeometry(1, 0.18, 9, 30)
-    else if (shape === 'vase') geometry = new THREE.LatheGeometry([
+    else if (shape === 'hoop') geometry = new THREE.TorusGeometry(0.965, 0.035, 5, 36)
+    else if (shape === 'bloom') geometry = bloom()
+    else if (shape === 'sprig') geometry = sprig()
+    else if (shape === 'urn') geometry = urn()
+    else if (shape === 'vase') geometry = new THREE.LatheGeometry(thrown([
         [0, 0], [0.66, 0], [0.74, 0.04], [0.82, 0.16], [0.89, 0.30], [0.90, 0.40], [0.84, 0.55], [0.66, 0.70],
         [0.50, 0.78], [0.41, 0.86], [0.39, 0.95], [0.42, 1], [0.31, 1], [0.30, 0.82],
         [0.56, 0.66], [0.78, 0.37], [0.59, 0.12], [0, 0.12],
-    ].map(point => new THREE.Vector2(...point)), 28)
-    else if (shape === 'bud-vase') geometry = new THREE.LatheGeometry([
+    ]), 26)
+    else if (shape === 'bud-vase') geometry = new THREE.LatheGeometry(thrown([
         [0, 0], [0.57, 0], [0.86, 0.13], [1, 0.35], [0.84, 0.58],
         [0.30, 0.76], [0.29, 1], [0.20, 1], [0.20, 0.73],
         [0.74, 0.52], [0.85, 0.33], [0.50, 0.11], [0, 0.11],
-    ].map(point => new THREE.Vector2(...point)), 22)
+    ]), 18)
     // A turned table leg, unit height: collar, vase-shaped column, ring and
     // tapered foot. Radius 0.5 at its widest, so `size` is its bounding box.
     else if (shape === 'turned-leg') geometry = new THREE.LatheGeometry([
@@ -157,6 +274,15 @@ function createPartGeometry(part) {
             // cannot turn the hollow vessel into an apparently solid cylinder.
             const inside = source.getAttribute('uv').getY(index) > 0.54
             shade = inside ? 0.40 + Math.min(1, y) * 0.53 : 0.85 + Math.min(1, y / 0.18) * 0.15
+        } else if (part.shape === 'bloom') {
+            // Deep between the petals, pale at their open edges.
+            shade = 0.42 + 0.95 * Math.min(1, Math.max(Math.hypot(positions.getX(index), positions.getZ(index)) * 1.35, 0) * 0.55 + Math.max(0, y) * 1.25)
+        } else if (part.shape === 'sprig') {
+            shade = 0.72 + 0.34 * Math.min(1, Math.hypot(positions.getX(index), positions.getZ(index)) * 6)
+        } else if (part.shape === 'urn') {
+            // Shadowed in the waist, under the bowl and inside the lip.
+            const radius = Math.hypot(positions.getX(index), positions.getZ(index))
+            shade = ny > 0.2 && radius < 0.44 && y > 0.2 ? 0.55 : 0.72 + 0.28 * Math.min(1, radius / 0.34)
         } else if (part.fineShade === 'paper-edge' && Math.abs(ny) < 0.5) {
             shade = 1 - 0.25 * Math.abs(y * 2) ** 2
         } else if (part.fineShade === 'joint') {
@@ -168,6 +294,8 @@ function createPartGeometry(part) {
         } else if (part.fineShade === 'lens') {
             shade = 0.80 + Math.max(0, normals.getZ(index)) * 0.20
         }
+        // Under a lamp of its own (a vitrine's), brighter than the room.
+        if (part.lit) shade *= part.lit
         colors[index * 3] = color.r * shade
         colors[index * 3 + 1] = color.g * shade
         colors[index * 3 + 2] = color.b * shade

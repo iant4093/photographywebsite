@@ -1,7 +1,7 @@
 import { Bone, Quaternion, Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import danceMotion from './museumDanceMotion.json'
-import { createMuseumEmoteBlend, museumCaptureRotation, museumEmoteFrame } from './museumEmoteMotion'
+import { createMuseumEmoteBlend, museumCaptureRotation, museumEmoteCutShort, museumEmoteFrame, museumEmoteOnFloor } from './museumEmoteMotion'
 
 it('carries continuous speed through interior keys and stays between the sampled poses', () => {
     const frames = [[0], [1], [3], [2]]
@@ -82,4 +82,16 @@ it('lets a moving hand follow through briefly when a gesture is interrupted', ()
     controller.clear()
     controller.update(null, .26, false)
     expect(arm.quaternion.w).toBe(1)
+})
+
+it('knows an emote broken off half way from one that ran its course', () => {
+    const worm = { id: 'worm', duration: 5.49 }
+    const dance = { id: 'renegade' }
+    expect(museumEmoteOnFloor(worm)).toBe(true)
+    expect(museumEmoteOnFloor(dance)).toBe(false)
+    expect(museumEmoteCutShort({ emote: worm, seconds: 2 }, null)).toBe(true)
+    expect(museumEmoteCutShort({ emote: worm, seconds: 5.47 }, null)).toBe(false)
+    expect(museumEmoteCutShort({ emote: worm, seconds: 2 }, { emote: worm, seconds: 2.02 })).toBe(false)
+    expect(museumEmoteCutShort({ emote: dance, seconds: 40 }, null)).toBe(true)
+    expect(museumEmoteCutShort({ emote: dance, seconds: 4 }, { emote: worm, seconds: 0 })).toBe(true)
 })

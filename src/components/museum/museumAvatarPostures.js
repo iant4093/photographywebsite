@@ -1,0 +1,156 @@
+import { MathUtils, Quaternion, Vector3 } from 'three'
+import { museumRunRandom } from './museumAvatarRun'
+
+const { clamp, damp, lerp, smootherstep } = MathUtils
+
+// What people do with their arms while they look at pictures. A visitor who
+// has stood still for a few seconds may clasp their hands behind the back or
+// in front, rest a hand on the chin with the other arm across, or run a hand
+// through the hair, hold it a while and let it go. Each has favourites and
+// keeps their own time, so a room of visitors is never one crowd of
+// hanging arms. Everything stays within the standing body's own circle.
+//
+// Wrists and fingertips are metres (x toward the arm's own side), from the
+// named joint; `path` is how far the hand swings out on the way (x, y, z),
+// `elbow` where the elbow points.
+export const MUSEUM_POSTURES = Object.freeze({
+    behind: { hold: [6, 15], move: 0.95, head: [0, 0], chest: -0.035, arms: [
+        { from: 'Hips', wrist: [0.035, 0.05, -0.205], fingers: [-0.8, -0.55, 0.05], elbow: [0.75, -0.1, -0.75], path: [0.11, 0.02, -0.03] },
+        { from: 'Hips', wrist: [0.045, 0.085, -0.175], fingers: [-0.75, -0.6, 0], elbow: [0.75, -0.1, -0.75], path: [0.11, 0.02, -0.03] }] },
+    front: { hold: [5, 12], move: 0.8, head: [0.03, 0], chest: 0, arms: [
+        { from: 'Hips', wrist: [0.07, 0.0, 0.185], fingers: [-0.62, -0.75, 0.05], elbow: [0.9, -0.2, -0.5], path: [0.06, 0.02, 0.05] },
+        { from: 'Hips', wrist: [0.06, -0.015, 0.215], fingers: [-0.68, -0.72, -0.05], elbow: [0.9, -0.2, -0.5], path: [0.06, 0.02, 0.07] }] },
+    chin: { hold: [5, 11], move: 0.95, head: [0.02, 0.07], chest: 0.02, arms: [
+        { from: 'Head', wrist: [0.055, -0.152, 0.15], fingers: [-0.42, 0.88, -0.12], elbow: [0.25, -1, 0.25], path: [0.05, 0, 0.12] },
+        { from: 'Hips', wrist: [-0.1, 0.245, 0.215], fingers: [-0.95, 0.12, 0.1], elbow: [0.7, -0.75, -0.1], path: [0.03, 0, 0.1] }] },
+    hair: { hold: [0.5, 1.1], move: 0.7, head: [0.05, -0.09], chest: 0, arms: [
+        { from: 'Head', wrist: [0.135, 0.035, -0.015], fingers: [-0.45, 0.5, -0.75], elbow: [0.75, 0.1, 0.55], path: [0.06, 0, 0.16] },
+        null] },
+})
+const NAMES = Object.keys(MUSEUM_POSTURES)
+const SIDES = ['Left', 'Right']
+
+// Which postures a visitor likes, how long they go between them, and which
+// arm leads, from their seed (0..1).
+export function museumPostureHabits(seed = 0) {
+    const random = museumRunRandom(Math.floor(seed * 0x100000000) ^ 0x1f83d9ab)
+    const likes = NAMES.map(name => (name === 'hair' ? 0.25 : 0.3) + random() * (name === 'hair' ? 0.4 : 1))
+    return { random, likes, lead: random() < 0.35 ? 0 : 1, patience: lerp(0.75, 1.5, random()) }
+}
+
+export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0) {
+    const habits = museumPostureHabits(seed)
+    const { random } = habits
+    const arms = SIDES.map(side => ({ arm: bones[side + 'Arm'], elbow: bones[side + 'ForeArm'], hand: bones[side + 'Hand'],
+        fingers: bones[side + 'HandMiddle1'], sign: bones[side + 'Arm'] ? Math.sign(pose.position(bones[side + 'Arm']).x) || 1 : 1 }))
+    const available = arms.every(({ arm, elbow, hand, fingers }) => arm && elbow && hand && fingers) && Boolean(bones.Head && bones.Hips)
+    const saved = arms.flatMap(({ arm, elbow, hand }) => [arm, elbow, hand]).map(bone => [bone, new Quaternion()])
+    const wrist = new Vector3()
+    const goal = new Vector3()
+    const pole = new Vector3()
+    const aim = new Vector3()
+    const shoulder = new Vector3()
+    const held = new Quaternion()
+    // `pitch` and `roll` for the head, `chest` for the spine: the rig adds them to its own.
+    const state = { name: null, weight: 0, pitch: 0, roll: 0, chest: 0 }
+    let current = null
+    let progress = 0
+    let leaving = false
+    let clock = 0
+    let next = 2.2 + 5 * random() * habits.patience
+    let until = 0
+    let applied = false
+    let strength = 0
+    let lead = habits.lead
+
+    function choose() {
+        let total = 0
+        for (const [index, like] of habits.likes.entries()) if (NAMES[index] !== state.name) total += like
+        let pick = random() * total
+        for (const [index, like] of habits.likes.entries()) {
+            if (NAMES[index] === state.name) continue
+            pick -= like
+            if (pick <= 0) return NAMES[index]
+        }
+        return NAMES[0]
+    }
+
+    return {
+        state,
+        clear() {
+            if (!applied) return
+            for (const [bone, rotation] of saved) bone.quaternion.copy(rotation)
+            applied = false
+        },
+        // `amount`: how free the visitor is to stand about (0 while walking,
+        // emoting, seated or hemmed in).
+        update(delta, amount) {
+            if (!available) return
+            if (amount < 0.5) {
+                // On the move again: drop the arms at once and start waiting afresh.
+                clock = 0
+                next = Math.max(next, 1.8 + 4 * random() * habits.patience)
+                if (current && !leaving) leaving = true
+            } else clock += delta
+            strength = damp(strength, amount, amount < strength ? 14 : 5, delta)
+            if (!current && amount >= 0.5 && clock > next) {
+                state.name = choose()
+                current = MUSEUM_POSTURES[state.name]
+                leaving = false
+                progress = 0
+                lead = random() < 0.2 ? 1 - habits.lead : habits.lead
+                until = clock + current.move + lerp(...current.hold, random())
+            }
+            if (!current) {
+                state.weight = state.pitch = state.roll = state.chest = 0
+                return
+            }
+            if (!leaving && clock > until) leaving = true
+            progress = clamp(progress + (leaving ? -1.15 : 1) * delta / current.move, 0, 1)
+            if (leaving && (progress <= 0 || strength < 0.01)) {
+                current = null
+                clock = 0
+                next = (2.5 + 7 * random()) * habits.patience
+                state.weight = state.pitch = state.roll = state.chest = 0
+                return
+            }
+            const weight = smootherstep(progress, 0, 1) * strength
+            state.weight = weight
+            state.pitch = current.head[0] * weight
+            state.roll = current.head[1] * weight * arms[lead].sign
+            state.chest = current.chest * weight
+            if (weight < 0.002) return
+
+            pose.refresh()
+            for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
+            applied = true
+            for (let index = 0; index < 2; index += 1) {
+                const reach = current.arms[index]
+                if (!reach) continue
+                const limb = arms[index === 0 ? lead : 1 - lead]
+                // A beat apart, so the two hands do not move as one.
+                const w = index ? smootherstep(weight, 0.12, 1) : smootherstep(weight, 0, 0.92)
+                if (w < 0.0005) continue
+                // Out and round on this hand's own way there, from nothing.
+                const arc = Math.sin(Math.PI * w)
+                pose.position(limb.hand, wrist)
+                pose.position(bones[reach.from], goal)
+                goal.x += limb.sign * reach.wrist[0] / standScale
+                goal.y += reach.wrist[1] / standScale
+                goal.z += reach.wrist[2] / standScale
+                goal.lerp(wrist, 1 - w)
+                goal.x += limb.sign * reach.path[0] * arc / standScale
+                goal.y += reach.path[1] * arc / standScale
+                goal.z += reach.path[2] * arc / standScale
+                pose.position(limb.arm, shoulder)
+                pose.position(limb.elbow, pole).sub(shoulder).normalize()
+                aim.set(limb.sign * reach.elbow[0], reach.elbow[1], reach.elbow[2]).normalize()
+                pole.lerp(aim, w)
+                pose.bendLimb(limb.arm, limb.elbow, limb.hand, goal, pole)
+                held.copy(limb.hand.quaternion)
+                pose.aimBone(limb.hand, limb.fingers, aim.set(limb.sign * reach.fingers[0], reach.fingers[1], reach.fingers[2]))
+                limb.hand.quaternion.slerp(held, 1 - w)
+            }
+        },
+    }
+}

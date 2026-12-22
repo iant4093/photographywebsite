@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest'
+import * as THREE from 'three'
+import { MUSEUM_PHOTO_THEMES } from '../../../utils/museumPhotoRooms'
+import { createRoomShadows, createRoomSun, markRoomShadows } from './roomShadows'
+
+const mesh = (name, position, material = new THREE.MeshStandardMaterial(), size = [1, 1, 1]) => {
+    const object = Object.assign(new THREE.Mesh(new THREE.BoxGeometry(...size), material), { name })
+    object.position.set(...position)
+    return object
+}
+const renderer = () => ({
+    drawn: 0,
+    getRenderTarget: () => null,
+    setRenderTarget() {},
+    compile() {},
+    properties: { get: () => ({ currentProgram: { isReady: () => true } }) },
+    render() { this.drawn += 1 },
+})
+
+describe('photo room shadows', () => {
+    it('fits every casting room\'s floor inside its sun\'s view', () => {
+        const corner = new THREE.Vector3()
+        const outside = MUSEUM_PHOTO_THEMES.filter(theme => theme.light.shadows !== false).flatMap(theme => {
+            const { shadow, position, target } = createRoomSun(theme, true)
+            const { camera } = shadow
+            camera.position.copy(position)
+            camera.lookAt(target.position)
+            camera.updateMatrixWorld()
+            return [-1, 1].flatMap(side => [0, -theme.length].map(z => corner.set(side * theme.width / 2, 0, z).project(camera).toArray()))
+                .filter(point => Math.max(...point.map(Math.abs)) > 1).map(() => theme.id)
+        })
+        expect(outside).toEqual([])
+        expect(createRoomSun(MUSEUM_PHOTO_THEMES[0], false).castShadow).toBe(false)
+    })
+
+    it('lets solid things cast, and only receive on floors, glass, glows and skies', () => {
+        const scene = new THREE.Scene()
+        scene.add(mesh('crate', [0, 0.5, 0]), mesh('floor', [0, -0.05, 0], undefined, [20, 0.1, 20]),
+            mesh('glass', [2, 1, 0], new THREE.MeshStandardMaterial({ transparent: true })), mesh('sky', [0, 5, 0], new THREE.ShaderMaterial()))
+        scene.updateMatrixWorld(true)
+        expect(markRoomShadows(scene).map(object => object.name)).toEqual(['crate'])
+        expect(scene.children.map(object => object.receiveShadow)).toEqual([true, true, true, false])
+    })
+
+    it('draws the map once, then again without whatever moved', () => {
+        const sun = createRoomSun(MUSEUM_PHOTO_THEMES.find(theme => theme.id === 'zen'), true)
+        const shadows = createRoomShadows(sun)
+        const scene = new THREE.Scene()
+        const [rock, fox] = [mesh('rock', [0, 0.5, 0]), mesh('fox', [3, 0.5, 0])]
+        scene.add(rock, fox)
+        scene.updateMatrixWorld(true)
+        const gl = renderer()
+        const run = (seconds, step = 0.1) => {
+            let draws = 0
+            for (let time = 0; time < seconds; time += step) {
+                sun.shadow.needsUpdate = false
+                shadows.update(gl, scene, step)
+                draws += sun.shadow.needsUpdate ? 1 : 0
+            }
+            return draws
+        }
+        expect(run(1)).toBe(1)
+        expect([rock.castShadow, fox.castShadow]).toEqual([true, true])
+        fox.position.x = 5
+        scene.updateMatrixWorld(true)
+        run(1)
+        expect([rock.castShadow, fox.castShadow]).toEqual([true, false])
+        run(6)
+        expect(run(5)).toBe(0)
+    })
+})

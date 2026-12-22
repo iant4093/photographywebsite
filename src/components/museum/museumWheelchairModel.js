@@ -47,9 +47,6 @@ function planarUV(geometry, tile, size = null) {
 function box(position, size, tile) {
     return planarUV(new THREE.BoxGeometry(...size).translate(...position), tile, size)
 }
-function boxes(parts, tile) {
-    return merge(parts.map(([position, size]) => box(position, size, tile)))
-}
 function roundedBox(position, size, radius, tile) {
     return planarUV(new RoundedBoxGeometry(...size, 2, radius).translate(...position), tile, size)
 }
@@ -62,6 +59,37 @@ function tube(radius, length, axis, position, { tile = TILE.metal, segments = 12
     if (axis === 'x') geometry.rotateZ(Math.PI / 2)
     if (axis === 'z') geometry.rotateX(Math.PI / 2)
     return geometry.translate(...position)
+}
+
+// A bent-tube frame member filling the same space as a bar of `size` would,
+// so nothing that was measured against it moves: round (or oval, where the
+// bar was deeper than wide), with softly closed ends.
+function member(position, size) {
+    const axis = size.indexOf(Math.max(...size))
+    const [length, across, deep] = [size[axis], size[(axis + 1) % 3], size[(axis + 2) % 3]]
+    const edge = Math.min(0.006, Math.min(across, deep) * 0.25)
+    const half = length / 2
+    const geometry = new THREE.LatheGeometry([[0, -half], [0.5 - edge / across, -half], [0.5, -half + edge], [0.5, half - edge], [0.5 - edge / across, half], [0, half]]
+        .map(([r, y]) => new THREE.Vector2(Math.max(0, r), y)), 14)
+    const uv = geometry.attributes.uv
+    const position0 = geometry.attributes.position
+    for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * Math.PI * (across + deep) / 2 / TILE.metal, position0.getY(i) / TILE.metal)
+    // The lathe turns about y; stand it along the member's own axis.
+    geometry.scale(...[[deep, 1, across], [across, 1, deep], [across, 1, deep]][axis])
+    if (axis === 0) geometry.rotateZ(Math.PI / 2)
+    if (axis === 2) geometry.rotateX(Math.PI / 2)
+    return geometry.translate(...position)
+}
+
+// A cushion of soft upright channels side by side, within a box of `size`:
+// `out` is the axis they puff toward.
+function channels(position, size, count, out) {
+    const width = size[0] / count
+    return Array.from({ length: count }, (_, index) => {
+        const geometry = new RoundedBoxGeometry(width * 0.995, size[1], size[2], 4, Math.min(width, size[out]) * 0.32)
+        geometry.translate(position[0] - size[0] / 2 + width * (index + 0.5), position[1], position[2])
+        return planarUV(geometry, TILE.fabric)
+    })
 }
 
 // A turned part around +z: `profile` is [radius, z, v] points front to back
@@ -92,8 +120,11 @@ const { x: armrestX, y: armrestY, z: armrestZ,
     width: armrestWidth, height: armrestHeight, depth: armrestDepth } = MUSEUM_WHEELCHAIR_ARMREST
 
 export const SEAT = merge([
-    roundedBox([0, 0.55, 0], [0.7, 0.11, 0.65], 0.02, TILE.fabric),
-    roundedBox([0, 0.91, 0.3], [0.7, 0.64, 0.1], 0.02, TILE.fabric),
+    // Quilted seat and back over a flat base, with a bolster along the top.
+    ...channels([0, 0.555, 0], [0.7, 0.1, 0.65], 5, 1),
+    roundedBox([0, 0.52, 0], [0.69, 0.05, 0.64], 0.012, TILE.fabric),
+    ...channels([0, 0.875, 0.3], [0.7, 0.57, 0.1], 5, 2),
+    roundedBox([0, 1.19, 0.3], [0.7, 0.08, 0.1], 0.036, TILE.fabric),
 ])
 export const ARMREST = planarUV(new RoundedBoxGeometry(armrestWidth, armrestHeight, armrestDepth, 2, 0.017), TILE.fabric,
     [armrestWidth, armrestHeight, armrestDepth])
@@ -101,18 +132,18 @@ export const ARMRESTS = SIDES.map(side => [side * armrestX, armrestY, armrestZ])
 
 export const FRAME = merge([
     // Cross brace under the seat, ending in the axle plates.
-    box([0, 0.34, 0.2], [0.78, 0.045, 0.05], TILE.metal),
+    member([0, 0.34, 0.2], [0.78, 0.045, 0.05]),
     ...SIDES.flatMap(side => [
-        box([side * 0.39, 0.6, -0.25], [0.035, 0.48, 0.035], TILE.metal), // front post
-        box([side * 0.38, 0.86, 0.316], [0.038, 0.61, 0.05], TILE.metal), // back post
-        box([side * 0.33, 0.35, -0.36], [0.04, 0.4, 0.045], TILE.metal), // footrest hanger
-        box([side * 0.375, 0.56, 0.03], [0.03, 0.03, 0.6], TILE.metal), // seat rail
-        box([side * 0.39, 0.7075, 0.1], [0.03, 0.265, 0.03], TILE.metal), // armrest's back support
+        member([side * 0.39, 0.6, -0.25], [0.035, 0.48, 0.035]), // front post
+        member([side * 0.38, 0.86, 0.316], [0.038, 0.61, 0.05]), // back post
+        member([side * 0.33, 0.35, -0.36], [0.04, 0.4, 0.045]), // footrest hanger
+        member([side * 0.375, 0.56, 0.03], [0.03, 0.03, 0.6]), // seat rail
+        member([side * 0.39, 0.7075, 0.1], [0.03, 0.265, 0.03]), // armrest's back support
         box([side * 0.39, 0.455, 0.2], [0.012, 0.25, 0.24], TILE.metal), // axle plate
         tube(0.014, 0.09, 'x', [side * 0.435, 0.36, 0.14]), // axle
-        box([side * 0.3, 0.168, -0.445], [0.03, 0.024, 0.15], TILE.metal), // footplate bar from the hanger
+        member([side * 0.3, 0.168, -0.445], [0.03, 0.024, 0.15]), // footplate bar from the hanger
         // Caster: frame tube forward from the front post, stem housing, fork.
-        box([side * 0.39, 0.375, -0.38], [0.034, 0.034, 0.26], TILE.metal),
+        member([side * 0.39, 0.375, -0.38], [0.034, 0.034, 0.26]),
         tube(0.022, 0.07, 'y', [side * 0.39, 0.325, -0.49]),
         tube(0.012, 0.05, 'y', [side * 0.39, 0.27, -0.49]),
         box([side * 0.39, 0.243, -0.49], [0.088, 0.016, 0.05], TILE.metal),
@@ -122,7 +153,7 @@ export const FRAME = merge([
 ])
 // Rubber parts that take the plain bead band of the tyre texture (v near 0.5).
 function grips(parts, tile) {
-    const geometry = boxes(parts, tile)
+    const geometry = merge(parts.map(([position, size]) => roundedBox(position, size, Math.min(...size) * 0.42, tile)))
     const uv = geometry.attributes.uv
     for (let i = 0; i < uv.count; i += 1) uv.setY(i, 0.5 + 0.05 * Math.sin(uv.getY(i) * 7))
     return geometry
@@ -163,6 +194,37 @@ export const SHOES = merge(SIDES.flatMap(side => [
     roundedBox([side * 0.172, 0.197, -0.578], [0.125, 0.024, 0.285], 0.011, 1),
 ]))
 
+// The rider's gloved hand and sleeve, seen in first person: the wrist at the
+// origin, the hand pointing along -z with its back up, the fingers folded as
+// over a rim or the end of an armrest. `side` puts the thumb inside.
+function finger(base, lengths, angles, radius) {
+    const at = new THREE.Vector3(...base)
+    const step = new THREE.Vector3()
+    let angle = 0
+    return lengths.map((length, joint) => {
+        angle += angles[joint]
+        step.set(0, -Math.sin(angle), -Math.cos(angle))
+        const thick = radius * (1 - 0.1 * joint)
+        const part = new THREE.CapsuleGeometry(thick, length, 4, 10).rotateX(Math.PI / 2 - angle)
+            .translate(...at.clone().addScaledVector(step, length / 2).toArray())
+        at.addScaledVector(step, length)
+        return part
+    })
+}
+export const HANDS = Object.fromEntries(SIDES.map(side => [side, {
+    glove: merge([
+        roundedBox([0, -0.004, -0.052], [0.084, 0.034, 0.1], 0.0165, 1),
+        // The heel of the hand, and the knuckles standing a little proud.
+        roundedBox([side * 0.006, -0.012, -0.022], [0.07, 0.034, 0.05], 0.0165, 1),
+        ...[-1.5, -0.5, 0.5, 1.5].flatMap(slot => finger([slot * 0.0205, 0.001 - Math.abs(slot) * 0.002, -0.098 + Math.abs(slot + side * 0.4) * 0.004],
+            [0.036 - Math.abs(slot + side * 0.5) * 0.003, 0.025, 0.017], [0.32, 0.72, 0.6], 0.0106)),
+        ...finger([0, 0, 0], [0.036, 0.028], [0.35, 0.35], 0.0118).map(part => part.rotateY(side * 0.72).translate(-side * 0.036, -0.012, -0.03)),
+        // Cuff of the glove.
+        limb([0, -0.002, 0.004], [0, 0.002, 0.04], 0.034, 0.037, 0.86),
+    ]),
+    sleeve: limb([0, 0.002, 0.028], [side * 0.012, 0.012, 0.32], 0.041, 0.058, 0.9),
+}]))
+
 // ----------------------------------------------------------------- wheels
 
 // A tyre: u runs round the wheel (`treads` texture repeats), v round the
@@ -187,9 +249,10 @@ function ring(radius, tube, segments = 48) {
 // quarter round y), so the left wheel's push-rim sits at -z.
 function rearWheel(side) {
     const out = side
-    const spokes = Array.from({ length: 6 }, (_, i) => {
-        const angle = i * Math.PI / 3
-        return box([0.15, 0, 0], [0.24, 0.02, 0.008], TILE.metal).rotateZ(angle)
+    // Slim spokes laced in crossing pairs, from the hub's two flanges to the rim.
+    const spokes = Array.from({ length: 20 }, (_, i) => {
+        const lean = i % 2 ? 0.34 : -0.34
+        return tube(0.0032, 0.25, 'x', [0.152, 0, 0], { segments: 5 }).rotateZ(lean * 0.35).translate(0, 0, (i % 4 < 2 ? 1 : -1) * 0.006).rotateZ(i * Math.PI / 10)
     })
     const standoffs = Array.from({ length: 6 }, (_, i) => {
         const angle = (i + 0.5) * Math.PI / 3

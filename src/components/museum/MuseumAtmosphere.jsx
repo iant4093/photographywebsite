@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
 import { museumRoomCofferPanels } from '../../utils/museumSkylights'
+import { createMuseumCeilingFieldGeometry, museumCeilingPaint } from './museumCeilingPainting'
 import { advanceMuseumAmbient, trackMuseumVisitor, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { MuseumRoomMoldings } from './MuseumMoldings'
@@ -130,7 +131,19 @@ export function MuseumCofferedCeiling({ room }) {
             ...inset.map(item => ({ ...item, color: '#d1c2a8' })),
         ]
     }, [room])
-    return <ArchitectureBatch items={panels} />
+    const fields = useMemo(() => museumRoomCofferPanels(room).inset.filter(({ size: [width, , depth] }) => width > 0.5 && depth > 0.5)
+        .map(({ position: [x, y, z], size: [width, thickness, depth] }) => ({ x, y: y - thickness / 2 - 0.004, z, width: width - 0.16, depth: depth - 0.16 })), [room])
+    return <>
+        <ArchitectureBatch items={panels} />
+        <MuseumCeilingPaintings fields={fields} />
+    </>
+}
+
+// The painted fields within the coffers (museumCeilingPainting.js), one draw.
+export function MuseumCeilingPaintings({ fields }) {
+    const geometry = useMemo(() => createMuseumCeilingFieldGeometry(fields), [fields])
+    useLayoutEffect(() => () => geometry.dispose(), [geometry])
+    return <mesh name="museum-ceiling-paintings" geometry={geometry} material={museumCeilingPaint()} />
 }
 
 export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs, fixtureXs = EMPTY_FIXTURE_XS }) {
@@ -174,6 +187,7 @@ export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs, 
     )
 }
 
+const MOTES = 340
 // The hall's slow dust. Built directly so it shares the ambient clock.
 const DUST_MATERIAL = new THREE.ShaderMaterial({
     uniforms: MUSEUM_AMBIENT_UNIFORMS, transparent: true, depthWrite: false,
@@ -184,8 +198,11 @@ const DUST_MATERIAL = new THREE.ShaderMaterial({
     void main() {
         float time = museumAmbientTime;
         vec3 p = position;
-        p.x += sin(time * 0.16 + position.z * 25.0) * 0.004;
-        p.y = mod(p.y + 0.5 + time * 0.003, 1.0) - 0.5;
+        // Each mote drifts its own way, slowly sinking or riding the warm air up.
+        float own = fract(position.x * 91.7 + position.z * 47.3);
+        p.x += (sin(time * (0.11 + own * 0.12) + position.z * 25.0) + 0.5 * sin(time * 0.37 + own * 40.0)) * 0.018;
+        p.z += sin(time * (0.09 + own * 0.1) + position.x * 31.0) * 0.006;
+        p.y = mod(p.y + 0.5 + time * (own - 0.35) * 0.008, 1.0) - 0.5;
         // Someone hurrying past sets the nearby dust wheeling.
         vec4 world = modelMatrix * vec4(p, 1.0);
         vec2 away = world.xz - museumVisitor.xz;
@@ -195,15 +212,17 @@ const DUST_MATERIAL = new THREE.ShaderMaterial({
         world.y += turn * 0.12;
         vec4 view = viewMatrix * world;
         gl_Position = projectionMatrix * view;
-        gl_PointSize = clamp(15.0 / max(1.0, -view.z), 1.0, 2.4);
-        visibility = smoothstep(1.0, 3.0, -view.z) * (1.0 - smoothstep(8.0, 18.0, -view.z));
+        gl_PointSize = clamp((9.0 + 15.0 * own * own) / max(0.6, -view.z), 1.4, 7.0);
+        // They tumble, catching the lamps as they turn: most dim, a few bright.
+        float turnover = 0.5 + 0.5 * sin(time * (0.5 + own * 1.3) + own * 60.0);
+        visibility = smoothstep(0.5, 1.6, -view.z) * (1.0 - smoothstep(9.0, 20.0, -view.z)) * (0.16 + 0.84 * turnover * turnover * turnover);
     }
 `,
     fragmentShader: `
     varying float visibility;
     void main() {
         float radius = length(gl_PointCoord - 0.5) * 2.0;
-        gl_FragColor = vec4(1.0, 0.85, 0.63, (1.0 - smoothstep(0.0, 1.0, radius)) * visibility * 0.2);
+        gl_FragColor = vec4(1.0, 0.85, 0.63, (1.0 - smoothstep(0.0, 1.0, radius)) * visibility * 0.62);
     }
 `,
 })
@@ -222,10 +241,10 @@ export function MuseumAtmosphere({ layout, roomId, motionSuppressed }) {
     }, [layout, room])
     const geometry = useMemo(() => {
         const points = new THREE.BufferGeometry()
-        const positions = new Float32Array(72 * 3)
-        for (let index = 0; index < 72; index += 1) {
+        const positions = new Float32Array(MOTES * 3)
+        for (let index = 0; index < MOTES; index += 1) {
             // Stable distribution: no random allocations or instance updates
-            // while walking. The vertex shader moves all 72 motes in one draw.
+            // while walking. The vertex shader moves every mote in one draw.
             positions[index * 3] = ((index * 0.618034) % 1) - 0.5
             positions[index * 3 + 1] = ((index * 0.414214) % 1) - 0.5
             positions[index * 3 + 2] = ((index * 0.732051) % 1) - 0.5

@@ -1,5 +1,18 @@
 import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
 
+// The spine bones that carry only the upper body, lowest first. Some rigs
+// hang the thighs from the first one: turning that one for a lean or a look
+// over the shoulder would swing the planted legs with it.
+export function museumTorsoBones(bones) {
+    const spine = [bones.Spine, bones.Spine1, bones.Spine2].filter(Boolean)
+    const carriesLegs = bone => {
+        for (let up = bones.LeftUpLeg?.parent; up; up = up.parent) if (up === bone) return true
+        return false
+    }
+    const torso = spine.filter(bone => !carriesLegs(bone))
+    return torso.length ? torso : spine
+}
+
 // The avatar can be scaled or twisted by the portal. Solve joints in the
 // rig's own coordinates so those render transforms never move a contact.
 export function createMuseumAvatarPose(model) {

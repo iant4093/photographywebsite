@@ -1,18 +1,23 @@
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
-import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {
-    MUSEUM_CAT, MUSEUM_CAT_DESK, MUSEUM_CAT_HIND, MUSEUM_CAT_KNOCK, MUSEUM_CAT_MOTH, MUSEUM_CAT_MOTH_BATS, MUSEUM_PEN, museumCatAt, museumCatClear,
-    museumCatDeskAt, museumCatDeskPlaces, museumCatFloorY, museumCatHindLeg, museumCatKnocks, museumCatMothAt, museumCatMothChase, museumCatPenAt, museumCatPenFall,
-    museumCatPenLands, museumCatRoute, museumCatSchedule,
+    MUSEUM_CAT_DESK, MUSEUM_CAT_KNOCK, MUSEUM_CAT_MOTH, MUSEUM_CAT_MOTH_BATS, MUSEUM_PEN, museumCatAt, museumCatClear,
+    museumCatDeskAt, museumCatDeskPlaces, museumCatFloorY, museumCatKnocks, museumCatMothAt, museumCatMothChase, museumCatPenAt, museumCatPenFall,
+    museumCatPenLands, museumCatRestPose, museumCatRoute, museumCatSchedule,
 } from '../../utils/museumCat'
+import {
+    CAT_BONES, CAT_SCALE, CAT_SPINE, catFrame, catPointAt, catSpineAt, createCatFeet, createCatPose, createCatSpine, layCatSpine, plantCatFeet, solveCatHindLeg,
+    solveCatLimb, stepCatFeet, stepCatPose,
+} from '../../utils/museumCatRig'
 import { museumHappeningAt, museumHappeningRandom, nextMuseumHappening } from '../../utils/museumHappenings'
 import { createMuseumWheelchairs } from '../../utils/museumWheelchairs'
 import { registerMuseumProp, relayMuseumProp } from '../../utils/museumProps'
 import { playMuseumSound } from './museumSound'
 import './museumGalleryLifeSounds'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
+import { CAT_FUR_RANGE, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, createCatFurMaterial, growCatFur, showCatFur } from './museumCatFur'
 
 // The gallery cat: a tuxedo cat that walks the hall on its own schedule
 // (museumCat.js), sits, washes and naps, turns its head and eyes to visitors
@@ -21,30 +26,14 @@ import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 // back to its round. Now and then it hops onto the reception desk and bats
 // the guestbook pen onto the floor, and about once an hour it chases a moth
 // (both from the clock, so everyone sees them together). A smooth lathed
-// body and a shaped head painted with vertex colours (white bib, blaze and
-// socks), big eyes with a glint, ears, whiskers and a jointed, all-black tail: a few
-// dozen small meshes sharing a handful of materials; no lights, no textures
-// but its shadow (and the moth's wings).
+// body laid along a bending spine, a shaped head painted with vertex colours
+// (white bib, blaze and socks), big eyes with a glint, cupped ears, whiskers,
+// jointed legs that plant their paws and a jointed, all-black tail: a few dozen
+// small meshes sharing a handful of materials; no lights, no textures but its
+// shadow (and the moth's wings). How it stands and steps is museumCatRig.js.
 
-// reach: front paws raised; lift: body raised off its haunches.
-const POSES = {
-    walk: { pitch: 0, low: 0, rear: 0, head: 0.08, tail: 1, curl: 0, eyes: 1, groom: 0, reach: 0, lift: 0 },
-    sit: { pitch: -0.62, low: 0, rear: 1, head: -0.12, tail: 0, curl: 1, eyes: 1, groom: 0, reach: 0, lift: 0 },
-    groom: { pitch: -0.62, low: 0, rear: 1, head: 0.5, tail: 0, curl: 1, eyes: 0.35, groom: 1, reach: 0, lift: 0 },
-    loaf: { pitch: 0, low: 1, rear: 0, head: 0.06, tail: 0, curl: 1, eyes: 0.08, groom: 0, reach: 0, lift: 0 },
-    petted: { pitch: -0.62, low: 0, rear: 1, head: -0.25, tail: 0.25, curl: 0.75, eyes: 0.15, groom: 0, reach: 0, lift: 0 },
-    // Gathered to spring, or to pounce: low at the front, tail out.
-    crouch: { pitch: 0.08, low: 0.5, rear: 0, head: 0.14, tail: 0.35, curl: 0, eyes: 1, groom: 0, reach: 0, lift: 0 },
-    stalk: { pitch: 0.05, low: 0.32, rear: 0, head: 0.12, tail: 0.55, curl: 0, eyes: 1, groom: 0, reach: 0, lift: 0 },
-    // Peering down over the counter's edge.
-    perch: { pitch: 0.12, low: 0.3, rear: 0, head: 0.5, tail: 0.2, curl: 0.4, eyes: 1, groom: 0, reach: 0, lift: 0 },
-    // Up on its hind legs, batting at the moth.
-    bat: { pitch: -1.1, low: 0, rear: 1, head: -0.35, tail: 0.7, curl: 0, eyes: 1, groom: 0, reach: 1, lift: 1 },
-}
-const KEYS = Object.keys(POSES.walk)
 const TAIL_SEGMENTS = 7
 const TAIL_STEP = 0.054
-const LEG_LENGTH = 0.2
 const PET_SECONDS = 5
 // Extra clock speed after a pet: back on the shared schedule in about 8 s.
 const CATCH_UP = 0.6
@@ -81,14 +70,14 @@ function paint(geometry, whiteness) {
 
 const profile = (points, divisions) => new THREE.SplineCurve(points.map(([r, y]) => new THREE.Vector2(r, y))).getPoints(divisions)
 
-// Body: lathed round the spine (+z forward from the hips), a round rump, a
-// slimmer waist and a deep chest, a little narrower than it is tall; white
-// bib and belly.
+// Body: lathed round the spine (+z forward from the hips): a round rump, a
+// slimmer waist, deep ribs, and a neck rising to the head; white bib, throat
+// and belly. Its rings are laid along the bent spine every frame (bendBody).
 function bodyGeometry() {
     const geometry = new THREE.LatheGeometry(profile([
-        [0, -0.13], [0.052, -0.122], [0.086, -0.1], [0.105, -0.06], [0.11, -0.01], [0.104, 0.06],
-        [0.096, 0.14], [0.1, 0.22], [0.104, 0.28], [0.097, 0.34], [0.074, 0.385], [0.038, 0.41], [0, 0.418],
-    ], 30), 18)
+        [0, -0.135], [0.044, -0.13], [0.077, -0.112], [0.094, -0.08], [0.1, -0.035], [0.095, 0.025], [0.085, 0.09],
+        [0.088, 0.15], [0.096, 0.21], [0.093, 0.26], [0.078, 0.31], [0.063, 0.35], [0.056, 0.39], [0.053, 0.43], [0.04, 0.462], [0, 0.475],
+    ], 30), 16)
     geometry.rotateX(Math.PI / 2)
     geometry.deleteAttribute('uv')
     geometry.deleteAttribute('normal')
@@ -98,15 +87,58 @@ function bodyGeometry() {
         const y = position.getY(index)
         const z = position.getZ(index)
         // The belly tucks up towards the hind legs; the chest is deeper.
-        const under = y < 0 ? 1 - 0.2 * Math.exp(-(((z - 0.06) / 0.1) ** 2)) + 0.06 * Math.exp(-(((z - 0.27) / 0.08) ** 2)) : 1
-        position.setXYZ(index, position.getX(index) * 0.86, y * 0.92 * under, z)
+        const under = y < 0 ? 1 - 0.2 * Math.exp(-(((z - 0.07) / 0.09) ** 2)) + 0.12 * Math.exp(-(((z - 0.22) / 0.08) ** 2)) : 1
+        position.setXYZ(index, position.getX(index) * 0.84, y * 0.96 * under, z)
     }
     merged.computeVertexNormals()
-    return paint(merged, (x, y, z) => {
-        const chest = smooth(0.25, 0.33, z) * (1 - smooth(-0.02, 0.03, y + 0.75 * Math.abs(x)))
+    paint(merged, (x, y, z) => {
+        const chest = smooth(0.2, 0.29, z) * (1 - smooth(-0.03, 0.02, y + 0.6 * Math.abs(x)))
         const belly = smooth(0.0, 0.12, z) * (1 - smooth(-0.088, -0.07, y))
         return Math.max(chest, belly)
     })
+    // Every lathe ring shares one distance along the spine.
+    const rings = [...new Set(Array.from({ length: position.count }, (_, index) => position.getZ(index).toFixed(5)))].map(Number).sort((a, b) => a - b)
+    merged.userData.ring = Uint8Array.from({ length: position.count }, (_, index) => rings.indexOf(Number(position.getZ(index).toFixed(5))))
+    merged.userData.rest = position.array.slice()
+    merged.userData.restNormal = merged.attributes.normal.array.slice()
+    merged.userData.spine = createCatSpine(rings)
+    position.setUsage(THREE.DynamicDrawUsage)
+    merged.attributes.normal.setUsage(THREE.DynamicDrawUsage)
+    // It bends about: bounds that hold it in any pose.
+    merged.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.2, 0), 0.75)
+    return merged
+}
+
+// The body's skin along the spine as it lies now. `breath` swells the ribs,
+// `flat` spreads it on the floor when it lies down.
+function bendBody(geometry, breath, flat) {
+    const { ring, rest, restNormal, spine } = geometry.userData
+    const position = geometry.attributes.position
+    const normal = geometry.attributes.normal
+    const at = position.array
+    const facing = normal.array
+    for (let v = 0; v < ring.length; v += 1) {
+        const r = ring[v]
+        const i = v * 3
+        const chest = Math.max(0, 1 - Math.abs(spine.rings[r] - 0.18) / 0.2)
+        const [cp, sp, cw, sw] = [Math.cos(spine.pitch[r]), Math.sin(spine.pitch[r]), Math.cos(spine.yaw[r]), Math.sin(spine.yaw[r])]
+        const [cr, sr] = [Math.cos(spine.roll[r]), Math.sin(spine.roll[r])]
+        const rx = rest[i] * (1 + breath * chest + 0.13 * flat)
+        const ry = rest[i + 1] * (1 + breath * 0.7 * chest - 0.09 * flat)
+        const x = rx * cr - ry * sr
+        const y = rx * sr + ry * cr
+        at[i] = spine.x[r] + x * cw + y * sp * sw
+        at[i + 1] = spine.y[r] + y * cp
+        at[i + 2] = spine.z[r] - x * sw + y * sp * cw
+        const nx = restNormal[i] * cr - restNormal[i + 1] * sr
+        const ny = restNormal[i] * sr + restNormal[i + 1] * cr
+        const nz = restNormal[i + 2]
+        facing[i] = nx * cw + (ny * sp + nz * cp) * sw
+        facing[i + 1] = ny * cp - nz * sp
+        facing[i + 2] = -nx * sw + (ny * sp + nz * cp) * cw
+    }
+    position.needsUpdate = true
+    normal.needsUpdate = true
 }
 
 // Head: a sphere with full cheeks, a flatter brow and face, and a white
@@ -135,37 +167,57 @@ function headGeometry() {
     return paint(geometry, (x, y, z, index) => whiteness[index])
 }
 
-// Legs hang from their hip or shoulder; white socks at the foot.
-function legGeometry(sock) {
-    const geometry = new THREE.LatheGeometry(profile([
-        [0.019, -LEG_LENGTH], [0.0185, -0.15], [0.021, -0.1], [0.025, -0.05], [0.028, 0.01],
-    ], 10), 10)
-    return paint(geometry, (x, y) => 1 - smooth(sock - 0.012, sock + 0.012, y))
-}
-
-// A hind leg's thigh, shin and foot, each hanging from its own joint
-// (MUSEUM_CAT_HIND). In line they make the same tapered leg as before.
-function hindGeometry(points, sock = null) {
-    const geometry = new THREE.LatheGeometry(profile(points, 6), 10)
+// Leg bones hang from their joint, tapering; `sock` is where the white begins.
+function boneGeometry(points, sock = null) {
+    const geometry = new THREE.LatheGeometry(profile(points, 6), 8)
     return paint(geometry, (x, y) => sock === null ? 0 : 1 - smooth(sock - 0.012, sock + 0.012, y))
 }
 
-// A triangular ear, flat at the front; `inner` is where a smaller copy sits
-// just proud of that face, for the pink inside.
-const EAR = { radius: 0.042, height: 0.078, inner: 0.66 }
-function earGeometry() {
-    const geometry = new THREE.ConeGeometry(EAR.radius, EAR.height, 3, 1).rotateY(Math.PI).toNonIndexed()
+// A paw: a low pad with four toes at the front.
+function pawGeometry() {
+    const toe = (x, z, r) => new THREE.SphereGeometry(r, 6, 4).scale(0.92, 0.95, 1.25).translate(x, -0.002, z)
+    const merged = mergeGeometries([new THREE.SphereGeometry(1, 10, 6).scale(0.0235, 0.0155, 0.028),
+        toe(-0.0165, 0.018, 0.009), toe(-0.0058, 0.025, 0.0098), toe(0.0058, 0.025, 0.0098), toe(0.0165, 0.018, 0.009)])
+    merged.deleteAttribute('uv')
+    return merged
+}
+
+// A cupped ear, hinged at its base: a rounded triangle bowed backward, black
+// outside; `inner` is the pink hollow, just proud of its front.
+function earGeometry(inner = false) {
+    const across = 8
+    const rows = 7
+    const positions = []
+    const indices = []
+    const sheet = (front, start) => {
+        for (let row = 0; row <= rows; row += 1) {
+            const v = row / rows
+            const half = (inner ? 0.026 : 0.0345) * (1 - v ** 1.35) ** 0.8 + 0.0008
+            for (let column = 0; column <= across; column += 1) {
+                const u = column / across * 2 - 1
+                const bow = 0.021 * (1 - u * u) * (1 - 0.62 * v)
+                positions.push(u * half, (inner ? 0.007 : 0) + v * (inner ? 0.058 : 0.072), -bow + (front ? 0.0022 : 0) + (inner ? 0.003 : 0) - 0.006 * v)
+            }
+        }
+        for (let row = 0; row < rows; row += 1) for (let column = 0; column < across; column += 1) {
+            const a = start + row * (across + 1) + column
+            const b = a + across + 1
+            indices.push(...(front ? [a, a + 1, b + 1, a, b + 1, b] : [a, b + 1, a + 1, a, b, b + 1]))
+        }
+    }
+    sheet(true, 0)
+    if (!inner) sheet(false, positions.length / 3)
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setIndex(indices)
     geometry.computeVertexNormals()
     return geometry
 }
-function innerEarOffset() {
-    const { radius, height, inner } = EAR
-    const normal = new THREE.Vector3(0, radius / 2, height).normalize()
-    const y = -(1 - inner) * height * 0.22
-    const apexY = inner * height / 2 + y
-    // Its front face parallel to the outer one, 1.5 mm in front of it.
-    const z = (0.0015 - (apexY - height / 2) * normal.y) / normal.z
-    return [0, y, z]
+
+// Where each hair is rooted, however the skin under it bends.
+function rooted(geometry) {
+    geometry.setAttribute('furRoot', geometry.attributes.position.clone())
+    return geometry
 }
 
 function whiskerGeometry() {
@@ -259,7 +311,7 @@ function mothWingTexture() {
 
 function useCatKit() {
     const kit = useMemo(() => {
-        const tail = new THREE.CapsuleGeometry(0.02, 0.04, 4, 8).rotateX(Math.PI / 2).translate(0, 0, -TAIL_STEP / 2)
+        const tail = new THREE.CapsuleGeometry(0.0195, 0.042, 3, 8).rotateX(Math.PI / 2).translate(0, 0, -TAIL_STEP / 2)
         const r = MUSEUM_PEN.radius
         const half = MUSEUM_PEN.length / 2
         // The pen lies along z: nib at -z, cap at +z.
@@ -271,6 +323,14 @@ function useCatKit() {
             // Short fur (strands along the body, in clumps) in the cat's own
             // frame, so it moves with it; bare skin on the nose and ears.
             coat: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.74 }), 'fur', { local: true }),
+            // The hairs standing off them, seen from close by (museumCatFur.js):
+            // a full coat on the body, close-cropped on the face and legs.
+            longHair: createCatFurMaterial({ vertexColors: true, length: 0.017 }),
+            faceHair: createCatFurMaterial({ vertexColors: true, length: 0.0075 }),
+            legHair: createCatFurMaterial({ vertexColors: true, length: 0.009, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -1, -0.3] }),
+            haunchHair: createCatFurMaterial({ color: FUR, length: 0.015, comb: [0, -0.8, -0.6] }),
+            tailHair: createCatFurMaterial({ color: FUR, length: 0.017 }),
+            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0055, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -0.4, -0.8] }),
             fur: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: FUR, roughness: 0.72 }), 'fur', { local: true }),
             white: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.85 }), 'fur', { local: true }),
             pink: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c98a84', roughness: 0.6 }), 'leather', { local: true }),
@@ -284,16 +344,20 @@ function useCatKit() {
             mothWing: new THREE.MeshStandardMaterial({ map: wingMap, roughness: 0.9, transparent: true, alphaTest: 0.2, side: THREE.DoubleSide,
                 emissive: '#6e624b', emissiveIntensity: 0.9, depthWrite: false }),
             mothBody: new THREE.MeshStandardMaterial({ color: '#8a7a62', roughness: 0.9, transparent: true, emissive: '#3a3226', emissiveIntensity: 0.5 }),
-            sphere: new THREE.SphereGeometry(1, 18, 12),
-            body: bodyGeometry(),
-            head: headGeometry(),
-            frontLeg: legGeometry(-0.152),
-            thigh: hindGeometry([[0.0215, -MUSEUM_CAT_HIND.thigh - 0.006], [0.026, -0.05], [0.028, 0.01]]),
-            shin: hindGeometry([[0.0186, -MUSEUM_CAT_HIND.shin - 0.004], [0.0195, -0.04], [0.021, 0.006]]),
-            foot: hindGeometry([[0.019, -MUSEUM_CAT_HIND.foot], [0.0185, -0.025], [0.0187, 0.004]], -0.018),
+            sphere: rooted(new THREE.SphereGeometry(1, 14, 9)),
+            bead: rooted(new THREE.SphereGeometry(1, 10, 7)),
+            body: rooted(bodyGeometry()),
+            head: rooted(headGeometry()),
+            upper: rooted(boneGeometry([[0.0212, -CAT_BONES.upper - 0.004], [0.025, -0.06], [0.03, -0.005], [0.024, 0.02]])),
+            fore: rooted(boneGeometry([[0.018, -CAT_BONES.fore], [0.0165, -0.08], [0.0185, -0.04], [0.0212, 0.005]], -0.052)),
+            thigh: rooted(boneGeometry([[0.0215, -CAT_BONES.thigh - 0.005], [0.028, -0.05], [0.03, 0.01]])),
+            shin: rooted(boneGeometry([[0.0162, -CAT_BONES.shin - 0.003], [0.0185, -0.05], [0.0215, 0.005]])),
+            foot: rooted(boneGeometry([[0.0185, -CAT_BONES.foot], [0.0162, -0.032], [0.0165, 0.004]], -0.014)),
+            paw: rooted(pawGeometry()),
             ear: earGeometry(),
+            innerEar: earGeometry(true),
             whiskers: whiskerGeometry(),
-            tail,
+            tail: rooted(tail),
             shadow: shadowTexture(),
             glow: glowTexture(),
             heart: heartTexture(),
@@ -312,54 +376,82 @@ function useCatKit() {
     return kit
 }
 
-const INNER_EAR = innerEarOffset()
+// Short coats (legs, paws, muzzle) need fewer shells for the same length.
+function Fur({ kit, geometry, hair, short = false, ...props }) {
+    return <instancedMesh args={[geometry, kit[hair], short ? CAT_FUR_SHORT_SHELLS : CAT_FUR_SHELLS]} {...props} ref={growCatFur} />
+}
 
-function Ball({ kit, material, position, scale, ...props }) {
-    return <mesh geometry={kit.sphere} material={kit[material]} position={position} scale={scale} {...props} />
+// `shape`: 'bead' for the small ones, which need fewer facets.
+function Ball({ kit, material, position, scale, shape = 'sphere', ...props }) {
+    return <mesh geometry={kit[shape]} material={kit[material]} position={position} scale={scale} {...props} />
 }
 
 // Index 0, 1: front legs (right, left: +x is the cat's left); 2, 3: hind legs.
-function Leg({ kit, side, onRef, onPaw }) {
+// Each hangs from its joint on the spine; `onJoint(index, slot, group)` hands
+// over the joints below (elbow and wrist, or stifle, hock and toes).
+function Paw({ kit }) {
+    return (
+        <mesh geometry={kit.paw} material={kit.white} position={[0, 0, 0.008]}>
+            <Fur kit={kit} geometry={kit.paw} hair="pawHair" short />
+        </mesh>
+    )
+}
+function Bone({ kit, name, hair = 'legHair' }) {
+    return (
+        <>
+            <mesh geometry={kit[name]} material={kit.coat} />
+            <Fur kit={kit} geometry={kit[name]} hair={hair} short />
+        </>
+    )
+}
+function Haunch({ kit, position, scale }) {
+    return (
+        <>
+            <Ball kit={kit} material="fur" position={position} scale={scale} />
+            <Fur kit={kit} geometry={kit.sphere} hair="haunchHair" position={position} scale={scale} />
+        </>
+    )
+}
+function Leg({ kit, side, onRef, onJoint }) {
     const index = side > 0 ? 1 : 0
     return (
-        <group ref={group => onRef(index, group)} position={[side * 0.05, -0.005, 0.3]}>
-            <mesh geometry={kit.frontLeg} material={kit.coat} />
-            <Ball kit={kit} material="white" position={[0, -LEG_LENGTH, 0.009]} scale={[0.025, 0.015, 0.031]}
-                ref={paw => onPaw(index, paw)} />
+        <group ref={group => onRef(index, group)} rotation-order="YZX">
+            <Bone kit={kit} name="upper" />
+            <Haunch kit={kit} position={[side * -0.004, -0.022, 0]} scale={[0.031, 0.062, 0.043]} />
+            <group ref={group => onJoint(index, 0, group)} position={[0, -CAT_BONES.upper, 0]}>
+                <Ball kit={kit} shape="bead" material="fur" scale={0.0208} />
+                <Bone kit={kit} name="fore" />
+                <group ref={group => onJoint(index, 1, group)} position={[0, -CAT_BONES.fore, 0]}><Paw kit={kit} /></group>
+            </group>
         </group>
     )
 }
 
-// A hind leg: the haunch rides on the thigh, then the stifle, hock and toes
-// joints (onJoints), the paw kept level by the last of them.
-function HindLeg({ kit, side, onRef, onPaw, onJoints }) {
+function HindLeg({ kit, side, onRef, onJoint }) {
     const index = 2 + (side > 0 ? 1 : 0)
     return (
-        <group ref={group => onRef(index, group)} position={[side * 0.056, 0, 0]}>
-            <mesh geometry={kit.thigh} material={kit.coat} />
-            <Ball kit={kit} material="fur" position={[side * 0.014, -0.04, -0.004]} scale={[0.046, 0.085, 0.074]} />
-            <group ref={group => onJoints(index, 0, group)} position={[0, -MUSEUM_CAT_HIND.thigh, 0]}>
-                <Ball kit={kit} material="fur" scale={0.021} />
-                <mesh geometry={kit.shin} material={kit.coat} />
-                <group ref={group => onJoints(index, 1, group)} position={[0, -MUSEUM_CAT_HIND.shin, 0]}>
-                    <Ball kit={kit} material="fur" scale={0.0165} />
-                    <mesh geometry={kit.foot} material={kit.coat} />
-                    <group ref={group => onJoints(index, 2, group)} position={[0, -MUSEUM_CAT_HIND.foot, 0]}>
-                        <Ball kit={kit} material="white" position={[0, 0, 0.009]} scale={[0.025, 0.015, 0.031]}
-                            ref={paw => onPaw(index, paw)} />
-                    </group>
+        <group ref={group => onRef(index, group)} rotation-order="YZX">
+            <Bone kit={kit} name="thigh" />
+            <Haunch kit={kit} position={[side * 0.006, -0.034, -0.006]} scale={[0.043, 0.08, 0.064]} />
+            <group ref={group => onJoint(index, 0, group)} position={[0, -CAT_BONES.thigh, 0]}>
+                <Ball kit={kit} shape="bead" material="fur" scale={0.0212} />
+                <Bone kit={kit} name="shin" />
+                <group ref={group => onJoint(index, 1, group)} position={[0, -CAT_BONES.shin, 0]}>
+                    <Ball kit={kit} shape="bead" material="fur" scale={0.0162} />
+                    <Bone kit={kit} name="foot" />
+                    <group ref={group => onJoint(index, 2, group)} position={[0, -CAT_BONES.foot, 0]}><Paw kit={kit} /></group>
                 </group>
             </group>
         </group>
     )
 }
-const HIND_ANGLES = [0, 0, 0]
 
-function Ear({ kit, side }) {
+const EAR = { x: 0.047, y: 0.05, z: -0.004, pitch: -0.1, yaw: 0.42, roll: 0.3 }
+function Ear({ kit, side, onRef }) {
     return (
-        <group position={[side * 0.05, 0.058, -0.012]} rotation={[-0.12, side * 0.2, -side * 0.36]} scale={[1, 1, 0.8]}>
+        <group ref={ear => onRef(side > 0 ? 1 : 0, ear)} position={[side * EAR.x, EAR.y, EAR.z]} rotation={[EAR.pitch, side * EAR.yaw, -side * EAR.roll]}>
             <mesh geometry={kit.ear} material={kit.fur} />
-            <mesh geometry={kit.ear} material={kit.pink} position={INNER_EAR} scale={EAR.inner} />
+            <mesh geometry={kit.innerEar} material={kit.pink} />
         </group>
     )
 }
@@ -367,14 +459,14 @@ function Ear({ kit, side }) {
 // An eye on the face: a gold iris, a slit pupil (which slides across the
 // iris to follow what the cat watches, and widens when it is interested)
 // and a glint. Its group is what blinks (scaled in y).
-const PUPIL = { x: 0.0052, y: 0.0128, z: 0.0055 }
+const PUPIL = { x: 0.0048, y: 0.012, z: 0.0055 }
 function Eye({ kit, side, onRef, onPupil }) {
     const index = side > 0 ? 1 : 0
     return (
         <group ref={eye => onRef(index, eye)} position={[side * 0.036, 0.013, 0.066]} rotation={[-0.08, side * 0.42, 0]}>
-            <Ball kit={kit} material="eye" scale={[0.0165, 0.016, 0.009]} />
+            <Ball kit={kit} material="eye" scale={[0.0158, 0.015, 0.009]} />
             <Ball kit={kit} material="pupil" position={[0, 0, 0.0045]} scale={[PUPIL.x, PUPIL.y, PUPIL.z]} ref={pupil => onPupil(index, pupil)} />
-            <Ball kit={kit} material="glint" position={[0.0045, 0.0055, 0.0085]} scale={0.0032} />
+            <Ball kit={kit} shape="bead" material="glint" position={[0.0045, 0.0055, 0.0085]} scale={0.0032} />
         </group>
     )
 }
@@ -414,6 +506,60 @@ function sound(name, x, y, z, volume = 1) {
     playMuseumSound(name, { at: SOUND_AT, volume, reach: 14 })
 }
 
+// Scratch for its limbs (one cat).
+const LAID = {}
+const NECK = catFrame()
+const FRAME = catFrame()
+const JOINT = new THREE.Vector3()
+const AIM = new THREE.Vector3()
+const SPARE = new THREE.Vector3()
+const LIMB = { a: 0, b: 0, c: 0 }
+const WASH = { x: 0, y: 0, z: 0, toes: 0, nod: 0, turn: 0, tilt: 0, lick: 0 }
+const chance = slot => {
+    const value = Math.sin(slot * 127.1 + 3.7) * 43758.5453
+    return value - Math.floor(value)
+}
+
+// Hangs a leg from JOINT so its paw is at AIM: it swings out to the side as a
+// whole, and its bones (LIMB) bend in the plane the body faces.
+function reachLeg(leg, yaw, foot) {
+    const dx = AIM.x - JOINT.x
+    const dz = AIM.z - JOINT.z
+    const down = JOINT.y - AIM.y
+    const ahead = dx * Math.sin(yaw) + dz * Math.cos(yaw)
+    const side = dx * Math.cos(yaw) - dz * Math.sin(yaw)
+    const out = down > 0.03 ? Math.atan2(side, down) : THREE.MathUtils.clamp(side * 5, -0.6, 0.6)
+    const drop = down > 0.03 ? Math.hypot(down, side) : down
+    if (foot === null) solveCatLimb(CAT_BONES.upper, CAT_BONES.fore, drop, ahead, -1, LIMB)
+    else solveCatHindLeg(drop, ahead, foot, LIMB)
+    leg.position.copy(JOINT)
+    leg.rotation.set(-LIMB.a, yaw, THREE.MathUtils.clamp(out, -0.8, 0.8))
+    // A last finger's breadth of reach comes from the leg stretching.
+    leg.scale.y = foot === null ? THREE.MathUtils.clamp(Math.hypot(drop, ahead) / (CAT_BONES.upper + CAT_BONES.fore), 1, 1.1) : 1
+}
+
+// Washing: a few licks of the paw, then it wipes from behind its ear down over
+// its cheek three times, tipping its head into each stroke. Offsets of the
+// paw from its head, and how the head moves with it.
+function catWash(time, out) {
+    const cycle = time % 6.6
+    const wiping = cycle < 3.6 ? 0 : smooth(3.6, 4, cycle) * (1 - smooth(6.3, 6.6, cycle))
+    const bob = Math.sin(time * 9)
+    const stroke = ((cycle - 3.8) / 0.85 + 10) % 1
+    // Down the face slowly, back up behind the ear quickly.
+    const down = stroke < 0.65 ? smooth(0, 0.65, stroke) : 1 - smooth(0.65, 1, stroke)
+    const lerp = THREE.MathUtils.lerp
+    out.x = lerp(-0.012, lerp(-0.066, -0.026, down), wiping)
+    out.y = lerp(-0.085, lerp(0.045, -0.05, down), wiping)
+    out.z = lerp(0.07 + bob * 0.008, lerp(0.012, 0.088, down), wiping)
+    out.toes = lerp(-0.9, -0.5 + 0.6 * down, wiping)
+    out.nod = lerp(0.28 + bob * 0.13, 0.12 + down * 0.3, wiping)
+    out.turn = lerp(-0.12, -0.32 + down * 0.2, wiping)
+    out.tilt = lerp(0.05, 0.42 - down * 0.5, wiping)
+    out.lick = (1 - wiping) * Math.max(0, bob)
+    return out
+}
+
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 
 // Whether either place is on screen and near enough to notice.
@@ -447,12 +593,13 @@ export default function MuseumCat({ layout, active, pose: player }) {
         }
     }, [places])
     const root = useRef(null)
-    const body = useRef(null)
     const head = useRef(null)
+    const tongue = useRef(null)
+    const ears = useRef([])
     const eyes = useRef([])
     const pupils = useRef([])
     const legs = useRef([])
-    const paws = useRef([])
+    const joints = useRef([])
     const tail = useRef([])
     const tailRoot = useRef(null)
     const shadow = useRef(null)
@@ -464,7 +611,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
     // (and while it follows whoever petted it) and then caught up again, so
     // every visitor soon sees it in the same place.
     const state = useRef({
-        pose: { ...POSES.walk }, heading: 0, offsetX: 0, offsetZ: 0, phase: 0, hold: 0,
+        pose: createCatPose('walk'), feet: createCatFeet(), body: { x: 0, z: 0, heading: 0, vx: 0, vz: 0, spin: 0 }, stride: 0, wag: 0, wagSpeed: 0, petPose: null,
+        heading: 0, offsetX: 0, offsetZ: 0, hold: 0,
         petted: 0, lastMeow: -Infinity, near: false, hearts: [],
         ready: false, x: 0, z: 0, prevX: 0, prevZ: 0, vx: 0, vz: 0, speed: 0, still: 0,
         mode: 'route', follow: 0, penOnFloor: false, localPet: false, crumbs: new Float32Array(CRUMBS * 2), crumbCount: 0, lineCheck: 0,
@@ -473,9 +621,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
     })
     const live = useRef({ position: [0, 0.3, 0] })
     const setLeg = (index, group) => { legs.current[index] = group }
-    const setPaw = (index, paw) => { paws.current[index] = paw }
-    const hindJoints = useRef([])
-    const setJoints = (index, slot, group) => { (hindJoints.current[index] ??= [])[slot] = group }
+    const setJoint = (index, slot, group) => { (joints.current[index] ??= [])[slot] = group }
+    const setEar = (index, ear) => { ears.current[index] = ear }
     const setEye = (index, eye) => { eyes.current[index] = eye }
     const setPupil = (index, pupil) => { pupils.current[index] = pupil }
     const setTail = (index, group) => { tail.current[index] = group }
@@ -520,6 +667,11 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const cat = state.current
         const now = Date.now() / 1000
         const time = frame.clock.elapsedTime
+        const furred = frame.camera.position.distanceToSquared(root.current.position) < CAT_FUR_RANGE ** 2
+        if (furred !== cat.furred) {
+            cat.furred = furred
+            showCatFur(root.current, furred)
+        }
         const own = player?.current
         const self = own && own.world === layout && Number.isFinite(own.x) ? own : null
         const eye = layout.spawn?.[1] ?? 1.6
@@ -593,6 +745,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const baseY = script ? script.y : 0
         if (!cat.ready) {
             cat.ready = true
+            cat.snapped = true
             cat.x = cat.prevX = baseX
             cat.z = cat.prevZ = baseZ
             cat.heading = script ? script.heading : where.heading
@@ -692,7 +845,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
             // Step aside from a visitor in the way; drift back afterwards.
             let aimX = 0
             let aimZ = 0
-            if (distance < 0.95 && !cat.petted && baseY === 0 && !script?.air) {
+            // (A resting cat only gives way when someone all but steps on it.)
+            if (distance < (where.moving ? 0.95 : 0.5) && !cat.petted && baseY === 0 && !script?.air) {
                 const push = (0.95 - distance) / Math.max(distance, 0.05)
                 aimX = -toX * push
                 aimZ = -toZ * push
@@ -756,84 +910,133 @@ export default function MuseumCat({ layout, active, pose: player }) {
         cat.scriptKey = key
         cat.scriptTime = scriptTime
 
-        const poseName = cat.petted ? 'petted'
-            : script ? script.pose
-                : cat.mode !== 'route' ? (speed > 0.12 || cat.still < 1.2 ? 'walk' : 'sit')
-                    : where.pose
-        const target = POSES[poseName]
-        const blend = 1 - Math.exp(-delta * (script ? 7 : 4))
-        for (const name of KEYS) cat.pose[name] += (target[name] - cat.pose[name]) * blend
-        const pose = cat.pose
+        let poseName
+        if (script) poseName = script.pose
+        else if (cat.mode !== 'route') poseName = speed > 0.12 || cat.still < 0.5 ? 'walk' : cat.still < 1.2 ? 'stand' : 'sit'
+        else if (where.moving || speed > 0.2) poseName = 'walk'
+        else poseName = museumCatRestPose(where.pose, where.elapsed, where.seconds)
+        // Petted lying down it stays put and kneads; sitting, it pushes its head
+        // up; on its feet, it arches into the hand.
+        if (cat.petted) {
+            cat.petPose ??= cat.pose.value.flat > 0.5 ? 'pettedLoaf' : cat.pose.value.wrap > 0.5 ? 'pettedSit' : 'petted'
+            poseName = cat.petPose
+        } else cat.petPose = null
+        const pose = stepCatPose(cat.pose, poseName, delta, airborne ? 2.4 : script ? 1.5 : 1)
 
         let facing
         if (cat.mode !== 'route' && !cat.petted) facing = speed > 0.15 ? Math.atan2(cat.vx, cat.vz) : Math.atan2(toX, toZ)
         else facing = script ? script.heading : where.heading
-        const turning = wrap(facing - cat.heading) * (1 - Math.exp(-delta * (script || cat.mode !== 'route' ? 7 : 5)))
+        const turning = wrap(facing - cat.heading) * (1 - Math.exp(-delta * (script || cat.mode !== 'route' ? 7 : 8)))
         cat.heading = wrap(cat.heading + turning)
-        // Steps round when it turns on the spot, rather than sliding its feet.
-        if (!cat.petted && !airborne) cat.phase += delta * speed * 15 + Math.min(0.3, Math.abs(turning)) * 2.2
-        const walking = 1 - Math.min(1, pose.rear + pose.low)
+
+        // Its paws: planted, stepping as it goes; loose in the air.
+        const { body, feet } = cat
+        body.x = x
+        body.z = z
+        body.heading = cat.heading
+        body.vx = cat.vx
+        body.vz = cat.vz
+        body.spin += (turning / delta - body.spin) * smoothing
+        if (airborne || cat.snapped) plantCatFeet(feet, pose, body)
+        else stepCatFeet(feet, pose, body, delta)
+        cat.snapped = false
+        cat.stride += ((feet.moving && !airborne ? 1 : 0) - cat.stride) * (1 - Math.exp(-delta * 7))
+        const { stride } = cat
+        const beat = feet.phase * Math.PI * 2
 
         root.current.position.set(x, y, z)
         root.current.rotation.y = cat.heading
         const spot = live.current.position
         spot[0] = x
-        spot[1] = y + 0.28 - pose.low * 0.1
+        spot[1] = y + 0.28 - pose.flat * 0.1
         spot[2] = z
 
-        const breathe = 1 + Math.sin(time * (pose.low > 0.5 ? 1.6 : 2.6)) * 0.018
-        // Sitting settles the rump onto the floor; batting rises off it.
-        // Half-crouched (stalking, gathering to spring), the bent legs are
-        // shorter: the body sinks with them so its paws stay on the ground.
-        const bent = 4 * pose.low * (1 - pose.low)
-        body.current.position.y = 0.215 - pose.low * 0.105 - bent * 0.03 - pose.rear * 0.085 + pose.lift * 0.075
-            + Math.abs(Math.sin(cat.phase)) * 0.008 * walking + airborne * 0.03
-        // Raising a forepaw lifts the chest a little.
+        // The spine: hips and shoulders roll against each other as it walks, the
+        // back bends into a turn, and it rides a little on every step.
         const paw = script?.paw
         const pawUp = paw?.amount ?? 0
-        body.current.position.y += pawUp * 0.025
-        body.current.rotation.x = pose.pitch + (script?.lean ?? 0) - pawUp * 0.2
-        body.current.scale.set(breathe, breathe, 1)
+        const lean = script?.lean ?? 0
+        const sleeping = pose.flat * (1 - pose.eyes)
+        const wiggle = poseName === 'crouch' && cat.busy && !airborne ? Math.sin(time * 15) : 0
+        Object.assign(LAID, pose)
+        LAID.hy += stride * (0.005 + 0.007 * feet.trot) * Math.cos(beat * 2 + 0.6)
+        LAID.hx += stride * 0.007 * Math.sin(beat) + wiggle * 0.011
+        LAID.hz += pawUp * 0.1
+        LAID.pelvis += lean + stride * 0.045 * Math.sin(beat * 2) - airborne * 0.12
+        LAID.chest += lean - stride * 0.03 * Math.sin(beat * 2 + 0.5) + airborne * 0.1 - pawUp * 0.12
+        LAID.neck += lean * 0.5 + stride * 0.05 * Math.sin(beat * 2 + 1.2) + cat.lookPitch * -0.35
+        LAID.curl += THREE.MathUtils.clamp(body.spin * 0.22, -0.7, 0.7) * (1 - pose.flat)
+        const { spine } = kit.body.userData
+        layCatSpine(spine, LAID, cat.lookYaw * 0.4 + pose.groom * -0.25, stride * 0.09 * Math.sin(beat + 0.4) + wiggle * 0.08, stride * 0.1 * Math.sin(beat + 1))
+        // Slow, deep breaths asleep; petted, a purr runs through it.
+        const breath = sleeping > 0.6 ? 0.055 * Math.sin(time * 1.45) : 0.022 * Math.sin(time * 2.7)
+        bendBody(kit.body, breath + (cat.petted ? 0.012 * Math.sin(time * 46) : 0), pose.flat)
 
-        // Legs: diagonal pairs swing when walking; tuck under when sitting
-        // or lying down; stretch out in a leap; reach up to bat.
-        const swing = Math.sin(cat.phase) * 0.5 * walking
-        legs.current.forEach((leg, index) => {
-            if (!leg) return
+        // Legs: each reaches from its joint on the spine to its paw.
+        const headingSin = Math.sin(cat.heading)
+        const headingCos = Math.cos(cat.heading)
+        catSpineAt(spine, CAT_SPINE.neck, NECK)
+        for (let index = 0; index < 4; index += 1) {
+            const leg = legs.current[index]
+            const [first, second, third] = joints.current[index] ?? []
+            if (!leg || !first || !second) continue
             const front = index < 2
-            const pair = index === 0 || index === 3 ? 1 : -1
-            leg.rotation.z = 0
+            const side = index % 2 ? 1 : -1
+            const step = feet.paws[index]
+            catSpineAt(spine, front ? CAT_SPINE.shoulder : 0, FRAME)
+            // Shoulder blades ride up and down under the skin as each paw takes weight.
+            const blade = front ? pose.sh + stride * 0.014 * Math.cos((step.beat - 0.32) * Math.PI * 2) : -0.012 * (1 - pose.flat)
+            catPointAt(FRAME, side * (front ? 0.044 : 0.052 + 0.014 * pose.flat), blade, JOINT)
+            const dx = (step.x - x) / CAT_SCALE
+            const dz = (step.z - z) / CAT_SCALE
+            AIM.set(dx * headingCos - dz * headingSin, CAT_BONES.pad + step.y / CAT_SCALE, dx * headingSin + dz * headingCos)
+            let toes = step.swing >= 0 ? 0.75 * Math.sin(Math.PI * step.swing) : 0
+            // Folded under, along the body wherever that points.
+            const ahead = front ? 0.085 : 0.095
+            SPARE.set(JOINT.x + Math.sin(FRAME.yaw) * ahead - side * 0.008 * Math.cos(FRAME.yaw), 0.02, JOINT.z + Math.cos(FRAME.yaw) * ahead + side * 0.008 * Math.sin(FRAME.yaw))
+            AIM.lerp(SPARE, pose.tuck)
+            if (airborne) {
+                // Stretched out in the leap; the front paws reach for the landing.
+                SPARE.set(JOINT.x, JOINT.y - (front ? 0.13 : 0.15), JOINT.z + (front ? 0.15 : -0.15))
+                AIM.lerp(SPARE, smooth(0, 0.4, airborne))
+                toes = 0.5
+            }
             if (front) {
-                leg.rotation.x = swing * pair - pose.pitch - pose.low * 1.35 - pose.reach * (2.3 + 0.35 * Math.sin(time * 9 + index * 2))
-                    - airborne * 0.9 - (script?.lean ?? 0)
-                if (index === 0 && paw) {
-                    // The right forepaw rises high and comes down on the pen.
-                    // (forward and up to about chin height, whatever the crouch).
-                    leg.rotation.x += (-1.75 - leg.rotation.x) * paw.amount
-                    leg.rotation.z = -paw.amount * 0.4 * paw.sweep
+                if (pose.knead > 0.01) {
+                    // Treading: one paw presses as the other lifts.
+                    const tread = Math.sin(time * 4.2 + index * Math.PI)
+                    AIM.y += Math.max(0, tread) * 0.026 * pose.knead
+                    AIM.z += tread * 0.012 * pose.knead
+                    toes += Math.max(0, tread) * 0.5 * pose.knead
                 }
-            } else {
-                // Sitting folds the hind leg (museumCatHindLeg): thigh forward
-                // along the body, hock on the floor, foot flat beside the rump.
-                const tilt = body.current.rotation.x
-                const fold = pose.rear * (1 - pose.reach)
-                museumCatHindLeg(fold, swing * pair + pose.reach * 1.1 - pose.low * 1.45 + airborne * 0.8 + tilt,
-                    body.current.position.y, HIND_ANGLES)
-                leg.position.x = (index === 3 ? 1 : -1) * (0.056 + MUSEUM_CAT_HIND.out * fold)
-                leg.rotation.x = HIND_ANGLES[0] - tilt
-                const joints = hindJoints.current[index]
-                if (joints?.[0] && joints[1] && joints[2]) {
-                    joints[0].rotation.x = HIND_ANGLES[1] - HIND_ANGLES[0]
-                    joints[1].rotation.x = HIND_ANGLES[2] - HIND_ANGLES[1]
-                    // The paw stays level, flat on whatever it stands on.
-                    joints[2].rotation.x = -HIND_ANGLES[2]
+                if (pose.reach > 0.01) {
+                    const swat = Math.sin(time * 10 + index * 2.4)
+                    SPARE.set(JOINT.x - side * 0.012, JOINT.y + 0.03 + 0.075 * swat, JOINT.z + 0.15 + 0.045 * Math.cos(time * 10 + index * 2.4))
+                    AIM.lerp(SPARE, pose.reach)
+                    toes += pose.reach * (0.5 + swat * 0.7)
                 }
             }
-            // Front legs straighten to reach the floor from the raised chest.
-            leg.scale.y = 1 - pose.low * 0.35 + (front ? pose.rear * 0.43 * (1 - pose.reach) : 0)
-            const footPad = paws.current[index]
-            if (footPad) footPad.scale.y = 0.015 / leg.scale.y
-        })
+            if (index === 0 && paw) {
+                // The right forepaw rises, hangs over the pen, and comes down on it.
+                SPARE.set(JOINT.x - 0.02 - paw.sweep * 0.1, JOINT.y + 0.02 - paw.strike * 0.12, JOINT.z + 0.16 + paw.strike * 0.045)
+                AIM.lerp(SPARE, paw.amount)
+                toes = paw.amount * (0.2 + 0.7 * paw.strike)
+            }
+            if (index === 0 && pose.groom > 0.01) {
+                catWash(time, WASH)
+                // Its paw comes to its mouth, or wipes from behind the ear down its face.
+                SPARE.set(NECK.x + WASH.x, NECK.y + 0.03 + WASH.y, NECK.z + 0.03 + WASH.z)
+                AIM.lerp(SPARE, pose.groom)
+                toes = pose.groom * WASH.toes
+            }
+            reachLeg(leg, FRAME.yaw * (0.35 + 0.65 * pose.flat), front ? null : pose.foot * (1 - airborne * 0.6) + (step.swing >= 0 ? 0.55 * Math.sin(Math.PI * step.swing) * (1 - pose.flat) : 0))
+            first.rotation.x = LIMB.a - LIMB.b
+            if (front) second.rotation.x = LIMB.b + toes
+            else {
+                second.rotation.x = LIMB.b - LIMB.c
+                third.rotation.x = LIMB.c + toes
+            }
+        }
 
         // Head and eyes: turn to what it is watching (a happening's pen or
         // moth, else a visitor close by), the head within its limits and the
@@ -857,20 +1060,45 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const dx = lookX - x
         const dz = lookZ - z
         const sideways = dx * cos - dz * sin
-        const ahead = dx * sin + dz * cos - 0.32
+        const ahead = dx * sin + dz * cos - 0.3
         const yaw = Math.atan2(sideways, ahead)
-        const pitch = Math.atan2(lookY - (y + 0.42 - pose.low * 0.14 + pose.lift * 0.15), Math.hypot(sideways, ahead))
-        if (Math.abs(yaw) > 2.4) wanted = 0
+        const pitch = Math.atan2(lookY - (y + NECK.y * CAT_SCALE), Math.hypot(sideways, ahead))
+        if (Math.abs(yaw) > 2.4 || pose.curl > 0.8) wanted = 0
         cat.lookWeight += (wanted - cat.lookWeight) * (1 - Math.exp(-delta * 3))
-        const turnable = (1 - pose.groom) * (pose.low > 0.6 ? 0.55 : 1)
+        const turnable = (1 - pose.groom) * (1 - Math.min(1, pose.curl)) * (pose.flat > 0.6 ? 0.7 : 1)
+        // Nobody to watch: it glances about, now one way, now another.
+        const glance = Math.floor(time / 2.7)
+        const idle = speed < 0.1 && !cat.petted ? (1 - cat.lookWeight) * (chance(glance) > 0.35 ? (chance(glance + 57) - 0.5) * 1.7 : 0) : 0
         const limit = speed > 0.2 && !script ? 0.7 : 1.05
         const headEase = 1 - Math.exp(-delta * 4.5)
-        cat.lookYaw += (THREE.MathUtils.clamp(yaw, -limit, limit) * cat.lookWeight * turnable - cat.lookYaw) * headEase
+        cat.lookYaw += ((THREE.MathUtils.clamp(yaw, -limit, limit) * cat.lookWeight + idle) * turnable - cat.lookYaw) * headEase
         cat.lookPitch += (THREE.MathUtils.clamp(pitch, script?.look ? -1 : -0.6, 0.75) * cat.lookWeight * turnable - cat.lookPitch) * headEase
-        const wash = pose.groom * Math.sin(time * 5) * 0.18
-        // A little nod down with each pat, eyes on its paw.
-        head.current.rotation.set(pose.head - pose.pitch * 0.85 + wash - cat.lookPitch - (script?.lean ?? 0) * 0.6 + pawUp * 0.3,
-            cat.lookYaw + pose.groom * 0.35, pose.groom * 0.25)
+        // Petted, it rubs its head from side to side under the hand; washing, it
+        // nods to its paw. (cat.lookYaw is shared between the neck and the head.)
+        const nuzzle = cat.petted ? Math.sin(time * 2.3) : 0
+        const wash = pose.groom > 0.01 ? catWash(time, WASH) : WASH
+        head.current.position.set(NECK.x, NECK.y + 0.008, NECK.z)
+        head.current.rotation.set(pose.head + lean * 0.4 - cat.lookPitch * (cat.petted ? 0.2 : 0.75) + stride * 0.03 * Math.sin(beat * 2 + 2.4) + pose.groom * wash.nod + pawUp * 0.28,
+            NECK.yaw + cat.lookYaw * 0.6 + pose.groom * wash.turn + nuzzle * 0.22,
+            pose.groom * wash.tilt + nuzzle * 0.3 + sleeping * 0.22 - cat.lookYaw * 0.12, 'YXZ')
+        if (tongue.current) {
+            const lick = pose.groom * wash.lick
+            tongue.current.visible = lick > 0.05
+            tongue.current.position.z = 0.068 + lick * 0.024
+        }
+        // Ears: forward to what it hunts, back under a hand, and now and then one
+        // flicks by itself.
+        for (let index = 0; index < 2; index += 1) {
+            const ear = ears.current[index]
+            if (!ear) continue
+            const side = index ? 1 : -1
+            const slot = time / 2.9 + index * 0.37
+            const into = (slot - Math.floor(slot)) * 2.9
+            const flick = chance(Math.floor(slot) * 2 + index) > 0.5 && into < 0.42 ? Math.sin(into * 45) * (1 - into / 0.42) : 0
+            const turn = side * cat.lookYaw > 0 ? 0.2 : -0.1
+            ear.rotation.set(EAR.pitch + pose.ears * 0.22 + flick * 0.3, side * (EAR.yaw - pose.ears * 0.3 - turn * Math.abs(cat.lookYaw) - Math.min(0, pose.ears) * 0.9 + flick * 0.55),
+                -side * (EAR.roll - pose.ears * 0.28 + sleeping * 0.12))
+        }
         const eyeEase = 1 - Math.exp(-delta * 14)
         cat.pupilX += (THREE.MathUtils.clamp((yaw * cat.lookWeight - cat.lookYaw) / 0.7, -1, 1) - cat.pupilX) * eyeEase
         cat.pupilY += (THREE.MathUtils.clamp((pitch * cat.lookWeight - cat.lookPitch) / 0.45, -1, 1) - cat.pupilY) * eyeEase
@@ -885,27 +1113,41 @@ export default function MuseumCat({ layout, active, pose: player }) {
             pupil.scale.x = cat.pupilWide
         }
         // A loafing or washing cat opens its eyes (half way) for a visitor.
-        const open = Math.max(pose.eyes, cat.lookWeight * (pose.low > 0.6 ? 0.55 : pose.groom > 0.5 ? 0.7 : 1))
-        const blink = (time % 4.3) < 0.12 ? 0.1 : 1
+        const open = Math.max(pose.eyes, cat.lookWeight * (cat.petted || poseName === 'bow' || poseName === 'arch' ? 0 : pose.flat > 0.6 ? 0.7 : pose.groom > 0.5 ? 0.45 : 1))
+        // Blinks: quick ones at odd moments, and a slow one for a friend.
+        const blinkSlot = time / 3.1
+        const blinkAt = (blinkSlot - Math.floor(blinkSlot)) * 3.1 - chance(Math.floor(blinkSlot) + 9) * 1.8
+        const slow = cat.lookWeight > 0.7 && chance(Math.floor(blinkSlot) + 31) > 0.6 ? 0.9 : 0.14
+        const blink = blinkAt > 0 && blinkAt < slow ? 1 - 0.92 * Math.sin(Math.PI * blinkAt / slow) ** 0.6 : 1
         for (const eye of eyes.current) if (eye) eye.scale.y = Math.max(0.08, open * blink)
 
-        // Tail: raised with a hooked tip and swaying when walking; at rest it
-        // drops to the floor and curls round the cat's side; it lashes when
-        // the cat is hunting.
-        tailRoot.current.position.y = 0.035 * (1 - pose.curl)
-        tailRoot.current.rotation.x = -pose.pitch + 0.8 * pose.tail - 1.0 * pose.curl
-        const lash = script?.hunt || knock ? 1.8 : 1
+        // Tail: carried up with a hooked tip, swinging behind each turn; at rest it
+        // drops to the floor and is laid round its feet; it lashes in a hunt and
+        // quivers upright under a hand.
+        catPointAt(catSpineAt(spine, CAT_SPINE.tail, FRAME), 0, 0.03 * (1 - pose.wrap) - 0.01, JOINT)
+        tailRoot.current.position.copy(JOINT)
+        const pull = -body.spin * 0.3
+        cat.wagSpeed += ((pull - cat.wag) * 60 - cat.wagSpeed * 7) * delta
+        cat.wag += cat.wagSpeed * delta
+        tailRoot.current.rotation.set(0, FRAME.yaw + cat.wag * (1 - pose.wrap), 0)
+        // Down to the floor over its first two joints, then level along it.
+        const drop = Math.asin(THREE.MathUtils.clamp((JOINT.y - 0.024) / (TAIL_STEP * 1.9), 0, 0.95))
+        const hunting = script?.hunt || knock
+        const pace = hunting ? 5.2 : cat.petted ? 3.2 : sleeping > 0.6 ? 0.8 : 1.9
         tail.current.forEach((segment, index) => {
             if (!segment) return
-            const k = index / TAIL_SEGMENTS
-            const sway = Math.sin(time * (cat.petted ? 1.4 : 2.2 * lash) - index * 0.6) * (0.12 + 0.12 * k)
-            // The tip flicks up with each pat.
-            segment.rotation.x = pose.tail * (0.05 - 0.45 * k * k) + pose.curl * (index === 0 ? 0.3 : index === 1 ? 0.7 : 0) - pawUp * 0.35 * k
-            segment.rotation.y = sway * (0.5 + walking) + pose.curl * (index >= 2 ? 0.36 : 0) + pawUp * 0.3 * k * Math.sin(time * 16 - index)
+            const k = index / (TAIL_SEGMENTS - 1)
+            // A wave that runs down to the tip, growing as it goes.
+            const wave = Math.sin(time * pace - index * 0.75) * (0.05 + 0.2 * k) * (hunting ? 1.5 : 1) + stride * Math.sin(beat - index * 0.6) * 0.05
+            const twitch = k > 0.6 ? Math.max(0, Math.sin(time * 0.9 + 1.7 * Math.sin(time * 0.31)) - 0.7) * Math.sin(time * 9) * 1.6 * k : 0
+            const raised = index === 0 ? pose.tail : (0.1 - 0.52 * k * k) * pose.tail
+            const laid = index === 0 ? -drop : index === 2 ? drop : 0
+            segment.rotation.x = raised * (1 - pose.wrap) + laid * pose.wrap + (cat.petted ? 0.05 * Math.sin(time * 38) * k : 0) + pawUp * 0.2 * k
+            segment.rotation.y = wave * (1 - pose.wrap * 0.75) + cat.wag * 0.25 * (1 - pose.wrap) - pose.wrap * (index >= 1 ? 0.27 + 0.2 * k : 1.05) + twitch * (0.4 + 0.6 * (1 - pose.wrap))
         })
 
         shadow.current.visible = airborne < 0.05
-        shadow.current.scale.set(0.42 + pose.low * 0.08, 0.7 - pose.rear * 0.12, 1)
+        shadow.current.scale.set(0.4 + pose.flat * 0.14 + Math.min(1, pose.curl) * 0.12, 0.66 - Math.min(1, pose.wrap) * 0.08 - Math.min(1, pose.curl) * 0.08, 1)
 
         // The pen: on the counter, falling, or on the floor. Put back on the
         // desk (someone tidied it) only while this visitor is not looking.
@@ -960,30 +1202,34 @@ export default function MuseumCat({ layout, active, pose: player }) {
     if (!active) return null
     return (
         <>
-            <group ref={root} name="museum-cat" scale={1.15}>
+            <group ref={root} name="museum-cat" scale={CAT_SCALE}>
                 <mesh ref={shadow} rotation-x={-Math.PI / 2} position={[0, 0.004, 0.02]} renderOrder={1}>
                     <planeGeometry args={[1, 1]} />
                     <meshBasicMaterial map={kit.shadow} transparent depthWrite={false} opacity={0.5} />
                 </mesh>
-                {/* Pivot at the hips, so sitting tips the front up. */}
-                <group ref={body} position={[0, 0.215, -0.16]}>
-                    <mesh geometry={kit.body} material={kit.coat} />
-                    <group ref={head} position={[0, 0.122, 0.395]} scale={1.07}>
-                        <mesh geometry={kit.head} material={kit.coat} />
-                        {[-1, 1].map(side => (
-                            <Ball key={side} kit={kit} material="white" position={[side * 0.016, -0.03, 0.068]} scale={[0.02, 0.016, 0.02]} />
-                        ))}
-                        <Ball kit={kit} material="white" position={[0, -0.046, 0.062]} scale={[0.017, 0.011, 0.016]} />
-                        <Ball kit={kit} material="pink" position={[0, -0.015, 0.085]} scale={[0.0105, 0.0072, 0.007]} />
-                        <lineSegments geometry={kit.whiskers} material={kit.whisker} />
-                        {[-1, 1].map(side => <Ear key={side} kit={kit} side={side} />)}
-                        {[-1, 1].map(side => <Eye key={side} kit={kit} side={side} onRef={setEye} onPupil={setPupil} />)}
-                    </group>
-                    {[-1, 1].map(side => <Leg key={`f${side}`} kit={kit} side={side} onRef={setLeg} onPaw={setPaw} />)}
-                    {[-1, 1].map(side => <HindLeg key={`r${side}`} kit={kit} side={side} onRef={setLeg} onPaw={setPaw} onJoints={setJoints} />)}
-                    <group ref={tailRoot} position={[0, 0.035, -0.105]}>
-                        <TailChain kit={kit} onRef={setTail} index={0} />
-                    </group>
+                <mesh geometry={kit.body} material={kit.coat} />
+                <Fur kit={kit} geometry={kit.body} hair="longHair" />
+                <group ref={head}>
+                    <mesh geometry={kit.head} material={kit.coat} />
+                    <Fur kit={kit} geometry={kit.head} hair="faceHair" />
+                    {[-1, 1].map(side => (
+                        <Ball key={side} kit={kit} shape="bead" material="white" position={[side * 0.016, -0.03, 0.068]} scale={[0.02, 0.016, 0.02]}>
+                            <Fur kit={kit} geometry={kit.bead} hair="pawHair" short />
+                        </Ball>
+                    ))}
+                    <Ball kit={kit} shape="bead" material="white" position={[0, -0.046, 0.062]} scale={[0.017, 0.011, 0.016]}>
+                        <Fur kit={kit} geometry={kit.bead} hair="pawHair" short />
+                    </Ball>
+                    <Ball kit={kit} shape="bead" material="pink" position={[0, -0.015, 0.085]} scale={[0.0105, 0.0072, 0.007]} />
+                    <Ball kit={kit} shape="bead" material="pink" position={[0, -0.043, 0.07]} scale={[0.0085, 0.004, 0.018]} rotation={[0.5, 0, 0]} visible={false} ref={tongue} />
+                    <lineSegments geometry={kit.whiskers} material={kit.whisker} />
+                    {[-1, 1].map(side => <Ear key={side} kit={kit} side={side} onRef={setEar} />)}
+                    {[-1, 1].map(side => <Eye key={side} kit={kit} side={side} onRef={setEye} onPupil={setPupil} />)}
+                </group>
+                {[-1, 1].map(side => <Leg key={`f${side}`} kit={kit} side={side} onRef={setLeg} onJoint={setJoint} />)}
+                {[-1, 1].map(side => <HindLeg key={`r${side}`} kit={kit} side={side} onRef={setLeg} onJoint={setJoint} />)}
+                <group ref={tailRoot}>
+                    <TailChain kit={kit} onRef={setTail} index={0} />
                 </group>
             </group>
             {[0, 1, 2].map(index => (
@@ -1003,6 +1249,7 @@ function TailChain({ kit, onRef, index }) {
     return (
         <group ref={segment => onRef(index, segment)} position={[0, 0, index ? -TAIL_STEP : 0]}>
             <mesh geometry={kit.tail} material={kit.fur} scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
+            <Fur kit={kit} geometry={kit.tail} hair="tailHair" scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
             <TailChain kit={kit} onRef={onRef} index={index + 1} />
         </group>
     )

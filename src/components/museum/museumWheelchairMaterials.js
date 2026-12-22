@@ -81,10 +81,10 @@ function weave(context, size, [light, mid, dark]) {
 }
 function paintFabric(context, size) {
     const random = seeded(3)
-    context.fillStyle = '#2b434c'
+    context.fillStyle = '#3d606c'
     context.fillRect(0, 0, size, size)
     context.globalAlpha = 0.85
-    weave(context, size, ['#3b5862', '#2f4a53', '#1d2f35'])
+    weave(context, size, ['#527a87', '#426773', '#2a434b'])
     context.globalAlpha = 1
     // Slubs: a few thicker, lighter or darker runs of yarn.
     for (let i = 0; i < 90; i += 1) {

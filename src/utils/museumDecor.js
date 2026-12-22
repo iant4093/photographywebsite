@@ -46,6 +46,12 @@ export function museumGalleryDisplays(layout) {
     return displays
 }
 
+// Half-leather bindings: calf, morocco, forest and black.
+const BOOK_HIDES = ['#6b4129', '#5d2524', '#2e4636', '#2f2724']
+
+// Blush and cream; ivory and butter; coral and apricot. Leaves to suit.
+const BOUQUETS = [['#f0b3ac', '#f7e6d0', '#7f9c80'], ['#f6ecd8', '#f0d089', '#6f9168'], ['#ef8d6b', '#f6cf9a', '#86a07c']]
+
 export function museumGalleryDisplayParts(display) {
     const parts = []
     const yaw = display.rotationY || 0
@@ -66,12 +72,17 @@ export function museumGalleryDisplayParts(display) {
     const book = (x, y, z, color, width = 0.52, height = 0.09, depth = 0.40, angle = 0) => {
         const objectId = `${display.id}-book-${bookIndex++}`
         const part = (dx, dy, dz, size, tone, properties = cloth, surface = 'ceramic') => {
-            place([x + dx * Math.cos(angle) + dz * Math.sin(angle), y + dy, z - dx * Math.sin(angle) + dz * Math.cos(angle)], size, tone, surface, 'box', [0, angle, 0], { objectId, ...properties })
+            place([x + dx * Math.cos(angle) + dz * Math.sin(angle), y + dy, z - dx * Math.sin(angle) + dz * Math.cos(angle)], size, tone, surface, 'box', [0, angle, properties.roll ?? 0], { objectId, ...properties })
         }
         part(0, 0.009, 0, [width, 0.018, depth], color, { ...cloth, detail: 'book-cover', fineShade: 'underface' })
         part(0, height / 2, 0, [width - 0.036, height - 0.036, depth - 0.026], '#d8cab3', { ...paper, detail: 'book-paper', shape: 'page-block', fineShade: 'paper-edge' })
         part(0, height - 0.009, 0, [width, 0.018, depth], color, { ...cloth, detail: 'book-cover', fineShade: 'underface' })
-        part(-width / 2 + 0.009, height / 2, 0, [0.018, height - 0.036, depth], color)
+        // A rounded leather spine, turned over the boards, and leather corners.
+        const calf = { ...cloth, finish: 'leather' }
+        const hide = BOOK_HIDES[(bookIndex + display.variant) % BOOK_HIDES.length]
+        part(-width / 2 + 0.009, height / 2, 0, [height - 0.002, 0.018, depth], hide, { ...calf, shape: 'half-round', roll: Math.PI / 2 })
+        part(-width / 2 + width * 0.09, height + 0.0002, 0, [width * 0.15, 0.0012, depth], hide, calf)
+        for (const side of [-1, 1]) part(width / 2 - 0.0225, height + 0.0002, side * (depth / 2 - 0.0225), [0.045, 0.0012, 0.045], hide, calf)
         // Thin page signatures and spine bands break up the solid blocks. They
         // stay below the upper cover, so the next book rests on a flat surface.
         for (const fraction of [0.38, 0.64]) {
@@ -86,6 +97,22 @@ export function museumGalleryDisplayParts(display) {
         for (const side of [-1, 1]) {
             part(0.01, height + 0.0004, side * depth * 0.42, [width * 0.86, 0.0008, 0.005], '#a5864f', cloth)
             part(0.01 + side * width * 0.43, height + 0.0004, 0, [0.005, 0.0008, depth * 0.84], '#a5864f', cloth)
+        }
+    }
+
+    // Garden roses and eucalyptus loosely arranged in a vase whose lip is at
+    // (x, y, z): blooms domed over the lip, sprays leaning out between them.
+    const petal = { roughness: 0.78, metalness: 0, finish: 'none' }
+    const bouquet = (x, y, z, variant) => {
+        const [main, second, leaf] = BOUQUETS[variant % BOUQUETS.length]
+        for (let index = 0; index < 6; index += 1) {
+            const angle = index * 2.399 + variant
+            const lean = 0.45 + (index % 3) * 0.22
+            place([x + Math.sin(angle) * 0.04, y, z + Math.cos(angle) * 0.03], [0.3, 0.32 - (index % 3) * 0.02, 0.3], leaf, 'ceramic', 'sprig', [lean, angle, 0], { ...petal, finish: 'leaf', detail: 'flowers' })
+        }
+        for (const [index, [out, up, size]] of [[0, 0.17, 0.22], [0.1, 0.12, 0.2], [0.11, 0.105, 0.21], [0.105, 0.125, 0.19], [0.145, 0.035, 0.2], [0.145, 0.03, 0.19]].entries()) {
+            const angle = index * 2.2 + variant * 0.7
+            place([x + Math.sin(angle) * out, y + up, z + Math.cos(angle) * out], [size, size, size], index % 3 === 2 ? second : main, 'ceramic', 'bloom', [out * 6.5, angle, 0], { ...petal, detail: 'flowers' })
         }
     }
 
@@ -122,9 +149,10 @@ export function museumGalleryDisplayParts(display) {
         book(-0.47, 1.115, 0.015, '#39545a', 0.55, 0.09, 0.42, -0.065)
         book(-0.455, 1.205, 0.015, display.variant % 2 ? '#82554a' : '#9a8059', 0.49, 0.078, 0.36, 0.045)
         book(0.17, 0.295, 0, '#6a4446', 0.62, 0.095, 0.36, 0.055)
-        const vaseColor = ['#ded1b6', '#a3b6aa', '#c0a48e'][display.variant % 3]
-        place([0.51, 1.115, -0.035], [0.21, 0.66, 0.21], vaseColor, 'ceramic', 'vase')
-        place([0.16, 1.115, 0.04], [0.12, 0.36, 0.12], '#cfbf9f', 'ceramic', 'bud-vase')
+        const [vaseColor, budColor] = [['#7fa89a', '#d8c8a6'], ['#8e3a30', '#c9b184'], ['#46689a', '#dcd2bd']][display.variant % 3]
+        place([0.51, 1.115, -0.035], [0.17, 0.42, 0.17], vaseColor, 'ceramic', 'vase')
+        bouquet(0.51, 1.5, -0.035, display.variant)
+        place([0.16, 1.115, 0.04], [0.12, 0.36, 0.12], budColor, 'ceramic', 'bud-vase')
         // A joinery reveal under each drawer and an inset top rail give the
         // shallow console a made object scale without increasing its bounds.
         place([0, 0.927, 0.266], [0.009, 0.17, 0.003], '#251d19')
@@ -147,9 +175,9 @@ export function museumGalleryDisplayParts(display) {
             for (const u of [-1, 1]) place(at(u * (across + 0.015) / 2, 0.59, 0.003), size(0.012, 0.61), '#e3d6bd', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0, ...stone })
         }
         place([0, 1.1, 0], [0.56, 0.035, 0.5], '#bfae8f', 'ceramic', 'chamfer', [0, 0, 0], stone)
-        // Three works rotate through the plinths, so a walk down the hall
+        // Five works rotate through the plinths, so a walk down the hall
         // meets a different piece at each one.
-        const work = (display.variant || 0) % 3
+        const work = (display.variant || 0) % 5
         if (work === 1) {
             // A balanced cairn of polished river stones, each nested a
             // little into the one below, as a stacked cairn really sits.
@@ -169,6 +197,24 @@ export function museumGalleryDisplayParts(display) {
             const [rx, rz] = [-0.068, 0.03]
             place([0, 1.64, 0], [0.46, 0.48, 0.23], '#9c7443', 'brass', 'knot', [0, knotYaw, 0], { roughness: 0.38, metalness: 0.82 })
             place([rx * Math.cos(knotYaw) + rz * Math.sin(knotYaw), 1.365, -rx * Math.sin(knotYaw) + rz * Math.cos(knotYaw)], [0.026, 0.19, 0.026], '#6f5634', 'brass', 'cylinder')
+        } else if (work === 3) {
+            // A white marble campana urn with gilt handles, heaped with roses.
+            place([0, 1.505, 0], [0.42, 0.47, 0.42], '#f1e8d6', 'ceramic', 'urn', [0, 0, 0], { roughness: 0.34, metalness: 0, ...stone })
+            for (const side of [-1, 1]) place([side * 0.165, 1.52, 0], [0.075, 0.105, 0.11], '#d3a957', 'brass', 'lens-ring', [0, 0, side * -0.25])
+            bouquet(0, 1.72, 0, display.variant || 0)
+        } else if (work === 4) {
+            // An armillary sphere: a gilt cradle of nested hoops tilted to the
+            // pole, a small ivory earth on its axis, on a turned bronze stem.
+            const centre = 1.79
+            place([0, 1.295, 0], [0.13, 0.05, 0.13], '#8d6a38', 'brass', 'cylinder')
+            place([0, 1.4, 0], [0.09, 0.24, 0.09], '#a67f45', 'brass', 'turned-leg')
+            const gilt = { roughness: 0.3, metalness: 0.86 }
+            for (const [radius, color, rotation] of [
+                [0.29, '#c39a50', [0, 0, 0]], [0.285, '#a8803f', [0, Math.PI / 2, 0]], [0.29, '#c9a257', [Math.PI / 2, 0, 0]],
+                [0.25, '#b48c48', [Math.PI / 2 + 0.41, 0.4, 0]], [0.215, '#d0aa61', [Math.PI / 2 - 0.55, 1.2, 0]], [0.18, '#a8803f', [0.4, 0.9, 0]],
+            ]) place([0, centre, 0], [radius, radius, radius], color, 'brass', 'hoop', rotation, gilt)
+            place([0, centre, 0], [0.012, 0.54, 0.012], '#c39a50', 'brass', 'cylinder', [0.41, 0, 0], gilt)
+            place([0, centre, 0], [0.15, 0.15, 0.15], '#5c86a0', 'ceramic', 'pebble', [0.41, 0, 0], { roughness: 0.25, metalness: 0, finish: 'glaze' })
         } else {
             // Concentric open forms read clearly in silhouette. The smaller ivory
             // ring stays within the larger bronze opening with no intersecting mesh.
@@ -280,16 +326,22 @@ export function museumReadingProps(layout) {
     const place = (position, size, color, rotation = [0, 0, 0], shape = 'box', properties = {}) => {
         parts.push({ position, size, color, rotation, shape, support, ...properties })
     }
-    const book = (x, y, z, width, depth, height, color, angle = 0) => {
+    const book = (x, y, z, width, depth, height, color, angle = 0, leather = '#5a3527') => {
         const rotate = (dx, dz) => [x + dx * Math.cos(angle) + dz * Math.sin(angle), z - dx * Math.sin(angle) + dz * Math.cos(angle)]
         const part = (dx, dy, dz, size, tone, properties = {}) => {
             const [px, pz] = rotate(dx, dz)
-            place([px, y + dy, pz], size, tone, [0, angle, 0], 'box', { finish: 'cloth', ...properties })
+            place([px, y + dy, pz], size, tone, [0, angle, properties.roll ?? 0], 'box', { finish: 'cloth', ...properties })
         }
         part(0, 0.009, 0, [width, 0.018, depth], color, { fineShade: 'underface' })
         part(0, height / 2, 0, [width - 0.045, height - 0.036, depth - 0.035], '#d9cdb5', { shape: 'page-block', fineShade: 'paper-edge', roughness: 0.9, finish: 'paper' })
         part(0, height - 0.009, 0, [width, 0.018, depth], color, { fineShade: 'underface' })
-        part(-width / 2 + 0.012, height / 2, 0, [0.024, height - 0.036, depth], color)
+        const hide = { finish: 'leather', roughness: 0.6 }
+        part(-width / 2 + 0.012, height / 2, 0, [height - 0.002, 0.024, depth], leather, { ...hide, shape: 'half-round', roll: Math.PI / 2 })
+        part(-width / 2 + width * 0.09, height + 0.0002, 0, [width * 0.15, 0.0012, depth], leather, hide)
+        for (const side of [-1, 1]) part(width / 2 - 0.035, height + 0.0002, side * (depth / 2 - 0.035), [0.07, 0.0012, 0.07], leather, hide)
+        // Gilt either side of the raised bands down the spine, and a silk marker.
+        for (const at of [-0.36, -0.18, 0.18, 0.36]) part(-width / 2 + 0.0115, height / 2 + 0.0004, at * depth, [0.0235, height * 0.86, 0.011], '#c9a55e', { finish: 'brass', roughness: 0.4, metalness: 0.7 })
+        part(width * 0.1, height * 0.42, depth / 2 + 0.004, [0.012, 0.004, 0.05], '#9c2f2c', { roughness: 0.8 })
         part(0, height + 0.002, -depth * 0.12, [width * 0.52, 0.004, 0.022], '#b89b61')
         part(0, height + 0.002, depth * 0.24, [width * 0.26, 0.004, 0.013], '#b89b61')
         for (const side of [-1, 1]) {
@@ -304,9 +356,9 @@ export function museumReadingProps(layout) {
         const [deskX, , deskZ] = layout.desk.position
         support = { id: 'reception', position: [deskX, layout.desk.surfaceY, deskZ], rotationY: 0, size: [layout.desk.countertop.size[0], layout.desk.countertop.size[2]] }
         const deskTop = support.position[1]
-        book(deskX - 1.36, deskTop, deskZ - 0.01, 0.62, 0.83, 0.095, '#32474e', -0.08)
-        book(deskX - 1.34, deskTop + 0.099, deskZ, 0.57, 0.76, 0.09, '#75484a', 0.06)
-        book(deskX - 1.35, deskTop + 0.193, deskZ, 0.54, 0.73, 0.075, '#a39577', -0.025)
+        book(deskX - 1.36, deskTop, deskZ - 0.01, 0.62, 0.83, 0.095, '#32474e', -0.08, '#6e4229')
+        book(deskX - 1.34, deskTop + 0.099, deskZ, 0.57, 0.76, 0.09, '#75484a', 0.06, '#3d2a24')
+        book(deskX - 1.35, deskTop + 0.193, deskZ, 0.54, 0.73, 0.075, '#a39577', -0.025, '#5b2d2a')
 
         // An open guestbook and its pen give reception a small human presence.
         place([deskX + 0.08, deskTop + 0.012, deskZ + 0.02], [0.98, 0.024, 0.65], '#43322a', [0, 0, 0], 'box', { finish: 'leather' })

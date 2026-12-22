@@ -5,10 +5,11 @@ import * as THREE from 'three'
 import { glowTexture } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useHappenings, useRoomLights } from './roomLife'
-import { DriftField, HappeningLoop, SkyFlyer } from './SkyLife'
-import { box, cylinder, lathe, partsBuilder, sphere } from './DriveInRooftopParts'
+import { snowGeometry, snowMaterial } from './snowDrifts'
+import { DriftField, HappeningLoop, Rainfall, SeasonFall, SkyFlyer } from './SkyLife'
+import { LightStrings } from './DriveInRooftopMotion'
+import { Pigeons } from './RooftopPigeons'
 import './roomSounds'
-import { detailed } from './roomSurfaces'
 
 // The Neon Rooftop comes alive: the sky follows the visitor's clock (morning
 // haze over the towers, a sunset, the neon night), a downpour sweeps across
@@ -97,6 +98,8 @@ function RooftopSky({ sky, anchor, life, downpour, visible }) {
 
 // ------------------------------------------------------------------ the downpour
 
+// Its drops flash the billboard's pink and blue as they fall past.
+const RAIN_NEON = [[-5, -25, '#ff5aa8'], [5, -25, '#4adcff']]
 function Downpour({ state, life, quality, winter, visible }) {
     const control = useMemo(() => ({ level: 0, front: 1e4, gust: 1, on: false }), [])
     const side = useRef(1)
@@ -117,187 +120,10 @@ function Downpour({ state, life, quality, winter, visible }) {
     const high = quality === 'high'
     return <group>
         {winter
-            ? <DriftField control={control} count={high ? 4200 : 1500} low={[-15, 0, -32]} high={[15, 12, 2]} wind={[3.6, -2.4, 0.8]} size={0.17}
+            ? <DriftField control={control} count={high ? 7500 : 2200} low={[-15, 0, -32]} high={[15, 12, 2]} wind={[3.6, -2.4, 0.8]} size={0.15}
                 color="#ffffff" opacity={1} seed={71} frontSoft={4} />
-            : <DriftField control={control} count={high ? 2000 : 700} low={[-15, 0, -32]} high={[15, 14, 2]} wind={[1.6, -15, 0]} size={0.7}
-                shape="streak" color="#b4c6e2" opacity={0.55} seed={72} frontSoft={4} />}
+            : <Rainfall control={control} count={high ? 6000 : 1800} low={[-15, 0, -31]} high={[15, 11, 1]} wind={[4.2, -17, 1.2]} color="#8ea2c4" neon={RAIN_NEON} />}
         <HappeningLoop control={control} kind={winter ? 'room-gust' : 'room-downpour'} position={[0, 2, -14]} reach={40} visible={visible} />
-    </group>
-}
-
-// ------------------------------------------------------------------ pigeons
-
-// Where they settle along the right parapet's cap, and where they come from.
-const PERCHES = [[13.62, 1.225, -4.3], [13.6, 1.225, -5.05], [13.64, 1.225, -6.2]]
-
-// A rock dove, modelled in four pieces (body with neck, tail and legs; the
-// head; each wing), coloured per vertex: blue-grey back, the green-violet
-// sheen of the neck, two black wing bars and a dark tail band.
-function pigeonParts() {
-    const body = partsBuilder()
-    const torso = lathe('pigeon-torso', [[0, -0.2], [0.03, -0.17], [0.065, -0.11], [0.092, -0.03], [0.1, 0.04], [0.092, 0.1], [0.065, 0.14], [0.03, 0.165], [0, 0.17]], 14)
-    body.add('bird', torso, [0, 0, 0], [-Math.PI / 2, 0, 0], [1, 1, 0.92], '#8f97a4')
-    body.add('bird', sphere(0.07, 10, 8), [0, -0.025, -0.07], [0, 0, 0], [1, 0.8, 1.1], '#a2a8b3')
-    body.add('bird', cylinder(0.042, 0.06, 0.11, 12), [0, 0.07, -0.125], [-0.5, 0, 0], 1, '#58706a')
-    body.add('bird', cylinder(0.058, 0.062, 0.03, 12), [0, 0.035, -0.105], [-0.5, 0, 0], 1, '#6a5a7e')
-    // The tail: a fan of feathers widening to a rounded end, its dark band at the tip.
-    const fan = new THREE.Shape()
-    fan.moveTo(-0.026, 0)
-    fan.lineTo(-0.05, 0.12)
-    fan.quadraticCurveTo(0, 0.16, 0.05, 0.12)
-    fan.lineTo(0.026, 0)
-    fan.lineTo(-0.026, 0)
-    const tail = new THREE.ExtrudeGeometry(fan, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 8 })
-        .rotateX(Math.PI / 2).translate(0, 0.004, 0)
-    const band = tail.getAttribute('position')
-    tail.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: band.count }, (_, index) => band.getZ(index) > 0.105
-        ? [0.33, 0.35, 0.4] : [1, 1, 1]).flat(), 3))
-    body.add('bird', tail, [0, 0.022, 0.15], [0.15, 0, 0], 1, '#7d8591')
-    tail.dispose()
-    for (const x of [-0.03, 0.03]) {
-        body.add('bird', cylinder(0.006, 0.006, 0.07, 5), [x, -0.1, 0.01], [0, 0, 0], 1, '#c26c64')
-        for (const turn of [-0.5, 0, 0.5]) body.add('bird', box(0.007, 0.006, 0.035), [x + Math.sin(turn) * 0.014, -0.133, 0.01 - Math.cos(turn) * 0.014], [0, turn, 0], 1, '#b4605a')
-    }
-    const head = partsBuilder()
-    head.add('bird', sphere(0.055, 14, 10), [0, 0, 0], [0, 0, 0], [0.92, 1, 1.1], '#626c7b')
-    head.add('bird', cylinder(0.003, 0.014, 0.046, 6), [0, -0.01, -0.074], [-Math.PI / 2, 0, 0], 1, '#2c2a2a')
-    head.add('bird', sphere(0.013, 6, 5), [0, 0.002, -0.05], [0, 0, 0], [1.1, 0.7, 1], '#d6d2c8')
-    for (const x of [-0.036, 0.036]) {
-        head.add('bird', sphere(0.011, 8, 6), [x, 0.014, -0.026], [0, 0, 0], 1, '#e07a28')
-        head.add('bird', sphere(0.005, 6, 4), [x * 1.12, 0.015, -0.029], [0, 0, 0], 1, '#141212')
-    }
-    // A wing from its root (x = 0) to the tip, feathers tapering, two bars.
-    // Its trailing edge is notched into the primaries' tips.
-    const outline = new THREE.Shape()
-    outline.moveTo(0, -0.06)
-    outline.quadraticCurveTo(0.1, -0.07, 0.24, 0.0)
-    for (const [x, z] of [[0.215, 0.035], [0.205, 0.024], [0.185, 0.05], [0.172, 0.038], [0.15, 0.058], [0.138, 0.047]]) outline.lineTo(x, z)
-    outline.quadraticCurveTo(0.06, 0.062, 0, 0.05)
-    outline.lineTo(0, -0.06)
-    const blade = new THREE.ExtrudeGeometry(outline, { depth: 0.01, bevelEnabled: false, curveSegments: 6 }).rotateX(Math.PI / 2).translate(0, 0.005, 0)
-    const wing = partsBuilder()
-    wing.add('bird', blade, [0, 0, 0], [0, 0, 0], 1, '#959dab')
-    // The bars and the darker primaries, painted on (barely proud of the feathers).
-    for (const z of [0.012, 0.034]) wing.add('bird', box(0.1, 0.0108, 0.012), [0.06, 0, z], [0, 0, 0], 1, '#23262c')
-    wing.add('bird', box(0.07, 0.0106, 0.06), [0.19, 0, 0.0], [0, -0.3, 0], 1, '#4a4f58')
-    blade.dispose()
-    // The wing arches: up over its middle and drooping to the tip, bars and all.
-    const arched = wing.build().bird
-    const at = arched.getAttribute('position')
-    for (let index = 0; index < at.count; index += 1) {
-        const u = at.getX(index) / 0.24
-        at.setY(index, at.getY(index) + 0.016 * Math.sin(Math.PI * Math.min(1, u * 1.4)) - 0.03 * u * u)
-    }
-    arched.computeVertexNormals()
-    return { body: body.build().bird, head: head.build().bird, wing: arched }
-}
-
-// A repeatable coin toss for slot `at` of a perched bird's fidgeting.
-function coin(salt, at, start) {
-    const value = Math.sin((Math.floor(at) + salt * 7.13 + start * 0.37) * 12.9898) * 43758.5453
-    return value - Math.floor(value)
-}
-
-function Pigeon({ index, state, parts, materials }) {
-    const root = useRef(null)
-    const head = useRef(null)
-    const pose = useRef(null)
-    const wings = useRef([])
-    const curve = useMemo(() => {
-        const perch = new THREE.Vector3(...PERCHES[index])
-        const from = new THREE.Vector3(34 + index * 3, 10 + index, -16 - index * 4)
-        const away = new THREE.Vector3(30 + index * 2, 13 + index, 8 + index * 5)
-        return {
-            in: new THREE.QuadraticBezierCurve3(from, new THREE.Vector3(18, 5 + index, -9), perch),
-            out: new THREE.QuadraticBezierCurve3(perch.clone(), new THREE.Vector3(17, 3, -2), away),
-            perch,
-        }
-    }, [index])
-    const scratch = useMemo(() => ({ ahead: new THREE.Vector3() }), [])
-    useFrame(({ clock }) => {
-        const target = root.current
-        if (!target) return
-        if (!state.live) {
-            if (target.visible) target.visible = false
-            return
-        }
-        target.visible = true
-        const t = state.elapsed - index * 0.5
-        const arrive = 4.6
-        const leave = state.seconds - 5 + index * 0.3
-        let flying = 0
-        if (t < arrive) {
-            const u = THREE.MathUtils.smoothstep(Math.max(0, t) / arrive, 0, 1)
-            curve.in.getPoint(u, target.position)
-            curve.in.getPoint(Math.min(1, u + 0.02), scratch.ahead)
-            flying = 1 - THREE.MathUtils.smoothstep(t, arrive - 0.5, arrive)
-            target.visible = t > 0
-        } else if (t > leave) {
-            const u = Math.min(1, (t - leave) / 4.2)
-            curve.out.getPoint(u * u, target.position)
-            curve.out.getPoint(Math.min(1, u * u + 0.02), scratch.ahead)
-            flying = 1
-        } else target.position.copy(curve.perch)
-        if (flying > 0) {
-            const dx = scratch.ahead.x - target.position.x
-            const dz = scratch.ahead.z - target.position.z
-            if (dx * dx + dz * dz > 1e-6) target.rotation.y = Math.atan2(-dx, -dz)
-            target.rotation.x = 0
-        } else {
-            // Perched: turns now and then, bobs and pecks at the cap.
-            const turn = coin(index, (t - arrive) / 3.2, state.start)
-            target.rotation.y = THREE.MathUtils.damp(target.rotation.y, -Math.PI / 2 + (turn - 0.5) * 2.4, 4, 0.016)
-        }
-        const flap = Math.sin(clock.elapsedTime * 28 + index) * 0.9 * flying
-        for (const [side, wing] of wings.current.entries()) {
-            if (!wing) continue
-            const lift = 0.15 + flap - (1 - flying) * 0.25
-            wing.rotation.z = side ? Math.PI - lift : lift
-            // Folded back along the body when perched: rolled up on edge
-            // against the flank (order YXZ: roll about the wing's own length,
-            // then swept back), the tips meeting over the tail.
-            wing.rotation.order = 'YXZ'
-            wing.rotation.x = 1.05 * (1 - flying)
-            wing.rotation.y = (side ? 1 : -1) * (Math.PI / 2 + 0.1) * (1 - flying)
-            wing.scale.x = 0.74 + 0.26 * flying
-        }
-        // Perched, the body rides tilted, breast up; level in flight.
-        if (pose.current) pose.current.rotation.x = 0.28 * (1 - flying)
-        if (head.current) {
-            const peck = flying ? 0 : Math.max(0, Math.sin((t - arrive) * 2.6 + index * 2)) ** 8 * (coin(index + 3, (t - arrive) / 2.4, state.start) > 0.5 ? 1 : 0)
-            const bob = flying ? 0 : Math.sin((t - arrive) * 5 + index) * 0.008
-            head.current.position.set(0, 0.1 - peck * 0.08 + bob, -0.15 - peck * 0.05)
-        }
-    })
-    return <group ref={root} visible={false}>
-        <group ref={pose} position={[0, 0.133, 0]}>
-            <mesh geometry={parts.body} material={materials.bird} />
-            <group ref={head} position={[0, 0.1, -0.15]}>
-                <mesh geometry={parts.head} material={materials.bird} />
-            </group>
-            {[0, 1].map(side => <mesh key={side} ref={element => { wings.current[side] = element }} geometry={parts.wing} material={materials.bird}
-                position={[side ? -0.07 : 0.07, 0.03, 0.0]} />)}
-        </group>
-    </group>
-}
-
-function Pigeons({ state }) {
-    const parts = useMemo(() => pigeonParts(), [])
-    const materials = useMemo(() => ({ bird: detailed('fur', { vertexColors: true, roughness: 0.78, metalness: 0.05 }, { tile: 0.04 }) }), [])
-    useEffect(() => () => {
-        Object.values(parts).forEach(geometry => geometry.dispose())
-        Object.values(materials).forEach(material => material.dispose())
-    }, [parts, materials])
-    useFrame(() => {
-        if (!state.live) return
-        const at = PERCHES[1]
-        if (happeningStarted(state) || happeningCue(state, 'land', 4.3)) playMuseumSound('room-wings', { at, reach: 24, volume: 0.8 })
-        if (happeningCue(state, 'coo', 11)) playMuseumSound('room-coo', { at, reach: 14 })
-        if (happeningCue(state, 'coo-2', 24)) playMuseumSound('room-coo', { at, reach: 14, volume: 0.7 })
-        if (happeningCue(state, 'leave', state.seconds - 5)) playMuseumSound('room-wings', { at, reach: 24 })
-    })
-    return <group>
-        {PERCHES.map((_, index) => <Pigeon key={index} index={index} state={state} parts={parts} materials={materials} />)}
     </group>
 }
 
@@ -422,90 +248,45 @@ function Helicopter({ state, life, reduced }) {
 
 // ------------------------------------------------------------------ the seasons
 
-// Snow settled along the parapet caps, the hut's roof and the units' lids.
+// Along the parapet caps, on the hut's roof, the units' lids and the crates.
 function SnowDusting({ half, length, hut, hvacs }) {
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#eef3fb', roughness: 0.95, emissive: '#2a3448', emissiveIntensity: 0.25 }), [])
-    const unit = useMemo(() => new THREE.BoxGeometry(1, 1, 1), [])
-    useEffect(() => () => { material.dispose(); unit.dispose() }, [material, unit])
-    const items = useMemo(() => {
-        const result = [
-            { position: [0, 1.2, 0.55], scale: [half * 2 + 1.1, 0.07, 0.42] },
-            { position: [0, 1.2, -length - 0.55], scale: [half * 2 + 1.1, 0.07, 0.42] },
-            { position: [-half - 0.6, 1.2, -15], scale: [0.42, 0.07, length + 1.1] },
-            { position: [half + 0.6, 1.2, -15], scale: [0.42, 0.07, length + 1.1] },
-            { position: [hut.position[0], 3.14, hut.position[2]], scale: [hut.size[0] + 0.1, 0.09, hut.size[2] + 0.1] },
+    const material = useMemo(() => snowMaterial(), [])
+    const geometry = useMemo(() => {
+        const drifts = [
+            { position: [0, 1.162, 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] }, { position: [0, 1.162, -length - 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] },
+            ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half + 0.6), 1.162, -length / 6 - span * length / 3], scale: [0.5, 0.1, length / 3 + 0.3] }))),
+            // Blown against the parapets' feet, and lying in shallow pools over the deck.
+            ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half - 0.32), 0.005, -length / 6 - span * length / 3], scale: [1.1, 0.24, length / 3 + 0.3] }))),
+            { position: [0, 0.005, -length + 0.34], scale: [half * 2 - 1.6, 0.22, 1.1] },
+            ...[[-6.4, -8.6, 3.2, 1.7, 0.4], [4.4, -5.2, 2.6, 1.5, -0.3], [7.4, -17.6, 3.4, 1.9, 0.8], [-4.2, -21.8, 3.6, 1.8, -0.5], [3.4, -24.6, 2.4, 1.3, 0.2], [-10, -24.4, 2.8, 2, 1.1]]
+                .map(([x, z, w, d, turn]) => ({ position: [x, 0.004, z], turn, scale: [w * 1.25, 0.1, d * 1.3], pool: true })),
+            { position: [hut.position[0], 3.1, hut.position[2]], scale: [hut.size[0] + 0.14, 0.1, hut.size[2] + 0.14] },
+            // On the crates (as RooftopSet stacks them).
+            { position: [11.1, 1.52, -1.55], turn: 0.3, scale: [0.84, 0.13, 0.9] }, { position: [10.25, 0.87, -2.72], turn: -0.2, scale: [1.12, 0.13, 0.76] },
         ]
         // On the units' lids, round the fan's shroud (never across it: the fan turns there).
-        for (const unitObstacle of hvacs) {
-            const [px, , pz] = unitObstacle.position
-            const [w, , d] = unitObstacle.size
-            const turn = unitObstacle.rotationY
+        for (const { position: [px, , pz], size: [w, , d], rotationY: turn } of hvacs) {
             const clear = Math.min(w, d) * 0.38 + 0.1
-            const at = (lx, lz) => [px + Math.cos(turn) * lx + Math.sin(turn) * lz, 1.585, pz - Math.sin(turn) * lx + Math.cos(turn) * lz]
+            const at = (lx, lz) => [px + Math.cos(turn) * lx + Math.sin(turn) * lz, 1.558, pz - Math.sin(turn) * lx + Math.cos(turn) * lz]
             for (const side of [-1, 1]) {
-                if (d / 2 - clear > 0.08) result.push({ position: at(0, side * (clear + d / 2) / 2), rotation: [0, turn, 0], scale: [w * 0.96, 0.05, d / 2 - clear - 0.02] })
-                if (w / 2 - clear > 0.08) result.push({ position: at(side * (clear + w / 2) / 2, 0), rotation: [0, turn, 0], scale: [w / 2 - clear - 0.02, 0.05, d * 0.94] })
+                if (d / 2 - clear > 0.08) drifts.push({ position: at(0, side * (clear + d / 2) / 2), turn, scale: [w * 0.98, 0.1, d / 2 - clear + 0.03] })
+                if (w / 2 - clear > 0.08) drifts.push({ position: at(side * (clear + w / 2) / 2, 0), turn, scale: [w / 2 - clear + 0.03, 0.1, d * 0.98] })
             }
         }
-        return result
+        return snowGeometry(drifts)
     }, [half, length, hut, hvacs])
-    return items.map(({ position, rotation, scale }, index) => <mesh key={index} geometry={unit} material={material} position={position} rotation={rotation} scale={scale} />)
+    useEffect(() => () => { material.dispose(); geometry.dispose() }, [material, geometry])
+    return <mesh name="snow" geometry={geometry} material={material} />
 }
 
 // Strings of coloured bulbs along both side parapets, for the end of the year.
+const FESTIVE = ['#ff3a3a', '#3aff6a', '#ffd23a', '#4a8aff', '#ffffff']
 function FestiveStrings({ half, length }) {
-    const { geometry, wire } = useMemo(() => {
-        const colours = ['#ff3a3a', '#3aff6a', '#ffd23a', '#4a8aff', '#ffffff']
-        const positions = []
-        const colourList = []
-        const segments = []
-        const colour = new THREE.Color()
-        let count = 0
-        for (const side of [-1, 1]) {
-            const x = side * (half + 0.55)
-            for (let span = 0; span < 7; span += 1) {
-                const z0 = -1 - span * (length - 2) / 7
-                const z1 = -1 - (span + 1) * (length - 2) / 7
-                let previous = null
-                for (let step = 0; step <= 10; step += 1) {
-                    const t = step / 10
-                    const point = [x, 1.75 - Math.sin(Math.PI * t) * 0.32, z0 + (z1 - z0) * t]
-                    if (previous) segments.push(...previous, ...point)
-                    previous = point
-                    if (step % 2 === 1) {
-                        positions.push(point[0], point[1] - 0.06, point[2])
-                        colour.set(colours[count % colours.length]).toArray(colourList, colourList.length)
-                        count += 1
-                    }
-                }
-            }
-        }
-        const result = new THREE.BufferGeometry()
-        result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-        result.setAttribute('color', new THREE.Float32BufferAttribute(colourList, 3))
-        const lines = new THREE.BufferGeometry()
-        lines.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
-        return { geometry: result, wire: lines }
-    }, [half, length])
-    const material = useMemo(() => new THREE.PointsMaterial({ size: 0.75, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity: 0.9,
-        depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), [])
-    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose() }, [geometry, wire, material])
-    useFrame(({ clock }) => { material.opacity = 0.75 + 0.15 * Math.sin(clock.elapsedTime * 1.3) })
-    return <group>
-        <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
-        <lineSegments geometry={wire}><lineBasicMaterial color="#0d0c0e" /></lineSegments>
-    </group>
-}
-
-// Autumn: leaves blowing across the roof from the city's trees.
-function Leaves({ life, quality }) {
-    const control = useMemo(() => ({ level: 1, gust: 1 }), [])
-    useFrame(({ clock }) => {
-        control.level = 0.55 + 0.45 * life.day
-        control.gust = 1 + 0.6 * Math.sin(clock.elapsedTime * 0.21)
-    })
-    return <DriftField control={control} count={quality === 'high' ? 90 : 40} low={[-15, 0.05, -31]} high={[15, 3.5, 1]} wind={[2.2, -0.3, -0.5]} size={0.9}
-        shape="leaf" color="#b9581f" colorB="#d8a03a" opacity={0.85} seed={73} />
+    const strands = useMemo(() => [-1, 1].flatMap(side => Array.from({ length: 7 }, (_, span) => {
+        const at = step => -1 - step * (length - 2) / 7
+        return { from: [side * (half + 0.55), 1.75, at(span)], to: [side * (half + 0.55), 1.75, at(span + 1)], sag: 0.36, bulbs: 7, colours: FESTIVE.slice(span % 5).concat(FESTIVE.slice(0, span % 5)), size: 0.036 }
+    })), [half, length])
+    return <LightStrings name="festive-strings" strands={strands} halo={0.55} opacity={0.75} wind={1.3} />
 }
 
 // ------------------------------------------------------------------ all of it
@@ -518,11 +299,11 @@ export default function RooftopLife({ world, theme, visible, quality, sky, ancho
         <RooftopSky sky={sky} anchor={anchor} life={life} downpour={states['rooftop-downpour']} visible={visible} />
         <Downpour state={states['rooftop-downpour']} life={life} quality={quality} winter={season.snow} visible={visible} />
         <Plane state={states['rooftop-plane']} life={life} />
-        <Pigeons state={states['rooftop-pigeons']} />
+        <Pigeons state={states['rooftop-pigeons']} quality={quality} />
         <Siren state={states['rooftop-siren']} />
         <Helicopter state={states['rooftop-helicopter']} life={life} reduced={reduced} />
         {season.snow && <SnowDusting half={half} length={theme.length} hut={theme.obstacles[3]} hvacs={[theme.obstacles[1], theme.obstacles[2]]} />}
         {season.festive && <FestiveStrings half={half} length={theme.length} />}
-        {season.leaves && <Leaves life={life} quality={quality} />}
+        <SeasonFall season={season} low={[-14, 0, -30]} high={[14, 8, 0]} count={quality === 'high' ? 220 : 90} wind={1.5} carry={3} level={() => 0.34 + 0.66 * life.day} />
     </group>
 }

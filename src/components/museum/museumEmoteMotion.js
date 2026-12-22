@@ -66,6 +66,16 @@ const BLEND_SECONDS = .28
 const FOLLOW_THROUGH_SECONDS = .055
 const FLOOR_POSES = new Set(['backflip', 'worm'])
 
+export function museumEmoteOnFloor(emote) {
+    return FLOOR_POSES.has(emote?.id)
+}
+
+// Whether `last` ({ emote, seconds }) stopped before it had come back to rest.
+export function museumEmoteCutShort(last, action) {
+    if (last.emote === action?.emote && action.seconds >= last.seconds - .05) return false
+    return !last.emote.duration || last.seconds < last.emote.duration - .12
+}
+
 export function createMuseumEmoteBlend(bones) {
     const joints = Object.entries(bones)
         .filter(([name]) => /^(Spine|Neck|Head|LeftShoulder|RightShoulder|LeftArm|RightArm|LeftForeArm|RightForeArm|LeftHand|RightHand)/.test(name))

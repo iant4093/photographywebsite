@@ -6,6 +6,8 @@ import { museumPhotoTheme } from '../../../utils/museumPhotoRooms'
 import { museumPhotoRoomDecals } from '../../../utils/museumDecals'
 import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
+import { shareRoomPrograms } from './sharePrograms'
+import { createRoomShadows, createRoomSun } from './roomShadows'
 import { ExitPortal, setKitRenderer, useLiveFrames } from './kit'
 import { MuseumFlashBursts } from '../MuseumGalleryProps'
 import { MUSEUM_ROOM_BUILT } from '../MuseumRoomWarmup'
@@ -106,7 +108,7 @@ function museumPhotoPointSlots(spotlightSlots) {
     return spotlightSlots >= 2 ? 4 : 2
 }
 
-function ThemeLights({ theme, spotlightSlots }) {
+function ThemeLights({ theme, sun, spotlightSlots }) {
     const { light, spots, points = [] } = theme
     const targets = useRef([])
     const lights = useRef([])
@@ -121,7 +123,7 @@ function ThemeLights({ theme, spotlightSlots }) {
     return <>
         <ambientLight color={light.ambient} intensity={light.ambientIntensity} />
         <hemisphereLight args={[light.sky, light.ground, light.hemiIntensity]} />
-        <directionalLight color={light.sun} intensity={light.sunIntensity} position={light.sunPosition} castShadow={false} />
+        <primitive object={sun} />
         {Array.from({ length: spotlightSlots }, (_, index) => {
             const spot = spots[index] ?? spots[0]
             return <group key={index}>
@@ -138,6 +140,13 @@ function ThemeLights({ theme, spotlightSlots }) {
                 intensity={point ? point.intensity : 0} distance={point?.distance ?? 1} decay={2} castShadow={false} />
         })}
     </>
+}
+
+// Raises a scene's reflections; returns how to put them back.
+function strengthenReflections(scene, factor) {
+    const before = scene.environmentIntensity
+    scene.environmentIntensity = before * factor
+    return () => { scene.environmentIntensity = before }
 }
 
 const TEXTURE_UPLOADS_PER_FRAME = 3
@@ -164,6 +173,19 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         return museumPhotoRoomDecals(world, theme, tint)
     }, [world, theme, photo.tint])
     useLiveFrames(visible, requestFrames)
+    // Its sun casts real shadows (roomShadows); phones keep the contact decals only.
+    const { sun, shadows, shadowData } = useMemo(() => {
+        const cast = !touchMode && theme.light.shadows !== false
+        const light = createRoomSun(theme, cast)
+        const run = cast ? createRoomShadows(light) : null
+        return { sun: light, shadows: run, shadowData: { prepareShadows: run?.prepare ?? null, warmShadows: run?.warm ?? null } }
+    }, [theme, touchMode])
+    useLayoutEffect(() => () => { sun.shadow?.map?.dispose(); if (sun.shadow) sun.shadow.map = null }, [sun])
+    useFrame((_, delta) => {
+        if (!room.current || !shadows) return
+        if (visible) shadows.update(gl, room.current, delta)
+        else shadows.hide()
+    })
     // The room is drawn and compiled as its own scene: same environment and fog
     // as the page's, so it shares their shader variants.
     useLayoutEffect(() => {
@@ -171,7 +193,14 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         room.current.environment = scene.environment
         room.current.environmentIntensity = scene.environmentIntensity
         room.current.fog = scene.fog
+        shareRoomPrograms(room.current)
     }, [scene])
+    // Shown, the room is drawn as part of the page's scene, whose one
+    // reflection map is all its metal and glass have to mirror: as strong as
+    // the room's own light suits while a visitor is inside.
+    useLayoutEffect(() => {
+        return visible ? strengthenReflections(scene, theme.light.reflections ?? 1) : undefined
+    }, [scene, theme, visible])
     const warmed = useRef(false)
     const warmView = useRef(null)
     const uploads = useRef([])
@@ -248,6 +277,11 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         }
         const arrival = warmView.current
         if (!arrival) return
+        // Its shadow map first: draws that sample a missing map prepare nothing.
+        if (shadows && !shadows.warm(gl, room.current)) {
+            requestFrames(2)
+            return
+        }
         slices.current ??= museumWarmDraw(room.current, arrival, { gl })
         if (!slices.current(gl)) {
             requestFrames(2)
@@ -257,8 +291,8 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         slices.current = null
         release()
     })
-    return <scene ref={room}>
-        <ThemeLights theme={theme} spotlightSlots={spotlightSlots} />
+    return <scene ref={room} userData={shadowData}>
+        <ThemeLights theme={theme} sun={sun} spotlightSlots={spotlightSlots} />
         <MuseumDecalSet {...decals} />
         <ExitPortal portal={world.portals[0]} label={`Back to ${world.album.title ?? 'the album'}`} />
         <MuseumFlashBursts active={visible} />

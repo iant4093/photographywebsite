@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { MUSEUM_AVATAR_RUN, MUSEUM_RUN_BLEND, MUSEUM_RUN_CYCLE, museumGaitRate, museumRunArm, museumRunFoot, museumRunGait, museumRunPersonality,
+import { createMuseumPace, MUSEUM_AVATAR_JOG, MUSEUM_AVATAR_RUN, MUSEUM_JOG_CYCLE, museumJogWeight, MUSEUM_RUN_BLEND, MUSEUM_RUN_CYCLE, museumGaitRate, museumRunArm, museumRunFoot, museumRunGait, museumRunPersonality,
     museumRunWeight } from './museumAvatarRun'
 
 const { stance, speed, cadence, ball } = MUSEUM_AVATAR_RUN
@@ -82,4 +82,35 @@ it('pumps the arms higher in front than behind, the elbow closing as the arm com
     expect(forward[1]).toBeLessThan(back[1])
     expect(Math.min(...samples.map(sample => sample[2]))).toBeGreaterThan(0)
     expect(Math.max(...widths)).toBeLessThanOrEqual(1)
+})
+
+it('jogs at the gallery\'s everyday pace: planted feet keep up with the floor, both feet leave it, and the gaits hand over in order', () => {
+    const gait = museumRunGait({}, MUSEUM_AVATAR_JOG)
+    const [a, b] = [0.03, 0.12].map(p => museumRunFoot(p, [0, 0, 0], gait)[0])
+    const path = Array.from({ length: 401 }, (_, index) => museumRunFoot(index / 400, [0, 0, 0], gait))
+    const jumps = path.slice(1).map((point, index) => Math.hypot(point[0] - path[index][0], point[1] - path[index][1]))
+    expect((a - b) / (0.09 / gait.cadence)).toBeCloseTo(MUSEUM_AVATAR_JOG.speed, 5)
+    expect(MUSEUM_AVATAR_JOG.stance).toBeLessThan(0.5)
+    expect(Math.max(...jumps)).toBeLessThan(0.02)
+    // Lower knees and heels than the sprint.
+    expect(Math.max(...path.map(point => point[1]))).toBeLessThan(0.42)
+    expect([1.35, 3.25, 5.3].map(museumJogWeight)).toEqual([0, 1, 1])
+    expect(museumRunWeight(3.25)).toBe(0)
+    const walkCycle = 1.45
+    const speeds = Array.from({ length: 50 }, (_, index) => 0.6 + index * 0.1)
+    const rates = speeds.map(value => museumGaitRate(value, walkCycle, museumRunWeight(value), 0, MUSEUM_RUN_CYCLE, museumJogWeight(value)))
+    expect(speeds[27] / rates[27]).toBeCloseTo(MUSEUM_JOG_CYCLE)
+    // The walk alone would need two and a quarter strides a second here.
+    expect(Math.max(...rates)).toBeLessThan(1.85)
+})
+
+it('turns the legs round within a sixth of a second when the direction changes, and otherwise keeps the pace asked for', () => {
+    const ease = createMuseumPace()
+    const forward = Array.from({ length: 20 }, () => ease(1.4, 1 / 60))
+    const back = Array.from({ length: 30 }, () => ease(-1.2, 1 / 60))
+    const steps = back.map((value, index) => Math.abs(value - (index ? back[index - 1] : 1.4)))
+    expect(forward.at(-1)).toBeCloseTo(1.4)
+    expect(Math.max(...steps)).toBeLessThan(0.5)
+    expect(back[11]).toBeCloseTo(-1.2)
+    expect(ease(-2, 1 / 60)).toBeCloseTo(-2)
 })

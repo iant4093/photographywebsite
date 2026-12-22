@@ -1,12 +1,17 @@
+/* eslint-disable react-hooks/immutability -- Shader uniforms are animated in place every frame. */
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { Glow, paintedTexture, reliefMaps, rockGeometry, seeded } from '../kit'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { GLSL_NOISE, Glow, paintedTexture, rockGeometry, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
-import { asset, bake, compose, merge, part } from './forestZenGeometry'
-import { WATER_Y, koiGeometry } from './zenShapes'
+import { asset, bake, compose } from './forestZenGeometry'
+import { WATER_Y, koiGeometry, koiMaterial } from './zenShapes'
 import { detailed } from './roomSurfaces'
+import { shrubCards, sprigTexture } from './treeCards'
+import { ZEN_AIR, windyFoliage } from './forestFoliage'
+import { SEASON } from './forestSeasons'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 
@@ -20,10 +25,88 @@ import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 const pipeFrom = [0.95, 0.8]
 const pipeTo = [0.24, 0.74]
 
-export function Tsukubai({ obstacle, active, bamboo }) {
+// The bowl's water, clear to its mossy stone floor: rings running out from
+// where the pipe's thread of water lands (and back off the rim), the bamboo
+// and the sky lying on it, and something from the trees afloat, turning.
+const BASIN = /* glsl */`
+uniform float time; uniform vec3 skyLow; uniform vec3 skyHigh; uniform vec3 grove; uniform float daylight; uniform vec3 moonDir; uniform vec3 afloat; uniform float leafy;
+varying vec2 vAt; varying vec3 vWorld;
+${GLSL_NOISE}
+float surface(vec2 at) {
+    float d = length(at - vec2(0.25, 0.0));
+    float back = 0.62 - length(at);
+    return sin(d * 95.0 - time * 13.0) * exp(-d * 6.5) * 0.0034 + sin(back * 70.0 - time * 9.0) * 0.0006
+        + (kitNoise(vec3(at * 14.0, time * 0.9)) - 0.5) * 0.004;
+}
+void main() {
+    vec2 at = vAt * 0.3;
+    float h = surface(at);
+    vec3 normal = normalize(vec3((h - surface(at + vec2(0.004, 0.0))) / 0.004, 1.0, -(h - surface(at + vec2(0.0, 0.004))) / 0.004));
+    vec3 view = normalize(cameraPosition - vWorld);
+    float light = 0.16 + 0.95 * daylight;
+    // The floor of the bowl, bent by the surface: pale stone, moss creeping down from the rim, the light netted on it.
+    vec2 bed = at - vec2(view.x, -view.z) / max(view.y, 0.3) * 0.09 + vec2(normal.x, -normal.z) * 0.05;
+    float deep = smoothstep(0.3, 0.05, length(bed));
+    float grain = kitNoise(vec3(bed * 40.0, 2.0));
+    vec3 stone = mix(vec3(0.2, 0.25, 0.1), vec3(0.4, 0.47, 0.42), smoothstep(0.25, 0.6, deep + (grain - 0.5) * 0.5)) * (0.7 + 0.5 * grain);
+    float net = 1.0 - abs(kitNoise(vec3(bed * 24.0 + normal.xz * 0.6, time * 0.5)) * 2.0 - 1.0);
+    vec3 body = stone * mix(vec3(0.3, 0.52, 0.46), vec3(0.75, 0.85, 0.8), smoothstep(0.05, 0.3, length(bed))) * light * (0.55 + 0.75 * pow(net, 6.0) * (0.3 + daylight));
+    vec3 bounce = reflect(-view, normal); bounce.y = abs(bounce.y);
+    float angle = atan(bounce.x, bounce.z);
+    vec3 mirrored = mix(grove * (0.5 + 0.8 * kitNoise(vec3(angle * 30.0, bounce.y * 2.0, 3.0))), mix(skyLow, skyHigh, bounce.y), smoothstep(0.36, 0.5, bounce.y));
+    mirrored += vec3(0.85, 0.9, 1.0) * pow(max(dot(bounce, moonDir), 0.0), 220.0) * 2.0;
+    float fresnel = 0.06 + 0.94 * pow(1.0 - clamp(dot(view, normal), 0.0, 1.0), 4.0);
+    vec3 colour = mix(body, mirrored, clamp(fresnel * 1.2 + 0.1, 0.0, 1.0));
+    colour += (skyHigh + 0.25 * daylight) * smoothstep(0.12, 0.5, length(normal.xz)) * 0.55;
+    // Where the thread lands: a little boil of white.
+    float boil = smoothstep(0.036, 0.008, length(at - vec2(0.25, 0.0)) + (kitNoise(vec3(at * 90.0, time * 5.0)) - 0.5) * 0.02);
+    colour = mix(colour, vec3(0.75, 0.85, 0.95) * (0.3 + 0.8 * daylight), boil * 0.75);
+    // Afloat: three of them, pushed round the bowl by the current, each with its own shadow on the floor.
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float round0 = time * (0.05 + 0.012 * fi) + fi * 2.3;
+        vec2 c = vec2(cos(round0), sin(round0)) * (0.13 + 0.045 * fi) + vec2(-0.03, 0.0);
+        float spin = fi * 2.0 + time * 0.13 + 0.4 * sin(time * 0.4 + fi);
+        mat2 turned = mat2(cos(spin), -sin(spin), sin(spin), cos(spin));
+        vec2 q = turned * (at - c) / (0.036 + 0.01 * leafy);
+        vec2 s = turned * (bed - c * 0.92) / 0.04;
+        float a = atan(q.x, q.y);
+        float petal = 1.0 - length(q * vec2(1.35, 1.0)) - 0.25 * smoothstep(0.25, 0.0, abs(q.x)) * step(0.55, q.y);
+        float maple = (0.42 + 0.58 * pow(abs(cos(a * 2.5)), 1.6)) * (1.0 - 0.3 * abs(a) / 3.14) - length(q);
+        float shape = mix(petal, maple, leafy);
+        colour *= 1.0 - 0.4 * smoothstep(1.0, 0.3, length(s)) * step(shape, 0.0);
+        colour = mix(colour, afloat * (0.8 + 0.35 * fract(fi * 0.62)) * (0.2 + 0.9 * daylight) * (0.86 + 0.2 * smoothstep(0.08, 0.0, abs(q.x))), smoothstep(0.0, 0.06, shape));
+    }
+    // Wet stone closing in at the rim.
+    colour *= mix(0.4, 1.0, smoothstep(1.0, 0.88, length(vAt)));
+    gl_FragColor = vec4(colour, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+}`
+const AFLOAT = { spring: ['#ffc2d6', 0], summer: ['#ffd0de', 0], autumn: ['#e0301c', 1], winter: ['#c02a20', 1] }
+
+export function Tsukubai({ obstacle, active, bamboo, garden }) {
     const [x, , z] = obstacle.position
     useMuseumSoundEmitter('water', [x + 0.24, 0.5, z], { reach: 8, active })
-    const water = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0a1424', roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.92 }), [])
+    const water = useMemo(() => {
+        const [colour, leafy] = AFLOAT[SEASON.season]
+        return new THREE.ShaderMaterial({
+            uniforms: { time: { value: 0 }, skyLow: { value: new THREE.Color(0.05, 0.07, 0.16) }, skyHigh: { value: new THREE.Color(0.12, 0.14, 0.28) }, grove: { value: new THREE.Color('#243c18') },
+                daylight: { value: 0 }, moonDir: { value: new THREE.Vector3(0, 1, 0) }, afloat: { value: new THREE.Color(colour) }, leafy: { value: leafy } },
+            vertexShader: 'varying vec2 vAt; varying vec3 vWorld; void main(){ vAt = uv * 2.0 - 1.0; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0); }',
+            fragmentShader: BASIN, fog: false,
+        })
+    }, [])
+    useFrame(({ clock }) => {
+        const { uniforms } = water
+        uniforms.time.value = clock.elapsedTime
+        // The pond's sky and hour are the basin's too.
+        const pond = garden?.water?.uniforms
+        if (!pond) return
+        uniforms.skyLow.value.copy(pond.skyLow.value); uniforms.skyHigh.value.copy(pond.skyHigh.value); uniforms.grove.value.copy(pond.grove.value)
+        uniforms.moonDir.value.copy(pond.moonDir.value)
+        uniforms.daylight.value = pond.daylight.value
+    })
     const fall = useMemo(() => new THREE.MeshBasicMaterial({ color: '#cfe0ff', transparent: true, opacity: 0.5, depthWrite: false }), [])
     const dark = useMemo(() => detailed('stone', { color: '#16120c', roughness: 0.9 }, { tile: 0.4, stain: ['#2a3418', 0.4] }), [])
     useLayoutEffect(() => () => { water.dispose(); fall.dispose(); dark.dispose() }, [water, fall, dark])
@@ -153,52 +236,6 @@ export function ShishiOdoshi({ obstacle, active, bamboo, stoneMaterial }) {
 
 // ----------------------------------------------------------------- azaleas
 
-// Clipped azaleas: dense little leaves with clusters of blossom.
-const azaleaTexture = () => paintedTexture('zen-azalea', 512, (context, size, random) => {
-    context.fillStyle = '#24381a'
-    context.fillRect(0, 0, size, size)
-    for (let index = 0; index < 5200; index += 1) {
-        const x = random() * size
-        const y = random() * size
-        context.save()
-        context.translate(x, y)
-        context.rotate(random() * Math.PI * 2)
-        context.fillStyle = ['#2e4a20', '#3a5a28', '#466a30', '#203414', '#52763a'][Math.floor(random() * 5)]
-        context.beginPath(); context.ellipse(0, 0, 5 + random() * 3, 2.2 + random(), 0, 0, Math.PI * 2); context.fill()
-        context.restore()
-    }
-    for (let cluster = 0; cluster < 70; cluster += 1) {
-        const cx = random() * size
-        const cy = random() * size
-        const colour = ['#e8508a', '#f07aa8', '#d8306a', '#f8c0d8'][Math.floor(random() * 4)]
-        for (let bloom = 0; bloom < 6; bloom += 1) {
-            const x = cx + (random() - 0.5) * 22
-            const y = cy + (random() - 0.5) * 22
-            context.fillStyle = colour
-            for (let petal = 0; petal < 5; petal += 1) {
-                const a = petal / 5 * Math.PI * 2
-                context.beginPath(); context.arc(x + Math.cos(a) * 3.2, y + Math.sin(a) * 3.2, 3, 0, Math.PI * 2); context.fill()
-            }
-        }
-    }
-}, { repeat: [3, 2] })
-
-// A cloud-pruned mound: a soft dome with a leafy, lumpy surface.
-function cloudDome(random) {
-    const geometry = new THREE.SphereGeometry(1, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.62)
-    const position = geometry.getAttribute('position')
-    const phases = [random() * 6, random() * 6, random() * 6]
-    for (let index = 0; index < position.count; index += 1) {
-        const x = position.getX(index)
-        const y = position.getY(index)
-        const z = position.getZ(index)
-        const k = 1 + 0.05 * Math.sin(x * 9 + phases[0]) * Math.sin(z * 8 + phases[1]) + 0.03 * Math.sin(y * 14 + phases[2] + x * 5)
-        position.setXYZ(index, x * k, y * k - 0.3, z * k)
-    }
-    geometry.computeVertexNormals()
-    return geometry
-}
-
 // Built once per theme (first in idle time, below)
 // and kept, so stepping into the garden does not wait on it.
 const azaleaSets = new Map()
@@ -209,31 +246,49 @@ function zenAzaleas(theme) {
 }
 
 function buildAzaleas(theme) {
-    {
-        const random = seeded(1717)
-        const parts = []
-        theme.obstacles.slice(16, 22).forEach(({ position: [x, , z], size: [w, , d] }, index) => {
-            asset(`azalea-${index}`)
-            // Three to five rounded clouds, the biggest in the middle, inside the footprint.
-            const count = 3 + Math.floor(random() * 3)
-            for (let cloud = 0; cloud < count; cloud += 1) {
-                const main = cloud === 0
-                const r = main ? 0.46 : 0.24 + random() * 0.12
-                const a = cloud * 2.4 + random()
-                const reach = main ? 0 : (w / 2 - r) * (0.6 + random() * 0.4)
-                const at = [x + Math.cos(a) * reach, 0, z + Math.sin(a) * reach * (d / w)]
-                const tint = new THREE.Color(index % 2 ? '#ffffff' : '#e8ece0').multiplyScalar(0.85 + random() * 0.2)
-                parts.push(part(cloudDome(random), compose(at, [0, random() * 6, 0], [r * 1.05, r * (main ? 1.3 : 1.1), r]), tint,
-                    (color, point, normal) => color.multiplyScalar(0.55 + 0.45 * Math.max(0, normal.y))))
-            }
+    const random = seeded(1717)
+    const parts = theme.obstacles.slice(16, 22).map(({ position: [x, , z], size: [w, , d] }, index) => {
+        asset(`azalea-${index}`)
+        // Three to five rounded clouds, the biggest in the middle, inside the footprint.
+        const mounds = Array.from({ length: 3 + Math.floor(random() * 3) }, (_, cloud) => {
+            const r = cloud ? 0.24 + random() * 0.1 : 0.42
+            const angle = cloud * 2.4 + random()
+            const reach = cloud ? (w / 2 - r) * (0.6 + random() * 0.4) : 0
+            return [Math.cos(angle) * reach, r * (cloud ? 0.55 : 0.62), Math.sin(angle) * reach * (d / w), r]
         })
-        return parts.length ? merge(parts) : null
-    }
+        return shrubCards(1717 + index, mounds, { tint: index % 2 ? '#ffffff' : '#eef0e2' }).translate(x, 0, z)
+    })
+    if (!parts.length) return null
+    const merged = mergeGeometries(parts, false)
+    parts.forEach(part => part.dispose())
+    return merged
 }
+
+// In full flower in spring, a few late blooms in summer, bronze in autumn, rimed in winter.
+const AZALEA_LIGHT = { spring: [1, 0.95, 0.95], summer: [1, 0.91, 0.86], autumn: [2.6, 0.72, 0.5], winter: [4.6, 2.3, 9] }
+const azaleaPicture = () => SEASON.season !== 'spring' ? sprigTexture(!SEASON.leaves && !SEASON.snow) : paintedTexture('zen-azalea-bloom', 512, (context, size, random) => {
+    context.drawImage(sprigTexture(true).userData.canvas, 0, 0)
+    for (let index = 0; index < 150; index += 1) {
+        const angle = random() * Math.PI * 2
+        const r = Math.sqrt(random()) * 0.42 * size
+        const s = 13 + random() * 9
+        context.save()
+        context.translate(size / 2 + Math.cos(angle) * r, size * 0.45 + Math.sin(angle) * r * 0.9)
+        context.rotate(random() * 6)
+        for (let petal = 0; petal < 5; petal += 1) {
+            context.rotate(Math.PI * 2 / 5)
+            context.fillStyle = ['#e8488c', '#f06aa4', '#f890bc', '#d8387c'][Math.floor(index / 38)]
+            context.beginPath(); context.ellipse(0, -s * 0.55, s * 0.34, s * 0.58, 0, 0, Math.PI * 2); context.fill()
+        }
+        context.fillStyle = '#a81e58'
+        context.beginPath(); context.arc(0, 0, s * 0.18, 0, Math.PI * 2); context.fill()
+        context.restore()
+    }
+})
 
 export function Azaleas({ theme }) {
     const geometry = useMemo(() => zenAzaleas(theme), [theme])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ map: azaleaTexture(), ...reliefMaps(azaleaTexture(), { strength: 4, roughness: [0.95, 0.75] }), vertexColors: true }), [])
+    const material = useMemo(() => windyFoliage(azaleaPicture(), { air: ZEN_AIR, bend: [0.05, 1.3, 0.02], through: 0.5 }, { color: new THREE.Color(...AZALEA_LIGHT[SEASON.season]) }), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     return geometry && <mesh name="azaleas" geometry={geometry} material={material} />
 }
@@ -247,11 +302,11 @@ export function Azaleas({ theme }) {
 const KOI_DEPTH = WATER_Y - 0.1
 export function Koi({ center, radius, bounds, feed, piers = [] }) {
     const fish = useMemo(() => Array.from({ length: 6 }, (_, index) => koiGeometry(index, index * 3.7 + 1)), [])
-    const material = useMemo(() => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.035 }), [])
-    useLayoutEffect(() => () => { fish.forEach(({ body, tail }) => { body.dispose(); tail.dispose() }); material.dispose() }, [fish, material])
+    // One program for all of them, each its own beat.
+    const materials = useMemo(() => fish.map(() => koiMaterial({ emissive: '#ffffff', emissiveIntensity: 0.05 })), [fish])
+    useLayoutEffect(() => () => { fish.forEach(body => body.dispose()); materials.forEach(material => material.dispose()) }, [fish, materials])
     const refs = useRef([])
-    const tails = useRef([])
-    const motion = useMemo(() => fish.map(() => ({ x: 0, z: 0, heading: 0, placed: false })), [fish])
+    const motion = useMemo(() => fish.map((_, index) => ({ x: 0, z: 0, heading: 0, placed: false, beat: index * 2, pace: 0, turn: 0 })), [fish])
     useFrame(({ clock }, delta) => {
         const dt = Math.min(delta, 0.05)
         const now = clock.elapsedTime
@@ -260,7 +315,8 @@ export function Koi({ center, radius, bounds, feed, piers = [] }) {
         const follow = 1 - Math.exp(-dt * 5)
         refs.current.forEach((koi, index) => {
             if (!koi) return
-            const t = now * (0.22 + index * 0.035) + index * 1.3
+            // A few strong strokes, then a long glide: its place on the round runs ahead and lags.
+            const t = now * (0.2 + index * 0.03) + 0.42 * Math.sin(now * (0.47 + index * 0.05) + index * 2.3) + index * 1.3
             const dir = index % 2 ? 1 : -1
             let x = center[0] + Math.cos(t * dir) * radius[0] * (0.55 + 0.1 * index)
             let z = center[1] + Math.sin(t * dir) * radius[1] * (0.55 + 0.08 * index)
@@ -291,20 +347,24 @@ export function Koi({ center, radius, bounds, feed, piers = [] }) {
             state.z += vz * follow
             if (Math.hypot(vx, vz) > 0.002) {
                 const turn = Math.atan2(-vx, -vz) - state.heading
-                state.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 7)
+                const eased = Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 4.5)
+                state.heading += eased
+                state.turn += (THREE.MathUtils.clamp(eased / Math.max(dt, 1e-3) * 0.55, -1, 1) - state.turn) * Math.min(1, dt * 5)
             }
+            // The tail beats as hard as it is going.
+            const speed = Math.hypot(vx, vz) * follow / Math.max(dt, 1e-3)
+            state.pace += (speed - state.pace) * Math.min(1, dt * 4)
+            const hard = THREE.MathUtils.clamp(0.16 + state.pace * 1.5, 0, 1)
+            state.beat += dt * (2.6 + 13 * hard)
+            materials[index].userData.swim.value.set(state.beat, hard, state.turn)
             // Deeper on their rounds, up under the surface (mouths at it) when fed.
-            koi.position.set(state.x, KOI_DEPTH + 0.075 * pull + 0.01 * Math.sin(now * 0.7 + index), state.z)
-            koi.rotation.y = state.heading
-            const tail = tails.current[index]
-            if (tail) tail.rotation.y = Math.sin(now * (6 + 7 * pull) + index) * 0.4
+            koi.position.set(state.x, KOI_DEPTH - 0.035 * (1 - pull) * (0.5 + 0.5 * Math.sin(now * 0.23 + index * 1.9)) + 0.075 * pull + 0.01 * Math.sin(now * 0.7 + index), state.z)
+            // Leaning into its turns, nose up when it feeds.
+            koi.rotation.set(0.3 * pull, state.heading, 0.35 * state.turn, 'YXZ')
         })
     })
     return <group name="koi">
-        {fish.map(({ body, tail }, index) => <group key={index} ref={element => { refs.current[index] = element }}>
-            <mesh geometry={body} material={material} />
-            <group ref={element => { tails.current[index] = element }} position={[0, 0, 0.27]}><mesh geometry={tail} material={material} /></group>
-        </group>)}
+        {fish.map((body, index) => <mesh key={index} ref={element => { refs.current[index] = element }} geometry={body} material={materials[index]} />)}
     </group>
 }
 

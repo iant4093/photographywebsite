@@ -11,6 +11,7 @@ import {
     isMuseumVisitorPositionWalkable,
     isMuseumWheelchairPositionWalkable,
     moveMuseumVisitor,
+    museumArtInView,
     museumVisitorLayout,
     museumVisitorSpace,
     museumVisitorPoseAt,
@@ -604,5 +605,21 @@ describe('escaping a parked wheelchair', () => {
         // Inside a wall the fixed world still holds.
         const wall = { x: 999, z: spot.z }
         expect(museumMovementWorld(withChair, layout, wall)).toBe(withChair)
+    })
+})
+
+describe('the picture a visitor stands before', () => {
+    it('is the nearest one ahead that faces them, never one behind them or behind its wall', () => {
+        for (const [world, art] of [[hall, hall.rooms[0].paintings[0]], [wing, wing.bays.flatMap(bay => bay.prints)[0]]]) {
+            const [x, , z] = art.position
+            const [nx, , nz] = art.normal
+            const facing = Math.atan2(nx, nz)
+            const seen = museumArtInView(world, x + nx * 2, z + nz * 2, facing)
+            expect([seen.x, seen.z]).toEqual([x, z])
+            const behind = museumArtInView(world, x + nx * 2, z + nz * 2, facing + Math.PI)
+            expect(behind?.x === x && behind?.z === z).toBe(false)
+            const throughWall = museumArtInView(world, x - nx * 2, z - nz * 2, facing + Math.PI)
+            expect(throughWall?.x === x && throughWall?.z === z).toBe(false)
+        }
     })
 })

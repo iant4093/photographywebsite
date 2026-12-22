@@ -59,12 +59,13 @@ export function museumBenchTufts(size) {
     const form = museumBenchForm(size)
     const halfX = form.width / 2 - form.cushion.inset - form.cushion.edge
     const halfZ = form.depth / 2 - form.cushion.inset - form.cushion.edge
-    return { ...tuftLattice(halfX, halfZ), halfX, halfZ, depth: 0.026, radius: 0.085 }
+    return { ...tuftLattice(halfX, halfZ), halfX, halfZ, depth: 0.036, radius: 0.075 }
 }
 
 function tuftedTop(form, tufts) {
     const { halfX, halfZ } = tufts
-    const step = 0.09
+    // Fine enough for a button's dimple and the folds between to hold a shadow.
+    const step = 0.036
     const nx = Math.max(4, Math.ceil(halfX * 2 / step))
     const nz = Math.max(4, Math.ceil(halfZ * 2 / step))
     const positions = []
@@ -82,11 +83,11 @@ function tuftedTop(form, tufts) {
         const q = (z - tufts.originZ) / tufts.az
         const lineA = Math.abs(((p - q) / 2) - Math.round((p - q) / 2))
         const lineB = Math.abs(((p + q) / 2) - Math.round((p + q) / 2))
-        const pleat = Math.exp(-((Math.min(lineA, lineB) / 0.06) ** 2))
+        const pleat = Math.exp(-((Math.min(lineA, lineB) / 0.055) ** 2))
         const inside = Math.min(halfX - Math.abs(x), halfZ - Math.abs(z))
         const edge = Math.min(1, inside / 0.08)
         const crown = (1 - Math.min(1, inside / 0.12)) ** 2
-        const fall = Math.max(dimple, pleat * 0.3) * edge
+        const fall = Math.max(dimple, pleat * 0.42) * edge
         return { y: form.top - tufts.depth * fall - ROLL * crown, shade: 1 - fall * 0.46 - crown * 0.06 }
     }
     for (let ix = 0; ix <= nx; ix += 1) {

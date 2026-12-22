@@ -994,7 +994,7 @@ export function museumVaultRosettes(ribs, chandelierZs, columns = VAULT_COFFER_C
         const hasChandelier = chandelierZs.some(value => value < zs[index] && value > zs[index + 1])
         for (let column = 0; column < columns; column += 1) {
             if (hasChandelier && column === Math.floor(columns / 2)) continue
-            rosettes.push({ angle: VAULT_COFFER_START + (step * (column + 0.5)), z })
+            rosettes.push({ angle: VAULT_COFFER_START + (step * (column + 0.5)), z, depth: zs[index] - zs[index + 1] })
         }
     }
     return rosettes
@@ -1102,6 +1102,24 @@ export function museumHallMoldingLayout(layout) {
 
 // A coffer beam under a flat ceiling: local X along the beam, local Z down.
 export const ALBUM_BEAM_SCALE = 1.6
+// A bay's coffered ceiling: three columns and an odd number of rows, so the
+// chandelier and its medallion sit in the centre coffer.
+export function museumAlbumCoffers(bay, height, hasPrevious, last) {
+    const ceilingFront = bay.front - (hasPrevious ? 0.12 : 0)
+    const ceilingBack = bay.back + (last ? 0 : 0.12)
+    const rows = Math.max(3, (Math.round((ceilingFront - ceilingBack) / 3) | 1))
+    const rowLength = (ceilingFront - ceilingBack) / rows
+    const columnWidth = (bay.width - (2 * ALBUM_CROWN.depth)) / 3
+    const fields = []
+    for (let row = 0; row < rows; row += 1) {
+        for (const column of [-1, 0, 1]) {
+            fields.push({ position: [column * bay.width / 3, height - 0.012, ceilingFront - ((row + 0.5) * rowLength)],
+                rotationY: 0, size: [columnWidth - 0.42, 0.024, rowLength - 0.42], color: '#9a8d78' })
+        }
+    }
+    return { ceilingFront, ceilingBack, rows, rowLength, fields }
+}
+
 function ceilingBeamMatrix(direction, x, y, z, length) {
     const along = new THREE.Vector3(...direction)
     const down = new THREE.Vector3(0, -1, 0)
@@ -1159,12 +1177,7 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
             for (const face of [1, -1]) blocks.push(...albumArchFrontispiece(bay.front + face * ALBUM_ARCH.wallFace, face))
         }
         medallions.push({ position: [0, height, center], rotationY: 0 })
-        // Coffered ceiling: three columns and an odd number of rows, so the
-        // chandelier and its medallion sit in the centre coffer.
-        const ceilingFront = bay.front - (previous ? 0.12 : 0)
-        const ceilingBack = bay.back + (last ? 0 : 0.12)
-        const rows = Math.max(3, (Math.round((ceilingFront - ceilingBack) / 3) | 1))
-        const rowLength = (ceilingFront - ceilingBack) / rows
+        const { ceilingFront, ceilingBack, rows, rowLength, fields } = museumAlbumCoffers(bay, height, Boolean(previous), last)
         for (let row = 1; row < rows; row += 1) {
             beams.push({ matrix: ceilingBeamMatrix([1, 0, 0], 0, height, ceilingFront - (row * rowLength), bay.width - (2 * ALBUM_CROWN.depth)) })
         }
@@ -1173,13 +1186,7 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
         }
         // A sunk, lighter field in every coffer between the beams (the
         // centre one carries the chandelier's medallion over it).
-        const columnWidth = (bay.width - (2 * ALBUM_CROWN.depth)) / 3
-        for (let row = 0; row < rows; row += 1) {
-            for (const column of [-1, 0, 1]) {
-                blocks.push({ position: [column * bay.width / 3, height - 0.012, ceilingFront - ((row + 0.5) * rowLength)],
-                    rotationY: 0, size: [columnWidth - 0.42, 0.024, rowLength - 0.42], color: '#9a8d78' })
-            }
-        }
+        blocks.push(...fields)
     }
     return { base, crown, panels, arches, medallions, beams, blocks }
 }

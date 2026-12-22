@@ -85,7 +85,7 @@ export function rockSurface(width, height, seed, depth = 0.9, perMetre = 4) {
 // Cooled crust split into plates, the cracks between them glowing where
 // lava still runs: hottest at the foot of the wall, fading as they climb,
 // some cracks gone cold and dark, finer crazing between the big ones.
-const CRACKS = /* glsl */`
+export const CRACKS = /* glsl */`
 float lairCrack(vec2 p) {
 vec2 cell = floor(p);
 vec2 f = fract(p);
@@ -128,11 +128,15 @@ float lairHeat = 1.0 - smoothstep(0.0, 3.5 + 3.5 * kitNoise(vec3(lairQ * 0.8, 2.
 diffuseColor.rgb *= 1.0 - 0.8 * max(lairCore, lairCraze * 0.6) - 0.2 * lairHalo;`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 float lairGlow = (lairCore * 1.1 + lairHalo * lairHalo * 0.22 + lairCraze * 0.3 * lairHeat) * lairLive * lairHeat;
-float lairFoot = (1.0 - smoothstep(0.0, 2.0, vLairRock.y)) * 0.18;
-totalEmissiveRadiance = emissive * (lairGlow + lairFoot)
+// The trench's light rakes up the rock: ledges and undersides turned to it
+// glow, their far sides stay dark, dying away with height and wavering.
+vec3 lairFace = inverseTransformDirection(normal, viewMatrix);
+float lairRake = pow(clamp(0.42 - 0.75 * lairFace.y, 0.0, 1.0), 1.7);
+float lairFoot = (1.0 - smoothstep(-0.4, 7.5, vLairRock.y)) * (0.55 + 0.45 * kitNoise(vec3(vLairRock.xy * 0.45, emissive.g * 3.0)));
+totalEmissiveRadiance = emissive * lairGlow + emissive.r * vec3(1.0, 0.3, 0.075) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.6) * lairRake * lairFoot * lairFoot * 13.0
 + vec3(1.0, 0.72, 0.32) * dot(emissive, vec3(0.33)) * lairCore * lairLive * lairHeat * lairHeat * 1.2;`)
     }
-    material.customProgramCacheKey = () => 'lair-lava-cracks'
+    material.customProgramCacheKey = () => 'lair-lava-cracks-2'
     return material
 }
 

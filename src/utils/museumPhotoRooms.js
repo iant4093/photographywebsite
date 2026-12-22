@@ -50,8 +50,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         pools: [[-8.6, -13, 40, 3.6, '#ff5a1f', 0.2, 'ellipse', -Math.PI / 2, true], [8.6, -13, 40, 3.6, '#ff5a1f', 0.2, 'ellipse', Math.PI / 2, true],
             [0, -12.6, 12, 5, '#5fd8ff', 0.06, 'ellipse', 0, true]],
         fog: { color: '#1b0b07', near: 16, far: 58 },
-        light: { ambient: '#4a2a20', ambientIntensity: 0.42, sky: '#ff7448', ground: '#2a1008', hemiIntensity: 0.78,
-            sun: '#ff9a6a', sunIntensity: 0.35, sunPosition: [6, 12, -4] },
+        light: { reflections: 3.4, ambient: '#4a2a20', ambientIntensity: 0.62, sky: '#ff7448', ground: '#3a1a10', hemiIntensity: 1.05,
+            sun: '#ff9a6a', sunIntensity: 0.35, sunPosition: [6, 12, -4], shadows: false },
         // The hanging lamps mid-room first, then the lava under each rail.
         points: [
             { position: [-6, 6.6, -9.5], color: '#ffc890', intensity: 45, distance: 16 },
@@ -86,11 +86,11 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         ],
         spill: 0.28,
         fog: { color: '#0b1020', near: 26, far: 150 },
-        light: { ambient: '#2a3758', ambientIntensity: 0.32, sky: '#5a6fa8', ground: '#1a1812', hemiIntensity: 0.5,
-            sun: '#a8bfff', sunIntensity: 0.6, sunPosition: [-14, 22, -30] },
+        light: { reflections: 2.2, ambient: '#2a3758', ambientIntensity: 0.26, sky: '#5a6fa8', ground: '#1a1812', hemiIntensity: 0.42,
+            sun: '#a8bfff', sunIntensity: 1.9, sunPosition: [-16, 20, -24] },
         spots: [
             { color: '#fff1d0', intensity: 160, position: [0, 5.3, -0.6], target: [0, 7.4, -42.4], angle: 0.32, distance: 46 },
-            { color: '#ffb36b', intensity: 60, position: [6.6, 4.4, -3.2], target: [6.6, 0.4, -0.4], angle: 0.9, distance: 10 },
+            { color: '#ffb36b', intensity: 34, position: [6.6, 4.4, -3.2], target: [6.6, 0.4, -0.4], angle: 0.9, distance: 10 },
         ],
     },
     {
@@ -119,8 +119,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         // stations' screens are real lights.
         pools: [[0, -9.4, 8, 8, '#3fd8ff', 0.1, 'ellipse', 0, true]],
         fog: { color: '#05070f', near: 40, far: 160 },
-        light: { ambient: '#2a3a60', ambientIntensity: 0.3, sky: '#7fb6ff', ground: '#0a0c18', hemiIntensity: 0.5,
-            sun: '#cfe3ff', sunIntensity: 0.4, sunPosition: [8, 6, -30] },
+        light: { reflections: 2.2, ambient: '#34466e', ambientIntensity: 0.62, sky: '#8fc0ff', ground: '#1c2438', hemiIntensity: 1.05,
+            sun: '#cfe3ff', sunIntensity: 1.6, sunPosition: [14, 13, -30] },
         // The ceiling's light panels first, then the crew stations' screens.
         points: [
             { position: [0, 6.1, -5.6], color: '#d8e8ff', intensity: 32, distance: 14 },
@@ -166,8 +166,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         ],
         spill: 0.1,
         fog: { color: '#c79f74', near: 14, far: 70 },
-        light: { ambient: '#6f5a3c', ambientIntensity: 0.32, sky: '#ffd9a0', ground: '#2b3518', hemiIntensity: 0.62,
-            sun: '#ffc27a', sunIntensity: 1.25, sunPosition: [18, 9, -26] },
+        light: { reflections: 1.2, ambient: '#6f5a3c', ambientIntensity: 0.24, sky: '#ffd9a0', ground: '#2b3518', hemiIntensity: 0.55,
+            sun: '#ffc27a', sunIntensity: 4.2, sunPosition: [16, 21, -22] },
         spots: [
             { color: '#ffd9a8', intensity: 70, position: [0, 7, -26], target: [0, 3, -31.2], angle: 0.6, distance: 14 },
             { color: '#ffb067', intensity: 0, position: [0, 6, -10], target: [0, 0, -10], angle: 0.6, distance: 8 },
@@ -209,8 +209,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             { position: [0, 2.2, -17], color: '#ffb066', intensity: 10, distance: 8 },
         ],
         fog: { color: '#1d2240', near: 18, far: 80 },
-        light: { ambient: '#3a3d66', ambientIntensity: 0.3, sky: '#8fa6e8', ground: '#1a1a22', hemiIntensity: 0.5,
-            sun: '#c8d4ff', sunIntensity: 0.45, sunPosition: [8, 18, -20] },
+        light: { reflections: 1.4, ambient: '#3a3d66', ambientIntensity: 0.2, sky: '#8fa6e8', ground: '#1a1a22', hemiIntensity: 0.34,
+            sun: '#c8d4ff', sunIntensity: 1.7, sunPosition: [15, 17, -16] },
         spots: [
             { color: '#ffb46a', intensity: 45, position: [0, 6, -18], target: [0, 2.5, -22.8], angle: 0.7, distance: 12 },
             { color: '#ff9a5a', intensity: 25, position: [-6.5, 4, -11.5], target: [-6.5, 0, -11.5], angle: 0.9, distance: 8 },
@@ -245,14 +245,14 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         pools: [[-5, -21.5, 4, 8, '#ff3d9a', 0.06, 'ellipse', 0, true], [5, -21.5, 4, 8, '#38d8ff', 0.06, 'ellipse', 0, true]],
         points: [
             { position: [0, 2.6, -24.2], color: '#ffd0e8', intensity: 45, distance: 16 },
-            { position: [-6.5, 3.4, -6.8], color: '#ffa040', intensity: 26, distance: 11 },
+            { position: [-6.5, 3.4, -6.8], color: '#ffb064', intensity: 22, distance: 11 },
             { position: [9, 2.2, -22.4], color: '#ffc27a', intensity: 18, distance: 9 },
             { position: [11.8, 1.9, -11], color: '#ff3d9a', intensity: 14, distance: 8 },
         ],
         spill: 0.22,
         fog: { color: '#1a0f26', near: 20, far: 120 },
-        light: { ambient: '#2c2042', ambientIntensity: 0.28, sky: '#ff4fb4', ground: '#081420', hemiIntensity: 0.38,
-            sun: '#62c8ff', sunIntensity: 0.3, sunPosition: [-10, 14, -6] },
+        light: { reflections: 2.2, ambient: '#2c2042', ambientIntensity: 0.28, sky: '#ff4fb4', ground: '#081420', hemiIntensity: 0.38,
+            sun: '#62c8ff', sunIntensity: 1.5, sunPosition: [-15, 15, -12] },
         spots: [
             { color: '#ff3d9a', intensity: 70, position: [-6, 7, -20], target: [0, 4, -27.6], angle: 0.7, distance: 16 },
             { color: '#38d8ff', intensity: 70, position: [6, 7, -20], target: [0, 4, -27.6], angle: 0.7, distance: 16 },
@@ -286,17 +286,17 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         pools: [[-3, -22, 32, 26, '#3cffb4', 0.035, 'ellipse', 0.3, true]],
         shadowStrength: 0.3,
         fog: { color: '#0c1a2a', near: 24, far: 130 },
-        light: { ambient: '#22385a', ambientIntensity: 0.32, sky: '#69ffc8', ground: '#c9d8ee', hemiIntensity: 0.36,
-            sun: '#9fd8ff', sunIntensity: 0.32, sunPosition: [10, 20, -30] },
+        light: { reflections: 1.6, ambient: '#4f7fd0', ambientIntensity: 0.3, sky: '#69ffc8', ground: '#9fb4d8', hemiIntensity: 0.18,
+            sun: '#b4dcff', sunIntensity: 1.2, sunPosition: [18, 17, -20] },
         spots: [
             // High and wide, so the fire's light falls off smoothly instead of ending at a cone's rim.
             // A broad wash of aurora light from high above, and a cool light on the photo's ice.
-            { color: '#9ff0d8', intensity: 110, position: [-2, 30, -18], target: [0, 0, -18], angle: 1.1, distance: 60 },
+            { color: '#8fe8cc', intensity: 18, position: [-2, 30, -18], target: [0, 0, -18], angle: 1.1, distance: 60 },
             { color: '#7fe8ff', intensity: 50, position: [0, 7.5, -24], target: [0, 2.5, -33], angle: 0.95, distance: 18 },
         ],
         // Campfire first (it flickers; phones light the first two), then the tent, the igloo and the lantern.
         points: [
-            { position: [5.5, 1.1, -13], color: '#ff8a3c', intensity: 22, distance: 14 },
+            { position: [5.5, 1.1, -13], color: '#ff8436', intensity: 17, distance: 15 },
             { position: [-12.4, 1.1, -19.6], color: '#ffa860', intensity: 5, distance: 8 },
             { position: [-7.0, 0.8, -13.6], color: '#ffb066', intensity: 6, distance: 7 },
             { position: [2.52, 1.7, -6.4], color: '#ffc070', intensity: 4, distance: 7 },
@@ -330,8 +330,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         pools: [[0, -12, 16, 20, '#5fe8ff', 0.05]],
         shadowStrength: 0.34,
         fog: { color: '#0a4258', near: 8, far: 46 },
-        light: { ambient: '#1d5a6e', ambientIntensity: 0.36, sky: '#5fe0ff', ground: '#0d2a2a', hemiIntensity: 0.5,
-            sun: '#b8f2ff', sunIntensity: 0.55, sunPosition: [2, 20, -10] },
+        light: { reflections: 1.8, ambient: '#1d5a6e', ambientIntensity: 0.36, sky: '#5fe0ff', ground: '#0d2a2a', hemiIntensity: 0.5,
+            sun: '#b8f2ff', sunIntensity: 1.7, sunPosition: [8, 20, -9] },
         spots: [
             { color: '#7ff0ff', intensity: 60, position: [0, 8.4, -14], target: [0, 3, -20.6], angle: 0.8, distance: 14 },
             // Daylight filtering down through the glass, high and wide so it fades smoothly.

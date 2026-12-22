@@ -39,9 +39,11 @@ const cloth = { roughness: 0.88, metalness: 0, finish: 'cloth' }
 const leather = { roughness: 0.74, metalness: 0, fineShade: 'underface', finish: 'leather' }
 const chrome = { roughness: 0.26, metalness: 0.86, finish: 'nickel' }
 const lensGlass = { roughness: 0.08, metalness: 0.1, finish: 'none' }
-const FELTS = ['#2e4641', '#552c30', '#2b3a4d', '#4a3f2c']
+const FELTS = ['#4b7065', '#8c464d', '#4a6586', '#85714a']
 const CHROME = '#c6c2b8'
-const BLACK = '#22201e'
+const BLACK = '#4b4640'
+// How much brighter a vitrine's own lamp makes what stands in it.
+const CASE_LIGHT = 2.7
 
 // `place(position, size, color, surface, shape, rotation, properties)` in the
 // display's local frame, as museumGalleryDisplayParts provides it.
@@ -56,11 +58,11 @@ export function museumExhibitParts(display, place) {
             [-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0], properties)
     }
     const lerp = (a, b, t) => a.map((value, axis) => value + (b[axis] - value) * t)
-    // A small object turned by `angle` about its own base point.
-    const object = (ox, oy, oz, angle, scale = 1) => (position, size, color, surface = 'ceramic', shape = 'box', rotation = [0, 0, 0], properties = {}) => {
+    // A small object turned by `angle` about its own base point; `lit` under a case lamp.
+    const object = (ox, oy, oz, angle, scale = 1, lit = 1) => (position, size, color, surface = 'ceramic', shape = 'box', rotation = [0, 0, 0], properties = {}) => {
         const [x, y, z] = position.map(value => value * scale)
         place([ox + x * Math.cos(angle) + z * Math.sin(angle), oy + y, oz - x * Math.sin(angle) + z * Math.cos(angle)],
-            size.map(value => value * scale), color, surface, shape, [rotation[0], rotation[1] + angle, rotation[2]], properties)
+            size.map(value => value * scale), color, surface, shape, [rotation[0], rotation[1] + angle, rotation[2]], { ...properties, lit })
     }
 
     if (display.kind === 'camera-case') {
@@ -75,22 +77,30 @@ export function museumExhibitParts(display, place) {
         for (const x of [-1, 1]) place([x * 0.566, 0.48, 0], [0.012, 0.5, 0.4], '#c6a383', 'wood', 'box', [0, 0, 0], { fineShade: 'joint' })
         place([0, 0.846, 0], [1.15, 0.012, 0.57], '#a98a55', 'brass')
         place([0, 0.876, 0], [1.22, 0.048, 0.64], '#c4a283', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'underface' })
-        place([0, 0.906, 0], [1.1, 0.012, 0.54], felt, 'ceramic', 'box', [0, 0, 0], cloth)
+        place([0, 0.906, 0], [1.1, 0.012, 0.54], felt, 'ceramic', 'box', [0, 0, 0], { ...cloth, lit: CASE_LIGHT })
         const [gx, gz] = [0.56, 0.28]
         const [bottom, top] = [0.912, 1.3]
         for (const x of [-gx, gx]) for (const z of [-gz, gz]) place([x, (bottom + top) / 2, z], [0.018, top - bottom, 0.018], '#b0925a', 'brass')
         for (const z of [-gz, gz]) place([0, top, z], [2 * gx + 0.018, 0.018, 0.018], '#b0925a', 'brass')
         for (const x of [-gx, gx]) place([x, top, 0], [0.018, 0.018, 2 * gz - 0.018], '#b0925a', 'brass')
         // A felt riser stages the centre piece above the others.
-        place([0, 0.937, -0.04], [0.28, 0.05, 0.26], felt, 'ceramic', 'chamfer', [0, 0, 0], cloth)
+        place([0, 0.937, -0.04], [0.32, 0.05, 0.28], felt, 'ceramic', 'chamfer', [0, 0, 0], { ...cloth, lit: CASE_LIGHT * 1.15 })
+        // A slim brass lamp trough runs under the lid at the back, its warm
+        // strip turned down on the pieces, which are toned to match: the cases
+        // read as lit from inside without a light in the scene.
+        place([0, top - 0.02, -gz + 0.034], [2 * gx - 0.06, 0.026, 0.036], '#c9a765', 'brass', 'chamfer')
+        place([0, top - 0.0345, -gz + 0.036], [2 * gx - 0.1, 0.004, 0.022], '#ffe3b0', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0, finish: 'none', lit: 9 })
         const exhibits = [rangefinder, reflex, lens, boxCamera]
-        const slots = [[-0.34, 0.912, 0.0, 0.32], [0, 0.962, -0.04, -0.12], [0.34, 0.912, 0.01, -0.38]]
+        const slots = [[-0.355, 0.912, -0.02, 0.30], [0, 0.962, -0.05, -0.12], [0.355, 0.912, -0.01, -0.36]]
         slots.forEach(([x, y, z, angle], index) => {
-            // Shown a little over life size, so they read through the glass.
-            const draw = object(x, y, z, angle, 1.3)
+            // Shown well over life size, so they fill the case and read from the aisle.
+            const draw = object(x, y, z, angle, 1.72, CASE_LIGHT)
             exhibits[(variant + index) % exhibits.length](draw)
             // A cream caption card in front of each piece.
-            object(x, 0.912, 0.215, 0)([0, 0.003, 0], [0.085, 0.004, 0.05], '#ddd2bb', 'ceramic', 'box', [0, 0, 0], paper)
+            const card = object(x, 0.912, 0.222, 0, 1, CASE_LIGHT)
+            card([0, 0.012, 0], [0.13, 0.004, 0.056], '#e6dcc6', 'ceramic', 'box', [0.38, 0, 0], paper)
+            card([-0.012, 0.0158, -0.004], [0.08, 0.001, 0.005], '#4a4038', 'ceramic', 'box', [0.38, 0, 0], paper)
+            card([-0.022, 0.011, 0.008], [0.06, 0.001, 0.003], '#8a7c68', 'ceramic', 'box', [0.38, 0, 0], paper)
         })
     } else if (display.kind === 'field-camera') {
         // A three-legged ash tripod with brass ferrules and leg clamps.
@@ -99,9 +109,9 @@ export function museumExhibitParts(display, place) {
             const angle = Math.PI + leg * Math.PI * 2 / 3
             const foot = [Math.sin(angle) * 0.4, 0.012, Math.cos(angle) * 0.4]
             const top = [Math.sin(angle) * 0.07, head - 0.02, Math.cos(angle) * 0.07]
-            beam(foot, top, 0.042, 0.032, '#c39a6a', 'wood', { fineShade: 'joint' })
-            beam(foot, lerp(foot, top, 0.07), 0.046, 0.036, '#a6884f', 'brass')
-            beam(lerp(foot, top, 0.52), lerp(foot, top, 0.58), 0.05, 0.04, '#a6884f', 'brass')
+            beam(foot, top, 0.042, 0.032, '#e8bd86', 'wood', { fineShade: 'joint' })
+            beam(foot, lerp(foot, top, 0.07), 0.046, 0.036, '#cda75c', 'brass')
+            beam(lerp(foot, top, 0.52), lerp(foot, top, 0.58), 0.05, 0.04, '#cda75c', 'brass')
         }
         place([0, head, 0], [0.11, 0.045, 0.11], '#b38a5e', 'wood', 'cylinder')
         place([0, head + 0.028, 0], [0.075, 0.012, 0.075], '#b09257', 'brass', 'cylinder')
@@ -113,24 +123,24 @@ export function museumExhibitParts(display, place) {
         // Bed, rear standard with ground glass, square leather bellows and a
         // brass lens on a black lens board.
         const bed = head + 0.049
-        camera([0, bed, 0], [0.22, 0.03, 0.46], '#c49c6e', 'wood', 'chamfer')
+        camera([0, bed, 0], [0.22, 0.03, 0.46], '#efc48c', 'wood', 'chamfer')
         for (const x of [-0.08, 0.08]) camera([x, bed + 0.019, 0], [0.012, 0.008, 0.44], '#b49757', 'brass')
         for (const x of [-0.12, 0.12]) camera([x, bed, 0.12], [0.018, 0.02, 0.018], '#b49757', 'brass', 'cylinder', [0, 0, Math.PI / 2])
         const rearY = bed + 0.165
-        camera([0, rearY, -0.15], [0.27, 0.3, 0.035], '#c9a173', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'joint' })
+        camera([0, rearY, -0.15], [0.27, 0.3, 0.035], '#f0c892', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'joint' })
         camera([0, rearY, -0.1685], [0.21, 0.23, 0.003], '#a3a59d', 'ceramic', 'box', [0, 0, 0], { roughness: 0.55, metalness: 0 })
-        for (const x of [-0.152, 0.152]) camera([x, rearY - 0.01, -0.15], [0.022, 0.32, 0.03], '#b38a5e', 'wood', 'box')
+        for (const x of [-0.152, 0.152]) camera([x, rearY - 0.01, -0.15], [0.022, 0.32, 0.03], '#dcb07a', 'wood', 'box')
         const frontY = bed + 0.135
-        for (const x of [-0.1, 0.1]) camera([x, frontY - 0.01, 0.15], [0.022, 0.23, 0.028], '#b38a5e', 'wood', 'box')
+        for (const x of [-0.1, 0.1]) camera([x, frontY - 0.01, 0.15], [0.022, 0.23, 0.028], '#dcb07a', 'wood', 'box')
         camera([0, frontY, 0.15], [0.17, 0.17, 0.014], BLACK, 'ceramic', 'box', [0, 0, 0], leather)
         const pleats = 9
         for (let index = 0; index < pleats; index += 1) {
             const t = (index + 0.5) / pleats
             const size = (0.235 + (0.15 - 0.235) * t) * (index % 2 ? 0.94 : 1)
-            camera([0, rearY + (frontY - rearY) * t, -0.13 + 0.27 * t], [size, size, 0.031], index % 2 ? '#2a201c' : '#3b2c25', 'ceramic', 'box', [0, 0, 0], leather)
+            camera([0, rearY + (frontY - rearY) * t, -0.13 + 0.27 * t], [size, size, 0.031], index % 2 ? '#6e2a26' : '#a5443a', 'ceramic', 'box', [0, 0, 0], leather)
         }
         for (const [z, radius, length, color, surface, properties] of [
-            [0.183, 0.046, 0.052, '#b3935a', 'brass', {}],
+            [0.183, 0.046, 0.052, '#e0b765', 'brass', {}],
             [0.214, 0.04, 0.012, BLACK, 'ceramic', leather],
             [0.221, 0.033, 0.004, '#1f3a3d', 'ceramic', lensGlass],
         ]) camera([0, frontY, z], [radius, length, radius], color, surface, 'cylinder', [Math.PI / 2, 0, 0], properties)
@@ -212,6 +222,18 @@ function rangefinder(draw) {
         [0.042, 0.024, 0.01, BLACK, leather],
         [0.0505, 0.016, 0.003, '#1f3a3d', lensGlass],
     ]) draw([0, 0.04, z], [radius, length, radius], color, color === CHROME ? 'brass' : 'ceramic', 'cylinder', [Math.PI / 2, 0, 0], properties)
+    rangefinderTop(draw)
+}
+
+// Knurled dials, a lever, an accessory shoe and strap lugs.
+function rangefinderTop(draw) {
+    draw([-0.05, 0.096, 0], [0.0125, 0.009, 0.0125], CHROME, 'brass', 'cylinder', [0, 0, 0], chrome)
+    draw([-0.05, 0.1015, 0], [0.005, 0.004, 0.005], '#8c2f28', 'ceramic', 'cylinder', [0, 0, 0], { roughness: 0.4, metalness: 0, finish: 'none' })
+    draw([0.022, 0.0955, 0], [0.0085, 0.008, 0.0085], CHROME, 'brass', 'cylinder', [0, 0, 0], chrome)
+    draw([0, 0.0935, -0.002], [0.02, 0.003, 0.02], '#7d786d', 'brass', 'box', [0, 0, 0], chrome)
+    for (const side of [-1, 1]) draw([side * 0.078, 0.066, 0], [0.007, 0.007, 0.03], CHROME, 'brass', 'lens-ring', [0, Math.PI / 2, 0], chrome)
+    for (const x of [-0.074, 0.074]) draw([x, 0.041, 0.0182], [0.002, 0.066, 0.001], '#9b958a', 'brass', 'box', [0, 0, 0], chrome)
+    draw([0, 0.04, 0.0508], [0.0205, 0.0205, 0.02], CHROME, 'brass', 'lens-ring', [0, 0, 0], chrome)
 }
 
 function reflex(draw) {
@@ -223,7 +245,13 @@ function reflex(draw) {
     for (const y of [0.042, 0.1]) {
         draw([0, y, 0.054], [0.019, 0.016, 0.019], CHROME, 'brass', 'cylinder', [Math.PI / 2, 0, 0], chrome)
         draw([0, y, 0.0625], [0.014, 0.003, 0.014], '#1f3a3d', 'ceramic', 'cylinder', [Math.PI / 2, 0, 0], lensGlass)
+        draw([0, y, 0.0632], [0.0175, 0.0175, 0.018], CHROME, 'brass', 'lens-ring', [0, 0, 0], chrome)
     }
+    // The hood stands open over its ground glass; bright rules edge the leather.
+    for (const x of [-0.037, 0.037]) draw([x, 0.182, -0.004], [0.003, 0.03, 0.07], CHROME, 'brass', 'box', [0, 0, x * 3], chrome)
+    draw([0, 0.182, -0.04], [0.074, 0.032, 0.003], CHROME, 'brass', 'box', [-0.12, 0, 0], chrome)
+    for (const x of [-0.041, 0.041]) draw([x, 0.066, 0.0428], [0.002, 0.118, 0.001], '#b9b3a6', 'brass', 'box', [0, 0, 0], chrome)
+    draw([-0.047, 0.03, 0], [0.011, 0.009, 0.011], CHROME, 'brass', 'cylinder', [0, 0, Math.PI / 2], chrome)
     draw([0.047, 0.08, 0.01], [0.016, 0.01, 0.016], CHROME, 'brass', 'cylinder', [0, 0, Math.PI / 2], chrome)
 }
 
@@ -233,6 +261,9 @@ function lens(draw) {
     draw([0.06, 0.036, 0], [0.04, 0.012, 0.04], '#a5864c', 'brass', 'cylinder', [0, 0, Math.PI / 2])
     draw([0.067, 0.036, 0], [0.028, 0.003, 0.028], '#1f3a3d', 'ceramic', 'cylinder', [0, 0, Math.PI / 2], lensGlass)
     draw([-0.02, 0.036, 0], [0.038, 0.012, 0.038], BLACK, 'ceramic', 'cylinder', [0, 0, Math.PI / 2], leather)
+    draw([0.0665, 0.036, 0], [0.034, 0.034, 0.03], '#d8b46a', 'brass', 'lens-ring', [0, Math.PI / 2, 0])
+    for (const x of [0.012, 0.022, 0.032]) draw([x, 0.036, 0], [0.0375, 0.004, 0.0375], '#c9a55c', 'brass', 'cylinder', [0, 0, Math.PI / 2])
+    draw([-0.054, 0.036, 0], [0.032, 0.006, 0.032], '#8f7340', 'brass', 'cylinder', [0, 0, Math.PI / 2])
 }
 
 function boxCamera(draw) {
@@ -240,7 +271,11 @@ function boxCamera(draw) {
     draw([0, 0.062, 0], [0.1, 0.124, 0.14], '#3a2f28', 'ceramic', 'chamfer', [0, 0, 0], leather)
     draw([0, 0.062, 0.071], [0.08, 0.1, 0.004], '#55504a', 'brass', 'box', [0, 0, 0], { roughness: 0.4, metalness: 0.6 })
     draw([0, 0.07, 0.076], [0.016, 0.008, 0.016], '#1f3a3d', 'ceramic', 'cylinder', [Math.PI / 2, 0, 0], lensGlass)
-    draw([0, 0.128, 0], [0.03, 0.006, 0.07], CHROME, 'brass', 'box', [0, 0, 0], chrome)
+    draw([0, 0.135, 0], [0.022, 0.006, 0.08], '#6b4a35', 'ceramic', 'chamfer', [0, 0, 0], leather)
+    for (const z of [-0.036, 0.036]) draw([0, 0.129, z], [0.024, 0.008, 0.008], CHROME, 'brass', 'box', [0, 0, 0], chrome)
+    draw([0, 0.07, 0.0745], [0.021, 0.021, 0.02], CHROME, 'brass', 'lens-ring', [0, 0, 0], chrome)
+    for (const x of [-0.024, 0.024]) draw([x, 0.103, 0.0745], [0.013, 0.011, 0.002], '#20292b', 'ceramic', 'box', [0, 0, 0], lensGlass)
+    draw([0.052, 0.05, 0.02], [0.012, 0.008, 0.012], CHROME, 'brass', 'cylinder', [0, 0, Math.PI / 2], chrome)
 }
 
 // Leaves a hand's breadth beside the 0.45 m artwork and dado projection

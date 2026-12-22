@@ -4,12 +4,15 @@ import * as THREE from 'three'
 import { glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { Breaker } from './RooftopProps'
 import { NEON, usePowered } from './RooftopPower'
+import { NeonSign } from './DriveInRooftopMotion'
 import { GlowPoints, GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { detailed } from './roomSurfaces'
+import { shrubCards, sprigTexture, treeMaterial } from './treeCards'
+import { SEASON, crownFor, fallenClumps, paleTexture, shedBy } from './forestSeasons'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
-import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox, shrubGeometry,
-    sphere, torus, tube } from './DriveInRooftopParts'
+import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox,
+    sphere, torus, transform, tube } from './DriveInRooftopParts'
 
 // The Neon Rooftop's built pieces, modelled part by part: the access hut,
 // the LIVE sign, the lounge furniture, the garden, the crates, the water
@@ -18,7 +21,7 @@ import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricB
 // ----------------------------------------------------------------- textures
 
 // Red-brown brick in stretcher bond, a metre square per tile.
-const brickTexture = () => paintedTexture('roof-brick', 512, (context, size, random) => {
+const brickTexture = () => paintedTexture('roof-brick2', 512, (context, size, random) => {
     context.fillStyle = '#6e6a66'
     context.fillRect(0, 0, size, size)
     const courses = 12
@@ -50,8 +53,12 @@ const brickTexture = () => paintedTexture('roof-brick', 512, (context, size, ran
         context.fillRect(random() * size, 0, 2 + random() * 6, size)
     }
     for (let index = 0; index < 18; index += 1) {
-        context.fillStyle = 'rgba(230,226,220,0.08)'
-        context.beginPath(); context.arc(random() * size, random() * size, 6 + random() * 18, 0, Math.PI * 2); context.fill()
+        const [x, y, radius] = [random() * size, random() * size, 14 + random() * 40]
+        const bloom = context.createRadialGradient(x, y, 0, x, y, radius)
+        bloom.addColorStop(0, 'rgba(230,226,220,0.14)')
+        bloom.addColorStop(1, 'rgba(230,226,220,0)')
+        context.fillStyle = bloom
+        context.fillRect(x - radius, y - radius, radius * 2, radius * 2)
     }
 })
 
@@ -86,32 +93,14 @@ const fabricTexture = () => paintedTexture('roof-fabric', 128, (context, size, r
 }, { repeat: [3, 3], color: false })
 
 
-function neonTexture(key, text, colour, font) {
-    return signTexture(key, 512, 160, (context, width, height) => {
-        context.clearRect(0, 0, width, height)
-        context.font = font
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.shadowColor = colour
-        context.shadowBlur = 28
-        context.lineWidth = 6
-        context.strokeStyle = colour
-        context.strokeText(text, width / 2, height / 2)
-        context.fillStyle = '#ffffff'
-        context.fillText(text, width / 2, height / 2)
-    })
-}
-
 // --------------------------------------------------------------- LIVE sign
 
 // A box sign standing on the right parapet's cap: a dark backer on two
 // posts bolted to the coping, its neon face toward the roof, with a ballast
 // box and a conduit dropping over the far side. In its own frame x runs
 // along the parapet, +z out over the roof.
+const LIVE_LETTERS = { lines: [{ text: 'LIVE', height: 0.5, colour: '#ff2d92' }], border: { width: 2.36, height: 0.76, colour: '#38d6ff' }, tube: 0.031, stand: 0.06, faults: [1], seed: 4 }
 export function LiveSign({ position, grid, env }) {
-    const texture = useMemo(() => neonTexture('roof-live', 'LIVE', '#ff3d9a', 'bold 96px "Trebuchet MS", sans-serif'), [])
-    const face = useRef(null)
-    usePowered(grid, NEON.live, level => face.current?.material.color.setScalar(0.05 + 0.95 * level))
     const materials = useMemo(() => ({
         backer: metal('#17131c', 0.45, 0.6, env),
         trim: metal('#8a8f96', 0.3, 0.9, env),
@@ -141,8 +130,7 @@ export function LiveSign({ position, grid, env }) {
     const glow = useMemo(() => [{ order: NEON.live, position: [x - 0.55, y, z], color: '#ff3d9a', size: 4, opacity: 0.5 }], [x, y, z])
     return <group name="live-sign">
         <Merged parts={parts} materials={materials} position={[x, 0, z]} rotation={[0, -Math.PI / 2, 0]} />
-        <mesh ref={face} position={[x - 0.003, y, z]} rotation={[0, -Math.PI / 2, 0]}><planeGeometry args={[2.46, 0.8]} />
-            <meshBasicMaterial map={texture} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <NeonSign sign={LIVE_LETTERS} position={[x - 0.004, y, z]} rotation={[0, -Math.PI / 2, 0]} grid={grid} order={NEON.live} spill={0.7} />
         <GlowSprites grid={grid} items={glow} />
     </group>
 }
@@ -172,6 +160,7 @@ const doorLabel = () => signTexture('roof-door-label', 256, 160, (context, width
 // a steel door in a frame with its lamp, closer and kick plate, the breaker
 // with its conduits, a louvred vent, a downpipe, and on the roof the NOODLES
 // sign on its rack, an antenna mast with an aircraft light and a dish.
+const NOODLE_LETTERS = { lines: [{ text: 'NOODLES', height: 0.37, colour: '#ff9a1e' }], border: { width: 2.5, height: 0.78, colour: '#ff4a2a' }, tube: 0.026, stand: 0.055, faults: [3], seed: 9 }
 const mastHeight = 7
 const mast = [-0.6, -0.6]
 const signZ = -0.3
@@ -181,26 +170,23 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
     const hx = width / 2
     // The door lamp's and the sign's halos, on the hut's circuit.
     const glows = useMemo(() => [{ order: NEON.hut, position: [hx + 0.3, 2.45, 0.4], color: '#ffd590', size: 2, opacity: 0.6 },
-        { order: NEON.hut, position: [hx + 0.2, 3.68, signZ], color: '#ffa020', size: 4.5, opacity: 0.45 }], [hx])
+        { order: NEON.hut, position: [hx + 0.2, 3.68, signZ], color: '#ffa020', size: 4.2, opacity: 0.22 }], [hx])
     const hz = depth / 2
     const materials = useMemo(() => {
         const map = brickTexture()
         return {
-            brick: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.2, roughness: [0.95, 0.75] }), vertexColors: true }),
+            brick: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.97, 0.84] }), color: '#d8c6bc', vertexColors: true }),
             concrete: detailed('concrete', { color: '#77777a', roughness: 0.95, vertexColors: true }),
             steel: metal('#4a4f55', 0.38, 0.8, env),
-            door: metal('#56707a', 0.42, 0.5, env),
+            door: metal('#56707a', 0.42, 0.5, env, { detail: { chips: 0.14, rust: 0.3 } }),
             bright: metal('#b9bec4', 0.22, 1, env),
             dark: metal('#202226', 0.6, 0.4, env),
             label: new THREE.MeshStandardMaterial({ map: doorLabel(), roughness: 0.6 }),
         }
     }, [env])
-    const sign = useMemo(() => neonTexture('roof-noodles', 'NOODLES', '#ffb02e', 'bold 88px "Trebuchet MS", sans-serif'), [])
-    const signFace = useRef(null)
     const doorLamp = useRef(null)
     const lampLit = useMemo(() => new THREE.Color('#ffe6b0'), [])
     usePowered(grid, NEON.hut, level => {
-        signFace.current?.material.color.setScalar(0.05 + 0.95 * level)
         doorLamp.current?.color.copy(lampLit).multiplyScalar(0.08 + 0.92 * level)
     })
     const beacon = useRef(null)
@@ -298,8 +284,7 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
         {/* The door lamp's lens, under its housing. */}
         <mesh position={[hx + 0.08, 2.515, 0.4]}><boxGeometry args={[0.1, 0.012, 0.24]} />
             <meshBasicMaterial ref={doorLamp} color="#ffe6b0" toneMapped={false} /></mesh>
-        <mesh ref={signFace} position={[hx - 0.235, 3.68, signZ]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[2.56, 0.84]} />
-            <meshBasicMaterial map={sign} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <NeonSign sign={NOODLE_LETTERS} position={[hx - 0.235, 3.68, signZ]} rotation={[0, Math.PI / 2, 0]} grid={grid} order={NEON.hut} spill={0.42} />
         <GlowSprites grid={grid} items={glows} />
         {/* The roof's breaker, beside the door. */}
         <Breaker grid={grid} position={[hx, 1.35, -0.95]} rotationY={Math.PI / 2} world={[x + hx + 0.12, 1.35, z - 0.95]}
@@ -391,11 +376,11 @@ export function HvacDetails({ width, depth, radius, env }) {
 export function WaterTower({ position, env, wood }) {
     const materials = useMemo(() => ({
         // A painted steel stand bleeding rust at its joints, rusted hoops, a weathered steel cone.
-        steel: metal('#2c2e31', 0.42, 0.75, env, { kind: 'paint', detail: { stain: ['#5a3420', 0.45] } }),
-        rust: metal('#4a3428', 0.7, 0.4, env, { kind: 'rust' }),
+        steel: metal('#6c7278', 0.42, 0.6, env, { kind: 'paint', detail: { stain: ['#7a4426', 0.45] } }),
+        rust: metal('#7c5640', 0.7, 0.4, env, { kind: 'rust' }),
         concrete: detailed('concrete', { color: '#6c6c70', roughness: 0.95, vertexColors: true }),
         wood,
-        roof: metal('#3a3f44', 0.5, 0.6, env, { kind: 'rust', detail: { stain: ['#5a3a26', 0.4] } }),
+        roof: metal('#6d747b', 0.5, 0.6, env, { kind: 'rust', detail: { stain: ['#5a3a26', 0.4] } }),
     }), [env, wood])
     const parts = useMemo(() => {
         const add = partsBuilder()
@@ -459,6 +444,7 @@ export function WaterTower({ position, env, wood }) {
 
 // A slatted teak sun lounger with a padded mattress and back, its back end
 // raised; in its own frame the foot is at -z, the head at +z.
+const STRIPE = new THREE.Color(7.5, 3.4, 1.9)
 const loungerParts = () => prebuilt('roof-lounger', buildLoungerParts)
 function buildLoungerParts() {
     const add = partsBuilder()
@@ -469,7 +455,8 @@ function buildLoungerParts() {
         add.add('wood', roundedBox(0.05, 0.05, 0.08, 0.012), [side * 0.32, 0.12, 0.88])
     }
     for (const lz of [-0.9, 0.0, 0.88]) add.add('wood', roundedBox(0.6, 0.05, 0.05, 0.012), [0, 0.28, lz])
-    for (let slat = 0; slat < 12; slat += 1) add.add('wood', roundedBox(0.6, 0.022, 0.07, 0.008), [0, 0.34, -0.92 + slat * 0.1])
+    // (Plain slats: the mattress lies on them.)
+    for (let slat = 0; slat < 12; slat += 1) add.add('wood', box(0.6, 0.022, 0.07), [0, 0.34, -0.92 + slat * 0.1])
     // The raised back: slats on a tilted frame, propped on a stay.
     const tilt = -0.9
     const pivot = [0, 0.35, 0.3]
@@ -477,13 +464,19 @@ function buildLoungerParts() {
     const normal = [0, Math.cos(-tilt), -Math.sin(-tilt)]
     for (let slat = 0; slat < 6; slat += 1) {
         const d = 0.06 + slat * 0.11
-        add.add('wood', roundedBox(0.6, 0.022, 0.07, 0.008), [0, pivot[1] + along[1] * d, pivot[2] + along[2] * d], [tilt, 0, 0])
+        add.add('wood', box(0.6, 0.022, 0.07), [0, pivot[1] + along[1] * d, pivot[2] + along[2] * d], [tilt, 0, 0])
     }
     for (const side of [-1, 1]) add.add('wood', roundedBox(0.04, 0.04, 0.7, 0.012), [side * 0.28, pivot[1] + along[1] * 0.35 - normal[1] * 0.03, pivot[2] + along[2] * 0.35 - normal[2] * 0.03], [tilt, 0, 0])
     add.add('metal', rod([-0.26, 0.31, 0.78], [-0.26, pivot[1] + along[1] * 0.45 - normal[1] * 0.04, pivot[2] + along[2] * 0.45 - normal[2] * 0.04], 0.012), [0, 0, 0])
     add.add('metal', rod([0.26, 0.31, 0.78], [0.26, pivot[1] + along[1] * 0.45 - normal[1] * 0.04, pivot[2] + along[2] * 0.45 - normal[2] * 0.04], 0.012), [0, 0, 0])
     // Mattress and back cushion, with a fold where they meet.
     add.add('cushion', roundedBox(0.62, 0.08, 1.24, 0.035, 2), [0, 0.392, -0.32])
+    // Cream stripes woven across, and a towel left over the foot.
+    for (let stripe = 0; stripe < 6; stripe += 1) add.add('cushion', box(0.606, 0.004, 0.05), [0, 0.4325, -0.84 + stripe * 0.2], [0, 0, 0], 1, STRIPE)
+    for (let stripe = 0; stripe < 3; stripe += 1) {
+        const d = 0.14 + stripe * 0.17
+        add.add('cushion', box(0.606, 0.004, 0.05), [0, pivot[1] + along[1] * d + normal[1] * 0.0965, pivot[2] + along[2] * d + normal[2] * 0.0965], [tilt, 0, 0], 1, STRIPE)
+    }
     const back = 0.36
     add.add('cushion', roundedBox(0.62, 0.08, 0.66, 0.035, 2), [0, pivot[1] + along[1] * back + normal[1] * 0.055, pivot[2] + along[2] * back + normal[2] * 0.055], [tilt, 0, 0])
     add.add('cushion', roundedBox(0.4, 0.1, 0.2, 0.05, 2), [0, pivot[1] + along[1] * 0.58 + normal[1] * 0.13, pivot[2] + along[2] * 0.58 + normal[2] * 0.13], [tilt, 0, 0])
@@ -517,7 +510,8 @@ function buildPlanterParts(seed) {
     const add = partsBuilder()
     add.add('pot', lathe('planter', [[0, 0.02], [0.3, 0.0], [0.33, 0.04], [0.4, 0.6], [0.43, 0.62], [0.43, 0.67], [0.385, 0.67], [0.37, 0.62], [0, 0.62]], 28), [0, 0, 0])
     add.add('soil', cylinder(0.37, 0.37, 0.02, 20), [0, 0.63, 0])
-    add.add('leaves', shrubGeometry(seed, { blobs: 7, radius: 0.28, height: 0.95, spread: 0.18 }), [0, 0.62, 0], [0, 0, 0], 1, '#2a5a32')
+    // A clipped ball on a short stem, over a skirt of grasses.
+    add.add('shrub', shrubCards(seed, [[0, 0.62, 0, 0.34], [0.1, 0.2, 0.06, 0.2], [-0.12, 0.18, -0.05, 0.18]], { trunk: [0.035, 0.4] }), [0, 0.62, 0])
     add.add('leaves', bladesGeometry(seed + 1, { count: 22, height: 0.55, width: 0.03, lean: 0.7, spread: 0.2 }), [0, 0.62, 0], [0, 0, 0], 1, '#3e6a34')
     return add.build()
 }
@@ -528,7 +522,7 @@ export function LoungeFurniture({ chairs, table, planters, env }) {
     const materials = useMemo(() => {
         const fabric = fabricTexture()
         return {
-            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b07a4e', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: [0.7, 0.45] }),
+            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b39a7c', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: [0.7, 0.45] }),
                 envMap: env, envMapIntensity: 0.6, vertexColors: true }),
             cushion: new THREE.MeshStandardMaterial({ color: '#2e5d73', roughness: 0.9, roughnessMap: fabric, bumpMap: fabric, bumpScale: 0.6, vertexColors: true }),
             metal: metal('#222326', 0.35, 0.6, env),
@@ -538,6 +532,7 @@ export function LoungeFurniture({ chairs, table, planters, env }) {
             pot: detailed('concrete', { color: '#4b4d52', roughness: 0.85, metalness: 0.05, envMap: env, envMapIntensity: 0.4, vertexColors: true }, { tile: 0.7 }),
             soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
             leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
+            shrub: treeMaterial(sprigPicture(), { color: new THREE.Color(...SHRUBS[SEASON.season]) }),
         }
     }, [env])
     const lounger = useMemo(() => loungerParts(), [])
@@ -577,7 +572,7 @@ export function LoungeFurniture({ chairs, table, planters, env }) {
 
 // The string-light poles: a steel pole on a bolted base with an eye at the top.
 export function LoungePoles({ poles, env }) {
-    const materials = useMemo(() => ({ metal: metal('#222326', 0.35, 0.6, env) }), [env])
+    const materials = useMemo(() => ({ metal: metal('#565b61', 0.35, 0.6, env) }), [env])
     const parts = useMemo(() => {
         const add = partsBuilder()
         add.add('metal', cylinder(0.05, 0.06, 2.85, 10), [0, 1.45, 0])
@@ -676,8 +671,8 @@ function buildCrateParts() {
         add.add('strap', box(0.05, 0.02, 0.06), [x, 0.512, 0.15])
     }
     for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) {
-        add.add('strap', cylinder(0.009, 0.009, 0.006, 6), [a * 0.46, b * 0.46, c * 0.503], [Math.PI / 2, 0, 0])
-        add.add('strap', cylinder(0.009, 0.009, 0.006, 6), [c * 0.503, a * 0.46, b * 0.36], [0, 0, Math.PI / 2])
+        add.add('strap', cylinder(0.009, 0.009, 0.006, 4), [a * 0.46, b * 0.46, c * 0.503], [Math.PI / 2, 0, 0])
+        add.add('strap', cylinder(0.009, 0.009, 0.006, 4), [c * 0.503, a * 0.46, b * 0.36], [0, 0, Math.PI / 2])
     }
     // A shipping label on the -x face, clear of the battens.
     add.add('paper', box(0.004, 0.17, 0.24), [-0.483, 0.12, 0.05])
@@ -788,6 +783,23 @@ export function Crates({ env }) {
 
 // Raised timber beds of grasses and shrubs with capped rims, solar stake
 // lights, and a slatted bench on steel ends, in the front-left corner.
+// (Planters and beds flower in spring, turn in autumn and are rimed in winter;
+// what they and the street trees shed lies along the parapets.)
+const turned = SEASON.leaves || SEASON.snow
+const sprigPicture = () => turned ? paleTexture('roof-sprig', sprigTexture(), { keep: 0.1 }) : sprigTexture(SEASON.blossom)
+const SHRUBS = { spring: [1.5, 1.35, 1.35], summer: [1, 1, 1], autumn: [0.62, 0.13, 0.025], winter: [0.5, 0.56, 0.64] }
+const bedTint = index => turned ? new THREE.Color(crownFor(index * 2 + 3)[0]).multiplyScalar(0.55) : SEASON.blossom ? '#ffffff' : undefined
+function roofLitter() {
+    const random = seeded(88)
+    return fallenClumps(Array.from({ length: 420 }, (_, index) => {
+        const off = random() ** 2.2
+        const side = index % 5
+        const along = random()
+        // Down both sides, across both ends, and some anywhere.
+        const [x, z] = side < 2 ? [(side ? 1 : -1) * (12.7 - off * 3), -along * 30] : side < 4 ? [(along - 0.5) * 25, side === 2 ? -29.7 + off * 3 : -0.4 - off * 3] : [(along - 0.5) * 24, -random() * 29]
+        return { x, z, y: 0.02 + (index % 6) * 0.003, size: 0.22 + random() * 0.42, turn: random() * 6, colour: shedBy(index) }
+    }))
+}
 const BEDS = [[-11, -1.4, 2.3, 0.9], [-8.4, -1.4, 2.3, 0.9], [-12.2, -4.0, 0.9, 0.9]]
 const gardenParts = () => prebuilt('roof-garden', () => {
     const add = partsBuilder()
@@ -806,13 +818,15 @@ const gardenParts = () => prebuilt('roof-garden', () => {
         for (let index = 0; index < tufts; index += 1) {
             add.add('leaves', bladesGeometry(40 + (index % 5), { count: 14, height: 0.45, width: 0.025, lean: 0.6, spread: 0.06 }),
                 [x + (random() - 0.5) * (w - 0.3), 0.61, z + (random() - 0.5) * (d - 0.3)], [0, random() * 6, 0], 0.8 + random() * 0.5,
-                random() < 0.5 ? '#2c5222' : '#41622a')
+                SEASON.leaves ? (random() < 0.5 ? '#8a5a1c' : '#a87828') : SEASON.snow ? (random() < 0.5 ? '#9a8a68' : '#b8b4a8') : random() < 0.5 ? '#2c5222' : '#41622a')
         }
         const shrubs = bed === 2 ? 1 : Math.max(1, Math.round(w))
         for (let index = 0; index < shrubs; index += 1) {
             const tall = bed === 2
-            add.add('leaves', shrubGeometry(60 + bed * 3 + index, tall ? { blobs: 8, radius: 0.26, height: 1.5, spread: 0.12 } : { blobs: 6, radius: 0.22, height: 0.55, spread: 0.16 }),
-                [x + (shrubs > 1 ? (index - (shrubs - 1) / 2) * (w / shrubs) : 0), 0.61, z + (random() - 0.5) * 0.1], [0, random() * 6, 0], 1, tall ? '#2d5a34' : '#376a38')
+            // A three-tier topiary in the square bed; loose rounded shrubs in the long ones.
+            const mounds = tall ? [[0, 0.5, 0, 0.3], [0, 0.95, 0, 0.23], [0, 1.31, 0, 0.16]] : [[0, 0.2, 0, 0.28], [0.24, 0.13, 0.05, 0.2], [-0.22, 0.14, -0.06, 0.22]]
+            add.add('shrub', shrubCards(60 + bed * 3 + index, mounds, { ...(tall ? { trunk: [0.03, 1.2] } : {}), tint: bedTint(bed * 2 + index) }),
+                [x + (shrubs > 1 ? (index - (shrubs - 1) / 2) * (w / shrubs) : 0), 0.61, z + (random() - 0.5) * 0.1], [0, random() * 6, 0])
         }
         if (bed < 2) {
             for (let index = 0; index < 2; index += 1) {
@@ -825,6 +839,7 @@ const gardenParts = () => prebuilt('roof-garden', () => {
             }
         }
     })
+    if (SEASON.leaves || SEASON.blossom) add.add('shrub', roofLitter())
     // The bench: three seat slats and two back slats on steel ends.
     const [bx, bz] = [-9.7, -2.9]
     for (let slat = 0; slat < 3; slat += 1) add.add('cap', roundedBox(1.6, 0.035, 0.12, 0.012), [bx, 0.44, bz - 0.14 + slat * 0.14])
@@ -843,11 +858,12 @@ export function GardenCorner({ env }) {
     const materials = useMemo(() => {
         const map = boardsTexture()
         return {
-            boards: new THREE.MeshStandardMaterial({ map, color: '#8a6a50', ...reliefMaps(map, { strength: 1.4, roughness: [0.9, 0.7] }), vertexColors: true }),
-            cap: new THREE.MeshStandardMaterial({ map, color: '#b08a66', roughness: 0.7, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
+            boards: new THREE.MeshStandardMaterial({ map, color: '#86776a', ...reliefMaps(map, { strength: 1.4, roughness: [0.9, 0.7] }), vertexColors: true }),
+            cap: new THREE.MeshStandardMaterial({ map, color: '#a8937c', roughness: 0.7, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
             soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
             leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
-            metal: metal('#25272b', 0.4, 0.7, env),
+            shrub: treeMaterial(sprigPicture()),
+            metal: metal('#50565d', 0.4, 0.6, env),
             light: new THREE.MeshBasicMaterial({ color: '#ffd9a0', toneMapped: false, vertexColors: true }),
         }
     }, [env])
@@ -899,7 +915,7 @@ export function Parapets({ half, length, concrete, cap }) {
 // and a ladder from the roof to the deck's front edge.
 export function BillboardExtras({ legHeight, frameW, env }) {
     const materials = useMemo(() => ({
-        steel: metal('#3b3e44', 0.32, 0.85, env),
+        steel: metal('#747a81', 0.36, 0.7, env),
         concrete: detailed('concrete', { color: '#6c6c70', roughness: 0.95, vertexColors: true }),
         dark: detailed('rubber', { color: '#16171a', roughness: 0.7, vertexColors: true }),
     }), [env])
@@ -936,7 +952,8 @@ export function SatelliteDish({ position, rotationY, env }) {
     const materials = useMemo(() => ({
         concrete: detailed('concrete', { color: '#7d7b77', roughness: 0.95, vertexColors: true }),
         steel: metal('#5d636a', 0.4, 0.8, env),
-        bowl: metal('#c9ccd0', 0.42, 0.55, env),
+        bowl: metal('#c9ccd0', 0.42, 0.55, env, { detail: { chips: 0, rust: 0.3, grime: 0.45 } }),
+        rib: metal('#6d7278', 0.5, 0.6, env),
         dark: metal('#1b1c1f', 0.6, 0.3, env),
     }), [env])
     const parts = useMemo(() => {
@@ -959,6 +976,16 @@ export function SatelliteDish({ position, rotationY, env }) {
         const up = [0, Math.cos(tilt), Math.sin(tilt)]
         add.add('steel', roundedBox(0.16, 0.18, 0.16, 0.02), [0, 1.37, 0])
         add.add('bowl', dishGeometry(0.62, 0.15, 0.014, 32), centre, [tilt, 0, 0])
+        // Pressed from eight petals: a rib along each seam, two stiffening rings and a rolled rim.
+        const bowl = add.within(transform(centre, [tilt, 0, 0]))
+        for (let petal = 0; petal < 8; petal += 1) for (let step = 0; step < 4; step += 1) {
+            const at = share => {
+                const r = 0.06 + share * 0.55
+                return [Math.cos(petal * Math.PI / 4) * r, 0.15 * (r / 0.62) ** 2 + 0.017, Math.sin(petal * Math.PI / 4) * r]
+            }
+            bowl.add('rib', bar(at(step / 4), at((step + 1) / 4), 0.012, 0.012), [0, 0, 0])
+        }
+        for (const r of [0.22, 0.42, 0.625]) bowl.add('rib', torus(r, r > 0.6 ? 0.014 : 0.006, 3, 24), [0, 0.15 * (r / 0.62) ** 2 + 0.016, 0], [Math.PI / 2, 0, 0])
         add.add('steel', torus(0.1, 0.02, 6, 16), [centre[0], centre[1] - 0.02 * up[1], centre[2] - 0.02 * up[2]], [tilt - Math.PI / 2, 0, 0])
         add.add('steel', rod([0, 1.05, 0.03], [0, centre[1] + 0.3 * Math.sin(tilt) - 0.03, centre[2] - 0.3 * Math.cos(tilt)], 0.016, 6), [0, 0, 0])
         // Feed arm from the bowl's lower lip up to the LNB at the focus.

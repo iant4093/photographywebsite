@@ -36,3 +36,12 @@ export function wrapped(context, size, draw) {
         context.restore()
     }
 }
+
+// One step of a lamp hanging on its rod, a damped pendulum both ways, under
+// an outside push ({ x, z }); `lamp` ({ x, z, speedX, speedZ, stiffness }) is moved in place.
+export function swingLamp(lamp, push, dt) {
+    lamp.speedX += (-lamp.stiffness * lamp.x - 0.16 * lamp.speedX + push.x) * dt
+    lamp.speedZ += (-lamp.stiffness * lamp.z - 0.16 * lamp.speedZ + push.z) * dt
+    lamp.x = THREE.MathUtils.clamp(lamp.x + lamp.speedX * dt, -0.32, 0.32)
+    lamp.z = THREE.MathUtils.clamp(lamp.z + lamp.speedZ * dt, -0.32, 0.32)
+}

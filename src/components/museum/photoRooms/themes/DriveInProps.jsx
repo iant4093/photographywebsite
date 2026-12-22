@@ -2,11 +2,11 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { GLSL_NOISE, LightBeam, glowTexture, seeded, signTexture } from '../kit'
+import { GLSL_NOISE, glowTexture, seeded, signTexture } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { flutter, inFrame, reelAt, seconds } from './DriveInReel'
-import { Merged } from './DriveInRooftopMerged'
+import { LampBeam, Merged } from './DriveInRooftopMerged'
 import { box, cylinder, glowSprite, lathe, partsBuilder, roundedBox, sphere } from './DriveInRooftopParts'
 import { detailed } from './roomSurfaces'
 
@@ -27,7 +27,8 @@ import { detailed } from './roomSurfaces'
 // blasts. Drawn only while it lasts; the sprites, beams and the pool on the
 // ground use the same programs as the room's glows, beams and neon, so
 // showing them compiles nothing.
-function CarHorn({ obstacle, scope, active }) {
+const BEAMS = [-0.65, 0.65].map(side => [[side, 0.775, -2.52], [side * 1.7, 0.15, -13]])
+function CarHorn({ obstacle, scope, active, onHonk }) {
     const [x, , z] = obstacle.position
     const group = useRef(null)
     const beams = useRef(null)
@@ -43,6 +44,7 @@ function CarHorn({ obstacle, scope, active }) {
             if (seconds() - started.current < 1.1) return false
             started.current = seconds()
             playMuseumSound('honk', { at: [x, 0.9, z] })
+            onHonk()
         },
     })
     useFrame(() => {
@@ -61,23 +63,23 @@ function CarHorn({ obstacle, scope, active }) {
         materials.tail.opacity = 0.9 * level
         materials.haze.opacity = 0.35 * level
         materials.pool.opacity = 0.55 * level
-        beams.current?.children.forEach(beam => { beam.material.uniforms.opacity.value = 0.45 * level })
+        beams.current?.children.forEach(beam => { beam.material.uniforms.opacity.value = 0.8 * level })
     })
     return <group ref={group} position={[x, 0, z]} rotation={[0, obstacle.rotationY, 0]} visible={false}>
-        {[-0.64, 0.64].map(side => <sprite key={`h${side}`} material={materials.head} position={[side, 0.8, -2.6]} scale={[2, 2, 1]} renderOrder={4} />)}
-        {[-0.77, 0.77].map(side => <sprite key={`t${side}`} material={materials.tail} position={[side, 0.86, 2.5]} scale={[1.3, 1.3, 1]} renderOrder={4} />)}
+        {[-0.65, 0.65].map(side => <sprite key={`h${side}`} material={materials.head} position={[side, 0.8, -2.6]} scale={[2, 2, 1]} renderOrder={4} />)}
+        {[-0.76, 0.76].map(side => <sprite key={`t${side}`} material={materials.tail} position={[side, 0.84, 2.6]} scale={[1.3, 1.3, 1]} renderOrder={4} />)}
         <sprite material={materials.haze} position={[0, 1.1, -5]} scale={[7, 7, 1]} renderOrder={4} />
         {/* The tarmac ahead, lit: one long pool, brightest where the beams land. */}
         <mesh material={materials.pool} position={[0, 0.03, -7.2]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={3}><planeGeometry args={[4.4, 8]} /></mesh>
         <group ref={beams}>
-            {[-0.64, 0.64].map(side => <LightBeam key={side} from={[side, 0.78, -2.5]} to={[side * 1.8, 0.1, -10]} radiusFrom={0.1} radiusTo={1.5}
-                color="#fff2d8" opacity={0.2} />)}
+            {[-0.64, 0.64].map(side => <LampBeam key={side} from={BEAMS[side < 0 ? 0 : 1][0]} to={BEAMS[side < 0 ? 0 : 1][1]} radiusFrom={0.1} radiusTo={2} />)}
         </group>
     </group>
 }
 
-export function CarHorns({ cars, scope, active }) {
-    return cars.map(car => <CarHorn key={`${car.position[0]},${car.position[2]}`} obstacle={car} scope={scope} active={active} />)
+// A honk makes its passengers jump and the car bob (`life.nudge`, DriveInCars.jsx).
+export function CarHorns({ cars, scope, active, life }) {
+    return cars.map((car, index) => <CarHorn key={`${car.position[0]},${car.position[2]}`} obstacle={car} scope={scope} active={active} onHonk={() => life.nudge?.(index)} />)
 }
 
 // ---------------------------------------------------------------- popcorn

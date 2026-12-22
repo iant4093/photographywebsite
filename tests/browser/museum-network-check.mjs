@@ -158,6 +158,8 @@ try {
         await room(observer, () => window.__museumRoom.wheelchairs.release('wheelchair-2', { x: 0.95, z: 3.7, yaw: 0 }))
         await until(walker, () => window.__museumRoom.wheelchairs.riders().size === 0)
         await front(walker)
+        // The prompt comes back a frame or more after the room says the chair is free.
+        await walker.locator('.museum-wheelchair-hud').getByText('Ride wheelchair').waitFor({ timeout: 12000 })
         await walker.keyboard.press('f')
     }
     await until(walker, () => Boolean(JSON.parse(document.documentElement.dataset.museumMultiplayer || '{}').wheelchair?.id))

@@ -141,8 +141,22 @@ const UP = new THREE.Vector3(0, 1, 0)
 // Scratch for the cord (one phone).
 const FROM = new THREE.Vector3()
 const TO = new THREE.Vector3()
-const MIDDLE = new THREE.Vector3()
+const CORD_LINKS = 28
+const cordAt = (t, out) => {
+    // Hangs between its ends, with the loose spring of a coiled flex.
+    const slack = 4 * t * (1 - t)
+    out.lerpVectors(FROM, TO, t)
+    out.x += 0.05 * slack + 0.0052 * Math.cos(t * 40) * Math.min(1, slack * 3)
+    out.y += -0.03 * slack + 0.0052 * Math.sin(t * 40) * Math.min(1, slack * 3)
+    out.y = Math.max(0.005, out.y)
+    return out
+}
+const HERE = new THREE.Vector3()
+const NEXT = new THREE.Vector3()
 const DIRECTION = new THREE.Vector3()
+const TURN = new THREE.Quaternion()
+const SIZE = new THREE.Vector3()
+const CORD = new THREE.Matrix4()
 const HANDSET_Y = 0.138
 
 export default function MuseumDeskPhone({ scope, desk, active }) {
@@ -155,8 +169,9 @@ export default function MuseumDeskPhone({ scope, desk, active }) {
         return { x, z, position: [x, top, z], sound: [x, top + 0.1, z] }
     }, [deskX, deskZ, top])
     const handset = useRef(null)
-    const cords = useRef([])
-    const state = useRef({ lift: 0, lifted: 0, sounded: new Set(), answered: null, lastElapsed: -1, start: null, busy: false })
+    const body = useRef(null)
+    const cords = useRef(null)
+    const state = useRef({ lift: 0, rise: 0, lifted: 0, sounded: new Set(), answered: null, lastElapsed: -1, start: null, busy: false })
 
     useEffect(() => {
         if (!active || !scope) return undefined
@@ -181,7 +196,7 @@ export default function MuseumDeskPhone({ scope, desk, active }) {
     }, [active, scope, place, top])
 
     useFrame(({ clock }, frameDelta) => {
-        if (!active || !handset.current) return
+        if (!active || !handset.current || !body.current) return
         const delta = Math.min(frameDelta, 0.05)
         const phone = state.current
         const now = museumNow()
@@ -210,31 +225,41 @@ export default function MuseumDeskPhone({ scope, desk, active }) {
             }
         }
         const target = phone.lifted > 0.35 ? 1 : 0
-        phone.lift += (target - phone.lift) * (1 - Math.exp(-delta * 9))
+        // Off the cradle with a swing that settles, and back down with a bump.
+        phone.rise += ((target - phone.lift) * 90 - phone.rise * 11) * delta
+        phone.lift += phone.rise * delta
+        if (phone.lift < 0) {
+            phone.lift = 0
+            phone.rise *= -0.25
+        }
         const buzz = shiver && !reducedMotion() ? shiver : 0
         const t = clock.elapsedTime
-        handset.current.position.set(0, HANDSET_Y + phone.lift * 0.07 + buzz * 0.0025 * Math.abs(Math.sin(t * 61)), -0.035 + phone.lift * 0.04)
-        handset.current.rotation.set(phone.lift * 0.35, 0, phone.lift * 0.25 + buzz * 0.035 * Math.sin(t * 83))
+        // The bells inside shake the whole set on its feet; the handset jumps
+        // in the forks, one end and then the other.
+        body.current.rotation.set(buzz * 0.012 * Math.sin(t * 57), buzz * 0.02 * Math.sin(t * 43), buzz * 0.022 * Math.sin(t * 71))
+        body.current.position.y = buzz * 0.0035 * Math.abs(Math.sin(t * 71))
+        const held = Math.min(1, phone.lift) * (target ? 1 : 0.6)
+        handset.current.position.set(held * 0.006 * Math.sin(t * 1.7), HANDSET_Y + phone.lift * 0.15 + held * 0.006 * Math.sin(t * 2.3) + buzz * 0.007 * Math.abs(Math.sin(t * 61)), -0.035 + phone.lift * 0.07)
+        handset.current.rotation.set(phone.lift * 0.75, phone.lift * 0.2 + held * 0.05 * Math.sin(t * 1.3), phone.lift * 0.42 + buzz * 0.085 * Math.sin(t * 61))
 
-        // The cord, in two sagging straight runs from the base to the mouthpiece.
+        // The cord, link by link from the base to the mouthpiece.
         FROM.set(0.1, 0.03, -0.06)
         TO.set(0.1, -0.03, 0).applyEuler(handset.current.rotation).add(handset.current.position)
-        MIDDLE.copy(FROM).add(TO).multiplyScalar(0.5)
-        MIDDLE.set(MIDDLE.x + 0.04, MIDDLE.y - 0.02 * (1 - phone.lift) - 0.012, MIDDLE.z)
-        const run = (segment, a, b) => {
-            if (!segment) return
-            DIRECTION.subVectors(b, a)
-            const length = DIRECTION.length()
-            segment.position.copy(a)
-            segment.quaternion.setFromUnitVectors(UP, DIRECTION.divideScalar(Math.max(length, 1e-5)))
-            segment.scale.set(1, length, 1)
+        cordAt(0, HERE)
+        for (let index = 0; index < CORD_LINKS; index += 1) {
+            cordAt((index + 1) / CORD_LINKS, NEXT)
+            DIRECTION.subVectors(NEXT, HERE)
+            const length = Math.max(DIRECTION.length(), 1e-5)
+            CORD.compose(HERE, TURN.setFromUnitVectors(UP, DIRECTION.divideScalar(length)), SIZE.set(1, length * 1.08, 1))
+            cords.current.setMatrixAt(index, CORD)
+            HERE.copy(NEXT)
         }
-        run(cords.current[0], FROM, MIDDLE)
-        run(cords.current[1], MIDDLE, TO)
+        cords.current.instanceMatrix.needsUpdate = true
     })
 
     return (
         <group position={place.position} rotation-y={MUSEUM_DESK_PHONE.yaw} scale={MUSEUM_DESK_PHONE.scale} name="reception-phone">
+            <group ref={body}>
             <mesh geometry={kit.cradle} material={kit.bakelite} castShadow receiveShadow />
             {/* The dial on the sloping front, a nickel ring round a cream face. */}
             <group position={[0, 0.082, 0.08]} rotation-x={-0.82}>
@@ -248,9 +273,8 @@ export default function MuseumDeskPhone({ scope, desk, active }) {
                 <mesh geometry={kit.handset} material={kit.bakelite} castShadow />
                 <mesh geometry={kit.caps} material={kit.nickel} />
             </group>
-            {[0, 1].map(index => (
-                <mesh key={index} ref={mesh => { cords.current[index] = mesh }} geometry={kit.segment} material={kit.cord} />
-            ))}
+            <instancedMesh ref={cords} args={[kit.segment, kit.cord, CORD_LINKS]} frustumCulled={false} />
+            </group>
         </group>
     )
 }

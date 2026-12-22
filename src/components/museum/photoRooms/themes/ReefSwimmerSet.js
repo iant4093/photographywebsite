@@ -1,0 +1,28 @@
+import { useEffect, useMemo } from 'react'
+import * as THREE from 'three'
+import { swimmerMaterial } from './ReefCreatures'
+import { prebuilt } from './roomPrebuild'
+
+// What the schools keep clear of ({ x, y, z, reach }): the shark, the passing whale.
+export const reefThreats = []
+
+// A set of one animal: an instanced mesh with the `swim` each one is drawn with.
+export function useSwimmers(name, build, count) {
+    const mesh = useMemo(() => {
+        // The body is shared between visits; only the instances are this room's.
+        const body = prebuilt(`reef-swimmer:${name}`, build)
+        const geometry = new THREE.BufferGeometry()
+        for (const key of Object.keys(body.attributes)) geometry.setAttribute(key, body.attributes[key])
+        const swim = new THREE.InstancedBufferAttribute(new Float32Array(count * 4), 4)
+        swim.setUsage(THREE.DynamicDrawUsage)
+        geometry.setAttribute('swim', swim)
+        const result = new THREE.InstancedMesh(geometry, swimmerMaterial(), count)
+        result.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+        result.frustumCulled = false
+        result.name = `reef-${name}`
+        result.userData.swim = swim
+        return result
+    }, [name, build, count])
+    useEffect(() => () => { mesh.geometry.dispose(); mesh.dispose() }, [mesh])
+    return mesh
+}

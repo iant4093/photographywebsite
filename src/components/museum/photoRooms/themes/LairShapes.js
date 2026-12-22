@@ -223,7 +223,7 @@ export function drumGeometry() {
         [0.286, 0.285], [0.297, 0.297], [0.297, 0.307], [0.286, 0.319],
         [0.286, 0.56], [0.297, 0.572], [0.297, 0.582], [0.286, 0.594],
         [0.286, 0.84], [0.292, 0.852], [0.294, 0.87], [0.282, H], [0.268, 0.872], [0.262, 0.862], [0.001, 0.862]]
-    const body = lathe(profile, 24)
+    const body = lathe(profile, 20)
     const position = body.getAttribute('position')
     const uv = body.getAttribute('uv')
     for (let index = 0; index < position.count; index += 1) uv.setY(index, position.getY(index) / H)
@@ -233,13 +233,65 @@ export function drumGeometry() {
 
 // ---------------------------------------------------------------- torpedo
 
-// The torpedo: a turned body with a fuse at the nose, guide studs, lifting
-// lugs, cruciform bevelled fins, a shroud ring and a four-bladed screw. Nose
-// along -z, 2.92 m long, centred.
-export function torpedoGeometry() {
-    const profile = [[0.001, 0], [0.03, 0.005], [0.05, 0.03], [0.16, 0.06], [0.26, 0.18], [0.33, 0.44], [0.34, 0.55], [0.34, 2.3], [0.3, 2.56],
+// The torpedo, nose along -z, 2.92 m long, centred: a turned hull, and the
+// studs, lugs, fins, shroud ring and four-bladed screw fixed to it.
+// The hull (nose toward -z), its skin mapped by length so stencils keep their shape.
+export function torpedoHull() {
+    const profile = [[0.001, 0], [0.03, 0.005], [0.05, 0.03], [0.16, 0.06], [0.23, 0.12], [0.285, 0.22], [0.32, 0.34], [0.335, 0.44], [0.34, 0.55], [0.34, 2.3], [0.3, 2.56],
         [0.16, 2.8], [0.1, 2.86], [0.1, 2.92], [0.001, 2.92]]
-    const parts = [[lathe(profile, 32).translate(0, -1.46, 0).rotateX(Math.PI / 2)]]
+    const geometry = lathe(profile, 28)
+    const position = geometry.getAttribute('position')
+    const uv = geometry.getAttribute('uv')
+    for (let index = 0; index < position.count; index += 1) uv.setY(index, position.getY(index) / 2.92)
+    return geometry.translate(0, -1.46, 0).rotateX(Math.PI / 2)
+}
+
+// Its paint: x once round the hull (2.1 m), y nose (bottom) to tail (2.9 m).
+export const torpedoTexture = () => paintedTexture('lair-torpedo', 1024, (context, size, random) => {
+    speckle(context, size, random, { base: '#5d6b5c', flecks: ['#667565', '#525f52', '#707d6c'], count: 16000,
+        blotches: [['rgba(20,24,18,0.2)', 40, 110], ['rgba(150,150,120,0.1)', 20, 80]] })
+    const at = metres => size * (1 - metres / 2.92)
+    const band = (from, to, colour) => { context.fillStyle = colour; context.fillRect(0, at(to), size, at(from) - at(to)) }
+    // Brass nose, the red war shot, a white line; yellow at the tail.
+    band(0, 0.1, '#b08a3c'); band(0.52, 0.74, '#b3241b'); band(0.76, 0.785, '#e8e2d0'); band(0.485, 0.51, '#e8e2d0'); band(2.18, 2.3, '#d8a21c')
+    // Welded joints and their rivets.
+    for (const metres of [0.45, 0.9, 1.42, 1.95, 2.36]) {
+        context.fillStyle = 'rgba(12,14,10,0.8)'; context.fillRect(0, at(metres), size, 6)
+        context.fillStyle = 'rgba(230,235,210,0.3)'; context.fillRect(0, at(metres) + 6, size, 3)
+        for (let k = 0; k < 44; k += 1) for (const dy of [-16, 20]) {
+            context.fillStyle = 'rgba(10,12,8,0.6)'; context.beginPath(); context.arc(k * size / 44 + 13, at(metres) + dy + 2, 5, 0, Math.PI * 2); context.fill()
+            context.fillStyle = '#8b9783'; context.beginPath(); context.arc(k * size / 44 + 12, at(metres) + dy, 4, 0, Math.PI * 2); context.fill()
+        }
+    }
+    for (const u of [0.02, 0.27, 0.52, 0.77]) {
+        // An access hatch with its screws, and the stencil beside it, reading along the hull.
+        const x = u * size
+        const y = at(1.36)
+        context.fillStyle = 'rgba(12,14,10,0.75)'; context.fillRect(x, y, 116, 100)
+        context.fillStyle = '#74806c'; context.fillRect(x + 5, y + 5, 106, 90)
+        for (const [sx, sy] of [[15, 15], [101, 15], [15, 85], [101, 85]]) { context.fillStyle = '#20241c'; context.beginPath(); context.arc(x + sx, y + sy, 5, 0, Math.PI * 2); context.fill() }
+        context.save()
+        context.translate(x + 185, at(1.42))
+        context.rotate(Math.PI / 2)
+        context.fillStyle = '#e8e2d0'
+        context.textAlign = 'center'
+        context.textBaseline = 'middle'
+        context.font = 'bold 82px "Arial Narrow", Arial, sans-serif'
+        context.fillText('MK VII', -60, 0)
+        context.font = 'bold 27px Arial, sans-serif'
+        context.fillText('PRACTICE ROUND  ·  LIFT HERE', -60, 58)
+        context.restore()
+    }
+    // Knocks, scrapes along its length, and grease.
+    for (let index = 0; index < 260; index += 1) {
+        context.fillStyle = random() < 0.55 ? 'rgba(168,172,160,0.65)' : 'rgba(26,24,18,0.55)'
+        context.fillRect(random() * size, random() * size, 1 + random() * 4, 3 + random() * 46)
+    }
+}, { repeat: [1, 1] })
+
+// Everything bolted to it.
+export function torpedoFittings() {
+    const parts = []
     // Fins and the shroud at the tail (+z).
     const fin = new THREE.Shape()
     fin.moveTo(0, 0); fin.lineTo(0.3, 0.04); fin.lineTo(0.3, 0.22); fin.lineTo(0.06, 0.24); fin.closePath()

@@ -90,7 +90,9 @@ function DeskBell({ scope, desk, active }) {
     const top = desk.surfaceY
     const position = useMemo(() => [deskX - 0.74, top, deskZ + 0.36], [deskX, deskZ, top])
     const plunger = useRef(null)
-    const press = useRef(0)
+    const bell = useRef(null)
+    // Seconds since it was last struck.
+    const struck = useRef(Infinity)
     const ready = useCooldown(0.25)
     useMuseumProp({
         id: 'reception-bell', scope, active, radius: 0.24,
@@ -98,17 +100,23 @@ function DeskBell({ scope, desk, active }) {
         label: 'Ring the bell',
         onUse: () => {
             if (!ready()) return false
-            press.current = 1
+            struck.current = 0
             playMuseumSound('desk-bell', { at: position })
         },
     })
     useFrame((_, delta) => {
-        if (!plunger.current || press.current <= 0) return
-        press.current = Math.max(0, press.current - delta * 7)
-        plunger.current.position.y = 0.083 - 0.013 * Math.sin(press.current * Math.PI)
+        if (!plunger.current || struck.current > 2) return
+        struck.current += Math.min(delta, 0.05)
+        const t = struck.current
+        // Down fast, back up on its spring; the dome trembles as it rings and
+        // the whole bell rocks on its base.
+        const fade = Math.exp(-t * 3.2)
+        plunger.current.position.y = 0.083 - 0.016 * Math.exp(-t * 9) * Math.cos(Math.max(0, t - 0.05) * 34)
+        bell.current.rotation.set(0.12 * fade * Math.sin(t * 38), 0, 0.1 * fade * Math.sin(t * 31 + 0.6))
+        bell.current.scale.set(1 + 0.035 * fade * Math.sin(t * 95), 1, 1 - 0.035 * fade * Math.sin(t * 95))
     })
     return (
-        <group position={position}>
+        <group position={position} ref={bell}>
             <mesh position={[0, 0.007, 0]} castShadow receiveShadow>
                 <cylinderGeometry args={[0.074, 0.078, 0.014, 32]} />
                 <meshStandardMaterial color="#3a271c" roughness={0.55} {...BELL_FINISH.wood} />
@@ -179,7 +187,7 @@ export function MuseumExhibitProps({ displays, scope, active }) {
 }
 
 // A rustle when the visitor brushes past a plant (the leaves shake in the
-// leaf shader, museumAmbient.js).
+// leaf shader, MuseumDressing.jsx).
 export function MuseumPlantRustle({ plants, active }) {
     const last = useRef(new Map())
     const previous = useRef(null)

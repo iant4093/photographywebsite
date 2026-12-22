@@ -5,7 +5,10 @@ import * as THREE from 'three'
 import { glowTexture, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useRoomLights } from './roomLife'
-import { SkyFlyer } from './SkyLife'
+import { LightStrings } from './DriveInRooftopMotion'
+import { SeasonFall, SkyFlyer } from './SkyLife'
+import { snowGeometry, snowMaterial } from './snowDrifts'
+import { DRIVE_IN_BUILDING, DRIVE_IN_GATE, DRIVE_IN_LAMPS, DRIVE_IN_TOWER } from '../../../../utils/museumDriveInLot'
 import { flutter, inFrame } from './DriveInReel'
 import './roomSounds'
 
@@ -32,12 +35,15 @@ function DriveInSky({ sky, anchor, life, visible }) {
         // Dusk at most: the screen must still read, so daylight stops at the hour before the show.
         const dusk = THREE.MathUtils.smoothstep(daylight.strength, 0.02, 0.4)
         life.dusk = dusk
+        life.cloth.setRGB(0.34 + 0.4 * dusk, 0.33 + 0.33 * dusk, 0.4 + 0.3 * dusk)
         const uniforms = found.current
         if (uniforms) {
             uniforms.top.value.copy(NIGHT.top).lerp(DUSK.top, dusk)
             uniforms.bottom.value.copy(NIGHT.bottom).lerp(DUSK.bottom, dusk)
             uniforms.horizon.value.copy(NIGHT.horizon).lerp(DUSK.horizon, dusk)
             uniforms.stars.value = 1 - 0.75 * dusk
+            // What the puddles hold: the sky some way up, as it is now.
+            life.wet.sky.copy(uniforms.bottom.value).lerp(uniforms.top.value, 0.35).lerp(uniforms.horizon.value, 0.12 * dusk).multiplyScalar(0.7)
             // A burst of fireworks lights the sky a little.
             if (life.burst > 0) uniforms.horizon.value.lerp(life.burstColour, life.burst * 0.25)
         }
@@ -331,59 +337,59 @@ function Plane({ state }) {
 // ------------------------------------------------------------------ the season
 
 // Coloured bulbs along the snack bar's roof and awning, at the end of the year.
+const FESTIVE = ['#ff3a3a', '#3aff6a', '#ffd23a', '#4a8aff', '#ff7ad8']
 function FestiveBulbs({ stand }) {
-    const { geometry, wire } = useMemo(() => {
-        const colours = ['#ff3a3a', '#3aff6a', '#ffd23a', '#4a8aff', '#ff7ad8']
-        const positions = []
-        const colourList = []
-        const segments = []
-        const colour = new THREE.Color()
-        let count = 0
-        const strand = (a, b, sag, steps) => {
-            let previous = null
-            for (let step = 0; step <= steps; step += 1) {
-                const t = step / steps
-                const local = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(Math.PI * t) * sag, a[2] + (b[2] - a[2]) * t]
-                const point = inFrame(stand, local)
-                if (previous) segments.push(...previous, ...point)
-                previous = point
-                if (step % 2 === 1) {
-                    positions.push(point[0], point[1] - 0.05, point[2])
-                    colour.set(colours[count % colours.length]).toArray(colourList, colourList.length)
-                    count += 1
-                }
-            }
-        }
-        strand([-3.65, 3.62, 2.52], [3.65, 3.62, 2.52], 0.05, 28)
+    const strands = useMemo(() => [[[-3.65, 3.62, 2.52], [3.65, 3.62, 2.52], 0.08, 18],
         // Down the open end only: the other meets the projection tower.
-        strand([-3.65, 3.62, 2.52], [-3.65, 3.62, -2.45], 0.05, 18)
-        strand([-3.55, 2.27, 3.48], [3.55, 2.27, 3.48], 0.18, 26)
-        const result = new THREE.BufferGeometry()
-        result.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-        result.setAttribute('color', new THREE.Float32BufferAttribute(colourList, 3))
-        const lines = new THREE.BufferGeometry()
-        lines.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
-        return { geometry: result, wire: lines }
+        [[-3.65, 3.62, 2.52], [-3.65, 3.62, -2.45], 0.08, 12], [[-3.55, 2.27, 3.48], [3.55, 2.27, 3.48], 0.2, 16]]
+        .map(([from, to, sag, bulbs]) => ({ from: inFrame(stand, from), to: inFrame(stand, to), sag, bulbs, colours: FESTIVE, size: 0.034 })), [stand])
+    return <LightStrings name="festive-bulbs" strands={strands} halo={0.5} opacity={0.75} wind={0.8} />
+}
+
+// Winter: ploughed up along the fences and round the lamps, thin pools the
+// plough missed, a cap on every roof, and the white country beyond the fence.
+function LotSnow({ stand }) {
+    const material = useMemo(() => snowMaterial(), [])
+    const geometry = useMemo(() => {
+        const { x: gate, half, fenceZ } = DRIVE_IN_GATE
+        const { tower, restrooms, left, right } = DRIVE_IN_BUILDING
+        const [roadLeft, roadRight] = [gate - half - 0.5, gate + half + 0.5]
+        const span = (from, to, z, depth, height, grain) => ({ position: [(from + to) / 2, 0.006, z], scale: [to - from, height, depth], grain })
+        const [boothX, , boothZ] = tower.position
+        return snowGeometry([
+            // Against the fences, inside: in lengths, so that the crest rises and falls.
+            ...[-1, 1].flatMap(side => Array.from({ length: 6 }, (_, index) => ({ position: [side * 19.75, 0.006, -4.2 - index * 7.6], scale: [1.3 + 0.35 * Math.sin(index * 2.3 + side), 0.3, 8], grain: 0.3 }))),
+            ...Array.from({ length: 5 }, (_, index) => span(-20 + index * 8, -11.8 + index * 8, -45.9, 1.5, 0.32, 0.3)),
+            span(right + 0.4, 20.2, fenceZ - 0.7, 1.2, 0.26, 0.3),
+            // Outside, all the way to the trees.
+            ...[-1, 1].map(side => ({ position: [side * 27.6, -0.03, -23], scale: [14, 0.34, 62], grain: 0.8 })),
+            span(-34, 34, -54, 14.6, 0.34, 0.8), span(-34, roadLeft - 0.4, 12, 22, 0.3, 0.8), span(roadRight + 0.4, left - 0.4, 12, 22, 0.3, 0.8),
+            span(right + 0.4, 34, 12, 22, 0.3, 0.8),
+            // Heaped round each lamp's foot, and what the plough missed.
+            ...DRIVE_IN_LAMPS.map(([x, z], index) => ({ position: [x, 0.004, z], turn: index, scale: [2.1, 0.2, 1.7], pool: true })),
+            ...[[-8.6, -8.4, 2.6, 1.5, 0.3], [6.2, -20.6, 3, 1.4, -0.4], [-11.4, -27.6, 2.8, 1.6, 0.9], [9.4, -34.4, 3.2, 1.7, 0.2], [-2.6, -39.2, 3.4, 1.6, -0.2], [15.6, -19.4, 2.4, 1.6, 1.2]]
+                .map(([x, z, w, d, turn]) => ({ position: [x, 0.003, z], turn, scale: [w, 0.1, d], pool: true })),
+            // The roofs.
+            { position: [boothX, DRIVE_IN_TOWER.booth.roof, boothZ + 0.4 - DRIVE_IN_TOWER.booth.front + DRIVE_IN_TOWER.booth.depth / 2], scale: [DRIVE_IN_TOWER.booth.width, 0.13, DRIVE_IN_TOWER.booth.depth] },
+            { position: [stand.position[0], 3.555, stand.position[2]], scale: [7.36, 0.13, 4.9] },
+            { position: [restrooms.position[0], 3.555, restrooms.position[2]], scale: [5.34, 0.13, 4.94] },
+        ])
     }, [stand])
-    const material = useMemo(() => new THREE.PointsMaterial({ size: 0.5, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity: 0.95,
-        depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), [])
-    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose() }, [geometry, wire, material])
-    useFrame(({ clock }) => { material.opacity = 0.8 + 0.15 * Math.sin(clock.elapsedTime * 1.1) })
-    return <group>
-        <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
-        <lineSegments geometry={wire}><lineBasicMaterial color="#121110" /></lineSegments>
-    </group>
+    useEffect(() => () => { material.dispose(); geometry.dispose() }, [material, geometry])
+    return <mesh name="snow" geometry={geometry} material={material} />
 }
 
 // ------------------------------------------------------------------ all of it
 
-export default function DriveInLife({ states, visible, sky, anchor, life, season, screen, booth, stand }) {
+export default function DriveInLife({ states, visible, quality, sky, anchor, life, season, screen, booth, stand }) {
     const reduced = useMemo(() => prefersReducedMotion(), [])
     return <group>
         <DriveInSky sky={sky} anchor={anchor} life={life} visible={visible} />
         <ProjectorHiccup state={states['drive-in-hiccup']} life={life} at={booth} reduced={reduced} />
         <Fireworks state={states['drive-in-fireworks']} life={life} screen={screen} reduced={reduced} />
         <Plane state={states['drive-in-plane']} />
+        <SeasonFall season={season} low={[-20, 0, -46]} high={[20, 9, -1]} count={quality === 'high' ? 240 : 90} wind={0.8} level={() => 0.4 + 0.35 * life.dusk} />
+        {season.snow && <LotSnow stand={stand} />}
         {season.festive && <FestiveBulbs stand={stand} />}
     </group>
 }

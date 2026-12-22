@@ -145,88 +145,6 @@ export function museumCounterStoneTexture() {
     })
 }
 
-// Frosted entrance glass: daylight brighter at the head, the blurred dark of
-// clipped box hedges outside at the foot, an etched margin and faint streaks.
-// It multiplies the glass's time-of-day colour, so dusk and night still tint it.
-export function museumFrostedGlassTexture() {
-    return canvasTexture('frosted-glass', 256, 512, (context, width, height) => {
-        const random = seeded(5)
-        const sky = context.createLinearGradient(0, 0, 0, height)
-        sky.addColorStop(0, '#ffffff')
-        sky.addColorStop(0.6, '#e6e9ea')
-        sky.addColorStop(1, '#b4b8b4')
-        context.fillStyle = sky
-        context.fillRect(0, 0, width, height)
-        context.filter = 'blur(10px)'
-        for (let shrub = 0; shrub < 6; shrub += 1) {
-            context.fillStyle = 'rgba(58, 70, 58, 0.55)'
-            context.beginPath()
-            context.ellipse(random() * width, height * (0.86 + random() * 0.06), 40 + random() * 40, 30 + random() * 26, 0, 0, Math.PI * 2)
-            context.fill()
-        }
-        context.fillStyle = 'rgba(60, 66, 62, 0.5)'
-        context.fillRect(0, height * 0.9, width, height * 0.1)
-        context.filter = 'none'
-        context.strokeStyle = 'rgba(255, 255, 255, 0.55)'
-        context.lineWidth = 6
-        context.strokeRect(16, 16, width - 32, height - 32)
-        context.lineWidth = 1.5
-        context.strokeRect(28, 28, width - 56, height - 56)
-        for (let streak = 0; streak < 3; streak += 1) {
-            const x = 40 + random() * (width - 80)
-            const gradient = context.createLinearGradient(x, 0, x + 60, height)
-            gradient.addColorStop(0, 'rgba(255, 255, 255, 0)')
-            gradient.addColorStop(0.5, 'rgba(255, 255, 255, 0.16)')
-            gradient.addColorStop(1, 'rgba(255, 255, 255, 0)')
-            context.fillStyle = gradient
-            context.beginPath()
-            context.moveTo(x, 0)
-            context.lineTo(x + 26, 0)
-            context.lineTo(x + 86, height)
-            context.lineTo(x + 60, height)
-            context.fill()
-        }
-    })
-}
-
-// What the frosted doors pass after dark: a warm street lamp and a fainter
-// one further off, lit windows across the street and the pavement's glow
-// behind the hedges, all blurred by the frosting. Black where nothing shines;
-// it is added to the glass's emission as the sky darkens.
-export function museumStreetGlowTexture() {
-    return canvasTexture('street-glow', 128, 256, (context, width, height) => {
-        const random = seeded(11)
-        context.fillStyle = '#000000'
-        context.fillRect(0, 0, width, height)
-        context.filter = 'blur(6px)'
-        const pavement = context.createLinearGradient(0, height * 0.55, 0, height)
-        pavement.addColorStop(0, 'rgba(255, 168, 92, 0)')
-        pavement.addColorStop(0.75, 'rgba(255, 168, 92, 0.34)')
-        pavement.addColorStop(1, 'rgba(255, 178, 104, 0.42)')
-        context.fillStyle = pavement
-        context.fillRect(0, height * 0.55, width, height * 0.45)
-        for (let pane = 0; pane < 7; pane += 1) {
-            context.fillStyle = `rgba(255, ${190 + Math.round(random() * 40)}, 130, ${0.1 + random() * 0.14})`
-            context.fillRect(random() * width, height * (0.48 + random() * 0.14), 7 + random() * 6, 9 + random() * 6)
-        }
-        for (const [x, y, radius, alpha] of [[0.7, 0.36, 44, 0.95], [0.16, 0.5, 20, 0.5]]) {
-            const lamp = context.createRadialGradient(x * width, y * height, 0, x * width, y * height, radius)
-            lamp.addColorStop(0, `rgba(255, 214, 150, ${alpha})`)
-            lamp.addColorStop(0.25, `rgba(255, 170, 90, ${alpha * 0.55})`)
-            lamp.addColorStop(1, 'rgba(255, 150, 70, 0)')
-            context.fillStyle = lamp
-            context.fillRect(0, 0, width, height)
-        }
-        context.fillStyle = 'rgba(0, 0, 0, 0.85)'
-        for (let shrub = 0; shrub < 5; shrub += 1) {
-            context.beginPath()
-            context.ellipse(random() * width, height * (0.88 + random() * 0.05), 20 + random() * 20, 14 + random() * 12, 0, 0, Math.PI * 2)
-            context.fill()
-        }
-        context.fillRect(0, height * 0.93, width, height * 0.07)
-    })
-}
-
 let veneerMaterial = null
 // One shared walnut material for every raised panel in the hall.
 export function museumVeneerMaterial() {
@@ -273,4 +191,26 @@ export function mergeMuseumPlacedParts(parts) {
     const merged = mergeGeometries(pieces, false)
     pieces.forEach(piece => piece.dispose())
     return merged
+}
+
+// Lamplight falling on a counter: brightest a little in front of the lamp,
+// gone before the edges.
+let lampPool = null
+export function museumLampPoolTexture() {
+    if (lampPool) return lampPool
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 128
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#000000'
+    context.fillRect(0, 0, 128, 128)
+    const gradient = context.createRadialGradient(64, 46, 0, 64, 60, 62)
+    gradient.addColorStop(0, '#ffd592')
+    gradient.addColorStop(0.3, '#c08a45')
+    gradient.addColorStop(0.65, '#3d2610')
+    gradient.addColorStop(1, '#000000')
+    context.fillStyle = gradient
+    context.fillRect(0, 0, 128, 128)
+    lampPool = new THREE.CanvasTexture(canvas)
+    lampPool.colorSpace = THREE.SRGBColorSpace
+    return lampPool
 }

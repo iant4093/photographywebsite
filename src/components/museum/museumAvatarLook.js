@@ -1,12 +1,93 @@
-import { Color, Quaternion, SphereGeometry, MeshBasicMaterial, Mesh, Vector3 } from 'three'
+import { Color, Quaternion, SphereGeometry, MeshBasicMaterial, Mesh, Vector2, Vector3 } from 'three'
 
 const TUNED = new WeakSet()
-const SKIN_SHEEN = new Color('#7a5446')
-const HAIR_ANISOTROPY = .8
+const SKIN_SHEEN = new Color('#a8553c')
+const HAIR_ANISOTROPY = .7
 // Strands run down the hair texture (along v), across the tangent.
 const HAIR_STRAND_ROTATION = Math.PI / 2
 const GLINT = new SphereGeometry(1, 10, 8)
 const GLINT_MATERIAL = new MeshBasicMaterial({ color: '#fffaf2', transparent: true, opacity: .9, depthWrite: false, toneMapped: false })
+
+// Some models wear their hair cropped, painted straight onto the scalp in
+// the head's own texture, so it took the skin's shine and looked like a
+// polished helmet. For each: how bright (linear) a texel may be and still be hair
+// rather than that model's skin, and how tightly it curls into tufts (the
+// straight crops already have their strands painted in). The rest show such a
+// scalp between their locks.
+export const MUSEUM_CROPPED_HAIR = Object.freeze({ m007_head: [.036, 1], m025_head: [.14, .22], m001_head: [.36, .16],
+    m008_head: [.12, .3], m002_head: [.12, .3], f014_head: [.04, .2], f003_head: [.1, .2], f008_head: [.1, .2] })
+
+const CROP_HEAD = /* glsl */`
+uniform vec2 cropHair;
+float cropMask;
+float cropCell(vec2 p) {
+    return fract(sin(dot(floor(p), vec2(127.1, 311.7))) * 43758.5453);
+}
+// Tufts: a jittered cell pattern, faded out before it gets finer than a pixel.
+float cropNap(vec2 uv, float size) {
+    vec2 p = uv * size;
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float nap = mix(mix(cropCell(p), cropCell(p + vec2(1, 0)), f.x), mix(cropCell(p + vec2(0, 1)), cropCell(p + 1.0), f.x), f.y);
+    vec2 wide = fwidth(p);
+    return (nap - 0.5) * (1.0 - smoothstep(0.35, 1.1, max(wide.x, wide.y)));
+}
+`
+// The scalp in the models' shared head layout: above the nape, outside the face.
+const CROP_MAP = /* glsl */`
+#include <map_fragment>
+cropMask = 0.0;
+if (cropHair.x > 0.0) {
+    vec2 face = (vMapUv - vec2(0.5, 0.33)) / vec2(0.19, 0.225);
+    float bright = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    cropMask = smoothstep(0.92, 1.08, length(face)) * (1.0 - smoothstep(0.40, 0.47, vMapUv.y))
+        * (1.0 - smoothstep(cropHair.x * 0.7, cropHair.x * 1.3, bright));
+    float tufts = cropHair.y * (0.9 * cropNap(vMapUv, 420.0) + 0.9 * cropNap(vMapUv.yx, 150.0));
+    // The tips catch a little light of their own, or black hair is a hole.
+    diffuseColor.rgb = mix(diffuseColor.rgb, (diffuseColor.rgb + vec3(0.021, 0.017, 0.015) * cropHair.y) * (1.0 + 1.5 * tufts), cropMask);
+}`
+const CROP_NORMAL = /* glsl */`
+#include <normal_fragment_maps>
+if (cropMask > 0.0) normal = normalize(normal + cropMask * cropHair.y * (1.5 * vec3(cropNap(vMapUv, 380.0), cropNap(vMapUv + 0.31, 380.0), 0.0)
+    + 1.5 * vec3(cropNap(vMapUv + 0.17, 140.0), cropNap(vMapUv + 0.53, 140.0), 0.0)));`
+const CROP_ROUGH = /* glsl */`
+#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.72, cropMask);`
+const CROP_LIGHT = /* glsl */`
+#include <lights_physical_fragment>
+material.specularColor *= 1.0 - 0.3 * cropMask;
+material.specularF90 *= 1.0 - 0.5 * cropMask;
+#ifdef USE_SHEEN
+    material.sheenColor *= 1.0 - 0.7 * cropMask;
+#endif`
+
+// Heads and bodies both carry this (with nothing to do on most), so they go
+// on sharing one shader.
+function cropHair(material) {
+    const amount = { value: new Vector2(...(MUSEUM_CROPPED_HAIR[material.name] ?? [0, 0])) }
+    material.userData.cropHair = amount
+    material.onBeforeCompile = shader => {
+        shader.uniforms.cropHair = amount
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\n${CROP_HEAD}`)
+            .replace('#include <map_fragment>', CROP_MAP)
+            .replace('#include <roughnessmap_fragment>', CROP_ROUGH)
+            .replace('#include <normal_fragment_maps>', CROP_NORMAL)
+            .replace('#include <lights_physical_fragment>', CROP_LIGHT)
+    }
+    material.customProgramCacheKey = () => 'museum-avatar-crop'
+}
+
+// Some of the models carry a colour for every point, all of them white: the
+// same picture, but a shader of its own in every room for those that do.
+function dropWhiteColours({ geometry, material }) {
+    const colours = geometry.getAttribute('color')
+    if (!colours || Array.isArray(material)) return
+    for (let index = 0; index < colours.count; index += 1) for (let part = 0; part < colours.itemSize; part += 1) {
+        if (colours.getComponent(index, part) < .999) return
+    }
+    geometry.deleteAttribute('color')
+}
 
 // The source materials glow with a copy of their own colour so they read in a
 // dim room, which flattens every face. Trade most of that for real highlights:
@@ -14,28 +95,32 @@ const GLINT_MATERIAL = new MeshBasicMaterial({ color: '#fffaf2', transparent: tr
 export function tuneMuseumAvatarMaterials(scene) {
     scene.traverse(object => {
         if (!object.isMesh) return
+        dropWhiteColours(object)
         for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
             if (!material?.isMeshPhysicalMaterial || TUNED.has(material)) continue
             TUNED.add(material)
+            if (!object.geometry.getAttribute('color')) material.vertexColors = false
+            if (/_(head|body)$/.test(material.name)) cropHair(material)
             if (/_head$/.test(material.name)) {
-                material.roughness = .62
-                material.specularIntensity = .55
+                material.roughness = .5
+                material.specularIntensity = .8
                 material.sheenColor.copy(SKIN_SHEEN)
-                material.sheenRoughness = .5
-                material.emissiveIntensity = .74
+                material.sheenRoughness = .42
+                material.emissiveIntensity = .6
             } else if (/_opacity$/.test(material.name)) {
                 // Hair: a highlight stretched across the strands (anisotropic,
                 // as light runs along each fibre) and less of the flat glow, so
                 // locks read with depth instead of as one painted sheet.
-                material.roughness = .4
-                material.specularIntensity = .85
+                // Broad and soft: any tighter and the parting shines like lacquer.
+                material.roughness = .6
+                material.specularIntensity = .6
                 material.anisotropy = HAIR_ANISOTROPY
                 material.anisotropyRotation = HAIR_STRAND_ROTATION
                 material.sheenRoughness = .42
                 material.emissiveIntensity = .52
             } else if (/_body$/.test(material.name)) {
-                material.emissiveIntensity = .8
-                material.sheenRoughness = .7
+                material.emissiveIntensity = .66
+                material.sheenRoughness = .6
             }
             material.needsUpdate = true
         }

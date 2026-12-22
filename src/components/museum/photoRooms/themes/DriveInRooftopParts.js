@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { glowTexture, seeded } from '../kit'
 import { surface } from './roomSurfaces'
@@ -135,52 +135,6 @@ export function bar(from, to, width = 0.04, depth = width) {
 // A turned shell from a profile of [radius, height] points.
 export const lathe = (key, profile, segments = 24) => cached(`l:${key}:${segments}`,
     () => new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments))
-
-// A leafy clump: lumpy blobs merged, shaded darker underneath (vertex colours).
-export function shrubGeometry(seed, { blobs = 6, radius = 0.5, height = 0.9, spread = 0.4, detail = 1 } = {}) {
-    return cached(`shrub:${seed}:${blobs}:${radius}:${height}:${spread}:${detail}`, () => {
-        const random = seeded(seed)
-        const parts = []
-        for (let index = 0; index < blobs; index += 1) {
-            const r = radius * (0.55 + random() * 0.45)
-            const solid = new THREE.IcosahedronGeometry(r, detail)
-            solid.deleteAttribute('normal')
-            solid.deleteAttribute('uv')
-            const geometry = mergeVertices(solid)
-            solid.dispose()
-            const position = geometry.getAttribute('position')
-            const point = new THREE.Vector3()
-            const phase = [random() * 6, random() * 6, random() * 6]
-            for (let vertex = 0; vertex < position.count; vertex += 1) {
-                point.fromBufferAttribute(position, vertex)
-                const n = point.clone().normalize()
-                const bump = 1 + 0.18 * Math.sin(n.x * 5 + phase[0]) * Math.sin(n.y * 6 + phase[1]) + 0.12 * Math.sin(n.z * 9 + phase[2])
-                point.multiplyScalar(bump)
-                position.setXYZ(vertex, point.x, point.y, point.z)
-            }
-            const angle = random() * Math.PI * 2
-            const out = index ? spread * (0.4 + random() * 0.6) : 0
-            geometry.translate(Math.cos(angle) * out, r * 0.8 + random() * (height - r * 1.6), Math.sin(angle) * out)
-            geometry.computeVertexNormals()
-            geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(position.count * 2), 2))
-            parts.push(geometry.toNonIndexed())
-            geometry.dispose()
-        }
-        const merged = mergeGeometries(parts)
-        parts.forEach(part => part.dispose())
-        // Darker in the shaded heart and underneath, lighter at the tips.
-        const position = merged.getAttribute('position')
-        const colours = new Float32Array(position.count * 3)
-        for (let vertex = 0; vertex < position.count; vertex += 1) {
-            const y = position.getY(vertex) / height
-            const out = Math.hypot(position.getX(vertex), position.getZ(vertex)) / (radius + spread)
-            const shade = 0.45 + 0.4 * Math.min(1, y) + 0.25 * Math.min(1, out) + (random() - 0.5) * 0.15
-            colours.set([shade, shade * (0.95 + random() * 0.1), shade], vertex * 3)
-        }
-        merged.setAttribute('color', new THREE.BufferAttribute(colours, 3))
-        return merged
-    })
-}
 
 // Blades of grass or fronds fanning from a point (vertex colours: dark at the root).
 export function bladesGeometry(seed, { count = 18, height = 0.6, width = 0.035, lean = 0.5, spread = 0.12 } = {}) {

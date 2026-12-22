@@ -3,6 +3,9 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { ALBUM_HANG_HEIGHT } from '../../../utils/museumAlbumWing'
 import { onMuseumKitRenderer } from './kitRenderer'
 import { paintingRipple } from '../../../utils/museumPaintingRipple'
 import { fitPlate } from './signFit'
@@ -302,7 +305,7 @@ void main() {
     float up = d.y;
     vec3 colour = mix(bottom, top, smoothstep(-0.08, 0.65, up));
     colour = mix(colour, horizon, exp(-abs(up) * 9.0) * 0.55);
-    if (stars > 0.0) {
+    if (stars > 0.0 && up > 0.0) {
         vec3 p = d * 420.0;
         vec3 cell = floor(p);
         float h = kitHash(cell);
@@ -333,18 +336,27 @@ void main() {
     if (moonOn > 0.0) {
         float c = dot(d, normalize(moon));
         float disc = smoothstep(0.99955, 0.99975, c);
-        float crater = kitFbm(d * 220.0) * 0.25;
-        colour = mix(colour, vec3(0.92, 0.93, 0.88) * (0.85 - crater), disc);
+        if (disc > 0.0) colour = mix(colour, vec3(0.92, 0.93, 0.88) * (0.85 - kitFbm(d * 220.0) * 0.25), disc);
         colour += vec3(0.55, 0.6, 0.75) * pow(max(c, 0.0), 900.0) * 0.6 + vec3(0.2, 0.24, 0.35) * pow(max(c, 0.0), 40.0) * 0.25;
     }
     if (sunOn > 0.0) {
         float c = max(dot(d, normalize(sun)), 0.0);
         colour += sunColor * (smoothstep(0.9993, 0.9997, c) * 6.0 + pow(c, 220.0) * 1.4 + pow(c, 12.0) * 0.35);
     }
-    if (water > 0.0) {
-        float rays = pow(max(up, 0.0), 2.0) * (0.55 + 0.45 * kitNoise(vec3(d.x * 14.0, d.z * 14.0, time * 0.4)));
-        colour += vec3(0.25, 0.75, 0.85) * rays * water * 0.7;
-        colour += vec3(0.6, 0.95, 1.0) * smoothstep(0.92, 1.0, up) * kitNoise(vec3(d.xz * 30.0, time)) * water;
+    if (water > 0.0) colour += vec3(0.16, 0.5, 0.58) * pow(max(up, 0.0), 2.0) * water * 0.55;
+    if (water > 0.0 && up > 0.16) {
+        // The surface from below: a moving net of light where waves focus the
+        // day, seen on a ceiling of water, and overhead the bright round
+        // window through which all the sky above is squeezed.
+        vec2 sheet = d.xz / max(up, 0.12);
+        vec2 drift = sheet + 0.22 * vec2(kitNoise(vec3(sheet * 1.7, time * 0.25)), kitNoise(vec3(sheet * 1.7 + 9.0, time * 0.25)));
+        float net = 1.0 - abs(kitNoise(vec3(drift * 5.0, time * 0.45)) * 2.0 - 1.0);
+        float fine = 1.0 - abs(kitNoise(vec3(drift * 11.0 + 4.0, time * 0.7)) * 2.0 - 1.0);
+        float focus = pow(net, 9.0) + pow(fine, 8.0) * 0.45;
+        float ceiling = smoothstep(0.16, 0.6, up);
+        float window = smoothstep(0.62, 0.86, up + (kitNoise(vec3(drift * 3.0, time * 0.3)) - 0.5) * 0.16);
+        colour += vec3(0.5, 0.95, 1.0) * focus * ceiling * mix(0.2, 0.75, window) * water;
+        colour += vec3(0.4, 0.75, 0.8) * window * water * 0.38;
     }
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
@@ -360,7 +372,8 @@ export function SkyDome({ top, bottom, horizon = null, stars = 0, moon = null, s
             sun: { value: new THREE.Vector3(...(sun ?? [0, 1, 0])) }, sunOn: { value: sun ? 1 : 0 }, sunColor: { value: new THREE.Color(sunColor) },
             nebula: { value: nebula }, aurora: { value: aurora }, water: { value: water },
         },
-        vertexShader: 'varying vec3 vDirection; void main(){ vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        // As far off as anything can be, and drawn once everything solid is: only the sky that shows is worked out.
+        vertexShader: 'varying vec3 vDirection; void main(){ vDirection = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w; }',
         fragmentShader: SKY_FRAGMENT,
         side: THREE.BackSide, depthWrite: false, fog: false,
     }), [top, bottom, horizon, stars, moon, sun, sunColor, nebula, aurora, water])
@@ -369,7 +382,7 @@ export function SkyDome({ top, bottom, horizon = null, stars = 0, moon = null, s
     // Follows the viewer so the sky never shows an edge.
     const dome = useRef(null)
     useFrame(({ camera }) => dome.current?.position.copy(camera.position))
-    return <mesh ref={dome} material={material} renderOrder={-10} frustumCulled={false}>
+    return <mesh ref={dome} material={material} renderOrder={1000} frustumCulled={false}>
         <sphereGeometry args={[radius, 48, 24]} />
     </mesh>
 }
@@ -476,7 +489,8 @@ export function Glow({ position, color = '#ffffff', size = 1, opacity = 1, softn
 }
 
 // A soft cone of light (a projector beam, a sunbeam, a hologram emitter).
-export function LightBeam({ from, to, radiusFrom = 0.05, radiusTo = 2, color = '#fff2d8', opacity = 0.12 }) {
+// `melt`: how much of its far end fades away (0 to 1), for one seen from inside or against the sky.
+export function LightBeam({ from, to, radiusFrom = 0.05, radiusTo = 2, color = '#fff2d8', opacity = 0.12, melt = 0 }) {
     const { position, quaternion, length } = useMemo(() => {
         const a = new THREE.Vector3(...from)
         const b = new THREE.Vector3(...to)
@@ -488,20 +502,20 @@ export function LightBeam({ from, to, radiusFrom = 0.05, radiusTo = 2, color = '
         }
     }, [from, to])
     const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { colour: { value: new THREE.Color(color) }, opacity: { value: opacity }, time: { value: 0 } },
+        uniforms: { colour: { value: new THREE.Color(color) }, opacity: { value: opacity }, time: { value: 0 }, melt: { value: melt } },
         vertexShader: `varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
             void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = normalize(-mv.xyz);
             vNormalView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }`,
-        fragmentShader: `uniform vec3 colour; uniform float opacity; uniform float time; varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
+        fragmentShader: `uniform vec3 colour; uniform float opacity; uniform float time; uniform float melt; varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
             ${GLSL_NOISE}
             void main(){
                 float edge = pow(abs(dot(vNormalView, vView)), 1.4);
-                float along = smoothstep(0.0, 0.15, vUv.y) * (0.35 + 0.65 * vUv.y);
+                float along = smoothstep(0.0, 0.15, vUv.y) * (0.35 + 0.65 * vUv.y) * (melt > 0.0 ? smoothstep(1.0, 1.0 - melt, vUv.y) : 1.0);
                 float dust = 0.75 + 0.25 * kitNoise(vec3(vUv * vec2(12.0, 6.0), time * 0.3));
                 gl_FragColor = vec4(colour, edge * along * dust * opacity);
             }`,
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-    }), [color, opacity])
+    }), [color, opacity, melt])
     useTime([material])
     return <mesh position={position} quaternion={quaternion} material={material} renderOrder={6}>
         {/* Wide end at the target (top of the cylinder points along `to - from`). */}
@@ -576,16 +590,89 @@ void main() {
     vec2 p = (vUv - 0.5) * vec2(0.72, 1.0);
     float r = length(p);
     float angle = atan(p.y, p.x);
-    float swirl = kitFbm(vec3(cos(angle + r * 6.0 - time * 0.8) * 2.0, sin(angle + r * 6.0 - time * 0.8) * 2.0, r * 3.0 - time * 0.4));
-    vec3 colour = mix(colourA, colourB, smoothstep(0.3, 0.75, swirl));
-    colour += vec3(1.0, 0.95, 0.85) * pow(max(0.0, 1.0 - r * 2.6), 3.0) * 1.4;
+    // Two sheets of drawn-out cloud turning at different depths, the inner one faster.
+    float turn = angle + 2.2 * log(r + 0.05) - time * 0.35;
+    vec3 far = vec3(cos(turn), sin(turn), 0.0) * 1.7 + vec3(0.0, 0.0, r * 4.0 - time * 0.22);
+    float broad = kitFbm(far);
+    float inner = angle + 3.1 * log(r + 0.04) - time * 0.6;
+    vec3 close = vec3(cos(inner), sin(inner), 0.0) * 4.6 + vec3(broad * 1.6, 0.0, r * 9.0 - time * 0.5);
+    float strands = 1.0 - abs(kitFbm(close) * 2.0 - 1.0);
+    vec3 colour = mix(colourA * 0.55, colourB, smoothstep(0.32, 0.72, broad));
+    colour = mix(colour, mix(colourB, vec3(1.0, 0.93, 0.8), 0.55), pow(strands, 8.0) * (0.2 + 0.5 * smoothstep(0.5, 0.1, r)));
+    colour += colourA * 0.5 * pow(strands, 3.0) * smoothstep(0.1, 0.45, r);
+    // Motes drawn in along the arms.
+    vec2 mote = vec2(turn * 9.0, log(r + 0.05) * 7.0 + time * 0.7);
+    vec2 cell = floor(mote);
+    float seed = kitHash(vec3(cell, 3.0));
+    float dotted = smoothstep(0.16, 0.0, length((fract(mote) - 0.5 - 0.3 * (vec2(seed, fract(seed * 7.0)) - 0.5)) * vec2(1.0, 0.8)));
+    colour += vec3(1.0, 0.94, 0.8) * dotted * step(0.8, seed) * smoothstep(0.03, 0.12, r) * 0.9;
+    colour += vec3(1.0, 0.95, 0.85) * (pow(max(0.0, 1.0 - r * 2.6), 5.0) * 0.9 + 0.012 / (r + 0.03));
+    // Falling away into the case at its edges.
+    vec2 rim = min(vUv, 1.0 - vUv) * vec2(0.72, 1.0);
+    colour *= mix(0.42, 1.0, smoothstep(0.0, 0.11, min(rim.x, rim.y)));
     if (ripple >= 0.0) colour += vec3(1.0) * exp(-30.0 * abs(r - ripple * 0.7)) * 1.5;
-    gl_FragColor = vec4(colour * (0.85 + 0.25 * sin(time * 1.7)), 1.0);
+    gl_FragColor = vec4(colour * (0.95 + 0.07 * sin(time * 1.1)), 1.0);
     #include <colorspace_fragment>
 }`
 
-const FRAME_DARK = new THREE.MeshStandardMaterial({ color: '#1d1a17', metalness: 0.6, roughness: 0.38 })
-const FRAME_GOLD = new THREE.MeshStandardMaterial({ color: '#c39a5a', metalness: 0.9, roughness: 0.28 })
+// The way out's case: a walnut frame with corner blocks and a keystone, on a
+// stepped, panelled plinth, trimmed in brass. Two draws in all.
+const PORTAL_SIZE = { width: 1.5, height: 2.3, centre: ALBUM_HANG_HEIGHT - 0.25 }
+const portalWood = () => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#4d2d1a', roughness: 0.44 }), 'wood', { scale: 5, axis: [1, 0, 0], grime: 0.2, bump: 0.35 })
+const PORTAL_BRASS = new THREE.MeshStandardMaterial({ color: '#d0a561', metalness: 0.9, roughness: 0.3 })
+function portalGeometry() {
+    const { width, height, centre } = PORTAL_SIZE
+    const wood = []
+    const brass = []
+    const slab = (into, [w, h, d], [x, y, z], radius = 0.012) => into.push(new RoundedBoxGeometry(w, h, d, 1, Math.min(radius, w / 2.2, h / 2.2, d / 2.2)).translate(x, y, z))
+    const plinth = centre - height / 2 - 0.18
+    // Plinth: a wide foot, the panelled body and an overhanging cap.
+    slab(wood, [width + 0.8, 0.09, 0.68], [0, 0.045, 0])
+    slab(wood, [width + 0.7, 0.05, 0.6], [0, 0.115, 0])
+    slab(wood, [width + 0.62, plinth - 0.2, 0.5], [0, 0.14 + (plinth - 0.2) / 2, 0])
+    slab(wood, [width + 0.72, 0.05, 0.6], [0, plinth - 0.055, 0])
+    slab(wood, [width + 0.8, 0.045, 0.67], [0, plinth - 0.01, 0])
+    const panel = (width + 0.62) / 3
+    const tall = plinth - 0.34
+    for (const face of [-1, 1]) {
+        slab(brass, [width + 0.64, 0.012, 0.012], [0, 0.152, face * 0.252], 0.004)
+        slab(brass, [width + 0.64, 0.012, 0.012], [0, plinth - 0.09, face * 0.252], 0.004)
+        for (const column of [-1, 0, 1]) {
+            const x = column * panel
+            const y = 0.14 + (plinth - 0.2) / 2
+            slab(wood, [panel - 0.18, Math.max(0.04, tall - 0.06), 0.03], [x, y, face * 0.25], 0.014)
+            for (const side of [-1, 1]) {
+                slab(brass, [0.01, tall, 0.012], [x + side * (panel / 2 - 0.05), y, face * 0.252], 0.004)
+                slab(brass, [panel - 0.09, 0.01, 0.012], [x, y + side * tall / 2, face * 0.252], 0.004)
+            }
+        }
+    }
+    // Frame: stepped posts and rails, square blocks at the corners, a keystone.
+    for (const side of [-1, 1]) {
+        slab(wood, [0.15, height, 0.18], [side * (width / 2 + 0.085), centre, 0])
+        slab(wood, [0.075, height, 0.24], [side * (width / 2 + 0.115), centre, 0], 0.02)
+        slab(wood, [width, 0.15, 0.18], [0, centre + side * (height / 2 + 0.085), 0])
+        slab(wood, [width, 0.075, 0.24], [0, centre + side * (height / 2 + 0.115), 0], 0.02)
+        slab(brass, [0.022, height, 0.05], [side * (width / 2 + 0.004), centre, 0.055], 0.008)
+        slab(brass, [width, 0.022, 0.05], [0, centre + side * (height / 2 + 0.004), 0.055], 0.008)
+        for (const end of [-1, 1]) {
+            const at = [end * (width / 2 + 0.09), centre + side * (height / 2 + 0.09), 0]
+            slab(wood, [0.2, 0.2, 0.27], at, 0.016)
+            for (const face of [-1, 1]) brass.push(new THREE.SphereGeometry(0.045, 14, 8).scale(1, 1, 0.4).translate(at[0], at[1], face * 0.135),
+                new THREE.TorusGeometry(0.066, 0.007, 6, 20).translate(at[0], at[1], face * 0.137))
+        }
+    }
+    slab(wood, [0.2, 0.22, 0.28], [0, centre + height / 2 + 0.1, 0], 0.03)
+    const merge = parts => {
+        const flat = parts.map(part => (part.index ? part.toNonIndexed() : part))
+        const merged = mergeGeometries(flat, false)
+        flat.forEach(part => part.dispose())
+        return merged
+    }
+    return { wood: merge(wood), brass: merge(brass) }
+}
+// Made with the first room, then shared.
+let portalCase = null
 
 // The portal's name plate, sized to its text (see fitPlate): canvas pixels
 // per metre, so the lettering is equally sharp on every size of plate.
@@ -628,24 +715,11 @@ export function ExitPortal({ portal, label = 'Back to the album', colors = ['#2a
     })
     const plaque = useMemo(() => portalPlaque(label), [label])
     const [x, y, z] = portal.position
-    const width = 1.5
-    const height = 2.3
-    const floorY = y - height / 2 - 0.12
+    const { width, height } = PORTAL_SIZE
+    const frame = useMemo(() => portalCase ??= { ...portalGeometry(), walnut: portalWood() }, [])
     return <group position={[x, 0, z]} rotation={[0, portal.rotationY, 0]}>
         <group position={[0, y, 0]}>
             <mesh material={material} position={[0, 0, 0.02]}><planeGeometry args={[width, height]} /></mesh>
-            {/* Frame: posts, lintel and a gold inner bead. */}
-            {[-1, 1].map(side => <mesh key={side} material={FRAME_DARK} position={[side * (width / 2 + 0.09), 0, 0]}>
-                <boxGeometry args={[0.18, height + 0.36, 0.22]} />
-            </mesh>)}
-            <mesh material={FRAME_DARK} position={[0, height / 2 + 0.09, 0]}><boxGeometry args={[width + 0.36, 0.18, 0.22]} /></mesh>
-            <mesh material={FRAME_DARK} position={[0, -height / 2 - 0.09, 0]}><boxGeometry args={[width + 0.36, 0.18, 0.22]} /></mesh>
-            {[-1, 1].map(side => <mesh key={`bead${side}`} material={FRAME_GOLD} position={[side * (width / 2 + 0.005), 0, 0.06]}>
-                <boxGeometry args={[0.03, height, 0.04]} />
-            </mesh>)}
-            {[-1, 1].map(side => <mesh key={`beadh${side}`} material={FRAME_GOLD} position={[0, side * (height / 2 + 0.005), 0.06]}>
-                <boxGeometry args={[width, 0.03, 0.04]} />
-            </mesh>)}
             {/* Its foot stays just above the lintel; a longer name makes it wider, then taller. */}
             <mesh position={[0, height / 2 + 0.23 + plaque.height / 2, 0.08]}>
                 <planeGeometry args={[plaque.width, plaque.height]} />
@@ -653,10 +727,8 @@ export function ExitPortal({ portal, label = 'Back to the album', colors = ['#2a
             </mesh>
             <Glow position={[0, 0, 0.25]} color={colors[1]} size={3.4} opacity={0.35} />
         </group>
-        {/* Plinth it stands on. */}
-        <mesh material={FRAME_DARK} position={[0, Math.max(0.06, floorY / 2), 0]}>
-            <boxGeometry args={[width + 0.7, Math.max(0.12, floorY), 0.6]} />
-        </mesh>
+        <mesh geometry={frame.wood} material={frame.walnut} dispose={null} />
+        <mesh geometry={frame.brass} material={PORTAL_BRASS} dispose={null} />
     </group>
 }
 
@@ -688,32 +760,47 @@ export function rockGeometry(seed, radius = 1, detail = 2, squash = 0.7) {
 // by the bounds of every instance (so a scatter behind the visitor is skipped).
 // Built while rendering, not in an effect: a room rehearsed out of sight runs
 // no effects, and its instance colours decide which shader it needs.
+// A crowd of heavy shapes standing all round the room is drawn as four, by the
+// quarter it stands in: those behind the visitor are then skipped whole.
+const HEAVY = 24000
+export function instanceQuarters(geometry, items) {
+    const triangles = (geometry.index?.count ?? geometry.getAttribute('position').count) / 3
+    if (items.length < 12 || triangles * items.length < HEAVY) return [items]
+    const x = items.reduce((sum, item) => sum + item.position[0], 0) / items.length
+    const z = items.reduce((sum, item) => sum + item.position[2], 0) / items.length
+    const quarters = [[], [], [], []]
+    for (const item of items) quarters[(item.position[0] > x ? 1 : 0) + (item.position[2] > z ? 2 : 0)].push(item)
+    return quarters.filter(quarter => quarter.length)
+}
+
+function instanced(geometry, material, items) {
+    const target = new THREE.InstancedMesh(geometry, material, items.length)
+    const matrix = new THREE.Matrix4()
+    const quaternion = new THREE.Quaternion()
+    const euler = new THREE.Euler()
+    const scale = new THREE.Vector3()
+    const position = new THREE.Vector3()
+    const color = new THREE.Color()
+    items.forEach((item, index) => {
+        euler.set(...(item.rotation ?? [0, 0, 0]))
+        quaternion.setFromEuler(euler)
+        const s = item.scale ?? 1
+        scale.set(...(Array.isArray(s) ? s : [s, s, s]))
+        position.set(...item.position)
+        matrix.compose(position, quaternion, scale)
+        target.setMatrixAt(index, matrix)
+        if (item.color) target.setColorAt(index, color.set(item.color))
+    })
+    target.computeBoundingSphere()
+    // Room for foliage that sways in its shader.
+    target.boundingSphere.radius += 1
+    return target
+}
+
 export function Instances({ geometry, material, items, castShadow = false }) {
-    const mesh = useMemo(() => {
-        const target = new THREE.InstancedMesh(geometry, material, items.length)
-        const matrix = new THREE.Matrix4()
-        const quaternion = new THREE.Quaternion()
-        const euler = new THREE.Euler()
-        const scale = new THREE.Vector3()
-        const position = new THREE.Vector3()
-        const color = new THREE.Color()
-        items.forEach((item, index) => {
-            euler.set(...(item.rotation ?? [0, 0, 0]))
-            quaternion.setFromEuler(euler)
-            const s = item.scale ?? 1
-            scale.set(...(Array.isArray(s) ? s : [s, s, s]))
-            position.set(...item.position)
-            matrix.compose(position, quaternion, scale)
-            target.setMatrixAt(index, matrix)
-            if (item.color) target.setColorAt(index, color.set(item.color))
-        })
-        target.computeBoundingSphere()
-        // Room for foliage that sways in its shader.
-        target.boundingSphere.radius += 1
-        return target
-    }, [geometry, material, items])
-    useLayoutEffect(() => () => { mesh.dispose() }, [mesh])
-    return <primitive object={mesh} castShadow={castShadow} />
+    const meshes = useMemo(() => instanceQuarters(geometry, items).map(quarter => instanced(geometry, material, quarter)), [geometry, material, items])
+    useLayoutEffect(() => () => { meshes.forEach(mesh => mesh.dispose()) }, [meshes])
+    return meshes.map(mesh => <primitive key={mesh.uuid} object={mesh} castShadow={castShadow} />)
 }
 
 // Instance colours for an <instancedMesh> whose own effect fills them in, there from its first render (as above).
@@ -807,43 +894,61 @@ uniform vec4 surfaceB; // rust, grain, weave, bump
 uniform vec4 surfaceC; // sparkle, pits, cracks, weaveScale
 uniform vec4 surfaceD; // chipMetal, roughness low, roughness high, -
 uniform vec3 surfaceAxis; uniform vec3 surfaceGrime; uniform vec3 surfaceChip; uniform vec3 surfaceRust;
-varying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vSurfaceHeight;`
+varying vec3 vSurfacePos; varying vec3 vSurfaceNormal; varying float vSurfaceHeight;
+const mat3 surfaceTilt = mat3(0.7131, 0.6325, -0.3024, -0.3099, 0.6714, 0.6732, 0.6288, -0.3864, 0.6748);`
+// Each mark is only worked out on a surface that has it, and where it is near
+// enough to show: a painted panel across the room costs two lookups, not nine.
 const SURFACE_COLOR = /* glsl */`
 vec3 surfaceP = vSurfacePos * surfaceA.x;
+// The noise's own grid, tilted: square to a wall or floor its cells show as blocks.
+vec3 surfaceQ = surfaceTilt * surfaceP;
 vec3 surfaceN = normalize(vSurfaceNormal);
 // How many pattern cells a pixel spans: fine detail fades out before it shimmers.
 float surfacePixel = length(fwidth(surfaceP));
 float surfaceFine = 1.0 - smoothstep(0.25, 0.9, surfacePixel * 3.0);
 float surfaceMid = 1.0 - smoothstep(0.35, 1.2, surfacePixel);
-float surfaceBroad = kitNoise(surfaceP * 0.23 + 5.1);
-float surfaceDetailNoise = kitNoise(surfaceP * 1.7 + 1.3);
+float surfaceBroad = kitNoise(surfaceQ * 0.23 + 5.1);
+float surfaceDetailNoise = kitNoise(surfaceQ * 1.7 + 1.3);
 // Grime: blotches, gathering low down (dirt splashed up from the floor) and in hollows.
 float surfaceLow = 1.0 - smoothstep(0.0, 0.8, vSurfaceHeight);
 float surfaceGrimeMask = smoothstep(0.45, 0.85, surfaceBroad * 0.55 + surfaceDetailNoise * 0.45 + surfaceLow * 0.25) * surfaceA.z;
 // Chips: small flakes of paint gone, with a crisp edge, in clusters (knocks).
-float surfaceChipNoise = kitNoise(surfaceP * 4.5 + 17.0) * 0.75 + mix(0.125, kitNoise(surfaceP * 14.0 + 3.0) * 0.25, surfaceFine);
-float surfaceChipAt = 0.8 - 0.2 * surfaceA.w;
-float surfaceChipMask = smoothstep(surfaceChipAt, surfaceChipAt + 0.025 + fwidth(surfaceChipNoise), surfaceChipNoise) * smoothstep(0.4, 0.7, surfaceBroad + surfaceLow * 0.2)
-    * min(1.0, surfaceA.w * 4.0) * (1.0 - smoothstep(0.12, 0.5, surfacePixel * 4.5));
+float surfaceChipMask = 0.0;
+if (surfaceA.w > 0.0) {
+    float surfaceChipFade = 1.0 - smoothstep(0.12, 0.5, surfacePixel * 4.5);
+    float surfaceChipNoise = 0.125;
+    if (surfaceChipFade > 0.0) surfaceChipNoise = kitNoise(surfaceQ * 4.5 + 17.0) * 0.75 + (surfaceFine > 0.0 ? mix(0.125, kitNoise(surfaceQ * 14.0 + 3.0) * 0.25, surfaceFine) : 0.125);
+    float surfaceChipAt = 0.8 - 0.2 * surfaceA.w;
+    surfaceChipMask = smoothstep(surfaceChipAt, surfaceChipAt + 0.025 + fwidth(surfaceChipNoise), surfaceChipNoise) * smoothstep(0.4, 0.7, surfaceBroad + surfaceLow * 0.2)
+        * min(1.0, surfaceA.w * 4.0) * surfaceChipFade;
+}
 // Rust streaks: noise stretched tall, on faces that are not floors or ceilings.
-float surfaceStreak = kitNoise(vec3(surfaceP.x * 2.6, surfaceP.y * 0.22, surfaceP.z * 2.6) + 9.0);
-float surfaceRustMask = smoothstep(0.55, 0.9, surfaceStreak) * smoothstep(0.35, 0.75, surfaceBroad + 0.25)
-    * (1.0 - abs(surfaceN.y)) * surfaceB.x;
+float surfaceRustMask = 0.0;
+if (surfaceB.x > 0.0) surfaceRustMask = smoothstep(0.55, 0.9, kitNoise(vec3(surfaceP.x * 2.6, surfaceP.y * 0.22, surfaceP.z * 2.6) + 9.0))
+    * smoothstep(0.35, 0.75, surfaceBroad + 0.25) * (1.0 - abs(surfaceN.y)) * surfaceB.x;
 // Grain along an axis (wood fibres, brushing).
-vec3 surfaceAlong = normalize(surfaceAxis);
-vec3 surfaceAcross = surfaceP - surfaceAlong * dot(surfaceP, surfaceAlong);
-float surfaceGrainNoise = kitNoise(surfaceAcross * 7.0 + surfaceAlong * dot(surfaceP, surfaceAlong) * 0.35);
-float surfaceGrainLine = 0.5 + 0.5 * sin(length(surfaceAcross.xz + surfaceAcross.y) * 22.0 + surfaceGrainNoise * 6.0);
-float surfaceGrain = mix(surfaceGrainNoise, surfaceGrainLine, 0.45) * surfaceB.y * surfaceMid;
+float surfaceGrain = 0.0;
+if (surfaceB.y * surfaceMid > 0.0) {
+    vec3 surfaceAlong = normalize(surfaceAxis);
+    vec3 surfaceAcross = surfaceP - surfaceAlong * dot(surfaceP, surfaceAlong);
+    float surfaceGrainNoise = kitNoise(surfaceAcross * 7.0 + surfaceAlong * dot(surfaceP, surfaceAlong) * 0.35);
+    float surfaceGrainLine = 0.5 + 0.5 * sin(length(surfaceAcross.xz + surfaceAcross.y) * 22.0 + surfaceGrainNoise * 6.0);
+    surfaceGrain = mix(surfaceGrainNoise, surfaceGrainLine, 0.45) * surfaceB.y * surfaceMid;
+}
 // Weave: two sets of threads across the surface.
-vec3 surfaceU = normalize(cross(surfaceN, abs(surfaceN.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-vec3 surfaceV = cross(surfaceN, surfaceU);
-vec2 surfaceThread = vec2(dot(vSurfacePos, surfaceU), dot(vSurfacePos, surfaceV)) * surfaceC.w;
-float surfaceWeave = (0.5 + 0.25 * (sin(surfaceThread.x) + sin(surfaceThread.y)) * sign(sin(surfaceThread.x * 0.5) * sin(surfaceThread.y * 0.5)))
-    * surfaceB.z * (1.0 - smoothstep(0.4, 1.2, length(fwidth(surfaceThread)) * 0.35));
+float surfaceWeave = 0.0;
+if (surfaceB.z > 0.0) {
+    vec3 surfaceU = normalize(cross(surfaceN, abs(surfaceN.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 surfaceV = cross(surfaceN, surfaceU);
+    vec2 surfaceThread = vec2(dot(vSurfacePos, surfaceU), dot(vSurfacePos, surfaceV)) * surfaceC.w;
+    surfaceWeave = (0.5 + 0.25 * (sin(surfaceThread.x) + sin(surfaceThread.y)) * sign(sin(surfaceThread.x * 0.5) * sin(surfaceThread.y * 0.5)))
+        * surfaceB.z * (1.0 - smoothstep(0.4, 1.2, length(fwidth(surfaceThread)) * 0.35));
+}
 // Pits and pores; hairline cracks.
-float surfacePits = smoothstep(0.62, 0.8, kitNoise(surfaceP * 11.0 + 7.0)) * surfaceC.y * surfaceFine;
-float surfaceCrack = (1.0 - smoothstep(0.0, 0.035, abs(kitNoise(surfaceP * 1.3 + 2.0) - 0.5))) * surfaceC.z * surfaceMid;
+float surfacePits = surfaceC.y * surfaceFine;
+if (surfacePits > 0.0) surfacePits *= smoothstep(0.62, 0.8, kitNoise(surfaceQ * 11.0 + 7.0));
+float surfaceCrack = surfaceC.z * surfaceMid;
+if (surfaceCrack > 0.0) surfaceCrack *= 1.0 - smoothstep(0.0, 0.035, abs(kitNoise(surfaceQ * 1.3 + 2.0) - 0.5));
 // Sparkle: rare grains that turn mirror-smooth.
 float surfaceSpark = step(1.0 - 0.06 * surfaceC.x, kitHash(floor(vSurfacePos * 70.0))) * surfaceFine;
 vec3 surfaceColour = diffuseColor.rgb * (1.0 + (surfaceBroad - 0.5) * surfaceA.y * 1.6 + (surfaceDetailNoise - 0.5) * surfaceA.y * 0.6);
@@ -928,3 +1033,122 @@ export function surfaceDetail(material, preset = 'bareMetal', overrides = {}) {
 // The gallery's canvas usually exists before this module loads; take its
 // renderer now, so idle-time prebuilds (before any room mounts) get relief.
 onMuseumKitRenderer(setKitRenderer)
+
+// ------------------------------------------------------------ rock and ice
+
+// Natural stone worked out in the shader from position, so a boulder has no
+// seams or stretched texels and stays crisp from across the room to arm's
+// length: broad tone, weathered clefts, grain, and moss (or snow, or weed)
+// settling on whatever faces up. The material's colour (and vertex paint)
+// tints it. One program whatever the numbers.
+//   stoneSurface(new THREE.MeshStandardMaterial({ color: '#8d897c' }), { moss: 0.7 })
+const ROCK_PARS = /* glsl */`
+uniform vec4 rockShape; // scale, cleft depth, bump, moss amount
+uniform vec3 rockDark; uniform vec3 rockLight; uniform vec3 rockMoss; uniform float rockLocal;
+varying vec3 vRockPos; varying vec3 vRockNormal;
+float rockFbm(vec3 p) { return kitNoise(p) * 0.55 + kitNoise(p * 2.1 + 3.7) * 0.29 + kitNoise(p * 4.3 + 9.1) * 0.16; }`
+const ROCK_COLOR = /* glsl */`
+vec3 rockP = mat3(0.7131, 0.6325, -0.3024, -0.3099, 0.6714, 0.6732, 0.6288, -0.3864, 0.6748) * vRockPos * rockShape.x; // (Tilted, as the noise's grid is above.)
+float rockPixel = length(fwidth(rockP));
+float rockBroad = rockFbm(rockP * 0.55 + 11.0);
+float rockMid = rockFbm(rockP * 2.4 + rockBroad * 1.3);
+// Finer than a pixel from here, it is not worked out at all.
+float rockFine = 1.0 - smoothstep(0.08, 0.3, rockPixel);
+rockFine = rockFine > 0.0 ? mix(0.5, rockFbm(rockP * 10.0), rockFine) : 0.5;
+float rockGrain = 1.0 - smoothstep(0.02, 0.07, rockPixel);
+rockGrain = rockGrain > 0.0 ? mix(0.5, kitNoise(rockP * 46.0), rockGrain) : 0.5;
+// Clefts: where a warped noise crosses its middle, wide ones and hairlines.
+float rockWarp = rockBroad * 2.2 + rockMid * 0.5;
+float rockCleft = 1.0 - smoothstep(0.0, 0.045 + rockPixel * 0.05, abs(kitNoise(rockP * vec3(0.9, 1.3, 0.9) + rockWarp) - 0.5));
+float rockHair = 1.0 - smoothstep(0.1, 0.35, rockPixel);
+if (rockHair > 0.0) rockHair *= 1.0 - smoothstep(0.0, 0.03, abs(kitNoise(rockP * 2.9 + rockWarp + 7.0) - 0.5));
+rockCleft = max(rockCleft * smoothstep(0.35, 0.65, rockMid + 0.1), rockHair * 0.55) * rockShape.y;
+float rockTone = clamp(rockBroad * 0.45 + rockMid * 0.45 + rockFine * 0.35 - 0.12 + (rockGrain - 0.5) * 0.22, 0.0, 1.0);
+vec3 rockColour = mix(rockDark, rockLight, smoothstep(0.22, 0.82, rockTone));
+rockColour *= 1.0 - rockCleft * 0.62;
+float rockGrown = smoothstep(0.42, 0.78, normalize(vRockNormal).y * 0.75 + (rockMid - 0.5) * 0.9 + (rockFine - 0.5) * 0.5 + rockCleft * 0.15) * rockShape.w;
+diffuseColor.rgb *= mix(rockColour, rockMoss * (0.6 + 0.8 * rockFine), rockGrown);
+float rockHeight = rockBroad * 0.02 + rockMid * 0.018 + rockFine * 0.007 + rockGrain * 0.0016 - rockCleft * 0.02 + rockGrown * (0.004 + rockFine * 0.006);`
+const ROCK_NORMAL = /* glsl */`
+{
+    vec3 rockX = dFdx(-vViewPosition);
+    vec3 rockY = dFdy(-vViewPosition);
+    vec3 rockR1 = cross(rockY, normal);
+    vec3 rockR2 = cross(normal, rockX);
+    float rockDet = dot(rockX, rockR1) * faceDirection;
+    float rockH = rockHeight * rockShape.z / rockShape.x * 2.0;
+    vec3 rockBumped = normalize(abs(rockDet) * normal - sign(rockDet) * (dFdx(rockH) * rockR1 + dFdy(rockH) * rockR2));
+    normal = normalize(mix(normal, rockBumped, 1.0 - smoothstep(0.35, 1.1, rockPixel)));
+}`
+export function stoneSurface(material, { scale = 1.6, cleft = 0.8, bump = 1, moss = 0, mossColor = '#4d6128', dark = '#6d6a62', light = '#d6d1c2', local = false } = {}) {
+    const uniforms = {
+        rockShape: { value: new THREE.Vector4(scale, cleft, bump, moss) }, rockLocal: { value: local ? 1 : 0 },
+        rockDark: { value: new THREE.Color(dark) }, rockLight: { value: new THREE.Color(light) }, rockMoss: { value: new THREE.Color(mossColor) },
+    }
+    // Over whatever the material already patches (snow lying on it, lava light under it).
+    const previous = material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile ? null : material.onBeforeCompile
+    const previousKey = previous ? material.customProgramCacheKey() : ''
+    material.onBeforeCompile = (shader, renderer) => {
+        previous?.call(material, shader, renderer)
+        Object.assign(shader.uniforms, uniforms)
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float rockLocal;\nvarying vec3 vRockPos;\nvarying vec3 vRockNormal;')
+            .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+            {
+                vec4 rockAt = vec4(transformed, 1.0);
+                vec3 rockN = objectNormal;
+                #ifdef USE_INSTANCING
+                    rockAt = instanceMatrix * rockAt;
+                    rockN = mat3(instanceMatrix) * rockN;
+                #endif
+                vRockPos = mix((modelMatrix * rockAt).xyz, position, rockLocal);
+                vRockNormal = normalize(mat3(modelMatrix) * rockN);
+            }`)
+        shader.fragmentShader = shader.fragmentShader
+            .replace('void main() {', `${shader.fragmentShader.includes('float kitHash(') ? '' : GLSL_NOISE}\n${ROCK_PARS}\nvoid main() {`)
+            .replace('#include <color_fragment>', `#include <color_fragment>\n${ROCK_COLOR}`)
+            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * mix(1.12, 0.8, rockTone) + rockCleft * 0.15 + rockGrown * 0.2, 0.05, 1.0);')
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${ROCK_NORMAL}`)
+    }
+    material.customProgramCacheKey = () => `kit-rock${previousKey}`
+    return material
+}
+
+// Clear ice: light caught inside it. Fractures and bubbles are looked up a
+// little behind the surface, along the view, so they slide against the faces
+// as you move; edges brighten where you look along them.
+export function iceSurface(material, { scale = 2.4, depth = 0.22, glow = '#9fe6ff', local = false } = {}) {
+    const uniforms = { iceShape: { value: new THREE.Vector3(scale, depth, local ? 1 : 0) }, iceGlow: { value: new THREE.Color(glow) } }
+    material.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms, uniforms)
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform vec3 iceShape;\nvarying vec3 vIcePos;\nvarying vec3 vIceEye;')
+            .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+            {
+                vec4 iceAt = vec4(transformed, 1.0);
+                #ifdef USE_INSTANCING
+                    iceAt = instanceMatrix * iceAt;
+                #endif
+                vec3 iceWorld = (modelMatrix * iceAt).xyz;
+                vIcePos = mix(iceWorld, position, iceShape.z);
+                vIceEye = iceWorld - cameraPosition;
+            }`)
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\n${GLSL_NOISE}\nuniform vec3 iceShape; uniform vec3 iceGlow; varying vec3 vIcePos; varying vec3 vIceEye;
+            float iceSheet(vec3 p) { float n = kitNoise(p + kitNoise(p * 0.7 + 4.0) * 1.6); return 1.0 - smoothstep(0.0, 0.05, abs(n - 0.5)); }`)
+            .replace('#include <color_fragment>', `#include <color_fragment>
+            vec3 iceIn = normalize(vIceEye) * iceShape.y;
+            float iceNear = iceSheet((vIcePos + iceIn * 0.5) * iceShape.x * vec3(1.6, 0.8, 1.6));
+            float iceFar = iceSheet((vIcePos + iceIn * 1.6) * iceShape.x * vec3(1.1, 0.6, 1.1) + 8.0);
+            float iceCloud = kitNoise((vIcePos + iceIn) * iceShape.x * 1.3 + 2.0) * 0.6 + kitNoise((vIcePos + iceIn * 2.2) * iceShape.x * 3.1) * 0.4;
+            float iceBubble = smoothstep(0.8, 0.88, kitNoise((vIcePos + iceIn * 0.8) * iceShape.x * 16.0)) * (1.0 - smoothstep(0.15, 0.5, length(fwidth(vIcePos)) * iceShape.x * 16.0));
+            diffuseColor.rgb *= 0.5 + iceCloud * 0.85;
+            diffuseColor.rgb += iceGlow * (iceNear * 0.42 + iceFar * 0.2 + iceBubble * 0.35);`)
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+            float iceEdge = pow(1.0 - clamp(abs(dot(normalize(vViewPosition), normal)), 0.0, 1.0), 2.6);
+            totalEmissiveRadiance *= 0.35 + iceCloud * 0.9;
+            totalEmissiveRadiance += iceGlow * (iceEdge * 0.55 + iceNear * 0.12 + iceFar * 0.07);`)
+    }
+    material.customProgramCacheKey = () => 'kit-ice'
+    return material
+}

@@ -60,6 +60,36 @@ function chainLink(y, quarterTurn) {
     return link.translate(0, y, 0)
 }
 
+// Cut crystal: strands of beads swagged from bowl to bowl and from the stem
+// out to each arm, with long drops at their low points and round the hub.
+// Facets stay flat (no shared normals), so they flash as they swing.
+function chandelierCrystal() {
+    const parts = []
+    const bead = (point, width, height) => parts.push(new THREE.OctahedronGeometry(1, 0).scale(width, height, width).rotateY(point[0] * 9 + point[2] * 5).translate(...point))
+    const { armCount, armRadius, shadeDrop } = MUSEUM_CHANDELIER
+    const rim = index => {
+        const angle = index * Math.PI * 2 / armCount + Math.PI / 6
+        return [Math.cos(angle) * (armRadius - 0.03), -shadeDrop - 0.07, Math.sin(angle) * (armRadius - 0.03)]
+    }
+    const strand = (from, to, sag, beads) => {
+        for (let step = 1; step < beads; step += 1) {
+            const t = step / beads
+            bead([0, 1, 2].map(axis => from[axis] + (to[axis] - from[axis]) * t - (axis === 1 ? sag * 4 * t * (1 - t) : 0)), 0.021, 0.03)
+        }
+    }
+    for (let arm = 0; arm < armCount; arm += 1) {
+        const [here, next] = [rim(arm), rim(arm + 1)]
+        strand(here, next, 0.2, 13)
+        strand([0.04 * Math.cos(arm), -0.8, 0.04 * Math.sin(arm)], [here[0], here[1] + 0.03, here[2]], 0.2, 14)
+        // Pear drops: one at each swag's low point, one under each arm.
+        bead([(here[0] + next[0]) / 2, here[1] - 0.265, (here[2] + next[2]) / 2], 0.034, 0.085)
+        bead([here[0] * 0.98, here[1] - 0.1, here[2] * 0.98], 0.024, 0.06)
+        const angle = arm * Math.PI * 2 / armCount
+        bead([Math.cos(angle) * 0.15, -1.55, Math.sin(angle) * 0.15], 0.024, 0.07)
+    }
+    return mergeParts(parts)
+}
+
 export function createMuseumChandelierGeometry() {
     const brass = []
     const opal = []
@@ -138,7 +168,18 @@ export function createMuseumChandelierGeometry() {
             .translate(x, shadeY, z))
     }
 
-    const result = { brass: mergeParts(brass), opal: mergeParts(opal), light: mergeParts(light) }
+    const result = { brass: mergeParts(brass), opal: mergeParts(opal), light: mergeParts(light), crystal: chandelierCrystal() }
     for (const geometry of Object.values(result)) geometry.userData.museumFixture = 'chandelier'
     return result
+}
+
+// How a chandelier hangs at `time`: slow pendulum swings about its hook, each
+// on its own beat, a little wider in a gust or when someone hurries beneath.
+// Radians [about x, about z] into `out`.
+export function museumChandelierSway(time, index, stir, out) {
+    const pace = 1.05 + 0.07 * ((index * 3) % 4)
+    const reach = 0.007 + 0.03 * stir
+    out[0] = reach * (Math.sin(time * pace + index * 1.9) + 0.35 * Math.sin(time * pace * 1.37 + index))
+    out[1] = reach * (Math.cos(time * pace * 0.93 + index * 2.6) + 0.35 * Math.sin(time * pace * 1.61 + index * 4))
+    return out
 }
