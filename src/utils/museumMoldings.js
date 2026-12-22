@@ -774,6 +774,12 @@ export function panelSeries([start, end], targetLength = 1.45, gap = 0.16) {
 }
 
 // Four bolection pieces per wainscot panel; a and b are wall u values.
+// The walnut inside one of those frames: a veneered board, standing just proud of the field.
+function panelVeneer(wall, a, b) {
+    const [bottom, top] = [BASE_FIELD.bottom + 0.06, BASE_FIELD.top - 0.06]
+    return wall.place({ u: (a + b) / 2, y: (bottom + top) / 2, out: BASE_FIELD_DEPTH + 0.004, size: [Math.abs(b - a) - 0.03, top - bottom - 0.03, 1] })
+}
+
 function panelFrameRuns(wall, a, b, bottom = BASE_FIELD.bottom + 0.06, top = BASE_FIELD.top - 0.06) {
     const height = top - bottom
     const middle = bottom + (height / 2)
@@ -833,6 +839,7 @@ export function museumRoomMoldingLayout(room) {
     const base = []
     const crown = []
     const panels = []
+    const veneers = []
     const doorcase = []
     const blocks = []
     const overdoor = []
@@ -846,6 +853,7 @@ export function museumRoomMoldingLayout(room) {
             for (const [a, b] of panelSeries(interval)) {
                 const [ua, ub] = [toU(a), toU(b)].sort((p, q) => p - q)
                 panels.push(...panelFrameRuns(wall, ua, ub))
+                veneers.push(panelVeneer(wall, ua, ub))
             }
         }
     }
@@ -914,7 +922,7 @@ export function museumRoomMoldingLayout(room) {
         }
     }
 
-    return { base, crown, panels, doorcase, blocks, overdoor, entranceSurfaceX, outerSurfaceX, sideSurface }
+    return { base, crown, panels, veneers, doorcase, blocks, overdoor, entranceSurfaceX, outerSurfaceX, sideSurface }
 }
 
 // Underside of the coffer inset panel (5.98 ± 0.0125).
@@ -1028,6 +1036,7 @@ export function museumHallMoldingLayout(layout) {
     const skirting = []
     const base = []
     const panels = []
+    const veneers = []
     const archivolts = []
     const roomAt = new Map(layout.rooms.map(room => [`${room.bay}:${room.side}`, room]))
     const lobbyEnd = boundaries[0] ?? (MUSEUM_DIMENSIONS.firstBayZ + (MUSEUM_DIMENSIONS.baySpacing / 2))
@@ -1050,6 +1059,7 @@ export function museumHallMoldingLayout(layout) {
             for (const [pa, pb] of panelSeries([b, a].sort((p, q) => p - q), 1.5)) {
                 const [ua, ub] = [toU(pa), toU(pb)].sort((p, q) => p - q)
                 panels.push(...panelFrameRuns(wall, ua, ub))
+                veneers.push(panelVeneer(wall, ua, ub))
             }
         }
         // Door bays: skirting under the existing raised panels, stopping at
@@ -1095,7 +1105,7 @@ export function museumHallMoldingLayout(layout) {
         return { matrix }
     })
     const medallions = chandelierZs.map(z => ({ position: [0, museumVaultHeightAt(0), z], rotationY: 0 }))
-    return { pilasters, cornice, skirting, base, panels, archivolts, vaultRibs, cofferRibs, longitudinal, rosettes, medallions, ribs, chandelierZs }
+    return { pilasters, cornice, skirting, base, panels, veneers, archivolts, vaultRibs, cofferRibs, longitudinal, rosettes, medallions, ribs, chandelierZs }
 }
 
 // --------------------------------------------------------------- album wing
@@ -1136,6 +1146,7 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
     const base = []
     const crown = []
     const panels = []
+    const veneers = []
     const arches = []
     const medallions = []
     const beams = []
@@ -1157,6 +1168,7 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
             for (const [a, b] of panelSeries([back + 0.16, front - 0.16], 1.3)) {
                 const [ua, ub] = [toU(a), toU(b)].sort((p, q) => p - q)
                 panels.push(...panelFrameRuns(wall, ua, ub))
+                veneers.push(panelVeneer(wall, ua, ub))
             }
             // A walnut picture rail between the frames' lights and the crown.
             blocks.push({ ...wall.place({ u: 0, y: height - ALBUM_CROWN.height - ALBUM_RAIL_DROP, out: 0.016, size: [front - back, 0.05, 0.032] }), color: '#4f3d2e' })
@@ -1190,7 +1202,7 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
         // centre one carries the chandelier's medallion over it).
         blocks.push(...fields)
     }
-    return { base, crown, panels, arches, medallions, beams, blocks }
+    return { base, crown, panels, veneers, arches, medallions, beams, blocks }
 }
 
 // Lowest photo plaque in an album: the tallest print (1.88 m) hangs centred

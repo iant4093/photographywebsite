@@ -553,7 +553,7 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
                 <meshStandardMaterial color="#ffffff" vertexColors {...woodMaps} normalScale={[0.2, 0.2]} roughness={0.9} />
             </instancedMesh>
             <instancedMesh ref={brass} args={[geometry.brass, undefined, benches.length]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color={DARK_BRASS} metalness={0.72} roughness={0.28} {...FINISH.brass} />
+                <meshStandardMaterial color="#c08f4a" metalness={0.72} roughness={0.28} {...FINISH.brass} />
             </instancedMesh>
             <SalonRugs benches={benches} texture={materials.rugs.map} />
         </>

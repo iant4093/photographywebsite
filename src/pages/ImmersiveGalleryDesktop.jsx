@@ -102,6 +102,7 @@ import MuseumSkylights from '../components/museum/MuseumSkylights'
 import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightPool } from '../utils/museumSkylights'
 import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
+import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyles'
 import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
 import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
 import { createMuseumFrameDriver } from '../utils/museumFrameDriver'
@@ -307,7 +308,12 @@ const MUSEUM_ARTWORK_PLANE_GEOMETRY = new THREE.PlaneGeometry(2.66, 1.76)
 // whole museum and instanced per room: no per-room or per-painting builds.
 const GALLERY_FRAME_GEOMETRY = (() => {
     const { gilt, liner } = createMuseumGalleryFrameGeometry()
-    return { gilt, mount: createMuseumGalleryMountGeometry(liner) }
+    const styles = Array.from({ length: MUSEUM_FRAME_STYLES - 1 }, (_, index) => {
+        const frame = createMuseumGalleryFrameGeometry(index + 1)
+        frame.liner.forEach(part => part.dispose())
+        return frame.gilt
+    })
+    return { gilt: [gilt, ...styles], mount: createMuseumGalleryMountGeometry(liner) }
 })()
 const PICTURE_LIGHT_GEOMETRY = createMuseumPictureLightGeometry()
 const SIGN_FRAME_GEOMETRY = createMuseumSignFrameGeometry()
@@ -1586,7 +1592,8 @@ function getLabelTexture(title, subtitle = '', { width = 1024, height = 256, dar
     canvas.width = width
     canvas.height = height
     const context = canvas.getContext('2d')
-    drawMuseumSign(context, title, subtitle, width, height, dark)
+    if (photoPlaque) drawMuseumPlaque(context, { title }, 0, 0, width, height)
+    else drawMuseumSign(context, title, subtitle, width, height, dark)
     const next = new THREE.CanvasTexture(canvas)
     next.colorSpace = THREE.SRGBColorSpace
     // Museum labels are seen at steep angles and at several distances. One
@@ -2536,10 +2543,38 @@ function useCoverTexture(album, targetWidth, priority = targetWidth, onPermanent
     return activeLoaded
 }
 
+// The moulded frames of one style (museumFrameStyles.js), chosen by album.
+function GalleryFrames({ style, paintings, materials }) {
+    const frames = useRef(null)
+    const hung = useMemo(() => paintings.filter(painting => museumFrameStyle(painting.album.albumId) === style), [paintings, style])
+    useEffect(() => {
+        const matrix = new THREE.Matrix4()
+        const rotation = new THREE.Quaternion()
+        hung.forEach((painting, index) => {
+            rotation.setFromEuler(new THREE.Euler(0, painting.rotationY, 0))
+            frames.current.setMatrixAt(index, matrix.compose(new THREE.Vector3(...painting.position), rotation, new THREE.Vector3(...(painting.scale || [1, 1, 1]))))
+        })
+        frames.current.instanceMatrix.needsUpdate = true
+        frames.current.computeBoundingSphere()
+    }, [hung])
+    return (
+        <instancedMesh ref={frames} args={[GALLERY_FRAME_GEOMETRY.gilt[style], undefined, hung.length]} castShadow receiveShadow>
+            <meshPhysicalMaterial
+                {...materials.brass}
+                color="#ffffff"
+                vertexColors
+                roughness={0.36}
+                metalness={0.7}
+                clearcoat={0.22}
+                clearcoatRoughness={0.5}
+            />
+        </instancedMesh>
+    )
+}
+
 function GalleryFrameShells({ paintings, materials, compact = false }) {
     const shadow = useRef(null)
     const mount = useRef(null)
-    const gilt = useRef(null)
     const glazing = useRef(null)
 
     useEffect(() => {
@@ -2559,8 +2594,6 @@ function GalleryFrameShells({ paintings, materials, compact = false }) {
             // Backing board, linen liner, mount floor and the wall label's
             // body and reveal spacer are one shared matte geometry.
             [mount.current, [0, 0, 0], [1, 1, 1]],
-            // The moulded gilt frame, slip and carved corner shells.
-            [gilt.current, [0, 0, 0], [1, 1, 1]],
             [glazing.current, [0, 0, MUSEUM_ARTWORK_SURFACES.glass], [2.7, 1.8, 1]],
         ]
         paintings.forEach((painting, index) => {
@@ -2598,17 +2631,7 @@ function GalleryFrameShells({ paintings, materials, compact = false }) {
             <instancedMesh ref={mount} args={[GALLERY_FRAME_GEOMETRY.mount, undefined, count]} castShadow receiveShadow>
                 <meshStandardMaterial {...materials.fabric} color="#ffffff" vertexColors roughness={0.88} normalScale={[0.35, 0.35]} />
             </instancedMesh>
-            <instancedMesh ref={gilt} args={[GALLERY_FRAME_GEOMETRY.gilt, undefined, count]} castShadow receiveShadow>
-                <meshPhysicalMaterial
-                    {...materials.brass}
-                    color="#ffffff"
-                    vertexColors
-                    roughness={0.36}
-                    metalness={0.7}
-                    clearcoat={0.22}
-                    clearcoatRoughness={0.5}
-                />
-            </instancedMesh>
+            {[...new Set(paintings.map(painting => museumFrameStyle(painting.album.albumId)))].map(style => <GalleryFrames key={style} style={style} paintings={paintings} materials={materials} />)}
             {!compact && <instancedMesh ref={glazing} args={[undefined, undefined, count]} renderOrder={5}>
                 <planeGeometry args={[1, 1]} />
                 <meshPhysicalMaterial
