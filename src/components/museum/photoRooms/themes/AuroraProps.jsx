@@ -746,7 +746,8 @@ export function Woodpile({ position, rotationY, bark, snowProp }) {
     const split = splitWoodTexture()
     const { piece, items, stump, axe, snow } = prebuilt('tundra-woodpile-parts', woodpileParts)
     const materials = useMemo(() => ({
-        piece: [new THREE.MeshStandardMaterial({ map: grain, roughness: 0.85 }), new THREE.MeshStandardMaterial({ map: split, vertexColors: true, roughness: 0.9 })],
+        // (The ends carry white: both halves then share one shader.)
+        piece: [new THREE.MeshStandardMaterial({ map: grain, vertexColors: true, roughness: 0.85 }), new THREE.MeshStandardMaterial({ map: split, vertexColors: true, roughness: 0.9 })],
         bark: new THREE.MeshStandardMaterial({ map: bark, ...reliefMaps(bark, { strength: 3, roughness: [0.95, 0.8] }) }),
         grain: new THREE.MeshStandardMaterial({ map: grain, roughness: 0.85 }),
         axe: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.5 }), 'bareMetal', { scale: 12, rust: 0.3 }),

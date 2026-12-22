@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { glowTexture } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useHappenings, useRoomLights } from './roomLife'
-import { DriftField, HappeningLoop, SkyFlyer } from './SkyLife'
+import { DriftField, HappeningLoop, Rainfall, SeasonFall, SkyFlyer } from './SkyLife'
 import { LightStrings } from './DriveInRooftopMotion'
 import { Pigeons } from './RooftopPigeons'
 import './roomSounds'
@@ -98,6 +98,8 @@ function RooftopSky({ sky, anchor, life, downpour, visible }) {
 
 // ------------------------------------------------------------------ the downpour
 
+// Its drops flash the billboard's pink and blue as they fall past.
+const RAIN_NEON = [[-5, -25, '#ff5aa8'], [5, -25, '#4adcff']]
 function Downpour({ state, life, quality, winter, visible }) {
     const control = useMemo(() => ({ level: 0, front: 1e4, gust: 1, on: false }), [])
     const side = useRef(1)
@@ -118,10 +120,9 @@ function Downpour({ state, life, quality, winter, visible }) {
     const high = quality === 'high'
     return <group>
         {winter
-            ? <DriftField control={control} count={high ? 4200 : 1500} low={[-15, 0, -32]} high={[15, 12, 2]} wind={[3.6, -2.4, 0.8]} size={0.17}
+            ? <DriftField control={control} count={high ? 7500 : 2200} low={[-15, 0, -32]} high={[15, 12, 2]} wind={[3.6, -2.4, 0.8]} size={0.15}
                 color="#ffffff" opacity={1} seed={71} frontSoft={4} />
-            : <DriftField control={control} count={high ? 2000 : 700} low={[-15, 0, -32]} high={[15, 14, 2]} wind={[1.6, -15, 0]} size={0.7}
-                shape="streak" color="#b4c6e2" opacity={0.55} seed={72} frontSoft={4} />}
+            : <Rainfall control={control} count={high ? 6000 : 1800} low={[-15, 0, -31]} high={[15, 11, 1]} wind={[4.2, -17, 1.2]} color="#8ea2c4" neon={RAIN_NEON} />}
         <HappeningLoop control={control} kind={winter ? 'room-gust' : 'room-downpour'} position={[0, 2, -14]} reach={40} visible={visible} />
     </group>
 }
@@ -251,7 +252,7 @@ function Helicopter({ state, life, reduced }) {
 // units' lids and the crates. Each drift is a mound with soft shoulders and an
 // uneven crest, thin or gone where the wind has scoured it: one mesh for all.
 function snowGeometry(drifts) {
-    const parts = drifts.map(({ position: [x, y, z], turn = 0, scale: [w, h, d] }, number) => {
+    const parts = drifts.map(({ position: [x, y, z], turn = 0, scale: [w, h, d], pool = false }, number) => {
         const columns = Math.min(90, Math.max(7, Math.round(w / 0.28)))
         const rows = Math.min(90, Math.max(7, Math.round(d / 0.28)))
         const geometry = new THREE.PlaneGeometry(1, 1, columns, rows).rotateX(-Math.PI / 2)
@@ -264,6 +265,14 @@ function snowGeometry(drifts) {
             const lift = h * (0.5 + 1.1 * wave) * Math.max(0, edgeU * edgeV) ** 0.4
             // The rims wander in and out instead of running dead straight.
             const ragged = 1 - 0.1 * (1 - wave)
+            if (pool) {
+                // A shallow pool of it: the square drawn into a round with a wandering shore.
+                const reach = Math.max(Math.abs(u), Math.abs(v)) * 2
+                const way = Math.atan2(v, u)
+                const shore = reach * (0.8 + 0.16 * Math.sin(way * 3 + number * 2) + 0.09 * Math.sin(way * 7 + number))
+                at.setXYZ(index, Math.cos(way) * shore * w / 2, h * (1 - reach ** 3) - 0.006, Math.sin(way) * shore * d / 2)
+                continue
+            }
             at.setXYZ(index, u * w * (w < d ? ragged : 1), lift - 0.004, v * d * (d <= w ? ragged : 1))
         }
         geometry.computeVertexNormals()
@@ -279,6 +288,11 @@ function SnowDusting({ half, length, hut, hvacs }) {
         const drifts = [
             { position: [0, 1.162, 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] }, { position: [0, 1.162, -length - 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] },
             ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half + 0.6), 1.162, -length / 6 - span * length / 3], scale: [0.5, 0.1, length / 3 + 0.3] }))),
+            // Blown against the parapets' feet, and lying in shallow pools over the deck.
+            ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half - 0.32), 0.005, -length / 6 - span * length / 3], scale: [1.1, 0.24, length / 3 + 0.3] }))),
+            { position: [0, 0.005, -length + 0.34], scale: [half * 2 - 1.6, 0.22, 1.1] },
+            ...[[-6.4, -8.6, 3.2, 1.7, 0.4], [4.4, -5.2, 2.6, 1.5, -0.3], [7.4, -17.6, 3.4, 1.9, 0.8], [-4.2, -21.8, 3.6, 1.8, -0.5], [3.4, -24.6, 2.4, 1.3, 0.2], [-10, -24.4, 2.8, 2, 1.1]]
+                .map(([x, z, w, d, turn]) => ({ position: [x, 0.004, z], turn, scale: [w * 1.25, 0.05, d * 1.3], pool: true })),
             { position: [hut.position[0], 3.1, hut.position[2]], scale: [hut.size[0] + 0.14, 0.1, hut.size[2] + 0.14] },
             // On the crates (as RooftopSet stacks them).
             { position: [11.1, 1.52, -1.55], turn: 0.3, scale: [0.84, 0.13, 0.9] }, { position: [10.25, 0.87, -2.72], turn: -0.2, scale: [1.12, 0.13, 0.76] },
@@ -308,17 +322,6 @@ function FestiveStrings({ half, length }) {
     return <LightStrings name="festive-strings" strands={strands} halo={0.55} opacity={0.75} wind={1.3} />
 }
 
-// Autumn: leaves blowing across the roof from the city's trees.
-function Leaves({ life, quality }) {
-    const control = useMemo(() => ({ level: 1, gust: 1 }), [])
-    useFrame(({ clock }) => {
-        control.level = 0.55 + 0.45 * life.day
-        control.gust = 1 + 0.6 * Math.sin(clock.elapsedTime * 0.21)
-    })
-    return <DriftField control={control} count={quality === 'high' ? 90 : 40} low={[-15, 0.05, -31]} high={[15, 3.5, 1]} wind={[2.2, -0.3, -0.5]} size={0.9}
-        shape="leaf" color="#b9581f" colorB="#d8a03a" opacity={0.85} seed={73} />
-}
-
 // ------------------------------------------------------------------ all of it
 
 export default function RooftopLife({ world, theme, visible, quality, sky, anchor, life, season }) {
@@ -334,6 +337,6 @@ export default function RooftopLife({ world, theme, visible, quality, sky, ancho
         <Helicopter state={states['rooftop-helicopter']} life={life} reduced={reduced} />
         {season.snow && <SnowDusting half={half} length={theme.length} hut={theme.obstacles[3]} hvacs={[theme.obstacles[1], theme.obstacles[2]]} />}
         {season.festive && <FestiveStrings half={half} length={theme.length} />}
-        {season.leaves && <Leaves life={life} quality={quality} />}
+        <SeasonFall season={season} low={[-14, 0, -30]} high={[14, 8, 0]} count={quality === 'high' ? 220 : 90} wind={1.5} carry={3} level={() => 0.34 + 0.66 * life.day} />
     </group>
 }

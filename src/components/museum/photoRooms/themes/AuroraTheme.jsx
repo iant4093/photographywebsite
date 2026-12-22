@@ -16,7 +16,8 @@ import { TUNDRA_AIR, boulderGeometry, driftGeometry, ladenBoughTexture, snowRock
 import { AuroraCurtains } from './AuroraCurtains'
 import { GroundMist } from './ForestAir'
 import { windyFoliage } from './forestFoliage'
-import { firGeometry } from './treeCards'
+import { boughTexture, firGeometry } from './treeCards'
+import { SEASON, paleTexture } from './forestSeasons'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { useSeason } from './roomLife'
 
@@ -374,10 +375,14 @@ const ROCKS = [[4, { detail: 3, snow: 0, cuts: 6 }], ...[60, 61, 62, 63].map(see
 const rockShape = (seed, options) => prebuilt(`tundra-rock:${seed}`, () => boulderGeometry(seed, options))
 // Two plain firs for the ring further out, two full ones by the camp (treeCards).
 const SPRUCES = [[5, false], [9, false], [13, true], [17, true]]
+// Spring and autumn: the snow is off the boughs (and in autumn two trees in
+// five are larches, turned gold), and the low heath shows its colours.
+const THAWED = SEASON.blossom || SEASON.leaves
+const boughPicture = () => SEASON.leaves ? paleTexture('tundra-bough', boughTexture(), { keep: 0.1 }) : SEASON.blossom ? boughTexture() : ladenBoughTexture()
 const spruceShape = (seed, near) => prebuilt(`tundra-fir:${seed}`, () => firGeometry(seed, { near }))
 const mountainShape = key => prebuilt(`tundra-mountains:${key}`, () => mountainGeometry(MOUNTAINS[key]))
 prebuildWhenIdle([...ROCKS.map(([seed, options]) => () => rockShape(seed, options)), ...SPRUCES.map(([seed, fine]) => () => spruceShape(seed, fine)),
-    () => mountainShape('far'), () => mountainShape('near'), () => prebuilt('tundra-snowfield', snowfield), snowTexture, snowPropTexture, rockTexture, barkTexture, ladenBoughTexture,
+    () => mountainShape('far'), () => mountainShape('near'), () => prebuilt('tundra-snowfield', snowfield), snowTexture, snowPropTexture, rockTexture, barkTexture, boughPicture,
     iceTexture, glacierTexture])
 
 // ---------------------------------------------------------------- materials
@@ -740,10 +745,11 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
         })
     }, [])
     const logGeometry = useMemo(() => firewoodGeometry(), [])
+    // (Drawn from both sides only to share the lit tent's shader.)
     // Bark charred black toward both ends, with embers glowing in the cracks
     // of the ends in the coals; they brighten when the fire is stoked.
     const charred = useMemo(() => new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: 0.95, emissive: '#ff5a14', emissiveMap: emberTexture(),
-        emissiveIntensity: 0.7 }), [bark])
+        emissiveIntensity: 0.7, side: THREE.DoubleSide }), [bark])
     useFrame(({ clock }) => {
         const t = clock.elapsedTime
         for (const flame of flames) flame.uniforms.surge.value = stoke.current.surge
@@ -901,7 +907,7 @@ function IceMonolith({ screen, photo, portal, rimMaterial, crystals }) {
 
 function Spruces({ quality }) {
     const variants = SPRUCES.map(([seed, fine]) => spruceShape(seed, fine))
-    const material = useMemo(() => windyFoliage(ladenBoughTexture(), { air: TUNDRA_AIR, bend: [0.006, 1.1, 0.02], through: 0 }, { emissive: '#16304a', emissiveIntensity: 0.3, roughness: 0.9, envMapIntensity: 0.2, color: '#e4efff' }), [])
+    const material = useMemo(() => windyFoliage(boughPicture(), { air: TUNDRA_AIR, bend: [0.006, 1.1, 0.02], through: 0 }, { emissive: '#16304a', emissiveIntensity: 0.3, roughness: 0.9, envMapIntensity: 0.2, color: '#e4efff' }), [])
     useFrame(({ clock }) => { TUNDRA_AIR.time.value = clock.elapsedTime })
     const groups = useMemo(() => {
         const random = seeded(55)
@@ -920,7 +926,7 @@ function Spruces({ quality }) {
             const h = 5 + random() * 8
             const tone = 0.85 + random() * 0.3
             result[(placed % 2) + (placed < total * 0.25 ? 2 : 0)].push({ position: [x, ground - 0.2, z], rotation: [0, random() * 6, (random() - 0.5) * 0.06], scale: [h * 0.85, h, h * 0.85],
-                color: new THREE.Color(tone, tone, tone * 1.04) })
+                color: SEASON.leaves ? new THREE.Color(['#ffb01c', '#355a34', '#ff8e18', '#2e5034', '#406236'][placed % 5]).multiplyScalar(tone * (placed % 5 % 2 || placed % 5 === 4 ? 1.1 : 2.6)) : new THREE.Color(tone, tone, tone * 1.04).multiplyScalar(SEASON.blossom ? 1.7 : 1) })
             placed += 1
         }
         return result
@@ -1159,6 +1165,15 @@ function shrubGeometry(seed) {
         parts.push([new THREE.CylinderGeometry(0.002, 0.006, length * 0.4, 3).translate(0, length * 0.2, 0)
             .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, direction.clone().lerp(fork, 0.6).normalize())).translate(at.x, at.y, at.z), C('#4a3d30')])
     }
+    // Dwarf birch and bearberry burning red; or saxifrage opening through the snow, the willows in bud.
+    if (THAWED) for (let leaf = 0; leaf < 22; leaf += 1) {
+        const angle = random() * Math.PI * 2
+        const low = SEASON.blossom && leaf < 15
+        const reach = low ? 0.16 + random() * 0.3 : 0.1 + random() * 0.26
+        const y = low ? 0.19 - reach * 0.2 + random() * 0.05 : 0.16 + random() * 0.26
+        const colour = SEASON.leaves ? ['#e8321a', '#c81e1a', '#f0761e', '#f0b02a'][leaf % 4] : low ? ['#d84ac8', '#b83ae0', '#f08ae0'][leaf % 3] : '#b8d85a'
+        parts.push([new THREE.OctahedronGeometry(low ? 0.044 : 0.042).scale(low ? 1 : 0.6, 0.4, 1).rotateX(random() * 1.4 - 0.7).rotateY(random() * 6).translate(Math.cos(angle) * reach, y, Math.sin(angle) * reach), C(colour)])
+    }
     return bake(parts)
 }
 
@@ -1176,7 +1191,7 @@ function CampDetails({ theme, quality, bark, snowProp }) {
         for (const point of trail) avoid.push([point.x, point.z, 1.1])
         const items = [[], []]
         let tries = 0
-        while (items[0].length + items[1].length < (quality === 'high' ? 70 : 32) && tries < 600) {
+        while (items[0].length + items[1].length < (quality === 'high' ? 70 : 32) * (THAWED ? 1.35 : 1) && tries < 900) {
             tries += 1
             const x = (random() - 0.5) * 35
             const z = -1.5 - random() * 37

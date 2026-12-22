@@ -505,6 +505,11 @@ function cityProps() {
     tank.add('p', box(0.3, 0.06, 0.3), [0.34, 3.08, 0.34], [-0.36, Math.PI / 4, 0], 1, '#3a3430')
     for (const y of [1.55, 2.05, 2.55]) tank.add('p', new THREE.CylinderGeometry(0.895, 0.895, 0.05, 14, 1, true), [0, y, 0], [0, 0, 0], 1, '#2a2826')
     tank.add('p', new THREE.ConeGeometry(0.95, 0.55, 14), [0, 3.05, 0], [0, 0, 0], 1, '#4a4440')
+    // Streets away in the haze only its outline shows: legs, drum and roof.
+    const farTank = partsBuilder()
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) farTank.add('p', new THREE.CylinderGeometry(0.07, 0.07, 1.2, 3, 1, true), [x * 0.62, 0.6, z * 0.62], [0, 0, 0], 1, '#2e2c2a')
+    farTank.add('p', new THREE.CylinderGeometry(0.87, 0.87, 1.56, 9, 1, true), [0, 2.0, 0], [0, 0, 0], 1, '#72543a')
+    farTank.add('p', new THREE.ConeGeometry(0.95, 0.55, 9), [0, 3.05, 0], [0, 0, 0], 1, '#4a4440')
     const mast = partsBuilder()
     mast.add('p', new THREE.CylinderGeometry(0.05, 0.09, 8, 5), [0, 4, 0], [0, 0, 0], 1, '#8a8c90')
     for (const y of [2.5, 4.5, 6.5]) mast.add('p', box(1.4 - y * 0.12, 0.05, 0.05), [0, y, 0], [0, y, 0], 1, '#8a8c90')
@@ -518,7 +523,7 @@ function cityProps() {
     const kept = Array.from({ length: normal.count / 3 }, (_, face) => face).filter(face => normal.getY(face * 3) > -0.5)
     wall.setIndex(kept.flatMap(face => [face * 3, face * 3 + 1, face * 3 + 2]))
     parapet.add('p', wall, [0, 0, 0], [0, 0, 0], 1, '#5a5660')
-    return { tank: tank.build().p, mast: mast.build().p, parapet: parapet.build().p }
+    return { tank: tank.build().p, farTank: farTank.build().p, mast: mast.build().p, parapet: parapet.build().p }
 }
 
 // Near towers that rise past this roof, each carrying a big neon sign.
@@ -545,14 +550,15 @@ function City({ quality, life }) {
         uniforms.sky.value.copy(life.top)
         uniforms.haze.value.copy(NIGHT_HAZE).lerp(life.horizon, Math.min(1, life.day * 1.2) * 0.8).lerp(life.storm, life.rain * 0.4)
     })
-    const { towers, beacons, tanks, masts, parapets } = useMemo(() => {
+    const { towers, beacons, tanks, farTanks, masts, parapets } = useMemo(() => {
         const random = seeded(99)
         const towers = []
         const parapets = []
         const beacons = []
         const tanks = []
+        const farTanks = []
         const masts = []
-        const lists = [towers, parapets, tanks, masts, beacons]
+        const lists = [towers, parapets, tanks, farTanks, masts, beacons]
         const count = quality === 'high' ? 340 : 160
         // This roof is high up: nearby blocks sit well below it, and only
         // distant towers rise past it, so the city spreads out underfoot.
@@ -592,7 +598,7 @@ function City({ quality, life }) {
             }
             // A timber water tank on stilts, or a radio mast, on some roofs.
             const spot = new THREE.Vector2((random() - 0.5) * width * 0.5, (random() - 0.5) * depth * 0.5).rotateAround(new THREE.Vector2(), -rotation[1])
-            if (random() < 0.35) tanks.push({ position: [x + spot.x, roof, z + spot.y], scale: 1.4 + random() * 1.2, rotation })
+            if (random() < 0.35) (radius < 62 ? tanks : farTanks).push({ position: [x + spot.x, roof, z + spot.y], scale: 1.4 + random() * 1.2, rotation })
             else if (random() < 0.3) masts.push({ position: [x - spot.x, roof, z - spot.y], scale: [1, 0.7 + random() * 0.9, 1], rotation: [0, random() * 3, 0] })
             if (roof > 18 && random() < 0.6) beacons.push([x, roof + 1.5, z])
             // Nothing stands in the expressway's way: the building goes whole, with all that is on its roof.
@@ -602,7 +608,7 @@ function City({ quality, life }) {
             towers.push({ position, scale: size })
             beacons.push([position[0], position[1] + size[1] / 2 + 1.2, position[2]])
         }
-        return { towers, beacons, tanks, masts, parapets }
+        return { towers, beacons, tanks, farTanks, masts, parapets }
     }, [quality])
     // Towers without their floors (always far underground).
     const box = useMemo(() => {
@@ -625,6 +631,7 @@ function City({ quality, life }) {
     return <group>
         <Instances geometry={box} material={material} items={towers} />
         <Instances geometry={props.tank} material={propMaterial} items={tanks} />
+        <Instances geometry={props.farTank} material={propMaterial} items={farTanks} />
         <Instances geometry={props.mast} material={propMaterial} items={masts} />
         <Instances geometry={props.parapet} material={propMaterial} items={parapets} />
         <Expressway uniforms={material.uniforms} fragment={CITY_PROP} quality={quality} />
@@ -1075,7 +1082,7 @@ const PUDDLES = [
 const MIRRORED = [{ position: [13.6, 1.96, -11], width: 2.4, height: 0.8, axis: 'x', colour: '#ff3d9a', power: 1.5 }, { position: [-7.1, 3.68, -6.8], width: 2.5, height: 0.8, axis: 'x', colour: '#ffa42a', power: 1.4 },
     { position: [-28.4, 7, -14], width: 3.4, height: 11, axis: 'x', colour: '#ff3d9a', power: 0.9 }, { position: [29.4, 9, -30], width: 10, height: 3, axis: 'x', colour: '#3fe0ff', power: 0.9 }]
 const FRAME_COLOURS = ['#ff3aa6', '#2fd6ff']
-function Puddles({ puddles }) {
+function Puddles({ puddles, sky = null }) {
     const geometry = useMemo(() => {
         const random = seeded(4)
         const shape = new THREE.Shape()
@@ -1096,6 +1103,8 @@ function Puddles({ puddles }) {
     }, [])
     const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8f8aa8', roughness: 0.05, metalness: 1, envMap: neonEnvironment(), envMapIntensity: 0.8,
         alphaMap: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
+    // On phones (no mirror laid over them) they take the day's sky themselves: what they reflect is painted for the night.
+    useFrame(() => { if (sky) material.emissive.copy(sky.top).lerp(sky.horizon, 0.4).multiplyScalar(0.62 * sky.day) })
     const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.01, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
     return <Instances geometry={geometry} material={material} items={items} />
 }
@@ -1257,7 +1266,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         <mesh material={roofDetail} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.004, ROOF.z]} renderOrder={-1}>
             <planeGeometry args={[ROOF.width, ROOF.length]} />
         </mesh>
-        <Puddles puddles={puddles} />
+        <Puddles puddles={puddles} sky={quality === 'high' ? null : life} />
         {quality === 'high' && <WetMirror area={[0, ROOF.z, ROOF.width, ROOF.length]} puddles={PUDDLES} screen={world.screen} photo={photo} signs={MIRRORED} edges={FRAME_COLOURS} damp={0.5} state={life.wet} strength={1.9} />}
         <PuddleSplash puddles={puddles} scope={world} active={visible} />
         {quality === 'high' && !season.snow && <RainRipples width={theme.width} length={theme.length} life={life} />}

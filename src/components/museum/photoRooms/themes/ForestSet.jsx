@@ -5,6 +5,7 @@ import { Glow, PhotoScreen, blurredLayer, paintedTexture, reliefMaps, rockGeomet
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { asset, board, compose, fitText, merge, part, pick } from './forestZenGeometry'
+import { SEASON } from './forestSeasons'
 import { MOSS, barkUV, birdhouseAt, mossy, trunkGeometry, woodUV } from './forestShapes'
 import { detailed } from './roomSurfaces'
 
@@ -398,7 +399,7 @@ function buildShrine(width, height, y) {
                 const position = geometry.getAttribute('position')
                 for (let index = 0; index < uv.count; index += 1) uv.setXY(index, position.getX(index) / 2.6 + course * 0.31, 0.2 + course * 0.2 + position.getZ(index) * side * -0.5)
                 shakeParts.push(part(geometry, compose([0, at.y, at.z], [tilt - side * 0.04, 0, 0]), new THREE.Color('#ffffff').multiplyScalar(0.9 + random() * 0.15),
-                    (color, point, n) => color.lerp(MOSS, THREE.MathUtils.clamp(0.35 * Math.max(0, n.y) * (0.5 + 0.5 * Math.sin(point.x * 2.3 + course)), 0, 0.4))))
+                    (color, point, n) => color.lerp(MOSS, THREE.MathUtils.clamp((SEASON.snow ? 1.3 : 0.35) * Math.max(0, n.y) * (0.5 + 0.5 * Math.sin(point.x * 2.3 + course)), 0, SEASON.snow ? 0.9 : 0.4))))
             }
             // Bargeboards along the gable ends.
             for (const end of [-1, 1]) {

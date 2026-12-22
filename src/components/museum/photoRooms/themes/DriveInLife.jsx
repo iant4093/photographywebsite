@@ -6,7 +6,7 @@ import { glowTexture, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useRoomLights } from './roomLife'
 import { LightStrings } from './DriveInRooftopMotion'
-import { SkyFlyer } from './SkyLife'
+import { SeasonFall, SkyFlyer } from './SkyLife'
 import { flutter, inFrame } from './DriveInReel'
 import './roomSounds'
 
@@ -345,13 +345,14 @@ function FestiveBulbs({ stand }) {
 
 // ------------------------------------------------------------------ all of it
 
-export default function DriveInLife({ states, visible, sky, anchor, life, season, screen, booth, stand }) {
+export default function DriveInLife({ states, visible, quality, sky, anchor, life, season, screen, booth, stand }) {
     const reduced = useMemo(() => prefersReducedMotion(), [])
     return <group>
         <DriveInSky sky={sky} anchor={anchor} life={life} visible={visible} />
         <ProjectorHiccup state={states['drive-in-hiccup']} life={life} at={booth} reduced={reduced} />
         <Fireworks state={states['drive-in-fireworks']} life={life} screen={screen} reduced={reduced} />
         <Plane state={states['drive-in-plane']} />
+        <SeasonFall season={season} low={[-20, 0, -46]} high={[20, 9, -1]} count={quality === 'high' ? 240 : 90} wind={0.8} level={() => 0.4 + 0.35 * life.dusk} />
         {season.festive && <FestiveBulbs stand={stand} />}
     </group>
 }

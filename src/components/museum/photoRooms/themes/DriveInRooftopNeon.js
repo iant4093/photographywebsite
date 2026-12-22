@@ -33,6 +33,42 @@ const GLYPHS = {
     4: [0.64, [[0.74, 0], [0.74, 1], [0, 0.3], [1, 0.3]]],
     '-': [0.4, [[0, 0.5], [1, 0.5]]],
 }
+// A sign writer's script, for one long tube a word: points the glass passes
+// through, each letter handing on to the next a little above the line (x-height
+// 0.5, tall letters 1). [width, points, extra strokes].
+const SCRIPT = {
+    S: [0.7, [[0.66, 0.8], [0.52, 1], [0.27, 0.97], [0.16, 0.77], [0.3, 0.57], [0.51, 0.36], [0.44, 0.08], [0.19, 0], [0.01, 0.13], [0.07, 0.25]]],
+    a: [0.6, [[0, 0.08], [0.2, 0.36], [0.38, 0.47], [0.22, 0.5], [0.06, 0.34], [0.05, 0.13], [0.17, 0], [0.33, 0.13], [0.42, 0.47], [0.4, 0.16], [0.47, 0.01], [0.6, 0.08]]],
+    c: [0.5, [[0, 0.08], [0.12, 0.34], [0.28, 0.5], [0.38, 0.42], [0.25, 0.48], [0.1, 0.34], [0.08, 0.13], [0.2, 0], [0.36, 0.02], [0.5, 0.08]]],
+    g: [0.6, [[0, 0.08], [0.2, 0.36], [0.38, 0.47], [0.22, 0.5], [0.06, 0.34], [0.05, 0.13], [0.17, 0], [0.33, 0.13], [0.42, 0.47], [0.4, 0], [0.35, -0.3], [0.2, -0.38], [0.1, -0.27], [0.26, -0.09], [0.6, 0.08]]],
+    h: [0.56, [[0, 0.08], [0.16, 0.6], [0.25, 0.94], [0.17, 1.02], [0.09, 0.75], [0.08, 0.02], [0.13, 0.3], [0.26, 0.5], [0.37, 0.4], [0.35, 0.12], [0.43, 0.01], [0.56, 0.08]]],
+    i: [0.34, [[0, 0.08], [0.13, 0.48], [0.11, 0.14], [0.19, 0.01], [0.34, 0.08]], [[0.13, 0.68], [0.17, 0.75]]],
+    k: [0.52, [[0, 0.08], [0.16, 0.6], [0.25, 0.94], [0.17, 1.02], [0.09, 0.75], [0.08, 0.02], [0.13, 0.3], [0.28, 0.5], [0.36, 0.41], [0.27, 0.29], [0.14, 0.25], [0.27, 0.17], [0.37, 0.01], [0.52, 0.08]]],
+    l: [0.34, [[0, 0.08], [0.17, 0.55], [0.26, 0.92], [0.18, 1.02], [0.09, 0.72], [0.1, 0.16], [0.19, 0.01], [0.34, 0.08]]],
+    n: [0.58, [[0, 0.08], [0.09, 0.48], [0.1, 0.26], [0.09, 0.02], [0.14, 0.3], [0.28, 0.5], [0.39, 0.4], [0.37, 0.12], [0.45, 0.01], [0.58, 0.08]]],
+    r: [0.44, [[0, 0.08], [0.11, 0.53], [0.18, 0.44], [0.3, 0.46], [0.27, 0.2], [0.32, 0.02], [0.44, 0.08]]],
+    s: [0.44, [[0, 0.08], [0.21, 0.52], [0.25, 0.36], [0.34, 0.15], [0.23, 0], [0.07, 0.06], [0.23, 0.01], [0.44, 0.08]]],
+    t: [0.38, [[0, 0.08], [0.15, 0.55], [0.2, 0.9], [0.14, 0.5], [0.13, 0.14], [0.22, 0.01], [0.38, 0.08]], [[-0.03, 0.62], [0.36, 0.66]]],
+}
+const SLANT = 0.26
+export const scriptWidth = text => [...text].reduce((sum, letter) => sum + SCRIPT[letter][0], 0)
+
+// A smooth line through `points` (Catmull-Rom), leaning like handwriting.
+function flowing(points, steps = 3) {
+    const line = []
+    points.forEach((point, at) => {
+        const next = points[at + 1]
+        if (!next) { line.push(point); return }
+        const [before, after] = [points[at - 1] ?? point, points[at + 2] ?? next]
+        for (let step = 0; step < steps; step += 1) {
+            const t = step / steps
+            line.push([0, 1].map(axis => 0.5 * (2 * point[axis] + (next[axis] - before[axis]) * t + (2 * before[axis] - 5 * point[axis] + 4 * next[axis] - after[axis]) * t * t
+                + (3 * point[axis] - before[axis] - 3 * next[axis] + after[axis]) * t * t * t)))
+        }
+    })
+    return line.map(([x, y]) => [x + y * SLANT, y])
+}
+
 const GAP = 0.24
 const SPACE = 0.42
 export const neonWidth = text => [...text].reduce((sum, letter) => sum + (GLYPHS[letter]?.[0] ?? SPACE) + GAP, -GAP)
@@ -88,8 +124,9 @@ function bentTube(path, radius, depth, sides = 6) {
 // colour } (centred at x, y) or, `vertical`, stacked letters; `border`
 // adds a tube round the edge ({ width, height, colour }). `faults` names the
 // letters (by place in the sign) that are on their way out. `runs` are bare
-// lengths of tube ({ points, colour, fault }).
-export function neonGeometry({ lines = [], runs = [], border = null, tube = 0.018, stand = 0.05, faults = [], seed = 1 }) {
+// lengths of tube ({ points, colour, fault }). `scripts` are words in one long
+// flowing tube ({ text, x, y (its baseline), height, colour, fault, swash }), its capital on its own.
+export function neonGeometry({ lines = [], runs = [], scripts = [], border = null, tube = 0.018, stand = 0.05, faults = [], seed = 1 }) {
     const parts = []
     const halo = { position: [], corner: [], colour: [], cell: [], index: [] }
     const tint = new THREE.Color()
@@ -130,6 +167,27 @@ export function neonGeometry({ lines = [], runs = [], border = null, tube = 0.01
             number += 1
         })
     }
+    for (const { text, x = 0, y = 0, height, colour, fault = 0.1, swash = false } of scripts) {
+        const cell = [((number + 1) * 0.6180339 + seed * 0.317) % 1, fault]
+        const wide = scriptWidth(text)
+        const at = ([px, py]) => [x + (px - wide / 2 - SLANT * 0.3) * height, y + py * height]
+        const lengths = [[]]
+        let pen = 0
+        for (const letter of text) {
+            const [advance, points, ...extra] = SCRIPT[letter]
+            const here = list => list.map(([px, py]) => [px + pen, py])
+            // A capital stands alone; small letters run on from one another.
+            if (letter === letter.toUpperCase()) lengths.unshift(here(points))
+            else lengths.at(-1).push(...here(lengths.at(-1).length ? points.slice(1) : points))
+            extra.forEach(stroke => lengths.unshift(here(stroke)))
+            const [cx, cy] = at([pen + advance / 2 + SLANT * 0.3, 0.38])
+            card(cx, cy, (advance + 0.95) * height, height * 2.1, colour, cell)
+            pen += advance
+        }
+        if (swash) lengths.unshift([[wide * 0.98, -0.16], [wide * 0.8, -0.2], [wide * 0.45, -0.16], [wide * 0.16, -0.24], [wide * 0.05, -0.34], [wide * 0.2, -0.36], [wide * 0.5, -0.27]])
+        lengths.filter(points => points.length).forEach(points => bend(flowing(points).map(at), colour, cell))
+        number += 1
+    }
     runs.forEach(({ points, colour, fault }, at) => {
         const cell = [((at + 1) * 0.6180339 + seed * 0.317) % 1, fault ? 0.5 : 0.02]
         bend(points, colour, cell)
@@ -154,8 +212,7 @@ export function neonGeometry({ lines = [], runs = [], border = null, tube = 0.01
 }
 
 // How lit a tube is: a mains hum, and now and then a letter that drops out,
-// buzzes and catches again. The same sum in the shaders and here (for the
-// painted script signs). `fault` is how often a spell goes wrong.
+// buzzes and catches again. `fault` is how often a spell goes wrong.
 export const NEON_GLSL = /* glsl */`
 float neonToss(float at) { return fract(sin(at * 12.9898) * 43758.5453); }
 float neonLevel(float time, float seed, float fault, float calm) {
@@ -167,16 +224,3 @@ float neonLevel(float time, float seed, float fault, float calm) {
     float catching = into < long_ ? step(0.35 + 0.4 * (1.0 - into / long_), neonToss(floor(time * 19.0) + floor(seed * 97.0))) : 1.0;
     return mix(1.0, mix(0.07, 1.0, catching), bad) * (1.0 - (1.0 - calm) * (0.035 + 0.035 * sin(time * 43.0 + seed * 40.0)));
 }`
-const toss = at => {
-    const value = Math.sin(at * 12.9898) * 43758.5453
-    return value - Math.floor(value)
-}
-export function neonLevelAt(time, seed, fault = 0.035) {
-    const long = 5 + seed * 6
-    const lap = time / long + seed * 17
-    const spell = Math.floor(lap)
-    const into = (lap - spell) * long
-    if (toss(spell + Math.floor(seed * 911)) < 1 - fault) return 1
-    const lasts = 0.5 + 2.2 * toss(spell + 3)
-    return into >= lasts || toss(Math.floor(time * 19) + Math.floor(seed * 97)) >= 0.35 + 0.4 * (1 - into / lasts) ? 1 : 0.07
-}
