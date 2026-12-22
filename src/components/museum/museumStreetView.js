@@ -518,7 +518,7 @@ vec3 streetView(vec3 at, vec3 ray) {
             float ride = c.y > 0.45 ? 0.012 * sin(t * 9.0 + number) + 0.006 * c.x * sin(t * 2.3 + number * 2.0) : 0.0;
             vec2 cell = vec2(mod(kind, 2.0), 3.0 - floor(kind / 2.0));
             vec2 inside = vec2(c.x / CAR_CELL.x + 0.5, clamp((c.y - ride) / CAR_CELL.y, 0.004, 0.99));
-            vec4 car = c.y < 0.0 ? vec4(0.0) : textureLod(streetCars, (cell + inside) * vec2(0.5, 0.25), log2(max(fwidth(p.y) * 142.2, 1.0)));
+            vec4 car = c.y < 0.0 || c.y > 2.34 ? vec4(0.0) : textureLod(streetCars, (cell + inside) * vec2(0.5, 0.25), log2(max(fwidth(p.y) * 142.2, 1.0)));
             vec3 paint = car.rgb / max(car.a, 0.05);
             vec2 hub = vec2(abs(c.x) - 1.36, c.y - 0.34);
             float spoke = atan(hub.y, (c.x > 0.0 ? 1.0 : -1.0) * hub.x) * 5.0 + t * speed / 0.34 * 5.0;
