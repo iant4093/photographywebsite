@@ -552,6 +552,7 @@ function City({ quality, life }) {
         const beacons = []
         const tanks = []
         const masts = []
+        const lists = [towers, parapets, tanks, masts, beacons]
         const count = quality === 'high' ? 340 : 160
         // This roof is high up: nearby blocks sit well below it, and only
         // distant towers rise past it, so the city spreads out underfoot.
@@ -568,6 +569,7 @@ function City({ quality, life }) {
             // Keep clear of the near neighbours.
             if (NEIGHBOURS.some(({ position }) => Math.hypot(position[0] - x, position[2] - z) < 16)) continue
             const rotation = [0, Math.round(random() * 3) * 0.1, 0]
+            const before = lists.map(list => list.length)
             towers.push({ position: [x, top - height / 2, z], scale: [width, height, depth], rotation })
             // (Parapets on the nearer roofs only: further off they are lost in the haze.)
             const near = radius < 85
@@ -593,10 +595,9 @@ function City({ quality, life }) {
             if (random() < 0.35) tanks.push({ position: [x + spot.x, roof, z + spot.y], scale: 1.4 + random() * 1.2, rotation })
             else if (random() < 0.3) masts.push({ position: [x - spot.x, roof, z - spot.y], scale: [1, 0.7 + random() * 0.9, 1], rotation: [0, random() * 3, 0] })
             if (roof > 18 && random() < 0.6) beacons.push([x, roof + 1.5, z])
+            // Nothing stands in the expressway's way: the building goes whole, with all that is on its roof.
+            if (inTheRoad(z, depth + width * 0.3, roof + 5)) lists.forEach((list, index) => { list.length = before[index] })
         }
-        // (Nothing stands in the expressway's way.)
-        const clear = list => list.filter(({ position: [, y, z], scale }) => !inTheRoad(z, Array.isArray(scale) ? scale[2] : 2, y + (Array.isArray(scale) ? scale[1] : 0)))
-        for (const list of [towers, parapets, tanks, masts]) list.splice(0, list.length, ...list.filter(item => clear([item]).length))
         for (const { position, size } of NEIGHBOURS) {
             towers.push({ position, scale: size })
             beacons.push([position[0], position[1] + size[1] / 2 + 1.2, position[2]])
