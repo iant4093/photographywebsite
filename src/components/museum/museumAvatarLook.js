@@ -19,6 +19,9 @@ export const MUSEUM_CROPPED_HAIR = Object.freeze({ m007_head: [.036, 1], m025_he
 
 const CROP_HEAD = /* glsl */`
 uniform vec2 cropHair;
+uniform vec3 bodyDetail;
+float bodyWeave;
+float bodySkin;
 float cropMask;
 float cropCell(vec2 p) {
     return fract(sin(dot(floor(p), vec2(127.1, 311.7))) * 43758.5453);
@@ -45,14 +48,35 @@ if (cropHair.x > 0.0) {
     float tufts = cropHair.y * (0.9 * cropNap(vMapUv, 420.0) + 0.9 * cropNap(vMapUv.yx, 150.0));
     // The tips catch a little light of their own, or black hair is a hole.
     diffuseColor.rgb = mix(diffuseColor.rgb, (diffuseColor.rgb + vec3(0.021, 0.017, 0.015) * cropHair.y) * (1.0 + 1.5 * tufts), cropMask);
+}
+// Cloth: threads over and under (a twill, leaning), which fade before they get
+// finer than a pixel. The photographed clothes are soft up close without them.
+bodyWeave = 0.0;
+bodySkin = bodyDetail.x;
+if (bodyDetail.y > 0.0) {
+    // Bare arms and hands share the clothes' picture: told apart by colour.
+    vec3 tone = diffuseColor.rgb + 0.004;
+    bodySkin = smoothstep(1.3, 1.45, tone.r / tone.g) * (1.0 - smoothstep(3.0, 3.6, tone.r / tone.g))
+        * smoothstep(1.08, 1.2, tone.g / tone.b) * (1.0 - smoothstep(2.5, 3.0, tone.g / tone.b)) * smoothstep(0.03, 0.07, tone.r);
+    vec2 thread = vMapUv * bodyDetail.z;
+    float seen = 1.0 - smoothstep(0.25, 0.8, max(fwidth(thread.x), fwidth(thread.y)));
+    bodyWeave = seen * (sin(6.2832 * (thread.x + thread.y * 0.5)) * 0.6 + 0.4 * sin(6.2832 * thread.y)) + 0.7 * cropNap(vMapUv, bodyDetail.z * 0.31);
+    bodyWeave *= 1.0 - bodySkin;
+    diffuseColor.rgb *= 1.0 + 0.17 * bodyDetail.y * bodyWeave;
 }`
 const CROP_NORMAL = /* glsl */`
 #include <normal_fragment_maps>
 if (cropMask > 0.0) normal = normalize(normal + cropMask * cropHair.y * (1.5 * vec3(cropNap(vMapUv, 380.0), cropNap(vMapUv + 0.31, 380.0), 0.0)
-    + 1.5 * vec3(cropNap(vMapUv + 0.17, 140.0), cropNap(vMapUv + 0.53, 140.0), 0.0)));`
+    + 1.5 * vec3(cropNap(vMapUv + 0.17, 140.0), cropNap(vMapUv + 0.53, 140.0), 0.0)));
+// Pores and fine lines on skin, so a lamp breaks up on it instead of lying there like wax.
+if (bodySkin > 0.0) normal = normalize(normal + bodySkin * (1.0 - cropMask)
+    * (vec3(cropNap(vMapUv, 760.0), cropNap(vMapUv + 0.31, 760.0), 0.0) * 0.13 + vec3(cropNap(vMapUv + 0.17, 290.0), cropNap(vMapUv + 0.53, 290.0), 0.0) * 0.05));
+if (bodyDetail.y > 0.0) normal = normalize(normal + 0.12 * bodyDetail.y * vec3(dFdx(bodyWeave), dFdy(bodyWeave), 0.0));`
 const CROP_ROUGH = /* glsl */`
 #include <roughnessmap_fragment>
-roughnessFactor = mix(roughnessFactor, 0.72, cropMask);`
+roughnessFactor = mix(roughnessFactor, 0.72, cropMask);
+// Oilier here, drier there; and drier on the whole than the scans have it.
+roughnessFactor = clamp(roughnessFactor + bodySkin * (0.05 + 0.12 * cropNap(vMapUv, 34.0)), 0.05, 1.0);`
 const CROP_LIGHT = /* glsl */`
 #include <lights_physical_fragment>
 material.specularColor *= 1.0 - 0.3 * cropMask;
@@ -61,19 +85,40 @@ material.specularF90 *= 1.0 - 0.5 * cropMask;
     material.sheenColor *= 1.0 - 0.7 * cropMask;
 #endif`
 
+// Light goes a little way into skin and comes out red: where it falls off into
+// shade the edge is warm, not grey. Worked out once from all the lamps' sum.
+const SKIN_LIGHT = /* glsl */`
+#include <lights_fragment_end>
+if (bodySkin > 0.0) {
+    float lit = dot(reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(0.02)), vec3(0.2126, 0.7152, 0.0722));
+    float edge = smoothstep(0.0, 0.05, lit) * (1.0 - smoothstep(0.05, 0.36, lit));
+    float thin = pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.0);
+    vec3 through = diffuseColor.rgb * vec3(1.0, 0.28, 0.14);
+    reflectedLight.directDiffuse *= 1.0 + bodySkin * (1.0 - cropMask) * edge * vec3(0.55, 0.06, -0.1);
+    reflectedLight.directDiffuse += bodySkin * (1.0 - cropMask) * through * (0.05 * edge + 0.16 * thin * smoothstep(0.0, 0.3, lit));
+}`
+
+// How each part is finished: x skin all over, y clothes, z threads across their texture.
+const SKIN = new Vector3(1, 0, 0)
+const CLOTH = new Vector3(0, 1, 760)
+
 // Heads and bodies both carry this (with nothing to do on most), so they go
 // on sharing one shader.
-function cropHair(material) {
+function cropHair(material, detail = SKIN) {
+    const finish = { value: detail }
+    material.userData.bodyDetail = finish
     const amount = { value: new Vector2(...(MUSEUM_CROPPED_HAIR[material.name] ?? [0, 0])) }
     material.userData.cropHair = amount
     material.onBeforeCompile = shader => {
         shader.uniforms.cropHair = amount
+        shader.uniforms.bodyDetail = finish
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\n${CROP_HEAD}`)
             .replace('#include <map_fragment>', CROP_MAP)
             .replace('#include <roughnessmap_fragment>', CROP_ROUGH)
             .replace('#include <normal_fragment_maps>', CROP_NORMAL)
             .replace('#include <lights_physical_fragment>', CROP_LIGHT)
+            .replace('#include <lights_fragment_end>', SKIN_LIGHT)
     }
     material.customProgramCacheKey = () => 'museum-avatar-crop'
 }
@@ -100,7 +145,7 @@ export function tuneMuseumAvatarMaterials(scene) {
             if (!material?.isMeshPhysicalMaterial || TUNED.has(material)) continue
             TUNED.add(material)
             if (!object.geometry.getAttribute('color')) material.vertexColors = false
-            if (/_(head|body)$/.test(material.name)) cropHair(material)
+            if (/_(head|body)$/.test(material.name)) cropHair(material, /_body$/.test(material.name) ? CLOTH : SKIN)
             if (/_head$/.test(material.name)) {
                 material.roughness = .5
                 material.specularIntensity = .8
