@@ -205,7 +205,7 @@ export default function SharedAlbum({ theme = 'light' }) {
                 {error.securityCheck && (
                     <button
                         onClick={reopenAlbum}
-                        className="mr-3 inline-flex items-center gap-2 px-6 py-2.5 bg-charcoal border border-charcoal rounded-xl text-white font-medium hover:bg-charcoal-light transition-colors"
+                        className="shared-album-submit mr-3 inline-flex items-center gap-2 px-6 py-2.5 bg-charcoal border border-charcoal rounded-xl text-white font-medium hover:bg-charcoal-light transition-colors"
                     >
                         Try again
                     </button>
