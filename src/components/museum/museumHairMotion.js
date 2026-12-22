@@ -54,7 +54,10 @@ attribute float hairSway;
 uniform vec3 hairTrail;
 uniform vec3 hairSwing;
 uniform vec3 hairPivot;
-uniform vec3 hairFlutter;`)
+uniform vec3 hairFlutter;
+uniform vec3 hairUp;
+varying vec3 vHairOut;
+varying float vHairDepth;`)
             .replace('#include <skinning_vertex>', `#include <skinning_vertex>
 {
     vec3 fromPivot = transformed - hairPivot;
@@ -69,7 +72,46 @@ uniform vec3 hairFlutter;`)
     // Never push hair into the head or back.
     moved -= outward * min(dot(moved, outward), 0.0) * .9;
     transformed += moved;
+    // The way out of the head of hair here, round the skull and level below
+    // it, and how far out (m): what the cards are lit by.
+    vec3 outOfHair = transformed - hairPivot;
+    vHairDepth = length(outOfHair) * hairFlutter.z;
+    float above = dot(outOfHair, hairUp);
+    outOfHair -= hairUp * min(above, 0.0) * 0.82;
+    vHairOut = normalMatrix * outOfHair;
 }`)
+        // Each card is a flat strip: lit as one, it mirrors a lamp as a grey
+        // sheet. Bend its normal round the head, so light runs over the whole
+        // head of hair, and break that light into strands.
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>
+varying vec3 vHairOut;
+varying float vHairDepth;
+float hairNoise(float x) {
+    float cell = floor(x);
+    vec2 h = fract(sin(vec2(cell, cell + 1.0) * 127.1) * 43758.5453);
+    float t = fract(x);
+    return mix(h.x, h.y, t * t * (3.0 - 2.0 * t));
+}`)
+            .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+float hairWave = vMapUv.y * 9.0;
+float hairStrand = 0.55 * hairNoise(vMapUv.x * 170.0 + 0.7 * sin(hairWave)) + 0.45 * hairNoise(vMapUv.x * 410.0 - 0.5 * sin(hairWave * 1.7));
+// Darker where locks part and down between them.
+float hairShade = mix(0.62, 1.16, smoothstep(0.15, 0.85, hairStrand)) * mix(0.66, 1.0, smoothstep(0.082, 0.122, vHairDepth));
+diffuseColor.rgb *= hairShade;
+roughnessFactor = mix(0.62, 0.36, hairStrand);`)
+            .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+normal = normalize(mix(normal, normalize(vHairOut), 0.84));
+// Cards are cut from the texture every which way, so take the strands'
+// direction from the head as well: down from the crown. The highlight then
+// stretches across them all alike, one band round the head.
+vec3 downHair = (viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz;
+downHair = normalize(downHair - normal * dot(downHair, normal) + vec3(1e-4));
+tbn[0] = downHair;
+tbn[1] = cross(normal, downHair);
+tbn[2] = normal;`)
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance *= hairShade;`)
     }
     material.customProgramCacheKey = () => 'museum-hair-sway'
 }
@@ -92,7 +134,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     const restDown = DOWN.clone().applyQuaternion(headRest.clone().invert())
     let longest = 0
     const uniforms = { hairTrail: { value: new Vector3() }, hairSwing: { value: new Vector3() }, hairPivot: { value: new Vector3() },
-        hairFlutter: { value: new Vector3() } }
+        hairFlutter: { value: new Vector3() }, hairUp: { value: new Vector3(0, 1, 0) } }
     const materials = []
     for (const mesh of meshes) {
         const result = hairWeights(mesh, head, skullRest)
@@ -212,6 +254,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
                 toLocal.copy(mesh.matrixWorld).invert()
                 toLocalDirection.setFromMatrix4(toLocal)
                 const scale = mesh.matrixWorld.getMaxScaleOnAxis()
+                uniforms.hairUp.value.set(0, 1, 0).applyMatrix3(toLocalDirection).normalize()
                 uniforms.hairPivot.value.copy(skull).applyMatrix4(toLocal)
                 uniforms.hairTrail.value.copy(trail).applyMatrix3(toLocalDirection)
                 uniforms.hairSwing.value.copy(swing).applyMatrix3(toLocalDirection).multiplyScalar(scale)

@@ -1,7 +1,7 @@
 import { Color, Quaternion, SphereGeometry, MeshBasicMaterial, Mesh, Vector3 } from 'three'
 
 const TUNED = new WeakSet()
-const SKIN_SHEEN = new Color('#7a5446')
+const SKIN_SHEEN = new Color('#a8553c')
 const HAIR_ANISOTROPY = .8
 // Strands run down the hair texture (along v), across the tangent.
 const HAIR_STRAND_ROTATION = Math.PI / 2
@@ -18,11 +18,11 @@ export function tuneMuseumAvatarMaterials(scene) {
             if (!material?.isMeshPhysicalMaterial || TUNED.has(material)) continue
             TUNED.add(material)
             if (/_head$/.test(material.name)) {
-                material.roughness = .62
-                material.specularIntensity = .55
+                material.roughness = .5
+                material.specularIntensity = .8
                 material.sheenColor.copy(SKIN_SHEEN)
-                material.sheenRoughness = .5
-                material.emissiveIntensity = .74
+                material.sheenRoughness = .42
+                material.emissiveIntensity = .6
             } else if (/_opacity$/.test(material.name)) {
                 // Hair: a highlight stretched across the strands (anisotropic,
                 // as light runs along each fibre) and less of the flat glow, so
@@ -34,8 +34,8 @@ export function tuneMuseumAvatarMaterials(scene) {
                 material.sheenRoughness = .42
                 material.emissiveIntensity = .52
             } else if (/_body$/.test(material.name)) {
-                material.emissiveIntensity = .8
-                material.sheenRoughness = .7
+                material.emissiveIntensity = .66
+                material.sheenRoughness = .6
             }
             material.needsUpdate = true
         }
