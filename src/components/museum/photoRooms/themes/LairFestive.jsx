@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { InstanceColors, signTexture, surfaceDetail } from '../kit'
 import { bodyGeometry, prefersReducedMotion } from './roomAmbience'
 import { alarmLevel } from './LairSilo'
+import { whiteDot } from './LairReefShapes'
 
 // Late December in the lair (fetched only then): the henchmen have stood a
 // little tree in an ammunition tin on the command desk, a rocket where the
@@ -61,7 +62,8 @@ function bowParts() {
 export default function LairFestive({ desk: [x, z, , turn], torpedo, alarm }) {
     const { tree, bow, bulb, paint, glow, label } = useMemo(() => ({
         tree: treeParts(), bow: bowParts(), bulb: new THREE.SphereGeometry(0.017, 8, 6),
-        paint: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.15, roughness: 0.5 }), 'paintedMetal', { local: true, chips: 0, rust: 0 }),
+        // (The gondola's own finish, so it is the same shader.)
+        paint: surfaceDetail(new THREE.MeshStandardMaterial({ map: whiteDot(), vertexColors: true, metalness: 0.15, roughness: 0.5 }), 'paintedMetal', { local: true }),
         glow: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
         label: new THREE.MeshBasicMaterial({ color: '#b8b0a0', side: THREE.DoubleSide, map: signTexture('lair-gift-label', 256, 128, (context, width, height) => {
             context.fillStyle = '#f2e6c8'

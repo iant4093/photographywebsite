@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { InstanceColors, surfaceDetail } from '../kit'
 import { bodyGeometry, prefersReducedMotion } from './roomAmbience'
 import { RIGGING, wreckMatrix } from './ReefDeep'
+import { whiteDot } from './LairReefShapes'
 
 // Late December under the sea (fetched only then): the diving helmet has a
 // felt hat on, and whoever still keeps a light burning in the wreck has
@@ -32,7 +33,7 @@ function hatParts() {
 }
 
 export function HelmetHat() {
-    const { hat, felt } = useMemo(() => ({ hat: hatParts(), felt: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), 'stone', { local: true, scale: 30, pits: 0.3, grime: 0.15 }) }), [])
+    const { hat, felt } = useMemo(() => ({ hat: hatParts(), felt: surfaceDetail(new THREE.MeshStandardMaterial({ map: whiteDot(), vertexColors: true, roughness: 0.8 }), 'stone', { scale: 30, pits: 0.3, grime: 0.15 }) }), [])
     useLayoutEffect(() => () => { hat.dispose(); felt.dispose() }, [hat, felt])
     return <mesh geometry={hat} material={felt} position={[0, 0.72, -0.03]} rotation={[-0.12, -0.5, -0.1]} />
 }
