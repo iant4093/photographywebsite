@@ -28,10 +28,11 @@ vi.mock('../utils/useMediaExpiryRefresh', () => ({
   },
 }))
 vi.mock('@marsidev/react-turnstile', () => ({
-  Turnstile: ({ onSuccess, onExpire, onError, options }) => <div data-action={options.action}>
+  Turnstile: ({ onSuccess, onExpire, onError, options, scriptOptions }) => <div data-action={options.action}>
     <button onClick={() => onSuccess('verified-token')}>Solve security check</button>
     <button onClick={onExpire}>Expire security check</button>
     <button onClick={onError}>Fail security check</button>
+    <button onClick={() => scriptOptions.onError()}>Block security check</button>
   </div>,
 }))
 vi.mock('framer-motion', () => {
@@ -174,20 +175,23 @@ describe('SharedAlbum access and gallery', () => {
     const submit = screen.getByRole('button', { name: 'Access Gallery' })
     expect(submit).toHaveClass('shared-album-submit')
     expect(submit).toBeDisabled()
+    expect(screen.queryByText(/quick check/)).toBeNull()
     fireEvent.change(screen.getByPlaceholderText(/xY7bQk9P/), { target: { value: ' https://site.test/sharedalbum/my-code/ ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Expire security check' }))
     fireEvent.click(screen.getByRole('button', { name: 'Fail security check' }))
-    expect(screen.getByRole('button', { name: 'Access Gallery' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: 'Solve security check' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Access Gallery' })).toBeEnabled())
+    // The code can be submitted before the hidden check has finished.
+    expect(screen.getByRole('button', { name: 'Access Gallery' })).toBeEnabled()
     fireEvent.click(screen.getByRole('button', { name: 'Access Gallery' }))
+    expect(await screen.findByText('Opening gallery…')).toBeInTheDocument()
+    expect(api.fetchSharedAlbum).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Solve security check' }))
     expect(await screen.findByRole('heading', { name: 'Shared Photos' })).toBeInTheDocument()
     expect(api.fetchSharedAlbum).toHaveBeenCalledWith('my-code', 'verified-token', expect.objectContaining({ signal: expect.any(AbortSignal) }))
   })
 
   it('loads a bookmarked share, navigates the photo lightbox, refreshes, and downloads', async () => {
     renderShared('/sharedalbum/code-1')
-    expect(screen.getByRole('heading', { name: 'Verify Access' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Opening gallery…')
     fireEvent.click(screen.getByRole('button', { name: 'Solve security check' }))
     await screen.findByRole('heading', { name: 'Shared Photos' })
     const first = screen.getByRole('img', { name: 'Item 1 from Shared Photos' })
@@ -229,13 +233,16 @@ describe('SharedAlbum access and gallery', () => {
     expect(screen.getByRole('heading', { name: 'Shared Photos' })).toBeInTheDocument()
   })
 
-  it('requires a fresh security check when protected media expires', async () => {
+  it('reopens the album with a fresh security check when protected media expires', async () => {
     renderShared('/sharedalbum/code-1')
     fireEvent.click(screen.getByRole('button', { name: 'Solve security check' }))
     await screen.findByText('Shared Photos')
     act(() => refresh.callback())
-    expect(screen.getByText(/gallery session expired/i)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Verify Access' })).toBeInTheDocument()
+    expect(screen.getByText('Opening gallery…')).toBeInTheDocument()
+    expect(api.fetchSharedAlbum).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: 'Solve security check' }))
+    expect(await screen.findByText('Shared Photos')).toBeInTheDocument()
+    expect(api.fetchSharedAlbum).toHaveBeenCalledTimes(2)
   })
 
   it('checks one original with the share grant while retaining verification and selection', async () => {
@@ -253,8 +260,7 @@ describe('SharedAlbum access and gallery', () => {
     expect(api.requestSharedOriginalComparison).toHaveBeenCalledWith('code-1', 'p2', { signal: expect.any(AbortSignal) })
     expect(screen.getByText('2 / 2')).toBeInTheDocument()
     expect(screen.getByAltText(/^Photograph \d/)).toHaveAttribute('src', 'https://x.test/p2-full')
-    expect(screen.queryByText(/gallery session expired/i)).toBeNull()
-    expect(screen.queryByRole('heading', { name: 'Verify Access' })).toBeNull()
+    expect(screen.queryByText('Opening gallery…')).toBeNull()
     expect(refresh.request).not.toHaveBeenCalled()
     expect(api.fetchSharedAlbum).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole('button', { name: 'Previous photo' }))
@@ -292,9 +298,13 @@ describe('SharedAlbum access and gallery', () => {
 
   it('handles security-widget and album errors and returns to code entry', async () => {
     renderShared('/sharedalbum/bad')
-    fireEvent.click(screen.getByRole('button', { name: 'Fail security check' }))
-    expect(screen.getByRole('heading', { name: 'Link Invalid' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Try another code' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Block security check' }))
+    expect(await screen.findByRole('heading', { name: 'Gallery Not Opened Yet' })).toBeInTheDocument()
+    expect(screen.getByText(/security check couldn’t load/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(screen.getByText('Opening gallery…')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Block security check' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Try another code' }))
     expect(screen.getByRole('heading', { name: 'View Shared Album' })).toBeInTheDocument()
 
     api.fetchSharedAlbum.mockRejectedValueOnce(new Error('Invalid share code'))

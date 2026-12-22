@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { useAuth } from '../context/auth'
-import { Turnstile } from '@marsidev/react-turnstile'
 import { motion as Motion } from 'framer-motion'
+import SecurityCheck from '../components/SecurityCheck'
 import { getPasskeyAssertion, passkeyErrorMessage, passkeysSupported } from '../utils/passkeys'
 import { normalizeEmail, prefersPasskey, rememberLoginMethod } from '../utils/loginMethodHint'
 
@@ -39,7 +39,7 @@ function Login({ theme = 'light' }) {
     const { login, completeNewPassword, completeMfa, startPasskeyLogin, completePasskeyLogin, user, isAdmin } = useAuth()
     const navigate = useNavigate()
     const location = useLocation()
-    const turnstileRef = useRef()
+    const securityCheck = useRef(null)
 
     const [email, setEmail] = useState('')
     // 'email' asks for the address; 'password' and 'passkey' are the two
@@ -56,10 +56,6 @@ function Login({ theme = 'light' }) {
     const [passkeysAvailable] = useState(passkeysSupported)
     const [error, setError] = useState('')
     const [submitting, setSubmitting] = useState(false)
-    const [turnstile, setTurnstile] = useState({ theme, token: null })
-    const [turnstileVisible, setTurnstileVisible] = useState(false)
-    const turnstileToken = turnstile.theme === theme ? turnstile.token : null
-    const setTurnstileToken = token => setTurnstile({ theme, token })
     const authenticationRequest = useRef(null)
     const passwordInput = useRef(null)
     useEffect(() => () => authenticationRequest.current?.abort(), [])
@@ -74,11 +70,6 @@ function Login({ theme = 'light' }) {
     }, [step, challenge])
 
     const address = normalizeEmail(email)
-
-    function refreshTurnstile() {
-        setTurnstileToken(null)
-        turnstileRef.current?.reset()
-    }
 
     function changeEmail() {
         authenticationRequest.current?.abort()
@@ -97,9 +88,16 @@ function Login({ theme = 'light' }) {
             setError('Enter a valid email address.')
             return
         }
-        if (!turnstileToken) {
-            setError('Please verify you are human before continuing.')
+        // Usually finished already; otherwise wait here rather than ask the
+        // visitor to complete a check they cannot see.
+        setSubmitting(true)
+        try {
+            await securityCheck.current.ready()
+        } catch (err) {
+            if (err?.name !== 'AbortError') setError(err.message)
             return
+        } finally {
+            setSubmitting(false)
         }
         const usePasskey = passkeysAvailable && await prefersPasskey(address)
         setStep(usePasskey ? 'passkey' : 'password')
@@ -124,10 +122,6 @@ function Login({ theme = 'light' }) {
 
         if (!challenge && !password) {
             setError('Enter your password.')
-            return
-        }
-        if (!turnstileToken) {
-            setError('Please verify you are human before continuing.')
             return
         }
 
@@ -159,37 +153,38 @@ function Login({ theme = 'light' }) {
 
         try {
             if (challenge?.challengeName === 'NEW_PASSWORD_REQUIRED') {
-                const result = await completeNewPassword({
+                const result = await securityCheck.current.run(turnstileToken => completeNewPassword({
                     email: address,
                     newPassword,
                     challengeSession: challenge.challengeSession,
                     turnstileToken,
                     signal: controller.signal,
-                })
+                }), controller.signal)
                 if (result?.challengeName) {
                     setChallenge(result)
                     setNewPassword('')
                     setConfirmPassword('')
-                    refreshTurnstile()
                 } else {
                     void rememberLoginMethod(address, 'password')
                 }
             } else if (challenge?.challengeName === 'SOFTWARE_TOKEN_MFA') {
-                await completeMfa({
+                await securityCheck.current.run(turnstileToken => completeMfa({
                     email: address,
                     code: mfaCode,
                     challengeSession: challenge.challengeSession,
                     turnstileToken,
                     signal: controller.signal,
-                })
+                }), controller.signal)
                 void rememberLoginMethod(address, 'password')
             } else {
-                const result = await login(address, password, turnstileToken, controller.signal)
+                const result = await securityCheck.current.run(
+                    turnstileToken => login(address, password, turnstileToken, controller.signal),
+                    controller.signal,
+                )
                 if (result?.challengeName) {
                     setChallenge(result)
                     setPassword('')
                     setMfaCode('')
-                    refreshTurnstile()
                 } else {
                     void rememberLoginMethod(address, 'password')
                 }
@@ -200,8 +195,6 @@ function Login({ theme = 'light' }) {
             } else {
                 setError(err.message || 'Sign in could not be completed. Please try again.')
             }
-            // Reset Turnstile on error so a new token can be generated
-            refreshTurnstile()
         } finally {
             setSubmitting(false)
         }
@@ -229,10 +222,6 @@ function Login({ theme = 'light' }) {
         setError('')
         setStep('passkey')
         const pending = passkeyChallenge?.email === address ? passkeyChallenge : null
-        if (!pending && !turnstileToken) {
-            setError('Please verify you are human before continuing.')
-            return
-        }
 
         setSubmitting(true)
         authenticationRequest.current?.abort()
@@ -243,9 +232,10 @@ function Login({ theme = 'light' }) {
                 await finishPasskey(pending, controller.signal)
                 return
             }
-            const started = await startPasskeyLogin(address, turnstileToken, controller.signal)
-            // The Turnstile token is spent; let the widget prepare a new one.
-            refreshTurnstile()
+            const started = await securityCheck.current.run(
+                turnstileToken => startPasskeyLogin(address, turnstileToken, controller.signal),
+                controller.signal,
+            )
             const next = {
                 email: address,
                 challengeSession: started.challengeSession,
@@ -256,7 +246,6 @@ function Login({ theme = 'light' }) {
         } catch (err) {
             if (err?.name === 'AbortError') return
             setError(err.message || 'Passkey sign-in could not be completed. Please try again.')
-            if (!pending) refreshTurnstile()
         } finally {
             setSubmitting(false)
         }
@@ -329,6 +318,7 @@ function Login({ theme = 'light' }) {
                                 type="email"
                                 value={email}
                                 onChange={(e) => setEmail(e.target.value)}
+                                readOnly={submitting}
                                 required
                                 autoComplete="username"
                                 autoFocus
@@ -421,20 +411,8 @@ function Login({ theme = 'light' }) {
                         </div>
                     )}
 
-                    {/* Shown only when Cloudflare needs a click; the token from the
-                        email step covers the first sign-in request. */}
-                    <div className={`flex justify-center${turnstileVisible ? ' mb-6' : ''}`}>
-                        <Turnstile
-                            key={theme}
-                            ref={turnstileRef}
-                            siteKey={import.meta.env.VITE_TURNSTILE_SITE_KEY}
-                            onSuccess={(token) => setTurnstileToken(token)}
-                            onExpire={() => setTurnstileToken(null)}
-                            onBeforeInteractive={() => setTurnstileVisible(true)}
-                            onAfterInteractive={() => setTurnstileVisible(false)}
-                            options={{ theme, action: 'login', appearance: 'interaction-only' }}
-                        />
-                    </div>
+                    {/* The token from the email step covers the first sign-in request. */}
+                    <SecurityCheck ref={securityCheck} theme={theme} action="login" />
 
                     {step === 'passkey' && !challenge ? (
                         <>

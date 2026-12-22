@@ -1,49 +1,41 @@
 import { useRef, useState } from 'react'
-import { Turnstile } from '@marsidev/react-turnstile'
 import { Link } from 'react-router'
 import { sendContactMessage } from '../utils/api'
 import { trackContactSubmission } from '../utils/analytics'
 import { SupportEmail } from '../components/LegalPage'
+import SecurityCheck from '../components/SecurityCheck'
 
 export default function Contact({ theme = 'light' }) {
-    const turnstileRef = useRef(null)
+    const securityCheck = useRef(null)
     const [name, setName] = useState('')
     const [email, setEmail] = useState('')
     const [message, setMessage] = useState('')
-    const [turnstile, setTurnstile] = useState({ theme, token: null })
-    const turnstileToken = turnstile.theme === theme ? turnstile.token : null
-    const setTurnstileToken = token => setTurnstile({ theme, token })
     const [status, setStatus] = useState({ type: '', message: '' })
-    const [submitting, setSubmitting] = useState(false)
-
-    const resetSecurityCheck = () => {
-        setTurnstileToken(null)
-        turnstileRef.current?.reset()
-    }
+    // '' | 'checking' (waiting for the hidden security check) | 'sending'
+    const [progress, setProgress] = useState('')
 
     const handleSubmit = async (e) => {
         e.preventDefault()
+        if (progress) return
 
-        if (!turnstileToken) {
-            setStatus({ type: 'error', message: 'Please complete the security check.' })
-            return
-        }
-
-        setSubmitting(true)
+        setProgress('checking')
         setStatus({ type: '', message: '' })
 
         try {
-            await sendContactMessage({ name, email, message, turnstileToken })
+            await securityCheck.current.run(turnstileToken => {
+                setProgress('sending')
+                return sendContactMessage({ name, email, message, turnstileToken })
+            })
             trackContactSubmission()
             setStatus({ type: 'success', message: 'Thanks—your message was sent.' })
             setName('')
             setEmail('')
             setMessage('')
         } catch (err) {
+            if (err?.name === 'AbortError') return
             setStatus({ type: 'error', message: err.message || 'Your message could not be sent. Please try again.' })
         } finally {
-            resetSecurityCheck()
-            setSubmitting(false)
+            setProgress('')
         }
     }
 
@@ -108,35 +100,19 @@ export default function Contact({ theme = 'light' }) {
                     />
                 </div>
 
-                <div className="mb-8 flex justify-center">
-                    <Turnstile
-                        key={theme}
-                        ref={turnstileRef}
-                        siteKey={import.meta.env.VITE_TURNSTILE_SITE_KEY}
-                        onSuccess={(token) => setTurnstileToken(token)}
-                        onExpire={() => {
-                            setTurnstileToken(null)
-                            setStatus({ type: 'error', message: 'The security check expired. Please complete it again.' })
-                        }}
-                        onError={() => {
-                            setTurnstileToken(null)
-                            setStatus({ type: 'error', message: 'The security check could not be loaded. Please try again.' })
-                        }}
-                        options={{ theme, action: 'contact' }}
-                    />
-                </div>
-
                 <p className="mb-6 text-xs leading-relaxed text-warm-gray">
-                    Your name, email, and message are used only to respond to this inquiry and operate the site. Turnstile also
+                    Your name, email, and message are used only to respond to this inquiry and operate the site. Cloudflare Turnstile also
                     processes limited device and network information to prevent abuse. See the <Link to="/privacy" className="underline underline-offset-2 hover:text-amber-dark">privacy notice</Link>.
                 </p>
 
+                <SecurityCheck ref={securityCheck} theme={theme} action="contact" />
+
                 <button
                     type="submit"
-                    disabled={submitting || !turnstileToken}
+                    disabled={Boolean(progress)}
                     className="contact-submit w-full py-4 rounded-xl border border-charcoal bg-charcoal text-white font-medium hover:bg-charcoal-light transition-colors duration-300 shadow-warm disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                 >
-                    {submitting ? 'Sending...' : 'Send Message'}
+                    {progress === 'sending' ? 'Sending…' : progress ? 'Checking…' : 'Send Message'}
                 </button>
             </form>
             <p className="mt-6 text-sm leading-relaxed text-warm-gray text-center">
