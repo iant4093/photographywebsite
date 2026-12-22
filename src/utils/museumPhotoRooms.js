@@ -342,7 +342,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         points: [
             { position: [-10.6, 1.5, -7.1], color: '#ffb878', intensity: 8, distance: 9 },
             { position: [10.6, 1.5, -7.1], color: '#ffb878', intensity: 8, distance: 9 },
-            { position: [-5, 0.9, -17.5], color: '#ffcf6a', intensity: 4, distance: 5 },
+            { position: [-4.7, 1.25, -16.8], color: '#ffd28a', intensity: 2.6, distance: 5 },
             { position: [10.2, 1.5, -17.4], color: '#ffb878', intensity: 8, distance: 9 },
         ],
     },
