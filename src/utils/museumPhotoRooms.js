@@ -61,7 +61,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         ],
         spots: [
             { color: '#ff5a2a', intensity: 90, position: [0, 8.6, -17], target: [0, 0, -14], angle: 0.8, distance: 18 },
-            { color: '#6fd2ff', intensity: 60, position: [0, 8.4, -20], target: [0, 4, -23.6], angle: 0.75, distance: 14 },
+            // Daylight or moonlight falling down the volcano's throat on to the torpedo.
+            { color: '#a9c8ff', intensity: 420, position: [-4.4, 13.5, -6.4], target: [-5, 0, -6.8], angle: 0.2, distance: 24 },
         ],
     },
     {
