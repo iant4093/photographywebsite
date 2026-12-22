@@ -73,9 +73,14 @@ const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 
 // `standScale` turns rig units into metres. The rig faces its own +Z and must
 // be standing in its idle pose, which is what the feet come back to.
-export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed = null, phases = [0, 0.5] } = {}) {
+export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed = null, phases = [0, 0.5], character = null } = {}) {
     const config = MUSEUM_AVATAR_STEPS
     const style = seed == null ? null : museumFootingStyle(seed)
+    if (style && character?.stride) {
+        style.stride *= character.stride
+        style.width += character.width
+        style.toeOut += character.toeOut
+    }
     const hips = bones.Hips
     const feet = ['Left', 'Right'].map(side => ({
         thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'], toe: bones[side + 'ToeBase'],
@@ -144,7 +149,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             // This visitor's own way of setting it down.
             const own = 1 - lead.still
             const raised = Math.max(0, Math.min(heelUp(foot), ballUp(foot)) - 0.02)
-            point.set(foot.sign * style.width * own / standScale, raised * (style.lift - 1) * own / standScale, (foot.ankle.z - foot.restAnkle.z) * (style.stride - 1) * own)
+            point.set(foot.sign * style.width * own / standScale, raised * (style.lift - 1) * own / standScale, (foot.ankle.z - foot.restAnkle.z) * (style.stride * lead.shorten - 1) * own)
             foot.ankle.add(point)
             foot.ball.add(point).sub(foot.ankle)
             turn.setFromAxisAngle(up, foot.sign * style.toeOut * own)
@@ -296,12 +301,13 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         lift(feet[next], next, lerp(config.duration, config.quickest, hurry))
     }
 
-    const lead = { x: 0, z: 0, aheadX: 0, aheadZ: 0, still: 1, yaw: 0 }
+    const lead = { x: 0, z: 0, aheadX: 0, aheadZ: 0, still: 1, yaw: 0, shorten: 1 }
 
     return {
         state,
         // Share of the usual stride this visitor's covers, `striding` 0..1.
-        stride: striding => (style ? 1 + (style.stride - 1) * striding : 1),
+        // `shorten`: smaller steps still, creeping or going backwards.
+        stride: (striding, shorten = 1) => (style ? 1 + (style.stride * shorten - 1) * striding : 1),
         // The foot (0 left, 1 right) that is further back, to set off with.
         trailing() {
             return feet[0].away > feet[1].away + 0.02 ? 0 : feet[1].away > feet[0].away + 0.02 ? 1 : 1 - last
@@ -320,7 +326,8 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         // the air, dancing); `standing` how much of the pose is standing rather
         // than striding. `braking` has the visitor coming to a stop, `vx`, `vz`
         // are its speed across the floor (m/s), `cycle` its count of strides. Runs once the rig is posed and turned.
-        update(delta, amount, { standing = 1, braking = false, vx = 0, vz = 0, cycle = 0 } = {}) {
+        update(delta, amount, { standing = 1, braking = false, vx = 0, vz = 0, cycle = 0, shorten = 1 } = {}) {
+            lead.shorten = shorten
             state.weight = amount
             if (!available || amount < 0.02 || !(delta > 0)) {
                 held = false

@@ -25,7 +25,7 @@ import { createMuseumAvatarSteps } from './museumAvatarSteps'
 import { createMuseumAvatarBenchPose } from './museumAvatarBench'
 import { createMuseumAvatarJump } from './museumAvatarJump'
 import { createMuseumPace, MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, museumRunClip, museumRunWeight } from './museumAvatarRun'
-import { museumLooseWalk, museumRelaxedClip, museumRelaxedFingers } from './museumAvatarWalk'
+import { museumLooseWalk, MUSEUM_WALKERS, museumRelaxedClip, museumRelaxedFingers } from './museumAvatarWalk'
 import { createMuseumAvatarRider } from './museumAvatarRider'
 import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
 import { addMuseumEyeGlints, tuneMuseumAvatarMaterials } from './museumAvatarLook'
@@ -155,6 +155,8 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
 
     const mixer = new AnimationMixer(scene)
     const modelSeed = museumAvatarSeed(avatarId ?? visitorId)
+    const character = MUSEUM_WALKERS[avatarId]
+    const heldArms = SIDES.map(side => Boolean(character && (character.behind || character.pocket === side)))
     const hands = { scene, pose, bones, seed: modelSeed }
     const walking = museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Walk'))
     const [idleClip, walkClip] = [museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Idle')).clip, walking.clip]
@@ -164,7 +166,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const captured = mixer.clipAction(walkClip).setEffectiveWeight(0).play()
     const capturedContacts = createMuseumAvatarFootfalls(scene, mixer, idle, captured, bones).contacts
     const looseWalk = capturedContacts.length === 2
-        ? museumLooseWalk({ scene, mixer, idle, walk: captured, bones, pose, standScale, contacts: capturedContacts, seed: modelSeed }) : walkClip
+        ? museumLooseWalk({ scene, mixer, idle, walk: captured, bones, pose, standScale, contacts: capturedContacts, seed: modelSeed, character }) : walkClip
     if (looseWalk !== walkClip) {
         captured.stop()
         mixer.uncacheAction(walkClip)
@@ -190,7 +192,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     idle.time = idle.getClip().duration * seed
     mixer.update(0)
     // Pushing off, leaning, banking and settling over both gaits (from the idle pose).
-    const runMotion = createMuseumAvatarRunMotion(pose, bones, { seed, phases: contacts.map(time => time / walkDuration) })
+    const runMotion = createMuseumAvatarRunMotion(pose, bones, { seed, held: heldArms, phases: contacts.map(time => time / walkDuration) })
     // Everyone starts out on their own foot, so two visitors never march in step.
     let strides = seed * running.cycles
     walk.time = (strides % 1) * walkDuration
@@ -207,19 +209,23 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     mixer.update(0)
 
     const locomotion = createMuseumAvatarLocomotion(scene, pose, bones, seed)
-    const steps = createMuseumAvatarSteps(scene, pose, bones, standScale, { seed, phases: contacts.map(time => time / walkDuration) })
-    const postures = createMuseumAvatarPostures(pose, bones, standScale, seed)
+    const steps = createMuseumAvatarSteps(scene, pose, bones, standScale, { seed, character, phases: contacts.map(time => time / walkDuration) })
+    const postures = createMuseumAvatarPostures(pose, bones, standScale, seed, { pockets: Boolean(character?.pocket) || avatarId === 'arjun' || avatarId === 'luca' })
     const crouchDetail = createMuseumAvatarCrouch(pose, bones, standScale)
-    const jumpDetail = createMuseumAvatarJump(pose, bones, standScale)
+    const jumpDetail = createMuseumAvatarJump(pose, bones, standScale, seed)
     const poseChange = createMuseumPoseChange(scene, bones, pose)
     const riderMotion = { forwardSpeed: 0, yawRate: 0, acceleration: 0, amount: 1 }
     let crouchWeight = 0
+    let windedWeight = 0
+    // Not everyone bends over to get their breath back.
+    const stoops = seed * 7 % 1 < .7
     let walkWeight = 0
     let runWeight = 0
     let jogWeight = 0
     const easePace = createMuseumPace()
     // The stride holds still in the air, so a running jump keeps its split.
     let airHold = 0
+    let shorten = 1
     let emoteWeight = 0
     let lastEmote = null
     let recentPace = 0
@@ -326,9 +332,11 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 runWeight = MathUtils.damp(runWeight, walkOnly ? 0 : museumRunWeight(speed), 5, delta)
                 // Slowing right down keeps the jog's stride until the feet settle, rather than breaking into a walk for two frames.
                 if (walkOnly || speed > 0.85) jogWeight = MathUtils.damp(jogWeight, walkOnly ? 0 : museumJogWeight(speed), 8, delta)
+                // Creeping and backing away are done in smaller steps.
+                shorten = MathUtils.damp(shorten, (1 - .4 * Math.min(1, crouch)) * (locomotion.state.backward ? .8 : 1), 8, delta)
                 // One shared cycle: the cadence and stride both grow with speed, so a planted foot keeps pace with the floor.
                 const pace = (locomotion.state.backward ? -1 : 1)
-                    * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle, jogWeight, jogging.cycle) / steps.stride(onFloor * walkWeight), 3.2) * (1 - airHold)
+                    * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle, jogWeight, jogging.cycle) / steps.stride(onFloor * walkWeight, shorten), 3.2) * (1 - airHold)
                 const rate = easePace(pace, delta)
                 walk.setEffectiveWeight(walkWeight * (1 - jogWeight) * (1 - runWeight)).setEffectiveTimeScale(rate * walkDuration)
                 jog.setEffectiveWeight(walkWeight * jogWeight * (1 - runWeight))
@@ -373,6 +381,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             footing.standing = 1 - walkWeight
             footing.braking = braking
             footing.cycle = strides
+            footing.shorten = shorten
             footing.vx = locomotion.state.vx
             footing.vz = locomotion.state.vz
             steps.update(delta, onFloor * (1 - emoteWeight), footing)
@@ -397,8 +406,14 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 ? (1 - bodyMotion) * (1 - crouchWeight) * (1 - emoteWeight) : 0, company?.talk ?? 0)
             // Wind-up, take-off, flight and landing (museumAvatarJump).
             const jumpCrouch = jumpDetail.update(delta, { airborne, windup, speed, enabled: !seatedPose && !portal && !emote })
+            // Stopping after a long sprint: hands on the knees until the worst is over.
+            windedWeight = MathUtils.damp(windedWeight, stoops && secondary && !seatedPose && !portal && !emote && !airborne && !reducedMotion && speed < .25
+                ? MathUtils.smoothstep(idleDetail.state.effort, .58, .74) : 0, speed < .25 ? 4.5 : 12, delta)
+            const stooped = .4 * windedWeight
             // The jump's crouch swings its own arms rather than resting the hands on the knees; so does creeping along.
-            const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jumpCrouch), compact, jumpCrouch > crouchWeight ? 0 : 1 - .85 * walkWeight)
+            const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jumpCrouch, stooped), compact,
+                jumpCrouch > Math.max(crouchWeight, stooped) ? 0 : stooped > crouchWeight ? windedWeight * 2.4 : 1 - walkWeight,
+                jumpCrouch > crouchWeight ? 0 : walkWeight, .42 * windedWeight)
             jumpDetail.pose(height, compact)
             if (emote?.emote.speed) {
                 danceVelocity.set(

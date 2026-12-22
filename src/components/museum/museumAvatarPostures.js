@@ -34,6 +34,10 @@ export const MUSEUM_POSTURES = Object.freeze({
     collar: { hold: [0.7, 1.5], move: 0.7, head: [-0.08, -0.05], chest: -0.03, arms: [
         { from: 'Head', wrist: [0.075, -0.2, 0.15], fingers: [-0.6, 0.7, -0.35], elbow: [0.4, -1, 0.1], path: [0.05, 0, 0.1] },
         null] },
+    // Hands in the trouser pockets.
+    pocket: { hold: [7, 18], move: 0.75, head: [0.02, 0.02], chest: 0.03, arms: [
+        { from: 'Hips', wrist: [0.172, 0.0, 0.05], fingers: [-0.12, -1, 0.2], elbow: [0.75, 0, -0.75], path: [0.05, 0.05, 0.03] },
+        { from: 'Hips', wrist: [0.172, 0.005, 0.045], fingers: [-0.12, -1, 0.2], elbow: [0.75, 0, -0.75], path: [0.05, 0.05, 0.03] }] },
     // Saying something: a hand up in front, open, beating time to the words; the other lifts a little with it.
     talk: { hold: [60, 60], move: 0.45, head: [0, 0], chest: 0.02, arms: [
         { from: 'Hips', wrist: [0.12, 0.27, 0.27], fingers: [-0.2, 0.42, 0.9], elbow: [0.5, -1, -0.35], path: [0.05, 0, 0.05], beat: 1 },
@@ -53,8 +57,9 @@ export function museumPostureHabits(seed = 0) {
     return { random, likes, lead: random() < 0.35 ? 0 : 1, patience: lerp(0.75, 1.5, random()), hands: lerp(0.45, 0.95, random()) }
 }
 
-export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0) {
+export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { pockets = false } = {}) {
     const habits = museumPostureHabits(seed)
+    habits.likes[NAMES.indexOf('pocket')] *= pockets ? 2.2 : 0
     const { random } = habits
     const arms = SIDES.map(side => ({ arm: bones[side + 'Arm'], elbow: bones[side + 'ForeArm'], hand: bones[side + 'Hand'],
         fingers: bones[side + 'HandMiddle1'], sign: bones[side + 'Arm'] ? Math.sign(pose.position(bones[side + 'Arm']).x) || 1 : 1 }))

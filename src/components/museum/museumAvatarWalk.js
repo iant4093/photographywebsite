@@ -1,5 +1,6 @@
 import { AnimationClip, MathUtils, Quaternion, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack } from 'three'
 import { museumRunRandom } from './museumAvatarRun'
+import { MUSEUM_POSTURES } from './museumAvatarPostures'
 
 const { lerp } = MathUtils
 const TAU = Math.PI * 2
@@ -51,6 +52,38 @@ export const MUSEUM_RELAXED_HAND = Object.freeze({
     fingers: [0.62, 0.86, 1.06, 1.24],
     thumb: [0.2, 0.18, 0.16],
 })
+
+// Ten people, ten walks: what each of the models is like. `hips`, `chest`,
+// `bob`, `sway` and `arms` (left, right) multiply the walk above; `posture`,
+// `head` (radians, + forward and down), `swagger` (the shoulders rolling over
+// the standing foot) and `elbow` add to it. `pocket` keeps a hand there and
+// `behind` both of them clasped at the back. `stride`, `width` (m) and
+// `toeOut` (radians) are how the feet are set down (museumAvatarSteps).
+export const MUSEUM_WALKERS = Object.freeze({
+    // Late for a meeting: brisk, upright, quick short steps.
+    aisha: { hips: 1.25, chest: 1.1, bob: 0.7, sway: 1.1, arms: [1.15, 1.3], elbow: 0.34, posture: -0.03, head: -0.03, swagger: 0, stride: 0.88, width: -0.014, toeOut: -0.02 },
+    // In no hurry at all: a hand in his pocket, rolling along.
+    andre: { hips: 0.8, chest: 1.3, bob: 1.9, sway: 1.7, arms: [0.5, 1.35], elbow: -0.04, posture: -0.075, head: -0.05, swagger: 0.1, pocket: 'Left', stride: 1.07, width: 0.02, toeOut: 0.1 },
+    // Straight as a rule, arms like a pendulum.
+    arjun: { hips: 0.55, chest: 0.7, bob: 0.6, sway: 0.6, arms: [1.25, 1.25], elbow: -0.07, posture: -0.05, head: -0.02, swagger: 0, stride: 1.06, width: 0, toeOut: 0 },
+    // Springy, arms swinging.
+    emma: { hips: 1.2, chest: 1.35, bob: 2.3, sway: 1, arms: [1.75, 1.6], elbow: 0.1, posture: 0, head: -0.05, swagger: 0.02, stride: 1.02, width: -0.006, toeOut: 0 },
+    // Slouching, toes out, looking at the floor.
+    ethan: { hips: 0.65, chest: 0.6, bob: 1.3, sway: 1.4, arms: [0.55, 0.5], elbow: 0.02, posture: 0.17, head: 0.1, swagger: 0.045, pocket: 'Right', stride: 0.9, width: 0.024, toeOut: 0.18 },
+    // The connoisseur: hands behind his back, a measured pace.
+    kenji: { hips: 0.55, chest: 0.4, bob: 0.7, sway: 1, arms: [0.3, 0.3], elbow: 0, posture: 0.06, head: 0.04, swagger: 0.02, behind: true, stride: 0.86, width: 0.008, toeOut: 0.12 },
+    // Long legs, leaning into it.
+    luca: { hips: 0.9, chest: 1, bob: 1.2, sway: 0.8, arms: [1.35, 1.1], elbow: 0.06, posture: 0.11, head: 0.02, swagger: 0.03, stride: 1.14, width: 0.004, toeOut: 0.04 },
+    // Small neat steps, one foot before the other, hands held close.
+    mei: { hips: 1.5, chest: 0.9, bob: 0.8, sway: 1.2, arms: [0.6, 0.7], elbow: 0.42, posture: -0.02, head: -0.01, swagger: 0, stride: 0.84, width: -0.026, toeOut: -0.05 },
+    // As if there were a catwalk under the carpet.
+    olivia: { hips: 2, chest: 1.2, bob: 0.9, sway: 2, arms: [1, 1.15], elbow: 0, posture: -0.08, head: -0.06, swagger: 0.03, stride: 1.05, width: -0.03, toeOut: 0 },
+    // Ambling, arms loose, looking about.
+    priya: { hips: 1.35, chest: 0.8, bob: 1.5, sway: 1.6, arms: [0.95, 0.75], elbow: 0.05, posture: 0.04, head: -0.02, swagger: 0.06, stride: 0.94, width: 0.016, toeOut: 0.08 },
+})
+const PLAIN_WALKER = Object.freeze({ hips: 1, chest: 1, bob: 1, sway: 1, arms: [1, 1], elbow: 0, posture: 0, head: 0, swagger: 0 })
+// A wrist over a trouser pocket, from the hip joint on that side (m).
+const POCKET = { wrist: [0.088, 0.045, 0.045], fingers: [-0.12, -1, 0.2], elbow: [0.75, 0, -0.75] }
 
 // How one model walks, from its seed.
 export function museumWalkPersonality(seed = 0) {
@@ -116,7 +149,7 @@ const loosened = new WeakMap()
 // Bakes the looser walk over `walk` (an action in `mixer`, beside `idle`),
 // whose left and right feet land at `contacts` (seconds). Same length, same
 // footfalls. Leaves the mixer as it found it.
-export function museumLooseWalk({ scene, mixer, idle, walk, bones, pose, standScale, contacts, seed = 0 }) {
+export function museumLooseWalk({ scene, mixer, idle, walk, bones, pose, standScale, contacts, seed = 0, character = PLAIN_WALKER }) {
     const source = walk.getClip()
     if (loosened.has(source)) return loosened.get(source)
     const config = MUSEUM_AVATAR_WALK
@@ -144,6 +177,8 @@ export function museumLooseWalk({ scene, mixer, idle, walk, bones, pose, standSc
     const head = new Quaternion()
     const offset = new Vector3()
     const point = new Vector3()
+    const reach = new Vector3()
+    const pole = new Vector3()
     const start = pose.position(hips)
     hips.position.y += 1
     const unit = pose.position(hips).distanceTo(start) || 1
@@ -172,17 +207,17 @@ export function museumLooseWalk({ scene, mixer, idle, walk, bones, pose, standSc
         // The body is over the left foot about a quarter of a cycle after it lands.
         const over = Math.cos(from - TAU * 0.27)
         const sink = Math.cos(2 * (from - TAU * 0.06))
-        offset.set(Math.sign(legs[0].ankle.x || 1) * config.sway * traits.hips * over, -config.bob * traits.bob * (sink + 0.8), 0)
+        offset.set(Math.sign(legs[0].ankle.x || 1) * config.sway * traits.hips * character.sway * over, -config.bob * traits.bob * character.bob * (sink + 0.8), 0)
             .divideScalar(standScale * unit).applyQuaternion(toParent)
         hips.position.add(offset)
-        const pelvisYaw = -config.pelvisTwist * traits.hips * Math.cos(from)
-        const pelvisRoll = config.pelvisRoll * traits.hips * over
+        const pelvisYaw = -config.pelvisTwist * traits.hips * character.hips * Math.cos(from)
+        const pelvisRoll = config.pelvisRoll * traits.hips * character.hips * over
         rotate(hips, axisY, pelvisYaw)
         rotate(hips, axisZ, pelvisRoll)
         spine.forEach((bone, order) => {
-            rotate(bone, axisY, -pelvisYaw / 3 + config.chestTwist * traits.chest * Math.cos(from - TAU * config.spineLag[order]) / 3)
-            rotate(bone, axisZ, -config.sideBend * config.pelvisRoll * traits.hips * Math.cos(from - TAU * (0.27 + config.spineLag[order])) / 3)
-            rotate(bone, axisX, traits.posture / 3)
+            rotate(bone, axisY, -pelvisYaw / 3 + config.chestTwist * traits.chest * character.chest * Math.cos(from - TAU * config.spineLag[order]) / 3)
+            rotate(bone, axisZ, (-config.sideBend * config.pelvisRoll * traits.hips * character.hips - character.swagger) * Math.cos(from - TAU * (0.27 + config.spineLag[order])) / 3)
+            rotate(bone, axisX, (traits.posture + character.posture) / 3)
         })
         for (const leg of legs) {
             pose.bendLimb(leg.thigh, leg.knee, leg.foot, leg.ankle, leg.plane)
@@ -191,14 +226,28 @@ export function museumLooseWalk({ scene, mixer, idle, walk, bones, pose, standSc
         SIDES.forEach((side, which) => {
             const local = TAU * (phase - phases[which] - config.armLag)
             const swing = -Math.cos(local)
+            const own = traits.arms[which] * character.arms[which]
             const sign = Math.sign(pose.position(bones[side + 'Arm'], point).x) || 1
             rotate(bones[side + 'Shoulder'], axisY, -sign * config.clavicle * swing)
-            rotate(bones[side + 'Arm'], axisX, -(config.armForward + config.armSwing * traits.arms[which] * swing))
+            rotate(bones[side + 'Arm'], axisX, -(config.armForward + config.armSwing * own * swing))
             // Loose arms brush past the hips rather than hanging out from them.
-            const fold = config.elbow + traits.elbow + config.elbowSwing * traits.arms[which] * -Math.cos(local - TAU * config.elbowLag)
+            const fold = config.elbow + traits.elbow + character.elbow + config.elbowSwing * own * -Math.cos(local - TAU * config.elbowLag)
             rotate(bones[side + 'ForeArm'], axisX, -Math.max(0, fold))
             rotate(bones[side + 'Hand'], axisX, config.wristSwing * Math.cos(local - TAU * config.wristLag))
             rotate(bones[side + 'ForeArm'], axisY, -sign * config.wristRoll * Math.max(0, swing))
+        })
+        // A hand in a pocket, or both clasped behind: put there, whatever the rest is doing.
+        SIDES.forEach((side, which) => {
+            const held = character.behind ? MUSEUM_POSTURES.behind.arms[which] : character.pocket === side ? POCKET : null
+            if (!held) return
+            const hand = bones[side + 'Hand']
+            const sign = Math.sign(pose.position(bones[side + 'Arm'], point).x) || 1
+            pose.position(held === POCKET ? bones[side + 'UpLeg'] : hips, reach)
+            reach.x += sign * held.wrist[0] / standScale
+            reach.y += held.wrist[1] / standScale
+            reach.z += held.wrist[2] / standScale
+            pose.bendLimb(bones[side + 'Arm'], bones[side + 'ForeArm'], hand, reach, pole.set(sign * held.elbow[0], held.elbow[1], held.elbow[2]))
+            pose.aimBone(hand, bones[side + 'HandMiddle1'], pole.set(sign * held.fingers[0], held.fingers[1], held.fingers[2]))
         })
         folds.forEach(([bone, fold], order) => {
             // Four fingers of three joints, then the thumb, for each hand.
@@ -210,6 +259,8 @@ export function museumLooseWalk({ scene, mixer, idle, walk, bones, pose, standSc
         })
         // The eyes stay where the capture had them.
         pose.setOrientation(bones.Head, head)
+        rotate(bones.Head, axisX, character.head + 0.012 * character.bob * Math.cos(2 * (from - TAU * 0.12)))
+        rotate(bones.Head, axisZ, -0.35 * character.swagger * Math.cos(from - TAU * 0.4))
         for (const entry of tracked) entry.values.push(...entry.bone.quaternion.toArray())
         hipsValues.push(...hips.position.toArray())
     }

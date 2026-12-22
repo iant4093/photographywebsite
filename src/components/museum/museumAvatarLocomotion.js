@@ -45,6 +45,8 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     // Where the attention was last, so it can be let go of gently.
     const attended = new Vector3()
     let chest = 0
+    let backing = 0
+    const over = seed < .5 ? 1 : -1
     // A picture in front holds the eyes, which travel over it point by point.
     let absorbed = 0
     let nextPoint = 0
@@ -148,6 +150,12 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             }
             // Past a glance the shoulders come round too, a moment later.
             chest = damp(chest, state.speed < .35 ? clamp(gazeYaw - Math.sign(gazeYaw) * Math.min(Math.abs(gazeYaw), .3), -1, 1) * .5 * free * (riding ? .6 : 1) : 0, 3, delta)
+            // Backing away, a look over the shoulder first, and again every few steps.
+            backing = state.backward && state.speed > .4 ? backing + delta : 0
+            if (backing && !company?.weight) {
+                const look = backing % 3.4
+                gazeYaw += over * 1.35 * free * MathUtils.smoothstep(look, .05, .35) * (1 - MathUtils.smoothstep(look, .95, 1.4))
+            }
             // The head keeps facing the way the visitor looks, not the way the hips turned.
             state.gazeYaw = clamp(gazeYaw - .3 * state.stride - chest, -1.6, 1.6)
             state.gazePitch = gazePitch

@@ -25,6 +25,11 @@ export const MUSEUM_AVATAR_CROUCH = Object.freeze({
     handAlongThigh: 0.24,
     handClearance: 0.13,
     handOutward: 0.045,
+    // Creeping along: the back rounded further, the hands held up before the
+    // body (m from the hips), still swinging a little.
+    creepSpine: 0.34,
+    carry: [0.19, 0.12, 0.3],
+    carried: 0.72,
 })
 
 function jointTurn(pose, bone) {
@@ -96,7 +101,8 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
         // amount: 0 standing to 1 fully crouched; tight: 0..1 how hemmed in the
         // visitor is. Returns how far the eyes dropped (m).
         // hands: 0..1 how far the hands go to the knees (a landing barely does).
-        update(amount, tight = 0, hands = 1) {
+        // creep: 0..1 on the move; bow: the back folded further forward (radians), as over the knees to get one's breath.
+        update(amount, tight = 0, hands = 1, creep = 0, bow = 0) {
             state.amount = amount
             if (!(amount > 0.002)) return 0
             pose.refresh()
@@ -121,8 +127,9 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
             offset.set(0, -drop * scale, -back * scale).applyQuaternion(rootToHipsParent)
             hips.position.add(offset)
             tipPelvis((config.pelvisPitch + (config.tightPelvisPitch - config.pelvisPitch) * tight) * amount)
-            spine.forEach((turn, index) => turn(config.spinePitch[index] * amount))
-            tipHead(config.headPitch * amount)
+            const fold = config.creepSpine * creep * amount * (1 - 0.6 * tight) + bow
+            spine.forEach((turn, index) => turn(config.spinePitch[index] * amount + fold / 3))
+            tipHead(config.headPitch * amount - 0.75 * fold)
             for (const leg of legs) {
                 pose.bendLimb(leg.thigh, leg.knee, leg.foot, leg.ankle, leg.plane)
                 pose.setOrientation(leg.foot, leg.sole)
@@ -142,6 +149,13 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
                 point.addScaledVector(lift, config.handClearance / standScale)
                 point.x += arm.sign * config.handOutward / standScale
                 arm.rest.lerp(point, reach)
+                if (creep > 0.01) {
+                    pose.position(hips, point)
+                    point.x += arm.sign * config.carry[0] / standScale
+                    point.y += config.carry[1] / standScale
+                    point.z += config.carry[2] / standScale
+                    arm.rest.lerp(point, creep * amount * config.carried * (1 - 0.5 * tight))
+                }
                 pose.bendLimb(arm.arm, arm.forearm, arm.hand, arm.rest, arm.elbow)
                 arm.held.copy(arm.hand.quaternion)
                 pose.aimBone(arm.hand, arm.fingers, arm.drape)
