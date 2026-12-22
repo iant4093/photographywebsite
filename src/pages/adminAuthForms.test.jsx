@@ -29,14 +29,13 @@ vi.mock('../context/auth', () => ({ useAuth: () => auth }))
 vi.mock('@marsidev/react-turnstile', async () => {
   const React = await import('react')
   return {
-    Turnstile: ({ onSuccess, onExpire, onError, ref }) => {
-      React.useEffect(() => {
-        if (ref) ref.current = { reset: turnstileReset }
-      }, [ref])
+    Turnstile: ({ onSuccess, onExpire, onError, scriptOptions, ref }) => {
+      React.useImperativeHandle(ref, () => ({ reset: turnstileReset }), [])
       return <div>
         <button type="button" onClick={() => onSuccess?.('turnstile-token')}>Solve challenge</button>
         <button type="button" onClick={() => onExpire?.()}>Expire challenge</button>
         <button type="button" onClick={() => onError?.()}>Fail challenge</button>
+        <button type="button" onClick={() => scriptOptions.onError()}>Block challenge</button>
       </div>
     },
   }
@@ -91,7 +90,7 @@ describe('Contact', () => {
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } })
   }
 
-  it('requires Turnstile, handles widget failures, sends, clears, and resets', async () => {
+  it('waits for the hidden check, reports a blocked one, sends, clears, and resets', async () => {
     routed(<Contact />)
     expect(screen.getByRole('link', { name: 'privacy notice' })).toHaveAttribute('href', '/privacy')
     expect(screen.getByLabelText('Name')).not.toHaveAttribute('placeholder')
@@ -99,14 +98,18 @@ describe('Contact', () => {
     expect(screen.getByLabelText('Message')).not.toHaveAttribute('placeholder')
     expect(screen.getByRole('button', { name: 'Send Message' })).toHaveClass('contact-submit')
     fill()
-    submitForm()
-    expect(screen.getByText('Please complete the security check.')).toBeInTheDocument()
+    // Neither an expired check nor one being retried interrupts someone typing.
     fireEvent.click(screen.getByRole('button', { name: 'Expire challenge' }))
-    expect(screen.getByText(/security check expired/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Fail challenge' }))
-    expect(screen.getByText(/could not be loaded/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
+    expect(screen.queryByRole('alert')).toBeNull()
     submitForm()
+    expect(screen.getByRole('button', { name: 'Checking…' })).toBeDisabled()
+    expect(api.sendContactMessage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Block challenge' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/security check couldn’t load/)
+    expect(screen.getByLabelText('Message')).toHaveValue('Hello')
+    submitForm()
+    fireEvent.click(screen.getByRole('button', { name: 'Solve challenge' }))
     expect(await screen.findByText(/message was sent/)).toBeInTheDocument()
     expect(api.sendContactMessage).toHaveBeenCalledWith({ name: 'Ian', email: 'ian@example.com', message: 'Hello', turnstileToken: 'turnstile-token' })
     expect(turnstileReset).toHaveBeenCalled()
@@ -331,9 +334,11 @@ describe('Login challenge workflow', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a valid email address.')
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'Unknown@Example.com ' } })
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByRole('alert')).toHaveTextContent(/verify you are human/)
-    solve()
+    expect(screen.getByRole('button', { name: 'Continuing…' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Block challenge' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/security check couldn’t load/)
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    solve()
     expect(await screen.findByLabelText('Password')).toBeInTheDocument()
     expect(screen.getByTestId('signin-email')).toHaveTextContent('unknown@example.com')
     expect(screen.getByRole('button', { name: 'Use a passkey instead' })).toBeInTheDocument()
@@ -356,11 +361,11 @@ describe('Login challenge workflow', () => {
     expect(await screen.findByText('Incorrect email or password.')).toBeInTheDocument()
     expect(auth.login).toHaveBeenCalledWith('viewer@example.com', 'OldPassword1!', 'turnstile-token', expect.any(AbortSignal))
     expect(turnstileReset).toHaveBeenCalled()
-    submitForm()
-    expect(screen.getByRole('alert')).toHaveTextContent(/verify you are human/)
+    // Each attempt waits for its own token.
     auth.login.mockRejectedValueOnce({})
-    solve()
     submitForm()
+    expect(auth.login).toHaveBeenCalledTimes(1)
+    solve()
     expect(await screen.findByText(/Sign in could not be completed/)).toBeInTheDocument()
   })
 

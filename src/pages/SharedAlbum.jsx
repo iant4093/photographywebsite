@@ -7,7 +7,7 @@ import { fetchSharedAlbum, requestSharedAlbumZip, requestSharedMediaDownload } f
 import ProgressiveImage from '../components/ProgressiveImage'
 import VideoLightbox from '../components/VideoLightbox'
 import { motion } from 'framer-motion'
-import { Turnstile } from '@marsidev/react-turnstile'
+import SecurityCheck from '../components/SecurityCheck'
 import {
     mediaFileName,
     mediaId,
@@ -27,6 +27,7 @@ import { rememberLightboxTrigger } from '../utils/lightboxOrigin'
 import PhotoLightbox from '../components/PhotoLightbox'
 import { shareUrlForPathPhoto, shareUrlForPathVideo } from '../utils/share'
 import { handlePointerTilt } from '../utils/pointerTilt'
+import { SecurityCheckError } from '../utils/securityCheck'
 
 export default function SharedAlbum({ theme = 'light' }) {
     const { code } = useParams()
@@ -37,16 +38,16 @@ export default function SharedAlbum({ theme = 'light' }) {
         return params.get('photo') || params.get('video')
     })())
 
-    const [album, setAlbum] = useState(null)
+    const securityCheck = useRef(null)
+    // Both remember their code, so a different link never shows them.
+    const [opened, setOpened] = useState(null)
+    const [failure, setFailure] = useState(null)
+    const album = opened && opened.code === code ? opened.album : null
+    const error = failure && failure.code === code ? failure : null
+    const [openAttempt, setOpenAttempt] = useState(0)
     const [images, setImages] = useState([])
-    const [loading, setLoading] = useState(Boolean(code))
     const [downloading, setDownloading] = useState(false)
-    const [error, setError] = useState(null)
     const [inputCode, setInputCode] = useState('')
-    const [turnstile, setTurnstile] = useState({ theme, token: null })
-    const turnstileToken = turnstile.theme === theme ? turnstile.token : null
-    const setTurnstileToken = useCallback(token => setTurnstile({ theme, token }), [theme])
-    const [accessMessage, setAccessMessage] = useState('')
     const [zipError, setZipError] = useState('')
     const [zipStatus, setZipStatus] = useState('')
     const zipControllerRef = useRef(null)
@@ -58,58 +59,53 @@ export default function SharedAlbum({ theme = 'light' }) {
         return params.get('photo') || params.get('video')
     })()
 
-    // Attempt to load album if code is present in URL
+    // Open the album for the code in the URL. Every request needs its own
+    // purpose-bound security token, which the hidden check supplies.
     useEffect(() => {
-        if (!code || !turnstileToken) {
-            return undefined
-        }
+        const check = securityCheck.current
+        if (!code || !check) return undefined
 
         const controller = new AbortController()
-        Promise.resolve().then(() => {
-            if (controller.signal.aborted) return null
-            setLoading(true)
-            setError(null)
-            return fetchSharedAlbum(code, turnstileToken, { signal: controller.signal })
-        }).then(data => {
-            if (!data) return
-            const nextAlbum = data.album || data
+        const { signal } = controller
+        check.run(token => fetchSharedAlbum(code, token, { signal }), signal).then(data => {
+            if (signal.aborted) return
             const nextImages = data.images || []
-            setAlbum(nextAlbum)
+            setOpened({ code, album: data.album || data })
             setImages(nextImages)
             if (initialSharedMediaIdRef.current) {
                 const requestedIndex = nextImages.findIndex(image => mediaId(image) === initialSharedMediaIdRef.current)
                 if (requestedIndex >= 0) openPhoto(nextImages[requestedIndex])
             }
-            setAccessMessage('')
-            setLoading(false)
         }).catch(err => {
-            if (err?.name !== 'AbortError') {
-                setError(err.message || 'The gallery could not be loaded. Please check your connection or try again later.')
-                setLoading(false)
-            }
+            if (signal.aborted || err?.name === 'AbortError') return
+            setFailure({
+                code,
+                securityCheck: err instanceof SecurityCheckError,
+                message: err.message || 'The gallery could not be loaded. Please check your connection or try again later.',
+            })
         })
         return () => controller.abort()
-    }, [code, turnstileToken, openPhoto])
+    }, [code, openAttempt, openPhoto])
 
     useEffect(() => () => zipControllerRef.current?.abort(), [])
 
-    const requireFreshVerification = useCallback(() => {
-        setAccessMessage('The gallery session expired. Complete a new security check to refresh its protected media links.')
-        setTurnstileToken(null)
-        setAlbum(null)
+    // Protected media links expire; reopening the album issues new ones.
+    const reopenAlbum = useCallback(() => {
+        setOpened(null)
+        setFailure(null)
         setImages([])
         resetLightbox()
-        setLoading(false)
-    }, [resetLightbox, setTurnstileToken])
-    const requestMediaRefresh = useMediaExpiryRefresh(images, requireFreshVerification)
+        setOpenAttempt(attempt => attempt + 1)
+    }, [resetLightbox])
+    const requestMediaRefresh = useMediaExpiryRefresh(images, reopenAlbum)
     const { images: lightboxImages, refreshOriginal } = usePhotoOriginalRefresh(activeImages, { albumId: album?.albumId, shareCode: code })
 
     const handleManualSubmit = (e) => {
         e.preventDefault()
         let val = inputCode.trim()
         if (val) {
-            setLoading(true)
-            setError(null)
+            setOpened(null)
+            setFailure(null)
             // Handle full URL pastes naturally
             const parts = val.split('/').filter(Boolean)
             if (parts.length > 0) {
@@ -189,76 +185,7 @@ export default function SharedAlbum({ theme = 'light' }) {
         exit: { opacity: 0, transition: { duration: 0.3, ease: "easeIn" } }
     }
 
-    // State 1: No code in URL, show manual entry
-    if (!code) {
-        return (
-            <motion.div
-                variants={pageVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="linen-shared-gate max-w-md mx-auto px-6 py-24 text-center pt-[112px]"
-            >
-                <svg className="w-16 h-16 mx-auto text-amber mb-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                </svg>
-                <h1 className="font-serif text-3xl font-semibold text-charcoal mb-4">View Shared Album</h1>
-                <p className="text-warm-gray mb-8">Enter the unique access code provided to you.</p>
-
-                <form onSubmit={handleManualSubmit} className="flex flex-col gap-3">
-                    <input
-                        type="text"
-                        placeholder="e.g. xY7bQk9P"
-                        value={inputCode}
-                        onChange={(e) => setInputCode(e.target.value)}
-                        className="w-full px-6 py-4 rounded-xl border border-warm-border bg-charcoal/5 text-charcoal text-center text-xl tracking-widest uppercase focus:outline-none focus:ring-2 focus:ring-amber/40 focus:border-amber transition-all shadow-inner"
-                    />
-                    <button type="submit" disabled={!inputCode.trim() || !turnstileToken} className="shared-album-submit w-full py-4 rounded-xl bg-charcoal text-white font-medium hover:bg-charcoal-light transition-colors duration-300 shadow-warm disabled:opacity-50">
-                        Access Gallery
-                    </button>
-                </form>
-                <div className="mt-8 flex justify-center">
-                    <Turnstile
-                        key={theme}
-                        siteKey={import.meta.env.VITE_TURNSTILE_SITE_KEY}
-                        onSuccess={(token) => setTurnstileToken(token)}
-                        onExpire={() => setTurnstileToken(null)}
-                        onError={() => setTurnstileToken(null)}
-                        options={{ theme, action: 'shared_album' }}
-                    />
-                </div>
-            </motion.div>
-        )
-    }
-
-    // A pasted/bookmarked share URL must obtain its own purpose-bound token
-    // before the album request is made.
-    if (code && !turnstileToken && !error) {
-        return (
-            <motion.div
-                variants={pageVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className="linen-shared-gate max-w-md mx-auto px-6 py-24 text-center pt-[112px]"
-            >
-                <h1 className="font-serif text-3xl font-semibold text-charcoal mb-4">Verify Access</h1>
-                <p className="text-warm-gray mb-8">{accessMessage || 'Complete the security check to open this shared gallery.'}</p>
-                <div className="flex justify-center">
-                    <Turnstile
-                        key={theme}
-                        siteKey={import.meta.env.VITE_TURNSTILE_SITE_KEY}
-                        onSuccess={(token) => setTurnstileToken(token)}
-                        onExpire={() => setTurnstileToken(null)}
-                        onError={() => setError('The security check could not be loaded. Please try again.')}
-                        options={{ theme, action: 'shared_album' }}
-                    />
-                </div>
-            </motion.div>
-        )
-    }
-
-    // State 2: Error loading or bad code
+    // State 1: The album could not be opened
     if (error) {
         return (
             <motion.div
@@ -271,12 +198,21 @@ export default function SharedAlbum({ theme = 'light' }) {
                 <svg className="w-16 h-16 mx-auto text-red-400 mb-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                 </svg>
-                <h1 className="font-serif text-2xl font-semibold text-charcoal mb-3">Link Invalid</h1>
-                <p className="text-warm-gray mb-8">{error}</p>
+                <h1 className="font-serif text-2xl font-semibold text-charcoal mb-3">
+                    {error.securityCheck ? 'Gallery Not Opened Yet' : 'Link Invalid'}
+                </h1>
+                <p className="text-warm-gray mb-8">{error.message}</p>
+                {error.securityCheck && (
+                    <button
+                        onClick={reopenAlbum}
+                        className="shared-album-submit mr-3 inline-flex items-center gap-2 px-6 py-2.5 bg-charcoal border border-charcoal rounded-xl text-white font-medium hover:bg-charcoal-light transition-colors"
+                    >
+                        Try again
+                    </button>
+                )}
                 <button
                     onClick={() => {
-                        setTurnstileToken(null)
-                        setError(null)
+                        setFailure(null)
                         navigate('/sharedalbum')
                     }}
                     className="inline-flex items-center gap-2 px-6 py-2.5 bg-white border border-warm-border rounded-xl text-charcoal font-medium hover:bg-cream-dark transition-colors"
@@ -287,23 +223,52 @@ export default function SharedAlbum({ theme = 'light' }) {
         )
     }
 
-    // State 3: Loading album
-    if (loading || !album) {
+    // State 2: Enter a code, or wait for the album in the URL to open. Both keep
+    // the same security check mounted, so a code typed here uses its token.
+    if (!album) {
         return (
             <motion.div
                 variants={pageVariants}
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="flex flex-col flex-1 items-center justify-center py-32 pt-[88px] md:pt-[104px]"
+                className="linen-shared-gate max-w-md mx-auto px-6 py-24 text-center pt-[112px]"
             >
-                <div className="w-12 h-12 border-4 border-amber border-t-transparent rounded-full animate-spin"></div>
-                <p className="mt-4 text-warm-gray font-medium">Accessing gallery...</p>
+                {code ? (
+                    <div role="status" className="flex flex-col items-center py-12">
+                        <div className="w-12 h-12 border-4 border-amber border-t-transparent rounded-full animate-spin" aria-hidden="true"></div>
+                        <p className="mt-4 text-warm-gray font-medium">Opening gallery…</p>
+                    </div>
+                ) : (
+                    <>
+                        <svg className="w-16 h-16 mx-auto text-amber mb-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                        </svg>
+                        <h1 className="font-serif text-3xl font-semibold text-charcoal mb-4">View Shared Album</h1>
+                        <p className="text-warm-gray mb-8">Enter the unique access code provided to you.</p>
+
+                        <form onSubmit={handleManualSubmit} className="flex flex-col gap-3">
+                            <input
+                                type="text"
+                                placeholder="e.g. xY7bQk9P"
+                                value={inputCode}
+                                onChange={(e) => setInputCode(e.target.value)}
+                                className="w-full px-6 py-4 rounded-xl border border-warm-border bg-charcoal/5 text-charcoal text-center text-xl tracking-widest uppercase focus:outline-none focus:ring-2 focus:ring-amber/40 focus:border-amber transition-all shadow-inner"
+                            />
+                            <button type="submit" disabled={!inputCode.trim()} className="shared-album-submit w-full py-4 rounded-xl bg-charcoal text-white font-medium hover:bg-charcoal-light transition-colors duration-300 shadow-warm disabled:opacity-50">
+                                Access Gallery
+                            </button>
+                        </form>
+                    </>
+                )}
+                <div className="mt-8">
+                    <SecurityCheck ref={securityCheck} theme={theme} action="shared_album" />
+                </div>
             </motion.div>
         )
     }
 
-    // State 4: Album Loaded — Render Grid
+    // State 3: Album Loaded — Render Grid
     return (
         <motion.div
             variants={pageVariants}
@@ -343,7 +308,7 @@ export default function SharedAlbum({ theme = 'light' }) {
                             <AlbumQrCode
                                 albumTitle={album.title}
                                 qrCodeUrl={album.qrCodeUrl}
-                                onLoadError={requireFreshVerification}
+                                onLoadError={reopenAlbum}
                             />
                             {images.length > 0 && (
                                 <button

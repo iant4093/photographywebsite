@@ -390,8 +390,12 @@ jobs:
         run: |
           mkdir -p release-sbom
           npm sbom --sbom-format=cyclonedx > release-sbom/frontend.cdx.json
-          python -m pip_audit -r backend/requirements-dev.txt
-          python -m pip_audit -r backend/requirements.txt --format cyclonedx-json --output release-sbom/backend.cdx.json
+          # Only this advisory is excepted (2026-12-22): it crashes Pillow's
+          # ImageMath division, which nothing here uses, and Pillow has no fixed
+          # release yet. Remove it once a Pillow newer than 13.0.0 is available.
+          pillow_exception=(--ignore-vuln GHSA-rr9w-vmjp-9cg9)
+          python -m pip_audit "${pillow_exception[@]}" -r backend/requirements-dev.txt
+          python -m pip_audit "${pillow_exception[@]}" -r backend/requirements.txt --format cyclonedx-json --output release-sbom/backend.cdx.json
           if [[ -f backend/preview_worker/package-lock.json ]]; then
             npm ci --ignore-scripts --prefix backend/preview_worker
             npm audit --audit-level=low --prefix backend/preview_worker
