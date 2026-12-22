@@ -37,6 +37,53 @@ const GAP = 0.24
 const SPACE = 0.42
 export const neonWidth = text => [...text].reduce((sum, letter) => sum + (GLYPHS[letter]?.[0] ?? SPACE) + GAP, -GAP)
 
+// A glass tube along a flat line of points, at `depth`: sharp corners are
+// bent round a small radius, as a glass bender would, and the ends closed.
+function bentTube(path, radius, depth, sides = 7) {
+    const line = path.filter((point, at) => !at || Math.hypot(point[0] - path[at - 1][0], point[1] - path[at - 1][1]) > 1e-4)
+    const points = []
+    line.forEach((point, at) => {
+        const [before, after] = [line[at - 1], line[at + 1]]
+        if (!before || !after) { points.push(point); return }
+        const into = [point[0] - before[0], point[1] - before[1]]
+        const out = [after[0] - point[0], after[1] - point[1]]
+        const [a, b] = [Math.hypot(...into), Math.hypot(...out)]
+        if ((into[0] * out[0] + into[1] * out[1]) / (a * b) > 0.8) { points.push(point); return }
+        const bend = Math.min(a * 0.4, b * 0.4, radius * 2.6)
+        const [from, to] = [[point[0] - into[0] / a * bend, point[1] - into[1] / a * bend], [point[0] + out[0] / b * bend, point[1] + out[1] / b * bend]]
+        for (let step = 0; step <= 4; step += 1) {
+            const t = step / 4
+            points.push([0, 1].map(axis => (1 - t) ** 2 * from[axis] + 2 * (1 - t) * t * point[axis] + t * t * to[axis]))
+        }
+    })
+    const position = []
+    const normal = []
+    const index = []
+    points.forEach((point, at) => {
+        const [before, after] = [points[Math.max(0, at - 1)], points[Math.min(points.length - 1, at + 1)]]
+        const run = Math.hypot(after[0] - before[0], after[1] - before[1]) || 1
+        const across = [-(after[1] - before[1]) / run, (after[0] - before[0]) / run]
+        const end = at === 0 || at === points.length - 1 ? 0.55 : 1
+        for (let side = 0; side < sides; side += 1) {
+            const angle = side / sides * Math.PI * 2
+            const [c, s] = [Math.cos(angle), Math.sin(angle)]
+            normal.push(across[0] * c, across[1] * c, s)
+            position.push(point[0] + across[0] * c * radius * end, point[1] + across[1] * c * radius * end, depth + s * radius * end)
+        }
+        if (!at) return
+        for (let side = 0; side < sides; side += 1) {
+            const next = (side + 1) % sides
+            const [a, b, c, d_] = [(at - 1) * sides + side, (at - 1) * sides + next, at * sides + side, at * sides + next]
+            index.push(a, b, c, b, d_, c)
+        }
+    })
+    const tube = new THREE.BufferGeometry()
+    tube.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+    tube.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3))
+    tube.setIndex(index)
+    return tube
+}
+
 // A sign's tubes and its halos' cards. `lines` are { text, x, y, height,
 // colour } (centred at x, y) or, `vertical`, stacked letters; `border`
 // adds a tube round the edge ({ width, height, colour }). `faults` names the
@@ -49,14 +96,11 @@ export function neonGeometry({ lines = [], runs = [], border = null, tube = 0.01
     let number = 0
     const cellOf = at => [((at + 1) * 0.6180339 + seed * 0.317) % 1, faults.includes(at) ? 0.8 : 0.035]
     const bend = (points, colour, cell, radius = tube) => {
-        // Straight runs between the points, close enough on curves to read as bent glass.
-        const path = new THREE.CatmullRomCurve3(points.map(([x, y]) => new THREE.Vector3(x, y, stand)), false, 'catmullrom', points.length > 4 ? 0.12 : 0)
-        const part = new THREE.TubeGeometry(path, Math.max(2, points.length * 2 - 2), radius, 6, false)
+        const part = bentTube(points, radius, stand)
         const count = part.getAttribute('position').count
         tint.set(colour)
         part.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: count }, () => [tint.r, tint.g, tint.b]).flat(), 3))
         part.setAttribute('cell', new THREE.Float32BufferAttribute(Array.from({ length: count }, () => cell).flat(), 2))
-        part.deleteAttribute('uv')
         parts.push(part)
     }
     const card = (x, y, width, height, colour, cell) => {

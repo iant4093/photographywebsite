@@ -11,7 +11,7 @@ import { detailed } from './roomSurfaces'
 import { shrubCards, sprigTexture, treeMaterial } from './treeCards'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox,
-    sphere, torus, tube } from './DriveInRooftopParts'
+    sphere, torus, transform, tube } from './DriveInRooftopParts'
 
 // The Neon Rooftop's built pieces, modelled part by part: the access hut,
 // the LIVE sign, the lounge furniture, the garden, the crates, the water
@@ -169,7 +169,7 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
     const hx = width / 2
     // The door lamp's and the sign's halos, on the hut's circuit.
     const glows = useMemo(() => [{ order: NEON.hut, position: [hx + 0.3, 2.45, 0.4], color: '#ffd590', size: 2, opacity: 0.6 },
-        { order: NEON.hut, position: [hx + 0.2, 3.68, signZ], color: '#ffa020', size: 4.5, opacity: 0.45 }], [hx])
+        { order: NEON.hut, position: [hx + 0.2, 3.68, signZ], color: '#ffa020', size: 4.2, opacity: 0.22 }], [hx])
     const hz = depth / 2
     const materials = useMemo(() => {
         const map = brickTexture()
@@ -283,7 +283,7 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
         {/* The door lamp's lens, under its housing. */}
         <mesh position={[hx + 0.08, 2.515, 0.4]}><boxGeometry args={[0.1, 0.012, 0.24]} />
             <meshBasicMaterial ref={doorLamp} color="#ffe6b0" toneMapped={false} /></mesh>
-        <NeonSign sign={NOODLE_LETTERS} position={[hx - 0.235, 3.68, signZ]} rotation={[0, Math.PI / 2, 0]} grid={grid} order={NEON.hut} spill={0.7} />
+        <NeonSign sign={NOODLE_LETTERS} position={[hx - 0.235, 3.68, signZ]} rotation={[0, Math.PI / 2, 0]} grid={grid} order={NEON.hut} spill={0.42} />
         <GlowSprites grid={grid} items={glows} />
         {/* The roof's breaker, beside the door. */}
         <Breaker grid={grid} position={[hx, 1.35, -0.95]} rotationY={Math.PI / 2} world={[x + hx + 0.12, 1.35, z - 0.95]}
@@ -443,6 +443,7 @@ export function WaterTower({ position, env, wood }) {
 
 // A slatted teak sun lounger with a padded mattress and back, its back end
 // raised; in its own frame the foot is at -z, the head at +z.
+const STRIPE = new THREE.Color(7.5, 3.4, 1.9)
 const loungerParts = () => prebuilt('roof-lounger', buildLoungerParts)
 function buildLoungerParts() {
     const add = partsBuilder()
@@ -468,6 +469,12 @@ function buildLoungerParts() {
     add.add('metal', rod([0.26, 0.31, 0.78], [0.26, pivot[1] + along[1] * 0.45 - normal[1] * 0.04, pivot[2] + along[2] * 0.45 - normal[2] * 0.04], 0.012), [0, 0, 0])
     // Mattress and back cushion, with a fold where they meet.
     add.add('cushion', roundedBox(0.62, 0.08, 1.24, 0.035, 2), [0, 0.392, -0.32])
+    // Cream stripes woven across, and a towel left over the foot.
+    for (let stripe = 0; stripe < 6; stripe += 1) add.add('cushion', box(0.606, 0.004, 0.05), [0, 0.4325, -0.84 + stripe * 0.2], [0, 0, 0], 1, STRIPE)
+    for (let stripe = 0; stripe < 3; stripe += 1) {
+        const d = 0.14 + stripe * 0.17
+        add.add('cushion', box(0.606, 0.004, 0.05), [0, pivot[1] + along[1] * d + normal[1] * 0.0965, pivot[2] + along[2] * d + normal[2] * 0.0965], [tilt, 0, 0], 1, STRIPE)
+    }
     const back = 0.36
     add.add('cushion', roundedBox(0.62, 0.08, 0.66, 0.035, 2), [0, pivot[1] + along[1] * back + normal[1] * 0.055, pivot[2] + along[2] * back + normal[2] * 0.055], [tilt, 0, 0])
     add.add('cushion', roundedBox(0.4, 0.1, 0.2, 0.05, 2), [0, pivot[1] + along[1] * 0.58 + normal[1] * 0.13, pivot[2] + along[2] * 0.58 + normal[2] * 0.13], [tilt, 0, 0])
@@ -831,8 +838,8 @@ export function GardenCorner({ env }) {
     const materials = useMemo(() => {
         const map = boardsTexture()
         return {
-            boards: new THREE.MeshStandardMaterial({ map, color: '#8a6a50', ...reliefMaps(map, { strength: 1.4, roughness: [0.9, 0.7] }), vertexColors: true }),
-            cap: new THREE.MeshStandardMaterial({ map, color: '#b08a66', roughness: 0.7, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
+            boards: new THREE.MeshStandardMaterial({ map, color: '#86776a', ...reliefMaps(map, { strength: 1.4, roughness: [0.9, 0.7] }), vertexColors: true }),
+            cap: new THREE.MeshStandardMaterial({ map, color: '#a8937c', roughness: 0.7, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
             soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
             leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
             shrub: treeMaterial(sprigTexture()),
@@ -926,6 +933,7 @@ export function SatelliteDish({ position, rotationY, env }) {
         concrete: detailed('concrete', { color: '#7d7b77', roughness: 0.95, vertexColors: true }),
         steel: metal('#5d636a', 0.4, 0.8, env),
         bowl: metal('#c9ccd0', 0.42, 0.55, env, { detail: { chips: 0, rust: 0.3, grime: 0.45 } }),
+        rib: metal('#6d7278', 0.5, 0.6, env),
         dark: metal('#1b1c1f', 0.6, 0.3, env),
     }), [env])
     const parts = useMemo(() => {
@@ -948,6 +956,16 @@ export function SatelliteDish({ position, rotationY, env }) {
         const up = [0, Math.cos(tilt), Math.sin(tilt)]
         add.add('steel', roundedBox(0.16, 0.18, 0.16, 0.02), [0, 1.37, 0])
         add.add('bowl', dishGeometry(0.62, 0.15, 0.014, 32), centre, [tilt, 0, 0])
+        // Pressed from eight petals: a rib along each seam, two stiffening rings and a rolled rim.
+        const bowl = add.within(transform(centre, [tilt, 0, 0]))
+        for (let petal = 0; petal < 8; petal += 1) for (let step = 0; step < 4; step += 1) {
+            const at = share => {
+                const r = 0.06 + share * 0.55
+                return [Math.cos(petal * Math.PI / 4) * r, 0.15 * (r / 0.62) ** 2 + 0.017, Math.sin(petal * Math.PI / 4) * r]
+            }
+            bowl.add('rib', bar(at(step / 4), at((step + 1) / 4), 0.012, 0.012), [0, 0, 0])
+        }
+        for (const r of [0.22, 0.42, 0.625]) bowl.add('rib', torus(r, r > 0.6 ? 0.014 : 0.006, 4, 32), [0, 0.15 * (r / 0.62) ** 2 + 0.016, 0], [Math.PI / 2, 0, 0])
         add.add('steel', torus(0.1, 0.02, 6, 16), [centre[0], centre[1] - 0.02 * up[1], centre[2] - 0.02 * up[2]], [tilt - Math.PI / 2, 0, 0])
         add.add('steel', rod([0, 1.05, 0.03], [0, centre[1] + 0.3 * Math.sin(tilt) - 0.03, centre[2] - 0.3 * Math.cos(tilt)], 0.016, 6), [0, 0, 0])
         // Feed arm from the bowl's lower lip up to the LNB at the focus.

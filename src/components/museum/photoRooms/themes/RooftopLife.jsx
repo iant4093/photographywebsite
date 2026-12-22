@@ -252,16 +252,16 @@ function Helicopter({ state, life, reduced }) {
 // uneven crest, thin or gone where the wind has scoured it: one mesh for all.
 function snowGeometry(drifts) {
     const parts = drifts.map(({ position: [x, y, z], turn = 0, scale: [w, h, d] }, number) => {
-        const columns = Math.min(90, Math.max(5, Math.round(w / 0.32)))
-        const rows = Math.min(90, Math.max(5, Math.round(d / 0.32)))
+        const columns = Math.min(90, Math.max(7, Math.round(w / 0.2)))
+        const rows = Math.min(90, Math.max(7, Math.round(d / 0.2)))
         const geometry = new THREE.PlaneGeometry(1, 1, columns, rows).rotateX(-Math.PI / 2)
         const at = geometry.getAttribute('position')
         for (let index = 0; index < at.count; index += 1) {
             const [u, v] = [at.getX(index), at.getZ(index)]
             const [px, pz] = [x + u * w, z + v * d]
-            const wave = 0.5 + 0.25 * Math.sin(px * 1.9 + number * 2.1 + Math.sin(pz * 1.3)) + 0.25 * Math.sin(pz * 2.3 + number + Math.sin(px * 2.7) * 1.4)
+            const wave = 0.5 + 0.25 * Math.sin(px * 2.9 + number * 2.1 + Math.sin(pz * 1.3)) + 0.25 * Math.sin(pz * 3.4 + number + Math.sin(px * 2.7) * 1.4)
             const [edgeU, edgeV] = [1 - (Math.abs(u) * 2) ** 5, 1 - (Math.abs(v) * 2) ** 5]
-            const lift = h * (0.35 + 0.95 * wave) * Math.max(0, edgeU * edgeV) ** 0.45
+            const lift = h * (0.5 + 1.1 * wave) * Math.max(0, edgeU * edgeV) ** 0.4
             // The rims wander in and out instead of running dead straight.
             const ragged = 1 - 0.1 * (1 - wave)
             at.setXYZ(index, u * w * (w < d ? ragged : 1), lift - 0.004, v * d * (d <= w ? ragged : 1))
@@ -277,19 +277,19 @@ function SnowDusting({ half, length, hut, hvacs }) {
     const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#e6edf8', roughness: 0.92, emissive: '#2a3448', emissiveIntensity: 0.2 }), [])
     const geometry = useMemo(() => {
         const drifts = [
-            { position: [0, 1.162, 0.55], scale: [half * 2 + 1.4, 0.07, 0.48] }, { position: [0, 1.162, -length - 0.55], scale: [half * 2 + 1.4, 0.07, 0.48] },
-            ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half + 0.6), 1.162, -length / 6 - span * length / 3], scale: [0.48, 0.07, length / 3 + 0.3] }))),
+            { position: [0, 1.162, 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] }, { position: [0, 1.162, -length - 0.55], scale: [half * 2 + 1.4, 0.1, 0.5] },
+            ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half + 0.6), 1.162, -length / 6 - span * length / 3], scale: [0.5, 0.1, length / 3 + 0.3] }))),
             { position: [hut.position[0], 3.1, hut.position[2]], scale: [hut.size[0] + 0.14, 0.1, hut.size[2] + 0.14] },
             // On the crates (as RooftopSet stacks them).
-            { position: [11.1, 1.52, -1.55], turn: 0.3, scale: [0.82, 0.06, 0.88] }, { position: [10.25, 0.87, -2.72], turn: -0.2, scale: [1.12, 0.06, 0.76] },
+            { position: [11.1, 1.52, -1.55], turn: 0.3, scale: [0.84, 0.13, 0.9] }, { position: [10.25, 0.87, -2.72], turn: -0.2, scale: [1.12, 0.13, 0.76] },
         ]
         // On the units' lids, round the fan's shroud (never across it: the fan turns there).
         for (const { position: [px, , pz], size: [w, , d], rotationY: turn } of hvacs) {
             const clear = Math.min(w, d) * 0.38 + 0.1
             const at = (lx, lz) => [px + Math.cos(turn) * lx + Math.sin(turn) * lz, 1.558, pz - Math.sin(turn) * lx + Math.cos(turn) * lz]
             for (const side of [-1, 1]) {
-                if (d / 2 - clear > 0.08) drifts.push({ position: at(0, side * (clear + d / 2) / 2), turn, scale: [w * 0.96, 0.05, d / 2 - clear - 0.02] })
-                if (w / 2 - clear > 0.08) drifts.push({ position: at(side * (clear + w / 2) / 2, 0), turn, scale: [w / 2 - clear - 0.02, 0.05, d * 0.94] })
+                if (d / 2 - clear > 0.08) drifts.push({ position: at(0, side * (clear + d / 2) / 2), turn, scale: [w * 0.98, 0.1, d / 2 - clear + 0.03] })
+                if (w / 2 - clear > 0.08) drifts.push({ position: at(side * (clear + w / 2) / 2, 0), turn, scale: [w / 2 - clear + 0.03, 0.1, d * 0.98] })
             }
         }
         return snowGeometry(drifts)
