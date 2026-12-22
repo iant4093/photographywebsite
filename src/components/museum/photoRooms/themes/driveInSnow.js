@@ -86,9 +86,9 @@ function buildLying() {
         { position: [stand.position[0], 3.555, stand.position[2]], scale: [7.36, 0.2, 4.9] },
         { position: [restrooms.position[0], 3.555, restrooms.position[2]], scale: [5.34, 0.2, 4.94] },
         { position: [0, 12.62, -42.75], scale: [17.4, 0.22, 0.6] },
-        // The nearer picnic table, which nobody has sat down at.
+        // The further picnic table, which nobody has sat down at.
         ...[[0, 0.79, 0, 1.86, 0.1, 0.74], [0, 0.475, 0.62, 1.84, 0.07, 0.26], [0, 0.475, -0.62, 1.84, 0.07, 0.26]].map(([lx, y, lz, w, h, d]) => {
-            const [x, z, turn] = DRIVE_IN_TABLES[0]
+            const [x, z, turn] = DRIVE_IN_TABLES[1]
             return { position: framed({ position: [x, 0, z], rotationY: turn }, [lx, y, lz]), turn, scale: [w, h, d], grain: 0.1 }
         }),
     ])]
@@ -142,7 +142,8 @@ function festiveItems() {
 }
 
 const fir = () => prebuilt('drivein-dressed-fir', () => firGeometry(33, { spread: SPREAD }))
-const FIRS_STAND = FIRS.map(({ position, height }, index) => ({ position, scale: height, rotation: [0, index * 2.1, 0] }))
+// They stand with the rest of the woods, in the same draw (DriveInTheme's Surroundings).
+export const dressedFirs = () => FIRS.map(({ position, height }, index) => ({ geometry: fir(), position, scale: [height, height, height], rotation: [0, index * 2.1, 0], color: new THREE.Color(0.34, 0.6, 0.45) }))
 
 // What WinterGround draws: each piece built once.
 export function driveInWinter(quality, puddles) {
@@ -158,7 +159,7 @@ export function driveInWinter(quality, puddles) {
         field: () => prebuilt(`drivein-snow:${quality}`, () => snowField({ low: [-20.4, -46.5], high: [20.4, 0.5], step: quality === 'high' ? 0.3 : 0.5, depth: depthOver(puddles) })),
         solid: () => prebuilt('drivein-snow-lying', buildLying),
         prints: () => prebuilt('drivein-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
-        ...(SEASON.festive ? { fir, firs: FIRS_STAND, lights: () => prebuilt('drivein-festive', festiveItems) } : {}),
+        ...(SEASON.festive ? { lights: () => prebuilt('drivein-festive', festiveItems) } : {}),
     }
 }
 

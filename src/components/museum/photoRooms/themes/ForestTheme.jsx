@@ -1694,6 +1694,7 @@ const snowLayout = (theme, quality) => ({
     wood: () => prebuilt(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)).trunks,
     roofs: () => [[shrineGeometry(theme.screen).shakes, theme.screen.position[0], 0, theme.screen.position[2]]],
 })
+const dressedNeedles = () => windyFoliage(boughTexture(true), { bend: [0.012, 0.9, 0.02], through: 0.3 }, { color: '#93b8a2' })
 const winterOf = (theme, quality) => forestWinter(`${theme.id}:${quality}`, quality, () => snowLayout(theme, quality))
 
 export default function ForestTheme({ world, theme, photo, quality, visible }) {
@@ -1733,7 +1734,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <Forest theme={theme} quality={quality} />
         <GroundCover theme={theme} quality={quality} />
         <Rocks theme={theme} />
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#b4c2d8" />}
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#b4c2d8" needles={dressedNeedles} />}
         {bench && <ForestBench bench={bench} />}
         {post && <ForestSignpost post={post} />}
         {stump && <ForestAxe stump={stump} />}
@@ -1748,7 +1749,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <StreamSound active={visible} />
         <group ref={sunRef} name="sun">
             {shafts.map(([x, z, opacity]) => <LightBeam key={`${x}${z}`} from={[x + SHAFT.x * 19, SHAFT.y * 19, z + SHAFT.z * 19]} to={[x, 0, z]}
-                radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} />)}
+                radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} melt={season.snow ? 0.45 : 0} />)}
             {/* The sun's glare low between the trunks on the right. */}
             <Glow position={[SUN[0] * 60, 6 + SUN[1] * 60, -19 + SUN[2] * 60]} color="#ffc070" size={34} opacity={0.32} softness={2.2} />
         </group>

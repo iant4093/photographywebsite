@@ -15,7 +15,7 @@ import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInPr
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 import { LightStrings, Moths, NeonSign, WetMirror } from './DriveInRooftopMotion'
 import { WinterGround } from './WinterGround'
-import { driveInWinter, prebuildDriveInWinter } from './driveInSnow'
+import { dressedFirs, driveInWinter, prebuildDriveInWinter } from './driveInSnow'
 import { bareTree } from './winterTrees'
 import DriveInLife from './DriveInLife'
 import { ArrivingCar, Cars } from './DriveInCars'
@@ -1010,7 +1010,7 @@ function Surroundings({ quality, lot }) {
     // The woods in one draw (the trees out of view skipped), and the fence's posts and rails in another.
     const batches = useMemo(() => [
         ...[['pine', needles], ['oak', leaves]].map(([kind, material]) => [material,
-            [...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] }))), ...(kind === 'oak' ? drifts.map(item => ({ ...item, geometry: clump })) : [])],
+            [...(kind === 'pine' && SEASON.festive ? dressedFirs() : []), ...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] }))), ...(kind === 'oak' ? drifts.map(item => ({ ...item, geometry: clump })) : [])],
             { attributes: ['position', 'normal', 'uv', 'color'], sort: true }]),
         [blades, tufts.map((item, index) => ({ ...item, geometry: tuftShapes[index % 2] })), { attributes: ['position', 'normal', 'uv', 'color'], sort: true }],
         [wood, [...posts.map(item => ({ ...item, geometry: post })),

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { box, partsBuilder, roundedBox } from './DriveInRooftopParts'
 import { SEASON } from './forestSeasons'
 import { prebuilt } from './roomPrebuild'
+import { mergeSnow } from './snowDrifts'
 
 // The Starlight's 1950s cars, modelled in three styles: a finned sedan with a
 // two-tone flash, a timber-sided wagon and an open convertible. Each style is
@@ -741,9 +742,7 @@ function buildSnow(style, seed) {
         patch(rearRoof - 0.04, frontRoof + 0.07, 0.72, (sx, x) => roofTop(style, x, zOf(sx)), (sx, x) => 0.1 * drifted(x, sx, seed), 14, 18)
     }
     if (style !== 'wagon') patch(0.2, CABINS[style][0] - 0.2, 0.68, shell.top, (sx, x) => 0.075 * drifted(x, sx, seed + 2), 14, 10)
-    const merged = mergeGeometries(parts)
-    parts.forEach(part => part.dispose())
-    return merged
+    return mergeSnow(parts)
 }
 
 // Built a style at a time, in idle time ahead of the visit (roomPrebuild.js).

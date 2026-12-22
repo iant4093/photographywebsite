@@ -8,12 +8,13 @@ import { SnowTracks } from './SnowTracks'
 // A room's winter, from the pieces its own file shapes ({ lying, field, solid,
 // prints, fir, firs, lights }, each built once): the snow over its ground, the
 // snow and the things standing in it, the tracks, and the lights and fir trees
-// of the year's end.
-export function WinterGround({ winter, light, visible, level = null, needles = '#93b8a2', tone }) {
+// of the year's end (`needles` makes the firs' material, where the room has a
+// kind of its own already).
+export function WinterGround({ winter, light, visible, level = null, needles = null, tone }) {
     const { lying, field, solid, prints, fir, firs, lights } = winter
     const bearing = useMemo(() => [light[0], light[2]], [light])
     const snow = useMemo(() => snowMaterial({ sun: bearing, color: tone }), [bearing, tone])
-    const boughs = useMemo(() => fir ? treeMaterial(boughTexture(true), { color: needles }) : null, [fir, needles])
+    const boughs = useMemo(() => fir ? needles?.() ?? treeMaterial(boughTexture(true), { color: '#93b8a2' }) : null, [fir, needles])
     useLayoutEffect(() => () => { snow.dispose(); boughs?.dispose() }, [snow, boughs])
     return <group name="winter-ground">
         {field && <mesh name="snow" geometry={field()} material={snow} renderOrder={0.5} dispose={null} />}

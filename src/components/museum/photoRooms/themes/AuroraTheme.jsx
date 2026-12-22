@@ -1282,6 +1282,8 @@ function AuroraCamera({ obstacle, sky, scope, active }) {
 // Snow smoking low off the crust, out toward the trees.
 const SPINDRIFT = [[-14, 0, -9, 0.8, 10, 0.9], [14, 0, -30, 0.9, 11, 1.1], [-15, 0, -31, 0.9, 11, 1.1], [16, 0, -15, 0.7, 9, 0.9], [6, 0, -38, 0.9, 12, 1.2], [-6, 0, 2.5, 0.8, 11, 1], [22, 0, -22, 1, 14, 1.8], [-23, 0, -20, 1, 14, 1.8]]
 
+const dressedNeedles = () => windyFoliage(boughTexture(true), { air: TUNDRA_AIR, bend: [0.006, 1.1, 0.02], through: 0 }, { color: '#93b8a2', roughness: 0.9 })
+
 export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const ground = useMemo(() => snowMaterial(), [])
     useShaderTime([ground])
@@ -1322,7 +1324,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <Mountains />
         <mesh geometry={field} material={ground} position={[0, 0, -20]} />
         <Spruces quality={quality} />
-        <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#d3deee" />
+        <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#d3deee" needles={dressedNeedles} />
         {quality === 'high' && <Spindrift low={[-24, -46]} high={[24, 4]} wind={TUNDRA_WIND} heightAt={winter.lying} />}
         <FrozenLake snowProp={snowProp} />
         <IceMonolith screen={world.screen} photo={photo} portal={world.print} rimMaterial={rimMaterial}
