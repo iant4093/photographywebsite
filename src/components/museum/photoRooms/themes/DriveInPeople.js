@@ -5,8 +5,8 @@ import { prebuilt } from './roomPrebuild'
 
 // The Starlight's crowd: folks in their cars, on the camp chairs and at the
 // picnic table, the two behind the snack bar's counter and the ticket seller.
-// Each is a few soft shapes (chest, head, hair, arms, legs) in their own
-// colours, all of them one batch. They watch the picture, turn to say
+// Each is a few soft shapes (chest and what is worn on it, head, face, hair,
+// arms, legs) in their own colours, all of them one batch. They watch the picture, turn to say
 // something, laugh, reach into the popcorn; each in their own time.
 
 const { damp, lerp, smoothstep: ease } = THREE.MathUtils
@@ -26,9 +26,7 @@ function buildPeople() {
     }
     // A chest from the seat (y 0) to the shoulders (0.44), facing -z.
     const chest = one(add => {
-        add.add('p', turned([[0.0001, -0.02], [0.105, 0], [0.12, 0.08], [0.108, 0.17], [0.125, 0.3], [0.128, 0.36], [0.1, 0.415], [0.048, 0.445], [0.042, 0.46]], 11), [0, 0, 0], [0, 0, 0], [1.32, 1, 0.86])
-        // An open collar.
-        for (const side of [-1, 1]) add.add('p', new THREE.BoxGeometry(0.055, 0.012, 0.075), [side * 0.036, 0.437, -0.045], [0.6, side * 0.5, side * -0.3], 1, '#f4f0e8')
+        add.add('p', turned([[0.0001, -0.02], [0.105, 0], [0.12, 0.08], [0.108, 0.17], [0.127, 0.3], [0.131, 0.352], [0.118, 0.395], [0.082, 0.424], [0.046, 0.445], [0.04, 0.46]], 14), [0, 0, 0], [0, 0, 0], [1.32, 1, 0.86])
     })
     // The head from the top of the neck, with its face to -z.
     const head = one(add => {
@@ -38,11 +36,91 @@ function buildPeople() {
         add.add('p', new THREE.SphereGeometry(0.015, 6, 4), [0, 0.078, -0.1], [0, 0, 0], [0.85, 1.15, 1.1])
         for (const side of [-1, 1]) {
             add.add('p', new THREE.SphereGeometry(0.021, 6, 4), [side * 0.087, 0.085, 0.008], [0, 0, 0], [0.45, 1.1, 0.8])
-            add.add('p', new THREE.SphereGeometry(0.0125, 7, 4), [side * 0.034, 0.102, -0.0885], [0, 0, 0], [1, 1.25, 0.6], '#0c0a0a')
-            add.add('p', new THREE.BoxGeometry(0.032, 0.006, 0.01), [side * 0.035, 0.129, -0.089], [0, side * -0.3, side * -0.1], 1, '#3a261c')
         }
-        add.add('p', new THREE.TorusGeometry(0.02, 0.0036, 3, 8, Math.PI), [0, 0.05, -0.0945], [0.25, 0, Math.PI], 1, '#7a2420')
+        // Eyelids, half lowered: an easy evening.
+        for (const side of [-1, 1]) add.add('p', new THREE.SphereGeometry(0.0172, 8, 4, 0, Math.PI * 2, 0, Math.PI * 0.44), [side * 0.034, 0.1015, -0.0842], [-0.12, side * -0.3, 0], [1.12, 0.9, 0.56])
     })
+    // The face's own colours (never dyed by the skin): eyes with whites and a lid, brows, a mouth.
+    const face = mouth => one(add => {
+        for (const side of [-1, 1]) {
+            const at = side * 0.034
+            add.add('p', new THREE.SphereGeometry(0.0155, 8, 5), [at, 0.102, -0.0845], [0, side * -0.3, 0], [1.1, 0.86, 0.5], '#f6f2ec')
+            add.add('p', new THREE.SphereGeometry(0.0108, 8, 5), [side * 0.0325, 0.1005, -0.0905], [0, 0, 0], [1, 1, 0.4], '#2a1810')
+            add.add('p', new THREE.SphereGeometry(0.0026, 4, 3), [side * 0.0325 + 0.003, 0.1035, -0.0948], [0, 0, 0], 1, '#ffffff')
+            // The upper lid's dark line, and the brow over it.
+            add.add('p', new THREE.TorusGeometry(0.0158, 0.0026, 3, 6, Math.PI), [at, 0.1015, -0.0905], [0.1, side * -0.35, 0], [1.08, 0.5, 1], '#1c1210')
+            add.add('p', new THREE.BoxGeometry(0.031, 0.0065, 0.008), [side * 0.036, 0.1305, -0.0885], [0, side * -0.34, side * -0.14], 1, '#2e1c14')
+        }
+        if (mouth) {
+            // Laughing at the picture: teeth in an open grin.
+            add.add('p', new THREE.SphereGeometry(0.021, 8, 4, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), [0, 0.053, -0.086], [0.12, 0, 0], [1.1, 0.85, 0.6], '#5a1618')
+            add.add('p', new THREE.BoxGeometry(0.034, 0.007, 0.008), [0, 0.05, -0.0955], [0.1, 0, 0], 1, '#fbf6ee')
+        } else {
+            add.add('p', new THREE.TorusGeometry(0.021, 0.0042, 4, 8, Math.PI * 0.8), [0, 0.0605, -0.0925], [0.25, 0, Math.PI * 1.1], 1, '#93342e')
+        }
+    })
+    // What each wears over (or under) the cut of the chest, in its own colours.
+    const placket = (add, colour, from = 0.03, to = 0.41, width = 0.03) => {
+        // Down the breast bone, following the chest's curve.
+        for (let step = 0; step < 5; step += 1) {
+            const y = from + (to - from) * (step + 0.5) / 5
+            add.add('p', new THREE.BoxGeometry(width, (to - from) / 5 + 0.004, 0.008), [0, y, -front(y)], [tilt(y), 0, 0], 1, colour)
+        }
+    }
+    const chestAt = [[0, 0.105], [0.08, 0.12], [0.17, 0.108], [0.3, 0.127], [0.352, 0.131], [0.395, 0.118], [0.424, 0.082], [0.46, 0.04]]
+    const front = y => {
+        const at = Math.max(1, chestAt.findIndex(([h]) => h >= y))
+        const [[y0, r0], [y1, r1]] = [chestAt[at - 1], chestAt[at]]
+        return (r0 + (r1 - r0) * (y - y0) / (y1 - y0)) * 0.86 + 0.001
+    }
+    const tilt = y => -Math.atan2(front(y + 0.02) - front(y - 0.02), 0.04)
+    const hoop = (add, y, tall, colour) => add.add('p', new THREE.CylinderGeometry((front(y + tall / 2) + 0.002) / 0.86, (front(y - tall / 2) + 0.002) / 0.86, tall, 16, 1, true), [0, y, 0], [0, 0, 0], [1.32, 1, 0.86], colour)
+    const belt = add => {
+        hoop(add, 0.012, 0.03, '#2a1c14')
+        add.add('p', new THREE.BoxGeometry(0.036, 0.026, 0.008), [0, 0.012, -front(0.012) - 0.002], [0, 0, 0], 1, '#d8b868')
+    }
+    const collar = (add, colour, size = 1) => {
+        for (const side of [-1, 1]) add.add('p', new THREE.BoxGeometry(0.056 * size, 0.01, 0.07 * size), [side * 0.038, 0.434, -0.046], [0.62, side * 0.5, side * -0.32], 1, colour)
+    }
+    const outfit = [
+        // A varsity jacket: a white tee in its open front, knitted bands and a letter.
+        one(add => {
+            placket(add, '#f4f0e6', 0.05, 0.43, 0.075)
+            for (const side of [-1, 1]) for (let step = 0; step < 4; step += 1) {
+                const y = 0.085 + step * 0.09
+                add.add('p', new THREE.BoxGeometry(0.008, 0.092, 0.012), [side * 0.042, y, -front(y) + 0.002], [tilt(y), 0, 0], 1, '#f2d27a')
+            }
+            hoop(add, 0.03, 0.02, '#f2e6c8'); hoop(add, 0.058, 0.012, '#f2e6c8')
+            add.add('p', new THREE.TorusGeometry(0.052, 0.012, 5, 14), [0, 0.436, 0.004], [Math.PI / 2 + 0.2, 0, 0], [1.1, 0.95, 1], '#f2e6c8')
+            // The letter: an S of three bars and two ends.
+            for (const [x, y, w, h] of [[0, 0.018, 0.034, 0.009], [0, 0, 0.034, 0.009], [0, -0.018, 0.034, 0.009], [-0.0125, 0.009, 0.009, 0.016], [0.0125, -0.009, 0.009, 0.016]])
+                add.add('p', new THREE.BoxGeometry(w, h, 0.006), [-0.085 - x, 0.318 + y, -front(0.318) * 0.86], [0, 0.42, 0], 1, '#fff6e0')
+        }),
+        // A bowling shirt: a pale panel down the front, buttons, a breast pocket, a belt.
+        one(add => {
+            placket(add, '#f6eedc', 0.03, 0.42, 0.05)
+            for (let button = 0; button < 5; button += 1) {
+                const y = 0.07 + button * 0.075
+                add.add('p', new THREE.SphereGeometry(0.0062, 6, 3), [0, y, -front(y) - 0.003], [0, 0, 0], [1, 1, 0.5], '#3a2c24')
+            }
+            add.add('p', new THREE.BoxGeometry(0.05, 0.046, 0.006), [0.085, 0.302, -front(0.302) * 0.86], [0, -0.42, 0], 1, '#f6eedc')
+            collar(add, '#f6eedc', 1.15)
+            belt(add)
+        }),
+        // A blouse with a round collar and a string of pearls.
+        one(add => {
+            collar(add, '#fffaf2', 1.2)
+            for (let bead = 0; bead < 9; bead += 1) {
+                const a = (bead / 8 - 0.5) * 2.3
+                add.add('p', new THREE.SphereGeometry(0.0085, 6, 4), [Math.sin(a) * 0.062, 0.428 - Math.cos(a) * 0.03, -0.028 - Math.cos(a) * 0.052], [0, 0, 0], 1, '#fdf6ea')
+            }
+            hoop(add, 0.1, 0.034, '#3a2430')
+            for (let button = 0; button < 3; button += 1) {
+                const y = 0.17 + button * 0.07
+                add.add('p', new THREE.SphereGeometry(0.0058, 6, 3), [0, y, -front(y) - 0.002], [0, 0, 0], [1, 1, 0.5], '#fdf6ea')
+            }
+        }),
+    ]
     const crown = (add, drop, scale = 1) => add.add('p', new THREE.SphereGeometry(0.108, 12, 5, 0, Math.PI * 2, 0, drop), [0, 0.1, 0.008], [0.32, 0, 0], [0.92 * scale, 1.1 * scale, 1.02 * scale])
     const hair = [
         // Short back and sides under a quiff.
@@ -74,14 +152,21 @@ function buildPeople() {
         }),
     ]
     return {
-        chest, head, hair,
+        chest, head, hair, outfit, faces: [face(false), face(true)],
         // Upper arm in its sleeve; forearm and hand.
-        sleeve: one(add => add.add('p', limb(0.2, 0.05, 0.042))),
+        sleeve: one(add => add.add('p', limb(0.2, 0.045, 0.039))),
         forearm: one(add => {
             add.add('p', limb(0.19, 0.034, 0.026))
-            add.add('p', new THREE.SphereGeometry(0.036, 7, 5), [0, -0.225, 0], [0, 0, 0], [0.75, 1.15, 0.95])
+            // A hand: the palm, four fingers lying together and curled in a little, the thumb apart.
+            add.add('p', new THREE.SphereGeometry(0.031, 8, 5), [0, -0.216, 0], [0, 0, 0], [0.62, 1.05, 1])
+            for (let finger = 0; finger < 4; finger += 1) add.add('p', limb(0.036 - Math.abs(finger - 1.4) * 0.005, 0.0088, 0.0072, 5), [0, -0.236 + Math.abs(finger - 1.5) * 0.004, -0.0225 + finger * 0.0148], [0, 0, 0.34])
+            add.add('p', limb(0.026, 0.0098, 0.0078, 5), [0.004, -0.208, -0.027], [-0.75, 0, 0.3])
         }),
-        thigh: one(add => add.add('p', limb(0.38, 0.078, 0.056, 7))),
+        thigh: one(add => {
+            add.add('p', limb(0.38, 0.078, 0.056, 7))
+            // The seat of the trousers, so the shirt ends at the waist.
+            add.add('p', new THREE.SphereGeometry(0.1, 9, 6), [0, 0.026, 0], [0, 0, 0], [0.98, 0.95, 1.06])
+        }),
         shin: one(add => {
             add.add('p', limb(0.34, 0.054, 0.042, 7))
             add.add('p', new THREE.SphereGeometry(0.052, 9, 6), [0, -0.385, -0.04], [0, 0, 0], [0.85, 0.7, 1.75], '#2c2220')
@@ -138,6 +223,13 @@ export function castPeople(cars, { chairs, table, stand, booth }) {
     // The stand's cook and counter hand (they stay behind the counter), and the ticket seller.
     for (const [index, home] of [-2.1, 1.1].entries()) person({ staff: stand, home, seat: [home, 1.02, 1.32], turn: Math.PI, size: 1.02, hair: 3, shirt: '#f6f0e4', apron: '#c8302a', seedShift: index, glow: 1.5 })
     person({ staff: booth, still: true, seat: [-0.12, 0.98, -0.05], turn: Math.PI, size: 0.96, hair: 1, shirt: '#b8322c', glow: 1.25 })
+    // The jackets have cream sleeves.
+    for (const one of folk) {
+        if (one.staff) one.outfit = 1
+        else if (one.hair === 0 || one.hair === 4) one.outfit = one.seed < 0.5 ? 0 : 1
+        else one.outfit = 2
+        if (one.outfit === 0) one.sleeves = '#efe4c8'
+    }
     return folk
 }
 
@@ -167,7 +259,8 @@ export function createCrowd(folk, material) {
             ...one, yaw: 0, pitch: 0, sway: 0, reach: 0, arms: 0, point: 0, bounce: 0, startle: 0, x: one.seat[0],
             ids: {
                 chest: add(parts.chest, one.shirt, glow), head: add(parts.head, one.skin, glow), hair: add(parts.hair[one.hair], one.hairColour, glow),
-                sleeves: [0, 1].map(() => add(parts.sleeve, one.shirt, glow)), forearms: [0, 1].map(() => add(parts.forearm, one.skin, glow)),
+                face: add(parts.faces[one.seed > 0.62 ? 1 : 0], '#ffffff', glow), outfit: add(parts.outfit[one.outfit ?? 0], '#ffffff', glow),
+                sleeves: [0, 1].map(() => add(parts.sleeve, one.sleeves ?? one.shirt, glow)), forearms: [0, 1].map(() => add(parts.forearm, one.skin, glow)),
                 thighs: one.legs ? [0, 1].map(() => add(parts.thigh, one.trousers)) : null, shins: one.legs ? [0, 1].map(() => add(parts.shin, one.trousers)) : null,
                 apron: one.apron ? add(parts.apron, one.apron, glow) : -1, carton: one.popcorn ? add(parts.carton, '#ffffff') : -1,
             },
@@ -292,9 +385,11 @@ export function createCrowd(folk, material) {
         else base.copy(local)
         chest.multiplyMatrices(base, place(joint, 0, 0, 0, (one.lean ?? 0.06) - one.reach * (one.staff ? 0.12 : 0.03), one.yaw * 0.22, one.sway, 1))
         mesh.setMatrixAt(ids.chest, chest)
+        mesh.setMatrixAt(ids.outfit, chest)
         if (ids.apron >= 0) mesh.setMatrixAt(ids.apron, chest)
         neck.multiplyMatrices(chest, place(joint, 0, 0.485, -0.004, one.pitch - (one.lean ?? 0.06) - one.startle * 0.3, one.yaw * 0.78, -one.sway * 0.7, 1))
         mesh.setMatrixAt(ids.head, neck)
+        mesh.setMatrixAt(ids.face, neck)
         mesh.setMatrixAt(ids.hair, neck)
         if (ids.carton >= 0) mesh.setMatrixAt(ids.carton, scratch.multiplyMatrices(chest, place(joint, -0.07, 0.13, -0.2, 0, seed * 3, 0, 1)))
         // The left hand holds the carton (or rests); the right goes to the mouth, or to work.

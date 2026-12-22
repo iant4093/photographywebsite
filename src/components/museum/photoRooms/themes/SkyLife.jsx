@@ -2,9 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { seeded } from '../kit'
+import { Particles, seeded } from '../kit'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
-import { swell, useGlowMaterial } from './roomLife'
+import { prefersReducedMotion, swell, useGlowMaterial } from './roomLife'
+import { FallingLeaves } from './ForestAir'
+import { createAir } from './forestFoliage'
 
 // Parts the living rooms share: an aircraft crossing the sky with its
 // navigation lights, a field of wind-blown weather (a flurry, a downpour,
@@ -186,4 +188,34 @@ export function HappeningLoop({ control, kind, position, reach = 30, visible }) 
     })
     useMuseumSoundEmitter(kind, position, { reach, active: visible && on })
     return null
+}
+
+// ------------------------------------------------------------------ what the year lets fall
+
+// Leaves, blossom or snow on the air over an open-air room at night: they tumble down the wind and lie where they land
+// for a while. `level` (0 to 1) is asked each frame how much light there is to see them by.
+const FALLS = { autumn: ['maple', '#f0861e', '#d8361a', 0.13], spring: ['petal', '#ffc0d6', '#fff0f5', 0.085] }
+export function SeasonFall({ season, low, high, count, wind = 1, carry = 1.6, level, seed = 77 }) {
+    const holder = useRef(null)
+    const air = useMemo(() => createAir([-8, 12, -10]), [])
+    const calm = useMemo(() => prefersReducedMotion(), [])
+    const tones = useRef(null)
+    const fall = FALLS[season.season]
+    useFrame(({ clock }) => {
+        const t = clock.elapsedTime
+        air.time.value = t
+        air.wind.value.w = wind * (calm ? 0.25 : 1 + 0.45 * Math.sin(t * 0.23) + 0.25 * Math.sin(t * 0.61 + 1))
+        const uniforms = holder.current?.children[0]?.material?.uniforms
+        if (!uniforms) return
+        const light = level()
+        if (uniforms.colour?.value && uniforms.colourB?.value) {
+            tones.current ??= [uniforms.colour.value.clone(), uniforms.colourB.value.clone()]
+            uniforms.colour.value.copy(tones.current[0]).multiplyScalar(light)
+            uniforms.colourB.value.copy(tones.current[1]).multiplyScalar(light)
+        }
+    })
+    return <group ref={holder}>
+        {fall && <FallingLeaves air={air} shape={fall[0]} count={count} low={low} high={high} size={fall[3]} fall={season.leaves ? 0.8 : 0.5} rest={11} carry={carry} color={fall[1]} colorB={fall[2]} seed={seed} />}
+        {season.snow && <Particles kind="snow" count={count * 4} low={low} high={high} size={0.17} speed={0.42} additive={false} color="#eef4ff" opacity={0.85} seed={seed} />}
+    </group>
 }

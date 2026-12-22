@@ -14,7 +14,6 @@ import { playMuseumSound } from '../../museumSound'
 import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInProps'
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 import { LightStrings, Moths, NeonSign, WetMirror } from './DriveInRooftopMotion'
-import { neonLevelAt } from './DriveInRooftopNeon'
 import DriveInLife from './DriveInLife'
 import { ArrivingCar, Cars } from './DriveInCars'
 import { carPiece } from './DriveInCarShapes'
@@ -25,6 +24,7 @@ import { detailed } from './roomSurfaces'
 import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BINS, DRIVE_IN_BLANKET, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_GATE,
     DRIVE_IN_LAMPS, DRIVE_IN_MARQUEE, DRIVE_IN_POLES, DRIVE_IN_ROWS, DRIVE_IN_TABLES, DRIVE_IN_TOWER as TOWER, driveInArcPoint, fitSignLine } from '../../../../utils/museumDriveInLot'
 import { prefersReducedMotion, useHappenings, useSeason } from './roomLife'
+import { SEASON, crownFor, paleTexture, shedBy } from './forestSeasons'
 import './roomSounds'
 
 // What happens on its own (DriveInLife.jsx, and the late arrival in DriveInCars.jsx).
@@ -583,23 +583,7 @@ function ProjectionTower({ reelStart, scope, active, stucco }) {
 }
 
 function ConcessionStand({ scope, active, stucco }) {
-    const neon = useMemo(() => signTexture('drivein-snacks', 512, 160, (context, width, height) => {
-        context.clearRect(0, 0, width, height)
-        context.font = 'italic bold 96px "Brush Script MT", "Trebuchet MS", cursive'
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.shadowColor = '#ff4f7a'
-        context.shadowBlur = 26
-        context.strokeStyle = '#ff8fa8'
-        context.lineWidth = 5
-        context.strokeText('Snacks', width / 2, height / 2)
-        context.fillStyle = '#ffe1e8'
-        context.fillText('Snacks', width / 2, height / 2)
-    }), [])
     const shell = useMemo(() => standShell(STAND_WINDOWS), [])
-    const script = useRef(null)
-    const reduced = useMemo(() => prefersReducedMotion(), [])
-    useFrame(({ clock }) => { script.current?.color.setScalar(reduced ? 1 : neonLevelAt(clock.elapsedTime, 0.71, 0.1)) })
     useLayoutEffect(() => () => shell.dispose(), [shell])
     // The teal roof slab and plinth (painted concrete), the tile band and the canvas awning.
     const standMaterials = useMemo(() => ({
@@ -625,7 +609,7 @@ function ConcessionStand({ scope, active, stucco }) {
         {/* Neon script on the roof, on its framed backer. */}
         <SignFrame name="snacks-sign" width={4.5} height={1.5} y={4.42} roof={3.56} face={0.56} depth={0.12} posts={[-0.35, 0, 0.35]} backer="#123236"
             env={nightEnvironment()} />
-        <mesh position={[0, 4.4, 0.565]}><planeGeometry args={[4.2, 1.3]} /><meshBasicMaterial ref={script} map={neon} transparent toneMapped={false} depthWrite={false} /></mesh>
+        <NeonSign sign={SNACKS_LETTERS} position={[0, 4.4, 0.565]} spill={0.5} />
         <GlowSprites items={STAND_GLOWS} />
     </group>
 }
@@ -643,6 +627,8 @@ function letterLine(context, text, centreX, y, width, size, min, weight = 'bold'
     context.restore()
 }
 
+const SNACKS_LETTERS = { scripts: [{ text: 'Snacks', y: -0.34, height: 0.92, colour: '#ff3d62' }], border: { width: 4.1, height: 1.22, colour: '#38d6c4' }, tube: 0.032, stand: 0.08, seed: 5 }
+const NAME_LETTERS = { scripts: [{ text: 'Starlight', y: -0.1, height: 0.92, colour: '#ff4f9a' }], tube: 0.034, stand: 0.08, seed: 2 }
 const DRIVE_IN_LETTERS = { lines: [{ text: 'DRIVE-IN', height: 0.42, colour: '#35d8ff' }], tube: 0.033, stand: 0.07, faults: [4], seed: 3 }
 const BOOTH_LETTERS = { lines: [{ text: 'STARLIGHT', height: 0.5, colour: '#46dcff' }], border: { width: 3.36, height: 0.84, colour: '#ff5a9a' }, tube: 0.034, stand: 0.07, faults: [6], seed: 7 }
 const ENTRANCE_LETTERS = { lines: [{ text: 'ENTRANCE', height: 0.36, colour: '#ffb62e' }], tube: 0.027, stand: 0.055, seed: 11 }
@@ -650,22 +636,12 @@ const ENTRANCE_LETTERS = { lines: [{ text: 'ENTRANCE', height: 0.36, colour: '#f
 // A tall roadside marquee: neon name, chaser bulbs and a letterboard showing
 // tonight's feature (the album). The boards hang between two poles (MarqueeFrame).
 function Marquee({ position, rotationY, title }) {
-    const name = useMemo(() => signTexture('drivein-marquee-name2', 1024, 384, (context, width, height) => {
+    const name = useMemo(() => signTexture('drivein-marquee-name3', 1024, 384, (context, width, height) => {
         context.fillStyle = '#0d2a35'
         context.fillRect(0, 0, width, height)
         context.strokeStyle = '#f6d58a'
         context.lineWidth = 10
         context.strokeRect(14, 14, width - 28, height - 28)
-        context.textAlign = 'center'
-        context.textBaseline = 'middle'
-        context.font = 'italic bold 170px "Brush Script MT", "Trebuchet MS", cursive'
-        context.shadowColor = '#ff4f9a'
-        context.shadowBlur = 30
-        context.lineWidth = 8
-        context.strokeStyle = '#ff7ab8'
-        context.strokeText('Starlight', width / 2, height * 0.4)
-        context.fillStyle = '#fff0f6'
-        context.fillText('Starlight', width / 2, height * 0.4)
     }), [])
     const feature = (title || 'Tonight').toUpperCase().replace(/\s+/g, ' ').trim().slice(0, 40)
     const board = useMemo(() => signTexture(`drivein-letterboard2:${feature}`, 1024, 384, (context, width, height) => {
@@ -712,7 +688,6 @@ function Marquee({ position, rotationY, title }) {
     const haloMaterials = useMemo(() => [0, 1, 2].map(() => glowPointsMaterial(0.75, 0.9)), [])
     const filament = useMemo(() => ({ hot: new THREE.Color('#fff0c0'), cold: new THREE.Color('#4a2c12') }), [])
     const reduced = useMemo(() => prefersReducedMotion(), [])
-    const script = useRef(null)
     const star = useRef(null)
     const ray = useMemo(() => new THREE.BoxGeometry(0.06, 1.0, 0.04).translate(0, 0.55, 0), [])
     const gold = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffcf6a', toneMapped: false }), [])
@@ -731,7 +706,6 @@ function Marquee({ position, rotationY, title }) {
             material.color.copy(filament.cold).lerp(filament.hot, level)
             haloMaterials[set].opacity = 0.08 + 0.87 * level
         })
-        script.current?.color.setScalar(reduced ? 1 : neonLevelAt(t, 0.43, 0.12))
         if (star.current) {
             star.current.rotation.z = reduced ? 0 : t * 0.12
             star.current.scale.setScalar(reduced ? 1 : 1 + 0.07 * Math.sin(t * 2.1) + 0.03 * Math.sin(t * 5.3))
@@ -741,7 +715,8 @@ function Marquee({ position, rotationY, title }) {
         <group position={position} rotation={[0, rotationY, 0]}>
             <MarqueeFrame env={nightEnvironment()} />
             <mesh material={steel} position={[0, 7.0, -0.08]}><boxGeometry args={[5.8, 2.6, 0.3]} /></mesh>
-            <mesh position={[0, 7.0, 0.08]}><planeGeometry args={[5.2, 1.95]} /><meshBasicMaterial ref={script} map={name} toneMapped={false} /></mesh>
+            <mesh position={[0, 7.0, 0.08]}><planeGeometry args={[5.2, 1.95]} /><meshBasicMaterial map={name} toneMapped={false} /></mesh>
+            <NeonSign sign={NAME_LETTERS} position={[0, 7.05, 0.1]} spill={0.45} />
             <NeonSign sign={DRIVE_IN_LETTERS} position={[0, 6.42, 0.1]} />
             <mesh material={steel} position={[0, 4.55, -0.06]}><boxGeometry args={[5.0, 1.9, 0.26]} /></mesh>
             <mesh position={[0, 4.55, 0.08]}><planeGeometry args={[4.7, 1.62]} /><meshBasicMaterial map={board} toneMapped={false} color="#f2ead6" /></mesh>
@@ -912,11 +887,16 @@ const hillShape = () => prebuilt('drivein-hill', () => {
     geometry.computeVertexNormals()
     return geometry
 })
+// The woods through the year: the same leaves as the other outdoor rooms, dyed tree by tree.
+const leafPicture = () => SEASON.season === 'summer' ? leafClumpTexture() : paleTexture('forest-crown', leafClumpTexture(), { keep: 0.1 })
+const VERGE = { spring: [1.05, 1.25, 0.9], summer: [1, 1, 1], autumn: [1.7, 0.95, 0.5], winter: [1.5, 1.55, 4] }
+const HILLSIDE = { spring: [1.2, 1.4, 1], summer: [1, 1, 1], autumn: [3.4, 1.5, 0.8], winter: [3.6, 3.4, 4.2] }
 function Surroundings({ quality, lot }) {
-    const { trees, hills, posts, rails, town, tufts } = useMemo(() => {
+    const { trees, hills, posts, rails, town, tufts, drifts } = useMemo(() => {
         const random = seeded(41)
         // Spruces and broadleaves, near (by the fence) and far: four sets.
         const trees = { pine: [[], []], oak: [[], []] }
+        const wood = { pine: SEASON.snow ? [1.5, 1.65, 2] : [1.25, 1.5, 1.4], oak: [1.4, 1.55, 1.3] }
         const count = quality === 'high' ? 300 : 130
         const [mx, , mz] = DRIVE_IN_MARQUEE.position
         for (let index = 0; index < count; index += 1) {
@@ -933,8 +913,21 @@ function Surroundings({ quality, lot }) {
             if (x > -21 && x < -9 && z > 0) continue
             if (Math.hypot(x - mx, z - mz) < 7) continue
             const far = radius > 50 ? 1 : 0
-            if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color(1.25, 1.5, 1.4).multiplyScalar(shade) })
-            else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: new THREE.Color(1.4, 1.55, 1.3).multiplyScalar(shade) })
+            if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color(...wood.pine).multiplyScalar(shade) })
+            else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: crownFor(index) ? new THREE.Color(crownFor(index)[0]).multiplyScalar(shade * 1.25) : new THREE.Color(...wood.oak).multiplyScalar(shade) })
+        }
+        // What the trees have let fall, blown against the kerbs and round the lamps: flat clumps of the same leaves (or old snow).
+        const drifts = []
+        const drift = (x, z, size) => drifts.push({ position: [x, 0.016 + (drifts.length % 7) * 0.003, z], rotation: [0, random() * 6, 0], scale: [size, 1, size * (0.6 + random() * 0.4)],
+            color: new THREE.Color(shedBy(drifts.length)).multiplyScalar(0.75 + random() * 0.35) })
+        if (SEASON.season !== 'summer') for (let index = 0; index < (quality === 'high' ? 1100 : 380); index += 1) {
+            const pick = random()
+            const back = random() ** 2.4
+            const [lx, lz] = DRIVE_IN_LAMPS[index % DRIVE_IN_LAMPS.length]
+            if (pick < 0.62) drift((random() < 0.5 ? -1 : 1) * (20.2 - back * 5), -random() * 46, 0.22 + random() * 0.42)
+            else if (pick < 0.78) drift((random() - 0.5) * 38, -46.3 + back * 4, 0.22 + random() * 0.42)
+            else if (pick < 0.9) drift(lx + (random() - 0.5) * 2.4, lz + (random() - 0.5) * 2.4, 0.18 + random() * 0.3)
+            else drift((random() - 0.5) * 36, -1.5 - random() * 42, 0.14 + random() * 0.22)
         }
         const hills = Array.from({ length: 9 }, (_, index) => {
             const angle = (index / 9) * Math.PI * 2 + random()
@@ -979,14 +972,22 @@ function Surroundings({ quality, lot }) {
         }
         // A small town's glow low on the horizon, off to one side.
         const town = Array.from({ length: 5 }, (_, index) => ({ position: [60 + index * 9, 2 + random() * 2, -80 - random() * 20], color: '#ffb070', size: 26, opacity: 0.12, softness: 2.4 }))
-        return { trees, hills, posts, rails, town, tufts }
+        return { trees, hills, posts, rails, town, tufts, drifts }
     }, [quality])
     const shapes = useMemo(() => treeShapes(), [])
-    const needles = useMemo(() => treeMaterial(boughTexture()), [])
-    const leaves = useMemo(() => treeMaterial(leafClumpTexture()), [])
+    const needles = useMemo(() => treeMaterial(boughTexture(SEASON.snow)), [])
+    const leaves = useMemo(() => treeMaterial(leafPicture()), [])
     const hill = useMemo(() => hillShape(), [])
-    const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: hillWoods(), roughness: 1, emissive: '#2a2136', emissiveIntensity: 0.35 }), [])
-    const blades = useMemo(() => treeMaterial(grassTuftTexture()), [])
+    const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: hillWoods(), color: new THREE.Color(...HILLSIDE[SEASON.season]), roughness: 1, emissive: '#2a2136', emissiveIntensity: 0.35 }), [])
+    const blades = useMemo(() => treeMaterial(grassTuftTexture(), { color: new THREE.Color(...VERGE[SEASON.season]) }), [])
+    const clump = useMemo(() => {
+        const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
+        const uv = geometry.getAttribute('uv')
+        // Above the picture's strip of bark.
+        for (let corner = 0; corner < 4; corner += 1) uv.setY(corner, 0.12 + uv.getY(corner) * 0.86)
+        geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3))
+        return geometry
+    }, [])
     const tuftShapes = useMemo(() => [grassTuft(3), grassTuft(8)], [])
     const post = useMemo(() => new THREE.BoxGeometry(0.12, 1.2, 0.12), [])
     const rail = useMemo(() => new THREE.BoxGeometry(1, 0.1, 0.05), [])
@@ -1006,12 +1007,12 @@ function Surroundings({ quality, lot }) {
     // The woods in one draw (the trees out of view skipped), and the fence's posts and rails in another.
     const batches = useMemo(() => [
         ...[['pine', needles], ['oak', leaves]].map(([kind, material]) => [material,
-            [0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] }))),
+            [...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] }))), ...(kind === 'oak' ? drifts.map(item => ({ ...item, geometry: clump })) : [])],
             { attributes: ['position', 'normal', 'uv', 'color'], sort: true }]),
         [blades, tufts.map((item, index) => ({ ...item, geometry: tuftShapes[index % 2] })), { attributes: ['position', 'normal', 'uv', 'color'], sort: true }],
         [wood, [...posts.map(item => ({ ...item, geometry: post })),
             ...rails.flatMap(([x, z, length, rotation]) => [0.45, 0.95].map(y => ({ geometry: rail, position: [x, y, z], rotation: [0, rotation, 0], scale: [length, 1, 1] })))]],
-    ], [needles, leaves, blades, tufts, tuftShapes, trees, shapes, wood, posts, rails, post, rail])
+    ], [needles, leaves, blades, tufts, tuftShapes, trees, drifts, clump, shapes, wood, posts, rails, post, rail])
     return <group>
         <Batched name="woods" batches={batches} />
         <mesh name="road" geometry={road} material={lot} position={[0, 0.004, 0]} />
@@ -1152,7 +1153,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     useMuseumSoundEmitter('hum', MARQUEE_SIGN, { reach: 8, active: visible })
     return <group ref={anchor} name="drivein-theme">
         <group ref={sky}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} moon={SKY.moon} /></group>
-        <DriveInLife states={states} visible={visible} sky={sky} anchor={anchor} life={life} season={season} screen={world.screen}
+        <DriveInLife states={states} visible={visible} quality={quality} sky={sky} anchor={anchor} life={life} season={season} screen={world.screen}
             booth={PROJECTOR} stand={STAND} />
         <ArrivingCar state={states['drive-in-arrival']} world={world} />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -23]} material={grass}>

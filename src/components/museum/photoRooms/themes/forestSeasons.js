@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { museumSeason } from '../../../../utils/museumDaylight'
 import { paintedTexture } from '../kit'
 
@@ -42,6 +43,12 @@ export const crownFor = (index, season = SEASON.season) => {
     return list ? list[((index * 5) % list.length + list.length) % list.length] : null
 }
 
+// What such a wood sheds, the nth of it: petals in spring, turned leaves, old snow.
+export const shedBy = index => {
+    const [main, other] = SEASON.blossom ? CROWNS.spring[index % 3 ? 1 : 4] : crownFor(index)
+    return index % 2 ? other : main
+}
+
 // `color` was worked out for the painted greens: keep how bright it is (sun, shade, depth) and dye it.
 const a = new THREE.Color()
 const b = new THREE.Color()
@@ -63,4 +70,21 @@ export function snowLaden(geometry, leaf = [0.17, 0.2, 0.13]) {
         colours.setXYZ(index, ...leaf.map((tone, channel) => THREE.MathUtils.lerp(tone * shade * 1.6, white * [0.93, 0.97, 1.04][channel], lying)))
     }
     return laden
+}
+
+// Clumps of fallen leaves (or old snow) lying flat, cut from the same picture
+// as the plants they are merged with: `items` are { x, z, y, size, turn, colour }.
+export function fallenClumps(items) {
+    const parts = items.map(({ x, z, y = 0.018, size, turn = 0, colour }) => {
+        const card = new THREE.PlaneGeometry(size, size * 0.8).rotateX(-Math.PI / 2).rotateY(turn).translate(x, y, z).toNonIndexed()
+        const uv = card.getAttribute('uv')
+        // Above the picture's strip of bark.
+        for (let corner = 0; corner < uv.count; corner += 1) uv.setY(corner, 0.12 + uv.getY(corner) * 0.86)
+        a.set(colour)
+        card.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: uv.count }, () => [a.r, a.g, a.b]).flat(), 3))
+        return card
+    })
+    const merged = mergeGeometries(parts)
+    parts.forEach(part => part.dispose())
+    return merged
 }

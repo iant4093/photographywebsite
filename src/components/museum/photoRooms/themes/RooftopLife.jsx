@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { glowTexture } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useGlowMaterial, useHappenings, useRoomLights } from './roomLife'
-import { DriftField, HappeningLoop, SkyFlyer } from './SkyLife'
+import { DriftField, HappeningLoop, SeasonFall, SkyFlyer } from './SkyLife'
 import { LightStrings } from './DriveInRooftopMotion'
 import { Pigeons } from './RooftopPigeons'
 import './roomSounds'
@@ -308,17 +308,6 @@ function FestiveStrings({ half, length }) {
     return <LightStrings name="festive-strings" strands={strands} halo={0.55} opacity={0.75} wind={1.3} />
 }
 
-// Autumn: leaves blowing across the roof from the city's trees.
-function Leaves({ life, quality }) {
-    const control = useMemo(() => ({ level: 1, gust: 1 }), [])
-    useFrame(({ clock }) => {
-        control.level = 0.55 + 0.45 * life.day
-        control.gust = 1 + 0.6 * Math.sin(clock.elapsedTime * 0.21)
-    })
-    return <DriftField control={control} count={quality === 'high' ? 90 : 40} low={[-15, 0.05, -31]} high={[15, 3.5, 1]} wind={[2.2, -0.3, -0.5]} size={0.9}
-        shape="leaf" color="#b9581f" colorB="#d8a03a" opacity={0.85} seed={73} />
-}
-
 // ------------------------------------------------------------------ all of it
 
 export default function RooftopLife({ world, theme, visible, quality, sky, anchor, life, season }) {
@@ -334,6 +323,6 @@ export default function RooftopLife({ world, theme, visible, quality, sky, ancho
         <Helicopter state={states['rooftop-helicopter']} life={life} reduced={reduced} />
         {season.snow && <SnowDusting half={half} length={theme.length} hut={theme.obstacles[3]} hvacs={[theme.obstacles[1], theme.obstacles[2]]} />}
         {season.festive && <FestiveStrings half={half} length={theme.length} />}
-        {season.leaves && <Leaves life={life} quality={quality} />}
+        <SeasonFall season={season} low={[-14, 0, -30]} high={[14, 8, 0]} count={quality === 'high' ? 220 : 90} wind={1.5} carry={3} level={() => 0.34 + 0.66 * life.day} />
     </group>
 }

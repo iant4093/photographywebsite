@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { NEON_GLSL, neonGeometry, neonLevelAt, neonWidth } from './DriveInRooftopNeon'
+import { neonGeometry, neonWidth, scriptWidth } from './DriveInRooftopNeon'
 
 describe('neon lettering', () => {
     it('has a tube for every letter the two rooms\' signs use', () => {
@@ -16,11 +16,18 @@ describe('neon lettering', () => {
         }
     })
 
-    it('burns steadily for the most part, and a failing letter drops out far more often', () => {
-        const lit = fault => Array.from({ length: 6000 }, (_, index) => neonLevelAt(index * 0.05, 0.37, fault)).filter(level => level === 1).length / 6000
-        expect(lit(0.035)).toBeGreaterThan(0.95)
-        expect(lit(0.8)).toBeLessThan(lit(0.035))
-        expect(lit(0.8)).toBeGreaterThan(0.5)
-        expect(NEON_GLSL).toContain('float neonLevel(')
+    it('writes the script signs as flowing tubes no wider than their words', () => {
+        for (const text of ['Snacks', 'Starlight']) {
+            const { tubes, halos } = neonGeometry({ scripts: [{ text, height: 1, colour: '#ff0000' }] })
+            tubes.computeBoundingBox()
+            const { min, max } = tubes.boundingBox
+            expect(tubes.getAttribute('position').array.every(Number.isFinite)).toBe(true)
+            expect(halos.getAttribute('position').count / 4).toBe(text.length)
+            expect(max.x - min.x).toBeLessThan(scriptWidth(text) + 0.4)
+            expect(Math.abs(max.x + min.x)).toBeLessThan(0.3)
+            // Capitals and tall letters stand a unit high; only the g goes far below the line.
+            expect(max.y).toBeLessThan(1.15)
+            expect(min.y).toBeGreaterThan(-0.5)
+        }
     })
 })
