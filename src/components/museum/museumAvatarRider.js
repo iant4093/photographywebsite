@@ -122,7 +122,7 @@ export function createMuseumAvatarRider(pose, bones, { seatScale, seatOffset, se
                 else turn(upright[index], (-0.72 * state.pitch + 0.12 * drive.brace) * 0.5, 0.3 * twist, -0.6 * state.roll * 0.5)
             }
             pose.refresh()
-            const onRim = Math.max(drive.push, drive.brake) * (1 - drive.brace) * amount
+            const onRim = drive.rim * amount
             for (const limb of arms) {
                 const { sign } = limb
                 const { stroke } = limb.work

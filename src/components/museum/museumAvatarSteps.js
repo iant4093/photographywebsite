@@ -114,7 +114,8 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale) {
             }
             scene.updateWorldMatrix(true, false)
             pose.refresh()
-            const [left, right] = feet
+            const left = feet[0]
+            const right = feet[1]
             read(left)
             read(right)
             if (!held || Math.max(left.wanted.distanceToSquared(left.placed), right.wanted.distanceToSquared(right.placed)) > config.lost * config.lost) {
@@ -153,9 +154,11 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale) {
                 }
             } else {
                 const settled = still > config.settleAfter
-                const [slack, twist] = settled ? config.settledSlack : config.slack
-                const need = foot => Math.max(foot.away / slack, Math.abs(foot.turned) / twist)
-                const [a, b] = [need(left), need(right)]
+                const loose = settled ? config.settledSlack : config.slack
+                const slack = loose[0]
+                const twist = loose[1]
+                const a = Math.max(left.away / slack, Math.abs(left.turned) / twist)
+                const b = Math.max(right.away / slack, Math.abs(right.turned) / twist)
                 if (Math.max(a, b) > 1) {
                     // Alternate when both want to go; the inside foot opens a turn.
                     const next = a > 1 && b > 1 && Math.abs(a - b) < 0.6 ? 1 - last : a > b ? 0 : 1

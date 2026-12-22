@@ -55,11 +55,11 @@ export function museumRimStroke(phase, push, reach, backward, out) {
 export function createMuseumRiderDrive({ period: ownPeriod = 1, lag = 0 } = {}) {
     const config = MUSEUM_RIDER_STROKE
     const span = config.release - config.catch
-    const state = { push: 0, brace: 0, brake: 0, phase: 0, force: 0,
+    const state = { push: 0, brace: 0, brake: 0, rim: 0, phase: 0, force: 0,
         sides: [-1, 1].map(side => ({ side, speed: 0, stroke: { angle: 0, off: 0, grip: 0, force: 0 } })) }
     return Object.assign(state, {
         reset() {
-            state.push = state.brace = state.brake = state.phase = state.force = 0
+            state.push = state.brace = state.brake = state.rim = state.phase = state.force = 0
             for (const hand of state.sides) hand.speed = 0
         },
         // `forwardSpeed` m/s, `yawRate` rad/s (+ turning left), `acceleration` m/s².
@@ -74,6 +74,9 @@ export function createMuseumRiderDrive({ period: ownPeriod = 1, lag = 0 } = {}) 
             state.brace = damp(state.brace, thrust, thrust > state.brace ? 7 : 4, step)
             state.brake = damp(state.brake, slowing, slowing > state.brake ? 16 : 6, step)
             state.push = damp(state.push, smoothstep(work, 0.18, 0.7) * (1 - thrust), 7, step)
+            // How far the hands are over from the armrests to the rims: eased
+            // twice, so they set off and arrive without a jerk.
+            state.rim = damp(state.rim, Math.max(state.push, state.brake) * (1 - state.brace), 10, step)
             const period = lerp(config.period[0], config.period[1], smoothstep(work, 0.8, 8)) * ownPeriod
             const contact = clamp(span / Math.max(work / MUSEUM_WHEELCHAIR.wheelRadius, 0.1), config.quickest, config.longest)
             // A hand gripping to brake stays where it is on the rim.

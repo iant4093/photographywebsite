@@ -2,7 +2,7 @@ import { Euler, MathUtils, Quaternion, Vector3 } from 'three'
 import { museumTorsoBones } from './museumAvatarPose'
 import { MUSEUM_JUMP, MUSEUM_JUMP_AIR_TIME } from '../../utils/museumMovement'
 
-const { clamp, lerp, smoothstep, smootherstep } = MathUtils
+const { clamp, damp, lerp, smoothstep, smootherstep } = MathUtils
 const APEX = MUSEUM_JUMP_AIR_TIME / 2
 
 // How a jump reads in the body. The wind-up bends the knees and swings the
@@ -98,6 +98,7 @@ export function createMuseumAvatarJump(pose, bones, standScale) {
 
     // Arm angles for the current moment: flexion, sideways opening, and how much of it shows.
     const arm = { flex: 0, out: 0, weight: 0 }
+    let shown = 0
     function armPose() {
         const { windup, air, landing } = state
         if (air != null) {
@@ -143,6 +144,7 @@ export function createMuseumAvatarJump(pose, bones, standScale) {
             state.landing = null
             state.weight = 0
             state.crouch = 0
+            shown = 0
         },
         // `windup` 0..1 before take-off, `airborne` once off the floor, and
         // `speed` along the floor. Returns the crouch amount for the crouch rig.
@@ -181,7 +183,10 @@ export function createMuseumAvatarJump(pose, bones, standScale) {
                 state.crouch = landingDepth * impact * down * up
             } else state.crouch = config.windupDepth * smoothstep(state.windup, 0, 1)
             armPose()
-            state.weight = arm.weight
+            // The arms leave a full running swing within a few frames, not in one.
+            shown = damp(shown, arm.weight, arm.weight > shown ? 26 : 40, delta)
+            if (shown < 0.002) shown = 0
+            state.weight = shown
             return state.crouch
         },
         // Runs after the crouch rig. `height` is the body's height above the floor (m).

@@ -124,14 +124,15 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0) {
             pose.refresh()
             for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
             applied = true
-            const arc = Math.sin(Math.PI * weight)
             for (let index = 0; index < 2; index += 1) {
                 const reach = current.arms[index]
                 if (!reach) continue
                 const limb = arms[index === 0 ? lead : 1 - lead]
                 // A beat apart, so the two hands do not move as one.
                 const w = index ? smootherstep(weight, 0.12, 1) : smootherstep(weight, 0, 0.92)
-                if (w < 0.002) continue
+                if (w < 0.0005) continue
+                // Out and round on this hand's own way there, from nothing.
+                const arc = Math.sin(Math.PI * w)
                 pose.position(limb.hand, wrist)
                 pose.position(bones[reach.from], goal)
                 goal.x += limb.sign * reach.wrist[0] / standScale

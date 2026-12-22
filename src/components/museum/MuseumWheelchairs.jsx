@@ -151,7 +151,7 @@ const REST = [0.392, 0.93, -0.47]
 const RIM = [0.535, 0.45, -0.3]
 const RIM_RADIUS = 0.38
 function placeHand(hand, side, stroke, drive, time) {
-    const onRim = Math.max(drive.push, drive.brake) * (1 - drive.brace)
+    const onRim = drive.rim
     const radius = RIM_RADIUS + 0.15 * stroke.off
     const shake = drive.brace * 0.004
     const lerp = THREE.MathUtils.lerp
@@ -168,9 +168,11 @@ function placeHand(hand, side, stroke, drive, time) {
 function MuseumWheelchairHands({ drive }) {
     const hands = useRef([])
     useFrame(({ clock }) => {
-        hands.current.forEach((hand, index) => {
-            if (hand) placeHand(hand, SIDES[index], drive.sides[index].stroke, drive, clock.elapsedTime)
-        })
+        // Only while they show: the chair is parked most of the time.
+        if (!hands.current[0]?.parent.visible) return
+        for (let index = 0; index < SIDES.length; index += 1) {
+            placeHand(hands.current[index], SIDES[index], drive.sides[index].stroke, drive, clock.elapsedTime)
+        }
     })
     return SIDES.map((side, index) => <group key={side} ref={element => { hands.current[index] = element }} rotation-order="YXZ">
         <mesh geometry={HANDS[side].glove} material={SHOE_MATERIAL} />
