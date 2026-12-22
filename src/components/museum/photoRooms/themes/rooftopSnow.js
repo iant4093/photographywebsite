@@ -133,7 +133,7 @@ export function rooftopWinter(theme, quality, puddles) {
     })
     return {
         lying,
-        field: () => prebuilt(`roof-snow:${quality}`, () => snowField({ low: [-theme.width / 2 - 0.5, -theme.length - 0.4], high: [theme.width / 2 + 0.5, 0.4], step: quality === 'high' ? 0.22 : 0.4, depth: depthOver(theme, puddles) })),
+        field: () => prebuilt(`roof-snow:${quality}`, () => snowField({ low: [-theme.width / 2 - 0.5, -theme.length - 0.4], high: [theme.width / 2 + 0.5, 0.4], step: quality === 'high' ? 0.32 : 0.5, depth: depthOver(theme, puddles) })),
         solid: () => prebuilt('roof-snow-caps', () => buildCaps(layout(theme))),
         prints: () => prebuilt('roof-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
         ...(SEASON.festive ? { fir, firs: FIRS_STAND, lights: () => prebuilt('roof-festive', () => festiveItems(layout(theme))) } : {}),

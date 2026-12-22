@@ -30,7 +30,7 @@ export function bareTree(seed, { near = true } = {}) {
         parts.push(geometry.toNonIndexed())
         geometry.dispose()
     }
-    const forks = near ? [5, 4, 4, 3] : [4, 3, 3]
+    const forks = near ? [5, 5, 4] : [4, 3, 2]
     const grow = (from, way, length, thick, depth) => {
         const end = depth === forks.length
         limb(from, way, length, thick, end ? thick * 0.3 : thick * 0.66, depth < 2 ? (near ? 6 : 4) : 3)

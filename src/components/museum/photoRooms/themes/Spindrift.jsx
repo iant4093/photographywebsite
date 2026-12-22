@@ -12,13 +12,13 @@ import { prefersReducedMotion } from './roomLife'
 export function Spindrift({ low: [x0, z0], high: [x1, z1], wind: [wx, wz], heightAt, color = '#eef5ff', opacity = 0.8 }) {
     const geometry = useMemo(() => {
         const layers = [0.05, 0.24].map(y => {
-            const layer = new THREE.PlaneGeometry(x1 - x0, z1 - z0, Math.round(x1 - x0), Math.round(z1 - z0)).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2)
+            const layer = new THREE.PlaneGeometry(x1 - x0, z1 - z0, Math.round((x1 - x0) / 1.6), Math.round((z1 - z0) / 1.6)).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2)
             const at = layer.getAttribute('position')
             const uv = layer.getAttribute('uv')
             for (let index = 0; index < at.count; index += 1) {
                 const [x, z] = [at.getX(index), at.getZ(index)]
                 // Clear of the ridges between its own points.
-                at.setY(index, y + Math.max(...[[0, 0], [0.5, 0], [-0.5, 0], [0, 0.5], [0, -0.5]].map(([dx, dz]) => heightAt(x + dx, z + dz) ?? 0)))
+                at.setY(index, y + Math.max(...[[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].map(([dx, dz]) => heightAt(x + dx, z + dz) ?? 0)))
                 uv.setX(index, y)
             }
             return layer

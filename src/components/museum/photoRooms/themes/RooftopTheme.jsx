@@ -538,7 +538,12 @@ function cityProps() {
     parapet.add('p', wall, [0, 0, 0], [0, 0, 0], 1, '#5a5660')
     // The great fir on another roof at the end of the year (its lights are rooftopSnow's).
     const fir = partsBuilder()
-    for (let tier = 0; tier < 7; tier += 1) fir.add('p', new THREE.ConeGeometry(0.31 - tier * 0.037, 0.26, 11, 1, true), [0, 0.17 + tier * 0.125, 0], [0, tier * 1.3, 0], 1, tier % 2 ? '#23502f' : '#1c4429')
+    // (Steep tiers, whose slopes the city's snow leaves green, and a white skirt under each.)
+    for (let tier = 0; tier < 8; tier += 1) {
+        const wide = 0.3 * (1 - tier / 8) ** 0.86 + 0.012
+        fir.add('p', new THREE.CylinderGeometry(wide * 0.3, wide, 0.2, 13, 1, true), [0, 0.18 + tier * 0.108, 0], [0, tier * 1.3, 0], 1, tier % 2 ? '#2a5a38' : '#214c30')
+        fir.add('p', new THREE.CylinderGeometry(wide * 0.98, wide * 1.03, 0.014, 13, 1, true), [0, 0.082 + tier * 0.108, 0], [0, tier * 1.3, 0], 1, '#dfe8f4')
+    }
     fir.add('p', new THREE.CylinderGeometry(0.03, 0.035, 0.1, 7), [0, 0.03, 0], [0, 0, 0], 1, '#3a2a1c')
     return { fir: fir.build().p, tank: tank.build().p, farTank: farTank.build().p, mast: mast.build().p, parapet: parapet.build().p }
 }

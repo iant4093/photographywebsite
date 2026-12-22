@@ -125,7 +125,7 @@ export function auroraWinter(theme, quality, lake) {
     }
     return {
         lying,
-        field: () => prebuilt(`tundra-snow:${quality}`, () => snowField({ low: [-20.5, -42.5], high: [20.5, 2.6], step: quality === 'high' ? 0.27 : 0.5, depth: depth() })),
+        field: () => prebuilt(`tundra-snow:${quality}`, () => snowField({ low: [-20.5, -42.5], high: [20.5, 2.6], step: quality === 'high' ? 0.35 : 0.55, depth: depth() })),
         solid: () => prebuilt('tundra-snow-lying', buildLying),
         prints: () => prebuilt('tundra-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
         ...(SEASON.festive ? { fir, firs: FIRS_STAND, lights: () => prebuilt('tundra-festive', festiveItems) } : {}),
