@@ -42,16 +42,16 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     // drift over the standing foot (m) and drop on the swinging side (rad);
     // the torso leans from the hips and the chest turns against the pelvis.
     hipDrop: 0.05,
-    bounce: 0.036,
-    sway: 0.02,
+    bounce: 0.044,
+    sway: 0.024,
     pelvisPitch: 0.13,
-    pelvisRoll: 0.085,
+    pelvisRoll: 0.11,
     lean: [0.11, 0.1, 0.07],
-    pelvisTwist: 0.2,
-    chestTwist: 0.3,
+    pelvisTwist: 0.23,
+    chestTwist: 0.37,
     // The counter-turn travels up the spine: each bone's share lags the
     // pelvis by this much of a cycle, and the spine bends against the pelvis drop.
-    spineLag: [0.015, 0.035, 0.06],
+    spineLag: [0.02, 0.045, 0.075],
     sideBend: 0.6,
     // Head steadied against the body: share of the lean, turn and roll it
     // takes back (split with the neck), and a small nod lagging the bounce.
@@ -61,13 +61,13 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     // Shoulder flexion (radians, + forward) about which the arms pump, and
     // how far each way (the forward swing a little higher than the back);
     // the arm trails its leg by `armLag` of a cycle.
-    armMiddle: 0.02,
+    armMiddle: -0.09,
     armSwing: 0.86,
     armReach: 0.06,
     armLag: 0.025,
     // Elbow angle about a right angle (a touch open), closing as the arm comes
     // through and opening behind, a little after the shoulder turns.
-    elbow: Math.PI / 2 - 0.22,
+    elbow: Math.PI / 2 - 0.12,
     elbowSwing: 0.2,
     elbowLag: 0.07,
     // How far the forearm crosses toward the body, more in front than behind.
@@ -81,7 +81,7 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     curl: [0.62, 0.95, 0.45],
     curlPulse: 0.12,
     // Rounded shoulders at the bottom of each step, open again in flight (radians).
-    breathe: 0.035,
+    breathe: 0.045,
     // Strides in the baked loop, and samples a stride.
     cycles: 2,
     samples: 32,

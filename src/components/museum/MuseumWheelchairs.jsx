@@ -50,7 +50,7 @@ function MuseumWheelchairRockets({ thrust }) {
     const glow = useRef(null)
     const sparks = useRef(null)
     const [flame] = useState(museumWheelchairFlameMaterial)
-    const state = useRef({ level: 0, time: 0, flame: null, ages: Float32Array.from({ length: SPARKS * 2 }, (_, i) => i / (SPARKS * 2)) })
+    const state = useRef({ level: 0, kick: 0, time: 0, flame: null, ages: Float32Array.from({ length: SPARKS * 2 }, (_, i) => i / (SPARKS * 2)) })
     useEffect(() => {
         state.current.flame = flame
         return () => flame.dispose()
@@ -59,6 +59,9 @@ function MuseumWheelchairRockets({ thrust }) {
         const delta = Math.min(frameDelta, 0.05)
         const motion = state.current
         const target = thrust?.current ?? 0
+        // Lighting up they cough out a long flash of flame, then settle to a steady burn.
+        if (motion.level < 0.03 && target > 0.03) motion.kick = 1
+        motion.kick = THREE.MathUtils.damp(motion.kick, 0, 4.2, delta)
         motion.level = THREE.MathUtils.damp(motion.level, target, target > motion.level ? 14 : 9, delta)
         if (motion.level < 0.02 && target === 0) motion.level = 0
         motion.time += delta
@@ -66,7 +69,7 @@ function MuseumWheelchairRockets({ thrust }) {
         const lit = level > 0
         if (glow.current) glow.current.visible = lit
         if (motion.flame) {
-            motion.flame.uniforms.opacity.value = Math.min(1, level * 1.5)
+            motion.flame.uniforms.opacity.value = Math.min(1, level * 1.5 + motion.kick)
             motion.flame.uniforms.time.value = motion.time % 100
         }
         const exit = NOZZLE_EXIT.radius
@@ -77,9 +80,9 @@ function MuseumWheelchairRockets({ thrust }) {
             const t = motion.time * 31 + index * 2.1
             const flicker = 0.84 + 0.09 * Math.sin(t) + 0.07 * Math.sin(t * 2.7 + 1.3)
             const shimmer = 1 + 0.06 * Math.sin(t * 1.9 + 0.7) + 0.04 * Math.sin(t * 4.3)
-            const length = (0.26 + 0.52 * level) * flicker
+            const length = (0.26 + 0.52 * level) * flicker * (1 + 1.1 * motion.kick)
             const [haze, plume, core, diamonds] = group.children
-            const width = exit * (0.9 + 0.3 * level)
+            const width = exit * (0.9 + 0.3 * level) * (1 + 0.55 * motion.kick)
             haze.scale.set(width * shimmer, width * (2 - shimmer), length * 1.2)
             plume.scale.set(width, width, length)
             core.scale.set(width * 0.8, width * 0.8, length * (0.42 + 0.06 * Math.sin(t * 1.3)))
@@ -95,10 +98,10 @@ function MuseumWheelchairRockets({ thrust }) {
             if (motion.ages[i] >= 1) motion.ages[i] -= 1
             const age = motion.ages[i]
             const [x, y, z] = ROCKETS[i % 2]
-            const spread = 0.03 + 0.12 * age
+            const spread = 0.03 + (0.12 + 0.2 * motion.kick) * age
             const seed = i * 12.9898
             position.setXYZ(i, x + Math.sin(seed + age * 9) * spread, y + Math.cos(seed * 1.7 + age * 7) * spread * 0.8 + 0.06 * age,
-                z + 0.05 + age * (0.35 + 0.6 * level))
+                z + 0.05 + age * (0.35 + 0.6 * level + 0.7 * motion.kick))
         }
         position.needsUpdate = true
         SPARK.opacity = Math.min(1, level * 1.2)
