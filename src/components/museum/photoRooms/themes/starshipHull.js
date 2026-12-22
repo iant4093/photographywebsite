@@ -272,3 +272,45 @@ void main(){
     #include <colorspace_fragment>
 }`, fog: false, toneMapped: false,
 })
+
+// ------------------------------------------------------------- nacelles
+
+// The ship's own drive nacelles, riding out beyond the side windows on their
+// pylons, bow at the -z end: a plated spindle with hoops, fins and lit ports.
+// `glow` is what burns in them: the intake's cap, a grille down the inner
+// flank and the nozzle.
+export const NACELLE = { x: 22, y: 3.9, bow: -23, stern: -2.5, radius: 1.45 }
+
+export function nacelleGeometry() {
+    const { x, y, bow, stern, radius } = NACELLE
+    const length = stern - bow
+    // Along the spindle from the bow (0) to the stern (1): how thick it is there.
+    const profile = [[0, 0.72], [0.03, 0.9], [0.08, 1], [0.34, 1], [0.36, 0.94], [0.4, 0.94], [0.42, 1.02], [0.7, 1], [0.86, 0.84], [0.9, 0.86], [0.92, 0.74], [1, 0.62]]
+    const parts = []
+    const lights = []
+    for (const side of [-1, 1]) {
+        const at = (geometry, c, r) => parts.push([geometry, { p: [side * x, y, 0], c, r }])
+        const body = new THREE.LatheGeometry(profile.map(([t, r]) => new THREE.Vector2(r * radius, stern - t * length)).reverse(), 28).rotateX(Math.PI / 2)
+        // Plates in two greys with an orange livery band, darker toward the seams.
+        const [pale, grey, dark, orange] = ['#8f9aa8', '#5d6875', '#2b323b', '#b8541c'].map(hex => new THREE.Color(hex))
+        at(body.toNonIndexed(), point => {
+            const t = (point.z - bow) / length
+            const turn = Math.atan2(point.y - y, point.x - side * x)
+            if (t > 0.42 && t < 0.47) return orange
+            const plate = Math.sin(Math.floor(t * 17) * 12.9 + Math.floor(turn * 2.2) * 78.2)
+            return plate > 0.35 ? pale : plate > -0.5 ? grey : dark
+        })
+        for (const t of [0.09, 0.2, 0.345, 0.55, 0.69, 0.88]) at(new THREE.TorusGeometry(radius * 1.02, 0.07, 6, 28).translate(0, 0, bow + t * length), '#3a424d')
+        // A dorsal fin and a ventral one, swept back.
+        for (const up of [1, -1]) parts.push([rounded(0.16, 1.5, 4.6, 0.06, 1), { p: [side * x, y + up * (radius + 0.4), stern - 4.2], r: [up * 0.16, 0, 0], c: '#4c5663' }])
+        // The pylon, low between the hull and the spindle.
+        parts.push([rounded(x - 8.2, 0.5, 4.2, 0.12, 1), { p: [side * (x + 7.8) / 2, y - 2.3, -12], r: [0, 0, side * 0.16], c: '#3a424d' }])
+        parts.push([rounded(0.8, 1.9, 5, 0.2, 1), { p: [side * x, y - 1.6, -12], c: '#2b323b' }])
+        lights.push(new THREE.SphereGeometry(radius * 0.74, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(-Math.PI / 2).translate(side * x, y, bow + 0.05))
+        lights.push(new THREE.CircleGeometry(radius * 0.6, 24).translate(side * x, y, stern + 0.02))
+        // The grille: slots of light along the flank that faces the windows.
+        for (let k = 0; k < 11; k += 1) lights.push(new THREE.BoxGeometry(0.06, 0.62, 0.3).translate(side * (x - radius * 0.985), y, bow + (0.49 + k * 0.0185) * length))
+        for (let k = 0; k < 7; k += 1) lights.push(new THREE.BoxGeometry(0.05, 0.12, 0.2).translate(side * (x - radius * 0.97), y + 0.35, bow + (0.12 + k * 0.03) * length))
+    }
+    return { hull: assemble(parts), glow: mergeGeometries(lights.map(light => light.toNonIndexed()), false) }
+}

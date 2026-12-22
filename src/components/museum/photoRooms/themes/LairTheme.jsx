@@ -760,6 +760,10 @@ const roofHeight = () => {
 
 // Daylight or moonlight on the rock of the volcano's throat (LairVent).
 const VENT_GLOW = { value: new THREE.Color('#9cbcff') }
+// The lava's light on the roof and columns, turned to crimson by the alarm.
+const LAVA_TINT = { value: new THREE.Color('#ffffff') }
+const LAVA_CALM = new THREE.Color('#ffffff')
+const LAVA_ALERT = new THREE.Color(1.5, 0.2, 0.1)
 
 // The cave's rock shell (a few hundred thousand noise samples: built ahead in idle time).
 const caveGeometries = () => ({
@@ -779,6 +783,7 @@ function lavaLit(material, key, glsl) {
     material.onBeforeCompile = shader => {
         shader.uniforms.lavaHeat = material.userData.heat
         shader.uniforms.ventGlow = VENT_GLOW
+        shader.uniforms.lavaTint = LAVA_TINT
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', '#include <common>\nvarying vec3 vLavaWorld;')
             .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
@@ -788,7 +793,7 @@ lavaWorld = instanceMatrix * lavaWorld;
 #endif
 vLavaWorld = (modelMatrix * lavaWorld).xyz;`)
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nuniform float lavaHeat;\nuniform vec3 ventGlow;\nvarying vec3 vLavaWorld;\n${GLSL_NOISE}\n${CRACKS}`)
+            .replace('#include <common>', `#include <common>\nuniform float lavaHeat;\nuniform vec3 ventGlow;\nuniform vec3 lavaTint;\nvarying vec3 vLavaWorld;\n${GLSL_NOISE}\n${CRACKS}`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${glsl}`)
     }
     material.customProgramCacheKey = () => key
@@ -813,13 +818,13 @@ vec3 lavaFace = inverseTransformDirection(normal, viewMatrix);
 vec3 lavaFrom = normalize(vec3(sign(vLavaWorld.x) * (10.0 - min(abs(vLavaWorld.x), 9.6)), -vLavaWorld.y * 0.8, 1.4 * sin(vLavaWorld.z * 0.6)));
 float lavaRelief = pow(clamp(dot(lavaFace, lavaFrom) * 0.5 + 0.5, 0.0, 1.0), 3.0);
 float lavaBelow = (0.24 + 0.76 * smoothstep(3.0, 10.8, abs(vLavaWorld.x))) * (0.55 + 0.45 * kitNoise(vLavaWorld * vec3(0.5, 0.5, 0.35) + vec3(0.0, 0.0, lavaHeat * 0.4))) * (1.0 + smoothstep(8.6, 6.2, vLavaWorld.y));
-totalEmissiveRadiance += vec3(24.0, 8.6, 3.0) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.5) * lavaBelow * lavaRelief * lavaHeat;
+totalEmissiveRadiance += lavaTint * vec3(24.0, 8.6, 3.0) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.5) * lavaBelow * lavaRelief * lavaHeat;
 // Seams of heat branching across the roof, live in some places and long cold in others.
 vec2 lavaSeam = vLavaWorld.xz * 0.36 + 0.8 * vec2(kitNoise(vLavaWorld * 0.6), kitNoise(vLavaWorld * 0.6 + 5.0)) + 0.16 * vec2(kitNoise(vLavaWorld * 2.4), kitNoise(vLavaWorld * 2.4 + 5.0));
 float lavaSeamAt = lairCrack(lavaSeam);
 float lavaSeamWide = 0.008 + 0.04 * pow(kitNoise(vLavaWorld * 0.9 + 2.0), 2.0);
 float lavaLive = smoothstep(0.46, 0.68, kitNoise(vLavaWorld * 0.24 + 8.0));
-totalEmissiveRadiance += (vec3(2.6, 0.75, 0.12) * smoothstep(lavaSeamWide, 0.0, lavaSeamAt) * 0.7 + vec3(0.3, 0.05, 0.008) * pow(smoothstep(0.2, 0.0, lavaSeamAt), 2.0)) * lavaLive * (0.35 + 0.4 * lavaHeat);
+totalEmissiveRadiance += lavaTint * (vec3(2.6, 0.75, 0.12) * smoothstep(lavaSeamWide, 0.0, lavaSeamAt) * 0.7 + vec3(0.3, 0.05, 0.008) * pow(smoothstep(0.2, 0.0, lavaSeamAt), 2.0)) * lavaLive * (0.35 + 0.4 * lavaHeat);
 // Cold light down the volcano's throat: bright on the rock high up it, catching the lip and the roof round the mouth.
 vec2 ventAway = vLavaWorld.xz - vec2(${VENT.x.toFixed(2)}, ${VENT.z.toFixed(2)});
 float ventNear = length(ventAway);
@@ -831,7 +836,7 @@ totalEmissiveRadiance += ventGlow * (0.25 + diffuseColor.rgb * 9.0) * ventFace *
 // The columns stand between deck and trench: lit up their lava side, dying away with height.
 const COLUMN_GLOW = `
 float lavaSide = smoothstep(8.1, 9.5, abs(vLavaWorld.x)) * smoothstep(4.6, 0.0, vLavaWorld.y);
-totalEmissiveRadiance += vec3(2.2, 0.62, 0.14) * diffuseColor.rgb * lavaSide * lavaHeat;`
+totalEmissiveRadiance += lavaTint * vec3(2.2, 0.62, 0.14) * diffuseColor.rgb * lavaSide * lavaHeat;`
 
 function Cave({ theme, alarm, ambience }) {
     const { wall, ceiling, columnRock, hotRock, dripstone } = useMemo(() => {
@@ -857,6 +862,7 @@ function Cave({ theme, alarm, ambience }) {
         wall.emissiveIntensity = (0.95 + 0.25 * Math.sin(t * 0.9) + 0.08 * Math.sin(t * 2.7)) * (1 + level * (1.1 + 0.7 * Math.sin(seconds() * 7)))
             * (1 + 1.5 * ambience.surge + 0.35 * ambience.burn)
         wall.emissive.copy(VEIN_GLOW).lerp(ALARM_RED, level * 0.7)
+        LAVA_TINT.value.copy(LAVA_CALM).lerp(LAVA_ALERT, level * (0.75 + 0.25 * Math.sin(seconds() * 7)))
         hotRock.userData.heat.value = (0.85 + 0.15 * Math.sin(t * 1.3)) * (1 + 1.6 * ambience.surge + level)
         ceiling.userData.heat.value = dripstone.userData.heat.value = 1.6 * (0.9 + 0.1 * Math.sin(t * 0.9)) * (1 + 1.2 * ambience.surge + 0.6 * level)
     })
@@ -1820,7 +1826,7 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
             color="#ffcf9a" opacity={0.45} seed={4} />
         <LairVent alarm={alarm} glow={VENT_GLOW} quality={quality} />
         <LairMotion quality={quality} ambience={ambience} darkSteel={materials().darkSteel} warm={materials().warm} />
-        <LairLife world={world} visible={visible} ambience={ambience} />
+        <LairLife world={world} visible={visible} ambience={ambience} quality={quality} />
     </group>
 }
 

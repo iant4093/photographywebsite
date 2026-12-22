@@ -15,7 +15,7 @@ import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeom
 import { asteroidGeometry, hologramMaterial, keyLampMaterial, keysTexture, passingTraffic, PLANET, RINGS, runwayMaterial, shipModel, STATION_HOLO, STATION_SCREEN, tableMaterial, WORLD_VERTEX } from './starshipDisplays'
 import { useHappenings } from './roomLife'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { bulkheadGeometry, cableTrayGeometry, CORE, coreGeometry, coreMaterial, greebleGeometry, ribGeometry } from './starshipHull'
+import { bulkheadGeometry, cableTrayGeometry, CORE, coreGeometry, coreMaterial, greebleGeometry, NACELLE, nacelleGeometry, ribGeometry } from './starshipHull'
 
 // What happens on its own (StarshipLife.jsx).
 const HAPPENINGS = [
@@ -362,7 +362,9 @@ function Asteroids({ quality, drive }) {
         // The field turns about the ship's axis, so keep each rock's distance
         // from it well away from the visiting shuttle's (StarshipLife) where their z meet.
         const path = shuttleClearance()
-        const clear = (x, y, z, s) => path.every(([pz, pr]) => Math.abs(pz - z) > s * 1.2 + 6 || Math.abs(pr - Math.hypot(x, y)) > s * 1.2 + 6.5)
+        // (Nor through the nacelles' ring.)
+        const ring = Math.hypot(NACELLE.x, NACELLE.y)
+        const clear = (x, y, z, s) => (z > NACELLE.stern + s * 1.3 || z < NACELLE.bow - s * 1.3 - 1 || Math.abs(Math.hypot(x, y) - ring) > s * 1.2 + 3) && path.every(([pz, pr]) => Math.abs(pz - z) > s * 1.2 + 6 || Math.abs(pr - Math.hypot(x, y)) > s * 1.2 + 6.5)
         const items = []
         for (let index = 0; items.length < count && index < count * 12; index += 1) {
             const side = index % 2 ? 1 : -1
@@ -723,7 +725,7 @@ function lightStripGeometry() {
 
 function Hull({ theme }) {
     const { hull, hullDark, frame, structure, cyan, amber, red, panelLight } = materials()
-    const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9cc8ff', transparent: true, opacity: 0.07, roughness: 0.04, metalness: 0.95,
+    const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9cc8ff', transparent: true, opacity: 0.07, roughness: 0.04, metalness: 0.95, envMapIntensity: 0.4,
         depthWrite: false, side: THREE.DoubleSide }), [])
     const { solid, panes, ribs, ceiling } = useMemo(() => {
         const solidParts = []
@@ -1377,6 +1379,29 @@ function DriveCore({ drive, life }) {
     </group>
 }
 
+// The ship's nacelles outside the side windows, burning with the same plasma
+// as the core: at idle a slow pulse runs aft, at the jump they blaze.
+function Nacelles({ drive }) {
+    const { hull, glow } = useMemo(() => prebuilt('ship-nacelles', nacelleGeometry), [])
+    const burn = useMemo(() => new THREE.MeshBasicMaterial({ color: CORE_LIGHT.clone(), toneMapped: false, fog: false }), [])
+    useEffect(() => () => burn.dispose(), [burn])
+    const flare = useGlowSprite('#38a8ff', 1.4)
+    useFrame(({ clock }) => {
+        const state = drive.current
+        const t = clock.elapsedTime
+        const power = (0.92 + 0.14 * Math.sin(t * 1.1) + 0.05 * Math.sin(t * 2.7)) * (1 + 1.1 * state.rumble + 1.2 * state.warp) * (1 - 0.5 * state.kick)
+        burn.color.copy(NACELLE_LIGHT).lerp(CORE_HOT, Math.min(1, state.warp)).multiplyScalar(power)
+        flare.color.copy(CORE_LIGHT).lerp(CORE_HOT, Math.min(1, state.warp))
+        flare.opacity = Math.min(1, 0.5 * power)
+    })
+    return <group>
+        <mesh geometry={hull} material={materials().structure} />
+        <mesh geometry={glow} material={burn} />
+        {[-1, 1].flatMap(side => [[NACELLE.bow - 0.6, 5.5], [-9.5, 4.6], [NACELLE.stern + 0.5, 6]].map(([z, size]) =>
+            <sprite key={`${side}${z}`} material={flare} position={[side * (NACELLE.x - 1.2), NACELLE.y, z]} scale={[size, size, 1]} renderOrder={3} />))}
+    </group>
+}
+
 // Lockers either side of the entrance door, the deck's name above it, a
 // door keypad, and red extinguisher cabinets on the lower walls.
 function ExitWall() {
@@ -1583,13 +1608,14 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
 // So are the heavier props' shapes (kept for later visits, not disposed).
 prebuildWhenIdle([grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13, 6)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21, 3)), () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
     () => prebuilt('ship-crate-labels', crateLabels), () => prebuilt('ship-locker', lockerGeometry), () => prebuilt('ship-cabinet', extinguisherCabinet),
-    () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-core', () => coreGeometry(BACK - 0.01)), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
+    () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-nacelles', nacelleGeometry), () => prebuilt('ship-core', () => coreGeometry(BACK - 0.01)), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
     () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-deck-paint', deckPaint), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
 
 const PANEL_LIGHT = new THREE.Color('#dcecff')
 const CYAN_LIGHT = new THREE.Color('#57dcff')
 const AMBER_LIGHT = new THREE.Color('#ffb347')
 const CORE_LIGHT = new THREE.Color('#1c9dff')
+const NACELLE_LIGHT = new THREE.Color('#5cc4ff')
 const CORE_HOT = new THREE.Color('#8f6bff')
 
 export default function StarshipTheme({ world, theme, photo, quality, visible }) {
@@ -1639,6 +1665,7 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
         <Planet drive={drive} />
         <Asteroids quality={quality} drive={drive} />
         <Passing quality={quality} drive={drive} />
+        <Nacelles drive={drive} />
         <Hyperspace drive={drive} />
         <mesh geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, (BACK + FRONT) / 2]} />
         <Runway drive={drive} life={life} />
