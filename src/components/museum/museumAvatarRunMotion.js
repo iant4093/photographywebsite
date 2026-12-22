@@ -37,6 +37,11 @@ export const MUSEUM_AVATAR_RUN_MOTION = Object.freeze({
     // (radians per m/s² of braking, at most), the last of the pace leaving it.
     settle: 0.012,
     settleMost: 0.13,
+    // Turning on the spot, loose arms are left behind by the shoulders and
+    // swing on past them after (radians per rad/s, at most), a little away from the sides.
+    swirl: 0.1,
+    swirlMost: 0.34,
+    swirlOut: 0.3,
     // The walk's own arm swing (radians), for the extra on top.
     walkSwing: 0.4,
 })
@@ -106,8 +111,9 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
     const bank = spring(70, 0.55)
     const drive = spring(90, 0.8)
     const settle = spring(48, 0.3)
-    const springs = [lean, brake, bank, drive, settle]
-    const state = { lean: 0, brake: 0, bank: 0, drive: 0, settle: 0, acceleration: 0 }
+    const swirl = spring(42, 0.24)
+    const springs = [lean, brake, bank, drive, settle, swirl]
+    const state = { swirl: 0, lean: 0, brake: 0, bank: 0, drive: 0, settle: 0, acceleration: 0 }
     let stepIndex = 0
     let stepBlend = 0
     let speed = null
@@ -160,8 +166,9 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
             state.settle = settle.step(on * clamp(-acceleration * config.settle, 0, config.settleMost), step)
             state.drive = drive.step(on * gait * clamp(acceleration / config.driveAt, 0, 1), step)
             state.bank = bank.step(on * Math.max(run, 0.85 * jog) * clamp(-forwardSpeed * yawRate * config.bank, -config.bankMost, config.bankMost), step)
+            state.swirl = swirl.step(on * (1 - 0.75 * gait) * clamp(yawRate * config.swirl, -config.swirlMost, config.swirlMost), step)
             const striding = active * gait * shown
-            const weight = Math.abs(state.lean) + Math.abs(state.brake) + Math.abs(state.bank) + Math.abs(state.drive) + Math.abs(state.settle) + striding
+            const weight = Math.abs(state.lean) + Math.abs(state.brake) + Math.abs(state.bank) + Math.abs(state.drive) + Math.abs(state.settle) + Math.abs(state.swirl) + striding
             if (weight * active < 1e-3) return
 
             for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
@@ -192,9 +199,12 @@ export function createMuseumAvatarRunMotion(pose, bones, { seed = 0, phases = [0
                 // Mostly behind: a hand pumped higher in front would rise past the head.
                 const extra = active * gait * (state.drive * config.drive + shown * own) * swing * s * (s > 0 ? 0.45 : 1)
                 // Shoulder flexion is negative pitch about the rig's side axis.
-                limb.arm?.(-(extra + active * state.brake), 0, -limb.sign * striding * carriage.armIn)
+                // Turning to the left, the left arm is left in front and the right one behind.
+                const trail = active * state.swirl * limb.sign * (which ? 0.85 : 1)
+                limb.arm?.(-(extra + active * state.brake + trail), 0,
+                    limb.sign * (active * Math.abs(state.swirl) * config.swirlOut - striding * carriage.armIn))
                 // Elbows bend a little more as the arms swing on through a stop.
-                limb.forearm?.(-(striding * carriage.elbow + active * state.brake * 0.6), 0, 0)
+                limb.forearm?.(-(striding * carriage.elbow + active * (state.brake * 0.6 + 0.5 * Math.abs(state.swirl))), 0, 0)
             }
         },
     }

@@ -116,15 +116,19 @@ describe('locomotion', () => {
     it('turns its gaze toward a nearby visitor when standing still', () => {
         const { scene, bones } = rig()
         const locomotion = createMuseumAvatarLocomotion(scene, createMuseumAvatarPose(scene), bones)
-        for (let frame = 0; frame < 600; frame++) locomotion.update(1 / 60, { viewer: new Vector3(1.5, 1.6, 2) })
-        expect(locomotion.state.interest).toBeGreaterThanOrEqual(0)
+        const company = { x: 1.5, y: 1.6, z: 2, weight: 1, eager: false }
         const seen = []
-        for (let frame = 0; frame < 900; frame++) {
-            locomotion.update(1 / 60, { viewer: new Vector3(1.5, 1.6, 2) })
+        for (let frame = 0; frame < 240; frame++) {
+            locomotion.update(1 / 60, { company })
             seen.push(locomotion.state.gazeYaw)
         }
+        // The head has most of it, the shoulders the rest.
         expect(Math.max(...seen)).toBeGreaterThan(.4)
+        expect(seen.at(-1)).toBeLessThan(Math.max(...seen))
         expect(Math.max(...seen)).toBeLessThan(Math.atan2(1.5, 2) + .05)
+        company.weight = 0
+        for (let frame = 0; frame < 240; frame++) locomotion.update(1 / 60, { company })
+        expect(Math.abs(locomotion.state.gazeYaw)).toBeLessThan(.02)
     })
 })
 
