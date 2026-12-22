@@ -5,19 +5,60 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 // wings, in the hall vault's colours: a gilt fillet and beads round a
 // blue-green ground set with small stars. The picture is three cells by
 // three (corners, edges, middle), laid out as many times as a field needs,
-// so any size of field keeps its border's width and its corners' scrolls.
+// so any size of field keeps its border's width and its corners' scrolls; a big
+// field has a painted roundel in its middle as well.
 const CELL = 192
 const EDGE = 0.4
 let atlas = null
+
+// Under the borders, a roundel for the middle of a big field: a sun behind a
+// lens's iris, the moon's phases in a ring about it, and a wreath of rays.
+function paintMedallion(context, x, y, r, { gold, leaf, star }) {
+    const disc = (colour, radius, cx = x, cy = y) => { context.fillStyle = colour; context.beginPath(); context.arc(cx, cy, radius, 0, Math.PI * 2); context.fill() }
+    const at = (angle, radius) => [x + Math.cos(angle) * radius, y + Math.sin(angle) * radius]
+    context.fillStyle = gold
+    for (let ray = 0; ray < 32; ray += 1) leaf(...at(ray * Math.PI / 16, r * 0.76), ray * Math.PI / 16, r * (ray % 2 ? 0.13 : 0.24), r * 0.035)
+    disc(gold, r * 0.77)
+    disc('#17343f', r * 0.74)
+    disc('#e8c883', r * 0.525)
+    disc('#8f3a2e', r * 0.505)
+    // The moon, waxing and waning round the ring.
+    for (let phase = 0; phase < 12; phase += 1) {
+        const [cx, cy] = at(phase * Math.PI / 6 - Math.PI / 2, r * 0.633)
+        disc('#f0dfb4', r * 0.066, cx, cy)
+        if (phase) disc('#17343f', r * 0.068, cx + (phase < 6 ? -1 : 1) * r * 0.132 * (phase < 6 ? 1 - phase / 6 : (phase - 6) / 6) * (phase === 6 ? 0 : 1), cy)
+        context.fillStyle = gold
+        star(...at((phase + 0.5) * Math.PI / 6 - Math.PI / 2, r * 0.633), r * 0.035)
+    }
+    // Iris blades, each lapped over the next, and the sun in the opening.
+    for (let blade = 0; blade < 9; blade += 1) {
+        const a = blade / 9 * Math.PI * 2
+        context.beginPath()
+        context.moveTo(...at(a, r * 0.49))
+        context.arc(x, y, r * 0.49, a, a + 0.698)
+        context.lineTo(...at(a + 1.25, r * 0.2))
+        context.closePath()
+        context.fillStyle = blade % 2 ? '#2f6f70' : '#24575f'
+        context.fill()
+        context.strokeStyle = gold
+        context.lineWidth = r * 0.012
+        context.stroke()
+    }
+    disc('#d99a3c', r * 0.21)
+    disc('#f6e2a4', r * 0.15)
+    context.fillStyle = '#f6e2a4'
+    for (let ray = 0; ray < 16; ray += 1) leaf(...at(ray * Math.PI / 8, r * 0.13), ray * Math.PI / 8, r * (ray % 2 ? 0.1 : 0.17), r * 0.026)
+}
 export function museumCeilingAtlas() {
     if (atlas) return atlas
     const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = CELL * 3
+    canvas.width = CELL * 3
+    canvas.height = CELL * 6
     const context = canvas.getContext('2d')
     const size = CELL * 3
     const gold = '#cfa152'
     context.fillStyle = '#2b515b'
-    context.fillRect(0, 0, size, size)
+    context.fillRect(0, 0, size, size * 2)
     let seed = 31
     const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
     for (let index = 0; index < 700; index += 1) {
@@ -62,6 +103,7 @@ export function museumCeilingAtlas() {
     // One star to every cell that is not a corner.
     star(size / 2, size / 2, 30)
     for (const [x, y] of [[size / 2, 118], [size / 2, size - 118], [118, size / 2], [size - 118, size / 2]]) star(x, y, 20)
+    paintMedallion(context, size / 2, size * 1.5, size / 2 - 14, { gold, leaf, star })
     atlas = new THREE.CanvasTexture(canvas)
     atlas.colorSpace = THREE.SRGBColorSpace
     atlas.anisotropy = 8
@@ -94,12 +136,26 @@ export function createMuseumCeilingFieldGeometry(fields) {
                 const [v0, v1] = span(row, rows.length)
                 const at = positions.length / 3
                 positions.push(left, y, near, left + w, y, near, left + w, y, near + d, left, y, near + d)
-                uvs.push(u0, v0, u1, v0, u1, v1, u0, v1)
+                uvs.push(u0, 0.5 + v0 / 2, u1, 0.5 + v0 / 2, u1, 0.5 + v1 / 2, u0, 0.5 + v1 / 2)
                 index.push(at, at + 1, at + 2, at, at + 2, at + 3)
                 near += d
             })
             left += w
         })
+        // A roundel or a row of them down the middle of a field with room for it.
+        const [short, long] = [Math.min(width, depth), Math.max(width, depth)]
+        if (short < 1.7) continue
+        const size = Math.min(2.3, short * 0.66)
+        const count = Math.max(1, Math.round(long / (size * 1.75)))
+        for (let roundel = 0; roundel < count; roundel += 1) {
+            const along = ((roundel + 0.5) / count - 0.5) * long
+            const [cx, cz] = width >= depth ? [x + along, z] : [x, z + along]
+            const at = positions.length / 3
+            const half = size / 2
+            positions.push(cx - half, y - 0.003, cz - half, cx + half, y - 0.003, cz - half, cx + half, y - 0.003, cz + half, cx - half, y - 0.003, cz + half)
+            uvs.push(0.01, 0.006, 0.99, 0.006, 0.99, 0.494, 0.01, 0.494)
+            index.push(at, at + 1, at + 2, at, at + 2, at + 3)
+        }
     }
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))

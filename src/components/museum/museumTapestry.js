@@ -384,8 +384,8 @@ export function createMuseumTapestryGeometry(hangings, prints = []) {
         const gold = [SHEET[0] * 0.25, PRINTS - FOOT / 2]
         const wood = [SHEET[0] * 0.75, PRINTS - FOOT / 2]
         // Knotted fringe: every other thread in shadow, their ends uneven.
-        sheet(48, 1, (u, v) => {
-            const thread = Math.round(u * 48)
+        sheet(30, 1, (u, v) => {
+            const thread = Math.round(u * 30)
             return { at: [(u - 0.5) * width, -0.06 - height - v * (0.13 - 0.05 * (thread % 2)), fold(u, 1) + 0.008], uv: gold, shade: (thread % 2 ? 0.35 : 1.25) * (v > 0.5 ? 0.8 : 1), hang: 1 }
         })
         const solid = (geometry, uv, shade) => {
@@ -396,9 +396,9 @@ export function createMuseumTapestryGeometry(hangings, prints = []) {
             geometry.setAttribute('hang', new THREE.BufferAttribute(new Float32Array(count), 1))
             parts.push(geometry.applyMatrix4(place))
         }
-        solid(new THREE.CylinderGeometry(0.032, 0.032, width + 0.26, 7).rotateZ(Math.PI / 2).translate(0, 0, 0.06), wood, 0.9)
-        for (const side of [-1, 1]) solid(new THREE.SphereGeometry(0.062, 8, 6).translate(side * (width / 2 + 0.17), 0, 0.06), gold, 1.1)
-        for (let tab = 0; tab < 6; tab += 1) solid(new THREE.CylinderGeometry(0.039, 0.039, 0.13, 6, 1, true).rotateZ(Math.PI / 2).translate(((tab + 0.5) / 6 - 0.5) * width, 0, 0.06), gold, 0.95)
+        solid(new THREE.CylinderGeometry(0.032, 0.032, width + 0.26, 6).rotateZ(Math.PI / 2).translate(0, 0, 0.06), wood, 0.9)
+        for (const side of [-1, 1]) solid(new THREE.SphereGeometry(0.062, 7, 4).translate(side * (width / 2 + 0.17), 0, 0.06), gold, 1.1)
+        for (let tab = 0; tab < 6; tab += 1) solid(new THREE.CylinderGeometry(0.039, 0.039, 0.13, 5, 1, true).rotateZ(Math.PI / 2).translate(((tab + 0.5) / 6 - 0.5) * width, 0, 0.06), gold, 0.95)
     }
     for (const { position, yaw, tilt, size, portrait, picture } of prints) {
         const print = new THREE.PlaneGeometry(...size)

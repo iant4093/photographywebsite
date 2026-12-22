@@ -298,7 +298,7 @@ export function hangGarlands(look, places, phone = false) {
     const layers = part => layeredGeometry([...stretches.values()].map(({ x, z, hung }) => {
         const entries = made => Object.entries(hung).filter(([name]) => made[name][part]).map(([name, list]) => [made[name][part], list])
         return { x, z, near: entries(near), far: entries(far) }
-    }), phone ? 9 : 15)
+    }), phone ? 7 : 12)
     const lights = Object.entries(places).filter(([, list]) => list.length).map(([name, list]) => [near[name].lights, list])
     return { green: layers('green'), trim: layers('trim'), glow: copiedPoints(lights) }
 }
