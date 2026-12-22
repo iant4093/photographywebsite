@@ -516,7 +516,7 @@ export function ForestAxe({ stump }) {
         blade.moveTo(-0.05, -0.03); blade.lineTo(0.05, -0.03); blade.lineTo(0.06, -0.04); blade.quadraticCurveTo(0.14, -0.07, 0.17, -0.09)
         blade.quadraticCurveTo(0.18, 0, 0.17, 0.09); blade.quadraticCurveTo(0.14, 0.07, 0.06, 0.04); blade.lineTo(0.05, 0.03); blade.lineTo(-0.05, 0.03); blade.closePath()
         const head = part(new THREE.ExtrudeGeometry(blade, { depth: 0.026, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 1 }).translate(0, 0, -0.013),
-            compose([0, 0.66, 0], [0, 0, 0]), '#5a5650', (color, point) => { if (point.x > 0.13) color.set('#b8b4ac') })
+            compose([0, 0.66, 0], [0, 0, 0]), '#ffffff', (color, point) => color.multiplyScalar(point.x > 0.13 ? 9 : 4))
         return { handle: merge([handle]), head: merge([head]) }
     }, [])
     useLayoutEffect(() => () => { handle.dispose(); head.dispose() }, [handle, head])
