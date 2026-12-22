@@ -1639,7 +1639,7 @@ const deepWoodShapes = () => prebuilt('forest-deep-wood', () => [leafyGeometry(8
 function DeepWood({ quality }) {
     const shapes = useMemo(() => deepWoodShapes(), [])
     const leaves = useMemo(() => windyFoliage(leafPicture(), { bend: [0.03, 0.9, 0.03], through: 0.7, haze: 0.016 }, { color: '#c4bd94' }), [])
-    const needles = useMemo(() => windyFoliage(boughTexture(SEASON.snow), { bend: [0.03, 0.9, 0.03], through: 0.5, haze: 0.014 }, { color: '#b5bc98' }), [])
+    const needles = useMemo(() => windyFoliage(boughTexture(SEASON.snow), { bend: [0.03, 0.9, 0.03], through: 0.5, haze: 0.014 }, { color: SEASON.snow ? '#e4ebf2' : '#b5bc98' }), [])
     const items = useMemo(() => {
         const random = seeded(407)
         const kinds = [[], [], []]
@@ -1684,8 +1684,8 @@ const BRACKEN = { spring: [1, 1.1, 0.9], summer: [1, 1, 1], autumn: [2.1, 0.82, 
 const ADRIFT = { spring: ['#fbd8e4', '#c8e07a', 0.6], summer: ['#d8a040', '#9fb04a', 0.6], autumn: ['#f0a82a', '#d8581e', 1], winter: ['#8a6a48', '#a08460', 0.25] }
 
 // What the snow drifts against, and what it leaves clear.
-const snowLayout = theme => ({ trunks: theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1).map(({ position }) => position), ring: ringTrees('high'), logs: theme.obstacles.filter(isLog),
-    bench: theme.obstacles.find(({ size }) => size[0] === 0.7 && size[2] === 1.9), pathX, pathWidth, blocked: clear(theme, 0.5, 0.4, 'high'), streamX: -15.2 })
+const snowLayout = (theme, quality) => ({ trunks: theme.obstacles.filter(obstacle => obstacle.size[0] === 1.1).map(({ position }) => position), ring: ringTrees(quality), logs: theme.obstacles.filter(isLog),
+    bench: theme.obstacles.find(({ size }) => size[0] === 0.7 && size[2] === 1.9), pathX, pathWidth, blocked: clear(theme, 0.5, 0.4, quality), streamX: -15.2 })
 
 export default function ForestTheme({ world, theme, photo, quality, visible }) {
     // Groups round the parts the time of day restyles (read in ForestLife's frames).
@@ -1723,7 +1723,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <Forest theme={theme} quality={quality} />
         <GroundCover theme={theme} quality={quality} />
         <Rocks theme={theme} />
-        {season.snow && <SettledSnow shape={forestSnow(theme.id, () => snowLayout(theme))} />}
+        {season.snow && <SettledSnow shape={forestSnow(`${theme.id}:${quality}`, () => snowLayout(theme, quality))} />}
         {bench && <ForestBench bench={bench} />}
         {post && <ForestSignpost post={post} />}
         {stump && <ForestAxe stump={stump} />}
@@ -1767,7 +1767,7 @@ prebuildWhenIdle([
     () => treelineTexture(...TREELINES.far),
     () => { const theme = museumPhotoTheme('forest'); if (theme) buildGrassOnce(theme) },
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-trees:${theme.id}:${likelyRoomQuality()}`, () => buildTrees(theme, likelyRoomQuality())) },
-    () => { const theme = museumPhotoTheme('forest'); if (theme && SEASON.snow) forestSnow(theme.id, () => snowLayout(theme)) },
+    () => { const theme = museumPhotoTheme('forest'); if (theme && SEASON.snow) forestSnow(`${theme.id}:${likelyRoomQuality()}`, () => snowLayout(theme, likelyRoomQuality())) },
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)) },
 ])
 

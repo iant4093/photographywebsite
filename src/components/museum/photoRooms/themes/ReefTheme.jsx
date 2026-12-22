@@ -1500,9 +1500,9 @@ function EntranceDetails({ theme, brass }) {
     // Obstacles 13 pedestal, 14 anchor.
     const [pedestal, anchor] = [theme.obstacles[13], theme.obstacles[14]]
     const compass = useMemo(() => new THREE.MeshStandardMaterial({ map: compassTexture(), alphaTest: 0.5, roughness: 0.4, metalness: 0.15,
-        polygonOffset: true, polygonOffsetFactor: -2 }), [])
-    const mosaic = useMemo(() => new THREE.MeshStandardMaterial({ map: octopusMosaicTexture(), alphaTest: 0.5, roughness: 0.4, metalness: 0.15,
-        polygonOffset: true, polygonOffsetFactor: -2 }), [])
+        polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), [])
+    const mosaic = useMemo(() => new THREE.MeshStandardMaterial({ map: octopusMosaicTexture(), alphaTest: 0.5, roughness: 0.68, metalness: 0,
+        polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), []) // (Steeper than the pools of light on the floor (MuseumDecals), it cut through them.)
     const jar = useMemo(() => new THREE.MeshStandardMaterial({ color: '#dff6ff', transparent: true, opacity: 0.18, roughness: 0.05, depthWrite: false }), [])
     const coral = useMemo(() => staghornGeometry(13), [])
     const coralMaterial = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, color: '#ff7a8a', roughness: 0.6, emissive: '#3a0a14', emissiveIntensity: 0.4 }), 'stone', CORAL), [])
@@ -1534,9 +1534,9 @@ function EntranceDetails({ theme, brass }) {
         .map(([r, y]) => new THREE.Vector2(r, y)), 32), [])
     useLayoutEffect(() => () => { link.dispose(); anchorGeometry.dispose(); jarGeometry.dispose(); pedestalGeometry.dispose(); coral.dispose() }, [link, anchorGeometry, jarGeometry, pedestalGeometry, coral])
     return <group>
-        <mesh material={compass} position={[0, 0.012, -6.6]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.5, 48]} /></mesh>
+        <mesh material={compass} position={[0, 0.009, -6.6]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.5, 48]} /></mesh>
         {/* The great mosaic, before the photo. */}
-        <mesh material={mosaic} position={[0, 0.011, -14.9]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[3.5, 48]} /></mesh>
+        <mesh material={mosaic} position={[0, 0.009, -14.9]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[3.5, 48]} /></mesh>
         <group position={[pedestal.position[0], 0, pedestal.position[2]]}>
             <mesh geometry={pedestalGeometry} material={brass} />
             {/* A sprig of coral under a glass bell jar, small enough to stand inside it. */}
