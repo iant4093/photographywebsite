@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
+import { museumTouch } from '../../utils/museumLayers'
 import { museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { museumGroundHeight } from './museumAvatarDoorway'
 import { mergeMuseumPlacedParts } from './museumHallFinish'
@@ -18,7 +19,9 @@ const SHOE_MATERIAL = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: 
 // Beyond this (m) a chair is drawn from its plain copy (museumWheelchairModel),
 // and back to the full one a little nearer, so it never flickers between them.
 const PLAIN_FROM = 9
-const PLAIN_UNTIL = 8.2
+// A phone shows a chair smaller, and has less to spare for it.
+const PLAIN_FROM_TOUCH = 5
+const PLAIN_SLACK = 0.8
 const HERE = new THREE.Vector3()
 
 function Wheel({ side, wheelRef, materials }) {
@@ -152,7 +155,8 @@ export function MuseumWheelchairChassis({ leftWheel, rightWheel, thrust = null }
     const plain = useRef(false)
     useFrame(({ camera }) => {
         const { elements } = chassis.current.matrixWorld
-        const far = HERE.set(elements[12], elements[13], elements[14]).distanceTo(camera.position) > (plain.current ? PLAIN_UNTIL : PLAIN_FROM)
+        const reach = (museumTouch() ? PLAIN_FROM_TOUCH : PLAIN_FROM) - (plain.current ? PLAIN_SLACK : 0)
+        const far = HERE.set(elements[12], elements[13], elements[14]).distanceTo(camera.position) > reach
         if (far === plain.current) return
         plain.current = far
         reshape(chassis.current, far)
