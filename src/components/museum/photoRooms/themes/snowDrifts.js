@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { surfaceDetail } from '../kit'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils
@@ -9,35 +8,106 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils
 // drawn out: snow throws so much light about that its shape would all but
 // vanish, so those turned from the sun go blue. Wind has combed its top into
 // fine ripples.
-const SNOW_PARS = 'uniform vec2 snowSun; uniform float snowLitter;'
+// (Its grain comes from one small picture of noise, looked up twice: worked
+// out afresh for every pixel it was the dearest thing in a snowed-in room.)
+const SNOW_VERTEX_PARS = 'varying vec3 vSnowPos; varying vec3 vSnowNormal;'
+const SNOW_VERTEX = `
+{
+    vec4 snowAt = vec4(transformed, 1.0);
+    vec3 snowWay = objectNormal;
+    #ifdef USE_BATCHING
+        snowAt = batchingMatrix * snowAt;
+        snowWay = mat3(batchingMatrix) * snowWay;
+    #endif
+    vSnowPos = (modelMatrix * snowAt).xyz;
+    vSnowNormal = normalize(mat3(modelMatrix) * snowWay);
+}`
+const SNOW_PARS = `uniform vec2 snowSun; uniform float snowLitter; uniform sampler2D snowGrain;
+varying vec3 vSnowPos; varying vec3 vSnowNormal;`
 // `snowLitter`: the same field, of fallen leaves or petals (seasonGround.js).
 // Its picture says in its alpha how soon each leaf falls: one shows once
 // enough lies there, so a carpet thins leaf by leaf.
-const SNOW_EDGE = /* glsl */`#include <color_fragment>
+const SNOW_COLOUR = /* glsl */`
+vec3 snowN = normalize(vSnowNormal);
+vec2 snowOn = vSnowPos.xz + vSnowPos.y * vec2(0.61, 0.79);
+float snowPixel = length(fwidth(snowOn));
+float snowNear = 1.0 - smoothstep(0.04, 0.16, snowPixel);
+// Broad tone from the picture stretched wide, grain from it as it is.
+float snowBroad = texture2D(snowGrain, mat2(0.8, -0.6, 0.6, 0.8) * snowOn * 0.075).r;
+vec4 snowSeen = texture2D(snowGrain, snowOn * 0.31);
+float snowHeight = (snowSeen.g - 0.5) * 0.3 - snowSeen.b * 0.14;
+float snowGlint = 0.0;
 if (snowLitter > 0.5) {
     #ifdef USE_MAP
-        float fallen = sampledDiffuseColor.a;
-        float between = max(fwidth(fallen) * 0.7, 0.05);
-        diffuseColor.rgb = diffuse * sampledDiffuseColor.rgb * vColor.rgb * (0.78 + 0.44 * surfaceBroad);
-        diffuseColor.a = smoothstep(-between, between, fallen - 1.0 + vColor.a);
-        surfaceHeight += (sampledDiffuseColor.g + sampledDiffuseColor.r) * 2.2 * surfaceMid;
+        vec4 leaf = texture2D(map, vMapUv);
+        float between = max(fwidth(leaf.a) * 0.7, 0.05);
+        diffuseColor.rgb = diffuse * leaf.rgb * vColor.rgb * (0.78 + 0.44 * snowBroad);
+        diffuseColor.a = smoothstep(-between, between, leaf.a - 1.0 + vColor.a);
+        snowHeight += (leaf.g + leaf.r) * 2.2;
     #endif
     if (diffuseColor.a < 0.01) discard;
 } else {
     float snowThin = diffuseColor.a;
-    float snowCrumbs = (surfaceDetailNoise * 0.3 + surfaceBroad * 0.7 - 0.5) * 0.8 * smoothstep(0.0, 0.2, snowThin) * (1.0 - smoothstep(0.7, 1.0, snowThin));
+    float snowCrumbs = (snowSeen.g * 0.3 + snowBroad * 0.7 - 0.5) * 0.8 * smoothstep(0.0, 0.2, snowThin) * (1.0 - smoothstep(0.7, 1.0, snowThin));
     diffuseColor.a = smoothstep(0.08, 0.8, snowThin + snowCrumbs);
     if (diffuseColor.a < 0.004) discard;
+    diffuseColor.rgb *= 1.0 + (snowBroad - 0.5) * 0.48 + (snowSeen.g - 0.5) * 0.18;
     // Thin snow is wet: greyer than what lies deep.
     diffuseColor.rgb *= mix(vec3(0.62, 0.68, 0.76), vec3(1.0), smoothstep(0.35, 0.95, diffuseColor.a));
-    float snowUp = smoothstep(0.5, 0.95, surfaceN.y);
-    vec2 snowWind = vSurfacePos.xz * mat2(0.83, 0.56, -0.56, 0.83);
-    float snowBent = snowWind.x * 17.0 + surfaceBroad * 13.0 + sin(snowWind.y * 2.3 + surfaceBroad * 5.0) * 1.6;
-    float snowRipple = sin(snowBent + 0.55 * sin(snowBent)) * snowUp * surfaceMid * smoothstep(0.35, 0.62, surfaceBroad);
-    surfaceHeight += snowRipple * 1.1;
-    float snowFacing = dot(surfaceN.xz, snowSun) * 2.6 + snowRipple * 0.12;
+    float snowRipple = 0.0;
+    if (snowNear > 0.0) {
+        vec2 snowWind = vSnowPos.xz * mat2(0.83, 0.56, -0.56, 0.83);
+        float snowBent = snowWind.x * 17.0 + snowBroad * 13.0 + sin(snowWind.y * 2.3 + snowBroad * 5.0) * 1.6;
+        snowRipple = sin(snowBent + 0.55 * sin(snowBent)) * smoothstep(0.5, 0.95, snowN.y) * snowNear * smoothstep(0.35, 0.62, snowBroad);
+        snowHeight += snowRipple * 1.1;
+        vec2 snowCell = floor(vSnowPos.xz * 70.0 + floor(vSnowPos.y * 70.0));
+        snowGlint = step(0.987, fract(sin(dot(snowCell, vec2(127.1, 311.7))) * 43758.5453)) * (1.0 - smoothstep(0.006, 0.02, snowPixel));
+    }
+    float snowFacing = dot(snowN.xz, snowSun) * 2.6 + snowRipple * 0.12;
     diffuseColor.rgb *= mix(vec3(0.52, 0.66, 0.93), vec3(1.07, 1.03, 0.98), smoothstep(-0.5, 0.4, snowFacing));
 }`
+// Its grain and ripples tilt the light, as three's bump map does.
+const SNOW_NORMAL = /* glsl */`
+if (snowNear > 0.0) {
+    vec3 snowX = dFdx(-vViewPosition);
+    vec3 snowY = dFdy(-vViewPosition);
+    vec3 snowR1 = cross(snowY, normal);
+    vec3 snowR2 = cross(normal, snowX);
+    float snowDet = dot(snowX, snowR1) * faceDirection;
+    float snowH = snowHeight * 0.004 * snowNear;
+    normal = normalize(abs(snowDet) * normal - sign(snowDet) * (dFdx(snowH) * snowR1 + dFdy(snowH) * snowR2));
+}`
+
+// Noise that tiles: broad (8 swells across) in red, grain (80) in green, pits in blue.
+let grain = null
+function snowGrain() {
+    if (grain) return grain
+    const size = 256
+    const pixels = new Uint8Array(size * size * 4)
+    const lattice = (cells, seed) => {
+        const values = Float32Array.from({ length: cells * cells }, (_, index) => hash(index % cells + seed, Math.floor(index / cells) + seed * 2.3))
+        return (u, v) => {
+            const [x, y] = [u * cells, v * cells]
+            const [ix, iy] = [Math.floor(x), Math.floor(y)]
+            const [fx, fy] = [x - ix, y - iy].map(f => f * f * (3 - 2 * f))
+            const at = (cx, cy) => values[(cy % cells) * cells + cx % cells]
+            return lerp(lerp(at(ix, iy), at(ix + 1, iy), fx), lerp(at(ix, iy + 1), at(ix + 1, iy + 1), fx), fy)
+        }
+    }
+    const [broad, broader, fine, finer, pits] = [lattice(8, 3), lattice(4, 11), lattice(40, 7), lattice(80, 5), lattice(110, 13)]
+    for (let row = 0; row < size; row += 1) for (let column = 0; column < size; column += 1) {
+        const [u, v] = [column / size, row / size]
+        pixels.set([255 * (broad(u, v) * 0.75 + broader(u, v) * 0.25), 255 * (fine(u, v) * 0.55 + finer(u, v) * 0.45), 255 * smoothstep(pits(u, v), 0.62, 0.82), 255], (row * size + column) * 4)
+    }
+    grain = new THREE.DataTexture(pixels, size, size)
+    grain.wrapS = grain.wrapT = THREE.RepeatWrapping
+    grain.magFilter = THREE.LinearFilter
+    grain.minFilter = THREE.LinearMipmapLinearFilter
+    grain.generateMipmaps = true
+    grain.anisotropy = 4
+    grain.needsUpdate = true
+    return grain
+}
 
 // Wind-packed: soft tone over it, a grainy crust and the odd glinting crystal.
 // Its colour is painted on (snowGeometry, snowField): blue in the hollows.
@@ -59,12 +129,15 @@ export function snowMaterial({ sun = [-1, -1], color = '#ccd7e8', solid = false,
     }
     material.defaultAttributeValues = { color: [1, 1, 1, 1] }
     material.onBeforeCompile = shader => {
-        shader.uniforms.snowSun = bearing
-        shader.uniforms.snowLitter = kind
-        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${SNOW_PARS}`).replace('#include <color_fragment>', SNOW_EDGE)
+        Object.assign(shader.uniforms, { snowSun: bearing, snowLitter: kind, snowGrain: { value: snowGrain() } })
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${SNOW_VERTEX_PARS}`).replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${SNOW_VERTEX}`)
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${SNOW_PARS}`)
+            .replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>\n${SNOW_COLOUR}`)
+            .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, snowGlint);')
+            .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW_NORMAL}`)
     }
-    material.customProgramCacheKey = () => 'museum-snow'
-    return surfaceDetail(material, 'snow', { scale: 7, mottle: 0.3, bump: 1, sparkle: litter ? 0 : 0.22 })
+    material.customProgramCacheKey = () => 'museum-snow-2'
+    return material
 }
 
 // Smooth noise over the ground, 0 to 1: metres in, whatever the scale asked for.

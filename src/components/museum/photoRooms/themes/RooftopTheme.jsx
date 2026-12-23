@@ -14,6 +14,7 @@ import { box, partsBuilder } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites } from './DriveInRooftopMerged'
 import { LightStrings, NeonSign, WetMirror } from './DriveInRooftopMotion'
 import RooftopLife from './RooftopLife'
+import { marksMaterial } from './groundMarks'
 import { PropBurst } from './PropBurst'
 import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
@@ -328,7 +329,7 @@ const roofDetailTexture = puddles => paintedTexture('roof-detail', 1024, (contex
         context.fillStyle = random() < 0.85 ? `rgba(${20 + random() * 40},${18 + random() * 30},${14 + random() * 20},0.6)` : 'rgba(220,210,190,0.6)'
         context.fillRect(px, py, 1 + random() * 2.2, 1 + random() * 1.4)
     }
-}, { repeat: [1, 1] })
+}, { color: false })
 
 const withRelief = (map, options, extra = {}) => new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, options), ...extra })
 
@@ -1263,8 +1264,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     // The roof's circuit: the breaker drives it, the neon and fans follow it.
     const grid = useMemo(() => createPowerGrid(), [])
     const puddles = useMemo(() => (quality === 'high' ? PUDDLES : PUDDLES.slice(0, 6)), [quality])
-    const roofDetail = useMemo(() => new THREE.MeshStandardMaterial({ map: roofDetailTexture(PUDDLES), transparent: true, depthWrite: false, roughness: 0.7,
-        metalness: 0.1, envMap: neonEnvironment(), envMapIntensity: 0.5, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), [])
+    const roofDetail = useMemo(() => marksMaterial(roofDetailTexture(PUDDLES), [0.3, 0.3, 0.32], -2), [])
     // The time of day, the weather and the season (RooftopLife runs them):
     // `life` carries the levels to the city, the ripples and the wet roof.
     const season = useSeason()

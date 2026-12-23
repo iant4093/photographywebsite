@@ -18,6 +18,7 @@ import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
 import { driveInSeason, prebuildSeason } from './seasonRooms'
 import { dressedFirs, driveInWinter, prebuildDriveInWinter } from './driveInSnow'
+import { marksMaterial } from './groundMarks'
 import { bareTree } from './winterTrees'
 import DriveInLife from './DriveInLife'
 import { ArrivingCar, Cars } from './DriveInCars'
@@ -318,18 +319,6 @@ const lotDetailTexture = (cars, puddles) => paintedTexture(`drivein-lot-detail5-
     // Wet ground darkening round the puddles.
     for (const puddle of puddles) soft(puddle.x, puddle.z, puddle.rx * 1.5, puddle.rz * 1.5, 'rgba(12,13,16,0.16)')
 }, { color: false })
-
-// The lot's marks as a stain over the tarmac's own light: twice what is there
-// times this, so 0.5 leaves it be. (Lit in their own right they cost as much
-// again as the tarmac, over the whole lot.) `base` is the tarmac they were painted for.
-const marksMaterial = map => new THREE.ShaderMaterial({
-    uniforms: { map: { value: map }, base: { value: new THREE.Vector3(0.4, 0.385, 0.355) } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D map; uniform vec3 base; varying vec2 vUv;
-        void main() { vec4 mark = texture2D(map, vUv); gl_FragColor = vec4(0.5 * (1.0 - mark.a + mark.rgb / base), 1.0); }`,
-    blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    transparent: true, depthWrite: false, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
-})
 
 const grassTexture = () => paintedTexture('drivein-grass', 512, (context, size, random) => speckle(context, size, random, {
     base: '#17210f', flecks: ['#223116', '#0f170a', '#2b3b1a', '#1b2812'], blotches: [['rgba(8,12,5,0.6)', 30, 60]], count: 18000,
