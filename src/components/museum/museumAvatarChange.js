@@ -17,8 +17,15 @@ export const MUSEUM_POSE_CHANGE = Object.freeze({
     seconds: 0.5, dip: 0.035,
     // Shares of the change in which the body moves back or forward, up or down,
     // the limbs find their new pose, and each foot takes its step.
-    down: { seconds: 1.2, dip: 0, bow: 0.6, back: [0, 0.6], height: [0.26, 0.92], limbs: [0.2, 0.95], fold: [0.12, 1], feet: [[0.02, 0.3], [0.24, 0.54]] },
-    up: { seconds: 1.15, dip: 0, bow: 0.7, back: [0.1, 0.95], height: [0.14, 0.7], limbs: [0.12, 0.85], fold: [0, 0.72], feet: [[0.42, 0.72], [0.66, 0.97]] },
+    down: { seconds: 1.2, dip: 0, bow: 0.6, back: [0, 0.6], height: [0.26, 0.92], limbs: [0.2, 0.95], fold: [0.12, 1], feet: [[0.02, 0.3], [0.24, 0.54]],
+        // The hands feel for the seat before the weight goes on to it; then the body sinks in and rocks back a little.
+        hands: [0.16, 0.42, 0.74, 1], settle: [0.74, 1] },
+    up: { seconds: 1.15, dip: 0, bow: 0.7, back: [0.1, 0.95], height: [0.14, 0.7], limbs: [0.12, 0.85], fold: [0, 0.72], feet: [[0.42, 0.72], [0.66, 0.97]],
+        // Hands to the knees (or the armrests), a push, and let go on the way up.
+        hands: [0, 0.15, 0.4, 0.66], settle: null },
+    // Where they go (m): beside the hips on a bench, on a wheelchair's armrests, and on the knees.
+    edge: [0.25, -0.05, 0.03], armrest: [0.36, 0.235, 0.2], knee: [0.015, 0.105, -0.03],
+    sink: 0.02, rock: 0.1,
     // How high each foot is picked up (m).
     lift: 0.07,
     // Further off than this (m) it was not a seat they stepped back onto.
@@ -35,6 +42,13 @@ export function createMuseumPoseChange(scene, bones, pose = null) {
     const torso = pose ? museumTorsoBones(bones) : []
     const feet = pose ? ['Left', 'Right'].map(side => ({ thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'],
         at: new Vector3(), sole: new Quaternion(), goal: new Vector3(), own: new Quaternion(), plane: new Vector3() })) : []
+    const arms = pose ? ['Left', 'Right'].map(side => ({ arm: bones[side + 'Arm'], elbow: bones[side + 'ForeArm'], hand: bones[side + 'Hand'],
+        fingers: bones[side + 'HandMiddle1'], knee: bones[side + 'Leg'], held: new Quaternion() })) : []
+    const reaches = arms.length > 0 && arms.every(limb => limb.arm && limb.elbow && limb.hand && limb.fingers && limb.knee)
+    const seatHip = new Vector3()
+    const goal = new Vector3()
+    const plane = new Vector3()
+    const pole = new Vector3()
     const place = new Vector3()
     const point = new Vector3()
     const turn = new Quaternion()
@@ -45,6 +59,7 @@ export function createMuseumPoseChange(scene, bones, pose = null) {
     let dip = MUSEUM_POSE_CHANGE.dip
     let lowerOnly = false
     let seat = null
+    let chair = false
     let heightFrom = 0
     let heightOwn = 0
     let scaleFrom = 1
@@ -84,6 +99,8 @@ export function createMuseumPoseChange(scene, bones, pose = null) {
                 foot.matrixWorld.decompose(point, sole, held)
             }
             seat = MUSEUM_POSE_CHANGE[options.seat]
+            chair = Boolean(options.chair)
+            seatHip.setFromMatrixPosition(hips.matrixWorld)
         },
         cancel() {
             state.left = 0
@@ -109,6 +126,7 @@ export function createMuseumPoseChange(scene, bones, pose = null) {
             if (seat) {
                 // Where the new pose has the shoes, before anything moves.
                 pose.refresh()
+                if (seat.settle) seatHip.copy(hips.getWorldPosition(point))
                 for (const { foot, goal, own } of feet) {
                     foot.updateWorldMatrix(true, false)
                     foot.matrixWorld.decompose(goal, own, hipsOwn)
@@ -130,7 +148,9 @@ export function createMuseumPoseChange(scene, bones, pose = null) {
             scene.position.z = place.z * back
             scene.rotation.y = turnOwn + (turnFrom - turnOwn) * back
             // Folded over the feet while the hips are between the two, the eyes kept up.
-            const bow = seat.bow * Math.sin(Math.PI * smootherstep(progress, ...seat.fold)) ** 1.3
+            const settled = seat.settle ? Math.sin(Math.PI * smootherstep(progress, ...seat.settle)) : 0
+            scene.position.y -= MUSEUM_POSE_CHANGE.sink * settled
+            const bow = -MUSEUM_POSE_CHANGE.rock * settled + seat.bow * Math.sin(Math.PI * smootherstep(progress, ...seat.fold)) ** 1.3
             pose.refresh()
             for (const bone of torso) tip(bone, bow / torso.length)
             if (bones.Head) tip(bones.Head, -0.55 * bow)
@@ -150,6 +170,28 @@ export function createMuseumPoseChange(scene, bones, pose = null) {
                 held.copy(leg.sole).slerp(leg.own, moved)
                 pose.setOrientation(foot, scene.getWorldQuaternion(worldTurn).invert().multiply(held))
             })
+            if (!reaches) return
+            const [start, there, leave, gone] = seat.hands
+            const grip = smootherstep(progress, start, there) * (1 - smootherstep(progress, leave, gone)) * loose
+            if (grip < 0.002) return
+            const onKnees = !seat.settle && !chair
+            const [out, up, ahead] = onKnees ? MUSEUM_POSE_CHANGE.knee : chair ? MUSEUM_POSE_CHANGE.armrest : MUSEUM_POSE_CHANGE.edge
+            const size = 1 / (scene.scale.x || 1)
+            for (const { arm, elbow, hand, fingers, knee, held: before } of arms) {
+                const sign = Math.sign(pose.position(arm, point).x - pose.position(hips, pole).x) || 1
+                if (onKnees) pose.position(knee, goal)
+                else scene.worldToLocal(goal.copy(seatHip))
+                goal.x += sign * out * size
+                goal.y += up * size
+                goal.z += ahead * size
+                goal.lerp(pose.position(hand, plane), 1 - grip)
+                pose.position(elbow, pole).sub(point).normalize()
+                pole.lerp(plane.set(sign * 0.7, 0.15, -0.8), grip)
+                pose.bendLimb(arm, elbow, hand, goal, pole)
+                before.copy(hand.quaternion)
+                pose.aimBone(hand, fingers, plane.set(sign * (onKnees ? -0.15 : 0.12), onKnees ? -0.5 : -0.35, 0.8))
+                hand.quaternion.slerp(before, 1 - grip)
+            }
         },
     }
 }

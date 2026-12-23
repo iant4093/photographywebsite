@@ -343,12 +343,12 @@ function useCatKit() {
             coat: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.74 }), 'fur', { local: true }),
             // The hairs standing off them, seen from close by (museumCatFur.js):
             // a full coat on the body, close-cropped on the face and legs.
-            longHair: createCatFurMaterial({ vertexColors: true, length: 0.017 }),
-            faceHair: createCatFurMaterial({ vertexColors: true, length: 0.0075 }),
-            legHair: createCatFurMaterial({ vertexColors: true, length: 0.009, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -1, -0.3] }),
-            haunchHair: createCatFurMaterial({ color: FUR, length: 0.015, comb: [0, -0.8, -0.6] }),
-            tailHair: createCatFurMaterial({ color: FUR, length: 0.017 }),
-            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0055, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -0.4, -0.8] }),
+            longHair: createCatFurMaterial({ vertexColors: true, length: 0.0235 }),
+            faceHair: createCatFurMaterial({ vertexColors: true, length: 0.0095 }),
+            legHair: createCatFurMaterial({ vertexColors: true, length: 0.0115, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -1, -0.3] }),
+            haunchHair: createCatFurMaterial({ color: FUR, length: 0.021, comb: [0, -0.8, -0.6] }),
+            tailHair: createCatFurMaterial({ color: FUR, length: 0.024 }),
+            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0075, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -0.4, -0.8] }),
             fur: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: FUR, roughness: 0.72 }), 'fur', { local: true }),
             white: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.85 }), 'fur', { local: true }),
             pink: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c98a84', roughness: 0.6 }), 'leather', { local: true }),
@@ -377,7 +377,7 @@ function useCatKit() {
             lid: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2),
             ear: earGeometry(),
             earBack: rooted(paint(earGeometry(false, true), () => 0)),
-            collar: new THREE.TorusGeometry(0.0605, 0.0062, 8, 28).scale(0.94, 1, 1.7),
+            collar: new THREE.TorusGeometry(0.0675, 0.0066, 8, 28).scale(0.94, 1, 1.7),
             innerEar: earGeometry(true),
             whiskers: whiskerGeometry(),
             tail: rooted(tail),
@@ -1313,7 +1313,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
                 </group>
                 <group ref={collar} rotation-order="YXZ">
                     <mesh geometry={kit.collar} material={kit.strap} />
-                    <Ball kit={kit} shape="bead" material="gold" position={[0, -0.071, 0.004]} scale={0.0115} />
+                    <Ball kit={kit} shape="bead" material="gold" position={[0, -0.079, 0.004]} scale={0.0115} />
                 </group>
                 {[-1, 1].map(side => <Leg key={`f${side}`} kit={kit} side={side} onRef={setLeg} onJoint={setJoint} />)}
                 {[-1, 1].map(side => <HindLeg key={`r${side}`} kit={kit} side={side} onRef={setLeg} onJoint={setJoint} />)}
