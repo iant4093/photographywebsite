@@ -23,6 +23,7 @@ import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThr
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
 import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
+import { MUSEUM_PHOTO, museumPhotoMoment } from './museumAvatarPhoto'
 import { museumRoomIsCold } from './museumAvatarWinter'
 import { createMuseumCompany, leaveMuseumCompany, reportMuseumCompany } from './museumAvatarCompany'
 import { museumRiderView } from './museumRiderDrive'
@@ -409,6 +410,11 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             reportMuseumCompany(visitor.id, world, 'visitor', shown.x, jump.height + (body.current.userData.eyeHeight ?? 1.6), shown.z,
                 shown.yaw, shown.speed, playing?.emote.id ?? null, now, detail.art ?? null)
         }
+        // Before a picture long enough to want one of it. (Somebody who was there
+        // already when this page first saw them has been there long enough.)
+        if (shown.speed > 0.2 || !detail.art) detail.stoodSince = detail.sampled ? now : -Infinity
+        const photograph = detail.art && now - (detail.stoodSince ?? -Infinity) > MUSEUM_PHOTO.patience * 1000
+            ? museumPhotoMoment(museumAvatarSeed(visitor.id), wallTime) : null
         const place = about.current
         place.world = world
         place.x = shown.x
@@ -419,7 +425,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         place.strolling = shown.speed > 0.6 && !riding
         place.wall = wallTime
         place.now = now
-        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, cold, groundAt: floor, ground: under.ground,
+        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', photograph, cold, groundAt: floor, ground: under.ground,
             curtain: level.secondary && !warp ? museumCurtainAhead(world, shown.x, shown.z, under.vx, now, Boolean(self)) : Infinity, brush: self ? 0.7 : 1,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
