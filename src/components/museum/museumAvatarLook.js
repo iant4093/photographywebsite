@@ -122,7 +122,7 @@ foldCrease = 0.0;
 float foldHeight = 0.0;
 float shoe = 0.0;
 if (bodyDetail.y > 0.0) {
-    shoe = smoothstep(0.5, 0.9, vFoldAt.w) * (1.0 - bodySkin);
+    shoe = (1.0 - smoothstep(0.15, 0.6, vFoldAt.w)) * (1.0 - bodySkin);
     foldCloth = (1.0 - bodySkin) * (1.0 - shoe);
     float round = atan(vFoldAt.z, vFoldAt.y);
     float along = vFoldAt.x;
@@ -135,7 +135,7 @@ if (bodyDetail.y > 0.0) {
     float buckle = pow(abs(sin(3.1416 * ring)), 0.95) * mix(0.45, 1.0, cropCell(vec2(fold, 5.0))) * smoothstep(0.02, 0.45, reach);
     // (Where one limb's measure gives way to another's there is nothing to follow.)
     float followed = (1.0 - smoothstep(0.1, 0.22, fwidth(along * 27.0))) * smoothstep(0.55, 0.92, length(vFoldAt.yz)) * (1.0 - smoothstep(0.12, 0.3, fwidth(round)));
-    float bent = smoothstep(0.05, 0.6, vFoldBend) * followed;
+    float bent = smoothstep(0.05, 0.6, vFoldBend) * followed * mix(0.1, 1.0, clamp(vFoldAt.w - 1.0, 0.0, 1.0));
     // Hanging, it falls in long soft pleats.
     float drape = sin(round * 3.0 + 1.7 * sin(along * 5.0 + round)) * 0.6 + 0.4 * sin(round * 5.0 - along * 11.0);
     foldHeight = foldCloth * (0.0145 * bent * buckle + 0.0021 * drape * followed);

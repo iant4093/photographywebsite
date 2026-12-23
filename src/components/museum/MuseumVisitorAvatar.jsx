@@ -20,7 +20,7 @@ import { createMuseumAvatarLocomotion } from './museumAvatarLocomotion'
 import { createMuseumPoseChange } from './museumAvatarChange'
 import { createMuseumAvatarCrouch } from './museumAvatarCrouch'
 import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
-import { laceMuseumClothes } from './museumAvatarFolds'
+import { laceMuseumClothes, stepMuseumLacing } from './museumAvatarFolds'
 import { createMuseumAvatarFingers, MUSEUM_BENCH_GRIPS, museumPostureGrip } from './museumAvatarFingers'
 import { createMuseumCurtainHand } from './museumAvatarDoorway'
 import { createMuseumAvatarStance } from './museumAvatarStance'
@@ -293,6 +293,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
         update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, height = 0, windup = 0, reducedMotion,
             emote, canBlendEmote, tightSpace, company = null, art = null, crouch = 0, bench = null, secondary = true, cold = false, groundAt = null, ground = 0, curtain = Infinity, brush = 1 }) {
             // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
+            stepMuseumLacing()
             const sitting = riding ? 'chair' : bench ? 'bench' : null
             if (portal || reducedMotion) poseChange.cancel()
             else if (seen && sitting !== wasSitting) poseChange.capture({ seat: sitting ? 'down' : 'up', chair: (sitting || wasSitting) === 'chair' })
