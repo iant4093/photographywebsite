@@ -14,7 +14,8 @@ import { atYearsEnd, BULBS, winterTree, present, snowman, woundLights, wreath } 
 // there are dressed firs behind the photo, lights over the igloo and a snowman.
 
 const { clamp, smoothstep } = THREE.MathUtils
-const SUMMER = SEASON.season === 'summer'
+// How much of the winter's snow has gone, in metres.
+const THAW = { spring: 0.115, summer: 0.2, autumn: 0.13 }[SEASON.season] ?? 0
 export const TUNDRA_WIND = [0.88, 0.475]
 const [WX, WZ] = TUNDRA_WIND
 const WALK = [[0, 0.5], [0.2, -8], [-0.3, -18], [0, -31]]
@@ -55,8 +56,8 @@ function depthOver({ obstacles, lake }) {
         // The lake is blown clear, the fire has melted its ring.
         depth *= smoothstep(Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz) + (small - 0.5) * 0.05, 0.98, 1.1)
         depth *= smoothstep(Math.hypot(x - 5.5, z + 13) + small * 0.3, 1.1, 1.9)
-        // By midsummer only what lay deepest is left, in the hollows and behind the rocks.
-        if (SUMMER) depth = Math.max(0, depth - 0.2 + 0.1 * (broad - 0.5) - 0.12 * (1 - open)) * 0.8
+        // Once it thaws only what lay deepest is left, in the hollows and behind the rocks.
+        if (THAW) depth = Math.max(0, depth - THAW + 0.1 * (broad - 0.5) - 0.12 * (1 - open)) * 0.8
         return clamp(depth * smoothstep(edge, 0, 2.4), 0, 0.5)
     }
 }
@@ -137,7 +138,7 @@ export function auroraWinter(theme, quality, lake) {
         field: () => prebuilt(`tundra-snow:${quality}`, () => snowField({ low: [-20.5, -42.5], high: [20.5, 2.6], fine: quality === 'high' ? 128 : 64, close: 0.022, depth: depth() })),
         solid: () => prebuilt('tundra-snow-lying', buildLying),
         prints: () => prebuilt('tundra-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
-        shed: SUMMER ? null : SHED,
+        shed: SEASON.snow ? SHED : null,
         ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt('tundra-festive', festiveItems) } : {}),
     }
 }

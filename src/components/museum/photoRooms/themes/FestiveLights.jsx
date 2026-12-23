@@ -42,10 +42,12 @@ export function FestiveLights({ items, level = null, visible = true }) {
                 vec2 p = (gl_PointCoord - 0.5) * 2.0; p.y = -p.y;
                 float r = length(p);
                 vec4 seen;
+                // Their power gone (a breaker flipped) only dark glass is left.
+                float on = smoothstep(0.0, 0.22, level);
                 if (vKind < 0.5) {
                     float core = smoothstep(0.17, 0.08, r);
                     float halo = pow(max(0.0, 1.0 - r), 3.4);
-                    seen = vec4(vColour * halo * 0.75 * vBright * level * level + mix(vColour, vec3(1.0), 0.55) * core * (0.55 + 0.6 * vBright), core * 0.9) * vSmall;
+                    seen = vec4(vColour * halo * 0.75 * vBright * level * level + mix(vColour, vec3(1.0), 0.55) * core * (0.55 + 0.6 * vBright) * (0.06 + 0.94 * on), core * 0.9) * vSmall;
                 } else if (vKind < 1.5) {
                     float edge = smoothstep(1.0, 0.9, r);
                     vec3 n = vec3(p, sqrt(max(0.0, 1.0 - r * r)));
@@ -59,7 +61,7 @@ export function FestiveLights({ items, level = null, visible = true }) {
                     float point = 0.46 * 0.42 / (0.46 * sin(fold) + 0.42 * 0.34 * cos(fold)) * 0.32;
                     float star = smoothstep(point + 0.03, point - 0.02, r);
                     float facet = 0.8 + 0.35 * sign(mod(a + 0.6283, 1.2566) - 0.6283) * 0.5;
-                    seen = vec4(mix(vColour, vec3(1.0, 0.96, 0.85), 0.35) * star * facet * 1.25 + vColour * pow(max(0.0, 1.0 - r), 2.2) * (0.5 + 0.25 * vBright), star);
+                    seen = vec4(mix(vColour, vec3(1.0, 0.96, 0.85), 0.35) * star * facet * (0.2 + 1.05 * on) + vColour * pow(max(0.0, 1.0 - r), 2.2) * (0.5 + 0.25 * vBright) * on, star);
                 }
                 if (seen.r + seen.g + seen.b < 0.004) discard;
                 gl_FragColor = seen;

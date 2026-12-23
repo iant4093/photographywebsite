@@ -34,24 +34,24 @@ const grilleTexture = () => paintedTexture('drivein-speaker-grille', 128, contex
 // themselves (cast housings with a grille, a volume knob and a coiled cord).
 function speakerParts() {
     const add = partsBuilder()
-    add.add('concrete', cylinder(0.17, 0.2, 0.12, 16), [0, 0.06, 0])
+    add.add('concrete', cylinder(0.17, 0.2, 0.12, 12), [0, 0.06, 0])
     add.add('steel', cylinder(0.075, 0.075, 0.015, 12), [0, 0.127, 0])
     add.add('steel', cylinder(0.034, 0.038, 1.06, 12), [0, 0.65, 0])
-    add.add('steel', sphere(0.042, 10, 8), [0, 1.19, 0])
-    add.add('grey', roundedBox(0.13, 0.17, 0.09, 0.015), [0, 0.86, 0.055])
+    add.add('steel', sphere(0.042, 8, 5), [0, 1.19, 0])
+    add.add('grey', box(0.13, 0.17, 0.09), [0, 0.86, 0.055])
     add.add('steel', cylinder(0.012, 0.012, 0.03, 6), [0, 0.86, 0.11], [Math.PI / 2, 0, 0])
     // A yoke across the top, with a hook down at each end.
-    add.add('steel', roundedBox(0.52, 0.03, 0.04, 0.01), [0, 1.13, 0])
+    add.add('steel', box(0.52, 0.03, 0.04), [0, 1.13, 0])
     for (const side of [-1, 1]) {
         add.add('steel', box(0.02, 0.07, 0.02), [side * 0.22, 1.1, 0])
         // The speaker: housing, grille rim, nameplate, knob, and hanging tab.
         add.add('housing', roundedBox(0.22, 0.27, 0.11, 0.03), [side * 0.22, 0.93, 0])
-        add.add('steel', torus(0.083, 0.008, 4, 18), [side * 0.22, 0.95, 0.056])
-        add.add('steel', roundedBox(0.12, 0.025, 0.01, 0.004), [side * 0.22, 0.835, 0.056])
+        add.add('steel', torus(0.083, 0.008, 3, 14), [side * 0.22, 0.95, 0.056])
+        add.add('steel', box(0.12, 0.025, 0.01), [side * 0.22, 0.835, 0.056])
         add.add('dark', cylinder(0.016, 0.018, 0.025, 10), [side * 0.22 + side * 0.06, 1.07, 0.02])
-        add.add('housing', roundedBox(0.05, 0.03, 0.03, 0.01), [side * 0.22, 1.07, 0])
+        add.add('housing', box(0.05, 0.03, 0.03), [side * 0.22, 1.07, 0])
         // The cord: from the speaker's foot, looping down and back to the junction box.
-        add.add('dark', tube([[side * 0.22, 0.8, -0.02], [side * 0.2, 0.62, -0.05], [side * 0.12, 0.52, -0.04], [side * 0.04, 0.6, 0.02], [side * 0.03, 0.8, 0.07]], 0.007, 12, 4), [0, 0, 0])
+        add.add('dark', tube([[side * 0.22, 0.8, -0.02], [side * 0.2, 0.62, -0.05], [side * 0.12, 0.52, -0.04], [side * 0.04, 0.6, 0.02], [side * 0.03, 0.8, 0.07]], 0.007, 9, 3), [0, 0, 0])
     }
     return add.build()
 }
@@ -246,7 +246,12 @@ export function SignFrame({ width, height, y, roof, face, depth = 0.1, posts = [
 // ------------------------------------------------------- snack bar fittings
 
 
-const windowHeader = text => signTexture(`drivein-window-${text}`, 512, 72, (context, width, height) => {
+// The signs over the three windows, one above another on one sheet.
+const HEADERS = ['HOT DOGS', 'POPCORN', 'COLD DRINKS']
+const windowHeaders = () => signTexture('drivein-window-headers', 512, 216, (context, width) => HEADERS.forEach((text, row) => {
+    const height = 72
+    context.save()
+    context.translate(0, row * height)
     context.fillStyle = '#2e6f73'
     context.fillRect(0, 0, width, height)
     context.strokeStyle = '#f4efe4'
@@ -262,6 +267,14 @@ const windowHeader = text => signTexture(`drivein-window-${text}`, 512, 72, (con
         context.font = `bold ${size}px "Trebuchet MS", sans-serif`
     }
     context.fillText(text, width / 2, height / 2 + 2)
+    context.restore()
+}))
+let planes = null
+const headerPlanes = () => planes ??= HEADERS.map((_, row) => {
+    const plane = new THREE.PlaneGeometry(1.3, 0.18)
+    const uv = plane.getAttribute('uv')
+    for (let corner = 0; corner < 4; corner += 1) uv.setY(corner, (uv.getY(corner) + 2 - row) / 3)
+    return plane
 })
 
 const menuTexture = () => signTexture('drivein-menu2', 256, 288, (context, width, height) => {
@@ -336,11 +349,10 @@ export function StandFittings({ env }) {
         add.add('board', roundedBox(0.06, 1.42, 1.28, 0.02), [-3.53, 1.9, 0.6])
         return add.build()
     }, [])
-    const headers = ['HOT DOGS', 'POPCORN', 'COLD DRINKS']
     return <group name="stand-fittings">
         <Merged parts={parts} materials={materials} />
         {[-2, 0, 2].map((x, index) => <mesh key={x} position={[x, 2.25, 2.305]}>
-            <planeGeometry args={[1.3, 0.18]} /><meshBasicMaterial map={windowHeader(headers[index])} toneMapped={false} /></mesh>)}
+            <primitive object={headerPlanes()[index]} attach="geometry" /><meshBasicMaterial map={windowHeaders()} toneMapped={false} /></mesh>)}
         <mesh material={materials.menu} position={[-3.565, 1.9, 0.6]} rotation={[0, -Math.PI / 2, 0]}><planeGeometry args={[1.12, 1.26]} /></mesh>
         <Glow position={[-3.9, 1.9, 0.6]} color="#ffb070" size={1.8} opacity={0.18} />
     </group>
@@ -547,7 +559,7 @@ export function StandRoof({ env }) {
 export function RoofGravel({ width, depth, y }) {
     const material = useMemo(() => {
         const map = gravelTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.4, roughness: [1, 0.85] }), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })
+        return new THREE.MeshStandardMaterial({ map, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })
     }, [])
     useLayoutEffect(() => () => material.dispose(), [material])
     return <mesh material={material} position={[0, y, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[width, depth]} /></mesh>
@@ -555,9 +567,8 @@ export function RoofGravel({ width, depth, y }) {
 
 // ------------------------------------------------- entrance gate, marquee
 
-// Weathered timber, the grain running along v (posts) or, turned, along u.
-const timberTexture = turned => paintedTexture(`drivein-timber${turned ? '-turned' : ''}`, 256, (context, size, random) => {
-    if (turned) { context.translate(size, 0); context.rotate(Math.PI / 2) }
+// Weathered timber, the grain running along v.
+const timberTexture = () => paintedTexture('drivein-timber', 256, (context, size, random) => {
     context.fillStyle = '#5a4130'
     context.fillRect(0, 0, size, size)
     for (let line = 0; line < 70; line += 1) {
@@ -581,11 +592,11 @@ const timberTexture = turned => paintedTexture(`drivein-timber${turned ? '-turne
 // and the rods the sign hangs from.
 export function GateTimbers({ env, x: centre, z }) {
     const materials = useMemo(() => {
-        const post = timberTexture(false)
-        const beam = timberTexture(true)
+        const map = timberTexture()
+        const timber = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: [0.95, 0.8] }), vertexColors: true })
         return {
-            post: new THREE.MeshStandardMaterial({ map: post, ...reliefMaps(post, { strength: 1.8, roughness: [0.95, 0.8] }), vertexColors: true }),
-            beam: new THREE.MeshStandardMaterial({ map: beam, ...reliefMaps(beam, { strength: 1.8, roughness: [0.95, 0.8] }), vertexColors: true }),
+            post: timber,
+            beam: timber,
             steel: metal('#3a3d40', 0.5, 0.7, env),
             concrete: detailed('concrete', { color: '#76736c', roughness: 0.95, vertexColors: true }),
         }
@@ -604,7 +615,11 @@ export function GateTimbers({ env, x: centre, z }) {
             add.add('steel', torus(0.03, 0.007, 4, 10), [centre + side * 1.6, 4.63, z])
         }
         add.add('beam', roundedBox(5.4, 0.22, 0.3, 0.025), [centre, 4.85, z])
-        return add.build()
+        const built = add.build()
+        // The beam's grain runs along it: the same picture, turned.
+        const uv = built.beam.getAttribute('uv')
+        for (let index = 0; index < uv.count; index += 1) uv.setXY(index, uv.getY(index), uv.getX(index))
+        return built
     }, [centre, z])
     return <Merged name="entrance-timbers" parts={parts} materials={materials} />
 }

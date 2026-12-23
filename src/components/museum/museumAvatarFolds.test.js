@@ -1,6 +1,6 @@
 import { Bone, BufferAttribute, BufferGeometry, Group, MeshPhysicalMaterial, Skeleton, SkinnedMesh } from 'three'
 import { expect, it } from 'vitest'
-import { laceMuseumClothes } from './museumAvatarFolds'
+import { laceMuseumClothes, stepMuseumLacing } from './museumAvatarFolds'
 
 it('knows how far along its limb each point of the clothes lies, which way round, and what is a shoe', () => {
     const scene = new Group()
@@ -25,10 +25,16 @@ it('knows how far along its limb each point of the clothes lies, which way round
     scene.add(mesh)
     mesh.bind(skeleton)
     laceMuseumClothes(scene, bones)
+    // Asked for, not done: that waits for its slice of a frame, and is only asked for once.
+    expect(geometry.getAttribute('foldAt')).toBeUndefined()
+    laceMuseumClothes(scene, bones)
+    expect(stepMuseumLacing(1000)).toBe(true)
     const at = vertex => Array.from({ length: 4 }, (_, part) => geometry.getAttribute('foldAt').getComponent(vertex, part))
     expect(at(0)[0]).toBeCloseTo(0.45)
     expect(at(0)[1]).toBeCloseTo(1)
     expect(Math.abs(at(1)[2])).toBeCloseTo(1)
-    expect([at(0)[3], at(2)[3]]).toEqual([0, 1])
+    // The kneecap is the outer side of the knee; a shoe is a shoe.
+    expect([at(0)[3], at(2)[3]]).toEqual([1, 0])
+    expect(at(3)[3]).toBeCloseTo(2)
     expect(at(3)[0]).toBeCloseTo(0.2)
 })
