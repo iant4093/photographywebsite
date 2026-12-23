@@ -934,7 +934,9 @@ function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 40
 }
 
 // Draws everything in the camera's view once into a single pixel, a program a
-// frame, while the rest are still linking. Gives up after `patience`
+// frame, while the rest are still linking; then what is behind it, or the first
+// turn round holds a frame for each of those (the street in the front doors'
+// glass for a sixth of a second). Gives up after `patience`
 // milliseconds (a lost context never finishes linking): the first real frame
 // then does what is left.
 async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame, patience = 9000 }) {
@@ -942,12 +944,14 @@ async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame,
     scene.updateMatrixWorld()
     const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
     const objects = []
+    const behind = []
     scene.traverseVisible(object => {
-        if ((object.isMesh || object.isPoints || object.isLine || object.isSprite)
-            && (!object.frustumCulled || frustum.intersectsObject(object))) objects.push(object)
+        if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite)) return
+        if (!object.frustumCulled || frustum.intersectsObject(object)) objects.push(object)
+        else behind.push(object)
     })
     if (!objects.length) return
-    const draw = museumWarmDraw(scene, camera, { gl, objects, settled: linked })
+    const draw = museumWarmDraw(scene, camera, { gl, objects: [...objects, ...behind], settled: linked })
     const started = performance.now()
     try {
         while (!cancelled() && performance.now() - started < patience) {
