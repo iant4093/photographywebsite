@@ -9,6 +9,8 @@ import { boughTexture, firGeometry, leafyGeometry } from './treeCards'
 import { FOREST_AIR, crownTexture, leafBall, meadowTexture, meadowTuft, stemTexture, windyFoliage } from './forestFoliage'
 import { FallingLeaves, Fireflies, GroundMist } from './ForestAir'
 import { WinterGround } from './WinterGround'
+import { SeasonScene } from './SeasonScene'
+import { forestSeason, prebuildSeason } from './seasonRooms'
 import { forestWinter } from './forestDrifts'
 import { GLSL_NOISE, Glow, InstanceColors, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
@@ -1708,6 +1710,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const leavesRef = useRef(null)
     const mistRef = useRef(null)
     const season = useSeason()
+    const dressed = useMemo(() => forestSeason(quality, () => snowLayout(theme, quality)), [theme, quality])
     const winter = useMemo(() => season.snow ? winterOf(theme, quality) : null, [season, theme, quality])
     useLayoutEffect(() => {
         MATERIALS.fern.color.setRGB(...BRACKEN[season.season])
@@ -1734,6 +1737,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <Forest theme={theme} quality={quality} />
         <GroundCover theme={theme} quality={quality} />
         <Rocks theme={theme} />
+        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} tone="#d8d4cc" />}
         {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#b4c2d8" needles={dressedNeedles} />}
         {bench && <ForestBench bench={bench} />}
         {post && <ForestSignpost post={post} />}
@@ -1786,3 +1790,4 @@ function buildGrassOnce(theme) {
     const quality = likelyRoomQuality()
     prebuilt(`forest-grass:${theme.id}:${quality}`, () => buildGrass(theme, quality))
 }
+prebuildSeason('forest', () => forestSeason(likelyRoomQuality(), () => snowLayout(museumPhotoTheme('forest'), likelyRoomQuality())))
