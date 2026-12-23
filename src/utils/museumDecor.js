@@ -208,12 +208,11 @@ export function museumGalleryDisplayParts(display) {
         // Eight works take turns on them, so a walk down the hall (and from
         // room to room) meets a different piece at each one.
         const work = variant % 8
-        const figure = { 0: 'dancer', 1: 'bust', 2: 'hare', 5: 'photographer', 6: 'embrace', 7: 'heron' }[work]
+        const figure = { 0: 'dancer', 1: 'owl', 2: 'hare', 5: 'photographer', 6: 'nautilus', 7: 'heron' }[work]
         if (figure) {
             const { surface, ...skin } = MUSEUM_FIGURES[figure]
-            if (figure === 'bust') place([0, 1.315, 0], [0.26, 0.11, 0.24], '#c9bda6', 'ceramic', 'turned-base', [0, 0, 0], { ...skin })
             // Turned a little either way, toward whoever is coming.
-            place([0, figure === 'bust' ? 1.32 : 1.262, 0], [1, 1, 1], '#ffffff', surface, `figure:${figure}`, [0, [0.22, -0.3, 0.55, 0, 0, -0.12, 0.3, 0.16][work], 0], skin)
+            place([0, 1.262, 0], [1, 1, 1], '#ffffff', surface, `figure:${figure}`, [0, [0.22, -0.16, 0.55, 0, 0, -0.12, -0.32, 0.16][work], 0], skin)
         } else if (work === 3) {
             // A white marble campana urn with gilt handles, heaped with roses.
             place([0, 1.505, 0], [0.42, 0.47, 0.42], '#f1e8d6', 'ceramic', 'urn', [0, 0, 0], { roughness: 0.34, metalness: 0, ...stone })

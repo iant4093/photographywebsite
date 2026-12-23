@@ -15,7 +15,7 @@ import MuseumGlows from './MuseumGlows'
 // every doorway, along the walls, and at the end of the year with lights in
 // them and paper stars glowing down the middle of the hall.
 
-export function Hung({ name = 'museum-garlands', look, build }) {
+export function Hung({ name = 'museum-garlands', look, build, lit = true }) {
     const { green, trim, glow } = useMemo(() => build(), [build])
     const materials = garlandMaterials(look)
     useEffect(() => () => { green.geometry.dispose(); trim.geometry.dispose(); glow.dispose() }, [green, trim, glow])
@@ -26,7 +26,7 @@ export function Hung({ name = 'museum-garlands', look, build }) {
     return <group name={name}>
         <mesh geometry={green.geometry} material={materials.green} />
         <mesh geometry={trim.geometry} material={materials.trim} />
-        {look === 'festive' && <points geometry={glow} material={GARLAND_MATERIAL} renderOrder={6} />}
+        {lit && look === 'festive' && <points geometry={glow} material={GARLAND_MATERIAL} renderOrder={6} />}
     </group>
 }
 

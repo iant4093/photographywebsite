@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { museumEaselPrint } from '../../utils/museumExhibits'
 import { museumHallWallDressing, museumRoomWallDressing, museumWingLamps } from '../../utils/museumRoomDressing'
@@ -12,8 +13,9 @@ const UP = new THREE.Vector3(0, 1, 0)
 const NONE = []
 const easelPrints = displays => (displays ?? NONE).filter(({ kind }) => kind === 'print-easel').map(museumEaselPrint)
 function Tapestries({ hangings, prints }) {
-    const geometry = useMemo(() => createMuseumTapestryGeometry(hangings, prints), [hangings, prints])
+    const { geometry, show } = useMemo(() => createMuseumTapestryGeometry(hangings, prints), [hangings, prints])
     useEffect(() => () => geometry.dispose(), [geometry])
+    useFrame(({ camera }) => show(camera.position))
     return <mesh name="museum-tapestries" geometry={geometry} material={museumTapestryMaterial()} receiveShadow />
 }
 

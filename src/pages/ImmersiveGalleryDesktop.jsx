@@ -305,6 +305,7 @@ const PORTAL_PIERS = [-1, 1].flatMap(side => MUSEUM_PORTAL.pierSections.map(sect
 const PORTAL_ARCH_STONE_GEOMETRY = createMuseumArchBand(0, MUSEUM_PORTAL.bandWidth, MUSEUM_PORTAL.depth)
 const PORTAL_ARCH_REVEAL_GEOMETRY = createMuseumArchBand(0.035, 0.08, 0.018)
 const PORTAL_CURTAIN_GEOMETRY = makePortalCurtainGeometry()
+const PLAIN_CURTAIN_GEOMETRY = makePortalCurtainGeometry(true)
 const PORTAL_CURTAIN_HEM_GEOMETRY = makePortalCurtainHemGeometry()
 const MUSEUM_ARTWORK_PLANE_GEOMETRY = new THREE.PlaneGeometry(2.66, 1.76)
 // Moulded frames, mounts and picture lights are triangulated once for the
@@ -323,6 +324,7 @@ const SIGN_FRAME_GEOMETRY = createMuseumSignFrameGeometry()
 const SIGN_BOARD = makePlacardParts(MUSEUM_PORTAL.signSurroundWidth, MUSEUM_PORTAL.signSurroundHeight, { scoop: 0.17, thickness: 0.1, bead: 0.055 })
 const END_PLACARD = makePlacardParts(5.86, 2.46, { scoop: 0.34, thickness: 0.05, bead: 0.2, ornaments: true })
 const END_WALL_DRAPE = makeEndWallDrape()
+const PLAIN_END_DRAPE = makeEndWallDrape(true)
 // Image decoding and GPU promotion are the only workloads in this scene that
 // can create multi-frame stalls. Keep every authored frame photographic at a
 // compact base tier, then selectively sharpen what the visitor can inspect.
@@ -3182,8 +3184,7 @@ function curtainPleat(across, down) {
     const fullness = 0.62 + 0.38 * THREE.MathUtils.smoothstep(down, 0.02, 0.35)
     return { z: -0.055 + pleat * 0.112 * fullness + Math.sin(across * 11 + down * 4) * 0.007, shade: 0.3 + 0.7 * pleat }
 }
-function curtainSheet(rows, place) {
-    const columns = 96
+function curtainSheet(rows, place, columns = 96) {
     const geometry = new THREE.PlaneGeometry(1, 1, columns, rows.length - 1)
     const positions = geometry.getAttribute('position')
     const uv = geometry.getAttribute('uv')
@@ -3202,13 +3203,14 @@ function curtainSheet(rows, place) {
     geometry.computeBoundingSphere()
     return geometry
 }
-function makePortalCurtainGeometry() {
-    return curtainSheet([0, 0.015, 0.04, 0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 0.95, 1], (across, down) => {
+// (`plain`: a third of the folds' facets, for doorways further down the hall.)
+function makePortalCurtainGeometry(plain = false) {
+    return curtainSheet(plain ? [0, 0.1, 0.9, 1] : [0, 0.015, 0.04, 0.1, 0.2, 0.35, 0.5, 0.7, 0.85, 0.95, 1], (across, down) => {
         const { z, shade } = curtainPleat(across, down)
         // Darker under the rail, and again where the cloth gathers on the floor.
         const ends = (0.55 + 0.45 * THREE.MathUtils.smoothstep(down, 0, 0.12)) * (1 - 0.25 * THREE.MathUtils.smoothstep(down, 0.9, 1))
         return { y: 0.5 - down, z, shade: shade * ends }
-    })
+    }, plain ? 42 : 96)
 }
 function makePortalCurtainHemGeometry() {
     const foot = curtainSheet([0.952, 0.96, 0.966, 0.972, 0.985, 0.999], (across, down) => {
@@ -3300,7 +3302,7 @@ function makePlacardParts(width, height, { scoop, thickness, bead, ornaments = f
 // Swags over the hall's end wall: three falls of velvet between rosettes on a
 // gilt pole, a pleated tail at each end and short ones between, all fringed.
 // In the wall's frame (pole at y 0), within 0.17 m of it.
-function makeEndWallDrape() {
+function makeEndWallDrape(plain = false) {
     const cloth = []
     const fringe = []
     const sheet = (list, columns, rows, place) => {
@@ -3325,8 +3327,8 @@ function makeEndWallDrape() {
         return { y: -0.02 - v * (0.2 + 0.78 * bow ** 0.85), z: 0.05 + (0.035 + 0.045 * bow) * loose + 0.024 * fold * (0.35 + 0.65 * bow), shade: (0.5 + 0.5 * (fold * 0.5 + 0.5)) * (0.75 + 0.25 * bow) }
     }
     for (const middle of [-span, 0, span]) {
-        sheet(cloth, 16, 27, (across, v) => { const { y, z, shade } = fall(across, v); return [middle + (across - 0.5) * span, y, z, shade] })
-        sheet(fringe, 32, 2, (across, v) => { const { y, z, shade } = fall(across, 1); return [middle + (across - 0.5) * span, y + 0.02 - v * 0.13, z + 0.008, (0.6 + 0.4 * shade) * (v > 0.2 ? 0.72 + 0.28 * Math.sin(across * 300) : 1.1)] })
+        sheet(cloth, plain ? 6 : 16, plain ? 12 : 27, (across, v) => { const { y, z, shade } = fall(across, v); return [middle + (across - 0.5) * span, y, z, shade] })
+        sheet(fringe, plain ? 8 : 32, plain ? 1 : 2, (across, v) => { const { y, z, shade } = fall(across, 1); return [middle + (across - 0.5) * span, y + 0.02 - v * 0.13, z + 0.008, (0.6 + 0.4 * shade) * (v > 0.2 ? 0.72 + 0.28 * Math.sin(across * 300) : 1.1)] })
     }
     const tail = (x, wide, long, slant) => {
         const place = (across, v) => {
@@ -3544,8 +3546,8 @@ function HallEndWallDado({ z }) {
                 <meshStandardMaterial {...museumFinish('plaster')} color="#8f806d" roughness={0.74} />
             </mesh>
             <group position={[0, 6.12, 0.005]}>
-                <mesh geometry={END_WALL_DRAPE.cloth} material={ARCH_MATERIALS.drape} />
-                <mesh geometry={END_WALL_DRAPE.fringe} material={ARCH_MATERIALS.curtainHem} />
+                <DistantCloth near={END_WALL_DRAPE.cloth} far={PLAIN_END_DRAPE.cloth} material={ARCH_MATERIALS.drape} />
+                <DistantCloth near={END_WALL_DRAPE.fringe} far={PLAIN_END_DRAPE.fringe} material={ARCH_MATERIALS.curtainHem} />
                 <mesh geometry={END_WALL_DRAPE.brass} material={ARCH_MATERIALS.ornament} />
             </group>
             <mesh geometry={END_WALL_SURROUND} position={[0, 3.82, 0]}>
@@ -3563,6 +3565,16 @@ const DistanceManagedDoorWall = memo(function DistanceManagedDoorWall({ side, ce
 })
 
 const curtainPush = { open: 0, at: 0 }
+
+// Hangings drawn with fewer folds from far down the hall.
+function DistantCloth({ near, far, ...props }) {
+    const cloth = useRef(null)
+    useFrame(({ camera }) => {
+        const at = cloth.current.matrixWorld.elements
+        cloth.current.geometry = Math.hypot(at[12] - camera.position.x, at[14] - camera.position.z) > 13 ? far : near
+    })
+    return <mesh ref={cloth} geometry={near} {...props} />
+}
 
 function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, onClosedChange }) {
     const leftPanel = useRef(null)
@@ -3693,7 +3705,7 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
     const renderPanel = (direction, ref) => (
         <group ref={ref} position={[direction * closedOffset, 2.075, 0]}>
             <group matrixAutoUpdate={false}>
-                <mesh geometry={PORTAL_CURTAIN_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtain} receiveShadow />
+                <DistantCloth near={PORTAL_CURTAIN_GEOMETRY} far={PLAIN_CURTAIN_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtain} receiveShadow />
                 <mesh geometry={PORTAL_CURTAIN_HEM_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtainHem} />
             </group>
         </group>

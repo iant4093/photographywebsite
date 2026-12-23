@@ -146,7 +146,7 @@ describe('distributed gallery displays', () => {
                 const geometry = createMuseumDisplayPartGeometry(figure, plain)
                 geometry.computeBoundingBox()
                 const { min, max } = geometry.boundingBox
-                expect(min.y).toBeLessThan(figure.shape === 'figure:bust' ? 1.42 : 1.285)
+                expect(min.y).toBeLessThan(1.285)
                 expect(max.y).toBeLessThan(2.26)
                 expect(max.y).toBeGreaterThan(1.95)
                 expect(Math.max(-min.x, max.x)).toBeLessThan(0.47)
