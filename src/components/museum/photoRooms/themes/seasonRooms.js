@@ -99,7 +99,9 @@ function lawnCover(lush) {
         const fence = Math.min(20.6 - Math.abs(x), z + 46.6)
         const strip = Math.min(...DRIVE_IN_ROWS.map(row => Math.abs(Math.hypot(x, z - DRIVE_IN_ARC_Z) - row + 2.95)))
         const median = (1.35 - (strip + (small - 0.5) * 0.3) / 0.62) * smoothstep(Math.abs(x), 2.4, 3.6) * smoothstep(13.6 - Math.abs(x), 0, 1.4)
-        return clamp(lush * Math.max(median, 1.25 - smoothstep(lawn + (small - 0.5) * 0.35, 0.75, 1.12) * 1.3, 1.3 - fence / (1.2 + 1.5 * broad) + (small - 0.5) * 0.5), 0, 1) * smoothstep(awayFrom(x, z, LANE), 2.2, 3)
+        // And weeds in the tarmac's cracks.
+        const cracks = 0.62 - 26 * Math.abs(groundNoise(x * 0.23 + 1, z * 0.23 + 2) - 0.5 + (small - 0.5) * 0.05) + 0.3 * small
+        return clamp(lush * Math.max(median, cracks * smoothstep(broad, 0.35, 0.6), 1.25 - smoothstep(lawn + (small - 0.5) * 0.35, 0.75, 1.12) * 1.3, 1.3 - fence / (1.2 + 1.5 * broad) + (small - 0.5) * 0.5), 0, 1) * smoothstep(awayFrom(x, z, LANE), 2.2, 3)
     }
 }
 // Sunflowers over the fence, in clumps.
