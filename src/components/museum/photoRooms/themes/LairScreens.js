@@ -8,7 +8,7 @@ import { GLSL_NOISE, paintedTexture } from '../kit'
 // Small monitors: a crop of the photo, or live data (spectrum, radar, map
 // with a satellite's track, a log being typed, ticker, seismograph, rocket).
 export const MONITOR = /* glsl */`
-uniform sampler2D map; uniform float time; uniform float alarm; varying vec2 vScreenUv; varying float mode; varying vec4 crop; varying vec3 tint;
+uniform sampler2D map; uniform float time; uniform float alarm; uniform float calm; varying vec2 vScreenUv; varying float mode; varying vec4 crop; varying vec3 tint;
 ${GLSL_NOISE}
 float line(float d, float w) { float e = fwidth(d) + 1e-5; return 1.0 - smoothstep(w, w + e * 1.5, abs(d)); }
 // A block of letters at a column and row: a few strokes in a 3 x 5 cell.
@@ -152,7 +152,9 @@ void main() {
     colour *= 0.94 + 0.12 * exp(-pow((fract(vUv.y + t * 0.11) - 0.5) * 7.0, 2.0));
     colour *= 1.0 - 0.6 * pow(length(vScreenUv - 0.5) * 1.3, 3.0);
     colour += vec3(0.02, 0.018, 0.016) * smoothstep(0.35, 0.0, abs(vScreenUv.x * 0.6 + vScreenUv.y - 1.15));
-    gl_FragColor = vec4(colour, 1.0);
+    // Fillers beside an odd-shaped photo (told by their dull tint) stay well in the background.
+gl_FragColor = vec4(colour, 1.0);
+gl_FragColor.rgb *= mix(calm, 1.0, alarm) * (tint.r < 0.2 ? 0.3 : 1.0);
     #include <colorspace_fragment>
 }`
 

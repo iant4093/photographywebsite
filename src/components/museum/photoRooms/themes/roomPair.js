@@ -1,4 +1,4 @@
-import { museumCurtainPush } from '../../museumAvatarCompany'
+import { museumCompanyNear } from '../../museumAvatarCompany'
 
 // Small things that need two (PairPlaces.jsx): each room has a pair of places,
 // and something happens while somebody stands on both. Nothing is sent: every
@@ -6,12 +6,9 @@ import { museumCurtainPush } from '../../museumAvatarCompany'
 // pair see it, each worked out on their own page.
 
 const PLACE = 0.75
-const found = {}
 
-// Whether another visitor (not the player, and not the cat, who only ever
-// half counts) stands at (x, z). The company keeps its register to itself;
-// what it will say is who is at a given spot, asked as its curtains ask.
-export const otherAt = (x, z, now = performance.now()) => museumCurtainPush(x, z, PLACE, now, found).open > 0.6
+// Whether another visitor stands at (x, z).
+export const otherAt = (x, z, now = performance.now()) => museumCompanyNear(x, z, PLACE, now)
 
 const at = (point, x, z) => Math.hypot(point.x - x, point.z - z) < PLACE
 

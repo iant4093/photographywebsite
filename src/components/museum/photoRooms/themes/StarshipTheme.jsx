@@ -16,6 +16,7 @@ import { asteroidGeometry, hologramMaterial, keyLampMaterial, keysTexture, passi
 import { useHappenings, useSeason } from './roomLife'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { createPair, PairPlaces } from './PairPlaces'
+import { PhotoLight } from './PhotoLight'
 import { bulkheadGeometry, cableTrayGeometry, CORE, coreGeometry, coreMaterial, greebleGeometry, hullLivery, NACELLE, nacelleGeometry, stationGeometry, ribGeometry } from './starshipHull'
 
 // What happens on its own (StarshipLife.jsx).
@@ -1200,7 +1201,7 @@ function Holotable({ quality, scope, active, life }) {
         <mesh geometry={kick} material={cyan} />
         <mesh material={table} position={[0, 0.813, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.4, 6, Math.PI / 6]} /></mesh>
         <points ref={chart} geometry={models.galaxy} material={chartMaterial} position={[0, 1.75, 0]} rotation={[0.08, 0, 0.05]} visible={false} frustumCulled={false} />
-        <LightBeam from={[0, 0.82, 0]} to={[0, 1.6, 0]} radiusFrom={0.95} radiusTo={0.6} color="#5fe4ff" opacity={0.2} />
+        <LightBeam from={[0, 0.82, 0]} to={[0, 1.28, 0]} radiusFrom={0.95} radiusTo={0.7} color="#5fe4ff" opacity={0.2} />
         <group ref={display} position={[0, 1.24, 0]}>
             {/* The planet outside, its rings and a moon. */}
             <group ref={element => { modes.current[0] = element }} position={[0, season.festive ? -0.2 : 0, 0]} scale={season.festive ? 0.7 : 1}>{/* (In its hat it sits lower, still clear of the photograph.) */}
@@ -1241,18 +1242,23 @@ function Holotable({ quality, scope, active, life }) {
         <sprite ref={flash} material={flashMaterial} position={[0, 0.95, 0]} scale={[2.4, 1.2, 1]} visible={false} renderOrder={6} />
         <Particles kind="firefly" count={quality === 'high' ? 50 : 20} low={[-0.8, 0.9, -0.8]} high={[0.8, 1.45, 0.8]} size={0.03} speed={0.6}
             color="#9ff0ff" opacity={0.8} seed={19} />
-        <Glow position={[0, 1.1, 0]} color="#3fd8ff" size={2.4} opacity={0.35} />
+        {/* (Kept low: from the door the photo begins a hand above it.) */}
+        <Glow position={[0, 0.98, 0]} color="#3fd8ff" size={1.05} opacity={0.4} />
     </group></>
 }
+
+const PLAIN = {}
 
 function HoloScreen({ screen, photo, portal, drive }) {
     const { hullDark, cyan } = materials()
     const edge = useMemo(() => new THREE.MeshBasicMaterial({ color: '#7fe9ff', toneMapped: false }), [])
     const [x, y, z] = screen.position
     const { width, height } = screen
+    // The stage keeps its full width whatever hangs over it: a visitor is stopped at its face.
+    const stage = Math.max(width, 8.4)
     const metal = materials().fit
-    const { base, pylon, panels, tracks } = useMemo(() => ({ base: emitterBase(width + 1.6), pylon: pylonGeometry(y + 1.2), panels: stagePanels(width + 1.4),
-        tracks: new THREE.PlaneGeometry(0.028, width + 1.3).rotateZ(Math.PI / 2) }), [width, y])
+    const { base, pylon, panels, tracks } = useMemo(() => ({ base: emitterBase(stage + 1.6), pylon: pylonGeometry(y + 1.2), panels: stagePanels(stage + 1.4),
+        tracks: new THREE.PlaneGeometry(0.028, stage + 1.3).rotateZ(Math.PI / 2) }), [stage, y])
     useEffect(() => () => { for (const item of [base, pylon, panels, tracks, edge]) item.dispose() }, [base, pylon, panels, tracks, edge])
     // Light runs along the stage's face, faster when the drive is up.
     const track = useMemo(() => runwayMaterial(cyan.color), [cyan])
@@ -1261,22 +1267,23 @@ function HoloScreen({ screen, photo, portal, drive }) {
     return <group name="asset:photo-emitter" position={[x, 0, z]}>
         <group position={[0, y, 0]}>
             <PhotoScreen photo={photo} width={width} height={height} portal={portal}
-                effect={{ brightness: 1.08, scanlines: 0.08, hologram: 1, tint: '#e8fbff', flicker: 0.25 }} renderOrder={3} />
+                effect={PLAIN} />
             {[[0, height / 2 + 0.04, width + 0.1, 0.03], [0, -height / 2 - 0.04, width + 0.1, 0.03]].map(([ex, ey, ew, eh]) =>
                 <mesh key={ey} material={edge} position={[ex, ey, 0.01]}><planeGeometry args={[ew, eh]} /></mesh>)}
-            <Glow position={[0, 0, 0.3]} color={photo?.tint ?? '#7fe9ff'} size={Math.max(width, height) * 1.8} opacity={0.18} softness={2.2} />
+            {/* The projector's bloom is behind the picture: the picture itself stands clear and solid. */}
+            <Glow position={[0, 0, -0.35]} color={photo?.tint ?? '#7fe9ff'} size={Math.max(width, height) * 1.8} opacity={0.18} softness={2.2} />
         </group>
         {/* Emitter pylons either side. */}
         {[-1, 1].map(side => <group key={side} position={[side * (width / 2 + 0.6), 0, 0.3]}>
             <mesh geometry={pylon} material={metal} />
             <mesh material={edge} position={[-side * 0.19, y, 0]}><boxGeometry args={[0.02, height, 0.06]} /></mesh>
-            <Glow position={[-side * 0.2, y, 0.1]} color="#5fe4ff" size={1.6} opacity={0.6} />
+            <Glow position={[-side * 0.12, y, 0.1]} color="#5fe4ff" size={0.9} opacity={0.6} />
         </group>)}
         <mesh geometry={base} material={hullDark} />
         <mesh geometry={panels} material={metal} />
         {[0.2, 0.92].map(at => <mesh key={at} geometry={tracks} material={track} position={[0, at, 0.79]} />)}
-        <mesh material={edge} position={[0, 1.124, 0.3]}><boxGeometry args={[width + 1.4, 0.016, 0.04]} /></mesh>
-        <mesh material={cyan} position={[0, 0.045, 0.63]}><boxGeometry args={[width + 1.4, 0.02, 0.02]} /></mesh>
+        <mesh material={edge} position={[0, 1.124, 0.3]}><boxGeometry args={[stage + 1.4, 0.016, 0.04]} /></mesh>
+        <mesh material={cyan} position={[0, 0.045, 0.63]}><boxGeometry args={[stage + 1.4, 0.02, 0.02]} /></mesh>
     </group>
 }
 
@@ -1691,6 +1698,7 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
         <Hyperspace drive={drive} />
         <mesh geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, (BACK + FRONT) / 2]} />
         <Runway drive={drive} life={life} />
+        <PhotoLight photo={photo} width={world.screen.width} z={-14.6} deep={6} />
         <mesh geometry={paint} material={materials().fit} />
         <group ref={interior}>
             <Hull theme={theme} />

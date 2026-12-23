@@ -16,6 +16,8 @@ import { LAVA_END, lavaGeometry, lavaMaterial, lavaSpatter } from './LairLava'
 import { CRACKS, lavaCrackMaterial, openVent, rockPush, rockSkin, rockSurface, stalactiteGeometry, VENT, ventGeometry } from './LairRock'
 import { LairVent } from './LairVent'
 import { createPair, PairPlaces } from './PairPlaces'
+import { photoLight } from './roomPhotoLight'
+import { PhotoLight } from './PhotoLight'
 import { useSeason } from './roomAmbience'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
@@ -571,7 +573,7 @@ function monitorBank(screens) {
         return plane
     }))
     const material = new THREE.ShaderMaterial({
-        uniforms: { map: { value: null }, time: { value: 0 }, alarm: { value: 0 } },
+        uniforms: { map: { value: null }, time: { value: 0 }, alarm: { value: 0 }, calm: { value: 1 } },
         vertexShader: `attribute vec4 screenLook; attribute vec4 screenCrop; varying vec2 vScreenUv; varying float mode; varying vec4 crop; varying vec3 tint;
 void main(){ vScreenUv = uv; mode = screenLook.x; tint = screenLook.yzw; crop = screenCrop; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: MONITOR, fog: false, toneMapped: false,
@@ -1014,21 +1016,20 @@ function Seal({ pair }) {
 }
 
 // The great wall of screens lights the deck before it: green and blue from the
-// monitors either side, a warm wash from the picture.
+// monitors either side (and the picture's own, PhotoLight).
 function MonitorLight() {
-    const { sides, wash, screens, picture } = useMemo(() => {
+    const { sides, screens } = useMemo(() => {
         const plane = (w, d, x, z) => new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, 0.016, z)
         const light = (color, opacity) => new THREE.MeshBasicMaterial({ map: glowTexture(1.3), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
-        return { sides: mergeGeometries([-1, 1].flatMap(side => [plane(4.6, 6.4, side * 5.6, -20.6), plane(3, 4, side * 7.6, -19.4)])), wash: plane(11, 7, 0, -20.4), screens: light('#35d0a8', 0.3), picture: light('#ffe2b0', 0.2) }
+        return { sides: mergeGeometries([-1, 1].flatMap(side => [plane(4.6, 6.4, side * 5.6, -20.6), plane(3, 4, side * 7.6, -19.4)])), screens: light('#35d0a8', 0.3) }
     }, [])
-    useEffect(() => () => { for (const item of [sides, wash, screens, picture]) item.dispose() }, [sides, wash, screens, picture])
+    useEffect(() => () => { for (const item of [sides, screens]) item.dispose() }, [sides, screens])
     useFrame(({ clock }) => {
         const t = clock.elapsedTime
         screens.opacity = 0.27 + 0.05 * Math.sin(t * 1.7) + 0.03 * Math.sin(t * 5.3)
     })
     return <group userData={{ dynamic: true }}>
         <mesh geometry={sides} material={screens} renderOrder={2} />
-        <mesh geometry={wash} material={picture} renderOrder={2} />
     </group>
 }
 
@@ -1502,6 +1503,30 @@ function Barrels() {
     return <Instances geometry={geometry} material={material} items={items} />
 }
 
+// The great screen shows the photo whole, whatever its shape. What that leaves
+// of the wall is put to work: instruments up each side of a tall one, a
+// ticker and traces over and under a wide one. (Turned well down: see MONITOR.)
+const WALL = { width: 11.6, height: 6.5 }
+function spareScreens({ position: [cx, cy, cz], width, height }) {
+    const items = []
+    const z = cz + 0.02
+    const beside = (WALL.width - width) / 2 - 0.16
+    const above = (WALL.height - height) / 2 - 0.12
+    if (beside > 1.5) {
+        const columns = beside > 2.7 ? 2 : 1
+        const wide = beside / columns
+        for (const side of [-1, 1]) for (let column = 0; column < columns; column += 1) for (const row of [0, 1, 2]) {
+            items.push({ position: [cx + side * (width / 2 + 0.16 + (column + 0.5) * wide), cy + (row - 1) * WALL.height / 3, z], rotationY: 0, width: wide, height: WALL.height / 3,
+                mode: [4, 6, 1][(row + column + (side > 0 ? 1 : 0)) % 3], tint: '#5a6a72' })
+        }
+    } else if (above > 0.35) {
+        for (const side of [-1, 1]) items.push({ position: [cx, cy + side * (height / 2 + 0.12 + above / 2), z], rotationY: 0, width: WALL.width, height: above, mode: side > 0 && above < 0.9 ? 5 : 6, crop: [0, 0, 1.08, 1], tint: '#5a6a72' })
+    }
+    return items
+}
+const PLAIN = {}
+const DUSK = new THREE.Color('#8a8078')
+
 function MonitorWall({ screen, photo, portal, alarm }) {
     const { panel, darkSteel, hazard, red, cyan } = materials()
     const monitors = useMemo(() => {
@@ -1525,6 +1550,7 @@ function MonitorWall({ screen, photo, portal, alarm }) {
         }
         // A long ticker over the great screen.
         items.push({ position: [cx, cy + 3.97, cz + 0.05], rotationY: 0, width: 11.6, height: 0.6, mode: 5, crop: [0, 0, 1.08, 1] })
+        items.push(...spareScreens(screen))
         return items
     }, [screen])
     const bank = useMemo(() => monitorBank(monitors.map(({ position, rotationY, width, height, ...look }) => ({ ...look, width, height: height - 0.08,
@@ -1532,6 +1558,8 @@ function MonitorWall({ screen, photo, portal, alarm }) {
     useEffect(() => () => { bank.geometry.dispose(); bank.material.dispose() }, [bank])
     useTime([bank.material])
     useFrame(() => { bank.material.uniforms.alarm.value = alarmLevel(alarm) })
+    // The wall turns itself down for a dark photo, so that the photo is still what is looked at.
+    bank.material.uniforms.calm.value = 0.42 + 0.58 * Math.min(1, 1.7 * photoLight(photo?.tint ?? DUSK))
     bank.material.uniforms.map.value = photo?.texture ?? null
     // Bezels, one instanced set per size of monitor.
     const bezels = useMemo(() => {
@@ -1556,10 +1584,11 @@ function MonitorWall({ screen, photo, portal, alarm }) {
         <mesh position={[cx, cy, cz - 0.02]}><planeGeometry args={[11.6, 6.5]} /><meshBasicMaterial color="#020306" /></mesh>
         <group position={[cx, cy, cz]}>
             <PhotoScreen photo={photo} width={screen.width} height={screen.height} portal={portal}
-                effect={{ brightness: 1.05, scanlines: 0.06, vignette: 0.12 }} />
+                effect={PLAIN} />
         </group>
         {[-1, 1].map(side => <mesh key={side} material={cyan} position={[cx + side * 5.82, cy, cz - 0.02]}><boxGeometry args={[0.04, 6.9, 0.05]} /></mesh>)}
-        <group userData={{ dynamic: true }}><Glow position={[cx, cy, cz + 1]} color={photo?.tint ?? '#9fd8ff'} size={24} opacity={0.16} softness={2.4} /></group>
+        {/* Its light in the air round it: from behind, never across the picture. */}
+        <group userData={{ dynamic: true }}><Glow position={[cx, cy, cz - 0.4]} color={photo?.tint ?? '#9fd8ff'} size={24} opacity={0.16} softness={2.4} /></group>
         <mesh geometry={bank.geometry} material={bank.material} />
         {bezels.map(bezel => <Instances key={bezel.geometry.uuid} geometry={bezel.geometry} material={darkSteel} items={bezel.items} />)}
         {/* Cabinets under the wall, with a lit kick strip and hazard-painted toe. */}
@@ -1916,6 +1945,7 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
         <PairPlaces room="lair" pair={ambience.pair} color="#ff7a2a" active={visible} onFull={() => playMuseumSound('beeps', { at: [0, 1, -8], volume: 0.7 })} />
         <Seal pair={ambience.pair} />
         <MonitorLight />
+        <PhotoLight photo={photo} width={world.screen.width} z={-20.4} />
         <LairVent alarm={alarm} glow={VENT_GLOW} quality={quality} />
         <LairMotion quality={quality} ambience={ambience} darkSteel={materials().darkSteel} warm={materials().warm} />
         <LairLife world={world} visible={visible} ambience={ambience} quality={quality} />

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createMuseumCompany, leaveMuseumCompany, MUSEUM_COMPANY, museumBearing, museumCurtainPush, museumRemark, reportMuseumCompany } from './museumAvatarCompany'
+import { createMuseumCompany, leaveMuseumCompany, MUSEUM_COMPANY, museumBearing, museumCurtainPush, museumRemark, reportMuseumCompany, museumCompanyNear } from './museumAvatarCompany'
 
 const world = {}
 const step = 1 / 30
@@ -97,5 +97,20 @@ describe('a closed curtain', () => {
         walk('guest', 'cat', -5, -8)
         expect(museumCurtainPush(-5, -7, 2.3, 1000).open).toBeCloseTo(0.45)
         leaveMuseumCompany('guest')
+    })
+})
+
+describe('who is near a spot', () => {
+    it('counts another visitor within reach just now, never the player, the cat or somebody gone', () => {
+        reportMuseumCompany('near-a', {}, 'visitor', 100.5, 1.6, 50, 0, 0, null, 1000)
+        reportMuseumCompany('near-player', {}, 'player', 200, 1.6, 50, 0, 0, null, 1000)
+        reportMuseumCompany('near-cat', {}, 'cat', 300, 0.3, 50, 0, 0, null, 1000)
+        expect(museumCompanyNear(100, 50, 0.75, 1000)).toBe(true)
+        expect(museumCompanyNear(100, 50, 0.4, 1000)).toBe(false)
+        expect(museumCompanyNear(100, 50, 0.75, 1400)).toBe(false)
+        expect(museumCompanyNear(200, 50, 0.75, 1000)).toBe(false)
+        expect(museumCompanyNear(300, 50, 0.75, 1000)).toBe(false)
+        for (const id of ['near-a', 'near-player', 'near-cat']) leaveMuseumCompany(id)
+        expect(museumCompanyNear(100, 50, 0.75, 1000)).toBe(false)
     })
 })
