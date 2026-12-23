@@ -63,7 +63,7 @@ and capped anisotropy for distant detail.
 
 ## Size and checks
 
-The twelve delivery files total 886,652 bytes (0.85 MiB). They replace the
+The twelve delivery files total 771,482 bytes (0.74 MiB). They replace the
 previous 512² Wood Floor set (about 100 KiB) and White Plaster 02 set (about
 150 KiB). The script's conservative RGBA8-plus-mipmaps estimate is 24 MiB of
 texture memory, about 16 MiB more than the replaced 512² floor and plaster
@@ -88,4 +88,6 @@ strength of 0.2. The other generated maps are lossless PNG.
 - a texture-memory estimate under 26 MiB.
 
 All channels of a scanned material go through the same resize, and every JPEG
-is saved without chroma subsampling.
+is saved without chroma subsampling. The floor's color and roughness and the
+walnut's color are WebP, about a quarter smaller; normal maps are not, because
+WebP halves the resolution of two of their three channels.

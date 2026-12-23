@@ -24,10 +24,10 @@ ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / 'public/assets/museum/textures'
 PLASTER_WAVES = [(3, 5, .28, .3), (9, -7, .22, 1.7), (21, 31, .18, 2.2), (59, -41, .12, .8), (97, 83, .07, 2.7)]
 SOURCES = (
-    ('wood_floor', 'diff', '2a1c07687b6dbb214c4b9213739c6d92d425f1f0fc8ab3ac157f105d78240789', 'wood_floor_diff_1024.jpg', 1024, 88),
+    ('wood_floor', 'diff', '2a1c07687b6dbb214c4b9213739c6d92d425f1f0fc8ab3ac157f105d78240789', 'wood_floor_diff_1024.webp', 1024, 88),
     ('wood_floor', 'nor_gl', '452247f0d0d1b7fc7f8324ff3b6ed60bcc6de1405f4284eeb8d9bce90d4939c2', 'wood_floor_nor_gl_1024.jpg', 1024, 93),
-    ('wood_floor', 'rough', '061f1e1293251b2d28c76e3fac1ea9452b0e8648bb8f9b3728e09db386166e5c', 'wood_floor_rough_1024.jpg', 1024, 86),
-    ('american_walnut_veneer', 'diff', '10d983003bb686db4af3d35d91197fdb6144dcd15d3dcea2ef315600f51b1af5', 'joinery_wood_albedo_512.jpg', 512, 89),
+    ('wood_floor', 'rough', '061f1e1293251b2d28c76e3fac1ea9452b0e8648bb8f9b3728e09db386166e5c', 'wood_floor_rough_1024.webp', 1024, 88),
+    ('american_walnut_veneer', 'diff', '10d983003bb686db4af3d35d91197fdb6144dcd15d3dcea2ef315600f51b1af5', 'joinery_wood_albedo_512.webp', 512, 90),
     ('american_walnut_veneer', 'nor_gl', 'f54890d8dd352c8668d643adaa0ad66bd5a3b62995198b7dfb518fa59efebca2', 'joinery_wood_normal_512.jpg', 512, 93),
     ('american_walnut_veneer', 'rough', 'a13cd23228a4cb1bf0e342b4602d636123699cde61a2ff16bec1ce45a33ac62e', 'joinery_wood_roughness_512.jpg', 512, 87),
 )
@@ -52,7 +52,11 @@ def source_maps(source_dir):
             image = original.convert('L' if channel == 'rough' else 'RGB')
             image = image.resize((size, size), Image.Resampling.LANCZOS)
             # No chroma subsampling for data normals: red and green are slopes.
-            image.save(OUTPUT / filename, quality=quality, subsampling=0, optimize=True)
+            if filename.endswith('.webp'):
+                # Colour and roughness only: WebP would halve a normal map's slopes.
+                image.save(OUTPUT / filename, quality=quality, method=6, use_sharp_yuv=True)
+            else:
+                image.save(OUTPUT / filename, quality=quality, subsampling=0, optimize=True)
 
 
 def periodic_field(size, waves):

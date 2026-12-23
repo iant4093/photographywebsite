@@ -53,9 +53,10 @@ const PUFF = new THREE.PlaneGeometry(0.2, 0.34).translate(0, 0.17, 0)
 
 // One picture for the desk's papers: a page of the visitors' book on the left,
 // a contact sheet of nine frames on the right.
-const SHEET = [640, 512]
+const SHEET = [984, 512]
 const PAGE = [340, 464]
 const CONTACT = [292, 382]
+const OLDER = PAGE[0] + CONTACT[0] + 8
 function papers() {
     const canvas = document.createElement('canvas')
     canvas.width = SHEET[0]
@@ -65,6 +66,7 @@ function papers() {
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296 }
     context.fillStyle = '#efe6d2'
     context.fillRect(0, 0, ...PAGE)
+    context.fillRect(OLDER, 0, ...PAGE)
     context.fillStyle = '#7a2430'
     context.font = "600 15px Georgia, 'Times New Roman', serif"
     context.textAlign = 'center'
@@ -84,12 +86,12 @@ function papers() {
         else context.quadraticCurveTo(...at(0.35, 1), ...at(0.42, 0.85)), context.quadraticCurveTo(...at(0.4, 0), ...at(0.62, 0.4)), context.quadraticCurveTo(...at(0.85, 1), ...at(1, 0.05))
         return x + w
     }
-    let y = 78
-    for (let entry = 0; entry < 5; entry += 1) {
+    // The page before it is full: no heading, other people, other days.
+    const write = (y, inks, long) => inks.forEach((ink, entry) => {
         const [size, slant] = [7 + random() * 3.5, 0.15 + random() * 0.45]
-        context.strokeStyle = ['#27306a', '#3a261c', '#1f4a44', '#27306a', '#5a2030', '#2c2c34'][entry]
+        context.strokeStyle = ink
         context.lineWidth = 1.3 + random() * 0.7
-        for (let line = 0; line < (entry % 3 ? 2 : 1); line += 1) {
+        for (let line = 0; line < (entry % 3 === long ? 1 : 2); line += 1) {
             let x = 26 + line * 12
             const end = line ? 190 + random() * 90 : 230 + random() * 78
             while (x < end) {
@@ -110,7 +112,12 @@ function papers() {
         context.fillStyle = 'rgba(120,100,70,0.25)'
         context.fillRect(20, y + 15, PAGE[0] - 40, 1)
         y += 34
-    }
+    })
+    write(78, ['#27306a', '#3a261c', '#1f4a44', '#27306a', '#5a2030'], 0)
+    context.save()
+    context.translate(OLDER, 0)
+    write(34, ['#2c2c34', '#5a2030', '#27306a', '#3a261c', '#1f4a44'], 1)
+    context.restore()
     // The contact sheet: strips of film printed small, one frame ringed in red grease pencil.
     context.save()
     context.translate(PAGE[0] + 4, 0)
@@ -156,7 +163,7 @@ function papers() {
     texture.anisotropy = 8
     return texture
 }
-// A plane's picture is one of the two papers.
+// A plane's picture is one of the three papers.
 function printed(geometry, left, [width, height]) {
     const uv = geometry.getAttribute('uv')
     for (let index = 0; index < uv.count; index += 1) uv.setXY(index, (left + uv.getX(index) * width) / SHEET[0], 1 - (1 - uv.getY(index)) * height / SHEET[1])
@@ -168,13 +175,19 @@ export default function MuseumDeskLife({ desk }) {
     const [x, , z] = desk.position
     const y = desk.surfaceY
     const page = useMemo(() => {
-        const sheet = printed(new THREE.PlaneGeometry(WIDE, DEEP, COLUMNS, 1), 0, PAGE)
+        // The sheet that turns: today's page on its face and the older one on its
+        // back, so that it lands on the left as the page that already lies there.
+        const back = new THREE.PlaneGeometry(WIDE, DEEP, COLUMNS, 1)
+        const across = back.getAttribute('uv')
+        for (let index = 0; index < across.count; index += 1) across.setX(index, 1 - across.getX(index))
+        back.index.array.reverse()
+        const sheet = mergeGeometries([printed(new THREE.PlaneGeometry(WIDE, DEEP, COLUMNS, 1), 0, PAGE), printed(back, OLDER, PAGE)])
         const ink = papers()
         // The pages that lie open under it are written on too, so none is seen to go back.
-        const open = mergeGeometries([...[-1, 1].map(side => printed(new THREE.PlaneGeometry(WIDE, DEEP), 0, PAGE).rotateX(-Math.PI / 2).translate(side * (WIDE / 2 + 0.012), 0.0482, 0)),
+        const open = mergeGeometries([...[-1, 1].map(side => printed(new THREE.PlaneGeometry(WIDE, DEEP), side < 0 ? OLDER : 0, PAGE).rotateX(-Math.PI / 2).translate(side * (WIDE / 2 + 0.012), 0.0482, 0)),
             // (The contact sheet beside the camera, over its paper: museumReadingProps.)
             printed(new THREE.PlaneGeometry(0.385, 0.505), PAGE[0] + 4, CONTACT).rotateX(-Math.PI / 2).rotateY(-0.09).translate(1.825, 0.0092, 0.225)])
-        return { sheet, open, ink, material: new THREE.MeshStandardMaterial({ map: ink, roughness: 0.92, side: THREE.DoubleSide }) }
+        return { sheet, open, ink, material: new THREE.MeshStandardMaterial({ map: ink, roughness: 0.92 }) }
     }, [])
     useEffect(() => () => { page.sheet.dispose(); page.open.dispose(); page.ink.dispose(); page.material.dispose() }, [page])
     const lift = useRef(0)
@@ -195,7 +208,7 @@ export default function MuseumDeskLife({ desk }) {
                 // Its free edge goes first and the rest follows; the far corner leads.
                 const over = turn ? eased((turn.progress * 1.5 - (1 - s) * 0.38 - row * 0.06)) : 0
                 const angle = over * Math.PI * 0.985 + (1 - over) * flutter * s * s * (row ? 1 : 0.55)
-                position.setXYZ(row * (COLUMNS + 1) + column, px, Math.max(0.0495, py), (row ? 0.5 : -0.5) * DEEP)
+                for (let face = 0; face < 2; face += 1) position.setXYZ((face * 2 + row) * (COLUMNS + 1) + column, px, Math.max(0.0495, py), (row ? 0.5 : -0.5) * DEEP)
                 px += Math.cos(angle) * WIDE / COLUMNS
                 py += Math.sin(angle) * WIDE / COLUMNS
             }

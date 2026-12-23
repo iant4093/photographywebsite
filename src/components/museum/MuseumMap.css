@@ -7,7 +7,7 @@
   left: 50%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(70rem, calc(100vw - 2.5rem));
+  width: min(77.5rem, calc(100vw - 2.5rem));
   color: #eee8dc;
   border: 1px solid rgba(238, 232, 220, 0.34);
   background: rgba(23, 20, 17, 0.84);
@@ -98,8 +98,6 @@
 
 .museum-map-compass {
   position: absolute;
-  top: 0.95rem;
-  right: 0.95rem;
   width: 3.1rem;
   height: 3.1rem;
 }
@@ -125,6 +123,48 @@
   fill: #3a281a;
   font: 600 8px system-ui, sans-serif;
   text-anchor: middle;
+}
+
+.museum-map-compass--turned {
+  transform: rotate(90deg);
+}
+
+.museum-map-compass--turned text {
+  transform: rotate(-90deg);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Too many names for the sheet: numbers on the plan, and this key under it. */
+.museum-map-names {
+  position: absolute;
+  right: 20px;
+  left: 20px;
+  overflow-y: auto;
+  color: #2a1a10;
+  touch-action: pan-y;
+}
+
+.museum-map-names ol {
+  margin: 0;
+  padding: 0;
+  column-gap: 8px;
+  list-style: none;
+}
+
+.museum-map-names li {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 3px;
+  break-inside: avoid;
+  font: italic 600 12.5px/13px var(--font-serif);
+}
+
+.museum-map-names b {
+  flex: none;
+  width: 16px;
+  color: #8f3a24;
+  font: 700 11px/13px system-ui, sans-serif;
 }
 
 .museum-map-legend {
