@@ -1694,12 +1694,12 @@ const snowLayout = (theme, quality) => ({
     pathX, pathWidth, streamX: -15.2,
     rocks: () => prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)),
     wood: () => prebuilt(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)).trunks,
-    roofs: () => [[shrineGeometry(theme.screen).shakes, theme.screen.position[0], 0, theme.screen.position[2]]],
+    shakes: screen => shrineGeometry(screen).shakes,
 })
 // (Phones draw no shade under the trees: open snow would wash out.)
 const unshaded = () => 0.8
 const dressedNeedles = () => windyFoliage(dressedBough(), { bend: [0.012, 0.9, 0.02], through: 0.3 }, { color: '#c4dccb' })
-const winterOf = (theme, quality) => forestWinter(`${theme.id}:${quality}`, quality, () => snowLayout(theme, quality))
+const winterOf = (theme, quality, screen = theme.screen) => forestWinter(`${theme.id}:${quality}`, quality, () => snowLayout(theme, quality), screen)
 
 export default function ForestTheme({ world, theme, photo, quality, visible }) {
     // Groups round the parts the time of day restyles (read in ForestLife's frames).
@@ -1713,7 +1713,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const mistRef = useRef(null)
     const season = useSeason()
     const dressed = useMemo(() => forestSeason(quality, () => snowLayout(theme, quality)), [theme, quality])
-    const winter = useMemo(() => season.snow ? winterOf(theme, quality) : null, [season, theme, quality])
+    const winter = useMemo(() => season.snow ? winterOf(theme, quality, world.screen) : null, [season, theme, quality, world.screen])
     useLayoutEffect(() => {
         MATERIALS.fern.color.setRGB(...BRACKEN[season.season])
         // Phones draw no shade under the trees: paler plants would wash out in the open sun.

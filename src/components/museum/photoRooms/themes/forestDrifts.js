@@ -46,12 +46,26 @@ function depthOver({ trunks, ring, logs, pathX, pathWidth, streamX }) {
     }
 }
 
-function buildLying({ rocks, wood, roofs, bench, house, post, stump }) {
+// The shrine is built to its photograph, whatever the shape of it, so what
+// lies and hangs on it is worked out from that frame ({ position, width, height }).
+const shrineOf = ({ position: [x, y, z], width, height }) => ({ x, z, post: width / 2 + 0.5, beam: y + height / 2 + 0.55, middle: y + height * 0.2 })
+function buildFramed(screen, shakes) {
+    const { x, z, post, middle } = shrineOf(screen)
+    return mergeSnow([snowOver(shakes.clone().translate(x, 0, z), { thick: 0.15, steep: [0.3, 0.6] }),
+        ...[-1, 1].flatMap(side => atYearsEnd(wreath, { position: [x + side * post, middle, z + 0.22], radius: 0.36, thick: 0.1 }))])
+}
+function framedLights(screen) {
+    if (!SEASON.festive) return []
+    const { x, z, post, beam } = shrineOf(screen)
+    const spans = Math.max(2, Math.round((post + 0.7) / 1.2))
+    return strungLights(Array.from({ length: spans + 1 }, (_, index) => [x + (index / spans * 2 - 1) * (post + 0.7), beam - 0.06, z + 0.48]), { gap: 0.27, sag: 0.2, bulb: 0.34 })
+}
+
+function buildLying({ rocks, wood, bench, house, post, stump }) {
     const parts = [
         snowOver(rocks(), { thick: 0.09, steep: [0.3, 0.75] }),
         // Limbs and fallen logs; not so high or so far off that nobody could see it.
         snowOver(wood(), { thick: 0.05, steep: [0.42, 0.85], keep: (x, y, z) => y > 0.12 && y < 6.2 && Math.abs(x) < 13.6 && z > -37 && z < 1 }),
-        ...roofs().map(([shape, x, y, z]) => snowOver(shape.clone().translate(x, y, z), { thick: 0.15, steep: [0.3, 0.6] })),
     ]
     const drifts = []
     if (bench) drifts.push({ position: [bench.position[0] + 0.02, 0.475, bench.position[2]], scale: [0.42, 0.09, 1.64], grain: 0.1 }, { position: [bench.position[0] + 0.24, 0.945, bench.position[2]], scale: [0.08, 0.06, 1.62], grain: 0.1 })
@@ -64,7 +78,6 @@ function buildLying({ rocks, wood, roofs, bench, house, post, stump }) {
     parts.push(snowGeometry(drifts))
     parts.push(
         ...snowman({ position: [-17.9, 0.12, -8.2], turn: 1.45, scale: 1.25, scarf: '#c81e2a' }), ...snowman({ position: [-18.3, 0.12, -9.7], turn: 1.15, scale: 0.8, scarf: '#2a7a4a', hat: '#5a2030' }),
-        ...[-1, 1].flatMap(side => atYearsEnd(wreath, { position: [side * 4.2, 4.1, -30.98], radius: 0.36, thick: 0.1 })),
         ...atYearsEnd(present, { position: [-18.1, 0.1, -12.2], turn: 0.5, size: [0.5, 0.36, 0.5], paper: '#b8202c' }), ...atYearsEnd(present, { position: [-17.8, 0.1, -13.6], turn: -0.4, size: [0.4, 0.5, 0.4], paper: '#26508a', ribbon: '#ffffff' }),
     )
     return mergeSnow(parts)
@@ -93,8 +106,7 @@ function festiveItems({ trunks }) {
     if (!SEASON.festive) return items
     // Up the oaks either side of the way to the shrine.
     for (const [x, , z] of trunks) if (Math.abs(x) < 10.6 && z > -30) items.push(...woundLights({ at: [x, 0.35, z], top: 3.7, radius: 0.72, taper: 0.76, turns: 7, gap: 0.42, bulb: 0.4, colours: ['#ffc870', '#ffb050', '#ffe0a0'] }))
-    // Hung along the shrine's beam, and from oak to oak over the path (above the line from the way in to the photo).
-    items.push(...strungLights([-4.9, -2.45, 0, 2.45, 4.9].map(x => [x, 6.04, -30.72]), { gap: 0.27, sag: 0.2, bulb: 0.34 }))
+    // And from oak to oak over the path (above the line from the way in to the tallest photo).
     items.push(...strungLights([[-6.2, 3.7, -8], [6.9, 3.8, -10.5]], { gap: 0.42, sag: 0.75, bulb: 0.42 }))
     return items
 }
@@ -103,7 +115,9 @@ const fir = () => prebuilt('forest-dressed-fir', () => firGeometry(45, { spread:
 const FIRS_STAND = FIRS.map(({ position, height }, index) => ({ position, scale: height, rotation: [0, index * 2.1, 0] }))
 
 // What WinterGround draws: each piece built once. `layout()` says where the wood's things stand.
-export function forestWinter(id, quality, layout) {
+// `screen` is the photograph's frame.
+export function forestWinter(id, quality, layout, screen) {
+    const shape = `${screen.width.toFixed(2)}:${screen.height.toFixed(2)}`
     const lying = (x, z) => {
         const deep = prebuilt(`forest-snow-depth:${id}`, () => depthOver(layout()))(x, z)
         return deep > 0.008 ? 0.02 + deep : null
@@ -112,8 +126,9 @@ export function forestWinter(id, quality, layout) {
         lying,
         field: () => prebuilt(`forest-snow:${id}`, () => snowField({ low: [-25, -44], high: [25, 4], fine: quality === 'high' ? 128 : 64, close: 0.022, base: 0.016, depth: depthOver(layout()) })),
         solid: () => prebuilt(`forest-snow-lying:${id}`, () => buildLying(layout())),
+        framed: () => prebuilt(`forest-snow-framed:${shape}`, () => buildFramed(screen, layout().shakes(screen))),
         prints: () => prebuilt(`forest-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(layout()), lying)),
         shed: layout().trunks.filter(([x, , z]) => Math.abs(x) < 14.6 && z > -34).flatMap(([x, , z], tree) => [0, 1].map(limb => [x + 2.3 * Math.cos(tree * 2.1 + limb * 2.6), 4.6 + (tree + limb) % 3 * 0.8, z + 2.3 * Math.sin(tree * 2.1 + limb * 2.6)])),
-        ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt(`forest-festive:${id}`, () => festiveItems(layout())) } : {}),
+        ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt(`forest-festive:${id}:${shape}`, () => [...prebuilt(`forest-festive:${id}`, () => festiveItems(layout())), ...framedLights(screen)]) } : {}),
     }
 }

@@ -15,7 +15,7 @@ import { SnowTracks } from './SnowTracks'
 // of the year's end (`needles` makes the firs' material, where the room has a
 // kind of its own already).
 export function WinterGround({ winter, light, visible, level = null, needles = null, tone, dim = null }) {
-    const { lying, field, solid, prints, fir, firs, lights, shed } = winter
+    const { lying, field, solid, framed, prints, fir, firs, lights, shed } = winter
     const bearing = useMemo(() => [light[0], light[2]], [light])
     const snow = useMemo(() => snowMaterial({ sun: bearing, color: tone }), [bearing, tone])
     const deep = useMemo(() => snowMaterial({ sun: bearing, color: tone, solid: true }), [bearing, tone])
@@ -32,6 +32,7 @@ export function WinterGround({ winter, light, visible, level = null, needles = n
         {field?.().userData.deep && <mesh name="snow-deep" geometry={field().userData.deep} material={deep} renderOrder={-1} dispose={null} />}
         {field && <mesh name="snow" geometry={field()} material={snow} renderOrder={0.5} dispose={null} />}
         {solid && <mesh name="snow-lying" geometry={solid()} material={snow} dispose={null} />}
+        {framed && <mesh name="snow-framed" geometry={framed()} material={snow} dispose={null} />}
         <SnowTracks old={prints?.() ?? null} light={bearing} heightAt={lying} visible={visible} />
         {fir && <Instances geometry={fir()} material={boughs} items={firs} />}
         {shed && <BoughSnow from={shed} />}
