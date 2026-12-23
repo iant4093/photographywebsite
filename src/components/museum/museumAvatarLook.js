@@ -1,4 +1,4 @@
-import { Color, Quaternion, SphereGeometry, MeshBasicMaterial, Mesh, Vector2, Vector3 } from 'three'
+import { Color, Quaternion, SphereGeometry, MeshBasicMaterial, Mesh, Vector2, Vector3, Vector4 } from 'three'
 
 const TUNED = new WeakSet()
 const SKIN_SHEEN = new Color('#a8553c')
@@ -19,6 +19,7 @@ export const MUSEUM_CROPPED_HAIR = Object.freeze({ m007_head: [.036, 1], m025_he
 
 const CROP_HEAD = /* glsl */`
 uniform vec2 cropHair;
+uniform vec4 screenGlow;
 uniform vec3 bodyDetail;
 float bodyWeave;
 float bodySkin;
@@ -202,6 +203,12 @@ if (bodySkin > 0.0) {
     vec3 through = diffuseColor.rgb * vec3(1.0, 0.28, 0.14);
     reflectedLight.directDiffuse *= 1.0 + bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * edge * vec3(0.55, 0.06, -0.1);
     reflectedLight.directDiffuse += bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * through * (0.05 * edge + 0.16 * thin * smoothstep(0.0, 0.3, lit));
+}
+// The phone in their own hands: too faint to see but in the dark.
+if (screenGlow.w > 0.0) {
+    vec3 toScreen = (viewMatrix * vec4(screenGlow.xyz, 1.0)).xyz + vViewPosition;
+    float off = dot(toScreen, toScreen);
+    reflectedLight.directDiffuse += diffuseColor.rgb * vec3(0.66, 0.84, 1.0) * screenGlow.w * saturate(dot(normal, toScreen / sqrt(off + 1e-6))) * 0.05 / (off + 0.05);
 }`
 
 // How far the two bones that share a point have turned from each other since the
@@ -231,8 +238,12 @@ function cropHair(material, detail = SKIN) {
     material.userData.bodyDetail = finish
     const amount = { value: new Vector2(...(MUSEUM_CROPPED_HAIR[material.name] ?? [0, 0])) }
     material.userData.cropHair = amount
+    // Where a lit screen is held before them (world), and how bright.
+    const glow = { value: new Vector4() }
+    material.userData.screenGlow = glow
     material.onBeforeCompile = shader => {
         shader.uniforms.cropHair = amount
+        shader.uniforms.screenGlow = glow
         shader.uniforms.bodyDetail = finish
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>

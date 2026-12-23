@@ -5,7 +5,8 @@ import { museumHipLag } from './museumAvatarSteps'
 
 const { clamp, damp } = MathUtils
 
-function jointTurn(pose, bone) {
+// Turns a joint about the rig's own axes (pitch, yaw, roll) from wherever it is. Made in the rest pose.
+export function createMuseumJointTurn(pose, bone) {
     const rest = pose.orientation(bone)
     const inverse = rest.clone().invert()
     const offset = new Quaternion()
@@ -23,8 +24,8 @@ function jointTurn(pose, bone) {
 // comes round after the eyes.
 export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     const spine = museumTorsoBones(bones)
-    const turns = spine.map(bone => jointTurn(pose, bone))
-    const turnHead = jointTurn(pose, bones.Head)
+    const turns = spine.map(bone => createMuseumJointTurn(pose, bone))
+    const turnHead = createMuseumJointTurn(pose, bones.Head)
     const saved = [...spine, bones.Head].map(bone => [bone, new Quaternion()])
     const position = new Vector3()
     const previous = new Vector3()

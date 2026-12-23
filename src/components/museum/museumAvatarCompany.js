@@ -64,6 +64,20 @@ export function museumCompanyNear(x, z, reach, now) {
     return false
 }
 
+// Whoever stands with somebody at (x, z), near enough to be shown something, or null.
+export function museumCompanion(id, world, x, z, reach, now) {
+    let nearest = null
+    let least = reach
+    for (const other of everyone.values()) {
+        if (other.id === id || other.kind === 'cat' || other.world !== world || other.speed > 0.3 || now - other.at > 600) continue
+        const distance = Math.hypot(other.x - x, other.z - z)
+        if (distance < 0.4 || distance >= least) continue
+        nearest = other
+        least = distance
+    }
+    return nearest
+}
+
 // Curtains that hang closed on this page, by where they are: they ask, every
 // frame that they do, whether somebody is coming through.
 const closed = new Map()
@@ -153,7 +167,9 @@ export function createMuseumCompany(id, seed = 0) {
         if (bearing > (me.strolling ? MUSEUM_COMPANY.strolling : MUSEUM_COMPANY.reach)) return 0
         const ahead = 1 - 0.25 * bearing
         if (other.kind === 'cat') return distance < MUSEUM_COMPANY.cat ? 0.9 * ahead : 0
-        if (other.emote) return (3.4 - 0.2 * distance) * ahead
+        // Shown something quietly, only a friend looks.
+        if (other.emote === 'show') { if (distance < MUSEUM_COMPANY.friend) return 3 * ahead }
+        else if (other.emote) return (3.4 - 0.2 * distance) * ahead
         if (other.speed > 2.8) return distance < MUSEUM_COMPANY.runner ? 2.6 * ahead : 0
         if (distance < MUSEUM_COMPANY.arrive && other.speed > 0.4) return 1.8 * ahead
         if (distance < MUSEUM_COMPANY.friend) return (1.7 - 0.2 * distance) * (0.5 + 0.5 * Math.cos(museumBearing(other, me) / 2)) * ahead
@@ -179,8 +195,9 @@ export function createMuseumCompany(id, seed = 0) {
             }
         }
         if (!focus) return
-        const { kind, speed, emote } = focus
+        const { kind, speed } = focus
         const distance = Math.hypot(focus.x - me.x, focus.z - me.z)
+        const emote = focus.emote === 'show' && distance >= MUSEUM_COMPANY.friend ? null : focus.emote
         state.kind = emote ? 'show' : kind === 'cat' ? 'cat' : speed > 2.8 ? 'runner' : distance < MUSEUM_COMPANY.friend ? 'friend' : 'glance'
         if (kind !== 'cat' && distance < MUSEUM_COMPANY.arrive && speed < 2.8 && clock - (greeted.get(focus.id) ?? -Infinity) > MUSEUM_COMPANY.greetAgain) {
             greeted.set(focus.id, clock)
@@ -234,7 +251,7 @@ export function createMuseumCompany(id, seed = 0) {
             state.y = focus.y
             state.z = focus.z
             // Somebody points: a glance at them, then at the picture they mean, both of them.
-            const shown = focus.emote === 'point' && now - focus.since > 520
+            const shown = (focus.emote === 'point' || focus.emote === 'show') && state.kind === 'show' && now - focus.since > 520
             if (shown) {
                 const { art } = focus
                 state.x = art?.x ?? focus.x - 2.6 * Math.sin(focus.yaw)

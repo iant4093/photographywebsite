@@ -111,8 +111,9 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
         // emoting, seated or hemmed in).
         // `talk` (0..1): in the middle of saying something. `distant`: too far off to
         // work the arms out afresh each time; they go to where they were found to go
-        // the first time, which is a few turns of a bone.
-        update(delta, amount, talk = 0, distant = false) {
+        // the first time, which is a few turns of a bone. `want`: the one that goes with
+        // what they are doing, by name, for as long as they are.
+        update(delta, amount, talk = 0, distant = false, want = null) {
             if (!available) return
             words += delta
             if (amount < 0.5) {
@@ -122,8 +123,9 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
                 if (current && !leaving) leaving = true
             } else clock += delta
             strength = damp(strength, amount, amount < strength ? 14 : 5, delta)
-            if (!current && amount >= 0.5 && clock > next) {
-                state.name = choose()
+            if (want && current && state.name !== want) leaving = true
+            if (!current && amount >= 0.5 && (want || clock > next)) {
+                state.name = want ?? choose()
                 current = MUSEUM_POSTURES[state.name]
                 leaving = false
                 progress = 0

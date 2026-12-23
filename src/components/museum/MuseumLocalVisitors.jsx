@@ -23,9 +23,9 @@ import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThr
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
 import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
-import { museumPhotoMoment, museumPhotoStarted } from './museumAvatarPhoto'
+import { createMuseumViewing, MUSEUM_VIEWING, showMuseumFriend } from './museumAvatarViewing'
 import { museumRoomIsCold } from './museumAvatarWinter'
-import { createMuseumCompany, leaveMuseumCompany, reportMuseumCompany } from './museumAvatarCompany'
+import { createMuseumCompany, leaveMuseumCompany, museumCompanion, reportMuseumCompany } from './museumAvatarCompany'
 import { museumRiderView } from './museumRiderDrive'
 import { MUSEUM_AVATARS, museumAvatarForRosterVisitor, museumAvatarPreviewView, museumAvatarSeed } from '../../utils/museumAvatars'
 import { museumCrowdDetail, museumCrowdLodProfile, museumCrowdUpdateDue, museumVisitorInView, planMuseumCrowdLod } from '../../utils/museumCrowdLod'
@@ -180,7 +180,7 @@ function stepDemoVisitor(visitor, world, delta, viewer) {
 
 // What the others know the player by, so that the player's own body does by the
 // shared clock what they see it do.
-const ownName = { id: null }
+const ownName = { id: null, showing: null }
 
 // Shared per-frame detail state: the camera frustum and each visitor's level.
 function createCrowdLod() {
@@ -409,16 +409,21 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             detail.artAt = now + 400
             detail.art = museumArtInView(world, shown.x, shown.z, shown.yaw)
         }
+        // Before a picture long enough to do something about it. (Somebody who was
+        // there already when this page first saw them has been there long enough.)
+        if (shown.speed > 0.2 || !detail.art) detail.stoodSince = detail.sampled ? now : -Infinity
+        const viewing = detail.viewing ??= createMuseumViewing()
+        const friend = detail.art && museumCompanion(self ? 'player' : visitor.id, world, shown.x, shown.z, MUSEUM_VIEWING.beside, now)
+        const act = viewing.update(museumAvatarSeed(self ? ownName.id ?? visitor.id : visitor.id), wallTime,
+            detail.art && !playing ? (now - (detail.stoodSince ?? -Infinity)) / 1000 : 0, Boolean(friend))
+        // Those beside them look where they point.
+        const showing = act.act === 'point' && act.seconds > 0.6 && act.seconds < 4.6 ? 'show' : null
+        if (self) ownName.showing = showing && detail.art
         // Everybody can see everybody else; the player's own report comes from the room (below).
         if (!self && !warp && visitor.fadingSince == null) {
             reportMuseumCompany(visitor.id, world, 'visitor', shown.x, jump.height + (body.current.userData.eyeHeight ?? 1.6), shown.z,
-                shown.yaw, shown.speed, playing?.emote.id ?? null, now, detail.art ?? null)
+                shown.yaw, shown.speed, playing?.emote.id ?? showing, now, detail.art ?? null)
         }
-        // Before a picture long enough to want one of it. (Somebody who was there
-        // already when this page first saw them has been there long enough.)
-        if (shown.speed > 0.2 || !detail.art) detail.stoodSince = detail.sampled ? now : -Infinity
-        const moment = detail.art ? museumPhotoMoment(museumAvatarSeed(self ? ownName.id ?? visitor.id : visitor.id), wallTime) : null
-        const photograph = museumPhotoStarted(moment, (now - (detail.stoodSince ?? -Infinity)) / 1000) ? moment : null
         const place = about.current
         place.world = world
         place.x = shown.x
@@ -429,11 +434,13 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         place.strolling = shown.speed > 0.6 && !riding
         place.wall = wallTime
         place.now = now
-        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', photograph, cold, groundAt: floor, ground: under.ground,
+        const made = sample ? company.update(Math.min(detail.owed, 0.1), place) : null
+        if (made && act.act === 'point' && friend && place.idle) showMuseumFriend(made, friend, act.seconds)
+        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', act, friend, cold, groundAt: floor, ground: under.ground,
             curtain: level.secondary && !warp ? museumCurtainAhead(world, shown.x, shown.z, under.vx, now, Boolean(self)) : Infinity, brush: self ? 0.7 : 1,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
-            emote: playing, canBlendEmote, company: company.update(Math.min(detail.owed, 0.1), place), art: detail.art, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
+            emote: playing, canBlendEmote, company: made, art: detail.art, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
                 || neighbours.some(other => Math.hypot(other.x - shown.x, other.z - shown.z) < 0.44 + other.radius)),
         })
         if (sample) {
@@ -627,8 +634,9 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             radius: pose?.world === world && pose.wheelchair ? MUSEUM_WHEELCHAIR.radius : MUSEUM_VISITOR_RADIUS }
         if (pose?.world === world && !travelling) {
             reportMuseumCompany('player', world, 'player', state.camera.position.x, state.camera.position.y, state.camera.position.z,
-                pose.yaw ?? state.camera.rotation.y, pose.speed ?? 0, ownEmote?.emote.id ?? null, performance.now())
+                pose.yaw ?? state.camera.rotation.y, pose.speed ?? 0, ownEmote?.emote.id ?? (ownName.showing ? 'show' : null), performance.now(), ownName.showing)
         } else leaveMuseumCompany('player')
+        ownName.showing = null
         if (playerArrivalRef.current) {
             const arrival = playerArrivalRef.current
             playerArrivalRef.current = null
