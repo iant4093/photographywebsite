@@ -80,17 +80,19 @@ function Whale({ life, active, passing }) {
 const SWIRL_SPOTS = [[-12.6, -17], [12.8, -16]]
 const SWIRL_FISH = 140
 
-function Swirl({ life, active }) {
-    const mesh = useSwimmers('fusilier', FISH.fusilier, SWIRL_FISH)
+function Swirl({ life, active, quality }) {
+    // (A phone's is a third the size.)
+    const count = quality === 'high' ? SWIRL_FISH : 44
+    const mesh = useSwimmers('fusilier', FISH.fusilier, count)
     const fish = useMemo(() => {
         let state = 9
         const random = () => {
             state = (state * 16807) % 2147483647
             return state / 2147483647
         }
-        return Array.from({ length: SWIRL_FISH }, () => ({ height: random(), radius: 0.55 + random() * 0.45, phase: random() * Math.PI * 2, speed: 0.8 + random() * 0.5,
+        return Array.from({ length: count }, () => ({ height: random(), radius: 0.55 + random() * 0.45, phase: random() * Math.PI * 2, speed: 0.8 + random() * 0.5,
             scatter: [random() - 0.5, random() - 0.5, random() - 0.5] }))
-    }, [])
+    }, [count])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), ahead: new THREE.Vector3(),
         face: new THREE.Vector3() }), [])
     const marks = useRef({})
@@ -221,7 +223,7 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
     })
     return <group ref={anchor}>
         <Whale life={life} active={visible} passing={passing} />
-        <Swirl life={life} active={visible} />
+        <Swirl life={life} active={visible} quality={quality} />
         {/* Glowing plankton in the water all round the dome, never inside
             the glass (all alight in a glow tide, a few by night). */}
         <group ref={sparkles} visible={false}>

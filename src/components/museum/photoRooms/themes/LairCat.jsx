@@ -45,14 +45,15 @@ function furred(shape, { locks, long, comb, seed, low = 0, high = 0.3 }) {
     }
     const [positions, facing, colours] = [[], [], []]
     const shade = new THREE.Color()
+    let tone = 1
     const put = (point, normal, dark) => {
         positions.push(point.x, point.y, point.z)
         facing.push(normal.x, normal.y, normal.z)
         const up = THREE.MathUtils.smoothstep(point.y, low, high)
         shade.copy(SHADE).lerp(FUR, Math.min(1, (0.25 + 0.75 * up) * (1 - 1.6 * dark)))
-        colours.push(shade.r, shade.g, shade.b)
+        colours.push(shade.r * tone, shade.g * tone, shade.b * tone)
     }
-    for (let k = 0; k < at.count; k += 1) put(p.fromBufferAttribute(at, k), n.fromBufferAttribute(normals, k), 0.16)
+    for (let k = 0; k < at.count; k += 1) put(p.fromBufferAttribute(at, k), n.fromBufferAttribute(normals, k), 0.3)
     for (let lock = 0; lock < locks; lock += 1) {
         const pick = random() * total
         let [from, to] = [0, areas.length - 1]
@@ -64,6 +65,8 @@ function furred(shape, { locks, long, comb, seed, low = 0, high = 0.3 }) {
         p.copy(a).addScaledVector(b.sub(a), u).addScaledVector(c.sub(a), v)
         n.fromBufferAttribute(normals, k)
         const length = long(p) * (0.65 + random() * 0.7)
+        // No two locks quite the same white, or a lit chest goes blank.
+        tone = 0.72 + 0.4 * random()
         if (length <= 0) continue
         comb(p, n, way)
         way.addScaledVector(n, -way.dot(n)).normalize().addScaledVector(n, 0.24 + random() * 0.3).normalize()
@@ -71,7 +74,7 @@ function furred(shape, { locks, long, comb, seed, low = 0, high = 0.3 }) {
         tip.copy(p).addScaledVector(way, length).addScaledVector(side, (random() - 0.5) * 1.6)
         // (Lit as the body under it is, so the coat reads as one soft thing.)
         const [left, right] = [p.clone().sub(side), p.clone().add(side)]
-        for (const points of [[left, right], [right, left]]) { put(points[0], n, 0.1); put(points[1], n, 0.1); put(tip, n, -0.12) }
+        for (const points of [[left, right], [right, left]]) { put(points[0], n, 0.24); put(points[1], n, 0.24); put(tip, n, -0.12) }
     }
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
