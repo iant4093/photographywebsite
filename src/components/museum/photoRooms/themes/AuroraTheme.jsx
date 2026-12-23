@@ -767,9 +767,9 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
         <FireGlow position={[0, 0.15, 0]} color="#ff5a14" size={9} opacity={0.12} speed={0.7} seed={2} stoke={stoke} boost={0.5} />
         <SparkBurst stoke={stoke} index={0} count={high ? 90 : 50} />
         <SparkBurst stoke={stoke} index={1} count={high ? 90 : 50} />
-        <Particles kind="ember" count={high ? 90 : 40} low={[-0.4, 0.3, -0.4]} high={[0.5, 3.8, 0.5]} size={0.05} speed={1.3} color="#ffc060" colorB="#ff4a10" seed={6} />
-        <Particles kind="ember" count={high ? 40 : 16} low={[-0.25, 0.5, -0.25]} high={[0.9, 6.5, 0.7]} size={0.028} speed={2.6} color="#fff0b0" colorB="#ff7a20" seed={7} />
-        <Particles kind="ember" count={high ? 60 : 24} low={[-0.3, 1.3, -0.3]} high={[1.6, 8, 1.0]} size={0.6} speed={0.3} color="#4c5563" colorB="#2a313b"
+        <Particles kind="ember" wind={0.8} count={high ? 90 : 40} low={[-0.4, 0.3, -0.4]} high={[0.5, 3.8, 0.5]} size={0.05} speed={1.3} color="#ffc060" colorB="#ff4a10" seed={6} />
+        <Particles kind="ember" wind={0.8} count={high ? 40 : 16} low={[-0.25, 0.5, -0.25]} high={[0.9, 6.5, 0.7]} size={0.028} speed={2.6} color="#fff0b0" colorB="#ff7a20" seed={7} />
+        <Particles kind="ember" wind={0.8} count={high ? 60 : 24} low={[-0.3, 1.3, -0.3]} high={[1.6, 8, 1.0]} size={0.6} speed={0.3} color="#4c5563" colorB="#2a313b"
             opacity={0.16} additive={false} seed={8} />
         <FireSide bark={bark} snowProp={snowProp} />
     </group>
@@ -1344,7 +1344,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <CampClutter />
         <GroundMist banks={SPINDRIFT} color="#9fc0dc" opacity={0.3} seed={71} />
         <mesh name="asset:rocks" geometry={rockField} material={rockMaterial} />
-        <Particles kind="snow" count={Math.round((quality === 'high' ? 1600 : 600) * (SUMMER ? 0.12 : 1))} low={[-20, 0, -42]} high={[20, 12, 3]} size={0.07} speed={0.8}
+        <Particles kind="snow" wind={1.4} count={Math.round((quality === 'high' ? 1600 : 600) * (SUMMER ? 0.12 : 1))} low={[-20, 0, -42]} high={[20, 12, 3]} size={0.07} speed={0.8}
             color="#ffffff" opacity={0.85} additive={false} seed={44} />
         <Particles kind="dust" count={quality === 'high' ? 420 : 160} low={[-17, 0.02, -38]} high={[17, 0.3, -1]} size={0.03} speed={0.5}
             color="#e6f6ff" opacity={0.6} seed={45} />

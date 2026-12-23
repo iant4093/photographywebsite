@@ -948,7 +948,7 @@ function Services({ quality }) {
         <Instances geometry={tube} material={yellow} items={[...parts.gas, ...parts.gasFlanges]} />
         <Instances geometry={unit} material={galvanised} items={parts.straps} />
         <RoofVents positions={parts.vents} env={neonEnvironment()} />
-        {parts.vents.map(([x, z], index) => index !== 1 && <Particles key={index} kind="ember" count={quality === 'high' ? 70 : 30} low={[x - 0.3, 0.9, z - 0.3]}
+        {parts.vents.map(([x, z], index) => index !== 1 && <Particles key={index} kind="ember" wind={0.9} count={quality === 'high' ? 70 : 30} low={[x - 0.3, 0.9, z - 0.3]}
             high={[x + 0.3, 4.6, z + 0.3]} size={0.75} speed={0.22} color="#6a5a78" opacity={0.28} additive={false} seed={9 + index} />)}
         <SatelliteDish position={[-10.6, 0, -25.4]} rotationY={0.6} env={neonEnvironment()} />
     </group>
@@ -1320,9 +1320,9 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} level={lampsByDay} />}
         {/* In winter the drizzle is a light snowfall. */}
         {season.snow
-            ? <Particles kind="snow" count={quality === 'high' ? 900 : 350} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.07} speed={0.7}
+            ? <Particles kind="snow" wind={1.4} count={quality === 'high' ? 900 : 350} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.07} speed={0.7}
                 color="#ffffff" opacity={0.8} additive={false} seed={17} />
-            : <Particles kind="rain" count={quality === 'high' ? 1600 : 600} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.55} speed={7}
+            : <Particles kind="rain" wind={0.9} count={quality === 'high' ? 1600 : 600} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.55} speed={7}
                 color="#9fb6d8" opacity={0.35} additive={false} seed={17} />}
     </group>
 }

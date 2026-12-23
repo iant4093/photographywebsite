@@ -364,7 +364,7 @@ function Rain({ life, sky, active }) {
     })
     return <>
         <group ref={rain} visible={false}>
-            <Particles kind="rain" count={900} low={[-16, 0, -32]} high={[16, 13, 2]} size={0.24} speed={7} color="#d4e0ec" opacity={0.42} seed={77} />
+            <Particles kind="rain" wind={0.7} count={900} low={[-16, 0, -32]} high={[16, 13, 2]} size={0.24} speed={7} color="#d4e0ec" opacity={0.42} seed={77} />
         </group>
         <mesh ref={bow} material={bowMaterial} position={[-34, -22, -138]} rotation={[0, 0.24, 0]} scale={96} visible={false} renderOrder={-5} frustumCulled={false}>
             <ringGeometry args={[0.9, 1, 128, 1, 0, Math.PI]} />
@@ -526,7 +526,7 @@ function seasonal(season, many) {
     }
     if (season.snow) {
         // Not additive, so the flakes still show white against a bright day sky.
-        return <Particles kind="snow" count={Math.round(600 * many)} low={[-15, 0, -34]} high={[15, 12, 2]} size={0.19} speed={0.45} additive={false}
+        return <Particles kind="snow" wind={1.4} count={Math.round(600 * many)} low={[-15, 0, -34]} high={[15, 12, 2]} size={0.19} speed={0.45} additive={false}
             color="#f4f8ff" opacity={0.85} seed={93} />
     }
     return null

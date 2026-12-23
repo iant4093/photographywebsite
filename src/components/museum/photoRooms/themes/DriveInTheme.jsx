@@ -1183,7 +1183,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <LightStrings name="bunting" strands={BUNTING} light={life.cloth} wind={1.5} />
         {!season.snow && <Moths lamps={quality === 'high' ? LAMP_HEADS : LAMP_HEADS.slice(0, 3)} />}
         {/* Fat and onions: the kitchen's fan breathes over the roof. */}
-        <Particles kind="ember" count={quality === 'high' ? 46 : 20} low={[8.6, 4.5, 3.6]} high={[9.1, 8.2, 4.1]} size={0.9} speed={0.4} color="#8a7a78" opacity={0.2} additive={false} seed={15} />
+        <Particles kind="ember" wind={0.8} count={quality === 'high' ? 46 : 20} low={[8.6, 4.5, 3.6]} high={[9.1, 8.2, 4.1]} size={0.9} speed={0.4} color="#8a7a78" opacity={0.2} additive={false} seed={15} />
         {!season.snow && <>
             <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
                 speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
