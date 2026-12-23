@@ -1,4 +1,4 @@
-import { ALBUM_DOOR_HALF_WIDTH } from './museumAlbumWing'
+import { ALBUM_DOOR_HALF_WIDTH, albumBayDye } from './museumAlbumWing'
 import { MUSEUM_DIMENSIONS, MUSEUM_FRAME_SIZE, intersectsObstacle } from './museumLayout'
 import { isMuseumPhotoRoom, museumPhotoTheme } from './museumPhotoRooms'
 import { MUSEUM_AVATARS } from './museumAvatars'
@@ -73,7 +73,8 @@ function galleryMap(layout) {
     }
     for (const room of layout.rooms) {
         const { minX, maxX, minZ, maxZ } = room.bounds
-        floors.push(rect(minX, maxX, minZ, maxZ, 'room'))
+        // Tinted like its walls, with a small emblem of what hangs there at its far end.
+        floors.push({ ...rect(minX, maxX, minZ, maxZ, 'room'), character: room.character, side: room.side })
         walls.push([minX, minZ, maxX, minZ], [minX, maxZ, maxX, maxZ], [room.outerX, minZ, room.outerX, maxZ])
         // The doorway from the hall, named after the room it opens onto.
         doors.push({ kind: 'room', x: room.innerX, z: room.centerZ, along: 'z', width: doorwayWidth, nx: room.side, nz: 0,
@@ -109,7 +110,7 @@ function wingMap(wing) {
     const last = wing.bays.length - 1
     wing.bays.forEach((bay, index) => {
         const half = bay.width / 2
-        floors.push(rect(-half, half, bay.back, bay.front, index === 0 || index === last ? 'hall' : 'room'))
+        floors.push({ ...rect(-half, half, bay.back, bay.front, index === 0 || index === last ? 'hall' : 'room'), dye: albumBayDye(index, wing.bays.length) })
         walls.push([-half, bay.back, -half, bay.front], [half, bay.back, half, bay.front])
         const arch = [[-ALBUM_DOOR_HALF_WIDTH, ALBUM_DOOR_HALF_WIDTH]]
         walls.push(...wallWithGaps(-half, bay.front, half, bay.front, index > 0 ? arch : []))

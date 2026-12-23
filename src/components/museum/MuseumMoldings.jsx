@@ -170,7 +170,7 @@ function BatchedMoldings({ name, parts }) {
         const { pieces, looked } = distant.current
         if (!batch.current || !pieces.length || (looked && Math.hypot(looked[0] - camera.position.x, looked[1] - camera.position.z) < 1)) return
         distant.current.looked = [camera.position.x, camera.position.z]
-        const reach = museumTouch() ? 9 : 14
+        const reach = museumTouch() ? 5 : 14
         for (const piece of pieces) {
             const plain = Math.hypot(piece.x - camera.position.x, piece.z - camera.position.z) > reach
             if (plain === drawnPlain.current.has(piece.id)) continue

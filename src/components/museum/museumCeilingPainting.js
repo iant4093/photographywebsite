@@ -89,7 +89,7 @@ function paintRoundel(theme, context, x, y, r, tools) {
         context.fillStyle = figure
     } else if (theme === 'contours') {
         // A mountain from the map: contour lines closing on two summits, inside a graduated compass.
-        disc('#1d2935', r * 0.92); ring(gold, r * 0.9, r * 0.03); ring(bead, r * 0.79, r * 0.012)
+        disc('#223140', r * 0.92); ring(gold, r * 0.9, r * 0.03); ring(bead, r * 0.79, r * 0.012)
         spin(60, (angle, step) => { context.strokeStyle = bead; context.lineWidth = r * 0.012; context.beginPath(); context.moveTo(...at(angle, r * 0.79)); context.lineTo(...at(angle, r * (step % 5 ? 0.835 : 0.88))); context.stroke() })
         const height = (px, py) => Math.exp(-((px + 0.17) ** 2 + (py + 0.08) ** 2) * 7) + 0.72 * Math.exp(-((px - 0.32) ** 2 + (py - 0.2) ** 2) * 12) + 0.09 * Math.sin(px * 9 + 1) * Math.cos(py * 8)
         for (let level = 0; level < 9; level += 1) {
@@ -106,8 +106,8 @@ function paintRoundel(theme, context, x, y, r, tools) {
                     context[open ? 'lineTo' : 'moveTo'](x + px * r, y + py * r)
                     open = true
                 }
-                context.strokeStyle = level % 4 === 3 ? '#e8c883' : '#8ea6b8'
-                context.lineWidth = r * (level % 4 === 3 ? 0.018 : 0.01)
+                context.strokeStyle = level % 4 === 3 ? '#f2d490' : '#b4c8d6'
+                context.lineWidth = r * (level % 4 === 3 ? 0.026 : 0.016)
                 context.stroke()
             }
         }
@@ -139,7 +139,7 @@ const CEILINGS = {
     leaves: { ground: '#4a2030', gold: '#cda04e', bead: '#e6c684', figure: '#a9b56a' },
     compass: { ground: '#d8c9a4', gold: '#a9762c', bead: '#8a5a20', figure: '#33528f' },
     waves: { ground: '#1b3a5c', gold: '#cda456', bead: '#ecd9a8', figure: '#8fc4c6' },
-    contours: { ground: '#2c3a48', gold: '#b9ad8c', bead: '#d9d3bd', figure: '#c9d6de' },
+    contours: { ground: '#46596b', gold: '#cbbd94', bead: '#d9d3bd', figure: '#c9d6de' },
     roses: { ground: '#2f4a40', gold: '#cfa256', bead: '#ecd2a0', figure: '#d98a94' },
 }
 export function museumCeilingAtlas(theme = 'stars') {

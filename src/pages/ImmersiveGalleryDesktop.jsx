@@ -102,6 +102,7 @@ import MuseumSkylights from '../components/museum/MuseumSkylights'
 import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightPool } from '../utils/museumSkylights'
 import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
+import { museumTouch } from '../utils/museumLayers'
 import { museumRoomCharacter } from '../utils/museumRoomCharacter'
 import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyles'
 import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
@@ -3597,7 +3598,7 @@ function DistantCloth({ near, far, ...props }) {
     const cloth = useRef(null)
     useFrame(({ camera }) => {
         const at = cloth.current.matrixWorld.elements
-        cloth.current.geometry = Math.hypot(at[12] - camera.position.x, at[14] - camera.position.z) > 13 ? far : near
+        cloth.current.geometry = Math.hypot(at[12] - camera.position.x, at[14] - camera.position.z) > (museumTouch() ? 7 : 13) ? far : near
     })
     return <mesh ref={cloth} geometry={near} {...props} />
 }
