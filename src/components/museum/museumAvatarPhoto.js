@@ -39,6 +39,12 @@ export function museumPhotoMoment(seed, wall) {
     return seconds >= 0 && seconds < MUSEUM_PHOTO.seconds ? seconds : null
 }
 
+// Whether somebody who has stood there `stood` seconds is taking that picture:
+// only if they had waited long enough when it began, never from the middle of it.
+export function museumPhotoStarted(seconds, stood) {
+    return seconds !== null && stood - seconds > MUSEUM_PHOTO.patience
+}
+
 // Set just as the glint in an eye is (museumAvatarLook), so that they share its shader.
 const paint = color => new MeshBasicMaterial({ color, transparent: true, opacity: 1, toneMapped: false })
 const CASE = new BoxGeometry(0.152, 0.074, 0.0085)

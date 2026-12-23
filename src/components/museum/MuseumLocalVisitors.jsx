@@ -23,7 +23,7 @@ import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThr
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
 import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
-import { MUSEUM_PHOTO, museumPhotoMoment } from './museumAvatarPhoto'
+import { museumPhotoMoment, museumPhotoStarted } from './museumAvatarPhoto'
 import { museumRoomIsCold } from './museumAvatarWinter'
 import { createMuseumCompany, leaveMuseumCompany, reportMuseumCompany } from './museumAvatarCompany'
 import { museumRiderView } from './museumRiderDrive'
@@ -177,6 +177,10 @@ function stepDemoVisitor(visitor, world, delta, viewer) {
         visitor.wait = 0.9
     }
 }
+
+// What the others know the player by, so that the player's own body does by the
+// shared clock what they see it do.
+const ownName = { id: null }
 
 // Shared per-frame detail state: the camera frustum and each visitor's level.
 function createCrowdLod() {
@@ -413,8 +417,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         // Before a picture long enough to want one of it. (Somebody who was there
         // already when this page first saw them has been there long enough.)
         if (shown.speed > 0.2 || !detail.art) detail.stoodSince = detail.sampled ? now : -Infinity
-        const photograph = detail.art && now - (detail.stoodSince ?? -Infinity) > MUSEUM_PHOTO.patience * 1000
-            ? museumPhotoMoment(museumAvatarSeed(visitor.id), wallTime) : null
+        const moment = detail.art ? museumPhotoMoment(museumAvatarSeed(self ? ownName.id ?? visitor.id : visitor.id), wallTime) : null
+        const photograph = museumPhotoStarted(moment, (now - (detail.stoodSince ?? -Infinity)) / 1000) ? moment : null
         const place = about.current
         place.world = world
         place.x = shown.x
@@ -694,6 +698,7 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             }
         }
         const self = connection.current?.id ?? ''
+        ownName.id = self || null
         visitorCollidersRef.current = travelling ? null : {
             world,
             collisionWorld: museumWheelchairCollisionLayout(world, chairs.filter(chair => !riddenChairIds.has(chair.id)

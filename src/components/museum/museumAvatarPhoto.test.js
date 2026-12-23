@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { MUSEUM_PHOTO, museumPhotoMoment } from './museumAvatarPhoto'
+import { MUSEUM_PHOTO, museumPhotoMoment, museumPhotoStarted } from './museumAvatarPhoto'
 
 it('has each visitor take a picture now and then, whole, and at the same moment on every page', () => {
     const start = 1766400000000
@@ -20,4 +20,14 @@ it('has each visitor take a picture now and then, whole, and at the same moment 
     }
     const at = Array.from({ length: 400 }, (_, index) => start + index * 1000)
     expect(at.map(wall => museumPhotoMoment(7, wall) !== null)).not.toEqual(at.map(wall => museumPhotoMoment(8, wall) !== null))
+})
+
+it('never comes in halfway through', () => {
+    expect(museumPhotoStarted(null, 60)).toBe(false)
+    expect(museumPhotoStarted(4, 5)).toBe(false)
+    expect(museumPhotoStarted(4, 6.9)).toBe(false)
+    expect(museumPhotoStarted(0, 3.1)).toBe(true)
+    expect(museumPhotoStarted(6.5, 9.6)).toBe(true)
+    // There before this page first saw them.
+    expect(museumPhotoStarted(4, Infinity)).toBe(true)
 })
