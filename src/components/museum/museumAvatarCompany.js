@@ -52,10 +52,18 @@ export function leaveMuseumCompany(id) {
     everyone.delete(id)
 }
 
+// Curtains that hang closed on this page, by where they are: they ask, every
+// frame that they do, whether somebody is coming through.
+const closed = new Map()
+export function museumCurtainHangs(x, z, now) {
+    return now - (closed.get(x + z * 1000) ?? -Infinity) < 300
+}
+
 // How far a closed curtain hanging across x at `x`, `half` wide either side of
 // `z`, is held open by somebody (or the cat) walking through it: `open` 0..1,
 // with the slit `at` metres along the world's z from its middle.
 export function museumCurtainPush(x, z, half, now, out = {}) {
+    closed.set(x + z * 1000, now)
     out.open = 0
     for (const other of everyone.values()) {
         // The player's own way through is a gate that opens.
