@@ -222,13 +222,13 @@ export function museumClapFrame(seconds) {
         gap: clapGap(seconds),
         contact: Math.max(0, 1 - clapGap(seconds) / .07),
         // The hands work their way up to the chin as it warms up.
-        rise: .115 + .135 * smoothstep(seconds, .8, 2.3) - .040 * pulse,
-        hip: [.098 * sway, -.018 * reach - .075 * pulse - .05 * prepare, -.01 * reach - .03 * pulse],
-        pelvis: [.07 * pulse, .10 * sway, -.095 * sway],
-        spine: [-.10 * reach + .185 * chest + .10 * prepare, .13 * CLAP_SWAY(seconds - .07) * reach, .125 * CLAP_SWAY(seconds - .05) * reach],
-        head: [-.09 * reach + .20 * skull, .08 * CLAP_SWAY(seconds - .16) * reach, -.17 * CLAP_SWAY(seconds - .12) * reach],
-        clavicles: [{ up: .05 * reach + .03 * chest, forward: .10 * reach + .04 * pulse },
-            { up: .05 * reach + .035 * pulse, forward: .10 * reach + .05 * pulse }],
+        rise: .115 + .215 * smoothstep(seconds, .8, 2.3) - .055 * pulse,
+        hip: [.115 * sway, -.018 * reach - .125 * pulse - .10 * prepare, -.01 * reach - .05 * pulse],
+        pelvis: [.13 * pulse + .08 * prepare, .16 * sway, -.13 * sway],
+        spine: [-.20 * reach + .32 * chest + .24 * prepare, .22 * CLAP_SWAY(seconds - .07) * reach, .125 * CLAP_SWAY(seconds - .05) * reach],
+        head: [-.16 * reach + .30 * skull + .10 * prepare, .08 * CLAP_SWAY(seconds - .16) * reach, -.17 * CLAP_SWAY(seconds - .12) * reach],
+        clavicles: [{ up: .12 * reach + .07 * chest, forward: .10 * reach + .08 * pulse },
+            { up: .12 * reach + .07 * pulse, forward: .10 * reach + .09 * pulse }],
         feet: [-1, 1].map(side => ({ forward: 0, lift: 0, heel: .46 * Math.max(0, side * sway) + .30 * clapPulse(seconds + .10) * reach })),
     }
 }

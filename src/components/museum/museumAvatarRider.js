@@ -4,7 +4,7 @@ import { museumTorsoBones } from './museumAvatarPose'
 import { createMuseumSpring, museumRunRandom } from './museumAvatarRun'
 import { createMuseumRiderDrive } from './museumRiderDrive'
 
-const { clamp, lerp } = MathUtils
+const { clamp, lerp, smoothstep } = MathUtils
 const SIDES = ['Left', 'Right']
 
 // How a rider drives the chair, in metres in the chair's frame (as the rig
@@ -34,7 +34,12 @@ export const MUSEUM_RIDER = Object.freeze({
     // Rockets lit: pressed into the seat, arms straight on the armrests' ends, shaken.
     braceReach: [0.022, 0.0, 0.13],
     braceLean: -0.2,
-    shake: 0.011,
+    shake: 0.02,
+    // The kick as they light: thrown back, head after it, then hauled forward against it,
+    // tossed about by the floor going by (radians).
+    kick: 0.62,
+    haul: 0.36,
+    toss: [0.085, 0.12],
     fist: [0.62, 0.85, 0.5],
 })
 
@@ -66,6 +71,9 @@ export function createMuseumAvatarRider(pose, bones, { seatScale, seatOffset, se
     const inertia = createMuseumSpring(70, 0.42)
     const bank = createMuseumSpring(60, 0.5)
     const heave = createMuseumSpring(110, 0.55)
+    const kicked = createMuseumSpring(150, 0.34)
+    let lit = false
+    let since = 0
     const turned = createMuseumSpring(46, 0.6)
     const drive = createMuseumRiderDrive({ period: own.period, lag: own.lag })
     // The rig faces +z, so its left arm (+x) works the left wheel.
@@ -96,6 +104,8 @@ export function createMuseumAvatarRider(pose, bones, { seatScale, seatOffset, se
             inertia.reset()
             bank.reset()
             heave.reset()
+            kicked.reset()
+            lit = false
             turned.reset()
         },
         clear() {
@@ -115,13 +125,23 @@ export function createMuseumAvatarRider(pose, bones, { seatScale, seatOffset, se
             const thrown = inertia.step(clamp(-acceleration * config.inertia, -back, ahead) * amount, step)
             const effort = heave.step(drive.force * config.drive * own.drive * pushing, step)
             const shake = drive.brace * config.shake * amount
+            // Lighting up is a blow in the back; it rings on for a second or two.
+            if (drive.brace > 0.3 && !lit) {
+                lit = true
+                since = 0
+            } else if (drive.brace < 0.1) lit = false
+            const thrownBack = kicked.step(lit ? -config.kick * Math.exp(-3.2 * since) : 0, step) * amount
+            since = lit ? since + step : 0
+            const roused = drive.brace * smoothstep(since, 0.5, 1.4) * amount
+            const tossed = roused * config.toss[0] * (Math.sin(clock * 6.1) + 0.7 * Math.sin(clock * 9.7 + 1))
+            const thrownSide = roused * config.toss[1] * (Math.sin(clock * 3.7 + 0.4) + 0.5 * Math.sin(clock * 7.3))
             const rolling = Math.min(1, Math.abs(forwardSpeed) / 2.4) * amount * (1 - drive.brace)
             const swayPitch = rolling * config.ride[0] * (Math.sin(clock * 4.7) + 0.6 * Math.sin(clock * 7.9 + 1.3))
             const swayRoll = (0.35 * amount + 0.65 * rolling) * config.ride[1] * (Math.sin(clock * 1.13) + 0.5 * Math.sin(clock * 2.61 + 0.7))
-            state.pitch = Math.max(-0.24, thrown + effort + (config.lean - config.recover * (1 - Math.min(1, drive.force * 2))) * pushing + swayPitch + config.braceLean * drive.brace * amount)
+            state.pitch = Math.max(-0.5, thrown + effort + (config.lean - config.recover * (1 - Math.min(1, drive.force * 2))) * pushing + swayPitch + config.braceLean * drive.brace * amount * (1 - roused) + thrownBack + config.haul * roused + tossed)
                 + shake * Math.sin(clock * 71)
             // Into the turn, over the inside wheel.
-            state.roll = bank.step(clamp(-forwardSpeed * yawRate * config.bank, -config.bankMost, config.bankMost) * amount, step) + swayRoll + shake * 0.7 * Math.sin(clock * 53 + 1)
+            state.roll = bank.step(clamp(-forwardSpeed * yawRate * config.bank, -config.bankMost, config.bankMost) * amount, step) + swayRoll + thrownSide + shake * 0.7 * Math.sin(clock * 53 + 1)
             const twist = turned.step(clamp(yawRate * config.look, -config.lookMost, config.lookMost) * amount, step)
             const showing = Math.abs(state.pitch) + Math.abs(state.roll) + Math.abs(twist) + drive.push + drive.brake + drive.brace
             if (showing < 0.004 || amount < 0.01) return
@@ -132,7 +152,7 @@ export function createMuseumAvatarRider(pose, bones, { seatScale, seatOffset, se
             for (let index = 0; index < upright.length; index += 1) {
                 if (index < torso.length) turn(upright[index], state.pitch * spread, twist * spread, state.roll * spread)
                 // The head rides steadier than the shoulders, tucked a little under boost.
-                else turn(upright[index], (-0.72 * state.pitch + 0.12 * drive.brace) * 0.5, 0.45 * twist, -0.6 * state.roll * 0.5)
+                else turn(upright[index], (-0.72 * state.pitch + 0.12 * drive.brace + 0.9 * thrownBack) * 0.5, 0.45 * twist, -0.6 * state.roll * 0.5)
             }
             pose.refresh()
             const onRim = drive.rim * amount
