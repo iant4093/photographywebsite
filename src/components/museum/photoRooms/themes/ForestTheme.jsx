@@ -1696,6 +1696,8 @@ const snowLayout = (theme, quality) => ({
     wood: () => prebuilt(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)).trunks,
     roofs: () => [[shrineGeometry(theme.screen).shakes, theme.screen.position[0], 0, theme.screen.position[2]]],
 })
+// (Phones draw no shade under the trees: open snow would wash out.)
+const unshaded = () => 0.8
 const dressedNeedles = () => windyFoliage(dressedBough(), { bend: [0.012, 0.9, 0.02], through: 0.3 }, { color: '#c4dccb' })
 const winterOf = (theme, quality) => forestWinter(`${theme.id}:${quality}`, quality, () => snowLayout(theme, quality))
 
@@ -1738,7 +1740,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <GroundCover theme={theme} quality={quality} />
         <Rocks theme={theme} />
         {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} tone="#d8d4cc" />}
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#b4c2d8" needles={dressedNeedles} />}
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#b4c2d8" needles={dressedNeedles} dim={quality === 'high' ? null : unshaded} />}
         {bench && <ForestBench bench={bench} />}
         {post && <ForestSignpost post={post} />}
         {stump && <ForestAxe stump={stump} />}

@@ -76,7 +76,7 @@ export function SleighPass({ ref }) {
         // Its bells, faint, three times as it goes.
         if (cue.current < 3 && p > 0.12 + cue.current * 0.24) { cue.current += 1; playMuseumSound('jingle', { at: [path.at.x, path.at.y, path.at.z], reach: 220, volume: 0.35 }) }
     })
-    return <group ref={group} visible={false} scale={1.25}>
+    return <group ref={group} visible={false} scale={1.9}>
         <mesh geometry={shape} material={dark} renderOrder={-2} frustumCulled={false} />
         <sprite material={nose} position={[9.1, 0.6, 0]} scale={[2.6, 2.6, 1]} renderOrder={-1} />
         {[0, 1, 2, 3, 4].map(step => <sprite key={step} material={dust} position={[-2.2 - step * 1.9, -0.3 - step * 0.12, 0]} scale={[2.8 - step * 0.35, 0.9 - step * 0.12, 1]} renderOrder={-3} />)}
