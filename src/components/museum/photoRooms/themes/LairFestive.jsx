@@ -2,7 +2,8 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { InstanceColors, signTexture, surfaceDetail } from '../kit'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { InstanceColors, seeded, signTexture, surfaceDetail } from '../kit'
 import { bodyGeometry, prefersReducedMotion } from './roomAmbience'
 import { alarmLevel } from './LairSilo'
 import { whiteDot } from './LairReefShapes'
@@ -12,37 +13,69 @@ import { whiteDot } from './LairReefShapes'
 // star should be and its lights wired to the alarm; and somebody has tied a
 // bow round the torpedo, with a label.
 
-// The tree's tiers: [radius, height, middle, green].
-const TIERS = [[0.24, 0.27, 0.35, '#1f6a34'], [0.19, 0.24, 0.48, '#23743a'], [0.13, 0.2, 0.6, '#288042']]
-// How far its boughs reach at a height.
-const reach = y => Math.max(0.02, ...TIERS.map(([r, h, middle]) => (y > middle - h / 2 ? r * (1 - (y - middle + h / 2) / h) : 0)))
+// How far the boughs reach at a height.
+const reach = y => 0.25 * (1 - (y - 0.24) / 0.42) ** 0.85 + 0.045
 const COLOURS = ['#ffc870', '#ff5a3c', '#6aff9a', '#5aa8ff', '#fff0c0'].map(colour => new THREE.Color(colour))
 const ALARM = new THREE.Color('#ff1a0c')
 
-function treeParts() {
-    const cone = (r, h, y, c) => {
-        const tier = new THREE.ConeGeometry(r, h, 18, 3)
-        const position = tier.getAttribute('position')
-        // Boughs: the skirt drawn out into points that droop.
-        for (let index = 0; index < position.count; index += 1) {
-            const [x, z] = [position.getX(index), position.getZ(index)]
-            const out = Math.hypot(x, z)
-            if (out < 0.01) continue
-            const point = 1 + 0.3 * Math.cos(Math.atan2(z, x) * 9) * (out / r)
-            position.setXYZ(index, x * point, position.getY(index) - 0.12 * out * (point - 0.8), z * point)
-        }
-        tier.computeVertexNormals()
-        return [tier, (colour, px, py) => colour.set(c).multiplyScalar(0.75 + 1.1 * Math.max(0, (py - y) / h + 0.4)), [0, y, 0]]
+// A bough: a twig out from the trunk, drooping at its end, set all round
+// with needles that lean toward the tip. Each needle is a blade seen from both sides.
+function boughs() {
+    const positions = []
+    const colours = []
+    const random = seeded(12)
+    const colour = new THREE.Color()
+    const [from, to, way, side, lift, tip, root] = Array.from({ length: 7 }, () => new THREE.Vector3())
+    const blade = (a, b, wide, shade) => {
+        for (const points of [[a, wide, b], [b, wide, a]]) for (const p of points) { positions.push(p.x, p.y, p.z); colours.push(shade.r, shade.g, shade.b) }
     }
-    return bodyGeometry([
+    for (let whorl = 0; whorl < 14; whorl += 1) {
+        const up = whorl / 13
+        const y = 0.24 + 0.41 * up
+        const reach = 0.25 * (1 - up) ** 0.85 + 0.045
+        const count = Math.round(13 - 6 * up)
+        for (let k = 0; k < count; k += 1) {
+            const turn = (k + random() * 0.5) / count * Math.PI * 2 + whorl * 0.9
+            const long = reach * (0.82 + random() * 0.3)
+            from.set(0, y + 0.03, 0)
+            to.set(Math.cos(turn) * long, y - 0.05 * (1 - up) + 0.05 * up, Math.sin(turn) * long)
+            way.copy(to).sub(from).normalize()
+            side.set(-way.z, 0, way.x).normalize()
+            lift.crossVectors(side, way)
+            const steps = Math.round(10 + long * 78)
+            for (let step = 0; step < steps; step += 1) {
+                const s = 0.14 + 0.88 * step / steps
+                const round = step * 2.4
+                root.copy(from).lerp(to, s).setY(from.y + (to.y - from.y) * s * s)
+                const spread = 0.034 * (1.12 - 0.5 * s)
+                tip.copy(root).addScaledVector(way, 0.024).addScaledVector(side, Math.cos(round) * spread).addScaledVector(lift, Math.sin(round) * spread * 0.75)
+                // New growth at the ends is brighter; deep in by the trunk it is nearly black.
+                colour.set('#0a3a1e').lerp(BRIGHT, s * 0.75 + random() * 0.25)
+                blade(root.clone(), tip.clone(), root.clone().addScaledVector(way, 0.013), colour.clone())
+            }
+        }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
+    // Lit as the round of the tree, not blade by blade, or it would glitter.
+    const normals = new Float32Array(positions.length)
+    for (let index = 0; index < positions.length; index += 3) tip.set(positions[index], 0.12, positions[index + 2]).normalize().toArray(normals, index)
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+    return geometry
+}
+const BRIGHT = new THREE.Color('#4f9a4a')
+
+function treeParts() {
+    const solid = bodyGeometry([
         // The tin, its stencilled band, and the trunk wedged in it.
         [new THREE.BoxGeometry(0.24, 0.15, 0.17), '#56603e', [0, 0.075, 0]], [new THREE.BoxGeometry(0.245, 0.03, 0.175), '#d8b030', [0, 0.085, 0]],
-        [new THREE.CylinderGeometry(0.018, 0.024, 0.16, 7), '#4a3020', [0, 0.2, 0]],
-        ...TIERS.map(tier => cone(...tier)),
+        [new THREE.CylinderGeometry(0.006, 0.02, 0.56, 7), '#4a3020', [0, 0.42, 0]],
         // The rocket on top.
         [new THREE.CylinderGeometry(0.02, 0.024, 0.09, 12), '#e8e4da', [0, 0.735, 0]], [new THREE.ConeGeometry(0.02, 0.045, 12), '#d02a1c', [0, 0.8, 0]],
         ...[0, 1, 2].map(k => [new THREE.BoxGeometry(0.035, 0.04, 0.004).translate(0.028, 0, 0).rotateY(k * 2.094), '#d02a1c', [0, 0.705, 0]]),
     ])
+    return mergeGeometries([solid, boughs()], false)
 }
 
 // Ribbon round the hull and a bow on top, about the torpedo's middle line (radius 0.34, along z).
@@ -81,7 +114,7 @@ export default function LairFestive({ desk: [x, z, , turn], torpedo, alarm }) {
     const lights = useMemo(() => Array.from({ length: 30 }, (_, index) => {
         const up = index / 29
         const angle = index * 1.27
-        const y = 0.24 + 0.42 * up
+        const y = 0.24 + 0.41 * up
         const r = reach(y) + 0.006
         return new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r)
     }), [])

@@ -74,3 +74,27 @@ describe('the reef swimming', () => {
         }
     })
 })
+
+describe('a school with a visitor at the glass', () => {
+    // The school comes round to where somebody stands just inside the dome; how near do its fish get?
+    const nearest = visitor => {
+        let state = 7
+        const random = () => (state = (state * 16807) % 2147483647) / 2147483647
+        const school = createSchool({ count: 14, near: 1.33, sway: 0.06, height: 2.9, climb: 1.1, speed: 0.75, spread: [1, 0.8, 1.7], size: 1.25, seed: 4.6 }, random)
+        school.next = 1e9
+        const near = Array(14).fill(Infinity)
+        for (let t = 0; t < 90; t += 1 / 30) {
+            stepSchool(school, t, 1 / 30, [visitor])
+            for (let i = 0; i < 14; i += 1) near[i] = Math.min(near[i], Math.hypot(school.at[i * 3] - visitor.x, school.at[i * 3 + 1] - visitor.y, school.at[i * 3 + 2] - visitor.z))
+        }
+        return near.sort((a, b) => a - b).slice(0, 4).reduce((sum, d) => sum + d, 0) / 4
+    }
+    const at = { x: -9.5, y: 2.2, z: -12 }
+    const ignored = nearest({ ...at, reach: 0, lure: 0 })
+    it('shies away from one who hurries by', () => {
+        expect(nearest({ ...at, reach: 10.8, lure: 0 })).toBeGreaterThan(ignored + 1)
+    })
+    it('sends its bolder fish in to look at one who stands still', () => {
+        expect(nearest({ ...at, reach: 0, lure: 1 })).toBeLessThan(ignored - 0.4)
+    })
+})

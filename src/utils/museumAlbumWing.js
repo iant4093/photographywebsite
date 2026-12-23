@@ -148,3 +148,10 @@ export function moveInAlbumWing(wing, position, delta, radius = 0.35, canStep = 
     }
     return { x, z }
 }
+
+// An album's rooms take turns in crimson, bottle green and blue damask, so
+// every arch opens on a room of another colour; both ends are blue.
+const DYES = [null, 'green', null, 'blue']
+export function albumBayDye(index, count) {
+    return index === 0 || index === count - 1 ? 'blue' : DYES[(index - 1) % DYES.length]
+}

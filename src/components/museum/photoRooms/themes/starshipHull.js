@@ -290,14 +290,23 @@ export function nacelleGeometry() {
     const lights = []
     for (const side of [-1, 1]) {
         const at = (geometry, c, r) => parts.push([geometry, { p: [side * x, y, 0], c, r }])
-        const body = new THREE.LatheGeometry(profile.map(([t, r]) => new THREE.Vector2(r * radius, stern - t * length)).reverse(), 28).rotateX(Math.PI / 2)
+        // (Rings close enough that a plate's edge is an edge, and its wear at the scale of the rest of the ship's.)
+        const fine = Array.from({ length: 52 }, (_, k) => {
+            const t = k / 51
+            const at = Math.max(1, profile.findIndex(([end]) => end >= t))
+            const [[t0, r0], [t1, r1]] = [profile[at - 1], profile[at]]
+            return [t, r0 + (r1 - r0) * (t - t0) / (t1 - t0)]
+        })
+        const body = new THREE.LatheGeometry(fine.map(([t, r]) => new THREE.Vector2(r * radius, stern - t * length)).reverse(), 28).rotateX(Math.PI / 2)
         // Plates in two greys with an orange livery band, darker toward the seams.
         const [pale, grey, dark, orange] = ['#8f9aa8', '#5d6875', '#2b323b', '#b8541c'].map(hex => new THREE.Color(hex))
+        const wear = body.getAttribute('uv')
+        for (let k = 0; k < wear.count; k += 1) wear.setXY(k, wear.getX(k) * 5, wear.getY(k) * 11)
         at(body.toNonIndexed(), point => {
             const t = (point.z - bow) / length
             const turn = Math.atan2(point.y - y, point.x - side * x)
             if (t > 0.42 && t < 0.47) return orange
-            const plate = Math.sin(Math.floor(t * 17) * 12.9 + Math.floor(turn * 2.2) * 78.2)
+            const plate = Math.sin(Math.floor(t * 12.75) * 12.9 + Math.floor(turn * 2.2) * 78.2)
             return plate > 0.35 ? pale : plate > -0.5 ? grey : dark
         })
         for (const t of [0.09, 0.2, 0.345, 0.55, 0.69, 0.88]) at(new THREE.TorusGeometry(radius * 1.02, 0.07, 6, 28).translate(0, 0, bow + t * length), '#3a424d')
@@ -334,6 +343,18 @@ export function hullLivery(lower, top, cove, back, front) {
         stripe(side, top, cove, 0.24, 0.265, '#c3cad3')
         stripe(side, [lower[0], 0], lower, 0.7, 0.92, '#17505f')
         parts.push([new THREE.BoxGeometry(1.1, 0.03, length), { p: [side * 4.55, cove[1] - 0.012, (back + front) / 2], c: '#1b2027' }])
+        // Down the middle, either side of the amber line, an air duct in lengths:
+        // collars at the joints, a louvred grille to every other one, a painted arrow the way the air goes.
+        const [x, y] = [side * 0.56, cove[1] - 0.09]
+        parts.push([new THREE.BoxGeometry(0.62, 0.16, length), { p: [x, y, (back + front) / 2], c: '#39424e' }])
+        parts.push([new THREE.BoxGeometry(0.1, 0.09, length), { p: [side * 1.0, y + 0.04, (back + front) / 2], c: '#7a4a2c' }])
+        for (let k = 0, z = back - 0.7; z > front + 0.4; k += 1, z -= 0.86) {
+            parts.push([new THREE.BoxGeometry(0.7, 0.2, 0.07), { p: [x, y - 0.005, z], c: '#66717e' }])
+            parts.push([new THREE.BoxGeometry(0.14, 0.13, 0.05), { p: [side * 1.0, y + 0.03, z - 0.3], c: '#59636f' }])
+            if (k % 2) continue
+            parts.push([new THREE.BoxGeometry(0.46, 0.012, 0.54), { p: [x, y - 0.083, z - 0.43], c: '#12161b' }])
+            for (let slat = 0; slat < 6; slat += 1) parts.push([new THREE.BoxGeometry(0.44, 0.012, 0.05), { p: [x, y - 0.094, z - 0.2 - slat * 0.092], r: [0.7, 0, 0], c: '#8b96a3' }])
+        }
     }
     return assemble(parts)
 }

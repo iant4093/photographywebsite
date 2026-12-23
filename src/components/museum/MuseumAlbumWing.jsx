@@ -1,17 +1,18 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { ALBUM_FRAME_BORDER, RETURN_PRINT_ASPECT, ALBUM_ARCH_DEPTH, ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT, albumBayAt, albumPrintWidth } from '../../utils/museumAlbumWing'
+import { ALBUM_FRAME_BORDER, RETURN_PRINT_ASPECT, ALBUM_ARCH_DEPTH, ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT, albumBayAt, albumBayDye, albumPrintWidth } from '../../utils/museumAlbumWing'
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../utils/mediaUrls'
 
 import { albumFrameGeometry, albumPhotoPlaque } from '../../utils/museumAlbumFrame'
 import { museumFrameStyle } from '../../utils/museumFrameStyles'
 import { applyPaintingRipple } from '../../utils/museumPaintingRipple'
 import { createMuseumDecodeQueue } from '../../utils/museumDecodeQueue'
-import { InstancedPlants, InstancedRoomBenches, InstancedWallSconces, MuseumDisplayBatch, MuseumBayGarlands } from './MuseumDressing'
+import { InstancedPlants, InstancedRoomBenches, InstancedWallSconces, MuseumDisplayBatch, MuseumBayGarlands, MuseumCentreRugs } from './MuseumDressing'
 import { MuseumExhibitProps, MuseumPlantRustle } from './MuseumGalleryProps'
 import MuseumChandeliers from './MuseumChandeliers'
 import { MuseumDecalSet } from './MuseumDecals'
+import { MuseumLunette } from './MuseumHallWindow'
 import { MuseumWingWallDressing } from './MuseumWallDressing'
 import { museumAlbumWingDecals } from '../../utils/museumDecals'
 import { ArchitectureBatch, MuseumCeilingPaintings, MuseumFrieze } from './MuseumAtmosphere'
@@ -183,7 +184,7 @@ function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, req
 
 // Bake each picture light's pool into the plaster. Even a long album then
 // needs only the scene lights, independent of the number of framed prints.
-function SalonWall({ bay, side, wing, materials, Wallpaper }) {
+function SalonWall({ bay, side, wing, materials, Wallpaper, dye }) {
     const x = side * bay.width / 2
     const geometry = useMemo(() => {
         const height = wing.height
@@ -209,7 +210,7 @@ function SalonWall({ bay, side, wing, materials, Wallpaper }) {
     return <mesh geometry={geometry} position={[x, wing.height / 2, (bay.front + bay.back) / 2]}
         rotation={[0, -side * Math.PI / 2, 0]}>
         <Wallpaper materials={materials} width={bay.length} height={wing.height} centerZ={(bay.front + bay.back) / 2}
-            reverseU={side < 0} vertexColors />
+            reverseU={side < 0} vertexColors dye={dye} />
     </mesh>
 }
 
@@ -231,29 +232,31 @@ const ARCH_SURROUND_GEOMETRY = new THREE.ExtrudeGeometry(
     { depth: ALBUM_ARCH_DEPTH, bevelEnabled: false },
 )
 
-function ArchWall({ width, height, z, materials, Wallpaper }) {
+function ArchWall({ width, height, z, materials, Wallpaper, dyes }) {
     const wall = useMemo(() => {
         const half = width / 2
         return new THREE.Shape([new THREE.Vector2(-half, 0), ...archOutline(ALBUM_DOOR_HALF_WIDTH + 0.17),
             new THREE.Vector2(half, 0), new THREE.Vector2(half, height), new THREE.Vector2(-half, height)])
     }, [width, height])
     return <group position={[0, 0, z]}>
-        <mesh position={[0, 0, -0.12]}>
-            <extrudeGeometry args={[wall, { depth: 0.24, bevelEnabled: false }]} />
-            <Wallpaper materials={materials} width={width} height={height} shapeUv />
-        </mesh>
+        {/* Each face is papered for the room it looks into. */}
+        {dyes.map((dye, face) => <mesh key={face} position={[0, 0, face ? 0 : -0.12]}>
+            <extrudeGeometry args={[wall, { depth: 0.12, bevelEnabled: false }]} />
+            <Wallpaper materials={materials} width={width} height={height} shapeUv dye={dye} />
+        </mesh>)}
         <mesh position={[0, 0, -ALBUM_ARCH_DEPTH / 2]} geometry={ARCH_SURROUND_GEOMETRY}>
-            <meshStandardMaterial color="#877863" roughness={0.86} {...WING_FINISH.plaster} />
+            <meshStandardMaterial color="#c9bda8" roughness={0.86} {...WING_FINISH.plaster} />
         </mesh>
     </group>
 }
 
-function EndWall({ width, height, z, rotationY, materials, Wallpaper }) {
+function EndWall({ width, height, z, rotationY, materials, Wallpaper, dye }) {
     return <group position={[0, 0, z]} rotation={[0, rotationY, 0]}>
         <mesh position={[0, height / 2, 0]}>
             <planeGeometry args={[width, height]} />
-            <Wallpaper materials={materials} width={width} height={height} />
+            <Wallpaper materials={materials} width={width} height={height} dye={dye} />
         </mesh>
+        <MuseumLunette y={height - ALBUM_CROWN.height - 0.1} />
     </group>
 }
 
@@ -263,6 +266,7 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
     const h = wing.height
     const previous = wing.bays[index - 1]
     const last = index === wing.bays.length - 1
+    const dye = albumBayDye(index, wing.bays.length)
     // Skirting, wainscot, crown and arch joinery are wing-level moulding
     // batches (MuseumAlbumWingMoldings): one draw each for every built bay.
     const ceiling = useMemo(() => [
@@ -270,14 +274,14 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
     ], [h, z, w, d])
     const paintings = useMemo(() => museumAlbumCoffers(bay, h, index > 0, last).fields
         .map(({ position: [x, y, fieldZ], size: [width, thickness, depth] }) => ({ x, y: y - thickness / 2 - 0.004, z: fieldZ, width: width - 0.12, depth: depth - 0.12 })), [bay, h, index, last])
-    // A painted frieze over the picture rail, along both walls and across a wing's ends.
+    // A painted frieze over the picture rail, along both walls and over the arches.
     const friezes = useMemo(() => {
         const [low, high] = [h - ALBUM_CROWN.height - ALBUM_RAIL_DROP + 0.045, h - ALBUM_CROWN.height - 0.02]
         const band = (position, facing, length) => ({ position, facing, length, height: high - low })
         const y = (low + high) / 2
         return [...[-1, 1].map(side => band([side * (w / 2 - 0.014), y, z], -side * Math.PI / 2, d - 0.3)),
-            ...(previous ? [band([0, y, bay.front - 0.134], Math.PI, w - 0.06), band([0, y, bay.front + 0.134], 0, previous.width - 0.06)] : [band([0, y, bay.front - 0.014], Math.PI, w - 0.06)]), ...(last ? [band([0, y, bay.back + 0.014], 0, w - 0.06)] : [])]
-    }, [bay.back, bay.front, d, h, last, previous, w, z])
+            ...(previous ? [band([0, y, bay.front - 0.134], Math.PI, w - 0.06), band([0, y, bay.front + 0.134], 0, previous.width - 0.06)] : [])]
+    }, [bay.front, d, h, previous, w, z])
     // Mirrored in the boards: the chandelier, and the lamps over the prints.
     const lamps = useMemo(() => ({ axis: 'z', rows: [
         { at: 0, y: h - 1.36, size: 0.95, gain: 0.9, along: [z] },
@@ -292,10 +296,10 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
         <ArchitectureBatch items={ceiling} roughness={0.8} />
         <MuseumCeilingPaintings fields={paintings} />
         <MuseumFrieze friezes={friezes} />
-        {[-1, 1].map(side => <SalonWall key={side} bay={bay} side={side} wing={wing} materials={materials} Wallpaper={Wallpaper} />)}
-        {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} />
-            : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} />}
-        {last && <EndWall width={w} height={h} z={bay.back} rotationY={0} Wallpaper={Wallpaper} materials={materials} />}
+        {[-1, 1].map(side => <SalonWall key={side} bay={bay} side={side} wing={wing} materials={materials} Wallpaper={Wallpaper} dye={dye} />)}
+        {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} dyes={[dye, albumBayDye(index - 1, wing.bays.length)]} />
+            : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} dye={dye} />}
+        {last && <EndWall width={w} height={h} z={bay.back} rotationY={0} Wallpaper={Wallpaper} materials={materials} dye={dye} />}
         <MuseumBayGarlands bay={bay} height={h - ALBUM_CROWN.height - ALBUM_RAIL_DROP} />
         {bay.displays?.length > 0 && <MuseumDisplayBatch displays={bay.displays} materials={materials} />}
         {hang && bay.prints.map(print => <FramedPrint key={print.index} {...print} {...printProps} ripple={print} arrivalPrint={index === 1}
@@ -371,6 +375,7 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
         <MuseumChandeliers positions={fixtures} ceilingY={wing.height} materials={props.materials} />
         <InstancedRoomBenches rooms={rooms} materials={props.materials} />
         <InstancedPlants plants={plants} materials={props.materials} />
+        <MuseumCentreRugs bays={rooms} wing={wing} materials={props.materials} />
         <MuseumAlbumWingMoldings wing={wing} bays={builtRooms} />
         <MuseumDecalSet {...decals} />
         <MuseumWingWallDressing wing={wing} bays={builtRooms} Sconces={InstancedWallSconces} />

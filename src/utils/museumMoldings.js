@@ -433,8 +433,8 @@ export function museumMoldingGeometry(name) {
     case 'doorcase': return cached(name, () => straightMoldingGeometry(DOORCASE_PROFILE))
     case 'cofferRib': return cached(name, () => straightMoldingGeometry(COFFER_RIB_PROFILE))
     case 'pilaster': return cached(name, () => createPilasterGeometry())
-    case 'hallRib': return cached(name, () => createVaultRibGeometry(HALL_RIB_PROFILE, 30))
-    case 'vaultCofferRib': return cached(name, () => createVaultRibGeometry(COFFER_RIB_PROFILE, 22))
+    case 'hallRib': return cached(name, () => createVaultRibGeometry(HALL_RIB_PROFILE, 24))
+    case 'vaultCofferRib': return cached(name, () => createVaultRibGeometry(COFFER_RIB_PROFILE, 17))
     case 'hallArchivolt': return cached(name, () => createHallArchivoltGeometry())
     case 'albumArchivolt': return cached(name, () => createAlbumArchivoltGeometry())
     case 'rosette': return cached(name, () => createRosetteGeometry())
@@ -566,7 +566,7 @@ function createHallArchivoltGeometry() {
         radius: radius + offset,
         rise: MUSEUM_PORTAL.rise + offset,
         springY: MUSEUM_PORTAL.springHeight,
-        segments: 44,
+        segments: 34,
     }))
     band.translate(0, 0, MUSEUM_PORTAL.depth)
     const keystone = createKeystone({
@@ -642,15 +642,15 @@ function albumArchFrontispiece(z, face) {
     const piece = (px, y0, y1, w, depth, color) => ({ position: [px, (y0 + y1) / 2, z + face * depth / 2], rotationY: 0, size: [w, y1 - y0, depth], color })
     return [
         ...[-1, 1].flatMap(side => [
-            piece(side * x, 0, 0.34, width + 0.1, projection + 0.035, '#6c5d4a'),
-            piece(side * x, 0.34, 0.4, width + 0.05, projection + 0.018, '#8a7a63'),
-            piece(side * x, 0.4, top, width, projection, '#8f806b'),
-            piece(side * x, top - 0.04, top + 0.03, width + 0.06, projection + 0.022, '#a69680'),
-            piece(side * x, top + 0.03, entablature, width + 0.12, projection + 0.035, '#9b8b74'),
+            piece(side * x, 0, 0.34, width + 0.1, projection + 0.035, '#a59680'),
+            piece(side * x, 0.34, 0.4, width + 0.05, projection + 0.018, '#beb09a'),
+            piece(side * x, 0.4, top, width, projection, '#c3b69f'),
+            piece(side * x, top - 0.04, top + 0.03, width + 0.06, projection + 0.022, '#d2a45a'),
+            piece(side * x, top + 0.03, entablature, width + 0.12, projection + 0.035, '#cfc2ac'),
         ]),
-        piece(0, entablature, entablature + 0.15, (2 * x) + width + 0.16, 0.07, '#7c6e5b'),
-        piece(0, entablature + 0.15, entablature + 0.2, (2 * x) + width + 0.3, 0.11, '#9e8e77'),
-        piece(0, entablature + 0.2, entablature + 0.27, (2 * x) + width + 0.4, 0.14, '#a99a83'),
+        piece(0, entablature, entablature + 0.15, (2 * x) + width + 0.16, 0.07, '#b3a58f'),
+        piece(0, entablature + 0.15, entablature + 0.2, (2 * x) + width + 0.3, 0.11, '#cdbfa8'),
+        piece(0, entablature + 0.2, entablature + 0.27, (2 * x) + width + 0.4, 0.14, '#d8cbb5'),
     ]
 }
 
@@ -684,9 +684,9 @@ export const ROSETTE = Object.freeze({ radius: 0.2, drop: 0.08 })
 function createRosetteGeometry() {
     // From the rim (seated 1 cm into the vault) to the centre boss.
     return turnedGeometry([
-        [-0.01, ROSETTE.radius, SHADE], [0.012, ROSETTE.radius, 0.95], [0.03, 0.17, 1.02], [0.036, 0.12, 0.88],
-        [0.05, 0.09, 1.04], [0.072, 0.05, 1.06], [ROSETTE.drop, 0, 1.06],
-    ], 0, 12)
+        [-0.01, ROSETTE.radius, SHADE], [0.012, ROSETTE.radius, 0.95], [0.036, 0.13, 0.9],
+        [0.068, 0.06, 1.05], [ROSETTE.drop, 0, 1.06],
+    ], 0, 9)
 }
 
 // Ceiling medallion around a fixture canopy: a turned ring whose clear
@@ -861,6 +861,10 @@ export function museumRoomMoldingLayout(room) {
     {
         const wall = museumMoldingWall({ originX: outerSurfaceX, originZ: room.centerZ, normal: [-room.side, 0] })
         base.push(wall.place({ u: 0, y: 0, length: sideSurface * 2 }))
+        for (const [a, b] of panelSeries([-sideSurface + 0.2, sideSurface - 0.2])) {
+            panels.push(...panelFrameRuns(wall, a, b))
+            veneers.push(panelVeneer(wall, a, b))
+        }
         crown.push(wall.place({ u: 0, y: ROOM_CROWN.top, length: sideSurface * 2 }))
     }
 
@@ -1182,8 +1186,17 @@ export function museumAlbumMoldingLayout(wing, bays = wing.bays) {
                 if (segment > 0.1) {
                     for (const direction of [-1, 1]) base.push(wall.place({ u: direction * (outer + (segment / 2)), y: 0, length: segment }))
                 }
+                for (const [a, b] of panelSeries([outer + 0.08, half - 0.1], 1.3)) for (const direction of [-1, 1]) {
+                    const [from, to] = [direction * a, direction * b].sort((left, right) => left - right)
+                    panels.push(...panelFrameRuns(wall, from, to))
+                    veneers.push(panelVeneer(wall, from, to))
+                }
             } else {
                 base.push(wall.place({ u: 0, y: 0, length: bay.width }))
+                for (const [a, b] of panelSeries([-half + 0.16, half - 0.16], 1.3)) {
+                    panels.push(...panelFrameRuns(wall, a, b))
+                    veneers.push(panelVeneer(wall, a, b))
+                }
             }
         }
         if (previous) {

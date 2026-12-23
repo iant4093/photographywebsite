@@ -1,10 +1,11 @@
 import { useCallback } from 'react'
 import * as THREE from 'three'
+import { museumTouch } from '../../utils/museumLayers'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
 import { createMuseumReceptionDesk } from '../../utils/museumReceptionDesk'
 import { firGeometry, leafyGeometry } from './photoRooms/themes/treeCards'
 import { seeded } from './photoRooms/kit'
-import { bow, compose, evergreen, garlandColours, garlandPhone, garlandSprigs, GOLD, layeredGeometry, merged, RED, star, tinted } from './museumGarlands'
+import { bow, compose, evergreen, garlandColours, garlandSprigs, GOLD, layeredGeometry, merged, RED, star, tinted } from './museumGarlands'
 import { Hung } from './MuseumSeasonDecor'
 import { GARLAND } from './museumFestiveLights'
 
@@ -90,17 +91,17 @@ const FOOT = {
     },
 }
 
-function dress(plants, look, plain) {
+function dress(plants, look, plain, phone = false) {
     const random = seeded(1225)
     const [green, trim, lights] = [[], [], []]
     const light = (x, y, z) => lights.push(x, y, z)
     const { ribbon, berries, fruit } = garlandColours(look)
     const sprigs = garlandSprigs(look)
     const decked = berries.length ? berries : ['#fff4f8', '#f6b8cc']
-    const ball = (r, ...detail) => new THREE.SphereGeometry(r, ...(plain ? [5, 3] : detail))
-    const sides = plain ? [3, 3] : [6, 16]
+    const ball = (r, ...detail) => new THREE.SphereGeometry(r, ...(plain ? [5, 3] : phone ? [6, 4] : detail))
+    const sides = plain ? [3, 3] : phone ? [4, 7] : [6, 16]
     // Sprigs along a line, thinned out for the copy seen from afar.
-    const along = (line, options) => evergreen(green, line, random, { tones: sprigs.tones, ...options, each: options.each * (plain ? 2.4 : 1), size: options.size * (plain ? 1.5 : 1), cards: plain ? 2 : 3, segments: 1 })
+    const along = (line, options) => evergreen(green, line, random, { tones: sprigs.tones, ...options, each: options.each * (plain ? 2.4 : phone ? 1.5 : 1), size: options.size * (plain ? 1.5 : phone ? 1.2 : 1), cards: plain || phone ? 2 : 3, segments: 1 })
     const [pot, band] = POTS[look]
     const needles = look === 'festive' || look === 'winter'
     plants.forEach(({ position: [px, , pz] }, number) => {
@@ -126,7 +127,7 @@ function dress(plants, look, plain) {
             const size = (0.052 - 0.02 * t + random() * 0.008) * (plain ? 1.4 : 1)
             const at = [Math.cos(angle) * r, low + t * tall - 0.03, Math.sin(angle) * r]
             put(ball(size, 10, 7), look === 'festive' ? [RED, GOLD, '#e9e2d2', RED, '#2c6a50'][index % 5] : berries[index % 3], compose(at))
-            if (!plain) put(new THREE.CylinderGeometry(size * 0.2, size * 0.2, size * 0.4, 5, 1, true), GOLD, compose([at[0], at[1] + size * 1.1, at[2]]))
+            if (!plain && !phone) put(new THREE.CylinderGeometry(size * 0.2, size * 0.2, size * 0.4, 5, 1, true), GOLD, compose([at[0], at[1] + size * 1.1, at[2]]))
         } else if (look === 'summer') for (let index = 0; index < 34; index += 1) {
             const v = 1 - (index + 0.5) / 34 * 1.8
             const angle = index * 2.39996
@@ -203,9 +204,9 @@ function dress(plants, look, plain) {
 export default function MuseumFestiveDecor({ plants, look }) {
     const build = useCallback(() => {
         // (Phones keep the plain copy until they are nearly among it.)
-        const [near, far] = [dress(plants, look, false), dress(plants, look, true)]
+        const [near, far] = [dress(plants, look, false, museumTouch()), dress(plants, look, true)]
         const layers = part => {
-            const layered = layeredGeometry([{ x: 0, z: 9.5, near: [[near[part], HERE]], far: [[far[part], HERE]] }], garlandPhone() ? 8 : 15)
+            const layered = layeredGeometry([{ x: 0, z: 9.5, near: [[near[part], HERE]], far: [[far[part], HERE]] }], museumTouch() ? 8 : 15)
             near[part].dispose()
             far[part].dispose()
             return layered

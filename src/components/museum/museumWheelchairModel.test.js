@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { createMuseumWheelchairs } from '../../utils/museumWheelchairs'
-import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED,
+import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED, PLAIN,
     REAR_WHEEL_AT, REAR_WHEELS, ROCKETS, SEAT, SIDES } from './museumWheelchairModel'
 
 const layout = { desk: { position: [0, 0, 0] } }
@@ -68,5 +68,28 @@ describe('museum wheelchair model', () => {
         }
         NOZZLE_GLOW.computeBoundingBox()
         expect(NOZZLE_GLOW.boundingBox.max.z).toBeLessThanOrEqual(NOZZLE_EXIT.z)
+    })
+
+    it('has a plain copy for across the room: a tenth of the triangles in the same outline', () => {
+        const triangles = geometry => (geometry.index?.count ?? geometry.attributes.position.count) / 3
+        const wheels = shapes => SIDES.flatMap(side => [shapes[side].metal, shapes[side].tyre])
+        const full = [FRAME, SEAT, ...ARMRESTS.map(() => ARMREST), HANDLES, FOOTPLATES, PACK_METAL, PACK_PAINTED,
+            ...CASTERS('metal').concat(CASTERS('tyre')).map(([geometry]) => geometry), ...wheels(REAR_WHEELS)]
+        const plain = [PLAIN.FRAME, PLAIN.SEAT, PLAIN.RUBBER, PLAIN.PACK, ...wheels(PLAIN.WHEELS)]
+        const count = parts => parts.reduce((sum, part) => sum + triangles(part), 0)
+        expect(count(plain)).toBeLessThan(3000)
+        expect(count(full)).toBeGreaterThan(5 * count(plain))
+        const union = boxes => boxes.reduce((all, box) => all.union(box), new THREE.Box3())
+        const pairs = [
+            [union([bounds(SEAT), ...ARMRESTS.map(position => bounds(ARMREST, position))]), bounds(PLAIN.SEAT)],
+            [bounds(PACK_PAINTED), bounds(PLAIN.PACK)],
+            [union([bounds(HANDLES), bounds(FOOTPLATES), ...CASTERS('tyre').map(([geometry, position, , rotation]) => bounds(geometry, position, rotation))]), bounds(PLAIN.RUBBER)],
+            ...SIDES.flatMap(side => ['metal', 'tyre'].map(part => [bounds(REAR_WHEELS[side][part]), bounds(PLAIN.WHEELS[side][part])])),
+        ]
+        for (const [near, far] of pairs) {
+            expect(near.min.distanceTo(far.min)).toBeLessThan(0.02)
+            expect(near.max.distanceTo(far.max)).toBeLessThan(0.02)
+        }
+        for (const part of plain) for (const name of ['position', 'normal', 'uv']) expect(part.attributes[name].array.every(Number.isFinite)).toBe(true)
     })
 })

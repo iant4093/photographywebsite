@@ -144,6 +144,73 @@ export function museumRelaxedClip(clip, { scene, pose, bones, seed = 0 }) {
     return result
 }
 
+const straightened = new WeakMap()
+
+// The captures stand with both knees bent. The same idle with the hips brought
+// up until the leg that has least to spare is all but straight, the feet where
+// they were: baked once per clip, so that it holds at any distance.
+export function museumTallIdle({ mixer, idle, bones, pose, tall = 0.985, most = 0.09, standScale = 1 }) {
+    const source = idle.getClip()
+    if (straightened.has(source)) return straightened.get(source)
+    const hips = bones.Hips
+    const legs = SIDES.map(side => ({ thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'],
+        ankle: new Vector3(), sole: new Quaternion(), plane: new Vector3(), hip: new Vector3() }))
+    const hipsName = source.tracks.find(track => /Hips\.position$/.test(track.name))?.name
+    if (!hipsName || legs.some(leg => !leg.thigh || !leg.knee || !leg.foot)) return source
+    const time = idle.time
+    const count = Math.max(12, Math.min(60, Math.ceil(source.duration * 8)))
+    const point = new Vector3()
+    const pose1 = index => {
+        idle.time = index / count * source.duration * 0.9999
+        mixer.update(0)
+        pose.refresh()
+        for (const leg of legs) {
+            pose.position(leg.foot, leg.ankle)
+            pose.orientation(leg.foot, leg.sole)
+            pose.position(leg.thigh, leg.hip)
+            pose.position(leg.knee, leg.plane).sub(leg.hip)
+            leg.plane.z += 0.12
+        }
+    }
+    let room = most / standScale
+    for (let index = 0; index <= count; index += 1) {
+        pose1(index)
+        for (const leg of legs) {
+            const length = tall * (pose.position(leg.knee, point).distanceTo(leg.hip) + point.distanceTo(leg.ankle))
+            const across = Math.hypot(leg.ankle.x - leg.hip.x, leg.ankle.z - leg.hip.z)
+            room = Math.min(room, leg.ankle.y + Math.sqrt(Math.max(0, length * length - across * across)) - leg.hip.y)
+        }
+    }
+    let result = source
+    if (room > 0.002) {
+        const start = pose.position(hips)
+        hips.position.y += 1
+        const unit = pose.position(hips).distanceTo(start) || 1
+        hips.position.y -= 1
+        const lift = new Vector3(0, room / unit, 0).applyQuaternion(pose.orientation(hips.parent).invert())
+        const bent = legs.flatMap(leg => [leg.thigh, leg.knee, leg.foot]).map(bone => ({ bone, name: `${bone.name}.quaternion`, values: [] }))
+        const times = []
+        const hipsValues = []
+        for (let index = 0; index <= count; index += 1) {
+            pose1(index)
+            hips.position.add(lift)
+            for (const leg of legs) {
+                pose.bendLimb(leg.thigh, leg.knee, leg.foot, leg.ankle, leg.plane)
+                pose.setOrientation(leg.foot, leg.sole)
+            }
+            times.push(index / count * source.duration)
+            hipsValues.push(...hips.position.toArray())
+            for (const { bone, values } of bent) values.push(...bone.quaternion.toArray())
+        }
+        const names = new Set([hipsName, ...bent.map(entry => entry.name)])
+        result = new AnimationClip(source.name, source.duration, [...source.tracks.filter(track => !names.has(track.name)),
+            new VectorKeyframeTrack(hipsName, times, hipsValues), ...bent.map(entry => new QuaternionKeyframeTrack(entry.name, times, entry.values))], source.blendMode)
+    }
+    idle.time = time
+    straightened.set(source, result)
+    return result
+}
+
 const loosened = new WeakMap()
 
 // Bakes the looser walk over `walk` (an action in `mixer`, beside `idle`),

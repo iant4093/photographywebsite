@@ -93,6 +93,29 @@ export function museumVeneerPanelTexture() {
         context.strokeStyle = '#c29a5a'
         context.lineWidth = 3
         context.strokeRect(band + 2, band + 2, width - 2 * band - 4, height - 2 * band - 4)
+        // Marquetry: a compass star in holly, box and ebony in the middle, a fan in every corner.
+        const [cx, cy] = [width / 2, height / 2]
+        const wedge = (angle, reach, half, colour) => {
+            context.fillStyle = colour
+            context.beginPath(); context.moveTo(cx, cy)
+            context.lineTo(cx + Math.cos(angle - half) * reach * 0.34, cy + Math.sin(angle - half) * reach * 0.34)
+            context.lineTo(cx + Math.cos(angle) * reach, cy + Math.sin(angle) * reach)
+            context.closePath(); context.fill()
+        }
+        context.fillStyle = '#2a180e'
+        context.beginPath(); context.arc(cx, cy, 66, 0, Math.PI * 2); context.fill()
+        for (const [ring, line] of [[66, 4], [58, 1.5]]) { context.strokeStyle = '#c29a5a'; context.lineWidth = line; context.beginPath(); context.arc(cx, cy, ring, 0, Math.PI * 2); context.stroke() }
+        for (const [count, reach, half, offset] of [[16, 34, 0.3, Math.PI / 16], [8, 46, 0.42, Math.PI / 8], [8, 57, 0.52, 0]]) for (let ray = 0; ray < count; ray += 1) {
+            const angle = offset + ray / count * Math.PI * 2
+            wedge(angle, reach, half, '#e2c48c')
+            wedge(angle, reach, -half, count === 8 && !offset ? '#8a4a26' : '#5c351c')
+        }
+        for (const sx of [0, 1]) for (const sy of [0, 1]) for (let rib = 0; rib < 6; rib += 1) {
+            const [x, y] = [sx ? width - band - 6 : band + 6, sy ? height - band - 6 : band + 6]
+            const from = (sx ? Math.PI : 0) + (sx === sy ? 0 : -Math.PI / 2) + (sx && !sy ? Math.PI : 0) + (!sx && sy ? 0 : 0)
+            context.fillStyle = rib % 2 ? '#d9b980' : '#7a4524'
+            context.beginPath(); context.moveTo(x, y); context.arc(x, y, 44, from + rib * Math.PI / 12, from + (rib + 1) * Math.PI / 12); context.closePath(); context.fill()
+        }
         // Varnish bloom: lighter toward the top, darker toward the skirting.
         const bloom = context.createLinearGradient(0, 0, 0, height)
         bloom.addColorStop(0, 'rgba(255, 226, 180, 0.10)')
