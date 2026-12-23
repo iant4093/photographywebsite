@@ -1113,6 +1113,9 @@ function Holotable({ quality, scope, active, life }) {
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), [])
     const starMaterial = useMemo(() => new THREE.PointsMaterial({ size: 0.035, map: glowTexture(1.6), vertexColors: true, transparent: true, opacity: 0.9,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false }), [])
+    // The same stars seen from among them.
+    const chartMaterial = useMemo(() => { const material = starMaterial.clone(); material.size = 0.13; material.opacity = 1; return material }, [starMaterial])
+    useEffect(() => () => chartMaterial.dispose(), [chartMaterial])
     const models = useHoloModels(quality)
     const season = useSeason()
     const flashMaterial = useGlowSprite('#7fe9ff')
@@ -1196,7 +1199,7 @@ function Holotable({ quality, scope, active, life }) {
         <mesh geometry={pedestal} material={hullDark} />
         <mesh geometry={kick} material={cyan} />
         <mesh material={table} position={[0, 0.813, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.4, 6, Math.PI / 6]} /></mesh>
-        <points ref={chart} geometry={models.galaxy} material={starMaterial} position={[0, 1.75, 0]} rotation={[0.08, 0, 0.05]} visible={false} frustumCulled={false} />
+        <points ref={chart} geometry={models.galaxy} material={chartMaterial} position={[0, 1.75, 0]} rotation={[0.08, 0, 0.05]} visible={false} frustumCulled={false} />
         <LightBeam from={[0, 0.82, 0]} to={[0, 1.6, 0]} radiusFrom={0.95} radiusTo={0.6} color="#5fe4ff" opacity={0.2} />
         <group ref={display} position={[0, 1.24, 0]}>
             {/* The planet outside, its rings and a moon. */}

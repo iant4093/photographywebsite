@@ -257,14 +257,14 @@ const deckMarksTexture = () => paintedTexture('lair-deck-marks', 1024, (context,
     stencil('STORES', 6.3, -11.6, 0.6, pale)
     // Behind the desk: a keep-clear zone hatched before the great screen, and the watch's own circuit, walked bare.
     context.save()
-    context.beginPath(); context.rect(-4.9, -21.4, 9.8, 1.5); context.clip()
+    context.beginPath(); context.rect(-3.1, -21.4, 6.2, 1.5); context.clip()
     context.strokeStyle = 'rgba(214,160,34,0.8)'
     context.lineWidth = 0.13
     for (let x = -7; x < 7; x += 0.52) { context.beginPath(); context.moveTo(x, -19.9); context.lineTo(x + 1.5, -21.4); context.stroke() }
     context.restore()
     context.strokeStyle = 'rgba(214,160,34,0.9)'
     context.lineWidth = 0.1
-    context.strokeRect(-4.9, -21.4, 9.8, 1.5)
+    context.strokeRect(-3.1, -21.4, 6.2, 1.5)
     for (let index = 0; index < 60; index += 1) { const u = random() * 2 - 1; spill(u * 5.6, -17.4 + 0.9 * u * u, 0.4 + random() * 0.5, '196,186,170', 0.07, 0.8) }
     stencil('FUEL', -4.35, -20.2, 0.62, pale)
     stencil('WASTE', 4.2, -20.2, 0.55, pale)

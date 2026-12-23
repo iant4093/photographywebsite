@@ -722,15 +722,15 @@ void main() {
     }
     float fade = covered * smoothstep(-0.2, 0.6, vAt.y);
     // Above them in the haze: the whale whose far-off call is heard, on its long way round, and shoals like drifting smoke.
-    vec2 w = vec2(ridgeAlong(around, 2.2 + time * 0.011), vAt.y - 10.2 - 0.7 * sin(time * 0.13));
+    vec2 w = vec2(ridgeAlong(around, 2.2 + time * 0.011), vAt.y - 12.0 - 0.7 * sin(time * 0.13)) / 1.35;
     if (abs(w.x) < 9.0 && abs(w.y) < 3.0) {
         w.y -= 0.35 * sin(time * 0.7 + w.x * 0.35) * smoothstep(1.0, -8.0, w.x);
         float girth = w.x > 0.0 ? sqrt(max(0.0, 1.0 - pow(w.x / 5.2, 2.0))) : pow(max(0.0, 1.0 + w.x / 8.0), 1.3);
         float whale = smoothstep(0.25, -0.1, abs(w.y) - 1.25 * girth) * step(-7.4, w.x);
         whale = max(whale, smoothstep(0.2, 0.0, abs(w.x + 7.6 - 0.35 * abs(w.y)) - 0.35) * step(abs(w.y), 1.25));
         whale = max(whale, smoothstep(0.15, 0.0, abs(w.x - 1.5 + (w.y + 1.0) * -0.9) - 0.4) * step(w.y, -0.8) * step(-2.3, w.y));
-        colour = mix(fogColor * 0.42, colour, fade);
-        fade = max(fade, whale * 0.62);
+        colour = mix(colour, fogColor * 0.16, whale * (1.0 - fade));
+        fade = max(fade, whale * 0.8);
     }
     for (int shoal = 0; shoal < 3; shoal += 1) {
         float k = float(shoal);
@@ -740,7 +740,7 @@ void main() {
         vec2 cell = s * vec2(2.2, 4.4) - vec2(0.0, sin(s.x * 0.8 + time)); vec2 f = fract(cell) - 0.5;
         float speck = step(0.45, kitHash(vec3(floor(cell), k))) * smoothstep(0.42, 0.2, length(f * vec2(1.0, 1.9)));
         float seen = speck * smoothstep(0.0, 0.4, body) * 0.75;
-        colour = mix(colour, fogColor * 1.9, seen * (1.0 - fade));
+        colour = mix(colour, fogColor * 3.4 + vec3(0.02, 0.05, 0.05), seen * (1.0 - fade));
         fade = max(fade, seen);
     }
     if (fade < 0.02) discard;
@@ -885,7 +885,7 @@ function BoatAbove() {
         boat.current.position.set(Math.cos(round) * 9.5, 20 + 0.22 * Math.sin(t * 0.8), -12 + Math.sin(round) * 10)
         boat.current.rotation.set(0.05 * Math.sin(t * 0.8 + 0.7), Math.atan2(-Math.sin(round) * 9.5, Math.cos(round) * 10), 0.07 * Math.sin(t * 0.63))
         // Two or three strokes, then a rest: catch, long pull, feather back.
-        const working = THREE.MathUtils.smoothstep(Math.sin(t * 0.3 + 1), -0.75, -0.4)
+        const working = THREE.MathUtils.smoothstep(Math.sin(t * 0.55 + 1), -0.9, -0.6)
         const stroke = t * 2.1
         const swing = 0.5 * Math.sin(stroke) * working
         const dip = (0.1 + 0.14 * Math.cos(stroke)) * working
@@ -1709,7 +1709,7 @@ function WokenOctopus({ active }) {
         const { charge } = pair
         reefGuests.pair = charge
         glow.current.visible = charge > 0.01
-        light.opacity = charge * (0.5 + 0.3 * Math.sin(clock.elapsedTime * 2.6))
+        light.opacity = charge * (0.17 + 0.15 * Math.sin(clock.elapsedTime * 2.6))
         glow.current.scale.setScalar(1 + 0.03 * charge * Math.sin(clock.elapsedTime * 2.6 + 1))
     })
     return <group userData={{ dynamic: true }}>
