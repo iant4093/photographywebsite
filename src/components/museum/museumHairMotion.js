@@ -33,7 +33,7 @@ function hairWeights(mesh, head, skull) {
         const below = smoothstep(skull.y - point.y, .02, .30)
         const out = smoothstep(point.distanceTo(skull), .105, .19)
         const behind = smoothstep(skull.z - point.z, .04, .14)
-        let weight = Math.max(below, out * (.55 + .45 * behind))
+        let weight = Math.max(below, .4 * out * (.55 + .45 * behind))
         // Hair resting on the back already follows the spine.
         weight *= .35 + .65 * onHead
         weight *= 1 - smoothstep(onFace, .02, .2)
@@ -49,10 +49,13 @@ function hairWeights(mesh, head, skull) {
 // across or aslant. For every vertex, how far across the strands of its card it is
 // and how far along them (in texture widths), found from where the card leads away from
 // the crown. Shading that breaks the light into strands follows it; laid over
-// the texture's own axes it drew bars across half the cards.
-export function museumHairGrain(geometry, crown) {
+// the texture's own axes it drew bars across half the cards. The third number is how
+// far across the card itself (m): some cards wear a sliver of the texture stretched
+// wide, and shaded by the texture alone they were smooth planks. `place` takes the
+// geometry's points to where they are, in metres.
+export function museumHairGrain(geometry, crown, place = new Matrix4()) {
     const { position, uv } = geometry.attributes
-    if (!uv) return new Float32Array(position.count * 2)
+    if (!uv) return new Float32Array(position.count * 3)
     const index = geometry.index
     const count = index ? index.count : position.count
     const at = slot => (index ? index.getX(slot) : slot)
@@ -66,11 +69,30 @@ export function museumHairGrain(geometry, crown) {
         card[root(at(slot + 2))] = root(at(slot))
     }
     const point = new Vector3()
-    const away = Float32Array.from({ length: position.count }, (_, vertex) => point.fromBufferAttribute(position, vertex).distanceTo(crown))
+    const away = Float32Array.from({ length: position.count }, (_, vertex) => point.fromBufferAttribute(position, vertex).applyMatrix4(place).distanceTo(crown))
+    const facing = new Float32Array(position.count * 3)
+    const middle = new Float32Array(position.count * 4)
+    const corners = [new Vector3(), new Vector3(), new Vector3()]
     const alongU = new Float32Array(position.count)
     const alongV = new Float32Array(position.count)
     for (let slot = 0; slot < count; slot += 3) {
         const [a, b, c] = [at(slot), at(slot + 1), at(slot + 2)]
+        const [p, q, r] = corners.map((corner, index) => corner.fromBufferAttribute(position, [a, b, c][index]).applyMatrix4(place))
+        const of = root(a)
+        for (const corner of corners) {
+            middle[of * 4] += corner.x
+            middle[of * 4 + 1] += corner.y
+            middle[of * 4 + 2] += corner.z
+            middle[of * 4 + 3] += 1
+        }
+        q.sub(p)
+        r.sub(p)
+        q.cross(r)
+        // (Both faces of a card may be there: whichever way they are wound, they face one way.)
+        const same = facing[of * 3] * q.x + facing[of * 3 + 1] * q.y + facing[of * 3 + 2] * q.z < 0 ? -1 : 1
+        facing[of * 3] += same * q.x
+        facing[of * 3 + 1] += same * q.y
+        facing[of * 3 + 2] += same * q.z
         const [u1, v1, u2, v2] = [uv.getX(b) - uv.getX(a), uv.getY(b) - uv.getY(a), uv.getX(c) - uv.getX(a), uv.getY(c) - uv.getY(a)]
         const area = u1 * v2 - u2 * v1
         if (Math.abs(area) < 1e-12) continue
@@ -80,13 +102,19 @@ export function museumHairGrain(geometry, crown) {
         alongU[card0] += sign * ((away[b] - away[a]) * v2 - (away[c] - away[a]) * v1)
         alongV[card0] += sign * ((away[c] - away[a]) * u1 - (away[b] - away[a]) * u2)
     }
-    const grain = new Float32Array(position.count * 2)
+    const grain = new Float32Array(position.count * 3)
+    const across = new Vector3()
+    const normal = new Vector3()
     for (let vertex = 0; vertex < position.count; vertex += 1) {
         const of = root(vertex)
         const length = Math.hypot(alongU[of], alongV[of])
         const [u, v] = length > 1e-9 ? [alongU[of] / length, alongV[of] / length] : [0, 1]
-        grain[vertex * 2] = uv.getX(vertex) * v - uv.getY(vertex) * u
-        grain[vertex * 2 + 1] = uv.getX(vertex) * u + uv.getY(vertex) * v
+        grain[vertex * 3] = uv.getX(vertex) * v - uv.getY(vertex) * u
+        grain[vertex * 3 + 1] = uv.getX(vertex) * u + uv.getY(vertex) * v
+        // Across the card: square to the way it leads from the crown, in its own plane.
+        normal.fromArray(facing, of * 3).normalize()
+        across.fromArray(middle, of * 4).divideScalar(middle[of * 4 + 3] || 1).sub(crown).cross(normal).normalize()
+        grain[vertex * 3 + 2] = point.fromBufferAttribute(position, vertex).applyMatrix4(place).dot(across)
     }
     return grain
 }
@@ -97,8 +125,8 @@ function sway(material, uniforms) {
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
 attribute float hairSway;
-attribute vec2 hairGrain;
-varying vec2 vHairGrain;
+attribute vec3 hairGrain;
+varying vec3 vHairGrain;
 uniform vec3 hairTrail;
 uniform vec3 hairSwing;
 uniform vec3 hairPivot;
@@ -111,9 +139,10 @@ varying float vHairDepth;`)
 {
     vec3 fromPivot = transformed - hairPivot;
     vec3 moved = hairSway * (hairTrail + cross(hairSwing, fromPivot));
+    // (A slow change of phase across the head: neighbouring cards keep together.)
     // Strands do not move as one sheet: each lock flutters on its own phase,
     // most at the ends, more while the hair is in motion.
-    float phase = dot(position * hairFlutter.z, vec3(5.9, 1.7, 4.3)) * 6.2831;
+    float phase = dot(position * hairFlutter.z, vec3(2.6, 0.9, 2.1)) * 6.2831;
     float tip = hairSway * hairSway;
     moved += tip * hairFlutter.x * vec3(sin(hairFlutter.y * 5.1 + phase), .35 * sin(hairFlutter.y * 3.7 + phase * 1.7),
         cos(hairFlutter.y * 4.3 + phase * 1.3));
@@ -144,7 +173,7 @@ varying float vHairDepth;`)
         // head of hair, and break that light into strands.
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>
-varying vec2 vHairGrain;
+varying vec3 vHairGrain;
 varying vec3 vHairOut;
 varying float vHairDepth;
 float hairNoise(float x) {
@@ -159,10 +188,12 @@ diffuseColor.a = smoothstep(0.1, 0.66, diffuseColor.a);`)
             .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 float hairWave = vHairGrain.y * 9.0;
 float hairStrand = 0.55 * hairNoise(vHairGrain.x * 170.0 + 0.7 * sin(hairWave)) + 0.45 * hairNoise(vHairGrain.x * 410.0 - 0.5 * sin(hairWave * 1.7));
+float hairWide = vHairGrain.z + 0.0012 * sin(hairWave * 2.3);
+hairStrand = 0.5 * hairStrand + 0.5 * (0.55 * hairNoise(hairWide * 640.0) + 0.45 * hairNoise(hairWide * 1500.0));
 // Darker where locks part and down between them.
 float hairShade = mix(0.62, 1.16, smoothstep(0.15, 0.85, hairStrand)) * mix(0.66, 1.0, smoothstep(0.082, 0.122, vHairDepth));
 // And in locks a few to a card: swung apart, a card was one smooth plank.
-float hairLock = hairNoise(vHairGrain.x * 52.0 + 0.9 * sin(hairWave * 0.6)) * 0.6 + hairNoise(vHairGrain.x * 23.0 + 4.0) * 0.4;
+float hairLock = hairNoise(hairWide * 170.0 + 0.9 * sin(hairWave * 0.6)) * 0.6 + hairNoise(vHairGrain.x * 23.0 + 4.0) * 0.4;
 hairShade *= mix(0.5, 1.22, smoothstep(0.2, 0.8, hairLock));
 diffuseColor.rgb *= hairShade;
 roughnessFactor = mix(0.62, 0.36, hairStrand);`)
@@ -190,9 +221,9 @@ material.specularF90 *= 0.25;
     material.customProgramCacheKey = () => 'museum-hair-sway'
 }
 
-// The crown of the head in the mesh's own (undeformed) space.
-function crownIn(mesh, skull) {
-    return mesh.worldToLocal(skull.clone().add(new Vector3(0, .1, -.02)))
+// Takes a mesh's points to where they stand in the pose it was bound in.
+function inPlace({ skeleton, bindMatrix }) {
+    return new Matrix4().multiplyMatrices(skeleton.bones[0].matrixWorld, skeleton.boneInverses[0]).multiply(bindMatrix)
 }
 
 // Hair trails the head as a damped spring for position and turn, and droops
@@ -211,6 +242,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     const skullRest = headPosition.clone().add(new Vector3(0, .085, .005))
     const skullLocal = skullRest.clone().sub(headPosition).applyQuaternion(headRest.clone().invert())
     const restDown = DOWN.clone().applyQuaternion(headRest.clone().invert())
+    const crown = skullRest.clone().add(new Vector3(0, .1, -.02))
     let longest = 0
     const uniforms = { hairTrail: { value: new Vector3() }, hairSwing: { value: new Vector3() }, hairPivot: { value: new Vector3() },
         hairFlutter: { value: new Vector3() }, hairUp: { value: new Vector3(0, 1, 0) },
@@ -220,7 +252,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
         const result = hairWeights(mesh, head, skullRest)
         longest = Math.max(longest, result.longest)
         if (!mesh.geometry.getAttribute('hairSway')) mesh.geometry.setAttribute('hairSway', new BufferAttribute(result.weights, 1))
-        if (!mesh.geometry.getAttribute('hairGrain')) mesh.geometry.setAttribute('hairGrain', new BufferAttribute(museumHairGrain(mesh.geometry, crownIn(mesh, skullRest)), 2))
+        if (!mesh.geometry.getAttribute('hairGrain')) mesh.geometry.setAttribute('hairGrain', new BufferAttribute(museumHairGrain(mesh.geometry, crown, inPlace(mesh)), 3))
         mesh.material = mesh.material.clone()
         // One pass for both sides (lit from the way out of the hair, they
         // hardly differ), and one shader for the solid core and the soft edges:
