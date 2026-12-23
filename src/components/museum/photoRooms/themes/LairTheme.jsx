@@ -254,6 +254,8 @@ const deckMarksTexture = () => paintedTexture('lair-deck-marks', 1024, (context,
     stencil('COMMAND', 0, -4.35, 0.55, pale)
     stencil('SILO', -6.4, -11.6, 0.8, pale)
     stencil('STORES', 6.3, -11.6, 0.6, pale)
+    stencil('FUEL', -4.35, -20.2, 0.62, pale)
+    stencil('WASTE', 4.2, -20.2, 0.55, pale)
     // Arrows: to the silo, and on to the desk.
     context.fillStyle = pale
     for (const [x, z, turn] of [[-7.7, -11.6, -Math.PI / 2], [0, -5.0, 0]]) {
@@ -264,7 +266,7 @@ const deckMarksTexture = () => paintedTexture('lair-deck-marks', 1024, (context,
     // Boxes taped out for the torpedo and the cases.
     context.strokeStyle = 'rgba(226,170,40,0.85)'
     context.lineWidth = 0.09
-    for (const [x, z, w, h] of [[-5.6, -6.8, 2.3, 4.2], [5.75, -7.0, 2.4, 3.6]]) {
+    for (const [x, z, w, h] of [[-5.6, -6.8, 2.3, 4.2], [5.75, -7.0, 2.4, 3.6], [-6.55, -20.2, 2.7, 2.7], [6.55, -20.2, 2.7, 2.7]]) {
         for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
             context.beginPath()
             context.moveTo(x + sx * w / 2, z + sz * (h / 2 - 0.7)); context.lineTo(x + sx * w / 2, z + sz * h / 2); context.lineTo(x + sx * (w / 2 - 0.7), z + sz * h / 2)

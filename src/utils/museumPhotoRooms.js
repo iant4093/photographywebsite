@@ -124,8 +124,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
             sun: '#ffdcb4', sunIntensity: 0.95, sunPosition: [14, 13, -30] },
         // The ceiling's light panels first, then the crew stations' screens.
         points: [
-            { position: [0, 5.6, -5.6], color: '#d8e8ff', intensity: 30, distance: 14 },
-            { position: [0, 5.6, -13.0], color: '#d8e8ff', intensity: 30, distance: 14 },
+            { position: [0, 4.5, -5.6], color: '#d8e8ff', intensity: 24, distance: 14 },
+            { position: [0, 4.5, -13.0], color: '#d8e8ff', intensity: 24, distance: 14 },
             { position: [-5.4, 2.4, -9.85], color: '#4fc8ff', intensity: 10, distance: 8 },
             { position: [5.4, 2.4, -9.85], color: '#4fc8ff', intensity: 10, distance: 8 },
         ],
@@ -342,7 +342,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         points: [
             { position: [-10.6, 1.5, -7.1], color: '#ffb878', intensity: 8, distance: 9 },
             { position: [10.6, 1.5, -7.1], color: '#ffb878', intensity: 8, distance: 9 },
-            { position: [-4.7, 1.25, -16.8], color: '#ffd28a', intensity: 2.6, distance: 5 },
+            { position: [-4.7, 1.25, -16.8], color: '#ffd28a', intensity: 1.7, distance: 5 },
             { position: [10.2, 1.5, -17.4], color: '#ffb878', intensity: 8, distance: 9 },
         ],
     },

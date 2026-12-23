@@ -15,7 +15,7 @@ import { useSwimmers } from './ReefSwimmerSet'
 import { ReefSwimmers } from './ReefSwimmers'
 import { StaticBatch } from './LairReefBatch'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { useDaylight, useSeason } from './roomAmbience'
+import { prefersReducedMotion, useDaylight, useSeason } from './roomAmbience'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
 import { pinnacleGeometry, wreckGeometry, wreckMatrix } from './ReefDeep'
@@ -556,7 +556,7 @@ const kelpForest = index => prebuilt(`reef-kelp:${index}`, () => giantKelpGeomet
 function Kelp({ quality }) {
     const geometries = useMemo(() => KELP_HEIGHTS.map((_, index) => kelpForest(index)), [])
     const material = useMemo(() => swayMaterial({ vertexColors: true, roughness: 0.6, side: THREE.DoubleSide, emissive: '#26380e', emissiveIntensity: 0.7 },
-        { amount: 0.005, speed: 0.8 }), [])
+        { amount: 0.012, speed: 0.8 }), [])
     useShaderTime([material])
     useLayoutEffect(() => () => material.dispose(), [material])
     const items = useMemo(() => {
@@ -676,8 +676,8 @@ function Corals({ quality, planters }) {
             brain: new THREE.MeshStandardMaterial({ map: brain, ...reliefMaps(brain, { strength: 2.2, roughness: [0.9, 0.6] }) }),
             // Coral: polyp pits and a chalky, mottled skin.
             solid: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: '#1a1020', emissiveIntensity: 0.3 }), 'stone', CORAL),
-            fan: swayMaterial({ map: fan, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.7 }, { amount: 0.12, speed: 0.6 }),
-            anemone: swayMaterial({ vertexColors: true, roughness: 0.5, emissive: '#2a0a20', emissiveIntensity: 0.6 }, { amount: 0.9, speed: 1.4 }),
+            fan: swayMaterial({ map: fan, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.7 }, { amount: 0.3, speed: 0.6 }),
+            anemone: swayMaterial({ vertexColors: true, roughness: 0.5, emissive: '#2a0a20', emissiveIntensity: 0.6 }, { amount: 1.7, speed: 1.4 }),
         }
     }, [])
     useShaderTime([materials.fan, materials.anemone])
@@ -821,6 +821,49 @@ function Vents({ quality }) {
             <Particles kind="bubble" count={quality === 'high' ? 50 : 22} low={[x - 0.15, 1.2 * scale, z - 0.15]} high={[x + 0.15, 16, z + 0.15]} size={0.14} speed={1.6}
                 color="#d8fbff" opacity={0.75} seed={20 + index} />
         </group>)}
+    </group>
+}
+
+// Far overhead, against the brightest of the water: the underside of a rowing
+// boat, riding the swell, its oars dipping now and then to hold it there and
+// a line let down from the bow.
+function BoatAbove() {
+    const { hull, oar, dark } = useMemo(() => {
+        const hull = new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2)
+        const position = hull.getAttribute('position')
+        for (let index = 0; index < position.count; index += 1) {
+            const [x, y, z] = [position.getX(index), position.getY(index), position.getZ(index)]
+            // Fine at the bow, cut square at the stern, a keel down the middle.
+            const fore = z > 0 ? 1 - 0.5 * z * z : 1
+            position.setXYZ(index, x * 1.0 * fore, y * 0.62 - 0.12 * Math.exp(-((x / 0.09) ** 2)), Math.max(z, -0.72) * 3.0)
+        }
+        const oar = mergeGeometries([new THREE.CylinderGeometry(0.035, 0.035, 2.6, 6).rotateZ(Math.PI / 2).translate(1.3, 0, 0), new THREE.BoxGeometry(0.8, 0.03, 0.24).translate(2.8, 0, 0)])
+        return { hull, oar, dark: new THREE.MeshBasicMaterial({ color: '#0c3440', fog: false, side: THREE.DoubleSide }) }
+    }, [])
+    useLayoutEffect(() => () => { hull.dispose(); oar.dispose(); dark.dispose() }, [hull, oar, dark])
+    const line = useMemo(() => new THREE.CylinderGeometry(0.014, 0.014, 5.5, 4).translate(0.12, -2.8, 2.5), [])
+    useLayoutEffect(() => () => line.dispose(), [line])
+    const boat = useRef(null)
+    const oars = useRef([])
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    const sky = useDaylight()
+    useFrame(({ clock }) => {
+        if (!boat.current) return
+        const t = clock.elapsedTime * (reduced ? 0.3 : 1)
+        boat.current.position.set(-2.6 + 1.5 * Math.sin(t * 0.045), 21 + 0.22 * Math.sin(t * 0.8), -14.5 + 1.1 * Math.sin(t * 0.06 + 1))
+        boat.current.rotation.set(0.05 * Math.sin(t * 0.8 + 0.7), 0.9 + 0.2 * Math.sin(t * 0.05), 0.07 * Math.sin(t * 0.63))
+        // Two or three strokes, then a rest: catch, long pull, feather back.
+        const working = THREE.MathUtils.smoothstep(Math.sin(t * 0.21), -0.1, 0.25)
+        const stroke = t * 2.1
+        const swing = 0.5 * Math.sin(stroke) * working
+        const dip = (0.1 + 0.14 * Math.cos(stroke)) * working
+        oars.current.forEach((oar, index) => oar?.rotation.set(0, index ? Math.PI + swing : -swing, -dip, 'YXZ'))
+        dark.color.setRGB(0.012, 0.05, 0.065).multiplyScalar(1.35 - 1.1 * sky.night)
+    })
+    return <group ref={boat} name="reef-boat">
+        <mesh geometry={hull} material={dark} />
+        <mesh geometry={line} material={dark} />
+        {[0, 1].map(index => <group key={index} ref={element => { oars.current[index] = element }} position={[index ? -0.85 : 0.85, 0.05, -0.1]}><mesh geometry={oar} material={dark} /></group>)}
     </group>
 }
 
@@ -1325,7 +1368,7 @@ function SeaGrass({ quality, theme }) {
     // Full tufts where a visitor wades; thinner ones beyond the glass.
     const [geometry, thin] = useMemo(() => [prebuilt('reef-seagrass', () => seagrassGeometry(7)), prebuilt('reef-seagrass-thin', () => seagrassGeometry(11, 5))], [])
     const material = useMemo(() => swayMaterial({ vertexColors: true, roughness: 0.7, side: THREE.DoubleSide, emissive: '#0c2410', emissiveIntensity: 0.45 },
-        { amount: 0.5, speed: 1.0 }), [])
+        { amount: 1.15, speed: 1.0 }), [])
     useShaderTime([material])
     useLayoutEffect(() => () => material.dispose(), [material])
     const [items, beyond] = useMemo(() => {
@@ -1722,6 +1765,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
             <BrassFrame screen={world.screen} photo={photo} portal={world.print} brass={brass} dark={dark} />
         </StaticBatch>
         <FarReef />
+        <BoatAbove />
         <Kelp quality={quality} />
         <Boulders quality={quality} />
         <Corals quality={quality} planters={planters} />
