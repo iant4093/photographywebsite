@@ -15,7 +15,7 @@ const GLINT_MATERIAL = new MeshBasicMaterial({ color: '#fffaf2', transparent: tr
 // straight crops already have their strands painted in). The rest show such a
 // scalp between their locks.
 export const MUSEUM_CROPPED_HAIR = Object.freeze({ m007_head: [.036, 1], m025_head: [.14, .22], m001_head: [.36, .16],
-    m008_head: [.12, .3], m002_head: [.12, .3], f014_head: [.04, .2], f003_head: [.1, .2], f008_head: [.1, .2] })
+    m008_head: [.12, .3], m002_head: [.12, .3], f014_head: [.04, .2], f003_head: [.1, .2], f008_head: [.1, .2], f018_head: [.13, .14] })
 
 const CROP_HEAD = /* glsl */`
 uniform vec2 cropHair;
@@ -102,10 +102,19 @@ if (cropHair.x > 0.0) {
     // The tips catch a little light of their own, or black hair is a hole.
     diffuseColor.rgb = mix(diffuseColor.rgb, (diffuseColor.rgb + vec3(0.021, 0.017, 0.015) * cropHair.y) * (1.0 + 1.5 * tufts), cropMask);
 }
+// Long hair and ponytails have a solid body modelled on to the head, drawn in a
+// corner of its picture, beside the neck and darker than it. It shows between
+// the swinging cards, and lit as skin it was a smooth pink plank.
+if (isHead && bodyDetail.z < 0.5 && cropHair.x > 0.0 && vMapUv.x > 0.345 && vMapUv.y > 0.6) {
+    float solid = 1.0 - smoothstep(cropHair.x * 1.1, cropHair.x * 1.7, dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722)));
+    cropMask = max(cropMask, solid);
+    float combed = cropNap(vec2(vMapUv.x + 0.4 * vMapUv.y, vMapUv.y * 0.16), 640.0) + cropNap(vec2(vMapUv.x + 0.4 * vMapUv.y, vMapUv.y * 0.12), 210.0);
+    diffuseColor.rgb *= mix(1.0, 0.62 * (1.0 + 0.8 * combed), solid);
+}
 // Cloth: threads over and under (a twill, leaning), which fade before they get
 // finer than a pixel. The photographed clothes are soft up close without them.
 bodyWeave = 0.0;
-bodySkin = bodyDetail.x;
+bodySkin = bodyDetail.x * (1.0 - cropMask);
 if (bodyDetail.y > 0.0) {
     // Bare arms and hands share the clothes' picture: told apart by colour.
     vec3 tone = diffuseColor.rgb + 0.004;
