@@ -96,7 +96,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         // Where it is: planted (on its ball or its heel), stepping, or swinging with the clip.
         placed: new Vector3(), pin: new Vector3(), onBall: true, facing: 0, planted: true, tired: false, hop: 0,
         from: new Vector3(), fromFacing: 0, step: 1, reached: 1, duration: config.duration, brace: 0,
-        away: 0, turned: 0,
+        away: 0, turned: 0, under: 0,
         // What was drawn last, eased out of when the rules change.
         drawnY: 0, drawnSole: new Quaternion(), carry: 0, goal: new Vector3(),
     }))
@@ -343,7 +343,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         // the air, dancing); `standing` how much of the pose is standing rather
         // than striding. `braking` has the visitor coming to a stop, `vx`, `vz`
         // are its speed across the floor (m/s), `cycle` its count of strides. Runs once the rig is posed and turned.
-        update(delta, amount, { standing = 1, braking = false, vx = 0, vz = 0, cycle = 0, shorten = 1, slide = 0 } = {}) {
+        update(delta, amount, { standing = 1, braking = false, vx = 0, vz = 0, cycle = 0, shorten = 1, slide = 0, floor = null, ground = 0 } = {}) {
             lead.slide = Math.abs(slide) > 0.02 ? slide : 0
             lead.shorten = shorten
             state.weight = amount
@@ -410,7 +410,14 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             state.slip = Math.max(feet[0].away, feet[1].away)
             // The knees take a stop, and give a little for a leg at full stretch.
             const sunk = sink.step(state.standing && braking ? config.brakeDip * smoothstep(speed, 0.3, 2.6) : 0, delta)
-            const quiet = state.standing && state.stepping < 0 && standing > 0.995 && Math.abs(sunk) + drop < 0.0005
+            // What each shoe stands on, or is about to, against what the body does.
+            let uneven = false
+            for (const foot of feet) {
+                const under = floor ? Math.max(floor(foot.placed.x, foot.placed.z), floor(foot.placed.x + foot.wantedBall.x - foot.wanted.x, foot.placed.z + foot.wantedBall.z - foot.wanted.z)) - ground : 0
+                foot.under = foot.planted ? under : damp(foot.under, under, under > foot.under ? 30 : 12, delta)
+                uneven ||= Math.abs(foot.under) > 0.001
+            }
+            const quiet = !uneven && state.standing && state.stepping < 0 && standing > 0.995 && Math.abs(sunk) + drop < 0.0005
             if (quiet && !standsTall && state.slip < 0.0015 && feet.every(atRest)) return
 
             applied = true
@@ -469,6 +476,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
                     offset.copy(side).applyAxisAngle(up, facing)
                     target.premultiply(turn.setFromAxisAngle(offset, pitch))
                 }
+                height += foot.under / standScale
                 foot.goal.set(goal.x, height, goal.z).lerp(foot.ankle, 1 - amount)
                 foot.sole.slerp(target, amount)
                 pose.position(foot.thigh, point)

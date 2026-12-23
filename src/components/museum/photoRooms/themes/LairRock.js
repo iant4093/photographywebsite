@@ -116,19 +116,26 @@ export function rockSurface(width, height, seed, depth = 0.9, perMetre = 4) {
 // with a dark cleft where one gives way to the other. Projected along
 // whichever way the rock faces, so nothing stretches down a steep side.
 // `at` is the fragment's place in the room.
+// (Whatever changes slowly across the rock is worked out at its vertices, a
+// few to the metre, and only the fine grain at every pixel.)
 export function rockSkin(shader, at) {
+    shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vRockLow;\n${shader.vertexShader.includes('float kitNoise') ? '' : GLSL_NOISE}`)
+        .replace('// rock-low', `vRockLow = vec3(kitNoise(${at} * vec3(0.17, 0.5, 0.17) + 3.0) * 0.62 + kitNoise(${at} * vec3(0.55, 1.1, 0.55) + 20.0) * 0.38, kitNoise(${at} * 1.7), kitNoise(${at} * 0.9 + 7.0));`)
     shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRockLow;')
         .replace('#include <map_fragment>', `vec3 rockAt = ${at};
 vec3 rockFace = inverseTransformDirection(normalize(vNormal), viewMatrix);
-float rockBand = kitNoise(rockAt * vec3(0.17, 0.5, 0.17) + 3.0) * 0.62 + kitNoise(rockAt * vec3(0.55, 1.1, 0.55) + 20.0) * 0.38;
+float rockBand = vRockLow.x;
 float rockChips = smoothstep(0.575, 0.6, rockBand);
 float rockCleft = smoothstep(0.045, 0.0, abs(rockBand - 0.585));
-vec3 rockWay = abs(rockFace) + 0.16 * (kitNoise(rockAt * 1.7) - 0.5);
+vec3 rockWay = abs(rockFace) + 0.16 * (vRockLow.y - 0.5);
 vec2 rockUv = rockWay.y > max(rockWay.x, rockWay.z) ? rockAt.xz : rockWay.x > rockWay.z ? rockAt.zy : rockAt.xy;
 rockUv *= rockChips > 0.5 ? 0.16 : 0.05;
 vec3 rockTone = texture2D(map, rockUv).rgb;
 // The slabs are quiet: an even tone, weathered in broad stains, with a fine tooth.
-float rockStain = kitNoise(rockAt * 0.9 + 7.0) * 0.6 + kitNoise(rockAt * 5.0) * 0.25 + kitNoise(rockAt * 23.0) * 0.15;
+float rockGrain = kitNoise(rockAt * 5.0);
+float rockStain = vRockLow.z * 0.6 + rockGrain * 0.25 + (vViewPosition.z < 9.0 ? kitNoise(rockAt * 23.0) : 0.5) * 0.15;
 rockTone = mix(mix(rockTone, vec3(0.052, 0.042, 0.037), 0.62) * (0.45 + 1.1 * rockStain), rockTone, rockChips);
 diffuseColor.rgb *= rockTone * (1.0 - 0.8 * rockCleft);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * texture2D(roughnessMap, rockUv).g;')
@@ -161,33 +168,42 @@ return second - nearest;
 export function lavaCrackMaterial(material) {
     material.onBeforeCompile = shader => {
         shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vLairRock;\nvarying vec3 vLairWorld;')
+            .replace('#include <common>', `#include <common>\nvarying vec3 vLairRock;\nvarying vec3 vLairWorld;\nvarying vec4 vLairSlow;\nvarying vec4 vLairSlower;\nuniform vec3 emissive;\n${GLSL_NOISE}`)
             .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
 vec4 lairWorld = modelMatrix * vec4(transformed, 1.0);
 vec3 lairAcross = normalize((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
 vLairWorld = lairWorld.xyz;
-vLairRock = vec3(dot(lairWorld.xyz, lairAcross), lairWorld.y, 0.0);`)
+vLairRock = vec3(dot(lairWorld.xyz, lairAcross), lairWorld.y, 0.0);
+// How the seams wander, how wide they gape, where they run hot and how far up.
+vec2 lairSlow = vLairRock.xy * vec2(0.5, 0.3);
+vec2 lairDrift = 0.75 * vec2(kitNoise(vec3(lairSlow * 1.2, 1.0)), kitNoise(vec3(lairSlow * 1.2, 4.0)));
+vLairSlow = vec4(lairDrift, 0.008 + 0.045 * pow(kitNoise(vec3((lairSlow + lairDrift) * 1.7, 8.0)), 1.5), kitNoise(vec3((lairSlow + lairDrift) * 0.5, 3.0)));
+vLairSlower = vec4(3.5 + 3.5 * kitNoise(vec3((lairSlow + lairDrift) * 0.8, 2.0)), 1.5 * kitNoise(vec3(vLairRock.xy * vec2(0.22, 0.5), 11.0)),
+kitNoise(vec3(vLairRock.xy * vec2(1.3, 1.9), 14.0)), kitNoise(vec3(vLairRock.xy * 0.45, emissive.g * 3.0)));
+// rock-low`)
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nvarying vec3 vLairRock;\nvarying vec3 vLairWorld;\n${GLSL_NOISE}\n${CRACKS}`)
+            .replace('#include <common>', `#include <common>\nvarying vec3 vLairRock;\nvarying vec3 vLairWorld;\nvarying vec4 vLairSlow;\nvarying vec4 vLairSlower;\n${GLSL_NOISE}\n${CRACKS}`)
             .replace('#include <color_fragment>', `#include <color_fragment>
 vec2 lairQ = vLairRock.xy * vec2(0.5, 0.3);
-lairQ += 0.75 * vec2(kitNoise(vec3(lairQ * 1.2, 1.0)), kitNoise(vec3(lairQ * 1.2, 4.0))) + 0.25 * vec2(kitNoise(vec3(lairQ * 4.0, 6.0)), kitNoise(vec3(lairQ * 4.0, 9.0)));
-float lairWidth = 0.008 + 0.045 * pow(kitNoise(vec3(lairQ * 1.7, 8.0)), 1.5);
+lairQ += vLairSlow.xy;
+lairQ += 0.25 * vec2(kitNoise(vec3(lairQ * 4.0, 6.0)), kitNoise(vec3(lairQ * 4.0, 9.0)));
+float lairWidth = vLairSlow.z;
 float lairEdge = lairCrack(lairQ);
-float lairFine = lairCrack(lairQ * 2.7 + 7.0);
+// (The fine crazing only shows by its glow, low down.)
+float lairFine = vLairRock.y < vLairSlower.x ? lairCrack(lairQ * 2.7 + 7.0) : 1.0;
 float lairCore = 1.0 - smoothstep(0.0, lairWidth, lairEdge);
 float lairHalo = 1.0 - smoothstep(0.0, 0.03 + lairWidth * 4.0, lairEdge);
 float lairCraze = 1.0 - smoothstep(0.0, lairWidth * 0.45, lairFine);
-float lairLive = smoothstep(0.4, 0.68, kitNoise(vec3(lairQ * 0.5, 3.0)));
-float lairHeat = 1.0 - smoothstep(0.0, 3.5 + 3.5 * kitNoise(vec3(lairQ * 0.8, 2.0)), vLairRock.y);
+float lairLive = smoothstep(0.4, 0.68, vLairSlow.w);
+float lairHeat = 1.0 - smoothstep(0.0, vLairSlower.x, vLairRock.y);
 // Old flows in the cut rock, tilted and kinked: black basalt, rust-red
 // cinder and pale ash, with sulphur crusted just over the lava.
-float lairBed = vLairRock.y * 1.15 + vLairRock.x * 0.1 + 1.5 * kitNoise(vec3(vLairRock.xy * vec2(0.22, 0.5), 11.0)) + 0.22 * kitNoise(vec3(vLairRock.xy * 2.3, 12.0));
+float lairBed = vLairRock.y * 1.15 + vLairRock.x * 0.1 + vLairSlower.y + 0.22 * rockGrain;
 float lairLayer = kitHash(vec3(floor(lairBed), 3.0, 5.0));
 float lairSeam = smoothstep(0.0, 0.1, fract(lairBed)) * smoothstep(1.0, 0.93, fract(lairBed));
 vec3 lairStone = lairLayer < 0.42 ? vec3(0.62, 0.6, 0.64) : lairLayer < 0.72 ? vec3(1.5, 0.72, 0.5) : vec3(1.9, 1.55, 1.2);
 diffuseColor.rgb *= mix(vec3(1.0), lairStone, 0.45 + 0.4 * rockChips) * (0.6 + 0.4 * lairSeam);
-float lairSulphur = smoothstep(0.52, 0.72, kitNoise(vec3(vLairRock.xy * vec2(1.3, 1.9), 14.0)) * 0.6 + kitNoise(vec3(vLairRock.xy * 5.0, 15.0)) * 0.4) * smoothstep(2.4, 0.6, vLairRock.y);
+float lairSulphur = smoothstep(0.52, 0.72, vLairSlower.z * 0.6 + rockGrain * 0.4) * smoothstep(2.4, 0.6, vLairRock.y);
 diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.5)) * vec3(1.5, 1.15, 0.2) + vec3(0.012, 0.009, 0.0), lairSulphur);
 // The fissures themselves are dark, open seams in the rock.
 diffuseColor.rgb *= 1.0 - 0.8 * max(lairCore, lairCraze * 0.6) - 0.2 * lairHalo;`)
@@ -197,12 +213,12 @@ float lairGlow = (lairCore * 1.1 + lairHalo * lairHalo * 0.22 + lairCraze * 0.3 
 // glow, their far sides stay dark, dying away with height and wavering.
 vec3 lairFace = inverseTransformDirection(normal, viewMatrix);
 float lairRake = pow(clamp(0.42 - 0.75 * lairFace.y, 0.0, 1.0), 1.7);
-float lairFoot = (1.0 - smoothstep(-0.4, 7.5, vLairRock.y)) * (0.55 + 0.45 * kitNoise(vec3(vLairRock.xy * 0.45, emissive.g * 3.0)));
+float lairFoot = (1.0 - smoothstep(-0.4, 7.5, vLairRock.y)) * (0.55 + 0.45 * vLairSlower.w);
 totalEmissiveRadiance = emissive * lairGlow + emissive.r * vec3(1.0, 0.3, 0.075) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.6) * lairRake * lairFoot * lairFoot * 13.0
 + vec3(1.0, 0.72, 0.32) * dot(emissive, vec3(0.33)) * lairCore * lairLive * lairHeat * lairHeat * 1.2;`)
         rockSkin(shader, 'vLairWorld')
     }
-    material.customProgramCacheKey = () => 'lair-lava-cracks-4'
+    material.customProgramCacheKey = () => 'lair-lava-cracks-5'
     return material
 }
 
