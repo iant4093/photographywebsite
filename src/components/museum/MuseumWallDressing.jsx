@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { museumEaselPrint } from '../../utils/museumExhibits'
 import { museumHallWallDressing, museumRoomWallDressing, museumWingLamps } from '../../utils/museumRoomDressing'
 import { MuseumFrieze } from './MuseumAtmosphere'
-import { DAMASK_WASH_MATERIAL, WASH_MATERIAL } from './museumLampWash'
+import { DAMASK_WASH_MATERIAL, DYED_WASH_MATERIALS, WASH_MATERIAL } from './museumLampWash'
 import { createMuseumTapestryGeometry, museumTapestryMaterial } from './museumTapestry'
 
 const QUAD = new THREE.PlaneGeometry(1, 1)
@@ -64,12 +64,13 @@ export function MuseumHallWallDressing({ layout }) {
 
 export function MuseumWingWallDressing({ wing, bays, Sconces }) {
     const sconces = useMemo(() => museumWingLamps(bays, wing), [bays, wing])
-    const lamps = useMemo(() => sconces.map(({ x, z, normal: [, out], spread }) => ({ position: [x, 3.82, z], facing: out > 0 ? 0 : Math.PI, reach: 0.4 + 0.5 * spread })), [sconces])
+    const lamps = useMemo(() => [undefined, 'green', 'blue'].map(dye => [dye, sconces.filter(lamp => (lamp.dye ?? undefined) === dye)
+        .map(({ x, z, normal: [, out], spread }) => ({ position: [x, 3.82, z], facing: out > 0 ? 0 : Math.PI, reach: 0.4 + 0.5 * spread }))]).filter(([, list]) => list.length), [sconces])
     const prints = useMemo(() => easelPrints(bays.flatMap(bay => bay.displays ?? NONE)), [bays])
     if (!sconces.length) return null
     return <>
         <Sconces placements={sconces} />
-        <LampWash lamps={lamps} material={DAMASK_WASH_MATERIAL} />
+        {lamps.map(([dye, list]) => <LampWash key={`${dye}:${list.length}`} lamps={list} material={DYED_WASH_MATERIALS[dye] ?? DAMASK_WASH_MATERIAL} />)}
         {prints.length > 0 && <Tapestries hangings={NONE} prints={prints} />}
     </>
 }

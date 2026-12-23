@@ -173,6 +173,23 @@ export function createMuseumChandelierGeometry() {
     return result
 }
 
+// The same fitting from far down the hall: rose, stem, hub, arms and bowls in a
+// few flat sides each, no chain, scrolls or crystal.
+export function createMuseumPlainChandelierGeometry() {
+    const { armCount, armRadius, shadeDrop } = MUSEUM_CHANDELIER
+    const brass = [new THREE.CylinderGeometry(0.25, 0.1, 0.1, 8, 1).translate(0, -0.045, 0).toNonIndexed(), new THREE.CylinderGeometry(0.02, 0.02, 1.15, 4, 1, true).translate(0, -0.65, 0).toNonIndexed(),
+        new THREE.LatheGeometry([[0, -1.9], [0.146, -1.47], [0.03, -1.2]].map(([radius, y]) => new THREE.Vector2(radius, y)), 7).toNonIndexed()]
+    const [opal, light] = [[], []]
+    for (let index = 0; index < armCount; index += 1) {
+        const angle = index * Math.PI * 2 / armCount + Math.PI / 6
+        const [x, z] = [Math.cos(angle) * armRadius, Math.sin(angle) * armRadius]
+        brass.push(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(new THREE.Vector3(0.1, -1.44, 0), new THREE.Vector3(0.4, -1.91, 0), new THREE.Vector3(0.92, -1.82, 0), new THREE.Vector3(armRadius, -shadeDrop - 0.075, 0)), 4, 0.03, 3, false).rotateY(-angle).toNonIndexed())
+        opal.push(new THREE.LatheGeometry([[0, -0.082], [0.198, 0.018], [0.225, 0.155], [0.207, 0.192]].map(([radius, y]) => new THREE.Vector2(radius, y)), 8).translate(x, -shadeDrop, z))
+        light.push(new THREE.LatheGeometry([[0.207, 0.192], [0, 0.077]].map(([radius, y]) => new THREE.Vector2(radius, y)), 8).translate(x, -shadeDrop, z))
+    }
+    return { brass: mergeParts(brass), opal: mergeParts(opal), light: mergeParts(light) }
+}
+
 // How a chandelier hangs at `time`: slow pendulum swings about its hook, each
 // on its own beat, a little wider in a gust or when someone hurries beneath.
 // Radians [about x, about z] into `out`.

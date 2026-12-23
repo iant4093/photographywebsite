@@ -65,7 +65,7 @@ export function museumBenchTufts(size) {
 function tuftedTop(form, tufts) {
     const { halfX, halfZ } = tufts
     // Fine enough for a button's dimple and the folds between to hold a shadow.
-    const step = 0.036
+    const step = 0.046
     const nx = Math.max(4, Math.ceil(halfX * 2 / step))
     const nz = Math.max(4, Math.ceil(halfZ * 2 / step))
     const positions = []

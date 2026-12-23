@@ -648,7 +648,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         petted: 0, lastMeow: -Infinity, near: false, hearts: [],
         ready: false, x: 0, z: 0, prevX: 0, prevZ: 0, vx: 0, vz: 0, speed: 0, still: 0,
         mode: 'route', follow: 0, penOnFloor: false, localPet: false, crumbs: new Float32Array(CRUMBS * 2), crumbCount: 0, lineCheck: 0,
-        lookWeight: 0, lookYaw: 0, lookPitch: 0, pupilX: 0, pupilY: 0, pupilWide: PUPIL.x,
+        air: 0, give: 0, giveSpeed: 0, lean: 0, lookWeight: 0, lookYaw: 0, lookPitch: 0, pupilX: 0, pupilY: 0, pupilWide: PUPIL.x,
         devShift: null, mothStart: null, mothChase: null, mothCheck: -Infinity, busy: false, scriptKey: null, scriptTime: 0, pen: null, penCheck: -Infinity,
     })
     const live = useRef({ position: [0, 0.3, 0] })
@@ -981,7 +981,10 @@ export default function MuseumCat({ layout, active, pose: player }) {
         // Over it goes, about the middle of its body, and squirms there from side to side.
         const over = pose.roll + 0.38 * smooth(1.6, 2.4, pose.roll) * Math.sin(time * 2.7) * (0.6 + 0.4 * Math.sin(time * 0.9))
         const deep = 0.1 * Math.min(1, pose.roll)
-        roller.current.rotation.z = over
+        // (Leaning into the hand of whoever strokes it.)
+        const onto = cat.petted ? Math.sign(wrap(Math.atan2(vx - x, vz - z) - cat.heading)) * (pose.flat > 0.5 ? 0.06 : 0.15) : 0
+        cat.lean += (onto - cat.lean) * (1 - Math.exp(-delta * 3))
+        roller.current.rotation.z = over + cat.lean
         roller.current.position.set(deep * Math.sin(over), deep * (1 - Math.cos(over)) - 0.028 * Math.sin(Math.min(Math.PI, over)), 0)
         const spot = live.current.position
         spot[0] = x
@@ -997,7 +1000,26 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const lean = script?.lean ?? 0
         const sleeping = pose.flat * (1 - pose.eyes)
         const wiggle = poseName === 'crouch' && cat.busy && !airborne ? Math.sin(time * 15) : 0
+        // Landing, its weight comes down through all four legs and up again: elbows and
+        // hocks fold, the head dips after them, the tail whips over.
+        if (airborne) cat.air = Math.min(1, cat.air + delta * 3)
+        else if (cat.air) {
+            cat.giveSpeed += 1.5 * cat.air
+            cat.air = 0
+        }
+        cat.giveSpeed += (-190 * cat.give - 15 * cat.giveSpeed) * delta
+        cat.give += cat.giveSpeed * delta
+        const give = Math.min(0.085, cat.give) * (1 - pose.flat)
+        // Stroked, it rises under the hand from the shoulders to the tail and leans on whoever it is.
+        const stroked = cat.petted ? 1 - pose.flat : 0
+        const under = stroked * Math.sin(time * 2.3)
         Object.assign(LAID, pose)
+        LAID.hy -= give
+        LAID.sh -= give * 0.55
+        LAID.pelvis += give * 1.4 - 0.13 * Math.max(0, stroked * Math.sin(time * 2.3 - 1.1))
+        LAID.chest += give * 0.8 + 0.1 * Math.max(0, under)
+        LAID.neck += give * 3.2
+        LAID.hy += 0.011 * under
         LAID.hy += stride * (0.009 + 0.007 * feet.trot) * Math.cos(beat * 2 + 0.6)
         LAID.hx += stride * 0.013 * Math.sin(beat) + wiggle * 0.011
         LAID.hz += pawUp * 0.1
@@ -1139,6 +1161,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         }
         // Ears: forward to what it hunts, back under a hand, and now and then one
         // flicks by itself.
+        const following = cat.mode === 'follow'
         for (let index = 0; index < 2; index += 1) {
             const ear = ears.current[index]
             if (!ear) continue
@@ -1147,8 +1170,10 @@ export default function MuseumCat({ layout, active, pose: player }) {
             const into = (slot - Math.floor(slot)) * 2.9
             const flick = chance(Math.floor(slot) * 2 + index) > 0.5 && into < 0.42 ? Math.sin(into * 45) * (1 - into / 0.42) : 0
             const turn = side * cat.lookYaw > 0 ? 0.2 : -0.1
-            ear.rotation.set(EAR.pitch + pose.ears * 0.22 + flick * 0.3, side * (EAR.yaw - pose.ears * 0.3 - turn * Math.abs(cat.lookYaw) - Math.min(0, pose.ears) * 0.9 + flick * 0.55),
-                -side * (EAR.roll - pose.ears * 0.28 + sleeping * 0.12))
+            // Pricked while it trots after somebody, flat in the air and as it lands.
+            const pricked = Math.max(-1, pose.ears + (following ? 0.45 * (1 - pose.flat) : 0) - 0.9 * airborne - 9 * Math.max(0, cat.give))
+            ear.rotation.set(EAR.pitch + pricked * 0.22 + flick * 0.3, side * (EAR.yaw - pricked * 0.3 - turn * Math.abs(cat.lookYaw) - Math.min(0, pricked) * 0.9 + flick * 0.55),
+                -side * (EAR.roll - pricked * 0.28 + sleeping * 0.12))
         }
         const eyeEase = 1 - Math.exp(-delta * 14)
         cat.pupilX += (THREE.MathUtils.clamp((yaw * cat.lookWeight - cat.lookYaw) / 0.7, -1, 1) - cat.pupilX) * eyeEase
@@ -1197,7 +1222,9 @@ export default function MuseumCat({ layout, active, pose: player }) {
             // A wave that runs down to the tip, growing as it goes.
             const wave = Math.sin(time * pace - index * 0.75) * (0.05 + 0.2 * k) * (hunting ? 1.5 : 1) + stride * Math.sin(beat - index * 0.6) * 0.05
             const twitch = k > 0.6 ? Math.max(0, Math.sin(time * 0.9 + 1.7 * Math.sin(time * 0.31)) - 0.7) * Math.sin(time * 9) * 1.6 * k : 0
-            const raised = index === 0 ? pose.tail : (0.1 - 0.52 * k * k) * pose.tail
+            // Straight up with the tip hooked over when it follows a friend; a counterweight in the air.
+            const lifted = pose.tail + (following ? 0.42 : 0) + 0.5 * airborne + 7 * cat.give
+            const raised = index === 0 ? lifted : ((following ? 0.16 : 0.1) - (following ? 0.8 : 0.52) * k * k) * lifted
             const laid = index === 0 ? -drop : index === 2 ? drop : 0
             segment.rotation.x = raised * (1 - pose.wrap) + laid * pose.wrap + (cat.petted ? 0.05 * Math.sin(time * 38) * k : 0) + pawUp * 0.2 * k
             segment.rotation.y = wave * (1 - pose.wrap * 0.75) + cat.wag * 0.25 * (1 - pose.wrap) - pose.wrap * (index >= 1 ? 0.27 + 0.2 * k : 1.05) + twitch * (0.4 + 0.6 * (1 - pose.wrap))

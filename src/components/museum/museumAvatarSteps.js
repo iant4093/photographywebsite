@@ -42,6 +42,8 @@ export const MUSEUM_AVATAR_STEPS = Object.freeze({
     brakeDip: 0.075,
     // Most the hips come down for a leg at full stretch (m).
     mostDrop: 0.11,
+    // Stepping sideways, how far before and behind each other the feet pass (m).
+    crossing: 0.075,
     // Standing, the leg that bears the weight is all but straight (share of its
     // length); the captures stand with both knees bent. Most it lifts the hips (m).
     tall: 0.986,
@@ -155,6 +157,21 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             turn.setFromAxisAngle(up, foot.sign * style.toeOut * own)
             foot.ball.applyQuaternion(turn).add(foot.ankle)
             foot.sole.premultiply(turn)
+        }
+        if (lead.slide) {
+            // Stepping sideways, the stride is laid out along the way the body is
+            // going, under hips that face ahead: the feet cross, the left one
+            // passing in front and the right behind.
+            const own = 1 - lead.still
+            const reach = foot.ankle.z - foot.restAnkle.z
+            const sine = Math.sin(lead.slide)
+            const passing = Math.abs(sine) * (feet[0] === foot ? 1 : -1) * config.crossing / standScale
+            point.set(reach * sine, 0, reach * (Math.cos(lead.slide) - 1) + passing).multiplyScalar(own)
+            foot.ankle.add(point)
+            foot.ball.add(point)
+            // Set down flat, not rolled from heel to toe.
+            turn.setFromAxisAngle(up, Math.atan2(foot.ball.x - foot.ankle.x, foot.ball.z - foot.ankle.z) - foot.restHeading).multiply(foot.restSole)
+            foot.sole.slerp(turn, 0.75 * Math.abs(sine) * own)
         }
         foot.wanted.copy(foot.ankle).applyMatrix4(scene.matrixWorld)
         foot.wantedBall.copy(foot.ball).applyMatrix4(scene.matrixWorld)
@@ -301,7 +318,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         lift(feet[next], next, lerp(config.duration, config.quickest, hurry))
     }
 
-    const lead = { x: 0, z: 0, aheadX: 0, aheadZ: 0, still: 1, yaw: 0, shorten: 1 }
+    const lead = { x: 0, z: 0, aheadX: 0, aheadZ: 0, still: 1, yaw: 0, shorten: 1, slide: 0 }
 
     return {
         state,
@@ -326,7 +343,8 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         // the air, dancing); `standing` how much of the pose is standing rather
         // than striding. `braking` has the visitor coming to a stop, `vx`, `vz`
         // are its speed across the floor (m/s), `cycle` its count of strides. Runs once the rig is posed and turned.
-        update(delta, amount, { standing = 1, braking = false, vx = 0, vz = 0, cycle = 0, shorten = 1 } = {}) {
+        update(delta, amount, { standing = 1, braking = false, vx = 0, vz = 0, cycle = 0, shorten = 1, slide = 0 } = {}) {
+            lead.slide = Math.abs(slide) > 0.02 ? slide : 0
             lead.shorten = shorten
             state.weight = amount
             if (!available || amount < 0.02 || !(delta > 0)) {

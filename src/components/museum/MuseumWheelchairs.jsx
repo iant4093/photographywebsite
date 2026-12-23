@@ -6,7 +6,7 @@ import { museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museu
 import { mergeMuseumPlacedParts } from './museumHallFinish'
 import { museumWheelchairFlameMaterial, museumWheelchairMaterials } from './museumWheelchairMaterials'
 import { createMuseumRiderDrive, museumRiderView } from './museumRiderDrive'
-import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, HANDS, LEGS, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED,
+import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, HANDS, LEGS, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED, PLAIN,
     REAR_WHEEL_AT, REAR_WHEELS, ROCKETS, SEAT, SHOES, SIDES } from './museumWheelchairModel'
 
 // The rider's denim and shoe leather: the gallery's shared finish, in the
@@ -14,12 +14,18 @@ import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, HANDS, L
 const CLOTHING = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#4a5a72', roughness: 0.88 }), 'cloth', { local: true })
 const SHOE_MATERIAL = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#5a3b28', roughness: 0.55 }), 'leather', { local: true })
 
+// Beyond this (m) a chair is drawn from its plain copy (museumWheelchairModel),
+// and back to the full one a little nearer, so it never flickers between them.
+const PLAIN_FROM = 9
+const PLAIN_UNTIL = 8.2
+const HERE = new THREE.Vector3()
+
 function Wheel({ side, wheelRef, materials }) {
     const wheel = REAR_WHEELS[side]
     return <group position={REAR_WHEEL_AT(side)} rotation={[0, Math.PI / 2, 0]}>
         <group ref={wheelRef}>
-            <mesh geometry={wheel.tyre} material={materials.rubber} />
-            <mesh geometry={wheel.metal} material={materials.metal} />
+            <mesh geometry={wheel.tyre} material={materials.rubber} userData={{ shapes: [wheel.tyre, PLAIN.WHEELS[side].tyre] }} />
+            <mesh geometry={wheel.metal} material={materials.metal} userData={{ shapes: [wheel.metal, PLAIN.WHEELS[side].metal] }} />
         </group>
     </group>
 }
@@ -128,13 +134,31 @@ const CHASSIS = [
     ['rubber', [[HANDLES], [FOOTPLATES], ...CASTERS('tyre')]],
     ['pack', [[PACK_PAINTED]]],
 ].map(([material, parts]) => [material, mergeMuseumPlacedParts(parts)])
+const FAR_CHASSIS = { metal: PLAIN.FRAME, upholstery: PLAIN.SEAT, rubber: PLAIN.RUBBER, pack: PLAIN.PACK }
+const CHASSIS_SHAPES = Object.fromEntries(CHASSIS.map(([material, geometry]) => [material, { shapes: [geometry, FAR_CHASSIS[material]] }]))
+
+// The same meshes and materials with other shapes in them.
+function reshape(object, plain) {
+    const { shapes } = object.userData
+    if (shapes) object.geometry = shapes[plain ? 1 : 0]
+    for (const child of object.children) reshape(child, plain)
+}
 
 export function MuseumWheelchairChassis({ leftWheel, rightWheel, thrust = null }) {
     // Painted on first use, then shared by every chair.
     const materials = museumWheelchairMaterials()
-    return <group dispose={null}>
+    const chassis = useRef(null)
+    const plain = useRef(false)
+    useFrame(({ camera }) => {
+        const { elements } = chassis.current.matrixWorld
+        const far = HERE.set(elements[12], elements[13], elements[14]).distanceTo(camera.position) > (plain.current ? PLAIN_UNTIL : PLAIN_FROM)
+        if (far === plain.current) return
+        plain.current = far
+        reshape(chassis.current, far)
+    })
+    return <group ref={chassis} name="wheelchair-chassis" dispose={null}>
         <MuseumWheelchairRockets thrust={thrust} />
-        {CHASSIS.map(([material, geometry]) => <mesh key={material} geometry={geometry} material={materials[material]} />)}
+        {CHASSIS.map(([material, geometry]) => <mesh key={material} geometry={geometry} material={materials[material]} userData={CHASSIS_SHAPES[material]} />)}
         {SIDES.map(side => <Wheel key={side} side={side} materials={materials} wheelRef={side < 0 ? leftWheel : rightWheel} />)}
     </group>
 }

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { MUSEUM_EMOTES } from '../../utils/museumEmotes'
 import {
-    MUSEUM_CLAP_CONTACTS, museumClapFrame, museumCurve, museumEmoteFace, museumFlipFrame, museumLaughPose,
+    MUSEUM_CLAP_CONTACTS, museumClapFrame, museumCurve, museumDanceReady, museumEmoteManner, museumMirrorFrame, museumEmoteFace, museumFlipFrame, museumLaughPose,
     museumPointFrame, museumWaveFrame,
 } from './museumGestures'
 
@@ -56,4 +56,26 @@ it('returns the body and face to rest by the end of each one-shot emote', () => 
     for (const frame of [museumWaveFrame(3.4), museumLaughPose(3.3), museumPointFrame(2.4), museumClapFrame(3.2)]) {
         for (const channel of [...frame.hip, ...frame.spine, ...frame.head]) expect(Math.abs(channel)).toBeLessThan(.02)
     }
+})
+
+it('gives everyone a manner of their own and leaves the plain gesture alone without one', () => {
+    expect(museumEmoteManner()).toMatchObject({ size: 1, turn: 1, bounce: 1, tip: 0, late: 0, left: false })
+    const manners = Array.from({ length: 30 }, (_, index) => museumEmoteManner(index / 30))
+    expect(manners.some(manner => manner.left) && manners.some(manner => !manner.left)).toBe(true)
+    expect(Math.max(...manners.map(manner => manner.size)) - Math.min(...manners.map(manner => manner.size))).toBeGreaterThan(.3)
+    expect(museumEmoteManner(.4)).toEqual(museumEmoteManner(.4))
+})
+
+it('waves just as well with the other hand', () => {
+    const frame = museumWaveFrame(1.2)
+    const other = museumMirrorFrame(frame)
+    expect(other.arms[0]).toBe(frame.arms[1])
+    expect(other.hip[0]).toBe(-frame.hip[0])
+    expect(museumMirrorFrame(other).spine).toEqual(frame.spine)
+})
+
+it('gathers itself before a dance and is done with it by the second beat', () => {
+    expect(museumDanceReady(0)).toBe(0)
+    expect(museumDanceReady(.22)).toBeGreaterThan(.95)
+    expect(museumDanceReady(.6)).toBe(0)
 })

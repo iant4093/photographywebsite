@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { boughTexture, leafClumpTexture, treeMaterial } from './photoRooms/themes/treeCards'
+import { layeredIndex } from '../../utils/museumLayers'
 import { seeded } from './photoRooms/kit'
 
 // Greenery to dress the museum with, for whichever season it is: fir with
@@ -244,9 +245,6 @@ export function hangSwags(places, [ax, ay, az], [bx, , bz], facing, nominal = SW
     }
 }
 
-// Touch devices get about half of everything.
-export const garlandPhone = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches)
-
 // One geometry holding two versions of each stretch of decoration ({ x, z,
 // near: [[geometry, places]], far: [...] }); `show(camera)` puts the full one
 // on what is within reach and the plain one on the rest, by rewriting which
@@ -257,29 +255,11 @@ export function layeredGeometry(stretches, reach) {
     const size = entries => entries.reduce((sum, [part, places]) => sum + part.getAttribute('position').count * places.length, 0)
     let at = 0
     const spans = live.map(({ x, z, near, far }) => {
-        const span = { x, z, near: [at, size(near)], far: [at + size(near), size(far)], close: false }
+        const span = { x, z, near: [at, size(near)], far: [at + size(near), size(far)] }
         at += span.near[1] + span.far[1]
         return span
     })
-    const index = new THREE.BufferAttribute(new Uint32Array(spans.reduce((sum, span) => sum + Math.max(span.near[1], span.far[1]), 0)), 1)
-    geometry.setIndex(index)
-    const show = ({ x, z }, first = false) => {
-        let changed = first
-        for (const span of spans) {
-            const close = Math.hypot(span.x - x, span.z - z) < reach + (span.close ? 2 : 0)
-            if (close !== span.close) { span.close = close; changed = true }
-        }
-        if (!changed) return
-        let count = 0
-        for (const span of spans) {
-            const [from, length] = span.close ? span.near : span.far
-            for (let step = 0; step < length; step += 1) index.array[count + step] = from + step
-            count += length
-        }
-        geometry.setDrawRange(0, count)
-        index.needsUpdate = true
-    }
-    show({ x: Infinity, z: 0 }, true)
+    const show = layeredIndex(geometry, spans, reach)
     return { geometry, show }
 }
 

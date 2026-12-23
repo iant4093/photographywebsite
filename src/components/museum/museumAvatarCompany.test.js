@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createMuseumCompany, leaveMuseumCompany, MUSEUM_COMPANY, museumBearing, museumRemark, reportMuseumCompany } from './museumAvatarCompany'
+import { createMuseumCompany, leaveMuseumCompany, MUSEUM_COMPANY, museumBearing, museumCurtainPush, museumRemark, reportMuseumCompany } from './museumAvatarCompany'
 
 const world = {}
 const step = 1 / 30
@@ -67,5 +67,23 @@ describe('museum company', () => {
         reportMuseumCompany('b', world, 'visitor', 0, 1.6, -1, 0, 0, 'wave', 0)
         run(company, 1)
         expect(run(company, 0.1, () => {}, { idle: false })).toMatchObject({ weight: 0, smile: 0, talk: 0 })
+    })
+})
+
+describe('a closed curtain', () => {
+    it('parts for whoever walks through it, and only there', () => {
+        const world = {}
+        const walk = (id, kind, x, z) => reportMuseumCompany(id, world, kind, x, 1.6, z, 0, 1, null, 1000)
+        walk('guest', 'visitor', -5, -8)
+        expect(museumCurtainPush(-5, -7, 2.3, 1000)).toMatchObject({ open: 1, at: -1 })
+        // Not for one who left, walks past the wall beside it, or is still well short of it; nor for the player.
+        expect(museumCurtainPush(-5, -7, 2.3, 2000).open).toBe(0)
+        expect(museumCurtainPush(-5, 0, 2.3, 1000).open).toBe(0)
+        expect(museumCurtainPush(-3, -7, 2.3, 1000).open).toBe(0)
+        walk('guest', 'player', -5, -8)
+        expect(museumCurtainPush(-5, -7, 2.3, 1000).open).toBe(0)
+        walk('guest', 'cat', -5, -8)
+        expect(museumCurtainPush(-5, -7, 2.3, 1000).open).toBeCloseTo(0.45)
+        leaveMuseumCompany('guest')
     })
 })

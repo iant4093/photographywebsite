@@ -3,14 +3,14 @@
 // worked out in the glass, so they walk smoothly at any pace), and each
 // vehicle side on, facing right. Everything is drawn in metres.
 
+import { CAR_CELL, FOLK_CELL, museumStreetWardrobe } from './museumStreetView'
+
 const canvas = (width, height) => {
     const element = document.createElement('canvas')
     element.width = width
     element.height = height
     return [element, element.getContext('2d')]
 }
-export const FOLK_CELL = 2.4
-export const CAR_CELL = [5.4, 2.4]
 const FOLK_PX = 256
 const CAR_PX = [768, 341]
 
@@ -49,22 +49,12 @@ function pen(context, left, bottom, scale) {
 
 // ------------------------------------------------------------- the people
 
-// What each wears on their legs and arm, per season, as the glass needs them:
-// [trousers, sleeve] in the order they are painted.
-const WARDROBE = {
-    winter: [['#2a2430', '#8c1f2a'], ['#20242c', '#1f2c46'], ['#5a2f4c', '#d8a62c'], ['#3c342a', '#6a4a2c'], ['#2c3a50', '#b2502a'], ['#241f1c', '#1f4a3a']],
-    spring: [['#c9a78a', '#d86a86'], ['#4a4e58', '#7a8a9a'], ['#c9a78a', '#f0c040'], ['#6a5c48', '#8a9a6a'], ['#34486a', '#d8d2c4'], ['#7a4a3a', '#3f8f86']],
-    summer: [['#d2a184', '#d2a184'], ['#b8a88a', '#e8e4d8'], ['#d8ab90', '#e8604a'], ['#a08a68', '#c8d4dc'], ['#4a6a8c', '#d8a184'], ['#6b4230', '#6b4230']],
-    autumn: [['#4a3438', '#b0522c'], ['#2c3038', '#5a5048'], ['#5a4030', '#c03a2c'], ['#4a4032', '#7a6438'], ['#2f3c52', '#8a3a30'], ['#3a2a20', '#6a7a3c']],
-}
-export const museumStreetWardrobe = season => WARDROBE[season]
-
 export function paintStreetFolk(season, festive) {
     const [element, context] = canvas(FOLK_PX * 4, FOLK_PX * 3)
     context.lineCap = context.lineJoin = 'round'
     const cold = season === 'winter'
     const cool = cold || season === 'autumn'
-    const wear = WARDROBE[season]
+    const wear = museumStreetWardrobe(season)
     const cell = index => pen(context, (index % 4 + 0.5) * FOLK_PX, (Math.floor(index / 4) + 1) * FOLK_PX, FOLK_PX / FOLK_CELL)
     // A face in profile: brow, nose, lips and chin, an eye and a warm cheek.
     const face = (at, x, y, skin, shade) => {
