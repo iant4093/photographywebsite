@@ -9,6 +9,7 @@ export const BENCH_PALETTES = [
     { base: '#222e25', cushion: '#3f6248', frame: '#5e4532', rugOuter: '#24332a', rugInner: '#46604a', rugBorder: '#b59a5c', rugCenter: '#2f4636' },
     { base: '#2e2230', cushion: '#6e3a5c', frame: '#5c4038', rugOuter: '#35243a', rugInner: '#6a4560', rugBorder: '#b8975e', rugCenter: '#4a2c4c' },
     { base: '#1f2d30', cushion: '#2f6a6c', frame: '#5b4334', rugOuter: '#1f3338', rugInner: '#3c676a', rugBorder: '#c0a468', rugCenter: '#28494e' },
+    { base: '#232a32', cushion: '#46586a', frame: '#4e4238', rugOuter: '#252d36', rugInner: '#4a5a6a', rugBorder: '#b3a88c', rugCenter: '#33414f' },
 ]
 
 // One small atlas serves every salon rug: a 256 px tile per colourway and a
@@ -306,16 +307,33 @@ export function createMuseumRoomRunnerGeometry(room, centerX, length) {
 // gold guard lines. One tile is 3.1 m wide by 6.2 m long and repeats end to end.
 export const MUSEUM_HALL_CARPET = Object.freeze({ width: 512, height: 1024, tileLength: 6.2 })
 
-function drawMuseumHallCarpet(context) {
+// A red of the hall's carpet as another room's wool would have it: the same
+// depth, another hue. (Golds and creams are left alone.)
+const WOOL = { green: [0.4, 0.5], blue: [0.62, 0.62], plum: [0.83, 0.5], teal: [0.51, 0.62], ochre: [0.095, 0.72], slate: [0.58, 0.32] }
+function wool(dye) {
+    const colour = new THREE.Color()
+    const hsl = {}
+    return (hex, alpha = 1) => {
+        colour.set(hex)
+        if (WOOL[dye]) {
+            colour.getHSL(hsl, THREE.SRGBColorSpace)
+            colour.setHSL(WOOL[dye][0], Math.min(hsl.s, WOOL[dye][1]), hsl.l * (dye === 'ochre' ? 1.12 : 1), THREE.SRGBColorSpace)
+        }
+        const [r, g, b] = [1, 3, 5].map(at => parseInt(`#${colour.getHexString()}`.slice(at, at + 2), 16))
+        return `rgba(${r},${g},${b},${alpha})`
+    }
+}
+function drawMuseumHallCarpet(context, dye = null) {
+    const red = wool(dye)
     const { width, height } = MUSEUM_HALL_CARPET
     const random = pseudoRandom(977)
     const gold = '#c99f5c'
     const pale = '#ead0a0'
     const middle = width / 2
-    context.fillStyle = '#4a0f1a'
+    context.fillStyle = red('#4a0f1a')
     context.fillRect(0, 0, width, height)
     const field = 96
-    context.fillStyle = '#7d2230'
+    context.fillStyle = red('#7d2230')
     context.fillRect(field, 0, width - field * 2, height)
     // Abrash: the dye runs a little lighter and darker down the length.
     for (let y = 0; y < height; y += 4) {
@@ -350,7 +368,7 @@ function drawMuseumHallCarpet(context) {
     const [cellX, cellY] = [80, 128]
     for (let column = -3; column <= 3; column += 1) {
         for (const side of [-1, 1]) {
-            context.strokeStyle = 'rgba(58,8,20,0.8)'
+            context.strokeStyle = red('#3a0814', 0.8)
             context.lineWidth = 5
             context.beginPath()
             for (let y = -8; y <= height + 8; y += 8) context.lineTo(middle + column * cellX + side * Math.cos(y / cellY * Math.PI * 2) * cellX / 4, y)
@@ -362,8 +380,8 @@ function drawMuseumHallCarpet(context) {
         for (let row = 0; row <= height / cellY * 2; row += 1) {
             const y = row * cellY / 2
             const x = middle + (column + (row % 2 ? 0.5 : 0)) * cellX
-            rosette(x, y, 8, 15, 5, 'rgba(196,96,84,0.72)', 'rgba(226,186,120,0.8)')
-            for (const up of [-1, 1]) petal(x, y + up * 18, up * Math.PI / 2, 16, 5, 'rgba(66,12,26,0.85)')
+            rosette(x, y, 8, 15, 5, red('#c46054', 0.72), 'rgba(226,186,120,0.8)')
+            for (const up of [-1, 1]) petal(x, y + up * 18, up * Math.PI / 2, 16, 5, red('#420c1a', 0.85))
         }
     }
     context.restore()
@@ -382,11 +400,11 @@ function drawMuseumHallCarpet(context) {
             context.lineWidth = 3
             context.stroke()
         }
-        lozenge(92, 122, '#3a0d18', gold)
-        lozenge(74, 100, '#5e1624', 'rgba(201,159,92,0.6)')
-        rosette(middle, y, 16, 88, 9, 'rgba(178,74,68,0.75)', '#3a0d18')
-        rosette(middle, y, 12, 58, 8, gold, '#3a0d18')
-        rosette(middle, y, 8, 30, 7, pale, '#7d2230')
+        lozenge(92, 122, red('#3a0d18'), gold)
+        lozenge(74, 100, red('#5e1624'), 'rgba(201,159,92,0.6)')
+        rosette(middle, y, 16, 88, 9, red('#b24a44', 0.75), red('#3a0d18'))
+        rosette(middle, y, 12, 58, 8, gold, red('#3a0d18'))
+        rosette(middle, y, 8, 30, 7, pale, red('#7d2230'))
     }
     // Borders, mirrored: guard lines, then a vine with a palmette in each turn.
     for (const side of [-1, 1]) {
@@ -395,11 +413,11 @@ function drawMuseumHallCarpet(context) {
             context.fillStyle = fill
             context.fillRect(Math.min(at(from), at(to)), 0, to - from, height)
         }
-        band(0, 18, '#2e0912')
+        band(0, 18, red('#2e0912'))
         band(18, 24, gold)
-        band(24, 80, '#2a1420')
+        band(24, 80, red('#2a1420'))
         band(80, 84, gold)
-        band(84, 92, '#2e0912')
+        band(84, 92, red('#2e0912'))
         band(92, 96, pale)
         for (let y = 4; y < height; y += 16) {
             context.fillStyle = gold
@@ -413,10 +431,10 @@ function drawMuseumHallCarpet(context) {
         for (let turn = 0; turn <= height / 64; turn += 1) {
             const y = turn * 64 + 32
             const lean = Math.sin(y / 128 * Math.PI * 2)
-            rosette(at(52 - lean * 10), y, 7, 15, 5, '#b5504c', pale)
+            rosette(at(52 - lean * 10), y, 7, 15, 5, red('#b5504c'), pale)
             for (const up of [-1, 1]) petal(at(52 + lean * 15), y, up * 0.9 + (side * lean > 0 ? Math.PI : 0), 17, 5, '#8f8a58')
         }
-        for (let turn = 0; turn <= height / 64; turn += 1) petal(at(52), turn * 64, turn % 2 ? 0.7 : -0.7, 13, 4, '#c98a6a')
+        for (let turn = 0; turn <= height / 64; turn += 1) petal(at(52), turn * 64, turn % 2 ? 0.7 : -0.7, 13, 4, red('#c98a6a'))
     }
     // The pile: every tuft of wool a shade off its neighbour.
     for (let index = 0; index < 26000; index += 1) {
@@ -426,21 +444,24 @@ function drawMuseumHallCarpet(context) {
 }
 
 // One woven image serves the hall and every room runner; each lays it out with its own transform.
-let hallCarpet = null
-export function museumHallCarpetTexture() {
-    if (hallCarpet) return hallCarpet
+// A room's runner in its own wool, at half the size.
+const carpets = new Map()
+export function museumHallCarpetTexture(dye = null) {
+    if (carpets.has(dye)) return carpets.get(dye)
     const canvas = document.createElement('canvas')
-    canvas.width = MUSEUM_HALL_CARPET.width
-    canvas.height = MUSEUM_HALL_CARPET.height
-    drawMuseumHallCarpet(canvas.getContext('2d'))
-    hallCarpet = new THREE.CanvasTexture(canvas)
-    hallCarpet.colorSpace = THREE.SRGBColorSpace
-    hallCarpet.wrapS = hallCarpet.wrapT = THREE.RepeatWrapping
-    hallCarpet.anisotropy = 8
-    return hallCarpet
+    const scale = dye ? 0.5 : 1
+    canvas.width = MUSEUM_HALL_CARPET.width * scale
+    canvas.height = MUSEUM_HALL_CARPET.height * scale
+    const context = canvas.getContext('2d')
+    context.scale(scale, scale)
+    drawMuseumHallCarpet(context, dye)
+    const carpet = new THREE.CanvasTexture(canvas)
+    carpet.colorSpace = THREE.SRGBColorSpace
+    carpet.wrapS = carpet.wrapT = THREE.RepeatWrapping
+    carpet.anisotropy = 8
+    carpets.set(dye, carpet)
+    return carpet
 }
-
-// Turns the runner geometry's metres (x along the room, z across it) into the carpet's tile.
 export function layMuseumRunnerCarpet(texture, centerZ) {
     texture.matrixAutoUpdate = false
     texture.matrix.set(0, 1 / MUSEUM_ROOM_RUNNER.width, 0.5 - centerZ / MUSEUM_ROOM_RUNNER.width, 1 / MUSEUM_HALL_CARPET.tileLength, 0, 0, 0, 0, 1)

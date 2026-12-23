@@ -15,7 +15,7 @@ it('gives cropped scalps their nap while heads and bodies go on sharing one shad
     expect(cropped.customProgramCacheKey()).toBe(plain.customProgramCacheKey())
     expect(cropped.customProgramCacheKey()).toBe(body.customProgramCacheKey())
     expect(hair.userData.cropHair).toBeUndefined()
-    const shader = { uniforms: {}, fragmentShader: ShaderLib.physical.fragmentShader }
+    const shader = { uniforms: {}, vertexShader: ShaderLib.physical.vertexShader, fragmentShader: ShaderLib.physical.fragmentShader }
     cropped.onBeforeCompile(shader)
     // Every hook still finds its place in three's shader.
     expect(shader.uniforms.cropHair).toBe(cropped.userData.cropHair)

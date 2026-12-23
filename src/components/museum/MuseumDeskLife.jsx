@@ -51,28 +51,116 @@ const STEAM = new THREE.ShaderMaterial({
 })
 const PUFF = new THREE.PlaneGeometry(0.2, 0.34).translate(0, 0.17, 0)
 
-function writing() {
+// One picture for the desk's papers: a page of the visitors' book on the left,
+// a contact sheet of nine frames on the right.
+const SHEET = [640, 512]
+const PAGE = [340, 464]
+const CONTACT = [292, 382]
+function papers() {
     const canvas = document.createElement('canvas')
-    canvas.width = 192
-    canvas.height = 256
+    canvas.width = SHEET[0]
+    canvas.height = SHEET[1]
     const context = canvas.getContext('2d')
+    let seed = 41
+    const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296 }
     context.fillStyle = '#efe6d2'
-    context.fillRect(0, 0, 192, 256)
-    // Names and a line or two each, in several hands.
-    for (let line = 0; line < 9; line += 1) {
-        context.strokeStyle = ['#3a3f66', '#4a342a', '#2f4a44'][line % 3]
-        context.lineWidth = 1.5
-        context.beginPath()
-        const y = 34 + line * 24
-        for (let x = 20; x < 90 + (line * 53) % 82; x += 2) context[x === 20 ? 'moveTo' : 'lineTo'](x, y + 3.6 * Math.sin(x * (0.55 + (line % 3) * 0.12)) * Math.sin(x * 0.19 + line))
-        context.stroke()
-        context.fillStyle = 'rgba(120,100,70,0.22)'
-        context.fillRect(16, y + 8, 160, 1)
+    context.fillRect(0, 0, ...PAGE)
+    context.fillStyle = '#7a2430'
+    context.font = "600 15px Georgia, 'Times New Roman', serif"
+    context.textAlign = 'center'
+    context.fillText('VISITORS', PAGE[0] / 2, 36)
+    context.strokeStyle = 'rgba(122,36,48,0.6)'
+    for (const y of [46, 49]) { context.beginPath(); context.moveTo(70, y); context.lineTo(PAGE[0] - 70, y); context.stroke() }
+    // Handwriting: loops joined up into words, each entry in a hand of its own.
+    context.lineCap = context.lineJoin = 'round'
+    const letter = (x, y, size, slant) => {
+        const kind = Math.floor(random() * 7)
+        const [w, tall] = [size * (0.55 + random() * 0.25), kind === 0 ? 2.1 : 1]
+        const at = (u, v) => [x + u * w + v * size * slant, y - v * size]
+        context.lineTo(...at(0.1, 0.05))
+        if (kind === 0) context.bezierCurveTo(...at(0.9, 0.7), ...at(0.95, tall), ...at(0.55, tall)), context.bezierCurveTo(...at(0.25, tall), ...at(0.35, 0.3), ...at(1, 0.05))
+        else if (kind === 1) context.bezierCurveTo(...at(0.9, 0.2), ...at(0.7, -1.1), ...at(0.4, -1)), context.bezierCurveTo(...at(0.1, -0.8), ...at(0.6, -0.1), ...at(1, 0.05))
+        else if (kind < 4) context.bezierCurveTo(...at(-0.2, 0.9), ...at(0.7, 1.1), ...at(0.75, 0.75)), context.bezierCurveTo(...at(0.5, -0.2), ...at(0.7, -0.15), ...at(1, 0.05))
+        else context.quadraticCurveTo(...at(0.35, 1), ...at(0.42, 0.85)), context.quadraticCurveTo(...at(0.4, 0), ...at(0.62, 0.4)), context.quadraticCurveTo(...at(0.85, 1), ...at(1, 0.05))
+        return x + w
     }
+    let y = 78
+    for (let entry = 0; entry < 5; entry += 1) {
+        const [size, slant] = [7 + random() * 3.5, 0.15 + random() * 0.45]
+        context.strokeStyle = ['#27306a', '#3a261c', '#1f4a44', '#27306a', '#5a2030', '#2c2c34'][entry]
+        context.lineWidth = 1.3 + random() * 0.7
+        for (let line = 0; line < (entry % 3 ? 2 : 1); line += 1) {
+            let x = 26 + line * 12
+            const end = line ? 190 + random() * 90 : 230 + random() * 78
+            while (x < end) {
+                context.beginPath()
+                context.moveTo(x, y)
+                for (let left = 2 + Math.floor(random() * 6); left >= 0; left -= 1) x = letter(x, y, size, slant)
+                context.stroke()
+                x += size * 0.95
+            }
+            y += 25
+        }
+        // Signed off with a flourish.
+        context.beginPath()
+        context.moveTo(214, y)
+        for (let loop = 0; loop < 5; loop += 1) context.bezierCurveTo(222 + loop * 15, y - 20 * random() - 8, 236 + loop * 15, y + 12, 231 + loop * 16, y - 2)
+        context.quadraticCurveTo(262, y + 14, 214, y + 9)
+        context.stroke()
+        context.fillStyle = 'rgba(120,100,70,0.25)'
+        context.fillRect(20, y + 15, PAGE[0] - 40, 1)
+        y += 34
+    }
+    // The contact sheet: strips of film printed small, one frame ringed in red grease pencil.
+    context.save()
+    context.translate(PAGE[0] + 4, 0)
+    context.fillStyle = '#e4dccb'
+    context.fillRect(0, 0, ...CONTACT)
+    context.fillStyle = '#4a4a44'
+    context.textAlign = 'left'
+    context.font = '600 11px Georgia, serif'
+    context.fillText('ROLL 09', 16, 20)
+    for (let row = 0; row < 3; row += 1) {
+        const top = 30 + row * 116
+        context.fillStyle = '#16171a'
+        context.fillRect(10, top, CONTACT[0] - 20, 106)
+        context.fillStyle = '#e4dccb'
+        for (let hole = 0; hole < 23; hole += 1) for (const v of [4, 95]) context.fillRect(15 + hole * 11.6, top + v, 6, 7)
+        for (let column = 0; column < 3; column += 1) {
+            const [left, w, h] = [16 + column * 88, 82, 76]
+            context.save()
+            context.translate(left, top + 15)
+            context.beginPath(); context.rect(0, 0, w, h); context.clip()
+            const sky = context.createLinearGradient(0, 0, 0, h)
+            const night = (row * 3 + column) % 4 === 2
+            sky.addColorStop(0, night ? '#24262c' : '#a9b0b2'); sky.addColorStop(0.7, night ? '#4c5058' : '#e6e6e0')
+            context.fillStyle = sky
+            context.fillRect(0, 0, w, h)
+            const kind = (row * 3 + column) % 5
+            const peak = (tone, base, rise, shift) => { context.fillStyle = tone; context.beginPath(); context.moveTo(-5, h); for (let step = 0; step <= 8; step += 1) context.lineTo(step * w / 8, h * base - rise * Math.abs(Math.sin(step * 1.3 + shift))); context.lineTo(w + 5, h); context.fill() }
+            if (kind === 0) { peak('#8a9092', 0.7, 30, row); peak('#3c4042', 0.86, 18, column + 1); context.fillStyle = '#f6f6f2'; context.beginPath(); context.arc(58, 18, 6, 0, 7); context.fill() }
+            else if (kind === 1) { context.fillStyle = '#34363a'; context.beginPath(); context.arc(41, 32, 13, 0, 7); context.fill(); context.beginPath(); context.ellipse(41, 82, 28, 34, 0, 0, 7); context.fill(); context.fillStyle = '#c9c4ba'; context.beginPath(); context.ellipse(41, 34, 8.5, 11, 0, 0, 7); context.fill() }
+            else if (kind === 2) { for (let house = 0; house < 6; house += 1) { const tall = 24 + random() * 34; context.fillStyle = '#131418'; context.fillRect(house * 14, h - tall, 13, tall); context.fillStyle = '#f0e6c8'; for (let pane = 0; pane < 5; pane += 1) if (random() < 0.6) context.fillRect(house * 14 + 3 + (pane % 2) * 5, h - tall + 5 + pane * 6, 3, 4) } }
+            else if (kind === 3) { context.fillStyle = '#6a7072'; context.fillRect(0, h * 0.62, w, h); for (let wave = 0; wave < 16; wave += 1) { context.fillStyle = 'rgba(240,240,236,0.6)'; context.fillRect(random() * w, h * (0.64 + random() * 0.34), 9, 1) } context.fillStyle = '#222426'; context.beginPath(); context.moveTo(30, 50); context.lineTo(56, 50); context.lineTo(50, 57); context.lineTo(35, 57); context.fill(); context.beginPath(); context.moveTo(43, 47); context.lineTo(43, 20); context.lineTo(59, 47); context.fill() }
+            else { context.strokeStyle = '#26282a'; for (let trunk = 0; trunk < 7; trunk += 1) { context.lineWidth = 2 + random() * 4; context.beginPath(); context.moveTo(5 + trunk * 12.5, h); context.lineTo(4 + trunk * 12.5 + random() * 6, -4); context.stroke() } context.fillStyle = 'rgba(235,235,228,0.35)'; context.fillRect(0, h * 0.5, w, h * 0.25) }
+            context.restore()
+        }
+    }
+    context.strokeStyle = '#d8322a'
+    context.lineWidth = 3
+    context.beginPath(); context.ellipse(145, 199, 47, 45, -0.1, 0.2, 6.7); context.stroke()
+    context.beginPath(); context.moveTo(228, 292); context.lineTo(238, 306); context.lineTo(262, 272); context.stroke()
+    context.restore()
     const texture = new THREE.CanvasTexture(canvas)
     texture.colorSpace = THREE.SRGBColorSpace
-    texture.anisotropy = 4
+    texture.anisotropy = 8
     return texture
+}
+// A plane's picture is one of the two papers.
+function printed(geometry, left, [width, height]) {
+    const uv = geometry.getAttribute('uv')
+    for (let index = 0; index < uv.count; index += 1) uv.setXY(index, (left + uv.getX(index) * width) / SHEET[0], 1 - (1 - uv.getY(index)) * height / SHEET[1])
+    return geometry
 }
 
 const eased = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t))
@@ -80,10 +168,12 @@ export default function MuseumDeskLife({ desk }) {
     const [x, , z] = desk.position
     const y = desk.surfaceY
     const page = useMemo(() => {
-        const sheet = new THREE.PlaneGeometry(WIDE, DEEP, COLUMNS, 1)
-        const ink = writing()
+        const sheet = printed(new THREE.PlaneGeometry(WIDE, DEEP, COLUMNS, 1), 0, PAGE)
+        const ink = papers()
         // The pages that lie open under it are written on too, so none is seen to go back.
-        const open = mergeGeometries([-1, 1].map(side => new THREE.PlaneGeometry(WIDE, DEEP).rotateX(-Math.PI / 2).translate(side * (WIDE / 2 + 0.012), 0.0482, 0)))
+        const open = mergeGeometries([...[-1, 1].map(side => printed(new THREE.PlaneGeometry(WIDE, DEEP), 0, PAGE).rotateX(-Math.PI / 2).translate(side * (WIDE / 2 + 0.012), 0.0482, 0)),
+            // (The contact sheet beside the camera, over its paper: museumReadingProps.)
+            printed(new THREE.PlaneGeometry(0.385, 0.505), PAGE[0] + 4, CONTACT).rotateX(-Math.PI / 2).rotateY(-0.09).translate(1.825, 0.0092, 0.225)])
         return { sheet, open, ink, material: new THREE.MeshStandardMaterial({ map: ink, roughness: 0.92, side: THREE.DoubleSide }) }
     }, [])
     useEffect(() => () => { page.sheet.dispose(); page.open.dispose(); page.ink.dispose(); page.material.dispose() }, [page])

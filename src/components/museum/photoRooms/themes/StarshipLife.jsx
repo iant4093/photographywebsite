@@ -170,6 +170,9 @@ void main() {
 }`
 
 function Comet({ state }) {
+    // The contact light on the console under the photo, that beeps as it is sighted.
+    const contact = useGlowMaterial('#ffb347', 1.4)
+    const lamp = useRef(null)
     const root = useRef(null)
     const head = useGlowMaterial('#e8f6ff', 1.6)
     const coma = useGlowMaterial('#9fd0ff', 2.4)
@@ -183,6 +186,9 @@ function Comet({ state }) {
     useFrame(({ clock, camera }) => {
         const target = root.current
         if (!target) return
+        const calling = state.live && state.elapsed < 14
+        lamp.current.visible = calling
+        if (calling) contact.opacity = 0.25 + 0.75 * Math.max(0, Math.sin(state.elapsed * 6.3)) * (1 - state.elapsed / 14)
         if (!state.live) {
             if (target.visible) target.visible = false
             return
@@ -203,12 +209,12 @@ function Comet({ state }) {
         target.rotateZ(direction > 0 ? 0.5 : Math.PI - 0.5)
         if (happeningStarted(state)) playMuseumSound('beeps', { at: [0, 2.4, -16.5], reach: 14, volume: 0.5 })
     })
-    return <group ref={root} visible={false}>
+    return <><sprite ref={lamp} material={contact} position={[0.6, 1.2, -16.55]} scale={[0.7, 0.7, 1]} visible={false} renderOrder={4} /><group ref={root} visible={false}>
         <mesh geometry={geometry} material={tail} scale={[70, 9, 1]} renderOrder={-4} />
         <mesh geometry={geometry} material={tail} scale={[45, 4, 1]} rotation={[0, 0, 0.12]} renderOrder={-4} />
         <sprite material={coma} scale={[16, 16, 1]} renderOrder={-3} />
         <sprite material={head} scale={[4.5, 4.5, 1]} renderOrder={-3} />
-    </group>
+    </group></>
 }
 
 // ------------------------------------------------------------------ an announcement

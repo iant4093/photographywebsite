@@ -87,6 +87,32 @@ function paintRoundel(theme, context, x, y, r, tools) {
         disc(gold, r * 0.25); disc('#f2dfa8', r * 0.21)
         context.fillStyle = '#c8873a'; for (let ray = 0; ray < 16; ray += 1) leaf(...at(ray * Math.PI / 8, r * 0.06), ray * Math.PI / 8, r * 0.14, r * 0.025)
         context.fillStyle = figure
+    } else if (theme === 'contours') {
+        // A mountain from the map: contour lines closing on two summits, inside a graduated compass.
+        disc('#223140', r * 0.92); ring(gold, r * 0.9, r * 0.03); ring(bead, r * 0.79, r * 0.012)
+        spin(60, (angle, step) => { context.strokeStyle = bead; context.lineWidth = r * 0.012; context.beginPath(); context.moveTo(...at(angle, r * 0.79)); context.lineTo(...at(angle, r * (step % 5 ? 0.835 : 0.88))); context.stroke() })
+        const height = (px, py) => Math.exp(-((px + 0.17) ** 2 + (py + 0.08) ** 2) * 7) + 0.72 * Math.exp(-((px - 0.32) ** 2 + (py - 0.2) ** 2) * 12) + 0.09 * Math.sin(px * 9 + 1) * Math.cos(py * 8)
+        for (let level = 0; level < 9; level += 1) {
+            const want = 0.1 + level * 0.105
+            for (const [cx, cy] of [[-0.17, -0.08], [0.32, 0.2]]) {
+                context.beginPath()
+                let open = false
+                for (let step = 0; step <= 120; step += 1) {
+                    const angle = step / 120 * Math.PI * 2
+                    let reach = 0
+                    while (reach < 1.2 && height(cx + Math.cos(angle) * reach, cy + Math.sin(angle) * reach) > want) reach += 0.012
+                    const [px, py] = [cx + Math.cos(angle) * reach, cy + Math.sin(angle) * reach]
+                    if (reach < 0.02 || Math.hypot(px, py) > 0.75) { open = false; continue }
+                    context[open ? 'lineTo' : 'moveTo'](x + px * r, y + py * r)
+                    open = true
+                }
+                context.strokeStyle = level % 4 === 3 ? '#f2d490' : '#b4c8d6'
+                context.lineWidth = r * (level % 4 === 3 ? 0.026 : 0.016)
+                context.stroke()
+            }
+        }
+        for (const [px, py] of [[-0.17, -0.08], [0.32, 0.2]]) { context.fillStyle = '#d8583c'; context.beginPath(); context.moveTo(x + px * r, y + (py - 0.05) * r); context.lineTo(x + (px + 0.045) * r, y + (py + 0.03) * r); context.lineTo(x + (px - 0.045) * r, y + (py + 0.03) * r); context.fill() }
+        context.fillStyle = gold; star(x, y - r * 0.68, r * 0.09)
     } else if (theme === 'roses') {
         // A rose window: petals within petals, and small roses round the rim.
         ring(gold, r * 0.9, r * 0.03); ring(bead, r * 0.63, r * 0.015)
@@ -105,7 +131,7 @@ function paintRoundel(theme, context, x, y, r, tools) {
     return undefined
 }
 
-// Six ceilings to go with six colours of wall: each its own ground, its own
+// Seven ceilings to go with seven colours of wall: each its own ground, its own
 // small figure sown over it, and its own roundel.
 const CEILINGS = {
     stars: { ground: '#2b515b', gold: '#cfa152', bead: '#e8c883', figure: '#e0ba70' },
@@ -113,15 +139,18 @@ const CEILINGS = {
     leaves: { ground: '#4a2030', gold: '#cda04e', bead: '#e6c684', figure: '#a9b56a' },
     compass: { ground: '#d8c9a4', gold: '#a9762c', bead: '#8a5a20', figure: '#33528f' },
     waves: { ground: '#1b3a5c', gold: '#cda456', bead: '#ecd9a8', figure: '#8fc4c6' },
+    contours: { ground: '#46596b', gold: '#cbbd94', bead: '#d9d3bd', figure: '#c9d6de' },
     roses: { ground: '#2f4a40', gold: '#cfa256', bead: '#ecd2a0', figure: '#d98a94' },
 }
 export function museumCeilingAtlas(theme = 'stars') {
     if (atlases.has(theme)) return atlases.get(theme)
     const { ground, gold, bead, figure } = CEILINGS[theme]
     const canvas = document.createElement('canvas')
-    canvas.width = CELL * 3
-    canvas.height = CELL * 6
+    // (Drawn at 576 a side, kept at 512, so a room's ceiling is never a big picture to send.)
+    canvas.width = 512
+    canvas.height = 1024
     const context = canvas.getContext('2d')
+    context.scale(512 / (CELL * 3), 512 / (CELL * 3))
     const size = CELL * 3
     context.fillStyle = ground
     context.fillRect(0, 0, size, size * 2)
@@ -174,6 +203,12 @@ export function museumCeilingAtlas(theme = 'stars') {
         waves: (x, y, r) => {
             // A scallop: ribs fanned from the hinge.
             for (let rib = -3; rib <= 3; rib += 1) leaf(x, y + r * 0.7, -Math.PI / 2 + rib * 0.33, r * (1.5 - Math.abs(rib) * 0.1), r * 0.17)
+        },
+        contours: (x, y, r) => {
+            // A little peak, its shaded side and its snow.
+            const face = points => { context.beginPath(); points.forEach(([px, py], index) => context[index ? 'lineTo' : 'moveTo'](x + px * r, y + py * r)); context.fill() }
+            context.save(); context.fillStyle = '#7d93a6'; face([[-0.9, 0.6], [-0.05, -0.75], [0.9, 0.6]]); context.fillStyle = '#55697c'; face([[-0.05, -0.75], [0.9, 0.6], [0.12, 0.6], [0.2, 0.05]])
+            context.fillStyle = '#eef3f5'; face([[-0.05, -0.75], [-0.4, -0.2], [-0.16, -0.3], [0.02, -0.08], [0.16, -0.28], [0.34, -0.16]]); context.restore()
         },
         roses: (x, y, r) => {
             for (let petal = 0; petal < 5; petal += 1) dot(x + Math.cos(petal * 1.257 - 1.57) * r * 0.42, y + Math.sin(petal * 1.257 - 1.57) * r * 0.42, r * 0.34)

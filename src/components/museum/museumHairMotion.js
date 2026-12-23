@@ -1,11 +1,11 @@
-import { CustomBlending, OneFactor, ZeroFactor, BufferAttribute, MathUtils, Matrix3, Matrix4, Quaternion, SkinnedMesh, Vector3 } from 'three'
+import { CustomBlending, OneFactor, ZeroFactor, BufferAttribute, MathUtils, Matrix3, Matrix4, Quaternion, SkinnedMesh, Vector3, Vector4 } from 'three'
 
 const { clamp, smoothstep } = MathUtils
 const WEIGHTS = new WeakMap()
 const STEP = 1 / 120
-const MAX_SWING = .62
-const MAX_TRAIL = .13
-const FLUTTER = .014
+const MAX_SWING = .74
+const MAX_TRAIL = .17
+const FLUTTER = .009
 const DOWN = new Vector3(0, -1, 0)
 
 // How far each hair vertex may move: nothing at the scalp, most at the ends of
@@ -104,6 +104,7 @@ uniform vec3 hairSwing;
 uniform vec3 hairPivot;
 uniform vec3 hairFlutter;
 uniform vec3 hairUp;
+uniform vec4 hairClear[4];
 varying vec3 vHairOut;
 varying float vHairDepth;`)
             .replace('#include <skinning_vertex>', `#include <skinning_vertex>
@@ -119,7 +120,16 @@ varying float vHairDepth;`)
     vec3 outward = normalize(fromPivot);
     // Never push hair into the head or back.
     moved -= outward * min(dot(moved, outward), 0.0) * .9;
+    // Nor into the face, the shoulders or the chest: no nearer to any of them
+    // than it hung to begin with, or than their own size.
+    vec3 hung = transformed;
     transformed += moved;
+    for (int i = 0; i < 4; i++) {
+        vec3 off = transformed - hairClear[i].xyz;
+        float near = length(off);
+        float least = min(hairClear[i].w, length(hung - hairClear[i].xyz));
+        if (near < least) transformed += off / max(near, 1e-5) * (least - near) * 0.8;
+    }
     vHairGrain = hairGrain;
     // The way out of the head of hair here, round the skull and level below
     // it, and how far out (m): what the cards are lit by.
@@ -151,6 +161,9 @@ float hairWave = vHairGrain.y * 9.0;
 float hairStrand = 0.55 * hairNoise(vHairGrain.x * 170.0 + 0.7 * sin(hairWave)) + 0.45 * hairNoise(vHairGrain.x * 410.0 - 0.5 * sin(hairWave * 1.7));
 // Darker where locks part and down between them.
 float hairShade = mix(0.62, 1.16, smoothstep(0.15, 0.85, hairStrand)) * mix(0.66, 1.0, smoothstep(0.082, 0.122, vHairDepth));
+// And in locks a few to a card: swung apart, a card was one smooth plank.
+float hairLock = hairNoise(vHairGrain.x * 52.0 + 0.9 * sin(hairWave * 0.6)) * 0.6 + hairNoise(vHairGrain.x * 23.0 + 4.0) * 0.4;
+hairShade *= mix(0.5, 1.22, smoothstep(0.2, 0.8, hairLock));
 diffuseColor.rgb *= hairShade;
 roughnessFactor = mix(0.62, 0.36, hairStrand);`)
             .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
@@ -200,7 +213,8 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     const restDown = DOWN.clone().applyQuaternion(headRest.clone().invert())
     let longest = 0
     const uniforms = { hairTrail: { value: new Vector3() }, hairSwing: { value: new Vector3() }, hairPivot: { value: new Vector3() },
-        hairFlutter: { value: new Vector3() }, hairUp: { value: new Vector3(0, 1, 0) } }
+        hairFlutter: { value: new Vector3() }, hairUp: { value: new Vector3(0, 1, 0) },
+        hairClear: { value: Array.from({ length: 4 }, () => new Vector4()) } }
     const materials = []
     for (const mesh of meshes) {
         const result = hairWeights(mesh, head, skullRest)
@@ -239,10 +253,13 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     }
     // Long hair swings slower and further than a crop.
     const long = smoothstep(longest, .25, .8)
-    const frequency = MathUtils.lerp(4.2, 2.05, long) * (.94 + .12 * seed)
+    const frequency = MathUtils.lerp(4.2, 1.62, long) * (.94 + .12 * seed)
     const stiffness = (2 * Math.PI * frequency) ** 2
-    const damping = 2 * MathUtils.lerp(.55, .30, long) * Math.sqrt(stiffness)
+    const damping = 2 * MathUtils.lerp(.55, .22, long) * Math.sqrt(stiffness)
 
+    // The face (ahead of and below the middle of the skull), the shoulders and the chest, as balls (m).
+    const faceLocal = new Vector3(0, .045, .07).applyQuaternion(headRest.clone().invert())
+    const clear = [[head, .098, faceLocal], [bones.LeftArm, .085], [bones.RightArm, .085], [bones.Neck ?? bones.Spine2, .1]].filter(([bone]) => bone)
     const skull = new Vector3()
     const lag = new Vector3()
     const lagVelocity = new Vector3()
@@ -257,6 +274,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     const inverse = new Quaternion()
     const swing = new Vector3()
     const trail = new Vector3()
+    const spin0 = new Vector3()
     const toLocal = new Matrix4()
     const toLocalDirection = new Matrix3()
     const state = { swing: 0, trail: 0 }
@@ -332,6 +350,13 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
                 const scale = mesh.matrixWorld.getMaxScaleOnAxis()
                 uniforms.hairUp.value.set(0, 1, 0).applyMatrix3(toLocalDirection).normalize()
                 uniforms.hairPivot.value.copy(skull).applyMatrix4(toLocal)
+                clear.forEach(([bone, radius, offset], index) => {
+                    bone.updateWorldMatrix(true, false)
+                    bone.matrixWorld.decompose(downNow, inverse, error)
+                    if (offset) downNow.add(spin0.copy(offset).applyQuaternion(inverse).multiplyScalar(error.x))
+                    downNow.applyMatrix4(toLocal)
+                    uniforms.hairClear.value[index].set(downNow.x, downNow.y, downNow.z, radius * error.x * scale)
+                })
                 uniforms.hairTrail.value.copy(trail).applyMatrix3(toLocalDirection)
                 uniforms.hairSwing.value.copy(swing).applyMatrix3(toLocalDirection).multiplyScalar(scale)
                 // Up to FLUTTER metres at the very ends, in the mesh's own units.

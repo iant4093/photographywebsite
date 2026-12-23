@@ -122,6 +122,24 @@ function keepsake(put, kind) {
             }
             place([x + 0.02, 0.165 + tall, 0], [0.045, 0.014, 0.002], '#a3242a', 'ceramic', 'box', [0, 0, 0], ivory)
         }
+    } else if (kind === 'axe') {
+        // A coil of rope, and an ice axe leant across a stone from the top.
+        place([-0.1, 0.035, 0.0], [0.13, 0.13, 0.17], '#d8542c', 'ceramic', 'ring', [Math.PI / 2, 0, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })
+        for (const [up, x, z, tone] of [[0.075, 0.006, -0.004, '#e0632f'], [0.113, -0.006, 0.006, '#c94a26']]) place([-0.1 + x, up, z], [0.126, 0.126, 0.16], tone, 'ceramic', 'ring', [Math.PI / 2, up * 9, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })
+        place([-0.1, 0.075, 0.155], [0.05, 0.12, 0.05], '#f0d8b0', 'ceramic', 'box', [0.12, 0, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })
+        place([0.2, 0.055, -0.02], [0.24, 0.15, 0.2], '#6f7a84', 'ceramic', 'pebble', [0, 0.5, 0.08], { roughness: 0.7, metalness: 0, finish: 'stone' })
+        place([0.21, 0.1, -0.02], [0.15, 0.07, 0.13], '#eef2f4', 'ceramic', 'pebble', [0, 0.5, 0.08], { roughness: 0.6, metalness: 0, finish: 'none' })
+        // The axe: ash shaft, steel spike, and a head with its pick and its adze.
+        const [turn, lean] = [0.12, 0.62]
+        const along = (s, u = 0, w = 0) => [-0.2 + (s * Math.cos(lean) - u * Math.sin(lean)) * Math.cos(turn) + w * Math.sin(turn), 0.09 + s * Math.sin(lean) + u * Math.cos(lean), 0.1 - (s * Math.cos(lean) - u * Math.sin(lean)) * Math.sin(turn) + w * Math.cos(turn)]
+        const steel = { roughness: 0.42, metalness: 0.45, finish: 'nickel' }
+        place(along(0.27), [0.5, 0.026, 0.017], '#c8955a', 'ceramic', 'chamfer', [0, turn, lean], { roughness: 0.5, metalness: 0, finish: 'none' })
+        place(along(-0.02), [0.09, 0.016, 0.014], '#e2e7ea', 'brass', 'chamfer', [0, turn, lean], steel)
+        place(along(0.53), [0.05, 0.05, 0.024], '#e2e7ea', 'brass', 'chamfer', [0, turn, lean], steel)
+        place(along(0.525, 0.075), [0.026, 0.12, 0.011], '#f2f5f7', 'brass', 'box', [0, turn, lean + 0.1], steel)
+        place(along(0.505, 0.155), [0.018, 0.08, 0.009], '#f2f5f7', 'brass', 'box', [0, turn, lean + 0.34], steel)
+        place(along(0.53, -0.055), [0.018, 0.075, 0.055], '#f2f5f7', 'brass', 'chamfer', [0, turn, lean - 0.12], steel)
+        place([0.06, 0.012, 0.16], [0.034, 0.05, 0.05], '#f2f5f7', 'brass', 'lens-ring', [Math.PI / 2, 0, 0.7], steel)
     } else if (kind === 'cup') {
         // First prize.
         place([0, 0.04, 0], [0.19, 0.08, 0.19], '#1a1513', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.2, metalness: 0, finish: 'none' })
@@ -542,24 +560,12 @@ export function museumReadingProps(layout) {
             const dz = b[2] - a[2]
             camera(a.map((value, axis) => (value + b[axis]) / 2), [0.032, 0.006, Math.hypot(dx, dy, dz) + 0.005], '#684b37', 'box', [-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0, 'YXZ'], { ...leather, detail: 'camera-strap' })
         }
-        // A small contact sheet uses opaque printed blocks, so its nine studies
-        // need no photo requests, alpha layers or dedicated material.
+        // The paper of a contact sheet; its nine frames are printed by MuseumDeskLife.jsx.
         const sheetAngle = -0.09
         const sheet = (x, y, z, size, color) => {
             place([deskX + 1.905 + x * Math.cos(sheetAngle) + z * Math.sin(sheetAngle), deskTop + y, deskZ + 0.245 - x * Math.sin(sheetAngle) + z * Math.cos(sheetAngle)], size, color, [0, sheetAngle, 0], 'box', { detail: 'contact-sheet', roughness: 0.93, metalness: 0, fineShade: 'underface', finish: 'paper' })
         }
         sheet(0, 0.002, 0, [0.39, 0.003, 0.51], '#d8cfba')
-        sheet(-0.063, 0.004, -0.222, [0.207, 0.001, 0.009], '#565d56')
-        sheet(0.112, 0.004, -0.222, [0.063, 0.001, 0.006], '#927754')
-        const printColors = ['#7f9290', '#869895', '#9c9987', '#898879', '#87929a', '#9b9486', '#75887f', '#8c9c9d', '#8c8980']
-        for (let row = 0; row < 3; row += 1) for (let column = 0; column < 3; column += 1) {
-            const x = (column - 1) * 0.111
-            const z = -0.134 + row * 0.124
-            sheet(x, 0.004, z, [0.101, 0.001, 0.111], '#343c38')
-            sheet(x, 0.005, z - 0.004, [0.092, 0.001, 0.095], printColors[row * 3 + column])
-            sheet(x, 0.006, z + 0.022, [0.092, 0.001, 0.043], row % 2 ? '#4f645d' : '#536462')
-            sheet(x - 0.013, 0.007, z + 0.034, [0.066, 0.001, 0.019], column % 2 ? '#7e7665' : '#657568')
-        }
     }
 
     for (const room of layout.rooms) {

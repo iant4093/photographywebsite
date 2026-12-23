@@ -154,8 +154,8 @@ describe('hair', () => {
             expect(Number.isFinite(hair.state.swing) && Number.isFinite(hair.state.trail)).toBe(true)
         }
         expect(largest).toBeGreaterThan(.1)
-        expect(largest).toBeLessThanOrEqual(.62 + 1e-6)
-        expect(hair.state.trail).toBeLessThanOrEqual(.13 + 1e-6)
+        expect(largest).toBeLessThanOrEqual(.74 + 1e-6)
+        expect(hair.state.trail).toBeLessThanOrEqual(.17 + 1e-6)
         bones.Hips.quaternion.copy(new Quaternion())
         bones.Hips.position.x += 4
         hair.update(1 / 60)

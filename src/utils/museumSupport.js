@@ -203,6 +203,7 @@ export function buildBakedFloorGrid({
     mode = 'room',
     fixtures = [],
     occluders = [],
+    tolerance = 0.011,
 } = {}) {
     const safeWidth = Math.max(0.001, Math.abs(Number(width) || 1))
     const safeDepth = Math.max(0.001, Math.abs(Number(depth) || 1))
@@ -296,7 +297,7 @@ export function buildBakedFloorGrid({
             let even = true
             for (let line = from + 1; line < next && even; line += 1) {
                 const t = (lines[line] - lines[from]) / (lines[next] - lines[from])
-                even = others.every((_, other) => Math.abs(light[from][other] + (light[next][other] - light[from][other]) * t - light[line][other]) < 0.011)
+                even = others.every((_, other) => Math.abs(light[from][other] + (light[next][other] - light[from][other]) * t - light[line][other]) < tolerance)
             }
             if (!even) kept.push(next - 1)
         }

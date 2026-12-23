@@ -358,3 +358,27 @@ export function hullLivery(lower, top, cove, back, front) {
     }
     return assemble(parts)
 }
+
+// --------------------------------------------------------- the station
+
+// A trading post hanging off to starboard, a hundred metres out: a turning
+// wheel on spokes round a long hub, vanes of solar cells, docking arms.
+// Built about its hub, the axle along z. `lights` are its ports and beacons.
+export function stationGeometry() {
+    const parts = [
+        [new THREE.TorusGeometry(12, 1.15, 10, 56), { c: point => (Math.sin(Math.atan2(point.y, point.x) * 14) > 0.2 ? '#8b95a2' : '#626d7a') }],
+        [new THREE.TorusGeometry(12, 1.35, 4, 56).scale(1, 1, 0.3), { c: '#3a424d' }],
+        [cylinder(2.1, 2.1, 9, 18).rotateX(Math.PI / 2), { c: '#77818e' }], [cylinder(1.3, 2.4, 2.4, 18).rotateX(Math.PI / 2), { p: [0, 0, 5.7], c: '#b8541c' }],
+        [cylinder(0.5, 0.5, 9, 8).rotateX(Math.PI / 2), { p: [0, 0, -8], c: '#4c5663' }],
+        ...[0, 1, 2, 3].map(k => [new THREE.BoxGeometry(11, 0.7, 0.9), { p: [Math.cos(k * Math.PI / 2) * 6.4, Math.sin(k * Math.PI / 2) * 6.4, 0], r: [0, 0, k * Math.PI / 2], c: '#525d69' }]),
+        ...[-1, 1].flatMap(side => [[new THREE.BoxGeometry(9, 3.6, 0.1), { p: [side * 6, 0, -11], c: '#20406e' }], [new THREE.BoxGeometry(12, 0.2, 0.2), { p: [side * 5.5, 0, -11], c: '#7d8792' }]]),
+    ].map(([geometry, options]) => [geometry, { ...options, c: typeof options.c === 'function' ? (point => new THREE.Color(options.c(point))) : options.c }])
+    const lights = []
+    for (let k = 0; k < 46; k += 1) {
+        if (k % 7 === 3) continue
+        const a = k / 46 * Math.PI * 2
+        for (const z of [-1.16, 1.16]) lights.push(new THREE.BoxGeometry(0.8, 0.34, 0.06).rotateZ(a + Math.PI / 2).translate(Math.cos(a) * 12, Math.sin(a) * 12, z))
+    }
+    for (let k = 0; k < 5; k += 1) for (const a of [0.6, 2.2, 3.8, 5.4]) lights.push(new THREE.BoxGeometry(0.3, 0.3, 0.7).translate(Math.cos(a) * 2.1, Math.sin(a) * 2.1, -3 + k * 1.5))
+    return { hull: assemble(parts), lights: mergeGeometries(lights, false) }
+}
