@@ -227,7 +227,7 @@ export function createMuseumAvatarFace(bones, meshes, seed = 0) {
                 // A real grin shows the teeth.
                 levels[PART] = .75 * smoothstep(warm, .55, 1.1) * (1 - talking) + talking * mouth.part
                 levels[ROUND] = talking * mouth.round
-                levels[JAW] = talking * mouth.jaw
+                levels[JAW] = talking * mouth.jaw + (company?.laugh ? company.laugh * quiet * (.42 + .2 * Math.sin(company.laughing * 27)) : 0)
                 for (const joint of joints) {
                     joint.bone.position.copy(joint.rest)
                     for (const move of joint.moves) {

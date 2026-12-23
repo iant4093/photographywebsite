@@ -407,7 +407,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             const seatedEyes = riding ? seatEyeHeight : bench ? benchPose.eyeHeight(bench.seatY) : eyeHeight
             locomotion.update(delta, { slides: secondary && crouch < .5, riding: seatedPose, emoteWeight, portal, company: reducedMotion ? null : company, art: reducedMotion ? null : art, eyeHeight: seatedEyes })
             // Hips face the travel direction; the spine and head turn back to the view.
-            scene.rotation.y = locomotion.state.stride
+            scene.rotation.y = locomotion.state.stride + locomotion.state.facing
             // Before a picture: back a step, in to look, head on one side.
             const doing = act?.act && secondary && !seatedPose && !portal && !emote && !airborne && !tightSpace && !reducedMotion && speed < .2 ? act.act : null
             viewing.update(delta, doing, act?.seconds, act?.draw, friend)

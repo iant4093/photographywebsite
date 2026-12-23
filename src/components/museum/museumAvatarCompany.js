@@ -29,6 +29,11 @@ export const MUSEUM_COMPANY = Object.freeze({
     // One turn of a conversation (ms); some pass in silence.
     turn: 4200,
     silent: 0.3,
+    // How many remarks are funny, and how long the laugh lasts (s).
+    funny: 0.27,
+    laugh: 1.7,
+    // How far round (radians) two people may be turned from each other and still be together.
+    together: 1.95,
 })
 
 const everyone = new Map()
@@ -131,6 +136,55 @@ export function museumRemark(first, second, wall, out = {}) {
     // Some remarks are longer than others, with a breath before the next.
     const length = 0.42 + 0.38 * chance(pair ^ 0x5f356495, turn)
     out.progress = clamp((clock / MUSEUM_COMPANY.turn - turn) / length, 0, 1)
+    out.turn = turn
+    out.length = length
+    out.into = clock / MUSEUM_COMPANY.turn - turn
+    return out
+}
+
+// The same among any number standing together (`others`, entries with a seed):
+// `out.who` is the one talking, null for the visitor themselves, undefined in a
+// pause. `out.laugh` 0..1 is how hard the visitor laughs at it, `out.laughing`
+// for how long (s): one of them properly, the rest smile along.
+export function museumTalk(own, others, wall, out = {}) {
+    let key = own
+    for (const other of others) key ^= other.seed
+    key >>>= 0
+    if (others.length === 1) {
+        museumRemark(own, others[0].seed, wall, out)
+        out.who = out.speaker ? out.speaker > 0 ? null : others[0] : undefined
+    } else {
+        const clock = wall + key % MUSEUM_COMPANY.turn
+        out.turn = Math.floor(clock / MUSEUM_COMPANY.turn)
+        out.into = clock / MUSEUM_COMPANY.turn - out.turn
+        out.length = 0.42 + 0.38 * chance(key ^ 0x5f356495, out.turn)
+        out.progress = clamp(out.into / out.length, 0, 1)
+        out.who = undefined
+        // Everybody draws for it, and the highest has the floor.
+        if (chance(key, out.turn) >= MUSEUM_COMPANY.silent * 0.6) {
+            let most = chance(own ^ key, out.turn)
+            out.who = null
+            for (const other of others) {
+                const draw = chance(other.seed ^ key, out.turn)
+                if (draw <= most) continue
+                most = draw
+                out.who = other
+            }
+        }
+    }
+    out.laugh = out.laughing = 0
+    if (out.who === undefined || chance(key ^ 0x3ad8025f, out.turn) >= MUSEUM_COMPANY.funny) return out
+    const from = out.length * MUSEUM_COMPANY.turn / 1000 - 0.35
+    const until = Math.min(from + MUSEUM_COMPANY.laugh, MUSEUM_COMPANY.turn / 1000)
+    const now = out.into * MUSEUM_COMPANY.turn / 1000
+    if (now <= from || now >= until) return out
+    let loudest = out.who !== null
+    if (loudest) {
+        const mine = chance(own ^ 0x7ed55d16, out.turn)
+        for (const other of others) if (other !== out.who && chance(other.seed ^ 0x7ed55d16, out.turn) > mine) loudest = false
+    }
+    out.laughing = now - from
+    out.laugh = smoothstep(now, from, from + 0.16) * (1 - smoothstep(now, until - 0.6, until)) * (loudest ? 1 : 0.35)
     return out
 }
 
@@ -142,7 +196,11 @@ export function createMuseumCompany(id, seed = 0) {
         smile: 0, brow: 0, talk: 0,
         // Counts up each time the head should nod.
         nods: 0,
+        // Standing with others (0..1), where the middle of them is, and the laugh.
+        together: 0, midX: 0, midZ: 0, laugh: 0, laughing: 0,
     }
+    // Whoever they are standing and talking with.
+    const circle = []
     const me = { x: 0, z: 0, yaw: 0, strolling: false }
     const greeted = new Map()
     const remark = {}
@@ -176,10 +234,20 @@ export function createMuseumCompany(id, seed = 0) {
         return !me.strolling && distance < MUSEUM_COMPANY.glance ? 0.5 * ahead : 0
     }
 
+    // Still, near, and neither with a back to the other: both of them find the same.
+    function beside(other, now) {
+        if (me.strolling || other.id === id || other.kind !== 'visitor' || other.world !== me.world || other.speed > 0.3 || now - other.at > 600) return false
+        const distance = Math.hypot(other.x - me.x, other.z - me.z)
+        return distance > 0.25 && distance < MUSEUM_COMPANY.friend
+            && Math.abs(museumBearing(me, other)) < MUSEUM_COMPANY.together && Math.abs(museumBearing(other, me)) < MUSEUM_COMPANY.together
+    }
+
     function look(now) {
         let best = null
         let most = 0
+        circle.length = 0
         for (const other of everyone.values()) {
+            if (circle.length < 5 && beside(other, now)) circle.push(other)
             const worth = score(other, now) * (other === focus ? 1.25 : 1)
             if (worth <= most) continue
             best = other
@@ -217,6 +285,45 @@ export function createMuseumCompany(id, seed = 0) {
         }
     }
 
+    function converse(wall) {
+        state.together = 1
+        state.midX = state.midZ = 0
+        for (const other of circle) {
+            state.midX += other.x / circle.length
+            state.midZ += other.z / circle.length
+        }
+        museumTalk(own, circle, wall, remark)
+        state.laugh = remark.laugh
+        state.laughing = remark.laughing
+        const saying = remark.who !== undefined && remark.progress > 0.02 && remark.progress < 1
+        if (!saying) remarkTurn = 0
+        else if (remark.who === null) {
+            state.talk = smoothstep(remark.progress, 0.02, 0.1) * (1 - smoothstep(remark.progress, 0.88, 1))
+            remarkTurn = 0
+            // Said to one and then another of them.
+            if (circle.length > 1) attend(circle[Math.floor(remark.progress * 2.7 + own % 7) % circle.length])
+        } else {
+            attend(remark.who)
+            state.smile = Math.max(state.smile, 0.5)
+            // Yes, quite: half way through and at the end.
+            const beat = remark.progress > 0.9 ? 2 : remark.progress > 0.45 ? 1 : 0
+            if (beat > remarkTurn) state.nods += 1
+            remarkTurn = beat
+        }
+        if (state.laugh) {
+            state.smile = Math.max(state.smile, 0.4 + 0.75 * state.laugh)
+            state.brow = Math.max(state.brow, 0.3 * state.laugh)
+        }
+    }
+
+    function attend(other) {
+        state.kind = 'friend'
+        state.x = other.x
+        state.y = other.y
+        state.z = other.z
+        state.weight = 1
+    }
+
     return {
         state,
         // `idle`: free to look about, standing, sitting or (`strolling`) at a walk. Returns the state.
@@ -230,8 +337,9 @@ export function createMuseumCompany(id, seed = 0) {
             if (!idle) {
                 focus = null
                 resting = true
-                state.weight = state.smile = state.brow = state.talk = 0
+                state.weight = state.smile = state.brow = state.talk = state.together = state.laugh = 0
                 state.kind = null
+                circle.length = 0
                 return state
             }
             if (clock >= nextScan) {
@@ -243,6 +351,7 @@ export function createMuseumCompany(id, seed = 0) {
             state.smile = 0
             state.brow = 0
             state.eager = false
+            state.together = state.laugh = 0
             if (!focus) {
                 state.kind = null
                 return state
@@ -274,23 +383,10 @@ export function createMuseumCompany(id, seed = 0) {
             else if (state.kind === 'friend') {
                 const facing = Math.abs(museumBearing(focus, me)) < 1.35
                 state.smile = Math.max(state.smile, facing ? 0.38 : 0.15)
-                // Two visitors side by side have the odd quiet word. Nobody
-                // speaks for the player, or at them.
-                if (facing && !strolling && focus.kind === 'visitor' && focus.speed < 0.3) {
-                    museumRemark(own, focus.seed, wall, remark)
-                    const saying = remark.speaker && remark.progress > 0.02 && remark.progress < 1
-                    if (saying && remark.speaker > 0) {
-                        state.talk = smoothstep(remark.progress, 0.02, 0.1) * (1 - smoothstep(remark.progress, 0.88, 1))
-                        remarkTurn = 0
-                    } else if (saying) {
-                        state.smile = Math.max(state.smile, 0.5)
-                        // Yes, quite: half way through and at the end.
-                        const beat = remark.progress > 0.9 ? 2 : remark.progress > 0.45 ? 1 : 0
-                        if (beat > remarkTurn) state.nods += 1
-                        remarkTurn = beat
-                    } else remarkTurn = 0
-                }
             }
+            // Visitors who stand together have the odd quiet word. Nobody speaks
+            // for the player, or at them; a dance or a runner comes first.
+            if (circle.length && !strolling && (state.kind === 'friend' || state.kind === 'glance' || state.kind === 'cat')) converse(wall)
             return state
         },
     }
