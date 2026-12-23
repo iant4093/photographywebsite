@@ -962,6 +962,13 @@ function Surroundings({ quality, lot }) {
             const [x, z] = [Math.cos(angle) * (24 + random() * 14), -23 + Math.sin(angle) * (28 + random() * 12)]
             if (Math.abs(x) > 21.5 || z < -48.5) tuft(x, z, 0.4 + random() * 0.6)
         }
+        // The picnic meadow, mown short by the tables and long at its edge.
+        if (SEASON.blossom || SEASON.season === 'summer') for (let index = 0; index < (quality === 'high' ? 150 : 40); index += 1) {
+            const angle = random() * Math.PI * 2
+            const reach = 0.6 + 0.36 * random()
+            const [x, z] = [17 + Math.cos(angle) * 6 * reach, -6 + Math.sin(angle) * 5.8 * reach]
+            if (Math.abs(x) < 20.2 && z < -1.2) tuft(x, z, 0.16 + random() * 0.3)
+        }
         // A small town's glow low on the horizon, off to one side.
         const town = Array.from({ length: 5 }, (_, index) => ({ position: [60 + index * 9, 2 + random() * 2, -80 - random() * 20], color: '#ffb070', size: 26, opacity: 0.12, softness: 2.4 }))
         return { trees, hills, posts, rails, town, tufts }

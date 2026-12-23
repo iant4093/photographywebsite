@@ -89,18 +89,27 @@ function lotCover() {
         return clamp((cover + (small - 0.5) * 0.3) * smoothstep(-z, 0.4, 1.6), 0, 1)
     }
 }
-// Where the grass has come in: a meadow round the picnic tables, and a verge along the fences.
+// Where the grass has come in: a meadow round the picnic tables, a verge along
+// the fences, and a strip before the noses of each row of cars.
 function lawnCover(lush) {
     return (x, z) => {
         const small = groundNoise(x * 1.1 + 4, z * 1.1)
         const broad = groundNoise(x * 0.35, z * 0.35 + 6)
         const lawn = Math.hypot((x - 17) / 6.6, (z + 6) / 6.4)
         const fence = Math.min(20.6 - Math.abs(x), z + 46.6)
-        return clamp(lush * Math.max(1.25 - smoothstep(lawn + (small - 0.5) * 0.35, 0.75, 1.12) * 1.3, 1.3 - fence / (1.2 + 1.5 * broad) + (small - 0.5) * 0.5), 0, 1) * smoothstep(awayFrom(x, z, LANE), 2.2, 3)
+        const strip = Math.min(...DRIVE_IN_ROWS.map(row => Math.abs(Math.hypot(x, z - DRIVE_IN_ARC_Z) - row + 2.95)))
+        const median = (1.35 - (strip + (small - 0.5) * 0.3) / 0.62) * smoothstep(Math.abs(x), 2.4, 3.6) * smoothstep(13.6 - Math.abs(x), 0, 1.4)
+        return clamp(lush * Math.max(median, 1.25 - smoothstep(lawn + (small - 0.5) * 0.35, 0.75, 1.12) * 1.3, 1.3 - fence / (1.2 + 1.5 * broad) + (small - 0.5) * 0.5), 0, 1) * smoothstep(awayFrom(x, z, LANE), 2.2, 3)
     }
 }
+// Sunflowers over the fence, in clumps.
+const SUNFLOWERS = () => Array.from({ length: 44 }, (_, index) => {
+    const side = index % 2 ? 1 : -1
+    const along = (index * 0.618) % 1
+    return { at: [side * (20.85 + 0.5 * groundNoise(index * 2.3, 1)), 0, -1.6 - 24 * along - 1.6 * Math.sin(along * 40)], height: 1.35 + 0.8 * groundNoise(index * 1.7, 5), turn: -side * (1.35 + 0.4 * Math.sin(index * 3)), colour: index % 5 === 2 ? '#ff9a1c' : '#ffc21a' }
+})
 function lotThings() {
-    if (season !== 'autumn') return []
+    if (season === 'summer') return sunflowers(SUNFLOWERS())
     const [tableX, tableZ, turn] = DRIVE_IN_TABLES[1]
     return [...scarecrow({ position: [22, 0, -3.2], turn: -1.4, scale: 1.2 }), ...hayBale({ position: [21.7, 0, -4.9], turn: 1.3 }), ...hayBale({ position: [21.9, 0, -6.2], turn: 1.8 }), ...hayBale({ position: [21.8, 0.46, -5.5], turn: 1.5 }),
         ...hayBale({ position: [-21.8, 0, -10.2], turn: 1.4 }), ...hayBale({ position: [-21.9, 0, -11.6], turn: 1.75 }),
@@ -116,7 +125,7 @@ export function driveInSeason(quality) {
     const field = (key, cover, high) => prebuilt(`drivein-${key}:${quality}`, () => snowField({ low: [-20.6, -46.6], high: [20.6, 0.5], fine, close: 0.006, cover, base: 0.014, depth: (x, z) => high * cover(x, z) }))
     return {
         carpets: [...(season === 'autumn' ? [] : [{ picture: cloverCarpet, shape: () => field('lawn', lawnCover(season === 'summer' ? 1 : 0.8), 0.045) }]), ...(shed ? [{ picture: shed, color: shedTone, shape: () => field('carpet', lotCover(), 0.06), above: true }] : [])],
-        things: season === 'autumn' ? () => prebuilt('drivein-season-things', () => mergeSnow(lotThings())) : null,
+        things: season !== 'spring' ? () => prebuilt('drivein-season-things', () => mergeSnow(lotThings())) : null,
         lights: season === 'autumn' ? () => prebuilt('drivein-season-lights', lotLights) : null,
     }
 }
