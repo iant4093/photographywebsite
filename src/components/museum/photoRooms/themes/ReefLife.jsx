@@ -187,7 +187,7 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         const glow = tide ? swell(tide.progress, 0.15, 0.2) : 0
         const night = sky.night
         if (dome) {
-            dome.water.value = day * (1 + 0.9 * sun) * (1 - 0.5 * glow)
+            dome.water.value = 0.74 * day * (1 + 0.9 * sun) * (1 - 0.5 * glow)
             dome.top.value.copy(work.top).multiplyScalar(0.2 + 0.8 * day)
             work.horizon ??= dome.horizon.value.clone()
             dome.horizon.value.copy(work.horizon).multiplyScalar(0.24 + 0.76 * day).lerp(NIGHT_WATER, 0.5 * glow)

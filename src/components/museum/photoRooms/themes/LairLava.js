@@ -61,7 +61,7 @@ vec3 lairBubbles(vec2 p, float side, float t) {
 const LAVA_VERTEX = /* glsl */`
 attribute vec3 lava; // x: 1 on a fall, y: across it (-1..1), z: metres down it
 uniform float time; uniform float surge;
-varying vec3 vAt; varying vec3 vLava; varying float vRise;
+varying vec3 vAt; varying vec3 vLava; varying float vRise; varying vec4 vSlow;
 ${GLSL_NOISE}
 ${BUBBLES}
 void main() {
@@ -81,12 +81,18 @@ void main() {
         p.x -= sign(p.x) * 0.09 * kitNoise(vec3(lava.y * 2.2, lava.z * 1.3 - time * 0.8, p.z)) * (1.0 - lava.y * lava.y);
     }
     vAt = p;
+    // What changes slowly over the melt, for the fragments: how it is drawn aside, where the crust has parted, how ragged the banks are.
+    bool fall = lava.x > 0.5;
+    vec2 near = fall ? vec2(lava.y * 0.6, -lava.z) : vec2(abs(p.x) - ${TRENCH.x}, p.z);
+    vec2 ride = vec2(near.x, near.y + time * (fall ? 0.5 : ${FLOW})) * (fall ? vec2(2.6, 0.6) : vec2(1.0)) + sign(p.x) * 37.0;
+    vSlow = vec4(vec2(kitNoise(vec3(ride * 1.3, time * 0.06)), kitNoise(vec3(ride * 1.3 + 7.0, time * 0.06))) - 0.5,
+        smoothstep(0.42, 0.72, kitNoise(vec3(ride * vec2(0.8, 0.45), 3.0 + time * 0.03))), kitNoise(vec3(near.x, near.y * 1.6, sign(p.x) * 5.0)));
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`
 
 const LAVA_FRAGMENT = /* glsl */`
 uniform float time; uniform float heat; uniform float surge;
-varying vec3 vAt; varying vec3 vLava; varying float vRise;
+varying vec3 vAt; varying vec3 vLava; varying float vRise; varying vec4 vSlow;
 ${GLSL_NOISE}
 ${BUBBLES}
 // Slabs: xy how far in from the nearest edge, and the slab's own number.
@@ -119,7 +125,7 @@ void main() {
     float speed = fall ? 0.5 : ${FLOW};
     // Riding with the flow, drawn out along it on a fall.
     vec2 ride = vec2(at.x, at.y + time * speed) * (fall ? vec2(2.6, 0.6) : vec2(1.0)) + side * 37.0;
-    vec2 warp = vec2(kitNoise(vec3(ride * 1.3, time * 0.06)), kitNoise(vec3(ride * 1.3 + 7.0, time * 0.06))) - 0.5;
+    vec2 warp = vSlow.xy;
     vec2 q = ride + warp * 0.75;
     // The melt: streaks drawn out along the channel, quicker than the crust on it.
     float streak = kitNoise(vec3(q.x * 5.0 + warp.x * 3.0, (at.y + time * speed * 1.9) * 1.1, time * 0.12)) * 0.6
@@ -127,14 +133,14 @@ void main() {
     vec2 big = lairSlabs(q * 1.35, time);
     vec2 small = lairSlabs(q * 3.6 + 9.0, time * 1.4);
     // Open reaches where the crust has parted, and closed ones where it packs together.
-    float open = smoothstep(0.42, 0.72, kitNoise(vec3(ride * vec2(0.8, 0.45), 3.0 + time * 0.03)));
+    float open = vSlow.z;
     open = clamp(open + (fall ? 0.42 : 0.0) + surge * 0.45 + heat * 0.3, 0.0, 1.0);
     float gap = mix(0.05, 0.42, open);
     float slab = smoothstep(gap, gap + 0.1, big.x);
     float chip = smoothstep(0.12 + 0.3 * open, 0.2 + 0.3 * open, small.x) * step(0.35, small.y);
     float crust = max(slab, chip * 0.85);
     float bank = fall ? smoothstep(0.42, 0.72, abs(vLava.y) + (streak - 0.5) * 0.6)
-        : smoothstep(0.74, 1.02, abs(at.x) + (kitNoise(vec3(at.x, at.y * 1.6, side * 5.0)) - 0.5) * 0.7);
+        : smoothstep(0.74, 1.02, abs(at.x) + (vSlow.w - 0.5) * 0.7);
     crust = max(crust, bank);
     vec3 bubble = fall ? vec3(0.0) : lairBubbles(at, side, time);
     crust *= 1.0 - max(bubble.z, bubble.y * 0.55);

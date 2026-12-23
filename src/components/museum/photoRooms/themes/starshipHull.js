@@ -343,6 +343,18 @@ export function hullLivery(lower, top, cove, back, front) {
         stripe(side, top, cove, 0.24, 0.265, '#c3cad3')
         stripe(side, [lower[0], 0], lower, 0.7, 0.92, '#17505f')
         parts.push([new THREE.BoxGeometry(1.1, 0.03, length), { p: [side * 4.55, cove[1] - 0.012, (back + front) / 2], c: '#1b2027' }])
+        // Down the middle, either side of the amber line, an air duct in lengths:
+        // collars at the joints, a louvred grille to every other one, a painted arrow the way the air goes.
+        const [x, y] = [side * 0.56, cove[1] - 0.09]
+        parts.push([new THREE.BoxGeometry(0.62, 0.16, length), { p: [x, y, (back + front) / 2], c: '#39424e' }])
+        parts.push([new THREE.BoxGeometry(0.1, 0.09, length), { p: [side * 1.0, y + 0.04, (back + front) / 2], c: '#7a4a2c' }])
+        for (let k = 0, z = back - 0.7; z > front + 0.4; k += 1, z -= 0.86) {
+            parts.push([new THREE.BoxGeometry(0.7, 0.2, 0.07), { p: [x, y - 0.005, z], c: '#66717e' }])
+            parts.push([new THREE.BoxGeometry(0.14, 0.13, 0.05), { p: [side * 1.0, y + 0.03, z - 0.3], c: '#59636f' }])
+            if (k % 2) continue
+            parts.push([new THREE.BoxGeometry(0.46, 0.012, 0.54), { p: [x, y - 0.083, z - 0.43], c: '#12161b' }])
+            for (let slat = 0; slat < 6; slat += 1) parts.push([new THREE.BoxGeometry(0.44, 0.012, 0.05), { p: [x, y - 0.094, z - 0.2 - slat * 0.092], r: [0.7, 0, 0], c: '#8b96a3' }])
+        }
     }
     return assemble(parts)
 }

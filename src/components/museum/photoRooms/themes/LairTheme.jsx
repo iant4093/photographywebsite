@@ -254,6 +254,8 @@ const deckMarksTexture = () => paintedTexture('lair-deck-marks', 1024, (context,
     stencil('COMMAND', 0, -4.35, 0.55, pale)
     stencil('SILO', -6.4, -11.6, 0.8, pale)
     stencil('STORES', 6.3, -11.6, 0.6, pale)
+    stencil('FUEL', -4.35, -20.2, 0.62, pale)
+    stencil('WASTE', 4.2, -20.2, 0.55, pale)
     // Arrows: to the silo, and on to the desk.
     context.fillStyle = pale
     for (const [x, z, turn] of [[-7.7, -11.6, -Math.PI / 2], [0, -5.0, 0]]) {
@@ -264,7 +266,7 @@ const deckMarksTexture = () => paintedTexture('lair-deck-marks', 1024, (context,
     // Boxes taped out for the torpedo and the cases.
     context.strokeStyle = 'rgba(226,170,40,0.85)'
     context.lineWidth = 0.09
-    for (const [x, z, w, h] of [[-5.6, -6.8, 2.3, 4.2], [5.75, -7.0, 2.4, 3.6]]) {
+    for (const [x, z, w, h] of [[-5.6, -6.8, 2.3, 4.2], [5.75, -7.0, 2.4, 3.6], [-6.55, -20.2, 2.7, 2.7], [6.55, -20.2, 2.7, 2.7]]) {
         for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
             context.beginPath()
             context.moveTo(x + sx * w / 2, z + sz * (h / 2 - 0.7)); context.lineTo(x + sx * w / 2, z + sz * h / 2); context.lineTo(x + sx * (w / 2 - 0.7), z + sz * h / 2)
@@ -780,21 +782,25 @@ const caveGeometries = () => ({
 // Rock lit by the lava: `glsl` adds to the emissive light, given the
 // fragment's world position (vLavaWorld) and a heat the room animates.
 function lavaLit(material, key, glsl, skin = false) {
+    // What changes slowly over the roof (UNDERGLOW) is worked out at its vertices.
+    const slow = skin ? `${UNDERGLOW_SLOW}\n// rock-low` : ''
+    const between = skin ? 'varying vec4 vLavaSlow; varying float vLavaWarm;' : ''
     material.userData.heat = { value: 1 }
     material.onBeforeCompile = shader => {
         shader.uniforms.lavaHeat = material.userData.heat
         shader.uniforms.ventGlow = VENT_GLOW
         shader.uniforms.lavaTint = LAVA_TINT
         shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vLavaWorld;')
+            .replace('#include <common>', `#include <common>\nvarying vec3 vLavaWorld;\n${skin ? `${between} uniform float lavaHeat;\n${GLSL_NOISE}` : ''}`)
             .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
 vec4 lavaWorld = vec4(transformed, 1.0);
 #ifdef USE_INSTANCING
 lavaWorld = instanceMatrix * lavaWorld;
 #endif
-vLavaWorld = (modelMatrix * lavaWorld).xyz;`)
+vLavaWorld = (modelMatrix * lavaWorld).xyz;
+${slow}`)
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nuniform float lavaHeat;\nuniform vec3 ventGlow;\nuniform vec3 lavaTint;\nvarying vec3 vLavaWorld;\n${GLSL_NOISE}\n${CRACKS}`)
+            .replace('#include <common>', `#include <common>\n${between}\nuniform float lavaHeat;\nuniform vec3 ventGlow;\nuniform vec3 lavaTint;\nvarying vec3 vLavaWorld;\n${GLSL_NOISE}\n${CRACKS}`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${glsl}`)
         if (skin) rockSkin(shader, 'vLavaWorld')
     }
@@ -814,19 +820,25 @@ totalEmissiveRadiance += vec3(0.6, 0.085, 0.006) * (lavaLap * lavaLap + lavaCrac
 
 // The roof over the trenches catches the lava's glow from below, in patches
 // (more on the stalactites' hanging tips), fading toward the middle.
+const UNDERGLOW_SLOW = `
+vec2 lavaDrift = 0.8 * vec2(kitNoise(vLavaWorld * 0.6), kitNoise(vLavaWorld * 0.6 + 5.0));
+vLavaSlow = vec4(lavaDrift, 0.008 + 0.04 * pow(kitNoise(vLavaWorld * 0.9 + 2.0), 2.0), kitNoise(vLavaWorld * 0.24 + 8.0));
+vLavaWarm = 0.55 + 0.45 * kitNoise(vLavaWorld * vec3(0.5, 0.5, 0.35) + vec3(0.0, 0.0, lavaHeat * 0.4));`
 const UNDERGLOW = `
 vec3 lavaFace = inverseTransformDirection(normal, viewMatrix);
 // Facets turned toward the nearer trench catch it, the far sides of every swell stay dark.
 vec3 lavaFrom = normalize(vec3(sign(vLavaWorld.x) * (10.0 - min(abs(vLavaWorld.x), 9.6)), -vLavaWorld.y * 0.8, 1.4 * sin(vLavaWorld.z * 0.6)));
 float lavaRelief = pow(clamp(dot(lavaFace, lavaFrom) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-float lavaBelow = (0.24 + 0.76 * smoothstep(3.0, 10.8, abs(vLavaWorld.x))) * (0.55 + 0.45 * kitNoise(vLavaWorld * vec3(0.5, 0.5, 0.35) + vec3(0.0, 0.0, lavaHeat * 0.4))) * (1.0 + smoothstep(8.6, 6.2, vLavaWorld.y));
+float lavaBelow = (0.24 + 0.76 * smoothstep(3.0, 10.8, abs(vLavaWorld.x))) * vLavaWarm * (1.0 + smoothstep(8.6, 6.2, vLavaWorld.y));
 totalEmissiveRadiance += lavaTint * vec3(24.0, 8.6, 3.0) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.5) * lavaBelow * lavaRelief * lavaHeat;
 // Seams of heat branching across the roof, live in some places and long cold in others.
-vec2 lavaSeam = vLavaWorld.xz * 0.36 + 0.8 * vec2(kitNoise(vLavaWorld * 0.6), kitNoise(vLavaWorld * 0.6 + 5.0)) + 0.16 * vec2(kitNoise(vLavaWorld * 2.4), kitNoise(vLavaWorld * 2.4 + 5.0));
+float lavaLive = smoothstep(0.46, 0.68, vLavaSlow.w);
+if (lavaLive > 0.0) {
+vec2 lavaSeam = vLavaWorld.xz * 0.36 + vLavaSlow.xy + 0.16 * vec2(kitNoise(vLavaWorld * 2.4), kitNoise(vLavaWorld * 2.4 + 5.0));
 float lavaSeamAt = lairCrack(lavaSeam);
-float lavaSeamWide = 0.008 + 0.04 * pow(kitNoise(vLavaWorld * 0.9 + 2.0), 2.0);
-float lavaLive = smoothstep(0.46, 0.68, kitNoise(vLavaWorld * 0.24 + 8.0));
+float lavaSeamWide = vLavaSlow.z;
 totalEmissiveRadiance += lavaTint * (vec3(2.6, 0.75, 0.12) * smoothstep(lavaSeamWide, 0.0, lavaSeamAt) * 0.7 + vec3(0.3, 0.05, 0.008) * pow(smoothstep(0.2, 0.0, lavaSeamAt), 2.0)) * lavaLive * (0.35 + 0.4 * lavaHeat);
+}
 // Cold light down the volcano's throat: bright on the rock high up it, catching the lip and the roof round the mouth.
 vec2 ventAway = vLavaWorld.xz - vec2(${VENT.x.toFixed(2)}, ${VENT.z.toFixed(2)});
 float ventNear = length(ventAway);
@@ -851,10 +863,10 @@ function Cave({ theme, alarm, ambience }) {
             columnRock: stoneSurface(lavaLit(new THREE.MeshStandardMaterial({ color: '#75665e', roughness: 0.82, flatShading: true }), 'lair-column-glow-2', COLUMN_GLOW),
                 { scale: 1.5, cleft: 1, bump: 1.5, dark: '#54463f', light: '#d8c0b0' }),
             wall: lavaCrackMaterial(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#c8ac9a', vertexColors: true, emissive: '#ff5a1a', emissiveIntensity: 1.0 })),
-            ceiling: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#80706a', vertexColors: true }), 'lair-underglow-4', UNDERGLOW, true),
+            ceiling: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#80706a', vertexColors: true }), 'lair-underglow-5', UNDERGLOW, true),
             // Stalactites catch a little of the lava's light from below.
             dripstone: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#a08c80', vertexColors: true, emissive: '#ff6a2a', emissiveIntensity: 0.07 }),
-                'lair-underglow-4', UNDERGLOW, true),
+                'lair-underglow-5', UNDERGLOW, true),
         }
     }, [])
     // The veins breathe, slowly; under the alarm they flare red, throbbing.
@@ -938,14 +950,15 @@ function Cave({ theme, alarm, ambience }) {
     const column = useMemo(() => new THREE.LatheGeometry([[0.455, -0.5], [0.42, -0.42], [0.42, 0.485], [0.38, 0.5], [0, 0.5]].map(([r, y]) => new THREE.Vector2(r, y)), 6), [])
     const half = theme.width / 2
     return <group>
-        <mesh geometry={geometries.right} material={wall} position={[half + 0.6, 4.6, -13]} rotation={[0, -Math.PI / 2, 0]} />
-        <mesh geometry={geometries.leftNear} material={wall} position={[-half - 0.6, 4.6, -4]} rotation={[0, Math.PI / 2, 0]} />
-        <mesh geometry={geometries.leftFar} material={wall} position={[-half - 0.6, 4.6, -20.4]} rotation={[0, Math.PI / 2, 0]} />
-        <mesh geometry={geometries.overSilo} material={ceiling} position={[-half - 0.8, 9.2, -11.4]} rotation={[0, Math.PI / 2, 0]} />
-        <mesh geometry={geometries.end} material={wall} position={[0, 4.6, -theme.length - 0.4]} />
-        <mesh geometry={geometries.end} material={wall} position={[0, 4.6, 1.5]} rotation={[0, Math.PI, 0]} />
-        <mesh geometry={geometries.ceiling} material={ceiling} position={[0, theme.height + 0.4, -13]} rotation={[Math.PI / 2, 0, 0]} />
-        <mesh geometry={geometries.vent} material={ceiling} />
+        {/* The rock is behind everything else, so it is drawn after it: only what shows is worked out. */}
+        <mesh renderOrder={2} geometry={geometries.right} material={wall} position={[half + 0.6, 4.6, -13]} rotation={[0, -Math.PI / 2, 0]} />
+        <mesh renderOrder={2} geometry={geometries.leftNear} material={wall} position={[-half - 0.6, 4.6, -4]} rotation={[0, Math.PI / 2, 0]} />
+        <mesh renderOrder={2} geometry={geometries.leftFar} material={wall} position={[-half - 0.6, 4.6, -20.4]} rotation={[0, Math.PI / 2, 0]} />
+        <mesh renderOrder={2} geometry={geometries.overSilo} material={ceiling} position={[-half - 0.8, 9.2, -11.4]} rotation={[0, Math.PI / 2, 0]} />
+        <mesh renderOrder={2} geometry={geometries.end} material={wall} position={[0, 4.6, -theme.length - 0.4]} />
+        <mesh renderOrder={2} geometry={geometries.end} material={wall} position={[0, 4.6, 1.5]} rotation={[0, Math.PI, 0]} />
+        <mesh renderOrder={2} geometry={geometries.ceiling} material={ceiling} position={[0, theme.height + 0.4, -13]} rotation={[Math.PI / 2, 0, 0]} />
+        <mesh renderOrder={2} geometry={geometries.vent} material={ceiling} />
         {spikes.map((spike, index) => <Instances key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
         <Instances geometry={boulder} material={hotRock} items={boulders} />
         <Instances geometry={column} material={columnRock} items={columns} />
@@ -954,11 +967,27 @@ function Cave({ theme, alarm, ambience }) {
 
 // ---------------------------------------------------------------- the deck
 
+// Everything stencilled, worn and spilled on the plates, painted into the deck
+// itself: laid over it, the whole floor would be lit twice.
+function markedDeck(material) {
+    const marks = { value: deckMarksTexture() }
+    material.onBeforeCompile = shader => {
+        shader.uniforms.deckMarks = marks
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vDeckAt;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 deckAt = (modelMatrix * vec4(position, 1.0)).xyz;\nvDeckAt = vec2(deckAt.x, -13.0 - deckAt.z) / vec2(17.6, 27.0) + 0.5;')
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vDeckAt; uniform sampler2D deckMarks;')
+            .replace('#include <map_fragment>', '#include <map_fragment>\nvec4 deckMark = texture2D(deckMarks, vDeckAt);\ndiffuseColor.rgb = mix(diffuseColor.rgb, deckMark.rgb, deckMark.a);')
+            .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - 0.45 * deckMark.a;')
+    }
+    material.customProgramCacheKey = () => 'lair-marked-deck'
+    return material
+}
+
 function Deck({ ambience }) {
     const { floor, plates } = useMemo(() => {
         const deck = deckTexture()
         return {
-            floor: new THREE.MeshStandardMaterial({ map: deck, ...reliefMaps(deck, { strength: 1.7, roughness: [0.62, 0.48] }), metalness: 0.55, color: '#c4c6cc' }),
+            floor: markedDeck(new THREE.MeshStandardMaterial({ map: deck, ...reliefMaps(deck, { strength: 1.7, roughness: [0.62, 0.48] }), metalness: 0.55, color: '#c4c6cc' })),
             plates: scaleUV(new THREE.PlaneGeometry(17.6, 27), 17.6 / 4, 27 / 4),
         }
     }, [])
@@ -1007,15 +1036,12 @@ function Deck({ ambience }) {
         const t = clock.elapsedTime
         vent.emissiveIntensity = (1.9 + 0.3 * Math.sin(t * 0.9) + 0.12 * Math.sin(t * 2.3 + 1)) * (1 + 1.4 * ambience.surge + 0.8 * alarmLevel(ambience.alarm))
     })
-    const marks = useMemo(() => new THREE.MeshStandardMaterial({ map: deckMarksTexture(), transparent: true, depthWrite: false, roughness: 0.6, metalness: 0.3 }), [])
     return <group>
-        <mesh geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -13]} />
+        <mesh renderOrder={1} geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -13]} />
         {/* Hazard stripes along both trench edges and before the monitor wall. */}
         {[-1, 1].map(side => <mesh key={side} geometry={edge} material={hazard} position={[side * 8.5, 0.006, -13.2]} rotation={[-Math.PI / 2, 0, 0]} />)}
         <mesh geometry={across} material={hazard} position={[0, 0.006, -22.75]} rotation={[-Math.PI / 2, 0, Math.PI / 2]} />
         <mesh geometry={grilles} material={vent} position={[0, 0.009, 0]} />
-        {/* Everything stencilled, worn and spilled on the plates. */}
-        <mesh material={marks} position={[0, 0.004, -13]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[17.6, 27]} /></mesh>
         {/* The lair's seal, inlaid in the floor before the console. */}
         <mesh position={[0, 0.012, -8]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[4.2, 4.2]} />
             <meshBasicMaterial map={emblem} transparent opacity={0.85} toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>

@@ -166,8 +166,8 @@ void main() {
     c += mix(ink, warm, step(0.86, kitHash(vec3(line, vSeed, stale)))) * glyphs(vec2(g.x, floor(line) + g.y), vSeed + stale * step(6.5, g.x)) * step(0.0, g.x) * step(g.x, 14.0) * step(g.y, 0.99) * step(0.3, abs(g.x - 6.0)) * (0.6 + 0.4 * exp(-fract(t * 0.4 + kitHash(vec3(line, vSeed, 4.0)) * 9.0) * 4.0));
     // They doze till somebody comes: a step nearer and a bank brightens, a line running up it.
     float near = smoothstep(5.6, 2.4, distance(vWorld.xz, cameraPosition.xz));
-    c *= 0.62 + 0.62 * near;
-    c += ink * exp(-pow((vUv.y - near * 1.25) / 0.05, 2.0)) * 0.55 * smoothstep(0.02, 0.15, near) * smoothstep(1.0, 0.8, near);
+    c *= 0.4 + 0.9 * near;
+    c += ink * exp(-pow((vUv.y - near * 1.25) / 0.05, 2.0)) * 1.1 * smoothstep(0.02, 0.15, near) * smoothstep(1.0, 0.8, near);
     float s = scan - distance(vWorld.xz, origin.xz) * 0.06;
     if (s > 0.0 && s < 3.0) {
         float x = s / 0.8; vec2 cell = floor(vUv * vec2(18.0, 7.0));
