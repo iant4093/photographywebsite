@@ -1631,6 +1631,8 @@ const snowLayout = theme => {
         open: [[4.6, -3.4, 3.4, 2], [-9.9, -11.5, 2, 5], [9.4, -9.8, 3, 4.4], [3.6, -12.4, 3.2, 1.8], [-4.2, -18.6, 2.8, 1.8], [9.6, -21.4, 2.8, 2.4]] }
 }
 
+// (Phones draw no shade: open snow would wash out.)
+const unshaded = () => 0.86
 const winterOf = (theme, quality) => zenWinter(`${theme.id}:${quality}`, quality, () => snowLayout(theme))
 
 export default function ZenTheme({ world, theme, photo, quality, visible }) {
@@ -1684,7 +1686,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         <mesh material={earth} geometry={earthShape} position={[0, -0.02, -14]} />
         <Stones theme={theme} winter={season.snow} />
         {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} />}
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#dcdee6" />}
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#dcdee6" dim={quality === 'high' ? null : unshaded} />}
         <ZenLanterns lanterns={lanterns} scope={world} active={visible} garden={garden} />
         {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} bamboo={MATERIALS.fence} garden={garden} />}
         {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} bamboo={MATERIALS.fence} stoneMaterial={MATERIALS.pebble} />}

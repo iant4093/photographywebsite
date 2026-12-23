@@ -95,7 +95,7 @@ export const standing = (parts, { position, turn = 0, scale = 1 }) => parts.map(
 // A snowman 1.5 m tall at `scale` 1, looking toward +z.
 export function snowman({ scarf = '#c81e2a', hat = '#26262c', ...place }) {
     const ball = (radius, y, squash = 0.92) => {
-        const geometry = new THREE.IcosahedronGeometry(radius, 4)
+        const geometry = new THREE.IcosahedronGeometry(radius, 3)
         const at = geometry.getAttribute('position')
         for (let index = 0; index < at.count; index += 1) {
             const [px, py, pz] = [at.getX(index), at.getY(index), at.getZ(index)]

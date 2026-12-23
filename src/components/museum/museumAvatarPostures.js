@@ -78,13 +78,15 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
     let progress = 0
     let leaving = false
     let clock = 0
-    let next = 2.2 + 5 * random() * habits.patience
+    let next = 1 + 3 * random() * habits.patience
     let until = 0
     let applied = false
     let strength = 0
     let lead = habits.lead
     let words = 0
     let gestures = null
+    // Where each posture takes the arms, for those too far off to be solved every time.
+    const found = new Map()
 
     function choose() {
         let total = 0
@@ -107,14 +109,16 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
         },
         // `amount`: how free the visitor is to stand about (0 while walking,
         // emoting, seated or hemmed in).
-        // `talk` (0..1): in the middle of saying something.
-        update(delta, amount, talk = 0) {
+        // `talk` (0..1): in the middle of saying something. `distant`: too far off to
+        // work the arms out afresh each time; they go to where they were found to go
+        // the first time, which is a few turns of a bone.
+        update(delta, amount, talk = 0, distant = false) {
             if (!available) return
             words += delta
             if (amount < 0.5) {
                 // On the move again: drop the arms at once and start waiting afresh.
                 clock = 0
-                next = Math.max(next, 1.8 + 4 * random() * habits.patience)
+                next = Math.max(next, 1 + 2.4 * random() * habits.patience)
                 if (current && !leaving) leaving = true
             } else clock += delta
             strength = damp(strength, amount, amount < strength ? 14 : 5, delta)
@@ -148,7 +152,7 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
             if (leaving && (progress <= 0 || strength < 0.01)) {
                 current = null
                 clock = 0
-                next = (2.5 + 7 * random()) * habits.patience
+                next = (1 + 3.4 * random()) * habits.patience
                 state.weight = state.pitch = state.roll = state.chest = 0
                 return
             }
@@ -160,6 +164,16 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
             state.chest = current.chest * weight
             if (weight < 0.002) return
 
+            const key = distant ? `${state.name}${lead}` : null
+            const known = key && found.get(key)
+            if (known) {
+                for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
+                applied = true
+                // Something said still beats time.
+                const beat = state.name === 'talk' ? 0.85 + 0.15 * Math.sin(words * 6.1) : 1
+                saved.forEach(([bone], index) => { if (known[index]) bone.quaternion.slerp(known[index], weight * beat) })
+                return
+            }
             pose.refresh()
             for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
             applied = true
@@ -168,7 +182,7 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
                 if (!reach) continue
                 const limb = arms[index === 0 ? lead : 1 - lead]
                 // A beat apart, so the two hands do not move as one.
-                const w = index ? smootherstep(weight, 0.12, 1) : smootherstep(weight, 0, 0.92)
+                const w = key ? 1 : index ? smootherstep(weight, 0.12, 1) : smootherstep(weight, 0, 0.92)
                 if (w < 0.0005) continue
                 // Out and round on this hand's own way there, from nothing.
                 const arc = Math.sin(Math.PI * w)
@@ -198,6 +212,9 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
                     reach.fingers[1] + (reach.beat ? 0.35 * reach.beat * Math.sin(words * 6.1 + index - 0.7) : 0), reach.fingers[2]))
                 limb.hand.quaternion.slerp(held, 1 - w)
             }
+            if (!key) return
+            found.set(key, saved.map(([bone], slot) => (current.arms[Math.floor(slot / 3) === lead ? 0 : 1] ? bone.quaternion.clone() : null)))
+            saved.forEach(([bone, rotation]) => bone.quaternion.slerpQuaternions(rotation, held.copy(bone.quaternion), weight))
         },
     }
 }

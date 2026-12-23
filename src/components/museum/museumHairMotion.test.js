@@ -24,8 +24,11 @@ it('finds the way the strands run on each card, however it lies in the texture',
     const grain = museumHairGrain(cards(), new Vector3(0.01, 0.1, 0))
     for (const card of [0, 4]) {
         // Down the card only the second number changes; across it only the first.
-        expect(grain[(card + 2) * 2]).toBeCloseTo(grain[card * 2], 1)
-        expect(grain[(card + 2) * 2 + 1] - grain[card * 2 + 1]).toBeCloseTo(0.9, 1)
-        expect(Math.abs(grain[(card + 1) * 2] - grain[card * 2])).toBeCloseTo(0.1, 2)
+        expect(grain[(card + 2) * 3]).toBeCloseTo(grain[card * 3], 1)
+        expect(grain[(card + 2) * 3 + 1] - grain[card * 3 + 1]).toBeCloseTo(0.9, 1)
+        expect(Math.abs(grain[(card + 1) * 3] - grain[card * 3])).toBeCloseTo(0.1, 2)
+        // Two centimetres wide, however much of the texture it wears.
+        expect(Math.abs(grain[(card + 1) * 3 + 2] - grain[card * 3 + 2])).toBeCloseTo(0.02, 3)
+        expect(grain[(card + 2) * 3 + 2]).toBeCloseTo(grain[card * 3 + 2], 2)
     }
 })

@@ -23,6 +23,7 @@ import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThr
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
 import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
+import { museumPhotoMoment, museumPhotoStarted } from './museumAvatarPhoto'
 import { museumRoomIsCold } from './museumAvatarWinter'
 import { createMuseumCompany, leaveMuseumCompany, reportMuseumCompany } from './museumAvatarCompany'
 import { museumRiderView } from './museumRiderDrive'
@@ -176,6 +177,10 @@ function stepDemoVisitor(visitor, world, delta, viewer) {
         visitor.wait = 0.9
     }
 }
+
+// What the others know the player by, so that the player's own body does by the
+// shared clock what they see it do.
+const ownName = { id: null }
 
 // Shared per-frame detail state: the camera frustum and each visitor's level.
 function createCrowdLod() {
@@ -409,6 +414,11 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             reportMuseumCompany(visitor.id, world, 'visitor', shown.x, jump.height + (body.current.userData.eyeHeight ?? 1.6), shown.z,
                 shown.yaw, shown.speed, playing?.emote.id ?? null, now, detail.art ?? null)
         }
+        // Before a picture long enough to want one of it. (Somebody who was there
+        // already when this page first saw them has been there long enough.)
+        if (shown.speed > 0.2 || !detail.art) detail.stoodSince = detail.sampled ? now : -Infinity
+        const moment = detail.art ? museumPhotoMoment(museumAvatarSeed(self ? ownName.id ?? visitor.id : visitor.id), wallTime) : null
+        const photograph = museumPhotoStarted(moment, (now - (detail.stoodSince ?? -Infinity)) / 1000) ? moment : null
         const place = about.current
         place.world = world
         place.x = shown.x
@@ -419,12 +429,12 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         place.strolling = shown.speed > 0.6 && !riding
         place.wall = wallTime
         place.now = now
-        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, cold, groundAt: floor, ground: under.ground,
+        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', photograph, cold, groundAt: floor, ground: under.ground,
             curtain: level.secondary && !warp ? museumCurtainAhead(world, shown.x, shown.z, under.vx, now, Boolean(self)) : Infinity, brush: self ? 0.7 : 1,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
             emote: playing, canBlendEmote, company: company.update(Math.min(detail.owed, 0.1), place), art: detail.art, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
-                || neighbours.some(other => Math.hypot(other.x - shown.x, other.z - shown.z) < 0.60 + other.radius)),
+                || neighbours.some(other => Math.hypot(other.x - shown.x, other.z - shown.z) < 0.44 + other.radius)),
         })
         if (sample) {
             detail.owed = 0
@@ -688,6 +698,7 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             }
         }
         const self = connection.current?.id ?? ''
+        ownName.id = self || null
         visitorCollidersRef.current = travelling ? null : {
             world,
             collisionWorld: museumWheelchairCollisionLayout(world, chairs.filter(chair => !riddenChairIds.has(chair.id)
