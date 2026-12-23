@@ -180,7 +180,7 @@ const tint = (colours, index, hollow, alpha) => {
 // Which corners of a square grid of heights (2^n + 1 a side) are worth a
 // triangle: fine where the snow turns, wide where it runs level, and no
 // cracks between (right-angled triangles, halved until each is `close`).
-function drawnFrom(heights, side, close) {
+export function drawnFrom(heights, side, close) {
     const max = side - 1
     const smallest = max * max * 2 - 2
     const parents = smallest - max * max

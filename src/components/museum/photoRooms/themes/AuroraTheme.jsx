@@ -14,6 +14,7 @@ import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
 import { auroraSeason, prebuildSeason } from './seasonRooms'
 import { Spindrift } from './Spindrift'
+import { drawnFrom } from './snowDrifts'
 import { TUNDRA_WIND, auroraWinter } from './auroraSnow'
 import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
@@ -340,11 +341,26 @@ function groundHeight(x, z) {
     return Math.min(outside * 0.18, 1) * drift + outside * outside * 0.0026
 }
 function snowfield() {
-    const geometry = new THREE.PlaneGeometry(260, 260, 160, 160)
-    geometry.rotateX(-Math.PI / 2)
-    const position = geometry.getAttribute('position')
-    for (let index = 0; index < position.count; index += 1) position.setY(index, groundHeight(position.getX(index), position.getZ(index) - 20))
-    geometry.computeVertexNormals()
+    // Lit by a fine grid of its heights, drawn by as few triangles as keep its shape (snowDrifts.js).
+    const fine = 128
+    const plane = new THREE.PlaneGeometry(260, 260, fine, fine).rotateX(-Math.PI / 2)
+    const position = plane.getAttribute('position')
+    const heights = new Float32Array(position.count)
+    for (let index = 0; index < position.count; index += 1) {
+        heights[index] = groundHeight(position.getX(index), position.getZ(index) - 20)
+        position.setY(index, heights[index])
+    }
+    plane.computeVertexNormals()
+    const kept = new Map()
+    const index = drawnFrom(heights, fine + 1, 0.09).flat().map(at => { if (!kept.has(at)) kept.set(at, kept.size); return kept.get(at) })
+    const geometry = new THREE.BufferGeometry()
+    for (const [name, { array, itemSize }] of Object.entries(plane.attributes)) {
+        const values = new Float32Array(kept.size * itemSize)
+        for (const [at, slot] of kept) for (let part = 0; part < itemSize; part += 1) values[slot * itemSize + part] = array[at * itemSize + part]
+        geometry.setAttribute(name, new THREE.BufferAttribute(values, itemSize))
+    }
+    geometry.setIndex(index)
+    plane.dispose()
     return geometry
 }
 
