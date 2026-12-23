@@ -503,7 +503,7 @@ export function MuseumDisplayBatch({ displays, materials }) {
         const geometry = mergeGeometries(parts)
         parts.forEach(part => part.dispose())
         geometry.computeBoundingSphere()
-        return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 5 : 9) }]
+        return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 3.4 : 9) }]
     })), [displays])
     useEffect(() => () => {
         Object.values(layers).forEach(layer => layer?.geometry.dispose())
@@ -1143,7 +1143,7 @@ export function InstancedWallSconces({ placements }) {
         const [x, z] = [camera.position.x, camera.position.z]
         if (looked.current && Math.hypot(looked.current[0] - x, looked.current[1] - z) < 0.8) return
         looked.current = [x, z]
-        const reach = museumTouch() ? 6 : 11
+        const reach = museumTouch() ? 4 : 11
         const counts = [0, 0]
         for (const placement of placements) {
             const mount = museumSconceMount(placement)

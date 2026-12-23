@@ -39,6 +39,9 @@ const STONE = (() => {
     const sill = new THREE.BoxGeometry(HALF * 2 + 0.7, 0.09, 0.2).toNonIndexed().translate(0, SILL - LIP + 0.02, 0.09)
     return mergeGeometries([frame, sill])
 })()
+// A moulded plinth along the foot of the end wall.
+const PLINTH = mergeGeometries([[0.3, 0.15, 0.1], [0.05, 0.315, 0.075], [0.09, 0.045, 0.13]].map(([high, y, deep]) => new THREE.BoxGeometry(9.26, high, deep).translate(0, y, deep / 2)))
+const PLINTH_MATERIAL = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#8d7c64', roughness: 0.74 }), 'plaster')
 const STONE_MATERIAL = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c4b69f', roughness: 0.74 }), 'plaster')
 
 // Sheets of light falling from the glass to the floor, one behind another.
@@ -164,7 +167,7 @@ const BEAM_MATERIAL = new THREE.ShaderMaterial({
     varying vec2 vUv; varying float vSheet;
     void main() {
         vec3 tint = texture2D(glass, vec2(vUv.x, vSheet * 0.8 + 0.05), 4.2).rgb;
-        float bars = 0.62 + 0.38 * sin(vUv.x * 44.0 + vSheet * 9.0 + 0.6 * sin(museumAmbientTime * 0.17 + vSheet * 4.0));
+        float bars = 0.84 + 0.16 * sin(vUv.x * 26.0 + vSheet * 9.0 + 0.6 * sin(museumAmbientTime * 0.17 + vSheet * 4.0));
         float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(0.0, 0.12, 1.0 - vUv.x);
         float fade = (1.0 - vUv.y * 0.72) * smoothstep(0.0, 0.05, vUv.y) * smoothstep(0.0, 0.12, 1.0 - vUv.y);
         gl_FragColor = vec4(tint * (outside() * 0.115 + vec3(0.05, 0.04, 0.03) * lampGain) * bars * edge * fade, 1.0);
@@ -268,6 +271,7 @@ export default function MuseumHallWindow({ z }) {
     return <group name="museum-hall-window" position={[0, 0, z]}>
         <mesh geometry={GLASS} position={[0, 0, 0.03]} material={GLASS_MATERIAL} />
         <mesh geometry={STONE} material={STONE_MATERIAL} />
+        <mesh geometry={PLINTH} material={PLINTH_MATERIAL} />
         <mesh geometry={BEAMS} material={BEAM_MATERIAL} renderOrder={7} />
         <mesh geometry={POOL} material={POOL_MATERIAL} renderOrder={3} />
         <points geometry={DUST} material={DUST_MATERIAL} renderOrder={7} />

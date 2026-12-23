@@ -62,6 +62,15 @@ describe('security check controller', () => {
     await expect(retry).resolves.toBe('late')
   })
 
+  it('still gives up when the widget keeps retrying and failing', async () => {
+    const failed = expect(check.ready()).rejects.toBeInstanceOf(SecurityCheckError)
+    check.handlers.onError()
+    await vi.advanceTimersByTimeAsync(SECURITY_CHECK_WAIT_MS * 0.7)
+    check.handlers.onError()
+    await vi.advanceTimersByTimeAsync(SECURITY_CHECK_WAIT_MS * 0.3)
+    await failed
+  })
+
   it('does not time out while the visitor is being asked to click', async () => {
     const waiting = check.ready()
     check.handlers.onBeforeInteractive()

@@ -116,7 +116,8 @@ export function stepSchool(school, t, dt, threats, calm = false) {
         // Somebody standing quite still is worth a look: the bolder third drift in, and hang there.
         for (let which = 0; which < threats.length; which += 1) {
             const { lure = 0, x: vx, y: vy, z: vz } = threats[which]
-            if (!lure || own[i] > 0.36) continue
+            // (Nearly all of them, when there is something going on.)
+            if (!lure || own[i] > (lure > 1 ? 0.85 : 0.36)) continue
             const dx = vx - at[x]
             const dy = vy - at[y]
             const dz = vz - at[z]

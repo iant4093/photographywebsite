@@ -5,6 +5,8 @@ import { prebuilt } from './roomPrebuild'
 
 // What the schools keep clear of ({ x, y, z, reach }): the shark, the passing whale.
 export const reefThreats = []
+// How far a pair of visitors has woken the octopus (ReefTheme), 0 to 1.
+export const reefGuests = { pair: 0 }
 
 // A set of one animal: an instanced mesh with the `swim` each one is drawn with.
 export function useSwimmers(name, build, count) {

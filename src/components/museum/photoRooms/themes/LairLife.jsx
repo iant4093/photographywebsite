@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { playMuseumSound } from '../../museumSound'
-import { InstanceColors, surfaceDetail } from '../kit'
+import { InstanceColors, Particles, surfaceDetail } from '../kit'
 import { CART, cartAlong, swingLoad } from './LairCart'
 import { JETS, lavaGeysers } from './LairGeysers'
 import { alarmLevel, exhaustGeometry, exhaustMaterial } from './LairSilo'
@@ -337,9 +337,13 @@ export function LairLife({ world, visible, ambience, quality }) {
     useLayoutEffect(() => () => { geysers.geometry.dispose(); geysers.material.dispose() }, [geysers])
     useFrame(({ clock }) => {
         const surge = life.get('lair-surge')
-        geysers.visible = Boolean(surge) && !reduced
-        if (surge) geysers.material.uniforms.age.value = surge.elapsed
-        ambience.surge = surge ? swell(surge.progress, 0.25, 0.4) * (0.85 + 0.15 * Math.sin(surge.elapsed * 1.7)) : 0
+        // Two at the seal turn the keys together (PairPlaces), and the mountain answers.
+        const { pair } = ambience
+        const answer = pair.done || clock.elapsedTime - pair.since < 14 ? clock.elapsedTime - pair.since : -1
+        const throwing = surge ? surge.elapsed : answer >= 0 && answer < 14 ? answer : -1
+        geysers.visible = throwing >= 0 && !reduced
+        if (geysers.visible) geysers.material.uniforms.age.value = throwing
+        ambience.surge = !surge && throwing >= 0 ? swell(throwing / 14, 0.12, 0.5) : surge ? swell(surge.progress, 0.25, 0.4) * (0.85 + 0.15 * Math.sin(surge.elapsed * 1.7)) : 0
         if (visible && surge) {
             happeningMarks(surge, marks.current, SURGE_MARKS, mark => {
                 for (const side of [-1, 1]) playMuseumSound('lava-surge', { at: [side * 9.9, 0, mark.z], volume: mark.volume, reach: 16 })
@@ -367,11 +371,15 @@ export function LairLife({ world, visible, ambience, quality }) {
     })
     return <group ref={anchor}>
         <Steam life={life} active={visible} />
+        {/* What hisses softly all day: two joints that never quite seal. */}
+        {LEAKS.map(([x, y, z], index) => <Particles key={index} kind="ember" count={quality === 'high' ? 22 : 10} low={[x - 0.06, y, z - 0.06]} high={[x + 0.06, y + 1.7, z + 0.06]} size={0.5} speed={0.75}
+            color="#cfc4ba" opacity={0.17} additive={false} seed={61 + index} />)}
         <Gondola life={life} active={visible} festive={season.festive} />
         <TestBurn life={life} active={visible} ambience={ambience} />
         <primitive object={geysers} />
         {season.festive && <FestiveLights />}
     </group>
 }
+const LEAKS = [[10.45, 2.7, -11.6], [-10.45, 2.7, -5.2], [-10.45, 2.7, -18.0]]
 const JET_MARKS = JETS.map(([side, z, at]) => ({ at, x: side * 10, z }))
 const SURGE_MARKS = [{ at: 0.2, z: -8, volume: 0.9 }, { at: 6.5, z: -18, volume: 0.6 }]

@@ -73,7 +73,9 @@ export function museumHallWallDressing(layout) {
     // Big paper stars hang down the middle, between the chandeliers.
     const stars = Array.from({ length: bays + 1 }, (_, bay) => (bay ? firstBayZ + baySpacing / 2 - bay * baySpacing : (lobbyFrontZ + firstBayZ * 3) / 4))
         .map(z => [0, 6.62, z]).filter(([, , z]) => z > layout.hallBackZ + 14)
-    return { tapestries, lamps, arches, swags, stars }
+    // And round windows in the crown of the vault, a coffer along from each star (clear of the ribs).
+    const oculi = stars.map(([x, y, z], bay) => [x, y, bay ? z + 1.72 : -0.4])
+    return { tapestries, lamps, arches, swags, stars, oculi }
 }
 
 // Lamps either side of every arch between an album's bays, on both faces of the wall.

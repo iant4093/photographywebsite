@@ -396,14 +396,15 @@ const PARQUET_REFLECTIONS = /* glsl */`
             // Where the mirrored line of sight reaches the row's height.
             float mirrored = here - (alongX ? eyeDir.x : eyeDir.z) * (lamps.y - at.y) / max(0.02, eyeDir.y);
             // The two lamps either side of it: one alone would cut off where the
-            // next takes over.
-            vec2 best = vec2(1e5);
+            // next takes over. The further fades out before a third does.
+            vec3 best = vec3(1e5);
             vec2 place = vec2(0.0);
             for (int lamp = 0; lamp < ${MUSEUM_PARQUET_LAMPS}; lamp += 1) {
                 float candidate = museumParquetLamps[row * ${MUSEUM_PARQUET_LAMPS} + lamp];
                 float off = abs(candidate - mirrored);
-                if (off < best.x) { best = vec2(off, best.x); place = vec2(candidate, place.x); }
-                else if (off < best.y) { best.y = off; place.y = candidate; }
+                if (off < best.x) { best = vec3(off, best.xy); place = vec2(candidate, place.x); }
+                else if (off < best.y) { best = vec3(best.x, off, best.y); place.y = candidate; }
+                else if (off < best.z) best.z = off;
             }
             for (int side = 0; side < 2; side += 1) {
                 if (best[side] > 60.0) continue;
@@ -415,7 +416,8 @@ const PARQUET_REFLECTIONS = /* glsl */`
                 float mirror = exp(-dot(slope, slope) / (spread * spread));
                 float grazing = 1.0 - max(0.0, dot(eyeDir, middle));
                 float sheen = 0.16 + 0.84 * grazing * grazing * grazing;
-                glow += mirror * sheen * lamps.w * 20.0 / (6.0 + away * away * 0.3) * vec3(1.0, 0.72, 0.42);
+                float share = smoothstep(0.0, 0.7, (best.z - best[side]) / max(0.001, best.z - best.x));
+                glow += share * mirror * sheen * lamps.w * 20.0 / (6.0 + away * away * 0.3) * vec3(1.0, 0.72, 0.42);
             }
         }
         outgoingLight += glow * museumParquetLampGain * (1.0 - 0.75 * pqSeamLine) * (0.55 + 0.6 * pqPolish) * mix(0.75, 1.0, smoothstep(0.0, 0.25, pqEdgeDist));

@@ -92,6 +92,14 @@ export const leafCarpet = () => carpet('leaves-maple', '#5a2c14', [
 export const tundraCarpet = () => carpet('tundra-summer', '#4a5a2a', [
     { kind: 'round', colours: ['#55702e', '#6a8236', '#4a6228', '#7a8c40'], count: 900, size: 30, shade: 0.25 }, { kind: 'blade', colours: ['#7ea040', '#92b04c', '#5f8434', '#a8b858'], count: 700, size: 40, shade: 0.2 },
     { kind: 'round', colours: ['#b8b070', '#c8c49a', '#8a9a58', '#a84a2c', '#c86a34'], count: 260, size: 24, shade: 0.25 }, { kind: 'round', colours: ['#ffffff', '#f2d24a', '#d86ac0', '#8a7af0', '#f4a0c8'], count: 130, size: 13, shade: 0.3 }])
+// Bearberry and dwarf birch turned scarlet, gold sedge between them.
+export const tundraAutumnCarpet = () => carpet('tundra-autumn', '#4a2418', [
+    { kind: 'round', colours: ['#8a2a1c', '#a8361e', '#6e2418', '#b8481f'], count: 900, size: 30, shade: 0.28 }, { kind: 'blade', colours: ['#d89a34', '#c07c28', '#e8b84a', '#8a5a24'], count: 520, size: 40, shade: 0.22 },
+    { kind: 'round', colours: ['#d8321e', '#e8501c', '#f0801e', '#c01c20'], count: 460, size: 24, shade: 0.28 }, { kind: 'round', colours: ['#f4e8d0', '#ffc83a', '#5a1420'], count: 90, size: 12, shade: 0.3 }])
+// The first green, and purple saxifrage and crocuses all through it.
+export const tundraSpringCarpet = () => carpet('tundra-spring', '#5a5a38', [
+    { kind: 'round', colours: ['#6a6e3c', '#7c7c48', '#5a6434', '#8a8456'], count: 900, size: 30, shade: 0.25 }, { kind: 'blade', colours: ['#8aa848', '#a0b858', '#74903c', '#b8c070'], count: 560, size: 38, shade: 0.2 },
+    { kind: 'petal', colours: ['#a85ad8', '#c078ea', '#8a4ac8', '#e0a0f4', '#ffffff'], count: 380, size: 20, shade: 0.3 }, { kind: 'round', colours: ['#ffd84a', '#ffb02a'], count: 90, size: 9, shade: 0.25 }])
 export const cloverCarpet = () => carpet('clover-green', '#33521f', [
     { kind: 'round', colours: ['#3f6a26', '#4c7a2c', '#38601f'], count: 900, size: 26, shade: 0.28 }, { kind: 'blade', colours: ['#5f9434', '#6ea63e', '#4a7c2a'], count: 520, size: 38, shade: 0.25 },
     { kind: 'round', colours: ['#6aa03c', '#7ab04a', '#58902f'], count: 420, size: 22, shade: 0.28 }, { kind: 'round', colours: ['#ffffff', '#f6e25a', '#f4f0ff'], count: 90, size: 12, shade: 0.3 }])

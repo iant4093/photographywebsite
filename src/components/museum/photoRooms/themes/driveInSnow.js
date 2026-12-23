@@ -75,9 +75,9 @@ function buildLying() {
     const [boothX, , boothZ] = tower.position
     const parts = [snowGeometry([
         // Outside, all the way to the trees.
-        ...[-1, 1].map(side => ({ position: [side * 27.6, -0.03, -23], scale: [14, 0.34, 62], grain: 1.3 })),
-        span(-34, 34, -54, 14.6, 0.34, 1.3), span(-34, roadLeft - 0.4, 12, 22, 0.3, 1.3), span(roadRight + 0.4, left - 0.4, 12, 22, 0.3, 1.3),
-        span(right + 0.4, 34, 12, 22, 0.3, 1.3), span(right + 0.4, 20.2, fenceZ - 0.7, 1.2, 0.26, 0.3),
+        ...[-1, 1].map(side => ({ position: [side * 27.6, -0.03, -23], scale: [14, 0.34, 62], grain: 2.6 })),
+        span(-34, 34, -54, 14.6, 0.34, 2.4), span(-34, roadLeft - 0.4, 12, 22, 0.3, 2.4), span(roadRight + 0.4, left - 0.4, 12, 22, 0.3, 2.4),
+        span(right + 0.4, 34, 12, 22, 0.3, 2.4), span(right + 0.4, 20.2, fenceZ - 0.7, 1.2, 0.26, 0.3),
         // Heaped round each lamp's foot and speaker's post.
         ...DRIVE_IN_LAMPS.map(([x, z], index) => ({ position: [x, 0.02, z], turn: index, scale: [2.3, 0.26, 1.9], pool: true })),
         ...DRIVE_IN_SPEAKERS.map(({ x, z }, index) => ({ position: [x, 0.02, z], turn: index, scale: [1.15, 0.15, 0.95], pool: true, grain: 0.16 })),

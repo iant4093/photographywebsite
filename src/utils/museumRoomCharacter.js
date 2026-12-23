@@ -1,7 +1,8 @@
 // What makes one category room unlike the next: the colour of its damask, the
 // painting on its ceiling, its rugs, and something to do with its pictures on
-// the console. Chosen by the category's name, or failing that in turn; no two
-// rooms are alike until all six have been used.
+// the console. Nothing to fill in for a new category: its name may suggest one
+// (NAMED knows kinds of subject, never the names of real categories), and any
+// other name gets one that the fewest rooms have.
 export const MUSEUM_ROOM_CHARACTERS = Object.freeze({
     archive: Object.freeze({ dye: null, ceiling: 'stars', rug: 0, keepsake: null }),
     nature: Object.freeze({ dye: 'green', ceiling: 'leaves', rug: 3, keepsake: 'globe' }),
@@ -9,28 +10,41 @@ export const MUSEUM_ROOM_CHARACTERS = Object.freeze({
     people: Object.freeze({ dye: 'plum', ceiling: 'roses', rug: 4, keepsake: 'frames' }),
     sea: Object.freeze({ dye: 'teal', ceiling: 'waves', rug: 5, keepsake: 'ship' }),
     occasions: Object.freeze({ dye: 'ochre', ceiling: 'suns', rug: 2, keepsake: 'cup' }),
+    climbing: Object.freeze({ dye: 'slate', ceiling: 'contours', rug: 6, keepsake: 'axe' }),
 })
 const NAMED = [
+    ['climbing', /\b(mountaineer|climb|alp(s|in)|summit|boulder|belay|glacier|ski)/i],
     ['sea', /\b(sea|ocean|beach|coast|water|lake|river|harbou?r|boat|surf|island|underwater)/i],
     ['nature', /\b(nature|landscape|mountain|forest|wild|hik|outdoor|garden|flower|animal|bird|park|travel|trip|countryside|snow)/i],
     ['city', /\b(city|cities|street|urban|architect|building|night|skyline|cars?|auto|transport|train|downtown|industrial)/i],
     ['people', /\b(portrait|people|wedding|engage|famil|couple|bab(y|ies)|fashion|headshot|model|friend|maternity|senior)/i],
     ['occasions', /\b(event|part(y|ies)|graduat|concert|sport|festival|holiday|birthday|celebrat|performance|music|ceremony|competition|game)/i],
-    // Somewhere they went: a city by name, or a place and its year.
-    ['city', /\b(prague|paris|london|rome|vienna|berlin|amsterdam|barcelona|lisbon|budapest|istanbul|tokyo|kyoto|osaka|seoul|taipei|singapore|bangkok|hanoi|saigon|hong kong|new york|nyc|chicago|boston|seattle|vancouver|san francisco|los angeles|toronto|(19|20)\d\d)\b/i],
+    // Somewhere they went: a place and its year.
+    ['city', /\b(19|20)\d\d\b/],
 ]
-const ORDER = ['archive', 'nature', 'city', 'people', 'sea', 'occasions']
+const ORDER = ['archive', 'nature', 'city', 'people', 'sea', 'occasions', 'climbing']
 
+// When a category came to be: its first album's upload.
+const since = room => (room.albums ?? []).reduce((first, { uploadedAt, createdAt }) => {
+    const at = Date.parse(uploadedAt ?? createdAt ?? '')
+    return at < first ? at : first
+}, Infinity)
+
+// The oldest category chooses first, so that a new one never changes the rooms there are.
 export function museumRoomCharacters(rooms) {
     const chosen = new Map()
-    const used = []
-    const fresh = kind => used.filter(other => other === kind).length === Math.min(...ORDER.map(each => used.filter(other => other === each).length))
-    const take = (room, kind) => { chosen.set(room.id, kind); used.push(kind) }
-    const named = room => NAMED.find(([, words]) => words.test(room.name ?? ''))?.[0]
-    for (const room of rooms) { const kind = named(room); if (kind && fresh(kind)) take(room, kind) }
-    // The room that suits it is taken: rather the plain one than a skyline among the mountains.
-    for (const room of rooms) if (!chosen.has(room.id) && named(room) && fresh('archive')) take(room, 'archive')
-    for (const room of rooms) if (!chosen.has(room.id)) take(room, ORDER.find(fresh))
+    const count = Object.fromEntries(ORDER.map(kind => [kind, 0]))
+    const fresh = kind => count[kind] === Math.min(...Object.values(count))
+    const byAge = rooms.map(room => ({ room, at: since(room), named: NAMED.find(([, words]) => words.test(room.name ?? ''))?.[0] }))
+        // Of the same age, those whose name asks for something before those that take what is left.
+        .sort((a, b) => (a.at === b.at ? Boolean(b.named) - Boolean(a.named) || (a.room.id < b.room.id ? -1 : 1) : a.at - b.at))
+    for (const { room, named } of byAge) {
+        // Where the one that suits it is taken: the plain one, or else a second of its kind,
+        // sooner than a skyline among the mountains.
+        const kind = named ? (!fresh(named) && fresh('archive') ? 'archive' : named) : ORDER.find(fresh)
+        chosen.set(room.id, kind)
+        count[kind] += 1
+    }
     return chosen
 }
 export const museumRoomCharacter = room => MUSEUM_ROOM_CHARACTERS[room.character] ?? MUSEUM_ROOM_CHARACTERS.archive

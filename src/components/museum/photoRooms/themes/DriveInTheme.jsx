@@ -79,7 +79,44 @@ const lotTexture = () => paintedTexture('drivein-tarmac5', 1024, (context, size,
 
 // One unrepeated layer over the whole lot: tyre tracks, oil, parking lines,
 // arrows and the wet ground round the puddles.
-const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail5', 1024, (context, size, random) => {
+// Summer: the children waiting for the dark have drawn on the forecourt in
+// chalk. `at` is a place on the lot (x, z) on the canvas, `metre` its scale.
+function chalked(context, at, metre) {
+    const draw = (x, z, turn, colour, path, { width = 0.075, fill = false } = {}) => {
+        context.save()
+        context.translate(...at(x, z))
+        context.rotate(turn)
+        context.scale(metre, metre)
+        context.lineWidth = width
+        context.lineCap = context.lineJoin = 'round'
+        context.strokeStyle = context.fillStyle = colour
+        context.beginPath()
+        path(context)
+        if (fill) context.fill()
+        else context.stroke()
+        context.restore()
+    }
+    const [white, pink, yellow, blue, green, orange] = ['#f4f0e8', '#ff9ac0', '#ffe066', '#8accff', '#a8ec90', '#ffb070']
+    // Hopscotch, off to the right of the way in.
+    const squares = [[0, 0], [0, -0.62], [-0.32, -1.24], [0.32, -1.24], [0, -1.86], [-0.32, -2.48], [0.32, -2.48], [0, -3.1]]
+    squares.forEach(([x, z], index) => draw(3.6 + x, -3.2 + z, 0, [white, yellow, pink, blue][index % 4], c => c.rect(-0.29, -0.29, 0.58, 0.58)))
+    draw(3.6, -7.0, 0, orange, c => c.arc(0, 0, 0.42, Math.PI, 0))
+    // A great sun, the rocket off the poster, a moon, stars, a flower and a cat.
+    draw(-4.4, -5.0, 0, yellow, c => c.arc(0, 0, 0.8, 0, 7), { fill: true })
+    for (let ray = 0; ray < 12; ray += 1) draw(-4.4, -5.0, ray / 12 * Math.PI * 2, ray % 2 ? orange : yellow, c => { c.moveTo(0, -1.02); c.lineTo(0, ray % 2 ? -1.35 : -1.6) }, { width: 0.11 })
+    draw(-2.2, -7.6, 0.45, white, c => { c.moveTo(0, -1.2); c.quadraticCurveTo(0.5, -0.5, 0.34, 0.6); c.lineTo(-0.34, 0.6); c.quadraticCurveTo(-0.5, -0.5, 0, -1.2) }, { fill: true })
+    for (const side of [-1, 1]) draw(-2.2, -7.6, 0.45, pink, c => { c.moveTo(side * 0.34, 0.05); c.lineTo(side * 0.72, 0.75); c.lineTo(side * 0.3, 0.6); c.closePath() }, { fill: true })
+    draw(-2.2, -7.6, 0.45, blue, c => c.arc(0, -0.35, 0.17, 0, 7), { fill: true })
+    draw(-2.2, -7.6, 0.45, orange, c => { c.moveTo(-0.2, 0.7); c.lineTo(0, 1.35); c.lineTo(0.2, 0.7); c.closePath() }, { fill: true })
+    for (const [x, z, size, colour] of [[-0.9, -8.6, 0.26, yellow], [-3.7, -8.4, 0.2, blue], [-1.2, -6.3, 0.2, pink], [5.4, -4.4, 0.3, yellow], [6.3, -6.4, 0.22, green]]) draw(x, z, x, colour, c => {
+        for (let point = 0; point < 10; point += 1) c.lineTo(Math.sin(point / 5 * Math.PI) * size * (point % 2 ? 0.45 : 1), -Math.cos(point / 5 * Math.PI) * size * (point % 2 ? 0.45 : 1))
+        c.closePath()
+    }, { fill: true })
+    for (let petal = 0; petal < 6; petal += 1) draw(5.6, -5.6, petal / 6 * Math.PI * 2, petal % 2 ? pink : white, c => c.ellipse(0, -0.42, 0.2, 0.32, 0, 0, 7), { fill: true })
+    draw(5.6, -5.6, 0, yellow, c => c.arc(0, 0, 0.17, 0, 7), { fill: true })
+    draw(5.6, -4.65, 0, green, c => { c.moveTo(0, -0.4); c.quadraticCurveTo(0.14, 0.2, 0, 0.7) }, { width: 0.09 })
+}
+const lotDetailTexture = (cars, puddles) => paintedTexture(`drivein-lot-detail5-${SEASON.season === 'summer' ? 'chalk' : 'plain'}`, 1024, (context, size, random) => {
     context.clearRect(0, 0, size, size)
     const kx = size / LOT.width
     const kz = size / LOT.depth
@@ -277,9 +314,22 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail5'
         const z = edge === 0 ? LOT.z - LOT.depth / 2 + inset : edge === 1 ? LOT.z + LOT.depth / 2 - inset : LOT.z - LOT.depth / 2 + t * LOT.depth
         soft(x, z, 0.15 + random() * 0.25, 0.15 + random() * 0.25, `rgba(${70 + random() * 30},${58 + random() * 20},${40},${0.25 + random() * 0.3})`)
     }
+    if (SEASON.season === 'summer') chalked(context, at, kx)
     // Wet ground darkening round the puddles.
     for (const puddle of puddles) soft(puddle.x, puddle.z, puddle.rx * 1.5, puddle.rz * 1.5, 'rgba(12,13,16,0.16)')
-}, { repeat: [1, 1] })
+}, { color: false })
+
+// The lot's marks as a stain over the tarmac's own light: twice what is there
+// times this, so 0.5 leaves it be. (Lit in their own right they cost as much
+// again as the tarmac, over the whole lot.) `base` is the tarmac they were painted for.
+const marksMaterial = map => new THREE.ShaderMaterial({
+    uniforms: { map: { value: map }, base: { value: new THREE.Vector3(0.4, 0.385, 0.355) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform vec3 base; varying vec2 vUv;
+        void main() { vec4 mark = texture2D(map, vUv); gl_FragColor = vec4(0.5 * (1.0 - mark.a + mark.rgb / base), 1.0); }`,
+    blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    transparent: true, depthWrite: false, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+})
 
 const grassTexture = () => paintedTexture('drivein-grass', 512, (context, size, random) => speckle(context, size, random, {
     base: '#17210f', flecks: ['#223116', '#0f170a', '#2b3b1a', '#1b2812'], blotches: [['rgba(8,12,5,0.6)', 30, 60]], count: 18000,
@@ -340,7 +390,7 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
         { tile: 1.6, stain: ['#5a3624', 0.4] }), [])
     const panel = useMemo(() => {
         const map = screenPanelTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.3, roughness: [0.95, 0.84] }), emissive: '#2a2c30',
+        return new THREE.MeshStandardMaterial({ map, roughness: 0.9, emissive: '#2a2c30',
             emissiveIntensity: 0.55, emissiveMap: map })
     }, [])
     const [x, y, z] = screen.position
@@ -879,13 +929,13 @@ const hillWoods = () => paintedTexture('drivein-hill-woods', 512, (context, size
 }, { repeat: [22, 7] })
 // Treetops break the ridge line.
 const hillShape = () => prebuilt('drivein-hill', () => {
-    const geometry = new THREE.SphereGeometry(1, 150, 20, 0, Math.PI * 2, 0, Math.PI * 0.55)
+    const geometry = new THREE.SphereGeometry(1, 150, 7, 0, Math.PI * 2, 0, Math.PI * 0.55)
     const position = geometry.getAttribute('position')
     const random = seeded(19)
     const jag = Array.from({ length: 151 }, () => 0.985 + random() * 0.05)
     for (let index = 0; index < position.count; index += 1) {
         const [column, row] = [index % 151, Math.floor(index / 151)]
-        const broad = 1 + 0.05 * Math.sin(column / 150 * Math.PI * 10) * Math.sin(row * 0.4)
+        const broad = 1 + 0.05 * Math.sin(column / 150 * Math.PI * 10) * Math.sin(row * 1.14)
         const spike = column === 150 ? jag[0] : jag[column]
         position.setXYZ(index, position.getX(index) * broad, position.getY(index) * broad * (row ? spike * (0.99 + random() * 0.025) : 1), position.getZ(index) * broad)
     }
@@ -1114,13 +1164,10 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         const map = lotTexture()
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.88, 0.72] }), envMap: nightEnvironment(), envMapIntensity: 0.4 })
     }, [])
-    const detail = useMemo(() => new THREE.MeshStandardMaterial({
-        map: lotDetailTexture(lotCars(cars), PUDDLES), transparent: true, depthWrite: false, roughness: 0.9,
-        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
-    }), [cars])
+    const detail = useMemo(() => marksMaterial(lotDetailTexture(lotCars(cars), PUDDLES)), [cars])
     const grass = useMemo(() => {
         const map = grassTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2, roughness: [1, 0.85] }) })
+        return new THREE.MeshStandardMaterial({ map, roughness: 0.94 })
     }, [])
     const portal = world.print
     const stucco = useMemo(() => wallMaterial(), [])

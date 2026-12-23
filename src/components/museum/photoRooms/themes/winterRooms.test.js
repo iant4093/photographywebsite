@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { awayFrom, mergeSnow, outsideBox, snowField, snowGeometry, snowOver } from './snowDrifts'
 import { STRIDE, rutted, stepsOf, trackHeight, trackedSnow, walked } from './winterTracks'
+import { forestWinter } from './forestDrifts'
 import { dressedTree, festiveGeometry, snowman } from './winterFestive'
 
 describe('lying snow', () => {
@@ -115,4 +116,17 @@ it('leaves a pair of tyre marks behind a wheelchair', () => {
     for (let z = 0; z > -1.05; z -= 0.17) step('chair', 0, z, (x, _, turn, side, long) => marks.push([x, side, long]), true)
     expect(marks).toHaveLength(6)
     marks.forEach(([x, side, long]) => { expect(x).toBeCloseTo(side * 0.29); expect(long).toBeGreaterThanOrEqual(1) })
+})
+
+it('lays the shrine\'s snow to its photograph, whatever its shape', () => {
+    const shakes = ({ position: [, y], width, height }) => new THREE.BoxGeometry(width + 2.5, 0.1, 1).translate(0, y + height / 2 + 1.5, 0)
+    const top = screen => {
+        const lying = forestWinter('test', 'low', () => ({ trunks: [], shakes }), { position: [0, 3.1, -31.2], ...screen }).framed()
+        lying.computeBoundingBox()
+        return lying.boundingBox
+    }
+    const [tall, wide] = [top({ width: 3, height: 4.9 }), top({ width: 7.4, height: 2.3 })]
+    expect(tall.max.x).toBeLessThan(wide.max.x)
+    expect(tall.max.y).toBeGreaterThan(wide.max.y)
+    expect(wide.max.x).toBeCloseTo((7.4 + 2.5) / 2, 1)
 })

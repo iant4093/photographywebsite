@@ -6,7 +6,7 @@ import { seeded } from '../kit'
 import { prefersReducedMotion } from './roomAmbience'
 import { crabGeometry, FISH, mantaGeometry, sharkGeometry, swimmerLight, turtleGeometry } from './ReefCreatures'
 import { jellyfish } from './ReefJelly'
-import { reefThreats, useSwimmers } from './ReefSwimmerSet'
+import { reefGuests, reefThreats, useSwimmers } from './ReefSwimmerSet'
 import { PINNACLES } from './ReefDeep'
 import { clearOfGlass, CRABS, createSchool, GLASS, mantaPath, pose, schoolPath, stepSchool } from './ReefSwim'
 
@@ -298,7 +298,8 @@ export function ReefSwimmers({ quality }) {
         visitor.still = visitor.pace < 0.25 ? visitor.still + dt : 0
         visitor.x = camera.position.x; visitor.y = camera.position.y + 0.6; visitor.z = camera.position.z
         visitor.reach = visitor.pace > 0.3 ? 6.6 + 1.5 * Math.min(3.5, visitor.pace) : 0
-        visitor.lure = THREE.MathUtils.smoothstep(visitor.still, 2.5, 6)
+        visitor.lure = Math.max(THREE.MathUtils.smoothstep(visitor.still, 2.5, 6), 1.9 * reefGuests.pair)
+        if (reefGuests.pair > 0.2) visitor.reach = 0
     })
     const time = useRef(swimmerLight.time)
     useFrame(({ clock }) => { time.current.value = clock.elapsedTime })
