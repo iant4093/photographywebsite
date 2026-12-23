@@ -430,7 +430,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
             emote: playing, canBlendEmote, company: company.update(Math.min(detail.owed, 0.1), place), art: detail.art, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
-                || neighbours.some(other => Math.hypot(other.x - shown.x, other.z - shown.z) < 0.60 + other.radius)),
+                || neighbours.some(other => Math.hypot(other.x - shown.x, other.z - shown.z) < 0.44 + other.radius)),
         })
         if (sample) {
             detail.owed = 0

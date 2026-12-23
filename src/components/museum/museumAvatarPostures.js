@@ -78,7 +78,7 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
     let progress = 0
     let leaving = false
     let clock = 0
-    let next = 2.2 + 5 * random() * habits.patience
+    let next = 1 + 3 * random() * habits.patience
     let until = 0
     let applied = false
     let strength = 0
@@ -118,7 +118,7 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
             if (amount < 0.5) {
                 // On the move again: drop the arms at once and start waiting afresh.
                 clock = 0
-                next = Math.max(next, 1.8 + 4 * random() * habits.patience)
+                next = Math.max(next, 1 + 2.4 * random() * habits.patience)
                 if (current && !leaving) leaving = true
             } else clock += delta
             strength = damp(strength, amount, amount < strength ? 14 : 5, delta)
@@ -152,7 +152,7 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
             if (leaving && (progress <= 0 || strength < 0.01)) {
                 current = null
                 clock = 0
-                next = (2.5 + 7 * random()) * habits.patience
+                next = (1 + 3.4 * random()) * habits.patience
                 state.weight = state.pitch = state.roll = state.chest = 0
                 return
             }
