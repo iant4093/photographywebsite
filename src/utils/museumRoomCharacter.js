@@ -16,6 +16,8 @@ const NAMED = [
     ['city', /\b(city|cities|street|urban|architect|building|night|skyline|cars?|auto|transport|train|downtown|industrial)/i],
     ['people', /\b(portrait|people|wedding|engage|famil|couple|bab(y|ies)|fashion|headshot|model|friend|maternity|senior)/i],
     ['occasions', /\b(event|part(y|ies)|graduat|concert|sport|festival|holiday|birthday|celebrat|performance|music|ceremony|competition|game)/i],
+    // Somewhere they went: a city by name, or a place and its year.
+    ['city', /\b(prague|paris|london|rome|vienna|berlin|amsterdam|barcelona|lisbon|budapest|istanbul|tokyo|kyoto|osaka|seoul|taipei|singapore|bangkok|hanoi|saigon|hong kong|new york|nyc|chicago|boston|seattle|vancouver|san francisco|los angeles|toronto|(19|20)\d\d)\b/i],
 ]
 const ORDER = ['archive', 'nature', 'city', 'people', 'sea', 'occasions']
 
@@ -26,6 +28,8 @@ export function museumRoomCharacters(rooms) {
     const take = (room, kind) => { chosen.set(room.id, kind); used.push(kind) }
     const named = room => NAMED.find(([, words]) => words.test(room.name ?? ''))?.[0]
     for (const room of rooms) { const kind = named(room); if (kind && fresh(kind)) take(room, kind) }
+    // The room that suits it is taken: rather the plain one than a skyline among the mountains.
+    for (const room of rooms) if (!chosen.has(room.id) && named(room) && fresh('archive')) take(room, 'archive')
     for (const room of rooms) if (!chosen.has(room.id)) take(room, ORDER.find(fresh))
     return chosen
 }

@@ -12,3 +12,8 @@ it('gives a room the character its name suggests, and no two the same while ther
     expect(chosen.size).toBe(7)
     expect(museumRoomCharacters(rooms)).toEqual(chosen)
 })
+
+it('sends a place and its year to the city, and never a second mountain room there', () => {
+    const rooms = ['Hikes', 'Mountaineering', 'Portraits', 'Prague 2026'].map(name => ({ id: name, name }))
+    expect(Object.fromEntries(museumRoomCharacters(rooms))).toEqual({ Hikes: 'nature', Mountaineering: 'archive', Portraits: 'people', 'Prague 2026': 'city' })
+})
