@@ -34,7 +34,7 @@ export const MUSEUM_COMPANY = Object.freeze({
 const everyone = new Map()
 
 // `yaw` faces -z at 0, as a camera does. `kind` is 'visitor', 'player' or 'cat'.
-export function reportMuseumCompany(id, world, kind, x, y, z, yaw, speed, emote, now) {
+export function reportMuseumCompany(id, world, kind, x, y, z, yaw, speed, emote, now, art = null) {
     let entry = everyone.get(id)
     if (!entry) everyone.set(id, entry = { id, seed: museumAvatarSeed(id) })
     entry.world = world
@@ -44,7 +44,10 @@ export function reportMuseumCompany(id, world, kind, x, y, z, yaw, speed, emote,
     entry.z = z
     entry.yaw = yaw
     entry.speed = speed
+    // Since when, so that others can look at who it is before what they show.
+    if (entry.emote !== emote) entry.since = now
     entry.emote = emote
+    entry.art = art
     entry.at = now
 }
 
@@ -221,6 +224,14 @@ export function createMuseumCompany(id, seed = 0) {
             state.x = focus.x
             state.y = focus.y
             state.z = focus.z
+            // Somebody points: a glance at them, then at the picture they mean, both of them.
+            const shown = focus.emote === 'point' && now - focus.since > 520
+            if (shown) {
+                const { art } = focus
+                state.x = art?.x ?? focus.x - 2.6 * Math.sin(focus.yaw)
+                state.y = art?.y ?? focus.y
+                state.z = art?.z ?? focus.z - 2.6 * Math.cos(focus.yaw)
+            }
             const greeting = greetUntil > clock ? 1 - smoothstep(clock, greetUntil - 0.8, greetUntil) : 0
             state.smile = greeting
             // Up and down again in half a second: hello, across any language.
@@ -228,7 +239,7 @@ export function createMuseumCompany(id, seed = 0) {
             state.brow = greeting ? smoothstep(flash, 0.1, 0.3) * (1 - smoothstep(flash, 0.55, 1)) : 0
             if (state.kind === 'show') {
                 state.eager = true
-                state.smile = Math.max(state.smile, focus.emote === 'laugh' ? 1 : 0.85)
+                state.smile = Math.max(state.smile, focus.emote === 'laugh' ? 1 : shown ? 0.4 : 0.85)
                 state.brow = Math.max(state.brow, focus.emote === 'wave' || focus.emote === 'laugh' ? 0.35 : 0.75)
             } else if (state.kind === 'runner') {
                 state.eager = true

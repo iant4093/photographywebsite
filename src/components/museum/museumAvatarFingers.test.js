@@ -33,15 +33,17 @@ it('moves every hand in its own way, grips when there is something to grip, and 
             fingers.clear()
             fingers.update(1 / 60, 1, left, 'rest')
         }
-        const shape = ['Left', 'Right'].map(side => fold(bones[`${side}HandMiddle2`]))
+        const shape = ['Left', 'Right'].map(side => ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb'].map(finger => fold(bones[`${side}Hand${finger}2`])))
         fingers.clear()
         expect(fold(bones.LeftHandMiddle2)).toBeLessThan(1e-6)
         return shape
     }
     const [mine, yours] = [run(0.21, 'rest'), run(0.68, 'rest')]
-    expect(mine[0]).not.toBeCloseTo(yours[0], 2)
-    expect(mine[0]).not.toBeCloseTo(mine[1], 2)
-    expect(run(0.21, 'clasp')[0]).toBeGreaterThan(0.35)
+    // Any one finger may happen to match; the whole hand does not.
+    const apart = (one, other) => Math.max(...one.map((angle, finger) => Math.abs(angle - other[finger])))
+    expect(apart(mine[0], yours[0])).toBeGreaterThan(0.05)
+    expect(apart(mine[0], mine[1])).toBeGreaterThan(0.05)
+    expect(run(0.21, 'clasp')[0][1]).toBeGreaterThan(0.35)
 })
 
 it('has a grip for every posture and every way of sitting', () => {

@@ -62,6 +62,18 @@ describe('museum company', () => {
         expect(state.smile).toBeGreaterThan(0.5)
     })
 
+    it('looks at who is pointing and then at what they point to', () => {
+        const company = createMuseumCompany('a', 0.2)
+        const point = now => {
+            reportMuseumCompany('b', world, 'visitor', 1, 1.6, -0.2, 0, 0, 'point', now, { x: 0.6, y: 1.9, z: -3 })
+            return company.update(step, { world, x: 0, z: 0, yaw: 0, idle: true, wall: 1e6, now })
+        }
+        for (let now = 0; now < 400; now += 33) point(now)
+        expect(company.state).toMatchObject({ kind: 'show', x: 1, y: 1.6 })
+        for (let now = 400; now < 700; now += 33) point(now)
+        expect(company.state).toMatchObject({ kind: 'show', x: 0.6, y: 1.9, z: -3, weight: 1 })
+    })
+
     it('leaves a visitor on the move alone', () => {
         const company = createMuseumCompany('a')
         reportMuseumCompany('b', world, 'visitor', 0, 1.6, -1, 0, 0, 'wave', 0)

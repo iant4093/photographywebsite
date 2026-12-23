@@ -388,7 +388,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             const bodyMotion = MathUtils.smoothstep(speed, 0.08, riding ? 1.7 : 0.63)
             const idleWeight = !emote ? 1 : GESTURES.has(emote.emote.id) ? .28 : 0
             // Breathing, weight shifts and the hair spring only read up close.
-            if (secondary) idleDetail.update(delta, reducedMotion || portal || airborne || tightSpace ? 0 : idleWeight * (1 - bodyMotion) ** 2, seatedPose, speed)
+            if (secondary) idleDetail.update(delta, reducedMotion || portal || airborne || tightSpace ? 0 : idleWeight * (1 - bodyMotion) ** 2, seatedPose, speed, locomotion.state.beside)
             compact = tightSpace && !portal ? Math.min(1, compact + delta * 12) : Math.max(0, compact - delta * 7)
             emoteWeight = MathUtils.damp(emoteWeight, emote ? (GESTURES.has(emote.emote.id) ? .6 : 1) : 0, 8, delta)
             const seatedEyes = riding ? seatEyeHeight : bench ? benchPose.eyeHeight(bench.seatY) : eyeHeight

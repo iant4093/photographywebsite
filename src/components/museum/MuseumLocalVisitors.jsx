@@ -406,7 +406,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         // Everybody can see everybody else; the player's own report comes from the room (below).
         if (!self && !warp && visitor.fadingSince == null) {
             reportMuseumCompany(visitor.id, world, 'visitor', shown.x, jump.height + (body.current.userData.eyeHeight ?? 1.6), shown.z,
-                shown.yaw, shown.speed, playing?.emote.id ?? null, now)
+                shown.yaw, shown.speed, playing?.emote.id ?? null, now, detail.art ?? null)
         }
         const place = about.current
         place.world = world
