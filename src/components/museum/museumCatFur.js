@@ -38,9 +38,12 @@ export function createCatFurMaterial({ length, comb = [0, 0, -1], shells = CAT_F
             .replace('#include <color_fragment>', `#include <color_fragment>
                 float furTuft = furNoise(vFurRoot * 130.0);
                 float furHair = furNoise(vFurRoot * 880.0) * 0.76 + furTuft * 0.24;
-                // Hairs thin toward their tips, and no two tufts are one length.
-                if (furHair < 0.3 + 0.44 * vFurHeight) discard;
-                diffuseColor.rgb *= mix(0.5, 1.4, vFurHeight * (0.6 + 0.6 * furTuft));`)
+                // Hairs thin toward their tips, and gather in locks: each comes to a
+                // point of its own, some well past the rest, so the outline is broken.
+                float furLock = furNoise(vFurRoot * vec3(74.0, 74.0, 40.0) + 5.0) * 0.72 + furNoise(vFurRoot * vec3(190.0, 190.0, 96.0)) * 0.28;
+                float furReach = mix(0.26, 1.3, smoothstep(0.3, 0.72, furLock)) * (0.72 + 0.56 * furHair);
+                if (vFurHeight > furReach || furHair < 0.3 + 0.3 * vFurHeight) discard;
+                diffuseColor.rgb *= mix(0.46, 1.5, min(1.0, vFurHeight * 1.25) * (0.5 + 0.8 * furLock)) * (0.62 + 0.72 * furHair);`)
     }
     material.customProgramCacheKey = () => 'museum-cat-fur'
     return material
