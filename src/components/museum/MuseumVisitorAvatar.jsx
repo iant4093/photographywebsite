@@ -20,6 +20,7 @@ import { createMuseumAvatarLocomotion } from './museumAvatarLocomotion'
 import { createMuseumPoseChange } from './museumAvatarChange'
 import { createMuseumAvatarCrouch } from './museumAvatarCrouch'
 import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
+import { laceMuseumClothes } from './museumAvatarFolds'
 import { createMuseumAvatarFingers, MUSEUM_BENCH_GRIPS, museumPostureGrip } from './museumAvatarFingers'
 import { createMuseumCurtainHand } from './museumAvatarDoorway'
 import { createMuseumAvatarStance } from './museumAvatarStance'
@@ -113,6 +114,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const seed = museumAvatarSeed(visitorId) / 0x100000000
     const face = createMuseumAvatarFace(bones, faceMeshes, seed)
     tuneMuseumAvatarMaterials(scene)
+    laceMuseumClothes(scene, bones)
     const winter = createMuseumWinterWear(gltf, scene, bones, seed, museumAvatarSeed(avatarId ?? visitorId))
     const hair = createMuseumHairMotion(scene, bones, { seed })
     const cloth = createMuseumClothMotion(scene, bones, { seed })

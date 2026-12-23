@@ -25,6 +25,10 @@ float bodySkin;
 float faceEye;
 float faceLips;
 float cropMask;
+varying vec4 vFoldAt;
+varying float vFoldBend;
+float foldCloth;
+float foldCrease;
 float cropCell(vec2 p) {
     return fract(sin(dot(floor(p), vec2(127.1, 311.7))) * 43758.5453);
 }
@@ -65,7 +69,7 @@ if (isHead) {
     // The white of an eye is in the lids' shade and never white; the iris is
     // lit through, with a dark ring round it.
     vec3 eye = diffuseColor.rgb * mix(vec3(1.0), vec3(0.62, 0.5, 0.47), smoothstep(1.2, 3.0, out1));
-    eye *= mix(1.0, 1.75 - 0.35 * fromEye.y, smoothstep(0.34, 0.5, out1) * (1.0 - smoothstep(0.78, 0.98, out1)));
+    eye *= mix(1.0, 1.48 - 0.25 * fromEye.y, smoothstep(0.34, 0.5, out1) * (1.0 - smoothstep(0.78, 0.98, out1)));
     eye *= 1.0 - 0.6 * smoothstep(0.78, 0.95, out1) * (1.0 - smoothstep(0.98, 1.14, out1));
     diffuseColor.rgb = mix(diffuseColor.rgb, eye, faceEye);
     // Blood nearer the skin on cheeks, nose and ears, less under the eyes and at the brow.
@@ -75,7 +79,8 @@ if (isHead) {
         + 0.5 * exp(-dot((fold - vec2(0.25, 0.345)) / vec2(0.03, 0.05), (fold - vec2(0.25, 0.345)) / vec2(0.03, 0.05)));
     float pale = exp(-dot((fold - vec2(0.066, 0.312)) / vec2(0.035, 0.014), (fold - vec2(0.066, 0.312)) / vec2(0.035, 0.014)))
         + 0.6 * exp(-dot((fold - vec2(0.0, 0.2)) / vec2(0.1, 0.05), (fold - vec2(0.0, 0.2)) / vec2(0.1, 0.05)));
-    float patchy = 1.0 + 0.7 * cropNap(vMapUv, 60.0);
+    // (The men were scanned ruddier to begin with.)
+    float patchy = (1.0 - 0.42 * bodyDetail.z) * (1.0 + 0.7 * cropNap(vMapUv, 60.0));
     diffuseColor.rgb *= mix(vec3(1.0), vec3(1.10, 0.82, 0.78), min(1.0, blush) * patchy) * mix(vec3(1.0), vec3(0.95, 0.97, 0.93), pale);
     // A shaved jaw is a shade greyer.
     float jaw = bodyDetail.z * smoothstep(0.375, 0.42, vMapUv.y) * (1.0 - smoothstep(0.49, 0.53, vMapUv.y)) * (1.0 - smoothstep(0.13, 0.19, fold.x));
@@ -111,6 +116,36 @@ if (bodyDetail.y > 0.0) {
     bodyWeave = seen * (sin(6.2832 * (thread.x + thread.y * 0.5)) * 0.6 + 0.4 * sin(6.2832 * thread.y)) + 0.7 * cropNap(vMapUv, bodyDetail.z * 0.31);
     bodyWeave *= 1.0 - bodySkin;
     diffuseColor.rgb *= 1.0 + 0.17 * bodyDetail.y * bodyWeave;
+}
+foldCloth = 0.0;
+foldCrease = 0.0;
+float foldHeight = 0.0;
+float shoe = 0.0;
+if (bodyDetail.y > 0.0) {
+    shoe = smoothstep(0.5, 0.9, vFoldAt.w) * (1.0 - bodySkin);
+    foldCloth = (1.0 - bodySkin) * (1.0 - shoe);
+    float round = atan(vFoldAt.z, vFoldAt.y);
+    float along = vFoldAt.x;
+    // Cloth pushed together in the crook of a joint buckles into rings, never
+    // quite level, running into each other; more of them the further it bends.
+    float ring = along * 27.0 + 0.5 * sin(round * 1.0 + along * 7.0) + 0.38 * sin(round * 2.0 - along * 15.0 + 1.3);
+    float fold = floor(ring);
+    // Each runs only part of the way round, and is as deep as it happens to be.
+    float reach = 0.5 + 0.5 * cos(round + 6.2832 * cropCell(vec2(fold, 9.0)));
+    float buckle = pow(abs(sin(3.1416 * ring)), 0.95) * mix(0.45, 1.0, cropCell(vec2(fold, 5.0))) * smoothstep(0.02, 0.45, reach);
+    // (Where one limb's measure gives way to another's there is nothing to follow.)
+    float followed = 1.0 - smoothstep(0.1, 0.22, fwidth(along * 27.0));
+    float bent = smoothstep(0.05, 0.6, vFoldBend) * followed;
+    // Hanging, it falls in long soft pleats.
+    float drape = sin(round * 3.0 + 1.7 * sin(along * 5.0 + round)) * 0.6 + 0.4 * sin(round * 5.0 - along * 11.0);
+    foldHeight = foldCloth * (0.0145 * bent * buckle + 0.0021 * drape * followed);
+    foldCrease = foldCloth * bent * smoothstep(0.05, 0.5, reach) * (1.0 - smoothstep(0.0, 0.75, pow(abs(sin(3.1416 * ring)), 0.95)));
+    // The seam down the outside of a sleeve or a leg.
+    float seam = (1.0 - smoothstep(0.0010, 0.0034 + 0.6 * fwidth(round) * 0.07, abs(abs(round) - 1.5708) * 0.07)) * foldCloth * followed;
+    foldHeight -= 0.0012 * seam;
+    diffuseColor.rgb *= (1.0 - 0.46 * foldCrease) * (1.0 - 0.28 * seam) * (1.0 + 0.10 * foldCloth * drape);
+    // Black cloth is not a hole: lint and nap lift it.
+    diffuseColor.rgb += foldCloth * vec3(0.0055, 0.0055, 0.006);
 }`
 const CROP_NORMAL = /* glsl */`
 #include <normal_fragment_maps>
@@ -119,19 +154,32 @@ if (cropMask > 0.0) normal = normalize(normal + cropMask * cropHair.y * (1.5 * v
 // Pores and fine lines on skin, so a lamp breaks up on it instead of lying there like wax.
 if (bodySkin > 0.0) normal = normalize(normal + bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * (1.0 + 1.5 * faceLips)
     * (vec3(cropNap(vMapUv, 760.0), cropNap(vMapUv + 0.31, 760.0), 0.0) * 0.13 + vec3(cropNap(vMapUv + 0.17, 290.0), cropNap(vMapUv + 0.53, 290.0), 0.0) * 0.05));
-if (bodyDetail.y > 0.0) normal = normalize(normal + 0.12 * bodyDetail.y * vec3(dFdx(bodyWeave), dFdy(bodyWeave), 0.0));`
+if (bodyDetail.y > 0.0) normal = normalize(normal + 0.12 * bodyDetail.y * vec3(dFdx(bodyWeave), dFdy(bodyWeave), 0.0));
+if (foldCloth > 0.0) {
+    vec3 acrossX = dFdx(-vViewPosition);
+    vec3 acrossY = dFdy(-vViewPosition);
+    vec3 r1 = cross(acrossY, normal);
+    vec3 r2 = cross(normal, acrossX);
+    float area = dot(acrossX, r1);
+    normal = normalize(abs(area) * normal - sign(area) * clamp(vec2(dFdx(foldHeight), dFdy(foldHeight)), -0.004, 0.004).x * r1
+        - sign(area) * clamp(vec2(dFdx(foldHeight), dFdy(foldHeight)), -0.004, 0.004).y * r2);
+}`
 const CROP_ROUGH = /* glsl */`
 #include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.72, cropMask);
 // Oilier here, drier there; and drier on the whole than the scans have it.
 roughnessFactor = clamp(roughnessFactor + bodySkin * (0.05 + 0.12 * cropNap(vMapUv, 34.0)), 0.05, 1.0);
-roughnessFactor = mix(mix(roughnessFactor, 0.36, 0.8 * faceLips), 0.09, faceEye);`
+roughnessFactor = mix(mix(roughnessFactor, 0.36, 0.8 * faceLips), 0.09, faceEye);
+// Shoes are polished, now and then.
+roughnessFactor = mix(roughnessFactor, 0.3 + 0.25 * cropNap(vMapUv, 90.0), 0.85 * shoe);`
 const CROP_LIGHT = /* glsl */`
 #include <lights_physical_fragment>
-material.specularColor *= (1.0 - 0.3 * cropMask) * (1.0 + 0.6 * faceLips + 1.1 * faceEye);
+material.specularColor *= (1.0 - 0.3 * cropMask) * (1.0 + 0.6 * faceLips + 1.1 * faceEye + 1.4 * shoe);
 material.specularF90 *= 1.0 - 0.5 * cropMask;
 #ifdef USE_SHEEN
     material.sheenColor *= (1.0 - 0.7 * cropMask) * (1.0 - faceEye);
+    // The nap catches light edge on: shoulders, collars, the rim of a sleeve.
+    material.sheenColor += foldCloth * (0.05 + 0.16 * diffuseColor.rgb);
 #endif`
 
 // Light goes a little way into skin and comes out red: where it falls off into
@@ -146,6 +194,21 @@ if (bodySkin > 0.0) {
     reflectedLight.directDiffuse *= 1.0 + bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * edge * vec3(0.55, 0.06, -0.1);
     reflectedLight.directDiffuse += bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * through * (0.05 * edge + 0.16 * thin * smoothstep(0.0, 0.3, lit));
 }`
+
+// How far the two bones that share a point have turned from each other since the
+// rig was bound (0 straight, about 1 a right angle), where they share it evenly.
+const FOLD_VERTEX = /* glsl */`
+#include <skinning_vertex>
+vFoldAt = foldAt;
+vFoldBend = 0.0;
+#ifdef USE_SKINNING
+{
+    float shared = 4.0 * skinWeight.x * skinWeight.y / max(1e-4, (skinWeight.x + skinWeight.y) * (skinWeight.x + skinWeight.y));
+    float same = dot(normalize(boneMatX[0].xyz), normalize(boneMatY[0].xyz)) + dot(normalize(boneMatX[1].xyz), normalize(boneMatY[1].xyz))
+        + dot(normalize(boneMatX[2].xyz), normalize(boneMatY[2].xyz));
+    vFoldBend = sqrt(max(0.0, (3.0 - same) * 0.5)) * min(1.0, 1.7 * shared);
+}
+#endif`
 
 // How each part is finished: x a head, y clothes, z threads across their texture (or, on a head, a jaw that is shaved).
 const SKIN = new Vector3(1, 0, 0)
@@ -162,6 +225,12 @@ function cropHair(material, detail = SKIN) {
     material.onBeforeCompile = shader => {
         shader.uniforms.cropHair = amount
         shader.uniforms.bodyDetail = finish
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', `#include <common>
+attribute vec4 foldAt;
+varying vec4 vFoldAt;
+varying float vFoldBend;`)
+            .replace('#include <skinning_vertex>', FOLD_VERTEX)
         shader.fragmentShader = shader.fragmentShader
             .replace('#include <common>', `#include <common>\n${CROP_HEAD}`)
             .replace('#include <map_fragment>', CROP_MAP)
