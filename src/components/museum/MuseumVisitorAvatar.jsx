@@ -295,7 +295,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
             const sitting = riding ? 'chair' : bench ? 'bench' : null
             if (portal || reducedMotion) poseChange.cancel()
-            else if (seen && sitting !== wasSitting) poseChange.capture({ seat: sitting ? 'down' : 'up' })
+            else if (seen && sitting !== wasSitting) poseChange.capture({ seat: sitting ? 'down' : 'up', chair: (sitting || wasSitting) === 'chair' })
             else if (seen && lastEmote && !sitting && museumEmoteCutShort(lastEmote, emote)) {
                 // Off the floor (or out of a flip) in one scramble; otherwise the legs come back as the arms do.
                 if (museumEmoteOnFloor(lastEmote.emote)) poseChange.capture({ seconds: .46, dip: 0 })
