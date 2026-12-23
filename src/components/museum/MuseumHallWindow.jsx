@@ -166,8 +166,9 @@ const BEAM_MATERIAL = new THREE.ShaderMaterial({
     fragmentShader: `${LIGHT}
     varying vec2 vUv; varying float vSheet;
     void main() {
-        vec3 tint = texture2D(glass, vec2(vUv.x, vSheet * 0.8 + 0.05), 4.2).rgb;
-        float bars = 0.84 + 0.16 * sin(vUv.x * 26.0 + vSheet * 9.0 + 0.6 * sin(museumAmbientTime * 0.17 + vSheet * 4.0));
+        // The glass seen as broad washes of colour, however near you stand: never as stripes.
+        vec3 tint = textureLod(glass, vec2(vUv.x, vSheet * 0.8 + 0.05), 6.0).rgb;
+        float bars = 0.94 + 0.06 * sin(vUv.x * 9.0 + vSheet * 9.0 + 0.6 * sin(museumAmbientTime * 0.17 + vSheet * 4.0));
         float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(0.0, 0.12, 1.0 - vUv.x);
         float fade = (1.0 - vUv.y * 0.72) * smoothstep(0.0, 0.05, vUv.y) * smoothstep(0.0, 0.12, 1.0 - vUv.y);
         gl_FragColor = vec4(tint * (outside() * 0.115 + vec3(0.05, 0.04, 0.03) * lampGain) * bars * edge * fade, 1.0);
