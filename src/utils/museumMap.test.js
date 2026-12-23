@@ -4,8 +4,8 @@ import { buildMuseumCatalog, buildMuseumLayout, MUSEUM_DIMENSIONS } from './muse
 import { developmentMuseumFixtureAlbums } from './museumFixtureAlbums'
 import { buildMuseumPhotoRoom, MUSEUM_PHOTO_THEMES } from './museumPhotoRooms'
 import {
-    MUSEUM_MAP_MIN_AREA, museumMapBlobs, museumMapHeading, museumMapNeedsRecentre, museumMapProject, museumMapSpace, museumMapView,
-    museumMapVisitorStyle, museumMapYawForward, placeMuseumMapLabels,
+    MUSEUM_MAP_MIN_AREA, museumMapBlobs, museumMapEmblem, museumMapHeading, museumMapNameLines, museumMapNeedsRecentre, museumMapProject, museumMapSheet,
+    museumMapSpace, museumMapView, museumMapVisitorStyle, museumMapYawForward, placeMuseumVisitorNames,
 } from './museumMap'
 
 const photos = count => Array.from({ length: count }, (_, index) => ({ id: `p-${index}`, width: index % 3 ? 1600 : 1000, height: 1000 }))
@@ -200,20 +200,92 @@ describe('museum map transform', () => {
         expect(museumMapVisitorStyle('nobody').name).toBe('Visitor')
     })
 
-    it('places labels without overlaps, shortening then dropping crowded ones', () => {
-        const measure = text => ({ width: text.length * 6, height: 12 })
-        const placed = placeMuseumMapLabels([
-            { x: 100, y: 100, text: 'A very long album title here', priority: 3 },
-            { x: 100, y: 104, text: 'Room', priority: 0 },
-            { x: 300, y: 100, text: 'Elsewhere', priority: 1, nx: 1 },
-            { x: 790, y: 100, text: 'Off the edge', priority: 1, nx: 1 },
-        ], measure, { width: 800, height: 600, shortLength: 6 })
-        expect(placed.map(label => label.text)).toEqual(['Room', 'Elsewhere'])
-        expect(placed[1].box.left).toBe(305)
-        const crowded = placeMuseumMapLabels([
-            { x: 180, y: 100, text: 'Block' },
-            { x: 100, y: 100, text: 'Second long label', nx: 1 },
-        ], measure, { width: 800, height: 600, shortLength: 4 })
-        expect(crowded.map(label => label.text)).toEqual(['Block', 'Sec…'])
+    it('turns a quarter clockwise, arrow and all, when that fills the paper', () => {
+        const view = museumMapView(bounds, 600, 400, null, { padding: 20, minScale: 5, maxScale: 100, turned: true })
+        expect(view).toMatchObject({ scale: 18, centerX: 0, centerZ: -10 })
+        // Further in (-z) is to the right, +x is down.
+        expect(museumMapProject(view, 0, -20)).toEqual({ x: 480, y: 200 })
+        expect(museumMapProject(view, 10, -10)).toEqual({ x: 300, y: 380 })
+        expect(museumMapHeading(0, -1, true)).toBeCloseTo(0)
+        expect(museumMapHeading(1, 0, true)).toBeCloseTo(Math.PI / 2)
+        // A window follows along the turned plan's long side.
+        const long = museumMapView({ minX: -5, maxX: 5, minZ: -500, maxZ: 0 }, 600, 400, { x: 0, z: -250 }, { padding: 20, minScale: 10, turned: true })
+        expect(long).toMatchObject({ centerX: 0, centerZ: -250, windowedX: true, windowedZ: false })
+    })
+})
+
+describe('museum map names', () => {
+    // About as wide as the map's serif sets them.
+    const measure = (lines, { kind }) => ({ width: Math.max(...lines.map(line => line.length)) * (kind === 'key' ? 5.8 : 7.6) + 4,
+        height: lines.length * ({ room: 18, number: 11 }[kind] ?? 14) })
+    const overlap = (a, b) => a.left < b.right - 0.01 && b.left < a.right - 0.01 && a.top < b.bottom - 0.01 && b.top < a.bottom - 0.01
+    const words = ['Hikes', 'Architecture and Interiors', 'Portraits', 'Weddings and Engagements', 'Prague 2026', 'Concerts and Live Performance', 'Mountaineering']
+    const sizes = [1, 80, 3, 12, 26, 2, 5, 40, 7]
+    const gallery = (count, spread) => museumMapSpace(buildMuseumLayout(buildMuseumCatalog(Array.from({ length: count }, (_, room) => Array.from(
+        { length: sizes[(room * spread + spread) % sizes.length] }, (__, index) => ({ albumId: `a-${room}-${index}`, type: 'photo', title: `Album ${index}`,
+            category: `${words[(room + spread) % words.length]}${room >= words.length ? ` ${room}` : ''}`, createdAt: '2026-08-01T00:00:00.000Z',
+            visibility: 'public', coverImageUrl: '/a.jpg', coverThumbnailUrl: '/a.jpg', galleryCategoryOrder: room }))).flat())))
+
+    it.each([1, 2, 4, 7, 12, 25, 40])('finds every name of %i rooms a place clear of walls, names and compass, on any sheet', (count) => {
+        for (const spread of [1, 2, 4]) {
+            const space = gallery(count, spread)
+            for (const [width, height] of [[1200, 420], [1200, 800], [760, 560], [332, 480], [500, 300]]) {
+                const sheet = museumMapSheet(space, width, height, measure, { x: 0, z: 9 })
+                const where = `${count} rooms, sizes ${spread}, ${width} x ${height}`
+                // Only the largest gallery on the smallest sheet is a window that follows the visitor.
+                const cut = sheet.view.windowedX || sheet.view.windowedZ
+                if (cut) expect(count > 25 || width < 600, where).toBe(true)
+                if (count <= 4) expect(cut, where).toBe(false)
+                expect(sheet.names, where).toHaveLength(count + 1)
+                if (!cut) expect(sheet.corner, where).toBeTruthy()
+                const origin = museumMapProject(sheet.view, 0, 0)
+                const boxes = sheet.names.map(({ box }) => ({ left: box.left + origin.x, right: box.right + origin.x, top: box.top + origin.y, bottom: box.bottom + origin.y }))
+                const [right, bottom] = sheet.corner ?? []
+                const tall = sheet.view.height
+                if (sheet.corner) boxes.push({ left: right ? width - 66 : 10, right: right ? width - 10 : 66, top: bottom ? tall - 66 : 10, bottom: bottom ? tall - 10 : 66 })
+                const rooms = space.floors.map((floor) => {
+                    const [a, b] = [museumMapProject(sheet.view, floor.minX, floor.minZ), museumMapProject(sheet.view, floor.maxX, floor.maxZ)]
+                    return { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: Math.min(a.y, b.y), bottom: Math.max(a.y, b.y) }
+                })
+                if (!cut) expect(boxes.filter(box => box.left < 0 || box.top < 0 || box.right > width || box.bottom > height), where).toEqual([])
+                expect(boxes.filter((box, index) => rooms.some(room => overlap(box, room)) || boxes.some((other, at) => at > index && overlap(box, other))), where).toEqual([])
+                // Said in full, on the plan or in the key under it.
+                const said = sheet.key ? [...sheet.key.names] : sheet.names.filter(name => name.kind === 'room').map(name => name.lines.join(' '))
+                expect(said.sort(), where).toEqual(labelled(space).sort())
+                if (sheet.key) expect(sheet.key.top + sheet.key.height, where).toBeLessThanOrEqual(height)
+            }
+        }
+    })
+
+    it('breaks a name between its words into even lines', () => {
+        expect(museumMapNameLines('Hikes')).toEqual([['Hikes']])
+        expect(museumMapNameLines('Concerts and Live Performance')).toEqual([['Concerts and Live Performance'], ['Concerts and', 'Live Performance'],
+            ['Concerts', 'and Live', 'Performance']])
+    })
+
+    it('stands an emblem clear of the benches', () => {
+        const space = gallery(4, 1)
+        for (const floor of space.floors.filter(item => item.character)) {
+            const spot = museumMapEmblem(space, floor, 8)
+            expect(spot.radius).toBeGreaterThan(8)
+            const near = space.furniture.filter(item => within({ loops: [[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [
+                spot.x + u * spot.radius / 8, spot.z + v * spot.radius / 8])] }, item.x, item.z))
+            expect(near).toEqual([])
+        }
+    })
+
+    it('puts people beside their dots, clear of walls and each other, and remembers the side', () => {
+        const size = text => ({ width: text.length * 6, height: 12 })
+        const sides = new Map()
+        const wall = { left: 110, right: 114, top: 0, bottom: 400 }
+        const dots = [{ id: 'a', name: 'Aisha', x: 100, y: 100 }, { id: 'b', name: 'Luca', x: 300, y: 100 }]
+        const placed = placeMuseumVisitorNames(dots, size, { width: 600, height: 400, taken: [wall], sides })
+        expect(placed.map(name => name.name)).toEqual(['Aisha', 'Luca'])
+        expect(placed[0].box.right).toBeLessThan(100)
+        expect(placed[1].box.left).toBeGreaterThan(300)
+        // The wall is behind her now: her name stays where it was.
+        expect(placeMuseumVisitorNames(dots, size, { width: 600, height: 400, sides })[0].box.right).toBeLessThan(100)
+        // Hemmed in, no name rather than one across a wall.
+        expect(placeMuseumVisitorNames([dots[0]], size, { width: 600, height: 400, taken: [{ left: 60, right: 140, top: 60, bottom: 140 }] })).toEqual([])
     })
 })

@@ -220,15 +220,15 @@ export function museumRunPersonality(seed = 0) {
         return [1 + value, 1 - value]
     }
     return {
-        stride: between(0.95, 1.05),
-        kneeLift: between(0.9, 1.12),
-        heelKick: between(0.85, 1.1),
-        bounce: between(0.75, 1.3),
-        lean: between(0.85, 1.2),
-        twist: between(0.85, 1.2),
-        armSwing: between(0.86, 1.03),
+        stride: between(0.945, 1.055),
+        kneeLift: between(0.8, 1.16),
+        heelKick: between(0.72, 1.14),
+        bounce: between(0.6, 1.6),
+        lean: between(0.6, 1.55),
+        twist: between(0.7, 1.4),
+        armSwing: between(0.72, 1.03),
         // Interior elbow angle offset (radians): - holds the hands higher.
-        elbow: between(-0.08, 0.1),
+        elbow: between(-0.16, 0.22),
         armWidth: between(0.75, 1),
         narrow: between(0.84, 0.92),
         armSide: side(0.06),

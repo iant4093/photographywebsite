@@ -84,10 +84,10 @@ function carMaterials() {
     const env = nightEnvironment()
     const timber = woodTexture()
     materials = {
-        // Paint under a clear coat: a faint orange peel and road dust low
-        // down (the clear coat keeps its own gloss over it).
-        paint: surface(new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05,
-            envMap: env, envMapIntensity: 1.15 }), 'paint', { local: true, mottle: 0.06, grime: 0.25, grimeColor: '#5a4e42', chips: 0.05, rust: 0.05, bump: 0.2 }),
+        // Polished paint: a faint orange peel and road dust low down. (A clear
+        // coat over it mirrored the night twice for every pixel, in a shader of its own.)
+        paint: surface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.13, metalness: 0.42,
+            envMap: env, envMapIntensity: 1.5 }), 'paint', { local: true, mottle: 0.06, grime: 0.25, grimeColor: '#5a4e42', chips: 0.05, rust: 0.05, bump: 0.2 }),
         glass: new THREE.MeshStandardMaterial({ color: '#6d8294', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.24,
             envMap: env, envMapIntensity: 2.6, depthWrite: false, emissive: '#7d90aa', emissiveMap: glassSheen(), emissiveIntensity: 0.3 }),
         chrome: detailed('chrome', { color: '#e4e9ee', metalness: 1, roughness: 0.13, envMap: env, envMapIntensity: 1.6 }, { local: true }),
@@ -148,7 +148,7 @@ function buildCars(cars) {
         if (extras.cases) for (const [key, geometry] of Object.entries(carPiece('cases'))) load('vinyl', geometry, { tan: '#a8703c', red: '#9a2c24', strap: '#3a2418' }[key])
     })
     const meshes = Object.fromEntries([...byMaterial].map(([material, items]) => {
-        const mesh = makeBatch(kit[material], items)
+        const mesh = makeBatch(kit[material], items, material === 'snow' ? { attributes: ['position', 'normal', 'color'], sort: false } : {})
         mesh.name = `cars-${material}`
         return [material, mesh]
     }))

@@ -308,6 +308,6 @@ export function SeasonFall({ season, low, high, count, wind = 1, carry = 1.6, le
     })
     return <group ref={holder}>
         {fall && <FallingLeaves air={air} shape={fall[0]} count={count} low={low} high={high} size={fall[3]} fall={season.leaves ? 0.8 : 0.5} rest={11} carry={carry} color={fall[1]} colorB={fall[2]} seed={seed} />}
-        {season.snow && <Particles kind="snow" count={count * 4} low={low} high={high} size={0.17} speed={0.42} additive={false} color="#eef4ff" opacity={0.85} seed={seed} />}
+        {season.snow && <Particles kind="snow" wind={1.4} count={count * 4} low={low} high={high} size={0.17} speed={0.42} additive={false} color="#eef4ff" opacity={0.85} seed={seed} />}
     </group>
 }

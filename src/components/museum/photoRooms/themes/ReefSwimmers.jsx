@@ -6,7 +6,8 @@ import { seeded } from '../kit'
 import { prefersReducedMotion } from './roomAmbience'
 import { crabGeometry, FISH, mantaGeometry, sharkGeometry, swimmerLight, turtleGeometry } from './ReefCreatures'
 import { jellyfish } from './ReefJelly'
-import { reefThreats, useSwimmers } from './ReefSwimmerSet'
+import { reefGuests, reefThreats, useSwimmers } from './ReefSwimmerSet'
+import { PINNACLES } from './ReefDeep'
 import { clearOfGlass, CRABS, createSchool, GLASS, mantaPath, pose, schoolPath, stepSchool } from './ReefSwim'
 
 // Everything alive outside the Reef Dome's glass, and the crabs on the sand
@@ -44,6 +45,47 @@ function School({ plan, threats, schools, share }) {
             const effort = Math.max(0, school.effort[index])
             mesh.setMatrixAt(index, pose(matrix, at, face, turn * -0.22, school.size[index]))
             swim.setXYZW(index, school.phase[index], 0.75 + 0.8 * effort + 0.12 * Math.abs(turn), 1, turn * -0.32)
+        }
+        mesh.instanceMatrix.needsUpdate = true
+        swim.needsUpdate = true
+    })
+    return <primitive object={mesh} />
+}
+
+// ------------------------------------------------- round the pinnacles
+
+// Reef fish at home on the pinnacles in view ahead: each keeps its own beat
+// round the rock, dawdling on the lee side and darting past the open one.
+const HOMES = [0, 1, 2]
+function Homebodies({ share }) {
+    const each = Math.max(6, Math.round(13 * share))
+    const mesh = useSwimmers('anthias', FISH.anthias, each * HOMES.length)
+    const fish = useMemo(() => {
+        const random = seeded(47)
+        return HOMES.flatMap(home => Array.from({ length: each }, () => ({ home: PINNACLES[home], u: random() * 6.28, way: random() < 0.8 ? 1 : -1, pace: 0.16 + random() * 0.16, away: 0.9 + random() * 2.1,
+            height: 0.3 + random() * 0.65, bob: 0.3 + random() * 0.6, phase: random() * 6.28, size: 1.1 + random() * 0.7 })))
+    }, [each])
+    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), at: new THREE.Vector3(), face: new THREE.Vector3() }), [])
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    useFrame(({ clock }, delta) => {
+        const { matrix, at, face } = work
+        const t = clock.elapsedTime
+        const dt = Math.min(delta, 0.05) * (reduced ? 0.4 : 1)
+        const { swim } = mesh.userData
+        for (let index = 0; index < fish.length; index += 1) {
+            const one = fish[index]
+            const [x, z, height, radius] = one.home
+            const haste = 1 + 0.75 * Math.sin(one.u + one.phase * 0.3)
+            one.u += one.way * one.pace * haste * dt
+            const [c, s] = [Math.cos(one.u), Math.sin(one.u)]
+            // Drawn in toward the narrower rock higher up.
+            const r = radius * (1.75 - 0.75 * one.height) + one.away * (1 + 0.25 * Math.sin(one.u * 2 + one.phase))
+            const rise = one.bob * Math.cos(one.u * 3 + one.phase)
+            at.set(x + c * r, one.height * height + one.bob * Math.sin(one.u * 3 + one.phase) / 1.5, z + s * r)
+            face.set(-s * one.way, 0.35 * rise * one.way, c * one.way)
+            one.phase += dt * 0.02
+            mesh.setMatrixAt(index, pose(matrix, at, face, one.way * 0.25 * haste, one.size))
+            swim.setXYZW(index, t * (5 + 4 * haste) + index * 1.7, 0.7 + 0.4 * haste, 1, one.way * 0.25)
         }
         mesh.instanceMatrix.needsUpdate = true
         swim.needsUpdate = true
@@ -136,7 +178,7 @@ function Manta() {
     const mesh = useSwimmers('manta', mantaGeometry, 1)
     const swim = useMemo(() => ({ phase: 0, side: 1, up: 1, bend: 0.05, pace: 1, lift: 0, power: 1 }), [])
     // Four or five slow beats, the last held in a long glide: up it comes on each downstroke.
-    useCruiser(mesh, { path: mantaPath, pace: 0.085, start: 5.2, size: 1.2, lean: 1.5, reach: 0 }, (t, dt) => {
+    useCruiser(mesh, { path: mantaPath, pace: 0.085, start: 1.15, size: 1.2, lean: 1.5, reach: 0 }, (t, dt) => {
         const work = THREE.MathUtils.smoothstep(Math.sin(t * 0.27) + 0.35 * Math.sin(t * 0.11), -0.55, 0.1)
         swim.power += (work - swim.power) * (1 - Math.exp(-dt * 1.2))
         // Down faster than up.
@@ -239,10 +281,31 @@ function Crabs({ quality }) {
 export function ReefSwimmers({ quality }) {
     const threats = reefThreats
     const schools = useMemo(() => [], [])
+    // Whoever is in the dome: walk along the glass and the nearest fish shy off
+    // it, the harder for a quick step; stand still a while and the curious ones come in to look.
+    const visitor = useMemo(() => ({ x: 0, y: 1.6, z: 0, reach: 0, lure: 0, still: 0, was: new THREE.Vector3(0, -99, 0), pace: 0 }), [])
+    useEffect(() => {
+        threats.push(visitor)
+        return () => { threats.splice(threats.indexOf(visitor), 1) }
+    }, [threats, visitor])
+    useFrame(({ camera }, delta) => {
+        const dt = Math.max(0.001, Math.min(delta, 0.1))
+        const stepped = Math.hypot(camera.position.x - visitor.was.x, camera.position.z - visitor.was.z) / dt
+        visitor.was.copy(camera.position)
+        // (Put down somewhere else is not a run.)
+        const pace = stepped > 12 ? 0 : stepped
+        visitor.pace += (pace - visitor.pace) * (1 - Math.exp(-dt * (pace > visitor.pace ? 9 : 1.4)))
+        visitor.still = visitor.pace < 0.25 ? visitor.still + dt : 0
+        visitor.x = camera.position.x; visitor.y = camera.position.y + 0.6; visitor.z = camera.position.z
+        visitor.reach = visitor.pace > 0.3 ? 6.6 + 1.5 * Math.min(3.5, visitor.pace) : 0
+        visitor.lure = Math.max(THREE.MathUtils.smoothstep(visitor.still, 2.5, 6), 1.9 * reefGuests.pair)
+        if (reefGuests.pair > 0.2) visitor.reach = 0
+    })
     const time = useRef(swimmerLight.time)
     useFrame(({ clock }) => { time.current.value = clock.elapsedTime })
     return <group>
         {SCHOOLS.map((plan, index) => <School key={index} plan={plan} threats={threats} schools={schools} share={quality === 'high' ? 1 : 0.4} />)}
+        <Homebodies share={quality === 'high' ? 1 : 0.4} />
         <Shark threats={threats} schools={schools} />
         <Manta />
         <Turtle />

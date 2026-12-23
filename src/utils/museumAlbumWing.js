@@ -91,7 +91,7 @@ export function buildMuseumAlbumWing(album, images) {
             return { position: [side * (width / 2 - inset), 0, side === firstSide ? front - inset : back + inset],
                 renderScale: 0.92, renderVariant, size: [2 * radius, 1.8, 2 * radius] }
         })
-        const bay = { front, back, width, length, prints, benches, plants, benchVariant: room }
+        const bay = { front, back, width, length, prints, benches, plants, benchVariant: [1, 0, 3, 2, 1, 0, 3, 2][room % 8] }
         // Exhibits stand in the two corners the plants leave free. A separate
         // stream keeps the existing seeded proportions of every album.
         bay.displays = museumBayExhibits(bay, { id: `${album.albumId}:bay-${room}`, firstSide,
@@ -147,4 +147,11 @@ export function moveInAlbumWing(wing, position, delta, radius = 0.35, canStep = 
             && (!canStep || canStep(x, z, x, nextZ))) z = nextZ
     }
     return { x, z }
+}
+
+// An album's rooms take turns in crimson, bottle green and blue damask, so
+// every arch opens on a room of another colour; both ends are blue.
+const DYES = [null, 'green', null, 'blue']
+export function albumBayDye(index, count) {
+    return index === 0 || index === count - 1 ? 'blue' : DYES[(index - 1) % DYES.length]
 }

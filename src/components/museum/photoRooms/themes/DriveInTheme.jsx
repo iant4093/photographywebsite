@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { boughTexture, firGeometry, grassTuft, grassTuftTexture, leafClumpTexture, leafyGeometry, treeMaterial } from './treeCards'
 import { box, glowPointsMaterial, partsBuilder, transform } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites, Merged } from './DriveInRooftopMerged'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
@@ -14,6 +14,11 @@ import { playMuseumSound } from '../../museumSound'
 import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInProps'
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 import { LightStrings, Moths, NeonSign, WetMirror } from './DriveInRooftopMotion'
+import { WinterGround } from './WinterGround'
+import { SeasonScene } from './SeasonScene'
+import { driveInSeason, prebuildSeason } from './seasonRooms'
+import { dressedFirs, driveInWinter, prebuildDriveInWinter } from './driveInSnow'
+import { bareTree } from './winterTrees'
 import DriveInLife from './DriveInLife'
 import { ArrivingCar, Cars } from './DriveInCars'
 import { carPiece } from './DriveInCarShapes'
@@ -24,7 +29,7 @@ import { detailed } from './roomSurfaces'
 import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BINS, DRIVE_IN_BLANKET, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_GATE,
     DRIVE_IN_LAMPS, DRIVE_IN_MARQUEE, DRIVE_IN_POLES, DRIVE_IN_ROWS, DRIVE_IN_TABLES, DRIVE_IN_TOWER as TOWER, driveInArcPoint, fitSignLine } from '../../../../utils/museumDriveInLot'
 import { prefersReducedMotion, useHappenings, useSeason } from './roomLife'
-import { SEASON, crownFor, paleTexture, shedBy } from './forestSeasons'
+import { SEASON, crownFor, paleTexture } from './forestSeasons'
 import './roomSounds'
 
 // What happens on its own (DriveInLife.jsx, and the late arrival in DriveInCars.jsx).
@@ -74,7 +79,44 @@ const lotTexture = () => paintedTexture('drivein-tarmac5', 1024, (context, size,
 
 // One unrepeated layer over the whole lot: tyre tracks, oil, parking lines,
 // arrows and the wet ground round the puddles.
-const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail5', 1024, (context, size, random) => {
+// Summer: the children waiting for the dark have drawn on the forecourt in
+// chalk. `at` is a place on the lot (x, z) on the canvas, `metre` its scale.
+function chalked(context, at, metre) {
+    const draw = (x, z, turn, colour, path, { width = 0.075, fill = false } = {}) => {
+        context.save()
+        context.translate(...at(x, z))
+        context.rotate(turn)
+        context.scale(metre, metre)
+        context.lineWidth = width
+        context.lineCap = context.lineJoin = 'round'
+        context.strokeStyle = context.fillStyle = colour
+        context.beginPath()
+        path(context)
+        if (fill) context.fill()
+        else context.stroke()
+        context.restore()
+    }
+    const [white, pink, yellow, blue, green, orange] = ['#f4f0e8', '#ff9ac0', '#ffe066', '#8accff', '#a8ec90', '#ffb070']
+    // Hopscotch, off to the right of the way in.
+    const squares = [[0, 0], [0, -0.62], [-0.32, -1.24], [0.32, -1.24], [0, -1.86], [-0.32, -2.48], [0.32, -2.48], [0, -3.1]]
+    squares.forEach(([x, z], index) => draw(3.6 + x, -3.2 + z, 0, [white, yellow, pink, blue][index % 4], c => c.rect(-0.29, -0.29, 0.58, 0.58)))
+    draw(3.6, -7.0, 0, orange, c => c.arc(0, 0, 0.42, Math.PI, 0))
+    // A great sun, the rocket off the poster, a moon, stars, a flower and a cat.
+    draw(-4.4, -5.0, 0, yellow, c => c.arc(0, 0, 0.8, 0, 7), { fill: true })
+    for (let ray = 0; ray < 12; ray += 1) draw(-4.4, -5.0, ray / 12 * Math.PI * 2, ray % 2 ? orange : yellow, c => { c.moveTo(0, -1.02); c.lineTo(0, ray % 2 ? -1.35 : -1.6) }, { width: 0.11 })
+    draw(-2.2, -7.6, 0.45, white, c => { c.moveTo(0, -1.2); c.quadraticCurveTo(0.5, -0.5, 0.34, 0.6); c.lineTo(-0.34, 0.6); c.quadraticCurveTo(-0.5, -0.5, 0, -1.2) }, { fill: true })
+    for (const side of [-1, 1]) draw(-2.2, -7.6, 0.45, pink, c => { c.moveTo(side * 0.34, 0.05); c.lineTo(side * 0.72, 0.75); c.lineTo(side * 0.3, 0.6); c.closePath() }, { fill: true })
+    draw(-2.2, -7.6, 0.45, blue, c => c.arc(0, -0.35, 0.17, 0, 7), { fill: true })
+    draw(-2.2, -7.6, 0.45, orange, c => { c.moveTo(-0.2, 0.7); c.lineTo(0, 1.35); c.lineTo(0.2, 0.7); c.closePath() }, { fill: true })
+    for (const [x, z, size, colour] of [[-0.9, -8.6, 0.26, yellow], [-3.7, -8.4, 0.2, blue], [-1.2, -6.3, 0.2, pink], [5.4, -4.4, 0.3, yellow], [6.3, -6.4, 0.22, green]]) draw(x, z, x, colour, c => {
+        for (let point = 0; point < 10; point += 1) c.lineTo(Math.sin(point / 5 * Math.PI) * size * (point % 2 ? 0.45 : 1), -Math.cos(point / 5 * Math.PI) * size * (point % 2 ? 0.45 : 1))
+        c.closePath()
+    }, { fill: true })
+    for (let petal = 0; petal < 6; petal += 1) draw(5.6, -5.6, petal / 6 * Math.PI * 2, petal % 2 ? pink : white, c => c.ellipse(0, -0.42, 0.2, 0.32, 0, 0, 7), { fill: true })
+    draw(5.6, -5.6, 0, yellow, c => c.arc(0, 0, 0.17, 0, 7), { fill: true })
+    draw(5.6, -4.65, 0, green, c => { c.moveTo(0, -0.4); c.quadraticCurveTo(0.14, 0.2, 0, 0.7) }, { width: 0.09 })
+}
+const lotDetailTexture = (cars, puddles) => paintedTexture(`drivein-lot-detail5-${SEASON.season === 'summer' ? 'chalk' : 'plain'}`, 1024, (context, size, random) => {
     context.clearRect(0, 0, size, size)
     const kx = size / LOT.width
     const kz = size / LOT.depth
@@ -272,9 +314,22 @@ const lotDetailTexture = (cars, puddles) => paintedTexture('drivein-lot-detail5'
         const z = edge === 0 ? LOT.z - LOT.depth / 2 + inset : edge === 1 ? LOT.z + LOT.depth / 2 - inset : LOT.z - LOT.depth / 2 + t * LOT.depth
         soft(x, z, 0.15 + random() * 0.25, 0.15 + random() * 0.25, `rgba(${70 + random() * 30},${58 + random() * 20},${40},${0.25 + random() * 0.3})`)
     }
+    if (SEASON.season === 'summer') chalked(context, at, kx)
     // Wet ground darkening round the puddles.
     for (const puddle of puddles) soft(puddle.x, puddle.z, puddle.rx * 1.5, puddle.rz * 1.5, 'rgba(12,13,16,0.16)')
-}, { repeat: [1, 1] })
+}, { color: false })
+
+// The lot's marks as a stain over the tarmac's own light: twice what is there
+// times this, so 0.5 leaves it be. (Lit in their own right they cost as much
+// again as the tarmac, over the whole lot.) `base` is the tarmac they were painted for.
+const marksMaterial = map => new THREE.ShaderMaterial({
+    uniforms: { map: { value: map }, base: { value: new THREE.Vector3(0.4, 0.385, 0.355) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform vec3 base; varying vec2 vUv;
+        void main() { vec4 mark = texture2D(map, vUv); gl_FragColor = vec4(0.5 * (1.0 - mark.a + mark.rgb / base), 1.0); }`,
+    blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+    transparent: true, depthWrite: false, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+})
 
 const grassTexture = () => paintedTexture('drivein-grass', 512, (context, size, random) => speckle(context, size, random, {
     base: '#17210f', flecks: ['#223116', '#0f170a', '#2b3b1a', '#1b2812'], blotches: [['rgba(8,12,5,0.6)', 30, 60]], count: 18000,
@@ -335,7 +390,7 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
         { tile: 1.6, stain: ['#5a3624', 0.4] }), [])
     const panel = useMemo(() => {
         const map = screenPanelTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.3, roughness: [0.95, 0.84] }), emissive: '#2a2c30',
+        return new THREE.MeshStandardMaterial({ map, roughness: 0.9, emissive: '#2a2c30',
             emissiveIntensity: 0.55, emissiveMap: map })
     }, [])
     const [x, y, z] = screen.position
@@ -644,7 +699,7 @@ function Marquee({ position, rotationY, title }) {
         context.strokeRect(14, 14, width - 28, height - 28)
     }), [])
     const feature = (title || 'Tonight').toUpperCase().replace(/\s+/g, ' ').trim().slice(0, 40)
-    const board = useMemo(() => signTexture(`drivein-letterboard2:${feature}`, 1024, 384, (context, width, height) => {
+    const board = useMemo(() => signTexture(`drivein-letterboard2:${SEASON.festive}:${feature}`, 1024, 384, (context, width, height) => {
         context.fillStyle = '#fbf6e8'
         context.fillRect(0, 0, width, height)
         context.strokeStyle = 'rgba(0,0,0,0.12)'
@@ -659,7 +714,7 @@ function Marquee({ position, rotationY, title }) {
         context.fillStyle = '#b3221d'
         letterLine(context, feature, width / 2, 192, room, 96, 52)
         context.fillStyle = '#16120f'
-        letterLine(context, 'DUSK TIL DAWN', width / 2, 320, room, 72, 52)
+        letterLine(context, SEASON.festive ? 'HAPPY HOLIDAYS' : 'DUSK TIL DAWN', width / 2, 320, room, 72, 52)
     }), [feature])
     const { bulbs, halos, rays } = useMemo(() => {
         const bulbs = [[], [], []]
@@ -848,7 +903,7 @@ function Puddles({ puddles, mirrored }) {
 
 // The woods' four tree shapes (near and far spruces and broadleaves), built once ahead of time.
 const treeShapes = () => prebuilt('drivein-trees', () => ({ pine: [firGeometry(61, { spread: 0.52 }), firGeometry(62, { near: false, spread: 0.52 })],
-    oak: [leafyGeometry(71), leafyGeometry(72, { near: false })] }))
+    oak: SEASON.snow ? [bareTree(71), bareTree(72, { near: false })] : [leafyGeometry(71), leafyGeometry(72, { near: false })] }))
 
 // The hills behind, wooded to the top: rows of crowns, each row a little
 // lighter than the one behind it, with the dusk along their western edges.
@@ -874,13 +929,13 @@ const hillWoods = () => paintedTexture('drivein-hill-woods', 512, (context, size
 }, { repeat: [22, 7] })
 // Treetops break the ridge line.
 const hillShape = () => prebuilt('drivein-hill', () => {
-    const geometry = new THREE.SphereGeometry(1, 150, 20, 0, Math.PI * 2, 0, Math.PI * 0.55)
+    const geometry = new THREE.SphereGeometry(1, 150, 7, 0, Math.PI * 2, 0, Math.PI * 0.55)
     const position = geometry.getAttribute('position')
     const random = seeded(19)
     const jag = Array.from({ length: 151 }, () => 0.985 + random() * 0.05)
     for (let index = 0; index < position.count; index += 1) {
         const [column, row] = [index % 151, Math.floor(index / 151)]
-        const broad = 1 + 0.05 * Math.sin(column / 150 * Math.PI * 10) * Math.sin(row * 0.4)
+        const broad = 1 + 0.05 * Math.sin(column / 150 * Math.PI * 10) * Math.sin(row * 1.14)
         const spike = column === 150 ? jag[0] : jag[column]
         position.setXYZ(index, position.getX(index) * broad, position.getY(index) * broad * (row ? spike * (0.99 + random() * 0.025) : 1), position.getZ(index) * broad)
     }
@@ -892,11 +947,11 @@ const leafPicture = () => SEASON.season === 'summer' ? leafClumpTexture() : pale
 const VERGE = { spring: [1.05, 1.25, 0.9], summer: [1, 1, 1], autumn: [1.7, 0.95, 0.5], winter: [1.5, 1.55, 4] }
 const HILLSIDE = { spring: [1.2, 1.4, 1], summer: [1, 1, 1], autumn: [3.4, 1.5, 0.8], winter: [3.6, 3.4, 4.2] }
 function Surroundings({ quality, lot }) {
-    const { trees, hills, posts, rails, town, tufts, drifts } = useMemo(() => {
+    const { trees, hills, posts, rails, town, tufts } = useMemo(() => {
         const random = seeded(41)
         // Spruces and broadleaves, near (by the fence) and far: four sets.
         const trees = { pine: [[], []], oak: [[], []] }
-        const wood = { pine: SEASON.snow ? [1.5, 1.65, 2] : [1.25, 1.5, 1.4], oak: [1.4, 1.55, 1.3] }
+        const wood = { pine: SEASON.snow ? [0.92, 1.12, 1.16] : [1.25, 1.5, 1.4], oak: [1.4, 1.55, 1.3] }
         const count = quality === 'high' ? 300 : 130
         const [mx, , mz] = DRIVE_IN_MARQUEE.position
         for (let index = 0; index < count; index += 1) {
@@ -912,22 +967,9 @@ function Surroundings({ quality, lot }) {
             if (Math.abs(x) < 23.5 && z > -50 && z < 9) continue
             if (x > -21 && x < -9 && z > 0) continue
             if (Math.hypot(x - mx, z - mz) < 7) continue
-            const far = radius > 50 ? 1 : 0
+            const far = radius > 42 ? 1 : 0
             if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color(...wood.pine).multiplyScalar(shade) })
             else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: crownFor(index) ? new THREE.Color(crownFor(index)[0]).multiplyScalar(shade * 1.25) : new THREE.Color(...wood.oak).multiplyScalar(shade) })
-        }
-        // What the trees have let fall, blown against the kerbs and round the lamps: flat clumps of the same leaves. (Snow lies in banks: LotSnow.)
-        const drifts = []
-        const drift = (x, z, size) => drifts.push({ position: [x, 0.016 + (drifts.length % 7) * 0.003, z], rotation: [0, random() * 6, 0], scale: [size, 1, size * (0.6 + random() * 0.4)],
-            color: new THREE.Color(shedBy(drifts.length)).multiplyScalar(0.75 + random() * 0.35) })
-        if (SEASON.leaves || SEASON.blossom) for (let index = 0; index < (quality === 'high' ? 1100 : 380); index += 1) {
-            const pick = random()
-            const back = random() ** 2.4
-            const [lx, lz] = DRIVE_IN_LAMPS[index % DRIVE_IN_LAMPS.length]
-            if (pick < 0.62) drift((random() < 0.5 ? -1 : 1) * (20.2 - back * 5), -random() * 46, 0.22 + random() * 0.42)
-            else if (pick < 0.78) drift((random() - 0.5) * 38, -46.3 + back * 4, 0.22 + random() * 0.42)
-            else if (pick < 0.9) drift(lx + (random() - 0.5) * 2.4, lz + (random() - 0.5) * 2.4, 0.18 + random() * 0.3)
-            else drift((random() - 0.5) * 36, -1.5 - random() * 42, 0.14 + random() * 0.22)
         }
         const hills = Array.from({ length: 9 }, (_, index) => {
             const angle = (index / 9) * Math.PI * 2 + random()
@@ -970,9 +1012,16 @@ function Surroundings({ quality, lot }) {
             const [x, z] = [Math.cos(angle) * (24 + random() * 14), -23 + Math.sin(angle) * (28 + random() * 12)]
             if (Math.abs(x) > 21.5 || z < -48.5) tuft(x, z, 0.4 + random() * 0.6)
         }
+        // The picnic meadow, mown short by the tables and long at its edge.
+        if (SEASON.blossom || SEASON.season === 'summer') for (let index = 0; index < (quality === 'high' ? 150 : 40); index += 1) {
+            const angle = random() * Math.PI * 2
+            const reach = 0.6 + 0.36 * random()
+            const [x, z] = [17 + Math.cos(angle) * 6 * reach, -6 + Math.sin(angle) * 5.8 * reach]
+            if (Math.abs(x) < 20.2 && z < -1.2) tuft(x, z, 0.16 + random() * 0.3)
+        }
         // A small town's glow low on the horizon, off to one side.
         const town = Array.from({ length: 5 }, (_, index) => ({ position: [60 + index * 9, 2 + random() * 2, -80 - random() * 20], color: '#ffb070', size: 26, opacity: 0.12, softness: 2.4 }))
-        return { trees, hills, posts, rails, town, tufts, drifts }
+        return { trees, hills, posts, rails, town, tufts }
     }, [quality])
     const shapes = useMemo(() => treeShapes(), [])
     const needles = useMemo(() => treeMaterial(boughTexture(SEASON.snow)), [])
@@ -980,14 +1029,6 @@ function Surroundings({ quality, lot }) {
     const hill = useMemo(() => hillShape(), [])
     const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: hillWoods(), color: new THREE.Color(...HILLSIDE[SEASON.season]), roughness: 1, emissive: '#2a2136', emissiveIntensity: 0.35 }), [])
     const blades = useMemo(() => treeMaterial(grassTuftTexture(), { color: new THREE.Color(...VERGE[SEASON.season]) }), [])
-    const clump = useMemo(() => {
-        const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
-        const uv = geometry.getAttribute('uv')
-        // Above the picture's strip of bark.
-        for (let corner = 0; corner < 4; corner += 1) uv.setY(corner, 0.12 + uv.getY(corner) * 0.86)
-        geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3))
-        return geometry
-    }, [])
     const tuftShapes = useMemo(() => [grassTuft(3), grassTuft(8)], [])
     const post = useMemo(() => new THREE.BoxGeometry(0.12, 1.2, 0.12), [])
     const rail = useMemo(() => new THREE.BoxGeometry(1, 0.1, 0.05), [])
@@ -1007,12 +1048,12 @@ function Surroundings({ quality, lot }) {
     // The woods in one draw (the trees out of view skipped), and the fence's posts and rails in another.
     const batches = useMemo(() => [
         ...[['pine', needles], ['oak', leaves]].map(([kind, material]) => [material,
-            [...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] }))), ...(kind === 'oak' ? drifts.map(item => ({ ...item, geometry: clump })) : [])],
+            [...(kind === 'pine' && SEASON.snow ? dressedFirs() : []), ...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] })))],
             { attributes: ['position', 'normal', 'uv', 'color'], sort: true }]),
         [blades, tufts.map((item, index) => ({ ...item, geometry: tuftShapes[index % 2] })), { attributes: ['position', 'normal', 'uv', 'color'], sort: true }],
         [wood, [...posts.map(item => ({ ...item, geometry: post })),
             ...rails.flatMap(([x, z, length, rotation]) => [0.45, 0.95].map(y => ({ geometry: rail, position: [x, y, z], rotation: [0, rotation, 0], scale: [length, 1, 1] })))]],
-    ], [needles, leaves, blades, tufts, tuftShapes, trees, drifts, clump, shapes, wood, posts, rails, post, rail])
+    ], [needles, leaves, blades, tufts, tuftShapes, trees, shapes, wood, posts, rails, post, rail])
     return <group>
         <Batched name="woods" batches={batches} />
         <mesh name="road" geometry={road} material={lot} position={[0, 0.004, 0]} />
@@ -1123,13 +1164,10 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         const map = lotTexture()
         return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.88, 0.72] }), envMap: nightEnvironment(), envMapIntensity: 0.4 })
     }, [])
-    const detail = useMemo(() => new THREE.MeshStandardMaterial({
-        map: lotDetailTexture(lotCars(cars), PUDDLES), transparent: true, depthWrite: false, roughness: 0.9,
-        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
-    }), [cars])
+    const detail = useMemo(() => marksMaterial(lotDetailTexture(lotCars(cars), PUDDLES)), [cars])
     const grass = useMemo(() => {
         const map = grassTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2, roughness: [1, 0.85] }) })
+        return new THREE.MeshStandardMaterial({ map, roughness: 0.94 })
     }, [])
     const portal = world.print
     const stucco = useMemo(() => wallMaterial(), [])
@@ -1145,6 +1183,8 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     const states = useHappenings(world, HAPPENINGS, visible)
     const season = useSeason()
     const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color(), nudge: null, cloth: new THREE.Color(0.4, 0.4, 0.45), wet: { level: 1, rain: 0, sky: new THREE.Color(0, 0, 0) } }), [])
+    const dressed = useMemo(() => driveInSeason(quality), [quality])
+    const winter = useMemo(() => season.snow ? driveInWinter(quality, PUDDLES) : null, [season, quality])
     const sky = useRef(null)
     const anchor = useRef(null)
     // The projector's whirr from the booth, and the buzz of the neon.
@@ -1188,15 +1228,19 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <StringPoles poles={DRIVE_IN_POLES} />
         <LightStrings name="strand-wires" strands={STRANDS} light={life.cloth} />
         <LightStrings name="bunting" strands={BUNTING} light={life.cloth} wind={1.5} />
-        <Moths lamps={quality === 'high' ? LAMP_HEADS : LAMP_HEADS.slice(0, 3)} />
+        {!season.snow && <Moths lamps={quality === 'high' ? LAMP_HEADS : LAMP_HEADS.slice(0, 3)} />}
         {/* Fat and onions: the kitchen's fan breathes over the roof. */}
-        <Particles kind="ember" count={quality === 'high' ? 46 : 20} low={[8.6, 4.5, 3.6]} high={[9.1, 8.2, 4.1]} size={0.9} speed={0.4} color="#8a7a78" opacity={0.2} additive={false} seed={15} />
-        <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
-            speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
-        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -4]} size={0.11}
-            speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={6} />
-        <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -4]} size={0.11}
-            speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={7} />
+        <Particles kind="ember" wind={0.8} count={quality === 'high' ? 46 : 20} low={[8.6, 4.5, 3.6]} high={[9.1, 8.2, 4.1]} size={0.9} speed={0.4} color="#8a7a78" opacity={0.2} additive={false} seed={15} />
+        {!season.snow && <>
+            <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
+                speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
+            <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -4]} size={0.11}
+                speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={6} />
+            <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -4]} size={0.11}
+                speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={7} />
+        </>}
+        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} />}
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} />}
     </group>
 }
 
@@ -1207,3 +1251,5 @@ const parkedCars = obstacles => obstacles.filter(obstacle => obstacle.car)
 const lotCars = cars => cars.map(car => ({ x: car.position[0], z: car.position[2], rotationY: car.rotationY }))
 prebuildWhenIdle([treeShapes, lotTexture, grassTexture, stuccoTexture, woodTexture,
     () => lotDetailTexture(lotCars(parkedCars(DRIVE_IN.obstacles)), PUDDLES)])
+prebuildDriveInWinter(PUDDLES)
+prebuildSeason('drive-in', () => driveInSeason(likelyRoomQuality()))

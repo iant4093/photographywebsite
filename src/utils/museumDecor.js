@@ -1,3 +1,6 @@
+import { museumSeason } from './museumDaylight'
+import { museumRoomCharacter } from './museumRoomCharacter'
+import { MUSEUM_FIGURES } from './museumSculptures'
 import { MUSEUM_EXHIBIT_SIZES, museumExhibitParts, museumRoomExhibits } from './museumExhibits'
 import { createMuseumReceptionDesk } from './museumReceptionDesk'
 
@@ -10,8 +13,8 @@ export const MUSEUM_RECEPTION_CHAIR = Object.freeze({ offset: [0.62, -1.11], swi
 // furniture below exposes the same complete bounds to rendering and collision.
 export function museumGalleryDisplays(layout) {
     const displays = []
-    const add = (id, kind, position, rotationY, size, roomId = null, variant = 0) => {
-        displays.push({ id, kind, position, rotationY, size, roomId, variant })
+    const add = (id, kind, position, rotationY, size, roomId = null, variant = 0, extra = null) => {
+        displays.push({ id, kind, position, rotationY, size, roomId, variant, ...extra })
     }
     for (const [index, plant] of (layout.dressing?.hallPlants || []).entries()) {
         const side = Math.sign(plant.position[0]) || -1
@@ -32,7 +35,7 @@ export function museumGalleryDisplays(layout) {
         add('reception-chair', 'desk-chair', [desk.position[0] + offset[0], 0, desk.position[2] + offset[1]], 0, [...size])
     }
     for (const [roomIndex, room] of layout.rooms.entries()) {
-        add(`${room.id}-console`, 'console', [room.outerX - room.side * 0.72, 0, room.centerZ], -room.side * Math.PI / 2, [1.88, 1.87, 0.64], room.id, roomIndex)
+        add(`${room.id}-console`, 'console', [room.outerX - room.side * 0.72, 0, room.centerZ], -room.side * Math.PI / 2, [1.88, 1.87, 0.64], room.id, roomIndex, { keepsake: museumRoomCharacter(room).keepsake })
         const rowXs = [...new Set(room.paintings.map(painting => painting.position[0]))]
         const gaps = rowXs.slice(0, -1).map((x, index) => (x + rowXs[index + 1]) / 2)
         const standCount = Math.min(4, Math.floor(gaps.length / 3))
@@ -49,8 +52,106 @@ export function museumGalleryDisplays(layout) {
 // Half-leather bindings: calf, morocco, forest and black.
 const BOOK_HIDES = ['#6b4129', '#5d2524', '#2e4636', '#2f2724']
 
-// Blush and cream; ivory and butter; coral and apricot. Leaves to suit.
-const BOUQUETS = [['#f0b3ac', '#f7e6d0', '#7f9c80'], ['#f6ecd8', '#f0d089', '#6f9168'], ['#ef8d6b', '#f6cf9a', '#86a07c']]
+// Flowers cut for the season ([main, second, leaves]): tulip colours, dahlias,
+// red winter roses in dark leaves, and the summer garden's blush and butter.
+const BOUQUETS = {
+    spring: [['#f4a8bc', '#fff0b8', '#7fae6a'], ['#f7d24a', '#f6ecd8', '#6f9f58'], ['#d8a0dc', '#f7e2ee', '#82ad74']],
+    autumn: [['#e2702c', '#f0b040', '#8a7a3c'], ['#b83a24', '#ee9a34', '#8f6a34'], ['#f2c04a', '#c8502a', '#7f7a40']],
+    winter: [['#d41f2a', '#f6efe2', '#2f5a3c'], ['#f4efe6', '#d8242e', '#35624a'], ['#b8141f', '#e8b848', '#2c5438']],
+    summer: [['#f0b3ac', '#f7e6d0', '#7f9c80'], ['#f6ecd8', '#f0d089', '#6f9168'], ['#ef8d6b', '#f6cf9a', '#86a07c']],
+}
+
+const YARD = { turn: 0.95, cos: Math.cos(0.95), sin: Math.sin(0.95) }
+// Something on a room's console that belongs with its pictures.
+function keepsake(put, kind) {
+    const [x0, y0, z0] = [-0.45, 1.115, 0]
+    const place = (at, size, color, surface, shape, rotation = [0, 0, 0], properties = {}) => put([x0 + at[0], y0 + at[1], z0 + at[2]], size, color, surface, shape, rotation, properties)
+    const gilt = ['#c79a4c', 'brass']
+    const ivory = { roughness: 0.8, metalness: 0, finish: 'paper' }
+    if (kind === 'globe') {
+        place([0, 0.02, 0], [0.13, 0.04, 0.13], '#6b4129', 'wood', 'chamfer')
+        place([0, 0.012, 0], [0.12, 0.024, 0.12], '#8a5a34', 'brass', 'cylinder')
+        place([0, 0.075, 0], [0.05, 0.1, 0.05], ...gilt, 'turned-leg')
+        place([0, 0.3, 0], [0.19, 0.19, 0.19], ...gilt, 'lens-ring', [0, 0.5, 0.4])
+        place([0, 0.3, 0], [0.205, 0.205, 0.12], ...gilt, 'lens-ring', [Math.PI / 2, 0, 0])
+        place([0, 0.3, 0], [0.34, 0.34, 0.34], '#3f7286', 'ceramic', 'pebble', [0, 0, 0.4], { roughness: 0.32, metalness: 0, finish: 'none' })
+        // Continents, laid a millimetre proud.
+        for (const [turn, up, w, h, tone] of [[0.3, 0.35, 0.15, 0.13, '#b89a58'], [0.75, -0.25, 0.09, 0.15, '#9aa05a'], [-0.7, 0.2, 0.12, 0.17, '#c4a566'], [-1.35, 0.5, 0.16, 0.09, '#a88a50'], [2.4, 0.1, 0.17, 0.14, '#9aa05a'], [1.7, 0.45, 0.13, 0.1, '#c4a566']]) {
+            place([Math.sin(turn) * Math.cos(up) * 0.148, 0.3 + Math.sin(up) * 0.148, Math.cos(turn) * Math.cos(up) * 0.148], [w, h, 0.05], tone, 'ceramic', 'pebble', [-up, turn, 0], { roughness: 0.45, metalness: 0, finish: 'none' })
+        }
+    } else if (kind === 'tower') {
+        // A skyline in bronze, its windows lit.
+        place([0, 0.015, 0], [0.62, 0.03, 0.26], '#2b211b', 'wood', 'chamfer')
+        const tower = (x, z, wide, tall, tone) => {
+            for (const [tier, share] of [[0, 0.52], [1, 0.28], [2, 0.14]]) {
+                const [low, w] = [tier === 0 ? 0 : tier === 1 ? 0.52 : 0.8, wide * (1 - tier * 0.27)]
+                place([x, 0.03 + (low + share / 2) * tall, z], [w, share * tall, w * 0.86], tone, 'brass', 'chamfer')
+                for (let line = 0; line < 3 - tier; line += 1) place([x + (line - (2 - tier) / 2) * w * 0.3, 0.03 + (low + share / 2) * tall, z + w * 0.432], [w * 0.09, share * tall * 0.78, 0.003], '#ffd488', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0, finish: 'none', lit: 2.6 })
+            }
+            place([x, 0.03 + tall * 1.02, z], [0.006, tall * 0.24, 0.006], ...gilt, 'cylinder')
+        }
+        tower(0.0, -0.01, 0.15, 0.5, '#a67f45'); tower(-0.17, 0.02, 0.12, 0.31, '#7c6248'); tower(0.17, 0.01, 0.13, 0.38, '#8d6a38'); tower(-0.27, -0.04, 0.08, 0.2, '#a67f45'); tower(0.27, 0.05, 0.08, 0.17, '#7c6248')
+    } else if (kind === 'frames') {
+        // Photographs of somebody's family, in standing frames.
+        for (const [x, z, turn, w, h, tone] of [[-0.16, -0.03, 0.32, 0.25, 0.33, '#c79a4c'], [0.13, 0.04, -0.22, 0.2, 0.26, '#cfc6b4']]) {
+            const at = (u, v, out) => [x + u * Math.cos(turn) + out * Math.sin(turn), v + 0.004, z - u * Math.sin(turn) + out * Math.cos(turn) - v * 0.16]
+            const piece = (u, v, out, size, color, surface = 'ceramic', shape = 'box', properties = ivory) => place(at(u, v, out), size, color, surface, shape, [-0.16, turn, 0], properties)
+            piece(0, h / 2, 0, [w, h, 0.018], tone, 'brass', 'chamfer', {})
+            piece(0, h / 2, 0.0098, [w * 0.84, h * 0.88, 0.003], '#efe6d2')
+            piece(0, h / 2, 0.0115, [w * 0.62, h * 0.68, 0.003], '#6f6a62')
+            for (const [u, tall] of w > 0.22 ? [[-0.032, 0.6], [0.03, 0.54], [0.0, 0.4]] : [[0, 0.56]]) {
+                piece(u, h * tall, 0.0135, [0.03, 0.036, 0.004], '#ddd2c0', 'ceramic', 'pebble')
+                piece(u, h * tall - 0.052, 0.0135, [0.056, 0.075, 0.004], u ? '#2c2a2a' : '#c9bfae', 'ceramic', 'pebble')
+            }
+        }
+        place([0.3, 0.05, 0.02], [0.045, 0.1, 0.045], '#efe6d2', 'ceramic', 'cylinder', [0, 0, 0], ivory)
+        place([0.3, 0.112, 0.02], [0.014, 0.034, 0.014], '#ffd488', 'ceramic', 'pebble', [0, 0, 0], { roughness: 0.6, metalness: 0, finish: 'none', lit: 5 })
+    } else if (kind === 'ship') {
+        // A three-master on its cradle.
+        place([0, 0.015, 0], [0.62, 0.03, 0.17], '#5c3a24', 'wood', 'chamfer')
+        for (const x of [-0.13, 0.13]) place([x, 0.055, 0], [0.02, 0.07, 0.1], ...gilt, 'chamfer')
+        place([0, 0.115, 0], [0.11, 0.09, 0.44], '#7a4a2c', 'ceramic', 'half-round', [Math.PI, Math.PI / 2, 0], { roughness: 0.4, metalness: 0, finish: 'none' })
+        place([0, 0.158, 0], [0.5, 0.014, 0.115], '#d8b46a', 'brass', 'chamfer')
+        place([-0.2, 0.185, 0], [0.1, 0.045, 0.1], '#7a4a2c', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.4, metalness: 0, finish: 'none' })
+        place([0.3, 0.2, 0], [0.006, 0.17, 0.006], '#5c3a24', 'ceramic', 'cylinder', [0, 0, -1.2], ivory)
+        for (const [x, tall] of [[-0.15, 0.3], [0.01, 0.39], [0.16, 0.32]]) {
+            place([x, 0.16 + tall / 2, 0], [0.006, tall, 0.006], '#5c3a24', 'ceramic', 'cylinder', [0, 0, 0], ivory)
+            // The yards braced round, and each sail bellied by the wind: its middle panel stands forward of its edges.
+            for (const [low, high, wide] of [[0.08, 0.44, 0.2], [0.5, 0.78, 0.155], [0.82, 0.98, 0.1]]) for (const [side, out, share] of [[-1, 0.012, 0.3], [0, 0.026, 0.42], [1, 0.012, 0.3]]) {
+                place([x + out * YARD.cos + side * wide * 0.35 * YARD.sin, 0.16 + tall * (low + high) / 2, side * wide * 0.35 * YARD.cos - out * YARD.sin], [0.005, tall * (high - low), wide * share], '#f0e6d0', 'ceramic', 'box', [0, YARD.turn + side * -0.42, 0], ivory)
+            }
+            place([x + 0.02, 0.165 + tall, 0], [0.045, 0.014, 0.002], '#a3242a', 'ceramic', 'box', [0, 0, 0], ivory)
+        }
+    } else if (kind === 'axe') {
+        // A coil of rope, and an ice axe leant across a stone from the top.
+        place([-0.1, 0.035, 0.0], [0.13, 0.13, 0.17], '#d8542c', 'ceramic', 'ring', [Math.PI / 2, 0, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })
+        for (const [up, x, z, tone] of [[0.075, 0.006, -0.004, '#e0632f'], [0.113, -0.006, 0.006, '#c94a26']]) place([-0.1 + x, up, z], [0.126, 0.126, 0.16], tone, 'ceramic', 'ring', [Math.PI / 2, up * 9, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })
+        place([-0.1, 0.075, 0.155], [0.05, 0.12, 0.05], '#f0d8b0', 'ceramic', 'box', [0.12, 0, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })
+        place([0.2, 0.055, -0.02], [0.24, 0.15, 0.2], '#6f7a84', 'ceramic', 'pebble', [0, 0.5, 0.08], { roughness: 0.7, metalness: 0, finish: 'stone' })
+        place([0.21, 0.1, -0.02], [0.15, 0.07, 0.13], '#eef2f4', 'ceramic', 'pebble', [0, 0.5, 0.08], { roughness: 0.6, metalness: 0, finish: 'none' })
+        // The axe: ash shaft, steel spike, and a head with its pick and its adze.
+        const [turn, lean] = [0.12, 0.62]
+        const along = (s, u = 0, w = 0) => [-0.2 + (s * Math.cos(lean) - u * Math.sin(lean)) * Math.cos(turn) + w * Math.sin(turn), 0.09 + s * Math.sin(lean) + u * Math.cos(lean), 0.1 - (s * Math.cos(lean) - u * Math.sin(lean)) * Math.sin(turn) + w * Math.cos(turn)]
+        const steel = { roughness: 0.42, metalness: 0.45, finish: 'nickel' }
+        place(along(0.27), [0.5, 0.026, 0.017], '#c8955a', 'ceramic', 'chamfer', [0, turn, lean], { roughness: 0.5, metalness: 0, finish: 'none' })
+        place(along(-0.02), [0.09, 0.016, 0.014], '#e2e7ea', 'brass', 'chamfer', [0, turn, lean], steel)
+        place(along(0.53), [0.05, 0.05, 0.024], '#e2e7ea', 'brass', 'chamfer', [0, turn, lean], steel)
+        place(along(0.525, 0.075), [0.026, 0.12, 0.011], '#f2f5f7', 'brass', 'box', [0, turn, lean + 0.1], steel)
+        place(along(0.505, 0.155), [0.018, 0.08, 0.009], '#f2f5f7', 'brass', 'box', [0, turn, lean + 0.34], steel)
+        place(along(0.53, -0.055), [0.018, 0.075, 0.055], '#f2f5f7', 'brass', 'chamfer', [0, turn, lean - 0.12], steel)
+        place([0.06, 0.012, 0.16], [0.034, 0.05, 0.05], '#f2f5f7', 'brass', 'lens-ring', [Math.PI / 2, 0, 0.7], steel)
+    } else if (kind === 'cup') {
+        // First prize.
+        place([0, 0.04, 0], [0.19, 0.08, 0.19], '#1a1513', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.2, metalness: 0, finish: 'none' })
+        place([0, 0.042, 0.0965], [0.11, 0.04, 0.002], ...gilt, 'box')
+        place([0, 0.25, 0], [0.24, 0.34, 0.24], '#e0b45c', 'brass', 'urn', [0, 0, 0], { roughness: 0.24, metalness: 0.88 })
+        for (const side of [-1, 1]) place([side * 0.115, 0.3, 0], [0.055, 0.08, 0.09], '#e0b45c', 'brass', 'lens-ring', [0, 0, side * -0.2], { roughness: 0.24, metalness: 0.88 })
+        for (const side of [-1, 1]) for (let leaf = 0; leaf < 7; leaf += 1) {
+            const turn = side * (0.35 + leaf * 0.36)
+            place([Math.sin(turn) * 0.25, 0.012, 0.09 + Math.cos(turn) * 0.13], [0.035, 0.014, 0.085], leaf % 2 ? '#c79a4c' : '#a8803f', 'brass', 'pebble', [0.2, turn + side * 1.2, 0])
+        }
+    }
+}
 
 export function museumGalleryDisplayParts(display) {
     const parts = []
@@ -104,7 +205,7 @@ export function museumGalleryDisplayParts(display) {
     // (x, y, z): blooms domed over the lip, sprays leaning out between them.
     const petal = { roughness: 0.78, metalness: 0, finish: 'none' }
     const bouquet = (x, y, z, variant) => {
-        const [main, second, leaf] = BOUQUETS[variant % BOUQUETS.length]
+        const [main, second, leaf] = BOUQUETS[museumSeason().season][variant % 3]
         for (let index = 0; index < 6; index += 1) {
             const angle = index * 2.399 + variant
             const lean = 0.45 + (index % 3) * 0.22
@@ -146,8 +247,11 @@ export function museumGalleryDisplayParts(display) {
         supportShadow([0.17, 0.296, 0], [0.655, 0.379], '#b4967b', 0.055)
         supportShadow([0.51, 1.116, -0.035], [0.328, 0.328], '#a18a72', 0, true)
         supportShadow([0.16, 1.116, 0.04], [0.19, 0.19], '#a18a72', 0, true)
-        book(-0.47, 1.115, 0.015, '#39545a', 0.55, 0.09, 0.42, -0.065)
-        book(-0.455, 1.205, 0.015, display.variant % 2 ? '#82554a' : '#9a8059', 0.49, 0.078, 0.36, 0.045)
+        if (display.keepsake) keepsake(place, display.keepsake)
+        else {
+            book(-0.47, 1.115, 0.015, '#39545a', 0.55, 0.09, 0.42, -0.065)
+            book(-0.455, 1.205, 0.015, display.variant % 2 ? '#82554a' : '#9a8059', 0.49, 0.078, 0.36, 0.045)
+        }
         book(0.17, 0.295, 0, '#6a4446', 0.62, 0.095, 0.36, 0.055)
         const [vaseColor, budColor] = [['#7fa89a', '#d8c8a6'], ['#8e3a30', '#c9b184'], ['#46689a', '#dcd2bd']][display.variant % 3]
         place([0.51, 1.115, -0.035], [0.17, 0.42, 0.17], vaseColor, 'ceramic', 'vase')
@@ -158,45 +262,53 @@ export function museumGalleryDisplayParts(display) {
         place([0, 0.927, 0.266], [0.009, 0.17, 0.003], '#251d19')
         place([0, 0.837, 0.266], [1.43, 0.004, 0.003], '#251d19')
     } else if (display.kind === 'sculpture') {
-        place([0, 0.055, 0], [0.78, 0.11, 0.66], '#9c826c', 'wood', 'chamfer')
-        place([0, 0.63, 0], [0.52, 1.0, 0.46], '#d2c3a6', 'ceramic', 'chamfer', [0, 0, 0], stone)
-        place([0, 0.14, 0], [0.60, 0.06, 0.54], '#a38755', 'brass', 'chamfer')
-        place([0, 1.14, 0], [0.68, 0.10, 0.60], '#e0d2b7', 'ceramic', 'chamfer', [0, 0, 0], stone)
-        place([0, 1.23, 0], [0.42, 0.08, 0.32], '#ac9981', 'wood', 'chamfer')
-        // A sunk panel on each side of the column, ringed by a fine bead, and
-        // a scotia under the cap, so the plinth reads as moulded stone.
-        for (const [axis, sign] of [[0, -1], [0, 1], [1, -1], [1, 1]]) {
-            const face = axis ? 0.23 : 0.26
-            const across = axis ? 0.44 : 0.38
-            const at = (u, y, out) => (axis ? [u, y, sign * (face + out)] : [sign * (face + out), y, u])
-            const size = (u, h) => (axis ? [u, h, 0.004] : [0.004, h, u])
-            place(at(0, 0.59, 0.0015), size(across, 0.58), '#c8b89b', 'ceramic', 'box', [0, 0, 0], { roughness: 0.7, metalness: 0, ...stone })
-            for (const y of [0.29, 0.89]) place(at(0, y, 0.003), size(across + 0.03, 0.012), '#e3d6bd', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0, ...stone })
-            for (const u of [-1, 1]) place(at(u * (across + 0.015) / 2, 0.59, 0.003), size(0.012, 0.61), '#e3d6bd', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0, ...stone })
-        }
-        place([0, 1.1, 0], [0.56, 0.035, 0.5], '#bfae8f', 'ceramic', 'chamfer', [0, 0, 0], stone)
-        // Five works rotate through the plinths, so a walk down the hall
-        // meets a different piece at each one.
-        const work = (display.variant || 0) % 5
-        if (work === 1) {
-            // A balanced cairn of polished river stones, each nested a
-            // little into the one below, as a stacked cairn really sits.
-            let y = 1.27
-            for (const [width, height, depth, x, yaw, color, roughness] of [
-                [0.36, 0.17, 0.28, 0, 0.2, '#3b3936', 0.22], [0.29, 0.15, 0.23, 0.015, -0.5, '#d9cfbd', 0.3],
-                [0.22, 0.13, 0.18, -0.012, 0.9, '#6d5c4b', 0.26], [0.15, 0.10, 0.12, 0.02, -0.2, '#e2d9c8', 0.3],
-                [0.09, 0.07, 0.08, 0.006, 0.6, '#2f2d2a', 0.2],
-            ]) {
-                place([x, y + height / 2, 0], [width, height, depth], color, 'ceramic', 'pebble', [0, yaw, 0], { roughness, metalness: 0, ...stone })
-                y += height - 0.022
+        const variant = display.variant || 0
+        // Three pedestals take turns: panelled limestone, a fluted drum, and
+        // dark serpentine with gilt mouldings, each under a square cap.
+        const pedestal = variant % 3
+        const [bed, body, field, cap] = [['#8d745e', '#d2c3a6', '#c8b89b', '#e0d2b7'], ['#6f5a48', '#ddd3c0', '#ddd3c0', '#e9e0cf'], ['#2b211b', '#2f4a3e', '#3c5c4c', '#3a5748']][pedestal]
+        const cut = { roughness: 0.6, metalness: 0, ...stone }
+        place([0, 0.055, 0], [0.78, 0.11, 0.66], bed, 'wood', 'chamfer')
+        place([0, 1.14, 0], [0.68, 0.10, 0.60], cap, 'ceramic', 'chamfer', [0, 0, 0], stone)
+        place([0, 1.1, 0], [0.56, 0.035, 0.5], field, 'ceramic', 'chamfer', [0, 0, 0], stone)
+        place([0, 1.23, 0], [0.42, 0.08, 0.32], pedestal === 2 ? '#c8b89b' : '#6d5442', pedestal === 2 ? 'ceramic' : 'wood', 'chamfer', [0, 0, 0], pedestal === 2 ? stone : {})
+        if (pedestal === 1) {
+            // Turned mouldings top and bottom of the drum, and a gilt band.
+            place([0, 0.62, 0], [0.5, 0.86, 0.46], body, 'ceramic', 'drum', [0, 0, 0], stone)
+            place([0, 0.165, 0], [0.62, 0.11, 0.57], body, 'ceramic', 'turned-base', [0, 0, 0], stone)
+            place([0, 1.055, 0], [0.58, 0.08, 0.53], body, 'ceramic', 'turned-base', [Math.PI, 0, 0], stone)
+            place([0, 0.232, 0], [0.265, 0.018, 0.243], '#c29a52', 'brass', 'cylinder')
+            place([0, 0.996, 0], [0.25, 0.014, 0.23], '#c29a52', 'brass', 'cylinder')
+        } else {
+            place([0, 0.63, 0], [0.52, 1.0, 0.46], body, 'ceramic', 'chamfer', [0, 0, 0], stone)
+            place([0, 0.14, 0], [0.60, 0.06, 0.54], '#a38755', 'brass', 'chamfer')
+            // A sunk panel on each side of the column, ringed by a fine bead
+            // with a carved roundel in it, and a scotia under the cap.
+            const bead = pedestal === 2 ? ['#c29a52', 'brass', {}] : ['#e3d6bd', 'ceramic', cut]
+            for (const [axis, sign] of [[0, -1], [0, 1], [1, -1], [1, 1]]) {
+                const face = axis ? 0.23 : 0.26
+                const across = axis ? 0.44 : 0.38
+                const at = (u, y, out) => (axis ? [u, y, sign * (face + out)] : [sign * (face + out), y, u])
+                const size = (u, h) => (axis ? [u, h, 0.004] : [0.004, h, u])
+                place(at(0, 0.59, 0.0015), size(across, 0.58), field, 'ceramic', 'box', [0, 0, 0], { ...cut, roughness: 0.7 })
+                for (const y of [0.29, 0.89]) place(at(0, y, 0.003), size(across + 0.03, 0.012), bead[0], bead[1], 'box', [0, 0, 0], bead[2])
+                for (const u of [-1, 1]) place(at(u * (across + 0.015) / 2, 0.59, 0.003), size(0.012, 0.61), bead[0], bead[1], 'box', [0, 0, 0], bead[2])
+                place(at(0, 0.59, 0.002), [0.11, 0.11, 0.09], bead[0], bead[1], 'lens-ring', [0, axis ? 0 : Math.PI / 2, 0], bead[2])
+                for (let leaf = 0; leaf < 8; leaf += 1) {
+                    const turn = leaf * Math.PI / 4
+                    const [u, v] = [Math.sin(turn) * 0.05, Math.cos(turn) * 0.05]
+                    place(at(u, 0.59 + v, 0.002), axis ? [0.034, 0.075, 0.014] : [0.014, 0.075, 0.034], bead[0], bead[1], 'pebble', axis ? [0, 0, -turn] : [turn, 0, 0], bead[2])
+                }
             }
-        } else if (work === 2) {
-            // An abstract bronze knot raised on a slim rod that enters the
-            // lowest pass of its tube.
-            const knotYaw = 0.35
-            const [rx, rz] = [-0.068, 0.03]
-            place([0, 1.64, 0], [0.46, 0.48, 0.23], '#9c7443', 'brass', 'knot', [0, knotYaw, 0], { roughness: 0.38, metalness: 0.82 })
-            place([rx * Math.cos(knotYaw) + rz * Math.sin(knotYaw), 1.365, -rx * Math.sin(knotYaw) + rz * Math.cos(knotYaw)], [0.026, 0.19, 0.026], '#6f5634', 'brass', 'cylinder')
+        }
+        // Eight works take turns on them, so a walk down the hall (and from
+        // room to room) meets a different piece at each one.
+        const work = variant % 8
+        const figure = { 0: 'dancer', 1: 'owl', 2: 'hare', 5: 'photographer', 6: 'nautilus', 7: 'heron' }[work]
+        if (figure) {
+            const { surface, ...skin } = MUSEUM_FIGURES[figure]
+            // Turned a little either way, toward whoever is coming.
+            place([0, 1.262, 0], [1, 1, 1], '#ffffff', surface, `figure:${figure}`, [0, [0.22, -0.16, 0.55, 0, 0, -0.12, -0.32, 0.16][work], 0], skin)
         } else if (work === 3) {
             // A white marble campana urn with gilt handles, heaped with roses.
             place([0, 1.505, 0], [0.42, 0.47, 0.42], '#f1e8d6', 'ceramic', 'urn', [0, 0, 0], { roughness: 0.34, metalness: 0, ...stone })
@@ -215,14 +327,6 @@ export function museumGalleryDisplayParts(display) {
             ]) place([0, centre, 0], [radius, radius, radius], color, 'brass', 'hoop', rotation, gilt)
             place([0, centre, 0], [0.012, 0.54, 0.012], '#c39a50', 'brass', 'cylinder', [0.41, 0, 0], gilt)
             place([0, centre, 0], [0.15, 0.15, 0.15], '#5c86a0', 'ceramic', 'pebble', [0.41, 0, 0], { roughness: 0.25, metalness: 0, finish: 'glaze' })
-        } else {
-            // Concentric open forms read clearly in silhouette. The smaller ivory
-            // ring stays within the larger bronze opening with no intersecting mesh.
-            place([0, 1.707, 0], [0.31, 0.37, 0.62], '#ad8951', 'brass', 'ring', [0, 0.12, 0])
-            place([0, 1.707, 0], [0.16, 0.20, 0.38], '#e4d5b8', 'ceramic', 'ring', [0, 0.12, 0])
-            // The spacer enters the ivory ring's lower tube instead of merely
-            // grazing its lowest vertex, keeping the connection clear at angles.
-            place([0, 1.3975, 0], [0.032, 0.265, 0.032], '#af9058', 'brass')
         }
         // Small, flush curator labels add human scale to the sculptural plinths.
         place([0, 0.995, 0.233], [0.30, 0.13, 0.012], '#302a24')
@@ -456,24 +560,12 @@ export function museumReadingProps(layout) {
             const dz = b[2] - a[2]
             camera(a.map((value, axis) => (value + b[axis]) / 2), [0.032, 0.006, Math.hypot(dx, dy, dz) + 0.005], '#684b37', 'box', [-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0, 'YXZ'], { ...leather, detail: 'camera-strap' })
         }
-        // A small contact sheet uses opaque printed blocks, so its nine studies
-        // need no photo requests, alpha layers or dedicated material.
+        // The paper of a contact sheet; its nine frames are printed by MuseumDeskLife.jsx.
         const sheetAngle = -0.09
         const sheet = (x, y, z, size, color) => {
             place([deskX + 1.905 + x * Math.cos(sheetAngle) + z * Math.sin(sheetAngle), deskTop + y, deskZ + 0.245 - x * Math.sin(sheetAngle) + z * Math.cos(sheetAngle)], size, color, [0, sheetAngle, 0], 'box', { detail: 'contact-sheet', roughness: 0.93, metalness: 0, fineShade: 'underface', finish: 'paper' })
         }
         sheet(0, 0.002, 0, [0.39, 0.003, 0.51], '#d8cfba')
-        sheet(-0.063, 0.004, -0.222, [0.207, 0.001, 0.009], '#565d56')
-        sheet(0.112, 0.004, -0.222, [0.063, 0.001, 0.006], '#927754')
-        const printColors = ['#7f9290', '#869895', '#9c9987', '#898879', '#87929a', '#9b9486', '#75887f', '#8c9c9d', '#8c8980']
-        for (let row = 0; row < 3; row += 1) for (let column = 0; column < 3; column += 1) {
-            const x = (column - 1) * 0.111
-            const z = -0.134 + row * 0.124
-            sheet(x, 0.004, z, [0.101, 0.001, 0.111], '#343c38')
-            sheet(x, 0.005, z - 0.004, [0.092, 0.001, 0.095], printColors[row * 3 + column])
-            sheet(x, 0.006, z + 0.022, [0.092, 0.001, 0.043], row % 2 ? '#4f645d' : '#536462')
-            sheet(x - 0.013, 0.007, z + 0.034, [0.066, 0.001, 0.019], column % 2 ? '#7e7665' : '#657568')
-        }
     }
 
     for (const room of layout.rooms) {
@@ -503,13 +595,20 @@ export function museumReadingProps(layout) {
 // 0.39 m into the hall).
 export const MUSEUM_SCONCE_GLOW = Object.freeze({ wallX: 4.64, reach: 0.39, y: 3.8, radius: 0.62, strength: 0.85 })
 
+// Where a fitting is fixed and which way its wall faces: { side, z } on the
+// hall's side walls, { x, wallZ } on its end wall, { x, z, normal } anywhere.
+export function museumSconceMount({ side, z, x, wallZ, normal }) {
+    if (normal) return { x, z, normal }
+    return wallZ === undefined ? { x: side * MUSEUM_SCONCE_GLOW.wallX, z, normal: [-side, 0] } : { x, z: wallZ, normal: [0, 1] }
+}
+
 export function museumSconceGlows(placements = []) {
-    // End-wall fittings ({ x, wallZ }) reach out along +z instead.
-    return placements.map(({ side, z, x, wallZ }) => ({
-        position: wallZ === undefined
-            ? [side * (MUSEUM_SCONCE_GLOW.wallX - MUSEUM_SCONCE_GLOW.reach), MUSEUM_SCONCE_GLOW.y, z]
-            : [x, MUSEUM_SCONCE_GLOW.y, wallZ + MUSEUM_SCONCE_GLOW.reach],
-        radius: MUSEUM_SCONCE_GLOW.radius,
-        strength: MUSEUM_SCONCE_GLOW.strength,
-    }))
+    return placements.map(placement => {
+        const { x, z, normal: [nx, nz] } = museumSconceMount(placement)
+        return {
+            position: [x + nx * MUSEUM_SCONCE_GLOW.reach, MUSEUM_SCONCE_GLOW.y, z + nz * MUSEUM_SCONCE_GLOW.reach],
+            radius: MUSEUM_SCONCE_GLOW.radius,
+            strength: MUSEUM_SCONCE_GLOW.strength,
+        }
+    })
 }

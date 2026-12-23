@@ -93,20 +93,46 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
 }
 
 // Every texture a scene's materials use (maps and shader uniforms), except
-// render targets, which already live on the GPU.
-export function museumSceneTextures(root) {
+// render targets, which already live on the GPU. `shown` leaves out what is
+// hidden now (a closed room's come with the room).
+export function museumSceneTextures(root, { shown = false } = {}) {
     const found = new Set()
-    const add = value => { if (value?.isTexture && !value.isRenderTargetTexture && value.image) found.add(value) }
-    root.traverse(object => {
-        for (const material of [object.material].flat()) {
-            if (!material) continue
-            for (const value of Object.values(material)) add(value)
-            for (const uniform of Object.values(material.uniforms ?? {})) add(uniform?.value)
-        }
-    })
+    root[shown ? 'traverseVisible' : 'traverse'](object => addTexturesOf(object, found))
     return [...found]
 }
 
+function addTexturesOf(object, found) {
+    const add = value => { if (value?.isTexture && !value.isRenderTargetTexture && value.image) found.add(value) }
+    for (const material of [object.material].flat()) {
+        if (!material) continue
+        for (const value of Object.values(material)) add(value)
+        for (const uniform of Object.values(material.uniforms ?? {})) add(uniform?.value)
+    }
+    return found
+}
+
+// Sends the textures of what `root` shows to the GPU a few milliseconds' worth
+// at a time. Done while its programs link in the background, the first frame
+// finds them there; left to that frame, it took over a second for the gallery's.
+export async function uploadMuseumTextures(gl, root, { cancelled = () => false, slice = 12 } = {}) {
+    let started = now()
+    for (const texture of museumSceneTextures(root, { shown: true })) {
+        if (now() - started > slice) {
+            await new Promise(resolve => setTimeout(resolve, 0))
+            started = now()
+        }
+        if (cancelled()) return
+        gl.initTexture(texture)
+    }
+}
+
+// Programs already drawn with once, by any warm-up: the driver has them, so a
+// second room that shares them goes through in a few frames.
+const built = new WeakSet()
+// Pixels of new textures one step may send: a room's painted ceiling, carpets and
+// boards in the same frame kept the GPU from the screen for a fifth of a second.
+const TEXELS_PER_STEP = 1024 * 1024
+const museumTexels = ({ image }) => (image?.width ?? 0) * (image?.height ?? 0)
 const WARM_LAYER = 1
 const scissor = new THREE.Vector4()
 
@@ -139,11 +165,22 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
     }
     const programsOf = (renderer, object) => [object.material].flat().filter(Boolean)
         .map(material => renderer.properties?.get(material).currentProgram ?? null)
-    // The next objects to draw: up to the step's share of programs not drawn before.
+    const texturesOf = new Map()
+    // The textures an object would send to the GPU with its first draw.
+    const unsent = (renderer, object) => {
+        if (!renderer.properties) return []
+        if (!texturesOf.has(object)) texturesOf.set(object, [...addTexturesOf(object, new Set())])
+        const left = texturesOf.get(object).filter(texture => texture.version > 0 && renderer.properties.get(texture).__version !== texture.version)
+        texturesOf.set(object, left)
+        return left
+    }
+    // The next objects to draw: up to the step's share of programs not drawn before, and of new pictures.
     const take = renderer => {
         const batch = []
         const rest = []
         let fresh = 0
+        let texels = 0
+        const sending = new Set()
         for (const object of waiting) {
             if (batch.length >= objectsPerStep) {
                 rest.push(object)
@@ -151,16 +188,29 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             }
             const programs = programsOf(renderer, object)
             const ready = programs.every(program => (program ? program.isReady?.() ?? true : settled()))
-            const added = programs.filter(program => !drawn.has(program ?? object.material)).length
+            const added = programs.filter(program => !drawn.has(program ?? object.material) && !(program && built.has(program))).length
             if (!ready || (added && fresh + added > programsPerStep && fresh)) {
                 rest.push(object)
                 continue
             }
-            programs.forEach(program => drawn.add(program ?? object.material))
+            const pictures = unsent(renderer, object).filter(texture => !sending.has(texture))
+            const size = pictures.reduce((sum, texture) => sum + museumTexels(texture), 0)
+            if (size && texels && texels + size > TEXELS_PER_STEP) {
+                rest.push(object)
+                continue
+            }
+            texels += size
+            pictures.forEach(texture => sending.add(texture))
+            programs.forEach(program => {
+                drawn.add(program ?? object.material)
+                if (program) built.add(program)
+            })
             fresh += added
             batch.push(object)
         }
         waiting = rest
+        step.fresh = fresh
+        step.sent = texels > TEXELS_PER_STEP / 4
         return batch
     }
     const step = renderer => {
@@ -199,6 +249,10 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
         finish()
         return true
     }
+    // How many programs the last step was the first to draw with.
+    step.fresh = 0
+    // Whether it sent a large picture.
+    step.sent = false
     // Abandoned part way (the visitor arrived first): leave no layers behind.
     step.cancel = finish
     return step

@@ -5,12 +5,18 @@ import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { museumSeason } from '../../utils/museumDaylight'
-import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows } from '../../utils/museumDecor'
+import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows, museumSconceMount } from '../../utils/museumDecor'
 import { MUSEUM_VITRINE_GLASS } from '../../utils/museumExhibits'
 import MuseumGlows from './MuseumGlows'
+import MuseumDeskLife from './MuseumDeskLife'
+import MuseumDoorLight from './MuseumDoorLight'
+import MuseumHallWindow from './MuseumHallWindow'
+import { MuseumHallWallDressing, MuseumRoomWallDressing } from './MuseumWallDressing'
 import { createMuseumStreetGlass } from './museumStreetView'
 import { museumCounterStoneTexture, museumLampPoolTexture } from './museumHallFinish'
-import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from '../../utils/museumDisplayGeometry'
+import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry, museumPartIsSmall, prewarmMuseumFigures } from '../../utils/museumDisplayGeometry'
+import { layeredIndex, museumTouch } from '../../utils/museumLayers'
+import { MUSEUM_FIGURES } from '../../utils/museumSculptures'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
 import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
@@ -20,6 +26,8 @@ import { BENCH_PALETTES, createMuseumRugGeometry, museumHallCarpetTexture, MUSEU
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
 import { createMuseumPalmFrond, MUSEUM_PLANT_FORM, MUSEUM_PLANT_FLOWERS, MUSEUM_PLANT_UPRIGHTS, museumPalmFronds, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
 import { shareTextureImage } from '../../utils/museumTextureShare'
+import { museumRoomCharacter } from '../../utils/museumRoomCharacter'
+import { museumHallWallDressing } from '../../utils/museumRoomDressing'
 import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
@@ -73,6 +81,7 @@ const FINISH = {
 // Triangulate both bench families (room salons, album bays) when this chunk
 // loads, so neither a room commit nor a portal arrival pays for it.
 createMuseumBenchGeometry([1.86, 0.42, 3.2])
+prewarmMuseumFigures(Object.keys(MUSEUM_FIGURES))
 createMuseumBenchGeometry([0.78, 0.42, 1.85])
 function useTextileMaps(materials, width, depth) {
     const maps = useMemo(() => Object.fromEntries(
@@ -398,6 +407,16 @@ function SalonRugs({ benches, texture }) {
 
 // Reception's books and guestbook here; each album room draws its own bench
 // books (layout { rooms: [room] }) inside its interior, hidden with it.
+// One in the middle of every room of an album, under its chandelier, in
+// another colour from the rugs beneath the benches.
+export function MuseumCentreRugs({ bays, wing, materials }) {
+    const rugs = useMemo(() => bays.map(bay => ({
+        bench: { position: [0, 0, (bay.front + bay.back) / 2], size: [bay.benches.length ? 1.25 : 1.85, 0, 0], rugLength: bay.benches.length ? Math.min(4.6, bay.length * 0.42) : 3.9 },
+        variant: wing.bays.indexOf(bay) + 1,
+    })), [bays, wing])
+    return <SalonRugs benches={rugs} texture={materials.rugs.map} />
+}
+
 function ReadingRoomDetails({ layout }) {
     const geometry = useMemo(() => {
         // The guestbook pen is drawn by the gallery cat (MuseumCat.jsx),
@@ -463,29 +482,43 @@ function VitrineGlass({ displays }) {
 // Oiled walnut, lighter than the panelling behind it.
 const DISPLAY_WOOD = new THREE.Color(1.75, 1.6, 1.5)
 export function MuseumDisplayBatch({ displays, materials }) {
-    const geometries = useMemo(() => {
-        const bySurface = { wood: [], brass: [], ceramic: [] }
-        for (const display of displays) {
-            for (const part of museumGalleryDisplayParts(display)) {
-                bySurface[part.surface].push(createMuseumDisplayPartGeometry(part))
+    const layers = useMemo(() => Object.fromEntries(['wood', 'brass', 'ceramic'].map(surface => {
+        const parts = []
+        const spans = []
+        let at = 0
+        const add = (list, plain) => {
+            const from = at
+            for (const part of list) {
+                const geometry = createMuseumDisplayPartGeometry(part, plain)
+                at += geometry.getAttribute('position').count
+                parts.push(geometry)
             }
+            return [from, at - from]
         }
-        return Object.fromEntries(Object.entries(bySurface).map(([surface, parts]) => {
-            const merged = parts.length ? mergeGeometries(parts) : null
-            parts.forEach(part => part.dispose())
-            merged?.computeBoundingSphere()
-            return [surface, merged]
-        }))
-    }, [displays])
+        for (const display of displays) {
+            const list = museumGalleryDisplayParts(display).filter(part => part.surface === surface)
+            if (list.length) spans.push({ x: display.position[0], z: display.position[2], near: add(list, false), far: add(list.filter(part => !museumPartIsSmall(part)), true) })
+        }
+        if (!parts.length) return [surface, null]
+        const geometry = mergeGeometries(parts)
+        parts.forEach(part => part.dispose())
+        geometry.computeBoundingSphere()
+        return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 3.4 : 9) }]
+    })), [displays])
     useEffect(() => () => {
-        Object.values(geometries).forEach(geometry => geometry?.dispose())
-    }, [geometries])
+        Object.values(layers).forEach(layer => layer?.geometry.dispose())
+    }, [layers])
+    useFrame(({ camera }) => {
+        layers.wood?.show(camera.position)
+        layers.brass?.show(camera.position)
+        layers.ceramic?.show(camera.position)
+    })
     if (!displays.length) return null
     return (
         <group>
-            {geometries.wood && <mesh geometry={geometries.wood}><meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} normalScale={[0.2, 0.2]} roughnessMap={materials.joinery.roughnessMap} color={DISPLAY_WOOD} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
-            {geometries.brass && <mesh geometry={geometries.brass}><meshStandardMaterial {...materials.brass} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
-            {geometries.ceramic && <mesh geometry={geometries.ceramic}><meshStandardMaterial {...materials.ceramic} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
+            {layers.wood && <mesh geometry={layers.wood.geometry}><meshStandardMaterial map={materials.joinery.map} normalMap={materials.joinery.normalMap} normalScale={[0.2, 0.2]} roughnessMap={materials.joinery.roughnessMap} color={DISPLAY_WOOD} vertexColors roughness={1} metalness={1} onBeforeCompile={applyMuseumDisplayResponse} /></mesh>}
+            {layers.brass && <mesh geometry={layers.brass.geometry}><meshStandardMaterial {...materials.brass} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
+            {layers.ceramic && <mesh geometry={layers.ceramic.geometry}><meshStandardMaterial {...materials.ceramic} vertexColors roughness={1} metalness={1} {...FINISH.display} /></mesh>}
             <VitrineGlass displays={displays} />
         </group>
     )
@@ -550,7 +583,7 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
                 <meshStandardMaterial color="#ffffff" vertexColors {...woodMaps} normalScale={[0.2, 0.2]} roughness={0.9} />
             </instancedMesh>
             <instancedMesh ref={brass} args={[geometry.brass, undefined, benches.length]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color={DARK_BRASS} metalness={0.72} roughness={0.28} {...FINISH.brass} />
+                <meshStandardMaterial color="#c08f4a" metalness={0.72} roughness={0.28} {...FINISH.brass} />
             </instancedMesh>
             <SalonRugs benches={benches} texture={materials.rugs.map} />
         </>
@@ -787,7 +820,8 @@ function LobbyWallPieces({ layout }) {
 // The front doors look out on the street (museumStreetView.js).
 function useEntranceGlass() {
     const street = useMemo(() => createMuseumStreetGlass(), [])
-    useEffect(() => street.open(), [street])
+    const gl = useThree(state => state.gl)
+    useEffect(() => street.open(texture => gl.initTexture(texture)), [gl, street])
     return street.glass
 }
 
@@ -1043,26 +1077,33 @@ function LobbyEntrance({ LabelPlane }) {
 // points from the wall plate into the hall; right-hand sconces turn half a
 // revolution (the parts are symmetric across the arm), never mirror, so
 // instanced winding and normals stay valid.
+const PLAIN_SCONCE_GEOMETRY = (() => {
+    const parts = [new THREE.CylinderGeometry(0.07, 0.2, 0.08, 7, 1).rotateZ(-Math.PI / 2).translate(0.04, 3.6, 0), new THREE.BoxGeometry(0.36, 0.035, 0.035).translate(0.2, 3.47, 0), new THREE.CylinderGeometry(0.08, 0.02, 0.24, 6, 1).translate(0.39, 3.56, 0),
+        new THREE.TorusGeometry(0.302, 0.012, 3, 10).rotateX(Math.PI / 2).translate(0.39, 4.032, 0)].map(part => part.toNonIndexed())
+    const geometry = mergeGeometries(parts, false)
+    parts.forEach(part => part.dispose())
+    return geometry
+})()
 const SCONCE_BRASS_GEOMETRY = (() => {
     const lathe = (rows, segments) => new THREE.LatheGeometry(rows.map(([radius, y]) => new THREE.Vector2(radius, y)), segments)
     // Stepped rosette on the wall (turned about +x), a swan-neck arm and a
     // turned candle cup with drip pan directly under the shade.
-    const rosette = lathe([[0, 0.001], [0.2, 0.001], [0.205, 0.014], [0.17, 0.026], [0.16, 0.04], [0.09, 0.055], [0.06, 0.075], [0, 0.08]], 16)
+    const rosette = lathe([[0, 0.001], [0.2, 0.001], [0.205, 0.014], [0.17, 0.026], [0.16, 0.04], [0.09, 0.055], [0.06, 0.075], [0, 0.08]], 11)
         .rotateZ(-Math.PI / 2).translate(0, 3.6, 0)
     const curve = new THREE.CubicBezierCurve3(
         new THREE.Vector3(0.06, 3.52, 0), new THREE.Vector3(0.2, 3.4, 0),
         new THREE.Vector3(0.39, 3.4, 0), new THREE.Vector3(0.39, 3.55, 0),
     )
-    const arm = new THREE.TubeGeometry(curve, 12, 0.024, 7, false)
+    const arm = new THREE.TubeGeometry(curve, 8, 0.024, 5, false)
     const scroll = new THREE.TubeGeometry(new THREE.CubicBezierCurve3(
         new THREE.Vector3(0.07, 3.66, 0), new THREE.Vector3(0.18, 3.7, 0),
         new THREE.Vector3(0.26, 3.56, 0), new THREE.Vector3(0.2, 3.44, 0),
-    ), 8, 0.011, 5, false)
-    const cup = lathe([[0.012, 3.53], [0.03, 3.55], [0.07, 3.6], [0.11, 3.61], [0.11, 3.625], [0.06, 3.63], [0.05, 3.7], [0.058, 3.72], [0, 3.725]], 12)
+    ), 6, 0.011, 4, false)
+    const cup = lathe([[0.012, 3.53], [0.03, 3.55], [0.07, 3.6], [0.11, 3.61], [0.11, 3.625], [0.06, 3.63], [0.05, 3.7], [0.058, 3.72], [0, 3.725]], 9)
         .translate(0.39, 0, 0)
     // Gilt hoops round the shade's two edges, and turned drops hung under the cup.
-    const hoops = [[0.302, 4.032, 0.011], [0.187, 3.608, 0.009]].map(([radius, y, tube]) => new THREE.TorusGeometry(radius, tube, 3, 18).rotateX(Math.PI / 2).translate(0.39, y, 0))
-    const finial = lathe([[0, 3.42], [0.012, 3.43], [0.026, 3.455], [0.014, 3.48], [0.03, 3.5], [0.014, 3.53]], 7).translate(0.39, 0, 0)
+    const hoops = [[0.302, 4.032, 0.011], [0.187, 3.608, 0.009]].map(([radius, y, tube]) => new THREE.TorusGeometry(radius, tube, 3, 14).rotateX(Math.PI / 2).translate(0.39, y, 0))
+    const finial = lathe([[0, 3.42], [0.012, 3.43], [0.026, 3.455], [0.014, 3.48], [0.03, 3.5], [0.014, 3.53]], 5).translate(0.39, 0, 0)
     const drops = Array.from({ length: 6 }, (_, index) => {
         const angle = index / 6 * Math.PI * 2
         return new THREE.OctahedronGeometry(0.016).scale(0.8, 2, 0.8).translate(0.39 + Math.cos(angle) * 0.102, 3.572, Math.sin(angle) * 0.102)
@@ -1089,37 +1130,55 @@ const SCONCE_SHADE_GEOMETRY = (() => {
     return shade
 })()
 
-function InstancedWallSconces({ placements }) {
+const SCONCE_AT = new THREE.Matrix4()
+export function InstancedWallSconces({ placements }) {
     const glows = useMemo(() => museumSconceGlows(placements), [placements])
     const brass = useRef(null)
+    const plain = useRef(null)
     const shades = useRef(null)
     const bulbs = useRef(null)
+    // Near fittings are drawn in full, the rest plainly; sorted out again whenever the visitor has moved a little.
+    const looked = useRef(null)
+    useFrame(({ camera }) => {
+        const [x, z] = [camera.position.x, camera.position.z]
+        if (looked.current && Math.hypot(looked.current[0] - x, looked.current[1] - z) < 0.8) return
+        looked.current = [x, z]
+        const reach = museumTouch() ? 4 : 11
+        const counts = [0, 0]
+        for (const placement of placements) {
+            const mount = museumSconceMount(placement)
+            const far = Math.hypot(mount.x - x, mount.z - z) > reach ? 1 : 0
+            SCONCE_AT.makeRotationY(Math.atan2(-mount.normal[1], mount.normal[0])).setPosition(mount.x, 0, mount.z)
+            const mesh = far ? plain.current : brass.current
+            mesh.setMatrixAt(counts[far], SCONCE_AT)
+            counts[far] += 1
+        }
+        for (const [index, mesh] of [brass.current, plain.current].entries()) {
+            mesh.count = counts[index]
+            mesh.instanceMatrix.needsUpdate = true
+        }
+    })
 
     useEffect(() => {
         const matrix = new THREE.Matrix4()
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
         const scale = new THREE.Vector3(1, 1, 1)
-        placements.forEach(({ side, z: sideZ, x: endX, wallZ }, index) => {
-            // Side-wall fittings ({ side, z }) reach across the hall; the end
-            // wall's ({ x, wallZ }) reach down it, toward the lobby.
-            const endWall = wallZ !== undefined
-            const x = endWall ? endX : side * 4.64
-            const z = endWall ? wallZ : sideZ
-            const [reachX, reachZ] = endWall ? [0, 0.39] : [-side * 0.39, 0]
-            // The wall plate and light wash face into the hall. The previous
-            // transform was overwritten before it reached an instance, which
-            // left a tilted shade floating beside a vertical brass cylinder.
-            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, endWall ? -Math.PI / 2 : side > 0 ? Math.PI : 0)
+        placements.forEach((placement, index) => {
+            const { x, z, normal: [nx, nz] } = museumSconceMount(placement)
+            // The wall plate faces out along the wall's normal, the arm (local +x) reaching along it.
+            rotation.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan2(-nz, nx))
             matrix.compose(position.set(x, 0, z), rotation, scale)
             brass.current?.setMatrixAt(index, matrix)
             rotation.identity()
+            const [reachX, reachZ] = [nx * 0.39, nz * 0.39]
             matrix.compose(position.set(x + reachX, 3.82, z + reachZ), rotation, scale)
             shades.current?.setMatrixAt(index, matrix)
             matrix.compose(position.set(x + reachX, 3.76, z + reachZ), rotation, scale.set(0.11, 0.11, 0.11))
             bulbs.current?.setMatrixAt(index, matrix)
             scale.set(1, 1, 1)
         })
+        looked.current = null
         for (const mesh of [brass.current, shades.current, bulbs.current]) {
             if (!mesh) continue
             mesh.instanceMatrix.needsUpdate = true
@@ -1139,11 +1198,14 @@ function InstancedWallSconces({ placements }) {
                     brass; the standard model skips its second specular lobe. */}
                 <meshStandardMaterial color={LAMP_BRASS} metalness={0.76} roughness={0.28} {...FINISH.brass} />
             </instancedMesh>
+            <instancedMesh ref={plain} args={[PLAIN_SCONCE_GEOMETRY, undefined, placements.length]} frustumCulled={false}>
+                <meshStandardMaterial color={LAMP_BRASS} metalness={0.76} roughness={0.28} {...FINISH.brass} />
+            </instancedMesh>
             <instancedMesh ref={shades} args={[SCONCE_SHADE_GEOMETRY, undefined, placements.length]} frustumCulled={false}>
                 <meshPhysicalMaterial color="#f3dfbd" emissive="#d99d51" emissiveIntensity={0.7} transparent opacity={0.84} roughness={0.45} side={THREE.DoubleSide} {...FINISH.silk} />
             </instancedMesh>
             <instancedMesh ref={bulbs} args={[undefined, undefined, placements.length]} renderOrder={4} frustumCulled={false}>
-                <sphereGeometry args={[1, 12, 8]} />
+                <sphereGeometry args={[1, 9, 6]} />
                 <meshBasicMaterial color="#ffd49b" toneMapped={false} />
             </instancedMesh>
             <MuseumGlows glows={glows} />
@@ -1151,30 +1213,42 @@ function InstancedWallSconces({ placements }) {
     )
 }
 
+// What the season hangs on the walls: museumGarlands.js, loaded when needed.
+const MuseumFestiveDecor = lazy(() => import('./MuseumFestiveDecor'))
+const MuseumRoomGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumRoomGarlands })))
+const MuseumHallGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumHallGarlands })))
+const MuseumWingGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumWingGarlands })))
+const garlandLook = () => {
+    const { season, festive } = museumSeason()
+    return festive ? 'festive' : season
+}
+
+export function MuseumBayGarlands({ bay, height }) {
+    const [look] = useState(garlandLook)
+    return look === 'festive' && <Suspense fallback={null}><MuseumWingGarlands bay={bay} height={height} look={look} /></Suspense>
+}
+
 // A room's own furniture and exhibits live in its interior group, so they
 // leave the render list whenever its curtain is closed.
-export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room, roomIndex, materials, shadowsEnabled }) {
-    const roomLayout = useMemo(() => ({ rooms: [room] }), [room])
+export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room, materials, shadowsEnabled }) {
+    const roomLayout = useMemo(() => ({ rooms: [{ ...room, benchVariant: museumRoomCharacter(room).rug }] }), [room])
+    const [look] = useState(garlandLook)
     return <>
         <InstancedPlants plants={room.plants} materials={materials} castDynamicShadows={shadowsEnabled} />
-        <InstancedRoomBenches rooms={roomLayout.rooms} paletteOffset={roomIndex} materials={materials} castDynamicShadows={shadowsEnabled} />
+        <InstancedRoomBenches rooms={roomLayout.rooms} materials={materials} castDynamicShadows={shadowsEnabled} />
         <ReadingRoomDetails layout={roomLayout} />
         {room.displays?.length > 0 && <MuseumDisplayBatch displays={room.displays} materials={materials} />}
+        <MuseumRoomWallDressing room={room} Sconces={InstancedWallSconces} />
+        <Suspense fallback={null}><MuseumRoomGarlands room={room} look={look} /></Suspense>
     </>
 })
 
-const MuseumFestiveDecor = lazy(() => import('./MuseumFestiveDecor'))
-
 export default memo(function MuseumDressing({ layout, materials, LabelPlane, WoodMaterial, reflectionsEnabled = true }) {
-    // At the end of the year dressed firs stand in for the lobby's two plants.
-    const [festive] = useState(() => museumSeason().festive)
-    const staticPlants = useMemo(() => [
-        ...(festive ? [] : layout.dressing.lobbyPlants),
-        ...layout.dressing.hallPlants,
-    ], [festive, layout.dressing.hallPlants, layout.dressing.lobbyPlants])
+    // Each season's own trees stand in for the lobby's two plants.
+    const [look] = useState(garlandLook)
     const hallLayout = useMemo(() => ({ desk: layout.desk, rooms: [], displays: layout.dressing.displays.filter(display => !display.roomId) }), [layout])
     const sconcePlacements = useMemo(
-        () => [...museumHallSconcePlacements(layout), ...museumHallEndSconces(layout)],
+        () => [...museumHallSconcePlacements(layout), ...museumHallEndSconces(layout), ...museumHallWallDressing(layout).lamps],
         [layout],
     )
     return (
@@ -1183,9 +1257,14 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
             <RunnerCarpet layout={layout} materials={materials} />
             <LobbyEntrance LabelPlane={LabelPlane} />
             <LobbyWallPieces layout={layout} />
+            <MuseumDoorLight />
+            <MuseumDeskLife desk={layout.desk} />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
-            <InstancedPlants plants={staticPlants} materials={materials} />
-            {festive && <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} /></Suspense>}
+            <InstancedPlants plants={layout.dressing.hallPlants} materials={materials} />
+            <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} look={look} /></Suspense>
+            <MuseumHallWallDressing layout={layout} />
+            <MuseumHallWindow z={layout.hallBackZ + 0.135} />
+            <Suspense fallback={null}><MuseumHallGarlands layout={layout} look={look} /></Suspense>
             <ReadingRoomDetails layout={hallLayout} />
             <MuseumDisplayBatch displays={hallLayout.displays} materials={materials} />
             {/* Place sconces on the solid wall between galleries, clear of the

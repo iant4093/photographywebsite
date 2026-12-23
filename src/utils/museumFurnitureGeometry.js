@@ -65,7 +65,7 @@ export function museumBenchTufts(size) {
 function tuftedTop(form, tufts) {
     const { halfX, halfZ } = tufts
     // Fine enough for a button's dimple and the folds between to hold a shadow.
-    const step = 0.036
+    const step = 0.046
     const nx = Math.max(4, Math.ceil(halfX * 2 / step))
     const nz = Math.max(4, Math.ceil(halfZ * 2 / step))
     const positions = []
@@ -149,7 +149,16 @@ export function createMuseumBenchGeometry(size) {
         { out: -0.005, h: form.top - ROLL - 0.018 }, { out: -0.015, h: form.top - ROLL - 0.007 },
         { out: -0.027, h: form.top - ROLL - 0.002 }, { out: -form.cushion.edge, h: form.top - ROLL },
     ]), 0.94))
-    upholstery.push(shade(planSweep(cushionHalfX, cushionHalfZ, circleProfile(-0.005, form.top - ROLL - 0.02, PIPING)), 0.78))
+    // A gold cord round the crown, and gilt nails along the foot of the boxing.
+    brass.push(shade(planSweep(cushionHalfX, cushionHalfZ, circleProfile(-0.005, form.top - ROLL - 0.02, PIPING * 1.1, undefined, 6)), 1))
+    const nail = new THREE.ConeGeometry(0.0125, 0.007, 6, 1, true)
+    for (const [half, reach, turn] of [[cushionHalfZ, cushionHalfX, 0], [cushionHalfX, cushionHalfZ, Math.PI / 2]]) {
+        const count = Math.round(half * 2 / 0.062)
+        for (let index = 0; index < count; index += 1) for (const side of [-1, 1]) {
+            brass.push(shade(nail.clone().rotateZ(-side * Math.PI / 2).translate(side * (reach + 0.001), bottom + 0.04, ((index + 0.5) / count - 0.5) * half * 2).rotateY(turn), 1.15))
+        }
+    }
+    nail.dispose()
     upholstery.push(shade(planSweep(cushionHalfX, cushionHalfZ, circleProfile(-0.005, bottom + 0.014, PIPING)), 0.78))
     const deck = tuftedTop(form, tufts)
     upholstery.push(deck.geometry)
@@ -175,6 +184,14 @@ export function createMuseumBenchGeometry(size) {
     // Turned legs: square-shouldered collar, vase, taper and a bead above the
     // brass sabot. H-stretchers tie the legs together below the seat.
     const footTop = form.foot + 0.04
+    // Gilt roundels where the apron meets each leg, and at the middle of every side.
+    const { x: roundX, z: roundZ } = form.leg
+    const roundel = new THREE.CylinderGeometry(0.015, 0.024, 0.006, 10)
+    for (const side of [-1, 1]) {
+        for (const z of [-roundZ, 0, roundZ]) brass.push(shade(roundel.clone().rotateZ(-side * Math.PI / 2).translate(side * (apronHalfX + 0.001), 0.082, z), 1.1))
+        for (const x of [-roundX, 0, roundX]) brass.push(shade(roundel.clone().rotateX(side * Math.PI / 2).translate(x, 0.082, side * (apronHalfZ + 0.001)), 1.1))
+    }
+    roundel.dispose()
     const legRows = [
         [0, footTop], [0.03, footTop], [0.034, footTop + 0.012], [0.029, footTop + 0.022],
         [0.026, -0.2], [0.03, -0.15], [0.042, -0.11], [0.046, -0.08], [0.036, -0.055],

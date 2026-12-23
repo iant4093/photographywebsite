@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { GLSL_NOISE, surfaceDetail } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { SHUTTLE, SHUTTLE_HOLD, shuttlePosition } from './starshipParts'
-import { happeningCue, happeningStarted, prefersReducedMotion, swell, useGlowMaterial, useRoomLights } from './roomLife'
+import { happeningCue, happeningStarted, prefersReducedMotion, swell, useGlowMaterial, useRoomLights, useSeason } from './roomLife'
 import './roomSounds'
 
 // The Observation Deck comes alive (space has no time of day): a shuttle
@@ -79,6 +79,8 @@ function Shuttle({ state, reduced }) {
         beacon: useGlowMaterial('#ff4a2a', 1.4),
     }
     const root = useRef(null)
+    // At the end of December its nose is lit, very red.
+    const season = useSeason()
     const puffs = useRef([])
     const scratch = useMemo(() => ({ hold: new THREE.Vector3() }), [])
     useFrame(({ clock }) => {
@@ -140,6 +142,7 @@ function Shuttle({ state, reduced }) {
         {[-1.75, 1.75].map(x => <mesh key={`p${x}`} geometry={parts.plume} material={materials.plume} position={[x, -0.32, -2.92]} renderOrder={5} />)}
         {[-1.75, 1.75].map(x => <sprite key={x} material={glows.engine} position={[x, -0.32, -3.1]} scale={[2.2, 2.2, 1]} renderOrder={4} />)}
         <sprite material={glows.cockpit} position={[0, 0.5, 1.8]} scale={[1.6, 1.6, 1]} renderOrder={4} />
+        {season.festive && <><sprite material={glows.red} position={[0, 0.02, 3.42]} scale={[2.6, 2.6, 1]} renderOrder={4} /><sprite material={glows.red} position={[0, 0.02, 3.42]} scale={[1.1, 1.1, 1]} renderOrder={4} /></>}
         <sprite material={glows.red} position={[3.7, -0.12, -1.7]} scale={[1.2, 1.2, 1]} renderOrder={4} />
         <sprite material={glows.green} position={[-3.7, -0.12, -1.7]} scale={[1.2, 1.2, 1]} renderOrder={4} />
         {[[3.7, -0.1, -2.05], [-3.7, -0.1, -2.05], [0, 2.05, -3.0]].map((position, index) => <sprite key={`s${index}`} material={glows.strobe}
@@ -167,6 +170,9 @@ void main() {
 }`
 
 function Comet({ state }) {
+    // The contact light on the console under the photo, that beeps as it is sighted.
+    const contact = useGlowMaterial('#ffb347', 1.4)
+    const lamp = useRef(null)
     const root = useRef(null)
     const head = useGlowMaterial('#e8f6ff', 1.6)
     const coma = useGlowMaterial('#9fd0ff', 2.4)
@@ -180,6 +186,9 @@ function Comet({ state }) {
     useFrame(({ clock, camera }) => {
         const target = root.current
         if (!target) return
+        const calling = state.live && state.elapsed < 14
+        lamp.current.visible = calling
+        if (calling) contact.opacity = 0.25 + 0.75 * Math.max(0, Math.sin(state.elapsed * 6.3)) * (1 - state.elapsed / 14)
         if (!state.live) {
             if (target.visible) target.visible = false
             return
@@ -200,12 +209,12 @@ function Comet({ state }) {
         target.rotateZ(direction > 0 ? 0.5 : Math.PI - 0.5)
         if (happeningStarted(state)) playMuseumSound('beeps', { at: [0, 2.4, -16.5], reach: 14, volume: 0.5 })
     })
-    return <group ref={root} visible={false}>
+    return <><sprite ref={lamp} material={contact} position={[0.6, 1.2, -16.55]} scale={[0.7, 0.7, 1]} visible={false} renderOrder={4} /><group ref={root} visible={false}>
         <mesh geometry={geometry} material={tail} scale={[70, 9, 1]} renderOrder={-4} />
         <mesh geometry={geometry} material={tail} scale={[45, 4, 1]} rotation={[0, 0, 0.12]} renderOrder={-4} />
         <sprite material={coma} scale={[16, 16, 1]} renderOrder={-3} />
         <sprite material={head} scale={[4.5, 4.5, 1]} renderOrder={-3} />
-    </group>
+    </group></>
 }
 
 // ------------------------------------------------------------------ an announcement

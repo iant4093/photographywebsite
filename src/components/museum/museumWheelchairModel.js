@@ -432,3 +432,103 @@ export const NOZZLE_GLOW = (() => {
     const parts = [inside, outside, exit]
     return merge(SIDES.flatMap(side => parts.map(part => part.clone().translate(side * BOOSTER_X, BOOSTER_Y, 0))))
 })()
+
+// ------------------------------------------------------- the chair far off
+//
+// The same chair from across a room: every outline where it was and the same
+// textures at the same scale, in about a tenth of the triangles. Soft
+// parts keep their swell (that is what the light shows), thin ones their width.
+
+// A cushion of upright channels as one skin: a wave across, turned in at its ends.
+function swell(position, size, count, out, face) {
+    const along = 3 - out
+    const across = [0, 0.13, 0.5, 0.87]
+    const columns = [...Array.from({ length: count }, (_, i) => across.map(t => [(i + t) / count, t === 0 ? 0.42 : t === 0.5 ? 1 : 0.9])).flat(), [1, 0.42]]
+    const rows = [[0, 0.62], [0.07, 1], [0.93, 1], [1, 0.62]]
+    const geometry = new THREE.PlaneGeometry(1, 1, columns.length - 1, rows.length - 1)
+    const at = geometry.attributes.position
+    const point = [0, 0, 0]
+    for (let i = 0; i < at.count; i += 1) {
+        const [u, puff] = columns[i % columns.length]
+        const [v, end] = rows[Math.floor(i / columns.length)]
+        point[0] = position[0] + (u - 0.5) * size[0]
+        point[along] = position[along] + (v - 0.5) * size[along]
+        point[out] = position[out] + face * size[out] / 2 * puff * end
+        at.setXYZ(i, ...point)
+    }
+    // Rows run down the plane: turned round where that leaves it inside out.
+    if ((out === 1) !== (face > 0)) geometry.index.array.forEach((_, i, all) => { if (i % 3 === 0) [all[i], all[i + 1]] = [all[i + 1], all[i]] })
+    geometry.computeVertexNormals()
+    return planarUV(geometry, TILE.fabric)
+}
+const bar = (position, size) => {
+    const axis = size.indexOf(Math.max(...size))
+    const [across, deep] = [size[(axis + 1) % 3], size[(axis + 2) % 3]]
+    return tube((across + deep) / 4, size[axis], 'xyz'[axis], position, { segments: 5 })
+}
+const hoop = (radius, tube, around, sides, treads) => {
+    const geometry = new THREE.TorusGeometry(radius, tube, sides, around)
+    const uv = geometry.attributes.uv
+    for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * treads, treads < 9 ? uv.getY(i) : uv.getY(i) * 0.2)
+    return geometry
+}
+function plainWheel(side) {
+    // Spokes thinner than a pixel: flat strips, seen from both faces.
+    const spokes = Array.from({ length: 20 }, (_, i) => [0, Math.PI].map(turned => planarUV(new THREE.PlaneGeometry(0.25, 0.0064), TILE.metal)
+        .rotateX(turned).translate(0.152, 0, 0).rotateZ((i % 2 ? 0.34 : -0.34) * 0.35).translate(0, 0, (i % 4 < 2 ? 1 : -1) * 0.006).rotateZ(i * Math.PI / 10))).flat()
+    return {
+        metal: merge([hoop(0.283, 0.014, 20, 3, 9), hoop(0.287, 0.0085, 20, 3, 9).translate(0, 0, side * 0.031),
+            tube(0.035, 0.066, 'z', [0, 0, 0], { segments: 8 }), ...spokes]),
+        tyre: hoop(0.325, 0.035, 22, 4, 8),
+    }
+}
+const plainBooster = lathe([[0, 0.392, 0], [0.057, 0.4, 0.016], [0.036, 0.41, 0.04], [0.048, 0.435, 0.1], [BOOSTER_RADIUS, 0.46, 0.16],
+    [BOOSTER_RADIUS, 0.595, 0.55], [0.03, 0.615, 0.6]], 8)
+const plainNozzle = lathe([[0.034, 0.612, 0.6], [BELL.r0, BELL.z0, 0.62], [bellRadius(0.45), 0.66, 0.66], [BELL.r1, BELL.z1 + 0.0015, 0.7],
+    [bellRadius(0.3) - BELL.wall, bellInnerZ(0.3), 0.715], [0, BELL.z0 + 0.006, 0.72]], 8)
+
+export const PLAIN = {
+    SEAT: merge([
+        ...[1, -1].map(face => swell([0, 0.555, 0], [0.7, 0.1, 0.65], 5, 1, face)),
+        box([0, 0.545, 0], [0.692, 0.05, 0.642], TILE.fabric),
+        ...[1, -1].map(face => swell([0, 0.875, 0.3], [0.7, 0.57, 0.1], 5, 2, face)),
+        box([0, 0.875, 0.3], [0.694, 0.56, 0.036], TILE.fabric),
+        planarUV(new RoundedBoxGeometry(0.7, 0.08, 0.1, 1, 0.034).translate(0, 1.19, 0.3), TILE.fabric),
+        ...ARMRESTS.map(position => box(position, [armrestWidth, armrestHeight, armrestDepth], TILE.fabric)),
+    ]),
+    FRAME: merge([
+        bar([0, 0.34, 0.2], [0.78, 0.045, 0.05]),
+        ...SIDES.flatMap(side => [
+            bar([side * 0.39, 0.6, -0.25], [0.035, 0.48, 0.035]),
+            bar([side * 0.38, 0.86, 0.316], [0.038, 0.61, 0.05]),
+            bar([side * 0.33, 0.35, -0.36], [0.04, 0.4, 0.045]),
+            bar([side * 0.375, 0.56, 0.03], [0.03, 0.03, 0.6]),
+            bar([side * 0.39, 0.7075, 0.1], [0.03, 0.265, 0.03]),
+            box([side * 0.39, 0.455, 0.2], [0.012, 0.25, 0.24], TILE.metal),
+            bar([side * 0.39, 0.375, -0.38], [0.034, 0.034, 0.26]),
+            box([side * 0.39, 0.29, -0.49], [0.036, 0.11, 0.036], TILE.metal),
+            ...[-1, 1].map(face => box([side * 0.39 + face * 0.04, 0.178, -0.49], [0.008, 0.146, 0.04], TILE.metal)),
+            tube(0.078, 0.02, 'x', [side * 0.39, 0.115, -0.49], { segments: 10 }),
+            // The clamps that hold the boosters' rails.
+            ...PACK.rails.map(y => box([side * 0.38, y, 0.335], [0.056, 0.046, 0.11], TILE.metal)),
+        ]),
+        ...PACK.rails.map(y => bar([0, y, PACK.railZ], [0.79, 0.022, 0.022])),
+        ...SIDES.flatMap(side => [0.48, 0.565].map(z => lathe([[0.0548, z - 0.008, 0], [0.0548, z + 0.008, 0.1]], 10, 2).translate(side * BOOSTER_X, BOOSTER_Y, 0))),
+        box([0, BOOSTER_Y, 0.565], [0.19, 0.02, 0.024], TILE.metal),
+    ]),
+    RUBBER: merge([
+        ...SIDES.flatMap(side => [box([side * 0.38, 1.12, 0.434], [0.052, 0.048, 0.188], 0.05), box([side * 0.18, 0.17, -0.575], [0.218, 0.028, 0.248], 0.08)]
+            .map(part => {
+                const uv = part.attributes.uv
+                for (let i = 0; i < uv.count; i += 1) uv.setY(i, 0.5 + 0.05 * Math.sin(uv.getY(i) * 7))
+                return part
+            })),
+        ...SIDES.map(side => hoop(0.093, 0.022, 14, 4, 3).rotateY(Math.PI / 2).translate(side * 0.39, 0.115, -0.49)),
+    ]),
+    PACK: merge([
+        ...SIDES.flatMap(side => [plainBooster, plainNozzle].map(part => part.clone().translate(side * BOOSTER_X, BOOSTER_Y, 0))),
+        atlasBox(new THREE.BoxGeometry(PACK.plate.width, PACK.plate.height, PACK.plate.depth).translate(0, PACK.plate.y, PACK.plate.z), [0, 0.72, 1, 1]),
+        atlasBox(new THREE.BoxGeometry(0.11, 0.05, 0.05).translate(0, 0.965, 0.42), [0.4, 0.9, 0.6, 0.97]),
+    ]),
+    WHEELS: Object.fromEntries(SIDES.map(side => [side, plainWheel(side)])),
+}

@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { buildMuseumLayout } from './museumLayout'
 import { MUSEUM_SCONCE_GLOW, museumGalleryDisplayParts, museumGalleryDisplays, museumReadingProps, museumSconceGlows } from './museumDecor'
-import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from './museumDisplayGeometry'
+import { museumPartIsSmall, createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry } from './museumDisplayGeometry'
 
 function layoutFor(counts) {
     return buildMuseumLayout(counts.map((count, index) => ({
@@ -134,66 +134,29 @@ function overlaps(left, right) {
 }
 
 describe('distributed gallery displays', () => {
-    it('connects the sculpture base through both rings with a visible structural spacer', () => {
-        const sculptures = museumGalleryDisplays(layoutFor([6, 6, 6, 6])).filter(display => display.kind === 'sculpture'
-            && museumGalleryDisplayParts(display).some(part => part.shape === 'ring'))
-        expect(sculptures.length).toBeGreaterThan(0)
-        for (const display of sculptures) {
-            const parts = museumGalleryDisplayParts(display)
-            const support = parts.find(part => part.surface === 'brass' && part.shape === 'box')
-            const supportGeometry = createMuseumDisplayPartGeometry(support)
-            supportGeometry.computeBoundingBox()
-            const supportBounds = supportGeometry.boundingBox
-            const base = parts.find(part => part.surface === 'wood' && part.size[1] === 0.08)
-            const baseGeometry = createMuseumDisplayPartGeometry(base)
-            baseGeometry.computeBoundingBox()
-            expect(supportBounds.min.y).toBeLessThan(baseGeometry.boundingBox.max.y)
-            const ray = new THREE.Raycaster(new THREE.Vector3(display.position[0], 1.2, display.position[2]), new THREE.Vector3(0, 1, 0))
-            for (const ring of parts.filter(part => part.shape === 'ring')) {
-                const geometry = createMuseumDisplayPartGeometry(ring)
-                const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
-                const mesh = new THREE.Mesh(geometry, material)
-                mesh.updateMatrixWorld()
-                const contact = ray.intersectObject(mesh)[0]
-                expect(contact).toBeDefined()
-                // Penetration into the lower tube survives polygonal silhouette
-                // changes and oblique views; a single vertex touch is too weak.
-                expect(supportBounds.max.y).toBeGreaterThan(contact.point.y + 0.015)
-                expect(supportBounds.min.y).toBeLessThan(contact.point.y)
-                geometry.dispose()
-                material.dispose()
-            }
-            baseGeometry.dispose()
-            supportGeometry.dispose()
-        }
-    })
-
-    it('rotates three seated works through the plinths: rings, a stone cairn and a raised bronze knot', () => {
+    it('stands a different piece on each plinth, resting on its block and inside its footprint', () => {
         const display = { id: 'test-sculpture', kind: 'sculpture', position: [0, 0, 0], rotationY: 0, size: [0.82, 2.23, 0.7] }
-        const works = [0, 1, 2].map(variant => museumGalleryDisplayParts({ ...display, variant }))
-        expect(works[0].some(part => part.shape === 'ring')).toBe(true)
-        const stones = works[1].filter(part => part.shape === 'pebble')
-        expect(stones.length).toBeGreaterThanOrEqual(4)
-        // Each stone rests in the one below: bottom under the lower one's top.
-        expect(stones[0].position[1] - stones[0].size[1] / 2).toBeCloseTo(1.27, 6)
-        for (let index = 1; index < stones.length; index += 1) {
-            const below = stones[index - 1]
-            const bottom = stones[index].position[1] - stones[index].size[1] / 2
-            expect(bottom).toBeLessThan(below.position[1] + below.size[1] / 2)
-            expect(bottom).toBeGreaterThan(below.position[1])
+        const seen = new Set()
+        for (let variant = 0; variant < 8; variant += 1) {
+            const parts = museumGalleryDisplayParts({ ...display, variant })
+            const figure = parts.find(part => part.shape?.startsWith('figure:'))
+            seen.add(figure?.shape ?? (parts.some(part => part.shape === 'urn') ? 'urn' : 'armillary'))
+            if (!figure) continue
+            for (const plain of [false, true]) {
+                const geometry = createMuseumDisplayPartGeometry(figure, plain)
+                geometry.computeBoundingBox()
+                const { min, max } = geometry.boundingBox
+                expect(min.y).toBeLessThan(1.285)
+                expect(max.y).toBeLessThan(2.26)
+                expect(max.y).toBeGreaterThan(1.95)
+                expect(Math.max(-min.x, max.x)).toBeLessThan(0.47)
+                expect(Math.max(-min.z, max.z)).toBeLessThan(0.4)
+                expect(geometry.getAttribute('position').count / 3).toBeLessThan(plain ? 2200 : 11000)
+                expect(geometry.getAttribute('color').array.every(Number.isFinite)).toBe(true)
+                geometry.dispose()
+            }
         }
-        const knot = works[2].find(part => part.shape === 'knot')
-        const rod = works[2].find(part => part.shape === 'cylinder' && part.size[1] > 0.1)
-        const geometry = createMuseumDisplayPartGeometry(knot)
-        const ray = new THREE.Raycaster(new THREE.Vector3(rod.position[0], 1.27, rod.position[2]), new THREE.Vector3(0, 1, 0))
-        const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }))
-        mesh.updateMatrixWorld()
-        const hits = ray.intersectObject(mesh)
-        // The rod runs from the plinth top into the knot's lowest tube.
-        expect(rod.position[1] - rod.size[1] / 2).toBeCloseTo(1.27, 6)
-        expect(hits.length).toBeGreaterThan(0)
-        expect(rod.position[1] + rod.size[1] / 2).toBeGreaterThan(hits[0].point.y + 0.01)
-        geometry.dispose()
+        expect(seen.size).toBe(8)
     })
 
     it('keeps rendered vertices inside the complete collision footprint and above the floor', () => {
@@ -269,11 +232,17 @@ describe('distributed gallery displays', () => {
         expect(displays.filter(display => display.roomId === 'room-0' && display.kind === 'reading-stand')).toHaveLength(4)
         const surfaces = new Set()
         let triangles = 0
+        let plain = 0
         for (const display of displays) {
             for (const part of museumGalleryDisplayParts(display)) {
                 surfaces.add(part.surface)
                 const geometry = createMuseumDisplayPartGeometry(part)
                 triangles += geometry.getAttribute('position').count / 3
+                if (!museumPartIsSmall(part)) {
+                    const far = createMuseumDisplayPartGeometry(part, true)
+                    plain += far.getAttribute('position').count / 3
+                    far.dispose()
+                }
                 for (const name of ['position', 'normal', 'uv', 'museumRoughness', 'museumMetalness']) {
                     const attribute = geometry.getAttribute(name)
                     expect(attribute.count).toBe(geometry.getAttribute('position').count)
@@ -304,7 +273,11 @@ describe('distributed gallery displays', () => {
         // marble urn and armillary sphere among the sculptures, 41k; roses
         // of separate rounded petals and leather-bound books, 65k over every room
         // at once (closed rooms are not drawn: 5 to 10% more in any one view).
-        expect(triangles).toBeLessThan(222_000)
+        // and modelled figures on the plinths (7k each), 45k,
+        // and a globe, a ship or a silver cup on a room's console, 3k. Only what is
+        // within a few steps is drawn in full: the rest is the plain copy.
+        expect(triangles).toBeLessThan(285_000)
+        expect(plain).toBeLessThan(triangles * 0.32)
         const enormous = layoutFor([1000])
         expect(museumGalleryDisplays(enormous).filter(display => display.kind === 'reading-stand')).toHaveLength(4)
     })

@@ -16,10 +16,12 @@ float furNoise(vec3 x) {
         mix(mix(furHash(i + vec3(0,0,1)), furHash(i + vec3(1,0,1)), f.x), mix(furHash(i + vec3(0,1,1)), furHash(i + vec3(1,1,1)), f.x), f.y), f.z);
 }`
 
+// `locks`: how many to the usual one (more, and smaller, on the head and paws).
 // `length` in metres; `comb` the way the tips lie, in the part's own frame.
-export function createCatFurMaterial({ length, comb = [0, 0, -1], shells = CAT_FUR_SHELLS, ...parameters }) {
+export function createCatFurMaterial({ length, comb = [0, 0, -1], shells = CAT_FUR_SHELLS, locks = 1, ...parameters }) {
     const material = new THREE.MeshStandardMaterial({ roughness: 0.86, side: THREE.DoubleSide, ...parameters })
-    const uniforms = { furLength: { value: length }, furComb: { value: new THREE.Vector3(...comb) }, furShells: { value: shells } }
+    const uniforms = { furLength: { value: length }, furComb: { value: new THREE.Vector3(...comb).normalize() }, furShells: { value: shells },
+        furLocks: { value: locks } }
     material.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, uniforms)
         shader.vertexShader = shader.vertexShader
@@ -34,13 +36,23 @@ export function createCatFurMaterial({ length, comb = [0, 0, -1], shells = CAT_F
                 vec3 furLay = furComb - furOut * dot(furComb, furOut);
                 transformed += (furOut * vFurHeight * 0.8 + furLay * vFurHeight * vFurHeight * 0.85) * furLength / furStretch;`)
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nvarying float vFurHeight;\nvarying vec3 vFurRoot;\n${NOISE}`)
+            .replace('#include <common>', `#include <common>\nvarying float vFurHeight;\nvarying vec3 vFurRoot;\nuniform vec3 furComb;\nuniform float furLocks;\n${NOISE}`)
             .replace('#include <color_fragment>', `#include <color_fragment>
                 float furTuft = furNoise(vFurRoot * 130.0);
-                float furHair = furNoise(vFurRoot * 620.0) * 0.72 + furTuft * 0.28;
-                // Hairs thin toward their tips, and no two tufts are one length.
-                if (furHair < 0.3 + 0.44 * vFurHeight) discard;
-                diffuseColor.rgb *= mix(0.42, 1.45, vFurHeight * (0.6 + 0.6 * furTuft));`)
+                float furHair = furNoise(vFurRoot * 880.0) * 0.76 + furTuft * 0.24;
+                // Hairs thin toward their tips, and gather in locks: each comes to a
+                // point of its own, some well past the rest, so the outline is broken.
+                // They lie the way the coat is combed, several times as long as they are wide.
+                vec3 furLie = vFurRoot - 0.76 * furComb * dot(vFurRoot, furComb);
+                float furLock = furNoise(furLie * 92.0 * furLocks + 5.0) * 0.68 + furNoise(furLie * 230.0 * furLocks) * 0.32;
+                // On black, light and dark between the locks looks like holes in the coat:
+                // there it is even, thick to the skin, and only the outline is broken.
+                float furBlack = 1.0 - smoothstep(0.08, 0.4, max(diffuseColor.r, diffuseColor.g));
+                float furReach = mix(mix(0.26, 0.6, furBlack), 1.3, smoothstep(0.3, 0.72, furLock)) * (0.72 + 0.56 * furHair);
+                if (vFurHeight > furReach || furHair < 0.3 + 0.3 * vFurHeight) discard;
+                float furShade = mix(0.46, 1.5, min(1.0, vFurHeight * 1.25) * (0.5 + 0.8 * furLock)) * (0.62 + 0.72 * furHair);
+                float furEven = mix(0.82, 1.16, vFurHeight * (0.7 + 0.6 * furLock)) * (0.86 + 0.28 * furHair);
+                diffuseColor.rgb *= mix(furShade, furEven, furBlack);`)
     }
     material.customProgramCacheKey = () => 'museum-cat-fur'
     return material

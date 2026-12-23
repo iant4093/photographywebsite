@@ -7,7 +7,7 @@
   left: 50%;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(70rem, calc(100vw - 2.5rem));
+  width: min(77.5rem, calc(100vw - 2.5rem));
   color: #eee8dc;
   border: 1px solid rgba(238, 232, 220, 0.34);
   background: rgba(23, 20, 17, 0.84);
@@ -76,7 +76,17 @@
 .museum-map-plan {
   position: relative;
   min-height: 0;
-  margin: 0 0.6rem;
+  margin: 0.3rem 1.1rem 0;
+  border: 1px solid #b08a52;
+  /* A sheet of the museum's own paper: foxed at the edges, a ruled border just inside. */
+  background:
+    linear-gradient(#a5824f, #a5824f) 8px 8px / calc(100% - 16px) 1px no-repeat,
+    linear-gradient(#a5824f, #a5824f) 8px calc(100% - 8px) / calc(100% - 16px) 1px no-repeat,
+    linear-gradient(#a5824f, #a5824f) 8px 8px / 1px calc(100% - 16px) no-repeat,
+    linear-gradient(#a5824f, #a5824f) calc(100% - 8px) 8px / 1px calc(100% - 16px) no-repeat,
+    radial-gradient(ellipse at 50% 45%, rgba(255, 250, 235, 0.75), rgba(255, 250, 235, 0) 60%),
+    radial-gradient(ellipse at center, rgba(120, 78, 32, 0) 62%, rgba(120, 78, 32, 0.3)),
+    #ecdfc4;
 }
 
 .museum-map-plan canvas {
@@ -88,25 +98,73 @@
 
 .museum-map-compass {
   position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
-  width: 2.6rem;
-  height: 2.6rem;
+  width: 3.1rem;
+  height: 3.1rem;
 }
 
 .museum-map-compass circle {
-  fill: rgba(23, 20, 17, 0.7);
-  stroke: rgba(213, 173, 137, 0.6);
+  fill: none;
+  stroke: #8a6636;
 }
 
 .museum-map-compass path {
-  fill: #d5ad89;
+  fill: #a5351c;
+}
+
+.museum-map-compass .museum-map-compass-south {
+  fill: #3a281a;
+}
+
+.museum-map-compass .museum-map-compass-minor {
+  fill: #b99258;
 }
 
 .museum-map-compass text {
-  fill: #eee8dc;
+  fill: #3a281a;
   font: 600 8px system-ui, sans-serif;
   text-anchor: middle;
+}
+
+.museum-map-compass--turned {
+  transform: rotate(90deg);
+}
+
+.museum-map-compass--turned text {
+  transform: rotate(-90deg);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Too many names for the sheet: numbers on the plan, and this key under it. */
+.museum-map-names {
+  position: absolute;
+  right: 20px;
+  left: 20px;
+  overflow-y: auto;
+  color: #2a1a10;
+  touch-action: pan-y;
+}
+
+.museum-map-names ol {
+  margin: 0;
+  padding: 0;
+  column-gap: 8px;
+  list-style: none;
+}
+
+.museum-map-names li {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 3px;
+  break-inside: avoid;
+  font: italic 600 12.5px/13px var(--font-serif);
+}
+
+.museum-map-names b {
+  flex: none;
+  width: 16px;
+  color: #8f3a24;
+  font: 700 11px/13px system-ui, sans-serif;
 }
 
 .museum-map-legend {
@@ -137,7 +195,7 @@
 .museum-map-key--you {
   border: 0;
   border-radius: 0;
-  background: #fbf1de;
+  background: #e0573a;
   clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
 }
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { ALBUM_FRAME_BORDER } from './museumAlbumWing'
+import { museumFrameCarving, museumFrameProfile } from './museumFrameStyles'
 import { createShellOrnament, mergeFixtureParts, sweepRectangleProfile } from './museumFixtureGeometry'
 
 // Gilt moulding profile as insets from the frame's outer edge: back edge,
@@ -16,6 +17,8 @@ const ALBUM_FRAME_ROWS = [
     [0.167, 0.067, GILT.body], [0.170, 0.062, GILT.shade], [0.170, 0.052],
 ]
 
+const LINER_ROW = ALBUM_FRAME_ROWS.findIndex(row => row[2] === LINEN)
+
 const SHELL = createShellOrnament({ radius: 0.075, top: 0.07, back: 0.0, dome: 0.03, rib: 0.012, spread: 1 })
 
 function lathe(rows, segments) {
@@ -31,15 +34,18 @@ function tint(geometry, color) {
     return geometry
 }
 
-function buildAlbumFrameGeometry(width, height) {
+// (Styles 1-3: museumFrameStyles.js. Their back sits on the wall and they meet the same liner.)
+const ALBUM_RELIEF = Object.freeze({ wide: 0.114, back: -0.054, low: 0.046, high: 0.09 })
+function buildAlbumFrameGeometry(width, height, style) {
     const border = ALBUM_FRAME_BORDER / 2
     const halfWidth = width / 2 + border
     const halfHeight = height / 2 + border
     const parts = [sweepRectangleProfile({
         halfWidth, halfHeight,
-        points: ALBUM_FRAME_ROWS.map(([d, z, color]) => ({ out: -d, h: z, color })),
+        points: (style ? [...museumFrameProfile(style, ALBUM_RELIEF), ...ALBUM_FRAME_ROWS.slice(LINER_ROW)] : ALBUM_FRAME_ROWS).map(([d, z, color]) => ({ out: -d, h: z, color })),
     })]
-    for (const [x, y] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
+    if (style) for (const [part, color] of museumFrameCarving(style, halfWidth, halfHeight, ALBUM_RELIEF, createShellOrnament)) parts.push(tint(part, color))
+    else for (const [x, y] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) {
         parts.push(tint(SHELL.clone().rotateZ(Math.atan2(-x, y)).translate(x * (halfWidth - 0.09), y * (halfHeight - 0.09), 0), GILT.body))
     }
 
@@ -95,15 +101,15 @@ function buildAlbumFrameGeometry(width, height) {
 const frameCache = new Map()
 const FRAME_CACHE_LIMIT = 48
 
-export function albumFrameGeometry(width, height) {
-    const key = `${width.toFixed(3)}x${height.toFixed(3)}`
+export function albumFrameGeometry(width, height, style = 0) {
+    const key = `${width.toFixed(3)}x${height.toFixed(3)}:${style}`
     const cached = frameCache.get(key)
     if (cached) {
         frameCache.delete(key)
         frameCache.set(key, cached)
         return cached
     }
-    const geometry = buildAlbumFrameGeometry(width, height)
+    const geometry = buildAlbumFrameGeometry(width, height, style)
     frameCache.set(key, geometry)
     if (frameCache.size > FRAME_CACHE_LIMIT) {
         const [oldestKey, oldest] = frameCache.entries().next().value

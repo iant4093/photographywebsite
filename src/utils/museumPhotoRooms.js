@@ -61,7 +61,8 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         ],
         spots: [
             { color: '#ff5a2a', intensity: 90, position: [0, 8.6, -17], target: [0, 0, -14], angle: 0.8, distance: 18 },
-            { color: '#6fd2ff', intensity: 60, position: [0, 8.4, -20], target: [0, 4, -23.6], angle: 0.75, distance: 14 },
+            // Daylight or moonlight falling down the volcano's throat on to the torpedo.
+            { color: '#a9c8ff', intensity: 420, position: [-4.4, 13.5, -6.4], target: [-5, 0, -6.8], angle: 0.2, distance: 24 },
         ],
     },
     {
@@ -120,11 +121,11 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         pools: [[0, -9.4, 8, 8, '#3fd8ff', 0.1, 'ellipse', 0, true]],
         fog: { color: '#05070f', near: 40, far: 160 },
         light: { reflections: 2.2, ambient: '#34466e', ambientIntensity: 0.62, sky: '#8fc0ff', ground: '#1c2438', hemiIntensity: 1.05,
-            sun: '#cfe3ff', sunIntensity: 1.6, sunPosition: [14, 13, -30] },
+            sun: '#ffdcb4', sunIntensity: 0.95, sunPosition: [14, 13, -30] },
         // The ceiling's light panels first, then the crew stations' screens.
         points: [
-            { position: [0, 6.1, -5.6], color: '#d8e8ff', intensity: 32, distance: 14 },
-            { position: [0, 6.1, -13.0], color: '#d8e8ff', intensity: 32, distance: 14 },
+            { position: [0, 4.5, -5.6], color: '#d8e8ff', intensity: 24, distance: 14 },
+            { position: [0, 4.5, -13.0], color: '#d8e8ff', intensity: 24, distance: 14 },
             { position: [-5.4, 2.4, -9.85], color: '#4fc8ff', intensity: 10, distance: 8 },
             { position: [5.4, 2.4, -9.85], color: '#4fc8ff', intensity: 10, distance: 8 },
         ],
@@ -291,7 +292,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         spots: [
             // High and wide, so the fire's light falls off smoothly instead of ending at a cone's rim.
             // A broad wash of aurora light from high above, and a cool light on the photo's ice.
-            { color: '#8fe8cc', intensity: 18, position: [-2, 30, -18], target: [0, 0, -18], angle: 1.1, distance: 60 },
+            { color: '#5cf0b4', intensity: 420, position: [-2, 30, -18], target: [0, 0, -18], angle: 1.1, distance: 60 },
             { color: '#7fe8ff', intensity: 50, position: [0, 7.5, -24], target: [0, 2.5, -33], angle: 0.95, distance: 18 },
         ],
         // Campfire first (it flickers; phones light the first two), then the tent, the igloo and the lantern.
@@ -329,19 +330,19 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         // The lamps and the chest are lit by point lights; one broad, faint wash of sea light remains.
         pools: [[0, -12, 16, 20, '#5fe8ff', 0.05]],
         shadowStrength: 0.34,
-        fog: { color: '#0a4258', near: 8, far: 46 },
-        light: { reflections: 1.8, ambient: '#1d5a6e', ambientIntensity: 0.36, sky: '#5fe0ff', ground: '#0d2a2a', hemiIntensity: 0.5,
-            sun: '#b8f2ff', sunIntensity: 1.7, sunPosition: [8, 20, -9] },
+        fog: { color: '#0a4258', near: 8, far: 62 },
+        light: { reflections: 1.8, ambient: '#1d5a6e', ambientIntensity: 0.36, sky: '#8fdcea', ground: '#2a2a20', hemiIntensity: 0.5,
+            sun: '#f2f0dc', sunIntensity: 1.7, sunPosition: [8, 20, -9] },
         spots: [
-            { color: '#7ff0ff', intensity: 60, position: [0, 8.4, -14], target: [0, 3, -20.6], angle: 0.8, distance: 14 },
+            { color: '#d8f2f0', intensity: 48, position: [0, 8.4, -14], target: [0, 3, -20.6], angle: 0.8, distance: 14 },
             // Daylight filtering down through the glass, high and wide so it fades smoothly.
-            { color: '#a8ecff', intensity: 50, position: [0, 9, -10], target: [0, 0, -11], angle: 1.25, distance: 22 },
+            { color: '#ffeccb', intensity: 40, position: [0, 9, -10], target: [0, 0, -11], angle: 1.25, distance: 22 },
         ],
         // Porthole lamps by the entrance first (phones light two), then the chest's glow and a lamp at the back.
         points: [
             { position: [-10.6, 1.5, -7.1], color: '#ffb878', intensity: 8, distance: 9 },
             { position: [10.6, 1.5, -7.1], color: '#ffb878', intensity: 8, distance: 9 },
-            { position: [-5, 0.9, -17.5], color: '#ffcf6a', intensity: 4, distance: 5 },
+            { position: [-4.7, 1.25, -16.8], color: '#ffd28a', intensity: 1.7, distance: 5 },
             { position: [10.2, 1.5, -17.4], color: '#ffb878', intensity: 8, distance: 9 },
         ],
     },

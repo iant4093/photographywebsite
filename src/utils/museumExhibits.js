@@ -39,9 +39,11 @@ const cloth = { roughness: 0.88, metalness: 0, finish: 'cloth' }
 const leather = { roughness: 0.74, metalness: 0, fineShade: 'underface', finish: 'leather' }
 const chrome = { roughness: 0.26, metalness: 0.86, finish: 'nickel' }
 const lensGlass = { roughness: 0.08, metalness: 0.1, finish: 'none' }
-const FELTS = ['#4b7065', '#8c464d', '#4a6586', '#85714a']
+// Velvets to show brass, chrome and black leather against.
+const FELTS = ['#17493c', '#5e1524', '#1c3566', '#43204c']
+const velvet = { roughness: 0.96, metalness: 0, finish: 'none' }
 const CHROME = '#c6c2b8'
-const BLACK = '#4b4640'
+const BLACK = '#262220'
 // How much brighter a vitrine's own lamp makes what stands in it.
 const CASE_LIGHT = 2.7
 
@@ -77,25 +79,30 @@ export function museumExhibitParts(display, place) {
         for (const x of [-1, 1]) place([x * 0.566, 0.48, 0], [0.012, 0.5, 0.4], '#c6a383', 'wood', 'box', [0, 0, 0], { fineShade: 'joint' })
         place([0, 0.846, 0], [1.15, 0.012, 0.57], '#a98a55', 'brass')
         place([0, 0.876, 0], [1.22, 0.048, 0.64], '#c4a283', 'wood', 'chamfer', [0, 0, 0], { fineShade: 'underface' })
-        place([0, 0.906, 0], [1.1, 0.012, 0.54], felt, 'ceramic', 'box', [0, 0, 0], { ...cloth, lit: CASE_LIGHT })
+        place([0, 0.901, 0], [1.1, 0.034, 0.54], felt, 'ceramic', 'drape', [0, 0, 0], { ...velvet, lit: CASE_LIGHT * 1.35 })
         const [gx, gz] = [0.56, 0.28]
         const [bottom, top] = [0.912, 1.3]
         for (const x of [-gx, gx]) for (const z of [-gz, gz]) place([x, (bottom + top) / 2, z], [0.018, top - bottom, 0.018], '#b0925a', 'brass')
         for (const z of [-gz, gz]) place([0, top, z], [2 * gx + 0.018, 0.018, 0.018], '#b0925a', 'brass')
         for (const x of [-gx, gx]) place([x, top, 0], [0.018, 0.018, 2 * gz - 0.018], '#b0925a', 'brass')
-        // A felt riser stages the centre piece above the others.
-        place([0, 0.937, -0.04], [0.32, 0.05, 0.28], felt, 'ceramic', 'chamfer', [0, 0, 0], { ...cloth, lit: CASE_LIGHT * 1.15 })
+        // Each piece on a stand of its own, the middle one highest; the ends are
+        // black lacquer, so the pieces and their velvet carry the light.
+        place([0, 0.944, -0.04], [0.35, 0.07, 0.27], '#1a1513', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.16, metalness: 0, finish: 'none', lit: CASE_LIGHT })
+        place([0, 0.981, -0.04], [0.33, 0.006, 0.25], '#c9a765', 'brass', 'chamfer', [0, 0, 0], { lit: 1.4 })
+        for (const x of [-0.355, 0.355]) place([x, 0.914, -0.02], [0.3, 0.02, 0.25], '#1a1513', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.16, metalness: 0, finish: 'none', lit: CASE_LIGHT })
         // A slim brass lamp trough runs under the lid at the back, its warm
         // strip turned down on the pieces, which are toned to match: the cases
         // read as lit from inside without a light in the scene.
         place([0, top - 0.02, -gz + 0.034], [2 * gx - 0.06, 0.026, 0.036], '#c9a765', 'brass', 'chamfer')
         place([0, top - 0.0345, -gz + 0.036], [2 * gx - 0.1, 0.004, 0.022], '#ffe3b0', 'ceramic', 'box', [0, 0, 0], { roughness: 0.6, metalness: 0, finish: 'none', lit: 9 })
-        const exhibits = [rangefinder, reflex, lens, boxCamera]
-        const slots = [[-0.355, 0.912, -0.02, 0.30], [0, 0.962, -0.05, -0.12], [0.355, 0.912, -0.01, -0.36]]
+        // The big bellows camera always takes the middle stand in every other case.
+        const exhibits = [rangefinder, daguerreotype, lens, reflex, flashgun, boxCamera]
+        const slots = [[-0.355, 0.925, -0.02, 0.30], [0, 0.985, -0.05, -0.12], [0.355, 0.925, -0.01, -0.36]]
         slots.forEach(([x, y, z, angle], index) => {
             // Shown well over life size, so they fill the case and read from the aisle.
             const draw = object(x, y, z, angle, 1.72, CASE_LIGHT)
-            exhibits[(variant + index) % exhibits.length](draw)
+            const piece = index === 1 && variant % 2 ? foldingCamera : exhibits[(variant + index * 2 + (index > 1 ? 1 : 0)) % exhibits.length]
+            piece(draw)
             // A cream caption card in front of each piece.
             const card = object(x, 0.912, 0.222, 0, 1, CASE_LIGHT)
             card([0, 0.012, 0], [0.13, 0.004, 0.056], '#e6dcc6', 'ceramic', 'box', [0.38, 0, 0], paper)
@@ -179,35 +186,23 @@ export function museumExhibitParts(display, place) {
             print(side * (width / 2 - 0.022), height / 2, 0, [0.044, height - 0.088, 0.03], frame, frameSurface, {})
         }
         print(0, height / 2, 0.006, [width - 0.088, height - 0.088, 0.006], '#e2d9c6')
-        const [pw, ph] = [width - 0.2, height - 0.2]
-        const tone = variant % 4 === 3 ? ['#d1bea0', '#a48f72', '#6e5d49', '#3d3229'] : ['#d6d6d1', '#a5a6a2', '#6c6d6a', '#323331']
-        const photo = (x, v, size, color, roll = 0) => print(x, height / 2 + v, 0.0105, size, color, 'ceramic', paper, roll)
-        photo(0, 0, [pw, ph, 0.002], tone[0])
-        if (portrait) {
-            // A head-and-shoulders study against a dark backdrop.
-            photo(0, 0, [pw - 0.002, ph - 0.002, 0.003], tone[3])
-            photo(0, -ph * 0.34, [pw * 0.72, ph * 0.3, 0.004], tone[2])
-            photo(0, ph * 0.06, [pw * 0.3, ph * 0.36, 0.004], tone[1])
-            photo(-pw * 0.03, ph * 0.1, [pw * 0.14, ph * 0.2, 0.0045], tone[0])
-        } else if (variant % 2) {
-            // Seascape: pale sky, a hard horizon and a glinting sea.
-            photo(0, ph * 0.18, [pw, ph * 0.62, 0.003], tone[1])
-            photo(0, ph * 0.34, [pw, ph * 0.28, 0.0035], tone[0])
-            photo(0, -ph * 0.3, [pw, ph * 0.38, 0.003], tone[2])
-            photo(pw * 0.12, -ph * 0.22, [pw * 0.18, ph * 0.035, 0.0035], tone[0])
-            photo(pw * 0.08, -ph * 0.32, [pw * 0.1, ph * 0.025, 0.0035], tone[1])
-            photo(0, -ph * 0.105, [pw, 0.004, 0.0035], tone[3])
-        } else {
-            // Mountains: two peaks (squares turned on end, their lower halves
-            // under the valley floor) against a pale sky.
-            const diamond = Math.PI / 4
-            photo(0, ph * 0.19, [pw, ph * 0.62, 0.003], tone[0])
-            photo(pw * 0.1, -ph * 0.12, [ph * 0.42, ph * 0.42, 0.0035], tone[1], diamond)
-            photo(-pw * 0.2, -ph * 0.12, [ph * 0.3, ph * 0.3, 0.004], tone[2], diamond)
-            photo(0, -ph * 0.31, [pw, ph * 0.38, 0.0045], tone[3])
-            photo(pw * 0.18, -ph * 0.2, [pw * 0.3, ph * 0.03, 0.005], tone[2])
-        }
+        // (The photograph itself is museumEaselPrint, hung by museumTapestry.js.)
+        print(0, height / 2, 0.0092, [width - 0.19, height - 0.19, 0.002], '#4a443c')
     }
+}
+
+// Where an easel's photograph lies: its middle, how it is turned, its size and
+// which picture it is. The same tray and lean as the easel's own parts above.
+export function museumEaselPrint(display) {
+    const variant = display.variant || 0
+    const portrait = variant % 3 === 2
+    const [width, height] = portrait ? [0.52, 0.68] : [0.74, 0.56]
+    const [yaw, tilt] = [display.rotationY || 0, Math.atan2(0.22, 1.78)]
+    const ledgeZ = 0.1 - 0.22 * (0.86 / 1.78)
+    const [v, w] = [height / 2, 0.0115]
+    const [y, z] = [0.875 + v * Math.cos(tilt) + w * Math.sin(tilt), ledgeZ + 0.04 - v * Math.sin(tilt) + w * Math.cos(tilt)]
+    const [px, , pz] = display.position
+    return { position: [px + z * Math.sin(yaw), y, pz + z * Math.cos(yaw)], yaw, tilt, size: [width - 0.2, height - 0.2], portrait, picture: variant % 4 }
 }
 
 // Vintage cameras for the vitrine, built on its felt deck at `draw`'s origin.
@@ -276,6 +271,57 @@ function boxCamera(draw) {
     draw([0, 0.07, 0.0745], [0.021, 0.021, 0.02], CHROME, 'brass', 'lens-ring', [0, 0, 0], chrome)
     for (const x of [-0.024, 0.024]) draw([x, 0.103, 0.0745], [0.013, 0.011, 0.002], '#20292b', 'ceramic', 'box', [0, 0, 0], lensGlass)
     draw([0.052, 0.05, 0.02], [0.012, 0.008, 0.012], CHROME, 'brass', 'cylinder', [0, 0, Math.PI / 2], chrome)
+}
+
+function foldingCamera(draw) {
+    // A folding plate camera, opened: a leather case, its front let down on
+    // brass struts, red bellows drawn out along the rails to a chromed shutter.
+    draw([0, 0.066, -0.04], [0.104, 0.132, 0.03], BLACK, 'ceramic', 'chamfer', [0, 0, 0], leather)
+    for (const x of [-0.053, 0.053]) draw([x, 0.066, -0.04], [0.003, 0.128, 0.032], CHROME, 'brass', 'box', [0, 0, 0], chrome)
+    draw([0, 0.008, 0.026], [0.1, 0.009, 0.104], '#8a5a34', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.32, metalness: 0, finish: 'none' })
+    for (const x of [-0.028, 0.028]) draw([x, 0.0145, 0.026], [0.005, 0.005, 0.1], '#d8b46a', 'brass')
+    for (const x of [-0.049, 0.049]) draw([x, 0.045, 0.006], [0.004, 0.005, 0.1], '#d8b46a', 'brass', 'box', [0.75, 0, 0])
+    for (let pleat = 0; pleat < 9; pleat += 1) {
+        const t = pleat / 8
+        const size = (0.1 - 0.044 * t) * (pleat % 2 ? 0.92 : 1)
+        draw([0, 0.07 - 0.006 * t, -0.022 + 0.066 * t], [size, size * 1.08, 0.0085], pleat % 2 ? '#5e1a18' : '#a8322a', 'ceramic', 'box', [0, 0, 0], leather)
+    }
+    draw([0, 0.064, 0.05], [0.066, 0.078, 0.006], '#1b1817', 'ceramic', 'chamfer', [0, 0, 0], leather)
+    for (const [z, radius, length, color, properties] of [[0.057, 0.026, 0.01, CHROME, chrome], [0.064, 0.02, 0.01, BLACK, leather], [0.0695, 0.015, 0.003, '#2a4a58', lensGlass]]) draw([0, 0.066, z], [radius, length, radius], color, color === CHROME ? 'brass' : 'ceramic', 'cylinder', [Math.PI / 2, 0, 0], properties)
+    for (const [radius, z] of [[0.0245, 0.063], [0.0175, 0.0695]]) draw([0, 0.066, z], [radius, radius, 0.02], '#e2c27c', 'brass', 'lens-ring')
+    draw([0, 0.102, 0.05], [0.014, 0.012, 0.012], CHROME, 'brass', 'chamfer', [0, 0, 0], chrome)
+    draw([0, 0.138, -0.04], [0.05, 0.009, 0.014], '#6b4a35', 'ceramic', 'chamfer', [0, 0, 0], leather)
+}
+
+function daguerreotype(draw) {
+    // A portrait on silvered copper in its hinged case, red velvet facing it.
+    const lean = -0.24
+    const plate = (x, y, z, size, color, surface = 'ceramic', properties = leather) => draw([x, 0.004 + y * Math.cos(lean) - z * Math.sin(lean), -0.0125 + y * Math.sin(lean) + z * Math.cos(lean)], size, color, surface, 'box', [lean, 0, 0], properties)
+    draw([0, 0.066, -0.036], [0.092, 0.122, 0.011], '#4a2618', 'ceramic', 'chamfer', [lean, 0, 0], leather)
+    plate(0, 0.063, -0.001, [0.08, 0.11, 0.004], '#e0b45c', 'brass', { roughness: 0.3, metalness: 0.85 })
+    plate(0, 0.063, 0.0012, [0.056, 0.082, 0.004], '#aeb0ae', 'ceramic', { roughness: 0.18, metalness: 0.3, finish: 'none' })
+    plate(0, 0.038, 0.0032, [0.044, 0.028, 0.002], '#2c2a2a', 'ceramic', paper)
+    plate(0, 0.058, 0.0036, [0.013, 0.016, 0.002], '#d8d4cc', 'ceramic', paper)
+    draw([0, 0.0755, -0.0255], [0.0115, 0.003, 0.0145], '#e4e0d8', 'ceramic', 'cylinder', [Math.PI / 2 + lean, 0, 0], paper)
+    draw([0, 0.0835, -0.0275], [0.0135, 0.003, 0.0085], '#2c2622', 'ceramic', 'cylinder', [Math.PI / 2 + lean, 0, 0], paper)
+    // Its lid, let down in front.
+    draw([0, 0.006, 0.042], [0.092, 0.01, 0.112], '#4a2618', 'ceramic', 'chamfer', [0, 0, 0], leather)
+    draw([0, 0.0125, 0.042], [0.08, 0.005, 0.1], '#a01c30', 'ceramic', 'chamfer', [0, 0, 0], velvet)
+    for (const y of [0.05, 0.09]) draw([0.05, y, -0.034 - y * 0.12], [0.006, 0.008, 0.006], '#d8b46a', 'brass')
+}
+
+function flashgun(draw) {
+    // A flash gun: a dished reflector round its bulb on a ribbed battery case,
+    // with a couple of spare bulbs and rolls of film beside it.
+    draw([-0.012, 0.045, 0], [0.0155, 0.09, 0.0155], '#1d1b1a', 'ceramic', 'cylinder', [0, 0, 0], leather)
+    for (const y of [0.004, 0.03, 0.06, 0.088]) draw([-0.012, y, 0], [0.0172, 0.006, 0.0172], CHROME, 'brass', 'cylinder', [0, 0, 0], chrome)
+    for (const [z, radius, tone] of [[0.012, 0.024, '#8d9094'], [0.018, 0.038, '#b4b8bc'], [0.024, 0.048, '#dfe3e6']]) draw([-0.012, 0.125, z], [radius, 0.007, radius], tone, 'brass', 'cylinder', [Math.PI / 2, 0, 0], chrome)
+    draw([-0.012, 0.125, 0.029], [0.0485, 0.0485, 0.03], '#f2f4f6', 'brass', 'lens-ring', [0, 0, 0], chrome)
+    draw([-0.012, 0.125, 0.036], [0.026, 0.026, 0.03], '#a8ccf0', 'ceramic', 'pebble', [0, 0, 0], lensGlass)
+    for (const [x, z, tone] of [[0.044, 0.03, '#d8a42c'], [0.05, -0.012, '#c4402c'], [0.074, 0.02, '#2f6a8c']]) {
+        draw([x, 0.0165, z], [0.0095, 0.03, 0.0095], tone, 'ceramic', 'cylinder', [0, 0, 0], paper)
+        for (const y of [0.002, 0.032]) draw([x, y, z], [0.0125, 0.004, 0.0125], CHROME, 'brass', 'cylinder', [0, 0, 0], chrome)
+    }
 }
 
 // Leaves a hand's breadth beside the 0.45 m artwork and dado projection

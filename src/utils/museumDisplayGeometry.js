@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { MUSEUM_FINISH, museumFinishKind } from './museumGalleryFinish'
+import { museumTouch } from './museumLayers'
+import { createMuseumFigure } from './museumSculptures'
 
 const prototypes = new Map()
 
@@ -139,7 +141,7 @@ function bloom() {
     })
     const ring = (count, start, options) => Array.from({ length: count }, (_, index) => petal(start + index / count * Math.PI * 2,
         { ...options, lip: options.lip * (1 + 0.09 * Math.sin(index * 2.7 + start)), reach: options.reach * (1 + 0.05 * Math.cos(index * 3.9)) }))
-    const heart = { rows: 2, columns: 10, at: (across, up) => {
+    const heart = { rows: 2, columns: 8, at: (across, up) => {
         // Two turns of a tight furled petal, closing toward the tip.
         const angle = across * Math.PI * 4
         const r = (0.045 + 0.11 * across) * (1.05 - 0.62 * up * up)
@@ -147,23 +149,23 @@ function bloom() {
     } }
     return sheets([
         ...ring(5, 0, { foot: 0.07, reach: 0.45, lip: 0.22, roll: 1, spread: 0.8 }),
-        ...ring(4, 0.63, { foot: 0.06, reach: 0.37, lip: 0.36, roll: 0.8, spread: 1.0 }),
-        ...ring(3, 0.2, { foot: 0.05, reach: 0.26, lip: 0.45, roll: 0.5, spread: 1.25, rows: 2 }),
+        ...ring(4, 0.63, { foot: 0.06, reach: 0.37, lip: 0.36, roll: 0.8, spread: 1.0, rows: 2 }),
+        ...ring(3, 0.2, { foot: 0.05, reach: 0.26, lip: 0.45, roll: 0.5, spread: 1.25, rows: 2, columns: 3 }),
         heart,
     ])
 }
 
 // A spray of round leaves (eucalyptus) up a curving stem, 1 tall.
-function sprig() {
+function sprig(plain = false) {
     const stem = t => [0.02 * Math.sin(t * 5), t, 0.16 * t * t]
     const list = [{ rows: 3, columns: 1, at: (across, up) => stem(up).map((value, axis) => value + (axis === 0 ? (across - 0.5) * 0.012 : 0)) }]
-    for (let pair = 0; pair < 5; pair += 1) {
+    for (let pair = 0; pair < 5; pair += plain ? 2 : 1) {
         const t = 0.24 + pair * 0.175
         const size = 0.19 - pair * 0.018
         const [x, y, z] = stem(Math.min(1, t))
         for (const side of [-1, 1]) {
             const turn = pair * 0.9 + (side > 0 ? 0 : Math.PI)
-            list.push({ rows: 2, columns: 1, at: (across, up) => {
+            list.push({ rows: plain ? 1 : 2, columns: 1, at: (across, up) => {
                 const out = size * up * 1.25
                 const half = size * 0.5 * Math.sin(Math.PI * (0.1 + 0.8 * up)) * (across - 0.5) * 2
                 return [x + Math.cos(turn) * out - Math.sin(turn) * half, y + out * 0.5 - size * 0.3 * up * up, z + Math.sin(turn) * out + Math.cos(turn) * half]
@@ -197,7 +199,7 @@ function primitive(shape) {
     else if (shape === 'contact-rectangle' || shape === 'contact-circle') geometry = contactPatch(shape === 'contact-circle')
     else if (shape === 'page-block') geometry = new THREE.BoxGeometry(1, 1, 1, 1, 2, 1)
     else if (shape === 'cylinder') geometry = new THREE.CylinderGeometry(1, 1, 1, 10)
-    else if (shape === 'reading-cylinder') geometry = new THREE.CylinderGeometry(1, 1, 1, 12)
+    else if (shape === 'reading-cylinder') geometry = new THREE.CylinderGeometry(1, 1, 1, 18)
     else if (shape === 'lens-ring') geometry = new THREE.TorusGeometry(1, 0.065, 4, 24)
     else if (shape === 'ring') geometry = new THREE.TorusGeometry(1, 0.18, 9, 30)
     else if (shape === 'hoop') geometry = new THREE.TorusGeometry(0.965, 0.035, 5, 36)
@@ -208,18 +210,27 @@ function primitive(shape) {
         [0, 0], [0.66, 0], [0.74, 0.04], [0.82, 0.16], [0.89, 0.30], [0.90, 0.40], [0.84, 0.55], [0.66, 0.70],
         [0.50, 0.78], [0.41, 0.86], [0.39, 0.95], [0.42, 1], [0.31, 1], [0.30, 0.82],
         [0.56, 0.66], [0.78, 0.37], [0.59, 0.12], [0, 0.12],
-    ]), 26)
+    ]), 18)
     else if (shape === 'bud-vase') geometry = new THREE.LatheGeometry(thrown([
         [0, 0], [0.57, 0], [0.86, 0.13], [1, 0.35], [0.84, 0.58],
         [0.30, 0.76], [0.29, 1], [0.20, 1], [0.20, 0.73],
         [0.74, 0.52], [0.85, 0.33], [0.50, 0.11], [0, 0.11],
-    ]), 18)
+    ]), 14)
     // A turned table leg, unit height: collar, vase-shaped column, ring and
     // tapered foot. Radius 0.5 at its widest, so `size` is its bounding box.
     else if (shape === 'turned-leg') geometry = new THREE.LatheGeometry([
         [0, 1], [0.5, 1], [0.5, 0.84], [0.36, 0.8], [0.3, 0.7], [0.4, 0.5], [0.27, 0.3],
         [0.34, 0.26], [0.25, 0.22], [0.22, 0.1], [0.3, 0.03], [0.26, 0], [0, 0],
     ].reverse().map(([radius, y]) => new THREE.Vector2(radius, y - 0.5)), 8)
+    // Velvet laid in a glazed case: smooth in the middle, gathered in soft
+    // folds toward its edges. A unit square, up to a unit high.
+    else if (shape === 'drape') {
+        const heightAt = (x, z) => {
+            const edge = Math.min(1, Math.max(0, Math.max(Math.abs(x), Math.abs(z) * 0.92) * 2 - 0.5) / 0.5)
+            return edge * (0.5 + 0.3 * Math.sin(x * 21 + z * 9) + 0.2 * Math.sin(x * 9 - z * 23 + 1))
+        }
+        geometry = sheets([{ rows: 9, columns: 20, at: (u, v) => [u - 0.5, heightAt(u - 0.5, 0.5 - v), 0.5 - v] }], false)
+    }
     // A polished river stone: a flattened sphere, unit bounding box.
     else if (shape === 'pebble') geometry = new THREE.SphereGeometry(0.5, 12, 8)
     // An abstract bronze: a trefoil knot sized to a unit bounding box.
@@ -242,6 +253,31 @@ function primitive(shape) {
         geometry.translate(0, -0.25, -0.5).scale(1, 2, 1)
         geometry.computeVertexNormals()
     }
+    else if (shape.startsWith('figure:')) geometry = createMuseumFigure(shape.slice(7).replace('*', ''), shape.endsWith('*'))
+    // The fluted drum of a round pedestal, unit wide and high.
+    else if (shape === 'drum') {
+        geometry = sheets([{ rows: 1, columns: 80, at: (across, up) => {
+            const angle = -across * Math.PI * 2
+            const r = 0.5 - 0.045 * Math.sqrt(Math.abs(Math.sin(angle * 10)))
+            return [Math.sin(angle) * r, up - 0.5, Math.cos(angle) * r]
+        } }], false)
+    }
+    // A turned moulding: torus, scotia, torus. Unit wide and high.
+    else if (shape === 'turned-base') geometry = new THREE.LatheGeometry(thrown([[0, 0], [0.94, 0], [1, 0.16], [0.94, 0.34], [0.8, 0.42], [0.76, 0.58], [0.84, 0.7], [0.88, 0.82], [0.84, 0.94], [0, 1]], 2).map(({ x, y }) => new THREE.Vector2(x * 0.5, y - 0.5)), 28)
+    // Plain versions, for across a room (createMuseumDisplayPartGeometry's `plain`).
+    else if (shape === 'cylinder*' || shape === 'reading-cylinder*') geometry = new THREE.CylinderGeometry(1, 1, 1, 6)
+    else if (shape === 'lens-ring*') geometry = new THREE.TorusGeometry(1, 0.08, 3, 9)
+    else if (shape === 'hoop*') geometry = new THREE.TorusGeometry(0.965, 0.035, 3, 18)
+    else if (shape === 'pebble*') geometry = new THREE.SphereGeometry(0.5, 7, 5)
+    else if (shape === 'drum*') geometry = new THREE.CylinderGeometry(0.48, 0.48, 1, 12)
+    else if (shape === 'turned-base*') geometry = new THREE.CylinderGeometry(0.42, 0.48, 1, 12)
+    else if (shape === 'turned-leg*') geometry = new THREE.CylinderGeometry(0.34, 0.24, 1, 5)
+    else if (shape === 'vase*') geometry = new THREE.LatheGeometry([[0, 0], [0.7, 0], [0.9, 0.35], [0.66, 0.7], [0.4, 0.95], [0.42, 1], [0.3, 0.8], [0, 0.6]].map(([radius, y]) => new THREE.Vector2(radius, y)), 10)
+    else if (shape === 'bud-vase*') geometry = new THREE.LatheGeometry([[0, 0], [0.57, 0], [1, 0.35], [0.3, 0.76], [0.29, 1], [0, 0.9]].map(([radius, y]) => new THREE.Vector2(radius, y)), 8)
+    else if (shape === 'urn*') geometry = new THREE.LatheGeometry([[0.3, 0], [0.11, 0.18], [0.36, 0.36], [0.33, 0.6], [0.5, 0.98], [0.3, 0.8]].map(([radius, y]) => new THREE.Vector2(radius, y - 0.5)), 12)
+    else if (shape === 'bloom*') geometry = new THREE.LatheGeometry([[0.05, 0], [0.36, 0.1], [0.45, 0.24], [0.2, 0.3], [0, 0.42]].map(([radius, y]) => new THREE.Vector2(radius, y)), 7)
+    else if (shape === 'sprig*') geometry = sprig(true)
+    else if (shape === 'drape*') geometry = new THREE.PlaneGeometry(1, 1, 4, 3).rotateX(-Math.PI / 2).translate(0, 0.35, 0)
     else geometry = new THREE.BoxGeometry(1, 1, 1)
     if (geometry.index) {
         const source = geometry
@@ -252,8 +288,15 @@ function primitive(shape) {
     return geometry
 }
 
-function createPartGeometry(part) {
-    const source = primitive(part.shape)
+// Shapes with a plainer version of their own; a chamfer is simply a box from there.
+const PLAIN = new Set(['cylinder', 'reading-cylinder', 'lens-ring', 'hoop', 'pebble', 'drum', 'turned-base', 'turned-leg', 'vase', 'bud-vase', 'urn', 'bloom', 'sprig', 'drape'])
+const plainShape = shape => (PLAIN.has(shape) || shape?.startsWith('figure:') ? `${shape}*` : shape === 'chamfer' || shape === 'page-block' ? 'box' : shape)
+// Too small to be seen from across a room.
+export const museumPartIsSmall = part => !part.shape?.startsWith('contact') && Math.max(...part.size) < (museumTouch() ? 0.08 : 0.045)
+
+function createPartGeometry(part, plain) {
+    const source = primitive(plain ? plainShape(part.shape) : part.shape)
+    const tone = source.getAttribute('tone')
     const geometry = source.clone()
     const positions = source.getAttribute('position')
     const normals = source.getAttribute('normal')
@@ -277,6 +320,10 @@ function createPartGeometry(part) {
         } else if (part.shape === 'bloom') {
             // Deep between the petals, pale at their open edges.
             shade = 0.42 + 0.95 * Math.min(1, Math.max(Math.hypot(positions.getX(index), positions.getZ(index)) * 1.35, 0) * 0.55 + Math.max(0, y) * 1.25)
+        } else if (part.shape === 'drape') {
+            // The lamp's pool in the middle, the folds' valleys in shadow.
+            const reach = Math.hypot(positions.getX(index), positions.getZ(index) * 0.8) * 2
+            shade = (0.3 + 0.95 * Math.exp(-reach * reach * 1.5)) * (reach > 0.4 ? 0.6 + 0.55 * y : 1)
         } else if (part.shape === 'sprig') {
             shade = 0.72 + 0.34 * Math.min(1, Math.hypot(positions.getX(index), positions.getZ(index)) * 6)
         } else if (part.shape === 'urn') {
@@ -296,10 +343,11 @@ function createPartGeometry(part) {
         }
         // Under a lamp of its own (a vitrine's), brighter than the room.
         if (part.lit) shade *= part.lit
-        colors[index * 3] = color.r * shade
-        colors[index * 3 + 1] = color.g * shade
-        colors[index * 3 + 2] = color.b * shade
+        colors[index * 3] = color.r * shade * (tone ? tone.getX(index) : 1)
+        colors[index * 3 + 1] = color.g * shade * (tone ? tone.getY(index) : 1)
+        colors[index * 3 + 2] = color.b * shade * (tone ? tone.getZ(index) : 1)
     }
+    if (tone) geometry.deleteAttribute('tone')
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     geometry.scale(...part.size)
     if (!part.shape || part.shape === 'box' || part.shape === 'chamfer' || part.shape === 'page-block') {
@@ -374,8 +422,8 @@ export function createMuseumReadingPartGeometry(part) {
     })
 }
 
-export function createMuseumDisplayPartGeometry(part) {
-    const geometry = createPartGeometry(part)
+export function createMuseumDisplayPartGeometry(part, plain = false) {
+    const geometry = createPartGeometry(part, plain)
     const defaults = {
         // Walnut's absolute roughness map provides the final response (~.53);
         // this coefficient only leaves a little room for its satin finish.
@@ -406,4 +454,15 @@ export function museumDisplayPartFinish(part) {
         return hsl.s < 0.2 ? MUSEUM_FINISH.nickel : MUSEUM_FINISH.brass
     }
     return MUSEUM_FINISH.glaze
+}
+
+// Models the figures ahead of time, one whenever the page is idle.
+export function prewarmMuseumFigures(names) {
+    const queue = names.flatMap(name => [`figure:${name}*`, `figure:${name}`])
+    const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 4000 }) : callback => setTimeout(callback, 60)
+    const next = () => {
+        primitive(queue.shift())
+        if (queue.length) idle(next)
+    }
+    idle(next)
 }

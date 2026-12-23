@@ -80,17 +80,19 @@ function Whale({ life, active, passing }) {
 const SWIRL_SPOTS = [[-12.6, -17], [12.8, -16]]
 const SWIRL_FISH = 140
 
-function Swirl({ life, active }) {
-    const mesh = useSwimmers('fusilier', FISH.fusilier, SWIRL_FISH)
+function Swirl({ life, active, quality }) {
+    // (A phone's is a third the size.)
+    const count = quality === 'high' ? SWIRL_FISH : 44
+    const mesh = useSwimmers('fusilier', FISH.fusilier, count)
     const fish = useMemo(() => {
         let state = 9
         const random = () => {
             state = (state * 16807) % 2147483647
             return state / 2147483647
         }
-        return Array.from({ length: SWIRL_FISH }, () => ({ height: random(), radius: 0.55 + random() * 0.45, phase: random() * Math.PI * 2, speed: 0.8 + random() * 0.5,
+        return Array.from({ length: count }, () => ({ height: random(), radius: 0.55 + random() * 0.45, phase: random() * Math.PI * 2, speed: 0.8 + random() * 0.5,
             scatter: [random() - 0.5, random() - 0.5, random() - 0.5] }))
-    }, [])
+    }, [count])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), position: new THREE.Vector3(), ahead: new THREE.Vector3(),
         face: new THREE.Vector3() }), [])
     const marks = useRef({})
@@ -157,7 +159,7 @@ const PLANKTON = [
 // `sand` is the caustic sand (its `userData.light` scales the caustics and
 // `userData.tide` turns them to glowing plankton); the refs are groups round
 // the sky and the light beams from the surface.
-export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme }) {
+export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme, shine }) {
     const anchor = useRef(null)
     const life = useHappenings(world, HAPPENINGS, visible)
     const sky = useDaylight(visible)
@@ -187,7 +189,7 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         const glow = tide ? swell(tide.progress, 0.15, 0.2) : 0
         const night = sky.night
         if (dome) {
-            dome.water.value = day * (1 + 0.9 * sun) * (1 - 0.5 * glow)
+            dome.water.value = 0.74 * day * (1 + 0.9 * sun) * (1 - 0.5 * glow)
             dome.top.value.copy(work.top).multiplyScalar(0.2 + 0.8 * day)
             work.horizon ??= dome.horizon.value.clone()
             dome.horizon.value.copy(work.horizon).multiplyScalar(0.24 + 0.76 * day).lerp(NIGHT_WATER, 0.5 * glow)
@@ -212,6 +214,8 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         }
         if (!lights.ready) return
         setLight(lights.spots[1], day * (1 + 0.9 * sun) * (1 - 0.6 * glow))
+        // The chest's gold (a desktop's third point light).
+        setLight(lights.points[2], shine.value)
         // By night the dome's own lamps carry the room.
         setLight(lights.hemi, (0.32 + 0.68 * day) * (1 + 0.25 * sun) * (1 - 0.55 * glow))
         setLight(lights.ambient, (0.42 + 0.58 * day) * (1 - 0.4 * glow))
@@ -219,7 +223,7 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
     })
     return <group ref={anchor}>
         <Whale life={life} active={visible} passing={passing} />
-        <Swirl life={life} active={visible} />
+        <Swirl life={life} active={visible} quality={quality} />
         {/* Glowing plankton in the water all round the dome, never inside
             the glass (all alight in a glow tide, a few by night). */}
         <group ref={sparkles} visible={false}>

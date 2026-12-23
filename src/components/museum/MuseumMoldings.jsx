@@ -1,14 +1,18 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { useThree } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
+import { museumTouch } from '../../utils/museumLayers'
 import * as THREE from 'three'
 import {
     museumAlbumMoldingLayout,
     museumHallMoldingLayout,
     museumMoldingGeometry,
     museumMoldingMatrix,
+    museumPlainMolding,
     museumRoomMedallions,
     museumRoomMoldingLayout,
 } from '../../utils/museumMoldings'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { museumVeneerMaterial } from './museumHallFinish'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 
 // Every moulding shares one material: vertex tones baked into each profile
@@ -26,6 +30,8 @@ MOLDING_MATERIAL.name = 'museum-moulding'
 const BATCHED_MOLDING_MATERIAL = applyMuseumFinish(MOLDING_MATERIAL.clone(), 'plaster')
 BATCHED_MOLDING_MATERIAL.name = 'museum-moulding-batched'
 
+// The beads round the wainscot's walnut panels.
+const GILT = '#c99a4c'
 const multiDrawSupport = new WeakMap()
 function supportsMultiDraw(gl) {
     if (!multiDrawSupport.has(gl)) multiDrawSupport.set(gl, Boolean(gl.extensions?.has?.('WEBGL_multi_draw')))
@@ -105,12 +111,15 @@ export function MoldingBatch({ geometry, items, color = '#bbae99', capacity }) {
 function BatchedMoldings({ name, parts }) {
     const group = useRef(null)
     const batch = useRef(null)
+    const distant = useRef({ pieces: [], looked: null })
+    const drawnPlain = useRef(new Set())
     const spec = JSON.stringify(parts.map(part => [part.geometry, Math.max(1, part.capacity ?? part.items.length)]))
     // Created and disposed in one effect, so a remount (or StrictMode's
     // double run) never reuses a disposed mesh.
     useLayoutEffect(() => {
         const entries = JSON.parse(spec)
-        const names = [...new Set(entries.map(([geometry]) => geometry))]
+        const drawn = [...new Set(entries.map(([geometry]) => geometry))]
+        const names = [...drawn, ...drawn.map(museumPlainMolding).filter(Boolean)]
         const vertices = names.reduce((sum, geometry) => sum + batchGeometry(geometry).getAttribute('position').count, 0)
         const instances = entries.reduce((sum, [, capacity]) => sum + capacity, 0)
         const mesh = new THREE.BatchedMesh(instances, vertices, vertices, BATCHED_MOLDING_MATERIAL)
@@ -150,7 +159,26 @@ function BatchedMoldings({ name, parts }) {
         })
         mesh.computeBoundingBox()
         mesh.computeBoundingSphere()
+        // Which pieces have a plain version, and where they are.
+        drawnPlain.current.clear()
+        distant.current = { looked: null, pieces: parts.flatMap((part, index) => (ids[`${part.geometry}*`] === undefined ? [] : part.items.map((item, slot) => {
+            const at = museumMoldingMatrix(item, matrix).elements
+            return { id: slots[index][slot], x: at[12], z: at[14], near: ids[part.geometry], far: ids[`${part.geometry}*`] }
+        }))) }
     }, [parts, spec])
+    useFrame(({ camera }) => {
+        const { pieces, looked } = distant.current
+        if (!batch.current || !pieces.length || (looked && Math.hypot(looked[0] - camera.position.x, looked[1] - camera.position.z) < 1)) return
+        distant.current.looked = [camera.position.x, camera.position.z]
+        const reach = museumTouch() ? 5 : 14
+        for (const piece of pieces) {
+            const plain = Math.hypot(piece.x - camera.position.x, piece.z - camera.position.z) > reach
+            if (plain === drawnPlain.current.has(piece.id)) continue
+            if (plain) drawnPlain.current.add(piece.id)
+            else drawnPlain.current.delete(piece.id)
+            batch.current.mesh.setGeometryIdAt(piece.id, plain ? piece.far : piece.near)
+        }
+    })
     return <group ref={group} />
 }
 
@@ -165,6 +193,19 @@ function MoldingGroup({ name, parts }) {
     )
 }
 
+// The wainscot panels' walnut (the hall's own veneer), one draw.
+function WainscotVeneers({ items }) {
+    const geometry = useMemo(() => {
+        const boards = items.map(item => new THREE.PlaneGeometry(1, 1).applyMatrix4(museumMoldingMatrix(item)))
+        const merged = mergeGeometries(boards, false)
+        boards.forEach(board => board.dispose())
+        merged?.computeBoundingSphere()
+        return merged
+    }, [items])
+    useEffect(() => () => geometry?.dispose(), [geometry])
+    return geometry && <mesh name="museum-wainscot" geometry={geometry} material={museumVeneerMaterial()} receiveShadow />
+}
+
 // Profiled base, wainscot panels, crown, doorcase and fixture medallions for
 // one gallery. Static: built once with the room's other batches.
 export const MuseumRoomMoldings = memo(function MuseumRoomMoldings({ room, fixtureXs }) {
@@ -172,27 +213,30 @@ export const MuseumRoomMoldings = memo(function MuseumRoomMoldings({ room, fixtu
     const medallions = useMemo(() => museumRoomMedallions(room, fixtureXs), [fixtureXs, room])
     const parts = useMemo(() => [
         { geometry: 'base', items: layout.base, color: '#bbae99' },
-        { geometry: 'panel', items: layout.panels, color: '#c2b5a1' },
+        { geometry: 'panel', items: layout.panels, color: GILT },
         { geometry: 'roomCrown', items: layout.crown, color: '#c4b7a2' },
         { geometry: 'doorcase', items: layout.doorcase, color: '#bdae98' },
         { geometry: 'block', items: [...layout.blocks, ...layout.overdoor.map(item => ({ color: '#d4c9b8', ...item }))], color: '#ad9c84' },
         { geometry: 'flatMedallion', items: medallions, color: '#ddd3c4' },
     ], [layout, medallions])
-    return <MoldingGroup name="museum-room-mouldings" parts={parts} />
+    return <>
+        <MoldingGroup name="museum-room-mouldings" parts={parts} />
+        <WainscotVeneers items={layout.veneers} />
+    </>
 })
 
 // Hall: entablature at the vault impost, pilasters under each transverse
 // arch, coffered barrel vault with rosettes, chandelier medallions, base
 // joinery and the doorway archivolts with keystones.
 export const MuseumHallMoldings = memo(function MuseumHallMoldings({ layout }) {
+    const hall = useMemo(() => museumHallMoldingLayout(layout), [layout])
     const parts = useMemo(() => {
-        const hall = museumHallMoldingLayout(layout)
         return [
             { geometry: 'hallCornice', items: hall.cornice, color: '#bcae99' },
             { geometry: 'pilaster', items: hall.pilasters, color: '#b9ab97' },
             { geometry: 'skirting', items: hall.skirting, color: '#8a7864' },
             { geometry: 'base', items: hall.base, color: '#a39480' },
-            { geometry: 'panel', items: hall.panels, color: '#b3a590' },
+            { geometry: 'panel', items: hall.panels, color: GILT },
             { geometry: 'hallRib', items: hall.vaultRibs, color: '#bcae9a' },
             { geometry: 'vaultCofferRib', items: hall.cofferRibs, color: '#c6b9a5' },
             { geometry: 'cofferRib', items: hall.longitudinal, color: '#c6b9a5' },
@@ -200,9 +244,12 @@ export const MuseumHallMoldings = memo(function MuseumHallMoldings({ layout }) {
             { geometry: 'vaultMedallion', items: hall.medallions, color: '#d3c7b3' },
             { geometry: 'hallArchivolt', items: hall.archivolts, color: '#bfb19c' },
         ]
-    }, [layout])
+    }, [hall])
     useEffect(() => prewarmMoldingGeometries(), [])
-    return <MoldingGroup name="museum-hall-mouldings" parts={parts} />
+    return <>
+        <MoldingGroup name="museum-hall-mouldings" parts={parts} />
+        <WainscotVeneers items={hall.veneers} />
+    </>
 })
 
 // Album wing joinery for the bays currently built. Capacity covers the whole
@@ -212,17 +259,20 @@ export const MuseumAlbumWingMoldings = memo(function MuseumAlbumWingMoldings({ w
         const all = museumAlbumMoldingLayout(wing, wing.bays)
         return Object.fromEntries(Object.entries(all).map(([key, list]) => [key, Math.max(1, list.length)]))
     }, [wing])
+    const built = useMemo(() => museumAlbumMoldingLayout(wing, bays), [bays, wing])
     const parts = useMemo(() => {
-        const built = museumAlbumMoldingLayout(wing, bays)
         return [
-            { geometry: 'base', items: built.base, capacity: capacity.base, color: '#7b6b55' },
-            { geometry: 'panel', items: built.panels, capacity: capacity.panels, color: wing.palette[1] },
-            { geometry: 'albumCrown', items: built.crown, capacity: capacity.crown, color: wing.palette[1] },
-            { geometry: 'albumArchivolt', items: built.arches, capacity: capacity.arches, color: '#958571' },
+            { geometry: 'base', items: built.base, capacity: capacity.base, color: '#b3a48c' },
+            { geometry: 'panel', items: built.panels, capacity: capacity.panels, color: GILT },
+            { geometry: 'albumCrown', items: built.crown, capacity: capacity.crown, color: '#c0b39c' },
+            { geometry: 'albumArchivolt', items: built.arches, capacity: capacity.arches, color: '#c9bca6' },
             { geometry: 'flatMedallion', items: built.medallions, capacity: capacity.medallions, color: '#a8987f' },
-            { geometry: 'cofferRib', items: built.beams, capacity: capacity.beams, color: '#8d816f' },
+            { geometry: 'cofferRib', items: built.beams, capacity: capacity.beams, color: '#b9ab94' },
             { geometry: 'block', items: built.blocks, capacity: capacity.blocks, color: '#8f806b' },
         ]
-    }, [bays, capacity, wing])
-    return <MoldingGroup name="museum-album-mouldings" parts={parts} />
+    }, [built, capacity])
+    return <>
+        <MoldingGroup name="museum-album-mouldings" parts={parts} />
+        <WainscotVeneers items={built.veneers} />
+    </>
 })

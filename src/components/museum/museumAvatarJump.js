@@ -1,5 +1,6 @@
 import { Euler, MathUtils, Quaternion, Vector3 } from 'three'
 import { museumTorsoBones } from './museumAvatarPose'
+import { museumRunRandom } from './museumAvatarRun'
 import { MUSEUM_JUMP, MUSEUM_JUMP_AIR_TIME } from '../../utils/museumMovement'
 
 const { clamp, damp, lerp, smoothstep, smootherstep } = MathUtils
@@ -67,8 +68,16 @@ export const MUSEUM_AVATAR_JUMP = Object.freeze({
 // amount for the crouch rig (which keeps the feet planted); pose() then sets
 // the legs, feet and arms over the clip and crouch, and clear() undoes it.
 // `standScale` turns the rig's units into metres.
-export function createMuseumAvatarJump(pose, bones, standScale) {
-    const config = MUSEUM_AVATAR_JUMP
+// `seed` (0..1) is who is jumping: arms thrown high or hardly, knees tucked or
+// trailing, landing light or heavy.
+export function createMuseumAvatarJump(pose, bones, standScale, seed = null) {
+    const random = museumRunRandom(Math.floor((seed ?? 0) * 0x100000000) ^ 0x510e527f)
+    const vary = (low, high) => (seed == null ? 1 : lerp(low, high, random()))
+    const own = { arms: vary(0.75, 1.3), out: vary(0.6, 1.6), tuck: vary(0.6, 1.25), land: vary(0.95, 1.5), recover: vary(1, 1.4) }
+    const base = MUSEUM_AVATAR_JUMP
+    const config = { ...base, armUp: base.armUp * own.arms, armBack: base.armBack * own.arms, armOutFall: base.armOutFall * own.out,
+        tuckLift: base.tuckLift.map(lift => lift * own.tuck), landingDepth: base.landingDepth * own.land, landingRecover: base.landingRecover * own.recover,
+        spineLand: base.spineLand * own.land }
     const legs = ['Left', 'Right'].map(side => ({
         thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'],
         ankle: new Vector3(), hip: new Vector3(), plane: new Vector3(), sole: new Quaternion(),
@@ -190,7 +199,8 @@ export function createMuseumAvatarJump(pose, bones, standScale) {
             return state.crouch
         },
         // Runs after the crouch rig. `height` is the body's height above the floor (m).
-        pose(height = 0, tight = 0) {
+        // `swing` 0..1: how much of the arms' own part is played.
+        pose(height = 0, tight = 0, swing = 1) {
             if (!(state.weight > 0.002)) return
             pose.refresh()
             applied = true
@@ -249,6 +259,7 @@ export function createMuseumAvatarJump(pose, bones, standScale) {
                     pose.setOrientation(leg.foot, leg.sole.premultiply(turn))
                 })
             }
+            if (swing <= 0) return
             // Arms: from wherever the clip holds the hand, toward the jump's swing.
             const flex = arm.flex
             const out = arm.out * (1 - 0.7 * tight)

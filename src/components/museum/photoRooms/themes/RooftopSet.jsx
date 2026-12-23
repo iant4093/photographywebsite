@@ -9,7 +9,7 @@ import { GlowPoints, GlowSprites, Merged, MergedInstances } from './DriveInRooft
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { detailed } from './roomSurfaces'
 import { shrubCards, sprigTexture, treeMaterial } from './treeCards'
-import { SEASON, crownFor, fallenClumps, paleTexture, shedBy } from './forestSeasons'
+import { SEASON, crownFor, paleTexture } from './forestSeasons'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox,
     sphere, torus, transform, tube } from './DriveInRooftopParts'
@@ -510,8 +510,7 @@ function buildPlanterParts(seed) {
     const add = partsBuilder()
     add.add('pot', lathe('planter', [[0, 0.02], [0.3, 0.0], [0.33, 0.04], [0.4, 0.6], [0.43, 0.62], [0.43, 0.67], [0.385, 0.67], [0.37, 0.62], [0, 0.62]], 28), [0, 0, 0])
     add.add('soil', cylinder(0.37, 0.37, 0.02, 20), [0, 0.63, 0])
-    // A clipped ball on a short stem, over a skirt of grasses.
-    add.add('shrub', shrubCards(seed, [[0, 0.62, 0, 0.34], [0.1, 0.2, 0.06, 0.2], [-0.12, 0.18, -0.05, 0.18]], { trunk: [0.035, 0.4] }), [0, 0.62, 0])
+    // A skirt of grasses (a small tree stands in it: seasonRooms.js, rooftopSnow.js).
     add.add('leaves', bladesGeometry(seed + 1, { count: 22, height: 0.55, width: 0.03, lean: 0.7, spread: 0.2 }), [0, 0.62, 0], [0, 0, 0], 1, '#3e6a34')
     return add.build()
 }
@@ -789,17 +788,6 @@ const turned = SEASON.leaves || SEASON.snow
 const sprigPicture = () => turned ? paleTexture('roof-sprig', sprigTexture(), { keep: 0.1 }) : sprigTexture(SEASON.blossom)
 const SHRUBS = { spring: [1.5, 1.35, 1.35], summer: [1, 1, 1], autumn: [0.62, 0.13, 0.025], winter: [0.5, 0.56, 0.64] }
 const bedTint = index => turned ? new THREE.Color(crownFor(index * 2 + 3)[0]).multiplyScalar(0.55) : SEASON.blossom ? '#ffffff' : undefined
-function roofLitter() {
-    const random = seeded(88)
-    return fallenClumps(Array.from({ length: 420 }, (_, index) => {
-        const off = random() ** 2.2
-        const side = index % 5
-        const along = random()
-        // Down both sides, across both ends, and some anywhere.
-        const [x, z] = side < 2 ? [(side ? 1 : -1) * (12.7 - off * 3), -along * 30] : side < 4 ? [(along - 0.5) * 25, side === 2 ? -29.7 + off * 3 : -0.4 - off * 3] : [(along - 0.5) * 24, -random() * 29]
-        return { x, z, y: 0.02 + (index % 6) * 0.003, size: 0.22 + random() * 0.42, turn: random() * 6, colour: shedBy(index) }
-    }))
-}
 const BEDS = [[-11, -1.4, 2.3, 0.9], [-8.4, -1.4, 2.3, 0.9], [-12.2, -4.0, 0.9, 0.9]]
 const gardenParts = () => prebuilt('roof-garden', () => {
     const add = partsBuilder()
@@ -820,7 +808,7 @@ const gardenParts = () => prebuilt('roof-garden', () => {
                 [x + (random() - 0.5) * (w - 0.3), 0.61, z + (random() - 0.5) * (d - 0.3)], [0, random() * 6, 0], 0.8 + random() * 0.5,
                 SEASON.leaves ? (random() < 0.5 ? '#8a5a1c' : '#a87828') : SEASON.snow ? (random() < 0.5 ? '#9a8a68' : '#b8b4a8') : random() < 0.5 ? '#2c5222' : '#41622a')
         }
-        const shrubs = bed === 2 ? 1 : Math.max(1, Math.round(w))
+        const shrubs = bed === 2 ? 0 : Math.max(1, Math.round(w))
         for (let index = 0; index < shrubs; index += 1) {
             const tall = bed === 2
             // A three-tier topiary in the square bed; loose rounded shrubs in the long ones.
@@ -839,7 +827,6 @@ const gardenParts = () => prebuilt('roof-garden', () => {
             }
         }
     })
-    if (SEASON.leaves || SEASON.blossom) add.add('shrub', roofLitter())
     // The bench: three seat slats and two back slats on steel ends.
     const [bx, bz] = [-9.7, -2.9]
     for (let slat = 0; slat < 3; slat += 1) add.add('cap', roundedBox(1.6, 0.035, 0.12, 0.012), [bx, 0.44, bz - 0.14 + slat * 0.14])

@@ -3,11 +3,10 @@ import { useFrame, useThree } from '@react-three/fiber'
 // The deep path: drei's barrel pulls in VideoTexture's dynamic hls.js import,
 // which drags Vite's preload helper (and three and hls with it) into the site entry.
 import { useGLTF } from '@react-three/drei/core/Gltf.js'
-import { AnimationMixer, Box3, MathUtils, Quaternion, Vector3 } from 'three'
+import { AnimationMixer, Box3, MathUtils, Vector3 } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import { museumAvatarSeed } from '../../utils/museumAvatars'
-import { museumLaughFrame } from '../../utils/museumEmotes'
 import { createMuseumAvatarIdle } from './museumAvatarIdle'
 import { createMuseumAvatarPose } from './museumAvatarPose'
 import { createMuseumAvatarPostures } from './museumAvatarPostures'
@@ -21,16 +20,21 @@ import { createMuseumAvatarLocomotion } from './museumAvatarLocomotion'
 import { createMuseumPoseChange } from './museumAvatarChange'
 import { createMuseumAvatarCrouch } from './museumAvatarCrouch'
 import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
+import { laceMuseumClothes, stepMuseumLacing } from './museumAvatarFolds'
+import { createMuseumAvatarPhoto } from './museumAvatarPhoto'
+import { createMuseumAvatarFingers, MUSEUM_BENCH_GRIPS, museumPostureGrip } from './museumAvatarFingers'
+import { createMuseumCurtainHand } from './museumAvatarDoorway'
 import { createMuseumAvatarStance } from './museumAvatarStance'
 import { createMuseumAvatarSteps } from './museumAvatarSteps'
 import { createMuseumAvatarBenchPose } from './museumAvatarBench'
 import { createMuseumAvatarJump } from './museumAvatarJump'
 import { createMuseumPace, MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, museumRunClip, museumRunWeight } from './museumAvatarRun'
-import { museumLooseWalk, museumRelaxedClip, museumRelaxedFingers } from './museumAvatarWalk'
+import { museumLooseWalk, MUSEUM_WALKERS, museumRelaxedClip, museumRelaxedFingers, museumTallIdle } from './museumAvatarWalk'
 import { createMuseumAvatarRider } from './museumAvatarRider'
 import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
 import { addMuseumEyeGlints, tuneMuseumAvatarMaterials } from './museumAvatarLook'
-import { museumEmoteFace } from './museumGestures'
+import { createMuseumWinterWear } from './museumAvatarWinter'
+import { createMuseumAvatarFace, MUSEUM_FACE_MORPHS } from './museumAvatarFace'
 
 const SIDES = ['Left', 'Right']
 // Phones get each avatar's textures at no more than this many pixels a side:
@@ -92,115 +96,6 @@ function lightenAvatarTextures(gltf) {
 // A foot leaves the floor about this share of a stride after it landed.
 const SET_OFF = .38
 const GESTURES = new Set(['wave', 'laugh', 'point', 'clap'])
-const FACE_MORPHS = ['eyeBlinkLeft', 'eyeBlinkRight', 'mouthSmileLeft', 'mouthSmileRight', 'cheekSquintLeft', 'cheekSquintRight', 'jawOpen']
-
-function createFaceMotion(head, eyeBones, meshes, seed) {
-    const inverse = head.getWorldQuaternion(new Quaternion()).invert()
-    const eyes = eyeBones.filter(Boolean).map(bone => {
-        const toEye = bone.getWorldQuaternion(new Quaternion()).invert()
-        return { bone, yawAxis: new Vector3(0, 1, 0).applyQuaternion(toEye), pitchAxis: new Vector3(1, 0, 0).applyQuaternion(toEye),
-            applied: new Quaternion(), turn: new Quaternion() }
-    })
-    let eyeYaw = 0
-    let eyePitch = 0
-    let dartYaw = 0
-    let dartPitch = 0
-    let nextDart = 1 + seed
-    const yawAxis = new Vector3(0, 1, 0).applyQuaternion(inverse)
-    const pitchAxis = new Vector3(1, 0, 0).applyQuaternion(inverse)
-    const rollAxis = new Vector3(0, 0, 1).applyQuaternion(inverse)
-    const rollOffset = new Quaternion()
-    const yawOffset = new Quaternion()
-    const pitchOffset = new Quaternion()
-    const appliedOffset = new Quaternion()
-    const inverseOffset = new Quaternion()
-    const channels = meshes.map(mesh => ({
-        weights: mesh.morphTargetInfluences,
-        indices: FACE_MORPHS.map(name => mesh.morphTargetDictionary[name]),
-    }))
-    const phase = seed * Math.PI * 2
-    let time = 0
-    let nextBlink = 0.85 + 2.15 * seed
-    let nextGlance = 0.55 + 1.8 * seed
-    let glanceYaw = 0
-    let glancePitch = 0
-    let yaw = 0
-    let pitch = 0
-    let smile = .18
-    let squint = 0
-    let jaw = 0
-    return {
-        blink: 0,
-        closed: 0,
-        clearHeadOffset() {
-            head.quaternion.multiply(inverseOffset.copy(appliedOffset).conjugate())
-            for (const eye of eyes) eye.bone.quaternion.multiply(eye.turn.copy(eye.applied).conjugate())
-        },
-        update(delta, motion, reach, reducedMotion, emote, gazeYaw = 0, gazePitch = 0, posture = null) {
-            time += delta
-            if (time > nextBlink + 0.19) {
-                const variation = Math.sin(time * 3.76 + phase) * 0.5 + 0.5
-                nextBlink = time + 2.2 + 2.6 * variation
-            }
-            const blinkAge = time - nextBlink
-            this.blink = MathUtils.smoothstep(blinkAge, 0, 0.066) * (1 - MathUtils.smoothstep(blinkAge, 0.087, 0.19))
-            const laugh = emote?.emote.id === 'laugh' ? museumLaughFrame(emote.seconds) : null
-            const laughTail = laugh ? museumLaughFrame(emote.seconds - .075).release : 0
-            const expression = museumEmoteFace(emote)
-            const restingSmile = (0.17 + 0.075 * Math.sin(time * 0.49 + phase)) * (1 - 0.45 * motion) * (1 - 0.55 * reach)
-            // These smile shapes move a mouth corner about four millimetres, so an
-            // expression has to drive them well past one to read across a room.
-            smile = MathUtils.damp(smile, restingSmile + 3.5 * expression.smile
-                + 2.3 * (laugh?.settle ?? 0) + .45 * (laugh?.release ?? 0), 15, delta)
-            squint = MathUtils.damp(squint, expression.squint + .22 * (laugh?.settle ?? 0) + .42 * (laugh?.release ?? 0), 22, delta)
-            jaw = MathUtils.damp(jaw, expression.jaw
-                + (laugh ? .12 * laugh.inhale + .20 * laugh.settle + .60 * laugh.release : 0), 24, delta)
-            const laughingBlink = MathUtils.smoothstep(laugh?.release ?? 0, .35, .84) * .52
-            const followingBlink = MathUtils.smoothstep(laughTail, .31, .84) * .47
-            this.closed = Math.max(this.blink, Math.min(laughingBlink, followingBlink))
-            for (const { weights, indices } of channels) {
-                weights[indices[0]] = Math.max(this.blink, laughingBlink)
-                weights[indices[1]] = Math.max(this.blink, followingBlink)
-                weights[indices[2]] = smile * .88 + .071 * laughTail
-                weights[indices[3]] = smile
-                weights[indices[4]] = Math.min(.95, smile * .30 + squint)
-                weights[indices[5]] = Math.min(.95, smile * .27 + .74 * squint + .09 * laughTail)
-                weights[indices[6]] = jaw
-            }
-
-            if (time >= nextGlance) {
-                glanceYaw = 0.22 * Math.sin(time * 1.39 + phase)
-                glancePitch = 0.052 * Math.cos(time * 1.77 + phase)
-                nextGlance = time + 1.9 + 1.6 * (0.5 + 0.5 * Math.sin(time * 2.1 + phase))
-            }
-            const attention = reducedMotion || emote ? 0 : (1 - 0.78 * motion) * (1 - reach)
-            // The eyes get there first and the head follows part of the way.
-            const lookYaw = reducedMotion || emote ? 0 : gazeYaw
-            const lookPitch = reducedMotion || emote ? 0 : gazePitch
-            yaw = MathUtils.damp(yaw, glanceYaw * attention + MathUtils.clamp(lookYaw * .7, -.85, .85), 3.8, delta)
-            pitch = MathUtils.damp(pitch, glancePitch * attention + lookPitch * .55, 3.8, delta)
-            if (time >= nextDart) {
-                dartYaw = .07 * Math.sin(time * 5.3 + phase)
-                dartPitch = .035 * Math.cos(time * 4.1 + phase)
-                nextDart = time + .6 + 1.4 * (0.5 + 0.5 * Math.sin(time * 1.7 + phase))
-            }
-            const calm = reducedMotion || emote ? 0 : 1
-            eyeYaw = MathUtils.damp(eyeYaw, calm * MathUtils.clamp(lookYaw + glanceYaw * attention - yaw + dartYaw, -.42, .42), 24, delta)
-            eyePitch = MathUtils.damp(eyePitch, calm * MathUtils.clamp(lookPitch + glancePitch * attention - pitch + dartPitch, -.25, .25), 24, delta)
-            for (const eye of eyes) {
-                eye.applied.setFromAxisAngle(eye.yawAxis, eyeYaw).multiply(eye.turn.setFromAxisAngle(eye.pitchAxis, eyePitch))
-                eye.bone.quaternion.multiply(eye.applied)
-            }
-            yawOffset.setFromAxisAngle(yawAxis, yaw)
-            pitchOffset.setFromAxisAngle(pitchAxis, pitch)
-            appliedOffset.copy(yawOffset).multiply(pitchOffset)
-            if (posture?.weight) appliedOffset.multiply(rollOffset.setFromAxisAngle(rollAxis, posture.roll))
-                .multiply(rollOffset.setFromAxisAngle(pitchAxis, posture.pitch))
-            head.quaternion.multiply(appliedOffset)
-        },
-    }
-}
-
 function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const scene = clone(gltf.scene)
     const bones = {}
@@ -210,7 +105,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
         if (object.isBone) bones[object.name.replace(/^mixamorig:?/, '')] = object
         if (object.isSkinnedMesh) {
             skeletons.add(object.skeleton)
-            if (FACE_MORPHS.every(name => object.morphTargetDictionary?.[name] != null)) faceMeshes.push(object)
+            if (MUSEUM_FACE_MORPHS.every(name => object.morphTargetDictionary?.[name] != null)) faceMeshes.push(object)
             // Rest-pose bounds miss limbs in the chair and during a portal stretch.
             object.frustumCulled = false
             restMuseumBounds(object)
@@ -218,8 +113,10 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     })
     scene.updateMatrixWorld(true)
     const seed = museumAvatarSeed(visitorId) / 0x100000000
-    const face = createFaceMotion(bones.Head, [bones.LeftEye, bones.RightEye], faceMeshes, seed)
+    const face = createMuseumAvatarFace(bones, faceMeshes, seed)
     tuneMuseumAvatarMaterials(scene)
+    laceMuseumClothes(scene, bones)
+    const winter = createMuseumWinterWear(gltf, scene, bones, seed, museumAvatarSeed(avatarId ?? visitorId))
     const hair = createMuseumHairMotion(scene, bones, { seed })
     const cloth = createMuseumClothMotion(scene, bones, { seed })
     const glints = addMuseumEyeGlints(bones, scene)
@@ -229,7 +126,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const meshPoint = new Vector3()
     const eyes = pose.position(bones.LeftEye).lerp(pose.position(bones.RightEye), 0.5)
     const standScale = eyeHeight / (eyes.y - floor)
-    const emoteDetail = createMuseumAvatarEmotes(scene, pose, bones, floor, standScale)
+    const emoteDetail = createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, seed)
     const emoteBlend = createMuseumEmoteBlend(bones)
     const danceVelocity = new Vector3()
     const seatScale = Math.min(standScale, 1.1)
@@ -263,16 +160,24 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
 
     const mixer = new AnimationMixer(scene)
     const modelSeed = museumAvatarSeed(avatarId ?? visitorId)
+    const character = MUSEUM_WALKERS[avatarId]
+    const heldArms = SIDES.map(side => Boolean(character && (character.behind || character.pocket === side)))
     const hands = { scene, pose, bones, seed: modelSeed }
     const walking = museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Walk'))
     const [idleClip, walkClip] = [museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Idle')).clip, walking.clip]
         .map(clip => museumRelaxedClip(clip, hands))
-    const idle = mixer.clipAction(idleClip).play()
+    const bentIdle = mixer.clipAction(idleClip).play()
+    const tallIdle = museumTallIdle({ mixer, idle: bentIdle, bones, pose, standScale })
+    if (tallIdle !== idleClip) {
+        bentIdle.stop()
+        mixer.uncacheAction(idleClip)
+    }
+    const idle = mixer.clipAction(tallIdle).play()
     // The captured walk, loosened up once per model over the same footsteps (museumAvatarWalk).
     const captured = mixer.clipAction(walkClip).setEffectiveWeight(0).play()
     const capturedContacts = createMuseumAvatarFootfalls(scene, mixer, idle, captured, bones).contacts
     const looseWalk = capturedContacts.length === 2
-        ? museumLooseWalk({ scene, mixer, idle, walk: captured, bones, pose, standScale, contacts: capturedContacts, seed: modelSeed }) : walkClip
+        ? museumLooseWalk({ scene, mixer, idle, walk: captured, bones, pose, standScale, contacts: capturedContacts, seed: modelSeed, character }) : walkClip
     if (looseWalk !== walkClip) {
         captured.stop()
         mixer.uncacheAction(walkClip)
@@ -298,7 +203,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     idle.time = idle.getClip().duration * seed
     mixer.update(0)
     // Pushing off, leaning, banking and settling over both gaits (from the idle pose).
-    const runMotion = createMuseumAvatarRunMotion(pose, bones, { seed, phases: contacts.map(time => time / walkDuration) })
+    const runMotion = createMuseumAvatarRunMotion(pose, bones, { seed, held: heldArms, phases: contacts.map(time => time / walkDuration) })
     // Everyone starts out on their own foot, so two visitors never march in step.
     let strides = seed * running.cycles
     walk.time = (strides % 1) * walkDuration
@@ -315,19 +220,35 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     mixer.update(0)
 
     const locomotion = createMuseumAvatarLocomotion(scene, pose, bones, seed)
-    const steps = createMuseumAvatarSteps(scene, pose, bones, standScale, { seed, phases: contacts.map(time => time / walkDuration) })
-    const postures = createMuseumAvatarPostures(pose, bones, standScale, seed)
+    const steps = createMuseumAvatarSteps(scene, pose, bones, standScale, { seed, character, phases: contacts.map(time => time / walkDuration) })
+    const postures = createMuseumAvatarPostures(pose, bones, standScale, seed, { pockets: Boolean(character?.pocket) || avatarId === 'arjun' || avatarId === 'luca' })
     const crouchDetail = createMuseumAvatarCrouch(pose, bones, standScale)
-    const jumpDetail = createMuseumAvatarJump(pose, bones, standScale)
-    const poseChange = createMuseumPoseChange(scene, bones)
+    const jumpDetail = createMuseumAvatarJump(pose, bones, standScale, seed)
+    const curtainHand = createMuseumCurtainHand(pose, bones, standScale, seed)
+    const photo = createMuseumAvatarPhoto(scene, pose, bones, standScale)
+    const fingers = createMuseumAvatarFingers(pose, bones, seed)
+    const benchGrip = MUSEUM_BENCH_GRIPS[Math.min(MUSEUM_BENCH_GRIPS.length - 1, Math.floor(seed * MUSEUM_BENCH_GRIPS.length))]
+    // What a hand is about just now.
+    const gripOf = (index, bench) => {
+        if (bench) return benchGrip[index]
+        if (photo.state.weight > .3) return 'pinch'
+        if (curtainHand.state.weight > .3 && curtainHand.state.side === index) return 'push'
+        if (windedWeight > .4) return 'edge'
+        return postures.state.weight > .35 ? museumPostureGrip(postures.state.name, postures.state.leads === index) : 'rest'
+    }
+    const poseChange = createMuseumPoseChange(scene, bones, pose)
     const riderMotion = { forwardSpeed: 0, yawRate: 0, acceleration: 0, amount: 1 }
     let crouchWeight = 0
+    let windedWeight = 0
+    // Not everyone bends over to get their breath back.
+    const stoops = seed * 7 % 1 < .7
     let walkWeight = 0
     let runWeight = 0
     let jogWeight = 0
     const easePace = createMuseumPace()
     // The stride holds still in the air, so a running jump keeps its split.
     let airHold = 0
+    let shorten = 1
     let emoteWeight = 0
     let lastEmote = null
     let recentPace = 0
@@ -373,11 +294,12 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             return { radius, lowest, top }
         },
         update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, height = 0, windup = 0, reducedMotion,
-            emote, canBlendEmote, tightSpace, viewer, art = null, crouch = 0, bench = null, secondary = true }) {
+            emote, canBlendEmote, tightSpace, company = null, art = null, crouch = 0, bench = null, secondary = true, cold = false, groundAt = null, ground = 0, curtain = Infinity, brush = 1, distant = false, photograph = null }) {
             // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
+            stepMuseumLacing()
             const sitting = riding ? 'chair' : bench ? 'bench' : null
             if (portal || reducedMotion) poseChange.cancel()
-            else if (seen && sitting !== wasSitting) poseChange.capture()
+            else if (seen && sitting !== wasSitting) poseChange.capture({ seat: sitting ? 'down' : 'up', chair: (sitting || wasSitting) === 'chair' })
             else if (seen && lastEmote && !sitting && museumEmoteCutShort(lastEmote, emote)) {
                 // Off the floor (or out of a flip) in one scramble; otherwise the legs come back as the arms do.
                 if (museumEmoteOnFloor(lastEmote.emote)) poseChange.capture({ seconds: .46, dip: 0 })
@@ -388,6 +310,9 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             face.clearHeadOffset()
             emoteBlend.clear()
             emoteDetail.clear()
+            fingers.clear()
+            curtainHand.clear()
+            photo.clear()
             jumpDetail.clear()
             crouchDetail.clear()
             riderDetail.clear()
@@ -434,9 +359,11 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 runWeight = MathUtils.damp(runWeight, walkOnly ? 0 : museumRunWeight(speed), 5, delta)
                 // Slowing right down keeps the jog's stride until the feet settle, rather than breaking into a walk for two frames.
                 if (walkOnly || speed > 0.85) jogWeight = MathUtils.damp(jogWeight, walkOnly ? 0 : museumJogWeight(speed), 8, delta)
+                // Creeping and backing away are done in smaller steps.
+                shorten = MathUtils.damp(shorten, (1 - .4 * Math.min(1, crouch)) * (locomotion.state.backward ? .8 : 1) * (1 - .3 * Math.abs(Math.sin(locomotion.state.slide))), 8, delta)
                 // One shared cycle: the cadence and stride both grow with speed, so a planted foot keeps pace with the floor.
                 const pace = (locomotion.state.backward ? -1 : 1)
-                    * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle, jogWeight, jogging.cycle) / steps.stride(onFloor * walkWeight), 3.2) * (1 - airHold)
+                    * Math.min(museumGaitRate(speed, walkCycle, runWeight, 0.45 / walkDuration, running.cycle, jogWeight, jogging.cycle) / steps.stride(onFloor * walkWeight, shorten), 3.2) * (1 - airHold)
                 const rate = easePace(pace, delta)
                 walk.setEffectiveWeight(walkWeight * (1 - jogWeight) * (1 - runWeight)).setEffectiveTimeScale(rate * walkDuration)
                 jog.setEffectiveWeight(walkWeight * jogWeight * (1 - runWeight))
@@ -461,16 +388,18 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             const changedSeat = wasSitting !== sitting
             if (changedSeat) riderDetail.reset()
             if (changedSeat || portal) runMotion.reset()
+            // Put onto the seat or off it: not a sudden dash.
+            if (changedSeat) locomotion.reset()
             wasSitting = sitting
             const seatedPose = Boolean(sitting)
             const bodyMotion = MathUtils.smoothstep(speed, 0.08, riding ? 1.7 : 0.63)
             const idleWeight = !emote ? 1 : GESTURES.has(emote.emote.id) ? .28 : 0
             // Breathing, weight shifts and the hair spring only read up close.
-            if (secondary) idleDetail.update(delta, reducedMotion || portal || airborne || tightSpace ? 0 : idleWeight * (1 - bodyMotion) ** 2, seatedPose)
+            if (secondary) idleDetail.update(delta, reducedMotion || portal || airborne || tightSpace ? 0 : idleWeight * (1 - bodyMotion) ** 2, seatedPose, speed, locomotion.state.beside)
             compact = tightSpace && !portal ? Math.min(1, compact + delta * 12) : Math.max(0, compact - delta * 7)
             emoteWeight = MathUtils.damp(emoteWeight, emote ? (GESTURES.has(emote.emote.id) ? .6 : 1) : 0, 8, delta)
             const seatedEyes = riding ? seatEyeHeight : bench ? benchPose.eyeHeight(bench.seatY) : eyeHeight
-            locomotion.update(delta, { riding: seatedPose, emoteWeight, portal, viewer, art: reducedMotion ? null : art, eyeHeight: seatedEyes })
+            locomotion.update(delta, { slides: secondary && crouch < .5, riding: seatedPose, emoteWeight, portal, company: reducedMotion ? null : company, art: reducedMotion ? null : art, eyeHeight: seatedEyes })
             // Hips face the travel direction; the spine and head turn back to the view.
             scene.rotation.y = locomotion.state.stride
             // Shoes keep their place on the floor, mid-stride and standing, and step to catch up.
@@ -479,6 +408,10 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             footing.standing = 1 - walkWeight
             footing.braking = braking
             footing.cycle = strides
+            footing.shorten = shorten
+            footing.slide = locomotion.state.slide
+            footing.floor = groundAt
+            footing.ground = ground
             footing.vx = locomotion.state.vx
             footing.vz = locomotion.state.vz
             steps.update(delta, onFloor * (1 - emoteWeight), footing)
@@ -489,17 +422,35 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 riderMotion.acceleration = locomotion.state.acceleration
                 riderMotion.amount = (1 - emoteWeight) * (emote ? 0 : 1)
                 riderDetail.update(delta, riderMotion)
+                // Rockets lit: the face shows it.
+                const thrill = reducedMotion ? 0 : riderDetail.state.drive.brace
+                if (company && thrill > .05) {
+                    company.smile = Math.max(company.smile, thrill)
+                    company.brow = Math.max(company.brow, .9 * thrill)
+                }
             }
             // An emote, a seat or a portal stands the body up.
             crouchWeight = seatedPose || portal ? 0 : crouch * (1 - emoteWeight)
             // Hands behind the back, to the chin: what a visitor does while they look.
-            postures.update(delta, secondary && !seatedPose && !portal && !emote && !airborne && !windup && !tightSpace && !reducedMotion
-                ? (1 - bodyMotion) * (1 - crouchWeight) * (1 - emoteWeight) : 0)
+            postures.update(delta, (secondary || distant) && photograph === null && !seatedPose && !portal && !emote && !airborne && !windup && !tightSpace && !reducedMotion
+                ? (1 - bodyMotion) * (1 - crouchWeight) * (1 - emoteWeight) : 0, company?.talk ?? 0, !secondary)
             // Wind-up, take-off, flight and landing (museumAvatarJump).
-            const jumpCrouch = jumpDetail.update(delta, { airborne, windup, speed, enabled: !seatedPose && !portal && !emote })
+            // A picture is leapt into and out of: the legs do as in a jump, the arms reach ahead.
+            const jumpCrouch = jumpDetail.update(delta, { airborne: airborne || portal, windup, speed, enabled: !seatedPose && !emote })
+            // Stopping after a long sprint: hands on the knees until the worst is over.
+            windedWeight = MathUtils.damp(windedWeight, stoops && secondary && !seatedPose && !portal && !emote && !airborne && !reducedMotion && speed < .25
+                ? MathUtils.smoothstep(idleDetail.state.effort, .58, .74) : 0, speed < .25 ? 4.5 : 12, delta)
+            const stooped = .4 * windedWeight
             // The jump's crouch swings its own arms rather than resting the hands on the knees; so does creeping along.
-            const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jumpCrouch), compact, jumpCrouch > crouchWeight ? 0 : 1 - .85 * walkWeight)
-            jumpDetail.pose(height, compact)
+            const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jumpCrouch, stooped), compact,
+                jumpCrouch > Math.max(crouchWeight, stooped) ? 0 : stooped > crouchWeight ? windedWeight * 2.4 : 1 - walkWeight,
+                jumpCrouch > crouchWeight ? 0 : walkWeight, .42 * windedWeight)
+            jumpDetail.pose(height, compact, portal ? 0 : 1)
+            photo.update(delta, secondary && !seatedPose && !portal && !emote && !airborne && !tightSpace && !reducedMotion && speed < .2 ? photograph : null)
+            curtainHand.update(delta, seatedPose || portal || emote || airborne ? Infinity : curtain, brush)
+            // Run, and they are fists already; push a wheel, and the rider's drive has them.
+            if (secondary) fingers.update(delta, reducedMotion || portal || emote || (riding && speed > .15) ? 0 : 1 - runWeight * walkWeight,
+                gripOf(0, bench), gripOf(1, bench), seatedPose ? 0 : walkWeight)
             if (emote?.emote.speed) {
                 danceVelocity.set(
                     MathUtils.damp(danceVelocity.x, motionX, 19, delta), 0,
@@ -510,7 +461,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             else if (!riding && !portal) emoteDetail.compact(compact)
             emoteBlend.update(emote, delta, canBlendEmote && !changedSeat)
             face.update(delta, riding ? MathUtils.smoothstep(speed, 0.4, 5) : walkWeight, portalReach, reducedMotion, emote,
-                locomotion.state.gazeYaw, locomotion.state.gazePitch, postures.state)
+                locomotion.state.gazeYaw, locomotion.state.gazePitch, postures.state, reducedMotion ? null : company, secondary)
             const releasedRenegade = emoteBlend.releasing?.id === 'renegade'
             if (!riding && (releasedRenegade || (emote?.emote.id === 'renegade' && emoteBlend.releasing))) {
                 emoteDetail.clearDanceTransition(releasedRenegade ? emoteBlend.releaseWeight : 0)
@@ -531,8 +482,9 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             if (changedSeat || portal) cloth.reset()
             cloth.update(delta, secondary && !seatedPose && !portal
                 ? (1 - MathUtils.smoothstep(crouchWeight, 0, .6)) * (1 - emoteWeight) : 0)
-            poseChange.update(delta)
+            poseChange.update(delta, sitting ? 0 : speed)
             seen = true
+            winter.update(delta, cold, speed, idleDetail.state.effort, secondary && !portal && !reducedMotion)
             // Catchlights are sub-pixel past full detail; skip their draws.
             glints.update(secondary ? face.closed ?? 0 : 1)
             return seatedPose ? seatedEyes : eyeHeight - crouchDrop
@@ -540,6 +492,8 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
         contacts: ['LeftToeBase', 'RightToeBase', 'Hips', 'Spine2', 'Head', 'LeftHand', 'RightHand'].map(name => bones[name]),
         dispose() {
             hair.dispose()
+            winter.dispose()
+            photo.dispose()
             cloth.dispose()
             skeletons.forEach(skeleton => skeleton.dispose())
         },

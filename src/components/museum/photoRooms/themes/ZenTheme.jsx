@@ -12,10 +12,12 @@ import { museumSeason } from '../../../../utils/museumDaylight'
 import { likelyRoomQuality, prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { asset, bake, board, compose, craggy, merge, part, pick, taperedTube, underside } from './forestZenGeometry'
 import { ZEN_AIR, crownTexture, leafBall, windyFoliage } from './forestFoliage'
-import { SEASON, dye, paleTexture, snowLaden } from './forestSeasons'
+import { SEASON, dye, ladenTexture, paleTexture, snowLaden } from './forestSeasons'
 import { FallingLeaves, Fireflies, GroundMist } from './ForestAir'
-import { SettledSnow } from './SettledSnow'
-import { zenSnow } from './zenDrifts'
+import { WinterGround } from './WinterGround'
+import { SeasonScene } from './SeasonScene'
+import { prebuildSeason, zenSeason } from './seasonRooms'
+import { zenWinter } from './zenDrifts'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
 import { detailed } from './roomSurfaces'
@@ -248,7 +250,7 @@ const bambooLeafTexture = () => paintedTexture('zen-bamboo-leaves', 512, (contex
 // The grove beyond the planted stalks, painted on a ring: stalks crowding
 // back into green shade under a ragged crown of leaves (clear above it).
 const groveTexture = () => {
-    const texture = paintedTexture('zen-grove-2', 1024, (context, size, random) => {
+    const texture = paintedTexture(`zen-grove-${SEASON.snow ? 'snow' : 'green'}`, 1024, (context, size, random) => {
         context.clearRect(0, 0, size, size)
         const crown = x => size * (0.16 + 0.05 * Math.sin(x / size * Math.PI * 2 * 3 + 1) + 0.03 * Math.sin(x / size * Math.PI * 2 * 11))
         const depth = context.createLinearGradient(0, size * 0.2, 0, size)
@@ -284,6 +286,20 @@ const groveTexture = () => {
                 context.translate(x + dx, y)
                 context.rotate(angle)
                 context.beginPath(); context.ellipse(length / 2, 0, length / 2, 1.4, 0, 0, Math.PI * 2); context.fill()
+                context.restore()
+            }
+        }
+        // A night's snow along the sprays, thickest on the crown.
+        if (SEASON.snow) for (let index = 0; index < 5200; index += 1) {
+            const x = random() * size
+            const y = crown(x) + Math.pow(random(), 1.9) * size * 0.5
+            const length = 5 + random() * 12
+            context.fillStyle = pick(random, ['#f4f8ff', '#dfe8f4', '#c4d2e4', '#ffffff'])
+            for (const dx of [-size, 0, size]) {
+                context.save()
+                context.translate(x + dx, y)
+                context.rotate((random() - 0.5) * 1.1 + 0.25)
+                context.beginPath(); context.ellipse(length / 2, 0, length / 2, 1.7, 0, 0, Math.PI * 2); context.fill()
                 context.restore()
             }
         }
@@ -451,17 +467,17 @@ const padTexture = () => paintedTexture('zen-lilypad-2', 256, (context, size, ra
 
 // ------------------------------------------------------------- materials
 
-// The cherry flowers in spring and summer, turns gold in autumn and stands
+// The cherry flowers in spring, is green in summer, turns gold in autumn and stands
 // under snow in winter; the maples open green in spring.
-const inFlower = !SEASON.leaves && !SEASON.snow
+const inFlower = SEASON.blossom
 const blossomPicture = () => inFlower ? blossomTexture() : paleTexture('forest-crown', crownTexture(), { keep: 0.1 })
 const maplePicture = () => SEASON.blossom ? paleTexture('zen-maple', mapleTexture()) : mapleTexture()
-const CHERRY = { autumn: [['#f0a020', '#ffd04a'], ['#e8741c', '#f6b430'], ['#f2bc34', '#dc6a20']], winter: [['#e6eef6', '#ffffff', 0.9], ['#dce8f4', '#f4f8fc', 0.8]] }[SEASON.season]
+const CHERRY = { summer: [['#6fa63c', '#a4cc5a'], ['#5c9434', '#8cbc4c'], ['#7ab044', '#b4d668']], autumn: [['#f0a020', '#ffd04a'], ['#e8741c', '#f6b430'], ['#f2bc34', '#dc6a20']], winter: [['#e6eef6', '#ffffff', 0.9], ['#dce8f4', '#f4f8fc', 0.8]] }[SEASON.season]
 const MAPLES = { spring: [['#b8ea3a', '#dcf870', 0.45], ['#96d832', '#ccf05c', 0.4], ['#c8ee4c', '#f0b858', 0.4]], winter: [['#e6eef6', '#ffffff', 0.7], ['#d6e2ee', '#f4f8fc', 0.6]] }[SEASON.season]
 // What lies on the sand under the cherry: [colours, how many times the summer's, how far it reaches, size].
 const UNDER_CHERRY = {
     spring: [['#f08ab0', '#f8b4cc', '#e8709c', '#ffd6e4', '#f49cbc'], 3.4, 5.6, 2],
-    summer: [['#f7c6d6', '#fbe0ea', '#f2a7c0', '#ffffff', '#ead0d8'], 1, 3.8, 1],
+    summer: [['#7a9a44', '#a8b85a', '#5f8434'], 0.12, 3.8, 1.6],
     autumn: [['#f0a020', '#e87a1c', '#ffcc40', '#c85a18', '#d89a28'], 1.5, 4.8, 2.3],
     winter: [['#ffffff', '#eef4fa'], 0.2, 3, 1],
 }[SEASON.season]
@@ -474,7 +490,7 @@ const UNDER_MAPLES = {
 // The leaves in the air round each: [shape, colour, other colour, share].
 const FALLING = {
     spring: { cherry: ['petal', '#f59abc', '#ffd8e6', 1.5], maples: ['maple', '#b8dc4a', '#e8d070', 0.3] },
-    summer: { cherry: ['petal', '#f7bfd2', '#fff2f6', 1], maples: ['maple', '#d8402a', '#ff9a44', 1] },
+    summer: { cherry: ['leaf', '#8ab84c', '#c8d870', 0.12], maples: ['maple', '#d8402a', '#ff9a44', 1] },
     autumn: { cherry: ['leaf', '#f0a020', '#ffd04a', 0.6], maples: ['maple', '#d8242a', '#ff8a34', 1.6] },
     winter: { cherry: ['petal', '#ffffff', '#eef4fa', 0.3], maples: ['petal', '#ffffff', '#eef4fa', 0.4] },
 }[SEASON.season]
@@ -502,7 +518,7 @@ const MATERIALS = {
     get maple() { return this._maple ??= windyFoliage(maplePicture(), { air: ZEN_AIR, bend: [0.04, 1, 0.05], through: 0.9 }) },
     // Tall canes lean and spring back from the root, their leaves with them.
     get stalk() { return this._stalk ??= windyFoliage(bambooTexture('zen-bamboo-stalk', [1, 7], false), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.12 }, { roughness: 0.42 }) },
-    get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }, SEASON.snow ? { color: new THREE.Color(1.9, 1.5, 3.2) } : {}) },
+    get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(SEASON.snow ? ladenTexture('zen-bamboo', bambooLeafTexture(), 4) : bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }) },
     get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
     get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: '#18262a', emissiveMap: groveTexture(), emissiveIntensity: 1.6 }) },
     get fence() { return this._fence ??= staggered(new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' })) },
@@ -1336,7 +1352,7 @@ function buildBamboo(theme, quality) {
         const count = quality === 'high' ? 240 : 100
         // Young canes bright, old ones straw or bluish, those at the back sunk in shade.
         const greens = ['#f4e8c8', '#ffeec0', '#d8dcc0', '#ffe0a8', '#c8d4c8', '#fff4d4'].map(colour => new THREE.Color(colour))
-        const sprays = ['#fff8dc', '#f0ecc8', '#dce0c0', '#ffeeb8'].map(colour => new THREE.Color(colour))
+        const sprays = (SEASON.snow ? ['#ffffff', '#f0f6ff', '#dce8f4', '#f4f4f0'] : ['#fff8dc', '#f0ecc8', '#dce0c0', '#ffeeb8']).map(colour => new THREE.Color(colour))
         for (let index = 0; index < count; index += 1) {
             let x
             let z
@@ -1610,12 +1626,20 @@ const snowLayout = theme => {
         bridge: bridge && { x: bridge.position[0], z: bridge.position[2], length: bridge.size[0] - 0.2, archAt: BRIDGE_ARCH },
         lanterns: obstacles.slice(2, 6).map(({ position: [x, , z] }) => [x, z]), fence: { half, back: -theme.length - 0.3, front: 0.9, high: 1.94 },
         banked: [1, 2, 3, 4, 5, 6, 7, 13, 14, 15, 16, 17, 18, 19, 20, 21].filter(index => obstacles[index]).map(index => { const { position: [x, , z], size: [w, , d] } = obstacles[index]; return index > 1 && index < 6 ? [x, z, 0.4, 0.4, 0.4] : [x, z, w, d] }),
+        rocks: () => zenStones(theme, true).stones, maples: [13, 14].map(index => obstacles[index].position).map(([x, , z]) => [x, z]), cherry: [obstacles[1].position[0], obstacles[1].position[2]],
+        clear: [[obstacles[0].position[0], obstacles[0].position[2], obstacles[0].size[0] / 2, obstacles[0].size[2] / 2]], stones: Array.from({ length: 15 }, (_, index) => [Math.sin(index * 0.7) * 0.6, -3.0 - index * 1.27, 0.5]),
         open: [[4.6, -3.4, 3.4, 2], [-9.9, -11.5, 2, 5], [9.4, -9.8, 3, 4.4], [3.6, -12.4, 3.2, 1.8], [-4.2, -18.6, 2.8, 1.8], [9.6, -21.4, 2.8, 2.4]] }
 }
+
+// (Phones draw no shade: open snow would wash out.)
+const unshaded = () => 0.86
+const winterOf = (theme, quality) => zenWinter(`${theme.id}:${quality}`, quality, () => snowLayout(theme))
 
 export default function ZenTheme({ world, theme, photo, quality, visible }) {
     const obstacles = theme.obstacles
     const season = useSeason()
+    const winter = useMemo(() => season.snow ? winterOf(theme, quality) : null, [season, theme, quality])
+    const dressed = useMemo(() => zenSeason(quality, () => snowLayout(theme)), [theme, quality])
     const skyRef = useRef(null)
     const glowsRef = useRef(null)
     const firefliesRef = useRef(null)
@@ -1661,7 +1685,8 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         <mesh name="sand" material={sand} geometry={sandShape} position={[0, 0, -14]} />
         <mesh material={earth} geometry={earthShape} position={[0, -0.02, -14]} />
         <Stones theme={theme} winter={season.snow} />
-        {season.snow && <SettledSnow shape={zenSnow(theme.id, () => snowLayout(theme))} />}
+        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} />}
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#dcdee6" dim={quality === 'high' ? null : unshaded} />}
         <ZenLanterns lanterns={lanterns} scope={world} active={visible} garden={garden} />
         {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} bamboo={MATERIALS.fence} garden={garden} />}
         {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} bamboo={MATERIALS.fence} stoneMaterial={MATERIALS.pebble} />}
@@ -1690,10 +1715,11 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
 
 // Built in idle time while the visitor is still on the other side of the
 // print (this module is fetched ahead, on the approach).
-prebuildWhenIdle([...(museumSeason().snow ? [() => { const theme = museumPhotoTheme('zen'); zenSnow(theme.id, () => snowLayout(theme)) }] : []), sandTexture, groveTexture, stoneTexture, woodTexture, () => zenStones(museumPhotoTheme('zen'), museumSeason().snow),
+prebuildWhenIdle([...(museumSeason().snow ? ['field', 'solid', 'prints', 'lights'].map(piece => () => winterOf(museumPhotoTheme('zen'), likelyRoomQuality())[piece]()) : []), sandTexture, groveTexture, stoneTexture, woodTexture, () => zenStones(museumPhotoTheme('zen'), museumSeason().snow),
     ...[[buildBamboo, 'bamboo'], [buildTrees, 'trees']].map(([build, key]) => () => {
         const theme = museumPhotoTheme('zen')
         prebuilt(`zen-${key}:${theme.id}:${likelyRoomQuality()}`, () => build(theme, likelyRoomQuality()))
     }),
     () => { const bridge = museumPhotoTheme('zen').obstacles[11]; prebuilt(`zen-bridge:${bridge.position}:${bridge.size}`, () => buildBridge(bridge)) },
     () => prebuilt('zen-bamboo-shapes', bambooShapes), () => prebuilt('zen-pavilion', pavilionFrame)])
+prebuildSeason('zen', () => zenSeason(likelyRoomQuality(), () => snowLayout(museumPhotoTheme('zen'))))

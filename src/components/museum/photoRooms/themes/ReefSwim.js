@@ -102,6 +102,7 @@ export function stepSchool(school, t, dt, threats, calm = false) {
         }
         for (let which = 0; which < threats.length; which += 1) {
             const threat = threats[which]
+            if (!threat.reach) continue
             const dx = at[x] - threat.x
             const dy = at[y] - threat.y
             const dz = at[z] - threat.z
@@ -111,6 +112,19 @@ export function stepSchool(school, t, dt, threats, calm = false) {
                 fright = Math.max(fright, f)
                 ax += dx * f; ay += dy * f; az += dz * f
             }
+        }
+        // Somebody standing quite still is worth a look: the bolder third drift in, and hang there.
+        for (let which = 0; which < threats.length; which += 1) {
+            const { lure = 0, x: vx, y: vy, z: vz } = threats[which]
+            // (Nearly all of them, when there is something going on.)
+            if (!lure || own[i] > (lure > 1 ? 0.85 : 0.36)) continue
+            const dx = vx - at[x]
+            const dy = vy - at[y]
+            const dz = vz - at[z]
+            const d = Math.hypot(dx, dy, dz) + 0.05
+            if (d > 11 || d < 1.5) continue
+            const f = lure * 3.4 * Math.min(1, (d - 1.5) / 3) * (1 - d / 11) / d
+            ax += dx * f - move[x] * lure * 0.5; ay += dy * f; az += dz * f - move[z] * lure * 0.5
         }
         // Never through the glass, the sand or each other's surface.
         const ex = at[x] / GLASS.rx

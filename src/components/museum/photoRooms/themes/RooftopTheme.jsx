@@ -14,10 +14,17 @@ import { box, partsBuilder } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites } from './DriveInRooftopMerged'
 import { LightStrings, NeonSign, WetMirror } from './DriveInRooftopMotion'
 import RooftopLife from './RooftopLife'
+import { PropBurst } from './PropBurst'
+import { WinterGround } from './WinterGround'
+import { SeasonScene } from './SeasonScene'
+import { prebuildSeason, rooftopSeason } from './seasonRooms'
+import { prebuildRooftopWinter, rooftopWinter } from './rooftopSnow'
+import { SEASON } from './forestSeasons'
 import { Expressway, Searchlights } from './RooftopTraffic'
 import { FAN_SPEED, cooling, inTheRoad } from './RooftopMotion'
 import { detailed } from './roomSurfaces'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { prefersReducedMotion, useRoomLights, useSeason } from './roomLife'
 
 // Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
@@ -332,7 +339,10 @@ const withRelief = (map, options, extra = {}) => new THREE.MeshStandardMaterial(
 // solid corners and a parapet crown, darker toward the street; rooms lit at
 // random, warm or cool, with the night haze folded in. Roofs show gravel,
 // a rim and their plant boxes (the small blocks).
+// Snow on the city's roofs, ledges and sills in winter.
+const WHITE_ROOFS = `const float snowed = ${SEASON.snow ? '1.0' : '0.0'}; const vec3 citySnow = vec3(0.86, 0.9, 0.98);`
 const CITY = /* glsl */`
+${WHITE_ROOFS}
 uniform float time; uniform vec3 haze; uniform vec3 sky; uniform float day; uniform float rain;
 varying vec3 vWorld; varying vec3 vLocal; varying vec3 vSize; varying vec3 vNormalLocal; varying float vSeed;
 ${GLSL_NOISE}
@@ -355,7 +365,9 @@ void main() {
         float rim = 1.0 - step(0.45, min(edge.x, edge.y));
         float gravel = 0.8 + 0.25 * kitNoise(vLocal * 1.7 + vSeed * 40.0) - 0.15 * step(0.7, kitNoise(vLocal * 0.25 + 3.0));
         vec3 roof = mix(vec3(0.27, 0.27, 0.28), vec3(0.45, 0.44, 0.42), rim) * gravel;
-        colour = mix(night * (1.0 + rim), roof * mix(vec3(1.0), sky, 0.2), day);
+        float lying = snowed * smoothstep(0.24, 0.42, kitNoise(vLocal * 0.55 + vSeed * 17.0) + 0.3 * rim);
+        roof = mix(roof, citySnow, lying);
+        colour = mix(mix(night * (1.0 + rim), vec3(0.12, 0.11, 0.19), lying), roof * mix(vec3(1.0), sky, 0.2), day);
     } else {
         vec2 facade = vec2(abs(n.x) > 0.5 ? vLocal.z : vLocal.x, vWorld.y);
         float across = abs(n.x) > 0.5 ? vSize.z : vSize.x;
@@ -437,6 +449,9 @@ void main() {
         colour = mix(colour, glass * 1.4 * flicker * level * blind * lamp, window * bars * lit * (1.0 - 0.45 * day));
         // The bulkhead door's lamp, a warm spot at night.
         colour += vec3(1.0, 0.72, 0.42) * plain * step(0.5, h2) * (1.0 - day) * smoothstep(0.35, 0.0, length(vec2(facade.x - doorX, top - min(2.4, vSize.y * 0.85))));
+        // Lying on the sills and storey ledges, and hanging over the crown.
+        float shelf = snowed * max(max(sill, ledge), step(vSize.y - 0.45 - 0.4 * kitNoise(vec3(facade.x * 0.8, vSeed * 9.0, 1.0)), top)) * (1.0 - smoothstep(0.12, 0.3, pixel) * 0.6);
+        colour = mix(colour, mix(vec3(0.13, 0.12, 0.2), citySnow * mix(vec3(1.0), sky, 0.2), day), shelf);
         colour *= canyon;
     }
     colour *= light;
@@ -471,12 +486,15 @@ void main() {
     gl_Position = projectionMatrix * viewMatrix * world;
 }`
 const CITY_PROP = /* glsl */`
+${WHITE_ROOFS}
 uniform vec3 haze; uniform vec3 sky; uniform float day; uniform float rain;
 varying vec3 vWorld; varying vec3 vNormalWorld; varying vec3 vColour;
 void main() {
     vec3 n = normalize(vNormalWorld);
     float light = 0.55 + 0.35 * max(n.y, 0.0) + 0.12 * n.x;
-    vec3 colour = mix(vColour * 0.07, vColour * mix(vec3(1.0), sky, 0.2), day) * light;
+    // (The great fir shakes most of it off.)
+    float lying = snowed * smoothstep(0.35, 0.6, n.y) * (1.0 - 0.85 * step(vColour.r * 1.5, vColour.g));
+    vec3 colour = mix(mix(vColour * 0.07, vec3(0.12, 0.11, 0.19), lying), mix(vColour, citySnow, lying) * mix(vec3(1.0), sky, 0.2), day) * light;
     // Colours past white are lamps and lit windows.
     float bright = max(vColour.r, max(vColour.g, vColour.b));
     if (bright > 1.2) colour = mix(vColour * 0.42, vec3(0.35, 0.38, 0.42) + vColour * 0.08, day);
@@ -523,7 +541,16 @@ function cityProps() {
     const kept = Array.from({ length: normal.count / 3 }, (_, face) => face).filter(face => normal.getY(face * 3) > -0.5)
     wall.setIndex(kept.flatMap(face => [face * 3, face * 3 + 1, face * 3 + 2]))
     parapet.add('p', wall, [0, 0, 0], [0, 0, 0], 1, '#5a5660')
-    return { tank: tank.build().p, farTank: farTank.build().p, mast: mast.build().p, parapet: parapet.build().p }
+    // The great fir on another roof at the end of the year (its lights are rooftopSnow's).
+    const fir = partsBuilder()
+    // (Steep tiers, whose slopes the city's snow leaves green, and a white skirt under each.)
+    for (let tier = 0; tier < 8; tier += 1) {
+        const wide = 0.3 * (1 - tier / 8) ** 0.86 + 0.012
+        fir.add('p', new THREE.CylinderGeometry(wide * 0.3, wide, 0.2, 13, 1, true), [0, 0.18 + tier * 0.108, 0], [0, tier * 1.3, 0], 1, tier % 2 ? '#2a5a38' : '#214c30')
+        fir.add('p', new THREE.CylinderGeometry(wide * 0.98, wide * 1.03, 0.014, 13, 1, true), [0, 0.082 + tier * 0.108, 0], [0, tier * 1.3, 0], 1, '#dfe8f4')
+    }
+    fir.add('p', new THREE.CylinderGeometry(0.03, 0.035, 0.1, 7), [0, 0.03, 0], [0, 0, 0], 1, '#3a2a1c')
+    return { fir: fir.build().p, tank: tank.build().p, farTank: farTank.build().p, mast: mast.build().p, parapet: parapet.build().p }
 }
 
 // Near towers that rise past this roof, each carrying a big neon sign.
@@ -534,6 +561,7 @@ const NEIGHBOURS = [
     { position: [28, -30, -60], size: [14, 74, 14], sign: { text: 'ARCADE', colour: '#7dff9a', face: [0, 1], at: [0, 8.4, 0], size: [10, 2.8], letter: 1.45, faults: [0] } },
 ]
 
+const GREAT_FIR = [{ position: [28, 6.4, -58], scale: 18 }]
 const NIGHT_HAZE = new THREE.Color('#2a1736')
 const BOX = new THREE.BoxGeometry(1, 1, 1)
 function City({ quality, life }) {
@@ -634,6 +662,7 @@ function City({ quality, life }) {
         <Instances geometry={props.farTank} material={propMaterial} items={farTanks} />
         <Instances geometry={props.mast} material={propMaterial} items={masts} />
         <Instances geometry={props.parapet} material={propMaterial} items={parapets} />
+        {SEASON.festive && <Instances geometry={props.fir} material={propMaterial} items={GREAT_FIR} />}
         <Expressway uniforms={material.uniforms} fragment={CITY_PROP} quality={quality} />
         <Searchlights life={life} />
         <GlowSprites items={glows.beacons} map={beaconMap()} renderOrder={0} />
@@ -797,6 +826,9 @@ function fanBlades(radius) {
     under.dispose()
     return both
 }
+// What a kick knocks off the lid: the snow on it, the leaves or petals blown onto it, a season's dust.
+const KNOCKED = { winter: ['#f4f8ff', null, 110], autumn: ['#e87a1c', '#b8301c', 46], spring: ['#ffc0d4', '#ffe4ec', 60], summer: ['#b8a488', '#d8c8a8', 40] }[SEASON.season]
+const LID_SPREAD = [1.35, 0.06, 0.95]
 function Hvac({ obstacle, grid, scope, active, id }) {
     const [x, , z] = obstacle.position
     const [width, , depth] = obstacle.size
@@ -804,12 +836,14 @@ function Hvac({ obstacle, grid, scope, active, id }) {
     const speed = useRef(FAN_SPEED)
     const kicked = useRef(-Infinity)
     const body = useRef(null)
+    const knocked = useRef(null)
     useMuseumProp({
         id: `rooftop-fan-${id}`, scope, active, radius: Math.max(width, depth) * 0.45, position: [x, 1.0, z],
         label: 'Kick the fan',
         onUse: () => {
             if (seconds() - kicked.current < 0.6) return false
             kicked.current = seconds()
+            knocked.current?.fire()
             speed.current = Math.min(speed.current + 26, 40)
             playMuseumSound('thud', { at: [x, 0.5, z] })
             playMuseumSound('whoosh', { at: top, volume: 0.6 })
@@ -836,14 +870,14 @@ function Hvac({ obstacle, grid, scope, active, id }) {
         // A shudder for half a second after the kick.
         const since = seconds() - kicked.current
         if (body.current) {
-            const shake = since < 0.5 ? (1 - since / 0.5) ** 2 : 0
+            const shake = since < 1.1 ? (1 - since / 1.1) ** 2 : 0
             const start = seconds() - started.current
             const lurch = start < 0.7 ? (1 - start / 0.7) ** 2 : 0
             // A faint shiver while the fan passes through the speed the casing hums at.
             const hum = Math.exp(-((speed.current - 4.6) ** 2) * 0.9)
             const t = clock.elapsedTime
-            body.current.position.x = (shake ? Math.sin(since * 70) * 0.018 * shake : 0) + (lurch ? Math.sin(start * 48) * 0.007 * lurch : 0) + 0.0016 * hum * Math.sin(t * 88)
-            body.current.rotation.z = shake ? Math.sin(since * 55 + 1) * 0.012 * shake : 0
+            body.current.position.x = (shake ? Math.sin(since * 52) * 0.05 * shake : 0) + (lurch ? Math.sin(start * 48) * 0.007 * lurch : 0) + 0.0016 * hum * Math.sin(t * 88)
+            body.current.rotation.z = shake ? Math.sin(since * 39 + 1) * 0.032 * shake : 0
             body.current.rotation.y = lurch ? -Math.sin(start * 30) * 0.006 * lurch : 0
         }
     })
@@ -865,7 +899,9 @@ function Hvac({ obstacle, grid, scope, active, id }) {
         return built.build()
     }, [width, depth, radius])
     useLayoutEffect(() => () => Object.values(parts).forEach(geometry => geometry.dispose()), [parts])
-    return <group name={`hvac-${id}`} position={[x, 0, z]} rotation={[0, obstacle.rotationY, 0]}><group ref={body}>
+    return <group name={`hvac-${id}`} position={[x, 0, z]} rotation={[0, obstacle.rotationY, 0]}>
+        <PropBurst ref={knocked} at={[0, 1.66, 0]} kind="snow" count={KNOCKED[2]} spread={LID_SPREAD} reach={0.9} size={SEASON.leaves ? 1.9 : 1.2} color={KNOCKED[0]} colorB={KNOCKED[1]} />
+        <group ref={body}>
         <HvacDetails width={width} depth={depth} radius={radius} env={neonEnvironment()} />
         <mesh material={shell} position={[0, 0.8, 0]}><boxGeometry args={[width, 1.4, depth]} /></mesh>
         {/* Rails it stands on, a top lid and the fan in its shroud. */}
@@ -920,7 +956,7 @@ function Services({ quality }) {
         <Instances geometry={tube} material={yellow} items={[...parts.gas, ...parts.gasFlanges]} />
         <Instances geometry={unit} material={galvanised} items={parts.straps} />
         <RoofVents positions={parts.vents} env={neonEnvironment()} />
-        {parts.vents.map(([x, z], index) => index !== 1 && <Particles key={index} kind="ember" count={quality === 'high' ? 70 : 30} low={[x - 0.3, 0.9, z - 0.3]}
+        {parts.vents.map(([x, z], index) => index !== 1 && <Particles key={index} kind="ember" wind={0.9} count={quality === 'high' ? 70 : 30} low={[x - 0.3, 0.9, z - 0.3]}
             high={[x + 0.3, 4.6, z + 0.3]} size={0.75} speed={0.22} color="#6a5a78" opacity={0.28} additive={false} seed={9 + index} />)}
         <SatelliteDish position={[-10.6, 0, -25.4]} rotationY={0.6} env={neonEnvironment()} />
     </group>
@@ -1233,6 +1269,13 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     // `life` carries the levels to the city, the ripples and the wet roof.
     const season = useSeason()
     const life = useMemo(() => ({ day: 0, rain: 0, flash: 0, top: new THREE.Color(SKY.top), horizon: new THREE.Color(SKY.horizon), storm: new THREE.Color('#3a3f4c'), wet: { level: 1, rain: 0, signs: [1, 1, 1, 1], sky: new THREE.Color(0, 0, 0) } }), [])
+    const winter = useMemo(() => season.snow ? rooftopWinter(theme, quality, PUDDLES) : null, [season, theme, quality])
+    const dressed = useMemo(() => rooftopSeason(theme, quality), [theme, quality])
+    // The year's end lights hang on the lounge's circuit: the breaker takes them too.
+    const mains = useRef(1)
+    usePowered(grid, NEON.lounge, level => { mains.current = level })
+    const lampsByDay = useMemo(() => () => (1 - 0.6 * life.day) * mains.current, [life])
+    const snowByDay = useMemo(() => () => 1 - 0.36 * life.day, [life])
     const sky = useRef(null)
     const anchor = useRef(null)
     // Every shiny thing here mirrors a painted neon night: by day that fades
@@ -1284,11 +1327,13 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         <Crates env={neonEnvironment()} />
         {/* A neon box sign standing on the right parapet's coping. */}
         <LiveSign position={[half + 0.66, 1.96, -11]} grid={grid} env={neonEnvironment()} />
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} level={lampsByDay} tone="#bccadf" dim={snowByDay} />}
+        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} level={lampsByDay} />}
         {/* In winter the drizzle is a light snowfall. */}
         {season.snow
-            ? <Particles kind="snow" count={quality === 'high' ? 900 : 350} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.07} speed={0.7}
+            ? <Particles kind="snow" wind={1.4} count={quality === 'high' ? 900 : 350} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.07} speed={0.7}
                 color="#ffffff" opacity={0.8} additive={false} seed={17} />
-            : <Particles kind="rain" count={quality === 'high' ? 1600 : 600} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.55} speed={7}
+            : <Particles kind="rain" wind={0.9} count={quality === 'high' ? 1600 : 600} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.55} speed={7}
                 color="#9fb6d8" opacity={0.35} additive={false} seed={17} />}
     </group>
 }
@@ -1297,3 +1342,5 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
 // reflections, the painted roof and the city's roof props.
 prebuildWhenIdle([neonEnvironment, roofTexture, () => roofDetailTexture(PUDDLES), concreteTexture, stavesTexture, louvreTexture, lidTexture,
     () => prebuilt('roof-city-props', cityProps)])
+prebuildRooftopWinter(PUDDLES)
+prebuildSeason('rooftop', () => rooftopSeason(museumPhotoTheme('rooftop'), likelyRoomQuality()))

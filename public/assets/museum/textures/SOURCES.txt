@@ -20,9 +20,10 @@ Files: white_plaster_02_nor_gl_1k.jpg and white_plaster_02_rough_1k.jpg (legacy 
 
 Wood Floor PBR maps
 Files: wood_floor_nor_gl_1k.jpg and wood_floor_rough_1k.jpg (legacy delivery copies resized to 512px and JPEG-compressed)
-Files: wood_floor_diff_1024.jpg, wood_floor_nor_gl_1024.jpg and
-       wood_floor_rough_1024.jpg (original 1k resolution downloaded again on
-       2026-09-04; optimized JPEG, no normal-map chroma subsampling)
+Files: wood_floor_diff_1024.webp, wood_floor_nor_gl_1024.jpg and
+       wood_floor_rough_1024.webp (original 1k resolution downloaded again on
+       2026-09-04; normals as JPEG without chroma subsampling, color and
+       roughness as quality-88 WebP since 2026-12-23)
 Upgraded copies have new URLs because the website's asset cache is immutable.
 The gallery floor shader (src/utils/museumParquet.js) cuts herringbone, border
 and inlay boards out of this one scan, sampling each plank between the scan's
@@ -37,10 +38,10 @@ Source: https://polyhaven.com/a/american_walnut_veneer
 Author: Jenelle van Heerden / Poly Haven
 License: CC0, https://polyhaven.com/license
 Downloaded from the official Poly Haven API/CDN on 2026-09-04.
-Files: joinery_wood_albedo_512.jpg, joinery_wood_normal_512.jpg,
+Files: joinery_wood_albedo_512.webp, joinery_wood_normal_512.jpg,
        joinery_wood_roughness_512.jpg
-Matching source maps resized together from 1024px to 512px and JPEG-compressed.
-Continuous horizontal walnut grain, one-metre seamless source sample. This is
+Matching source maps resized together from 1024px to 512px and compressed
+(albedo quality-90 WebP, the others JPEG). Continuous horizontal walnut grain, one-metre seamless source sample. This is
 furniture veneer rather than flooring, so the joinery has no plank seams.
 Normal maps use OpenGL (+Y) convention; normal/roughness are linear data.
 
@@ -77,4 +78,5 @@ File: museum_wallpaper_oxblood_512.jpg (legacy seamless, evenly lit dark damask 
 
 Museum Wallpaper — Authored Oxblood Velvet
 Generated specifically for Ian Truong Photography with OpenAI image generation on 2026-08-29.
-File: museum_wallpaper_oxblood_authored_1024.jpg (original seamless oxblood velvet/damask albedo, 1024px JPEG delivery copy)
+File: museum_wallpaper_oxblood_authored_1024.webp (original seamless oxblood velvet/damask albedo, 1024px; quality-92 WebP made on
+2026-12-23 from the JPEG delivery copy it replaces)

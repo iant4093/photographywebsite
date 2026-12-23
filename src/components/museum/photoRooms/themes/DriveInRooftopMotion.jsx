@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { GLSL_NOISE, seeded } from '../kit'
 import { NEON_GLSL, neonGeometry } from './DriveInRooftopNeon'
 import { prefersReducedMotion } from './roomLife'
+import { ROOM_GUST, roomWindUniform } from './roomWind'
 
 // What moves in both the Starlight Drive-In and the Neon Rooftop: strings of
 // bulbs and bunting swinging in the wind, neon tubes that hum and stutter,
@@ -18,10 +19,11 @@ import { prefersReducedMotion } from './roomLife'
 // flap. `swing`: how far below that line, the strand's phase, and the way
 // across it (x, z); `hang`: how far below the wire, and a phase.
 const SWAY = /* glsl */`
+${ROOM_GUST}
 attribute vec4 swing; attribute vec3 hang;
 uniform float time; uniform float wind;
 vec3 swayed(vec3 p) {
-    float gust = 0.55 + 0.45 * sin(time * 0.37 + swing.y) * sin(time * 0.23 + swing.y * 0.4);
+    float gust = 0.16 + 0.95 * roomGust(p.xz, museumAmbientTime);
     float angle = wind * gust * (0.2 + 0.24 * sin(time * 1.55 + swing.y) + 0.07 * sin(time * 3.7 + swing.y * 2.3 + swing.x * 6.0));
     p.xz += swing.zw * sin(angle) * swing.x;
     p.y += (1.0 - cos(angle)) * swing.x;
@@ -139,7 +141,7 @@ export function LightStrings({ strands, name, halo = 0.75, opacity = 0.8, wind =
     const { strings, halos } = useMemo(() => stringGeometry(strands), [strands])
     const materials = useMemo(() => {
         const calm = prefersReducedMotion()
-        const uniforms = { time: { value: 0 }, wind: { value: calm ? 0 : wind }, level: { value: 1 }, light: { value: light ?? new THREE.Color(0.4, 0.4, 0.45) }, scale: { value: 400 }, halo: { value: halo }, opacity: { value: opacity } }
+        const uniforms = { museumAmbientTime: roomWindUniform, time: { value: 0 }, wind: { value: calm ? 0 : wind }, level: { value: 1 }, light: { value: light ?? new THREE.Color(0.4, 0.4, 0.45) }, scale: { value: 400 }, halo: { value: halo }, opacity: { value: opacity } }
         return {
             uniforms,
             string: new THREE.ShaderMaterial({
@@ -332,7 +334,8 @@ varying vec3 vWorld;
 ${GLSL_NOISE}
 float inside(vec2 p, vec2 h, float soft) { vec2 d = smoothstep(h + soft, h - soft, abs(p)); return d.x * d.y; }
 void main() {
-    if (distance(vWorld, cameraPosition) > 60.0) discard;
+    float away0 = distance(vWorld, cameraPosition);
+    if (away0 > 60.0) discard;
     // How wet: standing water in the puddles, patches of damp elsewhere.
     float pool = 0.0;
     for (int index = 0; index < PUDDLES; index++) {
@@ -345,15 +348,17 @@ void main() {
         pool = max(pool, 1.0 - smoothstep(0.62, 0.98, r));
     }
     float patches = smoothstep(0.3, 0.75, kitNoise(vec3(vWorld.xz * 0.42, 3.0)) * 0.7 + kitNoise(vec3(vWorld.xz * 1.9, 8.0)) * 0.3);
-    float grain = kitNoise(vec3(vWorld.xz * 26.0, 1.0));
+    float grain = away0 < 14.0 ? kitNoise(vec3(vWorld.xz * 26.0, 1.0)) : 0.5;
     float wet = max(pool, damp * (0.25 + 0.75 * patches) * (0.45 + 0.75 * grain) * (1.0 + rain));
-    if (wet < 0.004) discard;
     vec3 view = vWorld - cameraPosition;
     float away = length(view);
     view /= away;
+    // Damp ground looked down on gives back next to nothing: leave it before the dear part.
+    if (wet * (0.06 + 0.94 * pow(1.0 + view.y, 4.0)) < 0.014) discard;
     // The water's skin: slow ripples, livelier in rain; damp ground is rougher.
     vec2 wave = vec2(kitNoise(vec3(vWorld.xz * 3.1, time * 0.7)), kitNoise(vec3(vWorld.zx * 3.1 + 7.0, time * 0.7))) - 0.5;
-    wave += (vec2(kitNoise(vec3(vWorld.xz * 11.0, time * 2.6)), kitNoise(vec3(vWorld.zx * 11.0 + 3.0, time * 2.6))) - 0.5) * (0.25 + 2.2 * rain);
+    // (The finest ripples only show on standing water, or in rain.)
+    if (pool > 0.0 || rain > 0.25) wave += (vec2(kitNoise(vec3(vWorld.xz * 11.0, time * 2.6)), kitNoise(vec3(vWorld.zx * 11.0 + 3.0, time * 2.6))) - 0.5) * (0.25 + 2.2 * rain);
     wave *= mix(0.05, 0.022, pool);
     vec3 n = normalize(vec3(wave.x, 1.0, wave.y));
     vec3 ray = reflect(view, n);
@@ -398,7 +403,8 @@ void main() {
     // Standing water holds the sky, brokenly, however steeply it is looked into.
     // (Dark straight down, brighter toward its far side, and streaked by the ripples.)
     // (Under a bright sky the streaks would read as marble.)
-    float streaks = smoothstep(0.3, 0.8, kitNoise(vec3(vWorld.xz * vec2(1.3, 5.5) + wave * 30.0, time * 0.25)));
+    float streaks = 0.5;
+    if (pool > 0.0) streaks = smoothstep(0.3, 0.8, kitNoise(vec3(vWorld.xz * vec2(1.3, 5.5) + wave * 30.0, time * 0.25)));
     float skin = mix(0.55 + 0.9 * streaks, 0.94 + 0.12 * streaks, smoothstep(0.03, 0.2, dot(sky, vec3(0.33))));
     light += sky * pool * pool * (0.14 + 0.86 * fresnel) * skin;
     light /= 1.0 + 0.45 * max(light.r, max(light.g, light.b));

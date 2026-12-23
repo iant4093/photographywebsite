@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { Glow, reliefMaps, surfaceDetail } from '../kit'
+import { LairCat } from './LairCat'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { chairParts, drabTexture, leatherTexture, stencilTexture } from './LairShapes'
@@ -28,7 +29,10 @@ function useDisposed(things) {
 // The villain's chair. It turns on its column, a full turn with a little
 // overshoot as it settles; asked again mid-spin, it takes another turn from
 // wherever it has got to. The base stays put; the seat swivels.
-export function CommandChair({ scope, active, position, rotation = 0 }) {
+// Where its occupant sits.
+const CUSHION = [0, 0.612, 0.05]
+
+export function CommandChair({ scope, active, position, rotation = 0, alarm }) {
     const parts = useMemo(() => chairParts(), [])
     const materials = useMemo(() => {
         const grain = leatherTexture()
@@ -77,6 +81,7 @@ export function CommandChair({ scope, active, position, rotation = 0 }) {
             <mesh geometry={parts.dark} material={materials.dark} />
             <mesh geometry={parts.leather} material={materials.leather} />
             <mesh geometry={parts.buttons} material={materials.button} />
+            <LairCat spin={spin} alarm={alarm} since={seconds} rest={CUSHION} spinSeconds={CHAIR_SPIN} />
         </group>
     </group>
 }

@@ -203,6 +203,7 @@ export function buildBakedFloorGrid({
     mode = 'room',
     fixtures = [],
     occluders = [],
+    tolerance = 0.011,
 } = {}) {
     const safeWidth = Math.max(0.001, Math.abs(Number(width) || 1))
     const safeDepth = Math.max(0.001, Math.abs(Number(depth) || 1))
@@ -284,8 +285,29 @@ export function buildBakedFloorGrid({
             ))
         }
     }
-    const xs = selectAxisValues(xAxis, targetX)
-    const zs = selectAxisValues(zAxis, targetZ)
+    // Most of those lines cross floor whose light changes evenly: a line whose
+    // every point is what its neighbours would give anyway is left out.
+    const lightAt = (across, along) => sampleFloorLighting({ across, along, width: safeWidth, depth: safeDepth, mode, fixtures },
+        shadows.filter(shadow => Math.abs(along - shadow.along) <= shadow.extentZ + shadow.feather))
+    const needed = (lines, others, sample) => {
+        const light = lines.map(line => others.map(other => sample(line, other)[0]))
+        const kept = [0]
+        for (let next = 2; next < lines.length; next += 1) {
+            const from = kept.at(-1)
+            let even = true
+            for (let line = from + 1; line < next && even; line += 1) {
+                const t = (lines[line] - lines[from]) / (lines[next] - lines[from])
+                even = others.every((_, other) => Math.abs(light[from][other] + (light[next][other] - light[from][other]) * t - light[line][other]) < tolerance)
+            }
+            if (!even) kept.push(next - 1)
+        }
+        kept.push(lines.length - 1)
+        return kept.map(line => lines[line])
+    }
+    const allXs = selectAxisValues(xAxis, targetX)
+    const allZs = selectAxisValues(zAxis, targetZ)
+    const zs = needed(allZs, allXs, (along, across) => lightAt(across, along))
+    const xs = needed(allXs, zs, (across, along) => lightAt(across, along))
     const positions = []
     const normals = []
     const uvs = []

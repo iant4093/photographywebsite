@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { museumProgramsPerSlice, museumWarmDraw } from './museumCompileSlices'
+import { museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
 
 function renderer(parallel) {
     const drawn = []
@@ -60,7 +60,55 @@ describe('museumWarmDraw', () => {
         expect(gl.drawn.at(-1)).toEqual(['m0', 'm3', 'm6'])
     })
 
+    it('sends one large picture a frame, however few programs they need', () => {
+        const { scene, camera, gl } = room()
+        const big = () => Object.assign(new THREE.Texture({ width: 1024, height: 900 }), { needsUpdate: true })
+        const material = new THREE.MeshBasicMaterial()
+        const painted = Array.from({ length: 3 }, () => Object.assign(material.clone(), { map: big() }))
+        const sent = new Map()
+        const { get } = gl.properties
+        const program = { isReady: () => true }
+        gl.properties.get = value => value.isTexture ? sent.get(value) ?? {} : painted.includes(value) ? { currentProgram: program } : get(value)
+        const boards = painted.map((each, index) => Object.assign(new THREE.Mesh(undefined, each), { name: `board${index}` }))
+        const step = museumWarmDraw(scene, camera, { gl, objects: boards })
+        scene.add(...boards)
+        const frames = []
+        for (let done = false; !done;) {
+            done = step(gl)
+            frames.push([step.fresh, step.sent])
+            gl.drawn.at(-1).forEach(name => { const { map } = painted[Number(name.at(-1))]; sent.set(map, { __version: map.version }) })
+        }
+        expect(gl.drawn).toEqual([['board0'], ['board1'], ['board2']])
+        // Only the first was a new program.
+        expect(frames).toEqual([[1, true], [0, true], [0, true]])
+    })
+
     it('links one program per slice without parallel compile', () => {
         expect([museumProgramsPerSlice(renderer(true)), museumProgramsPerSlice(renderer(false))]).toEqual([3, 1])
+    })
+})
+
+describe('uploadMuseumTextures', () => {
+    const picture = () => new THREE.DataTexture(new Uint8Array(4), 1, 1)
+    const wearing = map => new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map }))
+
+    it('sends each picture in sight once, and leaves a closed room for later', async () => {
+        const [shown, shut] = [picture(), picture()]
+        const scene = new THREE.Scene()
+        const closed = new THREE.Group()
+        closed.visible = false
+        closed.add(wearing(shut))
+        scene.add(wearing(shown), wearing(shown), closed)
+        const sent = []
+        await uploadMuseumTextures({ initTexture: texture => sent.push(texture) }, scene)
+        expect(sent).toEqual([shown])
+    })
+
+    it('stops as soon as it is no longer wanted', async () => {
+        const scene = new THREE.Scene()
+        scene.add(wearing(picture()), wearing(picture()), wearing(picture()))
+        const sent = []
+        await uploadMuseumTextures({ initTexture: texture => sent.push(texture) }, scene, { cancelled: () => sent.length === 1 })
+        expect(sent).toHaveLength(1)
     })
 })

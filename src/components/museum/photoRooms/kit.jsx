@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- A toolkit of scene parts and helpers shared by every theme. */
 /* eslint-disable react-hooks/immutability -- Shader uniforms are animated in place every frame. */
+import { ROOM_GUST, roomWindUniform } from './themes/roomWind'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -391,6 +392,9 @@ export function SkyDome({ top, bottom, horizon = null, stars = 0, moon = null, s
 
 const PARTICLE_VERTEX = /* glsl */`
 attribute vec4 seed;
+#ifdef PARTICLE_WIND
+${ROOM_GUST}
+#endif
 uniform float time; uniform vec3 low; uniform vec3 high; uniform float size; uniform float speed; uniform float pixelRatio;
 varying float vAlpha; varying float vSeed;
 void main() {
@@ -416,6 +420,15 @@ void main() {
     #elif defined(KIND_DRIFT)
         p += vec3(sin(t * 0.21 + seed.x * 20.0), sin(t * 0.17 + seed.y * 20.0) * 0.5, cos(t * 0.19 + seed.z * 20.0)) * 0.7;
         vAlpha = 0.5 + 0.5 * sin(t + seed.w * 40.0);
+    #endif
+    #ifdef PARTICLE_WIND
+        // The room's gust takes them along: what rises bends over, what falls slants.
+        vec3 at = (modelMatrix * vec4(p, 1.0)).xyz;
+        float reach = clamp((p.y - low.y) / span.y, 0.0, 1.0);
+        #ifdef KIND_FALL
+            reach = 1.0 - reach;
+        #endif
+        p.xz += vec2(PARTICLE_WIND, PARTICLE_WIND * 0.35) * reach * roomGust(at.xz, museumAmbientTime) * (0.6 + 0.8 * seed.w);
     #endif
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
@@ -448,7 +461,7 @@ const KIND_DEFINES = {
 }
 
 export function Particles({ kind = 'dust', count = 200, low, high, size = 0.08, speed = 1, color = '#ffffff', colorB = null,
-    opacity = 1, additive = true, seed = 3 }) {
+    opacity = 1, additive = true, seed = 3, wind = 0 }) {
     const geometry = useMemo(() => {
         const random = seeded(seed)
         const seeds = new Float32Array(count * 4)
@@ -463,8 +476,10 @@ export function Particles({ kind = 'dust', count = 200, low, high, size = 0.08, 
     const lowKey = low.join(',')
     const highKey = high.join(',')
     const material = useMemo(() => new THREE.ShaderMaterial({
-        defines: KIND_DEFINES[kind] ?? {},
+        // `wind`: how far (m) a gust carries them, in rooms under an open sky.
+        defines: { ...KIND_DEFINES[kind], ...(wind ? { PARTICLE_WIND: wind.toFixed(2) } : {}) },
         uniforms: {
+            ...(wind ? { museumAmbientTime: roomWindUniform } : {}),
             time: { value: 0 }, low: { value: new THREE.Vector3(...lowKey.split(',').map(Number)) },
             high: { value: new THREE.Vector3(...highKey.split(',').map(Number)) },
             size: { value: size }, speed: { value: speed }, colour: { value: new THREE.Color(color) },
@@ -473,7 +488,7 @@ export function Particles({ kind = 'dust', count = 200, low, high, size = 0.08, 
         },
         vertexShader: PARTICLE_VERTEX, fragmentShader: PARTICLE_FRAGMENT,
         transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    }), [kind, lowKey, highKey, size, speed, color, colorB, opacity, additive])
+    }), [kind, lowKey, highKey, size, speed, color, colorB, opacity, additive, wind])
     useTime([material])
     useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     return <points geometry={geometry} material={material} frustumCulled={false} renderOrder={5} />

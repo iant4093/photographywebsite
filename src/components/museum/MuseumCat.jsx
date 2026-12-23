@@ -17,6 +17,7 @@ import { registerMuseumProp, relayMuseumProp } from '../../utils/museumProps'
 import { playMuseumSound } from './museumSound'
 import './museumGalleryLifeSounds'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
+import { reportMuseumCompany } from './museumAvatarCompany'
 import { CAT_FUR_RANGE, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, createCatFurMaterial, growCatFur, showCatFur } from './museumCatFur'
 
 // The gallery cat: a tuxedo cat that walks the hall on its own schedule
@@ -183,8 +184,9 @@ function pawGeometry() {
 }
 
 // A cupped ear, hinged at its base: a rounded triangle bowed backward, black
-// outside; `inner` is the pink hollow, just proud of its front.
-function earGeometry(inner = false) {
+// outside; `inner` is the pink hollow, just proud of its front; `back` only
+// the side that fur grows on.
+function earGeometry(inner = false, back = false) {
     const across = 8
     const rows = 7
     const positions = []
@@ -205,7 +207,7 @@ function earGeometry(inner = false) {
             indices.push(...(front ? [a, a + 1, b + 1, a, b + 1, b] : [a, b + 1, a + 1, a, b, b + 1]))
         }
     }
-    sheet(true, 0)
+    if (!back) sheet(true, 0)
     if (!inner) sheet(false, positions.length / 3)
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
@@ -217,6 +219,22 @@ function earGeometry(inner = false) {
 // Where each hair is rooted, however the skin under it bends.
 function rooted(geometry) {
     geometry.setAttribute('furRoot', geometry.attributes.position.clone())
+    return geometry
+}
+
+// The iris (facing +z): gold round the pupil, greener outward, and a black rim,
+// so the eye sits in the face instead of on it.
+function irisGeometry() {
+    const geometry = new THREE.SphereGeometry(1, 20, 14)
+    geometry.deleteAttribute('uv')
+    const position = geometry.attributes.position
+    const colors = new Float32Array(position.count * 3)
+    const [gold, green, rim, color] = ['#e2bf3c', '#a3b03c', '#0d0b06', '#000000'].map(value => new THREE.Color(value))
+    for (let index = 0; index < position.count; index += 1) {
+        const out = Math.hypot(position.getX(index), position.getY(index))
+        color.copy(gold).lerp(green, smooth(0.25, 0.7, out)).lerp(rim, position.getZ(index) > 0 ? smooth(0.78, 0.94, out) : 1).toArray(colors, index * 3)
+    }
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     return geometry
 }
 
@@ -325,16 +343,17 @@ function useCatKit() {
             coat: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.74 }), 'fur', { local: true }),
             // The hairs standing off them, seen from close by (museumCatFur.js):
             // a full coat on the body, close-cropped on the face and legs.
-            longHair: createCatFurMaterial({ vertexColors: true, length: 0.017 }),
-            faceHair: createCatFurMaterial({ vertexColors: true, length: 0.0075 }),
-            legHair: createCatFurMaterial({ vertexColors: true, length: 0.009, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -1, -0.3] }),
-            haunchHair: createCatFurMaterial({ color: FUR, length: 0.015, comb: [0, -0.8, -0.6] }),
-            tailHair: createCatFurMaterial({ color: FUR, length: 0.017 }),
-            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0055, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -0.4, -0.8] }),
+            longHair: createCatFurMaterial({ vertexColors: true, length: 0.0235 }),
+            faceHair: createCatFurMaterial({ vertexColors: true, length: 0.0095, locks: 1.9 }),
+            legHair: createCatFurMaterial({ vertexColors: true, length: 0.0115, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -1, -0.3] }),
+            haunchHair: createCatFurMaterial({ color: FUR, length: 0.021, comb: [0, -0.8, -0.6] }),
+            tailHair: createCatFurMaterial({ color: FUR, length: 0.024 }),
+            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0075, locks: 1.5, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -0.4, -0.8] }),
             fur: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: FUR, roughness: 0.72 }), 'fur', { local: true }),
             white: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.85 }), 'fur', { local: true }),
             pink: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c98a84', roughness: 0.6 }), 'leather', { local: true }),
-            eye: new THREE.MeshStandardMaterial({ color: '#c8c055', roughness: 0.2, emissive: '#3a3610', emissiveIntensity: 0.6 }),
+            strap: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#a3182a', roughness: 0.5 }), 'leather', { local: true }),
+            eye: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, emissive: '#3a3610', emissiveIntensity: 0.35 }),
             pupil: new THREE.MeshStandardMaterial({ color: '#0b0a08', roughness: 0.15 }),
             glint: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
             whisker: new THREE.LineBasicMaterial({ color: '#f4efe4', transparent: true, opacity: 0.65 }),
@@ -354,7 +373,11 @@ function useCatKit() {
             shin: rooted(boneGeometry([[0.0162, -CAT_BONES.shin - 0.003], [0.0185, -0.05], [0.0215, 0.005]])),
             foot: rooted(boneGeometry([[0.0185, -CAT_BONES.foot], [0.0162, -0.032], [0.0165, 0.004]], -0.014)),
             paw: rooted(pawGeometry()),
+            iris: irisGeometry(),
+            lid: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2),
             ear: earGeometry(),
+            earBack: rooted(paint(earGeometry(false, true), () => 0)),
+            collar: new THREE.TorusGeometry(0.0675, 0.0066, 8, 28).scale(0.94, 1, 1.7),
             innerEar: earGeometry(true),
             whiskers: whiskerGeometry(),
             tail: rooted(tail),
@@ -451,20 +474,26 @@ function Ear({ kit, side, onRef }) {
     return (
         <group ref={ear => onRef(side > 0 ? 1 : 0, ear)} position={[side * EAR.x, EAR.y, EAR.z]} rotation={[EAR.pitch, side * EAR.yaw, -side * EAR.roll]}>
             <mesh geometry={kit.ear} material={kit.fur} />
+            <Fur kit={kit} geometry={kit.earBack} hair="faceHair" short />
             <mesh geometry={kit.innerEar} material={kit.pink} />
         </group>
     )
 }
 
-// An eye on the face: a gold iris, a slit pupil (which slides across the
-// iris to follow what the cat watches, and widens when it is interested)
-// and a glint. Its group is what blinks (scaled in y).
+// An eye on the face: a gold iris ringed in black, a slit pupil (which slides
+// across the iris to follow what the cat watches, and widens when it is
+// interested) and a glint, between two furred lids that roll over it to blink,
+// to doze and to smile (`onRef` hands them over).
 const PUPIL = { x: 0.0048, y: 0.012, z: 0.0055 }
 function Eye({ kit, side, onRef, onPupil }) {
     const index = side > 0 ? 1 : 0
     return (
-        <group ref={eye => onRef(index, eye)} position={[side * 0.036, 0.013, 0.066]} rotation={[-0.08, side * 0.42, 0]}>
-            <Ball kit={kit} material="eye" scale={[0.0158, 0.015, 0.009]} />
+        <group position={[side * 0.036, 0.013, 0.066]} rotation={[-0.08, side * 0.42, side * 0.16]}>
+            <Ball kit={kit} shape="iris" material="eye" scale={[0.0158, 0.015, 0.009]} />
+            <group scale={[0.018, 0.0176, 0.0116]} ref={lids => onRef(index, lids)}>
+                <mesh geometry={kit.lid} material={kit.fur} />
+                <mesh geometry={kit.lid} material={kit.fur} />
+            </group>
             <Ball kit={kit} material="pupil" position={[0, 0, 0.0045]} scale={[PUPIL.x, PUPIL.y, PUPIL.z]} ref={pupil => onPupil(index, pupil)} />
             <Ball kit={kit} shape="bead" material="glint" position={[0.0045, 0.0055, 0.0085]} scale={0.0032} />
         </group>
@@ -560,6 +589,7 @@ function catWash(time, out) {
     return out
 }
 
+const lerpTo = THREE.MathUtils.lerp
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 
 // Whether either place is on screen and near enough to notice.
@@ -595,6 +625,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
     const root = useRef(null)
     const head = useRef(null)
     const tongue = useRef(null)
+    const collar = useRef(null)
+    const roller = useRef(null)
     const ears = useRef([])
     const eyes = useRef([])
     const pupils = useRef([])
@@ -616,7 +648,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         petted: 0, lastMeow: -Infinity, near: false, hearts: [],
         ready: false, x: 0, z: 0, prevX: 0, prevZ: 0, vx: 0, vz: 0, speed: 0, still: 0,
         mode: 'route', follow: 0, penOnFloor: false, localPet: false, crumbs: new Float32Array(CRUMBS * 2), crumbCount: 0, lineCheck: 0,
-        lookWeight: 0, lookYaw: 0, lookPitch: 0, pupilX: 0, pupilY: 0, pupilWide: PUPIL.x,
+        air: 0, give: 0, giveSpeed: 0, lean: 0, lookWeight: 0, lookYaw: 0, lookPitch: 0, pupilX: 0, pupilY: 0, pupilWide: PUPIL.x,
         devShift: null, mothStart: null, mothChase: null, mothCheck: -Infinity, busy: false, scriptKey: null, scriptTime: 0, pen: null, penCheck: -Infinity,
     })
     const live = useRef({ position: [0, 0.3, 0] })
@@ -946,10 +978,20 @@ export default function MuseumCat({ layout, active, pose: player }) {
 
         root.current.position.set(x, y, z)
         root.current.rotation.y = cat.heading
+        // Over it goes, about the middle of its body, and squirms there from side to side.
+        const over = pose.roll + 0.38 * smooth(1.6, 2.4, pose.roll) * Math.sin(time * 2.7) * (0.6 + 0.4 * Math.sin(time * 0.9))
+        const deep = 0.1 * Math.min(1, pose.roll)
+        // (Leaning into the hand of whoever strokes it.)
+        const onto = cat.petted ? Math.sign(wrap(Math.atan2(vx - x, vz - z) - cat.heading)) * (pose.flat > 0.5 ? 0.06 : 0.15) : 0
+        cat.lean += (onto - cat.lean) * (1 - Math.exp(-delta * 3))
+        roller.current.rotation.z = over + cat.lean
+        roller.current.position.set(deep * Math.sin(over), deep * (1 - Math.cos(over)) - 0.028 * Math.sin(Math.min(Math.PI, over)), 0)
         const spot = live.current.position
         spot[0] = x
         spot[1] = y + 0.28 - pose.flat * 0.1
         spot[2] = z
+        // Visitors near it look down and smile.
+        reportMuseumCompany('museum-cat', layout, 'cat', x, y + 0.3, z, cat.heading, 0, null, performance.now())
 
         // The spine: hips and shoulders roll against each other as it walks, the
         // back bends into a turn, and it rides a little on every step.
@@ -958,16 +1000,35 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const lean = script?.lean ?? 0
         const sleeping = pose.flat * (1 - pose.eyes)
         const wiggle = poseName === 'crouch' && cat.busy && !airborne ? Math.sin(time * 15) : 0
+        // Landing, its weight comes down through all four legs and up again: elbows and
+        // hocks fold, the head dips after them, the tail whips over.
+        if (airborne) cat.air = Math.min(1, cat.air + delta * 3)
+        else if (cat.air) {
+            cat.giveSpeed += 1.5 * cat.air
+            cat.air = 0
+        }
+        cat.giveSpeed += (-190 * cat.give - 15 * cat.giveSpeed) * delta
+        cat.give += cat.giveSpeed * delta
+        const give = Math.min(0.085, cat.give) * (1 - pose.flat)
+        // Stroked, it rises under the hand from the shoulders to the tail and leans on whoever it is.
+        const stroked = cat.petted ? 1 - pose.flat : 0
+        const under = stroked * Math.sin(time * 2.3)
         Object.assign(LAID, pose)
-        LAID.hy += stride * (0.005 + 0.007 * feet.trot) * Math.cos(beat * 2 + 0.6)
-        LAID.hx += stride * 0.007 * Math.sin(beat) + wiggle * 0.011
+        LAID.hy -= give
+        LAID.sh -= give * 0.55
+        LAID.pelvis += give * 1.4 - 0.13 * Math.max(0, stroked * Math.sin(time * 2.3 - 1.1))
+        LAID.chest += give * 0.8 + 0.1 * Math.max(0, under)
+        LAID.neck += give * 3.2
+        LAID.hy += 0.011 * under
+        LAID.hy += stride * (0.009 + 0.007 * feet.trot) * Math.cos(beat * 2 + 0.6)
+        LAID.hx += stride * 0.013 * Math.sin(beat) + wiggle * 0.011
         LAID.hz += pawUp * 0.1
         LAID.pelvis += lean + stride * 0.045 * Math.sin(beat * 2) - airborne * 0.12
         LAID.chest += lean - stride * 0.03 * Math.sin(beat * 2 + 0.5) + airborne * 0.1 - pawUp * 0.12
-        LAID.neck += lean * 0.5 + stride * 0.05 * Math.sin(beat * 2 + 1.2) + cat.lookPitch * -0.35
+        LAID.neck += lean * 0.5 + stride * 0.085 * Math.sin(beat * 2 + 1.2) + cat.lookPitch * -0.35
         LAID.curl += THREE.MathUtils.clamp(body.spin * 0.22, -0.7, 0.7) * (1 - pose.flat)
         const { spine } = kit.body.userData
-        layCatSpine(spine, LAID, cat.lookYaw * 0.4 + pose.groom * -0.25, stride * 0.09 * Math.sin(beat + 0.4) + wiggle * 0.08, stride * 0.1 * Math.sin(beat + 1))
+        layCatSpine(spine, LAID, cat.lookYaw * 0.4 + pose.groom * -0.25, stride * 0.15 * Math.sin(beat + 0.4) + wiggle * 0.08, stride * 0.15 * Math.sin(beat + 1))
         // Slow, deep breaths asleep; petted, a purr runs through it.
         const breath = sleeping > 0.6 ? 0.055 * Math.sin(time * 1.45) : 0.022 * Math.sin(time * 2.7)
         bendBody(kit.body, breath + (cat.petted ? 0.012 * Math.sin(time * 46) : 0), pose.flat)
@@ -985,7 +1046,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
             const step = feet.paws[index]
             catSpineAt(spine, front ? CAT_SPINE.shoulder : 0, FRAME)
             // Shoulder blades ride up and down under the skin as each paw takes weight.
-            const blade = front ? pose.sh + stride * 0.014 * Math.cos((step.beat - 0.32) * Math.PI * 2) : -0.012 * (1 - pose.flat)
+            const blade = front ? pose.sh + stride * 0.02 * Math.cos((step.beat - 0.32) * Math.PI * 2) : -0.012 * (1 - pose.flat)
             catPointAt(FRAME, side * (front ? 0.044 : 0.052 + 0.014 * pose.flat), blade, JOINT)
             const dx = (step.x - x) / CAT_SCALE
             const dz = (step.z - z) / CAT_SCALE
@@ -995,6 +1056,14 @@ export default function MuseumCat({ layout, active, pose: player }) {
             const ahead = front ? 0.085 : 0.095
             SPARE.set(JOINT.x + Math.sin(FRAME.yaw) * ahead - side * 0.008 * Math.cos(FRAME.yaw), 0.02, JOINT.z + Math.cos(FRAME.yaw) * ahead + side * 0.008 * Math.sin(FRAME.yaw))
             AIM.lerp(SPARE, pose.tuck)
+            if (pose.roll > 0.05) {
+                // On its back: paws held up over it, curled at the wrist, each batting at nothing in its own time.
+                const bat = Math.sin(time * (front ? 5.1 : 2.6) + index * 2.1) * (0.5 + 0.5 * Math.sin(time * 0.8 + index))
+                SPARE.set(JOINT.x + side * 0.02, JOINT.y - (front ? 0.125 : 0.15) - 0.035 * bat, JOINT.z + (front ? 0.075 + 0.05 * bat : 0.06 - 0.03 * bat))
+                const up = Math.min(1, pose.roll / 1.6)
+                AIM.lerp(SPARE, up)
+                toes = lerpTo(toes, front ? 0.9 + 0.4 * bat : 0.5, up)
+            }
             if (airborne) {
                 // Stretched out in the leap; the front paws reach for the landing.
                 SPARE.set(JOINT.x, JOINT.y - (front ? 0.13 : 0.15), JOINT.z + (front ? 0.15 : -0.15))
@@ -1078,9 +1147,13 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const nuzzle = cat.petted ? Math.sin(time * 2.3) : 0
         const wash = pose.groom > 0.01 ? catWash(time, WASH) : WASH
         head.current.position.set(NECK.x, NECK.y + 0.008, NECK.z)
-        head.current.rotation.set(pose.head + lean * 0.4 - cat.lookPitch * (cat.petted ? 0.2 : 0.75) + stride * 0.03 * Math.sin(beat * 2 + 2.4) + pose.groom * wash.nod + pawUp * 0.28,
+        head.current.rotation.set(pose.head + lean * 0.4 - cat.lookPitch * (cat.petted ? 0.2 : 0.75) + stride * 0.065 * Math.sin(beat * 2 + 2.4) + pose.groom * wash.nod + pawUp * 0.28,
             NECK.yaw + cat.lookYaw * 0.6 + pose.groom * wash.turn + nuzzle * 0.22,
-            pose.groom * wash.tilt + nuzzle * 0.3 + sleeping * 0.22 - cat.lookYaw * 0.12, 'YXZ')
+            pose.groom * wash.tilt + nuzzle * 0.3 + sleeping * 0.22 - cat.lookYaw * 0.12 - pose.roll * 0.52, 'YXZ')
+        // Its collar sits where the neck narrows, the bell swinging a little with each step.
+        catSpineAt(spine, CAT_SPINE.neck - 0.045, FRAME)
+        collar.current.position.set(FRAME.x, FRAME.y, FRAME.z)
+        collar.current.rotation.set(FRAME.pitch + 0.12, FRAME.yaw, stride * 0.16 * Math.sin(beat + 0.7))
         if (tongue.current) {
             const lick = pose.groom * wash.lick
             tongue.current.visible = lick > 0.05
@@ -1088,6 +1161,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         }
         // Ears: forward to what it hunts, back under a hand, and now and then one
         // flicks by itself.
+        const following = cat.mode === 'follow'
         for (let index = 0; index < 2; index += 1) {
             const ear = ears.current[index]
             if (!ear) continue
@@ -1096,8 +1170,10 @@ export default function MuseumCat({ layout, active, pose: player }) {
             const into = (slot - Math.floor(slot)) * 2.9
             const flick = chance(Math.floor(slot) * 2 + index) > 0.5 && into < 0.42 ? Math.sin(into * 45) * (1 - into / 0.42) : 0
             const turn = side * cat.lookYaw > 0 ? 0.2 : -0.1
-            ear.rotation.set(EAR.pitch + pose.ears * 0.22 + flick * 0.3, side * (EAR.yaw - pose.ears * 0.3 - turn * Math.abs(cat.lookYaw) - Math.min(0, pose.ears) * 0.9 + flick * 0.55),
-                -side * (EAR.roll - pose.ears * 0.28 + sleeping * 0.12))
+            // Pricked while it trots after somebody, flat in the air and as it lands.
+            const pricked = Math.max(-1, pose.ears + (following ? 0.45 * (1 - pose.flat) : 0) - 0.9 * airborne - 9 * Math.max(0, cat.give))
+            ear.rotation.set(EAR.pitch + pricked * 0.22 + flick * 0.3, side * (EAR.yaw - pricked * 0.3 - turn * Math.abs(cat.lookYaw) - Math.min(0, pricked) * 0.9 + flick * 0.55),
+                -side * (EAR.roll - pricked * 0.28 + sleeping * 0.12))
         }
         const eyeEase = 1 - Math.exp(-delta * 14)
         cat.pupilX += (THREE.MathUtils.clamp((yaw * cat.lookWeight - cat.lookYaw) / 0.7, -1, 1) - cat.pupilX) * eyeEase
@@ -1119,7 +1195,13 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const blinkAt = (blinkSlot - Math.floor(blinkSlot)) * 3.1 - chance(Math.floor(blinkSlot) + 9) * 1.8
         const slow = cat.lookWeight > 0.7 && chance(Math.floor(blinkSlot) + 31) > 0.6 ? 0.9 : 0.14
         const blink = blinkAt > 0 && blinkAt < slow ? 1 - 0.92 * Math.sin(Math.PI * blinkAt / slow) ** 0.6 : 1
-        for (const eye of eyes.current) if (eye) eye.scale.y = Math.max(0.08, open * blink)
+        // Never quite wide open unless something has its attention.
+        const shut = 1 - open * blink * (0.86 + 0.14 * Math.max(cat.lookWeight, script?.hunt ? 1 : 0))
+        for (const lids of eyes.current) {
+            if (!lids) continue
+            lids.children[0].rotation.x = -0.95 + 1.4 * shut
+            lids.children[1].rotation.x = Math.PI + 1.05 - 0.75 * shut
+        }
 
         // Tail: carried up with a hooked tip, swinging behind each turn; at rest it
         // drops to the floor and is laid round its feet; it lashes in a hunt and
@@ -1140,7 +1222,9 @@ export default function MuseumCat({ layout, active, pose: player }) {
             // A wave that runs down to the tip, growing as it goes.
             const wave = Math.sin(time * pace - index * 0.75) * (0.05 + 0.2 * k) * (hunting ? 1.5 : 1) + stride * Math.sin(beat - index * 0.6) * 0.05
             const twitch = k > 0.6 ? Math.max(0, Math.sin(time * 0.9 + 1.7 * Math.sin(time * 0.31)) - 0.7) * Math.sin(time * 9) * 1.6 * k : 0
-            const raised = index === 0 ? pose.tail : (0.1 - 0.52 * k * k) * pose.tail
+            // Straight up with the tip hooked over when it follows a friend; a counterweight in the air.
+            const lifted = pose.tail + (following ? 0.42 : 0) + 0.5 * airborne + 7 * cat.give
+            const raised = index === 0 ? lifted : ((following ? 0.16 : 0.1) - (following ? 0.8 : 0.52) * k * k) * lifted
             const laid = index === 0 ? -drop : index === 2 ? drop : 0
             segment.rotation.x = raised * (1 - pose.wrap) + laid * pose.wrap + (cat.petted ? 0.05 * Math.sin(time * 38) * k : 0) + pawUp * 0.2 * k
             segment.rotation.y = wave * (1 - pose.wrap * 0.75) + cat.wag * 0.25 * (1 - pose.wrap) - pose.wrap * (index >= 1 ? 0.27 + 0.2 * k : 1.05) + twitch * (0.4 + 0.6 * (1 - pose.wrap))
@@ -1207,6 +1291,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
                     <planeGeometry args={[1, 1]} />
                     <meshBasicMaterial map={kit.shadow} transparent depthWrite={false} opacity={0.5} />
                 </mesh>
+                <group ref={roller}>
                 <mesh geometry={kit.body} material={kit.coat} />
                 <Fur kit={kit} geometry={kit.body} hair="longHair" />
                 <group ref={head}>
@@ -1226,10 +1311,15 @@ export default function MuseumCat({ layout, active, pose: player }) {
                     {[-1, 1].map(side => <Ear key={side} kit={kit} side={side} onRef={setEar} />)}
                     {[-1, 1].map(side => <Eye key={side} kit={kit} side={side} onRef={setEye} onPupil={setPupil} />)}
                 </group>
+                <group ref={collar} rotation-order="YXZ">
+                    <mesh geometry={kit.collar} material={kit.strap} />
+                    <Ball kit={kit} shape="bead" material="gold" position={[0, -0.079, 0.004]} scale={0.0115} />
+                </group>
                 {[-1, 1].map(side => <Leg key={`f${side}`} kit={kit} side={side} onRef={setLeg} onJoint={setJoint} />)}
                 {[-1, 1].map(side => <HindLeg key={`r${side}`} kit={kit} side={side} onRef={setLeg} onJoint={setJoint} />)}
                 <group ref={tailRoot}>
                     <TailChain kit={kit} onRef={setTail} index={0} />
+                </group>
                 </group>
             </group>
             {[0, 1, 2].map(index => (

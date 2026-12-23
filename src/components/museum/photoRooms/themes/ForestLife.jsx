@@ -364,7 +364,7 @@ function Rain({ life, sky, active }) {
     })
     return <>
         <group ref={rain} visible={false}>
-            <Particles kind="rain" count={900} low={[-16, 0, -32]} high={[16, 13, 2]} size={0.24} speed={7} color="#d4e0ec" opacity={0.42} seed={77} />
+            <Particles kind="rain" wind={0.7} count={900} low={[-16, 0, -32]} high={[16, 13, 2]} size={0.24} speed={7} color="#d4e0ec" opacity={0.42} seed={77} />
         </group>
         <mesh ref={bow} material={bowMaterial} position={[-34, -22, -138]} rotation={[0, 0.24, 0]} scale={96} visible={false} renderOrder={-5} frustumCulled={false}>
             <ringGeometry args={[0.9, 1, 128, 1, 0, Math.PI]} />
@@ -423,7 +423,7 @@ const DESIGN = {
 // Sky, fog, lights and glows by the visitor's clock. The glade was designed
 // at golden hour: dusk keeps that look, day is brighter and whiter, night is
 // moonlit with stars, a dark treeline and more fireflies.
-function Daylight({ sky, visible, skyRef, sunRef, firefliesRef, dustRef, treelineRef, streamRef, mistRef }) {
+function Daylight({ sky, visible, quality, skyRef, sunRef, firefliesRef, dustRef, treelineRef, streamRef, mistRef }) {
     const anchor = useRef(null)
     const lights = useRoomLights(anchor)
     const found = useRef(null)
@@ -495,8 +495,10 @@ function Daylight({ sky, visible, skyRef, sunRef, firefliesRef, dustRef, treelin
         // (Snow throws the moonlight back up: a winter's night is blue, not black.)
         setLight(lights.ambient, 1 + 1.6 * day + (SNOWY ? 0.35 : -0.35) * night, night > 0 ? DESIGN.moon : SNOWY ? DESIGN.shade : sky.sun, night > 0 ? night * 0.6 : SNOWY ? 0.9 : day * 0.5)
         setLight(lights.hemi, 1 + 1.5 * day + (SNOWY ? 0.3 : -0.4) * night, night > 0 ? DESIGN.nightSky : SNOWY ? DESIGN.shade : DESIGN.white, night > 0 ? night * 0.7 : SNOWY ? 0.85 : day * 0.45)
-        setLight(lights.sun, 1 + 0.35 * day - (SNOWY ? 0.15 : 0.58) * night, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.6)
-        setLight(lights.points[0], 1 - 0.1 * day - 0.88 * night, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.5)
+        // Phones draw no shade under the trees: in full sun all that snow would burn out.
+        const shaded = SNOWY && quality !== 'high' ? 0.52 : 1
+        setLight(lights.sun, (1 + 0.35 * day - (SNOWY ? 0.15 : 0.58) * night) * shaded, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.6)
+        setLight(lights.points[0], (1 - 0.1 * day - 0.88 * night) * shaded, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.5)
         for (const index of [1, 2, 3]) setLight(lights.points[index], 1 - 0.2 * day + 0.45 * night)
     })
     return <group ref={anchor} />
@@ -524,7 +526,7 @@ function seasonal(season, many) {
     }
     if (season.snow) {
         // Not additive, so the flakes still show white against a bright day sky.
-        return <Particles kind="snow" count={Math.round(600 * many)} low={[-15, 0, -34]} high={[15, 12, 2]} size={0.19} speed={0.45} additive={false}
+        return <Particles kind="snow" wind={1.4} count={Math.round(600 * many)} low={[-15, 0, -34]} high={[15, 12, 2]} size={0.19} speed={0.45} additive={false}
             color="#f4f8ff" opacity={0.85} seed={93} />
     }
     return null
@@ -539,7 +541,7 @@ export function ForestLife({ world, visible, quality, skyRef, sunRef, firefliesR
     const sky = useDaylight(visible)
     const season = useSeason()
     return <group>
-        <Daylight sky={sky} visible={visible} skyRef={skyRef} sunRef={sunRef} firefliesRef={firefliesRef} dustRef={dustRef} treelineRef={treelineRef}
+        <Daylight sky={sky} visible={visible} quality={quality} skyRef={skyRef} sunRef={sunRef} firefliesRef={firefliesRef} dustRef={dustRef} treelineRef={treelineRef}
             streamRef={streamRef} mistRef={mistRef} />
         <Seasons season={season} quality={quality} sky={sky} leavesRef={leavesRef} />
         <Fox life={life} active={visible} />
