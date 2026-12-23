@@ -3,10 +3,10 @@ const TEXTURE_ROOT = '/assets/museum/textures'
 // sRGB only for *Color. All normal/roughness maps are linear data; roughness is
 // sampled from G by Three.js. Monochrome delivery files expand equally to RGB.
 export const MUSEUM_MATERIAL_TEXTURES = Object.freeze({
-    woodColor: `${TEXTURE_ROOT}/wood_floor_diff_1024.jpg`,
+    woodColor: `${TEXTURE_ROOT}/wood_floor_diff_1024.webp`,
     woodNormal: `${TEXTURE_ROOT}/wood_floor_nor_gl_1024.jpg`,
-    woodRoughness: `${TEXTURE_ROOT}/wood_floor_rough_1024.jpg`,
-    joineryColor: `${TEXTURE_ROOT}/joinery_wood_albedo_512.jpg`,
+    woodRoughness: `${TEXTURE_ROOT}/wood_floor_rough_1024.webp`,
+    joineryColor: `${TEXTURE_ROOT}/joinery_wood_albedo_512.webp`,
     joineryNormal: `${TEXTURE_ROOT}/joinery_wood_normal_512.jpg`,
     joineryRoughness: `${TEXTURE_ROOT}/joinery_wood_roughness_512.jpg`,
     plasterNormal: `${TEXTURE_ROOT}/fine_plaster_normal_512.jpg`,

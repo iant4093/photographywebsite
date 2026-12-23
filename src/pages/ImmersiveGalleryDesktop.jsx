@@ -285,7 +285,7 @@ const INK = '#171411'
 const TEXTURE_ROOT = '/assets/museum/textures'
 const MATERIAL_SOURCES = Object.freeze({
     ...MUSEUM_MATERIAL_TEXTURES,
-    wallpaperColor: `${TEXTURE_ROOT}/museum_wallpaper_oxblood_authored_1024.jpg`,
+    wallpaperColor: `${TEXTURE_ROOT}/museum_wallpaper_oxblood_authored_1024.webp`,
 })
 const MATERIAL_SOURCE_ENTRIES = Object.entries(MATERIAL_SOURCES)
 const MATERIAL_SOURCE_URLS = MATERIAL_SOURCE_ENTRIES.map(([, url]) => url)
