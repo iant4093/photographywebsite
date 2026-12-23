@@ -1739,8 +1739,8 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <Forest theme={theme} quality={quality} />
         <GroundCover theme={theme} quality={quality} />
         <Rocks theme={theme} />
-        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} tone="#d8d4cc" />}
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#b4c2d8" needles={dressedNeedles} dim={quality === 'high' ? null : unshaded} />}
+        {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} tone="#d8d4cc" />}
+        {winter && <WinterGround photo={photo} screen={world.screen} winter={winter} light={theme.light.sunPosition} visible={visible} tone="#b4c2d8" needles={dressedNeedles} dim={quality === 'high' ? null : unshaded} />}
         {bench && <ForestBench bench={bench} />}
         {post && <ForestSignpost post={post} />}
         {stump && <ForestAxe stump={stump} />}
@@ -1760,14 +1760,14 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
             <Glow position={[SUN[0] * 60, 6 + SUN[1] * 60, -19 + SUN[2] * 60]} color="#ffc070" size={34} opacity={0.32} softness={2.2} />
         </group>
         <group ref={dustRef}>
-            <Particles kind="dust" count={quality === 'high' ? 520 : 180} low={[-14, 0.3, -34]} high={[14, 7, -2]} size={0.035} speed={0.3}
+            <Particles kind="dust" count={quality === 'high' ? 520 : 180} low={[-14, 0.3, -28]} high={[14, 7, -2]} size={0.035} speed={0.3}
                 color="#ffe3a8" opacity={0.7} seed={21} />
         </group>
         <group ref={firefliesRef}>
-            <Fireflies count={quality === 'high' ? 300 : 110} low={[-14, 0.25, -33]} high={[14, 3.2, -2]} seed={22} />
+            <Fireflies count={quality === 'high' ? 300 : 110} low={[-14, 0.25, -28]} high={[14, 3.2, -2]} seed={22} />
         </group>
         <group ref={leavesRef}>
-            <FallingLeaves count={Math.round((quality === 'high' ? 110 : 40) * ADRIFT[season.season][2])} low={[-13, 0, -32]} high={[13, 9, -2]} size={0.13} fall={0.75} rest={14}
+            <FallingLeaves count={Math.round((quality === 'high' ? 110 : 40) * ADRIFT[season.season][2])} low={[-13, 0, -28]} high={[13, 9, -2]} size={0.13} fall={0.75} rest={14}
                 color={ADRIFT[season.season][0]} colorB={ADRIFT[season.season][1]} seed={23} />
         </group>
         <GroundMist ref={mistRef} banks={quality === 'high' ? MIST : MIST.filter((_, index) => index % 2 === 0)} />

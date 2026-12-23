@@ -765,11 +765,11 @@ function Billboard({ screen, photo, portal, grid, wet }) {
     }, [steel, braces, strut, legHeight, y])
     // The tubes' and lamps' halos, and the board's own glow, on their circuits.
     const glows = useMemo(() => [
-        { order: NEON.top, position: [0, y + frameH / 2, -0.35], color: '#ff4fb4', size: 10, opacity: 0.35 },
-        { order: NEON.bottom, position: [0, y - frameH / 2, -0.35], color: '#ff4fb4', size: 10, opacity: 0.35 },
-        ...[-1, 1].map(side => ({ order: NEON.sides, position: [side * frameW / 2, y, -0.35], color: '#3fe0ff', size: 7, opacity: 0.4 })),
+        { order: NEON.top, position: [0, y + frameH / 2, -0.35], color: '#ff4fb4', size: 10, opacity: 0.35, behind: true },
+        { order: NEON.bottom, position: [0, y - frameH / 2, -0.35], color: '#ff4fb4', size: 10, opacity: 0.35, behind: true },
+        ...[-1, 1].map(side => ({ order: NEON.sides, position: [side * frameW / 2, y, -0.35], color: '#3fe0ff', size: 7, opacity: 0.4, behind: true })),
         ...[-4.5, -1.5, 1.5, 4.5].map(px => ({ order: NEON.lamps, position: [px, y - frameH / 2 - 0.12, 1.5], color: '#fff3d8', size: 0.9, opacity: 0.8 })),
-        { order: NEON.lamps, position: [0, y, -0.35], color: photo?.tint ?? '#ffffff', size: 20, opacity: 0.14, softness: 2.4 },
+        { order: NEON.lamps, position: [0, y, -0.35], color: photo?.tint ?? '#ffffff', size: 20, opacity: 0.14, softness: 2.4, behind: true },
     ], [y, photo?.tint])
     return <group position={[x, 0, z]}>
         {/* Legs, cross-bracing and catwalk. */}
@@ -1327,13 +1327,13 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         <Crates env={neonEnvironment()} />
         {/* A neon box sign standing on the right parapet's coping. */}
         <LiveSign position={[half + 0.66, 1.96, -11]} grid={grid} env={neonEnvironment()} />
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} level={lampsByDay} tone="#bccadf" dim={snowByDay} />}
-        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} level={lampsByDay} />}
+        {winter && <WinterGround photo={photo} screen={world.screen} winter={winter} light={theme.light.sunPosition} visible={visible} level={lampsByDay} tone="#bccadf" dim={snowByDay} />}
+        {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} level={lampsByDay} />}
         {/* In winter the drizzle is a light snowfall. */}
         {season.snow
-            ? <Particles kind="snow" wind={1.4} count={quality === 'high' ? 900 : 350} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.07} speed={0.7}
+            ? <Particles kind="snow" wind={1.4} count={quality === 'high' ? 900 : 350} low={[-14, 0, -25]} high={[14, 14, 1]} size={0.07} speed={0.7}
                 color="#ffffff" opacity={0.8} additive={false} seed={17} />
-            : <Particles kind="rain" wind={0.9} count={quality === 'high' ? 1600 : 600} low={[-14, 0, -31]} high={[14, 14, 1]} size={0.55} speed={7}
+            : <Particles kind="rain" wind={0.9} count={quality === 'high' ? 1600 : 600} low={[-14, 0, -25]} high={[14, 14, 1]} size={0.55} speed={7}
                 color="#9fb6d8" opacity={0.35} additive={false} seed={17} />}
     </group>
 }

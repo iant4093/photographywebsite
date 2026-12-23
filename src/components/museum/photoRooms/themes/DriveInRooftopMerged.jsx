@@ -77,7 +77,7 @@ export function LampBeam({ from, to, radiusFrom = 0.1, radiusTo = 1.6, color = '
 
 // Glow sprites (as kit's Glow: additive, camera-facing, unfogged) drawn in one
 // call. Each item: { position, color, size, opacity, softness }, optionally
-// `order` (dimmed with that circuit of `grid`) and `phase` (blinks, as the
+// `order` (dimmed with that circuit of `grid`), `behind` (shows only past the edge of what it stands behind) and `phase` (blinks, as the
 // city's beacons do). The falloff is kit's glow texture, texel for texel;
 // with `map`, that texture instead.
 const GLOW_VERTEX = /* glsl */`
@@ -86,11 +86,13 @@ uniform float levels[8]; uniform float time;
 varying vec2 vUv; varying vec4 vTint; varying float vSoftness;
 void main() {
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    mv.xy += corner * shape.x;
+    float size = abs(shape.x);
+    mv.xy += corner * size;
     gl_Position = projectionMatrix * mv;
     // A card facing the camera slices into the ground and the wall it hangs
     // on, showing a hard line. Depth-test it as if it hung nearer the viewer.
-    float nearer = min(-mv.z - 0.3, min(shape.x * 0.45, 3.4));
+    // (Not one that stands behind something on purpose: it must stay behind it.)
+    float nearer = shape.x > 0.0 ? min(-mv.z - 0.3, min(size * 0.45, 3.4)) : 0.0;
     if (nearer > 0.0) {
         vec4 front = projectionMatrix * vec4(mv.xy, mv.z + nearer, 1.0);
         gl_Position.z = front.z / front.w * gl_Position.w;
@@ -139,7 +141,7 @@ export function GlowSprites({ items, grid = null, map = null, renderOrder = 4 })
                 corner.push(...point)
                 // A blinking item carries its phase where the softness would be (blinkers use `map`).
                 tint.push(colour.r, colour.g, colour.b, item.phase === undefined ? opacity : -opacity)
-                shape.push(size, item.phase ?? item.softness ?? 1.6, item.order ?? -1)
+                shape.push(item.behind ? -size : size, item.phase ?? item.softness ?? 1.6, item.order ?? -1)
             }
             index.push(at * 4, at * 4 + 1, at * 4 + 2, at * 4, at * 4 + 2, at * 4 + 3)
         })

@@ -80,10 +80,10 @@ function Flurry({ state, quality, visible }) {
         control.on = state.live && state.progress > 0.05 && state.progress < 0.85
     })
     return <group>
-        <DriftField control={control} count={quality === 'high' ? 3200 : 1200} low={[-20, 0, -40]} high={[20, 9, 3]} wind={[4.5, -1.3, 1.2]} size={0.11}
+        <DriftField control={control} count={quality === 'high' ? 3200 : 1200} low={[-20, 0, -30]} high={[20, 9, 3]} wind={[4.5, -1.3, 1.2]} size={0.11}
             color="#ffffff" colorB="#d8ecff" opacity={0.95} seed={91} />
         {/* Spindrift: snow lifted off the crust, skating low over the ground. */}
-        <DriftField control={control} count={quality === 'high' ? 900 : 300} low={[-20, 0.02, -40]} high={[20, 0.7, 3]} wind={[6, 0, 1.5]} size={0.05}
+        <DriftField control={control} count={quality === 'high' ? 900 : 300} low={[-20, 0.02, -31]} high={[20, 0.7, 3]} wind={[6, 0, 1.5]} size={0.05}
             color="#eef8ff" opacity={0.8} seed={92} />
         <HappeningLoop control={control} kind="room-gust" position={[0, 2, -12]} reach={40} visible={visible} />
     </group>

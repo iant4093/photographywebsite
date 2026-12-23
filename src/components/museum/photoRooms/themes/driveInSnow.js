@@ -147,8 +147,9 @@ const fir = () => prebuilt('drivein-dressed-fir', () => firGeometry(33, { spread
 // They stand with the rest of the woods, in the same draw (DriveInTheme's Surroundings).
 export const dressedFirs = () => FIRS.map(({ position, height }, index) => ({ geometry: fir(), position, scale: [height, height, height], rotation: [0, index * 2.1, 0], color: new THREE.Color(0.17, 0.4, 0.27) }))
 
-// Where a gust shakes it down: the woods round the lot, and the screen's top.
-const SHED = [...Array.from({ length: 12 }, (_, index) => [index % 2 ? 24.4 : -24.4, 4.2 + (index % 3) * 1.3, -2 - index * 3.7]), ...[-14, -5, 5, 14].map(x => [x, 5.2, -49]), [-6, 12.8, -42.6], [0, 12.8, -42.6], [6, 12.8, -42.6], [6.6, 3.8, 0.4]]
+// Where a gust shakes it down: the woods round the lot (never the screen: nothing falls
+// in front of the photograph).
+const SHED = [...Array.from({ length: 12 }, (_, index) => [index % 2 ? 24.4 : -24.4, 4.2 + (index % 3) * 1.3, -2 - index * 3.7]), ...[-14, -5, 5, 14].map(x => [x, 5.2, -49]), [6.6, 3.8, 0.4]]
 
 // What WinterGround draws: each piece built once.
 export function driveInWinter(quality, puddles) {

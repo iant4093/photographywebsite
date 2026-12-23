@@ -119,9 +119,9 @@ function Downpour({ state, life, quality, winter, visible }) {
     const high = quality === 'high'
     return <group>
         {winter
-            ? <DriftField control={control} count={high ? 7500 : 2200} low={[-15, 0, -32]} high={[15, 12, 2]} wind={[3.6, -2.4, 0.8]} size={0.15}
+            ? <DriftField control={control} count={high ? 7500 : 2200} low={[-15, 0, -25]} high={[15, 12, 2]} wind={[3.6, -2.4, 0.8]} size={0.15}
                 color="#ffffff" opacity={1} seed={71} frontSoft={4} />
-            : <Rainfall control={control} count={high ? 6000 : 1800} low={[-15, 0, -31]} high={[15, 11, 1]} wind={[4.2, -17, 1.2]} color="#8ea2c4" neon={RAIN_NEON} />}
+            : <Rainfall control={control} count={high ? 6000 : 1800} low={[-15, 0, -25]} high={[15, 11, 1]} wind={[4.2, -17, 1.2]} color="#8ea2c4" neon={RAIN_NEON} />}
         <HappeningLoop control={control} kind={winter ? 'room-gust' : 'room-downpour'} position={[0, 2, -14]} reach={40} visible={visible} />
     </group>
 }
@@ -271,6 +271,6 @@ export default function RooftopLife({ world, theme, visible, quality, sky, ancho
         <Siren state={states['rooftop-siren']} />
         <Helicopter state={states['rooftop-helicopter']} life={life} reduced={reduced} />
         {season.festive && <FestiveStrings half={half} length={theme.length} />}
-        <SeasonFall season={season} low={[-14, 0, -30]} high={[14, 8, 0]} count={quality === 'high' ? 220 : 90} wind={1.5} carry={3} level={() => 0.34 + 0.66 * life.day} />
+        <SeasonFall season={season} low={[-14, 0, -25]} high={[14, 8, 0]} count={quality === 'high' ? 220 : 90} wind={1.5} carry={3} level={() => 0.34 + 0.66 * life.day} />
     </group>
 }

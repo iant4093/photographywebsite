@@ -1358,8 +1358,8 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <Mountains />
         <mesh geometry={field} material={ground} position={[0, 0, -20]} />
         <Spruces quality={quality} />
-        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} tone="#c8d4c8" />}
-        <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#d3deee" needles={dressedNeedles} />
+        {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} tone="#c8d4c8" />}
+        <WinterGround photo={photo} screen={world.screen} winter={winter} light={theme.light.sunPosition} visible={visible} tone="#d3deee" needles={dressedNeedles} />
         {quality === 'high' && SEASON.snow && <Spindrift low={[-24, -46]} high={[24, 4]} wind={TUNDRA_WIND} heightAt={winter.lying} />}
         <FrozenLake snowProp={snowProp} />
         <IceMonolith screen={world.screen} photo={photo} portal={world.print} rimMaterial={rimMaterial}
@@ -1374,7 +1374,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <CampClutter />
         <GroundMist banks={SPINDRIFT} color="#9fc0dc" opacity={0.3} seed={71} />
         <mesh name="asset:rocks" geometry={rockField} material={rockMaterial} />
-        <Particles kind="snow" wind={1.4} count={Math.round((quality === 'high' ? 1600 : 600) * (SEASON.snow ? 1 : SUMMER ? 0.12 : 0.4))} low={[-20, 0, -42]} high={[20, 12, 3]} size={0.07} speed={0.8}
+        <Particles kind="snow" wind={1.4} count={Math.round((quality === 'high' ? 1600 : 600) * (SEASON.snow ? 1 : SUMMER ? 0.12 : 0.4))} low={[-20, 0, -30]} high={[20, 12, 3]} size={0.07} speed={0.8}
             color="#ffffff" opacity={0.85} additive={false} seed={44} />
         <Particles kind="dust" count={quality === 'high' ? 420 : 160} low={[-17, 0.02, -38]} high={[17, 0.3, -1]} size={0.03} speed={0.5}
             color="#e6f6ff" opacity={0.6} seed={45} />

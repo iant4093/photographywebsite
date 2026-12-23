@@ -440,7 +440,7 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
             <group position={[0, 0, 0.03]}><LeaderOverlay width={screen.width} height={screen.height} reelStart={reelStart} /></group>
         </group>
         <group ref={light}>
-            <Glow position={[x, y, z + 0.6]} color={photo?.tint ?? '#ffffff'} size={30} opacity={0.2} softness={2.6} />
+            <Glow position={[x, y, z - 0.6]} color={photo?.tint ?? '#ffffff'} size={30} opacity={0.2} softness={2.6} />
             {/* Haze lit by the picture, low over the lot in front of it. */}
             <Glow position={[x, 1.6, z + 6]} color={photo?.tint ?? '#ffffff'} size={26} opacity={0.08} softness={2.8} />
         </group>
@@ -1221,15 +1221,15 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         {/* Fat and onions: the kitchen's fan breathes over the roof. */}
         <Particles kind="ember" wind={0.8} count={quality === 'high' ? 46 : 20} low={[8.6, 4.5, 3.6]} high={[9.1, 8.2, 4.1]} size={0.9} speed={0.4} color="#8a7a78" opacity={0.2} additive={false} seed={15} />
         {!season.snow && <>
-            <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
+            <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -38.5]} high={[19, 2.4, -26]} size={0.12}
                 speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
             <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -4]} size={0.11}
                 speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={6} />
             <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -4]} size={0.11}
                 speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={7} />
         </>}
-        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} />}
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} />}
+        {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} />}
+        {winter && <WinterGround photo={photo} screen={world.screen} winter={winter} light={theme.light.sunPosition} visible={visible} />}
     </group>
 }
 

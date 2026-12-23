@@ -1685,8 +1685,8 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         <mesh name="sand" material={sand} geometry={sandShape} position={[0, 0, -14]} />
         <mesh material={earth} geometry={earthShape} position={[0, -0.02, -14]} />
         <Stones theme={theme} winter={season.snow} />
-        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} />}
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#dcdee6" dim={quality === 'high' ? null : unshaded} />}
+        {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} />}
+        {winter && <WinterGround photo={photo} screen={world.screen} winter={winter} light={theme.light.sunPosition} visible={visible} tone="#dcdee6" dim={quality === 'high' ? null : unshaded} />}
         <ZenLanterns lanterns={lanterns} scope={world} active={visible} garden={garden} />
         {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} bamboo={MATERIALS.fence} garden={garden} />}
         {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} bamboo={MATERIALS.fence} stoneMaterial={MATERIALS.pebble} />}
@@ -1704,9 +1704,9 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         {/* A breath of mist over the pond and under the bamboo. */}
         <GroundMist ref={mistRef} banks={MIST} />
         <group ref={firefliesRef}>
-            <Fireflies count={quality === 'high' ? 90 : 40} low={[-11, 0.3, -27]} high={[11, 2.6, -3]} size={0.42} color="#ffd060" colorB="#d8f05a" seed={13} />
+            <Fireflies count={quality === 'high' ? 90 : 40} low={[-11, 0.3, -20.5]} high={[11, 2.6, -3]} size={0.42} color="#ffd060" colorB="#d8f05a" seed={13} />
         </group>
-        <Particles kind="dust" count={quality === 'high' ? 160 : 60} low={[-11, 0.3, -27]} high={[11, 5, -3]} size={0.025} speed={0.2}
+        <Particles kind="dust" count={quality === 'high' ? 160 : 60} low={[-11, 0.3, -20.5]} high={[11, 5, -3]} size={0.025} speed={0.2}
             color="#c8d4ff" opacity={0.45} seed={14} />
         <ZenLife world={world} visible={visible} quality={quality} garden={garden} paper={PAPER} fallingRef={fallingRef} mistRef={mistRef} skyRef={skyRef} glowsRef={glowsRef}
             firefliesRef={firefliesRef} />

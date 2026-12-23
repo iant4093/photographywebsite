@@ -354,7 +354,7 @@ export default function DriveInLife({ states, visible, quality, sky, anchor, lif
         <ProjectorHiccup state={states['drive-in-hiccup']} life={life} at={booth} reduced={reduced} />
         <Fireworks state={states['drive-in-fireworks']} life={life} screen={screen} reduced={reduced} />
         <Plane state={states['drive-in-plane']} />
-        <SeasonFall season={season} low={[-20, 0, -46]} high={[20, 9, -1]} count={quality === 'high' ? 240 : 90} wind={0.8} level={() => 0.4 + 0.35 * life.dusk} />
+        <SeasonFall season={season} low={[-20, 0, -38.5]} high={[20, 9, -1]} count={quality === 'high' ? 240 : 90} wind={0.8} level={() => 0.4 + 0.35 * life.dusk} />
         {season.festive && <FestiveBulbs stand={stand} />}
     </group>
 }

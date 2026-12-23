@@ -22,7 +22,7 @@ const SNOW_VERTEX = `
     vSnowPos = (modelMatrix * snowAt).xyz;
     vSnowNormal = normalize(mat3(modelMatrix) * snowWay);
 }`
-const SNOW_PARS = `uniform vec2 snowSun; uniform float snowLitter; uniform sampler2D snowGrain;
+const SNOW_PARS = `uniform vec2 snowSun; uniform float snowLitter; uniform sampler2D snowGrain; uniform vec4 snowFrame; uniform vec3 snowPhoto;
 varying vec3 vSnowPos; varying vec3 vSnowNormal;`
 // `snowLitter`: the same field, of fallen leaves or petals (seasonGround.js).
 // Its picture says in its alpha how soon each leaf falls: one shows once
@@ -78,6 +78,13 @@ if (snowNear > 0.0) {
     normal = normalize(abs(snowDet) * normal - sign(snowDet) * (dFdx(snowH) * snowR1 + dFdy(snowH) * snowR2));
 }`
 
+// The photograph's own light on the ground before it (snowFrame: its x, its z, half its width, how far it reaches).
+const SNOW_PHOTO = /* glsl */`
+float photoAhead = vSnowPos.z - snowFrame.y;
+float photoAside = abs(vSnowPos.x - snowFrame.x) - photoAhead * 0.28;
+totalEmissiveRadiance += diffuseColor.rgb * snowPhoto * smoothstep(-0.1, 0.7, photoAhead) * exp(-photoAhead / snowFrame.w) * smoothstep(snowFrame.z * 1.5 + 1.2, snowFrame.z * 0.4, photoAside);`
+export const noPhoto = () => ({ frame: { value: new THREE.Vector4(0, 0, 1, 1) }, light: { value: new THREE.Color(0, 0, 0) } })
+
 // Noise that tiles: broad (8 swells across) in red, grain (80) in green, pits in blue.
 let grain = null
 function snowGrain() {
@@ -117,7 +124,7 @@ function snowGrain() {
 // `solid`: for snow too deep to see through (snowField's `userData.deep`): drawn
 // first and as it is, so nothing under it is worked out for nothing. (Its odd
 // blending is only so that three gives it the same shader.)
-export function snowMaterial({ sun = [-1, -1], color = '#ccd7e8', solid = false, litter = null } = {}) {
+export function snowMaterial({ sun = [-1, -1], color = '#ccd7e8', solid = false, litter = null, photo = noPhoto() } = {}) {
     const material = new THREE.MeshStandardMaterial({ color, roughness: 0.92, emissive: '#2a3448', emissiveIntensity: 0.16,
         vertexColors: true, transparent: !solid, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2,
         ...(solid ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor } : {}) })
@@ -129,14 +136,15 @@ export function snowMaterial({ sun = [-1, -1], color = '#ccd7e8', solid = false,
     }
     material.defaultAttributeValues = { color: [1, 1, 1, 1] }
     material.onBeforeCompile = shader => {
-        Object.assign(shader.uniforms, { snowSun: bearing, snowLitter: kind, snowGrain: { value: snowGrain() } })
+        Object.assign(shader.uniforms, { snowSun: bearing, snowLitter: kind, snowGrain: { value: snowGrain() }, snowFrame: photo.frame, snowPhoto: photo.light })
         shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${SNOW_VERTEX_PARS}`).replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\n${SNOW_VERTEX}`)
         shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${SNOW_PARS}`)
             .replace('#include <map_fragment>', '').replace('#include <color_fragment>', `#include <color_fragment>\n${SNOW_COLOUR}`)
+            .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${SNOW_PHOTO}`)
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.06, snowGlint);')
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SNOW_NORMAL}`)
     }
-    material.customProgramCacheKey = () => 'museum-snow-2'
+    material.customProgramCacheKey = () => 'museum-snow-3'
     return material
 }
 
