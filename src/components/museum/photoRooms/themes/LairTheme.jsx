@@ -18,7 +18,7 @@ import { LairVent } from './LairVent'
 import { createPair, PairPlaces } from './PairPlaces'
 import { photoLight } from './roomPhotoLight'
 import { PhotoLight } from './PhotoLight'
-import { useSeason } from './roomAmbience'
+import { prefersReducedMotion, useSeason } from './roomAmbience'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
 import { CONSOLE_TILE, consoleLampMaterial, consoleTexture, MONITOR, rackLampMaterial } from './LairScreens'
@@ -227,7 +227,7 @@ const deckMarksTexture = () => paintedTexture('lair-deck-marks', 1024, (context,
     for (let index = 0; index < 70; index += 1) spill((random() - 0.5) * 2.2, -random() * 12, 0.4 + random() * 0.7, '190,196,206', 0.05, 1.5)
     for (let index = 0; index < 16; index += 1) spill((random() - 0.5) * 14, -random() * 25, 0.25 + random() * 0.7, '4,4,6', 0.55, 0.6 + random())
     // The gear ring: teeth in worn orange round the seal, a bay number at each quarter.
-    const paint = 'rgba(226,96,28,0.92)'
+    const paint = 'rgba(128,52,22,0.9)'
     context.save()
     context.translate(0, -8)
     context.strokeStyle = paint
@@ -844,14 +844,14 @@ vec3 lavaFace = inverseTransformDirection(normal, viewMatrix);
 vec3 lavaFrom = normalize(vec3(sign(vLavaWorld.x) * (10.0 - min(abs(vLavaWorld.x), 9.6)), -vLavaWorld.y * 0.8, 1.4 * sin(vLavaWorld.z * 0.6)));
 float lavaRelief = pow(clamp(dot(lavaFace, lavaFrom) * 0.5 + 0.5, 0.0, 1.0), 3.0);
 float lavaBelow = (0.24 + 0.76 * smoothstep(3.0, 10.8, abs(vLavaWorld.x))) * vLavaWarm * (1.0 + smoothstep(8.6, 6.2, vLavaWorld.y));
-totalEmissiveRadiance += lavaTint * vec3(24.0, 8.6, 3.0) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.5) * lavaBelow * lavaRelief * lavaHeat;
+totalEmissiveRadiance += lavaTint * vec3(16.0, 5.6, 1.9) * mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.4))), 0.5) * lavaBelow * lavaRelief * lavaHeat;
 // Seams of heat branching across the roof, live in some places and long cold in others.
 float lavaLive = smoothstep(0.46, 0.68, vLavaSlow.w);
 if (lavaLive > 0.0) {
 vec2 lavaSeam = vLavaWorld.xz * 0.36 + vLavaSlow.xy + 0.16 * vec2(kitNoise(vLavaWorld * 2.4), kitNoise(vLavaWorld * 2.4 + 5.0));
 float lavaSeamAt = lairCrack(lavaSeam);
 float lavaSeamWide = vLavaSlow.z;
-totalEmissiveRadiance += lavaTint * (vec3(2.6, 0.75, 0.12) * smoothstep(lavaSeamWide, 0.0, lavaSeamAt) * 0.7 + vec3(0.3, 0.05, 0.008) * pow(smoothstep(0.2, 0.0, lavaSeamAt), 2.0)) * lavaLive * (0.35 + 0.4 * lavaHeat);
+totalEmissiveRadiance += lavaTint * (vec3(2.0, 0.42, 0.05) * smoothstep(lavaSeamWide, 0.0, lavaSeamAt) * 0.32 + vec3(0.3, 0.05, 0.008) * pow(smoothstep(0.2, 0.0, lavaSeamAt), 2.0)) * lavaLive * (0.35 + 0.4 * lavaHeat);
 }
 // Cold light down the volcano's throat: bright on the rock high up it, catching the lip and the roof round the mouth.
 vec2 ventAway = vLavaWorld.xz - vec2(${VENT.x.toFixed(2)}, ${VENT.z.toFixed(2)});
@@ -877,17 +877,17 @@ function Cave({ theme, alarm, ambience }) {
             columnRock: stoneSurface(lavaLit(new THREE.MeshStandardMaterial({ color: '#75665e', roughness: 0.82, flatShading: true }), 'lair-column-glow-2', COLUMN_GLOW),
                 { scale: 1.5, cleft: 1, bump: 1.5, dark: '#54463f', light: '#d8c0b0' }),
             wall: lavaCrackMaterial(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#c8ac9a', vertexColors: true, emissive: '#ff5a1a', emissiveIntensity: 1.0 })),
-            ceiling: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#80706a', vertexColors: true }), 'lair-underglow-5', UNDERGLOW, true),
+            ceiling: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#544843', vertexColors: true }), 'lair-underglow-6', UNDERGLOW, true),
             // Stalactites catch a little of the lava's light from below.
             dripstone: lavaLit(new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#a08c80', vertexColors: true, emissive: '#ff6a2a', emissiveIntensity: 0.07 }),
-                'lair-underglow-5', UNDERGLOW, true),
+                'lair-underglow-6', UNDERGLOW, true),
         }
     }, [])
     // The veins breathe, slowly; under the alarm they flare red, throbbing.
     useFrame(({ clock }) => {
         const t = clock.elapsedTime
         const level = alarmLevel(alarm)
-        wall.emissiveIntensity = (0.95 + 0.25 * Math.sin(t * 0.9) + 0.08 * Math.sin(t * 2.7)) * (1 + level * (1.1 + 0.7 * Math.sin(seconds() * 7)))
+        wall.emissiveIntensity = (0.72 + 0.18 * Math.sin(t * 0.9) + 0.08 * Math.sin(t * 2.7)) * (1 + level * (1.1 + 0.7 * Math.sin(seconds() * 7)))
             * (1 + 1.5 * ambience.surge + 0.35 * ambience.burn)
         wall.emissive.copy(VEIN_GLOW).lerp(ALARM_RED, level * 0.7)
         LAVA_TINT.value.copy(LAVA_CALM).lerp(LAVA_ALERT, level * (0.75 + 0.25 * Math.sin(seconds() * 7)))
@@ -1001,13 +1001,14 @@ const emblemTexture = () => signTexture('lair-emblem', 512, 512, (context, width
 // With somebody at each side of it (PairPlaces) a second seal of light lifts off
 // the first, spinning up as the pair of keys turn, and settles back after.
 function Seal({ pair }) {
+    const reduced = useMemo(() => prefersReducedMotion(), [])
     const ring = useRef(null)
     const material = useMemo(() => new THREE.MeshBasicMaterial({ map: emblemTexture(), transparent: true, opacity: 0, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), [])
     useEffect(() => () => material.dispose(), [material])
     useFrame((_, delta) => {
         const { charge } = pair
         ring.current.visible = charge > 0.01
-        ring.current.rotation.z -= Math.min(delta, 0.05) * charge * charge * 5
+        ring.current.rotation.z -= Math.min(delta, 0.05) * charge * charge * (reduced ? 0.5 : 5)
         ring.current.position.y = 0.03 + 1.25 * charge * charge
         ring.current.scale.setScalar(1 + 0.32 * charge)
         material.opacity = 0.75 * charge
@@ -1088,7 +1089,7 @@ function Deck({ ambience }) {
     // The lava under the grilles heaves with the rest of it.
     useFrame(({ clock }) => {
         const t = clock.elapsedTime
-        vent.emissiveIntensity = (1.9 + 0.3 * Math.sin(t * 0.9) + 0.12 * Math.sin(t * 2.3 + 1)) * (1 + 1.4 * ambience.surge + 0.8 * alarmLevel(ambience.alarm))
+        vent.emissiveIntensity = (1.0 + 0.2 * Math.sin(t * 0.9) + 0.12 * Math.sin(t * 2.3 + 1)) * (1 + 1.4 * ambience.surge + 0.8 * alarmLevel(ambience.alarm))
     })
     return <group>
         <mesh renderOrder={1} geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -13]} />
@@ -1559,7 +1560,7 @@ function MonitorWall({ screen, photo, portal, alarm }) {
     useTime([bank.material])
     useFrame(() => { bank.material.uniforms.alarm.value = alarmLevel(alarm) })
     // The wall turns itself down for a dark photo, so that the photo is still what is looked at.
-    bank.material.uniforms.calm.value = 0.42 + 0.58 * Math.min(1, 1.7 * photoLight(photo?.tint ?? DUSK))
+    bank.material.uniforms.calm.value = 0.3 + 0.4 * Math.min(1, 1.7 * photoLight(photo?.tint ?? DUSK))
     bank.material.uniforms.map.value = photo?.texture ?? null
     // Bezels, one instanced set per size of monitor.
     const bezels = useMemo(() => {
@@ -1913,7 +1914,7 @@ const LairFestive = lazy(() => import('./LairFestive'))
 export default function LairTheme({ world, theme, photo, quality, visible }) {
     const alarm = useMemo(() => createAlarm(), [])
     // The room's happenings (LairLife): how hard the lava is surging, how hot the rocket burns, its countdown's red, and the alarm.
-    const ambience = useMemo(() => ({ surge: 0, burn: 0, warn: 0, alarm, pair: createPair() }), [alarm])
+    const ambience = useMemo(() => ({ surge: 0, burn: 0, warn: 0, swoop: 0, alarm, pair: createPair() }), [alarm])
     const season = useSeason()
     // Lava bubbling in both trenches, and the server racks humming.
     useMuseumSoundEmitter('lava', [-9.9, 0, -12], { reach: 12, active: visible })
@@ -1946,7 +1947,7 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
         <Seal pair={ambience.pair} />
         <MonitorLight />
         <PhotoLight photo={photo} width={world.screen.width} z={-20.4} />
-        <LairVent alarm={alarm} glow={VENT_GLOW} quality={quality} />
+        <LairVent alarm={alarm} glow={VENT_GLOW} quality={quality} ambience={ambience} />
         <LairMotion quality={quality} ambience={ambience} darkSteel={materials().darkSteel} warm={materials().warm} />
         <LairLife world={world} visible={visible} ambience={ambience} quality={quality} />
     </group>

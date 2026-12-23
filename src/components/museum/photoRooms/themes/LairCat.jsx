@@ -161,7 +161,7 @@ const nudge = (from, to, k) => from + (to - from) * k
 export function LairCat({ spin, alarm, since, rest, spinSeconds }) {
     const parts = useMemo(() => catParts(), [])
     const materials = useMemo(() => ({
-        coat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, emissive: '#5a4a44', emissiveIntensity: 0.05 }),
+        coat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, emissive: '#5a4a44', emissiveIntensity: 0.3 }),
         eye: new THREE.MeshBasicMaterial({ color: '#8fbf52', toneMapped: false }),
         pupil: new THREE.MeshBasicMaterial({ color: '#0a0c06' }),
         shadow: new THREE.MeshBasicMaterial({ map: glowTexture(0.8), color: '#0a0202', transparent: true, opacity: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),

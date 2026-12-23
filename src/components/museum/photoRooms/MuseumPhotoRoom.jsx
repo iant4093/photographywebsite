@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../../utils/mediaUrls'
 import { museumPhotoTheme } from '../../../utils/museumPhotoRooms'
 import { museumPhotoRoomDecals } from '../../../utils/museumDecals'
+import { ORDINARY_LIGHT, photoLight } from './themes/roomPhotoLight'
 import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
 import { shareRoomPrograms } from './sharePrograms'
@@ -166,10 +167,11 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
     // Theme materials draw their relief maps with this renderer as they build.
     useMemo(() => setKitRenderer(gl), [gl])
     const room = useRef(null)
-    // The screen's light in the photo's hue at full strength (the average colour is dim).
+    // The screen's light on the floor, in the photo's hue: as strong as the
+    // theme sets it for an ordinary photo, less for a dark one, a little more for a bright one.
     const decals = useMemo(() => {
         const tint = photo.tint.clone()
-        tint.multiplyScalar(1 / Math.max(0.05, tint.r, tint.g, tint.b))
+        tint.multiplyScalar(Math.min(1.35, photoLight(photo.tint) / ORDINARY_LIGHT) / Math.max(0.0001, tint.r, tint.g, tint.b))
         return museumPhotoRoomDecals(world, theme, tint)
     }, [world, theme, photo.tint])
     useLiveFrames(visible, requestFrames)

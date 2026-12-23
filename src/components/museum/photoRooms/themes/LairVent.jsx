@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Glow, LightBeam, Particles, glowTexture, paintedTexture } from '../kit'
 import { VENT } from './LairRock'
-import { useDaylight, useSeason } from './roomAmbience'
+import { prefersReducedMotion, useDaylight, useSeason } from './roomAmbience'
 import { alarmLevel } from './LairSilo'
 
 // What comes down the volcano's throat (its rock is in LairRock): the hour's
@@ -35,14 +35,14 @@ const stars = () => paintedTexture('lair-vent-night', 256, (context, size, rando
     context.beginPath(); context.arc(size * 0.6, size * 0.4, 17, 0, Math.PI * 2); context.fill()
 })
 
-const FLOCK = 5
+const FLOCK = 6
 const DAY = new THREE.Color('#dcebff')
 const NIGHT = new THREE.Color('#86aaff')
 const FROM = [VENT.x + 0.3, 13.5, VENT.z + 0.2]
 const TO = [VENT.x - 0.4, 0, VENT.z - 0.3]
 
 // `glow` ({ value: THREE.Color }) is the light on the throat's rock, read by the ceiling's material.
-export function LairVent({ alarm, glow, quality }) {
+export function LairVent({ alarm, glow, quality, ambience }) {
     const day = useDaylight()
     const season = useSeason()
     const { sky, pool } = useMemo(() => ({
@@ -51,26 +51,31 @@ export function LairVent({ alarm, glow, quality }) {
     }), [day])
     useEffect(() => () => { sky.dispose(); pool.dispose() }, [sky, pool])
     // Birds by day, bats by night, wheeling in the mouth of it: one pair of wings each.
+    const reduced = useMemo(() => prefersReducedMotion(), [])
     const flock = useRef(null)
     const { wings, dark } = useMemo(() => {
         const wings = new THREE.BufferGeometry()
-        wings.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.12, 0, 0, -0.1, 0.42, 0, -0.04, 0, 0, 0.12, -0.42, 0, -0.04, 0, 0, -0.1], 3))
+        wings.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.17, 0.2, 0, 0.09, 0, 0, -0.03, 0.2, 0, 0.09, 0.5, 0, -0.13, 0.1, 0, 0.0, 0, 0, 0.17, -0.2, 0, 0.09, 0, 0, -0.03, -0.2, 0, 0.09, -0.5, 0, -0.13, -0.1, 0, 0.0, 0.035, 0, 0.0, -0.035, 0, 0.0, 0, 0, -0.2], 3))
         return { wings, dark: new THREE.MeshBasicMaterial({ color: day.night > 0.5 ? '#050914' : '#2c3a4c', side: THREE.DoubleSide, toneMapped: false, fog: false }) }
     }, [day])
     useEffect(() => () => { wings.dispose(); dark.dispose() }, [wings, dark])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), at: new THREE.Vector3(), turn: new THREE.Quaternion(), euler: new THREE.Euler(), size: new THREE.Vector3() }), [])
     useFrame(({ clock }) => {
         // Far: the sky itself slides over. Between: wings, no two on one round. Near: the falling snow.
-        const at = clock.elapsedTime
+        // (With reduced motion they soar slowly, and hardly beat.)
+        const at = clock.elapsedTime * (reduced ? 0.35 : 1)
+        // Now and then the whole flock drops into the room, wheels round the beam and goes up again (LairLife).
+        const swoop = ambience.swoop
         sky.map.offset.set(at * 0.0035, at * 0.0012)
         for (let index = 0; index < FLOCK; index += 1) {
-            const round = at * (0.42 + index * 0.07) * (index % 2 ? 1 : -1) + index * 2.1
-            const r = 0.75 + 0.3 * Math.sin(at * 0.31 + index * 1.7)
+            const way = index % 2 ? 1 : -1
+            const round = (at * (0.42 + index * 0.07) + 7 * swoop) * way + index * 2.1
+            const r = THREE.MathUtils.lerp(0.85 + 0.35 * Math.sin(at * 0.31 + index * 1.7), 1.5 + 0.16 * index, swoop)
             const beat = Math.sin(at * (day.night > 0.5 ? 17 : 7) + index * 2.6) * (Math.sin(at * 0.5 + index) > 0.3 ? 0.25 : 1)
-            work.at.set(VENT.x + Math.cos(round) * r, 12.4 + index * 0.45 + 0.3 * Math.sin(at * 0.7 + index), VENT.z + Math.sin(round) * r)
+            work.at.set(VENT.x + Math.cos(round) * r, THREE.MathUtils.lerp(11.4 + index * 0.5, 5.3 + index * 0.42, swoop) + 0.3 * Math.sin(at * 0.7 + index), VENT.z + Math.sin(round) * r)
             work.euler.set(0, -round + (index % 2 ? 0 : Math.PI), 0.35 * (index % 2 ? 1 : -1))
             // Foreshortened as they beat: seen from right below, that is all a wingbeat is.
-            work.size.set(0.3 * (0.55 + 0.45 * Math.abs(beat)), 0.3, 0.3)
+            work.size.set(0.8 * (0.4 + 0.6 * Math.abs(beat)), 0.8, 0.8)
             flock.current.setMatrixAt(index, work.matrix.compose(work.at, work.turn.setFromEuler(work.euler), work.size))
         }
         flock.current.instanceMatrix.needsUpdate = true

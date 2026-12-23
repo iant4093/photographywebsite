@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { assemble, C, cylinder, rounded, rounded as roundedBox, unitCylinder } from './auroraStarshipParts'
 
 // Geometry for the Observation Deck's furniture (StarshipTheme.jsx): crew
@@ -51,6 +52,26 @@ export function consoleFittings() {
     // Trackball in its housing.
     parts.push([cylinder(0.06, 0.065, 0.02, 18), { p: [0, 0.84, 0.42], r: [0.22, 0, 0], c: dark }])
     parts.push([new THREE.SphereGeometry(0.038, 14, 10), { p: [0, 0.86, 0.42], c: '#2b4f6a' }])
+    // The front, from the deck up: a kick rail worn by boots; two access doors,
+    // each in its frame with a pull, a lock and louvres; between them a riser of
+    // three conduits into a gland; and a knee pad under the desk's edge.
+    parts.push([unitCylinder(0.028, 10), { from: [-1.9, 0.2, 0.53], to: [1.9, 0.2, 0.53], c: '#aab4bf' }])
+    for (const x of [-1.8, -0.6, 0.6, 1.8]) parts.push([rounded(0.05, 0.07, 0.1, 0.01, 1), { p: [x, 0.2, 0.49], c: dark }])
+    for (const x of [-1.15, 1.15]) {
+        const lean = -0.068
+        const front = y => 0.474 + (y - 0.11) * 0.068
+        parts.push([rounded(1.24, 0.4, 0.02, 0.01, 1), { p: [x, 0.47, front(0.47)], r: [lean, 0, 0], c: dark }])
+        parts.push([rounded(1.16, 0.33, 0.03, 0.014, 2), { p: [x, 0.47, front(0.47) + 0.008], r: [lean, 0, 0], c: '#8792a0' }])
+        parts.push([rounded(0.28, 0.022, 0.03, 0.01, 2), { p: [x, 0.585, front(0.585) + 0.04], c: '#c9d1da' }])
+        for (const dx of [-0.13, 0.13]) parts.push([rounded(0.018, 0.018, 0.04, 0.005, 1), { p: [x + dx, 0.585, front(0.585) + 0.022], c: steel }])
+        parts.push([cylinder(0.02, 0.02, 0.016, 12).rotateX(Math.PI / 2), { p: [x + 0.46, 0.585, front(0.585) + 0.026], c: '#d9a23a' }])
+        for (let slat = 0; slat < 4; slat += 1) parts.push([rounded(0.62, 0.016, 0.024, 0.005, 1), { p: [x - 0.18, 0.375 + slat * 0.04, front(0.4) + 0.026], r: [0.5, 0, 0], c: '#20252c' }])
+        for (const [dx, dy] of [[-0.54, 0.13], [0.54, 0.13], [-0.54, -0.13], [0.54, -0.13]]) parts.push([cylinder(0.011, 0.011, 0.01, 6).rotateX(Math.PI / 2), { p: [x + dx, 0.47 + dy, front(0.47 + dy) + 0.025], c: '#d3dae1' }])
+        parts.push([rounded(0.18, 0.05, 0.006, 0.002, 1), { p: [x + 0.36, 0.4, front(0.4) + 0.026], r: [lean, 0, 0], c: '#c46a24' }])
+    }
+    for (const [dx, c] of [[-0.09, '#a8602c'], [0, '#59636f'], [0.09, '#2f6f96']]) parts.push([unitCylinder(0.024, 8), { from: [dx, 0.1, 0.505], to: [dx, 0.6, 0.54], c }])
+    parts.push([rounded(0.32, 0.09, 0.07, 0.015, 2), { p: [0, 0.62, 0.525], c: dark }], [rounded(0.3, 0.05, 0.05, 0.012, 1), { p: [0, 0.35, 0.52], c: dark }])
+    parts.push([rounded(3.9, 0.05, 0.05, 0.024, 3), { p: [0, 0.735, 0.565], c: '#20262e' }])
     // The holo emitter bar along the housing's top.
     parts.push([rounded(2.4, 0.05, 0.12, 0.015, 2), { p: [0, 1.885, -0.8], c: '#2a3038' }])
     // Cable loom from the console's back down into a deck trunk.
@@ -396,6 +417,50 @@ export function holotablePedestal() {
     return geometry
 }
 
+// What is bolted to the pedestal (its sides are flat hexagon faces, leaning
+// in a little): a cap over each corner; on the faces by turns a cooling
+// grille, a pair of inspection doors, and a bank of coupled power lines; a
+// foot rail all round. `lamps` are its tell-tales.
+export function holotableFittings() {
+    const parts = []
+    const lamps = []
+    const [dark, mid, pale, steel] = ['#161a20', '#39424e', '#76818e', '#9aa4b0']
+    const tilt = Math.atan2(0.14, 0.48)
+    // The middle of a face lies cos 30 degrees nearer than its corners.
+    const face = y => (1.74 - (y - 0.24) * 0.14 / 0.48) * Math.cos(Math.PI / 6)
+    for (let side = 0; side < 6; side += 1) {
+        const turn = side * Math.PI / 3 + Math.PI / 6
+        const [sx, sz] = [Math.sin(turn), Math.cos(turn)]
+        const at = (along, y, out) => [sx * (face(y) + out) + sz * along, y, sz * (face(y) + out) - sx * along]
+        const put = (geometry, along, y, out, c, more = 0) => parts.push([geometry.rotateX(-tilt + more).rotateY(turn), { p: at(along, y, out), c }])
+        const corner = turn + Math.PI / 6
+        for (const [y0, y1] of [[0.24, 0.72]]) parts.push([rounded(0.1, 1, 0.1, 0.02, 1), { from: [Math.sin(corner) * 1.72, y0, Math.cos(corner) * 1.72], to: [Math.sin(corner) * 1.585, y1, Math.cos(corner) * 1.585], c: mid }])
+        put(rounded(1.36, 0.4, 0.02, 0.012, 1), 0, 0.48, 0.004, dark)
+        if (side % 3 === 0) {
+            for (let slat = 0; slat < 8; slat += 1) put(rounded(1.22, 0.022, 0.035, 0.006, 1), 0, 0.325 + slat * 0.044, 0.022, pale, 0.7)
+            for (const x of [-0.31, 0.31]) put(rounded(0.03, 0.37, 0.05, 0.008, 1), x, 0.48, 0.024, mid)
+        } else if (side % 3 === 1) {
+            for (const x of [-0.34, 0.34]) {
+                put(rounded(0.61, 0.33, 0.03, 0.02, 2), x, 0.48, 0.014, pale)
+                put(rounded(0.2, 0.024, 0.03, 0.01, 1), x, 0.59, 0.045, '#20262e')
+                put(rounded(0.24, 0.07, 0.006, 0.002, 1), x, 0.4, 0.031, '#a8571f')
+                for (const dx of [-0.26, 0.26]) for (const dy of [-0.13, 0.13]) put(cylinder(0.012, 0.012, 0.012, 6).rotateX(Math.PI / 2), x + dx, 0.48 + dy, 0.032, steel)
+            }
+        } else {
+            for (let line = 0; line < 4; line += 1) {
+                const y = 0.35 + line * 0.087
+                const c = ['#8a4f28', '#4a5562', '#2b6488', '#4a5562'][line]
+                parts.push([unitCylinder(0.03, 8), { from: at(-0.6, y, 0.034), to: at(0.6, y, 0.034), c }])
+                for (const x of [-0.42, 0.02, 0.46]) parts.push([unitCylinder(0.041, 8), { from: at(x - 0.035, y, 0.034), to: at(x + 0.035, y, 0.034), c: steel }])
+            }
+        }
+        // The rail to rest a boot on, on two brackets a side.
+        parts.push([unitCylinder(0.024, 8), { from: [Math.sin(turn - Math.PI / 6) * 1.94, 0.17, Math.cos(turn - Math.PI / 6) * 1.94].map((v, k) => (k === 1 ? v : v * 0.985)), to: [Math.sin(corner) * 1.91, 0.17, Math.cos(corner) * 1.91], c: steel }])
+        for (const x of [-0.5, 0.5]) lamps.push(new THREE.BoxGeometry(0.05, 0.014, 0.014).rotateY(turn).translate(...at(x, 0.695, 0.016)))
+    }
+    return { fittings: assemble(parts), lamps: mergeGeometries(lamps) }
+}
+
 // The photo's emitter base: a console-like plinth the width of the screen.
 export function emitterBase(width) {
     const profile = [[-0.15, 0], [0.62, 0], [0.62, 0.08], [0.69, 0.1], [0.75, 0.98], [0.72, 1.1], [-0.15, 1.1]]
@@ -456,7 +521,11 @@ export function deckPaint() {
     // The line before the stage.
     parts.push([flat(9.6, 0.3), { p: [0, y - 0.001, -15.95], c: dark }])
     for (let bar = 0; bar < 27; bar += 1) parts.push([flat(0.15, 0.36), { p: [(bar - 13) * 0.35, y, -15.95], r: [0, 0.6, 0], c: orange }])
-    return assemble(parts)
+    // (Drawn in the ribs' finish, which is a good deal lighter than its colours; the mats' rubber never chips.)
+    const paint = assemble(parts)
+    const colours = paint.getAttribute('color')
+    for (let index = 0; index < colours.array.length; index += 1) colours.array[index] *= 0.46
+    return paint
 }
 
 // An emitter pylon `height` tall: foot, shaft, a vented collar and a cap.

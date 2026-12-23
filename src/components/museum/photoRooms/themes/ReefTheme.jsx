@@ -331,9 +331,11 @@ transformed.y -= 0.35 * abs(swayPush) * swayBend;`)
     return material
 }
 
+// (With reduced motion the current and the light on the sand run at a third of their pace: calm, not still.)
 function useShaderTime(materials) {
+    const pace = useMemo(() => (prefersReducedMotion() ? 0.33 : 1), [])
     useFrame(({ clock }) => {
-        for (const material of materials) if (material.userData.shader) material.userData.shader.uniforms.time.value = clock.elapsedTime
+        for (const material of materials) if (material.userData.shader) material.userData.shader.uniforms.time.value = clock.elapsedTime * pace
     })
 }
 
@@ -892,10 +894,15 @@ function Deep({ material, quality }) {
     const season = useSeason()
     const lights = useMemo(() => WRECK_LIGHTS.map(([x, y, z, size]) => ({ position: new THREE.Vector3(x, y, z).applyMatrix4(wreckMatrix()), size })), [])
     const group = useRef(null)
+    const signal = useRef(null)
     useFrame(({ clock }) => {
         const t = clock.elapsedTime
         // Each guttering in its own time.
         group.current?.children.forEach((sprite, index) => { sprite.material.opacity = 0.5 + 0.35 * day.night + 0.16 * Math.sin(t * (0.7 + index * 0.31) + index * 2) + 0.08 * Math.sin(t * (2.9 + index)) })
+        // (And its lamp, when it has something to say.)
+        const lamp = signal.current
+        lamp.visible = reefGuests.signal > 0.01
+        lamp.material.opacity = reefGuests.signal
     })
     return <group userData={{ dynamic: true }}>
         <mesh geometry={deepWreck()} material={material} dispose={null} />
@@ -904,6 +911,7 @@ function Deep({ material, quality }) {
         <Particles kind="bubble" count={quality === 'high' ? 46 : 18} low={[lights[1].position.x - 0.5, 1.5, lights[1].position.z - 0.5]} high={[lights[1].position.x + 0.5, 17, lights[1].position.z + 0.5]}
             size={0.24} speed={1.1} color="#c8fff0" opacity={0.75} seed={91} />
         {season.festive && <Suspense fallback={null}><WreckLights /></Suspense>}
+        <sprite ref={signal} position={lights[0].position} scale={[9, 9, 1]} visible={false} renderOrder={4}><spriteMaterial map={glowTexture(1.6)} color="#fff0c0" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} /></sprite>
         <group ref={group}>{lights.map(({ position, size }, index) => <Glow key={index} position={position} color="#5dffc0" size={size} opacity={0.5} />)}</group>
     </group>
 }

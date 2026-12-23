@@ -27,8 +27,8 @@ export function lavaGeysers(drops) {
     geometry.setAttribute('jet', new THREE.BufferAttribute(jet, 4))
     geometry.setAttribute('drop', new THREE.BufferAttribute(drop, 4))
     const material = new THREE.ShaderMaterial({
-        uniforms: { age: { value: -1 }, pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) } },
-        vertexShader: /* glsl */`attribute vec4 jet; attribute vec4 drop; uniform float age; uniform float pixelRatio; varying float vHeat; varying float vSeed; varying vec2 vWay;
+        uniforms: { age: { value: -1 }, only: { value: -1 }, pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) } },
+        vertexShader: /* glsl */`attribute vec4 jet; attribute vec4 drop; uniform float age; uniform float only; uniform float pixelRatio; varying float vHeat; varying float vSeed; varying vec2 vWay;
 void main() {
     // It bursts out hard, throbs and dies away.
     float when = drop.x * ${JET_SECONDS.toFixed(1)};
@@ -38,7 +38,8 @@ void main() {
     vec2 lean = vec2(cos(drop.y), sin(drop.y)) * (0.1 + 1.25 * drop.z * drop.z) * (0.5 + 0.5 * push);
     vec3 speed = vec3(lean.x * 0.75, up - ${GRAVITY.toFixed(1)} * t, lean.y);
     vec3 at = vec3(jet.x + lean.x * 0.75 * t, -0.15 + up * t - ${(GRAVITY / 2).toFixed(2)} * t * t, jet.y + lean.y * t);
-    float alive = step(0.0, t) * step(-0.25, at.y);
+    // (only: the one jet of them all that is wanted, by when it starts.)
+    float alive = step(0.0, t) * step(-0.25, at.y) * (only < 0.0 ? 1.0 : step(abs(jet.z - only), 0.01));
     float life = t * ${GRAVITY.toFixed(1)} / max(2.0 * up, 0.1);
     vHeat = 1.0 - life * (0.55 + 0.45 * drop.z);
     vSeed = drop.z;
