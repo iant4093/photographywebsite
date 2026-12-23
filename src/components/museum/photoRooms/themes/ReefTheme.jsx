@@ -3,7 +3,7 @@ import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'reac
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { Glow, glowTexture, GLSL_NOISE, InstanceColors, Instances, LightBeam, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, stoneSurface, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
+import { Glow, glowTexture, GLSL_NOISE, InstanceColors, Instances, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, stoneSurface, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -13,6 +13,7 @@ import { crabGeometry, FISH, mantaGeometry, sharkGeometry, turtleGeometry, whale
 import { pose } from './ReefSwim'
 import { reefGuests, useSwimmers } from './ReefSwimmerSet'
 import { createPair, PairPlaces } from './PairPlaces'
+import { PhotoLight } from './PhotoLight'
 import { ReefSwimmers } from './ReefSwimmers'
 import { StaticBatch } from './LairReefBatch'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
@@ -353,15 +354,27 @@ if (d < nearest) { second = nearest; nearest = d; } else if (d < second) second 
 }
 return second - nearest;
 }
-float reefCaustics(vec2 world, float t) {
-vec2 p = world * 0.42;
-p += 0.45 * vec2(kitNoise(vec3(p * 0.6, t * 0.25)), kitNoise(vec3(p * 0.6 + 5.2, t * 0.25)));
+// How the light drifts and where it is calm come from the corners of the mesh; the second, finer web only shows near by.
+float reefCaustics(vec2 world, float t, vec2 drift, float calm, float away) {
+vec2 p = world * 0.42 + drift;
 float a = exp(-reefCausticWeb(p, t * 0.9) * 11.0);
-float b = exp(-reefCausticWeb(p * 1.37 + 3.7, -t * 0.7) * 13.0);
-float calm = smoothstep(0.25, 0.8, kitNoise(vec3(world * 0.08, t * 0.05)));
+float b = away < 15.0 ? exp(-reefCausticWeb(p * 1.37 + 3.7, -t * 0.7) * 13.0) * smoothstep(15.0, 11.0, away) : 0.0;
 return (a * 0.75 + b * 0.45 + a * b * 1.4) * (0.35 + 0.65 * calm);
 }
 `
+// The sea floor: a mesh close-set in and about the dome (what is worked out at
+// its corners must bend smoothly there) and opening out into the haze.
+function seabedGeometry(count) {
+    const geometry = new THREE.PlaneGeometry(2, 2, count, count)
+    const position = geometry.getAttribute('position')
+    const spread = u => Math.sign(u) * (17 * Math.abs(u) + 63 * Math.abs(u) ** 5)
+    for (let index = 0; index < position.count; index += 1) position.setXY(index, spread(position.getX(index)), spread(position.getY(index)))
+    // (The texture as it lay on the plain 160 m square.)
+    const uv = geometry.getAttribute('uv')
+    for (let index = 0; index < uv.count; index += 1) uv.setXY(index, position.getX(index) / 160 + 0.5, position.getY(index) / 160 + 0.5)
+    return geometry
+}
+
 function causticSand() {
     const map = sandTexture()
     const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.6, roughness: [0.94, 0.88] }), emissive: '#ffffff', emissiveIntensity: 1 })
@@ -375,14 +388,21 @@ function causticSand() {
         shader.uniforms.causticTide = material.userData.tide
         material.userData.shader = shader
         shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vCausticWorld;')
-            .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvCausticWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+            .replace('#include <common>', `#include <common>\nvarying vec3 vCausticWorld; varying vec4 vSandSlow; varying vec4 vSandLight; uniform float time;\n${GLSL_NOISE}`)
+            .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+vCausticWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
+// All that changes slowly over the sand, a few to the metre: its patches and drifts, which way the ripples run and how high, and how the light above it wanders.
+vec2 sandAt = vCausticWorld.xz;
+vSandSlow = vec4(kitNoise(vec3(sandAt * 0.16, 2.0)) * 0.6 + kitNoise(vec3(sandAt * 0.9, 5.0)) * 0.4,
+smoothstep(0.34, 0.66, kitNoise(vec3(sandAt * vec2(0.13, 0.2) + 3.0, 8.0)) * 0.7 + kitNoise(vec3(sandAt * 0.45, 9.0)) * 0.3),
+kitNoise(vec3(sandAt * 0.11, 7.0)), smoothstep(0.25, 0.65, kitNoise(vec3(sandAt * 0.3, 3.0))));
+vSandLight = vec4(0.45 * vec2(kitNoise(vec3(sandAt * 0.252, time * 0.25)), kitNoise(vec3(sandAt * 0.252 + 5.2, time * 0.25))), smoothstep(0.25, 0.8, kitNoise(vec3(sandAt * 0.08, time * 0.05))), 0.0);`)
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nuniform float time;\nuniform float causticLight;\nuniform float causticTide;\nvarying vec3 vCausticWorld;\n${GLSL_NOISE}\n${CAUSTICS}`)
+            .replace('#include <common>', `#include <common>\nuniform float time;\nuniform float causticLight;\nuniform float causticTide;\nvarying vec3 vCausticWorld; varying vec4 vSandSlow; varying vec4 vSandLight;\n${GLSL_NOISE}\n${CAUSTICS}`)
             .replace('#include <color_fragment>', `#include <color_fragment>
 // Broad patches of darker, wetter sand and paler drifts, so the floor never reads flat.
-float sandPatch = kitNoise(vec3(vCausticWorld.xz * 0.16, 2.0)) * 0.6 + kitNoise(vec3(vCausticWorld.xz * 0.9, 5.0)) * 0.4;
-float sandDune = smoothstep(0.34, 0.66, kitNoise(vec3(vCausticWorld.xz * vec2(0.13, 0.2) + 3.0, 8.0)) * 0.7 + kitNoise(vec3(vCausticWorld.xz * 0.45, 9.0)) * 0.3);
+float sandPatch = vSandSlow.x;
+float sandDune = vSandSlow.y;
 diffuseColor.rgb *= (0.3 + 0.34 * sandPatch) * mix(vec3(0.8, 0.54, 0.33), vec3(1.62, 1.08, 0.56), sandDune);
 // Fine dark silt and crushed shell gathered in the troughs.
 diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(0.55, 0.8, kitNoise(vec3(vCausticWorld.xz * 3.1, 6.0))) * (1.0 - sandDune);
@@ -390,10 +410,10 @@ diffuseColor.rgb *= 1.0 - 0.35 * smoothstep(0.55, 0.8, kitNoise(vec3(vCausticWor
 // bending and breaking up across the floor, raised as a normal so
 // they catch the light; flattened where the current is slack.
 vec2 rippleAt = vCausticWorld.xz;
-vec2 rippleDir = normalize(vec2(0.32, 1.0) + 0.35 * vec2(kitNoise(vec3(rippleAt * 0.11, 7.0)) - 0.5, 0.0));
+vec2 rippleDir = normalize(vec2(0.32, 1.0) + 0.35 * vec2(vSandSlow.z - 0.5, 0.0));
 float ripplePhase = dot(rippleAt, rippleDir) * 31.0 + kitNoise(vec3(rippleAt * 0.6, 1.0)) * 9.0 + kitNoise(vec3(rippleAt * 2.2, 4.0)) * 1.6;
 float rippleFade = 1.0 - smoothstep(0.6, 2.2, fwidth(ripplePhase));
-float rippleAmount = (0.35 + 0.65 * smoothstep(0.25, 0.65, kitNoise(vec3(rippleAt * 0.3, 3.0)))) * rippleFade;
+float rippleAmount = (0.35 + 0.65 * vSandSlow.w) * rippleFade;
 float rippleHeight = sin(ripplePhase) + 0.3 * sin(2.0 * ripplePhase);
 vec2 rippleSlope = rippleDir * (cos(ripplePhase) + 0.6 * cos(2.0 * ripplePhase)) * 0.42 * rippleAmount;
 diffuseColor.rgb *= 1.0 + 0.16 * rippleHeight * rippleAmount;
@@ -403,7 +423,7 @@ diffuseColor.rgb *= 1.0 - 0.72 * causticTide;`)
 normal = normalize(normal + (viewMatrix * vec4(-rippleSlope.x, 0.0, -rippleSlope.y, 0.0)).xyz);`)
             .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 float fade = 1.0 - smoothstep(18.0, 40.0, length(vCausticWorld.xz - vec2(0.0, -12.0)));
-float caustic = fade * causticLight > 0.0 ? reefCaustics(vCausticWorld.xz, time) : 0.0;
+float caustic = fade * causticLight > 0.0 ? reefCaustics(vCausticWorld.xz, time, vSandLight.xy, vSandLight.z, vViewPosition.z) : 0.0;
 caustic *= 0.7 + 0.3 * rippleHeight * rippleAmount;
 totalEmissiveRadiance = vec3(0.45, 0.85, 0.9) * caustic * 0.5 * fade * causticLight + vec3(0.02, 0.05, 0.06);
 // The tide: waves of blue light rolling in over the sand, full of sparks.
@@ -421,7 +441,7 @@ plankton += exp(-planktonNear * planktonNear * 0.28) * (0.5 + 1.6 * planktonSpar
 totalEmissiveRadiance += mix(vec3(0.0, 0.1, 0.75), vec3(0.05, 0.62, 1.0), min(plankton * 0.8, 1.0)) * plankton * causticTide * 1.15;
 }`)
     }
-    material.customProgramCacheKey = () => 'reef-caustics-web-8'
+    material.customProgramCacheKey = () => 'reef-caustics-web-9'
     return material
 }
 
@@ -429,25 +449,32 @@ totalEmissiveRadiance += mix(vec3(0.0, 0.1, 0.75), vec3(0.05, 0.62, 1.0), min(pl
 
 // Glass: a fresnel rim, soft vertical streaks of reflected light and a
 // faint shimmer of caustics running over it.
+// (Nothing here changes faster than the dome's own mesh: only the panes' edges
+// and the fresnel are worked out at each pixel.)
 const GLASS = /* glsl */`
+varying vec3 vNormalView; varying vec3 vView; varying vec4 vPane;
+void main() {
+float away = 1.0 - abs(dot(normalize(vNormalView), normalize(vView)));
+float rim = away * away * sqrt(away);
+float pane = abs(fract(vPane.x) - 0.5) * 2.0;
+float sheen = (smoothstep(0.42, 0.5, pane) * smoothstep(0.62, 0.52, pane) + 0.5 * smoothstep(0.66, 0.69, pane) * smoothstep(0.75, 0.71, pane)) * vPane.y;
+float salt = smoothstep(0.8, 1.0, 1.0 - pane) * 0.5;
+vec3 colour = vec3(0.6, 0.95, 1.0) * (0.07 + rim * 0.9) + vec3(0.8, 0.95, 1.0) * (vPane.w * 0.1 + sheen * 0.85 + salt * 0.22) + vec3(0.5, 0.9, 1.0) * vPane.z * 0.08;
+gl_FragColor = vec4(colour, 0.09 + rim * 0.4 + sheen * 0.1);
+}`
+const GLASS_VERTEX = /* glsl */`
 uniform float time;
-varying vec3 vNormalView; varying vec3 vView; varying vec3 vWorld;
+varying vec3 vNormalView; varying vec3 vView; varying vec4 vPane;
 ${GLSL_NOISE}
 void main() {
-vec3 n = normalize(vNormalView);
-vec3 v = normalize(vView);
-float rim = pow(1.0 - abs(dot(n, v)), 2.5);
-vec3 r = reflect(-v, n);
-float streak = smoothstep(0.55, 1.0, sin(r.x * 9.0 + r.y * 2.0) * 0.5 + 0.5) * smoothstep(-0.2, 0.6, r.y);
-float shimmer = smoothstep(0.62, 0.9, kitNoise(vec3(vWorld.xz * 0.5 + vWorld.y * 0.3, time * 0.4)));
-// Long soft highlights following the curve of each pane, and salt bloom along the frames.
-float along = atan(vWorld.z + 12.0, vWorld.x);
-float pane = abs(fract(along / 0.314159 + 0.5) - 0.5) * 2.0;
-float sheen = smoothstep(0.42, 0.5, pane) * smoothstep(0.62, 0.52, pane) + 0.5 * smoothstep(0.66, 0.69, pane) * smoothstep(0.75, 0.71, pane);
-sheen *= smoothstep(0.6, 2.2, vWorld.y) * smoothstep(8.6, 5.0, vWorld.y) * (0.6 + 0.4 * kitNoise(vec3(vWorld * 0.7)));
-float salt = smoothstep(0.8, 1.0, 1.0 - pane) * 0.5 + smoothstep(0.55, 0.95, kitNoise(vWorld * 3.1)) * 0.3;
-vec3 colour = vec3(0.6, 0.95, 1.0) * (0.07 + rim * 0.9) + vec3(0.8, 0.95, 1.0) * (streak * 0.1 + sheen * 0.85 + salt * 0.22) + vec3(0.5, 0.9, 1.0) * shimmer * 0.08;
-gl_FragColor = vec4(colour, 0.09 + rim * 0.4 + sheen * 0.1);
+vec4 mv = modelViewMatrix * vec4(position, 1.0);
+vView = -mv.xyz; vNormalView = normalMatrix * normal;
+vec3 at = (modelMatrix * vec4(position, 1.0)).xyz;
+vec3 r = reflect(-normalize(vView), normalize(vNormalView));
+// Which pane (from the sphere's own turn, so none is torn at its seam); its sheen; the shimmer; the streaks.
+vPane = vec4(uv.x * 20.0 + 0.5, smoothstep(0.6, 2.2, at.y) * smoothstep(8.6, 5.0, at.y) * (0.6 + 0.4 * kitNoise(at * 0.7)),
+smoothstep(0.62, 0.9, kitNoise(vec3(at.xz * 0.5 + at.y * 0.3, time * 0.4))), smoothstep(0.55, 1.0, sin(r.x * 9.0 + r.y * 2.0) * 0.5 + 0.5) * smoothstep(-0.2, 0.6, r.y));
+gl_Position = projectionMatrix * mv;
 }`
 
 function domePoint(theta, phi) {
@@ -458,9 +485,8 @@ function domePoint(theta, phi) {
 function Dome() {
     const glass = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 } },
-        vertexShader: `varying vec3 vNormalView; varying vec3 vView; varying vec3 vWorld; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0);
-vView = -mv.xyz; vNormalView = normalMatrix * normal; vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * mv; }`,
-        fragmentShader: GLASS, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+        vertexShader: GLASS_VERTEX,
+        fragmentShader: GLASS, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, fog: false,
     }), [])
     useFrame(({ clock }) => { glass.uniforms.time.value = clock.elapsedTime })
     const brass = useMemo(() => {
@@ -698,29 +724,63 @@ function Corals({ quality, planters }) {
 // heads and sea fans along their crests. One ring, drawn in the water's colour of the hour.
 const RIDGES = /* glsl */`
 uniform vec3 fogColor;
-uniform float time;
-varying vec3 vAt;
+uniform sampler2D crests;
+varying vec3 vAt; varying float vAround;
+void main() {
+    // The three crests' heights here, and how the light falls on them, from a table drawn up once (ridgeTable).
+    vec4 crest = texture2D(crests, vec2(vAround, 0.5));
+    if (vAt.y > max(crest.x, max(crest.y, crest.z))) discard;
+    float depth = vAt.y < crest.x ? 0.0 : vAt.y < crest.y ? 1.0 : 2.0;
+    float top = depth < 0.5 ? crest.x : depth < 1.5 ? crest.y : crest.z;
+    float light = 0.82 + 0.5 * fract(crest.w * (3.0 + depth)) * smoothstep(5.0, 0.0, top - vAt.y);
+    // Nearer ridges are darker; all of them sink into the haze at the sand.
+    vec3 tone = mix(fogColor * (0.2 + 0.1 * depth) * light, fogColor * 0.62, 0.7 * smoothstep(3.0, -0.5, vAt.y));
+    // (Softened at the crest into the water behind it.)
+    gl_FragColor = vec4(mix(tone, fogColor * 0.75, smoothstep(0.3, 0.0, top - vAt.y) * 0.12), 1.0);
+    #include <colorspace_fragment>
+}`
+const ridgeNoise = (() => {
+    const fract = v => v - Math.floor(v)
+    const hash = (x, y, z) => { const [a, b, c] = [x, y, z].map(v => fract(v * 0.3183099 + 0.1) * 17); return fract(a * b * c * (a + b + c)) }
+    return (x, y, z) => {
+        const [i, j, k] = [Math.floor(x), Math.floor(y), Math.floor(z)]
+        const [u, v, w] = [x - i, y - j, z - k].map(f => f * f * (3 - 2 * f))
+        const mix = THREE.MathUtils.lerp
+        return mix(mix(mix(hash(i, j, k), hash(i + 1, j, k), u), mix(hash(i, j + 1, k), hash(i + 1, j + 1, k), u), v),
+            mix(mix(hash(i, j, k + 1), hash(i + 1, j, k + 1), u), mix(hash(i, j + 1, k + 1), hash(i + 1, j + 1, k + 1), u), v), w)
+    }
+})()
+// Round the horizon once, in steps of a hand's breadth: brain corals and
+// boulders swell from each crest; fans and branches stand on it.
+const RIDGE_STEPS = 2048
+function ridgeTable() {
+    const data = new Uint16Array(RIDGE_STEPS * 4)
+    for (let step = 0; step < RIDGE_STEPS; step += 1) {
+        const around = step / RIDGE_STEPS * Math.PI * 2
+        for (let depth = 0; depth < 3; depth += 1) {
+            const k = 3.2 + depth * 1.3
+            const [x, y, z] = [Math.cos(around) * k + depth * 11, Math.sin(around) * k + depth * 11, depth * 0.7 * k + depth * 11]
+            const at = scale => ridgeNoise(x * scale, y * scale, z * scale)
+            data[step * 4 + depth] = THREE.DataUtils.toHalfFloat(1 + depth * 1.9 + at(1) * (4.2 + depth * 1.6) + at(3.7) * 1.3 + at(13) ** 2 * 1.1 + at(34) ** 3 * 0.9)
+        }
+        data[step * 4 + 3] = THREE.DataUtils.toHalfFloat(ridgeNoise(Math.cos(around) * 19, Math.sin(around) * 19, 5))
+    }
+    const texture = new THREE.DataTexture(data, RIDGE_STEPS, 1, THREE.RGBAFormat, THREE.HalfFloatType)
+    texture.wrapS = THREE.RepeatWrapping
+    texture.magFilter = texture.minFilter = THREE.LinearFilter
+    texture.needsUpdate = true
+    return texture
+}
+// What passes over them, on a band of its own no taller than it needs.
+const PASSERS = /* glsl */`
+uniform vec3 fogColor; uniform float time;
+varying vec3 vAt; varying float vAround;
 ${GLSL_NOISE}
-// How far round from at (radians) this is, in metres along the ring.
+// How far round from an angle this is, in metres along the ring.
 float ridgeAlong(float around, float at) { float turn = around - at; return (turn - 6.28318 * floor(turn / 6.28318 + 0.5)) * 50.0; }
 void main() {
-    float around = atan(vAt.z, vAt.x);
-    vec3 colour = vec3(0.0);
-    float covered = 0.0;
-    for (int layer = 0; layer < 3; layer += 1) {
-        float depth = float(layer);
-        vec3 along = vec3(cos(around), sin(around), depth * 0.7) * (3.2 + depth * 1.3) + depth * 11.0;
-        float crest = 1.0 + depth * 1.9 + kitNoise(along) * (4.2 + depth * 1.6) + kitNoise(along * 3.7) * 1.3;
-        // Brain corals and boulders swell from the crest; fans and branches stand on it.
-        crest += pow(kitNoise(along * 13.0), 2.0) * 1.1 + pow(kitNoise(along * 34.0 + 3.0), 3.0) * 0.9;
-        float inside = smoothstep(0.0, 0.16 + depth * 0.22, crest - vAt.y);
-        float light = 0.82 + 0.5 * kitNoise(vec3(along.xy * 6.0, vAt.y * 0.9)) * smoothstep(5.0, 0.0, crest - vAt.y);
-        // Nearer ridges are darker; all of them sink into the haze at the sand.
-        vec3 tone = mix(fogColor * (0.2 + 0.1 * depth) * light, fogColor * 0.62, 0.7 * smoothstep(3.0, -0.5, vAt.y));
-        colour = mix(tone, colour, covered);
-        covered = max(covered, inside);
-    }
-    float fade = covered * smoothstep(-0.2, 0.6, vAt.y);
+    float around = vAround * 6.28318;
+    vec3 colour = vec3(0.0); float fade = 0.0;
     // Above them in the haze: the whale whose far-off call is heard, on its long way round, and shoals like drifting smoke.
     vec2 w = vec2(ridgeAlong(around, 2.2 + time * 0.011), vAt.y - 12.0 - 0.7 * sin(time * 0.13)) / 1.35;
     if (abs(w.x) < 9.0 && abs(w.y) < 3.0) {
@@ -747,14 +807,31 @@ void main() {
     gl_FragColor = vec4(colour, fade);
     #include <colorspace_fragment>
 }`
+const RING_VERTEX = 'varying vec3 vAt; varying float vAround; attribute float around; void main(){ vAt = position; vAround = around; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+function ringGeometry(low, high) {
+    const geometry = new THREE.CylinderGeometry(50, 50, high - low, 96, 1, true).translate(0, (low + high) / 2, 0)
+    const position = geometry.getAttribute('position')
+    // (Counted on past the seam, or the last pane would run the whole way back.)
+    const turns = new Float32Array(position.count)
+    for (let index = 0; index < position.count; index += 1) turns[index] = 0.25 - (index % 97) / 96
+    geometry.setAttribute('around', new THREE.BufferAttribute(turns, 1))
+    return geometry
+}
 function FarReef() {
-    const material = useMemo(() => new THREE.ShaderMaterial({ uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), time: { value: 0 } }, fog: true, transparent: true, depthWrite: false,
-        side: THREE.BackSide, toneMapped: false, fragmentShader: RIDGES,
-        vertexShader: 'varying vec3 vAt; void main(){ vAt = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }' }), [])
-    useLayoutEffect(() => () => material.dispose(), [material])
-    useFrame(({ clock }) => { material.uniforms.time.value = clock.elapsedTime })
-    const geometry = useMemo(() => new THREE.CylinderGeometry(50, 50, 16, 64, 1, true).translate(0, 7.8, 0), [])
-    return <mesh name="far-reef" geometry={geometry} material={material} position={[0, 0, -12]} renderOrder={-5} />
+    const { ridges, passers, ridgeRing, passerRing, crests } = useMemo(() => {
+        const crests = prebuilt('reef-ridges', ridgeTable)
+        const fog = () => THREE.UniformsUtils.clone(THREE.UniformsLib.fog)
+        return { crests, ridgeRing: ringGeometry(-0.2, 13.5), passerRing: ringGeometry(6.4, 15.8),
+            // Solid, so the water beyond them is never worked out.
+            ridges: new THREE.ShaderMaterial({ uniforms: { ...fog(), crests: { value: crests } }, fog: true, side: THREE.BackSide, toneMapped: false, vertexShader: RING_VERTEX, fragmentShader: RIDGES }),
+            passers: new THREE.ShaderMaterial({ uniforms: { ...fog(), time: { value: 0 } }, fog: true, transparent: true, depthWrite: false, side: THREE.BackSide, toneMapped: false, vertexShader: RING_VERTEX, fragmentShader: PASSERS }) }
+    }, [])
+    useLayoutEffect(() => () => { for (const item of [ridges, passers, ridgeRing, passerRing]) item.dispose() }, [ridges, passers, ridgeRing, passerRing, crests])
+    useFrame(({ clock }) => { passers.uniforms.time.value = clock.elapsedTime })
+    return <group position={[0, 0, -12]}>
+        <mesh name="far-reef" geometry={ridgeRing} material={ridges} renderOrder={2} />
+        <mesh geometry={passerRing} material={passers} renderOrder={-5} />
+    </group>
 }
 
 // Boulders outside the dome, crusted with barnacles.
@@ -829,6 +906,33 @@ function Deep({ material, quality }) {
         {season.festive && <Suspense fallback={null}><WreckLights /></Suspense>}
         <group ref={group}>{lights.map(({ position, size }, index) => <Glow key={index} position={position} color="#5dffc0" size={size} opacity={0.5} />)}</group>
     </group>
+}
+
+// Shafts of daylight slanting down from the surface, kept to the sides of the
+// view: all in one draw, and only the near skin of each. ReefLife sets how strong.
+const RAYS = [[-8, -6, 1.6], [8.5, -9, 1.8], [-8.5, -17, 1.5], [9, -19, 1.4], [-17, -10, 3], [17, -16, 3], [-14, -28, 2.6], [15, 2, 2.4]]
+function GodRays() {
+    const { geometry, material } = useMemo(() => ({
+        geometry: mergeGeometries(RAYS.map(([x, z, r]) => {
+            const [from, to] = [new THREE.Vector3(x + 3, 24, z - 4), new THREE.Vector3(x, 0, z)]
+            const way = to.clone().sub(from)
+            return new THREE.CylinderGeometry(r, r * 0.35, way.length(), 20, 1, true)
+                .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize())).translate((from.x + to.x) / 2, 12, (from.z + to.z) / 2)
+        })),
+        material: new THREE.ShaderMaterial({
+            uniforms: { opacity: { value: 0.12 }, time: { value: 0 } },
+            vertexShader: `uniform float time; varying vec3 vNormalView; varying vec3 vView; varying float vAlong; varying float vBreath;
+void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = -mv.xyz; vNormalView = normalMatrix * normal; vAlong = uv.y;
+vBreath = 0.8 + 0.2 * sin(time * 0.5 + position.x * 0.7 + position.z) ; gl_Position = projectionMatrix * mv; }`,
+            fragmentShader: `uniform float opacity; varying vec3 vNormalView; varying vec3 vView; varying float vAlong; varying float vBreath;
+void main() { float edge = abs(dot(normalize(vNormalView), normalize(vView)));
+gl_FragColor = vec4(0.52, 0.92, 1.0, edge * sqrt(edge) * smoothstep(0.0, 0.15, vAlong) * (0.35 + 0.65 * vAlong) * vBreath * opacity); }`,
+            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+        }),
+    }), [])
+    useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
+    useFrame(({ clock }) => { material.uniforms.time.value = clock.elapsedTime })
+    return <mesh geometry={geometry} material={material} renderOrder={6} />
 }
 
 // Volcanic vents outside the glass, each sending up a column of bubbles.
@@ -1225,9 +1329,13 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
 
 // The photo in a riveted brass frame with corner bosses, flanked by pipes
 // and valve wheels, on a riveted plinth.
+const PLAIN = {}
+
 function BrassFrame({ screen, photo, portal, brass, dark }) {
     const [x, y, z] = screen.position
     const { width, height } = screen
+    // The plinth is as wide as ever under a tall photo: a visitor is stopped at its face.
+    const plinth = Math.max(width, 7.6)
     const rivets = useMemo(() => {
         const items = []
         const w = width / 2 + 0.3
@@ -1250,20 +1358,20 @@ function BrassFrame({ screen, photo, portal, brass, dark }) {
     // along its top and foot, strapped at the seams.
     const plinthRivets = useMemo(() => {
         const items = []
-        const half = (width + 1.2) / 2
+        const half = (plinth + 1.2) / 2
         for (let along = -half + 0.12; along <= half - 0.11; along += 0.3) for (const at of [0.16, baseHeight - 0.1]) items.push({ position: [x + along, at, z - 0.015], scale: 0.7 })
         for (const along of [-half / 2, 0, half / 2]) for (let at = 0.28; at < baseHeight - 0.2; at += 0.2) items.push({ position: [x + along, at, z - 0.005], scale: 0.7 })
         return items
-    }, [width, baseHeight, x, z])
-    const plinthTrim = useMemo(() => mergeGeometries([new THREE.BoxGeometry(width + 1.26, 0.1, 0.82).translate(x, 0.05, z - 0.41),
-        ...[-0.5, 0, 0.5].map(k => new THREE.BoxGeometry(0.1, baseHeight - 0.1, 0.012).translate(x + k * (width + 1.2) / 2, baseHeight / 2, z - 0.015))]), [width, baseHeight, x, z])
+    }, [plinth, baseHeight, x, z])
+    const plinthTrim = useMemo(() => mergeGeometries([new THREE.BoxGeometry(plinth + 1.26, 0.1, 0.82).translate(x, 0.05, z - 0.41),
+        ...[-0.5, 0, 0.5].map(k => new THREE.BoxGeometry(0.1, baseHeight - 0.1, 0.012).translate(x + k * (plinth + 1.2) / 2, baseHeight / 2, z - 0.015))]), [plinth, baseHeight, x, z])
     useLayoutEffect(() => () => plinthTrim.dispose(), [plinthTrim])
     return <group>
         <group position={[x, y, z]}>
             <mesh material={brass} position={[0, 0, -0.05]}><boxGeometry args={[width + 0.8, height + 0.8, 0.18]} /></mesh>
             <mesh material={dark} position={[0, 0, 0.045]}><boxGeometry args={[width + 0.2, height + 0.2, 0.02]} /></mesh>
             <group position={[0, 0, 0.06]}>
-                <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={{ brightness: 1.06, vignette: 0.1, tint: '#f0fcff' }} />
+                <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={PLAIN} />
             </group>
             <Instances geometry={rivet} material={brass} items={rivets} />
             {[[-w, -h], [w, -h], [w, h], [-w, h]].map(([cx, cy]) => <mesh key={`${cx},${cy}`} material={brass} position={[cx, cy, 0.06]} rotation={[Math.PI / 2, 0, 0]}>
@@ -1280,8 +1388,8 @@ function BrassFrame({ screen, photo, portal, brass, dark }) {
             </group>)}
             <group userData={{ dynamic: true }}><Glow position={[0, 0, -0.6]} color={photo?.tint ?? '#9ff0ff'} size={Math.max(width, height) * 2.2} opacity={0.18} /></group>
         </group>
-        <mesh material={dark} position={[x, baseHeight / 2, z - 0.41]}><boxGeometry args={[width + 1.2, baseHeight, 0.78]} /></mesh>
-        <mesh material={brass} position={[x, baseHeight + 0.02, z - 0.41]}><boxGeometry args={[width + 1.3, 0.06, 0.8]} /></mesh>
+        <mesh material={dark} position={[x, baseHeight / 2, z - 0.41]}><boxGeometry args={[plinth + 1.2, baseHeight, 0.78]} /></mesh>
+        <mesh material={brass} position={[x, baseHeight + 0.02, z - 0.41]}><boxGeometry args={[plinth + 1.3, 0.06, 0.8]} /></mesh>
         <mesh geometry={plinthTrim} material={brass} />
         <Instances geometry={rivet} material={brass} items={plinthRivets} />
     </group>
@@ -1784,6 +1892,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
     useMuseumSoundEmitter('water', [12, 0.5, -4], { reach: 9, active: visible })
     useMuseumSoundEmitter('water', [-11, 0.5, -22], { reach: 9, active: visible })
     const sand = useMemo(() => causticSand(), [])
+    const seabed = useMemo(() => prebuilt(`reef-seabed:${quality}`, () => seabedGeometry(quality === 'high' ? 84 : 56)), [quality])
     // How brightly the open chest shines, for ReefLife.
     const shine = useMemo(() => ({ value: 1 }), [])
     // Groups round the sky and the surface's light beams, for ReefLife.
@@ -1808,7 +1917,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
     const lampAngles = useMemo(() => [0.35, 0.95, 2.2, 2.8, 3.6, 4.0, 5.4, 5.85], [])
     return <group>
         <group ref={skyRef}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} water={1} /></group>
-        <mesh renderOrder={1} material={sand} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -12]}><planeGeometry args={[160, 160]} /></mesh>
+        <mesh renderOrder={1} material={sand} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, -12]} geometry={seabed} />
         {/* What stands still, drawn in a handful of batches. */}
         <StaticBatch>
             <Dome />
@@ -1823,6 +1932,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
             <Bench obstacle={theme.obstacles[6]} wood={wood} brass={brass} />
             <BrassFrame screen={world.screen} photo={photo} portal={world.print} brass={brass} dark={dark} />
         </StaticBatch>
+        <PhotoLight photo={photo} width={world.screen.width} z={-18.4} y={0.022} deep={5.5} />
         <FarReef />
         <BoatAbove />
         <Kelp quality={quality} />
@@ -1833,8 +1943,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
         <SeaGrass quality={quality} theme={theme} />
         {/* God rays slanting down from the surface, kept to the sides of the view. */}
         <group ref={raysRef}>
-            {[[-8, -6, 1.6], [8.5, -9, 1.8], [-8.5, -17, 1.5], [9, -19, 1.4], [-17, -10, 3], [17, -16, 3], [-14, -28, 2.6], [15, 2, 2.4]].map(([x, z, r]) =>
-                <LightBeam key={`${x},${z}`} from={[x + 3, 24, z - 4]} to={[x, 0, z]} radiusFrom={r * 0.35} radiusTo={r} color="#bff6ff" opacity={0.07} />)}
+            <GodRays />
         </group>
         <Particles kind="dust" count={quality === 'high' ? 300 : 120} low={[-25, 0.5, -38]} high={[25, 14, 14]} size={0.05} speed={0.3}
             color="#bfefff" opacity={0.5} seed={13} />
@@ -1849,6 +1958,7 @@ prebuildWhenIdle([
     () => prebuilt('reef-swimmer:whale', whaleGeometry), () => prebuilt('reef-swimmer:crab', crabGeometry),
     () => prebuilt('reef-seagrass', () => seagrassGeometry(7)), () => prebuilt('reef-seagrass-thin', () => seagrassGeometry(11, 5)),
     ...KELP_HEIGHTS.map((_, index) => () => kelpForest(index)),
+    () => prebuilt('reef-ridges', ridgeTable), () => prebuilt(`reef-seabed:${likelyRoomQuality()}`, () => seabedGeometry(likelyRoomQuality() === 'high' ? 84 : 56)),
     () => prebuilt('reef-boulder:0', () => boulderGeometry(141)), deepWreck, deepRocks,
     () => prebuilt('reef-boulder:1', () => boulderGeometry(147)),
     () => prebuilt('reef-rubble:0', () => rubbleGardenGeometry(11)),

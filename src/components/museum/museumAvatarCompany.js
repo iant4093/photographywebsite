@@ -55,6 +55,15 @@ export function leaveMuseumCompany(id) {
     everyone.delete(id)
 }
 
+// Whether another visitor (not the player, not the cat) stands within `reach`
+// metres of (x, z) right now, for things in a room that need two.
+export function museumCompanyNear(x, z, reach, now) {
+    for (const other of everyone.values()) {
+        if (other.kind === 'visitor' && now - other.at <= 300 && Math.hypot(other.x - x, other.z - z) <= reach) return true
+    }
+    return false
+}
+
 // Curtains that hang closed on this page, by where they are: they ask, every
 // frame that they do, whether somebody is coming through.
 const closed = new Map()
