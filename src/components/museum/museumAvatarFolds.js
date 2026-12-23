@@ -1,12 +1,12 @@
-import { BufferAttribute, Matrix4, Vector3 } from 'three'
+import { BufferAttribute, MathUtils, Matrix4, Vector3 } from 'three'
 
 // What the clothes' shader (museumAvatarLook) needs to know to fold them: for
 // every point, how far along its limb it lies (m), which way round it (cosine and
 // sine from the front), and what it is (0 cloth, 1 a shoe). How sharply the
 // joint under it is bent the shader sees for itself, from the bones.
 const LIMBS = [
-    { of: /^(Left)(Arm|ForeArm|Hand)/, from: 'LeftArm', to: 'LeftHand' },
-    { of: /^(Right)(Arm|ForeArm|Hand)/, from: 'RightArm', to: 'RightHand' },
+    { of: /^(Left)(Arm|ForeArm|Hand)/, from: 'LeftArm', to: 'LeftHand', cap: true },
+    { of: /^(Right)(Arm|ForeArm|Hand)/, from: 'RightArm', to: 'RightHand', cap: true },
     { of: /^(Left)(UpLeg|Leg|Foot|ToeBase)/, from: 'LeftUpLeg', to: 'LeftFoot' },
     { of: /^(Right)(UpLeg|Leg|Foot|ToeBase)/, from: 'RightUpLeg', to: 'RightFoot' },
 ]
@@ -47,7 +47,10 @@ export function laceMuseumClothes(scene, bones) {
             const ahead = away.dot(front)
             const side = away.dot(front.cross(limb.axis))
             const far = Math.hypot(ahead, side) || 1
-            values.set([along, ahead / far, side / far, shoe], vertex * 4)
+            // Shorter near the limb's own axis and over its cap (a shoulder), where round it
+            // means nothing and rings would close on a point.
+            const sure = MathUtils.smoothstep(far, .012, .04) * (limb.cap ? MathUtils.smoothstep(along, .03, .12) : 1) / far
+            values.set([along, ahead * sure, side * sure, shoe], vertex * 4)
         }
         geometry.setAttribute('foldAt', new BufferAttribute(values, 4))
     })

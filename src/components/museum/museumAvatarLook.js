@@ -134,7 +134,7 @@ if (bodyDetail.y > 0.0) {
     float reach = 0.5 + 0.5 * cos(round + 6.2832 * cropCell(vec2(fold, 9.0)));
     float buckle = pow(abs(sin(3.1416 * ring)), 0.95) * mix(0.45, 1.0, cropCell(vec2(fold, 5.0))) * smoothstep(0.02, 0.45, reach);
     // (Where one limb's measure gives way to another's there is nothing to follow.)
-    float followed = 1.0 - smoothstep(0.1, 0.22, fwidth(along * 27.0));
+    float followed = (1.0 - smoothstep(0.1, 0.22, fwidth(along * 27.0))) * smoothstep(0.55, 0.92, length(vFoldAt.yz)) * (1.0 - smoothstep(0.12, 0.3, fwidth(round)));
     float bent = smoothstep(0.05, 0.6, vFoldBend) * followed;
     // Hanging, it falls in long soft pleats.
     float drape = sin(round * 3.0 + 1.7 * sin(along * 5.0 + round)) * 0.6 + 0.4 * sin(round * 5.0 - along * 11.0);
