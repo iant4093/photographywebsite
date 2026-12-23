@@ -77,7 +77,6 @@ import MuseumChandeliers from '../components/museum/MuseumChandeliers'
 import { createMuseumRaisedPanels, mergeMuseumPlacedParts, museumVeneerMaterial } from '../components/museum/museumHallFinish'
 import { MuseumDecalSet } from '../components/museum/MuseumDecals'
 import { museumGalleryDecals } from '../utils/museumDecals'
-import MuseumAlbumWing from '../components/museum/MuseumAlbumWing'
 import { applyPaintingRipple } from '../utils/museumPaintingRipple'
 import { firstMuseumPainting } from '../utils/museumVisitorPassage'
 import { MUSEUM_AVATARS, museumAvatarPreviewView } from '../utils/museumAvatars'
@@ -772,6 +771,10 @@ function resumeCoverPipelines() {
     scheduleCoverCacheTrim()
     for (const handleResume of [...coverPipelineResumeWaiters]) handleResume()
 }
+// The album wings come in a file of their own, fetched with the hall's pictures
+// (see the preload below): long before anybody can reach a painting.
+const loadAlbumWing = () => import('../components/museum/MuseumAlbumWing')
+const MuseumAlbumWing = lazy(loadAlbumWing)
 const MuseumDressing = lazy(() => import('../components/museum/MuseumDressing.jsx'))
 const MuseumRoomFurnishings = lazy(() => import('../components/museum/MuseumDressing.jsx')
     .then(module => ({ default: module.MuseumRoomFurnishings })))
@@ -6292,10 +6295,10 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     <MuseumSpotlightSlots count={spotlightSlots} />
                     <MuseumWheelchairs chairs={visitingAlbum === albumWing ? albumChairs : stagedChairs} ride={wingRide} world={albumWing}
                         visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
-                    <MuseumAlbumWing key={albumWing.album.albumId} wing={albumWing} visible={wing === albumWing}
+                    <Suspense fallback={null}><MuseumAlbumWing key={albumWing.album.albumId} wing={albumWing} visible={wing === albumWing}
                         preparingArrival={trip?.destination === albumWing && wing !== albumWing}
                         drawPlaceholder={drawMuseumArtworkPlaceholder} materials={materials} Floor={FloorMaterial} Label={LabelPlane}
-                        Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} />
+                        Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} /></Suspense>
                 </scene>
             </group>}
             {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={!trip && !isMuseumPhotoRoom(wing)} requestFrames={requestMuseumFrames} />}
@@ -6580,6 +6583,7 @@ export default function ImmersiveGalleryDesktop() {
         // Start the room materials alongside the catalog request. The canvas
         // consumes the same loader cache when the floor plan becomes available.
         useLoader.preload(THREE.TextureLoader, MATERIAL_SOURCE_URLS)
+        loadAlbumWing().catch(() => {})
         resumeCoverPipelines()
         return () => cancelCoverPipelines()
     }, [])
