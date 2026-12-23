@@ -344,11 +344,11 @@ function useCatKit() {
             // The hairs standing off them, seen from close by (museumCatFur.js):
             // a full coat on the body, close-cropped on the face and legs.
             longHair: createCatFurMaterial({ vertexColors: true, length: 0.0235 }),
-            faceHair: createCatFurMaterial({ vertexColors: true, length: 0.0095 }),
+            faceHair: createCatFurMaterial({ vertexColors: true, length: 0.0095, locks: 1.9 }),
             legHair: createCatFurMaterial({ vertexColors: true, length: 0.0115, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -1, -0.3] }),
             haunchHair: createCatFurMaterial({ color: FUR, length: 0.021, comb: [0, -0.8, -0.6] }),
             tailHair: createCatFurMaterial({ color: FUR, length: 0.024 }),
-            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0075, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -0.4, -0.8] }),
+            pawHair: createCatFurMaterial({ color: WHITE, length: 0.0075, locks: 1.5, shells: CAT_FUR_SHORT_SHELLS, comb: [0, -0.4, -0.8] }),
             fur: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: FUR, roughness: 0.72 }), 'fur', { local: true }),
             white: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: WHITE, roughness: 0.85 }), 'fur', { local: true }),
             pink: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c98a84', roughness: 0.6 }), 'leather', { local: true }),
