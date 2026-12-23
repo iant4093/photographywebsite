@@ -1551,6 +1551,7 @@ function BakedIrradianceFloor({
     const [worldX, worldY, worldZ] = position
     const geometry = useMemo(() => {
         const { positions, normals, uvs, colors, indices } = buildBakedFloorGrid({
+            tolerance: museumTouch() ? 0.03 : 0.011,
             width,
             depth,
             mode,

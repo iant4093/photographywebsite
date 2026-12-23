@@ -560,24 +560,12 @@ export function museumReadingProps(layout) {
             const dz = b[2] - a[2]
             camera(a.map((value, axis) => (value + b[axis]) / 2), [0.032, 0.006, Math.hypot(dx, dy, dz) + 0.005], '#684b37', 'box', [-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0, 'YXZ'], { ...leather, detail: 'camera-strap' })
         }
-        // A small contact sheet uses opaque printed blocks, so its nine studies
-        // need no photo requests, alpha layers or dedicated material.
+        // The paper of a contact sheet; its nine frames are printed by MuseumDeskLife.jsx.
         const sheetAngle = -0.09
         const sheet = (x, y, z, size, color) => {
             place([deskX + 1.905 + x * Math.cos(sheetAngle) + z * Math.sin(sheetAngle), deskTop + y, deskZ + 0.245 - x * Math.sin(sheetAngle) + z * Math.cos(sheetAngle)], size, color, [0, sheetAngle, 0], 'box', { detail: 'contact-sheet', roughness: 0.93, metalness: 0, fineShade: 'underface', finish: 'paper' })
         }
         sheet(0, 0.002, 0, [0.39, 0.003, 0.51], '#d8cfba')
-        sheet(-0.063, 0.004, -0.222, [0.207, 0.001, 0.009], '#565d56')
-        sheet(0.112, 0.004, -0.222, [0.063, 0.001, 0.006], '#927754')
-        const printColors = ['#7f9290', '#869895', '#9c9987', '#898879', '#87929a', '#9b9486', '#75887f', '#8c9c9d', '#8c8980']
-        for (let row = 0; row < 3; row += 1) for (let column = 0; column < 3; column += 1) {
-            const x = (column - 1) * 0.111
-            const z = -0.134 + row * 0.124
-            sheet(x, 0.004, z, [0.101, 0.001, 0.111], '#343c38')
-            sheet(x, 0.005, z - 0.004, [0.092, 0.001, 0.095], printColors[row * 3 + column])
-            sheet(x, 0.006, z + 0.022, [0.092, 0.001, 0.043], row % 2 ? '#4f645d' : '#536462')
-            sheet(x - 0.013, 0.007, z + 0.034, [0.066, 0.001, 0.019], column % 2 ? '#7e7665' : '#657568')
-        }
     }
 
     for (const room of layout.rooms) {
