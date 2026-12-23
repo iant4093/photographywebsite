@@ -75,12 +75,12 @@ describe('museumWarmDraw', () => {
         const frames = []
         for (let done = false; !done;) {
             done = step(gl)
-            frames.push(step.fresh)
+            frames.push([step.fresh, step.sent])
             gl.drawn.at(-1).forEach(name => { const { map } = painted[Number(name.at(-1))]; sent.set(map, { __version: map.version }) })
         }
         expect(gl.drawn).toEqual([['board0'], ['board1'], ['board2']])
-        // Each counts as a frame's work, though only the first was a new program.
-        expect(frames).toEqual([1, 1, 1])
+        // Only the first was a new program.
+        expect(frames).toEqual([[1, true], [0, true], [0, true]])
     })
 
     it('links one program per slice without parallel compile', () => {

@@ -976,7 +976,7 @@ function createMuseumRoomWarmup(gl, scene, camera, room) {
     interior?.traverse(object => {
         if (object.isMesh || object.isPoints || object.isLine || object.isSprite) objects.push(object)
     })
-    if (!objects.length) return { step: () => true, fresh: () => 0, cancel() {} }
+    if (!objects.length) return { step: () => true, rest: () => 1, cancel() {} }
     const warmCamera = camera.clone()
     const depth = Math.max(3.2, Math.min(room.depth * 0.48, room.depth - 1.4))
     warmCamera.position.set(room.innerX + room.side * depth, 2.45, room.centerZ)
@@ -984,7 +984,9 @@ function createMuseumRoomWarmup(gl, scene, camera, room) {
     const draw = museumWarmDraw(scene, warmCamera, { gl, objects })
     return {
         cancel: draw.cancel,
-        fresh: () => draw.fresh,
+        // Frames to leave free after a step: a new program can hold its own up a
+        // good deal, a large picture a little, the rest cost no more than any draw.
+        rest: () => (draw.fresh ? 5 : draw.sent ? 2 : 1),
         // Runs just before the normal scene draw, which replaces the warmup pixel.
         step() {
             const { visible } = interior
@@ -6186,6 +6188,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     })
     const exploring = controlsEnabled.locked || visualPreview || developmentTour || developmentJump
     const pendingRoomWarmup = useRef(null)
+    const pendingRoomId = useRef(null)
     const prepareRoom = useCallback(async (room, signal) => {
         await waitForMuseumVisible(signal)
         if (signal.aborted) return
@@ -6204,22 +6207,23 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 warmup?.cancel()
                 resolve()
             }
+            pendingRoomId.current = room.id
             pendingRoomWarmup.current = () => {
                 try {
                     warmup ??= createMuseumRoomWarmup(gl, scene, camera, room)
                     const done = warmup.step()
-                    if (!done) return warmup.fresh()
+                    if (!done) return warmup.rest()
                 } catch (error) {
                     pendingRoomWarmup.current = null
                     warmup?.cancel()
                     signal.removeEventListener('abort', cancel)
                     reject(error)
-                    return 0
+                    return 1
                 }
                 pendingRoomWarmup.current = null
                 signal.removeEventListener('abort', cancel)
                 resolve()
-                return 0
+                return 1
             }
             signal.addEventListener('abort', cancel, { once: true })
             requestMuseumFrames()
@@ -6230,12 +6234,13 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         const run = pendingRoomWarmup.current
         if (!run) return
         requestMuseumFrames(2)
-        // A new program can hold its frame up a little: let the pace recover,
-        // and leave room between two of them while somebody is walking.
+        // Let the pace recover, and leave room between two heavy steps while
+        // somebody is walking.
         roomWarmupRest.current -= 1
         if (roomWarmupRest.current > 0 || delta > 0.04) return
-        // (Only after one that was new: the rest cost no more than any draw.)
-        roomWarmupRest.current = run() && exploring ? 5 : 1
+        const rest = run()
+        // (Whoever stands at its curtain already would sooner have it open.)
+        roomWarmupRest.current = exploring && pendingRoomId.current !== controlsEnabled.activeRoomId ? rest : 1
     })
     const preparationFailed = useCallback(() => onRendererStatus?.('restart'), [onRendererStatus])
     // (From behind the start screen on: most of it is done before the first step.)

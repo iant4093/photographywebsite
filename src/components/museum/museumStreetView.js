@@ -753,14 +753,18 @@ export function createMuseumStreetGlass() {
         // Half a minute of rain has the snowman in a heap; it takes a couple of minutes to put him right.
         value.z = Math.min(1, Math.max(0, value.z + passed * (MUSEUM_SKY_UNIFORMS.skyWeather.value.x > 0.2 ? 1 / 30 : -1 / 120)))
     }
-    // Paints the street; the function it returns lets go of everything.
-    return { glass, open() {
+    // Paints the street, and has `send` take each picture to the GPU in an idle
+    // moment of its own: left to the first look at the doors, all five went
+    // together and held the screen for a sixth of a second. The function it
+    // returns lets go of everything.
+    return { glass, open(send = null) {
         let live = true
         STREET_SHIFT.value = Math.max(0, museumNow() % 1800 - MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime.value)
         const { season, snow, festive } = museumSeason()
         const show = (name, element) => {
             uniforms[name].value.dispose()
-            uniforms[name].value = picture(element)
+            const texture = uniforms[name].value = picture(element)
+            if (send) idle(() => live && send(texture))
         }
         const clothes = museumStreetWardrobe(season)
         clothes.forEach(([trousers, sleeve], index) => { uniforms.streetLegs.value[index].set(trousers); uniforms.streetSleeves.value[index].set(sleeve) })

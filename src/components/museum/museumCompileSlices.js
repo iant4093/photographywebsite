@@ -209,8 +209,8 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             batch.push(object)
         }
         waiting = rest
-        // A big picture is a frame's work, as a program is.
-        step.fresh = fresh || (texels > TEXELS_PER_STEP / 4 ? 1 : 0)
+        step.fresh = fresh
+        step.sent = texels > TEXELS_PER_STEP / 4
         return batch
     }
     const step = renderer => {
@@ -251,6 +251,8 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
     }
     // How many programs the last step was the first to draw with.
     step.fresh = 0
+    // Whether it sent a large picture.
+    step.sent = false
     // Abandoned part way (the visitor arrived first): leave no layers behind.
     step.cancel = finish
     return step

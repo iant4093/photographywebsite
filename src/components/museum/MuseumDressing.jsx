@@ -820,7 +820,8 @@ function LobbyWallPieces({ layout }) {
 // The front doors look out on the street (museumStreetView.js).
 function useEntranceGlass() {
     const street = useMemo(() => createMuseumStreetGlass(), [])
-    useEffect(() => street.open(), [street])
+    const gl = useThree(state => state.gl)
+    useEffect(() => street.open(texture => gl.initTexture(texture)), [gl, street])
     return street.glass
 }
 
