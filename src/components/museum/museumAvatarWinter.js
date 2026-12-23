@@ -191,19 +191,39 @@ function woolMaterial(body, colour) {
 }
 
 const shapes = new WeakMap()
+// Models being measured: where each has got to, for whoever wears it to carry on.
+const measured = new WeakMap()
+const MEASURE_MS = 2
+const point = new Vector3()
+
+// Takes the shape of the model's skin and clothes, a couple of milliseconds a
+// call (a whole body at once was a visible hitch at the door); true when done.
+function measureBody(source, scene) {
+    let progress = measured.get(source)
+    if (!progress) measured.set(source, progress = { mesh: 0, vertex: 0, points: [] })
+    const meshes = []
+    scene.traverse(mesh => {
+        if (mesh.isSkinnedMesh && !mesh.material.transparent && !mesh.material.alphaTest && mesh.name !== 'scarf') meshes.push(mesh)
+    })
+    const until = performance.now() + MEASURE_MS
+    for (; progress.mesh < meshes.length; progress.mesh += 1, progress.vertex = 0) {
+        const mesh = meshes[progress.mesh]
+        const { count } = mesh.geometry.attributes.position
+        while (progress.vertex < count) {
+            mesh.getVertexPosition(progress.vertex, point).applyMatrix4(mesh.matrixWorld)
+            progress.points.push(point.x, point.y, point.z)
+            progress.vertex += 1
+            if (progress.vertex % 64 === 0 && performance.now() > until) return false
+        }
+    }
+    return true
+}
 
 // Fitted while the rig stands in its rest pose. `source` is the loaded model everyone shares.
-function scarfGeometry(source, scene, body, bones, seed) {
+function scarfGeometry(source, body, bones, seed) {
     if (shapes.has(source)) return shapes.get(source)
-    const points = []
-    const point = new Vector3()
-    scene.traverse(mesh => {
-        if (!mesh.isSkinnedMesh || mesh.material.transparent || mesh.material.alphaTest || mesh.name === 'scarf') return
-        for (let vertex = 0; vertex < mesh.geometry.attributes.position.count; vertex += 1) {
-            mesh.getVertexPosition(vertex, point).applyMatrix4(mesh.matrixWorld)
-            points.push(point.x, point.y, point.z)
-        }
-    })
+    const { points } = measured.get(source)
+    measured.delete(source)
     const joint = bone => new Vector3().setFromMatrixPosition(bone.matrixWorld)
     const neck = joint(bones.Neck)
     const { position, uv, index } = museumScarfShape(points, neck, joint(bones.Head), seed)
@@ -266,7 +286,9 @@ function createBreath(scene, bones, random) {
     // The way the face points, in the head's own frame (the rig faces +z).
     const face = new Vector3(0, 0, 1).applyQuaternion(bones.Head.getWorldQuaternion(new Quaternion()).invert())
     const puffs = Array.from({ length: 2 }, () => {
-        const sprite = new Sprite(new SpriteMaterial({ map: puffTexture(), color: '#e9eef4', transparent: true, opacity: 0, depthWrite: false }))
+        // Untouched by tone and fog, as every glow in the rooms is (kit's Glow): the same shader. One of
+        // its own was built on the first breath, a held frame just as the visitor arrived.
+        const sprite = new Sprite(new SpriteMaterial({ map: puffTexture(), color: '#c9d0d9', transparent: true, opacity: 0, depthWrite: false, toneMapped: false, fog: false }))
         sprite.name = 'breath'
         sprite.visible = false
         sprite.raycast = () => {}
@@ -329,7 +351,7 @@ function createBreath(scene, bones, random) {
     }
 }
 
-// One fitting a frame, however many walk into the snow together.
+// One slice of fitting a frame, however many walk into the snow together.
 let nextFitting = 0
 
 // `update` puts the scarf on in the cold, and takes it off. It is only knitted
@@ -357,7 +379,7 @@ export function createMuseumWinterWear(source, scene, bones, seed = 0, modelSeed
         const now = performance.now()
         if (!shapes.has(source)) {
             if (now < nextFitting) return
-            nextFitting = now + 30
+            nextFitting = now + 9
         }
         // Back in the rest pose for as long as it takes to measure.
         const posed = new Map()
@@ -365,8 +387,10 @@ export function createMuseumWinterWear(source, scene, bones, seed = 0, modelSeed
             posed.set(bone, bone.matrixWorld.clone())
             bone.matrixWorld.copy(matrix)
         }
-        const geometry = scarfGeometry(source, scene, body, bones, modelSeed)
+        const ready = shapes.has(source) || measureBody(source, scene)
+        const geometry = ready ? scarfGeometry(source, body, bones, modelSeed) : null
         for (const [bone, matrix] of posed) bone.matrixWorld.copy(matrix)
+        if (!geometry) return
         scarf = new SkinnedMesh(geometry, woolMaterial(cloth, colour))
         scarf.name = 'scarf'
         scarf.bind(body.skeleton, body.bindMatrix)

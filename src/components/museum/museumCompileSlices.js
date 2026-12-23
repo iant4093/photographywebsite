@@ -132,6 +132,7 @@ const built = new WeakSet()
 // Pixels of new textures one step may send: a room's painted ceiling, carpets and
 // boards in the same frame kept the GPU from the screen for a fifth of a second.
 const TEXELS_PER_STEP = 1024 * 1024
+const museumTexels = ({ image }) => (image?.width ?? 0) * (image?.height ?? 0)
 const WARM_LAYER = 1
 const scissor = new THREE.Vector4()
 
@@ -193,7 +194,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
                 continue
             }
             const pictures = unsent(renderer, object).filter(texture => !sending.has(texture))
-            const size = pictures.reduce((sum, { image }) => sum + (image.width ?? 0) * (image.height ?? 0), 0)
+            const size = pictures.reduce((sum, texture) => sum + museumTexels(texture), 0)
             if (size && texels && texels + size > TEXELS_PER_STEP) {
                 rest.push(object)
                 continue
