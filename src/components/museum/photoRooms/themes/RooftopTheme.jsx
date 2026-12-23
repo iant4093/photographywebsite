@@ -14,6 +14,7 @@ import { box, partsBuilder } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites } from './DriveInRooftopMerged'
 import { LightStrings, NeonSign, WetMirror } from './DriveInRooftopMotion'
 import RooftopLife from './RooftopLife'
+import { PropBurst } from './PropBurst'
 import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
 import { prebuildSeason, rooftopSeason } from './seasonRooms'
@@ -825,6 +826,9 @@ function fanBlades(radius) {
     under.dispose()
     return both
 }
+// What a kick knocks off the lid: the snow on it, the leaves or petals blown onto it, a season's dust.
+const KNOCKED = { winter: ['#f4f8ff', null, 110], autumn: ['#e87a1c', '#b8301c', 46], spring: ['#ffc0d4', '#ffe4ec', 60], summer: ['#b8a488', '#d8c8a8', 40] }[SEASON.season]
+const LID_SPREAD = [1.35, 0.06, 0.95]
 function Hvac({ obstacle, grid, scope, active, id }) {
     const [x, , z] = obstacle.position
     const [width, , depth] = obstacle.size
@@ -832,12 +836,14 @@ function Hvac({ obstacle, grid, scope, active, id }) {
     const speed = useRef(FAN_SPEED)
     const kicked = useRef(-Infinity)
     const body = useRef(null)
+    const knocked = useRef(null)
     useMuseumProp({
         id: `rooftop-fan-${id}`, scope, active, radius: Math.max(width, depth) * 0.45, position: [x, 1.0, z],
         label: 'Kick the fan',
         onUse: () => {
             if (seconds() - kicked.current < 0.6) return false
             kicked.current = seconds()
+            knocked.current?.fire()
             speed.current = Math.min(speed.current + 26, 40)
             playMuseumSound('thud', { at: [x, 0.5, z] })
             playMuseumSound('whoosh', { at: top, volume: 0.6 })
@@ -864,14 +870,14 @@ function Hvac({ obstacle, grid, scope, active, id }) {
         // A shudder for half a second after the kick.
         const since = seconds() - kicked.current
         if (body.current) {
-            const shake = since < 0.5 ? (1 - since / 0.5) ** 2 : 0
+            const shake = since < 1.1 ? (1 - since / 1.1) ** 2 : 0
             const start = seconds() - started.current
             const lurch = start < 0.7 ? (1 - start / 0.7) ** 2 : 0
             // A faint shiver while the fan passes through the speed the casing hums at.
             const hum = Math.exp(-((speed.current - 4.6) ** 2) * 0.9)
             const t = clock.elapsedTime
-            body.current.position.x = (shake ? Math.sin(since * 70) * 0.018 * shake : 0) + (lurch ? Math.sin(start * 48) * 0.007 * lurch : 0) + 0.0016 * hum * Math.sin(t * 88)
-            body.current.rotation.z = shake ? Math.sin(since * 55 + 1) * 0.012 * shake : 0
+            body.current.position.x = (shake ? Math.sin(since * 52) * 0.05 * shake : 0) + (lurch ? Math.sin(start * 48) * 0.007 * lurch : 0) + 0.0016 * hum * Math.sin(t * 88)
+            body.current.rotation.z = shake ? Math.sin(since * 39 + 1) * 0.032 * shake : 0
             body.current.rotation.y = lurch ? -Math.sin(start * 30) * 0.006 * lurch : 0
         }
     })
@@ -893,7 +899,9 @@ function Hvac({ obstacle, grid, scope, active, id }) {
         return built.build()
     }, [width, depth, radius])
     useLayoutEffect(() => () => Object.values(parts).forEach(geometry => geometry.dispose()), [parts])
-    return <group name={`hvac-${id}`} position={[x, 0, z]} rotation={[0, obstacle.rotationY, 0]}><group ref={body}>
+    return <group name={`hvac-${id}`} position={[x, 0, z]} rotation={[0, obstacle.rotationY, 0]}>
+        <PropBurst ref={knocked} at={[0, 1.66, 0]} kind="snow" count={KNOCKED[2]} spread={LID_SPREAD} reach={0.9} size={SEASON.leaves ? 1.9 : 1.2} color={KNOCKED[0]} colorB={KNOCKED[1]} />
+        <group ref={body}>
         <HvacDetails width={width} depth={depth} radius={radius} env={neonEnvironment()} />
         <mesh material={shell} position={[0, 0.8, 0]}><boxGeometry args={[width, 1.4, depth]} /></mesh>
         {/* Rails it stands on, a top lid and the fan in its shroud. */}
@@ -1263,7 +1271,10 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     const life = useMemo(() => ({ day: 0, rain: 0, flash: 0, top: new THREE.Color(SKY.top), horizon: new THREE.Color(SKY.horizon), storm: new THREE.Color('#3a3f4c'), wet: { level: 1, rain: 0, signs: [1, 1, 1, 1], sky: new THREE.Color(0, 0, 0) } }), [])
     const winter = useMemo(() => season.snow ? rooftopWinter(theme, quality, PUDDLES) : null, [season, theme, quality])
     const dressed = useMemo(() => rooftopSeason(theme, quality), [theme, quality])
-    const lampsByDay = useMemo(() => () => 1 - 0.6 * life.day, [life])
+    // The year's end lights hang on the lounge's circuit: the breaker takes them too.
+    const mains = useRef(1)
+    usePowered(grid, NEON.lounge, level => { mains.current = level })
+    const lampsByDay = useMemo(() => () => (1 - 0.6 * life.day) * mains.current, [life])
     const snowByDay = useMemo(() => () => 1 - 0.36 * life.day, [life])
     const sky = useRef(null)
     const anchor = useRef(null)

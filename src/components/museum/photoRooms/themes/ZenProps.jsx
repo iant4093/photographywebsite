@@ -1,4 +1,5 @@
 /* eslint-disable react-hooks/immutability -- Shader uniforms, lights and animation state are written in place every frame. */
+import { PropBurst } from './PropBurst'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -41,6 +42,8 @@ const smooth = (edge0, edge1, value) => THREE.MathUtils.smoothstep(value, edge0,
 
 // -------------------------------------------------------------- lanterns
 
+const WICK = [0.03, 0.02, 0.03]
+const EAVES = [0.24, 0.08, 0.24]
 const LIT = new THREE.Color('#ffc87a')
 const DARK = new THREE.Color('#1e1812')
 
@@ -88,7 +91,8 @@ function Lantern({ obstacle, index, scope, active, levels, garden }) {
     const [x, , z] = obstacle.position
     const glow = useRef(null)
     const halo = useRef(null)
-    const smoke = useRef([])
+    const match = useRef(null)
+    const wisp = useRef(null)
     const [lit, setLit] = useState(true)
     // `changed` is finite: the flicker takes a sine of the time since.
     const timeline = useRef({ lit: true, changed: -1000, level: 1 })
@@ -109,6 +113,7 @@ function Lantern({ obstacle, index, scope, active, levels, garden }) {
             state.lit = !state.lit
             // Found that way on arrival: already settled, no sputter or smoke.
             state.changed = restore ? -1000 : get().clock.elapsedTime
+            if (!restore) (state.lit ? match : wisp).current?.fire()
             setLit(state.lit)
             if (restore) return false
             if (remote) ready()
@@ -121,7 +126,7 @@ function Lantern({ obstacle, index, scope, active, levels, garden }) {
             return state.lit ? 1 : 0
         },
     })
-    useFrame(({ clock }, delta) => {
+    useFrame(({ clock }) => {
         const state = timeline.current
         const now = clock.elapsedTime
         const age = now - state.changed
@@ -134,7 +139,8 @@ function Lantern({ obstacle, index, scope, active, levels, garden }) {
             const sputter = 1 - 0.35 * (1 - catching) * (0.5 + 0.5 * Math.sin(age * 37))
             level = catching * sputter * breath
         } else {
-            level = state.level * Math.exp(-Math.min(delta, 0.05) * 9)
+            // The flame lies over, gasps twice and is gone; its wick glows a while longer.
+            level = (1 - smooth(0.25, 0.95, age)) * (0.5 + 0.5 * Math.abs(Math.cos(age * 9.5))) + 0.09 * (1 - smooth(0.9, 3.4, age)) * (0.8 + 0.2 * Math.sin(age * 17))
         }
         // Never hand a light NaN (it would black out the whole room).
         if (!Number.isFinite(level)) level = state.lit ? 1 : 0
@@ -144,23 +150,13 @@ function Lantern({ obstacle, index, scope, active, levels, garden }) {
         const lamp = garden.lampLevel ?? 1
         setFlare(glow.current, 0.75 * level * (0.4 + 0.6 * lamp))
         setFlare(halo.current, 0.12 * level * lamp)
-        // A wisp of smoke after it is blown out.
-        smoke.current.forEach((puff, number) => {
-            if (!puff) return
-            const t = state.lit ? 1 : (age - number * 0.35) / 2.4
-            const on = t > 0 && t < 1
-            puff.visible = on
-            if (!on) return
-            puff.position.set(x + Math.sin(t * 5 + number) * 0.05, 1.55 + t * 0.9, z)
-            puff.scale.setScalar(0.22 + t * 0.7)
-            puff.material.opacity = 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.6)) * (1 - t)
-        })
     })
     return <group name={`lantern-fire-${index}`}>
         <mesh material={material} position={[x, 1.4, z]}><cylinderGeometry args={[0.17, 0.17, 0.3, 6]} /></mesh>
         <Flare ref={glow} position={[x, 1.42, z]} color="#ffb259" size={2.8} opacity={0.75} />
         <Flare ref={halo} position={[x, 1.3, z]} color="#ff9a4a" size={6} softness={2.4} opacity={0.12} />
-        {[0, 1].map(number => <Flare key={number} ref={element => { smoke.current[number] = element }} color="#c4c6d4" size={0.3} softness={1.2} additive={false} />)}
+        <PropBurst ref={wisp} at={[x, 1.72, z]} kind="smoke" count={34} spread={WICK} reach={1} size={1.5} color="#c4c8d8" opacity={0.5} />
+        <PropBurst ref={match} at={[x, 1.5, z]} kind="sparks" count={26} spread={EAVES} reach={0.45} size={1.1} color="#ff9a30" colorB="#ffe0a0" />
     </group>
 }
 

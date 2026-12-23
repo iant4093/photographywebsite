@@ -8,6 +8,8 @@ import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import AuroraLife from './AuroraLife'
+import { PropBurst } from './PropBurst'
+import { SleighPass } from './SleighPass'
 import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
 import { auroraSeason, prebuildSeason } from './seasonRooms'
@@ -776,10 +778,13 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
 }
 
 // Sleigh bells on a leather strap across the sled's handlebar: they stir in
-// the wind, and shake and glint when rung.
+// the wind, and shake and glint when rung, knocking the snow off the load; and
+// at the end of the year they are answered (SleighPass).
+const BELL_SPREAD = [0.3, 0.05, 0.05]
+const LOAD_SPREAD = [0.35, 0.1, 0.8]
 const BELLS = [-0.25, -0.125, 0, 0.125, 0.25]
 
-function SledBells({ obstacle, scope, active }) {
+function SledBells({ obstacle, scope, active, answer }) {
     const [x, , z] = obstacle.position
     const yaw = obstacle.rotationY
     // The handlebar's middle (sled space [0, 1.0, -1.25]) in the room.
@@ -787,6 +792,8 @@ function SledBells({ obstacle, scope, active }) {
     const ring = useRef(0)
     const bells = useRef([])
     const glint = useRef(null)
+    const notes = useRef(null)
+    const shaken = useRef(null)
     const ready = useCooldown(0.5)
     useMuseumProp({
         id: 'aurora-sled-bells', scope, active, radius: 0.45, position: at,
@@ -794,6 +801,9 @@ function SledBells({ obstacle, scope, active }) {
         onUse: () => {
             if (!ready()) return false
             ring.current = 1
+            notes.current?.fire()
+            shaken.current?.fire()
+            answer.current?.fire()
             playMuseumSound('jingle', { at })
         },
     })
@@ -809,19 +819,21 @@ function SledBells({ obstacle, scope, active }) {
         for (const item of [brass, leather, bell, slot, cord]) item.dispose()
     }, [brass, leather, bell, slot, cord])
     useFrame(({ clock }, delta) => {
-        ring.current = Math.max(0, ring.current - Math.min(delta, 0.05) / 1.5)
+        ring.current = Math.max(0, ring.current - Math.min(delta, 0.05) / 2.6)
         const shake = ring.current ** 1.3
         const t = clock.elapsedTime
         bells.current.forEach((pivot, index) => {
             if (!pivot) return
             // A slow stir from the wind, and a hard shake that dies away.
-            pivot.rotation.x = 0.05 * Math.sin(t * 1.1 + index * 0.9) + 0.6 * shake * Math.sin(t * 31 + index * 1.9)
-            pivot.rotation.z = 0.04 * Math.sin(t * 1.4 + index * 1.3) + 0.4 * shake * Math.sin(t * 24 + index * 2.7)
+            pivot.rotation.x = 0.05 * Math.sin(t * 1.1 + index * 0.9) + 1.05 * shake * Math.sin(t * (13 + 9 * shake) + index * 1.9)
+            pivot.rotation.z = 0.04 * Math.sin(t * 1.4 + index * 1.3) + 0.7 * shake * Math.sin(t * (11 + 7 * shake) + index * 2.7)
         })
         glintMaterial.opacity = 0.55 * shake * (0.75 + 0.25 * Math.sin(t * 40))
         if (glint.current) glint.current.visible = shake > 0.01
     })
     return <group position={[x, 0, z]} rotation={[0, yaw, 0]}>
+        <PropBurst ref={notes} at={[0, 1.02, -1.2]} kind="sparks" count={46} spread={BELL_SPREAD} reach={0.9} size={1.5} color="#ffc850" colorB="#fff0c0" />
+        {SEASON.snow && <PropBurst ref={shaken} at={[0, 0.72, 0.1]} kind="snow" count={90} spread={LOAD_SPREAD} reach={0.7} color="#f4f8ff" />}
         <group position={[0, 1.08, -1.25]}>
             <mesh material={leather} position={[0, -0.005, 0.03]}><boxGeometry args={[0.66, 0.035, 0.012]} /></mesh>
             {BELLS.map((bx, index) => <group key={bx} ref={pivot => { bells.current[index] = pivot }} position={[bx, -0.01, 0.03]}>
@@ -1308,6 +1320,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     // The rocks and the boulders out on the snow, in one geometry.
     const rockField = useMemo(() => prebuilt(`tundra-rock-field:${theme.obstacles.length}`, () => rockFieldGeometry(theme.obstacles)), [theme])
     const crystals = useCrystals(world.screen, rocks, quality)
+    const answer = useRef(null)
     const winter = useMemo(() => auroraWinter(theme, quality, LAKE), [theme, quality])
     const dressed = useMemo(() => auroraSeason(quality, winter.snowAt), [quality, winter])
     // Obstacles: 0 fire, 1 igloo, 2-5 rocks, 6 photo, 7-8 seats, 9 sled, 10 tent, 11 woodpile.
@@ -1324,7 +1337,8 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <AuroraLife world={world} visible={visible} quality={quality} sky={sky} holder={holder} anchor={anchor} season={season} />
         <ShootingStar sky={sky} />
         <AuroraCamera obstacle={theme.obstacles[20]} sky={sky} scope={world} active={visible} />
-        <SledBells obstacle={sled} scope={world} active={visible} />
+        <SledBells obstacle={sled} scope={world} active={visible} answer={answer} />
+        {SEASON.festive && <SleighPass ref={answer} />}
         <Mountains />
         <mesh geometry={field} material={ground} position={[0, 0, -20]} />
         <Spruces quality={quality} />
