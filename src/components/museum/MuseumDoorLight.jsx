@@ -48,8 +48,8 @@ const MATERIAL = new THREE.ShaderMaterial({
             float car = -((number + 0.5) * 46.0 + (pick - 0.5) * 14.0 + t * 6.4 + 2.1);
             float f = 5.4 / (5.4 + in_);
             float x = mix(car, vAt.x, f);
-            float beam = exp(-pow((vAt.x - car + 1.6) / (2.2 + in_ * 0.5), 2.0));
-            light += vec3(1.0, 0.92, 0.74) * lamps * 0.6 * beam * panes(vec2(x, 1.5), 0.10) * exp(-in_ * 0.3);
+            float beam = exp(-pow((vAt.x - car + 2.2) / (3.4 + in_ * 0.6), 2.0));
+            light += vec3(1.0, 0.92, 0.74) * lamps * 1.0 * beam * panes(vec2(x, 1.5), 0.06 + in_ * 0.015) * exp(-in_ * 0.22);
         }
         float rim = smoothstep(0.0, 1.6, vAt.z - 6.2) * smoothstep(0.0, 0.5, 4.45 - abs(vAt.x));
         gl_FragColor = vec4(light * rim, 1.0);
