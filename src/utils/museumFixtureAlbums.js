@@ -43,7 +43,7 @@ export function developmentMuseumFixtureAlbums(variant) {
         return named.flatMap(([category, size], order) => Array.from({ length: size }, (_, index) => ({
             albumId: `museum-fixture-${variant}-${order + 1}-${index + 1}`,
             type: 'photo',
-            title: `${category} ${index + 1}`,
+            title: index % 3 === 2 ? `A Long Weekend with ${category}` : `${category} ${index + 1}`,
             category,
             createdAt: `2026-08-${String(28 - index % 28).padStart(2, '0')}T19:00:00.000Z`,
             visibility: 'public',

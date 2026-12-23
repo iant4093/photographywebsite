@@ -23,6 +23,27 @@ function fitText(context, text, maxWidth) {
     return `${text.slice(0, low).trimEnd()}…`
 }
 
+const face = (weight, size) => `${weight} ${Math.round(size)}px Georgia, 'Times New Roman', serif`
+
+// A name in full, however long: on one line as large as fits between two
+// sizes, or else broken at the space nearest its middle into two lines, set as
+// large as those fit. Only a name too long even for that is cut short.
+export function settleMuseumName(context, text, maxWidth, { weight = 600, most, least, stacked }) {
+    context.font = face(weight, most)
+    const wide = context.measureText(text).width
+    if (wide <= maxWidth) return { lines: [text], size: most }
+    // (A hair under: the space between letters does not shrink with them.)
+    const fits = Math.floor(most * maxWidth / wide * 0.97)
+    if (fits >= least) return { lines: [text], size: fits }
+    const spaces = [...text.matchAll(/\s+/g)].map(match => match.index)
+    if (!spaces.length) return { lines: [text], size: least }
+    const at = spaces.reduce((best, index) => (Math.abs(index - text.length / 2) < Math.abs(best - text.length / 2) ? index : best))
+    const lines = [text.slice(0, at).trim(), text.slice(at).trim()]
+    context.font = face(weight, stacked)
+    const widest = Math.max(...lines.map(line => context.measureText(line).width))
+    return { lines, size: widest > maxWidth ? Math.max(stacked * 0.75, Math.floor(stacked * maxWidth / widest * 0.97)) : stacked }
+}
+
 // Lettering is cut into the plate: a dark lip above each stroke (and, for the
 // title, a faint highlight below it) reads as engraving under the top light.
 function engrave(context, text, x, y, maxWidth, color, highlight = false, brass = false) {
@@ -171,8 +192,10 @@ export function drawMuseumPlaque(context, lines, x, y, width, height) {
     const captionY = height * rows.caption
 
     spaced(context, '0.5px')
-    context.font = `600 ${Math.round(unit * 0.285)}px Georgia, 'Times New Roman', serif`
-    engrave(context, fitText(context, lines.title, textWidth), center, titleY, textWidth, INK, true, true)
+    const title = settleMuseumName(context, lines.title, textWidth, { most: Math.round(unit * 0.285), least: unit * 0.23, stacked: unit * (hasCaption ? 0.17 : 0.2) })
+    context.font = face(600, title.size)
+    title.lines.forEach((line, index) => engrave(context, fitText(context, line, textWidth), center,
+        titleY + (index - (title.lines.length - 1) / 2) * title.size * 1.14, textWidth, INK, true, true))
     if (lines.meta) {
         spaced(context, `${Math.max(1, Math.round(unit * 0.025))}px`)
         context.font = `600 ${Math.round(unit * 0.115)}px Georgia, 'Times New Roman', serif`
@@ -216,11 +239,13 @@ export function drawMuseumSign(context, title, subtitle, width, height, dark = t
     context.textAlign = 'center'
     context.textBaseline = 'middle'
     const longest = Math.max(8, title.length)
-    const fontSize = Math.max(Math.round(height * 0.18), Math.min(Math.round(height * 0.34), Math.floor((width * 1.2) / longest)))
-    context.font = `500 ${fontSize}px Georgia, 'Times New Roman', serif`
+    const most = Math.max(Math.round(height * 0.18), Math.min(Math.round(height * 0.34), Math.floor((width * 1.2) / longest)))
+    const { lines, size: fontSize } = settleMuseumName(context, title, maxWidth, { weight: 500, most, least: height * 0.17, stacked: height * 0.17 })
+    context.font = face(500, fontSize)
     spaced(context, `${Math.max(0, Math.round(fontSize * 0.02))}px`)
     const titleY = subtitle ? height * 0.42 : height / 2
-    engrave(context, fitText(context, title, maxWidth), center, titleY, maxWidth, dark ? '#f3ead9' : '#211d18', true)
+    lines.forEach((line, index) => engrave(context, fitText(context, line, maxWidth), center,
+        titleY - (lines.length - 1) * height * 0.03 + (index - (lines.length - 1) / 2) * fontSize * 1.1, maxWidth, dark ? '#f3ead9' : '#211d18', true))
     if (subtitle) {
         const ruleY = height * 0.62
         const ruleHalf = Math.min(width * 0.12, fontSize * 2.2)
