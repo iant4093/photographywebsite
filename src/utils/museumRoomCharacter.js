@@ -35,9 +35,10 @@ export function museumRoomCharacters(rooms) {
     const chosen = new Map()
     const count = Object.fromEntries(ORDER.map(kind => [kind, 0]))
     const fresh = kind => count[kind] === Math.min(...Object.values(count))
-    const age = new Map(rooms.map(room => [room, since(room)]))
-    for (const room of [...rooms].sort((a, b) => (age.get(a) === age.get(b) ? (a.id < b.id ? -1 : 1) : age.get(a) - age.get(b)))) {
-        const named = NAMED.find(([, words]) => words.test(room.name ?? ''))?.[0]
+    const byAge = rooms.map(room => ({ room, at: since(room), named: NAMED.find(([, words]) => words.test(room.name ?? ''))?.[0] }))
+        // Of the same age, those whose name asks for something before those that take what is left.
+        .sort((a, b) => (a.at === b.at ? Boolean(b.named) - Boolean(a.named) || (a.room.id < b.room.id ? -1 : 1) : a.at - b.at))
+    for (const { room, named } of byAge) {
         // Where the one that suits it is taken: the plain one, or else a second of its kind,
         // sooner than a skyline among the mountains.
         const kind = named ? (!fresh(named) && fresh('archive') ? 'archive' : named) : ORDER.find(fresh)
