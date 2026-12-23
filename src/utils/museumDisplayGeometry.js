@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { MUSEUM_FINISH, museumFinishKind } from './museumGalleryFinish'
+import { museumTouch } from './museumLayers'
 import { createMuseumFigure } from './museumSculptures'
 
 const prototypes = new Map()
@@ -198,7 +199,7 @@ function primitive(shape) {
     else if (shape === 'contact-rectangle' || shape === 'contact-circle') geometry = contactPatch(shape === 'contact-circle')
     else if (shape === 'page-block') geometry = new THREE.BoxGeometry(1, 1, 1, 1, 2, 1)
     else if (shape === 'cylinder') geometry = new THREE.CylinderGeometry(1, 1, 1, 10)
-    else if (shape === 'reading-cylinder') geometry = new THREE.CylinderGeometry(1, 1, 1, 12)
+    else if (shape === 'reading-cylinder') geometry = new THREE.CylinderGeometry(1, 1, 1, 18)
     else if (shape === 'lens-ring') geometry = new THREE.TorusGeometry(1, 0.065, 4, 24)
     else if (shape === 'ring') geometry = new THREE.TorusGeometry(1, 0.18, 9, 30)
     else if (shape === 'hoop') geometry = new THREE.TorusGeometry(0.965, 0.035, 5, 36)
@@ -291,7 +292,7 @@ function primitive(shape) {
 const PLAIN = new Set(['cylinder', 'reading-cylinder', 'lens-ring', 'hoop', 'pebble', 'drum', 'turned-base', 'turned-leg', 'vase', 'bud-vase', 'urn', 'bloom', 'sprig', 'drape'])
 const plainShape = shape => (PLAIN.has(shape) || shape?.startsWith('figure:') ? `${shape}*` : shape === 'chamfer' || shape === 'page-block' ? 'box' : shape)
 // Too small to be seen from across a room.
-export const museumPartIsSmall = part => !part.shape?.startsWith('contact') && Math.max(...part.size) < 0.045
+export const museumPartIsSmall = part => !part.shape?.startsWith('contact') && Math.max(...part.size) < (museumTouch() ? 0.08 : 0.045)
 
 function createPartGeometry(part, plain) {
     const source = primitive(plain ? plainShape(part.shape) : part.shape)

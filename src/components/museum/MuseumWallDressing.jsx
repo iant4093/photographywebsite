@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { museumEaselPrint } from '../../utils/museumExhibits'
 import { museumRoomCharacter } from '../../utils/museumRoomCharacter'
 import { museumHallWallDressing, museumRoomWallDressing, museumWingLamps } from '../../utils/museumRoomDressing'
+import MuseumOculi from './MuseumOculi'
 import { MuseumFrieze } from './MuseumAtmosphere'
 import { DAMASK_WASH_MATERIAL, DYED_WASH_MATERIALS, WASH_MATERIAL } from './museumLampWash'
 import { createMuseumTapestryGeometry, museumTapestryMaterial } from './museumTapestry'
@@ -58,10 +59,11 @@ export function MuseumRoomWallDressing({ room, Sconces }) {
 }
 
 export function MuseumHallWallDressing({ layout }) {
-    const { tapestries, lamps } = useMemo(() => museumHallWallDressing(layout), [layout])
+    const { tapestries, lamps, oculi } = useMemo(() => museumHallWallDressing(layout), [layout])
     const lit = useMemo(() => lamps.map(({ side, z }) => ({ position: [side * 4.622, 3.82, z], facing: -side * Math.PI / 2, reach: 0.9 })), [lamps])
     return <>
         <Tapestries hangings={tapestries} />
+        <MuseumOculi places={oculi} />
         <LampWash lamps={lit} material={DAMASK_WASH_MATERIAL} />
     </>
 }

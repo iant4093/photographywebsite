@@ -102,6 +102,7 @@ import MuseumSkylights from '../components/museum/MuseumSkylights'
 import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightPool } from '../utils/museumSkylights'
 import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
+import { museumTouch } from '../utils/museumLayers'
 import { museumRoomCharacter } from '../utils/museumRoomCharacter'
 import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyles'
 import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
@@ -270,8 +271,15 @@ const ARCH_MATERIALS = {
     // The end wall's swags, in the ceiling's blue-green.
     drape: velvet('#1f6158', '#6fb3a0'),
     signBoard: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#6b4028', roughness: 0.46 }), 'wood'),
-    placardField: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#1c4a43', roughness: 0.82, emissive: '#0d2a25', emissiveIntensity: 0.5 }), 'cloth'),
     ornament: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c0914a', roughness: 0.34, metalness: 0.66 }), 'brass'),
+}
+// The cloth behind a room's name, in the room's own colour.
+const PLACARD_CLOTHS = { crimson: '#641a24', green: '#1b4a33', blue: '#20356a', plum: '#532552', teal: '#11505a', ochre: '#7a4e14', slate: '#33475a' }
+const placards = new Map()
+function placardField(dye) {
+    const colour = PLACARD_CLOTHS[dye ?? 'crimson']
+    if (!placards.has(colour)) placards.set(colour, applyMuseumFinish(new THREE.MeshStandardMaterial({ color: colour, roughness: 0.82, emissive: colour, emissiveIntensity: 0.3 }), 'cloth'))
+    return placards.get(colour)
 }
 const INK = '#171411'
 const TEXTURE_ROOT = '/assets/museum/textures'
@@ -1192,7 +1200,7 @@ function PlasterMaterial({ materials, color = HALL_PAINT, side, roughness = 0.88
 // The album wings hang the same damask in other colours: how bright the crimson
 // cloth is at a point is how bright the dye is (w: 0 leaves it crimson).
 const DAMASK_DYES = { crimson: { value: new THREE.Vector4(1, 1, 1, 0) }, green: { value: new THREE.Vector4(0.12, 0.56, 0.36, 1) }, blue: { value: new THREE.Vector4(0.09, 0.25, 0.62, 1) },
-    plum: { value: new THREE.Vector4(0.46, 0.13, 0.36, 1) }, teal: { value: new THREE.Vector4(0.06, 0.42, 0.48, 1) }, ochre: { value: new THREE.Vector4(0.78, 0.48, 0.11, 1) } }
+    plum: { value: new THREE.Vector4(0.46, 0.13, 0.36, 1) }, teal: { value: new THREE.Vector4(0.06, 0.42, 0.48, 1) }, ochre: { value: new THREE.Vector4(0.78, 0.48, 0.11, 1) }, slate: { value: new THREE.Vector4(0.27, 0.41, 0.58, 1) } }
 // A category room is a deeper, dimmer place than a wing: its cloth is dyed lighter to look the same.
 const ROOM_DYES = Object.fromEntries(Object.entries(DAMASK_DYES).map(([name, { value }]) => [name, { value: new THREE.Vector4(value.x * 2, value.y * 2, value.z * 2, value.w) }]))
 function applyDamaskDye(shader, dye = DAMASK_DYES.crimson) {
@@ -1543,6 +1551,7 @@ function BakedIrradianceFloor({
     const [worldX, worldY, worldZ] = position
     const geometry = useMemo(() => {
         const { positions, normals, uvs, colors, indices } = buildBakedFloorGrid({
+            tolerance: museumTouch() ? 0.03 : 0.011,
             width,
             depth,
             mode,
@@ -3590,7 +3599,7 @@ function DistantCloth({ near, far, ...props }) {
     const cloth = useRef(null)
     useFrame(({ camera }) => {
         const at = cloth.current.matrixWorld.elements
-        cloth.current.geometry = Math.hypot(at[12] - camera.position.x, at[14] - camera.position.z) > 13 ? far : near
+        cloth.current.geometry = Math.hypot(at[12] - camera.position.x, at[14] - camera.position.z) > (museumTouch() ? 7 : 13) ? far : near
     })
     return <mesh ref={cloth} geometry={near} {...props} />
 }
@@ -4016,7 +4025,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
         })]),
     ), [materials.fabric])
     useEffect(() => () => Object.values(runnerMaps).forEach(texture => texture.dispose()), [runnerMaps])
-    const runnerCarpet = useMemo(() => layMuseumRunnerCarpet(shareTextureImage(museumHallCarpetTexture()), room.centerZ), [room.centerZ])
+    const runnerCarpet = useMemo(() => layMuseumRunnerCarpet(shareTextureImage(museumHallCarpetTexture(museumRoomCharacter(room).dye)), room.centerZ), [room])
     useEffect(() => () => runnerCarpet.dispose(), [runnerCarpet])
     // The runner stops short of each salon rug, so rug fringe and bound
     // edges lie on the parquet rather than sinking into the runner pile.
@@ -4239,7 +4248,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                     blue-green cloth inside its gilding, turned to face the room. */}
                 <group rotation={[0, endPlacardPose.rotationY, 0]} position={[-room.side * -0.03, 0, 0]}>
                     <mesh geometry={END_PLACARD.board} material={ARCH_MATERIALS.signBoard} receiveShadow />
-                    <mesh position={[0, 0, 0.052]} scale={[5.28, 1.88, 0.006]} material={ARCH_MATERIALS.placardField}>
+                    <mesh position={[0, 0, 0.052]} scale={[5.28, 1.88, 0.006]} material={placardField(museumRoomCharacter(room).dye)}>
                         <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
                     </mesh>
                     <mesh geometry={END_PLACARD.bead} material={ARCH_MATERIALS.ornament} />

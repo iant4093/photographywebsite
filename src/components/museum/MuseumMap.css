@@ -76,7 +76,17 @@
 .museum-map-plan {
   position: relative;
   min-height: 0;
-  margin: 0 0.6rem;
+  margin: 0.3rem 1.1rem 0;
+  border: 1px solid #b08a52;
+  /* A sheet of the museum's own paper: foxed at the edges, a ruled border just inside. */
+  background:
+    linear-gradient(#a5824f, #a5824f) 8px 8px / calc(100% - 16px) 1px no-repeat,
+    linear-gradient(#a5824f, #a5824f) 8px calc(100% - 8px) / calc(100% - 16px) 1px no-repeat,
+    linear-gradient(#a5824f, #a5824f) 8px 8px / 1px calc(100% - 16px) no-repeat,
+    linear-gradient(#a5824f, #a5824f) calc(100% - 8px) 8px / 1px calc(100% - 16px) no-repeat,
+    radial-gradient(ellipse at 50% 45%, rgba(255, 250, 235, 0.75), rgba(255, 250, 235, 0) 60%),
+    radial-gradient(ellipse at center, rgba(120, 78, 32, 0) 62%, rgba(120, 78, 32, 0.3)),
+    #ecdfc4;
 }
 
 .museum-map-plan canvas {
@@ -88,23 +98,31 @@
 
 .museum-map-compass {
   position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
-  width: 2.6rem;
-  height: 2.6rem;
+  top: 0.95rem;
+  right: 0.95rem;
+  width: 3.1rem;
+  height: 3.1rem;
 }
 
 .museum-map-compass circle {
-  fill: rgba(23, 20, 17, 0.7);
-  stroke: rgba(213, 173, 137, 0.6);
+  fill: none;
+  stroke: #8a6636;
 }
 
 .museum-map-compass path {
-  fill: #d5ad89;
+  fill: #a5351c;
+}
+
+.museum-map-compass .museum-map-compass-south {
+  fill: #3a281a;
+}
+
+.museum-map-compass .museum-map-compass-minor {
+  fill: #b99258;
 }
 
 .museum-map-compass text {
-  fill: #eee8dc;
+  fill: #3a281a;
   font: 600 8px system-ui, sans-serif;
   text-anchor: middle;
 }
@@ -137,7 +155,7 @@
 .museum-map-key--you {
   border: 0;
   border-radius: 0;
-  background: #fbf1de;
+  background: #e0573a;
   clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
 }
 
