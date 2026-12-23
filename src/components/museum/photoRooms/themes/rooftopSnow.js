@@ -138,7 +138,7 @@ export function rooftopWinter(theme, quality, puddles) {
     })
     return {
         lying,
-        field: () => prebuilt(`roof-snow:${quality}`, () => snowField({ low: [-theme.width / 2 - 0.5, -theme.length - 0.4], high: [theme.width / 2 + 0.5, 0.4], fine: quality === 'high' ? 128 : 64, depth: depthOver(theme, puddles) })),
+        field: () => prebuilt(`roof-snow:${quality}`, () => snowField({ low: [-theme.width / 2 - 0.5, -theme.length - 0.4], high: [theme.width / 2 + 0.5, 0.4], fine: quality === 'high' ? 128 : 64, close: 0.02, depth: depthOver(theme, puddles) })),
         solid: () => prebuilt('roof-snow-caps', () => buildCaps(layout(theme))),
         prints: () => prebuilt('roof-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
         shed: SHED,

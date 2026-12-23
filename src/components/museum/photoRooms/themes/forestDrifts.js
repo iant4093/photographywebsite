@@ -50,7 +50,7 @@ function buildLying({ rocks, wood, roofs, bench, house, post, stump }) {
     const parts = [
         snowOver(rocks(), { thick: 0.09, steep: [0.3, 0.75] }),
         // Limbs and fallen logs; not so high or so far off that nobody could see it.
-        snowOver(wood(), { thick: 0.05, steep: [0.42, 0.85], keep: (x, y, z) => y > 0.12 && y < 7.5 && Math.abs(x) < 14.5 && z > -37 && z < 1 }),
+        snowOver(wood(), { thick: 0.05, steep: [0.42, 0.85], keep: (x, y, z) => y > 0.12 && y < 6.2 && Math.abs(x) < 13.6 && z > -37 && z < 1 }),
         ...roofs().map(([shape, x, y, z]) => snowOver(shape.clone().translate(x, y, z), { thick: 0.15, steep: [0.3, 0.6] })),
     ]
     const drifts = []
@@ -110,7 +110,7 @@ export function forestWinter(id, quality, layout) {
     }
     return {
         lying,
-        field: () => prebuilt(`forest-snow:${id}`, () => snowField({ low: [-25, -44], high: [25, 4], fine: quality === 'high' ? 128 : 64, base: 0.016, depth: depthOver(layout()) })),
+        field: () => prebuilt(`forest-snow:${id}`, () => snowField({ low: [-25, -44], high: [25, 4], fine: quality === 'high' ? 128 : 64, close: 0.022, base: 0.016, depth: depthOver(layout()) })),
         solid: () => prebuilt(`forest-snow-lying:${id}`, () => buildLying(layout())),
         prints: () => prebuilt(`forest-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(layout()), lying)),
         shed: layout().trunks.filter(([x, , z]) => Math.abs(x) < 14.6 && z > -34).flatMap(([x, , z], tree) => [0, 1].map(limb => [x + 2.3 * Math.cos(tree * 2.1 + limb * 2.6), 4.6 + (tree + limb) % 3 * 0.8, z + 2.3 * Math.sin(tree * 2.1 + limb * 2.6)])),
