@@ -288,7 +288,7 @@ function createBreath(scene, bones, random) {
     const puffs = Array.from({ length: 2 }, () => {
         // Untouched by tone and fog, as every glow in the rooms is (kit's Glow): the same shader. One of
         // its own was built on the first breath, a held frame just as the visitor arrived.
-        const sprite = new Sprite(new SpriteMaterial({ map: puffTexture(), color: '#c9d0d9', transparent: true, opacity: 0, depthWrite: false, toneMapped: false, fog: false }))
+        const sprite = new Sprite(new SpriteMaterial({ map: puffTexture(), color: '#e4eaf1', transparent: true, opacity: 0, depthWrite: false, toneMapped: false, fog: false }))
         sprite.name = 'breath'
         sprite.visible = false
         sprite.raycast = () => {}
