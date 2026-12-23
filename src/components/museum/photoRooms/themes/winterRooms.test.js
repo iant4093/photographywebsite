@@ -5,18 +5,46 @@ import { STRIDE, rutted, stepsOf, trackHeight, trackedSnow, walked } from './win
 import { dressedTree, festiveGeometry, snowman } from './winterFestive'
 
 describe('lying snow', () => {
-    it('leaves bare ground out, and thins to nothing at its edge', () => {
-        const field = snowField({ low: [0, 0], high: [4, 4], step: 0.5, depth: x => Math.max(0, x - 2) * 0.1 })
-        const colour = field.getAttribute('color')
-        const position = field.getAttribute('position')
-        // What is too deep to see through is a sheet of its own, on the same points.
-        const { deep } = field.userData
-        expect(deep.getAttribute('position')).toBe(position)
-        expect((field.index.count + deep.index.count) / 6).toBe(32)
-        for (const at of [...field.index.array, ...deep.index.array]) expect(position.getX(at)).toBeGreaterThanOrEqual(2)
-        for (const at of deep.index.array) expect(colour.getW(at)).toBe(1)
-        expect(colour.getW(4)).toBe(0)
-        expect(colour.getW(8)).toBeCloseTo(1, 2)
+    const triangles = geometry => {
+        const [position, index] = [geometry.getAttribute('position'), geometry.index.array]
+        return Array.from({ length: index.length / 3 }, (_, face) => new THREE.Triangle(...[0, 1, 2].map(corner => new THREE.Vector3().fromBufferAttribute(position, index[face * 3 + corner]))))
+    }
+
+    it('leaves bare ground out, thins to nothing at its edge and faces up', () => {
+        const field = snowField({ low: [0, 0], high: [4, 4], fine: 16, depth: x => Math.max(0, x - 2) * 0.1 })
+        const faces = [field, field.userData.deep].flatMap(triangles)
+        const area = faces.reduce((sum, face) => sum + face.getArea(), 0)
+        expect(area).toBeGreaterThan(7.9)
+        expect(area).toBeLessThan(8.6)
+        for (const face of faces) expect(face.getNormal(new THREE.Vector3()).y).toBeGreaterThan(0)
+        const [colour, position] = ['color', 'position'].map(name => field.getAttribute(name))
+        for (let at = 0; at < colour.count; at += 1) if (position.getX(at) <= 2) expect(colour.getW(at)).toBe(0)
+    })
+
+    it('spends few triangles on level snow, and leaves no gaps', () => {
+        const level = snowField({ low: [0, 0], high: [8, 8], fine: 32, depth: () => 0.2 }).userData.deep
+        expect(triangles(level).length).toBe(2)
+        const rough = snowField({ low: [0, 0], high: [8, 8], fine: 32, close: 0.01, depth: (x, z) => 0.3 + 0.1 * Math.sin(x * 2) * Math.cos(z) }).userData.deep
+        const count = triangles(rough).length
+        expect(count).toBeLessThan(2048)
+        // Every edge inside the square belongs to exactly two triangles.
+        const edges = new Map()
+        for (let at = 0; at < rough.index.count; at += 3) for (let corner = 0; corner < 3; corner += 1) {
+            const pair = [rough.index.array[at + corner], rough.index.array[at + (corner + 1) % 3]].sort((a, b) => a - b).join()
+            edges.set(pair, (edges.get(pair) ?? 0) + 1)
+        }
+        const position = rough.getAttribute('position')
+        for (const [pair, times] of edges) {
+            const [a, b] = pair.split(',').map(Number)
+            const rim = ['getX', 'getZ'].some(axis => [0, 8].some(side => position[axis](a) === side && position[axis](b) === side))
+            expect(times).toBe(rim ? 1 : 2)
+        }
+    })
+
+    it('lays a carpet as thick as it is told', () => {
+        const carpet = snowField({ low: [0, 0], high: [4, 4], fine: 16, cover: x => x > 2 ? 0.5 : 0, depth: () => 0.02 })
+        expect(carpet.getAttribute('uv').count).toBe(carpet.getAttribute('position').count)
+        expect(Math.max(...Array.from({ length: carpet.getAttribute('color').count }, (_, at) => carpet.getAttribute('color').getW(at)))).toBeCloseTo(0.5, 1)
     })
 
     it('measures ways and turned boxes', () => {

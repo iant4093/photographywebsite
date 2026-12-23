@@ -5,7 +5,7 @@ import { prebuilt } from './roomPrebuild'
 import { SEASON } from './forestSeasons'
 import { awayFrom, groundNoise, mergeSnow, outsideBox, snowField, snowGeometry } from './snowDrifts'
 import { rutted, trackedSnow, walked } from './winterTracks'
-import { BULBS, dressedTree, present, snowman, woundLights, wreath } from './winterFestive'
+import { atYearsEnd, BULBS, winterTree, present, snowman, woundLights, wreath } from './winterFestive'
 
 // The snow of the arctic camp: hard sastrugi carved by one steady wind, each
 // ridge steep to windward and tailing off behind, soft and trodden round the
@@ -14,6 +14,7 @@ import { BULBS, dressedTree, present, snowman, woundLights, wreath } from './win
 // there are dressed firs behind the photo, lights over the igloo and a snowman.
 
 const { clamp, smoothstep } = THREE.MathUtils
+const SUMMER = SEASON.season === 'summer'
 export const TUNDRA_WIND = [0.88, 0.475]
 const [WX, WZ] = TUNDRA_WIND
 const WALK = [[0, 0.5], [0.2, -8], [-0.3, -18], [0, -31]]
@@ -54,6 +55,8 @@ function depthOver({ obstacles, lake }) {
         // The lake is blown clear, the fire has melted its ring.
         depth *= smoothstep(Math.hypot((x - lake.x) / lake.rx, (z - lake.z) / lake.rz) + (small - 0.5) * 0.05, 0.98, 1.1)
         depth *= smoothstep(Math.hypot(x - 5.5, z + 13) + small * 0.3, 1.1, 1.9)
+        // By midsummer only what lay deepest is left, in the hollows and behind the rocks.
+        if (SUMMER) depth = Math.max(0, depth - 0.2 + 0.1 * (broad - 0.5) - 0.12 * (1 - open)) * 0.8
         return clamp(depth * smoothstep(edge, 0, 2.4), 0, 0.5)
     }
 }
@@ -66,11 +69,11 @@ function buildLying() {
         const random = groundNoise(index * 3.7, 1.5)
         return { position: [side * (19.4 + random * 2.6), -0.08, 1 - index * 1.65], turn: random * 5, scale: [4.4 + random * 3, 0.7 + random * 0.5, 3.4 + random * 2], pool: true, grain: 0.5 }
     }))]
-    if (SEASON.festive) {
+    if (SEASON.snow) {
         const [fx, fz] = [Math.cos(IGLOO.door), Math.sin(IGLOO.door)]
         parts.push(...snowman({ position: [18.4, 0.12, -7.4], turn: -1.1, scale: 1.3, scarf: '#c81e2a' }), ...snowman({ position: [-18.5, 0.12, -11.2], turn: 1.2, scale: 1.2, scarf: '#2a6ab0', hat: '#4a2430' }),
-            ...wreath({ position: [IGLOO.x + fx * 3.2, 1.24, IGLOO.z + fz * 3.2], turn: Math.PI / 2 - IGLOO.door, radius: 0.27, thick: 0.08 }),
-            ...present({ position: [8.35, 0.86, -10.7], turn: 0.7, size: [0.36, 0.26, 0.3], paper: '#b8202c' }), ...present({ position: [18.3, 0.12, -13.2], turn: 0.5, size: [0.6, 0.45, 0.6], paper: '#1f6a4a', ribbon: '#ffffff' }), ...present({ position: [18.1, 0.12, -14.8], turn: -0.4, size: [0.46, 0.6, 0.46], paper: '#b8202c' }))
+            ...atYearsEnd(wreath, { position: [IGLOO.x + fx * 3.2, 1.24, IGLOO.z + fz * 3.2], turn: Math.PI / 2 - IGLOO.door, radius: 0.27, thick: 0.08 }),
+            ...atYearsEnd(present, { position: [8.35, 0.86, -10.7], turn: 0.7, size: [0.36, 0.26, 0.3], paper: '#b8202c' }), ...atYearsEnd(present, { position: [18.3, 0.12, -13.2], turn: 0.5, size: [0.6, 0.45, 0.6], paper: '#1f6a4a', ribbon: '#ffffff' }), ...atYearsEnd(present, { position: [18.1, 0.12, -14.8], turn: -0.4, size: [0.46, 0.6, 0.46], paper: '#b8202c' }))
     }
     return mergeSnow(parts)
 }
@@ -91,7 +94,9 @@ const OLD_PRINTS = () => [
 const FIRS = [{ position: [-10.6, 0.1, -42.2], height: 9.5 }, { position: [11.2, 0.1, -42.6], height: 8.6 }, { position: [19.9, 0, -14.2], height: 6.6 }]
 const SPREAD = 0.31
 function festiveItems() {
-    const items = FIRS.flatMap(({ position, height }, index) => dressedTree({ at: position, height, spread: SPREAD, seed: index + 11, turns: 9, gap: index < 2 ? 0.55 : 0.34, bulb: index < 2 ? 0.75 : 0.44, star: index < 2 ? 2.2 : 1.3, baubles: 46, colours: index === 1 ? BULBS : index ? undefined : ['#ffd48a', '#ff5a4a', '#ffd48a'] }))
+    const items = FIRS.flatMap(({ position, height }, index) => winterTree({ at: position, height, spread: SPREAD, seed: index + 11, turns: 9, gap: index < 2 ? 0.55 : 0.34, bulb: index < 2 ? 0.75 : 0.44, star: index < 2 ? 2.2 : 1.3, baubles: 46, colours: index === 1 ? BULBS : index ? undefined : ['#ffd48a', '#ff5a4a', '#ffd48a'] }))
+    // (The rest is for the end of the year.)
+    if (!SEASON.festive) return items
     // Lights down every seam of the igloo, and round its door.
     const [fx, fz] = [Math.cos(IGLOO.door), Math.sin(IGLOO.door)]
     for (let seam = 0; seam < 11; seam += 1) {
@@ -116,6 +121,9 @@ function festiveItems() {
 const fir = () => prebuilt('tundra-dressed-fir', () => firGeometry(87, { spread: SPREAD }))
 const FIRS_STAND = FIRS.map(({ position, height }, index) => ({ position, scale: height, rotation: [0, index * 2.1, 0] }))
 
+// Where a gust shakes it down: the spruces round the camp.
+const SHED = Array.from({ length: 18 }, (_, index) => index < 12 ? [index % 2 ? 22.5 : -22.5, 4 + (index % 3) * 1.4, 0 - index * 3.4] : [-16 + (index - 12) * 6.4, 5.4, -43.5])
+
 // What WinterGround draws (the tundra is white all year): each piece built once.
 export function auroraWinter(theme, quality, lake) {
     const depth = () => prebuilt('tundra-snow-depth', () => depthOver({ obstacles: theme.obstacles, lake }))
@@ -125,9 +133,11 @@ export function auroraWinter(theme, quality, lake) {
     }
     return {
         lying,
-        field: () => prebuilt(`tundra-snow:${quality}`, () => snowField({ low: [-20.5, -42.5], high: [20.5, 2.6], step: quality === 'high' ? 0.35 : 0.55, depth: depth() })),
+        snowAt: (x, z) => depth()(x, z),
+        field: () => prebuilt(`tundra-snow:${quality}`, () => snowField({ low: [-20.5, -42.5], high: [20.5, 2.6], fine: quality === 'high' ? 128 : 64, close: 0.022, depth: depth() })),
         solid: () => prebuilt('tundra-snow-lying', buildLying),
         prints: () => prebuilt('tundra-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
-        ...(SEASON.festive ? { fir, firs: FIRS_STAND, lights: () => prebuilt('tundra-festive', festiveItems) } : {}),
+        shed: SUMMER ? null : SHED,
+        ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt('tundra-festive', festiveItems) } : {}),
     }
 }

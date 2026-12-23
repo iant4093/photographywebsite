@@ -16,7 +16,7 @@ import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost,
 import { BARK_TILE, MOSS, SUN_SIDE, barkUV, birdhouseAt, mossy, trunkGeometry } from './forestShapes'
 import { asset, compose, craggy, inFootprint, merge, part, pick, taperedTube, underside } from './forestZenGeometry'
 import { ForestLife } from './ForestLife'
-import { SEASON, crownFor, dye, paleTexture, seasonKey, snowLaden } from './forestSeasons'
+import { SEASON, crownFor, dressedBough, dye, paleTexture, seasonKey, snowLaden } from './forestSeasons'
 import { detailed } from './roomSurfaces'
 import { useSeason } from './roomAmbience'
 
@@ -1694,7 +1694,7 @@ const snowLayout = (theme, quality) => ({
     wood: () => prebuilt(`forest-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)).trunks,
     roofs: () => [[shrineGeometry(theme.screen).shakes, theme.screen.position[0], 0, theme.screen.position[2]]],
 })
-const dressedNeedles = () => windyFoliage(boughTexture(true), { bend: [0.012, 0.9, 0.02], through: 0.3 }, { color: '#93b8a2' })
+const dressedNeedles = () => windyFoliage(dressedBough(), { bend: [0.012, 0.9, 0.02], through: 0.3 }, { color: '#c4dccb' })
 const winterOf = (theme, quality) => forestWinter(`${theme.id}:${quality}`, quality, () => snowLayout(theme, quality))
 
 export default function ForestTheme({ world, theme, photo, quality, visible }) {

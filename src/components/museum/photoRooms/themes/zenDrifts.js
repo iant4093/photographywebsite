@@ -214,9 +214,10 @@ export function zenWinter(id, quality, layout) {
     }
     return {
         lying,
-        field: () => prebuilt(`zen-snow:${id}`, () => { const { fence: { half, back } } = layout(); return snowField({ low: [-half, back], high: [half, 0.4], step: quality === 'high' ? 0.2 : 0.34, depth: depth() }) }),
+        field: () => prebuilt(`zen-snow:${id}`, () => { const { fence: { half, back } } = layout(); return snowField({ low: [-half, back], high: [half, 0.4], fine: quality === 'high' ? 128 : 64, depth: depth() }) }),
         solid: () => prebuilt(`zen-snow-lying:${id}`, () => buildSnow(layout())),
         prints: () => prebuilt(`zen-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(), lying)),
+        shed: [...[-1, 1].flatMap(side => [-4, -10, -16, -22].map(z => [side * 13, 5.2, z])), ...[-8, -2.6, 2.6, 8].map(x => [x, 5.6, -29]), ...layout().maples.map(([x, z]) => [x, 3.6, z]), [layout().cherry[0] - 1.6, 4.4, layout().cherry[1]], [layout().cherry[0] + 1.2, 4.4, layout().cherry[1] + 1.4], [-3, 6.6, -22], [3, 6.6, -22]],
         lights: () => prebuilt(`zen-festive:${id}`, () => festiveItems(layout())),
     }
 }

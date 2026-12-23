@@ -1,11 +1,11 @@
 import * as THREE from 'three'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
-import { boughTexture, firGeometry } from './treeCards'
+import { firGeometry } from './treeCards'
 import { awayFrom, groundNoise, mergeSnow, outsideBox, snowField, snowGeometry } from './snowDrifts'
 import { trackedSnow, rutted, walked } from './winterTracks'
-import { BULBS, dressedTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
+import { atYearsEnd, BULBS, dressedTree, winterTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { SEASON } from './forestSeasons'
+import { SEASON, dressedBough } from './forestSeasons'
 
 // Winter on the roof: a night's snow over the whole deck, banked against the
 // parapets, melted round the puddles and the warm vents, trodden down along
@@ -54,7 +54,7 @@ function depthOver(theme, puddles) {
 
 const cap = (profile, x, y, z) => new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 24).translate(x, y, z)
 
-function buildCaps({ half, length, hut, hvacs, festive }) {
+function buildCaps({ half, length, hut, hvacs }) {
     const drifts = [
         { position: [0, 1.162, 0.55], scale: [half * 2 + 1.4, 0.15, 0.56] }, { position: [0, 1.162, -length - 0.55], scale: [half * 2 + 1.4, 0.15, 0.56] },
         ...[-1, 1].flatMap(side => [0, 1, 2].map(span => ({ position: [side * (half + 0.6), 1.162, -length / 6 - span * length / 3], scale: [0.56, 0.15, length / 3 + 0.3] }))),
@@ -79,11 +79,11 @@ function buildCaps({ half, length, hut, hvacs, festive }) {
     // The water tower's roof, and a rim of it round the platform.
     things.push(cap([[2.1, 8.33], [2.13, 8.42], [1.9, 8.6], [1.2, 8.98], [0.45, 9.32], [0.09, 9.44], [0, 9.46]], -8.4, 0, -18),
         cap([[2.03, 4.93], [2.05, 5.0], [1.97, 5.06], [1.86, 5.05]], -8.4, 0, -18))
-    if (festive) {
+    if (SEASON.snow) {
         things.push(...snowman({ position: [11.75, 0.02, -2.75], turn: -1.0, scale: 1.0, scarf: '#e0208a' }),
-            ...wreath({ position: [-6.83, 1.9, -6.1], turn: Math.PI / 2, radius: 0.27, thick: 0.08 }),
-            ...present({ position: [6.3, 0.02, -21.65], turn: 0.4, size: [0.3, 0.24, 0.3], paper: '#c01c34' }), ...present({ position: [7.24, 0.02, -21.75], turn: -0.5, size: [0.36, 0.17, 0.26], paper: '#1c7a6a', ribbon: '#ffffff' }),
-            ...present({ position: [10.9, 0.02, -21.6], turn: 1.1, size: [0.26, 0.3, 0.26], paper: '#2a4ab8', ribbon: '#ffd870' }))
+            ...atYearsEnd(wreath, { position: [-6.83, 1.9, -6.1], turn: Math.PI / 2, radius: 0.27, thick: 0.08 }),
+            ...atYearsEnd(present, { position: [6.3, 0.02, -21.65], turn: 0.4, size: [0.3, 0.24, 0.3], paper: '#c01c34' }), ...atYearsEnd(present, { position: [7.24, 0.02, -21.75], turn: -0.5, size: [0.36, 0.17, 0.26], paper: '#1c7a6a', ribbon: '#ffffff' }),
+            ...atYearsEnd(present, { position: [10.9, 0.02, -21.6], turn: 1.1, size: [0.26, 0.3, 0.26], paper: '#2a4ab8', ribbon: '#ffd870' }))
     }
     return mergeSnow(things)
 }
@@ -104,8 +104,10 @@ const FIRS = [{ position: [11.2, 0.62, -22.1], height: 2.3 }, { position: [6.8, 
 const SPREAD = 0.27
 
 function festiveItems({ half, length }) {
-    const items = FIRS.flatMap(({ position, height }, index) => dressedTree({ at: position, height, spread: SPREAD, seed: index + 1, turns: 7, gap: 0.2, bulb: 0.24,
+    const items = FIRS.flatMap(({ position, height }, index) => winterTree({ at: position, height, spread: SPREAD, seed: index + 1, turns: 7, gap: 0.2, bulb: 0.24,
         colours: index % 2 ? BULBS : undefined, star: height * 0.2, baubles: 22 }))
+    // (The rest is for the end of the year.)
+    if (!SEASON.festive) return items
     // Up the tower's legs, round its platform and crossing over the tank to a star at the very top.
     for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) items.push(...woundLights({ at: [-8.4 + dx * 1.3, 0.4, -18 + dz * 1.3], top: 4.6, radius: 0.13, turns: 7, gap: 0.3, bulb: 0.34 }))
     items.push(...woundLights({ at: [-8.4, 5.02, -18], top: 8.3, radius: 2.02, taper: 0.97, turns: 5, gap: 0.42, bulb: 0.42, colours: ['#ffc870', '#ff5a4a', '#ffc870', '#4ad88a'] }),
@@ -118,9 +120,12 @@ function festiveItems({ half, length }) {
     return items.filter(({ position: [x, , z] }) => Math.abs(x) < half + 30 && z > -length - 40)
 }
 
-const layout = theme => ({ half: theme.width / 2, length: theme.length, hut: theme.obstacles[3], hvacs: [theme.obstacles[1], theme.obstacles[2]], festive: SEASON.festive })
+const layout = theme => ({ half: theme.width / 2, length: theme.length, hut: theme.obstacles[3], hvacs: [theme.obstacles[1], theme.obstacles[2]] })
 const fir = () => prebuilt('roof-fir', () => firGeometry(21, { spread: SPREAD }))
 const FIRS_STAND = FIRS.map(({ position, height }, index) => ({ position, scale: height, rotation: [0, index * 2.1, 0] }))
+
+// Where a gust lifts it: off the parapets, the hut, the billboard and the tower's roof.
+const SHED = [...Array.from({ length: 9 }, (_, index) => [-13.4, 1.5, -2 - index * 3.4]), [-9, 3.6, -7], [-8, 3.6, -5.6], [-5, 10.8, -27.7], [-2, 10.8, -27.7], [1.5, 10.8, -27.7], [5, 10.8, -27.7], [-8.4, 9.2, -18], [-7.4, 8.9, -17.2], [8.6, 2, -15.5], [7.8, 2, -8.5]]
 
 // What WinterGround draws: each piece built once.
 export function rooftopWinter(theme, quality, puddles) {
@@ -133,10 +138,11 @@ export function rooftopWinter(theme, quality, puddles) {
     })
     return {
         lying,
-        field: () => prebuilt(`roof-snow:${quality}`, () => snowField({ low: [-theme.width / 2 - 0.5, -theme.length - 0.4], high: [theme.width / 2 + 0.5, 0.4], step: quality === 'high' ? 0.32 : 0.5, depth: depthOver(theme, puddles) })),
+        field: () => prebuilt(`roof-snow:${quality}`, () => snowField({ low: [-theme.width / 2 - 0.5, -theme.length - 0.4], high: [theme.width / 2 + 0.5, 0.4], fine: quality === 'high' ? 128 : 64, close: 0.02, depth: depthOver(theme, puddles) })),
         solid: () => prebuilt('roof-snow-caps', () => buildCaps(layout(theme))),
         prints: () => prebuilt('roof-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
-        ...(SEASON.festive ? { fir, firs: FIRS_STAND, lights: () => prebuilt('roof-festive', () => festiveItems(layout(theme))) } : {}),
+        shed: SHED,
+        ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt('roof-festive', () => festiveItems(layout(theme))) } : {}),
     }
 }
 
@@ -145,5 +151,5 @@ export function prebuildRooftopWinter(puddles) {
     const theme = museumPhotoTheme('rooftop')
     if (!theme || !SEASON.snow) return
     const { field, solid, prints, lights } = rooftopWinter(theme, likelyRoomQuality(), puddles)
-    prebuildWhenIdle([field, solid, prints, ...(SEASON.festive ? [() => boughTexture(true), fir, lights] : [])])
+    prebuildWhenIdle([field, solid, prints, ...(SEASON.snow ? [dressedBough, fir, lights] : [])])
 }

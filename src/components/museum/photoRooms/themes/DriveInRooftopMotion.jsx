@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { GLSL_NOISE, seeded } from '../kit'
 import { NEON_GLSL, neonGeometry } from './DriveInRooftopNeon'
 import { prefersReducedMotion } from './roomLife'
+import { ROOM_GUST, roomWindUniform } from './roomWind'
 
 // What moves in both the Starlight Drive-In and the Neon Rooftop: strings of
 // bulbs and bunting swinging in the wind, neon tubes that hum and stutter,
@@ -18,10 +19,11 @@ import { prefersReducedMotion } from './roomLife'
 // flap. `swing`: how far below that line, the strand's phase, and the way
 // across it (x, z); `hang`: how far below the wire, and a phase.
 const SWAY = /* glsl */`
+${ROOM_GUST}
 attribute vec4 swing; attribute vec3 hang;
 uniform float time; uniform float wind;
 vec3 swayed(vec3 p) {
-    float gust = 0.55 + 0.45 * sin(time * 0.37 + swing.y) * sin(time * 0.23 + swing.y * 0.4);
+    float gust = 0.16 + 0.95 * roomGust(p.xz, museumAmbientTime);
     float angle = wind * gust * (0.2 + 0.24 * sin(time * 1.55 + swing.y) + 0.07 * sin(time * 3.7 + swing.y * 2.3 + swing.x * 6.0));
     p.xz += swing.zw * sin(angle) * swing.x;
     p.y += (1.0 - cos(angle)) * swing.x;
@@ -139,7 +141,7 @@ export function LightStrings({ strands, name, halo = 0.75, opacity = 0.8, wind =
     const { strings, halos } = useMemo(() => stringGeometry(strands), [strands])
     const materials = useMemo(() => {
         const calm = prefersReducedMotion()
-        const uniforms = { time: { value: 0 }, wind: { value: calm ? 0 : wind }, level: { value: 1 }, light: { value: light ?? new THREE.Color(0.4, 0.4, 0.45) }, scale: { value: 400 }, halo: { value: halo }, opacity: { value: opacity } }
+        const uniforms = { museumAmbientTime: roomWindUniform, time: { value: 0 }, wind: { value: calm ? 0 : wind }, level: { value: 1 }, light: { value: light ?? new THREE.Color(0.4, 0.4, 0.45) }, scale: { value: 400 }, halo: { value: halo }, opacity: { value: opacity } }
         return {
             uniforms,
             string: new THREE.ShaderMaterial({

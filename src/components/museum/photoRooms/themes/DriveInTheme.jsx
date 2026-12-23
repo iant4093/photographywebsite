@@ -5,7 +5,7 @@ import * as THREE from 'three'
 import { boughTexture, firGeometry, grassTuft, grassTuftTexture, leafClumpTexture, leafyGeometry, treeMaterial } from './treeCards'
 import { box, glowPointsMaterial, partsBuilder, transform } from './DriveInRooftopParts'
 import { Batched, GlowPoints, GlowSprites, Merged } from './DriveInRooftopMerged'
-import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
@@ -15,6 +15,8 @@ import { CarHorns, LeaderOverlay, PopcornMachine, ReelWindow } from './DriveInPr
 import { REEL_SECONDS, REEL_TICKS, inFrame, reelAt, seconds } from './DriveInReel'
 import { LightStrings, Moths, NeonSign, WetMirror } from './DriveInRooftopMotion'
 import { WinterGround } from './WinterGround'
+import { SeasonScene } from './SeasonScene'
+import { driveInSeason, prebuildSeason } from './seasonRooms'
 import { dressedFirs, driveInWinter, prebuildDriveInWinter } from './driveInSnow'
 import { bareTree } from './winterTrees'
 import DriveInLife from './DriveInLife'
@@ -27,7 +29,7 @@ import { detailed } from './roomSurfaces'
 import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BINS, DRIVE_IN_BLANKET, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_GATE,
     DRIVE_IN_LAMPS, DRIVE_IN_MARQUEE, DRIVE_IN_POLES, DRIVE_IN_ROWS, DRIVE_IN_TABLES, DRIVE_IN_TOWER as TOWER, driveInArcPoint, fitSignLine } from '../../../../utils/museumDriveInLot'
 import { prefersReducedMotion, useHappenings, useSeason } from './roomLife'
-import { SEASON, crownFor, paleTexture, shedBy } from './forestSeasons'
+import { SEASON, crownFor, paleTexture } from './forestSeasons'
 import './roomSounds'
 
 // What happens on its own (DriveInLife.jsx, and the late arrival in DriveInCars.jsx).
@@ -895,7 +897,7 @@ const leafPicture = () => SEASON.season === 'summer' ? leafClumpTexture() : pale
 const VERGE = { spring: [1.05, 1.25, 0.9], summer: [1, 1, 1], autumn: [1.7, 0.95, 0.5], winter: [1.5, 1.55, 4] }
 const HILLSIDE = { spring: [1.2, 1.4, 1], summer: [1, 1, 1], autumn: [3.4, 1.5, 0.8], winter: [3.6, 3.4, 4.2] }
 function Surroundings({ quality, lot }) {
-    const { trees, hills, posts, rails, town, tufts, drifts } = useMemo(() => {
+    const { trees, hills, posts, rails, town, tufts } = useMemo(() => {
         const random = seeded(41)
         // Spruces and broadleaves, near (by the fence) and far: four sets.
         const trees = { pine: [[], []], oak: [[], []] }
@@ -915,22 +917,9 @@ function Surroundings({ quality, lot }) {
             if (Math.abs(x) < 23.5 && z > -50 && z < 9) continue
             if (x > -21 && x < -9 && z > 0) continue
             if (Math.hypot(x - mx, z - mz) < 7) continue
-            const far = radius > 50 ? 1 : 0
+            const far = radius > 42 ? 1 : 0
             if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color(...wood.pine).multiplyScalar(shade) })
             else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: crownFor(index) ? new THREE.Color(crownFor(index)[0]).multiplyScalar(shade * 1.25) : new THREE.Color(...wood.oak).multiplyScalar(shade) })
-        }
-        // What the trees have let fall, blown against the kerbs and round the lamps: flat clumps of the same leaves. (Snow lies in banks: LotSnow.)
-        const drifts = []
-        const drift = (x, z, size) => drifts.push({ position: [x, 0.016 + (drifts.length % 7) * 0.003, z], rotation: [0, random() * 6, 0], scale: [size, 1, size * (0.6 + random() * 0.4)],
-            color: new THREE.Color(shedBy(drifts.length)).multiplyScalar(0.75 + random() * 0.35) })
-        if (SEASON.leaves || SEASON.blossom) for (let index = 0; index < (quality === 'high' ? 1100 : 380); index += 1) {
-            const pick = random()
-            const back = random() ** 2.4
-            const [lx, lz] = DRIVE_IN_LAMPS[index % DRIVE_IN_LAMPS.length]
-            if (pick < 0.62) drift((random() < 0.5 ? -1 : 1) * (20.2 - back * 5), -random() * 46, 0.22 + random() * 0.42)
-            else if (pick < 0.78) drift((random() - 0.5) * 38, -46.3 + back * 4, 0.22 + random() * 0.42)
-            else if (pick < 0.9) drift(lx + (random() - 0.5) * 2.4, lz + (random() - 0.5) * 2.4, 0.18 + random() * 0.3)
-            else drift((random() - 0.5) * 36, -1.5 - random() * 42, 0.14 + random() * 0.22)
         }
         const hills = Array.from({ length: 9 }, (_, index) => {
             const angle = (index / 9) * Math.PI * 2 + random()
@@ -973,9 +962,16 @@ function Surroundings({ quality, lot }) {
             const [x, z] = [Math.cos(angle) * (24 + random() * 14), -23 + Math.sin(angle) * (28 + random() * 12)]
             if (Math.abs(x) > 21.5 || z < -48.5) tuft(x, z, 0.4 + random() * 0.6)
         }
+        // The picnic meadow, mown short by the tables and long at its edge.
+        if (SEASON.blossom || SEASON.season === 'summer') for (let index = 0; index < (quality === 'high' ? 150 : 40); index += 1) {
+            const angle = random() * Math.PI * 2
+            const reach = 0.6 + 0.36 * random()
+            const [x, z] = [17 + Math.cos(angle) * 6 * reach, -6 + Math.sin(angle) * 5.8 * reach]
+            if (Math.abs(x) < 20.2 && z < -1.2) tuft(x, z, 0.16 + random() * 0.3)
+        }
         // A small town's glow low on the horizon, off to one side.
         const town = Array.from({ length: 5 }, (_, index) => ({ position: [60 + index * 9, 2 + random() * 2, -80 - random() * 20], color: '#ffb070', size: 26, opacity: 0.12, softness: 2.4 }))
-        return { trees, hills, posts, rails, town, tufts, drifts }
+        return { trees, hills, posts, rails, town, tufts }
     }, [quality])
     const shapes = useMemo(() => treeShapes(), [])
     const needles = useMemo(() => treeMaterial(boughTexture(SEASON.snow)), [])
@@ -983,14 +979,6 @@ function Surroundings({ quality, lot }) {
     const hill = useMemo(() => hillShape(), [])
     const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: hillWoods(), color: new THREE.Color(...HILLSIDE[SEASON.season]), roughness: 1, emissive: '#2a2136', emissiveIntensity: 0.35 }), [])
     const blades = useMemo(() => treeMaterial(grassTuftTexture(), { color: new THREE.Color(...VERGE[SEASON.season]) }), [])
-    const clump = useMemo(() => {
-        const geometry = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
-        const uv = geometry.getAttribute('uv')
-        // Above the picture's strip of bark.
-        for (let corner = 0; corner < 4; corner += 1) uv.setY(corner, 0.12 + uv.getY(corner) * 0.86)
-        geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3))
-        return geometry
-    }, [])
     const tuftShapes = useMemo(() => [grassTuft(3), grassTuft(8)], [])
     const post = useMemo(() => new THREE.BoxGeometry(0.12, 1.2, 0.12), [])
     const rail = useMemo(() => new THREE.BoxGeometry(1, 0.1, 0.05), [])
@@ -1010,12 +998,12 @@ function Surroundings({ quality, lot }) {
     // The woods in one draw (the trees out of view skipped), and the fence's posts and rails in another.
     const batches = useMemo(() => [
         ...[['pine', needles], ['oak', leaves]].map(([kind, material]) => [material,
-            [...(kind === 'pine' && SEASON.festive ? dressedFirs() : []), ...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] }))), ...(kind === 'oak' ? drifts.map(item => ({ ...item, geometry: clump })) : [])],
+            [...(kind === 'pine' && SEASON.snow ? dressedFirs() : []), ...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] })))],
             { attributes: ['position', 'normal', 'uv', 'color'], sort: true }]),
         [blades, tufts.map((item, index) => ({ ...item, geometry: tuftShapes[index % 2] })), { attributes: ['position', 'normal', 'uv', 'color'], sort: true }],
         [wood, [...posts.map(item => ({ ...item, geometry: post })),
             ...rails.flatMap(([x, z, length, rotation]) => [0.45, 0.95].map(y => ({ geometry: rail, position: [x, y, z], rotation: [0, rotation, 0], scale: [length, 1, 1] })))]],
-    ], [needles, leaves, blades, tufts, tuftShapes, trees, drifts, clump, shapes, wood, posts, rails, post, rail])
+    ], [needles, leaves, blades, tufts, tuftShapes, trees, shapes, wood, posts, rails, post, rail])
     return <group>
         <Batched name="woods" batches={batches} />
         <mesh name="road" geometry={road} material={lot} position={[0, 0.004, 0]} />
@@ -1148,6 +1136,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     const states = useHappenings(world, HAPPENINGS, visible)
     const season = useSeason()
     const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color(), nudge: null, cloth: new THREE.Color(0.4, 0.4, 0.45), wet: { level: 1, rain: 0, sky: new THREE.Color(0, 0, 0) } }), [])
+    const dressed = useMemo(() => driveInSeason(quality), [quality])
     const winter = useMemo(() => season.snow ? driveInWinter(quality, PUDDLES) : null, [season, quality])
     const sky = useRef(null)
     const anchor = useRef(null)
@@ -1203,6 +1192,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
             <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -4]} size={0.11}
                 speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={7} />
         </>}
+        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} />}
         {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} />}
     </group>
 }
@@ -1215,3 +1205,4 @@ const lotCars = cars => cars.map(car => ({ x: car.position[0], z: car.position[2
 prebuildWhenIdle([treeShapes, lotTexture, grassTexture, stuccoTexture, woodTexture,
     () => lotDetailTexture(lotCars(parkedCars(DRIVE_IN.obstacles)), PUDDLES)])
 prebuildDriveInWinter(PUDDLES)
+prebuildSeason('drive-in', () => driveInSeason(likelyRoomQuality()))

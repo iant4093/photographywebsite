@@ -9,6 +9,8 @@ import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import AuroraLife from './AuroraLife'
 import { WinterGround } from './WinterGround'
+import { SeasonScene } from './SeasonScene'
+import { auroraSeason, prebuildSeason } from './seasonRooms'
 import { Spindrift } from './Spindrift'
 import { TUNDRA_WIND, auroraWinter } from './auroraSnow'
 import CampClutter from './AuroraCamp'
@@ -20,7 +22,7 @@ import { AuroraCurtains } from './AuroraCurtains'
 import { GroundMist } from './ForestAir'
 import { windyFoliage } from './forestFoliage'
 import { boughTexture, firGeometry } from './treeCards'
-import { SEASON, paleTexture } from './forestSeasons'
+import { SEASON, dressedBough, paleTexture } from './forestSeasons'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { useSeason } from './roomLife'
@@ -360,8 +362,9 @@ const rockShape = (seed, options) => prebuilt(`tundra-rock:${seed}`, () => bould
 const SPRUCES = [[5, false], [9, false], [13, true], [17, true]]
 // Spring and autumn: the snow is off the boughs (and in autumn two trees in
 // five are larches, turned gold), and the low heath shows its colours.
-const THAWED = SEASON.blossom || SEASON.leaves
-const boughPicture = () => SEASON.leaves ? paleTexture('tundra-bough', boughTexture(), { keep: 0.1 }) : SEASON.blossom ? boughTexture() : ladenBoughTexture()
+const THAWED = !SEASON.snow
+const SUMMER = SEASON.season === 'summer'
+const boughPicture = () => SEASON.leaves ? paleTexture('tundra-bough', boughTexture(), { keep: 0.1 }) : SEASON.snow ? ladenBoughTexture() : boughTexture()
 const spruceShape = (seed, near) => prebuilt(`tundra-fir:${seed}`, () => firGeometry(seed, { near }))
 const mountainShape = key => prebuilt(`tundra-mountains:${key}`, () => mountainGeometry(MOUNTAINS[key]))
 prebuildWhenIdle([...ROCKS.map(([seed, options]) => () => rockShape(seed, options)), ...SPRUCES.map(([seed, fine]) => () => spruceShape(seed, fine)),
@@ -1076,7 +1079,7 @@ function shrubGeometry(seed) {
     // Dwarf birch and bearberry burning red; or saxifrage opening through the snow, the willows in bud.
     if (THAWED) for (let leaf = 0; leaf < 22; leaf += 1) {
         const angle = random() * Math.PI * 2
-        const low = SEASON.blossom && leaf < 15
+        const low = !SEASON.leaves && leaf < 15
         const reach = low ? 0.16 + random() * 0.3 : 0.1 + random() * 0.26
         const y = low ? 0.19 - reach * 0.2 + random() * 0.05 : 0.16 + random() * 0.26
         const colour = SEASON.leaves ? ['#e8321a', '#c81e1a', '#f0761e', '#f0b02a'][leaf % 4] : low ? ['#d84ac8', '#b83ae0', '#f08ae0'][leaf % 3] : '#b8d85a'
@@ -1282,7 +1285,7 @@ function AuroraCamera({ obstacle, sky, scope, active }) {
 // Snow smoking low off the crust, out toward the trees.
 const SPINDRIFT = [[-14, 0, -9, 0.8, 10, 0.9], [14, 0, -30, 0.9, 11, 1.1], [-15, 0, -31, 0.9, 11, 1.1], [16, 0, -15, 0.7, 9, 0.9], [6, 0, -38, 0.9, 12, 1.2], [-6, 0, 2.5, 0.8, 11, 1], [22, 0, -22, 1, 14, 1.8], [-23, 0, -20, 1, 14, 1.8]]
 
-const dressedNeedles = () => windyFoliage(boughTexture(true), { air: TUNDRA_AIR, bend: [0.006, 1.1, 0.02], through: 0 }, { color: '#93b8a2', roughness: 0.9 })
+const dressedNeedles = () => windyFoliage(dressedBough(), { air: TUNDRA_AIR, bend: [0.006, 1.1, 0.02], through: 0 }, { color: '#c4dccb', roughness: 0.9 })
 
 export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const ground = useMemo(() => snowMaterial(), [])
@@ -1306,6 +1309,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const rockField = useMemo(() => prebuilt(`tundra-rock-field:${theme.obstacles.length}`, () => rockFieldGeometry(theme.obstacles)), [theme])
     const crystals = useCrystals(world.screen, rocks, quality)
     const winter = useMemo(() => auroraWinter(theme, quality, LAKE), [theme, quality])
+    const dressed = useMemo(() => auroraSeason(quality, winter.snowAt), [quality, winter])
     // Obstacles: 0 fire, 1 igloo, 2-5 rocks, 6 photo, 7-8 seats, 9 sled, 10 tent, 11 woodpile.
     const [sled, tent, woodpile] = [theme.obstacles[9], theme.obstacles[10], theme.obstacles[11]]
     const fire = theme.obstacles[0].position
@@ -1324,8 +1328,9 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <Mountains />
         <mesh geometry={field} material={ground} position={[0, 0, -20]} />
         <Spruces quality={quality} />
+        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} tone="#c8d4c8" />}
         <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#d3deee" needles={dressedNeedles} />
-        {quality === 'high' && <Spindrift low={[-24, -46]} high={[24, 4]} wind={TUNDRA_WIND} heightAt={winter.lying} />}
+        {quality === 'high' && !SUMMER && <Spindrift low={[-24, -46]} high={[24, 4]} wind={TUNDRA_WIND} heightAt={winter.lying} />}
         <FrozenLake snowProp={snowProp} />
         <IceMonolith screen={world.screen} photo={photo} portal={world.print} rimMaterial={rimMaterial}
             crystals={<group name="asset:crystals" userData={{ soft: true }}><Instances geometry={crystalShape} material={crystalMaterial} items={crystals.items} /></group>} />
@@ -1339,9 +1344,10 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <CampClutter />
         <GroundMist banks={SPINDRIFT} color="#9fc0dc" opacity={0.3} seed={71} />
         <mesh name="asset:rocks" geometry={rockField} material={rockMaterial} />
-        <Particles kind="snow" count={quality === 'high' ? 1600 : 600} low={[-20, 0, -42]} high={[20, 12, 3]} size={0.07} speed={0.8}
+        <Particles kind="snow" count={Math.round((quality === 'high' ? 1600 : 600) * (SUMMER ? 0.12 : 1))} low={[-20, 0, -42]} high={[20, 12, 3]} size={0.07} speed={0.8}
             color="#ffffff" opacity={0.85} additive={false} seed={44} />
         <Particles kind="dust" count={quality === 'high' ? 420 : 160} low={[-17, 0.02, -38]} high={[17, 0.3, -1]} size={0.03} speed={0.5}
             color="#e6f6ff" opacity={0.6} seed={45} />
     </group>
 }
+prebuildSeason('aurora', () => auroraSeason(likelyRoomQuality(), auroraWinter(museumPhotoTheme('aurora'), likelyRoomQuality(), LAKE).snowAt))
