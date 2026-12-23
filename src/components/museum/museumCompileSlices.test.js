@@ -60,6 +60,29 @@ describe('museumWarmDraw', () => {
         expect(gl.drawn.at(-1)).toEqual(['m0', 'm3', 'm6'])
     })
 
+    it('sends one large picture a frame, however few programs they need', () => {
+        const { scene, camera, gl } = room()
+        const big = () => Object.assign(new THREE.Texture({ width: 1024, height: 900 }), { needsUpdate: true })
+        const material = new THREE.MeshBasicMaterial()
+        const painted = Array.from({ length: 3 }, () => Object.assign(material.clone(), { map: big() }))
+        const sent = new Map()
+        const { get } = gl.properties
+        const program = { isReady: () => true }
+        gl.properties.get = value => value.isTexture ? sent.get(value) ?? {} : painted.includes(value) ? { currentProgram: program } : get(value)
+        const boards = painted.map((each, index) => Object.assign(new THREE.Mesh(undefined, each), { name: `board${index}` }))
+        const step = museumWarmDraw(scene, camera, { gl, objects: boards })
+        scene.add(...boards)
+        const frames = []
+        for (let done = false; !done;) {
+            done = step(gl)
+            frames.push(step.fresh)
+            gl.drawn.at(-1).forEach(name => { const { map } = painted[Number(name.at(-1))]; sent.set(map, { __version: map.version }) })
+        }
+        expect(gl.drawn).toEqual([['board0'], ['board1'], ['board2']])
+        // Each counts as a frame's work, though only the first was a new program.
+        expect(frames).toEqual([1, 1, 1])
+    })
+
     it('links one program per slice without parallel compile', () => {
         expect([museumProgramsPerSlice(renderer(true)), museumProgramsPerSlice(renderer(false))]).toEqual([3, 1])
     })

@@ -310,6 +310,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
 
         // Keep the collider at the rendered position even when two arrivals
         // briefly overlap and the body is hidden from the first-person camera.
+        root.current.userData.poseAt = now
         root.current.position.set(warp?.x ?? shown.x, warp?.y ?? 0, warp?.z ?? shown.z)
         root.current.rotation.set(warp?.pitch ?? 0, warp?.yaw ?? shown.yaw, warp?.roll ?? 0, 'YXZ')
         root.current.scale.set(warp?.width ?? 1, warp?.height ?? 1, warp?.length ?? 1)
@@ -743,7 +744,8 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
         const trace = import.meta.env.DEV ? window.__museumNetTrace : null
         if (Array.isArray(trace) && trace.length < 20000) {
             for (const { id, model } of models) {
-                if (model.visible) trace.push({ t: now, id, x: model.position.x, z: model.position.z })
+                // Stamped with the moment the pose is for: a late frame is not a jump.
+                if (model.visible) trace.push({ t: model.userData.poseAt ?? now, id, x: model.position.x, z: model.position.z })
             }
         }
         const cameraYaw = state.camera.rotation.y
@@ -767,7 +769,8 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             visitors: models.map(({ id, model }) => {
                 const body = model.getObjectByName('body')
                 return { id, visible: model.visible, lod: model.userData.lod ?? null, x: model.position.x, z: model.position.z,
-                    yaw: model.rotation.y, height: body.position.y - (body.userData.ground ?? 0), eyeHeight: body.position.y + (body.userData.eyeHeight ?? 0),
+                    yaw: model.rotation.y, height: body.position.y - (body.userData.ground ?? 0),
+                    eyeHeight: body.position.y - (body.userData.ground ?? 0) + (body.userData.eyeHeight ?? 0),
                     avatar: model.userData.avatar, blink: body.userData.blink, idle: body.userData.idle,
                     emote: model.userData.emote?.id ?? null, emoteStartedAt: model.userData.emote?.startedAt ?? null,
                     radius: model.userData.radius,

@@ -97,15 +97,18 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
 // hidden now (a closed room's come with the room).
 export function museumSceneTextures(root, { shown = false } = {}) {
     const found = new Set()
-    const add = value => { if (value?.isTexture && !value.isRenderTargetTexture && value.image) found.add(value) }
-    root[shown ? 'traverseVisible' : 'traverse'](object => {
-        for (const material of [object.material].flat()) {
-            if (!material) continue
-            for (const value of Object.values(material)) add(value)
-            for (const uniform of Object.values(material.uniforms ?? {})) add(uniform?.value)
-        }
-    })
+    root[shown ? 'traverseVisible' : 'traverse'](object => addTexturesOf(object, found))
     return [...found]
+}
+
+function addTexturesOf(object, found) {
+    const add = value => { if (value?.isTexture && !value.isRenderTargetTexture && value.image) found.add(value) }
+    for (const material of [object.material].flat()) {
+        if (!material) continue
+        for (const value of Object.values(material)) add(value)
+        for (const uniform of Object.values(material.uniforms ?? {})) add(uniform?.value)
+    }
+    return found
 }
 
 // Sends the textures of what `root` shows to the GPU a few milliseconds' worth
@@ -126,6 +129,9 @@ export async function uploadMuseumTextures(gl, root, { cancelled = () => false, 
 // Programs already drawn with once, by any warm-up: the driver has them, so a
 // second room that shares them goes through in a few frames.
 const built = new WeakSet()
+// Pixels of new textures one step may send: a room's painted ceiling, carpets and
+// boards in the same frame kept the GPU from the screen for a fifth of a second.
+const TEXELS_PER_STEP = 1024 * 1024
 const WARM_LAYER = 1
 const scissor = new THREE.Vector4()
 
@@ -158,11 +164,22 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
     }
     const programsOf = (renderer, object) => [object.material].flat().filter(Boolean)
         .map(material => renderer.properties?.get(material).currentProgram ?? null)
-    // The next objects to draw: up to the step's share of programs not drawn before.
+    const texturesOf = new Map()
+    // The textures an object would send to the GPU with its first draw.
+    const unsent = (renderer, object) => {
+        if (!renderer.properties) return []
+        if (!texturesOf.has(object)) texturesOf.set(object, [...addTexturesOf(object, new Set())])
+        const left = texturesOf.get(object).filter(texture => texture.version > 0 && renderer.properties.get(texture).__version !== texture.version)
+        texturesOf.set(object, left)
+        return left
+    }
+    // The next objects to draw: up to the step's share of programs not drawn before, and of new pictures.
     const take = renderer => {
         const batch = []
         const rest = []
         let fresh = 0
+        let texels = 0
+        const sending = new Set()
         for (const object of waiting) {
             if (batch.length >= objectsPerStep) {
                 rest.push(object)
@@ -175,6 +192,14 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
                 rest.push(object)
                 continue
             }
+            const pictures = unsent(renderer, object).filter(texture => !sending.has(texture))
+            const size = pictures.reduce((sum, { image }) => sum + (image.width ?? 0) * (image.height ?? 0), 0)
+            if (size && texels && texels + size > TEXELS_PER_STEP) {
+                rest.push(object)
+                continue
+            }
+            texels += size
+            pictures.forEach(texture => sending.add(texture))
             programs.forEach(program => {
                 drawn.add(program ?? object.material)
                 if (program) built.add(program)
@@ -183,7 +208,8 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             batch.push(object)
         }
         waiting = rest
-        step.fresh = fresh
+        // A big picture is a frame's work, as a program is.
+        step.fresh = fresh || (texels > TEXELS_PER_STEP / 4 ? 1 : 0)
         return batch
     }
     const step = renderer => {
