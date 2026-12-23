@@ -3,7 +3,7 @@ import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { DRIVE_IN_ARC_Z, DRIVE_IN_CARS, DRIVE_IN_LAMPS, DRIVE_IN_ROWS, DRIVE_IN_TABLES } from '../../../../utils/museumDriveInLot'
 import { SEASON, paleTexture } from './forestSeasons'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { cloverCarpet, leafCarpet, petalCarpet, tundraCarpet } from './seasonGround'
+import { cloverCarpet, leafCarpet, petalCarpet, tundraAutumnCarpet, tundraCarpet, tundraSpringCarpet } from './seasonGround'
 import { hayBale, parasol, pumpkin, scarecrow, sunflowers } from './seasonThings'
 import { awayFrom, groundNoise, mergeSnow, outsideBox, snowField } from './snowDrifts'
 import { leafClumpTexture, leafyGeometry } from './treeCards'
@@ -99,7 +99,9 @@ function lawnCover(lush) {
         const fence = Math.min(20.6 - Math.abs(x), z + 46.6)
         const strip = Math.min(...DRIVE_IN_ROWS.map(row => Math.abs(Math.hypot(x, z - DRIVE_IN_ARC_Z) - row + 2.95)))
         const median = (1.35 - (strip + (small - 0.5) * 0.3) / 0.62) * smoothstep(Math.abs(x), 2.4, 3.6) * smoothstep(13.6 - Math.abs(x), 0, 1.4)
-        return clamp(lush * Math.max(median, 1.25 - smoothstep(lawn + (small - 0.5) * 0.35, 0.75, 1.12) * 1.3, 1.3 - fence / (1.2 + 1.5 * broad) + (small - 0.5) * 0.5), 0, 1) * smoothstep(awayFrom(x, z, LANE), 2.2, 3)
+        // And weeds in the tarmac's cracks.
+        const cracks = 0.62 - 26 * Math.abs(groundNoise(x * 0.23 + 1, z * 0.23 + 2) - 0.5 + (small - 0.5) * 0.05) + 0.3 * small
+        return clamp(lush * Math.max(median, cracks * smoothstep(broad, 0.35, 0.6), 1.25 - smoothstep(lawn + (small - 0.5) * 0.35, 0.75, 1.12) * 1.3, 1.3 - fence / (1.2 + 1.5 * broad) + (small - 0.5) * 0.5), 0, 1) * smoothstep(awayFrom(x, z, LANE), 2.2, 3)
     }
 }
 // Sunflowers over the fence, in clumps.
@@ -134,7 +136,20 @@ export function driveInSeason(quality) {
 
 // Moss creeping out over the raked ground from the stones, the trees and the fence.
 export function zenSeason(quality, layout) {
-    if (season !== 'summer' && season !== 'spring') return null
+    if (SEASON.snow) return null
+    const fine = quality === 'high' ? 128 : 64
+    // Autumn: what the maples and the cherry have dropped, thick about their feet and trailing off downwind.
+    const fallen = () => {
+        const { maples, cherry, clear } = layout()
+        const field = snowField({ low: [-half0, -28.3], high: [half0, 0.4], fine, close: 0.006, base: 0.045, depth: () => 0.012, cover: (x, z) => {
+            const small = groundNoise(x * 1.5 + 5, z * 1.5)
+            let lying = 0
+            for (const [tx, tz, reach] of [...maples.map(([mx, mz]) => [mx, mz, 3.3]), [...cherry, 3.6]]) lying = Math.max(lying, 1.15 - Math.hypot(x - tx - 0.8, z - tz - 0.5) / reach)
+            for (const [px, pz, rx, rz] of clear) lying *= smoothstep(Math.hypot((x - px) / rx, (z - pz) / rz), 1.02, 1.2)
+            return clamp(lying + 0.5 * (small - 0.5), 0, 1) * smoothstep(-z, 0.6, 1.8) * (z < -21.6 && Math.abs(x) < 5.6 ? 0 : 1)
+        } })
+        return field
+    }
     const cover = () => {
         const { banked, clear, fence: { half, back }, cherry: [cx, cz] } = layout()
         return (x, z) => {
@@ -151,18 +166,46 @@ export function zenSeason(quality, layout) {
             return clamp(lying * 1.5 + (small - 0.5) * 0.7, 0, 1) * smoothstep(-z, 0.6, 1.8) * (z < back + 5.6 && Math.abs(x) < 5.6 ? 0 : 1)
         }
     }
-    return { carpets: [{ picture: cloverCarpet, shape: () => prebuilt(`zen-moss:${quality}`, () => { const lying = cover(); return snowField({ low: [-half0, -28.3], high: [half0, 0.4], fine: quality === 'high' ? 128 : 64, close: 0.006, cover: lying, base: 0.012, depth: (x, z) => 0.05 * lying(x, z) }) }) }] }
+    return { carpets: [{ picture: cloverCarpet, shape: () => prebuilt(`zen-moss:${quality}`, () => { const lying = cover(); return snowField({ low: [-half0, -28.3], high: [half0, 0.4], fine: quality === 'high' ? 128 : 64, close: 0.006, cover: lying, base: 0.012, depth: (x, z) => (season === 'autumn' ? 0.025 : 0.05) * lying(x, z) }) }) }, ...(season === 'autumn' ? [{ picture: leafCarpet, shape: () => prebuilt(`zen-leaves:${quality}`, fallen) }] : [])] }
 }
 const half0 = 12.3
 
-// High summer on the tundra: moss, bearberry and flowers over the camp, the last snow in the hollows.
+// The tundra out of the snow: crocuses through the thaw, moss and flowers at
+// midsummer, scarlet bearberry before the first storms; the last snow in the hollows.
+const TUNDRA = { spring: [tundraSpringCarpet, 1.5], summer: [tundraCarpet, 1.55], autumn: [tundraAutumnCarpet, 1.5] }[season]
 export function auroraSeason(quality, snowAt) {
-    if (season !== 'summer') return null
+    if (!TUNDRA) return null
+    const [picture, much] = TUNDRA
     const shape = () => prebuilt(`tundra-moss:${quality}`, () => {
-        const cover = (x, z) => clamp((1.55 - 9 * snowAt(x, z)) * smoothstep(Math.min(21 - Math.abs(x), z + 43, 3.4 - z) + groundNoise(x, z) * 1.4, 0.4, 2.4) + (groundNoise(x * 1.2, z * 1.2) - 0.5) * 0.5, 0, 1)
+        const cover = (x, z) => clamp((much - 9 * snowAt(x, z)) * smoothstep(Math.min(21 - Math.abs(x), z + 43, 3.4 - z) + groundNoise(x, z) * 1.4, 0.4, 2.4) + (groundNoise(x * 1.2, z * 1.2) - 0.5) * 0.5, 0, 1)
         return snowField({ low: [-22, -44], high: [22, 4], fine: quality === 'high' ? 128 : 64, close: 0.01, cover, base: 0.012, depth: (x, z) => 0.03 * groundNoise(x * 0.9, z * 0.9) + 0.02 })
     })
-    return { carpets: [{ picture: tundraCarpet, shape }] }
+    return { carpets: [{ picture, shape }] }
+}
+
+// ------------------------------------------------------------------ forest
+
+// Under the oaks: blossom in spring, clover along the path in summer, leaves
+// heaped between the roots and kicked to the sides of the path in autumn.
+export function forestSeason(quality, layout) {
+    if (SEASON.snow) return null
+    const shape = () => prebuilt(`forest-carpet:${quality}`, () => {
+        const { trunks, pathX, pathWidth, streamX } = layout()
+        const most = { spring: 0.62, summer: 0.35, autumn: 1.05 }[season]
+        const cover = (x, z) => {
+            const broad = groundNoise(x * 0.33 + 2, z * 0.33)
+            const small = groundNoise(x * 1.3, z * 1.3 + 5)
+            let lying = most * (0.25 + 0.75 * broad)
+            for (const [tx, , tz] of trunks) lying += most * 0.8 * Math.exp(-((Math.hypot(x - tx, z - tz) / 2.6) ** 2))
+            if (z > -30.5) {
+                const edge = Math.abs(x - pathX(z)) - pathWidth(z) / 2 + (small - 0.5) * 0.5
+                lying = lying * (0.22 + 0.78 * smoothstep(edge, -0.8, 0.2)) + most * 0.75 * Math.exp(-(((edge - 0.15) / 0.38) ** 2))
+            }
+            return clamp((lying + (small - 0.5) * 0.35) * smoothstep(Math.abs(x - streamX), 1.3, 1.9) * smoothstep(Math.min(24 - Math.abs(x), z + 43, 3 - z), 0, 3), 0, 1)
+        }
+        return snowField({ low: [-24, -43], high: [24, 3], fine: quality === 'high' ? 128 : 64, close: 0.008, cover, base: 0.02, depth: (x, z) => 0.05 * cover(x, z) })
+    })
+    return { carpets: [{ picture: { spring: petalCarpet, summer: cloverCarpet, autumn: leafCarpet }[season], ...(season === 'spring' ? { color: shedTone } : {}), shape }] }
 }
 
 export function prebuildSeason(theme, build) {
