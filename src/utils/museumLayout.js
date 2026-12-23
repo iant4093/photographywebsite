@@ -2,6 +2,7 @@ import { sortGalleryAlbums, sortGalleryCategories } from './galleryOrder'
 import { MUSEUM_PLANT_FORM, museumPlantFoliageRadius } from './museumPlants'
 import { museumGalleryDisplays } from './museumDecor'
 import { createMuseumReceptionDesk } from './museumReceptionDesk'
+import { museumRoomCharacters } from './museumRoomCharacter'
 
 export const MUSEUM_DIMENSIONS = Object.freeze({
     eyeHeight: 1.94,
@@ -288,6 +289,8 @@ export function buildMuseumLayout(categories = []) {
         room.plants = makeRoomPlants(room, index)
         return room
     })
+    const characters = museumRoomCharacters(rooms)
+    for (const room of rooms) room.character = characters.get(room.id)
 
     const bayCount = Math.max(1, Math.ceil(categories.length / 2))
     const hallBackZ = MUSEUM_DIMENSIONS.firstBayZ

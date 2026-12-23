@@ -103,6 +103,7 @@ import MuseumSkylights from '../components/museum/MuseumSkylights'
 import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightPool } from '../utils/museumSkylights'
 import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
+import { museumRoomCharacter } from '../utils/museumRoomCharacter'
 import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyles'
 import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
 import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
@@ -1181,7 +1182,10 @@ function PlasterMaterial({ materials, color = HALL_PAINT, side, roughness = 0.88
 // program per vertex-colour variant, exactly as before the finish existed.
 // The album wings hang the same damask in other colours: how bright the crimson
 // cloth is at a point is how bright the dye is (w: 0 leaves it crimson).
-const DAMASK_DYES = { crimson: { value: new THREE.Vector4(1, 1, 1, 0) }, green: { value: new THREE.Vector4(0.12, 0.56, 0.36, 1) }, blue: { value: new THREE.Vector4(0.09, 0.25, 0.62, 1) } }
+const DAMASK_DYES = { crimson: { value: new THREE.Vector4(1, 1, 1, 0) }, green: { value: new THREE.Vector4(0.12, 0.56, 0.36, 1) }, blue: { value: new THREE.Vector4(0.09, 0.25, 0.62, 1) },
+    plum: { value: new THREE.Vector4(0.46, 0.13, 0.36, 1) }, teal: { value: new THREE.Vector4(0.06, 0.42, 0.48, 1) }, ochre: { value: new THREE.Vector4(0.78, 0.48, 0.11, 1) } }
+// A category room is a deeper, dimmer place than a wing: its cloth is dyed lighter to look the same.
+const ROOM_DYES = Object.fromEntries(Object.entries(DAMASK_DYES).map(([name, { value }]) => [name, { value: new THREE.Vector4(value.x * 2, value.y * 2, value.z * 2, value.w) }]))
 function applyDamaskDye(shader, dye = DAMASK_DYES.crimson) {
     shader.uniforms.damaskDye = dye
     shader.fragmentShader = `uniform vec4 damaskDye;\n${shader.fragmentShader
@@ -1245,7 +1249,7 @@ function wallpaperTint(color) {
     return WALLPAPER_TINTS.get(color)
 }
 
-function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, skylightPool = false, dye = null }) {
+function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, skylightPool = false, dye = null, dyes = DAMASK_DYES }) {
     const surfaceMaps = useMemo(() => {
         const transform = museumSurfaceTextureTransform({ width, height, center: centerZ, shapeUv, reverseU, phase, tileSize: MUSEUM_MATERIAL_TILE_METERS.fabric })
         return {
@@ -1299,7 +1303,7 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             side={side}
             vertexColors={vertexColors}
             defines={skylightPool ? SKYLIGHT_POOL : undefined}
-            userData-damaskDye={DAMASK_DYES[dye ?? 'crimson']}
+            userData-damaskDye={dyes[dye ?? 'crimson']}
             {...wallcoveringFinish(materials)}
         />
     )
@@ -1318,6 +1322,7 @@ function BakedWallpaperSurface({
     mode = 'room',
     fixtures = EMPTY_FIXTURES,
     skylights = EMPTY_FIXTURES,
+    dye = null,
 }) {
     const [worldX, worldY, worldZ] = position
     const wallRotationY = rotation?.[1] || 0
@@ -1368,6 +1373,8 @@ function BakedWallpaperSurface({
                 reverseU={reverseU}
                 vertexColors
                 skylightPool={skylights.length > 0}
+                dye={dye}
+                dyes={ROOM_DYES}
             />
         </mesh>
     )
@@ -3012,6 +3019,7 @@ function CameraAwareRoomPaintings({ room, paintings = room.paintings, active, fo
 
 function RoomWallpaperSurfaces({ room, paintings = room.paintings, shellCenterX, shellDepth, ceilingY, materials, wallThickness, skylights, color = '#d8cab8' }) {
     const outerRotationY = room.side < 0 ? Math.PI / 2 : -Math.PI / 2
+    const { dye } = museumRoomCharacter(room)
     const roomPhase = useMemo(() => (
         [...room.id].reduce((total, character) => total + character.charCodeAt(0), 0) % 17
     ) / 17, [room.id])
@@ -3025,6 +3033,7 @@ function RoomWallpaperSurfaces({ room, paintings = room.paintings, shellCenterX,
             <BakedWallpaperSurface
                 materials={materials}
                 skylights={skylights}
+                dye={dye}
                 position={[
                     room.outerX - (room.side * ((wallThickness / 2) + WALL_SURFACE_GAP)),
                     ceilingY / 2,
@@ -3042,6 +3051,7 @@ function RoomWallpaperSurfaces({ room, paintings = room.paintings, shellCenterX,
                 <BakedWallpaperSurface
                     materials={materials}
                     skylights={skylights}
+                    dye={dye}
                     key={direction}
                     position={[
                         shellCenterX,

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { museumEaselPrint } from '../../utils/museumExhibits'
+import { museumRoomCharacter } from '../../utils/museumRoomCharacter'
 import { museumHallWallDressing, museumRoomWallDressing, museumWingLamps } from '../../utils/museumRoomDressing'
 import { MuseumFrieze } from './MuseumAtmosphere'
 import { DAMASK_WASH_MATERIAL, DYED_WASH_MATERIALS, WASH_MATERIAL } from './museumLampWash'
@@ -41,6 +42,7 @@ function LampWash({ lamps, material }) {
 
 export function MuseumRoomWallDressing({ room, Sconces }) {
     const { sconces, tapestries, friezes } = useMemo(() => museumRoomWallDressing(room), [room])
+    const character = museumRoomCharacter(room)
     const prints = useMemo(() => easelPrints(room.displays), [room.displays])
     const [damask, plaster] = useMemo(() => {
         const lamps = sconces.map(({ x, z, normal: [nx] }) => ({ position: [x, 3.82, z], facing: nx * Math.PI / 2, plaster: nx === room.side }))
@@ -48,9 +50,9 @@ export function MuseumRoomWallDressing({ room, Sconces }) {
     }, [room.side, sconces, tapestries])
     return <>
         <Sconces placements={sconces} />
-        <LampWash lamps={damask} material={DAMASK_WASH_MATERIAL} />
+        <LampWash lamps={damask} material={DYED_WASH_MATERIALS[character.dye] ?? DAMASK_WASH_MATERIAL} />
         <LampWash lamps={plaster} material={WASH_MATERIAL} />
-        <MuseumFrieze friezes={friezes} />
+        <MuseumFrieze friezes={friezes} theme={character.ceiling} />
         {tapestries.length + prints.length > 0 && <Tapestries hangings={tapestries} prints={prints} />}
     </>
 }

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
+import { museumRoomCharacter } from '../../utils/museumRoomCharacter'
 import { museumRoomCofferPanels } from '../../utils/museumSkylights'
 import { createMuseumCeilingFieldGeometry, createMuseumFriezeGeometry, museumCeilingPaint } from './museumCeilingPainting'
 import { advanceMuseumAmbient, trackMuseumVisitor, MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
@@ -84,21 +85,21 @@ export function MuseumCofferedCeiling({ room }) {
         .map(({ position: [x, y, z], size: [width, thickness, depth] }) => ({ x, y: y - thickness / 2 - 0.004, z, width: width - 0.16, depth: depth - 0.16 })), [room])
     return <>
         <ArchitectureBatch items={panels} />
-        <MuseumCeilingPaintings fields={fields} />
+        <MuseumCeilingPaintings fields={fields} theme={museumRoomCharacter(room).ceiling} />
     </>
 }
 
 // The painted fields within the coffers (museumCeilingPainting.js), one draw.
-export function MuseumCeilingPaintings({ fields }) {
+export function MuseumCeilingPaintings({ fields, theme }) {
     const geometry = useMemo(() => createMuseumCeilingFieldGeometry(fields), [fields])
     useLayoutEffect(() => () => geometry.dispose(), [geometry])
-    return <mesh name="museum-ceiling-paintings" geometry={geometry} material={museumCeilingPaint()} />
+    return <mesh name="museum-ceiling-paintings" geometry={geometry} material={museumCeilingPaint(theme)} />
 }
 
-export function MuseumFrieze({ friezes }) {
+export function MuseumFrieze({ friezes, theme }) {
     const geometry = useMemo(() => createMuseumFriezeGeometry(friezes), [friezes])
     useLayoutEffect(() => () => geometry.dispose(), [geometry])
-    return <mesh name="museum-frieze" geometry={geometry} material={museumCeilingPaint()} />
+    return <mesh name="museum-frieze" geometry={geometry} material={museumCeilingPaint(theme)} />
 }
 
 export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs, fixtureXs = EMPTY_FIXTURE_XS }) {

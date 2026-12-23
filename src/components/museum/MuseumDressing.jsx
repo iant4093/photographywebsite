@@ -26,6 +26,7 @@ import { BENCH_PALETTES, createMuseumRugGeometry, museumHallCarpetTexture, MUSEU
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
 import { createMuseumPalmFrond, MUSEUM_PLANT_FORM, MUSEUM_PLANT_FLOWERS, MUSEUM_PLANT_UPRIGHTS, museumPalmFronds, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
 import { shareTextureImage } from '../../utils/museumTextureShare'
+import { museumRoomCharacter } from '../../utils/museumRoomCharacter'
 import { museumHallWallDressing } from '../../utils/museumRoomDressing'
 import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
@@ -1228,12 +1229,12 @@ export function MuseumBayGarlands({ bay, height }) {
 
 // A room's own furniture and exhibits live in its interior group, so they
 // leave the render list whenever its curtain is closed.
-export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room, roomIndex, materials, shadowsEnabled }) {
-    const roomLayout = useMemo(() => ({ rooms: [room] }), [room])
+export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room, materials, shadowsEnabled }) {
+    const roomLayout = useMemo(() => ({ rooms: [{ ...room, benchVariant: museumRoomCharacter(room).rug }] }), [room])
     const [look] = useState(garlandLook)
     return <>
         <InstancedPlants plants={room.plants} materials={materials} castDynamicShadows={shadowsEnabled} />
-        <InstancedRoomBenches rooms={roomLayout.rooms} paletteOffset={roomIndex} materials={materials} castDynamicShadows={shadowsEnabled} />
+        <InstancedRoomBenches rooms={roomLayout.rooms} materials={materials} castDynamicShadows={shadowsEnabled} />
         <ReadingRoomDetails layout={roomLayout} />
         {room.displays?.length > 0 && <MuseumDisplayBatch displays={room.displays} materials={materials} />}
         <MuseumRoomWallDressing room={room} Sconces={InstancedWallSconces} />
