@@ -1830,7 +1830,7 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
         <Foreground />
         <ExitWall />
         </StaticBatch>
-        <CommandChair scope={world} active={visible} position={CHAIR} rotation={0.69} />
+        <CommandChair scope={world} active={visible} position={CHAIR} rotation={0.69} alarm={alarm} />
         <Particles kind="dust" count={quality === 'high' ? 260 : 100} low={[-8, 0.5, -24]} high={[8, 8, -2]} size={0.035} speed={0.4}
             color="#ffcf9a" opacity={0.45} seed={4} />
         {season.festive && <Suspense fallback={null}><LairFestive desk={DESKS[2]} torpedo={TORPEDO} alarm={alarm} /></Suspense>}

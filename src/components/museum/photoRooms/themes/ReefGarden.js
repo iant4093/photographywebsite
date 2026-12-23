@@ -213,7 +213,7 @@ export function giantKelpGeometry(seed, height) {
             const width = (0.11 + random() * 0.09) * (0.7 + 0.5 * t)
             const old = random() < 0.16
             parts.push([new THREE.SphereGeometry(0.045, 4, 2).scale(1, 1.6, 1).translate(at.x + out[0] * 0.05, at.y, at.z + out[1] * 0.05), floatColour])
-            const rows = 5
+            const rows = 4
             const positions = []
             const indices = []
             const tilt = (random() - 0.5) * 0.9

@@ -1,5 +1,6 @@
 import { MathUtils } from 'three'
 import { museumLaughFrame } from '../../utils/museumEmotes'
+import { museumRunRandom } from './museumAvatarRun'
 
 const { lerp, smoothstep, smootherstep } = MathUtils
 
@@ -228,7 +229,7 @@ export function museumClapFrame(seconds) {
         head: [-.09 * reach + .20 * skull, .08 * CLAP_SWAY(seconds - .16) * reach, -.17 * CLAP_SWAY(seconds - .12) * reach],
         clavicles: [{ up: .05 * reach + .03 * chest, forward: .10 * reach + .04 * pulse },
             { up: .05 * reach + .035 * pulse, forward: .10 * reach + .05 * pulse }],
-        feet: [{ forward: 0, lift: 0, heel: .46 * Math.max(0, -sway) }, { forward: 0, lift: 0, heel: .46 * Math.max(0, sway) }],
+        feet: [-1, 1].map(side => ({ forward: 0, lift: 0, heel: .46 * Math.max(0, side * sway) + .30 * clapPulse(seconds + .10) * reach })),
     }
 }
 
@@ -291,4 +292,28 @@ export function museumEmoteFace(action) {
         return { smile: (.36 + .10 * Math.sin(seconds * 1.15)) * groove, jaw: .05 * groove, squint: .14 * groove }
     }
     return { smile: 0, jaw: 0, squint: 0 }
+}
+
+// How one visitor goes about it: big or contained, left-handed, bouncing on
+// the knees, nodding along, tipping the head, a beat early or late. The moments that
+// are heard or shared (a clap, a laugh, the beat of a dance) stay where they are.
+export function museumEmoteManner(seed = null) {
+    if (seed === null) return { size: 1, turn: 1, bounce: 1, nod: 0, tip: 0, late: 0, left: false }
+    const random = museumRunRandom(Math.floor(seed * 0x100000000) ^ 0x428a2f98)
+    const between = (low, high) => lerp(low, high, random())
+    return { size: between(0.72, 1.2), turn: between(0.65, 1.4), bounce: between(0.6, 1.45), nod: between(0.02, 0.13), tip: between(-0.13, 0.13),
+        late: between(-0.17, 0.17), left: random() < 0.4 }
+}
+
+const flip = ([x, y, z]) => [-x, y, z]
+const turned = ([pitch, yaw, roll]) => [pitch, -yaw, -roll]
+// The same gesture with the other hand.
+export function museumMirrorFrame(frame) {
+    return { ...frame, hip: flip(frame.hip), pelvis: turned(frame.pelvis), spine: turned(frame.spine), head: turned(frame.head),
+        clavicles: [frame.clavicles[1], frame.clavicles[0]], arms: [frame.arms[1], frame.arms[0]], feet: [frame.feet[1], frame.feet[0]] }
+}
+
+// The dip and gathering before the first beat of a dance, 0..1.
+export function museumDanceReady(seconds) {
+    return between(seconds, 0, .20, .24, .56)
 }

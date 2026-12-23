@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import * as THREE from 'three'
 import { imageHeaderSize } from '../utils/imageHeaderSize'
 import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
+import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
 import { MuseumPhotoRoom, preloadMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
@@ -3561,6 +3562,8 @@ const DistanceManagedDoorWall = memo(function DistanceManagedDoorWall({ side, ce
     return <DoorWall side={side} centerZ={centerZ} room={room} materials={materials} sconcePlacements={sconcePlacements} />
 })
 
+const curtainPush = { open: 0, at: 0 }
+
 function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, onClosedChange }) {
     const leftPanel = useRef(null)
     const rightPanel = useRef(null)
@@ -3598,6 +3601,9 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
     // How far the foot of the cloth trails its rail as it is drawn (m): it lags,
     // catches up, swings past and settles.
     const hem = useRef({ lag: 0, speed: 0, x: null })
+    // Somebody else walking through while it is closed here parts the cloth
+    // round themselves, and it falls shut behind them.
+    const slit = useRef({ width: 0, at: 0 })
     const panelMatrix = useMemo(() => new THREE.Matrix4(), [])
     const gentle = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, [])
     useFrame(({ camera }, frameDelta) => {
@@ -3643,7 +3649,19 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
             else requestMuseumFrames(2)
         }
         const cloth = hem.current
-        if (drawing || cloth.lag || cloth.x === null) {
+        const part = slit.current
+        const push = progress.current < 0.6 && near < 45
+            ? museumCurtainPush(gateX, centerZ, MUSEUM_DIMENSIONS.doorwayWidth / 2, performance.now(), curtainPush) : null
+        const wanted = push?.open ?? 0
+        // The slit runs along the rail to wherever they come through.
+        if (wanted > 0) part.at = part.width < 0.02 ? side * push.at : THREE.MathUtils.damp(part.at, side * push.at, 10, delta)
+        const parted = wanted > 0 || part.width > 0
+        if (parted) {
+            part.width = THREE.MathUtils.damp(part.width, wanted, wanted > part.width ? 16 : 5, delta)
+            if (wanted === 0 && part.width < 0.004) part.width = 0
+            requestMuseumFrames(2)
+        }
+        if (drawing || cloth.lag || cloth.x === null || parted) {
             const eased = progress.current * progress.current * (3 - (2 * progress.current))
             const place = THREE.MathUtils.lerp(closedOffset, openOffset, eased)
             const wide = THREE.MathUtils.lerp(1, bunchedScale, eased)
@@ -3657,10 +3675,13 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
             cloth.x = place
             for (const [panel, direction] of [[leftPanel.current, -1], [rightPanel.current, 1]]) {
                 if (!panel) continue
-                panel.position.x = direction * place
-                // Gathered to `wide`, and sheared so the foot trails the rail.
-                const trail = direction * cloth.lag * (0.35 + 0.65 * Math.min(1, wide * 1.6))
-                panelMatrix.set(wide, -trail / 4.16, 0, trail / 2, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+                // Its edge by the jamb stays; the other goes to the slit.
+                const shift = part.at * Math.min(1, part.width * 1.6) * (1 - eased)
+                const breadth = wide + direction * -shift / panelWidth
+                panel.position.x = direction * place + shift / 2
+                // Gathered to `breadth`, and sheared so the foot trails the rail.
+                const trail = direction * (cloth.lag * (0.35 + 0.65 * Math.min(1, wide * 1.6)) + part.width * 0.62 * (1 - eased))
+                panelMatrix.set(breadth, -trail / 4.16, 0, trail / 2, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
                 panel.children[0].matrix.copy(panelMatrix)
                 panel.children[0].matrixWorldNeedsUpdate = true
             }

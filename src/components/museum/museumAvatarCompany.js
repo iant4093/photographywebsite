@@ -52,6 +52,25 @@ export function leaveMuseumCompany(id) {
     everyone.delete(id)
 }
 
+// How far a closed curtain hanging across x at `x`, `half` wide either side of
+// `z`, is held open by somebody (or the cat) walking through it: `open` 0..1,
+// with the slit `at` metres along the world's z from its middle.
+export function museumCurtainPush(x, z, half, now, out = {}) {
+    out.open = 0
+    for (const other of everyone.values()) {
+        // The player's own way through is a gate that opens.
+        if (other.kind === 'player' || now - other.at > 300) continue
+        const along = other.z - z
+        const away = Math.abs(other.x - x)
+        // The cat only needs the hem lifted.
+        const open = Math.abs(along) > half ? 0 : (1 - smoothstep(away, 0.4, 1.15)) * (other.kind === 'cat' ? 0.45 : 1)
+        if (open <= out.open) continue
+        out.open = open
+        out.at = along
+    }
+    return out
+}
+
 const wrap = angle => Math.atan2(Math.sin(angle), Math.cos(angle))
 // Which way `b` lies from `a`, from straight ahead of `a`.
 export function museumBearing(a, b) {
