@@ -6521,7 +6521,7 @@ export default function ImmersiveGalleryDesktop() {
     const fixturePreference = previewParams?.get('museum-fixture')
     // Development: every print opens this photo-room theme.
     const developmentPhotoTheme = import.meta.env.DEV ? previewParams?.get('museum-photo-theme') ?? null : null
-    const useDevelopmentFixture = fixturePreference === '1' || fixturePreference === 'archive' || (developmentMultiplayer && fixturePreference !== '0')
+    const useDevelopmentFixture = fixturePreference === '1' || ['archive', 'names', 'long', 'one', 'many'].includes(fixturePreference) || (developmentMultiplayer && fixturePreference !== '0')
     const [showDemoVisitors, setShowDemoVisitors] = useState(() => previewParams?.get('museum-demo-visitors') !== '0')
     const demoCrowd = museumDemoCrowdCount(previewParams?.get('museum-demo-visitors'))
     const [albums, setAlbums] = useState(() => (
