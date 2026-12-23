@@ -22,6 +22,8 @@ uniform vec2 cropHair;
 uniform vec3 bodyDetail;
 float bodyWeave;
 float bodySkin;
+float faceEye;
+float faceLips;
 float cropMask;
 float cropCell(vec2 p) {
     return fract(sin(dot(floor(p), vec2(127.1, 311.7))) * 43758.5453);
@@ -38,7 +40,53 @@ float cropNap(vec2 uv, float size) {
 `
 // The scalp in the models' shared head layout: above the nape, outside the face.
 const CROP_MAP = /* glsl */`
-#include <map_fragment>
+// The heads share one layout: the face about (0.5, 0.33), the mouth at (0.5, 0.41),
+// both eyeballs drawn from one picture at (0.2635, 0.932).
+bool isHead = bodyDetail.x > 0.5;
+vec2 pictured = vMapUv;
+if (isHead) {
+    // A hairline is ragged. Painted ones end like the rim of a cap, so along it the
+    // picture is pulled in and out, strand by strand, away from the face's middle.
+    vec2 fromFace = vMapUv - vec2(0.5, 0.33);
+    float edge = smoothstep(0.62, 0.95, length(fromFace / vec2(0.19, 0.225))) * (1.0 - smoothstep(0.36, 0.42, vMapUv.y)) * step(vMapUv.y, 0.6)
+        * smoothstep(0.95, 1.25, length((vec2(abs(vMapUv.x - 0.5), vMapUv.y) - vec2(0.25, 0.348)) / vec2(0.05, 0.066)));
+    float round = atan(fromFace.y, fromFace.x);
+    float strand = cropCell(vec2(round * 210.0, 3.0)) * 0.6 + cropCell(vec2(round * 97.0, 7.0)) * 0.4 - 0.5;
+    pictured += normalize(fromFace + 1e-5) * strand * edge * 0.017;
+}
+vec4 sampledDiffuseColor = textureGrad(map, pictured, dFdx(vMapUv), dFdy(vMapUv));
+diffuseColor *= sampledDiffuseColor;
+faceEye = 0.0;
+faceLips = 0.0;
+if (isHead) {
+    vec2 fromEye = (vMapUv - vec2(0.2635, 0.932)) / 0.0165;
+    float out1 = length(fromEye);
+    faceEye = 1.0 - smoothstep(3.1, 3.4, out1);
+    // The white of an eye is in the lids' shade and never white; the iris is
+    // lit through, with a dark ring round it.
+    vec3 eye = diffuseColor.rgb * mix(vec3(1.0), vec3(0.62, 0.5, 0.47), smoothstep(1.2, 3.0, out1));
+    eye *= mix(1.0, 1.75 - 0.35 * fromEye.y, smoothstep(0.34, 0.5, out1) * (1.0 - smoothstep(0.78, 0.98, out1)));
+    eye *= 1.0 - 0.6 * smoothstep(0.78, 0.95, out1) * (1.0 - smoothstep(0.98, 1.14, out1));
+    diffuseColor.rgb = mix(diffuseColor.rgb, eye, faceEye);
+    // Blood nearer the skin on cheeks, nose and ears, less under the eyes and at the brow.
+    vec2 fold = vec2(abs(vMapUv.x - 0.5), vMapUv.y);
+    float blush = exp(-dot((fold - vec2(0.092, 0.352)) / vec2(0.05, 0.032), (fold - vec2(0.092, 0.352)) / vec2(0.05, 0.032)))
+        + 0.9 * exp(-dot((fold - vec2(0.0, 0.342)) / vec2(0.024, 0.02), (fold - vec2(0.0, 0.342)) / vec2(0.024, 0.02)))
+        + 0.5 * exp(-dot((fold - vec2(0.25, 0.345)) / vec2(0.03, 0.05), (fold - vec2(0.25, 0.345)) / vec2(0.03, 0.05)));
+    float pale = exp(-dot((fold - vec2(0.066, 0.312)) / vec2(0.035, 0.014), (fold - vec2(0.066, 0.312)) / vec2(0.035, 0.014)))
+        + 0.6 * exp(-dot((fold - vec2(0.0, 0.2)) / vec2(0.1, 0.05), (fold - vec2(0.0, 0.2)) / vec2(0.1, 0.05)));
+    float patchy = 1.0 + 0.7 * cropNap(vMapUv, 60.0);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(1.10, 0.82, 0.78), min(1.0, blush) * patchy) * mix(vec3(1.0), vec3(0.95, 0.97, 0.93), pale);
+    // A shaved jaw is a shade greyer.
+    float jaw = bodyDetail.z * smoothstep(0.375, 0.42, vMapUv.y) * (1.0 - smoothstep(0.49, 0.53, vMapUv.y)) * (1.0 - smoothstep(0.13, 0.19, fold.x));
+    // Lips: fuller in colour, damp, and dark where they meet.
+    vec2 lip = (vMapUv - vec2(0.5, 0.411)) / vec2(0.052, 0.021);
+    faceLips = 1.0 - smoothstep(0.72, 1.0, length(lip));
+    jaw *= 1.0 - faceLips;
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.9, 0.95) * (1.0 + 0.35 * cropNap(vMapUv, 520.0)), jaw);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(1.04, 0.84, 0.86), faceLips);
+    diffuseColor.rgb *= 1.0 - 0.35 * faceLips * exp(-pow((vMapUv.y - 0.4075) / 0.0022, 2.0));
+}
 cropMask = 0.0;
 if (cropHair.x > 0.0) {
     vec2 face = (vMapUv - vec2(0.5, 0.33)) / vec2(0.19, 0.225);
@@ -69,20 +117,21 @@ const CROP_NORMAL = /* glsl */`
 if (cropMask > 0.0) normal = normalize(normal + cropMask * cropHair.y * (1.5 * vec3(cropNap(vMapUv, 380.0), cropNap(vMapUv + 0.31, 380.0), 0.0)
     + 1.5 * vec3(cropNap(vMapUv + 0.17, 140.0), cropNap(vMapUv + 0.53, 140.0), 0.0)));
 // Pores and fine lines on skin, so a lamp breaks up on it instead of lying there like wax.
-if (bodySkin > 0.0) normal = normalize(normal + bodySkin * (1.0 - cropMask)
+if (bodySkin > 0.0) normal = normalize(normal + bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * (1.0 + 1.5 * faceLips)
     * (vec3(cropNap(vMapUv, 760.0), cropNap(vMapUv + 0.31, 760.0), 0.0) * 0.13 + vec3(cropNap(vMapUv + 0.17, 290.0), cropNap(vMapUv + 0.53, 290.0), 0.0) * 0.05));
 if (bodyDetail.y > 0.0) normal = normalize(normal + 0.12 * bodyDetail.y * vec3(dFdx(bodyWeave), dFdy(bodyWeave), 0.0));`
 const CROP_ROUGH = /* glsl */`
 #include <roughnessmap_fragment>
 roughnessFactor = mix(roughnessFactor, 0.72, cropMask);
 // Oilier here, drier there; and drier on the whole than the scans have it.
-roughnessFactor = clamp(roughnessFactor + bodySkin * (0.05 + 0.12 * cropNap(vMapUv, 34.0)), 0.05, 1.0);`
+roughnessFactor = clamp(roughnessFactor + bodySkin * (0.05 + 0.12 * cropNap(vMapUv, 34.0)), 0.05, 1.0);
+roughnessFactor = mix(mix(roughnessFactor, 0.36, 0.8 * faceLips), 0.09, faceEye);`
 const CROP_LIGHT = /* glsl */`
 #include <lights_physical_fragment>
-material.specularColor *= 1.0 - 0.3 * cropMask;
+material.specularColor *= (1.0 - 0.3 * cropMask) * (1.0 + 0.6 * faceLips + 1.1 * faceEye);
 material.specularF90 *= 1.0 - 0.5 * cropMask;
 #ifdef USE_SHEEN
-    material.sheenColor *= 1.0 - 0.7 * cropMask;
+    material.sheenColor *= (1.0 - 0.7 * cropMask) * (1.0 - faceEye);
 #endif`
 
 // Light goes a little way into skin and comes out red: where it falls off into
@@ -94,12 +143,13 @@ if (bodySkin > 0.0) {
     float edge = smoothstep(0.0, 0.05, lit) * (1.0 - smoothstep(0.05, 0.36, lit));
     float thin = pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.0);
     vec3 through = diffuseColor.rgb * vec3(1.0, 0.28, 0.14);
-    reflectedLight.directDiffuse *= 1.0 + bodySkin * (1.0 - cropMask) * edge * vec3(0.55, 0.06, -0.1);
-    reflectedLight.directDiffuse += bodySkin * (1.0 - cropMask) * through * (0.05 * edge + 0.16 * thin * smoothstep(0.0, 0.3, lit));
+    reflectedLight.directDiffuse *= 1.0 + bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * edge * vec3(0.55, 0.06, -0.1);
+    reflectedLight.directDiffuse += bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * through * (0.05 * edge + 0.16 * thin * smoothstep(0.0, 0.3, lit));
 }`
 
-// How each part is finished: x skin all over, y clothes, z threads across their texture.
+// How each part is finished: x a head, y clothes, z threads across their texture (or, on a head, a jaw that is shaved).
 const SKIN = new Vector3(1, 0, 0)
+const SHAVED = new Vector3(1, 0, 1)
 const CLOTH = new Vector3(0, 1, 760)
 
 // Heads and bodies both carry this (with nothing to do on most), so they go
@@ -150,7 +200,7 @@ export function tuneMuseumAvatarMaterials(scene) {
             if (!material?.isMeshPhysicalMaterial || TUNED.has(material)) continue
             TUNED.add(material)
             if (!object.geometry.getAttribute('color')) material.vertexColors = false
-            if (/_(head|body)$/.test(material.name)) cropHair(material, /_body$/.test(material.name) ? CLOTH : SKIN)
+            if (/_(head|body)$/.test(material.name)) cropHair(material, /_body$/.test(material.name) ? CLOTH : /^m/.test(material.name) ? SHAVED : SKIN)
             if (/_head$/.test(material.name)) {
                 material.roughness = .5
                 material.specularIntensity = .8
@@ -211,7 +261,7 @@ export function addMuseumEyeGlints(bones, scene) {
         glint.position.set(.0042, .0052, 0)
         glint.position.z = Math.sqrt(Math.max(0, surface * surface - glint.position.lengthSq()))
         glint.position.applyQuaternion(toEye).divideScalar(scale)
-        glint.scale.setScalar(.0013 / scale)
+        glint.scale.setScalar(.0017 / scale)
         glint.renderOrder = 3
         eye.add(glint)
         glints.push(glint)

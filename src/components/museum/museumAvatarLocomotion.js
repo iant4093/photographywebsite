@@ -37,7 +37,7 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     const roll = spring(95, .45)
     const right = new Vector3()
     const state = { speed: 0, forwardSpeed: 0, acceleration: 0, yawRate: 0, lean: 0, tilt: 0, gazeYaw: 0, gazePitch: 0, interest: 0,
-        stride: 0, slide: 0, backward: false, vx: 0, vz: 0 }
+        stride: 0, slide: 0, backward: false, vx: 0, vz: 0, beside: 0 }
     let started = false
     let applied = false
     let lastForwardSpeed = 0
@@ -148,14 +148,19 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             }
             const interested = company && free > .3 && state.speed < 2.6 ? company.weight : 0
             if (interested) attended.set(company.x, company.y, company.z)
+            // A friend at one's side, -1..1 (+ to the rig's left).
+            let beside = 0
             state.interest = damp(state.interest, interested, company?.eager ? 7 : 4.2, delta)
             if (state.interest > .005) {
                 toLocal.copy(parent.matrixWorld).invert()
                 target.copy(attended).applyMatrix4(toLocal)
                 const distance = Math.max(.4, Math.hypot(target.x, target.z))
+                if (company?.kind === 'friend' && !riding) beside = clamp(target.x / Math.max(.6, distance) * 1.25, -1, 1) * (1 - MathUtils.smoothstep(distance, 1.5, 2.4))
                 gazeYaw += state.interest * clamp(Math.atan2(target.x, target.z), -1.9, 1.9)
                 gazePitch += state.interest * clamp(-Math.atan2(target.y - eyeHeight, distance), -.45, .6)
             }
+            // (It outlasts a look away: nobody leans off again at every glance.)
+            state.beside = damp(state.beside, beside, Math.abs(beside) > Math.abs(state.beside) ? 1.6 : .35, delta)
             // Past a glance the shoulders come round too, a moment later.
             chest = damp(chest, state.speed < .35 ? clamp(gazeYaw - Math.sign(gazeYaw) * Math.min(Math.abs(gazeYaw), .3), -1, 1) * .5 * free * (riding ? .6 : 1) : 0, 3, delta)
             // Backing away, a look over the shoulder first, and again every few steps.

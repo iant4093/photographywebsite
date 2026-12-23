@@ -22,6 +22,7 @@ import {
 import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
+import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
 import { museumRoomIsCold } from './museumAvatarWinter'
 import { createMuseumCompany, leaveMuseumCompany, reportMuseumCompany } from './museumAvatarCompany'
 import { museumRiderView } from './museumRiderDrive'
@@ -228,6 +229,9 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     useEffect(() => (self ? () => { museumRiderView.selfShown = false } : undefined), [self])
     const avatar = museumAvatarForRosterVisitor(visitor)
     const cold = useMemo(() => museumRoomIsCold(world), [world])
+    const floor = useMemo(() => (x, z) => museumGroundHeight(world, x, z), [world])
+    // The floor under the body, and how fast it is crossing the hall.
+    const footing = useRef({ ground: 0, vx: 0 })
 
     useFrame(({ camera }, frameDelta) => {
         const delta = Math.max(0, Math.min(frameDelta, 0.05))
@@ -369,7 +373,14 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             rightWheel.current.rotation.z = shown.wheelchair.wheelAngle - turn
         }
 
-        body.current.position.y = warp ? 0 : jump.height
+        const under = footing.current
+        const stands = warp || shown.seat ? 0 : floor(shown.x, shown.z)
+        under.ground = sameRoom && !warp ? THREE.MathUtils.damp(under.ground, stands, 11, delta) : stands
+        under.vx = sameRoom && delta > 0 ? THREE.MathUtils.damp(under.vx, (shown.x - previousX) / delta, 9, delta) : 0
+        body.current.position.y = warp ? 0 : jump.height + under.ground
+        body.current.userData.ground = under.ground
+        chair.current.position.y = under.ground
+        shadow.current.position.y = 0.012 + under.ground
         const reach = !warp ? 0 : crossing ? departureProgress : Math.sin(arrivalProgress * Math.PI) * 0.72
         let motionX = 0
         let motionZ = 0
@@ -395,7 +406,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         // Everybody can see everybody else; the player's own report comes from the room (below).
         if (!self && !warp && visitor.fadingSince == null) {
             reportMuseumCompany(visitor.id, world, 'visitor', shown.x, jump.height + (body.current.userData.eyeHeight ?? 1.6), shown.z,
-                shown.yaw, shown.speed, playing?.emote.id ?? null, now)
+                shown.yaw, shown.speed, playing?.emote.id ?? null, now, detail.art ?? null)
         }
         const place = about.current
         place.world = world
@@ -407,7 +418,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         place.strolling = shown.speed > 0.6 && !riding
         place.wall = wallTime
         place.now = now
-        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, cold,
+        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, cold, groundAt: floor, ground: under.ground,
+            curtain: level.secondary && !warp ? museumCurtainAhead(world, shown.x, shown.z, under.vx, now, Boolean(self)) : Infinity, brush: self ? 0.7 : 1,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
             emote: playing, canBlendEmote, company: company.update(Math.min(detail.owed, 0.1), place), art: detail.art, tightSpace: !riding && !benchSeat && (!isMuseumVisitorPositionWalkable(collisionWorld, shown.x, shown.z, 0.60)
@@ -431,7 +443,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         body.current.userData.locomotion = actor.locomotion
         contactShadows.current.visible = root.current.visible && !warp && level.contactShadows
         if (contactShadows.current.visible) {
-            const floorY = root.current.position.y
+            const floorY = root.current.position.y + under.ground
             actor.contacts.forEach((bone, index) => {
                 const blob = contactShadows.current.children[index]
                 bone.getWorldPosition(contactPoint)
@@ -755,7 +767,7 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             visitors: models.map(({ id, model }) => {
                 const body = model.getObjectByName('body')
                 return { id, visible: model.visible, lod: model.userData.lod ?? null, x: model.position.x, z: model.position.z,
-                    yaw: model.rotation.y, height: body.position.y, eyeHeight: body.position.y + (body.userData.eyeHeight ?? 0),
+                    yaw: model.rotation.y, height: body.position.y - (body.userData.ground ?? 0), eyeHeight: body.position.y + (body.userData.eyeHeight ?? 0),
                     avatar: model.userData.avatar, blink: body.userData.blink, idle: body.userData.idle,
                     emote: model.userData.emote?.id ?? null, emoteStartedAt: model.userData.emote?.startedAt ?? null,
                     radius: model.userData.radius,
