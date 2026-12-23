@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
+import { museumGroundHeight } from './museumAvatarDoorway'
 import { mergeMuseumPlacedParts } from './museumHallFinish'
 import { museumWheelchairFlameMaterial, museumWheelchairMaterials } from './museumWheelchairMaterials'
 import { createMuseumRiderDrive, museumRiderView } from './museumRiderDrive'
@@ -221,6 +222,9 @@ function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
     const rider = useRef(null)
     const thrust = useRef(0)
     const travel = useRef(null)
+    // What it stands on here (the hall's carpet is proud of the floor): only how
+    // it is drawn, never where it is.
+    const ground = useRef(null)
     const [drive] = useState(createMuseumRiderDrive)
     // The player moves a ridden chair after this component's frame. Stand it
     // where it is when the frame is drawn, not a frame behind: at full boost
@@ -228,7 +232,7 @@ function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
     useLayoutEffect(() => {
         const holder = group.current
         holder.updateMatrixWorld = function (force) {
-            this.position.set(chair.position[0], chair.position[1], chair.position[2])
+            this.position.set(chair.position[0], chair.position[1] + (ground.current ?? 0), chair.position[2])
             this.rotation.y = chair.rotationY
             THREE.Group.prototype.updateMatrixWorld.call(this, force)
         }
@@ -239,6 +243,8 @@ function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
         // The chair's own speed (it is driven elsewhere) lights the rockets
         // and moves the rider's hands.
         const delta = Math.max(frameDelta, 1e-3)
+        const under = museumGroundHeight(world, chair.position[0], chair.position[2])
+        ground.current = ground.current === null ? under : THREE.MathUtils.damp(ground.current, under, 11, delta)
         const last = travel.current ??= { x: chair.position[0], z: chair.position[2], yaw: chair.rotationY, speed: 0, turn: 0, acceleration: 0 }
         const dx = (chair.position[0] - last.x) / delta
         const dz = (chair.position[2] - last.z) / delta
