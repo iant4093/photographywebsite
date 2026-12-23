@@ -85,7 +85,7 @@ function papers() {
         return x + w
     }
     let y = 78
-    for (let entry = 0; entry < 6; entry += 1) {
+    for (let entry = 0; entry < 5; entry += 1) {
         const [size, slant] = [7 + random() * 3.5, 0.15 + random() * 0.45]
         context.strokeStyle = ['#27306a', '#3a261c', '#1f4a44', '#27306a', '#5a2030', '#2c2c34'][entry]
         context.lineWidth = 1.3 + random() * 0.7
