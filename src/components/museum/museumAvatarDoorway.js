@@ -69,7 +69,8 @@ export function createMuseumCurtainHand(pose, bones, standScale, seed = 0) {
     const axis = new Vector3(1, 0, 0)
     const turn = new Quaternion()
     const held = new Quaternion()
-    const state = { weight: 0 }
+    // `side`: which hand it is (0 left, 1 right).
+    const state = { weight: 0, side: side === 'Left' ? 0 : 1 }
     let sweep = 0
     let applied = false
     const tip = (bone, angle) => pose.setOrientation(bone, pose.orientation(bone, held).premultiply(turn.setFromAxisAngle(axis, angle)))

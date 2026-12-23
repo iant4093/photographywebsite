@@ -72,7 +72,8 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
     const shoulder = new Vector3()
     const held = new Quaternion()
     // `pitch` and `roll` for the head, `chest` for the spine: the rig adds them to its own.
-    const state = { name: null, weight: 0, pitch: 0, roll: 0, chest: 0 }
+    // `leads` is the arm it leads with (0 left, 1 right).
+    const state = { name: null, leads: 0, weight: 0, pitch: 0, roll: 0, chest: 0 }
     let current = null
     let progress = 0
     let leaving = false
@@ -153,6 +154,7 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
             }
             const weight = smootherstep(progress, 0, 1) * strength
             state.weight = weight
+            state.leads = lead
             state.pitch = current.head[0] * weight
             state.roll = current.head[1] * weight * arms[lead].sign
             state.chest = current.chest * weight

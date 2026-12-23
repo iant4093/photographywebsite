@@ -20,6 +20,7 @@ import { createMuseumAvatarLocomotion } from './museumAvatarLocomotion'
 import { createMuseumPoseChange } from './museumAvatarChange'
 import { createMuseumAvatarCrouch } from './museumAvatarCrouch'
 import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
+import { createMuseumAvatarFingers, MUSEUM_BENCH_GRIPS, museumPostureGrip } from './museumAvatarFingers'
 import { createMuseumCurtainHand } from './museumAvatarDoorway'
 import { createMuseumAvatarStance } from './museumAvatarStance'
 import { createMuseumAvatarSteps } from './museumAvatarSteps'
@@ -221,6 +222,15 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const crouchDetail = createMuseumAvatarCrouch(pose, bones, standScale)
     const jumpDetail = createMuseumAvatarJump(pose, bones, standScale, seed)
     const curtainHand = createMuseumCurtainHand(pose, bones, standScale, seed)
+    const fingers = createMuseumAvatarFingers(pose, bones, seed)
+    const benchGrip = MUSEUM_BENCH_GRIPS[Math.min(MUSEUM_BENCH_GRIPS.length - 1, Math.floor(seed * MUSEUM_BENCH_GRIPS.length))]
+    // What a hand is about just now.
+    const gripOf = (index, bench) => {
+        if (bench) return benchGrip[index]
+        if (curtainHand.state.weight > .3 && curtainHand.state.side === index) return 'push'
+        if (windedWeight > .4) return 'edge'
+        return postures.state.weight > .35 ? museumPostureGrip(postures.state.name, postures.state.leads === index) : 'rest'
+    }
     const poseChange = createMuseumPoseChange(scene, bones, pose)
     const riderMotion = { forwardSpeed: 0, yawRate: 0, acceleration: 0, amount: 1 }
     let crouchWeight = 0
@@ -294,6 +304,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             face.clearHeadOffset()
             emoteBlend.clear()
             emoteDetail.clear()
+            fingers.clear()
             curtainHand.clear()
             jumpDetail.clear()
             crouchDetail.clear()
@@ -429,6 +440,9 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 jumpCrouch > crouchWeight ? 0 : walkWeight, .42 * windedWeight)
             jumpDetail.pose(height, compact, portal ? 0 : 1)
             curtainHand.update(delta, seatedPose || portal || emote || airborne ? Infinity : curtain, brush)
+            // Run, and they are fists already; push a wheel, and the rider's drive has them.
+            if (secondary) fingers.update(delta, reducedMotion || portal || emote || (riding && speed > .15) ? 0 : 1 - runWeight * walkWeight,
+                gripOf(0, bench), gripOf(1, bench), seatedPose ? 0 : walkWeight)
             if (emote?.emote.speed) {
                 danceVelocity.set(
                     MathUtils.damp(danceVelocity.x, motionX, 19, delta), 0,
