@@ -20,6 +20,7 @@ import { createMuseumAvatarLocomotion } from './museumAvatarLocomotion'
 import { createMuseumPoseChange } from './museumAvatarChange'
 import { createMuseumAvatarCrouch } from './museumAvatarCrouch'
 import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
+import { laceMuseumClothes } from './museumAvatarFolds'
 import { createMuseumAvatarFingers, MUSEUM_BENCH_GRIPS, museumPostureGrip } from './museumAvatarFingers'
 import { createMuseumCurtainHand } from './museumAvatarDoorway'
 import { createMuseumAvatarStance } from './museumAvatarStance'
@@ -113,6 +114,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const seed = museumAvatarSeed(visitorId) / 0x100000000
     const face = createMuseumAvatarFace(bones, faceMeshes, seed)
     tuneMuseumAvatarMaterials(scene)
+    laceMuseumClothes(scene, bones)
     const winter = createMuseumWinterWear(gltf, scene, bones, seed, museumAvatarSeed(avatarId ?? visitorId))
     const hair = createMuseumHairMotion(scene, bones, { seed })
     const cloth = createMuseumClothMotion(scene, bones, { seed })
@@ -293,7 +295,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
             const sitting = riding ? 'chair' : bench ? 'bench' : null
             if (portal || reducedMotion) poseChange.cancel()
-            else if (seen && sitting !== wasSitting) poseChange.capture({ seat: sitting ? 'down' : 'up' })
+            else if (seen && sitting !== wasSitting) poseChange.capture({ seat: sitting ? 'down' : 'up', chair: (sitting || wasSitting) === 'chair' })
             else if (seen && lastEmote && !sitting && museumEmoteCutShort(lastEmote, emote)) {
                 // Off the floor (or out of a flip) in one scramble; otherwise the legs come back as the arms do.
                 if (museumEmoteOnFloor(lastEmote.emote)) poseChange.capture({ seconds: .46, dip: 0 })
