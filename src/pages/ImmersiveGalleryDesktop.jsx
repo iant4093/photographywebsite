@@ -294,6 +294,8 @@ const LOBBY_STONE_SPAN = Object.freeze([
     MUSEUM_DIMENSIONS.lobbyFrontZ + 40,
 ])
 const ARCHITECTURAL_ROUNDED_BOX = new RoundedBoxGeometry(1, 1, 1, 2, 0.045)
+// A third of the triangles, for the many parts whose corners sit in a moulding.
+const PLAIN_ROUNDED_BOX = new RoundedBoxGeometry(1, 1, 1, 1, 0.045)
 const THRESHOLD_FLOOR_GEOMETRY = createMuseumThresholdFloorGeometry(ARCHITECTURAL_ROUNDED_BOX)
 const PORTAL_PIERS = [-1, 1].flatMap(side => MUSEUM_PORTAL.pierSections.map(section => ({
     position: [side * (MUSEUM_DIMENSIONS.doorwayWidth + MUSEUM_PORTAL.bandWidth) / 2, section.y, MUSEUM_PORTAL.depth / 2],
@@ -1175,13 +1177,23 @@ function PlasterMaterial({ materials, color = HALL_PAINT, side, roughness = 0.88
 
 // Stable per device class: every wall covering / plaster surface shares one
 // program per vertex-colour variant, exactly as before the finish existed.
+// The album wings hang the same damask in other colours: how bright the crimson
+// cloth is at a point is how bright the dye is (w: 0 leaves it crimson).
+const DAMASK_DYES = { crimson: { value: new THREE.Vector4(1, 1, 1, 0) }, green: { value: new THREE.Vector4(0.12, 0.56, 0.36, 1) }, blue: { value: new THREE.Vector4(0.09, 0.25, 0.62, 1) } }
+function applyDamaskDye(shader, dye = DAMASK_DYES.crimson) {
+    shader.uniforms.damaskDye = dye
+    shader.fragmentShader = `uniform vec4 damaskDye;\n${shader.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.r * damaskDye.rgb, damaskDye.w);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = mix(totalEmissiveRadiance, totalEmissiveRadiance.r * damaskDye.rgb, damaskDye.w);')}`
+}
 const SURFACE_FINISH_PROPS = {
     wallcovering: [false, true].map(detail => ({
-        onBeforeCompile: shader => {
+        onBeforeCompile(shader) {
             applyBakedBounceToEmission(shader)
             applyMuseumWallcoveringFinish(shader, { detail })
+            applyDamaskDye(shader, this.userData?.damaskDye)
         },
-        customProgramCacheKey: MUSEUM_SURFACE_FINISH_KEYS.wallcovering[detail ? 'detail' : 'base'],
+        customProgramCacheKey: () => `${MUSEUM_SURFACE_FINISH_KEYS.wallcovering[detail ? 'detail' : 'base']()}-dyed`,
     })),
     plaster: [false, true].map(detail => ({
         onBeforeCompile: shader => {
@@ -1231,7 +1243,7 @@ function wallpaperTint(color) {
     return WALLPAPER_TINTS.get(color)
 }
 
-function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, skylightPool = false }) {
+function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, skylightPool = false, dye = null }) {
     const surfaceMaps = useMemo(() => {
         const transform = museumSurfaceTextureTransform({ width, height, center: centerZ, shapeUv, reverseU, phase, tileSize: MUSEUM_MATERIAL_TILE_METERS.fabric })
         return {
@@ -1285,6 +1297,7 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             side={side}
             vertexColors={vertexColors}
             defines={skylightPool ? SKYLIGHT_POOL : undefined}
+            userData-damaskDye={DAMASK_DYES[dye ?? 'crimson']}
             {...wallcoveringFinish(materials)}
         />
     )
@@ -3359,11 +3372,11 @@ function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIX
     // panels' four layers, the two piers and the doorway's brass.
     const merged = useMemo(() => {
         const panelX = wallX - side * ((thickness / 2) + 0.045)
-        const layer = (dx, dy, scale) => [-1, 1].map(direction => [ARCHITECTURAL_ROUNDED_BOX, [panelX + dx, 1.42 + dy, centerZ + direction * panelOffset], scale])
+        const layer = (dx, dy, scale, box = PLAIN_ROUNDED_BOX) => [-1, 1].map(direction => [box, [panelX + dx, 1.42 + dy, centerZ + direction * panelOffset], scale])
         const pier = new THREE.BoxGeometry(thickness, MUSEUM_DIMENSIONS.hallHeight, pierWidth)
         const strip = new THREE.BoxGeometry()
         const parts = {
-            frame: layer(0, 0, [0.075, 1.72, Math.max(0.5, panelWidth - 0.16)]),
+            frame: layer(0, 0, [0.075, 1.72, Math.max(0.5, panelWidth - 0.16)], ARCHITECTURAL_ROUNDED_BOX),
             field: layer(-side * 0.046, 0, [0.08, 1.42, Math.max(0.35, panelWidth - 0.46)]),
             veneer: layer(-side * 0.082, 0, [0.034, 1.22, Math.max(0.24, panelWidth - 0.68)]),
             base: layer(0, -1.03, [0.11, 0.2, panelWidth + 0.02]),
@@ -4113,10 +4126,10 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                 // Proud of the hall wall's plaster end, which it covers.
                 const z = room.centerZ + (direction * ((MUSEUM_DIMENSIONS.doorwayWidth / 2) + 0.095))
                 const proud = [thresholdCenterX + room.side * 0.01, z + direction * 0.01]
-                return [[box, [thresholdCenterX, 1.34, z], [thresholdDepth, 2.68, 0.22]],
-                    [box, [proud[0], 0.13, proud[1]], [thresholdDepth + 0.02, 0.26, 0.24]],
-                    [box, [proud[0], 2.62, proud[1]], [thresholdDepth + 0.02, 0.12, 0.24]],
-                    [box, [thresholdCenterX, 1.42, z - direction * 0.112], [Math.max(0.2, thresholdDepth - 0.2), 2.0, 0.014]]]
+                return [[PLAIN_ROUNDED_BOX, [thresholdCenterX, 1.34, z], [thresholdDepth, 2.68, 0.22]],
+                    [PLAIN_ROUNDED_BOX, [proud[0], 0.13, proud[1]], [thresholdDepth + 0.02, 0.26, 0.24]],
+                    [PLAIN_ROUNDED_BOX, [proud[0], 2.62, proud[1]], [thresholdDepth + 0.02, 0.12, 0.24]],
+                    [PLAIN_ROUNDED_BOX, [thresholdCenterX, 1.42, z - direction * 0.112], [Math.max(0.2, thresholdDepth - 0.2), 2.0, 0.014]]]
             }).flat(),
         }).map(([name, list]) => [name, mergeMuseumPlacedParts(list)]))
         wall.dispose()

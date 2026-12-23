@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
@@ -183,16 +183,93 @@ const POOL_MATERIAL = new THREE.ShaderMaterial({
     }`,
 })
 
+// Painted once, for the hall and the ends of every album wing.
+let painted = null
+function useGlass() {
+    useMemo(() => {
+        painted ??= paintGlass()
+        for (const material of [GLASS_MATERIAL, BEAM_MATERIAL, POOL_MATERIAL, DUST_MATERIAL]) material.uniforms.glass.value = painted
+    }, [])
+}
+
+// Dust turning over in the coloured light.
+const DUST = (() => {
+    const count = 150
+    const [at, seed] = [new Float32Array(count * 3), new Float32Array(count)]
+    for (let index = 0; index < count; index += 1) {
+        const [u, down, lift] = [(index * 0.61803) % 1, (index * 0.41421) % 1, (index * 0.73205) % 1]
+        at.set([(u - 0.5) * 2 * HALF * 0.86, (SILL + lift * HIGH) * (1 - down) + 0.1, 0.3 + down * (REACH - 1.2)], index * 3)
+        seed[index] = (index * 0.3247) % 1
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute(at, 3))
+    geometry.setAttribute('seed', new THREE.BufferAttribute(seed, 1))
+    geometry.computeBoundingSphere()
+    return geometry
+})()
+const DUST_MATERIAL = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: shared(),
+    vertexShader: `attribute float seed; uniform float museumAmbientTime; varying float vU; varying float vGlint;
+    void main() {
+        float t = museumAmbientTime * (0.05 + 0.05 * seed) + seed * 40.0;
+        vec3 at = position + vec3(0.35 * sin(t * 1.7 + seed * 9.0), 0.30 * sin(t * 1.1 + seed * 21.0), 0.35 * cos(t * 1.3 + seed * 5.0));
+        vU = position.x / ${(HALF * 2).toFixed(2)} + 0.5;
+        vGlint = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(museumAmbientTime * (0.7 + seed) + seed * 60.0), 3.0);
+        vec4 view = modelViewMatrix * vec4(at, 1.0);
+        gl_Position = projectionMatrix * view;
+        gl_PointSize = clamp((18.0 + 20.0 * seed) / max(1.0, -view.z), 1.5, 6.0);
+        vGlint *= 1.0 - smoothstep(10.0, 26.0, -view.z);
+    }`,
+    fragmentShader: `${LIGHT}
+    varying float vU; varying float vGlint;
+    void main() {
+        float d = length(gl_PointCoord - 0.5) * 2.0;
+        gl_FragColor = vec4(mix(vec3(1.0), texture2D(glass, vec2(vU, 0.4), 4.0).rgb, 0.6) * (outside() + vec3(0.16) * lampGain) * vGlint * (1.0 - smoothstep(0.2, 1.0, d)) * 0.8, 1.0);
+    }`,
+})
+
+// The same sun, half a window's width, over the way out of an album wing; its
+// colours fall on the floor in front.
+const LUNETTE = 1.28
+const HALF_ROUND = (() => {
+    const ring = (radius, steps = 28) => Array.from({ length: steps + 1 }, (_, step) => new THREE.Vector2(Math.cos(step / steps * Math.PI) * radius, Math.sin(step / steps * Math.PI) * radius))
+    const pane = new THREE.ShapeGeometry(new THREE.Shape(ring(LUNETTE)))
+    const [at, uv] = [pane.getAttribute('position'), pane.getAttribute('uv')]
+    for (let index = 0; index < at.count; index += 1) uv.setXY(index, at.getX(index) / HALF / 2 + 0.5, at.getY(index) / HIGH)
+    const band = new THREE.ExtrudeGeometry(new THREE.Shape([...ring(LUNETTE + 0.16), ...ring(LUNETTE).reverse()]), { depth: 0.09, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.025, bevelSegments: 1 })
+    const sill = new THREE.BoxGeometry(LUNETTE * 2 + 0.56, 0.1, 0.17).toNonIndexed().translate(0, -0.05, 0.07)
+    const beams = mergeGeometries([0.3, 0.75].map(from => {
+        const plane = new THREE.PlaneGeometry(1, 1, 12, 5)
+        const [points, uvs] = [plane.getAttribute('position'), plane.getAttribute('uv')]
+        const half = LUNETTE * Math.sqrt(1 - from * from * 0.8)
+        for (let index = 0; index < points.count; index += 1) {
+            const [u, down] = [uvs.getX(index), 1 - uvs.getY(index)]
+            points.setXYZ(index, (u - 0.5) * 2 * half * (1 + 0.25 * down), from * LUNETTE - down * (from * LUNETTE + 3.6), 0.08 + down * (2.7 + from))
+            uvs.setXY(index, u, down * 0.98 + 0.01)
+        }
+        plane.setAttribute('sheet', new THREE.Float32BufferAttribute(new Float32Array(points.count).fill(from), 1))
+        return plane
+    }))
+    return { pane, stone: mergeGeometries([band, sill]), beams, pool: new THREE.PlaneGeometry(3.5, 2.5).rotateX(-Math.PI / 2).translate(0, 0, 3.1) }
+})()
+export function MuseumLunette({ y }) {
+    useGlass()
+    const foot = y - LUNETTE
+    return <group name="museum-lunette">
+        <mesh geometry={HALF_ROUND.pane} position={[0, foot, 0.025]} material={GLASS_MATERIAL} />
+        <mesh geometry={HALF_ROUND.stone} position={[0, foot, 0]} material={STONE_MATERIAL} />
+        <mesh geometry={HALF_ROUND.beams} position={[0, foot, 0]} material={BEAM_MATERIAL} renderOrder={7} />
+        <mesh geometry={HALF_ROUND.pool} position={[0, 0.062, 0]} material={POOL_MATERIAL} renderOrder={3} />
+    </group>
+}
+
 export default function MuseumHallWindow({ z }) {
-    const glass = useMemo(() => paintGlass(), [])
-    useEffect(() => {
-        for (const material of [GLASS_MATERIAL, BEAM_MATERIAL, POOL_MATERIAL]) material.uniforms.glass.value = glass
-        return () => glass.dispose()
-    }, [glass])
+    useGlass()
     return <group name="museum-hall-window" position={[0, 0, z]}>
         <mesh geometry={GLASS} position={[0, 0, 0.03]} material={GLASS_MATERIAL} />
         <mesh geometry={STONE} material={STONE_MATERIAL} />
         <mesh geometry={BEAMS} material={BEAM_MATERIAL} renderOrder={7} />
         <mesh geometry={POOL} material={POOL_MATERIAL} renderOrder={3} />
+        <points geometry={DUST} material={DUST_MATERIAL} renderOrder={7} />
     </group>
 }

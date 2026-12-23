@@ -1,3 +1,4 @@
+import { albumBayDye } from './museumAlbumWing'
 import { MUSEUM_DIMENSIONS } from './museumLayout'
 
 // What hangs on the walls besides the pictures: tapestries where a wall is
@@ -78,9 +79,14 @@ export function museumHallWallDressing(layout) {
 // Lamps either side of every arch between an album's bays, on both faces of the wall.
 export function museumWingLamps(bays, wing) {
     return bays.flatMap(bay => {
-        const previous = wing.bays[wing.bays.indexOf(bay) - 1]
-        if (!previous) return []
-        return [[previous, 1], [bay, -1]].flatMap(([{ width }, out]) => [-1, 1].map(side => (
-            { x: side * Math.min((2.3 + width / 2) / 2, 3.3), z: bay.front + out * 0.13, normal: [0, out], spread: Math.min(1, (width / 2 - 2.3) / 1.9) })))
+        const index = wing.bays.indexOf(bay)
+        const previous = wing.bays[index - 1]
+        const dye = at => albumBayDye(at, wing.bays.length)
+        // Either side of the way back to the gallery, at both ends.
+        const end = (z, out) => [-1, 1].map(side => ({ x: side * (bay.width / 2 - 0.72), z, normal: [0, out], spread: 0.55, dye: dye(index) }))
+        const ends = [...(index ? [] : end(bay.front - 0.01, -1)), ...(index === wing.bays.length - 1 ? end(bay.back + 0.01, 1) : [])]
+        if (!previous) return ends
+        return [...ends, ...[[previous, 1], [bay, -1]].flatMap(([{ width }, out]) => [-1, 1].map(side => (
+            { x: side * Math.min((2.3 + width / 2) / 2, 3.3), z: bay.front + out * 0.13, normal: [0, out], spread: Math.min(1, (width / 2 - 2.3) / 1.9), dye: dye(out > 0 ? index - 1 : index) })))]
     })
 }

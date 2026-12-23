@@ -1,5 +1,7 @@
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from './museumLayout'
 import { ALBUM_HANG_HEIGHT } from './museumAlbumWing'
+import { museumSconceMount } from './museumDecor'
+import { museumHallWallDressing, museumRoomWallDressing, museumWingLamps } from './museumRoomDressing'
 import { MUSEUM_RUG } from './museumRugs'
 
 // Placement for MuseumDecals: soft contact shadows, corner occlusion and
@@ -125,6 +127,9 @@ export function sconceWashes(placements, { wallX = 4.6, shadeY = 3.86, strength 
     })
 }
 
+// A lamp on the wall lights the floor at its foot. `lamps`: { x, z, normal, dye? }.
+const lampPools = lamps => lamps.map(({ x, z, normal: [nx, nz] }) => floorShadow(x + nx * 0.75, z + nz * 0.75, nx ? 2.3 : 2.9, nx ? 2.9 : 2.3, { strength: 0.17 }))
+
 export function museumGalleryDecals(layout, { ceilingLights = [], sconces = [] } = {}) {
     const shadows = []
     const lights = []
@@ -142,6 +147,7 @@ export function museumGalleryDecals(layout, { ceilingLights = [], sconces = [] }
             if (SPOTLIT.has(display.kind)) lights.push(exhibitPool(display))
         }
         for (const painting of room.paintings ?? []) lights.push(pictureWash(painting.position, painting.normal))
+        if (room.paintings) lights.push(...lampPools(museumRoomWallDressing(room).sconces))
         // The room's ceiling fixture lights a soft pool on the floor below it.
         lights.push(floorShadow(room.centerX, room.centerZ, room.width * 0.95, room.depth * 0.95, { strength: 0.09 }))
     }
@@ -170,6 +176,7 @@ export function museumGalleryDecals(layout, { ceilingLights = [], sconces = [] }
             }
         }
     }
+    lights.push(...lampPools([...sconces.map(museumSconceMount), ...museumHallWallDressing(layout).lamps.map(museumSconceMount), ...museumHallEndSconces(layout).map(museumSconceMount)]))
     lights.push(...sconceWashes([...sconces, ...museumHallEndSconces(layout)]))
     // Pools of warm light under the hall chandeliers.
     for (const z of ceilingLights) lights.push(floorShadow(0, z, 9, 11, { strength: 0.1 }))
@@ -181,6 +188,7 @@ export function museumGalleryDecals(layout, { ceilingLights = [], sconces = [] }
 export function museumAlbumWingDecals(wing, bays) {
     const shadows = []
     const lights = []
+    lights.push(...lampPools(museumWingLamps(bays, wing)))
     for (const bay of bays) {
         const half = bay.width / 2
         const openings = []
