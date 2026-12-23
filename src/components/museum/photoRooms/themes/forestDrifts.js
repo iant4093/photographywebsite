@@ -4,7 +4,7 @@ import { prebuilt } from './roomPrebuild'
 import { SEASON } from './forestSeasons'
 import { groundNoise, mergeSnow, snowField, snowGeometry, snowOver } from './snowDrifts'
 import { trackedSnow, walked } from './winterTracks'
-import { BULBS, dressedTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
+import { atYearsEnd, BULBS, winterTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
 
 // Winter in the glade: snow over the whole clearing, thin and leafy under the
 // oaks and trodden along the path, banked against every trunk, lying on the
@@ -62,10 +62,10 @@ function buildLying({ rocks, wood, roofs, bench, house, post, stump }) {
         parts.push(slope)
     }
     parts.push(snowGeometry(drifts))
-    if (SEASON.festive) parts.push(
+    parts.push(
         ...snowman({ position: [-17.9, 0.12, -8.2], turn: 1.45, scale: 1.25, scarf: '#c81e2a' }), ...snowman({ position: [-18.3, 0.12, -9.7], turn: 1.15, scale: 0.8, scarf: '#2a7a4a', hat: '#5a2030' }),
-        ...[-1, 1].flatMap(side => wreath({ position: [side * 4.2, 4.1, -30.98], radius: 0.36, thick: 0.1 })),
-        ...present({ position: [-18.1, 0.1, -12.2], turn: 0.5, size: [0.5, 0.36, 0.5], paper: '#b8202c' }), ...present({ position: [-17.8, 0.1, -13.6], turn: -0.4, size: [0.4, 0.5, 0.4], paper: '#26508a', ribbon: '#ffffff' }),
+        ...[-1, 1].flatMap(side => atYearsEnd(wreath, { position: [side * 4.2, 4.1, -30.98], radius: 0.36, thick: 0.1 })),
+        ...atYearsEnd(present, { position: [-18.1, 0.1, -12.2], turn: 0.5, size: [0.5, 0.36, 0.5], paper: '#b8202c' }), ...atYearsEnd(present, { position: [-17.8, 0.1, -13.6], turn: -0.4, size: [0.4, 0.5, 0.4], paper: '#26508a', ribbon: '#ffffff' }),
     )
     return mergeSnow(parts)
 }
@@ -88,7 +88,9 @@ const FIRS = [{ position: [-18.7, -0.03, -13.2], height: 7.6 }, { position: [18.
 const SPREAD = 0.31
 
 function festiveItems({ trunks }) {
-    const items = FIRS.flatMap(({ position, height }, index) => dressedTree({ at: position, height, spread: SPREAD, seed: index + 7, turns: 9, gap: 0.36, bulb: 0.44, star: 1.4, baubles: 44, colours: index ? BULBS : undefined }))
+    const items = FIRS.flatMap(({ position, height }, index) => winterTree({ at: position, height, spread: SPREAD, seed: index + 7, turns: 9, gap: 0.36, bulb: 0.44, star: 1.4, baubles: 44, colours: index ? BULBS : undefined }))
+    // (The rest is for the end of the year.)
+    if (!SEASON.festive) return items
     // Up the oaks either side of the way to the shrine.
     for (const [x, , z] of trunks) if (Math.abs(x) < 10.6 && z > -30) items.push(...woundLights({ at: [x, 0.35, z], top: 3.7, radius: 0.72, taper: 0.76, turns: 7, gap: 0.42, bulb: 0.4, colours: ['#ffc870', '#ffb050', '#ffe0a0'] }))
     // Hung along the shrine's beam, and from oak to oak over the path (above the line from the way in to the photo).
@@ -111,6 +113,7 @@ export function forestWinter(id, quality, layout) {
         field: () => prebuilt(`forest-snow:${id}`, () => snowField({ low: [-25, -44], high: [25, 4], fine: quality === 'high' ? 128 : 64, base: 0.016, depth: depthOver(layout()) })),
         solid: () => prebuilt(`forest-snow-lying:${id}`, () => buildLying(layout())),
         prints: () => prebuilt(`forest-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(layout()), lying)),
-        ...(SEASON.festive ? { fir, firs: FIRS_STAND, lights: () => prebuilt(`forest-festive:${id}`, () => festiveItems(layout())) } : {}),
+        shed: layout().trunks.filter(([x, , z]) => Math.abs(x) < 14.6 && z > -34).flatMap(([x, , z], tree) => [0, 1].map(limb => [x + 2.3 * Math.cos(tree * 2.1 + limb * 2.6), 4.6 + (tree + limb) % 3 * 0.8, z + 2.3 * Math.sin(tree * 2.1 + limb * 2.6)])),
+        ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt(`forest-festive:${id}`, () => festiveItems(layout())) } : {}),
     }
 }

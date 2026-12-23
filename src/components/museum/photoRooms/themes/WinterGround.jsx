@@ -1,6 +1,9 @@
 import { useLayoutEffect, useMemo } from 'react'
+import { useFrame } from '@react-three/fiber'
+import * as THREE from 'three'
 import { Instances } from '../kit'
-import { boughTexture, treeMaterial } from './treeCards'
+import { dressedBough } from './forestSeasons'
+import { treeMaterial } from './treeCards'
 import { snowMaterial } from './snowDrifts'
 import { FestiveLights } from './FestiveLights'
 import { BoughSnow } from './BoughSnow'
@@ -11,12 +14,19 @@ import { SnowTracks } from './SnowTracks'
 // snow and the things standing in it, the tracks, and the lights and fir trees
 // of the year's end (`needles` makes the firs' material, where the room has a
 // kind of its own already).
-export function WinterGround({ winter, light, visible, level = null, needles = null, tone }) {
+export function WinterGround({ winter, light, visible, level = null, needles = null, tone, dim = null }) {
     const { lying, field, solid, prints, fir, firs, lights, shed } = winter
     const bearing = useMemo(() => [light[0], light[2]], [light])
     const snow = useMemo(() => snowMaterial({ sun: bearing, color: tone }), [bearing, tone])
     const deep = useMemo(() => snowMaterial({ sun: bearing, color: tone, solid: true }), [bearing, tone])
-    const boughs = useMemo(() => fir ? needles?.() ?? treeMaterial(boughTexture(true), { color: '#93b8a2' }) : null, [fir, needles])
+    // Broad daylight would wash a white room out: `dim()` is how much of its own white it keeps.
+    const white = useMemo(() => new THREE.Color(tone), [tone])
+    useFrame(() => {
+        if (!dim || !visible) return
+        snow.color.copy(white).multiplyScalar(dim())
+        deep.color.copy(snow.color)
+    })
+    const boughs = useMemo(() => fir ? needles?.() ?? treeMaterial(dressedBough(), { color: '#c4dccb' }) : null, [fir, needles])
     useLayoutEffect(() => () => { snow.dispose(); deep.dispose(); boughs?.dispose() }, [snow, deep, boughs])
     return <group name="winter-ground">
         {field?.().userData.deep && <mesh name="snow-deep" geometry={field().userData.deep} material={deep} renderOrder={-1} dispose={null} />}

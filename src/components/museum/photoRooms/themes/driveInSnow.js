@@ -2,12 +2,12 @@ import * as THREE from 'three'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_CARS, DRIVE_IN_GATE, DRIVE_IN_LAMPS, DRIVE_IN_ROWS, DRIVE_IN_SPEAKERS,
     DRIVE_IN_TABLES, DRIVE_IN_TOWER, driveInBay } from '../../../../utils/museumDriveInLot'
-import { boughTexture, firGeometry } from './treeCards'
+import { firGeometry } from './treeCards'
 import { awayFrom, groundNoise, mergeSnow, outsideBox, snowField, snowGeometry } from './snowDrifts'
 import { rutted, trackedSnow, walked } from './winterTracks'
-import { BULBS, dressedTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
+import { atYearsEnd, BULBS, winterTree, present, snowman, strungLights, woundLights, wreath } from './winterFestive'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { SEASON } from './forestSeasons'
+import { SEASON, dressedBough } from './forestSeasons'
 
 // Winter at the drive-in: the night's snow over the lot, driven down to slush
 // along the lane and the aisles, melted black under the cars that came early,
@@ -92,17 +92,17 @@ function buildLying() {
             return { position: framed({ position: [x, 0, z], rotationY: turn }, [lx, y, lz]), turn, scale: [w, h, d], grain: 0.1 }
         }),
     ])]
-    if (SEASON.festive) {
+    if (SEASON.snow) {
         const [ticketX, , ticketZ] = DRIVE_IN_BOOTH.position
         parts.push(
             ...snowman({ position: [21.75, 0.1, -4.1], turn: -1.35, scale: 1.25, scarf: '#c81e2a' }), ...snowman({ position: [21.9, 0.1, -2.7], turn: -1.75, scale: 1.0, scarf: '#1f7a4a', hat: '#5a2030' }),
             ...snowman({ position: [21.6, 0.1, -3.35], turn: -1.55, scale: 0.6, scarf: '#e8b02a', hat: '#22456a' }),
             ...snowman({ position: [-21.8, 0.1, -9.4], turn: 1.4, scale: 1.2, scarf: '#d02a7a' }),
             // On the building's front and the ticket booth.
-            ...wreath({ position: [-4.2, 2.0, -0.12], turn: Math.PI, radius: 0.34, thick: 0.1 }), ...wreath({ position: [2.62, 2.1, -0.12], turn: Math.PI, radius: 0.24, thick: 0.07 }),
-            ...wreath({ position: [ticketX + 0.2, 1.1, ticketZ - 1.02], turn: Math.PI, radius: 0.24, thick: 0.07 }),
-            ...present({ position: [21.6, 0.12, -6.1], turn: 0.3, size: [0.5, 0.42, 0.5], paper: '#b8202c' }), ...present({ position: [21.4, 0.12, -8.2], turn: -0.6, size: [0.62, 0.3, 0.42], paper: '#1f6a4a', ribbon: '#ffffff' }),
-            ...present({ position: [21.3, 0.12, -7.3], turn: 1.2, size: [0.36, 0.5, 0.36], paper: '#26408a', ribbon: '#ffd870' }),
+            ...atYearsEnd(wreath, { position: [-4.2, 2.0, -0.12], turn: Math.PI, radius: 0.34, thick: 0.1 }), ...atYearsEnd(wreath, { position: [2.62, 2.1, -0.12], turn: Math.PI, radius: 0.24, thick: 0.07 }),
+            ...atYearsEnd(wreath, { position: [ticketX + 0.2, 1.1, ticketZ - 1.02], turn: Math.PI, radius: 0.24, thick: 0.07 }),
+            ...atYearsEnd(present, { position: [21.6, 0.12, -6.1], turn: 0.3, size: [0.5, 0.42, 0.5], paper: '#b8202c' }), ...atYearsEnd(present, { position: [21.4, 0.12, -8.2], turn: -0.6, size: [0.62, 0.3, 0.42], paper: '#1f6a4a', ribbon: '#ffffff' }),
+            ...atYearsEnd(present, { position: [21.3, 0.12, -7.3], turn: 1.2, size: [0.36, 0.5, 0.36], paper: '#26408a', ribbon: '#ffd870' }),
         )
     }
     return mergeSnow(parts)
@@ -131,7 +131,9 @@ const OLD_PRINTS = () => [
 ]
 
 function festiveItems() {
-    const items = FIRS.flatMap(({ position, height }, index) => dressedTree({ at: position, height, spread: SPREAD, seed: index + 3, turns: 9, gap: 0.42, bulb: 0.5, colours: index ? undefined : BULBS, star: 1.7, baubles: 44 }))
+    const items = FIRS.flatMap(({ position, height }, index) => winterTree({ at: position, height, spread: SPREAD, seed: index + 3, turns: 9, gap: 0.42, bulb: 0.5, colours: index ? undefined : BULBS, star: 1.7, baubles: 44 }))
+    // (The rest is for the end of the year.)
+    if (!SEASON.festive) return items
     // Round the screen's frame, and wound up the lamps by the walk in.
     const [w, low, high, z] = [9.35, 1.95, 12.75, -42.3]
     items.push(...strungLights([[-w, low, z], [-w, high, z], [w, high, z], [w, low, z]], { gap: 0.55, bulb: 0.62, colours: ['#ffd48a', '#ffb060', '#ffe4b4'] }))
@@ -143,7 +145,10 @@ function festiveItems() {
 
 const fir = () => prebuilt('drivein-dressed-fir', () => firGeometry(33, { spread: SPREAD }))
 // They stand with the rest of the woods, in the same draw (DriveInTheme's Surroundings).
-export const dressedFirs = () => FIRS.map(({ position, height }, index) => ({ geometry: fir(), position, scale: [height, height, height], rotation: [0, index * 2.1, 0], color: new THREE.Color(0.22, 0.46, 0.32) }))
+export const dressedFirs = () => FIRS.map(({ position, height }, index) => ({ geometry: fir(), position, scale: [height, height, height], rotation: [0, index * 2.1, 0], color: new THREE.Color(0.17, 0.4, 0.27) }))
+
+// Where a gust shakes it down: the woods round the lot, and the screen's top.
+const SHED = [...Array.from({ length: 12 }, (_, index) => [index % 2 ? 24.4 : -24.4, 4.2 + (index % 3) * 1.3, -2 - index * 3.7]), ...[-14, -5, 5, 14].map(x => [x, 5.2, -49]), [-6, 12.8, -42.6], [0, 12.8, -42.6], [6, 12.8, -42.6], [6.6, 3.8, 0.4]]
 
 // What WinterGround draws: each piece built once.
 export function driveInWinter(quality, puddles) {
@@ -159,7 +164,8 @@ export function driveInWinter(quality, puddles) {
         field: () => prebuilt(`drivein-snow:${quality}`, () => snowField({ low: [-20.4, -46.5], high: [20.4, 0.5], fine: quality === 'high' ? 128 : 64, depth: depthOver(puddles) })),
         solid: () => prebuilt('drivein-snow-lying', buildLying),
         prints: () => prebuilt('drivein-snow-prints', () => trackedSnow(OLD_PRINTS(), lying)),
-        ...(SEASON.festive ? { lights: () => prebuilt('drivein-festive', festiveItems) } : {}),
+        shed: SHED,
+        ...(SEASON.snow ? { lights: () => prebuilt('drivein-festive', festiveItems) } : {}),
     }
 }
 
@@ -167,5 +173,5 @@ export function driveInWinter(quality, puddles) {
 export function prebuildDriveInWinter(puddles) {
     if (!museumPhotoTheme('drive-in') || !SEASON.snow) return
     const { field, solid, prints, lights } = driveInWinter(likelyRoomQuality(), puddles)
-    prebuildWhenIdle([field, solid, prints, ...(SEASON.festive ? [fir, () => boughTexture(true), lights] : [])])
+    prebuildWhenIdle([field, solid, prints, ...(SEASON.snow ? [fir, dressedBough, lights] : [])])
 }

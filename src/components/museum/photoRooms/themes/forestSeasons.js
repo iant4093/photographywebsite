@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { museumSeason } from '../../../../utils/museumDaylight'
 import { paintedTexture } from '../kit'
+import { boughTexture } from './treeCards'
 
 // The outdoor rooms through the year. A crown is a colour over a pale copy of
 // the leaf picture, so one oak can turn gold beside a scarlet one, or stand in
@@ -49,6 +50,9 @@ export function ladenTexture(key, source, deep = 6) {
         context.drawImage(rim, 0, -deep * 0.5)
     }, { repeat: source.repeat.toArray() })
 }
+
+// A fir's bough that has been brushed down to be dressed: green, with snow only along its twigs.
+export const dressedBough = () => ladenTexture('dressed-bough', boughTexture(), 5)
 
 // What each tree of a wood wears: [main colour, the colour it is turning to or
 // opening from, how much it lights up

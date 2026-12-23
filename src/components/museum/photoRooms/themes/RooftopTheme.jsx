@@ -1264,6 +1264,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     const winter = useMemo(() => season.snow ? rooftopWinter(theme, quality, PUDDLES) : null, [season, theme, quality])
     const dressed = useMemo(() => rooftopSeason(theme, quality), [theme, quality])
     const lampsByDay = useMemo(() => () => 1 - 0.6 * life.day, [life])
+    const snowByDay = useMemo(() => () => 1 - 0.36 * life.day, [life])
     const sky = useRef(null)
     const anchor = useRef(null)
     // Every shiny thing here mirrors a painted neon night: by day that fades
@@ -1315,7 +1316,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         <Crates env={neonEnvironment()} />
         {/* A neon box sign standing on the right parapet's coping. */}
         <LiveSign position={[half + 0.66, 1.96, -11]} grid={grid} env={neonEnvironment()} />
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} level={lampsByDay} tone="#adbcd4" />}
+        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} level={lampsByDay} tone="#bccadf" dim={snowByDay} />}
         {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} level={lampsByDay} />}
         {/* In winter the drizzle is a light snowfall. */}
         {season.snow

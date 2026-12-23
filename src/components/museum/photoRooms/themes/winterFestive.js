@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { seeded } from '../kit'
+import { SEASON } from './forestSeasons'
 
 // The end of the year outdoors: lights and baubles for a tree, and the things
 // painted in vertex colours that stand in a room's snow and are drawn with it
@@ -33,6 +34,9 @@ export function dressedTree({ at: [x, y, z], height, spread = 0.36, turns = 7, s
     if (star) items.push({ position: [x, y + height * 1.02, z], kind: 'star', color: gold, size: star, sway: 0.3 + height * 0.22 })
     return items
 }
+
+// The same tree on a plain winter's evening: only warm lights, till the end of the year comes.
+export const winterTree = options => dressedTree(SEASON.festive ? options : { ...options, colours: undefined, baubles: 0, star: 0 })
 
 // Bulbs wound round a post or a leg from [x, y, z] up to `top`, `radius` out.
 export function woundLights({ at: [x, y, z], top, radius, turns, colours = BULBS, gap = 0.3, bulb = 0.3, taper = 1 }) {
@@ -161,3 +165,6 @@ export function present({ size: [w, h, d], paper = '#b8202c', ribbon = '#f0d9a0'
         ...[0.6, -0.6].map(lean => painted(new THREE.TorusGeometry(bar * 0.85, bar * 0.24, 6, 12).rotateZ(Math.PI / 2 * 0).translate(Math.sign(lean) * bar * 0.8, h + bar * 0.55, 0).rotateY(lean), ribbon)),
     ], place)
 }
+
+// Wreaths and presents come out at the end of the year; the snowmen stay till the thaw.
+export const atYearsEnd = (build, place) => SEASON.festive ? build(place) : []

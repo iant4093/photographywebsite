@@ -917,7 +917,7 @@ function Surroundings({ quality, lot }) {
             if (Math.abs(x) < 23.5 && z > -50 && z < 9) continue
             if (x > -21 && x < -9 && z > 0) continue
             if (Math.hypot(x - mx, z - mz) < 7) continue
-            const far = radius > 37 ? 1 : 0
+            const far = radius > 42 ? 1 : 0
             if (isPine) trees.pine[far].push({ position: [x, 0, z], scale: [h * 0.32, h, h * 0.32], rotation: [0, turn, 0], color: new THREE.Color(...wood.pine).multiplyScalar(shade) })
             else trees.oak[far].push({ position: [x, 0, z], scale: [h * 0.55, h * 0.68, h * 0.55], rotation: [0, turn, 0], color: crownFor(index) ? new THREE.Color(crownFor(index)[0]).multiplyScalar(shade * 1.25) : new THREE.Color(...wood.oak).multiplyScalar(shade) })
         }
@@ -998,7 +998,7 @@ function Surroundings({ quality, lot }) {
     // The woods in one draw (the trees out of view skipped), and the fence's posts and rails in another.
     const batches = useMemo(() => [
         ...[['pine', needles], ['oak', leaves]].map(([kind, material]) => [material,
-            [...(kind === 'pine' && SEASON.festive ? dressedFirs() : []), ...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] })))],
+            [...(kind === 'pine' && SEASON.snow ? dressedFirs() : []), ...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] })))],
             { attributes: ['position', 'normal', 'uv', 'color'], sort: true }]),
         [blades, tufts.map((item, index) => ({ ...item, geometry: tuftShapes[index % 2] })), { attributes: ['position', 'normal', 'uv', 'color'], sort: true }],
         [wood, [...posts.map(item => ({ ...item, geometry: post })),

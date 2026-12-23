@@ -250,7 +250,7 @@ const bambooLeafTexture = () => paintedTexture('zen-bamboo-leaves', 512, (contex
 // The grove beyond the planted stalks, painted on a ring: stalks crowding
 // back into green shade under a ragged crown of leaves (clear above it).
 const groveTexture = () => {
-    const texture = paintedTexture('zen-grove-2', 1024, (context, size, random) => {
+    const texture = paintedTexture(`zen-grove-${SEASON.snow ? 'snow' : 'green'}`, 1024, (context, size, random) => {
         context.clearRect(0, 0, size, size)
         const crown = x => size * (0.16 + 0.05 * Math.sin(x / size * Math.PI * 2 * 3 + 1) + 0.03 * Math.sin(x / size * Math.PI * 2 * 11))
         const depth = context.createLinearGradient(0, size * 0.2, 0, size)
@@ -286,6 +286,20 @@ const groveTexture = () => {
                 context.translate(x + dx, y)
                 context.rotate(angle)
                 context.beginPath(); context.ellipse(length / 2, 0, length / 2, 1.4, 0, 0, Math.PI * 2); context.fill()
+                context.restore()
+            }
+        }
+        // A night's snow along the sprays, thickest on the crown.
+        if (SEASON.snow) for (let index = 0; index < 5200; index += 1) {
+            const x = random() * size
+            const y = crown(x) + Math.pow(random(), 1.9) * size * 0.5
+            const length = 5 + random() * 12
+            context.fillStyle = pick(random, ['#f4f8ff', '#dfe8f4', '#c4d2e4', '#ffffff'])
+            for (const dx of [-size, 0, size]) {
+                context.save()
+                context.translate(x + dx, y)
+                context.rotate((random() - 0.5) * 1.1 + 0.25)
+                context.beginPath(); context.ellipse(length / 2, 0, length / 2, 1.7, 0, 0, Math.PI * 2); context.fill()
                 context.restore()
             }
         }
