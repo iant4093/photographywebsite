@@ -68,27 +68,29 @@ const FIGURES = {
             },
             mound(0.12, 0.1, 0.026),
         ]) },
-    // A young woman's head, her hair knotted up, in marble.
-    bust: { ...MARBLE, scale: 1.3, box: [-0.235, 0.0, -0.19, 0.235, 0.62, 0.14], cell: 0.0118,
+    // An owl on a broken bough, looking straight at you.
+    owl: { ...MARBLE, scale: 1.2, box: [-0.24, -0.01, -0.19, 0.24, 0.79, 0.19], cell: 0.0152,
         field: (() => {
-            const hair = melt(0.02, [mass(0, 0.522, -0.034, 0.08, 0.072, 0.084), mass(0, 0.53, -0.135, 0.043, 0.04, 0.036), limb(0.066, 0.505, 0.012, 0.034, 0.405, -0.08, 0.019, 0.018), limb(-0.066, 0.505, 0.012, -0.034, 0.405, -0.08, 0.019, 0.018)])
-            const head = melt(0.02, [mass(0, 0.482, 0, 0.07, 0.09, 0.08), mass(0, 0.42, 0.03, 0.05, 0.055, 0.05), mass(0, 0.392, 0.062, 0.021, 0.018, 0.018),
-                ...both(side => mass(side * 0.038, 0.442, 0.05, 0.024, 0.024, 0.024))])
-            const features = melt(0.008, [limb(0, 0.492, 0.074, 0, 0.452, 0.096, 0.0095, 0.0135), mass(0, 0.499, 0.068, 0.05, 0.0085, 0.014), mass(0, 0.424, 0.078, 0.021, 0.0055, 0.0125), mass(0, 0.4135, 0.075, 0.017, 0.006, 0.0125)])
-            const sockets = both(side => mass(side * 0.028, 0.478, 0.089, 0.0175, 0.0105, 0.0135))
-            const eyes = both(side => mass(side * 0.028, 0.476, 0.0675, 0.0145, 0.0105, 0.012))
-            const chest = melt(0.05, [mass(0, 0.15, -0.02, 0.19, 0.1, 0.085), mass(0, 0.08, 0, 0.12, 0.09, 0.09), limb(0, 0.2, -0.02, 0, 0.38, 0, 0.056, 0.045), ...both(side => limb(0, 0.31, 0.03, side * 0.07, 0.4, -0.02, 0.016, 0.018))])
+            const body = melt(0.05, [mass(0, 0.335, -0.005, 0.142, 0.235, 0.118), mass(0, 0.565, 0.005, 0.138, 0.112, 0.108), ...both(side => limb(side * 0.075, 0.64, 0.03, side * 0.122, 0.745, 0.012, 0.034, 0.006))])
+            const wings = both(side => mass(side * 0.132, 0.345, -0.022, 0.046, 0.205, 0.098))
+            const tail = block(0, 0.1, -0.095, 0.055, 0.1, 0.018)
+            const eyes = both(side => mass(side * 0.056, 0.578, 0.098, 0.0245))
+            const beak = melt(0.012, [limb(0, 0.567, 0.108, 0, 0.535, 0.142, 0.017, 0.012), limb(0, 0.535, 0.142, 0, 0.502, 0.133, 0.011, 0.003)])
+            const toes = melt(0.008, both(side => [-0.024, 0, 0.024].map(spread => limb(side * 0.052 + spread * 0.5, 0.12, 0.05, side * 0.052 + spread, 0.075, 0.108, 0.013, 0.008))).flat())
+            const bough = melt(0.03, [limb(-0.225, 0.045, 0.02, 0.215, 0.06, 0.02, 0.046, 0.038), limb(0.1, 0.055, 0.02, 0.17, 0.135, -0.03, 0.022, 0.012), mass(0, 0, 0, 0.13, 0.024, 0.11)])
             return (x, y, z) => {
-                let face = head(x, y, z)
-                for (const socket of sockets) face = Math.max(face, -socket(x, y, z) - 0.003)
-                face = Math.min(face, eyes[0](x, y, z), eyes[1](x, y, z))
-                const f = features(x, y, z)
-                const h = Math.max(0.012 - Math.abs(face - f), 0) / 0.012
-                face = Math.min(face, f) - h * h * 0.003
-                // Waves combed back, and a mantle gathered over the shoulders.
-                const waves = hair(x, y, z) + 0.0032 * Math.sin(Math.atan2(x, y - 0.44) * 17 + z * 26)
-                const fold = y < 0.24 ? 0.007 * Math.sin((x * 0.9 + y * 1.3) * 62 + 3 * Math.sin(x * 9)) * smooth(0.24, 0.17, y) : 0
-                return Math.max(Math.min(face, waves, chest(x, y, z) - fold), 0.035 - y)
+                let d = body(x, y, z)
+                // Feathers: small and round down the breast, long and lapped on the wings.
+                const breast = smooth(0.02, 0.09, z) * smooth(0.49, 0.44, y) * smooth(0.13, 0.17, y)
+                if (breast > 0) { const row = y * 27; const shift = Math.floor(row) % 2 ? 0.5 : 0; d -= 0.0075 * breast * (1 - (row - Math.floor(row))) * Math.abs(Math.cos((x * 23 + shift) * Math.PI)) }
+                for (const wing of wings) { const w = wing(x, y, z); const row = y * 15 + Math.abs(z) * 5; d = Math.min(d, w - 0.008 * (1 - (row - Math.floor(row)))) }
+                // Each eye in a dish of feathers, ringed by a ridge.
+                if (z > 0.02) for (const side of [-1, 1]) {
+                    const [ex, ey] = [x - side * 0.058, y - 0.574]
+                    const r = Math.hypot(ex, ey)
+                    d += 0.014 * smooth(0.062, 0.03, r) - 0.009 * Math.exp(-(((r - 0.068) / 0.011) ** 2)) + 0.0016 * Math.sin(Math.atan2(ey, ex) * 18) * smooth(0.024, 0.034, r) * smooth(0.066, 0.056, r)
+                }
+                return Math.min(d, eyes[0](x, y, z), eyes[1](x, y, z), beak(x, y, z), tail(x, y, z) + 0.004 * Math.sin(x * 150), toes(x, y, z), bough(x, y, z) + 0.004 * Math.sin(y * 90 + z * 110 + 3 * Math.sin(x * 21)))
             }
         })() },
     // A hare sitting up, ears high, listening.
@@ -120,14 +122,33 @@ const FIGURES = {
             const cloth = melt(0.05, [mass(0.03, 0.605, 0, 0.055, 0.056, 0.055), limb(0.03, 0.61, 0, 0.13, 0.61, 0, 0.055, 0.06), limb(0.0, 0.58, 0.045, 0.06, 0.45, 0.066, 0.03, 0.02), limb(0.0, 0.58, -0.045, 0.06, 0.45, -0.066, 0.03, 0.02), limb(-0.03, 0.59, 0, -0.075, 0.5, 0, 0.045, 0.03)])
             return (x, y, z) => camera(man(x, y, z), box(x, y, z), front(x, y, z), lens(x, y, z), Math.max(bellows(x, y, z), 0.17 - x, x - 0.228) * 0.8, cloth(x, y, z) + 0.0055 * Math.sin(x * 74 + z * 60 + y * 20), mass(0.03, 0, 0, 0.27, 0.022, 0.125)(x, y, z))
         })() },
-    // A mother and her child, all one stone.
-    embrace: { ...MARBLE, scale: 1.24, box: [-0.25, 0, -0.17, 0.25, 0.7, 0.24], cell: 0.016,
-        field: melt(0.055, [
-            limb(0, 0.08, -0.02, -0.012, 0.4, -0.035, 0.115, 0.07), mass(-0.015, 0.45, -0.03, 0.115, 0.052, 0.058, 0.06), limb(-0.015, 0.47, -0.02, -0.005, 0.56, 0.005, 0.032, 0.03), mass(0.008, 0.61, 0.018, 0.047, 0.06, 0.054, -0.25), mass(-0.022, 0.628, -0.022, 0.042, 0.043, 0.046),
-            limb(-0.11, 0.45, -0.025, -0.19, 0.3, 0.05, 0.038, 0.033), limb(-0.19, 0.3, 0.05, -0.03, 0.215, 0.15, 0.033, 0.027), limb(0.09, 0.45, -0.025, 0.185, 0.33, 0.055, 0.038, 0.033), limb(0.185, 0.33, 0.055, 0.075, 0.24, 0.16, 0.033, 0.026),
-            limb(-0.075, 0.1, 0.0, -0.1, 0.17, 0.14, 0.08, 0.055), limb(-0.1, 0.17, 0.14, -0.095, 0.03, 0.17, 0.052, 0.04), limb(0.075, 0.1, 0.0, 0.1, 0.17, 0.14, 0.08, 0.055), limb(0.1, 0.17, 0.14, 0.095, 0.03, 0.17, 0.052, 0.04),
-            mass(0.03, 0.29, 0.1, 0.05, 0.075, 0.048, 0.25), mass(0.012, 0.405, 0.088, 0.036, 0.04, 0.038), mound(0.2, 0.2, 0.03),
-        ]) },
+    // A nautilus shell on its edge, its mouth open to the light.
+    nautilus: { ...MARBLE, scale: 1.52, shift: -0.06, box: [-0.22, 0, -0.14, 0.34, 0.62, 0.14], cell: 0.0135,
+        field: (() => {
+            const [grow, end] = [0.176, 13.4]
+            const stand = melt(0.03, [mass(0.02, 0, 0, 0.13, 0.024, 0.1), limb(0.0, 0.0, 0, 0.0, 0.09, 0, 0.04, 0.03)])
+            const [cx, cy] = [0, 0.285]
+            // Its tube winds outward, each turn lying in the groove of the last.
+            const whorls = (px, py, z, inset) => {
+                const [r, angle] = [Math.hypot(px, py), Math.atan2(py, px)]
+                let d = 1
+                for (let turn = angle; turn < end + 0.5; turn += Math.PI * 2) {
+                    const at = Math.min(turn, end)
+                    const middle = 0.0197 * Math.exp(grow * at)
+                    const off = turn > end ? (turn - end) * r : 0
+                    d = Math.min(d, Math.hypot(r - middle, z * 1.12, off) - middle * (0.565 + 0.014 * Math.sin(at * 17)) + inset)
+                }
+                return d
+            }
+            return (x, y, z) => {
+                const [px, py] = [x - cx, y - cy]
+                const shell = whorls(px, py, z, 0)
+                // The mouth, hollowed out a hand's breadth in.
+                const [mx, my] = [Math.cos(end) * 0.0197 * Math.exp(grow * end), Math.sin(end) * 0.0197 * Math.exp(grow * end)]
+                const mouth = melt(0.03, [mass(mx, my, 0, 0.086, 0.086, 0.076), mass(mx - Math.sin(end) * 0.08, my + Math.cos(end) * 0.08, 0, 0.104, 0.104, 0.094)])(px, py, z)
+                return Math.min(Math.max(shell, -mouth), stand(x, y, z))
+            }
+        })() },
     // A heron among reeds, on one leg.
     heron: { ...BRONZE, scale: 1.14, shift: -0.01, box: [-0.33, 0, -0.13, 0.34, 0.84, 0.13], cell: 0.0155,
         rods: [[-0.01, 0.02, 0.01, 0.012, 0.2, 0.01, 0.0065], [0.012, 0.2, 0.01, -0.02, 0.4, 0.01, 0.0075], [-0.01, 0.4, -0.02, 0.065, 0.27, -0.02, 0.0075], [0.065, 0.27, -0.02, -0.02, 0.22, -0.02, 0.0055], [0.165, 0.782, 0, 0.325, 0.762, 0, 0.0095], [0.105, 0.797, 0, 0.0, 0.822, 0, 0.0045],
@@ -198,7 +219,7 @@ const TONES = {
 }
 export function createMuseumFigure(name, plain = false) {
     const { field, box, cell, scale, shift = 0, rods = [], surface } = FIGURES[name]
-    const { points, faces } = skin(field, box, cell * (plain ? 2.8 : 1))
+    const { points, faces } = skin(field, box, cell * (plain ? 3.2 : 1))
     const { hollow, body, proud } = TONES[surface]
     const dressed = points.map(([x, y, z]) => {
         const e = 0.004

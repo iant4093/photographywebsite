@@ -6,6 +6,9 @@ export const BENCH_PALETTES = [
     { base: '#342126', cushion: '#7a2f3d', frame: '#6e4b38', rugOuter: '#3e282c', rugInner: '#5b3940', rugBorder: '#8a744f', rugCenter: '#48292f' },
     { base: '#252c31', cushion: '#3f6676', frame: '#5b4334', rugOuter: '#273137', rugInner: '#3f535d', rugBorder: '#9a8257', rugCenter: '#30444e' },
     { base: '#352d22', cushion: '#7d6540', frame: '#7a5a3f', rugOuter: '#393128', rugInner: '#5b4e3d', rugBorder: '#a28958', rugCenter: '#493d30' },
+    { base: '#222e25', cushion: '#3f6248', frame: '#5e4532', rugOuter: '#24332a', rugInner: '#46604a', rugBorder: '#b59a5c', rugCenter: '#2f4636' },
+    { base: '#2e2230', cushion: '#6e3a5c', frame: '#5c4038', rugOuter: '#35243a', rugInner: '#6a4560', rugBorder: '#b8975e', rugCenter: '#4a2c4c' },
+    { base: '#1f2d30', cushion: '#2f6a6c', frame: '#5b4334', rugOuter: '#1f3338', rugInner: '#3c676a', rugBorder: '#c0a468', rugCenter: '#28494e' },
 ]
 
 // One small atlas serves every salon rug: a 256 px tile per colourway and a

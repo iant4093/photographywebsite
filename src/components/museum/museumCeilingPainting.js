@@ -9,7 +9,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 // field has a painted roundel in its middle as well.
 const CELL = 192
 const EDGE = 0.4
-let atlas = null
+const atlases = new Map()
 
 // Under the borders, a roundel for the middle of a big field: a sun behind a
 // lens's iris, the moon's phases in a ring about it, and a wreath of rays.
@@ -49,15 +49,81 @@ function paintMedallion(context, x, y, r, { gold, leaf, star }) {
     context.fillStyle = '#f6e2a4'
     for (let ray = 0; ray < 16; ray += 1) leaf(...at(ray * Math.PI / 8, r * 0.13), ray * Math.PI / 8, r * (ray % 2 ? 0.1 : 0.17), r * 0.026)
 }
-export function museumCeilingAtlas() {
-    if (atlas) return atlas
+function paintRoundel(theme, context, x, y, r, tools) {
+    if (theme === 'stars') return paintMedallion(context, x, y, r, tools)
+    const { gold, bead, ground, figure, leaf, star, sow } = tools
+    const disc = (colour, radius, cx = x, cy = y) => { context.fillStyle = colour; context.beginPath(); context.arc(cx, cy, radius, 0, Math.PI * 2); context.fill() }
+    const ring = (colour, radius, width) => { context.strokeStyle = colour; context.lineWidth = width; context.beginPath(); context.arc(x, y, radius, 0, Math.PI * 2); context.stroke() }
+    const at = (angle, radius) => [x + Math.cos(angle) * radius, y + Math.sin(angle) * radius]
+    const spin = (count, draw) => { for (let step = 0; step < count; step += 1) draw(step * Math.PI * 2 / count, step) }
+    if (theme === 'leaves') {
+        // A laurel wreath tied with gold, a great open flower inside it.
+        ring('#7d6a34', r * 0.78, r * 0.02)
+        for (const [away, colour, turn] of [[0.86, '#7f9152', 0.55], [0.72, '#a9b56a', -0.55], [0.79, '#c8c07c', 0.1]]) spin(30, angle => { context.fillStyle = colour; leaf(...at(angle, r * away), angle + Math.PI / 2 + turn, r * 0.17, r * 0.045) })
+        spin(4, angle => { disc(gold, r * 0.05, ...at(angle, r * 0.79)); disc('#a83a44', r * 0.03, ...at(angle + 0.4, r * 0.7)); disc('#a83a44', r * 0.03, ...at(angle - 0.4, r * 0.7)) })
+        for (const [count, reach, wide, colour] of [[12, 0.55, 0.12, gold], [12, 0.46, 0.1, '#e9d9a6'], [8, 0.3, 0.1, '#c06a4c']]) spin(count, angle => { context.fillStyle = colour; leaf(x, y, angle + count * 0.13, r * reach, r * wide) })
+        disc(gold, r * 0.09)
+    } else if (theme === 'compass') {
+        // The winds: a rose of thirty-two points inside a graduated ring.
+        disc('#24407a', r * 0.92); ring(gold, r * 0.9, r * 0.035); ring('#e8dcb8', r * 0.8, r * 0.012); ring(gold, r * 0.68, r * 0.02)
+        spin(72, (angle, step) => { context.strokeStyle = '#e8dcb8'; context.lineWidth = r * 0.012; context.beginPath(); context.moveTo(...at(angle, r * 0.8)); context.lineTo(...at(angle, r * (step % 6 ? 0.76 : 0.7))); context.stroke() })
+        const point = (angle, reach, half, light, dark) => [[half, light], [-half, dark]].forEach(([side, colour]) => { context.fillStyle = colour; context.beginPath(); context.moveTo(x, y); context.lineTo(...at(angle + side, r * reach * 0.36)); context.lineTo(...at(angle, r * reach)); context.closePath(); context.fill() })
+        spin(16, angle => point(angle + Math.PI / 16, 0.4, 0.2, '#7f97c4', '#4a669e'))
+        spin(8, angle => point(angle + Math.PI / 8, 0.52, 0.36, '#e0b45e', '#94651f'))
+        spin(4, angle => point(angle + Math.PI / 4, 0.6, 0.5, '#d86a4a', '#8c3020'))
+        spin(4, angle => point(angle, 0.72, 0.58, '#f4ead0', '#c3a86c'))
+        disc(gold, r * 0.1); disc('#24407a', r * 0.06)
+        context.fillStyle = '#e8dcb8'; star(x, y - r * 0.84, r * 0.07)
+    } else if (theme === 'waves') {
+        // Breakers running round a ship's sun.
+        disc('#122c48', r * 0.92); ring(gold, r * 0.9, r * 0.03)
+        for (const [away, size, colour] of [[0.74, 0.15, '#3f7f94'], [0.56, 0.13, '#6fb0b6'], [0.4, 0.1, '#bfe0dc']]) spin(Math.round(away * 26), angle => {
+            const [cx, cy] = at(angle, r * away)
+            context.strokeStyle = colour; context.lineWidth = r * 0.03; context.lineCap = 'round'
+            context.beginPath()
+            for (let step = 0; step <= 22; step += 1) { const t = step / 22; const a = angle + Math.PI / 2 + 2.6 - t * 6.2; const reach = r * size * (0.12 + 0.95 * t); context[step ? 'lineTo' : 'moveTo'](cx + Math.cos(a) * reach, cy + Math.sin(a) * reach) }
+            context.stroke()
+        })
+        disc(gold, r * 0.25); disc('#f2dfa8', r * 0.21)
+        context.fillStyle = '#c8873a'; for (let ray = 0; ray < 16; ray += 1) leaf(...at(ray * Math.PI / 8, r * 0.06), ray * Math.PI / 8, r * 0.14, r * 0.025)
+        context.fillStyle = figure
+    } else if (theme === 'roses') {
+        // A rose window: petals within petals, and small roses round the rim.
+        ring(gold, r * 0.9, r * 0.03); ring(bead, r * 0.63, r * 0.015)
+        context.fillStyle = figure
+        spin(12, angle => { context.fillStyle = figure; sow(...at(angle, r * 0.765), r * 0.12) })
+        for (const [count, away, size, colour] of [[10, 0.38, 0.2, '#a8505e'], [8, 0.27, 0.18, '#cf7480'], [6, 0.16, 0.15, '#eaa2a6'], [4, 0.07, 0.1, '#f6d0cc']]) spin(count, angle => { disc('rgba(40,14,20,0.35)', r * size * 1.05, ...at(angle + count, r * away + 3)); disc(colour, r * size, ...at(angle + count, r * away)) })
+        disc(gold, r * 0.045)
+    } else {
+        // One great sun, a face of plain gold and rays long and curled.
+        ring(gold, r * 0.9, r * 0.03)
+        spin(48, (angle, step) => { context.fillStyle = step % 2 ? gold : '#f0c86a'; leaf(...at(angle, r * 0.3), angle + (step % 2 ? 0.16 : 0), r * (step % 4 ? 0.36 : 0.54), r * 0.035) })
+        disc('#7a4a1c', r * 0.355); disc('#f0c86a', r * 0.335); disc('#d89a3e', r * 0.25); disc(ground, r * 0.2)
+        spin(8, angle => { context.fillStyle = '#f6dfa0'; leaf(x, y, angle, r * 0.18, r * 0.05) })
+        disc(gold, r * 0.05)
+    }
+    return undefined
+}
+
+// Six ceilings to go with six colours of wall: each its own ground, its own
+// small figure sown over it, and its own roundel.
+const CEILINGS = {
+    stars: { ground: '#2b515b', gold: '#cfa152', bead: '#e8c883', figure: '#e0ba70' },
+    suns: { ground: '#5a1c26', gold: '#d8a850', bead: '#f0d08a', figure: '#e6b45c' },
+    leaves: { ground: '#4a2030', gold: '#cda04e', bead: '#e6c684', figure: '#a9b56a' },
+    compass: { ground: '#d8c9a4', gold: '#a9762c', bead: '#8a5a20', figure: '#33528f' },
+    waves: { ground: '#1b3a5c', gold: '#cda456', bead: '#ecd9a8', figure: '#8fc4c6' },
+    roses: { ground: '#2f4a40', gold: '#cfa256', bead: '#ecd2a0', figure: '#d98a94' },
+}
+export function museumCeilingAtlas(theme = 'stars') {
+    if (atlases.has(theme)) return atlases.get(theme)
+    const { ground, gold, bead, figure } = CEILINGS[theme]
     const canvas = document.createElement('canvas')
     canvas.width = CELL * 3
     canvas.height = CELL * 6
     const context = canvas.getContext('2d')
     const size = CELL * 3
-    const gold = '#cfa152'
-    context.fillStyle = '#2b515b'
+    context.fillStyle = ground
     context.fillRect(0, 0, size, size * 2)
     let seed = 31
     const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
@@ -70,7 +136,7 @@ export function museumCeilingAtlas() {
     context.strokeRect(12, 12, size - 24, size - 24)
     context.lineWidth = 4
     context.strokeRect(50, 50, size - 100, size - 100)
-    context.fillStyle = '#e8c883'
+    context.fillStyle = bead
     // Beads: a whole number to a cell, so edges meet however often they repeat.
     for (let at = CELL / 12; at < size; at += CELL / 6) for (const [x, y] of [[at, 35], [at, size - 35], [35, at], [size - 35, at]]) {
         if (Math.min(x, y, size - x, size - y) < 30) continue
@@ -99,14 +165,32 @@ export function museumCeilingAtlas() {
         for (const [x, y, angle, length] of [[66, 66, 0.785, 82], [84, 120, 2.4, 26], [120, 84, -0.85, 26]]) leaf(x, y, angle, length, 9)
         context.restore()
     }
-    context.fillStyle = '#e0ba70'
-    // One star to every cell that is not a corner.
-    star(size / 2, size / 2, 30)
-    for (const [x, y] of [[size / 2, 118], [size / 2, size - 118], [118, size / 2], [size - 118, size / 2]]) star(x, y, 20)
-    paintMedallion(context, size / 2, size * 1.5, size / 2 - 14, { gold, leaf, star })
-    atlas = new THREE.CanvasTexture(canvas)
+    context.fillStyle = figure
+    const dot = (x, y, r) => { context.beginPath(); context.arc(x, y, r, 0, Math.PI * 2); context.fill() }
+    const figures = {
+        stars: star, compass: (x, y, r) => { star(x, y, r); context.save(); context.fillStyle = gold; dot(x, y, r * 0.2); context.restore() },
+        suns: (x, y, r) => { dot(x, y, r * 0.42); for (let ray = 0; ray < 12; ray += 1) leaf(x + Math.cos(ray * 0.5236) * r * 0.5, y + Math.sin(ray * 0.5236) * r * 0.5, ray * 0.5236, r * 0.5, r * 0.1) },
+        leaves: (x, y, r) => { for (const [turn, long] of [[-1.57, 1.1], [-2.5, 0.85], [-0.64, 0.85], [1.57, 0.7]]) leaf(x, y + r * 0.2, turn, r * long, r * 0.3); context.save(); context.fillStyle = gold; dot(x, y + r * 0.2, r * 0.14); context.restore() },
+        waves: (x, y, r) => {
+            // A scallop: ribs fanned from the hinge.
+            for (let rib = -3; rib <= 3; rib += 1) leaf(x, y + r * 0.7, -Math.PI / 2 + rib * 0.33, r * (1.5 - Math.abs(rib) * 0.1), r * 0.17)
+        },
+        roses: (x, y, r) => {
+            for (let petal = 0; petal < 5; petal += 1) dot(x + Math.cos(petal * 1.257 - 1.57) * r * 0.42, y + Math.sin(petal * 1.257 - 1.57) * r * 0.42, r * 0.34)
+            context.save(); context.fillStyle = bead; dot(x, y, r * 0.2); context.fillStyle = '#7f9a6a'
+            for (let tip = 0; tip < 5; tip += 1) leaf(x + Math.cos(tip * 1.257 - 0.94) * r * 0.6, y + Math.sin(tip * 1.257 - 0.94) * r * 0.6, tip * 1.257 - 0.94, r * 0.5, r * 0.13)
+            context.restore()
+        },
+    }
+    const sow = figures[theme]
+    // One to every cell that is not a corner.
+    sow(size / 2, size / 2, 30)
+    for (const [x, y] of [[size / 2, 118], [size / 2, size - 118], [118, size / 2], [size - 118, size / 2]]) sow(x, y, 20)
+    paintRoundel(theme, context, size / 2, size * 1.5, size / 2 - 14, { ...CEILINGS[theme], leaf, star, sow })
+    const atlas = new THREE.CanvasTexture(canvas)
     atlas.colorSpace = THREE.SRGBColorSpace
     atlas.anisotropy = 8
+    atlases.set(theme, atlas)
     return atlas
 }
 
@@ -182,8 +266,13 @@ export function createMuseumFriezeGeometry(friezes) {
     return merged
 }
 
-let paint = null
-export function museumCeilingPaint() {
-    const map = museumCeilingAtlas()
-    return paint ??= new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffe2b8', emissiveIntensity: 0.32, roughness: 0.75 })
+const paints = new Map()
+export function museumCeilingPaint(theme = 'stars') {
+    if (!paints.has(theme)) {
+        const map = museumCeilingAtlas(theme)
+        paints.set(theme, new THREE.MeshStandardMaterial({ map, emissiveMap: map, emissive: '#ffe2b8', emissiveIntensity: theme === 'compass' ? 0.2 : 0.32, roughness: 0.75 }))
+    }
+    return paints.get(theme)
 }
+// The ceiling that goes with a wall's colour (museumRoomCharacter.js, albumBayDye).
+export const museumCeilingFor = dye => ({ green: 'leaves', blue: 'compass', plum: 'roses', teal: 'waves', ochre: 'suns' })[dye] ?? 'stars'

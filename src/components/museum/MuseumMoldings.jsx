@@ -1,11 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { useThree } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
+import { museumTouch } from '../../utils/museumLayers'
 import * as THREE from 'three'
 import {
     museumAlbumMoldingLayout,
     museumHallMoldingLayout,
     museumMoldingGeometry,
     museumMoldingMatrix,
+    museumPlainMolding,
     museumRoomMedallions,
     museumRoomMoldingLayout,
 } from '../../utils/museumMoldings'
@@ -109,12 +111,15 @@ export function MoldingBatch({ geometry, items, color = '#bbae99', capacity }) {
 function BatchedMoldings({ name, parts }) {
     const group = useRef(null)
     const batch = useRef(null)
+    const distant = useRef({ pieces: [], looked: null })
+    const drawnPlain = useRef(new Set())
     const spec = JSON.stringify(parts.map(part => [part.geometry, Math.max(1, part.capacity ?? part.items.length)]))
     // Created and disposed in one effect, so a remount (or StrictMode's
     // double run) never reuses a disposed mesh.
     useLayoutEffect(() => {
         const entries = JSON.parse(spec)
-        const names = [...new Set(entries.map(([geometry]) => geometry))]
+        const drawn = [...new Set(entries.map(([geometry]) => geometry))]
+        const names = [...drawn, ...drawn.map(museumPlainMolding).filter(Boolean)]
         const vertices = names.reduce((sum, geometry) => sum + batchGeometry(geometry).getAttribute('position').count, 0)
         const instances = entries.reduce((sum, [, capacity]) => sum + capacity, 0)
         const mesh = new THREE.BatchedMesh(instances, vertices, vertices, BATCHED_MOLDING_MATERIAL)
@@ -154,7 +159,26 @@ function BatchedMoldings({ name, parts }) {
         })
         mesh.computeBoundingBox()
         mesh.computeBoundingSphere()
+        // Which pieces have a plain version, and where they are.
+        drawnPlain.current.clear()
+        distant.current = { looked: null, pieces: parts.flatMap((part, index) => (ids[`${part.geometry}*`] === undefined ? [] : part.items.map((item, slot) => {
+            const at = museumMoldingMatrix(item, matrix).elements
+            return { id: slots[index][slot], x: at[12], z: at[14], near: ids[part.geometry], far: ids[`${part.geometry}*`] }
+        }))) }
     }, [parts, spec])
+    useFrame(({ camera }) => {
+        const { pieces, looked } = distant.current
+        if (!batch.current || !pieces.length || (looked && Math.hypot(looked[0] - camera.position.x, looked[1] - camera.position.z) < 1)) return
+        distant.current.looked = [camera.position.x, camera.position.z]
+        const reach = museumTouch() ? 9 : 14
+        for (const piece of pieces) {
+            const plain = Math.hypot(piece.x - camera.position.x, piece.z - camera.position.z) > reach
+            if (plain === drawnPlain.current.has(piece.id)) continue
+            if (plain) drawnPlain.current.add(piece.id)
+            else drawnPlain.current.delete(piece.id)
+            batch.current.mesh.setGeometryIdAt(piece.id, plain ? piece.far : piece.near)
+        }
+    })
     return <group ref={group} />
 }
 

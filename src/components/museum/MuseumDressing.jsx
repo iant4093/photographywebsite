@@ -26,6 +26,7 @@ import { BENCH_PALETTES, createMuseumRugGeometry, museumHallCarpetTexture, MUSEU
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
 import { createMuseumPalmFrond, MUSEUM_PLANT_FORM, MUSEUM_PLANT_FLOWERS, MUSEUM_PLANT_UPRIGHTS, museumPalmFronds, museumPlantInnerLeaves, museumPlantLeaves } from '../../utils/museumPlants'
 import { shareTextureImage } from '../../utils/museumTextureShare'
+import { museumRoomCharacter } from '../../utils/museumRoomCharacter'
 import { museumHallWallDressing } from '../../utils/museumRoomDressing'
 import { createMuseumBenchGeometry } from '../../utils/museumFurnitureGeometry'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
@@ -1075,6 +1076,13 @@ function LobbyEntrance({ LabelPlane }) {
 // points from the wall plate into the hall; right-hand sconces turn half a
 // revolution (the parts are symmetric across the arm), never mirror, so
 // instanced winding and normals stay valid.
+const PLAIN_SCONCE_GEOMETRY = (() => {
+    const parts = [new THREE.CylinderGeometry(0.07, 0.2, 0.08, 7, 1).rotateZ(-Math.PI / 2).translate(0.04, 3.6, 0), new THREE.BoxGeometry(0.36, 0.035, 0.035).translate(0.2, 3.47, 0), new THREE.CylinderGeometry(0.08, 0.02, 0.24, 6, 1).translate(0.39, 3.56, 0),
+        new THREE.TorusGeometry(0.302, 0.012, 3, 10).rotateX(Math.PI / 2).translate(0.39, 4.032, 0)].map(part => part.toNonIndexed())
+    const geometry = mergeGeometries(parts, false)
+    parts.forEach(part => part.dispose())
+    return geometry
+})()
 const SCONCE_BRASS_GEOMETRY = (() => {
     const lathe = (rows, segments) => new THREE.LatheGeometry(rows.map(([radius, y]) => new THREE.Vector2(radius, y)), segments)
     // Stepped rosette on the wall (turned about +x), a swan-neck arm and a
@@ -1121,11 +1129,34 @@ const SCONCE_SHADE_GEOMETRY = (() => {
     return shade
 })()
 
+const SCONCE_AT = new THREE.Matrix4()
 export function InstancedWallSconces({ placements }) {
     const glows = useMemo(() => museumSconceGlows(placements), [placements])
     const brass = useRef(null)
+    const plain = useRef(null)
     const shades = useRef(null)
     const bulbs = useRef(null)
+    // Near fittings are drawn in full, the rest plainly; sorted out again whenever the visitor has moved a little.
+    const looked = useRef(null)
+    useFrame(({ camera }) => {
+        const [x, z] = [camera.position.x, camera.position.z]
+        if (looked.current && Math.hypot(looked.current[0] - x, looked.current[1] - z) < 0.8) return
+        looked.current = [x, z]
+        const reach = museumTouch() ? 6 : 11
+        const counts = [0, 0]
+        for (const placement of placements) {
+            const mount = museumSconceMount(placement)
+            const far = Math.hypot(mount.x - x, mount.z - z) > reach ? 1 : 0
+            SCONCE_AT.makeRotationY(Math.atan2(-mount.normal[1], mount.normal[0])).setPosition(mount.x, 0, mount.z)
+            const mesh = far ? plain.current : brass.current
+            mesh.setMatrixAt(counts[far], SCONCE_AT)
+            counts[far] += 1
+        }
+        for (const [index, mesh] of [brass.current, plain.current].entries()) {
+            mesh.count = counts[index]
+            mesh.instanceMatrix.needsUpdate = true
+        }
+    })
 
     useEffect(() => {
         const matrix = new THREE.Matrix4()
@@ -1146,6 +1177,7 @@ export function InstancedWallSconces({ placements }) {
             bulbs.current?.setMatrixAt(index, matrix)
             scale.set(1, 1, 1)
         })
+        looked.current = null
         for (const mesh of [brass.current, shades.current, bulbs.current]) {
             if (!mesh) continue
             mesh.instanceMatrix.needsUpdate = true
@@ -1165,11 +1197,14 @@ export function InstancedWallSconces({ placements }) {
                     brass; the standard model skips its second specular lobe. */}
                 <meshStandardMaterial color={LAMP_BRASS} metalness={0.76} roughness={0.28} {...FINISH.brass} />
             </instancedMesh>
+            <instancedMesh ref={plain} args={[PLAIN_SCONCE_GEOMETRY, undefined, placements.length]} frustumCulled={false}>
+                <meshStandardMaterial color={LAMP_BRASS} metalness={0.76} roughness={0.28} {...FINISH.brass} />
+            </instancedMesh>
             <instancedMesh ref={shades} args={[SCONCE_SHADE_GEOMETRY, undefined, placements.length]} frustumCulled={false}>
                 <meshPhysicalMaterial color="#f3dfbd" emissive="#d99d51" emissiveIntensity={0.7} transparent opacity={0.84} roughness={0.45} side={THREE.DoubleSide} {...FINISH.silk} />
             </instancedMesh>
             <instancedMesh ref={bulbs} args={[undefined, undefined, placements.length]} renderOrder={4} frustumCulled={false}>
-                <sphereGeometry args={[1, 12, 8]} />
+                <sphereGeometry args={[1, 9, 6]} />
                 <meshBasicMaterial color="#ffd49b" toneMapped={false} />
             </instancedMesh>
             <MuseumGlows glows={glows} />
@@ -1194,12 +1229,12 @@ export function MuseumBayGarlands({ bay, height }) {
 
 // A room's own furniture and exhibits live in its interior group, so they
 // leave the render list whenever its curtain is closed.
-export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room, roomIndex, materials, shadowsEnabled }) {
-    const roomLayout = useMemo(() => ({ rooms: [room] }), [room])
+export const MuseumRoomFurnishings = memo(function MuseumRoomFurnishings({ room, materials, shadowsEnabled }) {
+    const roomLayout = useMemo(() => ({ rooms: [{ ...room, benchVariant: museumRoomCharacter(room).rug }] }), [room])
     const [look] = useState(garlandLook)
     return <>
         <InstancedPlants plants={room.plants} materials={materials} castDynamicShadows={shadowsEnabled} />
-        <InstancedRoomBenches rooms={roomLayout.rooms} paletteOffset={roomIndex} materials={materials} castDynamicShadows={shadowsEnabled} />
+        <InstancedRoomBenches rooms={roomLayout.rooms} materials={materials} castDynamicShadows={shadowsEnabled} />
         <ReadingRoomDetails layout={roomLayout} />
         {room.displays?.length > 0 && <MuseumDisplayBatch displays={room.displays} materials={materials} />}
         <MuseumRoomWallDressing room={room} Sconces={InstancedWallSconces} />

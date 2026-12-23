@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
+import { layeredIndex, museumTouch } from '../../utils/museumLayers'
 import { MUSEUM_TAPESTRY } from '../../utils/museumRoomDressing'
 
 // Woven hangings for the walls that carry no pictures: the four seasons of one
@@ -357,7 +358,10 @@ export function createMuseumTapestryGeometry(hangings, prints = []) {
     const { width, height } = MUSEUM_TAPESTRY
     const parts = []
     const turn = new THREE.Matrix4()
-    for (const { position, facing, design } of hangings) {
+    const spans = []
+    const drawn = () => parts.reduce((sum, part) => sum + part.index.count, 0)
+    for (const { position, facing, design } of hangings) for (const plain of [false, true]) {
+        const from = drawn()
         const place = turn.makeRotationY(facing).setPosition(...position).clone()
         const sheet = (columns, rows, shape) => {
             const plane = new THREE.PlaneGeometry(1, 1, columns, rows)
@@ -380,13 +384,13 @@ export function createMuseumTapestryGeometry(hangings, prints = []) {
         const fold = (u, v) => 0.05 + 0.02 * (0.35 + v) * Math.sin(u * 13 + design * 2 + v * 0.8)
         const lit = (u, v) => 0.98 + 0.34 * Math.cos(u * 13 + design * 2 + v * 0.8) * (0.35 + v) * 0.6
         const corner = [(design % 2) * CELL[0], Math.floor(design / 2) * CELL[1]]
-        sheet(16, 6, (u, v) => ({ at: [(u - 0.5) * width, -0.07 - v * height, fold(u, v)], uv: [corner[0] + u * CELL[0], corner[1] + v * CELL[1]], shade: lit(u, v), hang: v }))
+        sheet(plain ? 4 : 16, plain ? 1 : 6, (u, v) => ({ at: [(u - 0.5) * width, -0.07 - v * height, fold(u, v)], uv: [corner[0] + u * CELL[0], corner[1] + v * CELL[1]], shade: lit(u, v), hang: v }))
         const gold = [SHEET[0] * 0.25, PRINTS - FOOT / 2]
         const wood = [SHEET[0] * 0.75, PRINTS - FOOT / 2]
         // Knotted fringe: every other thread in shadow, their ends uneven.
-        sheet(30, 1, (u, v) => {
+        sheet(plain ? 6 : 30, 1, (u, v) => {
             const thread = Math.round(u * 30)
-            return { at: [(u - 0.5) * width, -0.06 - height - v * (0.13 - 0.05 * (thread % 2)), fold(u, 1) + 0.008], uv: gold, shade: (thread % 2 ? 0.35 : 1.25) * (v > 0.5 ? 0.8 : 1), hang: 1 }
+            return { at: [(u - 0.5) * width, -0.06 - height - v * (0.13 - 0.05 * (plain ? 0.5 : thread % 2)), fold(u, 1) + 0.008], uv: gold, shade: plain ? 0.8 : (thread % 2 ? 0.35 : 1.25) * (v > 0.5 ? 0.8 : 1), hang: 1 }
         })
         const solid = (geometry, uv, shade) => {
             const count = geometry.getAttribute('position').count
@@ -396,11 +400,14 @@ export function createMuseumTapestryGeometry(hangings, prints = []) {
             geometry.setAttribute('hang', new THREE.BufferAttribute(new Float32Array(count), 1))
             parts.push(geometry.applyMatrix4(place))
         }
-        solid(new THREE.CylinderGeometry(0.032, 0.032, width + 0.26, 6).rotateZ(Math.PI / 2).translate(0, 0, 0.06), wood, 0.9)
-        for (const side of [-1, 1]) solid(new THREE.SphereGeometry(0.062, 7, 4).translate(side * (width / 2 + 0.17), 0, 0.06), gold, 1.1)
-        for (let tab = 0; tab < 6; tab += 1) solid(new THREE.CylinderGeometry(0.039, 0.039, 0.13, 5, 1, true).rotateZ(Math.PI / 2).translate(((tab + 0.5) / 6 - 0.5) * width, 0, 0.06), gold, 0.95)
+        solid(new THREE.CylinderGeometry(0.032, 0.032, width + 0.26, plain ? 3 : 6).rotateZ(Math.PI / 2).translate(0, 0, 0.06), wood, 0.9)
+        if (!plain) for (const side of [-1, 1]) solid(new THREE.SphereGeometry(0.062, 7, 4).translate(side * (width / 2 + 0.17), 0, 0.06), gold, 1.1)
+        if (!plain) for (let tab = 0; tab < 6; tab += 1) solid(new THREE.CylinderGeometry(0.039, 0.039, 0.13, 5, 1, true).rotateZ(Math.PI / 2).translate(((tab + 0.5) / 6 - 0.5) * width, 0, 0.06), gold, 0.95)
+        if (plain) spans.at(-1).far = [from, drawn() - from]
+        else spans.push({ x: position[0], z: position[2], near: [from, drawn() - from] })
     }
     for (const { position, yaw, tilt, size, portrait, picture } of prints) {
+        const from = drawn()
         const print = new THREE.PlaneGeometry(...size)
         const uvs = print.getAttribute('uv')
         const [w, h] = portrait ? TALL : WIDE
@@ -409,9 +416,13 @@ export function createMuseumTapestryGeometry(hangings, prints = []) {
         print.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12).fill(1.25), 3))
         print.setAttribute('hang', new THREE.BufferAttribute(new Float32Array(4), 1))
         parts.push(print.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-tilt, yaw, 0, 'YXZ')).setPosition(...position)))
+        const span = [from, drawn() - from]
+        spans.push({ x: position[0], z: position[2], near: span, far: span })
     }
-    const geometry = mergeGeometries(parts, false)
+    const joined = mergeGeometries(parts, false)
     parts.forEach(part => part.dispose())
+    const geometry = joined.toNonIndexed()
+    joined.dispose()
     geometry.computeBoundingSphere()
-    return geometry
+    return { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 8 : 13) }
 }

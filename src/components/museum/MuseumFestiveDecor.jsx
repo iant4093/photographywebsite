@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useMemo } from 'react'
 import * as THREE from 'three'
 import { museumTouch } from '../../utils/museumLayers'
 import { MUSEUM_DIMENSIONS } from '../../utils/museumLayout'
@@ -93,7 +93,10 @@ const FOOT = {
 
 function dress(plants, look, plain, phone = false) {
     const random = seeded(1225)
-    const [green, trim, lights] = [[], [], []]
+    // In four lots (each tree, round the doors, and along the walls), so that whatever is behind you is not drawn.
+    const lots = { left: [[], []], right: [[], []], doors: [[], []], walls: [[], []] }
+    let [green, trim] = lots.doors
+    const lights = []
     const light = (x, y, z) => lights.push(x, y, z)
     const { ribbon, berries, fruit } = garlandColours(look)
     const sprigs = garlandSprigs(look)
@@ -105,6 +108,7 @@ function dress(plants, look, plain, phone = false) {
     const [pot, band] = POTS[look]
     const needles = look === 'festive' || look === 'winter'
     plants.forEach(({ position: [px, , pz] }, number) => {
+        ;[green, trim] = px < 0 ? lots.left : lots.right
         const put = (geometry, colour, matrix) => trim.push(tinted(geometry, colour, compose([px, 0, pz]).multiply(matrix)))
         put(new THREE.CylinderGeometry(0.27, 0.2, 0.4, plain ? 8 : 24), pot, compose([0, 0.2, 0]))
         put(new THREE.CylinderGeometry(0.262, 0.262, 0.05, plain ? 8 : 24), band, compose([0, 0.33, 0]))
@@ -146,6 +150,7 @@ function dress(plants, look, plain, phone = false) {
         }
         if (needles) for (const cross of [0, Math.PI / 2]) put(star().translate(0, 0, -0.006), look === 'festive' ? '#ffd566' : '#e6eef6', compose([0, TREE.high + 0.09, 0], [0, Math.atan2(-px, -6) + cross, 0]))
     })
+    ;[green, trim] = lots.doors
     // Round the front doors, looped over their head.
     const door = [[-2.46, 0.5, 0], [-2.46, 1.8, 0], [-2.45, 3.2, 0], [-2.42, 4.45, 0], [-2.3, 4.72, 0], [-1.6, 4.5, 0], [-0.8, 4.5, 0], [0, 4.74, 0], [0.8, 4.5, 0], [1.6, 4.5, 0], [2.3, 4.72, 0], [2.42, 4.45, 0], [2.45, 3.2, 0], [2.46, 1.8, 0], [2.46, 0.5, 0]]
         .map(([x, y]) => [x, y, Z - 0.23])
@@ -158,6 +163,7 @@ function dress(plants, look, plain, phone = false) {
     }
     bow(trim, [0, 4.74, Z - 0.36], 0.17, Math.PI, ribbon, sides)
     for (const side of [-1, 1]) bow(trim, [side * 2.32, 4.72, Z - 0.36], 0.13, Math.PI, ribbon, sides)
+    ;[green, trim] = lots.walls
     // In swags along the front of the reception desk, under its cornice.
     const desk = createMuseumReceptionDesk()
     const front = desk.position[2] + 0.64
@@ -172,6 +178,7 @@ function dress(plants, look, plain, phone = false) {
         }
     }
     for (let end = 0; end <= 4; end += 1) bow(trim, [(end - 2) * 1.04, counter + 0.02, front + 0.07], 0.085, 0, ribbon, sides)
+    ;[green, trim] = lots.doors
     // A wreath over each notice board.
     for (const side of [-1, 1]) {
         const [x, y, z] = [side * 3.65, 3.42, Z - 0.21]
@@ -185,6 +192,7 @@ function dress(plants, look, plain, phone = false) {
         }
         bow(trim, [x, y - 0.36, z - 0.1], 0.14, Math.PI, ribbon, sides)
     }
+    ;[green, trim] = lots.walls
     // Greenery along the walls under the cornice (over the strings of lights, garlandPositions), a bow where the swags meet.
     const wallX = MUSEUM_DIMENSIONS.hallHalfWidth - MUSEUM_DIMENSIONS.hallWallThickness / 2 - GARLAND.inset + 0.02
     const lobbyFront = Z - 0.7
@@ -198,21 +206,25 @@ function dress(plants, look, plain, phone = false) {
     const glow = new THREE.BufferGeometry()
     glow.setAttribute('position', new THREE.Float32BufferAttribute(lights, 3))
     glow.computeBoundingSphere()
-    return { green: merged(green), trim: merged(trim), glow }
+    return { ...Object.fromEntries(Object.entries(lots).map(([name, lot]) => [name, lot.map(merged)])), glow }
 }
 
 export default function MuseumFestiveDecor({ plants, look }) {
-    const build = useCallback(() => {
+    const lots = useMemo(() => {
         // (Phones keep the plain copy until they are nearly among it.)
         const [near, far] = [dress(plants, look, false, museumTouch()), dress(plants, look, true)]
-        const layers = part => {
-            const layered = layeredGeometry([{ x: 0, z: 9.5, near: [[near[part], HERE]], far: [[far[part], HERE]] }], museumTouch() ? 8 : 15)
-            near[part].dispose()
-            far[part].dispose()
-            return layered
+        const none = new THREE.BufferGeometry()
+        const lot = (name, x, z, glow = none) => {
+            const [green, trim] = [0, 1].map(part => {
+                const layered = layeredGeometry([{ x, z, near: [[near[name][part], HERE]], far: [[far[name][part], HERE]] }], museumTouch() ? 8 : 15)
+                near[name][part].dispose()
+                far[name][part].dispose()
+                return layered
+            })
+            return [name, () => ({ green, trim, glow })]
         }
         far.glow.dispose()
-        return { green: layers('green'), trim: layers('trim'), glow: near.glow }
+        return [lot('doors', 0, 13, near.glow), lot('walls', 0, 8), lot('left', -3.6, 11.1), lot('right', 3.6, 11.1)]
     }, [look, plants])
-    return <Hung name="museum-festive-decor" look={look} build={build} />
+    return lots.map(([name, build]) => <Hung key={name} name={`museum-festive-${name}`} look={look} build={build} lit={name === 'doors'} />)
 }

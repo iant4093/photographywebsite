@@ -422,7 +422,20 @@ function cached(key, build) {
     return geometry
 }
 
+// Plain versions of the mouldings overhead, for down the hall: every third line
+// of the profile, and half the steps round.
+const PLAIN_MOLDINGS = {
+    hallRib: () => createVaultRibGeometry(thinned(HALL_RIB_PROFILE), 12),
+    vaultCofferRib: () => createVaultRibGeometry(thinned(COFFER_RIB_PROFILE), 9),
+    hallArchivolt: () => createHallArchivoltGeometry(true),
+    rosette: () => turnedGeometry([[-0.01, ROSETTE.radius, SHADE], [0.05, 0.1, 1], [ROSETTE.drop, 0, 1.06]], 0, 6),
+    vaultMedallion: () => createVaultMedallionGeometry(true),
+}
+const thinned = profile => profile.filter((_, index) => index % 3 === 0 || index === profile.length - 1)
+export const museumPlainMolding = name => (PLAIN_MOLDINGS[name] ? `${name}*` : null)
+
 export function museumMoldingGeometry(name) {
+    if (name.endsWith('*')) return cached(name, PLAIN_MOLDINGS[name.slice(0, -1)])
     switch (name) {
     case 'base': return cached(name, () => straightMoldingGeometry(BASE_PROFILE))
     case 'skirting': return cached(name, () => straightMoldingGeometry(SKIRTING_PROFILE))
@@ -559,14 +572,14 @@ function mergeParts(parts) {
     return geometry
 }
 
-function createHallArchivoltGeometry() {
+function createHallArchivoltGeometry(plain = false) {
     const radius = MUSEUM_DIMENSIONS.doorwayWidth / 2
     const offset = HALL_ARCHIVOLT.radiusOffset
-    const band = sweepMoldingProfile(ARCHIVOLT_PROFILE, archMoldingPieces({
+    const band = sweepMoldingProfile(plain ? thinned(ARCHIVOLT_PROFILE) : ARCHIVOLT_PROFILE, archMoldingPieces({
         radius: radius + offset,
         rise: MUSEUM_PORTAL.rise + offset,
         springY: MUSEUM_PORTAL.springHeight,
-        segments: 34,
+        segments: plain ? 14 : 34,
     }))
     band.translate(0, 0, MUSEUM_PORTAL.depth)
     const keystone = createKeystone({
@@ -704,14 +717,14 @@ function medallionProfile() {
     ]
 }
 
-function createFlatMedallionGeometry() {
-    return turnedGeometry(medallionProfile(), MEDALLION.inner, 32)
+function createFlatMedallionGeometry(plain = false) {
+    return turnedGeometry(plain ? thinned(medallionProfile()) : medallionProfile(), MEDALLION.inner, plain ? 14 : 32)
 }
 
 // The vault medallion follows the barrel: each vertex drops by the vault's
 // fall at its x, so the ring seats without a gap. Local origin at the crown.
-function createVaultMedallionGeometry() {
-    const geometry = createFlatMedallionGeometry()
+function createVaultMedallionGeometry(plain = false) {
+    const geometry = createFlatMedallionGeometry(plain)
     const positions = geometry.getAttribute('position')
     const crown = museumVaultHeightAt(0)
     for (let index = 0; index < positions.count; index += 1) {

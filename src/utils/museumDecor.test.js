@@ -146,7 +146,7 @@ describe('distributed gallery displays', () => {
                 const geometry = createMuseumDisplayPartGeometry(figure, plain)
                 geometry.computeBoundingBox()
                 const { min, max } = geometry.boundingBox
-                expect(min.y).toBeLessThan(figure.shape === 'figure:bust' ? 1.42 : 1.285)
+                expect(min.y).toBeLessThan(1.285)
                 expect(max.y).toBeLessThan(2.26)
                 expect(max.y).toBeGreaterThan(1.95)
                 expect(Math.max(-min.x, max.x)).toBeLessThan(0.47)
@@ -273,9 +273,10 @@ describe('distributed gallery displays', () => {
         // marble urn and armillary sphere among the sculptures, 41k; roses
         // of separate rounded petals and leather-bound books, 65k over every room
         // at once (closed rooms are not drawn: 5 to 10% more in any one view).
-        // and modelled figures on the plinths (7k each), 45k. Only what is
+        // and modelled figures on the plinths (7k each), 45k,
+        // and a globe, a ship or a silver cup on a room's console, 3k. Only what is
         // within a few steps is drawn in full: the rest is the plain copy.
-        expect(triangles).toBeLessThan(275_000)
+        expect(triangles).toBeLessThan(285_000)
         expect(plain).toBeLessThan(triangles * 0.32)
         const enormous = layoutFor([1000])
         expect(museumGalleryDisplays(enormous).filter(display => display.kind === 'reading-stand')).toHaveLength(4)

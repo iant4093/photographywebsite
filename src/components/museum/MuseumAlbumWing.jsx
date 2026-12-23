@@ -12,6 +12,7 @@ import { InstancedPlants, InstancedRoomBenches, InstancedWallSconces, MuseumDisp
 import { MuseumExhibitProps, MuseumPlantRustle } from './MuseumGalleryProps'
 import MuseumChandeliers from './MuseumChandeliers'
 import { MuseumDecalSet } from './MuseumDecals'
+import { museumCeilingFor } from './museumCeilingPainting'
 import { MuseumLunette } from './MuseumHallWindow'
 import { MuseumWingWallDressing } from './MuseumWallDressing'
 import { museumAlbumWingDecals } from '../../utils/museumDecals'
@@ -266,6 +267,7 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
     const h = wing.height
     const previous = wing.bays[index - 1]
     const last = index === wing.bays.length - 1
+    const next = !last
     const dye = albumBayDye(index, wing.bays.length)
     // Skirting, wainscot, crown and arch joinery are wing-level moulding
     // batches (MuseumAlbumWingMoldings): one draw each for every built bay.
@@ -280,8 +282,8 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
         const band = (position, facing, length) => ({ position, facing, length, height: high - low })
         const y = (low + high) / 2
         return [...[-1, 1].map(side => band([side * (w / 2 - 0.014), y, z], -side * Math.PI / 2, d - 0.3)),
-            ...(previous ? [band([0, y, bay.front - 0.134], Math.PI, w - 0.06), band([0, y, bay.front + 0.134], 0, previous.width - 0.06)] : [])]
-    }, [bay.front, d, h, previous, w, z])
+            ...(previous ? [band([0, y, bay.front - 0.134], Math.PI, w - 0.06)] : []), ...(next ? [band([0, y, bay.back + 0.134], 0, w - 0.06)] : [])]
+    }, [bay.back, bay.front, d, h, next, previous, w, z])
     // Mirrored in the boards: the chandelier, and the lamps over the prints.
     const lamps = useMemo(() => ({ axis: 'z', rows: [
         { at: 0, y: h - 1.36, size: 0.95, gain: 0.9, along: [z] },
@@ -294,8 +296,8 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
             <Floor materials={materials} color="#96816e" width={w} depth={d} centerX={0} centerZ={z} lamps={lamps} />
         </mesh>
         <ArchitectureBatch items={ceiling} roughness={0.8} />
-        <MuseumCeilingPaintings fields={paintings} />
-        <MuseumFrieze friezes={friezes} />
+        <MuseumCeilingPaintings fields={paintings} theme={museumCeilingFor(dye)} />
+        <MuseumFrieze friezes={friezes} theme={museumCeilingFor(dye)} />
         {[-1, 1].map(side => <SalonWall key={side} bay={bay} side={side} wing={wing} materials={materials} Wallpaper={Wallpaper} dye={dye} />)}
         {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} dyes={[dye, albumBayDye(index - 1, wing.bays.length)]} />
             : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} dye={dye} />}
