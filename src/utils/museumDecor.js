@@ -122,6 +122,24 @@ function keepsake(put, kind) {
             }
             place([x + 0.02, 0.165 + tall, 0], [0.045, 0.014, 0.002], '#a3242a', 'ceramic', 'box', [0, 0, 0], ivory)
         }
+    } else if (kind === 'axe') {
+        // A coil of rope, and an ice axe leant across a stone from the top.
+        place([-0.1, 0.035, 0.0], [0.13, 0.13, 0.17], '#d8542c', 'ceramic', 'ring', [Math.PI / 2, 0, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })
+        for (const [up, x, z, tone] of [[0.075, 0.006, -0.004, '#e0632f'], [0.113, -0.006, 0.006, '#c94a26']]) place([-0.1 + x, up, z], [0.126, 0.126, 0.16], tone, 'ceramic', 'ring', [Math.PI / 2, up * 9, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })
+        place([-0.1, 0.075, 0.155], [0.05, 0.12, 0.05], '#f0d8b0', 'ceramic', 'box', [0.12, 0, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })
+        place([0.2, 0.055, -0.02], [0.24, 0.15, 0.2], '#6f7a84', 'ceramic', 'pebble', [0, 0.5, 0.08], { roughness: 0.7, metalness: 0, finish: 'stone' })
+        place([0.21, 0.1, -0.02], [0.15, 0.07, 0.13], '#eef2f4', 'ceramic', 'pebble', [0, 0.5, 0.08], { roughness: 0.6, metalness: 0, finish: 'none' })
+        // The axe: ash shaft, steel spike, and a head with its pick and its adze.
+        const [turn, lean] = [0.12, 0.62]
+        const along = (s, u = 0, w = 0) => [-0.2 + (s * Math.cos(lean) - u * Math.sin(lean)) * Math.cos(turn) + w * Math.sin(turn), 0.09 + s * Math.sin(lean) + u * Math.cos(lean), 0.1 - (s * Math.cos(lean) - u * Math.sin(lean)) * Math.sin(turn) + w * Math.cos(turn)]
+        const steel = { roughness: 0.28, metalness: 0.86, finish: 'nickel' }
+        place(along(0.27), [0.5, 0.026, 0.017], '#c8955a', 'ceramic', 'chamfer', [0, turn, lean], { roughness: 0.5, metalness: 0, finish: 'none' })
+        place(along(-0.02), [0.09, 0.016, 0.014], '#c9ced2', 'brass', 'chamfer', [0, turn, lean], steel)
+        place(along(0.53), [0.05, 0.05, 0.024], '#c9ced2', 'brass', 'chamfer', [0, turn, lean], steel)
+        place(along(0.525, 0.075), [0.026, 0.12, 0.011], '#dfe3e6', 'brass', 'box', [0, turn, lean + 0.1], steel)
+        place(along(0.505, 0.155), [0.018, 0.08, 0.009], '#dfe3e6', 'brass', 'box', [0, turn, lean + 0.34], steel)
+        place(along(0.53, -0.055), [0.018, 0.075, 0.055], '#dfe3e6', 'brass', 'chamfer', [0, turn, lean - 0.12], steel)
+        place([0.06, 0.012, 0.16], [0.034, 0.05, 0.05], '#dfe3e6', 'brass', 'lens-ring', [Math.PI / 2, 0, 0.7], steel)
     } else if (kind === 'cup') {
         // First prize.
         place([0, 0.04, 0], [0.19, 0.08, 0.19], '#1a1513', 'ceramic', 'chamfer', [0, 0, 0], { roughness: 0.2, metalness: 0, finish: 'none' })
