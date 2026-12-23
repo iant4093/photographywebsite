@@ -245,8 +245,8 @@ export function wreckMatrix() {
 }
 
 export const wreckGeometry = () => bake(wreckParts()).applyMatrix4(wreckMatrix())
-export const pinnacleGeometry = () => {
-    const parts = PINNACLES.map(([x, z, height, radius, seed], index) => bake(pinnacleParts(seed, height, radius, index < 3 ? 1 : 0.5)).translate(x, 0, z))
+export const pinnacleGeometry = (growth = 1) => {
+    const parts = PINNACLES.map(([x, z, height, radius, seed], index) => bake(pinnacleParts(seed, height, radius, (index < 3 ? 1 : 0.5) * growth)).translate(x, 0, z))
     parts.push(bake(archParts()).rotateY(ARCH.turn).translate(ARCH.x, 0, ARCH.z))
     return mergeGeometries(parts, false)
 }

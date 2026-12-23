@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/immutability -- The vent's light follows the day and the alarm in place. */
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Glow, LightBeam, Particles, glowTexture, paintedTexture } from '../kit'
@@ -35,6 +35,7 @@ const stars = () => paintedTexture('lair-vent-night', 256, (context, size, rando
     context.beginPath(); context.arc(size * 0.6, size * 0.4, 17, 0, Math.PI * 2); context.fill()
 })
 
+const FLOCK = 5
 const DAY = new THREE.Color('#dcebff')
 const NIGHT = new THREE.Color('#86aaff')
 const FROM = [VENT.x + 0.3, 13.5, VENT.z + 0.2]
@@ -49,7 +50,30 @@ export function LairVent({ alarm, glow, quality }) {
         pool: new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#a8c6ff', transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
     }), [day])
     useEffect(() => () => { sky.dispose(); pool.dispose() }, [sky, pool])
+    // Birds by day, bats by night, wheeling in the mouth of it: one pair of wings each.
+    const flock = useRef(null)
+    const { wings, dark } = useMemo(() => {
+        const wings = new THREE.BufferGeometry()
+        wings.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.12, 0, 0, -0.1, 0.42, 0, -0.04, 0, 0, 0.12, -0.42, 0, -0.04, 0, 0, -0.1], 3))
+        return { wings, dark: new THREE.MeshBasicMaterial({ color: day.night > 0.5 ? '#050914' : '#2c3a4c', side: THREE.DoubleSide, toneMapped: false, fog: false }) }
+    }, [day])
+    useEffect(() => () => { wings.dispose(); dark.dispose() }, [wings, dark])
+    const work = useMemo(() => ({ matrix: new THREE.Matrix4(), at: new THREE.Vector3(), turn: new THREE.Quaternion(), euler: new THREE.Euler(), size: new THREE.Vector3() }), [])
     useFrame(({ clock }) => {
+        // Far: the sky itself slides over. Between: wings, no two on one round. Near: the falling snow.
+        const at = clock.elapsedTime
+        sky.map.offset.set(at * 0.0035, at * 0.0012)
+        for (let index = 0; index < FLOCK; index += 1) {
+            const round = at * (0.42 + index * 0.07) * (index % 2 ? 1 : -1) + index * 2.1
+            const r = 0.75 + 0.3 * Math.sin(at * 0.31 + index * 1.7)
+            const beat = Math.sin(at * (day.night > 0.5 ? 17 : 7) + index * 2.6) * (Math.sin(at * 0.5 + index) > 0.3 ? 0.25 : 1)
+            work.at.set(VENT.x + Math.cos(round) * r, 12.4 + index * 0.45 + 0.3 * Math.sin(at * 0.7 + index), VENT.z + Math.sin(round) * r)
+            work.euler.set(0, -round + (index % 2 ? 0 : Math.PI), 0.35 * (index % 2 ? 1 : -1))
+            // Foreshortened as they beat: seen from right below, that is all a wingbeat is.
+            work.size.set(0.3 * (0.55 + 0.45 * Math.abs(beat)), 0.3, 0.3)
+            flock.current.setMatrixAt(index, work.matrix.compose(work.at, work.turn.setFromEuler(work.euler), work.size))
+        }
+        flock.current.instanceMatrix.needsUpdate = true
         // Cloud or thin smoke crossing the sun, slowly and never quite twice the same.
         const t = clock.elapsedTime
         const veil = 0.86 + 0.09 * Math.sin(t * 0.31) + 0.05 * Math.sin(t * 0.83 + 1)
@@ -59,6 +83,7 @@ export function LairVent({ alarm, glow, quality }) {
     })
     return <group userData={{ dynamic: true }}>
         <mesh material={sky} position={[VENT.x, VENT.top - 0.6, VENT.z]} rotation={[Math.PI / 2, 0, 0]}><circleGeometry args={[2.6, 28]} /></mesh>
+        <instancedMesh ref={flock} args={[wings, dark, FLOCK]} frustumCulled={false} />
         <LightBeam from={FROM} to={TO} radiusFrom={1.05} radiusTo={1.75} color={day.night > 0.5 ? '#7fa4ff' : '#c4dcff'} opacity={0.2} />
         <Glow position={[VENT.x, 10.6, VENT.z]} color="#9cc0ff" size={4.6} opacity={0.28} />
         <mesh material={pool} position={[TO[0], 0.014, TO[2]]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}><planeGeometry args={[5.2, 5.2]} /></mesh>

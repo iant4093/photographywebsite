@@ -15,7 +15,8 @@ import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeom
 import { asteroidGeometry, hologramMaterial, keyLampMaterial, keysTexture, passingTraffic, PLANET, RINGS, runwayMaterial, shipModel, SPACE, STATION_HOLO, STATION_SCREEN, tableMaterial, WORLD_VERTEX } from './starshipDisplays'
 import { useHappenings, useSeason } from './roomLife'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
-import { bulkheadGeometry, cableTrayGeometry, CORE, coreGeometry, coreMaterial, greebleGeometry, hullLivery, NACELLE, nacelleGeometry, ribGeometry } from './starshipHull'
+import { createPair, PairPlaces } from './PairPlaces'
+import { bulkheadGeometry, cableTrayGeometry, CORE, coreGeometry, coreMaterial, greebleGeometry, hullLivery, NACELLE, nacelleGeometry, stationGeometry, ribGeometry } from './starshipHull'
 
 // What happens on its own (StarshipLife.jsx).
 const HAPPENINGS = [
@@ -1119,6 +1120,9 @@ function Holotable({ quality, scope, active, life }) {
         for (const item of [holo, ringMaterial, sweepMaterial, contactMaterial, starMaterial]) item.dispose()
         for (const item of [models.hull, models.rock, models.sweep, models.galaxy, ...models.rings]) item.dispose()
     }, [holo, ringMaterial, sweepMaterial, contactMaterial, starMaterial, models])
+    // With somebody either side of the table (PairPlaces) its stars come up out of it and fill the deck.
+    const pair = useMemo(() => createPair(), [])
+    const chart = useRef(null)
     const display = useRef(null)
     const modes = useRef([])
     const spinners = useRef([])
@@ -1177,6 +1181,10 @@ function Holotable({ quality, scope, active, life }) {
         flashMaterial.opacity = 0.6 * (1 - eased) * (state.t < 1 ? 1 : 0)
         if (flash.current) flash.current.visible = state.t < 1
         const step = Math.min(delta, 0.05)
+        const open = pair.charge * pair.charge * (3 - 2 * pair.charge)
+        chart.current.visible = open > 0.01
+        chart.current.scale.set(0.5 + 6.2 * open, 0.5 + 21 * open, 0.5 + 6.2 * open)
+        chart.current.rotation.y += step * 0.16
         spinners.current.forEach((group, index) => { if (group) group.rotation.y += step * [0.35, 0.3, 0.12, 0.18][index] })
         if (orbit.current) orbit.current.rotation.z += step * 0.6
         if (radar.current) radar.current.rotation.y -= step * 2.2
@@ -1184,10 +1192,11 @@ function Holotable({ quality, scope, active, life }) {
     })
     // Kept below the sight line from the entrance to the screen's lower edge,
     // so the hologram never sits over the photograph.
-    return <group name="asset:holotable" position={[0, 0, -9.4]}>
+    return <><PairPlaces room="starship" pair={pair} color="#59e3ff" active={active} onFull={() => playMuseumSound('sparkle', { at: [0, 1.4, -9.4] })} /><group name="asset:holotable" position={[0, 0, -9.4]}>
         <mesh geometry={pedestal} material={hullDark} />
         <mesh geometry={kick} material={cyan} />
         <mesh material={table} position={[0, 0.813, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.4, 6, Math.PI / 6]} /></mesh>
+        <points ref={chart} geometry={models.galaxy} material={starMaterial} position={[0, 1.75, 0]} rotation={[0.08, 0, 0.05]} visible={false} frustumCulled={false} />
         <LightBeam from={[0, 0.82, 0]} to={[0, 1.6, 0]} radiusFrom={0.95} radiusTo={0.6} color="#5fe4ff" opacity={0.2} />
         <group ref={display} position={[0, 1.24, 0]}>
             {/* The planet outside, its rings and a moon. */}
@@ -1230,7 +1239,7 @@ function Holotable({ quality, scope, active, life }) {
         <Particles kind="firefly" count={quality === 'high' ? 50 : 20} low={[-0.8, 0.9, -0.8]} high={[0.8, 1.45, 0.8]} size={0.03} speed={0.6}
             color="#9ff0ff" opacity={0.8} seed={19} />
         <Glow position={[0, 1.1, 0]} color="#3fd8ff" size={2.4} opacity={0.35} />
-    </group>
+    </group></>
 }
 
 function HoloScreen({ screen, photo, portal, drive }) {
@@ -1368,6 +1377,23 @@ function DriveCore({ drive, life }) {
         <mesh geometry={geometry} material={material} />
         {/* Its light on the bulkhead round it. */}
         <group>{[-1, 1].map(side => <sprite key={side} material={glow} position={[side * CORE.xs[1], (CORE.low + CORE.high) / 2, BACK - 0.6]} scale={[5.2, 5.6, 1]} renderOrder={4} />)}</group>
+    </group>
+}
+
+// The post they are passing, turning slowly in the middle distance: slower
+// than the rocks go by, quicker than the stars, and gone in hyperspace with the rest.
+function Station({ drive }) {
+    const { hull, lights } = useMemo(() => prebuilt('ship-station', stationGeometry), [])
+    const post = useRef(null)
+    useFrame(({ clock }, delta) => {
+        const { asteroids } = drive.current
+        post.current.visible = asteroids < 100
+        post.current.position.z = -44 + 9 * Math.sin(clock.elapsedTime * 0.013) + asteroids * 0.6
+        post.current.rotation.z += Math.min(delta, 0.05) * 0.055
+    })
+    return <group ref={post} position={[74, 17, -44]} rotation={[0.25, -0.75, 0]}>
+        <mesh geometry={hull} material={materials().structure} />
+        <mesh geometry={lights} material={materials().amber} />
     </group>
 }
 
@@ -1600,7 +1626,7 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
 // So are the heavier props' shapes (kept for later visits, not disposed).
 prebuildWhenIdle([grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13, 6)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21, 3)), () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
     () => prebuilt('ship-crate-labels', crateLabels), () => prebuilt('ship-locker', lockerGeometry), () => prebuilt('ship-cabinet', extinguisherCabinet),
-    () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-nacelles', nacelleGeometry), () => prebuilt('ship-core', () => coreGeometry(BACK - 0.01)), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
+    () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-station', stationGeometry), () => prebuilt('ship-nacelles', nacelleGeometry), () => prebuilt('ship-core', () => coreGeometry(BACK - 0.01)), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
     () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-deck-paint', deckPaint), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
 
 const PANEL_LIGHT = new THREE.Color('#dcecff')
@@ -1658,6 +1684,7 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
         <Asteroids quality={quality} drive={drive} />
         <Passing quality={quality} drive={drive} />
         <Nacelles drive={drive} />
+        <Station drive={drive} />
         <Hyperspace drive={drive} />
         <mesh geometry={plates} material={floor} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, (BACK + FRONT) / 2]} />
         <Runway drive={drive} life={life} />

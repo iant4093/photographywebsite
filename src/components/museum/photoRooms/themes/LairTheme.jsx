@@ -15,6 +15,7 @@ import { AmmoCrates, CommandChair, WorkLight } from './LairProps'
 import { LAVA_END, lavaGeometry, lavaMaterial, lavaSpatter } from './LairLava'
 import { CRACKS, lavaCrackMaterial, openVent, rockPush, rockSkin, rockSurface, stalactiteGeometry, VENT, ventGeometry } from './LairRock'
 import { LairVent } from './LairVent'
+import { createPair, PairPlaces } from './PairPlaces'
 import { useSeason } from './roomAmbience'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
@@ -254,6 +255,17 @@ const deckMarksTexture = () => paintedTexture('lair-deck-marks', 1024, (context,
     stencil('COMMAND', 0, -4.35, 0.55, pale)
     stencil('SILO', -6.4, -11.6, 0.8, pale)
     stencil('STORES', 6.3, -11.6, 0.6, pale)
+    // Behind the desk: a keep-clear zone hatched before the great screen, and the watch's own circuit, walked bare.
+    context.save()
+    context.beginPath(); context.rect(-4.9, -21.4, 9.8, 1.5); context.clip()
+    context.strokeStyle = 'rgba(214,160,34,0.8)'
+    context.lineWidth = 0.13
+    for (let x = -7; x < 7; x += 0.52) { context.beginPath(); context.moveTo(x, -19.9); context.lineTo(x + 1.5, -21.4); context.stroke() }
+    context.restore()
+    context.strokeStyle = 'rgba(214,160,34,0.9)'
+    context.lineWidth = 0.1
+    context.strokeRect(-4.9, -21.4, 9.8, 1.5)
+    for (let index = 0; index < 60; index += 1) { const u = random() * 2 - 1; spill(u * 5.6, -17.4 + 0.9 * u * u, 0.4 + random() * 0.5, '196,186,170', 0.07, 0.8) }
     stencil('FUEL', -4.35, -20.2, 0.62, pale)
     stencil('WASTE', 4.2, -20.2, 0.55, pale)
     // Arrows: to the silo, and on to the desk.
@@ -967,6 +979,59 @@ function Cave({ theme, alarm, ambience }) {
 
 // ---------------------------------------------------------------- the deck
 
+// The lair's seal.
+const emblemTexture = () => signTexture('lair-emblem', 512, 512, (context, width) => {
+    context.clearRect(0, 0, width, width)
+    context.translate(width / 2, width / 2)
+    context.shadowColor = '#ff4a1a'
+    context.shadowBlur = 30
+    context.strokeStyle = '#ff8a4a'
+    context.lineWidth = 16
+    context.beginPath(); context.arc(0, 0, 200, 0, Math.PI * 2); context.stroke()
+    context.lineWidth = 10
+    // A volcano under a ring of orbit.
+    context.beginPath(); context.moveTo(-150, 110); context.lineTo(-40, -70); context.lineTo(40, -70); context.lineTo(150, 110); context.closePath(); context.stroke()
+    context.beginPath(); context.ellipse(0, -20, 190, 52, -0.25, 0, Math.PI * 2); context.stroke()
+    context.fillStyle = '#ffd2a0'
+    context.beginPath(); context.arc(0, -110, 22, 0, Math.PI * 2); context.fill()
+})
+
+// With somebody at each side of it (PairPlaces) a second seal of light lifts off
+// the first, spinning up as the pair of keys turn, and settles back after.
+function Seal({ pair }) {
+    const ring = useRef(null)
+    const material = useMemo(() => new THREE.MeshBasicMaterial({ map: emblemTexture(), transparent: true, opacity: 0, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), [])
+    useEffect(() => () => material.dispose(), [material])
+    useFrame((_, delta) => {
+        const { charge } = pair
+        ring.current.visible = charge > 0.01
+        ring.current.rotation.z -= Math.min(delta, 0.05) * charge * charge * 5
+        ring.current.position.y = 0.03 + 1.25 * charge * charge
+        ring.current.scale.setScalar(1 + 0.32 * charge)
+        material.opacity = 0.75 * charge
+    })
+    return <mesh ref={ring} material={material} position={[0, 0.03, -8]} rotation={[-Math.PI / 2, 0, 0]} visible={false} renderOrder={3}><planeGeometry args={[4.2, 4.2]} /></mesh>
+}
+
+// The great wall of screens lights the deck before it: green and blue from the
+// monitors either side, a warm wash from the picture.
+function MonitorLight() {
+    const { sides, wash, screens, picture } = useMemo(() => {
+        const plane = (w, d, x, z) => new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, 0.016, z)
+        const light = (color, opacity) => new THREE.MeshBasicMaterial({ map: glowTexture(1.3), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
+        return { sides: mergeGeometries([-1, 1].flatMap(side => [plane(4.6, 6.4, side * 5.6, -20.6), plane(3, 4, side * 7.6, -19.4)])), wash: plane(11, 7, 0, -20.4), screens: light('#35d0a8', 0.3), picture: light('#ffe2b0', 0.2) }
+    }, [])
+    useEffect(() => () => { for (const item of [sides, wash, screens, picture]) item.dispose() }, [sides, wash, screens, picture])
+    useFrame(({ clock }) => {
+        const t = clock.elapsedTime
+        screens.opacity = 0.27 + 0.05 * Math.sin(t * 1.7) + 0.03 * Math.sin(t * 5.3)
+    })
+    return <group userData={{ dynamic: true }}>
+        <mesh geometry={sides} material={screens} renderOrder={2} />
+        <mesh geometry={wash} material={picture} renderOrder={2} />
+    </group>
+}
+
 // Everything stencilled, worn and spilled on the plates, painted into the deck
 // itself: laid over it, the whole floor would be lit twice.
 function markedDeck(material) {
@@ -992,21 +1057,7 @@ function Deck({ ambience }) {
         }
     }, [])
     const { hazard, panel, cyan } = materials()
-    const emblem = useMemo(() => signTexture('lair-emblem', 512, 512, (context, width) => {
-        context.clearRect(0, 0, width, width)
-        context.translate(width / 2, width / 2)
-        context.shadowColor = '#ff4a1a'
-        context.shadowBlur = 30
-        context.strokeStyle = '#ff8a4a'
-        context.lineWidth = 16
-        context.beginPath(); context.arc(0, 0, 200, 0, Math.PI * 2); context.stroke()
-        context.lineWidth = 10
-        // A volcano under a ring of orbit.
-        context.beginPath(); context.moveTo(-150, 110); context.lineTo(-40, -70); context.lineTo(40, -70); context.lineTo(150, 110); context.closePath(); context.stroke()
-        context.beginPath(); context.ellipse(0, -20, 190, 52, -0.25, 0, Math.PI * 2); context.stroke()
-        context.fillStyle = '#ffd2a0'
-        context.beginPath(); context.arc(0, -110, 22, 0, Math.PI * 2); context.fill()
-    }), [])
+    const emblem = useMemo(() => emblemTexture(), [])
     const edge = useMemo(() => hazardStrip(26.4), [])
     const across = useMemo(() => hazardStrip(13.4), [])
     // Lava-lit vent grilles let the trench's glow up through the deck.
@@ -1029,6 +1080,8 @@ function Deck({ ambience }) {
     // Long grilles either side of the way in, over channels of the same lava, and the short ones between the columns.
     const grilles = useMemo(() => mergeGeometries([
         ...[-1, 1].flatMap(side => [-10.5, -14.8].map(z => scaleUV(new THREE.PlaneGeometry(0.9, 1.8), 1, 1).rotateX(-Math.PI / 2).translate(side * 7.3, 0, z))),
+        // And a row of them along the foot of the monitor wall.
+        ...[-4.4, -2.2, 0, 2.2, 4.4].map(x => scaleUV(new THREE.PlaneGeometry(0.5, 1.7), 1, 1).rotateX(-Math.PI / 2).rotateY(Math.PI / 2).translate(x, 0, -21.9)),
         ...[-1, 1].flatMap(side => [-2.1, -4.7, -7.3, -9.9].map(z => scaleUV(new THREE.PlaneGeometry(0.42, 2.4), 1, 1.4).rotateX(-Math.PI / 2).translate(side * 4.05, 0, z))),
     ]), [])
     // The lava under the grilles heaves with the rest of it.
@@ -1831,7 +1884,7 @@ const LairFestive = lazy(() => import('./LairFestive'))
 export default function LairTheme({ world, theme, photo, quality, visible }) {
     const alarm = useMemo(() => createAlarm(), [])
     // The room's happenings (LairLife): how hard the lava is surging, how hot the rocket burns, its countdown's red, and the alarm.
-    const ambience = useMemo(() => ({ surge: 0, burn: 0, warn: 0, alarm }), [alarm])
+    const ambience = useMemo(() => ({ surge: 0, burn: 0, warn: 0, alarm, pair: createPair() }), [alarm])
     const season = useSeason()
     // Lava bubbling in both trenches, and the server racks humming.
     useMuseumSoundEmitter('lava', [-9.9, 0, -12], { reach: 12, active: visible })
@@ -1860,6 +1913,9 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
         <Particles kind="dust" count={quality === 'high' ? 260 : 100} low={[-8, 0.5, -24]} high={[8, 8, -2]} size={0.035} speed={0.4}
             color="#ffcf9a" opacity={0.45} seed={4} />
         {season.festive && <Suspense fallback={null}><LairFestive desk={DESKS[2]} torpedo={TORPEDO} alarm={alarm} /></Suspense>}
+        <PairPlaces room="lair" pair={ambience.pair} color="#ff7a2a" active={visible} onFull={() => playMuseumSound('beeps', { at: [0, 1, -8], volume: 0.7 })} />
+        <Seal pair={ambience.pair} />
+        <MonitorLight />
         <LairVent alarm={alarm} glow={VENT_GLOW} quality={quality} />
         <LairMotion quality={quality} ambience={ambience} darkSteel={materials().darkSteel} warm={materials().warm} />
         <LairLife world={world} visible={visible} ambience={ambience} quality={quality} />
