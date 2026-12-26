@@ -382,3 +382,34 @@ export function driftsGeometry(items) {
         return geometry
     }))
 }
+
+// Eel grass for the tank: a tuft a metre tall of narrow blades, each folded
+// down its middle, bowing out as it rises to a fine tip.
+export function tankWeedGeometry(blades = 13, steps = 6) {
+    const random = seeded(31)
+    const position = []
+    const index = []
+    for (let blade = 0; blade < blades; blade += 1) {
+        const turn = blade / blades * Math.PI * 2 + random() * 0.6
+        const [out, tall, wide, root] = [0.1 + random() * 0.42, 0.5 + random() * 0.5, 0.055 + random() * 0.035, random() * 0.14]
+        const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+        const from = position.length / 3
+        for (let step = 0; step <= steps; step += 1) {
+            const up = step / steps
+            const r = root + out * up * up
+            const half = wide * Math.min(1, 0.45 + up * 2) * (1 - up ** 3)
+            // Its two edges, and the fold between them.
+            for (const [side, fold] of [[-1, 0], [0, 0.018], [1, 0]]) position.push(cos * (r - fold) - sin * half * side, up * tall, sin * (r - fold) + cos * half * side)
+        }
+        for (let step = 0; step < steps; step += 1) for (const k of [0, 1]) {
+            const a = from + step * 3 + k
+            index.push(a, a + 1, a + 3, a + 1, a + 4, a + 3)
+        }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3))
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(position.length / 3 * 2), 2))
+    geometry.setIndex(index)
+    geometry.computeVertexNormals()
+    return geometry
+}

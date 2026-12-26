@@ -68,4 +68,17 @@ describe('photo room shadows', () => {
         run(6)
         expect(run(5)).toBe(0)
     })
+    it('draws nothing but the map while the room is hidden, not even what is never culled, and leaves that as it was', () => {
+        const shadows = createRoomShadows(createRoomSun(MUSEUM_PHOTO_THEMES.find(theme => theme.id === 'zen'), true))
+        const scene = new THREE.Scene()
+        const chairs = Object.assign(new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial(), 2), { frustumCulled: false })
+        scene.add(mesh('rock', [0, 0.5, 0]), chairs)
+        scene.updateMatrixWorld(true)
+        const culled = []
+        const gl = { ...renderer(), render(room, camera) { culled.push(room.children.filter(object => object.layers.test(camera.layers)).map(object => object.frustumCulled)); if (chairs.frustumCulled) chairs.boundingSphere = new THREE.Sphere() } }
+        for (let step = 0; step < 6 && !shadows.warm(gl, scene); step += 1);
+        expect(culled.flat().length).toBeGreaterThan(1)
+        expect(culled.flat().every(Boolean)).toBe(true)
+        expect([chairs.frustumCulled, chairs.boundingSphere]).toEqual([false, null])
+    })
 })
