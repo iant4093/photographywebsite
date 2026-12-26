@@ -86,6 +86,7 @@ function tonedShape(geometry, tint, exposure) {
 // the flag; what most things wear is left alone, there are too many of them.)
 function pairUp(root) {
     const wearers = new Map()
+    const copies = []
     root.traverse(object => {
         const { material } = object
         if (!object.isMesh || object.isSkinnedMesh || object.isBatchedMesh || !material?.isMeshStandardMaterial || own(material)) return
@@ -95,13 +96,16 @@ function pairUp(root) {
     })
     for (const objects of wearers.values()) {
         if (!objects.some(object => object.isInstancedMesh)) continue
-        for (const object of objects) if (!object.isInstancedMesh) asCopy(object)
+        for (const object of objects) if (!object.isInstancedMesh) copies.push(asCopy(object))
     }
+    return copies
 }
 export function asCopy(mesh) {
-    Object.assign(mesh, { isInstancedMesh: true, count: 1, morphTexture: null, instanceMatrix: new THREE.InstancedBufferAttribute(new Float32Array(new THREE.Matrix4().elements), 16),
+    // (Everything a crowd of copies can be asked, it can be too.)
+    Object.setPrototypeOf(mesh, THREE.InstancedMesh.prototype)
+    return Object.assign(mesh, { isInstancedMesh: true, count: 1, morphTexture: null, boundingBox: null, boundingSphere: null,
+        instanceMatrix: new THREE.InstancedBufferAttribute(new Float32Array(new THREE.Matrix4().elements), 16),
         instanceColor: new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3) })
-    return mesh
 }
 
 export function fewerShaders(root, { exposure = 0 } = {}) {
@@ -163,7 +167,11 @@ export function fewerShaders(root, { exposure = 0 } = {}) {
         // Solid ones blend with nothing, which three tells from see-through ones no more.
         if (!material.transparent && material.blending === THREE.NormalBlending) material.blending = THREE.NoBlending
     }
-    pairUp(root)
+    const copies = pairUp(root)
     const untrim = trimFamilies(root)
-    return () => { untrim(); made.forEach(geometry => geometry.dispose()) }
+    return () => {
+        untrim()
+        made.forEach(geometry => geometry.dispose())
+        copies.forEach(mesh => mesh.dispose())
+    }
 }
