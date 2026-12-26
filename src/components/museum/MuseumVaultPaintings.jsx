@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { useMuseumTail } from './useMuseumTail'
 import { museumHallMoldingLayout, museumVaultRosettes } from '../../utils/museumMoldings'
 import { createMuseumVaultPanelGeometry, museumVaultPainting } from './museumVaultPainting'
 
@@ -17,6 +18,7 @@ export default function MuseumVaultPaintings({ layout }) {
         mesh.current.instanceMatrix.needsUpdate = true
         mesh.current.computeBoundingSphere()
     }, [panels])
+    useMuseumTail(() => [mesh.current], panels, true)
     if (!panels.length) return null
     const map = museumVaultPainting()
     return <instancedMesh ref={mesh} name="museum-vault-paintings" args={[geometry, undefined, panels.length]}>

@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_SKY_STATE, MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
 import { museumTouch } from '../../utils/museumLayers'
+import { museumDuskReach } from '../../utils/museumHallReach'
 import { createMuseumChandelierGeometry, createMuseumPlainChandelierGeometry, museumChandelierGlows, museumChandelierSway } from '../../utils/museumChandeliers'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import MuseumGlows from './MuseumGlows'
@@ -35,7 +36,7 @@ function hang(mesh, index, x, y, z, loose) {
 const PLAIN = createMuseumPlainChandelierGeometry()
 const PARTS = ['brass', 'opal', 'light', 'crystal']
 
-export default function MuseumChandeliers({ positions, ceilingY, materials }) {
+export default function MuseumChandeliers({ positions, ceilingY, materials, hall = false }) {
     const glows = useMemo(() => museumChandelierGlows(positions, ceilingY), [ceilingY, positions])
     const meshes = useRef({ near: {}, far: {} })
     // How stirred the air is under each one, settling slowly, and which are close enough to be drawn in full.
@@ -52,11 +53,13 @@ export default function MuseumChandeliers({ positions, ceilingY, materials }) {
         const visitor = museumVisitor.value
         const step = Math.min(delta, 0.05)
         let [full, plain] = [0, 0]
+        const dusk = hall ? museumDuskReach(camera) : null
         for (let index = 0; index < positions.length; index += 1) {
             const [x, z] = positions[index]
             stirs[index] ??= 0
             close[index] ??= 0
             close[index] = Math.hypot(camera.position.x - x, camera.position.z - z) < reach + close[index] * 2 ? 1 : 0
+            if (dusk && Math.abs(z - dusk.along) - 1.5 > dusk.reach) continue
             const under = Math.max(0, 1 - Math.hypot(visitor.x - x, visitor.z - z) / 4) * visitor.w
             stirs[index] += (under - stirs[index]) * (1 - Math.exp(-step * (under > stirs[index] ? 1.4 : 0.35)))
             if (moving) museumChandelierSway(time, index, stirs[index], SWAY)

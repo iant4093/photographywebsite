@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { museumTouch } from '../../utils/museumLayers'
+import { museumDuskReach } from '../../utils/museumHallReach'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_STATE } from '../../utils/museumGallerySky'
 import { museumChandelierSway } from '../../utils/museumChandeliers'
@@ -15,13 +16,14 @@ import MuseumGlows from './MuseumGlows'
 // every doorway, along the walls, and at the end of the year with lights in
 // them and paper stars glowing down the middle of the hall.
 
-export function Hung({ name = 'museum-garlands', look, build, lit = true }) {
+export function Hung({ name = 'museum-garlands', look, build, lit = true, hall = false }) {
     const { green, trim, glow } = useMemo(() => build(), [build])
     const materials = garlandMaterials(look)
     useEffect(() => () => { green.geometry.dispose(); trim.geometry.dispose(); glow.dispose() }, [green, trim, glow])
     useFrame(({ camera }) => {
-        green.show(camera.position)
-        trim.show(camera.position)
+        const dusk = hall ? museumDuskReach(camera) : null
+        green.show(camera.position, false, dusk)
+        trim.show(camera.position, false, dusk)
     })
     return <group name={name}>
         <mesh geometry={green.geometry} material={materials.green} />
@@ -122,7 +124,7 @@ export function MuseumHallGarlands({ layout, look }) {
         return [() => hangGarlands(look, all, museumTouch()), stars]
     }, [layout, look])
     return <>
-        <Hung look={look} build={build} />
+        <Hung look={look} build={build} hall />
         {look === 'festive' && <PaperStars at={stars} />}
     </>
 }

@@ -15,7 +15,9 @@ import { MuseumHallWallDressing, MuseumRoomWallDressing } from './MuseumWallDres
 import { createMuseumStreetGlass } from './museumStreetView'
 import { museumCounterStoneTexture, museumLampPoolTexture } from './museumHallFinish'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry, museumPartIsSmall, prewarmMuseumFigures } from '../../utils/museumDisplayGeometry'
-import { layeredIndex, museumTouch } from '../../utils/museumLayers'
+import { layeredIndex, museumCoarse, museumTouch } from '../../utils/museumLayers'
+import { museumDuskReach } from '../../utils/museumHallReach'
+import { useMuseumTail } from './useMuseumTail'
 import { MUSEUM_FIGURES } from '../../utils/museumSculptures'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
@@ -269,7 +271,7 @@ function RoundedBoxShape({ size, radius = 0.08, segments = 3 }) {
 
 // Two kinds of plant share the pots: a broadleaf in flower and a parlour palm.
 const isPalm = plant => plant.renderVariant === 1
-export function InstancedPlants({ plants, materials, castDynamicShadows = false }) {
+export function InstancedPlants({ plants, materials, castDynamicShadows = false, hall = false }) {
     const pots = useRef(null)
     const soil = useRef(null)
     const stems = useRef(null)
@@ -332,6 +334,7 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false 
             mesh.computeBoundingSphere?.()
         }
     }, [plantCount, plants])
+    useMuseumTail(() => [pots.current, soil.current, stems.current, leaves.current, fronds.current], plants, hall && plantCount > 0)
 
     if (!plantCount) return null
     return (
@@ -481,7 +484,7 @@ function VitrineGlass({ displays }) {
 // shadow pass or program. Used by the gallery and by each album bay.
 // Oiled walnut, lighter than the panelling behind it.
 const DISPLAY_WOOD = new THREE.Color(1.75, 1.6, 1.5)
-export function MuseumDisplayBatch({ displays, materials }) {
+export function MuseumDisplayBatch({ displays, materials, hall = false }) {
     const layers = useMemo(() => Object.fromEntries(['wood', 'brass', 'ceramic'].map(surface => {
         const parts = []
         const spans = []
@@ -495,23 +498,40 @@ export function MuseumDisplayBatch({ displays, materials }) {
             }
             return [from, at - from]
         }
+        // Far down the hall even the plain ones come to a handful of pixels: a still coarser one stands there.
+        const speck = (first) => {
+            const plain = parts.slice(first)
+            if (!hall || !plain.length) return undefined
+            const joined = mergeGeometries(plain)
+            const coarse = museumCoarse(joined, 0.07)
+            joined.dispose()
+            const from = at
+            at += coarse.getAttribute('position').count
+            parts.push(coarse)
+            return [from, at - from]
+        }
         for (const display of displays) {
             const list = museumGalleryDisplayParts(display).filter(part => part.surface === surface)
-            if (list.length) spans.push({ x: display.position[0], z: display.position[2], near: add(list, false), far: add(list.filter(part => !museumPartIsSmall(part)), true) })
+            if (!list.length) continue
+            const near = add(list, false)
+            const first = parts.length
+            const far = add(list.filter(part => !museumPartIsSmall(part)), true)
+            spans.push({ x: display.position[0], z: display.position[2], near, far, speck: speck(first) })
         }
         if (!parts.length) return [surface, null]
         const geometry = mergeGeometries(parts)
         parts.forEach(part => part.dispose())
         geometry.computeBoundingSphere()
         return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 3.4 : 9) }]
-    })), [displays])
+    })), [displays, hall])
     useEffect(() => () => {
         Object.values(layers).forEach(layer => layer?.geometry.dispose())
     }, [layers])
     useFrame(({ camera }) => {
-        layers.wood?.show(camera.position)
-        layers.brass?.show(camera.position)
-        layers.ceramic?.show(camera.position)
+        const dusk = hall ? museumDuskReach(camera) : null
+        layers.wood?.show(camera.position, false, dusk)
+        layers.brass?.show(camera.position, false, dusk)
+        layers.ceramic?.show(camera.position, false, dusk)
     })
     if (!displays.length) return null
     return (
@@ -1131,7 +1151,7 @@ const SCONCE_SHADE_GEOMETRY = (() => {
 })()
 
 const SCONCE_AT = new THREE.Matrix4()
-export function InstancedWallSconces({ placements }) {
+export function InstancedWallSconces({ placements, hall = false }) {
     const glows = useMemo(() => museumSconceGlows(placements), [placements])
     const brass = useRef(null)
     const plain = useRef(null)
@@ -1141,12 +1161,15 @@ export function InstancedWallSconces({ placements }) {
     const looked = useRef(null)
     useFrame(({ camera }) => {
         const [x, z] = [camera.position.x, camera.position.z]
+        // (Only ever shortened to what can be seen looking straight down the hall, so turning round changes nothing.)
         if (looked.current && Math.hypot(looked.current[0] - x, looked.current[1] - z) < 0.8) return
         looked.current = [x, z]
+        const [dusk, along] = [hall ? 200 : 0, z]
         const reach = museumTouch() ? 4 : 11
         const counts = [0, 0]
         for (const placement of placements) {
             const mount = museumSconceMount(placement)
+            if (dusk && Math.abs(mount.z - along) - 1 > dusk) continue
             const far = Math.hypot(mount.x - x, mount.z - z) > reach ? 1 : 0
             SCONCE_AT.makeRotationY(Math.atan2(-mount.normal[1], mount.normal[0])).setPosition(mount.x, 0, mount.z)
             const mesh = far ? plain.current : brass.current
@@ -1185,6 +1208,7 @@ export function InstancedWallSconces({ placements }) {
             mesh.computeBoundingSphere?.()
         }
     }, [placements])
+    useMuseumTail(() => [shades.current, bulbs.current], placements, hall)
 
     return (
         <>
@@ -1260,18 +1284,18 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
             <MuseumDoorLight />
             <MuseumDeskLife desk={layout.desk} />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
-            <InstancedPlants plants={layout.dressing.hallPlants} materials={materials} />
+            <InstancedPlants plants={layout.dressing.hallPlants} materials={materials} hall />
             <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} look={look} /></Suspense>
             <MuseumHallWallDressing layout={layout} />
             <MuseumHallWindow z={layout.hallBackZ + 0.135} />
             <Suspense fallback={null}><MuseumHallGarlands layout={layout} look={look} /></Suspense>
             <ReadingRoomDetails layout={hallLayout} />
-            <MuseumDisplayBatch displays={hallLayout.displays} materials={materials} />
+            <MuseumDisplayBatch displays={hallLayout.displays} materials={materials} hall />
             {/* Place sconces on the solid wall between galleries, clear of the
                 room end walls and arched entry trim. Every lens uses the same
                 emissive and baked-light treatment; selective live point lights
                 made isolated fittings look powered while their neighbors did not. */}
-            <InstancedWallSconces placements={sconcePlacements} />
+            <InstancedWallSconces placements={sconcePlacements} hall />
         </group>
     )
 })

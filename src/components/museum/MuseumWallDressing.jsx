@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { museumDuskReach } from '../../utils/museumHallReach'
 import { museumEaselPrint } from '../../utils/museumExhibits'
 import { museumRoomCharacter } from '../../utils/museumRoomCharacter'
 import { museumHallWallDressing, museumRoomWallDressing, museumWingLamps } from '../../utils/museumRoomDressing'
@@ -14,10 +15,10 @@ const UP = new THREE.Vector3(0, 1, 0)
 
 const NONE = []
 const easelPrints = displays => (displays ?? NONE).filter(({ kind }) => kind === 'print-easel').map(museumEaselPrint)
-function Tapestries({ hangings, prints }) {
+function Tapestries({ hangings, prints, hall = false }) {
     const { geometry, show } = useMemo(() => createMuseumTapestryGeometry(hangings, prints), [hangings, prints])
     useEffect(() => () => geometry.dispose(), [geometry])
-    useFrame(({ camera }) => show(camera.position))
+    useFrame(({ camera }) => show(camera.position, false, hall ? museumDuskReach(camera) : null))
     return <mesh name="museum-tapestries" geometry={geometry} material={museumTapestryMaterial()} receiveShadow />
 }
 
@@ -62,7 +63,7 @@ export function MuseumHallWallDressing({ layout }) {
     const { tapestries, lamps, oculi } = useMemo(() => museumHallWallDressing(layout), [layout])
     const lit = useMemo(() => lamps.map(({ side, z }) => ({ position: [side * 4.622, 3.82, z], facing: -side * Math.PI / 2, reach: 0.9 })), [lamps])
     return <>
-        <Tapestries hangings={tapestries} />
+        <Tapestries hangings={tapestries} hall />
         <MuseumOculi places={oculi} />
         <LampWash lamps={lit} material={DAMASK_WASH_MATERIAL} />
     </>

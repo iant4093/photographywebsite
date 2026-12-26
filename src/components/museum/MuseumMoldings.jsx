@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { museumTouch } from '../../utils/museumLayers'
+import { museumDuskReach } from '../../utils/museumHallReach'
 import * as THREE from 'three'
 import {
     museumAlbumMoldingLayout,
@@ -37,6 +38,8 @@ function supportsMultiDraw(gl) {
     if (!multiDrawSupport.has(gl)) multiDrawSupport.set(gl, Boolean(gl.extensions?.has?.('WEBGL_multi_draw')))
     return multiDrawSupport.get(gl)
 }
+
+const BOX = new THREE.Box3()
 
 // BatchedMesh needs every geometry in one layout: all non-indexed.
 const batchGeometries = new Map()
@@ -108,11 +111,14 @@ export function MoldingBatch({ geometry, items, color = '#bbae99', capacity }) {
 // One BatchedMesh per hall, gallery or album wing: every moulding profile in
 // a single multi-draw. Instance slots grow as items appear (album bays build
 // progressively) and surplus slots are hidden, never reallocated.
-function BatchedMoldings({ name, parts }) {
+function BatchedMoldings({ name, parts, dusky = false }) {
     const group = useRef(null)
     const batch = useRef(null)
     const distant = useRef({ pieces: [], looked: null })
     const drawnPlain = useRef(new Set())
+    // Pieces of the hall lost in the dusk, and when they were last tidied away.
+    const lost = useRef({ pieces: [], tidied: 0 })
+    const hiddenPieces = useRef(new Set())
     const spec = JSON.stringify(parts.map(part => [part.geometry, Math.max(1, part.capacity ?? part.items.length)]))
     // Created and disposed in one effect, so a remount (or StrictMode's
     // double run) never reuses a disposed mesh.
@@ -165,8 +171,29 @@ function BatchedMoldings({ name, parts }) {
             const at = museumMoldingMatrix(item, matrix).elements
             return { id: slots[index][slot], x: at[12], z: at[14], near: ids[part.geometry], far: ids[`${part.geometry}*`] }
         }))) }
-    }, [parts, spec])
+        hiddenPieces.current.clear()
+        lost.current = { tidied: 0, pieces: !dusky ? [] : parts.flatMap((part, index) => part.items.map((item, slot) => {
+            // Its reach along the hall: the piece's own box, turned and stretched.
+            const geometry = batchGeometry(part.geometry)
+            if (!geometry.boundingBox) geometry.computeBoundingBox()
+            const box = BOX.copy(geometry.boundingBox).applyMatrix4(museumMoldingMatrix(item, matrix))
+            return { id: slots[index][slot], z: (box.min.z + box.max.z) / 2, half: (box.max.z - box.min.z) / 2 }
+        })) }
+    }, [dusky, parts, spec])
     useFrame(({ camera }) => {
+        if (batch.current && lost.current.pieces.length) {
+            const now = performance.now()
+            const tidy = now - lost.current.tidied > 500
+            if (tidy) lost.current.tidied = now
+            const { along, reach } = museumDuskReach(camera)
+            for (const piece of lost.current.pieces) {
+                const hidden = Math.abs(piece.z - along) - piece.half > reach
+                if (hidden === hiddenPieces.current.has(piece.id) || (hidden && !tidy)) continue
+                if (hidden) hiddenPieces.current.add(piece.id)
+                else hiddenPieces.current.delete(piece.id)
+                batch.current.mesh.setVisibleAt(piece.id, !hidden)
+            }
+        }
         const { pieces, looked } = distant.current
         if (!batch.current || !pieces.length || (looked && Math.hypot(looked[0] - camera.position.x, looked[1] - camera.position.z) < 1)) return
         distant.current.looked = [camera.position.x, camera.position.z]
@@ -182,10 +209,10 @@ function BatchedMoldings({ name, parts }) {
     return <group ref={group} />
 }
 
-function MoldingGroup({ name, parts }) {
+function MoldingGroup({ name, parts, dusky }) {
     const gl = useThree(state => state.gl)
     if (MOLDINGS_DISABLED) return null
-    if (supportsMultiDraw(gl)) return <BatchedMoldings name={name} parts={parts} />
+    if (supportsMultiDraw(gl)) return <BatchedMoldings name={name} parts={parts} dusky={dusky} />
     return (
         <group name={name}>
             {parts.map(part => <MoldingBatch key={part.geometry + part.color} {...part} />)}
@@ -247,7 +274,7 @@ export const MuseumHallMoldings = memo(function MuseumHallMoldings({ layout }) {
     }, [hall])
     useEffect(() => prewarmMoldingGeometries(), [])
     return <>
-        <MoldingGroup name="museum-hall-mouldings" parts={parts} />
+        <MoldingGroup name="museum-hall-mouldings" parts={parts} dusky />
         <WainscotVeneers items={hall.veneers} />
     </>
 })

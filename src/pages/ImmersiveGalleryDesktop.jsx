@@ -103,6 +103,9 @@ import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylig
 import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
 import { museumTouch } from '../utils/museumLayers'
+import { museumDuskReach, museumPlainDoorReach, museumStretch } from '../utils/museumHallReach'
+import { createMuseumFarDoorway, FAR_DOORWAY_MATERIAL } from '../components/museum/museumFarDoorway'
+import MuseumWithinReach from '../components/museum/MuseumWithinReach'
 import { museumRoomCharacter } from '../utils/museumRoomCharacter'
 import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyles'
 import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
@@ -314,6 +317,7 @@ const PORTAL_ARCH_STONE_GEOMETRY = createMuseumArchBand(0, MUSEUM_PORTAL.bandWid
 const PORTAL_ARCH_REVEAL_GEOMETRY = createMuseumArchBand(0.035, 0.08, 0.018)
 const PORTAL_CURTAIN_GEOMETRY = makePortalCurtainGeometry()
 const PLAIN_CURTAIN_GEOMETRY = makePortalCurtainGeometry(true)
+const FAR_DOORWAY_GEOMETRY = createMuseumFarDoorway(PLAIN_CURTAIN_GEOMETRY)
 const PORTAL_CURTAIN_HEM_GEOMETRY = makePortalCurtainHemGeometry()
 const MUSEUM_ARTWORK_PLANE_GEOMETRY = new THREE.PlaneGeometry(2.66, 1.76)
 // Moulded frames, mounts and picture lights are triangulated once for the
@@ -1577,6 +1581,14 @@ function BakedIrradianceFloor({
     }, [depth, fixtures, mode, occluders, skylights, width, worldX, worldY, worldZ])
 
     useEffect(() => () => geometry.dispose(), [geometry])
+    // A floor longer than anyone can see is drawn only as far as that.
+    const axis = depth >= width ? 2 : 0
+    const stretch = useMemo(() => (Math.max(width, depth) > 60 ? museumStretch(geometry, axis) : null), [axis, depth, geometry, width])
+    useFrame(({ camera }) => {
+        if (!stretch) return
+        const { along, reach } = museumDuskReach(camera, axis, axis ? worldX : worldZ, Math.min(width, depth) / 2)
+        stretch(along - (axis ? worldZ : worldX), reach)
+    })
 
     return (
         <mesh position={position} geometry={geometry} receiveShadow>
@@ -3425,6 +3437,7 @@ function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIX
 
     return (
         <group>
+            <MuseumWithinReach x={wallX} z={centerZ}>
             {room ? (
                 <>
                     <mesh geometry={merged.piers}>
@@ -3483,6 +3496,8 @@ function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIX
                     />
                 </>
             )}
+            </MuseumWithinReach>
+            <MuseumWithinReach x={wallX} z={centerZ} to={museumPlainDoorReach()}>
             <mesh geometry={merged.frame} material={ARCH_MATERIALS.panelFrame} />
             <mesh geometry={merged.field} material={ARCH_MATERIALS.panelField} />
             {/* Walnut veneer field: crossbanded, bookmatched and gilt-beaded. */}
@@ -3500,6 +3515,10 @@ function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIX
                     <CategoryDoorSign room={room} side={side} centerZ={centerZ} materials={materials} />
                 </>
             )}
+            </MuseumWithinReach>
+            <MuseumWithinReach x={wallX} z={centerZ} from={museumPlainDoorReach()}>
+                <mesh geometry={FAR_DOORWAY_GEOMETRY} material={FAR_DOORWAY_MATERIAL} position={doorwayPose.trim} rotation={[0, rotationY, 0]} />
+            </MuseumWithinReach>
         </group>
     )
 }
@@ -3758,7 +3777,7 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
 }
 
 function VaultedCeiling({ layout, centerZ, materials, fixtures }) {
-    const { geometry } = useMemo(() => {
+    const { geometry, stretch } = useMemo(() => {
         const radius = MUSEUM_VAULT.radius
         const start = Math.acos(MUSEUM_DIMENSIONS.hallHalfWidth / radius)
         const end = Math.PI - start
@@ -3795,9 +3814,13 @@ function VaultedCeiling({ layout, centerZ, materials, fixtures }) {
         shell.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
         shell.setIndex(indices)
         shell.computeVertexNormals()
-        return { geometry: shell }
+        return { geometry: shell, stretch: museumStretch(shell, 2) }
     }, [centerZ, fixtures, layout.hallLength])
     useEffect(() => () => geometry.dispose(), [geometry])
+    useFrame(({ camera }) => {
+        const { along, reach } = museumDuskReach(camera)
+        stretch(along, reach)
+    })
 
     // Transverse arches, coffers, rosettes, medallions, the impost cornice
     // and the pilasters carrying them are MuseumHallMoldings.
@@ -4182,7 +4205,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
     const presentationPaintings = room.paintings
     return (
         <group>
-            <group>
+            <MuseumWithinReach x={room.innerX} z={room.centerZ} to={museumPlainDoorReach()}>
                 <mesh position={[thresholdCenterX, -0.02, room.centerZ]} scale={[thresholdDepth, 0.16, MUSEUM_DIMENSIONS.doorwayWidth - 0.18]} receiveShadow>
                     <primitive object={THRESHOLD_FLOOR_GEOMETRY} attach="geometry" />
                     <FloorMaterial materials={materials} color="#a18a73" width={thresholdDepth} depth={MUSEUM_DIMENSIONS.doorwayWidth - 0.18} centerX={thresholdCenterX} centerZ={room.centerZ} pattern="threshold" inset={0} />
@@ -4191,7 +4214,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                     <primitive object={ARCHITECTURAL_ROUNDED_BOX} attach="geometry" />
                 </mesh>
                 <mesh geometry={pairs.returns} material={ARCH_MATERIALS.returns} />
-            </group>
+            </MuseumWithinReach>
             {/* Deferred interiors remain behind closed physical gates. Once built,
                 their presentation stays resident and visibility remains cheap. */}
             {constructed && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={interiorVisible} name={`museum-interior-${room.id}`}>
@@ -4281,6 +4304,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
             />
             <MuseumChandeliers positions={chandeliers} ceilingY={ceilingFixtureY} materials={materials} />
             </group>}
+            <MuseumWithinReach x={room.innerX} z={room.centerZ} to={museumPlainDoorReach()}>
             <AnimatedPortalGate
                 roomId={room.id}
                 side={room.side}
@@ -4289,6 +4313,7 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                 onPassabilityChange={onGatePassabilityChange}
                 onClosedChange={handleGateClosedChange}
             />
+            </MuseumWithinReach>
         </group>
     )
 })
@@ -4501,6 +4526,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                 />
             )}
             <MuseumChandeliers
+                hall
                 positions={chandelierPositions}
                 ceilingY={museumVaultHeightAt(0)}
                 materials={materials}

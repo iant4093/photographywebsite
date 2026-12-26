@@ -1,0 +1,62 @@
+import { museumTouch } from './museumLayers'
+
+// How far things are drawn. The gallery's own dusk (its fog) is complete 120 m
+// ahead of the eye: whatever lies wholly beyond that has exactly the colour
+// behind it, so leaving it out cannot be seen, however fast someone rides
+// toward it. The dusk is measured straight ahead, not round about, so what is
+// left out follows the way the camera faces.
+export const MUSEUM_DUSK = 120
+const BEYOND = { along: 0, reach: Infinity }
+
+// How far along an axis (0 = x, 2 = z) anything can still be seen from this
+// camera, for things up to `aside` metres off the axis through `middle`.
+// Returns a shared { along, reach }: hidden is |place - along| - half > reach.
+export function museumDuskReach(camera, axis = 2, middle = 0, aside = 5.2) {
+    const world = camera.matrixWorld.elements
+    const across = 2 - axis
+    const ahead = Math.abs(world[8 + axis])
+    const side = Math.abs(world[12 + across] - middle) + aside
+    BEYOND.along = world[12 + axis]
+    BEYOND.reach = ahead < 0.05 ? Infinity : (MUSEUM_DUSK + 1 + side * Math.abs(world[8 + across]) + 8 * Math.abs(world[9])) / ahead
+    return BEYOND
+}
+
+// A doorway seen along the hall from here on is a sliver a few pixels wide.
+export const museumPlainDoorReach = () => (museumTouch() ? 26 : 42)
+
+// Puts a long surface's triangles in order along one axis (0 = x, 2 = z), so
+// that the stretch within reach is one run of its index. Returns a function
+// that shows only what is within `reach` of a place along the axis (in the
+// geometry's own frame).
+export function museumStretch(geometry, axis) {
+    const index = geometry.getIndex()
+    const at = geometry.getAttribute('position')
+    const count = index.count / 3
+    const from = new Float32Array(count)
+    let longest = 0
+    for (let triangle = 0; triangle < count; triangle += 1) {
+        const [a, b, c] = [0, 1, 2].map(corner => at.getComponent(index.getX(triangle * 3 + corner), axis))
+        from[triangle] = Math.min(a, b, c)
+        longest = Math.max(longest, Math.max(a, b, c) - from[triangle])
+    }
+    const order = Uint32Array.from({ length: count }, (_, triangle) => triangle).sort((a, b) => from[a] - from[b])
+    const sorted = new index.array.constructor(index.count)
+    order.forEach((triangle, place) => { for (let corner = 0; corner < 3; corner += 1) sorted[place * 3 + corner] = index.getX(triangle * 3 + corner) })
+    index.array.set(sorted)
+    index.needsUpdate = true
+    const starts = from.slice().sort()
+    // The first triangle that begins at or after `value`.
+    const seek = (value) => {
+        let [low, high] = [0, count]
+        while (low < high) {
+            const middle = (low + high) >> 1
+            if (starts[middle] < value) low = middle + 1
+            else high = middle
+        }
+        return low
+    }
+    return (place, reach) => {
+        const first = seek(place - reach - longest)
+        geometry.setDrawRange(first * 3, (seek(place + reach) - first) * 3)
+    }
+}

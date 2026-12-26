@@ -1,8 +1,10 @@
 import { useEffect, useMemo } from 'react'
+import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
+import { museumDuskReach, museumStretch } from '../../utils/museumHallReach'
 import { museumVaultHeightAt } from '../../utils/museumLayout'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 
@@ -93,6 +95,9 @@ function build(places) {
 
 export default function MuseumOculi({ places }) {
     const made = useMemo(() => build(places), [places])
+    // (Their stone fades with the hall; the light in them does not.)
+    const stretch = useMemo(() => museumStretch(made.ring, 2), [made])
+    useFrame(({ camera }) => { const { along, reach } = museumDuskReach(camera); stretch(along, reach) })
     useEffect(() => () => Object.values(made).forEach(geometry => geometry.dispose()), [made])
     return <group name="museum-oculi">
         <mesh geometry={made.glass} material={GLASS} />
