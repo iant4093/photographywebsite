@@ -36,17 +36,29 @@ export function copied(entries) {
     const total = entries.reduce((sum, [geometry, places]) => sum + geometry.getAttribute('position').count * places.length, 0)
     const all = new THREE.BufferGeometry()
     const [position, normal, uv, color] = [3, 3, 2, 3].map(size => new Float32Array(total * size))
-    const point = new THREE.Vector3()
     const turn = new THREE.Matrix3()
     let at = 0
     for (const [geometry, places] of entries) {
-        const from = { position: geometry.getAttribute('position'), normal: geometry.getAttribute('normal'), uv: geometry.getAttribute('uv').array, color: geometry.getAttribute('color').array }
-        const count = from.position.count
+        const from = { position: geometry.getAttribute('position').array, normal: geometry.getAttribute('normal').array, uv: geometry.getAttribute('uv').array, color: geometry.getAttribute('color').array }
+        const count = from.position.length / 3
         for (const place of places) {
-            turn.getNormalMatrix(place)
-            for (let index = 0; index < count; index += 1) {
-                point.fromBufferAttribute(from.position, index).applyMatrix4(place).toArray(position, (at + index) * 3)
-                point.fromBufferAttribute(from.normal, index).applyMatrix3(turn).normalize().toArray(normal, (at + index) * 3)
+            // Written out: a hundred thousand corners go through here before the
+            // start screen, and three's vectors took five times as long over them.
+            const m = place.elements
+            const n = turn.getNormalMatrix(place).elements
+            for (let index = 0, to = at * 3; index < count * 3; index += 3, to += 3) {
+                const [px, py, pz] = [from.position[index], from.position[index + 1], from.position[index + 2]]
+                position[to] = m[0] * px + m[4] * py + m[8] * pz + m[12]
+                position[to + 1] = m[1] * px + m[5] * py + m[9] * pz + m[13]
+                position[to + 2] = m[2] * px + m[6] * py + m[10] * pz + m[14]
+                const [nx, ny, nz] = [from.normal[index], from.normal[index + 1], from.normal[index + 2]]
+                const x = n[0] * nx + n[3] * ny + n[6] * nz
+                const y = n[1] * nx + n[4] * ny + n[7] * nz
+                const z = n[2] * nx + n[5] * ny + n[8] * nz
+                const long = Math.sqrt(x * x + y * y + z * z) || 1
+                normal[to] = x / long
+                normal[to + 1] = y / long
+                normal[to + 2] = z / long
             }
             uv.set(from.uv, at * 2)
             color.set(from.color, at * 3)

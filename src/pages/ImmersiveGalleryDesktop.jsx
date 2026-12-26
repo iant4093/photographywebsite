@@ -86,6 +86,7 @@ import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
+import { loadMuseumFigures } from '../utils/museumFigures'
 import { compileInSlices, createMuseumProgramKeeper, museumWarmDraw, uploadMuseumTextures } from '../components/museum/museumCompileSlices'
 import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
 import MuseumEmoteWheel from '../components/museum/MuseumEmoteWheel'
@@ -108,7 +109,7 @@ import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyle
 import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
 import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
 import { createMuseumFrameDriver } from '../utils/museumFrameDriver'
-import { museumResolutionProfile } from '../utils/museumResolution'
+import { museumMeasuredDpr, museumResolutionProfile, museumSharpness } from '../utils/museumResolution'
 import { museumGpuTimer } from '../utils/museumGpuTimer'
 import { createMuseumArchBand } from '../utils/museumArchitecture'
 import { MUSEUM_MATERIAL_TEXTURES, MUSEUM_MATERIAL_TILE_METERS } from '../utils/museumMaterialAssets'
@@ -511,6 +512,11 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
         let cancelled = false
         const nextFrame = () => new Promise(resolve => window.requestAnimationFrame(resolve))
         const open = async () => {
+            // The figures are part of what is got ready; two frames for React to put them up.
+            await loadMuseumFigures()
+            await nextFrame()
+            await nextFrame()
+            if (cancelled) return
             let environment
             do {
                 environment = scene.environment
@@ -522,6 +528,8 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
                 await compiled
                 if (cancelled) return
             } while (scene.environment !== environment)
+            if (!usesTouchControls()) await chooseMuseumSharpness(gl, scene, camera, { nextFrame, cancelled: () => cancelled })
+            if (cancelled) return
             setProgramsReady(true)
         }
         const timer = window.setTimeout(() => { open().catch(() => { if (!cancelled) setProgramsReady(true) }) }, 0)
@@ -997,6 +1005,41 @@ async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame,
         // Nothing cast a shadow in these.
         gl.shadowMap.needsUpdate = true
     }
+}
+
+// Draws the first view a few times at one sharpness, and at the most this
+// screen can use, and settles for what leaves room in a frame.
+async function chooseMuseumSharpness(gl, scene, camera, { nextFrame, cancelled }) {
+    const context = gl.getContext()
+    if (context.isContextLost()) return
+    const { width, height } = gl.getSize(new THREE.Vector2())
+    const profile = museumResolutionProfile({ touchMode: false, width, height, devicePixelRatio: window.devicePixelRatio, deviceMemory: navigator.deviceMemory,
+        firefox: isFirefoxBrowser(), windowsFirefox: isWindowsFirefoxBrowser() })
+    // The screen's own pace, from the shortest of a few empty frames.
+    let refresh = Infinity
+    let last = await nextFrame()
+    for (let index = 0; index < 5; index += 1) {
+        const now = await nextFrame()
+        if (now - last > 3) refresh = Math.min(refresh, now - last)
+        last = now
+    }
+    if (cancelled()) return
+    const pixel = new Uint8Array(4)
+    const finished = () => context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel)
+    const cost = dpr => {
+        gl.setPixelRatio(dpr)
+        // The first one makes the buffers.
+        gl.render(scene, camera)
+        gl.render(scene, camera)
+        finished()
+        const started = performance.now()
+        for (let index = 0; index < 3; index += 1) gl.render(scene, camera)
+        finished()
+        return (performance.now() - started) / 3
+    }
+    const dpr = museumMeasuredDpr(profile, cost, refresh)
+    gl.setPixelRatio(dpr)
+    museumSharpness.choose(dpr)
 }
 
 // Three updates world matrices even for invisible descendants. Closed rooms
