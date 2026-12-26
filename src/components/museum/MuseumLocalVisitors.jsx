@@ -21,7 +21,7 @@ import {
 } from '../../utils/museumVisitorMotion'
 import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
-import MuseumVisitorAvatar from './MuseumVisitorAvatar'
+import MuseumVisitorAvatar, { MuseumVisitorRehearsal } from './MuseumVisitorAvatar'
 import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
 import { createMuseumGroundShadows, museumGroundShadowSwatch } from './museumGroundShadows'
 import { restMuseumObject } from './museumAvatarRest'
@@ -501,7 +501,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
                 <group ref={body} name="body">
                     <Suspense fallback={null}>
                         <MuseumVisitorAvatar avatar={avatar} eyeHeight={world.spawn[1]} visitorId={visitor.id}
-                            actorRef={actorRef} lightTextures={lightTextures} requestFrames={requestFrames} />
+                            actorRef={actorRef} lightTextures={lightTextures} requestFrames={requestFrames} patience={self ? 0 : 2.5} />
                     </Suspense>
                 </group>
             </group>
@@ -513,6 +513,10 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
     useOneShaderPage()
     const [visitors, setVisitors] = useState([])
     const [present, setPresent] = useState(0)
+    const [expecting, setExpecting] = useState(false)
+    // Never before the walk has begun: the start screen waits for nobody's shaders.
+    const [begun, setBegun] = useState(false)
+    if (active && !begun) setBegun(true)
     const connection = useRef(null)
     const group = useRef(null)
     const audio = useRef(null)
@@ -568,7 +572,11 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             room = openMuseumRoom({ url: target?.url ?? multiplayerUrl ?? 'local', simulate, avatarId: initialAvatar.current,
                 onRosterChange: setVisitors, requestFrames, onStatus: report,
                 // Others exploring now; older rooms only give every connection.
-                onPresence: (count, others) => setPresent(others ?? Math.max(0, count - 1)),
+                onPresence: (count, others) => {
+                    setPresent(others ?? Math.max(0, count - 1))
+                    // Anybody at all, also one still at their start screen.
+                    if (count > 1) setExpecting(true)
+                },
                 onProp: message => {
                     receiveMuseumProp(propWorld.current, message.prop, message)
                     requestFrames()
@@ -809,13 +817,16 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
         })
     })
 
-    return <group ref={group}>
+    return <><group ref={group}>
         {[...(preview ? [preview] : crossingDemo ? [crossingDemo] : showDemos ? demos : []), ...visitors].map(visitor => (
             <VisitorModel key={visitor.id} visitor={visitor} world={world} chairs={chairs} space={space} active={active} travelling={travelling}
                 reducedMotion={reducedMotion} viewer={viewer} contacts={visitorCollidersRef} lod={lod} lightTextures={Boolean(touchMode)}
                 requestFrames={requestFrames} view={view} />
         ))}
     </group>
+    {begun && expecting && <Suspense fallback={null}>
+        <MuseumVisitorRehearsal eyeHeight={world.spawn[1]} lightTextures={Boolean(touchMode)} requestFrames={requestFrames} />
+    </Suspense>}</>
 }
 
 // The player's own avatar, for the third-person view. It is drawn from the

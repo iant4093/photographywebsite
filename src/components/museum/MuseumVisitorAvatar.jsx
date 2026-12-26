@@ -6,13 +6,14 @@ import { useGLTF } from '@react-three/drei/core/Gltf.js'
 import { AnimationMixer, Box3, MathUtils, Vector3 } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
-import { museumAvatarSeed } from '../../utils/museumAvatars'
+import { MUSEUM_AVATARS, museumAvatarSeed } from '../../utils/museumAvatars'
 import { createMuseumAvatarIdle } from './museumAvatarIdle'
 import { createMuseumAvatarPose } from './museumAvatarPose'
 import { createMuseumAvatarPostures } from './museumAvatarPostures'
 import { createMuseumAvatarEmotes } from './museumAvatarEmotes'
 import { createMuseumEmoteBlend, museumEmoteCutShort, museumEmoteOnFloor } from './museumEmoteMotion'
 import { museumGroundShadowSwatch } from './museumGroundShadows'
+import { createMuseumQuietMoments } from './museumQuietMoments'
 import { prepareMuseumVisitor, restMuseumBounds } from './museumVisitorPrograms'
 import { museumSceneTextures } from './museumCompileSlices'
 import { museumInPlaceClip } from './museumAvatarClips'
@@ -573,17 +574,23 @@ const withMeshopt = loader => loader.setMeshoptDecoder(MeshoptDecoder)
 const ASSEMBLY_MS = 4
 const assembly = { frame: -1, until: 0, sent: false }
 
-function assemblyTurn(gl) {
-    const { frame } = gl.info.render
-    if (assembly.frame !== frame) {
-        assembly.frame = frame
+function assemblyTurn(clock) {
+    if (assembly.frame !== clock.elapsedTime) {
+        assembly.frame = clock.elapsedTime
         assembly.until = performance.now() + ASSEMBLY_MS
         assembly.sent = false
     }
     return assembly
 }
 
-export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, actorRef, lightTextures = false, requestFrames }) {
+// The very first draw of each of their shaders holds the page for a tenth of a
+// second on a first visit, however it is sliced. Nobody notices that standing
+// still, so those draws wait for such a moment, one at a time.
+const firstDraws = createMuseumQuietMoments()
+
+// `patience`: how long (s) this one may be kept waiting for a quiet moment
+// before it is drawn regardless (forever for a rehearsal, not at all for oneself).
+export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, actorRef, lightTextures = false, requestFrames, patience = 2.5 }) {
     const gltf = useGLTF(`/assets/museum/avatars/${avatar.id}.glb?v=4`, false, false, withMeshopt)
     // Every visitor shares the cached model, so its textures shrink once.
     if (lightTextures) use(lightenAvatarTextures(gltf))
@@ -594,7 +601,7 @@ export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, acto
     const camera = useThree(state => state.camera)
     const world = useThree(state => state.scene)
     useLayoutEffect(() => {
-        const arrival = arriving.current = { building: assembleAvatarRig(gltf, eyeHeight, visitorId, avatar.id), actor: null, visitor: null,
+        const arrival = arriving.current = { building: assembleAvatarRig(gltf, eyeHeight, visitorId, avatar.id), actor: null, visitor: null, waited: 0, linking: false,
             pictures: museumSceneTextures(gltf.scene) }
         requestFrames(2)
         return () => {
@@ -605,11 +612,11 @@ export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, acto
             arrival.actor?.dispose()
         }
     }, [actorRef, avatar.id, eyeHeight, gltf, requestFrames, visitorId])
-    useFrame(() => {
+    useFrame(({ clock }, delta) => {
         const arrival = arriving.current
         if (!arrival || arrival.shown) return
         requestFrames(2)
-        const turn = assemblyTurn(gl)
+        const turn = assemblyTurn(clock)
         if (!arrival.actor) {
             while (performance.now() < turn.until) {
                 const step = arrival.building.next()
@@ -632,9 +639,34 @@ export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, acto
             arrival.actor.scene.traverse(see)
             see(museumGroundShadowSwatch())
         } })
-        if (!arrival.visitor.step()) return
+        // (Asking for the shaders is cheap; they are put together in the background.)
+        if (arrival.linking) {
+            arrival.waited += delta
+            if (!firstDraws.may(clock.elapsedTime, camera, arrival.waited > patience)) return
+        }
+        arrival.linking = true
+        const { frame } = gl.info.render
+        const ready = arrival.visitor.step()
+        if (gl.info.render.frame !== frame) firstDraws.drew(clock.elapsedTime)
+        if (!ready) return
         arrival.shown = true
         actorRef.current = arrival.actor
     })
     return <group ref={mount} rotation-y={Math.PI} />
+}
+
+// The ten share four shaders between them: skin, clothes, hair, and clothes with
+// a hem that swings. Only Mei and Olivia wear all four.
+const REHEARSING = MUSEUM_AVATARS.find(({ id }) => id === 'mei') ?? MUSEUM_AVATARS[0]
+
+// Somebody else is about, though not here yet: one body is put together out of
+// sight and its shaders drawn once, whenever this visitor stands still, so that
+// whoever then walks in holds up nothing. It stays, or the shaders would go with
+// the last one to leave.
+export function MuseumVisitorRehearsal({ eyeHeight, lightTextures, requestFrames }) {
+    const actor = useRef(null)
+    return <group visible={false}>
+        <MuseumVisitorAvatar avatar={REHEARSING} eyeHeight={eyeHeight} visitorId="rehearsal" actorRef={actor} lightTextures={lightTextures}
+            requestFrames={requestFrames} patience={Infinity} />
+    </group>
 }
