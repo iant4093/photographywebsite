@@ -270,6 +270,12 @@ export const MUSEUM_VISITOR_INTERPOLATION = Object.freeze({
     easeOutMs: 40,
     // The delay grows by as much as that takes, up to this far beyond its target.
     maxStretchMs: 900,
+    // Nobody on the move is silent for longer than this: samples further apart
+    // have lost some between them. Those may still be on their way (packets
+    // overtake each other), so playback eases up before such a hole and waits
+    // this long for them, rather than cut the corner and be corrected halfway.
+    holeMs: 260,
+    holeWaitMs: 150,
     // Playback may run up to 8% fast or slow while the delay adapts, and after
     // a longer wait a little faster per millisecond still to win back.
     delaySlew: 0.08,
@@ -279,18 +285,31 @@ export const MUSEUM_VISITOR_INTERPOLATION = Object.freeze({
     walkFollowSpeed: 8 * 1.35,
     // A late correction (a lost turn the buffered path cut across) glides in
     // at the visitor's own speed plus this much, and a little more per metre
-    // still to close, rather than snapping in one frame.
+    // still to close (up to a limit: nobody walking breaks into a run for it),
+    // rather than snapping in one frame.
     correctionSpeed: 1.2,
     correctionRate: 3,
+    maxCorrection: 0.5,
 })
 
 export function createMuseumVisitorTimeline() {
-    return { samples: [], lateness: [], interval: 100, target: null, delay: null, renderedAt: null, restingAt: null }
+    return { samples: [], lateness: [], interval: 100, target: null, delay: null, renderedAt: null, restingAt: null, hole: null }
 }
 
 function quantile(values, fraction) {
     const sorted = [...values].sort((a, b) => a - b)
     return sorted[Math.min(sorted.length - 1, Math.floor(fraction * sorted.length))]
+}
+
+// The last place in the path where samples are missing, { t: the one before, until }.
+function holeIn(samples, known, receivedAt) {
+    const { holeMs, holeWaitMs } = MUSEUM_VISITOR_INTERPOLATION
+    for (let index = samples.length - 1; index > 0; index -= 1) {
+        const before = samples[index - 1]
+        if (samples[index].t - before.t <= holeMs || (before.pose.speed ?? 0) < 0.05) continue
+        return known?.t === before.t ? known : { t: before.t, until: receivedAt + holeWaitMs }
+    }
+    return null
 }
 
 // Adds a sample. `t` is the room-time stamp, `receivedAt` a local monotonic
@@ -316,6 +335,7 @@ export function addMuseumVisitorSample(timeline, t, pose, receivedAt, { measure 
     }
     const latest = samples.at(-1).t
     while (samples.length > config.maxSamples || (samples.length > 2 && samples[1].t < latest - config.historyMs)) samples.shift()
+    timeline.hole = holeIn(samples, timeline.hole, receivedAt)
     if (!measure) return true
     timeline.lateness.push(receivedAt - t)
     if (timeline.lateness.length > config.latenessWindow) timeline.lateness.shift()
@@ -381,8 +401,10 @@ export function museumVisitorPoseAt(visitor, now) {
         // a turn: rather than run ahead of the data, ease up towards the end of
         // it. The delay then slews back to its target.
         const go = now - timeline.delay - played
+        const { hole } = timeline
+        const end = hole && now < hole.until && hole.t >= played ? hole.t : newest.t
         if (moving && timeline.restingAt == null && go > 0) {
-            timeline.delay = Math.min(now - played - playable(newest.t - played, go, config.easeOutMs),
+            timeline.delay = Math.min(now - played - playable(end - played, go, config.easeOutMs),
                 Math.max(timeline.delay, timeline.target + config.maxStretchMs))
         }
     }
@@ -523,16 +545,19 @@ export function advanceMuseumVisitorDisplay(display, pose, world, space, delta, 
     // A long frame is followed for all of its length: cut short, the next one
     // would have to rush.
     const dt = Math.min(delta, 0.12)
-    const { correctionSpeed, correctionRate, walkFollowSpeed } = MUSEUM_VISITOR_INTERPOLATION
-    const followSpeed = Math.min(pose.wheelchair ? MUSEUM_WHEELCHAIR.boostSpeed * 1.35 : walkFollowSpeed,
-        (pose.speed ?? 0) * 1.15 + correctionSpeed + correctionRate * distance)
-    const blend = Math.min(1, followSpeed * dt / Math.max(distance, 0.00001))
-    const step = { x: dx * blend, z: dz * blend }
+    const { correctionSpeed, correctionRate, maxCorrection, walkFollowSpeed } = MUSEUM_VISITOR_INTERPOLATION
+    const most = pose.wheelchair ? MUSEUM_WHEELCHAIR.boostSpeed * 1.35 : walkFollowSpeed
+    const own = (pose.speed ?? 0) * 1.15 + correctionSpeed
+    const extra = correctionRate * distance
+    const shareAt = speed => Math.min(1, Math.min(most, speed) * dt / Math.max(distance, 0.00001))
+    const blend = shareAt(own + (pose.wheelchair ? extra : Math.min(maxCorrection, extra)))
     // Standing where they are meant to be, with the viewer out of the way: nothing to work out.
     const still = distance < 1e-4 && !(viewer && Math.hypot(display.x - viewer.x, display.z - viewer.z) < radius + (viewer.radius ?? MUSEUM_VISITOR_RADIUS))
-    const around = still ? null : aroundViewer(display, step, pose, radius, viewer)
+    // The way round the viewer is a longer one.
+    const hurried = shareAt(own + extra)
+    const around = still ? null : aroundViewer(display, { x: dx * hurried, z: dz * hurried }, pose, radius, viewer)
     const next = still ? display : around ? moveMuseumVisitor(collisionWorld, display, around, radius)
-        : moveMuseumVisitor(collisionWorld, display, step, radius, null, viewer ? [viewer] : null)
+        : moveMuseumVisitor(collisionWorld, display, { x: dx * blend, z: dz * blend }, radius, null, viewer ? [viewer] : null)
     display.x = next.x
     display.z = next.z
     display.height += (pose.height - display.height) * blend
