@@ -889,6 +889,8 @@ const deepWreck = () => prebuilt('reef-deep:wreck', wreckGeometry)
 const deepRocks = () => prebuilt('reef-deep:rocks', () => pinnacleGeometry(likelyRoomQuality() === 'high' ? 1 : 0.4))
 // Something still burns in the wreck's cabin and hold: cold green light through the broken planks.
 const WRECK_LIGHTS = [[-5.4, 3.2, 1.2, 5], [0.2, 1.6, 1.8, 6.5], [-7.6, 3.6, 0, 3.4]]
+// The top of the foremast still standing, where her lamp hangs.
+const MASTHEAD = new THREE.Vector3(4.55, 12.0, 0.9).applyMatrix4(wreckMatrix())
 function Deep({ material, quality }) {
     const day = useDaylight()
     const season = useSeason()
@@ -911,7 +913,7 @@ function Deep({ material, quality }) {
         <Particles kind="bubble" count={quality === 'high' ? 46 : 18} low={[lights[1].position.x - 0.5, 1.5, lights[1].position.z - 0.5]} high={[lights[1].position.x + 0.5, 17, lights[1].position.z + 0.5]}
             size={0.24} speed={1.1} color="#c8fff0" opacity={0.75} seed={91} />
         {season.festive && <Suspense fallback={null}><WreckLights /></Suspense>}
-        <sprite ref={signal} position={lights[0].position} scale={[9, 9, 1]} visible={false} renderOrder={4}><spriteMaterial map={glowTexture(1.6)} color="#fff0c0" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} /></sprite>
+        <sprite ref={signal} position={MASTHEAD} scale={[11, 11, 1]} visible={false} renderOrder={4}><spriteMaterial map={glowTexture(1.6)} color="#fff0c0" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} /></sprite>
         <group ref={group}>{lights.map(({ position, size }, index) => <Glow key={index} position={position} color="#5dffc0" size={size} opacity={0.5} />)}</group>
     </group>
 }

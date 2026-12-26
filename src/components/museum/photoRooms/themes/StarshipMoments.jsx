@@ -49,13 +49,13 @@ export function StarshipMoments({ world, active, drive, life, metal }) {
             const side = patrol.roll < 0.5 ? 1 : -1
             for (let index = 0; index < CRAFT; index += 1) {
                 // Up from astern past the windows and away ahead, the wingmen a little behind and above.
-                const t = patrol.elapsed / 6.5 - index * 0.055
+                const t = patrol.elapsed / 8.6 - index * 0.045
                 const u = Math.min(1.2, Math.max(-0.1, t))
-                at.set(side * (25 - 7 * u + (index ? (index === 1 ? 4 : -3.4) : 0)), 9.5 + 3 * u + (index ? 1.2 : 0) + 0.25 * Math.sin(patrol.elapsed * 2 + index), 46 - 210 * u)
+                at.set(side * (20 - 2 * u + (index ? (index === 1 ? 5 : -4) : 0)), 5.5 + 3 * u + (index ? 1.6 : 0) + 0.25 * Math.sin(patrol.elapsed * 2 + index), 34 - 150 * u)
                 turn.setFromEuler(euler.set(-0.02, side * 0.03, side * (0.16 + 0.1 * Math.sin(patrol.elapsed * 1.7 + index * 2))))
-                fleet.current.setMatrixAt(index, matrix.compose(at, turn, size.setScalar(1.7)))
-                at.z += 3.4
-                flames.current.setMatrixAt(index, matrix.compose(at, camera.quaternion, size.setScalar(3.4)))
+                fleet.current.setMatrixAt(index, matrix.compose(at, turn, size.setScalar(2.5)))
+                at.z += 4.6
+                flames.current.setMatrixAt(index, matrix.compose(at, camera.quaternion, size.setScalar(5.5)))
             }
             fleet.current.instanceMatrix.needsUpdate = flames.current.instanceMatrix.needsUpdate = true
             if (first) playMuseumSound('whoosh', { at: [side * 7, 4, -4], volume: 0.45, reach: 30 })
@@ -69,9 +69,9 @@ export function StarshipMoments({ world, active, drive, life, metal }) {
                 const t = (shower.elapsed - index * 0.75 - own * 0.5) / (1.1 + own * 0.6) * (reduced ? 0.6 : 1)
                 const lit = t > 0 && t < 1 ? Math.sin(Math.PI * t) : 0
                 // Down across the sky beside the photo, each on its own line.
-                at.set(side * (44 + own * 46 - 34 * t), 46 - own * 14 - 26 * t, -118 + own * 30)
+                at.set(side * (34 + own * 52 - 26 * t), 38 - own * 12 - 24 * t, -112 + own * 40)
                 turn.setFromEuler(euler.set(0, 0, side * 0.65))
-                meteors.current.setMatrixAt(index, matrix.compose(at, turn, size.set((9 + own * 11) * lit + 0.001, 0.55 * lit + 0.001, 1)))
+                meteors.current.setMatrixAt(index, matrix.compose(at, turn, size.set((24 + own * 22) * lit + 0.001, 3.2 * lit + 0.001, 1)))
             }
             meteors.current.instanceMatrix.needsUpdate = true
         }

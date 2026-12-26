@@ -69,7 +69,7 @@ export function useMoments(world, kinds, active) {
             if (forced && kinds.includes(forced)) {
                 const start = Math.floor(seconds / 12) * 12 + 1
                 const elapsed = seconds - start
-                moment.now = elapsed > 0 && elapsed < MOMENT_SECONDS ? Object.assign(moment.slot, { kind: kinds.indexOf(forced), start, elapsed, progress: elapsed / MOMENT_SECONDS, roll: (start * 0.0618) % 1, seconds: MOMENT_SECONDS }) : null
+                moment.now = elapsed > 0 && elapsed < MOMENT_SECONDS ? Object.assign(moment.slot, { kind: kinds.indexOf(forced), start, elapsed, progress: elapsed / MOMENT_SECONDS, roll: ((start - 1) * 0.6180339887) % 1, seconds: MOMENT_SECONDS }) : null
             }
         } else if (moment.now) {
             moment.now.elapsed = seconds - moment.now.start

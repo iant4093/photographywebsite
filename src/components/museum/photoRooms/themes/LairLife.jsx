@@ -340,7 +340,7 @@ export function LairLife({ world, visible, ambience, quality }) {
     const reduced = useMemo(() => prefersReducedMotion(), [])
     const moment = useMoments(world, reduced ? CALM_MOMENTS : MOMENTS, visible)
     const told = useRef(0)
-    const dust = usePuffs({ count: 90, color: '#a08872', colorB: '#6a5648', size: 0.42, opacity: 0.4, emit: 3, life: 3.6, drift: [0, -1.5, 0], spread: [7, 0.4, 6], lift: 0.05, grow: 1.8, seed: 33 })
+    const dust = usePuffs({ count: 200, color: '#d8b898', colorB: '#8a6c56', size: 1.1, opacity: 0.7, emit: 3.4, life: 3.8, drift: [0, -5, 0], spread: [6, 0.3, 4], lift: 0.02, grow: 1.9, seed: 33 })
     useLayoutEffect(() => { dust.material.uniforms.origin.value.set(0, 8.3, -10) }, [dust])
     const geysers = useMemo(() => lavaGeysers(quality === 'high' ? 340 : 110), [quality])
     useLayoutEffect(() => () => { geysers.geometry.dispose(); geysers.material.dispose() }, [geysers])
@@ -366,7 +366,7 @@ export function LairLife({ world, visible, ambience, quality }) {
         }
         geysers.visible = throwing >= 0 && !reduced
         if (geysers.visible) geysers.material.uniforms.age.value = throwing
-        ambience.surge = !surge && throwing >= 0 ? swell(throwing / 14, 0.12, 0.5) : surge ? swell(surge.progress, 0.25, 0.4) * (0.85 + 0.15 * Math.sin(surge.elapsed * 1.7)) : tremor ? 0.5 * swell(tremor.progress, 0.12, 0.6) : 0
+        ambience.surge = !surge && throwing >= 0 ? swell(throwing / 14, 0.12, 0.5) : surge ? swell(surge.progress, 0.25, 0.4) * (0.85 + 0.15 * Math.sin(surge.elapsed * 1.7)) : tremor ? 0.9 * swell(tremor.progress, 0.1, 0.6) : lone ? 0.45 * swell(spit.progress, 0.08, 0.6) : 0
         if (visible && surge) {
             happeningMarks(surge, marks.current, SURGE_MARKS, mark => {
                 for (const side of [-1, 1]) playMuseumSound('lava-surge', { at: [side * 9.9, 0, mark.z], volume: mark.volume, reach: 16 })

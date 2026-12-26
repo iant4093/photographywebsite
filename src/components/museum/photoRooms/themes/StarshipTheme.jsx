@@ -1407,8 +1407,8 @@ function DriveCore({ drive, life }) {
         const { flow, power, colour } = material.uniforms
         flow.value += Math.min(delta, 0.05) * (0.8 + 2.2 * state.rumble + 7 * state.warp + 5 * life.pulse)
         const breath = 1 + 0.07 * Math.sin(clock.elapsedTime * 1.1) + 0.04 * Math.sin(clock.elapsedTime * 2.7)
-        power.value = (breath + 0.7 * state.rumble + 0.9 * state.warp + 1.3 * life.pulse) * (1 - 0.6 * state.kick) * (0.35 + 0.65 * life.lights)
-        colour.value.copy(CORE_LIGHT).lerp(CORE_HOT, Math.min(1, state.warp)).lerp(AMBER_LIGHT, 0.7 * life.amber)
+        power.value = (breath + 0.7 * state.rumble + 0.9 * state.warp + 2.4 * life.pulse) * (1 - 0.6 * state.kick) * (0.35 + 0.65 * life.lights)
+        colour.value.copy(CORE_LIGHT).lerp(CORE_HOT, Math.min(1, state.warp + 0.8 * life.pulse)).lerp(AMBER_LIGHT, 0.7 * life.amber)
         glow.opacity = 0.34 * Math.min(2, power.value)
     })
     return <group>
