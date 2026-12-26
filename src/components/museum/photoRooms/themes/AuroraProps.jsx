@@ -614,7 +614,7 @@ export function Sled({ obstacle, snowProp }) {
     const materials = useMemo(() => ({
         // Sled runners and slats: timber, grain along the sled.
         wood: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), 'wood', { scale: 6, axis: [0, 0, 1] }),
-        cloth: new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.4, roughness: [0.95, 0.85] }), vertexColors: true }),
+        cloth: new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.2, roughness: [0.96, 0.86] }), vertexColors: true }), // (The tent's own weave.)
     }), [canvas])
     useDisposable(useMemo(() => [wood, cargo, iron, snow, Object.values(materials)], [wood, cargo, iron, snow, materials]))
     return <group name="asset:sled" position={[x, 0, z]} rotation={[0, obstacle.rotationY, 0]}>

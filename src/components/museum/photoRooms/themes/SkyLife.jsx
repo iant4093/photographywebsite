@@ -33,9 +33,9 @@ const FLASH = (t, period, offset = 0) => {
 export function SkyFlyer({ state, paths, size = 1, kind = 'plane', daylight = null, reduced = false }) {
     const group = useRef(null)
     const materials = {
-        red: useGlowMaterial('#ff3a2a', 1.4),
-        green: useGlowMaterial('#3aff7a', 1.4),
-        white: useGlowMaterial('#ffffff', 1.4),
+        red: useGlowMaterial('#ff3a2a', 1.6),
+        green: useGlowMaterial('#3aff7a', 1.6),
+        white: useGlowMaterial('#ffffff', 1.6),
         beacon: useGlowMaterial('#ff2a1a', 1.2),
     }
     const body = useMemo(() => flatMaterial(toned(new THREE.Color('#1b1d22'), 1.25)), [])

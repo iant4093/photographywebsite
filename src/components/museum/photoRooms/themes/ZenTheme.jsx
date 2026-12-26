@@ -509,8 +509,9 @@ const MATERIALS = {
         return this._wood ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: [0.85, 0.6] }), vertexColors: true })
     },
     get deck() { return this._deck ??= new THREE.MeshStandardMaterial({ map: deckTexture(), ...reliefMaps(deckTexture(), { strength: 2.4, roughness: [0.8, 0.5] }), color: '#b08a6a' }) },
+    // The wood's own relief, filled and polished.
     get lacquer() {
-        return this._lacquer ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 1.2, roughness: [0.5, 0.32] }), vertexColors: true })
+        return this._lacquer ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: [0.85, 0.6] }), roughness: 0.56, normalScale: new THREE.Vector2(0.55, 0.55), vertexColors: true })
     },
     get tiles() { return this._tiles ??= new THREE.MeshStandardMaterial({ map: tileTexture(), ...reliefMaps(tileTexture(), { strength: 3, roughness: [0.7, 0.35] }), metalness: 0.25, side: THREE.DoubleSide }) },
     get shoji() { return this._shoji ??= new THREE.MeshBasicMaterial({ map: shojiTexture(), color: '#d8a868', toneMapped: false }) },
@@ -533,7 +534,7 @@ const MATERIALS = {
         return this._lotus ??= detailed('leaf', { vertexColors: true, roughness: 0.5, emissive: '#5a2040', emissiveIntensity: 0.5, side: THREE.DoubleSide },
             { tile: 0.08, stain: ['#f4dce6', 0.3] })
     },
-    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.95, 0.75] }), color: '#5e6650' }) },
+    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.8, 0.4] }), roughness: 1.4, color: '#5e6650' }) },
     // Cast bronze lanterns with verdigris; dark forged iron.
     get bronze() { return this._bronze ??= detailed('bronze', { color: '#c89a52', roughness: 0.42, metalness: 0.65, vertexColors: true }) },
     get iron() { return this._iron ??= detailed('iron', { color: '#1a1410', roughness: 0.7, metalness: 0.4 }) },

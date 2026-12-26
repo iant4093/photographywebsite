@@ -129,8 +129,8 @@ export function fewerShaders(root, { exposure = 0 } = {}) {
         }
         for (const object of objects) if (!object.geometry.getAttribute('normal')) change(object, 'normals', withNormals)
         material.map ??= whiteDot()
-        // One picture and no colours is the plate over every room's way out: shared with it.
-        if (!coloured && !material.transparent && !material.userData.whitened) continue
+        // One picture and no colours is the plate over every room's way out: shared with it. (Copies are never that.)
+        if (!coloured && !material.transparent && !material.userData.whitened && !objects.some(object => object.isInstancedMesh)) continue
         if (!coloured) {
             for (const object of objects) if (object.geometry.getAttribute('color')) change(object, 'uncoloured', geometry => { geometry.deleteAttribute('color') })
             material.vertexColors = true

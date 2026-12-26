@@ -11,7 +11,8 @@ import { createAnimal, foxShapes, poseFox } from './forestAnimals'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { usePuffs } from './roomAmbience'
 import { haloMaterial } from './pointLooks'
-import { filmMaterial, filmPlane } from './filmLooks'
+import { filmMaterial, filmPlane, flatMaterial } from './filmLooks'
+import { withNormals } from './shaderFamily'
 import './roomSounds'
 
 // The Aurora Tundra comes alive. It is always night here, but the visitor's
@@ -281,16 +282,17 @@ function FestiveBulbs() {
         result.setAttribute('color', new THREE.Float32BufferAttribute(colourList, 3))
         const lines = new THREE.BufferGeometry()
         lines.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
-        return { geometry: result, wire: lines }
+        return { geometry: result, wire: withNormals(lines) }
     }, [])
     const material = useMemo(() => haloMaterial(0.85, 0.95), [])
+    const cord = useMemo(() => flatMaterial('#0b0805', 1, { solid: true }), [])
     // Weathered spruce poles.
     const pole = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#3a2c20', roughness: 0.9 }), 'wood', { scale: 8 }), [])
-    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose(); pole.dispose() }, [geometry, wire, material, pole])
+    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose(); cord.dispose(); pole.dispose() }, [geometry, wire, material, cord, pole])
     useFrame(({ clock }) => { material.opacity = 0.8 + 0.15 * Math.sin(clock.elapsedTime * 0.9) })
     return <group>
         <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
-        <lineSegments geometry={wire}><lineBasicMaterial color="#1a1612" /></lineSegments>
+        <lineSegments geometry={wire} material={cord} />
         {/* A pole between the tent and the igloo, and a stick pushed into the igloo's top. */}
         <mesh material={pole} position={[-11.4, 1.15, -17.2]}><cylinderGeometry args={[0.035, 0.045, 2.3, 8]} /></mesh>
         <mesh material={pole} position={[-9.72, 2.33, -15.15]}><cylinderGeometry args={[0.02, 0.025, 0.5, 6]} /></mesh>

@@ -136,8 +136,8 @@ function Downpour({ state, life, quality, winter, visible }) {
 const STREETS = [[-27, 3, -14, 0], [29, 3, -32, 0], [-24, 3, -52, 1], [28, 3, -50, 1]]
 function Siren({ state }) {
     const group = useRef(null)
-    const red = useGlowMaterial('#ff2a3a', 2.2)
-    const blue = useGlowMaterial('#2a6aff', 2.2)
+    const red = useGlowMaterial('#ff2a3a', 2.4)
+    const blue = useGlowMaterial('#2a6aff', 2.4)
     const reduced = useMemo(() => prefersReducedMotion(), [])
     useFrame(({ clock }) => {
         const target = group.current
@@ -196,7 +196,7 @@ function Helicopter({ state, life, reduced }) {
     const pool = useRef(null)
     const cone = useMemo(() => film(new THREE.CylinderGeometry(0.25, 3.2, 1, 24, 1, true).translate(0, -0.5, 0)), [])
     const beamMaterial = useMemo(() => filmMaterial('search', { colour: { value: new THREE.Color('#e8f0ff') }, opacity: { value: 0 } }, { blending: THREE.AdditiveBlending }), [])
-    const poolMaterial = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#eef4ff', transparent: true, opacity: 0, depthWrite: false,
+    const poolMaterial = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.2), color: '#eef4ff', transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }), [])
     useEffect(() => () => { cone.dispose(); beamMaterial.dispose(); poolMaterial.dispose() }, [cone, beamMaterial, poolMaterial])
     const scratch = useMemo(() => ({ craft: new THREE.Vector3(), aim: new THREE.Vector3(), direction: new THREE.Vector3(), up: new THREE.Vector3(0, -1, 0) }), [])

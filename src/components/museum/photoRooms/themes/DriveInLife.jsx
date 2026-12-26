@@ -162,17 +162,17 @@ function Fireworks({ state, life, screen, reduced }) {
             pixelRatio: { value: devicePixels() },
         }, { blending: THREE.AdditiveBlending }), [])
     // The colour of the latest burst on the lot and the screen.
-    const wash = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#ffffff', transparent: true, opacity: 0, depthWrite: false,
+    const wash = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.2), color: '#ffffff', transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }), [])
     useEffect(() => () => { geometry.dispose(); material.dispose(); wash.dispose() }, [geometry, material, wash])
     const show = useRef({ start: -1, shells: [] })
     const trails = useRef([])
     const flashes = useRef([])
     const lot = useRef(null)
-    const trailMaterial = useGlowMaterial('#ffd8a0', 1.4)
-    const screenGlow = useGlowMaterial('#ffffff', 2.6)
-    const flashMaterials = [useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2),
-        useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2), useGlowMaterial('#ffffff', 2.2)]
+    const trailMaterial = useGlowMaterial('#ffd8a0', 1.6)
+    const screenGlow = useGlowMaterial('#ffffff', 2.4)
+    const flashMaterials = [useGlowMaterial('#ffffff', 2.4), useGlowMaterial('#ffffff', 2.4), useGlowMaterial('#ffffff', 2.4),
+        useGlowMaterial('#ffffff', 2.4), useGlowMaterial('#ffffff', 2.4), useGlowMaterial('#ffffff', 2.4)]
     const points = useRef(null)
     const glowSprite = useRef(null)
     const [, sy, sz] = screen.position

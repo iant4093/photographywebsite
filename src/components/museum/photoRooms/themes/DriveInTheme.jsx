@@ -442,9 +442,9 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
             <group position={[0, 0, 0.03]}><LeaderOverlay width={screen.width} height={screen.height} reelStart={reelStart} /></group>
         </group>
         <group ref={light}>
-            <Glow position={[x, y, z - 0.6]} color={photo?.tint ?? '#ffffff'} size={30} opacity={0.2} softness={2.6} />
+            <Glow position={[x, y, z - 0.6]} color={photo?.tint ?? '#ffffff'} size={28} opacity={0.2} softness={2.4} />
             {/* Haze lit by the picture, low over the lot in front of it. */}
-            <Glow position={[x, 1.6, z + 6]} color={photo?.tint ?? '#ffffff'} size={26} opacity={0.08} softness={2.8} />
+            <Glow position={[x, 1.6, z + 6]} color={photo?.tint ?? '#ffffff'} size={23} opacity={0.08} softness={2.4} />
         </group>
     </group>
 }
@@ -807,7 +807,7 @@ function LampPosts({ lamps }) {
 function PicnicArea({ tables }) {
     const parts = useMemo(() => {
         const map = woodTexture()
-        const wood = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.7] }) })
+        const wood = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }) })
         const legGeometry = new THREE.BoxGeometry(0.08, 0.83, 0.08)
         return [
             { geometry: new THREE.BoxGeometry(1.9, 0.06, 0.78), material: wood, local: [[0, 0.76, 0, 0]] },

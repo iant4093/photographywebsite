@@ -19,7 +19,7 @@ import { TUNDRA_WIND, auroraWinter } from './auroraSnow'
 import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
-import { Glows, useCooldown, useGlowSprite } from './auroraStarshipGlows'
+import { useCooldown, useGlowSprite } from './auroraStarshipGlows'
 import { TUNDRA_AIR, boulderGeometry, driftGeometry, ladenBoughTexture, snowRockMaterial } from './auroraScenery'
 import { AuroraCurtains } from './AuroraCurtains'
 import { GroundMist } from './ForestAir'
@@ -34,6 +34,7 @@ import { devicePixels, pointMaterial } from './pointLooks'
 import { filmMaterial, filmPlane } from './filmLooks'
 import { Instances } from './Placed'
 import { RoomShaders } from './RoomShaders'
+import { GlowSprites } from './DriveInRooftopMerged'
 
 // Aurora Tundra: a frozen plain under the northern lights. The photo is set in
 // a slab of cracked ice; a campfire, an igloo, a lit canvas tent and a dog
@@ -827,7 +828,7 @@ function IceMonolith({ screen, photo, portal, rimMaterial, crystals }) {
             <mesh geometry={frame} material={rimMaterial} />
             <mesh material={back} position={[0, 0, -0.3]}><boxGeometry args={[width + 0.3, height + 0.3, 0.1]} /></mesh>
             <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={{ brightness: 1.05, tint: '#f2f9ff', vignette: 0.12 }} />
-            <Glow position={[0, 0, -0.9]} color="#6fe0ff" size={Math.max(width, height) * 2.6} opacity={0.32} softness={2.2} />
+            <Glow position={[0, 0, -0.9]} color="#6fe0ff" size={Math.max(width, height) * 2.6} opacity={0.32} softness={2.4} />
         </group>
         <mesh material={rimMaterial} position={[x, Math.max(0.1, pedestalHeight) / 2, z - 0.3]}><boxGeometry args={[width + 1.2, Math.max(0.2, pedestalHeight), 1.0]} /></mesh>
         {crystals}
@@ -979,7 +980,7 @@ function useCrystals(screen, rocks, quality) {
                     rotation: [Math.sin(angle) * r * 0.55 + (random() - 0.5) * 0.3, random() * 6, -Math.cos(angle) * r * 0.55 + (random() - 0.5) * 0.3],
                     scale: [h * (0.45 + random() * 0.3), h, h * (0.45 + random() * 0.3)] })
             }
-            glows.push([[cx, base + size * 0.5, cz], size * 3])
+            glows.push({ position: [cx, base + size * 0.5, cz], size: size * 3, color: '#7fe6ff', opacity: 0.18, softness: 2, behind: true })
         }
         // Beside and behind the photo, on obstacles 13-16 of the theme.
         const [sx, , sz] = screen.position
@@ -1265,7 +1266,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <FrozenLake snowProp={snowProp} />
         <IceMonolith screen={world.screen} photo={photo} portal={world.print} rimMaterial={rimMaterial}
             crystals={<group name="asset:crystals" userData={{ soft: true }}><Instances geometry={crystalShape} material={crystalMaterial} items={crystals.items} /></group>} />
-        <Glows items={crystals.glows} color="#7fe6ff" opacity={0.18} softness={2} />
+        <GlowSprites items={crystals.glows} />
         <Campfire position={[fire[0], 0, fire[2]]} quality={quality} bark={bark} rock={rockTexture()} snowProp={snowProp} light={theme.points?.[0]} scope={world} active={visible} />
         <CampDetails theme={theme} quality={quality} bark={bark} snowProp={snowProp} />
         <Woodpile position={[woodpile.position[0], 0, woodpile.position[2]]} rotationY={woodpile.rotationY} bark={bark} snowProp={snowProp} />

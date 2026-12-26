@@ -268,7 +268,7 @@ export function ShrineBell({ screen, scope, active }) {
             <Flare ref={flare} position={[0, -0.2, 0.02]} color="#ffcf6a" size={1.5} />
         </group>
         {/* The whole shrine warming for a few seconds after a ring. */}
-        <Flare ref={warmth} position={[sx, 3.1, sz - 0.5]} color="#ffc070" size={13} softness={2.2} />
+        <Flare ref={warmth} position={[sx, 3.1, sz - 0.5]} color="#ffc070" size={13} softness={2.4} />
         {points}
     </group>
 }

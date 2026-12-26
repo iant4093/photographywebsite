@@ -1761,7 +1761,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
             {shafts.map(([x, z, opacity]) => <Shaft key={`${x}${z}`} from={[x + SHAFT.x * 19, SHAFT.y * 19, z + SHAFT.z * 19]} to={[x, 0, z]}
                 radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} melt={season.snow ? 0.45 : 0} />)}
             {/* The sun's glare low between the trunks on the right. */}
-            <Glow position={[SUN[0] * 60, 6 + SUN[1] * 60, -19 + SUN[2] * 60]} color="#ffc070" size={34} opacity={0.32} softness={2.2} />
+            <Glow position={[SUN[0] * 60, 6 + SUN[1] * 60, -19 + SUN[2] * 60]} color="#ffc070" size={34} opacity={0.32} softness={2.4} />
         </group>
         <group ref={dustRef}>
             <Motes kind="dust" count={quality === 'high' ? 520 : 180} low={[-14, 0.3, -28]} high={[14, 7, -2]} size={0.035} speed={0.3}

@@ -536,8 +536,8 @@ export const film = geometry => bothSides(withNormals(geometry))
 export const filmPlane = (width = 1, height = 1) => bothSides(new THREE.PlaneGeometry(width, height))
 
 // A far silhouette: `color` and `opacity` are changed in place, as an unlit material's would be.
-export function flatMaterial(color, opacity = 0) {
-    const material = filmMaterial('flat', { colour: { value: new THREE.Color(color) }, opacity: { value: opacity } })
+export function flatMaterial(color, opacity = 0, settings = {}) {
+    const material = filmMaterial('flat', { colour: { value: new THREE.Color(color) }, opacity: { value: opacity } }, settings)
     material.color = material.uniforms.colour.value
     material.opacity = opacity
     material.onBeforeRender = () => { material.uniforms.opacity.value = material.opacity }

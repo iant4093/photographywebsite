@@ -295,10 +295,10 @@ export function ArrivingCar({ state, world }) {
         obstacle.size.splice(0, 3, ...home.size)
         obstacle.rotationY = home.rotationY
     }, [obstacle, home])
-    const materials = useMemo(() => ({ head: glowSprite('#fff3da'), tail: glowSprite('#ff3424'), haze: glowSprite('#ffeccc', 2.4), dome: glowSprite('#ffbe70', 1.8),
+    const materials = useMemo(() => ({ head: glowSprite('#fff3da'), tail: glowSprite('#ff3424'), haze: glowSprite('#ffeccc', 2.4), dome: glowSprite('#ffbe70', 1.6),
         pool: new THREE.MeshBasicMaterial({ map: glowTexture(1.2), color: '#fff0d4', transparent: true, opacity: 0, depthWrite: false,
             blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }),
-        shadow: new THREE.MeshBasicMaterial({ map: glowTexture(0.8), color: '#000000', transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false,
+        shadow: new THREE.MeshBasicMaterial({ map: glowTexture(1.2), color: '#000000', transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false,
             polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }) }), [])
     useLayoutEffect(() => () => Object.values(materials).forEach(material => material.dispose()), [materials])
     const group = useRef(null)
@@ -447,7 +447,7 @@ export function ArrivingCar({ state, world }) {
     return <group ref={group} visible={false}>
         {meshes.map(mesh => <primitive key={mesh.uuid} object={mesh} dispose={null} />)}
         <primitive object={crowd.mesh} dispose={null} />
-        <mesh material={materials.shadow} position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}><planeGeometry args={[3.0, 6.2]} /></mesh>
+        <mesh material={materials.shadow} position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}><planeGeometry args={[3.4, 6.9]} /></mesh>
         <group ref={lamps}>
             {[-0.65, 0.65].map((side, index) => <sprite key={`h${side}`} ref={element => { heads.current[index] = element }} material={materials.head} position={[side, 0.775, -2.62]}
                 scale={[1.6, 1.6, 1]} renderOrder={4} />)}

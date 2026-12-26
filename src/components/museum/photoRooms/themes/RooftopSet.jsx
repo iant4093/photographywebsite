@@ -749,9 +749,10 @@ const PALLET = { position: [10.2, 0, -2.7], rotation: [0, -0.2, 0] }
 export function Crates({ env }) {
     const materials = useMemo(() => {
         const map = crateBoards()
+        // (One relief for both, shallower on the battens.)
         return {
             boards: new THREE.MeshStandardMaterial({ map, color: '#c8b498', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), vertexColors: true }),
-            battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 1.4, roughness: [0.97, 0.88] }), vertexColors: true }),
+            battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), normalScale: new THREE.Vector2(0.7, 0.7), vertexColors: true }),
             strap: metal('#4a4c50', 0.55, 0.7, env, { envMapIntensity: 0.5 }),
             paper: new THREE.MeshStandardMaterial({ map: shippingLabel(), roughness: 0.95 }),
             label: new THREE.MeshStandardMaterial({ map: crateStencil(), transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
