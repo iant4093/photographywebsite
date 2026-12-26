@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { MUSEUM_FINISH, museumFinishKind } from './museumGalleryFinish'
 import { museumTouch } from './museumLayers'
-import { createMuseumFigure } from './museumSculptures'
+import { createMuseumFigure } from './museumFigures'
 
 const prototypes = new Map()
 
@@ -454,15 +454,4 @@ export function museumDisplayPartFinish(part) {
         return hsl.s < 0.2 ? MUSEUM_FINISH.nickel : MUSEUM_FINISH.brass
     }
     return MUSEUM_FINISH.glaze
-}
-
-// Models the figures ahead of time, one whenever the page is idle.
-export function prewarmMuseumFigures(names) {
-    const queue = names.flatMap(name => [`figure:${name}*`, `figure:${name}`])
-    const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 4000 }) : callback => setTimeout(callback, 60)
-    const next = () => {
-        primitive(queue.shift())
-        if (queue.length) idle(next)
-    }
-    idle(next)
 }

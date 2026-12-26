@@ -79,6 +79,32 @@ function hallImpulse(context) {
     return impulse
 }
 
+// The long sounds everything is mixed from, each some tens of milliseconds'
+// work: `prepareMuseumSound` makes them one at a time while the start screen is
+// up, and whatever it has not got to is made when first needed.
+const PARTS = {
+    impulse: hallImpulse,
+    white: context => seededNoise(context, 2, 'white', 71),
+    pink: context => seededNoise(context, 4, 'pink', 313),
+    brown: context => seededNoise(context, 4, 'brown', 977),
+}
+const partsOf = new WeakMap()
+function part(context, name) {
+    if (!partsOf.has(context)) partsOf.set(context, {})
+    return partsOf.get(context)[name] ??= PARTS[name](context)
+}
+
+// `later` runs a callback in an idle moment.
+export function prepareMuseumSound(context, later) {
+    const names = Object.keys(PARTS)
+    const next = () => {
+        if (context.state === 'closed') return
+        part(context, names.shift())
+        if (names.length) later(next)
+    }
+    later(next)
+}
+
 function busFor(context) {
     let bus = buses.get(context)
     if (bus) return bus
@@ -86,7 +112,7 @@ function busFor(context) {
     master.gain.value = level
     master.connect(context.destination)
     const reverb = context.createConvolver()
-    reverb.buffer = hallImpulse(context)
+    reverb.buffer = part(context, 'impulse')
     const wet = context.createGain()
     wet.gain.value = 0.34
     reverb.connect(wet)
@@ -94,9 +120,9 @@ function busFor(context) {
     bus = {
         context, master, reverb,
         noise: {
-            white: seededNoise(context, 2, 'white', 71),
-            pink: seededNoise(context, 4, 'pink', 313),
-            brown: seededNoise(context, 4, 'brown', 977),
+            white: part(context, 'white'),
+            pink: part(context, 'pink'),
+            brown: part(context, 'brown'),
         },
     }
     buses.set(context, bus)
