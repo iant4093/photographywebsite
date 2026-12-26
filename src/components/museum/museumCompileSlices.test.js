@@ -105,6 +105,81 @@ describe('museumWarmDraw', () => {
     })
 })
 
+describe('a material that wears two shaders', () => {
+    // One worn by a plain thing and by repeated ones, and in the album too: it only remembers the last.
+    const setting = async () => {
+        vi.stubGlobal('requestAnimationFrame', resolve => queueMicrotask(resolve))
+        const [scene, material] = [new THREE.Scene(), new THREE.MeshBasicMaterial()]
+        const [plain, many] = [Object.assign(new THREE.Mesh(undefined, material), { name: 'plain' }), Object.assign(new THREE.InstancedMesh(undefined, material, 2), { name: 'many' })]
+        many.geometry = plain.geometry
+        scene.add(plain, many)
+        const gl = renderer(true)
+        const programs = { plain: { ready: true, isReady() { return this.ready } }, many: { ready: false, isReady() { return this.ready } } }
+        const worn = { currentProgram: { isReady: () => true } }
+        gl.properties = { get: () => worn }
+        gl.info = { programs: [] }
+        gl.compile = proxy => { worn.currentProgram = proxy.children[0].isInstancedMesh ? programs.many : programs.plain; gl.info.programs.push(worn.currentProgram) }
+        return { scene, gl, programs, worn, done: () => vi.unstubAllGlobals() }
+    }
+    it('has each drawn by its own, one a step, and none before it has linked', async () => {
+        const { scene, gl, programs, worn, done } = await setting()
+        await compileInSlices(gl, scene, new THREE.PerspectiveCamera())
+        // (The album's is put on again before the room is drawn.)
+        worn.currentProgram = { isReady: () => true }
+        const step = museumWarmDraw(scene, new THREE.PerspectiveCamera(), { gl })
+        expect([step(gl), step(gl)]).toEqual([false, false])
+        expect(gl.drawn.flat()).toEqual(['plain'])
+        programs.many.ready = true
+        expect(step(gl)).toBe(true)
+        expect(gl.drawn.flat()).toEqual(['plain', 'many'])
+        done()
+    })
+    it('waits for one that has not been asked for yet, whatever the material wore last', async () => {
+        const { scene, gl, done } = await setting()
+        const asking = compileInSlices(gl, scene, new THREE.PerspectiveCamera())
+        const early = museumWarmDraw(scene, new THREE.PerspectiveCamera(), { gl, settled: () => false })
+        await asking
+        expect(early(gl)).toBe(false)
+        expect(gl.drawn.flat()).toEqual(['plain'])
+        done()
+    })
+    it('is not waited for for good: one that never links, or whose material is changed under it', async () => {
+        const { scene, gl, worn, done } = await setting()
+        await compileInSlices(gl, scene, new THREE.PerspectiveCamera())
+        const step = museumWarmDraw(scene, new THREE.PerspectiveCamera(), { gl })
+        let steps = 1
+        while (!step(gl) && steps < 1000) steps += 1
+        expect(steps).toBeGreaterThan(200)
+        expect(steps).toBeLessThan(400)
+        scene.children[1].material = new THREE.MeshBasicMaterial()
+        worn.currentProgram = { isReady: () => false }
+        const changed = museumWarmDraw(scene, new THREE.PerspectiveCamera(), { gl })
+        for (steps = 1; !changed(gl) && steps < 1000; steps += 1);
+        expect(steps).toBeLessThan(400)
+        done()
+    })
+})
+
+describe('a material in use elsewhere', () => {
+    it('is asked for no other shader where it takes no light, and is where it does, or where the thing differs', async () => {
+        vi.stubGlobal('requestAnimationFrame', resolve => queueMicrotask(resolve))
+        const fog = new THREE.Fog()
+        const scene = Object.assign(new THREE.Scene(), { fog })
+        const names = ['mark', 'lit', 'repeated', 'changed', 'new']
+        const materials = Object.fromEntries(names.map(name => [name, new THREE.MeshBasicMaterial({ name })]))
+        const own = new Map(names.map(name => [materials[name], { currentProgram: {}, needsLights: false, __version: 0, instancing: false, fog }]))
+        own.get(materials.lit).needsLights = true
+        own.get(materials.changed).__version = -1
+        own.set(materials.new, {})
+        for (const name of names) scene.add(name === 'repeated' ? new THREE.InstancedMesh(undefined, materials[name], 1) : new THREE.Mesh(undefined, materials[name]))
+        const compiled = []
+        const gl = { extensions: { has: () => true }, info: { programs: [] }, properties: { get: material => own.get(material) }, compile: stage => compiled.push(stage.children[0].material.name) }
+        await compileInSlices(gl, scene, new THREE.PerspectiveCamera())
+        vi.unstubAllGlobals()
+        expect(compiled.sort()).toEqual(['changed', 'lit', 'new', 'repeated'])
+    })
+})
+
 describe('compileInSlices', () => {
     const run = async pace => {
         vi.stubGlobal('requestAnimationFrame', resolve => { frames += 1; queueMicrotask(resolve) })

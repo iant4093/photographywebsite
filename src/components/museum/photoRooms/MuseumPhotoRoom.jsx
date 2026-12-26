@@ -251,11 +251,6 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
                 release()
                 return
             }
-            // (Its look-alikes made one before anything of it is compiled. The
-            // theme's code can come after the room itself, for somebody who
-            // steps straight in: it then missed this, and kept ten shaders
-            // more than it needs.)
-            shareRoomPrograms(target)
             // Whatever MuseumRoomWarmup did not get to while the visitor
             // looked at the print. Drawn as each shader links, while the rest
             // are still at it.
@@ -270,7 +265,8 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
                 })
             }
             const links = createGraphicsPace(gl)
-            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => links.behind(flight.current.waiting ? 2 : 1) } }).then(() => gl.compileAsync(target, arrival)).then(() => {
+            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => links.behind(flight.current.waiting ? 2 : 1) } }).then(() => {
+                // (All asked for: each is waited for as it comes to be drawn.)
                 linked = true
                 requestFrames(2)
             }).catch(release)

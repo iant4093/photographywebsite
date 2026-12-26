@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { museumWarmDraw } from '../museumCompileSlices'
 import { createGraphicsPace } from './graphicsPace'
+import { shareRoomPrograms } from './sharePrograms'
 
 // Gets a photo room ready for its first frame, a little at a time, while it is
 // still out of sight: at the print (MuseumRoomWarmup), and whatever is left of
@@ -95,6 +96,10 @@ export function dearestFirst(scene) {
 // `shadows()` draws some of the shadow map and says when it is all there;
 // `linked()` whether every shader has been asked for.
 export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked = () => true, pace = createGraphicsPace(gl) } = {}) {
+    // Its look-alikes made one, before anything of it is compiled. (The theme's
+    // code can come after the room itself, for somebody who steps straight in:
+    // it then missed this, and kept ten shaders more than it needs all visit.)
+    shareRoomPrograms(scene)
     const pictures = []
     let shapes = null
     let shaded = false

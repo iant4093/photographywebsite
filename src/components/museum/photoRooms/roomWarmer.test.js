@@ -68,6 +68,13 @@ describe('getting a room ready', () => {
         add('screens', new THREE.ShaderMaterial({ fragmentShader: ' '.repeat(16000) }))
         expect(dearestFirst(scene).map(object => object.name)).toEqual(['screens', 'metal', 'lit', 'glow', 'sign'])
     })
+    it('makes one shader of its look-alikes before any is asked for, however late the room’s things came', () => {
+        const scene = new THREE.Scene()
+        const [painted, plain] = [new THREE.MeshStandardMaterial({ map: new THREE.Texture(), vertexColors: true }), new THREE.MeshStandardMaterial()]
+        scene.add(new THREE.Mesh(new THREE.BoxGeometry(), painted), new THREE.Mesh(new THREE.BoxGeometry(), plain))
+        createRoomWarmer(renderer(), scene, null, { pace: steady() })
+        expect([Boolean(plain.map), plain.vertexColors]).toEqual([Boolean(painted.map), painted.vertexColors])
+    })
     it('takes at least one, and stops at what does not fit', () => {
         const list = [5, 1, 1]
         expect(loadOf(list, 2, x => x)).toEqual({ load: [5], bytes: 5 })
