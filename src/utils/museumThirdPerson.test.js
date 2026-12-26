@@ -157,6 +157,13 @@ describe('the steadied view behind the shoulder', () => {
         expect(far[61].z).toBeCloseTo(-9 + MUSEUM_THIRD_PERSON.distance, 2)
     })
 
+    it('stays up a little when the player crouches, so that it shows', () => {
+        const { seen, biggest } = filmed(hall, 90, t => ({ x: 0, z: 0, yaw: 0, y: eye - 0.42 * Math.min(1, t * 3) }))
+        expect(seen[0].y - seen.at(-1).y).toBeLessThan(0.26)
+        expect(seen[0].y - seen.at(-1).y).toBeGreaterThan(0.1)
+        expect(biggest).toBeLessThan(0.03)
+    })
+
     it('leaves a passage and a pause alone', () => {
         const rig = createMuseumThirdPersonRig()
         const position = { x: 5, y: 2, z: 5, set(x, y, z) { Object.assign(this, { x, y, z }) } }

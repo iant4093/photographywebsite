@@ -47,6 +47,8 @@ export const MUSEUM_THIRD_PERSON = Object.freeze({
     // a chair) is glided over in this long (s). Farther is another place.
     cut: [0.25, 3],
     glide: 0.6,
+    // Share of a crouch the camera does not follow.
+    staysUp: 0.55,
     // Hidden nearer than this, shown again farther than that.
     hideSelf: [0.62, 0.78],
 })
@@ -236,7 +238,9 @@ export function createMuseumThirdPersonRig() {
             from.x = pivot.x + slip.x * left
             from.y = pivot.y + slip.y * left
             from.z = pivot.z + slip.z * left
-            const height = from.y + config.lift * amount
+            // It goes only half the way down with a crouch, or nobody could see one.
+            const sunk = minY === config.minY ? Math.max(0, MUSEUM_DIMENSIONS.eyeHeight - 0.06 - from.y) * config.staysUp : 0
+            const height = from.y + (config.lift + sunk) * amount
             const solid = furnishedNear(asked.whole, from, started ? Math.min(last.y, height) : height, passing, PASSING)
             if (left > 0 && !clear(solid, from.x, from.z, config.touch, passableRoomIds)) {
                 const way = reach(solid, pivot, from, config.touch, passableRoomIds)
