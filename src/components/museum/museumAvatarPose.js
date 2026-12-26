@@ -15,9 +15,14 @@ export function museumTorsoBones(bones) {
 
 // The avatar can be scaled or twisted by the portal. Solve joints in the
 // rig's own coordinates so those render transforms never move a contact.
+//
+// A pose asks where the same few joints are dozens of times a frame. Each
+// one's place in the rig is kept, and worked out afresh only when it, or one it
+// hangs from, has moved since: asking three for world matrices walked the whole
+// way up to the scene every time.
 export function createMuseumAvatarPose(model) {
-    const inverseModel = new Matrix4()
-    const relative = new Matrix4()
+    const entries = new Map()
+    const scale = new Vector3()
     const origin = new Vector3()
     const joint = new Vector3()
     const endpoint = new Vector3()
@@ -27,25 +32,60 @@ export function createMuseumAvatarPose(model) {
     const aim = new Vector3()
     const boneAxis = new Vector3()
     const boneOrigin = new Vector3()
-    const scale = new Vector3()
     const rotation = new Quaternion()
     const turn = new Quaternion()
     const parentRotation = new Quaternion()
 
-    function refresh() {
-        model.updateWorldMatrix(true, false)
-        inverseModel.copy(model.matrixWorld).invert()
+    function entryOf(node) {
+        if (!node || node === model) return null
+        let entry = entries.get(node)
+        if (!entry) {
+            entry = { node, parent: entryOf(node.parent), matrix: new Matrix4(), turned: new Quaternion(), version: 0, parentVersion: -1,
+                skewed: false, px: NaN, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 0, sx: 0, sy: 0, sz: 0 }
+            entries.set(node, entry)
+        }
+        return entry
+    }
+
+    function settle(entry) {
+        const { node, parent } = entry
+        const above = parent ? settle(parent).version : 0
+        const { position: p, quaternion: q, scale: s } = node
+        if (above === entry.parentVersion && p.x === entry.px && p.y === entry.py && p.z === entry.pz
+            && q.x === entry.qx && q.y === entry.qy && q.z === entry.qz && q.w === entry.qw && s.x === entry.sx && s.y === entry.sy && s.z === entry.sz) return entry
+        entry.parentVersion = above
+        entry.px = p.x
+        entry.py = p.y
+        entry.pz = p.z
+        entry.qx = q.x
+        entry.qy = q.y
+        entry.qz = q.z
+        entry.qw = q.w
+        entry.sx = s.x
+        entry.sy = s.y
+        entry.sz = s.z
+        entry.version += 1
+        entry.matrix.compose(p, q, s)
+        entry.turned.copy(q)
+        // Turns simply add up along the chain, unless something on it is stretched one way.
+        entry.skewed = Math.abs(s.x - s.y) > 1e-5 * Math.abs(s.x) || Math.abs(s.x - s.z) > 1e-5 * Math.abs(s.x) || s.x <= 0
+        if (parent) {
+            entry.matrix.premultiply(parent.matrix)
+            entry.turned.premultiply(parent.turned)
+            entry.skewed ||= parent.skewed
+        }
+        if (entry.skewed) entry.matrix.decompose(boneOrigin, entry.turned, scale)
+        return entry
     }
 
     function position(bone, target = new Vector3()) {
-        bone.updateWorldMatrix(true, false)
-        return target.setFromMatrixPosition(bone.matrixWorld).applyMatrix4(inverseModel)
+        const entry = entryOf(bone)
+        return entry ? target.setFromMatrixPosition(settle(entry).matrix) : target.set(0, 0, 0)
     }
 
     function orientation(bone, target = new Quaternion()) {
-        bone.updateWorldMatrix(true, false)
-        relative.multiplyMatrices(inverseModel, bone.matrixWorld).decompose(boneOrigin, target, scale)
-        return target
+        const entry = entryOf(bone)
+        return entry ? target.copy(settle(entry).turned) : target.identity()
     }
 
     function setOrientation(bone, target) {
@@ -76,6 +116,5 @@ export function createMuseumAvatarPose(model) {
         aimBone(lower, end, segment)
     }
 
-    refresh()
-    return { refresh, position, orientation, setOrientation, aimBone, bendLimb }
+    return { position, orientation, setOrientation, aimBone, bendLimb }
 }

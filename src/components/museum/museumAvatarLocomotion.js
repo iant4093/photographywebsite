@@ -5,7 +5,8 @@ import { museumHipLag } from './museumAvatarSteps'
 
 const { clamp, damp } = MathUtils
 
-function jointTurn(pose, bone) {
+// Turns a joint about the rig's own axes (pitch, yaw, roll) from wherever it is. Made in the rest pose.
+export function createMuseumJointTurn(pose, bone) {
     const rest = pose.orientation(bone)
     const inverse = rest.clone().invert()
     const offset = new Quaternion()
@@ -23,8 +24,8 @@ function jointTurn(pose, bone) {
 // comes round after the eyes.
 export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     const spine = museumTorsoBones(bones)
-    const turns = spine.map(bone => jointTurn(pose, bone))
-    const turnHead = jointTurn(pose, bones.Head)
+    const turns = spine.map(bone => createMuseumJointTurn(pose, bone))
+    const turnHead = createMuseumJointTurn(pose, bones.Head)
     const saved = [...spine, bones.Head].map(bone => [bone, new Quaternion()])
     const position = new Vector3()
     const previous = new Vector3()
@@ -37,7 +38,7 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     const roll = spring(95, .45)
     const right = new Vector3()
     const state = { speed: 0, forwardSpeed: 0, acceleration: 0, yawRate: 0, lean: 0, tilt: 0, gazeYaw: 0, gazePitch: 0, interest: 0,
-        stride: 0, slide: 0, backward: false, vx: 0, vz: 0, beside: 0 }
+        stride: 0, slide: 0, backward: false, vx: 0, vz: 0, beside: 0, facing: 0 }
     let started = false
     let applied = false
     let lastForwardSpeed = 0
@@ -48,6 +49,7 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
     let backing = 0
     let going = 0
     let sliding = 0
+    let toward = 0
     const over = seed < .5 ? 1 : -1
     // A picture in front holds the eyes, which travel over it point by point.
     let absorbed = 0
@@ -161,6 +163,23 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             }
             // (It outlasts a look away: nobody leans off again at every glance.)
             state.beside = damp(state.beside, beside, Math.abs(beside) > Math.abs(state.beside) ? 1.6 : .35, delta)
+            // People who stand together open out towards each other, feet and all,
+            // though less before a picture; the one listening leans in.
+            let facing = 0
+            let inward = 0
+            if (company?.together && free > .3 && !riding && state.speed < .35) {
+                toLocal.copy(parent.matrixWorld).invert()
+                target.set(company.midX, 0, company.midZ).applyMatrix4(toLocal)
+                const round = Math.atan2(target.x, target.z)
+                facing = Math.sign(round) * clamp(Math.abs(round) - .2, 0, art ? .34 : .75)
+                inward = company.talk ? .05 * Math.sin(clock * 2.3) + .03 : company.kind === 'friend' && company.weight ? .115 : .03
+                // A laugh throws them back, then folds them up, shaking.
+                if (company.laugh > .01) inward += company.laugh * (.36 * MathUtils.smoothstep(company.laughing, .4, .85) - .24 * (1 - MathUtils.smoothstep(company.laughing, .3, .7))
+                    + .05 * Math.sin(company.laughing * 27))
+            }
+            state.facing = damp(state.facing, facing, state.speed > .35 ? 9 : 2.4, delta)
+            toward = damp(toward, inward, company?.laugh > .01 ? 22 : 2.6, delta)
+            gazeYaw -= state.facing
             // Past a glance the shoulders come round too, a moment later.
             chest = damp(chest, state.speed < .35 ? clamp(gazeYaw - Math.sign(gazeYaw) * Math.min(Math.abs(gazeYaw), .3), -1, 1) * .5 * free * (riding ? .6 : 1) : 0, 3, delta)
             // Backing away, a look over the shoulder first, and again every few steps.
@@ -173,13 +192,13 @@ export function createMuseumAvatarLocomotion(scene, pose, bones, seed = 0) {
             state.gazeYaw = clamp(gazeYaw - .3 * state.stride - chest, -1.6, 1.6)
             state.gazePitch = gazePitch
 
-            if (Math.abs(state.lean) + Math.abs(state.tilt) + Math.abs(state.stride) + Math.abs(chest) < .0005) return
+            if (Math.abs(state.lean) + Math.abs(state.tilt) + Math.abs(state.stride) + Math.abs(chest) + Math.abs(toward) < .0005) return
             saved.forEach(([bone, base]) => base.copy(bone.quaternion))
             const share = 1 / turns.length
             // The spine unwinds most of the hip turn so the chest stays square to the view.
-            for (const apply of turns) apply(state.lean * share, (chest - .55 * state.stride) * share, state.tilt * share)
+            for (const apply of turns) apply((state.lean + toward) * share, (chest - .55 * state.stride) * share, state.tilt * share)
             // Keep the eyes level while the body leans.
-            turnHead(-.45 * state.lean, -.15 * state.stride, -.5 * state.tilt)
+            turnHead(-.45 * state.lean - .3 * toward, -.15 * state.stride, -.5 * state.tilt)
             applied = true
         },
     }

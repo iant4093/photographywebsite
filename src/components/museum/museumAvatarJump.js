@@ -202,7 +202,6 @@ export function createMuseumAvatarJump(pose, bones, standScale, seed = null) {
         // `swing` 0..1: how much of the arms' own part is played.
         pose(height = 0, tight = 0, swing = 1) {
             if (!(state.weight > 0.002)) return
-            pose.refresh()
             applied = true
             saved.forEach(([bone, rotation]) => rotation.copy(bone.quaternion))
             const air = state.air

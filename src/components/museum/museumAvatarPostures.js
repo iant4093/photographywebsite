@@ -54,7 +54,7 @@ const QUICK = new Set(['hair', 'watch', 'collar'])
 export function museumPostureHabits(seed = 0) {
     const random = museumRunRandom(Math.floor(seed * 0x100000000) ^ 0x1f83d9ab)
     const likes = NAMES.map(name => (QUICK.has(name) ? 0.2 + random() * 0.4 : 0.3 + random()))
-    return { random, likes, lead: random() < 0.35 ? 0 : 1, patience: lerp(0.75, 1.5, random()), hands: lerp(0.45, 0.95, random()) }
+    return { random, likes, lead: random() < 0.35 ? 0 : 1, patience: lerp(0.75, 1.5, random()), hands: lerp(0.7, 1, random()) }
 }
 
 export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { pockets = false } = {}) {
@@ -111,8 +111,9 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
         // emoting, seated or hemmed in).
         // `talk` (0..1): in the middle of saying something. `distant`: too far off to
         // work the arms out afresh each time; they go to where they were found to go
-        // the first time, which is a few turns of a bone.
-        update(delta, amount, talk = 0, distant = false) {
+        // the first time, which is a few turns of a bone. `want`: the one that goes with
+        // what they are doing, by name, for as long as they are.
+        update(delta, amount, talk = 0, distant = false, want = null) {
             if (!available) return
             words += delta
             if (amount < 0.5) {
@@ -122,8 +123,9 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
                 if (current && !leaving) leaving = true
             } else clock += delta
             strength = damp(strength, amount, amount < strength ? 14 : 5, delta)
-            if (!current && amount >= 0.5 && clock > next) {
-                state.name = choose()
+            if (want && current && state.name !== want) leaving = true
+            if (!current && amount >= 0.5 && (want || clock > next)) {
+                state.name = want ?? choose()
                 current = MUSEUM_POSTURES[state.name]
                 leaving = false
                 progress = 0
@@ -148,7 +150,8 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
                 return
             }
             if (!leaving && clock > until) leaving = true
-            progress = clamp(progress + (leaving ? -1.15 : 1) * delta / current.move, 0, 1)
+            // (With something to say, whatever the hands were at is dropped sooner.)
+            progress = clamp(progress + (leaving ? speaks ? -2.2 : -1.15 : 1) * delta / current.move, 0, 1)
             if (leaving && (progress <= 0 || strength < 0.01)) {
                 current = null
                 clock = 0
@@ -170,11 +173,10 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
                 for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
                 applied = true
                 // Something said still beats time.
-                const beat = state.name === 'talk' ? 0.85 + 0.15 * Math.sin(words * 6.1) : 1
+                const beat = state.name === 'talk' ? 0.78 + 0.16 * Math.sin(words * 6.1) + 0.14 * Math.sin(words * 1.7) : 1
                 saved.forEach(([bone], index) => { if (known[index]) bone.quaternion.slerp(known[index], weight * beat) })
                 return
             }
-            pose.refresh()
             for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
             applied = true
             for (let index = 0; index < 2; index += 1) {

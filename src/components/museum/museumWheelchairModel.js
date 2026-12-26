@@ -443,7 +443,8 @@ export const NOZZLE_GLOW = (() => {
 function swell(position, size, count, out, face) {
     const along = 3 - out
     const across = [0, 0.13, 0.5, 0.87]
-    const columns = [...Array.from({ length: count }, (_, i) => across.map(t => [(i + t) / count, t === 0 ? 0.42 : t === 0.5 ? 1 : 0.9])).flat(), [1, 0.42]]
+    // (Each pad has its own edges, so that the seams between them stay sharp.)
+    const columns = Array.from({ length: count }, (_, i) => [...across, 1].map(t => [(i + t) / count, t % 1 === 0 ? 0.42 : t === 0.5 ? 1 : 0.9])).flat()
     const rows = [[0, 0.62], [0.07, 1], [0.93, 1], [1, 0.62]]
     const geometry = new THREE.PlaneGeometry(1, 1, columns.length - 1, rows.length - 1)
     const at = geometry.attributes.position
@@ -458,6 +459,14 @@ function swell(position, size, count, out, face) {
     }
     // Rows run down the plane: turned round where that leaves it inside out.
     if ((out === 1) !== (face > 0)) geometry.index.array.forEach((_, i, all) => { if (i % 3 === 0) [all[i], all[i + 1]] = [all[i + 1], all[i]] })
+    const { array } = geometry.index
+    const seam = across.length + 1
+    const pads = []
+    for (let i = 0; i < array.length; i += 3) {
+        const [low, high] = [0, 1, 2].reduce(([least, most], k) => [Math.min(least, array[i + k] % columns.length), Math.max(most, array[i + k] % columns.length)], [Infinity, -1])
+        if (Math.floor(low / seam) === Math.floor(high / seam)) pads.push(array[i], array[i + 1], array[i + 2])
+    }
+    geometry.setIndex(pads)
     geometry.computeVertexNormals()
     return planarUV(geometry, TILE.fabric)
 }
@@ -508,7 +517,10 @@ export const PLAIN = {
             bar([side * 0.39, 0.375, -0.38], [0.034, 0.034, 0.26]),
             box([side * 0.39, 0.29, -0.49], [0.036, 0.11, 0.036], TILE.metal),
             ...[-1, 1].map(face => box([side * 0.39 + face * 0.04, 0.178, -0.49], [0.008, 0.146, 0.04], TILE.metal)),
-            tube(0.078, 0.02, 'x', [side * 0.39, 0.115, -0.49], { segments: 10 }),
+            // The caster is open between its spokes, or it reads as another wheel altogether.
+            box([side * 0.39, 0.115, -0.49], [0.012, 0.148, 0.012], TILE.metal),
+            box([side * 0.39, 0.115, -0.49], [0.012, 0.012, 0.148], TILE.metal),
+            hoop(0.071, 0.01, 8, 3, 2).rotateY(Math.PI / 2).translate(side * 0.39, 0.115, -0.49),
             // The clamps that hold the boosters' rails.
             ...PACK.rails.map(y => box([side * 0.38, y, 0.335], [0.056, 0.046, 0.11], TILE.metal)),
         ]),
@@ -523,7 +535,7 @@ export const PLAIN = {
                 for (let i = 0; i < uv.count; i += 1) uv.setY(i, 0.5 + 0.05 * Math.sin(uv.getY(i) * 7))
                 return part
             })),
-        ...SIDES.map(side => hoop(0.093, 0.022, 14, 4, 3).rotateY(Math.PI / 2).translate(side * 0.39, 0.115, -0.49)),
+        ...SIDES.map(side => hoop(0.093, 0.022, 12, 4, 3).rotateY(Math.PI / 2).translate(side * 0.39, 0.115, -0.49)),
     ]),
     PACK: merge([
         ...SIDES.flatMap(side => [plainBooster, plainNozzle].map(part => part.clone().translate(side * BOOSTER_X, BOOSTER_Y, 0))),

@@ -223,10 +223,11 @@ export function museumRunPersonality(seed = 0) {
         stride: between(0.945, 1.055),
         kneeLift: between(0.8, 1.16),
         heelKick: between(0.72, 1.14),
-        bounce: between(0.6, 1.6),
-        lean: between(0.6, 1.55),
-        twist: between(0.7, 1.4),
-        armSwing: between(0.72, 1.03),
+        // (Nobody bolt upright, with arms that hardly move: that is not running.)
+        bounce: between(0.8, 1.6),
+        lean: between(0.85, 1.55),
+        twist: between(0.85, 1.4),
+        armSwing: between(0.84, 1.03),
         // Interior elbow angle offset (radians): - holds the hands higher.
         elbow: between(-0.16, 0.22),
         armWidth: between(0.75, 1),
@@ -336,14 +337,15 @@ function jointTurn(pose, bone) {
 // Builds (once per model) the run clip for a rig whose walk is `walk` (an
 // action in `mixer`, with `idle`), its left and right foot contacts at
 // `contacts` (seconds into the walk), running as the model's `seed` has it.
-// `floor` and `standScale` as in the avatar rig. Leaves the mixer as it found
+// `character`'s own way of running, if it has one (MUSEUM_WALKERS), goes before
+// the seed's. `floor` and `standScale` as in the avatar rig. Leaves the mixer as it found
 // it. `config` is the gait: the run or the jog. Returns the clip, how many
 // strides it holds and the metres one covers.
-export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed = 0, config = MUSEUM_AVATAR_RUN }) {
+export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed = 0, character = null, config = MUSEUM_AVATAR_RUN }) {
     const source = walk.getClip()
     const known = built.get(config)
     if (known.has(source)) return known.get(source)
-    const traits = museumRunPersonality(seed)
+    const traits = { ...museumRunPersonality(seed), ...character?.run }
     const gait = museumRunGait(traits, config)
     const metres = 1 / standScale
     const walkDuration = source.duration
@@ -356,7 +358,6 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     idle.setEffectiveWeight(1)
     walk.setEffectiveWeight(0)
     mixer.update(0)
-    pose.refresh()
     const legs = ['Left', 'Right'].map(side => ({ thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'] }))
     const flat = legs.map(leg => pose.orientation(leg.foot))
     const ankleHeight = legs.reduce((sum, leg) => sum + pose.position(leg.foot).y, 0) / 2 - floor
@@ -469,7 +470,6 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
         const headRoll = -(pelvisRoll + spineRoll) * steadyRoll + traits.headTilt
         turnNeck(headPitch * config.neckShare, headYaw * config.neckShare, headRoll * config.neckShare)
         turnHead(headPitch * (1 - config.neckShare), headYaw * (1 - config.neckShare), headRoll * (1 - config.neckShare))
-        pose.refresh()
         legs.forEach((leg, which) => {
             const psi = loop - phases[which]
             const step = ((Math.floor(psi) % config.cycles) + config.cycles) % config.cycles
