@@ -291,6 +291,8 @@ export function ForestSignpost({ post }) {
         })
         const geometry = mergeGeometries(planes, false)
         planes.forEach(plane => plane.dispose())
+        // (See-through colours, though it has none: the path's shader, not one more.)
+        geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 4).fill(1), 4))
         return geometry
     }, [])
     const texture = signLetters()
@@ -299,7 +301,7 @@ export function ForestSignpost({ post }) {
         <mesh geometry={geometry} material={SET.oak} />
         <mesh geometry={nails} material={SET.iron} />
         <mesh name="sign-text" geometry={letters} userData={{ backing: 'signpost', fits: texture.image?.fits }}>
-            <meshStandardMaterial map={texture} transparent alphaTest={0.3} roughness={0.85} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
+            <meshStandardMaterial map={texture} vertexColors transparent roughness={0.85} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
         </mesh>
     </group>
 }

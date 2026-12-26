@@ -25,6 +25,7 @@ import { Motes } from './Motes'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
 import { Afterglow } from './Afterglow'
+import { fallenLeaf } from './fallenLeaf'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -350,22 +351,6 @@ const mapleTexture = () => paintedTexture('zen-maple-3', 512, (context, size, ra
     }
 })
 
-// One fallen petal or leaf (white; instance colours tint it).
-const fallenTexture = () => paintedTexture('zen-fallen', 64, context => {
-    context.clearRect(0, 0, 64, 64)
-    context.fillStyle = '#ffffff'
-    context.beginPath()
-    context.moveTo(32, 60)
-    context.bezierCurveTo(4, 44, 6, 10, 26, 6)
-    context.lineTo(32, 13)
-    context.lineTo(38, 6)
-    context.bezierCurveTo(58, 10, 60, 44, 32, 60)
-    context.fill()
-    context.strokeStyle = 'rgba(120,80,80,0.35)'
-    context.lineWidth = 2
-    context.beginPath(); context.moveTo(32, 58); context.lineTo(32, 16); context.stroke()
-})
-
 // Cherry bark: smooth reddish grey, banded with horizontal lenticels, a few
 // shallow cracks and pale lichen (u round the trunk, v up it in metres).
 const zenBarkTexture = () => paintedTexture('zen-bark', 512, (context, size, random) => {
@@ -524,8 +509,8 @@ const MATERIALS = {
     // Tall canes lean and spring back from the root, their leaves with them.
     get stalk() { return this._stalk ??= windyFoliage(bambooTexture('zen-bamboo-stalk', [1, 7], false), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.12 }, { roughness: 0.42 }) },
     get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(SEASON.snow ? ladenTexture('zen-bamboo', bambooLeafTexture(), 4) : bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }) },
-    get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
-    get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: '#18262a', emissiveMap: groveTexture(), emissiveIntensity: 1.6 }) },
+    get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }) },
+    get grove() { return this._grove ??= windyFoliage(groveTexture(), { air: ZEN_AIR, bend: [0, 1, 0], through: 0 }, { alphaTest: 0.5, vertexColors: false, roughness: 1, emissive: '#18262a', emissiveIntensity: 0.64 }) },
     get fence() { return this._fence ??= staggered(new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' })) },
     get cord() { return this._cord ??= detailed('cloth', { color: '#ffffff', roughness: 0.95 }, { tile: 0.06 }) },
     get rail() { return this._rail ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-rail', [8, 1], true), roughness: 0.5, vertexColors: true, color: '#b0a088' }) },
@@ -1224,7 +1209,7 @@ function buildTrees(theme, quality) {
 
 function Trees({ theme, quality, fallingRef }) {
     const { wood, blossom, maple, fallen } = useMemo(() => prebuilt(`zen-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)), [theme, quality])
-    const card = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
+    const card = useMemo(() => fallenLeaf('petal', 0.82), [])
     const ball = useMemo(() => prebuilt('forest-leaf-ball', () => leafBall(9)), [])
     const laden = useMemo(() => SEASON.snow ? prebuilt('zen-cherry-ball-snow', () => snowLaden(leafBall(9), [0.42, 0.45, 0.5])) : ball, [ball])
     // A maple keeps its red under the snow.

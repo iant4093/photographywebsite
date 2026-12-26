@@ -410,7 +410,7 @@ function Daylight({ sky, visible, quality, skyRef, sunRef, firefliesRef, dustRef
                 glare: findMaterials(sun, material => material.isSpriteMaterial).map(material => [material, material.opacity]),
                 flies: findMaterials(firefliesRef.current, material => material.uniforms?.opacity),
                 dust: findMaterials(dustRef.current, material => material.uniforms?.opacity).map(material => [material, material.uniforms.opacity.value]),
-                treeline: findMaterials(treelineRef.current, material => material.isMeshBasicMaterial),
+                treeline: findMaterials(treelineRef.current, material => material.name === 'treeline'),
                 water: findMaterials(streamRef.current, material => material.uniforms?.skyColour)[0] ?? null,
             }
         }

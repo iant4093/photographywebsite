@@ -235,7 +235,7 @@ const sheen = (context, size) => {
 }
 
 // How a puddle thins away at its edge: white, less and less of it.
-const rim = (context, size) => {
+export const rim = (context, size) => {
     const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
     for (const [at, alpha] of [[0, 1], [0.4, 0.85], [0.75, 0.376], [1, 0]]) gradient.addColorStop(at, `rgba(255, 255, 255, ${alpha})`)
     context.fillStyle = gradient

@@ -81,6 +81,29 @@ function tonedShape(geometry, tint, exposure) {
     return geometry.setAttribute('color', new THREE.BufferAttribute(array, 3))
 }
 
+// Where a shader of a room's own is worn by copies and by single things too, the
+// single ones are drawn as one copy each: one shader for both. (three goes by
+// the flag; what most things wear is left alone, there are too many of them.)
+function pairUp(root) {
+    const wearers = new Map()
+    root.traverse(object => {
+        const { material } = object
+        if (!object.isMesh || object.isSkinnedMesh || object.isBatchedMesh || !material?.isMeshStandardMaterial || own(material)) return
+        const key = material.customProgramCacheKey()
+        if (!wearers.has(key)) wearers.set(key, [])
+        wearers.get(key).push(object)
+    })
+    for (const objects of wearers.values()) {
+        if (!objects.some(object => object.isInstancedMesh)) continue
+        for (const object of objects) if (!object.isInstancedMesh) asCopy(object)
+    }
+}
+export function asCopy(mesh) {
+    Object.assign(mesh, { isInstancedMesh: true, count: 1, morphTexture: null, instanceMatrix: new THREE.InstancedBufferAttribute(new Float32Array(new THREE.Matrix4().elements), 16),
+        instanceColor: new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3) })
+    return mesh
+}
+
 export function fewerShaders(root, { exposure = 0 } = {}) {
     const made = new Set()
     const wearers = new Map()
@@ -140,6 +163,7 @@ export function fewerShaders(root, { exposure = 0 } = {}) {
         // Solid ones blend with nothing, which three tells from see-through ones no more.
         if (!material.transparent && material.blending === THREE.NormalBlending) material.blending = THREE.NoBlending
     }
-    trimFamilies(root)
-    return () => made.forEach(geometry => geometry.dispose())
+    pairUp(root)
+    const untrim = trimFamilies(root)
+    return () => { untrim(); made.forEach(geometry => geometry.dispose()) }
 }

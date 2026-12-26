@@ -539,6 +539,19 @@ const LOOKS = {
                 #include <colorspace_fragment>
             }`,
     },
+    // A painted wood standing round a clearing, cut out and in the fog (`treelineMaterial`).
+    treeline: {
+        vertex: 'uniform vec2 tile; varying vec2 vUv; varying float vDepth; void main() { vUv = uv * tile; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }',
+        fragment: /* glsl */`uniform sampler2D map; uniform vec3 colour; uniform vec3 fogColour; uniform vec2 fogReach; varying vec2 vUv; varying float vDepth;
+            void main() {
+                vec4 seen = texture2D(map, vUv);
+                if (seen.a < 0.5) discard;
+                gl_FragColor = vec4(seen.rgb * colour, 1.0);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColour, smoothstep(fogReach.x, fogReach.y, vDepth));
+            }`,
+    },
     // One plain colour, out of the fog's reach (`flatMaterial`).
     flat: {
         vertex: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -555,7 +568,13 @@ export const filmMaterial = (look, uniforms, settings) => lookMaterial(FILM_LOOK
 // The shapes they are put on all have normals (one shader), and are seen from
 // both sides by having two.
 export const film = geometry => bothSides(withNormals(geometry))
-// Seen from within.
+// Seen from within, its picture as it was.
+export function fromWithin(geometry) {
+    const { array } = geometry.index
+    for (let at = 0; at < array.length; at += 3) [array[at + 1], array[at + 2]] = [array[at + 2], array[at + 1]]
+    return geometry
+}
+// (Or turned inside out, where there is no picture to mind.)
 export const inside = geometry => withNormals(geometry).scale(-1, 1, 1)
 export const filmPlane = (width = 1, height = 1) => bothSides(new THREE.PlaneGeometry(width, height))
 
@@ -569,3 +588,15 @@ export function flatMaterial(color, opacity = 0, settings = {}) {
 }
 
 export const pictureMaterial = (map, color = '#ffffff', settings) => filmMaterial('picture', { map: { value: map }, colour: { value: new THREE.Color(color) } }, settings)
+
+// `color` is changed in place, as an unlit material's would be.
+export function treelineMaterial(map, color = '#ffffff') {
+    const material = filmMaterial('treeline', { map: { value: map }, tile: { value: map.repeat }, colour: { value: new THREE.Color(color) }, fogColour: { value: new THREE.Color() }, fogReach: { value: new THREE.Vector2(1e5, 2e5) } }, { solid: true })
+    material.color = material.uniforms.colour.value
+    material.onBeforeRender = (renderer, { fog }) => {
+        if (!fog) return
+        fog.color.getRGB(material.uniforms.fogColour.value, renderer.outputColorSpace)
+        material.uniforms.fogReach.value.set(fog.near, fog.far)
+    }
+    return material
+}

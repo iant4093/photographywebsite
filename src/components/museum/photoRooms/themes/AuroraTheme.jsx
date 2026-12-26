@@ -20,7 +20,7 @@ import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
 import { useCooldown, useGlowSprite } from './auroraStarshipGlows'
-import { TUNDRA_AIR, boulderGeometry, driftGeometry, ladenBoughTexture, snowRockMaterial } from './auroraScenery'
+import { TUNDRA_AIR, boulderGeometry, driftGeometry, glowingCanvas, ladenBoughTexture, snowRockMaterial } from './auroraScenery'
 import { AuroraCurtains } from './AuroraCurtains'
 import { GroundMist } from './ForestAir'
 import { windyFoliage } from './forestFoliage'
@@ -670,12 +670,15 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
             return { position: middle.toArray(), rotation: new THREE.Euler().setFromQuaternion(quaternion).toArray().slice(0, 3), scale: [radius, length, radius] }
         })
     }, [])
-    const logGeometry = useMemo(() => firewoodGeometry(), [])
+    const logGeometry = useMemo(() => {
+        const log = firewoodGeometry()
+        return log.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(log.getAttribute('position').count).fill(1), 1))
+    }, [])
     // (Drawn from both sides only to share the lit tent's shader.)
     // Bark charred black toward both ends, with embers glowing in the cracks
     // of the ends in the coals; they brighten when the fire is stoked.
-    const charred = useMemo(() => new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: 0.95, emissive: '#ff5a14', emissiveMap: emberTexture(),
-        emissiveIntensity: 0.7, side: THREE.DoubleSide }), [bark])
+    const charred = useMemo(() => glowingCanvas(new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: 0.95, emissive: '#ff5a14', emissiveMap: emberTexture(),
+        emissiveIntensity: 0.7, side: THREE.DoubleSide })), [bark])
     useFrame(({ clock }) => {
         const t = clock.elapsedTime
         for (const flame of flames) flame.uniforms.surge.value = stoke.current.surge

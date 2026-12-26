@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { assemble, cylinder, fitText, rope, rounded, tube, unitCylinder, UP, useDisposable } from './auroraStarshipParts'
 import { paintedTexture, reliefMaps, seeded, speckle, surfaceDetail } from '../kit'
-import { driftGeometry } from './auroraScenery'
+import { driftGeometry, glowingCanvas } from './auroraScenery'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { Instances } from './Placed'
 import { pictureMaterial } from './filmLooks'
@@ -279,20 +279,6 @@ function lanternParts(scale = 1) {
     const globe = new THREE.LatheGeometry([[0.03, 0], [0.05, 0.03], [0.056, 0.08], [0.05, 0.13], [0.03, 0.16]].map(([r, y]) => new THREE.Vector2(r * s, y * s)), 16)
         .translate(0, 0.075 * s, 0)
     return { metal, globe }
-}
-
-// The canvas lit from within, as brightly as its `glow` says.
-function glowingCanvas(material) {
-    material.onBeforeCompile = shader => {
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;')
-        shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying float vGlow;')
-            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;')
-    }
-    material.customProgramCacheKey = () => 'tundra-tent-glow'
-    return material
 }
 
 function tentParts() {
