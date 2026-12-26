@@ -38,17 +38,39 @@ function createMuseumFootstepReverb(context) {
 // remote steps are heard only once the player's gesture has unlocked it.
 let shared = null
 
-export function createMuseumFootstepAudio() {
-    const AudioContext = window.AudioContext || window.webkitAudioContext
-    if (!AudioContext) return null
-    const context = new AudioContext()
+function furnish(audio, context) {
     const convolver = createMuseumFootstepReverb(context)
     const reverbWet = context.createGain()
     reverbWet.gain.value = 0.58
     convolver.connect(reverbWet)
     reverbWet.connect(context.destination)
-    shared = { context, buffers: createFootstepBank(context), convolver, reverbWet }
-    return shared
+    return Object.assign(audio, { context, buffers: createFootstepBank(context), convolver, reverbWet })
+}
+
+export function createMuseumFootstepAudio() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext
+    if (!AudioContext) return null
+    // Opening the sound device held the page for 140 ms, 260 on a busy machine:
+    // Chrome waits for it when a context is made. One made for no device at all
+    // costs nothing, and is then moved to the real one while the page goes on.
+    // (Elsewhere, where a context cannot be moved, making one is quick.)
+    const moves = typeof AudioContext.prototype?.setSinkId === 'function'
+    const audio = furnish({}, moves ? new AudioContext({ sinkId: { type: 'none' } }) : new AudioContext())
+    shared = audio
+    if (moves) {
+        const quiet = audio.context
+        // It would start by itself, being silent; the walk starts it.
+        quiet.suspend().catch(() => {})
+        quiet.setSinkId('').catch(() => {
+            // Not allowed to be moved (a site's policy, an odd device): an ordinary one after all.
+            if (quiet.state === 'closed') return
+            const running = quiet.state === 'running'
+            furnish(audio, new AudioContext())
+            if (running) audio.context.resume().catch(() => {})
+            quiet.close().catch(() => {})
+        })
+    }
+    return audio
 }
 
 // The running shared context, or null before it is unlocked or after it closes.
