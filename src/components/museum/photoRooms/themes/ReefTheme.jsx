@@ -23,7 +23,7 @@ import { StaticBatch } from './LairReefBatch'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { prefersReducedMotion, useDaylight, useSeason } from './roomAmbience'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
-import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry } from './ReefGarden'
+import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry, tankWeedGeometry } from './ReefGarden'
 import { pinnacleGeometry, wreckGeometry, wreckMatrix } from './ReefDeep'
 import { COIN_SECONDS, COINS, FEED_SECONDS, slideCoin, stepTankFish, tankFish } from './ReefTouch'
 import { octopusMosaicTexture } from './ReefMosaic'
@@ -187,50 +187,6 @@ function speckleBlotches(context, size, random, blotches) {
 }
 
 // --------------------------------------------------------------- geometries
-
-// Kelp: three tapered, ruffled fronds that twist as they rise, olive at the
-// holdfast fading to gold at the tips. One unit tall.
-function kelpGeometry() {
-    const fronds = []
-    for (let frond = 0; frond < 3; frond += 1) {
-        const rows = 16
-        const positions = []
-        const uvs = []
-        const colours = []
-        const indices = []
-        const turn = frond / 3 * Math.PI * 2
-        const lean = 0.08 + frond * 0.03
-        for (let row = 0; row <= rows; row += 1) {
-            const t = row / rows
-            const width = 0.03 + 0.14 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.7
-            const twist = turn + t * 1.6
-            const cx = Math.cos(turn) * lean * t + Math.sin(t * 4 + frond) * 0.04
-            const cz = Math.sin(turn) * lean * t
-            const colour = C('#3e5a1e').lerp(C('#b9a63e'), t ** 1.4)
-            // Each row: an edge, the midrib folded a little forward, the other edge.
-            for (const side of [-1, 0, 1]) {
-                const ruffle = side ? Math.sin(t * 40 + side + frond) * 0.025 * t : 0
-                const fold = side ? 0 : width * 0.35
-                positions.push(cx + Math.cos(twist) * width * side - Math.sin(twist) * fold, t, cz + Math.sin(twist) * width * side + Math.cos(twist) * fold + ruffle)
-                uvs.push((side + 1) / 2, t)
-                const shade = side ? colour.clone().multiplyScalar(1.12) : colour.clone().lerp(C('#6a5a1a'), 0.35)
-                colours.push(shade.r, shade.g, shade.b)
-            }
-            if (row < rows) {
-                const i = row * 3
-                indices.push(i, i + 1, i + 3, i + 1, i + 4, i + 3, i + 1, i + 2, i + 4, i + 2, i + 5, i + 4)
-            }
-        }
-        const geometry = new THREE.BufferGeometry()
-        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-        geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-        geometry.setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))
-        geometry.setIndex(indices)
-        geometry.computeVertexNormals()
-        fronds.push(geometry.toNonIndexed())
-    }
-    return mergeGeometries(fronds, false)
-}
 
 // Staghorn coral: a few levels of forking branches, pale at the tips.
 function staghornGeometry(seed, sides = 5) {
@@ -1064,6 +1020,7 @@ function Bench({ obstacle, wood, brass }) {
 }
 
 const LID_OPEN = -1.9
+const HEAPED = 96
 const CHEST_BUBBLES = { count: 22, scatter: [0.7, 0.05, 0.35], rise: 0.7, life: 2.6, spread: 0.5, size: 0.07, seed: 5 }
 const CHEST_GLINTS = { count: 30, scatter: [0.8, 0.3, 0.4], rise: 0.15, life: 1.8, spread: 0.8, size: 0.16, color: '#ffe08a', opacity: 1, shape: 'glint', seed: 9 }
 
@@ -1077,17 +1034,21 @@ function TreasureChest({ obstacle, wood, brass, scope, active, shine }) {
     // and off the hinge's sweep) and spilled flat on the sand in front.
     const coins = useMemo(() => {
         const random = seeded(17)
-        return Array.from({ length: 60 }, (_, index) => {
+        // (No two quite the one gold.)
+        const golds = ['#ffffff', '#fff6e0', '#fbe6bc', '#f2d49c']
+        return Array.from({ length: HEAPED + 30 }, (_, index) => {
             const angle = random() * Math.PI * 2
             const r = Math.sqrt(random())
-            if (index < 30) {
-                const x = (random() - 0.5) * 0.8
-                const z = -0.16 + random() * 0.36
-                const top = 0.54 + 0.075 * Math.sqrt(Math.max(0, 1 - (x / 0.46) ** 2 - ((z - 0.02) / 0.27) ** 2))
-                return { position: [x, top + 0.004, z], rotation: [(random() - 0.5) * 0.5, random() * 6, (random() - 0.5) * 0.5] }
+            const color = golds[Math.floor(random() * golds.length)]
+            if (index < HEAPED) {
+                // Spread evenly from the middle out, each lying as the heap slopes there, some shoved up on edge by the next.
+                const [turn, out] = [index * 2.39996, Math.sqrt((index + 0.5) / HEAPED) * 0.96]
+                const [u, v] = [Math.cos(turn) * out, Math.sin(turn) * out]
+                const up = random() < 0.16 ? 0.7 + random() * 0.5 : 0.12 + random() * 0.3
+                return { color, position: [u * 0.42, 0.542 + 0.075 * Math.sqrt(1 - out * out) + random() * 0.012, 0.02 + v * 0.235], rotation: [v * 0.3 + up * Math.sin(angle), random() * 6, -u * 0.25 + up * Math.cos(angle)] }
             }
             const tilt = random() * 0.25
-            return { position: [Math.cos(angle) * (0.55 + r * 0.4), 0.006 + Math.sin(tilt) * 0.05, 0.35 + Math.abs(Math.sin(angle)) * r * 0.4], rotation: [tilt, random() * 6, 0] }
+            return { color, position: [Math.cos(angle) * (0.55 + r * 0.4), 0.006 + Math.sin(tilt) * 0.05, 0.35 + Math.abs(Math.sin(angle)) * r * 0.4], rotation: [tilt, random() * 6, 0] }
         })
     }, [])
     // (Its lid is seen from within as well.)
@@ -1202,7 +1163,7 @@ function TreasureChest({ obstacle, wood, brass, scope, active, shine }) {
             <mesh geometry={parts.lidWood} material={wood} />
             <mesh geometry={parts.lidMetal} material={brass} />
         </group>
-        <mesh geometry={heap} material={gold} position={[0, 0.54, 0.02]} />
+        <mesh geometry={heap} material={gold} position={[0, 0.526, 0.02]} />
         <Pieces geometry={coin} material={gold} items={coins} />
         <instancedMesh ref={loose} args={[coin, gold, COINS]} visible={false} frustumCulled={false} userData={{ dynamic: true }}><InstanceColors count={COINS} /></instancedMesh>
         <mesh geometry={hoard.gold} material={gold} />
@@ -1228,7 +1189,7 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
     useLayoutEffect(() => () => {
         parts.brass.dispose(); parts.glass.dispose(); parts.crate.boards.dispose(); parts.crate.battens.dispose(); parts.hose.dispose(); batten.dispose()
     }, [parts, batten])
-    const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1a3038', metalness: 0.3, roughness: 0.05, emissive: '#2a6a7a', emissiveIntensity: 0.4 }), [])
+    const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#a8d4de', metalness: 0.95, roughness: 0.06, envMapIntensity: 1.6, emissive: '#0c3a48', emissiveIntensity: 0.5 }), [])
     const season = useSeason()
     const head = useRef(null)
     const tenant = useRef(null)
@@ -1281,7 +1242,7 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
         <group ref={head} position={[0, 0.8, 0]} userData={{ dynamic: true }}>
             <mesh geometry={parts.brass} material={brass} />
             <mesh geometry={parts.glass} material={glass} />
-            <group ref={tenant} position={[0, 0.478, 0.298]} visible={false}>
+            <group ref={tenant} position={[0, 0.478, 0.311]} visible={false}>
                 <mesh geometry={lids.eye} material={lids.glow} />
                 <mesh ref={pupils} geometry={lids.pupil} material={lids.dark} position={[0, 0, 0.003]} />
             </group>
@@ -1583,9 +1544,10 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     // The cabinet, a rock and swaying weed in the tank, and the periscope's tripod.
     const furniture = useMemo(() => ({ cabinet: cabinetParts(), tripod: tripodGeometry(1.1, 0.42), stone: rockGeometry(7, 1, 1, 0.7) }), [])
     const weed = useMemo(() => swayMaterial({ color: '#4a8a3a', roughness: 0.6, side: THREE.DoubleSide, emissive: '#10300c', emissiveIntensity: 0.6 }, { amount: 0.6, speed: 1.1 }), [])
-    const weedGeometry = useMemo(() => kelpGeometry(), [])
-    const weeds = useMemo(() => [[-0.42, -0.1, 0.32], [-0.3, 0.08, 0.24], [0.4, 0.06, 0.28], [0.12, -0.12, 0.2], [-0.05, 0.1, 0.16]].map(([x, z, h], index) => ({
-        position: [x, 0.8, z], rotation: [0, index * 1.3, 0], scale: [0.13, h * 1.35, 0.13] })), [])
+    const weedGeometry = useMemo(() => tankWeedGeometry(), [])
+    // A thicket in the back corner, thinning out to a sprig or two.
+    const weeds = useMemo(() => [[-0.43, -0.1, 0.36], [-0.36, -0.03, 0.27], [-0.45, 0.06, 0.2], [0.41, -0.09, 0.31], [0.44, 0.05, 0.19], [0.12, -0.12, 0.22], [-0.06, 0.1, 0.11]].map(([x, z, h], index) => ({
+        position: [x, 0.8, z], rotation: [0, index * 2.1, 0], scale: [0.2, h * 1.35, 0.2], color: ['#ffffff', '#d8ff9a', '#9adfa8', '#ffd9a0'][index % 4] })), [])
     useShaderTime([weed])
     useLayoutEffect(() => () => {
         furniture.cabinet.wood.dispose(); furniture.cabinet.metal.dispose(); furniture.tripod.dispose()

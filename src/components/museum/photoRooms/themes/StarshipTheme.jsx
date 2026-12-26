@@ -582,7 +582,8 @@ const grimeTexture = () => paintedTexture('ship-grime', 256, (context, size, ran
 
 // Kit surface detail for the ship's painted fittings: scuffed and grimy, small
 // chips to bright alloy, never rusty.
-const SHIP_WEAR = { rust: 0, chips: 0.3, grime: 0.4, grimeColor: '#3a3a3c', chipColor: '#a8aeb6', scale: 6 }
+// (Chips few and dull: pale ones all over a dark panel look like litter.)
+const SHIP_WEAR = { rust: 0, chips: 0.1, grime: 0.4, grimeColor: '#3a3a3c', chipColor: '#7b838d', scale: 6 }
 
 let shared = null
 function materials() {
