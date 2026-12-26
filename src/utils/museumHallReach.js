@@ -1,3 +1,4 @@
+import { museumEyes } from './museumEyes'
 import { museumTouch } from './museumLayers'
 
 // How far things are drawn. The gallery's own dusk (its fog) is complete 120 m
@@ -12,26 +13,39 @@ const BEYOND = { along: 0, reach: Infinity }
 // camera, for things up to `aside` metres off the axis through `middle`.
 // Returns a shared { along, reach }: hidden is |place - along| - half > reach.
 export function museumDuskReach(camera, axis = 2, middle = 0, aside = 5.2) {
-    const world = camera.matrixWorld.elements
     const across = 2 - axis
-    const ahead = Math.abs(world[8 + axis])
-    const side = Math.abs(world[12 + across] - middle) + aside
-    BEYOND.along = world[12 + axis]
-    BEYOND.reach = ahead < 0.05 ? Infinity : (MUSEUM_DUSK + 1 + side * Math.abs(world[8 + across]) + 8 * Math.abs(world[9])) / ahead
+    BEYOND.along = camera.matrixWorld.elements[12 + axis]
+    BEYOND.reach = 0
+    for (const eye of museumEyes(camera)) {
+        const world = eye.matrixWorld.elements
+        const ahead = Math.abs(world[8 + axis])
+        const side = Math.abs(world[12 + across] - middle) + aside
+        const reach = ahead < 0.05 ? Infinity : (MUSEUM_DUSK + 1 + side * Math.abs(world[8 + across]) + 8 * Math.abs(world[9])) / ahead
+        BEYOND.reach = Math.max(BEYOND.reach, reach + Math.abs(world[12 + axis] - BEYOND.along))
+    }
     return BEYOND
+}
+
+// The same for things standing about the hall (`rz`: half their length along
+// it), in the shape createMuseumWingSight has for an album's rooms.
+export const MUSEUM_HALL_SIGHT = {
+    along: 0, reach: Infinity,
+    look(camera) { ({ along: this.along, reach: this.reach } = museumDuskReach(camera)) },
+    hides({ z, rz = 1 }) { return Math.abs(z - this.along) - rz > this.reach },
 }
 
 // Whether a box lies wholly behind the eye. (The frustum's own test goes by the
 // ball round a thing, which for something wide and flat behind you reaches far
 // in front of you.)
 export function museumIsBehind(camera, { min, max }) {
-    const world = camera.matrixWorld.elements
-    let ahead = 0
-    for (const [axis, low, high] of [[0, min.x, max.x], [1, min.y, max.y], [2, min.z, max.z]]) {
-        const facing = -world[8 + axis]
-        ahead += facing * ((facing > 0 ? high : low) - world[12 + axis])
-    }
-    return ahead < 0
+    return museumEyes(camera).every(({ matrixWorld: { elements: world } }) => {
+        let ahead = 0
+        for (const [axis, low, high] of [[0, min.x, max.x], [1, min.y, max.y], [2, min.z, max.z]]) {
+            const facing = -world[8 + axis]
+            ahead += facing * ((facing > 0 ? high : low) - world[12 + axis])
+        }
+        return ahead < 0
+    })
 }
 
 // A doorway seen along the hall from here on is a sliver a few pixels wide.

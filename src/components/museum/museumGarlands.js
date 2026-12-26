@@ -296,7 +296,7 @@ export function layeredGeometry(stretches, reach) {
     const size = entries => entries.reduce((sum, [part, places]) => sum + part.getAttribute('position').count * places.length, 0)
     let at = 0
     const spans = live.map(({ x, z, near, far }) => {
-        const span = { x, z, near: [at, size(near)], far: [at + size(near), size(far)] }
+        const span = { x, z, rx: 2, rz: 9, near: [at, size(near)], far: [at + size(near), size(far)] }
         at += span.near[1] + span.far[1]
         return span
     })

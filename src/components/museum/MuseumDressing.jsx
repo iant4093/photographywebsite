@@ -15,9 +15,9 @@ import { MuseumHallWallDressing, MuseumRoomWallDressing } from './MuseumWallDres
 import { createMuseumStreetGlass } from './museumStreetView'
 import { museumCounterStoneTexture, museumLampPoolTexture } from './museumHallFinish'
 import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry, museumPartIsSmall } from '../../utils/museumDisplayGeometry'
-import { layeredIndex, museumCoarse, museumTouch } from '../../utils/museumLayers'
-import { museumDuskReach } from '../../utils/museumHallReach'
-import { useMuseumTail } from './useMuseumTail'
+import { layeredIndex, museumCoarse, museumEveryOther, museumTouch } from '../../utils/museumLayers'
+import { MUSEUM_HALL_SIGHT } from '../../utils/museumHallReach'
+import { useMuseumCrowd } from './useMuseumCrowd'
 import { loadMuseumFigures, useMuseumFigures } from '../../utils/museumFigures'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
@@ -201,6 +201,7 @@ const PLANT_FROND_GEOMETRY = (() => {
     geometry.computeVertexNormals()
     return geometry
 })()
+const PLAIN_PLANT = { pot: museumCoarse(PLANT_POT_GEOMETRY, 0.06), soil: museumCoarse(PLANT_SOIL_GEOMETRY, 0.09), leaf: museumEveryOther(PLANT_LEAF_GEOMETRY, 5, 10, true), frond: museumCoarse(PLANT_FROND_GEOMETRY, 0.03) }
 // Every blade of a broadleaf plant ({ position, lift, angle, width, length }):
 // its crown, young leaves, skirt, a sheaf of tall upright ones between them
 // and a few white flowers held above.
@@ -271,12 +272,13 @@ function RoundedBoxShape({ size, radius = 0.08, segments = 3 }) {
 
 // Two kinds of plant share the pots: a broadleaf in flower and a parlour palm.
 const isPalm = plant => plant.renderVariant === 1
-export function InstancedPlants({ plants, materials, castDynamicShadows = false, hall = false }) {
+export function InstancedPlants({ plants, materials, castDynamicShadows = false, sight = null, plainer = false }) {
     const pots = useRef(null)
     const soil = useRef(null)
     const stems = useRef(null)
     const leaves = useRef(null)
     const fronds = useRef(null)
+    const far = useRef({})
     const counts = useMemo(() => {
         const palms = plants.filter(isPalm).length
         const broad = plants.length - palms
@@ -334,34 +336,37 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false,
             mesh.computeBoundingSphere?.()
         }
     }, [plantCount, plants])
-    useMuseumTail(() => [pots.current, soil.current, stems.current, leaves.current, fronds.current], plants, hall && plantCount > 0)
+    // Down a long hall they are drawn plainer from some way off: pots and blades of fewer facets.
+    const crowd = useMemo(() => {
+        const places = plants.map(({ position: [x, , z], renderScale = 1 }) => ({ x, z, rx: renderScale, rz: renderScale }))
+        const each = (wanted, count) => plants.flatMap((plant, index) => (wanted(plant) ? Array(count).fill(index) : []))
+        const broad = plant => !isPalm(plant)
+        return { places, owners: [null, null, each(broad, MUSEUM_PLANT_FORM.leafCount + MUSEUM_PLANT_FLOWERS.length), each(broad, broadleafBlades(0).length), each(isPalm, museumPalmFronds().length)] }
+    }, [plants])
+    useMuseumCrowd({ near: () => [pots.current, soil.current, stems.current, leaves.current, fronds.current],
+        far: plainer ? () => [far.current.pots, far.current.soil, null, far.current.leaves, far.current.fronds] : null,
+        ...crowd, made: plants, reach: museumTouch() ? 5 : 12, sight })
 
     if (!plantCount) return null
+    const glazed = <meshPhysicalMaterial {...materials.ceramic} color="#ffffff" roughness={0.51} clearcoat={0.18} clearcoatRoughness={0.68} {...FINISH.glaze} />
+    const earth = <meshStandardMaterial color="#2a2119" vertexColors roughness={1} {...FINISH.soil} />
+    const blades = <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} {...FINISH.leaf} />
     return (
         <>
-            <instancedMesh ref={pots} args={[PLANT_POT_GEOMETRY, undefined, plantCount]} castShadow={castDynamicShadows} receiveShadow>
-                <meshPhysicalMaterial
-                    {...materials.ceramic}
-                    color="#ffffff"
-                    roughness={0.51}
-                    clearcoat={0.18}
-                    clearcoatRoughness={0.68}
-                    {...FINISH.glaze}
-                />
-            </instancedMesh>
-            <instancedMesh ref={soil} args={[PLANT_SOIL_GEOMETRY, undefined, plantCount]}>
-                <meshStandardMaterial color="#2a2119" vertexColors roughness={1} {...FINISH.soil} />
-            </instancedMesh>
+            <instancedMesh ref={pots} args={[PLANT_POT_GEOMETRY, undefined, plantCount]} castShadow={castDynamicShadows} receiveShadow>{glazed}</instancedMesh>
+            <instancedMesh ref={soil} args={[PLANT_SOIL_GEOMETRY, undefined, plantCount]}>{earth}</instancedMesh>
             {counts.stems > 0 && <instancedMesh ref={stems} args={[undefined, undefined, counts.stems]} castShadow={castDynamicShadows}>
                 <cylinderGeometry args={[0.75, 1, 1, 6, 1, true]} />
                 <meshStandardMaterial color="#4a6f3e" roughness={0.88} />
             </instancedMesh>}
-            {counts.leaves > 0 && <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, counts.leaves]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} {...FINISH.leaf} />
-            </instancedMesh>}
-            {counts.fronds > 0 && <instancedMesh ref={fronds} args={[PLANT_FROND_GEOMETRY, undefined, counts.fronds]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color="#ffffff" vertexColors roughness={0.46} side={THREE.DoubleSide} {...FINISH.leaf} />
-            </instancedMesh>}
+            {counts.leaves > 0 && <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, counts.leaves]} castShadow={castDynamicShadows}>{blades}</instancedMesh>}
+            {counts.fronds > 0 && <instancedMesh ref={fronds} args={[PLANT_FROND_GEOMETRY, undefined, counts.fronds]} castShadow={castDynamicShadows}>{blades}</instancedMesh>}
+            {plainer && <>
+                <instancedMesh ref={mesh => { far.current.pots = mesh }} args={[PLAIN_PLANT.pot, undefined, plantCount]} receiveShadow>{glazed}</instancedMesh>
+                <instancedMesh ref={mesh => { far.current.soil = mesh }} args={[PLAIN_PLANT.soil, undefined, plantCount]}>{earth}</instancedMesh>
+                {counts.leaves > 0 && <instancedMesh ref={mesh => { far.current.leaves = mesh }} args={[PLAIN_PLANT.leaf, undefined, counts.leaves]}>{blades}</instancedMesh>}
+                {counts.fronds > 0 && <instancedMesh ref={mesh => { far.current.fronds = mesh }} args={[PLAIN_PLANT.frond, undefined, counts.fronds]}>{blades}</instancedMesh>}
+            </>}
         </>
     )
 }
@@ -397,10 +402,30 @@ function RunnerCarpet({ layout, materials }) {
     )
 }
 
-function SalonRugs({ benches, texture }) {
+function SalonRugs({ benches, texture, sight = null }) {
     // Woven field, rolled binding and knotted fringe for every rug: one draw.
-    const geometry = useMemo(() => createMuseumRugGeometry(benches), [benches])
+    // (Without its fringe further off, where that comes to nothing.)
+    const { geometry, show } = useMemo(() => {
+        const parts = []
+        let at = 0
+        const add = part => {
+            parts.push([part])
+            at += part.getAttribute('position').count
+            return [at - part.getAttribute('position').count, part.getAttribute('position').count]
+        }
+        const spans = benches.map(entry => {
+            const [x, , z] = entry.bench.position
+            return { x, z, rx: 1.4, rz: 2.6, near: add(createMuseumRugGeometry([entry])), far: add(createMuseumRugGeometry([entry], false)) }
+        })
+        const merged = joinGeometries(parts)
+        merged.computeBoundingSphere()
+        return { geometry: merged, show: layeredIndex(merged, spans, museumTouch() ? 6 : 13) }
+    }, [benches])
     useEffect(() => () => geometry.dispose(), [geometry])
+    useFrame(({ camera }) => {
+        sight?.look(camera)
+        show(camera.position, false, sight)
+    })
     return (
         <mesh geometry={geometry} receiveShadow>
             <meshStandardMaterial map={texture} roughness={0.97} {...FINISH.cloth} />
@@ -412,12 +437,12 @@ function SalonRugs({ benches, texture }) {
 // books (layout { rooms: [room] }) inside its interior, hidden with it.
 // One in the middle of every room of an album, under its chandelier, in
 // another colour from the rugs beneath the benches.
-export function MuseumCentreRugs({ bays, wing, materials }) {
+export function MuseumCentreRugs({ bays, wing, materials, sight }) {
     const rugs = useMemo(() => bays.map(bay => ({
         bench: { position: [0, 0, (bay.front + bay.back) / 2], size: [bay.benches.length ? 1.25 : 1.85, 0, 0], rugLength: bay.benches.length ? Math.min(4.6, bay.length * 0.42) : 3.9 },
         variant: wing.bays.indexOf(bay) + 1,
     })), [bays, wing])
-    return <SalonRugs benches={rugs} texture={materials.rugs.map} />
+    return <SalonRugs benches={rugs} texture={materials.rugs.map} sight={sight} />
 }
 
 function ReadingRoomDetails({ layout }) {
@@ -535,10 +560,11 @@ function DisplayBatch({ displays, materials, hall = false }) {
         Object.values(layers).forEach(layer => layer?.geometry.dispose())
     }, [layers])
     useFrame(({ camera }) => {
-        const dusk = hall ? museumDuskReach(camera) : null
-        layers.wood?.show(camera.position, false, dusk)
-        layers.brass?.show(camera.position, false, dusk)
-        layers.ceramic?.show(camera.position, false, dusk)
+        const sight = hall ? MUSEUM_HALL_SIGHT : null
+        sight?.look(camera)
+        layers.wood?.show(camera.position, false, sight)
+        layers.brass?.show(camera.position, false, sight)
+        layers.ceramic?.show(camera.position, false, sight)
     })
     if (!displays.length) return null
     return (
@@ -551,7 +577,18 @@ function DisplayBatch({ displays, materials, hall = false }) {
     )
 }
 
-export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = false, paletteOffset = 0 }) {
+// A bench across the room: its buttons, piping and turnings run together.
+const plainBenches = new Map()
+function plainBench(size) {
+    const key = size.join(':')
+    if (!plainBenches.has(key)) {
+        const { upholstery, wood, brass } = createMuseumBenchGeometry(size)
+        plainBenches.set(key, { upholstery: museumCoarse(upholstery, 0.09), wood: museumCoarse(wood, 0.045), brass: museumCoarse(brass, 0.045) })
+    }
+    return plainBenches.get(key)
+}
+
+export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = false, paletteOffset = 0, sight = null }) {
     const benches = useMemo(() => rooms.flatMap((room, roomIndex) => (
         room.benches.map((bench, benchIndex) => ({
             bench,
@@ -563,12 +600,13 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
     const upholstery = useRef(null)
     const wood = useRef(null)
     const brass = useRef(null)
+    const far = useRef({})
     // Every bench in one batch shares a size (room salons or album bays), so
     // the tufted, piped and turned assembly is built once per size and cached.
     const size = benches[0]?.bench.size || [1.86, 0.42, 3.2]
     const sizeKey = size.join(':')
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by value; bench objects are rebuilt per layout.
-    const geometry = useMemo(() => createMuseumBenchGeometry(size), [sizeKey])
+    const [geometry, plain] = useMemo(() => [createMuseumBenchGeometry(size), plainBench(size)], [sizeKey])
     // Upholstery UVs are authored in metres, so one textile repeat fits all.
     const textileMaps = useTextileMaps(materials, 1, 1)
     const woodMaps = useMemo(() => ({
@@ -577,7 +615,7 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
         roughnessMap: materials.joinery.roughnessMap,
     }), [materials.joinery])
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const matrix = new THREE.Matrix4()
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
@@ -599,20 +637,27 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
             mesh.computeBoundingSphere?.()
         }
     }, [benches, geometry])
+    const places = useMemo(() => benches.map(({ bench: { position: [x, , z], size: [width, , length] } }) => ({ x, z, rx: width / 2 + 0.2, rz: length / 2 + 0.2 })), [benches])
+    // (More of them than stand close by in any room: only then is a plainer one worth its draws.)
+    const plainer = benches.length > 4
+    useMuseumCrowd({ near: () => [upholstery.current, wood.current, brass.current], far: plainer ? () => [far.current.upholstery, far.current.wood, far.current.brass] : null,
+        places, made: benches, reach: museumTouch() ? 7 : 13, sight })
 
     if (!benches.length) return null
+    const cushion = <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.5} sheenColor="#b8a690" sheenRoughness={0.62} emissive="#1d1612" emissiveIntensity={0.1} {...FINISH.cloth} />
+    const frame = <meshStandardMaterial color="#ffffff" vertexColors {...woodMaps} normalScale={[0.2, 0.2]} roughness={0.9} />
+    const studs = <meshStandardMaterial color="#c08f4a" metalness={0.72} roughness={0.28} {...FINISH.brass} />
     return (
         <>
-            <instancedMesh ref={upholstery} args={[geometry.upholstery, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
-                <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.5} sheenColor="#b8a690" sheenRoughness={0.62} emissive="#1d1612" emissiveIntensity={0.1} {...FINISH.cloth} />
-            </instancedMesh>
-            <instancedMesh ref={wood} args={[geometry.wood, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>
-                <meshStandardMaterial color="#ffffff" vertexColors {...woodMaps} normalScale={[0.2, 0.2]} roughness={0.9} />
-            </instancedMesh>
-            <instancedMesh ref={brass} args={[geometry.brass, undefined, benches.length]} castShadow={castDynamicShadows}>
-                <meshStandardMaterial color="#c08f4a" metalness={0.72} roughness={0.28} {...FINISH.brass} />
-            </instancedMesh>
-            <SalonRugs benches={benches} texture={materials.rugs.map} />
+            <instancedMesh ref={upholstery} args={[geometry.upholstery, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>{cushion}</instancedMesh>
+            <instancedMesh ref={wood} args={[geometry.wood, undefined, benches.length]} castShadow={castDynamicShadows} receiveShadow>{frame}</instancedMesh>
+            <instancedMesh ref={brass} args={[geometry.brass, undefined, benches.length]} castShadow={castDynamicShadows}>{studs}</instancedMesh>
+            {plainer && <>
+                <instancedMesh ref={mesh => { far.current.upholstery = mesh }} args={[plain.upholstery, undefined, benches.length]} receiveShadow>{cushion}</instancedMesh>
+                <instancedMesh ref={mesh => { far.current.wood = mesh }} args={[plain.wood, undefined, benches.length]} receiveShadow>{frame}</instancedMesh>
+                <instancedMesh ref={mesh => { far.current.brass = mesh }} args={[plain.brass, undefined, benches.length]}>{studs}</instancedMesh>
+            </>}
+            <SalonRugs benches={benches} texture={materials.rugs.map} sight={sight} />
         </>
     )
 }
@@ -1157,39 +1202,13 @@ const SCONCE_SHADE_GEOMETRY = (() => {
     return shade
 })()
 
-const SCONCE_AT = new THREE.Matrix4()
-export function InstancedWallSconces({ placements, hall = false }) {
+export function InstancedWallSconces({ placements, sight = null }) {
     const glows = useMemo(() => museumSconceGlows(placements), [placements])
     const brass = useRef(null)
     const plain = useRef(null)
     const shades = useRef(null)
     const bulbs = useRef(null)
-    // Near fittings are drawn in full, the rest plainly; sorted out again whenever the visitor has moved a little.
-    const looked = useRef(null)
-    useFrame(({ camera }) => {
-        const [x, z] = [camera.position.x, camera.position.z]
-        // (Only ever shortened to what can be seen looking straight down the hall, so turning round changes nothing.)
-        if (looked.current && Math.hypot(looked.current[0] - x, looked.current[1] - z) < 0.8) return
-        looked.current = [x, z]
-        const [dusk, along] = [hall ? 200 : 0, z]
-        const reach = museumTouch() ? 4 : 11
-        const counts = [0, 0]
-        for (const placement of placements) {
-            const mount = museumSconceMount(placement)
-            if (dusk && Math.abs(mount.z - along) - 1 > dusk) continue
-            const far = Math.hypot(mount.x - x, mount.z - z) > reach ? 1 : 0
-            SCONCE_AT.makeRotationY(Math.atan2(-mount.normal[1], mount.normal[0])).setPosition(mount.x, 0, mount.z)
-            const mesh = far ? plain.current : brass.current
-            mesh.setMatrixAt(counts[far], SCONCE_AT)
-            counts[far] += 1
-        }
-        for (const [index, mesh] of [brass.current, plain.current].entries()) {
-            mesh.count = counts[index]
-            mesh.instanceMatrix.needsUpdate = true
-        }
-    })
-
-    useEffect(() => {
+    useLayoutEffect(() => {
         const matrix = new THREE.Matrix4()
         const position = new THREE.Vector3()
         const rotation = new THREE.Quaternion()
@@ -1208,14 +1227,16 @@ export function InstancedWallSconces({ placements, hall = false }) {
             bulbs.current?.setMatrixAt(index, matrix)
             scale.set(1, 1, 1)
         })
-        looked.current = null
         for (const mesh of [brass.current, shades.current, bulbs.current]) {
             if (!mesh) continue
             mesh.instanceMatrix.needsUpdate = true
             mesh.computeBoundingSphere?.()
         }
     }, [placements])
-    useMuseumTail(() => [shades.current, bulbs.current], placements, hall)
+    // Near fittings are drawn in full, the rest plainly.
+    const places = useMemo(() => placements.map(placement => { const { x, z } = museumSconceMount(placement); return { x, z, rx: 0.5, rz: 0.5, under: 3.4 } }), [placements])
+    useMuseumCrowd({ near: () => [brass.current, shades.current, bulbs.current], far: () => [plain.current],
+        places, made: placements, reach: museumTouch() ? 4 : 11, sight })
 
     return (
         <>
@@ -1291,7 +1312,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
             <MuseumDoorLight />
             <MuseumDeskLife desk={layout.desk} />
             <ReceptionDesk layout={layout} materials={materials} LabelPlane={LabelPlane} WoodMaterial={WoodMaterial} />
-            <InstancedPlants plants={layout.dressing.hallPlants} materials={materials} hall />
+            <InstancedPlants plants={layout.dressing.hallPlants} materials={materials} sight={MUSEUM_HALL_SIGHT} plainer />
             <Suspense fallback={null}><MuseumFestiveDecor plants={layout.dressing.lobbyPlants} look={look} /></Suspense>
             <MuseumHallWallDressing layout={layout} />
             <MuseumHallWindow z={layout.hallBackZ + 0.135} />
@@ -1302,7 +1323,7 @@ export default memo(function MuseumDressing({ layout, materials, LabelPlane, Woo
                 room end walls and arched entry trim. Every lens uses the same
                 emissive and baked-light treatment; selective live point lights
                 made isolated fittings look powered while their neighbors did not. */}
-            <InstancedWallSconces placements={sconcePlacements} hall />
+            <InstancedWallSconces placements={sconcePlacements} sight={MUSEUM_HALL_SIGHT} />
         </group>
     )
 })

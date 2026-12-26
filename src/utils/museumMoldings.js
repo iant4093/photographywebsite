@@ -431,6 +431,26 @@ const PLAIN_MOLDINGS = {
     rosette: () => turnedGeometry([[-0.01, ROSETTE.radius, SHADE], [0.05, 0.1, 1], [ROSETTE.drop, 0, 1.06]], 0, 6),
     vaultMedallion: () => createVaultMedallionGeometry(true),
     pilaster: () => createPilasterGeometry(true),
+    flatMedallion: () => createFlatMedallionGeometry(true),
+    albumArchivolt: () => createAlbumArchivoltGeometry(true),
+    base: () => straightMoldingGeometry(simplified(BASE_PROFILE)),
+    roomCrown: () => straightMoldingGeometry(simplified(ROOM_CROWN_PROFILE)),
+    albumCrown: () => straightMoldingGeometry(simplified(ALBUM_CROWN_PROFILE)),
+    hallCornice: () => straightMoldingGeometry(simplified(HALL_CORNICE_PROFILE)),
+    panel: () => straightMoldingGeometry(simplified(PANEL_MOULD_PROFILE)),
+}
+// A profile without the points that stand less than a few millimetres off the
+// line between those either side: its flats and steps stay where they are.
+function simplified(profile, tolerance = 0.007) {
+    if (profile.length < 3) return profile
+    const [[p0, w0], [p1, w1]] = [profile[0], profile.at(-1)]
+    const length = Math.hypot(p1 - p0, w1 - w0) || 1
+    let [farthest, at] = [0, 0]
+    profile.forEach(([p, w], index) => {
+        const off = Math.abs((p - p0) * (w1 - w0) - (w - w0) * (p1 - p0)) / length
+        if (off > farthest) [farthest, at] = [off, index]
+    })
+    return farthest < tolerance ? [profile[0], profile.at(-1)] : [...simplified(profile.slice(0, at + 1), tolerance), ...simplified(profile.slice(at), tolerance).slice(1)]
 }
 const thinned = profile => profile.filter((_, index) => index % 3 === 0 || index === profile.length - 1)
 export const museumPlainMolding = name => (PLAIN_MOLDINGS[name] ? `${name}*` : null)
@@ -462,7 +482,7 @@ export function museumMoldingGeometry(name) {
 function createPilasterGeometry(plain = false) {
     const { halfWidth, projection } = HALL_PILASTER
     const parts = [PILASTER_SHAFT_PROFILE, PILASTER_BASE_PROFILE, PILASTER_CAPITAL_PROFILE]
-        .map(profile => wrappedMoldingGeometry(plain ? thinned(profile) : profile, halfWidth, projection))
+        .map(profile => wrappedMoldingGeometry(plain ? simplified(profile) : profile, halfWidth, projection))
     const geometry = mergeGeometries(parts.map(part => part.toNonIndexed()), false)
     parts.forEach(part => part.dispose())
     geometry.computeBoundingBox()
@@ -605,18 +625,18 @@ export const ALBUM_ARCH = Object.freeze({
     plinthHeight: 0.3,
 })
 
-function createAlbumArchivoltGeometry() {
+function createAlbumArchivoltGeometry(plain = false) {
     const radius = ALBUM_ARCH.surroundRadius - 0.03
     const parts = []
     const blockX = ALBUM_ARCH.blockInner + (ALBUM_ARCH.blockWidth / 2)
     for (const face of [1, -1]) {
         const faceParts = [
-            sweepMoldingProfile(ARCHIVOLT_PROFILE, archMoldingPieces({
+            sweepMoldingProfile(plain ? thinned(ARCHIVOLT_PROFILE) : ARCHIVOLT_PROFILE, archMoldingPieces({
                 radius,
                 rise: radius,
                 springY: ALBUM_ARCH.springY,
                 jambBottomY: ALBUM_ARCH.plinthHeight,
-                segments: 40,
+                segments: plain ? 14 : 40,
             })).translate(0, 0, ALBUM_ARCH.wallFace),
             createKeystone({
                 radius: ALBUM_DOOR_HALF_WIDTH,

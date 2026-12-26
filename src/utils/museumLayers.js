@@ -5,19 +5,19 @@ import * as THREE from 'three'
 // its index says which vertices are drawn. It is only rewritten when something
 // changes sides. `spans`: { x, z, near: [first vertex, count], far: [...] }.
 // A span may have a third version, `speck`, for where it is only a few pixels.
-// Given how far along the hall can be seen (museumDuskReach), what lies beyond
-// is left out as well: put back at once, taken out at leisure.
+// Given what can be seen from here (`sight`: MUSEUM_HALL_SIGHT, or an album's),
+// what cannot is left out as well: put back at once, taken out at leisure.
 export function layeredIndex(geometry, spans, reach) {
     const index = new THREE.BufferAttribute(new Uint32Array(spans.reduce((sum, span) => sum + Math.max(span.near[1], span.far[1]), 0)), 1)
     geometry.setIndex(index)
     let tidied = 0
-    const show = ({ x, z }, first = false, dusk = null) => {
+    const show = ({ x, z }, first = false, sight = null) => {
         let changed = first
-        const tidy = dusk && performance.now() - tidied > 500
+        const tidy = sight && performance.now() - tidied > 500
         if (tidy) tidied = performance.now()
         for (const span of spans) {
-            if (dusk) {
-                const lost = Math.abs(span.z - dusk.along) - 9 > dusk.reach
+            if (sight) {
+                const lost = sight.hides(span)
                 if (lost !== Boolean(span.lost) && (!lost || tidy)) { span.lost = lost; changed = true }
             }
             const away = Math.hypot(span.x - x, span.z - z)
@@ -63,6 +63,25 @@ export function museumCoarse(geometry, cell) {
     }
     if (flat !== geometry) flat.dispose()
     return coarse
+}
+
+// A plain copy of a sheet laid out in rows (`across` corners to each of
+// `down`): every other line of it, sharing the same corners. `turned`: its
+// faces look the other way from a plane's.
+export function museumEveryOther(geometry, across, down, turned = false) {
+    const lines = count => Array.from({ length: count }, (_, line) => line).filter(line => line % 2 === 0 || line === count - 1)
+    const [columns, rows] = [lines(across), lines(down)]
+    const index = []
+    for (let row = 1; row < rows.length; row += 1) for (let column = 1; column < columns.length; column += 1) {
+        const at = (r, c) => rows[r] * across + columns[c]
+        const [a, b, c, d] = [at(row - 1, column - 1), at(row, column - 1), at(row, column), at(row - 1, column)]
+        if (turned) index.push(a, d, c, a, c, b)
+        else index.push(a, b, d, b, c, d)
+    }
+    const plain = new THREE.BufferGeometry()
+    for (const [name, attribute] of Object.entries(geometry.attributes)) plain.setAttribute(name, attribute)
+    plain.setIndex(index)
+    return plain
 }
 
 // Touch devices get the plain versions sooner.

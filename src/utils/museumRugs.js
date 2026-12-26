@@ -183,7 +183,7 @@ export function createMuseumRugAtlas() {
 
 // Every rug in a batch as one geometry: the woven top, a bound edge that
 // rolls down to the floor, and knotted fringe tassels on both short ends.
-export function createMuseumRugGeometry(benches) {
+export function createMuseumRugGeometry(benches, fringed = true) {
     const positions = []
     const uvs = []
     const quad = (a, b, c, d, uvA, uvB, uvC, uvD) => {
@@ -216,7 +216,7 @@ export function createMuseumRugGeometry(benches) {
         }
         // Tassels sit on the floor beyond the binding, slightly varied in length.
         const fringe = [FRINGE_U, STRIP_V]
-        const count = Math.max(2, Math.floor((width - 0.06) / MUSEUM_RUG.fringePitch))
+        const count = fringed ? Math.max(2, Math.floor((width - 0.06) / MUSEUM_RUG.fringePitch)) : 0
         const random = pseudoRandom(Math.round((bench.position[0] * 131 + bench.position[2] * 71) * 100))
         for (const end of [-1, 1]) {
             const z0 = end * (hl + reach * 0.5)

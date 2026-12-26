@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
 import { MUSEUM_DUSK, museumDuskReach, museumIsBehind, museumStretch } from './museumHallReach'
+import { followMuseumView } from './museumEyes'
 import { layeredIndex, museumCoarse } from './museumLayers'
 
 const eye = (x, z, towards) => {
@@ -39,6 +40,15 @@ describe('how far the hall is drawn', () => {
         expect(museumIsBehind(eye(0, 13, [1, -0.05]), doors)).toBe(false)
     })
 
+    it('goes by both cameras when a second one follows behind', () => {
+        const view = { current: { active: true, camera: eye(0, 5, [1, 0]) } }
+        const letGo = followMuseumView(view)
+        expect(museumDuskReach(eye(0, 10, [0, -1])).reach).toBe(Infinity)
+        view.current.active = false
+        expect(museumDuskReach(eye(0, 10, [0, -1])).reach).toBeLessThan(MUSEUM_DUSK + 3)
+        letGo()
+    })
+
     it('draws the stretch of a long floor within reach as one run of its index', () => {
         const floor = new THREE.PlaneGeometry(10, 240, 1, 24).rotateX(-Math.PI / 2)
         const show = museumStretch(floor, 2)
@@ -64,7 +74,7 @@ describe('how far the hall is drawn', () => {
         // (Things are taken out at leisure, at most twice a second.)
         let now = 0
         const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 1000))
-        const counts = z => { show({ x: 0, z }, false, { along: z, reach: 120 }); return geometry.drawRange.count }
+        const counts = z => { show({ x: 0, z }, false, { hides: span => Math.abs(span.z - z) > 120 }); return geometry.drawRange.count }
         expect([5, 20, 60, 200, 60, 5].map(counts)).toEqual([9, 6, 3, 0, 3, 9])
         clock.mockRestore()
     })

@@ -104,8 +104,9 @@ import MuseumSkylights from '../components/museum/MuseumSkylights'
 import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylightPool } from '../utils/museumSkylights'
 import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
-import { museumTouch } from '../utils/museumLayers'
-import { museumDuskReach, museumPlainDoorReach, museumStretch } from '../utils/museumHallReach'
+import { followMuseumView } from '../utils/museumEyes'
+import { museumEveryOther, museumTouch } from '../utils/museumLayers'
+import { MUSEUM_HALL_SIGHT, museumDuskReach, museumPlainDoorReach, museumStretch } from '../utils/museumHallReach'
 import { createMuseumFarDoorway, FAR_DOORWAY_MATERIAL } from '../components/museum/museumFarDoorway'
 import MuseumWithinReach from '../components/museum/MuseumWithinReach'
 import { museumRoomCharacter } from '../utils/museumRoomCharacter'
@@ -189,6 +190,7 @@ const MuseumMap = lazy(() => import('../components/museum/MuseumMap'))
 // Any useFrame with a positive priority makes R3F leave rendering to it, and
 // this one runs after every other frame callback has moved the scene.
 function MuseumViewRenderer({ view, travelling }) {
+    useLayoutEffect(() => followMuseumView(view), [view])
     useFrame(({ gl, scene, camera }) => {
         const current = view?.current
         // A passage seen from behind the shoulder places the view itself
@@ -1458,16 +1460,7 @@ function BakedWallpaperSurface({
         if (skylights.length) wall.setAttribute('skylightPool', new THREE.BufferAttribute(pool, 1))
         if (mode !== 'hall') return { geometry: wall, plain: wall }
         // From far down the hall, the same corners with every other line left out.
-        const plain = new THREE.BufferGeometry()
-        for (const [name, attribute] of Object.entries(wall.attributes)) plain.setAttribute(name, attribute)
-        const lines = Array.from({ length: horizontalSegments + 1 }, (_, line) => line).filter(line => line % 2 === 0 || line === horizontalSegments)
-        const index = []
-        for (let row = 0; row < verticalSegments; row += 2) for (let line = 1; line < lines.length; line += 1) {
-            const [a, b] = [row, row + 2].map(at => at * (horizontalSegments + 1) + lines[line - 1])
-            const [d, c] = [row, row + 2].map(at => at * (horizontalSegments + 1) + lines[line])
-            index.push(a, b, d, b, c, d)
-        }
-        plain.setIndex(index)
+        const plain = museumEveryOther(wall, horizontalSegments + 1, verticalSegments + 1)
         plain.boundingSphere = wall.boundingSphere
         return { geometry: wall, plain }
     }, [fixtures, height, mode, phase, skylights, wallRotationY, width, worldX, worldY, worldZ])
@@ -4610,7 +4603,7 @@ const MainHall = memo(function MainHall({ layout, streamArtwork, preparedRooms, 
                 />
             )}
             <MuseumChandeliers
-                hall
+                sight={MUSEUM_HALL_SIGHT}
                 positions={chandelierPositions}
                 ceilingY={museumVaultHeightAt(0)}
                 materials={materials}

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { museumDuskReach } from '../../utils/museumHallReach'
+import { MUSEUM_HALL_SIGHT } from '../../utils/museumHallReach'
 import { museumEaselPrint } from '../../utils/museumExhibits'
 import { museumRoomCharacter } from '../../utils/museumRoomCharacter'
 import { museumHallWallDressing, museumRoomWallDressing, museumWingLamps } from '../../utils/museumRoomDressing'
@@ -15,10 +15,10 @@ const UP = new THREE.Vector3(0, 1, 0)
 
 const NONE = []
 const easelPrints = displays => (displays ?? NONE).filter(({ kind }) => kind === 'print-easel').map(museumEaselPrint)
-function Tapestries({ hangings, prints, hall = false }) {
+function Tapestries({ hangings, prints, sight = null }) {
     const { geometry, show } = useMemo(() => createMuseumTapestryGeometry(hangings, prints), [hangings, prints])
     useEffect(() => () => geometry.dispose(), [geometry])
-    useFrame(({ camera }) => show(camera.position, false, hall ? museumDuskReach(camera) : null))
+    useFrame(({ camera }) => { sight?.look(camera); show(camera.position, false, sight) })
     return <mesh name="museum-tapestries" geometry={geometry} material={museumTapestryMaterial()} receiveShadow />
 }
 
@@ -63,20 +63,20 @@ export function MuseumHallWallDressing({ layout }) {
     const { tapestries, lamps, oculi } = useMemo(() => museumHallWallDressing(layout), [layout])
     const lit = useMemo(() => lamps.map(({ side, z }) => ({ position: [side * 4.622, 3.82, z], facing: -side * Math.PI / 2, reach: 0.9 })), [lamps])
     return <>
-        <Tapestries hangings={tapestries} hall />
+        <Tapestries hangings={tapestries} sight={MUSEUM_HALL_SIGHT} />
         <MuseumOculi places={oculi} />
         <LampWash lamps={lit} material={DAMASK_WASH_MATERIAL} />
     </>
 }
 
-export function MuseumWingWallDressing({ wing, bays, Sconces }) {
+export function MuseumWingWallDressing({ wing, bays, Sconces, sight }) {
     const sconces = useMemo(() => museumWingLamps(bays, wing), [bays, wing])
     const lamps = useMemo(() => [undefined, 'green', 'blue'].map(dye => [dye, sconces.filter(lamp => (lamp.dye ?? undefined) === dye)
         .map(({ x, z, normal: [, out], spread }) => ({ position: [x, 3.82, z], facing: out > 0 ? 0 : Math.PI, reach: 0.4 + 0.5 * spread }))]).filter(([, list]) => list.length), [sconces])
     const prints = useMemo(() => easelPrints(bays.flatMap(bay => bay.displays ?? NONE)), [bays])
     if (!sconces.length) return null
     return <>
-        <Sconces placements={sconces} />
+        <Sconces placements={sconces} sight={sight} />
         {lamps.map(([dye, list]) => <LampWash key={`${dye}:${list.length}`} lamps={list} material={DYED_WASH_MATERIALS[dye] ?? DAMASK_WASH_MATERIAL} />)}
         {prints.length > 0 && <Tapestries hangings={NONE} prints={prints} />}
     </>
