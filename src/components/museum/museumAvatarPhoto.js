@@ -1,4 +1,4 @@
-import { BoxGeometry, Bone, BufferAttribute, Color, CylinderGeometry, DataTexture, ExtrudeGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, NearestFilter,
+import { BoxGeometry, Bone, BufferAttribute, Color, CylinderGeometry, DataTexture, ExtrudeGeometry, Group, MathUtils, NearestFilter,
     PlaneGeometry, Quaternion, Shape, Skeleton, SkinnedMesh, SRGBColorSpace, Vector3 } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { plainMuseumCloth } from './museumAvatarLook'
@@ -21,9 +21,11 @@ export const MUSEUM_PHOTO = Object.freeze({
     glowAt: 0.12,
 })
 
-// The case, its glass and lenses, each a colour out of a strip of four, all one
-// piece on one bone: it wears the clothes' own shader, so that the room lights it.
-const PALETTE = [[64, 67, 78], [14, 14, 18], [168, 172, 182], [88, 92, 104]]
+// The case, its glass and lenses, each a colour out of a strip, all one piece on
+// one bone: it wears the clothes' own shader, so that the room lights it. The
+// last is the screen, which gives its own light.
+const PALETTE = [[64, 67, 78], [14, 14, 18], [168, 172, 182], [88, 92, 104], [10, 11, 14]]
+const SHINING = [...PALETTE.slice(0, 4).map(colour => colour.map(value => Math.round(value * 0.4))), [150, 170, 198]]
 let shell = null
 function shellShape() {
     if (shell) return shell
@@ -38,7 +40,8 @@ function shellShape() {
     const lens = (x, y, radius, z, colour) => [new CylinderGeometry(radius, radius, 0.003, 12).rotateX(Math.PI / 2).translate(x, y, z).toNonIndexed(), colour]
     const parts = [plate(0.152, 0.074, 0.0085, 0.011, -0.00425, 0), plate(0.034, 0.034, 0.002, 0.008, 0.00425, 3),
         lens(0.061, 0.026, 0.0066, 0.0064, 2), lens(0.061, 0.026, 0.005, 0.0072, 1), lens(0.061, 0.01, 0.0066, 0.0064, 2), lens(0.061, 0.01, 0.005, 0.0072, 1),
-        [new BoxGeometry(0.004, 0.004, 0.001).translate(0.046, 0.019, 0.0066).toNonIndexed(), 2]]
+        [new BoxGeometry(0.004, 0.004, 0.001).translate(0.046, 0.019, 0.0066).toNonIndexed(), 2],
+        [new PlaneGeometry(0.144, 0.066).rotateY(Math.PI).translate(0, 0, -0.0046).toNonIndexed(), 4]]
     parts[1][0].translate(0.054, 0.018, 0)
     for (const [geometry, colour] of parts) {
         const { count } = geometry.attributes.position
@@ -62,15 +65,11 @@ function shellFinish(body) {
     shellMaterial = body.clone()
     const map = strip(PALETTE, true)
     const plain = strip([[255, 255, 255]])
-    Object.assign(shellMaterial, { name: 'phone', map, emissiveMap: map, normalMap: strip([[128, 128, 255]]), roughnessMap: plain, metalnessMap: plain,
-        roughness: 0.3, metalness: 0, emissiveIntensity: 0.12, color: new Color('#ffffff'), sheenColor: new Color('#000000') })
+    Object.assign(shellMaterial, { name: 'phone', map, emissiveMap: strip(SHINING, true), normalMap: strip([[128, 128, 255]]), roughnessMap: plain, metalnessMap: plain,
+        roughness: 0.3, metalness: 0, emissive: new Color('#ffffff'), emissiveIntensity: 1, color: new Color('#ffffff'), sheenColor: new Color('#000000') })
     plainMuseumCloth(shellMaterial)
     return shellMaterial
 }
-
-// Set just as the glint in an eye is (museumAvatarLook), so that they share its shader.
-const SCREEN = new PlaneGeometry(0.144, 0.066).rotateY(Math.PI).translate(0, 0, -0.0046)
-const SCREEN_PAINT = new MeshBasicMaterial({ color: '#8f9fb4', transparent: true, opacity: 1, toneMapped: false })
 
 export function createMuseumAvatarPhoto(scene, pose, bones, standScale) {
     const config = MUSEUM_PHOTO
@@ -89,19 +88,19 @@ export function createMuseumAvatarPhoto(scene, pose, bones, standScale) {
     const axis = new Vector3(1, 0, 0)
     const state = { weight: 0 }
     // Where a screen lights each part of whoever holds it (museumAvatarLook).
-    const lit = new Set()
+    const parts = new Set()
     let body = null
     scene.traverse(mesh => {
-        if (mesh.material?.userData?.screenGlow) lit.add(mesh.material.userData.screenGlow.value)
+        if (mesh.material?.userData?.screenGlow) parts.add(mesh.material.userData.screenGlow.value)
         if (!body && mesh.isSkinnedMesh && /_body$/.test(mesh.material?.name)) body = mesh.material
     })
     let shining = false
     const glow = (at, strength) => {
         shining = strength > 0
-        for (const light of lit) light.set(at?.x ?? 0, at?.y ?? 0, at?.z ?? 0, strength)
+        for (const light of parts) light.set(at?.x ?? 0, at?.y ?? 0, at?.z ?? 0, strength)
     }
     let phone = null
-    let screen = null
+    let lit = true
     let applied = false
 
     return {
@@ -129,7 +128,6 @@ export function createMuseumAvatarPhoto(scene, pose, bones, standScale) {
             const swayY = 0.022 * search * Math.sin(time * 3.7 + 1)
             for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
             applied = true
-            pose.refresh()
             const { Head: head } = bones
             const nod = (0.3 * down - 0.05 * (1 - down) + 0.1 * search * Math.sin(time * 2.6 + 0.6)) * weight
             pose.setOrientation(head, pose.orientation(head, held).premultiply(turn.setFromAxisAngle(axis, nod)))
@@ -154,13 +152,14 @@ export function createMuseumAvatarPhoto(scene, pose, bones, standScale) {
             if (!phone) {
                 phone = new Group()
                 phone.name = 'phone'
-                screen = new Mesh(SCREEN, SCREEN_PAINT)
                 const bone = new Bone()
                 const casing = new SkinnedMesh(shellShape(), shellFinish(body))
                 casing.frustumCulled = false
                 casing.add(bone)
                 casing.bind(new Skeleton([bone]))
-                phone.add(casing, screen)
+                // (One finish for every phone: each says for itself whether its screen is on.)
+                casing.onBeforeRender = (...[, , , , finish]) => { finish.emissiveIntensity = lit ? 1 : 0.03 }
+                phone.add(casing)
                 phone.scale.setScalar(1 / standScale)
                 phone.traverse(part => { part.raycast = () => {} })
                 scene.add(phone)
@@ -172,10 +171,10 @@ export function createMuseumAvatarPhoto(scene, pose, bones, standScale) {
             aim.copy(phone.position).sub(eye)
             phone.rotation.set(-Math.atan2(aim.y, Math.hypot(aim.x, aim.z)), Math.atan2(aim.x, aim.z), 0.05 * search * Math.sin(time * 2.1), 'YXZ')
             // The shutter: the screen goes black for a blink.
-            screen.visible = Math.abs(time - config.shutter) > 0.07
+            lit = Math.abs(time - config.shutter) > 0.07
             // Its light on the face, which only a dark room lets anybody see.
             aim.normalize().multiplyScalar(-config.glowAt / standScale).add(phone.position)
-            glow(scene.localToWorld(aim), screen.visible ? config.glow * smoothstep(weight, 0.4, 0.9) : 0)
+            glow(scene.localToWorld(aim), lit ? config.glow * smoothstep(weight, 0.4, 0.9) : 0)
         },
         dispose() {
             if (shining) glow(null, 0)

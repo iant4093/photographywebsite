@@ -177,7 +177,6 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
                 saved.forEach(([bone], index) => { if (known[index]) bone.quaternion.slerp(known[index], weight * beat) })
                 return
             }
-            pose.refresh()
             for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
             applied = true
             for (let index = 0; index < 2; index += 1) {

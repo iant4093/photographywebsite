@@ -93,7 +93,6 @@ export function createMuseumCurtainHand(pose, bones, standScale, seed = 0) {
             if (weight < 0.004) return
             for (const [bone, rotation] of saved) rotation.copy(bone.quaternion)
             applied = true
-            pose.refresh()
             for (const bone of bent) tip(bone, bone === bones.Head ? 0.24 * weight : 0.13 * weight / (bent.length - 1))
             pose.position(arm, goal).lerp(pose.position(other, wrist), 0.5)
             goal.x += sign * lerp(MEET[0], SWEEP[0], sweep) / standScale

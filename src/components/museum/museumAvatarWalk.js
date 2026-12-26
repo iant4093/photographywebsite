@@ -163,7 +163,6 @@ export function museumTallIdle({ mixer, idle, bones, pose, tall = 0.985, most = 
     const pose1 = index => {
         idle.time = index / count * source.duration * 0.9999
         mixer.update(0)
-        pose.refresh()
         for (const leg of legs) {
             pose.position(leg.foot, leg.ankle)
             pose.orientation(leg.foot, leg.sole)
@@ -262,7 +261,6 @@ export function museumLooseWalk({ scene, mixer, idle, walk, bones, pose, standSc
         // The last sample is the first again, so the loop closes exactly.
         walk.time = (index % config.samples) / config.samples * duration
         mixer.update(0)
-        pose.refresh()
         for (const leg of legs) {
             pose.position(leg.foot, leg.ankle)
             pose.orientation(leg.foot, leg.sole)

@@ -356,7 +356,6 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     idle.setEffectiveWeight(1)
     walk.setEffectiveWeight(0)
     mixer.update(0)
-    pose.refresh()
     const legs = ['Left', 'Right'].map(side => ({ thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'] }))
     const flat = legs.map(leg => pose.orientation(leg.foot))
     const ankleHeight = legs.reduce((sum, leg) => sum + pose.position(leg.foot).y, 0) / 2 - floor
@@ -469,7 +468,6 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
         const headRoll = -(pelvisRoll + spineRoll) * steadyRoll + traits.headTilt
         turnNeck(headPitch * config.neckShare, headYaw * config.neckShare, headRoll * config.neckShare)
         turnHead(headPitch * (1 - config.neckShare), headYaw * (1 - config.neckShare), headRoll * (1 - config.neckShare))
-        pose.refresh()
         legs.forEach((leg, which) => {
             const psi = loop - phases[which]
             const step = ((Math.floor(psi) % config.cycles) + config.cycles) % config.cycles

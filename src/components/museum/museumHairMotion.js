@@ -307,6 +307,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     const swing = new Vector3()
     const trail = new Vector3()
     const spin0 = new Vector3()
+    const drop = new Vector3()
     const toLocal = new Matrix4()
     const toLocalDirection = new Matrix3()
     const state = { swing: 0, trail: 0 }
@@ -324,8 +325,8 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
 
     function measure() {
         head.updateWorldMatrix(true, false)
-        head.getWorldQuaternion(turnQuaternion)
-        head.getWorldPosition(skull).add(lag.copy(skullLocal).applyQuaternion(turnQuaternion).multiplyScalar(head.getWorldScale(error).x))
+        head.matrixWorld.decompose(skull, turnQuaternion, error)
+        skull.add(drop.copy(skullLocal).applyQuaternion(turnQuaternion).multiplyScalar(error.x))
         // Gravity pulls the hanging direction toward the floor.
         downNow.copy(restDown).applyQuaternion(turnQuaternion)
         droop.crossVectors(downNow, DOWN)

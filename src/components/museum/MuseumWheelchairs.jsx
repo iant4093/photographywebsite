@@ -69,11 +69,17 @@ function MuseumWheelchairRockets({ thrust }) {
         const delta = Math.min(frameDelta, 0.05)
         const motion = state.current
         const target = thrust?.current ?? 0
+        // Out, and everything put away: nothing to do.
+        if (!target && motion.out) return
+        motion.out = false
         // Lighting up they cough out a long flash of flame, then settle to a steady burn.
         if (motion.level < 0.03 && target > 0.03) motion.kick = 1
         motion.kick = THREE.MathUtils.damp(motion.kick, 0, 4.2, delta)
         motion.level = THREE.MathUtils.damp(motion.level, target, target > motion.level ? 14 : 9, delta)
-        if (motion.level < 0.02 && target === 0) motion.level = 0
+        if (motion.level < 0.02 && target === 0) {
+            motion.level = 0
+            motion.out = true
+        }
         motion.time += delta
         const level = motion.level
         const lit = level > 0
@@ -154,6 +160,8 @@ export function MuseumWheelchairChassis({ leftWheel, rightWheel, thrust = null }
     const chassis = useRef(null)
     const plain = useRef(false)
     useFrame(({ camera }) => {
+        // (Everybody carries one about, unseen, for when they ride.)
+        if (!chassis.current.parent.visible) return
         const { elements } = chassis.current.matrixWorld
         const reach = (museumTouch() ? PLAIN_FROM_TOUCH : PLAIN_FROM) - (plain.current ? PLAIN_SLACK : 0)
         const far = HERE.set(elements[12], elements[13], elements[14]).distanceTo(camera.position) > reach

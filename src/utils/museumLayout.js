@@ -442,13 +442,16 @@ function insideRect(x, z, rect, radius = 0) {
 }
 
 export function intersectsObstacle(x, z, obstacle, radius, roundCorners = false) {
-    const [ox, , oz] = obstacle.position
-    const [width, , depth] = obstacle.size
+    const dx = x - obstacle.position[0]
+    const dz = z - obstacle.position[2]
+    const width = obstacle.size[0]
+    const depth = obstacle.size[2]
+    // Most of them are nowhere near: asked a few thousand times a frame with people about.
+    const reach = (width + depth) / 2 + 2 * radius
+    if (dx > reach || dx < -reach || dz > reach || dz < -reach) return false
     const rotation = Number(obstacle.rotationY) || 0
     const cosine = Math.cos(rotation)
     const sine = Math.sin(rotation)
-    const dx = x - ox
-    const dz = z - oz
     // Test the visitor capsule in the prop's local axes. This keeps collision
     // aligned with rendered benches and authored furniture after rotation,
     // rather than leaving an invisible axis-aligned box around the old pose.

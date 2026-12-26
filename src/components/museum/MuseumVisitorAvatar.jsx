@@ -22,6 +22,7 @@ import { createMuseumAvatarCrouch } from './museumAvatarCrouch'
 import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
 import { laceMuseumClothes, stepMuseumLacing } from './museumAvatarFolds'
 import { createMuseumAvatarPhoto } from './museumAvatarPhoto'
+import { quietMuseumBones, restMuseumObject, shareMuseumSkeleton } from './museumAvatarRest'
 import { createMuseumAvatarViewing } from './museumAvatarViewing'
 import { createMuseumAvatarFingers, MUSEUM_BENCH_GRIPS, museumPostureGrip } from './museumAvatarFingers'
 import { createMuseumCurtainHand } from './museumAvatarDoorway'
@@ -33,7 +34,7 @@ import { createMuseumPace, MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, m
 import { museumLooseWalk, MUSEUM_WALKERS, museumRelaxedClip, museumRelaxedFingers, museumTallIdle } from './museumAvatarWalk'
 import { createMuseumAvatarRider } from './museumAvatarRider'
 import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
-import { addMuseumEyeGlints, tuneMuseumAvatarMaterials } from './museumAvatarLook'
+import { tuneMuseumAvatarMaterials } from './museumAvatarLook'
 import { createMuseumWinterWear } from './museumAvatarWinter'
 import { createMuseumAvatarFace, MUSEUM_FACE_MORPHS } from './museumAvatarFace'
 
@@ -100,12 +101,12 @@ const GESTURES = new Set(['wave', 'laugh', 'point', 'clap'])
 function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const scene = clone(gltf.scene)
     const bones = {}
-    const skeletons = new Set()
     const faceMeshes = []
+    quietMuseumBones(scene)
+    shareMuseumSkeleton(scene)
     scene.traverse(object => {
         if (object.isBone) bones[object.name.replace(/^mixamorig:?/, '')] = object
         if (object.isSkinnedMesh) {
-            skeletons.add(object.skeleton)
             if (MUSEUM_FACE_MORPHS.every(name => object.morphTargetDictionary?.[name] != null)) faceMeshes.push(object)
             // Rest-pose bounds miss limbs in the chair and during a portal stretch.
             object.frustumCulled = false
@@ -120,7 +121,6 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const winter = createMuseumWinterWear(gltf, scene, bones, seed, museumAvatarSeed(avatarId ?? visitorId))
     const hair = createMuseumHairMotion(scene, bones, { seed })
     const cloth = createMuseumClothMotion(scene, bones, { seed })
-    const glints = addMuseumEyeGlints(bones, scene)
     const pose = createMuseumAvatarPose(scene)
     const idleDetail = createMuseumAvatarIdle(pose, bones, seed)
     const floor = new Box3().setFromObject(scene, true).min.y
@@ -257,6 +257,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     let emoteWeight = 0
     let lastEmote = null
     let recentPace = 0
+    let clipOwed = 0
     let lastPace = 0
     let braking = false
     let onFloor = 0
@@ -264,6 +265,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     let wasSitting = null
     let seen = false
     let hadSecondary = true
+    const quiet = restMuseumObject(scene)
     let compact = 0
     return {
         scene,
@@ -280,6 +282,8 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
         get walkWeight() { return walkWeight },
         get crouchWeight() { return crouchWeight },
         get emoteFootprint() { return emoteBlend.footprint },
+        // Left as they are this frame (nobody sees them, or they were only just posed).
+        rest: quiet.rest,
         get releasingEmote() { return emoteBlend.releasing },
         measure(position) {
             scene.parent.updateWorldMatrix(true, false)
@@ -379,7 +383,12 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 run.time = strideTime * runStride
                 jog.time = strideTime * jogStride
                 const walkTime = walk.time
-                mixer.update(delta)
+                // Standing, the clip only breathes: every other frame shows as much of it.
+                clipOwed += delta
+                if (walkWeight > .002 || clipOwed > .024) {
+                    mixer.update(clipOwed)
+                    clipOwed = 0
+                }
                 // Keep the count on the walk's own phase, which footfalls follow.
                 const drift = walk.time / walkDuration - (((strides % 1) + 1) % 1)
                 strides += drift - Math.round(drift)
@@ -498,8 +507,6 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             poseChange.update(delta, sitting ? 0 : speed)
             seen = true
             winter.update(delta, cold, speed, idleDetail.state.effort, secondary && !portal && !reducedMotion)
-            // Catchlights are sub-pixel past full detail; skip their draws.
-            glints.update(secondary ? face.closed ?? 0 : 1)
             return seatedPose ? seatedEyes : eyeHeight - crouchDrop
         },
         contacts: ['LeftToeBase', 'RightToeBase', 'Hips', 'Spine2', 'Head', 'LeftHand', 'RightHand'].map(name => bones[name]),
@@ -508,7 +515,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             winter.dispose()
             photo.dispose()
             cloth.dispose()
-            skeletons.forEach(skeleton => skeleton.dispose())
+            scene.traverse(object => object.skeleton?.dispose())
         },
     }
 }

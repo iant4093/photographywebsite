@@ -191,7 +191,6 @@ export function createMuseumAvatarViewing(scene, pose, bones, standScale, seed =
             limb.saved[0].copy(limb.arm.quaternion)
             limb.saved[1].copy(limb.elbow.quaternion)
             limb.saved[2].copy(limb.hand.quaternion)
-            pose.refresh()
             pose.position(limb.arm, aim)
             if (art) scene.worldToLocal(goal.set(art.x, art.y, art.z)).sub(aim)
             else goal.set(0, 0, 1)

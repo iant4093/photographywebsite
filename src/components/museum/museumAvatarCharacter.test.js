@@ -161,4 +161,22 @@ describe('hair', () => {
         hair.update(1 / 60)
         expect(hair.state.trail).toBeLessThan(.01)
     })
+
+    it('is left behind by somebody setting off, wherever in the museum they are, and catches up', () => {
+        const { root, scene, bones } = rig()
+        scene.add(hairMesh(bones))
+        root.position.set(6, 0, -30)
+        root.updateMatrixWorld(true)
+        const hair = createMuseumHairMotion(scene, bones)
+        hair.update(1 / 60)
+        let most = 0
+        for (let frame = 0; frame < 30; frame++) {
+            root.position.z -= 5 / 60
+            hair.update(1 / 60)
+            most = Math.max(most, hair.state.trail)
+        }
+        expect(most).toBeGreaterThan(.02)
+        for (let frame = 0; frame < 240; frame++) hair.update(1 / 60)
+        expect(hair.state.trail).toBeLessThan(.002)
+    })
 })
