@@ -19,7 +19,8 @@ describe('museum gallery finishes', () => {
         expect(museumFinish('brass')).toBe(museumFinish('brass'))
         // The finish is a uniform: brass and stone compile to the same program.
         expect(museumFinish('brass').customProgramCacheKey()).toBe(museumFinish('stone').customProgramCacheKey())
-        expect(museumFinish('fur', { local: true }).customProgramCacheKey()).not.toBe(museumFinish('fur').customProgramCacheKey())
+        // Its own frame or the world's is a switch, not a second shader.
+        expect(museumFinish('fur', { local: true }).customProgramCacheKey()).toBe(museumFinish('fur').customProgramCacheKey())
         expect(museumFinishKind('missing')).toBe(MUSEUM_FINISH.none)
         expect(() => museumFinish('leaf', { chain: () => {} })).toThrow()
     })

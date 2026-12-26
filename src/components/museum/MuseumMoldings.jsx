@@ -5,6 +5,7 @@ import { MUSEUM_HALL_SIGHT } from '../../utils/museumHallReach'
 import * as THREE from 'three'
 import {
     museumAlbumMoldingLayout,
+    museumHallDoorways,
     museumHallMoldingLayout,
     museumMoldingGeometry,
     museumMoldingMatrix,
@@ -12,7 +13,7 @@ import {
     museumRoomMedallions,
     museumRoomMoldingLayout,
 } from '../../utils/museumMoldings'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { boundGeometry, createMuseumRoundedBox, joinGeometries } from '../../utils/museumPlainGeometry'
 import { museumVeneerMaterial } from './museumHallFinish'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 
@@ -210,14 +211,13 @@ function MoldingGroup({ name, parts, sight }) {
     )
 }
 
+const VENEER = { sheet: new THREE.PlaneGeometry(1, 1), slab: createMuseumRoundedBox(1, 1, 1, 1, 0.045) }
 // The wainscot panels' walnut (the hall's own veneer), one draw.
 function WainscotVeneers({ items }) {
     const geometry = useMemo(() => {
-        const boards = items.map(item => new THREE.PlaneGeometry(1, 1).applyMatrix4(museumMoldingMatrix(item)))
-        const merged = mergeGeometries(boards, false)
-        boards.forEach(board => board.dispose())
-        merged?.computeBoundingSphere()
-        return merged
+        // (The doorways' stand proud of their panels: those have edges.)
+        const merged = joinGeometries(items.map(item => [item.slab ? VENEER.slab : VENEER.sheet, museumMoldingMatrix(item)]))
+        return merged && boundGeometry(merged)
     }, [items])
     useEffect(() => () => geometry?.dispose(), [geometry])
     return geometry && <mesh name="museum-wainscot" geometry={geometry} material={museumVeneerMaterial()} receiveShadow />
@@ -247,6 +247,7 @@ export const MuseumRoomMoldings = memo(function MuseumRoomMoldings({ room, fixtu
 // joinery and the doorway archivolts with keystones.
 export const MuseumHallMoldings = memo(function MuseumHallMoldings({ layout }) {
     const hall = useMemo(() => museumHallMoldingLayout(layout), [layout])
+    const doorways = useMemo(() => museumHallDoorways(layout), [layout])
     const parts = useMemo(() => {
         return [
             { geometry: 'hallCornice', items: hall.cornice, color: '#bcae99' },
@@ -260,12 +261,16 @@ export const MuseumHallMoldings = memo(function MuseumHallMoldings({ layout }) {
             { geometry: 'rosette', items: hall.rosettes, color: '#e0b25c' },
             { geometry: 'vaultMedallion', items: hall.medallions, color: '#d3c7b3' },
             { geometry: 'hallArchivolt', items: hall.archivolts, color: '#bfb19c' },
+            { geometry: 'portalStone', items: doorways.stone, color: '#b8aa96' },
+            { geometry: 'block', items: doorways.blocks, color: '#ad9c84' },
+            { geometry: 'raised', items: doorways.raised, color: '#8f806d' },
         ]
-    }, [hall])
+    }, [doorways, hall])
+    const veneers = useMemo(() => [...hall.veneers, ...doorways.veneers], [doorways, hall])
     useEffect(() => prewarmMoldingGeometries(), [])
     return <>
         <MoldingGroup name="museum-hall-mouldings" parts={parts} sight={MUSEUM_HALL_SIGHT} />
-        <WainscotVeneers items={hall.veneers} />
+        <WainscotVeneers items={veneers} />
     </>
 })
 

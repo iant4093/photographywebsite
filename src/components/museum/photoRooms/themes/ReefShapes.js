@@ -127,11 +127,12 @@ export function helmetParts() {
     brass.push([rod([[0.06, 0.6, -0.25], [0.08, 0.66, -0.36], [0.12, 0.66, -0.46]], 0.035, 12, 10)])
     brass.push([new THREE.CylinderGeometry(0.05, 0.05, 0.05, 12), [0.12, 0.66, -0.47], [Math.PI / 2, 0, 0]])
     brass.push([new THREE.CylinderGeometry(0.03, 0.04, 0.1, 10), [-0.14, 0.52, -0.25], [-0.9, 0, 0]])
-    // Glass behind the ports.
+    // Thick domed glass in the ports, clear of the bonnet's own curve behind them.
+    const pane = (radius, bulge) => lathe([[radius, 0], [radius * 0.72, bulge * 0.5], [radius * 0.38, bulge * 0.86], [0.001, bulge]], 24)
     const glass = [
-        [new THREE.CircleGeometry(0.12, 20), [0, 0.47, 0.29]],
-        ...[-1, 1].map(side => [new THREE.CircleGeometry(0.08, 16), [side * 0.28, 0.5, 0.06], [0, side * Math.PI / 2, 0]]),
-        [new THREE.CircleGeometry(0.07, 16), [0, 0.759, 0.13], [-1.107, 0, 0]],
+        [pane(0.12, 0.022), [0, 0.47, 0.286], [Math.PI / 2, 0, 0]],
+        ...[-1, 1].map(side => [pane(0.08, 0.02), [side * 0.28, 0.5, 0.06], [0, 0, side * -Math.PI / 2]]),
+        [pane(0.07, 0.02), [0, 0.759, 0.13], [Math.PI / 2 - 1.107, 0, 0]],
     ]
     return { brass: mergeParts(brass), glass: mergeParts(glass) }
 }

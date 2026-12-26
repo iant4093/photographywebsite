@@ -38,11 +38,11 @@ function LocationProbe() {
     return <output data-testid="gallery-location">{location.pathname}{location.search}</output>
 }
 
-async function gallery({ touch = false } = {}) {
+async function gallery({ touch = false, built = true } = {}) {
     const path = `/explore/immersive-gallery?museum-fixture=1${touch ? '&museum-touch=1' : ''}`
     window.history.replaceState({}, '', path)
     const result = render(<MemoryRouter initialEntries={[path]}><ImmersiveGalleryDesktop /><LocationProbe /></MemoryRouter>)
-    act(() => { canvasState.scene.onSceneReady() })
+    act(() => { canvasState.scene.onSceneReady(); if (built) canvasState.scene.onViewReady() })
     await screen.findByRole('button', { name: 'Begin walk-through' })
     return { ...result, path, canvas: screen.getByTestId('retained-museum-canvas'), camera: canvasState.camera }
 }
@@ -83,6 +83,16 @@ describe('desktop gallery entrance', () => {
         expect(canvasState.scene.controlsEnabled.locked).toBe(false)
         enter()
         expect(canvasState.scene.controlsEnabled.locked).toBe(true)
+    })
+
+    it('sets off as soon as what the panel covers is built, when begun before', async () => {
+        await gallery({ built: false })
+        fireEvent.click(screen.getByRole('button', { name: 'Begin walk-through' }))
+        expect(canvasState.scene.controlsEnabled.locked).toBe(false)
+        expect(screen.getByRole('button', { name: 'Opening the doors…' })).toHaveAttribute('aria-busy', 'true')
+        act(() => { canvasState.scene.onViewReady() })
+        expect(canvasState.scene.controlsEnabled.locked).toBe(true)
+        expect(screen.queryByRole('heading', { name: 'Enter the gallery' })).toBeNull()
     })
 
     it('releases a late mouse capture after pausing', async () => {

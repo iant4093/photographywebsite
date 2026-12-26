@@ -46,6 +46,8 @@ function frameTexture(gl, frame) {
     return frame
 }
 
+const ASK_AFTER_FRAMES = 30
+const DRAW_AFTER_FRAMES = 90
 function createMorphQuad() {
     const material = new THREE.ShaderMaterial({
         uniforms: {
@@ -73,30 +75,38 @@ export default function MuseumMorphPass({ phase, destinationBend, motion, reduce
         pass.current = null
     }, [])
 
-    // Warm the morph during the first normal gallery draw, behind the entry
-    // screen. The first E press can then reuse the shader and capture buffers.
-    useFrame(({ gl }) => {
-        if (pass.current || reducedMotion) return
-        const quad = createMorphQuad()
-        pass.current = quad
-        const { departure, destination } = quad.material.uniforms
-        departure.value = frameTexture(gl)
-        destination.value = frameTexture(gl)
-        const scissor = gl.getScissor(new THREE.Vector4())
-        const scissorTest = gl.getScissorTest()
-        try {
-            gl.setScissorTest(true)
-            gl.setScissor(0, 0, 1, 1)
-            quad.render(gl)
-        } finally {
-            gl.setScissor(scissor)
-            gl.setScissorTest(scissorTest)
-        }
+    // Warm the morph behind the entry screen, once the gallery itself is there
+    // (nobody can reach a painting sooner). The first E press can then reuse
+    // the shader and capture buffers.
+    // Its shader is asked for some frames ahead, to be built in the background.
+    const frames = useRef(0)
+    useFrame(({ gl, camera }) => {
+        if (reducedMotion || frames.current >= DRAW_AFTER_FRAMES) return
+        frames.current += 1
+        if (frames.current === ASK_AFTER_FRAMES) gl.compile((pass.current ??= createMorphQuad())._mesh, camera)
+        if (frames.current === DRAW_AFTER_FRAMES && !pass.current?.material.uniforms.departure.value) warm(gl, pass.current ??= createMorphQuad())
     })
 
     // Only take over the renderer during the morph. Keep its shader and two
     // frame textures available for the return trip, at the current canvas size.
     return phase ? <MorphFrame pass={pass} phase={phase} destinationBend={destinationBend} motion={motion} drawFrom={drawFrom} /> : null
+}
+
+// Draws it into a single pixel.
+function warm(gl, quad) {
+    const { departure, destination } = quad.material.uniforms
+    departure.value = frameTexture(gl)
+    destination.value = frameTexture(gl)
+    const scissor = gl.getScissor(new THREE.Vector4())
+    const scissorTest = gl.getScissorTest()
+    try {
+        gl.setScissorTest(true)
+        gl.setScissor(0, 0, 1, 1)
+        quad.render(gl)
+    } finally {
+        gl.setScissor(scissor)
+        gl.setScissorTest(scissorTest)
+    }
 }
 
 // While a morph is on screen it draws the whole frame (the scene, then the

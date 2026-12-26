@@ -985,20 +985,40 @@ function Cave({ theme, alarm, ambience }) {
 // ---------------------------------------------------------------- the deck
 
 // The lair's seal.
-const emblemTexture = () => signTexture('lair-emblem', 512, 512, (context, width) => {
+const emblemTexture = () => signTexture('lair-emblem-2', 768, 768, (context, width) => {
     context.clearRect(0, 0, width, width)
     context.translate(width / 2, width / 2)
-    context.shadowColor = '#ff4a1a'
-    context.shadowBlur = 30
-    context.strokeStyle = '#ff8a4a'
-    context.lineWidth = 16
-    context.beginPath(); context.arc(0, 0, 200, 0, Math.PI * 2); context.stroke()
-    context.lineWidth = 10
-    // A volcano under a ring of orbit.
-    context.beginPath(); context.moveTo(-150, 110); context.lineTo(-40, -70); context.lineTo(40, -70); context.lineTo(150, 110); context.closePath(); context.stroke()
-    context.beginPath(); context.ellipse(0, -20, 190, 52, -0.25, 0, Math.PI * 2); context.stroke()
-    context.fillStyle = '#ffd2a0'
-    context.beginPath(); context.arc(0, -110, 22, 0, Math.PI * 2); context.fill()
+    context.scale(width / 512, width / 512)
+    // Each line cut twice: a glow round it, a paler heart down its middle, and a hair's breadth beside it for company.
+    const cut = (wide, path, beside = null) => {
+        context.shadowColor = '#ff4a1a'; context.shadowBlur = 45
+        context.strokeStyle = '#ff8246'; context.lineWidth = wide
+        context.beginPath(); path(); context.stroke()
+        context.shadowBlur = 0
+        context.strokeStyle = 'rgba(255,214,164,0.75)'; context.lineWidth = wide * 0.22
+        context.beginPath(); path(); context.stroke()
+        if (!beside) return
+        context.strokeStyle = 'rgba(255,122,60,0.8)'; context.lineWidth = 1.6
+        context.beginPath(); beside(); context.stroke()
+    }
+    cut(13, () => context.arc(0, 0, 200, 0, Math.PI * 2), () => { context.arc(0, 0, 186, 0, Math.PI * 2); context.moveTo(214, 0); context.arc(0, 0, 214, 0, Math.PI * 2) })
+    // Marks round it like a dial's, the quarters long.
+    for (let mark = 0; mark < 72; mark += 1) {
+        const [angle, long] = [mark / 72 * Math.PI * 2, mark % 18 === 0 ? 15 : mark % 6 === 0 ? 9 : 4]
+        context.strokeStyle = 'rgba(255,150,86,0.85)'; context.lineWidth = mark % 6 ? 1.4 : 3
+        context.beginPath(); context.moveTo(Math.cos(angle) * 183, Math.sin(angle) * 183); context.lineTo(Math.cos(angle) * (183 - long), Math.sin(angle) * (183 - long)); context.stroke()
+    }
+    // A volcano under a ring of orbit, its flanks hatched down to the foot, melt running out of it.
+    const cone = inset => () => { context.moveTo(-150 + inset * 1.9, 110 - inset); context.lineTo(-40 + inset * 0.9, -70 + inset); context.lineTo(40 - inset * 0.9, -70 + inset); context.lineTo(150 - inset * 1.9, 110 - inset); context.closePath() }
+    context.strokeStyle = 'rgba(255,112,52,0.42)'; context.lineWidth = 1.8
+    for (let line = 1; line < 12; line += 1) { const k = line / 12; context.beginPath(); context.moveTo(-34 + 68 * k, -58); context.lineTo(-124 + 248 * k, 98); context.stroke() }
+    cut(8, cone(0), cone(11))
+    cut(4, () => { context.moveTo(-6, -62); context.bezierCurveTo(-22, -20, 18, 8, -4, 40); context.bezierCurveTo(-18, 62, 6, 78, -10, 100) })
+    cut(8, () => context.ellipse(0, -20, 190, 52, -0.25, 0, Math.PI * 2), () => context.ellipse(0, -20, 178, 43, -0.25, 0, Math.PI * 2))
+    context.shadowColor = '#ff4a1a'; context.shadowBlur = 45; context.fillStyle = '#ffd2a0'
+    context.beginPath(); context.arc(0, -110, 20, 0, Math.PI * 2); context.fill()
+    context.shadowBlur = 0; context.strokeStyle = 'rgba(255,160,96,0.9)'; context.lineWidth = 2
+    context.beginPath(); context.arc(0, -110, 28, 0, Math.PI * 2); context.stroke()
 })
 
 // With somebody at each side of it (PairPlaces) a second seal of light lifts off
