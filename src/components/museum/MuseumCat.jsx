@@ -18,6 +18,8 @@ import { playMuseumSound } from './museumSound'
 import './museumGalleryLifeSounds'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { reportMuseumCompany } from './museumAvatarCompany'
+import { museumLaidOver } from './museumGroundShadows'
+import { useOneShaderPage } from './museumOneShader'
 import { CAT_FUR_RANGE, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, createCatFurMaterial, growCatFur, seenUpClose, showCatFur } from './museumCatFur'
 
 // The gallery cat: a tuxedo cat that walks the hall on its own schedule
@@ -371,6 +373,7 @@ function mothWingTexture() {
 }
 
 function useCatKit() {
+    useOneShaderPage()
     const kit = useMemo(() => {
         const tail = new THREE.CapsuleGeometry(0.0195, 0.042, 3, 8).rotateX(Math.PI / 2).translate(0, 0, -TAIL_STEP / 2)
         const r = MUSEUM_PEN.radius
@@ -413,7 +416,7 @@ function useCatKit() {
             gold: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#b9a066', roughness: 0.3, metalness: 0.85 }), 'brass', { local: true }),
             // One paint for the whole moth, which gives its own light, as the shadows on
             // the floor do: their shader, and not two more for ten seconds an hour.
-            mothPaint: new THREE.MeshBasicMaterial({ map: wingMap, color: '#8d8470', transparent: true, depthWrite: false }),
+            mothPaint: museumLaidOver(new THREE.MeshBasicMaterial({ map: wingMap, color: '#8d8470', transparent: true, depthWrite: false })),
             sphere: rooted(new THREE.SphereGeometry(1, 14, 9)),
             bead: rooted(new THREE.SphereGeometry(1, 10, 7)),
             body: rooted(bodyGeometry()),
@@ -432,7 +435,7 @@ function useCatKit() {
             innerEar: earGeometry(true),
             whiskers: whiskerGeometry(),
             tail: rooted(tail),
-            shadow: shadowTexture(),
+            shadow: museumLaidOver(new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false, opacity: 0.5 })),
             glow: glowTexture(),
             heart: heartTexture(),
             penBarrel: along(new THREE.CylinderGeometry(r, r * 0.92, half * 1.25, 16), -half * 0.375),
@@ -446,6 +449,7 @@ function useCatKit() {
         }
     }, [])
     useEffect(() => () => {
+        kit.shadow.map.dispose()
         for (const value of Object.values(kit)) value.dispose?.()
     }, [kit])
     return kit
@@ -1338,9 +1342,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
     return (
         <>
             <group ref={root} name="museum-cat" scale={CAT_SCALE}>
-                <mesh ref={shadow} rotation-x={-Math.PI / 2} position={[0, 0.004, 0.02]} renderOrder={1}>
+                <mesh ref={shadow} rotation-x={-Math.PI / 2} position={[0, 0.004, 0.02]} renderOrder={1} material={kit.shadow}>
                     <planeGeometry args={[1, 1]} />
-                    <meshBasicMaterial map={kit.shadow} transparent depthWrite={false} opacity={0.5} />
                 </mesh>
                 <group ref={roller}>
                 <mesh geometry={kit.body} material={kit.coat} />

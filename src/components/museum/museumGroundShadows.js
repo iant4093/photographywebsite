@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { wearOneShader } from './museumOneShader'
 
 // The soft dark patches under everybody: one beneath the body, and one under
 // each shoe, hand, hip, chest and head that is near the floor. Up to eight a
@@ -25,10 +26,13 @@ function makeFalloff() {
 }
 
 let material = null
+// A picture laid over what is there, looking at no lamps: the same shader for the
+// cat's shadow and its moth.
+export const museumLaidOver = finish => wearOneShader(finish, 'museum-laid-over')
 const around = Array.from({ length: RIM }, (_, index) => [Math.cos(index / RIM * Math.PI * 2), Math.sin(index / RIM * Math.PI * 2)])
 
 function shade() {
-    material ??= new THREE.MeshBasicMaterial({ color: COLOUR, map: makeFalloff(), transparent: true, depthWrite: false })
+    material ??= museumLaidOver(new THREE.MeshBasicMaterial({ color: COLOUR, map: makeFalloff(), transparent: true, depthWrite: false }))
     return material
 }
 

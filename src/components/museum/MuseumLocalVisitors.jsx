@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_VISITOR_FADE_MS, openMuseumRoom } from '../../multiplayer/client'
@@ -25,6 +25,7 @@ import MuseumVisitorAvatar from './MuseumVisitorAvatar'
 import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
 import { createMuseumGroundShadows, museumGroundShadowSwatch } from './museumGroundShadows'
 import { restMuseumObject } from './museumAvatarRest'
+import { useOneShaderPage, wearOneShader } from './museumOneShader'
 import { createMuseumViewing, MUSEUM_VIEWING, showMuseumFriend } from './museumAvatarViewing'
 import { museumRoomIsCold } from './museumAvatarWinter'
 import { createMuseumCompany, leaveMuseumCompany, museumCompanion, reportMuseumCompany } from './museumAvatarCompany'
@@ -197,6 +198,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     const actorRef = useRef(null)
     const ripple = useRef(null)
     const rippleMaterial = useRef(null)
+    const setRipple = useCallback(finish => { rippleMaterial.current = finish && wearOneShader(finish, 'museum-ripple') }, [])
     const chair = useRef(null)
     const leftWheel = useRef(null)
     const chairThrust = useRef(0)
@@ -482,7 +484,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     return (
         <group name={visitor.id}>
             <mesh ref={ripple} geometry={PORTAL_RIPPLE} visible={false}>
-                <meshBasicMaterial ref={rippleMaterial} color="#e7c58e" opacity={0} transparent depthWrite={false}
+                <meshBasicMaterial ref={setRipple} color="#e7c58e" opacity={0} transparent depthWrite={false}
                     side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
             </mesh>
             <group ref={root} name="visitor-model" visible={false} dispose={null}>
@@ -502,6 +504,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
 }
 
 export default function MuseumLocalVisitors({ world, chairs, playerPose, playerArrivalRef, visitorCollidersRef, active, trip, reducedMotion, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, showDemos, demoCrowd, multiplayerUrl, avatarId, statusOverride, onStatus, onVisitors, touchMode, footstepVolume = 0, requestFrames, view = null }) {
+    useOneShaderPage()
     const [visitors, setVisitors] = useState([])
     const [present, setPresent] = useState(0)
     const connection = useRef(null)
