@@ -13,7 +13,7 @@ import { createMuseumAvatarPostures } from './museumAvatarPostures'
 import { createMuseumAvatarEmotes } from './museumAvatarEmotes'
 import { createMuseumEmoteBlend, museumEmoteCutShort, museumEmoteOnFloor } from './museumEmoteMotion'
 import { museumGroundShadowSwatch } from './museumGroundShadows'
-import { createMuseumQuietMoments } from './museumQuietMoments'
+import { createMuseumQuietMoments, museumLightsOf } from './museumQuietMoments'
 import { prepareMuseumVisitor, restMuseumBounds } from './museumVisitorPrograms'
 import { museumSceneTextures } from './museumCompileSlices'
 import { museumInPlaceClip } from './museumAvatarClips'
@@ -590,7 +590,8 @@ const firstDraws = createMuseumQuietMoments()
 
 // `patience`: how long (s) this one may be kept waiting for a quiet moment
 // before it is drawn regardless (forever for a rehearsal, not at all for oneself).
-export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, actorRef, lightTextures = false, requestFrames, patience = 2.5 }) {
+// Not long: whoever walks on meanwhile may walk into somebody they cannot see.
+export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, actorRef, lightTextures = false, requestFrames, patience = 0.8 }) {
     const gltf = useGLTF(`/assets/museum/avatars/${avatar.id}.glb?v=4`, false, false, withMeshopt)
     // Every visitor shares the cached model, so its textures shrink once.
     if (lightTextures) use(lightenAvatarTextures(gltf))
@@ -601,7 +602,7 @@ export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, acto
     const camera = useThree(state => state.camera)
     const world = useThree(state => state.scene)
     useLayoutEffect(() => {
-        const arrival = arriving.current = { building: assembleAvatarRig(gltf, eyeHeight, visitorId, avatar.id), actor: null, visitor: null, waited: 0, linking: false,
+        const arrival = arriving.current = { building: assembleAvatarRig(gltf, eyeHeight, visitorId, avatar.id), actor: null, visitor: null, waited: 0, linking: false, again: 0,
             pictures: museumSceneTextures(gltf.scene) }
         requestFrames(2)
         return () => {
@@ -634,16 +635,25 @@ export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, acto
             turn.sent = true
         }
         if (!arrival.actor || arrival.pictures.length) return
+        if (arrival.linking) {
+            arrival.waited += delta
+            if (!firstDraws.may(clock.elapsedTime, camera, arrival.waited > patience)) return
+        }
+        // (Not for ever: somewhere with lamps coming and going, as they are will do.)
+        const lights = museumLightsOf(world)
+        if (arrival.visitor && arrival.lights !== lights && arrival.again < 12) {
+            arrival.again += 1
+            arrival.visitor.dispose()
+            arrival.visitor = null
+        }
+        arrival.lights = lights
         // With the patch of shade beneath them, which is drawn for everybody at once.
         arrival.visitor ??= prepareMuseumVisitor(gl, world, camera, { traverse(see) {
             arrival.actor.scene.traverse(see)
             see(museumGroundShadowSwatch())
         } })
-        // (Asking for the shaders is cheap; they are put together in the background.)
-        if (arrival.linking) {
-            arrival.waited += delta
-            if (!firstDraws.may(clock.elapsedTime, camera, arrival.waited > patience)) return
-        }
+        // (The first step only asks for the shaders, which is cheap: they are put
+        // together in the background, and it is what comes after that waits.)
         arrival.linking = true
         const { frame } = gl.info.render
         const ready = arrival.visitor.step()

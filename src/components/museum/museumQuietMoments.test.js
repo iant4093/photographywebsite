@@ -1,6 +1,6 @@
-import { PerspectiveCamera } from 'three'
+import { Group, Object3D, PerspectiveCamera, PointLight, Scene, SpotLight } from 'three'
 import { describe, expect, it } from 'vitest'
-import { createMuseumQuietMoments } from './museumQuietMoments'
+import { createMuseumQuietMoments, museumLightsOf } from './museumQuietMoments'
 
 describe('quiet moments', () => {
     it('come once the view has been still for a while, whatever the breathing, and one at a time', () => {
@@ -36,5 +36,23 @@ describe('quiet moments', () => {
         quiet.drew(1)
         expect(walk(1.1)).toBe(false)
         expect(walk(1.16)).toBe(true)
+    })
+})
+
+describe('the lights of a room', () => {
+    it('are the same until one comes or goes, whatever else does', () => {
+        const scene = new Scene()
+        const room = new Group()
+        scene.add(new SpotLight(), room)
+        const before = museumLightsOf(scene)
+        room.add(new Object3D())
+        expect(museumLightsOf(scene)).toBe(before)
+        const lamp = new PointLight()
+        room.add(lamp)
+        expect(museumLightsOf(scene)).not.toBe(before)
+        room.remove(lamp)
+        expect(museumLightsOf(scene)).toBe(before)
+        room.add(new PointLight())
+        expect(museumLightsOf(scene)).not.toBe(before)
     })
 })

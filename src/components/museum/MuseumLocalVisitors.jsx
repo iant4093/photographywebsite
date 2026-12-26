@@ -503,7 +503,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
                 <group ref={body} name="body">
                     <Suspense fallback={null}>
                         <MuseumVisitorAvatar avatar={avatar} eyeHeight={world.spawn[1]} visitorId={visitor.id}
-                            actorRef={actorRef} lightTextures={lightTextures} requestFrames={requestFrames} patience={self ? 0 : 2.5} />
+                            actorRef={actorRef} lightTextures={lightTextures} requestFrames={requestFrames} patience={self ? 0 : undefined} />
                     </Suspense>
                 </group>
             </group>
