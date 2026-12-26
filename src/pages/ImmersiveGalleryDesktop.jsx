@@ -91,7 +91,7 @@ import { loadMuseumFigures } from '../utils/museumFigures'
 import { museumFirstView, museumPartOfScene } from '../utils/museumFirstView'
 import { MUSEUM_EVEN_GLOSS, shareRepeatPrograms } from '../utils/museumRepeats'
 import { createGraphicsPace } from '../components/museum/photoRooms/graphicsPace'
-import { compileInSlices, createMuseumProgramKeeper, museumWarmDraw, uploadMuseumTextures } from '../components/museum/museumCompileSlices'
+import { compileInSlices, createMuseumProgramKeeper, museumSceneTextures, museumWarmDraw, uploadMuseumTextures } from '../components/museum/museumCompileSlices'
 import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
 import MuseumEmoteWheel from '../components/museum/MuseumEmoteWheel'
 import MuseumJoinOptions from '../components/museum/MuseumJoinOptions'
@@ -543,6 +543,8 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
                 await warmMuseumView(gl, scene, camera, { objects: shown, cancelled: () => cancelled, nextFrame })
                 drawn = true
                 await museumReflectionsReady(environment)
+                // What hangs in view and is still being painted (the tapestries).
+                await Promise.all(museumSceneTextures(scene, { shown: true }).map(texture => texture.userData.ready))
                 if (cancelled) return
                 museumCovered.hide(covered)
             } while (scene.environment !== environment)
@@ -981,8 +983,7 @@ async function museumReflectionsReady(environment) {
 
 // The start screen's panel, laid out (unseen) from the first render on, in the
 // camera's own terms: -1 to 1 across and up. A little is taken off its edges.
-// (Not by its visibility: with motion reduced, that reached its words frames after itself.)
-const UNSEEN = Object.freeze({ opacity: 0 })
+const UNSEEN = Object.freeze({ visibility: 'hidden' })
 function museumStartPanel() {
     const box = document.querySelector('.museum-entry-panel')?.getBoundingClientRect()
     if (!box?.width) return null
@@ -7261,7 +7262,7 @@ export default function ImmersiveGalleryDesktop() {
             </Suspense>}
             {/* Laid out from the start, so that what it will cover can wait (museumStartPanel). */}
             {!locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump && (
-                <div className="museum-entry-panel" style={sceneReady ? undefined : UNSEEN} inert={!sceneReady}>
+                <div className="museum-entry-panel" style={sceneReady ? undefined : UNSEEN}>
                     <span className="museum-entry-number">The virtual archive</span>
                     <h1>{wing || activeRoomId ? 'Gallery paused' : 'Enter the gallery'}</h1>
                     <p>

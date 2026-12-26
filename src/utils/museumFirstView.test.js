@@ -35,6 +35,9 @@ describe('what the first view needs', () => {
         expect(names(view.shown).sort()).toEqual(['edge', 'near', 'side'])
         expect(names(view.behind)).toEqual(['back'])
         expect(names(view.hidden)).toEqual(['inside'])
+        // One that is never culled places itself later: seen, wherever it is now.
+        scene.getObjectByName('middle').frustumCulled = false
+        expect(names(museumFirstView(scene, camera, PANEL).shown)).toContain('middle')
         // Without a panel nothing is covered.
         expect(museumFirstView(scene, camera).covered).toEqual([])
     })
