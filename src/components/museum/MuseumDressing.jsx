@@ -22,7 +22,7 @@ import { loadMuseumFigures, useMuseumFigures } from '../../utils/museumFigures'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
 import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { createMuseumRoundedBox, joinGeometries } from '../../utils/museumPlainGeometry'
 import { museumHallSconcePlacements } from '../../utils/museumSupport'
 import { BENCH_PALETTES, createMuseumRugGeometry, museumHallCarpetTexture, MUSEUM_HALL_CARPET } from '../../utils/museumRugs'
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
@@ -258,7 +258,7 @@ function EnvironmentLighting({ intensity = 0.22 }) {
 }
 
 function RoundedBoxShape({ size, radius = 0.08, segments = 3 }) {
-    const geometry = useMemo(() => new RoundedBoxGeometry(
+    const geometry = useMemo(() => createMuseumRoundedBox(
         size[0],
         size[1],
         size[2],
@@ -490,45 +490,47 @@ export function MuseumDisplayBatch(props) {
 }
 
 function DisplayBatch({ displays, materials, hall = false }) {
-    const layers = useMemo(() => Object.fromEntries(['wood', 'brass', 'ceramic'].map(surface => {
-        const parts = []
-        const spans = []
-        let at = 0
-        const add = (list, plain) => {
-            const from = at
-            for (const part of list) {
-                const geometry = createMuseumDisplayPartGeometry(part, plain)
-                at += geometry.getAttribute('position').count
-                parts.push(geometry)
+    const layers = useMemo(() => {
+        const listed = displays.map(display => museumGalleryDisplayParts(display))
+        return Object.fromEntries(['wood', 'brass', 'ceramic'].map(surface => {
+            const parts = []
+            const spans = []
+            let at = 0
+            const add = (list, plain) => {
+                const from = at
+                for (const part of list) {
+                    const geometry = createMuseumDisplayPartGeometry(part, plain)
+                    at += geometry.getAttribute('position').count
+                    parts.push(geometry)
+                }
+                return [from, at - from]
             }
-            return [from, at - from]
-        }
-        // Far down the hall even the plain ones come to a handful of pixels: a still coarser one stands there.
-        const speck = (first) => {
-            const plain = parts.slice(first)
-            if (!hall || !plain.length) return undefined
-            const joined = mergeGeometries(plain)
-            const coarse = museumCoarse(joined, 0.07)
-            joined.dispose()
-            const from = at
-            at += coarse.getAttribute('position').count
-            parts.push(coarse)
-            return [from, at - from]
-        }
-        for (const display of displays) {
-            const list = museumGalleryDisplayParts(display).filter(part => part.surface === surface)
-            if (!list.length) continue
-            const near = add(list, false)
-            const first = parts.length
-            const far = add(list.filter(part => !museumPartIsSmall(part)), true)
-            spans.push({ x: display.position[0], z: display.position[2], near, far, speck: speck(first) })
-        }
-        if (!parts.length) return [surface, null]
-        const geometry = mergeGeometries(parts)
-        parts.forEach(part => part.dispose())
-        geometry.computeBoundingSphere()
-        return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 3.4 : 9) }]
-    })), [displays, hall])
+            // Far down the hall even the plain ones come to a handful of pixels: a still coarser one stands there.
+            const speck = (first) => {
+                const plain = parts.slice(first)
+                if (!hall || !plain.length) return undefined
+                const joined = joinGeometries(plain.map(part => [part]))
+                const coarse = museumCoarse(joined, 0.05)
+                joined.dispose()
+                const from = at
+                at += coarse.getAttribute('position').count
+                parts.push(coarse)
+                return [from, at - from]
+            }
+            for (const [index, display] of displays.entries()) {
+                const list = listed[index].filter(part => part.surface === surface)
+                if (!list.length) continue
+                const near = add(list, false)
+                const first = parts.length
+                const far = add(list.filter(part => !museumPartIsSmall(part)), true)
+                spans.push({ x: display.position[0], z: display.position[2], near, far, speck: speck(first) })
+            }
+            if (!parts.length) return [surface, null]
+            const geometry = joinGeometries(parts.map(part => [part]))
+            geometry.computeBoundingSphere()
+            return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 3.4 : 9) }]
+        }))
+    }, [displays, hall])
     useEffect(() => () => {
         Object.values(layers).forEach(layer => layer?.geometry.dispose())
     }, [layers])
@@ -710,7 +712,7 @@ const joinParts = parts => {
     return merged
 }
 const LOBBY_CLOCK = (() => {
-    const box = (x, y, z, w, h, d, r = 0.012) => new RoundedBoxGeometry(w, h, d, 2, r).translate(x, y, z)
+    const box = (x, y, z, w, h, d, r = 0.012) => createMuseumRoundedBox(w, h, d, 2, r).translate(x, y, z)
     const ring = (y, radius, tube, z) => new THREE.TorusGeometry(radius, tube, 8, 40).translate(0, y, z)
     const { dialY, bobY } = CLOCK
     const turned = (x, height, y) => new THREE.LatheGeometry([[0, 0], [0.022, 0], [0.022, 0.04], [0.013, 0.07], [0.018, 0.2], [0.02, 0.5], [0.016, 0.8], [0.012, 0.93], [0.022, 0.96], [0.022, 1], [0, 1]]

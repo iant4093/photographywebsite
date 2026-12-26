@@ -128,6 +128,18 @@ export function sampleBakedFloorIrradiance({ occluders = [], ...sample } = {}) {
     return sampleFloorLighting(sample, occluders.map(floorShadowBounds))
 }
 
+// The lamps' light at one place along their row.
+function floorPool(fixtureAxis, { width = 1, mode = 'room', fixtures = [] }) {
+    if (!fixtures.length) return 0.5 + (Math.cos((fixtureAxis / (mode === 'hall' ? 8.25 : Math.max(2.8, width / 3))) * Math.PI) * 0.5)
+    const fixtureRadius = mode === 'hall' ? 3.4 : 2.65
+    let measured = 0
+    for (const fixture of fixtures) {
+        const distance = Math.abs(fixtureAxis - Number(fixture || 0)) / fixtureRadius
+        measured += Math.exp(-0.5 * distance * distance)
+    }
+    return Math.min(1, measured)
+}
+
 function sampleFloorLighting({
     across = 0,
     along = 0,
@@ -135,7 +147,7 @@ function sampleFloorLighting({
     depth = 1,
     mode = 'room',
     fixtures = [],
-}, shadows) {
+}, shadows, pool = floorPool(mode === 'hall' ? along : across, { width, mode, fixtures })) {
     const halfWidth = Math.max(0.001, Math.abs(width) / 2)
     const halfDepth = Math.max(0.001, Math.abs(depth) / 2)
     const acrossRatio = Math.min(1, Math.abs(across) / halfWidth)
@@ -143,15 +155,7 @@ function sampleFloorLighting({
     const edgeBounce = mode === 'hall'
         ? Math.max(0, (acrossRatio - 0.28) / 0.72)
         : Math.max(0, (alongRatio - 0.34) / 0.66)
-    const fixtureAxis = mode === 'hall' ? along : across
-    const fixtureRadius = mode === 'hall' ? 3.4 : 2.65
-    const measuredPool = fixtures.reduce((total, fixture) => {
-        const distance = Math.abs(fixtureAxis - Number(fixture || 0)) / fixtureRadius
-        return total + Math.exp(-0.5 * distance * distance)
-    }, 0)
-    const fallbackWave = 0.5 + (Math.cos((fixtureAxis / (mode === 'hall' ? 8.25 : Math.max(2.8, width / 3))) * Math.PI) * 0.5)
-    const fixturePool = (fixtures.length ? Math.min(1, measuredPool) : fallbackWave)
-        * (mode === 'hall' ? 0.6 + 0.4 * Math.exp(-0.5 * (across / 2.6) ** 2) : 1)
+    const fixturePool = pool * (mode === 'hall' ? 0.6 + 0.4 * Math.exp(-0.5 * (across / 2.6) ** 2) : 1)
     const centerRatio = mode === 'hall' ? acrossRatio : Math.min(1, Math.abs(across) / halfWidth)
     const centralLift = Math.max(0, 1 - ((Math.max(0, centerRatio - 0.12)) / 0.8))
     const contactOcclusion = Math.min(0.19, shadows.reduce((total, shadow) => {
@@ -287,48 +291,58 @@ export function buildBakedFloorGrid({
     }
     // Most of those lines cross floor whose light changes evenly: a line whose
     // every point is what its neighbours would give anyway is left out.
-    const lightAt = (across, along) => sampleFloorLighting({ across, along, width: safeWidth, depth: safeDepth, mode, fixtures },
-        shadows.filter(shadow => Math.abs(along - shadow.along) <= shadow.extentZ + shadow.feather))
-    const needed = (lines, others, sample) => {
-        const light = lines.map(line => others.map(other => sample(line, other)[0]))
+    const needed = (lines, light, others) => {
         const kept = [0]
         for (let next = 2; next < lines.length; next += 1) {
             const from = kept.at(-1)
             let even = true
             for (let line = from + 1; line < next && even; line += 1) {
                 const t = (lines[line] - lines[from]) / (lines[next] - lines[from])
-                even = others.every((_, other) => Math.abs(light[from][other] + (light[next][other] - light[from][other]) * t - light[line][other]) < tolerance)
+                for (let other = 0; other < others.length && even; other += 1) {
+                    const [first, last] = [light(from, others[other]), light(next, others[other])]
+                    even = Math.abs(first + (last - first) * t - light(line, others[other])) < tolerance
+                }
             }
             if (!even) kept.push(next - 1)
         }
         kept.push(lines.length - 1)
-        return kept.map(line => lines[line])
+        return kept
     }
     const allXs = selectAxisValues(xAxis, targetX)
     const allZs = selectAxisValues(zAxis, targetZ)
-    const zs = needed(allZs, allXs, (along, across) => lightAt(across, along))
-    const xs = needed(allXs, zs, (across, along) => lightAt(across, along))
+    // The light at every crossing of all the lines, worked out once.
+    const lighting = { width: safeWidth, depth: safeDepth, mode, fixtures, across: 0, along: 0 }
+    const light = new Float64Array(allXs.length * allZs.length * 3)
+    const poolAcross = mode === 'hall' ? null : allXs.map(across => floorPool(across, lighting))
+    allZs.forEach((along, row) => {
+        const rowShadows = shadows.filter(shadow => Math.abs(along - shadow.along) <= shadow.extentZ + shadow.feather)
+        const pool = poolAcross ? 0 : floorPool(along, lighting)
+        lighting.along = along
+        allXs.forEach((across, column) => {
+            lighting.across = across
+            light.set(sampleFloorLighting(lighting, rowShadows, poolAcross ? poolAcross[column] : pool), (row * allXs.length + column) * 3)
+        })
+    })
+    const redAt = (row, column) => light[(row * allXs.length + column) * 3]
+    const rows = needed(allZs, redAt, allXs.map((_, column) => column))
+    const columns = needed(allXs, (column, row) => redAt(row, column), rows)
+    const [xs, zs] = [columns.map(column => allXs[column]), rows.map(row => allZs[row])]
     const positions = []
     const normals = []
     const uvs = []
     const colors = []
     const indices = []
-    zs.forEach((along) => {
-        const rowShadows = shadows.filter(shadow => Math.abs(along - shadow.along) <= shadow.extentZ + shadow.feather)
-        xs.forEach((across) => {
+    for (const row of rows) {
+        const along = allZs[row]
+        for (const column of columns) {
+            const across = allXs[column]
+            const at = (row * allXs.length + column) * 3
             positions.push(across, 0.11, along)
             normals.push(0, 1, 0)
             uvs.push((across + halfWidth) / safeWidth, (along + halfDepth) / safeDepth)
-            colors.push(...sampleFloorLighting({
-                across,
-                along,
-                width: safeWidth,
-                depth: safeDepth,
-                mode,
-                fixtures,
-            }, rowShadows))
-        })
-    })
+            colors.push(light[at], light[at + 1], light[at + 2])
+        }
+    }
     const rowLength = xs.length
     for (let zIndex = 0; zIndex < zs.length - 1; zIndex += 1) {
         for (let xIndex = 0; xIndex < xs.length - 1; xIndex += 1) {

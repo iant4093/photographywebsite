@@ -21,6 +21,19 @@ export function museumDuskReach(camera, axis = 2, middle = 0, aside = 5.2) {
     return BEYOND
 }
 
+// Whether a box lies wholly behind the eye. (The frustum's own test goes by the
+// ball round a thing, which for something wide and flat behind you reaches far
+// in front of you.)
+export function museumIsBehind(camera, { min, max }) {
+    const world = camera.matrixWorld.elements
+    let ahead = 0
+    for (const [axis, low, high] of [[0, min.x, max.x], [1, min.y, max.y], [2, min.z, max.z]]) {
+        const facing = -world[8 + axis]
+        ahead += facing * ((facing > 0 ? high : low) - world[12 + axis])
+    }
+    return ahead < 0
+}
+
 // A doorway seen along the hall from here on is a sliver a few pixels wide.
 export const museumPlainDoorReach = () => (museumTouch() ? 26 : 42)
 
@@ -30,20 +43,25 @@ export const museumPlainDoorReach = () => (museumTouch() ? 26 : 42)
 // geometry's own frame).
 export function museumStretch(geometry, axis) {
     const index = geometry.getIndex()
-    const at = geometry.getAttribute('position')
+    const corners = index.array
+    const at = geometry.getAttribute('position').array
     const count = index.count / 3
     const from = new Float32Array(count)
     let longest = 0
+    let ordered = true
     for (let triangle = 0; triangle < count; triangle += 1) {
-        const [a, b, c] = [0, 1, 2].map(corner => at.getComponent(index.getX(triangle * 3 + corner), axis))
+        const [a, b, c] = [at[corners[triangle * 3] * 3 + axis], at[corners[triangle * 3 + 1] * 3 + axis], at[corners[triangle * 3 + 2] * 3 + axis]]
         from[triangle] = Math.min(a, b, c)
         longest = Math.max(longest, Math.max(a, b, c) - from[triangle])
+        ordered &&= triangle === 0 || from[triangle] >= from[triangle - 1]
     }
-    const order = Uint32Array.from({ length: count }, (_, triangle) => triangle).sort((a, b) => from[a] - from[b])
-    const sorted = new index.array.constructor(index.count)
-    order.forEach((triangle, place) => { for (let corner = 0; corner < 3; corner += 1) sorted[place * 3 + corner] = index.getX(triangle * 3 + corner) })
-    index.array.set(sorted)
-    index.needsUpdate = true
+    if (!ordered) {
+        const order = Uint32Array.from({ length: count }, (_, triangle) => triangle).sort((a, b) => from[a] - from[b])
+        const sorted = new corners.constructor(corners.length)
+        for (let place = 0; place < count; place += 1) for (let corner = 0; corner < 3; corner += 1) sorted[place * 3 + corner] = corners[order[place] * 3 + corner]
+        corners.set(sorted)
+        index.needsUpdate = true
+    }
     const starts = from.slice().sort()
     // The first triangle that begins at or after `value`.
     const seek = (value) => {

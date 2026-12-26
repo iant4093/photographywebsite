@@ -1,5 +1,4 @@
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { createMuseumRoundedBox, joinGeometries } from './museumPlainGeometry'
 import * as THREE from 'three'
 
 export const BENCH_PALETTES = [
@@ -269,16 +268,19 @@ export function museumRoomRunnerSegments(room, centerX, length) {
 }
 
 function metricBox(width, height, depth, radius, x, y, z) {
-    const geometry = new RoundedBoxGeometry(width, height, depth, 2, radius)
-    const positions = geometry.getAttribute('position')
-    const normals = geometry.getAttribute('normal')
-    const uvs = geometry.getAttribute('uv')
-    for (let index = 0; index < positions.count; index += 1) {
-        const px = positions.getX(index) + x
-        const pz = positions.getZ(index) + z
-        uvs.setXY(index, Math.abs(normals.getX(index)) > 0.7 ? pz : px, Math.abs(normals.getX(index)) > 0.7 ? positions.getY(index) : pz)
+    const geometry = createMuseumRoundedBox(width, height, depth, 2, radius)
+    const at = geometry.getAttribute('position').array
+    const facing = geometry.getAttribute('normal').array
+    const uvs = geometry.getAttribute('uv').array
+    for (let corner = 0, to = 0; corner < at.length; corner += 3, to += 2) {
+        const end = Math.abs(facing[corner]) > 0.7
+        uvs[to] = end ? at[corner + 2] + z : at[corner] + x
+        uvs[to + 1] = end ? at[corner + 1] : at[corner + 2] + z
+        at[corner] += x
+        at[corner + 1] += y
+        at[corner + 2] += z
     }
-    return geometry.translate(x, y, z)
+    return geometry
 }
 
 export function createMuseumRoomRunnerGeometry(room, centerX, length) {
@@ -294,8 +296,7 @@ export function createMuseumRoomRunnerGeometry(room, centerX, length) {
     }
     const merge = parts => {
         if (!parts.length) return null
-        const merged = mergeGeometries(parts.map(part => part.index ? part.toNonIndexed() : part), false)
-        parts.forEach(part => part.dispose())
+        const merged = joinGeometries(parts.map(part => [part]))
         merged.computeBoundingSphere()
         return merged
     }
@@ -313,14 +314,17 @@ const WOOL = { green: [0.4, 0.5], blue: [0.62, 0.62], plum: [0.83, 0.5], teal: [
 function wool(dye) {
     const colour = new THREE.Color()
     const hsl = {}
+    const mixed = new Map()
     return (hex, alpha = 1) => {
+        if (mixed.has(hex + alpha)) return mixed.get(hex + alpha)
         colour.set(hex)
         if (WOOL[dye]) {
             colour.getHSL(hsl, THREE.SRGBColorSpace)
             colour.setHSL(WOOL[dye][0], Math.min(hsl.s, WOOL[dye][1]), hsl.l * (dye === 'ochre' ? 1.12 : 1), THREE.SRGBColorSpace)
         }
         const [r, g, b] = [1, 3, 5].map(at => parseInt(`#${colour.getHexString()}`.slice(at, at + 2), 16))
-        return `rgba(${r},${g},${b},${alpha})`
+        mixed.set(hex + alpha, `rgba(${r},${g},${b},${alpha})`)
+        return mixed.get(hex + alpha)
     }
 }
 function drawMuseumHallCarpet(context, dye = null) {
@@ -437,10 +441,35 @@ function drawMuseumHallCarpet(context, dye = null) {
         for (let turn = 0; turn <= height / 64; turn += 1) petal(at(52), turn * 64, turn % 2 ? 0.7 : -0.7, 13, 4, red('#c98a6a'))
     }
     // The pile: every tuft of wool a shade off its neighbour.
+    // (Laid one over another in an image of a dot to each, then drawn once: twenty-
+    // six thousand little rectangles held the page up on their own.)
+    const [across, down] = [Math.ceil(width / 2), Math.ceil(height / 3)]
+    const pile = document.createElement('canvas')
+    pile.width = across
+    pile.height = down
+    const strands = pile.getContext('2d')
+    const image = strands.createImageData(across, down)
+    const [light, dark] = [[255, 220, 190, 0.07], [10, 0, 4, 0.13]]
+    const tufts = new Float32Array(across * down * 4)
     for (let index = 0; index < 26000; index += 1) {
-        context.fillStyle = random() < 0.5 ? 'rgba(255,220,190,0.07)' : 'rgba(10,0,4,0.13)'
-        context.fillRect(Math.floor(random() * width / 2) * 2, Math.floor(random() * height / 3) * 3, 2, 3)
+        const [r, g, b, a] = random() < 0.5 ? light : dark
+        const x = Math.floor(random() * width / 2)
+        const at = (Math.floor(random() * height / 3) * across + x) * 4
+        tufts[at] = r * a + tufts[at] * (1 - a)
+        tufts[at + 1] = g * a + tufts[at + 1] * (1 - a)
+        tufts[at + 2] = b * a + tufts[at + 2] * (1 - a)
+        tufts[at + 3] = a + tufts[at + 3] * (1 - a)
     }
+    for (let at = 0; at < tufts.length; at += 4) {
+        const a = tufts[at + 3]
+        if (!a) continue
+        for (let tone = 0; tone < 3; tone += 1) image.data[at + tone] = tufts[at + tone] / a
+        image.data[at + 3] = a * 255
+    }
+    strands.putImageData(image, 0, 0)
+    context.imageSmoothingEnabled = false
+    context.drawImage(pile, 0, 0, across * 2, down * 3)
+    context.imageSmoothingEnabled = true
 }
 
 // One woven image serves the hall and every room runner; each lays it out with its own transform.

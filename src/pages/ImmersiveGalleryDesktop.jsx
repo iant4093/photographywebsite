@@ -11,7 +11,7 @@ import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhoto
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
 import { MuseumPhotoRoom, preloadMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { createMuseumRoundedBox } from '../utils/museumPlainGeometry'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createMuseumRoomRunnerGeometry, createMuseumRugAtlas, layMuseumRunnerCarpet, museumHallCarpetTexture } from '../utils/museumRugs'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../utils/museumAmbient'
@@ -307,9 +307,9 @@ const LOBBY_STONE_SPAN = Object.freeze([
     MUSEUM_DIMENSIONS.firstBayZ + (MUSEUM_DIMENSIONS.baySpacing / 2),
     MUSEUM_DIMENSIONS.lobbyFrontZ + 40,
 ])
-const ARCHITECTURAL_ROUNDED_BOX = new RoundedBoxGeometry(1, 1, 1, 2, 0.045)
+const ARCHITECTURAL_ROUNDED_BOX = createMuseumRoundedBox(1, 1, 1, 2, 0.045)
 // A third of the triangles, for the many parts whose corners sit in a moulding.
-const PLAIN_ROUNDED_BOX = new RoundedBoxGeometry(1, 1, 1, 1, 0.045)
+const PLAIN_ROUNDED_BOX = createMuseumRoundedBox(1, 1, 1, 1, 0.045)
 const THRESHOLD_FLOOR_GEOMETRY = createMuseumThresholdFloorGeometry(ARCHITECTURAL_ROUNDED_BOX)
 const PORTAL_PIERS = [-1, 1].flatMap(side => MUSEUM_PORTAL.pierSections.map(section => ({
     position: [side * (MUSEUM_DIMENSIONS.doorwayWidth + MUSEUM_PORTAL.bandWidth) / 2, section.y, MUSEUM_PORTAL.depth / 2],
@@ -322,6 +322,7 @@ const PORTAL_CURTAIN_GEOMETRY = makePortalCurtainGeometry()
 const PLAIN_CURTAIN_GEOMETRY = makePortalCurtainGeometry(true)
 const FAR_DOORWAY_GEOMETRY = createMuseumFarDoorway(PLAIN_CURTAIN_GEOMETRY)
 const PORTAL_CURTAIN_HEM_GEOMETRY = makePortalCurtainHemGeometry()
+const PLAIN_CURTAIN_HEM_GEOMETRY = makePortalCurtainHemGeometry(true)
 const MUSEUM_ARTWORK_PLANE_GEOMETRY = new THREE.PlaneGeometry(2.66, 1.76)
 // Moulded frames, mounts and picture lights are triangulated once for the
 // whole museum and instanced per room: no per-room or per-painting builds.
@@ -337,6 +338,7 @@ const GALLERY_FRAME_GEOMETRY = (() => {
 const PICTURE_LIGHT_GEOMETRY = createMuseumPictureLightGeometry()
 const SIGN_FRAME_GEOMETRY = createMuseumSignFrameGeometry()
 const SIGN_BOARD = makePlacardParts(MUSEUM_PORTAL.signSurroundWidth, MUSEUM_PORTAL.signSurroundHeight, { scoop: 0.17, thickness: 0.1, bead: 0.055 })
+const PLAIN_SIGN_BEAD = makePlacardParts(MUSEUM_PORTAL.signSurroundWidth, MUSEUM_PORTAL.signSurroundHeight, { scoop: 0.17, thickness: 0.1, bead: 0.055, plain: true }).bead
 const END_PLACARD = makePlacardParts(5.86, 2.46, { scoop: 0.34, thickness: 0.05, bead: 0.2, ornaments: true })
 const END_WALL_DRAPE = makeEndWallDrape()
 const PLAIN_END_DRAPE = makeEndWallDrape(true)
@@ -1422,15 +1424,17 @@ function BakedWallpaperSurface({
 }) {
     const [worldX, worldY, worldZ] = position
     const wallRotationY = rotation?.[1] || 0
-    const geometry = useMemo(() => {
+    const { geometry, plain } = useMemo(() => {
         const horizontalSegments = Math.max(12, Math.min(46, Math.ceil(width / (mode === 'hall' ? 1.15 : 0.9))))
         const verticalSegments = 12
         const wall = new THREE.PlaneGeometry(width, height, horizontalSegments, verticalSegments)
         const colors = new Float32Array(wall.attributes.position.count * 3)
         const pool = new Float32Array(wall.attributes.position.count)
-        const vertex = new THREE.Vector3()
+        const vertex = { x: 0, y: 0 }
+        const corners = wall.attributes.position.array
         for (let index = 0; index < wall.attributes.position.count; index += 1) {
-            vertex.fromBufferAttribute(wall.attributes.position, index)
+            vertex.x = corners[index * 3]
+            vertex.y = corners[index * 3 + 1]
             const irradiance = sampleBakedWallIrradiance({
                 horizontal: vertex.x,
                 vertical: vertex.y,
@@ -1440,7 +1444,7 @@ function BakedWallpaperSurface({
                 phase,
                 fixtures,
             })
-            pool[index] = sampleMuseumSkylightPool({
+            if (skylights.length) pool[index] = sampleMuseumSkylightPool({
                 skylights,
                 x: worldX + vertex.x * Math.cos(wallRotationY),
                 y: worldY + vertex.y,
@@ -1452,13 +1456,26 @@ function BakedWallpaperSurface({
         }
         wall.setAttribute('color', new THREE.BufferAttribute(colors, 3))
         if (skylights.length) wall.setAttribute('skylightPool', new THREE.BufferAttribute(pool, 1))
-        return wall
+        if (mode !== 'hall') return { geometry: wall, plain: wall }
+        // From far down the hall, the same corners with every other line left out.
+        const plain = new THREE.BufferGeometry()
+        for (const [name, attribute] of Object.entries(wall.attributes)) plain.setAttribute(name, attribute)
+        const lines = Array.from({ length: horizontalSegments + 1 }, (_, line) => line).filter(line => line % 2 === 0 || line === horizontalSegments)
+        const index = []
+        for (let row = 0; row < verticalSegments; row += 2) for (let line = 1; line < lines.length; line += 1) {
+            const [a, b] = [row, row + 2].map(at => at * (horizontalSegments + 1) + lines[line - 1])
+            const [d, c] = [row, row + 2].map(at => at * (horizontalSegments + 1) + lines[line])
+            index.push(a, b, d, b, c, d)
+        }
+        plain.setIndex(index)
+        plain.boundingSphere = wall.boundingSphere
+        return { geometry: wall, plain }
     }, [fixtures, height, mode, phase, skylights, wallRotationY, width, worldX, worldY, worldZ])
 
-    useEffect(() => () => geometry.dispose(), [geometry])
+    useEffect(() => () => { geometry.dispose(); plain.dispose() }, [geometry, plain])
 
     return (
-        <mesh receiveShadow position={position} rotation={rotation} geometry={geometry}>
+        <DistantCloth near={geometry} far={plain} beyond={museumPlainDoorReach()} receiveShadow position={position} rotation={rotation}>
             <WallpaperMaterial
                 materials={materials}
                 width={width}
@@ -1472,7 +1489,7 @@ function BakedWallpaperSurface({
                 dye={dye}
                 dyes={ROOM_DYES}
             />
-        </mesh>
+        </DistantCloth>
     )
 }
 
@@ -1630,7 +1647,7 @@ function BakedIrradianceFloor({
     const [worldX, worldY, worldZ] = position
     const geometry = useMemo(() => {
         const { positions, normals, uvs, colors, indices } = buildBakedFloorGrid({
-            tolerance: museumTouch() ? 0.03 : 0.011,
+            tolerance: museumTouch() ? 0.03 : 0.018,
             width,
             depth,
             mode,
@@ -1970,7 +1987,7 @@ function CategoryDoorSign({ room, side, centerZ, materials }) {
     return (
         <group position={pose.sign} rotation={[0, pose.rotationY, 0]}>
             <mesh geometry={SIGN_BOARD.board} position={[0, 0, -0.19]} material={ARCH_MATERIALS.signBoard} castShadow />
-            <mesh geometry={SIGN_BOARD.bead} position={[0, 0, -0.19]} material={ARCH_MATERIALS.ornament} />
+            <DistantCloth near={SIGN_BOARD.bead} far={PLAIN_SIGN_BEAD} position={[0, 0, -0.19]} material={ARCH_MATERIALS.ornament} />
             {/* Moulded gilt frame with carved corner shells, shared by every sign. */}
             <mesh geometry={SIGN_FRAME_GEOMETRY} material={signFrameMaterial(materials.brass)} castShadow receiveShadow />
             <mesh position={[0, 0, 0.05]} scale={[3.04, 0.68, 0.06]} material={ARCH_MATERIALS.signField}>
@@ -3294,25 +3311,21 @@ function RoomSalonBays({ room, ceilingY, materials }) {
     )
 }
 
-function useArchSpandrelShape() {
-    return useMemo(() => {
-        const radius = MUSEUM_DIMENSIONS.doorwayWidth / 2
-        const springHeight = MUSEUM_PORTAL.springHeight
-        const archRise = MUSEUM_PORTAL.rise
-        const shape = new THREE.Shape()
-        shape.moveTo(-radius, springHeight)
-        for (let segment = 0; segment <= 24; segment += 1) {
-            const angle = Math.PI - ((Math.PI * segment) / 24)
-            shape.lineTo(
-                Math.cos(angle) * radius,
-                springHeight + (Math.sin(angle) * archRise),
-            )
-        }
-        shape.lineTo(radius, MUSEUM_DIMENSIONS.hallHeight)
-        shape.lineTo(-radius, MUSEUM_DIMENSIONS.hallHeight)
-        shape.closePath()
-        return shape
-    }, [])
+// The wall over a doorway, the same over every one; plainer from far down the hall.
+function makeSpandrel(plain = false) {
+    const radius = MUSEUM_DIMENSIONS.doorwayWidth / 2
+    const { springHeight, rise } = MUSEUM_PORTAL
+    const steps = plain ? 10 : 24
+    const shape = new THREE.Shape()
+    shape.moveTo(-radius, springHeight)
+    for (let segment = 0; segment <= steps; segment += 1) {
+        const angle = Math.PI - ((Math.PI * segment) / steps)
+        shape.lineTo(Math.cos(angle) * radius, springHeight + (Math.sin(angle) * rise))
+    }
+    shape.lineTo(radius, MUSEUM_DIMENSIONS.hallHeight)
+    shape.lineTo(-radius, MUSEUM_DIMENSIONS.hallHeight)
+    shape.closePath()
+    return new THREE.ExtrudeGeometry(shape, { depth: HALL_WALL_THICKNESS, bevelEnabled: !plain, bevelSegments: 2, bevelSize: 0.025, bevelThickness: 0.02, steps: 1, curveSegments: 24 })
 }
 
 // A velvet curtain, unit wide and high: deep, uneven pleats pinched at the
@@ -3355,18 +3368,18 @@ function makePortalCurtainGeometry(plain = false) {
         return { y: 0.5 - down, z, shade: shade * ends }
     }, plain ? 42 : 96)
 }
-function makePortalCurtainHemGeometry() {
-    const foot = curtainSheet([0.952, 0.96, 0.966, 0.972, 0.985, 0.999], (across, down) => {
+function makePortalCurtainHemGeometry(plain = false) {
+    const foot = curtainSheet(plain ? [0.952, 0.972, 0.999] : [0.952, 0.96, 0.966, 0.972, 0.985, 0.999], (across, down) => {
         const { z, shade } = curtainPleat(across, down)
         // Braid above (proud, with a groove), fringe below it.
         const braid = down < 0.97
         const thread = braid ? 1 : 0.62 + 0.38 * Math.sin(across * Math.PI * 96)
         return { y: 0.5 - down, z: z + (down === 0.96 ? 0.013 : 0.008), shade: (0.45 + 0.55 * shade) * thread }
-    })
+    }, plain ? 42 : 96)
     // The same braid runs up both upright edges, on the same folds.
     const edges = [0, 1].map(side => {
-        const columns = 3
-        const rows = 7
+        const columns = plain ? 2 : 3
+        const rows = plain ? 1 : 7
         const edge = new THREE.PlaneGeometry(1, 1, columns, rows)
         const positions = edge.getAttribute('position')
         const colors = new Float32Array(positions.count * 3)
@@ -3391,7 +3404,7 @@ function makePortalCurtainHemGeometry() {
 // A name board: a flat panel with scooped corners, back at z 0, and gilding on
 // its face (a bead following the outline; with `ornaments`, a rosette in each
 // scoop and a small crest over and under the middle).
-function makePlacardParts(width, height, { scoop, thickness, bead, ornaments = false }) {
+function makePlacardParts(width, height, { scoop, thickness, bead, ornaments = false, plain = false }) {
     const outline = inset => {
         const [w, h, r] = [width / 2 - inset, height / 2 - inset, scoop + (inset ? 0.02 : 0)]
         const shape = new THREE.Shape()
@@ -3410,7 +3423,7 @@ function makePlacardParts(width, height, { scoop, thickness, bead, ornaments = f
     const ring = (inset, wide) => {
         const shape = outline(inset)
         shape.holes.push(outline(inset + wide))
-        return new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.005, bevelSegments: 1, curveSegments: 6, steps: 1 }).translate(0, 0, thickness)
+        return new THREE.ExtrudeGeometry(shape, { depth: plain ? 0.011 : 0.006, bevelEnabled: !plain, bevelSize: 0.004, bevelThickness: 0.005, bevelSegments: 1, curveSegments: plain ? 2 : 6, steps: 1 }).translate(0, 0, thickness)
     }
     const gilding = [ring(bead, 0.022)]
     if (ornaments) {
@@ -3502,122 +3515,90 @@ function makeEndWallDrape(plain = false) {
     return { cloth: join(cloth), fringe: join(fringe), brass: join(brass) }
 }
 
-function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIXTURES }) {
+// A doorway's fixed parts sharing a material, one draw each: the dado panels'
+// four layers, the two piers and the doorway's brass. Every doorway on a side
+// of the hall is the same, so each side's are made once, about its middle.
+const DOORWAY_PARTS = new Map()
+const SPANDRELS = { near: null, far: null }
+function doorwayParts(side) {
+    if (DOORWAY_PARTS.has(side)) return DOORWAY_PARTS.get(side)
     const wallX = side * MUSEUM_DIMENSIONS.hallHalfWidth
-    const thickness = HALL_WALL_THICKNESS
-    const rotationY = side < 0 ? Math.PI / 2 : -Math.PI / 2
-    const spandrelShape = useArchSpandrelShape()
-    const doorwayPose = museumDoorAssemblyPose(side, centerZ)
     const archRadius = MUSEUM_DIMENSIONS.doorwayWidth / 2
     const halfBay = MUSEUM_DIMENSIONS.baySpacing / 2
     const pierWidth = halfBay - archRadius
-    const panelOffset = (archRadius + (MUSEUM_DIMENSIONS.baySpacing / 2)) / 2
-    const panelWidth = ((MUSEUM_DIMENSIONS.baySpacing / 2) - archRadius) - 0.7
-    // Static parts sharing a material are baked into one draw each: the dado
-    // panels' four layers, the two piers and the doorway's brass.
-    const merged = useMemo(() => {
-        const panelX = wallX - side * ((thickness / 2) + 0.045)
-        const layer = (dx, dy, scale, box = PLAIN_ROUNDED_BOX) => [-1, 1].map(direction => [box, [panelX + dx, 1.42 + dy, centerZ + direction * panelOffset], scale])
-        const pier = new THREE.BoxGeometry(thickness, MUSEUM_DIMENSIONS.hallHeight, pierWidth)
-        const strip = new THREE.BoxGeometry()
-        const parts = {
-            frame: layer(0, 0, [0.075, 1.72, Math.max(0.5, panelWidth - 0.16)], ARCHITECTURAL_ROUNDED_BOX),
-            field: layer(-side * 0.046, 0, [0.08, 1.42, Math.max(0.35, panelWidth - 0.46)]),
-            veneer: layer(-side * 0.082, 0, [0.034, 1.22, Math.max(0.24, panelWidth - 0.68)]),
-            base: layer(0, -1.03, [0.11, 0.2, panelWidth + 0.02]),
-            ...(room && {
-                piers: [-1, 1].map(direction => [pier, [wallX, MUSEUM_DIMENSIONS.hallHeight / 2, centerZ + direction * (archRadius + (pierWidth / 2))]]),
-                brass: [[PORTAL_ARCH_REVEAL_GEOMETRY, [0, 0, MUSEUM_PORTAL.depth]], ...[-1, 1].map(direction => [strip,
-                    [direction * (archRadius + MUSEUM_PORTAL.bandWidth / 2), 1.38, MUSEUM_PORTAL.depth + 0.004], [0.045, 2.02, 0.012]])],
-            }),
-        }
-        const geometries = Object.fromEntries(Object.entries(parts).map(([name, list]) => [name, mergeMuseumPlacedParts(list)]))
-        pier.dispose()
-        strip.dispose()
-        return geometries
-    }, [archRadius, centerZ, panelOffset, panelWidth, pierWidth, room, side, thickness, wallX])
-    useEffect(() => () => Object.values(merged).forEach(geometry => geometry.dispose()), [merged])
+    const panelWidth = halfBay - archRadius - 0.7
+    const panelX = wallX - side * ((HALL_WALL_THICKNESS / 2) + 0.045)
+    const layer = (dx, dy, scale, box = PLAIN_ROUNDED_BOX) => [-1, 1].map(direction => [box, [panelX + dx, 1.42 + dy, direction * (archRadius + halfBay) / 2], scale])
+    const pier = new THREE.BoxGeometry(HALL_WALL_THICKNESS, MUSEUM_DIMENSIONS.hallHeight, pierWidth)
+    const strip = new THREE.BoxGeometry()
+    const parts = Object.fromEntries(Object.entries({
+        frame: layer(0, 0, [0.075, 1.72, Math.max(0.5, panelWidth - 0.16)], ARCHITECTURAL_ROUNDED_BOX),
+        field: layer(-side * 0.046, 0, [0.08, 1.42, Math.max(0.35, panelWidth - 0.46)]),
+        veneer: layer(-side * 0.082, 0, [0.034, 1.22, Math.max(0.24, panelWidth - 0.68)]),
+        base: layer(0, -1.03, [0.11, 0.2, panelWidth + 0.02]),
+        piers: [-1, 1].map(direction => [pier, [wallX, MUSEUM_DIMENSIONS.hallHeight / 2, direction * (archRadius + (pierWidth / 2))]]),
+        brass: [[PORTAL_ARCH_REVEAL_GEOMETRY, [0, 0, MUSEUM_PORTAL.depth]], ...[-1, 1].map(direction => [strip,
+            [direction * (archRadius + MUSEUM_PORTAL.bandWidth / 2), 1.38, MUSEUM_PORTAL.depth + 0.004], [0.045, 2.02, 0.012]])],
+    }).map(([name, list]) => [name, mergeMuseumPlacedParts(list)]))
+    pier.dispose()
+    strip.dispose()
+    SPANDRELS.near ??= makeSpandrel()
+    SPANDRELS.far ??= makeSpandrel(true)
+    DOORWAY_PARTS.set(side, parts)
+    return parts
+}
+
+function DoorWall({ side, centerZ, room, materials, sconcePlacements = EMPTY_FIXTURES }) {
+    const wallX = side * MUSEUM_DIMENSIONS.hallHalfWidth
+    const rotationY = side < 0 ? Math.PI / 2 : -Math.PI / 2
+    const doorwayPose = museumDoorAssemblyPose(side, centerZ)
+    const archRadius = MUSEUM_DIMENSIONS.doorwayWidth / 2
+    const pierWidth = MUSEUM_DIMENSIONS.baySpacing / 2 - archRadius
+    const merged = doorwayParts(side)
 
     return (
         <group>
             <MuseumWithinReach x={wallX} z={centerZ}>
-            {room ? (
-                <>
-                    <mesh geometry={merged.piers}>
-                        <PlasterMaterial materials={materials} color={HALL_PAINT} textured={false} />
-                    </mesh>
-                    {[-1, 1].map(direction => (
-                        <group key={`pier-${direction}`}>
-                            <WallpaperPanel
-                                materials={materials}
-                                side={side}
-                                centerZ={centerZ + direction * (archRadius + (pierWidth / 2))}
-                                width={pierWidth}
-                                sconcePlacements={sconcePlacements}
-                            />
-                        </group>
-                    ))}
-                    <mesh
-                        position={[
-                            side * (MUSEUM_DIMENSIONS.hallHalfWidth + (thickness / 2)),
-                            0,
-                            centerZ,
-                        ]}
-                        rotation={[0, rotationY, 0]}
-                    >
-                        <extrudeGeometry args={[spandrelShape, {
-                            depth: thickness,
-                            bevelEnabled: true,
-                            bevelSegments: 2,
-                            bevelSize: 0.025,
-                            bevelThickness: 0.02,
-                            steps: 1,
-                            curveSegments: 24,
-                        }]} />
-                        <WallpaperMaterial
-                            materials={materials}
-                            width={MUSEUM_DIMENSIONS.doorwayWidth}
-                            height={MUSEUM_DIMENSIONS.hallHeight}
-                            centerZ={centerZ}
-                            side={THREE.DoubleSide}
-                            shapeUv
-                        />
-                    </mesh>
-                </>
-            ) : (
-                <>
-                    <mesh position={[wallX, MUSEUM_DIMENSIONS.hallHeight / 2, centerZ]}>
-                        <boxGeometry args={[thickness, MUSEUM_DIMENSIONS.hallHeight, MUSEUM_DIMENSIONS.baySpacing]} />
-                        <PlasterMaterial materials={materials} color={HALL_PAINT} textured={false} />
-                    </mesh>
+                <mesh geometry={merged.piers} position={[0, 0, centerZ]} dispose={null}>
+                    <PlasterMaterial materials={materials} color={HALL_PAINT} textured={false} />
+                </mesh>
+                {[-1, 1].map(direction => (
                     <WallpaperPanel
+                        key={direction}
                         materials={materials}
                         side={side}
-                        centerZ={centerZ}
-                        width={MUSEUM_DIMENSIONS.baySpacing}
+                        centerZ={centerZ + direction * (archRadius + (pierWidth / 2))}
+                        width={pierWidth}
                         sconcePlacements={sconcePlacements}
                     />
-                </>
-            )}
+                ))}
+                <DistantCloth near={SPANDRELS.near} far={SPANDRELS.far} beyond={museumPlainDoorReach()} position={[side * (MUSEUM_DIMENSIONS.hallHalfWidth + (HALL_WALL_THICKNESS / 2)), 0, centerZ]} rotation={[0, rotationY, 0]}>
+                    <WallpaperMaterial
+                        materials={materials}
+                        width={MUSEUM_DIMENSIONS.doorwayWidth}
+                        height={MUSEUM_DIMENSIONS.hallHeight}
+                        centerZ={centerZ}
+                        side={THREE.DoubleSide}
+                        shapeUv
+                    />
+                </DistantCloth>
             </MuseumWithinReach>
             <MuseumWithinReach x={wallX} z={centerZ} to={museumPlainDoorReach()}>
-            <mesh geometry={merged.frame} material={ARCH_MATERIALS.panelFrame} />
-            <mesh geometry={merged.field} material={ARCH_MATERIALS.panelField} />
-            {/* Walnut veneer field: crossbanded, bookmatched and gilt-beaded. */}
-            <mesh geometry={merged.veneer} material={museumVeneerMaterial()} />
-            <mesh geometry={merged.base} material={ARCH_MATERIALS.panelBase} />
-            {room && (
-                <>
-                    <group position={doorwayPose.trim} rotation={[0, rotationY, 0]}>
-                        <mesh geometry={PORTAL_ARCH_STONE_GEOMETRY} castShadow receiveShadow>
-                            <PlasterMaterial materials={materials} color="#b8aa96" textured={false} />
-                        </mesh>
-                        <mesh geometry={merged.brass} material={ARCH_MATERIALS.doorBrass} />
-                        <ArchitectureBatch items={PORTAL_PIERS} roughness={0.72} castShadow receiveShadow />
-                    </group>
-                    <CategoryDoorSign room={room} side={side} centerZ={centerZ} materials={materials} />
-                </>
-            )}
+                <group position={[0, 0, centerZ]} dispose={null}>
+                    <mesh geometry={merged.frame} material={ARCH_MATERIALS.panelFrame} />
+                    <mesh geometry={merged.field} material={ARCH_MATERIALS.panelField} />
+                    {/* Walnut veneer field: crossbanded, bookmatched and gilt-beaded. */}
+                    <mesh geometry={merged.veneer} material={museumVeneerMaterial()} />
+                    <mesh geometry={merged.base} material={ARCH_MATERIALS.panelBase} />
+                </group>
+                <group position={doorwayPose.trim} rotation={[0, rotationY, 0]}>
+                    <mesh geometry={PORTAL_ARCH_STONE_GEOMETRY} castShadow receiveShadow>
+                        <PlasterMaterial materials={materials} color="#b8aa96" textured={false} />
+                    </mesh>
+                    <mesh geometry={merged.brass} material={ARCH_MATERIALS.doorBrass} dispose={null} />
+                    <ArchitectureBatch items={PORTAL_PIERS} roughness={0.72} castShadow receiveShadow />
+                </group>
+                <CategoryDoorSign room={room} side={side} centerZ={centerZ} materials={materials} />
             </MuseumWithinReach>
             <MuseumWithinReach x={wallX} z={centerZ} from={museumPlainDoorReach()}>
                 <mesh geometry={FAR_DOORWAY_GEOMETRY} material={FAR_DOORWAY_MATERIAL} position={doorwayPose.trim} rotation={[0, rotationY, 0]} />
@@ -3716,14 +3697,14 @@ const DistanceManagedDoorWall = memo(function DistanceManagedDoorWall({ side, ce
 
 const curtainPush = { open: 0, at: 0 }
 
-// Hangings drawn with fewer folds from far down the hall.
-function DistantCloth({ near, far, ...props }) {
+// Hangings (and other things made in two versions) drawn plainer from far down the hall.
+function DistantCloth({ near, far, beyond = museumTouch() ? 7 : 13, ...props }) {
     const cloth = useRef(null)
     useFrame(({ camera }) => {
         const at = cloth.current.matrixWorld.elements
-        cloth.current.geometry = Math.hypot(at[12] - camera.position.x, at[14] - camera.position.z) > (museumTouch() ? 7 : 13) ? far : near
+        cloth.current.geometry = Math.hypot(at[12] - camera.position.x, at[14] - camera.position.z) > beyond ? far : near
     })
-    return <mesh ref={cloth} geometry={near} {...props} />
+    return <mesh ref={cloth} geometry={near} dispose={null} {...props} />
 }
 
 function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, onClosedChange }) {
@@ -3856,7 +3837,7 @@ function AnimatedPortalGate({ roomId, side, centerZ, open, onPassabilityChange, 
         <group ref={ref} position={[direction * closedOffset, 2.075, 0]}>
             <group matrixAutoUpdate={false}>
                 <DistantCloth near={PORTAL_CURTAIN_GEOMETRY} far={PLAIN_CURTAIN_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtain} receiveShadow />
-                <mesh geometry={PORTAL_CURTAIN_HEM_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtainHem} />
+                <DistantCloth near={PORTAL_CURTAIN_HEM_GEOMETRY} far={PLAIN_CURTAIN_HEM_GEOMETRY} scale={[panelWidth, 4.16, 1]} material={ARCH_MATERIALS.curtainHem} />
             </group>
         </group>
     )

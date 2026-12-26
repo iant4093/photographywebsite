@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { museumTouch } from '../../utils/museumLayers'
-import { museumDuskReach } from '../../utils/museumHallReach'
+import { museumDuskReach, museumIsBehind } from '../../utils/museumHallReach'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_STATE } from '../../utils/museumGallerySky'
 import { museumChandelierSway } from '../../utils/museumChandeliers'
@@ -17,15 +17,23 @@ import MuseumGlows from './MuseumGlows'
 // them and paper stars glowing down the middle of the hall.
 
 export function Hung({ name = 'museum-garlands', look, build, lit = true, hall = false }) {
+    const group = useRef(null)
     const { green, trim, glow } = useMemo(() => build(), [build])
+    const box = useMemo(() => {
+        const all = new THREE.Box3()
+        for (const { geometry } of [green, trim]) all.union(new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')))
+        return all
+    }, [green, trim])
     const materials = garlandMaterials(look)
     useEffect(() => () => { green.geometry.dispose(); trim.geometry.dispose(); glow.dispose() }, [green, trim, glow])
     useFrame(({ camera }) => {
+        group.current.visible = !museumIsBehind(camera, box)
+        if (!group.current.visible) return
         const dusk = hall ? museumDuskReach(camera) : null
         green.show(camera.position, false, dusk)
         trim.show(camera.position, false, dusk)
     })
-    return <group name={name}>
+    return <group ref={group} name={name}>
         <mesh geometry={green.geometry} material={materials.green} />
         <mesh geometry={trim.geometry} material={materials.trim} />
         {lit && look === 'festive' && <points geometry={glow} material={GARLAND_MATERIAL} renderOrder={6} />}

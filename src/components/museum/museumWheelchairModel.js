@@ -5,7 +5,7 @@
 // grain running along each part's length), turned parts unroll around
 // their axis, and the boost pack maps into its own painted atlas.
 import * as THREE from 'three'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { createMuseumRoundedBox } from '../../utils/museumPlainGeometry'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MUSEUM_WHEELCHAIR_ARMREST } from '../../utils/museumWheelchairs'
 
@@ -48,7 +48,7 @@ function box(position, size, tile) {
     return planarUV(new THREE.BoxGeometry(...size).translate(...position), tile, size)
 }
 function roundedBox(position, size, radius, tile) {
-    return planarUV(new RoundedBoxGeometry(...size, 2, radius).translate(...position), tile, size)
+    return planarUV(createMuseumRoundedBox(...size, 2, radius).translate(...position), tile, size)
 }
 
 // A cylinder along `axis` ('x', 'y' or 'z'), u around it, v along it.
@@ -86,7 +86,7 @@ function member(position, size) {
 function channels(position, size, count, out) {
     const width = size[0] / count
     return Array.from({ length: count }, (_, index) => {
-        const geometry = new RoundedBoxGeometry(width * 0.995, size[1], size[2], 4, Math.min(width, size[out]) * 0.32)
+        const geometry = createMuseumRoundedBox(width * 0.995, size[1], size[2], 4, Math.min(width, size[out]) * 0.32)
         geometry.translate(position[0] - size[0] / 2 + width * (index + 0.5), position[1], position[2])
         return planarUV(geometry, TILE.fabric)
     })
@@ -126,7 +126,7 @@ export const SEAT = merge([
     ...channels([0, 0.875, 0.3], [0.7, 0.57, 0.1], 5, 2),
     roundedBox([0, 1.19, 0.3], [0.7, 0.08, 0.1], 0.036, TILE.fabric),
 ])
-export const ARMREST = planarUV(new RoundedBoxGeometry(armrestWidth, armrestHeight, armrestDepth, 2, 0.017), TILE.fabric,
+export const ARMREST = planarUV(createMuseumRoundedBox(armrestWidth, armrestHeight, armrestDepth, 2, 0.017), TILE.fabric,
     [armrestWidth, armrestHeight, armrestDepth])
 export const ARMRESTS = SIDES.map(side => [side * armrestX, armrestY, armrestZ])
 
@@ -348,10 +348,10 @@ function atlasBox(geometry, face, trim = [0.05, 0.706, 0.95, 0.714]) {
 export const PACK_PAINTED = (() => {
     const { plate } = PACK
     const boosters = SIDES.flatMap(side => [BOOSTER, NOZZLE].map(part => part.clone().translate(side * BOOSTER_X, BOOSTER_Y, 0)))
-    const backplate = atlasBox(new RoundedBoxGeometry(plate.width, plate.height, plate.depth, 2, 0.008)
+    const backplate = atlasBox(createMuseumRoundedBox(plate.width, plate.height, plate.depth, 2, 0.008)
         .translate(0, plate.y, plate.z), [0, 0.72, 1, 1])
     // A small intake pod between the boosters' tops, its grille in the atlas.
-    const pod = atlasBox(new RoundedBoxGeometry(0.11, 0.05, 0.05, 2, 0.01).translate(0, 0.965, 0.42), [0.4, 0.9, 0.6, 0.97])
+    const pod = atlasBox(createMuseumRoundedBox(0.11, 0.05, 0.05, 2, 0.01).translate(0, 0.965, 0.42), [0.4, 0.9, 0.6, 0.97])
     return merge([...boosters, backplate, pod])
 })()
 
@@ -493,7 +493,7 @@ export const PLAIN = {
         box([0, 0.545, 0], [0.692, 0.05, 0.642], TILE.fabric),
         ...[1, -1].map(face => swell([0, 0.875, 0.3], [0.7, 0.57, 0.1], 5, 2, face)),
         box([0, 0.875, 0.3], [0.694, 0.56, 0.036], TILE.fabric),
-        planarUV(new RoundedBoxGeometry(0.7, 0.08, 0.1, 1, 0.034).translate(0, 1.19, 0.3), TILE.fabric),
+        planarUV(createMuseumRoundedBox(0.7, 0.08, 0.1, 1, 0.034).translate(0, 1.19, 0.3), TILE.fabric),
         ...ARMRESTS.map(position => box(position, [armrestWidth, armrestHeight, armrestDepth], TILE.fabric)),
     ]),
     FRAME: merge([

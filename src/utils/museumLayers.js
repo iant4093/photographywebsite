@@ -22,7 +22,7 @@ export function layeredIndex(geometry, spans, reach) {
             }
             const away = Math.hypot(span.x - x, span.z - z)
             const close = away < reach + (span.close ? 2 : 0)
-            const tiny = Boolean(span.speck) && away > (museumTouch() ? 24 : 40) - (span.tiny ? 2 : 0)
+            const tiny = Boolean(span.speck) && away > (museumTouch() ? 18 : 26) - (span.tiny ? 2 : 0)
             if (tiny !== Boolean(span.tiny)) { span.tiny = tiny; changed = true }
             if (close !== Boolean(span.close)) { span.close = close; changed = true }
         }
@@ -45,13 +45,13 @@ export function layeredIndex(geometry, spans, reach) {
 // grid of `cell` metres, and every triangle that collapses left out.
 export function museumCoarse(geometry, cell) {
     const flat = geometry.index ? geometry.toNonIndexed() : geometry
-    const at = flat.getAttribute('position')
+    const at = flat.getAttribute('position').array
     const snap = value => Math.round(value / cell) * cell
+    const grid = Int32Array.from(at, value => Math.round(value / cell))
+    const same = (a, b) => grid[a] === grid[b] && grid[a + 1] === grid[b + 1] && grid[a + 2] === grid[b + 2]
     const kept = []
-    for (let first = 0; first < at.count; first += 3) {
-        const corners = [0, 1, 2].map(step => [snap(at.getX(first + step)), snap(at.getY(first + step)), snap(at.getZ(first + step))])
-        const same = (a, b) => a.every((value, axis) => Math.abs(value - b[axis]) < cell / 2)
-        if (!same(corners[0], corners[1]) && !same(corners[1], corners[2]) && !same(corners[0], corners[2])) kept.push(first)
+    for (let first = 0; first < at.length; first += 9) {
+        if (!same(first, first + 3) && !same(first + 3, first + 6) && !same(first, first + 6)) kept.push(first / 3)
     }
     const coarse = new THREE.BufferGeometry()
     for (const [name, attribute] of Object.entries(flat.attributes)) {

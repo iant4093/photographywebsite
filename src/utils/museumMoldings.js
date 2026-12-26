@@ -430,6 +430,7 @@ const PLAIN_MOLDINGS = {
     hallArchivolt: () => createHallArchivoltGeometry(true),
     rosette: () => turnedGeometry([[-0.01, ROSETTE.radius, SHADE], [0.05, 0.1, 1], [ROSETTE.drop, 0, 1.06]], 0, 6),
     vaultMedallion: () => createVaultMedallionGeometry(true),
+    pilaster: () => createPilasterGeometry(true),
 }
 const thinned = profile => profile.filter((_, index) => index % 3 === 0 || index === profile.length - 1)
 export const museumPlainMolding = name => (PLAIN_MOLDINGS[name] ? `${name}*` : null)
@@ -458,13 +459,10 @@ export function museumMoldingGeometry(name) {
     }
 }
 
-function createPilasterGeometry() {
+function createPilasterGeometry(plain = false) {
     const { halfWidth, projection } = HALL_PILASTER
-    const parts = [
-        wrappedMoldingGeometry(PILASTER_SHAFT_PROFILE, halfWidth, projection),
-        wrappedMoldingGeometry(PILASTER_BASE_PROFILE, halfWidth, projection),
-        wrappedMoldingGeometry(PILASTER_CAPITAL_PROFILE, halfWidth, projection),
-    ]
+    const parts = [PILASTER_SHAFT_PROFILE, PILASTER_BASE_PROFILE, PILASTER_CAPITAL_PROFILE]
+        .map(profile => wrappedMoldingGeometry(plain ? thinned(profile) : profile, halfWidth, projection))
     const geometry = mergeGeometries(parts.map(part => part.toNonIndexed()), false)
     parts.forEach(part => part.dispose())
     geometry.computeBoundingBox()

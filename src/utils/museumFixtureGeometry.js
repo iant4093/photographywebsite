@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { createMuseumRoundedBox } from './museumPlainGeometry'
 import { MUSEUM_ARTWORK_SURFACES, MUSEUM_DIMENSIONS, MUSEUM_FRAME_SIZE } from './museumLayout'
 import { museumFrameCarving, museumFrameProfile } from './museumFrameStyles'
 
@@ -276,7 +276,7 @@ export function createMuseumGalleryFrameGeometry(style = 0) {
 
 // Backing board, linen liner and the wall label's body share one matte draw.
 export function createMuseumGalleryMountGeometry(liner) {
-    const backing = new RoundedBoxGeometry(3.42, 2.52, MUSEUM_ARTWORK_SURFACES.backingDepth, 2, 0.02)
+    const backing = createMuseumRoundedBox(3.42, 2.52, MUSEUM_ARTWORK_SURFACES.backingDepth, 2, 0.02)
         .translate(0, -0.025, MUSEUM_ARTWORK_SURFACES.backing)
     const plaque = createMuseumPlaqueMountParts()
     const geometry = mergeFixtureParts([...liner, paint(backing, '#392b20'), ...plaque])

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it, vi } from 'vitest'
-import { MUSEUM_DUSK, museumDuskReach, museumStretch } from './museumHallReach'
+import { MUSEUM_DUSK, museumDuskReach, museumIsBehind, museumStretch } from './museumHallReach'
 import { layeredIndex, museumCoarse } from './museumLayers'
 
 const eye = (x, z, towards) => {
@@ -29,6 +29,14 @@ describe('how far the hall is drawn', () => {
         }
         // Straight down the hall it is close to the dusk itself.
         expect(museumDuskReach(eye(0, 10, [0, -1])).reach).toBeLessThan(MUSEUM_DUSK + 3)
+    })
+
+    it('knows what is wholly behind the eye', () => {
+        const doors = new THREE.Box3(new THREE.Vector3(-4, 0.5, 13.5), new THREE.Vector3(4, 4.8, 13.8))
+        expect(museumIsBehind(eye(0, 11, [0, -1]), doors)).toBe(true)
+        expect(museumIsBehind(eye(0, 11, [0, 1]), doors)).toBe(false)
+        // Turned half away, one end of it is still before you.
+        expect(museumIsBehind(eye(0, 13, [1, -0.05]), doors)).toBe(false)
     })
 
     it('draws the stretch of a long floor within reach as one run of its index', () => {
