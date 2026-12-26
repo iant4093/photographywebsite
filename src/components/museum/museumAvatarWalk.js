@@ -65,13 +65,17 @@ export const MUSEUM_WALKERS = Object.freeze({
     // In no hurry at all: a hand in his pocket, rolling along.
     andre: { hips: 0.8, chest: 1.3, bob: 1.9, sway: 1.7, arms: [0.5, 1.35], elbow: -0.04, posture: -0.075, head: -0.05, swagger: 0.1, pocket: 'Left', stride: 1.07, width: 0.02, toeOut: 0.1 },
     // Straight as a rule, arms like a pendulum.
-    arjun: { hips: 0.55, chest: 0.7, bob: 0.6, sway: 0.6, arms: [1.25, 1.25], elbow: -0.07, posture: -0.05, head: -0.02, swagger: 0, stride: 1.06, width: 0, toeOut: 0 },
+    arjun: { hips: 0.55, chest: 0.7, bob: 0.6, sway: 0.6, arms: [1.25, 1.25], elbow: -0.07, posture: -0.05, head: -0.02, swagger: 0, stride: 1.06, width: 0, toeOut: 0,
+        // But he can run: long, loose and well forward, the shoulders going with it.
+        run: { lean: 1.38, twist: 1.42, armSwing: 1.03, bounce: 1.35, elbow: 0.1, heelKick: 1.12 } },
     // Springy, arms swinging.
     emma: { hips: 1.2, chest: 1.35, bob: 2.3, sway: 1, arms: [1.75, 1.6], elbow: 0.1, posture: 0, head: -0.05, swagger: 0.02, stride: 1.02, width: -0.006, toeOut: 0 },
     // Slouching, toes out, looking at the floor.
     ethan: { hips: 0.65, chest: 0.6, bob: 1.3, sway: 1.4, arms: [0.55, 0.5], elbow: 0.02, posture: 0.17, head: 0.1, swagger: 0.045, pocket: 'Right', stride: 0.9, width: 0.024, toeOut: 0.18 },
     // The connoisseur: hands behind his back, a measured pace.
-    kenji: { hips: 0.55, chest: 0.4, bob: 0.7, sway: 1, arms: [0.3, 0.3], elbow: 0, posture: 0.06, head: 0.04, swagger: 0.02, behind: true, stride: 0.86, width: 0.008, toeOut: 0.12 },
+    kenji: { hips: 0.55, chest: 0.4, bob: 0.7, sway: 1, arms: [0.3, 0.3], elbow: 0, posture: 0.06, head: 0.04, swagger: 0.02, behind: true, stride: 0.86, width: 0.008, toeOut: 0.12,
+        // Late for once, and all of him in it: elbows high, fists up, bounding.
+        run: { lean: 1.3, twist: 1.36, armSwing: 1.03, bounce: 1.55, elbow: -0.16, kneeLift: 1.15 } },
     // Long legs, leaning into it.
     luca: { hips: 0.9, chest: 1, bob: 1.2, sway: 0.8, arms: [1.35, 1.1], elbow: 0.06, posture: 0.11, head: 0.02, swagger: 0.03, stride: 1.14, width: 0.004, toeOut: 0.04 },
     // Small neat steps, one foot before the other, hands held close.

@@ -213,7 +213,7 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     // placed by a running count of strides rather than played by the mixer.
     const walkDuration = walk.getClip().duration
     const contacts = footfalls.contacts.length === 2 ? footfalls.contacts : [0, walkDuration / 2]
-    const gait = { scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed: modelSeed }
+    const gait = { scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed: modelSeed, character }
     const running = museumRunClip(gait)
     yield
     const jogging = museumRunClip({ ...gait, config: MUSEUM_AVATAR_JOG })
@@ -502,7 +502,10 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 ).clampLength(0, emote.emote.speed)
             } else danceVelocity.set(0, 0, 0)
             if (emote) emoteDetail.update(emote, riding, danceVelocity, delta)
-            else if (!riding && !portal) emoteDetail.compact(compact)
+            // Hemmed in, the arms hang close; on the move they swing along whatever
+            // hems them in, a wall or a friend, and never into it. (Held down there
+            // too, everybody ran like a tin soldier through each door and beside anyone.)
+            else if (!riding && !portal) emoteDetail.compact(compact * (1 - walkWeight))
             emoteBlend.update(emote, delta, canBlendEmote && !changedSeat)
             carriage.pitch = postures.state.pitch + viewing.state.pitch
             carriage.roll = postures.state.roll + viewing.state.roll
