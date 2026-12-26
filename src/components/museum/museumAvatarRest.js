@@ -9,8 +9,13 @@ const joined = new Matrix4()
 
 // Three keeps every bone's turn twice, and works the second (angles) out again
 // each time the first is written: hundreds of times a frame, for angles nobody reads.
+// And there is nothing to draw among them: eighty a visitor need not be looked through for it.
 export function quietMuseumBones(scene) {
-    scene.traverse(object => { if (object.isBone) object.quaternion._onChange(nothing) })
+    scene.traverse(object => {
+        if (!object.isBone) return
+        object.quaternion._onChange(nothing)
+        if (!object.parent?.isBone) object.visible = false
+    })
 }
 
 // Head, hair, clothes and hands come each with a skeleton of its own: the same

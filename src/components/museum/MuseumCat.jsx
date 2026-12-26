@@ -118,12 +118,27 @@ function bendBody(geometry, breath, flat) {
     const normal = geometry.attributes.normal
     const at = position.array
     const facing = normal.array
+    // The points of a ring all turn alike.
+    const turned = geometry.userData.turned ??= new Float32Array(spine.rings.length * 7)
+    for (let r = 0; r < spine.rings.length; r += 1) {
+        turned[r * 7] = Math.cos(spine.pitch[r])
+        turned[r * 7 + 1] = Math.sin(spine.pitch[r])
+        turned[r * 7 + 2] = Math.cos(spine.yaw[r])
+        turned[r * 7 + 3] = Math.sin(spine.yaw[r])
+        turned[r * 7 + 4] = Math.cos(spine.roll[r])
+        turned[r * 7 + 5] = Math.sin(spine.roll[r])
+        turned[r * 7 + 6] = Math.max(0, 1 - Math.abs(spine.rings[r] - 0.18) / 0.2)
+    }
     for (let v = 0; v < ring.length; v += 1) {
         const r = ring[v]
         const i = v * 3
-        const chest = Math.max(0, 1 - Math.abs(spine.rings[r] - 0.18) / 0.2)
-        const [cp, sp, cw, sw] = [Math.cos(spine.pitch[r]), Math.sin(spine.pitch[r]), Math.cos(spine.yaw[r]), Math.sin(spine.yaw[r])]
-        const [cr, sr] = [Math.cos(spine.roll[r]), Math.sin(spine.roll[r])]
+        const cp = turned[r * 7]
+        const sp = turned[r * 7 + 1]
+        const cw = turned[r * 7 + 2]
+        const sw = turned[r * 7 + 3]
+        const cr = turned[r * 7 + 4]
+        const sr = turned[r * 7 + 5]
+        const chest = turned[r * 7 + 6]
         const rx = rest[i] * (1 + breath * chest + 0.13 * flat)
         const ry = rest[i + 1] * (1 + breath * 0.7 * chest - 0.09 * flat)
         const x = rx * cr - ry * sr
