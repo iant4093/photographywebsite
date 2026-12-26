@@ -14,9 +14,9 @@ import MuseumHallWindow from './MuseumHallWindow'
 import { MuseumHallWallDressing, MuseumRoomWallDressing } from './MuseumWallDressing'
 import { createMuseumStreetGlass } from './museumStreetView'
 import { museumCounterStoneTexture, museumLampPoolTexture } from './museumHallFinish'
-import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry, museumPartIsSmall, prewarmMuseumFigures } from '../../utils/museumDisplayGeometry'
+import { createMuseumDisplayPartGeometry, createMuseumReadingPartGeometry, museumPartIsSmall } from '../../utils/museumDisplayGeometry'
 import { layeredIndex, museumTouch } from '../../utils/museumLayers'
-import { MUSEUM_FIGURES } from '../../utils/museumSculptures'
+import { loadMuseumFigures, useMuseumFigures } from '../../utils/museumFigures'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
 import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
@@ -81,7 +81,7 @@ const FINISH = {
 // Triangulate both bench families (room salons, album bays) when this chunk
 // loads, so neither a room commit nor a portal arrival pays for it.
 createMuseumBenchGeometry([1.86, 0.42, 3.2])
-prewarmMuseumFigures(Object.keys(MUSEUM_FIGURES))
+void loadMuseumFigures()
 createMuseumBenchGeometry([0.78, 0.42, 1.85])
 function useTextileMaps(materials, width, depth) {
     const maps = useMemo(() => Object.fromEntries(
@@ -481,7 +481,12 @@ function VitrineGlass({ displays }) {
 // shadow pass or program. Used by the gallery and by each album bay.
 // Oiled walnut, lighter than the panelling behind it.
 const DISPLAY_WOOD = new THREE.Color(1.75, 1.6, 1.5)
-export function MuseumDisplayBatch({ displays, materials }) {
+export function MuseumDisplayBatch(props) {
+    // The start screen waits for the figures (MuseumFrameDriver), so nobody sees them arrive.
+    return useMuseumFigures() ? <DisplayBatch {...props} /> : null
+}
+
+function DisplayBatch({ displays, materials }) {
     const layers = useMemo(() => Object.fromEntries(['wood', 'brass', 'ceramic'].map(surface => {
         const parts = []
         const spans = []

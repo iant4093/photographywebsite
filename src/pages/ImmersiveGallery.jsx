@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { supportsImmersiveGallery } from '../utils/museumSupport'
+import { requestMuseumAlbums } from '../utils/museumAlbums'
 import './ImmersiveGallery.css'
 
 const ImmersiveGalleryDesktop = lazy(() => import('./ImmersiveGalleryDesktop'))
@@ -30,7 +31,11 @@ function WebGlRequired() {
 }
 
 export default function ImmersiveGallery() {
-    const [supported, setSupported] = useState(supportsImmersiveGallery)
+    const [supported, setSupported] = useState(() => {
+        const able = supportsImmersiveGallery()
+        if (able) requestMuseumAlbums()
+        return able
+    })
 
     useEffect(() => {
         const pointer = window.matchMedia?.('(any-pointer: fine)')
