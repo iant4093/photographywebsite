@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { seeded } from '../kit'
 import { makeBatch, partsBuilder, transform } from './DriveInRooftopParts'
 import { prebuilt } from './roomPrebuild'
+import { levelAt } from './plainer'
 
 // The Starlight's crowd: folks in their cars, on the camp chairs and at the
 // picnic table, the two behind the snack bar's counter and the ticket seller.
@@ -246,6 +247,7 @@ const toss = (seed, at) => {
 // Everyone as one BatchedMesh. `update(t, delta, carPose)` poses them:
 // `carPose(index)` is the matrix of a car's body as it stands now, `film` how
 // bright the picture is (they mind when it breaks).
+const REACHES = [8, 16]
 export function createCrowd(folk, material) {
     const parts = peopleShapes()
     const items = []
@@ -267,7 +269,7 @@ export function createCrowd(folk, material) {
             },
         }
     })
-    const mesh = makeBatch(material, items, { attributes: ['position', 'normal', 'uv', 'color'] })
+    const mesh = makeBatch(material, items, { attributes: ['position', 'normal', 'uv', 'color'], cells: [0.02, 0.045] })
     mesh.name = 'crowd'
     mesh.frustumCulled = false
     // Movers: the room's one shadow map would leave their shadows behind.
@@ -413,8 +415,25 @@ export function createCrowd(folk, material) {
     }
     return {
         mesh, cast,
+        // Those in a car that is not here (yet) are not drawn, nor moved.
+        show(car, on) {
+            for (const one of cast) if (one.car === car) {
+                one.away = !on
+                for (const id of Object.values(one.ids).flat()) if (id !== null && id >= 0) mesh.setVisibleAt(id, on)
+            }
+        },
+        // Those further off are drawn plainer.
+        look(eye) {
+            for (const one of cast) {
+                const { elements } = mesh.getMatrixAt(one.ids.chest, scratch)
+                const level = levelAt(Math.hypot(elements[12] - eye.x, elements[14] - eye.z), REACHES, one.level ?? 0)
+                if (level === (one.level ?? 0)) continue
+                one.level = level
+                for (const id of Object.values(one.ids).flat()) if (id !== null && id >= 0) mesh.userData.level(id, level)
+            }
+        },
         // Someone leaned on a horn: everyone in that car jumps.
         startle(car) { for (const one of cast) if (one.car === car) one.startle = 1 },
-        update(t, delta, carPose, calm = false, film = 1) { for (const one of cast) pose(one, t, delta, carPose, calm, film) },
+        update(t, delta, carPose, calm = false, film = 1) { for (const one of cast) if (!one.away) pose(one, t, delta, carPose, calm, film) },
     }
 }

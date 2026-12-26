@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 // A few copies of a light shape as one plain mesh, their places worked into it:
 // drawn as copies they would need a shader of their own of every material.
@@ -64,3 +65,19 @@ export function placed(geometry, matrices, { colours = null, material = null } =
 const plain = material => material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile || /^kit-(surface|rock)/.test(material.customProgramCacheKey())
 export const few = (geometry, material, count) => Boolean(material.isMaterial) && !(material.alphaTest > 0) && !material.isShaderMaterial && plain(material)
     && count * (geometry.index?.count ?? geometry.getAttribute('position').count) / 3 <= FEW
+
+// Pieces of several shapes, `{ geometry, matrix }` or `{ geometry, position, rotation, scale }` each and none with a colour, as one.
+const trianglesOf = ({ geometry }) => (geometry.index?.count ?? geometry.getAttribute('position').count) / 3
+export const fewPieces = (material, items) => !(material.alphaTest > 0) && !material.transparent && !material.vertexColors && plain(material) && !items.some(item => item.color)
+    && items.reduce((sum, item) => sum + trianglesOf(item), 0) <= FEW
+export function onePiece(items) {
+    const shapes = new Map()
+    for (const item of items) shapes.set(item.geometry, [...shapes.get(item.geometry) ?? [], item.matrix ?? placeOf(item)])
+    const parts = [...shapes].map(([geometry, matrices]) => {
+        const part = placed(geometry, matrices)
+        for (const name of Object.keys(part.attributes)) if (!['position', 'normal', 'uv'].includes(name)) part.deleteAttribute(name)
+        if (!part.getAttribute('uv')) part.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(part.getAttribute('position').count * 2), 2))
+        return part.index ? part.toNonIndexed() : part
+    })
+    return parts.length > 1 ? mergeGeometries(parts) : parts[0]
+}

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { bothSides, withNormals } from './shaderFamily'
+import { bothSides, trimFamilies, withNormals } from './shaderFamily'
 
 // A room's materials brought down to few shaders. three builds one for every
 // mix of settings, and each holds up a first visit, so what is only a setting
@@ -113,7 +113,7 @@ export function fewerShaders(root, { exposure = 0 } = {}) {
             if (plain(material) && (material.flatShading || material.userData.facets)) {
                 material.userData.facets = true
                 material.flatShading = false
-                for (const object of objects) change(object, 'facets', geometry => { const facets = geometry.toNonIndexed(); facets.computeVertexNormals(); return facets })
+                for (const object of objects) change(object, 'facets', geometry => { const facets = geometry.index ? geometry.toNonIndexed() : geometry.clone(); facets.computeVertexNormals(); return facets })
             }
             continue
         }
@@ -140,5 +140,6 @@ export function fewerShaders(root, { exposure = 0 } = {}) {
         // Solid ones blend with nothing, which three tells from see-through ones no more.
         if (!material.transparent && material.blending === THREE.NormalBlending) material.blending = THREE.NoBlending
     }
+    trimFamilies(root)
     return () => made.forEach(geometry => geometry.dispose())
 }

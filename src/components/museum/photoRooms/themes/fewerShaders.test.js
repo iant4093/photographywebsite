@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { fewerShaders, litBothSides, toned } from './fewerShaders'
-import { few, placed, placeOf } from './placedCopies'
+import { makeBatches } from './DriveInRooftopParts'
+import { few, fewPieces, onePiece, placed, placeOf } from './placedCopies'
 
 const { BackSide, DoubleSide, FrontSide, Mesh, MeshBasicMaterial, MeshStandardMaterial, NoBlending } = THREE
 const plane = () => new THREE.PlaneGeometry(1, 1)
@@ -91,5 +92,32 @@ describe('copies as one shape', () => {
         expect(few(box, new MeshStandardMaterial(), 5000)).toBe(false)
         expect(few(box, new MeshStandardMaterial({ alphaTest: 0.5 }), 3)).toBe(false)
         expect(few(box, [new MeshStandardMaterial(), new MeshStandardMaterial()], 3)).toBe(false)
+    })
+})
+
+describe('several batches in two pictures', () => {
+    const box = new THREE.BoxGeometry(1, 1, 1)
+    const [paint, chrome] = [new MeshStandardMaterial(), new MeshStandardMaterial()]
+    const at = x => ({ geometry: box, matrix: new THREE.Matrix4().makeTranslation(x, 0, 0) })
+
+    it('keeps each batch\'s pieces its own', () => {
+        const [first, second] = makeBatches([[paint, [{ ...at(1), color: '#ff0000' }, { ...at(2), color: '#00ff00' }]], [chrome, [at(3)]]])
+        expect(first._matricesTexture).toBe(second._matricesTexture)
+        expect(first._colorsTexture).toBe(second._colorsTexture)
+        expect([first.userData.first, second.userData.first]).toEqual([0, 2])
+        const place = new THREE.Matrix4()
+        expect([[first, 0], [first, 1], [second, 2]].map(([mesh, id]) => mesh.getMatrixAt(id, place).elements[12])).toEqual([1, 2, 3])
+        // Never drawn by the other.
+        expect([second.getVisibleAt(0), second.getVisibleAt(1), second.getVisibleAt(2)]).toEqual([false, false, true])
+        expect(second.getColorAt(2, new THREE.Color()).getHexString()).toBe('ffffff')
+    })
+
+    it('makes a few plain pieces one shape', () => {
+        const items = [at(0), at(4), { geometry: new THREE.ConeGeometry(1, 2, 6), position: [0, 5, 0] }]
+        expect(fewPieces(paint, items)).toBe(true)
+        expect(fewPieces(paint, [{ ...at(0), color: '#ff0000' }])).toBe(false)
+        const shape = onePiece(items)
+        shape.computeBoundingBox()
+        expect([shape.boundingBox.max.x, shape.boundingBox.max.y]).toEqual([4.5, 6])
     })
 })

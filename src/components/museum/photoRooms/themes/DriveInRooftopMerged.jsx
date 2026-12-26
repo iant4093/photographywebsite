@@ -2,11 +2,11 @@
 import { useLayoutEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { makeBatch, releaseBatch, transform } from './DriveInRooftopParts'
+import { makeBatches, releaseBatch, transform } from './DriveInRooftopParts'
 import { haloMaterial } from './pointLooks'
 import { film, filmMaterial } from './filmLooks'
 import { withNormals } from './shaderFamily'
-import { few, placed } from './placedCopies'
+import { few, fewPieces, onePiece, placed } from './placedCopies'
 
 // Merged part sets (see DriveInRooftopParts.js) as meshes.
 
@@ -51,9 +51,13 @@ function InstancedParts({ geometry, material, matrices }) {
 // (a room rehearsed out of sight runs no effects), and only its GPU copies let
 // go on the way out: BatchedMesh.dispose would leave it unfit to show again.
 export function Batched({ batches, name }) {
-    const meshes = useMemo(() => batches.filter(([, items]) => items.length)
-        .map(([material, items, options]) => makeBatch(material, items, options)), [batches])
-    useLayoutEffect(() => () => meshes.forEach(releaseBatch), [meshes])
+    const meshes = useMemo(() => {
+        const some = batches.filter(([, items]) => items.length)
+        // (A few plain pieces are one shape, not a batch.)
+        const light = some.filter(([material, items]) => fewPieces(material, items))
+        return [...light.map(([material, items]) => new THREE.Mesh(onePiece(items), material)), ...makeBatches(some.filter(batch => !light.includes(batch)))]
+    }, [batches])
+    useLayoutEffect(() => () => meshes.forEach(mesh => { if (mesh.isBatchedMesh) releaseBatch(mesh); else mesh.geometry.dispose() }), [meshes])
     return <group name={name}>
         {meshes.map(mesh => <primitive key={mesh.uuid} object={mesh} dispose={null} />)}
     </group>

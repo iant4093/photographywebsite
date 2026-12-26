@@ -31,6 +31,7 @@ import { Motes } from './Motes'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
 import { filmMaterial } from './filmLooks'
+import { Afterglow } from './Afterglow'
 
 // Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
 // billboard framed in neon.
@@ -1279,6 +1280,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     return <group ref={anchor} name="rooftop-theme">
         <RoofHum grid={grid} visible={visible} hut={hut} hvacs={[hvacA, hvacB]} half={half} />
         <BlackoutLights grid={grid} anchor={anchor} />
+        <Afterglow way={[0.35, -0.94]} visible={visible} />
         <group ref={sky}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.15} /></group>
         <RooftopLife world={world} theme={theme} visible={visible} quality={quality} sky={sky} anchor={anchor} life={life} season={season} />
         <City quality={quality} life={life} />

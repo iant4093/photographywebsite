@@ -29,7 +29,8 @@ const LOOKS = {
                 vUv = corner + 0.5;
                 float level = shape.z >= 0.0 ? levels[int(shape.z)] : 1.0;
                 float blink = tint.a < 0.0 ? 0.25 + 0.75 * max(0.0, sin(time * 2.2 + shape.y)) : 1.0;
-                vTint = vec4(tint.rgb, abs(tint.a) * level * blink);
+                // (Walked into, it would white out the view: it makes way.)
+                vTint = vec4(tint.rgb, abs(tint.a) * level * blink * smoothstep(min(size * 0.2, 0.6), min(size * 0.8, 2.6), -mv.z));
                 vSoftness = shape.y;
             }`,
         fragment: /* glsl */`uniform sampler2D map; uniform float useMap;
@@ -515,6 +516,29 @@ const LOOKS = {
                 #include <colorspace_fragment>
             }`,
     },
+    // Dawn and dusk along the sky (Afterglow.jsx), as far off as anything can be.
+    afterglow: {
+        vertex: 'varying vec3 vWay; void main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.999999; }',
+        fragment: /* glsl */`uniform float time; uniform float level; uniform vec3 sunWay; uniform vec3 colour; uniform vec3 colourB; varying vec3 vWay;
+            void main() {
+                vec3 d = normalize(vWay);
+                float up = max(d.y, 0.0);
+                vec2 round = normalize(d.xz);
+                float toward = dot(round, sunWay.xz);
+                float near = pow(0.5 + 0.5 * toward, 2.0);
+                float fire = exp(-up * mix(15.0, 6.0, near)) * (0.1 + 1.05 * near * near);
+                float belt = exp(-pow((up - 0.17) * 10.0, 2.0)) * smoothstep(0.2, -0.6, toward);
+                // Long bars, drawn out along the horizon.
+                float bars = kitNoise(vec3(round * 3.4 + time * 0.002, up * 27.0)) * 0.62 + kitNoise(vec3(round * 9.0 + 3.0, up * 58.0)) * 0.38;
+                bars = smoothstep(0.5, 0.76, bars) * smoothstep(0.03, 0.12, up) * (1.0 - smoothstep(0.24, 0.52, up));
+                // Laid over the sky, not added to it: a bright one would only go white.
+                vec3 light = mix(colour, vec3(1.0, 0.72, 0.36), 0.55 * fire * near) * (fire * 0.8 + bars * (0.06 + 0.72 * near)) + colourB * (belt * 0.4 + bars * 0.26 + fire * 0.12);
+                float most = max(light.r, max(light.g, light.b));
+                gl_FragColor = vec4(light / max(most, 0.001) * (0.95 + 0.75 * near), (1.0 - exp(-most * 2.3)) * level * smoothstep(-0.05, 0.0, d.y));
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+            }`,
+    },
     // One plain colour, out of the fog's reach (`flatMaterial`).
     flat: {
         vertex: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -531,6 +555,8 @@ export const filmMaterial = (look, uniforms, settings) => lookMaterial(FILM_LOOK
 // The shapes they are put on all have normals (one shader), and are seen from
 // both sides by having two.
 export const film = geometry => bothSides(withNormals(geometry))
+// Seen from within.
+export const inside = geometry => withNormals(geometry).scale(-1, 1, 1)
 export const filmPlane = (width = 1, height = 1) => bothSides(new THREE.PlaneGeometry(width, height))
 
 // A far silhouette: `color` and `opacity` are changed in place, as an unlit material's would be.

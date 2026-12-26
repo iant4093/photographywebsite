@@ -3,11 +3,12 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { assemble, cylinder, fitText, rope, rounded, tube, unitCylinder, UP, useDisposable } from './auroraStarshipParts'
-import { Glow, paintedTexture, reliefMaps, seeded, speckle, surfaceDetail } from '../kit'
+import { paintedTexture, reliefMaps, seeded, speckle, surfaceDetail } from '../kit'
 import { driftGeometry } from './auroraScenery'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { Instances } from './Placed'
 import { pictureMaterial } from './filmLooks'
+import { GlowSprites } from './DriveInRooftopMerged'
 
 // The Aurora Tundra's camp, modelled in detail: the wall tent, the igloo,
 // the dog sled, the woodpile, the seat logs and kettle by the fire, the
@@ -375,6 +376,8 @@ function tentParts() {
     return { shell, snow, timber, stove, firebox, flaps, ties, skirt, lantern }
 }
 
+const TENT_LANTERN_GLOW = [{ position: [0, 0.15, 0.03], color: '#ffc070', size: 1.1, opacity: 0.75 }]
+const TENT_GLOWS = [{ position: [0, 0.8, 2.1], color: '#ffae5a', size: 3.2, opacity: 0.5 }, { position: [0.75, 0.4, -0.5], color: '#ff7a2a', size: 1.2, opacity: 0.5 }, { position: [0, 1.1, 0], color: '#ff9440', size: 5.5, opacity: 0.14 }]
 export function Tent({ obstacle, snowProp, quality }) {
     const [x, , z] = obstacle.position
     const canvas = tentCanvasTexture()
@@ -403,17 +406,16 @@ export function Tent({ obstacle, snowProp, quality }) {
         <group position={[1.15, 0.98, TENT.length / 2 + 0.09]}>
             <mesh geometry={parts.lantern.metal} material={materials.iron} />
             <mesh geometry={parts.lantern.globe} material={materials.flame} />
-            <Glow position={[0, 0.15, 0.03]} color="#ffc070" size={1.1} opacity={0.75} />
+            <GlowSprites items={TENT_LANTERN_GLOW} />
         </group>
-        <Glow position={[0, 0.8, 2.1]} color="#ffae5a" size={3.2} opacity={0.5} />
-        <Glow position={[0.75, 0.4, -0.5]} color="#ff7a2a" size={1.2} opacity={0.5} />
-        {quality === 'high' && <Glow position={[0, 1.1, 0]} color="#ff9440" size={5.5} opacity={0.14} />}
+        <GlowSprites items={quality === 'high' ? TENT_GLOWS : TENT_GLOWS.slice(0, 2)} />
     </group>
 }
 
 // ------------------------------------------------------------------ the igloo
 
 const IGLOO_DOOR = 0.5
+const IGLOO_GLOWS = [[3.1, 0.55, '#ffb060', 2.6, 0.55], [1.7, 0.8, '#ff9a40', 2.2, 0.5]].map(([out, y, color, size, opacity]) => ({ position: [Math.cos(IGLOO_DOOR) * out, y, Math.sin(IGLOO_DOOR) * out], color, size, opacity }))
 
 export function Igloo({ obstacle, snowProp }) {
     const [x, , z] = obstacle.position
@@ -504,8 +506,7 @@ export function Igloo({ obstacle, snowProp }) {
             <mesh geometry={geometry.tunnel} material={materials.inside} />
             <mesh geometry={geometry.floor} material={snowProp} position={[0, 0.012, -0.1]} userData={{ soft: true }} />
         </group>
-        <Glow position={[door[0] * 3.1, 0.55, door[1] * 3.1]} color="#ffb060" size={2.6} opacity={0.55} />
-        <Glow position={[door[0] * 1.7, 0.8, door[1] * 1.7]} color="#ff9a40" size={2.2} opacity={0.5} />
+        <GlowSprites items={IGLOO_GLOWS} />
         <Snowshoes position={[Math.cos(IGLOO_DOOR + 1.05) * 2.32, 0, Math.sin(IGLOO_DOOR + 1.05) * 2.32]} yaw={-(IGLOO_DOOR + 1.05) - Math.PI / 2} />
     </group>
 }
@@ -919,6 +920,7 @@ function campDressingParts() {
         snow: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), drift: driftGeometry(31, 16), disc: new THREE.CircleGeometry(0.37, 28) }
 }
 
+const POST_GLOWS = [{ position: [0, 0.16, 0], color: '#ffc070', size: 1.3, opacity: 0.85 }, { position: [0, 0.05, 0], color: '#ff9a50', size: 3.5, opacity: 0.2 }]
 export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp }) {
     const parts = prebuilt('tundra-camp-dressing-parts', campDressingParts)
     const boards = useMemo(() => [['CAMP', -0.4, 1.25], ['LAKE', 2.6, 1.5], ['NORTH', 0.9, 1.75]].map(([text, yaw, y]) => ({
@@ -948,8 +950,7 @@ export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp
             <group position={[-0.26, 1.62, 0]}>
                 <mesh geometry={parts.lantern.metal} material={materials.metal} />
                 <mesh geometry={parts.lantern.globe} material={materials.flame} />
-                <Glow position={[0, 0.16, 0]} color="#ffc070" size={1.3} opacity={0.85} />
-                <Glow position={[0, 0.05, 0]} color="#ff9a50" size={3.5} opacity={0.2} />
+                <GlowSprites items={POST_GLOWS} />
             </group>
         </group>
         <group name="asset:tripod" position={at(tripod)} rotation={[0, 0.5, 0]}>

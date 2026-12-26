@@ -35,6 +35,8 @@ import { filmMaterial, filmPlane } from './filmLooks'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
 import { GlowSprites } from './DriveInRooftopMerged'
+import { Afterglow } from './Afterglow'
+import { ALPENGLOW, polarGlow } from './lowSun'
 
 // Aurora Tundra: a frozen plain under the northern lights. The photo is set in
 // a slab of cracked ice; a campfire, an igloo, a lit canvas tent and a dog
@@ -848,7 +850,7 @@ function Spruces({ quality }) {
         let placed = 0
         while (placed < total) {
             const angle = random() * Math.PI * 2
-            // A few near the camp's edge, most in a broad ring further out.
+            // A few near the camp's edge, most in a broad ring further out. (The full-boughed ones where one can walk up to them.)
             const radius = placed < total * 0.25 ? 23 + random() * 9 : 30 + random() * 48
             const x = Math.cos(angle) * radius
             const z = -20 + Math.sin(angle) * radius
@@ -857,7 +859,7 @@ function Spruces({ quality }) {
             const ground = Math.min(outside * 0.18, 1) * (Math.sin(x * 0.11) * Math.cos(z * 0.09) * 1.2 + Math.sin(x * 0.031 + z * 0.027) * 3.5) + outside * outside * 0.0026
             const h = 5 + random() * 8
             const tone = 0.85 + random() * 0.3
-            result[(placed % 2) + (placed < total * 0.25 ? 2 : 0)].push({ position: [x, ground - 0.2, z], rotation: [0, random() * 6, (random() - 0.5) * 0.06], scale: [h * 0.85, h, h * 0.85],
+            result[(placed % 2) + (outside < 6 ? 2 : 0)].push({ position: [x, ground - 0.2, z], rotation: [0, random() * 6, (random() - 0.5) * 0.06], scale: [h * 0.85, h, h * 0.85],
                 color: SEASON.leaves ? new THREE.Color(['#ffb01c', '#355a34', '#ff8e18', '#2e5034', '#406236'][placed % 5]).multiplyScalar(tone * (placed % 5 % 2 || placed % 5 === 4 ? 1.1 : 2.6)) : new THREE.Color(tone, tone, tone * 1.04).multiplyScalar(SEASON.blossom ? 1.7 : 1) })
             placed += 1
         }
@@ -879,7 +881,7 @@ void main() {
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`
 const MOUNTAIN = /* glsl */`
-varying vec3 vAt; varying vec3 vTone;
+varying vec3 vAt; varying vec3 vTone; uniform float rose;
 ${GLSL_NOISE}
 float crag(vec3 p) {
     float total = 0.0;
@@ -904,13 +906,16 @@ void main() {
     vec3 rock = vTone * mix(0.45, 1.5, lit);
     vec3 snow = max(vTone, vec3(0.055, 0.085, 0.135) + base * 0.55) * mix(0.42, 2.3, lit) + vec3(0.0, 0.05, 0.036) * up * lit;
     vec3 colour = mix(rock, snow, lies * smoothstep(4.0, 13.0, vAt.y));
+    // The low sun still on their tops.
+    float glow = rose * smoothstep(7.0, 20.0, vAt.y) * smoothstep(0.1, 0.6, lit);
+    colour = mix(colour, dot(colour, vec3(0.33)) * vec3(1.5, 0.66, 0.6) + vec3(0.05, 0.0, 0.01), glow * 0.8);
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }`
 function Mountains() {
     const [near, far] = [mountainShape('near'), mountainShape('far')]
-    const material = useMemo(() => new THREE.ShaderMaterial({ vertexColors: true, side: THREE.DoubleSide, vertexShader: MOUNTAIN_VERTEX, fragmentShader: MOUNTAIN }), [])
+    const material = useMemo(() => new THREE.ShaderMaterial({ uniforms: { rose: ALPENGLOW }, vertexColors: true, side: THREE.DoubleSide, vertexShader: MOUNTAIN_VERTEX, fragmentShader: MOUNTAIN }), [])
     return <group>
         <mesh geometry={far} material={material} renderOrder={-9} />
         <mesh geometry={near} material={material} renderOrder={-8} />
@@ -1003,7 +1008,7 @@ function useCrystals(screen, rocks, quality) {
 // A low shrub buried in snow: a soft drifted mound with bare twigs poking out.
 function shrubGeometry(seed) {
     const random = seeded(seed)
-    const parts = [[new THREE.SphereGeometry(0.32, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.2, 0.75, 1), C('#e2eaf4')]]
+    const parts = [[new THREE.SphereGeometry(0.32, 10, 4, 0, Math.PI * 2, 0, Math.PI / 2).scale(1.2, 0.75, 1), C('#e2eaf4')]]
     const up = new THREE.Vector3(0, 1, 0)
     for (let twig = 0; twig < 14; twig += 1) {
         const angle = random() * Math.PI * 2
@@ -1011,13 +1016,13 @@ function shrubGeometry(seed) {
         const length = 0.25 + random() * 0.3
         const direction = new THREE.Vector3(Math.cos(angle) * Math.sin(lean), Math.cos(lean), Math.sin(angle) * Math.sin(lean))
         const base = new THREE.Vector3(Math.cos(angle) * 0.12, 0.12, Math.sin(angle) * 0.12)
-        const geometry = new THREE.CylinderGeometry(0.004, 0.012, length, 4).translate(0, length / 2, 0)
+        const geometry = new THREE.CylinderGeometry(0.004, 0.012, length, 4, 1, true).translate(0, length / 2, 0)
         geometry.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, direction)).translate(base.x, base.y, base.z)
         parts.push([geometry, C('#3a2e22')])
         // A side shoot forking off two thirds of the way up, a shade greyer.
         const fork = direction.clone().applyAxisAngle(up, random() < 0.5 ? 1.2 : -1.2).lerp(up, 0.3).normalize()
         const at = base.clone().addScaledVector(direction, length * (0.5 + random() * 0.2))
-        parts.push([new THREE.CylinderGeometry(0.002, 0.006, length * 0.4, 3).translate(0, length * 0.2, 0)
+        parts.push([new THREE.CylinderGeometry(0.002, 0.006, length * 0.4, 3, 1, true).translate(0, length * 0.2, 0)
             .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, direction.clone().lerp(fork, 0.6).normalize())).translate(at.x, at.y, at.z), C('#4a3d30')])
     }
     // Dwarf birch and bearberry burning red; or saxifrage opening through the snow, the willows in bud.
@@ -1251,6 +1256,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const holder = useRef(null)
     const anchor = useRef(null)
     return <group ref={anchor}>
+        <Afterglow way={[-0.35, -0.94]} visible={visible} tone="#ff9a86" rose="#c274b4" power={polarGlow} />
         <group ref={holder}><AuroraSky sky={sky} /></group>
         <AuroraLife world={world} visible={visible} quality={quality} sky={sky} holder={holder} anchor={anchor} season={season} />
         <ShootingStar sky={sky} />
