@@ -229,6 +229,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
         }
         waiting = rest
         step.fresh = fresh
+        step.drew = batch.length
         step.sent = texels > TEXELS_PER_STEP / 4
         return batch
     }
@@ -277,6 +278,8 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
     step.fresh = 0
     // Whether it sent a large picture.
     step.sent = false
+    // How many objects it drew: none means the rest are still linking.
+    step.drew = 0
     // Abandoned part way (the visitor arrived first): leave no layers behind.
     step.cancel = finish
     return step

@@ -957,12 +957,13 @@ function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 40
     })
 }
 
-// Draws everything in the camera's view once into a single pixel, a program a
-// frame, while the rest are still linking; then what is behind it, or the first
+// Draws everything in the camera's view once into a single pixel, a program at
+// a time, while the rest are still linking; then what is behind it, or the first
 // turn round holds a frame for each of those (the street in the front doors'
 // glass for a sixth of a second). Gives up after `patience`
 // milliseconds (a lost context never finishes linking): the first real frame
 // then does what is left.
+const WARM_VIEW_SLICE_MS = 24
 async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame, patience = 9000 }) {
     camera.updateMatrixWorld()
     scene.updateMatrixWorld()
@@ -980,7 +981,16 @@ async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame,
     try {
         while (!cancelled() && performance.now() - started < patience) {
             await nextFrame()
-            if (cancelled() || draw(gl)) break
+            // Nobody is walking yet: as many as fit in a frame or two, not one
+            // a frame as in the gallery. Waiting for the screen after each of
+            // eighty was half the time to the start screen.
+            const until = performance.now() + WARM_VIEW_SLICE_MS
+            let done = cancelled()
+            while (!done) {
+                done = draw(gl)
+                if (!draw.drew || performance.now() > until) break
+            }
+            if (done) break
         }
     } finally {
         draw.cancel()
