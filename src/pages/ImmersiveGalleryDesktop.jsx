@@ -6132,6 +6132,20 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const gl = useThree(state => state.gl)
     const scene = useThree(state => state.scene)
     const camera = useThree(state => state.camera)
+    // How far the graphics side has got with what it was last given, and whether
+    // somebody is on the move: a new shader can hold up a frame, unseen while the
+    // view stands still. An album waits for that (they stop to look at its
+    // painting) unless they are on their way in; a room, until they come near its door.
+    const exploring = controlsEnabled.locked || visualPreview || developmentTour || developmentJump
+    const [pace] = useState(() => createGraphicsPace(gl))
+    const lastPose = useRef({ look: new THREE.Quaternion(), at: new THREE.Vector3(), still: 0 })
+    const walking = useRef(exploring)
+    const travelling = useRef(false)
+    useEffect(() => {
+        walking.current = exploring
+        travelling.current = Boolean(trip)
+    }, [exploring, trip])
+    const onTheMove = useCallback(() => walking.current && lastPose.current.still < STANDS_STILL, [])
     useEffect(() => {
         const room = albumScene.current
         if (!albumWing || !room) return
@@ -6161,7 +6175,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                 return
             }
             sharePrograms(room)
-            void compileInSlices(gl, room, arrivalCamera, arrivalCamera, { cancelled: () => cancelled })
+            const unhurried = { mark: pace.mark, behind: () => !travelling.current && (pace.behind() || onTheMove()) }
+            void compileInSlices(gl, room, arrivalCamera, arrivalCamera, { cancelled: () => cancelled, pace: unhurried })
                 .then(() => cancelled ? undefined : gl.compileAsync(room, arrivalCamera)).then(() => {
                     if (!cancelled) warmView.current = arrivalCamera
                 })
@@ -6174,7 +6189,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             wingWarmup.current?.cancel()
             wingWarmup.current = null
         }
-    }, [albumWing, camera, gl, scene])
+    }, [albumWing, camera, gl, onTheMove, pace, scene])
     useFrame(() => {
         const arrivalCamera = warmView.current
         if (!arrivalCamera) return
@@ -6187,30 +6202,22 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // Exercise the first view's buffers and texture bindings before the
         // handoff, a slice of the wing per frame (museumWarmDraw). The normal
         // museum draw replaces this pixel in the same frame.
+        requestMuseumFrames(2)
+        if (pace.behind(travelling.current ? 2 : 1) || (!travelling.current && onTheMove())) return
         wingWarmup.current ??= museumWarmDraw(albumScene.current, arrivalCamera, { gl })
-        if (!wingWarmup.current(gl)) {
-            requestMuseumFrames(2)
-            return
-        }
+        const done = wingWarmup.current(gl)
+        if (isHeavy(wingWarmup.current)) pace.mark()
+        if (!done) return
         warmView.current = null
         wingWarmup.current = null
     })
-    const exploring = controlsEnabled.locked || visualPreview || developmentTour || developmentJump
     const pendingRoomWarmup = useRef(null)
     const pendingRoom = useRef(null)
-    // How far the graphics side has got with what it was last given, and whether
-    // somebody is on the move: a new shader can hold up a frame, unseen while the
-    // view stands still. On the move it waits, until they come near the door of
-    // the room that is being got ready.
-    const [pace] = useState(() => createGraphicsPace(gl))
-    const lastPose = useRef({ look: new THREE.Quaternion(), at: new THREE.Vector3(), still: 0 })
-    const walking = useRef(exploring)
-    useEffect(() => { walking.current = exploring }, [exploring])
     const givesWay = useCallback(() => {
-        if (!walking.current || lastPose.current.still >= STANDS_STILL) return false
+        if (!onTheMove()) return false
         const room = pendingRoom.current
         return !room || Math.hypot(room.innerX - camera.position.x, room.centerZ - camera.position.z) > WARM_ROOM_WITHIN
-    }, [camera])
+    }, [camera, onTheMove])
     // For compileInSlices.
     const gently = useMemo(() => ({ mark: pace.mark, behind: () => pace.behind() || givesWay() }), [pace, givesWay])
     // Draws something once, a step in a frame. `make` returns { step, heavy, cancel }.
@@ -7212,7 +7219,8 @@ export default function ImmersiveGalleryDesktop() {
                     touchMode={touchMode} preview={avatarPreviewMode} onSelect={chooseEmote} />
             )}
             {localMultiplayer && locked && emoteStatus && <div className="museum-emote-status" role="status">{emoteStatus}</div>}
-            {sceneReady && !portalBusy && <div className="museum-crosshair" aria-hidden="true" />}
+            {/* (Under the start panel nobody could see it; what tests the gallery takes it for the walk's beginning.) */}
+            {sceneReady && !portalBusy && (locked || visualPreview || developmentTour || developmentJump) && <div className="museum-crosshair" aria-hidden="true" />}
             {cameraFlash > 0 && <div key={cameraFlash} className={`museum-camera-flash${motionSuppressed ? ' museum-camera-flash--soft' : ''}`} aria-hidden="true" />}
             {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby || wheelchairStatus.bench) && (
                 <div className="museum-wheelchair-hud" role="status">
