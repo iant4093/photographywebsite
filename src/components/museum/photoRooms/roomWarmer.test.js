@@ -1,0 +1,65 @@
+import * as THREE from 'three'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createRoomWarmer, loadOf, shapesToSend } from './roomWarmer'
+
+const warm = vi.hoisted(() => ({ steps: 0, needed: 2 }))
+vi.mock('../museumCompileSlices', () => ({ museumWarmDraw: () => {
+    const step = () => { warm.steps += 1; step.fresh = 1; return warm.steps >= warm.needed }
+    step.cancel = () => {}
+    return step
+} }))
+
+const MB = 1024 * 1024
+function room(sizes) {
+    const scene = new THREE.Scene()
+    for (const megabytes of sizes) {
+        const geometry = new THREE.BufferGeometry()
+        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(megabytes * MB / 4), 4))
+        scene.add(new THREE.Mesh(geometry, new THREE.MeshBasicMaterial()))
+    }
+    return scene
+}
+function renderer() {
+    const sent = []
+    return { sent, autoClear: true, initTexture: vi.fn(), render: vi.fn(scene => { sent.push(Object.values(scene.children[0].geometry.attributes).reduce((sum, { array }) => sum + array.byteLength / MB, 0)) }) }
+}
+const steady = (waits = 1) => ({ behind: () => false, mark: vi.fn(), forget() {}, waits })
+
+describe('getting a room ready', () => {
+    beforeEach(() => { warm.steps = 0 })
+    it('sends shapes by weight, never a room’s worth in a frame, and none twice', () => {
+        const gl = renderer()
+        const scene = room([0.5, 0.5, 0.5, 3, 0.25])
+        const warmer = createRoomWarmer(gl, scene, null, { pace: steady() })
+        let frames = 0
+        while (!warmer.step()) if ((frames += 1) > 40) throw new Error('never done')
+        // (One piece too big for a load goes alone.)
+        expect(gl.sent).toEqual([1, 0.5, 3, 0.25])
+        expect(shapesToSend(scene)).toHaveLength(0)
+        scene.children[0].geometry.dispose()
+        expect(shapesToSend(scene)).toHaveLength(1)
+        expect(gl.autoClear).toBe(true)
+    })
+    it('waits for the graphics side, but not when somebody is waiting for the room', () => {
+        const gl = renderer()
+        const warmer = createRoomWarmer(gl, room([1]), null, { pace: { ...steady(), behind: () => true } })
+        for (let frame = 0; frame < 10; frame += 1) expect(warmer.step()).toBe(false)
+        expect(gl.render).not.toHaveBeenCalled()
+        expect([1, 2, 3].map(() => warmer.step({ hurried: true }))).toEqual([false, false, true])
+    })
+    it('takes bigger loads where they are taken in stride, smaller where they are not', () => {
+        const quick = renderer()
+        const slow = renderer()
+        const run = (gl, waits) => { const warmer = createRoomWarmer(gl, room(Array(24).fill(0.5)), null, { pace: steady(waits) }); for (let frame = 0; frame < 60; frame += 1) if (warmer.step()) return }
+        run(quick, 0)
+        warm.steps = 0
+        run(slow, 3)
+        expect(quick.sent).toEqual([1, 2, 4, 5])
+        expect(Math.max(...slow.sent.slice(1))).toBe(0.5)
+    })
+    it('takes at least one, and stops at what does not fit', () => {
+        const list = [5, 1, 1]
+        expect(loadOf(list, 2, x => x)).toEqual({ load: [5], bytes: 5 })
+        expect(loadOf(list, 2, x => x)).toEqual({ load: [1, 1], bytes: 2 })
+    })
+})

@@ -9,10 +9,12 @@ import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
 import { shareRoomPrograms } from './sharePrograms'
 import { createRoomShadows, createRoomSun } from './roomShadows'
+import { createGraphicsPace } from './graphicsPace'
+import { createRoomWarmer } from './roomWarmer'
 import { ExitPortal, setKitRenderer, useLiveFrames } from './kit'
 import { MuseumFlashBursts } from '../MuseumGalleryProps'
 import { MUSEUM_ROOM_BUILT } from '../MuseumRoomWarmup'
-import { compileInSlices, museumSceneTextures, museumWarmDraw } from '../museumCompileSlices'
+import { compileInSlices, museumSceneTextures } from '../museumCompileSlices'
 
 const MAX_EDGE = 2048
 const MAX_EDGE_TOUCH = 1280
@@ -150,7 +152,8 @@ function strengthenReflections(scene, factor) {
     return () => { scene.environmentIntensity = before }
 }
 
-const TEXTURE_UPLOADS_PER_FRAME = 3
+// The way out's own light. (One list for good: a fresh one at every render had its shader built again each time.)
+const PORTAL_COLORS = ['#2a3f66', '#b98a4e']
 
 function Ready({ onReady }) {
     useLayoutEffect(() => { onReady() }, [onReady])
@@ -204,8 +207,10 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         return visible ? strengthenReflections(scene, theme.light.reflections ?? 1) : undefined
     }, [scene, theme, visible])
     const warmed = useRef(false)
-    const warmView = useRef(null)
-    const uploads = useRef([])
+    const warmer = useRef(null)
+    // The passage moves the camera every frame until it is only holding for
+    // the room: once the camera stands still, somebody is waiting.
+    const flight = useRef({ at: new THREE.Vector3(Infinity, 0, 0), waiting: false })
     // Counted as warming from mount until its first view is prepared.
     const warming = useRef(false)
     const release = useCallback(() => {
@@ -242,61 +247,45 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
                 release()
                 return
             }
-            // Painted textures rasterise off the main thread; as each one
-            // has, it joins the uploads, a few per frame, while the shaders
-            // compile alongside.
+            // Whatever MuseumRoomWarmup did not get to while the visitor
+            // looked at the print. Drawn as each shader links, while the rest
+            // are still at it.
+            let linked = false
+            const run = createRoomWarmer(gl, target, arrival, { shadows: () => shadows?.warm(gl, target) ?? true, linked: () => linked })
+            warmer.current = run
+            // Painted textures rasterise off the main thread; each goes up once it has.
             for (const texture of museumSceneTextures(target)) {
                 void Promise.resolve(texture.userData.ready).then(() => {
-                    uploads.current.push(texture)
+                    run.picture(texture)
                     requestFrames(2)
                 })
             }
-            void compileInSlices(gl, target, arrival, view).then(() => gl.compileAsync(target, arrival)).then(() => {
-                warmView.current = arrival
+            const links = createGraphicsPace(gl)
+            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => !flight.current.waiting && links.behind() } }).then(() => gl.compileAsync(target, arrival)).then(() => {
+                linked = true
                 requestFrames(2)
             }).catch(release)
         }, 0)
         requestFrames(2)
-    }, [camera, gl, release, requestFrames, world.spawn])
-    // Before the visitor arrives, upload the room's textures a few at a time,
-    // then draw whatever MuseumRoomWarmup did not get to while the visitor
-    // looked at the print, a program at a time (museumWarmDraw).
-    const slices = useRef(null)
+    }, [camera, gl, release, requestFrames, shadows, world.spawn])
+    useEffect(() => () => warmer.current?.cancel(), [])
     useFrame(() => {
-        if (!room.current) return
-        if (visible) {
-            warmView.current = null
-            slices.current?.cancel()
-            slices.current = null
-            uploads.current.length = 0
+        const run = warmer.current
+        if (!run || !room.current) return
+        if (!visible) requestFrames(2)
+        const { at } = flight.current
+        flight.current.waiting ||= at.equals(camera.position)
+        at.copy(camera.position)
+        if (visible || run.step({ hurried: flight.current.waiting })) {
+            run.cancel()
+            warmer.current = null
             release()
-            return
         }
-        if (uploads.current.length) {
-            for (const texture of uploads.current.splice(0, TEXTURE_UPLOADS_PER_FRAME)) gl.initTexture(texture)
-            requestFrames(2)
-            return
-        }
-        const arrival = warmView.current
-        if (!arrival) return
-        // Its shadow map first: draws that sample a missing map prepare nothing.
-        if (shadows && !shadows.warm(gl, room.current)) {
-            requestFrames(2)
-            return
-        }
-        slices.current ??= museumWarmDraw(room.current, arrival, { gl })
-        if (!slices.current(gl)) {
-            requestFrames(2)
-            return
-        }
-        warmView.current = null
-        slices.current = null
-        release()
     })
     return <scene ref={room} userData={shadowData}>
         <ThemeLights theme={theme} sun={sun} spotlightSlots={spotlightSlots} />
         <MuseumDecalSet {...decals} />
-        <ExitPortal portal={world.portals[0]} label={`Back to ${world.album.title ?? 'the album'}`} />
+        <ExitPortal portal={world.portals[0]} colors={PORTAL_COLORS} label={`Back to ${world.album.title ?? 'the album'}`} />
         <MuseumFlashBursts active={visible} />
         {/* The room always mounts inside a hidden <Activity> (MuseumScene), so
             React builds the theme at idle priority, a slice at a time, before

@@ -33,7 +33,10 @@ function whileShown(root, run) {
 // object kind and lights). What `view` shows goes first: if the passage ends
 // before the rest is ready, only the unseen part is left. Gathering the
 // stand-ins (which bounds every geometry) is sliced as well.
-export async function compileInSlices(gl, root, camera, view = camera, { programsPerSlice = museumProgramsPerSlice(gl), cancelled = () => false } = {}) {
+// `pace` ({ mark, behind }, a createGraphicsPace), where given: the next slice
+// also waits for the graphics side to be done with the last, for as long as
+// `behind` says so (it has a limit of its own).
+export async function compileInSlices(gl, root, camera, view = camera, { programsPerSlice = museumProgramsPerSlice(gl), cancelled = () => false, pace = null } = {}) {
     const seen = new Set()
     const proxies = []
     const later = []
@@ -85,8 +88,11 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
         const programs = gl.info.programs?.length ?? 0
         if (programs - compiledAt >= programsPerSlice || now() - sliceStart > SLICE_MS) {
             compiledAt = programs
-            await nextFrame()
-            if (cancelled()) return
+            pace?.mark()
+            do {
+                await nextFrame()
+                if (cancelled()) return
+            } while (pace?.behind())
             sliceStart = now()
         }
     }

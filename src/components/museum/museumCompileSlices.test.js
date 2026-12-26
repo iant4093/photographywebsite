@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
-import { createMuseumProgramKeeper, museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
+import { compileInSlices, createMuseumProgramKeeper, museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
 
 function renderer(parallel) {
     const drawn = []
@@ -102,6 +102,29 @@ describe('museumWarmDraw', () => {
 
     it('links one program per slice without parallel compile', () => {
         expect([museumProgramsPerSlice(renderer(true)), museumProgramsPerSlice(renderer(false))]).toEqual([3, 1])
+    })
+})
+
+describe('compileInSlices', () => {
+    const run = async pace => {
+        vi.stubGlobal('requestAnimationFrame', resolve => { frames += 1; queueMicrotask(resolve) })
+        let frames = 0
+        const scene = new THREE.Scene()
+        for (let index = 0; index < 3; index += 1) scene.add(new THREE.Mesh(undefined, new THREE.MeshBasicMaterial()))
+        const gl = { extensions: { has: () => true }, info: { programs: [] }, compile: () => gl.info.programs.push({}) }
+        await compileInSlices(gl, scene, new THREE.PerspectiveCamera(), undefined, { programsPerSlice: 1, ...(pace ? { pace } : {}) })
+        vi.unstubAllGlobals()
+        return { frames, compiled: gl.info.programs.length }
+    }
+    it('takes a frame a slice where nobody sets a pace', async () => {
+        expect(await run(null)).toEqual({ frames: 3, compiled: 3 })
+    })
+    it('waits after each for as long as the pace says it is behind, and no longer', async () => {
+        const waits = [2, 0, 1]
+        let left = 0
+        const pace = { mark: vi.fn(() => { left = waits.shift() }), behind: () => left-- > 0 }
+        expect(await run(pace)).toEqual({ frames: 6, compiled: 3 })
+        expect(pace.mark).toHaveBeenCalledTimes(3)
     })
 })
 
