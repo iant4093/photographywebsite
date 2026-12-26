@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { Particles } from '../kit'
+import { Specks } from './RoomPieces'
 import { FISH, swimmerLight, whaleGeometry } from './ReefCreatures'
 import { pose, WHALE_ROUTE } from './ReefSwim'
 import { reefGuests, reefThreats, useSwimmers } from './ReefSwimmerSet'
@@ -256,10 +256,10 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         {/* Glowing plankton in the water all round the dome, never inside
             the glass (all alight in a glow tide, a few by night). */}
         <group ref={rising} visible={false}>
-            {[[-9.2, -26.6], [9.6, -26.2]].map(([x, z], index) => <Particles key={x} kind="bubble" count={quality === 'high' ? 240 : 80} low={[x - 2.2, 0, z - 1.2]} high={[x + 2.2, 13, z + 1.2]} size={0.75} speed={3.2} color="#dffaff" opacity={0} seed={71 + index} />)}
+            {[[-9.2, -26.6], [9.6, -26.2]].map(([x, z], index) => <Specks key={x} kind="bubble" count={quality === 'high' ? 240 : 80} low={[x - 2.2, 0, z - 1.2]} high={[x + 2.2, 13, z + 1.2]} size={0.75} speed={3.2} color="#dffaff" opacity={0} seed={71 + index} />)}
         </group>
         <group ref={sparkles} visible={false}>
-            {PLANKTON.map(([low, high, count, size], index) => <Particles key={index} kind="firefly" count={Math.round(count * (quality === 'high' ? 1 : 0.4))}
+            {PLANKTON.map(([low, high, count, size], index) => <Specks key={index} kind="firefly" count={Math.round(count * (quality === 'high' ? 1 : 0.4))}
                 low={low} high={high} size={size} speed={0.35} color="#5af4ff" colorB="#8affc0" opacity={0} seed={88 + index} />)}
         </group>
     </group>

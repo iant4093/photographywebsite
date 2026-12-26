@@ -3,7 +3,8 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { glowTexture, seeded } from '../kit'
+import { glowTexture, seeded, InstanceColors } from '../kit'
+import { RoomPaint } from './roomPaint'
 import { bodyGeometry, prefersReducedMotion } from './roomAmbience'
 import { alarmLevel } from './LairSilo'
 
@@ -162,9 +163,9 @@ export function LairCat({ spin, alarm, since, rest, spinSeconds }) {
     const parts = useMemo(() => catParts(), [])
     const materials = useMemo(() => ({
         coat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, emissive: '#5a4a44', emissiveIntensity: 0.3 }),
-        eye: new THREE.MeshBasicMaterial({ color: '#8fbf52', toneMapped: false }),
-        pupil: new THREE.MeshBasicMaterial({ color: '#0a0c06' }),
-        shadow: new THREE.MeshBasicMaterial({ map: glowTexture(0.8), color: '#0a0202', transparent: true, opacity: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+        eye: new RoomPaint({ color: '#8fbf52', toneMapped: false }),
+        pupil: new RoomPaint({ color: '#0a0c06' }),
+        shadow: new RoomPaint({ map: glowTexture(0.8), color: '#0a0202', transparent: true, opacity: 1, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
     }), [])
     useLayoutEffect(() => () => { for (const item of [...Object.values(parts), ...Object.values(materials)]) item.dispose() }, [parts, materials])
     const [torso, head, tail] = [useRef(null), useRef(null), useRef(null)]
@@ -246,6 +247,6 @@ export function LairCat({ spin, alarm, since, rest, spinSeconds }) {
                 <mesh geometry={parts.eye} material={materials.eye} /><mesh geometry={parts.pupil} material={materials.pupil} position={[0, 0, 0.0058]} rotation={[0, 0, side * -0.2]} />
             </group>)}
         </group>
-        <instancedMesh ref={tail} args={[parts.tuft, materials.coat, TAIL]} frustumCulled={false} />
+        <instancedMesh ref={tail} args={[parts.tuft, materials.coat, TAIL]} frustumCulled={false}><InstanceColors count={TAIL} /></instancedMesh>
     </group>
 }

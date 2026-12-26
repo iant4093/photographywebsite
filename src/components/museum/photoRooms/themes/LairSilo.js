@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { GLSL_NOISE } from '../kit'
+import { CONSOLE_LAMPS, PLAIN_VERTEX, RACK_LAMPS } from './LairScreens'
+import { oneShader } from './roomShaders'
 
 // The light in the rocket's silo: the lamps' pools on the shaft wall, the
 // glow of the fire pit, and (LairLife) the exhaust of a test burn; and the
@@ -25,10 +27,7 @@ const AT = 'varying vec3 vAt; varying float vFacing; void main(){ vAt = position
 
 // Laid over the shaft's concrete: under and over every lamp a fan of light,
 // the pit's red creeping up from below, and with the burn the whole wall ablaze.
-export const shaftLightMaterial = () => new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, burn: { value: 0 }, warn: { value: 0 } },
-    vertexShader: AT,
-    fragmentShader: /* glsl */`uniform float time; uniform float burn; uniform float warn; varying vec3 vAt; varying float vFacing;
+const SHAFT_LIGHT = /* glsl */`uniform float time; uniform float burn; uniform float warn; varying vec3 vAt; varying float vFacing;
 ${GLSL_NOISE}
 float row(float dx, float dy) { float wide = 0.12 + 0.62 * abs(dy); return exp(-dx * dx / (wide * wide)) * exp(-abs(dy) * 0.62) * smoothstep(0.0, 0.25, abs(dy)); }
 void main() {
@@ -45,9 +44,7 @@ void main() {
     colour += mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.5, 0.14), smoothstep(8.0, -6.0, vAt.y) * roil * 1.4) * burn * smoothstep(17.0, -4.0, vAt.y) * (0.18 + 0.85 * roil);
     gl_FragColor = vec4(colour * wear, 1.0);
     #include <colorspace_fragment>
-}`,
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.BackSide, fog: false, toneMapped: false,
-})
+}`
 
 // A flared sleeve of fire round the rocket, from the pit up past the deck.
 export const EXHAUST = { low: -13, high: 7 }
@@ -57,10 +54,7 @@ export function exhaustGeometry() {
 }
 
 // `reach` is how far up it the fire climbs (0..1); tongues tear off its top.
-export const exhaustMaterial = () => new THREE.ShaderMaterial({
-    uniforms: { time: { value: 0 }, burn: { value: 0 }, reach: { value: 0 } },
-    vertexShader: AT,
-    fragmentShader: /* glsl */`uniform float time; uniform float burn; uniform float reach; varying vec3 vAt; varying float vFacing;
+const EXHAUST_FIRE = /* glsl */`uniform float time; uniform float burn; uniform float reach; varying vec3 vAt; varying float vFacing;
 ${GLSL_NOISE}
 void main() {
     float h = (vAt.y - ${EXHAUST.low.toFixed(1)}) / ${(EXHAUST.high - EXHAUST.low).toFixed(1)};
@@ -73,6 +67,14 @@ void main() {
     colour = mix(colour, vec3(1.0, 0.78, 0.36), smoothstep(0.45, 1.1, heat));
     gl_FragColor = vec4(colour * body * burn, 1.0);
     #include <colorspace_fragment>
-}`,
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false,
-})
+}`
+
+// The light laid over things here, one shader for all of it: the silo's, the
+// racks' activity lamps and the desks' keys (LairScreens).
+const laidLight = oneShader({ shaft: { vertex: AT, fragment: SHAFT_LIGHT }, exhaust: { vertex: AT, fragment: EXHAUST_FIRE }, racks: { vertex: PLAIN_VERTEX, fragment: RACK_LAMPS }, console: { vertex: PLAIN_VERTEX, fragment: CONSOLE_LAMPS } })
+const light = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }
+const numbers = (...names) => Object.fromEntries(names.map(name => [name, { value: 0 }]))
+export const shaftLightMaterial = () => laidLight('shaft', { ...light, side: THREE.BackSide, uniforms: numbers('time', 'burn', 'warn') })
+export const exhaustMaterial = () => laidLight('exhaust', { ...light, side: THREE.DoubleSide, uniforms: numbers('time', 'burn', 'reach') })
+export const rackLampMaterial = () => laidLight('racks', { ...light, uniforms: numbers('time', 'alarm'), userData: { batch: true } })
+export const consoleLampMaterial = map => laidLight('console', { ...light, uniforms: { ...numbers('time', 'alarm'), map: { value: map }, tone: { value: new THREE.Color('#ffffff') } }, userData: { batch: true } })

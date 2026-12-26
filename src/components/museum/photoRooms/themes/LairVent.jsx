@@ -2,7 +2,9 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { Glow, LightBeam, Particles, glowTexture, paintedTexture } from '../kit'
+import { Glow, LightBeam, glowTexture, paintedTexture, InstanceColors } from '../kit'
+import { RoomPaint } from './roomPaint'
+import { Specks } from './RoomPieces'
 import { VENT } from './LairRock'
 import { prefersReducedMotion, useDaylight, useSeason } from './roomAmbience'
 import { alarmLevel } from './LairSilo'
@@ -48,8 +50,8 @@ export function LairVent({ alarm, glow, quality, ambience }) {
     const day = useDaylight()
     const season = useSeason()
     const { sky, pool } = useMemo(() => ({
-        sky: new THREE.MeshBasicMaterial({ map: day.night > 0.5 ? stars() : clouds(), fog: false, side: THREE.DoubleSide }),
-        pool: new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#a8c6ff', transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
+        sky: new RoomPaint({ map: day.night > 0.5 ? stars() : clouds(), fog: false, side: THREE.DoubleSide }),
+        pool: new RoomPaint({ map: glowTexture(1.1), color: '#a8c6ff', transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }),
     }), [day])
     useEffect(() => () => { sky.dispose(); pool.dispose() }, [sky, pool])
     // Birds by day, bats by night, wheeling in the mouth of it: one pair of wings each.
@@ -58,7 +60,8 @@ export function LairVent({ alarm, glow, quality, ambience }) {
     const { wings, dark } = useMemo(() => {
         const wings = new THREE.BufferGeometry()
         wings.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.17, 0.2, 0, 0.09, 0, 0, -0.03, 0.2, 0, 0.09, 0.5, 0, -0.13, 0.1, 0, 0.0, 0, 0, 0.17, -0.2, 0, 0.09, 0, 0, -0.03, -0.2, 0, 0.09, -0.5, 0, -0.13, -0.1, 0, 0.0, 0.035, 0, 0.0, -0.035, 0, 0.0, 0, 0, -0.2], 3))
-        return { wings, dark: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, toneMapped: false, fog: false }) }
+        wings.computeVertexNormals()
+        return { wings, dark: new RoomPaint({ side: THREE.DoubleSide, toneMapped: false, fog: false }) }
     }, [])
     useEffect(() => () => { wings.dispose(); dark.dispose() }, [wings, dark])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), at: new THREE.Vector3(), turn: new THREE.Quaternion(), euler: new THREE.Euler(), size: new THREE.Vector3() }), [])
@@ -93,11 +96,11 @@ export function LairVent({ alarm, glow, quality, ambience }) {
     })
     return <group userData={{ dynamic: true }}>
         <mesh material={sky} position={[VENT.x, VENT.top - 0.6, VENT.z]} rotation={[Math.PI / 2, 0, 0]}><circleGeometry args={[2.6, 28]} /></mesh>
-        <instancedMesh ref={flock} args={[wings, dark, FLOCK]} frustumCulled={false} />
+        <instancedMesh ref={flock} args={[wings, dark, FLOCK]} frustumCulled={false}><InstanceColors count={FLOCK} /></instancedMesh>
         <LightBeam from={FROM} to={TO} radiusFrom={1.05} radiusTo={1.75} color={day.night > 0.5 ? '#7fa4ff' : '#c4dcff'} opacity={0.2} />
         <Glow position={[VENT.x, 10.6, VENT.z]} color="#9cc0ff" size={4.6} opacity={0.28} />
         <mesh material={pool} position={[TO[0], 0.014, TO[2]]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}><planeGeometry args={[5.2, 5.2]} /></mesh>
-        <Particles kind={season.snow ? 'snow' : 'dust'} count={quality === 'high' ? 130 : 50} low={[VENT.x - 1.4, 1.6, VENT.z - 1.4]} high={[VENT.x + 1.2, 12, VENT.z + 1.2]}
+        <Specks kind={season.snow ? 'snow' : 'dust'} count={quality === 'high' ? 130 : 50} low={[VENT.x - 1.4, 1.6, VENT.z - 1.4]} high={[VENT.x + 1.2, 12, VENT.z + 1.2]}
             size={season.snow ? 0.075 : 0.045} speed={season.snow ? 0.55 : 0.4} color="#eaf2ff" opacity={0.85} seed={29} />
     </group>
 }

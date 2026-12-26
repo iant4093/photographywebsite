@@ -3,16 +3,19 @@ import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, LightBeam, Particles, PhotoScreen, glowTexture, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
+import { GLSL_NOISE, Glow, PhotoScreen, glowTexture, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
+import { insideOut, RoomPaint } from './roomPaint'
+import { Pieces, Specks } from './RoomPieces'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { LairLife } from './LairLife'
-import { ALARM_SECONDS, alarmLevel, createAlarm, SHAFT_LAMPS, shaftLightMaterial } from './LairSilo'
+import { ALARM_SECONDS, alarmLevel, consoleLampMaterial, createAlarm, rackLampMaterial, SHAFT_LAMPS, shaftLightMaterial } from './LairSilo'
 import { LairMotion } from './LairMotion'
 import { AmmoCrates, CommandChair, WorkLight } from './LairProps'
-import { LAVA_END, lavaGeometry, lavaMaterial, lavaSpatter } from './LairLava'
+import { LAVA_END, lavaGeometry, lavaMaterial } from './LairLava'
+import { lavaSpatter } from './LairGeysers'
 import { CRACKS, lavaCrackMaterial, openVent, rockPush, rockSkin, rockSurface, stalactiteGeometry, VENT, ventGeometry } from './LairRock'
 import { LairVent } from './LairVent'
 import { createPair, PairPlaces } from './PairPlaces'
@@ -21,7 +24,7 @@ import { PhotoLight } from './PhotoLight'
 import { prefersReducedMotion, useSeason } from './roomAmbience'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
-import { CONSOLE_TILE, consoleLampMaterial, consoleTexture, MONITOR, rackLampMaterial } from './LairScreens'
+import { CONSOLE_TILE, consoleTexture, MONITOR } from './LairScreens'
 import { StaticBatch } from './LairReefBatch'
 import { wrapped } from './LairReefShapes'
 import { bezelGeometry, deskBackParts, deskDetails, deskGeometry, deskSlope, drumGeometry, keyboardTexture, onDesk, rackParts, torpedoFittings, torpedoHull, torpedoTexture } from './LairShapes'
@@ -618,10 +621,10 @@ function materials() {
         cable: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#0b0b0c', roughness: 0.55, metalness: 0.2 }), 'rubber', { grime: 0.25 }),
         // Valve handwheels: red paint, knocked about (lit by the room, not glowing).
         valve: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#a3170f', metalness: 0.45, roughness: 0.45 }), 'paintedMetal', { scale: 9, chips: 0.6, rust: 0.1 }),
-        warm: new THREE.MeshBasicMaterial({ color: '#ffd9a8', toneMapped: false }),
-        cyan: new THREE.MeshBasicMaterial({ color: '#38e8ff', toneMapped: false }),
-        red: new THREE.MeshBasicMaterial({ color: '#ff3020', toneMapped: false }),
-        amber: new THREE.MeshBasicMaterial({ color: '#ffa424', toneMapped: false }),
+        warm: new RoomPaint({ color: '#ffd9a8', toneMapped: false }),
+        cyan: new RoomPaint({ color: '#38e8ff', toneMapped: false }),
+        red: new RoomPaint({ color: '#ff3020', toneMapped: false }),
+        amber: new RoomPaint({ color: '#ffa424', toneMapped: false }),
     }
     return shared
 }
@@ -668,9 +671,9 @@ function beaconParts() {
     }, { color: false })
     texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping
     beacon = {
-        beam: new THREE.MeshBasicMaterial({ map: texture, color: '#ff3a1c', transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+        beam: new RoomPaint({ map: texture, color: '#ff3a1c', transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
             depthWrite: false, side: THREE.DoubleSide, toneMapped: false }),
-        dome: new THREE.MeshBasicMaterial({ color: DOME_DARK.clone(), toneMapped: false }),
+        dome: new RoomPaint({ color: DOME_DARK.clone(), toneMapped: false }),
         plane: new THREE.PlaneGeometry(8, 8),
         cap: new THREE.SphereGeometry(0.13, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
         foot: new THREE.CylinderGeometry(0.15, 0.17, 0.1, 14),
@@ -973,9 +976,9 @@ function Cave({ theme, alarm, ambience }) {
         <mesh renderOrder={2} geometry={geometries.end} material={wall} position={[0, 4.6, 1.5]} rotation={[0, Math.PI, 0]} />
         <mesh renderOrder={2} geometry={geometries.ceiling} material={ceiling} position={[0, theme.height + 0.4, -13]} rotation={[Math.PI / 2, 0, 0]} />
         <mesh renderOrder={2} geometry={geometries.vent} material={ceiling} />
-        {spikes.map((spike, index) => <Instances key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
-        <Instances geometry={boulder} material={hotRock} items={boulders} />
-        <Instances geometry={column} material={columnRock} items={columns} />
+        {spikes.map((spike, index) => <Pieces key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
+        <Pieces geometry={boulder} material={hotRock} items={boulders} />
+        <Pieces geometry={column} material={columnRock} items={columns} />
     </group>
 }
 
@@ -1003,7 +1006,7 @@ const emblemTexture = () => signTexture('lair-emblem', 512, 512, (context, width
 function Seal({ pair }) {
     const reduced = useMemo(() => prefersReducedMotion(), [])
     const ring = useRef(null)
-    const material = useMemo(() => new THREE.MeshBasicMaterial({ map: emblemTexture(), transparent: true, opacity: 0, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), [])
+    const material = useMemo(() => new RoomPaint({ map: emblemTexture(), transparent: true, opacity: 0, toneMapped: false, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }), [])
     useEffect(() => () => material.dispose(), [material])
     useFrame((_, delta) => {
         const { charge } = pair
@@ -1021,7 +1024,7 @@ function Seal({ pair }) {
 function MonitorLight() {
     const { sides, screens } = useMemo(() => {
         const plane = (w, d, x, z) => new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2).translate(x, 0.016, z)
-        const light = (color, opacity) => new THREE.MeshBasicMaterial({ map: glowTexture(1.3), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
+        const light = (color, opacity) => new RoomPaint({ map: glowTexture(1.3), color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
         return { sides: mergeGeometries([-1, 1].flatMap(side => [plane(4.6, 6.4, side * 5.6, -20.6), plane(3, 4, side * 7.6, -19.4)])), screens: light('#35d0a8', 0.3) }
     }, [])
     useEffect(() => () => { for (const item of [sides, screens]) item.dispose() }, [sides, screens])
@@ -1099,7 +1102,7 @@ function Deck({ ambience }) {
         <mesh geometry={grilles} material={vent} position={[0, 0.009, 0]} />
         {/* The lair's seal, inlaid in the floor before the console. */}
         <mesh position={[0, 0.012, -8]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[4.2, 4.2]} />
-            <meshBasicMaterial map={emblem} transparent opacity={0.85} toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>
+            <roomPaint map={emblem} transparent opacity={0.85} toneMapped={false} depthWrite={false} blending={THREE.AdditiveBlending} /></mesh>
         {/* Lines of light inlaid in the deck, ringing the command station. */}
         <mesh material={cyan} position={[0, 0.01, -14.6]} rotation={[-Math.PI / 2, 0, 0]}>
             <ringGeometry args={[4.56, 4.62, 64, 1, Math.PI + 0.3, Math.PI - 0.6]} />
@@ -1163,7 +1166,7 @@ function LavaChannels({ theme, quality, alarm, ambience }) {
             {/* Lava light thrown up the cave wall. */}
             <mesh position={[side * (half - 0.35), 2.6, middle]} rotation={[0, -side * Math.PI / 2, 0]} userData={{ dynamic: true }}>
                 <planeGeometry args={[length, 5.4]} />
-                <meshBasicMaterial map={wallGlow()} color="#ff5a1a" transparent opacity={0.13} blending={THREE.AdditiveBlending}
+                <roomPaint map={wallGlow()} color="#ff5a1a" transparent opacity={0.13} blending={THREE.AdditiveBlending}
                     depthWrite={false} toneMapped={false} />
             </mesh>
             {rails.filter(rail => Math.sign(rail.x) === side).map(rail => <group key={rail.z}>
@@ -1179,13 +1182,13 @@ function LavaChannels({ theme, quality, alarm, ambience }) {
             <group userData={{ dynamic: true }}>
                 {[-2, -6.5, -11, -15.5, -19].map(z => <Glow key={z} position={[side * (half - 1.1), 0.4, z]} color="#ff5a14" size={5} opacity={0.17} />)}
             </group>
-            <Particles kind="ember" count={quality === 'high' ? 180 : 60} low={[side * (half - 2), -0.2, LAVA_END + 0.3]} high={[side * (half - 0.1), 7, -1]}
+            <Specks kind="ember" count={quality === 'high' ? 180 : 60} low={[side * (half - 2), -0.2, LAVA_END + 0.3]} high={[side * (half - 0.1), 7, -1]}
                 size={0.06} speed={0.9} color="#ffb24a" colorB="#ff3a10" seed={side > 0 ? 7 : 8} />
             {/* Heat haze: slow, smoky puffs off the lava. */}
-            <Particles kind="ember" count={quality === 'high' ? 40 : 14} low={[side * (half - 2), 0, LAVA_END + 0.3]} high={[side * (half - 0.2), 5, -1]}
+            <Specks kind="ember" count={quality === 'high' ? 40 : 14} low={[side * (half - 2), 0, LAVA_END + 0.3]} high={[side * (half - 0.2), 5, -1]}
                 size={1.1} speed={0.25} color="#5a4038" opacity={0.16} additive={false} seed={side > 0 ? 17 : 18} />
         </group>)}
-        <Instances geometry={post} material={steel} items={posts} />
+        <Pieces geometry={post} material={steel} items={posts} />
     </group>
 }
 
@@ -1201,7 +1204,7 @@ function Silo({ quality, ambience }) {
         const concrete = concreteTexture()
         const rocket = rocketTexture()
         return {
-            shaft: new THREE.MeshStandardMaterial({ map: concrete, ...reliefMaps(concrete, { strength: 2.4, roughness: [0.95, 0.75] }), side: THREE.BackSide, color: '#b0a8a0' }),
+            shaft: new THREE.MeshStandardMaterial({ map: concrete, ...reliefMaps(concrete, { strength: 2.4, roughness: [0.95, 0.75] }), color: '#b0a8a0' }),
             rocketMaterial: new THREE.MeshStandardMaterial({ map: rocket, ...reliefMaps(rocket, { strength: 0.8, roughness: [0.55, 0.35] }), metalness: 0.25 }),
         }
     }, [])
@@ -1218,6 +1221,8 @@ function Silo({ quality, ambience }) {
         rocketMaterial.emissive.setRGB(0.3 * ambience.burn + 0.2 * ambience.warn, 0.07 * ambience.burn, 0.008 * ambience.burn)
     })
     const shaftGeometry = useMemo(() => scaleUV(new THREE.CylinderGeometry(radius, radius, 32, 48, 1, true), 8, 7), [radius])
+    // (Seen from inside.)
+    const shaftWall = useMemo(() => insideOut(shaftGeometry), [shaftGeometry])
     // Ribs ring the shaft except across the opening into the room.
     const rib = useMemo(() => new THREE.TorusGeometry(radius - 0.15, 0.14, 6, 40, Math.PI * 2 - 1.5).rotateZ(0.75), [radius])
     const rocket = useMemo(() => {
@@ -1279,24 +1284,24 @@ function Silo({ quality, ambience }) {
     ]), [])
     const frame = useMemo(() => scaleUV(new THREE.PlaneGeometry(1.0, 7.8), 1, 7.8 / 0.42 / 2.4), [])
     return <group>
-        <mesh geometry={shaftGeometry} material={shaft} position={[cx, 0, cz]} />
+        <mesh geometry={shaftWall} material={shaft} position={[cx, 0, cz]} />
         <mesh geometry={shaftGeometry} material={wash} position={[cx, 0, cz]} scale={[0.985, 1, 0.985]} renderOrder={1} />
         {/* Ribs ringing the shaft. */}
         {[-6, 0, 6, 12].map(y => <mesh key={y} geometry={rib} material={darkSteel} position={[cx, y, cz]} rotation={[Math.PI / 2, 0, 0]} />)}
         {/* The fire pit far below, and its glow rising up the shaft. */}
         <mesh position={[cx, -13, cz]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[radius, 32]} />
-            <meshBasicMaterial color="#ff5a14" toneMapped={false} /></mesh>
+            <roomPaint color="#ff5a14" toneMapped={false} /></mesh>
         <Glow position={[cx, -7, cz]} color="#ff6a1a" size={16} opacity={0.55} />
         <Glow position={[cx, 1, cz]} color="#ff8a3a" size={10} opacity={0.18} />
         <group position={[cx, -9.6, cz]}>
             <mesh geometry={rocket} material={rocketMaterial} />
-            <Instances geometry={fin} material={rocketMaterial} items={fins} />
+            <Pieces geometry={fin} material={rocketMaterial} items={fins} />
         </group>
         <mesh geometry={gantry} material={steel} />
-        <Instances geometry={lamp} material={warm} items={lamps} />
-        <Instances geometry={cage} material={darkSteel} items={lamps} />
+        <Pieces geometry={lamp} material={warm} items={lamps} />
+        <Pieces geometry={cage} material={darkSteel} items={lamps} />
         <mesh material={red} position={[cx - 3, 15.1, cz]}><sphereGeometry args={[0.18, 12, 8]} /></mesh>
-        <Particles kind="ember" count={quality === 'high' ? 50 : 18} low={[cx - 4, -12, cz - 4]} high={[cx + 3, 14, cz + 4]}
+        <Specks kind="ember" count={quality === 'high' ? 50 : 18} low={[cx - 4, -12, cz - 4]} high={[cx + 3, 14, cz + 4]}
             size={1.6} speed={0.35} color="#6a5850" opacity={0.18} additive={false} seed={29} />
         {/* The opening: steel posts, a lintel and hazard paint. */}
         {[-9.0, -13.8].map(z => <group key={z}>
@@ -1475,7 +1480,7 @@ function ServerRacks({ alarm }) {
             <Glow position={[0, 1.2, 0.9]} color="#5fd8ff" size={3.4} opacity={0.08} />
         </group>)}
         {/* Each run of racks: frame posts between the cabinets, a kick plate, and the ends. */}
-        <Instances geometry={post} material={darkSteel} items={posts} />
+        <Pieces geometry={post} material={darkSteel} items={posts} />
         <Extinguishers darkSteel={darkSteel} />
     </group>
 }
@@ -1501,7 +1506,7 @@ function Barrels() {
         result.push({ position: [-7.3, 0.44, -5.75], rotation: [0, 1, 0], color: '#a8331f' }, { position: [7.3, 0.44, -5.75], rotation: [0, 2, 0], color: '#e0b028' })
         return result
     }, [])
-    return <Instances geometry={geometry} material={material} items={items} />
+    return <Pieces geometry={geometry} material={material} items={items} />
 }
 
 // The great screen shows the photo whole, whatever its shape. What that leaves
@@ -1582,7 +1587,7 @@ function MonitorWall({ screen, photo, portal, alarm }) {
     return <group>
         {/* The great screen, a heavy frame and its cabinet. */}
         <mesh material={panel} position={[cx, cy, cz - 0.18]}><boxGeometry args={[11.8, 7.2, 0.3]} /></mesh>
-        <mesh position={[cx, cy, cz - 0.02]}><planeGeometry args={[11.6, 6.5]} /><meshBasicMaterial color="#020306" /></mesh>
+        <mesh position={[cx, cy, cz - 0.02]}><planeGeometry args={[11.6, 6.5]} /><roomPaint color="#020306" /></mesh>
         <group position={[cx, cy, cz]}>
             <PhotoScreen photo={photo} width={screen.width} height={screen.height} portal={portal}
                 effect={PLAIN} />
@@ -1591,7 +1596,7 @@ function MonitorWall({ screen, photo, portal, alarm }) {
         {/* Its light in the air round it: from behind, never across the picture. */}
         <group userData={{ dynamic: true }}><Glow position={[cx, cy, cz - 0.4]} color={photo?.tint ?? '#9fd8ff'} size={24} opacity={0.16} softness={2.4} /></group>
         <mesh geometry={bank.geometry} material={bank.material} />
-        {bezels.map(bezel => <Instances key={bezel.geometry.uuid} geometry={bezel.geometry} material={darkSteel} items={bezel.items} />)}
+        {bezels.map(bezel => <Pieces key={bezel.geometry.uuid} geometry={bezel.geometry} material={darkSteel} items={bezel.items} />)}
         {/* Cabinets under the wall, with a lit kick strip and hazard-painted toe. */}
         {cabinets.map(({ x, z, width, height, rotation, toe }) => <group key={`${x},${z}`} position={[x, 0, z]} rotation={[0, rotation, 0]}>
             <mesh material={panel} position={[0, height / 2, -0.35]}><boxGeometry args={[width, height, 1.0]} /></mesh>
@@ -1665,16 +1670,16 @@ function Console({ alarm, scope, active }) {
         <WorkLight position={[-3.2, 0, -16.8]} yaw={0.85} darkSteel={darkSteel} warm={warm} />
         <mesh position={[-1.7, 0.014, -15.7]} rotation={[-Math.PI / 2, 0, -0.85]} renderOrder={2}>
             <planeGeometry args={[3.2, 4.2]} />
-            <meshBasicMaterial map={glowTexture(1.3)} color="#ffb070" transparent opacity={0.5} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            <roomPaint map={glowTexture(1.3)} color="#ffb070" transparent opacity={0.5} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
         </mesh>
         <mesh position={[-1.2, 0.7, -14.875]} rotation={[0, Math.PI, 0]} renderOrder={2}>
             <planeGeometry args={[3.4, 1.4]} />
-            <meshBasicMaterial map={glowTexture(1.2)} color="#ffb070" transparent opacity={0.42} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            <roomPaint map={glowTexture(1.2)} color="#ffb070" transparent opacity={0.42} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
         </mesh>
         {/* The service lamps' spill on the deck behind each desk. */}
         {DESKS.map(([x, z, width, rotation]) => <mesh key={x} position={[x - Math.sin(rotation) * 0.9, 0.012, z - Math.cos(rotation) * 0.9]} rotation={[-Math.PI / 2, 0, rotation]} renderOrder={2}>
             <planeGeometry args={[width + 0.6, 1.4]} />
-            <meshBasicMaterial map={glowTexture(1.4)} color="#ff9a3a" transparent opacity={0.24} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            <roomPaint map={glowTexture(1.4)} color="#ff9a3a" transparent opacity={0.24} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
         </mesh>)}
         <BigRedButton alarm={alarm} scope={scope} active={active} red={red} panel={panel} />
         <AlarmLighting alarm={alarm} consoleTop={top} />
@@ -1773,7 +1778,7 @@ function BlastDoor() {
         </group>)}
         <mesh position={[0, 2.6, 0.13]} rotation={[0, 0, Math.PI]}>
             <planeGeometry args={[7, 5.2]} />
-            <meshBasicMaterial map={wallGlow()} color="#ffb070" transparent opacity={0.34} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            <roomPaint map={wallGlow()} color="#ffb070" transparent opacity={0.34} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
         </mesh>
         <Glow position={[0, 6.3, 0.4]} color="#ff2a1a" size={1.4} opacity={0.6} />
     </group>
@@ -1827,14 +1832,14 @@ function Foreground() {
     const stud = useMemo(() => new THREE.CircleGeometry(0.06, 12), [])
     return <group>
         {[-1, 1].map(side => <mesh key={side} geometry={lines} material={paint} position={[side * 2.8, 0.007, -6.05]} rotation={[-Math.PI / 2, 0, 0]} />)}
-        <Instances geometry={stud} material={amber} items={studs} />
+        <Pieces geometry={stud} material={amber} items={studs} />
         {/* The torpedo trolley, its nose toward the screen. */}
         <group position={[-5.4, 0, -6.8]}>
             <mesh geometry={trolley} material={panel} />
             <mesh material={hazard} position={[0, 0.47, 1.452]}><planeGeometry args={[0.9, 0.06]} /></mesh>
             <mesh geometry={pads} material={rubber} />
             <mesh geometry={straps} material={darkSteel} />
-            <Instances geometry={wheel} material={rubber} items={wheels} />
+            <Pieces geometry={wheel} material={rubber} items={wheels} />
             <group position={[0, 1.02, 0]}>
                 <mesh geometry={torpedo} material={torpedoMaterial} />
                 <mesh geometry={hull} material={skin} />
@@ -1903,7 +1908,7 @@ function ExitWall() {
         </group>)}
         <mesh material={darkSteel} position={[0, 7.05, 0.05]}><boxGeometry args={[3.4, 0.7, 0.1]} /></mesh>
         <mesh position={[0, 7.05, -0.01]} rotation={[0, Math.PI, 0]}><planeGeometry args={[3.2, 0.6]} />
-            <meshBasicMaterial map={sign} toneMapped={false} /></mesh>
+            <roomPaint map={sign} toneMapped={false} /></mesh>
         <Glow position={[0, 7.05, -0.3]} color="#ff5a2a" size={3.4} opacity={0.18} />
     </group>
 }
@@ -1940,7 +1945,7 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
         <ExitWall />
         </StaticBatch>
         <CommandChair scope={world} active={visible} position={CHAIR} rotation={0.69} alarm={alarm} />
-        <Particles kind="dust" count={quality === 'high' ? 260 : 100} low={[-8, 0.5, -24]} high={[8, 8, -2]} size={0.035} speed={0.4}
+        <Specks kind="dust" count={quality === 'high' ? 260 : 100} low={[-8, 0.5, -24]} high={[8, 8, -2]} size={0.035} speed={0.4}
             color="#ffcf9a" opacity={0.45} seed={4} />
         {season.festive && <Suspense fallback={null}><LairFestive desk={DESKS[2]} torpedo={TORPEDO} alarm={alarm} /></Suspense>}
         <PairPlaces room="lair" pair={ambience.pair} color="#ff7a2a" active={visible} onFull={() => playMuseumSound('beeps', { at: [0, 1, -8], volume: 0.7 })} />

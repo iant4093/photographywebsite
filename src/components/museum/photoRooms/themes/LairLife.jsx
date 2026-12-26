@@ -4,7 +4,9 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { playMuseumSound } from '../../museumSound'
-import { InstanceColors, Particles, surfaceDetail } from '../kit'
+import { InstanceColors, surfaceDetail } from '../kit'
+import { RoomPaint } from './roomPaint'
+import { Specks } from './RoomPieces'
 import { CART, cartAlong, swingLoad } from './LairCart'
 import { JETS, lavaGeysers } from './LairGeysers'
 import { alarmLevel, exhaustGeometry, exhaustMaterial } from './LairSilo'
@@ -117,7 +119,7 @@ function Gondola({ life, active, festive }) {
             },
             // Painted steel, chipped and oily (the detail rides with the moving car).
             material: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.5 }), 'paintedMetal', { local: true }),
-            glass: new THREE.MeshBasicMaterial({ color: '#ffb02a', toneMapped: false }),
+            glass: new RoomPaint({ color: '#ffb02a', toneMapped: false }),
         }
     }, [])
     useLayoutEffect(() => () => { body.trolley.dispose(); body.car.dispose(); material.dispose(); glass.dispose() }, [body, material, glass])
@@ -289,7 +291,7 @@ function FestiveLights() {
     }, [])
     const materials = useMemo(() => ({
         wire: new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.7 }),
-        bulb: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
+        bulb: new RoomPaint({ color: '#ffffff', toneMapped: false }),
     }), [])
     useLayoutEffect(() => () => { wire.dispose(); bulb.dispose(); materials.wire.dispose(); materials.bulb.dispose() }, [wire, bulb, materials])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), colour: new THREE.Color(), base: BULB_COLOURS.map(colour => new THREE.Color(colour)), next: 0 }), [])
@@ -396,7 +398,7 @@ export function LairLife({ world, visible, ambience, quality }) {
         <primitive object={dust} />
         <Steam life={life} active={visible} moment={moment} />
         {/* What hisses softly all day: two joints that never quite seal. */}
-        {LEAKS.map(([x, y, z], index) => <Particles key={index} kind="ember" count={quality === 'high' ? 22 : 10} low={[x - 0.06, y, z - 0.06]} high={[x + 0.06, y + 1.7, z + 0.06]} size={0.5} speed={0.75}
+        {LEAKS.map(([x, y, z], index) => <Specks key={index} kind="ember" count={quality === 'high' ? 22 : 10} low={[x - 0.06, y, z - 0.06]} high={[x + 0.06, y + 1.7, z + 0.06]} size={0.5} speed={0.75}
             color="#cfc4ba" opacity={0.17} additive={false} seed={61 + index} />)}
         <Gondola life={life} active={visible} festive={season.festive} />
         <TestBurn life={life} active={visible} ambience={ambience} />

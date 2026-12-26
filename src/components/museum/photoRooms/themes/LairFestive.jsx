@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { InstanceColors, seeded, signTexture, surfaceDetail } from '../kit'
+import { RoomPaint } from './roomPaint'
 import { bodyGeometry, prefersReducedMotion } from './roomAmbience'
 import { alarmLevel } from './LairSilo'
 import { whiteDot } from './LairReefShapes'
@@ -97,8 +98,8 @@ export default function LairFestive({ desk: [x, z, , turn], torpedo, alarm }) {
         tree: treeParts(), bow: bowParts(), bulb: new THREE.SphereGeometry(0.017, 8, 6),
         // (The gondola's own finish, so it is the same shader.)
         paint: surfaceDetail(new THREE.MeshStandardMaterial({ map: whiteDot(), vertexColors: true, metalness: 0.15, roughness: 0.5 }), 'paintedMetal', { local: true }),
-        glow: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
-        label: new THREE.MeshBasicMaterial({ color: '#b8b0a0', side: THREE.DoubleSide, map: signTexture('lair-gift-label', 256, 128, (context, width, height) => {
+        glow: new RoomPaint({ color: '#ffffff', toneMapped: false }),
+        label: new RoomPaint({ color: '#b8b0a0', side: THREE.DoubleSide, map: signTexture('lair-gift-label', 256, 128, (context, width, height) => {
             context.fillStyle = '#f2e6c8'
             context.fillRect(0, 0, width, height)
             context.fillStyle = '#7a1414'

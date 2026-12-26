@@ -1,5 +1,7 @@
 import * as THREE from 'three'
-import { seeded } from '../kit'
+import { GLSL_NOISE, seeded } from '../kit'
+import { BUBBLES, LAVA_END, SPATTER_FRAGMENT, SPATTER_VERTEX } from './LairLava'
+import { oneShader } from './roomShaders'
 
 // While the lava surges (LairLife), the pressure finds a way out: one after
 // another, jets burst from the trenches, climb, slow, and fall back as heavy
@@ -11,24 +13,7 @@ export const JETS = [[1, -11.8, 1.2, 4.6], [-1, -5.0, 3.0, 3.6], [1, -4.6, 4.6, 
 export const JET_SECONDS = 2.6
 export const GRAVITY = 7.4
 
-export function lavaGeysers(drops) {
-    const random = seeded(57)
-    const count = JETS.length * drops
-    const jet = new Float32Array(count * 4)
-    const drop = new Float32Array(count * 4)
-    for (let index = 0; index < count; index += 1) {
-        const [side, z, start, high] = JETS[Math.floor(index / drops)]
-        jet.set([side * 10.0, z, start, Math.sqrt(2 * GRAVITY * high)], index * 4)
-        // When in the jet it leaves, which way it leans, how far, and how big.
-        drop.set([(index % drops) / drops, random() * Math.PI * 2, random(), random()], index * 4)
-    }
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3))
-    geometry.setAttribute('jet', new THREE.BufferAttribute(jet, 4))
-    geometry.setAttribute('drop', new THREE.BufferAttribute(drop, 4))
-    const material = new THREE.ShaderMaterial({
-        uniforms: { age: { value: -1 }, only: { value: -1 }, pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) } },
-        vertexShader: /* glsl */`attribute vec4 jet; attribute vec4 drop; uniform float age; uniform float only; uniform float pixelRatio; varying float vHeat; varying float vSeed; varying vec2 vWay;
+const JET_VERTEX = /* glsl */`attribute vec4 jet; attribute vec4 drop; uniform float age; uniform float only; uniform float pixelRatio; varying float vHeat; varying float vSeed; varying vec2 vWay;
 void main() {
     // It bursts out hard, throbs and dies away.
     float when = drop.x * ${JET_SECONDS.toFixed(1)};
@@ -49,8 +34,8 @@ void main() {
     vWay = way / max(length(way), 0.001) * min(length(way) * 0.2, 0.86);
     gl_Position = alive > 0.5 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);
     gl_PointSize = (0.1 + 0.11 * drop.z * drop.w) * pixelRatio * 620.0 / max(-mv.z, 0.5);
-}`,
-        fragmentShader: /* glsl */`varying float vHeat; varying float vSeed; varying vec2 vWay;
+}`
+const JET_FRAGMENT = /* glsl */`varying float vHeat; varying float vSeed; varying vec2 vWay;
 void main() {
     vec2 p = (gl_PointCoord - 0.5) * vec2(2.0, -2.0);
     float stretch = length(vWay);
@@ -66,11 +51,45 @@ void main() {
     colour *= 1.0 - 0.6 * smoothstep(0.62, 0.95, r);
     gl_FragColor = vec4(colour, smoothstep(1.0, 0.82, r));
     #include <colorspace_fragment>
-}`, transparent: true, depthWrite: false, fog: false, toneMapped: false,
-    })
+}`
+// (By the same shader as the little drops each bubble throws up as it bursts.)
+const dropShader = oneShader({ jet: { vertex: JET_VERTEX, fragment: JET_FRAGMENT }, spatter: { vertex: SPATTER_VERTEX, fragment: SPATTER_FRAGMENT } }, { libraries: [GLSL_NOISE, BUBBLES], culled: true })
+const ratio = () => ({ value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) })
+
+export function lavaGeysers(drops) {
+    const random = seeded(57)
+    const count = JETS.length * drops
+    const jet = new Float32Array(count * 4)
+    const drop = new Float32Array(count * 4)
+    for (let index = 0; index < count; index += 1) {
+        const [side, z, start, high] = JETS[Math.floor(index / drops)]
+        jet.set([side * 10.0, z, start, Math.sqrt(2 * GRAVITY * high)], index * 4)
+        // When in the jet it leaves, which way it leans, how far, and how big.
+        drop.set([(index % drops) / drops, random() * Math.PI * 2, random(), random()], index * 4)
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3))
+    geometry.setAttribute('jet', new THREE.BufferAttribute(jet, 4))
+    geometry.setAttribute('drop', new THREE.BufferAttribute(drop, 4))
+    const material = dropShader('jet', { transparent: true, depthWrite: false, uniforms: { age: { value: -1 }, only: { value: -1 }, pixelRatio: ratio() } })
     const points = new THREE.Points(geometry, material)
     points.frustumCulled = false
     points.renderOrder = 6
     points.visible = false
+    return points
+}
+
+// Droplets thrown up as each bubble bursts, falling back into the melt.
+export function lavaSpatter(perBubble = 9) {
+    const random = seeded(77)
+    const drops = []
+    for (const side of [-1, 1]) for (let id = Math.floor(LAVA_END / 1.5); id <= 0; id += 1) for (let k = 0; k < perBubble; k += 1) drops.push(id, side, random(), random())
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(drops.length / 4 * 3), 3))
+    geometry.setAttribute('drop', new THREE.Float32BufferAttribute(drops, 4))
+    const material = dropShader('spatter', { transparent: true, depthWrite: false, uniforms: { time: { value: 0 }, pixelRatio: ratio() } })
+    const points = new THREE.Points(geometry, material)
+    points.frustumCulled = false
+    points.renderOrder = 5
     return points
 }

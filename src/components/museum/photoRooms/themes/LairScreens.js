@@ -158,12 +158,12 @@ gl_FragColor.rgb *= mix(calm, 1.0, alarm) * (tint.r < 0.2 ? 0.3 : 1.0);
     #include <colorspace_fragment>
 }`
 
-const PLAIN_VERTEX = 'varying vec2 vUv; varying float vSide; void main(){ vUv = uv; vSide = sign((modelMatrix * vec4(position, 1.0)).x); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+export const PLAIN_VERTEX = 'varying vec2 vUv; varying float vSide; void main(){ vUv = uv; vSide = sign((modelMatrix * vec4(position, 1.0)).x); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
 
 // Activity lamps over the racks' fronts (three racks of the front's UVs, see
 // ServerRacks): power lamps steady, drives and links chattering in bursts as
 // jobs pass from rack to rack, and here and there a fault.
-const RACK_LAMPS = /* glsl */`
+export const RACK_LAMPS = /* glsl */`
 uniform float time; uniform float alarm; varying vec2 vUv; varying float vSide;
 ${GLSL_NOISE}
 void main() {
@@ -201,8 +201,6 @@ void main() {
     gl_FragColor = vec4(colour, 1.0);
     #include <colorspace_fragment>
 }`
-export const rackLampMaterial = () => new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, alarm: { value: 0 } }, vertexShader: PLAIN_VERTEX, fragmentShader: RACK_LAMPS,
-    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, userData: { batch: true } })
 
 // The control desks: modules side by side, each a plate of its own with
 // square keys, toggles under lamps, faders or a dial, labelled and lit.
@@ -273,7 +271,7 @@ export const CONSOLE_TILE = 1.15
 
 // The keys and lamps that are at work: patches of the desk's own picture
 // brighten and go, each cell when it pleases, a run of them now and then.
-const CONSOLE_LAMPS = /* glsl */`
+export const CONSOLE_LAMPS = /* glsl */`
 uniform sampler2D map; uniform float time; uniform vec3 tone; uniform float alarm; varying vec2 vUv; varying float vSide;
 ${GLSL_NOISE}
 void main() {
@@ -292,5 +290,3 @@ void main() {
     gl_FragColor = vec4(colour, 1.0);
     #include <colorspace_fragment>
 }`
-export const consoleLampMaterial = map => new THREE.ShaderMaterial({ uniforms: { map: { value: map }, time: { value: 0 }, alarm: { value: 0 }, tone: { value: new THREE.Color('#ffffff') } },
-    vertexShader: PLAIN_VERTEX, fragmentShader: CONSOLE_LAMPS, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, userData: { batch: true } })
