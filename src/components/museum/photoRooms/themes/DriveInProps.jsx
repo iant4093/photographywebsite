@@ -283,31 +283,10 @@ export function LeaderOverlay({ width, height, reelStart }) {
 // The booth's lot-side window: the lamp-lit room inside and the feed reel
 // turning. Changing the reel spins it off fast, stops it, and starts it again.
 
-const reelFace = () => signTexture('drivein-reel', 256, 256, (context, size) => {
-    const c = size / 2
-    const disc = (radius, colour) => { context.fillStyle = colour; context.beginPath(); context.arc(c, c, radius, 0, Math.PI * 2); context.fill() }
-    context.clearRect(0, 0, size, size)
-    disc(122, '#b9bdc0')
-    context.strokeStyle = '#7d8286'
-    context.lineWidth = 5
-    context.beginPath(); context.arc(c, c, 119, 0, Math.PI * 2); context.stroke()
-    // Five lightening holes, then the wound film behind the flange showing through them.
-    context.globalCompositeOperation = 'destination-out'
-    for (let hole = 0; hole < 5; hole += 1) {
-        const angle = hole / 5 * Math.PI * 2
-        context.beginPath(); context.arc(c + Math.cos(angle) * 72, c + Math.sin(angle) * 72, 30, 0, Math.PI * 2); context.fill()
-    }
-    context.globalCompositeOperation = 'destination-over'
-    disc(96, '#3b2a1d')
-    context.globalCompositeOperation = 'source-over'
-    disc(22, '#55595c')
-    disc(8, '#141414')
-})
-
 export function ReelWindow({ position, rotationY = Math.PI / 2, trim, reelStart }) {
-    const room = useMemo(() => SIGNS.plane('booth', 0.86, 0.66), [])
+    const [room, reel] = useMemo(() => [SIGNS.plane('booth', 0.86, 0.66), SIGNS.plane('reel', 0.54, 0.54)], [])
     const inside = useMemo(() => new THREE.MeshBasicMaterial({ map: SIGNS.texture, toneMapped: false }), [])
-    const face = useMemo(() => new THREE.MeshBasicMaterial({ map: reelFace(), transparent: true, toneMapped: false, color: '#d8cdb8', depthWrite: false }), [])
+    const face = useMemo(() => new THREE.MeshBasicMaterial({ map: SIGNS.texture, transparent: true, toneMapped: false, color: '#d8cdb8', depthWrite: false }), [])
     const glow = useMemo(() => glowSprite('#ffc98a'), [])
     useLayoutEffect(() => () => { inside.dispose(); face.dispose(); glow.dispose() }, [inside, face, glow])
     const spinner = useRef(null)
@@ -320,7 +299,7 @@ export function ReelWindow({ position, rotationY = Math.PI / 2, trim, reelStart 
     const bar = (key, at, size) => <mesh key={key} material={trim} position={at}><boxGeometry args={size} /></mesh>
     return <group position={position} rotation={[0, rotationY, 0]}>
         <mesh material={inside} geometry={room} position={[0, 0, 0.006]} />
-        <mesh ref={spinner} material={face} position={[-0.12, 0.02, 0.016]} renderOrder={2}><planeGeometry args={[0.54, 0.54]} /></mesh>
+        <mesh ref={spinner} geometry={reel} material={face} position={[-0.12, 0.02, 0.016]} renderOrder={2} />
         {bar('top', [0, 0.365, 0.03], [1.0, 0.07, 0.06])}
         {bar('bottom', [0, -0.365, 0.03], [1.0, 0.07, 0.06])}
         {bar('left', [-0.465, 0, 0.03], [0.07, 0.8, 0.06])}

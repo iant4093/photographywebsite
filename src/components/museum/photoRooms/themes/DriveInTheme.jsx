@@ -368,13 +368,6 @@ const screenPanelTexture = () => paintedTexture('drivein-screen-panel', 512, (co
 
 
 
-const puddleAlpha = () => paintedTexture('drivein-puddle-rim', 128, (context, size) => {
-    const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-    for (const [at, alpha] of [[0, 1], [0.4, 0.85], [0.75, 0.376], [1, 0]]) gradient.addColorStop(at, `rgba(255, 255, 255, ${alpha})`)
-    context.clearRect(0, 0, size, size)
-    context.fillStyle = gradient
-    context.fillRect(0, 0, size, size)
-})
 
 // ------------------------------------------------------------------- screen
 
@@ -815,10 +808,10 @@ function Puddles({ puddles, mirrored }) {
         const uv = result.getAttribute('uv')
         for (let index = 0; index < position.count; index += 1) uv.setXY(index, position.getX(index) / 1.4 + 0.5, position.getY(index) / 1.4 + 0.5)
         result.rotateX(-Math.PI / 2)
-        return result
+        return SIGNS.fit(result, 'rim')
     }, [])
     const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#163838', roughness: 0.06, metalness: 1, envMap: nightEnvironment(), envMapIntensity: mirrored ? 0.25 : 0.9, // (The mirror laid over them brings the sky.)
-        map: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [mirrored])
+        map: SIGNS.texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [mirrored])
     const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.012, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
     return <Instances geometry={geometry} material={material} items={items} />
 }
@@ -1014,27 +1007,18 @@ const LAMP_HEADS = DRIVE_IN_LAMPS.map(([x, z, angle]) => [x + Math.cos(angle) * 
 const MIRRORED = [{ position: [6.6, 1.55, 0.1], width: 5.6, height: 1.1, axis: 'z', colour: '#ffbf7a', power: 1.1 }, { position: [6.6, 4.4, 1.7], width: 3.6, height: 0.9, axis: 'z', colour: '#ff4f7a', power: 1 },
     { position: [0, 5.2, 0.4], width: 1.3, height: 0.7, axis: 'z', colour: '#fff1cf', power: 1 }, { position: [-23.4, 6, 3.2], width: 5, height: 4.4, axis: 'z', colour: '#ff9ac0', power: 0.7 }]
 
-const plaidTexture = () => paintedTexture('drivein-plaid', 256, context => {
-    context.fillStyle = '#b8322c'
-    context.fillRect(0, 0, 256, 256)
-    for (let index = 0; index < 8; index += 1) {
-        context.fillStyle = index % 2 ? 'rgba(20,24,40,0.55)' : 'rgba(250,240,220,0.35)'
-        context.fillRect(index * 32 + 4, 0, index % 2 ? 14 : 5, 256)
-        context.fillRect(0, index * 32 + 4, 256, index % 2 ? 14 : 5)
-    }
-}, { repeat: [2, 2] })
-
 // Folks' things in the empty bays: camp chairs, coolers and a blanket on the
 // ground, and another blanket over one car's roof. Chairs face the screen.
 function Picnickers({ roofBlanket }) {
-    const blanket = useMemo(() => new THREE.MeshStandardMaterial({ map: plaidTexture(), roughness: 0.95, side: THREE.DoubleSide,
+    const blanket = useMemo(() => new THREE.MeshStandardMaterial({ map: SIGNS.texture, roughness: 0.95, side: THREE.DoubleSide,
         polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
     const { x, z, rotationY, width, depth } = DRIVE_IN_BLANKET
+    const [spread, draped] = useMemo(() => [SIGNS.plane('plaid', width, depth), SIGNS.fit(carPiece('blanket').clone(), 'plaid')], [width, depth])
     return <group name="picnickers">
         <CampThings chairs={CHAIRS} coolers={COOLERS} env={nightEnvironment()} />
-        <mesh material={blanket} position={[x, 0.015, z]} rotation={[-Math.PI / 2, 0, rotationY]}><planeGeometry args={[width, depth]} /></mesh>
+        <mesh material={blanket} geometry={spread} position={[x, 0.015, z]} rotation={[-Math.PI / 2, 0, rotationY]} />
         {roofBlanket && <group position={[roofBlanket.position[0], 0, roofBlanket.position[2]]} rotation={[0, roofBlanket.rotationY, 0]}>
-            <mesh material={blanket} geometry={carPiece('blanket')} dispose={null} />
+            <mesh material={blanket} geometry={draped} />
         </group>}
     </group>
 }

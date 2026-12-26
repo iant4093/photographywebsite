@@ -179,7 +179,58 @@ const popcorn = (context, width, height) => {
     context.fillText('POPCORN', width / 2, height / 2 + 2)
 }
 
-export const SIGNS = signSheet('drivein-signs', 912, 880, {
+// The feed reel's face: five lightening holes, and the wound film behind the flange showing through them.
+const reel = (context, size) => {
+    const c = size / 2
+    const disc = (radius, colour) => { context.fillStyle = colour; context.beginPath(); context.arc(c, c, radius, 0, Math.PI * 2); context.fill() }
+    context.clearRect(0, 0, size, size)
+    disc(122, '#b9bdc0')
+    context.strokeStyle = '#7d8286'
+    context.lineWidth = 5
+    context.beginPath(); context.arc(c, c, 119, 0, Math.PI * 2); context.stroke()
+    context.globalCompositeOperation = 'destination-out'
+    for (let hole = 0; hole < 5; hole += 1) {
+        const angle = hole / 5 * Math.PI * 2
+        context.beginPath(); context.arc(c + Math.cos(angle) * 72, c + Math.sin(angle) * 72, 30, 0, Math.PI * 2); context.fill()
+    }
+    context.globalCompositeOperation = 'destination-over'
+    disc(96, '#3b2a1d')
+    context.globalCompositeOperation = 'source-over'
+    disc(22, '#55595c')
+    disc(8, '#141414')
+}
+
+// A speaker's perforated grille.
+const grille = (context, size) => {
+    context.fillStyle = '#2a2d30'
+    context.fillRect(0, 0, size, size)
+    context.fillStyle = '#0c0d0e'
+    for (let y = 4; y < size; y += 8) for (let x = (y / 8) % 2 ? 8 : 4; x < size; x += 8) {
+        context.beginPath(); context.arc(x, y, 2.4, 0, Math.PI * 2); context.fill()
+    }
+}
+
+// A picnic blanket's plaid.
+const plaid = (context, size) => {
+    context.fillStyle = '#b8322c'
+    context.fillRect(0, 0, size, size)
+    const step = size / 16
+    for (let index = 0; index < 16; index += 1) {
+        context.fillStyle = index % 2 ? 'rgba(20,24,40,0.55)' : 'rgba(250,240,220,0.35)'
+        context.fillRect(index * step + 2, 0, index % 2 ? 7 : 2.5, size)
+        context.fillRect(0, index * step + 2, size, index % 2 ? 7 : 2.5)
+    }
+}
+
+// How a puddle thins away at its edge: white, less and less of it.
+const rim = (context, size) => {
+    const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
+    for (const [at, alpha] of [[0, 1], [0.4, 0.85], [0.75, 0.376], [1, 0]]) gradient.addColorStop(at, `rgba(255, 255, 255, ${alpha})`)
+    context.fillStyle = gradient
+    context.fillRect(0, 0, size, size)
+}
+
+export const SIGNS = signSheet('drivein-signs', 1024, 1024, {
     poster: [0, 0, 384, 576, poster],
     headers: [392, 0, 512, 216, headers],
     name: [392, 224, 512, 192, name],
@@ -188,4 +239,8 @@ export const SIGNS = signSheet('drivein-signs', 912, 880, {
     menu: [0, 584, 256, 288, menu],
     booth: [264, 664, 256, 200, booth],
     popcorn: [528, 664, 256, 64, popcorn],
+    reel: [528, 736, 256, 256, reel],
+    plaid: [784, 736, 240, 240, plaid],
+    grille: [0, 888, 128, 128, grille],
+    rim: [912, 0, 112, 112, rim],
 })

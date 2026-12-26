@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { Glow, paintedTexture, reliefMaps, seeded, speckle } from '../kit'
+import { Glow, reliefMaps, seeded } from '../kit'
 import { GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { CANVAS, CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, bake, boothClutter, menuBoards, standKitchen, tileMaterial } from './DriveInInteriors'
 import { NeonSign } from './DriveInRooftopMotion'
@@ -21,16 +21,6 @@ import { woodTexture } from './DriveInNight'
 
 
 // ------------------------------------------------------------ speaker posts
-
-// A perforated speaker grille with a chrome rim, as a texture.
-const grilleTexture = () => paintedTexture('drivein-speaker-grille', 128, context => {
-    context.fillStyle = '#2a2d30'
-    context.fillRect(0, 0, 128, 128)
-    context.fillStyle = '#0c0d0e'
-    for (let y = 4; y < 128; y += 8) for (let x = (y / 8) % 2 ? 8 : 4; x < 128; x += 8) {
-        context.beginPath(); context.arc(x, y, 2.4, 0, Math.PI * 2); context.fill()
-    }
-}, { repeat: [1, 1] })
 
 // A post with a speaker hung each side, as at every 1950s drive-in bay:
 // a pole on a concrete footing, a junction box, hooks, and the speakers
@@ -66,13 +56,13 @@ export function SpeakerPosts({ posts, env }) {
         grey: metal('#6f7579', 0.45, 0.5, env),
         housing: metal('#9aa1a4', 0.32, 0.6, env),
         dark: detailed('rubber', { color: '#141516', roughness: 0.7, vertexColors: true }),
-        grille: new THREE.MeshStandardMaterial({ map: grilleTexture(), roughness: 0.7, metalness: 0.3 }),
+        grille: new THREE.MeshStandardMaterial({ map: SIGNS.texture, roughness: 0.7, metalness: 0.3 }),
     }), [env])
     const parts = useMemo(() => {
         const result = speakerParts()
         // The grilles, round, in the rims.
         const add = partsBuilder()
-        for (const side of [-1, 1]) add.add('grille', new THREE.CircleGeometry(0.078, 24), [side * 0.22, 0.95, 0.0555])
+        for (const side of [-1, 1]) add.add('grille', SIGNS.fit(new THREE.CircleGeometry(0.078, 24), 'grille'), [side * 0.22, 0.95, 0.0555])
         return { ...result, ...add.build() }
     }, [])
     const items = useMemo(() => posts.map(post => ({ position: [post.position[0], 0, post.position[2]], rotation: [0, post.rotationY ?? 0, 0] })), [posts])
@@ -444,10 +434,6 @@ export function Restrooms({ position, rotationY, stucco, env }) {
 
 // ------------------------------------------------------- snack bar roof
 
-const gravelTexture = () => paintedTexture('drivein-roof-gravel', 256, (context, size, random) => speckle(context, size, random, {
-    base: '#5c5a55', flecks: ['#6e6b64', '#4a4844', '#7a766e', '#3e3c38', '#86827a'], blotches: [['rgba(30,28,26,0.25)', 14, 40]], count: 9000, flecksSize: [1, 3],
-}), { repeat: [4, 3] })
-
 // The snack bar's flat roof (top at y 3.56, 7.4 by 5): tar and gravel, the
 // kitchen's upblast exhaust fan on its curb, a condensing unit with its fan
 // grille and copper lines over the back edge, a hatch and vent stacks.
@@ -508,10 +494,7 @@ export function StandRoof({ env }) {
 
 // A flat roof's tar and gravel, laid over the roof's top at `y`.
 export function RoofGravel({ width, depth, y }) {
-    const material = useMemo(() => {
-        const map = gravelTexture()
-        return new THREE.MeshStandardMaterial({ map, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 })
-    }, [])
+    const material = useMemo(() => detailed('stone', { color: '#5c5a55', roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }, { tile: 0.08, pits: 0.9, mottle: 0.45 }), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     return <mesh material={material} position={[0, y, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[width, depth]} /></mesh>
 }

@@ -113,7 +113,7 @@ export function fewerShaders(root, { exposure = 0 } = {}) {
             if (plain(material) && (material.flatShading || material.userData.facets)) {
                 material.userData.facets = true
                 material.flatShading = false
-                for (const object of objects) change(object, 'facets', geometry => { const facets = geometry.toNonIndexed(); facets.computeVertexNormals(); return facets })
+                for (const object of objects) change(object, 'facets', geometry => { const facets = geometry.index ? geometry.toNonIndexed() : geometry.clone(); facets.computeVertexNormals(); return facets })
             }
             continue
         }
