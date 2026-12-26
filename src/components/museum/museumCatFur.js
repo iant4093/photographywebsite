@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { museumTouch } from '../../utils/museumLayers'
 
 // Fur drawn as shells: the same part again and again, each copy a little
 // further out and combed back, with everything between the hairs cut away.
@@ -6,7 +7,25 @@ import * as THREE from 'three'
 // whole coat is one draw; the cat hides them once hairs would be under a pixel.
 export const CAT_FUR_SHELLS = 14
 export const CAT_FUR_SHORT_SHELLS = 8
-export const CAT_FUR_RANGE = 5
+
+// How it is drawn from how far (m): how many copies of the coat, the long and
+// the short, and past the last the plain cat (its parts' far shapes, as
+// thick as with a coat on; nothing on it that is under a pixel).
+export const CAT_DETAIL = Object.freeze([
+    { within: 1.5, long: CAT_FUR_SHELLS, short: CAT_FUR_SHORT_SHELLS },
+    { within: 2.6, long: 10, short: 6 },
+    { within: 3.7, long: 7, short: 5 },
+    { within: 5.2, long: 5, short: 4 },
+    { within: Infinity, long: 0, short: 0, plain: true },
+])
+// Phones show it smaller.
+const TOUCH = 0.7
+// Back to the finer one only a little nearer, or it would flicker between two.
+const SLACK = 0.25
+export function catDetailAt(distance, now = null, scale = museumTouch() ? TOUCH : 1) {
+    const at = CAT_DETAIL.findIndex((level, index) => distance < level.within * scale - (now !== null && now > index ? SLACK * scale : 0))
+    return at < 0 ? CAT_DETAIL.length - 1 : at
+}
 
 const NOISE = /* glsl */`
 float furHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -55,6 +74,8 @@ export function createCatFurMaterial({ length, comb = [0, 0, -1], shells = CAT_F
                 diffuseColor.rgb *= mix(furShade, furEven, furBlack);`)
     }
     material.customProgramCacheKey = () => 'museum-cat-fur'
+    material.userData.shells = uniforms.furShells
+    material.userData.most = shells
     return material
 }
 
@@ -63,6 +84,7 @@ export function growCatFur(mesh) {
     if (!mesh) return
     for (let index = 0; index < mesh.count; index += 1) mesh.setMatrixAt(index, IDENTITY)
     mesh.instanceMatrix.needsUpdate = true
+    mesh.userData.grown = mesh.count
     seenUpClose(mesh)
 }
 // Drawn only when somebody is near enough to see it.
@@ -73,6 +95,20 @@ export function seenUpClose(mesh) {
     mesh.visible = false
     mesh.userData.catFur = true
 }
-export function showCatFur(cat, visible) {
-    cat.traverse(part => { if (part.userData.catFur) part.visible = visible })
+// Shows `cat` at one of the levels of CAT_DETAIL.
+export function showCatDetail(cat, index) {
+    const { long, short, plain = false } = CAT_DETAIL[index]
+    cat.traverse(part => {
+        const { catFur, shapes, tiny } = part.userData
+        if (catFur) part.visible = long > 0
+        if (shapes) part.geometry = plain && shapes[1] ? shapes[1] : shapes[0]
+        if (tiny) part.visible = !plain
+        if (!part.isInstancedMesh || !long) return
+        // Fewer copies, further apart: the coat is as deep as ever. (An ear wears
+        // the head's hair, cropped: only the first of its copies.)
+        const { shells, most } = part.material.userData
+        const copies = most === CAT_FUR_SHELLS ? long : short
+        shells.value = copies
+        part.count = Math.round(copies * part.userData.grown / most)
+    })
 }

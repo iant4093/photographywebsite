@@ -20,7 +20,7 @@ import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { reportMuseumCompany } from './museumAvatarCompany'
 import { museumLaidOver } from './museumGroundShadows'
 import { useOneShaderPage } from './museumOneShader'
-import { CAT_FUR_RANGE, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, createCatFurMaterial, growCatFur, seenUpClose, showCatFur } from './museumCatFur'
+import { CAT_DETAIL, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, catDetailAt, createCatFurMaterial, growCatFur, seenUpClose, showCatDetail } from './museumCatFur'
 
 // The gallery cat: a tuxedo cat that walks the hall on its own schedule
 // (museumCat.js), sits, washes and naps, turns its head and eyes to visitors
@@ -112,9 +112,34 @@ function bodyGeometry() {
     return merged
 }
 
+// The same points joined up more plainly: every `ringStep`th ring, every
+// `sideStep`th point round it. It bends with the body, being the body.
+function plainerBody(body, ringStep, sideStep) {
+    const { ring, rest } = body.userData
+    const rings = []
+    ring.forEach((at, vertex) => (rings[at] ??= []).push(vertex))
+    for (const points of rings) points.sort((a, b) => Math.atan2(rest[a * 3 + 1], rest[a * 3]) - Math.atan2(rest[b * 3 + 1], rest[b * 3]))
+    const kept = rings.filter((_, at) => at % ringStep === 0 || at === rings.length - 1).map(points => (points.length > 1 ? points.filter((_, side) => side % sideStep === 0) : points))
+    const index = []
+    for (let at = 1; at < kept.length; at += 1) {
+        const [back, front] = [kept[at - 1], kept[at]]
+        const round = Math.max(back.length, front.length)
+        for (let side = 0; side < round; side += 1) {
+            const [a, b, c, d] = [back[side % back.length], back[(side + 1) % back.length], front[side % front.length], front[(side + 1) % front.length]]
+            if (a !== b) index.push(a, b, d)
+            if (c !== d) index.push(a, d, c)
+        }
+    }
+    const view = new THREE.BufferGeometry()
+    for (const [name, attribute] of Object.entries(body.attributes)) view.setAttribute(name, attribute)
+    view.setIndex(index)
+    view.boundingSphere = body.boundingSphere
+    return view
+}
+
 // The body's skin along the spine as it lies now. `breath` swells the ribs,
-// `flat` spreads it on the floor when it lies down.
-function bendBody(geometry, breath, flat) {
+// `flat` spreads it on the floor when it lies down; `coat` makes up for hairs not drawn.
+function bendBody(geometry, breath, flat, coat = 0) {
     const { ring, rest, restNormal, spine } = geometry.userData
     const position = geometry.attributes.position
     const normal = geometry.attributes.normal
@@ -141,8 +166,8 @@ function bendBody(geometry, breath, flat) {
         const cr = turned[r * 7 + 4]
         const sr = turned[r * 7 + 5]
         const chest = turned[r * 7 + 6]
-        const rx = rest[i] * (1 + breath * chest + 0.13 * flat)
-        const ry = rest[i + 1] * (1 + breath * 0.7 * chest - 0.09 * flat)
+        const rx = rest[i] * (1 + breath * chest + 0.13 * flat + coat)
+        const ry = rest[i + 1] * (1 + breath * 0.7 * chest - 0.09 * flat + coat)
         const x = rx * cr - ry * sr
         const y = rx * sr + ry * cr
         at[i] = spine.x[r] + x * cw + y * sp * sw
@@ -161,8 +186,8 @@ function bendBody(geometry, breath, flat) {
 
 // Head: a sphere with full cheeks, a flatter brow and face, and a white
 // blaze running up between the eyes from the muzzle and chin.
-function headGeometry() {
-    let geometry = new THREE.SphereGeometry(1, 28, 20)
+function headGeometry(round = 28, tall = 20) {
+    let geometry = new THREE.SphereGeometry(1, round, tall)
     geometry.deleteAttribute('uv')
     geometry = mergeVertices(geometry)
     const position = geometry.attributes.position
@@ -186,15 +211,15 @@ function headGeometry() {
 }
 
 // Leg bones hang from their joint, tapering; `sock` is where the white begins.
-function boneGeometry(points, sock = null) {
-    const geometry = new THREE.LatheGeometry(profile(points, 6), 8)
+function boneGeometry(points, sock = null, rings = 6, round = 8) {
+    const geometry = new THREE.LatheGeometry(profile(points, rings), round)
     return paint(geometry, (x, y) => sock === null ? 0 : 1 - smooth(sock - 0.012, sock + 0.012, y))
 }
 
 // A paw: a low pad with four toes at the front.
-function pawGeometry() {
-    const toe = (x, z, r) => new THREE.SphereGeometry(r, 6, 4).scale(0.92, 0.95, 1.25).translate(x, -0.002, z)
-    const merged = mergeGeometries([new THREE.SphereGeometry(1, 10, 6).scale(0.0235, 0.0155, 0.028),
+function pawGeometry(plain = false) {
+    const toe = (x, z, r) => new THREE.SphereGeometry(r, plain ? 5 : 6, plain ? 3 : 4).scale(0.92, 0.95, 1.25).translate(x, -0.002, z)
+    const merged = mergeGeometries([new THREE.SphereGeometry(1, plain ? 8 : 10, plain ? 5 : 6).scale(0.0235, 0.0155, 0.028),
         toe(-0.0165, 0.018, 0.009), toe(-0.0058, 0.025, 0.0098), toe(0.0058, 0.025, 0.0098), toe(0.0165, 0.018, 0.009)])
     merged.deleteAttribute('uv')
     return merged
@@ -203,9 +228,9 @@ function pawGeometry() {
 // A cupped ear, hinged at its base: a rounded triangle bowed backward, black
 // outside; `inner` is the pink hollow, just proud of its front; `back` only
 // the side that fur grows on.
-function earGeometry(inner = false, back = false) {
-    const across = 8
-    const rows = 7
+function earGeometry(inner = false, back = false, plain = false) {
+    const across = plain ? 4 : 8
+    const rows = plain ? 3 : 7
     const positions = []
     const indices = []
     const sheet = (front, start) => {
@@ -241,8 +266,8 @@ function rooted(geometry) {
 
 // The iris (facing +z): gold round the pupil, greener outward, and a black rim,
 // so the eye sits in the face instead of on it.
-function irisGeometry() {
-    const geometry = new THREE.SphereGeometry(1, 20, 14)
+function irisGeometry(round = 16, tall = 11) {
+    const geometry = new THREE.SphereGeometry(1, round, tall)
     geometry.deleteAttribute('uv')
     const position = geometry.attributes.position
     const colors = new Float32Array(position.count * 3)
@@ -372,6 +397,30 @@ function mothWingTexture() {
     return texture
 }
 
+// The skin pushed out (m) to where the hairs on it end, more or less.
+function puffed(geometry, by) {
+    const { position, normal } = geometry.attributes
+    for (let index = 0; index < position.count; index += 1) {
+        position.setXYZ(index, position.getX(index) + by * normal.getX(index), position.getY(index) + by * normal.getY(index), position.getZ(index) + by * normal.getZ(index))
+    }
+    return geometry
+}
+
+// Each leg bone: its outline from joint to joint, and where the white sock begins.
+const BONES = {
+    upper: [[[0.0212, -CAT_BONES.upper - 0.004], [0.025, -0.06], [0.03, -0.005], [0.024, 0.02]], null],
+    fore: [[[0.018, -CAT_BONES.fore], [0.0165, -0.08], [0.0185, -0.04], [0.0212, 0.005]], -0.052],
+    thigh: [[[0.0215, -CAT_BONES.thigh - 0.005], [0.028, -0.05], [0.03, 0.01]], null],
+    shin: [[[0.0162, -CAT_BONES.shin - 0.003], [0.0185, -0.05], [0.0215, 0.005]], null],
+    foot: [[[0.0185, -CAT_BONES.foot], [0.0162, -0.032], [0.0165, 0.004]], -0.014],
+}
+
+// A part of the cat: `name` in the kit, and its plain self from further off,
+// where a `tiny` one is not drawn at all.
+function Part({ kit, name, material, tiny = false, ...props }) {
+    return <mesh geometry={kit[name]} material={kit[material]} userData={{ shapes: [kit[name], kit[`${name}Far`]], tiny }} {...props} />
+}
+
 function useCatKit() {
     useOneShaderPage()
     const kit = useMemo(() => {
@@ -392,6 +441,7 @@ function useCatKit() {
         const mothBody = new THREE.SphereGeometry(1, 10, 7)
         mothBody.attributes.uv.array.forEach((_, i, all) => { all[i] = i % 2 ? 1 - 22 / 64 : 38 / 64 })
         const wingMap = mothWingTexture()
+        const body = rooted(bodyGeometry())
         return {
             // Short fur (strands along the body, in clumps) in the cat's own
             // frame, so it moves with it; bare skin on the nose and ears.
@@ -419,14 +469,43 @@ function useCatKit() {
             mothPaint: museumLaidOver(new THREE.MeshBasicMaterial({ map: wingMap, color: '#8d8470', transparent: true, depthWrite: false })),
             sphere: rooted(new THREE.SphereGeometry(1, 14, 9)),
             bead: rooted(new THREE.SphereGeometry(1, 10, 7)),
-            body: rooted(bodyGeometry()),
+            body,
             head: rooted(headGeometry()),
-            upper: rooted(boneGeometry([[0.0212, -CAT_BONES.upper - 0.004], [0.025, -0.06], [0.03, -0.005], [0.024, 0.02]])),
-            fore: rooted(boneGeometry([[0.018, -CAT_BONES.fore], [0.0165, -0.08], [0.0185, -0.04], [0.0212, 0.005]], -0.052)),
-            thigh: rooted(boneGeometry([[0.0215, -CAT_BONES.thigh - 0.005], [0.028, -0.05], [0.03, 0.01]])),
-            shin: rooted(boneGeometry([[0.0162, -CAT_BONES.shin - 0.003], [0.0185, -0.05], [0.0215, 0.005]])),
-            foot: rooted(boneGeometry([[0.0185, -CAT_BONES.foot], [0.0162, -0.032], [0.0165, 0.004]], -0.014)),
+            upper: rooted(boneGeometry(...BONES.upper)),
+            fore: rooted(boneGeometry(...BONES.fore)),
+            thigh: rooted(boneGeometry(...BONES.thigh)),
+            shin: rooted(boneGeometry(...BONES.shin)),
+            foot: rooted(boneGeometry(...BONES.foot)),
             paw: rooted(pawGeometry()),
+            // What hairs grow from: under them nobody sees how round a part is,
+            // and each is drawn a dozen times over.
+            bodyFur: plainerBody(body, 2, 1),
+            headFur: rooted(headGeometry(20, 13)),
+            sphereFur: rooted(new THREE.SphereGeometry(1, 11, 7)),
+            beadFur: rooted(new THREE.SphereGeometry(1, 8, 5)),
+            upperFur: rooted(boneGeometry(...BONES.upper, 4, 7)),
+            foreFur: rooted(boneGeometry(...BONES.fore, 4, 7)),
+            thighFur: rooted(boneGeometry(...BONES.thigh, 4, 7)),
+            shinFur: rooted(boneGeometry(...BONES.shin, 4, 7)),
+            footFur: rooted(boneGeometry(...BONES.foot, 4, 7)),
+            pawFur: rooted(pawGeometry(true)),
+            tailFur: rooted(new THREE.CapsuleGeometry(0.0195, 0.042, 2, 7).rotateX(Math.PI / 2).translate(0, 0, -TAIL_STEP / 2)),
+            // And the whole cat from across the hall, as thick as it is with its coat on.
+            bodyFar: plainerBody(body, 3, 2),
+            headFar: puffed(headGeometry(14, 9), 0.005),
+            sphereFar: new THREE.SphereGeometry(1.14, 8, 6),
+            beadFar: new THREE.SphereGeometry(1.14, 6, 4),
+            upperFar: puffed(boneGeometry(...BONES.upper, 2, 5), 0.007),
+            foreFar: puffed(boneGeometry(...BONES.fore, 3, 5), 0.0055),
+            thighFar: puffed(boneGeometry(...BONES.thigh, 2, 5), 0.007),
+            shinFar: puffed(boneGeometry(...BONES.shin, 2, 5), 0.0055),
+            footFar: puffed(boneGeometry(...BONES.foot, 3, 5), 0.0055),
+            pawFar: new THREE.SphereGeometry(1, 6, 4).scale(0.0285, 0.018, 0.037).translate(0, 0, 0.006),
+            earFar: earGeometry(false, false, true),
+            lidFar: new THREE.SphereGeometry(1, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2),
+            collarFar: new THREE.TorusGeometry(0.0675, 0.0085, 4, 12).scale(0.94, 1, 1.7),
+            irisFar: irisGeometry(8, 6),
+            tailFar: new THREE.CapsuleGeometry(0.033, 0.042, 1, 6).rotateX(Math.PI / 2).translate(0, 0, -TAIL_STEP / 2),
             iris: irisGeometry(),
             lid: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2),
             ear: earGeometry(),
@@ -456,13 +535,13 @@ function useCatKit() {
 }
 
 // Short coats (legs, paws, muzzle) need fewer shells for the same length.
-function Fur({ kit, geometry, hair, short = false, ...props }) {
-    return <instancedMesh args={[geometry, kit[hair], short ? CAT_FUR_SHORT_SHELLS : CAT_FUR_SHELLS]} {...props} ref={growCatFur} />
+function Fur({ kit, on, hair, short = false, ...props }) {
+    return <instancedMesh args={[kit[`${on}Fur`] ?? kit[on], kit[hair], short ? CAT_FUR_SHORT_SHELLS : CAT_FUR_SHELLS]} {...props} ref={growCatFur} />
 }
 
 // `shape`: 'bead' for the small ones, which need fewer facets.
 function Ball({ kit, material, position, scale, shape = 'sphere', ...props }) {
-    return <mesh geometry={kit[shape]} material={kit[material]} position={position} scale={scale} {...props} />
+    return <Part kit={kit} name={shape} material={material} position={position} scale={scale} {...props} />
 }
 
 // Index 0, 1: front legs (right, left: +x is the cat's left); 2, 3: hind legs.
@@ -470,16 +549,16 @@ function Ball({ kit, material, position, scale, shape = 'sphere', ...props }) {
 // over the joints below (elbow and wrist, or stifle, hock and toes).
 function Paw({ kit }) {
     return (
-        <mesh geometry={kit.paw} material={kit.white} position={[0, 0, 0.008]}>
-            <Fur kit={kit} geometry={kit.paw} hair="pawHair" short />
-        </mesh>
+        <Part kit={kit} name="paw" material="white" position={[0, 0, 0.008]}>
+            <Fur kit={kit} on="paw" hair="pawHair" short />
+        </Part>
     )
 }
 function Bone({ kit, name, hair = 'legHair' }) {
     return (
         <>
-            <mesh geometry={kit[name]} material={kit.coat} />
-            <Fur kit={kit} geometry={kit[name]} hair={hair} short />
+            <Part kit={kit} name={name} material="coat" />
+            <Fur kit={kit} on={name} hair={hair} short />
         </>
     )
 }
@@ -487,7 +566,7 @@ function Haunch({ kit, position, scale }) {
     return (
         <>
             <Ball kit={kit} material="fur" position={position} scale={scale} />
-            <Fur kit={kit} geometry={kit.sphere} hair="haunchHair" position={position} scale={scale} />
+            <Fur kit={kit} on="sphere" hair="haunchHair" position={position} scale={scale} />
         </>
     )
 }
@@ -529,9 +608,9 @@ const EAR = { x: 0.047, y: 0.05, z: -0.004, pitch: -0.1, yaw: 0.42, roll: 0.3 }
 function Ear({ kit, side, onRef }) {
     return (
         <group ref={ear => onRef(side > 0 ? 1 : 0, ear)} position={[side * EAR.x, EAR.y, EAR.z]} rotation={[EAR.pitch, side * EAR.yaw, -side * EAR.roll]}>
-            <mesh geometry={kit.ear} material={kit.fur} />
-            <Fur kit={kit} geometry={kit.earBack} hair="faceHair" short />
-            <mesh geometry={kit.innerEar} material={kit.pink} />
+            <Part kit={kit} name="ear" material="fur" />
+            <Fur kit={kit} on="earBack" hair="faceHair" short />
+            <Part kit={kit} tiny name="innerEar" material="pink" />
         </group>
     )
 }
@@ -547,11 +626,11 @@ function Eye({ kit, side, onRef, onPupil }) {
         <group position={[side * 0.036, 0.013, 0.066]} rotation={[-0.08, side * 0.42, side * 0.16]}>
             <Ball kit={kit} shape="iris" material="eye" scale={[0.0158, 0.015, 0.009]} />
             <group scale={[0.018, 0.0176, 0.0116]} ref={lids => onRef(index, lids)}>
-                <mesh geometry={kit.lid} material={kit.fur} />
-                <mesh geometry={kit.lid} material={kit.fur} />
+                <Part kit={kit} name="lid" material="fur" />
+                <Part kit={kit} name="lid" material="fur" />
             </group>
-            <Ball kit={kit} material="pupil" position={[0, 0, 0.0045]} scale={[PUPIL.x, PUPIL.y, PUPIL.z]} ref={pupil => onPupil(index, pupil)} />
-            <Ball kit={kit} shape="bead" material="glint" position={[0.0045, 0.0055, 0.0085]} scale={0.0032} />
+            <Ball kit={kit} tiny material="pupil" position={[0, 0, 0.0045]} scale={[PUPIL.x, PUPIL.y, PUPIL.z]} ref={pupil => onPupil(index, pupil)} />
+            <Ball kit={kit} tiny shape="bead" material="glint" position={[0.0045, 0.0055, 0.0085]} scale={0.0032} />
         </group>
     )
 }
@@ -755,10 +834,10 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const cat = state.current
         const now = Date.now() / 1000
         const time = frame.clock.elapsedTime
-        const furred = frame.camera.position.distanceToSquared(root.current.position) < CAT_FUR_RANGE ** 2
-        if (furred !== cat.furred) {
-            cat.furred = furred
-            showCatFur(root.current, furred)
+        const detail = catDetailAt(frame.camera.position.distanceTo(root.current.position), cat.detail)
+        if (detail !== cat.detail) {
+            cat.detail = detail
+            showCatDetail(root.current, detail)
         }
         const own = player?.current
         const self = own && own.world === layout && Number.isFinite(own.x) ? own : null
@@ -1087,7 +1166,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         layCatSpine(spine, LAID, cat.lookYaw * 0.4 + pose.groom * -0.25, stride * 0.15 * Math.sin(beat + 0.4) + wiggle * 0.08, stride * 0.15 * Math.sin(beat + 1))
         // Slow, deep breaths asleep; petted, a purr runs through it.
         const breath = sleeping > 0.6 ? 0.055 * Math.sin(time * 1.45) : 0.022 * Math.sin(time * 2.7)
-        bendBody(kit.body, breath + (cat.petted ? 0.012 * Math.sin(time * 46) : 0), pose.flat)
+        bendBody(kit.body, breath + (cat.petted ? 0.012 * Math.sin(time * 46) : 0), pose.flat, CAT_DETAIL[cat.detail].plain ? 0.13 : 0)
 
         // Legs: each reaches from its joint on the spine to its paw.
         const headingSin = Math.sin(cat.heading)
@@ -1346,18 +1425,18 @@ export default function MuseumCat({ layout, active, pose: player }) {
                     <planeGeometry args={[1, 1]} />
                 </mesh>
                 <group ref={roller}>
-                <mesh geometry={kit.body} material={kit.coat} />
-                <Fur kit={kit} geometry={kit.body} hair="longHair" />
+                <Part kit={kit} name="body" material="coat" />
+                <Fur kit={kit} on="body" hair="longHair" />
                 <group ref={head}>
-                    <mesh geometry={kit.head} material={kit.coat} />
-                    <Fur kit={kit} geometry={kit.head} hair="faceHair" />
+                    <Part kit={kit} name="head" material="coat" />
+                    <Fur kit={kit} on="head" hair="faceHair" />
                     {[-1, 1].map(side => (
                         <Ball key={side} kit={kit} shape="bead" material="white" position={[side * 0.016, -0.03, 0.068]} scale={[0.02, 0.016, 0.02]}>
-                            <Fur kit={kit} geometry={kit.bead} hair="pawHair" short />
+                            <Fur kit={kit} on="bead" hair="pawHair" short />
                         </Ball>
                     ))}
-                    <Ball kit={kit} shape="bead" material="white" position={[0, -0.046, 0.062]} scale={[0.017, 0.011, 0.016]}>
-                        <Fur kit={kit} geometry={kit.bead} hair="pawHair" short />
+                    <Ball kit={kit} tiny shape="bead" material="white" position={[0, -0.046, 0.062]} scale={[0.017, 0.011, 0.016]}>
+                        <Fur kit={kit} on="bead" hair="pawHair" short />
                     </Ball>
                     <Ball kit={kit} shape="bead" material="pink" position={[0, -0.015, 0.085]} scale={[0.0105, 0.0072, 0.007]} />
                     <Ball kit={kit} shape="bead" material="pink" position={[0, -0.043, 0.07]} scale={[0.0085, 0.004, 0.018]} rotation={[0.5, 0, 0]} visible={false} ref={tongue} />
@@ -1366,8 +1445,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
                     {[-1, 1].map(side => <Eye key={side} kit={kit} side={side} onRef={setEye} onPupil={setPupil} />)}
                 </group>
                 <group ref={collar} rotation-order="YXZ">
-                    <mesh geometry={kit.collar} material={kit.strap} />
-                    <Ball kit={kit} shape="bead" material="gold" position={[0, -0.079, 0.004]} scale={0.0115} />
+                    <Part kit={kit} name="collar" material="strap" />
+                    <Ball kit={kit} tiny shape="bead" material="gold" position={[0, -0.079, 0.004]} scale={0.0115} />
                 </group>
                 {[-1, 1].map(side => <Leg key={`f${side}`} kit={kit} side={side} onRef={setLeg} onJoint={setJoint} />)}
                 {[-1, 1].map(side => <HindLeg key={`r${side}`} kit={kit} side={side} onRef={setLeg} onJoint={setJoint} />)}
@@ -1392,8 +1471,8 @@ function TailChain({ kit, onRef, index }) {
     if (index >= TAIL_SEGMENTS) return null
     return (
         <group ref={segment => onRef(index, segment)} position={[0, 0, index ? -TAIL_STEP : 0]}>
-            <mesh geometry={kit.tail} material={kit.fur} scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
-            <Fur kit={kit} geometry={kit.tail} hair="tailHair" scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
+            <Part kit={kit} name="tail" material="fur" scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
+            <Fur kit={kit} on="tail" hair="tailHair" scale={[1 - index * 0.065, 1 - index * 0.065, 1]} />
             <TailChain kit={kit} onRef={onRef} index={index + 1} />
         </group>
     )
