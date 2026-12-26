@@ -16,7 +16,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createMuseumRoomRunnerGeometry, createMuseumRugAtlas, layMuseumRunnerCarpet, museumHallCarpetTexture } from '../utils/museumRugs'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../utils/museumAmbient'
 import { applyMuseumFinish, museumFinish } from '../utils/museumGalleryFinish'
-import { fetchAlbumForViewing, fetchAllAlbums } from '../utils/api'
+import { fetchAlbumForViewing } from '../utils/api'
+import { museumAlbums } from '../utils/museumAlbums'
 import useMuseumPreparation from '../hooks/useMuseumPreparation'
 import { albumCoverPreviewSrcSet, albumCoverUrl } from '../utils/mediaUrls'
 import { useAuth } from '../context/auth'
@@ -86,7 +87,8 @@ import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
-import { compileInSlices, museumWarmDraw, uploadMuseumTextures } from '../components/museum/museumCompileSlices'
+import { loadMuseumFigures } from '../utils/museumFigures'
+import { compileInSlices, createMuseumProgramKeeper, museumWarmDraw, uploadMuseumTextures } from '../components/museum/museumCompileSlices'
 import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
 import MuseumEmoteWheel from '../components/museum/MuseumEmoteWheel'
 import MuseumJoinOptions from '../components/museum/MuseumJoinOptions'
@@ -111,7 +113,7 @@ import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyle
 import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
 import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
 import { createMuseumFrameDriver } from '../utils/museumFrameDriver'
-import { museumResolutionProfile } from '../utils/museumResolution'
+import { museumMeasuredDpr, museumResolutionProfile, museumSharpness } from '../utils/museumResolution'
 import { museumGpuTimer } from '../utils/museumGpuTimer'
 import { createMuseumArchBand } from '../utils/museumArchitecture'
 import { MUSEUM_MATERIAL_TEXTURES, MUSEUM_MATERIAL_TILE_METERS } from '../utils/museumMaterialAssets'
@@ -149,6 +151,7 @@ import {
 
 import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
+import { prepareMuseumSound } from '../components/museum/museumSound'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
@@ -514,17 +517,28 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
         let cancelled = false
         const nextFrame = () => new Promise(resolve => window.requestAnimationFrame(resolve))
         const open = async () => {
+            // The figures are part of what is got ready; two frames for React to put them up.
+            await loadMuseumFigures()
+            await nextFrame()
+            await nextFrame()
+            if (cancelled) return
             let environment
             do {
                 environment = scene.environment
-                let linked = false
+                let drawn = false
                 shareRoomPrograms(scene)
-                const compiled = compileMuseumPrograms(gl, scene, camera, scene).then(() => { linked = true })
-                void uploadMuseumTextures(gl, scene, { cancelled: () => cancelled || linked }).catch(() => {})
-                await warmMuseumView(gl, scene, camera, { linked: () => linked, cancelled: () => cancelled, nextFrame })
-                await compiled
+                // Asks for every program at once; each is drawn with as it comes
+                // ready, so there is nothing to wait for after the last. (Waiting
+                // for all of them to report held the start back by four seconds
+                // whenever one did not.)
+                gl.compile(scene, camera, scene)
+                void uploadMuseumTextures(gl, scene, { cancelled: () => cancelled || drawn }).catch(() => {})
+                await warmMuseumView(gl, scene, camera, { cancelled: () => cancelled, nextFrame })
+                drawn = true
                 if (cancelled) return
             } while (scene.environment !== environment)
+            if (!usesTouchControls()) await chooseMuseumSharpness(gl, scene, camera, { nextFrame, cancelled: () => cancelled })
+            if (cancelled) return
             setProgramsReady(true)
         }
         const timer = window.setTimeout(() => { open().catch(() => { if (!cancelled) setProgramsReady(true) }) }, 0)
@@ -537,11 +551,13 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
     useLayoutEffect(() => {
         if (!programsReady) return undefined
         let presented = false
+        const keepPrograms = createMuseumProgramKeeper({ limit: usesTouchControls() ? 320 : 700 })
         const nextDriver = createMuseumFrameDriver({
             requestFrame: callback => window.requestAnimationFrame(callback),
             cancelFrame: frameId => window.cancelAnimationFrame(frameId),
             advance: logicalTime => {
                 advance(logicalTime, true)
+                keepPrograms(gl)
                 if (!presented && gl.info.render.frame > 0 && !gl.getContext().isContextLost()) {
                     presented = true
                     onFirstFrame()
@@ -788,8 +804,21 @@ function resumeCoverPipelines() {
 }
 // The album wings come in a file of their own, fetched with the hall's pictures
 // (see the preload below): long before anybody can reach a painting.
-const loadAlbumWing = () => import('../components/museum/MuseumAlbumWing')
-const MuseumAlbumWing = lazy(loadAlbumWing)
+// Once here it is used as it is: a lazy component is never there on its first
+// render, even with its file loaded, and the wing's warm-up then found an empty
+// room and left every shader to the frame the visitor stepped in (four seconds).
+let albumWingComponent = null
+// The wing's own group (named in MuseumAlbumWing).
+const MUSEUM_ALBUM_WING = 'museum-album-wing'
+const loadAlbumWing = () => import('../components/museum/MuseumAlbumWing').then(module => {
+    albumWingComponent = module.default
+    return module
+})
+const LateAlbumWing = lazy(loadAlbumWing)
+function MuseumAlbumWing(props) {
+    const [Wing] = useState(() => albumWingComponent ?? LateAlbumWing)
+    return <Wing {...props} />
+}
 const MuseumDressing = lazy(() => import('../components/museum/MuseumDressing.jsx'))
 const MuseumRoomFurnishings = lazy(() => import('../components/museum/MuseumDressing.jsx')
     .then(module => ({ default: module.MuseumRoomFurnishings })))
@@ -925,9 +954,9 @@ async function uploadAlbumPrint(gl, texture, maxEdge, firstView, signal) {
 
 // Synchronous first draws block on every new shader program link, which was
 // the largest single stall when the gallery opened and when a room was
-// prepared. compileAsync links in parallel (KHR_parallel_shader_compile) and
-// lets the following warmup draw only upload buffers and textures. A lost
-// context never reports completion, so bound the wait and stop on abort.
+// prepared. Links run in parallel (KHR_parallel_shader_compile) and the
+// following warmup draw only uploads buffers and textures. A lost context never
+// reports completion, so bound the wait and stop on abort.
 function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 4000 } = {}) {
     return new Promise((resolve) => {
         const timer = window.setTimeout(resolve, timeout)
@@ -945,13 +974,14 @@ function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 40
     })
 }
 
-// Draws everything in the camera's view once into a single pixel, a program a
-// frame, while the rest are still linking; then what is behind it, or the first
+// Draws everything in the camera's view once into a single pixel, a program at
+// a time, while the rest are still linking; then what is behind it, or the first
 // turn round holds a frame for each of those (the street in the front doors'
-// glass for a sixth of a second). Gives up after `patience`
-// milliseconds (a lost context never finishes linking): the first real frame
-// then does what is left.
-async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame, patience = 9000 }) {
+// glass for a sixth of a second). Gives up after `patience` milliseconds without
+// anything new to draw (a lost context never finishes linking): the first real
+// frame then does what is left.
+const WARM_VIEW_SLICE_MS = 24
+async function warmMuseumView(gl, scene, camera, { cancelled, nextFrame, patience = 2500 }) {
     camera.updateMatrixWorld()
     scene.updateMatrixWorld()
     const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
@@ -963,18 +993,63 @@ async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame,
         else behind.push(object)
     })
     if (!objects.length) return
-    const draw = museumWarmDraw(scene, camera, { gl, objects: [...objects, ...behind], settled: linked })
-    const started = performance.now()
+    const draw = museumWarmDraw(scene, camera, { gl, objects: [...objects, ...behind] })
+    let moved = performance.now()
     try {
-        while (!cancelled() && performance.now() - started < patience) {
+        while (!cancelled() && performance.now() - moved < patience) {
             await nextFrame()
-            if (cancelled() || draw(gl)) break
+            // Nobody is walking yet: as many as fit in a frame or two, not one
+            // a frame as in the gallery. Waiting for the screen after each of
+            // eighty was half the time to the start screen.
+            const until = performance.now() + WARM_VIEW_SLICE_MS
+            let done = cancelled()
+            while (!done) {
+                done = draw(gl)
+                if (draw.drew) moved = performance.now()
+                if (!draw.drew || performance.now() > until) break
+            }
+            if (done) break
         }
     } finally {
         draw.cancel()
         // Nothing cast a shadow in these.
         gl.shadowMap.needsUpdate = true
     }
+}
+
+// Draws the first view a few times at one sharpness, and at the most this
+// screen can use, and settles for what leaves room in a frame.
+async function chooseMuseumSharpness(gl, scene, camera, { nextFrame, cancelled }) {
+    const context = gl.getContext()
+    if (context.isContextLost()) return
+    const { width, height } = gl.getSize(new THREE.Vector2())
+    const profile = museumResolutionProfile({ touchMode: false, width, height, devicePixelRatio: window.devicePixelRatio, deviceMemory: navigator.deviceMemory,
+        firefox: isFirefoxBrowser(), windowsFirefox: isWindowsFirefoxBrowser() })
+    // The screen's own pace, from the shortest of a few empty frames.
+    let refresh = Infinity
+    let last = await nextFrame()
+    for (let index = 0; index < 5; index += 1) {
+        const now = await nextFrame()
+        if (now - last > 3) refresh = Math.min(refresh, now - last)
+        last = now
+    }
+    if (cancelled()) return
+    const pixel = new Uint8Array(4)
+    const finished = () => context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel)
+    const cost = dpr => {
+        gl.setPixelRatio(dpr)
+        // The first one makes the buffers.
+        gl.render(scene, camera)
+        gl.render(scene, camera)
+        finished()
+        const started = performance.now()
+        for (let index = 0; index < 3; index += 1) gl.render(scene, camera)
+        finished()
+        return (performance.now() - started) / 3
+    }
+    const dpr = museumMeasuredDpr(profile, cost, refresh)
+    gl.setPixelRatio(dpr)
+    museumSharpness.choose(dpr)
 }
 
 // Three updates world matrices even for invisible descendants. Closed rooms
@@ -2804,6 +2879,34 @@ function RoomCeilingPracticalLights({ fixtureXs, fixtureCeilingY, room, qualityL
     ))
 }
 
+// Stands in for a picture not here yet, so that the material's shader is the
+// one it will need: without any it was built twice, the second time in view.
+let blankArtwork = null
+function artworkDot() {
+    if (!blankArtwork) {
+        blankArtwork = new THREE.DataTexture(new Uint8Array([20, 18, 16, 255]), 1, 1)
+        blankArtwork.colorSpace = THREE.SRGBColorSpace
+        blankArtwork.needsUpdate = true
+    }
+    return blankArtwork
+}
+
+// The sharp layer of a painting appears as somebody walks up to it, and with it
+// the need for its shader. This wears the same from the start, on no layer, so
+// that only the start screen's warm-up ever draws it.
+const NO_PAINTING = { id: 'stand-in', position: [0, -5, 0], rotationY: 0 }
+function DetailPaintingStandIn() {
+    const prepareMaterial = useCallback(shader => {
+        prepareMuseumArtworkMaterial(shader, { museumPreviousMap: { value: null }, museumDetailBlend: { value: 1 } })
+        applyPaintingRipple(shader, NO_PAINTING)
+    }, [])
+    return <mesh position={NO_PAINTING.position} ref={mesh => { if (mesh) mesh.layers.mask = 0 }}>
+        <primitive object={MUSEUM_ARTWORK_PLANE_GEOMETRY} attach="geometry" />
+        <meshBasicMaterial map={artworkDot()} onBeforeCompile={prepareMaterial} customProgramCacheKey={() => 'museum-artwork-blend-v1'}
+            toneMapped={false} transparent depthWrite={false} opacity={0} />
+    </mesh>
+}
+
 function BasePainting({ painting, active, priority, onTextureReady, onTexturePending, readinessVersion = 0 }) {
     const [baseFailed, setBaseFailed] = useState(false)
     const markBaseFailed = useCallback(() => setBaseFailed(true), [])
@@ -2840,7 +2943,7 @@ function BasePainting({ painting, active, priority, onTextureReady, onTexturePen
             <mesh visible={Boolean(displayedBaseTexture)} position={[0, 0, MUSEUM_ARTWORK_SURFACES.base]} renderOrder={3}>
                 <primitive object={MUSEUM_ARTWORK_PLANE_GEOMETRY} attach="geometry" />
                 <meshBasicMaterial
-                    map={displayedBaseTexture}
+                    map={displayedBaseTexture ?? artworkDot()}
                     onBeforeCompile={prepareMaterial}
                     customProgramCacheKey={() => 'museum-print-ripple'}
                     color="#ffffff"
@@ -4893,15 +4996,22 @@ function PlayerController({ layout, wing, startAtPainting, enabled, retainMoveme
             return undefined
         }
         if (footstepAudio.current) return undefined
-        // Constructing an AudioContext is a long main-thread task on slower
-        // devices (130 ms at 6x CPU throttling). Build the graph on the press
-        // that starts the walk, before its click enables movement, so the cost
-        // does not land in the first walking frames. The enabling click still
-        // resumes it inside the same user gesture.
-        const prepare = () => { footstepAudio.current ??= createMuseumFootstepAudio() }
+        // Opening the sound device holds the page for 140 ms, and longer on a
+        // busy machine. Do it in an idle moment behind the start screen, or at
+        // the latest on the press that starts the walk, never in its first
+        // frames. The enabling click still resumes it, inside the same gesture.
+        const idle = typeof window.requestIdleCallback === 'function' ? callback => window.requestIdleCallback(callback, { timeout: 2500 }) : callback => window.setTimeout(callback, 120)
+        let waiting = true
+        const prepare = () => {
+            if (footstepAudio.current) return
+            footstepAudio.current = createMuseumFootstepAudio()
+            if (footstepAudio.current) prepareMuseumSound(footstepAudio.current.context, idle)
+        }
+        idle(() => { if (waiting) prepare() })
         window.addEventListener('pointerdown', prepare, { capture: true, once: true })
         window.addEventListener('keydown', prepare, { capture: true, once: true })
         return () => {
+            waiting = false
             window.removeEventListener('pointerdown', prepare, { capture: true })
             window.removeEventListener('keydown', prepare, { capture: true })
         }
@@ -6189,14 +6299,22 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // shorter tasks instead of one long frame.
         // A few programs per frame (compileInSlices), so the GPU is not busy
         // with all of them at once in the middle of the portal flight.
-        const timer = window.setTimeout(() => {
+        let timer = 0
+        const prepare = () => {
             if (cancelled) return
+            // Not before the wing is there (its file may still be on its way):
+            // an empty room is ready at once, and the visitor pays for it.
+            if (!room.getObjectByName(MUSEUM_ALBUM_WING)) {
+                timer = window.setTimeout(prepare, 50)
+                return
+            }
             shareRoomPrograms(room)
             void compileInSlices(gl, room, arrivalCamera, arrivalCamera, { cancelled: () => cancelled })
                 .then(() => cancelled ? undefined : gl.compileAsync(room, arrivalCamera)).then(() => {
                     if (!cancelled) warmView.current = arrivalCamera
                 })
-        }, 0)
+        }
+        timer = window.setTimeout(prepare, 0)
         return () => {
             cancelled = true
             window.clearTimeout(timer)
@@ -6352,6 +6470,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     place={!wing ? 'gallery' : isMuseumPhotoRoom(wing) ? 'away' : 'wing'} />
                 <MuseumGalleryProps layout={layout} active={!wing} />
                 <MuseumCat layout={layout} active={!wing} pose={selfPose} />
+                <DetailPaintingStandIn />
                 <MuseumWheelchairs chairs={chairs} ride={ride} world={layout}
                     visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
             </group>
@@ -6767,7 +6886,7 @@ export default function ImmersiveGalleryDesktop() {
                 controller.signal.addEventListener('abort', () => xhr.abort(), { once: true })
                 xhr.send()
             })
-            : fetchAllAlbums({ type: 'photo', limit: 100 }, { signal: controller.signal })
+            : museumAlbums({ signal: controller.signal })
         request
             .then(setAlbums)
             .catch((cause) => {
