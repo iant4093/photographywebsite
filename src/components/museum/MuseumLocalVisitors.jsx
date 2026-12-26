@@ -261,7 +261,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         const previousX = shown.x
         const previousZ = shown.z
         const sameRoom = shown.space === pose?.space
-        advanceMuseumVisitorDisplay(shown, pose, world, space, delta, viewer.current)
+        // (All of a long frame: it is the pose's own time that has passed.)
+        advanceMuseumVisitorDisplay(shown, pose, world, space, Math.max(0, frameDelta), viewer.current)
         let warp = null
         if (shown.space && painting && !reducedMotion) {
             warp = crossing ? museumVisitorPassageFrame(crossing.pose, painting, departureProgress)
