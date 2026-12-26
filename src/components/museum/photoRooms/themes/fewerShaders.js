@@ -6,7 +6,7 @@ import { bothSides, withNormals } from './shaderFamily'
 // is said another way that looks the same: two-sided shapes have their backs in
 // the shape, plain colours are tone mapped here, and what is unlit takes a white
 // dot for a picture and white for a colour. Run as soon as a theme is built
-// (RoomShaders.jsx), before sharePrograms.js, which does its own part for lit ones.
+// (SettleShaders.jsx), before sharePrograms.js, which does its own part for lit ones.
 
 let dot = null
 function whiteDot() {

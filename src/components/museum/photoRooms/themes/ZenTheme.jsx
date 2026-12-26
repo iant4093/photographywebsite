@@ -23,7 +23,7 @@ import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
 import { detailed } from './roomSurfaces'
 import { Motes } from './Motes'
 import { Instances } from './Placed'
-import { RoomShaders } from './RoomShaders'
+import { SettleShaders } from './SettleShaders'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -1714,7 +1714,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
             color="#c8d4ff" opacity={0.45} seed={14} />
         <ZenLife world={world} visible={visible} quality={quality} garden={garden} paper={PAPER} fallingRef={fallingRef} mistRef={mistRef} skyRef={skyRef} glowsRef={glowsRef}
             firefliesRef={firefliesRef} />
-        <RoomShaders />
+        <SettleShaders />
     </group>
 }
 

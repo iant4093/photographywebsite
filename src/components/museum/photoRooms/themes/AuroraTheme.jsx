@@ -33,7 +33,7 @@ import { Motes } from './Motes'
 import { devicePixels, pointMaterial } from './pointLooks'
 import { filmMaterial, filmPlane } from './filmLooks'
 import { Instances } from './Placed'
-import { RoomShaders } from './RoomShaders'
+import { SettleShaders } from './SettleShaders'
 import { GlowSprites } from './DriveInRooftopMerged'
 
 // Aurora Tundra: a frozen plain under the northern lights. The photo is set in
@@ -1280,7 +1280,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
             color="#ffffff" opacity={0.85} additive={false} seed={44} />
         <Motes kind="dust" count={quality === 'high' ? 420 : 160} low={[-17, 0.02, -38]} high={[17, 0.3, -1]} size={0.03} speed={0.5}
             color="#e6f6ff" opacity={0.6} seed={45} />
-        <RoomShaders />
+        <SettleShaders />
     </group>
 }
 prebuildSeason('aurora', () => auroraSeason(likelyRoomQuality(), auroraWinter(museumPhotoTheme('aurora'), likelyRoomQuality(), LAKE).snowAt))

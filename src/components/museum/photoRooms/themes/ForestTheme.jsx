@@ -24,7 +24,7 @@ import { useSeason } from './roomAmbience'
 import { Motes } from './Motes'
 import { Shaft } from './Shaft'
 import { Instances } from './Placed'
-import { RoomShaders } from './RoomShaders'
+import { SettleShaders } from './SettleShaders'
 
 // Firefly Glade: a clearing in an old forest at golden hour. A dirt path
 // winds between mossy oaks to the photo, hung in a little timber shrine at
@@ -1777,7 +1777,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <GroundMist ref={mistRef} banks={quality === 'high' ? MIST : MIST.filter((_, index) => index % 2 === 0)} />
         <ForestLife world={world} visible={visible} quality={quality} skyRef={skyRef} sunRef={sunRef} firefliesRef={firefliesRef} dustRef={dustRef}
             treelineRef={treelineRef} streamRef={streamRef} leavesRef={leavesRef} mistRef={mistRef} />
-        <RoomShaders />
+        <SettleShaders />
     </group>
 }
 

@@ -29,7 +29,7 @@ import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { prefersReducedMotion, useRoomLights, useSeason } from './roomLife'
 import { Motes } from './Motes'
 import { Instances } from './Placed'
-import { RoomShaders } from './RoomShaders'
+import { SettleShaders } from './SettleShaders'
 import { filmMaterial } from './filmLooks'
 
 // Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
@@ -1312,7 +1312,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
                 color="#ffffff" opacity={0.8} additive={false} seed={17} />
             : <Motes kind="rain" wind={0.9} count={quality === 'high' ? 1600 : 600} low={[-14, 0, -25]} high={[14, 14, 1]} size={0.55} speed={7}
                 color="#9fb6d8" opacity={0.35} additive={false} seed={17} />}
-        <RoomShaders />
+        <SettleShaders />
     </group>
 }
 

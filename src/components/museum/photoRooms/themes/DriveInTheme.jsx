@@ -35,7 +35,7 @@ import { prefersReducedMotion, useHappenings, useSeason } from './roomLife'
 import { SEASON, crownFor, paleTexture } from './forestSeasons'
 import { Shaft } from './Shaft'
 import { Instances } from './Placed'
-import { RoomShaders } from './RoomShaders'
+import { SettleShaders } from './SettleShaders'
 import './roomSounds'
 
 // What happens on its own (DriveInLife.jsx, and the late arrival in DriveInCars.jsx).
@@ -1232,7 +1232,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         </>}
         {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} />}
         {winter && <WinterGround photo={photo} screen={world.screen} winter={winter} light={theme.light.sunPosition} visible={visible} />}
-        <RoomShaders />
+        <SettleShaders />
     </group>
 }
 
