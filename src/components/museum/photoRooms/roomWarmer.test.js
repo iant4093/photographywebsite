@@ -36,8 +36,14 @@ describe('getting a room ready', () => {
         // (One piece too big for a load goes alone.)
         expect(gl.sent).toEqual([1, 0.5, 3, 0.25])
         expect(shapesToSend(scene)).toHaveLength(0)
-        scene.children[0].geometry.dispose()
-        expect(shapesToSend(scene)).toHaveLength(1)
+        const listeners = scene.children[0].geometry._listeners.dispose.length
+        for (let visit = 0; visit < 3; visit += 1) {
+            scene.children[0].geometry.dispose()
+            expect(shapesToSend(scene)).toHaveLength(1)
+            const again = createRoomWarmer(renderer(), scene, null, { pace: steady() })
+            while (!again.step());
+        }
+        expect(scene.children[0].geometry._listeners.dispose).toHaveLength(listeners)
         expect(gl.autoClear).toBe(true)
     })
     it('waits for the graphics side: one owed in the passage, two where somebody is waiting', () => {

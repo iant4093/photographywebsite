@@ -25,12 +25,16 @@ const hold = new THREE.Scene()
 hold.add(carrier)
 const camera = new THREE.PerspectiveCamera()
 const sent = new WeakSet()
+const dataOf = attribute => (attribute?.isInterleavedBufferAttribute ? attribute.data : attribute)
+// Let go of, a shape would have to be sent again. (One listener for all: a
+// shape shared by every visit does not collect another at each.)
+const letGo = ({ target }) => { for (const attribute of Object.values(target.attributes)) sent.delete(dataOf(attribute)) }
 
 export function shapesToSend(scene) {
     const found = new Set()
     const list = []
     const add = (attribute, geometry) => {
-        const data = attribute?.isInterleavedBufferAttribute ? attribute.data : attribute
+        const data = dataOf(attribute)
         if (!data?.array || found.has(data) || sent.has(data)) return
         found.add(data)
         list.push({ attribute, data, geometry, bytes: data.array.byteLength })
@@ -56,8 +60,7 @@ function send(gl, load) {
     }
     for (const { data, geometry } of load) {
         sent.add(data)
-        // (Let go of, it would have to be sent again.)
-        geometry?.addEventListener('dispose', () => sent.delete(data))
+        geometry?.addEventListener('dispose', letGo)
     }
 }
 
