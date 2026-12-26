@@ -127,6 +127,8 @@ export function createMuseumHallDamask({ stretches, sconces, end, tile, reach })
             new THREE.Matrix4().makeTranslation(0, hallHeight / 2, end.z))
     }
     const geometry = boundGeometry(joinGeometries(pieces))
+    // No skylight's pool falls on it: said for each corner, as in the rooms, to share their shader.
+    geometry.setAttribute('skylightPool', new THREE.BufferAttribute(new Float32Array(corners), 1))
     return { geometry, show: layeredIndex(geometry, spans, reach) }
 }
 

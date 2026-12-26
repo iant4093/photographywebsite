@@ -1095,6 +1095,8 @@ function createMuseumRoomWarmup(gl, scene, camera, room) {
     }
 }
 
+// How near its door (metres) somebody on the move has to be for a room to be got ready regardless.
+const WARM_ROOM_WITHIN = 13
 // Frames to leave free after a step: a new program can hold its own up a good
 // deal, a large picture a little, the rest cost no more than any draw.
 const warmRest = draw => (draw.fresh ? 5 : draw.sent ? 2 : 1)
@@ -1335,8 +1337,8 @@ function applyBakedBounceToEmission(shader) {
     // The skylight's pool is baked as a strength (skylightPool, 0 where there
     // is none) and coloured live by the time of day: one shared uniform.
     shader.uniforms.museumSkylightPool = MUSEUM_SKY_UNIFORMS.skylightPool
-    // Only skylit surfaces carry the attribute and the define (SKYLIGHT_POOL),
-    // so every other surface keeps its program exactly as it was.
+    // Floors and papered walls with painted light have the define and the strength
+    // whether or not there is a skylight: the hall's and the rooms' are one shader each.
     shader.vertexShader = `#ifdef MUSEUM_SKYLIGHT_POOL
         attribute float skylightPool;
         uniform vec3 museumSkylightPool;
@@ -1366,7 +1368,7 @@ const UNSHADED = (() => {
     texture.needsUpdate = true
     return texture
 })()
-function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, skylightPool = false, dye = null, dyes = DAMASK_DYES, tiled = false }) {
+function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8c8b4', side = THREE.FrontSide, shapeUv = false, phase = 0, reverseU = false, vertexColors = false, dye = null, dyes = DAMASK_DYES, tiled = false }) {
     const surfaceMaps = useMemo(() => {
         // (`tiled`: the geometry counts its own tiles of damask, so one set of pictures does for any length of wall.)
         const weaves = WALLPAPER_TILE_SIZE / MUSEUM_MATERIAL_TILE_METERS.fabric
@@ -1422,7 +1424,7 @@ function WallpaperMaterial({ materials, width, height, centerZ = 0, color = '#d8
             sheenRoughness={0.5}
             side={side}
             vertexColors={vertexColors}
-            defines={skylightPool ? SKYLIGHT_POOL : undefined}
+            defines={vertexColors ? SKYLIGHT_POOL : undefined}
             userData-damaskDye={dyes[dye ?? 'crimson']}
             {...wallcoveringFinish(materials)}
         />
@@ -1476,7 +1478,7 @@ function BakedWallpaperSurface({
             colors[(index * 3) + 2] = irradiance[2]
         }
         wall.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-        if (skylights.length) wall.setAttribute('skylightPool', new THREE.BufferAttribute(pool, 1))
+        wall.setAttribute('skylightPool', new THREE.BufferAttribute(pool, 1))
         return wall
     }, [fixtures, height, phase, skylights, wallRotationY, width, worldX, worldY, worldZ])
 
@@ -1493,7 +1495,6 @@ function BakedWallpaperSurface({
                 phase={phase}
                 reverseU={reverseU}
                 vertexColors
-                skylightPool={skylights.length > 0}
                 dye={dye}
                 dyes={ROOM_DYES}
             />
@@ -1570,7 +1571,6 @@ function FloorMaterial({
     inset = MUSEUM_PARQUET.inset.wing,
     stone = null,
     lamps = null,
-    skylightPool = false,
 }) {
     const floorMaps = useMemo(() => {
         const transform = museumFloorTextureTransform({ width, depth, centerX, centerZ })
@@ -1618,7 +1618,7 @@ function FloorMaterial({
             clearcoat={0.55}
             clearcoatRoughness={0.24}
             vertexColors={vertexColors}
-            defines={skylightPool ? SKYLIGHT_POOL : undefined}
+            defines={vertexColors ? SKYLIGHT_POOL : undefined}
             onBeforeCompile={parquet.onBeforeCompile}
             customProgramCacheKey={parquet.key}
         />
@@ -1654,7 +1654,7 @@ function BakedIrradianceFloor({
             })
         }
         const floor = new THREE.BufferGeometry()
-        if (skylights.length) floor.setAttribute('skylightPool', new THREE.Float32BufferAttribute(pool, 1))
+        floor.setAttribute('skylightPool', new THREE.Float32BufferAttribute(pool, 1))
         floor.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
         floor.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
         floor.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
@@ -1687,7 +1687,6 @@ function BakedIrradianceFloor({
                 inset={mode === 'hall' ? MUSEUM_PARQUET.inset.hall : MUSEUM_PARQUET.inset.room}
                 stone={mode === 'hall' ? LOBBY_STONE_SPAN : null}
                 lamps={lamps}
-                skylightPool={skylights.length > 0}
             />
         </mesh>
     )
@@ -4216,7 +4215,8 @@ const CategoryRoom = memo(function CategoryRoom({ room, roomIndex, shadowsEnable
                 <meshStandardMaterial {...runnerMaps} map={runnerCarpet} normalScale={[0.26, 0.26]} color="#d8c8c4" roughness={0.96} />
             </mesh>}
             {runner.edges && <mesh geometry={runner.edges}>
-                <meshPhysicalMaterial {...museumFinish('brass')} color="#a47a43" metalness={0.48} roughness={0.42} />
+                {/* (Lacquered, however thinly, like the hall's: one shader for both.) */}
+                <meshPhysicalMaterial {...museumFinish('brass')} color="#a47a43" metalness={0.48} roughness={0.42} clearcoat={0.001} />
             </mesh>}
             <mesh position={[shellCenterX, ceilingY, room.centerZ]}>
                 <boxGeometry args={[shellDepth, 0.18, roomWidth]} />
@@ -6165,18 +6165,18 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     })
     const exploring = controlsEnabled.locked || visualPreview || developmentTour || developmentJump
     const pendingRoomWarmup = useRef(null)
-    const pendingRoomId = useRef(null)
+    const pendingRoom = useRef(null)
     const pendingInHurry = useRef(false)
     // Draws something once, a step in a frame, with room between two heavy ones.
     // `make` returns { step, rest, cancel }. One at a time. `hurry`: whatever the pace.
-    const warmInFrames = useCallback((make, signal, { id = null, hurry = false } = {}) => new Promise((resolve, reject) => {
+    const warmInFrames = useCallback((make, signal, { room = null, hurry = false } = {}) => new Promise((resolve, reject) => {
         let warmup = null
         const cancel = () => {
             pendingRoomWarmup.current = null
             warmup?.cancel()
             resolve()
         }
-        pendingRoomId.current = id
+        pendingRoom.current = room
         pendingInHurry.current = hurry
         pendingRoomWarmup.current = () => {
             try {
@@ -6198,27 +6198,26 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         signal.addEventListener('abort', cancel, { once: true })
         requestMuseumFrames()
     }), [])
-    // What the start screen did not wait for. First what its panel covers, as
-    // fast as it will go: nobody sets off before that is there (onViewReady).
-    // Then the street in the front doors' glass behind the visitor, the cat, a
-    // wheelchair's flames, a few shaders to a frame; the rooms come after.
+    // What the start screen did not wait for. First what its panel covers and
+    // what is behind the visitor (the street in the front doors' glass), as fast
+    // as it will go: nobody sets off before all they can see from there, turning
+    // round, is there (onViewReady). Then what is hidden: the cat, a wheelchair's
+    // flames, a few shaders to a frame; the rooms come after, behind their curtains.
     const restOfScene = useRef(null)
     useEffect(() => {
         if (!sceneReady) return undefined
         const stop = new AbortController()
         const cancelled = () => stop.signal.aborted
-        const drawOnce = (objects, hurry) => warmInFrames(() => {
+        const drawOnce = objects => warmInFrames(() => {
             const draw = museumWarmDraw(scene, camera, { gl, objects })
-            const step = hurry ? () => drawAsMuchAsFits(gl, draw).done : () => draw(gl)
-            return { step: () => withoutShadows(gl, step), rest: () => warmRest(draw), cancel: draw.cancel }
-        }, stop.signal, { hurry })
+            return { step: () => withoutShadows(gl, () => drawAsMuchAsFits(gl, draw).done), rest: () => 1, cancel: draw.cancel }
+        }, stop.signal, { hurry: true })
         const finish = async () => {
-            const { objects } = museumCovered
+            const covered = museumCovered.objects
             shareRoomPrograms(scene)
-            if (objects.length) {
-                gl.compile(museumPartOfScene(scene, objects), camera)
-                await drawOnce(objects, true)
-            }
+            const around = [...covered, ...museumFirstView(scene, camera).behind]
+            gl.compile(museumPartOfScene(scene, around), camera)
+            await drawOnce(around)
             if (cancelled()) return
             museumCovered.show()
             gl.shadowMap.needsUpdate = true
@@ -6227,9 +6226,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             onViewReady()
             // (A room may have come up meanwhile.)
             shareRoomPrograms(scene)
-            const { behind, hidden } = museumFirstView(scene, camera)
-            await compileInSlices(gl, museumPartOfScene(scene, [...behind, ...hidden]), camera, camera, { cancelled })
-            if (!cancelled()) await drawOnce(behind, false)
+            const { hidden } = museumFirstView(scene, camera)
+            await compileInSlices(gl, museumPartOfScene(scene, hidden), camera, camera, { cancelled })
         }
         restOfScene.current = finish().catch(() => {
             // Whatever is left builds as it comes into view.
@@ -6255,9 +6253,10 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         if (signal.aborted) return
         // Room preparation is serial. Aborting a visit also releases a job
         // waiting for the next frame while the canvas is paused.
-        await warmInFrames(() => createMuseumRoomWarmup(gl, scene, camera, room), signal, { id: room.id })
+        await warmInFrames(() => createMuseumRoomWarmup(gl, scene, camera, room), signal, { room })
     }, [gl, scene, camera, warmInFrames])
     const roomWarmupRest = useRef(0)
+    const lastPose = useRef({ look: new THREE.Quaternion(), at: new THREE.Vector3(), still: 0 })
     useFrame((_, delta) => {
         const run = pendingRoomWarmup.current
         if (!run) return
@@ -6265,10 +6264,19 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // Let the pace recover, and leave room between two heavy steps while
         // somebody is walking.
         roomWarmupRest.current -= 1
+        const pose = lastPose.current
+        pose.still += delta
+        if (Math.abs(pose.look.dot(camera.quaternion)) < 1 - 1e-7 || pose.at.distanceToSquared(camera.position) > 1e-6) pose.still = 0
+        pose.look.copy(camera.quaternion)
+        pose.at.copy(camera.position)
         if (!pendingInHurry.current && (roomWarmupRest.current > 0 || delta > 0.04)) return
+        // A new shader can hold up a frame, unseen while the view stands still:
+        // on the move it waits, until the visitor comes near the door.
+        const room = pendingRoom.current
+        if (exploring && pose.still < 0.25 && room && Math.hypot(room.innerX - camera.position.x, room.centerZ - camera.position.z) > WARM_ROOM_WITHIN) return
         const rest = run()
         // (Whoever stands at its curtain already would sooner have it open.)
-        roomWarmupRest.current = exploring && pendingRoomId.current !== controlsEnabled.activeRoomId ? rest : 1
+        roomWarmupRest.current = exploring && room?.id !== controlsEnabled.activeRoomId ? rest : 1
     })
     const preparationFailed = useCallback(() => onRendererStatus?.('restart'), [onRendererStatus])
     // (From behind the start screen on: most of it is done before the first step.)
