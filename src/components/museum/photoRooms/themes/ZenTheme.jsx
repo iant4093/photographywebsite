@@ -510,7 +510,8 @@ const MATERIALS = {
     get stalk() { return this._stalk ??= windyFoliage(bambooTexture('zen-bamboo-stalk', [1, 7], false), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.12 }, { roughness: 0.42 }) },
     get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(SEASON.snow ? ladenTexture('zen-bamboo', bambooLeafTexture(), 4) : bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }) },
     get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }) },
-    get grove() { return this._grove ??= windyFoliage(groveTexture(), { air: ZEN_AIR, bend: [0, 1, 0], through: 0 }, { alphaTest: 0.5, vertexColors: false, roughness: 1, emissive: '#18262a', emissiveIntensity: 0.64 }) },
+    // (A shader of its own: in the bamboo's the sun behind it lit it up.)
+    get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: '#18262a', emissiveMap: groveTexture(), emissiveIntensity: 1.6 }) },
     get fence() { return this._fence ??= staggered(new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' })) },
     get cord() { return this._cord ??= detailed('cloth', { color: '#ffffff', roughness: 0.95 }, { tile: 0.06 }) },
     get rail() { return this._rail ??= new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-rail', [8, 1], true), roughness: 0.5, vertexColors: true, color: '#b0a088' }) },
