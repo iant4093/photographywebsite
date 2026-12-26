@@ -268,7 +268,6 @@ void main() {
     #include <colorspace_fragment>
 }`
 
-
 // Things made of light: brightest at the edges, ruled by fine lines, a line
 // of refreshing light rising through them, now and then a slip sideways.
 // `globe` rules a sphere in latitude and longitude with weather over it.

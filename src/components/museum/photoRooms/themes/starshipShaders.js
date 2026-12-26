@@ -3,7 +3,7 @@ import { GLSL_NOISE } from '../kit'
 import { oneShader } from './roomShaders'
 import { HOLOGRAM, HOLOGRAM_VERTEX, PLANET, RINGS, STATION_HOLO, STATION_SCREEN, TABLE, TOOLS } from './starshipDisplays'
 
-// The Observation Deck's own shaders, in six families (roomShaders.js): what
+// The Observation Deck's own shaders, in five families (roomShaders.js): what
 // is drawn in the same way is one program with a switch.
 
 const PLAIN = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'

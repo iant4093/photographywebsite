@@ -285,7 +285,6 @@ const crateLabelTexture = () => paintedTexture('ship-crate-label', 512, (context
 
 // ------------------------------------------------------------------ planet
 
-
 function Planet({ drive }) {
     const root = useRef(null)
     useFrame(() => {
@@ -746,8 +745,6 @@ function Hull({ theme }) {
 }
 
 // ---------------------------------------------------------------- stations
-
-
 
 const SCAN_SECONDS = 3.2
 

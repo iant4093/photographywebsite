@@ -157,7 +157,6 @@ function Shuttle({ state, reduced }) {
 
 // ------------------------------------------------------------------ a comet
 
-
 function Comet({ state }) {
     // The contact light on the console under the photo, that beeps as it is sighted.
     const contact = useGlowMaterial('#ffb347', 1.4)
@@ -262,7 +261,6 @@ function Announcement({ state, life, anchor, drive, reduced, sun }) {
 }
 
 // ------------------------------------------------------------------ a world slides past
-
 
 function PassingWorld({ state, life }) {
     const root = useRef(null)

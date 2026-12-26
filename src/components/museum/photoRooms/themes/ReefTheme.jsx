@@ -45,7 +45,6 @@ const SEA_WOOD = { scale: 3, grime: 0.5, grimeColor: '#1a1a14', mottle: 0.35, pi
 
 // ----------------------------------------------------------------- textures
 
-
 // Sand: tone patches, grains and shell grit (its ripples are shaped in the shader).
 const sandTexture = () => paintedTexture('reef-sand-2', 1024, (context, size, random) => {
     speckle(context, size, random, { base: '#c8b98f', flecks: ['#c8b98f'], count: 0,
