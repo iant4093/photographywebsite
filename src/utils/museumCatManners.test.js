@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { CAT_MANNERS, catChased, catGuest, catVisitSpot, catWatches } from './museumCatManners'
+import { MUSEUM_CAT, museumCatAt, museumCatRoute, museumCatSchedule } from './museumCat'
+import { CAT_LATE, CAT_MANNERS, catChased, catGuest, catLateness, catVisitSpot, catWatches } from './museumCatManners'
+import { buildMuseumLayout } from './museumLayout'
 
 const person = (seed, x, z, more = {}) => ({ seed, x, z, yaw: 0, speed: 0, emote: null, ...more })
 
@@ -54,5 +56,44 @@ describe('the cat\'s manners', () => {
             const [a, b] = [at(t), at(t + 0.05)]
             expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(0.14)
         }
+    })
+
+    it('is back on its round soon after a visit, without sliding or dozing off again', () => {
+        const schedule = museumCatSchedule(museumCatRoute(buildMuseumLayout([])))
+        // A visit of 24 s from every stop and every walk of its round, in turn.
+        const frame = 1 / 30
+        const late = []
+        const wins = []
+        for (const phase of schedule.phases) {
+            if (phase.desk) continue
+            let hold = 0
+            let where = null
+            let back = null
+            let previous = null
+            for (let now = phase.start + 1.2; now < phase.start + 200; now += frame) {
+                const away = now < phase.start + 25.2
+                hold = catLateness(hold, where, frame, away)
+                where = museumCatAt(schedule, now - hold)
+                if (!away) {
+                    // It never goes faster than a trot, however late it is.
+                    if (previous) expect(Math.hypot(where.x - previous.x, where.z - previous.z) / frame).toBeLessThan(MUSEUM_CAT.speed * (1 + CAT_LATE.trot) + 0.05)
+                    previous = where
+                    if (now - frame < phase.start + 25.2) late.push(hold)
+                    if (hold === 0) back ??= now - phase.start - 25.2
+                }
+            }
+            wins.push(back)
+        }
+        const mean = list => list.reduce((sum, value) => sum + value, 0) / list.length
+        if (globalThis.process?.env.MUSEUM_CAT_REPORT) globalThis.process.stderr.write(`late ${mean(late).toFixed(1)} (most ${Math.max(...late).toFixed(1)}) s, back on time after ${mean(wins).toFixed(1)} (most ${Math.max(...wins).toFixed(1)}) s\n`)
+        expect(Math.max(...late)).toBeLessThan(24.1)
+        // (Longest by far with the pen to see to on the way.)
+        expect(wins.every(value => value !== null && value < 36)).toBe(true)
+        expect(mean(wins)).toBeLessThan(15)
+        // Kept from its nap: it gets up, and does not lie down again first.
+        const nap = schedule.phases.find(phase => phase.pose === 'loaf')
+        const cut = catLateness(20, museumCatAt(schedule, nap.start + 0.1), frame, false)
+        expect(museumCatAt(schedule, nap.start + 0.1 + 20 - cut).remaining).toBeGreaterThan(CAT_LATE.up.arrived)
+        expect(catLateness(0, null, frame, false)).toBe(0)
     })
 })

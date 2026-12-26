@@ -11,7 +11,7 @@ import {
     CAT_BONES, CAT_SCALE, CAT_SPINE, catFrame, catPointAt, catSpineAt, createCatFeet, createCatPose, createCatSpine, layCatSpine, plantCatFeet, solveCatHindLeg,
     solveCatLimb, stepCatFeet, stepCatPose,
 } from '../../utils/museumCatRig'
-import { CAT_MANNERS, catChased, catGuest, catVisitSpot, catWatches } from '../../utils/museumCatManners'
+import { CAT_LATE, CAT_MANNERS, catChased, catGuest, catLateness, catVisitSpot, catWatches } from '../../utils/museumCatManners'
 import { museumHappeningAt, museumHappeningRandom, nextMuseumHappening } from '../../utils/museumHappenings'
 import { createMuseumWheelchairs } from '../../utils/museumWheelchairs'
 import { registerMuseumProp, relayMuseumProp } from '../../utils/museumProps'
@@ -39,7 +39,7 @@ import { CAT_DETAIL, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, catDetailAt, createCa
 const TAIL_SEGMENTS = 7
 const TAIL_STEP = 0.054
 const PET_SECONDS = 5
-// Extra clock speed after a pet: back on the shared schedule in about 8 s.
+// After a moth it trots this much faster until it is back on time.
 const CATCH_UP = 0.6
 // After a pet it trots after that visitor this long, this far off.
 const FOLLOW = Object.freeze({ seconds: 17, near: 0.8, far: 1.2, keep: 1.0, leash: 6 })
@@ -777,12 +777,12 @@ export default function MuseumCat({ layout, active, pose: player }) {
     const pen = useRef(null)
     const moth = useRef(null)
     const wings = useRef([])
-    // `hold`: the cat's own clock is wall time, held back while it is petted
-    // (and while it follows whoever petted it) and then caught up again, so
-    // every visitor soon sees it in the same place.
+    // `hold`: the cat's own clock is wall time, held back while somebody keeps
+    // it from its round (petting, a visit, following) and then caught up again,
+    // so every visitor soon sees it in the same place.
     const state = useRef({
         pose: createCatPose('walk'), feet: createCatFeet(), body: { x: 0, z: 0, heading: 0, vx: 0, vz: 0, spin: 0 }, stride: 0, wag: 0, wagSpeed: 0, petPose: null,
-        heading: 0, offsetX: 0, offsetZ: 0, hold: 0,
+        heading: 0, offsetX: 0, offsetZ: 0, hold: 0, where: null,
         petted: 0, lastMeow: -Infinity, near: false, hearts: [],
         ready: false, x: 0, z: 0, prevX: 0, prevZ: 0, vx: 0, vz: 0, speed: 0, still: 0,
         mode: 'route', follow: 0, guest: null, visit: 0, from: 0, slot: null, spot: {}, fled: null, flight: 0, people: [], back: { x: 0, y: 0, z: 0 }, showAt: null, penOnFloor: false, localPet: false, crumbs: new Float32Array(CRUMBS * 2), crumbCount: 0, lineCheck: 0,
@@ -862,12 +862,9 @@ export default function MuseumCat({ layout, active, pose: player }) {
                 cat.follow = FOLLOW.seconds
             }
         }
-        if (cat.petted > 0 || cat.mode !== 'route') {
-            cat.hold += delta
-        } else if (cat.hold > 0) {
-            // Trot a little faster (or rest a little less) until back on time.
-            cat.hold = Math.max(0, cat.hold - delta * CATCH_UP)
-        }
+        // A visit costs its round only what it would not have spent sitting there
+        // anyway; and then it trots, and rests less, until it is back on time.
+        cat.hold = catLateness(cat.hold, cat.where, delta, cat.petted > 0 || cat.mode !== 'route')
 
         // The moth: its slot comes from the clock; the chase is worked out
         // once per moth, from where the cat was when it appeared.
@@ -895,7 +892,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const catTime = forcedDesk
             ? schedule.deskStart - 4 + (now % (MUSEUM_CAT_DESK.seconds + 9))
             : now - cat.hold - mothShift - cat.devShift
-        const where = museumCatAt(schedule, catTime)
+        const where = cat.where = museumCatAt(schedule, catTime)
         let script = null
         let mothAt = null
         let knock = false
@@ -907,6 +904,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
             knock = forcedDesk || museumCatKnocks(schedule, catTime)
             script = museumCatDeskAt(layout.desk, where.elapsed, knock)
         }
+        where.busy = knock
         cat.busy = mothOn || (knock && where.elapsed > 1.2 && where.elapsed < MUSEUM_CAT_KNOCK.down[1] + 0.6)
 
         // ---- Where it is: its round (or a happening), plus this visitor's own business with it.
@@ -956,7 +954,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
             const slot = Math.round(catTime - where.elapsed)
             if (cat.mode === 'route' && slot !== cat.slot && where.elapsed > 1.2 && !where.desk) {
                 cat.slot = slot
-                const guest = catGuest(people, baseX, baseZ, slot, where.moving)
+                const guest = cat.hold < CAT_LATE.patient ? catGuest(people, baseX, baseZ, slot, where.moving) : null
                 if (guest) {
                     leaveRound('visit')
                     cat.guest = guest
