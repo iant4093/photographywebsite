@@ -16,7 +16,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { createMuseumRoomRunnerGeometry, createMuseumRugAtlas, layMuseumRunnerCarpet, museumHallCarpetTexture } from '../utils/museumRugs'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../utils/museumAmbient'
 import { applyMuseumFinish, museumFinish } from '../utils/museumGalleryFinish'
-import { fetchAlbumForViewing, fetchAllAlbums } from '../utils/api'
+import { fetchAlbumForViewing } from '../utils/api'
+import { museumAlbums } from '../utils/museumAlbums'
 import useMuseumPreparation from '../hooks/useMuseumPreparation'
 import { albumCoverPreviewSrcSet, albumCoverUrl } from '../utils/mediaUrls'
 import { useAuth } from '../context/auth'
@@ -520,12 +521,16 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
             let environment
             do {
                 environment = scene.environment
-                let linked = false
+                let drawn = false
                 shareRoomPrograms(scene)
-                const compiled = compileMuseumPrograms(gl, scene, camera, scene).then(() => { linked = true })
-                void uploadMuseumTextures(gl, scene, { cancelled: () => cancelled || linked }).catch(() => {})
-                await warmMuseumView(gl, scene, camera, { linked: () => linked, cancelled: () => cancelled, nextFrame })
-                await compiled
+                // Asks for every program at once; each is drawn with as it comes
+                // ready, so there is nothing to wait for after the last. (Waiting
+                // for all of them to report held the start back by four seconds
+                // whenever one did not.)
+                gl.compile(scene, camera, scene)
+                void uploadMuseumTextures(gl, scene, { cancelled: () => cancelled || drawn }).catch(() => {})
+                await warmMuseumView(gl, scene, camera, { cancelled: () => cancelled, nextFrame })
+                drawn = true
                 if (cancelled) return
             } while (scene.environment !== environment)
             if (!usesTouchControls()) await chooseMuseumSharpness(gl, scene, camera, { nextFrame, cancelled: () => cancelled })
@@ -945,9 +950,9 @@ async function uploadAlbumPrint(gl, texture, maxEdge, firstView, signal) {
 
 // Synchronous first draws block on every new shader program link, which was
 // the largest single stall when the gallery opened and when a room was
-// prepared. compileAsync links in parallel (KHR_parallel_shader_compile) and
-// lets the following warmup draw only upload buffers and textures. A lost
-// context never reports completion, so bound the wait and stop on abort.
+// prepared. Links run in parallel (KHR_parallel_shader_compile) and the
+// following warmup draw only uploads buffers and textures. A lost context never
+// reports completion, so bound the wait and stop on abort.
 function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 4000 } = {}) {
     return new Promise((resolve) => {
         const timer = window.setTimeout(resolve, timeout)
@@ -968,11 +973,11 @@ function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 40
 // Draws everything in the camera's view once into a single pixel, a program at
 // a time, while the rest are still linking; then what is behind it, or the first
 // turn round holds a frame for each of those (the street in the front doors'
-// glass for a sixth of a second). Gives up after `patience`
-// milliseconds (a lost context never finishes linking): the first real frame
-// then does what is left.
+// glass for a sixth of a second). Gives up after `patience` milliseconds without
+// anything new to draw (a lost context never finishes linking): the first real
+// frame then does what is left.
 const WARM_VIEW_SLICE_MS = 24
-async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame, patience = 9000 }) {
+async function warmMuseumView(gl, scene, camera, { cancelled, nextFrame, patience = 2500 }) {
     camera.updateMatrixWorld()
     scene.updateMatrixWorld()
     const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
@@ -984,10 +989,10 @@ async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame,
         else behind.push(object)
     })
     if (!objects.length) return
-    const draw = museumWarmDraw(scene, camera, { gl, objects: [...objects, ...behind], settled: linked })
-    const started = performance.now()
+    const draw = museumWarmDraw(scene, camera, { gl, objects: [...objects, ...behind] })
+    let moved = performance.now()
     try {
-        while (!cancelled() && performance.now() - started < patience) {
+        while (!cancelled() && performance.now() - moved < patience) {
             await nextFrame()
             // Nobody is walking yet: as many as fit in a frame or two, not one
             // a frame as in the gallery. Waiting for the screen after each of
@@ -996,6 +1001,7 @@ async function warmMuseumView(gl, scene, camera, { linked, cancelled, nextFrame,
             let done = cancelled()
             while (!done) {
                 done = draw(gl)
+                if (draw.drew) moved = performance.now()
                 if (!draw.drew || performance.now() > until) break
             }
             if (done) break
@@ -6854,7 +6860,7 @@ export default function ImmersiveGalleryDesktop() {
                 controller.signal.addEventListener('abort', () => xhr.abort(), { once: true })
                 xhr.send()
             })
-            : fetchAllAlbums({ type: 'photo', limit: 100 }, { signal: controller.signal })
+            : museumAlbums({ signal: controller.signal })
         request
             .then(setAlbums)
             .catch((cause) => {
