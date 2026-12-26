@@ -83,10 +83,10 @@ function member(position, size) {
 
 // A cushion of soft upright channels side by side, within a box of `size`:
 // `out` is the axis they puff toward.
-function channels(position, size, count, out) {
+function channels(position, size, count, out, segments = 4) {
     const width = size[0] / count
     return Array.from({ length: count }, (_, index) => {
-        const geometry = createMuseumRoundedBox(width * 0.995, size[1], size[2], 4, Math.min(width, size[out]) * 0.32)
+        const geometry = createMuseumRoundedBox(width * 0.995, size[1], size[2], segments, Math.min(width, size[out]) * 0.32)
         geometry.translate(position[0] - size[0] / 2 + width * (index + 0.5), position[1], position[2])
         return planarUV(geometry, TILE.fabric)
     })
@@ -435,41 +435,10 @@ export const NOZZLE_GLOW = (() => {
 
 // ------------------------------------------------------- the chair far off
 //
-// The same chair from across a room: every outline where it was and the same
-// textures at the same scale, in about a tenth of the triangles. Soft
+// The same chair from a few steps off: every outline where it was and the same
+// textures at the same scale, in about an eighth of the triangles. Soft
 // parts keep their swell (that is what the light shows), thin ones their width.
 
-// A cushion of upright channels as one skin: a wave across, turned in at its ends.
-function swell(position, size, count, out, face) {
-    const along = 3 - out
-    const across = [0, 0.13, 0.5, 0.87]
-    // (Each pad has its own edges, so that the seams between them stay sharp.)
-    const columns = Array.from({ length: count }, (_, i) => [...across, 1].map(t => [(i + t) / count, t % 1 === 0 ? 0.42 : t === 0.5 ? 1 : 0.9])).flat()
-    const rows = [[0, 0.62], [0.07, 1], [0.93, 1], [1, 0.62]]
-    const geometry = new THREE.PlaneGeometry(1, 1, columns.length - 1, rows.length - 1)
-    const at = geometry.attributes.position
-    const point = [0, 0, 0]
-    for (let i = 0; i < at.count; i += 1) {
-        const [u, puff] = columns[i % columns.length]
-        const [v, end] = rows[Math.floor(i / columns.length)]
-        point[0] = position[0] + (u - 0.5) * size[0]
-        point[along] = position[along] + (v - 0.5) * size[along]
-        point[out] = position[out] + face * size[out] / 2 * puff * end
-        at.setXYZ(i, ...point)
-    }
-    // Rows run down the plane: turned round where that leaves it inside out.
-    if ((out === 1) !== (face > 0)) geometry.index.array.forEach((_, i, all) => { if (i % 3 === 0) [all[i], all[i + 1]] = [all[i + 1], all[i]] })
-    const { array } = geometry.index
-    const seam = across.length + 1
-    const pads = []
-    for (let i = 0; i < array.length; i += 3) {
-        const [low, high] = [0, 1, 2].reduce(([least, most], k) => [Math.min(least, array[i + k] % columns.length), Math.max(most, array[i + k] % columns.length)], [Infinity, -1])
-        if (Math.floor(low / seam) === Math.floor(high / seam)) pads.push(array[i], array[i + 1], array[i + 2])
-    }
-    geometry.setIndex(pads)
-    geometry.computeVertexNormals()
-    return planarUV(geometry, TILE.fabric)
-}
 const bar = (position, size) => {
     const axis = size.indexOf(Math.max(...size))
     const [across, deep] = [size[(axis + 1) % 3], size[(axis + 2) % 3]]
@@ -498,10 +467,10 @@ const plainNozzle = lathe([[0.034, 0.612, 0.6], [BELL.r0, BELL.z0, 0.62], [bellR
 
 export const PLAIN = {
     SEAT: merge([
-        ...[1, -1].map(face => swell([0, 0.555, 0], [0.7, 0.1, 0.65], 5, 1, face)),
-        box([0, 0.545, 0], [0.692, 0.05, 0.642], TILE.fabric),
-        ...[1, -1].map(face => swell([0, 0.875, 0.3], [0.7, 0.57, 0.1], 5, 2, face)),
-        box([0, 0.875, 0.3], [0.694, 0.56, 0.036], TILE.fabric),
+        // The same cushions with a plain bevel for their rounding: they are what one sees of it.
+        ...channels([0, 0.555, 0], [0.7, 0.1, 0.65], 5, 1, 1),
+        box([0, 0.52, 0], [0.69, 0.05, 0.64], TILE.fabric),
+        ...channels([0, 0.875, 0.3], [0.7, 0.57, 0.1], 5, 2, 1),
         planarUV(createMuseumRoundedBox(0.7, 0.08, 0.1, 1, 0.034).translate(0, 1.19, 0.3), TILE.fabric),
         ...ARMRESTS.map(position => box(position, [armrestWidth, armrestHeight, armrestDepth], TILE.fabric)),
     ]),

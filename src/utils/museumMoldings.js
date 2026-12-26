@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { MUSEUM_DIMENSIONS, MUSEUM_PORTAL, MUSEUM_VAULT, museumVaultHeightAt, museumRoomRibXs } from './museumLayout'
+import { MUSEUM_DIMENSIONS, MUSEUM_PORTAL, MUSEUM_VAULT, museumDoorAssemblyPose, museumVaultHeightAt, museumRoomRibXs } from './museumLayout'
+import { createMuseumArchBand } from './museumArchitecture'
+import { createMuseumRoundedBox } from './museumPlainGeometry'
 import { ALBUM_ARCH_DEPTH, ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT } from './museumAlbumWing'
 
 // Procedural architectural joinery. Every moulding is a 2D cross-section
@@ -438,6 +440,8 @@ const PLAIN_MOLDINGS = {
     albumCrown: () => straightMoldingGeometry(simplified(ALBUM_CROWN_PROFILE)),
     hallCornice: () => straightMoldingGeometry(simplified(HALL_CORNICE_PROFILE)),
     panel: () => straightMoldingGeometry(simplified(PANEL_MOULD_PROFILE)),
+    raised: () => createBlockGeometry(),
+    portalStone: () => toned(createMuseumArchBand(0, MUSEUM_PORTAL.bandWidth, MUSEUM_PORTAL.depth, 14)),
 }
 // A profile without the points that stand less than a few millimetres off the
 // line between those either side: its flats and steps stay where they are.
@@ -475,6 +479,8 @@ export function museumMoldingGeometry(name) {
     case 'vaultMedallion': return cached(name, () => createVaultMedallionGeometry())
     case 'flatMedallion': return cached(name, () => createFlatMedallionGeometry())
     case 'block': return cached(name, () => createBlockGeometry())
+    case 'raised': return cached(name, () => toned(createMuseumRoundedBox(1, 1, 1, 2, 0.045)))
+    case 'portalStone': return cached(name, () => toned(createMuseumArchBand(0, MUSEUM_PORTAL.bandWidth, MUSEUM_PORTAL.depth)))
     default: throw new Error(`Unknown moulding ${name}`)
     }
 }
@@ -683,6 +689,17 @@ function albumArchFrontispiece(z, face) {
         piece(0, entablature + 0.15, entablature + 0.2, (2 * x) + width + 0.3, 0.11, '#cdbfa8'),
         piece(0, entablature + 0.2, entablature + 0.27, (2 * x) + width + 0.4, 0.14, '#d8cbb5'),
     ]
+}
+
+// Another part's shape as a moulding: no texture, and evenly toned.
+function toned(source) {
+    const geometry = source.index ? source.toNonIndexed() : source
+    geometry.deleteAttribute('uv')
+    geometry.clearGroups()
+    geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 3).fill(1), 3))
+    geometry.computeBoundingBox()
+    geometry.computeBoundingSphere()
+    return geometry
 }
 
 function createBlockGeometry() {
@@ -1141,6 +1158,36 @@ export function museumHallMoldingLayout(layout) {
     })
     const medallions = chandelierZs.map(z => ({ position: [0, museumVaultHeightAt(0), z], rotationY: 0 }))
     return { pilasters, cornice, skirting, base, panels, veneers, archivolts, vaultRibs, cofferRibs, longitudinal, rosettes, medallions, ribs, chandelierZs }
+}
+
+// The stone, the piers and the raised panels round every doorway into a room,
+// and the field its name stands on: drawn with the hall's mouldings, in one go.
+export function museumHallDoorways(layout) {
+    const { hallHalfWidth, hallWallThickness, baySpacing, doorwayWidth } = MUSEUM_DIMENSIONS
+    const radius = doorwayWidth / 2
+    const half = baySpacing / 2
+    const wide = half - radius - 0.7
+    const [raised, blocks, stone, veneers] = [[], [], [], []]
+    const place = (pose, position, size) => new THREE.Matrix4().makeRotationY(pose.rotationY).setPosition(...pose.at)
+        .multiply(new THREE.Matrix4().makeScale(...size).setPosition(...position))
+    for (const room of layout.rooms) {
+        const { side, centerZ } = room
+        const { rotationY, trim, sign } = museumDoorAssemblyPose(side, centerZ)
+        const face = side * (hallHalfWidth - hallWallThickness / 2 - 0.045)
+        for (const way of [-1, 1]) {
+            const z = centerZ + way * (radius + half) / 2
+            raised.push({ position: [face, 1.42, z], size: [0.075, 1.72, wide - 0.16], color: '#8f806d' },
+                { position: [face - side * 0.046, 1.42, z], size: [0.08, 1.42, wide - 0.46], color: '#b9aa95' },
+                { position: [face, 0.39, z], size: [0.11, 0.2, wide + 0.02], color: '#6f5f4e' })
+            veneers.push({ position: [face - side * 0.082, 1.42, z], size: [0.034, 1.22, wide - 0.68], slab: true })
+            for (const { y, width, height, depth, color } of MUSEUM_PORTAL.pierSections) {
+                blocks.push({ matrix: place({ rotationY, at: trim }, [way * (radius + MUSEUM_PORTAL.bandWidth / 2), y, depth / 2], [width, height, depth]), color })
+            }
+        }
+        stone.push({ position: trim, rotationY, color: '#b8aa96' })
+        raised.push({ matrix: place({ rotationY, at: sign }, [0, 0, 0.05], [3.04, 0.68, 0.06]), color: '#181411' })
+    }
+    return { raised, blocks, stone, veneers }
 }
 
 // --------------------------------------------------------------- album wing

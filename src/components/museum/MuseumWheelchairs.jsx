@@ -19,7 +19,7 @@ const SHOE_MATERIAL = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: 
 
 // Beyond this (m) a chair is drawn from its plain copy (museumWheelchairModel),
 // and back to the full one a little nearer, so it never flickers between them.
-const PLAIN_FROM = 9
+const PLAIN_FROM = 6
 // A phone shows a chair smaller, and has less to spare for it.
 const PLAIN_FROM_TOUCH = 5
 const PLAIN_SLACK = 0.8
