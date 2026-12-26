@@ -1,7 +1,8 @@
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { hologramMaterial } from './starshipDisplays'
+import { hologramMaterial } from './starshipShaders'
+import { Hologram } from './RoomPieces'
 import { useTime } from '../kit'
 
 // Late December on the bridge (fetched only then): somebody on the night
@@ -25,7 +26,7 @@ export default function HologramHat() {
     useEffect(() => () => { for (const item of [cap, wool, red, white]) item.dispose() }, [cap, wool, red, white])
     // Set jauntily, off the pole.
     return <group position={[0.06, 0.2, 0]} rotation={[0.1, 0, -0.22]} scale={[1.42, 1.3, 1.42]}>
-        <mesh geometry={cap} material={red} />
-        <mesh geometry={wool} material={white} />
+        <Hologram geometry={cap} material={red} />
+        <Hologram geometry={wool} material={white} />
     </group>
 }

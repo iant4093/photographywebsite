@@ -2,11 +2,12 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { glowTexture } from '../kit'
+import { glowTexture, InstanceColors } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { assemble, cylinder } from './auroraStarshipParts'
 import { prefersReducedMotion, swell } from './roomLife'
 import { useMoments } from './roomMoments'
+import { RoomPaint } from './roomPaint'
 
 // The bridge's small moments (roomMoments): three patrol craft go by the
 // windows, a handful of meteors cross ahead, the drive core clears its throat,
@@ -30,8 +31,8 @@ export function StarshipMoments({ world, active, drive, life, metal }) {
     const moment = useMoments(world, reduced ? CALM : KINDS, active)
     const { craft, streak, flame, trail } = useMemo(() => ({
         craft: craftGeometry(), streak: new THREE.PlaneGeometry(1, 1),
-        flame: new THREE.MeshBasicMaterial({ map: glowTexture(1.3), color: '#7fd0ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false, side: THREE.DoubleSide }),
-        trail: new THREE.MeshBasicMaterial({ map: glowTexture(1.3), color: '#ffe2b8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false, side: THREE.DoubleSide }),
+        flame: new RoomPaint({ map: glowTexture(1.3), color: '#7fd0ff', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false, side: THREE.DoubleSide }),
+        trail: new RoomPaint({ map: glowTexture(1.3), color: '#ffe2b8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false, side: THREE.DoubleSide }),
     }), [])
     useEffect(() => () => { for (const item of [craft, streak, flame, trail]) item.dispose() }, [craft, streak, flame, trail])
     const [fleet, flames, meteors] = [useRef(null), useRef(null), useRef(null)]
@@ -84,8 +85,8 @@ export function StarshipMoments({ world, active, drive, life, metal }) {
         life.sweepRoll = sweep ? sweep.roll : 0
     })
     return <group>
-        <instancedMesh ref={fleet} args={[craft, metal, CRAFT]} visible={false} frustumCulled={false} />
-        <instancedMesh ref={flames} args={[streak, flame, CRAFT]} visible={false} frustumCulled={false} renderOrder={4} />
-        <instancedMesh ref={meteors} args={[streak, trail, METEORS]} visible={false} frustumCulled={false} renderOrder={-3} />
+        <instancedMesh ref={fleet} args={[craft, metal, CRAFT]} visible={false} frustumCulled={false}><InstanceColors count={CRAFT} /></instancedMesh>
+        <instancedMesh ref={flames} args={[streak, flame, CRAFT]} visible={false} frustumCulled={false} renderOrder={4}><InstanceColors count={CRAFT} /></instancedMesh>
+        <instancedMesh ref={meteors} args={[streak, trail, METEORS]} visible={false} frustumCulled={false} renderOrder={-3}><InstanceColors count={METEORS} /></instancedMesh>
     </group>
 }

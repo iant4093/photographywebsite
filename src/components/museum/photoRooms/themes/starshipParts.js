@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { assemble, C, cylinder, rounded, rounded as roundedBox, unitCylinder } from './auroraStarshipParts'
+import { bothSides } from './roomPaint'
 
 // Geometry for the Observation Deck's furniture (StarshipTheme.jsx): crew
 // consoles, chairs, cargo crates, lockers, extinguisher cabinets, the
@@ -351,7 +352,7 @@ export function planterGeometry(seed = 3) {
             leaves.push([blade, { p: [point.x + cx * 0.01, point.y, point.z + cz * 0.01], c: k % 3 ? '#2f6230' : '#4a8238' }])
         }
     }
-    return { pot: assemble(pot), leaves: assemble(leaves), lamp: new THREE.PlaneGeometry(0.34, 0.09).rotateX(Math.PI / 2).translate(0, 1.6, 0) }
+    return { pot: assemble(pot), leaves: bothSides(assemble(leaves)), lamp: new THREE.PlaneGeometry(0.34, 0.09).rotateX(Math.PI / 2).translate(0, 1.6, 0) }
 }
 
 // A rolling tool chest: a safety-orange cabinet of drawers on casters with a
