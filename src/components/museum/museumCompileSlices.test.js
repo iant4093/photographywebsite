@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
+import { createMuseumProgramKeeper, museumProgramsPerSlice, museumWarmDraw, uploadMuseumTextures } from './museumCompileSlices'
 
 function renderer(parallel) {
     const drawn = []
@@ -60,6 +60,23 @@ describe('museumWarmDraw', () => {
         expect(gl.drawn.at(-1)).toEqual(['m0', 'm3', 'm6'])
     })
 
+    it('keeps its lights while another warm-up beside it finishes first', () => {
+        const [first, second] = [room(), room()]
+        // One scene inside the other, as an album wing is inside the gallery.
+        first.scene.add(second.scene)
+        const inner = second.scene.children.find(object => object.isLight)
+        const lit = []
+        const { render } = second.gl
+        second.gl.render = (scene, camera) => { lit.push(inner.layers.test(camera.layers)); render(scene, camera) }
+        const outer = museumWarmDraw(first.scene, first.camera, { gl: first.gl, objects: [first.scene.children.find(object => object.isMesh)] })
+        const step = museumWarmDraw(second.scene, second.camera, { gl: second.gl })
+        step(second.gl)
+        while (!outer(first.gl));
+        while (!step(second.gl));
+        expect(lit).toEqual([true, true, true])
+        expect(inner.layers.mask).toBe(1)
+    })
+
     it('sends one large picture a frame, however few programs they need', () => {
         const { scene, camera, gl } = room()
         const big = () => Object.assign(new THREE.Texture({ width: 1024, height: 900 }), { needsUpdate: true })
@@ -110,5 +127,21 @@ describe('uploadMuseumTextures', () => {
         const sent = []
         await uploadMuseumTextures({ initTexture: texture => sent.push(texture) }, scene, { cancelled: () => sent.length === 1 })
         expect(sent).toHaveLength(1)
+    })
+})
+
+describe('createMuseumProgramKeeper', () => {
+    it('holds every finished program once, and stops at its limit', () => {
+        const program = () => ({ usedTimes: 1 })
+        const gl = { info: { programs: [program(), program()] } }
+        const keep = createMuseumProgramKeeper({ limit: 3 })
+        keep(gl)
+        keep(gl)
+        expect(gl.info.programs.map(({ usedTimes }) => usedTimes)).toEqual([2, 2])
+        gl.info.programs.push(program())
+        keep(gl)
+        gl.info.programs.push(program())
+        keep(gl)
+        expect(gl.info.programs.map(({ usedTimes }) => usedTimes)).toEqual([2, 2, 2, 1])
     })
 })

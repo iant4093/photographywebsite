@@ -92,6 +92,29 @@ export async function compileInSlices(gl, root, camera, view = camera, { program
     }
 }
 
+// three frees a program with the last material that wears it. An album wing is
+// got ready for every painting somebody stops at and let go of at the next, and
+// took its shaders with it: the same dozen were built again at each, for a
+// whole visit. Finished ones are kept (this holds a share in each), up to a
+// number no visit but a very long one comes to.
+export function createMuseumProgramKeeper({ limit = 700 } = {}) {
+    const held = new WeakSet()
+    let last = null
+    let count = 0
+    // Call it after each frame: with nothing new it only looks at the last one.
+    return gl => {
+        const programs = gl.info?.programs
+        if (!programs?.length || (programs.length === count && programs.at(-1) === last)) return
+        for (const program of programs) {
+            if (held.has(program) || programs.length > limit) continue
+            held.add(program)
+            program.usedTimes += 1
+        }
+        count = programs.length
+        last = programs.at(-1)
+    }
+}
+
 // Every texture a scene's materials use (maps and shader uniforms), except
 // render targets, which already live on the GPU. `shown` leaves out what is
 // hidden now (a closed room's come with the room).
@@ -156,13 +179,9 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
         else if (!objects && (object.isMesh || object.isPoints || object.isSprite || object.isLine)) waiting.push(object)
     })
     if (objects) waiting.push(...objects)
-    lights.forEach(light => light.layers.enable(WARM_LAYER))
     const drawn = new Set()
     let finished = false
-    const finish = () => {
-        if (!finished) lights.forEach(light => light.layers.disable(WARM_LAYER))
-        finished = true
-    }
+    const finish = () => { finished = true }
     const programsOf = (renderer, object) => [object.material].flat().filter(Boolean)
         .map(material => renderer.properties?.get(material).currentProgram ?? null)
     const texturesOf = new Map()
@@ -223,6 +242,10 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             renderer.setScissorTest(true)
             renderer.setScissor(0, 0, 1, 1)
             camera.layers.set(WARM_LAYER)
+            // For this step only: a room and an album wing are often got ready in
+            // turns, and the first to be done put out the other's lights with its
+            // own, leaving the rest to be built for a world without any.
+            lights.forEach(light => light.layers.enable(WARM_LAYER))
             do {
                 const batch = take(renderer)
                 if (!batch.length) break
@@ -241,6 +264,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
                 }
             } while (synchronous && waiting.length && now() - started < SLICE_MS)
         } finally {
+            lights.forEach(light => light.layers.disable(WARM_LAYER))
             camera.layers.mask = layers
             renderer.setScissor(scissor)
             renderer.setScissorTest(scissorTest)

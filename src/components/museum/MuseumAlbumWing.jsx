@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { ALBUM_FRAME_BORDER, RETURN_PRINT_ASPECT, ALBUM_ARCH_DEPTH, ALBUM_DOOR_HALF_WIDTH, ALBUM_HANG_HEIGHT, albumBayAt, albumBayDye, albumPrintWidth } from '../../utils/museumAlbumWing'
@@ -20,6 +20,7 @@ import { ArchitectureBatch, MuseumCeilingPaintings, MuseumFrieze } from './Museu
 import { ALBUM_CROWN, ALBUM_RAIL_DROP, museumAlbumCoffers } from '../../utils/museumMoldings'
 import { MuseumAlbumWingMoldings } from './MuseumMoldings'
 import { museumFinish } from '../../utils/museumGalleryFinish'
+import { shareRoomPrograms } from './photoRooms/sharePrograms'
 
 // Gilt frames with their patina, dark wood plaque blocks and a plaster
 // archivolt (museumGalleryFinish: shader detail, no textures).
@@ -373,7 +374,11 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
     const builtRooms = useMemo(() => rooms.filter((_, i) => first + i < built), [rooms, first, built])
     const fixtures = useMemo(() => rooms.map(room => [0, (room.front + room.back) / 2]), [rooms])
     const decals = useMemo(() => museumAlbumWingDecals(wing, builtRooms), [wing, builtRooms])
-    return <group>
+    // Bays built after the first ones were got ready must wear the same shaders,
+    // or each adds a few of its own, built as the visitor walks by.
+    const group = useRef(null)
+    useLayoutEffect(() => { if (group.current) shareRoomPrograms(group.current) })
+    return <group ref={group} name="museum-album-wing">
         <MuseumChandeliers positions={fixtures} ceilingY={wing.height} materials={props.materials} />
         <InstancedRoomBenches rooms={rooms} materials={props.materials} />
         <InstancedPlants plants={plants} materials={props.materials} />
