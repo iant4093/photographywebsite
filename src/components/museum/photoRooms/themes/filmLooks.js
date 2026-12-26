@@ -439,7 +439,8 @@ const LOOKS = {
                     // Never thinner than a pixel or so, but fainter instead.
                     float wide = max(0.0055 + 0.004 * heft, far * 0.0011);
                     corner = across * position.x * 2.0 * wide + along * position.y * (0.55 + 0.75 * heft);
-                    vAlpha = shown * (0.3 + 0.45 * heft) * smoothstep(0.5, 1.6, far) * mix(1.0, 0.5, smoothstep(6.0, 26.0, far));
+                    // (Right before the eye one would be a pale column.)
+                    vAlpha = shown * (0.3 + 0.45 * heft) * smoothstep(1.0, 2.8, far) * mix(1.0, 0.5, smoothstep(6.0, 26.0, far));
                 } else {
                     // Where one lands, and lands again somewhere else.
                     float beat = time * (2.4 + heft) + seed.y * 31.0;

@@ -41,6 +41,8 @@ function roofCover(theme) {
         }
         // Thickest under the trees that shed it.
         for (const [tx, , tz] of ROOF_TREES.slice(0, 3)) cover += 0.8 * Math.exp(-((Math.hypot(x - tx, z - tz) / 2) ** 2))
+        // (Swept off the lounge's rug, all but a few.)
+        cover *= 0.24 + 0.76 * smoothstep(Math.max(Math.abs(x - 9) - 1.65, Math.abs(z + 22.8) - 1.25) + (small - 0.5) * 0.5, -0.15, 0.4)
         for (const way of ROOF_WAYS) cover *= 0.1 + 0.9 * smoothstep(awayFrom(x, z, way) + (small - 0.5) * 0.7, 0.45, 1.5)
         return clamp(cover + (small - 0.5) * 0.3, 0, 1)
     }
@@ -52,7 +54,7 @@ function roofThings(theme) {
         ...hayBale({ position: [-9.7, 0.0, -2.78], turn: 0, scale: 0.9 }), ...pumpkin({ position: [-9.95, 0.41, -2.78], turn: 0.4, scale: 0.75, carved: true })]
     if (season === 'summer') {
         const [table] = theme.obstacles.filter(({ position: [x, , z] }) => x === 9 && z === -23.4)
-        return [...parasol({ position: [table.position[0], 0, table.position[2]], reach: 1.75, height: 2.3 }), ...parasol({ position: [-9.7, 0, -3.05], reach: 1.35, height: 2.35, colours: ['#1f8a8a', '#fff4e0'] }),
+        return [...parasol({ position: [table.position[0], 0, table.position[2] - 0.39], reach: 1.75, height: 2.3 }), ...parasol({ position: [-9.7, 0, -2.24], reach: 1.35, height: 2.35, colours: ['#1f8a8a', '#fff4e0'] }),
             ...sunflowers(Array.from({ length: 13 }, (_, index) => ({ at: [-12 + index * 0.4 + (index > 4 ? 0.35 : 0), 0.6, -1.5 + 0.22 * Math.sin(index * 2.4)], height: 0.9 + 0.5 * groundNoise(index * 1.7, 3), turn: 2.7 + 0.5 * Math.sin(index), colour: index % 4 === 2 ? '#ff8a1c' : '#ffc21a' })))]
     }
     return []
@@ -134,39 +136,52 @@ export function driveInSeason(quality) {
 
 // ------------------------------------------------- the Moon Garden, the tundra
 
+// Where the moss lies.
+function mossCover(layout) {
+    const { banked, clear, fence: { half, back }, cherry: [cx, cz] } = layout()
+    return (x, z) => {
+        const small = groundNoise(x * 1.4 + 1, z * 1.4)
+        const broad = groundNoise(x * 0.4, z * 0.4 + 3)
+        const wall = Math.min(half - Math.abs(x), z - back)
+        let lying = 1.35 - wall / (1.1 + 1.6 * broad)
+        for (const [px, pz, w, d] of banked) lying = Math.max(lying, 1.35 - 0.95 * Math.hypot((x - px) / (w / 2 + 0.85), (z - pz) / (d / 2 + 0.85)))
+        lying = Math.max(lying, 1.5 - Math.hypot(x - cx, z - cz) / 2.3)
+        for (const [px, pz, rx, rz] of clear) {
+            const off = Math.hypot((x - px) / rx, (z - pz) / rz)
+            lying = Math.max(lying, 1.2 - Math.abs(off - 1.16) * 5) * smoothstep(off, 1.04, 1.1)
+        }
+        return clamp(lying * 1.5 + (small - 0.5) * 0.7, 0, 1) * smoothstep(-z, 0.6, 1.8) * (z < back + 5.6 && Math.abs(x) < 5.6 ? 0 : 1)
+    }
+}
+// Autumn: what the maples and the cherry have dropped, thick about their feet and trailing off downwind.
+function shedCover(layout) {
+    const { maples, cherry, clear } = layout()
+    return (x, z) => {
+        const small = groundNoise(x * 1.5 + 5, z * 1.5)
+        let lying = 0
+        for (const [tx, tz, reach] of [...maples.map(([mx, mz]) => [mx, mz, 3.3]), [...cherry, 3.6]]) lying = Math.max(lying, 1.15 - Math.hypot(x - tx - 0.8, z - tz - 0.5) / reach)
+        for (const [px, pz, rx, rz] of clear) lying *= smoothstep(Math.hypot((x - px) / rx, (z - pz) / rz), 1.02, 1.2)
+        return clamp(lying + 0.5 * (small - 0.5), 0, 1) * smoothstep(-z, 0.6, 1.8) * (z < -21.6 && Math.abs(x) < 5.6 ? 0 : 1)
+    }
+}
+const mossDepth = season === 'autumn' ? 0.025 : 0.05
+// How high the moss or the fallen leaves stand (what comes down later lies on top).
+export function zenMoss(layout) {
+    if (SEASON.snow) return () => 0
+    const moss = mossCover(layout)
+    const shedding = season === 'autumn' ? shedCover(layout) : () => 0
+    return (x, z) => {
+        const lying = moss(x, z)
+        return shedding(x, z) > 0.2 ? 0.057 : lying > 0.25 ? 0.012 + mossDepth * lying : 0
+    }
+}
+
 // Moss creeping out over the raked ground from the stones, the trees and the fence.
 export function zenSeason(quality, layout) {
     if (SEASON.snow) return null
     const fine = quality === 'high' ? 128 : 64
-    // Autumn: what the maples and the cherry have dropped, thick about their feet and trailing off downwind.
-    const fallen = () => {
-        const { maples, cherry, clear } = layout()
-        const field = snowField({ low: [-half0, -28.3], high: [half0, 0.4], fine, close: 0.006, base: 0.045, depth: () => 0.012, cover: (x, z) => {
-            const small = groundNoise(x * 1.5 + 5, z * 1.5)
-            let lying = 0
-            for (const [tx, tz, reach] of [...maples.map(([mx, mz]) => [mx, mz, 3.3]), [...cherry, 3.6]]) lying = Math.max(lying, 1.15 - Math.hypot(x - tx - 0.8, z - tz - 0.5) / reach)
-            for (const [px, pz, rx, rz] of clear) lying *= smoothstep(Math.hypot((x - px) / rx, (z - pz) / rz), 1.02, 1.2)
-            return clamp(lying + 0.5 * (small - 0.5), 0, 1) * smoothstep(-z, 0.6, 1.8) * (z < -21.6 && Math.abs(x) < 5.6 ? 0 : 1)
-        } })
-        return field
-    }
-    const cover = () => {
-        const { banked, clear, fence: { half, back }, cherry: [cx, cz] } = layout()
-        return (x, z) => {
-            const small = groundNoise(x * 1.4 + 1, z * 1.4)
-            const broad = groundNoise(x * 0.4, z * 0.4 + 3)
-            const wall = Math.min(half - Math.abs(x), z - back)
-            let lying = 1.35 - wall / (1.1 + 1.6 * broad)
-            for (const [px, pz, w, d] of banked) lying = Math.max(lying, 1.35 - 0.95 * Math.hypot((x - px) / (w / 2 + 0.85), (z - pz) / (d / 2 + 0.85)))
-            lying = Math.max(lying, 1.5 - Math.hypot(x - cx, z - cz) / 2.3)
-            for (const [px, pz, rx, rz] of clear) {
-                const off = Math.hypot((x - px) / rx, (z - pz) / rz)
-                lying = Math.max(lying, 1.2 - Math.abs(off - 1.16) * 5) * smoothstep(off, 1.04, 1.1)
-            }
-            return clamp(lying * 1.5 + (small - 0.5) * 0.7, 0, 1) * smoothstep(-z, 0.6, 1.8) * (z < back + 5.6 && Math.abs(x) < 5.6 ? 0 : 1)
-        }
-    }
-    return { carpets: [{ picture: cloverCarpet, shape: () => prebuilt(`zen-moss:${quality}`, () => { const lying = cover(); return snowField({ low: [-half0, -28.3], high: [half0, 0.4], fine: quality === 'high' ? 128 : 64, close: 0.006, cover: lying, base: 0.012, depth: (x, z) => (season === 'autumn' ? 0.025 : 0.05) * lying(x, z) }) }) }, ...(season === 'autumn' ? [{ picture: leafCarpet, shape: () => prebuilt(`zen-leaves:${quality}`, fallen) }] : [])] }
+    const fallen = () => snowField({ low: [-half0, -28.3], high: [half0, 0.4], fine, close: 0.006, base: 0.045, depth: () => 0.012, cover: shedCover(layout) })
+    return { carpets: [{ picture: cloverCarpet, shape: () => prebuilt(`zen-moss:${quality}`, () => { const lying = mossCover(layout); return snowField({ low: [-half0, -28.3], high: [half0, 0.4], fine: quality === 'high' ? 128 : 64, close: 0.006, cover: lying, base: 0.012, depth: (x, z) => mossDepth * lying(x, z) }) }) }, ...(season === 'autumn' ? [{ picture: leafCarpet, shape: () => prebuilt(`zen-leaves:${quality}`, fallen) }] : [])] }
 }
 const half0 = 12.3
 

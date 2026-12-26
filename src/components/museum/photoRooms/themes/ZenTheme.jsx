@@ -16,7 +16,7 @@ import { SEASON, dye, ladenTexture, paleTexture, snowLaden } from './forestSeaso
 import { FallingLeaves, Fireflies, GroundMist } from './ForestAir'
 import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
-import { prebuildSeason, zenSeason } from './seasonRooms'
+import { prebuildSeason, zenMoss, zenSeason } from './seasonRooms'
 import { zenWinter } from './zenDrifts'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
@@ -1180,12 +1180,14 @@ function buildTrees(theme, quality) {
         }
         // Petals and leaves fallen on the sand under each tree, thickest near the trunk.
         const fallen = []
+        const moss = zenMoss(() => snowLayout(theme))
         const scatter = ([tx, , tz], usual, [colours, times, reach, large]) => {
             for (let index = 0; index < usual * times; index += 1) {
                 const a = random() * Math.PI * 2
                 const d = Math.pow(random(), 0.7) * reach
                 const s = (0.035 + random() * 0.03) * large
-                fallen.push({ position: [tx + Math.cos(a) * d, 0.006 + random() * 0.004, tz + Math.sin(a) * d], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.4, 0, random() * 6],
+                const [x, z] = [tx + Math.cos(a) * d, tz + Math.sin(a) * d]
+                fallen.push({ position: [x, moss(x, z) + 0.006 + random() * 0.004, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.4, 0, random() * 6],
                     scale: [s, s * 1.2, 1], color: pick(random, colours) })
             }
         }
@@ -1199,7 +1201,7 @@ function buildTrees(theme, quality) {
             const x = edge < 0.75 ? (random() < 0.5 ? -1 : 1) * (half - off) : (random() - 0.5) * (half - 0.4) * 2
             const z = edge < 0.75 ? 0.2 - random() * (theme.length + 0.4) : -theme.length - 0.3 + off
             if (z > -1.4 && Math.abs(x) < 2) continue
-            fallen.push({ position: [x, 0.008 + random() * 0.006, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.5, 0, random() * 6], scale: [s * 0.45, s * 2.8, 1],
+            fallen.push({ position: [x, moss(x, z) + 0.008 + random() * 0.006, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.5, 0, random() * 6], scale: [s * 0.45, s * 2.8, 1],
                 color: pick(random, ['#b8a878', '#a09060', '#c8b888', '#8a8a58', '#9a7a50']) })
         }
         for (const obstacle of theme.obstacles.slice(13, 15)) scatter(obstacle.position, Math.round(220 * many), UNDER_MAPLES)
