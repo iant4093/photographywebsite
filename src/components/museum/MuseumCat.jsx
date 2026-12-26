@@ -18,7 +18,7 @@ import { playMuseumSound } from './museumSound'
 import './museumGalleryLifeSounds'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 import { reportMuseumCompany } from './museumAvatarCompany'
-import { CAT_FUR_RANGE, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, createCatFurMaterial, growCatFur, showCatFur } from './museumCatFur'
+import { CAT_FUR_RANGE, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, createCatFurMaterial, growCatFur, seenUpClose, showCatFur } from './museumCatFur'
 
 // The gallery cat: a tuxedo cat that walks the hall on its own schedule
 // (museumCat.js), sits, washes and naps, turns its head and eyes to visitors
@@ -238,15 +238,43 @@ function irisGeometry() {
     return geometry
 }
 
+// Fine tapering hairs, bowed by their own weight. (Drawn as lines they had a
+// shader to themselves; these wear the coat's.)
 function whiskerGeometry() {
-    const points = []
-    for (const side of [-1, 1]) {
-        for (const [rise, droop] of [[0.006, 0.012], [0, -0.004], [-0.006, -0.02]]) {
-            points.push(side * 0.026, -0.028 + rise, 0.08)
-            points.push(side * 0.105, -0.024 + droop, 0.058)
+    const positions = []
+    const normals = []
+    const index = []
+    const [from, to, middle, along, out, up] = Array.from({ length: 6 }, () => new THREE.Vector3())
+    const across = new THREE.Vector3()
+    const RINGS = 4
+    for (const side of [-1, 1]) for (const [rise, droop] of [[0.006, 0.012], [0, -0.004], [-0.006, -0.02]]) {
+        const first = positions.length / 3
+        from.set(side * 0.026, -0.028 + rise, 0.08)
+        to.set(side * 0.105, -0.024 + droop, 0.058)
+        along.copy(to).sub(from).normalize()
+        across.crossVectors(along, up.set(0, 1, 0)).normalize()
+        up.crossVectors(across, along)
+        for (let ring = 0; ring <= RINGS; ring += 1) {
+            const t = ring / RINGS
+            middle.lerpVectors(from, to, t)
+            middle.y += 0.007 * Math.sin(Math.PI * t)
+            for (let corner = 0; corner < 3; corner += 1) {
+                const angle = corner / 3 * Math.PI * 2
+                out.copy(across).multiplyScalar(Math.cos(angle)).addScaledVector(up, Math.sin(angle))
+                normals.push(out.x, out.y, out.z)
+                positions.push(...middle.clone().addScaledVector(out, 0.00055 * (1 - 0.8 * t)).toArray())
+                if (ring < RINGS) {
+                    const [here, next] = [first + ring * 3 + corner, first + ring * 3 + (corner + 1) % 3]
+                    index.push(here, next, here + 3, next, next + 3, here + 3)
+                }
+            }
         }
     }
-    return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3))
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+    geometry.setIndex(index)
+    return geometry
 }
 
 function shadowTexture() {
@@ -335,7 +363,16 @@ function useCatKit() {
         // The pen lies along z: nib at -z, cap at +z.
         const along = (geometry, z) => geometry.rotateX(Math.PI / 2).translate(0, 0, z)
         // Wings hinge on the moth's body (x = 0), lying flat.
-        const wing = new THREE.PlaneGeometry(0.075, 0.075).translate(0.0375, 0, 0).rotateX(-Math.PI / 2)
+        // (Painted on both faces: a sheet seen from behind is another shader.)
+        const wing = mergeGeometries([0, Math.PI].map(turned => {
+            const face = new THREE.PlaneGeometry(0.075, 0.075).translate(0.0375, 0, 0).rotateX(-Math.PI / 2)
+            if (!turned) return face
+            face.index.array.forEach((_, i, all) => { if (i % 3 === 0) [all[i], all[i + 1]] = [all[i + 1], all[i]] })
+            return face
+        }))
+        // The dark of the eye on the wing, for all of the body.
+        const mothBody = new THREE.SphereGeometry(1, 10, 7)
+        mothBody.attributes.uv.array.forEach((_, i, all) => { all[i] = i % 2 ? 1 - 22 / 64 : 38 / 64 })
         const wingMap = mothWingTexture()
         return {
             // Short fur (strands along the body, in clumps) in the cat's own
@@ -356,13 +393,12 @@ function useCatKit() {
             eye: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.16, emissive: '#3a3610', emissiveIntensity: 0.35 }),
             pupil: new THREE.MeshStandardMaterial({ color: '#0b0a08', roughness: 0.15 }),
             glint: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
-            whisker: new THREE.LineBasicMaterial({ color: '#f4efe4', transparent: true, opacity: 0.65 }),
             // Jade lacquer, so it shows against the dark desk and the red runner.
             lacquer: new THREE.MeshStandardMaterial({ color: '#2f7a5f', roughness: 0.2, metalness: 0.1, emissive: '#0c2a1f', emissiveIntensity: 0.6 }),
             gold: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#b9a066', roughness: 0.3, metalness: 0.85 }), 'brass', { local: true }),
-            mothWing: new THREE.MeshStandardMaterial({ map: wingMap, roughness: 0.9, transparent: true, alphaTest: 0.2, side: THREE.DoubleSide,
-                emissive: '#6e624b', emissiveIntensity: 0.9, depthWrite: false }),
-            mothBody: new THREE.MeshStandardMaterial({ color: '#8a7a62', roughness: 0.9, transparent: true, emissive: '#3a3226', emissiveIntensity: 0.5 }),
+            // One paint for the whole moth, which gives its own light, as the shadows on
+            // the floor do: their shader, and not two more for ten seconds an hour.
+            mothPaint: new THREE.MeshBasicMaterial({ map: wingMap, color: '#8d8470', transparent: true, depthWrite: false }),
             sphere: rooted(new THREE.SphereGeometry(1, 14, 9)),
             bead: rooted(new THREE.SphereGeometry(1, 10, 7)),
             body: rooted(bodyGeometry()),
@@ -390,6 +426,7 @@ function useCatKit() {
             penNib: along(new THREE.ConeGeometry(r * 0.9, 0.032, 12).rotateX(Math.PI), -half - 0.012),
             penClip: new THREE.BoxGeometry(0.005, 0.004, half * 0.55).translate(0, r * 1.16, half * 0.62),
             wing,
+            mothBody,
             wingMap,
         }
     }, [])
@@ -517,12 +554,12 @@ function Pen({ kit, onRef }) {
 function Moth({ kit, onRef, onWing, onGlow }) {
     return (
         <group ref={onRef} visible={false} name="museum-cat-moth" rotation-order="YXZ" rotation-x={-0.5}>
-            <Ball kit={kit} material="mothBody" scale={[0.009, 0.009, 0.03]} />
+            <Ball kit={kit} shape="mothBody" material="mothPaint" scale={[0.009, 0.009, 0.03]} />
             <sprite ref={onGlow} scale={0.26} renderOrder={27}>
-                <spriteMaterial map={kit.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} opacity={0} />
+                <spriteMaterial map={kit.glow} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} opacity={0} />
             </sprite>
-            <mesh ref={wing => onWing(0, wing)} geometry={kit.wing} material={kit.mothWing} renderOrder={26} />
-            <mesh ref={wing => onWing(1, wing)} geometry={kit.wing} material={kit.mothWing} scale={[-1, 1, 1]} renderOrder={26} />
+            <mesh ref={wing => onWing(0, wing)} geometry={kit.wing} material={kit.mothPaint} renderOrder={26} />
+            <mesh ref={wing => onWing(1, wing)} geometry={kit.wing} material={kit.mothPaint} scale={[-1, 1, 1]} renderOrder={26} />
         </group>
     )
 }
@@ -1257,9 +1294,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
                 const beat = 0.15 + 0.95 * Math.abs(Math.sin(time * 22 + Math.sin(time * 3) * 2))
                 if (wings.current[0]) wings.current[0].rotation.z = beat
                 if (wings.current[1]) wings.current[1].rotation.z = -beat
-                // Wings and body: their own materials, shared by nothing else.
+                // (Its wings and body wear one paint, and nothing else does.)
                 if (wings.current[0]) wings.current[0].material.opacity = mothAt.opacity
-                moth.current.children[0].material.opacity = mothAt.opacity
                 if (mothGlow.current) mothGlow.current.material.opacity = mothAt.opacity * 0.32
             }
         }
@@ -1307,7 +1343,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
                     </Ball>
                     <Ball kit={kit} shape="bead" material="pink" position={[0, -0.015, 0.085]} scale={[0.0105, 0.0072, 0.007]} />
                     <Ball kit={kit} shape="bead" material="pink" position={[0, -0.043, 0.07]} scale={[0.0085, 0.004, 0.018]} rotation={[0.5, 0, 0]} visible={false} ref={tongue} />
-                    <lineSegments geometry={kit.whiskers} material={kit.whisker} />
+                    <mesh geometry={kit.whiskers} material={kit.white} ref={seenUpClose} />
                     {[-1, 1].map(side => <Ear key={side} kit={kit} side={side} onRef={setEar} />)}
                     {[-1, 1].map(side => <Eye key={side} kit={kit} side={side} onRef={setEye} onPupil={setPupil} />)}
                 </group>
@@ -1324,7 +1360,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
             </group>
             {[0, 1, 2].map(index => (
                 <sprite key={index} ref={sprite => { hearts.current[index] = sprite }} visible={false} renderOrder={25} name="museum-cat-heart">
-                    <spriteMaterial map={kit.heart} transparent depthWrite={false} toneMapped={false} />
+                    <spriteMaterial map={kit.heart} transparent depthWrite={false} toneMapped={false} fog={false} />
                 </sprite>
             ))}
             <Pen kit={kit} onRef={setPen} />

@@ -63,6 +63,11 @@ export function growCatFur(mesh) {
     if (!mesh) return
     for (let index = 0; index < mesh.count; index += 1) mesh.setMatrixAt(index, IDENTITY)
     mesh.instanceMatrix.needsUpdate = true
+    seenUpClose(mesh)
+}
+// Drawn only when somebody is near enough to see it.
+export function seenUpClose(mesh) {
+    if (!mesh) return
     // Never in the way of a click or a look.
     mesh.raycast = () => {}
     mesh.visible = false
