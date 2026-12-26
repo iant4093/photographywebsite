@@ -1,3 +1,4 @@
+import { squeezeShaderText } from './src/utils/shaderSqueeze.js'
 import { defineConfig, loadEnv, parseAst } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -10,19 +11,6 @@ import { minifyPublicBootstrap } from './scripts/minify-public-bootstrap.mjs'
 const SHADER_SOURCE = /void main|gl_FragColor|gl_Position|vec[234]\(/
 function squeezeShaderLiterals() {
   let build = false
-  const squeeze = (raw, afterExpression, beforeExpression) => {
-    const lines = raw.split('\n')
-    const kept = []
-    lines.forEach((line, index) => {
-      const first = index === 0 && afterExpression
-      const last = index === lines.length - 1 && beforeExpression
-      if (!last && !line.trimStart().startsWith('#')) line = line.replace(/\/\/.*$/, '')
-      if (!first) line = line.trimStart()
-      if (!last) line = line.trimEnd()
-      if (line || first || last || !build) kept.push(line)
-    })
-    return kept.join('\n')
-  }
   return {
     name: 'squeeze-shader-literals',
     enforce: 'post',
@@ -38,7 +26,7 @@ function squeezeShaderLiterals() {
         if (node.type === 'TemplateLiteral' && SHADER_SOURCE.test(node.quasis.map(quasi => quasi.value.raw).join(''))
           && node.quasis.every(quasi => code.slice(quasi.start, quasi.end) === quasi.value.raw && !quasi.value.raw.includes('\\\n'))) {
           node.quasis.forEach((quasi, index) => {
-            edits.push([quasi.start, quasi.end, squeeze(quasi.value.raw, index > 0, index < node.quasis.length - 1)])
+            edits.push([quasi.start, quasi.end, squeezeShaderText(quasi.value.raw, index > 0, index < node.quasis.length - 1, build)])
           })
         }
         if (node.type === 'TaggedTemplateExpression') return visit(node.tag)
