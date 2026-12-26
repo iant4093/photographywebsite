@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { Glow, reliefMaps, surfaceDetail } from '../kit'
+import { glassy } from './roomPaint'
 import { LairCat } from './LairCat'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
@@ -37,8 +38,9 @@ export function CommandChair({ scope, active, position, rotation = 0, alarm }) {
     const materials = useMemo(() => {
         const grain = leatherTexture()
         return {
-            leather: new THREE.MeshPhysicalMaterial({ map: grain, ...reliefMaps(grain, { strength: 1.4, roughness: [0.62, 0.42] }), clearcoat: 0.45, clearcoatRoughness: 0.45 }),
-            button: new THREE.MeshPhysicalMaterial({ color: '#3a080a', roughness: 0.35, clearcoat: 0.6 }),
+            // (Its polish is in how smooth it is: a coat of varnish over it is a shader of its own.)
+            leather: new THREE.MeshStandardMaterial({ map: grain, ...reliefMaps(grain, { strength: 1.4, roughness: [0.52, 0.34] }) }),
+            button: new THREE.MeshStandardMaterial({ color: '#3a080a', roughness: 0.2 }),
             // Polished chrome with fine swirl marks; the dark parts satin plastic, scuffed. (Local: the seat spins.)
             chrome: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d4d8dc', metalness: 1, roughness: 0.16 }), 'brushedMetal', { local: true, scale: 10, roughness: [0.7, 1.6] }),
             dark: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.3, roughness: 0.55 }), 'plastic', { local: true, grimeColor: '#5a5650' }),
@@ -142,8 +144,9 @@ export function AmmoCrates({ crates, position }) {
     }, [crates])
     const materials = useMemo(() => {
         const drab = drabTexture()
-        const decal = (lines, key) => new THREE.MeshStandardMaterial({ map: stencilTexture(key, lines), transparent: true, alphaTest: 0.3, roughness: 0.8,
-            polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false })
+        // (By the desks' and gratings' shader: the stencils need none to cut them out.)
+        const decal = (lines, key) => glassy(new THREE.MeshStandardMaterial({ map: stencilTexture(key, lines), transparent: true, roughness: 0.8,
+            polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false }))
         return {
             body: new THREE.MeshStandardMaterial({ map: drab, ...reliefMaps(drab, { strength: 1.6, roughness: [0.8, 0.55] }), metalness: 0.35 }),
             // Corner caps and hasps: olive paint, chipped to steel and edged with rust.

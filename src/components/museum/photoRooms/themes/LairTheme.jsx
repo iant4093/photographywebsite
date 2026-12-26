@@ -4,8 +4,8 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE, Glow, PhotoScreen, glowTexture, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
-import { insideOut, RoomPaint } from './roomPaint'
-import { Pieces, Specks } from './RoomPieces'
+import { glassy, insideOut, RoomPaint } from './roomPaint'
+import { Pieces, Settled, Specks } from './RoomPieces'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -976,7 +976,7 @@ function Cave({ theme, alarm, ambience }) {
         <mesh renderOrder={2} geometry={geometries.end} material={wall} position={[0, 4.6, 1.5]} rotation={[0, Math.PI, 0]} />
         <mesh renderOrder={2} geometry={geometries.ceiling} material={ceiling} position={[0, theme.height + 0.4, -13]} rotation={[Math.PI / 2, 0, 0]} />
         <mesh renderOrder={2} geometry={geometries.vent} material={ceiling} />
-        {spikes.map((spike, index) => <Pieces key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
+        {spikes.map((spike, index) => <Settled key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
         <Pieces geometry={boulder} material={hotRock} items={boulders} />
         <Pieces geometry={column} material={columnRock} items={columns} />
     </group>
@@ -1100,7 +1100,7 @@ function Deck({ ambience }) {
                 context.fillRect(10, y, 236, 8)
             }
         })
-        return new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.7, roughness: 0.5, emissiveMap: texture, emissive: '#ffa648', emissiveIntensity: 1.6 })
+        return glassy(new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.7, roughness: 0.5, emissiveMap: texture, emissive: '#ffa648', emissiveIntensity: 1.6 }))
     }, [])
     // Long grilles either side of the way in, over channels of the same lava, and the short ones between the columns.
     const grilles = useMemo(() => mergeGeometries([
@@ -1639,7 +1639,7 @@ function Console({ alarm, scope, active }) {
     const { panel, red, cyan, darkSteel, amber, warm } = materials()
     const { top, keys } = useMemo(() => {
         const texture = consoleTexture()
-        return { top: new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.2 }), keys: consoleLampMaterial(texture) }
+        return { top: glassy(new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.2 })), keys: consoleLampMaterial(texture) }
     }, [])
     useEffect(() => () => { top.dispose(); keys.dispose() }, [top, keys])
     useTime([keys])

@@ -21,6 +21,8 @@ export function useSwimmers(name, build, count) {
         geometry.setAttribute('swim', swim)
         const result = new THREE.InstancedMesh(geometry, swimmerMaterial(), count)
         result.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+        // (A colour each, as the weeds have: one shader for all, reefMoves.js.)
+        result.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3)
         result.frustumCulled = false
         result.name = `reef-${name}`
         result.userData.swim = swim

@@ -5,7 +5,8 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { Glow, glowTexture, GLSL_NOISE, InstanceColors, paintedTexture, PhotoScreen, reliefMaps, rockGeometry, stoneSurface, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
 import { bothSides, insideOut, RoomPaint } from './roomPaint'
-import { Pieces, Specks } from './RoomPieces'
+import { Pieces, Settled, Specks } from './RoomPieces'
+import { reefMoves } from './reefMoves'
 import { burstMaterial } from './roomPoints'
 import { oneShader } from './roomShaders'
 import { useMuseumProp } from '../../useMuseumProp'
@@ -259,35 +260,9 @@ function urchinGeometry() {
 
 // A standard material that sways in the current, rooted at each instance's
 // origin and bending more toward the tip. One shared program for kelp, sea
-// fans and anemones; `amount` and `speed` are per material.
+// fans and anemones (and for what swims: reefMoves.js); `amount` and `speed` are per material.
 function swayMaterial(parameters, { amount = 0.18, speed = 0.8 } = {}) {
-    const material = new THREE.MeshStandardMaterial(parameters)
-    material.onBeforeCompile = shader => {
-        shader.uniforms.time = { value: 0 }
-        shader.uniforms.swayAmount = { value: amount }
-        shader.uniforms.swaySpeed = { value: speed }
-        material.userData.shader = shader
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nuniform float time; uniform float swayAmount; uniform float swaySpeed;')
-            .replace('#include <begin_vertex>', `#include <begin_vertex>
-vec3 swayRoot = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-float swayHeight = max(position.y, 0.0);
-// (However strong the current, a blade is only so long: it bows, it does not lie down.)
-float swayBend = min(swayHeight * swayHeight * swayAmount, swayHeight * 0.36);
-// One current through all of it: a long swell rolling across the sea floor, so a
-// whole bed leans over together, the next a moment later, and all lift back in
-// the slack. Its tops follow after their roots; each has a flutter of its own.
-float swell = time * 0.62 - dot(swayRoot.xz, vec2(0.086, 0.05)) - position.y * 0.1;
-float swayPush = 0.55 + 1.05 * (sin(swell) + 0.35 * sin(swell * 2.3 + 0.8)) * (0.75 + 0.25 * sin(time * 0.11));
-vec3 swayWay = normalize(transpose(mat3(instanceMatrix)) * vec3(0.86, 0.0, 0.5));
-float swayTime = time * swaySpeed * 1.6 + swayRoot.x * 1.3 + swayRoot.z * 1.7;
-transformed += swayWay * swayPush * swayBend;
-transformed.x += sin(swayTime + position.y * 2.2) * swayBend * 0.22;
-transformed.z += sin(swayTime * 0.8 + position.y * 1.7 + 1.3) * swayBend * 0.18;
-transformed.y -= 0.35 * abs(swayPush) * swayBend;`)
-    }
-    material.customProgramCacheKey = () => 'reef-sway-2'
-    return material
+    return reefMoves(new THREE.MeshStandardMaterial(parameters), { sways: { amount, speed } })
 }
 
 // (With reduced motion the current and the light on the sand run at a third of their pace: calm, not still.)
@@ -677,7 +652,7 @@ function Corals({ quality, planters }) {
     }, [])
     useShaderTime([materials.fan, materials.anemone])
     return <group>
-        <Pieces geometry={geometries.brain} material={materials.brain} items={sets.brain} />
+        <Settled geometry={geometries.brain} material={materials.brain} items={sets.brain} />
         {sets.staghorn.map((items, index) => <Pieces key={index} geometry={geometries.staghorn[index]} material={materials.solid} items={items} />)}
         <Pieces geometry={geometries.farStaghorn} material={materials.solid} items={sets.farStaghorn} />
         <Pieces geometry={geometries.tube} material={materials.solid} items={sets.tube} />
@@ -843,7 +818,7 @@ function Boulders({ quality }) {
         return { rocks, barnacles }
     }, [quality, shapes])
     return <group>
-        {rocks.map((items, index) => <Pieces key={index} geometry={shapes[index]} material={material} items={items} />)}
+        {rocks.map((items, index) => <Settled key={index} geometry={shapes[index]} material={material} items={items} />)}
         <Pieces geometry={barnacle} material={barnacleMaterial} items={barnacles} />
         <Deep material={material} quality={quality} />
     </group>
@@ -1300,7 +1275,7 @@ function BrassFrame({ screen, photo, portal, brass, dark }) {
             <group position={[0, 0, 0.06]}>
                 <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={PLAIN} />
             </group>
-            <Pieces geometry={rivet} material={brass} items={rivets} />
+            <Settled geometry={rivet} material={brass} items={rivets} />
             {[[-w, -h], [w, -h], [w, h], [-w, h]].map(([cx, cy]) => <mesh key={`${cx},${cy}`} material={brass} position={[cx, cy, 0.06]} rotation={[Math.PI / 2, 0, 0]}>
                 <cylinderGeometry args={[0.22, 0.22, 0.12, 16]} />
             </mesh>)}
@@ -1318,7 +1293,7 @@ function BrassFrame({ screen, photo, portal, brass, dark }) {
         <mesh material={dark} position={[x, baseHeight / 2, z - 0.41]}><boxGeometry args={[plinth + 1.2, baseHeight, 0.78]} /></mesh>
         <mesh material={brass} position={[x, baseHeight + 0.02, z - 0.41]}><boxGeometry args={[plinth + 1.3, 0.06, 0.8]} /></mesh>
         <mesh geometry={plinthTrim} material={brass} />
-        <Pieces geometry={rivet} material={brass} items={plinthRivets} />
+        <Settled geometry={rivet} material={brass} items={plinthRivets} />
     </group>
 }
 
