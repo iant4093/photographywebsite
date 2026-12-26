@@ -116,12 +116,14 @@ const ball = (r, [x, y, z], [sx, sy, sz] = [1, 1, 1], detail = [10, 7]) => new T
 // Half the length of the body from nose to tail root is 0.25 m; a species
 // sets its depth, girth, fins and paint. The wave grows from the gills back.
 const fishFlex = z => [0.012 + 0.085 * smoothstep(-z, -0.12, 0.34) ** 1.6, 0, (0.25 - z) * 8]
-function fishGeometry({ depth, girth, tail = 0.13, fork = 0.6, dorsal = 0.07, trail = 0, paint, fin }) {
+// `far`: one of a school out beyond the glass, never nearer than a few metres:
+// the same fish, in two thirds of the triangles.
+function fishGeometry({ depth, girth, tail = 0.13, fork = 0.6, dorsal = 0.07, trail = 0, paint, fin, far = false }) {
     // t from nose (0) to tail root (1).
     const height = t => depth * (Math.sin(Math.PI * Math.min(1, t * 0.94 + 0.03) ** 0.72) ** 0.85 * (1 - 0.12 * t) + 0.14 * t)
     const at = t => 0.25 - 0.5 * t
     const girthAt = t => girth * Math.sin(Math.PI * Math.min(1, t * 0.95 + 0.05) ** 0.6) ** 0.8 + 0.004
-    const body = skin(13, 8, (t, v) => {
+    const body = skin(far ? 10 : 13, far ? 6 : 8, (t, v) => {
         const a = v * Math.PI * 2
         const h = height(t)
         const w = girthAt(t)
@@ -136,7 +138,7 @@ function fishGeometry({ depth, girth, tail = 0.13, fork = 0.6, dorsal = 0.07, tr
     const tint = (shade, k) => shade.clone().multiplyScalar(k)
     const parts = [body,
         // The tail, forked, its rays showing.
-        flat(2, 6, (u, v) => {
+        flat(far ? 1 : 2, 6, (u, v) => {
             const s = v * 2 - 1
             const reach = tail * (0.45 + (1 - 0.45) * Math.abs(s) ** (0.6 + fork))
             return [s * lerp(0.022, tail * 0.92, u ** 0.8), -0.24 - reach * u]
@@ -159,8 +161,8 @@ function fishGeometry({ depth, girth, tail = 0.13, fork = 0.6, dorsal = 0.07, tr
     for (const side of [-1, 1]) {
         // Paired fins that scull, out of step with the tail.
         parts.push(skin(1, 2, (u, v) => ({ p: [side * (girth * 0.86 + u * 0.05), -depth * 0.22 - u * 0.028 + (v - 0.5) * 0.012, 0.085 - u * 0.07 - (v - 0.5) * 0.05 * (0.3 + u)], c: tint(fin, 1.05), f: [0.02, u * 0.05, 2.2 + side * 0.6] })))
-        parts.push(part(ball(0.0135 + depth * 0.03, [side * (eye - 0.004), height(0.13) * 0.26, 0.185], [0.6, 1, 1], [6, 4]), C('#f4f0dc')))
-        parts.push(part(ball(0.0095 + depth * 0.02, [side * (eye + 0.0025), height(0.13) * 0.26, 0.187], [0.6, 1, 1], [5, 3]), C('#050608')))
+        parts.push(part(ball(0.0135 + depth * 0.03, [side * (eye - 0.004), height(0.13) * 0.26, 0.185], [0.6, 1, 1], far ? [5, 3] : [6, 4]), C('#f4f0dc')))
+        parts.push(part(ball(0.0095 + depth * 0.02, [side * (eye + 0.0025), height(0.13) * 0.26, 0.187], [0.6, 1, 1], far ? [4, 2] : [5, 3]), C('#050608')))
     }
     return join(parts.map(item => item.toNonIndexed()))
 }
@@ -169,21 +171,22 @@ const mix = (a, b, t) => C(a).lerp(C(b), clamp(t, 0, 1))
 const band = (t, at, wide) => smoothstep(-Math.abs(t - at), -wide, -wide * 0.7)
 export const FISH = {
     // Anthias: flame orange, violet along the belly.
-    anthias: () => fishGeometry({ depth: 0.082, girth: 0.036, tail: 0.15, fork: 1.4, dorsal: 0.05, trail: 0.03, fin: C('#ff8a3a'),
+    anthias: far => fishGeometry({ far, depth: 0.082, girth: 0.036, tail: 0.15, fork: 1.4, dorsal: 0.05, trail: 0.03, fin: C('#ff8a3a'),
         paint: (t, y) => mix('#ff6a24', '#ffb04a', smoothstep(t, 0.1, 0.9)).lerp(C('#e05ab8'), smoothstep(-y, 0.15, 0.8) * 0.75) }),
     // Blue tang: deep blue with a black palette mark and a yellow tail.
-    tang: () => fishGeometry({ depth: 0.115, girth: 0.034, tail: 0.11, fork: 0.35, dorsal: 0.045, fin: C('#ffd21e'),
+    tang: far => fishGeometry({ far, depth: 0.115, girth: 0.034, tail: 0.11, fork: 0.35, dorsal: 0.045, fin: C('#ffd21e'),
         paint: (t, y) => {
             const mark = Math.max(band(y, 0.52, 0.2) * smoothstep(t, 0.28, 0.36) * smoothstep(-t, -0.95, -0.86), band(y, 0.0, 0.18) * smoothstep(t, 0.55, 0.65) * smoothstep(-t, -0.95, -0.86))
             return mix('#1450e8', '#2f8cff', smoothstep(-y, -0.4, 0.7)).lerp(C('#060a1c'), mark).lerp(C('#ffd21e'), smoothstep(t, 0.93, 0.98))
         } }),
     // Moorish idol: tall, banded black, white and yellow, a long trailing fin.
-    idol: () => fishGeometry({ depth: 0.165, girth: 0.034, tail: 0.075, fork: 0.1, dorsal: 0.05, trail: 0.3, fin: C('#f4efdc'),
+    idol: far => fishGeometry({ far, depth: 0.165, girth: 0.034, tail: 0.075, fork: 0.1, dorsal: 0.05, trail: 0.3, fin: C('#f4efdc'),
         paint: t => mix('#f6efd4', '#ffc400', smoothstep(t, 0.42, 0.6)).lerp(C('#0b0b10'), Math.max(band(t, 0.27, 0.12), band(t, 0.8, 0.085), band(t, 1.0, 0.03))).lerp(C('#ff8a2a'), band(t, 0.02, 0.05)) }),
     // Fusilier: a slim steel-blue torpedo with a yellow line.
-    fusilier: () => fishGeometry({ depth: 0.062, girth: 0.036, tail: 0.13, fork: 1.2, dorsal: 0.03, fin: C('#7fb8d8'),
+    fusilier: far => fishGeometry({ far, depth: 0.062, girth: 0.036, tail: 0.13, fork: 1.2, dorsal: 0.03, fin: C('#7fb8d8'),
         paint: (t, y) => mix('#dff2f8', '#2f86c8', smoothstep(y, -0.15, 0.55)).lerp(C('#ffd23a'), band(y, 0.3, 0.17) * 0.95) }),
 }
+export const FAR_FISH = Object.fromEntries(Object.entries(FISH).map(([kind, build]) => [kind, () => build(true)]))
 
 // --------------------------------------------------------------- manta ray
 

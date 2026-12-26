@@ -64,7 +64,8 @@ export function WreckLights() {
             const count = Math.round(from.distanceTo(to) / 0.75)
             for (let k = 1; k < count; k += 1) points.push(from.clone().lerp(to, k / count).add(new THREE.Vector3(0, -0.12, 0)).applyMatrix4(matrix))
         }
-        return { bulb: new THREE.IcosahedronGeometry(0.13, 1), glow: new RoomPaint({ color: '#ffffff', toneMapped: false, fog: false }), points }
+        // (Bulbs out on the wreck, twenty metres off: points of light.)
+        return { bulb: new THREE.IcosahedronGeometry(0.13, 0), glow: new RoomPaint({ color: '#ffffff', toneMapped: false, fog: false }), points }
     }, [])
     useLayoutEffect(() => () => { bulb.dispose(); glow.dispose() }, [bulb, glow])
     useLayoutEffect(() => {
