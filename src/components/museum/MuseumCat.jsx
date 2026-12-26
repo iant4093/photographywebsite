@@ -11,13 +11,14 @@ import {
     CAT_BONES, CAT_SCALE, CAT_SPINE, catFrame, catPointAt, catSpineAt, createCatFeet, createCatPose, createCatSpine, layCatSpine, plantCatFeet, solveCatHindLeg,
     solveCatLimb, stepCatFeet, stepCatPose,
 } from '../../utils/museumCatRig'
+import { CAT_MANNERS, catChased, catGuest, catVisitSpot, catWatches } from '../../utils/museumCatManners'
 import { museumHappeningAt, museumHappeningRandom, nextMuseumHappening } from '../../utils/museumHappenings'
 import { createMuseumWheelchairs } from '../../utils/museumWheelchairs'
 import { registerMuseumProp, relayMuseumProp } from '../../utils/museumProps'
 import { playMuseumSound } from './museumSound'
 import './museumGalleryLifeSounds'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
-import { reportMuseumCompany } from './museumAvatarCompany'
+import { museumPeople, reportMuseumCompany } from './museumAvatarCompany'
 import { museumLaidOver } from './museumGroundShadows'
 import { useOneShaderPage } from './museumOneShader'
 import { CAT_DETAIL, CAT_FUR_SHELLS, CAT_FUR_SHORT_SHELLS, catDetailAt, createCatFurMaterial, growCatFur, seenUpClose, showCatDetail } from './museumCatFur'
@@ -42,6 +43,8 @@ const PET_SECONDS = 5
 const CATCH_UP = 0.6
 // After a pet it trots after that visitor this long, this far off.
 const FOLLOW = Object.freeze({ seconds: 17, near: 0.8, far: 1.2, keep: 1.0, leash: 6 })
+// How close (m) it comes to be stroked, sitting up and on its feet.
+const STROKED = [0.45, 0.58]
 const MOTH_LOOKBACK = MUSEUM_CAT_MOTH.seconds * (1 + 1 / CATCH_UP) + 1
 const WORLD = 'gallery'
 const CRUMBS = 160
@@ -782,7 +785,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         heading: 0, offsetX: 0, offsetZ: 0, hold: 0,
         petted: 0, lastMeow: -Infinity, near: false, hearts: [],
         ready: false, x: 0, z: 0, prevX: 0, prevZ: 0, vx: 0, vz: 0, speed: 0, still: 0,
-        mode: 'route', follow: 0, penOnFloor: false, localPet: false, crumbs: new Float32Array(CRUMBS * 2), crumbCount: 0, lineCheck: 0,
+        mode: 'route', follow: 0, guest: null, visit: 0, from: 0, slot: null, spot: {}, fled: null, flight: 0, people: [], back: { x: 0, y: 0, z: 0 }, showAt: null, penOnFloor: false, localPet: false, crumbs: new Float32Array(CRUMBS * 2), crumbCount: 0, lineCheck: 0,
         air: 0, give: 0, giveSpeed: 0, lean: 0, lookWeight: 0, lookYaw: 0, lookPitch: 0, pupilX: 0, pupilY: 0, pupilWide: PUPIL.x,
         devShift: null, mothStart: null, mothChase: null, mothCheck: -Infinity, busy: false, scriptKey: null, scriptTime: 0, pen: null, penCheck: -Infinity,
     })
@@ -923,12 +926,45 @@ export default function MuseumCat({ layout, active, pose: player }) {
             cat.offsetX = cat.x - baseX
             cat.offsetZ = cat.z - baseZ
         }
+        // Everybody about, this visitor too.
+        const people = museumPeople(layout, performance.now(), cat.people)
         const vx = self ? self.x : frame.camera.position.x
         const vz = self ? self.z : frame.camera.position.z
         const toX = vx - cat.x
         const toZ = vz - cat.z
         const distance = Math.hypot(toX, toZ)
         const ease = 1 - Math.exp(-delta * 4)
+        // From the round it is on, with a way back to it.
+        const leaveRound = mode => {
+            if (cat.mode === 'route' || !cat.crumbCount) {
+                cat.crumbs[0] = cat.x
+                cat.crumbs[1] = cat.z
+                cat.crumbCount = 1
+            }
+            cat.mode = mode
+        }
+        // Off, from whoever comes tearing at it; and somebody standing still
+        // near one of its stops is worth a visit (museumCatManners).
+        if (!script && cat.mode !== 'follow' && !(cat.petted > 0)) {
+            const chaser = catChased(people, cat.x, cat.z)
+            if (chaser) {
+                leaveRound('flee')
+                cat.fled = chaser
+                cat.flight = 0
+                cat.guest = null
+            }
+            const slot = Math.round(catTime - where.elapsed)
+            if (cat.mode === 'route' && slot !== cat.slot && where.elapsed > 1.2 && !where.desk) {
+                cat.slot = slot
+                const guest = catGuest(people, baseX, baseZ, slot, where.moving)
+                if (guest) {
+                    leaveRound('visit')
+                    cat.guest = guest
+                    cat.visit = 0
+                    cat.from = Math.atan2(cat.x - guest.x, cat.z - guest.z)
+                }
+            }
+        }
         // Steps towards (gx, gz) over open floor, sliding along whatever is in the way.
         const step = (gx, gz, speed) => {
             cat.speed += (speed - cat.speed) * ease
@@ -949,9 +985,31 @@ export default function MuseumCat({ layout, active, pose: player }) {
             }
             return length <= move + 1e-3
         }
+        const dropCrumb = () => {
+            // Breadcrumbs, to find its way back round anything it went past.
+            const last = (cat.crumbCount - 1) * 2
+            if (Math.hypot(cat.x - cat.crumbs[last], cat.z - cat.crumbs[last + 1]) > 0.3) {
+                if (cat.crumbCount >= CRUMBS) {
+                    for (let index = 1; index < CRUMBS / 2; index += 1) {
+                        cat.crumbs[index * 2] = cat.crumbs[index * 4]
+                        cat.crumbs[index * 2 + 1] = cat.crumbs[index * 4 + 1]
+                    }
+                    cat.crumbCount = CRUMBS / 2
+                }
+                cat.crumbs[cat.crumbCount * 2] = cat.x
+                cat.crumbs[cat.crumbCount * 2 + 1] = cat.z
+                cat.crumbCount += 1
+            }
+        }
         if (cat.petted > 0 && cat.mode !== 'route') {
-            // Petted again on the way: holds still for it.
-            cat.speed = 0
+            // Petted again on the way: up to the hand, and holds still for it.
+            const hand = catWatches(people, cat.x, cat.z)
+            const reach = STROKED[cat.pose.value.wrap > 0.5 ? 0 : 1]
+            const off = hand ? Math.hypot(hand.x - cat.x, hand.z - cat.z) : 0
+            if (off > reach + 0.06 && off < 2.6 && cat.crumbCount) {
+                step(hand.x + (cat.x - hand.x) / off * reach, hand.z + (cat.z - hand.z) / off * reach, 0.8)
+                dropCrumb()
+            } else cat.speed = 0
         } else if (cat.mode === 'follow') {
             cat.follow -= delta
             let goalX = cat.x
@@ -971,21 +1029,32 @@ export default function MuseumCat({ layout, active, pose: player }) {
                 goalZ = baseZ + leashZ / leash * FOLLOW.leash
             }
             step(goalX, goalZ, speed)
-            // Breadcrumbs, to find its way back round anything it went past.
-            const last = (cat.crumbCount - 1) * 2
-            if (Math.hypot(cat.x - cat.crumbs[last], cat.z - cat.crumbs[last + 1]) > 0.3) {
-                if (cat.crumbCount >= CRUMBS) {
-                    for (let index = 1; index < CRUMBS / 2; index += 1) {
-                        cat.crumbs[index * 2] = cat.crumbs[index * 4]
-                        cat.crumbs[index * 2 + 1] = cat.crumbs[index * 4 + 1]
-                    }
-                    cat.crumbCount = CRUMBS / 2
-                }
-                cat.crumbs[cat.crumbCount * 2] = cat.x
-                cat.crumbs[cat.crumbCount * 2 + 1] = cat.z
-                cat.crumbCount += 1
-            }
+            dropCrumb()
             if (cat.follow <= 0) cat.mode = 'return'
+        } else if (cat.mode === 'visit') {
+            cat.visit += delta
+            const { guest } = cat
+            // Up to them, round their legs, and down beside them; and away again
+            // when they go, or when it has had enough.
+            if (!people.includes(guest) || guest.speed > 0.7 || cat.visit > CAT_MANNERS.seconds) cat.mode = 'return'
+            else {
+                const spot = catVisitSpot(guest.x, guest.z, cat.from, cat.visit, cat.spot)
+                const short = Math.hypot(spot.x - cat.x, spot.z - cat.z)
+                step(spot.x, spot.z, short > 0.07 || cat.speed > 0.1 ? Math.min(spot.speed, 0.12 + short * 2.4) : 0)
+                dropCrumb()
+            }
+        } else if (cat.mode === 'flee') {
+            cat.flight += delta
+            const { fled } = cat
+            const dx = cat.x - fled.x
+            const dz = cat.z - fled.z
+            const off = Math.max(0.01, Math.hypot(dx, dz))
+            // Out of the way at a run, then a look back to see what that was.
+            if (off < CAT_MANNERS.safe && cat.flight < 1.6 && fled.speed > 0.5) {
+                step(cat.x + dx / off, cat.z + dz / off, 2)
+                dropCrumb()
+            } else if (cat.flight > 4.5) cat.mode = 'return'
+            else cat.speed = 0
         } else if (cat.mode === 'return') {
             // Loses interest: straight back to its round if the way is
             // open, else back the way it came.
@@ -1012,6 +1081,18 @@ export default function MuseumCat({ layout, active, pose: player }) {
             // Step aside from a visitor in the way; drift back afterwards.
             let aimX = 0
             let aimZ = 0
+            // Stroked, it comes within reach of the hand.
+            const hand = cat.petted && baseY === 0 && cat.pose.value.flat < 0.5 ? catWatches(people, cat.x, cat.z) : null
+            if (hand) {
+                const hx = hand.x - baseX
+                const hz = hand.z - baseZ
+                const off = Math.hypot(hx, hz)
+                const reach = STROKED[cat.pose.value.wrap > 0.5 ? 0 : 1]
+                if (off > reach && off < 2.6) {
+                    aimX = hx / off * (off - reach)
+                    aimZ = hz / off * (off - reach)
+                }
+            }
             // (A resting cat only gives way when someone all but steps on it.)
             if (distance < (where.moving ? 0.95 : 0.5) && !cat.petted && baseY === 0 && !script?.air) {
                 const push = (0.95 - distance) / Math.max(distance, 0.05)
@@ -1019,8 +1100,9 @@ export default function MuseumCat({ layout, active, pose: player }) {
                 aimZ = -toZ * push
             }
             const drift = 1 - Math.exp(-delta * 3)
-            cat.offsetX += (THREE.MathUtils.clamp(aimX, -0.7, 0.7) - cat.offsetX) * drift
-            cat.offsetZ += (THREE.MathUtils.clamp(aimZ, -0.7, 0.7) - cat.offsetZ) * drift
+            const most = hand ? 2.1 : 0.7
+            cat.offsetX += (THREE.MathUtils.clamp(aimX, -most, most) - cat.offsetX) * drift
+            cat.offsetZ += (THREE.MathUtils.clamp(aimZ, -most, most) - cat.offsetZ) * drift
             if (baseY === 0 && Math.abs(cat.offsetX) + Math.abs(cat.offsetZ) > 0.01) {
                 for (let tries = 0; tries < 4 && !clear(baseX + cat.offsetX, baseZ + cat.offsetZ); tries += 1) {
                     cat.offsetX *= 0.6
@@ -1088,10 +1170,13 @@ export default function MuseumCat({ layout, active, pose: player }) {
             cat.petPose ??= cat.pose.value.flat > 0.5 ? 'pettedLoaf' : cat.pose.value.wrap > 0.5 ? 'pettedSit' : 'petted'
             poseName = cat.petPose
         } else cat.petPose = null
+        // Tail up, it pushes along their legs.
+        const rubbing = cat.mode === 'visit' && cat.spot.rubbing && speed > 0.1
+        const watched = catWatches(people, x, z, cat.mode === 'visit' ? cat.guest : cat.mode === 'flee' ? cat.fled : null)
         const pose = stepCatPose(cat.pose, poseName, delta, airborne ? 2.4 : script ? 1.5 : 1)
 
         let facing
-        if (cat.mode !== 'route' && !cat.petted) facing = speed > 0.15 ? Math.atan2(cat.vx, cat.vz) : Math.atan2(toX, toZ)
+        if (cat.mode !== 'route' && !cat.petted) facing = speed > 0.15 ? Math.atan2(cat.vx, cat.vz) : cat.mode !== 'follow' && watched ? Math.atan2(watched.x - x, watched.z - z) : Math.atan2(toX, toZ)
         else facing = script ? script.heading : where.heading
         const turning = wrap(facing - cat.heading) * (1 - Math.exp(-delta * (script || cat.mode !== 'route' ? 7 : 8)))
         cat.heading = wrap(cat.heading + turning)
@@ -1117,7 +1202,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         const over = pose.roll + 0.38 * smooth(1.6, 2.4, pose.roll) * Math.sin(time * 2.7) * (0.6 + 0.4 * Math.sin(time * 0.9))
         const deep = 0.1 * Math.min(1, pose.roll)
         // (Leaning into the hand of whoever strokes it.)
-        const onto = cat.petted ? Math.sign(wrap(Math.atan2(vx - x, vz - z) - cat.heading)) * (pose.flat > 0.5 ? 0.06 : 0.15) : 0
+        const onto = (cat.petted || rubbing) && watched ? Math.sign(wrap(Math.atan2(watched.x - x, watched.z - z) - cat.heading)) * (pose.flat > 0.5 ? 0.06 : 0.15) : 0
         cat.lean += (onto - cat.lean) * (1 - Math.exp(-delta * 3))
         roller.current.rotation.z = over + cat.lean
         roller.current.position.set(deep * Math.sin(over), deep * (1 - Math.cos(over)) - 0.028 * Math.sin(Math.min(Math.PI, over)), 0)
@@ -1126,7 +1211,16 @@ export default function MuseumCat({ layout, active, pose: player }) {
         spot[1] = y + 0.28 - pose.flat * 0.1
         spot[2] = z
         // Visitors near it look down and smile.
-        reportMuseumCompany('museum-cat', layout, 'cat', x, y + 0.3, z, cat.heading, 0, null, performance.now())
+        // (Stroked, it says where its back is, for the hand.)
+        const { back } = cat
+        // Sitting, that is the top of its head and down its neck.
+        const sitting = Math.min(1, pose.wrap) * (1 - pose.flat)
+        const crown = 0.03 + 0.1 * sitting
+        back.x = x + Math.sin(cat.heading) * crown
+        back.y = y + (0.29 - 0.12 * pose.flat + 0.15 * sitting) * CAT_SCALE
+        back.z = z + Math.cos(cat.heading) * crown
+        back.sitting = sitting
+        reportMuseumCompany('museum-cat', layout, 'cat', x, y + 0.3, z, cat.heading, 0, null, performance.now(), cat.petted > 0.6 ? back : null)
 
         // The spine: hips and shoulders roll against each other as it walks, the
         // back bends into a turn, and it rides a little on every step.
@@ -1253,11 +1347,12 @@ export default function MuseumCat({ layout, active, pose: player }) {
             [lookX, lookY, lookZ] = script.look
             wanted = 1
         } else {
-            lookX = vx
-            lookY = self ? eye + (self.height ?? 0) - (self.crouch ? 0.55 : 0) : frame.camera.position.y
-            lookZ = vz
+            lookX = watched?.x ?? vx
+            lookY = watched?.y ?? (self ? eye + (self.height ?? 0) - (self.crouch ? 0.55 : 0) : frame.camera.position.y)
+            lookZ = watched?.z ?? vz
             const resting = cat.petted || speed < 0.2
-            wanted = distance < (resting ? 3.2 : 2.3) ? 1 : 0
+            const minded = cat.mode === 'visit' || cat.mode === 'flee' || watched?.emote
+            wanted = !rubbing && Math.hypot(lookX - x, lookZ - z) < (minded ? CAT_MANNERS.hears : resting ? 3.2 : 2.3) ? 1 : 0
         }
         const sin = Math.sin(cat.heading)
         const cos = Math.cos(cat.heading)
@@ -1279,7 +1374,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
         cat.lookPitch += (THREE.MathUtils.clamp(pitch, script?.look ? -1 : -0.6, 0.75) * cat.lookWeight * turnable - cat.lookPitch) * headEase
         // Petted, it rubs its head from side to side under the hand; washing, it
         // nods to its paw. (cat.lookYaw is shared between the neck and the head.)
-        const nuzzle = cat.petted ? Math.sin(time * 2.3) : 0
+        const nuzzle = cat.petted ? Math.sin(time * 2.3) : rubbing ? 0.8 * Math.sin(time * 3.4) : 0
         const wash = pose.groom > 0.01 ? catWash(time, WASH) : WASH
         head.current.position.set(NECK.x, NECK.y + 0.008, NECK.z)
         head.current.rotation.set(pose.head + lean * 0.4 - cat.lookPitch * (cat.petted ? 0.2 : 0.75) + stride * 0.065 * Math.sin(beat * 2 + 2.4) + pose.groom * wash.nod + pawUp * 0.28,
@@ -1296,7 +1391,8 @@ export default function MuseumCat({ layout, active, pose: player }) {
         }
         // Ears: forward to what it hunts, back under a hand, and now and then one
         // flicks by itself.
-        const following = cat.mode === 'follow'
+        const following = cat.mode === 'follow' || rubbing
+        const fleeing = cat.mode === 'flee' && cat.flight < 1.8 ? 1 : 0
         for (let index = 0; index < 2; index += 1) {
             const ear = ears.current[index]
             if (!ear) continue
@@ -1306,7 +1402,7 @@ export default function MuseumCat({ layout, active, pose: player }) {
             const flick = chance(Math.floor(slot) * 2 + index) > 0.5 && into < 0.42 ? Math.sin(into * 45) * (1 - into / 0.42) : 0
             const turn = side * cat.lookYaw > 0 ? 0.2 : -0.1
             // Pricked while it trots after somebody, flat in the air and as it lands.
-            const pricked = Math.max(-1, pose.ears + (following ? 0.45 * (1 - pose.flat) : 0) - 0.9 * airborne - 9 * Math.max(0, cat.give))
+            const pricked = Math.max(-1, pose.ears + (following ? 0.45 * (1 - pose.flat) : 0) - 1.1 * fleeing - 0.9 * airborne - 9 * Math.max(0, cat.give))
             ear.rotation.set(EAR.pitch + pricked * 0.22 + flick * 0.3, side * (EAR.yaw - pricked * 0.3 - turn * Math.abs(cat.lookYaw) - Math.min(0, pricked) * 0.9 + flick * 0.55),
                 -side * (EAR.roll - pricked * 0.28 + sleeping * 0.12))
         }

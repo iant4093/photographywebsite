@@ -50,7 +50,7 @@ export function museumCurtainAhead(world, x, z, vx, now, self = false) {
 // Metres from the shoulders' middle (x to the hand's own side, y up, z ahead):
 // up before the face as the velvet comes, then out and back past the shoulder with it.
 const MEET = [0.05, 0.03, 0.47]
-const SWEEP = [0.44, 0.06, 0.2]
+const SWEEP = [0.56, -0.03, 0.25]
 
 // A hand goes up to push the curtain aside, the head ducking after it, and
 // falls back once its owner is through. Over everything else the arm was doing.
@@ -86,7 +86,7 @@ export function createMuseumCurtainHand(pose, bones, standScale, seed = 0) {
         update(delta, ahead, most = 1) {
             if (!available) return
             const wanted = ahead === Infinity ? 0 : most * (1 - smoothstep(ahead, 0.62, 1.15)) * smoothstep(ahead, -0.42, -0.08)
-            state.weight = damp(state.weight, wanted, wanted > state.weight ? 15 : 7, delta)
+            state.weight = damp(state.weight, wanted, wanted > state.weight ? 15 : 9, delta)
             if (wanted > 0.02) sweep = damp(sweep, 1 - smoothstep(ahead, -0.05, 0.5), 16, delta)
             else if (state.weight < 0.02) sweep = 0
             const { weight } = state

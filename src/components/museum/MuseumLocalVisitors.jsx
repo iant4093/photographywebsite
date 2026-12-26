@@ -28,7 +28,7 @@ import { restMuseumObject } from './museumAvatarRest'
 import { useOneShaderPage, wearOneShader } from './museumOneShader'
 import { createMuseumViewing, MUSEUM_VIEWING, showMuseumFriend } from './museumAvatarViewing'
 import { museumRoomIsCold } from './museumAvatarWinter'
-import { createMuseumCompany, leaveMuseumCompany, museumCompanion, reportMuseumCompany } from './museumAvatarCompany'
+import { createMuseumCompany, leaveMuseumCompany, museumCompanion, museumStroking, nameMuseumPlayer, reportMuseumCompany } from './museumAvatarCompany'
 import { museumRiderView } from './museumRiderDrive'
 import { MUSEUM_AVATARS, museumAvatarForRosterVisitor, museumAvatarPreviewView, museumAvatarSeed } from '../../utils/museumAvatars'
 import { museumCrowdDetail, museumCrowdLodProfile, museumCrowdUpdateDue, museumVisitorInView, planMuseumCrowdLod } from '../../utils/museumCrowdLod'
@@ -412,6 +412,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             reportMuseumCompany(visitor.id, world, 'visitor', shown.x, jump.height + (body.current.userData.eyeHeight ?? 1.6), shown.z,
                 shown.yaw, shown.speed, playing?.emote.id ?? showing, now, detail.art ?? null)
         }
+        // Down to the cat, if theirs is the hand it purrs under.
+        detail.stroking = level.secondary && shown.speed < .25 && !riding && !warp && !benchSeat ? museumStroking(self ? 'player' : visitor.id, world, shown.x, shown.z, now) : null
         const place = about.current
         place.world = world
         place.x = shown.x
@@ -430,7 +432,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         }
         const made = sample ? company.update(Math.min(detail.owed, 0.1), place) : null
         if (made && act.act === 'point' && friend && place.idle) showMuseumFriend(made, friend, act.seconds)
-        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', afar: detail.afar, act, friend, cold, groundAt: floor, ground: under.ground,
+        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', afar: detail.afar, act, stroking: detail.stroking, friend, cold, groundAt: floor, ground: under.ground,
             curtain: level.secondary && !warp ? museumCurtainAhead(world, shown.x, shown.z, under.vx, now, Boolean(self)) : Infinity, brush: self ? 0.7 : 1,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
@@ -638,6 +640,7 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             reportMuseumCompany('player', world, 'player', state.camera.position.x, state.camera.position.y, state.camera.position.z,
                 pose.yaw ?? state.camera.rotation.y, pose.speed ?? 0, ownEmote?.emote.id ?? (ownName.showing ? 'show' : null), performance.now(), ownName.showing)
         } else leaveMuseumCompany('player')
+        nameMuseumPlayer(connection.current?.id)
         ownName.showing = null
         if (playerArrivalRef.current) {
             const arrival = playerArrivalRef.current

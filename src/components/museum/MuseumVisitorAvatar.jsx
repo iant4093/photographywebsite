@@ -25,6 +25,7 @@ import { createMuseumAvatarFootfalls } from './museumAvatarFootfalls'
 import { laceMuseumClothes, stepMuseumLacing } from './museumAvatarFolds'
 import { createMuseumAvatarPhoto } from './museumAvatarPhoto'
 import { quietMuseumBones, restMuseumObject, shareMuseumSkeleton } from './museumAvatarRest'
+import { createMuseumAvatarStroke } from './museumAvatarStroke'
 import { createMuseumAvatarViewing } from './museumAvatarViewing'
 import { createMuseumAvatarFingers, MUSEUM_BENCH_GRIPS, museumPostureGrip } from './museumAvatarFingers'
 import { createMuseumCurtainHand } from './museumAvatarDoorway'
@@ -259,12 +260,14 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const jumpDetail = createMuseumAvatarJump(pose, bones, standScale, seed)
     const curtainHand = createMuseumCurtainHand(pose, bones, standScale, seed)
     const photo = createMuseumAvatarPhoto(scene, pose, bones, standScale)
+    const stroke = createMuseumAvatarStroke(scene, pose, bones, standScale, seed)
     const fingers = createMuseumAvatarFingers(pose, bones, seed)
     const benchGrip = MUSEUM_BENCH_GRIPS[Math.min(MUSEUM_BENCH_GRIPS.length - 1, Math.floor(seed * MUSEUM_BENCH_GRIPS.length))]
     // What a hand is about just now.
     const gripOf = (index, bench) => {
         if (bench) return benchGrip[index]
         if (photo.state.weight > .3) return 'pinch'
+        if (stroke.state.weight > .3 && stroke.state.side === index) return 'flat'
         if (viewing.state.showing > .3 && viewing.state.side === index) return 'point'
         if (curtainHand.state.weight > .3 && curtainHand.state.side === index) return 'push'
         if (windedWeight > .4) return 'edge'
@@ -333,7 +336,7 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             return { radius, lowest, top }
         },
         update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, height = 0, windup = 0, reducedMotion,
-            emote, canBlendEmote, tightSpace, company = null, art = null, crouch = 0, bench = null, secondary = true, cold = false, groundAt = null, ground = 0, curtain = Infinity, brush = 1, distant = false, afar = false, act = null, friend = null }) {
+            emote, canBlendEmote, tightSpace, company = null, art = null, crouch = 0, bench = null, secondary = true, cold = false, groundAt = null, ground = 0, curtain = Infinity, brush = 1, distant = false, afar = false, act = null, friend = null, stroking = null }) {
             // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
             stepMuseumLacing()
             if (afar !== wasAfar) {
@@ -357,6 +360,7 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             curtainHand.clear()
             photo.clear()
             viewing.clear()
+            stroke.clear()
             jumpDetail.clear()
             crouchDetail.clear()
             riderDetail.clear()
@@ -451,8 +455,9 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             locomotion.update(delta, { slides: secondary && crouch < .5, riding: seatedPose, emoteWeight, portal, company: reducedMotion ? null : company, art: reducedMotion ? null : art, eyeHeight: seatedEyes })
             // Hips face the travel direction; the spine and head turn back to the view.
             scene.rotation.y = locomotion.state.stride + locomotion.state.facing
+            stroke.update(delta, secondary && !seatedPose && !portal && !emote && !airborne && !reducedMotion ? stroking : null)
             // Before a picture: back a step, in to look, head on one side.
-            const doing = act?.act && secondary && !seatedPose && !portal && !emote && !airborne && !tightSpace && !reducedMotion && speed < .2 ? act.act : null
+            const doing = act?.act && !stroking && secondary && !seatedPose && !portal && !emote && !airborne && !tightSpace && !reducedMotion && speed < .2 ? act.act : null
             viewing.update(delta, doing, act?.seconds, act?.draw, friend)
             scene.position.z = seatedPose || portal ? 0 : -viewing.state.back
             // Shoes keep their place on the floor, mid-stride and standing, and step to catch up.
@@ -483,7 +488,7 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                 }
             }
             // An emote, a seat or a portal stands the body up.
-            crouchWeight = seatedPose || portal ? 0 : crouch * (1 - emoteWeight)
+            crouchWeight = seatedPose || portal ? 0 : Math.max(crouch, stroke.state.crouch) * (1 - emoteWeight)
             // Hands behind the back, to the chin: what a visitor does while they look.
             postures.update(delta, (secondary || distant) && doing !== 'photo' && doing !== 'point' && !seatedPose && !portal && !emote && !airborne && !windup && !tightSpace && !reducedMotion
                 ? (1 - bodyMotion) * (1 - crouchWeight) * (1 - emoteWeight) : 0, company?.talk ?? 0, !secondary, viewing.state.want)
@@ -497,10 +502,11 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             // The jump's crouch swings its own arms rather than resting the hands on the knees; so does creeping along.
             const crouchDrop = crouchDetail.update(Math.max(crouchWeight, jumpCrouch, stooped), compact,
                 jumpCrouch > Math.max(crouchWeight, stooped) ? 0 : stooped > crouchWeight ? windedWeight * 2.4 : 1 - walkWeight,
-                jumpCrouch > crouchWeight ? 0 : walkWeight, .42 * windedWeight)
+                jumpCrouch > crouchWeight ? 0 : walkWeight, Math.max(.42 * windedWeight, .62 * stroke.state.crouch))
             jumpDetail.pose(height, compact, portal ? 0 : 1)
             photo.update(delta, doing === 'photo' ? act.seconds : null)
             viewing.point(art, act?.seconds ?? 0)
+            stroke.reach()
             curtainHand.update(delta, seatedPose || portal || emote || airborne ? Infinity : curtain, brush)
             // Run, and they are fists already; push a wheel, and the rider's drive has them.
             if (secondary) fingers.update(delta, reducedMotion || portal || emote || (riding && speed > .15) ? 0 : 1 - runWeight * walkWeight,
