@@ -2,15 +2,16 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { Particles } from '../kit'
+import { Specks } from './RoomPieces'
 import { FISH, swimmerLight, whaleGeometry } from './ReefCreatures'
 import { pose, WHALE_ROUTE } from './ReefSwim'
-import { reefThreats, useSwimmers } from './ReefSwimmerSet'
+import { reefGuests, reefThreats, useSwimmers } from './ReefSwimmerSet'
 import { playMuseumSound } from '../../museumSound'
 import {
     findMaterials, happeningMarks, occurrenceRandom, prefersReducedMotion, setLight, skyUniforms, smooth, swell, tintFog,
     useDaylight, useHappenings, useRoomLights,
 } from './roomAmbience'
+import { useMoments } from './roomMoments'
 import './roomAmbienceSounds'
 
 // Out past the glass of the Reef Dome: a whale comes by close along the glass, a
@@ -24,6 +25,11 @@ const HAPPENINGS = [
     { id: 'reef-sunburst', every: 300, seconds: 25 },
     { id: 'reef-glow', every: 3600, seconds: 40 },
 ]
+
+// Its small moments (roomMoments), and the wreck's signal: [on, off] in seconds.
+const MOMENTS = ['ray', 'bubbles', 'glimmer', 'signal']
+const CALM_MOMENTS = ['ray', 'glimmer', 'signal']
+const SIGNAL = [[0.4, 0.55], [0.85, 1.0], [1.3, 1.45], [2.0, 2.5], [2.8, 3.3], [3.6, 4.1], [4.7, 4.85], [5.15, 5.3], [5.6, 5.75]]
 
 // ------------------------------------------------------------------ whale
 
@@ -166,6 +172,10 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
     const lights = useRoomLights(anchor)
     const found = useRef(null)
     const sparkles = useRef(null)
+    const rising = useRef(null)
+    const told = useRef(0)
+    const reduced = useMemo(() => prefersReducedMotion(), [])
+    const moment = useMoments(world, reduced ? CALM_MOMENTS : MOMENTS, visible)
     // How near the whale is: its bulk shades the dome.
     const passing = useMemo(() => ({ near: 0 }), [])
     const marks = useRef({})
@@ -184,7 +194,26 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         const shade = 1 - 0.4 * passing.near
         const day = (0.3 + 0.7 * (1 - sky.night)) * shade
         const burst = life.get('reef-sunburst')
-        const sun = burst ? swell(burst.progress, 0.25, 0.35) * (0.85 + 0.15 * Math.sin(burst.elapsed * 1.9)) : 0
+        const ray = moment.is('ray')
+        const sun = burst ? swell(burst.progress, 0.25, 0.35) * (0.85 + 0.15 * Math.sin(burst.elapsed * 1.9)) : ray ? 0.85 * swell(ray.progress, 0.3, 0.5) : 0
+        // A pocket of gas lets go under the sand and frightens the shoals; somebody in the wreck shows a lamp.
+        const gas = moment.is('bubbles')
+        rising.current.visible = Boolean(gas)
+        if (gas) rising.current.children.forEach(child => { child.material.uniforms.opacity.value = 0.9 * swell(gas.progress, 0.15, 0.4) })
+        reefGuests.startle = gas && gas.elapsed > 1 ? gas.start : 0
+        // And a faint tide of light runs over the sand, by day or night.
+        const glimmer = moment.is('glimmer')
+        const gleam = glimmer ? 0.62 * swell(glimmer.progress, 0.3, 0.45) : 0
+        const lamp = moment.is('signal')
+        // Three short, three long, three short.
+        reefGuests.signal = lamp ? SIGNAL.reduce((lit, [from, to]) => Math.max(lit, THREE.MathUtils.smoothstep(lamp.elapsed, from, from + 0.07) * (1 - THREE.MathUtils.smoothstep(lamp.elapsed, to, to + 0.12))), 0) : 0
+        const now = moment.now
+        if (visible && now && now.start !== told.current) {
+            told.current = now.start
+            if (gas) playMuseumSound('bubbles', { at: [-6, 1, -22], volume: 0.9, reach: 26 })
+            if (glimmer) playMuseumSound('twinkle', { volume: 0.4 })
+            if (ray) playMuseumSound('shimmer', { volume: 0.35 })
+        }
         const tide = life.get('reef-glow')
         const glow = tide ? swell(tide.progress, 0.15, 0.2) : 0
         const night = sky.night
@@ -201,7 +230,7 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         if (sand.userData.light) {
             sand.userData.light.value = day * (1 + 1.6 * sun) * (1 - 0.6 * glow)
             // Any night, a little of it stirs wherever a visitor treads.
-            sand.userData.tide.value = Math.max(glow, 0.24 * night)
+            sand.userData.tide.value = Math.max(glow, 0.24 * night, gleam)
         }
         // A few sparks drift in the dark water every night.
         const drifting = Math.max(glow, 0.32 * night)
@@ -226,8 +255,11 @@ export function ReefLife({ world, visible, quality, sand, skyRef, raysRef, theme
         <Swirl life={life} active={visible} quality={quality} />
         {/* Glowing plankton in the water all round the dome, never inside
             the glass (all alight in a glow tide, a few by night). */}
+        <group ref={rising} visible={false}>
+            {[[-9.2, -26.6], [9.6, -26.2]].map(([x, z], index) => <Specks key={x} kind="bubble" count={quality === 'high' ? 240 : 80} low={[x - 2.2, 0, z - 1.2]} high={[x + 2.2, 13, z + 1.2]} size={0.75} speed={3.2} color="#dffaff" opacity={0} seed={71 + index} />)}
+        </group>
         <group ref={sparkles} visible={false}>
-            {PLANKTON.map(([low, high, count, size], index) => <Particles key={index} kind="firefly" count={Math.round(count * (quality === 'high' ? 1 : 0.4))}
+            {PLANKTON.map(([low, high, count, size], index) => <Specks key={index} kind="firefly" count={Math.round(count * (quality === 'high' ? 1 : 0.4))}
                 low={low} high={high} size={size} speed={0.35} color="#5af4ff" colorB="#8affc0" opacity={0} seed={88 + index} />)}
         </group>
     </group>

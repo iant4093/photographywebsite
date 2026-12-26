@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE } from '../kit'
 import { assemble, cylinder, rounded, unitCylinder } from './auroraStarshipParts'
 
 // The Observation Deck's structure (StarshipTheme.jsx): I-beam ribs with
@@ -247,31 +246,6 @@ export function coreGeometry(z) {
     const { xs, low, high, radius, out } = CORE
     return mergeGeometries([-1, 1].flatMap(side => xs.map(x => new THREE.CylinderGeometry(radius, radius, high - low, 20, 1, true).translate(side * x, (low + high) / 2, z - out))))
 }
-
-// Plasma climbing the glass: twisted ropes of light round a white-hot heart,
-// with a knot of charge riding up each column in its own time.
-export const coreMaterial = () => new THREE.ShaderMaterial({
-    uniforms: { flow: { value: 0 }, power: { value: 1 }, colour: { value: new THREE.Color('#1c9dff') } },
-    vertexShader: `varying vec2 vUv; varying vec3 vAt; varying vec3 vNormalView; varying vec3 vView;
-void main(){ vUv = uv; vAt = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = normalize(-mv.xyz); vNormalView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float flow; uniform float power; uniform vec3 colour; varying vec2 vUv; varying vec3 vAt; varying vec3 vNormalView; varying vec3 vView;
-${GLSL_NOISE}
-void main(){
-    float column = floor(vAt.x * 1.25 + 20.0);
-    float facing = abs(dot(vNormalView, vView));
-    float climb = vAt.y * 1.6 - flow * (0.9 + 0.25 * kitHash(vec3(column, 1.0, 2.0)));
-    float turn = vUv.x * 6.2832;
-    float rope = pow(0.5 + 0.5 * sin(turn * 2.0 + climb * 2.4 + 2.0 * kitNoise(vec3(climb, column, 0.0))), 4.0) + 0.7 * pow(0.5 + 0.5 * sin(turn * 3.0 - climb * 1.7), 7.0);
-    float cloud = kitNoise(vec3(vUv.x * 5.0, climb * 1.3, column));
-    float heart = pow(facing, 3.0);
-    float knot = exp(-pow((fract((vUv.y - flow * 0.11) * 0.8 + column * 0.37) - 0.5) * 14.0, 2.0));
-    float glass = pow(1.0 - facing, 3.0);
-    float ends = smoothstep(0.0, 0.07, vUv.y) * smoothstep(1.0, 0.93, vUv.y);
-    vec3 light = colour * (0.05 + 0.8 * rope * facing + 0.4 * cloud * cloud * heart) + vec3(0.75, 0.95, 1.0) * (rope * rope * heart * 0.3 + knot * heart * (0.5 + cloud)) + vec3(0.35, 0.5, 0.6) * glass * 0.5;
-    gl_FragColor = vec4(light * power + vec3(0.6, 0.9, 1.0) * (1.0 - ends) * 0.5 * power, 1.0);
-    #include <colorspace_fragment>
-}`, fog: false, toneMapped: false,
-})
 
 // ------------------------------------------------------------- nacelles
 

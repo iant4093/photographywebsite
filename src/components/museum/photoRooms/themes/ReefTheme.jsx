@@ -3,7 +3,11 @@ import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'reac
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { Glow, glowTexture, GLSL_NOISE, InstanceColors, Instances, paintedTexture, Particles, PhotoScreen, reliefMaps, rockGeometry, stoneSurface, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
+import { Glow, glowTexture, GLSL_NOISE, InstanceColors, paintedTexture, PhotoScreen, reliefMaps, rockGeometry, stoneSurface, seeded, SkyDome, speckle, surfaceDetail } from '../kit'
+import { bothSides, insideOut, RoomPaint } from './roomPaint'
+import { Pieces, Specks } from './RoomPieces'
+import { burstMaterial } from './roomPoints'
+import { oneShader } from './roomShaders'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -40,7 +44,6 @@ const CORAL = { scale: 14, mottle: 0.35, pits: 0.6, grime: 0.3, grimeColor: '#e8
 const SEA_WOOD = { scale: 3, grime: 0.5, grimeColor: '#1a1a14', mottle: 0.35, pits: 0.3 }
 
 // ----------------------------------------------------------------- textures
-
 
 // Sand: tone patches, grains and shell grit (its ripples are shaped in the shader).
 const sandTexture = () => paintedTexture('reef-sand-2', 1024, (context, size, random) => {
@@ -331,9 +334,11 @@ transformed.y -= 0.35 * abs(swayPush) * swayBend;`)
     return material
 }
 
+// (With reduced motion the current and the light on the sand run at a third of their pace: calm, not still.)
 function useShaderTime(materials) {
+    const pace = useMemo(() => (prefersReducedMotion() ? 0.33 : 1), [])
     useFrame(({ clock }) => {
-        for (const material of materials) if (material.userData.shader) material.userData.shader.uniforms.time.value = clock.elapsedTime
+        for (const material of materials) if (material.userData.shader) material.userData.shader.uniforms.time.value = clock.elapsedTime * pace
     })
 }
 
@@ -477,17 +482,23 @@ smoothstep(0.62, 0.9, kitNoise(vec3(at.xz * 0.5 + at.y * 0.3, time * 0.4))), smo
 gl_Position = projectionMatrix * mv;
 }`
 
+// Daylight slanting down through the water (GodRays), by the same shader as the glass.
+const RAYS_VERTEX = /* glsl */`uniform float time; varying vec3 vNormalView; varying vec3 vView; varying float vAlong; varying float vBreath;
+void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = -mv.xyz; vNormalView = normalMatrix * normal; vAlong = uv.y;
+vBreath = 0.8 + 0.2 * sin(time * 0.5 + position.x * 0.7 + position.z) ; gl_Position = projectionMatrix * mv; }`
+const RAYS_FRAGMENT = /* glsl */`uniform float opacity; varying vec3 vNormalView; varying vec3 vView; varying float vAlong; varying float vBreath;
+void main() { float edge = abs(dot(normalize(vNormalView), normalize(vView)));
+gl_FragColor = vec4(0.52, 0.92, 1.0, edge * sqrt(edge) * smoothstep(0.0, 0.15, vAlong) * (0.35 + 0.65 * vAlong) * vBreath * opacity); }`
+const waterLight = oneShader({ glass: { vertex: GLASS_VERTEX, fragment: GLASS }, rays: { vertex: RAYS_VERTEX, fragment: RAYS_FRAGMENT } }, { culled: true })
+
 function domePoint(theta, phi) {
     // theta around the vertical axis, phi from the horizon up.
     return new THREE.Vector3(Math.cos(phi) * Math.cos(theta) * DOME.rx, Math.sin(phi) * DOME.ry, DOME.z + Math.cos(phi) * Math.sin(theta) * DOME.rz)
 }
 
 function Dome() {
-    const glass = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 } },
-        vertexShader: GLASS_VERTEX,
-        fragmentShader: GLASS, transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, fog: false,
-    }), [])
+    const glass = useMemo(() => waterLight('glass', { uniforms: { time: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), [])
+    const shell = useMemo(() => insideOut(new THREE.SphereGeometry(1, 64, 32, 0, Math.PI * 2, 0, Math.PI / 2)), [])
     useFrame(({ clock }) => { glass.uniforms.time.value = clock.elapsedTime })
     const brass = useMemo(() => {
         const map = brassTexture([10, 1])
@@ -544,12 +555,11 @@ function Dome() {
     }, [])
     const rivet = useMemo(() => new THREE.SphereGeometry(0.045, 5, 3), [])
     return <group>
-        <mesh material={glass} position={[0, 0, DOME.z]} scale={[DOME.rx, DOME.ry, DOME.rz]}>
-            <sphereGeometry args={[1, 64, 32, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        <mesh geometry={shell} material={glass} position={[0, 0, DOME.z]} scale={[DOME.rx, DOME.ry, DOME.rz]}>
         </mesh>
         {[...ribs, ...rings].map((geometry, index) => <mesh key={index} geometry={geometry} material={brass} />)}
         <group scale={[1, 0.6, 1]}><mesh geometry={base} material={footing} /></group>
-        <Instances geometry={rivet} material={rivetMaterial} items={rivets} />
+        <Pieces geometry={rivet} material={rivetMaterial} items={rivets} />
     </group>
 }
 
@@ -561,7 +571,7 @@ function PortholeLamps({ angles }) {
         return { position: p.addScaledVector(inward, 0.25).toArray(), yaw: Math.atan2(inward.x, inward.z), theta }
     }), [angles])
     const brass = useMemo(() => new THREE.MeshStandardMaterial({ map: brassTexture(), metalness: 0.5, roughness: 0.35, emissive: '#4a3414', emissiveIntensity: 0.45 }), [])
-    const lens = useMemo(() => new THREE.MeshBasicMaterial({ color: '#ffd59a', toneMapped: false }), [])
+    const lens = useMemo(() => new RoomPaint({ color: '#ffd59a', toneMapped: false }), [])
     return <group>
         {lamps.map(({ position, yaw, theta }) => <group key={theta} position={position} rotation={[0, yaw, 0]}>
             <mesh material={brass}><torusGeometry args={[0.24, 0.06, 8, 20]} /></mesh>
@@ -602,7 +612,7 @@ function Kelp({ quality }) {
         }
         return items
     }, [quality])
-    return <group>{geometries.map((geometry, index) => <Instances key={index} geometry={geometry} material={material} items={items[index]} />)}</group>
+    return <group>{geometries.map((geometry, index) => <Pieces key={index} geometry={geometry} material={material} items={items[index]} />)}</group>
 }
 
 // Coral gardens around the dome, plus the two planters inside it.
@@ -705,18 +715,18 @@ function Corals({ quality, planters }) {
             // Coral: polyp pits and a chalky, mottled skin.
             solid: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: '#1a1020', emissiveIntensity: 0.3 }), 'stone', CORAL),
             fan: swayMaterial({ map: fan, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.7 }, { amount: 0.3, speed: 0.6 }),
-            anemone: swayMaterial({ vertexColors: true, roughness: 0.5, emissive: '#2a0a20', emissiveIntensity: 0.6 }, { amount: 1.7, speed: 1.4 }),
+            anemone: swayMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide, emissive: '#2a0a20', emissiveIntensity: 0.6 }, { amount: 1.7, speed: 1.4 }),
         }
     }, [])
     useShaderTime([materials.fan, materials.anemone])
     return <group>
-        <Instances geometry={geometries.brain} material={materials.brain} items={sets.brain} />
-        {sets.staghorn.map((items, index) => <Instances key={index} geometry={geometries.staghorn[index]} material={materials.solid} items={items} />)}
-        <Instances geometry={geometries.farStaghorn} material={materials.solid} items={sets.farStaghorn} />
-        <Instances geometry={geometries.tube} material={materials.solid} items={sets.tube} />
-        <Instances geometry={geometries.urchin} material={materials.solid} items={sets.urchin} />
-        <Instances geometry={geometries.fan} material={materials.fan} items={sets.fan} />
-        <Instances geometry={geometries.anemone} material={materials.anemone} items={sets.anemone} />
+        <Pieces geometry={geometries.brain} material={materials.brain} items={sets.brain} />
+        {sets.staghorn.map((items, index) => <Pieces key={index} geometry={geometries.staghorn[index]} material={materials.solid} items={items} />)}
+        <Pieces geometry={geometries.farStaghorn} material={materials.solid} items={sets.farStaghorn} />
+        <Pieces geometry={geometries.tube} material={materials.solid} items={sets.tube} />
+        <Pieces geometry={geometries.urchin} material={materials.solid} items={sets.urchin} />
+        <Pieces geometry={geometries.fan} material={materials.fan} items={sets.fan} />
+        <Pieces geometry={geometries.anemone} material={materials.anemone} items={sets.anemone} />
     </group>
 }
 
@@ -803,11 +813,11 @@ void main() {
         colour = mix(colour, fogColor * 3.4 + vec3(0.02, 0.05, 0.05), seen * (1.0 - fade));
         fade = max(fade, seen);
     }
-    if (fade < 0.02) discard;
     gl_FragColor = vec4(colour, fade);
     #include <colorspace_fragment>
 }`
 const RING_VERTEX = 'varying vec3 vAt; varying float vAround; attribute float around; void main(){ vAt = position; vAround = around; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+const ringShader = oneShader({ ridges: { vertex: RING_VERTEX, fragment: RIDGES }, passers: { vertex: RING_VERTEX, fragment: PASSERS } }, { culled: true })
 function ringGeometry(low, high) {
     const geometry = new THREE.CylinderGeometry(50, 50, high - low, 96, 1, true).translate(0, (low + high) / 2, 0)
     const position = geometry.getAttribute('position')
@@ -815,7 +825,8 @@ function ringGeometry(low, high) {
     const turns = new Float32Array(position.count)
     for (let index = 0; index < position.count; index += 1) turns[index] = 0.25 - (index % 97) / 96
     geometry.setAttribute('around', new THREE.BufferAttribute(turns, 1))
-    return geometry
+    // (Only ever seen from inside.)
+    return insideOut(geometry)
 }
 function FarReef() {
     const { ridges, passers, ridgeRing, passerRing, crests } = useMemo(() => {
@@ -823,8 +834,8 @@ function FarReef() {
         const fog = () => THREE.UniformsUtils.clone(THREE.UniformsLib.fog)
         return { crests, ridgeRing: ringGeometry(-0.2, 13.5), passerRing: ringGeometry(6.4, 15.8),
             // Solid, so the water beyond them is never worked out.
-            ridges: new THREE.ShaderMaterial({ uniforms: { ...fog(), crests: { value: crests } }, fog: true, side: THREE.BackSide, toneMapped: false, vertexShader: RING_VERTEX, fragmentShader: RIDGES }),
-            passers: new THREE.ShaderMaterial({ uniforms: { ...fog(), time: { value: 0 } }, fog: true, transparent: true, depthWrite: false, side: THREE.BackSide, toneMapped: false, vertexShader: RING_VERTEX, fragmentShader: PASSERS }) }
+            ridges: ringShader('ridges', { uniforms: { ...fog(), crests: { value: crests } }, fog: true }),
+            passers: ringShader('passers', { uniforms: { ...fog(), time: { value: 0 } }, fog: true, transparent: true, depthWrite: false }) }
     }, [])
     useLayoutEffect(() => () => { for (const item of [ridges, passers, ridgeRing, passerRing]) item.dispose() }, [ridges, passers, ridgeRing, passerRing, crests])
     useFrame(({ clock }) => { passers.uniforms.time.value = clock.elapsedTime })
@@ -875,8 +886,8 @@ function Boulders({ quality }) {
         return { rocks, barnacles }
     }, [quality, shapes])
     return <group>
-        {rocks.map((items, index) => <Instances key={index} geometry={shapes[index]} material={material} items={items} />)}
-        <Instances geometry={barnacle} material={barnacleMaterial} items={barnacles} />
+        {rocks.map((items, index) => <Pieces key={index} geometry={shapes[index]} material={material} items={items} />)}
+        <Pieces geometry={barnacle} material={barnacleMaterial} items={barnacles} />
         <Deep material={material} quality={quality} />
     </group>
 }
@@ -887,23 +898,31 @@ const deepWreck = () => prebuilt('reef-deep:wreck', wreckGeometry)
 const deepRocks = () => prebuilt('reef-deep:rocks', () => pinnacleGeometry(likelyRoomQuality() === 'high' ? 1 : 0.4))
 // Something still burns in the wreck's cabin and hold: cold green light through the broken planks.
 const WRECK_LIGHTS = [[-5.4, 3.2, 1.2, 5], [0.2, 1.6, 1.8, 6.5], [-7.6, 3.6, 0, 3.4]]
+// The top of the foremast still standing, where her lamp hangs.
+const MASTHEAD = new THREE.Vector3(4.55, 12.0, 0.9).applyMatrix4(wreckMatrix())
 function Deep({ material, quality }) {
     const day = useDaylight()
     const season = useSeason()
     const lights = useMemo(() => WRECK_LIGHTS.map(([x, y, z, size]) => ({ position: new THREE.Vector3(x, y, z).applyMatrix4(wreckMatrix()), size })), [])
     const group = useRef(null)
+    const signal = useRef(null)
     useFrame(({ clock }) => {
         const t = clock.elapsedTime
         // Each guttering in its own time.
         group.current?.children.forEach((sprite, index) => { sprite.material.opacity = 0.5 + 0.35 * day.night + 0.16 * Math.sin(t * (0.7 + index * 0.31) + index * 2) + 0.08 * Math.sin(t * (2.9 + index)) })
+        // (And its lamp, when it has something to say.)
+        const lamp = signal.current
+        lamp.visible = reefGuests.signal > 0.01
+        lamp.material.opacity = reefGuests.signal
     })
     return <group userData={{ dynamic: true }}>
         <mesh geometry={deepWreck()} material={material} dispose={null} />
         <mesh geometry={deepRocks()} material={material} dispose={null} />
         {/* Air still finding its way out of her hold, in a thin, wandering string. */}
-        <Particles kind="bubble" count={quality === 'high' ? 46 : 18} low={[lights[1].position.x - 0.5, 1.5, lights[1].position.z - 0.5]} high={[lights[1].position.x + 0.5, 17, lights[1].position.z + 0.5]}
+        <Specks kind="bubble" count={quality === 'high' ? 46 : 18} low={[lights[1].position.x - 0.5, 1.5, lights[1].position.z - 0.5]} high={[lights[1].position.x + 0.5, 17, lights[1].position.z + 0.5]}
             size={0.24} speed={1.1} color="#c8fff0" opacity={0.75} seed={91} />
         {season.festive && <Suspense fallback={null}><WreckLights /></Suspense>}
+        <sprite ref={signal} position={MASTHEAD} scale={[11, 11, 1]} visible={false} renderOrder={4}><spriteMaterial map={glowTexture(1.6)} color="#fff0c0" transparent opacity={0} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} /></sprite>
         <group ref={group}>{lights.map(({ position, size }, index) => <Glow key={index} position={position} color="#5dffc0" size={size} opacity={0.5} />)}</group>
     </group>
 }
@@ -919,16 +938,7 @@ function GodRays() {
             return new THREE.CylinderGeometry(r, r * 0.35, way.length(), 20, 1, true)
                 .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way.clone().normalize())).translate((from.x + to.x) / 2, 12, (from.z + to.z) / 2)
         })),
-        material: new THREE.ShaderMaterial({
-            uniforms: { opacity: { value: 0.12 }, time: { value: 0 } },
-            vertexShader: `uniform float time; varying vec3 vNormalView; varying vec3 vView; varying float vAlong; varying float vBreath;
-void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = -mv.xyz; vNormalView = normalMatrix * normal; vAlong = uv.y;
-vBreath = 0.8 + 0.2 * sin(time * 0.5 + position.x * 0.7 + position.z) ; gl_Position = projectionMatrix * mv; }`,
-            fragmentShader: `uniform float opacity; varying vec3 vNormalView; varying vec3 vView; varying float vAlong; varying float vBreath;
-void main() { float edge = abs(dot(normalize(vNormalView), normalize(vView)));
-gl_FragColor = vec4(0.52, 0.92, 1.0, edge * sqrt(edge) * smoothstep(0.0, 0.15, vAlong) * (0.35 + 0.65 * vAlong) * vBreath * opacity); }`,
-            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-        }),
+        material: waterLight('rays', { uniforms: { opacity: { value: 0.12 }, time: { value: 0 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
     }), [])
     useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     useFrame(({ clock }) => { material.uniforms.time.value = clock.elapsedTime })
@@ -952,7 +962,7 @@ function Vents({ quality }) {
         {vents.map(({ x, z, index, scale }) => <group key={index}>
             <mesh geometry={chimneys[index % 2]} material={material} position={[x, 0, z]} rotation={[0, index * 1.7, 0]} scale={scale} />
             <Glow position={[x, 1.25 * scale, z]} color="#ffb070" size={0.9} opacity={0.25} />
-            <Particles kind="bubble" count={quality === 'high' ? 50 : 22} low={[x - 0.15, 1.2 * scale, z - 0.15]} high={[x + 0.15, 16, z + 0.15]} size={0.14} speed={1.6}
+            <Specks kind="bubble" count={quality === 'high' ? 50 : 22} low={[x - 0.15, 1.2 * scale, z - 0.15]} high={[x + 0.15, 16, z + 0.15]} size={0.14} speed={1.6}
                 color="#d8fbff" opacity={0.75} seed={20 + index} />
         </group>)}
     </group>
@@ -972,7 +982,7 @@ function BoatAbove() {
             position.setXYZ(index, x * 1.0 * fore, y * 0.62 - 0.12 * Math.exp(-((x / 0.09) ** 2)), Math.max(z, -0.72) * 3.0)
         }
         const oar = mergeGeometries([new THREE.CylinderGeometry(0.035, 0.035, 2.6, 6).rotateZ(Math.PI / 2).translate(1.3, 0, 0), new THREE.BoxGeometry(0.8, 0.03, 0.24).translate(2.8, 0, 0)])
-        return { hull, oar, dark: new THREE.MeshBasicMaterial({ color: '#0c3440', fog: false, side: THREE.DoubleSide }) }
+        return { hull, oar, dark: new RoomPaint({ color: '#0c3440', fog: false, side: THREE.DoubleSide }) }
     }, [])
     useLayoutEffect(() => () => { hull.dispose(); oar.dispose(); dark.dispose() }, [hull, oar, dark])
     const line = useMemo(() => new THREE.CylinderGeometry(0.014, 0.014, 5.5, 4).translate(0.12, -2.8, 2.5), [])
@@ -1015,41 +1025,6 @@ const seconds = () => performance.now() / 1000
 // flakes of fish food. Each leaves its spot after its own short delay and
 // rises (or sinks), wobbling, for `life` seconds. One shared program for
 // every burst in the room; between bursts each draws nothing.
-const BURST_VERTEX = /* glsl */`
-attribute vec4 seed;
-uniform float age; uniform float spread; uniform float rise; uniform float life; uniform float size; uniform float pixelRatio; uniform float shape;
-uniform vec3 scatter;
-varying float vAlpha;
-void main() {
-float t = age - seed.w * spread;
-float alive = step(0.0, t) * step(t, life);
-vec3 p = (seed.xyz - 0.5) * scatter;
-p.y += t * rise * (0.75 + 0.5 * seed.y);
-p.x += sin(t * 5.0 + seed.x * 30.0) * 0.035 * min(t, 1.0);
-p.z += cos(t * 4.3 + seed.z * 30.0) * 0.035 * min(t, 1.0);
-vAlpha = smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(life * 0.65, life, t));
-// Glints twinkle as they drift.
-if (shape > 1.5) vAlpha *= 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 16.0 + seed.w * 60.0), 3.0);
-vec4 mv = modelViewMatrix * vec4(p, 1.0);
-gl_Position = projectionMatrix * mv;
-gl_PointSize = alive * size * pixelRatio * (0.55 + 0.9 * seed.x) * (240.0 / max(-mv.z, 0.5));
-}`
-
-const BURST_FRAGMENT = /* glsl */`
-uniform vec3 colour; uniform float opacity; uniform float shape;
-varying float vAlpha;
-void main() {
-vec2 c = gl_PointCoord - 0.5;
-float r = length(c);
-float a;
-if (shape < 0.5) a = smoothstep(0.5, 0.2, r);
-else if (shape < 1.5) a = smoothstep(0.5, 0.42, r) * (0.25 + 0.75 * smoothstep(0.3, 0.45, r));
-else a = pow(max(0.0, 1.0 - r * 2.0), 2.5) + (smoothstep(0.05, 0.0, abs(c.x)) + smoothstep(0.05, 0.0, abs(c.y))) * smoothstep(0.5, 0.05, r) * 0.8;
-gl_FragColor = vec4(colour, a * vAlpha * opacity);
-#include <colorspace_fragment>
-}`
-
-const SHAPES = { dot: 0, bubble: 1, glint: 2 }
 
 // `burst` is a plain { start } a prop sets to release the points (seconds()).
 function Burst({ burst, position = [0, 0, 0], count = 24, scatter = [0.1, 0.05, 0.1], rise = 0.8, life = 3, spread = 1, size = 0.08,
@@ -1063,16 +1038,9 @@ function Burst({ burst, position = [0, 0, 0], count = 24, scatter = [0.1, 0.05, 
         result.setAttribute('seed', new THREE.BufferAttribute(seeds, 4))
         return result
     }, [count, seed])
-    const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: {
-            age: { value: 1e4 }, spread: { value: spread }, rise: { value: rise }, life: { value: life }, size: { value: size },
-            shape: { value: SHAPES[shape] }, scatter: { value: new THREE.Vector3(...scatter) }, colour: { value: new THREE.Color(color) },
-            opacity: { value: opacity }, pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) },
-        },
-        vertexShader: BURST_VERTEX, fragmentShader: BURST_FRAGMENT,
-        transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    const material = useMemo(() => burstMaterial({ spread, rise, life, size, shape, scatter, color, opacity, additive }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Built once per burst; its look never changes.
-    }), [])
+    ), [])
     useFrame(() => { material.uniforms.age.value = seconds() - burst.start })
     useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     return <points geometry={geometry} material={material} position={position} frustumCulled={false} renderOrder={7} />
@@ -1122,14 +1090,10 @@ function TreasureChest({ obstacle, wood, brass, scope, active, shine }) {
             return { position: [Math.cos(angle) * (0.55 + r * 0.4), 0.006 + Math.sin(tilt) * 0.05, 0.35 + Math.abs(Math.sin(angle)) * r * 0.4], rotation: [tilt, random() * 6, 0] }
         })
     }, [])
-    const parts = useMemo(() => chestParts(), [])
-    const lidWood = useMemo(() => {
-        const material = wood.clone()
-        material.side = THREE.DoubleSide
-        return material
-    }, [wood])
+    // (Its lid is seen from within as well.)
+    const parts = useMemo(() => { const parts = chestParts(); return { ...parts, lidWood: bothSides(parts.lidWood) } }, [])
     const heap = useMemo(() => new THREE.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(0.46, 0.075, 0.27), [])
-    useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); heap.dispose(); lidWood.dispose() }, [parts, heap, lidWood])
+    useLayoutEffect(() => () => { Object.values(parts).forEach(geometry => geometry.dispose()); heap.dispose() }, [parts, heap])
     const coin = useMemo(() => new THREE.CylinderGeometry(0.05, 0.05, 0.012, 12), [])
     // Old gold: rubbed bright on the high spots, dull and dark in the worn ones.
     const gold = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#ffc648', metalness: 1, roughness: 0.4, envMapIntensity: 0.55, emissive: '#7a4a00', emissiveIntensity: 0.28 }),
@@ -1235,12 +1199,12 @@ function TreasureChest({ obstacle, wood, brass, scope, active, shine }) {
         <mesh geometry={parts.metal} material={brass} />
         {/* The lid, a hollow barrel on its hinge along the back edge; it starts thrown back. */}
         <group ref={lid} position={[0, 0.54, -0.3]} rotation={[LID_OPEN, 0, 0]} userData={{ dynamic: true }}>
-            <mesh geometry={parts.lidWood} material={lidWood} />
+            <mesh geometry={parts.lidWood} material={wood} />
             <mesh geometry={parts.lidMetal} material={brass} />
         </group>
         <mesh geometry={heap} material={gold} position={[0, 0.54, 0.02]} />
-        <Instances geometry={coin} material={gold} items={coins} />
-        <instancedMesh ref={loose} args={[coin, gold, COINS]} visible={false} frustumCulled={false} userData={{ dynamic: true }} />
+        <Pieces geometry={coin} material={gold} items={coins} />
+        <instancedMesh ref={loose} args={[coin, gold, COINS]} visible={false} frustumCulled={false} userData={{ dynamic: true }}><InstanceColors count={COINS} /></instancedMesh>
         <mesh geometry={hoard.gold} material={gold} />
         {Object.entries(jewels).map(([name, material]) => <mesh key={name} geometry={hoard[name]} material={material} />)}
         <sprite ref={glow} position={[0, 0.75, 0]} scale={[2.2, 2.2, 1]} renderOrder={4} userData={{ dynamic: true }}>
@@ -1271,7 +1235,7 @@ function DivingHelmet({ obstacle, wood, brass, scope, active }) {
     const pupils = useRef(null)
     const lids = useMemo(() => {
         const pair = (w, h) => mergeGeometries([-1, 1].map(side => new THREE.CircleGeometry(1, 18).scale(w, h, 1).rotateZ(side * -0.18).translate(side * 0.046, 0, 0)))
-        return { eye: pair(0.034, 0.027), pupil: pair(0.019, 0.0085), glow: new THREE.MeshBasicMaterial({ color: '#ffd23c', toneMapped: false }), dark: new THREE.MeshBasicMaterial({ color: '#100a06' }) }
+        return { eye: pair(0.034, 0.027), pupil: pair(0.019, 0.0085), glow: new RoomPaint({ color: '#ffd23c', toneMapped: false }), dark: new RoomPaint({ color: '#100a06' }) }
     }, [])
     useLayoutEffect(() => () => Object.values(lids).forEach(item => item.dispose()), [lids])
     const tap = useRef(-10)
@@ -1373,7 +1337,7 @@ function BrassFrame({ screen, photo, portal, brass, dark }) {
             <group position={[0, 0, 0.06]}>
                 <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={PLAIN} />
             </group>
-            <Instances geometry={rivet} material={brass} items={rivets} />
+            <Pieces geometry={rivet} material={brass} items={rivets} />
             {[[-w, -h], [w, -h], [w, h], [-w, h]].map(([cx, cy]) => <mesh key={`${cx},${cy}`} material={brass} position={[cx, cy, 0.06]} rotation={[Math.PI / 2, 0, 0]}>
                 <cylinderGeometry args={[0.22, 0.22, 0.12, 16]} />
             </mesh>)}
@@ -1384,14 +1348,14 @@ function BrassFrame({ screen, photo, portal, brass, dark }) {
                 <mesh material={brass} position={[0, -0.4, 0.14]}><torusGeometry args={[0.16, 0.022, 6, 18]} /></mesh>
                 <mesh material={brass} position={[0, -0.4, 0.1]}><cylinderGeometry args={[0.03, 0.03, 0.12, 8]} /></mesh>
                 <mesh material={brass} position={[0, 0.5, 0.1]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.13, 0.13, 0.06, 18]} /></mesh>
-                <mesh position={[0, 0.5, 0.135]}><circleGeometry args={[0.105, 18]} /><meshBasicMaterial color="#f2ead0" toneMapped={false} /></mesh>
+                <mesh position={[0, 0.5, 0.135]}><circleGeometry args={[0.105, 18]} /><roomPaint color="#f2ead0" toneMapped={false} /></mesh>
             </group>)}
             <group userData={{ dynamic: true }}><Glow position={[0, 0, -0.6]} color={photo?.tint ?? '#9ff0ff'} size={Math.max(width, height) * 2.2} opacity={0.18} /></group>
         </group>
         <mesh material={dark} position={[x, baseHeight / 2, z - 0.41]}><boxGeometry args={[plinth + 1.2, baseHeight, 0.78]} /></mesh>
         <mesh material={brass} position={[x, baseHeight + 0.02, z - 0.41]}><boxGeometry args={[plinth + 1.3, 0.06, 0.8]} /></mesh>
         <mesh geometry={plinthTrim} material={brass} />
-        <Instances geometry={rivet} material={brass} items={plinthRivets} />
+        <Pieces geometry={rivet} material={brass} items={plinthRivets} />
     </group>
 }
 
@@ -1476,10 +1440,10 @@ function FloorScatter({ quality, theme }) {
         return { shells, stars, pebbles, shards }
     }, [quality, theme])
     const pebble = useMemo(() => pebbleGeometry(), [])
-    const shard = useMemo(() => shellShardGeometry(), [])
+    const shard = useMemo(() => bothSides(shellShardGeometry()), [])
     const grit = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ roughness: 0.85 }), 'stone', { scale: 25, sparkle: 0.3 }), [])
     useLayoutEffect(() => () => { pebble.dispose(); shard.dispose(); grit.dispose() }, [pebble, shard, grit])
-    const shell = useMemo(() => scallopGeometry(), [])
+    const shell = useMemo(() => bothSides(scallopGeometry()), [])
     const star = useMemo(() => {
         const shape = new THREE.Shape()
         for (let index = 0; index <= 10; index += 1) {
@@ -1489,16 +1453,17 @@ function FloorScatter({ quality, theme }) {
             else shape.moveTo(Math.cos(angle) * r, Math.sin(angle) * r)
         }
         return new THREE.ExtrudeGeometry(shape, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.015, bevelSize: 0.012, bevelSegments: 1 }).rotateX(-Math.PI / 2)
+        // (Solid: its far side is never seen.)
     }, [])
     // Shells and starfish: chalky, finely pitted, sun-bleached in patches.
-    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide }), 'stone',
+    const material = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ roughness: 0.6 }), 'stone',
         { scale: 30, pits: 0.4, grime: 0.15, grimeColor: '#6a5a4a', bump: 0.4 }), [])
     useLayoutEffect(() => () => { shell.dispose(); star.dispose(); material.dispose() }, [shell, star, material])
     return <group>
-        <Instances geometry={shell} material={material} items={shells} />
-        <Instances geometry={star} material={material} items={stars} />
-        <Instances geometry={pebble} material={grit} items={pebbles} />
-        <Instances geometry={shard} material={material} items={shards} />
+        <Pieces geometry={shell} material={material} items={shells} />
+        <Pieces geometry={star} material={material} items={stars} />
+        <Pieces geometry={pebble} material={grit} items={pebbles} />
+        <Pieces geometry={shard} material={material} items={shards} />
     </group>
 }
 
@@ -1556,7 +1521,7 @@ function SeaGrass({ quality, theme }) {
         }
         return [items, beyond]
     }, [quality, theme])
-    return <group userData={{ soft: true }}><Instances geometry={geometry} material={material} items={items} /><Instances geometry={thin} material={material} items={beyond} /></group>
+    return <group userData={{ soft: true }}><Pieces geometry={geometry} material={material} items={items} /><Pieces geometry={thin} material={material} items={beyond} /></group>
 }
 
 // A rope coil: a flat spiral of rope.
@@ -1583,7 +1548,7 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#cfefff', transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0.1, depthWrite: false }), [])
     const water = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2a9ab8', transparent: true, opacity: 0.09, roughness: 0.1, emissive: '#0e5a70', emissiveIntensity: 0.3,
         depthWrite: false }), [])
-    const backdrop = useMemo(() => new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, map: paintedTexture('reef-tank-back', 256, (context, size, random) => {
+    const backdrop = useMemo(() => new RoomPaint({ side: THREE.DoubleSide, map: paintedTexture('reef-tank-back', 256, (context, size, random) => {
         const deep = context.createLinearGradient(0, 0, 0, size)
         deep.addColorStop(0, '#2f9fc4'); deep.addColorStop(0.35, '#13638f'); deep.addColorStop(1, '#0a2f52')
         context.fillStyle = deep
@@ -1705,13 +1670,13 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
     const mounds = useMemo(() => driftsGeometry(drifts), [drifts])
     useLayoutEffect(() => () => mounds.dispose(), [mounds])
     return <group>
-        {gardens.map((geometry, index) => <Instances key={index} geometry={geometry} material={clumpMaterial} items={gardenItems[index]} />)}
+        {gardens.map((geometry, index) => <Pieces key={index} geometry={geometry} material={clumpMaterial} items={gardenItems[index]} />)}
         <mesh geometry={mounds} material={sand} />
         {/* Aquarium on a cabinet, facing the room. */}
         <group position={[tank.position[0], 0, tank.position[2]]} rotation={[0, tank.rotationY, 0]}>
             <mesh geometry={furniture.cabinet.wood} material={wood} />
             <mesh geometry={furniture.cabinet.metal} material={brass} />
-            <Instances geometry={weedGeometry} material={weed} items={weeds} />
+            <Pieces geometry={weedGeometry} material={weed} items={weeds} />
             <mesh geometry={furniture.stone} material={clumpRock} position={[0.28, 0.8, -0.06]} scale={[0.12, 0.09, 0.08]} />
             <mesh material={brass} position={[0, 0.72, 0]}><boxGeometry args={[1.34, 0.04, 0.64]} /></mesh>
             <mesh material={water} position={[0, 1.0, 0]}><boxGeometry args={[1.18, 0.5, 0.46]} /></mesh>
@@ -1725,7 +1690,7 @@ function DomeDetails({ theme, quality, brass, wood, sand, room, active }) {
             {/* A painted back to the tank, deep blue, for the fish to show against. */}
             <mesh material={backdrop} position={[0, 1.02, -0.236]}><planeGeometry args={[1.18, 0.56]} /></mesh>
             <Burst burst={flakes} position={[0, 1.22, 0]} {...TANK_FLAKES} />
-            <mesh position={[0, 1.302, 0]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[1.0, 0.07]} /><meshBasicMaterial color="#fff2cc" toneMapped={false} /></mesh>
+            <mesh position={[0, 1.302, 0]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[1.0, 0.07]} /><roomPaint color="#fff2cc" toneMapped={false} /></mesh>
             <sprite position={[0, 1.16, 0]} scale={[1.9, 1.1, 1]} renderOrder={4} userData={{ dynamic: true }}>
                 <spriteMaterial ref={lamp} map={glowTexture()} color="#ffe6a8" transparent opacity={0.16} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} fog={false} />
             </sprite>
@@ -1809,7 +1774,7 @@ const compassTexture = () => paintedTexture('reef-compass', 512, (context, size,
 // arms and back, and every fish about the dome comes to see.
 function WokenOctopus({ active }) {
     const pair = useMemo(() => createPair(), [])
-    const light = useMemo(() => new THREE.MeshBasicMaterial({ map: octopusMosaicTexture(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }), [])
+    const light = useMemo(() => new RoomPaint({ map: octopusMosaicTexture(), transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }), [])
     useLayoutEffect(() => () => { light.dispose(); reefGuests.pair = 0 }, [light])
     const glow = useRef(null)
     const bubbles = useMemo(() => ({ start: -100 }), [])
@@ -1834,9 +1799,10 @@ function WokenOctopus({ active }) {
 function EntranceDetails({ theme, brass, active }) {
     // Obstacles 13 pedestal, 14 anchor.
     const [pedestal, anchor] = [theme.obstacles[13], theme.obstacles[14]]
-    const compass = useMemo(() => new THREE.MeshStandardMaterial({ map: compassTexture(), alphaTest: 0.5, roughness: 0.4, metalness: 0.15,
+    // (Their edges are see-through rather than cut: so they wear the tank's glass's shader, not one of their own. Laid before the shadows and pools of light on them.)
+    const compass = useMemo(() => new THREE.MeshStandardMaterial({ map: compassTexture(), transparent: true, roughness: 0.4, metalness: 0.15,
         polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), [])
-    const mosaic = useMemo(() => new THREE.MeshStandardMaterial({ map: octopusMosaicTexture(), alphaTest: 0.5, roughness: 0.68, metalness: 0,
+    const mosaic = useMemo(() => new THREE.MeshStandardMaterial({ map: octopusMosaicTexture(), transparent: true, roughness: 0.68, metalness: 0,
         polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), []) // (Steeper than the pools of light on the floor (MuseumDecals), it cut through them.)
     const jar = useMemo(() => new THREE.MeshStandardMaterial({ color: '#dff6ff', transparent: true, opacity: 0.18, roughness: 0.05, depthWrite: false }), [])
     const coral = useMemo(() => staghornGeometry(13), [])
@@ -1869,9 +1835,9 @@ function EntranceDetails({ theme, brass, active }) {
         .map(([r, y]) => new THREE.Vector2(r, y)), 32), [])
     useLayoutEffect(() => () => { link.dispose(); anchorGeometry.dispose(); jarGeometry.dispose(); pedestalGeometry.dispose(); coral.dispose() }, [link, anchorGeometry, jarGeometry, pedestalGeometry, coral])
     return <group>
-        <mesh material={compass} position={[0, 0.009, -6.6]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.5, 48]} /></mesh>
+        <mesh material={compass} renderOrder={-2} position={[0, 0.009, -6.6]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.5, 48]} /></mesh>
         {/* The great mosaic, before the photo. */}
-        <mesh material={mosaic} position={[0, 0.009, -14.9]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[3.5, 48]} /></mesh>
+        <mesh material={mosaic} renderOrder={-2} position={[0, 0.009, -14.9]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[3.5, 48]} /></mesh>
         <WokenOctopus active={active} />
         <group position={[pedestal.position[0], 0, pedestal.position[2]]}>
             <mesh geometry={pedestalGeometry} material={brass} />
@@ -1882,7 +1848,7 @@ function EntranceDetails({ theme, brass, active }) {
         </group>
         <group position={[anchor.position[0], 0, anchor.position[2]]} rotation={[0, anchor.rotationY, 0]}>
             <mesh geometry={anchorGeometry} material={iron} />
-            <Instances geometry={link} material={iron} items={links} />
+            <Pieces geometry={link} material={iron} items={links} />
         </group>
     </group>
 }
@@ -1945,7 +1911,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
         <group ref={raysRef}>
             <GodRays />
         </group>
-        <Particles kind="dust" count={quality === 'high' ? 300 : 120} low={[-25, 0.5, -38]} high={[25, 14, 14]} size={0.05} speed={0.3}
+        <Specks kind="dust" count={quality === 'high' ? 300 : 120} low={[-25, 0.5, -38]} high={[25, 14, 14]} size={0.05} speed={0.3}
             color="#bfefff" opacity={0.5} seed={13} />
         <ReefLife world={world} visible={visible} quality={quality} sand={sand} skyRef={skyRef} raysRef={raysRef} theme={theme} shine={shine} />
     </group>

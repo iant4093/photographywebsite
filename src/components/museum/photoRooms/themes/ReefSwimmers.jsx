@@ -36,6 +36,8 @@ function School({ plan, threats, schools, share }) {
     const reduced = useMemo(() => prefersReducedMotion(), [])
     useFrame(({ clock }, delta) => {
         const { matrix, at, face } = work
+        // Startled all at once by something out there (ReefLife's moments).
+        if (reefGuests.startle !== work.startled) { work.startled = reefGuests.startle; if (reefGuests.startle) school.next = 0 }
         stepSchool(school, clock.elapsedTime, Math.min(delta, 0.05), threats, reduced)
         const swim = mesh.userData.swim
         for (let index = 0; index < count; index += 1) {

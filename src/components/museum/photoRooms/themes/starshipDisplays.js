@@ -6,7 +6,7 @@ import { GLSL_NOISE, paintedTexture, seeded } from '../kit'
 // StarshipTheme): crew station screens, the holograms over them and on the
 // holotable, the desks' keys, asteroids, the ringed planet and passing traffic.
 
-const TOOLS = /* glsl */`
+export const TOOLS = /* glsl */`
 ${GLSL_NOISE}
 // (Its softness is capped, so a jump in d never smears a line across the picture.)
 float ln(float d, float w) { float e = min(fwidth(d), 0.05 + w) + 1e-5; return 1.0 - smoothstep(w, w + e * 1.4, abs(d)); }
@@ -239,7 +239,7 @@ void main() {
 
 // The table's glass: rings of light turning at their own rates under it, a
 // fine hexagonal weave, a pulse that runs out from the middle now and then.
-const TABLE = /* glsl */`uniform float time; uniform float busy; uniform float speaking; uniform float voice; varying vec2 vAt;
+export const TABLE = /* glsl */`uniform float time; uniform float busy; uniform float speaking; uniform float voice; varying vec2 vAt;
 ${TOOLS}
 float hex(vec2 p) { p = abs(p); return max(dot(p, vec2(0.5, 0.866)), p.x); }
 void main() {
@@ -267,13 +267,11 @@ void main() {
     gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
 }`
-export const tableMaterial = () => new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, busy: { value: 0 }, speaking: { value: 0 }, voice: { value: 0 } }, fragmentShader: TABLE, fog: false, toneMapped: false,
-    vertexShader: 'varying vec2 vAt; void main(){ vAt = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }' })
 
 // Things made of light: brightest at the edges, ruled by fine lines, a line
 // of refreshing light rising through them, now and then a slip sideways.
 // `globe` rules a sphere in latitude and longitude with weather over it.
-const HOLOGRAM_VERTEX = /* glsl */`uniform float time; varying vec3 vLocal; varying vec3 vNormalView; varying vec3 vView; varying float vHeight;
+export const HOLOGRAM_VERTEX = /* glsl */`uniform float time; varying vec3 vLocal; varying vec3 vNormalView; varying vec3 vView; varying float vHeight;
 void main() {
     vec4 local = vec4(position, 1.0); vec3 n = normal;
     #ifdef USE_INSTANCING
@@ -287,7 +285,7 @@ void main() {
     vec4 mv = viewMatrix * world; vView = -mv.xyz; vNormalView = normalize(mat3(viewMatrix) * mat3(modelMatrix) * n);
     gl_Position = projectionMatrix * mv;
 }`
-const HOLOGRAM = /* glsl */`uniform float time; uniform float opacity; uniform vec3 colour; uniform float globe;
+export const HOLOGRAM = /* glsl */`uniform float time; uniform float opacity; uniform vec3 colour; uniform float globe;
 varying vec3 vLocal; varying vec3 vNormalView; varying vec3 vView; varying float vHeight;
 ${TOOLS}
 void main() {
@@ -315,10 +313,6 @@ void main() {
     gl_FragColor = vec4(tone * body * opacity, 1.0);
     #include <colorspace_fragment>
 }`
-export function hologramMaterial(colour, globe = false) {
-    return new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, opacity: { value: 1 }, colour: { value: new THREE.Color(colour) }, globe: { value: globe ? 1 : 0 } },
-        vertexShader: HOLOGRAM_VERTEX, fragmentShader: HOLOGRAM, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: globe ? THREE.DoubleSide : THREE.FrontSide, fog: false, toneMapped: false })
-}
 
 // This ship in little, nose toward -z: a long delta of a hull with a raised
 // spine, the bridge's windows, a fin and twin drives.
@@ -392,37 +386,6 @@ export const keysTexture = () => paintedTexture('ship-keys-2', 1024, (context, s
         }
     }
 })
-
-// Keys at work over that picture: some flick on and off, each in its own time.
-const KEYS = /* glsl */`uniform sampler2D map; uniform float time; varying vec2 vUv; varying vec3 vWorld;
-${GLSL_NOISE}
-void main() {
-    vec3 lamp = texture2D(map, vUv).rgb;
-    vec2 cell = floor(vUv * vec2(20.0, 18.0)) + floor(vWorld.x) * 7.0;
-    float rate = 0.3 + 1.7 * kitHash(vec3(cell, 2.0)); float at = time * rate + kitHash(vec3(cell, 1.0)) * 9.0;
-    float on = step(0.66, kitHash(vec3(cell, floor(at)))) * smoothstep(0.0, 0.06, fract(at)) * smoothstep(1.0, 0.6, fract(at));
-    float bright = smoothstep(0.14, 0.5, max(lamp.r, max(lamp.g, lamp.b)));
-    gl_FragColor = vec4(lamp * bright * on * 1.5, 1.0);
-    #include <colorspace_fragment>
-}`
-export const keyLampMaterial = map => new THREE.ShaderMaterial({ uniforms: { map: { value: map }, time: { value: 0 } }, vertexShader: WORLD_VERTEX, fragmentShader: KEYS,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2 })
-
-export const WORLD_VERTEX = `varying vec2 vUv; varying vec3 vWorld;
-void main(){ vUv = uv; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }`
-
-// The runway lights: steady thin lines with beads of light running up them
-// to the screen, faster and closer as the drive winds up.
-const RUNWAY = /* glsl */`uniform float travel; uniform vec3 colour; varying vec2 vUv; varying vec3 vWorld;
-void main() {
-    // (Lines across the ship run outward from the middle.)
-    float s = fract((abs(vWorld.x) - vWorld.z) * 0.21 - travel);
-    float bead = pow(s, 14.0) + 0.6 * smoothstep(0.985, 1.0, s);
-    float across = smoothstep(0.5, 0.36, abs(vUv.x - 0.5));
-    gl_FragColor = vec4(colour * across * (0.5 + 2.2 * bead) + vec3(0.5) * bead * across, 1.0);
-    #include <colorspace_fragment>
-}`
-export const runwayMaterial = colour => new THREE.ShaderMaterial({ uniforms: { travel: { value: 0 }, colour: { value: colour } }, vertexShader: WORLD_VERTEX, fragmentShader: RUNWAY, fog: false, toneMapped: false })
 
 // ------------------------------------------------------------- outside
 
