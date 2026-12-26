@@ -113,8 +113,9 @@ function percentiles(values, count, scratch, low, high) {
 // picture looks.
 const START_BUDGET_MS = 7.5
 const START_BUDGET_FAST_MS = 4.8
+export const museumFrameBudget = refreshMs => (refreshMs < 12 ? START_BUDGET_FAST_MS : START_BUDGET_MS)
 export function museumMeasuredDpr({ initialDpr, minDpr, maxDpr }, cost, refreshMs = 1000 / 60) {
-    const budget = refreshMs < 12 ? START_BUDGET_FAST_MS : START_BUDGET_MS
+    const budget = museumFrameBudget(refreshMs)
     const hundredths = value => Math.min(maxDpr, Math.max(minDpr, Math.floor(value * 100 + 1e-9) / 100))
     const first = cost(initialDpr)
     if (!(first > 0)) return initialDpr
@@ -132,9 +133,9 @@ export function museumMeasuredDpr({ initialDpr, minDpr, maxDpr }, cost, refreshM
 const listeners = new Set()
 export const museumSharpness = {
     measured: false,
-    choose(dpr) {
+    choose(dpr, budgetMs) {
         museumSharpness.measured = true
-        listeners.forEach(listener => listener(dpr))
+        listeners.forEach(listener => listener(dpr, budgetMs))
     },
     subscribe(listener) {
         listeners.add(listener)
@@ -156,9 +157,13 @@ export function createMuseumResolutionController(profile = {}) {
     // The lowest ratio that has been too slow. Touch retries it after a long
     // healthy streak; desktop never returns to it.
     let failedDpr = Infinity
-    // Chosen from measured frames (museumMeasuredDpr): never raised again, as
-    // every change makes a new drawing buffer, a hitch in the middle of a walk.
+    // Chosen from measured frames (museumMeasuredDpr): not raised step by step
+    // any more, as every change makes a new drawing buffer, a hitch in the middle
+    // of a walk. Once it may still go up, all the way: something else on the
+    // computer can have slowed the measurement, and the visit would stay blurred.
     let measured = false
+    let raiseLeft = false
+    let budget = 0
     let previousTime = null
     let warmupUntil = null
     let frames = 0
@@ -272,7 +277,18 @@ export function createMuseumResolutionController(profile = {}) {
         const headroom = timed
             ? gpuHigh * growth <= DESKTOP.upgradeGpuMs
             : frameMs * growth <= DESKTOP.upgradeFrameMs
-        if (!measured && !overloaded && steady && headroom && upgrade > dpr + 0.01 && upgrade < failedDpr - 0.01) {
+        if (measured) {
+            if (!raiseLeft || overloaded || !timed || upgrade <= dpr + 0.01) return dpr
+            healthyWindows += 1
+            if (healthyWindows < DESKTOP.upgradeWindows) return dpr
+            healthyWindows = 0
+            const sharper = Math.min(maxDpr, failedDpr - 0.02, dpr * Math.sqrt(budget / Math.max(gpuHigh, 0.1)))
+            // Not worth a new buffer for a little more.
+            if (sharper < dpr * 1.12) return dpr
+            raiseLeft = false
+            return sharper
+        }
+        if (!overloaded && steady && headroom && upgrade > dpr + 0.01 && upgrade < failedDpr - 0.01) {
             healthyWindows += 1
             if (healthyWindows >= DESKTOP.upgradeWindows) {
                 healthyWindows = 0
@@ -286,8 +302,10 @@ export function createMuseumResolutionController(profile = {}) {
 
     return {
         reset,
-        settle(value) {
+        settle(value, budgetMs = START_BUDGET_MS) {
             measured = true
+            raiseLeft = true
+            budget = budgetMs
             dpr = Math.min(maxDpr, Math.max(minDpr, positiveNumber(value, dpr)))
             reset()
             return dpr

@@ -48,8 +48,8 @@ export default function MuseumAdaptiveResolution({ enabled, touchMode = true, fi
     }, [controller, onDprChange, requestFrames, setDpr])
 
     useLayoutEffect(() => {
-        const settle = value => {
-            const dpr = controller.settle(value)
+        const settle = (value, budgetMs) => {
+            const dpr = controller.settle(value, budgetMs)
             setDpr(dpr)
             onDprChange(dpr)
         }

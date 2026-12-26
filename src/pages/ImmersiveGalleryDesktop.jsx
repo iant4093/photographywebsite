@@ -110,7 +110,7 @@ import { MUSEUM_FRAME_STYLES, museumFrameStyle } from '../utils/museumFrameStyle
 import { createMuseumSignFrameGeometry, createMuseumGalleryFrameGeometry, createMuseumGalleryMountGeometry, createMuseumPictureLightGeometry, MUSEUM_PLAQUE } from '../utils/museumFixtureGeometry'
 import { drawMuseumPlaque, drawMuseumSign, museumPlaqueLines } from '../utils/museumPlaqueText'
 import { createMuseumFrameDriver } from '../utils/museumFrameDriver'
-import { museumMeasuredDpr, museumResolutionProfile, museumSharpness } from '../utils/museumResolution'
+import { museumFrameBudget, museumMeasuredDpr, museumResolutionProfile, museumSharpness } from '../utils/museumResolution'
 import { museumGpuTimer } from '../utils/museumGpuTimer'
 import { createMuseumArchBand } from '../utils/museumArchitecture'
 import { MUSEUM_MATERIAL_TEXTURES, MUSEUM_MATERIAL_TILE_METERS } from '../utils/museumMaterialAssets'
@@ -1038,14 +1038,20 @@ async function chooseMuseumSharpness(gl, scene, camera, { nextFrame, cancelled }
         gl.render(scene, camera)
         gl.render(scene, camera)
         finished()
-        const started = performance.now()
-        for (let index = 0; index < 3; index += 1) gl.render(scene, camera)
-        finished()
-        return (performance.now() - started) / 3
+        // The quickest of several: whatever else the computer is doing can only
+        // make a frame look dearer than it is.
+        let best = Infinity
+        for (let index = 0; index < 6; index += 1) {
+            const started = performance.now()
+            gl.render(scene, camera)
+            finished()
+            best = Math.min(best, performance.now() - started)
+        }
+        return best
     }
     const dpr = museumMeasuredDpr(profile, cost, refresh)
     gl.setPixelRatio(dpr)
-    museumSharpness.choose(dpr)
+    museumSharpness.choose(dpr, museumFrameBudget(refresh))
 }
 
 // Three updates world matrices even for invisible descendants. Closed rooms
