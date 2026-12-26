@@ -80,3 +80,7 @@ Museum Wallpaper — Authored Oxblood Velvet
 Generated specifically for Ian Truong Photography with OpenAI image generation on 2026-08-29.
 File: museum_wallpaper_oxblood_authored_1024.webp (original seamless oxblood velvet/damask albedo, 1024px; quality-92 WebP made on
 2026-12-23 from the JPEG delivery copy it replaces)
+
+Salon Reflections
+Rendered by scripts/bake-museum-reflections.mjs from the scene in src/components/museum/museumReflections.js (three.js RoomEnvironment, MIT, relit).
+File: salon-reflections.webp (prefiltered cube in three's own layout, logarithmic brightness, lossless)

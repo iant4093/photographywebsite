@@ -7,7 +7,8 @@ import { createShellOrnament, mergeFixtureParts, sweepRectangleProfile } from '.
 // bead, cove, torus, ogee and sight bead, then a linen liner sloping down to
 // a gilt slip that meets the print edge exactly. The back sits on the wall.
 const GILT = { light: '#d7b071', body: '#b48a50', shade: '#82602f', deep: '#5d4223' }
-const LINEN = '#d4c5ac'
+// (Pale enough to stay linen under the leaf's own shine: the frame is one material.)
+const LINEN = '#fff6e4'
 const ALBUM_FRAME_ROWS = [
     [0.000, -0.054, GILT.shade], [0.000, 0.050, GILT.body], [0.006, 0.062, GILT.light], [0.012, 0.066, GILT.body],
     [0.018, 0.062, GILT.deep], [0.026, 0.058, GILT.deep], [0.036, 0.060, GILT.shade], [0.046, 0.072, GILT.body],

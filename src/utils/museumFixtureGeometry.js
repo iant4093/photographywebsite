@@ -268,6 +268,11 @@ export function createMuseumGalleryFrameGeometry(style = 0) {
         sweepRectangleProfile(inset(halfWidth, halfHeight, [
             [0.260, floorZ, '#ddd2bd'], [0.300, floorZ],
         ])),
+        // The window mount: its board stands a little forward and is cut back at a
+        // slant, showing its white core, to meet the photograph's edge exactly.
+        sweepRectangleProfile(inset(halfWidth, halfHeight, [
+            [0.260, 0.1872, '#ddd2bd'], [0.281, 0.1872, '#fffaf0'], [0.290, MUSEUM_ARTWORK_SURFACES.base],
+        ])),
     ]
     const giltGeometry = mergeFixtureParts(gilt)
     giltGeometry.userData.museumFixture = 'frame-gilt'

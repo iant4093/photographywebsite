@@ -4,12 +4,13 @@ import { prioritizeMuseumPreloadRooms } from '../utils/museumLayout'
 function initialState(rooms, initialIds) {
     const valid = new Set(rooms.map(room => room.id))
     const ids = [...new Set(initialIds || [])].filter(id => valid.has(id)).slice(0, 2)
-    const initial = new Set(ids.length ? ids : rooms.slice(0, 2).map(room => room.id))
+    const initial = new Set(ids)
     return { rooms, constructed: initial, ready: initial, pending: null }
 }
 
-// Keep the first bay ready behind the entrance veil. Construct and upload one
-// neighboring room per idle turn, retaining its opaque gate until preparation ends.
+// Whoever comes back into a room finds it ready. All others are constructed and
+// uploaded once the start screen is up, one per idle turn, the first bay first,
+// retaining their opaque gates until preparation ends.
 export default function useMuseumPreparation({ rooms, initialIds, nearbyIds, enabled, busy, prepare, onError }) {
     const [state, setState] = useState(() => initialState(rooms, initialIds))
     if (state.rooms !== rooms) setState(initialState(rooms, initialIds))

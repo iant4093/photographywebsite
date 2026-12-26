@@ -111,6 +111,10 @@ describe('gallery frame mouldings', () => {
         // The photograph's edge rests on the floor rather than over a gap.
         ray.set(new THREE.Vector3(1.325, 0.2, 2), new THREE.Vector3(0, 0, -1))
         expect(2 - ray.intersectObjects(meshes)[0].distance).toBeCloseTo(MUSEUM_GALLERY_FRAME.floorZ, 5)
+        // Its mount stands forward of it, up to its very edge.
+        ray.set(new THREE.Vector3(1.337, 0.2, 2), new THREE.Vector3(0, 0, -1))
+        expect(2 - ray.intersectObjects(meshes)[0].distance).toBeGreaterThan(surfaces.detail)
+        expect(2 - ray.intersectObjects(meshes)[0].distance).toBeLessThan(surfaces.glass)
         expect(MUSEUM_GALLERY_FRAME.floor[0]).toBeLessThan(2.66 / 2)
         expect(MUSEUM_GALLERY_FRAME.floor[1]).toBeLessThan(1.76 / 2)
         meshes.forEach(mesh => mesh.material.dispose())

@@ -17,10 +17,9 @@ const light = { transparent: true, depthWrite: false, blending: THREE.AdditiveBl
 // The screens carry a per-screen `seed` (Stations).
 const SCREEN_VERTEX = `attribute float seed; varying vec2 vUv; varying vec3 vWorld; varying float vSeed;
 void main(){ vUv = uv; vSeed = seed; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }`
-const TABLE_VERTEX = 'varying vec2 vAt; void main(){ vAt = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
-const glassShader = oneShader({ screen: { vertex: SCREEN_VERTEX, fragment: STATION_SCREEN }, table: { vertex: TABLE_VERTEX, fragment: TABLE } }, { libraries: LIBRARIES, culled: true })
-export const screenMaterial = () => glassShader('screen', { uniforms: { time: { value: 0 }, scan: { value: 99 }, origin: { value: new THREE.Vector3() } } })
-export const tableMaterial = () => glassShader('table', { uniforms: { time: { value: 0 }, busy: { value: 0 }, speaking: { value: 0 }, voice: { value: 0 } } })
+// (By itself: eight pictures are as much as one shader should carry.)
+const screenShader = oneShader({ screen: { vertex: SCREEN_VERTEX, fragment: STATION_SCREEN } }, { libraries: LIBRARIES, culled: true })
+export const screenMaterial = () => screenShader('screen', { uniforms: { time: { value: 0 }, scan: { value: 99 }, origin: { value: new THREE.Vector3() } } })
 
 // ------------------------------------------------------------------ thin light
 
@@ -97,11 +96,14 @@ void main(){
     gl_FragColor = vec4(light * power + vec3(0.6, 0.9, 1.0) * (1.0 - ends) * 0.5 * power, 1.0);
     #include <colorspace_fragment>
 }`
+// The holotable's glass is drawn with them.
+const TABLE_VERTEX = 'varying vec2 vAt; void main(){ vAt = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
 const lightShader = oneShader({
     keys: { vertex: WORLD_VERTEX, fragment: KEYS }, runway: { vertex: WORLD_VERTEX, fragment: RUNWAY }, holo: { vertex: WORLD_VERTEX, fragment: STATION_HOLO },
-    overlay: { vertex: WORLD_VERTEX, fragment: SCAN_OVERLAY }, ping: { vertex: WORLD_VERTEX, fragment: SCAN_PING }, core: { vertex: CORE_VERTEX, fragment: CORE_FRAGMENT },
+    overlay: { vertex: WORLD_VERTEX, fragment: SCAN_OVERLAY }, ping: { vertex: WORLD_VERTEX, fragment: SCAN_PING }, core: { vertex: CORE_VERTEX, fragment: CORE_FRAGMENT }, table: { vertex: TABLE_VERTEX, fragment: TABLE },
 }, { libraries: LIBRARIES })
 export const keyLampMaterial = map => lightShader('keys', { ...light, uniforms: { map: { value: map }, time: { value: 0 } }, polygonOffset: true, polygonOffsetFactor: -2 })
+export const tableMaterial = () => lightShader('table', { uniforms: { time: { value: 0 }, busy: { value: 0 }, speaking: { value: 0 }, voice: { value: 0 } } })
 export const runwayMaterial = colour => lightShader('runway', { uniforms: { travel: { value: 0 }, colour: { value: colour } } })
 export const stationHoloMaterial = time => lightShader('holo', { ...light, side: THREE.DoubleSide, uniforms: { time, level: { value: 0.9 } } })
 export const scanOverlayMaterial = ({ scan, origin }) => lightShader('overlay', { ...light, side: THREE.DoubleSide, uniforms: { scan, origin } })

@@ -45,7 +45,8 @@ it('defers hidden or busy work, handles failures, and resets when the catalog ch
     const prepare = vi.fn().mockRejectedValue(new Error('GPU unavailable'))
     const props = { rooms, initialIds: ['invalid'], enabled: true, busy, prepare, onError }
     const { result, rerender } = renderHook(useMuseumPreparation, { initialProps: props })
-    expect([...result.current.ready]).toEqual([0, 1])
+    // Nobody is in a room yet: none is built before the start screen.
+    expect([...result.current.constructed]).toEqual([])
     await act(async () => vi.advanceTimersByTime(250))
     expect(prepare).not.toHaveBeenCalled()
     hidden.mockReturnValue(false)
@@ -54,11 +55,12 @@ it('defers hidden or busy work, handles failures, and resets when the catalog ch
     busy.mockReturnValue(false)
     await act(async () => vi.advanceTimersByTime(200))
     expect(onError).toHaveBeenCalledOnce()
-    expect(result.current.ready.has(2)).toBe(false)
+    expect([...result.current.ready]).toEqual([])
     rerender({ ...props, rooms: [{ id: 'new' }] })
+    expect([...result.current.constructed]).toEqual([])
+    await act(async () => vi.advanceTimersByTime(250))
     expect([...result.current.constructed]).toEqual(['new'])
-    await act(async () => vi.advanceTimersByTime(1000))
-    expect(prepare).toHaveBeenCalledOnce()
+    expect(prepare).toHaveBeenCalledTimes(2)
 })
 
 
