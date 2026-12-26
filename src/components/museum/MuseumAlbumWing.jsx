@@ -26,7 +26,9 @@ import { shareRoomPrograms } from './photoRooms/sharePrograms'
 
 // Gilt frames with their patina, dark wood plaque blocks and a plaster
 // archivolt (museumGalleryFinish: shader detail, no textures).
-const WING_FINISH = { gilt: museumFinish('brass'), wood: museumFinish('wood'), plaster: museumFinish('plaster') }
+// (`leaf`: no finish, in the same shader as those with one.)
+const LEAF = new THREE.Color('#fff1d6').multiplyScalar(1.25)
+const WING_FINISH = { leaf: museumFinish('none'), gilt: museumFinish('brass'), wood: museumFinish('wood'), plaster: museumFinish('plaster') }
 
 const hallView = '/assets/museum/gallery-return.webp'
 // Prints decode one at a time, a frame apart (museumDecodeQueue): the arrival
@@ -169,7 +171,8 @@ function FramedPrint({ position, rotationY, image, loadImage, uploadTexture, req
     const plateHeight = portal ? 0.36 : plateWidth * (0.29 / 1.64)
     const plateY = portal ? -height / 2 - 0.45 : -height / 2 - ALBUM_FRAME_BORDER / 2 - 0.1 - plateHeight / 2
     return <group position={position} rotation={[0, rotationY, 0]}>
-        <mesh geometry={geometry}><meshStandardMaterial vertexColors roughness={0.5} metalness={0.35} {...WING_FINISH.gilt} /></mesh>
+        {/* Leaf laid smooth: brushed like a fitting, it looked like bare pine from close up. */}
+        <mesh geometry={geometry}><meshStandardMaterial vertexColors roughness={0.38} metalness={0.6} color={LEAF} {...WING_FINISH.leaf} /></mesh>
         <mesh geometry={lampStripGeometry(geometry)} material={LAMP_STRIP_MATERIAL} />
         {inspectionWidth && base?.texture
             ? <InspectedPrint image={image} inspectionWidth={inspectionWidth} base={base}
