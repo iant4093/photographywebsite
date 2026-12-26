@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_VISITOR_FADE_MS, openMuseumRoom } from '../../multiplayer/client'
 import { museumFollowSpot } from '../../utils/museumFollow'
+import { createMuseumThirdPersonRig } from '../../utils/museumThirdPerson'
 import { parseMuseumJoin } from '../../utils/museumRoomStatus'
 import { museumMultiplayerTarget, parseNetworkSimulation } from '../../multiplayer/options'
 import {
@@ -270,7 +271,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         }
         // Third person draws from behind the shoulder: hide and level from there.
         const drawnFrom = view?.current?.active && view.current.camera ? view.current.camera : camera
-        if (self) shown.visible = Boolean(shown.space && self.current?.active && self.current.selfVisible)
+        // (Behind the shoulder the rig knows best, but for a passage: museumThirdPerson.)
+        if (self) shown.visible = Boolean(shown.space && self.current?.active && (self.current.passage ? self.current.selfVisible : self.current.bodyShown ?? self.current.selfVisible))
         else updateMuseumVisitorVisibility(shown, drawnFrom.position, warp ?? shown)
         const actor = actorRef.current
         root.current.visible = Boolean(shown.visible && actor)
@@ -865,6 +867,12 @@ export function MuseumSelfAvatar({ world, chairs, pose, view, avatarId, reducedM
         lod.current?.shadows.dispose()
         lod.current = null
     }, [])
+    // After the controller has placed the view, before the frame is drawn (MuseumViewRenderer is 1).
+    const rig = useMemo(() => createMuseumThirdPersonRig(), [])
+    useFrame(({ camera }, delta) => {
+        const behind = view?.current
+        if (behind && rig.update(behind, camera.position, Math.min(delta, 0.1))) requestFrames(2)
+    }, 0.5)
     // Shown whenever the view is behind the shoulder, through a passage too.
     return <VisitorModel visitor={visitor} world={world} chairs={chairs} space={space} active travelling={false}
         reducedMotion={reducedMotion} viewer={none} contacts={none} lod={lod} lightTextures={lightTextures}

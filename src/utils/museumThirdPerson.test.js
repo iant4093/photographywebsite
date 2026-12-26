@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildMuseumAlbumWing, isAlbumPositionWalkable } from './museumAlbumWing'
 import { buildMuseumLayout, isMuseumPositionWalkable, MUSEUM_DIMENSIONS } from './museumLayout'
-import { MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from './museumThirdPerson'
+import { createMuseumThirdPersonRig, MUSEUM_THIRD_PERSON, museumThirdPersonArm, museumThirdPersonBlend, museumThirdPersonCamera, museumWorldWithoutBenches } from './museumThirdPerson'
 
 const category = (id, albumId = `${id}-album`) => ({ id, name: id, albums: [{ albumId }] })
 const hall = buildMuseumLayout([category('first'), category('second')])
@@ -24,11 +24,13 @@ describe('third-person camera', () => {
     })
 
     it('pulls in before a wall instead of passing through it, and stays in clear space', () => {
-        // Back against the reception desk: the camera stops on this side of it.
+        // Back against the reception desk, looking up from a crouch: the low
+        // camera stops on this side of it. Standing, it looks on from above.
         const deskFront = hall.desk.position[2] + hall.desk.size[2] / 2
         const pivot = { x: 0, y: eye, z: deskFront + 0.6 }
-        const view = museumThirdPersonCamera(hall, pivot, Math.PI, 0, MUSEUM_THIRD_PERSON.distance)
+        const view = museumThirdPersonCamera(hall, { ...pivot, y: 1.2 }, Math.PI, 0.3, MUSEUM_THIRD_PERSON.distance)
         expect(view.length).toBeLessThan(0.7)
+        expect(museumThirdPersonCamera(hall, pivot, Math.PI, 0, MUSEUM_THIRD_PERSON.distance).length).toBeCloseTo(MUSEUM_THIRD_PERSON.distance)
         expect(isMuseumPositionWalkable(hall, view.x, view.z, MUSEUM_THIRD_PERSON.radius - 1e-3)).toBe(true)
         // Facing into an album bay's side wall from beside it.
         // Walk out from the bay's axis to the last spot a visitor can stand.
@@ -64,7 +66,7 @@ describe('third-person camera', () => {
         const [width, , depth] = bench.size
         // On the cushion, looking away from the bench's long side.
         const seat = { x: bench.position[0], y: eye - 0.3, z: bench.position[2] + (depth > width ? 0 : 0) }
-        const blocked = museumThirdPersonCamera(hall, seat, 0, 0, 2.4)
+        const blocked = museumThirdPersonCamera(hall, seat, 0, 0.5, 2.4)
         const over = museumThirdPersonCamera(museumWorldWithoutBenches(hall), seat, 0, 0.5, 2.4, 1, null, MUSEUM_THIRD_PERSON.benchMinY)
         expect(blocked.length).toBe(0)
         expect(over.length).toBeGreaterThan(1.5)
@@ -86,5 +88,86 @@ describe('third-person camera', () => {
         expect(museumThirdPersonBlend(-1)).toBe(0)
         expect(museumThirdPersonBlend(0.5)).toBe(0.5)
         expect(museumThirdPersonBlend(2)).toBe(1)
+    })
+})
+
+describe('the steadied view behind the shoulder', () => {
+    // As the controller has it: a new place every frame, then the rig goes over it.
+    function filmed(world, frames, at) {
+        const rig = createMuseumThirdPersonRig()
+        const view = { active: true, progress: 1, passage: null, arm: MUSEUM_THIRD_PERSON.distance, euler: { x: 0, y: 0 },
+            camera: { position: { x: 0, y: 0, z: 0, set(x, y, z) { Object.assign(this, { x, y, z }) } } } }
+        const seen = []
+        for (let frame = 0; frame < frames; frame += 1) {
+            const { x, y = eye, z, yaw, pitch = 0 } = at(frame / 60)
+            Object.assign(view.euler, { x: pitch, y: yaw })
+            const target = museumThirdPersonCamera(world, { x, y, z }, yaw, pitch, MUSEUM_THIRD_PERSON.distance)
+            view.arm = museumThirdPersonArm(view.arm, target.length, 1 / 60)
+            const placed = museumThirdPersonCamera(world, { x, y, z }, yaw, pitch, view.arm)
+            view.camera.position.set(placed.x, placed.y, placed.z)
+            rig.update(view, { x, y, z }, 1 / 60)
+            const { x: cx, y: cy, z: cz } = view.camera.position
+            // Beside and behind the player, as they look: turning is no movement of its own.
+            const [dx, dz] = [cx - x, cz - z]
+            seen.push({ x: cx, y: cy, z: cz, right: dx * Math.cos(yaw) - dz * Math.sin(yaw), back: dx * Math.sin(yaw) + dz * Math.cos(yaw), shown: view.bodyShown })
+        }
+        const steps = seen.slice(1).map((now, index) => Math.hypot(now.right - seen[index].right, now.back - seen[index].back, now.y - seen[index].y))
+        return { seen, biggest: Math.max(...steps) }
+    }
+
+    it('is the plain view on open floor', () => {
+        const { seen, biggest } = filmed(hall, 60, () => ({ x: 0, z: -2, yaw: 0.4 }))
+        expect(seen.at(-1).right).toBeCloseTo(MUSEUM_THIRD_PERSON.shoulder, 3)
+        expect(seen.at(-1).back).toBeCloseTo(MUSEUM_THIRD_PERSON.distance, 3)
+        expect(biggest).toBeLessThan(0.001)
+    })
+
+    it('stays behind a player who walks along a wall and looks a little away from it', () => {
+        const edge = MUSEUM_DIMENSIONS.hallWalkHalfWidth - 0.351
+        // At the wall on the right, looking from it: straight back is into the wall.
+        const { seen, biggest } = filmed(hall, 150, t => ({ x: edge, z: 2 - 0.8 * t, yaw: 0.25 }))
+        expect(Math.min(...seen.slice(30).map(one => one.back))).toBeGreaterThan(1.6)
+        expect(seen.every(one => one.shown)).toBe(true)
+        expect(biggest).toBeLessThan(0.1)
+        // Where it used to be: in their head.
+        expect(museumThirdPersonCamera(hall, { x: edge, y: eye, z: 2 }, 0.25, 0, MUSEUM_THIRD_PERSON.distance).length).toBeLessThan(0.05)
+    })
+
+    it('turns round beside a wall, and backs up to one, without a cut and never into it', () => {
+        const edge = MUSEUM_DIMENSIONS.hallWalkHalfWidth - 0.351
+        const round = filmed(hall, 240, t => ({ x: edge, z: 1, yaw: t * Math.PI / 2 }))
+        expect(round.biggest).toBeLessThan(0.2)
+        // Backwards up to whatever stands before the desk, as far as a body goes.
+        let end = 1
+        while (isMuseumPositionWalkable(hall, 0, end + 0.01, MUSEUM_THIRD_PERSON.radius)) end += 0.01
+        const backing = filmed(hall, 150, t => ({ x: 0, z: Math.min(end, end - 4 + t * 2.4), yaw: 0 }))
+        expect(backing.biggest).toBeLessThan(0.14)
+        // (But for what it passes over.)
+        const high = { ...hall, obstacles: hall.obstacles.filter(({ position, size }) => position[1] + size[1] > MUSEUM_THIRD_PERSON.passedOver) }
+        for (const { x, z } of [...round.seen, ...backing.seen]) expect(isMuseumPositionWalkable(high, x, z, MUSEUM_THIRD_PERSON.touch - 0.003)).toBe(true)
+    })
+
+    it('glides when the player is put on or off a seat, and goes along at once to another place', () => {
+        const { seen, biggest } = filmed(hall, 120, t => (t < 1 ? { x: 0, y: 1.2, z: 0, yaw: 0 } : { x: 0.7, y: eye, z: -1.3, yaw: 0 }))
+        const world = seen.slice(1).map((now, index) => Math.hypot(now.x - seen[index].x, now.z - seen[index].z))
+        expect(Math.max(...world)).toBeLessThan(0.1)
+        expect(biggest).toBeGreaterThan(1)
+        expect(seen.at(-1).x).toBeCloseTo(0.7 + MUSEUM_THIRD_PERSON.shoulder, 2)
+        const far = filmed(hall, 90, t => (t < 1 ? { x: 0, z: 0, yaw: 0 } : { x: 0, z: -9, yaw: 0 })).seen
+        expect(far[61].z).toBeCloseTo(-9 + MUSEUM_THIRD_PERSON.distance, 2)
+    })
+
+    it('leaves a passage and a pause alone', () => {
+        const rig = createMuseumThirdPersonRig()
+        const position = { x: 5, y: 2, z: 5, set(x, y, z) { Object.assign(this, { x, y, z }) } }
+        const view = { active: true, progress: 1, passage: {}, euler: { x: 0, y: 0 }, camera: { position } }
+        expect(rig.update(view, { x: 0, y: eye, z: 0 }, 1 / 60)).toBe(false)
+        expect(position.x).toBe(5)
+        view.passage = null
+        museumThirdPersonCamera(hall, { x: 0, y: eye, z: 0 }, 0, 0, MUSEUM_THIRD_PERSON.distance)
+        rig.update(view, { x: 0, y: eye, z: 0 }, 1 / 60)
+        const { x, z } = position
+        rig.update(view, { x: 0.1, y: eye, z: 0 }, 1 / 60)
+        expect([position.x, position.z]).toEqual([x, z])
     })
 })
