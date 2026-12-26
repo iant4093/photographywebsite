@@ -59,7 +59,6 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
         hips.position.y += 1
         const moved = pose.position(hips, new Vector3()).distanceTo(start)
         hips.position.copy(saved)
-        hips.updateWorldMatrix(false, false)
         return moved || 1
     })()
     const tipPelvis = jointTurn(pose, hips)
@@ -105,7 +104,6 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
         update(amount, tight = 0, hands = 1, creep = 0, bow = 0) {
             state.amount = amount
             if (!(amount > 0.002)) return 0
-            pose.refresh()
             const standingEyes = eyeLine()
             hipsPosition.copy(hips.position)
             saved.forEach(([bone, rotation]) => rotation.copy(bone.quaternion))

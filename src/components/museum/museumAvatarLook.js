@@ -1,12 +1,10 @@
-import { Color, Quaternion, SphereGeometry, MeshBasicMaterial, Mesh, Vector2, Vector3 } from 'three'
+import { Color, Vector2, Vector3, Vector4 } from 'three'
 
 const TUNED = new WeakSet()
 const SKIN_SHEEN = new Color('#a8553c')
 const HAIR_ANISOTROPY = .7
 // Strands run down the hair texture (along v), across the tangent.
 const HAIR_STRAND_ROTATION = Math.PI / 2
-const GLINT = new SphereGeometry(1, 10, 8)
-const GLINT_MATERIAL = new MeshBasicMaterial({ color: '#fffaf2', transparent: true, opacity: .9, depthWrite: false, toneMapped: false })
 
 // Some models wear their hair cropped, painted straight onto the scalp in
 // the head's own texture, so it took the skin's shine and looked like a
@@ -19,10 +17,12 @@ export const MUSEUM_CROPPED_HAIR = Object.freeze({ m007_head: [.036, 1], m025_he
 
 const CROP_HEAD = /* glsl */`
 uniform vec2 cropHair;
+uniform vec4 screenGlow;
 uniform vec3 bodyDetail;
 float bodyWeave;
 float bodySkin;
 float faceEye;
+float faceGlint;
 float faceLips;
 float cropMask;
 varying vec4 vFoldAt;
@@ -61,6 +61,7 @@ if (isHead) {
 vec4 sampledDiffuseColor = textureGrad(map, pictured, dFdx(vMapUv), dFdy(vMapUv));
 diffuseColor *= sampledDiffuseColor;
 faceEye = 0.0;
+faceGlint = 0.0;
 faceLips = 0.0;
 if (isHead) {
     vec2 fromEye = (vMapUv - vec2(0.2635, 0.932)) / 0.0165;
@@ -72,6 +73,8 @@ if (isHead) {
     eye *= mix(1.0, 1.48 - 0.25 * fromEye.y, smoothstep(0.34, 0.5, out1) * (1.0 - smoothstep(0.78, 0.98, out1)));
     eye *= 1.0 - 0.6 * smoothstep(0.78, 0.95, out1) * (1.0 - smoothstep(0.98, 1.14, out1));
     diffuseColor.rgb = mix(diffuseColor.rgb, eye, faceEye);
+    // The lamps' catchlight, up where they are; gone before it is finer than a pixel.
+    faceGlint = (1.0 - smoothstep(0.2, 0.3, length(fromEye - vec2(0.3, -0.52)))) * (1.0 - smoothstep(0.2, 0.7, fwidth(fromEye.x)));
     // Blood nearer the skin on cheeks, nose and ears, less under the eyes and at the brow.
     vec2 fold = vec2(abs(vMapUv.x - 0.5), vMapUv.y);
     float blush = exp(-dot((fold - vec2(0.092, 0.352)) / vec2(0.05, 0.032), (fold - vec2(0.092, 0.352)) / vec2(0.05, 0.032)))
@@ -202,6 +205,13 @@ if (bodySkin > 0.0) {
     vec3 through = diffuseColor.rgb * vec3(1.0, 0.28, 0.14);
     reflectedLight.directDiffuse *= 1.0 + bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * edge * vec3(0.55, 0.06, -0.1);
     reflectedLight.directDiffuse += bodySkin * (1.0 - cropMask) * (1.0 - faceEye) * through * (0.05 * edge + 0.16 * thin * smoothstep(0.0, 0.3, lit));
+}
+totalEmissiveRadiance += faceGlint * vec3(1.6, 1.55, 1.45);
+// The phone in their own hands: too faint to see but in the dark.
+if (screenGlow.w > 0.0) {
+    vec3 toScreen = (viewMatrix * vec4(screenGlow.xyz, 1.0)).xyz + vViewPosition;
+    float off = dot(toScreen, toScreen);
+    reflectedLight.directDiffuse += diffuseColor.rgb * vec3(0.66, 0.84, 1.0) * screenGlow.w * saturate(dot(normal, toScreen / sqrt(off + 1e-6))) * 0.05 / (off + 0.05);
 }`
 
 // How far the two bones that share a point have turned from each other since the
@@ -231,8 +241,12 @@ function cropHair(material, detail = SKIN) {
     material.userData.bodyDetail = finish
     const amount = { value: new Vector2(...(MUSEUM_CROPPED_HAIR[material.name] ?? [0, 0])) }
     material.userData.cropHair = amount
+    // Where a lit screen is held before them (world), and how bright.
+    const glow = { value: new Vector4() }
+    material.userData.screenGlow = glow
     material.onBeforeCompile = shader => {
         shader.uniforms.cropHair = amount
+        shader.uniforms.screenGlow = glow
         shader.uniforms.bodyDetail = finish
         shader.vertexShader = shader.vertexShader
             .replace('#include <common>', `#include <common>
@@ -303,50 +317,4 @@ export function tuneMuseumAvatarMaterials(scene) {
             material.needsUpdate = true
         }
     })
-}
-
-// A tiny catchlight on each cornea. It rides the eye bone, so it follows
-// glances, and hides while the lids are closed.
-function eyeRadius(scene, eye) {
-    const centre = eye.getWorldPosition(new Vector3())
-    const point = new Vector3()
-    let radius = 0
-    scene.traverse(mesh => {
-        if (!mesh.isSkinnedMesh) return
-        const index = mesh.skeleton.bones.indexOf(eye)
-        if (index < 0) return
-        const { skinIndex, skinWeight } = mesh.geometry.attributes
-        for (let vertex = 0; vertex < skinIndex.count; vertex++) {
-            let weight = 0
-            for (let slot = 0; slot < 4; slot++) if (skinIndex.getComponent(vertex, slot) === index) weight += skinWeight.getComponent(vertex, slot)
-            if (weight > .5) radius = Math.max(radius, mesh.getVertexPosition(vertex, point).applyMatrix4(mesh.matrixWorld).distanceTo(centre))
-        }
-    })
-    return radius || .016
-}
-
-export function addMuseumEyeGlints(bones, scene) {
-    scene.updateMatrixWorld(true)
-    const glints = []
-    for (const eye of [bones.LeftEye, bones.RightEye]) {
-        if (!eye) continue
-        const toEye = eye.getWorldQuaternion(new Quaternion()).invert()
-        const scale = eye.getWorldScale(new Vector3()).x || 1
-        const glint = new Mesh(GLINT, GLINT_MATERIAL)
-        glint.name = 'eye-glint'
-        // Sit on the cornea, up and to the side where the gallery lights are.
-        const surface = eyeRadius(scene, eye) + .0004
-        glint.position.set(.0042, .0052, 0)
-        glint.position.z = Math.sqrt(Math.max(0, surface * surface - glint.position.lengthSq()))
-        glint.position.applyQuaternion(toEye).divideScalar(scale)
-        glint.scale.setScalar(.0017 / scale)
-        glint.renderOrder = 3
-        eye.add(glint)
-        glints.push(glint)
-    }
-    return {
-        update(closed) {
-            for (const glint of glints) glint.visible = closed < .35
-        },
-    }
 }

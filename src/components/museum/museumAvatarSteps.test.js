@@ -87,7 +87,6 @@ describe('planted feet', () => {
         const plane = new Vector3(0, 0, 1)
         const ankles = ['Left', 'Right'].map(side => pose.position(bones[side + 'Foot']))
         return cycle => {
-            pose.refresh()
             rest.flat().forEach(([bone, rotation]) => bone.quaternion.copy(rotation))
             ankles.forEach((ankle, index) => {
                 const side = ['Left', 'Right'][index]
@@ -165,7 +164,6 @@ describe('planted feet', () => {
             root.position.x += speed / 60
             cycle += speed / 60 / 1.1
             steps.clear()
-            pose.refresh()
             ;['Left', 'Right'].forEach((side, index) => ['UpLeg', 'Leg', 'Foot'].forEach((part, bone) => bones[side + part].quaternion.copy(rest[index][bone])))
             // A sideways stride, coming in as the standing pose goes out.
             ankles.forEach((ankle, index) => {

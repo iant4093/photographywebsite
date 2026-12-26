@@ -125,7 +125,6 @@ export function createMuseumPoseChange(scene, bones, pose = null) {
             const back = seat ? 1 - smootherstep(progress, ...seat.back) : body
             if (seat) {
                 // Where the new pose has the shoes, before anything moves.
-                pose.refresh()
                 if (seat.settle) seatHip.copy(hips.getWorldPosition(point))
                 for (const { foot, goal, own } of feet) {
                     foot.updateWorldMatrix(true, false)
@@ -151,7 +150,6 @@ export function createMuseumPoseChange(scene, bones, pose = null) {
             const settled = seat.settle ? Math.sin(Math.PI * smootherstep(progress, ...seat.settle)) : 0
             scene.position.y -= MUSEUM_POSE_CHANGE.sink * settled
             const bow = -MUSEUM_POSE_CHANGE.rock * settled + seat.bow * Math.sin(Math.PI * smootherstep(progress, ...seat.fold)) ** 1.3
-            pose.refresh()
             for (const bone of torso) tip(bone, bow / torso.length)
             if (bones.Head) tip(bones.Head, -0.55 * bow)
             const loose = 1 - smootherstep(speed, 0.3, 0.9)
