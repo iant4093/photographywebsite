@@ -448,7 +448,7 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
 
 function wallMaterial() {
     const map = stuccoTexture()
-    return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.5, roughness: [0.97, 0.9] }) })
+    return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 0.5, roughness: 0.95 }) })
 }
 
 // The building at the back of the lot (museumDriveInLot.js): the projection
@@ -731,7 +731,7 @@ function LampPosts({ lamps }) {
 function PicnicArea({ tables }) {
     const parts = useMemo(() => {
         const map = woodTexture()
-        const wood = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }) })
+        const wood = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: 0.94 }) })
         const legGeometry = new THREE.BoxGeometry(0.08, 0.83, 0.08)
         return [
             { geometry: new THREE.BoxGeometry(1.9, 0.06, 0.78), material: wood, local: [[0, 0.76, 0, 0]] },
@@ -784,7 +784,7 @@ function TrashBins({ bins }) {
 // (the strings themselves swing in the wind: LightStrings).
 function StringPoles({ poles }) {
     const pole = useMemo(() => new THREE.CylinderGeometry(0.07, 0.09, 4.4, 8), [])
-    const wood = useMemo(() => new THREE.MeshStandardMaterial({ map: woodTexture(), color: '#8a7a6a', ...reliefMaps(woodTexture(), { strength: 2.4, roughness: [0.95, 0.75] }) }), [])
+    const wood = useMemo(() => new THREE.MeshStandardMaterial({ map: woodTexture(), color: '#8a7a6a', ...reliefMaps(woodTexture(), { strength: 2.4, roughness: 0.94 }) }), [])
     const items = useMemo(() => poles.map(([x, z]) => ({ position: [x, 2.2, z] })), [poles])
     return <Instances geometry={pole} material={wood} items={items} />
 }
@@ -951,7 +951,7 @@ function Surroundings({ quality, lot }) {
     const rail = useMemo(() => new THREE.BoxGeometry(1, 0.1, 0.05), [])
     const wood = useMemo(() => {
         const map = woodTexture()
-        return new THREE.MeshStandardMaterial({ map, color: '#d2bfa8', ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }) })
+        return new THREE.MeshStandardMaterial({ map, color: '#d2bfa8', ...reliefMaps(map, { strength: 2.4, roughness: 0.94 }) })
     }, [])
     // The road in: tarmac like the lot's (the same texel size), from the gate out to the trees.
     const road = useMemo(() => {

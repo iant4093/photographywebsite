@@ -508,7 +508,7 @@ export function GateTimbers({ env, x: centre, z }) {
     const materials = useMemo(() => {
         // (The fence's own wood, a plank of it to each face.)
         const map = woodTexture()
-        const timber = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }), vertexColors: true })
+        const timber = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: 0.94 }), vertexColors: true })
         return {
             post: timber,
             beam: timber,

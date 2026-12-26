@@ -405,7 +405,7 @@ prebuildWhenIdle([...ROCKS.map(([seed, options]) => () => rockShape(seed, option
 // drifting across it in slow green and violet washes.
 function snowMaterial() {
     const map = snowTexture()
-    const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: [0.86, 0.74] }), emissive: '#16304a', emissiveIntensity: 0.22 })
+    const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: 0.78 }), emissive: '#16304a', emissiveIntensity: 0.22 })
     material.onBeforeCompile = shader => {
         shader.uniforms.time = { value: 0 }
         material.userData.shader = shader
@@ -689,7 +689,7 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
                 shape: filmPlane(index === 4 ? 1.0 : 1.1 + random() * 0.3, height) }
         })
     }, [flames])
-    const stoneMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 2.4 }), color: '#c4beb6', vertexColors: true }), [rock])
+    const stoneMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 2.4, roughness: 0.91 }), color: '#c4beb6', vertexColors: true }), [rock])
     const high = quality === 'high'
     return <group ref={anchor} name="asset:campfire" position={position}>
         <Instances geometry={stone} material={stoneMaterial} items={stones} />
@@ -1228,7 +1228,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const field = prebuilt('tundra-snowfield', snowfield)
     const snowProp = useMemo(() => {
         const map = snowPropTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.6, roughness: [0.9, 0.6] }), emissive: '#16304a', emissiveIntensity: 0.22 })
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.6, roughness: 0.69 }), emissive: '#16304a', emissiveIntensity: 0.22 })
     }, [])
     const bark = barkTexture()
     const rockMaterial = useMemo(() => stoneSurface(snowRockMaterial({ color: '#f2f0ec', roughness: 0.85,

@@ -517,7 +517,7 @@ const MATERIALS = {
     get bark() {
         return this._bark ??= new THREE.MeshStandardMaterial({ map: barkTexture(), ...reliefMaps(barkTexture(), { strength: 5, roughness: [1, 0.8] }), vertexColors: true })
     },
-    get logEnd() { return this._logEnd ??= new THREE.MeshStandardMaterial({ map: logEndTexture(), ...reliefMaps(logEndTexture(), { strength: 2 }) }) },
+    get logEnd() { return this._logEnd ??= new THREE.MeshStandardMaterial({ map: logEndTexture(), ...reliefMaps(logEndTexture(), { strength: 2, roughness: 0.91 }) }) },
     get rock() {
         return this._rock ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#b9b4a4', roughness: 0.88, vertexColors: true }), { scale: 1.7, moss: 0.85, ...(SEASON.snow ? { mossColor: '#dfe7ee' } : {}) })
     },
@@ -1628,7 +1628,7 @@ function Path() {
     }, [])
     // Fully rough, so it never mirrors the environment.
     const material = useMemo(() => {
-        const { normalMap } = reliefMaps(pathTexture(), { strength: 2, roughness: [1, 1] })
+        const { normalMap } = reliefMaps(pathTexture(), { strength: 2, roughness: 1 })
         return new THREE.MeshStandardMaterial({ map: pathTexture(), color: '#d8dcdc', vertexColors: true, transparent: true, depthWrite: false, normalMap, roughness: 1 })
     }, [])
     return <mesh geometry={geometry} material={material} />
@@ -1732,7 +1732,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const post = theme.obstacles.find(obstacle => obstacle.size[0] === 0.4 && obstacle.size[2] === 0.4)
     const stump = theme.obstacles.find(obstacle => obstacle.size[0] === 1 && obstacle.size[2] === 1)
     const land = useMemo(() => prebuilt(`forest-ground:${theme.id}`, () => buildGround(theme)), [theme])
-    const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTexture(), vertexColors: true, ...reliefMaps(floorTexture(), { strength: 1.6, roughness: [1, 0.93] }) }), [])
+    const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTexture(), vertexColors: true, ...reliefMaps(floorTexture(), { strength: 1.6, roughness: 0.99 }) }), [])
     const shafts = quality === 'high' ? SHAFTS : SHAFTS.slice(0, 2)
     return <group name="forest-theme">
         <Afterglow way={[SUN[0], SUN[2]]} visible={visible} />

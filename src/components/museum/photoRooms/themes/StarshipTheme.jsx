@@ -1379,7 +1379,7 @@ function ExitWall() {
         visor: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#c99a3e', roughness: 0.12, metalness: 1, envMapIntensity: 1.2 }), 'brushedMetal',
             { scale: 14, grime: 0.3, grimeColor: '#6a5a3a', roughness: [0.7, 2.4] }),
         lamp: new RoomPaint({ color: '#ffc6f2', toneMapped: false }),
-        paint: (texture => new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.4, roughness: [0.62, 0.34] }), vertexColors: true, metalness: 0.4 }))(lockerPaintTexture()),
+        paint: (texture => new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.4, roughness: 0.49 }), vertexColors: true, metalness: 0.4 }))(lockerPaintTexture()),
         leaf: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }),
         label: new THREE.MeshStandardMaterial({ map: lockerLabelTexture(), roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -1 }),
         labels: mergeGeometries([-1, 1].flatMap(side => [0, 1, 2, 3].map(index => {

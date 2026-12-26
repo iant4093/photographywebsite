@@ -856,7 +856,7 @@ function Hvac({ obstacle, grid, scope, active, id }) {
     const shell = useMemo(() => withRelief(louvreTexture(), { strength: 2.2, roughness: [0.6, 0.3] }, { metalness: 0.6, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
     const dark = useMemo(() => detailed('paint', { color: '#1a1b1d', roughness: 0.6 }), [])
     const blade = useMemo(() => detailed('galvanised', { color: '#9ea3a8', metalness: 0.8, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1 }, { tile: 0.5 }), [])
-    const lid = useMemo(() => withRelief(lidTexture(), { strength: 1.2, roughness: [0.75, 0.4] }, { metalness: 0.5, envMap: neonEnvironment(), envMapIntensity: 0.7 }), [])
+    const lid = useMemo(() => withRelief(lidTexture(), { strength: 1.2, roughness: 0.71 }, { metalness: 0.5, envMap: neonEnvironment(), envMapIntensity: 0.7 }), [])
     const fan = useRef(null)
     const started = useRef(-Infinity)
     const called = useRef(true)
@@ -1230,12 +1230,12 @@ function BlackoutLights({ grid, anchor }) {
 }
 
 export default function RooftopTheme({ world, theme, photo, quality, visible }) {
-    const roof = useMemo(() => withRelief(roofTexture(), { strength: 1.5, roughness: [0.6, 0.42] },
+    const roof = useMemo(() => withRelief(roofTexture(), { strength: 1.5, roughness: 0.6 },
         { metalness: 0.2, envMap: neonEnvironment(), envMapIntensity: 1.15 }), [])
-    const concrete = useMemo(() => withRelief(concreteTexture(), { strength: 1.4, roughness: [0.92, 0.7] }, { envMap: neonEnvironment(), envMapIntensity: 0.5 }), [])
+    const concrete = useMemo(() => withRelief(concreteTexture(), { strength: 1.4, roughness: 0.91 }, { envMap: neonEnvironment(), envMapIntensity: 0.5 }), [])
     // The parapets' galvanised coping.
     const cap = useMemo(() => detailed('galvanised', { color: '#8c9096', metalness: 0.8, roughness: 0.25, envMap: neonEnvironment(), envMapIntensity: 1.4 }), [])
-    const staves = useMemo(() => withRelief(stavesTexture(), { strength: 2.4, roughness: [0.9, 0.55] }, { envMap: neonEnvironment(), envMapIntensity: 0.6 }), [])
+    const staves = useMemo(() => withRelief(stavesTexture(), { strength: 2.4, roughness: 0.88 }, { envMap: neonEnvironment(), envMapIntensity: 0.6 }), [])
     const half = theme.width / 2
     const [hvacA, hvacB] = [theme.obstacles[1], theme.obstacles[2]]
     const hut = theme.obstacles[3]

@@ -504,20 +504,20 @@ const MATERIALS = {
     get stone() {
         return this._stone ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#dcdad2', roughness: 0.82, vertexColors: true }), { scale: 2.6, cleft: 0.35, moss: 0.3, mossColor: '#5c6f36', dark: '#77746c', light: '#e4e0d4' })
     },
-    get pebble() { return this._pebble ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.8, 0.4] }) }) },
-    get moss() { return this._moss ??= new THREE.MeshStandardMaterial({ map: mossTexture(), ...reliefMaps(mossTexture(), { strength: 4, roughness: [1, 0.85] }), color: '#c8d2b4', vertexColors: true }) },
+    get pebble() { return this._pebble ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: 0.71 }) }) },
+    get moss() { return this._moss ??= new THREE.MeshStandardMaterial({ map: mossTexture(), ...reliefMaps(mossTexture(), { strength: 4, roughness: 0.99 }), color: '#c8d2b4', vertexColors: true }) },
     get wood() {
-        return this._wood ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: [0.85, 0.6] }), vertexColors: true })
+        return this._wood ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: 0.82 }), vertexColors: true })
     },
-    get deck() { return this._deck ??= new THREE.MeshStandardMaterial({ map: deckTexture(), ...reliefMaps(deckTexture(), { strength: 2.4, roughness: [0.8, 0.5] }), color: '#b08a6a' }) },
+    get deck() { return this._deck ??= new THREE.MeshStandardMaterial({ map: deckTexture(), ...reliefMaps(deckTexture(), { strength: 2.4, roughness: 0.77 }), color: '#b08a6a' }) },
     // The wood's own relief, filled and polished.
     get lacquer() {
-        return this._lacquer ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: [0.85, 0.6] }), roughness: 0.56, normalScale: new THREE.Vector2(0.55, 0.55), vertexColors: true })
+        return this._lacquer ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: 0.82 }), roughness: 0.92, normalScale: new THREE.Vector2(0.55, 0.55), vertexColors: true })
     },
-    get tiles() { return this._tiles ??= new THREE.MeshStandardMaterial({ map: tileTexture(), ...reliefMaps(tileTexture(), { strength: 3, roughness: [0.7, 0.35] }), metalness: 0.25, side: THREE.DoubleSide }) },
+    get tiles() { return this._tiles ??= new THREE.MeshStandardMaterial({ map: tileTexture(), ...reliefMaps(tileTexture(), { strength: 3, roughness: 0.67 }), metalness: 0.25, side: THREE.DoubleSide }) },
     get shoji() { return this._shoji ??= new THREE.MeshBasicMaterial({ map: shojiTexture(), color: '#d8a868', toneMapped: false }) },
     get chochin() { return this._chochin ??= new THREE.MeshBasicMaterial({ map: chochinTexture(), toneMapped: false }) },
-    get bark() { return this._bark ??= new THREE.MeshStandardMaterial({ map: zenBarkTexture(), ...reliefMaps(zenBarkTexture(), { strength: 3, roughness: [0.95, 0.75] }), color: new THREE.Color(1.9, 1.75, 1.65), vertexColors: true }) },
+    get bark() { return this._bark ??= new THREE.MeshStandardMaterial({ map: zenBarkTexture(), ...reliefMaps(zenBarkTexture(), { strength: 3, roughness: 0.93 }), color: new THREE.Color(1.9, 1.75, 1.65), vertexColors: true }) },
     // Everything that grows leaves shares the wind and the glade's foliage program.
     get blossom() { return this._blossom ??= windyFoliage(blossomPicture(), { air: ZEN_AIR, bend: [0.035, 1, 0.045], through: 0.5 }) },
     get maple() { return this._maple ??= windyFoliage(maplePicture(), { air: ZEN_AIR, bend: [0.04, 1, 0.05], through: 0.9 }) },
@@ -535,7 +535,7 @@ const MATERIALS = {
         return this._lotus ??= detailed('leaf', { vertexColors: true, roughness: 0.5, emissive: '#5a2040', emissiveIntensity: 0.5, side: THREE.DoubleSide },
             { tile: 0.08, stain: ['#f4dce6', 0.3] })
     },
-    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.8, 0.4] }), roughness: 1.4, color: '#5e6650' }) },
+    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: 0.71 }), roughness: 1.99, color: '#5e6650' }) },
     // Cast bronze lanterns with verdigris; dark forged iron.
     get bronze() { return this._bronze ??= detailed('bronze', { color: '#c89a52', roughness: 0.42, metalness: 0.65, vertexColors: true }) },
     get iron() { return this._iron ??= detailed('iron', { color: '#1a1410', roughness: 0.7, metalness: 0.4 }) },
@@ -564,7 +564,7 @@ vMapUv.y += fract(instanceMatrix[3].x * 3.71 + instanceMatrix[3].z * 2.93);
 // where they would shimmer in the distance.
 function sandMaterial(rings, [pondX, pondZ, pondW, pondD]) {
     const texture = sandTexture()
-    const material = new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.3, roughness: [0.95, 0.88] }) })
+    const material = new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.3, roughness: 0.92 }) })
     material.onBeforeCompile = shader => {
         shader.uniforms.rakeRings = { value: rings.map(([x, z, rx, rz]) => new THREE.Vector4(x, z, rx, rz)) }
         shader.uniforms.pondEdge = { value: new THREE.Vector4(pondX, pondZ, pondW / 2, pondD / 2) }
@@ -1671,7 +1671,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         if (season.snow) raked.color.setRGB(0.98, 1.1, 1.36)
         return raked
     }, [obstacles, pond, season])
-    const earth = useMemo(() => new THREE.MeshStandardMaterial({ map: earthTexture(), ...reliefMaps(earthTexture(), { strength: 2, roughness: [1, 0.85] }) }), [])
+    const earth = useMemo(() => new THREE.MeshStandardMaterial({ map: earthTexture(), ...reliefMaps(earthTexture(), { strength: 2, roughness: 1 }) }), [])
     // The sand, with the pond sunk into it.
     const { sandShape, earthShape } = useMemo(() => {
         const hole = { x: pond.position[0], z: pond.position[2], rx: pond.size[0] / 2, rz: pond.size[2] / 2 }

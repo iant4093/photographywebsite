@@ -168,7 +168,7 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
     const materials = useMemo(() => {
         const map = brickTexture()
         return {
-            brick: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.97, 0.84] }), color: '#d8c6bc', vertexColors: true }),
+            brick: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: 0.96 }), color: '#d8c6bc', vertexColors: true }),
             concrete: detailed('concrete', { color: '#77777a', roughness: 0.95, vertexColors: true }),
             steel: metal('#4a4f55', 0.38, 0.8, env),
             door: metal('#56707a', 0.42, 0.5, env, { detail: { chips: 0.14, rust: 0.3 } }),
@@ -513,7 +513,7 @@ function buildPlanterParts(seed) {
 export function LoungeFurniture({ chairs, table, planters, env }) {
     const materials = useMemo(() => {
         return {
-            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b39a7c', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: [0.7, 0.45] }),
+            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b39a7c', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: 0.66 }),
                 envMap: env, envMapIntensity: 0.6, vertexColors: true }),
             cushion: detailed('cloth', { color: '#2e5d73', roughness: 0.9, vertexColors: true }, { tile: 0.3, grime: 0.12 }),
             metal: metal('#222326', 0.35, 0.6, env),
@@ -591,7 +591,7 @@ export function SkylightCurb({ w, d, h, env }) {
     const materials = useMemo(() => {
         const map = membraneTexture()
         return {
-            membrane: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.2, roughness: [0.96, 0.85] }), vertexColors: true }),
+            membrane: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.2, roughness: 0.94 }), vertexColors: true }),
             flashing: metal('#a4a9ae', 0.48, 0.75, env, { envMapIntensity: 0.7, kind: 'galvanised' }),
         }
     }, [env])
@@ -751,8 +751,8 @@ export function Crates({ env }) {
         const map = crateBoards()
         // (One relief for both, shallower on the battens.)
         return {
-            boards: new THREE.MeshStandardMaterial({ map, color: '#c8b498', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), vertexColors: true }),
-            battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), normalScale: new THREE.Vector2(0.7, 0.7), vertexColors: true }),
+            boards: new THREE.MeshStandardMaterial({ map, color: '#c8b498', ...reliefMaps(map, { strength: 2, roughness: 0.96 }), vertexColors: true }),
+            battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 2, roughness: 0.96 }), normalScale: new THREE.Vector2(0.7, 0.7), vertexColors: true }),
             strap: metal('#4a4c50', 0.55, 0.7, env, { envMapIntensity: 0.5 }),
             paper: new THREE.MeshStandardMaterial({ map: shippingLabel(), roughness: 0.95 }),
             label: new THREE.MeshStandardMaterial({ map: crateStencil(), transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
@@ -838,7 +838,7 @@ export function GardenCorner({ env }) {
     const materials = useMemo(() => {
         const map = boardsTexture()
         return {
-            boards: new THREE.MeshStandardMaterial({ map, color: '#86776a', ...reliefMaps(map, { strength: 1.4, roughness: [0.9, 0.7] }), vertexColors: true }),
+            boards: new THREE.MeshStandardMaterial({ map, color: '#86776a', ...reliefMaps(map, { strength: 1.4, roughness: 0.87 }), vertexColors: true }),
             cap: new THREE.MeshStandardMaterial({ map, color: '#a8937c', roughness: 0.7, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
             soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
             leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),
