@@ -222,6 +222,18 @@ const plaid = (context, size) => {
     }
 }
 
+// The screen's light caught in the cars' glass: soft diagonal bands, as emission.
+const sheen = (context, size) => {
+    context.fillStyle = '#000000'
+    context.fillRect(0, 0, size, size)
+    context.filter = 'blur(6px)'
+    context.fillStyle = 'rgba(255,255,255,0.55)'
+    context.beginPath(); context.moveTo(size * 0.1, size); context.lineTo(size * 0.35, size); context.lineTo(size * 0.75, 0); context.lineTo(size * 0.5, 0); context.fill()
+    context.fillStyle = 'rgba(255,255,255,0.3)'
+    context.beginPath(); context.moveTo(size * 0.45, size); context.lineTo(size * 0.52, size); context.lineTo(size * 0.92, 0); context.lineTo(size * 0.85, 0); context.fill()
+    context.filter = 'none'
+}
+
 // How a puddle thins away at its edge: white, less and less of it.
 const rim = (context, size) => {
     const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
@@ -242,5 +254,6 @@ export const SIGNS = signSheet('drivein-signs', 1024, 1024, {
     reel: [528, 736, 256, 256, reel],
     plaid: [784, 736, 240, 240, plaid],
     grille: [0, 888, 128, 128, grille],
+    sheen: [136, 888, 128, 128, sheen],
     rim: [912, 0, 112, 112, rim],
 })

@@ -861,6 +861,8 @@ const hillShape = () => prebuilt('drivein-hill', () => {
 const leafPicture = () => SEASON.season === 'summer' ? leafClumpTexture() : paleTexture('forest-crown', leafClumpTexture(), { keep: 0.1 })
 const VERGE = { spring: [1.05, 1.25, 0.9], summer: [1, 1, 1], autumn: [1.7, 0.95, 0.5], winter: [1.5, 1.55, 4] }
 const HILLSIDE = { spring: [1.2, 1.4, 1], summer: [1, 1, 1], autumn: [3.4, 1.5, 0.8], winter: [3.6, 3.4, 4.2] }
+// How much lighter the leaves' bark is than the firs'.
+const BARE = 1.6
 function Surroundings({ quality, lot }) {
     const { trees, hills, posts, rails, town, tufts } = useMemo(() => {
         const random = seeded(41)
@@ -940,7 +942,7 @@ function Surroundings({ quality, lot }) {
     }, [quality])
     const shapes = useMemo(() => treeShapes(), [])
     const needles = useMemo(() => treeMaterial(boughTexture(SEASON.snow)), [])
-    const leaves = useMemo(() => treeMaterial(leafPicture()), [])
+    const leaves = useMemo(() => SEASON.snow ? null : treeMaterial(leafPicture()), [])
     const hill = useMemo(() => hillShape(), [])
     const hillMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: hillWoods(), color: new THREE.Color(...HILLSIDE[SEASON.season]), roughness: 1, emissive: '#2a2136', emissiveIntensity: 0.35 }), [])
     const blades = useMemo(() => treeMaterial(grassTuftTexture(), { color: new THREE.Color(...VERGE[SEASON.season]) }), [])
@@ -961,14 +963,17 @@ function Surroundings({ quality, lot }) {
     }, [])
     useLayoutEffect(() => () => road.dispose(), [road])
     // The woods in one draw (the trees out of view skipped), and the fence's posts and rails in another.
-    const batches = useMemo(() => [
-        ...[['pine', needles], ['oak', leaves]].map(([kind, material]) => [material,
-            [...(kind === 'pine' && SEASON.snow ? dressedFirs() : []), ...[0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] })))],
-            { attributes: ['position', 'normal', 'uv', 'color'], sort: true }]),
-        [blades, tufts.map((item, index) => ({ ...item, geometry: tuftShapes[index % 2] })), { attributes: ['position', 'normal', 'uv', 'color'], sort: true }],
-        [wood, [...posts.map(item => ({ ...item, geometry: post })),
-            ...rails.flatMap(([x, z, length, rotation]) => [0.45, 0.95].map(y => ({ geometry: rail, position: [x, y, z], rotation: [0, rotation, 0], scale: [length, 1, 1] })))]],
-    ], [needles, leaves, blades, tufts, tuftShapes, trees, shapes, wood, posts, rails, post, rail])
+    const batches = useMemo(() => {
+        const stand = kind => [0, 1].flatMap(far => trees[kind][far].map(item => ({ ...item, geometry: shapes[kind][far] })))
+        // (Bare in winter, the broadleaves are all bark: they wear the firs' picture and stand in their batch.)
+        const kinds = SEASON.snow
+            ? [[needles, [...dressedFirs(), ...stand('pine'), ...stand('oak').map(item => ({ ...item, color: item.color.clone().multiplyScalar(BARE) }))]]]
+            : [[needles, stand('pine')], [leaves, stand('oak')]]
+        kinds.push([blades, tufts.map((item, index) => ({ ...item, geometry: tuftShapes[index % 2] }))])
+        return [...kinds.map(([material, items]) => [material, items, { attributes: ['position', 'normal', 'uv', 'color'], sort: true }]),
+            [wood, [...posts.map(item => ({ ...item, geometry: post })),
+                ...rails.flatMap(([x, z, length, rotation]) => [0.45, 0.95].map(y => ({ geometry: rail, position: [x, y, z], rotation: [0, rotation, 0], scale: [length, 1, 1] })))]]]
+    }, [needles, leaves, blades, tufts, tuftShapes, trees, shapes, wood, posts, rails, post, rail])
     return <group>
         <Batched name="woods" batches={batches} />
         <mesh name="road" geometry={road} material={lot} position={[0, 0.004, 0]} />

@@ -2,7 +2,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { glowTexture, paintedTexture, seeded } from '../kit'
+import { glowTexture, seeded } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { intersectsObstacle } from '../../../../utils/museumLayout'
 import { DRIVE_IN_ARRIVAL_BAY, DRIVE_IN_BOOTH, DRIVE_IN_BUILDING, DRIVE_IN_CHAIRS, DRIVE_IN_MOVING, DRIVE_IN_TABLES, driveInArrivalCurve } from '../../../../utils/museumDriveInLot'
@@ -20,6 +20,7 @@ import { happeningStarted, prefersReducedMotion } from './roomLife'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { finishMaterial, finished, isFinish, PLATES } from './carFinish'
 import { levelAt, levelsOf } from './plainer'
+import { SIGNS } from './driveInSigns'
 
 // Tonight's cars (their shapes are in DriveInCarShapes.js) and everyone in
 // them: parked, they rock on their springs as folks shift about, a dome light
@@ -32,18 +33,6 @@ const LIVERIES = [
     ['#4f8fd0', '#f0ebe0', '#2a5688', '#e8e2d2'], ['#dfa83c', '#f4efe2', '#8a5a1c', '#f0e2ba'], ['#7a2a4a', '#efe6d8', '#5a1c34', '#e2c8b8'], ['#2f6a46', '#f1ece0', '#22482f', '#dccfa8'],
 ]
 const STYLES = ['sedan', 'wagon', 'convertible', 'sedan', 'sedan', 'convertible', 'wagon', 'wagon', 'sedan', 'sedan']
-
-// The screen's light caught in the glass: soft diagonal bands, as emission.
-const glassSheen = () => paintedTexture('drivein-glass-sheen', 128, (context, size) => {
-    context.fillStyle = '#000000'
-    context.fillRect(0, 0, size, size)
-    context.filter = 'blur(6px)'
-    context.fillStyle = 'rgba(255,255,255,0.55)'
-    context.beginPath(); context.moveTo(size * 0.1, size); context.lineTo(size * 0.35, size); context.lineTo(size * 0.75, 0); context.lineTo(size * 0.5, 0); context.fill()
-    context.fillStyle = 'rgba(255,255,255,0.3)'
-    context.beginPath(); context.moveTo(size * 0.45, size); context.lineTo(size * 0.52, size); context.lineTo(size * 0.92, 0); context.lineTo(size * 0.85, 0); context.fill()
-    context.filter = 'none'
-})
 
 // Which of the sheet's plates each car has (carFinish.js).
 const plates = PLATES.map((_, index) => {
@@ -63,7 +52,7 @@ function carMaterials() {
         timber: finishMaterial({ map: woodTexture() }),
         people: finishMaterial({ map: null, finish: 'cloth', detail: { mottle: 0.06, grime: 0.05, chips: 0, rust: 0, bump: 0.05 } }),
         glass: new THREE.MeshStandardMaterial({ color: '#6d8294', roughness: 0.03, metalness: 0.9, transparent: true, opacity: 0.24,
-            envMap: env, envMapIntensity: 2.6, depthWrite: false, emissive: '#7d90aa', emissiveMap: glassSheen(), emissiveIntensity: 0.3 }),
+            envMap: env, envMapIntensity: 2.6, depthWrite: false, emissive: '#7d90aa', emissiveMap: SIGNS.texture, emissiveIntensity: 0.3 }),
         lights: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
         snow: snowMaterial(),
     }
@@ -78,6 +67,12 @@ const FINISHES = {
     tyre: ['rubber', '#101113'], white: ['rubber', '#ece8df'], rim: ['paint', 0], cap: ['cap', new THREE.Color('#e4e9ee').multiplyScalar(1.5)],
 }
 
+// Glass, and where on the sheet of signs the light caught in it is (driveInSigns.js).
+const panes = new WeakMap()
+const sheened = shape => {
+    if (!panes.has(shape)) panes.set(shape, SIGNS.fit(shape.clone(), 'sheen'))
+    return panes.get(shape)
+}
 // (Cars further off are drawn plainer.)
 const CELLS = [0.03, 0.06]
 const REACHES = [7, 15]
@@ -94,7 +89,7 @@ function buildCars(cars) {
     const add = (finish, shape, matrix, color, bind) => {
         // Everything solid is one batch, however it shines (the wood apart: it wears the fence's own picture).
         const material = isFinish(finish) && finish !== 'timber' ? 'solid' : finish
-        const geometry = isFinish(finish) ? finished(shape, finish) : shape
+        const geometry = isFinish(finish) ? finished(shape, finish) : finish === 'glass' ? sheened(shape) : shape
         if (!byMaterial.has(material)) byMaterial.set(material, [])
         const list = byMaterial.get(material)
         waiting.push({ material, id: list.length, bind })
