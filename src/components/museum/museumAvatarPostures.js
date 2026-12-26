@@ -122,7 +122,7 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
                 next = Math.max(next, 1 + 2.4 * random() * habits.patience)
                 if (current && !leaving) leaving = true
             } else clock += delta
-            strength = damp(strength, amount, amount < strength ? 14 : 5, delta)
+            strength = damp(strength, amount, amount < strength ? 8 : 5, delta)
             if (want && current && state.name !== want) leaving = true
             if (!current && amount >= 0.5 && (want || clock > next)) {
                 state.name = want ?? choose()

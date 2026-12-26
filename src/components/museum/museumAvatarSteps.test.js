@@ -179,8 +179,9 @@ describe('planted feet', () => {
             steps.update(1 / 60, 1, { standing: 1 - striding, vx: speed, vz: 0, cycle })
             root.updateMatrixWorld(true)
             ;['Left', 'Right'].forEach((side, index) => {
-                const foot = at(bones[side + 'Foot'])
-                const low = foot.y < .13
+                // The ball of the foot: the ankle rolls on over it.
+                const foot = at(bones[side + 'ToeBase'])
+                const low = foot.y < .032
                 if (low && before[index]) {
                     const moved = Math.hypot(foot.x - previous[index].x, foot.z - previous[index].z)
                     dragged += moved
@@ -192,6 +193,70 @@ describe('planted feet', () => {
         }
         expect(dragged).toBeLessThan(.1)
         expect(worst).toBeLessThan(.02)
+    })
+
+    it('point where they point however far the heel is kicked up behind', () => {
+        const { root, scene, bones, pose } = rig()
+        const steps = createMuseumAvatarSteps(scene, pose, bones, 1)
+        const flat = bones.LeftFoot.quaternion.clone()
+        const across = new Vector3()
+        let turned = 0
+        let before = null
+        for (let frame = 0; frame < 60; frame += 1) {
+            root.position.z += 0.05
+            steps.clear()
+            // Swinging behind: the toe goes down past the vertical and comes back.
+            const pitch = 1.9 * Math.sin(Math.PI * frame / 60)
+            bones.LeftLeg.quaternion.setFromAxisAngle(new Vector3(1, 0, 0), pitch)
+            bones.LeftFoot.quaternion.copy(flat)
+            root.updateMatrixWorld(true)
+            steps.update(1 / 60, 1, { standing: 0, vz: 3, cycle: frame / 60 })
+            root.updateMatrixWorld(true)
+            across.set(1, 0, 0).transformDirection(bones.LeftFoot.matrixWorld)
+            if (before) turned = Math.max(turned, across.angleTo(before))
+            before = across.clone()
+        }
+        expect(turned).toBeLessThan(0.15)
+    })
+
+    it('hold the hips up steadily over straight legs through small shifts of weight', () => {
+        const { root, scene, bones, pose } = rig()
+        const steps = createMuseumAvatarSteps(scene, pose, bones, 1)
+        const { x, y } = bones.Hips.position
+        let before = null
+        let jolt = 0
+        for (let frame = 0; frame < 300; frame += 1) {
+            steps.clear()
+            // A clip that stands on slightly bent knees, and now and then sways a little.
+            bones.Hips.position.set(x + (frame % 50 < 4 ? 0.004 : 0), y - 0.03, 0)
+            steps.update(1 / 60, 1)
+            root.updateMatrixWorld(true)
+            const height = at(bones.Hips).y
+            if (before !== null && frame > 100) jolt = Math.max(jolt, Math.abs(height - before))
+            before = height
+        }
+        expect(jolt).toBeLessThan(0.002)
+    })
+
+    it('do not skim the floor on their way to where they step', () => {
+        const { root, scene, bones, pose } = rig()
+        const steps = createMuseumAvatarSteps(scene, pose, bones, 1)
+        const floor = at(bones.LeftToeBase).y
+        const before = []
+        let skimmed = 0
+        for (let frame = 0; frame < 120; frame += 1) {
+            root.rotation.y = Math.min(1.6, frame / 60 * 2.4)
+            steps.clear()
+            steps.update(1 / 60, 1)
+            root.updateMatrixWorld(true)
+            for (const [index, side] of ['Left', 'Right'].entries()) {
+                const toe = at(bones[side + 'ToeBase'])
+                if (before[index] && toe.y < floor + 0.01 && before[index].y < floor + 0.01) skimmed += Math.hypot(toe.x - before[index].x, toe.z - before[index].z)
+                before[index] = toe
+            }
+        }
+        expect(steps.state.steps).toBeGreaterThan(2)
+        expect(skimmed).toBeLessThan(0.06)
     })
 
     it('are set down differently by two visitors in the same model', () => {
