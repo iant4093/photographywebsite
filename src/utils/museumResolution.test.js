@@ -416,16 +416,33 @@ describe('museumMeasuredDpr', () => {
         expect(museumMeasuredDpr(profile, () => 60)).toBe(0.8)
     })
 
-    it('is never raised again during the visit, only lowered', () => {
-        const controller = createMuseumResolutionController({ ...profile, desktop: true })
-        expect(controller.settle(1.2)).toBe(1.2)
-        let now = 0
-        let changed = null
-        for (let index = 0; index < 4000 && changed === null; index += 1) {
+    const visit = (controller, gpuMs, frames = 6000) => {
+        const changes = []
+        for (let index = 0, now = 0; index < frames; index += 1) {
             now += 1000 / 120
-            controller.recordGpu(2)
-            changed = controller.sample(now)
+            controller.recordGpu(gpuMs(changes.at(-1)))
+            const changed = controller.sample(now)
+            if (changed !== null) changes.push(changed)
         }
-        expect(changed).toBeNull()
+        return changes
+    }
+
+    it('is not raised for a little more during the visit', () => {
+        const controller = createMuseumResolutionController({ ...profile, desktop: true })
+        expect(controller.settle(1.4, 4.8)).toBe(1.4)
+        expect(visit(controller, () => 1)).toEqual([])
+        expect(controller.settle(1.2, 4.8)).toBe(1.2)
+        expect(visit(controller, () => 4.6)).toEqual([])
+    })
+
+    it('goes up once, and all the way, where a busy moment spoilt the measurement', () => {
+        const controller = createMuseumResolutionController({ ...profile, desktop: true })
+        expect(controller.settle(0.8, 4.8)).toBe(0.8)
+        expect(visit(controller, () => 1.2)).toEqual([1.5])
+        const slower = createMuseumResolutionController({ ...profile, desktop: true })
+        slower.settle(0.8, 4.8)
+        const changes = visit(slower, () => 2.4)
+        expect(changes).toHaveLength(1)
+        expect(changes[0]).toBeCloseTo(0.8 * Math.sqrt(2), 1)
     })
 })
