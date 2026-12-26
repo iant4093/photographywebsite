@@ -3,9 +3,12 @@ import { useLayoutEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { GLSL_NOISE, seeded } from '../kit'
-import { NEON_GLSL, neonGeometry } from './DriveInRooftopNeon'
+import { neonGeometry } from './DriveInRooftopNeon'
 import { prefersReducedMotion } from './roomLife'
 import { ROOM_GUST, roomWindUniform } from './roomWind'
+import { film, filmMaterial } from './filmLooks'
+import { pointMaterial } from './pointLooks'
+import { withNormals } from './shaderFamily'
 
 // What moves in both the Starlight Drive-In and the Neon Rooftop: strings of
 // bulbs and bunting swinging in the wind, neon tubes that hum and stutter,
@@ -18,22 +21,6 @@ import { ROOM_GUST, roomWindUniform } from './roomWind'
 // that travel; each bulb hangs from it with a swing of its own, and pennants
 // flap. `swing`: how far below that line, the strand's phase, and the way
 // across it (x, z); `hang`: how far below the wire, and a phase.
-const SWAY = /* glsl */`
-${ROOM_GUST}
-attribute vec4 swing; attribute vec3 hang;
-uniform float time; uniform float wind;
-vec3 swayed(vec3 p) {
-    float gust = 0.16 + 0.95 * roomGust(p.xz, museumAmbientTime);
-    float angle = wind * gust * (0.2 + 0.24 * sin(time * 1.55 + swing.y) + 0.07 * sin(time * 3.7 + swing.y * 2.3 + swing.x * 6.0));
-    p.xz += swing.zw * sin(angle) * swing.x;
-    p.y += (1.0 - cos(angle)) * swing.x;
-    float own = angle * 0.8 + wind * gust * (0.3 * sin(time * 3.1 + hang.y) + 0.14 * sin(time * 5.3 + hang.y * 1.7));
-    // Cloth ripples down its length.
-    own += hang.z * wind * (0.3 * gust + (0.16 + 0.3 * gust) * sin(time * 6.5 + hang.y - hang.x * 9.0));
-    p.xz += swing.zw * sin(own) * hang.x;
-    p.y += (1.0 - cos(own)) * hang.x;
-    return p;
-}`
 
 const catenary = (a, b, sag, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - Math.sin(Math.PI * t) * sag, a[2] + (b[2] - a[2]) * t]
 
@@ -132,7 +119,7 @@ function stringGeometry(strands) {
     }
     const strings = build(mesh, [['position', 3], ['normal', 3], ['color', 4], ['swing', 4], ['hang', 3]])
     strings.setIndex(mesh.index)
-    return { strings, halos: build(points, [['position', 3], ['color', 4], ['swing', 4], ['hang', 3]]) }
+    return { strings: film(strings), halos: build(points, [['position', 3], ['color', 4], ['swing', 4], ['hang', 3]]) }
 }
 
 // `light` (a THREE.Color, changed in place) is how lit cloth is; with a
@@ -144,42 +131,8 @@ export function LightStrings({ strands, name, halo = 0.75, opacity = 0.8, wind =
         const uniforms = { museumAmbientTime: roomWindUniform, time: { value: 0 }, wind: { value: calm ? 0 : wind }, level: { value: 1 }, light: { value: light ?? new THREE.Color(0.4, 0.4, 0.45) }, scale: { value: 400 }, halo: { value: halo }, opacity: { value: opacity } }
         return {
             uniforms,
-            string: new THREE.ShaderMaterial({
-                uniforms, side: THREE.DoubleSide, toneMapped: false,
-                vertexShader: /* glsl */`attribute vec4 color; varying vec4 vColour; varying float vFacing; varying float vShade; ${SWAY}
-                void main() {
-                    vec4 mv = modelViewMatrix * vec4(swayed(position), 1.0);
-                    vec3 n = normalize(normalMatrix * normal);
-                    vFacing = abs(dot(n, normalize(-mv.xyz)));
-                    vShade = 0.75 + 0.45 * sin(time * 6.5 + hang.y - hang.x * 9.0) * hang.z;
-                    vColour = color;
-                    gl_Position = projectionMatrix * mv;
-                }`,
-                fragmentShader: /* glsl */`uniform float level; uniform vec3 light; varying vec4 vColour; varying float vFacing; varying float vShade;
-                void main() {
-                    // alpha: 0 wire, 0.5 cloth, 1 glass.
-                    vec3 colour = vColour.a < 0.25 ? vColour.rgb : vColour.a < 0.75 ? vColour.rgb * light * vShade
-                        : mix(vColour.rgb * 0.75, mix(vColour.rgb, vec3(1.0, 0.97, 0.9), 0.75) * 1.25, vFacing * vFacing) * (0.07 + 0.93 * level);
-                    gl_FragColor = vec4(colour, 1.0);
-                    #include <colorspace_fragment>
-                }`,
-            }),
-            halo: new THREE.ShaderMaterial({
-                uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
-                vertexShader: /* glsl */`attribute vec4 color; uniform float scale; uniform float halo; varying vec3 vColour; ${SWAY}
-                void main() {
-                    vec4 mv = modelViewMatrix * vec4(swayed(position), 1.0);
-                    vColour = color.rgb;
-                    gl_Position = projectionMatrix * mv;
-                    gl_PointSize = halo * scale / max(0.4, -mv.z);
-                }`,
-                fragmentShader: /* glsl */`uniform float level; uniform float opacity; varying vec3 vColour;
-                void main() {
-                    float a = pow(max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0), 1.7);
-                    gl_FragColor = vec4(vColour, a * opacity * level);
-                    #include <colorspace_fragment>
-                }`,
-            }),
+            string: filmMaterial('string', uniforms, { solid: true }),
+            halo: pointMaterial('strand', uniforms, { blending: THREE.AdditiveBlending }),
         }
     }, [halo, opacity, wind, light])
     useLayoutEffect(() => () => { strings.dispose(); halos.dispose() }, [strings, halos])
@@ -209,40 +162,8 @@ export function NeonSign({ sign, position, rotation, grid = null, order = 0, spi
         const uniforms = { time: { value: 0 }, level: { value: 1 }, calm: { value: prefersReducedMotion() ? 1 : 0 }, spill: { value: spill } }
         return {
             uniforms,
-            tube: new THREE.ShaderMaterial({
-                uniforms, toneMapped: false, vertexColors: true,
-                vertexShader: /* glsl */`attribute vec2 cell; uniform float time; uniform float calm; uniform float level; varying vec3 vColour; varying float vLevel; varying vec3 vNormalView; varying vec3 vView; ${NEON_GLSL}
-                void main() {
-                    vColour = color; vLevel = neonLevel(time, cell.x, cell.y, calm) * level;
-                    vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = normalize(-mv.xyz); vNormalView = normalize(normalMatrix * normal);
-                    gl_Position = projectionMatrix * mv;
-                }`,
-                fragmentShader: /* glsl */`varying vec3 vColour; varying float vLevel; varying vec3 vNormalView; varying vec3 vView;
-                void main() {
-                    float facing = clamp(dot(normalize(vNormalView), normalize(vView)), 0.0, 1.0);
-                    // Burning gas: white-hot down the middle, its own colour toward the glass.
-                    vec3 lit = mix(vColour * 1.15, vec3(1.0, 0.97, 0.98), smoothstep(0.45, 0.95, facing) * 0.85);
-                    // Out: coated grey glass with a glint along its edge.
-                    vec3 glass = mix(vec3(0.05, 0.05, 0.06) + vColour * 0.07, vec3(0.32, 0.33, 0.38), pow(1.0 - facing, 3.0) * 0.6);
-                    gl_FragColor = vec4(mix(glass, lit, vLevel), 1.0);
-                    #include <colorspace_fragment>
-                }`,
-            }),
-            halo: new THREE.ShaderMaterial({
-                uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, vertexColors: true,
-                polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
-                vertexShader: /* glsl */`attribute vec2 cell; attribute vec2 corner; uniform float time; uniform float calm; uniform float level; varying vec3 vColour; varying float vLevel; varying vec2 vCorner; ${NEON_GLSL}
-                void main() {
-                    vColour = color; vCorner = corner; vLevel = neonLevel(time, cell.x, cell.y, calm) * level;
-                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-                }`,
-                fragmentShader: /* glsl */`uniform float spill; varying vec3 vColour; varying float vLevel; varying vec2 vCorner;
-                void main() {
-                    vec2 fall = max(vec2(0.0), 1.0 - vCorner * vCorner);
-                    gl_FragColor = vec4(vColour, fall.x * fall.x * fall.y * fall.y * vLevel * spill);
-                    #include <colorspace_fragment>
-                }`,
-            }),
+            tube: filmMaterial('tube', uniforms, { solid: true }),
+            halo: filmMaterial('spill', uniforms, { blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
         }
     }, [spill])
     useLayoutEffect(() => () => { tubes.dispose(); halos.dispose() }, [tubes, halos])
@@ -255,7 +176,7 @@ export function NeonSign({ sign, position, rotation, grid = null, order = 0, spi
     }, [grid, order, materials])
     useFrame(({ clock }) => { materials.uniforms.time.value = clock.elapsedTime })
     return <group position={position} rotation={rotation}>
-        <mesh geometry={halos} material={materials.halo} renderOrder={2} />
+        <mesh geometry={withNormals(halos)} material={materials.halo} renderOrder={2} />
         <mesh geometry={tubes} material={materials.tube} />
     </group>
 }
@@ -278,33 +199,7 @@ export function Moths({ lamps, each = 9 }) {
         result.setAttribute('seed', new THREE.Float32BufferAttribute(seed, 4))
         return result
     }, [lamps, each])
-    const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 }, scale: { value: 400 } }, transparent: true, depthWrite: false,
-        vertexShader: /* glsl */`attribute vec4 seed; uniform float time; uniform float scale; varying float vWing; varying float vLit;
-        void main() {
-            float t = time * (1.1 + seed.w * 0.9);
-            float a = t * (2.2 + seed.x * 1.6) * (seed.y > 0.5 ? 1.0 : -1.0) + seed.z * 40.0 + 0.9 * sin(t * 3.7 + seed.x * 30.0);
-            float far = 0.22 + 0.34 * seed.y + 0.9 * pow(0.5 + 0.5 * sin(t * 0.43 + seed.x * 50.0), 6.0);
-            vec3 p = position + vec3(cos(a) * far, -0.12 - 0.3 * seed.z + 0.22 * sin(t * 2.9 + seed.z * 20.0) + 0.05 * sin(t * 11.0 + seed.y * 9.0), sin(a) * far);
-            vWing = abs(sin(time * 31.0 + seed.x * 60.0));
-            vLit = 1.0 / (1.0 + far * far * 2.2);
-            vec4 mv = modelViewMatrix * vec4(p, 1.0);
-            gl_Position = projectionMatrix * mv;
-            gl_PointSize = 0.12 * scale / max(0.6, -mv.z) + 1.0;
-        }`,
-        fragmentShader: /* glsl */`varying float vWing; varying float vLit;
-        void main() {
-            // Two wings that close to a sliver.
-            vec2 p = (gl_PointCoord - 0.5) * 2.0;
-            p.x = abs(p.x) / (0.25 + 0.75 * vWing);
-            float wing = 1.0 - smoothstep(0.75, 1.0, length((p - vec2(0.42, -0.08)) * vec2(1.5, 1.7 + p.x)));
-            float body = 1.0 - smoothstep(0.6, 1.0, length(p * vec2(5.0, 1.5)));
-            float a = max(wing, body);
-            if (a < 0.05) discard;
-            gl_FragColor = vec4(mix(vec3(0.95, 0.86, 0.7), vec3(0.4, 0.33, 0.26), body) * (0.35 + 0.8 * vLit), a);
-            #include <colorspace_fragment>
-        }`,
-    }), [])
+    const material = useMemo(() => pointMaterial('moths', { time: { value: 0 }, scale: { value: 400 } }), [])
     useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     useFrame(({ clock, gl }) => {
         material.uniforms.time.value = clock.elapsedTime * (REDUCED ? 0.3 : 1)

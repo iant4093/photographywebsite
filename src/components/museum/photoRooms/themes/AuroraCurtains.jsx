@@ -47,7 +47,8 @@ function ribbons() {
 const VERTEX = /* glsl */`
 attribute vec4 middle; attribute vec3 shape;
 uniform float time;
-varying vec2 vAt; varying float vSeed; varying float vStrength; varying float vEdge;
+varying vec2 vAt; varying float vSeed; varying float vStrength; varying float vEdge; varying float vBroad;
+${GLSL_NOISE}
 // Where the ribbon runs at u: slow broad bends, smaller folds that drift along it, and a quick ripple.
 vec2 run(float u) {
     float s = shape.y;
@@ -71,6 +72,8 @@ void main() {
     // (Kept with its sign, and worked out per pixel: across a fold it passes
     // through nothing, smoothly however sharply the ribbon turns back.)
     vEdge = (sight.x * on.y - sight.y * on.x) / ${(0.002 * 2 * ACROSS).toFixed(2)};
+    // (The broad rays are wide enough to be worked out a column at a time.)
+    vBroad = kitNoise(vec3(u * 26.0 + s, time * 0.09, s));
     vAt = position.xy; vSeed = s; vStrength = shape.z;
     vec4 clip = projectionMatrix * viewMatrix * vec4(p + vec3(cameraPosition.x, 0.0, cameraPosition.z), 1.0);
     gl_Position = clip;
@@ -78,7 +81,7 @@ void main() {
 
 const FRAGMENT = /* glsl */`
 uniform float time; uniform float level; uniform float flare;
-varying vec2 vAt; varying float vSeed; varying float vStrength; varying float vEdge;
+varying vec2 vAt; varying float vSeed; varying float vStrength; varying float vEdge; varying float vBroad;
 ${GLSL_NOISE}
 void main() {
     float u = vAt.x; float v = vAt.y;
@@ -86,7 +89,7 @@ void main() {
     float facing = min(abs(vEdge), 1.0);
     float edge = 1.15 * smoothstep(0.0, 0.8, facing) / (0.42 + facing);
     // Rays: fine shivering ones inside broad ones, each its own height.
-    float broad = kitNoise(vec3(u * 26.0 + vSeed, time * 0.09, vSeed));
+    float broad = vBroad;
     float rays = kitNoise(vec3(u * 120.0 + sin(time * 0.2 + u * 9.0) * 1.5, time * 0.35, vSeed + 3.0));
     float fine = kitNoise(vec3(u * 420.0, time * 0.9, vSeed + 8.0));
     float reach = 0.3 + 0.75 * broad * (0.55 + 0.45 * rays);

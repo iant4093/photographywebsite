@@ -111,7 +111,7 @@ export function PopcornMachine({ frame, local, envMap, scope, active }) {
         glass: new THREE.MeshStandardMaterial({ color: '#e4eef4', roughness: 0.04, metalness: 0.6, transparent: true, opacity: 0.2,
             envMap, envMapIntensity: 1.8, depthWrite: false }),
         kernel: new THREE.MeshStandardMaterial({ color: '#fff2c8', emissive: '#ffb04a', emissiveIntensity: 0.32, roughness: 0.85, flatShading: true }),
-        warmth: glowSprite('#ffc46a', 1.4),
+        warmth: glowSprite('#ffc46a', 1.6),
     }), [envMap])
     const geometries = useMemo(() => ({ kernel: new THREE.IcosahedronGeometry(0.017, 0), unit: new THREE.BoxGeometry(1, 1, 1) }), [])
     useLayoutEffect(() => () => {

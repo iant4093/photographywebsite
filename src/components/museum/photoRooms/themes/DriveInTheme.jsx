@@ -3,11 +3,13 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { boughTexture, firGeometry, grassTuft, grassTuftTexture, leafClumpTexture, leafyGeometry, treeMaterial } from './treeCards'
-import { box, glowPointsMaterial, partsBuilder, transform } from './DriveInRooftopParts'
+import { box, partsBuilder, transform } from './DriveInRooftopParts'
+import { Motes } from './Motes'
+import { haloMaterial } from './pointLooks'
 import { Batched, GlowPoints, GlowSprites, Merged } from './DriveInRooftopMerged'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
-import { Glow, Instances, LightBeam, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
+import { Glow, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -18,6 +20,7 @@ import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
 import { driveInSeason, prebuildSeason } from './seasonRooms'
 import { dressedFirs, driveInWinter, prebuildDriveInWinter } from './driveInSnow'
+import { marksMaterial } from './groundMarks'
 import { bareTree } from './winterTrees'
 import DriveInLife from './DriveInLife'
 import { ArrivingCar, Cars } from './DriveInCars'
@@ -30,6 +33,9 @@ import { DRIVE_IN_ARC_Z, DRIVE_IN_ARRIVAL_ROUTE, DRIVE_IN_BAY_XS, DRIVE_IN_BINS,
     DRIVE_IN_LAMPS, DRIVE_IN_MARQUEE, DRIVE_IN_POLES, DRIVE_IN_ROWS, DRIVE_IN_TABLES, DRIVE_IN_TOWER as TOWER, driveInArcPoint, fitSignLine } from '../../../../utils/museumDriveInLot'
 import { prefersReducedMotion, useHappenings, useSeason } from './roomLife'
 import { SEASON, crownFor, paleTexture } from './forestSeasons'
+import { Shaft } from './Shaft'
+import { Instances } from './Placed'
+import { RoomShaders } from './RoomShaders'
 import './roomSounds'
 
 // What happens on its own (DriveInLife.jsx, and the late arrival in DriveInCars.jsx).
@@ -319,18 +325,6 @@ const lotDetailTexture = (cars, puddles) => paintedTexture(`drivein-lot-detail5-
     for (const puddle of puddles) soft(puddle.x, puddle.z, puddle.rx * 1.5, puddle.rz * 1.5, 'rgba(12,13,16,0.16)')
 }, { color: false })
 
-// The lot's marks as a stain over the tarmac's own light: twice what is there
-// times this, so 0.5 leaves it be. (Lit in their own right they cost as much
-// again as the tarmac, over the whole lot.) `base` is the tarmac they were painted for.
-const marksMaterial = map => new THREE.ShaderMaterial({
-    uniforms: { map: { value: map }, base: { value: new THREE.Vector3(0.4, 0.385, 0.355) } },
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform sampler2D map; uniform vec3 base; varying vec2 vUv;
-        void main() { vec4 mark = texture2D(map, vUv); gl_FragColor = vec4(0.5 * (1.0 - mark.a + mark.rgb / base), 1.0); }`,
-    blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-    transparent: true, depthWrite: false, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
-})
-
 const grassTexture = () => paintedTexture('drivein-grass', 512, (context, size, random) => speckle(context, size, random, {
     base: '#17210f', flecks: ['#223116', '#0f170a', '#2b3b1a', '#1b2812'], blotches: [['rgba(8,12,5,0.6)', 30, 60]], count: 18000,
 }), { repeat: [60, 60] })
@@ -372,15 +366,13 @@ const screenPanelTexture = () => paintedTexture('drivein-screen-panel', 512, (co
 
 
 
-const puddleAlpha = () => paintedTexture('drivein-puddle-alpha-soft', 128, (context, size) => {
+const puddleAlpha = () => paintedTexture('drivein-puddle-rim', 128, (context, size) => {
     const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-    gradient.addColorStop(0, '#ffffff')
-    gradient.addColorStop(0.4, '#d8d8d8')
-    gradient.addColorStop(0.75, '#606060')
-    gradient.addColorStop(1, '#000000')
+    for (const [at, alpha] of [[0, 1], [0.4, 0.85], [0.75, 0.376], [1, 0]]) gradient.addColorStop(at, `rgba(255, 255, 255, ${alpha})`)
+    context.clearRect(0, 0, size, size)
     context.fillStyle = gradient
     context.fillRect(0, 0, size, size)
-}, { color: false })
+})
 
 // ------------------------------------------------------------------- screen
 
@@ -390,8 +382,7 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
         { tile: 1.6, stain: ['#5a3624', 0.4] }), [])
     const panel = useMemo(() => {
         const map = screenPanelTexture()
-        return new THREE.MeshStandardMaterial({ map, roughness: 0.9, emissive: '#2a2c30',
-            emissiveIntensity: 0.55, emissiveMap: map })
+        return new THREE.MeshStandardMaterial({ map, roughness: 0.9, emissive: '#2a2c30', emissiveIntensity: 0.46 })
     }, [])
     const [x, y, z] = screen.position
     const panelWidth = 18
@@ -451,9 +442,9 @@ function ScreenTower({ screen, photo, portal, reelStart, life }) {
             <group position={[0, 0, 0.03]}><LeaderOverlay width={screen.width} height={screen.height} reelStart={reelStart} /></group>
         </group>
         <group ref={light}>
-            <Glow position={[x, y, z + 0.6]} color={photo?.tint ?? '#ffffff'} size={30} opacity={0.2} softness={2.6} />
+            <Glow position={[x, y, z - 0.6]} color={photo?.tint ?? '#ffffff'} size={28} opacity={0.2} softness={2.4} />
             {/* Haze lit by the picture, low over the lot in front of it. */}
-            <Glow position={[x, 1.6, z + 6]} color={photo?.tint ?? '#ffffff'} size={26} opacity={0.08} softness={2.8} />
+            <Glow position={[x, 1.6, z + 6]} color={photo?.tint ?? '#ffffff'} size={23} opacity={0.08} softness={2.4} />
         </group>
     </group>
 }
@@ -740,7 +731,7 @@ function Marquee({ position, rotationY, title }) {
     }, [position, rotationY])
     const bulbGeometry = useMemo(() => new THREE.SphereGeometry(0.055, 8, 6), [])
     const on = useMemo(() => [0, 1, 2].map(() => new THREE.MeshBasicMaterial({ color: '#ffe7a8', toneMapped: false })), [])
-    const haloMaterials = useMemo(() => [0, 1, 2].map(() => glowPointsMaterial(0.75, 0.9)), [])
+    const haloMaterials = useMemo(() => [0, 1, 2].map(() => haloMaterial(0.75, 0.9)), [])
     const filament = useMemo(() => ({ hot: new THREE.Color('#fff0c0'), cold: new THREE.Color('#4a2c12') }), [])
     const reduced = useMemo(() => prefersReducedMotion(), [])
     const star = useRef(null)
@@ -816,7 +807,7 @@ function LampPosts({ lamps }) {
 function PicnicArea({ tables }) {
     const parts = useMemo(() => {
         const map = woodTexture()
-        const wood = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.7] }) })
+        const wood = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }) })
         const legGeometry = new THREE.BoxGeometry(0.08, 0.83, 0.08)
         return [
             { geometry: new THREE.BoxGeometry(1.9, 0.06, 0.78), material: wood, local: [[0, 0.76, 0, 0]] },
@@ -896,7 +887,7 @@ function Puddles({ puddles, mirrored }) {
         return result
     }, [])
     const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#163838', roughness: 0.06, metalness: 1, envMap: nightEnvironment(), envMapIntensity: mirrored ? 0.25 : 0.9, // (The mirror laid over them brings the sky.)
-        alphaMap: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [mirrored])
+        map: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [mirrored])
     const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.012, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
     return <Instances geometry={geometry} material={material} items={items} />
 }
@@ -1152,8 +1143,8 @@ function ProjectorBeam({ target, radius, reelStart, life }) {
         beams.current?.children.forEach((child, index) => { child.material.uniforms.opacity.value = (index ? 0.16 : 0.3) * level })
     })
     return <group ref={beams}>
-        <LightBeam from={PROJECTOR_PORT} to={target} radiusFrom={0.25} radiusTo={radius * 0.3} color="#fff1d6" opacity={0.3} melt={0.45} />
-        <LightBeam from={PROJECTOR_PORT} to={target} radiusFrom={0.12} radiusTo={radius * 0.2} color="#fff6e6" opacity={0.16} melt={0.45} />
+        <Shaft from={PROJECTOR_PORT} to={target} radiusFrom={0.25} radiusTo={radius * 0.3} color="#fff1d6" opacity={0.3} melt={0.45} />
+        <Shaft from={PROJECTOR_PORT} to={target} radiusFrom={0.12} radiusTo={radius * 0.2} color="#fff6e6" opacity={0.16} melt={0.45} />
     </group>
 }
 
@@ -1210,7 +1201,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <Surroundings quality={quality} lot={lot} />
         <ScreenTower screen={world.screen} photo={photo} portal={portal} reelStart={reelStart} life={life} />
         <ProjectorBeam target={beamTarget} radius={Math.hypot(world.screen.width, world.screen.height)} reelStart={reelStart} life={life} />
-        <Particles kind="dust" count={quality === 'high' ? 480 : 180} low={[-6, 3, -40]} high={[6, 8.5, -4]} size={0.045} speed={0.5}
+        <Motes kind="dust" count={quality === 'high' ? 480 : 180} low={[-6, 3, -40]} high={[6, 8.5, -4]} size={0.045} speed={0.5}
             color="#fff2d8" opacity={0.55} seed={11} />
         <ProjectionTower reelStart={reelStart} scope={world} active={visible} stucco={stucco} />
         <ConcessionStand scope={world} active={visible} stucco={stucco} />
@@ -1230,17 +1221,18 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <LightStrings name="bunting" strands={BUNTING} light={life.cloth} wind={1.5} />
         {!season.snow && <Moths lamps={quality === 'high' ? LAMP_HEADS : LAMP_HEADS.slice(0, 3)} />}
         {/* Fat and onions: the kitchen's fan breathes over the roof. */}
-        <Particles kind="ember" wind={0.8} count={quality === 'high' ? 46 : 20} low={[8.6, 4.5, 3.6]} high={[9.1, 8.2, 4.1]} size={0.9} speed={0.4} color="#8a7a78" opacity={0.2} additive={false} seed={15} />
+        <Motes kind="ember" wind={0.8} count={quality === 'high' ? 46 : 20} low={[8.6, 4.5, 3.6]} high={[9.1, 8.2, 4.1]} size={0.9} speed={0.4} color="#8a7a78" opacity={0.2} additive={false} seed={15} />
         {!season.snow && <>
-            <Particles kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -46]} high={[19, 2.4, -28]} size={0.12}
+            <Motes kind="firefly" count={quality === 'high' ? 90 : 36} low={[-19, 0.3, -38.5]} high={[19, 2.4, -26]} size={0.12}
                 speed={0.6} color="#d8ff7a" colorB="#9dff6a" seed={5} />
-            <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -4]} size={0.11}
+            <Motes kind="firefly" count={quality === 'high' ? 40 : 16} low={[-24, 0.3, -30]} high={[-19, 2.0, -4]} size={0.11}
                 speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={6} />
-            <Particles kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -4]} size={0.11}
+            <Motes kind="firefly" count={quality === 'high' ? 40 : 16} low={[19, 0.3, -30]} high={[24, 2.0, -4]} size={0.11}
                 speed={0.5} color="#d8ff7a" colorB="#b6ff6a" seed={7} />
         </>}
-        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} />}
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} />}
+        {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} />}
+        {winter && <WinterGround photo={photo} screen={world.screen} winter={winter} light={theme.light.sunPosition} visible={visible} />}
+        <RoomShaders />
     </group>
 }
 

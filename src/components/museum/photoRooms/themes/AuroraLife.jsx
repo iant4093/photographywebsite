@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { glowTexture, seeded, surfaceDetail } from '../kit'
+import { seeded, surfaceDetail } from '../kit'
 import { playMuseumSound } from '../../museumSound'
 import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, swell, useDaylight, useHappenings, useRoomLights } from './roomLife'
 import { DriftField, HappeningLoop } from './SkyLife'
@@ -10,6 +10,9 @@ import { AURORA_FOX_PATH } from './auroraStarshipParts'
 import { createAnimal, foxShapes, poseFox } from './forestAnimals'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { usePuffs } from './roomAmbience'
+import { haloMaterial } from './pointLooks'
+import { filmMaterial, filmPlane, flatMaterial } from './filmLooks'
+import { withNormals } from './shaderFamily'
 import './roomSounds'
 
 // The Aurora Tundra comes alive. It is always night here, but the visitor's
@@ -80,10 +83,10 @@ function Flurry({ state, quality, visible }) {
         control.on = state.live && state.progress > 0.05 && state.progress < 0.85
     })
     return <group>
-        <DriftField control={control} count={quality === 'high' ? 3200 : 1200} low={[-20, 0, -40]} high={[20, 9, 3]} wind={[4.5, -1.3, 1.2]} size={0.11}
+        <DriftField control={control} count={quality === 'high' ? 3200 : 1200} low={[-20, 0, -30]} high={[20, 9, 3]} wind={[4.5, -1.3, 1.2]} size={0.11}
             color="#ffffff" colorB="#d8ecff" opacity={0.95} seed={91} />
         {/* Spindrift: snow lifted off the crust, skating low over the ground. */}
-        <DriftField control={control} count={quality === 'high' ? 900 : 300} low={[-20, 0.02, -40]} high={[20, 0.7, 3]} wind={[6, 0, 1.5]} size={0.05}
+        <DriftField control={control} count={quality === 'high' ? 900 : 300} low={[-20, 0.02, -31]} high={[20, 0.7, 3]} wind={[6, 0, 1.5]} size={0.05}
             color="#eef8ff" opacity={0.8} seed={92} />
         <HappeningLoop control={control} kind="room-gust" position={[0, 2, -12]} reach={40} visible={visible} />
     </group>
@@ -179,26 +182,14 @@ function Fox({ state }) {
 
 // ------------------------------------------------------------------ a meteor shower
 
-const STREAK_FRAGMENT = /* glsl */`
-uniform float opacity; varying vec2 vUv;
-void main() {
-    float across = abs(vUv.y - 0.5) * 2.0;
-    float a = pow(vUv.x, 2.2) * smoothstep(mix(0.12, 1.0, vUv.x), 0.0, across);
-    a += smoothstep(0.94, 1.0, vUv.x) * smoothstep(1.0, 0.0, across) * 0.8;
-    gl_FragColor = vec4(vec3(0.85, 0.95, 1.0) * 1.8, a * opacity);
-}`
 const METEORS = 10
 const SHOWER = 44
 // The shower's radiant: high in the north-east, above the mountains.
 const RADIANT = { yaw: -0.5, elevation: 0.95 }
 
 function MeteorShower({ state, reduced }) {
-    const geometry = useMemo(() => new THREE.PlaneGeometry(1, 1).translate(-0.5, 0, 0), [])
-    const materials = useMemo(() => Array.from({ length: METEORS }, () => new THREE.ShaderMaterial({
-        uniforms: { opacity: { value: 0 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: STREAK_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-    })), [])
+    const geometry = useMemo(() => filmPlane().translate(-0.5, 0, 0), [])
+    const materials = useMemo(() => Array.from({ length: METEORS }, () => filmMaterial('streak', { opacity: { value: 0 } }, { blending: THREE.AdditiveBlending })), [])
     useEffect(() => () => { geometry.dispose(); materials.forEach(material => material.dispose()) }, [geometry, materials])
     const meshes = useRef([])
     const plan = useRef({ start: -1, meteors: [] })
@@ -291,17 +282,17 @@ function FestiveBulbs() {
         result.setAttribute('color', new THREE.Float32BufferAttribute(colourList, 3))
         const lines = new THREE.BufferGeometry()
         lines.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3))
-        return { geometry: result, wire: lines }
+        return { geometry: result, wire: withNormals(lines) }
     }, [])
-    const material = useMemo(() => new THREE.PointsMaterial({ size: 0.85, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity: 0.95,
-        depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), [])
+    const material = useMemo(() => haloMaterial(0.85, 0.95), [])
+    const cord = useMemo(() => flatMaterial('#0b0805', 1, { solid: true }), [])
     // Weathered spruce poles.
     const pole = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#3a2c20', roughness: 0.9 }), 'wood', { scale: 8 }), [])
-    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose(); pole.dispose() }, [geometry, wire, material, pole])
+    useEffect(() => () => { geometry.dispose(); wire.dispose(); material.dispose(); cord.dispose(); pole.dispose() }, [geometry, wire, material, cord, pole])
     useFrame(({ clock }) => { material.opacity = 0.8 + 0.15 * Math.sin(clock.elapsedTime * 0.9) })
     return <group>
         <points geometry={geometry} material={material} frustumCulled={false} renderOrder={4} />
-        <lineSegments geometry={wire}><lineBasicMaterial color="#1a1612" /></lineSegments>
+        <lineSegments geometry={wire} material={cord} />
         {/* A pole between the tent and the igloo, and a stick pushed into the igloo's top. */}
         <mesh material={pole} position={[-11.4, 1.15, -17.2]}><cylinderGeometry args={[0.035, 0.045, 2.3, 8]} /></mesh>
         <mesh material={pole} position={[-9.72, 2.33, -15.15]}><cylinderGeometry args={[0.02, 0.025, 0.5, 6]} /></mesh>

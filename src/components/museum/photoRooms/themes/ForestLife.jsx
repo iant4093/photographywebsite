@@ -15,6 +15,8 @@ import {
 import { Flare } from './roomAmbienceParts'
 import { detailed } from './roomSurfaces'
 import { bead, createAnimal, doeShapes, feathered, foxShapes, poseDoe, poseFox, skin, whole } from './forestAnimals'
+import { Motes } from './Motes'
+import { filmMaterial, filmPlane } from './filmLooks'
 import './roomAmbienceSounds'
 
 // Firefly Glade through the day and the year, and what wanders through it:
@@ -256,26 +258,13 @@ function Owl({ life, active, sky }) {
 
 // Meteors streaking through the canopy gap: thin glowing quads laid along
 // their path and turned to face the visitor.
-const METEOR_FRAGMENT = /* glsl */`
-uniform float opacity; varying vec2 vUv;
-void main() {
-float along = vUv.x;
-float core = exp(-pow((vUv.y - 0.5) * 7.0, 2.0));
-float a = pow(along, 2.6) * core * opacity;
-gl_FragColor = vec4(mix(vec3(0.6, 0.75, 1.0), vec3(1.0, 0.97, 0.9), along) * (1.0 + 2.0 * smoothstep(0.92, 1.0, along)), a);
-}`
-
 const METEORS = 6
 
 function Meteors({ life, sky }) {
     const group = useRef(null)
     const meshes = useRef([])
-    const geometry = useMemo(() => new THREE.PlaneGeometry(1, 1).translate(-0.5, 0, 0), [])
-    const materials = useMemo(() => Array.from({ length: METEORS }, () => new THREE.ShaderMaterial({
-        uniforms: { opacity: { value: 0 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: METEOR_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide,
-    })), [])
+    const geometry = useMemo(() => filmPlane().translate(-0.5, 0, 0), [])
+    const materials = useMemo(() => Array.from({ length: METEORS }, () => filmMaterial('meteor', { opacity: { value: 0 } }, { blending: THREE.AdditiveBlending })), [])
     useLayoutEffect(() => () => { geometry.dispose(); materials.forEach(material => material.dispose()) }, [geometry, materials])
     const work = useMemo(() => ({ head: new THREE.Vector3(), dir: new THREE.Vector3(), toCamera: new THREE.Vector3(), side: new THREE.Vector3(),
         along: new THREE.Vector3() }), [])
@@ -322,28 +311,11 @@ function Meteors({ life, sky }) {
 }
 
 // A rainbow over the far trees after a passing sun-shower.
-const RAINBOW_FRAGMENT = /* glsl */`
-uniform float opacity; varying vec3 vLocal;
-vec3 band(float x) {
-return clamp(vec3(abs(x * 6.0 - 3.0) - 1.0, 2.0 - abs(x * 6.0 - 2.0), 2.0 - abs(x * 6.0 - 4.0)), 0.0, 1.0);
-}
-void main() {
-float r = length(vLocal.xy);
-float x = clamp((r - 0.9) / 0.1, 0.0, 1.0);
-float edge = smoothstep(0.0, 0.18, x) * smoothstep(1.0, 0.82, x);
-float foot = smoothstep(-0.05, 0.35, vLocal.y);
-gl_FragColor = vec4(band(x) * edge * foot * opacity, 1.0);
-}`
-
 function Rain({ life, sky, active }) {
     const rain = useRef(null)
     const bow = useRef(null)
     const rainMaterial = useRef(null)
-    const bowMaterial = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { opacity: { value: 0 } },
-        vertexShader: 'varying vec3 vLocal; void main(){ vLocal = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: RAINBOW_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide,
-    }), [])
+    const bowMaterial = useMemo(() => filmMaterial('rainbow', { opacity: { value: 0 } }, { blending: THREE.AdditiveBlending }), [])
     useLayoutEffect(() => () => bowMaterial.dispose(), [bowMaterial])
     const marks = useRef({})
     useFrame(() => {
@@ -364,7 +336,7 @@ function Rain({ life, sky, active }) {
     })
     return <>
         <group ref={rain} visible={false}>
-            <Particles kind="rain" wind={0.7} count={900} low={[-16, 0, -32]} high={[16, 13, 2]} size={0.24} speed={7} color="#d4e0ec" opacity={0.42} seed={77} />
+            <Motes kind="rain" wind={0.7} count={900} low={[-16, 0, -28]} high={[16, 13, 2]} size={0.24} speed={7} color="#d4e0ec" opacity={0.42} seed={77} />
         </group>
         <mesh ref={bow} material={bowMaterial} position={[-34, -22, -138]} rotation={[0, 0.24, 0]} scale={96} visible={false} renderOrder={-5} frustumCulled={false}>
             <ringGeometry args={[0.9, 1, 128, 1, 0, Math.PI]} />
@@ -519,14 +491,14 @@ function Seasons({ season, quality, sky, leavesRef }) {
 
 function seasonal(season, many) {
     if (season.leaves) {
-        return <FallingLeaves count={Math.round(260 * many)} low={[-13, 0, -32]} high={[13, 11, -2]} size={0.16} fall={0.85} rest={12} color="#e07a2a" colorB="#b8401e" seed={91} />
+        return <FallingLeaves count={Math.round(260 * many)} low={[-13, 0, -28]} high={[13, 11, -2]} size={0.16} fall={0.85} rest={12} color="#e07a2a" colorB="#b8401e" seed={91} />
     }
     if (season.blossom) {
-        return <FallingLeaves count={Math.round(200 * many)} low={[-13, 0, -32]} high={[13, 9, -2]} size={0.075} fall={0.55} rest={8} color="#fbe0ea" colorB="#ffffff" shape="petal" seed={92} />
+        return <FallingLeaves count={Math.round(200 * many)} low={[-13, 0, -28]} high={[13, 9, -2]} size={0.075} fall={0.55} rest={8} color="#fbe0ea" colorB="#ffffff" shape="petal" seed={92} />
     }
     if (season.snow) {
         // Not additive, so the flakes still show white against a bright day sky.
-        return <Particles kind="snow" wind={1.4} count={Math.round(600 * many)} low={[-15, 0, -34]} high={[15, 12, 2]} size={0.19} speed={0.45} additive={false}
+        return <Motes kind="snow" wind={1.4} count={Math.round(600 * many)} low={[-15, 0, -28]} high={[15, 12, 2]} size={0.19} speed={0.45} additive={false}
             color="#f4f8ff" opacity={0.85} seed={93} />
     }
     return null
