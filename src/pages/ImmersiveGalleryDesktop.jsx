@@ -967,7 +967,8 @@ function sharePrograms(root) {
 
 // The start screen's panel, laid out (unseen) from the first render on, in the
 // camera's own terms: -1 to 1 across and up. A little is taken off its edges.
-const UNSEEN = Object.freeze({ visibility: 'hidden' })
+// (Not by its visibility: with motion reduced, that reached its words frames after itself.)
+const UNSEEN = Object.freeze({ opacity: 0 })
 function museumStartPanel() {
     const box = document.querySelector('.museum-entry-panel')?.getBoundingClientRect()
     if (!box?.width) return null
@@ -6745,7 +6746,8 @@ export default function ImmersiveGalleryDesktop() {
 
     useEffect(() => {
         if (!sceneReady) return undefined
-        const timer = window.setTimeout(() => setSceneVeilVisible(false), 160)
+        // (Once it has faded: .museum-loading--scene.)
+        const timer = window.setTimeout(() => setSceneVeilVisible(false), 480)
         return () => window.clearTimeout(timer)
     }, [sceneReady])
 
@@ -7245,7 +7247,7 @@ export default function ImmersiveGalleryDesktop() {
             </Suspense>}
             {/* Laid out from the start, so that what it will cover can wait (museumStartPanel). */}
             {!locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump && (
-                <div className="museum-entry-panel" style={sceneReady ? undefined : UNSEEN}>
+                <div className="museum-entry-panel" style={sceneReady ? undefined : UNSEEN} inert={!sceneReady}>
                     <span className="museum-entry-number">The virtual archive</span>
                     <h1>{wing || activeRoomId ? 'Gallery paused' : 'Enter the gallery'}</h1>
                     <p>

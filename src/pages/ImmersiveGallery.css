@@ -34,6 +34,12 @@
   pointer-events: none;
 }
 
+/* Its words go the moment the start panel is there: only the dark fades, or the
+   two titles stood over each other. */
+.museum-loading--leaving > * {
+  visibility: hidden;
+}
+
 .museum-loading--scene h1 {
   margin-bottom: 0.8rem;
 }
