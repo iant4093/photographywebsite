@@ -1800,9 +1800,10 @@ function WokenOctopus({ active }) {
 function EntranceDetails({ theme, brass, active }) {
     // Obstacles 13 pedestal, 14 anchor.
     const [pedestal, anchor] = [theme.obstacles[13], theme.obstacles[14]]
-    const compass = useMemo(() => new THREE.MeshStandardMaterial({ map: compassTexture(), alphaTest: 0.5, roughness: 0.4, metalness: 0.15,
+    // (Their edges are see-through rather than cut: so they wear the tank's glass's shader, not one of their own. Laid before the shadows and pools of light on them.)
+    const compass = useMemo(() => new THREE.MeshStandardMaterial({ map: compassTexture(), transparent: true, roughness: 0.4, metalness: 0.15,
         polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), [])
-    const mosaic = useMemo(() => new THREE.MeshStandardMaterial({ map: octopusMosaicTexture(), alphaTest: 0.5, roughness: 0.68, metalness: 0,
+    const mosaic = useMemo(() => new THREE.MeshStandardMaterial({ map: octopusMosaicTexture(), transparent: true, roughness: 0.68, metalness: 0,
         polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 }), []) // (Steeper than the pools of light on the floor (MuseumDecals), it cut through them.)
     const jar = useMemo(() => new THREE.MeshStandardMaterial({ color: '#dff6ff', transparent: true, opacity: 0.18, roughness: 0.05, depthWrite: false }), [])
     const coral = useMemo(() => staghornGeometry(13), [])
@@ -1835,9 +1836,9 @@ function EntranceDetails({ theme, brass, active }) {
         .map(([r, y]) => new THREE.Vector2(r, y)), 32), [])
     useLayoutEffect(() => () => { link.dispose(); anchorGeometry.dispose(); jarGeometry.dispose(); pedestalGeometry.dispose(); coral.dispose() }, [link, anchorGeometry, jarGeometry, pedestalGeometry, coral])
     return <group>
-        <mesh material={compass} position={[0, 0.009, -6.6]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.5, 48]} /></mesh>
+        <mesh material={compass} renderOrder={-2} position={[0, 0.009, -6.6]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[1.5, 48]} /></mesh>
         {/* The great mosaic, before the photo. */}
-        <mesh material={mosaic} position={[0, 0.009, -14.9]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[3.5, 48]} /></mesh>
+        <mesh material={mosaic} renderOrder={-2} position={[0, 0.009, -14.9]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[3.5, 48]} /></mesh>
         <WokenOctopus active={active} />
         <group position={[pedestal.position[0], 0, pedestal.position[2]]}>
             <mesh geometry={pedestalGeometry} material={brass} />
