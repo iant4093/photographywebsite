@@ -14,7 +14,7 @@ import { benchGeometry, chairGeometries, consoleBody, consoleFittings, crateGeom
     deckPaint, pylonGeometry, shuttleClearance, stagePanels, toolChestGeometry } from './starshipParts'
 import { asteroidGeometry, keysTexture, passingTraffic, shipModel, SPACE } from './starshipDisplays'
 import { coreMaterial, hologramMaterial, keyLampMaterial, rimMaterial, ringsMaterial, runwayMaterial, scanOverlayMaterial, scanPingMaterial, screenMaterial, stationHoloMaterial, tableMaterial, tunnelMaterial, worldMaterial } from './starshipShaders'
-import { bothSides, clearOfFog, RoomPaint } from './roomPaint'
+import { bothSides, clearOfFog, glassy, RoomPaint } from './roomPaint'
 import { Hologram, Pieces, Specks } from './RoomPieces'
 import { prefersReducedMotion, useHappenings, useSeason } from './roomLife'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
@@ -678,8 +678,8 @@ function lightStripGeometry() {
 
 function Hull({ theme }) {
     const { hull, hullDark, frame, structure, cyan, amber, red, panelLight } = materials()
-    const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#9cc8ff', transparent: true, opacity: 0.07, roughness: 0.04, metalness: 0.95, envMapIntensity: 0.4,
-        depthWrite: false }), [])
+    const glass = useMemo(() => glassy(new THREE.MeshStandardMaterial({ color: '#9cc8ff', transparent: true, opacity: 0.07, roughness: 0.04, metalness: 0.95, envMapIntensity: 0.4,
+        depthWrite: false })), [])
     const { solid, panes, ribs, ceiling } = useMemo(() => {
         const solidParts = []
         const paneParts = []
@@ -863,7 +863,7 @@ function Stations({ scope, active, drive, life }) {
     })
     const desk = useMemo(() => {
         const texture = keysTexture()
-        return new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.7, roughness: 0.62, metalness: 0 })
+        return glassy(new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.7, roughness: 0.62, metalness: 0 }))
     }, [])
     const keys = useMemo(() => keyLampMaterial(desk.map), [desk])
     const cushion = useMemo(() => {
@@ -1254,7 +1254,7 @@ function Foreground() {
             context.fillRect(0, 0, 256, 256)
             for (let y = 10; y < 246; y += 18) { context.fillStyle = '#3fd8ff'; context.fillRect(14, y, 228, 8) }
         })
-        return new THREE.MeshStandardMaterial({ color: '#1a1f26', metalness: 0.1, roughness: 0.85, emissiveMap: texture, emissive: '#5fdcff', emissiveIntensity: 0.6 })
+        return glassy(new THREE.MeshStandardMaterial({ color: '#1a1f26', metalness: 0.1, roughness: 0.85, emissiveMap: texture, emissive: '#5fdcff', emissiveIntensity: 0.6 }))
     }, [])
     const ring = useRef(null)
     // It swings to a bearing, listens a while, and swings to the next: heavy, so it starts slowly and overruns.
@@ -1390,7 +1390,7 @@ function ExitWall() {
             for (let k = 0; k < uv.count; k += 1) uv.setXY(k, (cell % 2 + uv.getX(k)) / 2, 1 - (Math.floor(cell / 2) + 1 - uv.getY(k)) / 8)
             return plane
         }))),
-        glass: new THREE.MeshStandardMaterial({ color: '#bfe2ff', transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.6, depthWrite: false }),
+        glass: glassy(new THREE.MeshStandardMaterial({ color: '#bfe2ff', transparent: true, opacity: 0.18, roughness: 0.05, metalness: 0.6, depthWrite: false })),
         keypad: new RoomPaint({ map: keypadTexture(), toneMapped: false }) }), [])
     useEffect(() => () => {
         for (const item of [parts.locker, parts.cabinet.frame, parts.cabinet.bottle, parts.cabinet.glass, parts.glass, parts.keypad, parts.helmetPaint, parts.helmetFit, parts.visor, parts.lamp,

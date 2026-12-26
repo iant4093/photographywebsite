@@ -4,7 +4,6 @@ import { Matrix4 } from 'three'
 import { shareRoomPrograms } from './photoRooms/sharePrograms'
 import { compileInSlices, museumSceneTextures } from './museumCompileSlices'
 import { museumVisitorStandIns } from './museumVisitorPrograms'
-import { createGraphicsPace } from './photoRooms/graphicsPace'
 import { createRoomWarmer } from './photoRooms/roomWarmer'
 
 // The marker a photo room mounts beside its theme once the theme is built.
@@ -68,7 +67,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             if (visitors.current) target.add(visitors.current.group)
             target.userData.prepareShadows?.(gl, target)
             next.warmer = createRoomWarmer(gl, target, arrival, { shadows: () => target.userData.warmShadows?.(gl, target) ?? true, linked: () => next.compiled })
-            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled, pace: createGraphicsPace(gl) }).then(() => {
+            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled }).then(() => {
                 if (cancelled) return
                 next.compiled = true
                 requestFrames(2)

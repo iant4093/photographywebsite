@@ -72,6 +72,24 @@ export function loadOf(list, space, weight) {
 const pictureBytes = gl => texture => (gl.properties?.get(texture).__version === texture.version ? 0 : weightOf(texture))
 const weightOf = ({ image, generateMipmaps }) => (image?.width ?? 0) * (image?.height ?? 0) * (generateMipmaps ? 5.4 : 4)
 
+// ---------------------------------------------------------------- the first draws
+
+// The dearest shaders first: what is drawn while somebody still stands at the
+// print is not left for the passage, and what is left there is light. (By what
+// three writes for each kind, and the length of what is written here.)
+function dearness(material) {
+    if (material.isMeshStandardMaterial) return material.onBeforeCompile === THREE.Material.prototype.onBeforeCompile ? 60 : 85
+    return material.isShaderMaterial ? 15 + material.fragmentShader.length / 180 : 15
+}
+export function dearestFirst(scene) {
+    const objects = []
+    scene.traverse(object => {
+        if (!object.isMesh && !object.isPoints && !object.isSprite && !object.isLine) return
+        objects.push([Math.max(0, ...[object.material].flat().filter(Boolean).map(dearness)), object])
+    })
+    return objects.sort(([a], [z]) => z - a).map(([, object]) => object)
+}
+
 // ---------------------------------------------------------------- the warmer
 
 // `shadows()` draws some of the shadow map and says when it is all there;
@@ -86,13 +104,15 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
     let loaded = false
     return {
         picture(texture) { pictures.push(texture) },
-        // Once a frame until it says true. `hurried`: somebody is waiting for
-        // the room, so all that is left goes as fast as it can.
-        step({ hurried = false } = {}) {
+        // Once a frame until it says true. `line`: how much may be owed at once,
+        // one while somebody looks or flies, and every frame is seen; two where
+        // they are waiting for the room. `hurried`: they are, so shapes go up
+        // with their draws, whatever they weigh.
+        step({ line = 1, hurried = false } = {}) {
+            if (pace.behind(line)) return false
             if (hurried) {
                 for (const texture of pictures.splice(0, 3)) gl.initTexture(texture)
             } else {
-                if (pace.behind()) return false
                 if (loaded) space = Math.min(MOST, Math.max(LEAST, pace.waits > 1 ? space / 2 : pace.waits ? space : space * 2))
                 loaded = false
                 shapes ??= shapesToSend(scene)
@@ -120,7 +140,7 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
                 pace.mark()
                 return false
             }
-            draw ??= museumWarmDraw(scene, view, { gl, settled: linked })
+            draw ??= museumWarmDraw(scene, view, { gl, settled: linked, objects: dearestFirst(scene) })
             const done = draw(gl)
             if (draw.fresh) pace.mark()
             return done && !pictures.length

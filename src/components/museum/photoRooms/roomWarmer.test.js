@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRoomWarmer, loadOf, shapesToSend } from './roomWarmer'
+import { createRoomWarmer, dearestFirst, loadOf, shapesToSend } from './roomWarmer'
 
 const warm = vi.hoisted(() => ({ steps: 0, needed: 2 }))
 vi.mock('../museumCompileSlices', () => ({ museumWarmDraw: () => {
@@ -40,12 +40,12 @@ describe('getting a room ready', () => {
         expect(shapesToSend(scene)).toHaveLength(1)
         expect(gl.autoClear).toBe(true)
     })
-    it('waits for the graphics side, but not when somebody is waiting for the room', () => {
+    it('waits for the graphics side: one owed in the passage, two where somebody is waiting', () => {
         const gl = renderer()
-        const warmer = createRoomWarmer(gl, room([1]), null, { pace: { ...steady(), behind: () => true } })
+        const warmer = createRoomWarmer(gl, room([1]), null, { pace: { ...steady(), behind: line => line < 2 } })
         for (let frame = 0; frame < 10; frame += 1) expect(warmer.step()).toBe(false)
         expect(gl.render).not.toHaveBeenCalled()
-        expect([1, 2, 3].map(() => warmer.step({ hurried: true }))).toEqual([false, false, true])
+        expect([1, 2, 3].map(() => warmer.step({ line: 2, hurried: true }))).toEqual([false, false, true])
     })
     it('takes bigger loads where they are taken in stride, smaller where they are not', () => {
         const quick = renderer()
@@ -56,6 +56,17 @@ describe('getting a room ready', () => {
         run(slow, 3)
         expect(quick.sent).toEqual([1, 2, 4, 5])
         expect(Math.max(...slow.sent.slice(1))).toBe(0.5)
+    })
+    it('draws the dearest shaders first, and leaves nothing out', () => {
+        const scene = new THREE.Scene()
+        const worked = Object.assign(new THREE.MeshStandardMaterial(), { onBeforeCompile() {} })
+        const add = (name, material) => scene.add(Object.assign(new THREE.Mesh(undefined, material), { name }))
+        add('sign', new THREE.MeshBasicMaterial())
+        add('lit', new THREE.MeshStandardMaterial())
+        add('glow', new THREE.ShaderMaterial({ fragmentShader: 'void main() {}' }))
+        add('metal', worked)
+        add('screens', new THREE.ShaderMaterial({ fragmentShader: ' '.repeat(16000) }))
+        expect(dearestFirst(scene).map(object => object.name)).toEqual(['screens', 'metal', 'lit', 'glow', 'sign'])
     })
     it('takes at least one, and stops at what does not fit', () => {
         const list = [5, 1, 1]

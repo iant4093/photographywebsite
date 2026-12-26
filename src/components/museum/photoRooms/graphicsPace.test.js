@@ -34,6 +34,21 @@ describe('keeping pace with the graphics side', () => {
         }
         expect(context.fenceSync).toHaveBeenCalledTimes(1)
     })
+    it('lets one wait in line behind the one being done, never two', () => {
+        const { context, gl } = renderer()
+        const done = new Set()
+        context.fenceSync = vi.fn(() => ({ id: context.fenceSync.mock.calls.length }))
+        context.getSyncParameter = vi.fn(({ id }) => (done.has(id) ? context.SIGNALED : 0))
+        const pace = createGraphicsPace(gl)
+        pace.mark()
+        expect([pace.behind(2), pace.behind()]).toEqual([false, true])
+        pace.mark()
+        expect(pace.behind(2)).toBe(true)
+        done.add(1)
+        expect([pace.behind(2), pace.behind()]).toEqual([false, true])
+        done.add(2)
+        expect(pace.behind()).toBe(false)
+    })
     it('does without where there is nothing to ask', () => {
         const pace = createGraphicsPace({ getContext: () => ({}) })
         pace.mark()

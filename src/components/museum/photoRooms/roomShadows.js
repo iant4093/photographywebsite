@@ -208,9 +208,19 @@ export function createRoomShadows(sun) {
             scene.traverse(object => { if (object.isLight) shown.push(object) })
             shown.forEach(object => object.layers.enable(SHADOW_LAYER))
             scene.visible = true
+            // What is never culled `blind` would draw in full, a new shader for
+            // each kind, all in this frame: for this once it is, like the rest.
+            // (Where its bounds are not known yet it may miss this map; it is
+            // in the next, drawn as the room is shown.)
+            const uncut = shown.filter(object => object.isMesh && !object.frustumCulled).map(object => [object, object.boundingSphere])
+            for (const [object] of uncut) object.frustumCulled = true
             try {
                 gl.render(scene, blind)
             } finally {
+                for (const [object, bounds] of uncut) {
+                    object.frustumCulled = false
+                    if (object.isInstancedMesh) object.boundingSphere = bounds
+                }
                 scene.visible = visible
                 shown.forEach(object => object.layers.disable(SHADOW_LAYER))
             }

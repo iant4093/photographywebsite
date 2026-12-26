@@ -90,6 +90,15 @@ export function clearOfFog(material) {
     return material
 }
 
+// What is lit and see-through, and what is lit, solid and has a picture that
+// glows, by one shader: the glass has a glow of no strength, and the solid
+// thing is written as it is, which is what three does for it anyway.
+export function glassy(material) {
+    material.emissiveMap ??= whiteDot()
+    if (!material.transparent) material.blending = THREE.NoBlending
+    return material
+}
+
 function turned(geometry) {
     const flat = geometry.index ? geometry.toNonIndexed() : geometry.clone()
     for (const attribute of Object.values(flat.attributes)) {

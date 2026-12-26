@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { bothSides, clearOfFog, insideOut, RoomPaint } from './roomPaint'
+import { bothSides, clearOfFog, glassy, insideOut, RoomPaint } from './roomPaint'
 import { oneShader } from './roomShaders'
 
 // What three keys a program by, of all that these differ in.
@@ -48,6 +48,15 @@ describe('clearOfFog', () => {
         far.onBeforeCompile(shader)
         shader.uniforms.fogNear.value = 5
         expect(shader.uniforms.fogNear.value).toBeGreaterThan(1e6)
+    })
+})
+
+describe('glassy', () => {
+    it('makes one shader of a window and a lit desk, and leaves both as they look', () => {
+        const [pane, desk] = [glassy(new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.2 })), glassy(new THREE.MeshStandardMaterial({ emissiveMap: new THREE.Texture(), emissive: '#ffffff' }))]
+        const kind = material => [Boolean(material.emissiveMap), !material.transparent && material.blending === THREE.NormalBlending].join()
+        expect(kind(pane)).toBe(kind(desk))
+        expect([pane.emissive.getHex(), pane.blending, desk.transparent]).toEqual([0, THREE.NormalBlending, false])
     })
 })
 
