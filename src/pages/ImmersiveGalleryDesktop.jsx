@@ -11,7 +11,7 @@ import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhoto
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
 import { MuseumPhotoRoom, preloadMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
-import { createMuseumRoundedBox } from '../utils/museumPlainGeometry'
+import { boundGeometry, createMuseumRoundedBox } from '../utils/museumPlainGeometry'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createMuseumRoomRunnerGeometry, createMuseumRugAtlas, layMuseumRunnerCarpet, museumHallCarpetTexture } from '../utils/museumRugs'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../utils/museumAmbient'
@@ -1660,8 +1660,7 @@ function BakedIrradianceFloor({
         floor.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
         floor.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
         floor.setIndex(indices)
-        floor.computeBoundingBox()
-        floor.computeBoundingSphere()
+        boundGeometry(floor)
         return floor
     }, [depth, fixtures, mode, occluders, skylights, width, worldX, worldY, worldZ])
 

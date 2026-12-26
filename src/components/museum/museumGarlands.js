@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { boughTexture, leafClumpTexture, treeMaterial } from './photoRooms/themes/treeCards'
 import { layeredIndex } from '../../utils/museumLayers'
-import { joinGeometries } from '../../utils/museumPlainGeometry'
+import { boundGeometry, joinGeometries } from '../../utils/museumPlainGeometry'
 import { seeded } from './photoRooms/kit'
 
 // Greenery to dress the museum with, for whichever season it is: fir with
@@ -34,8 +34,7 @@ function fillTone(array, first, count, { r, g, b }) {
 export const merged = parts => {
     const all = joinGeometries(parts.map(part => [part]))
     parts.forEach(part => part.dispose())
-    all.computeBoundingSphere()
-    return all
+    return boundGeometry(all)
 }
 
 // The same length of garland at each of `places`, as one geometry.
@@ -76,8 +75,7 @@ export function copied(entries) {
     all.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
     all.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     all.setAttribute('color', new THREE.BufferAttribute(color, 3))
-    all.computeBoundingSphere()
-    return all
+    return boundGeometry(all)
 }
 
 // Lights ([x, y, z, x, y, z ...]) at each of `places`.

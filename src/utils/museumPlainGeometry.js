@@ -48,6 +48,35 @@ export function joinGeometries(parts) {
     return joined
 }
 
+// The box and the ball round a geometry, as three works them out.
+export function boundGeometry(geometry) {
+    const at = geometry.attributes.position.array
+    let [x0, y0, z0, x1, y1, z1] = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
+    for (let corner = 0; corner < at.length; corner += 3) {
+        const x = at[corner]
+        const y = at[corner + 1]
+        const z = at[corner + 2]
+        if (x < x0) x0 = x
+        if (x > x1) x1 = x
+        if (y < y0) y0 = y
+        if (y > y1) y1 = y
+        if (z < z0) z0 = z
+        if (z > z1) z1 = z
+    }
+    const [cx, cy, cz] = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]
+    let farthest = 0
+    for (let corner = 0; corner < at.length; corner += 3) {
+        const x = at[corner] - cx
+        const y = at[corner + 1] - cy
+        const z = at[corner + 2] - cz
+        const away = x * x + y * y + z * z
+        if (away > farthest) farthest = away
+    }
+    geometry.boundingBox = new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1))
+    geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), Math.sqrt(farthest))
+    return geometry
+}
+
 export function placePoints(array, start, end, m) {
     for (let at = start; at < end; at += 3) {
         const [x, y, z] = [array[at], array[at + 1], array[at + 2]]

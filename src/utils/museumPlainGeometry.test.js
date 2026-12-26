@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { describe, expect, it } from 'vitest'
-import { createMuseumRoundedBox, joinGeometries } from './museumPlainGeometry'
+import { boundGeometry, createMuseumRoundedBox, joinGeometries } from './museumPlainGeometry'
 
 const farthest = (a, b) => a.reduce((worst, value, index) => Math.max(worst, Math.abs(value - b[index])), 0)
 
@@ -16,6 +16,16 @@ describe('geometry in plain arithmetic', () => {
                 expect(farthest(ours.attributes[name].array, theirs.attributes[name].array)).toBeLessThan(2e-4)
             }
         }
+    })
+
+    it('puts the same box and ball round a geometry', () => {
+        const [ours, theirs] = [0, 1].map(() => new THREE.TorusGeometry(1, 0.3, 9, 14).translate(3, -2, 7))
+        boundGeometry(ours)
+        theirs.computeBoundingBox()
+        theirs.computeBoundingSphere()
+        expect(ours.boundingBox.min.distanceTo(theirs.boundingBox.min) + ours.boundingBox.max.distanceTo(theirs.boundingBox.max)).toBeLessThan(1e-6)
+        expect(ours.boundingSphere.radius).toBeCloseTo(theirs.boundingSphere.radius, 6)
+        expect(ours.boundingSphere.center.distanceTo(theirs.boundingSphere.center)).toBeLessThan(1e-6)
     })
 
     it('joins indexed and unindexed pieces where three would have put them', () => {

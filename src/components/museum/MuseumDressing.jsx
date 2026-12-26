@@ -22,7 +22,7 @@ import { loadMuseumFigures, useMuseumFigures } from '../../utils/museumFigures'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
 import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
-import { createMuseumRoundedBox, joinGeometries } from '../../utils/museumPlainGeometry'
+import { boundGeometry, createMuseumRoundedBox, joinGeometries } from '../../utils/museumPlainGeometry'
 import { museumHallSconcePlacements } from '../../utils/museumSupport'
 import { BENCH_PALETTES, createMuseumRugGeometry, museumHallCarpetTexture, MUSEUM_HALL_CARPET } from '../../utils/museumRugs'
 import { MUSEUM_DIMENSIONS, museumHallEndSconces } from '../../utils/museumLayout'
@@ -418,7 +418,7 @@ function SalonRugs({ benches, texture, sight = null }) {
             return { x, z, rx: 1.4, rz: 2.6, near: add(createMuseumRugGeometry([entry])), far: add(createMuseumRugGeometry([entry], false)) }
         })
         const merged = joinGeometries(parts)
-        merged.computeBoundingSphere()
+        boundGeometry(merged)
         return { geometry: merged, show: layeredIndex(merged, spans, museumTouch() ? 6 : 13) }
     }, [benches])
     useEffect(() => () => geometry.dispose(), [geometry])
@@ -552,7 +552,7 @@ function DisplayBatch({ displays, materials, hall = false }) {
             }
             if (!parts.length) return [surface, null]
             const geometry = joinGeometries(parts.map(part => [part]))
-            geometry.computeBoundingSphere()
+            boundGeometry(geometry)
             return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 3.4 : 9) }]
         }))
     }, [displays, hall])

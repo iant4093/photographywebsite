@@ -1,4 +1,4 @@
-import { createMuseumRoundedBox, joinGeometries } from './museumPlainGeometry'
+import { boundGeometry, createMuseumRoundedBox, joinGeometries } from './museumPlainGeometry'
 import * as THREE from 'three'
 
 export const BENCH_PALETTES = [
@@ -296,9 +296,7 @@ export function createMuseumRoomRunnerGeometry(room, centerX, length) {
     }
     const merge = parts => {
         if (!parts.length) return null
-        const merged = joinGeometries(parts.map(part => [part]))
-        merged.computeBoundingSphere()
-        return merged
+        return boundGeometry(joinGeometries(parts.map(part => [part])))
     }
     return { fabric: merge(fabric), edges: merge(edges) }
 }

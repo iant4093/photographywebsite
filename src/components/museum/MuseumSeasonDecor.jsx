@@ -19,11 +19,7 @@ import MuseumGlows from './MuseumGlows'
 export function Hung({ name = 'museum-garlands', look, build, lit = true, sight = null }) {
     const group = useRef(null)
     const { green, trim, glow } = useMemo(() => build(), [build])
-    const box = useMemo(() => {
-        const all = new THREE.Box3()
-        for (const { geometry } of [green, trim]) all.union(new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position')))
-        return all
-    }, [green, trim])
+    const box = useMemo(() => green.geometry.boundingBox.clone().union(trim.geometry.boundingBox), [green, trim])
     const materials = garlandMaterials(look)
     useEffect(() => () => { green.geometry.dispose(); trim.geometry.dispose(); glow.dispose() }, [green, trim, glow])
     useFrame(({ camera }) => {
