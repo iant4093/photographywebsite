@@ -7,6 +7,7 @@ import * as THREE from 'three'
 const RIM = 10
 const POINTS = RIM + 1
 const COLOUR = '#16110d'
+const SWATCH = new THREE.PlaneGeometry(0.01, 0.01)
 
 // Across, from the middle of a patch to its rim; up, how dark it is.
 function makeFalloff() {
@@ -26,13 +27,19 @@ function makeFalloff() {
 let material = null
 const around = Array.from({ length: RIM }, (_, index) => [Math.cos(index / RIM * Math.PI * 2), Math.sin(index / RIM * Math.PI * 2)])
 
-// Also worn, unseen, by something in every visitor, so that a room made ready
-// for them (museumVisitorPrograms) has the shader for what lies beneath them too.
-export function museumGroundShadowMaterial() {
+function shade() {
     material ??= new THREE.MeshBasicMaterial({ color: COLOUR, map: makeFalloff(), transparent: true, depthWrite: false })
     return material
 }
-export const GROUND_SHADOW_SWATCH = new THREE.PlaneGeometry(0.01, 0.01)
+
+// A scrap of it, never seen: every visitor carries one, so that a room made
+// ready for them (museumVisitorPrograms) has the shader for what lies beneath them too.
+export function museumGroundShadowSwatch() {
+    const swatch = new THREE.Mesh(SWATCH, shade())
+    swatch.name = 'ground-shadow-swatch'
+    swatch.visible = false
+    return swatch
+}
 
 export function createMuseumGroundShadows(people = 24) {
     const most = people * 8
@@ -45,8 +52,10 @@ export function createMuseumGroundShadows(people = 24) {
     }
     geometry.setAttribute('position', position)
     geometry.setAttribute('uv', uv)
+    // Nothing here is lit, but a shape without normals gets a shader of its own.
+    geometry.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from({ length: most * POINTS * 3 }, (_, slot) => (slot % 3 === 1 ? 127 : 0)), 3, true))
     geometry.setIndex(new THREE.BufferAttribute(index, 1))
-    const mesh = new THREE.Mesh(geometry, museumGroundShadowMaterial())
+    const mesh = new THREE.Mesh(geometry, shade())
     mesh.name = 'ground-shadows'
     mesh.frustumCulled = false
     mesh.raycast = () => {}

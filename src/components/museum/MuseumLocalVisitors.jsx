@@ -23,7 +23,7 @@ import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThr
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
 import MuseumVisitorAvatar from './MuseumVisitorAvatar'
 import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
-import { createMuseumGroundShadows, GROUND_SHADOW_SWATCH, museumGroundShadowMaterial } from './museumGroundShadows'
+import { createMuseumGroundShadows, museumGroundShadowSwatch } from './museumGroundShadows'
 import { restMuseumObject } from './museumAvatarRest'
 import { createMuseumViewing, MUSEUM_VIEWING, showMuseumFriend } from './museumAvatarViewing'
 import { museumRoomIsCold } from './museumAvatarWinter'
@@ -219,6 +219,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     const company = useMemo(() => createMuseumCompany(self ? 'player' : visitor.id, museumAvatarSeed(visitor.id) / 0x100000000), [self, visitor.id])
     useEffect(() => (self ? () => { museumRiderView.selfShown = false } : undefined), [self])
     const avatar = museumAvatarForRosterVisitor(visitor)
+    const swatch = useMemo(() => museumGroundShadowSwatch(), [])
     const cold = useMemo(() => museumRoomIsCold(world), [world])
     const floor = useMemo(() => (x, z) => museumGroundHeight(world, x, z), [world])
     // The floor under the body, and how fast it is crossing the hall.
@@ -485,7 +486,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
                     side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
             </mesh>
             <group ref={root} name="visitor-model" visible={false} dispose={null}>
-                <mesh geometry={GROUND_SHADOW_SWATCH} material={museumGroundShadowMaterial()} visible={false} />
+                <primitive object={swatch} />
                 <group ref={chair} name="wheelchair" visible={false}>
                     <MuseumWheelchairChassis leftWheel={leftWheel} rightWheel={rightWheel} thrust={chairThrust} />
                 </group>

@@ -1,4 +1,4 @@
-import { use, useLayoutEffect, useMemo, useRef } from 'react'
+import { use, useLayoutEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 // The deep path: drei's barrel pulls in VideoTexture's dynamic hls.js import,
 // which drags Vite's preload helper (and three and hls with it) into the site entry.
@@ -12,7 +12,9 @@ import { createMuseumAvatarPose } from './museumAvatarPose'
 import { createMuseumAvatarPostures } from './museumAvatarPostures'
 import { createMuseumAvatarEmotes } from './museumAvatarEmotes'
 import { createMuseumEmoteBlend, museumEmoteCutShort, museumEmoteOnFloor } from './museumEmoteMotion'
+import { museumGroundShadowSwatch } from './museumGroundShadows'
 import { prepareMuseumVisitor, restMuseumBounds } from './museumVisitorPrograms'
+import { museumSceneTextures } from './museumCompileSlices'
 import { museumInPlaceClip } from './museumAvatarClips'
 import { createMuseumHairMotion } from './museumHairMotion'
 import { createMuseumClothMotion } from './museumClothMotion'
@@ -98,7 +100,12 @@ function lightenAvatarTextures(gltf) {
 // A foot leaves the floor about this share of a stride after it landed.
 const SET_OFF = .38
 const GESTURES = new Set(['wave', 'laugh', 'point', 'clap'])
-function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
+// How low each model stands in its own units: every point of it, so once.
+const floors = new WeakMap()
+
+// A body, made a step at a time: every `yield` is a place to leave off until the
+// next frame. All at once it was a thirtieth of a second, just as somebody walked in.
+function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const scene = clone(gltf.scene)
     const bones = {}
     const faceMeshes = []
@@ -117,18 +124,25 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const seed = museumAvatarSeed(visitorId) / 0x100000000
     const face = createMuseumAvatarFace(bones, faceMeshes, seed)
     tuneMuseumAvatarMaterials(scene)
+    yield
     laceMuseumClothes(scene, bones)
     const winter = createMuseumWinterWear(gltf, scene, bones, seed, museumAvatarSeed(avatarId ?? visitorId))
+    yield
     const hair = createMuseumHairMotion(scene, bones, { seed })
+    yield
     const cloth = createMuseumClothMotion(scene, bones, { seed })
+    yield
     const pose = createMuseumAvatarPose(scene)
     const idleDetail = createMuseumAvatarIdle(pose, bones, seed)
-    const floor = new Box3().setFromObject(scene, true).min.y
+    if (!floors.has(gltf)) floors.set(gltf, new Box3().setFromObject(scene, true).min.y)
+    const floor = floors.get(gltf)
+    yield
     const meshPoint = new Vector3()
     const eyes = pose.position(bones.LeftEye).lerp(pose.position(bones.RightEye), 0.5)
     const standScale = eyeHeight / (eyes.y - floor)
     const emoteDetail = createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, seed)
     const emoteBlend = createMuseumEmoteBlend(bones)
+    yield
     const danceVelocity = new Vector3()
     const seatScale = Math.min(standScale, 1.1)
     const hip = pose.position(bones.Hips)
@@ -158,6 +172,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const benchPose = createMuseumAvatarBenchPose(pose, bones, standScale, savedBones, undefined, seed)
     relaxHands(benchPose.quaternions)
     const restHip = bones.Hips.position.clone()
+    yield
 
     const mixer = new AnimationMixer(scene)
     const modelSeed = museumAvatarSeed(avatarId ?? visitorId)
@@ -167,6 +182,7 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const walking = museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Walk'))
     const [idleClip, walkClip] = [museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Idle')).clip, walking.clip]
         .map(clip => museumRelaxedClip(clip, hands))
+    yield
     const bentIdle = mixer.clipAction(idleClip).play()
     const tallIdle = museumTallIdle({ mixer, idle: bentIdle, bones, pose, standScale })
     if (tallIdle !== idleClip) {
@@ -175,19 +191,23 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     }
     const idle = mixer.clipAction(tallIdle).play()
     // The captured walk, loosened up once per model over the same footsteps (museumAvatarWalk).
+    yield
     const captured = mixer.clipAction(walkClip).setEffectiveWeight(0).play()
     const capturedContacts = createMuseumAvatarFootfalls(scene, mixer, idle, captured, bones).contacts
+    yield
     const looseWalk = capturedContacts.length === 2
         ? museumLooseWalk({ scene, mixer, idle, walk: captured, bones, pose, standScale, contacts: capturedContacts, seed: modelSeed, character }) : walkClip
     if (looseWalk !== walkClip) {
         captured.stop()
         mixer.uncacheAction(walkClip)
     }
+    yield
     const walk = mixer.clipAction(looseWalk).setEffectiveWeight(0).play()
     // Play the stride at the visitor's real speed so the planted foot stays put.
     const strideSpeed = walking.stride * bones.Hips.parent.getWorldScale(new Vector3()).x * standScale || 1.2
     const footfalls = createMuseumAvatarFootfalls(scene, mixer, idle, walk, bones)
     const stance = createMuseumAvatarStance(scene, mixer, idle, walk, bones)
+    yield
     // A real jog and run (museumAvatarRun), each model's own, blended in by
     // speed on the walk's own cycle. They hold two strides, so the clips are
     // placed by a running count of strides rather than played by the mixer.
@@ -195,7 +215,9 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const contacts = footfalls.contacts.length === 2 ? footfalls.contacts : [0, walkDuration / 2]
     const gait = { scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed: modelSeed }
     const running = museumRunClip(gait)
+    yield
     const jogging = museumRunClip({ ...gait, config: MUSEUM_AVATAR_JOG })
+    yield
     const [run, jog] = [running, jogging].map(({ clip }) => mixer.clipAction(clip).setEffectiveWeight(0).setEffectiveTimeScale(0).play())
     const runStride = running.clip.duration / running.cycles
     const jogStride = jogging.clip.duration / jogging.cycles
@@ -220,12 +242,14 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     }
     mixer.update(0)
 
+    yield
     const locomotion = createMuseumAvatarLocomotion(scene, pose, bones, seed)
     const viewing = createMuseumAvatarViewing(scene, pose, bones, standScale, seed)
     // The head's part in a posture and in what they are doing before a picture.
     const carriage = { weight: 1, pitch: 0, roll: 0 }
     const steps = createMuseumAvatarSteps(scene, pose, bones, standScale, { seed, character, phases: contacts.map(time => time / walkDuration) })
     const postures = createMuseumAvatarPostures(pose, bones, standScale, seed, { pockets: Boolean(character?.pocket) || avatarId === 'arjun' || avatarId === 'luca' })
+    yield
     const crouchDetail = createMuseumAvatarCrouch(pose, bones, standScale)
     const jumpDetail = createMuseumAvatarJump(pose, bones, standScale, seed)
     const curtainHand = createMuseumCurtainHand(pose, bones, standScale, seed)
@@ -525,35 +549,73 @@ function createAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
 // loader three's, which ships in this lazy gallery chunk rather than the site entry.
 const withMeshopt = loader => loader.setMeshoptDecoder(MeshoptDecoder)
 
+// However many walk in together, a frame gives them this long (ms) between them,
+// and sends one picture at most to the graphics card.
+const ASSEMBLY_MS = 4
+const assembly = { frame: -1, until: 0, sent: false }
+
+function assemblyTurn(gl) {
+    const { frame } = gl.info.render
+    if (assembly.frame !== frame) {
+        assembly.frame = frame
+        assembly.until = performance.now() + ASSEMBLY_MS
+        assembly.sent = false
+    }
+    return assembly
+}
+
 export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, actorRef, lightTextures = false, requestFrames }) {
     const gltf = useGLTF(`/assets/museum/avatars/${avatar.id}.glb?v=4`, false, false, withMeshopt)
     // Every visitor shares the cached model, so its textures shrink once.
     if (lightTextures) use(lightenAvatarTextures(gltf))
-    const actor = useMemo(() => createAvatarRig(gltf, eyeHeight, visitorId, avatar.id), [gltf, eyeHeight, visitorId, avatar.id])
+    const mount = useRef(null)
     // Handed over, and so shown, once drawing them holds up no frame (museumVisitorPrograms).
-    const preparing = useRef(null)
+    const arriving = useRef(null)
     const gl = useThree(state => state.gl)
     const camera = useThree(state => state.camera)
     const world = useThree(state => state.scene)
     useLayoutEffect(() => {
-        const visitor = prepareMuseumVisitor(gl, world, camera, actor.scene)
-        preparing.current = visitor
+        const arrival = arriving.current = { building: assembleAvatarRig(gltf, eyeHeight, visitorId, avatar.id), actor: null, visitor: null,
+            pictures: museumSceneTextures(gltf.scene) }
         requestFrames(2)
         return () => {
-            preparing.current = null
-            visitor.dispose()
+            arriving.current = null
             actorRef.current = null
-            actor.dispose()
+            arrival.visitor?.dispose()
+            arrival.actor?.scene.removeFromParent()
+            arrival.actor?.dispose()
         }
-    }, [actor, actorRef, camera, gl, requestFrames, world])
+    }, [actorRef, avatar.id, eyeHeight, gltf, requestFrames, visitorId])
     useFrame(() => {
-        if (!preparing.current) return
+        const arrival = arriving.current
+        if (!arrival || arrival.shown) return
         requestFrames(2)
-        if (!preparing.current.step()) return
-        preparing.current = null
-        actorRef.current = actor
+        const turn = assemblyTurn(gl)
+        if (!arrival.actor) {
+            while (performance.now() < turn.until) {
+                const step = arrival.building.next()
+                if (!step.done) continue
+                arrival.actor = step.value
+                mount.current.add(arrival.actor.scene)
+                break
+            }
+        }
+        // Their pictures, so that the first draw of them finds them there.
+        while (arrival.pictures.length && !turn.sent) {
+            const picture = arrival.pictures.pop()
+            if (gl.properties?.get(picture).__version === picture.version) continue
+            gl.initTexture(picture)
+            turn.sent = true
+        }
+        if (!arrival.actor || arrival.pictures.length) return
+        // With the patch of shade beneath them, which is drawn for everybody at once.
+        arrival.visitor ??= prepareMuseumVisitor(gl, world, camera, { traverse(see) {
+            arrival.actor.scene.traverse(see)
+            see(museumGroundShadowSwatch())
+        } })
+        if (!arrival.visitor.step()) return
+        arrival.shown = true
+        actorRef.current = arrival.actor
     })
-    return <group rotation-y={Math.PI}>
-        <primitive object={actor.scene} />
-    </group>
+    return <group ref={mount} rotation-y={Math.PI} />
 }
