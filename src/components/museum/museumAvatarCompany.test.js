@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createMuseumCompany, leaveMuseumCompany, MUSEUM_COMPANY, museumBearing, museumCurtainPush, museumRemark, museumTalk, reportMuseumCompany, museumCompanyNear } from './museumAvatarCompany'
+import { createMuseumCompany, leaveMuseumCompany, MUSEUM_COMPANY, museumBearing, museumCurtainPush, museumRemark, museumPeople, museumStroking, museumTalk, nameMuseumPlayer, reportMuseumCompany, museumCompanyNear } from './museumAvatarCompany'
 
 const world = {}
 const step = 1 / 30
@@ -132,5 +132,43 @@ describe('who is near a spot', () => {
         expect(museumCompanyNear(300, 50, 0.75, 1000)).toBe(false)
         for (const id of ['near-a', 'near-player', 'near-cat']) leaveMuseumCompany(id)
         expect(museumCompanyNear(100, 50, 0.75, 1000)).toBe(false)
+    })
+})
+
+describe('the cat in company', () => {
+    afterEach(() => ['near', 'far', 'player', 'museum-cat'].forEach(leaveMuseumCompany))
+    const back = { x: 0, y: 0.3, z: 0 }
+    const purring = (art = back) => reportMuseumCompany('museum-cat', world, 'cat', 0, 0.3, 0, 0, 0, null, 1000, art)
+
+    it('is stroked by whoever is nearest, and by nobody while it is not', () => {
+        reportMuseumCompany('near', world, 'visitor', 0.5, 1.6, 0, 0, 0, null, 1000)
+        reportMuseumCompany('far', world, 'visitor', 0, 1.6, 0.9, 0, 0, null, 1000)
+        purring(null)
+        expect(museumStroking('near', world, 0.5, 0, 1000)).toBe(null)
+        purring()
+        expect(museumStroking('near', world, 0.5, 0, 1000)?.art).toBe(back)
+        expect(museumStroking('far', world, 0, 0.9, 1000)).toBe(null)
+        expect(museumStroking('near', {}, 0.5, 0, 1000)).toBe(null)
+        leaveMuseumCompany('near')
+        expect(museumStroking('far', world, 0, 0.9, 1000)?.id).toBe('museum-cat')
+        // Too far off to reach it.
+        expect(museumStroking('far', world, 0, 2, 1000)).toBe(null)
+    })
+
+    it('knows this page\'s own visitor by the name the others know them by', () => {
+        reportMuseumCompany('player', world, 'player', 0, 1.6, 0, 0, 0, null, 1000)
+        reportMuseumCompany('far', world, 'visitor', 1, 1.6, 0, 0, 0, null, 1000)
+        purring()
+        const [before] = museumPeople(world, 1000)
+        const seed = before.seed
+        nameMuseumPlayer('abc123')
+        const people = museumPeople(world, 1000)
+        expect(people.map(({ id }) => id)).toEqual(['player', 'far'])
+        expect(people[0].seed).not.toBe(seed)
+        leaveMuseumCompany('far')
+        reportMuseumCompany('abc123', world, 'visitor', 0, 1.6, 0, 0, 0, null, 1000)
+        const onTheirs = museumPeople(world, 1000).find(({ id }) => id === 'abc123')
+        expect(onTheirs.seed).toBe(people[0].seed)
+        leaveMuseumCompany('abc123')
     })
 })

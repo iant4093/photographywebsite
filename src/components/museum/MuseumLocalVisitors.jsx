@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_VISITOR_FADE_MS, openMuseumRoom } from '../../multiplayer/client'
@@ -25,9 +25,10 @@ import MuseumVisitorAvatar from './MuseumVisitorAvatar'
 import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
 import { createMuseumGroundShadows, museumGroundShadowSwatch } from './museumGroundShadows'
 import { restMuseumObject } from './museumAvatarRest'
+import { useOneShaderPage, wearOneShader } from './museumOneShader'
 import { createMuseumViewing, MUSEUM_VIEWING, showMuseumFriend } from './museumAvatarViewing'
 import { museumRoomIsCold } from './museumAvatarWinter'
-import { createMuseumCompany, leaveMuseumCompany, museumCompanion, reportMuseumCompany } from './museumAvatarCompany'
+import { createMuseumCompany, leaveMuseumCompany, museumCompanion, museumStroking, nameMuseumPlayer, reportMuseumCompany } from './museumAvatarCompany'
 import { museumRiderView } from './museumRiderDrive'
 import { MUSEUM_AVATARS, museumAvatarForRosterVisitor, museumAvatarPreviewView, museumAvatarSeed } from '../../utils/museumAvatars'
 import { museumCrowdDetail, museumCrowdLodProfile, museumCrowdUpdateDue, museumVisitorInView, planMuseumCrowdLod } from '../../utils/museumCrowdLod'
@@ -50,6 +51,8 @@ const PORTAL_RIPPLE = new THREE.RingGeometry(0.955, 1, 48)
 const CONTACT_SIZES = [.30, .30, .62, .58, .44, .20, .20]
 const CONTACT_REACH = [.20, .20, .55, .65, .55, .22, .22]
 const CONTACT_DARKNESS = [.52, .52, .30, .34, .30, .32, .32]
+// The soft edges of somebody's hair are drawn up to this far off (m).
+const SOFT_HAIR = 8
 // And the wide one beneath the body: across, along and how dark.
 const BODY_SHADOW = [.94, .94 * .86, .36]
 const PORTAL_DEMO_WAIT_MS = 1250
@@ -197,6 +200,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     const actorRef = useRef(null)
     const ripple = useRef(null)
     const rippleMaterial = useRef(null)
+    const setRipple = useCallback(finish => { rippleMaterial.current = finish && wearOneShader(finish, 'museum-ripple') }, [])
     const chair = useRef(null)
     const leftWheel = useRef(null)
     const chairThrust = useRef(0)
@@ -327,6 +331,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         entry.pinned = Boolean(warp) || visitor.id === 'avatar-preview' || Boolean(self)
         crowd.entries.set(visitor.id, entry)
         const tier = entry.pinned || !crowd.enabled ? 'full' : entry.inView ? crowd.plan.get(visitor.id) ?? 'full' : 'culled'
+        detail.afar = !entry.pinned && entry.distance > SOFT_HAIR - (detail.afar ? .8 : 0)
         const level = crowd.enabled ? museumCrowdDetail(tier, entry.distance, crowd.profile) : { secondary: true, contactShadows: true }
         body.current.visible = tier !== 'culled'
         root.current.userData.lod = tier
@@ -407,6 +412,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             reportMuseumCompany(visitor.id, world, 'visitor', shown.x, jump.height + (body.current.userData.eyeHeight ?? 1.6), shown.z,
                 shown.yaw, shown.speed, playing?.emote.id ?? showing, now, detail.art ?? null)
         }
+        // Down to the cat, if theirs is the hand it purrs under.
+        detail.stroking = level.secondary && shown.speed < .25 && !riding && !warp && !benchSeat ? museumStroking(self ? 'player' : visitor.id, world, shown.x, shown.z, now) : null
         const place = about.current
         place.world = world
         place.x = shown.x
@@ -425,7 +432,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         }
         const made = sample ? company.update(Math.min(detail.owed, 0.1), place) : null
         if (made && act.act === 'point' && friend && place.idle) showMuseumFriend(made, friend, act.seconds)
-        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', act, friend, cold, groundAt: floor, ground: under.ground,
+        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', afar: detail.afar, act, stroking: detail.stroking, friend, cold, groundAt: floor, ground: under.ground,
             curtain: level.secondary && !warp ? museumCurtainAhead(world, shown.x, shown.z, under.vx, now, Boolean(self)) : Infinity, brush: self ? 0.7 : 1,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
@@ -482,7 +489,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     return (
         <group name={visitor.id}>
             <mesh ref={ripple} geometry={PORTAL_RIPPLE} visible={false}>
-                <meshBasicMaterial ref={rippleMaterial} color="#e7c58e" opacity={0} transparent depthWrite={false}
+                <meshBasicMaterial ref={setRipple} color="#e7c58e" opacity={0} transparent depthWrite={false}
                     side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
             </mesh>
             <group ref={root} name="visitor-model" visible={false} dispose={null}>
@@ -502,6 +509,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
 }
 
 export default function MuseumLocalVisitors({ world, chairs, playerPose, playerArrivalRef, visitorCollidersRef, active, trip, reducedMotion, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, showDemos, demoCrowd, multiplayerUrl, avatarId, statusOverride, onStatus, onVisitors, touchMode, footstepVolume = 0, requestFrames, view = null }) {
+    useOneShaderPage()
     const [visitors, setVisitors] = useState([])
     const [present, setPresent] = useState(0)
     const connection = useRef(null)
@@ -632,6 +640,7 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             reportMuseumCompany('player', world, 'player', state.camera.position.x, state.camera.position.y, state.camera.position.z,
                 pose.yaw ?? state.camera.rotation.y, pose.speed ?? 0, ownEmote?.emote.id ?? (ownName.showing ? 'show' : null), performance.now(), ownName.showing)
         } else leaveMuseumCompany('player')
+        nameMuseumPlayer(connection.current?.id)
         ownName.showing = null
         if (playerArrivalRef.current) {
             const arrival = playerArrivalRef.current

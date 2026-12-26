@@ -1,4 +1,5 @@
 import { Color, Vector2, Vector3, Vector4 } from 'three'
+import { wearOneShader } from './museumOneShader'
 
 const TUNED = new WeakSet()
 const SKIN_SHEEN = new Color('#a8553c')
@@ -262,12 +263,15 @@ varying float vFoldBend;`)
             .replace('#include <lights_physical_fragment>', CROP_LIGHT)
             .replace('#include <lights_fragment_end>', SKIN_LIGHT)
     }
-    material.customProgramCacheKey = () => 'museum-avatar-crop'
 }
+const CROP = 'museum-avatar-crop'
+// (A face's expressions are in its shader too: how many of them.)
+export const museumMorphs = geometry => `m${geometry?.morphAttributes?.position?.length ?? 0}`
 
 // Anything else worn over the body: the clothes' shader with neither skin nor threads in it.
 export function plainMuseumCloth(material) {
     cropHair(material, new Vector3())
+    wearOneShader(material, CROP, museumMorphs())
 }
 
 // Some of the models carry a colour for every point, all of them white: the
@@ -314,6 +318,7 @@ export function tuneMuseumAvatarMaterials(scene) {
                 material.emissiveIntensity = .66
                 material.sheenRoughness = .6
             }
+            if (material.userData.cropHair) wearOneShader(material, CROP, museumMorphs(object.geometry))
             material.needsUpdate = true
         }
     })
