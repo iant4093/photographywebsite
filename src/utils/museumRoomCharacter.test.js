@@ -26,3 +26,17 @@ it('sends a place and its year to the city, the climbing to its own room, and ne
     expect(Object.fromEntries(museumRoomCharacters(rooms))).toEqual({ Hikes: 'nature', Mountaineering: 'climbing', Portraits: 'people', 'Prague 2026': 'city' })
     expect(museumRoomCharacters(['Hikes', 'Landscapes'].map(name => ({ id: name, name }))).get('Landscapes')).toBe('archive')
 })
+
+it('gives the oldest room about the night sky the stars, and changes no other for it', () => {
+    const rooms = ['Weddings', 'Oddments', 'Landscapes', 'Aardvarks', 'Concerts', 'Beaches', 'Street', 'More', 'Even more'].map((name, index) => room(name, `2025-0${index + 1}-01`))
+    for (const name of ['Astrophotography', 'Starry nights', 'The Milky Way', 'Full moons', 'Northern night skies', 'Galaxies']) {
+        const plain = characters([...rooms.slice(0, 4), room('Zebras', '2025-04-20'), ...rooms.slice(4)])
+        const chosen = characters([...rooms.slice(0, 4), room(name, '2025-04-20'), ...rooms.slice(4)])
+        expect(chosen[name]).toBe('night')
+        // (Nights belong to the city, and take its turn as they always did.)
+        if (!/night/i.test(name)) for (const { name: other } of rooms) expect(chosen[other], `${other} beside ${name}`).toBe(plain[other])
+    }
+    expect(characters([room('Galaxies', '2025-02-01'), room('Eclipses', '2025-01-01')])).toMatchObject({ Eclipses: 'night', Galaxies: expect.not.stringMatching('night') })
+    // Not every star or night is one in the sky.
+    expect(Object.values(characters(['Honeymoons', 'Starters', 'City nights', 'Startups'].map(name => room(name))))).not.toContain('night')
+})

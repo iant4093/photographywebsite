@@ -282,7 +282,7 @@ const ARCH_MATERIALS = {
     ornament: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c0914a', roughness: 0.34, metalness: 0.66 }), 'brass'),
 }
 // The cloth behind a room's name, in the room's own colour.
-const PLACARD_CLOTHS = { crimson: '#641a24', green: '#1b4a33', blue: '#20356a', plum: '#532552', teal: '#11505a', ochre: '#7a4e14', slate: '#33475a' }
+const PLACARD_CLOTHS = { crimson: '#641a24', green: '#1b4a33', blue: '#20356a', plum: '#532552', teal: '#11505a', ochre: '#7a4e14', slate: '#33475a', midnight: '#161d4a' }
 const placards = new Map()
 function placardField(dye) {
     const colour = PLACARD_CLOTHS[dye ?? 'crimson']
@@ -1283,7 +1283,7 @@ function PlasterMaterial({ materials, color = HALL_PAINT, side, roughness = 0.88
 // The album wings hang the same damask in other colours: how bright the crimson
 // cloth is at a point is how bright the dye is (w: 0 leaves it crimson).
 const DAMASK_DYES = { crimson: { value: new THREE.Vector4(1, 1, 1, 0) }, green: { value: new THREE.Vector4(0.12, 0.56, 0.36, 1) }, blue: { value: new THREE.Vector4(0.09, 0.25, 0.62, 1) },
-    plum: { value: new THREE.Vector4(0.46, 0.13, 0.36, 1) }, teal: { value: new THREE.Vector4(0.06, 0.42, 0.48, 1) }, ochre: { value: new THREE.Vector4(0.78, 0.48, 0.11, 1) }, slate: { value: new THREE.Vector4(0.27, 0.41, 0.58, 1) } }
+    plum: { value: new THREE.Vector4(0.46, 0.13, 0.36, 1) }, teal: { value: new THREE.Vector4(0.06, 0.42, 0.48, 1) }, ochre: { value: new THREE.Vector4(0.78, 0.48, 0.11, 1) }, slate: { value: new THREE.Vector4(0.27, 0.41, 0.58, 1) }, midnight: { value: new THREE.Vector4(0.1, 0.12, 0.42, 1) } }
 // A category room is a deeper, dimmer place than a wing: its cloth is dyed lighter to look the same.
 const ROOM_DYES = Object.fromEntries(Object.entries(DAMASK_DYES).map(([name, { value }]) => [name, { value: new THREE.Vector4(value.x * 2, value.y * 2, value.z * 2, value.w) }]))
 function applyDamaskDye(shader, dye = DAMASK_DYES.crimson) {

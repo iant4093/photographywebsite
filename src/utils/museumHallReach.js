@@ -49,7 +49,7 @@ export function museumIsBehind(camera, { min, max }) {
 }
 
 // A doorway seen along the hall from here on is a sliver a few pixels wide.
-export const museumPlainDoorReach = () => (museumTouch() ? 26 : 42)
+export const museumPlainDoorReach = () => (museumTouch() ? 26 : 30)
 
 // Puts a long surface's triangles in order along one axis (0 = x, 2 = z), so
 // that the stretch within reach is one run of its index. Returns a function

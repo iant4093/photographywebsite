@@ -122,6 +122,29 @@ function keepsake(put, kind) {
             }
             place([x + 0.02, 0.165 + tall, 0], [0.045, 0.014, 0.002], '#a3242a', 'ceramic', 'box', [0, 0, 0], ivory)
         }
+    } else if (kind === 'telescope') {
+        // A brass refractor on its tripod, pointed up out of the room, and a little ringed planet.
+        const lean = 0.88
+        const up = [Math.sin(lean), Math.cos(lean)]
+        const along = (s, off = 0) => [0.04 + up[0] * s - up[1] * off, 0.31 + up[1] * s + up[0] * off, 0]
+        const tube = (s, off, radius, long, tone, surface = 'brass', properties = {}) => place(along(s, off), [radius, long, radius], tone, surface, 'cylinder', [0, 0, -lean], properties)
+        for (const angle of [0.5, 2.6, 4.7]) {
+            const [splay, long] = [0.5, 0.32]
+            place([0.04 + Math.sin(splay) * Math.cos(angle) * long / 2, 0.145, Math.sin(splay) * Math.sin(angle) * long / 2], [0.009, long, 0.009], '#8a5a34', 'wood', 'cylinder', [0, -angle, -splay])
+        }
+        place([0.04, 0.285, 0], [0.026, 0.05, 0.026], ...gilt, 'cylinder')
+        tube(0.02, 0, 0.036, 0.4, '#22305e', 'ceramic', { roughness: 0.35, metalness: 0, finish: 'none' })
+        tube(0.235, 0, 0.045, 0.09, ...gilt)
+        tube(0.282, 0, 0.037, 0.004, '#a9c4e6', 'ceramic', { roughness: 0.12, metalness: 0, finish: 'none' })
+        for (const s of [-0.16, 0.04]) tube(s, 0, 0.0395, 0.018, ...gilt)
+        tube(-0.22, 0, 0.022, 0.09, ...gilt)
+        tube(-0.275, 0, 0.015, 0.05, '#1a1513', 'ceramic', { roughness: 0.4, metalness: 0, finish: 'none' })
+        tube(-0.06, 0.056, 0.012, 0.17, ...gilt)
+        place([-0.25, 0.012, 0.03], [0.05, 0.024, 0.05], '#5c3a24', 'wood', 'cylinder')
+        place([-0.25, 0.07, 0.03], [0.005, 0.1, 0.005], ...gilt, 'cylinder')
+        place([-0.25, 0.165, 0.03], [0.13, 0.13, 0.13], '#d8b98a', 'ceramic', 'pebble', [0, 0, 0.4], { roughness: 0.4, metalness: 0, finish: 'none' })
+        place([-0.25, 0.165, 0.03], [0.108, 0.108, 0.05], ...gilt, 'lens-ring', [1.25, 0.35, 0])
+        place([-0.25, 0.165, 0.03], [0.09, 0.09, 0.04], '#e6d3ab', 'brass', 'lens-ring', [1.25, 0.35, 0])
     } else if (kind === 'axe') {
         // A coil of rope, and an ice axe leant across a stone from the top.
         place([-0.1, 0.035, 0.0], [0.13, 0.13, 0.17], '#d8542c', 'ceramic', 'ring', [Math.PI / 2, 0, 0], { roughness: 0.85, metalness: 0, finish: 'cloth' })

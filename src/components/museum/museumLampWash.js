@@ -61,4 +61,4 @@ const wash = (red, green, blue) => new THREE.ShaderMaterial({
 export const WASH_MATERIAL = wash(1, 1, 1)
 // On the red damask away from the pictures: what the cloth gives back of the light.
 export const DAMASK_WASH_MATERIAL = wash(0.8, 0.32, 0.25)
-export const DYED_WASH_MATERIALS = { green: wash(0.3, 0.52, 0.34), blue: wash(0.26, 0.36, 0.6), plum: wash(0.55, 0.3, 0.42), teal: wash(0.26, 0.48, 0.5), ochre: wash(0.66, 0.46, 0.2), slate: wash(0.42, 0.46, 0.52) }
+export const DYED_WASH_MATERIALS = { green: wash(0.3, 0.52, 0.34), blue: wash(0.26, 0.36, 0.6), plum: wash(0.55, 0.3, 0.42), teal: wash(0.26, 0.48, 0.5), ochre: wash(0.66, 0.46, 0.2), slate: wash(0.42, 0.46, 0.52), midnight: wash(0.3, 0.33, 0.62) }

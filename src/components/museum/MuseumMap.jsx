@@ -11,7 +11,7 @@ const ROSTER_MS = 1000
 const INK = '#3a281a'
 const ACCENT = '#8f3a24'
 const FLOOR = { hall: '#f4ead3', room: '#e6d3ae' }
-const TINTS = { crimson: '#dda79a', green: '#b3c9a2', blue: '#a9bbd8', plum: '#cfaecb', teal: '#a5cbc9', ochre: '#e4c587', slate: '#b9c4cd' }
+const TINTS = { crimson: '#dda79a', green: '#b3c9a2', blue: '#a9bbd8', plum: '#cfaecb', teal: '#a5cbc9', ochre: '#e4c587', slate: '#b9c4cd', midnight: '#a3a8d6' }
 const floorTint = floor => (floor.character ? TINTS[MUSEUM_ROOM_CHARACTERS[floor.character]?.dye ?? 'crimson'] : floor.dye !== undefined ? TINTS[floor.dye ?? 'crimson'] : FLOOR[floor.tone] ?? FLOOR.hall)
 
 // A little emblem of each room's subject, about `r` across, in ink.
@@ -22,6 +22,7 @@ const EMBLEMS = {
     people(c, r) { for (const [x, s] of [[-0.4, 1], [0.42, 0.85]]) { c.beginPath(); c.arc(x * r, -r * 0.4 * s, r * 0.27 * s, 0, 7); c.fill(); c.beginPath(); c.ellipse(x * r, r * 0.72, r * 0.42 * s, r * 0.72 * s, 0, Math.PI, 0); c.fill() } },
     sea(c, r) { for (const y of [0.25, 0.65]) { c.beginPath(); for (let x = -1; x <= 1.01; x += 0.1) c[x === -1 ? 'moveTo' : 'lineTo'](x * r, y * r + Math.sin(x * 9) * r * 0.12); c.stroke() } c.beginPath(); c.moveTo(-r * 0.05, 0); c.lineTo(-r * 0.05, -r * 0.95); c.lineTo(r * 0.6, 0); c.closePath(); c.fill() },
     occasions(c, r) { c.beginPath(); for (let p = 0; p < 10; p += 1) { const a = p * Math.PI / 5 - Math.PI / 2; const d = r * (p % 2 ? 0.4 : 0.95); c[p ? 'lineTo' : 'moveTo'](Math.cos(a) * d, Math.sin(a) * d) } c.closePath(); c.fill() },
+    night(c, r) { c.beginPath(); c.arc(-r * 0.1, r * 0.08, r * 0.78, 0.35, 5.2); c.arc(r * 0.22, -r * 0.18, r * 0.62, 4.75, 0.75, true); c.closePath(); c.fill(); c.beginPath(); for (let p = 0; p < 8; p += 1) { const a = p * Math.PI / 4; const d = r * (p % 2 ? 0.1 : 0.34); c[p ? 'lineTo' : 'moveTo'](r * 0.55 + Math.cos(a) * d, -r * 0.45 + Math.sin(a) * d) } c.closePath(); c.fill() },
     climbing(c, r) { c.beginPath(); c.moveTo(-r * 0.6, r * 0.8); c.lineTo(r * 0.35, -r * 0.6); c.stroke(); c.beginPath(); c.moveTo(-r * 0.35, -r * 0.72); c.quadraticCurveTo(r * 0.45, -r * 0.95, r * 0.95, -r * 0.05); c.stroke() },
 }
 

@@ -11,7 +11,12 @@ export const MUSEUM_ROOM_CHARACTERS = Object.freeze({
     sea: Object.freeze({ dye: 'teal', ceiling: 'waves', rug: 5, keepsake: 'ship' }),
     occasions: Object.freeze({ dye: 'ochre', ceiling: 'suns', rug: 2, keepsake: 'cup' }),
     climbing: Object.freeze({ dye: 'slate', ceiling: 'contours', rug: 6, keepsake: 'axe' }),
+    night: Object.freeze({ dye: 'midnight', ceiling: 'constellations', rug: 1, keepsake: 'telescope' }),
 })
+// The night sky is only for a room whose name asks for it, and only the oldest
+// of those. It comes on top of the turns the others are given out in, so that
+// no other room changes for it.
+const NIGHT_SKY = /\b(astro|star(s|ry|gaz|light|scape| ?trail)|galax|milky ?way|moon|nebula|cosm(os|ic)|constellation|planet|eclipse|aurora|(night|dark|deep) ?sk(y|ies)|meteor|telescop)/i
 const NAMED = [
     ['climbing', /\b(mountaineer|climb|alp(s|in)|summit|boulder|belay|glacier|ski)/i],
     ['sea', /\b(sea|ocean|beach|coast|water|lake|river|harbou?r|boat|surf|island|underwater)/i],
@@ -42,7 +47,8 @@ export function museumRoomCharacters(rooms) {
         // Where the one that suits it is taken: the plain one, or else a second of its kind,
         // sooner than a skyline among the mountains.
         const kind = named ? (!fresh(named) && fresh('archive') ? 'archive' : named) : ORDER.find(fresh)
-        chosen.set(room.id, kind)
+        const night = NIGHT_SKY.test(room.name ?? '') && ![...chosen.values()].includes('night')
+        chosen.set(room.id, night ? 'night' : kind)
         count[kind] += 1
     }
     return chosen

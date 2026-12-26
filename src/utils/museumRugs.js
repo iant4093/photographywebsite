@@ -310,7 +310,7 @@ export const MUSEUM_HALL_CARPET = Object.freeze({ width: 512, height: 1024, tile
 
 // A red of the hall's carpet as another room's wool would have it: the same
 // depth, another hue. (Golds and creams are left alone.)
-const WOOL = { green: [0.4, 0.5], blue: [0.62, 0.62], plum: [0.83, 0.5], teal: [0.51, 0.62], ochre: [0.095, 0.72], slate: [0.58, 0.32] }
+const WOOL = { green: [0.4, 0.5], blue: [0.62, 0.62], plum: [0.83, 0.5], teal: [0.51, 0.62], ochre: [0.095, 0.72], slate: [0.58, 0.32], midnight: [0.64, 0.55] }
 function wool(dye) {
     const colour = new THREE.Color()
     const hsl = {}
