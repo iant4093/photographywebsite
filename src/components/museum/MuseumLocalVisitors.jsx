@@ -51,6 +51,8 @@ const PORTAL_RIPPLE = new THREE.RingGeometry(0.955, 1, 48)
 const CONTACT_SIZES = [.30, .30, .62, .58, .44, .20, .20]
 const CONTACT_REACH = [.20, .20, .55, .65, .55, .22, .22]
 const CONTACT_DARKNESS = [.52, .52, .30, .34, .30, .32, .32]
+// The soft edges of somebody's hair are drawn up to this far off (m).
+const SOFT_HAIR = 8
 // And the wide one beneath the body: across, along and how dark.
 const BODY_SHADOW = [.94, .94 * .86, .36]
 const PORTAL_DEMO_WAIT_MS = 1250
@@ -329,6 +331,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         entry.pinned = Boolean(warp) || visitor.id === 'avatar-preview' || Boolean(self)
         crowd.entries.set(visitor.id, entry)
         const tier = entry.pinned || !crowd.enabled ? 'full' : entry.inView ? crowd.plan.get(visitor.id) ?? 'full' : 'culled'
+        detail.afar = !entry.pinned && entry.distance > SOFT_HAIR - (detail.afar ? .8 : 0)
         const level = crowd.enabled ? museumCrowdDetail(tier, entry.distance, crowd.profile) : { secondary: true, contactShadows: true }
         body.current.visible = tier !== 'culled'
         root.current.userData.lod = tier
@@ -427,7 +430,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         }
         const made = sample ? company.update(Math.min(detail.owed, 0.1), place) : null
         if (made && act.act === 'point' && friend && place.idle) showMuseumFriend(made, friend, act.seconds)
-        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', act, friend, cold, groundAt: floor, ground: under.ground,
+        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', afar: detail.afar, act, friend, cold, groundAt: floor, ground: under.ground,
             curtain: level.secondary && !warp ? museumCurtainAhead(world, shown.x, shown.z, under.vx, now, Boolean(self)) : Infinity, brush: self ? 0.7 : 1,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,

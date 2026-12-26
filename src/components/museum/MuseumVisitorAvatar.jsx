@@ -131,6 +131,11 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const hair = createMuseumHairMotion(scene, bones, { seed })
     yield
     const cloth = createMuseumClothMotion(scene, bones, { seed })
+    // Everybody's heads one after another, then everybody's clothes, then the
+    // hair: changing shaders is what costs, and three goes person by person.
+    scene.traverse(mesh => {
+        if (mesh.isSkinnedMesh && !mesh.material.transparent) mesh.renderOrder = /_head$/.test(mesh.material.name) ? .1 : mesh.material.userData.clothSway ? .3 : /_body$/.test(mesh.material.name) ? .2 : .4
+    })
     yield
     const pose = createMuseumAvatarPose(scene)
     const idleDetail = createMuseumAvatarIdle(pose, bones, seed)
@@ -289,6 +294,7 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     let wasSitting = null
     let seen = false
     let hadSecondary = true
+    let wasAfar = false
     const quiet = restMuseumObject(scene)
     let compact = 0
     return {
@@ -327,9 +333,13 @@ function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             return { radius, lowest, top }
         },
         update(delta, { speed, motionX, motionZ, riding, reach: portalReach, portal, airborne, height = 0, windup = 0, reducedMotion,
-            emote, canBlendEmote, tightSpace, company = null, art = null, crouch = 0, bench = null, secondary = true, cold = false, groundAt = null, ground = 0, curtain = Infinity, brush = 1, distant = false, act = null, friend = null }) {
+            emote, canBlendEmote, tightSpace, company = null, art = null, crouch = 0, bench = null, secondary = true, cold = false, groundAt = null, ground = 0, curtain = Infinity, brush = 1, distant = false, afar = false, act = null, friend = null }) {
             // A wheelchair rider or a visitor sitting on a bench holds a seated pose.
             stepMuseumLacing()
+            if (afar !== wasAfar) {
+                wasAfar = afar
+                hair.soften(!afar)
+            }
             const sitting = riding ? 'chair' : bench ? 'bench' : null
             if (portal || reducedMotion) poseChange.cancel()
             else if (seen && sitting !== wasSitting) poseChange.capture({ seat: sitting ? 'down' : 'up', chair: (sitting || wasSitting) === 'chair' })

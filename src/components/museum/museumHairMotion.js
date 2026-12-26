@@ -235,7 +235,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     scene.traverse(object => {
         if (object.isSkinnedMesh && object.material?.transparent && /hair|opacity/i.test(`${object.name} ${object.material.name}`)) meshes.push(object)
     })
-    if (!head || !meshes.length) return { meshes: [], update() {}, reset() {}, dispose() {}, state: { swing: 0, trail: 0 } }
+    if (!head || !meshes.length) return { meshes: [], soften() {}, update() {}, reset() {}, dispose() {}, state: { swing: 0, trail: 0 } }
 
     scene.updateMatrixWorld(true)
     const headRest = head.getWorldQuaternion(new Quaternion())
@@ -398,6 +398,11 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
                 // Up to FLUTTER metres at the very ends, in the mesh's own units.
                 uniforms.hairFlutter.value.set(FLUTTER * long * flutter / scale, clock, scale)
             }
+        },
+        // The soft edges round the solid core of the hair: a second draw of all of
+        // it, for less than a pixel from across a room.
+        soften(shown) {
+            for (const mesh of meshes) mesh.visible = shown
         },
         dispose() {
             materials.forEach(material => material.dispose())
