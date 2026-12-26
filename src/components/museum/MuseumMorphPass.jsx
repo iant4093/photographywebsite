@@ -46,6 +46,7 @@ function frameTexture(gl, frame) {
     return frame
 }
 
+const WARM_AFTER_FRAMES = 90
 function createMorphQuad() {
     const material = new THREE.ShaderMaterial({
         uniforms: {
@@ -73,10 +74,14 @@ export default function MuseumMorphPass({ phase, destinationBend, motion, reduce
         pass.current = null
     }, [])
 
-    // Warm the morph during the first normal gallery draw, behind the entry
-    // screen. The first E press can then reuse the shader and capture buffers.
+    // Warm the morph behind the entry screen, once the gallery itself is there
+    // (nobody can reach a painting sooner). The first E press can then reuse
+    // the shader and capture buffers.
+    const frames = useRef(0)
     useFrame(({ gl }) => {
         if (pass.current || reducedMotion) return
+        frames.current += 1
+        if (frames.current < WARM_AFTER_FRAMES) return
         const quad = createMorphQuad()
         pass.current = quad
         const { departure, destination } = quad.material.uniforms

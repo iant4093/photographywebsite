@@ -88,6 +88,7 @@ import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
 import { loadMuseumFigures } from '../utils/museumFigures'
+import { museumFirstView, museumPartOfScene } from '../utils/museumFirstView'
 import { compileInSlices, createMuseumProgramKeeper, museumWarmDraw, uploadMuseumTextures } from '../components/museum/museumCompileSlices'
 import { museumMorphFrame } from '../components/museum/MuseumMorphPass'
 import MuseumEmoteWheel from '../components/museum/MuseumEmoteWheel'
@@ -526,18 +527,21 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
                 environment = scene.environment
                 let drawn = false
                 shareRoomPrograms(scene)
-                // Asks for every program at once; each is drawn with as it comes
-                // ready, so there is nothing to wait for after the last. (Waiting
-                // for all of them to report held the start back by four seconds
-                // whenever one did not.)
-                gl.compile(scene, camera, scene)
+                // Asks for all that is in view at once; each is drawn with as it
+                // comes ready, so there is nothing to wait for after the last.
+                // (Waiting for all of them to report held the start back by four
+                // seconds whenever one did not.) The rest of the museum is built
+                // behind the start screen (finishScene, MuseumScene).
+                museumCovered.show()
+                const { shown, covered } = museumFirstView(scene, camera, museumStartPanel())
+                gl.compile(museumPartOfScene(scene, shown), camera)
                 void uploadMuseumTextures(gl, scene, { cancelled: () => cancelled || drawn }).catch(() => {})
-                await warmMuseumView(gl, scene, camera, { cancelled: () => cancelled, nextFrame })
+                await warmMuseumView(gl, scene, camera, { objects: shown, cancelled: () => cancelled, nextFrame })
                 drawn = true
+                await environment?.userData.ready
                 if (cancelled) return
+                museumCovered.hide(covered)
             } while (scene.environment !== environment)
-            if (!usesTouchControls()) await chooseMuseumSharpness(gl, scene, camera, { nextFrame, cancelled: () => cancelled })
-            if (cancelled) return
             setProgramsReady(true)
         }
         const timer = window.setTimeout(() => { open().catch(() => { if (!cancelled) setProgramsReady(true) }) }, 0)
@@ -951,62 +955,59 @@ async function uploadAlbumPrint(gl, texture, maxEdge, firstView, signal) {
     }
 }
 
-// Synchronous first draws block on every new shader program link, which was
-// the largest single stall when the gallery opened and when a room was
-// prepared. Links run in parallel (KHR_parallel_shader_compile) and the
-// following warmup draw only uploads buffers and textures. A lost context never
-// reports completion, so bound the wait and stop on abort.
-function compileMuseumPrograms(gl, object, camera, scene, { signal, timeout = 4000 } = {}) {
-    return new Promise((resolve) => {
-        const timer = window.setTimeout(resolve, timeout)
-        const finish = () => {
-            window.clearTimeout(timer)
-            signal?.removeEventListener('abort', finish)
-            resolve()
-        }
-        signal?.addEventListener('abort', finish, { once: true })
-        try {
-            gl.compileAsync(object, camera, scene).then(finish, finish)
-        } catch {
-            finish()
-        }
-    })
+// The start screen's panel, laid out (unseen) from the first render on, in the
+// camera's own terms: -1 to 1 across and up. A little is taken off its edges.
+const UNSEEN = Object.freeze({ visibility: 'hidden' })
+function museumStartPanel() {
+    const box = document.querySelector('.museum-entry-panel')?.getBoundingClientRect()
+    if (!box?.width) return null
+    const across = x => x / window.innerWidth * 2 - 1
+    const up = y => 1 - y / window.innerHeight * 2
+    return { left: across(box.left + 6), right: across(box.right - 6), top: up(box.top + 6), bottom: up(box.bottom - 6) }
 }
 
-// Draws everything in the camera's view once into a single pixel, a program at
-// a time, while the rest are still linking; then what is behind it, or the first
-// turn round holds a frame for each of those (the street in the front doors'
-// glass for a sixth of a second). Gives up after `patience` milliseconds without
-// anything new to draw (a lost context never finishes linking): the first real
-// frame then does what is left.
+// Keeps what the panel covers out of the first frames, until it is built.
+const museumCovered = {
+    objects: [],
+    masks: [],
+    hide(objects) {
+        museumCovered.show()
+        museumCovered.objects = objects
+        museumCovered.masks = objects.map(object => object.layers.mask)
+        objects.forEach(object => object.layers.disableAll())
+    },
+    show() {
+        museumCovered.objects.forEach((object, index) => { object.layers.mask = museumCovered.masks[index] })
+        museumCovered.objects = museumCovered.masks = []
+    },
+}
+
+// Draws `objects`, all that the camera sees, once into a single pixel, a program
+// at a time, while the rest are still linking. Gives up after `patience`
+// milliseconds without anything new to draw (a lost context never finishes
+// linking): the first real frame then does what is left.
 const WARM_VIEW_SLICE_MS = 24
-async function warmMuseumView(gl, scene, camera, { cancelled, nextFrame, patience = 2500 }) {
-    camera.updateMatrixWorld()
-    scene.updateMatrixWorld()
-    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
-    const objects = []
-    const behind = []
-    scene.traverseVisible(object => {
-        if (!(object.isMesh || object.isPoints || object.isLine || object.isSprite)) return
-        if (!object.frustumCulled || frustum.intersectsObject(object)) objects.push(object)
-        else behind.push(object)
-    })
+// Nobody is walking yet: as many as fit in a frame or two, not one a frame as in
+// the gallery. Waiting for the screen after each of eighty was half the time to
+// the start screen.
+function drawAsMuchAsFits(gl, draw) {
+    const until = performance.now() + WARM_VIEW_SLICE_MS
+    let drew = false
+    for (;;) {
+        const done = draw(gl)
+        drew ||= draw.drew > 0
+        if (done || !draw.drew || performance.now() > until) return { done, drew }
+    }
+}
+async function warmMuseumView(gl, scene, camera, { objects, cancelled, nextFrame, patience = 2500 }) {
     if (!objects.length) return
-    const draw = museumWarmDraw(scene, camera, { gl, objects: [...objects, ...behind] })
+    const draw = museumWarmDraw(scene, camera, { gl, objects })
     let moved = performance.now()
     try {
         while (!cancelled() && performance.now() - moved < patience) {
             await nextFrame()
-            // Nobody is walking yet: as many as fit in a frame or two, not one
-            // a frame as in the gallery. Waiting for the screen after each of
-            // eighty was half the time to the start screen.
-            const until = performance.now() + WARM_VIEW_SLICE_MS
-            let done = cancelled()
-            while (!done) {
-                done = draw(gl)
-                if (draw.drew) moved = performance.now()
-                if (!draw.drew || performance.now() > until) break
-            }
+            const { done, drew } = cancelled() ? { done: true } : drawAsMuchAsFits(gl, draw)
+            if (drew) moved = performance.now()
             if (done) break
         }
     } finally {
@@ -1080,24 +1081,32 @@ function createMuseumRoomWarmup(gl, scene, camera, room) {
     const draw = museumWarmDraw(scene, warmCamera, { gl, objects })
     return {
         cancel: draw.cancel,
-        // Frames to leave free after a step: a new program can hold its own up a
-        // good deal, a large picture a little, the rest cost no more than any draw.
-        rest: () => (draw.fresh ? 5 : draw.sent ? 2 : 1),
+        rest: () => warmRest(draw),
         // Runs just before the normal scene draw, which replaces the warmup pixel.
         step() {
             const { visible } = interior
-            const { autoUpdate, needsUpdate } = gl.shadowMap
-            // The hall's shadow map stays as it is: these draws only sample it.
-            gl.shadowMap.autoUpdate = gl.shadowMap.needsUpdate = false
             interior.visible = true
             try {
-                return draw(gl)
+                return withoutShadows(gl, draw)
             } finally {
                 interior.visible = visible
-                gl.shadowMap.autoUpdate = autoUpdate
-                gl.shadowMap.needsUpdate = needsUpdate
             }
         },
+    }
+}
+
+// Frames to leave free after a step: a new program can hold its own up a good
+// deal, a large picture a little, the rest cost no more than any draw.
+const warmRest = draw => (draw.fresh ? 5 : draw.sent ? 2 : 1)
+// The hall's shadow map stays as it is: a warmup's draws only sample it.
+function withoutShadows(gl, draw) {
+    const { autoUpdate, needsUpdate } = gl.shadowMap
+    gl.shadowMap.autoUpdate = gl.shadowMap.needsUpdate = false
+    try {
+        return draw(gl)
+    } finally {
+        gl.shadowMap.autoUpdate = autoUpdate
+        gl.shadowMap.needsUpdate = needsUpdate
     }
 }
 
@@ -6038,7 +6047,7 @@ function MuseumBaseLights({ touchMode, wing = false }) {
     )
 }
 
-const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
+const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onViewReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
     // Two world slots beside the gallery: the album wing, and a photo room
     // stepped into from one of its prints. Inside a photo room its album stays
     // mounted (hidden), so walking back out is instant and lands at the print.
@@ -6157,46 +6166,97 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const exploring = controlsEnabled.locked || visualPreview || developmentTour || developmentJump
     const pendingRoomWarmup = useRef(null)
     const pendingRoomId = useRef(null)
+    const pendingInHurry = useRef(false)
+    // Draws something once, a step in a frame, with room between two heavy ones.
+    // `make` returns { step, rest, cancel }. One at a time. `hurry`: whatever the pace.
+    const warmInFrames = useCallback((make, signal, { id = null, hurry = false } = {}) => new Promise((resolve, reject) => {
+        let warmup = null
+        const cancel = () => {
+            pendingRoomWarmup.current = null
+            warmup?.cancel()
+            resolve()
+        }
+        pendingRoomId.current = id
+        pendingInHurry.current = hurry
+        pendingRoomWarmup.current = () => {
+            try {
+                warmup ??= make()
+                const done = warmup.step()
+                if (!done) return warmup.rest()
+            } catch (error) {
+                pendingRoomWarmup.current = null
+                warmup?.cancel()
+                signal.removeEventListener('abort', cancel)
+                reject(error)
+                return 1
+            }
+            pendingRoomWarmup.current = null
+            signal.removeEventListener('abort', cancel)
+            resolve()
+            return 1
+        }
+        signal.addEventListener('abort', cancel, { once: true })
+        requestMuseumFrames()
+    }), [])
+    // What the start screen did not wait for. First what its panel covers, as
+    // fast as it will go: nobody sets off before that is there (onViewReady).
+    // Then the street in the front doors' glass behind the visitor, the cat, a
+    // wheelchair's flames, a few shaders to a frame; the rooms come after.
+    const restOfScene = useRef(null)
+    useEffect(() => {
+        if (!sceneReady) return undefined
+        const stop = new AbortController()
+        const cancelled = () => stop.signal.aborted
+        const drawOnce = (objects, hurry) => warmInFrames(() => {
+            const draw = museumWarmDraw(scene, camera, { gl, objects })
+            const step = hurry ? () => drawAsMuchAsFits(gl, draw).done : () => draw(gl)
+            return { step: () => withoutShadows(gl, step), rest: () => warmRest(draw), cancel: draw.cancel }
+        }, stop.signal, { hurry })
+        const finish = async () => {
+            const { objects } = museumCovered
+            shareRoomPrograms(scene)
+            if (objects.length) {
+                gl.compile(museumPartOfScene(scene, objects), camera)
+                await drawOnce(objects, true)
+            }
+            if (cancelled()) return
+            museumCovered.show()
+            gl.shadowMap.needsUpdate = true
+            if (!touchMode) await chooseMuseumSharpness(gl, scene, camera, { nextFrame: () => new Promise(resolve => window.requestAnimationFrame(resolve)), cancelled })
+            if (cancelled()) return
+            onViewReady()
+            // (A room may have come up meanwhile.)
+            shareRoomPrograms(scene)
+            const { behind, hidden } = museumFirstView(scene, camera)
+            await compileInSlices(gl, museumPartOfScene(scene, [...behind, ...hidden]), camera, camera, { cancelled })
+            if (!cancelled()) await drawOnce(behind, false)
+        }
+        restOfScene.current = finish().catch(() => {
+            // Whatever is left builds as it comes into view.
+            museumCovered.show()
+            onViewReady()
+        })
+        return () => {
+            stop.abort()
+            museumCovered.show()
+        }
+    }, [camera, gl, onViewReady, scene, sceneReady, touchMode, warmInFrames])
     const prepareRoom = useCallback(async (room, signal) => {
         await waitForMuseumVisible(signal)
+        await restOfScene.current
         if (signal.aborted) return
         const interior = scene.getObjectByName(`museum-interior-${room.id}`)
         if (interior) {
             shareRoomPrograms(interior)
-            await compileMuseumPrograms(gl, interior, camera, scene, { signal })
+            const inside = []
+            interior.traverse(object => inside.push(object))
+            await compileInSlices(gl, museumPartOfScene(scene, inside), camera, camera, { cancelled: () => signal.aborted })
         }
         if (signal.aborted) return
         // Room preparation is serial. Aborting a visit also releases a job
         // waiting for the next frame while the canvas is paused.
-        await new Promise((resolve, reject) => {
-            let warmup = null
-            const cancel = () => {
-                pendingRoomWarmup.current = null
-                warmup?.cancel()
-                resolve()
-            }
-            pendingRoomId.current = room.id
-            pendingRoomWarmup.current = () => {
-                try {
-                    warmup ??= createMuseumRoomWarmup(gl, scene, camera, room)
-                    const done = warmup.step()
-                    if (!done) return warmup.rest()
-                } catch (error) {
-                    pendingRoomWarmup.current = null
-                    warmup?.cancel()
-                    signal.removeEventListener('abort', cancel)
-                    reject(error)
-                    return 1
-                }
-                pendingRoomWarmup.current = null
-                signal.removeEventListener('abort', cancel)
-                resolve()
-                return 1
-            }
-            signal.addEventListener('abort', cancel, { once: true })
-            requestMuseumFrames()
-        })
-    }, [gl, scene, camera])
+        await warmInFrames(() => createMuseumRoomWarmup(gl, scene, camera, room), signal, { id: room.id })
+    }, [gl, scene, camera, warmInFrames])
     const roomWarmupRest = useRef(0)
     useFrame((_, delta) => {
         const run = pendingRoomWarmup.current
@@ -6205,7 +6265,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         // Let the pace recover, and leave room between two heavy steps while
         // somebody is walking.
         roomWarmupRest.current -= 1
-        if (roomWarmupRest.current > 0 || delta > 0.04) return
+        if (!pendingInHurry.current && (roomWarmupRest.current > 0 || delta > 0.04)) return
         const rest = run()
         // (Whoever stands at its curtain already would sooner have it open.)
         roomWarmupRest.current = exploring && pendingRoomId.current !== controlsEnabled.activeRoomId ? rest : 1
@@ -6513,6 +6573,10 @@ export default function ImmersiveGalleryDesktop() {
     const [approachPainting, setApproachPainting] = useState(null)
     const [wheelchairStatus, setWheelchairStatus] = useState({ riding: false, nearby: false })
     const [sceneReady, setSceneReady] = useState(false)
+    // Begun while what the start screen's panel covers was still being built (a
+    // moment): `begin` then, off as soon as it is.
+    const [beginning, setBeginning] = useState(false)
+    const view = useRef({ ready: false, begin: null })
     const [sceneVeilVisible, setSceneVeilVisible] = useState(true)
     const [rendererStatus, setRendererStatus] = useState('ok')
     const [rendererVersion, setRendererVersion] = useState(0)
@@ -6657,6 +6721,8 @@ export default function ImmersiveGalleryDesktop() {
             lastAlbum.current = null
             setTrip(null)
             setSceneReady(false)
+            view.current = { ready: false, begin: null }
+            setBeginning(false)
             setSceneVeilVisible(true)
             setRendererVersion(version => version + 1)
             setRendererStatus('ok')
@@ -6865,6 +6931,11 @@ export default function ImmersiveGalleryDesktop() {
         return () => window.clearTimeout(timer)
     }, [portalError])
     const handleSceneReady = useCallback(() => setSceneReady(true), [setSceneReady])
+    const handleViewReady = useCallback(() => {
+        view.current.ready = true
+        setBeginning(false)
+        view.current.begin?.()
+    }, [])
     const updatePreference = useCallback((key, value) => {
         if (key === 'bobStrength') {
             const override = Number(value) > 0
@@ -6878,7 +6949,8 @@ export default function ImmersiveGalleryDesktop() {
         }
         setPreferences(current => ({ ...current, [key]: Number(value) }))
     }, [setMotionOverride, setPreferences])
-    const beginWalkThrough = useCallback(() => {
+    const startWalk = useCallback(() => {
+        view.current.begin = null
         wantsToPlay.current = true
         // Keep a random first avatar once someone has been seen with it.
         if (localMultiplayer && !avatarPreviewMode) writeMuseumAvatarId(persistentStorage, playerAvatarId)
@@ -6897,6 +6969,14 @@ export default function ImmersiveGalleryDesktop() {
             // Older implementations can reject synchronously.
         }
     }, [touchMode, avatarPreviewMode, localMultiplayer, playerAvatarId])
+    const beginWalkThrough = useCallback(() => {
+        if (view.current.ready) {
+            startWalk()
+            return
+        }
+        view.current.begin = startWalk
+        setBeginning(true)
+    }, [startWalk])
     const controlsEnabled = useMemo(() => ({
         locked,
         activeRoomId: renderedActiveRoomId,
@@ -7012,6 +7092,7 @@ export default function ImmersiveGalleryDesktop() {
                         previewRoomIndex={previewRoomIndex}
                         onWheelchairStatus={setWheelchairStatus}
                         onSceneReady={handleSceneReady}
+                        onViewReady={handleViewReady}
                         onRendererStatus={setRendererStatus}
                         onResolutionChange={setRendererDpr}
                         onPause={pauseGallery}
@@ -7120,8 +7201,9 @@ export default function ImmersiveGalleryDesktop() {
             {mapOpen && !portalBusy && <Suspense fallback={null}>
                 <MuseumMap world={wing || layout} three={mapThree} touchMode={touchMode} onClose={() => setMapOpen(false)} />
             </Suspense>}
-            {sceneReady && !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump && (
-                <div className="museum-entry-panel">
+            {/* Laid out from the start, so that what it will cover can wait (museumStartPanel). */}
+            {!locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump && (
+                <div className="museum-entry-panel" style={sceneReady ? undefined : UNSEEN}>
                     <span className="museum-entry-number">The virtual archive</span>
                     <h1>{wing || activeRoomId ? 'Gallery paused' : 'Enter the gallery'}</h1>
                     <p>
@@ -7138,8 +7220,10 @@ export default function ImmersiveGalleryDesktop() {
                         id="museum-enter"
                         type="button"
                         onClick={beginWalkThrough}
+                        disabled={!sceneReady}
+                        aria-busy={beginning}
                     >
-                        {wing || activeRoomId ? 'Continue exploring' : 'Begin walk-through'}
+                        {beginning ? 'Opening the doors…' : wing || activeRoomId ? 'Continue exploring' : 'Begin walk-through'}
                     </button>
                     <div>{touchMode ? 'Joystick to move · Drag to look · Tap Jump to hop · Crouch to duck down' : <><kbd>WASD</kbd> to move · <kbd>Mouse</kbd> to look · <kbd>Space</kbd> to jump · <kbd>C</kbd> to crouch · <kbd>V</kbd> to switch view · <kbd>Esc</kbd> to pause</>}</div>
                     {developmentMultiplayer && localMultiplayer && <div className="museum-local-preview-options">
