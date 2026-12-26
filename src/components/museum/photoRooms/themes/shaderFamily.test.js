@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { FILM_LOOKS, filmMaterial } from './filmLooks'
 import { STAIN_LOOKS } from './groundMarks'
 import { POINT_LOOKS, pointMaterial } from './pointLooks'
-import { bothSides, lookMaterial, shaderFamily, withNormals } from './shaderFamily'
+import { bothSides, lookMaterial, shaderFamily, trimFamilies, withNormals } from './shaderFamily'
 
 const source = { look: 'void main() { gl_FragColor = vec4(1.0); }' }
 
@@ -46,6 +46,25 @@ describe('shader families', () => {
         const points = [pointMaterial('motes', {}), pointMaterial('festive', {}, { blending: THREE.CustomBlending })]
         expect(new Set(points.map(settings)).size).toBe(1)
         expect(films.map(material => material.uniforms.look.value)).toEqual(['glows', 'tube', 'mist'].map(name => FILM_LOOKS.names.indexOf(name)))
+    })
+
+    it('keeps only the looks a room has in the shader it wears there', () => {
+        const room = new THREE.Group()
+        const materials = [filmMaterial('glows', {}), filmMaterial('tube', {}, { solid: true }), filmMaterial('glows', {})]
+        room.add(...materials.map(material => new THREE.Mesh(new THREE.PlaneGeometry(), material)))
+        trimFamilies(room)
+        expect(new Set(materials.map(({ vertexShader, fragmentShader }) => vertexShader + fragmentShader)).size).toBe(1)
+        const [glows, tube, mist] = ['glows', 'tube', 'mist'].map(name => FILM_LOOKS.names.indexOf(name))
+        expect(materials[0].fragmentShader).toContain(`look${glows}Seen()`)
+        expect(materials[0].fragmentShader).toContain(`look${tube}Seen()`)
+        expect(materials[0].fragmentShader).not.toContain(`look${mist}Seen()`)
+        // Something made later wears the same, if it can.
+        expect(filmMaterial('tube', {}).fragmentShader).toBe(materials[0].fragmentShader)
+        expect(filmMaterial('mist', {}).fragmentShader).toBe(FILM_LOOKS.fragmentShader)
+        // Again, and nothing is built anew.
+        const { version } = materials[0]
+        trimFamilies(room)
+        expect(materials[0].version).toBe(version)
     })
 
     it('always says which picture it looks at', () => {

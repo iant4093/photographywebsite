@@ -413,8 +413,15 @@ export function createCrowd(folk, material) {
     }
     return {
         mesh, cast,
+        // Those in a car that is not here (yet) are not drawn, nor moved.
+        show(car, on) {
+            for (const one of cast) if (one.car === car) {
+                one.away = !on
+                for (const id of Object.values(one.ids).flat()) if (id !== null && id >= 0) mesh.setVisibleAt(id, on)
+            }
+        },
         // Someone leaned on a horn: everyone in that car jumps.
         startle(car) { for (const one of cast) if (one.car === car) one.startle = 1 },
-        update(t, delta, carPose, calm = false, film = 1) { for (const one of cast) pose(one, t, delta, carPose, calm, film) },
+        update(t, delta, carPose, calm = false, film = 1) { for (const one of cast) if (!one.away) pose(one, t, delta, carPose, calm, film) },
     }
 }

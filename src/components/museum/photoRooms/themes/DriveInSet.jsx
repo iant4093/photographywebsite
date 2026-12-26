@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { Glow, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
+import { Glow, paintedTexture, reliefMaps, seeded, speckle } from '../kit'
 import { GlowSprites, Merged, MergedInstances } from './DriveInRooftopMerged'
 import { CANVAS, CHAIRS, COOLERS, STAND_WINDOWS, awningTexture, bake, boothClutter, menuBoards, standKitchen, tileMaterial } from './DriveInInteriors'
 import { NeonSign } from './DriveInRooftopMotion'
@@ -11,6 +11,8 @@ import { detailed } from './roomSurfaces'
 import { DRIVE_IN_MARQUEE, DRIVE_IN_TOWER as TOWER } from '../../../../utils/museumDriveInLot'
 import { bar, box, cylinder, lathe, metal, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
 import { pictureMaterial } from './filmLooks'
+import { SIGNS } from './driveInSigns'
+import { woodTexture } from './DriveInNight'
 
 // The Starlight Drive-In's built pieces, modelled part by part: the speaker
 // posts, the ticket booth, the frames that hold the roof signs up, the snack
@@ -248,54 +250,12 @@ export function SignFrame({ width, height, y, roof, face, depth = 0.1, posts = [
 
 
 // The signs over the three windows, one above another on one sheet.
-const HEADERS = ['HOT DOGS', 'POPCORN', 'COLD DRINKS']
-const windowHeaders = () => signTexture('drivein-window-headers', 512, 216, (context, width) => HEADERS.forEach((text, row) => {
-    const height = 72
-    context.save()
-    context.translate(0, row * height)
-    context.fillStyle = '#2e6f73'
-    context.fillRect(0, 0, width, height)
-    context.strokeStyle = '#f4efe4'
-    context.lineWidth = 4
-    context.strokeRect(5, 5, width - 10, height - 10)
-    context.fillStyle = '#fff4dc'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    let size = 44
-    context.font = `bold ${size}px "Trebuchet MS", sans-serif`
-    while (context.measureText(text).width > width - 40 && size > 20) {
-        size -= 2
-        context.font = `bold ${size}px "Trebuchet MS", sans-serif`
-    }
-    context.fillText(text, width / 2, height / 2 + 2)
-    context.restore()
-}))
 let planes = null
-const headerPlanes = () => planes ??= HEADERS.map((_, row) => {
+const headerPlanes = () => planes ??= [0, 1, 2].map(row => {
     const plane = new THREE.PlaneGeometry(1.3, 0.18)
     const uv = plane.getAttribute('uv')
     for (let corner = 0; corner < 4; corner += 1) uv.setY(corner, (uv.getY(corner) + 2 - row) / 3)
-    return plane
-})
-
-const menuTexture = () => signTexture('drivein-menu2', 256, 288, (context, width, height) => {
-    context.fillStyle = '#1c1a17'
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#ff8a5b'
-    context.font = 'bold 30px "Trebuchet MS", sans-serif'
-    context.textAlign = 'center'
-    context.fillText('MENU', width / 2, 40)
-    context.fillRect(30, 52, width - 60, 3)
-    context.textAlign = 'left'
-    context.font = 'bold 24px "Trebuchet MS", sans-serif'
-    ;[['POPCORN', '25¢'], ['HOT DOGS', '35¢'], ['MALTS', '30¢'], ['SODA POP', '10¢'], ['CANDY', '5¢']].forEach(([item, price], index) => {
-        context.fillStyle = '#ffe9b8'
-        context.fillText(item, 22, 96 + index * 40)
-        context.fillStyle = '#ff8a5b'
-        context.textAlign = 'right'
-        context.fillText(price, width - 22, 96 + index * 40)
-        context.textAlign = 'left'
-    })
+    return SIGNS.fit(plane, 'headers')
 })
 
 // Frames, sashes and headers round the serving windows, brackets under the
@@ -309,8 +269,9 @@ export function StandFittings({ env }) {
             envMapIntensity: 1.6, depthWrite: false, vertexColors: true }),
         valance: detailed('cloth', { map: awningTexture([1 / 2.4, 1]), roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }, CANVAS),
         board: detailed('timber', { color: '#4a3424', roughness: 0.6, vertexColors: true }, { tile: 0.6 }),
-        menu: new THREE.MeshBasicMaterial({ map: menuTexture(), toneMapped: false }),
+        menu: new THREE.MeshBasicMaterial({ map: SIGNS.texture, toneMapped: false }),
     }), [env])
+    const menuPlane = useMemo(() => SIGNS.plane('menu', 1.12, 1.26), [])
     const parts = useMemo(() => {
         const add = partsBuilder()
         const face = 2.3
@@ -353,8 +314,8 @@ export function StandFittings({ env }) {
     return <group name="stand-fittings">
         <Merged parts={parts} materials={materials} />
         {[-2, 0, 2].map((x, index) => <mesh key={x} position={[x, 2.25, 2.305]}>
-            <primitive object={headerPlanes()[index]} attach="geometry" /><meshBasicMaterial map={windowHeaders()} toneMapped={false} /></mesh>)}
-        <mesh material={materials.menu} position={[-3.565, 1.9, 0.6]} rotation={[0, -Math.PI / 2, 0]}><planeGeometry args={[1.12, 1.26]} /></mesh>
+            <primitive object={headerPlanes()[index]} attach="geometry" /><meshBasicMaterial map={SIGNS.texture} toneMapped={false} /></mesh>)}
+        <mesh material={materials.menu} position={[-3.565, 1.9, 0.6]} rotation={[0, -Math.PI / 2, 0]} geometry={menuPlane} />
         <Glow position={[-3.9, 1.9, 0.6]} color="#ffb070" size={1.8} opacity={0.18} />
     </group>
 }
@@ -425,18 +386,6 @@ export function TowerFittings({ env }) {
 // faces +z at 2.3; 5 by 4.6 by 3.4): stucco walls, the teal base and roof
 // slab with the checker band, two doors with their signs and lamps, and a
 // drinking fountain between them.
-const restroomSigns = () => signTexture('drivein-restrooms', 512, 128, (context, width, height) => {
-    context.fillStyle = '#2e6f73'
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#fff4dc'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    context.font = 'bold 66px "Trebuchet MS", sans-serif'
-    ;['GUYS', 'GALS'].forEach((word, index) => context.fillText(word, (index + 0.5) * width / 2, height / 2 + 3))
-    context.strokeStyle = '#f4efe4'
-    context.lineWidth = 6
-    for (const index of [0, 1]) context.strokeRect(index * width / 2 + 8, 8, width / 2 - 16, height - 16)
-})
 const RESTROOM_DOORS = [-1.2, 1.2]
 const RESTROOM_GLOWS = RESTROOM_DOORS.map(x => ({ position: [x, 3.02, 2.45], color: '#ffd9a0', size: 1.6, opacity: 0.45 }))
 export function Restrooms({ position, rotationY, stucco, env }) {
@@ -447,7 +396,7 @@ export function Restrooms({ position, rotationY, stucco, env }) {
         door: metal('#3f7c80', 0.5, 0.2, env, { detail: { chips: 0.12, rust: 0.1 } }),
         steel: metal('#b4b8bc', 0.3, 0.8, env),
         dark: detailed('paint', { color: '#1e2022', roughness: 0.7, vertexColors: true }),
-        signs: new THREE.MeshBasicMaterial({ map: restroomSigns(), toneMapped: false }),
+        signs: new THREE.MeshBasicMaterial({ map: SIGNS.texture, toneMapped: false }),
         bulb: new THREE.MeshBasicMaterial({ color: '#ffe6b8', toneMapped: false }),
     }), [stucco, env])
     useLayoutEffect(() => () => ['teal', 'checker', 'door', 'steel', 'dark', 'signs', 'bulb'].forEach(key => materials[key].dispose()), [materials])
@@ -470,6 +419,7 @@ export function Restrooms({ position, rotationY, stucco, env }) {
             const sign = new THREE.PlaneGeometry(0.76, 0.2)
             const uv = sign.getAttribute('uv')
             for (let vertex = 0; vertex < uv.count; vertex += 1) uv.setX(vertex, (uv.getX(vertex) + index) / 2)
+            SIGNS.fit(sign, 'restrooms')
             add.add('signs', sign, [x, 2.86, face + 0.041])
             sign.dispose()
             add.add('dark', box(0.2, 0.05, 0.18), [x, 3.14, face + 0.09])
@@ -568,33 +518,14 @@ export function RoofGravel({ width, depth, y }) {
 
 // ------------------------------------------------- entrance gate, marquee
 
-// Weathered timber, the grain running along v.
-const timberTexture = () => paintedTexture('drivein-timber', 256, (context, size, random) => {
-    context.fillStyle = '#5a4130'
-    context.fillRect(0, 0, size, size)
-    for (let line = 0; line < 70; line += 1) {
-        context.strokeStyle = `rgba(${random() < 0.5 ? '34,22,14' : '128,98,70'},${0.15 + random() * 0.3})`
-        context.lineWidth = 0.6 + random() * 1.8
-        const x = random() * size
-        context.beginPath(); context.moveTo(x, 0)
-        for (let y = 0; y <= size; y += 16) context.lineTo(x + Math.sin(y * 0.03 + line) * 2, y)
-        context.stroke()
-    }
-    for (let check = 0; check < 6; check += 1) {
-        context.fillStyle = 'rgba(16,10,6,0.6)'
-        context.fillRect(random() * size, random() * size, 1.5, 20 + random() * 60)
-    }
-    context.fillStyle = 'rgba(30,18,10,0.55)'
-    for (let knot = 0; knot < 3; knot += 1) { context.beginPath(); context.ellipse(random() * size, random() * size, 4, 9, 0, 0, Math.PI * 2); context.fill() }
-})
-
 // The entrance arch's timbers (world frame, the gap centred on `x` in the
 // fence at `z`): posts on footings with steel caps, knee braces, the beam,
 // and the rods the sign hangs from.
 export function GateTimbers({ env, x: centre, z }) {
     const materials = useMemo(() => {
-        const map = timberTexture()
-        const timber = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: [0.95, 0.8] }), vertexColors: true })
+        // (The fence's own wood, a plank of it to each face.)
+        const map = woodTexture()
+        const timber = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.95, 0.75] }), vertexColors: true })
         return {
             post: timber,
             beam: timber,
@@ -617,9 +548,11 @@ export function GateTimbers({ env, x: centre, z }) {
         }
         add.add('beam', roundedBox(5.4, 0.22, 0.3, 0.025), [centre, 4.85, z])
         const built = add.build()
-        // The beam's grain runs along it: the same picture, turned.
-        const uv = built.beam.getAttribute('uv')
-        for (let index = 0; index < uv.count; index += 1) uv.setXY(index, uv.getY(index), uv.getX(index))
+        // The grain runs along each: up the posts, across with the beam.
+        const plank = (across, number) => (number + 0.06 + across * 0.88) / 8
+        const [post, beam] = [built.post, built.beam].map(part => part.getAttribute('uv'))
+        for (let index = 0; index < post.count; index += 1) post.setXY(index, post.getY(index) * 2, plank(post.getX(index), 2))
+        for (let index = 0; index < beam.count; index += 1) beam.setXY(index, beam.getX(index) * 2, plank(beam.getY(index), 5))
         return built
     }, [centre, z])
     return <Merged name="entrance-timbers" parts={parts} materials={materials} />

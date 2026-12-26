@@ -36,6 +36,7 @@ import { SEASON, crownFor, paleTexture } from './forestSeasons'
 import { Shaft } from './Shaft'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
+import { SIGNS } from './driveInSigns'
 import './roomSounds'
 
 // What happens on its own (DriveInLife.jsx, and the late arrival in DriveInCars.jsx).
@@ -480,71 +481,6 @@ const SHELF = new THREE.BoxGeometry(1.7, 0.08, 0.42)
 const SHELF_MATERIAL = detailed('steel', { color: '#d8d2c4', metalness: 0.5, roughness: 0.3 })
 
 // Next week's feature: a rocket over a ringed planet, in three printed colours and a lot of nerve.
-const moviePoster = () => signTexture('drivein-poster3', 384, 576, (context, width, height) => {
-    const random = seeded(6)
-    const sky = context.createLinearGradient(0, 0, 0, height)
-    for (const [at, colour] of [[0, '#12183e'], [0.45, '#4a2a6a'], [0.72, '#d8532e'], [1, '#f6b04a']]) sky.addColorStop(at, colour)
-    context.fillStyle = sky
-    context.fillRect(0, 0, width, height)
-    for (let star = 0; star < 90; star += 1) {
-        context.fillStyle = `rgba(255,244,214,${0.3 + random() * 0.7})`
-        context.fillRect(random() * width, random() * height * 0.55, 1.5 + random() * 1.5, 1.5 + random() * 1.5)
-    }
-    // The planet and its rings.
-    context.save()
-    context.translate(width * 0.68, height * 0.36)
-    const ring = front => {
-        context.strokeStyle = 'rgba(255,214,140,0.9)'
-        for (const [r, wide] of [[128, 9], [146, 4]]) {
-            context.lineWidth = wide
-            context.beginPath(); context.ellipse(0, 0, r, r * 0.24, -0.35, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); context.stroke()
-        }
-    }
-    ring(false)
-    const ball = context.createRadialGradient(-28, -30, 8, 0, 0, 82)
-    ball.addColorStop(0, '#ffe9b0'); ball.addColorStop(0.5, '#e8743a'); ball.addColorStop(1, '#5a1c3a')
-    context.fillStyle = ball
-    context.beginPath(); context.arc(0, 0, 80, 0, Math.PI * 2); context.fill()
-    ring(true)
-    context.restore()
-    // The rocket, climbing out of the dunes on its flame.
-    context.save()
-    context.translate(width * 0.3, height * 0.55)
-    context.rotate(0.38)
-    const flame = context.createLinearGradient(0, 70, 0, 190)
-    flame.addColorStop(0, '#fff6d0'); flame.addColorStop(0.4, '#ffb02e'); flame.addColorStop(1, 'rgba(255,90,30,0)')
-    context.fillStyle = flame
-    context.beginPath(); context.moveTo(-17, 70); context.quadraticCurveTo(-26, 130, 0, 190); context.quadraticCurveTo(26, 130, 17, 70); context.fill()
-    context.fillStyle = '#b8261f'
-    for (const side of [-1, 1]) { context.beginPath(); context.moveTo(side * 18, 22); context.quadraticCurveTo(side * 50, 50, side * 46, 94); context.lineTo(side * 14, 66); context.fill() }
-    const hull = context.createLinearGradient(-26, 0, 26, 0)
-    hull.addColorStop(0, '#8d97a8'); hull.addColorStop(0.35, '#ffffff'); hull.addColorStop(1, '#59627a')
-    context.fillStyle = hull
-    context.beginPath(); context.moveTo(0, -100); context.quadraticCurveTo(34, -30, 20, 74); context.lineTo(-20, 74); context.quadraticCurveTo(-34, -30, 0, -100); context.fill()
-    context.fillStyle = '#b8261f'
-    context.beginPath(); context.moveTo(0, -100); context.quadraticCurveTo(14, -72, 19, -50); context.lineTo(-19, -50); context.quadraticCurveTo(-14, -72, 0, -100); context.fill()
-    context.fillStyle = '#1c2a4a'
-    for (const y of [-26, 8]) { context.beginPath(); context.arc(0, y, 9, 0, Math.PI * 2); context.fill() }
-    context.restore()
-    context.fillStyle = '#2a1420'
-    context.beginPath(); context.moveTo(0, height * 0.86)
-    for (let x = 0; x <= width; x += 12) context.lineTo(x, height * (0.83 + 0.03 * Math.sin(x * 0.021) + 0.012 * Math.sin(x * 0.07)))
-    context.lineTo(width, height); context.lineTo(0, height); context.fill()
-    context.textAlign = 'center'
-    context.font = 'italic bold 25px Georgia, serif'
-    context.fillStyle = '#ffe9c2'
-    context.fillText('Coming soon', width / 2, 44)
-    context.font = 'bold 60px "Arial Narrow", "Trebuchet MS", sans-serif'
-    context.lineWidth = 9
-    context.strokeStyle = '#7a1420'
-    for (const [line, y] of [['MOON', 102], ['RIDERS', 158]]) { context.strokeText(line, width / 2, y); context.fillStyle = '#ffd84a'; context.fillText(line, width / 2, y) }
-    context.font = 'bold 19px "Trebuchet MS", sans-serif'
-    context.fillStyle = '#f6d9a0'
-    context.fillText('IN BLAZING STARLIGHT COLOUR', width / 2, height - 30)
-    context.strokeStyle = '#f5d9a0'
-    context.lineWidth = 8
-    context.strokeRect(7, 7, width - 14, height - 14)
-})
 
 // The projection tower: a stucco ground floor (the exit portal stands at
 // its door; the rewind room's window and a poster case either side) with
@@ -607,7 +543,7 @@ function ProjectionTower({ reelStart, scope, active, stucco }) {
         lamp.current?.color.setScalar(state.lamp)
         if (lampGlow.current) lampGlow.current.children[0].material.opacity = 0.95 * state.lamp
     })
-    const poster = useMemo(() => moviePoster(), [])
+    const poster = useMemo(() => SIGNS.plane('poster', 0.96, 1.44), [])
     const { booth, port } = TOWER
     const signRoof = booth.roof
     return <group name="projection-tower" position={BOOTH.position} rotation={[0, BOOTH.rotationY, 0]}>
@@ -619,7 +555,7 @@ function ProjectionTower({ reelStart, scope, active, stucco }) {
         <group ref={lampGlow}><Glow position={[0, port, booth.front + 0.15]} color="#fff1cf" size={2.6} opacity={0.95} /></group>
         <ReelWindow position={REEL_WINDOW} rotationY={0} trim={trim} reelStart={reelStart} />
         <TowerFittings env={nightEnvironment()} />
-        <mesh position={[-2.1, 1.75, TOWER.front + 0.062]}><planeGeometry args={[0.96, 1.44]} /><meshBasicMaterial map={poster} toneMapped={false} /></mesh>
+        <mesh geometry={poster} position={[-2.1, 1.75, TOWER.front + 0.062]}><meshBasicMaterial map={SIGNS.texture} toneMapped={false} /></mesh>
         <mesh position={[-2.1, 2.885, TOWER.front + 0.17]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[0.2, 0.3]} />
             <meshBasicMaterial color="#ffe2b4" toneMapped={false} side={THREE.DoubleSide} /></mesh>
         <SignFrame name="booth-sign" width={3.6} height={1.0} y={signRoof + 0.62} roof={signRoof} face={1.5} depth={0.12} env={nightEnvironment()} />
@@ -682,13 +618,7 @@ const ENTRANCE_LETTERS = { lines: [{ text: 'ENTRANCE', height: 0.36, colour: '#f
 // A tall roadside marquee: neon name, chaser bulbs and a letterboard showing
 // tonight's feature (the album). The boards hang between two poles (MarqueeFrame).
 function Marquee({ position, rotationY, title }) {
-    const name = useMemo(() => signTexture('drivein-marquee-name3', 1024, 384, (context, width, height) => {
-        context.fillStyle = '#0d2a35'
-        context.fillRect(0, 0, width, height)
-        context.strokeStyle = '#f6d58a'
-        context.lineWidth = 10
-        context.strokeRect(14, 14, width - 28, height - 28)
-    }), [])
+    const name = useMemo(() => SIGNS.plane('name', 5.2, 1.95), [])
     const feature = (title || 'Tonight').toUpperCase().replace(/\s+/g, ' ').trim().slice(0, 40)
     const board = useMemo(() => signTexture(`drivein-letterboard2:${SEASON.festive}:${feature}`, 1024, 384, (context, width, height) => {
         context.fillStyle = '#fbf6e8'
@@ -761,7 +691,7 @@ function Marquee({ position, rotationY, title }) {
         <group position={position} rotation={[0, rotationY, 0]}>
             <MarqueeFrame env={nightEnvironment()} />
             <mesh material={steel} position={[0, 7.0, -0.08]}><boxGeometry args={[5.8, 2.6, 0.3]} /></mesh>
-            <mesh position={[0, 7.0, 0.08]}><planeGeometry args={[5.2, 1.95]} /><meshBasicMaterial map={name} toneMapped={false} /></mesh>
+            <mesh geometry={name} position={[0, 7.0, 0.08]}><meshBasicMaterial map={SIGNS.texture} toneMapped={false} /></mesh>
             <NeonSign sign={NAME_LETTERS} position={[0, 7.05, 0.1]} spill={0.45} />
             <NeonSign sign={DRIVE_IN_LETTERS} position={[0, 6.42, 0.1]} />
             <mesh material={steel} position={[0, 4.55, -0.06]}><boxGeometry args={[5.0, 1.9, 0.26]} /></mesh>
@@ -1113,19 +1043,13 @@ function EntranceGate() {
     const { x, fenceZ } = DRIVE_IN_GATE
     // The sign's painted steel box.
     const signBox = useMemo(() => detailed('paint', { color: '#14181c', roughness: 0.6 }), [])
-    const sign = useMemo(() => signTexture('drivein-entrance2', 1024, 192, (context, width, height) => {
-        context.fillStyle = '#122a33'
-        context.fillRect(0, 0, width, height)
-        context.strokeStyle = '#f6d58a'
-        context.lineWidth = 8
-        context.strokeRect(10, 10, width - 20, height - 20)
-    }), [])
+    const sign = useMemo(() => SIGNS.plane('entrance', 3.6, 0.66), [])
     const bulbs = useMemo(() => Array.from({ length: 15 }, (_, index) => ({ position: [x - 2.1 + index * 0.3, 4.95, fenceZ + 0.15], color: '#ffd9a0' })), [x, fenceZ])
     return <group>
         <GateTimbers env={nightEnvironment()} x={x} z={fenceZ} />
         <mesh material={signBox} position={[x, 4.2, fenceZ]}><boxGeometry args={[3.8, 0.78, 0.12]} /></mesh>
-        {[-1, 1].map(side => <mesh key={side} position={[x, 4.2, fenceZ + side * 0.065]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
-            <planeGeometry args={[3.6, 0.66]} /><meshBasicMaterial map={sign} toneMapped={false} /></mesh>)}
+        {[-1, 1].map(side => <mesh key={side} geometry={sign} position={[x, 4.2, fenceZ + side * 0.065]} rotation={[0, side < 0 ? Math.PI : 0, 0]}>
+            <meshBasicMaterial map={SIGNS.texture} toneMapped={false} /></mesh>)}
         <NeonSign sign={ENTRANCE_LETTERS} position={[x, 4.2, fenceZ - 0.068]} rotation={[0, Math.PI, 0]} />
         <GlowPoints items={bulbs} size={0.6} opacity={0.85} />
         <Glow position={[x, 4.2, fenceZ - 0.8]} color="#ffcf6a" size={5} opacity={0.22} />
@@ -1173,7 +1097,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     // `life` carries their levels to the screen, the beam and the sky).
     const states = useHappenings(world, HAPPENINGS, visible)
     const season = useSeason()
-    const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color(), nudge: null, cloth: new THREE.Color(0.4, 0.4, 0.45), wet: { level: 1, rain: 0, sky: new THREE.Color(0, 0, 0) } }), [])
+    const life = useMemo(() => ({ dusk: 0, hiccup: 0, jitter: 0, burst: 0, burstColour: new THREE.Color(), nudge: null, latecomer: null, cloth: new THREE.Color(0.4, 0.4, 0.45), wet: { level: 1, rain: 0, sky: new THREE.Color(0, 0, 0) } }), [])
     const dressed = useMemo(() => driveInSeason(quality), [quality])
     const winter = useMemo(() => season.snow ? driveInWinter(quality, PUDDLES) : null, [season, quality])
     const sky = useRef(null)
@@ -1186,7 +1110,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
         <group ref={sky}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} moon={SKY.moon} /></group>
         <DriveInLife states={states} visible={visible} quality={quality} sky={sky} anchor={anchor} life={life} season={season} screen={world.screen}
             booth={PROJECTOR} stand={STAND} />
-        <ArrivingCar state={states['drive-in-arrival']} world={world} />
+        <ArrivingCar state={states['drive-in-arrival']} world={world} life={life} />
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, -23]} material={grass}>
             <planeGeometry args={[400, 400]} />
         </mesh>

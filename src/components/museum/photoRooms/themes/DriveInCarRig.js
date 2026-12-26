@@ -35,6 +35,7 @@ export function createCarRig(base = new THREE.Matrix4()) {
             awake = true
         },
         wake() { awake = true },
+        show(on) { for (const { mesh, id } of [...parts.body, ...parts.wheels]) mesh.setVisibleAt(id, on) },
         // Moves the springs on; true while the body is still moving.
         step(delta) {
             if (!awake) return false

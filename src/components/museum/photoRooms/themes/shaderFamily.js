@@ -41,11 +41,51 @@ export function shaderFamily(looks, { shared = '', placing = '' } = {}) {
     })
     const lines = (kind, map) => [...map.values()].map(entry => `${kind} ${entry};`).join('\n')
     const varyings = [...carried].map(([name, type]) => `varying ${type} ${name};`).join('\n')
-    const pick = end => names.map((_, index) => `if (look == ${index}) look${index}${end}();`).join('\n    else ')
     const head = `uniform int look;\n${lines('uniform', outer.uniform)}\n${varyings}`
-    const vertexShader = `${lines('attribute', outer.attribute)}\n${head}\n${common}\n${places}\n${written.map(look => look.vertex).join('\n')}\nvoid main() {\n    ${pick('Placed')}\n}`
-    const fragmentShader = `${head}\n${common}\n${written.map(look => look.fragment).join('\n')}\nvoid main() {\n    ${pick('Seen')}\n}`
-    return { names, vertexShader, fragmentShader, pictures: noPictures(vertexShader, fragmentShader) }
+    // The shader with only `used` of the looks in it (their numbers stay the same).
+    const madeOf = new Map()
+    const only = used => {
+        const numbers = names.map((_, index) => index).filter(index => used.has(names[index]))
+        const key = numbers.join()
+        if (!madeOf.has(key)) {
+            const pick = end => numbers.map(index => `if (look == ${index}) look${index}${end}();`).join('\n    else ')
+            const bodies = stage => numbers.map(index => written[index][stage]).join('\n')
+            madeOf.set(key, {
+                looks: new Set(used),
+                vertexShader: `${lines('attribute', outer.attribute)}\n${head}\n${common}\n${places}\n${bodies('vertex')}\nvoid main() {\n    ${pick('Placed')}\n}`,
+                fragmentShader: `${head}\n${common}\n${bodies('fragment')}\nvoid main() {\n    ${pick('Seen')}\n}`,
+            })
+        }
+        return madeOf.get(key)
+    }
+    const { vertexShader, fragmentShader } = only(new Set(names))
+    return { names, vertexShader, fragmentShader, only, latest: null, pictures: noPictures(vertexShader, fragmentShader) }
+}
+
+const familyOf = new WeakMap()
+const wear = (material, { vertexShader, fragmentShader }) => {
+    if (material.vertexShader === vertexShader) return
+    Object.assign(material, { vertexShader, fragmentShader })
+    material.needsUpdate = true
+}
+
+// The first thing drawn with a shader waits for all of it to be built, for every
+// way of blending: with twenty looks in one, a fifth of a second. So a room's
+// materials wear one with only the looks that room has. Run once it is together.
+export function trimFamilies(root) {
+    const worn = new Map()
+    root.traverse(({ material }) => {
+        for (const each of [material].flat()) {
+            const family = each && familyOf.get(each)
+            if (!family) continue
+            if (!worn.has(family)) worn.set(family, new Set())
+            worn.get(family).add(each)
+        }
+    })
+    for (const [family, materials] of worn) {
+        family.latest = family.only(new Set([...materials].map(({ name }) => name)))
+        materials.forEach(material => wear(material, family.latest))
+    }
 }
 
 // A material of the family. The settings that would make a second shader of it
@@ -55,10 +95,14 @@ export function shaderFamily(looks, { shared = '', placing = '' } = {}) {
 export function lookMaterial(family, look, { uniforms = {}, solid = false, ...settings } = {}) {
     const number = family.names.indexOf(look)
     if (number < 0) throw new Error(`No look called ${look}`)
-    return new THREE.ShaderMaterial({
-        name: look, uniforms: { ...family.pictures(), ...uniforms, look: { value: number } }, vertexShader: family.vertexShader, fragmentShader: family.fragmentShader, fog: false,
+    // (One made later, in a room already together, wears what the others there do.)
+    const { vertexShader, fragmentShader } = family.latest?.looks.has(look) ? family.latest : family
+    const material = new THREE.ShaderMaterial({
+        name: look, uniforms: { ...family.pictures(), ...uniforms, look: { value: number } }, vertexShader, fragmentShader, fog: false,
         ...(solid ? { transparent: false, blending: THREE.NoBlending } : { transparent: true, depthWrite: false }), ...settings,
     })
+    familyOf.set(material, family)
+    return material
 }
 
 // A shape seen from both sides by a material that draws only fronts: every

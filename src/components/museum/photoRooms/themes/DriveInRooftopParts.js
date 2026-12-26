@@ -256,7 +256,7 @@ function whites() {
     return white
 }
 
-export function makeBatch(material, items, { attributes = ['position', 'normal', 'uv'], cull = true, sort = material.transparent, renderOrder } = {}) {
+export function makeBatch(material, items, { attributes = ['position', 'normal', 'uv'], cull = true, sort = material.transparent, renderOrder } = {}, { pool = null, first = 0, total = items.length } = {}) {
     const shapes = new Map(items.map(({ geometry }) => [geometry, batchGeometry(geometry, attributes)]))
     let vertices = 0
     let indices = 0
@@ -264,23 +264,49 @@ export function makeBatch(material, items, { attributes = ['position', 'normal',
         vertices += shape.getAttribute('position').count
         indices += shape.index.count
     }
-    const mesh = new THREE.BatchedMesh(items.length, vertices, indices, material)
+    const mesh = new THREE.BatchedMesh(total, vertices, indices, material)
     const ids = new Map([...shapes].map(([geometry, shape]) => [geometry, mesh.addGeometry(shape)]))
+    // The numbers before `first` are other batches' pieces: never drawn here.
+    for (let index = 0; index < first; index += 1) mesh.setVisibleAt(mesh.addInstance(ids.get(items[0].geometry)), false)
+    for (const item of items) mesh.addInstance(ids.get(item.geometry))
     const colour = new THREE.Color()
     const tinted = items.some(item => item.color)
-    for (const item of items) {
-        const id = mesh.addInstance(ids.get(item.geometry))
-        mesh.setMatrixAt(id, item.matrix ?? transform(item.position, item.rotation, item.scale))
-        if (tinted) mesh.setColorAt(id, colour.set(item.color ?? '#ffffff'))
+    if (pool) mesh._matricesTexture = pool.matrices ??= mesh._matricesTexture
+    if (pool && (tinted || solidlyLit(material))) {
+        if (!pool.colours) {
+            mesh._initColorsTexture()
+            pool.colours = mesh._colorsTexture
+        }
+        mesh._colorsTexture = pool.colours
     }
+    items.forEach((item, index) => {
+        mesh.setMatrixAt(first + index, item.matrix ?? transform(item.position, item.rotation, item.scale))
+        if (tinted) mesh.setColorAt(first + index, colour.set(item.color ?? '#ffffff'))
+    })
     // Solid ones all take a colour each: one shader for those that have and those that have none.
-    if (!tinted && material.isMeshStandardMaterial && !material.transparent && items.length <= WHITES * WHITES) mesh._colorsTexture = whites()
+    if (!mesh._colorsTexture && solidlyLit(material) && items.length <= WHITES * WHITES) mesh._colorsTexture = whites()
     mesh.perObjectFrustumCulled = cull
     mesh.sortObjects = sort
     mesh.renderOrder = renderOrder ?? (material.transparent ? 2 : 0)
     mesh.computeBoundingBox()
     mesh.computeBoundingSphere()
     return mesh
+}
+const solidlyLit = material => material.isMeshStandardMaterial && !material.transparent
+
+// Several batches, `[material, items, options]` each, that keep where their
+// pieces are, and their colours, in the same two pictures instead of two each.
+// Piece `index` of the batch is number `mesh.userData.first + index` of it.
+export function makeBatches(list) {
+    const pool = { matrices: null, colours: null }
+    const total = list.reduce((sum, [, items]) => sum + items.length, 0)
+    let first = 0
+    return list.map(([material, items, options]) => {
+        const mesh = makeBatch(material, items, options, { pool, first, total })
+        mesh.userData.first = first
+        first += items.length
+        return mesh
+    })
 }
 
 // Frees a batch's GPU copies; drawn again, it uploads them again.
