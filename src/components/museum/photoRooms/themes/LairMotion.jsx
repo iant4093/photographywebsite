@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { Glow, LightBeam, surfaceDetail } from '../kit'
+import { Glow, LightBeam, surfaceDetail, InstanceColors } from '../kit'
+import { bothSides } from './roomPaint'
 import { bodyGeometry, prefersReducedMotion, setFlare, usePuffs } from './roomAmbience'
 import { swingLamp } from './LairReefShapes'
 import { Flare } from './roomAmbienceParts'
@@ -26,16 +27,17 @@ function HangingLamps({ quality, ambience, darkSteel, warm: rest }) {
             return [new THREE.TorusGeometry(0.5, 0.012, 4, 10, Math.PI / 2).rotateZ(-Math.PI / 2).rotateY(a), '#8a8c88', [0, -0.27, 0], [0, 0, 0], [1, 0.5, 1]]
         })
         return {
-            shade: bodyGeometry([
+            // (Seen from below, up inside, as much as from without.)
+            shade: bothSides(bodyGeometry([
                 [new THREE.LatheGeometry([[0.13, 0.32], [0.17, 0.26], [0.2, 0.18], [0.34, 0.1], [0.56, -0.06], [0.7, -0.25], [0.72, -0.27]].map(([r, y]) => new THREE.Vector2(r, y)), 28),
                     (colour, x, y) => colour.set(y < -0.235 ? '#c9b27a' : '#3f5a48')],
                 [new THREE.CylinderGeometry(0.2, 0.2, 0.2, 14), '#26282a', [0, 0.38, 0]],
                 [new THREE.TorusGeometry(0.3, 0.012, 4, 24).rotateX(Math.PI / 2), '#8a8c88', [0, -0.47, 0]],
                 ...cage,
-            ]),
+            ])),
             bulb: new THREE.SphereGeometry(0.26, 16, 8).scale(1, 0.55, 1),
             rod: new THREE.CylinderGeometry(0.022, 0.022, 1.02, 6),
-            paint: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.42, side: THREE.DoubleSide }), 'paintedMetal', { local: true, chipColor: '#8a8c88', rust: 0.25 }),
+            paint: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.42 }), 'paintedMetal', { local: true, chipColor: '#8a8c88', rust: 0.25 }),
         }
     }, [])
     useEffect(() => () => { for (const item of [shade, bulb, rod, paint]) item.dispose() }, [shade, bulb, rod, paint])
@@ -77,7 +79,7 @@ function HangingLamps({ quality, ambience, darkSteel, warm: rest }) {
     })
     return <group>
         {[[rod, darkSteel], [shade, paint], [bulb, warm]].map(([geometry, material], index) => <instancedMesh key={index} ref={element => { meshes.current[index] = element }}
-            args={[geometry, material, LAMPS.length]} frustumCulled={false} />)}
+            args={[geometry, material, LAMPS.length]} frustumCulled={false}><InstanceColors count={LAMPS.length} /></instancedMesh>)}
         {LAMPS.map(([x, z], index) => <group key={index} ref={element => { beams.current[index] = element }} position={[x, PIVOT, z]}>
             <Glow position={[0, -1.6, 0]} color="#ffb070" size={2.6} opacity={0.5} />
             <LightBeam from={LAMP_BEAM.from} to={LAMP_BEAM.to} radiusFrom={0.5} radiusTo={2.1} color="#ffc890" opacity={quality === 'high' ? 0.075 : 0.05} />

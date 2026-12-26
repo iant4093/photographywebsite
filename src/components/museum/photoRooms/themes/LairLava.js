@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, seeded } from '../kit'
+import { GLSL_NOISE } from '../kit'
 import { rockPush } from './LairRock'
 
 // The Island Lair's lava (see LairTheme): slabs of cooled crust riding a slow
@@ -17,7 +17,7 @@ const FLOW = 0.13
 // x the surface's rise, y how far under its dome a point is (0..1), z the
 // heat of a fresh burst. `lairBubbleAt`: xy its centre, z its radius, w its
 // age as a fraction of its life (it bursts at BURST), its life in `span`.
-const BUBBLES = /* glsl */`
+export const BUBBLES = /* glsl */`
 const float BURST = 0.6;
 vec4 lairBubbleAt(float id, float t, out float span) {
     span = 5.0 + 7.0 * kitHash(vec3(id, 1.0, 2.0));
@@ -237,7 +237,7 @@ export function lavaGeometry(fine = true) {
 }
 
 // Droplets thrown up as each bubble bursts, falling back into the melt.
-const SPATTER_VERTEX = /* glsl */`
+export const SPATTER_VERTEX = /* glsl */`
 attribute vec4 drop; // which bubble, which side, and two of its own numbers
 uniform float time; uniform float pixelRatio;
 varying float vHot;
@@ -258,25 +258,10 @@ void main() {
     gl_Position = projectionMatrix * mv;
     gl_PointSize = alive * (0.06 + 0.08 * fract(drop.w * 13.0)) * pixelRatio * (240.0 / max(-mv.z, 0.5));
 }`
-const SPATTER_FRAGMENT = /* glsl */`
+export const SPATTER_FRAGMENT = /* glsl */`
 varying float vHot;
 void main() {
     float r = length(gl_PointCoord - 0.5) * 2.0;
     gl_FragColor = vec4(mix(vec3(0.9, 0.12, 0.02), vec3(1.0, 0.8, 0.4), vHot), smoothstep(1.0, 0.55, r));
     #include <colorspace_fragment>
 }`
-
-export function lavaSpatter(perBubble = 9) {
-    const random = seeded(77)
-    const drops = []
-    for (const side of [-1, 1]) for (let id = Math.floor(LAVA_END / 1.5); id <= 0; id += 1) for (let k = 0; k < perBubble; k += 1) drops.push(id, side, random(), random())
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(drops.length / 4 * 3), 3))
-    geometry.setAttribute('drop', new THREE.Float32BufferAttribute(drops, 4))
-    const material = new THREE.ShaderMaterial({ uniforms: { time: { value: 0 }, pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) } },
-        vertexShader: SPATTER_VERTEX, fragmentShader: SPATTER_FRAGMENT, transparent: true, depthWrite: false, fog: false, toneMapped: false })
-    const points = new THREE.Points(geometry, material)
-    points.frustumCulled = false
-    points.renderOrder = 5
-    return points
-}

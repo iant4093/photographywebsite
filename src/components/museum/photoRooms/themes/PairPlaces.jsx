@@ -3,6 +3,7 @@ import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { glowTexture } from '../kit'
+import { RoomPaint } from './roomPaint'
 import { createPair, stepPair } from './roomPair'
 
 // The two places in each room (see roomPair.js): either side of the lair's
@@ -14,7 +15,7 @@ export const PAIRS = { lair: [[-2.55, -8], [2.55, -8]], reef: [[-1.9, -13.4], [1
 // whatever the room does with it; `onFull` runs as it fills.
 export function PairPlaces({ room, pair, color, active, onFull }) {
     const places = PAIRS[room]
-    const materials = useMemo(() => places.map(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.3), color, transparent: true, opacity: 0, depthWrite: false,
+    const materials = useMemo(() => places.map(() => new RoomPaint({ map: glowTexture(1.3), color, transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, fog: false })), [places, color])
     useEffect(() => () => materials.forEach(material => material.dispose()), [materials])
     useFrame(({ clock, camera }, delta) => {

@@ -22,6 +22,8 @@ export const MUSEUM_GRIPS = Object.freeze({
     flat: { fingers: [-0.22, -0.2, -0.16, -0.08], thumb: -0.1 },
     // Around something: a watch strap, a collar.
     pinch: { fingers: [0.42, 0.55, 0.75, 0.85], thumb: 0.45 },
+    // That one, there.
+    point: { fingers: [-0.3, 0.95, 1.1, 1.15], thumb: 0.4 },
     // Against the velvet of a curtain.
     push: { fingers: [-0.32, -0.3, -0.24, -0.16], thumb: -0.25 },
 })

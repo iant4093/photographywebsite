@@ -113,6 +113,34 @@ function paintRoundel(theme, context, x, y, r, tools) {
         }
         for (const [px, py] of [[-0.17, -0.08], [0.32, 0.2]]) { context.fillStyle = '#d8583c'; context.beginPath(); context.moveTo(x + px * r, y + (py - 0.05) * r); context.lineTo(x + (px + 0.045) * r, y + (py + 0.03) * r); context.lineTo(x + (px - 0.045) * r, y + (py + 0.03) * r); context.fill() }
         context.fillStyle = gold; star(x, y - r * 0.68, r * 0.09)
+    } else if (theme === 'constellations') {
+        // A planisphere: figures of stars joined by fine lines about the pole, the
+        // Milky Way across them, inside a ring of hours with the moon on it.
+        disc('#0a1030', r * 0.92)
+        context.save()
+        context.beginPath(); context.arc(x, y, r * 0.76, 0, Math.PI * 2); context.clip()
+        for (let cloud = 0; cloud < 90; cloud += 1) {
+            const along = (cloud / 89 - 0.5) * 1.7
+            const off = 0.1 * Math.sin(cloud * 2.4) + 0.05 * Math.sin(cloud * 7.1)
+            context.globalAlpha = 0.05
+            disc('#a9b6ee', r * (0.09 + 0.05 * Math.sin(cloud * 1.7)), x + (along * 0.8 + off) * r, y + (along * -0.62 + off) * r)
+        }
+        context.globalAlpha = 1
+        for (let speck = 0; speck < 150; speck += 1) { const angle = speck * 2.39996; disc(speck % 9 ? '#b9c3ee' : '#ffe9b4', r * (speck % 9 ? 0.0055 : 0.011), ...at(angle, r * 0.74 * Math.sqrt((speck + 0.5) / 150))) }
+        context.restore()
+        ring(gold, r * 0.9, r * 0.035); ring(bead, r * 0.78, r * 0.014); ring('rgba(201,165,88,0.55)', r * 0.44, r * 0.008)
+        spin(24, (angle, step) => { context.strokeStyle = bead; context.lineWidth = r * 0.014; context.beginPath(); context.moveTo(...at(angle, r * 0.78)); context.lineTo(...at(angle, r * (step % 6 ? 0.825 : 0.87))); context.stroke() })
+        for (const points of [[[-0.62, -0.02], [-0.5, -0.17], [-0.37, -0.2], [-0.22, -0.27], [-0.17, -0.44], [0.02, -0.41], [0.0, -0.24], [-0.22, -0.27]],
+            [[0.3, -0.5], [0.4, -0.35], [0.52, -0.42], [0.6, -0.24], [0.7, -0.3]],
+            [[0.18, 0.12], [0.46, 0.06], [0.36, 0.26], [0.42, 0.3], [0.48, 0.33], [0.32, 0.58], [0.6, 0.52]], [[0.36, 0.26], [0.18, 0.12]], [[0.48, 0.33], [0.46, 0.06]],
+            [[-0.42, 0.2], [-0.24, 0.36], [-0.06, 0.52]], [[-0.36, 0.5], [-0.24, 0.36], [-0.14, 0.18]]]) {
+            context.strokeStyle = 'rgba(233,220,176,0.8)'; context.lineWidth = r * 0.012
+            context.beginPath(); points.forEach(([px, py], index) => context[index ? 'lineTo' : 'moveTo'](x + px * r, y + py * r)); context.stroke()
+            context.fillStyle = '#fff4cf'
+            points.forEach(([px, py], index) => star(x + px * r, y + py * r, r * (index % 3 ? 0.045 : 0.07)))
+        }
+        spin(4, (angle, step) => { const [cx, cy] = at(angle - Math.PI / 4, r * 0.84); disc('#f4e7bd', r * 0.05, cx, cy); if (step) disc('#0a1030', r * 0.052, cx + r * 0.03 * (step - 2 || 0.7), cy) })
+        context.fillStyle = gold; star(x, y, r * 0.12)
     } else if (theme === 'roses') {
         // A rose window: petals within petals, and small roses round the rim.
         ring(gold, r * 0.9, r * 0.03); ring(bead, r * 0.63, r * 0.015)
@@ -131,7 +159,7 @@ function paintRoundel(theme, context, x, y, r, tools) {
     return undefined
 }
 
-// Seven ceilings to go with seven colours of wall: each its own ground, its own
+// Eight ceilings to go with eight colours of wall: each its own ground, its own
 // small figure sown over it, and its own roundel.
 const CEILINGS = {
     stars: { ground: '#2b515b', gold: '#cfa152', bead: '#e8c883', figure: '#e0ba70' },
@@ -140,6 +168,7 @@ const CEILINGS = {
     compass: { ground: '#d8c9a4', gold: '#a9762c', bead: '#8a5a20', figure: '#33528f' },
     waves: { ground: '#1b3a5c', gold: '#cda456', bead: '#ecd9a8', figure: '#8fc4c6' },
     contours: { ground: '#46596b', gold: '#cbbd94', bead: '#d9d3bd', figure: '#c9d6de' },
+    constellations: { ground: '#141d45', gold: '#c9a558', bead: '#e9dcb0', figure: '#f2eccb' },
     roses: { ground: '#2f4a40', gold: '#cfa256', bead: '#ecd2a0', figure: '#d98a94' },
 }
 export function museumCeilingAtlas(theme = 'stars') {
@@ -209,6 +238,13 @@ export function museumCeilingAtlas(theme = 'stars') {
             const face = points => { context.beginPath(); points.forEach(([px, py], index) => context[index ? 'lineTo' : 'moveTo'](x + px * r, y + py * r)); context.fill() }
             context.save(); context.fillStyle = '#7d93a6'; face([[-0.9, 0.6], [-0.05, -0.75], [0.9, 0.6]]); context.fillStyle = '#55697c'; face([[-0.05, -0.75], [0.9, 0.6], [0.12, 0.6], [0.2, 0.05]])
             context.fillStyle = '#eef3f5'; face([[-0.05, -0.75], [-0.4, -0.2], [-0.16, -0.3], [0.02, -0.08], [0.16, -0.28], [0.34, -0.16]]); context.restore()
+        },
+        constellations: (x, y, r) => {
+            // Four stars and the line that makes something of them.
+            const points = [[-0.95, 0.35], [-0.3, -0.45], [0.35, 0.05], [1, -0.6]].map(([px, py]) => [x + px * r, y + py * r])
+            context.save(); context.strokeStyle = 'rgba(242,236,203,0.55)'; context.lineWidth = 1.6
+            context.beginPath(); points.forEach((point, index) => context[index ? 'lineTo' : 'moveTo'](...point)); context.stroke(); context.restore()
+            points.forEach((point, index) => star(...point, r * [0.3, 0.46, 0.26, 0.4][index]))
         },
         roses: (x, y, r) => {
             for (let petal = 0; petal < 5; petal += 1) dot(x + Math.cos(petal * 1.257 - 1.57) * r * 0.42, y + Math.sin(petal * 1.257 - 1.57) * r * 0.42, r * 0.34)

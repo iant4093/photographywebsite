@@ -124,8 +124,9 @@ const layout = theme => ({ half: theme.width / 2, length: theme.length, hut: the
 const fir = () => prebuilt('roof-fir', () => firGeometry(21, { spread: SPREAD }))
 const FIRS_STAND = FIRS.map(({ position, height }, index) => ({ position, scale: height, rotation: [0, index * 2.1, 0] }))
 
-// Where a gust lifts it: off the parapets, the hut, the billboard and the tower's roof.
-const SHED = [...Array.from({ length: 9 }, (_, index) => [-13.4, 1.5, -2 - index * 3.4]), [-9, 3.6, -7], [-8, 3.6, -5.6], [-5, 10.8, -27.7], [-2, 10.8, -27.7], [1.5, 10.8, -27.7], [5, 10.8, -27.7], [-8.4, 9.2, -18], [-7.4, 8.9, -17.2], [8.6, 2, -15.5], [7.8, 2, -8.5]]
+// Where a gust lifts it: off the parapets, the hut and the tower's roof (never the
+// billboard: nothing falls in front of the photograph).
+const SHED = [...Array.from({ length: 9 }, (_, index) => [-13.4, 1.5, -2 - index * 3.4]), [-9, 3.6, -7], [-8, 3.6, -5.6], [-8.4, 9.2, -18], [-7.4, 8.9, -17.2], [8.6, 2, -15.5], [7.8, 2, -8.5]]
 
 // What WinterGround draws: each piece built once.
 export function rooftopWinter(theme, quality, puddles) {

@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { museumTouch } from '../../utils/museumLayers'
+import { MUSEUM_HALL_SIGHT } from '../../utils/museumHallReach'
 import * as THREE from 'three'
 import {
     museumAlbumMoldingLayout,
@@ -108,11 +109,11 @@ export function MoldingBatch({ geometry, items, color = '#bbae99', capacity }) {
 // One BatchedMesh per hall, gallery or album wing: every moulding profile in
 // a single multi-draw. Instance slots grow as items appear (album bays build
 // progressively) and surplus slots are hidden, never reallocated.
-function BatchedMoldings({ name, parts }) {
+function BatchedMoldings({ name, parts, sight = null }) {
     const group = useRef(null)
     const batch = useRef(null)
-    const distant = useRef({ pieces: [], looked: null })
-    const drawnPlain = useRef(new Set())
+    // Every piece's place, and how it is drawn: 0 not at all, 1 in full (as all begin), 2 plainly.
+    const placed = useRef({ pieces: [], sides: new Map() })
     const spec = JSON.stringify(parts.map(part => [part.geometry, Math.max(1, part.capacity ?? part.items.length)]))
     // Created and disposed in one effect, so a remount (or StrictMode's
     // double run) never reuses a disposed mesh.
@@ -153,39 +154,55 @@ function BatchedMoldings({ name, parts }) {
                 if (list[slot] === undefined) list[slot] = mesh.addInstance(ids[part.geometry])
                 mesh.setMatrixAt(list[slot], museumMoldingMatrix(item, matrix))
                 mesh.setColorAt(list[slot], tint.set(item.color || part.color))
+                // (Written afresh: in full, wherever it was before.)
+                mesh.setGeometryIdAt(list[slot], ids[part.geometry])
                 mesh.setVisibleAt(list[slot], true)
             })
             for (let slot = part.items.length; slot < list.length; slot += 1) mesh.setVisibleAt(list[slot], false)
         })
         mesh.computeBoundingBox()
         mesh.computeBoundingSphere()
-        // Which pieces have a plain version, and where they are.
-        drawnPlain.current.clear()
-        distant.current = { looked: null, pieces: parts.flatMap((part, index) => (ids[`${part.geometry}*`] === undefined ? [] : part.items.map((item, slot) => {
-            const at = museumMoldingMatrix(item, matrix).elements
-            return { id: slots[index][slot], x: at[12], z: at[14], near: ids[part.geometry], far: ids[`${part.geometry}*`] }
-        }))) }
+        // Where each piece is and how far it reaches (its own box, turned and
+        // stretched), so that a long one is only plain or gone when all of it is.
+        const plain = Object.fromEntries(parts.map(({ geometry }) => [geometry, ids[`${geometry}*`]]))
+        placed.current = { sides: new Map(), pieces: parts.flatMap(({ geometry, items }, index) => {
+            const shape = batchGeometry(geometry)
+            if (!shape.boundingBox) shape.computeBoundingBox()
+            const { min, max } = shape.boundingBox
+            const [hx, hy, hz] = [(max.x - min.x) / 2, (max.y - min.y) / 2, (max.z - min.z) / 2]
+            const [cx, cy, cz] = [(max.x + min.x) / 2, (max.y + min.y) / 2, (max.z + min.z) / 2]
+            return items.map((item, slot) => {
+                const m = museumMoldingMatrix(item, matrix).elements
+                return { id: slots[index][slot], near: ids[geometry], far: plain[geometry] ?? ids[geometry],
+                    x: m[0] * cx + m[4] * cy + m[8] * cz + m[12], z: m[2] * cx + m[6] * cy + m[10] * cz + m[14],
+                    rx: Math.abs(m[0]) * hx + Math.abs(m[4]) * hy + Math.abs(m[8]) * hz, rz: Math.abs(m[2]) * hx + Math.abs(m[6]) * hy + Math.abs(m[10]) * hz,
+                    under: m[1] * cx + m[5] * cy + m[9] * cz + m[13] - Math.abs(m[1]) * hx - Math.abs(m[5]) * hy - Math.abs(m[9]) * hz }
+            })
+        }) }
     }, [parts, spec])
     useFrame(({ camera }) => {
-        const { pieces, looked } = distant.current
-        if (!batch.current || !pieces.length || (looked && Math.hypot(looked[0] - camera.position.x, looked[1] - camera.position.z) < 1)) return
-        distant.current.looked = [camera.position.x, camera.position.z]
+        if (!batch.current) return
+        const { pieces, sides } = placed.current
+        const { x, z } = camera.position
+        sight?.look(camera)
         const reach = museumTouch() ? 5 : 14
         for (const piece of pieces) {
-            const plain = Math.hypot(piece.x - camera.position.x, piece.z - camera.position.z) > reach
-            if (plain === drawnPlain.current.has(piece.id)) continue
-            if (plain) drawnPlain.current.add(piece.id)
-            else drawnPlain.current.delete(piece.id)
-            batch.current.mesh.setGeometryIdAt(piece.id, plain ? piece.far : piece.near)
+            const away = Math.hypot(Math.max(0, Math.abs(piece.x - x) - piece.rx), Math.max(0, Math.abs(piece.z - z) - piece.rz))
+            const was = sides.get(piece.id) ?? 1
+            const side = sight?.hides(piece) ? 0 : away > reach + (was === 1 ? 0.7 : -0.7) ? 2 : 1
+            if (side === was) continue
+            sides.set(piece.id, side)
+            if (!side || !was) batch.current.mesh.setVisibleAt(piece.id, side > 0)
+            if (side && piece.far !== piece.near) batch.current.mesh.setGeometryIdAt(piece.id, side === 2 ? piece.far : piece.near)
         }
     })
     return <group ref={group} />
 }
 
-function MoldingGroup({ name, parts }) {
+function MoldingGroup({ name, parts, sight }) {
     const gl = useThree(state => state.gl)
     if (MOLDINGS_DISABLED) return null
-    if (supportsMultiDraw(gl)) return <BatchedMoldings name={name} parts={parts} />
+    if (supportsMultiDraw(gl)) return <BatchedMoldings name={name} parts={parts} sight={sight} />
     return (
         <group name={name}>
             {parts.map(part => <MoldingBatch key={part.geometry + part.color} {...part} />)}
@@ -247,14 +264,14 @@ export const MuseumHallMoldings = memo(function MuseumHallMoldings({ layout }) {
     }, [hall])
     useEffect(() => prewarmMoldingGeometries(), [])
     return <>
-        <MoldingGroup name="museum-hall-mouldings" parts={parts} />
+        <MoldingGroup name="museum-hall-mouldings" parts={parts} sight={MUSEUM_HALL_SIGHT} />
         <WainscotVeneers items={hall.veneers} />
     </>
 })
 
 // Album wing joinery for the bays currently built. Capacity covers the whole
 // wing, so building further bays only writes more instance matrices.
-export const MuseumAlbumWingMoldings = memo(function MuseumAlbumWingMoldings({ wing, bays }) {
+export const MuseumAlbumWingMoldings = memo(function MuseumAlbumWingMoldings({ wing, bays, sight }) {
     const capacity = useMemo(() => {
         const all = museumAlbumMoldingLayout(wing, wing.bays)
         return Object.fromEntries(Object.entries(all).map(([key, list]) => [key, Math.max(1, list.length)]))
@@ -272,7 +289,7 @@ export const MuseumAlbumWingMoldings = memo(function MuseumAlbumWingMoldings({ w
         ]
     }, [built, capacity])
     return <>
-        <MoldingGroup name="museum-album-mouldings" parts={parts} />
+        <MoldingGroup name="museum-album-mouldings" parts={parts} sight={sight} />
         <WainscotVeneers items={built.veneers} />
     </>
 })

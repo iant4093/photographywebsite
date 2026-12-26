@@ -85,13 +85,6 @@ const boardsTexture = () => paintedTexture('roof-boards', 512, (context, size, r
     }
 }, { repeat: [1, 1] })
 
-const fabricTexture = () => paintedTexture('roof-fabric', 128, (context, size, random) => {
-    speckle(context, size, random, { base: '#b0b0b0', flecks: ['#a2a2a2', '#bcbcbc', '#9a9a9a'], count: 2400, flecksSize: [0.6, 1.4] })
-    context.fillStyle = 'rgba(0,0,0,0.08)'
-    for (let x = 0; x < size; x += 4) context.fillRect(x, 0, 1, size)
-    for (let y = 0; y < size; y += 4) context.fillRect(0, y, size, 1)
-}, { repeat: [3, 3], color: false })
-
 
 // --------------------------------------------------------------- LIVE sign
 
@@ -519,11 +512,10 @@ function buildPlanterParts(seed) {
 // set with a lantern and drinks, round planters and an outdoor rug.
 export function LoungeFurniture({ chairs, table, planters, env }) {
     const materials = useMemo(() => {
-        const fabric = fabricTexture()
         return {
             wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b39a7c', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: [0.7, 0.45] }),
                 envMap: env, envMapIntensity: 0.6, vertexColors: true }),
-            cushion: new THREE.MeshStandardMaterial({ color: '#2e5d73', roughness: 0.9, roughnessMap: fabric, bumpMap: fabric, bumpScale: 0.6, vertexColors: true }),
+            cushion: detailed('cloth', { color: '#2e5d73', roughness: 0.9, vertexColors: true }, { tile: 0.3, grime: 0.12 }),
             metal: metal('#222326', 0.35, 0.6, env),
             glass: new THREE.MeshStandardMaterial({ color: '#c8d8e0', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.35, envMap: env, depthWrite: false, vertexColors: true }),
             bottle: new THREE.MeshStandardMaterial({ color: '#2f5a2a', roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.75, envMap: env, vertexColors: true }),
@@ -757,9 +749,10 @@ const PALLET = { position: [10.2, 0, -2.7], rotation: [0, -0.2, 0] }
 export function Crates({ env }) {
     const materials = useMemo(() => {
         const map = crateBoards()
+        // (One relief for both, shallower on the battens.)
         return {
             boards: new THREE.MeshStandardMaterial({ map, color: '#c8b498', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), vertexColors: true }),
-            battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 1.4, roughness: [0.97, 0.88] }), vertexColors: true }),
+            battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), normalScale: new THREE.Vector2(0.7, 0.7), vertexColors: true }),
             strap: metal('#4a4c50', 0.55, 0.7, env, { envMapIntensity: 0.5 }),
             paper: new THREE.MeshStandardMaterial({ map: shippingLabel(), roughness: 0.95 }),
             label: new THREE.MeshStandardMaterial({ map: crateStencil(), transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),

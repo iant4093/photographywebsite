@@ -128,7 +128,7 @@ export function forestWinter(id, quality, layout, screen) {
         solid: () => prebuilt(`forest-snow-lying:${id}`, () => buildLying(layout())),
         framed: () => prebuilt(`forest-snow-framed:${shape}`, () => buildFramed(screen, layout().shakes(screen))),
         prints: () => prebuilt(`forest-snow-prints:${id}`, () => trackedSnow(OLD_PRINTS(layout()), lying)),
-        shed: layout().trunks.filter(([x, , z]) => Math.abs(x) < 14.6 && z > -34).flatMap(([x, , z], tree) => [0, 1].map(limb => [x + 2.3 * Math.cos(tree * 2.1 + limb * 2.6), 4.6 + (tree + limb) % 3 * 0.8, z + 2.3 * Math.sin(tree * 2.1 + limb * 2.6)])),
+        shed: layout().trunks.filter(([x, , z]) => Math.abs(x) < 14.6 && z > -26).flatMap(([x, , z], tree) => [0, 1].map(limb => [x + 2.3 * Math.cos(tree * 2.1 + limb * 2.6), 4.6 + (tree + limb) % 3 * 0.8, z + 2.3 * Math.sin(tree * 2.1 + limb * 2.6)])),
         ...(SEASON.snow ? { fir, firs: FIRS_STAND, lights: () => prebuilt(`forest-festive:${id}:${shape}`, () => [...prebuilt(`forest-festive:${id}`, () => festiveItems(layout())), ...framedLights(screen)]) } : {}),
     }
 }

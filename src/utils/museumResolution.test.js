@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createMuseumResolutionController, museumResolutionProfile } from './museumResolution'
+import { createMuseumResolutionController, museumResolutionProfile, museumMeasuredDpr } from './museumResolution'
 
 const phone = { touchMode: true, width: 393, height: 852, devicePixelRatio: 3 }
 
@@ -389,5 +389,60 @@ describe('desktop resolution governor', () => {
         const slow = simulator(museumResolutionProfile({ width: 1920, height: 960, devicePixelRatio: 1 }))
         slow.run(60_000, 100, true, { work: 2, gpu: 95 })
         expect(slow.changes.map(change => change.dpr)).toEqual([0.8])
+    })
+})
+
+describe('museumMeasuredDpr', () => {
+    const profile = { initialDpr: 1, minDpr: 0.8, maxDpr: 1.5 }
+    // A frame costs `fixed` at any size, and `each` for every native pixel.
+    const cost = (fixed, each) => dpr => fixed + each * dpr ** 2
+
+    it('draws as sharply as the screen can show where the GPU has time', () => {
+        expect(museumMeasuredDpr(profile, cost(2.6, 0.9))).toBe(1.5)
+        expect(museumMeasuredDpr(profile, cost(2.6, 0.9), 1000 / 120)).toBe(1.5)
+    })
+
+    it('settles between the two for what fits in a frame, sooner on a fast screen', () => {
+        const steady = museumMeasuredDpr(profile, cost(1, 4))
+        const fast = museumMeasuredDpr(profile, cost(1, 3), 1000 / 120)
+        expect(cost(1, 4)(steady)).toBeCloseTo(7.5, 0)
+        expect(cost(1, 3)(fast)).toBeCloseTo(4.8, 0)
+    })
+
+    it('starts below its usual ratio on a slow GPU, without trying a sharper one', () => {
+        const tried = []
+        expect(museumMeasuredDpr(profile, dpr => { tried.push(dpr); return 10 })).toBe(0.86)
+        expect(tried).toEqual([1])
+        expect(museumMeasuredDpr(profile, () => 60)).toBe(0.8)
+    })
+
+    const visit = (controller, gpuMs, frames = 6000) => {
+        const changes = []
+        for (let index = 0, now = 0; index < frames; index += 1) {
+            now += 1000 / 120
+            controller.recordGpu(gpuMs(changes.at(-1)))
+            const changed = controller.sample(now)
+            if (changed !== null) changes.push(changed)
+        }
+        return changes
+    }
+
+    it('is not raised for a little more during the visit', () => {
+        const controller = createMuseumResolutionController({ ...profile, desktop: true })
+        expect(controller.settle(1.4, 4.8)).toBe(1.4)
+        expect(visit(controller, () => 1)).toEqual([])
+        expect(controller.settle(1.2, 4.8)).toBe(1.2)
+        expect(visit(controller, () => 4.6)).toEqual([])
+    })
+
+    it('goes up once, and all the way, where a busy moment spoilt the measurement', () => {
+        const controller = createMuseumResolutionController({ ...profile, desktop: true })
+        expect(controller.settle(0.8, 4.8)).toBe(0.8)
+        expect(visit(controller, () => 1.2)).toEqual([1.5])
+        const slower = createMuseumResolutionController({ ...profile, desktop: true })
+        slower.settle(0.8, 4.8)
+        const changes = visit(slower, () => 2.4)
+        expect(changes).toHaveLength(1)
+        expect(changes[0]).toBeCloseTo(0.8 * Math.sqrt(2), 1)
     })
 })

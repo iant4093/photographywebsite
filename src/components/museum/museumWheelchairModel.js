@@ -5,7 +5,7 @@
 // grain running along each part's length), turned parts unroll around
 // their axis, and the boost pack maps into its own painted atlas.
 import * as THREE from 'three'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { createMuseumRoundedBox } from '../../utils/museumPlainGeometry'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { MUSEUM_WHEELCHAIR_ARMREST } from '../../utils/museumWheelchairs'
 
@@ -48,7 +48,7 @@ function box(position, size, tile) {
     return planarUV(new THREE.BoxGeometry(...size).translate(...position), tile, size)
 }
 function roundedBox(position, size, radius, tile) {
-    return planarUV(new RoundedBoxGeometry(...size, 2, radius).translate(...position), tile, size)
+    return planarUV(createMuseumRoundedBox(...size, 2, radius).translate(...position), tile, size)
 }
 
 // A cylinder along `axis` ('x', 'y' or 'z'), u around it, v along it.
@@ -86,7 +86,7 @@ function member(position, size) {
 function channels(position, size, count, out) {
     const width = size[0] / count
     return Array.from({ length: count }, (_, index) => {
-        const geometry = new RoundedBoxGeometry(width * 0.995, size[1], size[2], 4, Math.min(width, size[out]) * 0.32)
+        const geometry = createMuseumRoundedBox(width * 0.995, size[1], size[2], 4, Math.min(width, size[out]) * 0.32)
         geometry.translate(position[0] - size[0] / 2 + width * (index + 0.5), position[1], position[2])
         return planarUV(geometry, TILE.fabric)
     })
@@ -126,7 +126,7 @@ export const SEAT = merge([
     ...channels([0, 0.875, 0.3], [0.7, 0.57, 0.1], 5, 2),
     roundedBox([0, 1.19, 0.3], [0.7, 0.08, 0.1], 0.036, TILE.fabric),
 ])
-export const ARMREST = planarUV(new RoundedBoxGeometry(armrestWidth, armrestHeight, armrestDepth, 2, 0.017), TILE.fabric,
+export const ARMREST = planarUV(createMuseumRoundedBox(armrestWidth, armrestHeight, armrestDepth, 2, 0.017), TILE.fabric,
     [armrestWidth, armrestHeight, armrestDepth])
 export const ARMRESTS = SIDES.map(side => [side * armrestX, armrestY, armrestZ])
 
@@ -348,10 +348,10 @@ function atlasBox(geometry, face, trim = [0.05, 0.706, 0.95, 0.714]) {
 export const PACK_PAINTED = (() => {
     const { plate } = PACK
     const boosters = SIDES.flatMap(side => [BOOSTER, NOZZLE].map(part => part.clone().translate(side * BOOSTER_X, BOOSTER_Y, 0)))
-    const backplate = atlasBox(new RoundedBoxGeometry(plate.width, plate.height, plate.depth, 2, 0.008)
+    const backplate = atlasBox(createMuseumRoundedBox(plate.width, plate.height, plate.depth, 2, 0.008)
         .translate(0, plate.y, plate.z), [0, 0.72, 1, 1])
     // A small intake pod between the boosters' tops, its grille in the atlas.
-    const pod = atlasBox(new RoundedBoxGeometry(0.11, 0.05, 0.05, 2, 0.01).translate(0, 0.965, 0.42), [0.4, 0.9, 0.6, 0.97])
+    const pod = atlasBox(createMuseumRoundedBox(0.11, 0.05, 0.05, 2, 0.01).translate(0, 0.965, 0.42), [0.4, 0.9, 0.6, 0.97])
     return merge([...boosters, backplate, pod])
 })()
 
@@ -443,7 +443,8 @@ export const NOZZLE_GLOW = (() => {
 function swell(position, size, count, out, face) {
     const along = 3 - out
     const across = [0, 0.13, 0.5, 0.87]
-    const columns = [...Array.from({ length: count }, (_, i) => across.map(t => [(i + t) / count, t === 0 ? 0.42 : t === 0.5 ? 1 : 0.9])).flat(), [1, 0.42]]
+    // (Each pad has its own edges, so that the seams between them stay sharp.)
+    const columns = Array.from({ length: count }, (_, i) => [...across, 1].map(t => [(i + t) / count, t % 1 === 0 ? 0.42 : t === 0.5 ? 1 : 0.9])).flat()
     const rows = [[0, 0.62], [0.07, 1], [0.93, 1], [1, 0.62]]
     const geometry = new THREE.PlaneGeometry(1, 1, columns.length - 1, rows.length - 1)
     const at = geometry.attributes.position
@@ -458,6 +459,14 @@ function swell(position, size, count, out, face) {
     }
     // Rows run down the plane: turned round where that leaves it inside out.
     if ((out === 1) !== (face > 0)) geometry.index.array.forEach((_, i, all) => { if (i % 3 === 0) [all[i], all[i + 1]] = [all[i + 1], all[i]] })
+    const { array } = geometry.index
+    const seam = across.length + 1
+    const pads = []
+    for (let i = 0; i < array.length; i += 3) {
+        const [low, high] = [0, 1, 2].reduce(([least, most], k) => [Math.min(least, array[i + k] % columns.length), Math.max(most, array[i + k] % columns.length)], [Infinity, -1])
+        if (Math.floor(low / seam) === Math.floor(high / seam)) pads.push(array[i], array[i + 1], array[i + 2])
+    }
+    geometry.setIndex(pads)
     geometry.computeVertexNormals()
     return planarUV(geometry, TILE.fabric)
 }
@@ -493,7 +502,7 @@ export const PLAIN = {
         box([0, 0.545, 0], [0.692, 0.05, 0.642], TILE.fabric),
         ...[1, -1].map(face => swell([0, 0.875, 0.3], [0.7, 0.57, 0.1], 5, 2, face)),
         box([0, 0.875, 0.3], [0.694, 0.56, 0.036], TILE.fabric),
-        planarUV(new RoundedBoxGeometry(0.7, 0.08, 0.1, 1, 0.034).translate(0, 1.19, 0.3), TILE.fabric),
+        planarUV(createMuseumRoundedBox(0.7, 0.08, 0.1, 1, 0.034).translate(0, 1.19, 0.3), TILE.fabric),
         ...ARMRESTS.map(position => box(position, [armrestWidth, armrestHeight, armrestDepth], TILE.fabric)),
     ]),
     FRAME: merge([
@@ -508,7 +517,10 @@ export const PLAIN = {
             bar([side * 0.39, 0.375, -0.38], [0.034, 0.034, 0.26]),
             box([side * 0.39, 0.29, -0.49], [0.036, 0.11, 0.036], TILE.metal),
             ...[-1, 1].map(face => box([side * 0.39 + face * 0.04, 0.178, -0.49], [0.008, 0.146, 0.04], TILE.metal)),
-            tube(0.078, 0.02, 'x', [side * 0.39, 0.115, -0.49], { segments: 10 }),
+            // The caster is open between its spokes, or it reads as another wheel altogether.
+            box([side * 0.39, 0.115, -0.49], [0.012, 0.148, 0.012], TILE.metal),
+            box([side * 0.39, 0.115, -0.49], [0.012, 0.012, 0.148], TILE.metal),
+            hoop(0.071, 0.01, 8, 3, 2).rotateY(Math.PI / 2).translate(side * 0.39, 0.115, -0.49),
             // The clamps that hold the boosters' rails.
             ...PACK.rails.map(y => box([side * 0.38, y, 0.335], [0.056, 0.046, 0.11], TILE.metal)),
         ]),
@@ -523,7 +535,7 @@ export const PLAIN = {
                 for (let i = 0; i < uv.count; i += 1) uv.setY(i, 0.5 + 0.05 * Math.sin(uv.getY(i) * 7))
                 return part
             })),
-        ...SIDES.map(side => hoop(0.093, 0.022, 14, 4, 3).rotateY(Math.PI / 2).translate(side * 0.39, 0.115, -0.49)),
+        ...SIDES.map(side => hoop(0.093, 0.022, 12, 4, 3).rotateY(Math.PI / 2).translate(side * 0.39, 0.115, -0.49)),
     ]),
     PACK: merge([
         ...SIDES.flatMap(side => [plainBooster, plainNozzle].map(part => part.clone().translate(side * BOOSTER_X, BOOSTER_Y, 0))),

@@ -154,7 +154,6 @@ export function createMuseumAvatarRider(pose, bones, { seatScale, seatOffset, se
                 // The head rides steadier than the shoulders, tucked a little under boost.
                 else turn(upright[index], (-0.72 * state.pitch + 0.12 * drive.brace + 0.9 * thrownBack) * 0.5, 0.45 * twist, -0.6 * state.roll * 0.5)
             }
-            pose.refresh()
             const onRim = drive.rim * amount
             for (const limb of arms) {
                 const { sign } = limb

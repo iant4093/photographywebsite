@@ -245,6 +245,17 @@ function batchGeometry(geometry, attributes) {
     return own[key] = result
 }
 
+// White for every piece of a batch whose pieces have no colours: one picture for all such batches.
+const WHITES = 32
+let white = null
+function whites() {
+    if (white) return white
+    white = new THREE.DataTexture(new Float32Array(WHITES * WHITES * 4).fill(1), WHITES, WHITES, THREE.RGBAFormat, THREE.FloatType)
+    white.colorSpace = THREE.ColorManagement.workingColorSpace
+    white.needsUpdate = true
+    return white
+}
+
 export function makeBatch(material, items, { attributes = ['position', 'normal', 'uv'], cull = true, sort = material.transparent, renderOrder } = {}) {
     const shapes = new Map(items.map(({ geometry }) => [geometry, batchGeometry(geometry, attributes)]))
     let vertices = 0
@@ -262,6 +273,8 @@ export function makeBatch(material, items, { attributes = ['position', 'normal',
         mesh.setMatrixAt(id, item.matrix ?? transform(item.position, item.rotation, item.scale))
         if (tinted) mesh.setColorAt(id, colour.set(item.color ?? '#ffffff'))
     }
+    // Solid ones all take a colour each: one shader for those that have and those that have none.
+    if (!tinted && material.isMeshStandardMaterial && !material.transparent && items.length <= WHITES * WHITES) mesh._colorsTexture = whites()
     mesh.perObjectFrustumCulled = cull
     mesh.sortObjects = sort
     mesh.renderOrder = renderOrder ?? (material.transparent ? 2 : 0)
@@ -273,7 +286,7 @@ export function makeBatch(material, items, { attributes = ['position', 'normal',
 // Frees a batch's GPU copies; drawn again, it uploads them again.
 export function releaseBatch(mesh) {
     mesh.geometry.dispose()
-    for (const texture of [mesh._matricesTexture, mesh._indirectTexture, mesh._colorsTexture]) texture?.dispose()
+    for (const texture of [mesh._matricesTexture, mesh._indirectTexture, mesh._colorsTexture === white ? null : mesh._colorsTexture]) texture?.dispose()
 }
 
 // Materials both rooms share: vertex-coloured metal mirroring `env`, a glow
@@ -284,7 +297,6 @@ export function releaseBatch(mesh) {
 export const metalKind = (roughness, metalness) => (metalness >= 0.95 && roughness <= 0.25 ? 'chrome' : metalness >= 0.6 ? 'steel' : 'paint')
 export const metal = (color, roughness, metalness, env, { kind = metalKind(roughness, metalness), detail, ...extra } = {}) => surface(
     new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap: env, envMapIntensity: 1, vertexColors: true, ...extra }), kind, detail)
+// (Glows come in three softnesses, 1.2, 1.6 and 2.4: a picture each.)
 export const glowSprite = (color, softness = 1.6) => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0,
     depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
-export const glowPointsMaterial = (size, opacity) => new THREE.PointsMaterial({ size, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity,
-    depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true })

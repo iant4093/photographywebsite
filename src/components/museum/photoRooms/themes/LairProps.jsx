@@ -37,7 +37,7 @@ export function CommandChair({ scope, active, position, rotation = 0, alarm }) {
     const materials = useMemo(() => {
         const grain = leatherTexture()
         return {
-            leather: new THREE.MeshPhysicalMaterial({ map: grain, ...reliefMaps(grain, { strength: 1.4, roughness: [0.62, 0.42] }), clearcoat: 0.45, clearcoatRoughness: 0.45, sheen: 0.3 }),
+            leather: new THREE.MeshPhysicalMaterial({ map: grain, ...reliefMaps(grain, { strength: 1.4, roughness: [0.62, 0.42] }), clearcoat: 0.45, clearcoatRoughness: 0.45 }),
             button: new THREE.MeshPhysicalMaterial({ color: '#3a080a', roughness: 0.35, clearcoat: 0.6 }),
             // Polished chrome with fine swirl marks; the dark parts satin plastic, scuffed. (Local: the seat spins.)
             chrome: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d4d8dc', metalness: 1, roughness: 0.16 }), 'brushedMetal', { local: true, scale: 10, roughness: [0.7, 1.6] }),

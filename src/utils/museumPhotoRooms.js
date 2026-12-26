@@ -308,7 +308,7 @@ export const MUSEUM_PHOTO_THEMES = Object.freeze([
         name: 'Reef Dome',
         blurb: 'A glass dome on the sea floor',
         width: 20, length: 24, height: 9,
-        screen: { position: [0, 3.5, -20.6], width: 7.6, height: 4.6 },
+        screen: { position: [0, 3.7, -20.6], width: 7.6, height: 5.2 },
         obstacles: [
             box(-6.2, -9, 2.6, 2.4, 0.3), box(6.4, -13, 2.8, 2.6, -0.4), box(0, -20.9, 9.4, 1),
             box(-5, -17.5, 1.3, 1.2, 0.5), box(4.8, -5.5, 1, 1, -0.6),

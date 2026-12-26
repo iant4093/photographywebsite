@@ -4,12 +4,15 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { playMuseumSound } from '../../museumSound'
-import { InstanceColors, Particles, surfaceDetail } from '../kit'
+import { InstanceColors, surfaceDetail } from '../kit'
+import { RoomPaint } from './roomPaint'
+import { Specks } from './RoomPieces'
 import { CART, cartAlong, swingLoad } from './LairCart'
 import { JETS, lavaGeysers } from './LairGeysers'
 import { alarmLevel, exhaustGeometry, exhaustMaterial } from './LairSilo'
 import { bodyGeometry, happeningMarks, prefersReducedMotion, setFlare, setLight, smooth, swell, useHappenings, usePuffs, useRoomLights, useSeason } from './roomAmbience'
 import { Flare } from './roomAmbienceParts'
+import { useMoments } from './roomMoments'
 import './roomAmbienceSounds'
 
 // The lair goes about its business: steam blows from a pipe joint, the lava
@@ -23,6 +26,10 @@ const HAPPENINGS = [
     { id: 'lair-launch-test', every: 3600, seconds: 32 },
 ]
 
+// Its small moments (roomMoments). With reduced motion, the quiet ones.
+const MOMENTS = ['tremor', 'steam', 'jet', 'flock']
+const CALM_MOMENTS = ['steam', 'flock']
+
 // The silo's rocket (see LairTheme's Silo) and its nozzle.
 const SILO = { x: -16.6, z: -11.4, nozzle: -11 }
 
@@ -32,7 +39,7 @@ const SILO = { x: -16.6, z: -11.4, nozzle: -11 }
 // left wall skips the silo's opening.
 const JOINTS = [[-1, -16.8], [-1, -19.4], [1, -6.4], [1, -14.2], [1, -16.8], [1, -19.4]]
 
-function Steam({ life, active }) {
+function Steam({ life, active, moment }) {
     // Soft and wispy: thin where it leaves the joint, spreading as it cools.
     const jet = usePuffs({ count: 120, color: '#e2d8d0', colorB: '#c4b8ae', size: 0.8, opacity: 0.5, emit: 3, life: 2.4,
         drift: [0, 0.9, 0], spread: [0.15, 0.15, 0.15], lift: 0.2, grow: 4.4, seed: 11 })
@@ -40,7 +47,7 @@ function Steam({ life, active }) {
         lift: 0.1, grow: 2.6, seed: 12 })
     const marks = useRef({})
     useFrame(() => {
-        const now = life.get('lair-steam')
+        const now = life.get('lair-steam') ?? moment.is('steam')
         if (!now) {
             jet.userData.setAge(-1)
             leak.userData.setAge(-1)
@@ -112,7 +119,7 @@ function Gondola({ life, active, festive }) {
             },
             // Painted steel, chipped and oily (the detail rides with the moving car).
             material: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.45, roughness: 0.5 }), 'paintedMetal', { local: true }),
-            glass: new THREE.MeshBasicMaterial({ color: '#ffb02a', toneMapped: false }),
+            glass: new RoomPaint({ color: '#ffb02a', toneMapped: false }),
         }
     }, [])
     useLayoutEffect(() => () => { body.trolley.dispose(); body.car.dispose(); material.dispose(); glass.dispose() }, [body, material, glass])
@@ -284,7 +291,7 @@ function FestiveLights() {
     }, [])
     const materials = useMemo(() => ({
         wire: new THREE.MeshStandardMaterial({ color: '#141414', roughness: 0.7 }),
-        bulb: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }),
+        bulb: new RoomPaint({ color: '#ffffff', toneMapped: false }),
     }), [])
     useLayoutEffect(() => () => { wire.dispose(); bulb.dispose(); materials.wire.dispose(); materials.bulb.dispose() }, [wire, bulb, materials])
     const work = useMemo(() => ({ matrix: new THREE.Matrix4(), colour: new THREE.Color(), base: BULB_COLOURS.map(colour => new THREE.Color(colour)), next: 0 }), [])
@@ -333,6 +340,10 @@ export function LairLife({ world, visible, ambience, quality }) {
     const marks = useRef({})
     const jetMarks = useRef({})
     const reduced = useMemo(() => prefersReducedMotion(), [])
+    const moment = useMoments(world, reduced ? CALM_MOMENTS : MOMENTS, visible)
+    const told = useRef(0)
+    const dust = usePuffs({ count: 200, color: '#d8b898', colorB: '#8a6c56', size: 1.1, opacity: 0.7, emit: 3.4, life: 3.8, drift: [0, -5, 0], spread: [6, 0.3, 4], lift: 0.02, grow: 1.9, seed: 33 })
+    useLayoutEffect(() => { dust.material.uniforms.origin.value.set(0, 8.3, -10) }, [dust])
     const geysers = useMemo(() => lavaGeysers(quality === 'high' ? 340 : 110), [quality])
     useLayoutEffect(() => () => { geysers.geometry.dispose(); geysers.material.dispose() }, [geysers])
     useFrame(({ clock }) => {
@@ -340,10 +351,24 @@ export function LairLife({ world, visible, ambience, quality }) {
         // Two at the seal turn the keys together (PairPlaces), and the mountain answers.
         const { pair } = ambience
         const answer = pair.done || clock.elapsedTime - pair.since < 14 ? clock.elapsedTime - pair.since : -1
-        const throwing = surge ? surge.elapsed : answer >= 0 && answer < 14 ? answer : -1
+        const spit = moment.is('jet')
+        const lone = spit ? JETS[Math.floor(spit.roll * JETS.length)] : null
+        const throwing = surge ? surge.elapsed : answer >= 0 && answer < 14 ? answer : lone ? lone[2] + spit.elapsed - 0.3 : -1
+        geysers.material.uniforms.only.value = lone && !surge && answer !== throwing ? lone[2] : -1
+        // The mountain shivers: the lamps swing, the lava stirs and grit sifts down from the roof.
+        const tremor = moment.is('tremor')
+        dust.userData.setAge(tremor ? tremor.elapsed : -1)
+        const bats = moment.is('flock')
+        ambience.swoop = bats ? swell(bats.progress, 0.3, 0.35) : 0
+        const now = moment.now
+        if (visible && now && now.start !== told.current) {
+            told.current = now.start
+            if (tremor) playMuseumSound('rocket-rumble', { at: [0, 6, -9], volume: 0.22, reach: 40 })
+            if (lone && !reduced) playMuseumSound('lava-surge', { at: [lone[0] * 10, 0.5, lone[1]], volume: 0.5, reach: 18 })
+        }
         geysers.visible = throwing >= 0 && !reduced
         if (geysers.visible) geysers.material.uniforms.age.value = throwing
-        ambience.surge = !surge && throwing >= 0 ? swell(throwing / 14, 0.12, 0.5) : surge ? swell(surge.progress, 0.25, 0.4) * (0.85 + 0.15 * Math.sin(surge.elapsed * 1.7)) : 0
+        ambience.surge = !surge && throwing >= 0 ? swell(throwing / 14, 0.12, 0.5) : surge ? swell(surge.progress, 0.25, 0.4) * (0.85 + 0.15 * Math.sin(surge.elapsed * 1.7)) : tremor ? 0.9 * swell(tremor.progress, 0.1, 0.6) : lone ? 0.45 * swell(spit.progress, 0.08, 0.6) : 0
         if (visible && surge) {
             happeningMarks(surge, marks.current, SURGE_MARKS, mark => {
                 for (const side of [-1, 1]) playMuseumSound('lava-surge', { at: [side * 9.9, 0, mark.z], volume: mark.volume, reach: 16 })
@@ -370,9 +395,10 @@ export function LairLife({ world, visible, ambience, quality }) {
         setLight(lights.points[3], 1 + 1.4 * ambience.surge + 0.8 * ambience.burn)
     })
     return <group ref={anchor}>
-        <Steam life={life} active={visible} />
+        <primitive object={dust} />
+        <Steam life={life} active={visible} moment={moment} />
         {/* What hisses softly all day: two joints that never quite seal. */}
-        {LEAKS.map(([x, y, z], index) => <Particles key={index} kind="ember" count={quality === 'high' ? 22 : 10} low={[x - 0.06, y, z - 0.06]} high={[x + 0.06, y + 1.7, z + 0.06]} size={0.5} speed={0.75}
+        {LEAKS.map(([x, y, z], index) => <Specks key={index} kind="ember" count={quality === 'high' ? 22 : 10} low={[x - 0.06, y, z - 0.06]} high={[x + 0.06, y + 1.7, z + 0.06]} size={0.5} speed={0.75}
             color="#cfc4ba" opacity={0.17} additive={false} seed={61 + index} />)}
         <Gondola life={life} active={visible} festive={season.festive} />
         <TestBurn life={life} active={visible} ambience={ambience} />

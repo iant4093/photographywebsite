@@ -432,6 +432,19 @@ function aroundViewer(display, step, target, radius, viewer) {
     return { x: offsetX * cos - offsetZ * sin - offsetX, z: offsetX * sin + offsetZ * cos - offsetZ }
 }
 
+// Whether there is room at `pose`; the answer is kept for as long as they stand there.
+function standsClear(display, world, pose, radius) {
+    const kept = display.clear ??= { world: null, x: 0, z: 0, radius: 0, is: false }
+    if (kept.world !== world || kept.x !== pose.x || kept.z !== pose.z || kept.radius !== radius) {
+        kept.is = isMuseumVisitorPositionWalkable(world, pose.x, pose.z, radius)
+        kept.world = world
+        kept.x = pose.x
+        kept.z = pose.z
+        kept.radius = radius
+    }
+    return kept.is
+}
+
 export function advanceMuseumVisitorDisplay(display, pose, world, space, delta, viewer = null) {
     if (pose?.seat && pose.space === space) {
         // Sitting on a bench: inside its collider by design, so place the body
@@ -452,7 +465,7 @@ export function advanceMuseumVisitorDisplay(display, pose, world, space, delta, 
     // Poses travel rounded to the millimetre, so one sent from right against
     // a wall can land a hair outside it here: allow that much.
     const walkable = pose?.space === space
-        && isMuseumVisitorPositionWalkable(collisionWorld, pose.x, pose.z, radius - MUSEUM_VISITOR_INTERPOLATION.wallSlack)
+        && standsClear(display, collisionWorld, pose, radius - MUSEUM_VISITOR_INTERPOLATION.wallSlack)
     if (pose?.space !== space || (!walkable && display.space !== space)) {
         display.space = null
         display.visible = false
@@ -502,8 +515,10 @@ export function advanceMuseumVisitorDisplay(display, pose, world, space, delta, 
         (pose.speed ?? 0) * 1.15 + correctionSpeed + correctionRate * distance)
     const blend = Math.min(1, followSpeed * dt / Math.max(distance, 0.00001))
     const step = { x: dx * blend, z: dz * blend }
-    const around = aroundViewer(display, step, pose, radius, viewer)
-    const next = around ? moveMuseumVisitor(collisionWorld, display, around, radius)
+    // Standing where they are meant to be, with the viewer out of the way: nothing to work out.
+    const still = distance < 1e-4 && !(viewer && Math.hypot(display.x - viewer.x, display.z - viewer.z) < radius + (viewer.radius ?? MUSEUM_VISITOR_RADIUS))
+    const around = still ? null : aroundViewer(display, step, pose, radius, viewer)
+    const next = still ? display : around ? moveMuseumVisitor(collisionWorld, display, around, radius)
         : moveMuseumVisitor(collisionWorld, display, step, radius, null, viewer ? [viewer] : null)
     display.x = next.x
     display.z = next.z

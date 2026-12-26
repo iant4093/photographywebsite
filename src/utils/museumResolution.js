@@ -105,6 +105,44 @@ function percentiles(values, count, scratch, low, high) {
     return [pick(low), pick(high)]
 }
 
+// How sharp to draw, from what a frame takes behind the start screen: `cost(dpr)`
+// draws a few and says how long each took on the GPU. The hall is among the
+// dearest views there are, so what it leaves over is for the rest of the frame
+// and the few that cost more. A 120 Hz screen has half the time for each frame,
+// and one that is missed now and then stutters worse there than a softer
+// picture looks.
+const START_BUDGET_MS = 7.5
+const START_BUDGET_FAST_MS = 4.8
+export const museumFrameBudget = refreshMs => (refreshMs < 12 ? START_BUDGET_FAST_MS : START_BUDGET_MS)
+export function museumMeasuredDpr({ initialDpr, minDpr, maxDpr }, cost, refreshMs = 1000 / 60) {
+    const budget = museumFrameBudget(refreshMs)
+    const hundredths = value => Math.min(maxDpr, Math.max(minDpr, Math.floor(value * 100 + 1e-9) / 100))
+    const first = cost(initialDpr)
+    if (!(first > 0)) return initialDpr
+    if (first > budget) return hundredths(initialDpr * Math.sqrt(budget / first))
+    if (maxDpr < initialDpr + 0.05) return initialDpr
+    const most = cost(maxDpr)
+    if (!(most > budget)) return maxDpr
+    // Part of a frame costs the same at any size: read the rest off between the two.
+    const [few, many] = [initialDpr ** 2, maxDpr ** 2]
+    return hundredths(Math.sqrt(few + (many - few) * Math.max(0, budget - first) / (most - first)))
+}
+
+// Tells the governor (MuseumAdaptiveResolution) what was chosen behind the start
+// screen; a gallery opened again on the same page measures again.
+const listeners = new Set()
+export const museumSharpness = {
+    measured: false,
+    choose(dpr, budgetMs) {
+        museumSharpness.measured = true
+        listeners.forEach(listener => listener(dpr, budgetMs))
+    },
+    subscribe(listener) {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+    },
+}
+
 export function createMuseumResolutionController(profile = {}) {
     const minDpr = positiveNumber(profile?.minDpr, 0.8)
     const maxDpr = Math.max(minDpr, positiveNumber(profile?.maxDpr, minDpr))
@@ -119,6 +157,13 @@ export function createMuseumResolutionController(profile = {}) {
     // The lowest ratio that has been too slow. Touch retries it after a long
     // healthy streak; desktop never returns to it.
     let failedDpr = Infinity
+    // Chosen from measured frames (museumMeasuredDpr): not raised step by step
+    // any more, as every change makes a new drawing buffer, a hitch in the middle
+    // of a walk. Once it may still go up, all the way: something else on the
+    // computer can have slowed the measurement, and the visit would stay blurred.
+    let measured = false
+    let raiseLeft = false
+    let budget = 0
     let previousTime = null
     let warmupUntil = null
     let frames = 0
@@ -232,6 +277,17 @@ export function createMuseumResolutionController(profile = {}) {
         const headroom = timed
             ? gpuHigh * growth <= DESKTOP.upgradeGpuMs
             : frameMs * growth <= DESKTOP.upgradeFrameMs
+        if (measured) {
+            if (!raiseLeft || overloaded || !timed || upgrade <= dpr + 0.01) return dpr
+            healthyWindows += 1
+            if (healthyWindows < DESKTOP.upgradeWindows) return dpr
+            healthyWindows = 0
+            const sharper = Math.min(maxDpr, failedDpr - 0.02, dpr * Math.sqrt(budget / Math.max(gpuHigh, 0.1)))
+            // Not worth a new buffer for a little more.
+            if (sharper < dpr * 1.12) return dpr
+            raiseLeft = false
+            return sharper
+        }
         if (!overloaded && steady && headroom && upgrade > dpr + 0.01 && upgrade < failedDpr - 0.01) {
             healthyWindows += 1
             if (healthyWindows >= DESKTOP.upgradeWindows) {
@@ -246,6 +302,14 @@ export function createMuseumResolutionController(profile = {}) {
 
     return {
         reset,
+        settle(value, budgetMs = START_BUDGET_MS) {
+            measured = true
+            raiseLeft = true
+            budget = budgetMs
+            dpr = Math.min(maxDpr, Math.max(minDpr, positiveNumber(value, dpr)))
+            reset()
+            return dpr
+        },
         // GPU milliseconds of a finished draw (museumGpuTimer), counted in
         // the current window.
         recordGpu(ms) {

@@ -356,7 +356,6 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
                 return
             }
             scene.updateWorldMatrix(true, false)
-            pose.refresh()
             const speed = Math.hypot(vx, vz)
             const stopping = braking || standing > 0.5
             lead.still = standing

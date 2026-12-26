@@ -10,6 +10,7 @@ import { prefersReducedMotion } from './roomLife'
 import { detailed } from './roomSurfaces'
 import { DRIVE_IN_MARQUEE, DRIVE_IN_TOWER as TOWER } from '../../../../utils/museumDriveInLot'
 import { bar, box, cylinder, lathe, metal, partsBuilder, plateGeometry, rod, roundedBox, sphere, torus, transform, tube } from './DriveInRooftopParts'
+import { pictureMaterial } from './filmLooks'
 
 // The Starlight Drive-In's built pieces, modelled part by part: the speaker
 // posts, the ticket booth, the frames that hold the roof signs up, the snack
@@ -734,7 +735,7 @@ export function StandInterior({ windows }) {
     const { geometry, glass } = useMemo(() => kitchenParts(windows), [windows])
     const material = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), [])
     const glassMaterial = useMemo(() => new THREE.MeshBasicMaterial({ color: '#dfeef4', transparent: true, opacity: 0.16, depthWrite: false }), [])
-    const wall = useMemo(() => new THREE.MeshBasicMaterial({ map: menuBoards(), color: '#a48b6e' }), [])
+    const wall = useMemo(() => pictureMaterial(menuBoards(), '#a48b6e', { solid: true }), [])
     useLayoutEffect(() => () => { geometry.dispose(); glass.dispose(); material.dispose(); glassMaterial.dispose(); wall.dispose() }, [geometry, glass, material, glassMaterial, wall])
     return <group name="stand-kitchen">
         <mesh geometry={geometry} material={material} />

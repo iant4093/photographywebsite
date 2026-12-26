@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
 import { KoiFood, ZenLanterns } from './ZenProps'
 import { ZenLife } from './ZenLife'
 import { useSeason } from './roomAmbience'
@@ -21,6 +21,9 @@ import { zenWinter } from './zenDrifts'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
 import { detailed } from './roomSurfaces'
+import { Motes } from './Motes'
+import { Instances } from './Placed'
+import { SettleShaders } from './SettleShaders'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -506,8 +509,9 @@ const MATERIALS = {
         return this._wood ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: [0.85, 0.6] }), vertexColors: true })
     },
     get deck() { return this._deck ??= new THREE.MeshStandardMaterial({ map: deckTexture(), ...reliefMaps(deckTexture(), { strength: 2.4, roughness: [0.8, 0.5] }), color: '#b08a6a' }) },
+    // The wood's own relief, filled and polished.
     get lacquer() {
-        return this._lacquer ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 1.2, roughness: [0.5, 0.32] }), vertexColors: true })
+        return this._lacquer ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: [0.85, 0.6] }), roughness: 0.56, normalScale: new THREE.Vector2(0.55, 0.55), vertexColors: true })
     },
     get tiles() { return this._tiles ??= new THREE.MeshStandardMaterial({ map: tileTexture(), ...reliefMaps(tileTexture(), { strength: 3, roughness: [0.7, 0.35] }), metalness: 0.25, side: THREE.DoubleSide }) },
     get shoji() { return this._shoji ??= new THREE.MeshBasicMaterial({ map: shojiTexture(), color: '#d8a868', toneMapped: false }) },
@@ -530,7 +534,7 @@ const MATERIALS = {
         return this._lotus ??= detailed('leaf', { vertexColors: true, roughness: 0.5, emissive: '#5a2040', emissiveIntensity: 0.5, side: THREE.DoubleSide },
             { tile: 0.08, stain: ['#f4dce6', 0.3] })
     },
-    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.95, 0.75] }), color: '#5e6650' }) },
+    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.8, 0.4] }), roughness: 1.4, color: '#5e6650' }) },
     // Cast bronze lanterns with verdigris; dark forged iron.
     get bronze() { return this._bronze ??= detailed('bronze', { color: '#c89a52', roughness: 0.42, metalness: 0.65, vertexColors: true }) },
     get iron() { return this._iron ??= detailed('iron', { color: '#1a1410', roughness: 0.7, metalness: 0.4 }) },
@@ -1685,8 +1689,8 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         <mesh name="sand" material={sand} geometry={sandShape} position={[0, 0, -14]} />
         <mesh material={earth} geometry={earthShape} position={[0, -0.02, -14]} />
         <Stones theme={theme} winter={season.snow} />
-        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} />}
-        {winter && <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#dcdee6" dim={quality === 'high' ? null : unshaded} />}
+        {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} />}
+        {winter && <WinterGround photo={photo} screen={world.screen} winter={winter} light={theme.light.sunPosition} visible={visible} tone="#dcdee6" dim={quality === 'high' ? null : unshaded} />}
         <ZenLanterns lanterns={lanterns} scope={world} active={visible} garden={garden} />
         {obstacles[12] && <Tsukubai obstacle={obstacles[12]} active={visible} bamboo={MATERIALS.fence} garden={garden} />}
         {obstacles[22] && <ShishiOdoshi obstacle={obstacles[22]} active={visible} bamboo={MATERIALS.fence} stoneMaterial={MATERIALS.pebble} />}
@@ -1704,12 +1708,13 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         {/* A breath of mist over the pond and under the bamboo. */}
         <GroundMist ref={mistRef} banks={MIST} />
         <group ref={firefliesRef}>
-            <Fireflies count={quality === 'high' ? 90 : 40} low={[-11, 0.3, -27]} high={[11, 2.6, -3]} size={0.42} color="#ffd060" colorB="#d8f05a" seed={13} />
+            <Fireflies count={quality === 'high' ? 90 : 40} low={[-11, 0.3, -20.5]} high={[11, 2.6, -3]} size={0.42} color="#ffd060" colorB="#d8f05a" seed={13} />
         </group>
-        <Particles kind="dust" count={quality === 'high' ? 160 : 60} low={[-11, 0.3, -27]} high={[11, 5, -3]} size={0.025} speed={0.2}
+        <Motes kind="dust" count={quality === 'high' ? 160 : 60} low={[-11, 0.3, -20.5]} high={[11, 5, -3]} size={0.025} speed={0.2}
             color="#c8d4ff" opacity={0.45} seed={14} />
         <ZenLife world={world} visible={visible} quality={quality} garden={garden} paper={PAPER} fallingRef={fallingRef} mistRef={mistRef} skyRef={skyRef} glowsRef={glowsRef}
             firefliesRef={firefliesRef} />
+        <SettleShaders />
     </group>
 }
 

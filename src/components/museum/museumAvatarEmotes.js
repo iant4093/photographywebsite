@@ -965,7 +965,6 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, 
     // Swing an elbow around the line from shoulder to wrist no faster than a
     // person can, leaving the hand where the gesture put it.
     function limitElbows(delta) {
-        pose.refresh()
         let excess = 0
         for (const limb of elbows) {
             const { arm, elbow, hand, shown, wristAt, plane, axis, handTurn } = limb
@@ -991,7 +990,6 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, 
     }
 
     function limitTwists(delta) {
-        pose.refresh()
         for (const { bone, full } of twists) pose.orientation(bone, full)
         const limit = TWIST_SPEED * delta
         let excess = 0
@@ -1010,7 +1008,6 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, 
     }
 
     function savePose() {
-        pose.refresh()
         hipBase.copy(hip.position)
         for (const [bone, quaternion] of records) quaternion.copy(bone.quaternion)
         changed = true
@@ -1060,7 +1057,6 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, 
             twisting = 0
         },
         clearDanceTransition(weight) {
-            pose.refresh()
             // Add clearance as the arms uncross, without changing either endpoint.
             clearDanceArms(1.95 * weight * (1 - weight))
         },

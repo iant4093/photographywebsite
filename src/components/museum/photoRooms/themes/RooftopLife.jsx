@@ -8,6 +8,7 @@ import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, 
 import { DriftField, HappeningLoop, Rainfall, SeasonFall, SkyFlyer } from './SkyLife'
 import { LightStrings } from './DriveInRooftopMotion'
 import { Pigeons } from './RooftopPigeons'
+import { film, filmMaterial } from './filmLooks'
 import './roomSounds'
 
 // The Neon Rooftop comes alive: the sky follows the visitor's clock (morning
@@ -119,9 +120,9 @@ function Downpour({ state, life, quality, winter, visible }) {
     const high = quality === 'high'
     return <group>
         {winter
-            ? <DriftField control={control} count={high ? 7500 : 2200} low={[-15, 0, -32]} high={[15, 12, 2]} wind={[3.6, -2.4, 0.8]} size={0.15}
+            ? <DriftField control={control} count={high ? 7500 : 2200} low={[-15, 0, -25]} high={[15, 12, 2]} wind={[3.6, -2.4, 0.8]} size={0.15}
                 color="#ffffff" opacity={1} seed={71} frontSoft={4} />
-            : <Rainfall control={control} count={high ? 6000 : 1800} low={[-15, 0, -31]} high={[15, 11, 1]} wind={[4.2, -17, 1.2]} color="#8ea2c4" neon={RAIN_NEON} />}
+            : <Rainfall control={control} count={high ? 6000 : 1800} low={[-15, 0, -25]} high={[15, 11, 1]} wind={[4.2, -17, 1.2]} color="#8ea2c4" neon={RAIN_NEON} />}
         <HappeningLoop control={control} kind={winter ? 'room-gust' : 'room-downpour'} position={[0, 2, -14]} reach={40} visible={visible} />
     </group>
 }
@@ -135,8 +136,8 @@ function Downpour({ state, life, quality, winter, visible }) {
 const STREETS = [[-27, 3, -14, 0], [29, 3, -32, 0], [-24, 3, -52, 1], [28, 3, -50, 1]]
 function Siren({ state }) {
     const group = useRef(null)
-    const red = useGlowMaterial('#ff2a3a', 2.2)
-    const blue = useGlowMaterial('#2a6aff', 2.2)
+    const red = useGlowMaterial('#ff2a3a', 2.4)
+    const blue = useGlowMaterial('#2a6aff', 2.4)
     const reduced = useMemo(() => prefersReducedMotion(), [])
     useFrame(({ clock }) => {
         const target = group.current
@@ -186,11 +187,6 @@ const ROARS = [3, 10, 17, 24]
 
 // ------------------------------------------------------------------ the helicopter
 
-const BEAM_VERTEX = `varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
-void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = normalize(-mv.xyz); vNormalView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }`
-const BEAM_FRAGMENT = `uniform vec3 colour; uniform float opacity; varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
-void main(){ float edge = pow(abs(dot(vNormalView, vView)), 1.4); float along = 0.25 + 0.75 * (1.0 - vUv.y);
-gl_FragColor = vec4(colour, edge * along * opacity); }`
 
 const HELI = { from: [-110, 30, -80], to: [100, 26, 30] }
 const HELI_PATHS = [[HELI.from, HELI.to]]
@@ -198,13 +194,9 @@ const ROTORS = [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60]
 function Helicopter({ state, life, reduced }) {
     const beam = useRef(null)
     const pool = useRef(null)
-    const cone = useMemo(() => new THREE.CylinderGeometry(0.25, 3.2, 1, 24, 1, true).translate(0, -0.5, 0), [])
-    const beamMaterial = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { colour: { value: new THREE.Color('#e8f0ff') }, opacity: { value: 0 } },
-        vertexShader: BEAM_VERTEX, fragmentShader: BEAM_FRAGMENT,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-    }), [])
-    const poolMaterial = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#eef4ff', transparent: true, opacity: 0, depthWrite: false,
+    const cone = useMemo(() => film(new THREE.CylinderGeometry(0.25, 3.2, 1, 24, 1, true).translate(0, -0.5, 0)), [])
+    const beamMaterial = useMemo(() => filmMaterial('search', { colour: { value: new THREE.Color('#e8f0ff') }, opacity: { value: 0 } }, { blending: THREE.AdditiveBlending }), [])
+    const poolMaterial = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.2), color: '#eef4ff', transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }), [])
     useEffect(() => () => { cone.dispose(); beamMaterial.dispose(); poolMaterial.dispose() }, [cone, beamMaterial, poolMaterial])
     const scratch = useMemo(() => ({ craft: new THREE.Vector3(), aim: new THREE.Vector3(), direction: new THREE.Vector3(), up: new THREE.Vector3(0, -1, 0) }), [])
@@ -271,6 +263,6 @@ export default function RooftopLife({ world, theme, visible, quality, sky, ancho
         <Siren state={states['rooftop-siren']} />
         <Helicopter state={states['rooftop-helicopter']} life={life} reduced={reduced} />
         {season.festive && <FestiveStrings half={half} length={theme.length} />}
-        <SeasonFall season={season} low={[-14, 0, -30]} high={[14, 8, 0]} count={quality === 'high' ? 220 : 90} wind={1.5} carry={3} level={() => 0.34 + 0.66 * life.day} />
+        <SeasonFall season={season} low={[-14, 0, -25]} high={[14, 8, 0]} count={quality === 'high' ? 220 : 90} wind={1.5} carry={3} level={() => 0.34 + 0.66 * life.day} />
     </group>
 }

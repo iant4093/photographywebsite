@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { blurredLayer, Glow, glowTexture, GLSL_NOISE, iceSurface, Instances, paintedTexture, Particles, PhotoScreen, reliefMaps, stoneSurface, seeded, SkyDome, speckle, surfaceDetail, useTime } from '../kit'
+import { blurredLayer, Glow, glowTexture, GLSL_NOISE, iceSurface, paintedTexture, PhotoScreen, reliefMaps, stoneSurface, seeded, SkyDome, speckle, surfaceDetail, useTime } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -14,11 +14,12 @@ import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
 import { auroraSeason, prebuildSeason } from './seasonRooms'
 import { Spindrift } from './Spindrift'
+import { drawnFrom } from './snowDrifts'
 import { TUNDRA_WIND, auroraWinter } from './auroraSnow'
 import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
-import { Glows, useCooldown, useGlowSprite } from './auroraStarshipGlows'
+import { useCooldown, useGlowSprite } from './auroraStarshipGlows'
 import { TUNDRA_AIR, boulderGeometry, driftGeometry, ladenBoughTexture, snowRockMaterial } from './auroraScenery'
 import { AuroraCurtains } from './AuroraCurtains'
 import { GroundMist } from './ForestAir'
@@ -28,6 +29,12 @@ import { SEASON, dressedBough, paleTexture } from './forestSeasons'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { useSeason } from './roomLife'
+import { Motes } from './Motes'
+import { devicePixels, pointMaterial } from './pointLooks'
+import { filmMaterial, filmPlane } from './filmLooks'
+import { Instances } from './Placed'
+import { SettleShaders } from './SettleShaders'
+import { GlowSprites } from './DriveInRooftopMerged'
 
 // Aurora Tundra: a frozen plain under the northern lights. The photo is set in
 // a slab of cracked ice; a campfire, an igloo, a lit canvas tent and a dog
@@ -340,11 +347,26 @@ function groundHeight(x, z) {
     return Math.min(outside * 0.18, 1) * drift + outside * outside * 0.0026
 }
 function snowfield() {
-    const geometry = new THREE.PlaneGeometry(260, 260, 160, 160)
-    geometry.rotateX(-Math.PI / 2)
-    const position = geometry.getAttribute('position')
-    for (let index = 0; index < position.count; index += 1) position.setY(index, groundHeight(position.getX(index), position.getZ(index) - 20))
-    geometry.computeVertexNormals()
+    // Lit by a fine grid of its heights, drawn by as few triangles as keep its shape (snowDrifts.js).
+    const fine = 128
+    const plane = new THREE.PlaneGeometry(260, 260, fine, fine).rotateX(-Math.PI / 2)
+    const position = plane.getAttribute('position')
+    const heights = new Float32Array(position.count)
+    for (let index = 0; index < position.count; index += 1) {
+        heights[index] = groundHeight(position.getX(index), position.getZ(index) - 20)
+        position.setY(index, heights[index])
+    }
+    plane.computeVertexNormals()
+    const kept = new Map()
+    const index = drawnFrom(heights, fine + 1, 0.09).flat().map(at => { if (!kept.has(at)) kept.set(at, kept.size); return kept.get(at) })
+    const geometry = new THREE.BufferGeometry()
+    for (const [name, { array, itemSize }] of Object.entries(plane.attributes)) {
+        const values = new Float32Array(kept.size * itemSize)
+        for (const [at, slot] of kept) for (let part = 0; part < itemSize; part += 1) values[slot * itemSize + part] = array[at * itemSize + part]
+        geometry.setAttribute(name, new THREE.BufferAttribute(values, itemSize))
+    }
+    geometry.setIndex(index)
+    plane.dispose()
     return geometry
 }
 
@@ -470,35 +492,6 @@ function useShaderTime(materials) {
 
 // ------------------------------------------------------------------ campfire
 
-// Tongues of flame licking upward: a body that narrows as it rises, broken
-// into flickering tongues by noise scrolling up through it, white-hot at the core.
-const FLAME = /* glsl */`
-uniform float time; uniform float seed; uniform float surge; varying vec2 vUv;
-${GLSL_NOISE}
-void main() {
-    float y = vUv.y;
-    // Hot air pulls the flame up in fits: it climbs faster the higher it gets, and sways as a whole.
-    float climb = time * (2.1 + 0.5 * sin(seed)) - y * 0.5;
-    float x = (vUv.x - 0.5) * 2.0;
-    x += (kitNoise(vec3(y * 1.4 - climb * 0.55, seed, time * 0.5)) - 0.5) * 0.85 * y;
-    x += (kitNoise(vec3(vUv.x * 5.0 + seed, y * 3.4 - climb * 1.5, time * 0.7)) - 0.5) * 0.55 * smoothstep(0.02, 0.6, y);
-    // Pinched at the foot, full a quarter of the way up, drawn out to a tip.
-    float girth = 0.86 * pow(clamp(y * 5.5, 0.0, 1.0), 0.45) * pow(1.0 - y, 0.85);
-    float inside = 1.0 - abs(x) / max(girth, 0.001);
-    // Tongues tear off and leap: holes eaten in from the top, rising with it.
-    float torn = kitNoise(vec3(x * 2.3 + seed * 2.0, y * 3.2 - climb * 1.7, time * 0.6)) * 0.65 + kitNoise(vec3(x * 5.0, y * 7.5 - climb * 2.7, seed)) * 0.35;
-    float heat = inside + 0.25 - smoothstep(0.12, 1.0, y) * (1.5 - 0.35 * surge) * torn * 1.12;
-    float a = smoothstep(0.0, 0.3, heat) * smoothstep(0.0, 0.07, y) * (1.0 - 0.8 * smoothstep(0.45, 1.0, y));
-    if (a < 0.004) discard;
-    float h = clamp(heat, 0.0, 1.0) * (1.12 - 0.75 * y);
-    // Deep red at the edge, orange, then yellow at the heart; a breath of blue at the coals.
-    vec3 colour = mix(vec3(0.5, 0.035, 0.004), vec3(1.0, 0.2, 0.018), smoothstep(0.02, 0.28, h));
-    colour = mix(colour, vec3(1.15, 0.5, 0.07), smoothstep(0.25, 0.55, h));
-    colour = mix(colour, vec3(1.35, 1.0, 0.42), smoothstep(0.58, 0.95, h));
-    colour = mix(colour, vec3(0.16, 0.22, 0.6), (1.0 - smoothstep(0.0, 0.1, y)) * 0.4);
-    gl_FragColor = vec4(colour, a * 0.72);
-}`
-
 // A firewood round leaning into the fire, a unit long: ridged bark, burnt
 // thinner toward each end, black char and grey ash at the tips.
 function firewoodGeometry() {
@@ -541,53 +534,6 @@ const emberTexture = () => paintedTexture('tundra-ember-log', 256, (context, siz
     }
 }, { repeat: [1, 1] })
 
-// Glowing coals: dark char split by pulsing orange cracks.
-const COALS = /* glsl */`
-uniform float time; varying vec2 vUv;
-${GLSL_NOISE}
-void main() {
-    vec2 p = (vUv - 0.5) * 2.0;
-    float r = length(p);
-    float n = kitFbm(vec3(p * 5.0, time * 0.25));
-    float cracks = smoothstep(0.08, 0.0, abs(n - 0.5)) + smoothstep(0.55, 0.75, kitNoise(vec3(p * 9.0, time * 0.6)));
-    float heat = (1.0 - smoothstep(0.2, 1.0, r)) * (0.7 + 0.3 * sin(time * 3.0 + n * 9.0));
-    vec3 colour = mix(vec3(0.05, 0.03, 0.02), vec3(2.2, 0.55, 0.08), clamp(cracks * heat, 0.0, 1.0));
-    gl_FragColor = vec4(colour, smoothstep(1.0, 0.8, r));
-}`
-
-// A burst of sparks thrown up when the fire is stoked: each one leaves the
-// coals fast, slows in the air, keeps rising on the heat and cools from
-// yellow-white to red as it dies. Driven by one uniform, `age`.
-const SPARK_VERTEX = /* glsl */`
-attribute vec4 seed;
-uniform float age; uniform float size; uniform float pixelRatio;
-varying float vHeat; varying float vAlpha;
-void main() {
-    float t = max(age - seed.z * 0.3, 0.0);
-    float life = 1.1 + 1.5 * seed.w;
-    float k = t / life;
-    float angle = seed.x * 6.2832;
-    float spread = 0.5 + 1.3 * seed.y;
-    vec3 velocity = vec3(cos(angle) * spread, 3.0 + 3.6 * seed.w, sin(angle) * spread);
-    vec3 p = vec3(cos(angle) * 0.2, 0.3, sin(angle) * 0.2) + velocity * (1.0 - exp(-1.7 * t)) / 1.7;
-    p.y += 0.5 * t;
-    p.x += sin(t * 5.0 + seed.y * 30.0) * 0.15 * t;
-    p.z += cos(t * 4.3 + seed.x * 30.0) * 0.15 * t;
-    vHeat = 1.0 - k;
-    vAlpha = step(seed.z * 0.3, age) * (1.0 - smoothstep(0.55, 1.0, k));
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mv;
-    gl_PointSize = size * pixelRatio * (0.6 + 0.8 * seed.y) * (0.45 + 0.55 * vHeat) * (240.0 / max(-mv.z, 0.5));
-}`
-
-const SPARK_FRAGMENT = /* glsl */`
-varying float vHeat; varying float vAlpha;
-void main() {
-    float a = pow(max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0), 1.6);
-    vec3 colour = mix(vec3(1.4, 0.25, 0.04), vec3(2.6, 1.9, 0.9), smoothstep(0.3, 0.95, vHeat));
-    gl_FragColor = vec4(colour, a * vAlpha);
-}`
-
 const SPARK_SECONDS = 3.1
 
 // A fixed set of sparks; two take turns so a second poke doesn't cut the
@@ -602,11 +548,7 @@ function SparkBurst({ stoke, index, count }) {
         result.setAttribute('seed', new THREE.BufferAttribute(seeds, 4))
         return result
     }, [count, index])
-    const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { age: { value: -1 }, size: { value: 0.11 }, pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) } },
-        vertexShader: SPARK_VERTEX, fragmentShader: SPARK_FRAGMENT,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-    }), [])
+    const material = useMemo(() => pointMaterial('fire', { age: { value: -1 }, size: { value: 0.11 }, pixelRatio: { value: devicePixels() } }, { blending: THREE.AdditiveBlending }), [])
     useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     const points = useRef(null)
     useFrame(() => {
@@ -695,16 +637,8 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
         const surge = state.surge
         flameGroup.current?.scale.set(1 + 0.18 * surge, 1 + 0.3 * surge, 1 + 0.18 * surge)
     })
-    const flames = useMemo(() => [0, 1, 2, 3, 4].map(seed => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 }, seed: { value: seed * 3.7 }, surge: { value: 0 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: FLAME, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-    })), [])
-    const coals = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: COALS, transparent: true, depthWrite: false, fog: false, toneMapped: false,
-    }), [])
+    const flames = useMemo(() => [0, 1, 2, 3, 4].map(seed => filmMaterial('flame', { time: { value: 0 }, own: { value: seed * 3.7 }, surge: { value: 0 } }, { blending: THREE.AdditiveBlending })), [])
+    const coals = useMemo(() => filmMaterial('coals', { time: { value: 0 } }), [])
     useTime([...flames, coals])
     // A ring of fieldstones, part sunk in the snow.
     const stones = useMemo(() => {
@@ -750,7 +684,7 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
         return flames.map((material, index) => {
             const height = index === 4 ? 0.75 : 1.35 + random() * 0.65
             return { material, position: [(random() - 0.5) * 0.18, 0.08 + height / 2, (random() - 0.5) * 0.18], rotation: [0, index * 0.72 + random() * 0.3, 0],
-                size: [index === 4 ? 1.0 : 1.1 + random() * 0.3, height] }
+                shape: filmPlane(index === 4 ? 1.0 : 1.1 + random() * 0.3, height) }
         })
     }, [flames])
     const stoneMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 2.4 }), color: '#c4beb6', vertexColors: true }), [rock])
@@ -760,18 +694,16 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
         <Instances geometry={logGeometry} material={charred} items={logs} />
         <mesh material={coals} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}><circleGeometry args={[0.65, 24]} /></mesh>
         <group ref={flameGroup}>
-            {flameShapes.map(({ material, position: p, rotation, size }, index) => <mesh key={index} material={material} position={p} rotation={rotation}>
-                <planeGeometry args={size} />
-            </mesh>)}
+            {flameShapes.map(({ material, position: p, rotation, shape }, index) => <mesh key={index} geometry={shape} material={material} position={p} rotation={rotation} />)}
         </group>
         <FireGlow position={[0, 0.35, 0]} color="#ffc070" size={1.7} opacity={0.32} speed={1.4} seed={5} stoke={stoke} boost={0.3} />
         <FireGlow position={[0, 0.9, 0]} color="#ff8a2a" size={4.6} opacity={0.26} speed={1} seed={0} stoke={stoke} boost={0.45} />
         <FireGlow position={[0, 0.15, 0]} color="#ff5a14" size={9} opacity={0.12} speed={0.7} seed={2} stoke={stoke} boost={0.5} />
         <SparkBurst stoke={stoke} index={0} count={high ? 90 : 50} />
         <SparkBurst stoke={stoke} index={1} count={high ? 90 : 50} />
-        <Particles kind="ember" wind={0.8} count={high ? 90 : 40} low={[-0.4, 0.3, -0.4]} high={[0.5, 3.8, 0.5]} size={0.05} speed={1.3} color="#ffc060" colorB="#ff4a10" seed={6} />
-        <Particles kind="ember" wind={0.8} count={high ? 40 : 16} low={[-0.25, 0.5, -0.25]} high={[0.9, 6.5, 0.7]} size={0.028} speed={2.6} color="#fff0b0" colorB="#ff7a20" seed={7} />
-        <Particles kind="ember" wind={0.8} count={high ? 60 : 24} low={[-0.3, 1.3, -0.3]} high={[1.6, 8, 1.0]} size={0.6} speed={0.3} color="#4c5563" colorB="#2a313b"
+        <Motes kind="ember" wind={0.8} count={high ? 90 : 40} low={[-0.4, 0.3, -0.4]} high={[0.5, 3.8, 0.5]} size={0.05} speed={1.3} color="#ffc060" colorB="#ff4a10" seed={6} />
+        <Motes kind="ember" wind={0.8} count={high ? 40 : 16} low={[-0.25, 0.5, -0.25]} high={[0.9, 6.5, 0.7]} size={0.028} speed={2.6} color="#fff0b0" colorB="#ff7a20" seed={7} />
+        <Motes kind="ember" wind={0.8} count={high ? 60 : 24} low={[-0.3, 1.3, -0.3]} high={[1.6, 8, 1.0]} size={0.6} speed={0.3} color="#4c5563" colorB="#2a313b"
             opacity={0.16} additive={false} seed={8} />
         <FireSide bark={bark} snowProp={snowProp} />
     </group>
@@ -896,7 +828,7 @@ function IceMonolith({ screen, photo, portal, rimMaterial, crystals }) {
             <mesh geometry={frame} material={rimMaterial} />
             <mesh material={back} position={[0, 0, -0.3]}><boxGeometry args={[width + 0.3, height + 0.3, 0.1]} /></mesh>
             <PhotoScreen photo={photo} width={width} height={height} portal={portal} effect={{ brightness: 1.05, tint: '#f2f9ff', vignette: 0.12 }} />
-            <Glow position={[0, 0, -0.9]} color="#6fe0ff" size={Math.max(width, height) * 2.6} opacity={0.32} softness={2.2} />
+            <Glow position={[0, 0, -0.9]} color="#6fe0ff" size={Math.max(width, height) * 2.6} opacity={0.32} softness={2.4} />
         </group>
         <mesh material={rimMaterial} position={[x, Math.max(0.1, pedestalHeight) / 2, z - 0.3]}><boxGeometry args={[width + 1.2, Math.max(0.2, pedestalHeight), 1.0]} /></mesh>
         {crystals}
@@ -1048,7 +980,7 @@ function useCrystals(screen, rocks, quality) {
                     rotation: [Math.sin(angle) * r * 0.55 + (random() - 0.5) * 0.3, random() * 6, -Math.cos(angle) * r * 0.55 + (random() - 0.5) * 0.3],
                     scale: [h * (0.45 + random() * 0.3), h, h * (0.45 + random() * 0.3)] })
             }
-            glows.push([[cx, base + size * 0.5, cz], size * 3])
+            glows.push({ position: [cx, base + size * 0.5, cz], size: size * 3, color: '#7fe6ff', opacity: 0.18, softness: 2, behind: true })
         }
         // Beside and behind the photo, on obstacles 13-16 of the theme.
         const [sx, , sz] = screen.position
@@ -1189,26 +1121,12 @@ function AuroraSky({ sky }) {
     </group>
 }
 
-// A meteor's streak: brightest at the head, tapering to a thin tail.
-const STREAK = /* glsl */`
-uniform float opacity; varying vec2 vUv;
-void main() {
-    float across = abs(vUv.y - 0.5) * 2.0;
-    float a = pow(vUv.x, 2.2) * smoothstep(mix(0.12, 1.0, vUv.x), 0.0, across);
-    a += smoothstep(0.94, 1.0, vUv.x) * smoothstep(1.0, 0.0, across) * 0.8;
-    gl_FragColor = vec4(vec3(0.85, 0.95, 1.0) * 1.8, a * opacity);
-}`
-
 // Now and then a shooting star crosses the part of the sky the visitor is
 // facing, high above the mountains; one always follows a photograph.
 function ShootingStar({ sky }) {
     const mesh = useRef(null)
-    const geometry = useMemo(() => new THREE.PlaneGeometry(1, 1).translate(-0.5, 0, 0), [])
-    const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { opacity: { value: 0 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: STREAK, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-    }), [])
+    const geometry = useMemo(() => filmPlane().translate(-0.5, 0, 0), [])
+    const material = useMemo(() => filmMaterial('streak', { opacity: { value: 0 } }, { blending: THREE.AdditiveBlending }), [])
     useEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     const flight = useRef({ star: null, nextAuto: -1 })
     const scratch = useMemo(() => ({ head: new THREE.Vector3(), forward: new THREE.Vector3(), basis: new THREE.Matrix4(),
@@ -1342,13 +1260,13 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <Mountains />
         <mesh geometry={field} material={ground} position={[0, 0, -20]} />
         <Spruces quality={quality} />
-        {dressed && <SeasonScene scene={dressed} light={theme.light.sunPosition} visible={visible} tone="#c8d4c8" />}
-        <WinterGround winter={winter} light={theme.light.sunPosition} visible={visible} tone="#d3deee" needles={dressedNeedles} />
+        {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} tone="#c8d4c8" />}
+        <WinterGround photo={photo} screen={world.screen} winter={winter} light={theme.light.sunPosition} visible={visible} tone="#d3deee" needles={dressedNeedles} />
         {quality === 'high' && SEASON.snow && <Spindrift low={[-24, -46]} high={[24, 4]} wind={TUNDRA_WIND} heightAt={winter.lying} />}
         <FrozenLake snowProp={snowProp} />
         <IceMonolith screen={world.screen} photo={photo} portal={world.print} rimMaterial={rimMaterial}
             crystals={<group name="asset:crystals" userData={{ soft: true }}><Instances geometry={crystalShape} material={crystalMaterial} items={crystals.items} /></group>} />
-        <Glows items={crystals.glows} color="#7fe6ff" opacity={0.18} softness={2} />
+        <GlowSprites items={crystals.glows} />
         <Campfire position={[fire[0], 0, fire[2]]} quality={quality} bark={bark} rock={rockTexture()} snowProp={snowProp} light={theme.points?.[0]} scope={world} active={visible} />
         <CampDetails theme={theme} quality={quality} bark={bark} snowProp={snowProp} />
         <Woodpile position={[woodpile.position[0], 0, woodpile.position[2]]} rotationY={woodpile.rotationY} bark={bark} snowProp={snowProp} />
@@ -1358,10 +1276,11 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
         <CampClutter />
         <GroundMist banks={SPINDRIFT} color="#9fc0dc" opacity={0.3} seed={71} />
         <mesh name="asset:rocks" geometry={rockField} material={rockMaterial} />
-        <Particles kind="snow" wind={1.4} count={Math.round((quality === 'high' ? 1600 : 600) * (SEASON.snow ? 1 : SUMMER ? 0.12 : 0.4))} low={[-20, 0, -42]} high={[20, 12, 3]} size={0.07} speed={0.8}
+        <Motes kind="snow" wind={1.4} count={Math.round((quality === 'high' ? 1600 : 600) * (SEASON.snow ? 1 : SUMMER ? 0.12 : 0.4))} low={[-20, 0, -30]} high={[20, 12, 3]} size={0.07} speed={0.8}
             color="#ffffff" opacity={0.85} additive={false} seed={44} />
-        <Particles kind="dust" count={quality === 'high' ? 420 : 160} low={[-17, 0.02, -38]} high={[17, 0.3, -1]} size={0.03} speed={0.5}
+        <Motes kind="dust" count={quality === 'high' ? 420 : 160} low={[-17, 0.02, -38]} high={[17, 0.3, -1]} size={0.03} speed={0.5}
             color="#e6f6ff" opacity={0.6} seed={45} />
+        <SettleShaders />
     </group>
 }
 prebuildSeason('aurora', () => auroraSeason(likelyRoomQuality(), auroraWinter(museumPhotoTheme('aurora'), likelyRoomQuality(), LAKE).snowAt))

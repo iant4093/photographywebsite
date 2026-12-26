@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createMuseumCompany, leaveMuseumCompany, MUSEUM_COMPANY, museumBearing, museumCurtainPush, museumRemark, reportMuseumCompany, museumCompanyNear } from './museumAvatarCompany'
+import { createMuseumCompany, leaveMuseumCompany, MUSEUM_COMPANY, museumBearing, museumCurtainPush, museumRemark, museumTalk, reportMuseumCompany, museumCompanyNear } from './museumAvatarCompany'
 
 const world = {}
 const step = 1 / 30
@@ -32,6 +32,26 @@ describe('museum company', () => {
             speakers.add(one.speaker)
         }
         expect(speakers.size).toBeGreaterThanOrEqual(2)
+    })
+
+    it('gives three together one speaker at a time, the same from each of them, and one good laugh', () => {
+        const three = [{ seed: 11 }, { seed: 902 }, { seed: 4711 }]
+        const spoke = new Set()
+        let laughs = 0
+        for (let wall = 5e5; wall < 5e5 + 80 * MUSEUM_COMPANY.turn; wall += 300) {
+            const told = three.map(one => museumTalk(one.seed, three.filter(other => other !== one), wall, {}))
+            const who = told.map(({ who }, index) => (who === null ? three[index] : who))
+            expect(who[1]).toBe(who[0])
+            expect(who[2]).toBe(who[0])
+            if (who[0]) spoke.add(who[0])
+            const loud = told.filter(({ laugh }) => laugh > 0.4).length
+            expect(loud).toBeLessThan(2)
+            // Nobody laughs that hard at their own joke.
+            told.forEach(({ laugh }, index) => { if (who[0] === three[index]) expect(laugh).toBeLessThan(0.4) })
+            laughs += loud
+        }
+        expect(spoke.size).toBe(3)
+        expect(laughs).toBeGreaterThan(3)
     })
 
     it('greets someone who comes close once, with a nod, and talks to a friend but never to the player', () => {

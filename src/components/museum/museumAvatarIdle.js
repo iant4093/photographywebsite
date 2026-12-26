@@ -104,7 +104,6 @@ export function createMuseumAvatarIdle(pose, bones, seed) {
             state.contactDrift = 0
             if (strength < 0.004) return
 
-            pose.refresh()
             const contacts = riding ? hands : feet
             savedLimbs = riding ? savedHands : savedFeet
             hipsPosition.copy(hips.position)

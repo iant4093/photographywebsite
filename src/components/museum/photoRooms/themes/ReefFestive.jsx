@@ -3,6 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { InstanceColors, surfaceDetail } from '../kit'
+import { RoomPaint } from './roomPaint'
 import { bodyGeometry, prefersReducedMotion } from './roomAmbience'
 import { RIGGING, wreckMatrix } from './ReefDeep'
 import { whiteDot } from './LairReefShapes'
@@ -49,7 +50,7 @@ export function WreckLights() {
             const count = Math.round(from.distanceTo(to) / 0.75)
             for (let k = 1; k < count; k += 1) points.push(from.clone().lerp(to, k / count).add(new THREE.Vector3(0, -0.12, 0)).applyMatrix4(matrix))
         }
-        return { bulb: new THREE.IcosahedronGeometry(0.13, 1), glow: new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false, fog: false }), points }
+        return { bulb: new THREE.IcosahedronGeometry(0.13, 1), glow: new RoomPaint({ color: '#ffffff', toneMapped: false, fog: false }), points }
     }, [])
     useLayoutEffect(() => () => { bulb.dispose(); glow.dispose() }, [bulb, glow])
     useLayoutEffect(() => {

@@ -415,17 +415,19 @@ const SLIDE = [0, -0.25, 0.25, -0.5, 0.5]
 // origin. Null when a name finds no place (unless `partial`).
 function placeOutside(space, scale, turned, measure, wall, partial) {
     const { at, rooms } = planBoxes(space, scale, turned, wall)
-    let paper = rooms.reduce(union)
     const small = space.doors.some(door => door.kind === 'number')
-    const taken = rooms.map(room => grown(room, small ? 1 : 3))
     const names = namesOf(space)
-    const placed = []
-    for (const item of names) {
+    // The best place for one name among the rooms and the `others` placed so
+    // far. `settling` ([width, height] of the sheet at most): the scale is
+    // decided, and what counts now is that a name can be no other room's.
+    const find = (item, others, paper, settling = null) => {
+        const taken = [...rooms.map(room => grown(room, small ? 1 : 3)), ...others.flatMap(({ box, line, strip }) => [grown(box, small ? 2 : 5), ...(line ? [strip] : [])])]
         const text = item.label ?? item.text
         const anchor = at(item.x, item.z)
         const inward = at(item.nx ?? 0, item.nz ?? 0)
         const own = floorOfName(space, item)
         const room = rooms[own]
+        const strangers = settling ? [...rooms.filter((_, index) => index && index !== own), ...others.map(({ box }) => box)] : []
         const sides = [[-1, 0], [1, 0], [0, -1], [0, 1]].filter(([nx, ny]) => {
             const along = nx * inward.x + ny * inward.y
             // A number stands only at its room's far end, where it can be no other's.
@@ -448,9 +450,10 @@ function placeOutside(space, scale, turned, measure, wall, partial) {
                         const y = ny ? (ny < 0 ? room.top : room.bottom) + ny * (distance + height / 2) : middleY + slide * across
                         const box = boxAround(x, y, width, height)
                         const whole = union(paper, box)
-                        // Near its wall, on few lines, and not making the sheet any bigger.
-                        const cost = distance + (lines.length - 1) * 7 + Math.abs(slide) * 24
-                            + (whole.right - whole.left - paper.right + paper.left) * 0.8 + (whole.bottom - whole.top - paper.bottom + paper.top) * 1.1
+                        if (settling && (whole.right - whole.left > settling[0] || whole.bottom - whole.top > settling[1])) continue
+                        const growth = ((whole.right - whole.left - paper.right + paper.left) * 0.8 + (whole.bottom - whole.top - paper.bottom + paper.top) * 1.1) * (settling ? 0.05 : 1)
+                        // Near its wall, on few lines, in the middle of it, and not making the sheet any bigger.
+                        let cost = distance * (settling ? 2.5 : 1) + (lines.length - 1) * 7 + Math.abs(slide) * 60 + growth
                         if (best && cost >= best.cost) continue
                         if (taken.some(other => overlaps(box, other))) continue
                         // Between two rooms it must plainly belong to its own.
@@ -461,23 +464,42 @@ function placeOutside(space, scale, turned, measure, wall, partial) {
                         const to = { x: nx ? x - nx * (width / 2 + 1) : x, y: ny ? y - ny * (height / 2 + 1) : y }
                         const line = !byRoom(item) || distance > 12 ? [from, to] : null
                         const strip = { left: Math.min(from.x, to.x) - 1, right: Math.max(from.x, to.x) + 1, top: Math.min(from.y, to.y) - 1, bottom: Math.max(from.y, to.y) + 1 }
-                        if (line && (placed.some(other => overlaps(strip, other.box)) || rooms.some((other, index) => index !== own && overlaps(strip, other)))) continue
+                        if (line && (others.some(other => overlaps(strip, other.box)) || rooms.some((other, index) => index !== own && overlaps(strip, other)))) continue
+                        // The further from any other room and its name, the plainer whose it is.
+                        for (const other of strangers) cost += Math.max(0, 44 - gapBetween(box, other)) * 0.3
+                        if (best && cost >= best.cost) continue
                         best = { cost, box, lines, x, y, line, strip, kind: item.kind, text }
                     }
                 }
             }
         }
+        return best
+    }
+    let paper = rooms.reduce(union)
+    const placed = []
+    const items = []
+    for (const item of names) {
+        const best = find(item, placed, paper)
         if (!best) {
             if (!partial) return null
             continue
         }
         placed.push(best)
-        taken.push(grown(best.box, small ? 2 : 5))
-        if (best.line) taken.push(best.strip)
+        items.push(item)
         paper = union(paper, best.box)
     }
-    return { placed, paper }
+    // Once the rest are known, each looks round again for a plainer place on the same sheet.
+    const settle = (most) => {
+        const settled = [...placed]
+        const sheet = except => settled.reduce((all, { box }, index) => (index === except ? all : union(all, box)), rooms.reduce(union))
+        for (let round = 0; round < 2; round += 1) items.forEach((item, index) => {
+            if (item.kind === 'room') settled[index] = find(item, settled.filter((_, other) => other !== index), sheet(index), most) ?? settled[index]
+        })
+        return { placed: settled, paper: sheet(-1) }
+    }
+    return { placed, paper, settle }
 }
+const gapBetween = (a, b) => Math.hypot(Math.max(0, a.left - b.right, b.left - a.right), Math.max(0, a.top - b.bottom, b.top - a.bottom))
 
 // The rooms by number, in whichever count of columns takes the least height.
 // It never takes more than two fifths of the sheet: a longer one scrolls.
@@ -571,15 +593,21 @@ export function museumMapSheet(space, width, height, measure, focus = null, { pa
         for (let scale = fit; scale >= Math.max(minScale, fit * 0.3); scale *= 0.97) {
             const names = place(scale, turned)
             if (!names) continue
-            const { paper } = names
-            if (paper.right - paper.left > width - padding * 2 || paper.bottom - paper.top > tall - padding * 2) continue
-            const left = (paper.left + paper.right - width) / 2
-            const top = (paper.top + paper.bottom - tall) / 2
-            const things = [...planBoxes(space, scale, turned, wallOf(scale)).rooms, ...names.placed.map(({ box }) => box)]
-            const corner = corners.find(([x, y]) => {
-                const box = boxAround(left + (x ? width - 10 - compass / 2 : 10 + compass / 2), top + (y ? tall - 10 - compass / 2 : 10 + compass / 2), compass, compass)
-                return !things.some(thing => overlaps(box, thing))
-            })
+            const most = [width - padding * 2, tall - padding * 2]
+            if (names.paper.right - names.paper.left > most[0] || names.paper.bottom - names.paper.top > most[1]) continue
+            const cornerFor = ({ paper, placed }) => {
+                const left = (paper.left + paper.right - width) / 2
+                const top = (paper.top + paper.bottom - tall) / 2
+                const things = [...planBoxes(space, scale, turned, wallOf(scale)).rooms, ...placed.map(({ box }) => box)]
+                return corners.find(([x, y]) => {
+                    const box = boxAround(left + (x ? width - 10 - compass / 2 : 10 + compass / 2), top + (y ? tall - 10 - compass / 2 : 10 + compass / 2), compass, compass)
+                    return !things.some(thing => overlaps(box, thing))
+                })
+            }
+            const settled = names.settle?.(most)
+            const settledCorner = settled && cornerFor(settled)
+            if (settledCorner) return { ...settled, scale, turned, corner: settledCorner }
+            const corner = cornerFor(names)
             if (corner) return { ...names, scale, turned, corner }
         }
         return null
