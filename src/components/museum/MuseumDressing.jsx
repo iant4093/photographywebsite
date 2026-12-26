@@ -228,7 +228,8 @@ function EnvironmentLighting({ intensity = 0.22 }) {
         const previousIntensity = scene.environmentIntensity
         let current = createMuseumReflections(gl)
         let gone = false
-        // The start screen waits for this (MuseumFrameDriver).
+        // The start screen waits for this (MuseumFrameDriver), but not for good.
+        current.texture.userData.giveUp = current.giveUp
         current.texture.userData.ready = current.ready.catch(() => {
             if (gone) return
             current.dispose()

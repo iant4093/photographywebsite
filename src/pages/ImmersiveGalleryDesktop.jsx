@@ -542,7 +542,7 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
                 void uploadMuseumTextures(gl, scene, { cancelled: () => cancelled || drawn }).catch(() => {})
                 await warmMuseumView(gl, scene, camera, { objects: shown, cancelled: () => cancelled, nextFrame })
                 drawn = true
-                await environment?.userData.ready
+                await museumReflectionsReady(environment)
                 if (cancelled) return
                 museumCovered.hide(covered)
             } while (scene.environment !== environment)
@@ -963,6 +963,20 @@ async function uploadAlbumPrint(gl, texture, maxEdge, firstView, signal) {
 function sharePrograms(root) {
     shareRepeatPrograms(root)
     shareRoomPrograms(root)
+}
+
+// The picture of the reflections is small and asked for first: long after
+// everything else is there it is not slow but stuck, and nobody shall be kept
+// outside for it. Then they are made here (makeMuseumReflections), in half a second.
+const REFLECTIONS_PATIENCE = 1500
+async function museumReflectionsReady(environment) {
+    const { ready, giveUp } = environment?.userData ?? {}
+    if (!ready) return
+    let timer = 0
+    const late = new Promise(resolve => { timer = window.setTimeout(resolve, REFLECTIONS_PATIENCE, true) })
+    if (await Promise.race([ready, late]) === true) giveUp()
+    window.clearTimeout(timer)
+    await ready
 }
 
 // The start screen's panel, laid out (unseen) from the first render on, in the
