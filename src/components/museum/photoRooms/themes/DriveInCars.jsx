@@ -19,6 +19,7 @@ import { snowMaterial } from './snowDrifts'
 import { happeningStarted, prefersReducedMotion } from './roomLife'
 import { prebuildWhenIdle } from './roomPrebuild'
 import { finishMaterial, finished, isFinish, PLATES } from './carFinish'
+import { levelAt, levelsOf } from './plainer'
 
 // Tonight's cars (their shapes are in DriveInCarShapes.js) and everyone in
 // them: parked, they rock on their springs as folks shift about, a dome light
@@ -77,8 +78,11 @@ const FINISHES = {
     tyre: ['rubber', '#101113'], white: ['rubber', '#ece8df'], rim: ['paint', 0], cap: ['cap', new THREE.Color('#e4e9ee').multiplyScalar(1.5)],
 }
 
-const FINISHED = { attributes: ['position', 'normal', 'uv', 'finish'] }
-const BATCHED = { solid: FINISHED, timber: FINISHED, snow: { attributes: ['position', 'normal', 'color'], sort: false } }
+// (Cars further off are drawn plainer.)
+const CELLS = [0.03, 0.06]
+const REACHES = [7, 15]
+const FINISHED = { attributes: ['position', 'normal', 'uv', 'finish'], cells: CELLS }
+const BATCHED = { solid: FINISHED, timber: FINISHED, lights: { cells: CELLS }, snow: { attributes: ['position', 'normal', 'color'], sort: false } }
 
 // Every part of `cars` ({ matrix, style, livery, plate, extras }), one batch per
 // material, and a rig per car to move them by.
@@ -186,10 +190,15 @@ export function Cars({ cars, tint, life, visible }) {
         life.latecomer = { rig: latecomer, ready: () => evening.shown > STILL, show(on) { latecomer.show(on); crowd.show(rigs.length, on) } }
         return () => { life.nudge = null; life.latecomer = null }
     }, [life, rigs, latecomer, crowd, evening])
-    const scratch = useMemo(() => ({ local: new THREE.Matrix4(), carPose: index => (rigs[index] ?? latecomer).body }), [rigs, latecomer])
-    useFrame(({ clock }, delta) => {
+    const scratch = useMemo(() => ({ frame: 0, local: new THREE.Matrix4(), carPose: index => (rigs[index] ?? latecomer).body }), [rigs, latecomer])
+    useFrame(({ clock, camera }, delta) => {
         if (!visible) return
         const t = clock.elapsedTime
+        scratch.frame += 1
+        if (scratch.frame % 12 === 1) {
+            for (const rig of [...rigs, latecomer]) rig.draw(levelAt(Math.hypot(rig.body.elements[12] - camera.position.x, rig.body.elements[14] - camera.position.z), REACHES, rig.level))
+            crowd.look(camera.position)
+        }
         const step = Math.min(delta, 0.1)
         const { random, next, lit, light, level } = evening
         evening.shown += step
@@ -443,4 +452,9 @@ export function ArrivingCar({ state, world, life }) {
 }
 
 // The cars' shapes and everyone in them, made in idle time ahead of the visit.
-prebuildWhenIdle([...carPieceTasks, peopleShapes, carMaterials])
+prebuildWhenIdle([...carPieceTasks, ...[...STYLES.slice(0, 3), 'wheel'].map(name => () => {
+    for (const [key, shape] of Object.entries(carPiece(name))) {
+        const [finish] = FINISHES[key]
+        if (finish !== 'glass') levelsOf(isFinish(finish) ? finished(shape, finish) : shape, CELLS)
+    }
+}), peopleShapes, carMaterials])

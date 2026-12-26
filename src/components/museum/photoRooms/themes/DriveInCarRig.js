@@ -35,6 +35,13 @@ export function createCarRig(base = new THREE.Matrix4()) {
             awake = true
         },
         wake() { awake = true },
+        // How finely it is drawn: 0 close by, then plainer (plainer.js).
+        level: 0,
+        draw(level) {
+            if (level === rig.level) return
+            rig.level = level
+            for (const { mesh, id } of [...parts.body, ...parts.wheels]) mesh.userData.level?.(id, level)
+        },
         show(on) { for (const { mesh, id } of [...parts.body, ...parts.wheels]) mesh.setVisibleAt(id, on) },
         // Moves the springs on; true while the body is still moving.
         step(delta) {

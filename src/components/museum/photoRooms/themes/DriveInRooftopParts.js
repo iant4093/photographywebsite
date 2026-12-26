@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { glowTexture, seeded } from '../kit'
+import { levelsOf } from './plainer'
 import { surface } from './roomSurfaces'
 
 // Modelling helpers shared by the Starlight Drive-In and the Neon Rooftop:
@@ -256,8 +257,10 @@ function whites() {
     return white
 }
 
-export function makeBatch(material, items, { attributes = ['position', 'normal', 'uv'], cull = true, sort = material.transparent, renderOrder } = {}, { pool = null, first = 0, total = items.length } = {}) {
-    const shapes = new Map(items.map(({ geometry }) => [geometry, batchGeometry(geometry, attributes)]))
+// `cells`: the pieces come in plainer versions too (plainer.js); `mesh.userData.level(id, n)` picks one.
+export function makeBatch(material, items, { attributes = ['position', 'normal', 'uv'], cells = null, cull = true, sort = material.transparent, renderOrder } = {}, { pool = null, first = 0, total = items.length } = {}) {
+    const versions = new Map(items.map(({ geometry }) => [geometry, cells ? levelsOf(geometry, cells) : [geometry]]))
+    const shapes = new Map([...versions.values()].flat().map(geometry => [geometry, batchGeometry(geometry, attributes)]))
     let vertices = 0
     let indices = 0
     for (const shape of shapes.values()) {
@@ -269,6 +272,7 @@ export function makeBatch(material, items, { attributes = ['position', 'normal',
     // The numbers before `first` are other batches' pieces: never drawn here.
     for (let index = 0; index < first; index += 1) mesh.setVisibleAt(mesh.addInstance(ids.get(items[0].geometry)), false)
     for (const item of items) mesh.addInstance(ids.get(item.geometry))
+    if (cells) mesh.userData.level = (id, level) => mesh.setGeometryIdAt(id, ids.get(versions.get(items[id - first].geometry)[level]))
     const colour = new THREE.Color()
     const tinted = items.some(item => item.color)
     if (pool) mesh._matricesTexture = pool.matrices ??= mesh._matricesTexture
