@@ -4,11 +4,14 @@ import * as THREE from 'three'
 // it, without another draw or another material: one geometry holds both, and
 // its index says which vertices are drawn. It is only rewritten when something
 // changes sides. `spans`: { x, z, near: [first vertex, count], far: [...] }.
+// (Instead of [first, count], a version may be a list of corners, for a
+// geometry whose triangles share them.)
 // A span may have a third version, `speck`, for where it is only a few pixels.
 // Given what can be seen from here (`sight`: MUSEUM_HALL_SIGHT, or an album's),
 // what cannot is left out as well: put back at once, taken out at leisure.
+const lengthOf = run => (ArrayBuffer.isView(run) ? run.length : run[1])
 export function layeredIndex(geometry, spans, reach) {
-    const index = new THREE.BufferAttribute(new Uint32Array(spans.reduce((sum, span) => sum + Math.max(span.near[1], span.far[1]), 0)), 1)
+    const index = new THREE.BufferAttribute(new Uint32Array(spans.reduce((sum, span) => sum + Math.max(...[span.near, span.far].map(lengthOf)), 0)), 1)
     geometry.setIndex(index)
     let tidied = 0
     const show = ({ x, z }, first = false, sight = null) => {
@@ -30,8 +33,10 @@ export function layeredIndex(geometry, spans, reach) {
         let count = 0
         for (const span of spans) {
             if (span.lost) continue
-            const [from, length] = span.close ? span.near : span.tiny ? span.speck : span.far
-            for (let step = 0; step < length; step += 1) index.array[count + step] = from + step
+            const run = span.close ? span.near : span.tiny ? span.speck : span.far
+            const length = lengthOf(run)
+            if (ArrayBuffer.isView(run)) index.array.set(run, count)
+            else for (let step = 0; step < length; step += 1) index.array[count + step] = run[0] + step
             count += length
         }
         geometry.setDrawRange(0, count)
