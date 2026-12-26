@@ -260,13 +260,22 @@ export const MUSEUM_VISITOR_INTERPOLATION = Object.freeze({
     latenessSettled: 10,
     unsettledMarginMs: 100,
     minIntervalMs: 33,
-    maxIntervalMs: 150,
-    maxExtrapolationMs: 150,
-    // Out of samples from a moving visitor: wait (stretch the delay) up to
-    // this far beyond the target before extrapolating.
-    maxStretchMs: 250,
-    // Playback may run up to 8% fast or slow while the delay adapts.
+    // A walker going straight speaks only every 200 ms (poseMaxIntervalMs) and
+    // a frame: plan for less and they stop dead five times a second.
+    maxIntervalMs: 210,
+    // With less than this left to play of a moving visitor, playback slows
+    // down as it runs out, so lost packets make them ease up where they were
+    // last known to be. (Running on past the news instead took them past any
+    // turn they had made, and then back at twice their speed.)
+    easeOutMs: 40,
+    // The delay grows by as much as that takes, up to this far beyond its target.
+    maxStretchMs: 900,
+    // Playback may run up to 8% fast or slow while the delay adapts, and after
+    // a longer wait a little faster per millisecond still to win back.
     delaySlew: 0.08,
+    catchUpAfterMs: 40,
+    catchUpRate: 0.0008,
+    maxCatchUp: 0.3,
     walkFollowSpeed: 8 * 1.35,
     // A late correction (a lost turn the buffered path cut across) glides in
     // at the visitor's own speed plus this much, and a little more per metre
@@ -301,7 +310,8 @@ export function addMuseumVisitorSample(timeline, t, pose, receivedAt, { measure 
         const gap = t - samples[index - 1].t
         // Heartbeats while standing still are not the motion update rate.
         if (gap >= config.minIntervalMs && gap <= config.maxIntervalMs * 2) {
-            timeline.interval += (Math.min(gap, config.maxIntervalMs) - timeline.interval) * 0.2
+            // Believed at once when it grows, and only slowly when it shrinks.
+            timeline.interval += (Math.min(gap, config.maxIntervalMs) - timeline.interval) * (gap > timeline.interval ? 0.6 : 0.1)
         }
     }
     const latest = samples.at(-1).t
@@ -343,6 +353,14 @@ function blendPoses(from, to, fraction) {
     return pose
 }
 
+// How much of the next `go` milliseconds to play with `left` still buffered:
+// all of it while there is plenty, and less and less over the last `ease`.
+function playable(left, go, ease) {
+    if (left <= 0) return 0
+    const steady = Math.min(go, Math.max(0, left - ease))
+    return steady + Math.min(left, ease) * (1 - Math.exp((steady - go) / ease))
+}
+
 // Pose to render at local monotonic time `now`. Visitors without a timeline
 // (local demos and previews) render their latest pose directly.
 export function museumVisitorPoseAt(visitor, now) {
@@ -350,15 +368,24 @@ export function museumVisitorPoseAt(visitor, now) {
     const samples = timeline?.samples
     if (!samples?.length) return visitor.pose
     const config = MUSEUM_VISITOR_INTERPOLATION
+    const newest = samples.at(-1)
+    const moving = Math.max(newest.pose.speed ?? 0, samples.at(-2)?.pose.speed ?? 0) >= 0.05
     if (timeline.delay == null || timeline.renderedAt == null) timeline.delay = timeline.target
     else {
-        const step = Math.max(0, now - timeline.renderedAt) * config.delaySlew
-        timeline.delay += Math.max(-step, Math.min(step, timeline.target - timeline.delay))
+        const elapsed = Math.max(0, now - timeline.renderedAt)
+        const played = timeline.renderedAt - timeline.delay
+        const excess = timeline.delay - timeline.target
+        const faster = Math.min(config.maxCatchUp, config.delaySlew + Math.max(0, excess - config.catchUpAfterMs) * config.catchUpRate)
+        timeline.delay += Math.max(-elapsed * faster, Math.min(elapsed * config.delaySlew, -excess))
+        // A late packet from a visitor who is (or was just) moving, say through
+        // a turn: rather than run ahead of the data, ease up towards the end of
+        // it. The delay then slews back to its target.
+        const go = now - timeline.delay - played
+        if (moving && timeline.restingAt == null && go > 0) {
+            timeline.delay = Math.min(now - played - playable(newest.t - played, go, config.easeOutMs),
+                Math.max(timeline.delay, timeline.target + config.maxStretchMs))
+        }
     }
-    // A late packet from a visitor who is (or was just) moving, say through a
-    // turn: rather than run ahead of the data and glide back, stretch the
-    // delay so playback waits for it. The delay then slews back to its target.
-    const newest = samples.at(-1)
     const stretch = (behind) => {
         if (behind > 0) timeline.delay = Math.min(timeline.delay + behind, Math.max(timeline.delay, timeline.target + config.maxStretchMs))
     }
@@ -372,10 +399,7 @@ export function museumVisitorPoseAt(visitor, now) {
         stretch(now - timeline.delay - Math.max(timeline.restingAt, resumed.t - timeline.interval))
         timeline.restingAt = null
     }
-    const starved = timeline.delay == null ? 0 : now - timeline.delay - newest.t
-    if (starved > 0 && Math.max(newest.pose.speed ?? 0, samples.at(-2)?.pose.speed ?? 0) >= 0.05) stretch(starved)
-    else if (starved > 0) timeline.restingAt = newest.t
-    else timeline.restingAt = null
+    timeline.restingAt = timeline.delay != null && !moving && now - timeline.delay > newest.t ? newest.t : null
     timeline.renderedAt = now
     const renderTime = now - timeline.delay
     let pose
@@ -393,20 +417,7 @@ export function museumVisitorPoseAt(visitor, now) {
         const resting = (from.pose.speed ?? 0) < 0.05 && to.t - from.t > 2 * timeline.interval
         const start = resting ? to.t - timeline.interval : from.t
         pose = continuous(a, b) ? blendPoses(from.pose, to.pose, Math.max(0, (renderTime - start) / (to.t - start))) : from.pose
-    } else {
-        // Ran out of samples: continue briefly along the last velocity, then hold.
-        const last = samples.at(-1)
-        const previous = samples.at(-2)
-        pose = last.pose
-        const span = previous ? last.t - previous.t : 0
-        if (previous && span >= 20 && span <= 500 && (last.pose.speed ?? 0) >= 0.05
-            && continuous({ ...previous.pose, t: previous.t }, { ...last.pose, t: last.t })) {
-            const ahead = Math.min(renderTime - last.t, config.maxExtrapolationMs) / span
-            pose = blendPoses(previous.pose, last.pose, 1 + ahead)
-            pose.yaw = last.pose.yaw
-            pose.height = last.pose.height
-        }
-    }
+    } else pose = newest.pose
     const emote = pose.emote
     if (emote && visitor.clock) pose = { ...pose, emote: { id: emote.id, startedAt: visitor.clock.toLocal(emote.startedAt) } }
     return pose
@@ -509,7 +520,9 @@ export function advanceMuseumVisitorDisplay(display, pose, world, space, delta, 
 
     // The pose is already interpolated, so follow it closely. The speed cap
     // turns a late correction into a glide instead of a visible jump.
-    const dt = Math.min(delta, 0.05)
+    // A long frame is followed for all of its length: cut short, the next one
+    // would have to rush.
+    const dt = Math.min(delta, 0.12)
     const { correctionSpeed, correctionRate, walkFollowSpeed } = MUSEUM_VISITOR_INTERPOLATION
     const followSpeed = Math.min(pose.wheelchair ? MUSEUM_WHEELCHAIR.boostSpeed * 1.35 : walkFollowSpeed,
         (pose.speed ?? 0) * 1.15 + correctionSpeed + correctionRate * distance)
