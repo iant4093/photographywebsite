@@ -3,9 +3,11 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { assemble, cylinder, fitText, rope, rounded, tube, unitCylinder, UP, useDisposable } from './auroraStarshipParts'
-import { Glow, Instances, paintedTexture, reliefMaps, seeded, speckle, surfaceDetail } from '../kit'
+import { Glow, paintedTexture, reliefMaps, seeded, speckle, surfaceDetail } from '../kit'
 import { driftGeometry } from './auroraScenery'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
+import { Instances } from './Placed'
+import { pictureMaterial } from './filmLooks'
 
 // The Aurora Tundra's camp, modelled in detail: the wall tent, the igloo,
 // the dog sled, the woodpile, the seat logs and kettle by the fire, the
@@ -926,7 +928,7 @@ export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp
         painted: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.15 }), 'paintedMetal', { scale: 8, rust: 0.2 }),
         metal: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.6 }), 'bareMetal', { scale: 8 }),
         flame: new THREE.MeshBasicMaterial({ color: '#ffd28a', toneMapped: false }),
-        hole: new THREE.MeshBasicMaterial({ map: holeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+        hole: pictureMaterial(holeTexture(), '#ffffff', { polygonOffset: true, polygonOffsetFactor: -2 }),
         slush: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#dceefa', roughness: 0.75, emissive: '#16304a', emissiveIntensity: 0.25 }), 'ice', { scale: 8, cracks: 0.2 }),
     }), [bark])
     useDisposable(useMemo(() => [Object.values(parts).filter(item => item.isBufferGeometry), parts.lantern.metal, parts.lantern.globe,

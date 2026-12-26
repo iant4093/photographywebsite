@@ -256,7 +256,8 @@ export function makeBatch(material, items, { attributes = ['position', 'normal',
     const mesh = new THREE.BatchedMesh(items.length, vertices, indices, material)
     const ids = new Map([...shapes].map(([geometry, shape]) => [geometry, mesh.addGeometry(shape)]))
     const colour = new THREE.Color()
-    const tinted = items.some(item => item.color)
+    // (Solid ones all take a colour each, white if they have none: one shader.)
+    const tinted = items.some(item => item.color) || (material.isMeshStandardMaterial && !material.transparent)
     for (const item of items) {
         const id = mesh.addInstance(ids.get(item.geometry))
         mesh.setMatrixAt(id, item.matrix ?? transform(item.position, item.rotation, item.scale))
@@ -286,5 +287,3 @@ export const metal = (color, roughness, metalness, env, { kind = metalKind(rough
     new THREE.MeshStandardMaterial({ color, roughness, metalness, envMap: env, envMapIntensity: 1, vertexColors: true, ...extra }), kind, detail)
 export const glowSprite = (color, softness = 1.6) => new THREE.SpriteMaterial({ map: glowTexture(softness), color, transparent: true, opacity: 0,
     depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false })
-export const glowPointsMaterial = (size, opacity) => new THREE.PointsMaterial({ size, map: glowTexture(1.4), vertexColors: true, transparent: true, opacity,
-    depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true })

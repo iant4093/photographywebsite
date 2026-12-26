@@ -1,0 +1,64 @@
+import * as THREE from 'three'
+import { describe, expect, it } from 'vitest'
+import { FILM_LOOKS, filmMaterial } from './filmLooks'
+import { STAIN_LOOKS } from './groundMarks'
+import { POINT_LOOKS, pointMaterial } from './pointLooks'
+import { bothSides, shaderFamily, withNormals } from './shaderFamily'
+
+const source = { look: 'void main() { gl_FragColor = vec4(1.0); }' }
+
+describe('shader families', () => {
+    it('gives every look its own way in, and keeps their names apart', () => {
+        const family = shaderFamily({
+            one: { vertex: 'uniform float time; attribute vec4 seed; varying float vAlpha; void main() { vAlpha = seed.x * time; gl_Position = vec4(0.0); }', fragment: 'varying float vAlpha; void main() { gl_FragColor = vec4(vAlpha); }' },
+            two: { vertex: 'uniform float time; varying float vFade; varying vec2 vUv; void main() { vFade = time; vUv = uv; gl_Position = vec4(1.0); }', fragment: 'varying vec2 vUv; varying float vFade; void main() { gl_FragColor = vec4(vUv, vFade, 1.0); }' },
+        })
+        expect(family.vertexShader.match(/uniform float time;/g)).toHaveLength(1)
+        // Both looks' first number travels in the same place.
+        expect(family.vertexShader.match(/varying float/g)).toHaveLength(1)
+        expect(family.vertexShader).toContain('v_float_0 = time')
+        expect(family.fragmentShader).toContain('vec4(v_vec2_0, v_float_0, 1.0)')
+        expect(family.fragmentShader).toMatch(/if \(look == 0\) look0Seen\(\);\s+else if \(look == 1\) look1Seen\(\);/)
+        expect(family.vertexShader.match(/void main\(/g)).toHaveLength(1)
+    })
+
+    it('will not have one name of two types', () => {
+        const wind = type => ({ vertex: `uniform ${type} wind; void main() { }`, fragment: source.look })
+        expect(() => shaderFamily({ one: wind('float'), two: wind('vec2') })).toThrow(/wind/)
+    })
+
+    it('keeps within what every device can take', () => {
+        for (const family of [FILM_LOOKS, POINT_LOOKS, STAIN_LOOKS]) {
+            // (position, normal and uv are three's own.)
+            const attributes = family.vertexShader.match(/^attribute .*;$/gm) ?? []
+            expect(attributes.length + 3).toBeLessThanOrEqual(16)
+            const varyings = family.vertexShader.match(/^varying .*;$/gm) ?? []
+            expect(varyings.length).toBeLessThanOrEqual(15)
+        }
+    })
+
+    it('makes every material of a family the same shader', () => {
+        const settings = material => [material.vertexShader, material.fragmentShader, material.side, material.fog, material.toneMapped, material.vertexColors,
+            // What three calls opaque is a shader of its own.
+            material.transparent === false && material.blending === THREE.NormalBlending].join('|')
+        const films = [filmMaterial('glows', {}, { blending: THREE.AdditiveBlending }), filmMaterial('tube', {}, { solid: true }), filmMaterial('mist', {})]
+        expect(new Set(films.map(settings)).size).toBe(1)
+        const points = [pointMaterial('motes', {}), pointMaterial('festive', {}, { blending: THREE.CustomBlending })]
+        expect(new Set(points.map(settings)).size).toBe(1)
+        expect(films.map(material => material.uniforms.look.value)).toEqual(['glows', 'tube', 'mist'].map(name => FILM_LOOKS.names.indexOf(name)))
+    })
+
+    it('always says which picture it looks at', () => {
+        // Left out, the shader reads whatever was used last: with a shadow map there the draw is refused.
+        const samplers = FILM_LOOKS.fragmentShader.match(/uniform sampler2D \w+/g).map(line => line.split(' ').at(-1))
+        for (const look of FILM_LOOKS.names) for (const name of samplers) expect(filmMaterial(look, {}).uniforms).toHaveProperty(name)
+        expect(POINT_LOOKS.fragmentShader).not.toContain('sampler')
+    })
+
+    it('turns a shape round for its back, once, back first', () => {
+        const triangle = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 1, 0, 0, 0, 1, 0], 3))
+        bothSides(bothSides(withNormals(triangle)))
+        expect([...triangle.index.array]).toEqual([0, 2, 1, 0, 1, 2])
+        expect(triangle.getAttribute('normal').count).toBe(3)
+    })
+})

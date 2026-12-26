@@ -85,13 +85,6 @@ const boardsTexture = () => paintedTexture('roof-boards', 512, (context, size, r
     }
 }, { repeat: [1, 1] })
 
-const fabricTexture = () => paintedTexture('roof-fabric', 128, (context, size, random) => {
-    speckle(context, size, random, { base: '#b0b0b0', flecks: ['#a2a2a2', '#bcbcbc', '#9a9a9a'], count: 2400, flecksSize: [0.6, 1.4] })
-    context.fillStyle = 'rgba(0,0,0,0.08)'
-    for (let x = 0; x < size; x += 4) context.fillRect(x, 0, 1, size)
-    for (let y = 0; y < size; y += 4) context.fillRect(0, y, size, 1)
-}, { repeat: [3, 3], color: false })
-
 
 // --------------------------------------------------------------- LIVE sign
 
@@ -519,11 +512,10 @@ function buildPlanterParts(seed) {
 // set with a lantern and drinks, round planters and an outdoor rug.
 export function LoungeFurniture({ chairs, table, planters, env }) {
     const materials = useMemo(() => {
-        const fabric = fabricTexture()
         return {
             wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b39a7c', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: [0.7, 0.45] }),
                 envMap: env, envMapIntensity: 0.6, vertexColors: true }),
-            cushion: new THREE.MeshStandardMaterial({ color: '#2e5d73', roughness: 0.9, roughnessMap: fabric, bumpMap: fabric, bumpScale: 0.6, vertexColors: true }),
+            cushion: detailed('cloth', { color: '#2e5d73', roughness: 0.9, vertexColors: true }, { tile: 0.3, grime: 0.12 }),
             metal: metal('#222326', 0.35, 0.6, env),
             glass: new THREE.MeshStandardMaterial({ color: '#c8d8e0', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.35, envMap: env, depthWrite: false, vertexColors: true }),
             bottle: new THREE.MeshStandardMaterial({ color: '#2f5a2a', roughness: 0.1, metalness: 0.2, transparent: true, opacity: 0.75, envMap: env, vertexColors: true }),

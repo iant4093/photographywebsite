@@ -8,6 +8,8 @@ import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
 import { POWER, POWER_SECONDS, mainsLive, neonLevel, seconds } from './RooftopPower'
 import { detailed } from './roomSurfaces'
+import { pointMaterial } from './pointLooks'
+import { filmMaterial } from './filmLooks'
 
 // Things to do on the Neon Rooftop: flip the breaker by the hut door (the
 // roof's neon goes out sign by sign and stutters back), stomp in a puddle,
@@ -103,29 +105,6 @@ export function Breaker({ grid, position, rotationY, world, scope, active }) {
 
 // ----------------------------------------------------------- spray, rings
 
-const SPRAY_VERTEX = /* glsl */`
-uniform float age; uniform float spread; uniform float lift; uniform float size; uniform float scale; uniform float floorY;
-attribute vec3 seed; varying float vFade;
-void main() {
-    float t = age - seed.z * 0.08;
-    float angle = seed.x * 6.2831853;
-    vec3 velocity = vec3(cos(angle), 0.0, sin(angle)) * spread * (0.35 + 0.65 * seed.y) + vec3(0.0, lift * (0.45 + 0.55 * fract(seed.y * 7.31)), 0.0);
-    vec3 p = position + velocity * t - vec3(0.0, 4.9 * t * t, 0.0);
-    vFade = 1.0 - clamp(t / 0.95, 0.0, 1.0);
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mv;
-    gl_PointSize = size * scale / -mv.z;
-    // Not thrown yet, landed or done: nothing to draw.
-    if (t < 0.0 || t > 0.95 || p.y < floorY) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; }
-}`
-const SPRAY_FRAGMENT = /* glsl */`
-uniform vec3 colour; varying float vFade;
-void main() {
-    float d = length(gl_PointCoord - 0.5) * 2.0;
-    if (d > 1.0) discard;
-    gl_FragColor = vec4(colour, (1.0 - d * d) * vFade * 0.85);
-}`
-
 // Droplets thrown from a point (a stomped puddle, a kicked fan) and falling
 // back to the roof. `startRef.current` is when; the owner places the group.
 export function Spray({ startRef, count = 36, radius = 0.2, spread = 1, lift = 2.4, size = 0.04, floorY = 0, color = '#cfe0ff', seed = 1 }) {
@@ -144,11 +123,8 @@ export function Spray({ startRef, count = 36, radius = 0.2, spread = 1, lift = 2
         result.setAttribute('seed', new THREE.BufferAttribute(seeds, 3))
         return result
     }, [count, radius, seed])
-    const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { age: { value: 99 }, spread: { value: spread }, lift: { value: lift }, size: { value: size }, scale: { value: 400 },
-            floorY: { value: floorY }, colour: { value: new THREE.Color(color) } },
-        vertexShader: SPRAY_VERTEX, fragmentShader: SPRAY_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-    }), [spread, lift, size, floorY, color])
+    const material = useMemo(() => pointMaterial('spray', { age: { value: 99 }, widen: { value: spread }, lift: { value: lift }, size: { value: size }, scale: { value: 400 },
+            floorY: { value: floorY }, colour: { value: new THREE.Color(color) } }, { blending: THREE.AdditiveBlending }), [spread, lift, size, floorY, color])
     useLayoutEffect(() => () => { geometry.dispose(); material.dispose() }, [geometry, material])
     useFrame(({ gl }) => {
         material.uniforms.age.value = Math.min(99, seconds() - startRef.current)
@@ -157,25 +133,6 @@ export function Spray({ startRef, count = 36, radius = 0.2, spread = 1, lift = 2
     return <points geometry={geometry} material={material} frustumCulled={false} renderOrder={5} />
 }
 
-const RINGS_FRAGMENT = /* glsl */`
-uniform float age; varying vec2 vUv;
-void main() {
-    vec2 p = vUv * 2.0 - 1.0;
-    float r = length(p);
-    if (age > 1.6 || r > 1.0) discard;
-    // Thin rings racing out, each a little slower and fainter than the last.
-    float total = 0.0;
-    for (int k = 0; k < 4; k++) {
-        float t = age - float(k) * 0.11;
-        if (t < 0.0) continue;
-        float radius = 0.05 + t * (0.95 - float(k) * 0.12);
-        total += smoothstep(0.035, 0.0, abs(r - radius)) * max(0.0, 1.0 - t / 1.2) * (1.0 - float(k) * 0.18);
-    }
-    // The neon the puddle mirrors, thrown about for a moment.
-    float flash = max(0.0, 1.0 - age / 0.35);
-    vec3 colour = vec3(0.8, 0.86, 1.0) * total * 0.65 + vec3(1.0, 0.42, 0.78) * flash * flash * smoothstep(1.0, 0.1, r) * 0.5;
-    gl_FragColor = vec4(colour * smoothstep(1.0, 0.75, r), 1.0);
-}`
 
 const STOMP_LABEL = 'Stomp in the puddle'
 
@@ -186,12 +143,7 @@ export function PuddleSplash({ puddles, scope, active }) {
     const group = useRef(null)
     const rings = useRef(null)
     const started = useRef(-Infinity)
-    const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { age: { value: 99 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: RINGS_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-        polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -10,
-    }), [])
+    const material = useMemo(() => filmMaterial('rings', { age: { value: 99 } }, { blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -10 }), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     const stomp = puddle => {
         if (seconds() - started.current < 0.45) return false

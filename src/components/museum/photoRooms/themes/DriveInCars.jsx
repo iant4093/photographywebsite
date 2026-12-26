@@ -11,7 +11,8 @@ import { HEAVE, PITCH, ROLL, createCarRig } from './DriveInCarRig'
 import { castPeople, createCrowd, peopleShapes } from './DriveInPeople'
 import { flutter } from './DriveInReel'
 import { nightEnvironment, woodTexture } from './DriveInNight'
-import { glowPointsMaterial, glowSprite, makeBatch, releaseBatch, transform } from './DriveInRooftopParts'
+import { glowSprite, makeBatch, releaseBatch, transform } from './DriveInRooftopParts'
+import { haloMaterial } from './pointLooks'
 import { GlowPoints, LampBeam } from './DriveInRooftopMerged'
 import { SEASON } from './forestSeasons'
 import { snowMaterial } from './snowDrifts'
@@ -186,16 +187,16 @@ export function Cars({ cars, tint, life, visible }) {
         domes.setAttribute('position', new THREE.Float32BufferAttribute(lot.flatMap((_, index) => point(index, 0, 1.2, 0.05)), 3))
         domes.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(lot.length * 3), 3))
         const crowd = createCrowd(castPeople(cars, places()), kit.people)
-        const whips = new THREE.InstancedMesh(carPiece('antenna'), kit.chrome, AERIALS.length)
+        const whips = makeBatch(kit.chrome, AERIALS.map(() => ({ geometry: carPiece('antenna') })), { cull: false })
         whips.name = 'aerials'
         whips.frustumCulled = false
         whips.userData.noShadow = true
         return { meshes, rigs, crowd, lamps, domes, whips }
     }, [cars, kit])
-    useLayoutEffect(() => () => { meshes.forEach(releaseBatch); releaseBatch(crowd.mesh); domes.dispose(); whips.dispose() }, [meshes, crowd, domes, whips])
+    useLayoutEffect(() => () => { meshes.forEach(releaseBatch); releaseBatch(crowd.mesh); domes.dispose(); releaseBatch(whips) }, [meshes, crowd, domes, whips])
     // The screen's light faintly fills each cabin.
     useLayoutEffect(() => { kit.vinyl.emissive.set(tint ?? '#ffffff') }, [kit, tint])
-    const domeMaterial = useMemo(() => glowPointsMaterial(2.1, 0.8), [])
+    const domeMaterial = useMemo(() => haloMaterial(2.1, 0.8), [])
     // When each car next stirs, and its dome light's hours. Still at first: the
     // room's one shadow map is drawn over the first seconds, and leaves out what moves.
     const evening = useMemo(() => {
@@ -247,7 +248,6 @@ export function Cars({ cars, tint, life, visible }) {
             scratch.local.makeRotationFromEuler(whipTurn.set(0.16 + wind + rig.at[PITCH] * 4, 0, -0.05 - rig.at[ROLL] * 4)).setPosition(0.8, 0.95, -1.7)
             whips.setMatrixAt(index, scratch.local.premultiply(rig.body))
         })
-        whips.instanceMatrix.needsUpdate = true
         // The picture's flicker plays over the seats.
         kit.vinyl.emissiveIntensity = 0.032 + (reduced ? 0 : 0.012 * flutter(t * 0.4, 5))
     })
@@ -298,7 +298,7 @@ export function ArrivingCar({ state, world }) {
     const materials = useMemo(() => ({ head: glowSprite('#fff3da'), tail: glowSprite('#ff3424'), haze: glowSprite('#ffeccc', 2.4), dome: glowSprite('#ffbe70', 1.8),
         pool: new THREE.MeshBasicMaterial({ map: glowTexture(1.2), color: '#fff0d4', transparent: true, opacity: 0, depthWrite: false,
             blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }),
-        shadow: new THREE.MeshBasicMaterial({ map: glowTexture(0.8), color: '#000000', transparent: true, opacity: 0.55, depthWrite: false,
+        shadow: new THREE.MeshBasicMaterial({ map: glowTexture(0.8), color: '#000000', transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false,
             polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }) }), [])
     useLayoutEffect(() => () => Object.values(materials).forEach(material => material.dispose()), [materials])
     const group = useRef(null)

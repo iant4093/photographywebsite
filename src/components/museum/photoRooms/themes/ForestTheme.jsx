@@ -12,7 +12,7 @@ import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
 import { forestSeason, prebuildSeason } from './seasonRooms'
 import { forestWinter } from './forestDrifts'
-import { GLSL_NOISE, Glow, InstanceColors, Instances, LightBeam, Particles, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, InstanceColors, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
 import { Birdhouse, ShrineBell, StoneSkipping, StreamSound } from './ForestProps'
 import { ForestAxe, ForestBench, ForestFootbridge, ForestShrine, ForestSignpost, shrineGeometry } from './ForestSet'
 import { BARK_TILE, MOSS, SUN_SIDE, barkUV, birdhouseAt, mossy, trunkGeometry } from './forestShapes'
@@ -21,6 +21,10 @@ import { ForestLife } from './ForestLife'
 import { SEASON, crownFor, dressedBough, dye, paleTexture, seasonKey, snowLaden } from './forestSeasons'
 import { detailed } from './roomSurfaces'
 import { useSeason } from './roomAmbience'
+import { Motes } from './Motes'
+import { Shaft } from './Shaft'
+import { Instances } from './Placed'
+import { RoomShaders } from './RoomShaders'
 
 // Firefly Glade: a clearing in an old forest at golden hour. A dirt path
 // winds between mossy oaks to the photo, hung in a little timber shrine at
@@ -1754,13 +1758,13 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <StoneSkipping scope={world} active={visible} ripples={ripples} />
         <StreamSound active={visible} />
         <group ref={sunRef} name="sun">
-            {shafts.map(([x, z, opacity]) => <LightBeam key={`${x}${z}`} from={[x + SHAFT.x * 19, SHAFT.y * 19, z + SHAFT.z * 19]} to={[x, 0, z]}
+            {shafts.map(([x, z, opacity]) => <Shaft key={`${x}${z}`} from={[x + SHAFT.x * 19, SHAFT.y * 19, z + SHAFT.z * 19]} to={[x, 0, z]}
                 radiusFrom={0.7} radiusTo={2.1} color="#ffd9a0" opacity={opacity} melt={season.snow ? 0.45 : 0} />)}
             {/* The sun's glare low between the trunks on the right. */}
             <Glow position={[SUN[0] * 60, 6 + SUN[1] * 60, -19 + SUN[2] * 60]} color="#ffc070" size={34} opacity={0.32} softness={2.2} />
         </group>
         <group ref={dustRef}>
-            <Particles kind="dust" count={quality === 'high' ? 520 : 180} low={[-14, 0.3, -28]} high={[14, 7, -2]} size={0.035} speed={0.3}
+            <Motes kind="dust" count={quality === 'high' ? 520 : 180} low={[-14, 0.3, -28]} high={[14, 7, -2]} size={0.035} speed={0.3}
                 color="#ffe3a8" opacity={0.7} seed={21} />
         </group>
         <group ref={firefliesRef}>
@@ -1773,6 +1777,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
         <GroundMist ref={mistRef} banks={quality === 'high' ? MIST : MIST.filter((_, index) => index % 2 === 0)} />
         <ForestLife world={world} visible={visible} quality={quality} skyRef={skyRef} sunRef={sunRef} firefliesRef={firefliesRef} dustRef={dustRef}
             treelineRef={treelineRef} streamRef={streamRef} leavesRef={leavesRef} mistRef={mistRef} />
+        <RoomShaders />
     </group>
 }
 

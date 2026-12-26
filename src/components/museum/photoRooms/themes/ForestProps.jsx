@@ -10,6 +10,7 @@ import { createMuseumEmitter, playMuseumSound } from '../../museumSound'
 import { birdhouseAt } from './forestShapes'
 import { bake } from './forestZenGeometry'
 import { detailed } from './roomSurfaces'
+import { devicePixels, pointMaterial } from './pointLooks'
 
 // Things to do in Firefly Glade: ring the shrine's bell (and fireflies rise
 // from the flowers), knock on the birdhouse (a robin pops out and flies off
@@ -57,39 +58,6 @@ const smooth = (edge0, edge1, value) => THREE.MathUtils.smoothstep(value, edge0,
 // ------------------------------------------------------------ shrine bell
 
 // Fireflies lifting out of the flower bed and drifting up past the shrine.
-// Positions are worked out on the GPU from each point's seed and the burst's
-// age, so a burst costs one uniform write a frame.
-const RISE_VERTEX = /* glsl */`
-attribute vec4 seed;
-uniform float age; uniform float size; uniform float pixelRatio; uniform vec3 origin; uniform vec3 spread;
-varying float vAlpha; varying float vSeed;
-void main() {
-float t = age - seed.w * 1.8;
-float k = max(t, 0.0);
-float life = 6.5 + seed.y * 3.5;
-vec3 p = origin + vec3((seed.x - 0.5) * spread.x, seed.z * spread.y, (seed.y - 0.5) * spread.z);
-p.y += k * (0.32 + 0.4 * seed.z);
-p.x += sin(k * (0.9 + seed.y) + seed.x * 30.0) * 0.45 * min(k, 1.0);
-p.z += cos(k * (0.8 + seed.x) + seed.z * 40.0) * 0.35 * min(k, 1.0);
-float blink = 0.55 + 0.45 * sin(k * (4.0 + seed.w * 4.0) + seed.x * 50.0);
-vAlpha = smoothstep(0.0, 0.7, t) * (1.0 - smoothstep(life - 2.5, life, t)) * blink;
-vSeed = seed.w;
-vec4 mv = modelViewMatrix * vec4(p, 1.0);
-gl_Position = projectionMatrix * mv;
-gl_PointSize = vAlpha > 0.002 ? size * pixelRatio * (0.7 + 0.6 * seed.x) * (240.0 / max(-mv.z, 0.5)) : 0.0;
-}`
-
-const RISE_FRAGMENT = /* glsl */`
-uniform vec3 colour; uniform vec3 colourB;
-varying float vAlpha; varying float vSeed;
-void main() {
-// A hot core in a soft halo, so they read against the sunlit trees.
-float r = length(gl_PointCoord - 0.5) * 2.0;
-float a = pow(max(0.0, 1.0 - r), 2.2) + 0.9 * smoothstep(0.32, 0.0, r);
-gl_FragColor = vec4(mix(colour, colourB, vSeed), a * vAlpha);
-#include <colorspace_fragment>
-}`
-
 const RISE_LIFE = 12
 
 function useFireflyBursts(origin, spread, count) {
@@ -106,14 +74,11 @@ function useFireflyBursts(origin, spread, count) {
     }, [count])
     // Two bursts, so a second ring sends up its own swarm instead of
     // snapping the first back to the ground. One program serves both.
-    const materials = useMemo(() => [0, 1].map(() => new THREE.ShaderMaterial({
-        uniforms: {
+    const materials = useMemo(() => [0, 1].map(() => pointMaterial('swarm', {
             age: { value: RISE_LIFE }, size: { value: 0.24 }, origin: { value: new THREE.Vector3(ox, oy, oz) }, spread: { value: new THREE.Vector3(sx, sy, sz) },
             colour: { value: new THREE.Color('#f2ff9a') }, colourB: { value: new THREE.Color('#ffe27a') },
-            pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) },
-        },
-        vertexShader: RISE_VERTEX, fragmentShader: RISE_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    })), [ox, oy, oz, sx, sy, sz])
+            pixelRatio: { value: devicePixels() },
+        }, { blending: THREE.AdditiveBlending })), [ox, oy, oz, sx, sy, sz])
     useLayoutEffect(() => () => { geometry.dispose(); materials.forEach(material => material.dispose()) }, [geometry, materials])
     const starts = useRef([-Infinity, -Infinity])
     useFrame(({ clock }) => {

@@ -8,6 +8,7 @@ import { findSkyUniforms, happeningCue, happeningStarted, prefersReducedMotion, 
 import { DriftField, HappeningLoop, Rainfall, SeasonFall, SkyFlyer } from './SkyLife'
 import { LightStrings } from './DriveInRooftopMotion'
 import { Pigeons } from './RooftopPigeons'
+import { film, filmMaterial } from './filmLooks'
 import './roomSounds'
 
 // The Neon Rooftop comes alive: the sky follows the visitor's clock (morning
@@ -186,11 +187,6 @@ const ROARS = [3, 10, 17, 24]
 
 // ------------------------------------------------------------------ the helicopter
 
-const BEAM_VERTEX = `varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
-void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vView = normalize(-mv.xyz); vNormalView = normalize(normalMatrix * normal); gl_Position = projectionMatrix * mv; }`
-const BEAM_FRAGMENT = `uniform vec3 colour; uniform float opacity; varying vec2 vUv; varying vec3 vNormalView; varying vec3 vView;
-void main(){ float edge = pow(abs(dot(vNormalView, vView)), 1.4); float along = 0.25 + 0.75 * (1.0 - vUv.y);
-gl_FragColor = vec4(colour, edge * along * opacity); }`
 
 const HELI = { from: [-110, 30, -80], to: [100, 26, 30] }
 const HELI_PATHS = [[HELI.from, HELI.to]]
@@ -198,12 +194,8 @@ const ROTORS = [0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60]
 function Helicopter({ state, life, reduced }) {
     const beam = useRef(null)
     const pool = useRef(null)
-    const cone = useMemo(() => new THREE.CylinderGeometry(0.25, 3.2, 1, 24, 1, true).translate(0, -0.5, 0), [])
-    const beamMaterial = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { colour: { value: new THREE.Color('#e8f0ff') }, opacity: { value: 0 } },
-        vertexShader: BEAM_VERTEX, fragmentShader: BEAM_FRAGMENT,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
-    }), [])
+    const cone = useMemo(() => film(new THREE.CylinderGeometry(0.25, 3.2, 1, 24, 1, true).translate(0, -0.5, 0)), [])
+    const beamMaterial = useMemo(() => filmMaterial('search', { colour: { value: new THREE.Color('#e8f0ff') }, opacity: { value: 0 } }, { blending: THREE.AdditiveBlending }), [])
     const poolMaterial = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#eef4ff', transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }), [])
     useEffect(() => () => { cone.dispose(); beamMaterial.dispose(); poolMaterial.dispose() }, [cone, beamMaterial, poolMaterial])

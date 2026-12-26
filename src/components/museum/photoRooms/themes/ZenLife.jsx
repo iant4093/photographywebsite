@@ -17,6 +17,7 @@ import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { WATER_Y, koiGeometry, koiMaterial, pondBedY } from './zenShapes'
 import { detailed } from './roomSurfaces'
 import { bead, bendLeg, feathered, skin, whole } from './forestAnimals'
+import { Motes } from './Motes'
 
 // The Moon Garden through the day and the year, and its visitors: a heron
 // dropping in to fish at the pond, a breeze that rings the wind chime and
@@ -465,7 +466,7 @@ function Seasons({ season, quality, sky, fallingRef }) {
             color="#fbd8e4" colorB="#ffffff" seed={61} />}
         {season.leaves && <FallingLeaves air={ZEN_AIR} shape="maple" count={Math.round(140 * many)} low={[-11, 0, -20.5]} high={[11, 6, -3]} size={0.09} fall={0.6} rest={12}
             color="#d8341e" colorB="#ff9a3a" seed={62} />}
-        {season.snow && <Particles kind="snow" wind={1.4} count={Math.round(380 * many)} low={[-12, 0, -20.5]} high={[12, 9, -1]} size={0.17} speed={0.3} additive={false}
+        {season.snow && <Motes kind="snow" wind={1.4} count={Math.round(380 * many)} low={[-12, 0, -20.5]} high={[12, 9, -1]} size={0.17} speed={0.3} additive={false}
             color="#f4f8ff" opacity={0.7} seed={63} />}
     </group>
 }

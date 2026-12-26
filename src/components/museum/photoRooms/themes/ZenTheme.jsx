@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
+import { GLSL_NOISE, Glow, PhotoScreen, SkyDome, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, speckle, useTime } from '../kit'
 import { KoiFood, ZenLanterns } from './ZenProps'
 import { ZenLife } from './ZenLife'
 import { useSeason } from './roomAmbience'
@@ -21,6 +21,9 @@ import { zenWinter } from './zenDrifts'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
 import { detailed } from './roomSurfaces'
+import { Motes } from './Motes'
+import { Instances } from './Placed'
+import { RoomShaders } from './RoomShaders'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -1706,10 +1709,11 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         <group ref={firefliesRef}>
             <Fireflies count={quality === 'high' ? 90 : 40} low={[-11, 0.3, -20.5]} high={[11, 2.6, -3]} size={0.42} color="#ffd060" colorB="#d8f05a" seed={13} />
         </group>
-        <Particles kind="dust" count={quality === 'high' ? 160 : 60} low={[-11, 0.3, -20.5]} high={[11, 5, -3]} size={0.025} speed={0.2}
+        <Motes kind="dust" count={quality === 'high' ? 160 : 60} low={[-11, 0.3, -20.5]} high={[11, 5, -3]} size={0.025} speed={0.2}
             color="#c8d4ff" opacity={0.45} seed={14} />
         <ZenLife world={world} visible={visible} quality={quality} garden={garden} paper={PAPER} fallingRef={fallingRef} mistRef={mistRef} skyRef={skyRef} glowsRef={glowsRef}
             firefliesRef={firefliesRef} />
+        <RoomShaders />
     </group>
 }
 

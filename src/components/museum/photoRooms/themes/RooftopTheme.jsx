@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, Instances, Particles, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
+import { GLSL_NOISE, Glow, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -27,6 +27,10 @@ import { detailed } from './roomSurfaces'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { prefersReducedMotion, useRoomLights, useSeason } from './roomLife'
+import { Motes } from './Motes'
+import { Instances } from './Placed'
+import { RoomShaders } from './RoomShaders'
+import { filmMaterial } from './filmLooks'
 
 // Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
 // billboard framed in neon.
@@ -236,15 +240,13 @@ const stavesTexture = () => paintedTexture('roof-staves-relief', 512, (context, 
     for (let index = 0; index < 32; index += 1) context.fillRect(index * 16 + 15, 0, 1, size)
 }, { repeat: [2, 1] })
 
-const puddleAlpha = () => paintedTexture('roof-puddle-alpha-soft', 128, (context, size) => {
+const puddleAlpha = () => paintedTexture('roof-puddle-rim', 128, (context, size) => {
     const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-    gradient.addColorStop(0, '#ffffff')
-    gradient.addColorStop(0.4, '#d8d8d8')
-    gradient.addColorStop(0.75, '#606060')
-    gradient.addColorStop(1, '#000000')
+    for (const [at, alpha] of [[0, 1], [0.4, 0.85], [0.75, 0.376], [1, 0]]) gradient.addColorStop(at, `rgba(255, 255, 255, ${alpha})`)
+    context.clearRect(0, 0, size, size)
     context.fillStyle = gradient
     context.fillRect(0, 0, size, size)
-}, { color: false })
+})
 
 // One unrepeated layer over the whole roof: grime banked against the
 // parapets, tar-sealed joints and patches, rust weeping from the pipe
@@ -957,7 +959,7 @@ function Services({ quality }) {
         <Instances geometry={tube} material={yellow} items={[...parts.gas, ...parts.gasFlanges]} />
         <Instances geometry={unit} material={galvanised} items={parts.straps} />
         <RoofVents positions={parts.vents} env={neonEnvironment()} />
-        {parts.vents.map(([x, z], index) => index !== 1 && <Particles key={index} kind="ember" wind={0.9} count={quality === 'high' ? 70 : 30} low={[x - 0.3, 0.9, z - 0.3]}
+        {parts.vents.map(([x, z], index) => index !== 1 && <Motes key={index} kind="ember" wind={0.9} count={quality === 'high' ? 70 : 30} low={[x - 0.3, 0.9, z - 0.3]}
             high={[x + 0.3, 4.6, z + 0.3]} size={0.75} speed={0.22} color="#6a5a78" opacity={0.28} additive={false} seed={9 + index} />)}
         <SatelliteDish position={[-10.6, 0, -25.4]} rotationY={0.6} env={neonEnvironment()} />
     </group>
@@ -1139,7 +1141,7 @@ function Puddles({ puddles, sky = null }) {
         return result
     }, [])
     const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8f8aa8', roughness: 0.05, metalness: 1, envMap: neonEnvironment(), envMapIntensity: 0.8,
-        alphaMap: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
+        map: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
     // On phones (no mirror laid over them) they take the day's sky themselves: what they reflect is painted for the night.
     useFrame(() => { if (sky) material.emissive.copy(sky.top).lerp(sky.horizon, 0.4).multiplyScalar(0.62 * sky.day) })
     const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.01, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
@@ -1148,33 +1150,8 @@ function Puddles({ puddles, sky = null }) {
 
 // Rain striking the roof: rings spreading and fading in a scatter of cells,
 // one quad over the whole floor.
-const RIPPLE_FRAGMENT = /* glsl */`
-uniform float time; uniform float level; varying vec2 vWorld;
-${GLSL_NOISE}
-void main() {
-    float total = 0.0;
-    for (int layer = 0; layer < 2; layer++) {
-        float fl = float(layer);
-        vec2 p = vWorld * (1.6 + fl * 0.7) + fl * 13.1;
-        vec2 cell = floor(p);
-        vec2 local = fract(p);
-        float h = kitHash(vec3(cell, fl));
-        vec2 centre = vec2(kitHash(vec3(cell, 4.0 + fl)), kitHash(vec3(cell, 8.0 + fl))) * 0.6 + 0.2;
-        float life = fract(time * (0.7 + 0.5 * h) + h * 9.0);
-        float r = length(local - centre);
-        float ring = smoothstep(0.025, 0.0, abs(r - life * 0.32)) * (1.0 - life) * (1.0 - life);
-        // Heavier rain: more cells ringing.
-        total += ring * step(0.35 - 0.3 * min(level, 1.0), h);
-    }
-    gl_FragColor = vec4(vec3(0.75, 0.8, 1.0), total * 0.11 * (1.0 + 1.2 * level));
-}`
 function RainRipples({ width, length, life }) {
-    const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: { time: { value: 0 }, level: { value: 0 } },
-        vertexShader: 'varying vec2 vWorld; void main(){ vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xz; gl_Position = projectionMatrix * viewMatrix * world; }',
-        fragmentShader: RIPPLE_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
-    }), [])
+    const material = useMemo(() => filmMaterial('ripples', { time: { value: 0 }, level: { value: 0 } }, { blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), [])
     useFrame(({ clock }) => {
         material.uniforms.time.value = clock.elapsedTime
         material.uniforms.level.value = life.rain
@@ -1331,10 +1308,11 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
         {dressed && <SeasonScene photo={photo} screen={world.screen} scene={dressed} light={theme.light.sunPosition} visible={visible} level={lampsByDay} />}
         {/* In winter the drizzle is a light snowfall. */}
         {season.snow
-            ? <Particles kind="snow" wind={1.4} count={quality === 'high' ? 900 : 350} low={[-14, 0, -25]} high={[14, 14, 1]} size={0.07} speed={0.7}
+            ? <Motes kind="snow" wind={1.4} count={quality === 'high' ? 900 : 350} low={[-14, 0, -25]} high={[14, 14, 1]} size={0.07} speed={0.7}
                 color="#ffffff" opacity={0.8} additive={false} seed={17} />
-            : <Particles kind="rain" wind={0.9} count={quality === 'high' ? 1600 : 600} low={[-14, 0, -25]} high={[14, 14, 1]} size={0.55} speed={7}
+            : <Motes kind="rain" wind={0.9} count={quality === 'high' ? 1600 : 600} low={[-14, 0, -25]} high={[14, 14, 1]} size={0.55} speed={7}
                 color="#9fb6d8" opacity={0.35} additive={false} seed={17} />}
+        <RoomShaders />
     </group>
 }
 

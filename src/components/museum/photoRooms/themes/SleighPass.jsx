@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { playMuseumSound } from '../../museumSound'
 import { useGlowMaterial } from './roomLife'
+import { film, flatMaterial } from './filmLooks'
 
 // Ring the sled's bells at the end of the year and something answers: far off,
 // a sleigh and its eight go by across the aurora, a red light at their head.
@@ -48,8 +49,8 @@ export function SleighPass({ ref }) {
     const group = useRef(null)
     const age = useRef(1e3)
     const cue = useRef(0)
-    const shape = useMemo(() => team(), [])
-    const dark = useMemo(() => new THREE.MeshBasicMaterial({ color: '#0a1420', transparent: true, opacity: 0, fog: false, depthWrite: false, toneMapped: false }), [])
+    const shape = useMemo(() => film(team()), [])
+    const dark = useMemo(() => flatMaterial('#0a1420'), [])
     const nose = useGlowMaterial('#ff3a2a', 1.3)
     const dust = useGlowMaterial('#ffe0a0', 1.8)
     const path = useMemo(() => ({ curve: new THREE.QuadraticBezierCurve3(FROM, OVER, TO), at: new THREE.Vector3(), way: new THREE.Vector3() }), [])

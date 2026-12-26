@@ -9,6 +9,7 @@ import { LightStrings } from './DriveInRooftopMotion'
 import { SeasonFall, SkyFlyer } from './SkyLife'
 import { DRIVE_IN_BUILDING, DRIVE_IN_GATE, DRIVE_IN_LAMPS, DRIVE_IN_TOWER } from '../../../../utils/museumDriveInLot'
 import { flutter, inFrame } from './DriveInReel'
+import { devicePixels, FIREWORK_SLOTS, pointMaterial } from './pointLooks'
 import './roomSounds'
 
 // The Starlight Drive-In comes alive (with the late arrival in
@@ -100,7 +101,7 @@ function ProjectorHiccup({ state, life, at, reduced }) {
 
 // ------------------------------------------------------------------ fireworks
 
-const SLOTS = 6
+const SLOTS = FIREWORK_SLOTS
 const SPARKS = 220
 const RISE = 1.4
 // Shell kinds: a peony (a full sphere of stars), a two-colour peony, a ring
@@ -109,51 +110,6 @@ const RISE = 1.4
 const KINDS = { peony: 0, pair: 1, ring: 2, willow: 3 }
 const BURN = [3.2, 3.2, 2.8, 4.8]
 const SHELL_COLOURS = ['#ff4a5a', '#ffd25a', '#5ad2ff', '#c08aff', '#7aff9a', '#ff8a3a', '#ffffff', '#ff7ad0']
-
-const FIREWORK_VERTEX = /* glsl */`
-attribute vec4 spark;
-uniform float time; uniform float pixelRatio;
-uniform float starts[${SLOTS}]; uniform vec3 origins[${SLOTS}]; uniform vec3 colours[${SLOTS}]; uniform vec3 seconds[${SLOTS}];
-uniform vec4 shapes[${SLOTS}];
-varying vec3 vColour; varying float vAlpha;
-void main() {
-    int slot = int(position.x + 0.5);
-    float start = starts[0]; vec3 origin = origins[0]; vec3 colour = colours[0]; vec3 second = seconds[0]; vec4 shape = shapes[0];
-    for (int index = 1; index < ${SLOTS}; index++) if (index == slot) {
-        start = starts[index]; origin = origins[index]; colour = colours[index]; second = seconds[index]; shape = shapes[index];
-    }
-    // shape: x kind, y size, z burn seconds, w crackle.
-    float age = time - start;
-    vec3 direction = normalize(spark.xyz - 0.5);
-    if (shape.x > 1.5 && shape.x < 2.5) direction = normalize(vec3(direction.xy, direction.z * 0.06));
-    bool willow = shape.x > 2.5;
-    float speed = (willow ? 7.0 : 11.0 + 5.0 * spark.w) * shape.y * (shape.x > 1.5 && shape.x < 2.5 ? 1.15 : 1.0);
-    float drag = willow ? 1.2 : 1.8;
-    vec3 p = origin + direction * speed * (1.0 - exp(-age * drag)) / drag;
-    p.y -= (willow ? 2.6 : 1.5) * age * age;
-    float life = clamp(age / shape.z, 0.0, 1.0);
-    float fade = willow ? (1.0 - life) : (1.0 - life) * (1.0 - life);
-    vAlpha = step(0.0, age) * fade * (0.75 + 0.25 * sin(age * 30.0 + spark.w * 40.0));
-    vec3 tint = shape.x > 0.5 && shape.x < 1.5 && spark.w > 0.5 ? second : colour;
-    vColour = mix(vec3(1.0, 0.95, 0.85), tint, smoothstep(0.0, 0.3, age));
-    // Crackle: late in its life the star glitters white.
-    if (shape.w > 0.5 && life > 0.55) {
-        float glitter = step(0.6, fract(sin((floor(age * 18.0) + spark.w * 91.0) * 12.9898) * 43758.5453));
-        vColour = mix(vColour, vec3(1.2), glitter);
-        vAlpha *= 0.4 + 1.2 * glitter;
-    }
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mv;
-    float size = willow ? 1.25 : 1.0;
-    gl_PointSize = (age < 0.0 || age > shape.z) ? 0.0 : pixelRatio * size * (0.55 + 0.45 * spark.w) * (2.4 - life) * (560.0 / max(-mv.z, 1.0));
-}`
-const FIREWORK_FRAGMENT = /* glsl */`
-varying vec3 vColour; varying float vAlpha;
-void main() {
-    float a = pow(max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0), 1.6) * vAlpha;
-    if (a < 0.003) discard;
-    gl_FragColor = vec4(vColour * 1.6, a);
-}`
 
 // This show's shells, from its start time: a steady run of single shells,
 // then a finale of six in quick succession.
@@ -197,18 +153,14 @@ function Fireworks({ state, life, screen, reduced }) {
         result.setAttribute('spark', new THREE.BufferAttribute(sparks, 4))
         return result
     }, [])
-    const material = useMemo(() => new THREE.ShaderMaterial({
-        uniforms: {
+    const material = useMemo(() => pointMaterial('shells', {
             time: { value: 0 }, starts: { value: new Array(SLOTS).fill(-99) },
             origins: { value: Array.from({ length: SLOTS }, () => new THREE.Vector3()) },
             colours: { value: Array.from({ length: SLOTS }, () => new THREE.Color()) },
             seconds: { value: Array.from({ length: SLOTS }, () => new THREE.Color()) },
             shapes: { value: Array.from({ length: SLOTS }, () => new THREE.Vector4(0, 1, 3, 0)) },
-            pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) },
-        },
-        vertexShader: FIREWORK_VERTEX, fragmentShader: FIREWORK_FRAGMENT,
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
-    }), [])
+            pixelRatio: { value: devicePixels() },
+        }, { blending: THREE.AdditiveBlending }), [])
     // The colour of the latest burst on the lot and the screen.
     const wash = useMemo(() => new THREE.MeshBasicMaterial({ map: glowTexture(1.1), color: '#ffffff', transparent: true, opacity: 0, depthWrite: false,
         blending: THREE.AdditiveBlending, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -8 }), [])

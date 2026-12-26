@@ -8,6 +8,7 @@ import { LampBeam } from './DriveInRooftopMerged'
 import { prefersReducedMotion } from './roomLife'
 import { prebuilt } from './roomPrebuild'
 import { ROAD, trafficRuns } from './RooftopMotion'
+import { pointMaterial } from './pointLooks'
 
 // The city keeps moving behind the billboard: an expressway on tall piers
 // threads between the towers, cars streaming both ways with their lamps on, an
@@ -111,9 +112,16 @@ function trainGeometry() {
 
 // Along the road: `run` is { lane z, speed (its sign is the way it faces), where it starts, the length of its round }.
 const VEHICLE_VERTEX = /* glsl */`
-attribute vec4 run; attribute vec3 paint; uniform float time; uniform float day;
+attribute vec4 run; attribute vec3 paint; uniform float time; uniform float day; uniform float still;
 varying vec3 vWorld; varying vec3 vNormalWorld; varying vec3 vColour;
 void main() {
+    // The road itself, in the same shader.
+    if (still > 0.5) {
+        vColour = color; vNormalWorld = normal;
+        vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
+        return;
+    }
     float way = sign(run.y);
     float along = mod(run.z + time * run.y, run.w) - run.w * 0.5;
     vec3 p = vec3(position.x * way, position.y, position.z * way);
@@ -128,22 +136,6 @@ void main() {
     vColour = max(vColour.r, max(vColour.g, vColour.b)) > 1.2 && color.r < 1.2 ? vColour / max(vColour.r, max(vColour.g, vColour.b)) * 1.19 : vColour;
     // Off the ends of the road: gone.
     gl_Position = abs(along) > ${ROAD.half.toFixed(1)} ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
-}`
-const HALO_VERTEX = /* glsl */`
-attribute vec4 run; attribute vec4 lamp; uniform float time; uniform float scale; varying vec4 vLamp;
-void main() {
-    float along = mod(run.z + time * run.y, run.w) - run.w * 0.5;
-    vec4 mv = viewMatrix * modelMatrix * vec4(along + lamp.x * sign(run.y), 0.95, run.x, 1.0);
-    vLamp = vec4(lamp.y > 0.5 ? vec3(1.0, 0.16, 0.08) : vec3(1.0, 0.94, 0.82), lamp.z);
-    gl_Position = abs(along) > ${ROAD.half.toFixed(1)} ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv;
-    gl_PointSize = lamp.w * scale / max(1.0, -mv.z);
-}`
-const HALO_FRAGMENT = /* glsl */`
-uniform float day; varying vec4 vLamp;
-void main() {
-    float a = pow(max(0.0, 1.0 - length(gl_PointCoord - 0.5) * 2.0), 2.0) * vLamp.a * (1.0 - 0.75 * day);
-    gl_FragColor = vec4(vLamp.rgb, a);
-    #include <colorspace_fragment>
 }`
 
 const PAINTS = ['#c8ccd4', '#1c1e24', '#8a2a2a', '#2a4a7a', '#d8a82a', '#e8e6e0', '#4a5058', '#d8a82a']
@@ -179,11 +171,9 @@ export function Expressway({ uniforms, fragment, quality }) {
         const own = { ...uniforms, time: { value: 0 }, scale: { value: 400 } }
         return {
             own,
-            vehicle: new THREE.ShaderMaterial({ uniforms: own, vertexShader: VEHICLE_VERTEX, fragmentShader: fragment, vertexColors: true, fog: false }),
-            road: new THREE.ShaderMaterial({ uniforms: own, vertexColors: true, fog: false, fragmentShader: fragment,
-                vertexShader: 'varying vec3 vWorld; varying vec3 vNormalWorld; varying vec3 vColour; void main() { vColour = color; vNormalWorld = normal; vec4 world = modelMatrix * vec4(position, 1.0); vWorld = world.xyz; gl_Position = projectionMatrix * viewMatrix * world; }' }),
-            halo: new THREE.ShaderMaterial({ uniforms: own, vertexShader: HALO_VERTEX, fragmentShader: HALO_FRAGMENT, transparent: true, depthWrite: false,
-                blending: THREE.AdditiveBlending, toneMapped: false, fog: false }),
+            vehicle: new THREE.ShaderMaterial({ uniforms: { ...own, still: { value: 0 } }, vertexShader: VEHICLE_VERTEX, fragmentShader: fragment, vertexColors: true, fog: false }),
+            road: new THREE.ShaderMaterial({ uniforms: { ...own, still: { value: 1 } }, vertexShader: VEHICLE_VERTEX, fragmentShader: fragment, vertexColors: true, fog: false }),
+            halo: pointMaterial('traffic', { ...own, road: { value: ROAD.half } }, { blending: THREE.AdditiveBlending }),
         }
     }, [uniforms, fragment])
     useLayoutEffect(() => () => { Object.values(built).forEach(geometry => geometry.dispose()) }, [built])

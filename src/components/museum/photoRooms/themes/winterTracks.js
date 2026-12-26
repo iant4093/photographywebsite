@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { stainMaterial } from './groundMarks'
+import { withNormals } from './shaderFamily'
 
 // Tracks pressed into snow: boots, paws, hooves, birds' feet, tyres and sled
 // runners. Each is a flat quad that lightens and darkens the snow under it as
@@ -73,28 +75,7 @@ function trackAtlas() {
 export function trackMaterial(light) {
     const [x, z] = light
     const length = Math.hypot(x, z) || 1
-    return new THREE.ShaderMaterial({
-        uniforms: { map: { value: trackAtlas() }, sun: { value: new THREE.Vector2(x / length, z / length) } },
-        vertexShader: /* glsl */`attribute vec4 track; uniform vec2 sun; varying vec2 vUv; varying vec2 vSun; varying float vStrength;
-            void main() {
-                vUv = uv;
-                // The light, in the print's own axes (track: cos, sin, mirrored, strength).
-                vSun = vec2((sun.x * track.x - sun.y * track.y) * track.z, -(sun.x * track.y + sun.y * track.x));
-                vStrength = track.w;
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-                vStrength *= 1.0 - smoothstep(20.0, 34.0, gl_Position.w);
-            }`,
-        fragmentShader: /* glsl */`uniform sampler2D map; varying vec2 vUv; varying vec2 vSun; varying float vStrength;
-            void main() {
-                vec4 press = texture2D(map, vUv);
-                float slope = dot(press.xy * 2.0 - 1.0, vSun);
-                float shade = slope * (slope > 0.0 ? 0.2 : 0.34) - press.z * 0.15;
-                gl_FragColor = vec4(0.5 + (vec3(shade) + vec3(-0.035, -0.005, 0.045) * press.z) * vStrength, 1.0);
-            }`,
-        // Twice what is there times this: 0.5 leaves the snow as it is.
-        blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
-        transparent: true, depthWrite: false, toneMapped: false, fog: false, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -6,
-    })
+    return stainMaterial('prints', { map: { value: trackAtlas() }, sun: { value: new THREE.Vector2(x / length, z / length) } }, { polygonOffsetFactor: 0, polygonOffsetUnits: -6 })
 }
 
 const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]]
@@ -105,7 +86,7 @@ export function trackGeometry(count) {
     geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 8), 2))
     geometry.setAttribute('track', new THREE.BufferAttribute(new Float32Array(count * 16), 4))
     geometry.setIndex(Array.from({ length: count }, (_, index) => [0, 1, 2, 0, 2, 3].map(corner => index * 4 + corner)).flat())
-    return geometry
+    return withNormals(geometry)
 }
 
 // Writes one print. It points along `turn`: 0 is toward -z, as a visitor's yaw is. `mirror` -1 is a left foot.
