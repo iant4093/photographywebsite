@@ -1105,7 +1105,8 @@ function createMuseumRoomWarmup(gl, scene, camera, room, only = () => true) {
     const depth = Math.max(3.2, Math.min(room.depth * 0.48, room.depth - 1.4))
     warmCamera.position.set(room.innerX + room.side * depth, 2.45, room.centerZ)
     warmCamera.lookAt(room.outerX - room.side * 0.7, 2.35, room.centerZ)
-    const draw = museumWarmDraw(scene, warmCamera, { gl, objects })
+    // (A few at a time: the shapes and pictures of forty go up in one frame, and hold it.)
+    const draw = museumWarmDraw(scene, warmCamera, { gl, objects, objectsPerStep: 8 })
     return {
         cancel: draw.cancel,
         heavy: () => isHeavy(draw),
