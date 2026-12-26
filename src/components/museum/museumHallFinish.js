@@ -3,7 +3,7 @@
 // reception desk and frosted entrance glass, plus the street glow behind it.
 // Each is drawn once, on first use, and shared for the session.
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { joinGeometries } from '../../utils/museumPlainGeometry'
 
 const cache = new Map()
 
@@ -190,30 +190,19 @@ export function createMuseumRaisedPanels(panels, depths = [0.03, 0.018, 0.014], 
             // Each layer overlaps the one behind by 4 mm so no seam opens.
             const back = Math.max(0, z - 0.004)
             const front = z + depth
-            layers[layer].push(unit.clone().scale(width - insetW, height - insetH, front - back).translate(x, y, (back + front) / 2))
+            layers[layer].push([unit, [x, y, (back + front) / 2], [width - insetW, height - insetH, front - back]])
             z = front
         })
     }
-    return layers.map(parts => {
-        const merged = mergeGeometries(parts.map(part => (part.index ? part.toNonIndexed() : part)), false)
-        parts.forEach(part => part.dispose())
-        return merged
-    })
+    return layers.map(mergeMuseumPlacedParts)
 }
 
-const PLACE = { matrix: new THREE.Matrix4(), position: new THREE.Vector3(), rotation: new THREE.Quaternion(), euler: new THREE.Euler(), scale: new THREE.Vector3() }
+const PLACE = { position: new THREE.Vector3(), rotation: new THREE.Quaternion(), euler: new THREE.Euler(), scale: new THREE.Vector3() }
 // Static parts that share one material, baked into one geometry (one draw):
 // each [geometry, position, scale, rotation] exactly as its mesh placed it.
 export function mergeMuseumPlacedParts(parts) {
-    const pieces = parts.map(([geometry, position = [0, 0, 0], scale = [1, 1, 1], rotation = [0, 0, 0]]) => {
-        const piece = geometry.index ? geometry.toNonIndexed() : geometry.clone()
-        piece.clearGroups()
-        PLACE.matrix.compose(PLACE.position.fromArray(position), PLACE.rotation.setFromEuler(PLACE.euler.fromArray(rotation)), PLACE.scale.fromArray(scale))
-        return piece.applyMatrix4(PLACE.matrix)
-    })
-    const merged = mergeGeometries(pieces, false)
-    pieces.forEach(piece => piece.dispose())
-    return merged
+    return joinGeometries(parts.map(([geometry, position = [0, 0, 0], scale = [1, 1, 1], rotation = [0, 0, 0]]) => [geometry, new THREE.Matrix4().compose(
+        PLACE.position.fromArray(position), PLACE.rotation.setFromEuler(PLACE.euler.fromArray(rotation)), PLACE.scale.fromArray(scale))]))
 }
 
 // Lamplight falling on a counter: brightest a little in front of the lamp,

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { boughTexture, leafClumpTexture, treeMaterial } from './photoRooms/themes/treeCards'
 import { layeredIndex } from '../../utils/museumLayers'
+import { boundGeometry, joinGeometries } from '../../utils/museumPlainGeometry'
 import { seeded } from './photoRooms/kit'
 
 // Greenery to dress the museum with, for whichever season it is: fir with
@@ -13,22 +13,28 @@ import { seeded } from './photoRooms/kit'
 export const compose = (position, rotation = [0, 0, 0], scale = 1) => new THREE.Matrix4().compose(new THREE.Vector3(...position),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)), Array.isArray(scale) ? new THREE.Vector3(...scale) : new THREE.Vector3(scale, scale, scale))
 
+const TONE = new THREE.Color()
 export function tinted(geometry, colour, matrix) {
-    const part = geometry.index ? geometry.toNonIndexed() : geometry.clone()
-    if (matrix) part.applyMatrix4(matrix)
-    const tone = new THREE.Color(colour)
+    const part = joinGeometries([[geometry, matrix]])
     const count = part.getAttribute('position').count
-    if (!part.getAttribute('uv')) part.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(count * 2), 2))
-    part.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: count }, () => tone.toArray()).flat(), 3))
+    if (!part.getAttribute('uv')) part.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2))
+    part.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3), 3))
+    fillTone(part.getAttribute('color').array, 0, count, TONE.set(colour))
     geometry.dispose()
     return part
 }
+function fillTone(array, first, count, { r, g, b }) {
+    for (let at = first * 3; at < (first + count) * 3; at += 3) {
+        array[at] = r
+        array[at + 1] = g
+        array[at + 2] = b
+    }
+}
 
 export const merged = parts => {
-    const all = mergeGeometries(parts, false)
+    const all = joinGeometries(parts.map(part => [part]))
     parts.forEach(part => part.dispose())
-    all.computeBoundingSphere()
-    return all
+    return boundGeometry(all)
 }
 
 // The same length of garland at each of `places`, as one geometry.
@@ -69,8 +75,7 @@ export function copied(entries) {
     all.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
     all.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     all.setAttribute('color', new THREE.BufferAttribute(color, 3))
-    all.computeBoundingSphere()
-    return all
+    return boundGeometry(all)
 }
 
 // Lights ([x, y, z, x, y, z ...]) at each of `places`.
@@ -87,32 +92,54 @@ export function copiedPoints(entries) {
     return geometry
 }
 
-// Sprigs laid along a line of points, each turned a little further round it.
+// Sprigs laid along a line of points, each turned a little further round it:
+// all of them one piece.
 export function evergreen(into, points, random, { size = 0.3, each = 0.1, outward = null, segments = 2, tones = null, cards = 3 } = {}) {
-    const [along, out, side, at] = Array.from({ length: 4 }, () => new THREE.Vector3())
-    const basis = new THREE.Matrix4()
+    const [along, side, at, face, way, flat, up] = Array.from({ length: 7 }, () => new THREE.Vector3())
+    const front = outward ?? new THREE.Vector3(0, 0, -1)
+    const tone = new THREE.Color()
     const curve = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)))
     const count = Math.round(curve.getLength() / each)
+    // A card is a strip of `segments` squares, two triangles to each: per corner, how far along and up it lies.
+    const corners = Array.from({ length: segments }, (_, step) => [[step, 1], [step, 0], [step + 1, 1], [step, 0], [step + 1, 0], [step + 1, 1]]).flat()
+        .map(([step, high]) => [step / segments, high])
+    const total = (count + 1) * cards * corners.length
+    const [position, normal, uv, color] = [3, 3, 2, 3].map(width => new Float32Array(total * width))
+    let corner = 0
     for (let index = 0; index <= count; index += 1) {
         const t = index / count
         curve.getPointAt(t, at)
         curve.getTangentAt(t, along)
+        side.crossVectors(along, front).normalize()
         for (let sprig = 0; sprig < cards; sprig += 1) {
-            const card = new THREE.PlaneGeometry(size * (0.85 + random() * 0.4), size * 0.72, segments, 1).translate(size * 0.35, 0, 0)
-            const uv = card.getAttribute('uv')
-            for (let corner = 0; corner < uv.count; corner += 1) uv.setY(corner, 0.14 + uv.getY(corner) * 0.84)
+            const long = size * (0.85 + random() * 0.4)
             const turn = sprig * (cards < 3 ? 1.3 : 2.1) + index * 0.9 + random() * 0.6
-            side.crossVectors(along, outward ?? out.set(0, 0, -1)).normalize()
-            const face = (outward ?? out.set(0, 0, -1)).clone().multiplyScalar(Math.cos(turn)).addScaledVector(side, Math.sin(turn))
-            if (face.dot(outward ?? out) < -0.35) face.multiplyScalar(-1)
-            const way = along.clone().multiplyScalar(index % 2 ? 1 : -1).addScaledVector(face, 0.55).normalize()
-            const flat = new THREE.Vector3().crossVectors(face, way).normalize()
-            basis.makeBasis(way, flat, new THREE.Vector3().crossVectors(way, flat))
+            face.copy(front).multiplyScalar(Math.cos(turn)).addScaledVector(side, Math.sin(turn))
+            if (face.dot(front) < -0.35) face.multiplyScalar(-1)
+            way.copy(along).multiplyScalar(index % 2 ? 1 : -1).addScaledVector(face, 0.55).normalize()
+            flat.crossVectors(face, way).normalize()
+            up.crossVectors(way, flat)
             const shade = 0.75 + random() * 0.5
-            const tone = tones ? new THREE.Color(...tones[Math.floor(random() * tones.length)]).multiplyScalar(shade) : new THREE.Color(shade, shade, shade)
-            into.push(tinted(card, tone, basis.setPosition(at)))
+            if (tones) tone.setRGB(...tones[Math.floor(random() * tones.length)]).multiplyScalar(shade)
+            else tone.setRGB(shade, shade, shade)
+            fillTone(color, corner, corners.length, tone)
+            for (const [u, v] of corners) {
+                const [x, y] = [(u - 0.5) * long + size * 0.35, (v - 0.5) * size * 0.72]
+                position[corner * 3] = at.x + way.x * x + flat.x * y
+                position[corner * 3 + 1] = at.y + way.y * x + flat.y * y
+                position[corner * 3 + 2] = at.z + way.z * x + flat.z * y
+                normal[corner * 3] = up.x
+                normal[corner * 3 + 1] = up.y
+                normal[corner * 3 + 2] = up.z
+                uv[corner * 2] = u
+                uv[corner * 2 + 1] = 0.14 + v * 0.84
+                corner += 1
+            }
         }
     }
+    const all = new THREE.BufferGeometry()
+    for (const [name, array, width] of [['position', position, 3], ['normal', normal, 3], ['uv', uv, 2], ['color', color, 3]]) all.setAttribute(name, new THREE.BufferAttribute(array, width))
+    into.push(all)
     return curve
 }
 
@@ -267,7 +294,7 @@ export function layeredGeometry(stretches, reach) {
     const size = entries => entries.reduce((sum, [part, places]) => sum + part.getAttribute('position').count * places.length, 0)
     let at = 0
     const spans = live.map(({ x, z, near, far }) => {
-        const span = { x, z, near: [at, size(near)], far: [at + size(near), size(far)] }
+        const span = { x, z, rx: 2, rz: 9, near: [at, size(near)], far: [at + size(near), size(far)] }
         at += span.near[1] + span.far[1]
         return span
     })

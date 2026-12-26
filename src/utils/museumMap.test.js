@@ -257,6 +257,33 @@ describe('museum map names', () => {
         }
     })
 
+    it('stands a name nearest its own room, and in the middle of it', () => {
+        // One room far longer than those behind it, whose names end over it.
+        const sizes = [31, 3, 7, 10, 6, 7, 8, 6, 4, 4, 3]
+        const names = ['Lanterns', 'Watercolours', 'Harbour 1999', 'Gardens', 'Kites', 'Orchards', 'Bridges 2003', 'Marionettes', 'Clocks', 'Tides', 'Quilts']
+        const space = museumMapSpace(buildMuseumLayout(buildMuseumCatalog(sizes.flatMap((size, room) => Array.from({ length: size }, (_, index) => ({ albumId: `a-${room}-${index}`,
+            type: 'photo', title: `Album ${index}`, category: names[room], createdAt: '2026-08-01T00:00:00.000Z', visibility: 'public', coverImageUrl: '/a.jpg', coverThumbnailUrl: '/a.jpg', galleryCategoryOrder: room }))))))
+        const gap = (a, b) => Math.hypot(Math.max(0, a.left - b.right, b.left - a.right), Math.max(0, a.top - b.bottom, b.top - a.bottom))
+        for (const [width, height] of [[1200, 420], [1200, 700], [1600, 900], [760, 560]]) {
+            const sheet = museumMapSheet(space, width, height, measure, { x: 0, z: 9 })
+            const origin = museumMapProject(sheet.view, 0, 0)
+            const rooms = space.floors.slice(1).map(floor => {
+                const [a, b] = [museumMapProject(sheet.view, floor.minX, floor.minZ), museumMapProject(sheet.view, floor.maxX, floor.maxZ)]
+                return { left: Math.min(a.x, b.x) - origin.x, right: Math.max(a.x, b.x) - origin.x, top: Math.min(a.y, b.y) - origin.y, bottom: Math.max(a.y, b.y) - origin.y }
+            })
+            const labels = sheet.names.filter(name => name.kind === 'room')
+            expect(labels).toHaveLength(names.length)
+            for (const { text, box, line, x, y } of labels) {
+                const own = rooms[names.indexOf(text)]
+                const others = [...rooms.filter(room => room !== own), ...labels.filter(label => label.text !== text).map(label => label.box)]
+                const where = `${text} on ${width} x ${height}`
+                if (!line) expect(gap(box, own), where).toBeLessThan(Math.min(...others.map(other => gap(box, other))))
+                const off = Math.min(Math.abs(x - (own.left + own.right) / 2), Math.abs(y - (own.top + own.bottom) / 2))
+                expect(off, where).toBeLessThan(1)
+            }
+        }
+    })
+
     it('breaks a name between its words into even lines', () => {
         expect(museumMapNameLines('Hikes')).toEqual([['Hikes']])
         expect(museumMapNameLines('Concerts and Live Performance')).toEqual([['Concerts and Live Performance'], ['Concerts and', 'Live Performance'],

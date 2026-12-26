@@ -20,6 +20,8 @@ import { ArchitectureBatch, MuseumCeilingPaintings, MuseumFrieze } from './Museu
 import { ALBUM_CROWN, ALBUM_RAIL_DROP, museumAlbumCoffers } from '../../utils/museumMoldings'
 import { MuseumAlbumWingMoldings } from './MuseumMoldings'
 import { museumFinish } from '../../utils/museumGalleryFinish'
+import { createMuseumWingSight } from '../../utils/museumWingSight'
+import MuseumSeen from './MuseumSeen'
 import { shareRoomPrograms } from './photoRooms/sharePrograms'
 
 // Gilt frames with their patina, dark wood plaque blocks and a plaster
@@ -262,7 +264,7 @@ function EndWall({ width, height, z, rotationY, materials, Wallpaper, dye }) {
     </group>
 }
 
-const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWidth, materials, Wallpaper, Floor, ...printProps }) {
+const Salon = memo(function Salon({ wing, bay, index, sight, hang, focus, inspectionWidth, materials, Wallpaper, Floor, ...printProps }) {
     const { width: w, length: d } = bay
     const z = (bay.front + bay.back) / 2
     const h = wing.height
@@ -291,22 +293,40 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
         ...[-1, 1].map(side => ({ at: side * (w / 2 - 0.4), y: ALBUM_HANG_HEIGHT + 1.15, size: 0.42, gain: 0.6,
             along: bay.prints.filter(print => print.position[0] * side > 0).map(print => print.position[2]) })),
     ] }), [bay, h, w, z])
+    // From another room only what shows through the arches is drawn: the
+    // ceiling, either wall with what hangs on it and stands along it, or the
+    // floor and the next arch alone.
+    const rooms = useMemo(() => [index], [index])
+    const box = (left, right, under) => [left, right, under, bay.front, bay.back]
+    const alongWalls = (deep, under) => [box(-w / 2 - 0.2, deep - w / 2, under), box(w / 2 - deep, w / 2 + 0.2, under)]
     return <group>
-        <mesh position={[0, 0, z]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[w, d]} />
-            <Floor materials={materials} color="#96816e" width={w} depth={d} centerX={0} centerZ={z} lamps={lamps} />
-        </mesh>
-        <ArchitectureBatch items={ceiling} roughness={0.8} />
-        <MuseumCeilingPaintings fields={paintings} theme={museumCeilingFor(dye)} />
-        <MuseumFrieze friezes={friezes} theme={museumCeilingFor(dye)} />
-        {[-1, 1].map(side => <SalonWall key={side} bay={bay} side={side} wing={wing} materials={materials} Wallpaper={Wallpaper} dye={dye} />)}
-        {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} dyes={[dye, albumBayDye(index - 1, wing.bays.length)]} />
-            : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} dye={dye} />}
-        {last && <EndWall width={w} height={h} z={bay.back} rotationY={0} Wallpaper={Wallpaper} materials={materials} dye={dye} />}
-        <MuseumBayGarlands bay={bay} height={h - ALBUM_CROWN.height - ALBUM_RAIL_DROP} />
-        {bay.displays?.length > 0 && <MuseumDisplayBatch displays={bay.displays} materials={materials} />}
-        {hang && bay.prints.map(print => <FramedPrint key={print.index} {...print} {...printProps} ripple={print} arrivalPrint={index === 1}
-            inspectionWidth={focus === print.index ? inspectionWidth : 0} />)}
+        <MuseumSeen sight={sight} bays={rooms}>
+            <mesh position={[0, 0, z]} rotation={[-Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[w, d]} />
+                <Floor materials={materials} color="#96816e" width={w} depth={d} centerX={0} centerZ={z} lamps={lamps} />
+            </mesh>
+            {last && <EndWall width={w} height={h} z={bay.back} rotationY={0} Wallpaper={Wallpaper} materials={materials} dye={dye} />}
+        </MuseumSeen>
+        <MuseumSeen sight={sight} bays={previous ? [index - 1, index] : rooms}>
+            {previous ? <ArchWall width={Math.max(w, previous.width)} height={h} z={bay.front} materials={materials} Wallpaper={Wallpaper} dyes={[dye, albumBayDye(index - 1, wing.bays.length)]} />
+                : <EndWall width={w} height={h} z={bay.front} rotationY={Math.PI} Wallpaper={Wallpaper} materials={materials} dye={dye} />}
+        </MuseumSeen>
+        <MuseumSeen sight={sight} bays={rooms} boxes={[box(-w / 2, w / 2, h - 1.1)]}>
+            <ArchitectureBatch items={ceiling} roughness={0.8} />
+            <MuseumCeilingPaintings fields={paintings} theme={museumCeilingFor(dye)} />
+            <MuseumFrieze friezes={friezes} theme={museumCeilingFor(dye)} />
+        </MuseumSeen>
+        <MuseumSeen sight={sight} bays={rooms} boxes={alongWalls(0.5, h - 2.4)}>
+            <MuseumBayGarlands bay={bay} height={h - ALBUM_CROWN.height - ALBUM_RAIL_DROP} />
+        </MuseumSeen>
+        <MuseumSeen sight={sight} bays={rooms} boxes={alongWalls(2.3, 0)}>
+            {bay.displays?.length > 0 && <MuseumDisplayBatch displays={bay.displays} materials={materials} />}
+        </MuseumSeen>
+        {[-1, 1].map(side => <MuseumSeen key={side} sight={sight} bays={rooms} boxes={[alongWalls(0.4, 0)[side < 0 ? 0 : 1]]}>
+            <SalonWall bay={bay} side={side} wing={wing} materials={materials} Wallpaper={Wallpaper} dye={dye} />
+            {hang && bay.prints.filter(print => print.position[0] * side > 0).map(print => <FramedPrint key={print.index} {...print} {...printProps} ripple={print} arrivalPrint={index === 1}
+                inspectionWidth={focus === print.index ? inspectionWidth : 0} />)}
+        </MuseumSeen>)}
     </group>
 })
 
@@ -315,12 +335,16 @@ const Salon = memo(function Salon({ wing, bay, index, hang, focus, inspectionWid
 // the middle of the portal flight (or a walk past its painting).
 const BAYS_PER_FRAME = 2
 
+const showWhatIsSeen = (sight, shut) => { sight.shut = shut }
+
 export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspectionWidth, ...props }) {
     const camera = useThree(state => state.camera)
     const [activeBay, setActiveBay] = useState(0)
     const [built, setBuilt] = useState(BAYS_PER_FRAME + 1)
     const [focus, setFocus] = useState(null)
     const probe = useRef({ time: -1, candidate: null, since: 0 })
+    const sight = useMemo(() => createMuseumWingSight(wing), [wing])
+    const shown = useRef(0)
     const direction = useMemo(() => new THREE.Vector3(), [])
     const offset = useMemo(() => new THREE.Vector3(), [])
     const bay = wing.bays[Math.min(activeBay, wing.bays.length - 1)]
@@ -331,6 +355,10 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
             setBuilt(count => count + BAYS_PER_FRAME)
             props.requestFrames(2)
         }
+        // Everything is drawn a few times on arriving, seen or not, so that nothing
+        // has to go to the card in the middle of a walk; then only what shows.
+        shown.current = visible && built > last ? shown.current + 1 : 0
+        showWhatIsSeen(sight, shown.current > 6)
         if (!visible) {
             // A previous visit may have ended at the far portal. Hang the
             // arrival bay again while the next departure morph is still running.
@@ -379,15 +407,15 @@ export default function MuseumAlbumWing({ wing, visible, preparingArrival, inspe
     const group = useRef(null)
     useLayoutEffect(() => { if (group.current) shareRoomPrograms(group.current) })
     return <group ref={group} name="museum-album-wing">
-        <MuseumChandeliers positions={fixtures} ceilingY={wing.height} materials={props.materials} />
-        <InstancedRoomBenches rooms={rooms} materials={props.materials} />
-        <InstancedPlants plants={plants} materials={props.materials} />
-        <MuseumCentreRugs bays={rooms} wing={wing} materials={props.materials} />
-        <MuseumAlbumWingMoldings wing={wing} bays={builtRooms} />
+        <MuseumChandeliers positions={fixtures} ceilingY={wing.height} materials={props.materials} sight={sight} />
+        <InstancedRoomBenches rooms={rooms} materials={props.materials} sight={sight} />
+        <InstancedPlants plants={plants} materials={props.materials} sight={sight} />
+        <MuseumCentreRugs bays={rooms} wing={wing} materials={props.materials} sight={sight} />
+        <MuseumAlbumWingMoldings wing={wing} bays={builtRooms} sight={sight} />
         <MuseumDecalSet {...decals} />
-        <MuseumWingWallDressing wing={wing} bays={builtRooms} Sconces={InstancedWallSconces} />
+        <MuseumWingWallDressing wing={wing} bays={builtRooms} Sconces={InstancedWallSconces} sight={sight} />
         {rooms.map((bay, i) => first + i < built && <Salon key={first + i} index={first + i}
-            bay={bay} wing={wing} focus={first + i === activeBay ? focus : null} inspectionWidth={inspectionWidth}
+            bay={bay} wing={wing} sight={sight} focus={first + i === activeBay ? focus : null} inspectionWidth={inspectionWidth}
             hang={Math.abs(first + i - activeBay) <= 2} frameStyle={frameStyle} {...props} />)}
         {wing.portals.map((portal, i) => (i === 0 ? first === 0 : last === wing.bays.length - 1)
             && <FramedPrint key={portal.id} {...portal} image={hallView} portal={portal} arrivalPrint={i === 0} frameStyle={frameStyle} {...props} />)}

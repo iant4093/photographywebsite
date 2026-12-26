@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { MUSEUM_FINISH, museumFinishKind } from './museumGalleryFinish'
 import { museumTouch } from './museumLayers'
 import { createMuseumFigure } from './museumFigures'
+import { placePoints, turnNormals } from './museumPlainGeometry'
 
 const prototypes = new Map()
 
@@ -268,7 +269,7 @@ function primitive(shape) {
     else if (shape === 'cylinder*' || shape === 'reading-cylinder*') geometry = new THREE.CylinderGeometry(1, 1, 1, 6)
     else if (shape === 'lens-ring*') geometry = new THREE.TorusGeometry(1, 0.08, 3, 9)
     else if (shape === 'hoop*') geometry = new THREE.TorusGeometry(0.965, 0.035, 3, 18)
-    else if (shape === 'pebble*') geometry = new THREE.SphereGeometry(0.5, 7, 5)
+    else if (shape === 'pebble*') geometry = new THREE.SphereGeometry(0.5, 6, 3)
     else if (shape === 'drum*') geometry = new THREE.CylinderGeometry(0.48, 0.48, 1, 12)
     else if (shape === 'turned-base*') geometry = new THREE.CylinderGeometry(0.42, 0.48, 1, 12)
     else if (shape === 'turned-leg*') geometry = new THREE.CylinderGeometry(0.34, 0.24, 1, 5)
@@ -294,101 +295,104 @@ const plainShape = shape => (PLAIN.has(shape) || shape?.startsWith('figure:') ? 
 // Too small to be seen from across a room.
 export const museumPartIsSmall = part => !part.shape?.startsWith('contact') && Math.max(...part.size) < (museumTouch() ? 0.08 : 0.045)
 
+// How much of the light reaches a corner of a part, by its shape or its place.
+function partShade(part, positions, normals, uvs) {
+    const [at, facing] = [index => positions[index], index => normals[index]]
+    if (part.shape === 'contact-circle') return corner => 0.60 + Math.min(1, Math.hypot(at(corner), at(corner + 2)) * 2) * 0.40
+    if (part.shape === 'contact-rectangle') {
+        return corner => 0.60 + Math.min(1, Math.max(0, (Math.max(Math.abs(at(corner)), Math.abs(at(corner + 2))) - 0.32) / 0.18)) * 0.40
+    }
+    if (part.shape === 'vase' || part.shape === 'bud-vase') {
+        // The lathe profile folds inward after the lip (profile row 7).
+        // Bake the occluded cavity into existing vertices; bright light
+        // cannot turn the hollow vessel into an apparently solid cylinder.
+        return corner => (uvs[corner / 3 * 2 + 1] > 0.54 ? 0.40 + Math.min(1, at(corner + 1)) * 0.53 : 0.85 + Math.min(1, at(corner + 1) / 0.18) * 0.15)
+    }
+    // Deep between the petals, pale at their open edges.
+    if (part.shape === 'bloom') return corner => 0.42 + 0.95 * Math.min(1, Math.hypot(at(corner), at(corner + 2)) * 1.35 * 0.55 + Math.max(0, at(corner + 1)) * 1.25)
+    if (part.shape === 'drape') {
+        // The lamp's pool in the middle, the folds' valleys in shadow.
+        return corner => {
+            const reach = Math.hypot(at(corner), at(corner + 2) * 0.8) * 2
+            return (0.3 + 0.95 * Math.exp(-reach * reach * 1.5)) * (reach > 0.4 ? 0.6 + 0.55 * at(corner + 1) : 1)
+        }
+    }
+    if (part.shape === 'sprig') return corner => 0.72 + 0.34 * Math.min(1, Math.hypot(at(corner), at(corner + 2)) * 6)
+    if (part.shape === 'urn') {
+        // Shadowed in the waist, under the bowl and inside the lip.
+        return corner => {
+            const radius = Math.hypot(at(corner), at(corner + 2))
+            return facing(corner + 1) > 0.2 && radius < 0.44 && at(corner + 1) > 0.2 ? 0.55 : 0.72 + 0.28 * Math.min(1, radius / 0.34)
+        }
+    }
+    if (part.fineShade === 'paper-edge') return corner => (Math.abs(facing(corner + 1)) < 0.5 ? 1 - 0.25 * Math.abs(at(corner + 1) * 2) ** 2 : 1)
+    // A short darkened upper joint and underface ground the slim
+    // furniture members without a separate shadow decal or mesh.
+    if (part.fineShade === 'joint') return corner => (facing(corner + 1) < -0.5 ? 0.72 : 1 - 0.18 * Math.max(0, at(corner + 1) * 2))
+    if (part.fineShade === 'underface') return corner => (facing(corner + 1) < -0.5 ? 0.65 : 1)
+    if (part.fineShade === 'lens') return corner => 0.80 + Math.max(0, facing(corner + 2)) * 0.20
+    return null
+}
+
+const PART = { matrix: new THREE.Matrix4(), place: new THREE.Vector3(), turn: new THREE.Quaternion(), euler: new THREE.Euler(), size: new THREE.Vector3(), color: new THREE.Color() }
 function createPartGeometry(part, plain) {
     const source = primitive(plain ? plainShape(part.shape) : part.shape)
-    const tone = source.getAttribute('tone')
-    const geometry = source.clone()
-    const positions = source.getAttribute('position')
-    const normals = source.getAttribute('normal')
-    const color = new THREE.Color(part.color)
-    const colors = new Float32Array(positions.count * 3)
-    for (let index = 0; index < positions.count; index += 1) {
-        const y = positions.getY(index)
-        const ny = normals.getY(index)
-        let shade = 1
-        if (part.shape === 'contact-rectangle' || part.shape === 'contact-circle') {
-            const distance = part.shape === 'contact-circle'
-                ? Math.hypot(positions.getX(index), positions.getZ(index)) * 2
-                : Math.max(0, (Math.max(Math.abs(positions.getX(index)), Math.abs(positions.getZ(index))) - 0.32) / 0.18)
-            shade = 0.60 + Math.min(1, distance) * 0.40
-        } else if (part.shape === 'vase' || part.shape === 'bud-vase') {
-            // The lathe profile folds inward after the lip (profile row 7).
-            // Bake the occluded cavity into existing vertices; bright light
-            // cannot turn the hollow vessel into an apparently solid cylinder.
-            const inside = source.getAttribute('uv').getY(index) > 0.54
-            shade = inside ? 0.40 + Math.min(1, y) * 0.53 : 0.85 + Math.min(1, y / 0.18) * 0.15
-        } else if (part.shape === 'bloom') {
-            // Deep between the petals, pale at their open edges.
-            shade = 0.42 + 0.95 * Math.min(1, Math.max(Math.hypot(positions.getX(index), positions.getZ(index)) * 1.35, 0) * 0.55 + Math.max(0, y) * 1.25)
-        } else if (part.shape === 'drape') {
-            // The lamp's pool in the middle, the folds' valleys in shadow.
-            const reach = Math.hypot(positions.getX(index), positions.getZ(index) * 0.8) * 2
-            shade = (0.3 + 0.95 * Math.exp(-reach * reach * 1.5)) * (reach > 0.4 ? 0.6 + 0.55 * y : 1)
-        } else if (part.shape === 'sprig') {
-            shade = 0.72 + 0.34 * Math.min(1, Math.hypot(positions.getX(index), positions.getZ(index)) * 6)
-        } else if (part.shape === 'urn') {
-            // Shadowed in the waist, under the bowl and inside the lip.
-            const radius = Math.hypot(positions.getX(index), positions.getZ(index))
-            shade = ny > 0.2 && radius < 0.44 && y > 0.2 ? 0.55 : 0.72 + 0.28 * Math.min(1, radius / 0.34)
-        } else if (part.fineShade === 'paper-edge' && Math.abs(ny) < 0.5) {
-            shade = 1 - 0.25 * Math.abs(y * 2) ** 2
-        } else if (part.fineShade === 'joint') {
-            // A short darkened upper joint and underface ground the slim
-            // furniture members without a separate shadow decal or mesh.
-            shade = ny < -0.5 ? 0.72 : 1 - 0.18 * Math.max(0, y * 2)
-        } else if (part.fineShade === 'underface') {
-            shade = ny < -0.5 ? 0.65 : 1
-        } else if (part.fineShade === 'lens') {
-            shade = 0.80 + Math.max(0, normals.getZ(index)) * 0.20
-        }
-        // Under a lamp of its own (a vitrine's), brighter than the room.
-        if (part.lit) shade *= part.lit
-        colors[index * 3] = color.r * shade * (tone ? tone.getX(index) : 1)
-        colors[index * 3 + 1] = color.g * shade * (tone ? tone.getY(index) : 1)
-        colors[index * 3 + 2] = color.b * shade * (tone ? tone.getZ(index) : 1)
+    const tone = source.getAttribute('tone')?.array
+    const positions = source.getAttribute('position').array.slice()
+    const normals = source.getAttribute('normal').array.slice()
+    const uvs = source.getAttribute('uv').array.slice()
+    const colors = new Float32Array(positions.length)
+    const { r, g, b } = PART.color.set(part.color)
+    const shadeAt = partShade(part, positions, normals, uvs)
+    // Under a lamp of its own (a vitrine's), brighter than the room.
+    const lit = part.lit || 1
+    for (let corner = 0; corner < positions.length; corner += 3) {
+        const shade = (shadeAt ? shadeAt(corner) : 1) * lit
+        colors[corner] = r * shade * (tone ? tone[corner] : 1)
+        colors[corner + 1] = g * shade * (tone ? tone[corner + 1] : 1)
+        colors[corner + 2] = b * shade * (tone ? tone[corner + 2] : 1)
     }
-    if (tone) geometry.deleteAttribute('tone')
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    geometry.scale(...part.size)
+    const [sx, sy, sz] = part.size
     if (!part.shape || part.shape === 'box' || part.shape === 'chamfer' || part.shape === 'page-block') {
         // Project in local metres before rotation. This preserves timber grain
         // scale on slender legs and broad tops, including the bevel faces.
-        const positions = geometry.getAttribute('position')
-        const normals = geometry.getAttribute('normal')
-        const uvs = geometry.getAttribute('uv')
-        for (let index = 0; index < positions.count; index += 1) {
-            const x = Math.abs(normals.getX(index))
-            const y = Math.abs(normals.getY(index))
-            const z = Math.abs(normals.getZ(index))
-            const u = x > y && x > z ? positions.getZ(index) : positions.getX(index)
-            const v = y >= x && y > z ? positions.getZ(index) : positions.getY(index)
-            uvs.setXY(index, u, v)
+        for (let corner = 0, to = 0; corner < positions.length; corner += 3, to += 2) {
+            const x = Math.abs(normals[corner] / sx)
+            const y = Math.abs(normals[corner + 1] / sy)
+            const z = Math.abs(normals[corner + 2] / sz)
+            uvs[to] = x > y && x > z ? positions[corner + 2] * sz : positions[corner] * sx
+            uvs[to + 1] = y >= x && y > z ? positions[corner + 2] * sz : positions[corner + 1] * sy
         }
     }
     if (part.shape === 'turned-leg') {
         // Lathe UVs span 0..1 around and along the leg; rescale to metres so
         // the walnut grain keeps the casework's scale on the slender turning.
-        const positions = geometry.getAttribute('position')
-        const uvs = geometry.getAttribute('uv')
-        for (let index = 0; index < positions.count; index += 1) {
-            uvs.setXY(index, uvs.getX(index) * Math.PI * part.size[0], positions.getY(index))
+        for (let corner = 0, to = 0; corner < positions.length; corner += 3, to += 2) {
+            uvs[to] *= Math.PI * sx
+            uvs[to + 1] = positions[corner + 1] * sy
         }
     }
-    geometry.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(...part.rotation)))
-    geometry.translate(...part.position)
+    const matrix = PART.matrix.compose(PART.place.fromArray(part.position), PART.turn.setFromEuler(PART.euler.fromArray(part.rotation)), PART.size.set(sx, sy, sz))
+    placePoints(positions, 0, positions.length, matrix.elements)
+    turnNormals(normals, 0, normals.length, matrix)
     if (part.uvFrame) {
         // Opaque contact patches must sample the exact supporting wood grain.
         // Their outside vertices return to the support's unshaded tint, so the
         // patch edge disappears instead of revealing a separate rectangle.
-        const positions = geometry.getAttribute('position')
-        const uv = geometry.getAttribute('uv')
         const { origin, yaw } = part.uvFrame
-        for (let index = 0; index < positions.count; index += 1) {
-            const x = positions.getX(index) - origin[0]
-            const z = positions.getZ(index) - origin[2]
-            uv.setXY(index, x * Math.cos(yaw) - z * Math.sin(yaw), x * Math.sin(yaw) + z * Math.cos(yaw))
+        const [cos, sin] = [Math.cos(yaw), Math.sin(yaw)]
+        for (let corner = 0, to = 0; corner < positions.length; corner += 3, to += 2) {
+            const x = positions[corner] - origin[0]
+            const z = positions[corner + 2] - origin[2]
+            uvs[to] = x * cos - z * sin
+            uvs[to + 1] = x * sin + z * cos
         }
     }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3))
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2))
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     return geometry
 }
 
@@ -432,9 +436,9 @@ export function createMuseumDisplayPartGeometry(part, plain = false) {
         ceramic: { roughness: 0.4, metalness: 0 },
     }[part.surface || 'wood']
     const count = geometry.getAttribute('position').count
-    geometry.setAttribute('museumFinish', new THREE.Float32BufferAttribute(new Float32Array(count).fill(museumDisplayPartFinish(part)), 1))
-    geometry.setAttribute('museumRoughness', new THREE.Float32BufferAttribute(new Float32Array(count).fill(part.roughness ?? defaults.roughness), 1))
-    geometry.setAttribute('museumMetalness', new THREE.Float32BufferAttribute(new Float32Array(count).fill(part.metalness ?? defaults.metalness), 1))
+    geometry.setAttribute('museumFinish', new THREE.BufferAttribute(new Float32Array(count).fill(museumDisplayPartFinish(part)), 1))
+    geometry.setAttribute('museumRoughness', new THREE.BufferAttribute(new Float32Array(count).fill(part.roughness ?? defaults.roughness), 1))
+    geometry.setAttribute('museumMetalness', new THREE.BufferAttribute(new Float32Array(count).fill(part.metalness ?? defaults.metalness), 1))
     return geometry
 }
 

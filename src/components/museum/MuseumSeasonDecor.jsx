@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { museumTouch } from '../../utils/museumLayers'
+import { MUSEUM_HALL_SIGHT, museumIsBehind } from '../../utils/museumHallReach'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_STATE } from '../../utils/museumGallerySky'
 import { museumChandelierSway } from '../../utils/museumChandeliers'
@@ -15,15 +16,20 @@ import MuseumGlows from './MuseumGlows'
 // every doorway, along the walls, and at the end of the year with lights in
 // them and paper stars glowing down the middle of the hall.
 
-export function Hung({ name = 'museum-garlands', look, build, lit = true }) {
+export function Hung({ name = 'museum-garlands', look, build, lit = true, sight = null }) {
+    const group = useRef(null)
     const { green, trim, glow } = useMemo(() => build(), [build])
+    const box = useMemo(() => green.geometry.boundingBox.clone().union(trim.geometry.boundingBox), [green, trim])
     const materials = garlandMaterials(look)
     useEffect(() => () => { green.geometry.dispose(); trim.geometry.dispose(); glow.dispose() }, [green, trim, glow])
     useFrame(({ camera }) => {
-        green.show(camera.position)
-        trim.show(camera.position)
+        group.current.visible = !museumIsBehind(camera, box)
+        if (!group.current.visible) return
+        sight?.look(camera)
+        green.show(camera.position, false, sight)
+        trim.show(camera.position, false, sight)
     })
-    return <group name={name}>
+    return <group ref={group} name={name}>
         <mesh geometry={green.geometry} material={materials.green} />
         <mesh geometry={trim.geometry} material={materials.trim} />
         {lit && look === 'festive' && <points geometry={glow} material={GARLAND_MATERIAL} renderOrder={6} />}
@@ -122,7 +128,7 @@ export function MuseumHallGarlands({ layout, look }) {
         return [() => hangGarlands(look, all, museumTouch()), stars]
     }, [layout, look])
     return <>
-        <Hung look={look} build={build} />
+        <Hung look={look} build={build} sight={MUSEUM_HALL_SIGHT} />
         {look === 'festive' && <PaperStars at={stars} />}
     </>
 }

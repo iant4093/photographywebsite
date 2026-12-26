@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
+import { MUSEUM_HALL_SIGHT } from '../../utils/museumHallReach'
+import { useMuseumCrowd } from './useMuseumCrowd'
 import { museumHallMoldingLayout, museumVaultRosettes } from '../../utils/museumMoldings'
 import { createMuseumVaultPanelGeometry, museumVaultPainting } from './museumVaultPainting'
 
@@ -17,6 +19,8 @@ export default function MuseumVaultPaintings({ layout }) {
         mesh.current.instanceMatrix.needsUpdate = true
         mesh.current.computeBoundingSphere()
     }, [panels])
+    const places = useMemo(() => panels.map(({ elements }) => ({ x: elements[12], z: elements[14] })), [panels])
+    useMuseumCrowd({ near: () => [mesh.current], places, made: panels, sight: MUSEUM_HALL_SIGHT })
     if (!panels.length) return null
     const map = museumVaultPainting()
     return <instancedMesh ref={mesh} name="museum-vault-paintings" args={[geometry, undefined, panels.length]}>
