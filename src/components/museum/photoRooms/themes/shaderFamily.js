@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { noPictures } from './roomShaders'
 
 // Several small looks (motes, sparks, glows, films) in one shader, told apart
 // by a number. What a small look costs a visitor is the building of its shader,
@@ -42,11 +43,9 @@ export function shaderFamily(looks, { shared = '', placing = '' } = {}) {
     const varyings = [...carried].map(([name, type]) => `varying ${type} ${name};`).join('\n')
     const pick = end => names.map((_, index) => `if (look == ${index}) look${index}${end}();`).join('\n    else ')
     const head = `uniform int look;\n${lines('uniform', outer.uniform)}\n${varyings}`
-    return {
-        names,
-        vertexShader: `${lines('attribute', outer.attribute)}\n${head}\n${common}\n${places}\n${written.map(look => look.vertex).join('\n')}\nvoid main() {\n    ${pick('Placed')}\n}`,
-        fragmentShader: `${head}\n${common}\n${written.map(look => look.fragment).join('\n')}\nvoid main() {\n    ${pick('Seen')}\n}`,
-    }
+    const vertexShader = `${lines('attribute', outer.attribute)}\n${head}\n${common}\n${places}\n${written.map(look => look.vertex).join('\n')}\nvoid main() {\n    ${pick('Placed')}\n}`
+    const fragmentShader = `${head}\n${common}\n${written.map(look => look.fragment).join('\n')}\nvoid main() {\n    ${pick('Seen')}\n}`
+    return { names, vertexShader, fragmentShader, pictures: noPictures(vertexShader, fragmentShader) }
 }
 
 // A material of the family. The settings that would make a second shader of it
@@ -57,7 +56,7 @@ export function lookMaterial(family, look, { uniforms = {}, solid = false, ...se
     const number = family.names.indexOf(look)
     if (number < 0) throw new Error(`No look called ${look}`)
     return new THREE.ShaderMaterial({
-        name: look, uniforms: { ...uniforms, look: { value: number } }, vertexShader: family.vertexShader, fragmentShader: family.fragmentShader, fog: false,
+        name: look, uniforms: { ...family.pictures(), ...uniforms, look: { value: number } }, vertexShader: family.vertexShader, fragmentShader: family.fragmentShader, fog: false,
         ...(solid ? { transparent: false, blending: THREE.NoBlending } : { transparent: true, depthWrite: false }), ...settings,
     })
 }

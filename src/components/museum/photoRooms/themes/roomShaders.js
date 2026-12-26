@@ -8,7 +8,16 @@ import { GLSL_NOISE } from '../kit'
 
 const tidy = source => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
 const DECLARED = /\b(uniform|varying|attribute)\s+(\w+)\s+([^;]+);/g
+const PICTURE = /\buniform\s+sampler\w+\s+(\w+)\s*;/g
 const FUNCTION = /^\s*(?:float|int|bool|void|vec[234]|mat[234])\s+(\w+)\s*\([^;{]*\)\s*\{/gm
+
+// A picture only some parts look at still has to be named by the others, with
+// none: left out, the shader reads whatever was used last, and where that is a
+// shadow map the browser refuses to draw the thing at all.
+export const noPictures = (...shaders) => {
+    const names = new Set(shaders.flatMap(text => [...text.matchAll(PICTURE)].map(([, name]) => name)))
+    return () => Object.fromEntries([...names].map(name => [name, { value: null }]))
+}
 
 function together(sources, libraries, opening = '') {
     const declared = new Map()
@@ -47,11 +56,12 @@ export function oneShader(parts, { libraries = [GLSL_NOISE], culled = false } = 
     const all = Object.values(parts)
     const vertexShader = together(all.map(part => part.vertex), libraries)
     const fragmentShader = (culled ? '' : 'uniform float seenFrom;\n') + together(all.map(part => part.fragment), libraries, culled ? '' : FACING)
+    const pictures = noPictures(vertexShader, fragmentShader)
     return (name, { uniforms = {}, side = THREE.FrontSide, transparent = false, blending = transparent ? THREE.NormalBlending : THREE.NoBlending, ...options } = {}) => {
         const part = names.indexOf(name)
         if (part < 0) throw new Error(`No part called ${name}`)
         const facing = side === THREE.DoubleSide ? 0 : side === THREE.BackSide ? -1 : 1
         return new THREE.ShaderMaterial({ fog: false, toneMapped: false, ...options, vertexShader, fragmentShader, transparent, blending, side: culled ? THREE.FrontSide : THREE.DoubleSide,
-            uniforms: { ...uniforms, part: { value: part }, ...(culled ? {} : { seenFrom: { value: facing } }) } })
+            uniforms: { ...pictures(), ...uniforms, part: { value: part }, ...(culled ? {} : { seenFrom: { value: facing } }) } })
     }
 }

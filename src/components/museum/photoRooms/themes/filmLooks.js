@@ -527,9 +527,7 @@ const LOOKS = {
 }
 export const FILM_LOOKS = shaderFamily(LOOKS, { shared: GLSL_NOISE, placing: `${ROOM_GUST}${STRAND_SWAY}${NEON_GLSL}` })
 
-// (`map` even where a look has none: left out, the shader would look at whatever
-// texture was used last, and with a shadow map there nothing is drawn at all.)
-export const filmMaterial = (look, uniforms, settings) => lookMaterial(FILM_LOOKS, look, { uniforms: { museumAmbientTime: roomWindUniform, map: { value: null }, ...uniforms }, ...settings })
+export const filmMaterial = (look, uniforms, settings) => lookMaterial(FILM_LOOKS, look, { uniforms: { museumAmbientTime: roomWindUniform, ...uniforms }, ...settings })
 // The shapes they are put on all have normals (one shader), and are seen from
 // both sides by having two.
 export const film = geometry => bothSides(withNormals(geometry))

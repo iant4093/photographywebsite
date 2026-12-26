@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { FILM_LOOKS, filmMaterial } from './filmLooks'
 import { STAIN_LOOKS } from './groundMarks'
 import { POINT_LOOKS, pointMaterial } from './pointLooks'
-import { bothSides, shaderFamily, withNormals } from './shaderFamily'
+import { bothSides, lookMaterial, shaderFamily, withNormals } from './shaderFamily'
 
 const source = { look: 'void main() { gl_FragColor = vec4(1.0); }' }
 
@@ -50,8 +50,10 @@ describe('shader families', () => {
 
     it('always says which picture it looks at', () => {
         // Left out, the shader reads whatever was used last: with a shadow map there the draw is refused.
-        const samplers = FILM_LOOKS.fragmentShader.match(/uniform sampler2D \w+/g).map(line => line.split(' ').at(-1))
-        for (const look of FILM_LOOKS.names) for (const name of samplers) expect(filmMaterial(look, {}).uniforms).toHaveProperty(name)
+        for (const family of [FILM_LOOKS, STAIN_LOOKS]) {
+            const samplers = family.fragmentShader.match(/uniform sampler2D \w+/g).map(line => line.split(' ').at(-1))
+            for (const look of family.names) for (const name of samplers) expect(lookMaterial(family, look).uniforms).toHaveProperty(name)
+        }
         expect(POINT_LOOKS.fragmentShader).not.toContain('sampler')
     })
 

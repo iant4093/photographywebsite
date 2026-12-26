@@ -62,6 +62,15 @@ describe('oneShader', () => {
         expect(a.fragmentShader).toContain('uniform float level;')
         expect(a.side).toBe(b.side)
     })
+    it('has every part say which picture it looks at, even none', () => {
+        const vertex = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(0.0); }'
+        const make = oneShader({ keys: { vertex, fragment: 'uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = texture2D(map, vUv); }' }, glow: { vertex, fragment: 'void main() { gl_FragColor = vec4(1.0); }' } })
+        const map = { value: {} }
+        expect(make('keys', { uniforms: { map } }).uniforms.map).toBe(map)
+        expect(make('glow').uniforms.map).toEqual({ value: null })
+        expect(make('glow').uniforms.map).not.toBe(make('glow').uniforms.map)
+    })
+
     it('will not join two that mean different things by a name', () => {
         expect(() => oneShader({ a: { vertex, fragment: 'uniform float x; void main(){}' }, b: { vertex, fragment: 'uniform vec3 x; void main(){}' } })).toThrow('x')
         expect(() => oneShader({ a: { vertex, fragment: 'float f(float x) { return x; } void main(){}' }, b: { vertex, fragment: 'float f(float x) { return 1.0; } void main(){}' } })).toThrow('f')
