@@ -35,6 +35,8 @@ import { filmMaterial, filmPlane } from './filmLooks'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
 import { GlowSprites } from './DriveInRooftopMerged'
+import { Afterglow } from './Afterglow'
+import { ALPENGLOW, polarGlow } from './lowSun'
 
 // Aurora Tundra: a frozen plain under the northern lights. The photo is set in
 // a slab of cracked ice; a campfire, an igloo, a lit canvas tent and a dog
@@ -879,7 +881,7 @@ void main() {
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`
 const MOUNTAIN = /* glsl */`
-varying vec3 vAt; varying vec3 vTone;
+varying vec3 vAt; varying vec3 vTone; uniform float rose;
 ${GLSL_NOISE}
 float crag(vec3 p) {
     float total = 0.0;
@@ -904,13 +906,16 @@ void main() {
     vec3 rock = vTone * mix(0.45, 1.5, lit);
     vec3 snow = max(vTone, vec3(0.055, 0.085, 0.135) + base * 0.55) * mix(0.42, 2.3, lit) + vec3(0.0, 0.05, 0.036) * up * lit;
     vec3 colour = mix(rock, snow, lies * smoothstep(4.0, 13.0, vAt.y));
+    // The low sun still on their tops.
+    float glow = rose * smoothstep(7.0, 20.0, vAt.y) * smoothstep(0.1, 0.6, lit);
+    colour = mix(colour, dot(colour, vec3(0.33)) * vec3(1.5, 0.66, 0.6) + vec3(0.05, 0.0, 0.01), glow * 0.8);
     gl_FragColor = vec4(colour, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }`
 function Mountains() {
     const [near, far] = [mountainShape('near'), mountainShape('far')]
-    const material = useMemo(() => new THREE.ShaderMaterial({ vertexColors: true, side: THREE.DoubleSide, vertexShader: MOUNTAIN_VERTEX, fragmentShader: MOUNTAIN }), [])
+    const material = useMemo(() => new THREE.ShaderMaterial({ uniforms: { rose: ALPENGLOW }, vertexColors: true, side: THREE.DoubleSide, vertexShader: MOUNTAIN_VERTEX, fragmentShader: MOUNTAIN }), [])
     return <group>
         <mesh geometry={far} material={material} renderOrder={-9} />
         <mesh geometry={near} material={material} renderOrder={-8} />
@@ -1251,6 +1256,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const holder = useRef(null)
     const anchor = useRef(null)
     return <group ref={anchor}>
+        <Afterglow way={[-0.35, -0.94]} visible={visible} tone="#ff9a86" rose="#c274b4" power={polarGlow} />
         <group ref={holder}><AuroraSky sky={sky} /></group>
         <AuroraLife world={world} visible={visible} quality={quality} sky={sky} holder={holder} anchor={anchor} season={season} />
         <ShootingStar sky={sky} />

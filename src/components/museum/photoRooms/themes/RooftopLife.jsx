@@ -9,6 +9,7 @@ import { DriftField, HappeningLoop, Rainfall, SeasonFall, SkyFlyer } from './Sky
 import { LightStrings } from './DriveInRooftopMotion'
 import { Pigeons } from './RooftopPigeons'
 import { film, filmMaterial } from './filmLooks'
+import { lowSun } from './lowSun'
 import './roomSounds'
 
 // The Neon Rooftop comes alive: the sky follows the visitor's clock (morning
@@ -69,7 +70,8 @@ function RooftopSky({ sky, anchor, life, downpour, visible }) {
         scratch.horizon.copy(NIGHT.horizon).lerp(daylight.horizon, glow)
         scratch.bottom.copy(NIGHT.bottom).lerp(daylight.horizon, glow).multiplyScalar(0.85)
         life.top.copy(scratch.top)
-        life.horizon.copy(scratch.horizon)
+        // (With the sun low the far town stands darker than the sky it is seen against.)
+        life.horizon.copy(scratch.horizon).multiplyScalar(1 - 0.5 * lowSun(daylight.strength))
         const uniforms = found.current
         if (uniforms) {
             // Grey and lower under the rain; white for an instant in a flash.

@@ -37,6 +37,7 @@ import { Shaft } from './Shaft'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
 import { SIGNS } from './driveInSigns'
+import { Afterglow } from './Afterglow'
 import './roomSounds'
 
 // What happens on its own (DriveInLife.jsx, and the late arrival in DriveInCars.jsx).
@@ -1107,6 +1108,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
     useMuseumSoundEmitter('hum', SNACKS_SIGN, { reach: 7, active: visible })
     useMuseumSoundEmitter('hum', MARQUEE_SIGN, { reach: 8, active: visible })
     return <group ref={anchor} name="drivein-theme">
+        <Afterglow way={[0.5, -0.87]} visible={visible} />
         <group ref={sky}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={1} moon={SKY.moon} /></group>
         <DriveInLife states={states} visible={visible} quality={quality} sky={sky} anchor={anchor} life={life} season={season} screen={world.screen}
             booth={PROJECTOR} stand={STAND} />

@@ -24,6 +24,7 @@ import { detailed } from './roomSurfaces'
 import { Motes } from './Motes'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
+import { Afterglow } from './Afterglow'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -1685,6 +1686,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         return [0.22, 0.5, 0.78].flatMap(u => [-1, 1].map(side => [bridge.position[0] - length / 2 + u * length, bridge.position[2] + side * 0.6]))
     }, [obstacles])
     return <group name="zen-theme">
+        <Afterglow way={[-0.5, -0.86]} visible={visible} />
         <group ref={skyRef}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.6} moon={SKY.moon} /></group>
         <mesh name="sand" material={sand} geometry={sandShape} position={[0, 0, -14]} />
         <mesh material={earth} geometry={earthShape} position={[0, -0.02, -14]} />

@@ -25,6 +25,7 @@ import { Motes } from './Motes'
 import { Shaft } from './Shaft'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
+import { Afterglow } from './Afterglow'
 
 // Firefly Glade: a clearing in an old forest at golden hour. A dirt path
 // winds between mossy oaks to the photo, hung in a little timber shrine at
@@ -584,7 +585,7 @@ function buildGrass(theme, quality) {
         if (blocked(x, z)) continue
         plant(x, z, index % 2 ? 0.75 + random() * 0.75 : 0.28 + random() * 0.25, 0.5 + random() * 0.35, pick(random, reeds))
     }
-    return { shapes: [meadowTuft(5), meadowTuft(6)], items }
+    return { shapes: SEASON.snow ? [meadowTuft(5, 6, 0.26), meadowTuft(6, 5, 0.34)] : [meadowTuft(5), meadowTuft(6)], items }
 }
 
 function Grass({ theme, quality }) {
@@ -1734,6 +1735,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTexture(), vertexColors: true, ...reliefMaps(floorTexture(), { strength: 1.6, roughness: [1, 0.93] }) }), [])
     const shafts = quality === 'high' ? SHAFTS : SHAFTS.slice(0, 2)
     return <group name="forest-theme">
+        <Afterglow way={[SUN[0], SUN[2]]} visible={visible} />
         <group ref={skyRef}><SkyDome top="#4f7fc0" bottom="#f4c088" horizon="#ffd6a0" sun={SUN} sunColor="#ffd28a" moon={MOON} /></group>
         <mesh geometry={land} material={ground} />
         <group ref={treelineRef}><Treeline /></group>
