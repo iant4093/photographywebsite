@@ -192,7 +192,7 @@ export function leafBall(seed, cards = 34) {
 
 // Crossed cards of meadow grass, a unit tall and rooted at the ground.
 // `splay`: each card its own way out from the root, for tufts that stand alone
-// (on snow, looked down on, crossed ones are a cross).
+// (on snow, looked down on, crossed ones are a cross), leaning over the middle.
 export function meadowTuft(seed, cards = 3, splay = 0) {
     const random = seeded(seed)
     return joined(Array.from({ length: cards }, (_, turn) => {
@@ -204,7 +204,7 @@ export function meadowTuft(seed, cards = 3, splay = 0) {
             position.setZ(index, position.getY(index) ** 2 * bow + (turn - (cards - 1) / 2) * 0.12)
             uv.setXY(index, 0.02 + uv.getX(index) * 0.96, 0.004 + uv.getY(index) * 0.98)
         }
-        if (splay) card.scale(0.6, 1, 1).rotateX(splay * (0.6 + 0.8 * random())).rotateY(turn * Math.PI * 2 / cards + random() * 0.7)
+        if (splay) card.scale(0.6, 1, 1).rotateX(splay * (0.6 + 0.8 * random())).translate(0, 0, -0.2).rotateY(turn * Math.PI * 2 / cards + random() * 0.7)
         else card.rotateY(turn * Math.PI / cards + random() * 0.6)
         const normal = card.getAttribute('normal')
         for (let index = 0; index < normal.count; index += 1) normal.setXYZ(index, 0, 1, 0)

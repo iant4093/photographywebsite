@@ -585,7 +585,7 @@ function buildGrass(theme, quality) {
         if (blocked(x, z)) continue
         plant(x, z, index % 2 ? 0.75 + random() * 0.75 : 0.28 + random() * 0.25, 0.5 + random() * 0.35, pick(random, reeds))
     }
-    return { shapes: SEASON.snow ? [meadowTuft(5, 6, 0.26), meadowTuft(6, 5, 0.34)] : [meadowTuft(5), meadowTuft(6)], items }
+    return { shapes: SEASON.snow ? [meadowTuft(5, 4, 0.26), meadowTuft(6, 3, 0.32)] : [meadowTuft(5), meadowTuft(6)], items }
 }
 
 function Grass({ theme, quality }) {
