@@ -56,6 +56,36 @@ export function reportMuseumCompany(id, world, kind, x, y, z, yaw, speed, emote,
     entry.at = now
 }
 
+// Everybody but the cat who is in `world` just now, into `out`.
+export function museumPeople(world, now, out = []) {
+    out.length = 0
+    for (const other of everyone.values()) if (other.kind !== 'cat' && other.world === world && now - other.at < 600) out.push(other)
+    return out
+}
+
+// What everybody else knows the player by: so that what goes by who somebody
+// is (whom the cat takes to) comes out the same on this page as on theirs.
+export function nameMuseumPlayer(id) {
+    const player = everyone.get('player')
+    if (player && id && player.name !== id) {
+        player.name = id
+        player.seed = museumAvatarSeed(id)
+    }
+}
+
+// The cat, when it is being stroked and `id` at (x, z) is the one nearest to
+// it: theirs is the hand. `art` is its back.
+export function museumStroking(id, world, x, z, now) {
+    const cat = everyone.get('museum-cat')
+    if (!cat?.art || cat.world !== world || now - cat.at > 300) return null
+    const mine = Math.hypot(cat.x - x, cat.z - z)
+    if (mine > 1.25) return null
+    for (const other of everyone.values()) {
+        if (other !== cat && other.id !== id && other.world === world && now - other.at < 600 && Math.hypot(cat.x - other.x, cat.z - other.z) < mine - 0.02) return null
+    }
+    return cat
+}
+
 export function leaveMuseumCompany(id) {
     everyone.delete(id)
 }

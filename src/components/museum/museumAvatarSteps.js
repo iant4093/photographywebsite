@@ -32,6 +32,8 @@ export const MUSEUM_AVATAR_STEPS = Object.freeze({
     lift: 0.055,
     heelOff: 0.5,
     toeUp: 0.16,
+    // How far the heel is behind the ankle (m).
+    heel: 0.055,
     // The hips go over the standing foot (m) and dip into the step.
     shift: 0.034,
     dip: 0.012,
@@ -96,7 +98,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         // Where it is: planted (on its ball or its heel), stepping, or swinging with the clip.
         placed: new Vector3(), pin: new Vector3(), onBall: true, facing: 0, planted: true, tired: false, hop: 0,
         from: new Vector3(), fromFacing: 0, step: 1, reached: 1, duration: config.duration, brace: 0,
-        away: 0, turned: 0, under: 0,
+        away: 0, turned: 0, under: 0, cleared: 0,
         // What was drawn last, eased out of when the rules change.
         drawnY: 0, drawnSole: new Quaternion(), carry: 0, goal: new Vector3(),
     }))
@@ -121,6 +123,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             pose.orientation(foot.foot, foot.restSole)
             pose.position(foot.toe, foot.restToe).sub(foot.restAnkle)
             foot.restHeading = Math.atan2(foot.restToe.x, foot.restToe.z)
+            foot.fromRest = foot.restSole.clone().invert()
             foot.restToe.applyAxisAngle(up, -foot.restHeading)
             foot.length = pose.position(foot.thigh).distanceTo(pose.position(foot.knee)) + pose.position(foot.knee).distanceTo(foot.restAnkle)
         }
@@ -141,6 +144,15 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
     let last = 1
     let drop = 0
     let rise = 0
+
+    // Which way a shoe points, in the rig, from its line across: that holds at any
+    // pitch. (From heel to toe, one kicked up behind and hanging straight down
+    // points nowhere, and the next moment backwards: the foot spun round and back.)
+    function pointing(foot) {
+        turn.copy(foot.sole).multiply(foot.fromRest)
+        point.set(Math.cos(foot.restHeading), 0, -Math.sin(foot.restHeading)).applyQuaternion(turn)
+        return Math.atan2(-point.z, point.x)
+    }
 
     // Where the pose has this foot, in the rig and on the gallery's floor.
     function read(foot, lead) {
@@ -170,12 +182,12 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             foot.ankle.add(point)
             foot.ball.add(point)
             // Set down flat, not rolled from heel to toe.
-            turn.setFromAxisAngle(up, Math.atan2(foot.ball.x - foot.ankle.x, foot.ball.z - foot.ankle.z) - foot.restHeading).multiply(foot.restSole)
+            turn.setFromAxisAngle(up, pointing(foot) - foot.restHeading).multiply(foot.restSole)
             foot.sole.slerp(turn, 0.75 * Math.abs(sine) * own)
         }
         foot.wanted.copy(foot.ankle).applyMatrix4(scene.matrixWorld)
         foot.wantedBall.copy(foot.ball).applyMatrix4(scene.matrixWorld)
-        foot.heading = Math.atan2(foot.wantedBall.x - foot.wanted.x, foot.wantedBall.z - foot.wanted.z)
+        foot.heading = wrap(pointing(foot) + lead.yaw)
         // Out of a stride, the feet come home to the standing pose.
         const eased = smoothstep(lead.still, 0.6, 1)
         foot.home.copy(foot.restAnkle).applyMatrix4(scene.matrixWorld).lerp(foot.wanted, eased)
@@ -184,6 +196,20 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         foot.home.z += lead.z + foot.brace * lead.aheadZ
         foot.away = Math.hypot(foot.home.x - foot.placed.x, foot.home.z - foot.placed.z)
         foot.turned = wrap(foot.homeHeading - foot.facing)
+    }
+
+    // The heel up by `pitch` about the ball: how much higher the ankle is (`rolled`),
+    // and `share` of how much further on.
+    let rolled = 0
+    function peel(foot, pitch, facing, share) {
+        const back = foot.restToe.z
+        const high = -foot.restToe.y
+        const swung = Math.atan2(high, back) + pitch
+        const length = Math.hypot(back, high)
+        rolled = length * Math.sin(swung) - high
+        const forward = (back - length * Math.cos(swung)) * share
+        goal.x += forward * Math.sin(facing)
+        goal.z += forward * Math.cos(facing)
     }
 
     const astray = foot => Math.hypot(foot.wanted.x - foot.placed.x, foot.wanted.z - foot.placed.z) > config.lost
@@ -228,8 +254,11 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             foot.carry = 1
             foot.step = 1
             foot.brace = 0
-            foot.tired = false
+            // One caught just as it was being picked up goes on up from there, and
+            // over to where the stride wants it once it is clear of the floor.
+            foot.tired = !foot.planted
             if (foot.planted) pin(foot, ballUp(foot) <= heelUp(foot))
+            else foot.hop = foot.cleared
         }
     }
 
@@ -286,7 +315,8 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         foot.step = Math.min(1, foot.step + delta / foot.duration)
         // Lands where the body will want it by then, not where that was.
         // It gets there while still in the air and comes straight down.
-        const t = smootherstep(foot.step, 0.05, 0.84)
+        // (Not before the heel has come up, nor after the shoe is down.)
+        const t = smootherstep(foot.step, 0.12, 0.86)
         if (t < 1 || foot.reached < 1) {
             foot.placed.lerpVectors(foot.from, foot.home, t)
             foot.facing = foot.fromFacing + wrap(foot.homeHeading - foot.fromFacing) * t
@@ -416,7 +446,9 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
                 foot.under = foot.planted ? under : damp(foot.under, under, under > foot.under ? 30 : 12, delta)
                 uneven ||= Math.abs(foot.under) > 0.001
             }
-            const quiet = !uneven && state.standing && state.stepping < 0 && standing > 0.995 && Math.abs(sunk) + drop < 0.0005
+            // (Nor while the hips are held up over straight legs: let go of for a frame
+            // and taken up again, somebody standing still twitched by a hand's breadth.)
+            const quiet = !uneven && state.standing && state.stepping < 0 && standing > 0.995 && Math.abs(sunk) + drop + rise < 0.0005
             if (quiet && !standsTall && state.slip < 0.0015 && feet.every(atRest)) return
 
             applied = true
@@ -454,21 +486,22 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
                 if (state.standing && foot.step < 1) {
                     const s = foot.step
                     const reach = clamp(Math.hypot(foot.home.x - foot.from.x, foot.home.z - foot.from.z) / 0.25 + Math.abs(wrap(foot.homeHeading - foot.fromFacing)) * 0.8, 0.35, 2.3)
-                    height += config.lift * reach * Math.sin(Math.PI * s) / standScale
-                    pitch = config.heelOff * reach * smoothstep(s, 0, 0.2) * (1 - smoothstep(s, 0.25, 0.65))
+                    pitch = config.heelOff * reach * smoothstep(s, 0, 0.32) * (1 - smoothstep(s, 0.34, 0.74))
                         - config.toeUp * reach * smoothstep(s, 0.5, 0.75) * (1 - smoothstep(s, 0.8, 1))
+                    // Whichever end of the shoe is lower clears the floor by the
+                    // arc: the heel peels off about a ball that stays where it is,
+                    // and nothing is dragged along.
+                    foot.cleared = config.lift * reach * Math.sin(Math.PI * smoothstep(s, 0.06, 1))
+                    height += foot.cleared / standScale
+                    if (pitch > 0) peel(foot, pitch, facing, 1 - foot.reached)
+                    else rolled = Math.sin(-pitch) * config.heel / standScale
+                    height += rolled
                 } else if (state.standing) {
                     // Left behind by the body, the heel comes up about the ball.
                     const behind = (foot.restAnkle.z - goal.z) * standScale
                     pitch = 0.75 * smoothstep(behind, 0.1, 0.5) * (1 - upright)
-                    const back = foot.restToe.z
-                    const high = -foot.restToe.y
-                    const swung = Math.atan2(high, back) + pitch
-                    const length = Math.hypot(back, high)
-                    height += length * Math.sin(swung) - high
-                    const forward = back - length * Math.cos(swung)
-                    goal.x += forward * Math.sin(facing)
-                    goal.z += forward * Math.cos(facing)
+                    peel(foot, pitch, facing, 1)
+                    height += rolled
                 }
                 if (pitch) {
                     // Peel about the shoe's own side-to-side line.

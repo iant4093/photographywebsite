@@ -7,6 +7,7 @@ import { museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museu
 import { museumGroundHeight } from './museumAvatarDoorway'
 import { mergeMuseumPlacedParts } from './museumHallFinish'
 import { museumWheelchairFlameMaterial, museumWheelchairMaterials } from './museumWheelchairMaterials'
+import { useOneShaderPage, wearOneShader } from './museumOneShader'
 import { createMuseumRiderDrive, museumRiderView } from './museumRiderDrive'
 import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, HANDS, LEGS, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED, PLAIN,
     REAR_WHEEL_AT, REAR_WHEELS, ROCKETS, SEAT, SHOES, SIDES } from './museumWheelchairModel'
@@ -50,8 +51,8 @@ const SPARK_DOT = (() => {
     texture.needsUpdate = true
     return texture
 })()
-const SPARK = new THREE.PointsMaterial({ color: '#ffb347', size: 0.05, map: SPARK_DOT, transparent: true, depthWrite: false,
-    blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true })
+const SPARK = wearOneShader(new THREE.PointsMaterial({ color: '#ffb347', size: 0.05, map: SPARK_DOT, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true }), 'museum-sparks')
 const SPARKS = 14
 const LAYERS = ['haze', 'plume', 'core', 'diamonds']
 
@@ -301,6 +302,7 @@ function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
 }
 
 export default function MuseumWheelchairs({ chairs, ride, world, visitorCollidersRef }) {
+    useOneShaderPage()
     return chairs.map(chair => <MuseumWheelchair key={chair.id} chair={chair} ride={ride} world={world}
         visitorCollidersRef={visitorCollidersRef} />)
 }

@@ -1,4 +1,6 @@
 import { CustomBlending, OneFactor, ZeroFactor, BufferAttribute, MathUtils, Matrix3, Matrix4, Quaternion, SkinnedMesh, Vector3, Vector4 } from 'three'
+import { museumMorphs } from './museumAvatarLook'
+import { wearOneShader } from './museumOneShader'
 
 const { clamp, smoothstep } = MathUtils
 const WEIGHTS = new WeakMap()
@@ -218,7 +220,6 @@ material.specularF90 *= 0.25;
     material.sheenColor *= hairShade * 0.45;
 #endif`)
     }
-    material.customProgramCacheKey = () => 'museum-hair-sway'
 }
 
 // Takes a mesh's points to where they stand in the pose it was bound in.
@@ -234,7 +235,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
     scene.traverse(object => {
         if (object.isSkinnedMesh && object.material?.transparent && /hair|opacity/i.test(`${object.name} ${object.material.name}`)) meshes.push(object)
     })
-    if (!head || !meshes.length) return { meshes: [], update() {}, reset() {}, dispose() {}, state: { swing: 0, trail: 0 } }
+    if (!head || !meshes.length) return { meshes: [], soften() {}, update() {}, reset() {}, dispose() {}, state: { swing: 0, trail: 0 } }
 
     scene.updateMatrixWorld(true)
     const headRest = head.getWorldQuaternion(new Quaternion())
@@ -260,6 +261,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
         mesh.material.forceSinglePass = true
         mesh.material.alphaTest = .004
         sway(mesh.material, uniforms)
+        wearOneShader(mesh.material, 'museum-hair-sway', museumMorphs(mesh.geometry))
         materials.push(mesh.material)
         // Draw the solid core of the cards first with depth, then the soft
         // edges blended on top, so near strands hide the ones behind them.
@@ -272,6 +274,7 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
         core.blendSrc = OneFactor
         core.blendDst = ZeroFactor
         sway(core, uniforms)
+        wearOneShader(core, 'museum-hair-sway', museumMorphs(mesh.geometry))
         const solid = new SkinnedMesh(mesh.geometry, core)
         solid.name = `${mesh.name}-core`
         solid.bind(mesh.skeleton, mesh.bindMatrix)
@@ -395,6 +398,11 @@ export function createMuseumHairMotion(scene, bones, { seed = 0 } = {}) {
                 // Up to FLUTTER metres at the very ends, in the mesh's own units.
                 uniforms.hairFlutter.value.set(FLUTTER * long * flutter / scale, clock, scale)
             }
+        },
+        // The soft edges round the solid core of the hair: a second draw of all of
+        // it, for less than a pixel from across a room.
+        soften(shown) {
+            for (const mesh of meshes) mesh.visible = shown
         },
         dispose() {
             materials.forEach(material => material.dispose())

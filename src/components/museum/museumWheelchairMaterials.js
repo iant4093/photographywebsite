@@ -5,6 +5,7 @@
 // program. Painted once, on first use, from a few hundred vector strokes
 // (no per-pixel loops), and shared by every chair.
 import * as THREE from 'three'
+import { wearOneShader } from './museumOneShader'
 
 function seeded(seed) {
     let state = (Math.imul(seed, 2654435761) >>> 0) || 1
@@ -424,6 +425,8 @@ export function museumWheelchairMaterials() {
         rubber: material(paintRubber, paintRubberSurface, 256, { color: '#ffffff', bump: 1.6, fallbackRoughness: 0.85, fallbackMetalness: 0 }),
         pack: material(paintPack, paintPackSurface, 512, { color: '#ffffff', bump: 0.6, fallbackRoughness: 0.35, fallbackMetalness: 0.2 }),
     }
+    // Every visitor carries a chair about, folded away, into whatever room they go.
+    for (const finish of Object.values(materials)) wearOneShader(finish, 'museum-chair')
     return materials
 }
 
@@ -460,9 +463,9 @@ const FLAME_FRAGMENT = /* glsl */`
     }
 `
 export function museumWheelchairFlameMaterial() {
-    return new THREE.ShaderMaterial({
+    return wearOneShader(new THREE.ShaderMaterial({
         vertexShader: FLAME_VERTEX, fragmentShader: FLAME_FRAGMENT, vertexColors: true,
         uniforms: { opacity: { value: 0 }, time: { value: 0 } },
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false,
-    })
+    }), 'museum-flame')
 }

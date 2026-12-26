@@ -82,6 +82,7 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
     let until = 0
     let applied = false
     let strength = 0
+    let letting = 0
     let lead = habits.lead
     let words = 0
     let gestures = null
@@ -122,7 +123,9 @@ export function createMuseumAvatarPostures(pose, bones, standScale, seed = 0, { 
                 next = Math.max(next, 1 + 2.4 * random() * habits.patience)
                 if (current && !leaving) leaving = true
             } else clock += delta
-            strength = damp(strength, amount, amount < strength ? 14 : 5, delta)
+            // (A hand on its way up is not snatched back: it stops, and then falls.)
+            letting = amount < strength - 0.01 ? letting + delta : 0
+            strength = damp(strength, amount, amount < strength ? 1 + 10 * smootherstep(letting, 0, 0.2) : 5, delta)
             if (want && current && state.name !== want) leaving = true
             if (!current && amount >= 0.5 && (want || clock > next)) {
                 state.name = want ?? choose()
