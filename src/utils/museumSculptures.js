@@ -1,12 +1,9 @@
-import * as THREE from 'three'
-
 // The figures on the plinths, modelled as clay is: limbs, muscles and folds
 // are simple solids melted into one another (a distance field), and the skin is
 // drawn over the lot. Bronze is dark in its hollows and rubbed bright where it
-// stands proud; marble gathers a little dust in its folds. Built once each, and
-// ahead of time when the page is idle.
+// stands proud; marble gathers a little dust in its folds. Plain numbers only: a
+// worker models them (museumFigures.js), away from the page.
 
-const V = THREE.Vector3
 const mix = (a, b, t) => a + (b - a) * t
 const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value))
 const smooth = (low, high, value) => { const t = clamp((value - low) / (high - low)); return t * t * (3 - 2 * t) }
@@ -217,39 +214,33 @@ const TONES = {
     brass: { hollow: [0.055, 0.075, 0.05], body: [0.30, 0.17, 0.075], proud: [1.55, 0.92, 0.38] },
     ceramic: { hollow: [0.46, 0.38, 0.29], body: [0.90, 0.86, 0.78], proud: [1.12, 1.09, 1.02] },
 }
-export function createMuseumFigure(name, plain = false) {
+// The corners of a figure's faces: { positions, normals, tones }, and its `rods`
+// [x, y, z, x, y, z, radius], left for the page to turn.
+export function shapeMuseumFigure(name, plain = false) {
     const { field, box, cell, scale, shift = 0, rods = [], surface } = FIGURES[name]
     const { points, faces } = skin(field, box, cell * (plain ? 3.2 : 1))
     const { hollow, body, proud } = TONES[surface]
     const dressed = points.map(([x, y, z]) => {
         const e = 0.004
-        const normal = new V(field(x + e, y, z) - field(x - e, y, z), field(x, y + e, z) - field(x, y - e, z), field(x, y, z + e) - field(x, y, z - e)).normalize()
+        let [nx, ny, nz] = [field(x + e, y, z) - field(x - e, y, z), field(x, y + e, z) - field(x, y - e, z), field(x, y, z + e) - field(x, y, z - e)]
+        const long = Math.hypot(nx, ny, nz) || 1
+        nx /= long; ny /= long; nz /= long
         // How open it is to the room, and how little there is behind it.
-        const open = clamp(field(x + normal.x * 0.04, y + normal.y * 0.04, z + normal.z * 0.04) / 0.04)
-        const thin = 1 - clamp(-field(x - normal.x * 0.022, y - normal.y * 0.022, z - normal.z * 0.022) / 0.022)
-        const rubbed = smooth(0.12, 0.62, thin) * open * (0.65 + 0.35 * clamp(normal.y + 0.6))
+        const open = clamp(field(x + nx * 0.04, y + ny * 0.04, z + nz * 0.04) / 0.04)
+        const thin = 1 - clamp(-field(x - nx * 0.022, y - ny * 0.022, z - nz * 0.022) / 0.022)
+        const rubbed = smooth(0.12, 0.62, thin) * open * (0.65 + 0.35 * clamp(ny + 0.6))
         const shade = smooth(0.25, 1, open)
-        return { at: new V(x * scale + shift, y * scale, z * scale), normal, tone: hollow.map((value, axis) => mix(mix(value, body[axis], shade), proud[axis], rubbed * 0.62)) }
+        return [x * scale + shift, y * scale, z * scale, nx, ny, nz, ...hollow.map((value, axis) => mix(mix(value, body[axis], shade), proud[axis], rubbed * 0.62))]
     })
-    const [positions, normals, tones] = [[], [], []]
-    for (const index of faces) {
-        const { at, normal, tone } = dressed[index]
-        positions.push(at.x, at.y, at.z)
-        normals.push(normal.x, normal.y, normal.z)
-        tones.push(...tone)
-    }
-    for (const [ax, ay, az, bx, by, bz, r] of rods) {
-        const [a, b] = [new V(ax * scale + shift, ay * scale, az * scale), new V(bx * scale + shift, by * scale, bz * scale)]
-        const rod = new THREE.CylinderGeometry(r * scale * 0.8, r * scale, a.distanceTo(b), plain ? 3 : 6, 1).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new V(0, 1, 0), b.clone().sub(a).normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2).toNonIndexed()
-        positions.push(...rod.getAttribute('position').array)
-        normals.push(...rod.getAttribute('normal').array)
-        for (let index = 0; index < rod.getAttribute('position').count; index += 1) tones.push(...body.map((value, axis) => mix(value, proud[axis], 0.35)))
-        rod.dispose()
-    }
-    const geometry = new THREE.BufferGeometry()
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(positions.length / 3 * 2), 2))
-    geometry.setAttribute('tone', new THREE.Float32BufferAttribute(tones, 3))
-    return geometry
+    const [positions, normals, tones] = [0, 1, 2].map(() => new Float32Array(faces.length * 3))
+    faces.forEach((index, corner) => {
+        const point = dressed[index]
+        for (let axis = 0; axis < 3; axis += 1) {
+            positions[corner * 3 + axis] = point[axis]
+            normals[corner * 3 + axis] = point[3 + axis]
+            tones[corner * 3 + axis] = point[6 + axis]
+        }
+    })
+    return { positions, normals, tones, rods: rods.map(([ax, ay, az, bx, by, bz, r]) => [ax * scale + shift, ay * scale, az * scale, bx * scale + shift, by * scale, bz * scale, r * scale]),
+        rodTone: body.map((value, axis) => mix(value, proud[axis], 0.35)) }
 }

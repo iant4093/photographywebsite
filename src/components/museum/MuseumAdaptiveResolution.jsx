@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { createMuseumResolutionController, museumResolutionProfile } from '../../utils/museumResolution'
+import { createMuseumResolutionController, museumSharpness, museumResolutionProfile } from '../../utils/museumResolution'
 import { museumFrameWork } from '../../utils/museumFrameDriver'
 import { disableMuseumGpuTimer, enableMuseumGpuTimer, museumGpuTimer } from '../../utils/museumGpuTimer'
 
@@ -46,6 +46,17 @@ export default function MuseumAdaptiveResolution({ enabled, touchMode = true, fi
         onDprChange(dpr)
         requestFrames(2)
     }, [controller, onDprChange, requestFrames, setDpr])
+
+    useLayoutEffect(() => {
+        const settle = value => {
+            const dpr = controller.settle(value)
+            setDpr(dpr)
+            onDprChange(dpr)
+        }
+        // A new controller (the window was resized) keeps to the rule, at the ratio it has.
+        if (museumSharpness.measured) settle(controller.snapshot().dpr)
+        return museumSharpness.subscribe(settle)
+    }, [controller, onDprChange, setDpr])
 
     useEffect(() => {
         controller.reset()
