@@ -1,3 +1,4 @@
+import { ALBUM_PHOTO_KEY, joinsOneFlat, PRINT_RIPPLE_KEY } from './museumOneFlat'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -123,10 +124,10 @@ function PrintSurface({ texture, width, height, ripple }) {
     const prepare = useCallback(shader => {
         if (ripple) applyPaintingRipple(shader, ripple, width / height)
     }, [ripple, width, height])
-    return <mesh position={[0, 0, 0.052]}>
+    return <mesh ref={joinsOneFlat} position={[0, 0, 0.052]}>
         <planeGeometry args={[width, height]} />
         <meshBasicMaterial map={texture} toneMapped={false} onBeforeCompile={prepare}
-            customProgramCacheKey={() => ripple ? 'museum-print-ripple' : 'album-photo'} />
+            customProgramCacheKey={ripple ? PRINT_RIPPLE_KEY : ALBUM_PHOTO_KEY} />
     </mesh>
 }
 

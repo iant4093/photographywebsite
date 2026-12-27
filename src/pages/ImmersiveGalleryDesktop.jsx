@@ -88,6 +88,8 @@ import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
+import { museumMoved } from '../utils/museumStill'
+import { ARTWORK_BLEND_KEY, joinsOneFlat, PRINT_RIPPLE_KEY } from '../components/museum/museumOneFlat'
 import { loadMuseumFigures } from '../utils/museumFigures'
 import { museumFirstView, museumPartOfScene } from '../utils/museumFirstView'
 import { MUSEUM_EVEN_GLOSS, shareRepeatPrograms } from '../utils/museumRepeats'
@@ -2953,7 +2955,7 @@ function DetailPaintingStandIn() {
     }, [])
     return <mesh position={NO_PAINTING.position} ref={mesh => { if (mesh) mesh.layers.mask = 0 }}>
         <primitive object={MUSEUM_ARTWORK_PLANE_GEOMETRY} attach="geometry" />
-        <meshBasicMaterial map={artworkDot()} onBeforeCompile={prepareMaterial} customProgramCacheKey={() => 'museum-artwork-blend-v1'}
+        <meshBasicMaterial map={artworkDot()} onBeforeCompile={prepareMaterial} customProgramCacheKey={ARTWORK_BLEND_KEY}
             toneMapped={false} transparent depthWrite={false} opacity={0} />
     </mesh>
 }
@@ -2996,7 +2998,7 @@ function BasePainting({ painting, active, priority, onTextureReady, onTexturePen
                 <meshBasicMaterial
                     map={displayedBaseTexture ?? artworkDot()}
                     onBeforeCompile={prepareMaterial}
-                    customProgramCacheKey={() => 'museum-print-ripple'}
+                    customProgramCacheKey={PRINT_RIPPLE_KEY}
                     color="#ffffff"
                     toneMapped={false}
                     transparent
@@ -3097,13 +3099,13 @@ function DetailPainting({ painting, targetWidth }) {
             rotation={[0, painting.rotationY, 0]}
             scale={painting.scale || [1, 1, 1]}
         >
-            <mesh position={[0, 0, MUSEUM_ARTWORK_SURFACES.detail]} renderOrder={4}>
+            <mesh ref={joinsOneFlat} position={[0, 0, MUSEUM_ARTWORK_SURFACES.detail]} renderOrder={4}>
                 <primitive object={MUSEUM_ARTWORK_PLANE_GEOMETRY} attach="geometry" />
                 <meshBasicMaterial
                     ref={detailMaterial}
                     map={displayTexture}
                     onBeforeCompile={prepareMaterial}
-                    customProgramCacheKey={() => 'museum-artwork-blend-v1'}
+                    customProgramCacheKey={ARTWORK_BLEND_KEY}
                     color="#ffffff"
                     toneMapped={false}
                     transparent
@@ -6344,7 +6346,10 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     useFrame((_, delta) => {
         const pose = lastPose.current
         pose.still += delta
-        if (Math.abs(pose.look.dot(camera.quaternion)) < 1 - 1e-7 || pose.at.distanceToSquared(camera.position) > 1e-6) pose.still = 0
+        const [turned, went] = [1 - Math.abs(pose.look.dot(camera.quaternion)), pose.at.distanceToSquared(camera.position)]
+        if (turned > 1e-7 || went > 1e-6) pose.still = 0
+        // (A hand resting on the mouse is not moving.)
+        if (turned > 1e-6 || went > 4e-6) museumMoved()
         pose.look.copy(camera.quaternion)
         pose.at.copy(camera.position)
         if (!pendingRoomWarmup.current) return

@@ -98,6 +98,14 @@ function wearOneFlat(material, kind) {
     material.needsUpdate = true
 }
 
+// For what joins a scene that has been through this already: as a `ref`, so that it
+// wears the shader that is there before it is first drawn.
+export const joinsOneFlat = mesh => { if (mesh) shareOneFlat(mesh) }
+// (Always the same functions: fiber puts a new one back over what is worn.)
+export const PRINT_RIPPLE_KEY = () => 'museum-print-ripple'
+export const ARTWORK_BLEND_KEY = () => 'museum-artwork-blend-v1'
+export const ALBUM_PHOTO_KEY = () => 'album-photo'
+
 export function shareOneFlat(scene) {
     const wearers = new Map()
     scene.traverse(object => {

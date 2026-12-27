@@ -1,3 +1,5 @@
+import { museumStillMoment } from '../../../../utils/museumStill'
+
 // Heavy scenery (hundreds of grass blades, merged trees, shaped rocks) takes
 // tens of milliseconds to build: too long for the frame a visitor steps into a
 // room on. A theme builds such pieces through `prebuilt`, once per key, and
@@ -10,18 +12,29 @@ export function prebuilt(key, build) {
     return built.get(key)
 }
 
-// Each task runs in its own idle slot, so none of them is a long frame either.
+// Each task runs in its own idle slot, and while the visitor stands still (or
+// has not for a long time): the largest take several frames. Those of the room
+// asked for last come first: that is the print they stopped at.
+const PATIENCE_MS = 6000
+const queue = []
+let running = false
 export function prebuildWhenIdle(tasks) {
     if (typeof window === 'undefined') return
+    queue.unshift(...tasks)
+    if (running) return
+    running = true
     const idle = window.requestIdleCallback
         ? callback => window.requestIdleCallback(callback, { timeout: 4000 })
         : callback => window.setTimeout(callback, 300)
-    const queue = [...tasks]
     const next = () => {
-        const task = queue.shift()
-        if (!task) return
-        try { task() } catch { /* built on demand instead */ }
-        idle(next)
+        if (!queue.length) {
+            running = false
+            return
+        }
+        void museumStillMoment({ patience: PATIENCE_MS }).then(() => {
+            try { queue.shift()?.() } catch { /* built on demand instead */ }
+            idle(next)
+        })
     }
     idle(next)
 }
