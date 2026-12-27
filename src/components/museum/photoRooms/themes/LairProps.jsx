@@ -37,7 +37,7 @@ export function CommandChair({ scope, active, position, rotation = 0, alarm }) {
     const materials = useMemo(() => {
         const grain = leatherTexture()
         return {
-            leather: new THREE.MeshPhysicalMaterial({ map: grain, ...reliefMaps(grain, { strength: 1.4, roughness: [0.62, 0.42] }), clearcoat: 0.45, clearcoatRoughness: 0.45 }),
+            leather: new THREE.MeshPhysicalMaterial({ map: grain, ...reliefMaps(grain, { strength: 1.4, roughness: 0.61 }), clearcoat: 0.45, clearcoatRoughness: 0.45 }),
             button: new THREE.MeshPhysicalMaterial({ color: '#3a080a', roughness: 0.35, clearcoat: 0.6 }),
             // Polished chrome with fine swirl marks; the dark parts satin plastic, scuffed. (Local: the seat spins.)
             chrome: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#d4d8dc', metalness: 1, roughness: 0.16 }), 'brushedMetal', { local: true, scale: 10, roughness: [0.7, 1.6] }),
@@ -145,7 +145,7 @@ export function AmmoCrates({ crates, position }) {
         const decal = (lines, key) => new THREE.MeshStandardMaterial({ map: stencilTexture(key, lines), transparent: true, alphaTest: 0.3, roughness: 0.8,
             polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false })
         return {
-            body: new THREE.MeshStandardMaterial({ map: drab, ...reliefMaps(drab, { strength: 1.6, roughness: [0.8, 0.55] }), metalness: 0.35 }),
+            body: new THREE.MeshStandardMaterial({ map: drab, ...reliefMaps(drab, { strength: 1.6, roughness: 0.78 }), metalness: 0.35 }),
             // Corner caps and hasps: olive paint, chipped to steel and edged with rust.
             trim: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#4a5236', metalness: 0.5, roughness: 0.5 }), 'paintedMetal', { scale: 8 }),
             decals: [decal([['AMMUNITION', 0.42], ['LOT 7-44  ·  HANDLE WITH CARE', 0.2]], 'ammo'),

@@ -338,7 +338,7 @@ function seabedGeometry(count) {
 
 function causticSand() {
     const map = sandTexture()
-    const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.6, roughness: [0.94, 0.88] }), emissive: '#ffffff', emissiveIntensity: 1 })
+    const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.6, roughness: 0.91 }), emissive: '#ffffff', emissiveIntensity: 1 })
     // ReefLife: how strong the sun's caustics are (the time of day, a sunburst)
     // and how far they have turned to glowing plankton.
     material.userData.light = { value: 1 }
@@ -458,7 +458,7 @@ function Dome() {
     useFrame(({ clock }) => { glass.uniforms.time.value = clock.elapsedTime })
     const brass = useMemo(() => {
         const map = brassTexture([10, 1])
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.6, roughness: [0.55, 0.3] }), metalness: 0.5, color: '#f0d8a0',
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.6, roughness: 0.5 }), metalness: 0.5, color: '#f0d8a0',
             emissive: '#4a3414', emissiveIntensity: 0.45 })
     }, [])
     const footing = useMemo(() => {
@@ -667,7 +667,7 @@ function Corals({ quality, planters }) {
         const brain = brainTexture()
         const fan = fanTexture()
         return {
-            brain: new THREE.MeshStandardMaterial({ map: brain, ...reliefMaps(brain, { strength: 2.2, roughness: [0.9, 0.6] }) }),
+            brain: new THREE.MeshStandardMaterial({ map: brain, ...reliefMaps(brain, { strength: 2.2, roughness: 0.71 }) }),
             // Coral: polyp pits and a chalky, mottled skin.
             solid: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, emissive: '#1a1020', emissiveIntensity: 0.3 }), 'stone', CORAL),
             fan: swayMaterial({ map: fan, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.7 }, { amount: 0.3, speed: 0.6 }),
@@ -1829,13 +1829,13 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
     useShaderTime([sand])
     const brass = useMemo(() => {
         const map = brassTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: [0.55, 0.28] }), metalness: 0.5, color: '#f6e0b0',
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: 0.49 }), metalness: 0.5, color: '#f6e0b0',
             emissive: '#4a3414', emissiveIntensity: 0.45 })
     }, [])
     const dark = useMemo(() => surfaceDetail(new THREE.MeshStandardMaterial({ color: '#1d2a30', metalness: 0.6, roughness: 0.5 }), 'seaworn', { chipColor: '#6a7a76' }), [])
     const wood = useMemo(() => {
         const map = woodTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: [0.9, 0.7] }) })
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.4, roughness: 0.88 }) })
     }, [])
     // Obstacles: 0-1 planters, 2 photo, 3 chest, 4 helmet, 5-6 benches, 7-10 the dome's corners.
     // The planters' rock mounds, shared by the rocks and the corals set on them.

@@ -2,7 +2,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { glowTexture, seeded, signTexture } from '../kit'
+import { glowTexture, seeded } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { fireMuseumFlash } from '../../museumEffects'
@@ -10,6 +10,7 @@ import { POWER, POWER_SECONDS, mainsLive, neonLevel, seconds } from './RooftopPo
 import { detailed } from './roomSurfaces'
 import { pointMaterial } from './pointLooks'
 import { filmMaterial } from './filmLooks'
+import { ROOF_SIGNS } from './rooftopSigns'
 
 // Things to do on the Neon Rooftop: flip the breaker by the hut door (the
 // roof's neon goes out sign by sign and stutters back), stomp in a puddle,
@@ -21,22 +22,6 @@ import { filmMaterial } from './filmLooks'
 // warm-up compiles them with everything else.
 
 // ----------------------------------------------------------------- breaker
-
-const breakerLabel = () => signTexture('roof-breaker-label', 256, 128, (context, width, height) => {
-    context.fillStyle = '#f2c230'
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#16140f'
-    context.fillRect(8, 8, width - 16, 6)
-    context.fillRect(8, height - 14, width - 16, 6)
-    // A lightning bolt and what it switches.
-    context.beginPath()
-    context.moveTo(52, 22); context.lineTo(30, 70); context.lineTo(48, 70); context.lineTo(36, 108); context.lineTo(74, 54); context.lineTo(54, 54); context.lineTo(68, 22)
-    context.fill()
-    context.font = 'bold 34px "Trebuchet MS", sans-serif'
-    context.textBaseline = 'middle'
-    context.fillText('ROOF', 92, 46)
-    context.fillText('NEON', 92, 86)
-})
 
 // The breaker box on the hut wall, and the circuit it drives: every frame
 // while it cycles it tells each powered part how lit to be, and keeps
@@ -91,7 +76,7 @@ export function Breaker({ grid, position, rotationY, world, scope, active }) {
     })
     return <group position={position} rotation={[0, rotationY, 0]}>
         <mesh material={steel} position={[0, 0, 0.06]}><boxGeometry args={[0.46, 0.62, 0.12]} /></mesh>
-        <mesh position={[0, 0.17, 0.122]}><planeGeometry args={[0.3, 0.15]} /><meshStandardMaterial map={breakerLabel()} roughness={0.6} /></mesh>
+        <mesh geometry={ROOF_SIGNS.plane('breaker', 0.3, 0.15)} position={[0, 0.17, 0.122]}><meshStandardMaterial map={ROOF_SIGNS.texture} roughness={0.6} /></mesh>
         <mesh position={[0, -0.08, 0.125]}><boxGeometry args={[0.07, 0.24, 0.01]} /><meshStandardMaterial color="#17181a" roughness={0.8} /></mesh>
         {/* The handle swings about a pivot in the slot: up is on. */}
         <group ref={lever} position={[0, -0.08, 0.13]} rotation={[-0.75, 0, 0]}>

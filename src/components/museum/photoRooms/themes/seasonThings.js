@@ -53,7 +53,8 @@ export function scarecrow(place) {
     return standing(parts, place)
 }
 
-// A garden umbrella in bands of two colours, `reach` across half of it, on a pole `height` tall.
+// A garden umbrella in bands of two colours, `reach` across half of it, on a
+// wooden pole `height` tall in a heavy foot (pale, it blazed under a lamp).
 export function parasol({ reach = 1.45, height = 2.45, colours = ['#e8483a', '#fff4e0'], ...place }) {
     const canopy = new THREE.ConeGeometry(reach, 0.5, 40, 3, true).toNonIndexed()
     const at = canopy.getAttribute('position')
@@ -83,16 +84,29 @@ export function parasol({ reach = 1.45, height = 2.45, colours = ['#e8483a', '#f
     }
     for (let index = 0; index < shade.array.length; index += 1) shade.array[index] *= 0.6
     under.computeVertexNormals()
-    return standing([canopy.translate(0, height, 0), under.translate(0, height - 0.012, 0), painted(new THREE.CylinderGeometry(0.024, 0.028, height + 0.25, 9).translate(0, (height + 0.25) / 2, 0), '#d8d4cc'),
+    return standing([canopy.translate(0, height, 0), under.translate(0, height - 0.012, 0), painted(new THREE.CylinderGeometry(0.024, 0.028, height + 0.25, 9).translate(0, (height + 0.25) / 2, 0), '#5a3a22'), painted(new THREE.CylinderGeometry(0.17, 0.2, 0.07, 18).translate(0, 0.035, 0), '#4a4c50'),
         painted(new THREE.SphereGeometry(0.05, 10, 8).translate(0, height + 0.29, 0), colours[0])], place)
 }
 
 // Tall flowers standing in a bed: { at: [x, y, z], height, colour }.
 export function sunflowers(items) {
+    // Seen from behind too, over a fence: petals and leaves have backs, and a green cup holds the head.
+    const petals = (height, back) => {
+        const face = new THREE.CircleGeometry(0.18, 32)
+        const at = face.getAttribute('position')
+        // Sixteen of them, pointed, tipped a little forward.
+        for (let index = 1; index < at.count; index += 1) at.setXYZ(index, ...[at.getX(index), at.getY(index)].map(value => value * (index % 2 ? 1 : 0.72)), index % 2 ? 0.03 : 0.014)
+        if (back) face.scale(1, 1, -1).rotateY(Math.PI)
+        face.computeVertexNormals()
+        return face.translate(0, height, back ? 0.026 : 0.028)
+    }
+    const leaf = (up, side, back) => new THREE.CircleGeometry(0.11, 6).rotateY(back ? Math.PI : 0).scale(1, 0.6, 1).rotateX(-0.9).translate(side * 0.1, up, 0.02)
+    const tone = height => (px, py) => 0.72 + 0.34 * Math.min(1, Math.hypot(px, py - height) / 0.17)
     return items.flatMap(({ at: [x, y, z], height, turn, colour = '#ffc21a' }) => standing([
         painted(new THREE.CylinderGeometry(0.012, 0.018, height, 5).translate(0, height / 2, 0), '#4a7a2a'),
-        ...[0.4, 0.62].map((up, index) => painted(new THREE.CircleGeometry(0.11, 6).scale(1, 0.6, 1).rotateX(-0.9).translate(index ? 0.1 : -0.1, height * up, 0.02), '#5a8a32')),
-        painted(new THREE.CircleGeometry(0.17, 18).translate(0, height, 0.03), colour, (px, py) => 0.72 + 0.34 * Math.abs(Math.sin(Math.atan2(py - height, px) * 8))),
-        painted(new THREE.SphereGeometry(0.075, 12, 8).scale(1, 1, 0.4).translate(0, height, 0.035), '#5a3416'),
+        ...[[0.4, -1], [0.62, 1]].flatMap(([up, side]) => [painted(leaf(height * up, side, false), '#5a8a32'), painted(leaf(height * up, side, true), '#4a7228')]),
+        painted(petals(height, false), colour, tone(height)), painted(petals(height, true), colour, (px, py) => 0.8 * tone(height)(px, py)),
+        painted(new THREE.SphereGeometry(0.078, 14, 5, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, 0.45).translate(0, height, 0.028), '#5a3416'),
+        painted(new THREE.ConeGeometry(0.075, 0.05, 9, 1, true).rotateX(-Math.PI / 2).translate(0, height, 0.003), '#4a7a2a'),
     ], { position: [x, y, z], turn }))
 }

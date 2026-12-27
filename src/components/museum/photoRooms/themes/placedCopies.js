@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 // A few copies of a light shape as one plain mesh, their places worked into it:
 // drawn as copies they would need a shader of their own of every material.
-const FEW = 18000
+const FEW = 20000
 
 export const placeOf = ({ position, rotation = [0, 0, 0], scale = 1 }) => new THREE.Matrix4().compose(new THREE.Vector3(...position),
     new THREE.Quaternion().setFromEuler(new THREE.Euler(...rotation)), Array.isArray(scale) ? new THREE.Vector3(...scale) : new THREE.Vector3(scale, scale, scale))

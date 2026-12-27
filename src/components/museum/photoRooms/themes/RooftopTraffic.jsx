@@ -9,6 +9,7 @@ import { prefersReducedMotion } from './roomLife'
 import { prebuilt } from './roomPrebuild'
 import { ROAD, trafficRuns } from './RooftopMotion'
 import { pointMaterial } from './pointLooks'
+import { townMaterial } from './rooftopTown'
 
 // The city keeps moving behind the billboard: an expressway on tall piers
 // threads between the towers, cars streaming both ways with their lamps on, an
@@ -110,34 +111,6 @@ function trainGeometry() {
     return add.build().p
 }
 
-// Along the road: `run` is { lane z, speed (its sign is the way it faces), where it starts, the length of its round }.
-const VEHICLE_VERTEX = /* glsl */`
-attribute vec4 run; attribute vec3 paint; uniform float time; uniform float day; uniform float still;
-varying vec3 vWorld; varying vec3 vNormalWorld; varying vec3 vColour;
-void main() {
-    // The road itself, in the same shader.
-    if (still > 0.5) {
-        vColour = color; vNormalWorld = normal;
-        vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
-        gl_Position = projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
-        return;
-    }
-    float way = sign(run.y);
-    float along = mod(run.z + time * run.y, run.w) - run.w * 0.5;
-    vec3 p = vec3(position.x * way, position.y, position.z * way);
-    // Up and down on its springs over the joints.
-    p.y += 0.03 * sin(along * 0.7 + run.z);
-    vWorld = (modelMatrix * vec4(p + vec3(along, 0.0, run.x), 1.0)).xyz;
-    vNormalWorld = vec3(normal.x * way, normal.y, normal.z * way);
-    // (White parts take the car's own paint.)
-    // By night the road's own lamps show it.
-    vColour = color * (min(color.r, min(color.g, color.b)) > 0.99 && color.r < 1.01 ? paint : vec3(1.0));
-    if (max(vColour.r, max(vColour.g, vColour.b)) < 1.2) vColour *= mix(3.2, 1.0, day) * (p.y > 1.0 ? 1.15 : 0.9);
-    vColour = max(vColour.r, max(vColour.g, vColour.b)) > 1.2 && color.r < 1.2 ? vColour / max(vColour.r, max(vColour.g, vColour.b)) * 1.19 : vColour;
-    // Off the ends of the road: gone.
-    gl_Position = abs(along) > ${ROAD.half.toFixed(1)} ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(vWorld, 1.0);
-}`
-
 const PAINTS = ['#c8ccd4', '#1c1e24', '#8a2a2a', '#2a4a7a', '#d8a82a', '#e8e6e0', '#4a5058', '#d8a82a']
 
 export function Expressway({ uniforms, fragment, quality }) {
@@ -171,8 +144,8 @@ export function Expressway({ uniforms, fragment, quality }) {
         const own = { ...uniforms, time: { value: 0 }, scale: { value: 400 } }
         return {
             own,
-            vehicle: new THREE.ShaderMaterial({ uniforms: { ...own, still: { value: 0 } }, vertexShader: VEHICLE_VERTEX, fragmentShader: fragment, vertexColors: true, fog: false }),
-            road: new THREE.ShaderMaterial({ uniforms: { ...own, still: { value: 1 } }, vertexShader: VEHICLE_VERTEX, fragmentShader: fragment, vertexColors: true, fog: false }),
+            vehicle: townMaterial(own, fragment, true),
+            road: townMaterial(own, fragment),
             halo: pointMaterial('traffic', { ...own, road: { value: ROAD.half } }, { blending: THREE.AdditiveBlending }),
         }
     }, [uniforms, fragment])

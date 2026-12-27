@@ -607,9 +607,9 @@ function materials() {
     const hazard = hazardTexture()
     const grate = grateTexture()
     shared = {
-        panel: new THREE.MeshStandardMaterial({ map: panel, ...reliefMaps(panel, { strength: 2.4, roughness: [0.7, 0.4] }), color: new THREE.Color(1.75, 1.8, 1.95), metalness: 0.35 }),
-        hazard: new THREE.MeshStandardMaterial({ map: hazard, ...reliefMaps(hazard, { strength: 1.2, roughness: [0.85, 0.55] }), metalness: 0.3 }),
-        grate: new THREE.MeshStandardMaterial({ map: grate, ...reliefMaps(grate, { strength: 3, roughness: [0.8, 0.45] }), metalness: 0.75 }),
+        panel: new THREE.MeshStandardMaterial({ map: panel, ...reliefMaps(panel, { strength: 2.4, roughness: 0.69 }), color: new THREE.Color(1.75, 1.8, 1.95), metalness: 0.35 }),
+        hazard: new THREE.MeshStandardMaterial({ map: hazard, ...reliefMaps(hazard, { strength: 1.2, roughness: 0.81 }), metalness: 0.3 }),
+        grate: new THREE.MeshStandardMaterial({ map: grate, ...reliefMaps(grate, { strength: 3, roughness: 0.79 }), metalness: 0.75 }),
         // Rails, flanges, the gantry: bare steel, scuffed and a little rusty.
         steel: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#72777f', metalness: 0.8, roughness: 0.38 }), 'bareMetal'),
         // Catwalks, trusses, kerbs and bezels: dark paint, chipped to the steel, grimy near the deck.
@@ -872,7 +872,7 @@ totalEmissiveRadiance += lavaTint * vec3(2.2, 0.62, 0.14) * diffuseColor.rgb * l
 function Cave({ theme, alarm, ambience }) {
     const { wall, ceiling, columnRock, hotRock, dripstone } = useMemo(() => {
         const rock = rockTexture()
-        const relief = reliefMaps(rock, { strength: 2.6, roughness: [0.92, 0.72] })
+        const relief = reliefMaps(rock, { strength: 2.6, roughness: 0.91 })
         const basalt = new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#7d716a', flatShading: true })
         return {
             hotRock: stoneSurface(hotRockMaterial(basalt), { scale: 1.8, cleft: 1, bump: 1.4, dark: '#5c4a42', light: '#d0b4a2' }),
@@ -1224,8 +1224,8 @@ function Silo({ quality, ambience }) {
         const concrete = concreteTexture()
         const rocket = rocketTexture()
         return {
-            shaft: new THREE.MeshStandardMaterial({ map: concrete, ...reliefMaps(concrete, { strength: 2.4, roughness: [0.95, 0.75] }), color: '#b0a8a0' }),
-            rocketMaterial: new THREE.MeshStandardMaterial({ map: rocket, ...reliefMaps(rocket, { strength: 0.8, roughness: [0.55, 0.35] }), metalness: 0.25 }),
+            shaft: new THREE.MeshStandardMaterial({ map: concrete, ...reliefMaps(concrete, { strength: 2.4, roughness: 0.94 }), color: '#b0a8a0' }),
+            rocketMaterial: new THREE.MeshStandardMaterial({ map: rocket, ...reliefMaps(rocket, { strength: 0.8, roughness: 0.45 }), metalness: 0.25 }),
         }
     }, [])
     const { steel, darkSteel, hazard, grate, warm, red } = materials()
@@ -1462,7 +1462,7 @@ function ServerRacks({ alarm }) {
     const { faceMaterial, lamps } = useMemo(() => {
         const face = rackTexture()
         return {
-            faceMaterial: new THREE.MeshStandardMaterial({ map: face, ...reliefMaps(face, { strength: 2, roughness: [0.6, 0.4] }), metalness: 0.35, color: '#e6ebf4' }),
+            faceMaterial: new THREE.MeshStandardMaterial({ map: face, ...reliefMaps(face, { strength: 2, roughness: 0.6 }), metalness: 0.35, color: '#e6ebf4' }),
             lamps: rackLampMaterial(),
         }
     }, [])
@@ -1764,7 +1764,7 @@ function BlastDoor() {
     const { darkSteel, steel, hazard, red, warm } = materials()
     const door = useMemo(() => {
         const texture = blastDoorTexture()
-        return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.2, roughness: [0.75, 0.42] }), metalness: 0.35 })
+        return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.2, roughness: 0.69 }), metalness: 0.35 })
     }, [])
     // Braces bolted across each leaf, and the rams that would drive them apart.
     const [braces, rams] = useMemo(() => [
