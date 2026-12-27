@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { COIN_SECONDS, COINS, FEED_SECONDS, slideCoin, stepTankFish, TANK, tankFish } from './ReefTouch'
+import { CHEST, hoardParts } from './ReefShapes'
 
 describe('feeding the aquarium', () => {
     it('brings every fish up to the surface and lets it sink back, never through the glass', () => {
@@ -33,6 +34,18 @@ describe('the chest’s coins', () => {
             expect(at.y).toBeLessThan(0.01)
             expect(Math.abs(euler.x) + Math.abs(euler.z)).toBeLessThan(0.01)
             expect(slideCoin(index, COIN_SECONDS + 1, at, euler)).toBe(0)
+        }
+    })
+})
+
+describe('the treasure chest', () => {
+    it('shuts over its hoard: nothing of it stands out through the lid', () => {
+        // (All but the pearls, which hang out over the brim.)
+        const { gold, rubies, emeralds } = hoardParts()
+        for (const { attributes: { position } } of [gold, rubies, emeralds]) for (let at = 0; at < position.count; at += 1) {
+            // Shut, the lid is half a barrel lying along the chest, in eighteen flat boards.
+            const above = position.getY(at) - CHEST.height
+            if (above > 0) expect(Math.hypot(above, position.getZ(at))).toBeLessThan(CHEST.depth / 2 * Math.cos(Math.PI / 36))
         }
     })
 })

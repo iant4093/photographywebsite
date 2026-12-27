@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { seeded } from '../kit'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { clearOfGlass, CRABS, createSchool, GLASS, mantaPath, pose, stepSchool, WHALE_ROUTE } from './ReefSwim'
+import { FAR_FISH, FISH } from './ReefCreatures'
 
 const inGlass = (x, y, z) => Math.hypot(x / GLASS.rx, Math.max(0, y) / GLASS.ry, (z - GLASS.z) / GLASS.rz)
 
@@ -96,5 +97,17 @@ describe('a school with a visitor at the glass', () => {
     })
     it('sends its bolder fish in to look at one who stands still', () => {
         expect(nearest({ ...at, reach: 0, lure: 1 })).toBeLessThan(ignored - 0.4)
+    })
+})
+
+describe('fish out beyond the glass', () => {
+    it('are the same fish in far fewer triangles', () => {
+        for (const kind of Object.keys(FISH)) {
+            const [near, far] = [FISH[kind](), FAR_FISH[kind]()]
+            const triangles = geometry => (geometry.index?.count ?? geometry.getAttribute('position').count) / 3
+            expect(triangles(far)).toBeLessThan(triangles(near) * 0.72)
+            for (const geometry of [near, far]) geometry.computeBoundingBox()
+            for (const axis of ['x', 'y', 'z']) for (const end of ['min', 'max']) expect(far.boundingBox[end][axis]).toBeCloseTo(near.boundingBox[end][axis], 1)
+        }
     })
 })

@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { Instances, seeded, useTime } from '../kit'
+import { placed, placeOf } from './placedCopies'
 import { specksMaterial } from './roomPoints'
 
 // Repeated pieces and specks of dust for the lair, the reef and the starship,
@@ -12,6 +13,13 @@ const painted = new WeakMap()
 function withColours(items) {
     if (!painted.has(items)) painted.set(items, items.map(item => (item.color ? item : { ...item, color: '#ffffff' })))
     return painted.get(items)
+}
+// Copies that stay where they are put, as one plain mesh: they wear the shader
+// the room's plain things do, and need none for being repeated.
+export function Settled({ geometry, material, items }) {
+    const shape = useMemo(() => placed(geometry, items.map(placeOf), { colours: items.some(item => item.color) ? items.map(item => new THREE.Color(item.color ?? '#ffffff')) : null, material }), [geometry, material, items])
+    useEffect(() => () => shape.dispose(), [shape])
+    return items.length > 0 && <mesh geometry={shape} material={material} dispose={null} />
 }
 export const Pieces = ({ items, ...rest }) => <Instances {...rest} items={withColours(items)} />
 

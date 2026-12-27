@@ -34,6 +34,35 @@ describe('keeping pace with the graphics side', () => {
         }
         expect(context.fenceSync).toHaveBeenCalledTimes(1)
     })
+    it('goes on without an answer that is late, and keeps pace again once it has come', () => {
+        const { context, gl } = renderer()
+        let time = 0
+        const pace = createGraphicsPace(gl, { limit: 250, now: () => time })
+        pace.mark()
+        time = 300
+        expect(pace.behind()).toBe(false)
+        context.done = true
+        expect(pace.behind()).toBe(false)
+        context.done = false
+        pace.mark()
+        expect(context.fenceSync).toHaveBeenCalledTimes(2)
+        expect(pace.behind()).toBe(true)
+    })
+    it('gives a machine that has answered before longer, but not for ever', () => {
+        const { context, gl } = renderer()
+        let time = 0
+        context.done = true
+        const before = createGraphicsPace(gl, { limit: 250, now: () => time })
+        before.mark()
+        before.behind()
+        context.done = false
+        const pace = createGraphicsPace(gl, { limit: 250, now: () => time })
+        pace.mark()
+        time = 700
+        expect(pace.behind()).toBe(true)
+        time = 760
+        expect(pace.behind()).toBe(false)
+    })
     it('lets one wait in line behind the one being done, never two', () => {
         const { context, gl } = renderer()
         const done = new Set()

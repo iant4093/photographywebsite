@@ -104,7 +104,7 @@ export function Extinguishers({ darkSteel }) {
     const parts = useMemo(() => extinguisherParts(), [])
     const materials = useMemo(() => ({
         // Glossy red, a few knocks and some dust.
-        paint: surfaceDetail(new THREE.MeshPhysicalMaterial({ color: '#b3160e', roughness: 0.32, clearcoat: 0.5, clearcoatRoughness: 0.3 }), 'paintedMetal',
+        paint: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#b3160e', roughness: 0.2 }), 'paintedMetal',
             { scale: 9, chips: 0.25, rust: 0.05, grime: 0.3, chipColor: '#c8c8c8' }),
         gauge: new THREE.MeshStandardMaterial({ color: '#e8e4da', emissive: '#403a30', emissiveIntensity: 0.4, roughness: 0.3 }),
     }), [])

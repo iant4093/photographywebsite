@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { seeded } from '../kit'
 import { prefersReducedMotion } from './roomAmbience'
-import { crabGeometry, FISH, mantaGeometry, sharkGeometry, swimmerLight, turtleGeometry } from './ReefCreatures'
+import { crabGeometry, FAR_FISH, mantaGeometry, sharkGeometry, swimmerLight, turtleGeometry } from './ReefCreatures'
 import { jellyfish } from './ReefJelly'
 import { reefGuests, reefThreats, useSwimmers } from './ReefSwimmerSet'
 import { PINNACLES } from './ReefDeep'
@@ -26,7 +26,7 @@ const SCHOOLS = [
 
 function School({ plan, threats, schools, share }) {
     const count = Math.max(6, Math.round(plan.count * share))
-    const mesh = useSwimmers(plan.kind, FISH[plan.kind], count)
+    const mesh = useSwimmers(`far-${plan.kind}`, FAR_FISH[plan.kind], count)
     const school = useMemo(() => createSchool({ ...plan, count }, seeded(Math.round(plan.seed * 100))), [plan, count])
     useEffect(() => {
         schools.push(school)
@@ -61,7 +61,7 @@ function School({ plan, threats, schools, share }) {
 const HOMES = [0, 1, 2]
 function Homebodies({ share }) {
     const each = Math.max(6, Math.round(13 * share))
-    const mesh = useSwimmers('anthias', FISH.anthias, each * HOMES.length)
+    const mesh = useSwimmers('far-anthias', FAR_FISH.anthias, each * HOMES.length)
     const fish = useMemo(() => {
         const random = seeded(47)
         return HOMES.flatMap(home => Array.from({ length: each }, () => ({ home: PINNACLES[home], u: random() * 6.28, way: random() < 0.8 ? 1 : -1, pace: 0.16 + random() * 0.16, away: 0.9 + random() * 2.1,
