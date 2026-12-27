@@ -5,7 +5,7 @@ import { shareOneLit } from './museumOneLit'
 import { asMuseumPage } from './museumOneShader'
 import { MUSEUM_REFLECTIONS_SIZE } from './museumReflections'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
-import { museumMayBuild } from '../../utils/museumAhead'
+import { museumMayBuild, museumQuietFor } from '../../utils/museumAhead'
 import { museumSpareCanvas } from '../../utils/museumSupport'
 
 // The page takes a second to put the gallery together, and the graphics side had
@@ -66,10 +66,10 @@ const canKindle = gl => Boolean(gl.extensions?.has?.('KHR_parallel_shader_compil
 // Builds what `scenes` (each there already, or on its way) wear. A look every few
 // milliseconds, between the page's own work, whether the next is linked, and then
 // one drawn, into a single pixel. Resolves once all are. `may`: whether this is a
-// moment for it.
+// moment for it; `over`: whether there will be no more of those.
 const LOOK_MS = 6
 const PATIENCE_MS = 8000
-function kindle(gl, scenes, { may = museumMayBuild, place = 'hall' } = {}) {
+function kindle(gl, scenes, { may = museumMayBuild, over = () => false, place = 'hall' } = {}) {
     const camera = new THREE.PerspectiveCamera()
     camera.position.z = 3
     const waiting = []
@@ -113,7 +113,7 @@ function kindle(gl, scenes, { may = museumMayBuild, place = 'hall' } = {}) {
     }
     return new Promise(resolve => {
         const look = () => {
-            if ((!waiting.length && !coming) || context.isContextLost()) return resolve()
+            if ((!waiting.length && !coming) || over() || context.isContextLost()) return resolve()
             if (!may()) {
                 until = performance.now() + PATIENCE_MS
                 return window.setTimeout(look, LOOK_MS * 10)
@@ -170,15 +170,17 @@ export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
 
 // While somebody reads the start screen: what every photo room is made of. The
 // next room they look at, or step into, then only has its own specialities left.
+// Only there: each holds the picture up for a moment, and whoever stands still
+// later on is watching something move.
 let roomsAsked = false
-export async function kindleMuseumRooms(may) {
-    if (roomsAsked || !spare) return
+export async function kindleMuseumRooms(setOff) {
+    if (roomsAsked || !spare || setOff()) return
     roomsAsked = true
     await ahead
     const { commonSurfaces } = await import('./photoRooms/commonSurfaces')
     const { scene, put } = bench()
     commonSurfaces().forEach(material => put(material))
-    await kindle(spare, [scene], { may, place: 'room' })
+    await kindle(spare, [scene], { may: () => museumQuietFor(300), over: setOff, place: 'room' })
 }
 
 export async function kindleMuseumShaders(gl) {

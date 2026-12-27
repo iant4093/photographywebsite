@@ -108,7 +108,6 @@ import { museumRoomSkylights, museumSkylightCeilingFixtureXs, sampleMuseumSkylig
 import { MUSEUM_SKY_UNIFORMS } from '../utils/museumGallerySky'
 import { applyMuseumFrameContactShadow } from '../utils/museumDisplayGeometry'
 import { followMuseumView } from '../utils/museumEyes'
-import { museumQuietFor } from '../utils/museumAhead'
 import { museumTouch } from '../utils/museumLayers'
 import { createMuseumHallDamask, createMuseumHallPlaster, museumHallStretches } from '../utils/museumHallWalls'
 import { MUSEUM_HALL_SIGHT, museumDuskReach, museumPlainDoorReach, museumStretch } from '../utils/museumHallReach'
@@ -6156,8 +6155,6 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const walking = useRef(exploring)
     const travelling = useRef(false)
     useEffect(() => {
-        // (Standing at the start screen is not standing still.)
-        if (walking.current !== exploring) lastPose.current.still = 0
         walking.current = exploring
         travelling.current = Boolean(trip)
     }, [exploring, trip])
@@ -6313,9 +6310,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             sharePrograms(scene)
             const { hidden } = museumFirstView(scene, camera)
             await compileInSlices(gl, museumPartOfScene(scene, hidden), camera, camera, { cancelled, pace: gently })
-            // (Each stops the picture for a moment: while the start screen is read, and
-            // after it only where somebody has stood for a while.)
-            if (!cancelled()) void kindleMuseumRooms(() => (walking.current ? lastPose.current.still > 3 && museumQuietFor(1500) : museumQuietFor(300))).catch(() => {})
+            if (!cancelled()) void kindleMuseumRooms(() => walking.current).catch(() => {})
         }
         restOfScene.current = finish().catch(() => {
             // Whatever is left builds as it comes into view.
