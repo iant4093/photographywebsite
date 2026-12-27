@@ -2,6 +2,7 @@ import { Group, Quaternion, Vector3 } from 'three'
 import { museumEmote } from '../../utils/museumEmotes'
 import { advanceMuseumJump, createMuseumJumpState, museumJumpWindup, pressMuseumJump } from '../../utils/museumMovement'
 import { createMuseumArmDepth } from './museumArmDepth'
+import { createMuseumAvatarPose } from './museumAvatarPose'
 import { assembleAvatarRig } from './museumAvatarRig'
 import { createMuseumCompany } from './museumAvatarCompany'
 import { museumAvatarSeed } from '../../utils/museumAvatars'
@@ -91,7 +92,13 @@ export function createMuseumArmActor(gltf, avatarId, { who = avatarId, eyeHeight
             crouch, bench, emote: emote && { emote: museumEmote(emote.id), seconds: emote.seconds }, canBlendEmote: Boolean(rig.emoteFootprint), company: talker, art: here(art), tightSpace: false })
         root.updateMatrixWorld(true)
     }
-    return { rig, root, step: step1, tool: known => createMuseumArmDepth(rig.scene, { every, known }) }
+    return { rig, root, step: step1, tool: known => createMuseumArmDepth(rig.scene, { every, known }), fold() {
+        const bones = {}
+        rig.scene.traverse(bone => { if (bone.isBone) bones[bone.name.replace(/^mixamorig:?/, '')] = bone })
+        const pose = createMuseumAvatarPose(rig.scene)
+        pose.bendLimb(bones.RightArm, bones.RightForeArm, bones.RightHand, pose.position(bones.Spine1), new Vector3(0, -1, -1))
+        root.updateMatrixWorld(true)
+    } }
 }
 
 const JOINTS = ['Shoulder', 'Arm', 'ForeArm', 'Hand']
@@ -101,7 +108,7 @@ const JOINTS = ['Shoulder', 'Arm', 'ForeArm', 'Hand']
 // frame to the next). `standing` is what the model has when it only stands (museumStandingArms).
 export function measureMuseumArms(gltf, avatarId, scene, { standing, who = avatarId, fps = 30, every = 2 }) {
     const actor = createMuseumArmActor(gltf, avatarId, { who, every })
-    const { warm, seconds, at, slow = 1 } = scene
+    const { warm, seconds, at, slow = 1, folded = false } = scene
     const delta = 1 / fps
     let t = -warm - 0.5
     for (; t < -1e-6; t += delta) actor.step(delta, t < -warm ? {} : at(t))
@@ -134,6 +141,8 @@ export function measureMuseumArms(gltf, avatarId, scene, { standing, who = avata
             joint.was = (joint.was ?? new Quaternion()).copy(joint.bone.quaternion)
         }
         if (frame % slow) continue
+        // (`folded`: an arm put into the chest after everything else, to see that it is noticed.)
+        if (folded) actor.fold()
         const found = tool.measure(actor.rig.arms?.pocket)
         for (const [key, depth] of Object.entries(found.by)) worst.by[key] = Math.max(worst.by[key] ?? 0, depth)
         const name = actor.rig.posture.name
