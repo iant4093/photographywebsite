@@ -6996,9 +6996,11 @@ export default function ImmersiveGalleryDesktop() {
             standMuseumCrouch(touchInput.current.crouch, true)
             const destination = museumRehearsedRoom(rehearsalRoom, wing, painting, developmentPhotoTheme)
             preloadMuseumPhotoTheme(destination.theme)
-            // (`beside`: the room that stands ready now. One React is still at in the
-            // background is not to turn up in the middle of the plunge.)
-            setTrip({ painting, destination, beside: rehearsalRoom, phase: 'jump' })
+            // (`beside`: the room that stands there whole. One that React is still at,
+            // in the background, would have it go on in the middle of the plunge.)
+            const { built, ready } = museumPhotoRoomWarmup
+            const beside = rehearsalRoom && (built.has(rehearsalRoom) || ready.has(rehearsalRoom)) ? rehearsalRoom : null
+            setTrip({ painting, destination, beside, phase: 'jump' })
             return
         }
         const album = painting.album

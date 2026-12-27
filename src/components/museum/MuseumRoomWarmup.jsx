@@ -44,6 +44,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
                 timer = window.setTimeout(begin, POLL_MS)
                 return
             }
+            museumPhotoRoomWarmup.built.add(room)
             // The page's environment and fog, which the room takes on when shown: they decide the shader variants.
             target.environment = scene.environment
             target.environmentIntensity = scene.environmentIntensity
