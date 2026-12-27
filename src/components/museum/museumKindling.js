@@ -176,8 +176,10 @@ export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
 // Whoever sets off before that is given them where they stand still for a while,
 // far apart: each holds the picture up for a moment, which beside a print it
 // would do all the same.
-const STANDS_MS = 900
-const APART_MS = 700
+// (Not when they have just arrived somewhere: they are about to look round.)
+const STANDS_MS = 1500
+const APART_MS = 1300
+const ARRIVED_MS = 2500
 let roomsAsked = false
 export async function kindleMuseumRooms(setOff) {
     if (roomsAsked || !spare) return
@@ -190,7 +192,8 @@ export async function kindleMuseumRooms(setOff) {
     const may = () => {
         if (!setOff()) return museumQuietFor(300)
         const now = performance.now()
-        if (!museumFree() || !museumStandsStill(STANDS_MS) || now - last < APART_MS || document.hidden) return false
+        if (!museumFree()) last = now + ARRIVED_MS - APART_MS
+        if (now - last < APART_MS || !museumStandsStill(STANDS_MS) || document.hidden) return false
         last = now
         return true
     }

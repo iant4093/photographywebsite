@@ -1776,7 +1776,7 @@ prebuildWhenIdle([
     () => { const theme = museumPhotoTheme('forest'); if (theme) buildGrassOnce(theme) },
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-trees:${theme.id}:${likelyRoomQuality()}`, () => buildTrees(theme, likelyRoomQuality())) },
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-rocks:${theme.id}`, () => buildRocks(theme)) },
-    ...['field', 'solid', 'prints', ...(SEASON.festive ? ['fir', 'lights'] : [])].map(piece => () => { const theme = museumPhotoTheme('forest'); if (theme && SEASON.snow) winterOf(theme, likelyRoomQuality())[piece]() }),
+    ...['field', 'solid', 'framed', 'prints', ...(SEASON.festive ? ['fir', 'lights'] : [])].map(piece => () => { const theme = museumPhotoTheme('forest'); if (theme && SEASON.snow) winterOf(theme, likelyRoomQuality())[piece]() }),
 ])
 
 function buildGrassOnce(theme) {

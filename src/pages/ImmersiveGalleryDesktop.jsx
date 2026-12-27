@@ -90,7 +90,7 @@ import MuseumRoomsAhead from '../components/museum/MuseumRoomsAhead'
 import MuseumStage from '../components/museum/MuseumStage'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
-import { museumMoved, museumTaken } from '../utils/museumStill'
+import { museumMoved, museumStandsStill, museumTaken } from '../utils/museumStill'
 import { ARTWORK_BLEND_KEY, joinsOneFlat, PRINT_RIPPLE_KEY } from '../components/museum/museumOneFlat'
 import { loadMuseumFigures } from '../utils/museumFigures'
 import { museumFirstView, museumPartOfScene } from '../utils/museumFirstView'
@@ -6600,6 +6600,7 @@ function CatalogStatus({ error, onRetry }) {
 
 // As soon as this is here: the page has most of a second to go before it can draw.
 const CANVAS_RESIZE = { debounce: 0 }
+const STOPPED_MS = 120
 if (supportsImmersiveGallery()) kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
 
 export default function ImmersiveGalleryDesktop() {
@@ -6941,15 +6942,17 @@ export default function ImmersiveGalleryDesktop() {
                 const data = await fetchAlbumForViewing(album.albumId, getIdToken, { signal: controller.signal })
                 const prepareWhenStill = () => {
                     if (controller.signal.aborted || portalRequest.current) return
-                    if (museumInteractionIsBusy()) {
-                        cancelScheduled = scheduleMuseumVisibleTask(prepareWhenStill, 150)
+                    // (As soon as they have stopped: whoever steps in a moment later
+                    // had all of it built in the middle of the flight.)
+                    if (!museumStandsStill(STOPPED_MS)) {
+                        cancelScheduled = scheduleMuseumVisibleTask(prepareWhenStill, 50)
                         return
                     }
                     prepareAlbum(album, data)
                 }
                 prepareWhenStill()
             } catch { /* Entry owns retries and visible error messages. */ }
-        }, 350)
+        }, 150)
         return () => {
             cancelScheduled()
             controller.abort()
