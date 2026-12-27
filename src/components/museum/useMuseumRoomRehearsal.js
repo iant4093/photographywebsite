@@ -1,5 +1,6 @@
 import { startTransition, useEffect, useState } from 'react'
 import { buildMuseumPhotoRoom, isMuseumPhotoRoom } from '../../utils/museumPhotoRooms'
+import { museumStillMoment } from '../../utils/museumStill'
 import { preloadMuseumPhotoTheme } from './photoRooms/museumPhotoThemeLoader'
 
 // How long a visitor looks at a print before its room is built behind the wall.
@@ -27,7 +28,8 @@ export function useMuseumRoomRehearsal({ wing, trip, focused, override }) {
         const timer = window.setTimeout(() => {
             const next = buildMuseumPhotoRoom(album, print, override)
             // Mount it once its code is here, so the hidden build never waits on the network.
-            void Promise.resolve(preloadMuseumPhotoTheme(next.theme)).then(() => {
+            // And only behind somebody who has stopped: until then nothing is missing.
+            void Promise.resolve(preloadMuseumPhotoTheme(next.theme)).then(() => museumStillMoment({ cancelled: () => cancelled })).then(() => {
                 if (!cancelled) startTransition(() => setRoom(next))
             }, () => {})
         }, MUSEUM_ROOM_REHEARSAL_DWELL_MS)

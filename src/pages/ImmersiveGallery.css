@@ -77,6 +77,14 @@
   animation: museum-loading-sweep 1.25s ease-in-out infinite;
 }
 
+/* Under the start panel, which is there to read before the hall is. */
+.museum-loading-progress--edge {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  margin: 0;
+}
+
 @keyframes museum-loading-sweep {
   to { transform: translateX(365%); }
 }

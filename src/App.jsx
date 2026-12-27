@@ -10,7 +10,7 @@ const AnalyticsTracker = lazy(() => import('./components/AnalyticsTracker'))
 import Home from './pages/Home'
 import RouteScrollRestoration from './components/RouteScrollRestoration'
 import AlbumLoadingSkeleton from './components/AlbumLoadingSkeleton'
-import { loadAlbumGalleryRoute, loadVideoGalleryRoute } from './utils/routePreload'
+import { GALLERY_PATH, loadAlbumGalleryRoute, loadedGalleryPage, loadGalleryRoute, loadVideoGalleryRoute } from './utils/routePreload'
 import { applyDocumentTheme, readStoredTheme, storeTheme } from './utils/theme'
 import { usesAdminChrome } from './utils/adminRoutes'
 import { adminRouteLoaders } from './utils/adminRouteLoaders'
@@ -25,6 +25,7 @@ const MistyEcho = lazy(() => import('./components/MistyEcho').catch(() => ({ def
 const Search = lazy(() => import('./pages/Search'))
 const TvMode = lazy(() => import('./pages/TvMode'))
 const Explore = lazy(() => import('./pages/Explore'))
+const LateImmersiveGallery = lazy(loadGalleryRoute)
 const Editor = lazy(() => import('./pages/Editor'))
 const TruongCam = lazy(() => import('./pages/TruongCam'))
 const PhotoApp = lazy(() => import('./pages/PhotoApp'))
@@ -76,11 +77,16 @@ function PageLoading() {
     )
 }
 
+function ImmersiveGallery() {
+    const [Page] = useState(() => loadedGalleryPage() ?? LateImmersiveGallery)
+    return <Page />
+}
+
 function App() {
     const location = useLocation()
     useStableMobileViewport()
     const isAdminRoute = usesAdminChrome(location.pathname)
-    const isImmersiveRoute = location.pathname === '/explore/immersive-gallery' || location.pathname === '/tv'
+    const isImmersiveRoute = location.pathname.replace(/\/$/, '') === GALLERY_PATH || location.pathname === '/tv'
     const [preferredTheme, setPreferredTheme] = useState(readStoredTheme)
     const theme = preferredTheme
 
@@ -119,6 +125,7 @@ function App() {
                         <Route path="/sections/:mediaType/:category" element={<SectionAlbums />} />
                         <Route path="/search" element={<Search />} />
                         <Route path="/tv" element={<TvMode />} />
+                        <Route path={GALLERY_PATH} element={<ImmersiveGallery />} />
                         <Route path="/explore/*" element={<Explore />} />
                         <Route path="/editor" element={<Editor />} />
                         <Route path="/apps" element={<Apps />} />

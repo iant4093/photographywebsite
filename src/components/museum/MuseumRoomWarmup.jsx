@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Matrix4 } from 'three'
+import { museumStandsStill, museumTaken } from '../../utils/museumStill'
 import { shareRoomPrograms } from './photoRooms/sharePrograms'
 import { compileInSlices, museumSceneTextures } from './museumCompileSlices'
 import { museumVisitorStandIns } from './museumVisitorPrograms'
@@ -11,9 +11,9 @@ export const MUSEUM_ROOM_BUILT = 'museum-room-built'
 // How often to look for it while React builds the hidden room.
 const POLL_MS = 120
 // A first-visit draw can take a few frames' worth of time: unseen while the
-// visitor stands at a print, a stutter while they turn or walk. Moving, only
-// one frame in this many does any work.
-const MOVING_EVERY = 20
+// visitor stands at a print, a stutter while they turn or walk. So none then:
+// what is left when they step in is done on the way, in smaller steps.
+const STILL_MS = 120
 
 // Prepares the graphics side of the photo room kept hidden beside its album
 // (useMuseumRoomRehearsal): its shader programs, textures, and the first draw
@@ -33,6 +33,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         if (!room || !active) return undefined
         let cancelled = false
         let timer = 0
+        museumTaken('rehearsal', true)
         const begin = () => {
             const target = holder.current?.children.find(child => child.isScene)
             if (!target?.getObjectByName(MUSEUM_ROOM_BUILT)) {
@@ -78,6 +79,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         return () => {
             cancelled = true
             window.clearTimeout(timer)
+            museumTaken('rehearsal', false)
             job.current?.warmer?.cancel()
             job.current = null
         }
@@ -96,18 +98,15 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             if (object.isInstancedMesh) object.dispose()
         })
     }, [room])
-    const still = useRef({ matrix: new Matrix4(), frame: 0 })
     useFrame(() => {
         const current = job.current
         if (!current) return
         requestFrames(2)
-        const pose = still.current
-        const moving = pose.matrix.elements.some((value, index) => Math.abs(value - camera.matrixWorld.elements[index]) > 0.002)
-        pose.matrix.copy(camera.matrixWorld)
-        pose.frame += 1
-        if (moving && pose.frame % MOVING_EVERY) return
+        if (!museumStandsStill(STILL_MS)) return
         // (Some of its pictures may still be being painted.)
-        if (current.warmer.step() && !current.painting) job.current = null
+        if (!current.warmer.step() || current.painting) return
+        job.current = null
+        museumTaken('rehearsal', false)
     })
     return null
 }

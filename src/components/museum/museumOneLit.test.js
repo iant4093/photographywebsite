@@ -18,24 +18,49 @@ const put = (scene, material, object = new THREE.Mesh(shape, material)) => {
 }
 
 describe('one lit shader', () => {
-    it('gives surfaces that differ in pictures, coats and sides the same shader', () => {
+    it('gives surfaces that differ in pictures and sides the same shader, and those with a coat or a light of their own one with everything', () => {
         const scene = new THREE.Scene()
         const texture = new THREE.Texture()
         const things = [
             put(scene, applyMuseumFinish(new THREE.MeshStandardMaterial({ map: texture }), 'brass')),
+            put(scene, applyMuseumFinish(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, normalMap: texture, roughnessMap: texture }), 'cloth')),
             put(scene, applyMuseumFinish(new THREE.MeshPhysicalMaterial({ clearcoat: 0.6, side: THREE.DoubleSide }), 'wood')),
             put(scene, applyMuseumFinish(new THREE.MeshPhysicalMaterial({ sheen: 0.8, emissiveMap: texture, normalMap: texture }), 'cloth')),
+            put(scene, applyMuseumFinish(new THREE.MeshStandardMaterial({ flatShading: true }), 'stone')),
+            put(scene, applyMuseumFinish(new THREE.MeshStandardMaterial({ transparent: true }), 'glass')),
         ]
         shareOneLit(scene)
-        expect(new Set(things.map(key)).size).toBe(1)
-        expect(new Set(things.map(thing => built(thing).fragmentShader)).size).toBe(1)
-        // A picture there is none of is a white dot; one that comes later is used.
-        const { uniforms } = built(things[0])
-        expect(uniforms.map.value).toBe(texture)
+        for (const tell of [key, thing => built(thing).fragmentShader]) {
+            const [first, second, ...rich] = things.map(tell)
+            expect(second).toBe(first)
+            expect([new Set(rich).size, rich.includes(first)]).toEqual([1, false])
+        }
+        expect(things.map(thing => built(thing)).map(({ aoMap, emissiveMap, sheen }) => [aoMap, emissiveMap, sheen])).toEqual([...Array(2).fill([false, false, false]), ...Array(4).fill([true, true, true])])
+        // A picture there is none of is a white dot.
+        const { uniforms } = built(things[2])
         expect(uniforms.emissiveMap.value.image.data).toEqual(new Uint8Array([255, 255, 255, 255]))
         expect([uniforms.normalScale.value.x, uniforms.museumPictures.value.y]).toEqual([0, 0])
-        things[0].material.emissiveMap = texture
+        things[2].material.emissiveMap = texture
         expect([uniforms.emissiveMap.value, uniforms.museumPictures.value.y]).toEqual([texture, 1])
+    })
+
+    it('gives a surface that comes by a picture or a lacquer later the shader that has them', () => {
+        const scene = new THREE.Scene()
+        const thing = put(scene, applyMuseumFinish(new THREE.MeshPhysicalMaterial(), 'brass'))
+        shareOneLit(scene)
+        const lean = key(thing)
+        const { material } = thing
+        const draw = () => material.onBeforeRender(null, scene, null, shape, thing, null)
+        const version = material.version
+        draw()
+        expect(material.version).toBe(version)
+        material.clearcoat = 0.4
+        draw()
+        expect(material.version).toBeGreaterThan(version)
+        expect(key(thing)).not.toBe(lean)
+        const settled = material.version
+        draw()
+        expect(material.version).toBe(settled)
     })
 
     it('keeps a thing and a row of them apart, and the hall and a photo room', () => {

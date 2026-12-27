@@ -9,8 +9,10 @@ import './linen.css'
 import './dark-theme.css'
 import { registerPwa } from './utils/pwa'
 import { warmDirectAlbum } from './utils/albumEntry'
+import { warmDirectGallery } from './utils/routePreload'
 
 warmDirectAlbum(window.location.pathname)
+const gallery = warmDirectGallery(window.location.pathname)
 
 const releaseSha = import.meta.env.VITE_RELEASE_SHA ?? ''
 if (/^[0-9a-f]{40}$/.test(releaseSha)) {
@@ -24,7 +26,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 // Mount the app with BrowserRouter and AuthProvider wrapping the root
-createRoot(document.getElementById('root')).render(
+const mount = () => createRoot(document.getElementById('root')).render(
   <StrictMode>
     <RecoveryBoundary>
     <BrowserRouter>
@@ -35,3 +37,5 @@ createRoot(document.getElementById('root')).render(
     </RecoveryBoundary>
   </StrictMode>,
 )
+if (gallery) void gallery.then(mount)
+else mount()

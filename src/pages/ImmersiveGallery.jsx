@@ -1,11 +1,27 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { supportsImmersiveGallery } from '../utils/museumSupport'
 import { museumArrived } from '../utils/museumAhead'
 import { requestMuseumAlbums } from '../utils/museumAlbums'
 import './ImmersiveGallery.css'
 
-const ImmersiveGalleryDesktop = lazy(() => import('./ImmersiveGalleryDesktop'))
+let desktop = null
+const loadDesktop = () => import('./ImmersiveGalleryDesktop').then(module => { desktop = module.default })
+
+// Not a lazy component: React holds one back for up to 300 ms, so that two
+// placeholders do not flash by, and this is what everybody is waiting for.
+function Gallery() {
+    const [state, setState] = useState(() => ({ Desktop: desktop, error: null }))
+    const { Desktop, error } = state
+    useEffect(() => {
+        if (Desktop) return
+        let left = false
+        loadDesktop().then(() => { if (!left) setState({ Desktop: desktop, error: null }) }, failure => { if (!left) setState({ Desktop: null, error: failure }) })
+        return () => { left = true }
+    }, [Desktop])
+    if (error) throw error
+    return Desktop ? <Desktop /> : <GalleryLoading />
+}
 
 function GalleryLoading() {
     return (
@@ -51,9 +67,5 @@ export default function ImmersiveGallery() {
     }, [])
 
     if (!supported) return <WebGlRequired />
-    return (
-        <Suspense fallback={<GalleryLoading />}>
-            <ImmersiveGalleryDesktop />
-        </Suspense>
-    )
+    return <Gallery />
 }

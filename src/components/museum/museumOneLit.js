@@ -38,10 +38,14 @@ const uvOf = name => `v${name[0].toUpperCase()}${name.slice(1)}Uv`
 const hasOf = name => `museumPictures.${{ aoMap: 'x', emissiveMap: 'y', metalnessMap: 'z', roughnessMap: 'w' }[name]}`
 const SKIPS = {
     // (Facets are a matter of asking for them.)
-    normal_fragment_begin: text => swap(text, 'normal *= faceDirection;', `normal *= faceDirection;
-		if ( museumFacets > 0.5 ) normal = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );`),
-    common: text => `${text}\nuniform float museumFacets;\nuniform vec4 museumPictures;\n#ifndef USE_CLEARCOAT\nuniform float clearcoat;\nuniform float clearcoatRoughness;\n#endif`,
-    normal_fragment_maps: text => swap(swap(text, 'vec3 mapN = texture2D( normalMap', 'if ( normalScale != vec2( 0.0 ) ) {\n\tvec3 mapN = texture2D( normalMap'),
+    // (And which way relief lies on it, for what has some.)
+    normal_fragment_begin: text => swap(swap(text, 'normal *= faceDirection;', `normal *= faceDirection;
+		#ifdef MUSEUM_FACETS
+		if ( museumFacets > 0.5 ) normal = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+		#endif`), 'mat3 tbn = getTangentFrame(', 'mat3 tbn = mat3( 1.0 );\n\t\tif ( MUSEUM_RELIEF ) tbn = getTangentFrame('),
+    // (The floor always has some, and code of its own for it.)
+    common: text => `${text}\n#ifdef USE_CLEARCOAT\n#define MUSEUM_RELIEF true\n#else\n#define MUSEUM_RELIEF ( normalScale != vec2( 0.0 ) )\n#endif\nuniform float museumFacets;\nuniform vec4 museumPictures;\n#ifndef USE_CLEARCOAT\nuniform float clearcoat;\nuniform float clearcoatRoughness;\n#endif`,
+    normal_fragment_maps: text => swap(swap(text, 'vec3 mapN = texture2D( normalMap', 'if ( MUSEUM_RELIEF ) {\n\tvec3 mapN = texture2D( normalMap'),
         'normal = normalize( tbn * mapN );', 'normal = normalize( tbn * mapN );\n\t}'),
     // One place on its picture for each point, not six the same: the rest are worked
     // out from it where they are asked for.
@@ -114,11 +118,11 @@ const LACQUER = /* glsl */`
 		outgoingLight = outgoingLight * ( 1.0 - coat * coatOver ) + ( coatLight + coatMirror ) * coat;
 	}
 `
-function lacquerLast(fragmentShader) {
+function lacquerLast(fragmentShader, some) {
     const from = fragmentShader.search(/#ifdef USE_CLEARCOAT\s+float dotNVcc/)
     const to = fragmentShader.indexOf('#endif', from)
     if (from < 0) throw new Error('One lit shader: three lays its lacquer on differently')
-    return `${fragmentShader.slice(0, from)}${lit(LACQUER)}${fragmentShader.slice(to + '#endif'.length)}`
+    return `${fragmentShader.slice(0, from)}${some ? lit(LACQUER) : ''}${fragmentShader.slice(to + '#endif'.length)}`
 }
 SKIPS.lights_fragment_begin = text => {
     const from = text.indexOf(START)
@@ -143,6 +147,21 @@ const plain = THREE.Material.prototype.onBeforeCompile
 export function canWearOneLit(material) {
     return Boolean(material?.isMeshStandardMaterial) && !material.isRawShaderMaterial && material.normalMapType === THREE.TangentSpaceNormalMap
         && !material.wireframe && !DOTS.some(name => material[name]?.channel) && !RARE.some(name => material[name]) && !RARE_AMOUNTS.some(name => material[name] > 0)
+}
+
+// What only some have costs all that wear the shader, though they step over it: a
+// tenth of a frame together. So each of the gallery's surfaces has in it what most
+// of its kind do, and there is a second one, with everything, for the rest.
+const EXTRAS = { a: material => material.aoMap, e: material => material.emissiveMap, m: material => material.metalnessMap, l: material => material.clearcoat > 0, s: material => material.sheen > 0, f: material => material.flatShading }
+const ALL = Object.keys(EXTRAS).join('')
+const USUAL = { parquet: 'al', plaster: 'a', wallcovering: 'aes', things: '', plain: 'ael' }
+const usual = (part, place) => (place === 'room' && part === 'plain' ? 'e' : USUAL[part])
+const lacks = (extras, material) => { for (const name in EXTRAS) if (!extras.includes(name) && EXTRAS[name](material)) return true; return false }
+function extrasOf(material, part, place) {
+    // (Glass is one or the other, and little of it: laid over things, each of the two would be made ready once more.)
+    if (part) return lacks(usual(part, place), material) || (part === 'things' && material.transparent) ? ALL : usual(part, place)
+    // (Code nobody else has: no more than it needs.)
+    return Object.keys(EXTRAS).filter(name => EXTRAS[name](material)).join('')
 }
 
 const texts = new Map()
@@ -197,24 +216,26 @@ export function wearOneLit(material, kind, place = 'hall') {
     // Three writes a plain material's (which has none) over the shader's own 1.5.
     material.ior ??= 1.5
     material.defines = { ...material.defines, STANDARD: '', PHYSICAL: '' }
-    const wear = { now: kind }
-    // (Velvet and damask are all over the hall.)
-    const sheeny = () => part === 'wallcovering' || (place === 'hall' && part === 'things') || material.sheen > 0
+    const wear = { now: kind, extras: extrasOf(material, part, place) }
     material.customProgramCacheKey = function () {
         const channels = DOTS.map(name => this[name]?.channel ?? 0).join('')
-        return `one-lit|${place}${museumLampKey(place)}|${body}${sheeny() ? '~' : ''}|${wear.now}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
+        wear.extras = extrasOf(this, part, place)
+        return `one-lit|${place}${museumLampKey(place)}|${body}~${wear.extras}|${wear.now}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
     }
     // Something new may wear it before it is shared again: known by what is drawn.
     const drawn = material.onBeforeRender
     material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
         const same = object.isBatchedMesh ? 'b' : object.isInstancedMesh ? 'i' : 'm'
         wear.now = same === kind[0] ? kind : litKind(object) ?? kind
+        // (Given a lacquer, or a picture, since.)
+        if (lacks(wear.extras, this)) this.needsUpdate = true
         drawn.call(this, renderer, scene, camera, geometry, object, group)
     }
     material.onBeforeCompile = function (shader, renderer) {
         const { fragmentShader } = shader
         compile.call(this, shader, renderer)
         const { uniforms } = shader
+        const extras = extrasOf(this, part, place)
         if (surface) {
             museumSurfaceUniforms(uniforms, surface)
             shader.vertexShader = museumSurfaceVertex(shader.vertexShader, part)
@@ -228,14 +249,15 @@ export function wearOneLit(material, kind, place = 'hall') {
             // (Read when it is drawn: one may come later, or be let go of.)
             uniforms[name] = { get value() { return wearer[name] ?? dotFor(name) }, set value(_) { /* three sets the material's own */ } }
         }
+        Object.assign(shader, { aoMap: extras.includes('a'), emissiveMap: extras.includes('e'), metalnessMap: extras.includes('m') })
         uniforms.museumPictures = { get value() { return PICTURES.set(wearer.aoMap ? 1 : 0, wearer.emissiveMap ? 1 : 0, wearer.metalnessMap ? 1 : 0, wearer.roughnessMap ? 1 : 0) } }
         uniforms.normalScale = { get value() { return wearer.normalMap ? wearer.normalScale : NONE } }
         uniforms.museumFacets = { get value() { return wearer.flatShading ? 1 : 0 } }
-        Object.assign(shader, { flatShading: false, normalMapTangentSpace: true, clearcoat: part === 'parquet', sheen: sheeny(), vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
+        Object.assign(shader, { flatShading: false, normalMapTangentSpace: true, clearcoat: part === 'parquet', sheen: extras.includes('s'), vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
         if (shader.instancing) shader.instancingColor = true
         lightAnywhere(shader, renderer, { skipping: false, place })
-        const text = `${surface ? `${part}${detail}` : body}`
-        if (!texts.has(text)) texts.set(text, skipWhatIsNot(part === 'parquet' ? shader.fragmentShader : lacquerLast(shader.fragmentShader)))
+        const text = `${surface ? `${part}${detail}` : body}~${extras}`
+        if (!texts.has(text)) texts.set(text, `${extras.includes('f') ? '#define MUSEUM_FACETS\n' : ''}${skipWhatIsNot(part === 'parquet' ? shader.fragmentShader : lacquerLast(shader.fragmentShader, extras.includes('l')))}`)
         shader.fragmentShader = texts.get(text)
         shader.vertexShader = oneUv(shader.vertexShader)
     }

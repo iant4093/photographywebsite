@@ -1,6 +1,7 @@
 import { requestMuseumAlbums } from './museumAlbums'
 import { MUSEUM_MATERIAL_TEXTURES } from './museumMaterialAssets'
 import { supportsImmersiveGallery } from './museumSupport'
+import { loadGalleryCode, loadGalleryRoute } from './routePreload'
 
 // The 3D gallery got ready on the page before it: its code, and the shaders
 // that take the graphics side longest, while somebody is still reading Explore.
@@ -33,8 +34,8 @@ export function prepareImmersiveGallery({ sure = false } = {}) {
     if (!ahead.code) {
         listen(true)
         touch()
-        ahead.code = import('../pages/ImmersiveGalleryDesktop')
-        ahead.code.catch(() => { ahead.code = null })
+        ahead.code = loadGalleryCode()
+        void loadGalleryRoute().catch(() => {})
     }
     if (!sure) return
     requestMuseumAlbums()
@@ -62,4 +63,10 @@ export function prepareImmersiveGalleryWhenIdle() {
         window.clearTimeout(timer)
         if (idle) window.cancelIdleCallback?.(idle)
     }
+}
+
+// Opened straight from a link, before there is a page to show it on.
+export function openMuseumAtOnce() {
+    prepareImmersiveGallery({ sure: true })
+    museumArrived()
 }

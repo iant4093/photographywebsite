@@ -57,6 +57,7 @@ import {
     readMuseumPreferences,
     sampleBakedWallIrradiance,
     sampleBakedVaultIrradiance,
+    supportsImmersiveGallery,
 } from '../utils/museumSupport'
 import {
     MUSEUM_BASE_COVER_WIDTH,
@@ -87,6 +88,8 @@ import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
+import { museumMoved, museumTaken } from '../utils/museumStill'
+import { ARTWORK_BLEND_KEY, joinsOneFlat, PRINT_RIPPLE_KEY } from '../components/museum/museumOneFlat'
 import { loadMuseumFigures } from '../utils/museumFigures'
 import { museumFirstView, museumPartOfScene } from '../utils/museumFirstView'
 import { MUSEUM_EVEN_GLOSS, shareRepeatPrograms } from '../utils/museumRepeats'
@@ -989,9 +992,10 @@ async function museumReflectionsReady(environment) {
     await ready
 }
 
-// The start screen's panel, laid out (unseen) from the first render on, in the
-// camera's own terms: -1 to 1 across and up. A little is taken off its edges.
+// The start screen's panel, laid out from the first render on, in the camera's
+// own terms: -1 to 1 across and up. A little is taken off its edges.
 const UNSEEN = Object.freeze({ visibility: 'hidden' })
+const OVER_THE_VEIL = Object.freeze({ zIndex: 31 })
 function museumStartPanel() {
     const box = document.querySelector('.museum-entry-panel')?.getBoundingClientRect()
     if (!box?.width) return null
@@ -2951,7 +2955,7 @@ function DetailPaintingStandIn() {
     }, [])
     return <mesh position={NO_PAINTING.position} ref={mesh => { if (mesh) mesh.layers.mask = 0 }}>
         <primitive object={MUSEUM_ARTWORK_PLANE_GEOMETRY} attach="geometry" />
-        <meshBasicMaterial map={artworkDot()} onBeforeCompile={prepareMaterial} customProgramCacheKey={() => 'museum-artwork-blend-v1'}
+        <meshBasicMaterial map={artworkDot()} onBeforeCompile={prepareMaterial} customProgramCacheKey={ARTWORK_BLEND_KEY}
             toneMapped={false} transparent depthWrite={false} opacity={0} />
     </mesh>
 }
@@ -2994,7 +2998,7 @@ function BasePainting({ painting, active, priority, onTextureReady, onTexturePen
                 <meshBasicMaterial
                     map={displayedBaseTexture ?? artworkDot()}
                     onBeforeCompile={prepareMaterial}
-                    customProgramCacheKey={() => 'museum-print-ripple'}
+                    customProgramCacheKey={PRINT_RIPPLE_KEY}
                     color="#ffffff"
                     toneMapped={false}
                     transparent
@@ -3095,13 +3099,13 @@ function DetailPainting({ painting, targetWidth }) {
             rotation={[0, painting.rotationY, 0]}
             scale={painting.scale || [1, 1, 1]}
         >
-            <mesh position={[0, 0, MUSEUM_ARTWORK_SURFACES.detail]} renderOrder={4}>
+            <mesh ref={joinsOneFlat} position={[0, 0, MUSEUM_ARTWORK_SURFACES.detail]} renderOrder={4}>
                 <primitive object={MUSEUM_ARTWORK_PLANE_GEOMETRY} attach="geometry" />
                 <meshBasicMaterial
                     ref={detailMaterial}
                     map={displayTexture}
                     onBeforeCompile={prepareMaterial}
-                    customProgramCacheKey={() => 'museum-artwork-blend-v1'}
+                    customProgramCacheKey={ARTWORK_BLEND_KEY}
                     color="#ffffff"
                     toneMapped={false}
                     transparent
@@ -6104,6 +6108,12 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // priority a slice at a time, and is revealed a deferred render later.
     const keptRoom = photoWorld ?? (rehearsalRoom && rehearsalRoom.returnTo === albumWing ? rehearsalRoom : null)
     const roomOnStage = useDeferredValue(photoWorld)
+    // (In a photo room everything moves, and what it is made of is there.)
+    const away = Boolean(photoWorld || trip)
+    useEffect(() => {
+        museumTaken('away', away)
+        return () => museumTaken('away', false)
+    }, [away])
     const keptRoomHolder = useRef(null)
     const albumScene = useRef(null)
     const warmView = useRef(null)
@@ -6342,7 +6352,10 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     useFrame((_, delta) => {
         const pose = lastPose.current
         pose.still += delta
-        if (Math.abs(pose.look.dot(camera.quaternion)) < 1 - 1e-7 || pose.at.distanceToSquared(camera.position) > 1e-6) pose.still = 0
+        const [turned, went] = [1 - Math.abs(pose.look.dot(camera.quaternion)), pose.at.distanceToSquared(camera.position)]
+        if (turned > 1e-7 || went > 1e-6) pose.still = 0
+        // (A hand resting on the mouse is not moving.)
+        if (turned > 1e-6 || went > 4e-6) museumMoved()
         pose.look.copy(camera.quaternion)
         pose.at.copy(camera.position)
         if (!pendingRoomWarmup.current) return
@@ -6560,7 +6573,8 @@ function CatalogStatus({ error, onRetry }) {
 }
 
 // As soon as this is here: the page has most of a second to go before it can draw.
-kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
+const CANVAS_RESIZE = { debounce: 0 }
+if (supportsImmersiveGallery()) kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
 
 export default function ImmersiveGalleryDesktop() {
     const previewParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
@@ -7060,6 +7074,10 @@ export default function ImmersiveGalleryDesktop() {
         view.current.begin = startWalk
         setBeginning(true)
     }, [startWalk])
+    // It can be read, and Begin pressed, while the hall behind it is still being
+    // built. (Not after the graphics side has let go of everything: that says so.)
+    const startPanel = !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump
+    const opening = startPanel && rendererVersion === 0
     const controlsEnabled = useMemo(() => ({
         locked,
         activeRoomId: renderedActiveRoomId,
@@ -7130,6 +7148,8 @@ export default function ImmersiveGalleryDesktop() {
                 performance={canvasPerformance}
                 // Only photo rooms have a light that casts (roomShadows).
                 shadows={touchMode ? false : 'percentage'}
+                // (It waits 50 ms before it takes in its size, also the first.)
+                resize={CANVAS_RESIZE}
                 gl={canvasGl}
                 onCreated={handleCanvasCreated}
             >
@@ -7202,10 +7222,12 @@ export default function ImmersiveGalleryDesktop() {
                     role="status"
                     aria-live="polite"
                 >
-                    <span className="museum-loading-mark">IT</span>
-                    <p className="museum-kicker">Preparing the virtual archive</p>
-                    <h1>Opening the gallery</h1>
-                    <span className="museum-loading-progress" aria-hidden="true">
+                    {opening ? <span className="sr-only">Opening the gallery</span> : <>
+                        <span className="museum-loading-mark">IT</span>
+                        <p className="museum-kicker">Preparing the virtual archive</p>
+                        <h1>Opening the gallery</h1>
+                    </>}
+                    <span className={`museum-loading-progress${opening ? ' museum-loading-progress--edge' : ''}`} aria-hidden="true">
                         <i />
                     </span>
                 </div>
@@ -7283,8 +7305,8 @@ export default function ImmersiveGalleryDesktop() {
                 <MuseumMap world={wing || layout} three={mapThree} touchMode={touchMode} onClose={() => setMapOpen(false)} />
             </Suspense>}
             {/* Laid out from the start, so that what it will cover can wait (museumStartPanel). */}
-            {!locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump && (
-                <div className="museum-entry-panel" style={sceneReady ? undefined : UNSEEN}>
+            {startPanel && (
+                <div className="museum-entry-panel" style={opening && sceneVeilVisible ? OVER_THE_VEIL : sceneReady ? undefined : UNSEEN}>
                     <span className="museum-entry-number">The virtual archive</span>
                     <h1>{wing || activeRoomId ? 'Gallery paused' : 'Enter the gallery'}</h1>
                     <p>
@@ -7301,7 +7323,7 @@ export default function ImmersiveGalleryDesktop() {
                         id="museum-enter"
                         type="button"
                         onClick={beginWalkThrough}
-                        disabled={!sceneReady}
+                        disabled={!sceneReady && !opening}
                         aria-busy={beginning}
                     >
                         {beginning ? 'Opening the doors…' : wing || activeRoomId ? 'Continue exploring' : 'Begin walk-through'}
