@@ -266,6 +266,37 @@
   font-size: 0.72rem;
 }
 
+/* What the prompts are made of, painted once ahead of them (MuseumPromptsAhead). */
+.museum-prompt-ahead {
+  position: fixed;
+  z-index: 1;
+  bottom: 5.2rem;
+  left: 50%;
+  display: flex;
+  gap: 0.7rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid rgba(238, 232, 220, 0.35);
+  background: rgba(23, 20, 17, 0.82);
+  font-size: 0.76rem;
+  opacity: 0.01;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.museum-prompt-ahead--blur {
+  backdrop-filter: blur(14px);
+}
+
+.museum-prompt-ahead > span {
+  border: 1px solid rgba(238, 232, 220, 0.45);
+}
+
+.museum-prompt-ahead > p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A seat or wheelchair prompt sits in the same spot: stack above it. */
 .museum-wheelchair-hud + .museum-interaction:not(.museum-interaction--touch) {
   bottom: 12rem;
