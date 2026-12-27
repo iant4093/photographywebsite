@@ -1,6 +1,6 @@
 import { rememberLightboxTrigger } from '../utils/lightboxOrigin'
 import useNavigationState from '../hooks/useNavigationState'
-import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import PhotoLightbox from '../components/PhotoLightbox'
 import ProgressiveImage from '../components/ProgressiveImage'
@@ -41,7 +41,6 @@ import { createImageSnapshot } from '../utils/imageSnapshot'
 import { prepareImmersiveGallery, prepareImmersiveGalleryWhenIdle } from '../utils/museumAhead'
 
 const PAGE_SIZE = 24
-const ImmersiveGallery = lazy(() => import('./ImmersiveGallery'))
 const COLOR_OPTIONS = Object.freeze([
     { id: 'blue', label: 'Blue', color: '#426f9c' },
     { id: 'cyan', label: 'Aqua', color: '#5d9fa2' },
@@ -1355,7 +1354,6 @@ function SettingsGameBoard({ images }) {
 export default function Explore() {
     const location = useLocation()
     const { pathname } = location
-    if (pathname === '/explore/immersive-gallery') return <ImmersiveGallery />
     if (pathname === '/explore/colors') return <ExploreModule key="color" mode="color" />
     if (pathname === '/explore/lenses') return <ExploreModule key="lens" mode="lens" />
     if (pathname === '/explore/exposure') return <ExposureExplorer />

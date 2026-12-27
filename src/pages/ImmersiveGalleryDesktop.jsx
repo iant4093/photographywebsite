@@ -57,6 +57,7 @@ import {
     readMuseumPreferences,
     sampleBakedWallIrradiance,
     sampleBakedVaultIrradiance,
+    supportsImmersiveGallery,
 } from '../utils/museumSupport'
 import {
     MUSEUM_BASE_COVER_WIDTH,
@@ -6560,7 +6561,8 @@ function CatalogStatus({ error, onRetry }) {
 }
 
 // As soon as this is here: the page has most of a second to go before it can draw.
-kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
+const CANVAS_RESIZE = { debounce: 0 }
+if (supportsImmersiveGallery()) kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
 
 export default function ImmersiveGalleryDesktop() {
     const previewParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
@@ -7130,6 +7132,8 @@ export default function ImmersiveGalleryDesktop() {
                 performance={canvasPerformance}
                 // Only photo rooms have a light that casts (roomShadows).
                 shadows={touchMode ? false : 'percentage'}
+                // (It waits 50 ms before it takes in its size, also the first.)
+                resize={CANVAS_RESIZE}
                 gl={canvasGl}
                 onCreated={handleCanvasCreated}
             >
