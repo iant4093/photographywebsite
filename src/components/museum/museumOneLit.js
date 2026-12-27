@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { described, lightAnywhere } from './museumOneShader'
 import { museumSurfaceFragment, museumSurfaceUniforms, museumSurfaceVertex } from './museumOneSurface'
+import { litParts, mixLit, onlyMoves } from './museumOneMix'
 import { museumTouch } from '../../utils/museumLayers'
 
 // What a first visit waits for is the number of its shaders. Three writes a new
@@ -75,10 +76,9 @@ SKIPS.lights_fragment_begin = text => {
     return `${text.slice(0, from + START.length)}\n${LAMPS}\n${text.slice(to)}`
 }
 let skipping = null
-function skipWhatIsNot(fragmentShader) {
-    skipping ??= Object.entries(SKIPS).map(([name, edit]) => [`#include <${name}>`, edit(THREE.ShaderChunk[name])])
-    return skipping.reduce((text, [include, code]) => text.replace(include, () => code), fragmentShader)
-}
+const skipped = () => (skipping ??= new Map(Object.entries(SKIPS).map(([name, edit]) => [name, edit(THREE.ShaderChunk[name])])))
+const skipWhatIsNot = fragmentShader => [...skipped()].reduce((text, [name, code]) => text.replace(`#include <${name}>`, () => code), fragmentShader)
+const litChunk = name => skipped().get(name) ?? THREE.ShaderChunk[name]
 
 // What only the things that wear it know: how often they are repeated, and from what.
 export function litKind(object) {
@@ -111,15 +111,45 @@ function cornerKey(material, compile, ownKey) {
     }
     return cornersOf.get(id)
 }
-export function wearOneLit(material, kind) {
+// Those with code of their own: what each adds, and the shader several share.
+const FINISH = Object.freeze({ surface: 'finish' })
+const partsOf = new Map()
+const adds = material => {
+    const key = material.customProgramCacheKey()
+    if (!partsOf.has(key)) {
+        const extra = Object.keys(material.defines ?? {}).some(name => name !== 'STANDARD' && name !== 'PHYSICAL')
+        partsOf.set(key, extra ? null : litParts(material.onBeforeCompile, material))
+    }
+    return partsOf.get(key)
+}
+const mixes = new Map()
+function mixOf(materials) {
+    const own = new Map()
+    for (const material of materials) {
+        const parts = adds(material)
+        if (parts && !onlyMoves(parts)) own.set(material.customProgramCacheKey(), parts)
+    }
+    if (own.size < 2) return null
+    const id = [...own.keys()].sort().join('+')
+    if (!mixes.has(id)) {
+        let mix = null
+        try {
+            mix = { ...mixLit([...own].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, parts]) => ({ key, parts })), litChunk), id: mixes.size + 1 }
+        } catch { /* each keeps its own */ }
+        mixes.set(id, mix)
+    }
+    return mixes.get(id)
+}
+export function wearOneLit(material, kind, mix = null) {
     if (worn.has(material)) return material
     worn.add(material)
     const compile = material.onBeforeCompile
     const ownKey = material.customProgramCacheKey
     // One of the gallery's own surfaces, or one with code nobody else has.
-    const surface = compile === plain ? { surface: 'finish' } : compile.oneSurface
+    const mixed = mix?.of.get(ownKey.call(material))
+    const surface = compile === plain ? FINISH : compile.oneSurface ?? (compile !== plain && onlyMoves(adds(material)) ? FINISH : undefined)
     const detail = surface ? surface.detail ?? !museumTouch() : false
-    const body = surface ? `museum${detail ? '+' : ''}|${cornerKey(material, compile, ownKey)}` : ownKey.call(material)
+    const body = surface ? `museum${detail ? '+' : ''}|${cornerKey(material, compile, ownKey)}` : mixed ? `mix${mix.id}|${mixed.number}` : ownKey.call(material)
     material.vertexColors = true
     material.defaultAttributeValues = WHITE
     material.isRawShaderMaterial = true
@@ -138,6 +168,12 @@ export function wearOneLit(material, kind) {
             museumSurfaceUniforms(uniforms, surface)
             shader.vertexShader = museumSurfaceVertex(shader.vertexShader)
             shader.fragmentShader = museumSurfaceFragment(fragmentShader, detail)
+        } else if (mixed) {
+            shader.vertexShader = mixed.vertexShader
+            shader.fragmentShader = mix.fragmentShader
+            for (const name of mixed.uniforms) if (uniforms[name]) uniforms[name + mixed.suffix] = uniforms[name]
+            for (const name of mix.pictures) uniforms[name] ??= { value: null }
+            uniforms.museumMix = { value: mixed.number }
         }
         shader.isRawShaderMaterial = false
         const wearer = this
@@ -151,7 +187,7 @@ export function wearOneLit(material, kind) {
         Object.assign(shader, { normalMapTangentSpace: true, clearcoat: true, sheen: true, vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
         if (shader.instancing) shader.instancingColor = true
         lightAnywhere(shader, renderer, false)
-        const text = surface ? detail : body
+        const text = surface ? detail : mixed ? `mix${mix.id}` : body
         if (!texts.has(text)) texts.set(text, skipWhatIsNot(shader.fragmentShader))
         shader.fragmentShader = texts.get(text)
     }
@@ -172,16 +208,20 @@ export function shareOneLit(scene) {
             kinds.set(kind, [...kinds.get(kind) ?? [], object])
         }
     })
+    // Cut out or not are two shaders anyhow: each has only what it needs.
+    const own = [...wearers.keys()].filter(material => material.onBeforeCompile !== plain && !material.onBeforeCompile.oneSurface)
+    const [solid, cut] = [false, true].map(cutOut => mixOf(own.filter(({ alphaTest }) => alphaTest > 0 === cutOut)))
     for (const [material, kinds] of wearers) {
+        const mix = material.alphaTest > 0 ? cut : solid
         // (Colours a material leaves out on purpose must stay unseen.)
         if (kinds.has(null) || (!material.vertexColors && [...kinds.values()].flat().some(({ geometry }) => geometry?.attributes.color))) continue
         const [first, ...others] = [...kinds.keys()].sort()
         for (const [index, kind] of others.entries()) {
             const twin = Object.create(material, { id: { value: material.id + (index + 1) / 8 } })
             for (const object of kinds.get(kind)) object.material = Array.isArray(object.material) ? object.material.map(each => (each === material ? twin : each)) : twin
-            wearOneLit(twin, kind)
+            wearOneLit(twin, kind, mix)
         }
-        wearOneLit(material, first)
+        wearOneLit(material, first, mix)
         material.needsUpdate = true
     }
 }
