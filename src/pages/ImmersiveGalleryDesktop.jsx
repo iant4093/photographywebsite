@@ -6135,7 +6135,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // The photo room in use, else the one kept built beside its album
     // (useMuseumRoomRehearsal). It mounts hidden, so React builds it at idle
     // priority a slice at a time, and is revealed a deferred render later.
-    const keptRoom = photoWorld ?? (rehearsalRoom && rehearsalRoom.returnTo === albumWing ? rehearsalRoom : null)
+    const beside = ahead && !photoWorld ? trip.beside : rehearsalRoom
+    const keptRoom = photoWorld ?? (beside && beside.returnTo === albumWing ? beside : null)
     const roomOnStage = useDeferredValue(photoWorld)
     // (In a photo room everything moves, and what it is made of is there.)
     const away = Boolean(photoWorld || trip)
@@ -6995,7 +6996,9 @@ export default function ImmersiveGalleryDesktop() {
             standMuseumCrouch(touchInput.current.crouch, true)
             const destination = museumRehearsedRoom(rehearsalRoom, wing, painting, developmentPhotoTheme)
             preloadMuseumPhotoTheme(destination.theme)
-            setTrip({ painting, destination, phase: 'jump' })
+            // (`beside`: the room that stands ready now. One React is still at in the
+            // background is not to turn up in the middle of the plunge.)
+            setTrip({ painting, destination, beside: rehearsalRoom, phase: 'jump' })
             return
         }
         const album = painting.album
