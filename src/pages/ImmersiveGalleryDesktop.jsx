@@ -1130,7 +1130,7 @@ function createMuseumRoomWarmup(gl, scene, camera, room, only = () => true) {
     interior?.traverse(object => {
         if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && only(object)) objects.push(object)
     })
-    if (!objects.length) return { step: () => true, heavy: () => false, cancel() {} }
+    if (!objects.length) return { step: () => true, heavy: () => false, idle: () => false, cancel() {} }
     const warmCamera = camera.clone()
     const depth = Math.max(3.2, Math.min(room.depth * 0.48, room.depth - 1.4))
     warmCamera.position.set(room.innerX + room.side * depth, 2.45, room.centerZ)
@@ -1140,6 +1140,7 @@ function createMuseumRoomWarmup(gl, scene, camera, room, only = () => true) {
     return {
         cancel: draw.cancel,
         heavy: () => isHeavy(draw),
+        idle: () => draw.drew === 0,
         // Runs just before the normal scene draw, which replaces the warmup pixel.
         step() {
             const { visible } = interior
@@ -6264,7 +6265,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     }, [camera, onTheMove])
     // For compileInSlices.
     const gently = useMemo(() => ({ mark: pace.mark, behind: () => pace.behind() || givesWay() }), [pace, givesWay])
-    // Draws something once, a step in a frame. `make` returns { step, heavy, cancel }.
+    // Draws something once, a step in a frame. `make` returns { step, heavy, idle, cancel }.
     // One at a time. `hurry`: whatever the pace, with one more waiting in line at the
     // graphics side: as quick as all at once, and no frame waits for the lot.
     const warmInFrames = useCallback((make, signal, { hurry = false } = {}) => new Promise((resolve, reject) => {
@@ -6287,7 +6288,10 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     warmup ??= make()
                     done = warmup.step()
                     if (warmup.heavy()) pace.mark()
-                    if (!done && (!hurry || performance.now() - started > HURRY_MS)) return
+                    // (Nothing linked yet: asked again in the next frame. It gives up after so
+                    // many tries, and in a hurry had made them all in two: the street in the
+                    // doors then held up whoever turned round for a sixth of a second.)
+                    if (!done && (!hurry || warmup.idle() || performance.now() - started > HURRY_MS)) return
                 }
             } catch (error) {
                 stop()
@@ -6313,7 +6317,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         const cancelled = () => stop.signal.aborted
         const drawOnce = objects => warmInFrames(() => {
             const draw = museumWarmDraw(scene, camera, { gl, objects })
-            return { step: () => withoutShadows(gl, draw), heavy: () => isHeavy(draw), cancel: draw.cancel }
+            return { step: () => withoutShadows(gl, draw), heavy: () => isHeavy(draw), idle: () => draw.drew === 0, cancel: draw.cancel }
         }, stop.signal, { hurry: true })
         const finish = async () => {
             const refresh = touchMode ? null : watchMuseumPace(cancelled)

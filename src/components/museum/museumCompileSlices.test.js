@@ -72,6 +72,20 @@ describe('museumWarmDraw', () => {
         expect(gl.drawn.at(-1)).toEqual(['m0', 'm3', 'm6'])
     })
 
+    it('says when nothing was ready, so that nobody in a hurry asks again in the same frame', () => {
+        const { scene, camera, gl, program } = room()
+        for (const each of [0, 1, 2]) program(each).ready = false
+        const step = museumWarmDraw(scene, camera, { gl })
+        expect([step(gl), step.drew]).toEqual([false, 0])
+        program(1).ready = true
+        expect([step(gl), step.drew]).toEqual([false, 2])
+        // It gives up after so many tries: all in one frame, that was before anything had linked.
+        let tries = 0
+        while (!step(gl)) tries += 1
+        expect(tries).toBeGreaterThan(200)
+        expect(gl.drawn.flat()).toEqual(['m1', 'm4'])
+    })
+
     it('keeps its lights while another warm-up beside it finishes first', () => {
         const [first, second] = [room(), room()]
         // One scene inside the other, as an album wing is inside the gallery.
