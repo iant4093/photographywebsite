@@ -110,9 +110,10 @@ function percentiles(values, count, scratch, low, high) {
 // dearest views there are, so what it leaves over is for the rest of the frame
 // and the few that cost more. A 120 Hz screen has half the time for each frame,
 // and one that is missed now and then stutters worse there than a softer
-// picture looks.
-const START_BUDGET_MS = 7.5
-const START_BUDGET_FAST_MS = 4.8
+// picture looks. (Measured with the page waiting for the answer, which a real
+// frame does not: at this much one takes a third of the time there is.)
+const START_BUDGET_MS = 7.8
+const START_BUDGET_FAST_MS = 5.1
 export const museumFrameBudget = refreshMs => (refreshMs < 12 ? START_BUDGET_FAST_MS : START_BUDGET_MS)
 export function museumMeasuredDpr({ initialDpr, minDpr, maxDpr }, cost, refreshMs = 1000 / 60) {
     const budget = museumFrameBudget(refreshMs)

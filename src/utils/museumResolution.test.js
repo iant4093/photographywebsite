@@ -405,13 +405,13 @@ describe('museumMeasuredDpr', () => {
     it('settles between the two for what fits in a frame, sooner on a fast screen', () => {
         const steady = museumMeasuredDpr(profile, cost(1, 4))
         const fast = museumMeasuredDpr(profile, cost(1, 3), 1000 / 120)
-        expect(cost(1, 4)(steady)).toBeCloseTo(7.5, 0)
-        expect(cost(1, 3)(fast)).toBeCloseTo(4.8, 0)
+        expect(cost(1, 4)(steady)).toBeCloseTo(7.8, 0)
+        expect(cost(1, 3)(fast)).toBeCloseTo(5.1, 0)
     })
 
     it('starts below its usual ratio on a slow GPU, without trying a sharper one', () => {
         const tried = []
-        expect(museumMeasuredDpr(profile, dpr => { tried.push(dpr); return 10 })).toBe(0.86)
+        expect(museumMeasuredDpr(profile, dpr => { tried.push(dpr); return 10 })).toBe(0.88)
         expect(tried).toEqual([1])
         expect(museumMeasuredDpr(profile, () => 60)).toBe(0.8)
     })

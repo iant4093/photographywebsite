@@ -6153,6 +6153,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const walking = useRef(exploring)
     const travelling = useRef(false)
     useEffect(() => {
+        // (Standing at the start screen is not standing still.)
+        if (walking.current !== exploring) lastPose.current.still = 0
         walking.current = exploring
         travelling.current = Boolean(trip)
     }, [exploring, trip])
