@@ -34,7 +34,8 @@ export default function useMuseumPreparation({ rooms, initialIds, nearbyIds, ena
                 ...current, constructed: new Set([...current.constructed, room.id]), pending: room,
             }))
         }
-        timer = window.setTimeout(advance, 250)
+        // The first at once: it is behind the start screen's panel.
+        timer = window.setTimeout(advance, state.constructed.size ? 250 : 0)
         return () => window.clearTimeout(timer)
     }, [enabled, rooms, nearbyIds, state, busy])
 

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { Specks } from './RoomPieces'
-import { FISH, swimmerLight, whaleGeometry } from './ReefCreatures'
+import { FAR_FISH, swimmerLight, whaleGeometry } from './ReefCreatures'
 import { pose, WHALE_ROUTE } from './ReefSwim'
 import { reefGuests, reefThreats, useSwimmers } from './ReefSwimmerSet'
 import { playMuseumSound } from '../../museumSound'
@@ -89,7 +89,7 @@ const SWIRL_FISH = 140
 function Swirl({ life, active, quality }) {
     // (A phone's is a third the size.)
     const count = quality === 'high' ? SWIRL_FISH : 44
-    const mesh = useSwimmers('fusilier', FISH.fusilier, count)
+    const mesh = useSwimmers('far-fusilier', FAR_FISH.fusilier, count)
     const fish = useMemo(() => {
         let state = 9
         const random = () => {

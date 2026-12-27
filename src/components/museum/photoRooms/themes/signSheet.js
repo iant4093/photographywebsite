@@ -6,7 +6,9 @@ import { signTexture } from '../kit'
 // pixels from its top left; each is drawn as if it had a canvas to itself.
 export function signSheet(key, width, height, places) {
     let picture = null
+    const planes = new Map()
     const sheet = {
+        places, size: [width, height],
         get texture() {
             return picture ??= signTexture(key, width, height, context => {
                 for (const [x, y, wide, high, draw] of Object.values(places)) {
@@ -27,7 +29,12 @@ export function signSheet(key, width, height, places) {
             for (let index = 0; index < uv.count; index += 1) uv.setXY(index, (x + uv.getX(index) * wide) / width, 1 - (y + (1 - uv.getY(index)) * high) / height)
             return geometry
         },
-        plane: (name, wide, high) => sheet.fit(new THREE.PlaneGeometry(wide, high), name),
+        // (Kept: one for each size a sign is put up in.)
+        plane(name, wide, high) {
+            const key = `${name}:${wide}:${high}`
+            if (!planes.has(key)) planes.set(key, sheet.fit(new THREE.PlaneGeometry(wide, high), name))
+            return planes.get(key)
+        },
     }
     return sheet
 }

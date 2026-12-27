@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { fewerShaders, litBothSides, toned } from './fewerShaders'
+import { fallenLeaf } from './fallenLeaf'
 import { makeBatches } from './DriveInRooftopParts'
 import { few, fewPieces, onePiece, placed, placeOf } from './placedCopies'
 
@@ -68,6 +69,43 @@ describe('fewer shaders', () => {
         const grey = toned(new THREE.Color(0.18, 0.18, 0.18), 1)
         expect(grey.r).toBeCloseTo(grey.b, 2)
         expect(toned(new THREE.Color(50, 50, 50), 1).g).toBeGreaterThan(0.95)
+    })
+})
+
+describe('one thing beside many copies', () => {
+    const shader = () => {
+        const material = new MeshStandardMaterial()
+        material.onBeforeCompile = () => {}
+        material.customProgramCacheKey = () => 'of-its-own'
+        return material
+    }
+
+    it('is drawn as a single copy, in the same shader', () => {
+        const [crowd, one, other] = [new THREE.InstancedMesh(plane(), shader(), 3), new Mesh(plane(), shader()), new Mesh(plane(), new MeshStandardMaterial())]
+        const room = new THREE.Group().add(crowd, one, other)
+        const leave = fewerShaders(room)
+        expect([one.isInstancedMesh, one.count, other.isInstancedMesh]).toEqual([true, 1, undefined])
+        // Whatever asks a crowd where its copies stand, or lets go of it, may do so here.
+        expect(one.getMatrixAt(0, new THREE.Matrix4()).equals(new THREE.Matrix4())).toBe(true)
+        one.computeBoundingSphere()
+        expect(one.boundingSphere.radius).toBeCloseTo(Math.SQRT1_2)
+        let freed = 0
+        one.addEventListener('dispose', () => { freed += 1 })
+        leave()
+        expect(freed).toBe(1)
+    })
+})
+
+describe('leaves on the ground', () => {
+    it('lie face up, a unit across at most', () => {
+        for (const kind of ['leaf', 'petal']) {
+            const leaf = fallenLeaf(kind)
+            const normal = leaf.getAttribute('normal')
+            for (let index = 0; index < normal.count; index += 1) expect(normal.getZ(index)).toBeGreaterThan(0.5)
+            leaf.computeBoundingBox()
+            const size = leaf.boundingBox.getSize(new THREE.Vector3())
+            expect(Math.max(size.x, size.y)).toBeLessThanOrEqual(1.05)
+        }
     })
 })
 

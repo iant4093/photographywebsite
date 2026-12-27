@@ -16,7 +16,7 @@ import { SEASON, dye, ladenTexture, paleTexture, snowLaden } from './forestSeaso
 import { FallingLeaves, Fireflies, GroundMist } from './ForestAir'
 import { WinterGround } from './WinterGround'
 import { SeasonScene } from './SeasonScene'
-import { prebuildSeason, zenSeason } from './seasonRooms'
+import { prebuildSeason, zenMoss, zenSeason } from './seasonRooms'
 import { zenWinter } from './zenDrifts'
 import { Azaleas, Koi, ShishiOdoshi, Tsukubai } from './ZenSet'
 import { WATER_Y, basinStone, pondBedGeometry, sandGeometry } from './zenShapes'
@@ -25,6 +25,7 @@ import { Motes } from './Motes'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
 import { Afterglow } from './Afterglow'
+import { fallenLeaf } from './fallenLeaf'
 
 // Moon Garden: a raked-sand garden under a full moon. Stone lanterns light
 // the stepping stones, a red bridge arches over the koi pond, bamboo rustles
@@ -350,22 +351,6 @@ const mapleTexture = () => paintedTexture('zen-maple-3', 512, (context, size, ra
     }
 })
 
-// One fallen petal or leaf (white; instance colours tint it).
-const fallenTexture = () => paintedTexture('zen-fallen', 64, context => {
-    context.clearRect(0, 0, 64, 64)
-    context.fillStyle = '#ffffff'
-    context.beginPath()
-    context.moveTo(32, 60)
-    context.bezierCurveTo(4, 44, 6, 10, 26, 6)
-    context.lineTo(32, 13)
-    context.lineTo(38, 6)
-    context.bezierCurveTo(58, 10, 60, 44, 32, 60)
-    context.fill()
-    context.strokeStyle = 'rgba(120,80,80,0.35)'
-    context.lineWidth = 2
-    context.beginPath(); context.moveTo(32, 58); context.lineTo(32, 16); context.stroke()
-})
-
 // Cherry bark: smooth reddish grey, banded with horizontal lenticels, a few
 // shallow cracks and pale lichen (u round the trunk, v up it in metres).
 const zenBarkTexture = () => paintedTexture('zen-bark', 512, (context, size, random) => {
@@ -504,27 +489,28 @@ const MATERIALS = {
     get stone() {
         return this._stone ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#dcdad2', roughness: 0.82, vertexColors: true }), { scale: 2.6, cleft: 0.35, moss: 0.3, mossColor: '#5c6f36', dark: '#77746c', light: '#e4e0d4' })
     },
-    get pebble() { return this._pebble ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.8, 0.4] }) }) },
-    get moss() { return this._moss ??= new THREE.MeshStandardMaterial({ map: mossTexture(), ...reliefMaps(mossTexture(), { strength: 4, roughness: [1, 0.85] }), color: '#c8d2b4', vertexColors: true }) },
+    get pebble() { return this._pebble ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: 0.71 }) }) },
+    get moss() { return this._moss ??= new THREE.MeshStandardMaterial({ map: mossTexture(), ...reliefMaps(mossTexture(), { strength: 4, roughness: 0.99 }), color: '#c8d2b4', vertexColors: true }) },
     get wood() {
-        return this._wood ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: [0.85, 0.6] }), vertexColors: true })
+        return this._wood ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: 0.82 }), vertexColors: true })
     },
-    get deck() { return this._deck ??= new THREE.MeshStandardMaterial({ map: deckTexture(), ...reliefMaps(deckTexture(), { strength: 2.4, roughness: [0.8, 0.5] }), color: '#b08a6a' }) },
+    get deck() { return this._deck ??= new THREE.MeshStandardMaterial({ map: deckTexture(), ...reliefMaps(deckTexture(), { strength: 2.4, roughness: 0.77 }), color: '#b08a6a' }) },
     // The wood's own relief, filled and polished.
     get lacquer() {
-        return this._lacquer ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: [0.85, 0.6] }), roughness: 0.56, normalScale: new THREE.Vector2(0.55, 0.55), vertexColors: true })
+        return this._lacquer ??= new THREE.MeshStandardMaterial({ map: woodTexture(), ...reliefMaps(woodTexture(), { strength: 2.2, roughness: 0.82 }), roughness: 0.92, normalScale: new THREE.Vector2(0.55, 0.55), vertexColors: true })
     },
-    get tiles() { return this._tiles ??= new THREE.MeshStandardMaterial({ map: tileTexture(), ...reliefMaps(tileTexture(), { strength: 3, roughness: [0.7, 0.35] }), metalness: 0.25, side: THREE.DoubleSide }) },
+    get tiles() { return this._tiles ??= new THREE.MeshStandardMaterial({ map: tileTexture(), ...reliefMaps(tileTexture(), { strength: 3, roughness: 0.67 }), metalness: 0.25, side: THREE.DoubleSide }) },
     get shoji() { return this._shoji ??= new THREE.MeshBasicMaterial({ map: shojiTexture(), color: '#d8a868', toneMapped: false }) },
     get chochin() { return this._chochin ??= new THREE.MeshBasicMaterial({ map: chochinTexture(), toneMapped: false }) },
-    get bark() { return this._bark ??= new THREE.MeshStandardMaterial({ map: zenBarkTexture(), ...reliefMaps(zenBarkTexture(), { strength: 3, roughness: [0.95, 0.75] }), color: new THREE.Color(1.9, 1.75, 1.65), vertexColors: true }) },
+    get bark() { return this._bark ??= new THREE.MeshStandardMaterial({ map: zenBarkTexture(), ...reliefMaps(zenBarkTexture(), { strength: 3, roughness: 0.93 }), color: new THREE.Color(1.9, 1.75, 1.65), vertexColors: true }) },
     // Everything that grows leaves shares the wind and the glade's foliage program.
     get blossom() { return this._blossom ??= windyFoliage(blossomPicture(), { air: ZEN_AIR, bend: [0.035, 1, 0.045], through: 0.5 }) },
     get maple() { return this._maple ??= windyFoliage(maplePicture(), { air: ZEN_AIR, bend: [0.04, 1, 0.05], through: 0.9 }) },
     // Tall canes lean and spring back from the root, their leaves with them.
     get stalk() { return this._stalk ??= windyFoliage(bambooTexture('zen-bamboo-stalk', [1, 7], false), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.12 }, { roughness: 0.42 }) },
     get bambooLeaves() { return this._bambooLeaves ??= windyFoliage(SEASON.snow ? ladenTexture('zen-bamboo', bambooLeafTexture(), 4) : bambooLeafTexture(), { air: ZEN_AIR, bend: BAMBOO_BEND, through: 0.8 }) },
-    get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ map: fallenTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.8 }) },
+    get fallen() { return this._fallen ??= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }) },
+    // (A shader of its own: in the bamboo's the sun behind it lit it up.)
     get grove() { return this._grove ??= new THREE.MeshStandardMaterial({ map: groveTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1, emissive: '#18262a', emissiveMap: groveTexture(), emissiveIntensity: 1.6 }) },
     get fence() { return this._fence ??= staggered(new THREE.MeshStandardMaterial({ map: bambooTexture('zen-bamboo-fence', [1, 2], true), roughness: 0.5, color: '#b0a088' })) },
     get cord() { return this._cord ??= detailed('cloth', { color: '#ffffff', roughness: 0.95 }, { tile: 0.06 }) },
@@ -535,7 +521,7 @@ const MATERIALS = {
         return this._lotus ??= detailed('leaf', { vertexColors: true, roughness: 0.5, emissive: '#5a2040', emissiveIntensity: 0.5, side: THREE.DoubleSide },
             { tile: 0.08, stain: ['#f4dce6', 0.3] })
     },
-    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: [0.8, 0.4] }), roughness: 1.4, color: '#5e6650' }) },
+    get pondBed() { return this._pondBed ??= new THREE.MeshStandardMaterial({ map: stoneTexture(), ...reliefMaps(stoneTexture(), { strength: 3, roughness: 0.71 }), roughness: 1.99, color: '#5e6650' }) },
     // Cast bronze lanterns with verdigris; dark forged iron.
     get bronze() { return this._bronze ??= detailed('bronze', { color: '#c89a52', roughness: 0.42, metalness: 0.65, vertexColors: true }) },
     get iron() { return this._iron ??= detailed('iron', { color: '#1a1410', roughness: 0.7, metalness: 0.4 }) },
@@ -564,7 +550,7 @@ vMapUv.y += fract(instanceMatrix[3].x * 3.71 + instanceMatrix[3].z * 2.93);
 // where they would shimmer in the distance.
 function sandMaterial(rings, [pondX, pondZ, pondW, pondD]) {
     const texture = sandTexture()
-    const material = new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.3, roughness: [0.95, 0.88] }) })
+    const material = new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.3, roughness: 0.92 }) })
     material.onBeforeCompile = shader => {
         shader.uniforms.rakeRings = { value: rings.map(([x, z, rx, rz]) => new THREE.Vector4(x, z, rx, rz)) }
         shader.uniforms.pondEdge = { value: new THREE.Vector4(pondX, pondZ, pondW / 2, pondD / 2) }
@@ -1195,12 +1181,14 @@ function buildTrees(theme, quality) {
         }
         // Petals and leaves fallen on the sand under each tree, thickest near the trunk.
         const fallen = []
+        const moss = zenMoss(() => snowLayout(theme))
         const scatter = ([tx, , tz], usual, [colours, times, reach, large]) => {
             for (let index = 0; index < usual * times; index += 1) {
                 const a = random() * Math.PI * 2
                 const d = Math.pow(random(), 0.7) * reach
                 const s = (0.035 + random() * 0.03) * large
-                fallen.push({ position: [tx + Math.cos(a) * d, 0.006 + random() * 0.004, tz + Math.sin(a) * d], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.4, 0, random() * 6],
+                const [x, z] = [tx + Math.cos(a) * d, tz + Math.sin(a) * d]
+                fallen.push({ position: [x, moss(x, z) + 0.006 + random() * 0.004, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.4, 0, random() * 6],
                     scale: [s, s * 1.2, 1], color: pick(random, colours) })
             }
         }
@@ -1214,7 +1202,7 @@ function buildTrees(theme, quality) {
             const x = edge < 0.75 ? (random() < 0.5 ? -1 : 1) * (half - off) : (random() - 0.5) * (half - 0.4) * 2
             const z = edge < 0.75 ? 0.2 - random() * (theme.length + 0.4) : -theme.length - 0.3 + off
             if (z > -1.4 && Math.abs(x) < 2) continue
-            fallen.push({ position: [x, 0.008 + random() * 0.006, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.5, 0, random() * 6], scale: [s * 0.45, s * 2.8, 1],
+            fallen.push({ position: [x, moss(x, z) + 0.008 + random() * 0.006, z], rotation: [-Math.PI / 2 + (random() - 0.5) * 0.5, 0, random() * 6], scale: [s * 0.45, s * 2.8, 1],
                 color: pick(random, ['#b8a878', '#a09060', '#c8b888', '#8a8a58', '#9a7a50']) })
         }
         for (const obstacle of theme.obstacles.slice(13, 15)) scatter(obstacle.position, Math.round(220 * many), UNDER_MAPLES)
@@ -1224,7 +1212,7 @@ function buildTrees(theme, quality) {
 
 function Trees({ theme, quality, fallingRef }) {
     const { wood, blossom, maple, fallen } = useMemo(() => prebuilt(`zen-trees:${theme.id}:${quality}`, () => buildTrees(theme, quality)), [theme, quality])
-    const card = useMemo(() => new THREE.PlaneGeometry(1, 1), [])
+    const card = useMemo(() => fallenLeaf('petal', 0.82), [])
     const ball = useMemo(() => prebuilt('forest-leaf-ball', () => leafBall(9)), [])
     const laden = useMemo(() => SEASON.snow ? prebuilt('zen-cherry-ball-snow', () => snowLaden(leafBall(9), [0.42, 0.45, 0.5])) : ball, [ball])
     // A maple keeps its red under the snow.
@@ -1671,7 +1659,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
         if (season.snow) raked.color.setRGB(0.98, 1.1, 1.36)
         return raked
     }, [obstacles, pond, season])
-    const earth = useMemo(() => new THREE.MeshStandardMaterial({ map: earthTexture(), ...reliefMaps(earthTexture(), { strength: 2, roughness: [1, 0.85] }) }), [])
+    const earth = useMemo(() => new THREE.MeshStandardMaterial({ map: earthTexture(), ...reliefMaps(earthTexture(), { strength: 2, roughness: 1 }) }), [])
     // The sand, with the pond sunk into it.
     const { sandShape, earthShape } = useMemo(() => {
         const hole = { x: pond.position[0], z: pond.position[2], rx: pond.size[0] / 2, rz: pond.size[2] / 2 }

@@ -128,8 +128,8 @@ const paperFibreTexture = () => paintedTexture('forest-paper-fibre', 256, (conte
 }, { repeat: [2, 1] })
 
 const SET = {
-    get oak() { return this._oak ??= new THREE.MeshStandardMaterial({ map: oakTexture(), ...reliefMaps(oakTexture(), { strength: 2.6, roughness: [0.92, 0.72] }), vertexColors: true }) },
-    get shakes() { return this._shakes ??= new THREE.MeshStandardMaterial({ map: shakeTexture(), ...reliefMaps(shakeTexture(), { strength: 3.2, roughness: [0.95, 0.8] }), vertexColors: true }) },
+    get oak() { return this._oak ??= new THREE.MeshStandardMaterial({ map: oakTexture(), ...reliefMaps(oakTexture(), { strength: 2.6, roughness: 0.9 }), vertexColors: true }) },
+    get shakes() { return this._shakes ??= new THREE.MeshStandardMaterial({ map: shakeTexture(), ...reliefMaps(shakeTexture(), { strength: 3.2, roughness: 0.94 }), vertexColors: true }) },
     // Forged iron: pitted, a bloom of rust; footing stones with lichen.
     get iron() { return this._iron ??= detailed('iron', { color: '#2e2925', metalness: 0.65, roughness: 0.5, vertexColors: true }) },
     // Lantern paper lit from inside (unlit): its fibres and uneven thickness show against the glow.
@@ -291,6 +291,8 @@ export function ForestSignpost({ post }) {
         })
         const geometry = mergeGeometries(planes, false)
         planes.forEach(plane => plane.dispose())
+        // (See-through colours, though it has none: the path's shader, not one more.)
+        geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 4).fill(1), 4))
         return geometry
     }, [])
     const texture = signLetters()
@@ -299,7 +301,7 @@ export function ForestSignpost({ post }) {
         <mesh geometry={geometry} material={SET.oak} />
         <mesh geometry={nails} material={SET.iron} />
         <mesh name="sign-text" geometry={letters} userData={{ backing: 'signpost', fits: texture.image?.fits }}>
-            <meshStandardMaterial map={texture} transparent alphaTest={0.3} roughness={0.85} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
+            <meshStandardMaterial map={texture} vertexColors transparent roughness={0.85} depthWrite={false} polygonOffset polygonOffsetFactor={-2} />
         </mesh>
     </group>
 }

@@ -1,7 +1,7 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { glowTexture, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
+import { glowTexture, paintedTexture, reliefMaps, seeded, speckle } from '../kit'
 import { Breaker } from './RooftopProps'
 import { NEON, usePowered } from './RooftopPower'
 import { NeonSign } from './DriveInRooftopMotion'
@@ -10,6 +10,7 @@ import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { detailed } from './roomSurfaces'
 import { shrubCards, sprigTexture, treeMaterial } from './treeCards'
 import { SEASON, crownFor, paleTexture } from './forestSeasons'
+import { ROOF_SIGNS } from './rooftopSigns'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bar, bladesGeometry, box, cylinder, dishGeometry, lathe, metal, metricBox, partsBuilder, plateGeometry, rod, roundedBox,
     sphere, torus, transform, tube } from './DriveInRooftopParts'
@@ -130,25 +131,6 @@ export function LiveSign({ position, grid, env }) {
 
 // -------------------------------------------------------------- access hut
 
-const doorLabel = () => signTexture('roof-door-label', 256, 160, (context, width, height) => {
-    context.fillStyle = '#e9e4d6'
-    context.fillRect(0, 0, width, height)
-    context.strokeStyle = '#1a1a1a'
-    context.lineWidth = 6
-    context.strokeRect(6, 6, width - 12, height - 12)
-    context.fillStyle = '#c8261c'
-    context.fillRect(14, 14, width - 28, 44)
-    context.fillStyle = '#ffffff'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    context.font = 'bold 30px "Trebuchet MS", sans-serif'
-    context.fillText('ROOF ACCESS', width / 2, 37)
-    context.fillStyle = '#1a1a1a'
-    context.font = 'bold 24px "Trebuchet MS", sans-serif'
-    context.fillText('KEEP DOOR', width / 2, 88)
-    context.fillText('CLOSED', width / 2, 120)
-})
-
 // The stair hut: brick on a concrete curb under a slab roof with flashing,
 // a steel door in a frame with its lamp, closer and kick plate, the breaker
 // with its conduits, a louvred vent, a downpipe, and on the roof the NOODLES
@@ -168,13 +150,13 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
     const materials = useMemo(() => {
         const map = brickTexture()
         return {
-            brick: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: [0.97, 0.84] }), color: '#d8c6bc', vertexColors: true }),
+            brick: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.5, roughness: 0.96 }), color: '#d8c6bc', vertexColors: true }),
             concrete: detailed('concrete', { color: '#77777a', roughness: 0.95, vertexColors: true }),
             steel: metal('#4a4f55', 0.38, 0.8, env),
             door: metal('#56707a', 0.42, 0.5, env, { detail: { chips: 0.14, rust: 0.3 } }),
             bright: metal('#b9bec4', 0.22, 1, env),
             dark: metal('#202226', 0.6, 0.4, env),
-            label: new THREE.MeshStandardMaterial({ map: doorLabel(), roughness: 0.6 }),
+            label: new THREE.MeshStandardMaterial({ map: ROOF_SIGNS.texture, roughness: 0.6 }),
         }
     }, [env])
     const doorLamp = useRef(null)
@@ -273,7 +255,7 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
     }, [])
     return <group name="access-hut" position={[x, 0, z]}>
         <Merged parts={parts} materials={materials} />
-        <mesh position={[hx + 0.052, 1.48, 0.4]} rotation={[0, Math.PI / 2, 0]} material={materials.label}><planeGeometry args={[0.32, 0.2]} /></mesh>
+        <mesh position={[hx + 0.052, 1.48, 0.4]} rotation={[0, Math.PI / 2, 0]} material={materials.label} geometry={ROOF_SIGNS.plane('door', 0.32, 0.2)} />
         {/* The door lamp's lens, under its housing. */}
         <mesh position={[hx + 0.08, 2.515, 0.4]}><boxGeometry args={[0.1, 0.012, 0.24]} />
             <meshBasicMaterial ref={doorLamp} color="#ffe6b0" toneMapped={false} /></mesh>
@@ -295,19 +277,6 @@ export function AccessHut({ obstacle, grid, scope, active, env }) {
 // The parts of a rooftop unit that do not shake with the fan: angle-iron
 // corners, a service panel and its rating plate, a disconnect with conduit
 // to the roof, refrigerant lines into a roof jack, and the fan guard.
-const ratingPlate = () => signTexture('roof-hvac-plate', 256, 128, (context, width, height) => {
-    context.fillStyle = '#d9d6cc'
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#1d3d6e'
-    context.fillRect(0, 0, width, 30)
-    context.fillStyle = '#ffffff'
-    context.font = 'bold 22px "Trebuchet MS", sans-serif'
-    context.fillText('ROOFTOP UNIT', 12, 22)
-    context.fillStyle = '#2a2a2a'
-    context.font = '15px "Trebuchet MS", sans-serif'
-    ;['MODEL  RTU-48C', 'VOLTS  208-230 / 3PH', 'REFRIG  R-454B', 'SERIAL  0742-1187'].forEach((line, index) => context.fillText(line, 12, 52 + index * 20))
-})
-
 const hvacParts = (width, depth, radius) => prebuilt(`roof-hvac:${width}:${depth}:${radius}`, () => buildHvacParts(width, depth, radius))
 function buildHvacParts(width, depth, radius) {
     const add = partsBuilder()
@@ -353,11 +322,11 @@ export function HvacDetails({ width, depth, radius, env }) {
         grey: metal('#6b7076', 0.45, 0.6, env),
         dark: detailed('rubber', { color: '#16171a', roughness: 0.8, vertexColors: true }),
         copper: metal('#b8734a', 0.3, 0.9, env, { kind: 'bronze', detail: { stain: ['#3f7a5e', 0.35] } }),
-        plate: new THREE.MeshStandardMaterial({ map: ratingPlate(), roughness: 0.5 }),
+        plate: new THREE.MeshStandardMaterial({ map: ROOF_SIGNS.texture, roughness: 0.5 }),
     }), [env])
     return <group>
         <Merged parts={parts} materials={materials} />
-        <mesh position={[width / 2 + 0.024, 1.0, 0]} rotation={[0, Math.PI / 2, 0]} material={materials.plate}><planeGeometry args={[0.3, 0.15]} /></mesh>
+        <mesh position={[width / 2 + 0.024, 1.0, 0]} rotation={[0, Math.PI / 2, 0]} material={materials.plate} geometry={ROOF_SIGNS.plane('plate', 0.3, 0.15)} />
     </group>
 }
 
@@ -513,7 +482,7 @@ function buildPlanterParts(seed) {
 export function LoungeFurniture({ chairs, table, planters, env }) {
     const materials = useMemo(() => {
         return {
-            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b39a7c', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: [0.7, 0.45] }),
+            wood: new THREE.MeshStandardMaterial({ map: boardsTexture(), color: '#b39a7c', ...reliefMaps(boardsTexture(), { strength: 1.6, roughness: 0.66 }),
                 envMap: env, envMapIntensity: 0.6, vertexColors: true }),
             cushion: detailed('cloth', { color: '#2e5d73', roughness: 0.9, vertexColors: true }, { tile: 0.3, grime: 0.12 }),
             metal: metal('#222326', 0.35, 0.6, env),
@@ -531,32 +500,13 @@ export function LoungeFurniture({ chairs, table, planters, env }) {
     const planterSet = useMemo(() => planterParts(11), [])
     const chairItems = useMemo(() => chairs.map(([x, z]) => ({ position: [x, 0, z], rotation: [0, Math.atan2(-x, -27.6 - z) + Math.PI, 0] })), [chairs])
     const planterItems = useMemo(() => planters.map(([x, z], index) => ({ position: [x, 0, z], rotation: [0, index * 1.7, 0] })), [planters])
-    const rug = useMemo(() => signTexture('roof-rug', 256, 192, (context, width, height) => {
-        context.fillStyle = '#2c3a44'
-        context.fillRect(0, 0, width, height)
-        context.strokeStyle = '#c9b48a'
-        context.lineWidth = 8
-        context.strokeRect(12, 12, width - 24, height - 24)
-        context.lineWidth = 3
-        context.strokeRect(26, 26, width - 52, height - 52)
-        context.strokeStyle = 'rgba(201,180,138,0.3)'
-        context.lineWidth = 2
-        for (let x = 36; x < width - 30; x += 16) for (let y = 36; y < height - 30; y += 16) {
-            context.beginPath(); context.moveTo(x, y - 4); context.lineTo(x + 4, y); context.lineTo(x, y + 4); context.lineTo(x - 4, y); context.closePath(); context.stroke()
-        }
-        const random = seeded(3)
-        for (let index = 0; index < 1400; index += 1) {
-            context.fillStyle = `rgba(0,0,0,${random() * 0.18})`
-            context.fillRect(random() * width, random() * height, 2, 2)
-        }
-    }), [])
     return <group name="lounge-furniture">
         <MergedInstances name="loungers" parts={lounger} materials={materials} items={chairItems} />
         <Merged name="lounge-table" parts={tableSet} materials={materials} position={[table[0], 0, table[1]]} />
         <MergedInstances name="planters" parts={planterSet} materials={materials} items={planterItems} />
         <mesh name="lounge-rug" position={[table[0], 0.006, table[1] + 0.6]} rotation={[-Math.PI / 2, 0, 0]} userData={{ noClip: true }}>
-            <planeGeometry args={[3.3, 2.5]} />
-            <meshStandardMaterial map={rug} roughness={0.95} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-4} />
+            <primitive object={ROOF_SIGNS.plane('rug', 3.3, 2.5)} attach="geometry" dispose={null} />
+            <meshStandardMaterial map={ROOF_SIGNS.texture} roughness={0.95} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-4} />
         </mesh>
     </group>
 }
@@ -591,7 +541,7 @@ export function SkylightCurb({ w, d, h, env }) {
     const materials = useMemo(() => {
         const map = membraneTexture()
         return {
-            membrane: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.2, roughness: [0.96, 0.85] }), vertexColors: true }),
+            membrane: new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.2, roughness: 0.94 }), vertexColors: true }),
             flashing: metal('#a4a9ae', 0.48, 0.75, env, { envMapIntensity: 0.7, kind: 'galvanised' }),
         }
     }, [env])
@@ -666,24 +616,9 @@ function buildCrateParts() {
         add.add('strap', cylinder(0.009, 0.009, 0.006, 4), [c * 0.503, a * 0.46, b * 0.36], [0, 0, Math.PI / 2])
     }
     // A shipping label on the -x face, clear of the battens.
-    add.add('paper', box(0.004, 0.17, 0.24), [-0.483, 0.12, 0.05])
+    add.add('paper', ROOF_SIGNS.fit(box(0.004, 0.17, 0.24), 'shipping'), [-0.483, 0.12, 0.05])
     return add.build()
 }
-
-const shippingLabel = () => signTexture('roof-crate-label', 128, 96, (context, width, height) => {
-    context.fillStyle = '#e8e0cc'
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#2a2622'
-    context.font = 'bold 14px "Courier New", monospace'
-    context.fillText('PIER 9 FREIGHT', 8, 18)
-    context.fillRect(8, 24, width - 16, 2)
-    context.font = '11px "Courier New", monospace'
-    context.fillText('TO: ROOF / BLDG 4', 8, 40)
-    context.fillText('LOT 2217-B  32 KG', 8, 54)
-    for (let x = 10; x < width - 10; x += 3) context.fillRect(x, 64, (x * 7) % 3 === 0 ? 2 : 1, 22)
-    context.fillStyle = 'rgba(120,90,50,0.25)'
-    context.beginPath(); context.arc(width * 0.8, height * 0.7, 18, 0, Math.PI * 2); context.fill()
-})
 
 // The crates' boards, sun-greyed and stained: the timber boards with a
 // silver weathering wash, water marks and darker end grain at the edges.
@@ -709,20 +644,6 @@ const crateBoards = () => paintedTexture('roof-crate-boards', 512, (context, siz
     edge.addColorStop(1, 'rgba(30,20,12,0.35)')
     context.fillStyle = edge
     context.fillRect(0, 0, size, size)
-})
-
-const crateStencil = () => signTexture('roof-crate-stencil', 256, 128, (context, width, height) => {
-    context.clearRect(0, 0, width, height)
-    context.fillStyle = 'rgba(24,20,16,0.82)'
-    context.font = 'bold 40px "Courier New", monospace'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    context.fillText('FRAGILE', width / 2, 42)
-    // This-way-up arrows.
-    for (const x of [width / 2 - 30, width / 2 + 30]) {
-        context.fillRect(x - 5, 76, 10, 34)
-        context.beginPath(); context.moveTo(x - 16, 80); context.lineTo(x, 64); context.lineTo(x + 16, 80); context.fill()
-    }
 })
 
 const palletParts = () => prebuilt('roof-pallet', buildPalletParts)
@@ -751,11 +672,11 @@ export function Crates({ env }) {
         const map = crateBoards()
         // (One relief for both, shallower on the battens.)
         return {
-            boards: new THREE.MeshStandardMaterial({ map, color: '#c8b498', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), vertexColors: true }),
-            battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 2, roughness: [0.98, 0.86] }), normalScale: new THREE.Vector2(0.7, 0.7), vertexColors: true }),
+            boards: new THREE.MeshStandardMaterial({ map, color: '#c8b498', ...reliefMaps(map, { strength: 2, roughness: 0.96 }), vertexColors: true }),
+            battens: new THREE.MeshStandardMaterial({ map, color: '#a8906e', ...reliefMaps(map, { strength: 2, roughness: 0.96 }), normalScale: new THREE.Vector2(0.7, 0.7), vertexColors: true }),
             strap: metal('#4a4c50', 0.55, 0.7, env, { envMapIntensity: 0.5 }),
-            paper: new THREE.MeshStandardMaterial({ map: shippingLabel(), roughness: 0.95 }),
-            label: new THREE.MeshStandardMaterial({ map: crateStencil(), transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
+            paper: new THREE.MeshStandardMaterial({ map: ROOF_SIGNS.texture, roughness: 0.95 }),
+            label: new THREE.MeshStandardMaterial({ map: ROOF_SIGNS.texture, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }),
         }
     }, [env])
     const crate = useMemo(() => crateParts(), [])
@@ -766,7 +687,7 @@ export function Crates({ env }) {
         <MergedInstances name="pallet" parts={pallet} materials={materials} items={[PALLET]} />
         {CRATES.filter(crate => crate.label).map(({ position, scale, rotation }) => <group key={position.join()} position={position} rotation={rotation} scale={scale}>
             {/* On the face toward the roof (+x), inside the battens. */}
-            <mesh material={materials.label} position={[0.481, 0, 0]} rotation={[0, Math.PI / 2, 0]}><planeGeometry args={[0.64, 0.32]} /></mesh>
+            <mesh material={materials.label} geometry={ROOF_SIGNS.plane('stencil', 0.64, 0.32)} position={[0.481, 0, 0]} rotation={[0, Math.PI / 2, 0]} />
         </group>)}
     </group>
 }
@@ -838,7 +759,7 @@ export function GardenCorner({ env }) {
     const materials = useMemo(() => {
         const map = boardsTexture()
         return {
-            boards: new THREE.MeshStandardMaterial({ map, color: '#86776a', ...reliefMaps(map, { strength: 1.4, roughness: [0.9, 0.7] }), vertexColors: true }),
+            boards: new THREE.MeshStandardMaterial({ map, color: '#86776a', ...reliefMaps(map, { strength: 1.4, roughness: 0.87 }), vertexColors: true }),
             cap: new THREE.MeshStandardMaterial({ map, color: '#a8937c', roughness: 0.7, envMap: env, envMapIntensity: 0.4, vertexColors: true }),
             soil: detailed('soil', { color: '#1e1712', roughness: 1, vertexColors: true }),
             leaves: detailed('leaf', { color: '#ffffff', roughness: 0.6, vertexColors: true, side: THREE.DoubleSide }),

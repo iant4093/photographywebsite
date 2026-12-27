@@ -42,8 +42,9 @@ describe('shader families', () => {
             // What three calls opaque is a shader of its own.
             material.transparent === false && material.blending === THREE.NormalBlending].join('|')
         const films = [filmMaterial('glows', {}, { blending: THREE.AdditiveBlending }), filmMaterial('tube', {}, { solid: true }), filmMaterial('mist', {})]
-        expect(new Set(films.map(settings)).size).toBe(1)
         const points = [pointMaterial('motes', {}), pointMaterial('festive', {}, { blending: THREE.CustomBlending })]
+        trimFamilies(new THREE.Group().add(...[...films, ...points].map(material => new THREE.Mesh(new THREE.PlaneGeometry(), material))))()
+        expect(new Set(films.map(settings)).size).toBe(1)
         expect(new Set(points.map(settings)).size).toBe(1)
         expect(films.map(material => material.uniforms.look.value)).toEqual(['glows', 'tube', 'mist'].map(name => FILM_LOOKS.names.indexOf(name)))
     })
@@ -52,7 +53,7 @@ describe('shader families', () => {
         const room = new THREE.Group()
         const materials = [filmMaterial('glows', {}), filmMaterial('tube', {}, { solid: true }), filmMaterial('glows', {})]
         room.add(...materials.map(material => new THREE.Mesh(new THREE.PlaneGeometry(), material)))
-        trimFamilies(room)
+        const leave = trimFamilies(room)
         expect(new Set(materials.map(({ vertexShader, fragmentShader }) => vertexShader + fragmentShader)).size).toBe(1)
         const [glows, tube, mist] = ['glows', 'tube', 'mist'].map(name => FILM_LOOKS.names.indexOf(name))
         expect(materials[0].fragmentShader).toContain(`look${glows}Seen()`)
@@ -60,11 +61,14 @@ describe('shader families', () => {
         expect(materials[0].fragmentShader).not.toContain(`look${mist}Seen()`)
         // Something made later wears the same, if it can.
         expect(filmMaterial('tube', {}).fragmentShader).toBe(materials[0].fragmentShader)
-        expect(filmMaterial('mist', {}).fragmentShader).toBe(FILM_LOOKS.fragmentShader)
+        expect(filmMaterial('mist', {}).fragmentShader).not.toBe(materials[0].fragmentShader)
         // Again, and nothing is built anew.
         const { version } = materials[0]
         trimFamilies(room)
         expect(materials[0].version).toBe(version)
+        // The room gone, each is on its own again.
+        leave()
+        expect(filmMaterial('tube', {}).fragmentShader).not.toContain(`look${glows}Seen()`)
     })
 
     it('always says which picture it looks at', () => {

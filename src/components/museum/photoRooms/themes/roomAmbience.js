@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { museumHappeningAt, museumNow } from '../../../../utils/museumHappenings'
 import { museumDaylight, museumSeason } from '../../../../utils/museumDaylight'
 import { museumVisitorSpace } from '../../../../utils/museumVisitorMotion'
+import { devicePixels, pointMaterial } from './pointLooks'
 
 // What makes the Lair, Reef, Forest and Zen rooms feel lived in: shared
 // happenings (from the wall clock, so everyone in a room sees them at once),
@@ -243,41 +244,7 @@ export function bodyGeometry(parts) {
 // rises by `lift` (negative falls), grows by `grow` and fades over `life`.
 // The caller sets `uniforms.age` (and moves the origin) every frame; the
 // points hide themselves outside a burst.
-const PUFF_VERTEX = /* glsl */`
-attribute vec4 seed;
-uniform float age; uniform float emit; uniform float life; uniform vec3 origin; uniform vec3 drift; uniform vec3 spread;
-uniform float lift; uniform float size; uniform float grow; uniform float pixelRatio;
-varying float vAlpha; varying float vSeed;
-void main() {
-    float t = age - seed.w * emit;
-    float span = life * (0.7 + 0.6 * seed.x);
-    float k = clamp(t / span, 0.0, 1.0);
-    float travel = 1.0 - exp(-max(t, 0.0) * 3.0 / span);
-    vec3 scatter = (seed.xyz - 0.5) * 2.0;
-    vec3 p = origin + drift * travel * (0.6 + 0.8 * seed.y) + scatter * spread * (0.12 + travel) + vec3(0.0, lift * t * max(t, 0.0), 0.0);
-    vAlpha = (t > 0.0 && t < span) ? smoothstep(0.0, 0.1, k) * pow(1.0 - k, 1.4) : 0.0;
-    vSeed = seed.w;
-    vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_Position = projectionMatrix * mv;
-    gl_PointSize = vAlpha > 0.001 ? size * pixelRatio * (1.0 + grow * k) * (0.7 + 0.6 * seed.z) * (240.0 / max(-mv.z, 0.5)) : 0.0;
-}`
 
-const PUFF_FRAGMENT = /* glsl */`
-uniform vec3 colour; uniform vec3 colourB; uniform float opacity; uniform float petal;
-varying float vAlpha; varying float vSeed;
-void main() {
-    vec2 c = gl_PointCoord - 0.5;
-    float r = length(c) * 2.0;
-    float a = pow(max(0.0, 1.0 - r), 1.6);
-    if (petal > 0.5) {
-        // A small leaf or petal, turned by its seed.
-        float turn = vSeed * 6.2832;
-        c = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * c;
-        a = smoothstep(0.3, 0.2, length(vec2(c.x * 1.8, c.y)));
-    }
-    gl_FragColor = vec4(mix(colour, colourB, vSeed), a * vAlpha * opacity);
-    #include <colorspace_fragment>
-}`
 
 export function usePuffs({ count = 60, color = '#ffffff', colorB = null, size = 0.3, opacity = 0.5, additive = false, emit = 2, life = 4,
     drift = [0, 1, 0], spread = [0.2, 0.2, 0.2], lift = 0, grow = 2, seed = 5, petal = false }) {
@@ -294,16 +261,12 @@ export function usePuffs({ count = 60, color = '#ffffff', colorB = null, size = 
         const geometry = new THREE.BufferGeometry()
         geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3))
         geometry.setAttribute('seed', new THREE.BufferAttribute(seeds, 4))
-        const material = new THREE.ShaderMaterial({
-            uniforms: {
-                age: { value: -1 }, emit: { value: emit }, life: { value: life }, origin: { value: new THREE.Vector3() },
-                drift: { value: new THREE.Vector3(...drift) }, spread: { value: new THREE.Vector3(...spread) }, lift: { value: lift },
-                size: { value: size }, grow: { value: grow }, colour: { value: new THREE.Color(color) }, colourB: { value: new THREE.Color(colorB ?? color) },
-                opacity: { value: opacity }, petal: { value: petal ? 1 : 0 }, pixelRatio: { value: Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1) },
-            },
-            vertexShader: PUFF_VERTEX, fragmentShader: PUFF_FRAGMENT,
-            transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-        })
+        const material = pointMaterial('puffs', {
+            age: { value: -1 }, emit: { value: emit }, life: { value: life }, origin: { value: new THREE.Vector3() },
+            drift: { value: new THREE.Vector3(...drift) }, spread: { value: new THREE.Vector3(...spread) }, lift: { value: lift },
+            size: { value: size }, grow: { value: grow }, colour: { value: new THREE.Color(color) }, colourB: { value: new THREE.Color(colorB ?? color) },
+            opacity: { value: opacity }, petal: { value: petal ? 1 : 0 }, pixelRatio: { value: devicePixels() },
+        }, { blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending })
         const points = new THREE.Points(geometry, material)
         points.frustumCulled = false
         points.renderOrder = 5

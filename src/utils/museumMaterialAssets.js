@@ -4,17 +4,17 @@ const TEXTURE_ROOT = '/assets/museum/textures'
 // sampled from G by Three.js. Monochrome delivery files expand equally to RGB.
 export const MUSEUM_MATERIAL_TEXTURES = Object.freeze({
     woodColor: `${TEXTURE_ROOT}/wood_floor_diff_1024.webp`,
-    woodNormal: `${TEXTURE_ROOT}/wood_floor_nor_gl_1024.jpg`,
-    woodRoughness: `${TEXTURE_ROOT}/wood_floor_rough_1024.webp`,
+    woodNormal: `${TEXTURE_ROOT}/wood_floor_nor_gl_1024.webp`,
+    woodRoughness: `${TEXTURE_ROOT}/wood_floor_gloss_1024.webp`,
     joineryColor: `${TEXTURE_ROOT}/joinery_wood_albedo_512.webp`,
-    joineryNormal: `${TEXTURE_ROOT}/joinery_wood_normal_512.jpg`,
-    joineryRoughness: `${TEXTURE_ROOT}/joinery_wood_roughness_512.jpg`,
-    plasterNormal: `${TEXTURE_ROOT}/fine_plaster_normal_512.jpg`,
-    plasterRoughness: `${TEXTURE_ROOT}/fine_plaster_roughness_512.png`,
-    brassRoughness: `${TEXTURE_ROOT}/brushed_brass_roughness_256.png`,
-    ceramicRoughness: `${TEXTURE_ROOT}/ceramic_roughness_256.png`,
-    fabricNormal: `${TEXTURE_ROOT}/fabric_weave_normal_256.png`,
-    fabricRoughness: `${TEXTURE_ROOT}/fabric_weave_roughness_256.png`,
+    joineryNormal: `${TEXTURE_ROOT}/joinery_wood_normal_512.webp`,
+    joineryRoughness: `${TEXTURE_ROOT}/joinery_wood_roughness_512.webp`,
+    plasterNormal: `${TEXTURE_ROOT}/fine_plaster_normal_512.webp`,
+    plasterRoughness: `${TEXTURE_ROOT}/fine_plaster_roughness_512.webp`,
+    brassRoughness: `${TEXTURE_ROOT}/brushed_brass_roughness_256.webp`,
+    ceramicRoughness: `${TEXTURE_ROOT}/ceramic_roughness_256.webp`,
+    fabricNormal: `${TEXTURE_ROOT}/fabric_weave_normal_256.webp`,
+    fabricRoughness: `${TEXTURE_ROOT}/fabric_weave_roughness_256.webp`,
 })
 
 // Physical source widths. Use world-space UVs/repeats where possible; scaling a

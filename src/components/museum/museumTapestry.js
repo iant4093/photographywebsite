@@ -342,13 +342,18 @@ export function museumTapestryMaterial() {
     cloth = applyMuseumFinish(new THREE.MeshStandardMaterial({ map: texture, vertexColors: true, roughness: 0.9, side: THREE.DoubleSide, emissiveMap: texture, emissive: '#ffd9b0', emissiveIntensity: 0.22 }), 'cloth', { chain: stir, chainKey: 'tapestry-stir' })
     const steps = SEASONS.map((season, index) => () => weave(context, (index % 2) * CELL[0], Math.floor(index / 2) * CELL[1], season, index === 3, 90 + index * 17))
     steps.push(() => develop(context))
-    const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 2500 }) : callback => setTimeout(callback, 40)
-    const next = () => {
-        steps.shift()()
-        if (steps.length) idle(next)
-        else texture.needsUpdate = true
-    }
-    idle(next)
+    const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 50 }) : callback => setTimeout(callback, 40)
+    // (In the pauses while the first view's shaders are being built, not after:
+    // the start screen waits for what is still being painted.)
+    texture.userData.ready = new Promise(done => {
+        const next = () => {
+            steps.shift()()
+            if (steps.length) return idle(next)
+            texture.needsUpdate = true
+            done()
+        }
+        idle(next)
+    })
     return cloth
 }
 

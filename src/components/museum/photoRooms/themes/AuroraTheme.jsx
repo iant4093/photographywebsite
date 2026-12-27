@@ -20,7 +20,7 @@ import CampClutter from './AuroraCamp'
 import { CampDressing, FireSide, Igloo, Sled, Tent, Woodpile } from './AuroraProps'
 import { AURORA_FOX_PATH } from './auroraStarshipParts'
 import { useCooldown, useGlowSprite } from './auroraStarshipGlows'
-import { TUNDRA_AIR, boulderGeometry, driftGeometry, ladenBoughTexture, snowRockMaterial } from './auroraScenery'
+import { TUNDRA_AIR, boulderGeometry, driftGeometry, glowingCanvas, ladenBoughTexture, snowRockMaterial } from './auroraScenery'
 import { AuroraCurtains } from './AuroraCurtains'
 import { GroundMist } from './ForestAir'
 import { windyFoliage } from './forestFoliage'
@@ -405,7 +405,7 @@ prebuildWhenIdle([...ROCKS.map(([seed, options]) => () => rockShape(seed, option
 // drifting across it in slow green and violet washes.
 function snowMaterial() {
     const map = snowTexture()
-    const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: [0.86, 0.74] }), emissive: '#16304a', emissiveIntensity: 0.22 })
+    const material = new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 1.8, roughness: 0.78 }), emissive: '#16304a', emissiveIntensity: 0.22 })
     material.onBeforeCompile = shader => {
         shader.uniforms.time = { value: 0 }
         material.userData.shader = shader
@@ -670,12 +670,15 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
             return { position: middle.toArray(), rotation: new THREE.Euler().setFromQuaternion(quaternion).toArray().slice(0, 3), scale: [radius, length, radius] }
         })
     }, [])
-    const logGeometry = useMemo(() => firewoodGeometry(), [])
+    const logGeometry = useMemo(() => {
+        const log = firewoodGeometry()
+        return log.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(log.getAttribute('position').count).fill(1), 1))
+    }, [])
     // (Drawn from both sides only to share the lit tent's shader.)
     // Bark charred black toward both ends, with embers glowing in the cracks
     // of the ends in the coals; they brighten when the fire is stoked.
-    const charred = useMemo(() => new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: 0.95, emissive: '#ff5a14', emissiveMap: emberTexture(),
-        emissiveIntensity: 0.7, side: THREE.DoubleSide }), [bark])
+    const charred = useMemo(() => glowingCanvas(new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: 0.95, emissive: '#ff5a14', emissiveMap: emberTexture(),
+        emissiveIntensity: 0.7, side: THREE.DoubleSide })), [bark])
     useFrame(({ clock }) => {
         const t = clock.elapsedTime
         for (const flame of flames) flame.uniforms.surge.value = stoke.current.surge
@@ -689,7 +692,7 @@ function Campfire({ position, quality, bark, rock, snowProp, light, scope, activ
                 shape: filmPlane(index === 4 ? 1.0 : 1.1 + random() * 0.3, height) }
         })
     }, [flames])
-    const stoneMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 2.4 }), color: '#c4beb6', vertexColors: true }), [rock])
+    const stoneMaterial = useMemo(() => new THREE.MeshStandardMaterial({ map: rock, ...reliefMaps(rock, { strength: 2.4, roughness: 0.91 }), color: '#c4beb6', vertexColors: true }), [rock])
     const high = quality === 'high'
     return <group ref={anchor} name="asset:campfire" position={position}>
         <Instances geometry={stone} material={stoneMaterial} items={stones} />
@@ -1228,7 +1231,7 @@ export default function AuroraTheme({ world, theme, photo, quality, visible }) {
     const field = prebuilt('tundra-snowfield', snowfield)
     const snowProp = useMemo(() => {
         const map = snowPropTexture()
-        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.6, roughness: [0.9, 0.6] }), emissive: '#16304a', emissiveIntensity: 0.22 })
+        return new THREE.MeshStandardMaterial({ map, ...reliefMaps(map, { strength: 2.6, roughness: 0.69 }), emissive: '#16304a', emissiveIntensity: 0.22 })
     }, [])
     const bark = barkTexture()
     const rockMaterial = useMemo(() => stoneSurface(snowRockMaterial({ color: '#f2f0ec', roughness: 0.85,
