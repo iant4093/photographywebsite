@@ -49,18 +49,23 @@ export function copied(entries) {
         const count = from.position.length / 3
         for (const place of places) {
             // Written out: a hundred thousand corners go through here before the
-            // start screen, and three's vectors took five times as long over them.
-            const m = place.elements
-            const n = turn.getNormalMatrix(place).elements
+            // hall is there, and three's vectors took five times as long over them,
+            // a list made for each corner twice.
+            const [m0, m1, m2, , m4, m5, m6, , m8, m9, m10, , m12, m13, m14] = place.elements
+            const [n0, n1, n2, n3, n4, n5, n6, n7, n8] = turn.getNormalMatrix(place).elements
             for (let index = 0, to = at * 3; index < count * 3; index += 3, to += 3) {
-                const [px, py, pz] = [from.position[index], from.position[index + 1], from.position[index + 2]]
-                position[to] = m[0] * px + m[4] * py + m[8] * pz + m[12]
-                position[to + 1] = m[1] * px + m[5] * py + m[9] * pz + m[13]
-                position[to + 2] = m[2] * px + m[6] * py + m[10] * pz + m[14]
-                const [nx, ny, nz] = [from.normal[index], from.normal[index + 1], from.normal[index + 2]]
-                const x = n[0] * nx + n[3] * ny + n[6] * nz
-                const y = n[1] * nx + n[4] * ny + n[7] * nz
-                const z = n[2] * nx + n[5] * ny + n[8] * nz
+                const px = from.position[index]
+                const py = from.position[index + 1]
+                const pz = from.position[index + 2]
+                position[to] = m0 * px + m4 * py + m8 * pz + m12
+                position[to + 1] = m1 * px + m5 * py + m9 * pz + m13
+                position[to + 2] = m2 * px + m6 * py + m10 * pz + m14
+                const nx = from.normal[index]
+                const ny = from.normal[index + 1]
+                const nz = from.normal[index + 2]
+                const x = n0 * nx + n3 * ny + n6 * nz
+                const y = n1 * nx + n4 * ny + n7 * nz
+                const z = n2 * nx + n5 * ny + n8 * nz
                 const long = Math.sqrt(x * x + y * y + z * z) || 1
                 normal[to] = x / long
                 normal[to + 1] = y / long

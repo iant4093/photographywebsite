@@ -52,7 +52,9 @@ export function museumCoarse(geometry, cell) {
     const flat = geometry.index ? geometry.toNonIndexed() : geometry
     const at = flat.getAttribute('position').array
     const snap = value => Math.round(value / cell) * cell
-    const grid = Int32Array.from(at, value => Math.round(value / cell))
+    // (Filled in a loop: handed over one by one it took four times as long.)
+    const grid = new Int32Array(at.length)
+    for (let index = 0; index < at.length; index += 1) grid[index] = Math.round(at[index] / cell)
     const same = (a, b) => grid[a] === grid[b] && grid[a + 1] === grid[b + 1] && grid[a + 2] === grid[b + 2]
     const kept = []
     for (let first = 0; first < at.length; first += 9) {
@@ -62,7 +64,9 @@ export function museumCoarse(geometry, cell) {
     for (const [name, attribute] of Object.entries(flat.attributes)) {
         const size = attribute.itemSize
         const array = new attribute.array.constructor(kept.length * 3 * size)
-        kept.forEach((first, index) => array.set(attribute.array.subarray(first * size, (first + 3) * size), index * 3 * size))
+        const from = attribute.array
+        let to = 0
+        for (const first of kept) for (let index = first * size; index < (first + 3) * size; index += 1, to += 1) array[to] = from[index]
         if (name === 'position') for (let index = 0; index < array.length; index += 1) array[index] = snap(array[index])
         coarse.setAttribute(name, new THREE.BufferAttribute(array, size, attribute.normalized))
     }
