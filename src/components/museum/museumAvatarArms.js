@@ -327,6 +327,8 @@ export function* makeMuseumAvatarArms(scene, pose, bones, standScale) {
     const least = (0.012 / standScale) ** 2
     const beyond = (0.12 / standScale) ** 2
     const edge = (0.04 / standScale) ** 2
+    // (Further than anything asked about.)
+    const farthest = 0.12 / standScale
     function outside(x, y, z, stretch) {
         const picked = close[stretch]
         const bound = bounds[stretch]
@@ -410,8 +412,9 @@ export function* makeMuseumAvatarArms(scene, pose, bones, standScale) {
     // Whether a place is so near the line from `pivot` to `lever`.
     function nearSegment(place, reach) {
         axis.copy(lever).sub(pivot)
+        place.sub(pivot)
         const long = axis.lengthSq()
-        const share = long ? clamp(place.sub(pivot).dot(axis) / long, 0, 1) : 0
+        const share = long ? clamp(place.dot(axis) / long, 0, 1) : 0
         return place.addScaledVector(axis, -share).lengthSq() < reach * reach
     }
 
@@ -503,7 +506,7 @@ export function* makeMuseumAvatarArms(scene, pose, bones, standScale) {
                 continue
             }
             const allowed = margin + (usual ? usual[k] : 0) - pocketed * along[k]
-            const inside = depths[k] = Math.max(-beyond, allowed - outside(at[k * 6], at[k * 6 + 1], at[k * 6 + 2], along[k]))
+            const inside = depths[k] = Math.max(-farthest, allowed - outside(at[k * 6], at[k * 6 + 1], at[k * 6 + 2], along[k]))
             if (inside <= worst) continue
             worst = inside
             index = k
@@ -554,7 +557,7 @@ export function* makeMuseumAvatarArms(scene, pose, bones, standScale) {
     function partArms() {
         const [left, right] = limbs
         let parted = false
-        for (let pass = 0; pass < 4; pass += 1) {
+        for (let pass = 0; pass < 7; pass += 1) {
             readMatrices(0)
             readMatrices(1)
             carry(left.points, 0, left.points.count, left.at)
