@@ -1,3 +1,4 @@
+import { earlyEffect } from './museumOneEffect'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { MUSEUM_DECAL_SHAPES } from '../../utils/museumDecals'
@@ -129,7 +130,8 @@ function decalMaterial(mode) {
     return material
 }
 // Shared by every decal batch, so each mode is one shader program.
-const MATERIALS = { shadow: decalMaterial('shadow'), light: decalMaterial('light'), glow: decalMaterial('glow') }
+const early = mode => earlyEffect(decalMaterial(mode), 'repeated')
+const MATERIALS = { shadow: early('shadow'), light: early('light'), glow: early('glow') }
 
 const UP = new THREE.Vector3(0, 0, 1)
 

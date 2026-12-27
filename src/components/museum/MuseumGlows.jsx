@@ -1,3 +1,4 @@
+import { earlyEffect } from './museumOneEffect'
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
@@ -46,7 +47,7 @@ const GLOW_FRAGMENT = `
 `
 // Built directly (a JSX `uniforms` prop would copy the shared uniforms); one
 // material and program for every family of glows.
-const GLOW_MATERIAL = new THREE.ShaderMaterial({
+const GLOW_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: {
         museumVisitor: MUSEUM_AMBIENT_UNIFORMS.museumVisitor,
         lampGain: MUSEUM_SKY_UNIFORMS.lampGain,
@@ -54,7 +55,7 @@ const GLOW_MATERIAL = new THREE.ShaderMaterial({
     },
     vertexShader: GLOW_VERTEX, fragmentShader: GLOW_FRAGMENT,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-})
+}))
 
 // glows: [{ position: [x, y, z], radius, strength }] in world space.
 export default function MuseumGlows({ glows }) {

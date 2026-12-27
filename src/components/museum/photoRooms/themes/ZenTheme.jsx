@@ -535,7 +535,12 @@ function staggered(material) {
     material.onBeforeCompile = shader => {
         shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
 #if defined(USE_INSTANCING) && defined(USE_MAP)
-vMapUv.y += fract(instanceMatrix[3].x * 3.71 + instanceMatrix[3].z * 2.93);
+float up = fract(instanceMatrix[3].x * 3.71 + instanceMatrix[3].z * 2.93);
+#ifdef MUSEUM_ONE_UV
+vMuseumUv.y += up / mapTransform[1][1];
+#else
+vMapUv.y += up;
+#endif
 #endif`)
     }
     material.customProgramCacheKey = () => 'zen-staggered'

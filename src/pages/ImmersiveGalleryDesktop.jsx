@@ -158,6 +158,8 @@ import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
 import { prepareMuseumSound } from '../components/museum/museumSound'
 import { solidMuseumCanvas } from '../components/museum/museumSolidCanvas'
+import { setMuseumCeilingLamps } from '../components/museum/museumOneShader'
+import { kindleMuseumAhead, kindleMuseumRooms, kindleMuseumShaders, setMuseumRenderer } from '../components/museum/museumKindling'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
@@ -524,6 +526,9 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
         let cancelled = false
         const nextFrame = () => new Promise(resolve => window.requestAnimationFrame(resolve))
         const open = async () => {
+            // What is there already is asked for now: it is built beside the wait for the rest.
+            sharePrograms(scene)
+            if (scene.environment) gl.compile(museumPartOfScene(scene, museumFirstView(scene, camera, museumStartPanel()).shown), camera)
             // The figures are part of what is got ready; two frames for React to put them up.
             await loadMuseumFigures()
             await nextFrame()
@@ -1338,24 +1343,26 @@ function applyDamaskDye(shader, dye = DAMASK_DYES.crimson) {
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.r * damaskDye.rgb, damaskDye.w);')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = mix(totalEmissiveRadiance, totalEmissiveRadiance.r * damaskDye.rgb, damaskDye.w);')}`
 }
+// What a surface is in the shader all of them share (museumOneSurface).
+const inOneSurface = (oneSurface, compile) => Object.assign(compile, { oneSurface })
 const SURFACE_FINISH_PROPS = {
     wallcovering: [false, true].map(detail => ({
-        onBeforeCompile(shader) {
+        onBeforeCompile: inOneSurface({ surface: 'wallcovering', bounce: true, detail }, function (shader) {
             applyBakedBounceToEmission(shader)
             applyMuseumWallcoveringFinish(shader, { detail })
             applyDamaskDye(shader, this.userData?.damaskDye)
-        },
+        }),
         customProgramCacheKey: () => `${MUSEUM_SURFACE_FINISH_KEYS.wallcovering[detail ? 'detail' : 'base']()}-dyed`,
     })),
     plaster: [false, true].map(detail => ({
-        onBeforeCompile: shader => {
+        onBeforeCompile: inOneSurface({ surface: 'plaster', bounce: true, detail }, shader => {
             applyBakedBounceToEmission(shader)
             applyMuseumPlasterFinish(shader, { detail })
-        },
+        }),
         customProgramCacheKey: MUSEUM_SURFACE_FINISH_KEYS.plaster[detail ? 'detail' : 'base'],
     })),
     plasterUnlit: [false, true].map(detail => ({
-        onBeforeCompile: shader => applyMuseumPlasterFinish(shader, { detail }),
+        onBeforeCompile: inOneSurface({ surface: 'plaster', detail }, shader => applyMuseumPlasterFinish(shader, { detail })),
         customProgramCacheKey: () => `${MUSEUM_SURFACE_FINISH_KEYS.plaster[detail ? 'detail' : 'base']()}-direct`,
     })),
 }
@@ -1620,11 +1627,11 @@ function FloorMaterial({
         return {
             uniforms,
             key: () => `${(detail ? MUSEUM_PARQUET_KEYS.detail : MUSEUM_PARQUET_KEYS.base)()}-sheen`,
-            onBeforeCompile: shader => {
+            onBeforeCompile: inOneSurface({ surface: 'parquet', bounce: true, detail }, shader => {
                 applyBakedBounceToEmission(shader)
                 applyMuseumParquetFloor(shader, uniforms, { detail, lampGain: MUSEUM_SKY_UNIFORMS.lampGain })
                 shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', PARQUET_WOOD_SHEEN)
-            },
+            }),
         }
     }, [materials.surface])
     const stoneStart = stone?.[0]
@@ -6133,6 +6140,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const fog = isMuseumPhotoRoom(wing) ? photoTheme.fog : wing ? { color: '#151310', near: 1e5, far: 2e5 } : { color: '#151310', near: 30, far: 120 }
     const materials = useMuseumMaterials()
     const spotlightSlots = !touchMode && !isFirefoxBrowser() ? 2 : 1
+    // (Before anything here is given its shader.)
+    useMemo(() => setMuseumCeilingLamps(spotlightSlots), [spotlightSlots])
     const gl = useThree(state => state.gl)
     const scene = useThree(state => state.scene)
     const camera = useThree(state => state.camera)
@@ -6301,6 +6310,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             sharePrograms(scene)
             const { hidden } = museumFirstView(scene, camera)
             await compileInSlices(gl, museumPartOfScene(scene, hidden), camera, camera, { cancelled, pace: gently })
+            if (!cancelled()) void kindleMuseumRooms(() => walking.current).catch(() => {})
         }
         restOfScene.current = finish().catch(() => {
             // Whatever is left builds as it comes into view.
@@ -6548,6 +6558,9 @@ function CatalogStatus({ error, onRetry }) {
         </div>
     )
 }
+
+// As soon as this is here: the page has most of a second to go before it can draw.
+kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
 
 export default function ImmersiveGalleryDesktop() {
     const previewParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
@@ -7088,11 +7101,8 @@ export default function ImmersiveGalleryDesktop() {
         // wing at 6x CPU throttling). A failed program renders the same either
         // way; only development needs the console diagnostics.
         gl.debug.checkShaderErrors = import.meta.env.MODE === 'development'
-        gl.outputColorSpace = THREE.SRGBColorSpace
-        gl.toneMapping = THREE.ACESFilmicToneMapping
-        // Preserve practical-light highlights while lifting the room's broad
-        // dark surfaces with low-cost ambient bounce.
-        gl.toneMappingExposure = touchMode ? 1.3 : 1.25
+        setMuseumRenderer(gl, touchMode)
+        void kindleMuseumShaders(gl).catch(() => {})
     }, [touchMode])
     if (error) return <CatalogStatus error={error} onRetry={() => {
         setError('')

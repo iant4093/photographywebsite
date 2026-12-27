@@ -11,6 +11,13 @@ import * as THREE from 'three'
 // that are out are passed over. It looks as three's own does.
 const POINTS = 4
 const SPOTS = 2
+// How many there really are: phones, and Firefox, have fewer ceiling lamps
+// (MuseumScene says so), and with them fewer in a photo room.
+let ceilingLamps = SPOTS
+export const setMuseumCeilingLamps = count => { ceilingLamps = count }
+export const museumPhotoPointSlots = (lamps = ceilingLamps) => (lamps >= 2 ? POINTS : 2)
+const lampsIn = place => ({ hall: [0, ceilingLamps], room: [museumPhotoPointSlots(), ceilingLamps] }[place] ?? [POINTS, SPOTS])
+export const museumLampKey = place => lampsIn(place).join('')
 
 // Three tells shaders apart by a key of everything it knows, lights and all. Only
 // "raw" ones are told apart by what they say of themselves; these are raw as
@@ -24,17 +31,32 @@ export function useOneShaderPage() {
         Object.assign(page, { gl, scene })
     }, [gl, scene])
 }
+// Runs something as if `scene` were the gallery's (its fog and reflections are in what shaders are told apart by).
+export function asMuseumPage(gl, scene, run) {
+    const before = { ...page }
+    Object.assign(page, { gl, scene })
+    try {
+        return run()
+    } finally {
+        Object.assign(page, before)
+    }
+}
 const PICTURES = ['map', 'alphaMap', 'aoMap', 'bumpMap', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'envMap', 'lightMap', 'anisotropyMap',
     'sheenColorMap', 'sheenRoughnessMap', 'specularColorMap', 'specularIntensityMap', 'clearcoatMap', 'transmissionMap', 'iridescenceMap']
 const AMOUNTS = ['alphaTest', 'anisotropy', 'clearcoat', 'dispersion', 'iridescence', 'sheen', 'transmission']
 const SWITCHES = ['vertexColors', 'flatShading', 'alphaToCoverage', 'alphaHash', 'premultipliedAlpha', 'dithering', 'sizeAttenuation', 'toneMapped', 'wireframe']
-function described(material) {
+const SHARED_SWITCHES = ['alphaToCoverage', 'alphaHash', 'premultipliedAlpha', 'dithering', 'toneMapped']
+// `shared`: for a shader that has all pictures, coats and sides in it already.
+export function described(material, shared = false) {
     const { gl, scene } = page
     let bits = ''
-    for (const name of PICTURES) bits += material[name] ? material[name].channel ?? 0 : '-'
-    for (const name of AMOUNTS) bits += material[name] > 0 ? 1 : 0
-    for (const name of SWITCHES) bits += material[name] ? 1 : 0
-    bits += `s${material.side}${material.transparent === false && material.blending === THREE.NormalBlending ? 'o' : 't'}`
+    if (shared) bits = `${material.alphaTest > 0 ? 1 : 0}${SHARED_SWITCHES.map(name => (material[name] && !(shared === 'flat' && name === 'toneMapped') ? 1 : 0)).join('')}s${material.side === THREE.BackSide && shared !== 'flat' ? 1 : 0}`
+    else {
+        for (const name of PICTURES) bits += material[name] ? material[name].channel ?? 0 : '-'
+        for (const name of AMOUNTS) bits += material[name] > 0 ? 1 : 0
+        for (const name of SWITCHES) bits += material[name] ? 1 : 0
+        bits += `s${material.side}${material.transparent === false && material.blending === THREE.NormalBlending ? 'o' : 't'}`
+    }
     const target = gl?.getRenderTarget?.()
     return `${bits}|${scene?.environment ? 1 : 0}${material.fog && scene?.fog ? scene.fog.isFogExp2 ? 2 : 1 : 0}`
         + `|${target ? `t${target.texture.colorSpace}` : `c${gl?.outputColorSpace}.${gl?.toneMapping}`}|${gl?.shadowMap?.enabled ? gl.shadowMap.type : '-'}`
@@ -91,20 +113,22 @@ const LIGHTS = (() => {
     return skipping.replace(/(\bdirectLight\.visible && receiveShadow)( \) \? getShadow\( directionalShadowMap)/, '$1 && directionalLightShadow.shadowIntensity > 0.0$2')
 })()
 
-function lightAnywhere(shader, renderer) {
+// `place`: 'hall' has fewer lamps than there may be anywhere, and no shadows.
+export function lightAnywhere(shader, renderer, { skipping = true, place = 'anywhere' } = {}) {
     const { uniforms } = shader
+    const [points, spots] = lampsIn(place)
     shader.numDirLights = 1
     shader.numHemiLights = 1
-    shader.numSpotLights = SPOTS
-    shader.numPointLights = POINTS
-    const shadows = Boolean(renderer?.shadowMap?.enabled)
+    shader.numSpotLights = spots
+    shader.numPointLights = points
+    const shadows = place !== 'hall' && Boolean(renderer?.shadowMap?.enabled)
     shader.shadowMapEnabled = shadows
     shader.numDirLightShadows = shadows ? 1 : 0
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS)
+    if (skipping) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS)
     if (uniforms.pointLights instanceof Places) return
     uniforms.directionalLights = new Places(1, DARK_SUN)
-    uniforms.spotLights = new Places(SPOTS, DARK_SPOT)
-    uniforms.pointLights = new Places(POINTS, DARK_POINT)
+    uniforms.spotLights = new Places(spots, DARK_SPOT)
+    uniforms.pointLights = new Places(points, DARK_POINT)
     uniforms.directionalLightShadows = new Places(1, NO_SHADOW)
     uniforms.directionalShadowMatrix = new Places(1, new THREE.Matrix4())
     if (shadows) uniforms.directionalShadowMap = new NoShadowMap(uniforms.directionalLightShadows)

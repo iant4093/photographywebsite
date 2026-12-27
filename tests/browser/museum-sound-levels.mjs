@@ -49,10 +49,12 @@ const result = await page.evaluate(async () => {
   }
   return out
 })
+// Rain on the gallery's roof is not to be heard until it rains.
+const QUIET_AT_FIRST = new Set(['emit:gallery-rain'])
 for (const [name, level] of Object.entries(result)) {
     console.log(name.padEnd(20), JSON.stringify(level))
     assert.ok(!level.nan, `${name}: NaN in the output`)
     assert.ok(level.peak < 0.35, `${name}: peak ${level.peak}`)
-    assert.ok(level.peak > 0.005, `${name}: silent`)
+    assert.ok(level.peak > 0.005 || QUIET_AT_FIRST.has(name), `${name}: silent`)
 }
 await browser.close()

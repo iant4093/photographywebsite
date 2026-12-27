@@ -22,3 +22,5 @@ export function applyMuseumDisplayResponse(shader) {
         metalnessFactor *= vMuseumSurfaceResponse.y;
     `)
 }
+// (Its two numbers are in the gallery's one surface: museumOneSurface.)
+applyMuseumDisplayResponse.oneSurface = { surface: 'finish' }

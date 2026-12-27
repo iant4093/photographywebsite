@@ -1,3 +1,4 @@
+import { earlyEffect } from './museumOneEffect'
 import * as THREE from 'three'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
@@ -30,7 +31,7 @@ export function garlandPositions() {
 }
 
 // Built directly so it shares the ambient clock and the lamps' gain.
-export const GARLAND_MATERIAL = new THREE.ShaderMaterial({
+export const GARLAND_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: {
         museumAmbientTime: MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime,
         lampGain: MUSEUM_SKY_UNIFORMS.lampGain,
@@ -63,4 +64,4 @@ export const GARLAND_MATERIAL = new THREE.ShaderMaterial({
         gl_FragColor = vec4(warm, (core * 0.9 + halo * 0.35) * vGlow);
     }
 `,
-})
+}), 'points')

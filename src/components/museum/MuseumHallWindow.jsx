@@ -1,3 +1,4 @@
+import { earlyEffect } from './museumOneEffect'
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -143,7 +144,7 @@ const LIGHT = /* glsl */`
     }`
 const shared = () => ({ glass: { value: null }, skyLight: MUSEUM_SKY_UNIFORMS.skyLight, skyWeather: MUSEUM_SKY_UNIFORMS.skyWeather, skyHorizon: MUSEUM_SKY_UNIFORMS.skyHorizon,
     lampGain: MUSEUM_SKY_UNIFORMS.lampGain, museumAmbientTime: MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime })
-const GLASS_MATERIAL = new THREE.ShaderMaterial({
+const GLASS_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: shared(),
     vertexShader: 'varying vec2 vUv; varying vec3 vAt; void main() { vUv = uv; vec4 at = modelMatrix * vec4(position, 1.0); vAt = at.xyz; gl_Position = projectionMatrix * viewMatrix * at; }',
     fragmentShader: `${LIGHT}
@@ -158,9 +159,9 @@ const GLASS_MATERIAL = new THREE.ShaderMaterial({
         float glint = exp(-pow((fract(vUv.x * 0.5 + vUv.y * 0.1 - museumAmbientTime * 0.035) - 0.5) * 26.0, 2.0));
         gl_FragColor = vec4(pane * behind * swim + pane * glint * 0.35, 1.0);
     }`,
-})
+}))
 const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }
-const BEAM_MATERIAL = new THREE.ShaderMaterial({
+const BEAM_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     ...additive, uniforms: shared(),
     vertexShader: 'attribute float sheet; varying vec2 vUv; varying float vSheet; void main() { vUv = uv; vSheet = sheet; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `${LIGHT}
@@ -173,8 +174,8 @@ const BEAM_MATERIAL = new THREE.ShaderMaterial({
         float fade = (1.0 - vUv.y * 0.72) * smoothstep(0.0, 0.05, vUv.y) * smoothstep(0.0, 0.12, 1.0 - vUv.y);
         gl_FragColor = vec4(tint * (outside() * 0.115 + vec3(0.05, 0.04, 0.03) * lampGain) * bars * edge * fade, 1.0);
     }`,
-})
-const POOL_MATERIAL = new THREE.ShaderMaterial({
+}))
+const POOL_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     ...additive, uniforms: shared(),
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `${LIGHT}
@@ -185,7 +186,7 @@ const POOL_MATERIAL = new THREE.ShaderMaterial({
         float inside = (1.0 - smoothstep(0.72, 1.0, length(p))) * smoothstep(0.0, 0.1, 1.0 - vUv.y);
         gl_FragColor = vec4(tint * tint * (outside() * 0.95 + vec3(0.16, 0.13, 0.10) * lampGain) * inside, 1.0);
     }`,
-})
+}))
 
 // Painted once, for the hall and the ends of every album wing.
 let painted = null
@@ -211,7 +212,7 @@ const DUST = (() => {
     geometry.computeBoundingSphere()
     return geometry
 })()
-const DUST_MATERIAL = new THREE.ShaderMaterial({
+const DUST_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: shared(),
     vertexShader: `attribute float seed; uniform float museumAmbientTime; varying float vU; varying float vGlint;
     void main() {
@@ -230,7 +231,7 @@ const DUST_MATERIAL = new THREE.ShaderMaterial({
         float d = length(gl_PointCoord - 0.5) * 2.0;
         gl_FragColor = vec4(mix(vec3(1.0), texture2D(glass, vec2(vU, 0.4), 4.0).rgb, 0.6) * (outside() + vec3(0.16) * lampGain) * vGlint * (1.0 - smoothstep(0.2, 1.0, d)) * 0.8, 1.0);
     }`,
-})
+}), 'points')
 
 // The same sun, half a window's width, over the way out of an album wing; its
 // colours fall on the floor in front.

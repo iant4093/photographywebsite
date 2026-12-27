@@ -59,7 +59,7 @@ export function museumFinishKind(name) {
 // grains), all share the steps that look it up, and then it uses what came
 // back. Written out in each finish, the noise was in every program eighty times
 // over, and took a Mac a fifth of a second to build, for each of fifteen.
-const FINISH_GLSL = /* glsl */`
+export const FINISH_GLSL = /* glsl */`
 varying vec3 vMfPos;
 varying float vMfKind;
 float mfNoise(vec3 x) {
@@ -306,6 +306,21 @@ void museumFinish(float kind, vec3 P, vec3 N, inout vec3 tint, inout float rough
 }
 `
 
+// What a finish does to a surface, once its normal is known.
+export const FINISH_SURFACE = /* glsl */`
+            vec3 mfTint = vec3(1.0);
+            if (vMfKind > 0.5) {
+                float mfRough = 1.0;
+                float mfHeight = 0.0;
+                float mfAlpha = 1.0;
+                vec3 mfNormal = museumFinishLocal > 0.5 ? vec3(0.0, 1.0, 0.0) : inverseTransformDirection(normal, viewMatrix);
+                museumFinish(floor(vMfKind + 0.5), vMfPos, mfNormal, mfTint, mfRough, mfHeight, mfAlpha);
+                diffuseColor.rgb *= mfTint;
+                diffuseColor.a = clamp(diffuseColor.a * mfAlpha, 0.0, 1.0);
+                roughnessFactor = clamp(roughnessFactor * mfRough, 0.03, 1.0);
+                normal = mfPerturb(-vViewPosition, normal, vec2(dFdx(mfHeight), dFdy(mfHeight)), faceDirection);
+            }`
+
 function patchShader(shader, { local, attribute }) {
     if (!attribute) shader.uniforms.museumFinishKind = shader.uniforms.museumFinishKind ?? { value: 0 }
     shader.uniforms.museumFinishLocal = { value: local ? 1 : 0 }
@@ -337,19 +352,13 @@ function patchShader(shader, { local, attribute }) {
     shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>\nuniform float museumFinishLocal;\n${FINISH_GLSL}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-            vec3 mfTint = vec3(1.0);
-            {
-                float mfRough = 1.0;
-                float mfHeight = 0.0;
-                float mfAlpha = 1.0;
-                vec3 mfNormal = museumFinishLocal > 0.5 ? vec3(0.0, 1.0, 0.0) : inverseTransformDirection(normal, viewMatrix);
-                museumFinish(floor(vMfKind + 0.5), vMfPos, mfNormal, mfTint, mfRough, mfHeight, mfAlpha);
-                diffuseColor.rgb *= mfTint;
-                diffuseColor.a = clamp(diffuseColor.a * mfAlpha, 0.0, 1.0);
-                roughnessFactor = clamp(roughnessFactor * mfRough, 0.03, 1.0);
-                normal = mfPerturb(-vViewPosition, normal, vec2(dFdx(mfHeight), dFdy(mfHeight)), faceDirection);
-            }`)
+${FINISH_SURFACE}`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mfTint;')
+}
+
+// For a surface with none: it shares the shader of those that have one.
+export function applyMuseumFinishShader(shader) {
+    patchShader(shader, { local: false, attribute: false })
 }
 
 const finishes = new Map()
@@ -365,14 +374,14 @@ export function museumFinish(name, { local = false, attribute = false, chain = n
     if (chain && !chainKey) throw new Error('museumFinish: a chained onBeforeCompile needs its own chainKey')
     const kind = museumFinishKind(name)
     const key = `museum-finish-v1${attribute ? '-attribute' : ''}${chainKey ? `-${chainKey}` : ''}`
-    const props = Object.freeze({
-        onBeforeCompile(shader, renderer) {
-            chain?.(shader, renderer)
-            patchShader(shader, { local, attribute })
-            if (!attribute) shader.uniforms.museumFinishKind.value = kind
-        },
-        customProgramCacheKey: () => key,
-    })
+    const onBeforeCompile = function (shader, renderer) {
+        chain?.(shader, renderer)
+        patchShader(shader, { local, attribute })
+        if (!attribute) shader.uniforms.museumFinishKind.value = kind
+    }
+    // (See museumOneSurface. What it is chained to may only move corners there, or say so itself.)
+    onBeforeCompile.oneSurface = { surface: 'finish' }
+    const props = Object.freeze({ onBeforeCompile, customProgramCacheKey: () => key })
     finishes.set(id, props)
     return props
 }
