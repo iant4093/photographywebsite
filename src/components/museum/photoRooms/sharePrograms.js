@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { shareOneEffect } from '../museumOneEffect'
 import { shareOneLit } from '../museumOneLit'
 
 // A material with painted (vertex or instance) colours and one without need
@@ -79,4 +80,5 @@ export function shareRoomPrograms(scene) {
         material.needsUpdate = true
     }
     shareOneLit(scene)
+    shareOneEffect(scene)
 }
