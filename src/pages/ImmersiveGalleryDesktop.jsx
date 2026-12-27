@@ -9,7 +9,7 @@ import * as THREE from 'three'
 import { imageHeaderSize } from '../utils/imageHeaderSize'
 import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
-import { MuseumPhotoRoom, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
+import { MuseumPhotoRoom, museumPhotoRoomWarmup, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
 import { boundGeometry, createMuseumRoundedBox } from '../utils/museumPlainGeometry'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -6123,7 +6123,12 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // A new wing mounts in a deferred render that React spreads over several
     // frames, rather than inside the key press (or the approach) that asks for it.
     const albumWing = useDeferredValue(isMuseumPhotoRoom(albumCandidate) ? albumCandidate.returnTo : albumCandidate)
-    const photoWorld = isMuseumPhotoRoom(wing) ? wing : isMuseumPhotoRoom(trip?.destination) ? trip.destination : null
+    // (One that was not got ready beside its print is built once the passage rests
+    // before the photograph, not beside the plunge.)
+    const [restedAt, setRestedAt] = useState(null)
+    const ahead = isMuseumPhotoRoom(trip?.destination) ? trip.destination : null
+    const onRest = useCallback(() => setRestedAt(ahead), [ahead])
+    const photoWorld = isMuseumPhotoRoom(wing) ? wing : ahead && (restedAt === ahead || trip.phase !== 'jump' || museumPhotoRoomWarmup.ready.has(ahead)) ? ahead : null
     // The photo room in use, else the one kept built beside its album
     // (useMuseumRoomRehearsal). It mounts hidden, so React builds it at idle
     // priority a slice at a time, and is revealed a deferred render later.
@@ -6584,7 +6589,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             <MuseumSoundscape kind={!exploring ? null : wing ? (isMuseumPhotoRoom(wing) ? wing.theme : 'wing') : 'gallery'}
                 level={preferences.roomSoundVolume} />
             <MuseumFlashBursts active={!isMuseumPhotoRoom(wing)} />
-            <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onCross={onCross}
+            <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onRest={onRest} onCross={onCross}
                 onReveal={localMultiplayer ? announceVisitorArrival : undefined} onArrive={onArrive}
                 view={thirdPerson} world={wing || layout} passableRoomIds={passableRoomIds} />
         </>
