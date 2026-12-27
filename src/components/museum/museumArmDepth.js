@@ -42,6 +42,19 @@ export function createMuseumArmDepth(root, { every = 1, metres = 1, known = null
     const arms = []
     const body = []
     const hair = []
+    // The top of an arm is the armpit, one skin with the chest: it begins below that.
+    const joint = new Vector3()
+    const past = (first, second, share) => [0, 1].map(side => {
+        const { bones, boneInverses } = meshes[0].skeleton
+        const [from, to] = [first, second].map(name => {
+            const at = bones.findIndex(bone => plain(bone.name) === `${side ? 'Right' : 'Left'}${name}`)
+            return joint.setFromMatrixPosition(boneInverses[at].clone().invert()).clone()
+        })
+        const long = to.sub(from)
+        return place => place.sub(from).dot(long) / long.lengthSq() > share
+    })
+    const begins = past('Arm', 'ForeArm', 0.42)
+    const ends = past('ForeArm', 'Hand', 0.6)
     meshes.forEach((mesh, which) => {
         const { position, normal, skinIndex, skinWeight } = mesh.geometry.attributes
         const kinds = mesh.skeleton.bones.map(bone => partOf(bone.name))
@@ -60,7 +73,11 @@ export function createMuseumArmDepth(root, { every = 1, metres = 1, known = null
                 p: point.fromBufferAttribute(position, index).toArray(), n: point.fromBufferAttribute(normal, index).toArray(),
                 joints: [0, 1, 2, 3].map(k => skinIndex.getComponent(index, k)), weights: [0, 1, 2, 3].map(k => skinWeight.getComponent(index, k)) }
             if (isHair) hair.push(entry)
-            else if (ofArm > 0.985 && ARM.has(entry.part)) arms.push(entry)
+            else if (ofArm > 0.985 && ARM.has(entry.part)) {
+                arms.push(entry)
+                entry.wrist = entry.part === 'hand' || entry.part === 'fingers' || (entry.part === 'forearm' && ends[entry.side](point.fromBufferAttribute(position, index).applyMatrix4(mesh.bindMatrix)))
+                entry.root = entry.part === 'upper arm' && !begins[entry.side](point.fromBufferAttribute(position, index).applyMatrix4(mesh.bindMatrix))
+            }
             else if (ofArm < 0.35 && !ARM.has(entry.part)) body.push(entry)
         }
     })
@@ -131,7 +148,7 @@ export function createMuseumArmDepth(root, { every = 1, metres = 1, known = null
     const shell = known ? body.filter(one => known.shell.has(one.id)) : outermost(body)
     const sleeves = [0, 1].map(side => arms.filter(one => one.side === side)).map(list => (known ? list.filter(one => known.usual.has(one.id)) : outermost(list)))
     if (known) for (const one of sleeves.flat()) one.usual = known.usual.get(one.id)
-    const tested = sleeves.map(list => list.filter((_, index) => index % every === 0))
+    const tested = sleeves.map(list => list.filter((one, index) => !one.root && index % every === 0))
     // The triangles between those points, and whose they are.
     const trianglesOf = list => {
         const known = new Map()
@@ -208,16 +225,17 @@ export function createMuseumArmDepth(root, { every = 1, metres = 1, known = null
         counts: { arms: tested.map(list => list.length), body: shell.length, of: body.length, triangles: skin.length, hair: hair.length },
         // Remembers how they stand now: arms hanging, clothes lying over each other.
         stand() {
-            each((one, { depth }) => { one.usual = Math.max(one.usual, depth) })
+            // (Clothes over clothes, that is, and not a hand that is in a pocket already.)
+            each((one, { depth }) => { one.usual = Math.max(one.usual, Math.min(depth, 0.012)) })
         },
         get known() { return { shell: new Set(shell.map(one => one.id)), usual: new Map(sleeves.flat().map(one => [one.id, one.usual])) } },
         // The deepest any arm part lies now beyond that: { depth (m), part, what, side }, and by part.
-        // (`pocket`: whose hand, left and right, is in one.)
+        // (`pocket`: whose hand, left and right, is in one, and the wrist with it.)
         measure(pocket = null) {
             const worst = { depth: 0, part: null, what: null, side: 0, by: {} }
             each((one, found, side) => {
                 const depth = found.depth - one.usual
-                if (depth <= 0 || (pocket?.[side] && (one.part === 'hand' || one.part === 'fingers') && !ARM.has(found.what.part))) return
+                if (depth <= 0 || (pocket?.[side] > 0.5 && one.wrist && !ARM.has(found.what.part))) return
                 const what = ARM.has(found.what.part) ? 'other arm' : found.what.part
                 const key = `${one.part} in ${what}`
                 if (depth > (worst.by[key] ?? 0)) worst.by[key] = depth

@@ -166,7 +166,8 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, 
     // takes the elbow off its arc, and swinging only from the idle pose spins a
     // limb about its length as it passes the opposite direction.
     function aimBlended(bone, child, direction, weight) {
-        bone.quaternion.copy(base.get(bone))
+        // (Seated, a hand has stayed where it rests while the chest moved: from there.)
+        bone.quaternion.copy(seatedArms && rested.get(bone) || base.get(bone))
         pose.position(child, aimDirection).sub(pose.position(bone, rollTo)).normalize()
             .lerp(direction, weight).normalize()
         pose.aimBone(bone, child, aimDirection)
@@ -241,6 +242,8 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, 
         })
     }
 
+    const rested = new Map()
+    let seatedArms = false
     function saveArmrest({ arm, elbow, hand, wrist, rotation, elbowPlane }) {
         pose.position(hand, wrist)
         pose.orientation(hand, rotation)
@@ -404,8 +407,10 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, 
             const { up: raise, forward } = clavicles[index]
             turnJoint(clavicle, rigRest[index ? 'RightShoulder' : 'LeftShoulder'], 0, -sign * forward * blend, sign * raise * blend)
         })
+        seatedArms = riding
         if (riding) {
             armrests.forEach(restoreArmrest)
+            for (const { arm, elbow, hand } of armrests) for (const bone of [arm, elbow, hand]) rested.set(bone, (rested.get(bone) ?? new Quaternion()).copy(bone.quaternion))
             return
         }
         feet?.forEach((step, index) => {
@@ -1070,6 +1075,7 @@ export function createMuseumAvatarEmotes(scene, pose, bones, floor, standScale, 
                 * (emote.duration ? 1 - MathUtils.smootherstep(seconds, emote.duration - fadeOut, emote.duration) : 1)
             savePose()
             if (!twisting) readTwists()
+            seatedArms = false
             if (blend < .001) return
             if (emote.id === 'point') playPoint(seconds, blend, riding)
             else if (emote.id === 'laugh') playLaugh(seconds, blend, riding)

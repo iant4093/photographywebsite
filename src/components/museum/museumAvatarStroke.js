@@ -14,6 +14,7 @@ export function createMuseumAvatarStroke(scene, pose, bones, standScale, seed = 
     const goal = new Vector3()
     const along = new Vector3()
     const wrist = new Vector3()
+    const elbow = new Vector3()
     const pole = new Vector3()
     const aim = new Vector3()
     const held = new Quaternion()
@@ -83,7 +84,10 @@ export function createMuseumAvatarStroke(scene, pose, bones, standScale, seed = 
             held.copy(limb.hand.quaternion)
             aim.copy(pole).multiplyScalar(0.9)
             aim.y = -0.34 + 0.25 * lift
-            pole.set(limb.sign * 0.8, 0.1, -0.5)
+            // The elbow comes and goes with the hand, not all at once.
+            pole.set(limb.sign * 0.8, 0.1, -0.5).normalize()
+            pose.position(limb.elbow, elbow).sub(pose.position(limb.arm, wrist)).normalize()
+            pole.lerpVectors(elbow, pole, state.weight)
             pose.bendLimb(limb.arm, limb.elbow, limb.hand, goal, pole)
             held.copy(limb.hand.quaternion)
             pose.aimBone(limb.hand, limb.fingers, aim)

@@ -13,21 +13,27 @@ export const MUSEUM_ARMS = Object.freeze({
     round: 34,
     // Points along an arm, and how far down the upper arm they begin (the
     // shoulder itself is always in the body).
-    points: 72,
+    points: 96,
     begin: 0.42,
     // Of those, how many of the nearest to it are looked at again after a turn.
     again: 16,
     // An arm keeps this far off (m), and gives way over about this far before that.
     clear: 0.003,
-    soft: 0.008,
+    // Standing, clothes may lie over one another by this much (m); a hand in a pocket is something else.
+    usual: 0.012,
+    soft: 0.012,
     // Points of the surface further than this from an arm have no say (m).
     reach: 0.13,
     // The other arm only counts from closer by.
     armReach: 0.07,
     // How often a pose is gone over at most, from which time on the elbow helps, and the most a joint turns each time.
-    passes: 8,
+    passes: 14,
     elbow: 2,
     most: 0.6,
+    // What it did a frame ago is where it begins: that is let go of so fast (per
+    // second), and a joint is turned aside no faster than this (radians a second).
+    release: 7,
+    quickest: 11,
 })
 
 const plain = name => name.replace(/^mixamorig:?/, '')
@@ -61,8 +67,9 @@ function planOf(scene, standScale) {
     for (const { skeleton } of meshes) skeleton.bones.forEach((bone, index) => jointAt.set(plain(bone.name), joint.setFromMatrixPosition(skeleton.boneInverses[index].clone().invert()).clone()))
     const scaleOf = 1 / standScale
     for (const mesh of meshes) {
-        const { position, skinIndex, skinWeight } = mesh.geometry.attributes
+        const { position, normal: normals, skinIndex, skinWeight } = mesh.geometry.attributes
         const bones = mesh.skeleton.bones.map(bone => plain(bone.name))
+        const all = []
         for (let index = 0; index < position.count; index += 1) {
             let main = null
             let most = 0
@@ -76,21 +83,33 @@ function planOf(scene, standScale) {
                     main = name
                 }
             }
-            if (!main) continue
             point.fromBufferAttribute(position, index).applyMatrix4(mesh.bindMatrix)
-            const entry = { mesh, index, main, x: point.x, y: point.y, z: point.z, far: 0 }
-            if (ofArm > 0.985) {
-                arms[main.startsWith('Left') ? 0 : 1].push(entry)
-                continue
-            }
-            if (ofArm > 0.35) continue
-            const part = TORSO.test(main) ? 'torso' : /(Up)?Leg$/.test(main) ? main : /^Head/.test(main) ? 'head' : null
+            normal.fromBufferAttribute(normals, index).transformDirection(mesh.bindMatrix)
+            const entry = { mesh, from: [index], main, ofArm, x: point.x, y: point.y, z: point.z, nx: normal.x, ny: normal.y, nz: normal.z, far: 0, part: null }
+            all.push(entry)
+            if (main && ofArm > 0.985) arms[main.startsWith('Left') ? 0 : 1].push(entry)
+        }
+        // The middles of the triangles too: a jacket is made of few and large ones.
+        const { index: corners } = mesh.geometry
+        const between = []
+        for (let k = 0; k < (corners?.count ?? 0); k += 3) {
+            const three = [all[corners.getX(k)], all[corners.getX(k + 1)], all[corners.getX(k + 2)]]
+            const middle = { mesh, from: three.map(one => one.from[0]), main: three[0].main, far: 0, part: null }
+            for (const name of ['ofArm', 'x', 'y', 'z', 'nx', 'ny', 'nz']) middle[name] = (three[0][name] + three[1][name] + three[2][name]) / 3
+            between.push(middle)
+        }
+        for (const entry of [...all, ...between]) {
+            const { main } = entry
+            if (!main || entry.ofArm > 0.35) continue
+            const part = TORSO.test(main) ? 'torso' : /Leg$/.test(main) ? main.replace('UpLeg', 'Leg') : /^Head/.test(main) ? 'head' : null
             if (!part) continue
-            const axis = jointAt.get(part === 'torso' ? 'Spine1' : part === 'head' ? 'Head' : part) ?? jointAt.get('Hips')
-            const [dx, dz] = [point.x - axis.x, point.z - axis.z]
+            const axis = jointAt.get(part === 'torso' ? 'Spine1' : part === 'head' ? 'Head' : main) ?? jointAt.get('Hips')
+            const [dx, dz] = [entry.x - axis.x, entry.z - axis.z]
             entry.far = Math.hypot(dx, dz)
+            // (The inside of a skirt or a jacket is no surface.)
+            if (entry.nx * dx + entry.nz * dz < -0.05 * entry.far && entry.ny < 0.6) continue
             entry.part = part
-            const cell = `${part}|${Math.floor(point.y / (MUSEUM_ARMS.high * (part.endsWith('Leg') && !part.endsWith('UpLeg') ? 2 : 1) * scaleOf))}|${Math.floor((Math.atan2(dx, dz) / Math.PI + 1) * (part === 'torso' ? MUSEUM_ARMS.round : 14) / 2)}`
+            const cell = `${part}|${Math.floor(entry.y / (MUSEUM_ARMS.high * scaleOf))}|${Math.floor((Math.atan2(dx, dz) / Math.PI + 1) * (part === 'torso' ? MUSEUM_ARMS.round : 16) / 2)}`
             if (!(cells.get(cell)?.far >= entry.far)) cells.set(cell, entry)
         }
     }
@@ -111,7 +130,7 @@ function planOf(scene, standScale) {
             const one = able[next]
             out.push(one)
             // (A hand has more ways to be in the way than a forearm.)
-            able.forEach((other, index) => { apart[index] = Math.min(apart[index], ((other.x - one.x) ** 2 + (other.y - one.y) ** 2 + (other.z - one.z) ** 2) * (other.main.includes('Hand') ? 3 : 1)) })
+            able.forEach((other, index) => { apart[index] = Math.min(apart[index], ((other.x - one.x) ** 2 + (other.y - one.y) ** 2 + (other.z - one.z) ** 2) * (other.main.includes('Hand') ? 2 : 1)) })
             next = apart.reduce((best, value, index) => (value > apart[best] ? index : best), 0)
         }
         return out
@@ -120,20 +139,30 @@ function planOf(scene, standScale) {
     const pack = list => {
         const starts = new Uint16Array(list.length + 1)
         const hung = []
-        list.forEach(({ mesh, index }, at) => {
+        list.forEach(({ mesh, from }, at) => {
             const { position, normal: normals, skinIndex, skinWeight } = mesh.geometry.attributes
-            for (let k = 0; k < 4; k += 1) {
-                const weight = skinWeight.getComponent(index, k)
-                if (weight < 0.03) continue
-                const bone = skinIndex.getComponent(index, k)
-                const inverse = mesh.skeleton.boneInverses[bone]
-                point.fromBufferAttribute(position, index).applyMatrix4(mesh.bindMatrix).applyMatrix4(inverse)
-                normal.fromBufferAttribute(normals, index).transformDirection(mesh.bindMatrix).transformDirection(inverse)
-                hung.push([nameOf(plain(mesh.skeleton.bones[bone].name)), weight, ...point, ...normal])
+            const by = new Map()
+            for (const index of from) {
+                for (let k = 0; k < 4; k += 1) {
+                    const weight = skinWeight.getComponent(index, k) / from.length
+                    if (weight < 0.02) continue
+                    const bone = skinIndex.getComponent(index, k)
+                    const one = by.get(bone) ?? [nameOf(plain(mesh.skeleton.bones[bone].name)), 0, 0, 0, 0, 0, 0, 0]
+                    const inverse = mesh.skeleton.boneInverses[bone]
+                    point.fromBufferAttribute(position, index).applyMatrix4(mesh.bindMatrix).applyMatrix4(inverse)
+                    normal.fromBufferAttribute(normals, index).transformDirection(mesh.bindMatrix).transformDirection(inverse)
+                    one[1] += weight
+                    ;[...point, ...normal].forEach((value, slot) => { one[slot + 2] += weight * value })
+                    by.set(bone, one)
+                }
             }
-            const own = hung.slice(starts[at])
+            const own = [...by.values()]
             const all = own.reduce((sum, one) => sum + one[1], 0)
-            own.forEach(one => { one[1] /= all })
+            for (const one of own) {
+                for (let slot = 2; slot < 8; slot += 1) one[slot] /= one[1]
+                one[1] /= all
+                hung.push(one)
+            }
             starts[at + 1] = hung.length
         })
         return { count: list.length, starts, bone: Uint8Array.from(hung, one => one[0]), local: Float32Array.from(hung.flatMap(one => one.slice(1))) }
@@ -154,7 +183,7 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
     const soft = config.soft / standScale
     const joints = plan?.names.map(name => bones[name] ?? null) ?? []
     const limbs = ['Left', 'Right'].map((side, which) => ({ arm: bones[side + 'Arm'], elbow: bones[side + 'ForeArm'], points: plan?.arms[which], along: plan?.along[which],
-        saved: new Quaternion(), savedElbow: new Quaternion(), turned: 0, at: new Float32Array(config.points * 6) }))
+        saved: new Quaternion(), savedElbow: new Quaternion(), aside: new Quaternion(), asideElbow: new Quaternion(), turned: 0, at: new Float32Array(config.points * 6) }))
     const available = Boolean(plan) && limbs.every(({ arm, elbow, points }) => arm && elbow && points.count)
     const surface = available ? new Float32Array(plan.shell.count * 6) : null
     const close = available ? new Uint16Array(plan.shell.count + config.points) : null
@@ -168,7 +197,7 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
     const held = new Quaternion()
     const matrices = []
     // How far each shoulder had to turn aside just now (radians), and whose hand is in a pocket, for tests.
-    const state = { turned: [0, 0], pocket: [false, false] }
+    const state = { turned: [0, 0], pocket: [0, 0] }
     let solidCount = 0
     let otherArm = null
     let applied = false
@@ -327,20 +356,21 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
         const limb = limbs[which]
         const { at, along, points } = limb
         const usual = plan.usual?.[which]
+        // (A hand in a pocket goes in as deep as it is long, the wrist half as far.)
+        const pocketed = state.pocket[which] * 0.08 / standScale
+        let full = true
         for (let pass = 0; pass < passes; pass += 1) {
             readMatrices()
             carry(points, at)
-            if (!pass && !gather(limb)) return
+            // (It may have swung to where there is something else to meet.)
+            if (full && !gather(limb)) return
             let worst = -Infinity
             let index = 0
-            if (pass === 1) shortlist(points.count)
-            for (let n = 0; n < (pass ? listed : points.count); n += 1) {
-                const k = pass ? list[n] : n
-                if (state.pocket[which] && along[k] === 2) {
-                    depths[k] = -1
-                    continue
-                }
-                const inside = depths[k] = clear + (usual ? usual[k] : 0) - outside(at[k * 6], at[k * 6 + 1], at[k * 6 + 2])
+            // Every point, then twice only those that were nearest, for as long as it takes.
+            if (!full) shortlist(points.count)
+            for (let n = 0; n < (full ? points.count : listed); n += 1) {
+                const k = full ? n : list[n]
+                const inside = depths[k] = clear + (usual ? usual[k] : 0) - pocketed * along[k] - outside(at[k * 6], at[k * 6 + 1], at[k * 6 + 2])
                 if (inside <= worst) continue
                 worst = inside
                 index = k
@@ -348,7 +378,13 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
             }
             // Giving way begins gently, a little before they touch.
             const by = pass ? worst : (worst + Math.sqrt(worst * worst + gently * gently)) / 2
-            if (!(by > 0.0004 / standScale)) return
+            if (!(by > 0.0004 / standScale)) {
+                if (full) return
+                // (Clear, as far as those go: what of the others, now that they have moved?)
+                full = true
+                continue
+            }
+            full = !full && (pass + 1) % 3 === 0
             // The shoulder does it; what it cannot do alone, the elbow helps with.
             const share = pass >= config.elbow && along[index] ? 0.5 : 0
             limb.turned += turnAside(limb.arm, at, index, by * (1 - share), config.most)
@@ -356,29 +392,34 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
         }
     }
 
-    // Whether the arms were in one another.
+    // Whether the arms were in one another. Each gives half.
     function partArms() {
         const [left, right] = limbs
         let parted = false
-        for (let pass = 0; pass < 3; pass += 1) {
+        for (let pass = 0; pass < 5; pass += 1) {
             readMatrices()
             carry(left.points, left.at)
             carry(right.points, right.at)
-            if (!gather(right, left)) return parted
-            let worst = -Infinity
+            let worst = 0.001 / standScale
+            let deepest = null
             let index = 0
-            for (let k = 0; k < right.points.count; k += 1) {
-                const inside = clear - outside(right.at[k * 6], right.at[k * 6 + 1], right.at[k * 6 + 2])
-                if (inside <= worst) continue
-                worst = inside
-                index = k
-                axis.copy(out)
+            for (let which = 0; which < 2; which += 1) {
+                const [mine, other] = which ? [right, left] : [left, right]
+                if (!gather(mine, other)) return parted
+                for (let k = 0; k < mine.points.count; k += 1) {
+                    const inside = -outside(mine.at[k * 6], mine.at[k * 6 + 1], mine.at[k * 6 + 2])
+                    if (inside <= worst) continue
+                    worst = inside
+                    deepest = mine
+                    index = k
+                    axis.copy(out)
+                }
             }
-            if (!(worst > 0.0015 / standScale)) return parted
+            if (!deepest) return parted
             parted = true
-            turnAside(right.arm, right.at, index, worst * 0.55, 0.14)
+            turnAside(deepest.arm, deepest.at, index, worst * 0.6, 0.12)
             axis.negate()
-            turnAside(left.arm, right.at, index, worst * 0.55, 0.14)
+            turnAside((deepest === left ? right : left).arm, deepest.at, index, worst * 0.6, 0.12)
         }
         return parted
     }
@@ -394,7 +435,7 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
             plan.usual = limbs.map(limb => {
                 carry(limb.points, limb.at)
                 gather(limb)
-                return Float32Array.from({ length: limb.points.count }, (_, index) => Math.min(0, outside(limb.at[index * 6], limb.at[index * 6 + 1], limb.at[index * 6 + 2]) - clear))
+                return Float32Array.from({ length: limb.points.count }, (_, index) => clamp(outside(limb.at[index * 6], limb.at[index * 6 + 1], limb.at[index * 6 + 2]) - clear, -config.usual / standScale, 0))
             })
         },
         // How deep (m) each arm lies in the body as it is posed now (- clear of it), for
@@ -413,6 +454,13 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
             })
             return into
         },
+        // Not looked at for a while: nothing to go on from.
+        reset() {
+            for (const { aside, asideElbow } of limbs) {
+                aside.identity()
+                asideElbow.identity()
+            }
+        },
         clear() {
             if (!applied) return
             for (const { arm, elbow, saved, savedElbow } of limbs) {
@@ -421,24 +469,34 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
             }
             applied = false
         },
-        // Once the pose is done. `pocket`: which hands (0 left, 1 right) are in one, and may be.
-        update(pocket = null) {
+        // Once the pose is done. `pocket`: how far each hand (left, right) is in one, and may be (0..1).
+        update(delta, pocket = null) {
             if (!available) return
-            for (const { arm, elbow, saved, savedElbow } of limbs) {
+            const keep = Math.exp(-config.release * delta)
+            for (const { arm, elbow, saved, savedElbow, aside, asideElbow } of limbs) {
                 saved.copy(arm.quaternion)
                 savedElbow.copy(elbow.quaternion)
+                arm.quaternion.multiply(held.identity().slerp(aside, keep))
+                elbow.quaternion.multiply(held.identity().slerp(asideElbow, keep))
             }
             applied = true
             readMatrices()
             carry(plan.shell, surface)
             for (let which = 0; which < 2; which += 1) {
                 limbs[which].turned = 0
-                state.pocket[which] = Boolean(pocket?.[which])
+                state.pocket[which] = pocket?.[which] ?? 0
                 keepOut(which, config.passes, soft)
             }
             // One arm out of the other, both of them giving a little; the body goes before.
-            if (partArms()) for (let which = 0; which < 2; which += 1) keepOut(which, 3, 0)
-            limbs.forEach(({ turned }, which) => { state.turned[which] = turned })
+            if (partArms()) for (let which = 0; which < 2; which += 1) keepOut(which, 6, 0)
+            const quickest = config.quickest * delta
+            limbs.forEach(({ arm, elbow, saved, savedElbow, aside, asideElbow, turned }, which) => {
+                state.turned[which] = turned
+                aside.rotateTowards(held.copy(saved).invert().multiply(arm.quaternion), quickest)
+                arm.quaternion.copy(saved).multiply(aside)
+                asideElbow.rotateTowards(held.copy(savedElbow).invert().multiply(elbow.quaternion), quickest)
+                elbow.quaternion.copy(savedElbow).multiply(asideElbow)
+            })
         },
     }
 }

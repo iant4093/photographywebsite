@@ -121,7 +121,9 @@ export function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const modelSeed = museumAvatarSeed(avatarId ?? visitorId)
     const character = MUSEUM_WALKERS[avatarId]
     const heldPocket = SIDES.map(side => character?.pocket === side)
-    const inPocket = [false, false]
+    // How far each hand is in one just now.
+    const inPocket = [0, 0]
+    let atEase = 1
     const heldArms = SIDES.map(side => Boolean(character && (character.behind || character.pocket === side)))
     const hands = { scene, pose, bones, seed: modelSeed }
     const walking = museumInPlaceClip(gltf.animations.find(clip => clip.name === 'Walk'))
@@ -462,7 +464,8 @@ export function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                     MathUtils.damp(danceVelocity.z, motionZ, 19, delta),
                 ).clampLength(0, emote.emote.speed)
             } else danceVelocity.set(0, 0, 0)
-            if (emote) emoteDetail.update(emote, riding, danceVelocity, delta)
+            // (On a bench they laugh as in the chair: no thigh is slapped that is in the way.)
+            if (emote) emoteDetail.update(emote, riding || (Boolean(bench) && emote.emote.id === 'laugh'), danceVelocity, delta)
             // Hemmed in, the arms hang close; on the move they swing along whatever
             // hems them in, a wall or a friend, and never into it. (Held down there
             // too, everybody ran like a tin soldier through each door and beside anyone.)
@@ -495,8 +498,15 @@ export function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
             poseChange.update(delta, sitting ? 0 : speed)
             // Whatever all that came to, the arms stay out of the body.
             const hurrying = Math.max(runWeight, jogWeight) * walkWeight
-            inPocket.forEach((_, index) => { inPocket[index] = (heldPocket[index] && hurrying < .3 && !emote && !sitting && !stroking) || (postures.state.name === 'pocket' && postures.state.weight > .1) })
-            if (secondary && !portal) armGuard.update(inPocket)
+            // (Not before it can have got there: from a lap, from a wave.)
+            atEase = hurrying > .3 || emote || sitting || stroking || airborne ? 0 : atEase + delta
+            inPocket.forEach((amount, index) => {
+                const wanted = (heldPocket[index] && atEase > .7 && !(postures.state.weight > .1 && postures.state.name !== 'pocket') ? 1 : 0)
+                    || (postures.state.name === 'pocket' ? postures.state.weight : 0)
+                inPocket[index] = MathUtils.damp(amount, wanted, wanted > amount ? 3 : 9, delta)
+            })
+            if (secondary && !portal) armGuard.update(delta, inPocket)
+            else armGuard.reset()
             seen = true
             winter.update(delta, cold, speed, idleDetail.state.effort, secondary && !portal && !reducedMotion)
             return seatedPose ? seatedEyes : eyeHeight - crouchDrop

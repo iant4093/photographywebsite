@@ -1,4 +1,4 @@
-import { Euler, Quaternion, Vector3 } from 'three'
+import { MathUtils, Euler, Quaternion, Vector3 } from 'three'
 
 // How far the body folds at a full crouch, in metres and radians. The hips
 // drop and sit back, the pelvis and spine tip forward over the knees, and the
@@ -154,7 +154,11 @@ export function createMuseumAvatarCrouch(pose, bones, standScale) {
                     point.z += config.carry[2] / standScale
                     arm.rest.lerp(point, creep * amount * config.carried * (1 - 0.5 * tight))
                 }
-                pose.bendLimb(arm.arm, arm.forearm, arm.hand, arm.rest, arm.elbow)
+                // The elbow turns out as the hand goes down, and not before: a last
+                // trace of a crouch pulled at the arms of somebody long running again.
+                pose.position(arm.forearm, lift).sub(pose.position(arm.arm, point)).normalize()
+                lift.lerp(axis.copy(arm.elbow).normalize(), MathUtils.smoothstep(Math.max(reach, creep * amount), 0, 0.4))
+                pose.bendLimb(arm.arm, arm.forearm, arm.hand, arm.rest, lift)
                 arm.held.copy(arm.hand.quaternion)
                 pose.aimBone(arm.hand, arm.fingers, arm.drape)
                 arm.hand.quaternion.slerp(arm.held, 1 - reach)
