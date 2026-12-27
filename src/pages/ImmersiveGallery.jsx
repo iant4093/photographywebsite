@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { supportsImmersiveGallery } from '../utils/museumSupport'
 import { museumArrived } from '../utils/museumAhead'
 import { requestMuseumAlbums } from '../utils/museumAlbums'
+import MuseumLoading from '../components/museum/MuseumLoading'
 import './ImmersiveGallery.css'
 
 let desktop = null
@@ -20,16 +21,7 @@ function Gallery() {
         return () => { left = true }
     }, [Desktop])
     if (error) throw error
-    return Desktop ? <Desktop /> : <GalleryLoading />
-}
-
-function GalleryLoading() {
-    return (
-        <div className="museum-loading" role="status">
-            <span className="museum-loading-mark">IT</span>
-            <p>Preparing the gallery…</p>
-        </div>
-    )
+    return Desktop ? <Desktop /> : <MuseumLoading />
 }
 
 function WebGlRequired() {

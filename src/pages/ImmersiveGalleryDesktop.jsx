@@ -88,6 +88,7 @@ import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import MuseumRoomsAhead from '../components/museum/MuseumRoomsAhead'
 import MuseumPromptsAhead from '../components/museum/MuseumPromptsAhead'
+import MuseumLoading from '../components/museum/MuseumLoading'
 import MuseumStage from '../components/museum/MuseumStage'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
@@ -998,7 +999,6 @@ async function museumReflectionsReady(environment) {
 // The start screen's panel, laid out from the first render on, in the camera's
 // own terms: -1 to 1 across and up. A little is taken off its edges.
 const UNSEEN = Object.freeze({ visibility: 'hidden' })
-const OVER_THE_VEIL = Object.freeze({ zIndex: 31 })
 function museumStartPanel() {
     const box = document.querySelector('.museum-entry-panel')?.getBoundingClientRect()
     if (!box?.width) return null
@@ -6614,6 +6614,7 @@ function CatalogStatus({ error, onRetry }) {
 // As soon as this is here: the page has most of a second to go before it can draw.
 const CANVAS_RESIZE = { debounce: 0 }
 const STOPPED_MS = 120
+const HALL_PATIENCE_MS = 8000
 if (supportsImmersiveGallery()) kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
 
 export default function ImmersiveGalleryDesktop() {
@@ -6711,10 +6712,10 @@ export default function ImmersiveGalleryDesktop() {
     const [sceneReady, setSceneReady] = useState(false)
     // The room being built while they rest before its photograph (museumPassagePace).
     const [steppingInto, setSteppingInto] = useState(null)
-    // Begun while what the start screen's panel covers was still being built (a
-    // moment): `begin` then, off as soon as it is.
-    const [beginning, setBeginning] = useState(false)
-    const view = useRef({ ready: false, begin: null })
+    // All they can see from the entrance is there, turning round as well: only then
+    // does the loading screen go. A start panel with a hall still to come behind it
+    // had people press Begin and wonder.
+    const [hallReady, setHallReady] = useState(false)
     const [sceneVeilVisible, setSceneVeilVisible] = useState(true)
     const [rendererStatus, setRendererStatus] = useState('ok')
     const [rendererVersion, setRendererVersion] = useState(0)
@@ -6840,9 +6841,15 @@ export default function ImmersiveGalleryDesktop() {
     }, [preferences])
 
     useEffect(() => {
-        if (!sceneReady) return undefined
+        if (!hallReady) return undefined
         // (Once it has faded: .museum-loading--scene.)
         const timer = window.setTimeout(() => setSceneVeilVisible(false), 480)
+        return () => window.clearTimeout(timer)
+    }, [hallReady])
+    useEffect(() => {
+        if (!sceneReady) return undefined
+        // (Whatever keeps it: nobody waits for ever.)
+        const timer = window.setTimeout(() => setHallReady(true), HALL_PATIENCE_MS)
         return () => window.clearTimeout(timer)
     }, [sceneReady])
 
@@ -6860,8 +6867,7 @@ export default function ImmersiveGalleryDesktop() {
             lastAlbum.current = null
             setTrip(null)
             setSceneReady(false)
-            view.current = { ready: false, begin: null }
-            setBeginning(false)
+            setHallReady(false)
             setSceneVeilVisible(true)
             setRendererVersion(version => version + 1)
             setRendererStatus('ok')
@@ -7072,11 +7078,7 @@ export default function ImmersiveGalleryDesktop() {
         return () => window.clearTimeout(timer)
     }, [portalError])
     const handleSceneReady = useCallback(() => setSceneReady(true), [setSceneReady])
-    const handleViewReady = useCallback(() => {
-        view.current.ready = true
-        setBeginning(false)
-        view.current.begin?.()
-    }, [])
+    const handleViewReady = useCallback(() => setHallReady(true), [])
     const updatePreference = useCallback((key, value) => {
         if (key === 'bobStrength') {
             const override = Number(value) > 0
@@ -7091,7 +7093,6 @@ export default function ImmersiveGalleryDesktop() {
         setPreferences(current => ({ ...current, [key]: Number(value) }))
     }, [setMotionOverride, setPreferences])
     const startWalk = useCallback(() => {
-        view.current.begin = null
         wantsToPlay.current = true
         // Keep a random first avatar once someone has been seen with it.
         if (localMultiplayer && !avatarPreviewMode) writeMuseumAvatarId(persistentStorage, playerAvatarId)
@@ -7110,18 +7111,7 @@ export default function ImmersiveGalleryDesktop() {
             // Older implementations can reject synchronously.
         }
     }, [touchMode, avatarPreviewMode, localMultiplayer, playerAvatarId])
-    const beginWalkThrough = useCallback(() => {
-        if (view.current.ready) {
-            startWalk()
-            return
-        }
-        view.current.begin = startWalk
-        setBeginning(true)
-    }, [startWalk])
-    // It can be read, and Begin pressed, while the hall behind it is still being
-    // built. (Not after the graphics side has let go of everything: that says so.)
     const startPanel = !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump
-    const opening = startPanel && rendererVersion === 0
     const controlsEnabled = useMemo(() => ({
         locked,
         activeRoomId: renderedActiveRoomId,
@@ -7264,22 +7254,7 @@ export default function ImmersiveGalleryDesktop() {
                     <p>Restoring the gallery…</p>
                 </div>
             )}
-            {sceneVeilVisible && (
-                <div
-                    className={`museum-loading museum-loading--scene${sceneReady ? ' museum-loading--leaving' : ''}`}
-                    role="status"
-                    aria-live="polite"
-                >
-                    {opening ? <span className="sr-only">Opening the gallery</span> : <>
-                        <span className="museum-loading-mark">IT</span>
-                        <p className="museum-kicker">Preparing the virtual archive</p>
-                        <h1>Opening the gallery</h1>
-                    </>}
-                    <span className={`museum-loading-progress${opening ? ' museum-loading-progress--edge' : ''}`} aria-hidden="true">
-                        <i />
-                    </span>
-                </div>
-            )}
+            {sceneVeilVisible && <MuseumLoading leaving={hallReady} />}
             <div className="museum-topbar" data-travelling={Boolean(trip)}>
                 <Link to="/explore" state={{ restoreScroll: '/explore' }}>← Exit gallery</Link>
                 <div aria-live="polite" aria-atomic="true">
@@ -7305,7 +7280,7 @@ export default function ImmersiveGalleryDesktop() {
             {localMultiplayer && locked && emoteStatus && <div className="museum-emote-status" role="status">{emoteStatus}</div>}
             {/* (Under the start panel nobody could see it; what tests the gallery takes it for the walk's beginning.) */}
             {sceneReady && !portalBusy && (locked || visualPreview || developmentTour || developmentJump) && <div className="museum-crosshair" aria-hidden="true" />}
-            {sceneReady && <MuseumPromptsAhead />}
+            {hallReady && <MuseumPromptsAhead />}
             {cameraFlash > 0 && <div key={cameraFlash} className={`museum-camera-flash${motionSuppressed ? ' museum-camera-flash--soft' : ''}`} aria-hidden="true" />}
             {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby || wheelchairStatus.bench) && (
                 <div className="museum-wheelchair-hud" role="status">
@@ -7355,7 +7330,7 @@ export default function ImmersiveGalleryDesktop() {
             </Suspense>}
             {/* Laid out from the start, so that what it will cover can wait (museumStartPanel). */}
             {startPanel && (
-                <div className="museum-entry-panel" style={opening && sceneVeilVisible ? OVER_THE_VEIL : sceneReady ? undefined : UNSEEN}>
+                <div className="museum-entry-panel" style={hallReady ? undefined : UNSEEN}>
                     <span className="museum-entry-number">The virtual archive</span>
                     <h1>{wing || activeRoomId ? 'Gallery paused' : 'Enter the gallery'}</h1>
                     <p>
@@ -7371,11 +7346,10 @@ export default function ImmersiveGalleryDesktop() {
                     <button
                         id="museum-enter"
                         type="button"
-                        onClick={beginWalkThrough}
-                        disabled={!sceneReady && !opening}
-                        aria-busy={beginning}
+                        onClick={startWalk}
+                        disabled={!hallReady}
                     >
-                        {beginning ? 'Opening the doors…' : wing || activeRoomId ? 'Continue exploring' : 'Begin walk-through'}
+                        {wing || activeRoomId ? 'Continue exploring' : 'Begin walk-through'}
                     </button>
                     <div>{touchMode ? 'Joystick to move · Drag to look · Tap Jump to hop · Crouch to duck down' : <><kbd>WASD</kbd> to move · <kbd>Mouse</kbd> to look · <kbd>Space</kbd> to jump · <kbd>C</kbd> to crouch · <kbd>V</kbd> to switch view · <kbd>Esc</kbd> to pause</>}</div>
                     {developmentMultiplayer && localMultiplayer && <div className="museum-local-preview-options">

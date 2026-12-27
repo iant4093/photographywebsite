@@ -68,25 +68,20 @@
   background: rgba(238, 232, 220, 0.14);
 }
 
+/* Fills quickly at first and ever more slowly. (Nothing races across: the hall is
+   built by the same part of the browser that moves this, which stops for a tenth of
+   a second at a time, and in a slow line nobody sees it.) */
 .museum-loading-progress > i {
   position: absolute;
-  inset-block: 0;
-  left: -38%;
-  width: 38%;
-  background: linear-gradient(90deg, transparent, #c59a6a, transparent);
-  animation: museum-loading-sweep 1.25s ease-in-out infinite;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(197, 154, 106, 0.35), #c59a6a);
+  transform-origin: left;
+  animation: museum-loading-fill 3.2s cubic-bezier(0.16, 0.62, 0.32, 1) both;
 }
 
-/* Under the start panel, which is there to read before the hall is. */
-.museum-loading-progress--edge {
-  position: fixed;
-  inset: auto 0 0;
-  width: 100%;
-  margin: 0;
-}
-
-@keyframes museum-loading-sweep {
-  to { transform: translateX(365%); }
+@keyframes museum-loading-fill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(0.96); }
 }
 
 .museum-experience {
