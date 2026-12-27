@@ -159,6 +159,7 @@ import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
 import { prepareMuseumSound } from '../components/museum/museumSound'
 import { solidMuseumCanvas } from '../components/museum/museumSolidCanvas'
+import { setMuseumCeilingLamps } from '../components/museum/museumOneShader'
 import { kindleMuseumAhead, kindleMuseumRooms, kindleMuseumShaders, setMuseumRenderer } from '../components/museum/museumKindling'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
@@ -6140,6 +6141,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     const fog = isMuseumPhotoRoom(wing) ? photoTheme.fog : wing ? { color: '#151310', near: 1e5, far: 2e5 } : { color: '#151310', near: 30, far: 120 }
     const materials = useMuseumMaterials()
     const spotlightSlots = !touchMode && !isFirefoxBrowser() ? 2 : 1
+    // (Before anything here is given its shader.)
+    useMemo(() => setMuseumCeilingLamps(spotlightSlots), [spotlightSlots])
     const gl = useThree(state => state.gl)
     const scene = useThree(state => state.scene)
     const camera = useThree(state => state.camera)

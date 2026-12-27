@@ -11,6 +11,13 @@ import * as THREE from 'three'
 // that are out are passed over. It looks as three's own does.
 const POINTS = 4
 const SPOTS = 2
+// How many there really are: phones, and Firefox, have fewer ceiling lamps
+// (MuseumScene says so), and with them fewer in a photo room.
+let ceilingLamps = SPOTS
+export const setMuseumCeilingLamps = count => { ceilingLamps = count }
+export const museumPhotoPointSlots = (lamps = ceilingLamps) => (lamps >= 2 ? POINTS : 2)
+const lampsIn = place => ({ hall: [0, ceilingLamps], room: [museumPhotoPointSlots(), ceilingLamps] }[place] ?? [POINTS, SPOTS])
+export const museumLampKey = place => lampsIn(place).join('')
 
 // Three tells shaders apart by a key of everything it knows, lights and all. Only
 // "raw" ones are told apart by what they say of themselves; these are raw as
@@ -109,18 +116,19 @@ const LIGHTS = (() => {
 // `place`: 'hall' has fewer lamps than there may be anywhere, and no shadows.
 export function lightAnywhere(shader, renderer, { skipping = true, place = 'anywhere' } = {}) {
     const { uniforms } = shader
+    const [points, spots] = lampsIn(place)
     shader.numDirLights = 1
     shader.numHemiLights = 1
-    shader.numSpotLights = SPOTS
-    shader.numPointLights = place === 'hall' ? 0 : POINTS
+    shader.numSpotLights = spots
+    shader.numPointLights = points
     const shadows = place !== 'hall' && Boolean(renderer?.shadowMap?.enabled)
     shader.shadowMapEnabled = shadows
     shader.numDirLightShadows = shadows ? 1 : 0
     if (skipping) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS)
     if (uniforms.pointLights instanceof Places) return
     uniforms.directionalLights = new Places(1, DARK_SUN)
-    uniforms.spotLights = new Places(SPOTS, DARK_SPOT)
-    uniforms.pointLights = new Places(POINTS, DARK_POINT)
+    uniforms.spotLights = new Places(spots, DARK_SPOT)
+    uniforms.pointLights = new Places(points, DARK_POINT)
     uniforms.directionalLightShadows = new Places(1, NO_SHADOW)
     uniforms.directionalShadowMatrix = new Places(1, new THREE.Matrix4())
     if (shadows) uniforms.directionalShadowMap = new NoShadowMap(uniforms.directionalLightShadows)

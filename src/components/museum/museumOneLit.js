@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { described, lightAnywhere } from './museumOneShader'
+import { described, lightAnywhere, museumLampKey } from './museumOneShader'
 import { museumSurfaceBody, museumSurfaceFragment, museumSurfaceUniforms, museumSurfaceVertex } from './museumOneSurface'
 import { museumTouch } from '../../utils/museumLayers'
 
@@ -202,7 +202,7 @@ export function wearOneLit(material, kind, place = 'hall') {
     const sheeny = () => part === 'wallcovering' || (place === 'hall' && part === 'things') || material.sheen > 0
     material.customProgramCacheKey = function () {
         const channels = DOTS.map(name => this[name]?.channel ?? 0).join('')
-        return `one-lit|${place}|${body}${sheeny() ? '~' : ''}|${wear.now}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
+        return `one-lit|${place}${museumLampKey(place)}|${body}${sheeny() ? '~' : ''}|${wear.now}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
     }
     // Something new may wear it before it is shared again: known by what is drawn.
     const drawn = material.onBeforeRender

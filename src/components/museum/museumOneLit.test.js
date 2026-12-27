@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { shareOneLit } from './museumOneLit'
+import { setMuseumCeilingLamps } from './museumOneShader'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
 
 const shape = new THREE.BoxGeometry()
@@ -53,7 +54,7 @@ describe('one lit shader', () => {
         shareOneLit(room, 'room')
         expect([one, row].map(object => object.material)).toContain(material)
         expect([one, row].map(object => object.material)).not.toContain(inRoom.material)
-        expect(key(inRoom)).toContain('one-lit|room|')
+        expect(key(inRoom)).toContain('one-lit|room42|')
         expect([built(one).numPointLights, built(inRoom).numPointLights]).toEqual([0, 4])
         // Sharing again changes nothing.
         const before = [one, row, inRoom].map(object => object.material)
@@ -69,5 +70,16 @@ describe('one lit shader', () => {
         const ignoring = put(scene, new THREE.MeshStandardMaterial(), new THREE.Mesh(coloured, new THREE.MeshStandardMaterial()))
         shareOneLit(scene)
         for (const { material } of [glass, ignoring]) expect([material.vertexColors, material.isRawShaderMaterial ?? false]).toEqual([false, false])
+    })
+
+    it('has places for no more lamps than there are on a phone', () => {
+        setMuseumCeilingLamps(1)
+        const [scene, room] = [new THREE.Scene(), new THREE.Scene()]
+        const [inHall, inRoom] = [put(scene, new THREE.MeshStandardMaterial()), put(room, new THREE.MeshStandardMaterial())]
+        shareOneLit(scene)
+        shareOneLit(room, 'room')
+        const lamps = [inHall, inRoom].map(built).map(({ numPointLights, numSpotLights, uniforms }) => [numPointLights, numSpotLights, uniforms.pointLights.value.length])
+        setMuseumCeilingLamps(2)
+        expect(lamps).toEqual([[0, 1, 0], [2, 1, 2]])
     })
 })

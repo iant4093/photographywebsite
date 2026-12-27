@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { mediaDisplayUrl, mediaPreviewCandidates, mediaThumbnailUrl } from '../../../utils/mediaUrls'
 import { museumPhotoTheme } from '../../../utils/museumPhotoRooms'
 import { museumPhotoRoomDecals } from '../../../utils/museumDecals'
+import { museumPhotoPointSlots } from '../museumOneShader'
 import { ORDINARY_LIGHT, photoLight } from './themes/roomPhotoLight'
 import { MuseumDecalSet } from '../MuseumDecals'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPhotoThemeLoader'
@@ -107,9 +108,6 @@ function usePhoto(image, maxEdge, loadImage, uploadTexture, requestFrames, drawP
 // shader variant per material across every theme; unused slots stay dark.
 // Their programs compile a few per frame during the passage
 // (compileInSlices), so the extra variants cost no hitch on arrival.
-function museumPhotoPointSlots(spotlightSlots) {
-    return spotlightSlots >= 2 ? 4 : 2
-}
 
 function ThemeLights({ theme, sun, spotlightSlots }) {
     const { light, spots, points = [] } = theme
