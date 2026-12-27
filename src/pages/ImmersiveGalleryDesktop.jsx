@@ -1056,22 +1056,37 @@ async function warmMuseumView(gl, scene, camera, { objects, cancelled, nextFrame
     }
 }
 
+// The screen's own pace: the shortest of the frames since this was asked for, of
+// which there have to be a few.
+const FRAMES_FOR_PACE = 6
+function watchMuseumPace(cancelled) {
+    let shortest = Infinity
+    let frames = 0
+    let last = null
+    const enough = new Promise(resolve => {
+        const next = now => {
+            if (last !== null && now - last > 3) shortest = Math.min(shortest, now - last)
+            last = now
+            frames += 1
+            if (frames >= FRAMES_FOR_PACE) resolve()
+            if (!watching || cancelled()) return resolve()
+            window.requestAnimationFrame(next)
+        }
+        window.requestAnimationFrame(next)
+    })
+    let watching = true
+    return { async shortest() { await enough; watching = false; return shortest } }
+}
+
 // Draws the first view a few times at one sharpness, and at the most this
 // screen can use, and settles for what leaves room in a frame.
-async function chooseMuseumSharpness(gl, scene, camera, { nextFrame, cancelled }) {
+async function chooseMuseumSharpness(gl, scene, camera, { pace, cancelled }) {
     const context = gl.getContext()
     if (context.isContextLost()) return
     const { width, height } = gl.getSize(new THREE.Vector2())
     const profile = museumResolutionProfile({ touchMode: false, width, height, devicePixelRatio: window.devicePixelRatio, deviceMemory: navigator.deviceMemory,
         firefox: isFirefoxBrowser(), windowsFirefox: isWindowsFirefoxBrowser() })
-    // The screen's own pace, from the shortest of a few empty frames.
-    let refresh = Infinity
-    let last = await nextFrame()
-    for (let index = 0; index < 5; index += 1) {
-        const now = await nextFrame()
-        if (now - last > 3) refresh = Math.min(refresh, now - last)
-        last = now
-    }
+    const refresh = await pace.shortest()
     if (cancelled()) return
     const pixel = new Uint8Array(4)
     const finished = () => context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel)
@@ -1139,6 +1154,8 @@ function createMuseumRoomWarmup(gl, scene, camera, room, only = () => true) {
 // How near its door (metres) somebody on the move has to be for a room to be
 // got ready regardless, and how long (seconds) a view must rest to stand still.
 const WARM_ROOM_WITHIN = 13
+// What of a frame may go into steps while they are waited for.
+const HURRY_MS = 5
 const STANDS_STILL = 0.25
 // Lit by the lamps, which is what makes a shader dear, and never asked for yet.
 const isUnbuilt = (gl, object) => object.isMesh && [object.material].flat().some(material => material?.isMeshStandardMaterial && !gl.properties.get(material).currentProgram)
@@ -6260,12 +6277,16 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             resolve()
         }
         pendingRoomWarmup.current = () => {
-            if (pace.behind(hurry ? 2 : 1) || (!hurry && givesWay())) return
+            const started = performance.now()
             try {
-                warmup ??= make()
-                const done = warmup.step()
-                if (warmup.heavy()) pace.mark()
-                if (!done) return
+                // (In a hurry, as many as fit in: most of the wait was for the next frame.)
+                for (let done = false; !done;) {
+                    if (pace.behind(hurry ? 2 : 1) || (!hurry && givesWay())) return
+                    warmup ??= make()
+                    done = warmup.step()
+                    if (warmup.heavy()) pace.mark()
+                    if (!done && (!hurry || performance.now() - started > HURRY_MS)) return
+                }
             } catch (error) {
                 stop()
                 warmup?.cancel()
@@ -6293,6 +6314,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             return { step: () => withoutShadows(gl, draw), heavy: () => isHeavy(draw), cancel: draw.cancel }
         }, stop.signal, { hurry: true })
         const finish = async () => {
+            const refresh = touchMode ? null : watchMuseumPace(cancelled)
             const covered = museumCovered.objects
             sharePrograms(scene)
             const around = [...covered, ...museumFirstView(scene, camera).behind]
@@ -6315,7 +6337,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             if (cancelled()) return
             museumCovered.show()
             gl.shadowMap.needsUpdate = true
-            if (!touchMode) await chooseMuseumSharpness(gl, scene, camera, { nextFrame: () => new Promise(resolve => window.requestAnimationFrame(resolve)), cancelled })
+            if (!touchMode) await chooseMuseumSharpness(gl, scene, camera, { pace: refresh, cancelled })
             if (cancelled()) return
             onViewReady()
             // (A room may have come up meanwhile.)
