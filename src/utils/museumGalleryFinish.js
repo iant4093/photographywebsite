@@ -338,7 +338,7 @@ function patchShader(shader, { local, attribute }) {
         .replace('#include <common>', `#include <common>\nuniform float museumFinishLocal;\n${FINISH_GLSL}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
             vec3 mfTint = vec3(1.0);
-            {
+            if (vMfKind > 0.5) {
                 float mfRough = 1.0;
                 float mfHeight = 0.0;
                 float mfAlpha = 1.0;
@@ -350,6 +350,11 @@ function patchShader(shader, { local, attribute }) {
                 normal = mfPerturb(-vViewPosition, normal, vec2(dFdx(mfHeight), dFdy(mfHeight)), faceDirection);
             }`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= mfTint;')
+}
+
+// For a surface with none: it shares the shader of those that have one.
+export function applyMuseumFinishShader(shader) {
+    patchShader(shader, { local: false, attribute: false })
 }
 
 const finishes = new Map()

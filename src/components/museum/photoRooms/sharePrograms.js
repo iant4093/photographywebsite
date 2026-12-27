@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { shareOneLit } from '../museumOneLit'
 
 // A material with painted (vertex or instance) colours and one without need
 // two shader programs, and a first visit pays a slow frame for each. Here
@@ -77,4 +78,5 @@ export function shareRoomPrograms(scene) {
         material.defaultAttributeValues = WHITE
         material.needsUpdate = true
     }
+    shareOneLit(scene)
 }

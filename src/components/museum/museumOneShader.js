@@ -28,13 +28,18 @@ const PICTURES = ['map', 'alphaMap', 'aoMap', 'bumpMap', 'normalMap', 'emissiveM
     'sheenColorMap', 'sheenRoughnessMap', 'specularColorMap', 'specularIntensityMap', 'clearcoatMap', 'transmissionMap', 'iridescenceMap']
 const AMOUNTS = ['alphaTest', 'anisotropy', 'clearcoat', 'dispersion', 'iridescence', 'sheen', 'transmission']
 const SWITCHES = ['vertexColors', 'flatShading', 'alphaToCoverage', 'alphaHash', 'premultipliedAlpha', 'dithering', 'sizeAttenuation', 'toneMapped', 'wireframe']
-function described(material) {
+const SHARED_SWITCHES = ['alphaToCoverage', 'alphaHash', 'premultipliedAlpha', 'dithering', 'toneMapped']
+// `shared`: for a shader that has all pictures, coats and sides in it already.
+export function described(material, shared = false) {
     const { gl, scene } = page
     let bits = ''
-    for (const name of PICTURES) bits += material[name] ? material[name].channel ?? 0 : '-'
-    for (const name of AMOUNTS) bits += material[name] > 0 ? 1 : 0
-    for (const name of SWITCHES) bits += material[name] ? 1 : 0
-    bits += `s${material.side}${material.transparent === false && material.blending === THREE.NormalBlending ? 'o' : 't'}`
+    if (shared) bits = `${material.alphaTest > 0 ? 1 : 0}${SHARED_SWITCHES.map(name => (material[name] ? 1 : 0)).join('')}s${material.side === THREE.BackSide ? 1 : 0}`
+    else {
+        for (const name of PICTURES) bits += material[name] ? material[name].channel ?? 0 : '-'
+        for (const name of AMOUNTS) bits += material[name] > 0 ? 1 : 0
+        for (const name of SWITCHES) bits += material[name] ? 1 : 0
+        bits += `s${material.side}${material.transparent === false && material.blending === THREE.NormalBlending ? 'o' : 't'}`
+    }
     const target = gl?.getRenderTarget?.()
     return `${bits}|${scene?.environment ? 1 : 0}${material.fog && scene?.fog ? scene.fog.isFogExp2 ? 2 : 1 : 0}`
         + `|${target ? `t${target.texture.colorSpace}` : `c${gl?.outputColorSpace}.${gl?.toneMapping}`}|${gl?.shadowMap?.enabled ? gl.shadowMap.type : '-'}`
@@ -91,7 +96,7 @@ const LIGHTS = (() => {
     return skipping.replace(/(\bdirectLight\.visible && receiveShadow)( \) \? getShadow\( directionalShadowMap)/, '$1 && directionalLightShadow.shadowIntensity > 0.0$2')
 })()
 
-function lightAnywhere(shader, renderer) {
+export function lightAnywhere(shader, renderer, skipping = true) {
     const { uniforms } = shader
     shader.numDirLights = 1
     shader.numHemiLights = 1
@@ -100,7 +105,7 @@ function lightAnywhere(shader, renderer) {
     const shadows = Boolean(renderer?.shadowMap?.enabled)
     shader.shadowMapEnabled = shadows
     shader.numDirLightShadows = shadows ? 1 : 0
-    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS)
+    if (skipping) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS)
     if (uniforms.pointLights instanceof Places) return
     uniforms.directionalLights = new Places(1, DARK_SUN)
     uniforms.spotLights = new Places(SPOTS, DARK_SPOT)
