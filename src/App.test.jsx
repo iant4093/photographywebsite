@@ -23,6 +23,7 @@ vi.mock('./pages/Home', () => ({ default: () => <h1>Home route</h1> }))
 vi.mock('./pages/AlbumGallery', () => ({ default: () => <h1>Album route</h1> }))
 vi.mock('./pages/Search', () => ({ default: () => <h1>Search route</h1> }))
 vi.mock('./pages/Explore', () => ({ default: () => <h1>Explore route</h1> }))
+vi.mock('./pages/ImmersiveGallery', () => ({ default: () => <h1>Gallery route</h1> }))
 vi.mock('./pages/Editor', () => ({ default: () => <h1>Editor route</h1> }))
 vi.mock('./pages/TruongCam', () => ({ default: () => <h1>TruongCam launch route</h1> }))
 vi.mock('./pages/PhotoApp', () => ({ default: ({ moduleId }) => <h1>{moduleId} launch route</h1> }))
@@ -60,6 +61,7 @@ vi.mock('./pages/Videos', () => ({ default: () => <h1>Videos route</h1> }))
 
 import App from './App'
 import { clearRouteScrollPositions } from './utils/routeScroll'
+import { loadGalleryRoute } from './utils/routePreload'
 
 describe('App routing shell', () => {
   beforeEach(() => {
@@ -80,11 +82,18 @@ describe('App routing shell', () => {
 
   it('removes the standard site chrome from the immersive gallery route', async () => {
     render(<MemoryRouter initialEntries={['/explore/immersive-gallery']}><App /></MemoryRouter>)
-    expect(await screen.findByRole('heading', { name: 'Explore route' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Gallery route' })).toBeInTheDocument()
     expect(screen.queryByTestId('mock-navbar')).toBeNull()
     expect(screen.queryByText('Footer')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Top' })).toBeNull()
     expect(document.querySelector('.camera-cursor')).toBeNull()
+  })
+
+  it('shows a gallery whose code is there at once, without a placeholder first', async () => {
+    await loadGalleryRoute()
+    render(<MemoryRouter initialEntries={['/explore/immersive-gallery/']}><App /></MemoryRouter>)
+    expect(screen.getByRole('heading', { name: 'Gallery route' })).toBeInTheDocument()
+    expect(screen.queryByTestId('mock-navbar')).toBeNull()
   })
 
   it('scrolls a canonical fallback hash target into view', async () => {

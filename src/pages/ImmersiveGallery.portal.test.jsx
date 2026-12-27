@@ -85,6 +85,21 @@ describe('desktop gallery entrance', () => {
         expect(canvasState.scene.controlsEnabled.locked).toBe(true)
     })
 
+    it('lets the start panel be read, and Begin pressed, before anything of the hall is there', async () => {
+        const path = '/explore/immersive-gallery?museum-fixture=1'
+        window.history.replaceState({}, '', path)
+        render(<MemoryRouter initialEntries={[path]}><ImmersiveGalleryDesktop /></MemoryRouter>)
+        const begin = await screen.findByRole('button', { name: 'Begin walk-through' })
+        expect(begin).toBeEnabled()
+        expect(document.querySelector('.museum-entry-panel')).toBeVisible()
+        fireEvent.click(begin)
+        expect(canvasState.scene.controlsEnabled.locked).toBe(false)
+        act(() => { canvasState.scene.onSceneReady() })
+        expect(canvasState.scene.controlsEnabled.locked).toBe(false)
+        act(() => { canvasState.scene.onViewReady() })
+        expect(canvasState.scene.controlsEnabled.locked).toBe(true)
+    })
+
     it('sets off as soon as what the panel covers is built, when begun before', async () => {
         await gallery({ built: false })
         fireEvent.click(screen.getByRole('button', { name: 'Begin walk-through' }))
