@@ -191,6 +191,9 @@ function visitorPresence(visitor, now) {
     return 1
 }
 
+// Metres; see MuseumVisitorAvatar's `near`.
+const CLOSE_BY = 5
+
 // `self` (the third-person view state) draws the player's own avatar: never
 // a collider, never voiced, always full detail, and shown only when the view
 // camera is clear of the player's head. `view` alone lets other visitors hide
@@ -199,6 +202,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     const root = useRef(null)
     const body = useRef(null)
     const actorRef = useRef(null)
+    // Close enough to be walked into before they have been got ready at leisure.
+    const closeBy = useRef(false)
     const ripple = useRef(null)
     const rippleMaterial = useRef(null)
     const setRipple = useCallback(finish => { rippleMaterial.current = finish && wearOneShader(finish, 'museum-ripple') }, [])
@@ -275,6 +280,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         if (self) shown.visible = Boolean(shown.space && self.current?.active && (self.current.passage ? self.current.selfVisible : self.current.bodyShown ?? self.current.selfVisible))
         else updateMuseumVisitorVisibility(shown, drawnFrom.position, warp ?? shown)
         const actor = actorRef.current
+        closeBy.current = Boolean(shown.space) && Math.hypot(shown.x - camera.position.x, shown.z - camera.position.z) < CLOSE_BY
         root.current.visible = Boolean(shown.visible && actor)
         if (self) museumRiderView.selfShown = root.current.visible
         const presence = visitorPresence(visitor, now)
@@ -503,7 +509,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
                 <group ref={body} name="body">
                     <Suspense fallback={null}>
                         <MuseumVisitorAvatar avatar={avatar} eyeHeight={world.spawn[1]} visitorId={visitor.id}
-                            actorRef={actorRef} lightTextures={lightTextures} requestFrames={requestFrames} patience={self ? 0 : undefined} />
+                            actorRef={actorRef} lightTextures={lightTextures} requestFrames={requestFrames} patience={self ? 0 : undefined} near={closeBy} />
                     </Suspense>
                 </group>
             </group>

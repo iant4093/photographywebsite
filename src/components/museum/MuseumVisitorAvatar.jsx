@@ -93,8 +93,9 @@ const firstDraws = createMuseumQuietMoments()
 
 // `patience`: how long (s) this one may be kept waiting for a quiet moment
 // before it is drawn regardless (forever for a rehearsal, not at all for oneself).
-// Not long: whoever walks on meanwhile may walk into somebody they cannot see.
-export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, actorRef, lightTextures = false, requestFrames, patience = 0.8 }) {
+// Not long, and with somebody close by (`near`) not at all: until they are drawn
+// they are in nobody's way, and whoever walks on would walk into them.
+export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, actorRef, lightTextures = false, requestFrames, patience = 0.8, near = null }) {
     const gltf = useGLTF(`/assets/museum/avatars/${avatar.id}.glb?v=4`, false, false, withMeshopt)
     // Every visitor shares the cached model, so its textures shrink once.
     if (lightTextures) use(lightenAvatarTextures(gltf))
@@ -140,7 +141,7 @@ export default function MuseumVisitorAvatar({ avatar, eyeHeight, visitorId, acto
         if (!arrival.actor || arrival.pictures.length) return
         if (arrival.linking) {
             arrival.waited += delta
-            if (!firstDraws.may(clock.elapsedTime, camera, arrival.waited > patience)) return
+            if (!firstDraws.may(clock.elapsedTime, camera, arrival.waited > patience) && !near?.current) return
         }
         // (Not for ever: somewhere with lamps coming and going, as they are will do.)
         const lights = museumLightsOf(world)
