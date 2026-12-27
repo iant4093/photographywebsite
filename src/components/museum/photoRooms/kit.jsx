@@ -156,11 +156,17 @@ const reliefMaterials = ['normal', 'rough'].map(kind => new THREE.ShaderMaterial
 }))
 
 const reliefs = new Map()
+// `roughness` is [in the dark parts, in the light ones], in a picture of its own.
+// One number is how rough it is on the whole: then the relief stands in for
+// that picture (its green is a half wherever the surface is flat, and a little
+// more or less on every slope), a pass and a picture fewer. On rough things
+// nobody can tell; what shines (ice, brass, louvres) shows it, and keeps its own.
 export function reliefMaps(texture, { strength = 2.2, roughness = [0.95, 0.6], invert = false } = {}) {
-    const id = `${texture.uuid}:${strength}:${roughness.join(',')}:${invert}`
+    const one = typeof roughness === 'number'
+    const id = `${texture.uuid}:${strength}:${roughness}:${invert}`
     if (reliefs.has(id)) return reliefs.get(id)
     const renderer = kitRenderer
-    if (!renderer) return { roughness: (roughness[0] + roughness[1]) / 2 }
+    if (!renderer) return { roughness: one ? roughness : (roughness[0] + roughness[1]) / 2 }
     const size = Math.min(512, (texture.userData.canvas ?? texture.image)?.width ?? 512)
     const target = clear => {
         const next = new THREE.WebGLRenderTarget(size, size, {
@@ -179,14 +185,16 @@ export function reliefMaps(texture, { strength = 2.2, roughness = [0.95, 0.6], i
         renderer.setClearColor(previousColor, previousAlpha)
         return next
     }
-    const flatRoughness = (roughness[0] + roughness[1]) / 2
-    const targets = [target(new THREE.Color().setRGB(0.5, 0.5, 1, THREE.LinearSRGBColorSpace)),
-        target(new THREE.Color().setRGB(flatRoughness, flatRoughness, flatRoughness, THREE.LinearSRGBColorSpace))]
+    const targets = [target(new THREE.Color().setRGB(0.5, 0.5, 1, THREE.LinearSRGBColorSpace))]
+    if (!one) {
+        const flatRoughness = (roughness[0] + roughness[1]) / 2
+        targets.push(target(new THREE.Color().setRGB(flatRoughness, flatRoughness, flatRoughness, THREE.LinearSRGBColorSpace)))
+    }
     const draw = (material, target) => {
         material.uniforms.source.value = texture
         material.uniforms.texel.value.set(1 / size, 1 / size)
         material.uniforms.strength.value = strength
-        material.uniforms.roughness.value.set(...roughness)
+        if (!one) material.uniforms.roughness.value.set(...roughness)
         material.uniforms.invert.value = invert ? 1 : 0
         reliefQuad.material = material
         const previous = renderer.getRenderTarget()
@@ -195,12 +203,8 @@ export function reliefMaps(texture, { strength = 2.2, roughness = [0.95, 0.6], i
         renderer.setRenderTarget(previous)
         material.uniforms.source.value = null
     }
-    const drawBoth = () => {
-        draw(reliefMaterials[0], targets[0])
-        draw(reliefMaterials[1], targets[1])
-    }
-    Promise.all([texture.userData.ready, reliefCompiled]).then(drawBoth)
-    const maps = { normalMap: targets[0].texture, roughnessMap: targets[1].texture, roughness: 1 }
+    Promise.all([texture.userData.ready, reliefCompiled]).then(() => targets.forEach((target, index) => draw(reliefMaterials[index], target)))
+    const maps = { normalMap: targets[0].texture, roughnessMap: targets.at(-1).texture, roughness: one ? roughness * 2 : 1 }
     reliefs.set(id, maps)
     return maps
 }
@@ -717,7 +721,9 @@ function portalPlaque(label) {
 }
 
 // The way back to the album: a standing doorway of light behind the spawn.
-export function ExitPortal({ portal, label = 'Back to the album', colors = ['#2a3f66', '#b98a4e'] }) {
+// (Not made afresh with every render: its material, and with it its shader, would be too.)
+const PORTAL_COLOURS = ['#2a3f66', '#b98a4e']
+export function ExitPortal({ portal, label = 'Back to the album', colors = PORTAL_COLOURS }) {
     const material = useMemo(() => new THREE.ShaderMaterial({
         uniforms: { time: { value: 0 }, ripple: { value: -1 }, colourA: { value: new THREE.Color(colors[0]) }, colourB: { value: new THREE.Color(colors[1]) } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',

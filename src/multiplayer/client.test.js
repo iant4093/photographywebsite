@@ -139,9 +139,10 @@ describe('museum room client', () => {
             await settle(100)
         }
         await settle(400)
-        // Two network legs with jitter, the send interval and a margin; the
-        // snapshot's age (about 2 s) would put it far above.
-        expect(visitor.timeline.target).toBeLessThan(2 * (150 + 60) + 100 + 50)
+        // Two network legs with jitter, the send interval (a straight walk
+        // speaks every 200 ms) and a margin; the snapshot's age (about 2 s)
+        // would put it far above.
+        expect(visitor.timeline.target).toBeLessThan(2 * (150 + 60) + 200 + 50)
         const shown = museumVisitorPoseAt(visitor, Date.now())
         expect(shown.z).toBeLessThan(9)
     })

@@ -1,8 +1,9 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { MUSEUM_VISITOR_FADE_MS, openMuseumRoom } from '../../multiplayer/client'
 import { museumFollowSpot } from '../../utils/museumFollow'
+import { createMuseumThirdPersonRig } from '../../utils/museumThirdPerson'
 import { parseMuseumJoin } from '../../utils/museumRoomStatus'
 import { museumMultiplayerTarget, parseNetworkSimulation } from '../../multiplayer/options'
 import {
@@ -21,13 +22,14 @@ import {
 } from '../../utils/museumVisitorMotion'
 import { MUSEUM_WHEELCHAIR, museumWheelchairCollisionLayout, museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museumWheelchairs'
 import { MuseumWheelchairChassis } from './MuseumWheelchairs'
-import MuseumVisitorAvatar from './MuseumVisitorAvatar'
+import MuseumVisitorAvatar, { MuseumVisitorRehearsal } from './MuseumVisitorAvatar'
 import { museumCurtainAhead, museumGroundHeight } from './museumAvatarDoorway'
 import { createMuseumGroundShadows, museumGroundShadowSwatch } from './museumGroundShadows'
 import { restMuseumObject } from './museumAvatarRest'
+import { useOneShaderPage, wearOneShader } from './museumOneShader'
 import { createMuseumViewing, MUSEUM_VIEWING, showMuseumFriend } from './museumAvatarViewing'
 import { museumRoomIsCold } from './museumAvatarWinter'
-import { createMuseumCompany, leaveMuseumCompany, museumCompanion, reportMuseumCompany } from './museumAvatarCompany'
+import { createMuseumCompany, leaveMuseumCompany, museumCompanion, museumStroking, nameMuseumPlayer, reportMuseumCompany } from './museumAvatarCompany'
 import { museumRiderView } from './museumRiderDrive'
 import { MUSEUM_AVATARS, museumAvatarForRosterVisitor, museumAvatarPreviewView, museumAvatarSeed } from '../../utils/museumAvatars'
 import { museumCrowdDetail, museumCrowdLodProfile, museumCrowdUpdateDue, museumVisitorInView, planMuseumCrowdLod } from '../../utils/museumCrowdLod'
@@ -50,6 +52,8 @@ const PORTAL_RIPPLE = new THREE.RingGeometry(0.955, 1, 48)
 const CONTACT_SIZES = [.30, .30, .62, .58, .44, .20, .20]
 const CONTACT_REACH = [.20, .20, .55, .65, .55, .22, .22]
 const CONTACT_DARKNESS = [.52, .52, .30, .34, .30, .32, .32]
+// The soft edges of somebody's hair are drawn up to this far off (m).
+const SOFT_HAIR = 8
 // And the wide one beneath the body: across, along and how dark.
 const BODY_SHADOW = [.94, .94 * .86, .36]
 const PORTAL_DEMO_WAIT_MS = 1250
@@ -187,6 +191,9 @@ function visitorPresence(visitor, now) {
     return 1
 }
 
+// Metres; see MuseumVisitorAvatar's `near`.
+const CLOSE_BY = 5
+
 // `self` (the third-person view state) draws the player's own avatar: never
 // a collider, never voiced, always full detail, and shown only when the view
 // camera is clear of the player's head. `view` alone lets other visitors hide
@@ -195,8 +202,11 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     const root = useRef(null)
     const body = useRef(null)
     const actorRef = useRef(null)
+    // Close enough to be walked into before they have been got ready at leisure.
+    const closeBy = useRef(false)
     const ripple = useRef(null)
     const rippleMaterial = useRef(null)
+    const setRipple = useCallback(finish => { rippleMaterial.current = finish && wearOneShader(finish, 'museum-ripple') }, [])
     const chair = useRef(null)
     const leftWheel = useRef(null)
     const chairThrust = useRef(0)
@@ -257,7 +267,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         const previousX = shown.x
         const previousZ = shown.z
         const sameRoom = shown.space === pose?.space
-        advanceMuseumVisitorDisplay(shown, pose, world, space, delta, viewer.current)
+        // (All of a long frame: it is the pose's own time that has passed.)
+        advanceMuseumVisitorDisplay(shown, pose, world, space, Math.max(0, frameDelta), viewer.current)
         let warp = null
         if (shown.space && painting && !reducedMotion) {
             warp = crossing ? museumVisitorPassageFrame(crossing.pose, painting, departureProgress)
@@ -265,9 +276,11 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         }
         // Third person draws from behind the shoulder: hide and level from there.
         const drawnFrom = view?.current?.active && view.current.camera ? view.current.camera : camera
-        if (self) shown.visible = Boolean(shown.space && self.current?.active && self.current.selfVisible)
+        // (Behind the shoulder the rig knows best, but for a passage: museumThirdPerson.)
+        if (self) shown.visible = Boolean(shown.space && self.current?.active && (self.current.passage ? self.current.selfVisible : self.current.bodyShown ?? self.current.selfVisible))
         else updateMuseumVisitorVisibility(shown, drawnFrom.position, warp ?? shown)
         const actor = actorRef.current
+        closeBy.current = Boolean(shown.space) && Math.hypot(shown.x - camera.position.x, shown.z - camera.position.z) < CLOSE_BY
         root.current.visible = Boolean(shown.visible && actor)
         if (self) museumRiderView.selfShown = root.current.visible
         const presence = visitorPresence(visitor, now)
@@ -327,6 +340,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         entry.pinned = Boolean(warp) || visitor.id === 'avatar-preview' || Boolean(self)
         crowd.entries.set(visitor.id, entry)
         const tier = entry.pinned || !crowd.enabled ? 'full' : entry.inView ? crowd.plan.get(visitor.id) ?? 'full' : 'culled'
+        detail.afar = !entry.pinned && entry.distance > SOFT_HAIR - (detail.afar ? .8 : 0)
         const level = crowd.enabled ? museumCrowdDetail(tier, entry.distance, crowd.profile) : { secondary: true, contactShadows: true }
         body.current.visible = tier !== 'culled'
         root.current.userData.lod = tier
@@ -407,6 +421,8 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
             reportMuseumCompany(visitor.id, world, 'visitor', shown.x, jump.height + (body.current.userData.eyeHeight ?? 1.6), shown.z,
                 shown.yaw, shown.speed, playing?.emote.id ?? showing, now, detail.art ?? null)
         }
+        // Down to the cat, if theirs is the hand it purrs under.
+        detail.stroking = level.secondary && shown.speed < .25 && !riding && !warp && !benchSeat ? museumStroking(self ? 'player' : visitor.id, world, shown.x, shown.z, now) : null
         const place = about.current
         place.world = world
         place.x = shown.x
@@ -425,7 +441,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
         }
         const made = sample ? company.update(Math.min(detail.owed, 0.1), place) : null
         if (made && act.act === 'point' && friend && place.idle) showMuseumFriend(made, friend, act.seconds)
-        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', act, friend, cold, groundAt: floor, ground: under.ground,
+        if (sample) body.current.userData.eyeHeight = actor.update(Math.min(detail.owed, 0.1), { secondary: level.secondary, distant: tier === 'mid', afar: detail.afar, act, stroking: detail.stroking, friend, cold, groundAt: floor, ground: under.ground,
             curtain: level.secondary && !warp ? museumCurtainAhead(world, shown.x, shown.z, under.vx, now, Boolean(self)) : Infinity, brush: self ? 0.7 : 1,
             speed: shown.speed, motionX, motionZ, riding, reach, portal: Boolean(warp), airborne: jump.airborne, height: jump.height, windup: jump.windup, reducedMotion,
             crouch: warp ? 0 : shown.crouch ?? 0, bench: benchSeat ? { seatY: benchSeat.seatY } : null,
@@ -482,7 +498,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
     return (
         <group name={visitor.id}>
             <mesh ref={ripple} geometry={PORTAL_RIPPLE} visible={false}>
-                <meshBasicMaterial ref={rippleMaterial} color="#e7c58e" opacity={0} transparent depthWrite={false}
+                <meshBasicMaterial ref={setRipple} color="#e7c58e" opacity={0} transparent depthWrite={false}
                     side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} />
             </mesh>
             <group ref={root} name="visitor-model" visible={false} dispose={null}>
@@ -493,7 +509,7 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
                 <group ref={body} name="body">
                     <Suspense fallback={null}>
                         <MuseumVisitorAvatar avatar={avatar} eyeHeight={world.spawn[1]} visitorId={visitor.id}
-                            actorRef={actorRef} lightTextures={lightTextures} requestFrames={requestFrames} />
+                            actorRef={actorRef} lightTextures={lightTextures} requestFrames={requestFrames} patience={self ? 0 : undefined} near={closeBy} />
                     </Suspense>
                 </group>
             </group>
@@ -502,8 +518,13 @@ function VisitorModel({ visitor, world, chairs, space, active, travelling, reduc
 }
 
 export default function MuseumLocalVisitors({ world, chairs, playerPose, playerArrivalRef, visitorCollidersRef, active, trip, reducedMotion, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, showDemos, demoCrowd, multiplayerUrl, avatarId, statusOverride, onStatus, onVisitors, touchMode, footstepVolume = 0, requestFrames, view = null }) {
+    useOneShaderPage()
     const [visitors, setVisitors] = useState([])
     const [present, setPresent] = useState(0)
+    const [expecting, setExpecting] = useState(false)
+    // Never before the walk has begun: the start screen waits for nobody's shaders.
+    const [begun, setBegun] = useState(false)
+    if (active && !begun) setBegun(true)
     const connection = useRef(null)
     const group = useRef(null)
     const audio = useRef(null)
@@ -559,7 +580,11 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             room = openMuseumRoom({ url: target?.url ?? multiplayerUrl ?? 'local', simulate, avatarId: initialAvatar.current,
                 onRosterChange: setVisitors, requestFrames, onStatus: report,
                 // Others exploring now; older rooms only give every connection.
-                onPresence: (count, others) => setPresent(others ?? Math.max(0, count - 1)),
+                onPresence: (count, others) => {
+                    setPresent(others ?? Math.max(0, count - 1))
+                    // Anybody at all, also one still at their start screen.
+                    if (count > 1) setExpecting(true)
+                },
                 onProp: message => {
                     receiveMuseumProp(propWorld.current, message.prop, message)
                     requestFrames()
@@ -632,6 +657,7 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
             reportMuseumCompany('player', world, 'player', state.camera.position.x, state.camera.position.y, state.camera.position.z,
                 pose.yaw ?? state.camera.rotation.y, pose.speed ?? 0, ownEmote?.emote.id ?? (ownName.showing ? 'show' : null), performance.now(), ownName.showing)
         } else leaveMuseumCompany('player')
+        nameMuseumPlayer(connection.current?.id)
         ownName.showing = null
         if (playerArrivalRef.current) {
             const arrival = playerArrivalRef.current
@@ -799,13 +825,16 @@ export default function MuseumLocalVisitors({ world, chairs, playerPose, playerA
         })
     })
 
-    return <group ref={group}>
+    return <><group ref={group}>
         {[...(preview ? [preview] : crossingDemo ? [crossingDemo] : showDemos ? demos : []), ...visitors].map(visitor => (
             <VisitorModel key={visitor.id} visitor={visitor} world={world} chairs={chairs} space={space} active={active} travelling={travelling}
                 reducedMotion={reducedMotion} viewer={viewer} contacts={visitorCollidersRef} lod={lod} lightTextures={Boolean(touchMode)}
                 requestFrames={requestFrames} view={view} />
         ))}
     </group>
+    {begun && expecting && <Suspense fallback={null}>
+        <MuseumVisitorRehearsal eyeHeight={world.spawn[1]} lightTextures={Boolean(touchMode)} requestFrames={requestFrames} />
+    </Suspense>}</>
 }
 
 // The player's own avatar, for the third-person view. It is drawn from the
@@ -844,6 +873,12 @@ export function MuseumSelfAvatar({ world, chairs, pose, view, avatarId, reducedM
         lod.current?.shadows.dispose()
         lod.current = null
     }, [])
+    // After the controller has placed the view, before the frame is drawn (MuseumViewRenderer is 1).
+    const rig = useMemo(() => createMuseumThirdPersonRig(), [])
+    useFrame(({ camera }, delta) => {
+        const behind = view?.current
+        if (behind && rig.update(behind, camera.position, Math.min(delta, 0.1))) requestFrames(2)
+    }, 0.5)
     // Shown whenever the view is behind the shoulder, through a passage too.
     return <VisitorModel visitor={visitor} world={world} chairs={chairs} space={space} active travelling={false}
         reducedMotion={reducedMotion} viewer={none} contacts={none} lod={lod} lightTextures={lightTextures}

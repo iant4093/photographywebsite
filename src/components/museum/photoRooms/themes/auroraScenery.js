@@ -211,3 +211,17 @@ export const ladenBoughTexture = () => paintedTexture('tundra-laden-bough-3', 51
         context.fillRect(random() * size, size - strip + 1, 1 + random() * 5, strip)
     }
 })
+
+// The canvas lit from within, as brightly as its `glow` says.
+export function glowingCanvas(material) {
+    material.onBeforeCompile = shader => {
+        shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;')
+        shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', '#include <common>\nvarying float vGlow;')
+            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;')
+    }
+    material.customProgramCacheKey = () => 'tundra-tent-glow'
+    return material
+}

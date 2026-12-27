@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Prepare bounded gallery PBR assets. Requires Pillow; performs no runtime work.
+"""Prepare the masters of the gallery's PBR assets. Requires Pillow; performs no runtime work.
 
 Usage: python scripts/materials/prepare_gallery_materials.py --source-dir /tmp/museum-material-sources
+Then node scripts/materials/compress_gallery_materials.mjs /tmp/museum-material-sources/masters
+writes what the site delivers.
 Missing source files are downloaded from Poly Haven's official CDN, then verified
 against pinned SHA-256s. Existing artwork / generated wallpaper is never modified.
 Albedo stays sRGB; normal and roughness bytes are linear data with no ICC profile.
@@ -20,8 +22,7 @@ from urllib.request import urlretrieve
 from PIL import Image, ImageChops, ImageStat, JpegImagePlugin
 
 
-ROOT = Path(__file__).resolve().parents[2]
-OUTPUT = ROOT / 'public/assets/museum/textures'
+OUTPUT = Path(tempfile.gettempdir()) / 'museum-material-sources/masters'
 PLASTER_WAVES = [(3, 5, .28, .3), (9, -7, .22, 1.7), (21, 31, .18, 2.2), (59, -41, .12, .8), (97, 83, .07, 2.7)]
 SOURCES = (
     ('wood_floor', 'diff', '2a1c07687b6dbb214c4b9213739c6d92d425f1f0fc8ab3ac157f105d78240789', 'wood_floor_diff_1024.webp', 1024, 88),
@@ -179,8 +180,10 @@ def verify():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source-dir', type=Path, default=Path(tempfile.gettempdir()) / 'museum-material-sources')
-    parser.add_argument('--check', action='store_true', help='Verify existing delivery files without downloading or writing.')
+    parser.add_argument('--check', action='store_true', help='Verify existing masters without downloading or writing.')
     args = parser.parse_args()
+    global OUTPUT
+    OUTPUT = args.source_dir / 'masters'
     if not args.check:
         args.source_dir.mkdir(parents=True, exist_ok=True)
         OUTPUT.mkdir(parents=True, exist_ok=True)

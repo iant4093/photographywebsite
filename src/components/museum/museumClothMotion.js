@@ -1,4 +1,6 @@
 import { BufferAttribute, Line3, MathUtils, Matrix3, Matrix4, Quaternion, Vector3 } from 'three'
+import { museumMorphs } from './museumAvatarLook'
+import { wearOneShader } from './museumOneShader'
 
 const { clamp, smoothstep } = MathUtils
 const WEIGHTS = new WeakMap()
@@ -142,7 +144,6 @@ if (clothSway > 0.0) {
     transformed += moved;
 }`)
     }
-    material.customProgramCacheKey = () => 'museum-cloth-sway'
 }
 
 // The hem trails the hips as a damped spring: it lags a start, a stop, the
@@ -174,7 +175,10 @@ export function createMuseumClothMotion(scene, bones, { seed = 0 } = {}) {
     mesh.material = worn.clone()
     // (A copy forgets how the cloth itself was finished: museumAvatarLook.)
     mesh.material.onBeforeCompile = worn.onBeforeCompile
+    // (Copied, the light of their phone would be a dead number, and lighting it an error.)
+    mesh.material.userData.screenGlow = worn.userData.screenGlow
     sway(mesh.material, uniforms)
+    wearOneShader(mesh.material, 'museum-cloth-sway', museumMorphs(mesh.geometry))
     // Lets development checks read the live swing.
     mesh.material.userData.clothSway = uniforms
 

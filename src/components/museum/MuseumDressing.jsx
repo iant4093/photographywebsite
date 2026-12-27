@@ -2,7 +2,6 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { museumSeason } from '../../utils/museumDaylight'
 import { museumGalleryDisplayParts, museumReadingProps, museumSconceGlows, museumSconceMount } from '../../utils/museumDecor'
@@ -19,6 +18,7 @@ import { layeredIndex, museumCoarse, museumEveryOther, museumTouch } from '../..
 import { MUSEUM_HALL_SIGHT } from '../../utils/museumHallReach'
 import { useMuseumCrowd } from './useMuseumCrowd'
 import { loadMuseumFigures, useMuseumFigures } from '../../utils/museumFigures'
+import { createMuseumReflections, loadMuseumReflections, makeMuseumReflections } from './museumReflections'
 import { createMuseumReceptionDetailGeometry, createMuseumReceptionFacadeGeometry } from '../../utils/museumReceptionDeskGeometry'
 import { applyMuseumDisplayResponse } from '../../utils/museumMaterialResponse'
 import { MUSEUM_MATERIAL_TILE_METERS } from '../../utils/museumMaterialAssets'
@@ -80,10 +80,14 @@ const FINISH = {
     // leather, stone, glaze, brass, nickel, iron) from the geometry.
     display: museumFinish('none', { attribute: true, chain: applyMuseumDisplayResponse, chainKey: 'display-response' }),
 }
+// Even gloss, as a picture: a batch without one of its own then wears the same shader as those with.
+const EVEN = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1)
+EVEN.needsUpdate = true
 // Triangulate both bench families (room salons, album bays) when this chunk
 // loads, so neither a room commit nor a portal arrival pays for it.
 createMuseumBenchGeometry([1.86, 0.42, 3.2])
 void loadMuseumFigures()
+void loadMuseumReflections().catch(() => {})
 createMuseumBenchGeometry([0.78, 0.42, 1.85])
 function useTextileMaps(materials, width, depth) {
     const maps = useMemo(() => Object.fromEntries(
@@ -220,38 +224,25 @@ function EnvironmentLighting({ intensity = 0.22 }) {
     const scene = useThree(state => state.scene)
 
     useEffect(() => {
-        const pmrem = new THREE.PMREMGenerator(gl)
-        const environmentScene = new RoomEnvironment()
-        // Author the existing one-time reflection capture as a lamplit salon.
-        // Darker surroundings and small warm sources give brass and polished
-        // timber highlights without another runtime light or reflection pass.
-        environmentScene.traverse(object => {
-            if (object.isLight) {
-                object.color.set('#f2cea0')
-                object.intensity *= 0.75
-            }
-            const material = object.material
-            if (!material) return
-            if (material.emissiveIntensity > 1) {
-                // The entrance panels read as daylight through frosted glass:
-                // a cool blue one washed the whole parquet grey at grazing angles.
-                material.emissive.set(object.position.z > 14 ? '#d2cbbd' : '#ffd49b')
-                material.emissiveIntensity *= object.position.z > 14 ? 0.36 : 0.85
-            } else {
-                material.color.set(object.isInstancedMesh ? '#46342c' : '#9a8872')
-            }
-        })
-        const environment = pmrem.fromScene(environmentScene, 0.035).texture
         const previous = scene.environment
         const previousIntensity = scene.environmentIntensity
-        scene.environment = environment
+        let current = createMuseumReflections(gl)
+        let gone = false
+        // The start screen waits for this (MuseumFrameDriver), but not for good.
+        current.texture.userData.giveUp = current.giveUp
+        current.texture.userData.ready = current.ready.catch(() => {
+            if (gone) return
+            current.dispose()
+            current = makeMuseumReflections(gl)
+            scene.environment = current.texture
+        })
+        scene.environment = current.texture
         scene.environmentIntensity = intensity
         return () => {
+            gone = true
             scene.environment = previous
             scene.environmentIntensity = previousIntensity
-            environment.dispose()
-            environmentScene.dispose?.()
-            pmrem.dispose()
+            current.dispose()
         }
     }, [gl, intensity, scene])
 
@@ -357,7 +348,8 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false,
             <instancedMesh ref={soil} args={[PLANT_SOIL_GEOMETRY, undefined, plantCount]}>{earth}</instancedMesh>
             {counts.stems > 0 && <instancedMesh ref={stems} args={[undefined, undefined, counts.stems]} castShadow={castDynamicShadows}>
                 <cylinderGeometry args={[0.75, 1, 1, 6, 1, true]} />
-                <meshStandardMaterial color="#4a6f3e" roughness={0.88} />
+                {/* (Two-sided like the hall's other small repeated parts: one shader for all.) */}
+                <meshStandardMaterial color="#4a6f3e" roughness={0.88} side={THREE.DoubleSide} />
             </instancedMesh>}
             {counts.leaves > 0 && <instancedMesh ref={leaves} args={[PLANT_LEAF_GEOMETRY, undefined, counts.leaves]} castShadow={castDynamicShadows}>{blades}</instancedMesh>}
             {counts.fronds > 0 && <instancedMesh ref={fronds} args={[PLANT_FROND_GEOMETRY, undefined, counts.fronds]} castShadow={castDynamicShadows}>{blades}</instancedMesh>}
@@ -457,7 +449,7 @@ function ReadingRoomDetails({ layout }) {
     useEffect(() => () => geometry.dispose(), [geometry])
     return (
         <mesh geometry={geometry}>
-            <meshStandardMaterial vertexColors roughness={1} metalness={1} {...FINISH.display} />
+            <meshStandardMaterial vertexColors roughness={1} roughnessMap={EVEN} metalness={1} {...FINISH.display} />
         </mesh>
     )
 }
@@ -1254,7 +1246,8 @@ export function InstancedWallSconces({ placements, sight = null }) {
                 <meshStandardMaterial color={LAMP_BRASS} metalness={0.76} roughness={0.28} {...FINISH.brass} />
             </instancedMesh>
             <instancedMesh ref={shades} args={[SCONCE_SHADE_GEOMETRY, undefined, placements.length]} frustumCulled={false}>
-                <meshPhysicalMaterial color="#f3dfbd" emissive="#d99d51" emissiveIntensity={0.7} transparent opacity={0.84} roughness={0.45} side={THREE.DoubleSide} {...FINISH.silk} />
+                {/* One pass, as dense as its two sides were together in two. */}
+                <meshPhysicalMaterial color="#f3dfbd" emissive="#d99d51" emissiveIntensity={0.7} transparent opacity={0.97} roughness={0.45} side={THREE.DoubleSide} forceSinglePass {...FINISH.silk} />
             </instancedMesh>
             <instancedMesh ref={bulbs} args={[undefined, undefined, placements.length]} renderOrder={4} frustumCulled={false}>
                 <sphereGeometry args={[1, 9, 6]} />
@@ -1266,10 +1259,27 @@ export function InstancedWallSconces({ placements, sight = null }) {
 }
 
 // What the season hangs on the walls: museumGarlands.js, loaded when needed.
-const MuseumFestiveDecor = lazy(() => import('./MuseumFestiveDecor'))
-const MuseumRoomGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumRoomGarlands })))
-const MuseumHallGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumHallGarlands })))
-const MuseumWingGarlands = lazy(() => import('./MuseumSeasonDecor').then(module => ({ default: module.MuseumWingGarlands })))
+// Fetched along with this file, not when first shown: that is in the first view.
+const seasonDecor = import('./MuseumSeasonDecor')
+const festiveDecor = import('./MuseumFestiveDecor')
+// Once here they are used as they are: a lazy component is never there on its
+// first render, even with its file loaded, and the star in the vault then came up
+// a moment after the start screen.
+function soon(file, name) {
+    let loaded = null
+    const here = file.then(module => { loaded = module[name] })
+    // (Whoever shows it hears of it if it fails.)
+    here.catch(() => {})
+    const Late = lazy(() => here.then(() => ({ default: loaded })))
+    return function Soon(props) {
+        const [Shown] = useState(() => loaded ?? Late)
+        return <Shown {...props} />
+    }
+}
+const MuseumFestiveDecor = soon(festiveDecor, 'default')
+const MuseumRoomGarlands = soon(seasonDecor, 'MuseumRoomGarlands')
+const MuseumHallGarlands = soon(seasonDecor, 'MuseumHallGarlands')
+const MuseumWingGarlands = soon(seasonDecor, 'MuseumWingGarlands')
 const garlandLook = () => {
     const { season, festive } = museumSeason()
     return festive ? 'festive' : season

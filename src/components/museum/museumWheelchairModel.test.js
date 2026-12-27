@@ -70,15 +70,15 @@ describe('museum wheelchair model', () => {
         expect(NOZZLE_GLOW.boundingBox.max.z).toBeLessThanOrEqual(NOZZLE_EXIT.z)
     })
 
-    it('has a plain copy for across the room: a tenth of the triangles in the same outline', () => {
+    it('has a plain copy for a few steps off: an eighth of the triangles in the same outline', () => {
         const triangles = geometry => (geometry.index?.count ?? geometry.attributes.position.count) / 3
         const wheels = shapes => SIDES.flatMap(side => [shapes[side].metal, shapes[side].tyre])
         const full = [FRAME, SEAT, ...ARMRESTS.map(() => ARMREST), HANDLES, FOOTPLATES, PACK_METAL, PACK_PAINTED,
             ...CASTERS('metal').concat(CASTERS('tyre')).map(([geometry]) => geometry), ...wheels(REAR_WHEELS)]
         const plain = [PLAIN.FRAME, PLAIN.SEAT, PLAIN.RUBBER, PLAIN.PACK, ...wheels(PLAIN.WHEELS)]
         const count = parts => parts.reduce((sum, part) => sum + triangles(part), 0)
-        expect(count(plain)).toBeLessThan(3000)
-        expect(count(full)).toBeGreaterThan(5 * count(plain))
+        expect(count(plain)).toBeLessThan(3700)
+        expect(count(full)).toBeGreaterThan(7 * count(plain))
         const union = boxes => boxes.reduce((all, box) => all.union(box), new THREE.Box3())
         const pairs = [
             [union([bounds(SEAT), ...ARMRESTS.map(position => bounds(ARMREST, position))]), bounds(PLAIN.SEAT)],

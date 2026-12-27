@@ -29,7 +29,8 @@ const LOOKS = {
                 vUv = corner + 0.5;
                 float level = shape.z >= 0.0 ? levels[int(shape.z)] : 1.0;
                 float blink = tint.a < 0.0 ? 0.25 + 0.75 * max(0.0, sin(time * 2.2 + shape.y)) : 1.0;
-                vTint = vec4(tint.rgb, abs(tint.a) * level * blink);
+                // (Walked into, it would white out the view: it makes way.)
+                vTint = vec4(tint.rgb, abs(tint.a) * level * blink * smoothstep(min(size * 0.2, 0.6), min(size * 0.8, 2.6), -mv.z));
                 vSoftness = shape.y;
             }`,
         fragment: /* glsl */`uniform sampler2D map; uniform float useMap;
@@ -438,7 +439,8 @@ const LOOKS = {
                     // Never thinner than a pixel or so, but fainter instead.
                     float wide = max(0.0055 + 0.004 * heft, far * 0.0011);
                     corner = across * position.x * 2.0 * wide + along * position.y * (0.55 + 0.75 * heft);
-                    vAlpha = shown * (0.3 + 0.45 * heft) * smoothstep(0.5, 1.6, far) * mix(1.0, 0.5, smoothstep(6.0, 26.0, far));
+                    // (Right before the eye one would be a pale column.)
+                    vAlpha = shown * (0.3 + 0.45 * heft) * smoothstep(1.0, 2.8, far) * mix(1.0, 0.5, smoothstep(6.0, 26.0, far));
                 } else {
                     // Where one lands, and lands again somewhere else.
                     float beat = time * (2.4 + heft) + seed.y * 31.0;
@@ -515,6 +517,42 @@ const LOOKS = {
                 #include <colorspace_fragment>
             }`,
     },
+    // Dawn and dusk along the sky (Afterglow.jsx), as far off as anything can be.
+    afterglow: {
+        vertex: 'varying vec3 vWay; void main() { vWay = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.999999; }',
+        fragment: /* glsl */`uniform float time; uniform float level; uniform vec3 sunWay; uniform vec3 colour; uniform vec3 colourB; varying vec3 vWay;
+            void main() {
+                vec3 d = normalize(vWay);
+                float up = max(d.y, 0.0);
+                vec2 round = normalize(d.xz);
+                float toward = dot(round, sunWay.xz);
+                float near = pow(0.5 + 0.5 * toward, 2.0);
+                float fire = exp(-up * mix(15.0, 6.0, near)) * (0.1 + 1.05 * near * near);
+                float belt = exp(-pow((up - 0.17) * 10.0, 2.0)) * smoothstep(0.2, -0.6, toward);
+                // Long bars, drawn out along the horizon.
+                float bars = kitNoise(vec3(round * 3.4 + time * 0.002, up * 27.0)) * 0.62 + kitNoise(vec3(round * 9.0 + 3.0, up * 58.0)) * 0.38;
+                bars = smoothstep(0.5, 0.76, bars) * smoothstep(0.03, 0.12, up) * (1.0 - smoothstep(0.24, 0.52, up));
+                // Laid over the sky, not added to it: a bright one would only go white.
+                vec3 light = mix(colour, vec3(1.0, 0.72, 0.36), 0.55 * fire * near) * (fire * 0.8 + bars * (0.06 + 0.72 * near)) + colourB * (belt * 0.4 + bars * 0.26 + fire * 0.12);
+                float most = max(light.r, max(light.g, light.b));
+                gl_FragColor = vec4(light / max(most, 0.001) * (0.95 + 0.75 * near), (1.0 - exp(-most * 2.3)) * level * smoothstep(-0.05, 0.0, d.y));
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+            }`,
+    },
+    // A painted wood standing round a clearing, cut out and in the fog (`treelineMaterial`).
+    treeline: {
+        vertex: 'uniform vec2 tile; varying vec2 vUv; varying float vDepth; void main() { vUv = uv * tile; vec4 mv = modelViewMatrix * vec4(position, 1.0); vDepth = -mv.z; gl_Position = projectionMatrix * mv; }',
+        fragment: /* glsl */`uniform sampler2D map; uniform vec3 colour; uniform vec3 fogColour; uniform vec2 fogReach; varying vec2 vUv; varying float vDepth;
+            void main() {
+                vec4 seen = texture2D(map, vUv);
+                if (seen.a < 0.5) discard;
+                gl_FragColor = vec4(seen.rgb * colour, 1.0);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColour, smoothstep(fogReach.x, fogReach.y, vDepth));
+            }`,
+    },
     // One plain colour, out of the fog's reach (`flatMaterial`).
     flat: {
         vertex: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -531,6 +569,14 @@ export const filmMaterial = (look, uniforms, settings) => lookMaterial(FILM_LOOK
 // The shapes they are put on all have normals (one shader), and are seen from
 // both sides by having two.
 export const film = geometry => bothSides(withNormals(geometry))
+// Seen from within, its picture as it was.
+export function fromWithin(geometry) {
+    const { array } = geometry.index
+    for (let at = 0; at < array.length; at += 3) [array[at + 1], array[at + 2]] = [array[at + 2], array[at + 1]]
+    return geometry
+}
+// (Or turned inside out, where there is no picture to mind.)
+export const inside = geometry => withNormals(geometry).scale(-1, 1, 1)
 export const filmPlane = (width = 1, height = 1) => bothSides(new THREE.PlaneGeometry(width, height))
 
 // A far silhouette: `color` and `opacity` are changed in place, as an unlit material's would be.
@@ -543,3 +589,15 @@ export function flatMaterial(color, opacity = 0, settings = {}) {
 }
 
 export const pictureMaterial = (map, color = '#ffffff', settings) => filmMaterial('picture', { map: { value: map }, colour: { value: new THREE.Color(color) } }, settings)
+
+// `color` is changed in place, as an unlit material's would be.
+export function treelineMaterial(map, color = '#ffffff') {
+    const material = filmMaterial('treeline', { map: { value: map }, tile: { value: map.repeat }, colour: { value: new THREE.Color(color) }, fogColour: { value: new THREE.Color() }, fogReach: { value: new THREE.Vector2(1e5, 2e5) } }, { solid: true })
+    material.color = material.uniforms.colour.value
+    material.onBeforeRender = (renderer, { fog }) => {
+        if (!fog) return
+        fog.color.getRGB(material.uniforms.fogColour.value, renderer.outputColorSpace)
+        material.uniforms.fogReach.value.set(fog.near, fog.far)
+    }
+    return material
+}

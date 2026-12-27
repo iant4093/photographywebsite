@@ -3,11 +3,12 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { assemble, cylinder, fitText, rope, rounded, tube, unitCylinder, UP, useDisposable } from './auroraStarshipParts'
-import { Glow, paintedTexture, reliefMaps, seeded, speckle, surfaceDetail } from '../kit'
-import { driftGeometry } from './auroraScenery'
+import { paintedTexture, reliefMaps, seeded, speckle, surfaceDetail } from '../kit'
+import { driftGeometry, glowingCanvas } from './auroraScenery'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { Instances } from './Placed'
 import { pictureMaterial } from './filmLooks'
+import { GlowSprites } from './DriveInRooftopMerged'
 
 // The Aurora Tundra's camp, modelled in detail: the wall tent, the igloo,
 // the dog sled, the woodpile, the seat logs and kettle by the fire, the
@@ -280,20 +281,6 @@ function lanternParts(scale = 1) {
     return { metal, globe }
 }
 
-// The canvas lit from within, as brightly as its `glow` says.
-function glowingCanvas(material) {
-    material.onBeforeCompile = shader => {
-        shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nattribute float glow;\nvarying float vGlow;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = glow;')
-        shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying float vGlow;')
-            .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;')
-    }
-    material.customProgramCacheKey = () => 'tundra-tent-glow'
-    return material
-}
-
 function tentParts() {
     const shell = tentShell()
     const snow = tentSnow()
@@ -375,12 +362,14 @@ function tentParts() {
     return { shell, snow, timber, stove, firebox, flaps, ties, skirt, lantern }
 }
 
+const TENT_LANTERN_GLOW = [{ position: [0, 0.15, 0.03], color: '#ffc070', size: 1.1, opacity: 0.75 }]
+const TENT_GLOWS = [{ position: [0, 0.8, 2.1], color: '#ffae5a', size: 3.2, opacity: 0.5 }, { position: [0.75, 0.4, -0.5], color: '#ff7a2a', size: 1.2, opacity: 0.5 }, { position: [0, 1.1, 0], color: '#ff9440', size: 5.5, opacity: 0.14 }]
 export function Tent({ obstacle, snowProp, quality }) {
     const [x, , z] = obstacle.position
     const canvas = tentCanvasTexture()
     const parts = prebuilt('tundra-tent-parts', tentParts)
     const materials = useMemo(() => ({
-        cloth: glowingCanvas(new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.2, roughness: [0.96, 0.86] }), side: THREE.DoubleSide,
+        cloth: glowingCanvas(new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.2, roughness: 0.92 }), side: THREE.DoubleSide,
             emissive: '#ff9a4a', emissiveMap: canvas, emissiveIntensity: 1.0 })),
         // Tent poles and pegs: weathered timber; stove and fittings: black iron with rust.
         wood: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 }), 'wood', { scale: 6 }),
@@ -403,17 +392,16 @@ export function Tent({ obstacle, snowProp, quality }) {
         <group position={[1.15, 0.98, TENT.length / 2 + 0.09]}>
             <mesh geometry={parts.lantern.metal} material={materials.iron} />
             <mesh geometry={parts.lantern.globe} material={materials.flame} />
-            <Glow position={[0, 0.15, 0.03]} color="#ffc070" size={1.1} opacity={0.75} />
+            <GlowSprites items={TENT_LANTERN_GLOW} />
         </group>
-        <Glow position={[0, 0.8, 2.1]} color="#ffae5a" size={3.2} opacity={0.5} />
-        <Glow position={[0.75, 0.4, -0.5]} color="#ff7a2a" size={1.2} opacity={0.5} />
-        {quality === 'high' && <Glow position={[0, 1.1, 0]} color="#ff9440" size={5.5} opacity={0.14} />}
+        <GlowSprites items={quality === 'high' ? TENT_GLOWS : TENT_GLOWS.slice(0, 2)} />
     </group>
 }
 
 // ------------------------------------------------------------------ the igloo
 
 const IGLOO_DOOR = 0.5
+const IGLOO_GLOWS = [[3.1, 0.55, '#ffb060', 2.6, 0.55], [1.7, 0.8, '#ff9a40', 2.2, 0.5]].map(([out, y, color, size, opacity]) => ({ position: [Math.cos(IGLOO_DOOR) * out, y, Math.sin(IGLOO_DOOR) * out], color, size, opacity }))
 
 export function Igloo({ obstacle, snowProp }) {
     const [x, , z] = obstacle.position
@@ -482,7 +470,7 @@ export function Igloo({ obstacle, snowProp }) {
         })
         return {
             // Cut snow: the packed grain of the snowfield, with its relief.
-            ice: new THREE.MeshStandardMaterial({ map: snowProp.map, ...reliefMaps(snowProp.map, { strength: 2.6, roughness: [0.9, 0.6] }), color: '#f4f8fd',
+            ice: new THREE.MeshStandardMaterial({ map: snowProp.map, ...reliefMaps(snowProp.map, { strength: 2.6, roughness: 0.69 }), color: '#f4f8fd',
                 emissive: '#1a2a3a', emissiveIntensity: 0.3 }),
             // Packed snow in the joints between blocks.
             joints: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#b8c8da', roughness: 0.9, emissive: '#0e1a28', emissiveIntensity: 0.3 }), 'snow', { scale: 12 }),
@@ -504,8 +492,7 @@ export function Igloo({ obstacle, snowProp }) {
             <mesh geometry={geometry.tunnel} material={materials.inside} />
             <mesh geometry={geometry.floor} material={snowProp} position={[0, 0.012, -0.1]} userData={{ soft: true }} />
         </group>
-        <Glow position={[door[0] * 3.1, 0.55, door[1] * 3.1]} color="#ffb060" size={2.6} opacity={0.55} />
-        <Glow position={[door[0] * 1.7, 0.8, door[1] * 1.7]} color="#ff9a40" size={2.2} opacity={0.5} />
+        <GlowSprites items={IGLOO_GLOWS} />
         <Snowshoes position={[Math.cos(IGLOO_DOOR + 1.05) * 2.32, 0, Math.sin(IGLOO_DOOR + 1.05) * 2.32]} yaw={-(IGLOO_DOOR + 1.05) - Math.PI / 2} />
     </group>
 }
@@ -614,7 +601,7 @@ export function Sled({ obstacle, snowProp }) {
     const materials = useMemo(() => ({
         // Sled runners and slats: timber, grain along the sled.
         wood: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), 'wood', { scale: 6, axis: [0, 0, 1] }),
-        cloth: new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.2, roughness: [0.96, 0.86] }), vertexColors: true }), // (The tent's own weave.)
+        cloth: new THREE.MeshStandardMaterial({ map: canvas, ...reliefMaps(canvas, { strength: 1.2, roughness: 0.92 }), vertexColors: true }), // (The tent's own weave.)
     }), [canvas])
     useDisposable(useMemo(() => [wood, cargo, iron, snow, Object.values(materials)], [wood, cargo, iron, snow, materials]))
     return <group name="asset:sled" position={[x, 0, z]} rotation={[0, obstacle.rotationY, 0]}>
@@ -674,7 +661,7 @@ export function FireSide({ bark, snowProp }) {
     const grain = endGrainTexture()
     const parts = prebuilt('tundra-fireside-parts', fireSideParts)
     const materials = useMemo(() => ({
-        bark: new THREE.MeshStandardMaterial({ map: bark, ...reliefMaps(bark, { strength: 3, roughness: [0.95, 0.8] }) }),
+        bark: new THREE.MeshStandardMaterial({ map: bark, ...reliefMaps(bark, { strength: 3, roughness: 0.95 }) }),
         grain: new THREE.MeshStandardMaterial({ map: grain, roughness: 0.85 }),
         // Enamelware: glossy, chipped to black iron at the rims, sooty.
         enamel: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.1 }), 'paintedMetal',
@@ -750,7 +737,7 @@ export function Woodpile({ position, rotationY, bark, snowProp }) {
     const materials = useMemo(() => ({
         // (The ends carry white: both halves then share one shader.)
         piece: [new THREE.MeshStandardMaterial({ map: grain, vertexColors: true, roughness: 0.85 }), new THREE.MeshStandardMaterial({ map: split, vertexColors: true, roughness: 0.9 })],
-        bark: new THREE.MeshStandardMaterial({ map: bark, ...reliefMaps(bark, { strength: 3, roughness: [0.95, 0.8] }) }),
+        bark: new THREE.MeshStandardMaterial({ map: bark, ...reliefMaps(bark, { strength: 3, roughness: 0.95 }) }),
         grain: new THREE.MeshStandardMaterial({ map: grain, roughness: 0.85 }),
         axe: surfaceDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.5 }), 'bareMetal', { scale: 12, rust: 0.3 }),
         stake: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#4a3524', roughness: 0.9 }), 'wood', { scale: 6 }),
@@ -919,6 +906,7 @@ function campDressingParts() {
         snow: new THREE.SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), drift: driftGeometry(31, 16), disc: new THREE.CircleGeometry(0.37, 28) }
 }
 
+const POST_GLOWS = [{ position: [0, 0.16, 0], color: '#ffc070', size: 1.3, opacity: 0.85 }, { position: [0, 0.05, 0], color: '#ff9a50', size: 3.5, opacity: 0.2 }]
 export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp }) {
     const parts = prebuilt('tundra-camp-dressing-parts', campDressingParts)
     const boards = useMemo(() => [['CAMP', -0.4, 1.25], ['LAKE', 2.6, 1.5], ['NORTH', 0.9, 1.75]].map(([text, yaw, y]) => ({
@@ -948,8 +936,7 @@ export function CampDressing({ sign, lantern, tripod, skis, hole, bark, snowProp
             <group position={[-0.26, 1.62, 0]}>
                 <mesh geometry={parts.lantern.metal} material={materials.metal} />
                 <mesh geometry={parts.lantern.globe} material={materials.flame} />
-                <Glow position={[0, 0.16, 0]} color="#ffc070" size={1.3} opacity={0.85} />
-                <Glow position={[0, 0.05, 0]} color="#ff9a50" size={3.5} opacity={0.2} />
+                <GlowSprites items={POST_GLOWS} />
             </group>
         </group>
         <group name="asset:tripod" position={at(tripod)} rotation={[0, 0.5, 0]}>

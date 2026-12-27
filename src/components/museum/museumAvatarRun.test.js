@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createMuseumPace, MUSEUM_AVATAR_JOG, MUSEUM_AVATAR_RUN, MUSEUM_JOG_CYCLE, museumJogWeight, MUSEUM_RUN_BLEND, MUSEUM_RUN_CYCLE, museumGaitRate, museumRunArm, museumRunFoot, museumRunGait, museumRunPersonality,
+import { createMuseumPace, MUSEUM_AVATAR_JOG, MUSEUM_AVATAR_RUN, MUSEUM_JOG_CYCLE, museumJogWeight, MUSEUM_RUN_BLEND, MUSEUM_RUN_CYCLE, museumGaitRate, museumRunArm, museumRunFoot, museumRunGait, museumRunPersonality, museumRunRoom,
     museumRunWeight } from './museumAvatarRun'
 
 const { stance, speed, cadence, ball } = MUSEUM_AVATAR_RUN
@@ -72,7 +72,7 @@ it('gives each model its own stride, still carried back at the floor\'s speed, w
     expect(museumGaitRate(speed, 2.6, 1, 0, gaits[1].cycle) * gaits[1].cycle).toBeCloseTo(speed)
 })
 
-it('pumps the arms higher in front than behind, the elbow closing as the arm comes through, the forearm never turned outward', () => {
+it('pumps the arms higher in front than behind, the elbow closing as the arm comes through, the forearm crossing in front and beside the hip behind', () => {
     const samples = Array.from({ length: 64 }, (_, index) => museumRunArm(index / 64 * Math.PI * 2, {}, [0, 0, 0, 0]))
     const flex = samples.map(sample => sample[0])
     const forward = samples[32]
@@ -80,7 +80,11 @@ it('pumps the arms higher in front than behind, the elbow closing as the arm com
     const widths = Array.from({ length: 40 }, (_, seed) => museumRunPersonality(seed * 997 + 3).armWidth)
     expect(Math.max(...flex) - MUSEUM_AVATAR_RUN.armMiddle).toBeGreaterThan(MUSEUM_AVATAR_RUN.armMiddle - Math.min(...flex))
     expect(forward[1]).toBeLessThan(back[1])
-    expect(Math.min(...samples.map(sample => sample[2]))).toBeGreaterThan(0)
+    expect(forward[2]).toBeGreaterThan(0.3)
+    expect(back[2]).toBeLessThan(0)
+    expect(back[2]).toBeGreaterThan(-0.12)
+    expect(museumRunRoom(-1)).toBeCloseTo(1)
+    expect(museumRunRoom(1)).toBeLessThan(0.15)
     expect(Math.max(...widths)).toBeLessThanOrEqual(1)
 })
 

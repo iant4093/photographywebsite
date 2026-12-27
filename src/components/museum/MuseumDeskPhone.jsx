@@ -118,7 +118,7 @@ function usePhoneKit() {
             bakelite: applyMuseumFinish(new THREE.MeshPhysicalMaterial(BAKELITE), 'bakelite'),
             nickel: applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#c9c2b4', metalness: 0.9, roughness: 0.22 }), 'nickel', { local: true }),
             dialMap: dialTexture(),
-            cord: new THREE.MeshStandardMaterial({ color: '#2a2422', roughness: 0.7 }),
+            cord: new THREE.MeshStandardMaterial({ color: '#2a2422', roughness: 0.7, side: THREE.DoubleSide }),
             cradle: mergeMuseumPlacedParts([[createMuseumRoundedBox(0.2, 0.02, 0.24, 3, 0.008), [0, 0.01, 0]], [bodyGeometry(), [0, 0.012, 0]],
                 ...sides(side => [prong, [side * 0.075, 0.113, -0.035]]), ...sides(side => [fork, [side * 0.075, 0.152, -0.035], undefined, [0, Math.PI / 2, Math.PI]])]),
             dialTrim: mergeMuseumPlacedParts([[ring], [pin, [0.03, -0.034, 0.006], [0.004, 0.018, 0.004], [0, 0, 0.7]]]),

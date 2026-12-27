@@ -89,6 +89,41 @@ const LOOKS = {
                 #include <colorspace_fragment>
             }`,
     },
+    // Puffs of smoke, breath, snow or petals let go in a burst (usePuffs in roomAmbience.js).
+    puffs: {
+        vertex: /* glsl */`attribute vec4 seed;
+            uniform float age; uniform float emit; uniform float life; uniform vec3 origin; uniform vec3 drift; uniform vec3 spread;
+            uniform float lift; uniform float size; uniform float grow; uniform float pixelRatio;
+            varying float vAlpha; varying float vSeed;
+            void main() {
+                float t = age - seed.w * emit;
+                float span = life * (0.7 + 0.6 * seed.x);
+                float k = clamp(t / span, 0.0, 1.0);
+                float travel = 1.0 - exp(-max(t, 0.0) * 3.0 / span);
+                vec3 scatter = (seed.xyz - 0.5) * 2.0;
+                vec3 p = origin + drift * travel * (0.6 + 0.8 * seed.y) + scatter * spread * (0.12 + travel) + vec3(0.0, lift * t * max(t, 0.0), 0.0);
+                vAlpha = (t > 0.0 && t < span) ? smoothstep(0.0, 0.1, k) * pow(1.0 - k, 1.4) : 0.0;
+                vSeed = seed.w;
+                vec4 mv = modelViewMatrix * vec4(p, 1.0);
+                gl_Position = projectionMatrix * mv;
+                gl_PointSize = vAlpha > 0.001 ? size * pixelRatio * (1.0 + grow * k) * (0.7 + 0.6 * seed.z) * (240.0 / max(-mv.z, 0.5)) : 0.0;
+            }`,
+        fragment: /* glsl */`uniform vec3 colour; uniform vec3 colourB; uniform float opacity; uniform float petal;
+            varying float vAlpha; varying float vSeed;
+            void main() {
+                vec2 c = gl_PointCoord - 0.5;
+                float r = length(c) * 2.0;
+                float a = pow(max(0.0, 1.0 - r), 1.6);
+                if (petal > 0.5) {
+                    // A small leaf or petal, turned by its seed.
+                    float turn = vSeed * 6.2832;
+                    c = mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * c;
+                    a = smoothstep(0.3, 0.2, length(vec2(c.x * 1.8, c.y)));
+                }
+                gl_FragColor = vec4(mix(colour, colourB, vSeed), a * vAlpha * opacity);
+                #include <colorspace_fragment>
+            }`,
+    },
     // Halos of small lamps, each of its own colour, as three's own points would draw them, fog and all (`haloMaterial`).
     halos: {
         vertex: /* glsl */`attribute vec4 color; uniform float size; uniform float scale; varying vec3 vColour; varying float vDepth;

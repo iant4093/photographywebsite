@@ -382,7 +382,7 @@ async function visit(driver, theme) {
     const query = `museum-perf=1&museum-multiplayer=1&museum-demo-visitors=0&museum-fixture=${fixture === 'default' ? '1' : 'archive'}&museum-photo-theme=${theme}`
     await driver.goto(new URL(`/explore/immersive-gallery?${query}`, base).href)
     await until(driver, () => {
-        const button = [...document.querySelectorAll('button')].find(item => /Begin walk-through|Continue exploring/.test(item.textContent))
+        const button = [...document.querySelectorAll('button')].find(item => !item.disabled && /Begin walk-through|Continue exploring/.test(item.textContent))
         button?.click()
         return Boolean(button)
     })

@@ -4,8 +4,8 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { GLSL_NOISE, Glow, PhotoScreen, glowTexture, paintedTexture, reliefMaps, rockGeometry, stoneSurface, seeded, signTexture, speckle, surfaceDetail, useTime } from '../kit'
-import { insideOut, RoomPaint } from './roomPaint'
-import { Pieces, Specks } from './RoomPieces'
+import { glassy, insideOut, RoomPaint } from './roomPaint'
+import { Pieces, Settled, Specks } from './RoomPieces'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -607,9 +607,9 @@ function materials() {
     const hazard = hazardTexture()
     const grate = grateTexture()
     shared = {
-        panel: new THREE.MeshStandardMaterial({ map: panel, ...reliefMaps(panel, { strength: 2.4, roughness: [0.7, 0.4] }), color: new THREE.Color(1.75, 1.8, 1.95), metalness: 0.35 }),
-        hazard: new THREE.MeshStandardMaterial({ map: hazard, ...reliefMaps(hazard, { strength: 1.2, roughness: [0.85, 0.55] }), metalness: 0.3 }),
-        grate: new THREE.MeshStandardMaterial({ map: grate, ...reliefMaps(grate, { strength: 3, roughness: [0.8, 0.45] }), metalness: 0.75 }),
+        panel: new THREE.MeshStandardMaterial({ map: panel, ...reliefMaps(panel, { strength: 2.4, roughness: 0.69 }), color: new THREE.Color(1.75, 1.8, 1.95), metalness: 0.35 }),
+        hazard: new THREE.MeshStandardMaterial({ map: hazard, ...reliefMaps(hazard, { strength: 1.2, roughness: 0.81 }), metalness: 0.3 }),
+        grate: new THREE.MeshStandardMaterial({ map: grate, ...reliefMaps(grate, { strength: 3, roughness: 0.79 }), metalness: 0.75 }),
         // Rails, flanges, the gantry: bare steel, scuffed and a little rusty.
         steel: surfaceDetail(new THREE.MeshStandardMaterial({ color: '#72777f', metalness: 0.8, roughness: 0.38 }), 'bareMetal'),
         // Catwalks, trusses, kerbs and bezels: dark paint, chipped to the steel, grimy near the deck.
@@ -872,7 +872,7 @@ totalEmissiveRadiance += lavaTint * vec3(2.2, 0.62, 0.14) * diffuseColor.rgb * l
 function Cave({ theme, alarm, ambience }) {
     const { wall, ceiling, columnRock, hotRock, dripstone } = useMemo(() => {
         const rock = rockTexture()
-        const relief = reliefMaps(rock, { strength: 2.6, roughness: [0.92, 0.72] })
+        const relief = reliefMaps(rock, { strength: 2.6, roughness: 0.91 })
         const basalt = new THREE.MeshStandardMaterial({ map: rock, ...relief, color: '#7d716a', flatShading: true })
         return {
             hotRock: stoneSurface(hotRockMaterial(basalt), { scale: 1.8, cleft: 1, bump: 1.4, dark: '#5c4a42', light: '#d0b4a2' }),
@@ -976,7 +976,7 @@ function Cave({ theme, alarm, ambience }) {
         <mesh renderOrder={2} geometry={geometries.end} material={wall} position={[0, 4.6, 1.5]} rotation={[0, Math.PI, 0]} />
         <mesh renderOrder={2} geometry={geometries.ceiling} material={ceiling} position={[0, theme.height + 0.4, -13]} rotation={[Math.PI / 2, 0, 0]} />
         <mesh renderOrder={2} geometry={geometries.vent} material={ceiling} />
-        {spikes.map((spike, index) => <Pieces key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
+        {spikes.map((spike, index) => <Settled key={index} geometry={spike} material={dripstone} items={stalactites[index]} />)}
         <Pieces geometry={boulder} material={hotRock} items={boulders} />
         <Pieces geometry={column} material={columnRock} items={columns} />
     </group>
@@ -985,20 +985,40 @@ function Cave({ theme, alarm, ambience }) {
 // ---------------------------------------------------------------- the deck
 
 // The lair's seal.
-const emblemTexture = () => signTexture('lair-emblem', 512, 512, (context, width) => {
+const emblemTexture = () => signTexture('lair-emblem-2', 768, 768, (context, width) => {
     context.clearRect(0, 0, width, width)
     context.translate(width / 2, width / 2)
-    context.shadowColor = '#ff4a1a'
-    context.shadowBlur = 30
-    context.strokeStyle = '#ff8a4a'
-    context.lineWidth = 16
-    context.beginPath(); context.arc(0, 0, 200, 0, Math.PI * 2); context.stroke()
-    context.lineWidth = 10
-    // A volcano under a ring of orbit.
-    context.beginPath(); context.moveTo(-150, 110); context.lineTo(-40, -70); context.lineTo(40, -70); context.lineTo(150, 110); context.closePath(); context.stroke()
-    context.beginPath(); context.ellipse(0, -20, 190, 52, -0.25, 0, Math.PI * 2); context.stroke()
-    context.fillStyle = '#ffd2a0'
-    context.beginPath(); context.arc(0, -110, 22, 0, Math.PI * 2); context.fill()
+    context.scale(width / 512, width / 512)
+    // Each line cut twice: a glow round it, a paler heart down its middle, and a hair's breadth beside it for company.
+    const cut = (wide, path, beside = null) => {
+        context.shadowColor = '#ff4a1a'; context.shadowBlur = 45
+        context.strokeStyle = '#ff8246'; context.lineWidth = wide
+        context.beginPath(); path(); context.stroke()
+        context.shadowBlur = 0
+        context.strokeStyle = 'rgba(255,214,164,0.75)'; context.lineWidth = wide * 0.22
+        context.beginPath(); path(); context.stroke()
+        if (!beside) return
+        context.strokeStyle = 'rgba(255,122,60,0.8)'; context.lineWidth = 1.6
+        context.beginPath(); beside(); context.stroke()
+    }
+    cut(13, () => context.arc(0, 0, 200, 0, Math.PI * 2), () => { context.arc(0, 0, 186, 0, Math.PI * 2); context.moveTo(214, 0); context.arc(0, 0, 214, 0, Math.PI * 2) })
+    // Marks round it like a dial's, the quarters long.
+    for (let mark = 0; mark < 72; mark += 1) {
+        const [angle, long] = [mark / 72 * Math.PI * 2, mark % 18 === 0 ? 15 : mark % 6 === 0 ? 9 : 4]
+        context.strokeStyle = 'rgba(255,150,86,0.85)'; context.lineWidth = mark % 6 ? 1.4 : 3
+        context.beginPath(); context.moveTo(Math.cos(angle) * 183, Math.sin(angle) * 183); context.lineTo(Math.cos(angle) * (183 - long), Math.sin(angle) * (183 - long)); context.stroke()
+    }
+    // A volcano under a ring of orbit, its flanks hatched down to the foot, melt running out of it.
+    const cone = inset => () => { context.moveTo(-150 + inset * 1.9, 110 - inset); context.lineTo(-40 + inset * 0.9, -70 + inset); context.lineTo(40 - inset * 0.9, -70 + inset); context.lineTo(150 - inset * 1.9, 110 - inset); context.closePath() }
+    context.strokeStyle = 'rgba(255,112,52,0.42)'; context.lineWidth = 1.8
+    for (let line = 1; line < 12; line += 1) { const k = line / 12; context.beginPath(); context.moveTo(-34 + 68 * k, -58); context.lineTo(-124 + 248 * k, 98); context.stroke() }
+    cut(8, cone(0), cone(11))
+    cut(4, () => { context.moveTo(-6, -62); context.bezierCurveTo(-22, -20, 18, 8, -4, 40); context.bezierCurveTo(-18, 62, 6, 78, -10, 100) })
+    cut(8, () => context.ellipse(0, -20, 190, 52, -0.25, 0, Math.PI * 2), () => context.ellipse(0, -20, 178, 43, -0.25, 0, Math.PI * 2))
+    context.shadowColor = '#ff4a1a'; context.shadowBlur = 45; context.fillStyle = '#ffd2a0'
+    context.beginPath(); context.arc(0, -110, 20, 0, Math.PI * 2); context.fill()
+    context.shadowBlur = 0; context.strokeStyle = 'rgba(255,160,96,0.9)'; context.lineWidth = 2
+    context.beginPath(); context.arc(0, -110, 28, 0, Math.PI * 2); context.stroke()
 })
 
 // With somebody at each side of it (PairPlaces) a second seal of light lifts off
@@ -1080,7 +1100,7 @@ function Deck({ ambience }) {
                 context.fillRect(10, y, 236, 8)
             }
         })
-        return new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.7, roughness: 0.5, emissiveMap: texture, emissive: '#ffa648', emissiveIntensity: 1.6 })
+        return glassy(new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.7, roughness: 0.5, emissiveMap: texture, emissive: '#ffa648', emissiveIntensity: 1.6 }))
     }, [])
     // Long grilles either side of the way in, over channels of the same lava, and the short ones between the columns.
     const grilles = useMemo(() => mergeGeometries([
@@ -1204,8 +1224,8 @@ function Silo({ quality, ambience }) {
         const concrete = concreteTexture()
         const rocket = rocketTexture()
         return {
-            shaft: new THREE.MeshStandardMaterial({ map: concrete, ...reliefMaps(concrete, { strength: 2.4, roughness: [0.95, 0.75] }), color: '#b0a8a0' }),
-            rocketMaterial: new THREE.MeshStandardMaterial({ map: rocket, ...reliefMaps(rocket, { strength: 0.8, roughness: [0.55, 0.35] }), metalness: 0.25 }),
+            shaft: new THREE.MeshStandardMaterial({ map: concrete, ...reliefMaps(concrete, { strength: 2.4, roughness: 0.94 }), color: '#b0a8a0' }),
+            rocketMaterial: new THREE.MeshStandardMaterial({ map: rocket, ...reliefMaps(rocket, { strength: 0.8, roughness: 0.45 }), metalness: 0.25 }),
         }
     }, [])
     const { steel, darkSteel, hazard, grate, warm, red } = materials()
@@ -1442,7 +1462,7 @@ function ServerRacks({ alarm }) {
     const { faceMaterial, lamps } = useMemo(() => {
         const face = rackTexture()
         return {
-            faceMaterial: new THREE.MeshStandardMaterial({ map: face, ...reliefMaps(face, { strength: 2, roughness: [0.6, 0.4] }), metalness: 0.35, color: '#e6ebf4' }),
+            faceMaterial: new THREE.MeshStandardMaterial({ map: face, ...reliefMaps(face, { strength: 2, roughness: 0.6 }), metalness: 0.35, color: '#e6ebf4' }),
             lamps: rackLampMaterial(),
         }
     }, [])
@@ -1619,7 +1639,7 @@ function Console({ alarm, scope, active }) {
     const { panel, red, cyan, darkSteel, amber, warm } = materials()
     const { top, keys } = useMemo(() => {
         const texture = consoleTexture()
-        return { top: new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.2 }), keys: consoleLampMaterial(texture) }
+        return { top: glassy(new THREE.MeshStandardMaterial({ map: texture, emissiveMap: texture, emissive: '#ffffff', emissiveIntensity: 0.55, roughness: 0.3, metalness: 0.2 })), keys: consoleLampMaterial(texture) }
     }, [])
     useEffect(() => () => { top.dispose(); keys.dispose() }, [top, keys])
     useTime([keys])
@@ -1744,7 +1764,7 @@ function BlastDoor() {
     const { darkSteel, steel, hazard, red, warm } = materials()
     const door = useMemo(() => {
         const texture = blastDoorTexture()
-        return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.2, roughness: [0.75, 0.42] }), metalness: 0.35 })
+        return new THREE.MeshStandardMaterial({ map: texture, ...reliefMaps(texture, { strength: 1.2, roughness: 0.69 }), metalness: 0.35 })
     }, [])
     // Braces bolted across each leaf, and the rams that would drive them apart.
     const [braces, rams] = useMemo(() => [

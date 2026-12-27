@@ -488,7 +488,7 @@ function Daylight({ sky, visible, garden, skyRef, glowsRef, firefliesRef, mistRe
     const anchor = useRef(null)
     const lights = useRoomLights(anchor)
     const found = useRef(null)
-    const colour = useMemo(() => new THREE.Color(), [])
+    const [colour, shade] = useMemo(() => [new THREE.Color(), new THREE.Color()], [])
     useFrame(({ scene }) => {
         if (!found.current) {
             if (!skyRef.current || !glowsRef.current) return
@@ -513,7 +513,8 @@ function Daylight({ sky, visible, garden, skyRef, glowsRef, firefliesRef, mistRe
             // The moon by night only (its disc would glare in a day sky).
             dome.moonOn.value = night > 0.2 ? 1 : 0
             dome.sun.value.set(0.55, 0.18 + 0.5 * sky.strength, 0.62).normalize()
-            dome.sunColor.value.copy(sky.sun)
+            // (Low, it is behind the pavilion and under the edge of the sky: Afterglow.jsx.)
+            dome.sunColor.value.copy(sky.sun).multiplyScalar(1 - sky.golden)
         }
         for (const [material, base] of glows) material.opacity = base * (0.35 + 0.65 * lamps)
         for (const material of flies) material.uniforms.opacity.value = night
@@ -539,9 +540,11 @@ function Daylight({ sky, visible, garden, skyRef, glowsRef, firefliesRef, mistRe
         if (visible) tintFog(scene, colour.copy(DESIGN.fog).lerp(DESIGN.dayFog, day).lerp(sky.horizon, sky.golden * 0.35))
         if (!lights.ready) return
         // By day the sun carries it, and the lamps only warm their own corners (the sand is pale: more would burn it out).
-        setLight(lights.ambient, 1 + 0.9 * day, sky.sun, day * 0.6)
-        setLight(lights.hemi, 1 + 0.9 * day, DESIGN.daySky, day * 0.8)
-        setLight(lights.sun, 1 + 1.35 * day, sky.sun, day)
+        // At either end of the day the low sun is on it, and what it does not reach is the sky's: rose on blue.
+        const { golden } = sky
+        setLight(lights.ambient, (1 + 0.9 * day) * (1 - 0.45 * golden), shade.copy(sky.sun).lerp(sky.top, golden * 0.8), day * 0.6)
+        setLight(lights.hemi, (1 + 0.9 * day) * (1 - 0.1 * golden), colour.copy(DESIGN.daySky).lerp(sky.top, golden * 0.75), day * 0.8)
+        setLight(lights.sun, 1 + 1.35 * day + 1.1 * golden, sky.sun, day)
         setLight(lights.spots[0], (0.55 + 0.45 * lamps) * (1 - (SEASON.snow ? 0.93 : 0.75) * day * sky.strength))
         setLight(lights.spots[1], (0.4 + 0.6 * lamps) * (1 - 0.8 * day * sky.strength))
         setLight(lights.points[2], (0.5 + 0.5 * lamps) * (1 - 0.65 * day * sky.strength))

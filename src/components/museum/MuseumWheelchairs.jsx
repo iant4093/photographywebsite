@@ -7,6 +7,7 @@ import { museumWheelchairThrust, museumWheelTurnOffset } from '../../utils/museu
 import { museumGroundHeight } from './museumAvatarDoorway'
 import { mergeMuseumPlacedParts } from './museumHallFinish'
 import { museumWheelchairFlameMaterial, museumWheelchairMaterials } from './museumWheelchairMaterials'
+import { useOneShaderPage, wearOneShader } from './museumOneShader'
 import { createMuseumRiderDrive, museumRiderView } from './museumRiderDrive'
 import { ARMREST, ARMRESTS, CASTERS, FLAME, FOOTPLATES, FRAME, HANDLES, HANDS, LEGS, NOZZLE_EXIT, NOZZLE_GLOW, PACK_METAL, PACK_PAINTED, PLAIN,
     REAR_WHEEL_AT, REAR_WHEELS, ROCKETS, SEAT, SHOES, SIDES } from './museumWheelchairModel'
@@ -18,7 +19,7 @@ const SHOE_MATERIAL = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: 
 
 // Beyond this (m) a chair is drawn from its plain copy (museumWheelchairModel),
 // and back to the full one a little nearer, so it never flickers between them.
-const PLAIN_FROM = 9
+const PLAIN_FROM = 6
 // A phone shows a chair smaller, and has less to spare for it.
 const PLAIN_FROM_TOUCH = 5
 const PLAIN_SLACK = 0.8
@@ -50,8 +51,8 @@ const SPARK_DOT = (() => {
     texture.needsUpdate = true
     return texture
 })()
-const SPARK = new THREE.PointsMaterial({ color: '#ffb347', size: 0.05, map: SPARK_DOT, transparent: true, depthWrite: false,
-    blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true })
+const SPARK = wearOneShader(new THREE.PointsMaterial({ color: '#ffb347', size: 0.05, map: SPARK_DOT, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false, sizeAttenuation: true }), 'museum-sparks')
 const SPARKS = 14
 const LAYERS = ['haze', 'plume', 'core', 'diamonds']
 
@@ -301,6 +302,7 @@ function MuseumWheelchair({ chair, ride, world, visitorCollidersRef }) {
 }
 
 export default function MuseumWheelchairs({ chairs, ride, world, visitorCollidersRef }) {
+    useOneShaderPage()
     return chairs.map(chair => <MuseumWheelchair key={chair.id} chair={chair} ride={ride} world={world}
         visitorCollidersRef={visitorCollidersRef} />)
 }

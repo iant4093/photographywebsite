@@ -7,6 +7,7 @@ import { glowTexture } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { playMuseumSound } from '../../museumSound'
 import { WATER_Y } from './zenShapes'
+import { prebuilt } from './roomPrebuild'
 
 // Things to do in the Moon Garden: blow out (and relight) the stone
 // lanterns, and scatter food for the koi. The garden's shared state (lantern
@@ -46,6 +47,20 @@ const WICK = [0.03, 0.02, 0.03]
 const EAVES = [0.24, 0.08, 0.24]
 const LIT = new THREE.Color('#ffc87a')
 const DARK = new THREE.Color('#1e1812')
+// The paper of a lantern, lit from within: brightest where the flame stands behind it, redder toward its frame.
+const paperShade = () => prebuilt('zen-paper-shade', () => {
+    const shade = new THREE.CylinderGeometry(0.17, 0.17, 0.3, 24, 6, true)
+    const position = shade.getAttribute('position')
+    const colours = new Float32Array(position.count * 3)
+    for (let index = 0; index < position.count; index += 1) {
+        // (Six sides: how near the middle of its own.)
+        const side = Math.abs(((Math.atan2(position.getX(index), position.getZ(index)) / Math.PI * 3 + 6.5) % 1) - 0.5) * 2
+        const off = Math.min(1, Math.hypot(side * 0.75, (position.getY(index) + 0.03) / 0.17))
+        colours.set([1.32 - 0.5 * off, 1.4 - 0.78 * off, 1.6 - 1.28 * off], index * 3)
+    }
+    shade.setAttribute('color', new THREE.BufferAttribute(colours, 3))
+    return shade
+})
 
 // The room's own point lights near the lanterns (found by position, in the
 // room's scene), so blowing a lantern out also darkens the sand round it.
@@ -98,7 +113,7 @@ function Lantern({ obstacle, index, scope, active, levels, garden }) {
     const timeline = useRef({ lit: true, changed: -1000, level: 1 })
     const get = useThree(state => state.get)
     const ready = useCooldown(0.8)
-    const material = useMemo(() => new THREE.MeshBasicMaterial({ color: LIT, toneMapped: false }), [])
+    const material = useMemo(() => new THREE.MeshBasicMaterial({ color: LIT, toneMapped: false, vertexColors: true }), [])
     useLayoutEffect(() => () => material.dispose(), [material])
     const flame = useMemo(() => [x, 1.42, z], [x, z])
     useMuseumProp({
@@ -152,7 +167,7 @@ function Lantern({ obstacle, index, scope, active, levels, garden }) {
         setFlare(halo.current, 0.12 * level * lamp)
     })
     return <group name={`lantern-fire-${index}`}>
-        <mesh material={material} position={[x, 1.4, z]}><cylinderGeometry args={[0.17, 0.17, 0.3, 6]} /></mesh>
+        <mesh material={material} position={[x, 1.4, z]}><primitive object={paperShade()} attach="geometry" dispose={null} /></mesh>
         <Flare ref={glow} position={[x, 1.42, z]} color="#ffb259" size={2.8} opacity={0.75} />
         <Flare ref={halo} position={[x, 1.3, z]} color="#ff9a4a" size={6} softness={2.4} opacity={0.12} />
         <PropBurst ref={wisp} at={[x, 1.72, z]} kind="smoke" count={34} spread={WICK} reach={1} size={1.5} color="#c4c8d8" opacity={0.5} />

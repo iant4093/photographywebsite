@@ -410,7 +410,7 @@ function Daylight({ sky, visible, quality, skyRef, sunRef, firefliesRef, dustRef
                 glare: findMaterials(sun, material => material.isSpriteMaterial).map(material => [material, material.opacity]),
                 flies: findMaterials(firefliesRef.current, material => material.uniforms?.opacity),
                 dust: findMaterials(dustRef.current, material => material.uniforms?.opacity).map(material => [material, material.uniforms.opacity.value]),
-                treeline: findMaterials(treelineRef.current, material => material.isMeshBasicMaterial),
+                treeline: findMaterials(treelineRef.current, material => material.name === 'treeline'),
                 water: findMaterials(streamRef.current, material => material.uniforms?.skyColour)[0] ?? null,
             }
         }
@@ -434,7 +434,7 @@ function Daylight({ sky, visible, quality, skyRef, sunRef, firefliesRef, dustRef
         beams.forEach(([material, base], index) => {
             const t = clock.elapsedTime * 0.16 + index * 2.4
             const open = 0.62 + 0.3 * Math.sin(t) + 0.12 * Math.sin(t * 3.7 + index)
-            material.uniforms.opacity.value = base * open * ((1 - night) * (0.75 + 0.35 * golden) + 0.3 * night)
+            material.uniforms.opacity.value = base * open * ((1 - night) * (0.75 + (SNOWY ? 1.5 : 0.35) * golden) + 0.3 * night)
             material.uniforms.colour.value.copy(sky.sun).lerp(DESIGN.white, 0.25).lerp(DESIGN.moon, night)
         })
         // Leaves lit through by the sun, or barely by the moon.
@@ -469,7 +469,7 @@ function Daylight({ sky, visible, quality, skyRef, sunRef, firefliesRef, dustRef
         setLight(lights.hemi, 1 + 1.5 * day + (SNOWY ? 0.3 : -0.4) * night, night > 0 ? DESIGN.nightSky : SNOWY ? DESIGN.shade : DESIGN.white, night > 0 ? night * 0.7 : SNOWY ? 0.85 : day * 0.45)
         // Phones draw no shade under the trees: in full sun all that snow would burn out.
         const shaded = SNOWY && quality !== 'high' ? 0.52 : 1
-        setLight(lights.sun, (1 + 0.35 * day - (SNOWY ? 0.15 : 0.58) * night) * shaded, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.6)
+        setLight(lights.sun, (1 + 0.35 * day + (SNOWY ? 0.9 : 0) * golden - (SNOWY ? 0.15 : 0.58) * night) * shaded, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.6)
         setLight(lights.points[0], (1 - 0.1 * day - 0.88 * night) * shaded, night > 0 ? DESIGN.moon : sky.sun, night > 0 ? night : 0.5)
         for (const index of [1, 2, 3]) setLight(lights.points[index], 1 - 0.2 * day + 0.45 * night)
     })

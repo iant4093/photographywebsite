@@ -9,6 +9,7 @@ import { flutter, inFrame, reelAt, seconds } from './DriveInReel'
 import { LampBeam, Merged } from './DriveInRooftopMerged'
 import { box, cylinder, glowSprite, lathe, partsBuilder, roundedBox, sphere } from './DriveInRooftopParts'
 import { detailed } from './roomSurfaces'
+import { SIGNS } from './driveInSigns'
 
 // Things to do at the Starlight Drive-In: honk any car's horn (its lights
 // flash with it), make popcorn at the snack stand, and change the reel in the
@@ -89,16 +90,6 @@ const POPCORN_SECONDS = 4.6
 const KETTLE = [[0, 0], [0.05, 0], [0.068, 0.012], [0.075, 0.05], [0.08, 0.075], [0.07, 0.08], [0.03, 0.09], [0, 0.092]].map(([r, y]) => new THREE.Vector2(r, y))
 const POPS = [{ at: 0.45, volume: 1 }, { at: 1.5, volume: 0.9 }, { at: 2.5, volume: 0.65 }]
 
-const popcornSign = () => signTexture('drivein-popcorn-crest', 256, 64, (context, width, height) => {
-    context.fillStyle = '#b8261f'
-    context.fillRect(0, 0, width, height)
-    context.fillStyle = '#ffd54a'
-    context.font = 'bold 44px "Trebuchet MS", sans-serif'
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
-    context.fillText('POPCORN', width / 2, height / 2 + 2)
-})
-
 // A popcorn machine on a serving counter (`frame` is the stand's, `local`
 // where it sits on the counter): kernels heaped under a hanging kettle. Making
 // popcorn heats the kettle, pops the kernels about the case and tips it out.
@@ -113,7 +104,7 @@ export function PopcornMachine({ frame, local, envMap, scope, active }) {
         kernel: new THREE.MeshStandardMaterial({ color: '#fff2c8', emissive: '#ffb04a', emissiveIntensity: 0.32, roughness: 0.85, flatShading: true }),
         warmth: glowSprite('#ffc46a', 1.6),
     }), [envMap])
-    const geometries = useMemo(() => ({ kernel: new THREE.IcosahedronGeometry(0.017, 0), unit: new THREE.BoxGeometry(1, 1, 1) }), [])
+    const geometries = useMemo(() => ({ kernel: new THREE.IcosahedronGeometry(0.017, 0), unit: new THREE.BoxGeometry(1, 1, 1), crest: SIGNS.plane('popcorn', 0.36, 0.09) }), [])
     useLayoutEffect(() => () => {
         Object.values(materials).forEach(material => material.dispose())
         Object.values(geometries).forEach(geometry => geometry.dispose())
@@ -209,7 +200,7 @@ export function PopcornMachine({ frame, local, envMap, scope, active }) {
     const box_ = (key, material, position, scale) => <mesh key={key} geometry={geometries.unit} material={material} position={position} scale={scale} />
     return <group position={[lx, ly, lz]}>
         <Merged parts={shell} materials={shellMaterials} />
-        <mesh position={[0, 0.6, 0.0015]}><planeGeometry args={[0.36, 0.09]} /><meshBasicMaterial map={popcornSign()} toneMapped={false} /></mesh>
+        <mesh geometry={geometries.crest} position={[0, 0.6, 0.0015]}><meshBasicMaterial map={SIGNS.texture} toneMapped={false} /></mesh>
         <instancedMesh ref={mesh} args={[geometries.kernel, materials.kernel, kernels.length]} frustumCulled={false} />
         <group ref={kettle} position={[0.02, 0.45, 0]}>
             <mesh material={materials.steel} position={[0, 0.03, 0]}><cylinderGeometry args={[0.006, 0.006, 0.06, 6]} /></mesh>
@@ -291,51 +282,11 @@ export function LeaderOverlay({ width, height, reelStart }) {
 
 // The booth's lot-side window: the lamp-lit room inside and the feed reel
 // turning. Changing the reel spins it off fast, stops it, and starts it again.
-const boothInside = () => signTexture('drivein-booth-inside', 256, 200, (context, width, height) => {
-    const wall = context.createLinearGradient(0, 0, 0, height)
-    wall.addColorStop(0, '#6e4c30')
-    wall.addColorStop(1, '#24180f')
-    context.fillStyle = wall
-    context.fillRect(0, 0, width, height)
-    const lamp = context.createRadialGradient(200, 64, 0, 200, 64, 90)
-    lamp.addColorStop(0, 'rgba(255,236,190,0.95)')
-    lamp.addColorStop(1, 'rgba(255,200,120,0)')
-    context.fillStyle = lamp
-    context.fillRect(0, 0, width, height)
-    // The projector: lamp house, body, lens toward the screen, on a pedestal.
-    context.fillStyle = '#17120e'
-    context.fillRect(176, 40, 46, 70)
-    context.fillRect(150, 104, 96, 46)
-    context.fillRect(226, 116, 30, 16)
-    context.fillRect(188, 150, 26, 50)
-    context.fillStyle = 'rgba(255,240,200,0.9)'
-    context.fillRect(184, 50, 30, 6)
-})
-
-const reelFace = () => signTexture('drivein-reel', 256, 256, (context, size) => {
-    const c = size / 2
-    const disc = (radius, colour) => { context.fillStyle = colour; context.beginPath(); context.arc(c, c, radius, 0, Math.PI * 2); context.fill() }
-    context.clearRect(0, 0, size, size)
-    disc(122, '#b9bdc0')
-    context.strokeStyle = '#7d8286'
-    context.lineWidth = 5
-    context.beginPath(); context.arc(c, c, 119, 0, Math.PI * 2); context.stroke()
-    // Five lightening holes, then the wound film behind the flange showing through them.
-    context.globalCompositeOperation = 'destination-out'
-    for (let hole = 0; hole < 5; hole += 1) {
-        const angle = hole / 5 * Math.PI * 2
-        context.beginPath(); context.arc(c + Math.cos(angle) * 72, c + Math.sin(angle) * 72, 30, 0, Math.PI * 2); context.fill()
-    }
-    context.globalCompositeOperation = 'destination-over'
-    disc(96, '#3b2a1d')
-    context.globalCompositeOperation = 'source-over'
-    disc(22, '#55595c')
-    disc(8, '#141414')
-})
 
 export function ReelWindow({ position, rotationY = Math.PI / 2, trim, reelStart }) {
-    const inside = useMemo(() => new THREE.MeshBasicMaterial({ map: boothInside(), toneMapped: false }), [])
-    const face = useMemo(() => new THREE.MeshBasicMaterial({ map: reelFace(), transparent: true, toneMapped: false, color: '#d8cdb8', depthWrite: false }), [])
+    const [room, reel] = useMemo(() => [SIGNS.plane('booth', 0.86, 0.66), SIGNS.plane('reel', 0.54, 0.54)], [])
+    const inside = useMemo(() => new THREE.MeshBasicMaterial({ map: SIGNS.texture, toneMapped: false }), [])
+    const face = useMemo(() => new THREE.MeshBasicMaterial({ map: SIGNS.texture, transparent: true, toneMapped: false, color: '#d8cdb8', depthWrite: false }), [])
     const glow = useMemo(() => glowSprite('#ffc98a'), [])
     useLayoutEffect(() => () => { inside.dispose(); face.dispose(); glow.dispose() }, [inside, face, glow])
     const spinner = useRef(null)
@@ -347,8 +298,8 @@ export function ReelWindow({ position, rotationY = Math.PI / 2, trim, reelStart 
     })
     const bar = (key, at, size) => <mesh key={key} material={trim} position={at}><boxGeometry args={size} /></mesh>
     return <group position={position} rotation={[0, rotationY, 0]}>
-        <mesh material={inside} position={[0, 0, 0.006]}><planeGeometry args={[0.86, 0.66]} /></mesh>
-        <mesh ref={spinner} material={face} position={[-0.12, 0.02, 0.016]} renderOrder={2}><planeGeometry args={[0.54, 0.54]} /></mesh>
+        <mesh material={inside} geometry={room} position={[0, 0, 0.006]} />
+        <mesh ref={spinner} geometry={reel} material={face} position={[-0.12, 0.02, 0.016]} renderOrder={2} />
         {bar('top', [0, 0.365, 0.03], [1.0, 0.07, 0.06])}
         {bar('bottom', [0, -0.365, 0.03], [1.0, 0.07, 0.06])}
         {bar('left', [-0.465, 0, 0.03], [0.07, 0.8, 0.06])}

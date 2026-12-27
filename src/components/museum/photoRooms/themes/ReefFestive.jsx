@@ -12,6 +12,19 @@ import { whiteDot } from './LairReefShapes'
 // felt hat on, and whoever still keeps a light burning in the wreck has
 // strung coloured bulbs along her rigging.
 
+// Sheepskin: curls of wool, a finger wide, all over a shape.
+const tuft = (x, y, z) => { const k = 118; const curl = Math.sin(x * k + 2 * Math.sin(z * k * 0.6)) * Math.sin(y * k + 2 * Math.sin(x * k * 0.5)) * Math.sin(z * k + 2 * Math.sin(y * k * 0.7)); return 0.5 + 0.5 * curl }
+function fleece(geometry) {
+    const [position, normal] = [geometry.getAttribute('position'), geometry.getAttribute('normal')]
+    for (let index = 0; index < position.count; index += 1) {
+        const at = [position.getX(index), position.getY(index), position.getZ(index)]
+        const out = 0.024 * (tuft(...at) - 0.4)
+        position.setXYZ(index, at[0] + normal.getX(index) * out, at[1] + normal.getY(index) * out, at[2] + normal.getZ(index) * out)
+    }
+    geometry.computeVertexNormals()
+    return geometry
+}
+
 // The hat, its brim on y 0, drooping over to one side with a bobble on the end.
 function hatParts() {
     const profile = [[0.225, 0], [0.215, 0.08], [0.185, 0.17], [0.14, 0.27], [0.09, 0.36], [0.05, 0.43], [0.012, 0.48]]
@@ -25,11 +38,12 @@ function hatParts() {
         position.setXYZ(index, position.getX(index) * crease + 0.3 * up * up, position.getY(index) - 0.24 * up ** 4, position.getZ(index) * crease + 0.05 * up * up)
     }
     cap.computeVertexNormals()
-    const wool = colour => colour.set('#f2eee4')
+    // Greyer down between the tufts.
+    const wool = (colour, x, y, z) => colour.set('#f6f2e8').multiplyScalar(0.7 + 0.36 * tuft(x, y, z))
     return bodyGeometry([
         [cap, (colour, x, y) => colour.set('#c8141e').multiplyScalar(0.7 + y)],
-        ...Array.from({ length: 18 }, (_, k) => [new THREE.IcosahedronGeometry(0.058, 1), wool, [Math.cos(k / 18 * Math.PI * 2) * 0.225, 0.02, Math.sin(k / 18 * Math.PI * 2) * 0.225], [k, k * 2, 0]]),
-        [new THREE.IcosahedronGeometry(0.075, 2), wool, [0.33, 0.2, 0.05]],
+        [fleece(new THREE.TorusGeometry(0.225, 0.052, 16, 132).rotateX(Math.PI / 2)), wool, [0, 0.02, 0]],
+        [fleece(new THREE.SphereGeometry(0.075, 26, 18)), wool, [0.33, 0.2, 0.05]],
     ])
 }
 
@@ -50,7 +64,8 @@ export function WreckLights() {
             const count = Math.round(from.distanceTo(to) / 0.75)
             for (let k = 1; k < count; k += 1) points.push(from.clone().lerp(to, k / count).add(new THREE.Vector3(0, -0.12, 0)).applyMatrix4(matrix))
         }
-        return { bulb: new THREE.IcosahedronGeometry(0.13, 1), glow: new RoomPaint({ color: '#ffffff', toneMapped: false, fog: false }), points }
+        // (Bulbs out on the wreck, twenty metres off: points of light.)
+        return { bulb: new THREE.IcosahedronGeometry(0.13, 0), glow: new RoomPaint({ color: '#ffffff', toneMapped: false, fog: false }), points }
     }, [])
     useLayoutEffect(() => () => { bulb.dispose(); glow.dispose() }, [bulb, glow])
     useLayoutEffect(() => {

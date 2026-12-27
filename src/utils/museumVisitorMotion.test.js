@@ -402,9 +402,10 @@ describe('remote visitor snapshot interpolation', () => {
         expect(result.worstJump).toBeLessThan(0.12)
         expect(result.meanError).toBeLessThan(0.02)
         expect(result.worstError).toBeLessThan(0.25)
-        // Render delay above the newest data stays in the 100–150 ms band plus the measured jitter.
+        // Render delay above the newest data stays within one update interval,
+        // the measured jitter and a little for what is still being won back.
         expect(result.delay).toBeGreaterThan(150 + 100)
-        expect(result.delay).toBeLessThan(150 + 60 + 100 + 40)
+        expect(result.delay).toBeLessThan(150 + 60 + 100 + 60)
     })
 
     it('shrinks the playout delay on a clean link and grows it with jitter', () => {
@@ -474,14 +475,8 @@ describe('remote visitor snapshot interpolation', () => {
         expect(at(150).wheelchair).toBeUndefined()
         expect(at(250).x).toBeCloseTo(30.45)
         expect(at(250).wheelchair.wheelAngle).toBeCloseTo(-0.5)
-        // A moving visitor's late packet: the delay stretches (up to 250 ms)
-        // so playback waits at the newest sample rather than run ahead.
-        expect(at(400).x).toBeCloseTo(30.6)
-        expect(at(450).x).toBeCloseTo(30.6)
-        expect(timeline.delay).toBe(150)
-        // Past that, continue at most 150 ms along its velocity, then hold.
-        expect(at(2000).x).toBeCloseTo(31.05)
-        expect(timeline.delay).toBe(MUSEUM_VISITOR_INTERPOLATION.maxStretchMs)
+        // Long past the newest sample: hold it.
+        expect(at(2000).x).toBeCloseTo(30.6)
         addMuseumVisitorSample(timeline, 400, pose(30.6, { speed: 0, wheelchair: { id: 'wheelchair-1', wheelAngle: -1 } }), 400)
         expect(at(600).x).toBe(30.6)
         // The playout delay changes by at most 8% of elapsed time.
@@ -504,15 +499,15 @@ describe('remote visitor snapshot interpolation', () => {
             advanceMuseumVisitorDisplay(display, { ...initial, x: 0, z: 8.7, speed: 3.25 }, hall, hallSpace, 1 / 60)
             steps.push((before - display.z) * 60)
         }
-        const { correctionSpeed, correctionRate } = MUSEUM_VISITOR_INTERPOLATION
-        expect(steps[0]).toBeCloseTo(3.25 * 1.15 + correctionSpeed + correctionRate * 0.3)
+        const { correctionSpeed, maxCorrection } = MUSEUM_VISITOR_INTERPOLATION
+        expect(steps[0]).toBeCloseTo(3.25 * 1.15 + correctionSpeed + maxCorrection)
         expect(Math.max(...steps)).toBe(steps[0])
         expect(display.z).toBeCloseTo(8.7)
         // A visitor standing still is pulled in at the correction speed alone.
         const still = { ...initial, x: 0, z: 9 }
         advanceMuseumVisitorDisplay(still, { ...initial, x: 0, z: 9 }, hall, hallSpace, 1 / 60)
-        advanceMuseumVisitorDisplay(still, { ...initial, x: 0, z: 8 }, hall, hallSpace, 0.1)
-        expect(9 - still.z).toBeCloseTo((correctionSpeed + correctionRate) * 0.05)
+        advanceMuseumVisitorDisplay(still, { ...initial, x: 0, z: 8 }, hall, hallSpace, 0.3)
+        expect(9 - still.z).toBeCloseTo((correctionSpeed + maxCorrection) * 0.12)
     })
 
     it('blends a remote crouch between samples and shows it on the drawn body', () => {
@@ -548,6 +543,73 @@ describe('remote visitor snapshot interpolation', () => {
         timeline.target = timeline.delay = 50
         timeline.renderedAt = 100
         expect(museumVisitorPoseAt({ timeline }, 100).x).toBe(0)
+    })
+
+    it('eases up where lost packets leave a walker, never past a turn, and wins the time back gently', () => {
+        // 3.25 m/s along x, then back again from t = 700; everything sent
+        // between 600 and 1200 is lost, and 1200 brings the last two with it.
+        const path = t => ({ space: 'museum', layout: 'a', x: 3.25 * (t < 700 ? t : 1400 - t) / 1000, z: 0, yaw: 0, height: 0, speed: 3.25 })
+        const timeline = createMuseumVisitorTimeline()
+        const visitor = { timeline }
+        let previous = null
+        let farthest = 0
+        let fastest = 0
+        let hardest = 0
+        let speed = 0
+        let behind = 0
+        for (let now = 0; now <= 6000; now += 1000 / 60) {
+            for (let t = 0; t <= Math.min(now - 100, 5000); t += 100) {
+                if (t > 600 && t < 1200 && (t < 1000 || now < 1300)) continue
+                addMuseumVisitorSample(timeline, t, path(t), now)
+            }
+            if (!timeline.samples.length) continue
+            const { x } = museumVisitorPoseAt(visitor, now)
+            if (previous != null && now < 5000) {
+                const next = Math.abs(x - previous) * 60
+                if (now > 700) hardest = Math.max(hardest, Math.abs(next - speed))
+                speed = next
+                fastest = Math.max(fastest, speed)
+            }
+            previous = x
+            farthest = Math.max(farthest, x)
+            if (now < 5000) behind = timeline.delay - timeline.target
+        }
+        expect(farthest).toBeLessThanOrEqual(path(700).x)
+        expect(fastest).toBeLessThan(3.25 * (1 + MUSEUM_VISITOR_INTERPOLATION.maxCatchUp))
+        // Slowing down, not stopping dead.
+        expect(hardest).toBeLessThan(2.4)
+        expect(behind).toBeLessThan(MUSEUM_VISITOR_INTERPOLATION.catchUpAfterMs + 1)
+    })
+
+    it('waits a moment at a hole in the path for the piece that is missing, instead of cutting the corner', () => {
+        // Out and back along x, turning at t = 900. 700 to 1000 are lost; 1100
+        // brings the two before it, and 800 comes in late after all.
+        const path = t => ({ space: 'museum', layout: 'a', x: 3 * (t < 900 ? t : 1800 - t) / 1000, z: 0, yaw: 0, height: 0, speed: 3 })
+        const arrive = [...[0, 100, 200, 300, 400, 500, 600].map(t => [t + 100, [t]]), [1200, [900, 1000, 1100]], [1290, [700, 800]],
+            ...Array.from({ length: 20 }, (_, index) => [1300 + index * 100, [1200 + index * 100]])]
+        const timeline = createMuseumVisitorTimeline()
+        const visitor = { timeline }
+        let previous = null
+        let fastest = 0
+        let farthest = 0
+        for (let now = 100; now <= 3000; now += 1000 / 60) {
+            while (arrive[0]?.[0] <= now) for (const t of arrive.shift()[1]) addMuseumVisitorSample(timeline, t, path(t), now)
+            const { x } = museumVisitorPoseAt(visitor, now)
+            if (previous != null) fastest = Math.max(fastest, Math.abs(x - previous) * 60)
+            farthest = Math.max(farthest, x)
+            previous = x
+            if (now > 1200 && now < 1290) expect(timeline.hole).toMatchObject({ t: 600 })
+        }
+        expect(timeline.hole).toBeNull()
+        expect(farthest).toBeGreaterThan(2.6)
+        expect(fastest).toBeLessThan(3 * (1 + MUSEUM_VISITOR_INTERPOLATION.maxCatchUp) + 0.01)
+        // It is not waited for forever.
+        addMuseumVisitorSample(timeline, 3600, path(3600), 3000)
+        expect(timeline.hole.until).toBe(3000 + MUSEUM_VISITOR_INTERPOLATION.holeWaitMs)
+        museumVisitorPoseAt(visitor, 3016)
+        const stuck = timeline.renderedAt - timeline.delay
+        for (let now = 3033; now < 3600; now += 16) museumVisitorPoseAt(visitor, now)
+        expect(timeline.renderedAt - timeline.delay).toBeGreaterThan(stuck + 300)
     })
 
     it('plays the start of a move after standing still instead of skipping it', () => {

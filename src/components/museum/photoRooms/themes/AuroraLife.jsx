@@ -13,6 +13,7 @@ import { usePuffs } from './roomAmbience'
 import { haloMaterial } from './pointLooks'
 import { filmMaterial, filmPlane, flatMaterial } from './filmLooks'
 import { withNormals } from './shaderFamily'
+import { ALPENGLOW, lowSun } from './lowSun'
 import './roomSounds'
 
 // The Aurora Tundra comes alive. It is always night here, but the visitor's
@@ -35,6 +36,8 @@ const HAPPENINGS = [
 const NIGHT = { top: new THREE.Color('#020814'), bottom: new THREE.Color('#0f2a3e'), horizon: new THREE.Color('#1d4258') }
 const BLUE_HOUR = { top: new THREE.Color('#13285a'), bottom: new THREE.Color('#2c4d78'), horizon: new THREE.Color('#9a86b4') }
 const TWILIGHT_SKY = new THREE.Color('#9ab8e8')
+// Dawn and dusk: rose over a violet sky, on snow that keeps its blue shade.
+const ROSE = { top: new THREE.Color('#27306e'), bottom: new THREE.Color('#5a5488'), horizon: new THREE.Color('#d98a98'), light: new THREE.Color('#ff9c86'), shade: new THREE.Color('#7f8fe0') }
 
 // Hours from 1 a.m., either way round the clock.
 const fromSmallHours = hour => Math.abs(((hour - 1 + 36) % 24) - 12)
@@ -47,6 +50,8 @@ function AuroraNight({ sky, holder, anchor, surge, visible }) {
         if (!visible) return
         found.current ??= findSkyUniforms(holder.current)
         const twilight = THREE.MathUtils.smoothstep(daylight.strength, 0.01, 0.45)
+        const rose = lowSun(daylight.strength)
+        ALPENGLOW.value = rose
         // Strongest in the small hours, faint in the blue hour.
         const late = 1 - THREE.MathUtils.smoothstep(12 - fromSmallHours(daylight.hour), 0, 5)
         const state = sky.current
@@ -57,6 +62,7 @@ function AuroraNight({ sky, holder, anchor, surge, visible }) {
             uniforms.top.value.copy(NIGHT.top).lerp(BLUE_HOUR.top, twilight)
             uniforms.bottom.value.copy(NIGHT.bottom).lerp(BLUE_HOUR.bottom, twilight)
             uniforms.horizon.value.copy(NIGHT.horizon).lerp(BLUE_HOUR.horizon, twilight)
+            for (const key of ['top', 'bottom', 'horizon']) uniforms[key].value.lerp(ROSE[key], rose * 0.85)
             uniforms.stars.value = 1 - 0.6 * twilight
         }
         if (happeningStarted(surge)) playMuseumSound('room-shimmer', { at: [0, 30, -40], reach: 200, volume: 0.9 })
@@ -66,9 +72,14 @@ function AuroraNight({ sky, holder, anchor, surge, visible }) {
         room.ambient.intensity = base.ambient.intensity * (1 + 0.7 * twilight)
         if (room.hemisphere) {
             room.hemisphere.intensity = base.hemisphere.intensity * (1 + 0.9 * twilight)
-            room.hemisphere.color.copy(base.hemisphere.color).lerp(TWILIGHT_SKY, twilight * 0.7)
+            room.hemisphere.color.copy(base.hemisphere.color).lerp(TWILIGHT_SKY, twilight * 0.7).lerp(ROSE.shade, rose * 0.6)
         }
-        if (room.directional) room.directional.intensity = base.directional.intensity * (1 + 0.95 * twilight)
+        // The lamps burn as they did, but the snow round them is light already. (The first is the fire's own.)
+        for (let index = 1; index < room.points.length; index += 1) room.points[index].intensity = base.points[index].intensity * (1 - 0.62 * twilight)
+        if (room.directional) {
+            room.directional.intensity = base.directional.intensity * (1 + 0.95 * twilight + 0.3 * rose)
+            room.directional.color.copy(base.directional.color).lerp(ROSE.light, rose * 0.85)
+        }
     })
     return null
 }

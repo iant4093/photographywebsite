@@ -25,6 +25,9 @@ import { Motes } from './Motes'
 import { Shaft } from './Shaft'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
+import { Afterglow } from './Afterglow'
+import { fallenLeaf } from './fallenLeaf'
+import { fromWithin, treelineMaterial } from './filmLooks'
 
 // Firefly Glade: a clearing in an old forest at golden hour. A dirt path
 // winds between mossy oaks to the photo, hung in a little timber shrine at
@@ -320,25 +323,6 @@ const fernTexture = () => paintedTexture('forest-fern-3', 512, (context, size, r
 })
 
 // A single fallen leaf, pale so instance colours give it its autumn shade.
-const litterTexture = () => paintedTexture('forest-litter', 128, context => {
-    context.clearRect(0, 0, 128, 128)
-    context.translate(64, 64)
-    context.fillStyle = '#efe2c4'
-    context.beginPath()
-    for (let index = 0; index <= 40; index += 1) {
-        const t = index / 40 * Math.PI * 2
-        const lobes = 1 + 0.18 * Math.sin(t * 7)
-        context.lineTo(Math.cos(t) * 54 * lobes, Math.sin(t) * 30 * lobes)
-    }
-    context.fill()
-    context.strokeStyle = 'rgba(110,80,40,0.7)'
-    context.lineWidth = 2
-    context.beginPath(); context.moveTo(-58, 0); context.lineTo(54, 0); context.stroke()
-    for (let index = -3; index <= 3; index += 1) {
-        context.beginPath(); context.moveTo(index * 13, 0); context.lineTo(index * 13 + 12, -22); context.moveTo(index * 13, 0); context.lineTo(index * 13 + 12, 22); context.stroke()
-    }
-})
-
 // A five-petalled bloom, white so instance colours give the species.
 const bloomTexture = () => paintedTexture('forest-bloom', 128, context => {
     context.clearRect(0, 0, 128, 128)
@@ -516,7 +500,7 @@ const MATERIALS = {
     get bark() {
         return this._bark ??= new THREE.MeshStandardMaterial({ map: barkTexture(), ...reliefMaps(barkTexture(), { strength: 5, roughness: [1, 0.8] }), vertexColors: true })
     },
-    get logEnd() { return this._logEnd ??= new THREE.MeshStandardMaterial({ map: logEndTexture(), ...reliefMaps(logEndTexture(), { strength: 2 }) }) },
+    get logEnd() { return this._logEnd ??= new THREE.MeshStandardMaterial({ map: logEndTexture(), ...reliefMaps(logEndTexture(), { strength: 2, roughness: 0.91 }) }) },
     get rock() {
         return this._rock ??= stoneSurface(new THREE.MeshStandardMaterial({ color: '#b9b4a4', roughness: 0.88, vertexColors: true }), { scale: 1.7, moss: 0.85, ...(SEASON.snow ? { mossColor: '#dfe7ee' } : {}) })
     },
@@ -527,7 +511,7 @@ const MATERIALS = {
     get leaves() { return this._leaves ??= windyFoliage(leafPicture(), { bend: [0.06, 0.9, 0.055], through: 0.85 }) },
     get fern() { return this._fern ??= windyFoliage(SEASON.snow ? paleTexture('forest-fern', fernTexture()) : fernTexture(), { bend: [0.28, 1.4, 0.014], through: 0.7 }) },
     get meadow() { return this._meadow ??= windyFoliage(grassPicture(), { bend: [0.5, 1.5, 0.014], through: 0.75 }) },
-    get litter() { return this._litter ??= new THREE.MeshStandardMaterial({ map: litterTexture(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.9 }) },
+    get litter() { return this._litter ??= new THREE.MeshStandardMaterial({ color: '#efe2c4', vertexColors: true, roughness: 0.9 }) },
     get bloom() { return this._bloom ??= windyFoliage(bloomTexture(), { bend: [0.46, 1.5, 0.006], through: 0.5 }) },
     get stem() { return this._stem ??= windyFoliage(stemTexture(), { bend: [0.46, 1.5, 0.006], through: 0.3 }) },
     get cap() { return this._cap ??= detailed('fungus', { color: '#ffffff', roughness: 0.45 }) },
@@ -584,7 +568,7 @@ function buildGrass(theme, quality) {
         if (blocked(x, z)) continue
         plant(x, z, index % 2 ? 0.75 + random() * 0.75 : 0.28 + random() * 0.25, 0.5 + random() * 0.35, pick(random, reeds))
     }
-    return { shapes: [meadowTuft(5), meadowTuft(6)], items }
+    return { shapes: SEASON.snow ? [meadowTuft(5, 4, 0.26), meadowTuft(6, 3, 0.32)] : [meadowTuft(5), meadowTuft(6)], items }
 }
 
 function Grass({ theme, quality }) {
@@ -1064,7 +1048,7 @@ function GroundCover({ theme, quality }) {
         return { fern: merge(fronds), ferns: fernItems, litter: litterItems, blooms: bloomItems, stems: stemItems, caps: shroomCaps, pebbles: pebbleItems, shrooms: shroomItems }
     }, [theme, high, quality])
     const geometries = useMemo(() => ({
-        litter: new THREE.PlaneGeometry(1, 1),
+        litter: fallenLeaf('leaf'),
         bloom: part(new THREE.PlaneGeometry(1, 1)),
         // Standing on the ground, so the wind bends it from there.
         stem: part(new THREE.CylinderGeometry(0.006, 0.009, 1, 4, 2, true)),
@@ -1627,7 +1611,7 @@ function Path() {
     }, [])
     // Fully rough, so it never mirrors the environment.
     const material = useMemo(() => {
-        const { normalMap } = reliefMaps(pathTexture(), { strength: 2, roughness: [1, 1] })
+        const { normalMap } = reliefMaps(pathTexture(), { strength: 2, roughness: 1 })
         return new THREE.MeshStandardMaterial({ map: pathTexture(), color: '#d8dcdc', vertexColors: true, transparent: true, depthWrite: false, normalMap, roughness: 1 })
     }, [])
     return <mesh geometry={geometry} material={material} />
@@ -1669,11 +1653,12 @@ function DeepWood({ quality }) {
     </group>
 }
 function Treeline() {
-    const near = useMemo(() => new THREE.MeshBasicMaterial({ map: treelineTexture(...TREELINES.near), alphaTest: 0.5, side: THREE.DoubleSide }), [])
-    const far = useMemo(() => new THREE.MeshBasicMaterial({ map: treelineTexture(...TREELINES.far), alphaTest: 0.5, side: THREE.DoubleSide }), [])
+    const near = useMemo(() => treelineMaterial(treelineTexture(...TREELINES.near)), [])
+    const far = useMemo(() => treelineMaterial(treelineTexture(...TREELINES.far)), [])
+    const [ring, wide] = useMemo(() => [fromWithin(new THREE.CylinderGeometry(44, 44, 28, 72, 1, true)), fromWithin(new THREE.CylinderGeometry(58, 58, 36, 72, 1, true))], [])
     return <group position={[0, 0, -19]}>
-        <mesh material={near} position={[0, 12, 0]}><cylinderGeometry args={[44, 44, 28, 72, 1, true]} /></mesh>
-        <mesh material={far} position={[0, 16, 0]} rotation={[0, 1.3, 0]}><cylinderGeometry args={[58, 58, 36, 72, 1, true]} /></mesh>
+        <mesh geometry={ring} material={near} position={[0, 12, 0]} />
+        <mesh geometry={wide} material={far} position={[0, 16, 0]} rotation={[0, 1.3, 0]} />
     </group>
 }
 
@@ -1731,9 +1716,10 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
     const post = theme.obstacles.find(obstacle => obstacle.size[0] === 0.4 && obstacle.size[2] === 0.4)
     const stump = theme.obstacles.find(obstacle => obstacle.size[0] === 1 && obstacle.size[2] === 1)
     const land = useMemo(() => prebuilt(`forest-ground:${theme.id}`, () => buildGround(theme)), [theme])
-    const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTexture(), vertexColors: true, ...reliefMaps(floorTexture(), { strength: 1.6, roughness: [1, 0.93] }) }), [])
+    const ground = useMemo(() => new THREE.MeshStandardMaterial({ map: floorTexture(), vertexColors: true, ...reliefMaps(floorTexture(), { strength: 1.6, roughness: 0.99 }) }), [])
     const shafts = quality === 'high' ? SHAFTS : SHAFTS.slice(0, 2)
     return <group name="forest-theme">
+        <Afterglow way={[SUN[0], SUN[2]]} visible={visible} />
         <group ref={skyRef}><SkyDome top="#4f7fc0" bottom="#f4c088" horizon="#ffd6a0" sun={SUN} sunColor="#ffd28a" moon={MOON} /></group>
         <mesh geometry={land} material={ground} />
         <group ref={treelineRef}><Treeline /></group>

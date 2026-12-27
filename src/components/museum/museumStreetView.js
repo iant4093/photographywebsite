@@ -408,7 +408,23 @@ vec3 streetView(vec3 at, vec3 ray) {
         paving = mix(paving, vec3(0.80, 0.84, 0.92) * (0.86 + 0.18 * rough), snow * (1.0 - 0.45 * trodden));
         float tracks = min(min(abs(g.y - 4.7), abs(g.y - 6.1)), min(abs(g.y - 8.6), abs(g.y - 10.0)));
         tarmac = mix(tarmac, vec3(0.56, 0.59, 0.65) * (0.7 + 0.5 * rough), snow * smoothstep(0.18, 0.5, tracks + 0.22 * (rough - 0.5)));
+        // What the trees let fall lies about, thickest along the kerb.
+        vec2 drift = g * 3.4;
+        float leaf = streetHash(floor(drift) + 17.0);
+        vec2 lies = fract(drift) - 0.5 - 0.5 * (vec2(leaf, fract(leaf * 7.3)) - 0.5);
+        lies = mat2(cos(leaf * 40.0), sin(leaf * 40.0), -sin(leaf * 40.0), cos(leaf * 40.0)) * lies;
+        float gutter = exp(-pow(g.y - ${KERB.toFixed(1)}, 2.0) * 5.0);
+        float fallen = (1.0 - smoothstep(0.10, 0.10 + soft * 3.0, length(lies * vec2(1.0, 2.1)))) * step(fract(leaf * 13.7), 0.22 + 0.5 * gutter) * smoothstep(0.02, 0.06, streetFall.r) * (1.0 - smoothstep(0.06, 0.25, soft));
+        vec3 shed = streetFall * (0.65 + 0.7 * fract(leaf * 3.1));
+        paving = mix(paving, shed, fallen);
+        tarmac = mix(tarmac, shed * 0.8, fallen);
         vec3 ground = mix(mix(paving, tarmac, road), vec3(0.5, 0.48, 0.45) * mix(1.0, 1.6, snow), kerb * 0.8) * lit;
+        // The shadows of whatever stands along this kerb (its picture, laid down
+        // towards the doors), and the dark where each of them meets the ground.
+        float before = ${NEAR.toFixed(1)} - g.y;
+        float thrown = textureLod(streetKerb, vec2((g.x - 0.55 * before) / ${NEAR_SPAN.toFixed(1)} + 0.5, clamp(before * 1.25, 0.02, 4.0) / ${NEAR_HIGH.toFixed(1)}), 2.0 + before).a * step(0.0, before);
+        float foot = textureLod(streetKerb, vec2(g.x / ${NEAR_SPAN.toFixed(1)} + 0.5, 0.08 / ${NEAR_HIGH.toFixed(1)}), 3.0).a * exp(-before * before * 40.0);
+        ground *= 1.0 - 0.42 * thrown * day * (1.0 - 0.8 * skyWeather.x);
         // Lamplight in pools, light spilling from the shops, and all of it again in the wet.
         float pools = 0.0;
         for (int i = 0; i < 2; i++) { vec2 d = g - vec2(i == 0 ? ${LAMPS[0].toFixed(1)} : ${LAMPS[1].toFixed(1)}, ${NEAR.toFixed(1)}); pools += exp(-dot(d, d) * 0.16); }
@@ -417,6 +433,7 @@ vec3 streetView(vec3 at, vec3 ray) {
         vec2 shop = vec2(g.x / ${SPAN.toFixed(1)} + 0.5, (0.4 + (${FAR.toFixed(1)} - g.y) * 0.32) / ${HIGH.toFixed(2)});
         vec3 spill = textureLod(streetNight, shop, 3.0).rgb;
         ground += spill * spill * lamps * (albedo * exp(-(${FAR.toFixed(1)} - g.y) * 0.35) + 0.16 * max(skyWeather.x, 0.35) * road);
+        ground *= 1.0 - 0.55 * foot;
         // Rain lies on it like dark glass: the houses and their windows again, upside down and broken by the drops.
         float wet = skyWeather.x;
         if (wet > 0.02) {

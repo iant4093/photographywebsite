@@ -2,8 +2,9 @@ import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Matrix4 } from 'three'
 import { shareRoomPrograms } from './photoRooms/sharePrograms'
-import { compileInSlices, museumSceneTextures, museumWarmDraw } from './museumCompileSlices'
+import { compileInSlices, museumSceneTextures } from './museumCompileSlices'
 import { museumVisitorStandIns } from './museumVisitorPrograms'
+import { createRoomWarmer } from './photoRooms/roomWarmer'
 
 // The marker a photo room mounts beside its theme once the theme is built.
 export const MUSEUM_ROOM_BUILT = 'museum-room-built'
@@ -49,14 +50,14 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             view.updateMatrixWorld()
             arrival.fov = 110
             arrival.updateProjectionMatrix()
-            const next = { target, arrival, textures: [], compiled: false, draw: null }
+            const next = { painting: 0, compiled: false, warmer: null }
             job.current = next
             prepared.current = target
             for (const texture of museumSceneTextures(target)) {
-                void Promise.resolve(texture.userData.ready).then(() => {
-                    if (cancelled) return
-                    next.textures.push(texture)
-                    requestFrames(2)
+                next.painting += 1
+                void Promise.resolve(texture.userData.ready).then(() => { next.warmer.picture(texture) }, () => {}).then(() => {
+                    next.painting -= 1
+                    if (!cancelled) requestFrames(2)
                 })
             }
             shareRoomPrograms(target)
@@ -65,6 +66,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             visitors.current = museumVisitorStandIns(scene)
             if (visitors.current) target.add(visitors.current.group)
             target.userData.prepareShadows?.(gl, target)
+            next.warmer = createRoomWarmer(gl, target, arrival, { shadows: () => target.userData.warmShadows?.(gl, target) ?? true, linked: () => next.compiled })
             void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled }).then(() => {
                 if (cancelled) return
                 next.compiled = true
@@ -76,7 +78,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         return () => {
             cancelled = true
             window.clearTimeout(timer)
-            job.current?.draw?.cancel()
+            job.current?.warmer?.cancel()
             job.current = null
         }
     }, [active, camera, gl, holder, requestFrames, room, scene])
@@ -104,18 +106,8 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         pose.matrix.copy(camera.matrixWorld)
         pose.frame += 1
         if (moving && pose.frame % MOVING_EVERY) return
-        const texture = current.textures.shift()
-        if (texture) {
-            gl.initTexture(texture)
-            return
-        }
-        // The room's shadow map first (roomShadows): a draw that samples a map
-        // not yet made is skipped by the driver, and prepares nothing.
-        current.shaded ||= current.target.userData.warmShadows?.(gl, current.target) ?? true
-        if (!current.shaded) return
-        // Drawn as each program links, while the rest are still compiling.
-        current.draw ??= museumWarmDraw(current.target, current.arrival, { gl, settled: () => current.compiled })
-        if (current.draw(gl)) job.current = null
+        // (Some of its pictures may still be being painted.)
+        if (current.warmer.step() && !current.painting) job.current = null
     })
     return null
 }

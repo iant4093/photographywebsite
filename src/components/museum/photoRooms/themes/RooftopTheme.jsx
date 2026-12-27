@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { GLSL_NOISE, Glow, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, signTexture, speckle } from '../kit'
+import { GLSL_NOISE, Glow, PhotoScreen, SkyDome, paintedTexture, reliefMaps, seeded, speckle } from '../kit'
 import { useMuseumProp } from '../../useMuseumProp'
 import { useMuseumSoundEmitter } from '../../useMuseumSoundEmitter'
 import { playMuseumSound } from '../../museumSound'
@@ -22,6 +22,7 @@ import { prebuildSeason, rooftopSeason } from './seasonRooms'
 import { prebuildRooftopWinter, rooftopWinter } from './rooftopSnow'
 import { SEASON } from './forestSeasons'
 import { Expressway, Searchlights } from './RooftopTraffic'
+import { townMaterial } from './rooftopTown'
 import { FAN_SPEED, cooling, inTheRoad } from './RooftopMotion'
 import { detailed } from './roomSurfaces'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
@@ -31,6 +32,9 @@ import { Motes } from './Motes'
 import { Instances } from './Placed'
 import { SettleShaders } from './SettleShaders'
 import { filmMaterial } from './filmLooks'
+import { Afterglow } from './Afterglow'
+import { ROOF_SIGNS } from './rooftopSigns'
+import { placed, placeOf } from './placedCopies'
 
 // Neon Rooftop: a rain-slick roof high above a city. The photo is lit up on a
 // billboard framed in neon.
@@ -240,13 +244,6 @@ const stavesTexture = () => paintedTexture('roof-staves-relief', 512, (context, 
     for (let index = 0; index < 32; index += 1) context.fillRect(index * 16 + 15, 0, 1, size)
 }, { repeat: [2, 1] })
 
-const puddleAlpha = () => paintedTexture('roof-puddle-rim', 128, (context, size) => {
-    const gradient = context.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-    for (const [at, alpha] of [[0, 1], [0.4, 0.85], [0.75, 0.376], [1, 0]]) gradient.addColorStop(at, `rgba(255, 255, 255, ${alpha})`)
-    context.clearRect(0, 0, size, size)
-    context.fillStyle = gradient
-    context.fillRect(0, 0, size, size)
-})
 
 // One unrepeated layer over the whole roof: grime banked against the
 // parapets, tar-sealed joints and patches, rust weeping from the pipe
@@ -478,16 +475,7 @@ void main() {
 }`
 
 // The roofs' water tanks and radio masts: vertex-coloured, lit and hazed
-// like the towers they stand on.
-const CITY_PROP_VERTEX = /* glsl */`
-varying vec3 vWorld; varying vec3 vNormalWorld; varying vec3 vColour;
-void main() {
-    vColour = color;
-    vNormalWorld = normalize(mat3(modelMatrix * instanceMatrix) * normal);
-    vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
-    vWorld = world.xyz;
-    gl_Position = projectionMatrix * viewMatrix * world;
-}`
+// like the towers they stand on (placed by RooftopTraffic's shader).
 const CITY_PROP = /* glsl */`
 ${WHITE_ROOFS}
 uniform vec3 haze; uniform vec3 sky; uniform float day; uniform float rain;
@@ -648,9 +636,17 @@ function City({ quality, life }) {
         return result
     }, [])
     const props = useMemo(() => prebuilt('roof-city-props', cityProps), [])
-    const propMaterial = useMemo(() => new THREE.ShaderMaterial({ uniforms: material.uniforms, vertexShader: CITY_PROP_VERTEX, fragmentShader: CITY_PROP,
-        vertexColors: true, fog: false }), [material])
-    useLayoutEffect(() => () => { Object.values(props).forEach(geometry => geometry.dispose()); propMaterial.dispose() }, [props, propMaterial])
+    const propMaterial = useMemo(() => townMaterial(material.uniforms, CITY_PROP), [material])
+    // One shape for them all: they never move.
+    const standing = useMemo(() => {
+        const kinds = [[props.tank, tanks], [props.farTank, farTanks], [props.mast, masts], [props.parapet, parapets], ...(SEASON.festive ? [[props.fir, GREAT_FIR]] : [])]
+        const parts = kinds.filter(([, items]) => items.length).map(([shape, items]) => placed(shape, items.map(placeOf)))
+        for (const part of parts) for (const name of Object.keys(part.attributes)) if (!['position', 'normal', 'color'].includes(name)) part.deleteAttribute(name)
+        const all = mergeGeometries(parts.map(part => (part.index ? part.toNonIndexed() : part)))
+        parts.forEach(part => part.dispose())
+        return all
+    }, [props, tanks, farTanks, masts, parapets])
+    useLayoutEffect(() => () => { standing.dispose(); propMaterial.dispose() }, [standing, propMaterial])
     // The beacons blink, each in its own time; the neighbours' signs glow.
     const glows = useMemo(() => ({
         beacons: beacons.map((position, index) => ({ position, color: '#ff2a2a', size: 3, phase: index * 1.7 })),
@@ -661,11 +657,7 @@ function City({ quality, life }) {
     }), [beacons])
     return <group>
         <Instances geometry={box} material={material} items={towers} />
-        <Instances geometry={props.tank} material={propMaterial} items={tanks} />
-        <Instances geometry={props.farTank} material={propMaterial} items={farTanks} />
-        <Instances geometry={props.mast} material={propMaterial} items={masts} />
-        <Instances geometry={props.parapet} material={propMaterial} items={parapets} />
-        {SEASON.festive && <Instances geometry={props.fir} material={propMaterial} items={GREAT_FIR} />}
+        <mesh geometry={standing} material={propMaterial} />
         <Expressway uniforms={material.uniforms} fragment={CITY_PROP} quality={quality} />
         <Searchlights life={life} />
         <GlowSprites items={glows.beacons} map={beaconMap()} renderOrder={0} />
@@ -855,7 +847,7 @@ function Hvac({ obstacle, grid, scope, active, id }) {
     const shell = useMemo(() => withRelief(louvreTexture(), { strength: 2.2, roughness: [0.6, 0.3] }, { metalness: 0.6, envMap: neonEnvironment(), envMapIntensity: 1 }), [])
     const dark = useMemo(() => detailed('paint', { color: '#1a1b1d', roughness: 0.6 }), [])
     const blade = useMemo(() => detailed('galvanised', { color: '#9ea3a8', metalness: 0.8, roughness: 0.3, envMap: neonEnvironment(), envMapIntensity: 1 }, { tile: 0.5 }), [])
-    const lid = useMemo(() => withRelief(lidTexture(), { strength: 1.2, roughness: [0.75, 0.4] }, { metalness: 0.5, envMap: neonEnvironment(), envMapIntensity: 0.7 }), [])
+    const lid = useMemo(() => withRelief(lidTexture(), { strength: 1.2, roughness: 0.71 }, { metalness: 0.5, envMap: neonEnvironment(), envMapIntensity: 0.7 }), [])
     const fan = useRef(null)
     const started = useRef(-Infinity)
     const called = useRef(true)
@@ -999,47 +991,11 @@ function Lounge({ grid }) {
 // A pyramid skylight over the stairwell below, warm light glowing up through it.
 const SKYLIGHT = [3.4, -11]
 // What shows through it: the stairs turning down round a lamplit landing.
-const stairwellTexture = () => paintedTexture('roof-stairwell', 256, (context, size, random) => {
-    const wall = context.createRadialGradient(size * 0.62, size * 0.5, 8, size * 0.5, size * 0.5, size * 0.75)
-    wall.addColorStop(0, '#ffe9c0')
-    wall.addColorStop(0.35, '#f0b56c')
-    wall.addColorStop(1, '#6a3c1c')
-    context.fillStyle = wall
-    context.fillRect(0, 0, size, size)
-    // Treads down the left and along the far side, each deeper in shade.
-    for (let step = 0; step < 9; step += 1) {
-        const y = size * (0.1 + step * 0.085)
-        context.fillStyle = `rgba(${70 + step * 14},${44 + step * 9},${26 + step * 6},0.9)`
-        context.fillRect(size * 0.06, y, size * 0.34, size * 0.06)
-        context.fillStyle = 'rgba(255,226,170,0.7)'
-        context.fillRect(size * 0.06, y, size * 0.34, 2.5)
-    }
-    for (let step = 0; step < 6; step += 1) {
-        const x = size * (0.44 + step * 0.085)
-        context.fillStyle = `rgba(${150 - step * 14},${98 - step * 10},${56 - step * 6},0.9)`
-        context.fillRect(x, size * 0.72, size * 0.06, size * 0.22)
-        context.fillStyle = 'rgba(255,226,170,0.55)'
-        context.fillRect(x, size * 0.72, 2.5, size * 0.22)
-    }
-    context.strokeStyle = '#3a2214'
-    context.lineWidth = 5
-    context.beginPath(); context.moveTo(size * 0.43, size * 0.06); context.lineTo(size * 0.43, size * 0.69); context.lineTo(size * 0.96, size * 0.69); context.stroke()
-    const lamp = context.createRadialGradient(size * 0.7, size * 0.36, 2, size * 0.7, size * 0.36, size * 0.17)
-    lamp.addColorStop(0, '#fffdf2')
-    lamp.addColorStop(0.3, 'rgba(255,240,200,0.9)')
-    lamp.addColorStop(1, 'rgba(255,214,140,0)')
-    context.fillStyle = lamp
-    context.fillRect(0, 0, size, size)
-    for (let index = 0; index < 400; index += 1) {
-        context.fillStyle = `rgba(40,20,8,${random() * 0.09})`
-        context.fillRect(random() * size, random() * size, 2, 2)
-    }
-}, { repeat: [1, 1] })
 function Skylight({ position }) {
     const frame = useMemo(() => detailed('steel', { color: '#5c636b', metalness: 0.7, roughness: 0.42, envMap: neonEnvironment(), envMapIntensity: 1 }, { tile: 0.5 }), [])
     const glass = useMemo(() => new THREE.MeshStandardMaterial({ color: '#a8bccb', metalness: 0.15, roughness: 0.04, transparent: true, opacity: 0.38,
         depthWrite: false, envMap: neonEnvironment(), envMapIntensity: 1.8 }), [])
-    const below = useMemo(() => new THREE.MeshBasicMaterial({ map: stairwellTexture(), color: '#ffe3bd', toneMapped: false }), [])
+    const below = useMemo(() => new THREE.MeshBasicMaterial({ map: ROOF_SIGNS.texture, color: '#ffe3bd', toneMapped: false }), [])
     // Four triangular panes on a rectangular curb, meeting at the apex.
     const [w, d, base, apex] = [0.86, 0.67, 0.44, 0.84]
     const panes = useMemo(() => {
@@ -1074,7 +1030,7 @@ function Skylight({ position }) {
     return <group position={[x, 0, z]}>
         <SkylightCurb w={0.95} d={0.75} h={0.42} env={neonEnvironment()} />
         {/* The lit stairwell below, seen through the glass. */}
-        <mesh material={below} position={[0, base + 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[1.7, 1.34]} /></mesh>
+        <mesh material={below} geometry={ROOF_SIGNS.plane('stairwell', 1.7, 1.34)} position={[0, base + 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]} />
         <mesh geometry={panes} material={glass} renderOrder={2} />
         <Instances geometry={bar} material={frame} items={bars} />
         <Glow position={[0, 0.75, 0]} color="#ffb86a" size={3.4} opacity={0.32} softness={2.4} />
@@ -1083,28 +1039,9 @@ function Skylight({ position }) {
 
 // A worn helipad marking painted on the roof.
 function Helipad() {
-    const texture = useMemo(() => signTexture('roof-helipad', 512, 512, (context, width) => {
-        context.clearRect(0, 0, width, width)
-        context.strokeStyle = 'rgba(224,190,70,0.85)'
-        context.lineWidth = 22
-        context.beginPath(); context.arc(width / 2, width / 2, width / 2 - 20, 0, Math.PI * 2); context.stroke()
-        context.fillStyle = 'rgba(232,228,214,0.8)'
-        context.fillRect(150, 130, 50, 252)
-        context.fillRect(312, 130, 50, 252)
-        context.fillRect(150, 232, 212, 48)
-        // Scuffed by years of boots and rain.
-        context.globalCompositeOperation = 'destination-out'
-        const random = seeded(19)
-        for (let index = 0; index < 2600; index += 1) {
-            context.fillStyle = `rgba(0,0,0,${0.2 + random() * 0.8})`
-            const size = 1 + random() * 5
-            context.fillRect(random() * width, random() * width, size, size)
-        }
-        context.globalCompositeOperation = 'source-over'
-    }), [])
     return <mesh position={[0, 0.008, -15.6]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[5.6, 5.6]} />
-        <meshStandardMaterial map={texture} transparent depthWrite={false} roughness={0.55} metalness={0.1} envMap={neonEnvironment()} envMapIntensity={0.6}
+        <primitive object={ROOF_SIGNS.plane('helipad', 5.6, 5.6)} attach="geometry" dispose={null} />
+        <meshStandardMaterial map={ROOF_SIGNS.texture} transparent depthWrite={false} roughness={0.55} metalness={0.1} envMap={neonEnvironment()} envMapIntensity={0.6}
             polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-4} />
     </mesh>
 }
@@ -1138,10 +1075,10 @@ function Puddles({ puddles, sky = null }) {
         const uv = result.getAttribute('uv')
         for (let index = 0; index < position.count; index += 1) uv.setXY(index, position.getX(index) / 1.4 + 0.5, position.getY(index) / 1.4 + 0.5)
         result.rotateX(-Math.PI / 2)
-        return result
+        return ROOF_SIGNS.fit(result, 'rim')
     }, [])
     const material = useMemo(() => new THREE.MeshStandardMaterial({ color: '#8f8aa8', roughness: 0.05, metalness: 1, envMap: neonEnvironment(), envMapIntensity: 0.8,
-        map: puddleAlpha(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
+        map: ROOF_SIGNS.texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }), [])
     // On phones (no mirror laid over them) they take the day's sky themselves: what they reflect is painted for the night.
     useFrame(() => { if (sky) material.emissive.copy(sky.top).lerp(sky.horizon, 0.4).multiplyScalar(0.62 * sky.day) })
     const items = useMemo(() => puddles.map(({ x, z, rx, rz, angle }) => ({ position: [x, 0.01, z], rotation: [0, angle, 0], scale: [rx * 2, 1, rz * 2] })), [puddles])
@@ -1229,12 +1166,12 @@ function BlackoutLights({ grid, anchor }) {
 }
 
 export default function RooftopTheme({ world, theme, photo, quality, visible }) {
-    const roof = useMemo(() => withRelief(roofTexture(), { strength: 1.5, roughness: [0.6, 0.42] },
+    const roof = useMemo(() => withRelief(roofTexture(), { strength: 1.5, roughness: 0.6 },
         { metalness: 0.2, envMap: neonEnvironment(), envMapIntensity: 1.15 }), [])
-    const concrete = useMemo(() => withRelief(concreteTexture(), { strength: 1.4, roughness: [0.92, 0.7] }, { envMap: neonEnvironment(), envMapIntensity: 0.5 }), [])
+    const concrete = useMemo(() => withRelief(concreteTexture(), { strength: 1.4, roughness: 0.91 }, { envMap: neonEnvironment(), envMapIntensity: 0.5 }), [])
     // The parapets' galvanised coping.
     const cap = useMemo(() => detailed('galvanised', { color: '#8c9096', metalness: 0.8, roughness: 0.25, envMap: neonEnvironment(), envMapIntensity: 1.4 }), [])
-    const staves = useMemo(() => withRelief(stavesTexture(), { strength: 2.4, roughness: [0.9, 0.55] }, { envMap: neonEnvironment(), envMapIntensity: 0.6 }), [])
+    const staves = useMemo(() => withRelief(stavesTexture(), { strength: 2.4, roughness: 0.88 }, { envMap: neonEnvironment(), envMapIntensity: 0.6 }), [])
     const half = theme.width / 2
     const [hvacA, hvacB] = [theme.obstacles[1], theme.obstacles[2]]
     const hut = theme.obstacles[3]
@@ -1279,6 +1216,7 @@ export default function RooftopTheme({ world, theme, photo, quality, visible }) 
     return <group ref={anchor} name="rooftop-theme">
         <RoofHum grid={grid} visible={visible} hut={hut} hvacs={[hvacA, hvacB]} half={half} />
         <BlackoutLights grid={grid} anchor={anchor} />
+        <Afterglow way={[0.35, -0.94]} visible={visible} />
         <group ref={sky}><SkyDome top={SKY.top} bottom={SKY.bottom} horizon={SKY.horizon} stars={0.15} /></group>
         <RooftopLife world={world} theme={theme} visible={visible} quality={quality} sky={sky} anchor={anchor} life={life} season={season} />
         <City quality={quality} life={life} />

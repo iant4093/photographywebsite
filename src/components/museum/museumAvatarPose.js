@@ -88,6 +88,11 @@ export function createMuseumAvatarPose(model) {
         return entry ? target.copy(settle(entry).turned) : target.identity()
     }
 
+    // Where a bone is and how it lies, all in one (to be read, not written).
+    function matrix(bone) {
+        return settle(entryOf(bone)).matrix
+    }
+
     function setOrientation(bone, target) {
         orientation(bone.parent, parentRotation).invert()
         bone.quaternion.copy(parentRotation).multiply(target)
@@ -116,5 +121,5 @@ export function createMuseumAvatarPose(model) {
         aimBone(lower, end, segment)
     }
 
-    return { position, orientation, setOrientation, aimBone, bendLimb }
+    return { position, orientation, matrix, setOrientation, aimBone, bendLimb }
 }

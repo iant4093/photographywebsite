@@ -50,7 +50,7 @@ export function museumCurtainAhead(world, x, z, vx, now, self = false) {
 // Metres from the shoulders' middle (x to the hand's own side, y up, z ahead):
 // up before the face as the velvet comes, then out and back past the shoulder with it.
 const MEET = [0.05, 0.03, 0.47]
-const SWEEP = [0.44, 0.06, 0.2]
+const SWEEP = [0.56, -0.03, 0.25]
 
 // A hand goes up to push the curtain aside, the head ducking after it, and
 // falls back once its owner is through. Over everything else the arm was doing.
@@ -86,7 +86,7 @@ export function createMuseumCurtainHand(pose, bones, standScale, seed = 0) {
         update(delta, ahead, most = 1) {
             if (!available) return
             const wanted = ahead === Infinity ? 0 : most * (1 - smoothstep(ahead, 0.62, 1.15)) * smoothstep(ahead, -0.42, -0.08)
-            state.weight = damp(state.weight, wanted, wanted > state.weight ? 15 : 7, delta)
+            state.weight = damp(state.weight, wanted, wanted > state.weight ? 15 : 9, delta)
             if (wanted > 0.02) sweep = damp(sweep, 1 - smoothstep(ahead, -0.05, 0.5), 16, delta)
             else if (state.weight < 0.02) sweep = 0
             const { weight } = state
@@ -98,8 +98,12 @@ export function createMuseumCurtainHand(pose, bones, standScale, seed = 0) {
             goal.x += sign * lerp(MEET[0], SWEEP[0], sweep) / standScale
             goal.y += lerp(MEET[1], SWEEP[1], sweep) / standScale
             goal.z += (lerp(MEET[2], SWEEP[2], sweep) + 0.05 * Math.sin(Math.PI * clamp(sweep, 0, 1))) / standScale
-            pose.position(hand, wrist)
+            // (From behind a back it comes round the side.)
+            // (Swung back beside the hip as one runs, it has a clear way as it is.)
+            const behind = clamp((pose.position(arm, aim).z - pose.position(hand, wrist).z) * standScale / 0.15, 0, 1)
+                * (1 - smoothstep(sign * wrist.x * standScale, 0.07, 0.17))
             goal.lerp(wrist, 1 - weight)
+            goal.x += sign * 0.34 * behind * Math.sin(Math.PI * weight) / standScale
             // On its way up it comes round the front, not through the chest.
             goal.z += 0.1 * Math.sin(Math.PI * weight) / standScale
             pose.position(elbow, pole).sub(pose.position(arm, aim)).normalize()
