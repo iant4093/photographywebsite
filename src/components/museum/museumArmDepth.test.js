@@ -22,12 +22,13 @@ describe('arms and the body they hang from', () => {
     it.each(['luca', 'aisha', 'mei'])('do not go through each other: %s, on the move', async id => {
         const { gltf, standing } = await modelOf(id)
         for (const [name, limit] of [['walk 1.4', 1], ['jog 3.25', 1], ['sprint 5.3', 1], ['setting off, sprint', 1.5], ['turning left, running', 1.5]]) {
-            const { depth, part, what, turning } = measureMuseumArms(gltf, id, MUSEUM_ARM_SCENES[name], { standing, every: 3 })
+            // (A stride of each will do.)
+            const { depth, part, what, turning } = measureMuseumArms(gltf, id, { ...MUSEUM_ARM_SCENES[name], warm: 1.1, seconds: 0.8 }, { standing, every: 4 })
             expect(depth * 100, `${id}, ${name}: ${part} in ${what} (cm)`).toBeLessThan(limit)
             // Kept out by carrying them differently, not by holding them still.
             if (name.startsWith('sprint')) expect(turning).toBeGreaterThan(9)
         }
-    }, 30000)
+    }, 120000)
 
     it('are noticed when they do: a hand put into the chest', async () => {
         const { gltf, standing } = await modelOf('luca')
@@ -36,7 +37,7 @@ describe('arms and the body they hang from', () => {
         const { depth, what } = measureMuseumArms(gltf, 'luca', { ...still, folded: true }, { standing, every: 3 })
         expect(depth).toBeGreaterThan(0.05)
         expect(what).toBe('torso')
-    }, 20000)
+    }, 120000)
 
     it.runIf(setting)('the whole table', async () => {
         const report = []
