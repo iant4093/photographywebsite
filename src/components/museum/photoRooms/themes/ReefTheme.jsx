@@ -1858,6 +1858,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
 
 // The heavy ground cover, built in idle time once the theme has loaded.
 prebuildWhenIdle([
+    sandTexture, brassTexture, octopusMosaicTexture, brainTexture,
     // (The tank's three seen close; the rest from within the glass.)
     ...['tang', 'anthias', 'idol'].map(kind => () => prebuilt(`reef-swimmer:${kind}`, FISH[kind])), ...Object.keys(FAR_FISH).map(kind => () => prebuilt(`reef-swimmer:far-${kind}`, FAR_FISH[kind])), () => prebuilt('reef-swimmer:manta', mantaGeometry),
     () => prebuilt('reef-swimmer:turtle', turtleGeometry), () => prebuilt('reef-swimmer:shark', sharkGeometry),

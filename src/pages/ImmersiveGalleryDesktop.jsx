@@ -9,7 +9,7 @@ import * as THREE from 'three'
 import { imageHeaderSize } from '../utils/imageHeaderSize'
 import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
-import { MuseumPhotoRoom, preloadMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
+import { MuseumPhotoRoom, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
 import { boundGeometry, createMuseumRoundedBox } from '../utils/museumPlainGeometry'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -86,6 +86,7 @@ import { museumDemoCrowdCount } from '../utils/museumCrowdDemo'
 import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
+import MuseumRoomsAhead from '../components/museum/MuseumRoomsAhead'
 import MuseumStage from '../components/museum/MuseumStage'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
@@ -6473,6 +6474,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} /></Suspense>
                 </MuseumStage>
             </group>}
+            {albumWing && wing === albumWing && !trip && !touchMode && <MuseumRoomsAhead wing={albumWing} />}
             {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={!trip && !isMuseumPhotoRoom(wing)} requestFrames={requestMuseumFrames} />}
             {keptRoom && <group ref={keptRoomHolder} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
                 <Activity key={museumVisitorSpace(keptRoom)} mode={roomOnStage && roomOnStage === keptRoom ? 'visible' : 'hidden'}>
@@ -7034,7 +7036,7 @@ export default function ImmersiveGalleryDesktop() {
     // Looking at a print starts downloading the room it opens onto.
     useEffect(() => {
         if (focused?.isPrint && wing && !isMuseumPhotoRoom(wing)) {
-            void preloadMuseumPhotoTheme(museumPhotoThemeFor(wing.album.albumId, focused, developmentPhotoTheme).id)?.catch(() => {})
+            void wantMuseumPhotoTheme(museumPhotoThemeFor(wing.album.albumId, focused, developmentPhotoTheme).id)?.catch(() => {})
         }
     }, [focused, wing, developmentPhotoTheme])
     const crossPortal = useCallback(() => {

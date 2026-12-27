@@ -1769,7 +1769,7 @@ export default function ForestTheme({ world, theme, photo, quality, visible }) {
 
 prebuildWhenIdle([
     floorTexture, pathTexture, barkTexture, meadowTexture, fernTexture, deepWoodShapes, () => crownTexture(), () => boughTexture(SEASON.snow),
-    leafPicture, grassPicture, crownBall,
+    leafPicture, grassPicture, crownBall, logEndTexture, () => (SEASON.snow ? paleTexture('forest-fern', fernTexture()) : fernTexture()),
     () => { const theme = museumPhotoTheme('forest'); if (theme) prebuilt(`forest-ground:${theme.id}`, () => buildGround(theme)) },
     () => treelineTexture(...TREELINES.near),
     () => treelineTexture(...TREELINES.far),

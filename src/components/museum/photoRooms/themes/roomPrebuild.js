@@ -18,9 +18,18 @@ export function prebuilt(key, build) {
 const PATIENCE_MS = 6000
 const queue = []
 let running = false
+// A room's code has just loaded (museumPhotoThemeLoader): what it asked for is its own.
+export const claimPrebuilds = room => { for (const each of queue) each.room ??= room }
+// Whether any of them are still to be made.
+export const prebuildsLeft = room => queue.some(each => each.room === room)
+// Somebody stands at a photograph that opens on to it: its pieces before all others.
+export function preferPrebuilds(room) {
+    const own = queue.filter(each => each.room === room)
+    if (own.length) queue.splice(0, queue.length, ...own, ...queue.filter(each => each.room !== room))
+}
 export function prebuildWhenIdle(tasks) {
     if (typeof window === 'undefined') return
-    queue.unshift(...tasks)
+    queue.unshift(...tasks.map(task => ({ task, room: null })))
     if (running) return
     running = true
     const idle = window.requestIdleCallback
@@ -32,7 +41,7 @@ export function prebuildWhenIdle(tasks) {
             return
         }
         void museumStillMoment({ patience: PATIENCE_MS }).then(() => {
-            try { queue.shift()?.() } catch { /* built on demand instead */ }
+            try { queue.shift()?.task() } catch { /* built on demand instead */ }
             idle(next)
         })
     }

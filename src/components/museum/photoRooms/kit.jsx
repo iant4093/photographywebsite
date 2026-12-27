@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components -- A toolkit of scene parts and helpers shared by every theme. */
 /* eslint-disable react-hooks/immutability -- Shader uniforms are animated in place every frame. */
+import { prebuildWhenIdle } from './themes/roomPrebuild'
 import { ROOM_GUST, roomWindUniform } from './themes/roomWind'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
@@ -692,6 +693,9 @@ function portalGeometry() {
 }
 // Made with the first room, then shared.
 let portalCase = null
+const portalFrame = () => portalCase ??= { ...portalGeometry(), walnut: portalWood() }
+// (In every room: made once, ahead of the first.)
+prebuildWhenIdle([portalFrame])
 
 // The portal's name plate, sized to its text (see fitPlate): canvas pixels
 // per metre, so the lettering is equally sharp on every size of plate.
@@ -737,7 +741,7 @@ export function ExitPortal({ portal, label = 'Back to the album', colors = PORTA
     const plaque = useMemo(() => portalPlaque(label), [label])
     const [x, y, z] = portal.position
     const { width, height } = PORTAL_SIZE
-    const frame = useMemo(() => portalCase ??= { ...portalGeometry(), walnut: portalWood() }, [])
+    const frame = useMemo(() => portalFrame(), [])
     return <group position={[x, 0, z]} rotation={[0, portal.rotationY, 0]}>
         <group position={[0, y, 0]}>
             <mesh material={material} position={[0, 0, 0.02]}><planeGeometry args={[width, height]} /></mesh>

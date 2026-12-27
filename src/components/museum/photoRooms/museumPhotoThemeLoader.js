@@ -1,4 +1,5 @@
 import { lazy } from 'react'
+import { claimPrebuilds, preferPrebuilds } from './themes/roomPrebuild'
 
 // Each photo-room theme is its own chunk: a visitor downloads only the room
 // they step into (and starts that download while looking at the print).
@@ -33,11 +34,21 @@ export function preloadMuseumPhotoTheme(id) {
     void preloadMuseumPhotoRoom().catch(() => {})
     if (!loads.has(id)) {
         const promise = load()
+        promise.then(() => claimPrebuilds(id), () => {})
         // A failed download may be retried on the next visit.
         promise.catch(() => loads.delete(id))
         loads.set(id, promise)
     }
     return loads.get(id)
+}
+export const museumPhotoThemeKnown = id => loads.has(id)
+// As above, for the photograph somebody stands at: before those got ready ahead.
+export function wantMuseumPhotoTheme(id) {
+    const load = preloadMuseumPhotoTheme(id)
+    return load && load.then(module => {
+        preferPrebuilds(id)
+        return module
+    })
 }
 
 // Photo rooms still compiling and uploading before their first view: the

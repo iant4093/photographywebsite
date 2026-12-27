@@ -1,10 +1,11 @@
 import { startTransition, useEffect, useState } from 'react'
 import { buildMuseumPhotoRoom, isMuseumPhotoRoom } from '../../utils/museumPhotoRooms'
 import { museumStillMoment } from '../../utils/museumStill'
-import { preloadMuseumPhotoTheme } from './photoRooms/museumPhotoThemeLoader'
+import { wantMuseumPhotoTheme } from './photoRooms/museumPhotoThemeLoader'
+import { prebuildsLeft } from './photoRooms/themes/roomPrebuild'
 
 // How long a visitor looks at a print before its room is built behind the wall.
-export const MUSEUM_ROOM_REHEARSAL_DWELL_MS = 600
+export const MUSEUM_ROOM_REHEARSAL_DWELL_MS = 200
 
 // The photo room kept built, hidden, beside the album wing (MuseumScene draws
 // it inside a hidden <Activity>): the room of the print the visitor has been
@@ -28,8 +29,9 @@ export function useMuseumRoomRehearsal({ wing, trip, focused, override }) {
         const timer = window.setTimeout(() => {
             const next = buildMuseumPhotoRoom(album, print, override)
             // Mount it once its code is here, so the hidden build never waits on the network.
-            // And only behind somebody who has stopped: until then nothing is missing.
-            void Promise.resolve(preloadMuseumPhotoTheme(next.theme)).then(() => museumStillMoment({ cancelled: () => cancelled })).then(() => {
+            // On the way there already, if its large pieces are made (roomPrebuild) and
+            // the rest is quickly put together; else once they have stopped.
+            void Promise.resolve(wantMuseumPhotoTheme(next.theme)).then(() => museumStillMoment({ cancelled: () => cancelled, unless: () => !prebuildsLeft(next.theme) })).then(() => {
                 if (!cancelled) startTransition(() => setRoom(next))
             }, () => {})
         }, MUSEUM_ROOM_REHEARSAL_DWELL_MS)

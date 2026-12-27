@@ -115,8 +115,8 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
         // Once a frame until it says true. `line`: how much may be owed at once,
         // one while somebody looks or flies, and every frame is seen; two where
         // they are waiting for the room. `hurried`: they are, so shapes go up
-        // with their draws, whatever they weigh.
-        step({ line = 1, hurried = false } = {}) {
+        // with their draws, whatever they weigh. `light`: no new shaders now.
+        step({ line = 1, hurried = false, light = false } = {}) {
             if (pace.behind(line)) return false
             if (hurried) {
                 for (const texture of pictures.splice(0, 3)) gl.initTexture(texture)
@@ -149,7 +149,7 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
                 return false
             }
             draw ??= museumWarmDraw(scene, view, { gl, settled: linked, objects: dearestFirst(scene) })
-            const done = draw(gl)
+            const done = draw(gl, { light })
             if (draw.fresh) pace.mark()
             return done && !pictures.length
         },

@@ -904,5 +904,5 @@ export function SatelliteDish({ position, rotationY, env }) {
 
 // The heavier furniture and plant, built in idle time once this code has
 // loaded, ahead of the visit (the units' sizes as the room lays them out).
-prebuildWhenIdle([gardenParts, loungerParts, tableParts, () => planterParts(11), crateParts, palletParts, ventParts,
+prebuildWhenIdle([sprigPicture, gardenParts, loungerParts, tableParts, () => planterParts(11), crateParts, palletParts, ventParts,
     ...museumPhotoTheme('rooftop').obstacles.slice(1, 3).map(({ size: [width, , depth] }) => () => hvacParts(width, depth, Math.min(width, depth) * 0.38))])

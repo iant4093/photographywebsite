@@ -85,7 +85,9 @@ function cartoon(context, size) {
 export const octopusMosaicTexture = () => paintedTexture('reef-octopus-mosaic', 1024, (context, size, random) => {
     const plan = document.createElement('canvas')
     plan.width = plan.height = size / 2
-    const sketch = plan.getContext('2d')
+    // (Read right after: painted over on the graphics side, the page stood still for a
+    // fifth of a second until it came back.)
+    const sketch = plan.getContext('2d', { willReadFrequently: true })
     cartoon(sketch, plan.width)
     const { data } = sketch.getImageData(0, 0, plan.width, plan.height)
     context.clearRect(0, 0, size, size)

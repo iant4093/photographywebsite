@@ -5,13 +5,14 @@ let moved = -Infinity
 export const museumMoved = () => { moved = performance.now() }
 export const museumStandsStill = (ms = 150) => performance.now() - moved > ms
 
-// Resolves in the next such moment; `patience`: or after so long without one.
+// Resolves in the next such moment; `patience`: or after so long without one;
+// `unless`: or once there is no need to wait for it.
 const LOOK_MS = 60
-export function museumStillMoment({ ms, patience = Infinity, cancelled = () => false } = {}) {
+export function museumStillMoment({ ms, patience = Infinity, cancelled = () => false, unless = () => false } = {}) {
     const until = performance.now() + patience
     return new Promise(resolve => {
         const look = () => {
-            if (cancelled() || museumStandsStill(ms) || performance.now() > until) resolve()
+            if (cancelled() || unless() || museumStandsStill(ms) || performance.now() > until) resolve()
             else window.setTimeout(look, LOOK_MS)
         }
         look()

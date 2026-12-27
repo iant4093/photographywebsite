@@ -153,7 +153,9 @@ function strengthenReflections(scene, factor) {
 
 // How the last of a room is got ready (roomWarmer): in the passage every
 // frame is seen; once it only holds for the room, sooner is better.
-const FLYING = { line: 1 }
+// (A new shader holds the picture up for up to a tenth of a second: seen in the
+// flight, not once the camera rests before the photograph.)
+const FLYING = { line: 1, light: true }
 const WAITING = { line: 2, hurried: true }
 // The way out's own light. (One list for good: a fresh one at every render had its shader built again each time.)
 const PORTAL_COLORS = ['#2a3f66', '#b98a4e']
@@ -254,7 +256,12 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
             // looked at the print. Drawn as each shader links, while the rest
             // are still at it.
             let linked = false
-            const run = createRoomWarmer(gl, target, arrival, { shadows: () => shadows?.warm(gl, target) ?? true, linked: () => linked })
+            // A shader's first draw asks the graphics side for its uniforms, and the
+            // page stands still until that is through with what else it was given: so
+            // asking for more shaders waits for the one being made, but not the other
+            // way round (that would let nobody get started until all were asked for).
+            const [pace, links] = [createGraphicsPace(gl), createGraphicsPace(gl)]
+            const run = createRoomWarmer(gl, target, arrival, { shadows: () => shadows?.warm(gl, target) ?? true, linked: () => linked, pace })
             warmer.current = run
             // Painted textures rasterise off the main thread; each goes up once it has.
             for (const texture of museumSceneTextures(target)) {
@@ -263,8 +270,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
                     requestFrames(2)
                 })
             }
-            const links = createGraphicsPace(gl)
-            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => links.behind(flight.current.waiting ? 2 : 1) } }).then(() => {
+            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => pace.behind() || links.behind(flight.current.waiting ? 2 : 1) } }).then(() => {
                 // (All asked for: each is waited for as it comes to be drawn.)
                 linked = true
                 requestFrames(2)

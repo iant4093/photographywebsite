@@ -199,7 +199,8 @@ const scissor = new THREE.Vector4()
 // has linked, so no draw blocks on a compile still running in the background.
 // Lights are in every draw, so the programs match the real one. Returns a
 // step function: call it once per frame until it returns true. Where programs
-// link synchronously a step takes as many as fit in a few milliseconds.
+// link synchronously a step takes as many as fit in a few milliseconds. Called
+// with `light`, it leaves what would hold up the picture for another time.
 // `settled` says whether every program has been requested yet; `objects` draws
 // only those of the scene's.
 // How many steps in a row may find nothing that is ready: a shader that never
@@ -234,7 +235,8 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
         return left
     }
     // The next objects to draw: up to the step's share of programs not drawn before, and of new pictures.
-    const take = renderer => {
+    // `light`: only what is drawn with programs there already.
+    const take = (renderer, light) => {
         const batch = []
         const rest = []
         let fresh = 0
@@ -248,7 +250,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             const programs = programsOf(renderer, object)
             const ready = programs.every(program => (program ? program.isReady?.() ?? true : settled()))
             const added = programs.filter(program => !drawn.has(program ?? object.material) && !(program && built.has(program))).length
-            if (!ready || (added && fresh + added > programsPerStep && fresh)) {
+            if (!ready || (added && (light || (fresh + added > programsPerStep && fresh)))) {
                 rest.push(object)
                 continue
             }
@@ -273,7 +275,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
         step.sent = texels > TEXELS_PER_STEP / 4
         return batch
     }
-    const step = renderer => {
+    const step = (renderer, { light = false } = {}) => {
         if (finished) return true
         const started = now()
         const layers = camera.layers.mask
@@ -289,7 +291,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             // own, leaving the rest to be built for a world without any.
             lights.forEach(light => light.layers.enable(WARM_LAYER))
             do {
-                const batch = take(renderer)
+                const batch = take(renderer, light)
                 if (!batch.length) break
                 drew += batch.length
                 const culled = batch.map(object => object.frustumCulled)
@@ -312,6 +314,7 @@ export function museumWarmDraw(root, camera, { programsPerStep = 1, objectsPerSt
             renderer.setScissor(scissor)
             renderer.setScissorTest(scissorTest)
         }
+        if (light) return false
         idle = drew ? 0 : idle + 1
         if ((waiting.length || !settled()) && idle < PATIENCE) return false
         finish()

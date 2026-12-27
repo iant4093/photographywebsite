@@ -1715,7 +1715,7 @@ export default function ZenTheme({ world, theme, photo, quality, visible }) {
 
 // Built in idle time while the visitor is still on the other side of the
 // print (this module is fetched ahead, on the approach).
-prebuildWhenIdle([...(museumSeason().snow ? ['field', 'solid', 'prints', 'lights'].map(piece => () => winterOf(museumPhotoTheme('zen'), likelyRoomQuality())[piece]()) : []), sandTexture, groveTexture, stoneTexture, woodTexture, () => zenStones(museumPhotoTheme('zen'), museumSeason().snow),
+prebuildWhenIdle([...(museumSeason().snow ? ['field', 'solid', 'prints', 'lights'].map(piece => () => winterOf(museumPhotoTheme('zen'), likelyRoomQuality())[piece]()) : []), mossTexture, zenBarkTexture, blossomPicture, maplePicture, sandTexture, groveTexture, stoneTexture, woodTexture, () => zenStones(museumPhotoTheme('zen'), museumSeason().snow),
     ...[[buildBamboo, 'bamboo'], [buildTrees, 'trees']].map(([build, key]) => () => {
         const theme = museumPhotoTheme('zen')
         prebuilt(`zen-${key}:${theme.id}:${likelyRoomQuality()}`, () => build(theme, likelyRoomQuality()))

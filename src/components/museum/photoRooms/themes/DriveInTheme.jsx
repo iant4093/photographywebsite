@@ -1156,7 +1156,7 @@ export default function DriveInTheme({ world, theme, photo, quality, visible }) 
 const DRIVE_IN = museumPhotoTheme('drive-in')
 const parkedCars = obstacles => obstacles.filter(obstacle => obstacle.car)
 const lotCars = cars => cars.map(car => ({ x: car.position[0], z: car.position[2], rotationY: car.rotationY }))
-prebuildWhenIdle([treeShapes, lotTexture, grassTexture, stuccoTexture, woodTexture,
+prebuildWhenIdle([treeShapes, () => boughTexture(SEASON.snow), hillWoods, screenPanelTexture, lotTexture, grassTexture, stuccoTexture, woodTexture,
     () => lotDetailTexture(lotCars(parkedCars(DRIVE_IN.obstacles)), PUDDLES)])
 prebuildDriveInWinter(PUDDLES)
 prebuildSeason('drive-in', () => driveInSeason(likelyRoomQuality()))

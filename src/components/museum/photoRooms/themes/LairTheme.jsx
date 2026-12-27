@@ -27,7 +27,7 @@ import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
 import { CONSOLE_TILE, consoleTexture, MONITOR } from './LairScreens'
 import { StaticBatch } from './LairReefBatch'
 import { wrapped } from './LairReefShapes'
-import { bezelGeometry, deskBackParts, deskDetails, deskGeometry, deskSlope, drumGeometry, keyboardTexture, onDesk, rackParts, torpedoFittings, torpedoHull, torpedoTexture } from './LairShapes'
+import { bezelGeometry, deskBackParts, deskDetails, deskGeometry, deskSlope, drabTexture, drumGeometry, keyboardTexture, leatherTexture, onDesk, rackParts, torpedoFittings, torpedoHull, torpedoTexture } from './LairShapes'
 
 // The Island Lair: a command deck carved into a volcano. A curved wall of
 // monitors fills the far end; the photo takes the great centre screen. Lava
@@ -1979,4 +1979,4 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
 }
 
 // (The big painted sheets too: they are drawn on the main thread.)
-prebuildWhenIdle([rockTexture, deckTexture, deckMarksTexture, () => prebuilt('lair-cave', caveGeometries), () => prebuilt('lair-lava:true', () => lavaGeometry(true))])
+prebuildWhenIdle([rockTexture, deckTexture, deckMarksTexture, hazardTexture, panelTexture, concreteTexture, blastDoorTexture, rocketTexture, leatherTexture, drabTexture, torpedoTexture, () => prebuilt('lair-cave', caveGeometries), () => prebuilt('lair-lava:true', () => lavaGeometry(true))])
