@@ -90,7 +90,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
         thigh: bones[side + 'UpLeg'], knee: bones[side + 'Leg'], foot: bones[side + 'Foot'], toe: bones[side + 'ToeBase'],
         sign: 1, length: 1,
         // Standing: the ankle and sole in the rig, the way to the ball of the foot, and which way it points.
-        restAnkle: new Vector3(), restSole: new Quaternion(), restToe: new Vector3(), restHeading: 0,
+        restAnkle: new Vector3(), restSole: new Quaternion(), restToe: new Vector3(), restBall: new Vector3(), restHeading: 0,
         // This frame's pose: ankle in the rig and on the gallery's floor, the ball, its heading.
         ankle: new Vector3(), ball: new Vector3(), wanted: new Vector3(), wantedBall: new Vector3(), heading: 0, sole: new Quaternion(), plane: new Vector3(),
         // Where a step should land, seen from a body that is about to stop.
@@ -124,6 +124,7 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             pose.position(foot.toe, foot.restToe).sub(foot.restAnkle)
             foot.restHeading = Math.atan2(foot.restToe.x, foot.restToe.z)
             foot.fromRest = foot.restSole.clone().invert()
+            foot.restBall.copy(foot.restToe)
             foot.restToe.applyAxisAngle(up, -foot.restHeading)
             foot.length = pose.position(foot.thigh).distanceTo(pose.position(foot.knee)) + pose.position(foot.knee).distanceTo(foot.restAnkle)
         }
@@ -184,6 +185,9 @@ export function createMuseumAvatarSteps(scene, pose, bones, standScale, { seed =
             // Set down flat, not rolled from heel to toe.
             turn.setFromAxisAngle(up, pointing(foot) - foot.restHeading).multiply(foot.restSole)
             foot.sole.slerp(turn, 0.75 * Math.abs(sine) * own)
+            // (And so the ball of it is somewhere else: held by where it was, the
+            // shoe crept along the floor under it.)
+            foot.ball.copy(foot.restBall).applyQuaternion(turn.copy(foot.sole).multiply(foot.fromRest)).add(foot.ankle)
         }
         foot.wanted.copy(foot.ankle).applyMatrix4(scene.matrixWorld)
         foot.wantedBall.copy(foot.ball).applyMatrix4(scene.matrixWorld)

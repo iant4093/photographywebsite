@@ -175,6 +175,8 @@ export function createMuseumClothMotion(scene, bones, { seed = 0 } = {}) {
     mesh.material = worn.clone()
     // (A copy forgets how the cloth itself was finished: museumAvatarLook.)
     mesh.material.onBeforeCompile = worn.onBeforeCompile
+    // (Copied, the light of their phone would be a dead number, and lighting it an error.)
+    mesh.material.userData.screenGlow = worn.userData.screenGlow
     sway(mesh.material, uniforms)
     wearOneShader(mesh.material, 'museum-cloth-sway', museumMorphs(mesh.geometry))
     // Lets development checks read the live swing.

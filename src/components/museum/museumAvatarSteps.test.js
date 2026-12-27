@@ -1,4 +1,4 @@
-import { Bone, Group, Vector3 } from 'three'
+import { Bone, Group, Quaternion, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { createMuseumPoseChange } from './museumAvatarChange'
 import { createMuseumAvatarPose, museumTorsoBones } from './museumAvatarPose'
@@ -100,6 +100,42 @@ describe('planted feet', () => {
             })
         }
     }
+
+    it('do not creep along under a flattened sole, stepping sideways while the clip rolls onto the toes', () => {
+        const rigged = rig()
+        const { root, scene, bones, pose } = rigged
+        const steps = createMuseumAvatarSteps(scene, pose, bones, 1)
+        const pace = strider(rigged, 1)
+        const rest = ['Left', 'Right'].map(side => pose.orientation(bones[side + 'Foot']))
+        const floor = at(bones.LeftToeBase).y
+        const previous = []
+        let crept = 0
+        let stood = 0
+        for (let frame = 0; frame < 240; frame += 1) {
+            root.position.x += 1.4 / 60
+            const cycle = frame / 60 * 1.4
+            steps.clear()
+            pace(cycle)
+            // The heel comes up over the second half of each stance.
+            ;['Left', 'Right'].forEach((side, index) => {
+                const p = (cycle + index / 2) % 1
+                const peel = p > .25 && p < .5 ? (p - .25) * 2.4 : 0
+                pose.setOrientation(bones[side + 'Foot'], new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), peel).multiply(rest[index]))
+            })
+            steps.update(1 / 60, 1, { standing: 0, vx: 1.4, cycle, slide: Math.PI / 2 })
+            root.updateMatrixWorld(true)
+            ;[at(bones.LeftToeBase), at(bones.RightToeBase)].forEach((ball, index) => {
+                const last = previous[index]
+                if (frame > 60 && last && ball.y < floor + .012 && last.y < floor + .012) {
+                    stood += 1
+                    crept = Math.max(crept, Math.hypot(ball.x - last.x, ball.z - last.z) * 60)
+                }
+                previous[index] = ball
+            })
+        }
+        expect(stood).toBeGreaterThan(40)
+        expect(crept).toBeLessThan(.06)
+    })
 
     it('stay where they land round a bend, and through a stop with one step in front', () => {
         const rigged = rig()

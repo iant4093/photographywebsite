@@ -92,3 +92,26 @@ export function catVisitSpot(gx, gz, from, seconds, out = {}) {
     out.rubbing = seconds > looks + 0.6 && rubbing < 1
     return out
 }
+
+// How it makes up for a visit: at most this much quicker on its feet (a trot),
+// this much where it is busy (by the desk). Later than `patient` (s) it goes up
+// to nobody else. `up`: the seconds a rest cannot do without, once it has sat
+// down, lain down, or only just arrived.
+export const CAT_LATE = Object.freeze({ trot: 1, busy: 0.25, patient: 6, up: Object.freeze({ sitting: 2.1, lying: 5.8, arrived: 0.9 }) })
+
+// How far behind its round the cat is (s), a frame later. `where` is what it
+// would be doing there (museumCatAt), `away` that it is minding somebody instead.
+export function catLateness(late, where, delta, away) {
+    const { up } = CAT_LATE
+    // (By the desk it may be after the pen, which takes as long as it takes.)
+    const busy = where?.busy ?? where?.desk
+    const resting = where && !where.moving && !busy
+    // At a stop of its round it would only have sat there: that much is free.
+    const spare = !resting ? 0 : Math.max(0, where.remaining - (where.elapsed < 1.4 ? up.arrived : where.pose === 'loaf' || where.pose === 'roll' ? up.lying : up.sitting))
+    if (away) return spare > delta ? late : late + delta
+    if (!(late > 0)) return 0
+    // Behind time, it does without the rest of a rest, and then trots.
+    const left = late - Math.min(late, spare)
+    const hurry = busy ? CAT_LATE.busy : CAT_LATE.trot * Math.min(1, 0.2 + left / 2.5)
+    return Math.max(0, left - delta * hurry)
+}
