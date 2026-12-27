@@ -41,7 +41,8 @@ const unpack = () => new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false, toneMapped: false,
 })
 
-// { texture, ready, dispose }: a place for the reflections, and when they are there.
+// { texture, ready, giveUp, dispose }: a place for the reflections, when they are
+// there (or will not be), and a way to stop waiting for them.
 export function createMuseumReflections(gl) {
     const [width, height] = MUSEUM_REFLECTIONS_SIZE
     const target = new THREE.WebGLRenderTarget(width, height, {
@@ -64,7 +65,9 @@ export function createMuseumReflections(gl) {
     }
     // Its shader is asked for with everybody else's, and built beside them.
     const built = into(() => gl.compileAsync(quad._mesh, new THREE.Camera()))
-    const ready = Promise.all([loadMuseumReflections(), built]).then(([texture]) => {
+    let giveUp
+    const given = new Promise((_, reject) => { giveUp = () => reject(new Error('The reflections are too long in coming')) })
+    const filled = Promise.all([loadMuseumReflections(), built]).then(([texture]) => {
         if (disposed) return
         quad.material.uniforms.picture.value = texture
         into(() => quad.render(gl))
@@ -72,7 +75,15 @@ export function createMuseumReflections(gl) {
         quad.material.dispose()
         quad.dispose()
     })
-    return { texture: target.texture, ready, dispose() { disposed = true; target.dispose() } }
+    return {
+        texture: target.texture, ready: Promise.race([filled, given]), giveUp,
+        dispose() {
+            disposed = true
+            target.dispose()
+            quad.material.dispose()
+            quad.dispose()
+        },
+    }
 }
 
 // The same, made here and now: what the picture is taken from, and what there

@@ -3,8 +3,9 @@
 `prepare_gallery_materials.py` produces the 3D gallery's wood, plaster, brass,
 ceramic and textile texture maps. The wood maps are matching CC0 scans from
 Poly Haven; the other maps are generated procedurally by the script. The
-script runs offline and writes only these files to
-`public/assets/museum/textures/`. It does not modify photographs or the
+script runs offline and writes the masters into `masters/` in its source
+folder; `compress_gallery_materials.mjs` makes the files the site delivers, in
+`public/assets/museum/textures/`, from those. Neither touches photographs or the
 authored wallpaper.
 
 Requirements: Python and Pillow. Pillow is pinned to 13.0.0 in
@@ -15,6 +16,7 @@ committed files.
 ```sh
 python scripts/materials/prepare_gallery_materials.py
 python scripts/materials/prepare_gallery_materials.py --check
+node scripts/materials/compress_gallery_materials.mjs /tmp/museum-material-sources/masters
 ```
 
 The first command downloads any missing source JPEGs into a
@@ -63,31 +65,31 @@ and capped anisotropy for distant detail.
 
 ## Size and checks
 
-The twelve delivery files total 771,482 bytes (0.74 MiB). They replace the
-previous 512² Wood Floor set (about 100 KiB) and White Plaster 02 set (about
-150 KiB). The script's conservative RGBA8-plus-mipmaps estimate is 24 MiB of
-texture memory, about 16 MiB more than the replaced 512² floor and plaster
-maps, assuming textures are shared across repeated materials. The replaced
-files are no longer in the frontend build. Frontend deploys upload without
-deleting, so the old CDN objects remain available to older cached clients.
+The twelve delivery files total 360,356 bytes (0.34 MiB); until 26 December 2026
+they were 771,482. The colours are as the script makes them. The rest is data, and
+is delivered as WebP:
 
-The fine-plaster normal map is a 512² quality-92 JPEG with 4:4:4 sampling, at
-67,352 bytes. That is 151,681 bytes smaller than the PNG it replaced. Its
-decoded per-channel RMS error against the lossless analytic normal field is
-2.37/1.66/1.07 out of 255, about 0.26 degrees RMS angular error at a normal
-strength of 0.2. The other generated maps are lossless PNG.
+- Roughness at quality 75 to 85. Each pixel is off by 0.4 to 1.0 % of the full
+  range on average.
+- Relief at quality 88. WebP halves the resolution of two of a normal map's three
+  channels, which is why these were JPEG and PNG before. But the relief is small
+  to begin with (0.7 to 2.1 degrees), and the gallery uses it at a fifth to a third
+  of its strength: what is lost turns a surface by about half a degree at most.
+  The woven cloth's (3 degrees) is near-lossless instead.
 
-`--check` verifies:
+Seven close views, floor, joinery, plaster, brass and cloth at shallow angles,
+rendered with the old files and the new, differ by nothing one can see (peak
+signal to noise over 50 dB wherever nothing moved).
+
+The replaced files are no longer in the frontend build. Frontend deploys upload
+without deleting, so the old CDN objects remain available to older cached clients.
+Changed files get a new name, because the site's asset cache is immutable.
+
+`prepare_gallery_materials.py --check` verifies the masters:
 
 - image dimensions, and that no file embeds an ICC profile;
 - normal-map channel means and unit length;
 - identical seam samples on the generated PNG maps;
 - the plaster normal JPEG's sampling, RMS error and seam error against the
   analytic field, and its size (under 70 KiB);
-- a total download under 1 MiB;
-- a texture-memory estimate under 26 MiB.
-
-All channels of a scanned material go through the same resize, and every JPEG
-is saved without chroma subsampling. The floor's color and roughness and the
-walnut's color are WebP, about a quarter smaller; normal maps are not, because
-WebP halves the resolution of two of their three channels.
+- a total under 1 MiB, and a texture-memory estimate under 26 MiB.

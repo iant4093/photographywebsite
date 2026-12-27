@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { developmentMuseumFixtureAlbums } from './museumFixtureAlbums'
 import { createMuseumHallDamask, createMuseumHallPlaster, museumHallStretches } from './museumHallWalls'
 import { buildMuseumCatalog, buildMuseumLayout, MUSEUM_DIMENSIONS } from './museumLayout'
+
+afterEach(() => vi.restoreAllMocks())
 
 describe.each(['one', 'names', 'archive', 'many'])('the walls of a hall (%s)', (variant) => {
     const layout = buildMuseumLayout(buildMuseumCatalog(developmentMuseumFixtureAlbums(variant)))
@@ -33,6 +35,8 @@ describe.each(['one', 'names', 'archive', 'many'])('the walls of a hall (%s)', (
         // Nothing of it is drawn where none of it can be seen, and it is plainer from afar.
         show({ x: 0, z: 1000 })
         expect(geometry.drawRange.count).toBeLessThan(near)
+        // (What is out of sight is put away twice a second.)
+        vi.spyOn(performance, 'now').mockReturnValue(1e6)
         show({ x: 0, z: 10 }, true, { hides: () => true })
         expect(geometry.drawRange.count).toBe(0)
         const plaster = createMuseumHallPlaster(stretches, layout.hallBackZ)

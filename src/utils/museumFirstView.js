@@ -12,7 +12,8 @@ export function museumFirstView(scene, camera, panel = null) {
     const visit = (object, visible) => {
         const seen = visible && object.visible
         if (object.isMesh || object.isPoints || object.isLine || object.isSprite) {
-            const where = !seen ? 'hidden' : object.frustumCulled && !frustum.intersectsObject(object) ? 'behind' : under?.(object) ? 'covered' : 'shown'
+            // (What is never culled finds its place in the first frame: where it is now says nothing.)
+            const where = !seen ? 'hidden' : !object.frustumCulled ? 'shown' : !frustum.intersectsObject(object) ? 'behind' : under?.(object) ? 'covered' : 'shown'
             view[where].push(object)
         }
         for (const child of object.children) visit(child, seen)

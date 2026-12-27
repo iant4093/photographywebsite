@@ -228,7 +228,8 @@ function EnvironmentLighting({ intensity = 0.22 }) {
         const previousIntensity = scene.environmentIntensity
         let current = createMuseumReflections(gl)
         let gone = false
-        // The start screen waits for this (MuseumFrameDriver).
+        // The start screen waits for this (MuseumFrameDriver), but not for good.
+        current.texture.userData.giveUp = current.giveUp
         current.texture.userData.ready = current.ready.catch(() => {
             if (gone) return
             current.dispose()
@@ -1261,12 +1262,24 @@ export function InstancedWallSconces({ placements, sight = null }) {
 // Fetched along with this file, not when first shown: that is in the first view.
 const seasonDecor = import('./MuseumSeasonDecor')
 const festiveDecor = import('./MuseumFestiveDecor')
-// (Whoever shows them hears of it if they fail.)
-Promise.all([seasonDecor, festiveDecor]).catch(() => {})
-const MuseumFestiveDecor = lazy(() => festiveDecor)
-const MuseumRoomGarlands = lazy(() => seasonDecor.then(module => ({ default: module.MuseumRoomGarlands })))
-const MuseumHallGarlands = lazy(() => seasonDecor.then(module => ({ default: module.MuseumHallGarlands })))
-const MuseumWingGarlands = lazy(() => seasonDecor.then(module => ({ default: module.MuseumWingGarlands })))
+// Once here they are used as they are: a lazy component is never there on its
+// first render, even with its file loaded, and the star in the vault then came up
+// a moment after the start screen.
+function soon(file, name) {
+    let loaded = null
+    const here = file.then(module => { loaded = module[name] })
+    // (Whoever shows it hears of it if it fails.)
+    here.catch(() => {})
+    const Late = lazy(() => here.then(() => ({ default: loaded })))
+    return function Soon(props) {
+        const [Shown] = useState(() => loaded ?? Late)
+        return <Shown {...props} />
+    }
+}
+const MuseumFestiveDecor = soon(festiveDecor, 'default')
+const MuseumRoomGarlands = soon(seasonDecor, 'MuseumRoomGarlands')
+const MuseumHallGarlands = soon(seasonDecor, 'MuseumHallGarlands')
+const MuseumWingGarlands = soon(seasonDecor, 'MuseumWingGarlands')
 const garlandLook = () => {
     const { season, festive } = museumSeason()
     return festive ? 'festive' : season

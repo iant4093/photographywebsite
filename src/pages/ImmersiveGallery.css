@@ -34,6 +34,23 @@
   pointer-events: none;
 }
 
+/* Its words go the moment the start panel is there: only the dark fades, or the
+   two titles stood over each other. */
+.museum-loading--leaving > * {
+  visibility: hidden;
+}
+
+/* The site gives everything a very short transition when motion is reduced, and
+   whether something is seen then reached what is inside it a frame later at each
+   level: the hall without the panel, the panel without its words. */
+@media (prefers-reduced-motion: reduce) {
+  .museum-entry-panel,
+  .museum-entry-panel *,
+  .museum-loading--scene * {
+    transition-property: none;
+  }
+}
+
 .museum-loading--scene h1 {
   margin-bottom: 0.8rem;
 }
