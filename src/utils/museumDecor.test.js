@@ -360,6 +360,21 @@ describe('distributed gallery displays', () => {
         }
     })
 
+    it('cuts a part once and moves only its own copy', () => {
+        const part = { shape: 'box', position: [1, 2, 3], size: [1, 0.5, 0.2], rotation: [0, 0.4, 0], color: '#886644', surface: 'wood' }
+        const arrays = geometry => Object.fromEntries(Object.entries(geometry.attributes).map(([name, { array }]) => [name, Array.from(array)]))
+        const first = createMuseumDisplayPartGeometry(part)
+        const before = arrays(first)
+        const other = createMuseumDisplayPartGeometry({ ...part, position: [-4, 0, 9], rotation: [0, -1, 0] })
+        expect(arrays(first)).toEqual(before)
+        expect(arrays(createMuseumDisplayPartGeometry(part))).toEqual(before)
+        expect(arrays(other).position).not.toEqual(before.position)
+        // Another size, colour or finish is another part.
+        expect(arrays(createMuseumDisplayPartGeometry({ ...part, color: '#112233' })).color).not.toEqual(before.color)
+        expect(arrays(createMuseumDisplayPartGeometry({ ...part, size: [2, 0.5, 0.2] })).uv).not.toEqual(before.uv)
+        expect(arrays(createMuseumDisplayPartGeometry({ ...part, roughness: 0.11 })).museumRoughness[0]).toBeCloseTo(0.11)
+    })
+
     it('projects metre-scale grain before transforming display casework', () => {
         for (const shape of ['box', 'chamfer']) {
             const part = { shape, position: [0, 0, 0], size: [1.8, 0.1, 0.6], rotation: [0, 0, 0], color: '#ffffff' }

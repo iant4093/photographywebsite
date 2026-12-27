@@ -47,6 +47,18 @@ describe('museumWarmDraw', () => {
         expect(scene.children.every(object => object.layers.mask === 1 && object.frustumCulled) && camera.layers.mask === 1).toBe(true)
     })
 
+    it('draws only with programs that are there already while asked to go lightly', () => {
+        const { scene, camera, gl } = room()
+        const step = museumWarmDraw(scene, camera, { gl })
+        expect(step(gl)).toBe(false)
+        scene.add(Object.assign(new THREE.Mesh(undefined, scene.children[1].material), { name: 'late' }))
+        for (let frame = 0; frame < 400; frame += 1) expect(step(gl, { light: true })).toBe(false)
+        expect(gl.drawn).toEqual([['m0', 'm3', 'm6']])
+        // (Nor has all that waiting used up its patience.)
+        expect([step(gl), step(gl)]).toEqual([false, true])
+        expect(gl.drawn.slice(1)).toEqual([['m1', 'm4'], ['m2', 'm5']])
+    })
+
     it('leaves an object until its program has linked, and waits for programs still to come', () => {
         const { scene, camera, gl, program } = room()
         program(0).ready = false
