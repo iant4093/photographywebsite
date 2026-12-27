@@ -1048,6 +1048,45 @@
 
 .museum-experience--touch .museum-wheelchair-hud { bottom: 215px; }
 
+/* The name of the place, while its room is built behind the photograph. It comes
+   after a third of a second: mostly the room is there before. */
+.museum-stepping-into {
+  position: fixed;
+  z-index: 24;
+  right: 0;
+  bottom: 14vh;
+  left: 0;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+  color: #f6eedf;
+  text-align: center;
+  text-shadow: 0 0 1.4rem rgba(8, 6, 4, 0.85), 0 1px 0.35rem rgba(8, 6, 4, 0.7);
+  pointer-events: none;
+  animation: museum-stepping-into 420ms 340ms ease-out both;
+}
+
+.museum-stepping-into[data-leaving='true'] {
+  opacity: 0;
+  animation: none;
+  transition: opacity 180ms ease-in;
+}
+
+.museum-stepping-into span {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.museum-stepping-into strong {
+  font: 400 clamp(1.9rem, 4vw, 3.2rem)/1 var(--font-serif);
+}
+
+@keyframes museum-stepping-into {
+  from { opacity: 0; }
+}
+
 .museum-portal-veil {
   position: fixed;
   inset: 0;

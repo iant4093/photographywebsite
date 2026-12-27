@@ -6115,7 +6115,7 @@ function MuseumBaseLights({ touchMode, wing = false }) {
     )
 }
 
-const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onViewReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
+const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onRest, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onViewReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
     // Two world slots beside the gallery: the album wing, and a photo room
     // stepped into from one of its prints. Inside a photo room its album stays
     // mounted (hidden), so walking back out is instant and lands at the print.
@@ -6127,7 +6127,10 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // before the photograph, not beside the plunge.)
     const [restedAt, setRestedAt] = useState(null)
     const ahead = isMuseumPhotoRoom(trip?.destination) ? trip.destination : null
-    const onRest = useCallback(() => setRestedAt(ahead), [ahead])
+    const rest = useCallback(() => {
+        setRestedAt(ahead)
+        onRest(ahead)
+    }, [ahead, onRest])
     const photoWorld = isMuseumPhotoRoom(wing) ? wing : ahead && (restedAt === ahead || trip.phase !== 'jump' || museumPhotoRoomWarmup.ready.has(ahead)) ? ahead : null
     // The photo room in use, else the one kept built beside its album
     // (useMuseumRoomRehearsal). It mounts hidden, so React builds it at idle
@@ -6589,7 +6592,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             <MuseumSoundscape kind={!exploring ? null : wing ? (isMuseumPhotoRoom(wing) ? wing.theme : 'wing') : 'gallery'}
                 level={preferences.roomSoundVolume} />
             <MuseumFlashBursts active={!isMuseumPhotoRoom(wing)} />
-            <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onRest={onRest} onCross={onCross}
+            <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onRest={rest} onCross={onCross}
                 onReveal={localMultiplayer ? announceVisitorArrival : undefined} onArrive={onArrive}
                 view={thirdPerson} world={wing || layout} passableRoomIds={passableRoomIds} />
         </>
@@ -6706,6 +6709,8 @@ export default function ImmersiveGalleryDesktop() {
     const [approachPainting, setApproachPainting] = useState(null)
     const [wheelchairStatus, setWheelchairStatus] = useState({ riding: false, nearby: false })
     const [sceneReady, setSceneReady] = useState(false)
+    // The room being built while they rest before its photograph (museumPassagePace).
+    const [steppingInto, setSteppingInto] = useState(null)
     // Begun while what the start screen's panel covers was still being built (a
     // moment): `begin` then, off as soon as it is.
     const [beginning, setBeginning] = useState(false)
@@ -7206,6 +7211,7 @@ export default function ImmersiveGalleryDesktop() {
                         trip={trip}
                         portalBusy={portalBusy}
                         veil={veil}
+                        onRest={setSteppingInto}
                         onCross={crossPortal}
                         onArrive={finishPortal}
                         startAtPainting={startAtPainting}
@@ -7406,6 +7412,13 @@ export default function ImmersiveGalleryDesktop() {
                             </label>
                         </div>
                     </details>
+                </div>
+            )}
+            {/* (Only seen where it takes a moment: .museum-stepping-into.) */}
+            {trip && trip.destination && trip.destination === steppingInto && (
+                <div className="museum-stepping-into" data-leaving={trip.phase !== 'jump'} role="status">
+                    <span>Stepping into</span>
+                    <strong>{museumPhotoTheme(steppingInto.theme).name}</strong>
                 </div>
             )}
             {loadingAlbum && (
