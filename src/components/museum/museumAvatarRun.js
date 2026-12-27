@@ -70,8 +70,13 @@ export const MUSEUM_AVATAR_RUN = Object.freeze({
     elbow: Math.PI / 2 - 0.12,
     elbowSwing: 0.2,
     elbowLag: 0.07,
-    // How far the forearm crosses toward the body, more in front than behind.
-    across: [0.22, 0.14],
+    // How far the forearm crosses toward the body: in front, and hardly behind,
+    // where the hand passes the hip pocket and not the navel.
+    across: [0.15, 0.21],
+    // How far out the elbow is carried, for a body as slim as an arm; each body
+    // adds what it needs behind (museumRunRoom), with so much to spare (m).
+    out: 0.14,
+    spare: 0.016,
     // Collarbone drawn forward and lifted with the arm (radians).
     clavicle: [0.15, 0.06],
     // Relaxed wrists: a slight droop that trails the forearm's swing.
@@ -121,7 +126,7 @@ export const MUSEUM_AVATAR_JOG = Object.freeze({
     elbow: Math.PI / 2 + 0.06,
     elbowSwing: 0.34,
     elbowLag: 0.06,
-    across: [0.2, 0.15],
+    across: [0.14, 0.2],
     clavicle: [0.1, 0.035],
     wrist: [0.18, 0.3, 0.15],
     curl: [0.42, 0.62, 0.34],
@@ -320,6 +325,12 @@ export function museumRunArm(local, { swing, elbow = 0, width = 1 } = {}, out = 
     return out
 }
 
+// Behind, an arm goes out as well as back: share of the room its body needs, by
+// how far through the swing it is (-1 back, +1 in front).
+export function museumRunRoom(s) {
+    return 0.12 + 0.88 * smoothstep(-s, -0.75, 0.45)
+}
+
 const built = new Map([[MUSEUM_AVATAR_RUN, new WeakMap()], [MUSEUM_AVATAR_JOG, new WeakMap()]])
 
 function jointTurn(pose, bone) {
@@ -341,7 +352,7 @@ function jointTurn(pose, bone) {
 // the seed's. `floor` and `standScale` as in the avatar rig. Leaves the mixer as it found
 // it. `config` is the gait: the run or the jog. Returns the clip, how many
 // strides it holds and the metres one covers.
-export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed = 0, character = null, config = MUSEUM_AVATAR_RUN }) {
+export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed = 0, character = null, config = MUSEUM_AVATAR_RUN, guard = null }) {
     const source = walk.getClip()
     const known = built.get(config)
     if (known.has(source)) return known.get(source)
@@ -430,11 +441,10 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     const leanTotal = (config.pelvisPitch + config.lean[0] + config.lean[1] + config.lean[2]) * traits.lean
     const twist = (config.chestTwist + config.pelvisTwist) * traits.twist
     const count = config.cycles * config.samples
-    for (let index = 0; index <= count; index += 1) {
-        // Phase over the whole loop (0..cycles) and within the stride (0..1).
-        const loop = index / config.samples
+    // `loop`: strides into the loop (0..cycles).
+    function poseAt(loop) {
+        // Phase within the stride (0..1).
         const phase = loop % 1
-        times.push(loop / gait.cadence)
         walk.time = phase * walkDuration
         mixer.update(0)
         // Slow waves over the loop: no stride repeats the one before exactly.
@@ -496,10 +506,12 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
             const s = -Math.cos(local)
             // The collarbone comes forward and up with the arm.
             limb.turnClavicle(0, -limb.sign * config.clavicle[0] * s, limb.sign * config.clavicle[1] * Math.max(0, s))
-            upper.set(limb.sign * 0.14 * traits.armWidth, -Math.cos(flex), Math.sin(flex)).normalize()
+            // Out behind by the room this body takes, the shoulder turning with it.
+            const room = limb.room * museumRunRoom(s)
+            upper.set(limb.sign * (config.out * traits.armWidth + room), -Math.cos(flex), Math.sin(flex)).normalize()
             // The forearm at the elbow's angle, forward and a little across the body.
             lower.set(0, upper.z, -upper.y).applyAxisAngle(side, elbow - Math.PI / 2)
-            lower.x = -limb.sign * across
+            lower.x = -limb.sign * (across - 0.75 * room)
             lower.normalize()
             pose.position(limb.arm, shoulder)
             target.copy(shoulder).addScaledVector(upper, limb.upper).addScaledVector(lower, limb.lower * 0.98)
@@ -510,6 +522,25 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
                 bone.quaternion.copy(rest).multiply(turn.setFromAxisAngle(axis, -sign * config.curl[joint] * (1 - config.curlPulse * s)))
             }
         })
+    }
+    // How far out this body wants its arms behind: found on itself, a stride at a time.
+    const depths = [0, 0]
+    for (const limb of arms) limb.room = 0
+    for (let pass = 0; guard?.available && pass < 4; pass += 1) {
+        const deepest = [-Infinity, -Infinity]
+        for (let index = 0; index < 14; index += 1) {
+            poseAt(index / 14)
+            guard.depths(depths)
+            depths.forEach((depth, which) => { deepest[which] = Math.max(deepest[which], depth) })
+        }
+        arms.forEach((limb, which) => {
+            const reach = (limb.upper + 0.75 * limb.lower) * standScale
+            limb.room = Math.min(0.62, Math.max(0, limb.room + 0.85 * (deepest[which] + config.spare) / reach))
+        })
+    }
+    for (let index = 0; index <= count; index += 1) {
+        times.push(index / config.samples / gait.cadence)
+        poseAt(index / config.samples)
         for (const entry of tracked) entry.values.push(...entry.bone.quaternion.toArray())
         hipsValues.push(hips.position.x, hips.position.y, hips.position.z)
     }
@@ -521,7 +552,7 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     mixer.update(0)
     const tracks = tracked.map(entry => new QuaternionKeyframeTrack(entry.name, times, entry.values))
     if (hipsTrack) tracks.push(new VectorKeyframeTrack(hipsTrack.name, times, hipsValues))
-    const result = { clip: new AnimationClip(config === MUSEUM_AVATAR_JOG ? 'Jog' : 'Run', config.cycles / gait.cadence, tracks), cycles: config.cycles, cycle: gait.cycle, traits }
+    const result = { clip: new AnimationClip(config === MUSEUM_AVATAR_JOG ? 'Jog' : 'Run', config.cycles / gait.cadence, tracks), cycles: config.cycles, cycle: gait.cycle, traits, room: arms.map(limb => limb.room) }
     known.set(source, result)
     return result
 }
