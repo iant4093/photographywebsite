@@ -1126,7 +1126,7 @@ export function stoneSurface(material, { scale = 1.6, cleft = 0.8, bump = 1, mos
                 vRockNormal = normalize(mat3(modelMatrix) * rockN);
             }`)
         shader.fragmentShader = shader.fragmentShader
-            .replace('void main() {', `${shader.fragmentShader.includes('float kitHash(') ? '' : GLSL_NOISE}\n${ROCK_PARS}\nvoid main() {`)
+            .replace('#include <clipping_planes_pars_fragment>', `#include <clipping_planes_pars_fragment>\n${shader.fragmentShader.includes('float kitHash(') ? '' : GLSL_NOISE}\n${ROCK_PARS}`)
             .replace('#include <color_fragment>', `#include <color_fragment>\n${ROCK_COLOR}`)
             .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * mix(1.12, 0.8, rockTone) + rockCleft * 0.15 + rockGrown * 0.2, 0.05, 1.0);')
             .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${ROCK_NORMAL}`)

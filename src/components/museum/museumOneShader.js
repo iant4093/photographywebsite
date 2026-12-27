@@ -43,7 +43,7 @@ const SHARED_SWITCHES = ['alphaToCoverage', 'alphaHash', 'premultipliedAlpha', '
 export function described(material, shared = false) {
     const { gl, scene } = page
     let bits = ''
-    if (shared) bits = `${material.alphaTest > 0 ? 1 : 0}${SHARED_SWITCHES.map(name => (material[name] && !(shared === 'flat' && name === 'toneMapped') ? 1 : 0)).join('')}s${material.side === THREE.BackSide ? 1 : 0}`
+    if (shared) bits = `${material.alphaTest > 0 ? 1 : 0}${SHARED_SWITCHES.map(name => (material[name] && !(shared === 'flat' && name === 'toneMapped') ? 1 : 0)).join('')}s${material.side === THREE.BackSide && shared !== 'flat' ? 1 : 0}`
     else {
         for (const name of PICTURES) bits += material[name] ? material[name].channel ?? 0 : '-'
         for (const name of AMOUNTS) bits += material[name] > 0 ? 1 : 0

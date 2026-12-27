@@ -94,6 +94,7 @@ function together(parts) {
 // A shape has sixteen places for what its corners carry; three's own take up to eight.
 const THREES = new Set(['position', 'normal', 'uv', 'instanceMatrix', 'instanceColor'])
 const places = attributes => [...attributes].reduce((sum, [name, text]) => sum + (THREES.has(name) ? 0 : text.startsWith('mat4') ? 4 : text.startsWith('mat3') ? 3 : 1), 0)
+const MOST = 14000
 const families = new Map()
 const signature = ({ vertexShader, fragmentShader, defines, toneMapped }) => `${vertexShader}\n#\n${fragmentShader}\n#\n${JSON.stringify(defines ?? {})}${toneMapped}`
 
@@ -147,8 +148,11 @@ export function shareOneEffect(scene) {
             } catch { continue }
             const fits = ({ attributes }) => [...own].every(([name, text]) => !attributes.has(name) || attributes.get(name) === text)
                 && places(new Map([...attributes, ...own])) <= (key[0] === 'i' ? 8 : 13)
-            let group = groups.find(fits)
-            if (!group) groups.push(group = { attributes: new Map(), members: [] })
+            // (Nor too many: what is built in one go, nothing else is drawn beside.)
+            const size = [...materials][0].fragmentShader.length
+            let group = groups.find(each => each.size + size < MOST && fits(each))
+            if (!group) groups.push(group = { attributes: new Map(), members: [], size: 0 })
+            group.size += size
             own.forEach((text, name) => group.attributes.set(name, text))
             group.members.push([key, materials])
         }
