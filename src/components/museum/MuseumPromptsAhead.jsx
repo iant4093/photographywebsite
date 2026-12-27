@@ -5,8 +5,9 @@ import { MUSEUM_EMOTE_SYMBOLS } from './museumEmoteSymbols'
 // picture. The first time there is some of a new kind (thin lines, a blur of what
 // is behind, small type), that builds shaders of its own, and the gallery stood
 // still for a sixth of a second as "Jump into …" came up at the first painting. So
-// one of each (the emote wheel's roundness and shadow as well) is painted, too faint to be seen, as soon as the hall is there: while
-// somebody still reads the start panel, or has only just set off.
+// one of each (and the emote wheel's roundness and shadow) is painted, too faint to
+// be seen, as soon as the hall is there: while somebody still reads the start panel,
+// or has only just set off.
 const SHOWN_MS = 1500
 let painted = false
 

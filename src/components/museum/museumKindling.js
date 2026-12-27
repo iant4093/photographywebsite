@@ -171,8 +171,9 @@ export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
     return ahead
 }
 
-// While somebody reads the start screen: what visitors wear, and what every photo room is made of. The
-// next room they look at, or step into, then only has its own specialities left.
+// While somebody reads the start screen: what visitors wear, and what every photo
+// room is made of. The next room they look at, or step into, then only has its own
+// specialities left.
 // Whoever sets off before that is given them where they stand still for a while,
 // far apart: each holds the picture up for a moment, which beside a print it
 // would do all the same.
