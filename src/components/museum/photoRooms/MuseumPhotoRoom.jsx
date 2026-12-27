@@ -203,7 +203,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         room.current.environment = scene.environment
         room.current.environmentIntensity = scene.environmentIntensity
         room.current.fog = scene.fog
-        shareRoomPrograms(room.current)
+        shareRoomPrograms(room.current, 'room')
     }, [scene])
     // Shown, the room is drawn as part of the page's scene, whose one
     // reflection map is all its metal and glass have to mirror: as strong as

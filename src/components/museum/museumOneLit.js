@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { described, lightAnywhere } from './museumOneShader'
-import { museumSurfaceFragment, museumSurfaceUniforms, museumSurfaceVertex } from './museumOneSurface'
+import { museumSurfaceBody, museumSurfaceFragment, museumSurfaceUniforms, museumSurfaceVertex } from './museumOneSurface'
 import { litParts, mixLit, onlyMoves } from './museumOneMix'
 import { museumTouch } from '../../utils/museumLayers'
 
@@ -25,6 +25,7 @@ const dot = colorSpace => {
     return texture
 }
 const dots = {}
+const PICTURES = new THREE.Vector4()
 const NONE = Object.freeze(new THREE.Vector2(0, 0))
 const dotFor = name => (name === 'map' || name === 'emissiveMap' ? dots.colour ??= dot(THREE.SRGBColorSpace) : dots.plain ??= dot(THREE.NoColorSpace))
 
@@ -33,13 +34,22 @@ const swap = (text, from, to) => {
     return text.replace(from, to)
 }
 // What a surface has none of is not worked out.
+const uvOf = name => `v${name[0].toUpperCase()}${name.slice(1)}Uv`
+// Which of these it has: ao, light of its own, metal, gloss.
+const hasOf = name => `museumPictures.${{ aoMap: 'x', emissiveMap: 'y', metalnessMap: 'z', roughnessMap: 'w' }[name]}`
 const SKIPS = {
     // (Facets are a matter of asking for them.)
     normal_fragment_begin: text => swap(text, 'normal *= faceDirection;', `normal *= faceDirection;
 		if ( museumFacets > 0.5 ) normal = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );`),
-    common: text => `${text}\nuniform float museumFacets;`,
+    common: text => `${text}\nuniform float museumFacets;\nuniform vec4 museumPictures;\n#ifndef USE_CLEARCOAT\nuniform float clearcoat;\nuniform float clearcoatRoughness;\n#endif`,
     normal_fragment_maps: text => swap(swap(text, 'vec3 mapN = texture2D( normalMap', 'if ( normalScale != vec2( 0.0 ) ) {\n\tvec3 mapN = texture2D( normalMap'),
         'normal = normalize( tbn * mapN );', 'normal = normalize( tbn * mapN );\n\t}'),
+    // One place on its picture for each point, not six the same: the rest are worked
+    // out from it where they are asked for.
+    uv_pars_fragment: () => `varying vec2 vMuseumUv;
+${DOTS.map(name => `uniform mat3 ${name}Transform;\n#define ${uvOf(name)} ( ( ${name}Transform * vec3( vMuseumUv, 1.0 ) ).xy )`).join('\n')}`,
+    ...Object.fromEntries([['aomap_fragment', 'aoMap'], ['emissivemap_fragment', 'emissiveMap'], ['metalnessmap_fragment', 'metalnessMap'], ['roughnessmap_fragment', 'roughnessMap']].map(([chunk, name]) => [chunk,
+        text => swap(text, `texture2D( ${name}, ${uvOf(name)} )`, `( ${hasOf(name)} > 0.5 ? texture2D( ${name}, ${uvOf(name)} ) : vec4( 1.0 ) )`)])),
     lights_fragment_maps: text => swap(text, 'clearcoatRadiance += getIBLRadiance(', 'if ( material.clearcoat > 0.0 ) clearcoatRadiance += getIBLRadiance('),
     lights_physical_pars_fragment: text => {
         const lacquer = swap(swap(swap(text, 'float dotNLcc = saturate(', 'if ( material.clearcoat > 0.0 ) {\n\t\tfloat dotNLcc = saturate('),
@@ -60,27 +70,67 @@ const LAMPS = /* glsl */`
 		if ( receiveShadow && sunShadow.shadowIntensity > 0.0 ) sunShade = getShadow( directionalShadowMap[ 0 ], sunShadow.shadowMapSize, sunShadow.shadowIntensity, sunShadow.shadowBias, sunShadow.shadowRadius, vDirectionalShadowCoord[ 0 ] );
 	}
 	#endif
-	for ( int lamp = 0; lamp < NUM_POINT_LIGHTS + NUM_SPOT_LIGHTS + NUM_DIR_LIGHTS; lamp ++ ) {
-		directLight.visible = false;
+	LAMPS_HERE
+		LAMP
+		if ( directLight.visible ) RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+	}
+`
+// (How many there are places for is fixed: told at the last moment, the chip cannot
+// lay its steps out beforehand, and a frame takes half as long again.)
+const LAMP = /* glsl */`directLight.visible = false;
+		#if NUM_POINT_LIGHTS > 0
 		if ( lamp < NUM_POINT_LIGHTS ) {
 			if ( pointLights[ lamp ].color != vec3( 0.0 ) ) getPointLightInfo( pointLights[ lamp ], geometryPosition, directLight );
-		} else if ( lamp < NUM_POINT_LIGHTS + NUM_SPOT_LIGHTS ) {
+		} else
+		#endif
+		if ( lamp < NUM_POINT_LIGHTS + NUM_SPOT_LIGHTS ) {
 			if ( spotLights[ lamp - NUM_POINT_LIGHTS ].color != vec3( 0.0 ) ) getSpotLightInfo( spotLights[ lamp - NUM_POINT_LIGHTS ], geometryPosition, directLight );
 		} else if ( directionalLights[ 0 ].color != vec3( 0.0 ) ) {
 			getDirectionalLightInfo( directionalLights[ 0 ], directLight );
 			directLight.color *= sunShade;
+		}`
+const lit = text => text.replace('LAMPS_HERE', 'for ( int lamp = 0; lamp < NUM_POINT_LIGHTS + NUM_SPOT_LIGHTS + NUM_DIR_LIGHTS; lamp ++ ) {').replace(/\bLAMP\b/, LAMP)
+// Lacquer, for all but the floor (which is all lacquer): three carries its sums
+// along beside every other one, and that costs what has none as well. Here it is
+// laid on at the end, the same, by what has some.
+const LACQUER = /* glsl */`
+	if ( clearcoat > 0.0 ) {
+		float coat = saturate( clearcoat );
+		float coatRoughness = min( max( clearcoatRoughness, 0.0525 ) + geometryRoughness, 1.0 );
+		vec3 coatLight = vec3( 0.0 );
+		LAMPS_HERE
+			LAMP
+			if ( ! directLight.visible ) continue;
+			vec3 between = normalize( directLight.direction + geometryViewDir );
+			float along = saturate( dot( nonPerturbedNormal, directLight.direction ) );
+			vec3 coatF = F_Schlick( vec3( 0.04 ), 1.0, saturate( dot( geometryViewDir, between ) ) );
+			float coatAlpha = pow2( coatRoughness );
+			coatLight += along * directLight.color * ( coatF * ( V_GGX_SmithCorrelated( coatAlpha, along, saturate( dot( nonPerturbedNormal, geometryViewDir ) ) ) * D_GGX( coatAlpha, saturate( dot( nonPerturbedNormal, between ) ) ) ) );
 		}
-		if ( directLight.visible ) RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+		vec3 coatMirror = getIBLRadiance( geometryViewDir, nonPerturbedNormal, coatRoughness ) * EnvironmentBRDF( nonPerturbedNormal, geometryViewDir, vec3( 0.04 ), 1.0, coatRoughness );
+		#ifdef USE_AOMAP
+			coatMirror *= ambientOcclusion;
+		#endif
+		vec3 coatOver = F_Schlick( vec3( 0.04 ), 1.0, saturate( dot( nonPerturbedNormal, geometryViewDir ) ) );
+		outgoingLight = outgoingLight * ( 1.0 - coat * coatOver ) + ( coatLight + coatMirror ) * coat;
 	}
 `
+function lacquerLast(fragmentShader) {
+    const from = fragmentShader.search(/#ifdef USE_CLEARCOAT\s+float dotNVcc/)
+    const to = fragmentShader.indexOf('#endif', from)
+    if (from < 0) throw new Error('One lit shader: three lays its lacquer on differently')
+    return `${fragmentShader.slice(0, from)}${lit(LACQUER)}${fragmentShader.slice(to + '#endif'.length)}`
+}
 SKIPS.lights_fragment_begin = text => {
     const from = text.indexOf(START)
     const to = text.lastIndexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 ) && defined( RE_Direct_RectArea )')
     if (from < 0 || to < from) throw new Error('One lit shader: three lays its lights out differently')
-    return `${text.slice(0, from + START.length)}\n${LAMPS}\n${text.slice(to)}`
+    return `${text.slice(0, from + START.length)}\n${lit(LAMPS)}\n${text.slice(to)}`
 }
 let skipping = null
 const skipped = () => (skipping ??= new Map(Object.entries(SKIPS).map(([name, edit]) => [name, edit(THREE.ShaderChunk[name])])))
+const CORNERS = { uv_pars_vertex: 'varying vec2 vMuseumUv;', uv_vertex: 'vMuseumUv = uv;' }
+const oneUv = vertexShader => Object.entries(CORNERS).reduce((text, [name, code]) => text.replace(`#include <${name}>`, code), vertexShader)
 const skipWhatIsNot = fragmentShader => [...skipped()].reduce((text, [name, code]) => text.replace(`#include <${name}>`, () => code), fragmentShader)
 const litChunk = name => skipped().get(name) ?? THREE.ShaderChunk[name]
 
@@ -94,11 +144,12 @@ export function litKind(object) {
 const plain = THREE.Material.prototype.onBeforeCompile
 export function canWearOneLit(material) {
     return Boolean(material?.isMeshStandardMaterial) && !material.isRawShaderMaterial && material.normalMapType === THREE.TangentSpaceNormalMap
-        && !material.wireframe && !RARE.some(name => material[name]) && !RARE_AMOUNTS.some(name => material[name] > 0)
+        && !material.wireframe && !DOTS.some(name => material[name]?.channel) && !RARE.some(name => material[name]) && !RARE_AMOUNTS.some(name => material[name] > 0)
 }
 
 const texts = new Map()
 const worn = new WeakSet()
+const before = new WeakMap()
 // Shapes that are moved alike have one half of a shader, whatever they are called.
 const corners = new Map()
 const cornersOf = new Map()
@@ -169,17 +220,21 @@ const mixFor = material => {
     if (!(material.alphaTest > 0) && commons?.of.has(material.customProgramCacheKey())) return commons
     return placed.get(placeOf(material)) ?? null
 }
-export function wearOneLit(material, kind) {
+// `place`: 'hall' (and albums), or 'room': a photo room has four lamps more, and shadows.
+export function wearOneLit(material, kind, place = 'hall') {
     if (worn.has(material)) return material
     worn.add(material)
     const compile = material.onBeforeCompile
     const ownKey = material.customProgramCacheKey
+    before.set(material, { compile, ownKey })
     // One of the gallery's own surfaces, or one with code nobody else has.
     const mix = compile === plain || compile.oneSurface ? null : mixFor(material)
     const mixed = mix?.of.get(ownKey.call(material))
     const surface = compile === plain ? FINISH : compile.oneSurface ?? (compile !== plain && onlyMoves(adds(material)) ? FINISH : undefined)
     const detail = surface ? surface.detail ?? !museumTouch() : false
-    const body = surface ? `museum${detail ? '+' : ''}|${cornerKey(material, compile, ownKey)}` : mixed ? `mix${mix.id}|${mixed.number}` : ownKey.call(material)
+    // (One that only moves is as plain as one with no code at all.)
+    const part = surface && museumSurfaceBody(surface, Boolean(compile.oneSurface))
+    const body = surface ? `museum-${part}${detail ? '+' : ''}|${cornerKey(material, compile, ownKey)}` : mixed ? `mix${mix.id}|${mixed.number}` : ownKey.call(material)
     material.vertexColors = true
     material.defaultAttributeValues = WHITE
     material.isRawShaderMaterial = true
@@ -188,7 +243,7 @@ export function wearOneLit(material, kind) {
     material.defines = { ...material.defines, STANDARD: '', PHYSICAL: '' }
     material.customProgramCacheKey = function () {
         const channels = DOTS.map(name => this[name]?.channel ?? 0).join('')
-        return `one-lit|${body}|${kind}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
+        return `one-lit|${place}|${body}|${kind}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
     }
     material.onBeforeCompile = function (shader, renderer) {
         const { fragmentShader } = shader
@@ -197,7 +252,7 @@ export function wearOneLit(material, kind) {
         if (surface) {
             museumSurfaceUniforms(uniforms, surface)
             shader.vertexShader = museumSurfaceVertex(shader.vertexShader)
-            shader.fragmentShader = museumSurfaceFragment(fragmentShader, detail)
+            shader.fragmentShader = museumSurfaceFragment(fragmentShader, detail, part)
         } else if (mixed) {
             shader.vertexShader = mixed.vertexShader
             shader.fragmentShader = mix.fragmentShader
@@ -213,43 +268,72 @@ export function wearOneLit(material, kind) {
             // (Read when it is drawn: one may come later, or be let go of.)
             uniforms[name] = { get value() { return wearer[name] ?? dotFor(name) }, set value(_) { /* three sets the material's own */ } }
         }
+        uniforms.museumPictures = { get value() { return PICTURES.set(wearer.aoMap ? 1 : 0, wearer.emissiveMap ? 1 : 0, wearer.metalnessMap ? 1 : 0, wearer.roughnessMap ? 1 : 0) } }
         uniforms.normalScale = { get value() { return wearer.normalMap ? wearer.normalScale : NONE } }
         uniforms.museumFacets = { get value() { return wearer.flatShading ? 1 : 0 } }
-        Object.assign(shader, { flatShading: false, normalMapTangentSpace: true, clearcoat: true, sheen: true, vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
+        Object.assign(shader, { flatShading: false, normalMapTangentSpace: true, clearcoat: part === 'floor', sheen: part !== 'floor', vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
         if (shader.instancing) shader.instancingColor = true
-        lightAnywhere(shader, renderer, false)
-        const text = surface ? detail : mixed ? `mix${mix.id}` : body
-        if (!texts.has(text)) texts.set(text, skipWhatIsNot(shader.fragmentShader))
+        lightAnywhere(shader, renderer, { skipping: false, place })
+        const text = surface ? `${part}${detail}` : mixed ? `mix${mix.id}` : body
+        if (!texts.has(text)) texts.set(text, skipWhatIsNot(part === 'floor' ? shader.fragmentShader : lacquerLast(shader.fragmentShader)))
         shader.fragmentShader = texts.get(text)
+        shader.vertexShader = oneUv(shader.vertexShader)
     }
     return material
 }
 
 // Every lit surface of a scene. One worn by things of two kinds (a lone chair
 // and a row of them) becomes one for each, the second living off the first.
-export function shareOneLit(scene) {
+const twins = new WeakMap()
+// The same material for another kind of thing, or another place: it lives off the first.
+function twinOf(material, kind, place) {
+    const first = Object.hasOwn(material, 'museumTwinOf') ? material.museumTwinOf : material
+    if (!twins.has(first)) twins.set(first, new Map())
+    const own = twins.get(first)
+    const key = `${kind}${place}`
+    if (!own.has(key)) {
+        const twin = Object.create(first, { id: { value: first.id + (own.size + 1) / 32 }, museumTwinOf: { value: first } })
+        // (As it was before it was given its shader.)
+        const { compile, ownKey } = before.get(first) ?? { compile: first.onBeforeCompile, ownKey: first.customProgramCacheKey }
+        Object.assign(twin, { onBeforeCompile: compile, customProgramCacheKey: ownKey, isRawShaderMaterial: false })
+        own.set(key, twin)
+    }
+    return own.get(key)
+}
+const placeOfWorn = new WeakMap()
+export function shareOneLit(scene, place = 'hall') {
     const wearers = new Map()
+    const wearing = (material, object) => {
+        const kind = litKind(object)
+        if (!wearers.has(material)) wearers.set(material, new Map())
+        const kinds = wearers.get(material)
+        kinds.set(kind, [...kinds.get(kind) ?? [], object])
+    }
     scene.traverse(object => {
         if (!object.isMesh || object.userData.standIn) return
         for (const material of [object.material].flat()) {
-            if (!canWearOneLit(material)) continue
-            const kind = litKind(object)
-            if (!wearers.has(material)) wearers.set(material, new Map())
-            const kinds = wearers.get(material)
-            kinds.set(kind, [...kinds.get(kind) ?? [], object])
+            if (canWearOneLit(material) || (placeOfWorn.has(material) && placeOfWorn.get(material) !== place)) wearing(material, object)
         }
     })
-    placeTogether([...wearers.keys()].filter(material => material.onBeforeCompile !== plain && !material.onBeforeCompile.oneSurface))
+    const swap = (objects, material, twin) => {
+        for (const object of objects) object.material = Array.isArray(object.material) ? object.material.map(each => (each === material ? twin : each)) : twin
+    }
+    placeTogether([...wearers.keys()].filter(material => !placeOfWorn.has(material) && material.onBeforeCompile !== plain && !material.onBeforeCompile.oneSurface))
     for (const [material, kinds] of wearers) {
         // (Colours a material leaves out on purpose must stay unseen.)
         if (kinds.has(null) || (!material.vertexColors && [...kinds.values()].flat().some(({ geometry }) => geometry?.attributes.color))) continue
-        const [first, ...others] = [...kinds.keys()].sort()
-        for (const [index, kind] of others.entries()) {
-            const twin = Object.create(material, { id: { value: material.id + (index + 1) / 8 } })
-            for (const object of kinds.get(kind)) object.material = Array.isArray(object.material) ? object.material.map(each => (each === material ? twin : each)) : twin
-            wearOneLit(twin, kind)
+        const all = [...kinds.keys()].sort()
+        // One worn elsewhere already keeps what it has there.
+        const [first, ...others] = placeOfWorn.has(material) ? [null, ...all] : all
+        for (const kind of others) {
+            const twin = twinOf(material, kind, place)
+            swap(kinds.get(kind), material, twin)
+            wearOneLit(twin, kind, place)
+            placeOfWorn.set(twin, place)
         }
-        wearOneLit(material, first)
+        if (first === null) continue
+        wearOneLit(material, first, place)
+        placeOfWorn.set(material, place)
         material.needsUpdate = true
     }
 }

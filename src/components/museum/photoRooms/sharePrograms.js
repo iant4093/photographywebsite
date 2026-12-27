@@ -53,7 +53,8 @@ function withoutColour(geometry) {
     return view
 }
 
-export function shareRoomPrograms(scene) {
+// `place`: 'hall' (and albums) or 'room'.
+export function shareRoomPrograms(scene, place = 'hall') {
     // Lit materials that take no colours yet, and who wears them.
     const plain = new Map()
     scene.traverse(object => {
@@ -80,7 +81,7 @@ export function shareRoomPrograms(scene) {
         material.defaultAttributeValues = WHITE
         material.needsUpdate = true
     }
-    shareOneLit(scene)
+    shareOneLit(scene, place)
     shareOneFlat(scene)
     shareOneEffect(scene)
 }

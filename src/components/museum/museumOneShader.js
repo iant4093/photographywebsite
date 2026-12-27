@@ -106,13 +106,14 @@ const LIGHTS = (() => {
     return skipping.replace(/(\bdirectLight\.visible && receiveShadow)( \) \? getShadow\( directionalShadowMap)/, '$1 && directionalLightShadow.shadowIntensity > 0.0$2')
 })()
 
-export function lightAnywhere(shader, renderer, skipping = true) {
+// `place`: 'hall' has fewer lamps than there may be anywhere, and no shadows.
+export function lightAnywhere(shader, renderer, { skipping = true, place = 'anywhere' } = {}) {
     const { uniforms } = shader
     shader.numDirLights = 1
     shader.numHemiLights = 1
     shader.numSpotLights = SPOTS
-    shader.numPointLights = POINTS
-    const shadows = Boolean(renderer?.shadowMap?.enabled)
+    shader.numPointLights = place === 'hall' ? 0 : POINTS
+    const shadows = place !== 'hall' && Boolean(renderer?.shadowMap?.enabled)
     shader.shadowMapEnabled = shadows
     shader.numDirLightShadows = shadows ? 1 : 0
     if (skipping) shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', LIGHTS)

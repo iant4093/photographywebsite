@@ -61,7 +61,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
                     if (!cancelled) requestFrames(2)
                 })
             }
-            shareRoomPrograms(target)
+            shareRoomPrograms(target, 'room')
             // Whoever is in the museum may be in there too: their shaders under this room's lights.
             visitors.current?.dispose()
             visitors.current = museumVisitorStandIns(scene)

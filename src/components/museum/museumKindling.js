@@ -71,10 +71,10 @@ const canKindle = gl => Boolean(gl.extensions?.has?.('KHR_parallel_shader_compil
 const LOOK_MS = 6
 const PATIENCE_MS = 8000
 // `may`: whether this is a moment for it.
-function kindle(gl, scene, done = () => {}, may = museumMayBuild) {
+function kindle(gl, scene, done = () => {}, { may = museumMayBuild, place = 'hall' } = {}) {
     const camera = new THREE.PerspectiveCamera()
     camera.position.z = 3
-    shareOneLit(scene)
+    shareOneLit(scene, place)
     shareOneFlat(scene)
     shareOneEffect(scene)
     asMuseumPage(gl, scene, () => gl.compile(scene, camera))
@@ -169,7 +169,7 @@ export async function kindleMuseumRooms(may) {
     const { commonSurfaces } = await import('./photoRooms/commonSurfaces')
     const { scene, put } = bench()
     commonSurfaces().forEach(material => put(material))
-    await new Promise(resolve => kindle(spare, scene, resolve, may))
+    await new Promise(resolve => kindle(spare, scene, resolve, { may, place: 'room' }))
 }
 
 export async function kindleMuseumShaders(gl) {

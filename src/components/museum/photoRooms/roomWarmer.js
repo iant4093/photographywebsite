@@ -102,7 +102,7 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
     // Its look-alikes made one, before anything of it is compiled. (The theme's
     // code can come after the room itself, for somebody who steps straight in:
     // it then missed this, and kept ten shaders more than it needs all visit.)
-    shareRoomPrograms(scene)
+    shareRoomPrograms(scene, 'room')
     const pictures = []
     let shapes = null
     let shaded = false
