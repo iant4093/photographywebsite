@@ -15,6 +15,8 @@ const POLL_MS = 120
 // visitor stands at a print, a stutter while they turn or walk. So none then:
 // what is left when they step in is done on the way, in smaller steps.
 const STILL_MS = 120
+const STEPS_MS = 4
+const HURRIED = { line: 1, hurried: true }
 
 // Prepares the graphics side of the photo room kept hidden beside its album
 // (useMuseumRoomRehearsal): its shader programs, textures, and the first draw
@@ -96,8 +98,14 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         if (!current) return
         requestFrames(2)
         if (!museumStandsStill(STILL_MS)) return
+        // As many steps as fit in, and the shaders first of all: they are what takes
+        // long, and whoever steps in before they are made waits for them.
+        const started = performance.now()
+        let done
+        do done = current.warmer.step(HURRIED)
+        while (!done && !current.warmer.busy() && performance.now() - started < STEPS_MS)
         // (Some of its pictures may still be being painted.)
-        if (!current.warmer.step() || current.painting) return
+        if (!done || current.painting) return
         job.current = null
         museumTaken('rehearsal', false)
     })

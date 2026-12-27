@@ -1,6 +1,6 @@
 import { startTransition, useEffect, useState } from 'react'
 import { buildMuseumPhotoRoom, isMuseumPhotoRoom } from '../../utils/museumPhotoRooms'
-import { museumStillMoment } from '../../utils/museumStill'
+import { museumStillMoment, museumTaken } from '../../utils/museumStill'
 import { wantMuseumPhotoTheme } from './photoRooms/museumPhotoThemeLoader'
 import { prebuildsLeft } from './photoRooms/themes/roomPrebuild'
 
@@ -26,6 +26,7 @@ export function useMuseumRoomRehearsal({ wing, trip, focused, override }) {
     useEffect(() => {
         if (!wanted) return undefined
         let cancelled = false
+        museumTaken('photograph', true)
         const timer = window.setTimeout(() => {
             const next = buildMuseumPhotoRoom(album, print, override)
             // Mount it once its code is here, so the hidden build never waits on the network.
@@ -37,6 +38,7 @@ export function useMuseumRoomRehearsal({ wing, trip, focused, override }) {
         }, MUSEUM_ROOM_REHEARSAL_DWELL_MS)
         return () => {
             cancelled = true
+            museumTaken('photograph', false)
             window.clearTimeout(timer)
         }
     }, [wanted, album, print, override])

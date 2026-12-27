@@ -112,6 +112,9 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
     let loaded = false
     return {
         picture(texture) { pictures.push(texture) },
+        // Whether another step now would come to nothing: the graphics side is still at
+        // the last one, or what is left waits for its shaders to be linked.
+        busy: () => pace.behind(1) || draw?.drew === 0,
         // Once a frame until it says true. `line`: how much may be owed at once,
         // one while somebody looks or flies, and every frame is seen; two where
         // they are waiting for the room. `hurried`: they are, so shapes go up
