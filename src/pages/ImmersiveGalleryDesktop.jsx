@@ -157,6 +157,7 @@ import {
 import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
 import { prepareMuseumSound } from '../components/museum/museumSound'
+import { solidMuseumCanvas } from '../components/museum/museumSolidCanvas'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
@@ -214,6 +215,8 @@ function MuseumViewRenderer({ view, travelling }) {
         gl.render(scene, current?.active && current.camera ? current.camera : camera)
         timer?.end()
     }, 1)
+    // After whichever of the two has drawn it.
+    useFrame(({ gl }) => solidMuseumCanvas(gl), 2)
     return null
 }
 const MUSEUM_AVATAR_OPTIONS = MUSEUM_AVATARS.map(avatar => ({ value: avatar.id, label: avatar.name }))
