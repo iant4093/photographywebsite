@@ -300,25 +300,6 @@
   white-space: nowrap;
 }
 
-.museum-prompt-ahead--wheel {
-  width: 9rem;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle, #2c2119 0 25%, rgb(27 21 17 / 89%) 26% 75%, rgb(27 21 17 / 48%) 76%);
-  box-shadow: 0 0 2.5rem #0b0807;
-}
-
-.museum-prompt-ahead > i {
-  width: 4rem;
-  height: 3rem;
-  border: 1px solid #796450;
-  border-radius: 0.45rem;
-  background: #614530;
-  outline: 1px solid #e8bd83;
-  outline-offset: 3px;
-  font-style: normal;
-}
-
 /* A seat or wheelchair prompt sits in the same spot: stack above it. */
 .museum-wheelchair-hud + .museum-interaction:not(.museum-interaction--touch) {
   bottom: 12rem;
@@ -675,6 +656,12 @@
   display: grid;
   place-items: center;
   background: rgb(12 9 7 / 45%);
+}
+
+.museum-emote-overlay--ahead {
+  opacity: 0.01;
+  will-change: opacity;
+  pointer-events: none;
 }
 
 /* Everything scales from one size, so a short landscape phone shrinks the

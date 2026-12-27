@@ -8,7 +8,8 @@ it('paints one of each prompt out of sight and out of reach, once a visit', () =
     expect(container.children.length).toBe(3)
     for (const each of container.children) {
         expect(each.getAttribute('aria-hidden')).toBe('true')
-        expect(each.querySelector('button, a, input')).toBe(null)
+        // (The wheel has buttons.)
+        expect(each.hasAttribute('inert') || !each.querySelector('button, a, input')).toBe(true)
     }
     act(() => { vi.advanceTimersByTime(2000) })
     expect(container.children.length).toBe(0)
