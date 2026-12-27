@@ -48,9 +48,14 @@ function bench() {
     return { scene, put }
 }
 
+// The floor, the walls and the ceiling: all a shader knows of them is which they are.
+const surfaceOf = surface => Object.assign(new THREE.MeshStandardMaterial(), { onBeforeCompile: Object.assign(() => {}, { oneSurface: { surface } }), customProgramCacheKey: () => `scrap-${surface}` })
+
 function firstScraps() {
     const { scene, put } = bench()
     put(applyMuseumFinish(new THREE.MeshStandardMaterial(), 'brass'))
+    for (const surface of ['parquet', 'plaster', 'wallcovering']) put(surfaceOf(surface))
+    put(new THREE.MeshStandardMaterial())
     put(new THREE.MeshBasicMaterial())
     put(applyMuseumFinish(new THREE.MeshStandardMaterial(), 'brass'), { repeated: true })
     put(treeMaterial(dot(), {}, { wind: false }))

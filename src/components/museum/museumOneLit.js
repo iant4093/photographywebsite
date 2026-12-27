@@ -151,14 +151,14 @@ const before = new WeakMap()
 // Shapes that are moved alike have one half of a shader, whatever they are called.
 const corners = new Map()
 const cornersOf = new Map()
-function cornerKey(material, compile, ownKey) {
+function cornerKey(material, compile, ownKey, part) {
     if (compile === plain) return 0
-    const id = `${ownKey.call(material)}|${Object.keys(material.defines ?? {})}`
+    const id = `${part}|${ownKey.call(material)}|${Object.keys(material.defines ?? {})}`
     if (!cornersOf.has(id)) {
         const { vertexShader, fragmentShader } = THREE.ShaderLib.physical
         const shader = { uniforms: {}, vertexShader, fragmentShader }
         compile.call(material, shader)
-        const text = `${Object.entries(material.defines ?? {}).filter(([name]) => name !== 'STANDARD' && name !== 'PHYSICAL')}${museumSurfaceVertex(shader.vertexShader)}`
+        const text = `${Object.entries(material.defines ?? {}).filter(([name]) => name !== 'STANDARD' && name !== 'PHYSICAL')}${museumSurfaceVertex(shader.vertexShader, part)}`
         if (!corners.has(text)) corners.set(text, corners.size + 1)
         cornersOf.set(id, corners.get(text))
     }
@@ -189,8 +189,8 @@ export function wearOneLit(material, kind, place = 'hall') {
     const surface = compile === plain ? FINISH : compile.oneSurface ?? (onlyMoves(material) ? FINISH : undefined)
     const detail = surface ? surface.detail ?? !museumTouch() : false
     // (One that only moves is as plain as one with no code at all.)
-    const part = surface && museumSurfaceBody(surface, Boolean(compile.oneSurface), place)
-    const body = surface ? `museum-${part}${detail ? '+' : ''}|${cornerKey(material, compile, ownKey)}` : ownKey.call(material)
+    const part = surface && museumSurfaceBody(surface, Boolean(compile.oneSurface))
+    const body = surface ? `museum-${part}${detail ? '+' : ''}|${cornerKey(material, compile, ownKey, part)}` : ownKey.call(material)
     material.vertexColors = true
     material.defaultAttributeValues = WHITE
     material.isRawShaderMaterial = true
@@ -198,8 +198,8 @@ export function wearOneLit(material, kind, place = 'hall') {
     material.ior ??= 1.5
     material.defines = { ...material.defines, STANDARD: '', PHYSICAL: '' }
     const wear = { now: kind }
-    // Velvet and damask are all over the hall; hardly anything has a sheen in a photo room.
-    const sheeny = () => part !== 'floor' && (place === 'hall' || material.sheen > 0)
+    // (Velvet and damask are all over the hall.)
+    const sheeny = () => part === 'wallcovering' || (place === 'hall' && part === 'things') || material.sheen > 0
     material.customProgramCacheKey = function () {
         const channels = DOTS.map(name => this[name]?.channel ?? 0).join('')
         return `one-lit|${place}|${body}${sheeny() ? '~' : ''}|${wear.now}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
@@ -217,7 +217,7 @@ export function wearOneLit(material, kind, place = 'hall') {
         const { uniforms } = shader
         if (surface) {
             museumSurfaceUniforms(uniforms, surface)
-            shader.vertexShader = museumSurfaceVertex(shader.vertexShader)
+            shader.vertexShader = museumSurfaceVertex(shader.vertexShader, part)
             shader.fragmentShader = museumSurfaceFragment(fragmentShader, detail, part)
         }
         shader.isRawShaderMaterial = false
@@ -231,11 +231,11 @@ export function wearOneLit(material, kind, place = 'hall') {
         uniforms.museumPictures = { get value() { return PICTURES.set(wearer.aoMap ? 1 : 0, wearer.emissiveMap ? 1 : 0, wearer.metalnessMap ? 1 : 0, wearer.roughnessMap ? 1 : 0) } }
         uniforms.normalScale = { get value() { return wearer.normalMap ? wearer.normalScale : NONE } }
         uniforms.museumFacets = { get value() { return wearer.flatShading ? 1 : 0 } }
-        Object.assign(shader, { flatShading: false, normalMapTangentSpace: true, clearcoat: part === 'floor', sheen: sheeny(), vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
+        Object.assign(shader, { flatShading: false, normalMapTangentSpace: true, clearcoat: part === 'parquet', sheen: sheeny(), vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
         if (shader.instancing) shader.instancingColor = true
         lightAnywhere(shader, renderer, { skipping: false, place })
         const text = `${surface ? `${part}${detail}` : body}`
-        if (!texts.has(text)) texts.set(text, skipWhatIsNot(part === 'floor' ? shader.fragmentShader : lacquerLast(shader.fragmentShader)))
+        if (!texts.has(text)) texts.set(text, skipWhatIsNot(part === 'parquet' ? shader.fragmentShader : lacquerLast(shader.fragmentShader)))
         shader.fragmentShader = texts.get(text)
         shader.vertexShader = oneUv(shader.vertexShader)
     }
