@@ -270,7 +270,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
                     requestFrames(2)
                 })
             }
-            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => pace.behind() || links.behind(flight.current.waiting ? 2 : 1) } }).then(() => {
+            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => run.making() || links.behind(flight.current.waiting ? 2 : 1) } }).then(() => {
                 // (All asked for: each is waited for as it comes to be drawn.)
                 linked = true
                 requestFrames(2)

@@ -110,8 +110,11 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
     // As much at once as this machine takes in its stride.
     let space = MB
     let loaded = false
+    let making = false
     return {
         picture(texture) { pictures.push(texture) },
+        // Whether a shader is being made right now.
+        making: () => making && pace.behind(1),
         // Whether another step now would come to nothing: the graphics side is still at
         // the last one, or what is left waits for its shaders to be linked.
         busy: () => pace.behind(1) || draw?.drew === 0,
@@ -140,6 +143,7 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
                 }
                 if (bytes > space / 4) {
                     loaded = true
+                    making = false
                     pace.mark()
                     return false
                 }
@@ -153,7 +157,8 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
             }
             draw ??= museumWarmDraw(scene, view, { gl, settled: linked, objects: dearestFirst(scene) })
             const done = draw(gl, { light })
-            if (draw.fresh) pace.mark()
+            making = draw.fresh > 0
+            if (making) pace.mark()
             return done && !pictures.length
         },
         cancel() {

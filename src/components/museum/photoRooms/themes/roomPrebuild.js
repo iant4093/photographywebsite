@@ -17,13 +17,14 @@ export function prebuilt(key, build) {
 // asked for last come first: that is the print they stopped at.
 const PATIENCE_MS = 6000
 const WAIT_MS = 120
+const STEP_MS = 5
 let wanted = null
 const queue = []
 let running = false
 // A room's code has just loaded (museumPhotoThemeLoader): what it asked for is its own.
 export const claimPrebuilds = room => { for (const each of queue) each.room ??= room }
-// Whether any of them are still to be made.
-export const prebuildsLeft = room => queue.some(each => each.room === room)
+// Whether any of them (or of anybody's) are still to be made.
+export const prebuildsLeft = room => queue.some(each => !room || each.room === room)
 // Somebody stands at a photograph that opens on to it: its pieces before all others.
 export function preferPrebuilds(room) {
     wanted = room
@@ -50,7 +51,11 @@ export function prebuildWhenIdle(tasks) {
             return
         }
         void museumStillMoment({ patience: PATIENCE_MS }).then(() => {
-            try { queue.shift()?.task() } catch { /* built on demand instead */ }
+            // Most take less than a millisecond: as many as make one step.
+            const started = performance.now()
+            do {
+                try { queue.shift()?.task() } catch { /* built on demand instead */ }
+            } while (queue.length && (museumFree() || queue[0].room === wanted) && performance.now() - started < STEP_MS)
             idle(next)
         })
     }

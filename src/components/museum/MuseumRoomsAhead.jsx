@@ -4,12 +4,13 @@ import { museumPhotoThemeFor } from '../../utils/museumPhotoRooms'
 import { museumSparing } from '../../utils/museumAhead'
 import { museumFree, museumStandsStill } from '../../utils/museumStill'
 import { museumPhotoThemeKnown, preloadMuseumPhotoTheme } from './photoRooms/museumPhotoThemeLoader'
+import { prebuildsLeft } from './photoRooms/themes/roomPrebuild'
 
 // In an album, the kinds of room its photographs open on to: their code, and with
 // it their scenery (roomPrebuild), a piece at a time whenever the visitor stands
 // still. Left until somebody stops at a photograph, and steps in a moment later,
 // it was all built in the middle of the flight. The nearest first, one at a time.
-const LOOK_MS = 400
+const LOOK_MS = 200
 const STILL_MS = 250
 const override = () => (import.meta.env.DEV ? new URLSearchParams(window.location.search).get('museum-photo-theme') : null)
 export default function MuseumRoomsAhead({ wing }) {
@@ -20,7 +21,8 @@ export default function MuseumRoomsAhead({ wing }) {
         const far = ({ at }) => Math.hypot(at[0] - camera.position.x, at[2] - camera.position.z)
         let loading = false
         const look = () => {
-            if (loading || !museumFree() || !museumStandsStill(STILL_MS)) return
+            // (The next only once the last is made: the nearest is wanted first.)
+            if (loading || prebuildsLeft() || !museumFree() || !museumStandsStill(STILL_MS)) return
             const [next] = doors.filter(({ room }) => !museumPhotoThemeKnown(room)).sort((a, z) => far(a) - far(z))
             if (!next) return
             loading = true

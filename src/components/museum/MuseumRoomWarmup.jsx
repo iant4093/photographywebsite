@@ -72,7 +72,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             // (What waits for which: as in MuseumPhotoRoom.)
             const [pace, links] = [createGraphicsPace(gl), createGraphicsPace(gl)]
             next.warmer = createRoomWarmer(gl, target, arrival, { shadows: () => target.userData.warmShadows?.(gl, target) ?? true, linked: () => next.compiled, pace })
-            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled, pace: { mark: links.mark, behind: () => pace.behind() || links.behind() } }).then(() => {
+            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 1, cancelled: () => cancelled, pace: { mark: links.mark, behind: () => next.warmer.making() || links.behind() } }).then(() => {
                 if (cancelled) return
                 next.compiled = true
                 requestFrames(2)
