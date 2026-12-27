@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import { described, lightAnywhere } from './museumOneShader'
 import { museumSurfaceBody, museumSurfaceFragment, museumSurfaceUniforms, museumSurfaceVertex } from './museumOneSurface'
-import { litParts, mixLit, onlyMoves } from './museumOneMix'
 import { museumTouch } from '../../utils/museumLayers'
 
 // What a first visit waits for is the number of its shaders. Three writes a new
@@ -129,10 +128,9 @@ SKIPS.lights_fragment_begin = text => {
 }
 let skipping = null
 const skipped = () => (skipping ??= new Map(Object.entries(SKIPS).map(([name, edit]) => [name, edit(THREE.ShaderChunk[name])])))
-const CORNERS = { uv_pars_vertex: 'varying vec2 vMuseumUv;', uv_vertex: 'vMuseumUv = uv;' }
+const CORNERS = { uv_pars_vertex: '#define MUSEUM_ONE_UV\nvarying vec2 vMuseumUv;\nuniform mat3 mapTransform;', uv_vertex: 'vMuseumUv = uv;' }
 const oneUv = vertexShader => Object.entries(CORNERS).reduce((text, [name, code]) => text.replace(`#include <${name}>`, code), vertexShader)
 const skipWhatIsNot = fragmentShader => [...skipped()].reduce((text, [name, code]) => text.replace(`#include <${name}>`, () => code), fragmentShader)
-const litChunk = name => skipped().get(name) ?? THREE.ShaderChunk[name]
 
 // What only the things that wear it know: how often they are repeated, and from what.
 export function litKind(object) {
@@ -166,59 +164,19 @@ function cornerKey(material, compile, ownKey) {
     }
     return cornersOf.get(id)
 }
-// Those with code of their own: what each adds, and the shader several share.
+// A material whose own code only moves corners looks like one with none.
 const FINISH = Object.freeze({ surface: 'finish' })
-const partsOf = new Map()
-const adds = material => {
+const movers = new Map()
+function onlyMoves(material) {
     const key = material.customProgramCacheKey()
-    if (!partsOf.has(key)) {
+    if (!movers.has(key)) {
+        const { vertexShader, fragmentShader } = THREE.ShaderLib.physical
+        const shader = { uniforms: {}, vertexShader, fragmentShader }
+        material.onBeforeCompile(shader)
         const extra = Object.keys(material.defines ?? {}).some(name => name !== 'STANDARD' && name !== 'PHYSICAL')
-        partsOf.set(key, extra ? null : litParts(material.onBeforeCompile, material))
+        movers.set(key, !extra && shader.fragmentShader === fragmentShader)
     }
-    return partsOf.get(key)
-}
-// (In one order: the same few read the same, whoever was found first.)
-const mixOf = (own, id) => {
-    try {
-        return { ...mixLit([...own].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, parts]) => ({ key, parts })), litChunk), id }
-    } catch {
-        // Each keeps its own.
-        return null
-    }
-}
-// What many rooms have, as one that is the same everywhere; and for the rest, the
-// one they were first put into, with whoever was there with them.
-let commons = null
-let commonParts = null
-export function setCommonLit(materials) {
-    commonParts = materials
-}
-const common = () => {
-    if (commonParts) {
-        commons = mixOf(new Map(commonParts().map(material => [material.customProgramCacheKey(), adds(material)])), 'common')
-        commonParts = null
-    }
-    return commons
-}
-const placed = new Map()
-let made = 0
-const placeOf = material => `${material.alphaTest > 0 ? 'cut' : ''}${material.customProgramCacheKey()}`
-function placeTogether(materials) {
-    for (const cutOut of [false, true]) {
-        const fresh = new Map()
-        for (const material of materials) {
-            if (material.alphaTest > 0 !== cutOut || placed.has(placeOf(material)) || (!cutOut && common()?.of.has(material.customProgramCacheKey()))) continue
-            const parts = adds(material)
-            if (parts && !onlyMoves(parts)) fresh.set(material.customProgramCacheKey(), parts)
-        }
-        if (!fresh.size) continue
-        const mix = fresh.size > 1 ? mixOf(fresh, made += 1) : null
-        for (const key of fresh.keys()) placed.set(`${cutOut ? 'cut' : ''}${key}`, mix)
-    }
-}
-const mixFor = material => {
-    if (!(material.alphaTest > 0) && commons?.of.has(material.customProgramCacheKey())) return commons
-    return placed.get(placeOf(material)) ?? null
+    return movers.get(key)
 }
 // `place`: 'hall' (and albums), or 'room': a photo room has four lamps more, and shadows.
 export function wearOneLit(material, kind, place = 'hall') {
@@ -228,13 +186,11 @@ export function wearOneLit(material, kind, place = 'hall') {
     const ownKey = material.customProgramCacheKey
     before.set(material, { compile, ownKey })
     // One of the gallery's own surfaces, or one with code nobody else has.
-    const mix = compile === plain || compile.oneSurface ? null : mixFor(material)
-    const mixed = mix?.of.get(ownKey.call(material))
-    const surface = compile === plain ? FINISH : compile.oneSurface ?? (compile !== plain && onlyMoves(adds(material)) ? FINISH : undefined)
+    const surface = compile === plain ? FINISH : compile.oneSurface ?? (onlyMoves(material) ? FINISH : undefined)
     const detail = surface ? surface.detail ?? !museumTouch() : false
     // (One that only moves is as plain as one with no code at all.)
-    const part = surface && museumSurfaceBody(surface, Boolean(compile.oneSurface))
-    const body = surface ? `museum-${part}${detail ? '+' : ''}|${cornerKey(material, compile, ownKey)}` : mixed ? `mix${mix.id}|${mixed.number}` : ownKey.call(material)
+    const part = surface && museumSurfaceBody(surface, Boolean(compile.oneSurface), place)
+    const body = surface ? `museum-${part}${detail ? '+' : ''}|${cornerKey(material, compile, ownKey)}` : ownKey.call(material)
     material.vertexColors = true
     material.defaultAttributeValues = WHITE
     material.isRawShaderMaterial = true
@@ -242,9 +198,11 @@ export function wearOneLit(material, kind, place = 'hall') {
     material.ior ??= 1.5
     material.defines = { ...material.defines, STANDARD: '', PHYSICAL: '' }
     const wear = { now: kind }
+    // Velvet and damask are all over the hall; hardly anything has a sheen in a photo room.
+    const sheeny = () => part !== 'floor' && (place === 'hall' || material.sheen > 0)
     material.customProgramCacheKey = function () {
         const channels = DOTS.map(name => this[name]?.channel ?? 0).join('')
-        return `one-lit|${place}|${body}|${wear.now}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
+        return `one-lit|${place}|${body}${sheeny() ? '~' : ''}|${wear.now}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
     }
     // Something new may wear it before it is shared again: known by what is drawn.
     const drawn = material.onBeforeRender
@@ -261,12 +219,6 @@ export function wearOneLit(material, kind, place = 'hall') {
             museumSurfaceUniforms(uniforms, surface)
             shader.vertexShader = museumSurfaceVertex(shader.vertexShader)
             shader.fragmentShader = museumSurfaceFragment(fragmentShader, detail, part)
-        } else if (mixed) {
-            shader.vertexShader = mixed.vertexShader
-            shader.fragmentShader = mix.fragmentShader
-            for (const name of mixed.uniforms) if (uniforms[name]) uniforms[name + mixed.suffix] = uniforms[name]
-            for (const name of mix.pictures) uniforms[name] ??= { value: null }
-            uniforms.museumMix = { value: mixed.number }
         }
         shader.isRawShaderMaterial = false
         const wearer = this
@@ -279,10 +231,10 @@ export function wearOneLit(material, kind, place = 'hall') {
         uniforms.museumPictures = { get value() { return PICTURES.set(wearer.aoMap ? 1 : 0, wearer.emissiveMap ? 1 : 0, wearer.metalnessMap ? 1 : 0, wearer.roughnessMap ? 1 : 0) } }
         uniforms.normalScale = { get value() { return wearer.normalMap ? wearer.normalScale : NONE } }
         uniforms.museumFacets = { get value() { return wearer.flatShading ? 1 : 0 } }
-        Object.assign(shader, { flatShading: false, normalMapTangentSpace: true, clearcoat: part === 'floor', sheen: part !== 'floor', vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
+        Object.assign(shader, { flatShading: false, normalMapTangentSpace: true, clearcoat: part === 'floor', sheen: sheeny(), vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
         if (shader.instancing) shader.instancingColor = true
         lightAnywhere(shader, renderer, { skipping: false, place })
-        const text = surface ? `${part}${detail}` : mixed ? `mix${mix.id}` : body
+        const text = `${surface ? `${part}${detail}` : body}`
         if (!texts.has(text)) texts.set(text, skipWhatIsNot(part === 'floor' ? shader.fragmentShader : lacquerLast(shader.fragmentShader)))
         shader.fragmentShader = texts.get(text)
         shader.vertexShader = oneUv(shader.vertexShader)
@@ -326,7 +278,6 @@ export function shareOneLit(scene, place = 'hall') {
     const swap = (objects, material, twin) => {
         for (const object of objects) object.material = Array.isArray(object.material) ? object.material.map(each => (each === material ? twin : each)) : twin
     }
-    placeTogether([...wearers.keys()].filter(material => !wornAs.has(material) && material.onBeforeCompile !== plain && !material.onBeforeCompile.oneSurface))
     for (const [material, kinds] of wearers) {
         // (Colours a material leaves out on purpose must stay unseen.)
         if (kinds.has(null) || (!material.vertexColors && [...kinds.values()].flat().some(({ geometry }) => geometry?.attributes.color))) continue

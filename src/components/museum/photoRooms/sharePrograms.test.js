@@ -12,7 +12,8 @@ it('gives every plain lit material white colours, and keeps colours a material i
     const shrine = new THREE.Mesh(coloured, ignoring)
     scene.add(new THREE.Mesh(box, plain), shrine, new THREE.Mesh(box, glow), many)
     shareRoomPrograms(scene)
-    expect([plain, ignoring, glow].map(material => material.vertexColors)).toEqual([true, true, false])
+    // (What takes no light as well: it shares a shader too, museumOneFlat.)
+    expect([plain, ignoring, glow].map(material => material.vertexColors)).toEqual([true, true, true])
     // The same buffers, less the colours.
     expect(shrine.geometry.attributes.color).toBeUndefined()
     expect(shrine.geometry.attributes.position).toBe(coloured.attributes.position)

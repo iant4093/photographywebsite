@@ -11,17 +11,18 @@ const INPUT = ['pointermove', 'pointerdown', 'wheel', 'scroll', 'touchmove', 'ke
 const touch = () => { ahead.touched = performance.now() }
 const listen = on => INPUT.forEach(name => window[on ? 'addEventListener' : 'removeEventListener'](name, touch, { passive: true, capture: true }))
 
-// The gallery itself is here: from now on nothing waits for a quiet moment.
+// The gallery itself is here: what it opens with waits for no quiet moment.
 export function museumArrived() {
     if (ahead.arrived) return
     ahead.arrived = true
-    listen(false)
+    listen(true)
 }
+export const museumQuietFor = ms => performance.now() - ahead.touched > ms && !document.hidden
 
 // Building a shader holds up whatever else is drawn for a tenth of a second or
 // two: not while the page is being scrolled, or a card leans after the pointer.
 const QUIET_MS = 350
-export const museumMayBuild = () => ahead.arrived || (performance.now() - ahead.touched > QUIET_MS && !document.hidden)
+export const museumMayBuild = () => ahead.arrived || museumQuietFor(QUIET_MS)
 
 const slow = () => Boolean(navigator.connection?.saveData) || ['slow-2g', '2g', '3g'].includes(navigator.connection?.effectiveType)
 

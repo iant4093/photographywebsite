@@ -1,4 +1,3 @@
-import './photoRooms/commonSurfaces'
 import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Matrix4 } from 'three'

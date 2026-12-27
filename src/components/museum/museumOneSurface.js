@@ -37,7 +37,8 @@ const without = (code, include) => inner(code, `#include <${include}>`)
 // Three shaders rather than one: what a shader could do costs every pixel a
 // little even where it does not (the chip keeps room for its longest way), and
 // all in one was a third dearer to draw. The floor, things, and the walls.
-export const museumSurfaceBody = ({ surface }, finished) => (surface === 'parquet' ? 'floor' : surface === 'finish' && finished ? 'things' : 'walls')
+// (A photo room has no papered walls: what is plain there is just that.)
+export const museumSurfaceBody = ({ surface }, finished, place) => (surface === 'parquet' ? 'floor' : surface !== 'finish' ? 'walls' : finished ? 'things' : place === 'room' ? 'plain' : 'walls')
 const pieces = body => {
     const [floor, things, walls] = ['floor', 'things', 'walls'].map(name => name === body)
     return {
