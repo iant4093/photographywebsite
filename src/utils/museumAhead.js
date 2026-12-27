@@ -18,6 +18,7 @@ export function museumArrived() {
     ahead.arrived = true
     listen(true)
 }
+export const museumHasArrived = () => ahead.arrived
 export const museumQuietFor = ms => performance.now() - ahead.touched > ms && !document.hidden
 
 // Building a shader holds up whatever else is drawn for a tenth of a second or
@@ -25,12 +26,12 @@ export const museumQuietFor = ms => performance.now() - ahead.touched > ms && !d
 const QUIET_MS = 350
 export const museumMayBuild = () => ahead.arrived || museumQuietFor(QUIET_MS)
 
-const slow = () => Boolean(navigator.connection?.saveData) || ['slow-2g', '2g', '3g'].includes(navigator.connection?.effectiveType)
+export const museumSparing = () => Boolean(navigator.connection?.saveData) || ['slow-2g', '2g', '3g'].includes(navigator.connection?.effectiveType)
 
 // `sure`: they are about to open it (the pointer is on its card): the pictures of
 // the hall as well, and the list of albums.
 export function prepareImmersiveGallery({ sure = false } = {}) {
-    if (ahead.arrived || slow() || !supportsImmersiveGallery()) return
+    if (ahead.arrived || museumSparing() || !supportsImmersiveGallery()) return
     if (!ahead.code) {
         listen(true)
         touch()

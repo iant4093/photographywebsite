@@ -110,13 +110,19 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
     // As much at once as this machine takes in its stride.
     let space = MB
     let loaded = false
+    let making = false
     return {
         picture(texture) { pictures.push(texture) },
+        // Whether a shader is being made right now.
+        making: () => making && pace.behind(1),
+        // Whether another step now would come to nothing: the graphics side is still at
+        // the last one, or what is left waits for its shaders to be linked.
+        busy: () => pace.behind(1) || draw?.drew === 0,
         // Once a frame until it says true. `line`: how much may be owed at once,
         // one while somebody looks or flies, and every frame is seen; two where
         // they are waiting for the room. `hurried`: they are, so shapes go up
-        // with their draws, whatever they weigh.
-        step({ line = 1, hurried = false } = {}) {
+        // with their draws, whatever they weigh. `light`: no new shaders now.
+        step({ line = 1, hurried = false, light = false } = {}) {
             if (pace.behind(line)) return false
             if (hurried) {
                 for (const texture of pictures.splice(0, 3)) gl.initTexture(texture)
@@ -137,6 +143,7 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
                 }
                 if (bytes > space / 4) {
                     loaded = true
+                    making = false
                     pace.mark()
                     return false
                 }
@@ -149,8 +156,9 @@ export function createRoomWarmer(gl, scene, view, { shadows = () => true, linked
                 return false
             }
             draw ??= museumWarmDraw(scene, view, { gl, settled: linked, objects: dearestFirst(scene) })
-            const done = draw(gl)
-            if (draw.fresh) pace.mark()
+            const done = draw(gl, { light })
+            making = draw.fresh > 0
+            if (making) pace.mark()
             return done && !pictures.length
         },
         cancel() {

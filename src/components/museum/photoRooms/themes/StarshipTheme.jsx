@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/immutability -- Light panels and holograms animate in place. */
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { readyOrLate } from '../readyOrLate'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -17,6 +18,7 @@ import { coreMaterial, hologramMaterial, keyLampMaterial, rimMaterial, ringsMate
 import { bothSides, clearOfFog, glassy, RoomPaint } from './roomPaint'
 import { Hologram, Pieces, Specks } from './RoomPieces'
 import { prefersReducedMotion, useHappenings, useSeason } from './roomLife'
+import { museumSeason } from '../../../../utils/museumDaylight'
 import { prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { createPair, PairPlaces } from './PairPlaces'
 import { PhotoLight } from './PhotoLight'
@@ -982,7 +984,7 @@ function Crates() {
 // The holotable's other pictures: this ship, a tactical plot of the asteroid
 // field outside, and the galaxy. Built once; only the one showing is drawn.
 // Fetched only for the end of December.
-const HologramHat = lazy(() => import('./StarshipFestive'))
+const HologramHat = readyOrLate(() => import('./StarshipFestive').then(module => module.default))
 
 function useHoloModels(quality) {
     return useMemo(() => {
@@ -1566,7 +1568,7 @@ const keypadTexture = () => paintedTexture('ship-keypad', 256, context => {
 
 // The lockers' painted canvases are drawn in idle time ahead of a visit.
 // So are the heavier props' shapes (kept for later visits, not disposed).
-prebuildWhenIdle([grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13, 6)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21, 3)), () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
+prebuildWhenIdle([hullTexture, grimeTexture, () => prebuilt('ship-asteroid:0', () => asteroidGeometry(13, 6)), () => prebuilt('ship-asteroid:1', () => asteroidGeometry(21, 3)), () => prebuilt('ship-conduits', conduitGeometry), () => prebuilt('ship-light-strips', lightStripGeometry), deckTexture, keysTexture, crateTexture, crateLabelTexture, () => prebuilt('ship-stations', stationParts), () => prebuilt('ship-crate', crateGeometry),
     () => prebuilt('ship-crate-labels', crateLabels), () => prebuilt('ship-locker', lockerGeometry), () => prebuilt('ship-cabinet', extinguisherCabinet),
     () => prebuilt('ship-tool-chest', toolChestGeometry), lockerPaintTexture, lockerLabelTexture, helmetPaintTexture, () => prebuilt('ship-structure', shipStructure), () => prebuilt('ship-table-fittings', holotableFittings), () => prebuilt('ship-station', stationGeometry), () => prebuilt('ship-nacelles', nacelleGeometry), () => prebuilt('ship-core', () => coreGeometry(BACK - 0.01)), () => prebuilt('ship-chair', chairGeometries), () => prebuilt('ship-chair-far', () => chairGeometries(true)),
     () => prebuilt('ship-bench', benchGeometry), () => prebuilt('ship-deck-paint', deckPaint), () => prebuilt('ship-planter', planterGeometry), () => prebuilt('ship-helmet', helmetGeometry)])
@@ -1650,3 +1652,5 @@ export default function StarshipTheme({ world, theme, photo, quality, visible })
             color="#bfe6ff" opacity={0.35} seed={9} />
     </group>
 }
+// What comes apart from it comes with it (museumPhotoThemeLoader).
+StarshipTheme.ahead = () => (museumSeason().festive ? HologramHat.ahead() : null)

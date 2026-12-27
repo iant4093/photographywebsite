@@ -9,7 +9,7 @@ import * as THREE from 'three'
 import { imageHeaderSize } from '../utils/imageHeaderSize'
 import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
-import { MuseumPhotoRoom, preloadMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
+import { MuseumPhotoRoom, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
 import { boundGeometry, createMuseumRoundedBox } from '../utils/museumPlainGeometry'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -86,10 +86,12 @@ import { museumDemoCrowdCount } from '../utils/museumCrowdDemo'
 import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
+import MuseumRoomsAhead from '../components/museum/MuseumRoomsAhead'
+import MuseumPromptsAhead from '../components/museum/MuseumPromptsAhead'
 import MuseumStage from '../components/museum/MuseumStage'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
-import { museumMoved, museumTaken } from '../utils/museumStill'
+import { museumMoved, museumStandsStill, museumTaken } from '../utils/museumStill'
 import { ARTWORK_BLEND_KEY, joinsOneFlat, PRINT_RIPPLE_KEY } from '../components/museum/museumOneFlat'
 import { loadMuseumFigures } from '../utils/museumFigures'
 import { museumFirstView, museumPartOfScene } from '../utils/museumFirstView'
@@ -1128,7 +1130,7 @@ function createMuseumRoomWarmup(gl, scene, camera, room, only = () => true) {
     interior?.traverse(object => {
         if ((object.isMesh || object.isPoints || object.isLine || object.isSprite) && only(object)) objects.push(object)
     })
-    if (!objects.length) return { step: () => true, heavy: () => false, cancel() {} }
+    if (!objects.length) return { step: () => true, heavy: () => false, idle: () => false, cancel() {} }
     const warmCamera = camera.clone()
     const depth = Math.max(3.2, Math.min(room.depth * 0.48, room.depth - 1.4))
     warmCamera.position.set(room.innerX + room.side * depth, 2.45, room.centerZ)
@@ -1138,6 +1140,7 @@ function createMuseumRoomWarmup(gl, scene, camera, room, only = () => true) {
     return {
         cancel: draw.cancel,
         heavy: () => isHeavy(draw),
+        idle: () => draw.drew === 0,
         // Runs just before the normal scene draw, which replaces the warmup pixel.
         step() {
             const { visible } = interior
@@ -6262,7 +6265,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     }, [camera, onTheMove])
     // For compileInSlices.
     const gently = useMemo(() => ({ mark: pace.mark, behind: () => pace.behind() || givesWay() }), [pace, givesWay])
-    // Draws something once, a step in a frame. `make` returns { step, heavy, cancel }.
+    // Draws something once, a step in a frame. `make` returns { step, heavy, idle, cancel }.
     // One at a time. `hurry`: whatever the pace, with one more waiting in line at the
     // graphics side: as quick as all at once, and no frame waits for the lot.
     const warmInFrames = useCallback((make, signal, { hurry = false } = {}) => new Promise((resolve, reject) => {
@@ -6285,7 +6288,10 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     warmup ??= make()
                     done = warmup.step()
                     if (warmup.heavy()) pace.mark()
-                    if (!done && (!hurry || performance.now() - started > HURRY_MS)) return
+                    // (Nothing linked yet: asked again in the next frame. It gives up after so
+                    // many tries, and in a hurry had made them all in two: the street in the
+                    // doors then held up whoever turned round for a sixth of a second.)
+                    if (!done && (!hurry || warmup.idle() || performance.now() - started > HURRY_MS)) return
                 }
             } catch (error) {
                 stop()
@@ -6311,7 +6317,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
         const cancelled = () => stop.signal.aborted
         const drawOnce = objects => warmInFrames(() => {
             const draw = museumWarmDraw(scene, camera, { gl, objects })
-            return { step: () => withoutShadows(gl, draw), heavy: () => isHeavy(draw), cancel: draw.cancel }
+            return { step: () => withoutShadows(gl, draw), heavy: () => isHeavy(draw), idle: () => draw.drew === 0, cancel: draw.cancel }
         }, stop.signal, { hurry: true })
         const finish = async () => {
             const refresh = touchMode ? null : watchMuseumPace(cancelled)
@@ -6473,6 +6479,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} /></Suspense>
                 </MuseumStage>
             </group>}
+            {albumWing && wing === albumWing && !trip && !touchMode && <MuseumRoomsAhead wing={albumWing} />}
             {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={!trip && !isMuseumPhotoRoom(wing)} requestFrames={requestMuseumFrames} />}
             {keptRoom && <group ref={keptRoomHolder} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
                 <Activity key={museumVisitorSpace(keptRoom)} mode={roomOnStage && roomOnStage === keptRoom ? 'visible' : 'hidden'}>
@@ -6598,6 +6605,7 @@ function CatalogStatus({ error, onRetry }) {
 
 // As soon as this is here: the page has most of a second to go before it can draw.
 const CANVAS_RESIZE = { debounce: 0 }
+const STOPPED_MS = 120
 if (supportsImmersiveGallery()) kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
 
 export default function ImmersiveGalleryDesktop() {
@@ -6939,15 +6947,17 @@ export default function ImmersiveGalleryDesktop() {
                 const data = await fetchAlbumForViewing(album.albumId, getIdToken, { signal: controller.signal })
                 const prepareWhenStill = () => {
                     if (controller.signal.aborted || portalRequest.current) return
-                    if (museumInteractionIsBusy()) {
-                        cancelScheduled = scheduleMuseumVisibleTask(prepareWhenStill, 150)
+                    // (As soon as they have stopped: whoever steps in a moment later
+                    // had all of it built in the middle of the flight.)
+                    if (!museumStandsStill(STOPPED_MS)) {
+                        cancelScheduled = scheduleMuseumVisibleTask(prepareWhenStill, 50)
                         return
                     }
                     prepareAlbum(album, data)
                 }
                 prepareWhenStill()
             } catch { /* Entry owns retries and visible error messages. */ }
-        }, 350)
+        }, 150)
         return () => {
             cancelScheduled()
             controller.abort()
@@ -7034,7 +7044,7 @@ export default function ImmersiveGalleryDesktop() {
     // Looking at a print starts downloading the room it opens onto.
     useEffect(() => {
         if (focused?.isPrint && wing && !isMuseumPhotoRoom(wing)) {
-            void preloadMuseumPhotoTheme(museumPhotoThemeFor(wing.album.albumId, focused, developmentPhotoTheme).id)?.catch(() => {})
+            void wantMuseumPhotoTheme(museumPhotoThemeFor(wing.album.albumId, focused, developmentPhotoTheme).id)?.catch(() => {})
         }
     }, [focused, wing, developmentPhotoTheme])
     const crossPortal = useCallback(() => {
@@ -7284,6 +7294,7 @@ export default function ImmersiveGalleryDesktop() {
             {localMultiplayer && locked && emoteStatus && <div className="museum-emote-status" role="status">{emoteStatus}</div>}
             {/* (Under the start panel nobody could see it; what tests the gallery takes it for the walk's beginning.) */}
             {sceneReady && !portalBusy && (locked || visualPreview || developmentTour || developmentJump) && <div className="museum-crosshair" aria-hidden="true" />}
+            {sceneReady && <MuseumPromptsAhead />}
             {cameraFlash > 0 && <div key={cameraFlash} className={`museum-camera-flash${motionSuppressed ? ' museum-camera-flash--soft' : ''}`} aria-hidden="true" />}
             {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby || wheelchairStatus.bench) && (
                 <div className="museum-wheelchair-hud" role="status">

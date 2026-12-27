@@ -4,7 +4,7 @@ import { createRoomWarmer, dearestFirst, loadOf, shapesToSend } from './roomWarm
 
 const warm = vi.hoisted(() => ({ steps: 0, needed: 2 }))
 vi.mock('../museumCompileSlices', () => ({ museumWarmDraw: () => {
-    const step = () => { warm.steps += 1; step.fresh = 1; return warm.steps >= warm.needed }
+    const step = (gl, { light }) => { warm.steps += 1; warm.light = light; step.fresh = step.drew = light ? 0 : 1; return !light && warm.steps >= warm.needed }
     step.cancel = () => {}
     return step
 } }))
@@ -62,6 +62,19 @@ describe('getting a room ready', () => {
         run(slow, 3)
         expect(quick.sent).toEqual([1, 2, 4, 5])
         expect(Math.max(...slow.sent.slice(1))).toBe(0.5)
+    })
+    it('makes no new shader in the middle of a flight, and says when there is nothing more to do now', () => {
+        const pace = { ...steady(), owed: 0, behind: () => pace.owed > 0, mark: () => { pace.owed += 1 } }
+        const warmer = createRoomWarmer(renderer(), room([]), null, { pace })
+        const flying = { line: 1, light: true }
+        // (The shadow map first.)
+        expect([warmer.step(flying), warmer.making(), warmer.busy()]).toEqual([false, false, true])
+        pace.owed = 0
+        expect([warmer.step(flying), warm.light, warmer.making(), warmer.busy()]).toEqual([false, true, false, true])
+        expect(warmer.step({ line: 1 })).toBe(true)
+        expect([warm.light, warmer.making(), warmer.busy()]).toEqual([false, true, true])
+        pace.owed = 0
+        expect([warmer.making(), warmer.busy()]).toEqual([false, false])
     })
     it('draws the dearest shaders first, and leaves nothing out', () => {
         const scene = new THREE.Scene()

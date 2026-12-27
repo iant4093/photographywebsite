@@ -47,6 +47,18 @@ describe('museumWarmDraw', () => {
         expect(scene.children.every(object => object.layers.mask === 1 && object.frustumCulled) && camera.layers.mask === 1).toBe(true)
     })
 
+    it('draws only with programs that are there already while asked to go lightly', () => {
+        const { scene, camera, gl } = room()
+        const step = museumWarmDraw(scene, camera, { gl })
+        expect(step(gl)).toBe(false)
+        scene.add(Object.assign(new THREE.Mesh(undefined, scene.children[1].material), { name: 'late' }))
+        for (let frame = 0; frame < 400; frame += 1) expect(step(gl, { light: true })).toBe(false)
+        expect(gl.drawn).toEqual([['m0', 'm3', 'm6']])
+        // (Nor has all that waiting used up its patience.)
+        expect([step(gl), step(gl)]).toEqual([false, true])
+        expect(gl.drawn.slice(1)).toEqual([['m1', 'm4'], ['m2', 'm5']])
+    })
+
     it('leaves an object until its program has linked, and waits for programs still to come', () => {
         const { scene, camera, gl, program } = room()
         program(0).ready = false
@@ -58,6 +70,20 @@ describe('museumWarmDraw', () => {
         compiled = true
         expect(step(gl)).toBe(true)
         expect(gl.drawn.at(-1)).toEqual(['m0', 'm3', 'm6'])
+    })
+
+    it('says when nothing was ready, so that nobody in a hurry asks again in the same frame', () => {
+        const { scene, camera, gl, program } = room()
+        for (const each of [0, 1, 2]) program(each).ready = false
+        const step = museumWarmDraw(scene, camera, { gl })
+        expect([step(gl), step.drew]).toEqual([false, 0])
+        program(1).ready = true
+        expect([step(gl), step.drew]).toEqual([false, 2])
+        // It gives up after so many tries: all in one frame, that was before anything had linked.
+        let tries = 0
+        while (!step(gl)) tries += 1
+        expect(tries).toBeGreaterThan(200)
+        expect(gl.drawn.flat()).toEqual(['m1', 'm4'])
     })
 
     it('keeps its lights while another warm-up beside it finishes first', () => {

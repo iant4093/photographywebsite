@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/immutability -- Monitor shaders, lava cracks, rack LEDs and the alarm animate in place. */
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
+import { readyOrLate } from '../readyOrLate'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -22,12 +23,13 @@ import { createPair, PairPlaces } from './PairPlaces'
 import { photoLight } from './roomPhotoLight'
 import { PhotoLight } from './PhotoLight'
 import { prefersReducedMotion, useSeason } from './roomAmbience'
+import { museumSeason } from '../../../../utils/museumDaylight'
 import { prebuildWhenIdle, prebuilt } from './roomPrebuild'
 import { Extinguishers, FloorCables, RailPlates } from './LairDressing'
 import { CONSOLE_TILE, consoleTexture, MONITOR } from './LairScreens'
 import { StaticBatch } from './LairReefBatch'
 import { wrapped } from './LairReefShapes'
-import { bezelGeometry, deskBackParts, deskDetails, deskGeometry, deskSlope, drumGeometry, keyboardTexture, onDesk, rackParts, torpedoFittings, torpedoHull, torpedoTexture } from './LairShapes'
+import { bezelGeometry, deskBackParts, deskDetails, deskGeometry, deskSlope, drabTexture, drumGeometry, keyboardTexture, leatherTexture, onDesk, rackParts, torpedoFittings, torpedoHull, torpedoTexture } from './LairShapes'
 
 // The Island Lair: a command deck carved into a volcano. A curved wall of
 // monitors fills the far end; the photo takes the great centre screen. Lava
@@ -1934,7 +1936,7 @@ function ExitWall() {
 }
 
 // The tree and the bow, fetched only for the end of December.
-const LairFestive = lazy(() => import('./LairFestive'))
+const LairFestive = readyOrLate(() => import('./LairFestive').then(module => module.default))
 
 export default function LairTheme({ world, theme, photo, quality, visible }) {
     const alarm = useMemo(() => createAlarm(), [])
@@ -1979,4 +1981,6 @@ export default function LairTheme({ world, theme, photo, quality, visible }) {
 }
 
 // (The big painted sheets too: they are drawn on the main thread.)
-prebuildWhenIdle([rockTexture, deckTexture, deckMarksTexture, () => prebuilt('lair-cave', caveGeometries), () => prebuilt('lair-lava:true', () => lavaGeometry(true))])
+prebuildWhenIdle([rockTexture, deckTexture, deckMarksTexture, hazardTexture, panelTexture, concreteTexture, blastDoorTexture, rocketTexture, leatherTexture, drabTexture, torpedoTexture, () => prebuilt('lair-cave', caveGeometries), () => prebuilt('lair-lava:true', () => lavaGeometry(true))])
+// What comes apart from it comes with it (museumPhotoThemeLoader).
+LairTheme.ahead = () => (museumSeason().festive ? LairFestive.ahead() : null)

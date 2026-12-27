@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/immutability -- Fish, rays, turtles, jellies, swaying coral and the chest's lid animate their three.js objects in place. */
-import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { readyOrLate } from '../readyOrLate'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -23,6 +24,7 @@ import { ReefSwimmers } from './ReefSwimmers'
 import { StaticBatch } from './LairReefBatch'
 import { likelyRoomQuality, prebuilt, prebuildWhenIdle } from './roomPrebuild'
 import { prefersReducedMotion, useDaylight, useSeason } from './roomAmbience'
+import { museumSeason } from '../../../../utils/museumDaylight'
 import { museumPhotoTheme } from '../../../../utils/museumPhotoRooms'
 import { bake, boulderGeometry, driftsGeometry, giantKelpGeometry, limb, liveRockGeometry, pebbleGeometry, rubbleGardenGeometry, seagrassGeometry, shellShardGeometry, tankWeedGeometry } from './ReefGarden'
 import { pinnacleGeometry, wreckGeometry, wreckMatrix } from './ReefDeep'
@@ -946,8 +948,8 @@ function BoatAbove() {
 }
 
 // Fetched only for the end of December (ReefFestive.jsx).
-const HelmetHat = lazy(() => import('./ReefFestive').then(module => ({ default: module.HelmetHat })))
-const WreckLights = lazy(() => import('./ReefFestive').then(module => ({ default: module.WreckLights })))
+const HelmetHat = readyOrLate(() => import('./ReefFestive').then(module => module.HelmetHat))
+const WreckLights = readyOrLate(() => import('./ReefFestive').then(module => module.WreckLights))
 
 // ------------------------------------------------------------- bursts
 
@@ -1858,6 +1860,7 @@ export default function ReefTheme({ world, theme, photo, quality, visible }) {
 
 // The heavy ground cover, built in idle time once the theme has loaded.
 prebuildWhenIdle([
+    sandTexture, brassTexture, octopusMosaicTexture, brainTexture,
     // (The tank's three seen close; the rest from within the glass.)
     ...['tang', 'anthias', 'idol'].map(kind => () => prebuilt(`reef-swimmer:${kind}`, FISH[kind])), ...Object.keys(FAR_FISH).map(kind => () => prebuilt(`reef-swimmer:far-${kind}`, FAR_FISH[kind])), () => prebuilt('reef-swimmer:manta', mantaGeometry),
     () => prebuilt('reef-swimmer:turtle', turtleGeometry), () => prebuilt('reef-swimmer:shark', sharkGeometry),
@@ -1875,3 +1878,5 @@ prebuildWhenIdle([
         if (obstacle) prebuilt(`reef-live-rock:${index}`, () => liveRockGeometry(90 + index, obstacle.size[0], obstacle.size[2]))
     }),
 ])
+// What comes apart from it comes with it (museumPhotoThemeLoader).
+ReefTheme.ahead = () => (museumSeason().festive ? Promise.all([HelmetHat.ahead(), WreckLights.ahead()]) : null)

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MUSEUM_EMOTES, museumEmoteSector } from '../../utils/museumEmotes'
-
-const SYMBOLS = ['✋', '☻', '↗', '✦', '↻', '〰', '⇢', '♫']
+import MuseumEmoteWheelFace from './MuseumEmoteWheelFace'
 
 export default function MuseumEmoteWheel({ enabled, inputRef, touchMode, preview, onSelect }) {
     const [open, setOpen] = useState(false)
@@ -118,25 +117,8 @@ export default function MuseumEmoteWheel({ enabled, inputRef, touchMode, preview
             <div className="museum-emote-overlay" role="dialog" aria-label="Emote wheel" onPointerDown={event => {
                 if (event.target === event.currentTarget) close()
             }}>
-                <div className="museum-emote-wheel">
-                    <div className="museum-emote-center">
-                        <strong>{MUSEUM_EMOTES[selection]?.label ?? 'Emotes'}</strong>
-                        <span>{touchMode ? 'Tap an emote' : 'Release B to play'}</span>
-                        <button type="button" onClick={() => close()}>Cancel</button>
-                    </div>
-                    {MUSEUM_EMOTES.map((emote, index) => {
-                        const angle = index * Math.PI / 4
-                        return <button type="button" key={emote.id} data-selected={selection === index}
-                            className="museum-emote-option"
-                            style={{ '--wheel-x': Math.sin(angle), '--wheel-y': -Math.cos(angle) }}
-                            onFocus={() => select(index)}
-                            onPointerEnter={() => { if (wheel.current.moved) select(index) }}
-                            onClick={() => close(index)}>
-                            <i aria-hidden="true">{SYMBOLS[index]}</i>
-                            <span>{emote.label}</span>
-                        </button>
-                    })}
-                </div>
+                <MuseumEmoteWheelFace selection={selection} touchMode={touchMode} onSelect={select} onPick={close} onCancel={() => close()}
+                    onEnter={index => { if (wheel.current.moved) select(index) }} />
             </div>
         )}
     </>

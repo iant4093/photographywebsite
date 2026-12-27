@@ -19,3 +19,16 @@ it('waits for whoever walks to stand still, but not for ever', async () => {
     await vi.advanceTimersByTimeAsync(300)
     expect(reached).toEqual(['patience', 'still'])
 })
+
+it('does not wait where there is no need to', async () => {
+    let needed = true
+    const walk = setInterval(museumMoved, 20)
+    const reached = vi.fn()
+    void museumStillMoment({ unless: () => !needed }).then(reached)
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(reached).not.toHaveBeenCalled()
+    needed = false
+    await vi.advanceTimersByTimeAsync(100)
+    expect(reached).toHaveBeenCalled()
+    clearInterval(walk)
+})

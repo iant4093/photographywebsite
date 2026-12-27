@@ -1,3 +1,4 @@
+import { prebuildWhenIdle } from './roomPrebuild'
 import * as THREE from 'three'
 import { stainMaterial } from './groundMarks'
 import { withNormals } from './shaderFamily'
@@ -70,6 +71,7 @@ function trackAtlas() {
     atlas.needsUpdate = true
     return atlas
 }
+prebuildWhenIdle([trackAtlas])
 
 // `light`: which way the room's sun or moon lies, [x, z].
 export function trackMaterial(light) {

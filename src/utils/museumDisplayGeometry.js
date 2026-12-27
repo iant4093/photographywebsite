@@ -335,7 +335,19 @@ function partShade(part, positions, normals, uvs) {
 }
 
 const PART = { matrix: new THREE.Matrix4(), place: new THREE.Vector3(), turn: new THREE.Quaternion(), euler: new THREE.Euler(), size: new THREE.Vector3(), color: new THREE.Color() }
-function createPartGeometry(part, plain) {
+// A part before it is turned and set down. The same few hundred stand all over the
+// museum, a dozen times each: worked out once, and only moved from then on.
+const cut = new Map()
+const MOST_CUT = 3000
+function cutPart(part, plain) {
+    const key = `${plain}|${part.shape}|${part.color}|${part.size}|${part.fineShade}|${part.lit || 1}`
+    if (!cut.has(key)) {
+        if (cut.size >= MOST_CUT) cut.clear()
+        cut.set(key, makePart(part, plain))
+    }
+    return cut.get(key)
+}
+function makePart(part, plain) {
     const source = primitive(plain ? plainShape(part.shape) : part.shape)
     const tone = source.getAttribute('tone')?.array
     const positions = source.getAttribute('position').array.slice()
@@ -372,6 +384,15 @@ function createPartGeometry(part, plain) {
             uvs[to + 1] = positions[corner + 1] * sy
         }
     }
+    return { positions, normals, uvs, colors }
+}
+function createPartGeometry(part, plain) {
+    const own = cutPart(part, plain)
+    const positions = own.positions.slice()
+    const normals = own.normals.slice()
+    const uvs = part.uvFrame ? own.uvs.slice() : own.uvs
+    const { colors } = own
+    const [sx, sy, sz] = part.size
     const matrix = PART.matrix.compose(PART.place.fromArray(part.position), PART.turn.setFromEuler(PART.euler.fromArray(part.rotation)), PART.size.set(sx, sy, sz))
     placePoints(positions, 0, positions.length, matrix.elements)
     turnNormals(normals, 0, normals.length, matrix)
@@ -428,6 +449,13 @@ export function createMuseumReadingPartGeometry(part) {
     })
 }
 
+// (One list for all of a size with the same number throughout: they are only read.)
+const lists = new Map()
+function filled(count, value) {
+    const key = `${count}:${value}`
+    if (!lists.has(key)) lists.set(key, new Float32Array(count).fill(value))
+    return lists.get(key)
+}
 export function createMuseumDisplayPartGeometry(part, plain = false) {
     const geometry = createPartGeometry(part, plain)
     const defaults = {
@@ -438,9 +466,9 @@ export function createMuseumDisplayPartGeometry(part, plain = false) {
         ceramic: { roughness: 0.4, metalness: 0 },
     }[part.surface || 'wood']
     const count = geometry.getAttribute('position').count
-    geometry.setAttribute('museumFinish', new THREE.BufferAttribute(new Float32Array(count).fill(museumDisplayPartFinish(part)), 1))
-    geometry.setAttribute('museumRoughness', new THREE.BufferAttribute(new Float32Array(count).fill(part.roughness ?? defaults.roughness), 1))
-    geometry.setAttribute('museumMetalness', new THREE.BufferAttribute(new Float32Array(count).fill(part.metalness ?? defaults.metalness), 1))
+    geometry.setAttribute('museumFinish', new THREE.BufferAttribute(filled(count, museumDisplayPartFinish(part)), 1))
+    geometry.setAttribute('museumRoughness', new THREE.BufferAttribute(filled(count, part.roughness ?? defaults.roughness), 1))
+    geometry.setAttribute('museumMetalness', new THREE.BufferAttribute(filled(count, part.metalness ?? defaults.metalness), 1))
     return geometry
 }
 
