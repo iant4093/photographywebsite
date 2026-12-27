@@ -418,6 +418,8 @@ export function applyMuseumFrameContactShadow(shader) {
         diffuseColor.a *= penumbra * (0.50 + contact * 0.50);
     `)
 }
+// (The same sum is in the shader all unlit surfaces share.)
+applyMuseumFrameContactShadow.oneFlat = 'frame shade'
 
 export function createMuseumReadingPartGeometry(part) {
     return createMuseumDisplayPartGeometry({

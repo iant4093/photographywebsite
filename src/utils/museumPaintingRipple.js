@@ -9,12 +9,8 @@ export function paintingRipple(painting) {
     return progressByPainting.get(painting)
 }
 
-export function applyPaintingRipple(shader, painting, aspect = 2.66 / 1.76) {
-    shader.uniforms.museumRipple = paintingRipple(painting)
-    shader.uniforms.museumRippleAspect = { value: aspect }
-    shader.fragmentShader = 'uniform float museumRippleAspect;\nuniform float museumRipple;\n' + shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `#ifdef USE_MAP
+// (Outside too: every unlit surface shares it, museumOneFlat.)
+export const MUSEUM_RIPPLED_MAP = /* glsl */`
         vec2 museumPrintUV = vMapUv;
         if (museumRipple >= 0.0) {
             vec2 aspect = vec2(museumRippleAspect, 1.0);
@@ -25,7 +21,15 @@ export function applyPaintingRipple(shader, painting, aspect = 2.66 / 1.76) {
             float bend = sin(wave * 58.0) * envelope;
             museumPrintUV = clamp(vMapUv + (p / max(d, 0.001)) / aspect * bend * 0.044, 0.0, 1.0);
         }
-        ${ShaderChunk.map_fragment.replaceAll('vMapUv', 'museumPrintUV')}
+        ${ShaderChunk.map_fragment.replaceAll('vMapUv', 'museumPrintUV')}`
+
+export function applyPaintingRipple(shader, painting, aspect = 2.66 / 1.76) {
+    shader.uniforms.museumRipple = paintingRipple(painting)
+    shader.uniforms.museumRippleAspect = { value: aspect }
+    shader.fragmentShader = 'uniform float museumRippleAspect;\nuniform float museumRipple;\n' + shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+${MUSEUM_RIPPLED_MAP}
         #endif`
     ).replace('texture2D(museumPreviousMap, vMapUv)', 'texture2D(museumPreviousMap, museumPrintUV)')
 }

@@ -24,6 +24,7 @@ const dot = colorSpace => {
     return texture
 }
 const dots = {}
+const NONE = Object.freeze(new THREE.Vector2(0, 0))
 const dotFor = name => (name === 'map' || name === 'emissiveMap' ? dots.colour ??= dot(THREE.SRGBColorSpace) : dots.plain ??= dot(THREE.NoColorSpace))
 
 const swap = (text, from, to) => {
@@ -139,12 +140,14 @@ export function wearOneLit(material, kind) {
             shader.fragmentShader = museumSurfaceFragment(fragmentShader, detail)
         }
         shader.isRawShaderMaterial = false
+        const wearer = this
         for (const name of DOTS) {
             shader[name] = true
             shader[`${name}Uv`] = this[name]?.channel ? `uv${this[name].channel}` : 'uv'
-            uniforms[name].value ??= dotFor(name)
+            // (Read when it is drawn: one may come later, or be let go of.)
+            uniforms[name] = { get value() { return wearer[name] ?? dotFor(name) }, set value(_) { /* three sets the material's own */ } }
         }
-        if (!this.normalMap) uniforms.normalScale.value = new THREE.Vector2(0, 0)
+        uniforms.normalScale = { get value() { return wearer.normalMap ? wearer.normalScale : NONE } }
         Object.assign(shader, { normalMapTangentSpace: true, clearcoat: true, sheen: true, vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
         if (shader.instancing) shader.instancingColor = true
         lightAnywhere(shader, renderer, false)
