@@ -336,7 +336,7 @@ export function InstancedPlants({ plants, materials, castDynamicShadows = false,
     }, [plants])
     useMuseumCrowd({ near: () => [pots.current, soil.current, stems.current, leaves.current, fronds.current],
         far: plainer ? () => [far.current.pots, far.current.soil, null, far.current.leaves, far.current.fronds] : null,
-        ...crowd, made: plants, reach: museumTouch() ? 5 : 12, sight })
+        ...crowd, made: plants, reach: museumTouch() ? 5 : 16, sight })
 
     if (!plantCount) return null
     const glazed = <meshPhysicalMaterial {...materials.ceramic} color="#ffffff" roughness={0.51} clearcoat={0.18} clearcoatRoughness={0.68} {...FINISH.glaze} />
@@ -411,7 +411,7 @@ function SalonRugs({ benches, texture, sight = null }) {
         })
         const merged = joinGeometries(parts)
         boundGeometry(merged)
-        return { geometry: merged, show: layeredIndex(merged, spans, museumTouch() ? 6 : 13) }
+        return { geometry: merged, show: layeredIndex(merged, spans, museumTouch() ? 6 : 24) }
     }, [benches])
     useEffect(() => () => geometry.dispose(), [geometry])
     useFrame(({ camera }) => {
@@ -545,7 +545,7 @@ function DisplayBatch({ displays, materials, hall = false }) {
             if (!parts.length) return [surface, null]
             const geometry = joinGeometries(parts.map(part => [part]))
             boundGeometry(geometry)
-            return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 3.4 : 9) }]
+            return [surface, { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 3.4 : 12) }]
         }))
     }, [displays, hall])
     useEffect(() => () => {
@@ -633,7 +633,7 @@ export function InstancedRoomBenches({ rooms, materials, castDynamicShadows = fa
     // (More of them than stand close by in any room: only then is a plainer one worth its draws.)
     const plainer = benches.length > 4
     useMuseumCrowd({ near: () => [upholstery.current, wood.current, brass.current], far: plainer ? () => [far.current.upholstery, far.current.wood, far.current.brass] : null,
-        places, made: benches, reach: museumTouch() ? 7 : 13, sight })
+        places, made: benches, reach: museumTouch() ? 7 : 17, sight })
 
     if (!benches.length) return null
     const cushion = <meshPhysicalMaterial color="#ffffff" vertexColors {...textileMaps} normalScale={[0.3, 0.3]} roughness={0.82} sheen={0.5} sheenColor="#b8a690" sheenRoughness={0.62} emissive="#1d1612" emissiveIntensity={0.1} {...FINISH.cloth} />
@@ -1228,7 +1228,7 @@ export function InstancedWallSconces({ placements, sight = null }) {
     // Near fittings are drawn in full, the rest plainly.
     const places = useMemo(() => placements.map(placement => { const { x, z } = museumSconceMount(placement); return { x, z, rx: 0.5, rz: 0.5, under: 3.4 } }), [placements])
     useMuseumCrowd({ near: () => [brass.current, shades.current, bulbs.current], far: () => [plain.current],
-        places, made: placements, reach: museumTouch() ? 4 : 11, sight })
+        places, made: placements, reach: museumTouch() ? 4 : 15, sight })
 
     return (
         <>

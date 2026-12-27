@@ -186,7 +186,7 @@ function BatchedMoldings({ name, parts, sight = null }) {
         const { pieces, sides } = placed.current
         const { x, z } = camera.position
         sight?.look(camera)
-        const reach = museumTouch() ? 5 : 14
+        const reach = museumTouch() ? 5 : 17
         for (const piece of pieces) {
             const away = Math.hypot(Math.max(0, Math.abs(piece.x - x) - piece.rx), Math.max(0, Math.abs(piece.z - z) - piece.rz))
             const was = sides.get(piece.id) ?? 1

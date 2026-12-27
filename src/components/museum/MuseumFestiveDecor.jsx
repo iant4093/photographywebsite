@@ -216,7 +216,7 @@ export default function MuseumFestiveDecor({ plants, look }) {
         const none = new THREE.BufferGeometry()
         const lot = (name, x, z, glow = none) => {
             const [green, trim] = [0, 1].map(part => {
-                const layered = layeredGeometry([{ x, z, near: [[near[name][part], HERE]], far: [[far[name][part], HERE]] }], museumTouch() ? 8 : 15)
+                const layered = layeredGeometry([{ x, z, near: [[near[name][part], HERE]], far: [[far[name][part], HERE]] }], museumTouch() ? 8 : 30)
                 near[name][part].dispose()
                 far[name][part].dispose()
                 return layered

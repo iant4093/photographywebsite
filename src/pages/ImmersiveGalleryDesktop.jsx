@@ -3664,7 +3664,7 @@ const DistanceManagedDoorWall = memo(function DistanceManagedDoorWall({ side, ce
 const curtainPush = { open: 0, at: 0 }
 
 // Hangings (and other things made in two versions) drawn plainer from far down the hall.
-function DistantCloth({ near, far, beyond = museumTouch() ? 7 : 13, ...props }) {
+function DistantCloth({ near, far, beyond = museumTouch() ? 7 : 17, ...props }) {
     const cloth = useRef(null)
     useFrame(({ camera }) => {
         const at = cloth.current.matrixWorld.elements

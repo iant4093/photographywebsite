@@ -429,5 +429,5 @@ export function createMuseumTapestryGeometry(hangings, prints = []) {
     const geometry = joined.toNonIndexed()
     joined.dispose()
     geometry.computeBoundingSphere()
-    return { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 8 : 13) }
+    return { geometry, show: layeredIndex(geometry, spans, museumTouch() ? 8 : 28) }
 }

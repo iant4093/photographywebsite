@@ -45,7 +45,7 @@ export default function MuseumChandeliers({ positions, ceilingY, materials, sigh
         const { near: here, far: there } = meshes.current
         if (!here.brass) return
         const { stirs, close } = state.current
-        const reach = museumTouch() ? 2.6 : 13
+        const reach = museumTouch() ? 2.6 : 17
         for (const set of [here, there]) { glowLike(set.opal, OPAL); glowLike(set.light, LIGHT) }
         const { museumAmbientTime, museumAmbientMotion, museumVisitor } = MUSEUM_AMBIENT_UNIFORMS
         const moving = museumAmbientMotion.value
