@@ -24,6 +24,16 @@ export function useOneShaderPage() {
         Object.assign(page, { gl, scene })
     }, [gl, scene])
 }
+// Runs something as if `scene` were the gallery's (its fog and reflections are in what shaders are told apart by).
+export function asMuseumPage(gl, scene, run) {
+    const before = { ...page }
+    Object.assign(page, { gl, scene })
+    try {
+        return run()
+    } finally {
+        Object.assign(page, before)
+    }
+}
 const PICTURES = ['map', 'alphaMap', 'aoMap', 'bumpMap', 'normalMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'envMap', 'lightMap', 'anisotropyMap',
     'sheenColorMap', 'sheenRoughnessMap', 'specularColorMap', 'specularIntensityMap', 'clearcoatMap', 'transmissionMap', 'iridescenceMap']
 const AMOUNTS = ['alphaTest', 'anisotropy', 'clearcoat', 'dispersion', 'iridescence', 'sheen', 'transmission']
@@ -33,7 +43,7 @@ const SHARED_SWITCHES = ['alphaToCoverage', 'alphaHash', 'premultipliedAlpha', '
 export function described(material, shared = false) {
     const { gl, scene } = page
     let bits = ''
-    if (shared) bits = `${material.alphaTest > 0 ? 1 : 0}${SHARED_SWITCHES.map(name => (material[name] ? 1 : 0)).join('')}s${material.side === THREE.BackSide ? 1 : 0}`
+    if (shared) bits = `${material.alphaTest > 0 ? 1 : 0}${SHARED_SWITCHES.map(name => (material[name] && !(shared === 'flat' && name === 'toneMapped') ? 1 : 0)).join('')}s${material.side === THREE.BackSide ? 1 : 0}`
     else {
         for (const name of PICTURES) bits += material[name] ? material[name].channel ?? 0 : '-'
         for (const name of AMOUNTS) bits += material[name] > 0 ? 1 : 0

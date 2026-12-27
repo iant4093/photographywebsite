@@ -158,6 +158,7 @@ import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
 import { prepareMuseumSound } from '../components/museum/museumSound'
 import { solidMuseumCanvas } from '../components/museum/museumSolidCanvas'
+import { kindleMuseumShaders } from '../components/museum/museumKindling'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
@@ -7095,6 +7096,7 @@ export default function ImmersiveGalleryDesktop() {
         // Preserve practical-light highlights while lifting the room's broad
         // dark surfaces with low-cost ambient bounce.
         gl.toneMappingExposure = touchMode ? 1.3 : 1.25
+        kindleMuseumShaders(gl)
     }, [touchMode])
     if (error) return <CatalogStatus error={error} onRetry={() => {
         setError('')

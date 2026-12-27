@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MUSEUM_BLEND_GLSL, oneBlend } from './museumOneBlend'
 
 // The small lights and films of a scene (glows, beams, sparkles, panes) as one
 // shader. Each is a few lines, and a first visit still pays the same fixed
@@ -76,7 +77,7 @@ function together(parts) {
     const head = `uniform int museumEffect;\n${uniforms.join('\n')}\n${[...varyings.values()].join('\n')}\n`
     return {
         vertexShader: `${includes('vertex')}\n${[...attributes.values()].map(text => `attribute ${text};`).join('\n')}\n${head}${parts.map(({ vertex }) => vertex).join('\n')}\nvoid main() {\n${choose}\n}`,
-        fragmentShader: `${includes('fragment')}\n${head}${parts.map(({ fragment }) => fragment).join('\n')}\nvoid main() {\n${choose}\n}`,
+        fragmentShader: `${includes('fragment')}\n${head}${MUSEUM_BLEND_GLSL}\n${parts.map(({ fragment }) => fragment).join('\n')}\nvoid main() {\n${choose}\ngl_FragColor = museumBlended( gl_FragColor );\n}`,
         // A picture only some look at has to be named by the rest, with none.
         pictures: parts.flatMap(({ uniforms: own, names }) => [...own].filter(([, { type }]) => type.startsWith('sampler')).map(([name]) => names.get(name))),
     }
@@ -91,6 +92,7 @@ function wear(material, { family, part: { number, names, uniforms } }) {
     for (const name of uniforms.keys()) if (material.uniforms[name]) material.uniforms[names.get(name)] = material.uniforms[name]
     for (const name of family.pictures) material.uniforms[name] ??= { value: null }
     material.uniforms.museumEffect = { value: number }
+    material.uniforms.museumBlend = oneBlend(material)
     Object.assign(material, { vertexShader: family.vertexShader, fragmentShader: family.fragmentShader, defines: {}, isRawShaderMaterial: true })
     material.onBeforeCompile = shader => {
         Object.assign(shader, { isRawShaderMaterial: false, doubleSided: false, flipSided: false, opaque: false })

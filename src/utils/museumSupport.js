@@ -1,7 +1,10 @@
+// The canvas asked: let go of, its context would be thrown away in the middle of
+// the gallery's start, with the page standing still for a tenth of a second.
+let asked = null
 export function supportsImmersiveGallery() {
     if (typeof window === 'undefined' || typeof document === 'undefined') return false
     try {
-        const canvas = document.createElement('canvas')
+        const canvas = asked ??= document.createElement('canvas')
         // Three.js r163+ requires WebGL 2. Letting a WebGL-1-only browser
         // through this gate produces a renderer crash instead of the graceful
         // device message provided by the immersive-gallery route.

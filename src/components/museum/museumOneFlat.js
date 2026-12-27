@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MUSEUM_BLEND_GLSL, oneBlend } from './museumOneBlend'
 import { described } from './museumOneShader'
 import { MUSEUM_RIPPLED_MAP } from '../../utils/museumPaintingRipple'
 
@@ -35,7 +36,8 @@ uniform float museumDetailBlend;
 uniform sampler2D museumPreviousMap;
 uniform float museumFrameShade;
 uniform float museumToned;
-varying vec2 vMuseumFrameShadowUv;`,
+varying vec2 vMuseumFrameShadowUv;
+${MUSEUM_BLEND_GLSL}`,
         map_fragment: `${MUSEUM_RIPPLED_MAP}
 if ( museumDetailBlend < 1.0 ) diffuseColor.rgb = mix( texture2D( museumPreviousMap, museumPrintUV ).rgb, diffuseColor.rgb, museumDetailBlend );`,
         color_fragment: `#include <color_fragment>
@@ -47,6 +49,7 @@ if ( museumFrameShade > 0.5 ) {
         tonemapping_fragment: `#if defined( TONE_MAPPING )
 if ( museumToned > 0.5 ) gl_FragColor.rgb = toneMapping( gl_FragColor.rgb );
 #endif`,
+        dithering_fragment: '#include <dithering_fragment>\ngl_FragColor = museumBlended( gl_FragColor );',
     }
     text = Object.entries(hooks).reduce((all, [name, code]) => {
         if (!all.includes(`#include <${name}>`)) throw new Error(`One flat shader: three has no ${name}`)
@@ -62,10 +65,11 @@ function wearOneFlat(material, kind) {
     if (worn.has(material)) return
     worn.add(material)
     const compile = material.onBeforeCompile
+    const blend = oneBlend(material)
     material.vertexColors = true
     material.defaultAttributeValues = WHITE
     material.isRawShaderMaterial = true
-    material.customProgramCacheKey = function () { return `one-flat|${kind}|${this.map?.channel ?? 0}|${described(this, true)}` }
+    material.customProgramCacheKey = function () { return `one-flat|${kind}|${this.map?.channel ?? 0}|${described(this, 'flat')}` }
     material.onBeforeCompile = function (shader, renderer) {
         const { fragmentShader, vertexShader, uniforms } = shader
         compile.call(this, shader, renderer)
@@ -79,6 +83,7 @@ function wearOneFlat(material, kind) {
         uniforms.museumDetailBlend ??= { value: 1 }
         const previous = uniforms.museumPreviousMap
         uniforms.museumPreviousMap = { get value() { return previous?.value ?? whiteDot() } }
+        uniforms.museumBlend = blend
         uniforms.museumFrameShade = { value: compile.oneFlat === 'frame shade' ? 1 : 0 }
         uniforms.museumToned = { get value() { return wearer.toneMapped ? 1 : 0 } }
         if (!this.fog) {
