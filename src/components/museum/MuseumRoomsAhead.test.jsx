@@ -45,6 +45,16 @@ describe('the rooms behind an album’s photographs', () => {
         expect(at.loads).toEqual(['lair', 'reef', 'zen'])
     })
 
+    it('are only those nearby, and more as somebody walks on', async () => {
+        at.camera.position.z = 6
+        render(<MuseumRoomsAhead wing={wing} />)
+        await vi.advanceTimersByTimeAsync(3000)
+        expect(at.loads).toEqual(['reef'])
+        at.camera.position.z = 3
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(at.loads).toEqual(['reef', 'zen'])
+    })
+
     it('wait for somebody who walks, or who stands at a photograph', async () => {
         render(<MuseumRoomsAhead wing={wing} />)
         const walk = window.setInterval(museumMoved, 50)

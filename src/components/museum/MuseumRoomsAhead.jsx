@@ -13,6 +13,8 @@ import { prebuildsLeft } from './photoRooms/themes/roomPrebuild'
 const LOOK_MS = 200
 const STILL_MS = 250
 const ARRIVED_MS = 500
+// (Metres: further along there may be others by the time they get there, and each takes up room.)
+const NEAR = 9
 const override = () => (import.meta.env.DEV ? new URLSearchParams(window.location.search).get('museum-photo-theme') : null)
 export default function MuseumRoomsAhead({ wing }) {
     const camera = useThree(state => state.camera)
@@ -24,7 +26,7 @@ export default function MuseumRoomsAhead({ wing }) {
         const look = () => {
             // (The next only once the last is made: the nearest is wanted first.)
             if (loading || prebuildsLeft() || !museumFree() || !museumStandsStill(STILL_MS)) return
-            const [next] = doors.filter(({ room }) => !museumPhotoThemeKnown(room)).sort((a, z) => far(a) - far(z))
+            const [next] = doors.filter(door => far(door) < NEAR && !museumPhotoThemeKnown(door.room)).sort((a, z) => far(a) - far(z))
             if (!next) return
             loading = true
             void Promise.resolve(preloadMuseumPhotoTheme(next.room)).catch(() => {}).then(() => { loading = false })
