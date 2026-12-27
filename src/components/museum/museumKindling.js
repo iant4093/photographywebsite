@@ -5,7 +5,7 @@ import { shareOneLit } from './museumOneLit'
 import { asMuseumPage } from './museumOneShader'
 import { MUSEUM_REFLECTIONS_SIZE } from './museumReflections'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
-import { museumMayBuild, museumQuietFor } from '../../utils/museumAhead'
+import { museumHasArrived, museumMayBuild, museumQuietFor } from '../../utils/museumAhead'
 import { museumFree, museumStandsStill } from '../../utils/museumStill'
 import { museumSpareCanvas } from '../../utils/museumSupport'
 
@@ -28,7 +28,7 @@ function bench() {
     scene.add(new THREE.HemisphereLight(), new THREE.DirectionalLight())
     const shape = new THREE.PlaneGeometry(1, 1)
     // `asked`: only its first, longer half, that is built beside everything else.
-    // The other holds up whatever is drawn meanwhile.
+    // The other holds up whatever is drawn meanwhile: only on the page before the gallery.
     const put = (material, { repeated = false, points = false, asked = false } = {}) => {
         const mesh = repeated ? new THREE.InstancedMesh(shape, material, 1) : points ? new THREE.Points(shape, material) : new THREE.Mesh(shape, material)
         if (repeated) mesh.setMatrixAt(0, new THREE.Matrix4())
@@ -76,6 +76,7 @@ function kindle(gl, scenes, { may = museumMayBuild, place = 'hall' } = {}) {
     const camera = new THREE.PerspectiveCamera()
     camera.position.z = 3
     const waiting = []
+    const later = []
     let coming = scenes.length
     let until = performance.now() + PATIENCE_MS
     for (const each of scenes) void Promise.resolve(each).then(scene => {
@@ -83,7 +84,8 @@ function kindle(gl, scenes, { may = museumMayBuild, place = 'hall' } = {}) {
         asMuseumPage(gl, scene, () => gl.compile(scene, camera))
         for (const object of scene.children) if (object.isMesh || object.isPoints) {
             object.visible = false
-            if (!object.userData.asked) waiting.push({ scene, object })
+            const queue = object.userData.asked ? later : waiting
+            queue.push({ scene, object })
         }
     }).catch(() => {}).finally(() => { coming -= 1 })
     // Any question to the graphics side waits for all it has been given: the page
@@ -116,6 +118,7 @@ function kindle(gl, scenes, { may = museumMayBuild, place = 'hall' } = {}) {
     }
     return new Promise(resolve => {
         const look = () => {
+            if (!waiting.length && !coming && later.length && !museumHasArrived()) waiting.push(later.shift())
             if ((!waiting.length && !coming) || context.isContextLost()) return resolve()
             if (!may()) {
                 until = performance.now() + PATIENCE_MS

@@ -18,6 +18,7 @@ export function museumArrived() {
     ahead.arrived = true
     listen(true)
 }
+export const museumHasArrived = () => ahead.arrived
 export const museumQuietFor = ms => performance.now() - ahead.touched > ms && !document.hidden
 
 // Building a shader holds up whatever else is drawn for a tenth of a second or
