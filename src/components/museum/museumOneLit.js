@@ -158,7 +158,8 @@ const USUAL = { parquet: 'al', plaster: 'a', wallcovering: 'aes', things: '', pl
 const usual = (part, place) => (place === 'room' && part === 'plain' ? 'e' : USUAL[part])
 const lacks = (extras, material) => { for (const name in EXTRAS) if (!extras.includes(name) && EXTRAS[name](material)) return true; return false }
 function extrasOf(material, part, place) {
-    if (part) return lacks(usual(part, place), material) ? ALL : usual(part, place)
+    // (Glass is one or the other, and little of it: laid over things, each of the two would be made ready once more.)
+    if (part) return lacks(usual(part, place), material) || (part === 'things' && material.transparent) ? ALL : usual(part, place)
     // (Code nobody else has: no more than it needs.)
     return Object.keys(EXTRAS).filter(name => EXTRAS[name](material)).join('')
 }

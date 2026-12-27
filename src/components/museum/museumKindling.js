@@ -51,7 +51,7 @@ function firstScraps() {
     put(new THREE.MeshStandardMaterial())
     put(new THREE.MeshBasicMaterial())
     put(applyMuseumFinish(new THREE.MeshStandardMaterial(), 'brass'), { repeated: true })
-    put(applyMuseumFinish(new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false }), 'glass'))
+    put(applyMuseumFinish(new THREE.MeshPhysicalMaterial({ clearcoat: 0.5, transparent: true, depthWrite: false }), 'glass'), { repeated: true })
     return scene
 }
 // (In files of their own, asked for together with the gallery's.)

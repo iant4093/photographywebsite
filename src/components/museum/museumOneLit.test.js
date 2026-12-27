@@ -27,6 +27,7 @@ describe('one lit shader', () => {
             put(scene, applyMuseumFinish(new THREE.MeshPhysicalMaterial({ clearcoat: 0.6, side: THREE.DoubleSide }), 'wood')),
             put(scene, applyMuseumFinish(new THREE.MeshPhysicalMaterial({ sheen: 0.8, emissiveMap: texture, normalMap: texture }), 'cloth')),
             put(scene, applyMuseumFinish(new THREE.MeshStandardMaterial({ flatShading: true }), 'stone')),
+            put(scene, applyMuseumFinish(new THREE.MeshStandardMaterial({ transparent: true }), 'glass')),
         ]
         shareOneLit(scene)
         for (const tell of [key, thing => built(thing).fragmentShader]) {
@@ -34,7 +35,7 @@ describe('one lit shader', () => {
             expect(second).toBe(first)
             expect([new Set(rich).size, rich.includes(first)]).toEqual([1, false])
         }
-        expect(things.map(thing => built(thing)).map(({ aoMap, emissiveMap, sheen }) => [aoMap, emissiveMap, sheen])).toEqual([...Array(2).fill([false, false, false]), ...Array(3).fill([true, true, true])])
+        expect(things.map(thing => built(thing)).map(({ aoMap, emissiveMap, sheen }) => [aoMap, emissiveMap, sheen])).toEqual([...Array(2).fill([false, false, false]), ...Array(4).fill([true, true, true])])
         // A picture there is none of is a white dot.
         const { uniforms } = built(things[2])
         expect(uniforms.emissiveMap.value.image.data).toEqual(new Uint8Array([255, 255, 255, 255]))
