@@ -53,6 +53,7 @@ function withoutColour(geometry) {
     return view
 }
 
+const oneAtATime = () => typeof navigator !== 'undefined' && /firefox\//i.test(navigator.userAgent ?? '')
 // `place`: 'hall' (and albums) or 'room'.
 export function shareRoomPrograms(scene, place = 'hall') {
     // Lit materials that take no colours yet, and who wears them.
@@ -81,6 +82,9 @@ export function shareRoomPrograms(scene, place = 'hall') {
         material.defaultAttributeValues = WHITE
         material.needsUpdate = true
     }
+    // (Firefox builds a shader with the page waiting for it, one at a time: a room is
+    // got ready beside a print with less to wait for in small ones of its own.)
+    if (place === 'room' && oneAtATime()) return
     shareOneLit(scene, place)
     shareOneFlat(scene)
     shareOneEffect(scene)
