@@ -38,6 +38,7 @@ import usePhotoOriginalRefresh from '../hooks/usePhotoOriginalRefresh'
 import useMediaQuery from '../hooks/useMediaQuery'
 import { handlePointerTilt } from '../utils/pointerTilt'
 import { createImageSnapshot } from '../utils/imageSnapshot'
+import { prepareImmersiveGallery, prepareImmersiveGalleryWhenIdle } from '../utils/museumAhead'
 
 const PAGE_SIZE = 24
 const ImmersiveGallery = lazy(() => import('./ImmersiveGallery'))
@@ -142,6 +143,9 @@ function ExploreLanding() {
     const warmModule = useCallback((mode) => {
         prefetchExploreModule(mode).catch(() => {})
     }, [])
+    // The gallery takes longest to open: it is got ready while this is read.
+    useEffect(() => prepareImmersiveGalleryWhenIdle(), [])
+    const warm = ({ id, prefetch }) => (id === 'immersive' ? () => prepareImmersiveGallery({ sure: true }) : prefetch ? () => warmModule(prefetch) : undefined)
 
     return (
         <div className="explore-page animate-fade-in pt-[74px]">
@@ -156,8 +160,8 @@ function ExploreLanding() {
                         onClick={() => saveVerticalScroll('/explore')}
                         onPointerMove={handlePointerTilt}
                         onPointerLeave={handlePointerTilt}
-                        onPointerEnter={module.prefetch ? () => warmModule(module.prefetch) : undefined}
-                        onFocus={module.prefetch ? () => warmModule(module.prefetch) : undefined}
+                        onPointerEnter={warm(module)}
+                        onFocus={warm(module)}
                     >
                         <span className="linen-photo-glow" />
                         <span className="explore-module-number">{String(index + 1).padStart(2, '0')}</span>

@@ -7,6 +7,7 @@ import { streetGlassShader } from './museumStreetView'
 import { MUSEUM_REFLECTIONS_SIZE } from './museumReflections'
 import { treeMaterial } from './photoRooms/themes/treeCards'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
+import { museumMayBuild } from '../../utils/museumAhead'
 import { museumSpareCanvas } from '../../utils/museumSupport'
 
 // The page takes a second to put the gallery together, and the graphics side had
@@ -67,7 +68,8 @@ const canKindle = gl => Boolean(gl.extensions?.has?.('KHR_parallel_shader_compil
 // is linked, and then one drawn, into a single pixel. `done` once all are.
 const LOOK_MS = 6
 const PATIENCE_MS = 8000
-function kindle(gl, scene, done = () => {}) {
+// `may`: whether this is a moment for it.
+function kindle(gl, scene, done = () => {}, may = museumMayBuild) {
     const camera = new THREE.PerspectiveCamera()
     camera.position.z = 3
     shareOneLit(scene)
@@ -75,10 +77,15 @@ function kindle(gl, scene, done = () => {}) {
     asMuseumPage(gl, scene, () => gl.compile(scene, camera))
     const things = scene.children.filter(({ isMesh }) => isMesh)
     const waiting = things.filter(({ userData }) => !userData.asked)
-    const until = performance.now() + PATIENCE_MS
+    let until = performance.now() + PATIENCE_MS
     const scissor = new THREE.Vector4()
     const look = () => {
-        if (!waiting.length || gl.getContext().isContextLost() || performance.now() > until) return done()
+        if (!waiting.length || gl.getContext().isContextLost()) return done()
+        if (!may()) {
+            until = performance.now() + PATIENCE_MS
+            return window.setTimeout(look, LOOK_MS * 10)
+        }
+        if (performance.now() > until) return done()
         const next = waiting.findIndex(({ material }) => gl.properties.get(material).currentProgram?.isReady())
         if (next >= 0) {
             const [object] = waiting.splice(next, 1)
@@ -94,7 +101,7 @@ function kindle(gl, scene, done = () => {}) {
                 gl.setScissorTest(scissorTest)
             }
         }
-        window.setTimeout(look, LOOK_MS)
+        return window.setTimeout(look, LOOK_MS)
     }
     window.setTimeout(look, LOOK_MS)
 }
@@ -135,14 +142,14 @@ export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
 // While somebody reads the start screen: what every photo room is made of. The
 // next room they look at, or step into, then only has its own specialities left.
 let roomsAsked = false
-export async function kindleMuseumRooms() {
+export async function kindleMuseumRooms(may) {
     if (roomsAsked || !spare) return
     roomsAsked = true
     await ahead
     const { commonSurfaces } = await import('./photoRooms/commonSurfaces')
     const { scene, put } = bench()
     commonSurfaces().forEach(material => put(material))
-    await new Promise(resolve => kindle(spare, scene, resolve))
+    await new Promise(resolve => kindle(spare, scene, resolve, may))
 }
 
 export function kindleMuseumShaders(gl) {

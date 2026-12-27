@@ -6307,7 +6307,8 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             sharePrograms(scene)
             const { hidden } = museumFirstView(scene, camera)
             await compileInSlices(gl, museumPartOfScene(scene, hidden), camera, camera, { cancelled, pace: gently })
-            if (!cancelled()) void kindleMuseumRooms().catch(() => {})
+            // (Each stops the picture for a moment: only while nobody moves.)
+            if (!cancelled()) void kindleMuseumRooms(() => lastPose.current.still > 0.8).catch(() => {})
         }
         restOfScene.current = finish().catch(() => {
             // Whatever is left builds as it comes into view.
