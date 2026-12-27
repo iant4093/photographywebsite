@@ -470,7 +470,8 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
             applied = false
         },
         // Once the pose is done. `pocket`: how far each hand (left, right) is in one, and may be (0..1).
-        update(delta, pocket = null) {
+        // `haste`: how much quicker than usual it may be, in the middle of a somersault.
+        update(delta, pocket = null, haste = 1) {
             if (!available) return
             const keep = Math.exp(-config.release * delta)
             for (const { arm, elbow, saved, savedElbow, aside, asideElbow } of limbs) {
@@ -489,7 +490,7 @@ export function createMuseumAvatarArms(scene, pose, bones, standScale) {
             }
             // One arm out of the other, both of them giving a little; the body goes before.
             if (partArms()) for (let which = 0; which < 2; which += 1) keepOut(which, 6, 0)
-            const quickest = config.quickest * delta
+            const quickest = config.quickest * haste * delta
             limbs.forEach(({ arm, elbow, saved, savedElbow, aside, asideElbow, turned }, which) => {
                 state.turned[which] = turned
                 aside.rotateTowards(held.copy(saved).invert().multiply(arm.quaternion), quickest)

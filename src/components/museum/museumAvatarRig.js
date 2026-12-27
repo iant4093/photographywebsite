@@ -505,7 +505,7 @@ export function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
                     || (postures.state.name === 'pocket' ? postures.state.weight : 0)
                 inPocket[index] = MathUtils.damp(amount, wanted, wanted > amount ? 3 : 9, delta)
             })
-            if (secondary && !portal) armGuard.update(delta, inPocket)
+            if (secondary && !portal) armGuard.update(delta, inPocket, emote?.emote.id === 'backflip' ? 2.4 : 1)
             else armGuard.reset()
             seen = true
             winter.update(delta, cold, speed, idleDetail.state.effort, secondary && !portal && !reducedMotion)
