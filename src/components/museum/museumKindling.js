@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { shareOneFlat } from './museumOneFlat'
 import { shareOneLit } from './museumOneLit'
-import { asMuseumPage } from './museumOneShader'
+import { asMuseumPage, wearOneShader } from './museumOneShader'
+import { createCatFurMaterial } from './museumCatFur'
+import { streetGlassShader } from './museumStreetView'
 import { MUSEUM_REFLECTIONS_SIZE } from './museumReflections'
 import { treeMaterial } from './photoRooms/themes/treeCards'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
@@ -19,7 +21,8 @@ const dot = () => {
     return texture
 }
 
-function scraps() {
+// A scene to build shaders in: `put` a scrap of a material in it.
+function bench() {
     const scene = new THREE.Scene()
     scene.fog = new THREE.Fog('#151310', 30, 120)
     // As large as the real reflections, which is all a shader knows of them.
@@ -31,18 +34,31 @@ function scraps() {
     // (There is a sky and a sun everywhere.)
     scene.add(new THREE.HemisphereLight(), new THREE.DirectionalLight())
     const shape = new THREE.PlaneGeometry(1, 1)
-    const put = (material, repeated) => {
+    // `asked`: only its first, longer half, that is built beside everything else.
+    // The other holds up whatever is drawn meanwhile.
+    const put = (material, { repeated = false, asked = false } = {}) => {
         const mesh = repeated ? new THREE.InstancedMesh(shape, material, 1) : new THREE.Mesh(shape, material)
         if (repeated) mesh.setMatrixAt(0, new THREE.Matrix4())
         mesh.frustumCulled = false
+        mesh.userData.asked = asked
         scene.add(mesh)
     }
+    return { scene, put }
+}
+
+function firstScraps() {
+    const { scene, put } = bench()
     put(applyMuseumFinish(new THREE.MeshStandardMaterial(), 'brass'))
     put(new THREE.MeshBasicMaterial())
-    put(applyMuseumFinish(new THREE.MeshStandardMaterial(), 'brass'), true)
+    put(applyMuseumFinish(new THREE.MeshStandardMaterial(), 'brass'), { repeated: true })
     put(treeMaterial(dot(), {}, { wind: false }))
-    // See-through ones last: fewer are in the first view.
     put(applyMuseumFinish(new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false }), 'glass'))
+    // What is behind whoever comes in, or walks up to them: a wheelchair, the
+    // street in the doors' glass and the cat's coat.
+    const relief = dot()
+    put(wearOneShader(new THREE.MeshStandardMaterial({ map: dot(), bumpMap: relief, roughnessMap: relief, metalnessMap: relief, vertexColors: true }), 'museum-chair'), { asked: true })
+    put(streetGlassShader(new THREE.MeshStandardMaterial()), { asked: true })
+    put(createCatFurMaterial({ vertexColors: true, length: 0.02 }), { asked: true })
     return scene
 }
 
@@ -58,7 +74,7 @@ function kindle(gl, scene, done = () => {}) {
     shareOneFlat(scene)
     asMuseumPage(gl, scene, () => gl.compile(scene, camera))
     const things = scene.children.filter(({ isMesh }) => isMesh)
-    const waiting = [...things]
+    const waiting = things.filter(({ userData }) => !userData.asked)
     const until = performance.now() + PATIENCE_MS
     const scissor = new THREE.Vector4()
     const look = () => {
@@ -97,6 +113,7 @@ export function setMuseumRenderer(gl, touch) {
 // from its text, whoever asks again: the gallery's own then take a twentieth of
 // the time. (Where it does not, nothing is lost but idle work.)
 let ahead = null
+let spare = null
 export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
     const canvas = museumSpareCanvas()
     if (ahead || !canvas || touch) return ahead
@@ -108,15 +125,29 @@ export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
             gl.shadowMap.enabled = true
             gl.shadowMap.type = THREE.PCFShadowMap
             setMuseumRenderer(gl, touch)
-            return kindle(gl, scraps(), resolve)
+            spare = gl
+            return kindle(gl, firstScraps(), resolve)
         } catch { return resolve() }
     })
     return ahead
 }
 
+// While somebody reads the start screen: what every photo room is made of. The
+// next room they look at, or step into, then only has its own specialities left.
+let roomsAsked = false
+export async function kindleMuseumRooms() {
+    if (roomsAsked || !spare) return
+    roomsAsked = true
+    await ahead
+    const { commonSurfaces } = await import('./photoRooms/commonSurfaces')
+    const { scene, put } = bench()
+    commonSurfaces().forEach(material => put(material))
+    await new Promise(resolve => kindle(spare, scene, resolve))
+}
+
 export function kindleMuseumShaders(gl) {
     if (kept?.gl === gl || !canKindle(gl)) return
     // Held on to: a shader nobody wears is thrown away.
-    kept = { gl, scene: scraps() }
+    kept = { gl, scene: firstScraps() }
     kindle(gl, kept.scene)
 }

@@ -729,12 +729,8 @@ const picture = (element, colorSpace = THREE.SRGBColorSpace) => {
     return texture
 }
 
-// The doors' glass. The pictures are painted when the page is idle (a visitor
-// starts out facing the other way); until then only the sky and road show.
-export function createMuseumStreetGlass() {
-    const glass = new THREE.MeshStandardMaterial({ color: '#0d1113', emissive: '#ffffff', emissiveIntensity: 1, roughness: 0.08, metalness: 0 })
-    const uniforms = { streetDay: { value: BLANK() }, streetNight: { value: BLANK() }, streetKerb: { value: BLANK() }, streetFolk: { value: BLANK() }, streetCars: { value: BLANK() },
-        streetLegs: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetSleeves: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetFall: { value: new THREE.Color(0, 0, 0) }, streetNow: { value: new THREE.Vector3() }, streetShift: STREET_SHIFT }
+// (By itself for the building of its shader ahead: museumKindling.)
+export function streetGlassShader(glass, uniforms = {}) {
     glass.onBeforeCompile = shader => {
         Object.assign(shader.uniforms, uniforms, { skyTop: MUSEUM_SKY_UNIFORMS.skyTop, skyHorizon: MUSEUM_SKY_UNIFORMS.skyHorizon,
             skyLight: MUSEUM_SKY_UNIFORMS.skyLight, skyWeather: MUSEUM_SKY_UNIFORMS.skyWeather, museumAmbientTime: MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime })
@@ -745,8 +741,18 @@ export function createMuseumStreetGlass() {
             .replace('#include <common>', `#include <common>\n${PARS}`)
             .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = streetView(vStreet, normalize(vStreet - cameraPosition));')
     }
-    glass.userData.street = uniforms
     glass.customProgramCacheKey = () => 'museum-street-glass-4'
+    return glass
+}
+
+// The doors' glass. The pictures are painted when the page is idle (a visitor
+// starts out facing the other way); until then only the sky and road show.
+export function createMuseumStreetGlass() {
+    const glass = new THREE.MeshStandardMaterial({ color: '#0d1113', emissive: '#ffffff', emissiveIntensity: 1, roughness: 0.08, metalness: 0 })
+    const uniforms = { streetDay: { value: BLANK() }, streetNight: { value: BLANK() }, streetKerb: { value: BLANK() }, streetFolk: { value: BLANK() }, streetCars: { value: BLANK() },
+        streetLegs: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetSleeves: { value: Array.from({ length: 6 }, () => new THREE.Color()) }, streetFall: { value: new THREE.Color(0, 0, 0) }, streetNow: { value: new THREE.Vector3() }, streetShift: STREET_SHIFT }
+    streetGlassShader(glass, uniforms)
+    glass.userData.street = uniforms
     const idle = typeof window !== 'undefined' && window.requestIdleCallback ? callback => window.requestIdleCallback(callback, { timeout: 3000 }) : callback => setTimeout(callback, 60)
     let looked = 0
     let asked = 0

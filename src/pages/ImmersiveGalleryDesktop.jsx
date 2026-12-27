@@ -158,7 +158,7 @@ import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
 import { prepareMuseumSound } from '../components/museum/museumSound'
 import { solidMuseumCanvas } from '../components/museum/museumSolidCanvas'
-import { kindleMuseumAhead, kindleMuseumShaders, setMuseumRenderer } from '../components/museum/museumKindling'
+import { kindleMuseumAhead, kindleMuseumRooms, kindleMuseumShaders, setMuseumRenderer } from '../components/museum/museumKindling'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
@@ -525,6 +525,9 @@ function MuseumFrameDriver({ continuous, onFirstFrame }) {
         let cancelled = false
         const nextFrame = () => new Promise(resolve => window.requestAnimationFrame(resolve))
         const open = async () => {
+            // What is there already is asked for now: it is built beside the wait for the rest.
+            sharePrograms(scene)
+            if (scene.environment) gl.compile(museumPartOfScene(scene, museumFirstView(scene, camera, museumStartPanel()).shown), camera)
             // The figures are part of what is got ready; two frames for React to put them up.
             await loadMuseumFigures()
             await nextFrame()
@@ -6304,6 +6307,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             sharePrograms(scene)
             const { hidden } = museumFirstView(scene, camera)
             await compileInSlices(gl, museumPartOfScene(scene, hidden), camera, camera, { cancelled, pace: gently })
+            if (!cancelled()) void kindleMuseumRooms().catch(() => {})
         }
         restOfScene.current = finish().catch(() => {
             // Whatever is left builds as it comes into view.

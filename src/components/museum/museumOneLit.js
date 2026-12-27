@@ -126,9 +126,10 @@ const adds = material => {
     }
     return partsOf.get(key)
 }
+// (In one order: the same few read the same, whoever was found first.)
 const mixOf = (own, id) => {
     try {
-        return { ...mixLit([...own].map(([key, parts]) => ({ key, parts })), litChunk), id }
+        return { ...mixLit([...own].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, parts]) => ({ key, parts })), litChunk), id }
     } catch {
         // Each keeps its own.
         return null
