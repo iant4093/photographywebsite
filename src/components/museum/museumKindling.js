@@ -1,11 +1,11 @@
 import * as THREE from 'three'
-import { museumWarmDraw } from './museumCompileSlices'
 import { shareOneFlat } from './museumOneFlat'
 import { shareOneLit } from './museumOneLit'
 import { asMuseumPage } from './museumOneShader'
 import { MUSEUM_REFLECTIONS_SIZE } from './museumReflections'
 import { treeMaterial } from './photoRooms/themes/treeCards'
 import { applyMuseumFinish } from '../../utils/museumGalleryFinish'
+import { museumSpareCanvas } from '../../utils/museumSupport'
 
 // The page takes a second to put the gallery together, and the graphics side had
 // nothing to do for it: then it built its shaders, and the page waited. Now that
@@ -28,6 +28,8 @@ function scraps() {
     mirrored.mapping = THREE.CubeUVReflectionMapping
     mirrored.needsUpdate = true
     scene.environment = mirrored
+    // (There is a sky and a sun everywhere.)
+    scene.add(new THREE.HemisphereLight(), new THREE.DirectionalLight())
     const shape = new THREE.PlaneGeometry(1, 1)
     const put = (material, repeated) => {
         const mesh = repeated ? new THREE.InstancedMesh(shape, material, 1) : new THREE.Mesh(shape, material)
@@ -44,28 +46,77 @@ function scraps() {
     return scene
 }
 
-// `run` of the page's own work comes in between: a look every few milliseconds
-// whether the next is linked, and then one drawn, into a single pixel.
+const canKindle = gl => Boolean(gl.extensions?.has?.('KHR_parallel_shader_compile'))
+// A look every few milliseconds, between the page's own work, whether the next
+// is linked, and then one drawn, into a single pixel. `done` once all are.
 const LOOK_MS = 6
-export function kindleMuseumShaders(gl, { later = (run, ms) => window.setTimeout(run, ms) } = {}) {
-    if (kept?.gl === gl || !gl.extensions?.has?.('KHR_parallel_shader_compile')) return () => {}
-    const scene = scraps()
-    // Held on to: a shader nobody wears is thrown away.
-    kept = { gl, scene }
+const PATIENCE_MS = 8000
+function kindle(gl, scene, done = () => {}) {
     const camera = new THREE.PerspectiveCamera()
     camera.position.z = 3
     shareOneLit(scene)
     shareOneFlat(scene)
-    let stopped = false
     asMuseumPage(gl, scene, () => gl.compile(scene, camera))
-    const draw = museumWarmDraw(scene, camera, { gl })
+    const things = scene.children.filter(({ isMesh }) => isMesh)
+    const waiting = [...things]
+    const until = performance.now() + PATIENCE_MS
+    const scissor = new THREE.Vector4()
     const look = () => {
-        if (stopped || gl.getContext().isContextLost()) return
-        if (!asMuseumPage(gl, scene, () => draw(gl))) later(look, LOOK_MS)
+        if (!waiting.length || gl.getContext().isContextLost() || performance.now() > until) return done()
+        const next = waiting.findIndex(({ material }) => gl.properties.get(material).currentProgram?.isReady())
+        if (next >= 0) {
+            const [object] = waiting.splice(next, 1)
+            things.forEach(other => { other.visible = other === object })
+            gl.getScissor(scissor)
+            const scissorTest = gl.getScissorTest()
+            gl.setScissorTest(true)
+            gl.setScissor(0, 0, 1, 1)
+            try {
+                asMuseumPage(gl, scene, () => gl.render(scene, camera))
+            } finally {
+                gl.setScissor(scissor)
+                gl.setScissorTest(scissorTest)
+            }
+        }
+        window.setTimeout(look, LOOK_MS)
     }
-    later(look, LOOK_MS)
-    return () => {
-        stopped = true
-        draw.cancel()
-    }
+    window.setTimeout(look, LOOK_MS)
+}
+
+// What the gallery sets its renderer to: a shader is written for it.
+export function setMuseumRenderer(gl, touch) {
+    gl.outputColorSpace = THREE.SRGBColorSpace
+    gl.toneMapping = THREE.ACESFilmicToneMapping
+    // Preserve practical-light highlights while lifting the room's broad
+    // dark surfaces with low-cost ambient bounce.
+    gl.toneMappingExposure = touch ? 1.3 : 1.25
+}
+
+// Before there is a gallery, or a canvas for it: on the spare one the page asked
+// whether it can draw at all. The graphics driver knows a shader it has built
+// from its text, whoever asks again: the gallery's own then take a twentieth of
+// the time. (Where it does not, nothing is lost but idle work.)
+let ahead = null
+export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
+    const canvas = museumSpareCanvas()
+    if (ahead || !canvas || touch) return ahead
+    ahead = new Promise(resolve => {
+        try {
+            const gl = new THREE.WebGLRenderer({ canvas, context: canvas.getContext('webgl2'), antialias })
+            if (!canKindle(gl)) return resolve()
+            gl.debug.checkShaderErrors = false
+            gl.shadowMap.enabled = true
+            gl.shadowMap.type = THREE.PCFShadowMap
+            setMuseumRenderer(gl, touch)
+            return kindle(gl, scraps(), resolve)
+        } catch { return resolve() }
+    })
+    return ahead
+}
+
+export function kindleMuseumShaders(gl) {
+    if (kept?.gl === gl || !canKindle(gl)) return
+    // Held on to: a shader nobody wears is thrown away.
+    kept = { gl, scene: scraps() }
+    kindle(gl, kept.scene)
 }

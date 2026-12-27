@@ -158,7 +158,7 @@ import MuseumWheelchairs from '../components/museum/MuseumWheelchairs'
 import { createMuseumFootstepAudio, playMuseumFootstep } from '../components/museum/museumFootstepAudio'
 import { prepareMuseumSound } from '../components/museum/museumSound'
 import { solidMuseumCanvas } from '../components/museum/museumSolidCanvas'
-import { kindleMuseumShaders } from '../components/museum/museumKindling'
+import { kindleMuseumAhead, kindleMuseumShaders, setMuseumRenderer } from '../components/museum/museumKindling'
 import { MuseumSoundscape } from '../components/museum/MuseumSoundscape'
 import MuseumGalleryProps, { MuseumFlashBursts } from '../components/museum/MuseumGalleryProps'
 import MuseumCat from '../components/museum/MuseumCat'
@@ -6552,6 +6552,9 @@ function CatalogStatus({ error, onRetry }) {
     )
 }
 
+// As soon as this is here: the page has most of a second to go before it can draw.
+kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
+
 export default function ImmersiveGalleryDesktop() {
     const previewParams = import.meta.env.DEV ? new URLSearchParams(window.location.search) : null
     const forceTouchPreview = previewParams?.get('museum-touch') === '1'
@@ -7091,11 +7094,7 @@ export default function ImmersiveGalleryDesktop() {
         // wing at 6x CPU throttling). A failed program renders the same either
         // way; only development needs the console diagnostics.
         gl.debug.checkShaderErrors = import.meta.env.MODE === 'development'
-        gl.outputColorSpace = THREE.SRGBColorSpace
-        gl.toneMapping = THREE.ACESFilmicToneMapping
-        // Preserve practical-light highlights while lifting the room's broad
-        // dark surfaces with low-cost ambient bounce.
-        gl.toneMappingExposure = touchMode ? 1.3 : 1.25
+        setMuseumRenderer(gl, touchMode)
         kindleMuseumShaders(gl)
     }, [touchMode])
     if (error) return <CatalogStatus error={error} onRetry={() => {

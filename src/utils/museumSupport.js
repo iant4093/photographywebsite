@@ -1,6 +1,8 @@
-// The canvas asked: let go of, its context would be thrown away in the middle of
-// the gallery's start, with the page standing still for a tenth of a second.
+// The canvas asked. Let go of, its context would be thrown away in the middle of
+// the gallery's start, with the page standing still for a tenth of a second; kept,
+// it is where the gallery's shaders are built ahead (museumKindling).
 let asked = null
+export const museumSpareCanvas = () => asked
 export function supportsImmersiveGallery() {
     if (typeof window === 'undefined' || typeof document === 'undefined') return false
     try {
