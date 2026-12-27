@@ -16,6 +16,25 @@ describe('neon lettering', () => {
         }
     })
 
+    it('keeps every word clear of the frame round it, however long', () => {
+        const inside = (sign, border) => {
+            const { tubes } = neonGeometry({ tube: 0.03, ...sign, border: null, ...(sign.lines && { lines: sign.lines }) })
+            tubes.computeBoundingBox()
+            const framed = neonGeometry({ tube: 0.03, ...sign, border: { ...border, colour: '#00ff00' } }).tubes
+            framed.computeBoundingBox()
+            return { tubes: tubes.boundingBox, framed: framed.boundingBox }
+        }
+        for (const [text, height, width, tall] of [['TICKETS', 0.28, 1.56, 0.4], ['STARLIGHT', 0.5, 3.36, 0.84], ['LIVE', 0.5, 2.36, 0.76], ['NOODLES', 0.37, 2.5, 0.78]]) {
+            const { framed } = inside({ lines: [{ text, height, colour: '#ff0000' }] }, { width, height: tall })
+            // Nothing reaches past the frame itself.
+            expect(framed.max.x, text).toBeLessThan(width / 2 + 0.04)
+            expect(framed.min.x, text).toBeGreaterThan(-width / 2 - 0.04)
+        }
+        const { tubes } = inside({ scripts: [{ text: 'Snacks', y: -0.45, height: 0.86, colour: '#ff0000' }] }, { width: 4.1, height: 1.22 })
+        expect(tubes.max.y).toBeLessThan(0.61 - 0.05)
+        expect(tubes.min.y).toBeGreaterThan(-0.61 + 0.05)
+    })
+
     it('writes the script signs as flowing tubes no wider than their words', () => {
         for (const text of ['Snacks', 'Starlight']) {
             const { tubes, halos } = neonGeometry({ scripts: [{ text, height: 1, colour: '#ff0000' }] })

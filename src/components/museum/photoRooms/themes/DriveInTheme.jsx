@@ -603,7 +603,7 @@ function letterLine(context, text, centreX, y, width, size, min, weight = 'bold'
     context.restore()
 }
 
-const SNACKS_LETTERS = { scripts: [{ text: 'Snacks', y: -0.34, height: 0.92, colour: '#ff3d62' }], border: { width: 4.1, height: 1.22, colour: '#38d6c4' }, tube: 0.032, stand: 0.08, seed: 5 }
+const SNACKS_LETTERS = { scripts: [{ text: 'Snacks', y: -0.45, height: 0.86, colour: '#ff3d62' }], border: { width: 4.1, height: 1.22, colour: '#38d6c4' }, tube: 0.032, stand: 0.08, seed: 5 }
 const NAME_LETTERS = { scripts: [{ text: 'Starlight', y: -0.1, height: 0.92, colour: '#ff4f9a' }], tube: 0.034, stand: 0.08, seed: 2 }
 const DRIVE_IN_LETTERS = { lines: [{ text: 'DRIVE-IN', height: 0.42, colour: '#35d8ff' }], tube: 0.033, stand: 0.07, faults: [4], seed: 3 }
 const BOOTH_LETTERS = { lines: [{ text: 'STARLIGHT', height: 0.5, colour: '#46dcff' }], border: { width: 3.36, height: 0.84, colour: '#ff5a9a' }, tube: 0.034, stand: 0.07, faults: [6], seed: 7 }

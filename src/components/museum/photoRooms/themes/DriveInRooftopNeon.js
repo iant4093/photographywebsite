@@ -126,6 +126,10 @@ function bentTube(path, radius, depth, sides = 6) {
 // letters (by place in the sign) that are on their way out. `runs` are bare
 // lengths of tube ({ points, colour, fault }). `scripts` are words in one long
 // flowing tube ({ text, x, y (its baseline), height, colour, fault, swash }), its capital on its own.
+// How tall a word can be to stand clear of the frame round it.
+const CLEAR = 0.28
+const fitting = (text, height, width) => Math.min(height, width / (neonWidth(text) + CLEAR * 2))
+
 export function neonGeometry({ lines = [], runs = [], scripts = [], border = null, tube = 0.018, stand = 0.05, faults = [], seed = 1 }) {
     const parts = []
     const halo = { position: [], corner: [], colour: [], cell: [], index: [] }
@@ -151,7 +155,8 @@ export function neonGeometry({ lines = [], runs = [], scripts = [], border = nul
         }
         halo.index.push(first, first + 1, first + 2, first, first + 2, first + 3)
     }
-    for (const { text, x = 0, y = 0, height, colour, vertical = false, pitch = 1.3 } of lines) {
+    for (const { text, x = 0, y = 0, height: wanted, colour, vertical = false, pitch = 1.3 } of lines) {
+        const height = border && !vertical ? fitting(text, wanted, border.width) : wanted
         const letters = [...text]
         let pen = x - neonWidth(text) * height / 2
         letters.forEach((letter, at) => {
