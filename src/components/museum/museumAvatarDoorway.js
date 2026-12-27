@@ -99,7 +99,9 @@ export function createMuseumCurtainHand(pose, bones, standScale, seed = 0) {
             goal.y += lerp(MEET[1], SWEEP[1], sweep) / standScale
             goal.z += (lerp(MEET[2], SWEEP[2], sweep) + 0.05 * Math.sin(Math.PI * clamp(sweep, 0, 1))) / standScale
             // (From behind a back it comes round the side.)
+            // (Swung back beside the hip as one runs, it has a clear way as it is.)
             const behind = clamp((pose.position(arm, aim).z - pose.position(hand, wrist).z) * standScale / 0.15, 0, 1)
+                * (1 - smoothstep(sign * wrist.x * standScale, 0.07, 0.17))
             goal.lerp(wrist, 1 - weight)
             goal.x += sign * 0.34 * behind * Math.sin(Math.PI * weight) / standScale
             // On its way up it comes round the front, not through the chest.
