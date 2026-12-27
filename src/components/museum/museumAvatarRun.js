@@ -352,7 +352,15 @@ function jointTurn(pose, bone) {
 // the seed's. `floor` and `standScale` as in the avatar rig. Leaves the mixer as it found
 // it. `config` is the gait: the run or the jog. Returns the clip, how many
 // strides it holds and the metres one covers.
-export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed = 0, character = null, config = MUSEUM_AVATAR_RUN, guard = null }) {
+export function museumRunClip(model) {
+    const making = makeMuseumRunClip(model)
+    let step = making.next()
+    while (!step.done) step = making.next()
+    return step.value
+}
+
+// The same a slice at a time.
+export function* makeMuseumRunClip({ scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed = 0, character = null, config = MUSEUM_AVATAR_RUN, guard = null }) {
     const source = walk.getClip()
     const known = built.get(config)
     if (known.has(source)) return known.get(source)
@@ -526,10 +534,11 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
     // How far out this body wants its arms behind: found on itself, a stride at a time.
     const depths = [0, 0]
     for (const limb of arms) limb.room = 0
-    for (let pass = 0; guard?.available && pass < 4; pass += 1) {
+    for (let pass = 0; guard?.available && pass < 3; pass += 1) {
         const deepest = [-Infinity, -Infinity]
-        for (let index = 0; index < 14; index += 1) {
-            poseAt(index / 14)
+        for (let index = 0; index < 10; index += 1) {
+            if (index % 5 === 4) yield
+            poseAt(index / 10)
             guard.depths(depths)
             depths.forEach((depth, which) => { deepest[which] = Math.max(deepest[which], depth) })
         }
@@ -539,6 +548,7 @@ export function museumRunClip({ scene, mixer, idle, walk, bones, pose, floor, st
         })
     }
     for (let index = 0; index <= count; index += 1) {
+        if (index % 24 === 23) yield
         times.push(index / config.samples / gait.cadence)
         poseAt(index / config.samples)
         for (const entry of tracked) entry.values.push(...entry.bone.quaternion.toArray())

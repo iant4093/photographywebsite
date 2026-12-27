@@ -1,7 +1,7 @@
 import { AnimationMixer, Box3, MathUtils, Vector3 } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { museumAvatarSeed } from '../../utils/museumAvatars'
-import { createMuseumAvatarArms } from './museumAvatarArms'
+import { makeMuseumAvatarArms } from './museumAvatarArms'
 import { createMuseumAvatarIdle } from './museumAvatarIdle'
 import { createMuseumAvatarPose } from './museumAvatarPose'
 import { createMuseumAvatarPostures } from './museumAvatarPostures'
@@ -26,7 +26,7 @@ import { createMuseumAvatarStance } from './museumAvatarStance'
 import { createMuseumAvatarSteps } from './museumAvatarSteps'
 import { createMuseumAvatarBenchPose } from './museumAvatarBench'
 import { createMuseumAvatarJump } from './museumAvatarJump'
-import { createMuseumPace, MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, museumRunClip, museumRunWeight } from './museumAvatarRun'
+import { createMuseumPace, MUSEUM_AVATAR_JOG, museumGaitRate, museumJogWeight, makeMuseumRunClip, museumRunWeight } from './museumAvatarRun'
 import { museumLooseWalk, MUSEUM_WALKERS, museumRelaxedClip, museumRelaxedFingers, museumTallIdle } from './museumAvatarWalk'
 import { createMuseumAvatarRider } from './museumAvatarRider'
 import { createMuseumAvatarRunMotion } from './museumAvatarRunMotion'
@@ -161,13 +161,13 @@ export function* assembleAvatarRig(gltf, eyeHeight, visitorId, avatarId) {
     const walkDuration = walk.getClip().duration
     const contacts = footfalls.contacts.length === 2 ? footfalls.contacts : [0, walkDuration / 2]
     // (Standing in the idle, arms hanging: what touches now may.)
-    const armGuard = createMuseumAvatarArms(scene, pose, bones, standScale)
+    const armGuard = yield* makeMuseumAvatarArms(scene, pose, bones, standScale)
     armGuard.stand()
     yield
     const gait = { scene, mixer, idle, walk, bones, pose, floor, standScale, contacts, seed: modelSeed, character, guard: armGuard }
-    const running = museumRunClip(gait)
+    const running = yield* makeMuseumRunClip(gait)
     yield
-    const jogging = museumRunClip({ ...gait, config: MUSEUM_AVATAR_JOG })
+    const jogging = yield* makeMuseumRunClip({ ...gait, config: MUSEUM_AVATAR_JOG })
     yield
     const [run, jog] = [running, jogging].map(({ clip }) => mixer.clipAction(clip).setEffectiveWeight(0).setEffectiveTimeScale(0).play())
     const runStride = running.clip.duration / running.cycles
