@@ -1,3 +1,4 @@
+import { earlyEffect } from './museumOneEffect'
 import { useEffect, useMemo } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -35,7 +36,7 @@ const VERTEX = `attribute vec2 at; attribute float down; attribute float seed; v
     void main() { vAt = at; vDown = down; vSeed = seed; vec4 view = modelViewMatrix * vec4(position, 1.0); vNormalV = normalMatrix * normal; vView = -view.xyz; gl_Position = projectionMatrix * view; }`
 const material = (fragment, options) => new THREE.ShaderMaterial({ uniforms, vertexShader: VERTEX, fragmentShader: SHARED + fragment, ...options })
 const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }
-const GLASS = material(`void main() {
+const GLASS = earlyEffect(material(`void main() {
     float light = day();
     float cover = max(skyWeather.x, skyWeather.z);
     float cloud = smoothstep(0.42 - 0.3 * cover, 0.75, clouds(vAt * 1.3 + vec2(museumAmbientTime * 0.012 + vSeed * 9.0, vSeed * 5.0)));
@@ -48,20 +49,20 @@ const GLASS = material(`void main() {
     float bank = skyWeather.y * smoothstep(0.62, 0.95, length(vAt) + 0.22 * (noise(vAt * 5.0 + vSeed * 11.0) - 0.5));
     sky = mix(sky, mix(vec3(0.20, 0.23, 0.32), vec3(0.90, 0.94, 1.0), light), bank * 0.9);
     gl_FragColor = vec4(mix(vec3(0.16, 0.12, 0.08) * (0.4 + light), sky, glazing(vAt, fwidth(vAt.x) + 0.004)), 1.0);
-}`, {})
-const SHAFT = material(`void main() {
+}`, {}))
+const SHAFT = earlyEffect(material(`void main() {
     float light = day() + 0.10 * (1.0 - smoothstep(0.03, 0.3, skyLight.x)) * (1.0 - skyWeather.z);
     float facing = abs(dot(normalize(vNormalV), normalize(vView)));
     float streaks = 0.78 + 0.22 * sin(atan(vAt.y, vAt.x) * 8.0) * sin(atan(vAt.y, vAt.x) * 3.0 + vSeed * 6.0 + museumAmbientTime * 0.05);
     vec3 tone = mix(vec3(0.88, 0.94, 1.0), skyHorizon, 0.45);
     gl_FragColor = vec4(tone * light * 0.2 * facing * facing * streaks * smoothstep(0.0, 0.05, vDown) * pow(1.0 - vDown, 0.8), 1.0);
-}`, { ...additive, side: THREE.DoubleSide })
-const POOL = material(`void main() {
+}`, { ...additive, side: THREE.DoubleSide }))
+const POOL = earlyEffect(material(`void main() {
     float light = day() + 0.09 * (1.0 - smoothstep(0.03, 0.3, skyLight.x)) * (1.0 - skyWeather.z);
     float drift = 0.86 + 0.28 * (clouds(vec2(museumAmbientTime * 0.02 + vSeed * 9.0, 2.0)) - 0.35);
     vec3 tone = mix(vec3(0.95, 0.97, 1.0), skyHorizon, 0.4);
     gl_FragColor = vec4(tone * light * drift * 0.62 * glazing(vAt * 1.0, 0.07) * (1.0 - 0.25 * dot(vAt, vAt)), 1.0);
-}`, additive)
+}`, additive))
 const STONE = applyMuseumFinish(new THREE.MeshStandardMaterial({ color: '#d2c4aa', roughness: 0.74 }), 'plaster')
 
 function build(places) {

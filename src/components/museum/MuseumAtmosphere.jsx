@@ -1,3 +1,4 @@
+import { earlyEffect } from './museumOneEffect'
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -145,7 +146,7 @@ export function MuseumRoomArchitecture({ room, shellCenterX, shellDepth, ribXs, 
 
 const MOTES = 340
 // The hall's slow dust. Built directly so it shares the ambient clock.
-const DUST_MATERIAL = new THREE.ShaderMaterial({
+const DUST_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: MUSEUM_AMBIENT_UNIFORMS, transparent: true, depthWrite: false,
     vertexShader: `
     uniform float museumAmbientTime;
@@ -181,7 +182,7 @@ const DUST_MATERIAL = new THREE.ShaderMaterial({
         gl_FragColor = vec4(1.0, 0.85, 0.63, (1.0 - smoothstep(0.0, 1.0, radius)) * visibility * 0.62);
     }
 `,
-})
+}), 'points')
 
 export function MuseumAtmosphere({ layout, roomId, motionSuppressed }) {
     const room = layout.rooms.find(item => item.id === roomId)

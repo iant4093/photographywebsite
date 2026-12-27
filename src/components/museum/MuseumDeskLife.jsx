@@ -1,3 +1,4 @@
+import { earlyEffect } from './museumOneEffect'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -25,7 +26,7 @@ const CUP = (() => {
     })
     return mergeGeometries(geometries)
 })()
-const STEAM = new THREE.ShaderMaterial({
+const STEAM = earlyEffect(new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     uniforms: { museumAmbientTime: MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime, museumVisitor: MUSEUM_AMBIENT_UNIFORMS.museumVisitor },
     vertexShader: `uniform float museumAmbientTime; uniform vec4 museumVisitor; varying vec2 vUv;
@@ -48,7 +49,7 @@ const STEAM = new THREE.ShaderMaterial({
         float wisp = exp(-x * x) * (0.45 + 0.55 * noise(vec2(vUv.x * 7.0 + bend * 9.0, vUv.y * 5.0 - t * 0.8)));
         gl_FragColor = vec4(vec3(0.94, 0.90, 0.84), wisp * smoothstep(0.0, 0.12, vUv.y) * pow(1.0 - vUv.y, 1.1) * 0.85);
     }`,
-})
+}))
 const PUFF = new THREE.PlaneGeometry(0.2, 0.34).translate(0, 0.17, 0)
 
 // One picture for the desk's papers: a page of the visitors' book on the left,

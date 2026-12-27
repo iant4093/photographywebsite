@@ -1,3 +1,4 @@
+import { earlyEffect } from './museumOneEffect'
 import * as THREE from 'three'
 import { MUSEUM_AMBIENT_UNIFORMS } from '../../utils/museumAmbient'
 import { MUSEUM_SKY_UNIFORMS } from '../../utils/museumGallerySky'
@@ -9,7 +10,7 @@ import { STREET_SHIFT } from './museumStreetView'
 // looks back through the doors to see what lights it.
 const DOOR_Z = 13.96
 const FLOOR = new THREE.PlaneGeometry(9, 7.6).rotateX(-Math.PI / 2).translate(0, 0.056, 13.78 - 3.8)
-const MATERIAL = new THREE.ShaderMaterial({
+const MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { skyLight: MUSEUM_SKY_UNIFORMS.skyLight, skyWeather: MUSEUM_SKY_UNIFORMS.skyWeather, skyHorizon: MUSEUM_SKY_UNIFORMS.skyHorizon,
         museumAmbientTime: MUSEUM_AMBIENT_UNIFORMS.museumAmbientTime, streetShift: STREET_SHIFT },
@@ -54,7 +55,7 @@ const MATERIAL = new THREE.ShaderMaterial({
         float rim = smoothstep(0.0, 1.6, vAt.z - 6.2) * smoothstep(0.0, 0.5, 4.45 - abs(vAt.x));
         gl_FragColor = vec4(light * rim, 1.0);
     }`,
-})
+}))
 export default function MuseumDoorLight() {
     return <mesh name="museum-door-light" geometry={FLOOR} material={MATERIAL} renderOrder={3} />
 }

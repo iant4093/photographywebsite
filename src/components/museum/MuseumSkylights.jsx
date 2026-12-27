@@ -1,3 +1,4 @@
+import { earlyEffect } from './museumOneEffect'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -189,17 +190,17 @@ const GLASS_UNIFORMS = {
 // Built here rather than as JSX: React Three Fiber copies each uniform of a
 // `uniforms` prop, which would cut them off from the shared clock and sky.
 // One material of each kind serves every room (one program each).
-const GLASS_MATERIAL = new THREE.ShaderMaterial({
+const GLASS_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: GLASS_UNIFORMS, vertexShader: MUSEUM_SKYLIGHT_GLASS_VERTEX, fragmentShader: MUSEUM_SKYLIGHT_GLASS_FRAGMENT,
-})
-const SHAFT_MATERIAL = new THREE.ShaderMaterial({
+}))
+const SHAFT_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: SHAFT_UNIFORMS, vertexShader: SHAFT_VERTEX, fragmentShader: SHAFT_FRAGMENT,
     side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-})
-const MOTE_MATERIAL = new THREE.ShaderMaterial({
+}))
+const MOTE_MATERIAL = earlyEffect(new THREE.ShaderMaterial({
     uniforms: SHAFT_UNIFORMS, vertexShader: MOTE_VERTEX, fragmentShader: MOTE_FRAGMENT,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-})
+}), 'points')
 
 export default function MuseumSkylights({ room }) {
     const geometry = useMemo(() => createMuseumSkylightGeometry(museumRoomSkylights(room)), [room])

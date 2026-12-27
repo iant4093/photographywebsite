@@ -7100,7 +7100,7 @@ export default function ImmersiveGalleryDesktop() {
         // way; only development needs the console diagnostics.
         gl.debug.checkShaderErrors = import.meta.env.MODE === 'development'
         setMuseumRenderer(gl, touchMode)
-        kindleMuseumShaders(gl)
+        void kindleMuseumShaders(gl).catch(() => {})
     }, [touchMode])
     if (error) return <CatalogStatus error={error} onRetry={() => {
         setError('')

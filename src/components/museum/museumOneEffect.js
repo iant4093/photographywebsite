@@ -94,7 +94,16 @@ function together(parts) {
 // A shape has sixteen places for what its corners carry; three's own take up to eight.
 const THREES = new Set(['position', 'normal', 'uv', 'instanceMatrix', 'instanceColor'])
 const places = attributes => [...attributes].reduce((sum, [name, text]) => sum + (THREES.has(name) ? 0 : text.startsWith('mat4') ? 4 : text.startsWith('mat3') ? 3 : 1), 0)
-const MOST = 14000
+const MOST = 9000
+// The gallery's own, that are there as soon as its code is: put together before
+// there is a scene, and built ahead (museumKindling). `as`: what wears it
+// (a mesh, points, or a repeated one).
+export const museumEarlyEffects = []
+export function earlyEffect(material, as = 'mesh') {
+    museumEarlyEffects.push({ material, as })
+    return material
+}
+
 const families = new Map()
 const signature = ({ vertexShader, fragmentShader, defines, toneMapped }) => `${vertexShader}\n#\n${fragmentShader}\n#\n${JSON.stringify(defines ?? {})}${toneMapped}`
 
@@ -123,7 +132,8 @@ export function shareOneEffect(scene) {
     scene.traverse(object => {
         if (!(object.isMesh || object.isPoints) || object.userData.standIn) return
         // Repeated ones have their places in the shader's own words.
-        const kind = object.isInstancedMesh ? 'i' : object.isBatchedMesh ? null : 'm'
+        // (Sparkles are drawn another way than faces: together, each shader is made ready twice.)
+        const kind = object.isPoints ? 'p' : object.isInstancedMesh ? 'i' : object.isBatchedMesh ? null : 'm'
         if (!kind || Object.keys(object.geometry?.morphAttributes ?? {}).length) return
         for (const material of [object.material].flat()) {
             if (!canShareEffect(material)) continue

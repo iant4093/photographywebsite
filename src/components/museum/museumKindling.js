@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { museumEarlyEffects, shareOneEffect } from './museumOneEffect'
 import { shareOneFlat } from './museumOneFlat'
 import { shareOneLit } from './museumOneLit'
 import { asMuseumPage, wearOneShader } from './museumOneShader'
@@ -37,8 +38,8 @@ function bench() {
     const shape = new THREE.PlaneGeometry(1, 1)
     // `asked`: only its first, longer half, that is built beside everything else.
     // The other holds up whatever is drawn meanwhile.
-    const put = (material, { repeated = false, asked = false } = {}) => {
-        const mesh = repeated ? new THREE.InstancedMesh(shape, material, 1) : new THREE.Mesh(shape, material)
+    const put = (material, { repeated = false, points = false, asked = false } = {}) => {
+        const mesh = repeated ? new THREE.InstancedMesh(shape, material, 1) : points ? new THREE.Points(shape, material) : new THREE.Mesh(shape, material)
         if (repeated) mesh.setMatrixAt(0, new THREE.Matrix4())
         mesh.frustumCulled = false
         mesh.userData.asked = asked
@@ -54,6 +55,7 @@ function firstScraps() {
     put(applyMuseumFinish(new THREE.MeshStandardMaterial(), 'brass'), { repeated: true })
     put(treeMaterial(dot(), {}, { wind: false }))
     put(applyMuseumFinish(new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false }), 'glass'))
+    for (const { material, as } of museumEarlyEffects) put(material, { repeated: as === 'repeated', points: as === 'points' })
     // What is behind whoever comes in, or walks up to them: a wheelchair, the
     // street in the doors' glass and the cat's coat.
     const relief = dot()
@@ -74,10 +76,22 @@ function kindle(gl, scene, done = () => {}, may = museumMayBuild) {
     camera.position.z = 3
     shareOneLit(scene)
     shareOneFlat(scene)
+    shareOneEffect(scene)
     asMuseumPage(gl, scene, () => gl.compile(scene, camera))
-    const things = scene.children.filter(({ isMesh }) => isMesh)
+    const things = scene.children.filter(({ isMesh, isPoints }) => isMesh || isPoints)
     const waiting = things.filter(({ userData }) => !userData.asked)
     let until = performance.now() + PATIENCE_MS
+    // Any question to the graphics side waits for all it has been given: the page
+    // would stand still for as long as a shader takes. So none till it is through.
+    const context = gl.getContext()
+    let busy = null
+    const through = () => {
+        if (!busy) return true
+        if (context.getSyncParameter(busy, context.SYNC_STATUS) !== context.SIGNALED) return false
+        context.deleteSync(busy)
+        busy = null
+        return true
+    }
     const scissor = new THREE.Vector4()
     const look = () => {
         if (!waiting.length || gl.getContext().isContextLost()) return done()
@@ -86,6 +100,7 @@ function kindle(gl, scene, done = () => {}, may = museumMayBuild) {
             return window.setTimeout(look, LOOK_MS * 10)
         }
         if (performance.now() > until) return done()
+        if (!through()) return window.setTimeout(look, LOOK_MS)
         const next = waiting.findIndex(({ material }) => gl.properties.get(material).currentProgram?.isReady())
         if (next >= 0) {
             const [object] = waiting.splice(next, 1)
@@ -100,6 +115,8 @@ function kindle(gl, scene, done = () => {}, may = museumMayBuild) {
                 gl.setScissor(scissor)
                 gl.setScissorTest(scissorTest)
             }
+            busy = context.fenceSync(context.SYNC_GPU_COMMANDS_COMPLETE, 0)
+            context.flush()
         }
         return window.setTimeout(look, LOOK_MS)
     }
@@ -121,6 +138,7 @@ export function setMuseumRenderer(gl, touch) {
 // the time. (Where it does not, nothing is lost but idle work.)
 let ahead = null
 let spare = null
+let finest = null
 export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
     const canvas = museumSpareCanvas()
     if (ahead || !canvas || touch) return ahead
@@ -133,6 +151,8 @@ export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
             gl.shadowMap.type = THREE.PCFShadowMap
             setMuseumRenderer(gl, touch)
             spare = gl
+            // (Asked while nothing is under way. Later on the page would stand still for the answer.)
+            finest = gl.capabilities.getMaxAnisotropy()
             return kindle(gl, firstScraps(), resolve)
         } catch { return resolve() }
     })
@@ -152,9 +172,18 @@ export async function kindleMuseumRooms(may) {
     await new Promise(resolve => kindle(spare, scene, resolve, may))
 }
 
-export function kindleMuseumShaders(gl) {
-    if (kept?.gl === gl || !canKindle(gl)) return
+export async function kindleMuseumShaders(gl) {
+    if (kept?.gl === gl) return
+    if (finest !== null) gl.capabilities.getMaxAnisotropy = () => finest
+    if (!canKindle(gl)) return
     // Held on to: a shader nobody wears is thrown away.
-    kept = { gl, scene: firstScraps() }
-    kindle(gl, kept.scene)
+    kept = { gl }
+    // (Not before the spare one has them: the driver would build each twice.)
+    await ahead
+    const scene = kept.scene = firstScraps()
+    shareOneLit(scene)
+    shareOneFlat(scene)
+    shareOneEffect(scene)
+    // Only asked for: drawing with one the driver knows takes no time.
+    if (!gl.getContext().isContextLost()) asMuseumPage(gl, scene, () => gl.compile(scene, new THREE.PerspectiveCamera()))
 }
