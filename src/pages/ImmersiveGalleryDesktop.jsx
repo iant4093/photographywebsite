@@ -86,6 +86,7 @@ import { museumDemoCrowdCount } from '../utils/museumCrowdDemo'
 import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
+import MuseumStage from '../components/museum/MuseumStage'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
 import { museumMoved, museumTaken } from '../utils/museumStill'
@@ -6154,6 +6155,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     useMemo(() => setMuseumCeilingLamps(spotlightSlots), [spotlightSlots])
     const gl = useThree(state => state.gl)
     const scene = useThree(state => state.scene)
+    const stageData = useMemo(() => ({ gallery: scene }), [scene])
     const camera = useThree(state => state.camera)
     // How far the graphics side has got with what it was last given, and whether
     // somebody is on the move: a new shader can hold up a frame, unseen while the
@@ -6438,7 +6440,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
             </group>
             {albumWing && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === albumWing}>
-                <scene ref={albumScene}>
+                <MuseumStage ref={albumScene} userData={stageData}>
                     <MuseumBaseLights touchMode={touchMode} wing />
                     <MuseumSpotlightSlots count={spotlightSlots} />
                     <MuseumWheelchairs chairs={visitingAlbum === albumWing ? albumChairs : stagedChairs} ride={wingRide} world={albumWing}
@@ -6447,7 +6449,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                         preparingArrival={trip?.destination === albumWing && wing !== albumWing}
                         drawPlaceholder={drawMuseumArtworkPlaceholder} materials={materials} Floor={FloorMaterial} Label={LabelPlane}
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} /></Suspense>
-                </scene>
+                </MuseumStage>
             </group>}
             {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={!trip && !isMuseumPhotoRoom(wing)} requestFrames={requestMuseumFrames} />}
             {keptRoom && <group ref={keptRoomHolder} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>

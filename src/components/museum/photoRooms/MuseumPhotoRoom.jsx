@@ -11,6 +11,7 @@ import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoRoomWarmup } from './museumPh
 import { shareRoomPrograms } from './sharePrograms'
 import { createRoomShadows, createRoomSun } from './roomShadows'
 import { createGraphicsPace } from './graphicsPace'
+import MuseumStage from '../MuseumStage'
 import { createRoomWarmer } from './roomWarmer'
 import { ExitPortal, setKitRenderer, useLiveFrames } from './kit'
 import { MuseumFlashBursts } from '../MuseumGalleryProps'
@@ -185,8 +186,8 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         const cast = !touchMode && theme.light.shadows !== false
         const light = createRoomSun(theme, cast)
         const run = cast ? createRoomShadows(light) : null
-        return { sun: light, shadows: run, shadowData: { prepareShadows: run?.prepare ?? null, warmShadows: run?.warm ?? null } }
-    }, [theme, touchMode])
+        return { sun: light, shadows: run, shadowData: { prepareShadows: run?.prepare ?? null, warmShadows: run?.warm ?? null, gallery: scene } }
+    }, [theme, touchMode, scene])
     useLayoutEffect(() => () => { sun.shadow?.map?.dispose(); if (sun.shadow) sun.shadow.map = null }, [sun])
     useFrame((_, delta) => {
         if (!room.current || !shadows) return
@@ -285,7 +286,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
             release()
         }
     })
-    return <scene ref={room} userData={shadowData}>
+    return <MuseumStage ref={room} userData={shadowData}>
         <ThemeLights theme={theme} sun={sun} spotlightSlots={spotlightSlots} />
         <MuseumDecalSet {...decals} />
         <ExitPortal portal={world.portals[0]} colors={PORTAL_COLORS} label={`Back to ${world.album.title ?? 'the album'}`} />
@@ -301,5 +302,5 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
             {/* In place as soon as the theme is built, shown or not (MuseumRoomWarmup looks for it). */}
             <group name={MUSEUM_ROOM_BUILT} />
         </Suspense>
-    </scene>
+    </MuseumStage>
 }
