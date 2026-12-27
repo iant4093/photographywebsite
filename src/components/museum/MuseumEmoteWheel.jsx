@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MUSEUM_EMOTES, museumEmoteSector } from '../../utils/museumEmotes'
+import { MUSEUM_EMOTE_SYMBOLS } from './museumEmoteSymbols'
 
-const SYMBOLS = ['✋', '☻', '↗', '✦', '↻', '〰', '⇢', '♫']
 
 export default function MuseumEmoteWheel({ enabled, inputRef, touchMode, preview, onSelect }) {
     const [open, setOpen] = useState(false)
@@ -132,7 +132,7 @@ export default function MuseumEmoteWheel({ enabled, inputRef, touchMode, preview
                             onFocus={() => select(index)}
                             onPointerEnter={() => { if (wheel.current.moved) select(index) }}
                             onClick={() => close(index)}>
-                            <i aria-hidden="true">{SYMBOLS[index]}</i>
+                            <i aria-hidden="true">{MUSEUM_EMOTE_SYMBOLS[index]}</i>
                             <span>{emote.label}</span>
                         </button>
                     })}
