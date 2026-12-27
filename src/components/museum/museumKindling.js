@@ -46,6 +46,8 @@ function firstScraps() {
     const { scene, put } = bench()
     put(applyMuseumFinish(new THREE.MeshStandardMaterial(), 'brass'))
     for (const surface of ['parquet', 'plaster', 'wallcovering']) put(surfaceOf(surface))
+    // (The one with everything: lacquered wood, velvet.)
+    put(applyMuseumFinish(new THREE.MeshPhysicalMaterial({ clearcoat: 0.5 }), 'brass'))
     put(new THREE.MeshStandardMaterial())
     put(new THREE.MeshBasicMaterial())
     put(applyMuseumFinish(new THREE.MeshStandardMaterial(), 'brass'), { repeated: true })
