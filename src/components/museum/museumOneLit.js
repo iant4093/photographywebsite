@@ -241,9 +241,17 @@ export function wearOneLit(material, kind, place = 'hall') {
     // Three writes a plain material's (which has none) over the shader's own 1.5.
     material.ior ??= 1.5
     material.defines = { ...material.defines, STANDARD: '', PHYSICAL: '' }
+    const wear = { now: kind }
     material.customProgramCacheKey = function () {
         const channels = DOTS.map(name => this[name]?.channel ?? 0).join('')
-        return `one-lit|${place}|${body}|${kind}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
+        return `one-lit|${place}|${body}|${wear.now}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
+    }
+    // Something new may wear it before it is shared again: known by what is drawn.
+    const drawn = material.onBeforeRender
+    material.onBeforeRender = function (renderer, scene, camera, geometry, object, group) {
+        const same = object.isBatchedMesh ? 'b' : object.isInstancedMesh ? 'i' : 'm'
+        wear.now = same === kind[0] ? kind : litKind(object) ?? kind
+        drawn.call(this, renderer, scene, camera, geometry, object, group)
     }
     material.onBeforeCompile = function (shader, renderer) {
         const { fragmentShader } = shader
@@ -300,7 +308,7 @@ function twinOf(material, kind, place) {
     }
     return own.get(key)
 }
-const placeOfWorn = new WeakMap()
+const wornAs = new WeakMap()
 export function shareOneLit(scene, place = 'hall') {
     const wearers = new Map()
     const wearing = (material, object) => {
@@ -312,28 +320,28 @@ export function shareOneLit(scene, place = 'hall') {
     scene.traverse(object => {
         if (!object.isMesh || object.userData.standIn) return
         for (const material of [object.material].flat()) {
-            if (canWearOneLit(material) || (placeOfWorn.has(material) && placeOfWorn.get(material) !== place)) wearing(material, object)
+            if (canWearOneLit(material) || (wornAs.has(material) && wornAs.get(material) !== `${litKind(object)}${place}`)) wearing(material, object)
         }
     })
     const swap = (objects, material, twin) => {
         for (const object of objects) object.material = Array.isArray(object.material) ? object.material.map(each => (each === material ? twin : each)) : twin
     }
-    placeTogether([...wearers.keys()].filter(material => !placeOfWorn.has(material) && material.onBeforeCompile !== plain && !material.onBeforeCompile.oneSurface))
+    placeTogether([...wearers.keys()].filter(material => !wornAs.has(material) && material.onBeforeCompile !== plain && !material.onBeforeCompile.oneSurface))
     for (const [material, kinds] of wearers) {
         // (Colours a material leaves out on purpose must stay unseen.)
         if (kinds.has(null) || (!material.vertexColors && [...kinds.values()].flat().some(({ geometry }) => geometry?.attributes.color))) continue
         const all = [...kinds.keys()].sort()
         // One worn elsewhere already keeps what it has there.
-        const [first, ...others] = placeOfWorn.has(material) ? [null, ...all] : all
+        const [first, ...others] = wornAs.has(material) ? [null, ...all] : all
         for (const kind of others) {
             const twin = twinOf(material, kind, place)
             swap(kinds.get(kind), material, twin)
             wearOneLit(twin, kind, place)
-            placeOfWorn.set(twin, place)
+            wornAs.set(twin, `${kind}${place}`)
         }
         if (first === null) continue
         wearOneLit(material, first, place)
-        placeOfWorn.set(material, place)
+        wornAs.set(material, `${first}${place}`)
         material.needsUpdate = true
     }
 }
