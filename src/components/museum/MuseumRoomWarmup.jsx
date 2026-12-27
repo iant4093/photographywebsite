@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { museumStandsStill } from '../../utils/museumStill'
+import { museumStandsStill, museumTaken } from '../../utils/museumStill'
 import { shareRoomPrograms } from './photoRooms/sharePrograms'
 import { compileInSlices, museumSceneTextures } from './museumCompileSlices'
 import { museumVisitorStandIns } from './museumVisitorPrograms'
@@ -33,6 +33,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         if (!room || !active) return undefined
         let cancelled = false
         let timer = 0
+        museumTaken('rehearsal', true)
         const begin = () => {
             const target = holder.current?.children.find(child => child.isScene)
             if (!target?.getObjectByName(MUSEUM_ROOM_BUILT)) {
@@ -78,6 +79,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         return () => {
             cancelled = true
             window.clearTimeout(timer)
+            museumTaken('rehearsal', false)
             job.current?.warmer?.cancel()
             job.current = null
         }
@@ -102,7 +104,9 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         requestFrames(2)
         if (!museumStandsStill(STILL_MS)) return
         // (Some of its pictures may still be being painted.)
-        if (current.warmer.step() && !current.painting) job.current = null
+        if (!current.warmer.step() || current.painting) return
+        job.current = null
+        museumTaken('rehearsal', false)
     })
     return null
 }

@@ -88,7 +88,7 @@ import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
-import { museumMoved } from '../utils/museumStill'
+import { museumMoved, museumTaken } from '../utils/museumStill'
 import { ARTWORK_BLEND_KEY, joinsOneFlat, PRINT_RIPPLE_KEY } from '../components/museum/museumOneFlat'
 import { loadMuseumFigures } from '../utils/museumFigures'
 import { museumFirstView, museumPartOfScene } from '../utils/museumFirstView'
@@ -6108,6 +6108,12 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // priority a slice at a time, and is revealed a deferred render later.
     const keptRoom = photoWorld ?? (rehearsalRoom && rehearsalRoom.returnTo === albumWing ? rehearsalRoom : null)
     const roomOnStage = useDeferredValue(photoWorld)
+    // (In a photo room everything moves, and what it is made of is there.)
+    const away = Boolean(photoWorld || trip)
+    useEffect(() => {
+        museumTaken('away', away)
+        return () => museumTaken('away', false)
+    }, [away])
     const keptRoomHolder = useRef(null)
     const albumScene = useRef(null)
     const warmView = useRef(null)

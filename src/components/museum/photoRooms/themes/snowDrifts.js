@@ -122,12 +122,13 @@ function snowGrain() {
 // see-through: what lies under it (the floor's painted shade, the feet of
 // things) must stay under it.
 // `solid`: for snow too deep to see through (snowField's `userData.deep`): drawn
-// first and as it is, so nothing under it is worked out for nothing. (Its odd
-// blending is only so that three gives it the same shader.)
+// first and as it is, so nothing under it is worked out for nothing. (Its
+// blending is the other's in so many words: three then gives it the same shader,
+// and the graphics side need not make that ready for a second way.)
 export function snowMaterial({ sun = [-1, -1], color = '#ccd7e8', solid = false, litter = null, photo = noPhoto() } = {}) {
     const material = new THREE.MeshStandardMaterial({ color, roughness: 0.92, emissive: '#2a3448', emissiveIntensity: 0.16,
         vertexColors: true, transparent: !solid, depthWrite: true, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2,
-        ...(solid ? { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.ZeroFactor } : {}) })
+        ...(solid ? { blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor } : {}) })
     const bearing = { value: new THREE.Vector2(...sun).normalize() }
     const kind = { value: litter ? 1 : 0 }
     if (litter) {

@@ -17,3 +17,8 @@ export function museumStillMoment({ ms, patience = Infinity, cancelled = () => f
         look()
     })
 }
+
+// A photo room is being got ready, or is around them: nothing else then.
+const taken = new Set()
+export const museumTaken = (who, on) => { if (on) taken.add(who); else taken.delete(who) }
+export const museumFree = () => !taken.size
