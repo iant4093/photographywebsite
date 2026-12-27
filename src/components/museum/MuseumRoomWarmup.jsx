@@ -53,7 +53,6 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             arrival.updateProjectionMatrix()
             const next = { painting: 0, compiled: false, warmer: null }
             job.current = next
-            prepared.current = target
             for (const texture of museumSceneTextures(target)) {
                 next.painting += 1
                 void Promise.resolve(texture.userData.ready).then(() => { next.warmer.picture(texture) }, () => {}).then(() => {
@@ -84,19 +83,10 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
             job.current = null
         }
     }, [active, camera, gl, holder, requestFrames, room, scene])
-    // A room looked at but never entered ran no effects, so none clean up after
-    // it: let go of the GPU copies of its shapes (shared ones upload again).
-    const prepared = useRef(null)
+    // (The room lets go of its own shapes: MuseumStage.)
     useEffect(() => () => {
-        const target = prepared.current
-        prepared.current = null
-        // Out first: their shapes are the visitors' own.
         visitors.current?.dispose()
         visitors.current = null
-        target?.traverse(object => {
-            object.geometry?.dispose()
-            if (object.isInstancedMesh) object.dispose()
-        })
     }, [room])
     useFrame(() => {
         const current = job.current

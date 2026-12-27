@@ -86,6 +86,7 @@ import { museumDemoCrowdCount } from '../utils/museumCrowdDemo'
 import { developmentMuseumFixtureAlbums } from '../utils/museumFixtureAlbums'
 import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
+import MuseumStage from '../components/museum/MuseumStage'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
 import { museumMoved, museumTaken } from '../utils/museumStill'
@@ -1055,22 +1056,37 @@ async function warmMuseumView(gl, scene, camera, { objects, cancelled, nextFrame
     }
 }
 
+// The screen's own pace: the shortest of the frames since this was asked for, of
+// which there have to be a few.
+const FRAMES_FOR_PACE = 6
+function watchMuseumPace(cancelled) {
+    let shortest = Infinity
+    let frames = 0
+    let last = null
+    const enough = new Promise(resolve => {
+        const next = now => {
+            if (last !== null && now - last > 3) shortest = Math.min(shortest, now - last)
+            last = now
+            frames += 1
+            if (frames >= FRAMES_FOR_PACE) resolve()
+            if (!watching || cancelled()) return resolve()
+            window.requestAnimationFrame(next)
+        }
+        window.requestAnimationFrame(next)
+    })
+    let watching = true
+    return { async shortest() { await enough; watching = false; return shortest } }
+}
+
 // Draws the first view a few times at one sharpness, and at the most this
 // screen can use, and settles for what leaves room in a frame.
-async function chooseMuseumSharpness(gl, scene, camera, { nextFrame, cancelled }) {
+async function chooseMuseumSharpness(gl, scene, camera, { pace, cancelled }) {
     const context = gl.getContext()
     if (context.isContextLost()) return
     const { width, height } = gl.getSize(new THREE.Vector2())
     const profile = museumResolutionProfile({ touchMode: false, width, height, devicePixelRatio: window.devicePixelRatio, deviceMemory: navigator.deviceMemory,
         firefox: isFirefoxBrowser(), windowsFirefox: isWindowsFirefoxBrowser() })
-    // The screen's own pace, from the shortest of a few empty frames.
-    let refresh = Infinity
-    let last = await nextFrame()
-    for (let index = 0; index < 5; index += 1) {
-        const now = await nextFrame()
-        if (now - last > 3) refresh = Math.min(refresh, now - last)
-        last = now
-    }
+    const refresh = await pace.shortest()
     if (cancelled()) return
     const pixel = new Uint8Array(4)
     const finished = () => context.readPixels(0, 0, 1, 1, context.RGBA, context.UNSIGNED_BYTE, pixel)
@@ -1138,6 +1154,8 @@ function createMuseumRoomWarmup(gl, scene, camera, room, only = () => true) {
 // How near its door (metres) somebody on the move has to be for a room to be
 // got ready regardless, and how long (seconds) a view must rest to stand still.
 const WARM_ROOM_WITHIN = 13
+// What of a frame may go into steps while they are waited for.
+const HURRY_MS = 5
 const STANDS_STILL = 0.25
 // Lit by the lamps, which is what makes a shader dear, and never asked for yet.
 const isUnbuilt = (gl, object) => object.isMesh && [object.material].flat().some(material => material?.isMeshStandardMaterial && !gl.properties.get(material).currentProgram)
@@ -6154,6 +6172,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     useMemo(() => setMuseumCeilingLamps(spotlightSlots), [spotlightSlots])
     const gl = useThree(state => state.gl)
     const scene = useThree(state => state.scene)
+    const stageData = useMemo(() => ({ gallery: scene }), [scene])
     const camera = useThree(state => state.camera)
     // How far the graphics side has got with what it was last given, and whether
     // somebody is on the move: a new shader can hold up a frame, unseen while the
@@ -6258,12 +6277,16 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             resolve()
         }
         pendingRoomWarmup.current = () => {
-            if (pace.behind(hurry ? 2 : 1) || (!hurry && givesWay())) return
+            const started = performance.now()
             try {
-                warmup ??= make()
-                const done = warmup.step()
-                if (warmup.heavy()) pace.mark()
-                if (!done) return
+                // (In a hurry, as many as fit in: most of the wait was for the next frame.)
+                for (let done = false; !done;) {
+                    if (pace.behind(hurry ? 2 : 1) || (!hurry && givesWay())) return
+                    warmup ??= make()
+                    done = warmup.step()
+                    if (warmup.heavy()) pace.mark()
+                    if (!done && (!hurry || performance.now() - started > HURRY_MS)) return
+                }
             } catch (error) {
                 stop()
                 warmup?.cancel()
@@ -6291,6 +6314,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             return { step: () => withoutShadows(gl, draw), heavy: () => isHeavy(draw), cancel: draw.cancel }
         }, stop.signal, { hurry: true })
         const finish = async () => {
+            const refresh = touchMode ? null : watchMuseumPace(cancelled)
             const covered = museumCovered.objects
             sharePrograms(scene)
             const around = [...covered, ...museumFirstView(scene, camera).behind]
@@ -6313,7 +6337,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             if (cancelled()) return
             museumCovered.show()
             gl.shadowMap.needsUpdate = true
-            if (!touchMode) await chooseMuseumSharpness(gl, scene, camera, { nextFrame: () => new Promise(resolve => window.requestAnimationFrame(resolve)), cancelled })
+            if (!touchMode) await chooseMuseumSharpness(gl, scene, camera, { pace: refresh, cancelled })
             if (cancelled()) return
             onViewReady()
             // (A room may have come up meanwhile.)
@@ -6438,7 +6462,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                     visitorCollidersRef={localMultiplayer ? visitorColliders : null} />
             </group>
             {albumWing && <group updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === albumWing}>
-                <scene ref={albumScene}>
+                <MuseumStage ref={albumScene} userData={stageData}>
                     <MuseumBaseLights touchMode={touchMode} wing />
                     <MuseumSpotlightSlots count={spotlightSlots} />
                     <MuseumWheelchairs chairs={visitingAlbum === albumWing ? albumChairs : stagedChairs} ride={wingRide} world={albumWing}
@@ -6447,7 +6471,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
                         preparingArrival={trip?.destination === albumWing && wing !== albumWing}
                         drawPlaceholder={drawMuseumArtworkPlaceholder} materials={materials} Floor={FloorMaterial} Label={LabelPlane}
                         Wallpaper={WallpaperMaterial} inspectionWidth={inspectionWidth} loadImage={loadDecodedImage} uploadTexture={uploadAlbumPrint} requestFrames={requestMuseumFrames} /></Suspense>
-                </scene>
+                </MuseumStage>
             </group>}
             {keptRoom && <MuseumRoomWarmup holder={keptRoomHolder} room={keptRoom} active={!trip && !isMuseumPhotoRoom(wing)} requestFrames={requestMuseumFrames} />}
             {keptRoom && <group ref={keptRoomHolder} updateMatrixWorld={updateVisibleGroupMatrices} visible={wing === keptRoom}>
@@ -7120,6 +7144,9 @@ export default function ImmersiveGalleryDesktop() {
         // way; only development needs the console diagnostics.
         gl.debug.checkShaderErrors = import.meta.env.MODE === 'development'
         setMuseumRenderer(gl, touchMode)
+        // (Asked now, for the mouldings: any later the page stands still for the
+        // answer until the graphics side is through with all it has been given.)
+        gl.extensions.has('WEBGL_multi_draw')
         void kindleMuseumShaders(gl).catch(() => {})
     }, [touchMode])
     if (error) return <CatalogStatus error={error} onRetry={() => {
@@ -7127,12 +7154,12 @@ export default function ImmersiveGalleryDesktop() {
         setAlbums(null)
         setLoadVersion(value => value + 1)
     }} />
-    if (!albums) return <div className="museum-loading" role="status"><span className="museum-loading-mark">IT</span><p>Hanging the collection…</p></div>
-    if (!catalog.length) return <CatalogStatus error="There are no public photo albums to display yet." onRetry={() => setLoadVersion(value => value + 1)} />
+    if (albums && !catalog.length) return <CatalogStatus error="There are no public photo albums to display yet." onRetry={() => setLoadVersion(value => value + 1)} />
 
     return (
         <div className={`museum-experience${touchMode ? ' museum-experience--touch' : ''}`} aria-label="Ian Truong Photography immersive gallery">
-            <Canvas
+            {/* (The start panel can be read while the list of albums is on its way.) */}
+            {albums && <Canvas
                 key={rendererVersion}
                 className="museum-canvas"
                 camera={canvasCamera}
@@ -7208,7 +7235,7 @@ export default function ImmersiveGalleryDesktop() {
                         onThirdPerson={chooseThirdPerson}
                     />
                 </Suspense>
-            </Canvas>
+            </Canvas>}
             {playMode === 'drag' && !touchMode && !portalBusy && <MuseumDragLook input={touchInput} />}
             {rendererStatus !== 'ok' && (
                 <div className="museum-renderer-recovery" role="status" aria-live="polite">
@@ -7236,7 +7263,7 @@ export default function ImmersiveGalleryDesktop() {
                 <Link to="/explore" state={{ restoreScroll: '/explore' }}>← Exit gallery</Link>
                 <div aria-live="polite" aria-atomic="true">
                     <strong>{isMuseumPhotoRoom(wing) ? museumPhotoTheme(wing.theme).name : wing ? wing.album.title : 'Ian Truong Photography'}</strong>
-                    <span>{avatarPreviewMode ? 'Player model preview' : developmentMultiplayer && !MULTIPLAYER_URL ? 'Local multiplayer preview' : isMuseumPhotoRoom(wing) ? `${wing.album.title} · photo ${wing.print.index + 1}` : wing ? `${wing.count} ${wing.count === 1 ? 'photograph' : 'photographs'}` : `${catalog.length} rooms · ${catalog.reduce((sum, category) => sum + category.albums.length, 0)} albums`}</span>
+                    <span>{avatarPreviewMode ? 'Player model preview' : developmentMultiplayer && !MULTIPLAYER_URL ? 'Local multiplayer preview' : isMuseumPhotoRoom(wing) ? `${wing.album.title} · photo ${wing.print.index + 1}` : wing ? `${wing.count} ${wing.count === 1 ? 'photograph' : 'photographs'}` : albums && `${catalog.length} rooms · ${catalog.reduce((sum, category) => sum + category.albums.length, 0)} albums`}</span>
                 </div>
                 {locked && <MuseumRoomStatus view={roomView} />}
             </div>
