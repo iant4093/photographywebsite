@@ -83,12 +83,21 @@ try {
     assert.ok(atDesk[2] > 7.39 && atDesk[2] < 7.65, `Reception desk stopped the visitor at ${atDesk[2]}`)
     console.log('Demo visitors rendered and the reception desk stopped movement')
 
-    await enter(host, noDemos)
     const guest = await context.newPage()
-    await enter(guest, noDemos)
-    await host.bringToFront()
-    await until(host, () => JSON.parse(document.documentElement.dataset.museumMultiplayer || '{}')
-        .visitors?.some(visitor => !visitor.visible))
+    // Both arrive at one spot, and stay unseen while they stand in each other.
+    // Now and then they bump apart before the guest's tab goes to the back, and
+    // see each other at once: then they meet anew.
+    const overlapping = () => host.waitForFunction(() => JSON.parse(document.documentElement.dataset.museumMultiplayer || '{}')
+        .visitors?.some(visitor => !visitor.visible), undefined, { polling: 100, timeout: 8000 }).then(() => true, () => false)
+    for (let meeting = 1; ; meeting += 1) {
+        await host.bringToFront()
+        await enter(host, noDemos)
+        await guest.bringToFront()
+        await enter(guest, noDemos)
+        await host.bringToFront()
+        if (await overlapping()) break
+        assert.ok(meeting < 5, 'An overlapping visitor is hidden')
+    }
     await guest.bringToFront()
     const resume = guest.getByRole('button', { name: entryButton })
     if (await resume.isVisible()) await resume.click()
