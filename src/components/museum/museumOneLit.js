@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { described, lightAnywhere } from './museumOneShader'
-import { applyMuseumFinishShader } from '../../utils/museumGalleryFinish'
+import { museumSurfaceFragment, museumSurfaceUniforms, museumSurfaceVertex } from './museumOneSurface'
+import { museumTouch } from '../../utils/museumLayers'
 
 // What a first visit waits for is the number of its shaders. Three writes a new
 // one for every set of things a surface has: a picture, relief, gloss, a lacquer,
@@ -93,12 +94,31 @@ export function canWearOneLit(material) {
 
 const texts = new Map()
 const worn = new WeakSet()
+// Shapes that are moved alike have one half of a shader, whatever they are called.
+const corners = new Map()
+const cornersOf = new Map()
+function cornerKey(material, compile, ownKey) {
+    if (compile === plain) return 0
+    const id = `${ownKey.call(material)}|${Object.keys(material.defines ?? {})}`
+    if (!cornersOf.has(id)) {
+        const { vertexShader, fragmentShader } = THREE.ShaderLib.physical
+        const shader = { uniforms: {}, vertexShader, fragmentShader }
+        compile.call(material, shader)
+        const text = `${Object.entries(material.defines ?? {}).filter(([name]) => name !== 'STANDARD' && name !== 'PHYSICAL')}${museumSurfaceVertex(shader.vertexShader)}`
+        if (!corners.has(text)) corners.set(text, corners.size + 1)
+        cornersOf.set(id, corners.get(text))
+    }
+    return cornersOf.get(id)
+}
 export function wearOneLit(material, kind) {
     if (worn.has(material)) return material
     worn.add(material)
     const compile = material.onBeforeCompile
     const ownKey = material.customProgramCacheKey
-    const body = compile === plain ? 'museum-finish-v1' : ownKey.call(material)
+    // One of the gallery's own surfaces, or one with code nobody else has.
+    const surface = compile === plain ? { surface: 'finish' } : compile.oneSurface
+    const detail = surface ? surface.detail ?? !museumTouch() : false
+    const body = surface ? `museum${detail ? '+' : ''}|${cornerKey(material, compile, ownKey)}` : ownKey.call(material)
     material.vertexColors = true
     material.defaultAttributeValues = WHITE
     material.isRawShaderMaterial = true
@@ -110,9 +130,14 @@ export function wearOneLit(material, kind) {
         return `one-lit|${body}|${kind}|${channels}${this.normalMap?.format === THREE.RGFormat ? 'p' : ''}|${described(this, true)}`
     }
     material.onBeforeCompile = function (shader, renderer) {
-        if (compile === plain) applyMuseumFinishShader(shader)
-        else compile.call(this, shader, renderer)
+        const { fragmentShader } = shader
+        compile.call(this, shader, renderer)
         const { uniforms } = shader
+        if (surface) {
+            museumSurfaceUniforms(uniforms, surface)
+            shader.vertexShader = museumSurfaceVertex(shader.vertexShader)
+            shader.fragmentShader = museumSurfaceFragment(fragmentShader, detail)
+        }
         shader.isRawShaderMaterial = false
         for (const name of DOTS) {
             shader[name] = true
@@ -123,10 +148,9 @@ export function wearOneLit(material, kind) {
         Object.assign(shader, { normalMapTangentSpace: true, clearcoat: true, sheen: true, vertexColors: true, vertexAlphas: true, doubleSided: false, opaque: false })
         if (shader.instancing) shader.instancingColor = true
         lightAnywhere(shader, renderer, false)
-        const key = this.customProgramCacheKey()
-        const { fragmentShader } = shader
-        if (!texts.has(key)) texts.set(key, skipWhatIsNot(fragmentShader))
-        shader.fragmentShader = texts.get(key)
+        const text = surface ? detail : body
+        if (!texts.has(text)) texts.set(text, skipWhatIsNot(shader.fragmentShader))
+        shader.fragmentShader = texts.get(text)
     }
     return material
 }

@@ -88,6 +88,9 @@ const EMISSIVE_FINISH = /* glsl */`
     totalEmissiveRadiance *= msFinish;
 `
 
+// For the surface that is all of the gallery's in one (museumOneSurface).
+export const MUSEUM_SURFACE_GLSL = Object.freeze({ hash: HASH_GLSL, wallcovering: WALLCOVERING_FRAGMENT, plaster: PLASTER_FRAGMENT, wallcoveringRoughness: WALLCOVERING_ROUGHNESS, wallcoveringSheen: WALLCOVERING_SHEEN })
+
 function withDetail(shader, detail) {
     if (detail) shader.fragmentShader = `#define MUSEUM_SURFACE_DETAIL\n${shader.fragmentShader}`
 }

@@ -425,6 +425,9 @@ const PARQUET_REFLECTIONS = /* glsl */`
     #include <opaque_fragment>
 `
 
+// For the surface that is all of the gallery's in one (museumOneSurface).
+export const MUSEUM_PARQUET_GLSL = Object.freeze({ common: PARQUET_COMMON, resolve: PARQUET_RESOLVE, map: PARQUET_MAP, roughness: PARQUET_ROUGHNESS, normal: PARQUET_NORMAL, clearcoat: PARQUET_CLEARCOAT, reflections: PARQUET_REFLECTIONS })
+
 // Patches a MeshPhysicalMaterial floor that already uses map + normalMap +
 // roughnessMap + aoMap. Call from onBeforeCompile with the material's own
 // uniform object and pair it with MUSEUM_PARQUET_KEYS so all floors share one

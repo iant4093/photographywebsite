@@ -1338,24 +1338,26 @@ function applyDamaskDye(shader, dye = DAMASK_DYES.crimson) {
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.r * damaskDye.rgb, damaskDye.w);')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance = mix(totalEmissiveRadiance, totalEmissiveRadiance.r * damaskDye.rgb, damaskDye.w);')}`
 }
+// What a surface is in the shader all of them share (museumOneSurface).
+const inOneSurface = (oneSurface, compile) => Object.assign(compile, { oneSurface })
 const SURFACE_FINISH_PROPS = {
     wallcovering: [false, true].map(detail => ({
-        onBeforeCompile(shader) {
+        onBeforeCompile: inOneSurface({ surface: 'wallcovering', bounce: true, detail }, function (shader) {
             applyBakedBounceToEmission(shader)
             applyMuseumWallcoveringFinish(shader, { detail })
             applyDamaskDye(shader, this.userData?.damaskDye)
-        },
+        }),
         customProgramCacheKey: () => `${MUSEUM_SURFACE_FINISH_KEYS.wallcovering[detail ? 'detail' : 'base']()}-dyed`,
     })),
     plaster: [false, true].map(detail => ({
-        onBeforeCompile: shader => {
+        onBeforeCompile: inOneSurface({ surface: 'plaster', bounce: true, detail }, shader => {
             applyBakedBounceToEmission(shader)
             applyMuseumPlasterFinish(shader, { detail })
-        },
+        }),
         customProgramCacheKey: MUSEUM_SURFACE_FINISH_KEYS.plaster[detail ? 'detail' : 'base'],
     })),
     plasterUnlit: [false, true].map(detail => ({
-        onBeforeCompile: shader => applyMuseumPlasterFinish(shader, { detail }),
+        onBeforeCompile: inOneSurface({ surface: 'plaster', detail }, shader => applyMuseumPlasterFinish(shader, { detail })),
         customProgramCacheKey: () => `${MUSEUM_SURFACE_FINISH_KEYS.plaster[detail ? 'detail' : 'base']()}-direct`,
     })),
 }
@@ -1620,11 +1622,11 @@ function FloorMaterial({
         return {
             uniforms,
             key: () => `${(detail ? MUSEUM_PARQUET_KEYS.detail : MUSEUM_PARQUET_KEYS.base)()}-sheen`,
-            onBeforeCompile: shader => {
+            onBeforeCompile: inOneSurface({ surface: 'parquet', bounce: true, detail }, shader => {
                 applyBakedBounceToEmission(shader)
                 applyMuseumParquetFloor(shader, uniforms, { detail, lampGain: MUSEUM_SKY_UNIFORMS.lampGain })
                 shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', PARQUET_WOOD_SHEEN)
-            },
+            }),
         }
     }, [materials.surface])
     const stoneStart = stone?.[0]
