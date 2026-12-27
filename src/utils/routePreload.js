@@ -17,7 +17,8 @@ export const loadGalleryRoute = () => import('../pages/ImmersiveGallery').then(m
 const EMPTY_PAGE_MS = 700
 export function warmDirectGallery(pathname) {
     if (pathname.replace(/\/$/, '') !== GALLERY_PATH) return null
-    const page = loadGalleryRoute().then(module => { module.openMuseumAtOnce() })
+    const page = loadGalleryRoute()
+    void import('./museumAhead').then(({ openMuseumAtOnce }) => openMuseumAtOnce()).catch(() => {})
     if (window.WebGL2RenderingContext) void loadGalleryCode()
     return Promise.race([page.catch(() => {}), new Promise(resolve => { window.setTimeout(resolve, EMPTY_PAGE_MS) })])
 }

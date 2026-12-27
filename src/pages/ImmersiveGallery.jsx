@@ -1,15 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { supportsImmersiveGallery } from '../utils/museumSupport'
-import { museumArrived, prepareImmersiveGallery } from '../utils/museumAhead'
+import { museumArrived } from '../utils/museumAhead'
 import { requestMuseumAlbums } from '../utils/museumAlbums'
 import './ImmersiveGallery.css'
-
-// Opened straight from a link, before there is a page to show it on.
-export function openMuseumAtOnce() {
-    prepareImmersiveGallery({ sure: true })
-    museumArrived()
-}
 
 let desktop = null
 const loadDesktop = () => import('./ImmersiveGalleryDesktop').then(module => { desktop = module.default })

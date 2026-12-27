@@ -990,9 +990,10 @@ async function museumReflectionsReady(environment) {
     await ready
 }
 
-// The start screen's panel, laid out (unseen) from the first render on, in the
-// camera's own terms: -1 to 1 across and up. A little is taken off its edges.
+// The start screen's panel, laid out from the first render on, in the camera's
+// own terms: -1 to 1 across and up. A little is taken off its edges.
 const UNSEEN = Object.freeze({ visibility: 'hidden' })
+const OVER_THE_VEIL = Object.freeze({ zIndex: 31 })
 function museumStartPanel() {
     const box = document.querySelector('.museum-entry-panel')?.getBoundingClientRect()
     if (!box?.width) return null
@@ -7062,6 +7063,10 @@ export default function ImmersiveGalleryDesktop() {
         view.current.begin = startWalk
         setBeginning(true)
     }, [startWalk])
+    // It can be read, and Begin pressed, while the hall behind it is still being
+    // built. (Not after the graphics side has let go of everything: that says so.)
+    const startPanel = !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump
+    const opening = startPanel && rendererVersion === 0
     const controlsEnabled = useMemo(() => ({
         locked,
         activeRoomId: renderedActiveRoomId,
@@ -7206,10 +7211,12 @@ export default function ImmersiveGalleryDesktop() {
                     role="status"
                     aria-live="polite"
                 >
-                    <span className="museum-loading-mark">IT</span>
-                    <p className="museum-kicker">Preparing the virtual archive</p>
-                    <h1>Opening the gallery</h1>
-                    <span className="museum-loading-progress" aria-hidden="true">
+                    {opening ? <span className="sr-only">Opening the gallery</span> : <>
+                        <span className="museum-loading-mark">IT</span>
+                        <p className="museum-kicker">Preparing the virtual archive</p>
+                        <h1>Opening the gallery</h1>
+                    </>}
+                    <span className={`museum-loading-progress${opening ? ' museum-loading-progress--edge' : ''}`} aria-hidden="true">
                         <i />
                     </span>
                 </div>
@@ -7287,8 +7294,8 @@ export default function ImmersiveGalleryDesktop() {
                 <MuseumMap world={wing || layout} three={mapThree} touchMode={touchMode} onClose={() => setMapOpen(false)} />
             </Suspense>}
             {/* Laid out from the start, so that what it will cover can wait (museumStartPanel). */}
-            {!locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump && (
-                <div className="museum-entry-panel" style={sceneReady ? undefined : UNSEEN}>
+            {startPanel && (
+                <div className="museum-entry-panel" style={opening && sceneVeilVisible ? OVER_THE_VEIL : sceneReady ? undefined : UNSEEN}>
                     <span className="museum-entry-number">The virtual archive</span>
                     <h1>{wing || activeRoomId ? 'Gallery paused' : 'Enter the gallery'}</h1>
                     <p>
@@ -7305,7 +7312,7 @@ export default function ImmersiveGalleryDesktop() {
                         id="museum-enter"
                         type="button"
                         onClick={beginWalkThrough}
-                        disabled={!sceneReady}
+                        disabled={!sceneReady && !opening}
                         aria-busy={beginning}
                     >
                         {beginning ? 'Opening the doors…' : wing || activeRoomId ? 'Continue exploring' : 'Begin walk-through'}

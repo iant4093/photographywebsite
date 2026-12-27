@@ -64,3 +64,9 @@ export function prepareImmersiveGalleryWhenIdle() {
         if (idle) window.cancelIdleCallback?.(idle)
     }
 }
+
+// Opened straight from a link, before there is a page to show it on.
+export function openMuseumAtOnce() {
+    prepareImmersiveGallery({ sure: true })
+    museumArrived()
+}
