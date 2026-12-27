@@ -7120,6 +7120,9 @@ export default function ImmersiveGalleryDesktop() {
         // way; only development needs the console diagnostics.
         gl.debug.checkShaderErrors = import.meta.env.MODE === 'development'
         setMuseumRenderer(gl, touchMode)
+        // (Asked now, for the mouldings: any later the page stands still for the
+        // answer until the graphics side is through with all it has been given.)
+        gl.extensions.has('WEBGL_multi_draw')
         void kindleMuseumShaders(gl).catch(() => {})
     }, [touchMode])
     if (error) return <CatalogStatus error={error} onRetry={() => {
@@ -7127,12 +7130,12 @@ export default function ImmersiveGalleryDesktop() {
         setAlbums(null)
         setLoadVersion(value => value + 1)
     }} />
-    if (!albums) return <div className="museum-loading" role="status"><span className="museum-loading-mark">IT</span><p>Hanging the collection…</p></div>
-    if (!catalog.length) return <CatalogStatus error="There are no public photo albums to display yet." onRetry={() => setLoadVersion(value => value + 1)} />
+    if (albums && !catalog.length) return <CatalogStatus error="There are no public photo albums to display yet." onRetry={() => setLoadVersion(value => value + 1)} />
 
     return (
         <div className={`museum-experience${touchMode ? ' museum-experience--touch' : ''}`} aria-label="Ian Truong Photography immersive gallery">
-            <Canvas
+            {/* (The start panel can be read while the list of albums is on its way.) */}
+            {albums && <Canvas
                 key={rendererVersion}
                 className="museum-canvas"
                 camera={canvasCamera}
@@ -7208,7 +7211,7 @@ export default function ImmersiveGalleryDesktop() {
                         onThirdPerson={chooseThirdPerson}
                     />
                 </Suspense>
-            </Canvas>
+            </Canvas>}
             {playMode === 'drag' && !touchMode && !portalBusy && <MuseumDragLook input={touchInput} />}
             {rendererStatus !== 'ok' && (
                 <div className="museum-renderer-recovery" role="status" aria-live="polite">
@@ -7236,7 +7239,7 @@ export default function ImmersiveGalleryDesktop() {
                 <Link to="/explore" state={{ restoreScroll: '/explore' }}>← Exit gallery</Link>
                 <div aria-live="polite" aria-atomic="true">
                     <strong>{isMuseumPhotoRoom(wing) ? museumPhotoTheme(wing.theme).name : wing ? wing.album.title : 'Ian Truong Photography'}</strong>
-                    <span>{avatarPreviewMode ? 'Player model preview' : developmentMultiplayer && !MULTIPLAYER_URL ? 'Local multiplayer preview' : isMuseumPhotoRoom(wing) ? `${wing.album.title} · photo ${wing.print.index + 1}` : wing ? `${wing.count} ${wing.count === 1 ? 'photograph' : 'photographs'}` : `${catalog.length} rooms · ${catalog.reduce((sum, category) => sum + category.albums.length, 0)} albums`}</span>
+                    <span>{avatarPreviewMode ? 'Player model preview' : developmentMultiplayer && !MULTIPLAYER_URL ? 'Local multiplayer preview' : isMuseumPhotoRoom(wing) ? `${wing.album.title} · photo ${wing.print.index + 1}` : wing ? `${wing.count} ${wing.count === 1 ? 'photograph' : 'photographs'}` : albums && `${catalog.length} rooms · ${catalog.reduce((sum, category) => sum + category.albums.length, 0)} albums`}</span>
                 </div>
                 {locked && <MuseumRoomStatus view={roomView} />}
             </div>
