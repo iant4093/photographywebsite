@@ -153,9 +153,22 @@ function strengthenReflections(scene, factor) {
 
 // How the last of a room is got ready (roomWarmer): in the passage every
 // frame is seen; once it only holds for the room, sooner is better.
-// (A new shader holds the picture up for up to a tenth of a second: seen in the
-// flight, not once the camera rests before the photograph.)
+// (A new shader holds the picture up for up to a tenth of a second: hardly seen as the
+// flight sets off, nor once the camera rests before the photograph, but in the plunge.)
+// (Unless there are too many of them for that: whoever steps in without having stopped
+// at it has none yet, and they would all have to be waited for in the end.)
 const FLYING = { line: 1, light: true }
+const MAKING = { line: 1 }
+const SETTING_OFF_S = 0.45
+const MOST_LEFT = 0.5
+function shadersLeft(gl, target) {
+    const materials = new Set()
+    target.traverseVisible(object => { for (const material of [object.material].flat()) if (material) materials.add(material) })
+    let left = 0
+    for (const material of materials) if (!gl.properties.get(material).currentProgram) left += 1
+    performance.mark(`m:left ${left} of ${materials.size}`)
+    return left / Math.max(1, materials.size)
+}
 const WAITING = { line: 2, hurried: true }
 // The way out's own light. (One list for good: a fresh one at every render had its shader built again each time.)
 const PORTAL_COLORS = ['#2a3f66', '#b98a4e']
@@ -215,7 +228,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
     const warmer = useRef(null)
     // The passage moves the camera every frame until it is only holding for
     // the room: once the camera stands still, somebody is waiting.
-    const flight = useRef({ at: new THREE.Vector3(Infinity, 0, 0), waiting: false })
+    const flight = useRef({ at: new THREE.Vector3(Infinity, 0, 0), waiting: false, late: false, since: 0 })
     // Counted as warming from mount until its first view is prepared.
     const warming = useRef(false)
     const release = useCallback(() => {
@@ -256,6 +269,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
             // looked at the print. Drawn as each shader links, while the rest
             // are still at it.
             let linked = false
+            flight.current.late = shadersLeft(gl, target) > MOST_LEFT
             // A shader's first draw asks the graphics side for its uniforms, and the
             // page stands still until that is through with what else it was given: so
             // asking for more shaders waits for the one being made, but not the other
@@ -270,7 +284,7 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
                     requestFrames(2)
                 })
             }
-            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => run.making() || links.behind(flight.current.waiting ? 2 : 1) } }).then(() => {
+            void compileInSlices(gl, target, arrival, view, { programsPerSlice: 2, pace: { mark: links.mark, behind: () => (!flight.current.late && run.making()) || links.behind(flight.current.waiting ? 2 : 1) } }).then(() => {
                 // (All asked for: each is waited for as it comes to be drawn.)
                 linked = true
                 requestFrames(2)
@@ -279,14 +293,16 @@ export default function MuseumPhotoRoom({ world, visible, spotlightSlots, touchM
         requestFrames(2)
     }, [camera, gl, release, requestFrames, shadows, world.spawn])
     useEffect(() => () => warmer.current?.cancel(), [])
-    useFrame(() => {
+    useFrame((_, delta) => {
         const run = warmer.current
         if (!run || !room.current) return
         if (!visible) requestFrames(2)
         const { at } = flight.current
         flight.current.waiting ||= at.equals(camera.position)
+        flight.current.since += delta
+        const { waiting, late, since } = flight.current
         at.copy(camera.position)
-        if (visible || run.step(flight.current.waiting ? WAITING : FLYING)) {
+        if (visible || run.step(waiting ? WAITING : late || since < SETTING_OFF_S ? MAKING : FLYING)) {
             run.cancel()
             warmer.current = null
             release()

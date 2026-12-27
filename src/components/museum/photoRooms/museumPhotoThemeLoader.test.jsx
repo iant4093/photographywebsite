@@ -4,7 +4,9 @@ import { expect, it, vi } from 'vitest'
 import { MUSEUM_PHOTO_THEME_COMPONENTS, museumPhotoThemeKnown, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from './museumPhotoThemeLoader'
 
 vi.mock('./MuseumPhotoRoom.jsx', () => ({ default: () => null }))
-vi.mock('./themes/ReefTheme.jsx', () => ({ default: ({ name }) => <p>{name}</p> }))
+const season = vi.hoisted(() => ({ come: null, fetched: 0 }))
+vi.mock('./themes/ReefTheme.jsx', () => ({ default: Object.assign(({ name }) => <p>{name}</p>,
+    { ahead: () => { season.fetched += 1; return new Promise((_, fail) => { season.come = fail }) } }) }))
 vi.mock('./themes/LairTheme.jsx', () => ({ default: ({ name }) => <p>{name}</p> }))
 
 const { reef: Reef, lair: Lair } = MUSEUM_PHOTO_THEME_COMPONENTS
@@ -12,8 +14,16 @@ const shown = room => render(<Suspense fallback="on its way">{room}</Suspense>).
 
 it('shows a room whose code is here at once, with no placeholder before it', async () => {
     expect(museumPhotoThemeKnown('reef')).toBe(false)
-    await wantMuseumPhotoTheme('reef')
+    const ready = vi.fn()
+    const wanted = wantMuseumPhotoTheme('reef').then(ready)
     expect(museumPhotoThemeKnown('reef')).toBe(true)
+    // With what it fetches apart, for a season; without, if that never comes.
+    await vi.waitFor(() => expect(season.fetched).toBe(1))
+    expect(ready).not.toHaveBeenCalled()
+    season.come(new Error('no'))
+    await wanted
+    await wantMuseumPhotoTheme('reef')
+    expect(season.fetched).toBe(1)
     expect(shown(<Reef name="coral" />).textContent).toBe('coral')
 })
 
