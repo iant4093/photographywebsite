@@ -171,9 +171,9 @@ export function kindleMuseumAhead({ antialias = true, touch = false } = {}) {
     return ahead
 }
 
-// While somebody reads the start screen: what visitors wear, and what every photo
-// room is made of. The next room they look at, or step into, then only has its own
-// specialities left.
+// While somebody reads the start screen: what every photo room is made of. The next
+// room they look at, or step into, then only has its own specialities left. And
+// what visitors wear.
 // Whoever sets off before that is given them where they stand still for a while,
 // far apart: each holds the picture up for a moment, which beside a print it
 // would do all the same.
@@ -205,9 +205,9 @@ export async function kindleMuseumRooms(setOff) {
         last = now
         return true
     }
-    // (Whoever walks in may do so at any moment; it takes a while to step into a photograph.)
-    await kindle(spare, [visitors()], { may })
     await kindle(spare, [scene], { may, place: 'room' })
+    // (Whoever runs straight to a photograph needs those first, and often meets nobody.)
+    await kindle(spare, [visitors()], { may })
 }
 
 export async function kindleMuseumShaders(gl) {
