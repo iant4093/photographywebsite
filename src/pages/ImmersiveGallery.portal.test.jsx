@@ -21,7 +21,7 @@ vi.mock('@react-three/fiber', async () => {
             }, [])
             return <div className={className}><canvas data-testid="retained-museum-canvas" /></div>
         },
-        addAfterEffect: vi.fn(), useFrame: vi.fn(), useLoader: Object.assign(vi.fn(), { preload: vi.fn() }), useThree: vi.fn(),
+        addAfterEffect: vi.fn(), extend: () => 'scene', useFrame: vi.fn(), useLoader: Object.assign(vi.fn(), { preload: vi.fn() }), useThree: vi.fn(),
     }
 })
 vi.mock('../utils/api', () => api)
@@ -98,6 +98,18 @@ describe('desktop gallery entrance', () => {
         expect(canvasState.scene.controlsEnabled.locked).toBe(false)
         act(() => { canvasState.scene.onViewReady() })
         expect(canvasState.scene.controlsEnabled.locked).toBe(true)
+    })
+
+    it('shows the start panel while the list of albums is still on its way, and the hall once it is there', async () => {
+        let deliver
+        api.fetchAllAlbums.mockReturnValue(new Promise(resolve => { deliver = resolve }))
+        const path = '/explore/immersive-gallery?museum-fixture=0'
+        window.history.replaceState({}, '', path)
+        render(<MemoryRouter initialEntries={[path]}><ImmersiveGalleryDesktop /></MemoryRouter>)
+        expect(await screen.findByRole('button', { name: 'Begin walk-through' })).toBeEnabled()
+        expect(screen.queryByTestId('retained-museum-canvas')).toBeNull()
+        await act(async () => { deliver([{ ...album, type: 'photo', category: 'Coast', imageCount: 3, coverThumbnailUrl: image.thumbnailUrl }]) })
+        expect(await screen.findByTestId('retained-museum-canvas')).toBeInTheDocument()
     })
 
     it('sets off as soon as what the panel covers is built, when begun before', async () => {
