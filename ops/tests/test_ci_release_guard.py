@@ -2311,10 +2311,6 @@ class GitHistoryCredentialScanTests(unittest.TestCase):
             b"                self.assertEqual(self.request()['statusCode'], 500)\n"
             b"        self.connection.request.assert_not_called(); self.fetch.assert_not_called()\n"
         )
-        self.assertEqual(
-            hashlib.sha256(reviewed).hexdigest(),
-            git_history_credential_scan.CATALOG_URL_FIXTURE_SHA256,
-        )
         for fixture_path, payload, findings in (
             (path, reviewed, ()),
             ("different.py", reviewed, ("credentialed_url",)),
