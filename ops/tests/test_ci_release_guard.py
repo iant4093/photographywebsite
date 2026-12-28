@@ -440,27 +440,27 @@ class ReleaseIntentTests(unittest.TestCase):
         add_rules = [rule for rule in document["rules"] if rule["action"] == "Add"]
         self.assertEqual(
             {(rule["logicalId"], rule["resourceType"]) for rule in add_rules},
-            {("GetPublicAlbumFunctionHeadAlbumSocialPreviewPermission", "AWS::Lambda::Permission")},
+            {
+                ("GetPublicAlbumFunctionGetAlbumSocialPreviewGetPermission", "AWS::Lambda::Permission"),
+                ("GetPublicAlbumFunctionHeadAlbumSocialPreviewPermission", "AWS::Lambda::Permission"),
+            },
         )
         for rule in add_rules:
             self.assertEqual(rule["propertyPaths"], [])
             self.assertTrue(rule["allowNoDetails"])
-        social_get_permission_rules = [
-            rule for rule in document["rules"]
-            if rule["logicalId"] == "GetPublicAlbumFunctionGetAlbumSocialPreviewPermission"
-        ]
+        remove_rules = [rule for rule in document["rules"] if rule["action"] == "Remove"]
         self.assertEqual(
-            social_get_permission_rules,
-            [{
-                "logicalId": "GetPublicAlbumFunctionGetAlbumSocialPreviewPermission",
-                "resourceType": "AWS::Lambda::Permission",
-                "action": "Modify",
-                "propertyPaths": ["SourceArn"],
-                "allowNoDetails": False,
-            }],
+            {(rule["logicalId"], rule["resourceType"]) for rule in remove_rules},
+            {("GetPublicAlbumFunctionGetAlbumSocialPreviewPermission", "AWS::Lambda::Permission")},
         )
-        self.assertEqual({rule["action"] for rule in document["rules"]}, {"Add", "Modify"})
-        self.assertEqual(release_guard.APPROVED_REMOVALS, {})
+        for rule in remove_rules:
+            self.assertEqual(rule["propertyPaths"], [])
+            self.assertTrue(rule["allowNoDetails"])
+        self.assertEqual({rule["action"] for rule in document["rules"]}, {"Add", "Modify", "Remove"})
+        self.assertEqual(
+            release_guard.APPROVED_REMOVALS,
+            {("GetPublicAlbumFunctionGetAlbumSocialPreviewPermission", "AWS::Lambda::Permission"): "Delete"},
+        )
 
     def test_removal_needs_both_approvals_and_the_reviewed_policy_action(self):
         secret, queue = ("RetiredSecret", "AWS::SecretsManager::Secret"), ("RetiredQueue", "AWS::SQS::Queue")

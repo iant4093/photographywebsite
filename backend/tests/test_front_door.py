@@ -273,11 +273,11 @@ class FrontDoorCoverageContractTests(unittest.TestCase):
 
     def test_social_preview_route_allows_only_get_and_head(self) -> None:
         block = _resource_blocks()["GetPublicAlbumFunction"]
-        self.assertIn("GetAlbumSocialPreview:", block)
+        self.assertIn("GetAlbumSocialPreviewGet:", block)
         self.assertIn("HeadAlbumSocialPreview:", block)
         self.assertNotIn("Method: ANY", block)
         self.assertEqual(block.count("Path: /public/social/{albumType}/{albumId}"), 2)
-        social_section = block.split("GetAlbumSocialPreview:", 1)[1]
+        social_section = block.split("GetAlbumSocialPreviewGet:", 1)[1]
         self.assertIn("Method: GET", social_section)
         self.assertIn("Method: HEAD", social_section)
 
