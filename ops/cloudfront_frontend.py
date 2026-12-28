@@ -649,9 +649,21 @@ def api_origin_request_policy_config(settings: dict[str, Any], *, public: bool) 
     }
 
 
+def _strip_empty_security_headers(policy: dict[str, Any]) -> dict[str, Any]:
+    cleaned = copy.deepcopy(policy)
+    security = cleaned.get("SecurityHeadersConfig")
+    if isinstance(security, dict):
+        cleaned["SecurityHeadersConfig"] = {
+            key: value
+            for key, value in security.items()
+            if not (isinstance(value, dict) and not value)
+        }
+    return cleaned
+
+
 def hardened_public_media_response_policy(current: dict[str, Any]) -> dict[str, Any]:
     """Align /media/* HSTS with apex preload while preserving CORS, cache, and sandbox CSP."""
-    desired = copy.deepcopy(current)
+    desired = _strip_empty_security_headers(current)
     security = copy.deepcopy(desired.get("SecurityHeadersConfig") or {})
     hsts = copy.deepcopy(security.get("StrictTransportSecurity") or {})
     security["StrictTransportSecurity"] = {
@@ -695,7 +707,7 @@ def ensure_public_media_response_policies(
         if not isinstance(name, str) or not name.startswith(PUBLIC_MEDIA_POLICY_PREFIX):
             continue
         desired = hardened_public_media_response_policy(current_config)
-        if normalize_policy(current_config) == normalize_policy(desired):
+        if normalize_policy(_strip_empty_security_headers(current_config)) == normalize_policy(desired):
             actions[name] = "unchanged"
             continue
         if not apply:

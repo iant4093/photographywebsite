@@ -1043,6 +1043,7 @@ class CloudFrontMainTests(unittest.TestCase):
                 "OriginOverride": True,
             },
             "SecurityHeadersConfig": {
+                "XSSProtection": {},
                 "ContentTypeOptions": {"Override": True},
                 "FrameOptions": {"FrameOption": "DENY", "Override": True},
                 "ReferrerPolicy": {"ReferrerPolicy": "strict-origin-when-cross-origin", "Override": True},
@@ -1126,13 +1127,18 @@ class CloudFrontMainTests(unittest.TestCase):
             self.assertEqual(hsts["AccessControlMaxAgeSec"], 31536000)
             self.assertTrue(hsts["IncludeSubdomains"])
             self.assertTrue(hsts["Preload"])
+            self.assertNotIn("XSSProtection", payload["SecurityHeadersConfig"])
             self.assertEqual(payload["CorsConfig"], legacy_policy["CorsConfig"])
             self.assertEqual(
                 payload["SecurityHeadersConfig"]["ContentSecurityPolicy"],
                 {"ContentSecurityPolicy": "sandbox; default-src 'none'", "Override": True},
             )
 
-            policies["pub-policy-1"]["ResponseHeadersPolicyConfig"] = payload
+            # CloudFront echoes empty XSSProtection dicts back on read; updates stay idempotent.
+            policies["pub-policy-1"]["ResponseHeadersPolicyConfig"] = {
+                **payload,
+                "SecurityHeadersConfig": {**payload["SecurityHeadersConfig"], "XSSProtection": {}},
+            }
             update.reset_mock()
             unchanged = cloudfront_frontend.ensure_public_media_response_policies(
                 config, apply=True, profile=None
