@@ -208,21 +208,24 @@ const strung = (curve, random, lights, spacing, out, offset = 0.1) => {
         lights.push(at.x + (random() - 0.5) * 0.14, at.y + (random() - 0.5) * 0.14, at.z + out * (offset + random() * 0.05))
     }
 }
-const berried = (curve, random, trim, { berries, fruit = 1 }, out, each = 0.42) => {
+const berried = (curve, random, trim, { berries, fruit = 1 }, out, each = 0.42, round = [6, 4]) => {
     const count = berries.length ? Math.round(curve.getLength() / each) : 0
     for (let index = 0; index < count; index += 1) {
         const at = curve.getPointAt((index + 0.5) / count)
-        trim.push(tinted(new THREE.SphereGeometry((0.05 + random() * 0.018) * fruit, 6, 4), berries[index % berries.length], compose([at.x + (random() - 0.5) * 0.1, at.y - 0.06, at.z + out * 0.12])))
+        trim.push(tinted(new THREE.SphereGeometry((0.05 + random() * 0.018) * fruit, ...round), berries[index % berries.length], compose([at.x + (random() - 0.5) * 0.1, at.y - 0.06, at.z + out * 0.12])))
     }
 }
 
 // How much goes into a length: up close, on a phone, and far down the hall
-// (fewer, larger sprigs and flat bows, which look the same from there).
+// (fewer, larger sprigs, flat bows and berries with corners, which look the same from there).
 const DETAIL = {
     near: { each: 1, cards: 3, size: 1, berries: 1, bow: [4, 9] },
     phone: { each: 1.5, cards: 2, size: 1.25, berries: 1.6, bow: [4, 6] },
-    far: { each: 2.6, cards: 2, size: 1.6, berries: 0, bow: [3, 3] },
+    far: { each: 2.6, cards: 2, size: 1.6, berries: 1, round: [3, 2], bow: [3, 3] },
 }
+// From how far (m) nobody sees one give way to the other. Any nearer, a doorway's
+// greenery changed all over, and had its baubles come, as somebody walked up to it.
+const REACH = { near: 46, phone: 20 }
 // Lengths of garland, facing +z with the wall at z = 0: a swag (stretched to
 // fit), the drop where two meet, an arch's worth, and a wreath.
 const lengths = new Map()
@@ -231,7 +234,7 @@ export function garlandLengths(look, detail = 'near') {
     if (lengths.has(key)) return lengths.get(key)
     const random = seeded(412)
     const style = LOOKS[look]
-    const { each, cards, size, berries, bow: sides } = DETAIL[detail]
+    const { each, cards, size, berries, round, bow: sides } = DETAIL[detail]
     const outward = new THREE.Vector3(0, 0, 1)
     const piece = make => {
         const [green, trim, lights] = [[], [], []]
@@ -239,7 +242,7 @@ export function garlandLengths(look, detail = 'near') {
         return { green: merged(green), trim: trim.length ? merged(trim) : null, lights: style.lights && detail !== 'far' ? lights : [] }
     }
     const long = { size: style.size * size, segments: 1, tones: style.tones, outward, cards }
-    const dot = (curve, trim, spacing) => { if (berries) berried(curve, random, trim, style, 1, spacing * berries) }
+    const dot = (curve, trim, spacing) => { if (berries) berried(curve, random, trim, style, 1, spacing * berries, round) }
     const made = {
         swag: piece((green, trim, lights) => {
             const line = Array.from({ length: 9 }, (_, step) => [(step / 8 - 0.5) * SWAG.width, -SWAG.sag * Math.sin(Math.PI * step / 8), 0.06])
@@ -322,7 +325,7 @@ export function hangGarlands(look, places, phone = false) {
     const layers = part => layeredGeometry([...stretches.values()].map(({ x, z, hung }) => {
         const entries = made => Object.entries(hung).filter(([name]) => made[name][part]).map(([name, list]) => [made[name][part], list])
         return { x, z, near: entries(near), far: entries(far) }
-    }), phone ? 7 : 12)
+    }), REACH[phone ? 'phone' : 'near'])
     const lights = Object.entries(places).filter(([, list]) => list.length).map(([name, list]) => [near[name].lights, list])
     return { green: layers('green'), trim: layers('trim'), glow: copiedPoints(lights) }
 }

@@ -4,22 +4,28 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 
 import { paintingRipple } from '../../utils/museumPaintingRipple'
+import { museumPassagePace, museumPassageRest, museumPassageRests } from '../../utils/museumPassagePace'
+import { isMuseumPhotoRoom } from '../../utils/museumPhotoRooms'
 import MuseumMorphPass from './MuseumMorphPass'
 import { beginMuseumPassageView, endMuseumPassageView, museumPassageCamera, placeMuseumPassageView } from './museumPassageView'
 import { museumPhotoRoomWarmup } from './photoRooms/museumPhotoThemeLoader'
 
 const PASSAGE_PLAYBACK_RATE = 1.2
-// Longest wait at the end of a jump for a photo room to finish warming up.
+// Longest wait at the end of a jump for a photo room to finish warming up, and
+// before the photograph for one to be built.
 const WARMUP_HOLD = 1
+const REST_HOLD = 5
 const smooth = THREE.MathUtils.smoothstep
 
 // `view`, `world` and `passableRoomIds` let a third-person view follow the
 // player's avatar through the passage (museumPassageView).
-export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCross, onReveal, onArrive, view = null, world = null, passableRoomIds = null }) {
+export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onRest, onCross, onReveal, onArrive, view = null, world = null, passableRoomIds = null }) {
     const { camera } = useThree()
     const home = useRef(null)
     const flight = useRef(null)
     const morph = useRef({ amount: 0, reveal: 0, focus: new THREE.Vector2() })
+    // How far the picture was bent as they crossed.
+    const bent = useRef(1)
     useLayoutEffect(() => {
         flight.current = null
         if (!trip) return
@@ -62,9 +68,12 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
         // Where the avatar steps out, for the third-person view's arrival.
         const arrival = passage && exitPortal ? { paintingId: exitPortal.id, painting: exitPortal, x: target.x, z: target.z, height: 0,
             yaw: new THREE.Euler().setFromQuaternion(orientation, 'YXZ').y } : null
-        flight.current = { elapsed: 0, held: 0, start, facing, target, orientation, baseFov, focus, exitPortal, arrival }
+        // (Its room not there yet.)
+        const late = trip.phase === 'jump' && isMuseumPhotoRoom(trip.destination) && !museumPhotoRoomWarmup.ready.has(trip.destination)
+        flight.current = { elapsed: 0, held: 0, late, rest: museumPassageRest(Boolean(passage)), rested: 0, start, facing, target, orientation, baseFov, focus, exitPortal, arrival }
         const uniform = paintingRipple(trip.painting)
         return () => {
+            museumPhotoRoomWarmup.resting = false
             uniform.value = -1
             camera.fov = baseFov
             camera.updateProjectionMatrix()
@@ -82,8 +91,10 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
         const enteringRoom = !jumping && Boolean(trip.destination)
         const duration = jumping ? 1.3 : enteringRoom ? 0.52 : 1.45
         const dt = Math.min(delta, 0.08)
-        f.elapsed += dt * PASSAGE_PLAYBACK_RATE
-        const t = Math.min(1, f.elapsed / (reducedMotion ? 0.22 : duration))
+        const long = reducedMotion ? 0.22 : duration
+        const pace = f.late && !reducedMotion ? museumPassagePace(f.elapsed / long, f.rest) : 1
+        f.elapsed += dt * PASSAGE_PLAYBACK_RATE * pace
+        const t = Math.min(1, f.elapsed / long)
         if (reducedMotion) {
             if (!jumping) {
                 camera.position.copy(f.target)
@@ -103,7 +114,7 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
             camera.fov = f.baseFov + (enteringRoom ? 3 : 18) * (jumping ? smooth(t, 0.35, 0.95) : strength)
             camera.updateProjectionMatrix()
             if (jumping) paintingRipple(trip.painting).value = Math.min(1, t / 0.7)
-            morph.current.amount = jumping ? strength : 1
+            morph.current.amount = jumping ? strength : THREE.MathUtils.lerp(bent.current, 1, smooth(t, 0, 0.6))
             morph.current.reveal = jumping ? 0 : Math.min(t / (enteringRoom ? 1 : 0.94), 1)
             const centered = smooth(t, 0, 0.5)
             morph.current.focus.set(
@@ -112,6 +123,18 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
             )
         }
         placeMuseumPassageView(view?.current, camera, { t, reducedMotion, world, passableRoomIds, arrival: f.arrival })
+        if (f.late && (reducedMotion ? t === 1 : museumPassageRests(pace))) {
+            if (!f.rested) {
+                museumPhotoRoomWarmup.resting = true
+                onRest()
+            }
+            f.rested += delta
+            if (!museumPhotoRoomWarmup.ready.has(trip.destination) && f.rested < REST_HOLD) return
+            flight.current = null
+            bent.current = morph.current.amount
+            onCross()
+            return
+        }
         if (t === 1) {
             // On a slow machine the room may still be compiling: hold the
             // last moment of the jump a little rather than freeze on arrival.
@@ -120,6 +143,7 @@ export default function MuseumPaintingPassage({ trip, veil, reducedMotion, onCro
                 return
             }
             flight.current = null
+            bent.current = 1
             if (jumping) onCross()
             else {
                 endMuseumPassageView(view?.current)

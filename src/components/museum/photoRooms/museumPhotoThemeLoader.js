@@ -54,6 +54,9 @@ export function wantMuseumPhotoTheme(id) {
     return load && Promise.all([load, MuseumPhotoRoom.ahead()]).then(() => preferPrebuilds(id))
 }
 
-// Photo rooms still compiling and uploading before their first view: the
-// passage holds its last moment (up to a second) rather than stall on arrival.
-export const museumPhotoRoomWarmup = { pending: 0 }
+// Photo rooms still compiling and uploading before their first view (`pending`), those
+// put together beside their print, every piece of them (`built`: React says a hidden one
+// is there long before), and those that are through with it all (`ready`). The
+// passage waits for them rather than stall on arrival (museumPassagePace), and says
+// when the picture stands still (`resting`): then they may take all the time there is.
+export const museumPhotoRoomWarmup = { pending: 0, built: new WeakSet(), ready: new WeakSet(), resting: false }

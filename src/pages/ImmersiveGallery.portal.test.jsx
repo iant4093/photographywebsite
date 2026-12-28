@@ -29,6 +29,7 @@ vi.mock('../context/auth', () => ({ useAuth: () => auth }))
 vi.mock('../utils/analytics', () => ({ trackAlbumView: vi.fn(), trackPhotoDownload: vi.fn(), trackZipRequest: vi.fn() }))
 
 import ImmersiveGalleryDesktop from './ImmersiveGalleryDesktop'
+import { museumPhotoTheme } from '../utils/museumPhotoRooms'
 
 const album = { albumId: 'a1', title: 'Coastal Light', createdAt: '2026-01-01', visibility: 'public' }
 const image = { id: 'one', url: 'https://media.test/one.jpg', thumbnailUrl: 'https://media.test/one-thumb.jpg', width: 2400, height: 1600 }
@@ -38,11 +39,11 @@ function LocationProbe() {
     return <output data-testid="gallery-location">{location.pathname}{location.search}</output>
 }
 
-async function gallery({ touch = false, built = true } = {}) {
+async function gallery({ touch = false } = {}) {
     const path = `/explore/immersive-gallery?museum-fixture=1${touch ? '&museum-touch=1' : ''}`
     window.history.replaceState({}, '', path)
     const result = render(<MemoryRouter initialEntries={[path]}><ImmersiveGalleryDesktop /><LocationProbe /></MemoryRouter>)
-    act(() => { canvasState.scene.onSceneReady(); if (built) canvasState.scene.onViewReady() })
+    act(() => { canvasState.scene.onSceneReady(); canvasState.scene.onViewReady() })
     await screen.findByRole('button', { name: 'Begin walk-through' })
     return { ...result, path, canvas: screen.getByTestId('retained-museum-canvas'), camera: canvasState.camera }
 }
@@ -85,41 +86,51 @@ describe('desktop gallery entrance', () => {
         expect(canvasState.scene.controlsEnabled.locked).toBe(true)
     })
 
-    it('lets the start panel be read, and Begin pressed, before anything of the hall is there', async () => {
+    it('shows that it is opening until all of the hall is there, and only then a Begin that works', async () => {
         const path = '/explore/immersive-gallery?museum-fixture=1'
         window.history.replaceState({}, '', path)
         render(<MemoryRouter initialEntries={[path]}><ImmersiveGalleryDesktop /></MemoryRouter>)
-        const begin = await screen.findByRole('button', { name: 'Begin walk-through' })
-        expect(begin).toBeEnabled()
-        expect(document.querySelector('.museum-entry-panel')).toBeVisible()
-        fireEvent.click(begin)
-        expect(canvasState.scene.controlsEnabled.locked).toBe(false)
+        const opening = () => {
+            expect(screen.getByRole('heading', { name: 'Opening the gallery' })).toBeVisible()
+            expect(screen.queryByRole('button', { name: 'Begin walk-through' })).toBeNull()
+            expect(document.querySelector('.museum-entry-panel')).not.toBeVisible()
+            expect(document.getElementById('museum-enter')).toBeDisabled()
+        }
+        opening()
+        // The first picture of it is not enough: what is behind them is still to come.
         act(() => { canvasState.scene.onSceneReady() })
-        expect(canvasState.scene.controlsEnabled.locked).toBe(false)
+        opening()
         act(() => { canvasState.scene.onViewReady() })
+        expect(document.querySelector('.museum-loading')).toHaveClass('museum-loading--leaving')
+        fireEvent.click(screen.getByRole('button', { name: 'Begin walk-through' }))
         expect(canvasState.scene.controlsEnabled.locked).toBe(true)
     })
 
-    it('shows the start panel while the list of albums is still on its way, and the hall once it is there', async () => {
+    it('does not wait for ever for the last of it', () => {
+        vi.useFakeTimers()
+        try {
+            const path = '/explore/immersive-gallery?museum-fixture=1'
+            window.history.replaceState({}, '', path)
+            render(<MemoryRouter initialEntries={[path]}><ImmersiveGalleryDesktop /></MemoryRouter>)
+            act(() => { canvasState.scene.onSceneReady() })
+            act(() => { vi.advanceTimersByTime(10000) })
+            expect(screen.getByRole('button', { name: 'Begin walk-through' })).toBeEnabled()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('shows that it is opening while the list of albums is still on its way, and the hall once it is there', async () => {
         let deliver
         api.fetchAllAlbums.mockReturnValue(new Promise(resolve => { deliver = resolve }))
         const path = '/explore/immersive-gallery?museum-fixture=0'
         window.history.replaceState({}, '', path)
         render(<MemoryRouter initialEntries={[path]}><ImmersiveGalleryDesktop /></MemoryRouter>)
-        expect(await screen.findByRole('button', { name: 'Begin walk-through' })).toBeEnabled()
+        expect(screen.getByRole('heading', { name: 'Opening the gallery' })).toBeVisible()
+        expect(screen.queryByRole('button', { name: 'Begin walk-through' })).toBeNull()
         expect(screen.queryByTestId('retained-museum-canvas')).toBeNull()
         await act(async () => { deliver([{ ...album, type: 'photo', category: 'Coast', imageCount: 3, coverThumbnailUrl: image.thumbnailUrl }]) })
         expect(await screen.findByTestId('retained-museum-canvas')).toBeInTheDocument()
-    })
-
-    it('sets off as soon as what the panel covers is built, when begun before', async () => {
-        await gallery({ built: false })
-        fireEvent.click(screen.getByRole('button', { name: 'Begin walk-through' }))
-        expect(canvasState.scene.controlsEnabled.locked).toBe(false)
-        expect(screen.getByRole('button', { name: 'Opening the doors…' })).toHaveAttribute('aria-busy', 'true')
-        act(() => { canvasState.scene.onViewReady() })
-        expect(canvasState.scene.controlsEnabled.locked).toBe(true)
-        expect(screen.queryByRole('heading', { name: 'Enter the gallery' })).toBeNull()
     })
 
     it('releases a late mouse capture after pausing', async () => {
@@ -181,6 +192,29 @@ describe('museum painting portals', () => {
         expect(canvasState.scene.preparedWing).toBe(prepared)
         await act(async () => { await canvasState.scene.onOpenAlbum(painting) })
         expect(canvasState.scene.trip.destination).toBe(prepared)
+    })
+
+    it('names the place whose room is still being built, and only that one, until they are through', async () => {
+        await gallery({ touch: true })
+        fireEvent.click(screen.getByRole('button', { name: 'Begin walk-through' }))
+        await act(async () => { await canvasState.scene.onOpenAlbum(painting) })
+        act(() => { canvasState.scene.onCross() })
+        act(() => { canvasState.scene.onArrive() })
+        const print = canvasState.scene.wing.bays[1].prints[0]
+        const into = () => document.querySelector('.museum-stepping-into')
+        await act(async () => { await canvasState.scene.onOpenAlbum(print) })
+        const { destination } = canvasState.scene.trip
+        expect(into()).toBeNull()
+        act(() => { canvasState.scene.onRest(destination) })
+        expect(into()).toHaveTextContent(museumPhotoTheme(destination.theme).name)
+        expect(into().dataset.leaving).toBe('false')
+        act(() => { canvasState.scene.onCross() })
+        expect(into().dataset.leaving).toBe('true')
+        act(() => { canvasState.scene.onArrive() })
+        expect(into()).toBeNull()
+        // On the way back nothing is waited for.
+        await act(async () => { await canvasState.scene.onOpenAlbum(destination.portals[0]) })
+        expect(into()).toBeNull()
     })
 
     it('cancels a pending album with a fresh E press and allows another attempt', async () => {

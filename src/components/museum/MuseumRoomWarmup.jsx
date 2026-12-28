@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { museumStandsStill, museumTaken } from '../../utils/museumStill'
+import { museumPhotoRoomWarmup } from './photoRooms/museumPhotoThemeLoader'
 import { shareRoomPrograms } from './photoRooms/sharePrograms'
 import { compileInSlices, museumSceneTextures } from './museumCompileSlices'
 import { museumVisitorStandIns } from './museumVisitorPrograms'
@@ -43,6 +44,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
                 timer = window.setTimeout(begin, POLL_MS)
                 return
             }
+            museumPhotoRoomWarmup.built.add(room)
             // The page's environment and fog, which the room takes on when shown: they decide the shader variants.
             target.environment = scene.environment
             target.environmentIntensity = scene.environmentIntensity
@@ -107,6 +109,7 @@ export default function MuseumRoomWarmup({ holder, room, active, requestFrames }
         // (Some of its pictures may still be being painted.)
         if (!done || current.painting) return
         job.current = null
+        museumPhotoRoomWarmup.ready.add(room)
         museumTaken('rehearsal', false)
     })
     return null

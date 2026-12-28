@@ -9,7 +9,7 @@ import * as THREE from 'three'
 import { imageHeaderSize } from '../utils/imageHeaderSize'
 import { isMuseumPhotoRoom, museumEnterablePrints, museumPhotoTheme, museumPhotoThemeFor } from '../utils/museumPhotoRooms'
 import { museumCurtainPush } from '../components/museum/museumAvatarCompany'
-import { MuseumPhotoRoom, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
+import { MuseumPhotoRoom, museumPhotoRoomWarmup, preloadMuseumPhotoTheme, wantMuseumPhotoTheme } from '../components/museum/photoRooms/museumPhotoThemeLoader'
 import { setMuseumKitRenderer } from '../components/museum/photoRooms/kitRenderer'
 import { boundGeometry, createMuseumRoundedBox } from '../utils/museumPlainGeometry'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -88,6 +88,7 @@ import MuseumPaintingPassage from '../components/museum/MuseumPaintingPassage'
 import MuseumRoomWarmup from '../components/museum/MuseumRoomWarmup'
 import MuseumRoomsAhead from '../components/museum/MuseumRoomsAhead'
 import MuseumPromptsAhead from '../components/museum/MuseumPromptsAhead'
+import MuseumLoading from '../components/museum/MuseumLoading'
 import MuseumStage from '../components/museum/MuseumStage'
 import { museumRehearsedRoom, useMuseumRoomRehearsal } from '../components/museum/useMuseumRoomRehearsal'
 import { shareRoomPrograms } from '../components/museum/photoRooms/sharePrograms'
@@ -998,7 +999,6 @@ async function museumReflectionsReady(environment) {
 // The start screen's panel, laid out from the first render on, in the camera's
 // own terms: -1 to 1 across and up. A little is taken off its edges.
 const UNSEEN = Object.freeze({ visibility: 'hidden' })
-const OVER_THE_VEIL = Object.freeze({ zIndex: 31 })
 function museumStartPanel() {
     const box = document.querySelector('.museum-entry-panel')?.getBoundingClientRect()
     if (!box?.width) return null
@@ -3664,7 +3664,7 @@ const DistanceManagedDoorWall = memo(function DistanceManagedDoorWall({ side, ce
 const curtainPush = { open: 0, at: 0 }
 
 // Hangings (and other things made in two versions) drawn plainer from far down the hall.
-function DistantCloth({ near, far, beyond = museumTouch() ? 7 : 13, ...props }) {
+function DistantCloth({ near, far, beyond = museumTouch() ? 7 : 17, ...props }) {
     const cloth = useRef(null)
     useFrame(({ camera }) => {
         const at = cloth.current.matrixWorld.elements
@@ -6115,7 +6115,7 @@ function MuseumBaseLights({ touchMode, wing = false }) {
     )
 }
 
-const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onViewReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
+const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneReady, wing, preparedWing, rehearsalRoom, trip, portalBusy, veil, startAtPainting, onRest, onCross, onArrive, touchMode, touchInput, preferences, motionSuppressed, visualPreview, developmentTour, developmentJump, developmentPerf, localMultiplayer, showDemoVisitors, portalDemo, avatarPreview, avatarPreviewSeated, previewEmote, demoCrowd, multiplayerUrl, playerAvatarId, roomStatusOverride, onRoomStatus, onRoomVisitors, onEmoteStatus, previewMode, previewRoomIndex, onWheelchairStatus, onSceneReady, onViewReady, onRendererStatus, onResolutionChange, onPause, onLock, onUnlock, onActiveRoom, onNearbyRooms, onFocusedPainting, onApproachPainting, onOpenAlbum, thirdPerson, thirdPersonOn, onThirdPerson }) {
     // Two world slots beside the gallery: the album wing, and a photo room
     // stepped into from one of its prints. Inside a photo room its album stays
     // mounted (hidden), so walking back out is instant and lands at the print.
@@ -6123,11 +6123,20 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
     // A new wing mounts in a deferred render that React spreads over several
     // frames, rather than inside the key press (or the approach) that asks for it.
     const albumWing = useDeferredValue(isMuseumPhotoRoom(albumCandidate) ? albumCandidate.returnTo : albumCandidate)
-    const photoWorld = isMuseumPhotoRoom(wing) ? wing : isMuseumPhotoRoom(trip?.destination) ? trip.destination : null
+    // (One that was not got ready beside its print is built once the passage rests
+    // before the photograph, not beside the plunge.)
+    const [restedAt, setRestedAt] = useState(null)
+    const ahead = isMuseumPhotoRoom(trip?.destination) ? trip.destination : null
+    const rest = useCallback(() => {
+        setRestedAt(ahead)
+        onRest(ahead)
+    }, [ahead, onRest])
+    const photoWorld = isMuseumPhotoRoom(wing) ? wing : ahead && (restedAt === ahead || trip.phase !== 'jump' || museumPhotoRoomWarmup.ready.has(ahead)) ? ahead : null
     // The photo room in use, else the one kept built beside its album
     // (useMuseumRoomRehearsal). It mounts hidden, so React builds it at idle
     // priority a slice at a time, and is revealed a deferred render later.
-    const keptRoom = photoWorld ?? (rehearsalRoom && rehearsalRoom.returnTo === albumWing ? rehearsalRoom : null)
+    const beside = ahead && !photoWorld ? trip.beside : rehearsalRoom
+    const keptRoom = photoWorld ?? (beside && beside.returnTo === albumWing ? beside : null)
     const roomOnStage = useDeferredValue(photoWorld)
     // (In a photo room everything moves, and what it is made of is there.)
     const away = Boolean(photoWorld || trip)
@@ -6584,7 +6593,7 @@ const MuseumScene = memo(function MuseumScene({ layout, controlsEnabled, sceneRe
             <MuseumSoundscape kind={!exploring ? null : wing ? (isMuseumPhotoRoom(wing) ? wing.theme : 'wing') : 'gallery'}
                 level={preferences.roomSoundVolume} />
             <MuseumFlashBursts active={!isMuseumPhotoRoom(wing)} />
-            <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onCross={onCross}
+            <MuseumPaintingPassage trip={trip} veil={veil} reducedMotion={motionSuppressed} onRest={rest} onCross={onCross}
                 onReveal={localMultiplayer ? announceVisitorArrival : undefined} onArrive={onArrive}
                 view={thirdPerson} world={wing || layout} passableRoomIds={passableRoomIds} />
         </>
@@ -6606,6 +6615,7 @@ function CatalogStatus({ error, onRetry }) {
 // As soon as this is here: the page has most of a second to go before it can draw.
 const CANVAS_RESIZE = { debounce: 0 }
 const STOPPED_MS = 120
+const HALL_PATIENCE_MS = 8000
 if (supportsImmersiveGallery()) kindleMuseumAhead({ antialias: !isFirefoxBrowser(), touch: usesTouchControls() })
 
 export default function ImmersiveGalleryDesktop() {
@@ -6701,10 +6711,12 @@ export default function ImmersiveGalleryDesktop() {
     const [approachPainting, setApproachPainting] = useState(null)
     const [wheelchairStatus, setWheelchairStatus] = useState({ riding: false, nearby: false })
     const [sceneReady, setSceneReady] = useState(false)
-    // Begun while what the start screen's panel covers was still being built (a
-    // moment): `begin` then, off as soon as it is.
-    const [beginning, setBeginning] = useState(false)
-    const view = useRef({ ready: false, begin: null })
+    // The room being built while they rest before its photograph (museumPassagePace).
+    const [steppingInto, setSteppingInto] = useState(null)
+    // All they can see from the entrance is there, turning round as well: only then
+    // does the loading screen go. A start panel with a hall still to come behind it
+    // had people press Begin and wonder.
+    const [hallReady, setHallReady] = useState(false)
     const [sceneVeilVisible, setSceneVeilVisible] = useState(true)
     const [rendererStatus, setRendererStatus] = useState('ok')
     const [rendererVersion, setRendererVersion] = useState(0)
@@ -6830,9 +6842,15 @@ export default function ImmersiveGalleryDesktop() {
     }, [preferences])
 
     useEffect(() => {
-        if (!sceneReady) return undefined
+        if (!hallReady) return undefined
         // (Once it has faded: .museum-loading--scene.)
         const timer = window.setTimeout(() => setSceneVeilVisible(false), 480)
+        return () => window.clearTimeout(timer)
+    }, [hallReady])
+    useEffect(() => {
+        if (!sceneReady) return undefined
+        // (Whatever keeps it: nobody waits for ever.)
+        const timer = window.setTimeout(() => setHallReady(true), HALL_PATIENCE_MS)
         return () => window.clearTimeout(timer)
     }, [sceneReady])
 
@@ -6850,8 +6868,7 @@ export default function ImmersiveGalleryDesktop() {
             lastAlbum.current = null
             setTrip(null)
             setSceneReady(false)
-            view.current = { ready: false, begin: null }
-            setBeginning(false)
+            setHallReady(false)
             setSceneVeilVisible(true)
             setRendererVersion(version => version + 1)
             setRendererStatus('ok')
@@ -6979,7 +6996,11 @@ export default function ImmersiveGalleryDesktop() {
             standMuseumCrouch(touchInput.current.crouch, true)
             const destination = museumRehearsedRoom(rehearsalRoom, wing, painting, developmentPhotoTheme)
             preloadMuseumPhotoTheme(destination.theme)
-            setTrip({ painting, destination, phase: 'jump' })
+            // (`beside`: the room that stands there whole. One that React is still at,
+            // in the background, would have it go on in the middle of the plunge.)
+            const { built, ready } = museumPhotoRoomWarmup
+            const beside = rehearsalRoom && (built.has(rehearsalRoom) || ready.has(rehearsalRoom)) ? rehearsalRoom : null
+            setTrip({ painting, destination, beside, phase: 'jump' })
             return
         }
         const album = painting.album
@@ -7062,11 +7083,7 @@ export default function ImmersiveGalleryDesktop() {
         return () => window.clearTimeout(timer)
     }, [portalError])
     const handleSceneReady = useCallback(() => setSceneReady(true), [setSceneReady])
-    const handleViewReady = useCallback(() => {
-        view.current.ready = true
-        setBeginning(false)
-        view.current.begin?.()
-    }, [])
+    const handleViewReady = useCallback(() => setHallReady(true), [])
     const updatePreference = useCallback((key, value) => {
         if (key === 'bobStrength') {
             const override = Number(value) > 0
@@ -7081,7 +7098,6 @@ export default function ImmersiveGalleryDesktop() {
         setPreferences(current => ({ ...current, [key]: Number(value) }))
     }, [setMotionOverride, setPreferences])
     const startWalk = useCallback(() => {
-        view.current.begin = null
         wantsToPlay.current = true
         // Keep a random first avatar once someone has been seen with it.
         if (localMultiplayer && !avatarPreviewMode) writeMuseumAvatarId(persistentStorage, playerAvatarId)
@@ -7100,18 +7116,7 @@ export default function ImmersiveGalleryDesktop() {
             // Older implementations can reject synchronously.
         }
     }, [touchMode, avatarPreviewMode, localMultiplayer, playerAvatarId])
-    const beginWalkThrough = useCallback(() => {
-        if (view.current.ready) {
-            startWalk()
-            return
-        }
-        view.current.begin = startWalk
-        setBeginning(true)
-    }, [startWalk])
-    // It can be read, and Begin pressed, while the hall behind it is still being
-    // built. (Not after the graphics side has let go of everything: that says so.)
     const startPanel = !locked && !portalBusy && !visualPreview && !developmentTour && !developmentJump
-    const opening = startPanel && rendererVersion === 0
     const controlsEnabled = useMemo(() => ({
         locked,
         activeRoomId: renderedActiveRoomId,
@@ -7201,6 +7206,7 @@ export default function ImmersiveGalleryDesktop() {
                         trip={trip}
                         portalBusy={portalBusy}
                         veil={veil}
+                        onRest={setSteppingInto}
                         onCross={crossPortal}
                         onArrive={finishPortal}
                         startAtPainting={startAtPainting}
@@ -7253,22 +7259,7 @@ export default function ImmersiveGalleryDesktop() {
                     <p>Restoring the gallery…</p>
                 </div>
             )}
-            {sceneVeilVisible && (
-                <div
-                    className={`museum-loading museum-loading--scene${sceneReady ? ' museum-loading--leaving' : ''}`}
-                    role="status"
-                    aria-live="polite"
-                >
-                    {opening ? <span className="sr-only">Opening the gallery</span> : <>
-                        <span className="museum-loading-mark">IT</span>
-                        <p className="museum-kicker">Preparing the virtual archive</p>
-                        <h1>Opening the gallery</h1>
-                    </>}
-                    <span className={`museum-loading-progress${opening ? ' museum-loading-progress--edge' : ''}`} aria-hidden="true">
-                        <i />
-                    </span>
-                </div>
-            )}
+            {sceneVeilVisible && <MuseumLoading leaving={hallReady} />}
             <div className="museum-topbar" data-travelling={Boolean(trip)}>
                 <Link to="/explore" state={{ restoreScroll: '/explore' }}>← Exit gallery</Link>
                 <div aria-live="polite" aria-atomic="true">
@@ -7294,7 +7285,7 @@ export default function ImmersiveGalleryDesktop() {
             {localMultiplayer && locked && emoteStatus && <div className="museum-emote-status" role="status">{emoteStatus}</div>}
             {/* (Under the start panel nobody could see it; what tests the gallery takes it for the walk's beginning.) */}
             {sceneReady && !portalBusy && (locked || visualPreview || developmentTour || developmentJump) && <div className="museum-crosshair" aria-hidden="true" />}
-            {sceneReady && <MuseumPromptsAhead />}
+            {hallReady && <MuseumPromptsAhead />}
             {cameraFlash > 0 && <div key={cameraFlash} className={`museum-camera-flash${motionSuppressed ? ' museum-camera-flash--soft' : ''}`} aria-hidden="true" />}
             {sceneReady && locked && !portalBusy && (wheelchairStatus.riding || wheelchairStatus.nearby || wheelchairStatus.bench) && (
                 <div className="museum-wheelchair-hud" role="status">
@@ -7344,7 +7335,7 @@ export default function ImmersiveGalleryDesktop() {
             </Suspense>}
             {/* Laid out from the start, so that what it will cover can wait (museumStartPanel). */}
             {startPanel && (
-                <div className="museum-entry-panel" style={opening && sceneVeilVisible ? OVER_THE_VEIL : sceneReady ? undefined : UNSEEN}>
+                <div className="museum-entry-panel" style={hallReady ? undefined : UNSEEN}>
                     <span className="museum-entry-number">The virtual archive</span>
                     <h1>{wing || activeRoomId ? 'Gallery paused' : 'Enter the gallery'}</h1>
                     <p>
@@ -7360,11 +7351,10 @@ export default function ImmersiveGalleryDesktop() {
                     <button
                         id="museum-enter"
                         type="button"
-                        onClick={beginWalkThrough}
-                        disabled={!sceneReady && !opening}
-                        aria-busy={beginning}
+                        onClick={startWalk}
+                        disabled={!hallReady}
                     >
-                        {beginning ? 'Opening the doors…' : wing || activeRoomId ? 'Continue exploring' : 'Begin walk-through'}
+                        {wing || activeRoomId ? 'Continue exploring' : 'Begin walk-through'}
                     </button>
                     <div>{touchMode ? 'Joystick to move · Drag to look · Tap Jump to hop · Crouch to duck down' : <><kbd>WASD</kbd> to move · <kbd>Mouse</kbd> to look · <kbd>Space</kbd> to jump · <kbd>C</kbd> to crouch · <kbd>V</kbd> to switch view · <kbd>Esc</kbd> to pause</>}</div>
                     {developmentMultiplayer && localMultiplayer && <div className="museum-local-preview-options">
@@ -7401,6 +7391,13 @@ export default function ImmersiveGalleryDesktop() {
                             </label>
                         </div>
                     </details>
+                </div>
+            )}
+            {/* (Only seen where it takes a moment: .museum-stepping-into.) */}
+            {trip && trip.destination && trip.destination === steppingInto && (
+                <div className="museum-stepping-into" data-leaving={trip.phase !== 'jump'} role="status">
+                    <span>Stepping into</span>
+                    <strong>{museumPhotoTheme(steppingInto.theme).name}</strong>
                 </div>
             )}
             {loadingAlbum && (
