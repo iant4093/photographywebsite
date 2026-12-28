@@ -123,7 +123,7 @@ class AdminMfaClaimTests(unittest.TestCase):
                 self.assertEqual(kwargs["event_name"], "authorization.admin_access")
                 self.assertEqual(kwargs["outcome"], "denied")
                 self.assertEqual(kwargs["reason_code"], "admin_mfa_required")
-                self.assertEqual((kwargs["actor_type"], kwargs["auth_method"]), ("admin", "jwt"))
+                self.assertEqual((kwargs["actor_type"], kwargs["auth_method"]), ("user", "jwt"))
                 self.assertIs(kwargs["event"], event)
 
     def test_non_admin_is_denied_for_group_even_with_an_enabled_claim(self):

@@ -13,7 +13,7 @@ from auth_helpers import AuthError, auth_error_response, get_verified_claims, is
 from media_access import bucket_name, presigned_get_url
 from media_signing import signed_download_url
 from response_helpers import error_response, internal_error, json_response
-from security_helpers import check_rate_limit, is_rate_limit_denied
+from security_helpers import check_rate_limit, client_ip, is_rate_limit_denied
 from validation_helpers import ValidationError, validate_uuid
 from zip_helpers import (
     ZIP_FALLBACK_LINK_SECONDS, ZIP_SIGNED_LINK_SECONDS, get_album_record, raw_image_keys, reusable_zip, zip_keys,
@@ -76,10 +76,10 @@ def handler(event, context):
         path = (event or {}).get("pathParameters") or {}
         album_id = path.get("albumId")
         share_code = path.get("shareCode")
+        ip = client_ip(event)
         claims = None
         if album_id:
             album_id = validate_uuid(album_id)
-            ip = ((event or {}).get("requestContext", {}).get("http", {}).get("sourceIp") or "unknown")
             if is_rate_limit_denied(f"{ip}:{album_id}", "zip_status", 120, 300):
                 _audit(event, context, "denied", "rate_limited")
                 return error_response(429, "Too many ZIP requests. Please try again later.", code="rate_limited")
@@ -91,11 +91,20 @@ def handler(event, context):
             access_actor = "admin" if is_admin(claims) else "user" if claims else "anonymous"
             access_auth = "jwt" if claims else "none"
         elif share_code and SHARE_CODE_PATTERN.fullmatch(share_code):
+            access_actor, access_auth = "anonymous", "share_grant"
+            if (
+                is_rate_limit_denied(ip, "shared_zip_invalid", 20, 300)
+                or not check_rate_limit(ip, "shared_zip_lookup", 120, 300, fail_closed=True)
+            ):
+                _audit(event, context, "denied", "rate_limited", actor_type=access_actor, auth_method=access_auth)
+                return error_response(429, "Too many ZIP requests. Please try again later.", code="rate_limited")
             album = get_album_record(share_code=share_code)
             if not album:
+                if not check_rate_limit(ip, "shared_zip_invalid", 20, 300, fail_closed=False):
+                    _audit(event, context, "denied", "rate_limited", actor_type=access_actor, auth_method=access_auth)
+                    return error_response(429, "Too many ZIP requests. Please try again later.", code="rate_limited")
                 return _not_found()
             authorize_album(album, share_code=share_code)
-            access_actor, access_auth = "anonymous", "share_grant"
         else:
             return _not_found()
 
@@ -108,7 +117,6 @@ def handler(event, context):
         if len(image_keys) > max_objects:
             return error_response(413, "Album is too large for ZIP download", code="zip_too_large")
 
-        ip = ((event or {}).get("requestContext", {}).get("http", {}).get("sourceIp") or "unknown")
         rate_identifier = f"{ip}:{album['albumId']}"
         if not check_rate_limit(rate_identifier, "zip_status", 120, 300, fail_closed=True):
             _audit(event, context, "denied", "rate_limited", actor_type=access_actor, auth_method=access_auth)
@@ -157,10 +165,14 @@ def handler(event, context):
             headers={"Retry-After": "2"},
         )
     except AuthError as error:
-        _audit(event, context, "denied", "access_denied", actor_type=access_actor, auth_method=access_auth)
         # Share lookups never reveal whether a code exists but is inactive.
         if ((event or {}).get("pathParameters") or {}).get("shareCode"):
+            if not check_rate_limit(client_ip(event), "shared_zip_invalid", 20, 300, fail_closed=False):
+                _audit(event, context, "denied", "rate_limited", actor_type=access_actor, auth_method=access_auth)
+                return error_response(429, "Too many ZIP requests. Please try again later.", code="rate_limited")
+            _audit(event, context, "denied", "access_denied", actor_type=access_actor, auth_method=access_auth)
             return _not_found()
+        _audit(event, context, "denied", "access_denied", actor_type=access_actor, auth_method=access_auth)
         return auth_error_response(error)
     except ValidationError as error:
         _audit(event, context, "denied", "invalid_request", actor_type=access_actor, auth_method=access_auth)

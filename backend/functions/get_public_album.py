@@ -1737,7 +1737,13 @@ def _render_shell(shell, metadata):
             '<link rel="preload" as="fetch" crossorigin="anonymous" '
             f'href="/api/public/albums/{public_route.group(1)}" />\n'
         )
-    return re.sub(r"</head>", block + "</head>", rendered, count=1, flags=re.IGNORECASE)
+    return re.sub(
+        r"</head>",
+        lambda _match: block + "</head>",
+        rendered,
+        count=1,
+        flags=re.IGNORECASE,
+    )
 
 
 def _html_response(body):

@@ -152,7 +152,7 @@ class FrontDoorCoverageContractTests(unittest.TestCase):
         self.assertEqual(len(handlers), 34)
         self.assertEqual(
             len(re.findall(r"(?m)^          Type: HttpApi$", TEMPLATE_TEXT)),
-            42,
+            43,
         )
         for logical_id, module_name in handlers.items():
             with self.subTest(function=logical_id, module=module_name):
@@ -270,6 +270,33 @@ class FrontDoorCoverageContractTests(unittest.TestCase):
         self.assertIn("MetricName: FrontDoorDenied", metric_filter)
         self.assertIn("MetricNamespace: IanTruongPhotography/Security", metric_filter)
         self.assertNotIn("FrontDoorDeniedAlarm", blocks)
+
+    def test_social_preview_route_allows_only_get_and_head(self) -> None:
+        block = _resource_blocks()["GetPublicAlbumFunction"]
+        self.assertIn("GetAlbumSocialPreview:", block)
+        self.assertIn("HeadAlbumSocialPreview:", block)
+        self.assertNotIn("Method: ANY", block)
+        self.assertEqual(block.count("Path: /public/social/{albumType}/{albumId}"), 2)
+        social_section = block.split("GetAlbumSocialPreview:", 1)[1]
+        self.assertIn("Method: GET", social_section)
+        self.assertIn("Method: HEAD", social_section)
+
+    def test_hero_reel_album_reads_are_scoped_to_public_visibility_tag(self) -> None:
+        block = _resource_blocks()["HeroReelFunction"]
+        self.assertIn(
+            "Action: s3:GetObject\n"
+            "              Resource: !Sub '${ImagesBucket.Arn}/albums/*'\n"
+            "              Condition:\n"
+            "                StringEquals:\n"
+            "                  s3:ExistingObjectTag/visibility: public",
+            block,
+        )
+
+    def test_private_media_headers_align_hsts_and_sandbox_csp(self) -> None:
+        block = _resource_blocks()["PrivateMediaResponseHeadersPolicy"]
+        self.assertIn("ContentSecurityPolicy: \"sandbox; default-src 'none'\"", block)
+        self.assertIn("IncludeSubdomains: true", block)
+        self.assertIn("Preload: true", block)
 
 
 if __name__ == "__main__":

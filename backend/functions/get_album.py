@@ -83,7 +83,7 @@ def handler(event, context):
     access_actor = access_auth = None
     try:
         album_id = validate_uuid(((event or {}).get("pathParameters") or {}).get("albumId"))
-        response = table.get_item(Key={"albumId": album_id})
+        response = table.get_item(Key={"albumId": album_id}, ConsistentRead=True)
         album = response.get("Item")
         if not album:
             return error_response(404, "Album not found", code="not_found")
@@ -111,9 +111,10 @@ def handler(event, context):
                 private_media_base=delivery.base_url,
             ),
         }
+        is_public_cacheable = access_mode == "public" and not claims
         cache_control = (
             "public, max-age=60, s-maxage=300"
-            if access_mode == "public" and not include_admin
+            if is_public_cacheable
             else "private, no-store"
         )
         if protected_request:
@@ -121,7 +122,13 @@ def handler(event, context):
                 event, context, "success", "protected_access_granted",
                 actor_type=access_actor, auth_method=access_auth,
             )
-        return json_response(200, body, cache_control=cache_control, cookies=delivery.cookies)
+        return json_response(
+            200,
+            body,
+            cache_control=cache_control,
+            headers={"Vary": "Authorization"},
+            cookies=delivery.cookies,
+        )
     except AuthError as error:
         if protected_request:
             _audit(

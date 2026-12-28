@@ -12,7 +12,7 @@ from auth_helpers import AuthError, auth_error_response
 from media_access import serialize_album_detail, serialize_images
 from media_signing import private_media_delivery
 from response_helpers import error_response, internal_error, json_response
-from security_helpers import check_rate_limit, verify_turnstile
+from security_helpers import check_rate_limit, client_ip, verify_turnstile
 from validation_helpers import ValidationError, validate_uuid
 
 
@@ -43,7 +43,7 @@ def handler(event, context):
     if denied:
         return denied
     try:
-        ip = ((event or {}).get("requestContext", {}).get("http", {}).get("sourceIp") or "unknown")
+        ip = client_ip(event)
         share_code = (((event or {}).get("pathParameters") or {}).get("shareCode") or "").strip()
         if not SHARE_CODE_PATTERN.fullmatch(share_code):
             _audit(event, context, "denied", "invalid_share_grant")

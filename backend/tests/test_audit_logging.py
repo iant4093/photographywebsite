@@ -78,19 +78,93 @@ class AuditContractTests(unittest.TestCase):
         line = captured.output[0]
         self.assertIn('"record_type":"security_audit"', line)
         self.assertNotIn("person@example.com", line)
-        self.assertFalse(audit_helpers.emit_audit_event(**{
-            "event_name": "auth.login",
-            "outcome": "denied",
-            "action": "authentication.login",
-            "resource_type": "authentication",
-            "reason_code": "invalid_credentials",
-            "details": {"email": "person@example.com"},
-        }))
+        with self.assertLogs("photography_api.audit", level=logging.WARNING) as warnings:
+            self.assertFalse(audit_helpers.emit_audit_event(**{
+                "event_name": "auth.login",
+                "outcome": "denied",
+                "action": "authentication.login",
+                "resource_type": "authentication",
+                "reason_code": "invalid_credentials",
+                "details": {"email": "person@example.com"},
+            }))
+        joined = "\n".join(warnings.output)
+        self.assertIn("security_audit_event_invalid", joined)
+        self.assertNotIn("person@example.com", joined)
+        self.assertNotIn("email", joined)
 
-    def test_actor_classification_does_not_treat_substring_group_as_admin(self):
+    def test_actor_classification_requires_exact_admin_group_and_enabled_mfa(self):
         self.assertEqual(audit_helpers.actor_context({}), ("anonymous", "none"))
         self.assertEqual(audit_helpers.actor_context(gateway_event(claims(groups=["Admins"]))), ("admin", "jwt"))
         self.assertEqual(audit_helpers.actor_context(gateway_event(claims(groups="SuperAdmins"))), ("user", "jwt"))
+        for status in (None, "missing", "unverified", "ENABLED"):
+            with self.subTest(admin_mfa=status):
+                self.assertEqual(
+                    audit_helpers.actor_context(gateway_event(claims(groups=["Admins"], admin_mfa=status))),
+                    ("user", "jwt"),
+                )
+        forged_non_admin = {**claims(groups=["Editors"]), "admin_mfa": "enabled"}
+        self.assertEqual(audit_helpers.actor_context(gateway_event(forged_non_admin)), ("user", "jwt"))
+
+    def test_analytics_report_gallery_order_and_webauthn_audit_events_emit_successfully(self):
+        import datetime as dt
+        from unittest.mock import MagicMock
+        import get_analytics_report
+        import update_gallery_order
+
+        # Direct schema check for passkey challenge audit details.
+        self.assertTrue(audit_helpers.emit_audit_event(
+            event_name="auth.login",
+            outcome="success",
+            action="authentication.login",
+            resource_type="authentication",
+            reason_code="challenge_required",
+            details={"challenge_type": "web_authn"},
+        ))
+
+        admin_event = gateway_event(claims(groups=["Admins"]), queryStringParameters={"range": "7"})
+        results = []
+
+        def record_emit(**kwargs):
+            emitted = audit_helpers.emit_audit_event(**kwargs)
+            results.append(emitted)
+            return emitted
+
+        with patch.object(get_analytics_report, "verify_front_door_request", return_value=None), patch.object(
+            get_analytics_report, "require_admin", return_value=None
+        ), patch.object(get_analytics_report, "analytics_table", MagicMock(**{"query.return_value": {"Items": []}})), patch.object(
+            get_analytics_report, "_today", return_value=dt.date(2026, 8, 13)
+        ), patch.object(get_analytics_report, "emit_audit_event", side_effect=record_emit), self.assertLogs(
+            "photography_api.audit", level=logging.INFO
+        ) as captured:
+            response = get_analytics_report.handler(admin_event, SimpleNamespace(aws_request_id="req-analytics"))
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(results, [True])
+        self.assertTrue(any('"event_name":"analytics.report"' in line for line in captured.output))
+        self.assertFalse(any("security_audit_event_invalid" in line for line in captured.output))
+
+        results.clear()
+        album_id = "11111111-1111-4111-8111-111111111111"
+        order_event = gateway_event(
+            claims(groups=["Admins"]),
+            body=json.dumps({"albumType": "video", "albumIds": [album_id], "categoryNames": ["Films"]}),
+        )
+        with patch.object(update_gallery_order, "verify_front_door_request", return_value=None), patch.object(
+            update_gallery_order, "require_admin", return_value=None
+        ), patch.object(
+            update_gallery_order,
+            "_load_albums",
+            return_value=[{"albumId": album_id, "status": "active", "visibility": "public", "type": "video"}],
+        ), patch.object(update_gallery_order.settings_table, "update_item"), patch.object(
+            update_gallery_order, "request_public_api_invalidation", return_value=True
+        ), patch.object(update_gallery_order, "emit_audit_event", side_effect=record_emit), self.assertLogs(
+            "photography_api.audit", level=logging.INFO
+        ) as captured:
+            response = update_gallery_order.handler(order_event, SimpleNamespace(aws_request_id="req-order"))
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(results, [True])
+        self.assertTrue(any('"event_name":"admin.gallery_order_updated"' in line for line in captured.output))
+        self.assertTrue(any('"album_type":"video"' in line and '"category_count":1' in line for line in captured.output))
+        self.assertFalse(any("security_audit_event_invalid" in line for line in captured.output))
 
 
 class AuditIntegrationTests(unittest.TestCase):

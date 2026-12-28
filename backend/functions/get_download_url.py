@@ -17,7 +17,7 @@ from media_access import (
 from media_signing import signed_download_url
 from original_comparison_access import load_original_comparisons_for_albums, serialize_original_comparison
 from response_helpers import error_response, internal_error, json_response
-from security_helpers import check_rate_limit, is_rate_limit_denied
+from security_helpers import check_rate_limit, client_ip, is_rate_limit_denied
 from validation_helpers import ValidationError, parse_json_body, require_string, validate_uuid
 from zip_helpers import get_album_record
 
@@ -132,7 +132,7 @@ def handler(event, context):
         if not MEDIA_ID_PATTERN.fullmatch(media_id):
             return _not_found()
 
-        ip = ((event or {}).get("requestContext", {}).get("http", {}).get("sourceIp") or "unknown")
+        ip = client_ip(event)
         operation = "print" if printing else "original_comparison" if comparison else "download"
         kind = {"print": "print requests", "original_comparison": "comparison requests", "download": "download requests"}[operation]
         limit = 30 if printing else 100 if album_id else 40
@@ -149,16 +149,26 @@ def handler(event, context):
             access_actor = "admin" if is_admin(claims) else "user" if claims else "anonymous"
             access_auth = "jwt" if claims else "none"
         else:
+            access_actor, access_auth = "anonymous", "share_grant"
+            action = f"shared_{operation}"
+            lookup_limit = 30 if printing else 60
+            if (
+                is_rate_limit_denied(ip, "shared_media_invalid", 20, 300)
+                or not check_rate_limit(ip, f"{action}_lookup", lookup_limit, 300, fail_closed=True)
+            ):
+                _audit(event, context, "denied", "rate_limited", actor_type=access_actor, auth_method=access_auth, printing=printing)
+                return error_response(429, f"Too many {kind}. Please try again later.", code="rate_limited")
             album = get_album_record(share_code=share_code)
             if not album:
+                if not check_rate_limit(ip, "shared_media_invalid", 20, 300, fail_closed=False):
+                    _audit(event, context, "denied", "rate_limited", actor_type=access_actor, auth_method=access_auth, printing=printing)
+                    return error_response(429, f"Too many {kind}. Please try again later.", code="rate_limited")
                 return _not_found()
             if comparison:
                 # The share index can lag revocation. Recheck the current album
                 # before issuing fresh access to private original previews.
                 album = get_album_record(album_id=album["albumId"])
             access_mode = authorize_album(album, share_code=share_code)
-            access_actor, access_auth = "anonymous", "share_grant"
-            action = f"shared_{operation}"
         if printing and access_mode == "public":
             return _not_found()
         image = find_image_by_media_id(album, media_id)
@@ -197,10 +207,14 @@ def handler(event, context):
             },
         )
     except AuthError as error:
-        _audit(event, context, "denied", "access_denied", actor_type=access_actor, auth_method=access_auth, printing=printing)
         # Share lookups never reveal whether a code exists but is inactive.
         if ((event or {}).get("pathParameters") or {}).get("shareCode"):
+            if not check_rate_limit(client_ip(event), "shared_media_invalid", 20, 300, fail_closed=False):
+                _audit(event, context, "denied", "rate_limited", actor_type=access_actor, auth_method=access_auth, printing=printing)
+                return error_response(429, "Too many requests. Please try again later.", code="rate_limited")
+            _audit(event, context, "denied", "access_denied", actor_type=access_actor, auth_method=access_auth, printing=printing)
             return _not_found()
+        _audit(event, context, "denied", "access_denied", actor_type=access_actor, auth_method=access_auth, printing=printing)
         return auth_error_response(error)
     except ValidationError:
         _audit(event, context, "denied", "invalid_request", actor_type=access_actor, auth_method=access_auth, printing=printing)
