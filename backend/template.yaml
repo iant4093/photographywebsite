@@ -1789,7 +1789,7 @@ Resources:
             Method: GET
             Auth:
               Authorizer: NONE
-        GetAlbumSocialPreview:
+        GetAlbumSocialPreviewGet:
           Type: HttpApi
           Properties:
             ApiId: !Ref Api
