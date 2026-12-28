@@ -941,11 +941,55 @@ Resources:
           import boto3
 
 
+          ACCOUNT_RE = re.compile(r'[0-9]{12}')
+          AWS_PRINCIPAL_ARN_RE = re.compile(r'arn:[a-z0-9-]+:(?:iam|sts)::([0-9]{12}):[^\r\n]+')
+          SOURCE_ARN_RE = re.compile(r'arn:[a-z0-9-]+:[a-z0-9-]+:[a-z0-9-]*:([0-9]{12}):[A-Za-z0-9_./:-][^\r\n${}]*')
+
+
           def fixed(value):
               return isinstance(value, str) and bool(value) and not any(c in value for c in ('*', '?', '${'))
 
 
-          def policy_safe(policy):
+          def same_account_aws_principal(value, account_id):
+              if value == account_id:
+                  return True
+              match = AWS_PRINCIPAL_ARN_RE.fullmatch(value)
+              return bool(match and match.group(1) == account_id)
+
+
+          def same_account_source_arn(value, account_id):
+              if not isinstance(value, str) or '${' in value:
+                  return False
+              match = SOURCE_ARN_RE.fullmatch(value)
+              return bool(match and match.group(1) == account_id)
+
+
+          def service_condition_bounded(conditions, account_id, *, require_source_account=False):
+              if not isinstance(conditions, dict):
+                  return False
+              bounded = False
+              for operator in ('StringEquals', 'ArnEquals', 'ArnLike'):
+                  op_map = conditions.get(operator)
+                  if not isinstance(op_map, dict):
+                      continue
+                  for key, value in op_map.items():
+                      entries = value if isinstance(value, list) else [value]
+                      if not entries:
+                          continue
+                      lowered = key.lower()
+                      if lowered == 'aws:sourceaccount':
+                          if operator == 'StringEquals' and all(v == account_id for v in entries):
+                              bounded = True
+                      elif lowered == 'aws:sourcearn' and not require_source_account:
+                          if all(same_account_source_arn(v, account_id) for v in entries):
+                              bounded = True
+              return bounded
+
+
+          def policy_safe(policy, account_id=None):
+              account_id = os.environ.get('ACCOUNT_ID', '') if account_id is None else account_id
+              if not isinstance(account_id, str) or not ACCOUNT_RE.fullmatch(account_id):
+                  return False
               statements = policy.get('Statement')
               if isinstance(statements, dict):
                   statements = [statements]
@@ -962,29 +1006,25 @@ Resources:
                   if not isinstance(principal, dict) or not principal or 'NotPrincipal' in statement:
                       return False
                   for kind, values in principal.items():
-                      if kind not in ('AWS', 'Service', 'Federated', 'CanonicalUser'):
+                      if kind not in ('AWS', 'Service'):
                           return False
                       values = values if isinstance(values, list) else [values]
                       if not values or not all(fixed(value) for value in values):
                           return False
-                      if kind == 'Service' and 's3.amazonaws.com' in values:
-                          conditions = statement.get('Condition', {})
-                          bounded = False
-                          for operator in ('StringEquals', 'ArnEquals', 'ArnLike'):
-                              for key, value in conditions.get(operator, {}).items():
-                                  entries = value if isinstance(value, list) else [value]
-                                  if not entries:
-                                      continue
-                                  if key.lower() == 'aws:sourceaccount':
-                                      bounded |= operator == 'StringEquals' and all(isinstance(v, str) and re.fullmatch(r'[0-9]{12}', v) for v in entries)
-                                  if key.lower() == 'aws:sourcearn':
-                                      bounded |= all(fixed(v) and re.fullmatch(r'arn:[a-z0-9-]+:s3:::[a-z0-9.-]+', v) for v in entries)
-                          if not bounded:
+                      if kind == 'AWS':
+                          if not all(same_account_aws_principal(value, account_id) for value in values):
+                              return False
+                      elif kind == 'Service':
+                          if not service_condition_bounded(
+                              statement.get('Condition', {}),
+                              account_id,
+                              require_source_account='s3.amazonaws.com' in values,
+                          ):
                               return False
               return True
 
 
-          def inventory(client):
+          def inventory(client, account_id=None):
               result = {'functions': 0, 'policies': 0, 'unsafe': 0, 'errors': 0}
               try:
                   for page in client.get_paginator('list_functions').paginate():
@@ -1013,7 +1053,7 @@ Resources:
                                   # runs afresh daily, so deleted functions are not retained.
                                   continue
                               result['policies'] += 1
-                              if not policy_safe(json.loads(response['Policy'])):
+                              if not policy_safe(json.loads(response['Policy']), account_id=account_id):
                                   result['unsafe'] += 1
               except Exception:
                   # Incomplete inventory must never produce a compliant result. Do not log
@@ -1023,7 +1063,7 @@ Resources:
 
 
           def handler(event, context):
-              result = inventory(boto3.client('lambda'))
+              result = inventory(boto3.client('lambda'), account_id=os.environ['ACCOUNT_ID'])
               result['compliance'] = 'NON_COMPLIANT' if result['unsafe'] or result['errors'] else 'COMPLIANT'
               if not event.get('dryRun', False):
                   response = boto3.client('config').put_evaluations(

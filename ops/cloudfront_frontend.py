@@ -37,6 +37,7 @@ WAF_URI_PATH = {"UriPath": {}}
 PUBLIC_MEDIA_PATH = "/media/"
 PUBLIC_MEDIA_ORIGIN_ID = "ian-photography-public-media-v1"
 PUBLIC_MEDIA_FUNCTION_NAME = "iantruongphotography-public-media-v1"
+PUBLIC_MEDIA_POLICY_PREFIX = "IanPublicMedia-"
 WAF_RATE_LIMIT_CONTRACT = (
     # (name, aggregate key, limit, field, search string, positional constraint);
     # a None field means the rule counts every request (no scope-down).
@@ -633,16 +634,89 @@ def api_origin_request_policy_config(settings: dict[str, Any], *, public: bool) 
             "Cookies": {"Quantity": len(cookie_items), "Items": cookie_items},
         }
         comment = "Same-origin API forwarding; one allowlisted cookie so Set-Cookie survives; never host"
+    headers_config: dict[str, Any] = {"HeaderBehavior": "none"}
+    if headers:
+        headers_config = {
+            "HeaderBehavior": "whitelist",
+            "Headers": {"Quantity": len(headers), "Items": headers},
+        }
     return {
         "Name": settings["public_origin_request_policy_name"] if public else settings["private_origin_request_policy_name"],
         "Comment": comment,
         "CookiesConfig": cookies_config,
-        "HeadersConfig": {
-            "HeaderBehavior": "whitelist",
-            "Headers": {"Quantity": len(headers), "Items": headers},
-        },
+        "HeadersConfig": headers_config,
         "QueryStringsConfig": query_config,
     }
+
+
+def hardened_public_media_response_policy(current: dict[str, Any]) -> dict[str, Any]:
+    """Align /media/* HSTS with apex preload while preserving CORS, cache, and sandbox CSP."""
+    desired = copy.deepcopy(current)
+    security = copy.deepcopy(desired.get("SecurityHeadersConfig") or {})
+    hsts = copy.deepcopy(security.get("StrictTransportSecurity") or {})
+    security["StrictTransportSecurity"] = {
+        **hsts,
+        "AccessControlMaxAgeSec": max(int(hsts.get("AccessControlMaxAgeSec") or 0), 31536000),
+        "IncludeSubdomains": True,
+        "Preload": True,
+        "Override": True,
+    }
+    if not (security.get("ContentSecurityPolicy") or {}).get("ContentSecurityPolicy"):
+        security["ContentSecurityPolicy"] = {
+            "ContentSecurityPolicy": "sandbox; default-src 'none'",
+            "Override": True,
+        }
+    desired["SecurityHeadersConfig"] = security
+    return desired
+
+
+def ensure_public_media_response_policies(
+    config: dict[str, Any], *, apply: bool, profile: str | None
+) -> dict[str, str]:
+    """Harden HSTS in-place on IanPublicMedia-* policies attached to /media/* behaviors."""
+    behaviors = config.get("CacheBehaviors", {}).get("Items", []) or []
+    policy_ids = sorted(
+        {
+            policy_id
+            for behavior in behaviors
+            if is_public_media_behavior(behavior)
+            and isinstance((policy_id := behavior.get("ResponseHeadersPolicyId")), str)
+            and policy_id
+        }
+    )
+    actions: dict[str, str] = {}
+    for policy_id in policy_ids:
+        current = aws_json(
+            ["cloudfront", "get-response-headers-policy-config", "--id", policy_id],
+            profile=profile,
+        )
+        current_config = current["ResponseHeadersPolicyConfig"]
+        name = current_config.get("Name", "")
+        if not isinstance(name, str) or not name.startswith(PUBLIC_MEDIA_POLICY_PREFIX):
+            continue
+        desired = hardened_public_media_response_policy(current_config)
+        if normalize_policy(current_config) == normalize_policy(desired):
+            actions[name] = "unchanged"
+            continue
+        if not apply:
+            actions[name] = "update"
+            continue
+        aws_with_json_file(
+            [
+                "cloudfront",
+                "update-response-headers-policy",
+                "--id",
+                policy_id,
+                "--if-match",
+                current["ETag"],
+                "--response-headers-policy-config",
+                "file://{json_file}",
+            ],
+            desired,
+            profile=profile,
+        )
+        actions[name] = "updated"
+    return actions
 
 
 def api_response_policy_config(settings: dict[str, Any]) -> dict[str, Any]:
@@ -1389,6 +1463,9 @@ def main() -> int:
     shell_cache_id, shell_cache_action = ensure_cache_policy(
         shell_cache_policy_config(baseline), apply=args.apply, profile=args.profile
     )
+    public_media_policy_actions = ensure_public_media_response_policies(
+        config, apply=args.apply, profile=args.profile
+    )
 
     print(json.dumps({
         "mode": "apply" if args.apply else "dry-run",
@@ -1401,6 +1478,7 @@ def main() -> int:
             "static": static_action,
             "immutable": immutable_action,
         },
+        "publicMediaResponsePolicies": public_media_policy_actions,
         "shellCachePolicy": shell_cache_action,
         "wwwRedirect": redirect_action,
         "socialPreviewRouter": social_router_action,
@@ -1476,6 +1554,8 @@ def main() -> int:
             api_settings["public_path_pattern"],
             api_settings["private_path_pattern"],
         })
+        if api_settings.get("social_api_path_pattern"):
+            managed_patterns.add(api_settings["social_api_path_pattern"])
         managed_patterns.update(api_settings.get("social_path_patterns", []))
     if args.include_private_media:
         # Only the flag makes private-media/* managed; without it an existing
@@ -1510,6 +1590,23 @@ def main() -> int:
                 response_policy_id=api_response_id,
                 public=True,
             ),
+        ]
+        if api_settings.get("social_api_path_pattern"):
+            # Direct hits to /api/public/social/* serve full same-origin SPA HTML,
+            # so attach the HTML security policy (CSP + Permissions-Policy + HSTS)
+            # before the generic /api/public/* JSON wildcard.
+            api_behaviors.append(
+                api_cache_behavior(
+                    default,
+                    settings=api_settings,
+                    path_pattern=api_settings["social_api_path_pattern"],
+                    cache_policy_id=public_api_cache_id,
+                    origin_request_policy_id=public_api_origin_request_id,
+                    response_policy_id=html_id,
+                    public=True,
+                )
+            )
+        api_behaviors.extend([
             api_cache_behavior(
                 default,
                 settings=api_settings,
@@ -1528,7 +1625,7 @@ def main() -> int:
                 response_policy_id=api_response_id,
                 public=False,
             ),
-        ]
+        ])
         assert social_router_arn
         for pattern in api_settings.get("social_path_patterns", []):
             # The router rewrites each album/video URL to one anonymous public
