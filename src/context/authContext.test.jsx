@@ -636,6 +636,27 @@ describe('AuthProvider', () => {
     await waitFor(() => expect(revoked()).toEqual([[{ token: 'refresh-admin', callback: expect.any(Function) }]]))
   })
 
+  it('clears admin dismissal and ZIP polling keys on explicit logout without touching unrelated preferences', async () => {
+    storedUser('admin@example.com', ['Admins'])
+    localStorage.setItem('ian-photography-admin-dismissed', JSON.stringify({ 'alarm-API@2026-12-01': Date.now() }))
+    localStorage.setItem('photography.zip.album:private-1', JSON.stringify({ startedAt: Date.now(), status: 'processing' }))
+    sessionStorage.setItem('photography.zip.album:private-2', JSON.stringify({ startedAt: Date.now(), status: 'processing' }))
+    localStorage.setItem('ian-photography-theme', 'dark')
+
+    mount()
+    await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('admin@example.com|admin|signed|enabled'))
+    // While signed in, browser storage and dismissals stay intact.
+    expect(localStorage.getItem('ian-photography-admin-dismissed')).not.toBeNull()
+    expect(sessionStorage.getItem('photography.zip.album:private-2')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'logout' }))
+    expect(screen.getByTestId('state')).toHaveTextContent('ready||viewer|out')
+    expect(localStorage.getItem('ian-photography-admin-dismissed')).toBeNull()
+    expect(localStorage.getItem('photography.zip.album:private-1')).toBeNull()
+    expect(sessionStorage.getItem('photography.zip.album:private-2')).toBeNull()
+    expect(localStorage.getItem('ian-photography-theme')).toBe('dark')
+  })
+
   it('keeps logout working when the browser lacks randomUUID', async () => {
     const savedCrypto = globalThis.crypto
     vi.stubGlobal('crypto', {})

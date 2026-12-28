@@ -203,6 +203,36 @@ describe('GitHub analytics admin page', () => {
     expect(screen.getByText('0s')).toBeInTheDocument()
   })
 
+  it('falls back to plain text when external GitHub URLs use unsafe protocols or non-GitHub hosts', async () => {
+    api.fetchGitHubAnalytics.mockResolvedValueOnce({
+      ...REPORT,
+      repository: { ...REPORT.repository, url: 'javascript:alert(1)' },
+      recentRuns: [
+        { ...REPORT.recentRuns[0], id: 1, title: 'Valid run', url: 'https://github.com/iant4093/photographywebsite/actions/runs/1' },
+        { ...REPORT.recentRuns[0], id: 2, title: 'Unsafe JS run', url: 'javascript:alert(1)' },
+        { ...REPORT.recentRuns[0], id: 3, title: 'Wrong host run', url: 'https://github.com.evil.example/run' },
+      ],
+      recentCommits: [
+        { ...REPORT.recentCommits[0], sha: '1'.repeat(40), shortSha: '1111111', message: 'Valid commit', url: 'https://github.com/iant4093/photographywebsite/commit/1111111' },
+        { ...REPORT.recentCommits[0], sha: '2'.repeat(40), shortSha: '2222222', message: 'Data URI commit', url: 'data:text/html,<script>alert(1)</script>' },
+        { ...REPORT.recentCommits[0], sha: '3'.repeat(40), shortSha: '3333333', message: 'Plain HTTP commit', url: 'http://github.com/iant4093/photographywebsite/commit/3333333' },
+      ],
+    })
+
+    render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)
+    await screen.findByText('Valid run')
+
+    expect(screen.getByText('Valid run').closest('a')).toHaveAttribute('href', 'https://github.com/iant4093/photographywebsite/actions/runs/1')
+    expect(screen.getByText('Unsafe JS run').closest('a')).toBeNull()
+    expect(screen.getByText('Wrong host run').closest('a')).toBeNull()
+
+    expect(screen.getByText('Valid commit').closest('a')).toHaveAttribute('href', 'https://github.com/iant4093/photographywebsite/commit/1111111')
+    expect(screen.getByText('Data URI commit').closest('a')).toBeNull()
+    expect(screen.getByText('Plain HTTP commit').closest('a')).toBeNull()
+
+    expect(screen.getByText('iant4093/photographywebsite').closest('a')).toBeNull()
+  })
+
   it('aborts an unfinished request when the page unmounts', async () => {
     api.fetchGitHubAnalytics.mockImplementationOnce(() => new Promise(() => {}))
     const view = render(<MemoryRouter><GitHubAnalytics /></MemoryRouter>)

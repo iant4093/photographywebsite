@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { clearApiCache } from '../utils/api'
 import { clearCatalogSnapshots } from '../utils/catalogState'
+import { ADMIN_DISMISSED_STORAGE_KEY } from '../hooks/useDismissedAttention'
 import { AuthContext } from './auth'
 import { persistentStorage, tabStorage, rawStorage } from '../utils/browserStorage'
 
@@ -18,6 +19,7 @@ const isCognitoConfigured = Boolean(
 
 const storagePrefix = `CognitoIdentityServiceProvider.${POOL_DATA.ClientId}`
 const sessionChangeKey = `ian:auth-session:${POOL_DATA.ClientId}`
+const zipJobStoragePrefix = 'photography.zip.'
 let cognitoModulePromise
 let userPoolPromise
 let loadedUserPool
@@ -29,6 +31,14 @@ function cognitoStorageKeys(storage) {
 
 function clearCognitoCredentials(storage) {
     cognitoStorageKeys(storage).forEach((key) => storage.removeItem(key))
+}
+
+function clearLogoutStorageKeys(storage) {
+    if (!storage) return
+    storage.removeItem(ADMIN_DISMISSED_STORAGE_KEY)
+    storage.keys()
+        .filter((key) => key.startsWith(zipJobStoragePrefix))
+        .forEach((key) => storage.removeItem(key))
 }
 
 function migrateTabSessionToPersistentStorage() {
@@ -206,6 +216,7 @@ export function AuthProvider({ children }) {
             sessionNonce.current = nextNonce
             const generation = clearSessionState()
             clearCognitoCredentials(tabStorage)
+            clearLogoutStorageKeys(tabStorage)
             if (nextIdentity) {
                 setLoading(true)
                 void restore(generation)
@@ -265,6 +276,8 @@ export function AuthProvider({ children }) {
         clearSessionState()
         clearCognitoCredentials(persistentStorage)
         clearCognitoCredentials(tabStorage)
+        clearLogoutStorageKeys(persistentStorage)
+        clearLogoutStorageKeys(tabStorage)
         sessionIdentity.current = ''
         sessionNonce.current = publishSessionChange()
         // A successful global sign-out has already revoked every refresh token.
@@ -394,6 +407,8 @@ export function AuthProvider({ children }) {
         clearSessionState()
         clearCognitoCredentials(persistentStorage)
         clearCognitoCredentials(tabStorage)
+        clearLogoutStorageKeys(persistentStorage)
+        clearLogoutStorageKeys(tabStorage)
         sessionIdentity.current = ''
         sessionNonce.current = publishSessionChange()
         revokeRefreshToken(credentials)

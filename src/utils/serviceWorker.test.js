@@ -29,11 +29,47 @@ describe('optional bounded offline caching', () => {
         expect(await w.context.networkFirst(request)).toBe(w.response)
         expect(await w.context.cacheFirstAsset(request)).toBe(w.response)
     })
-    it('bounds navigation caches including query variants on the home route', async () => {
+    it('does not cache query-string navigations and stores public navigation under canonical /index.html only', async () => {
         const w = worker()
         for (let index = 0; index < 65; index++) await w.context.networkFirst(new Request(`https://site.test/?q=${index}`))
-        expect(w.entries.size).toBe(40)
-        expect(w.entries.has('https://site.test/?q=64')).toBe(true)
+        expect(w.entries.size).toBe(0)
+
+        await w.context.networkFirst(new Request('https://site.test/'))
+        await w.context.networkFirst(new Request('https://site.test/gallery'))
+        await w.context.networkFirst(new Request('https://site.test/contact'))
+        expect([...w.entries.keys()]).toEqual(['https://site.test/index.html'])
+    })
+    it('never caches sensitive route URLs or query strings as shell cache keys while keeping offline /index.html fallback', async () => {
+        const w = worker()
+        const shell = { ok: true, type: 'basic', headers: new Headers({ 'content-type': 'text/html' }), clone() { return this } }
+        w.entries.set('https://site.test/index.html', shell)
+
+        const sensitiveUrls = [
+            'https://site.test/sharedalbum/SECRET-CODE-123',
+            'https://site.test/sharedalbum',
+            'https://site.test/album/123e4567-e89b-42d3-a456-426614174000',
+            'https://site.test/video/123e4567-e89b-42d3-a456-426614174000',
+            'https://site.test/admin',
+            'https://site.test/admin/raw-photos',
+            'https://site.test/admin/raw-photos?folder=drive-secret-id',
+            'https://site.test/dashboard',
+            'https://site.test/login',
+            'https://site.test/gallery?join=room-token',
+        ]
+        const freshHtml = { ok: true, type: 'basic', headers: new Headers({ 'content-type': 'text/html' }), clone() { return this } }
+        w.setResponse(freshHtml)
+        for (const url of sensitiveUrls) {
+            expect(await w.context.networkFirst(new Request(url))).toBe(freshHtml)
+        }
+        // Sensitive navigations never add cache keys or overwrite the canonical shell.
+        expect([...w.entries.keys()]).toEqual(['https://site.test/index.html'])
+        expect(w.entries.get('https://site.test/index.html')).toBe(shell)
+
+        // Offline fallback on sensitive routes still returns the canonical SPA shell.
+        w.context.fetch = async () => { throw new TypeError('offline') }
+        for (const url of sensitiveUrls) {
+            expect(await w.context.networkFirst(new Request(url))).toBe(shell)
+        }
     })
     it('uses the cached shell on transient server errors and stalled requests', async () => {
         vi.useFakeTimers()
@@ -64,19 +100,21 @@ describe('optional bounded offline caching', () => {
         }
         expect(w.entries.size).toBe(0)
     })
-    it('caches only successful responses whose content type is HTML', async () => {
+    it('caches only successful responses whose content type is HTML under /index.html', async () => {
         const w = worker()
+        const htmlResponse = { ok: true, status: 200, type: 'basic', headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }), clone() { return this } }
         const cases = [
-            ['https://site.test/gallery', { ok: true, type: 'text/html; charset=utf-8' }],
-            ['https://site.test/json', { ok: true, type: 'application/json; charset=utf-8' }],
-            ['https://site.test/embedded', { ok: true, type: 'application/json; profile="text/html"' }],
-            ['https://site.test/missing', { ok: false, status: 404, type: 'text/html' }],
+            ['https://site.test/gallery', htmlResponse],
+            ['https://site.test/json', { ...w.response, ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json; charset=utf-8' }) }],
+            ['https://site.test/embedded', { ...w.response, ok: true, status: 200, headers: new Headers({ 'content-type': 'application/json; profile="text/html"' }) }],
+            ['https://site.test/missing', { ...w.response, ok: false, status: 404, headers: new Headers({ 'content-type': 'text/html' }) }],
         ]
-        for (const [url, { ok, status = 200, type }] of cases) {
-            w.setResponse({ ...w.response, ok, status, headers: new Headers({ 'content-type': type }) })
+        for (const [url, next] of cases) {
+            w.setResponse(next)
             await w.context.networkFirst(new Request(url))
         }
-        expect([...w.entries.keys()]).toEqual(['https://site.test/gallery'])
+        expect([...w.entries.keys()]).toEqual(['https://site.test/index.html'])
+        expect(w.entries.get('https://site.test/index.html')).toBe(htmlResponse)
     })
     it('handles HTML navigations but leaves every /api request to the network', () => {
         const w = worker()

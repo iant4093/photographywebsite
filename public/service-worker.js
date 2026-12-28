@@ -2,8 +2,21 @@ const release = new URL(self.location.href).searchParams.get('v') || 'stable'
 const SHELL_CACHE = `ian-photography-shell-${release}`
 const ASSET_CACHE = `ian-photography-assets-${release}`
 const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg', '/theme-init.js']
+const SHELL_CACHE_KEY = '/index.html'
+const SENSITIVE_SHELL_PREFIXES = ['/sharedalbum', '/album', '/video', '/admin', '/dashboard', '/login']
 const SHELL_LIMIT = 40
 const ASSET_LIMIT = 160
+
+function shouldRememberNavigation(request) {
+  try {
+    const url = new URL(request.url)
+    if (url.search || url.href.includes('?')) return false
+    const pathname = url.pathname.replace(/\/+/g, '/').toLowerCase()
+    return !SENSITIVE_SHELL_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`))
+  } catch {
+    return false
+  }
+}
 
 async function openCache(name) {
   try { return await caches.open(name) } catch { return null }
@@ -47,7 +60,7 @@ self.addEventListener('activate', event => {
 
 async function networkFirst(request) {
   const cache = await openCache(SHELL_CACHE)
-  const fallback = async () => (await matchCache(cache, request)) || (await matchCache(cache, '/index.html'))
+  const fallback = async () => (await matchCache(cache, SHELL_CACHE_KEY)) || (await matchCache(cache, '/'))
   let timer
   const network = (async () => {
     try {
@@ -55,9 +68,12 @@ async function networkFirst(request) {
       if ([500, 502, 503, 504].includes(response.status)) return (await fallback()) || response
       // Only an HTML document may become an offline shell. A navigation that
       // lands on JSON (or any other body) must not be served back as a page.
+      // Cache under the canonical /index.html key only and skip sensitive or
+      // query-string routes so private IDs, share codes, and query parameters
+      // are never persisted as Cache Storage keys.
       const contentType = (response.headers.get('content-type') || '').trim().toLowerCase()
-      if (response.ok && contentType.startsWith('text/html')) {
-        await remember(cache, request, response, SHELL_LIMIT)
+      if (response.ok && contentType.startsWith('text/html') && shouldRememberNavigation(request)) {
+        await remember(cache, SHELL_CACHE_KEY, response, SHELL_LIMIT)
       }
       return response
     } catch (error) {

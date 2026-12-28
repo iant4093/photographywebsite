@@ -59,22 +59,61 @@ export function freshGeometry() {
     return structuredClone(DEFAULT_GEOMETRY)
 }
 
+export const ADJUSTMENT_BOUNDS = Object.freeze({
+    exposure: [-5, 5],
+    contrast: [-100, 100],
+    highlights: [-100, 100],
+    shadows: [-100, 100],
+    whites: [-100, 100],
+    blacks: [-100, 100],
+    gamma: [0.25, 3],
+    temperature: [-100, 100],
+    tint: [-100, 100],
+    vibrance: [-100, 100],
+    saturation: [-100, 100],
+    texture: [-100, 100],
+    clarity: [-100, 100],
+    dehaze: [-100, 100],
+    sharpening: [0, 100],
+    sharpeningRadius: [1, 5],
+    sharpeningDetail: [0, 100],
+    noiseLuminance: [0, 100],
+    noiseColor: [0, 100],
+    vignette: [-100, 100],
+    grain: [0, 100],
+})
+
+const SPATIAL_CACHE_LIMIT = 6
+
 const clamp = (value, min = 0, max = 255) => Math.min(max, Math.max(min, value))
 
+function finiteNumber(value) {
+    if (value === null || value === undefined || typeof value === 'boolean') return Number.NaN
+    if (typeof value === 'string' && !value.trim()) return Number.NaN
+    const numeric = Number(value)
+    return Number.isFinite(numeric) ? numeric : Number.NaN
+}
+
 export function sanitizeAdjustments(candidate = {}) {
+    const source = candidate && typeof candidate === 'object' ? candidate : {}
     const next = freshAdjustments()
     for (const key of Object.keys(next)) {
-        if (!(key in candidate)) continue
-        if (typeof next[key] === 'number' && Number.isFinite(Number(candidate[key]))) next[key] = Number(candidate[key])
-        else if (typeof next[key] === 'boolean') next[key] = Boolean(candidate[key])
+        if (!(key in source)) continue
+        if (typeof next[key] === 'number') {
+            const value = finiteNumber(source[key])
+            if (Number.isFinite(value)) {
+                const bounds = ADJUSTMENT_BOUNDS[key]
+                next[key] = bounds ? clamp(value, bounds[0], bounds[1]) : value
+            }
+        } else if (typeof next[key] === 'boolean') next[key] = Boolean(source[key])
     }
-    if (Array.isArray(candidate.curve) && candidate.curve.length >= 2) {
-        const legacyCurve = candidate.curve.every((point) => Number.isFinite(Number(point)))
-        const curve = candidate.curve
+    if (Array.isArray(source.curve) && source.curve.length >= 2) {
+        const legacyCurve = source.curve.every((point) => Number.isFinite(finiteNumber(point)))
+        const curve = source.curve
             .slice(0, 16)
             .flatMap((point, index, points) => {
-                const x = legacyCurve ? index / Math.max(1, points.length - 1) * 100 : Number(point?.x)
-                const y = legacyCurve ? Number(point) : Number(point?.y)
+                const x = legacyCurve ? index / Math.max(1, points.length - 1) * 100 : finiteNumber(point?.x)
+                const y = legacyCurve ? finiteNumber(point) : finiteNumber(point?.y)
                 return Number.isFinite(x) && Number.isFinite(y)
                     ? [{ x: clamp(x, 0, 100), y: clamp(y, 0, 100) }]
                     : []
@@ -95,15 +134,15 @@ export function sanitizeAdjustments(candidate = {}) {
     }
     for (const channel of COLOR_CHANNELS) {
         for (const property of ['hue', 'saturation', 'luminance']) {
-            const value = Number(candidate.hsl?.[channel]?.[property])
+            const value = finiteNumber(source.hsl?.[channel]?.[property])
             if (Number.isFinite(value)) next.hsl[channel][property] = clamp(value, -100, 100)
         }
-        const bwValue = Number(candidate.bwMixer?.[channel])
+        const bwValue = finiteNumber(source.bwMixer?.[channel])
         if (Number.isFinite(bwValue)) next.bwMixer[channel] = clamp(bwValue, -100, 100)
     }
     for (const range of Object.keys(next.grading)) {
-        const hue = Number(candidate.grading?.[range]?.hue)
-        const saturation = Number(candidate.grading?.[range]?.saturation)
+        const hue = finiteNumber(source.grading?.[range]?.hue)
+        const saturation = finiteNumber(source.grading?.[range]?.saturation)
         if (Number.isFinite(hue)) next.grading[range].hue = ((hue % 360) + 360) % 360
         if (Number.isFinite(saturation)) next.grading[range].saturation = clamp(saturation, 0, 100)
     }
@@ -111,8 +150,9 @@ export function sanitizeAdjustments(candidate = {}) {
 }
 
 export function sanitizeGeometry(candidate = {}) {
+    const source = candidate && typeof candidate === 'object' ? candidate : {}
     const next = freshGeometry()
-    const crop = candidate.crop || {}
+    const crop = source.crop && typeof source.crop === 'object' ? source.crop : {}
     next.crop = {
         x: clamp(Number(crop.x) || 0, 0, 0.99),
         y: clamp(Number(crop.y) || 0, 0, 0.99),
@@ -121,13 +161,17 @@ export function sanitizeGeometry(candidate = {}) {
     }
     next.crop.width = Math.min(next.crop.width, 1 - next.crop.x)
     next.crop.height = Math.min(next.crop.height, 1 - next.crop.y)
+    const geometryBounds = { rotation: [-45, 45], vertical: [-30, 30], horizontal: [-30, 30] }
     for (const key of ['rotation', 'quarterTurns', 'vertical', 'horizontal']) {
-        const value = Number(candidate[key])
-        if (Number.isFinite(value)) next[key] = value
+        const value = finiteNumber(source[key])
+        if (Number.isFinite(value)) {
+            const bounds = geometryBounds[key]
+            next[key] = bounds ? clamp(value, bounds[0], bounds[1]) : value
+        }
     }
-    next.flipX = Boolean(candidate.flipX)
-    next.flipY = Boolean(candidate.flipY)
-    next.aspect = typeof candidate.aspect === 'string' ? candidate.aspect : 'free'
+    next.flipX = Boolean(source.flipX)
+    next.flipY = Boolean(source.flipY)
+    next.aspect = typeof source.aspect === 'string' ? source.aspect : 'free'
     return next
 }
 
@@ -314,9 +358,15 @@ function cachedBlur(source, width, height, radius, spatialCache) {
     if (!spatialCache) return boxBlur(source, width, height, radius)
     const key = `${width}x${height}:r${radius}`
     let cached = spatialCache.get(key)
-    if (!cached) {
-        cached = boxBlur(source, width, height, radius)
+    if (cached) {
+        spatialCache.delete(key)
         spatialCache.set(key, cached)
+        return cached
+    }
+    cached = boxBlur(source, width, height, radius)
+    spatialCache.set(key, cached)
+    while (spatialCache.size > SPATIAL_CACHE_LIMIT) {
+        spatialCache.delete(spatialCache.keys().next().value)
     }
     return cached
 }
@@ -333,7 +383,7 @@ export function prewarmSpatialCache(input, width, height, radii = [1, 5], spatia
 function spatialData(source, width, height, settings, flags, onProgress, spatialCache) {
     reportProcessingProgress(onProgress, 0.04)
     const fineBlur = flags.fineBlur
-        ? cachedBlur(source, width, height, Math.max(1, Math.round(settings.sharpeningRadius)), spatialCache)
+        ? cachedBlur(source, width, height, clamp(Math.round(settings.sharpeningRadius), 1, 5), spatialCache)
         : null
     reportProcessingProgress(onProgress, flags.fineBlur ? 0.18 : 0.1)
     const broadBlur = flags.clarity ? cachedBlur(source, width, height, 5, spatialCache) : null

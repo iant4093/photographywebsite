@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { calculateHistogram, freshAdjustments, prewarmSpatialCache, processImagePixels, sanitizeAdjustments, sanitizeGeometry } from './adjustments'
+import { ADJUSTMENT_BOUNDS, calculateHistogram, freshAdjustments, prewarmSpatialCache, processImagePixels, sanitizeAdjustments, sanitizeGeometry } from './adjustments'
+import { BUILT_IN_PRESETS } from './presets'
 
 describe('browser editor adjustments', () => {
     it('creates independent nested defaults', () => {
@@ -106,5 +107,73 @@ describe('browser editor adjustments', () => {
         const fine = cache.get('6x6:r1')
         prewarmSpatialCache(pixels, 6, 6, [1], cache)
         expect(cache.get('6x6:r1')).toBe(fine)
+    })
+
+    it('keeps every built-in film preset untouched inside adjustment bounds', () => {
+        for (const [name, preset] of Object.entries(BUILT_IN_PRESETS)) {
+            expect(sanitizeAdjustments(preset), name).toEqual(preset)
+            for (const [key, [min, max]] of Object.entries(ADJUSTMENT_BOUNDS)) {
+                expect(preset[key], `${name}.${key}`).toBeGreaterThanOrEqual(min)
+                expect(preset[key], `${name}.${key}`).toBeLessThanOrEqual(max)
+            }
+        }
+    })
+
+    it('clamps extreme and invalid adjustment or geometry inputs safely', () => {
+        const clamped = sanitizeAdjustments({
+            exposure: 999,
+            contrast: -500,
+            gamma: 0,
+            sharpening: -20,
+            sharpeningRadius: 100000,
+            sharpeningDetail: 500,
+            noiseLuminance: -10,
+            noiseColor: 999,
+            vignette: 250,
+            grain: -5,
+        })
+        expect(clamped.exposure).toBe(5)
+        expect(clamped.contrast).toBe(-100)
+        expect(clamped.gamma).toBe(0.25)
+        expect(clamped.sharpening).toBe(0)
+        expect(clamped.sharpeningRadius).toBe(5)
+        expect(clamped.sharpeningDetail).toBe(100)
+        expect(clamped.noiseLuminance).toBe(0)
+        expect(clamped.noiseColor).toBe(100)
+        expect(clamped.vignette).toBe(100)
+        expect(clamped.grain).toBe(0)
+
+        const low = sanitizeAdjustments({ exposure: -99, gamma: 99, sharpeningRadius: -5 })
+        expect(low.exposure).toBe(-5)
+        expect(low.gamma).toBe(3)
+        expect(low.sharpeningRadius).toBe(1)
+
+        // Null/empty/non-finite inputs fall back to safe defaults instead of throwing or producing NaN.
+        expect(sanitizeAdjustments(null)).toEqual(freshAdjustments())
+        expect(sanitizeAdjustments({ gamma: null, sharpeningRadius: '', exposure: Infinity, contrast: NaN })).toEqual(freshAdjustments())
+        expect(sanitizeGeometry(null)).toEqual(sanitizeGeometry({}))
+        expect(sanitizeGeometry({ rotation: 180, vertical: -90, horizontal: 90 })).toMatchObject({
+            rotation: 45,
+            vertical: -30,
+            horizontal: 30,
+        })
+
+        // Extreme pasted JSON processes cleanly without hanging or throwing.
+        const pixels = new Uint8ClampedArray([50, 100, 150, 255, 200, 150, 100, 255])
+        const output = processImagePixels(pixels, 2, 1, { sharpening: 100, sharpeningRadius: 100000, gamma: -10 })
+        expect(output).toHaveLength(pixels.length)
+    })
+
+    it('caps spatialCache entries and evicts the oldest entries', () => {
+        const spatialCache = new Map()
+        for (let size = 2; size <= 10; size += 1) {
+            const pixels = new Uint8ClampedArray(size * size * 4).fill(100)
+            processImagePixels(pixels, size, size, { ...freshAdjustments(), sharpening: 10, sharpeningRadius: 2 }, { spatialCache })
+        }
+        expect(spatialCache.size).toBe(6)
+        expect(spatialCache.has('2x2:r2')).toBe(false)
+        expect(spatialCache.has('4x4:r2')).toBe(false)
+        expect(spatialCache.has('5x5:r2')).toBe(true)
+        expect(spatialCache.has('10x10:r2')).toBe(true)
     })
 })

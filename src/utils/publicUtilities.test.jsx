@@ -13,6 +13,7 @@ import {
   mediaPreviewCandidates,
   mediaThumbnailUrl,
   resolveMediaDownloadUrl,
+  safeDownloadUrl,
   signedUrlExpiresAt,
   startBrowserDownload,
 } from './mediaUrls'
@@ -118,6 +119,45 @@ describe('media URL edge cases and browser download behavior', () => {
     startBrowserDownload(`https://elsewhere.test/private-media/albums/${album}/original/a.jpg${signed}`, 'other.jpg')
     startBrowserDownload(`${origin}/private-media/albums/${album}/original/%E0%A4%A.jpg${signed}`, 'broken.jpg')
     expect(names).toEqual(['café one.jpg', 'Summer.zip', 'fallback.jpg', 'cookie.jpg', 'other.jpg', 'broken.jpg'])
+  })
+
+  it('allows https, blob, and same-origin download URLs and rejects unsafe protocols', () => {
+    const clicked = []
+    const original = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation((tag) => {
+      const element = original(tag)
+      if (tag === 'a') element.click = () => clicked.push(element.href)
+      return element
+    })
+
+    expect(startBrowserDownload('https://cdn.example/photo.jpg', 'photo.jpg')).toBe(true)
+    expect(startBrowserDownload('blob:https://site.test/550e8400-e29b-41d4-a716-446655440000', 'edited.jpg')).toBe(true)
+    expect(startBrowserDownload('/private-media/albums/a/original/photo.jpg', 'photo.jpg')).toBe(true)
+    expect(clicked).toEqual([
+      'https://cdn.example/photo.jpg',
+      'blob:https://site.test/550e8400-e29b-41d4-a716-446655440000',
+      `${window.location.origin}/private-media/albums/a/original/photo.jpg`,
+    ])
+
+    clicked.length = 0
+    for (const unsafe of [
+      'javascript:alert(1)',
+      '  JaVaScRiPt:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'vbscript:msgbox(1)',
+      'file:///etc/passwd',
+      'http://evil.example/photo.jpg',
+      '//evil.example/photo.jpg',
+      '\\\\evil.example/photo.jpg',
+      '/\\evil.example/photo.jpg',
+      '',
+      null,
+      undefined,
+    ]) {
+      expect(safeDownloadUrl(unsafe), String(unsafe)).toBe('')
+      expect(startBrowserDownload(unsafe, 'file.jpg'), String(unsafe)).toBe(false)
+    }
+    expect(clicked).toEqual([])
   })
 })
 
