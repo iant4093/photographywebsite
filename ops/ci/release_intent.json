@@ -17,6 +17,8 @@
     {"logicalId": "HoverPreviewManifestFailureMetricFilter", "resourceType": "AWS::Logs::MetricFilter", "action": "Modify", "propertyPaths": ["FilterPattern", "MetricTransformations"], "allowNoDetails": false},
     {"logicalId": "GetPublicAlbumsFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "MemorySize", "Tags", "Architectures"], "allowNoDetails": false},
     {"logicalId": "GetPublicAlbumFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "MemorySize", "Tags", "Architectures"], "allowNoDetails": false},
+    {"logicalId": "GetPublicAlbumFunctionGetAlbumSocialPreviewPermission", "resourceType": "AWS::Lambda::Permission", "action": "Modify", "propertyPaths": ["SourceArn"], "allowNoDetails": false},
+    {"logicalId": "GetPublicAlbumFunctionHeadAlbumSocialPreviewPermission", "resourceType": "AWS::Lambda::Permission", "action": "Add", "propertyPaths": [], "allowNoDetails": true},
     {"logicalId": "RandomPhotoPoolBuilderFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "Tags", "MemorySize", "Architectures"], "allowNoDetails": false},
     {"logicalId": "CacheInvalidationWorkerFunction", "resourceType": "AWS::Lambda::Function", "action": "Modify", "propertyPaths": ["Code", "Environment", "RecursiveLoop", "Tags", "MemorySize", "Architectures"], "allowNoDetails": false},
     {"logicalId": "CacheInvalidationWorkerFunctionRole", "resourceType": "AWS::IAM::Role", "action": "Modify", "propertyPaths": ["Policies", "Tags"], "allowNoDetails": false, "allowProtectedModify": true},
