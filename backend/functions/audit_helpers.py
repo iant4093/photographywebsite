@@ -38,6 +38,7 @@ RESOURCE_TYPES = frozenset({
     "archive",
     "contact",
     "provider",
+    "aggregate_telemetry",
 })
 
 # Details are aggregate/enumerated operational facts only. Never add identifiers,
@@ -45,6 +46,8 @@ RESOURCE_TYPES = frozenset({
 _DETAIL_TYPES = {
     "count_accuracy": str,
     "album_count": int,
+    "album_type": str,
+    "category_count": int,
     "deleted_count": int,
     "deleted_version_count": int,
     "media_count": int,
@@ -57,7 +60,8 @@ _DETAIL_TYPES = {
 }
 _DETAIL_ENUMS = {
     "count_accuracy": {"exact", "lower_bound"},
-    "challenge_type": frozenset({"new_password_required", "software_token_mfa", "other"}),
+    "album_type": frozenset({"photo", "video"}),
+    "challenge_type": frozenset({"new_password_required", "software_token_mfa", "web_authn", "other"}),
     "visibility": frozenset({"public", "private", "unlisted", "unknown"}),
     "previous_visibility": frozenset({"public", "private", "unlisted", "unknown"}),
     "zip_state": frozenset({"ready", "processing", "failed"}),
@@ -192,11 +196,22 @@ def emit_audit_event(**values):
     """Emit one compact JSON record without ever failing the business request."""
     try:
         record = build_audit_event(**values)
+    except ValueError:
+        # Fixed privacy-safe warning so schema drift never disappears silently
+        # without echoing caller values, request data, or exception text.
+        try:
+            logger.warning("security_audit_event_invalid")
+        except Exception:
+            pass
+        return False
+    except Exception:
+        return False
+    try:
         logger.info(json.dumps(record, separators=(",", ":"), sort_keys=True))
         return True
     except Exception:
-        # Invalid audit input and logger failures must be caught by tests/alarms,
-        # not leak request data or change the business operation's result.
+        # Logger failures must never leak request data or change the business
+        # operation's result.
         return False
 
 
@@ -229,4 +244,8 @@ def actor_context(event):
             }
     else:
         parsed_groups = set()
-    return ("admin" if "Admins" in parsed_groups else "user"), "jwt"
+    return (
+        "admin"
+        if ("Admins" in parsed_groups and claims.get("admin_mfa") == "enabled")
+        else "user"
+    ), "jwt"

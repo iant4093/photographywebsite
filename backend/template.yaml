@@ -1065,6 +1065,9 @@ Resources:
         Name: !Sub 'IanTruongPhotography-PrivateMedia-Headers-${Stage}'
         Comment: Browser hardening and private caching for signed-cookie album media
         SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "sandbox; default-src 'none'"
+            Override: true
           ContentTypeOptions:
             Override: true
           FrameOptions:
@@ -1075,8 +1078,8 @@ Resources:
             Override: true
           StrictTransportSecurity:
             AccessControlMaxAgeSec: 31536000
-            IncludeSubdomains: false
-            Preload: false
+            IncludeSubdomains: true
+            Preload: true
             Override: true
         CustomHeadersConfig:
           Items:
@@ -1791,7 +1794,15 @@ Resources:
           Properties:
             ApiId: !Ref Api
             Path: /public/social/{albumType}/{albumId}
-            Method: ANY
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        HeadAlbumSocialPreview:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: /public/social/{albumType}/{albumId}
+            Method: HEAD
             Auth:
               Authorizer: NONE
 
@@ -4051,6 +4062,9 @@ Resources:
             - Effect: Allow
               Action: s3:GetObject
               Resource: !Sub '${ImagesBucket.Arn}/albums/*'
+              Condition:
+                StringEquals:
+                  s3:ExistingObjectTag/visibility: public
             - Effect: Allow
               Action:
                 - s3:GetObject

@@ -206,7 +206,7 @@ class DurableHardeningTests(unittest.TestCase):
 
     def check_background_audit(self, module, kind, body):
         event = self.event(body)
-        event['requestContext'] = {'authorizer': {'jwt': {'claims': {'cognito:groups': ['Admins']}}}}
+        event['requestContext'] = {'authorizer': {'jwt': {'claims': {'cognito:groups': ['Admins'], 'admin_mfa': 'enabled'}}}}
         with patch.object(cleanup_work, 'advance_media_revocation', side_effect=[False, True, True]), \
              patch.object(cleanup_work, 'emit_audit_event', side_effect=[False, True]) as emit:
             self.assertEqual(module.handler(event, CONTEXT)['statusCode'], 202)

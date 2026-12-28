@@ -527,6 +527,55 @@ class CatalogRotationTests(unittest.TestCase):
         expiration_days = int(re.search(r"ExpirationInDays: (\d+)", template).group(1))
         self.assertLessEqual(publisher.ROTATION_SECONDS + 3 * 86400, expiration_days * 86400)
 
+    def test_photo_api_bucket_enforces_tls_and_response_function_sets_hardening_headers(self):
+        import shutil
+        import subprocess
+        from cfnlint.decode import decode
+
+        template_path = Path(__file__).resolve().parents[1] / "photo_api_template.yaml"
+        template, errors = decode(str(template_path))
+        self.assertFalse(errors)
+        statements = template["Resources"]["CatalogBucketPolicy"]["Properties"]["PolicyDocument"]["Statement"]
+        deny_tls = [s for s in statements if s.get("Sid") == "DenyInsecureTransport"]
+        self.assertEqual(len(deny_tls), 1)
+        self.assertEqual(deny_tls[0]["Effect"], "Deny")
+        self.assertEqual(deny_tls[0]["Principal"], "*")
+        self.assertEqual(deny_tls[0]["Action"], "s3:*")
+        self.assertEqual(deny_tls[0]["Condition"], {"Bool": {"aws:SecureTransport": False}})
+
+        fn_code = template["Resources"]["ResponseFunction"]["Properties"]["FunctionCode"]
+        node = shutil.which("node")
+        self.assertIsNotNone(node)
+        event = {
+            "response": {
+                "statusCode": 200,
+                "headers": {
+                    "content-type": {"value": "application/json"},
+                    "etag": {"value": '"abc123"'},
+                },
+            }
+        }
+        runner = fn_code + "\nprocess.stdout.write(JSON.stringify(handler(JSON.parse(process.argv[1]))));"
+        out = json.loads(
+            subprocess.check_output([node, "-e", runner, json.dumps(event)], text=True)
+        )
+        headers = out["headers"]
+        self.assertEqual(headers["content-type"], {"value": "application/json"})
+        self.assertEqual(headers["etag"], {"value": '"abc123"'})
+        self.assertEqual(headers["cache-control"], {"value": "no-store"})
+        self.assertEqual(headers["access-control-allow-origin"], {"value": "*"})
+        self.assertEqual(headers["x-content-type-options"], {"value": "nosniff"})
+        self.assertEqual(
+            headers["strict-transport-security"],
+            {"value": "max-age=31536000; includeSubDomains; preload"},
+        )
+        self.assertEqual(headers["x-frame-options"], {"value": "DENY"})
+        self.assertEqual(headers["referrer-policy"], {"value": "no-referrer"})
+        self.assertEqual(
+            headers["content-security-policy"],
+            {"value": "default-src 'none'; frame-ancestors 'none'"},
+        )
+
 
 class BackfillOrderTests(unittest.TestCase):
     def test_backfill_interleaves_albums_so_jobs_do_not_contend_for_one_lease(self):

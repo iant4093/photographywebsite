@@ -159,8 +159,9 @@ assert servers[0]["x-amazon-apigateway-endpoint-configuration"][
     "disableExecuteApiEndpoint"
 ] is True
 social_route = body["paths"]["/public/social/{albumType}/{albumId}"]
-assert set(social_route) == {"x-amazon-apigateway-any-method"}
-assert social_route["x-amazon-apigateway-any-method"]["security"] == [{"NONE": []}]
+assert set(social_route) == {"get", "head"}
+assert social_route["get"]["security"] == [{"NONE": []}]
+assert social_route["head"]["security"] == [{"NONE": []}]
 actual_routes = {
     (method.upper(), path)
     for path, operations in body["paths"].items()
@@ -170,6 +171,7 @@ actual_routes = {
 expected_routes = {
     ("GET", "/public/albums"),
     ("GET", "/public/albums/{albumId}"),
+    ("GET", "/public/social/{albumType}/{albumId}"),
     ("GET", "/public/explore"),
     ("GET", "/public/random-photos"),
     ("GET", "/public/featured-photos"),

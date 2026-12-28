@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import html
+import ipaddress
 import json
 import logging
 import os
@@ -228,6 +229,83 @@ def verify_turnstile(token, ip_address=None, *, expected_action=None):
         if result.get("action") != configured_action:
             return False
     return True
+
+
+def _parse_ip(value):
+    if not isinstance(value, str) or "%" in value:
+        return None
+    try:
+        return ipaddress.ip_address(value)
+    except ValueError:
+        return None
+
+
+def _parse_viewer_address(raw):
+    """Extract and validate the IP portion of CloudFront-Viewer-Address.
+
+    CloudFront sends IPv4 as ``1.2.3.4:12345`` and IPv6 as
+    ``2001:db8::1:12345``; bracketed ``[2001:db8::1]:12345`` and bare IPs are
+    also accepted when unambiguous. Returns canonical IP text or None.
+    """
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value or len(value) > 128 or not value.isascii():
+        return None
+    if any(ch.isspace() or ch == "," for ch in value):
+        return None
+
+    if value.startswith("["):
+        end = value.find("]")
+        if end == -1:
+            return None
+        host = value[1:end]
+        rest = value[end + 1:]
+        if rest:
+            if not rest.startswith(":"):
+                return None
+            port_text = rest[1:]
+            if not port_text.isdigit() or not (1 <= int(port_text) <= 65535):
+                return None
+        parsed = _parse_ip(host)
+        return str(parsed) if isinstance(parsed, ipaddress.IPv6Address) else None
+
+    if ":" in value:
+        host, port_text = value.rsplit(":", 1)
+        if port_text.isdigit():
+            parsed = _parse_ip(host)
+            if parsed is not None:
+                return str(parsed) if 1 <= int(port_text) <= 65535 else None
+            if "." in host and ":" not in host:
+                return None
+
+    parsed = _parse_ip(value)
+    return str(parsed) if parsed is not None else None
+
+
+def client_ip(event):
+    """Return the authoritative viewer IP from CloudFront, else API Gateway sourceIp.
+
+    Front-door verification is unconditionally enforced on every HTTP Lambda, so
+    requests reaching business logic arrive through CloudFront where
+    ``CloudFront-Viewer-Address`` cannot be spoofed by viewers. Falls back to
+    ``requestContext.http.sourceIp`` (or ``"unknown"``) when the header is
+    absent or malformed.
+    """
+    headers = (event or {}).get("headers") or {}
+    if isinstance(headers, dict):
+        for name, value in headers.items():
+            if isinstance(name, str) and name.lower() == "cloudfront-viewer-address":
+                viewer_ip = _parse_viewer_address(value)
+                if viewer_ip:
+                    return viewer_ip
+                break
+    source_ip = (((event or {}).get("requestContext") or {}).get("http") or {}).get("sourceIp")
+    if isinstance(source_ip, str):
+        candidate = source_ip.strip()
+        if candidate:
+            return candidate[:64]
+    return "unknown"
 
 
 def sanitize_text(text, *, maximum=5000):

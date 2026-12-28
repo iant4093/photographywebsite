@@ -41,6 +41,30 @@ class CloudFrontFrontDoorTests(unittest.TestCase):
         self.assertIn("connect-src 'self'", csp)
         self.assertNotIn("execute-api", csp)
         self.assertNotIn("legacy-api-id", csp)
+        self.assertLessEqual(len(csp), 1783)
+
+    def test_production_csp_narrows_gstatic_to_verified_cast_sdk_prefixes(self) -> None:
+        csp = cloudfront_frontend.render_csp(
+            BASELINE,
+            api_id="legacy-api-id",
+            region="us-west-2",
+            bucket="goldenhour-images-428207759706-prod",
+            original_preview_bucket="goldenhour-originals-428207759706-prod",
+            multiplayer_origin=BASELINE["multiplayer_origin"],
+        )
+        script_directive = next(
+            part.strip() for part in csp.split(";") if part.strip().startswith("script-src")
+        )
+        sources = script_directive.split()[1:]
+        self.assertNotIn("https://www.gstatic.com", sources)
+        self.assertNotIn("https://www.gstatic.com/", sources)
+        for prefix in (
+            "https://www.gstatic.com/cv/js/sender/",
+            "https://www.gstatic.com/cast/sdk/libs/sender/",
+            "https://www.gstatic.com/eureka/clank/",
+        ):
+            self.assertIn(prefix, sources)
+        self.assertLessEqual(len(csp), 1783)
 
     def test_frontend_and_api_policies_apply_cross_origin_and_hsts_hardening(self) -> None:
         rendered_baseline = {
@@ -123,15 +147,15 @@ class CloudFrontFrontDoorTests(unittest.TestCase):
         self.assertEqual(private["Name"], "IanTruong-API-Private-Origin-v1")
         self.assertNotIn("never forwards viewer cookies", private["Comment"])
         self.assertIn("never forwards viewer cookies", public["Comment"])
-        public_headers = public["HeadersConfig"]["Headers"]["Items"]
+        self.assertEqual(public["HeadersConfig"], {"HeaderBehavior": "none"})
+        self.assertEqual(SETTINGS["social_api_path_pattern"], "/api/public/social/*")
         private_headers = private["HeadersConfig"]["Headers"]["Items"]
-        for forbidden in ("Authorization", "Cookie", "Host", "X-Origin-Verify"):
-            self.assertNotIn(forbidden, public_headers)
         self.assertIn("Authorization", private_headers)
+        self.assertIn("CloudFront-Viewer-Address", private_headers)
         self.assertIn("CloudFront-Viewer-Country", private_headers)
-        self.assertNotIn("CloudFront-Viewer-Country", public_headers)
         self.assertNotIn("Cookie", private_headers)
         self.assertNotIn("Host", private_headers)
+        self.assertLessEqual(len(private_headers), 10)
 
     def test_api_origin_uses_tls_and_managed_nonviewer_header(self) -> None:
         runtime_value = secrets.token_urlsafe(48)

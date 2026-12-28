@@ -407,13 +407,14 @@ def handler(event, context):
             )
             if compatibility_array:
                 return json_response(200, _legacy_public_items(limit),
-                    cache_control='public, max-age=60, s-maxage=300')
+                    cache_control='public, max-age=60, s-maxage=300',
+                    headers={'Vary': 'Authorization'})
             query = {}
             if album_type: query['type'] = album_type
             query['limit'] = str(limit)
             if cursor: query['cursor'] = cursor
             return json_response(307, {'message':'Use the public catalog'},
-                headers={'Location':'/api/public/albums?' + urlencode(query)})
+                headers={'Location':'/api/public/albums?' + urlencode(query), 'Vary': 'Authorization'})
         start_key = decode_cursor(params.get("cursor"), scope)
         public_summary_only = visibility == "public" and not admin_owner_email and not admin_owner_sub
         records, last_key = _fetch_page(
@@ -464,7 +465,8 @@ def handler(event, context):
         return json_response(
             200,
             {"items": items, "nextCursor": encode_cursor(last_key, scope)},
-            cache_control="no-store",
+            cache_control="private, no-store",
+            headers={"Vary": "Authorization"},
         )
     except AuthError as error:
         return auth_error_response(error)

@@ -27,6 +27,27 @@ const REPO_OPTIONS = [
 
 const number = (value) => Number(value || 0).toLocaleString()
 
+function safeGitHubUrl(value) {
+    if (typeof value !== 'string') return null
+    const trimmed = value.trim()
+    if (!trimmed) return null
+    try {
+        const parsed = new URL(trimmed)
+        if (parsed.protocol !== 'https:') return null
+        if (parsed.hostname.toLowerCase() !== 'github.com') return null
+        if (parsed.username || parsed.password || parsed.port) return null
+        return parsed.href
+    } catch {
+        return null
+    }
+}
+
+function GitHubExternalLink({ href, className, fallbackClassName, children }) {
+    const safeHref = safeGitHubUrl(href)
+    if (!safeHref) return <span className={fallbackClassName}>{children}</span>
+    return <a className={className} href={safeHref} target="_blank" rel="noreferrer">{children}</a>
+}
+
 function dateLabel(value, includeTime = true) {
     const parsed = new Date(value)
     if (Number.isNaN(parsed.getTime())) return 'Unknown'
@@ -224,10 +245,10 @@ function GitHubReport({ snapshot, overview, onSelect }) {
                     <ul className="admin-list">
                         {report.recentRuns.map((run) => (
                             <li key={run.repoName ? `${run.repoName}/${run.id}` : run.id}>
-                                <a className="admin-list-main report-list-link" href={run.url} target="_blank" rel="noreferrer">
+                                <GitHubExternalLink className="admin-list-main report-list-link" fallbackClassName="admin-list-main" href={run.url}>
                                     <span>{run.title || run.name}</span>
                                     <small>{run.repoLabel && `${run.repoLabel} · `}{run.name} · {run.branch || 'detached'} · {dateLabel(run.createdAt)}</small>
-                                </a>
+                                </GitHubExternalLink>
                                 <span className="report-list-meta">
                                     <RunStatus conclusion={run.conclusion} status={run.status} />
                                     <span>{durationLabel(run.durationSeconds)}</span>
@@ -243,10 +264,10 @@ function GitHubReport({ snapshot, overview, onSelect }) {
                     <ul className="admin-list">
                         {report.recentCommits.map((commit) => (
                             <li key={commit.repoName ? `${commit.repoName}/${commit.sha}` : commit.sha}>
-                                <a className="admin-list-main report-list-link" href={commit.url} target="_blank" rel="noreferrer">
+                                <GitHubExternalLink className="admin-list-main report-list-link" fallbackClassName="admin-list-main" href={commit.url}>
                                     <span>{commit.message}</span>
                                     <small>{commit.repoLabel && `${commit.repoLabel} · `}{commit.author} · {dateLabel(commit.date)}</small>
-                                </a>
+                                </GitHubExternalLink>
                                 <code className="github-sha">{commit.shortSha}</code>
                             </li>
                         ))}
@@ -255,7 +276,9 @@ function GitHubReport({ snapshot, overview, onSelect }) {
             </Panel>
 
             {!overview && (
-                <Panel title="Repository" action={<a className="admin-link" href={repository.url} target="_blank" rel="noreferrer">{repository.fullName}</a>}>
+                <Panel title="Repository" action={repository.fullName ? (
+                    <GitHubExternalLink className="admin-link" href={repository.url}>{repository.fullName}</GitHubExternalLink>
+                ) : null}>
                     <Figures items={[
                         { label: 'Branch', value: repository.defaultBranch },
                         { label: 'Last push', value: dateLabel(repository.pushedAt) },

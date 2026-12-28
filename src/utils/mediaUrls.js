@@ -293,12 +293,37 @@ function signedObjectFileName(url) {
     }
 }
 
+export function safeDownloadUrl(url) {
+    if (typeof url !== 'string') return ''
+    const trimmed = url.trim()
+    if (!trimmed) return ''
+    try {
+        const base = typeof location !== 'undefined' ? location.href : undefined
+        const parsed = new URL(trimmed, base)
+        if (parsed.protocol === 'blob:') return parsed.href
+        if (parsed.protocol === 'https:') {
+            if (/^https:\/\//i.test(trimmed)) return parsed.href
+            if (typeof location !== 'undefined' && parsed.origin === location.origin) return parsed.href
+            return ''
+        }
+        if (parsed.protocol === 'http:' && typeof location !== 'undefined' && parsed.origin === location.origin) {
+            return parsed.href
+        }
+        return ''
+    } catch {
+        return ''
+    }
+}
+
 export function startBrowserDownload(url, fileName) {
+    const safeUrl = safeDownloadUrl(url)
+    if (!safeUrl) return false
     const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = signedObjectFileName(url) || fileName
+    anchor.href = safeUrl
+    anchor.download = signedObjectFileName(safeUrl) || fileName
     anchor.rel = 'noopener'
     document.body.appendChild(anchor)
     anchor.click()
     anchor.remove()
+    return true
 }

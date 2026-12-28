@@ -11,7 +11,7 @@ from aws_request_config import request_config
 from audit_helpers import emit_audit_event
 from cognito_gate import site_client_metadata
 from response_helpers import error_response, internal_error, json_response
-from security_helpers import check_rate_limit, verify_turnstile
+from security_helpers import check_rate_limit, client_ip, verify_turnstile
 from validation_helpers import ValidationError, parse_json_body, require_string, validate_email
 
 
@@ -105,7 +105,7 @@ def handler(event, context):
         if method == "password":
             password = require_string(body.get("password"), "password", minimum=1, maximum=128, strip=False)
         turnstile_token = require_string(body.get("turnstileToken"), "turnstileToken", maximum=4096)
-        ip = ((event or {}).get("requestContext", {}).get("http", {}).get("sourceIp") or "unknown")
+        ip = client_ip(event)
 
         # The source quota is a cheap table write; spend it before the
         # Cloudflare round-trip so floods are rejected without verification.

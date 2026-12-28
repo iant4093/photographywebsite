@@ -77,6 +77,16 @@ Resources:
       PolicyDocument:
         Version: '2012-10-17'
         Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt CatalogBucket.Arn
+              - !Sub '${CatalogBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: false
           - Sid: OnlyDedicatedCloudFrontReadsCatalog
             Effect: Allow
             Principal:
@@ -135,6 +145,10 @@ Resources:
           response.headers['cache-control'] = {value: 'no-store'};
           response.headers['access-control-allow-origin'] = {value: '*'};
           response.headers['x-content-type-options'] = {value: 'nosniff'};
+          response.headers['strict-transport-security'] = {value: 'max-age=31536000; includeSubDomains; preload'};
+          response.headers['x-frame-options'] = {value: 'DENY'};
+          response.headers['referrer-policy'] = {value: 'no-referrer'};
+          response.headers['content-security-policy'] = {value: "default-src 'none'; frame-ancestors 'none'"};
           return response;
         }
 

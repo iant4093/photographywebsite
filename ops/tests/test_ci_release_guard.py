@@ -437,7 +437,29 @@ class ReleaseIntentTests(unittest.TestCase):
 
         # Add and Remove approvals cover one release and are deleted after it
         # deploys, so an old approval can never re-add or re-remove a resource.
-        self.assertEqual({rule["action"] for rule in document["rules"]}, {"Modify"})
+        add_rules = [rule for rule in document["rules"] if rule["action"] == "Add"]
+        self.assertEqual(
+            {(rule["logicalId"], rule["resourceType"]) for rule in add_rules},
+            {("GetPublicAlbumFunctionHeadAlbumSocialPreviewPermission", "AWS::Lambda::Permission")},
+        )
+        for rule in add_rules:
+            self.assertEqual(rule["propertyPaths"], [])
+            self.assertTrue(rule["allowNoDetails"])
+        social_get_permission_rules = [
+            rule for rule in document["rules"]
+            if rule["logicalId"] == "GetPublicAlbumFunctionGetAlbumSocialPreviewPermission"
+        ]
+        self.assertEqual(
+            social_get_permission_rules,
+            [{
+                "logicalId": "GetPublicAlbumFunctionGetAlbumSocialPreviewPermission",
+                "resourceType": "AWS::Lambda::Permission",
+                "action": "Modify",
+                "propertyPaths": ["SourceArn"],
+                "allowNoDetails": False,
+            }],
+        )
+        self.assertEqual({rule["action"] for rule in document["rules"]}, {"Add", "Modify"})
         self.assertEqual(release_guard.APPROVED_REMOVALS, {})
 
     def test_removal_needs_both_approvals_and_the_reviewed_policy_action(self):
@@ -2202,10 +2224,92 @@ class GitHistoryCredentialScanTests(unittest.TestCase):
 
     def test_catalog_url_exception_is_bound_to_reviewed_historical_bytes_and_path(self):
         path = git_history_credential_scan.CATALOG_URL_FIXTURE_PATH
-        current = (Path(__file__).resolve().parents[2] / path).read_bytes()
-        reviewed = current.replace(
-            credentialed_url("https", "username", "password", "host.com"),
-            credentialed_url("https", "name", "password", "portfolio.test"),
+        reviewed = (
+            b'"""Anonymous compatibility must avoid DB work without weakening auth or cursors."""\n'
+            b"import json\n"
+            b"import os\n"
+            b"import unittest\n"
+            b"from unittest.mock import Mock, patch\n"
+            b"from urllib.parse import parse_qs, urlsplit\n"
+            b"import test_support\n"
+            b"import get_albums\n"
+            b"from auth_helpers import AuthError\n"
+            b"from cursor_helpers import encode_cursor\n"
+            b"\n"
+            b"\n"
+            b"class LegacyCatalogAdapterTests(unittest.TestCase):\n"
+            b"    def setUp(self):\n"
+            b"        self.enterContext(patch.object(get_albums, 'verify_front_door_request', return_value=None))\n"
+            b"        self.auth = self.enterContext(patch.object(get_albums, 'get_verified_claims', return_value=None))\n"
+            b"        self.fetch = self.enterContext(patch.object(get_albums, '_fetch_page', return_value=([], None)))\n"
+            b"        self.enterContext(patch.object(get_albums, 'load_gallery_settings', return_value={}))\n"
+            b"        self.enterContext(patch.dict(os.environ, {'FRONTEND_URL':'https://portfolio.example.test'}))\n"
+            b"        self.connection = self.enterContext(patch.object(get_albums.http.client, 'HTTPSConnection')).return_value\n"
+            b"        self.response = self.connection.getresponse.return_value\n"
+            b"        self.response.status = 200\n"
+            b"        self.response.read.return_value = b'{\"items\": [{\"albumId\":\"public-summary\"}], \"nextCursor\":\"next\"}'\n"
+            b"\n"
+            b"    def request(self, **params):\n"
+            b"        return get_albums.handler({'queryStringParameters':params}, None)\n"
+            b"\n"
+            b"    def test_paginated_anonymous_reads_redirect_with_same_validated_cursor_and_page_size(self):\n"
+            b"        cursor = encode_cursor({'albumId':'11111111-1111-4111-8111-111111111111'}, 'public:photo')\n"
+            b"        result = self.request(type='photo', limit='3', cursor=cursor, visibility='private', ignored='old-client')\n"
+            b"        self.assertEqual(result['statusCode'], 307)\n"
+            b"        location = urlsplit(result['headers']['Location'])\n"
+            b"        self.assertEqual(location.path, '/api/public/albums')\n"
+            b"        self.assertEqual(parse_qs(location.query), {'type':['photo'], 'limit':['3'], 'cursor':[cursor]})\n"
+            b"        self.fetch.assert_not_called(); self.connection.request.assert_not_called()\n"
+            b"\n"
+            b"    def test_legacy_array_uses_cached_origin_without_auth_headers_or_database(self):\n"
+            b"        for params in ({}, {'visibility':'public'}, {'oldClient':'yes'}):\n"
+            b"            result = self.request(**params)\n"
+            b"            self.assertEqual(result['statusCode'], 200)\n"
+            b"            self.assertEqual(json.loads(result['body']), [{'albumId':'public-summary'}])\n"
+            b"        self.fetch.assert_not_called()\n"
+            b"        request = self.connection.request.call_args\n"
+            b"        self.assertEqual(request.args, ('GET', '/api/public/albums?limit=20'))\n"
+            b"        self.assertNotIn('Authorization', request.kwargs['headers'])\n"
+            b"        self.assertEqual(self.response.read.call_args.args, (1024 * 1024 + 1,))\n"
+            b"        self.assertEqual(self.connection.close.call_count, 3)\n"
+            b"\n"
+            b"    def test_invalid_parameters_and_credentials_never_redirect_or_read_upstream(self):\n"
+            b"        for params in ({'limit':'101'}, {'type':'bogus'}, {'cursor':'bad'}, {'ownerEmail':'someone@example.test'}):\n"
+            b"            self.assertIn(self.request(**params)['statusCode'], (400,403))\n"
+            b"        self.auth.side_effect = AuthError('Invalid token', 401)\n"
+            b"        self.assertEqual(self.request(limit='1')['statusCode'], 401)\n"
+            b"        self.fetch.assert_not_called(); self.connection.request.assert_not_called()\n"
+            b"\n"
+            b"    def test_authenticated_catalog_stays_authorized_and_uncached(self):\n"
+            b"        self.auth.return_value = {'sub':'owner', 'email':'owner@example.test'}\n"
+            b"        result = self.request(visibility='private')\n"
+            b"        self.assertEqual(result['statusCode'], 200)\n"
+            b"        self.assertEqual(result['headers']['Cache-Control'], 'no-store')\n"
+            b"        self.assertEqual(self.fetch.call_args.kwargs['owner_sub'], 'owner')\n"
+            b"        self.connection.request.assert_not_called()\n"
+            b"        self.auth.return_value = {'sub':'owner', 'email':'owner@example.test'}\n"
+            b"        self.assertEqual(self.request()['headers']['Cache-Control'], 'no-store')\n"
+            b"\n"
+            b"    def test_upstream_failures_are_bounded_and_do_not_trigger_database_fallback(self):\n"
+            b"        for data in (b'{', b'[]', b'{\"items\":{}}', b'x'*(1024*1024+1), json.dumps({'items':[{}]*21}).encode()):\n"
+            b"            self.response.read.return_value = data\n"
+            b"            self.assertEqual(self.request()['statusCode'], 500)\n"
+            b"        self.response.status = 307\n"
+            b"        self.assertEqual(self.request()['statusCode'], 500)\n"
+            b"        self.response.status = 200\n"
+            b"        self.connection.getresponse.side_effect = TimeoutError()\n"
+            b"        self.assertEqual(self.request()['statusCode'], 500)\n"
+            b"        self.fetch.assert_not_called()\n"
+            b"        self.assertEqual(self.connection.close.call_count, 7)\n"
+            b"\n"
+            b"    def test_only_configured_https_origin_is_accepted(self):\n"
+            b"        for origin in ('http://portfolio.test', '"
+            + credentialed_url("https", "name", "password", "portfolio.test")
+            + b"', 'https://portfolio.test:80',\n"
+            b"                       'https://portfolio.test/redirect', 'https://portfolio.test?url=other', 'https://portfolio.test#fragment'):\n"
+            b"            with patch.dict(os.environ, {'FRONTEND_URL':origin}):\n"
+            b"                self.assertEqual(self.request()['statusCode'], 500)\n"
+            b"        self.connection.request.assert_not_called(); self.fetch.assert_not_called()\n"
         )
         for fixture_path, payload, findings in (
             (path, reviewed, ()),

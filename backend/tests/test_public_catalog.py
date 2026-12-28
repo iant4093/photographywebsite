@@ -670,6 +670,26 @@ class PublicAlbumDetailTests(unittest.TestCase):
         self.assertEqual(response["body"].count('name="twitter:title"'), 1)
         self.assertEqual(response["body"].count('name="description"'), 1)
 
+    def test_social_document_handles_backslashes_in_title_and_description(self):
+        stored = public_album(
+            title="Trail \\1 \\g<0> trailing\\",
+            description="Notes with \\1, \\g<0>, and a trailing backslash\\",
+            coverImageUrl=f"albums/{ALBUM_ID}/original/photo.jpg",
+            coverThumbKey=f"albums/{ALBUM_ID}/thumbnail/photo.jpg",
+        )
+        event = {
+            "pathParameters": {"albumType": "album", "albumId": ALBUM_ID},
+            "queryStringParameters": None,
+        }
+        with patch.object(get_public_album, "_base_shell", return_value=self.SHELL), patch.object(
+            get_public_album.table, "get_item", return_value={"Item": stored}
+        ):
+            response = get_public_album.handler(event, None)
+        self.assertEqual(response["statusCode"], 200)
+        self.assertIn("Trail \\1 \\g&lt;0&gt; trailing\\", response["body"])
+        self.assertIn("Notes with \\1, \\g&lt;0&gt;, and a trailing backslash\\", response["body"])
+        self.assertIn("</head>", response["body"])
+
     def test_social_document_never_uses_a_large_original_when_thumbnail_is_missing(self):
         stored = public_album(
             coverImageUrl=f"albums/{ALBUM_ID}/original/photo.jpg",

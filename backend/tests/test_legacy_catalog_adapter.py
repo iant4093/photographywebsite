@@ -29,6 +29,7 @@ class LegacyCatalogAdapterTests(unittest.TestCase):
         cursor = encode_cursor({'albumId':'11111111-1111-4111-8111-111111111111'}, 'public:photo')
         result = self.request(type='photo', limit='3', cursor=cursor, visibility='private', ignored='old-client')
         self.assertEqual(result['statusCode'], 307)
+        self.assertEqual(result['headers']['Vary'], 'Authorization')
         location = urlsplit(result['headers']['Location'])
         self.assertEqual(location.path, '/api/public/albums')
         self.assertEqual(parse_qs(location.query), {'type':['photo'], 'limit':['3'], 'cursor':[cursor]})
@@ -38,6 +39,8 @@ class LegacyCatalogAdapterTests(unittest.TestCase):
         for params in ({}, {'visibility':'public'}, {'oldClient':'yes'}):
             result = self.request(**params)
             self.assertEqual(result['statusCode'], 200)
+            self.assertEqual(result['headers']['Cache-Control'], 'public, max-age=60, s-maxage=300')
+            self.assertEqual(result['headers']['Vary'], 'Authorization')
             self.assertEqual(json.loads(result['body']), [{'albumId':'public-summary'}])
         self.fetch.assert_not_called()
         request = self.connection.request.call_args
@@ -57,11 +60,14 @@ class LegacyCatalogAdapterTests(unittest.TestCase):
         self.auth.return_value = {'sub':'owner', 'email':'owner@example.test'}
         result = self.request(visibility='private')
         self.assertEqual(result['statusCode'], 200)
-        self.assertEqual(result['headers']['Cache-Control'], 'no-store')
+        self.assertEqual(result['headers']['Cache-Control'], 'private, no-store')
+        self.assertEqual(result['headers']['Vary'], 'Authorization')
         self.assertEqual(self.fetch.call_args.kwargs['owner_sub'], 'owner')
         self.connection.request.assert_not_called()
         self.auth.return_value = {'sub':'owner', 'email':'owner@example.test'}
-        self.assertEqual(self.request()['headers']['Cache-Control'], 'no-store')
+        public_auth = self.request()
+        self.assertEqual(public_auth['headers']['Cache-Control'], 'private, no-store')
+        self.assertEqual(public_auth['headers']['Vary'], 'Authorization')
 
     def test_upstream_failures_are_bounded_and_do_not_trigger_database_fallback(self):
         for data in (b'{', b'[]', b'{"items":{}}', b'x'*(1024*1024+1), json.dumps({'items':[{}]*21}).encode()):

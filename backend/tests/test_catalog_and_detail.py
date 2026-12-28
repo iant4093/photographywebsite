@@ -570,16 +570,29 @@ class AlbumDetailTests(unittest.TestCase):
                 "thumbnailTime": Decimal("1.25"),
             }]
         )
-        with patch.object(get_album.table, "get_item", return_value={"Item": stored_album}), patch.object(
+        with patch.object(get_album.table, "get_item", return_value={"Item": stored_album}) as get_item, patch.object(
             get_album, "get_verified_claims", return_value=None
         ):
             response = get_album.handler(self._event(), None)
         body = response_body(response)
         self.assertEqual(response["statusCode"], 200)
+        get_item.assert_called_once_with(Key={"albumId": ALBUM_ID}, ConsistentRead=True)
+        self.assertEqual(response["headers"]["Cache-Control"], "public, max-age=60, s-maxage=300")
+        self.assertEqual(response["headers"]["Vary"], "Authorization")
         self.assertNotIn("ownerEmail", body["album"])
         self.assertNotIn("rawKey", body["images"][0])
         self.assertEqual(body["images"][0]["width"], 6000)
         self.assertEqual(body["images"][0]["thumbnailTime"], 1.25)
+
+    def test_authenticated_non_admin_public_detail_returns_private_no_store_and_vary(self):
+        stored_album = album()
+        with patch.object(get_album.table, "get_item", return_value={"Item": stored_album}), patch.object(
+            get_album, "get_verified_claims", return_value=claims(subject="viewer-sub")
+        ):
+            response = get_album.handler(self._event(), None)
+        self.assertEqual(response["statusCode"], 200)
+        self.assertEqual(response["headers"]["Cache-Control"], "private, no-store")
+        self.assertEqual(response["headers"]["Vary"], "Authorization")
 
     def test_verified_admin_public_detail_includes_management_keys_and_is_not_cacheable(self):
         stored_album = album()
@@ -590,6 +603,7 @@ class AlbumDetailTests(unittest.TestCase):
         body = response_body(response)
         self.assertEqual(body["images"][0]["rawKey"], stored_album["images"][0]["rawKey"])
         self.assertEqual(response["headers"]["Cache-Control"], "private, no-store")
+        self.assertEqual(response["headers"]["Vary"], "Authorization")
 
     def test_private_detail_requires_owner(self):
         private = album("private")
