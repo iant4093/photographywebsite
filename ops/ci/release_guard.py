@@ -62,12 +62,7 @@ ALLOWED_ACTIONS = frozenset({"Add", "Modify"})
 # resource that leaves the stack but must survive. Each entry also needs a
 # matching Remove rule in release_intent.json. Add and Remove approvals cover
 # one release: delete them once it has deployed, so nothing stays pre-approved.
-APPROVED_REMOVALS: dict[tuple[str, str], str] = {
-    (
-        "GetPublicAlbumFunctionGetAlbumSocialPreviewPermission",
-        "AWS::Lambda::Permission",
-    ): "Delete",
-}
+APPROVED_REMOVALS: dict[tuple[str, str], str] = {}
 SAFE_REPLACEMENTS = frozenset({None, "False"})
 SAFE_RECREATION = frozenset({None, "Never"})
 INTENT_RULE_REQUIRED_KEYS = frozenset(

@@ -437,30 +437,8 @@ class ReleaseIntentTests(unittest.TestCase):
 
         # Add and Remove approvals cover one release and are deleted after it
         # deploys, so an old approval can never re-add or re-remove a resource.
-        add_rules = [rule for rule in document["rules"] if rule["action"] == "Add"]
-        self.assertEqual(
-            {(rule["logicalId"], rule["resourceType"]) for rule in add_rules},
-            {
-                ("GetPublicAlbumFunctionGetAlbumSocialPreviewGetPermission", "AWS::Lambda::Permission"),
-                ("GetPublicAlbumFunctionHeadAlbumSocialPreviewPermission", "AWS::Lambda::Permission"),
-            },
-        )
-        for rule in add_rules:
-            self.assertEqual(rule["propertyPaths"], [])
-            self.assertTrue(rule["allowNoDetails"])
-        remove_rules = [rule for rule in document["rules"] if rule["action"] == "Remove"]
-        self.assertEqual(
-            {(rule["logicalId"], rule["resourceType"]) for rule in remove_rules},
-            {("GetPublicAlbumFunctionGetAlbumSocialPreviewPermission", "AWS::Lambda::Permission")},
-        )
-        for rule in remove_rules:
-            self.assertEqual(rule["propertyPaths"], [])
-            self.assertTrue(rule["allowNoDetails"])
-        self.assertEqual({rule["action"] for rule in document["rules"]}, {"Add", "Modify", "Remove"})
-        self.assertEqual(
-            release_guard.APPROVED_REMOVALS,
-            {("GetPublicAlbumFunctionGetAlbumSocialPreviewPermission", "AWS::Lambda::Permission"): "Delete"},
-        )
+        self.assertEqual({rule["action"] for rule in document["rules"]}, {"Modify"})
+        self.assertEqual(release_guard.APPROVED_REMOVALS, {})
 
     def test_removal_needs_both_approvals_and_the_reviewed_policy_action(self):
         secret, queue = ("RetiredSecret", "AWS::SecretsManager::Secret"), ("RetiredQueue", "AWS::SQS::Queue")
