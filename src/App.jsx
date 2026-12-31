@@ -133,7 +133,8 @@ function App() {
                         <Route path="/apps/truongcam" element={<TruongCam />} />
                         <Route path="/apps/truongnoiser" element={<PhotoApp moduleId="truongnoiser" />} />
                         <Route path="/apps/truongscaler" element={<PhotoApp moduleId="truongscaler" />} />
-                        {['truongflix', 'truongphoto', 'truongpaper', 'truongsync', 'truongstream', 'truongcleaner'].map(id => (
+                        {['truongflix', 'truongphoto', 'truongpaper', 'truongsync', 'truongstream', 'truongcleaner',
+                            'truongclips', 'truongcode', 'truongchat', 'truongfiles', 'truonglauncher', 'truongradar'].map(id => (
                             <Route key={id} path={`/apps/${id}`} element={<DesktopApp moduleId={id} />} />
                         ))}
                         <Route path="/apps/photo-api" element={<PhotoApi />} />
