@@ -37,8 +37,8 @@ const sharedFeatures = [
     'On-device Core ML processing of supported photos and RAW files from a chosen folder, including subfolders.',
     'Batch processing with Stop, resumable jobs, and saved progress for interrupted work.',
     'Input and Output libraries with zoomable before/after comparisons, frozen originals, and processing history.',
-    'Linear DNG, TIFF, SDR PNG and JPEG exports, plus HDR HEIC when supported and verified on your device.',
-    'Original-file sharing and a recoverable Recently Deleted collection for saved results.',
+    'Linear DNG, TIFF, SDR PNG and JPEG exports, plus HDR HEIC when supported and verified on your device. EXIF and GPS details are kept.',
+    'Original-file sharing, Save to Photos, and a recoverable Recently Deleted collection for saved results.',
 ]
 
 export default function PhotoApp({ moduleId }) {

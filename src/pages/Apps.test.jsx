@@ -20,12 +20,10 @@ function renderApps(path = '/apps') {
                 <Route path="/apps/truongcam" element={<TruongCam />} />
                 <Route path="/apps/truongnoiser" element={<PhotoApp moduleId="truongnoiser" />} />
                 <Route path="/apps/truongscaler" element={<PhotoApp moduleId="truongscaler" />} />
-                <Route path="/apps/truongflix" element={<DesktopApp moduleId="truongflix" />} />
-                <Route path="/apps/truongphoto" element={<DesktopApp moduleId="truongphoto" />} />
-                <Route path="/apps/truongcleaner" element={<DesktopApp moduleId="truongcleaner" />} />
-                <Route path="/apps/truongpaper" element={<DesktopApp moduleId="truongpaper" />} />
-                <Route path="/apps/truongsync" element={<DesktopApp moduleId="truongsync" />} />
-                <Route path="/apps/truongstream" element={<DesktopApp moduleId="truongstream" />} />
+                {['truongflix', 'truongphoto', 'truongcleaner', 'truongpaper', 'truongsync', 'truongstream',
+                    'truongclips', 'truongcode', 'truongchat', 'truongfiles', 'truonglauncher', 'truongradar'].map(id => (
+                    <Route key={id} path={`/apps/${id}`} element={<DesktopApp moduleId={id} />} />
+                ))}
                 <Route path="/apps/photo-api" element={<PhotoApi />} />
             </Routes>
         </MemoryRouter>,
@@ -46,11 +44,16 @@ describe('Apps navigation', () => {
     it('opens the existing editor from the available Web Editor module', () => {
         renderApps()
         expect(screen.getByRole('heading', { name: 'Apps' })).toBeInTheDocument()
-        const modules = screen.getByRole('region', { name: 'Apps' })
-        expect(within(modules).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([
-            '/editor', '/apps/truongroom', '/apps/truongflix', '/apps/truongphoto',
-            '/apps/photo-api', '/apps/truongpaper', '/apps/truongsync', '/apps/truongstream',
-            '/apps/truongcam', '/apps/truongnoiser', '/apps/truongscaler', '/apps/truongcleaner',
+        const modules = screen.getByRole('region', { name: 'Photography & imaging' })
+        const tools = screen.getByRole('region', { name: 'Apps & tools' })
+        const paths = region => within(region).getAllByRole('link').map(link => link.getAttribute('href'))
+        expect(paths(modules)).toEqual([
+            '/editor', '/apps/truongphoto', '/apps/truongroom', '/apps/truongcam', '/apps/truongsync',
+            '/apps/truongnoiser', '/apps/truongscaler', '/apps/photo-api',
+        ])
+        expect(paths(tools)).toEqual([
+            '/apps/truongflix', '/apps/truongcode', '/apps/truongpaper', '/apps/truongclips', '/apps/truongchat',
+            '/apps/truongfiles', '/apps/truongstream', '/apps/truongcleaner', '/apps/truonglauncher', '/apps/truongradar',
         ])
         fireEvent.click(within(modules).getByRole('link', { name: /Web Editor/ }))
         expect(screen.getByRole('heading', { name: 'Existing photo editor' })).toBeInTheDocument()
@@ -110,7 +113,7 @@ describe('Apps navigation', () => {
     ])('opens the launched %s page with downloads, screenshots, and app details', (title, description, models, controls) => {
         renderApps()
         const module = screen.getByRole('link', { name: new RegExp(title) })
-        expect(module).toHaveTextContent('Available now')
+        expect(module).toHaveTextContent('iPhone')
         fireEvent.click(module)
         expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title)
         expect(screen.queryByText('Coming soon')).not.toBeInTheDocument()
@@ -142,34 +145,43 @@ describe('Desktop app downloads', () => {
     afterEach(() => vi.restoreAllMocks())
 
     it.each([
-        ['TruongFlix', 'MacIntel', undefined, 'macOS', 'TruongFlix-macOS.dmg', 6],
-        ['TruongFlix', 'Win32', undefined, 'Windows', 'TruongFlix-Windows-Setup.exe', 6],
-        ['TruongFlix', 'Linux x86_64', { platform: 'Windows', mobile: false }, 'Windows', 'TruongFlix-Windows-Setup.exe', 6],
-        ['TruongPhoto', 'MacIntel', undefined, 'macOS', 'TruongPhoto-macOS.dmg', 4],
-        ['TruongPhoto', 'Win32', undefined, 'Windows', 'TruongPhoto-Windows-Setup.exe', 4],
+        ['TruongFlix', 'MacIntel', undefined, 'macOS', 'TruongFlix-macOS.dmg'],
+        ['TruongFlix', 'Win32', undefined, 'Windows', 'TruongFlix-Windows-Setup.exe'],
+        ['TruongFlix', 'Linux x86_64', { platform: 'Windows', mobile: false }, 'Windows', 'TruongFlix-Windows-Setup.exe'],
+        ['TruongFlix', 'Linux x86_64', undefined, 'Linux', 'TruongFlix-Linux-x64.AppImage'],
+        ['TruongPhoto', 'MacIntel', undefined, 'macOS', 'TruongPhoto-macOS.dmg'],
+        ['TruongPhoto', 'Win32', undefined, 'Windows', 'TruongPhoto-Windows-Setup.exe'],
         ['TruongCleaner', 'MacIntel', undefined, 'macOS', 'TruongCleaner.dmg'],
-        ['TruongPaper', 'MacIntel', undefined, 'macOS', 'TruongPaper-macOS.dmg', 4],
-        ['TruongPaper', 'Win32', undefined, 'Windows', 'TruongPaper-Windows-Setup.exe', 4],
-        ['TruongSync', 'MacIntel', undefined, 'macOS', 'TruongSync-macOS.dmg', 4],
-        ['TruongSync', 'Win32', undefined, 'Windows', 'TruongSync-Windows-Setup.exe', 4],
-        ['TruongStream', 'MacIntel', undefined, 'macOS', 'TruongStream-macOS.dmg', 3],
-        ['TruongStream', 'Win32', undefined, 'Windows', 'TruongStream-Windows-Setup.exe', 3],
-    ])('selects the primary installer for %s on %s', (title, platform, userAgentData, label, file, screenshotCount = 5) => {
+        ['TruongPaper', 'MacIntel', undefined, 'macOS', 'TruongPaper-macOS.dmg'],
+        ['TruongPaper', 'Win32', undefined, 'Windows', 'TruongPaper-Windows-Setup.exe'],
+        ['TruongSync', 'MacIntel', undefined, 'macOS', 'TruongSync-macOS.dmg'],
+        ['TruongSync', 'Win32', undefined, 'Windows', 'TruongSync-Windows-Setup.exe'],
+        ['TruongStream', 'MacIntel', undefined, 'macOS', 'TruongStream-macOS.dmg'],
+        ['TruongStream', 'Win32', undefined, 'Windows', 'TruongStream-Windows-Setup.exe'],
+        ['TruongClips', 'MacIntel', undefined, 'macOS', 'TruongClips-macOS.dmg'],
+        ['TruongClips', 'Win32', undefined, 'Windows', 'TruongClips-Windows-Setup.exe'],
+        ['TruongCode', 'MacIntel', undefined, 'macOS', 'TruongCode-macOS.dmg'],
+        ['TruongCode', 'Win32', undefined, 'Windows', 'TruongCode-Windows-Setup.exe'],
+        ['TruongChat', 'MacIntel', undefined, 'macOS', 'TruongChat-macOS.dmg'],
+        ['TruongChat', 'Win32', undefined, 'Windows', 'TruongChat-Windows-Setup.exe'],
+        ['TruongLauncher', 'MacIntel', undefined, 'macOS', 'TruongLauncher-macOS.dmg'],
+        ['TruongLauncher', 'Win32', undefined, 'Windows', 'TruongLauncher-Windows-Setup.exe'],
+        ['TruongRadar', 'Win32', undefined, 'Windows', 'TruongRadar-Windows-Setup.exe'],
+    ])('selects the primary installer for %s on %s', (title, platform, userAgentData, label, file) => {
         vi.spyOn(window, 'navigator', 'get').mockReturnValue({ platform, userAgentData })
         renderApps()
-        const card = screen.getByRole('link', { name: new RegExp(title) })
-        expect(card).toHaveTextContent('Available now')
-        fireEvent.click(card)
+        fireEvent.click(screen.getByRole('link', { name: new RegExp(title) }))
         expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(title)
         expect(screen.getByRole('link', { name: `Download for ${label}` })).toHaveAttribute('href', `https://github.com/iant4093/${title}/releases/latest/download/${file}`)
         expect(screen.getAllByRole('link', { name: /Download for/ })).toHaveLength(1)
-        expect(screen.getAllByRole('img')).toHaveLength(screenshotCount)
+        expect(screen.getAllByRole('img')).toHaveLength(5)
         expect(document.title).toContain(title)
     })
 
     it.each([
-        ['truongflix', { platform: 'iPhone' }, /Visit this page on your Mac or Windows computer/],
-        ['truongflix', { platform: 'MacIntel', maxTouchPoints: 5 }, /Visit this page on your Mac or Windows computer/],
+        ['truongflix', { platform: 'iPhone' }, /Visit this page on your Mac, Windows, or Linux computer/],
+        ['truongflix', { platform: 'MacIntel', maxTouchPoints: 5 }, /Visit this page on your Mac, Windows, or Linux computer/],
+        ['truongradar', { platform: 'iPhone' }, /Visit this page on your Windows computer/],
         ['truongcleaner', { platform: 'Linux armv8l', userAgent: 'Mozilla/5.0 (Linux; Android 14)' }, /Visit this page on your Mac/],
         ['truongpaper', { platform: 'iPhone' }, /Visit this page on your Mac or Windows computer/],
         ['truongphoto', { platform: 'iPhone' }, /Visit this page on your Mac or Windows computer/],
@@ -184,7 +196,9 @@ describe('Desktop app downloads', () => {
 
     it.each([
         ['truongcleaner', 'Win32', /Available for Mac\./, ['macOS installer']],
-        ['truongflix', 'Linux x86_64', /Available for Mac and Windows\./, ['macOS installer', 'Windows installer']],
+        ['truongflix', 'Linux aarch64', /Available for Mac, Windows, and Linux\./, ['macOS installer', 'Windows installer', 'Linux installer']],
+        ['truongclips', 'Linux x86_64', /Available for Mac and Windows\./, ['macOS installer', 'Windows installer']],
+        ['truongradar', 'MacIntel', /Available for Windows\./, ['Windows installer']],
     ])('shows supported systems for %s on %s and lets visitors choose an installer', (moduleId, platform, message, installers) => {
         vi.spyOn(window, 'navigator', 'get').mockReturnValue({ platform })
         renderApps(`/apps/${moduleId}`)
@@ -193,11 +207,23 @@ describe('Desktop app downloads', () => {
         expect(screen.getAllByRole('link', { name: /installer/ }).map(link => link.textContent)).toEqual(installers)
     })
 
+    it('shows TruongFiles without a download until its first release', () => {
+        vi.spyOn(window, 'navigator', 'get').mockReturnValue({ platform: 'MacIntel' })
+        renderApps()
+        const card = screen.getByRole('link', { name: /TruongFiles/ })
+        expect(card).toHaveTextContent('Coming soon')
+        fireEvent.click(card)
+        expect(screen.getByRole('heading', { name: 'TruongFiles', level: 1 })).toBeInTheDocument()
+        expect(screen.getByText('Coming soon for Mac and Windows.')).toBeInTheDocument()
+        expect(screen.queryByRole('link', { name: /Download for|installer|How to install/i })).not.toBeInTheDocument()
+        expect(screen.getByRole('link', { name: /Build guide/ })).toHaveAttribute('href', 'https://github.com/iant4093/TruongFiles#build-and-test')
+    })
+
     it('marks TruongStream available and links to the installation guide', () => {
         vi.spyOn(window, 'navigator', 'get').mockReturnValue({ platform: 'MacIntel' })
         renderApps()
         const card = screen.getByRole('link', { name: /TruongStream/ })
-        expect(card).toHaveTextContent('Available now')
+        expect(card).toHaveTextContent('Mac and Windows')
         fireEvent.click(card)
         expect(screen.getByRole('heading', { name: 'TruongStream', level: 1 })).toBeInTheDocument()
         expect(screen.getByRole('link', { name: /Full installation guide/ })).toHaveAttribute('href', 'https://github.com/iant4093/TruongStream#install')
