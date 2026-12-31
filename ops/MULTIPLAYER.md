@@ -655,7 +655,7 @@ When it does not work out, a short status line says why:
 
 Wrangler is pinned in `multiplayer/package-lock.json` (currently 4.164.0) and
 always runs from `multiplayer/node_modules/.bin`, never `npx wrangler@latest`.
-`ws` is overridden to 8.23.0 because Miniflare's pinned 8.21.0 has a high
+`ws` is overridden to 8.23.4 because Miniflare's pinned 8.21.0 has a high
 severity advisory (GHSA-37g9-w4hg-h9qr). It is used only for local dev.
 Dependabot watches `/multiplayer` weekly.
 
