@@ -110,7 +110,7 @@ class Site(ThreadingHTTPServer):
         tall = index % 5 == 3
         image = {
             "id": name, "url": f"{folder}/original/{name}.png", "downloadUrl": f"{folder}/original/{name}.png", "thumbnailUrl": f"{folder}/thumb/{name}.png",
-            "width": 1280 if tall else 1920, "height": 1920 if tall else 1280, "isFavorite": index % 4 == 1,
+            "width": 1280 if tall else 1920, "height": 1920 if tall else 1280, "isFavorite": index % 4 == 1, "blurhash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
             "exif": {"model": "Canon EOS R7", "lens": LENSES[index % 3], "focalRatio": aperture, "shutterSpeed": shutter, "iso": iso, "focalLength": focal},
         }
         if index != 2:  # Small photos have no previews.
@@ -181,7 +181,7 @@ class _Handler(BaseHTTPRequestHandler):
                     return {**summary, "images": images}
             return None
         if path == "explore":
-            photos = [{"albumId": summary["albumId"], "id": image["id"]} for summary, images in site.albums("photo") for image in images]
+            photos = [{"albumId": summary["albumId"], "id": image["id"], "palette": ["#4f6d8f", "#8fb0c4", "red;}"]} for summary, images in site.albums("photo") for image in images]
             offset = sum(map(ord, query["value"])) % 4
             return {"items": photos[offset::4], "nextCursor": None}
         if path == "stats":
@@ -190,9 +190,10 @@ class _Handler(BaseHTTPRequestHandler):
                 "storage": {"totalBytes": 2_410_000_000_000}, "albums": {"photos": 6, "videos": 2},
                 "outputByYear": [{"year": 2026, "photoAlbums": 4, "photos": 67, "videoAlbums": 2, "videos": 3}, {"year": 2025, "photoAlbums": 1, "photos": 9, "videoAlbums": 0, "videos": 0}],
                 "categories": [{"category": "Wildlife", "albums": 2, "photos": 20, "videos": 0}, {"category": "Landscapes", "albums": 2, "photos": 39, "videos": 0}],
+                "mostActive": {"year": {"year": 2026, "photos": 67, "videos": 3}, "category": {"category": "Landscapes", "albums": 2}},
                 "gear": {"cameras": [{"name": "Canon EOS R7", "photos": 84}], "lenses": [{"name": lens, "photos": 28} for lens in LENSES]},
-                "calendar": {"albums": [], "days": [[f"2026-{month:02d}-{day:02d}", (month * day) % 97 + 1, 0, []] for month in range(1, 12) for day in range(month % 3 + 1, 29, month % 4 + 3)]
-                             + [["2025-10-25", 9, 0, []]]},
+                "calendar": {"albums": [summary["albumId"] for summary, _ in site.albums("photo")], "days": [[f"2026-{month:02d}-{day:02d}", (month * day) % 97 + 1, 0, [day % 6]] for month in range(1, 12) for day in range(month % 3 + 1, 29, month % 4 + 3)]
+                             + [["2025-10-25", 9, 0, [1]], ["bad", 1, 1, []], []]},
             }
         return None
 

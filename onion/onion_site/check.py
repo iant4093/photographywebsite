@@ -10,8 +10,8 @@ from pathlib import Path
 from . import build, config, store, web
 
 PAGES = ("index.html", "videos/index.html", "explore/index.html", "stats/index.html", "apps/index.html", "contact/index.html",
-         "about/index.html", "featured/index.html", "slideshow/index.html", "errors/404/index.html", "errors/503/index.html")
-SERVED = ("/random", "/search", "/zip/", "/m/", "/full/")
+         "about/index.html", "featured/index.html", "tv/index.html", "errors/404/index.html", "errors/503/index.html")
+SERVED = ("/random", "/search", "/zip/", "/m/", "/full/", "/theme/")
 
 
 def broken_links(www):
@@ -22,7 +22,7 @@ def broken_links(www):
         for address in re.findall(r'<(?:img|script|source|track|link|video)\b[^>]*?\b(?:src|href|poster)="([^"]+)"', text):
             if not address.startswith("/") or address.startswith("//"):
                 problems.add(f"{page.relative_to(www)} loads {address}")
-        if " style=" in text or "<style" in text or re.search(r"\son\w+=", re.sub(r">[^<]*<", "><", text)):
+        if "<style" in text or re.search(r'style="[^"]*url\(', text) or re.search(r"\son\w+=", re.sub(r">[^<]*<", "><", text)):
             problems.add(f"{page.relative_to(www)} has inline code")
         for address in re.findall(r'(?:href|src|poster)="(/[^"#]*)', text):
             if address.startswith(SERVED):
@@ -51,7 +51,7 @@ def run(catalog=None, files=None):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"http://127.0.0.1:{server.server_port}/search?q=", timeout=20) as response:
-                if f"{len(site.albums):,} album" not in response.read().decode("utf-8"):
+                if f"<strong>{len(site.albums):,}</strong> album" not in response.read().decode("utf-8"):
                     raise RuntimeError("search does not list every album")
         finally:
             server.shutdown()

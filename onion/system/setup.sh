@@ -61,9 +61,10 @@ files="$work/source/onion/system"
 say "Installing its settings"
 id onion >/dev/null 2>&1 || useradd --system --home-dir /var/lib/onion --shell /usr/sbin/nologin onion
 install -d -o onion -g onion -m 755 /var/lib/onion /var/lib/onion/media /var/lib/onion/originals /opt/onion
-install -d -m 755 /etc/onion /etc/systemd/journald.conf.d
+install -d -m 755 /etc/onion /etc/systemd/journald.conf.d /etc/systemd/system/tor@default.service.d
 install -m 755 "$files/onion" /usr/local/sbin/onion
 install -m 644 "$files"/onion-*.service "$files"/onion-*.timer /etc/systemd/system/
+install -m 644 "$files/tor-limit.conf" /etc/systemd/system/tor@default.service.d/onion.conf
 printf '[Journal]\nSystemMaxUse=100M\n' > /etc/systemd/journald.conf.d/onion.conf
 cat > /etc/apt/apt.conf.d/52onion <<'EOF'
 // Security updates for Ubuntu and Tor, with a restart at night only when one needs it.
@@ -106,8 +107,9 @@ fi
 (cd /opt/onion/current/onion && runuser -u onion -- env PYTHONDONTWRITEBYTECODE=1 python3 -m onion_site system-mark) > /etc/onion/system-files
 
 say "Starting everything"
-systemctl enable -q --now onion-web.service onion-sync.timer onion-update.timer
+systemctl enable -q --now onion-web.service onion-sync.timer onion-update.timer onion-traffic.timer
 systemctl restart nginx onion-web tor@default
+systemctl start onion-traffic.service
 systemctl start --no-block onion-sync.service
 for _ in $(seq 30); do
   [[ -s /var/lib/tor/photography/hostname ]] && break

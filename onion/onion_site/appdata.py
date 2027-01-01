@@ -232,3 +232,23 @@ def explore_options():
     if not options["exposure"]:
         raise AppDataError("the exposure choices changed")
     return options
+
+
+@lru_cache(maxsize=1)
+def explore_modules():
+    """[{id, path, title, detail, summary}] in the normal Explore page's order."""
+    modules = read_constant(_source("src/utils/exploreModules.js"), "EXPLORE_MODULES")
+    if not modules or not all(module["path"].startswith("/explore/") and module["title"] and module["detail"] for module in modules):
+        raise AppDataError("the Explore modules changed")
+    return modules
+
+
+@lru_cache(maxsize=1)
+def app_drawings():
+    """{app id: line drawing} from the normal Apps page. "" is the one it uses for every other app."""
+    page = _source("src/pages/Apps.jsx")
+    drawings = dict(re.findall(r"id === '([a-z0-9-]+)' \? \(\s*(<svg.*?</svg>)", page, re.DOTALL))
+    last = re.search(r"\) : \(\s*(<svg.*?</svg>)\s*\)}", page, re.DOTALL)
+    if len(drawings) < 5 or not last or any(re.search(r"[{}]|\son[A-Z]", drawing) for drawing in (*drawings.values(), last[1])):
+        raise AppDataError("the app drawings changed")
+    return {name: re.sub(r"\s+", " ", drawing) for name, drawing in {**drawings, "": last[1]}.items()}

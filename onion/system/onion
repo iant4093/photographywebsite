@@ -20,7 +20,7 @@ case "${1:-help}" in
   full-quality) site "$@" ;;
   sync) systemctl start --no-block onion-sync.service; echo "Started. Look with: sudo onion status" ;;
   update) systemctl start --no-block onion-update.service; echo "Started. Look with: sudo onion status" ;;
-  logs) journalctl --no-pager -n 60 -u onion-web -u onion-sync -u onion-update -u tor@default ;;
+  logs) journalctl --no-pager -n 60 -u onion-web -u onion-sync -u onion-update -u onion-traffic -u tor@default ;;
   show-key)
     echo "This is the secret key of your onion address. Anyone who has it can pose as your site."
     echo "Put it in your password manager. Don't send it to anyone, Claude included."

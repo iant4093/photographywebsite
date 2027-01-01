@@ -6,8 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import build, check, config, render, store, sync, update, web
-from .source import sent_this_month
+from . import build, check, config, render, store, sync, traffic, update, web
 
 SYSTEM_MARK = Path("/etc/onion/system-files")  # Written by the setup command.
 
@@ -33,12 +32,14 @@ def status():
         ("Full-quality files that had a location", f"{sum(bool(record.get('located')) for record in full):,}, removed from the copies here"),
         ("Copied from AWS this month", f"{render.file_size(used.get('web', 0))} web size, {render.file_size(used.get('full', 0))} full quality"
                                        f" (limits {render.file_size(config.WEB_COPY_LIMIT)} and {render.file_size(limit)})"),
-        ("Sent to visitors this month", render.file_size(sent_this_month())),
+        ("Sent out this month", f"{render.file_size(traffic.sent())}. Full-quality downloads stop at {render.file_size(config.DOWNLOADS_STOP)}, and the whole site at {render.file_size(config.SITE_STOP)}"),
         ("Free disk", f"{render.file_size(disk.free)} of {render.file_size(disk.total)}"),
         ("Version", f"{updated.get('release', 'none')[:7]}, installed {updated.get('installed', 'never')}, last checked {updated.get('checked', 'never')}"),
     ]
     if updated.get("failed"):
         lines.append(("Update not installed", f"{updated['failed'][:7]}: {updated.get('reason')}"))
+    if (config.DATA / "site-off").exists():
+        lines.append(("Stopped", "this month's limit is reached. The site comes back by itself next month"))
     try:
         if SYSTEM_MARK.read_text().strip() != system_mark():
             lines.append(("Needs you", "the server's own settings changed. Run the setup command again"))

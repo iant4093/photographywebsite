@@ -1,0 +1,10 @@
+[Unit]
+Description=Count what the onion site sent every 2 minutes
+
+[Timer]
+OnBootSec=20s
+OnCalendar=*:0/2
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

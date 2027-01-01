@@ -1,0 +1,11 @@
+html:has(.onion-bare) { overflow: hidden; }
+.onion-bare { background: #0d0c0a; }
+.tv-mode { cursor: default; }
+.tv-stage { container-type: size; }
+.tv-frame img { width: min(100cqw, calc(100cqh * var(--ratio))); height: auto; aspect-ratio: var(--ratio); }
+.tv-layer { animation-duration: .6s; }
+.tv-message { z-index: 4; }
+/* The controls fade by themselves and come back under the pointer. */
+.tv-mode :is(.tv-top, .tv-transport) { animation: onion-rest .6s ease 4s forwards; }
+.tv-mode :is(.tv-top, .tv-transport):is(:hover, :focus-within) { animation: none; opacity: 1; }
+@keyframes onion-rest { to { opacity: .12; } }

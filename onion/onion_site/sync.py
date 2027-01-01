@@ -14,7 +14,7 @@ from pathlib import Path
 
 from . import appdata, build, config, media, store
 from .naming import VIDEO_HEIGHTS, photo_sizes, stored_key
-from .source import CopyLimit, NotFound, Source, SourceError, media_address, sent_this_month
+from .source import CopyLimit, NotFound, Source, SourceError, media_address
 
 logger = logging.getLogger("onion.sync")
 
@@ -77,7 +77,8 @@ def _explore(source, catalog):
             for option in appdata.explore_options()[mode]:
                 photos, total = source.explore(mode, option["id"], EXPLORE_PAGES)
                 groups[f"{mode}:{option['id']}"] = {
-                    "photos": [[photo["albumId"], photo["id"]] for photo in photos if photo.get("albumId") and photo.get("id")],
+                    "photos": [[photo["albumId"], photo["id"], *([photo["palette"]] if mode == "color" and photo.get("palette") else [])]
+                               for photo in photos if photo.get("albumId") and photo.get("id")],
                     "total": total,
                 }
     except (NotFound, SourceError) as error:
@@ -246,7 +247,6 @@ def run():
             logger.info("another run is still working")
             return 0
         clear_leftovers()
-        sent_this_month()
         source, problem = Source(), ""
         catalog, files = store.read_json("catalog.json", {}), store.read_json("files.json", {})
         try:

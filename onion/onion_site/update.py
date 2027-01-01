@@ -26,8 +26,8 @@ RUNS = (f"https://api.github.com/repos/{config.REPOSITORY}/actions/workflows/oni
         "?branch=main&event=push&status=success&per_page=1")
 ARCHIVE = f"https://codeload.github.com/{config.REPOSITORY}/tar.gz"
 ARCHIVE_LIMIT = 300 * 1000 * 1000
-NEEDED = ("onion/", "public/apps/", "public/images/heroes/", "public/favicon.svg", "src/utils/", "src/pages/", "src/components/LegalPage.jsx",
-          "backend/functions/explore_index.py")
+NEEDED = ("onion/", "public/apps/", "public/images/heroes/", "public/favicon.svg", "src/utils/", "src/pages/", "src/components/",
+          "src/index.css", "src/linen.css", "src/dark-theme.css", "backend/functions/explore_index.py")
 
 
 class UpdateError(Exception):

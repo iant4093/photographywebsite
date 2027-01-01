@@ -2,7 +2,6 @@
 
 import gzip
 import json
-import os
 import shutil
 import time
 import urllib.error
@@ -185,27 +184,3 @@ class Source:
 
 def media_address(key):
     return f"{config.SITE}/media/{urllib.parse.quote(key, safe='/~')}"
-
-
-def sent_this_month():
-    """Bytes this server sent this month, kept across restarts."""
-    total = 0
-    try:
-        with open("/proc/net/dev", encoding="ascii") as handle:
-            for line in handle.readlines()[2:]:
-                name, counters = line.split(":", 1)
-                if name.strip() != "lo":
-                    total += int(counters.split()[8])
-    except (OSError, ValueError, IndexError):
-        return 0
-    known = store.read_json("sent.json", {})
-    previous = known.get("counter", 0)
-    added = total - previous if total >= previous else total
-    used = (known.get("bytes", 0) if known.get("month") == store.month() else 0) + (added if known else 0)
-    store.write_json("sent.json", {"month": store.month(), "counter": total, "bytes": used})
-    flag = config.DATA / "downloads-off"
-    if used >= config.MONTHLY_SEND_LIMIT:
-        flag.touch()
-    elif flag.exists():
-        os.unlink(flag)
-    return used

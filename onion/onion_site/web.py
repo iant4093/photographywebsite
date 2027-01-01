@@ -10,7 +10,7 @@ import time
 import os
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import config, render
 from .zipstream import ZipStream
@@ -35,12 +35,13 @@ class Library:
             return self.search, self.zips
 
 
-def find(albums, query, kind, sort):
-    words = query.casefold().split()
-    found = [album for album in albums if kind in ("all", album["type"]) and all(word in album["text"] for word in words)]
-    if sort == "title":
+def find(albums, asked):
+    words = asked["q"].casefold().split()
+    found = [album for album in albums if all(asked[field] in ("all", album[field]) for field in ("type", "category", "year"))
+             and all(word in album["text"] for word in words)]
+    if asked["sort"] == "title":
         return sorted(found, key=lambda album: render.natural(album["title"]))
-    return sorted(found, key=lambda album: album["stamp"], reverse=sort == "newest")
+    return sorted(found, key=lambda album: album["stamp"], reverse=asked["sort"] == "newest")
 
 
 def byte_range(header, size):
@@ -74,7 +75,9 @@ class Handler(BaseHTTPRequestHandler):
             if address.path == "/search":
                 self.search(search, parse_qs(address.query))
             elif address.path == "/random" and search["photos"]:
-                self.answer(302, "", {"Location": random.choice(search["photos"])})
+                section = (parse_qs(address.query).get("section") or [""])[0]
+                photos = search["photos"].get(section) or [photo for group in search["photos"].values() for photo in group]
+                self.answer(302, "", {"Location": random.choice(photos)})
             elif address.path == "/health":
                 self.answer(200, json.dumps({"release": config.release_id(), "albums": len(search["albums"])}), kind="application/json")
             elif address.path.startswith("/zip/") and address.path.removeprefix("/zip/").removesuffix(".zip") in zips:
@@ -100,18 +103,19 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def search(self, library, values):
-        def one(name, allowed=None):
-            value = (values.get(name) or [""])[0].strip()[:100]
-            return value if allowed is None else value if value in allowed else allowed[0]
-
-        query = one("q")
-        kind, sort = one("type", [value for value, _ in render.SEARCH_TYPES]), one("sort", [value for value, _ in render.SEARCH_SORTS])
-        cards = find(library["albums"], query, kind, sort)
-        if one("part"):
-            self.answer(200, render.search_results(query, cards))
+        albums = library["albums"]
+        categories, years = sorted({album["category"] for album in albums}, key=render.natural), sorted({album["year"] for album in albums if album["year"]}, reverse=True)
+        allowed = {"type": [value for value, _ in render.SEARCH_TYPES], "category": ["all", *categories], "year": ["all", *years], "sort": [value for value, _ in render.SEARCH_SORTS]}
+        given = {name: found[0].strip()[:100] for name, found in values.items()}
+        asked = {"q": given.get("q", ""), **{name: given[name] if given.get(name) in choices else choices[0] for name, choices in allowed.items()}}
+        cards = find(albums, asked)
+        if given.get("part"):
+            self.answer(200, render.search_results(asked, cards))
             return
-        title = f"Search: {query}" if query else "Search"
-        self.answer(200, render.layout(title, render.search_page(query, kind, sort, cards), assets=library["assets"], current="/search"))
+        query = urlencode({name: value for name, value in asked.items() if value and value != (allowed.get(name) or [""])[0]})
+        self.answer(200, render.Frame.load(library["frame"]).page(
+            f"Search: {asked['q']}" if asked["q"] else "Search", render.search_page(asked, categories, years, cards),
+            path=f"/search?{query}" if query else "/search", styles=("search",)))
 
     def album(self, listing):
         if (config.DATA / "downloads-off").exists() or not self.server.zip_slots.acquire(blocking=False):
