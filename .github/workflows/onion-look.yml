@@ -28,4 +28,4 @@ jobs:
           sudo apt-get install -qy tor
           tor --version
       - name: Look
-        run: python3 .github/onion_look.py
+        run: LIVE=a6cf4e89108fb431d144247ee5852139e2b66bfa python3 .github/onion_look.py
