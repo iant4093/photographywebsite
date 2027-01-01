@@ -23,8 +23,8 @@ COPY_BYTES_PER_SECOND = 2_000_000
 # The normal site blocks an address that asks 5,000 times in five minutes.
 REQUESTS_PER_SECOND = 8
 COPY_SECONDS_PER_RUN = 20 * 60
-# Oracle includes 10 TB a month. Large downloads stop well before it.
-MONTHLY_SEND_LIMIT = 8_000 * GB
+# Oracle includes 10 TB a month. Large downloads stop far below it.
+MONTHLY_SEND_LIMIT = 1_000 * GB
 DISK_RESERVE = 15 * GB  # Or a tenth of a smaller disk.
 PAGE_SIZE = 24
 
