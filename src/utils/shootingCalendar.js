@@ -108,6 +108,11 @@ export function buildYear(days, year, today = new Date()) {
     }
 }
 
+/** How many of the year's week columns have begun: all of them for a past year. */
+export function weeksSoFar(weeks) {
+    return weeks.filter((week) => week.some((cell) => cell && !cell.future)).length
+}
+
 const longDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 

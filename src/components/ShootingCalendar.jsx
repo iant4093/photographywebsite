@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { albumCoverUrl } from '../utils/mediaUrls'
 import useAlbumIntent from '../hooks/useAlbumIntent'
 import useNavigationState from '../hooks/useNavigationState'
-import { buildYear, calendarDays, calendarYears, countLabel, formatDay } from '../utils/shootingCalendar'
+import { buildYear, calendarDays, calendarYears, countLabel, formatDay, weeksSoFar } from '../utils/shootingCalendar'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const WEEKDAYS = ['', 'Mon', '', 'Wed', '', 'Fri', '']
@@ -37,6 +37,7 @@ export default function ShootingCalendar({ calendar, albums, routeFor, today }) 
     const previousDayHeight = useRef(null)
     const shownYear = years.includes(year) ? year : years[0]
     const grid = useMemo(() => (shownYear ? buildYear(days, shownYear, now) : null), [days, shownYear, now])
+    const weeksShown = grid ? (weeksSoFar(grid.weeks) + 1) / grid.weeks.length : 1
     const albumsById = useMemo(() => new Map((albums || []).map((album) => [album.albumId, album])), [albums])
     const publicationLabels = useMemo(() => {
         const counts = new Map()
@@ -54,7 +55,7 @@ export default function ShootingCalendar({ calendar, albums, routeFor, today }) 
     useLayoutEffect(() => {
         const element = scrollRef.current
         if (!element) return undefined
-        element.scrollLeft = element.scrollWidth
+        element.scrollLeft = element.scrollWidth * weeksShown - element.clientWidth
         if (yearChange.current !== shownYear) return undefined
         yearChange.current = null
         if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !element.animate) return undefined
@@ -63,7 +64,7 @@ export default function ShootingCalendar({ calendar, albums, routeFor, today }) 
             duration: 320, easing: 'ease-in-out',
         }))
         return () => animations.forEach(animation => animation.cancel())
-    }, [shownYear])
+    }, [shownYear, weeksShown])
 
     useLayoutEffect(() => {
         const panel = dayRef.current

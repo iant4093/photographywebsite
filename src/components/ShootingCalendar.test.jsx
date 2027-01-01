@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import ShootingCalendar from './ShootingCalendar'
 
 const calendar = {
@@ -64,5 +64,23 @@ describe('ShootingCalendar', () => {
     it('renders nothing without any shooting days', () => {
         const { container } = render(<MemoryRouter><ShootingCalendar calendar={{ albums: [], days: [] }} albums={[]} routeFor={() => '/'} /></MemoryRouter>)
         expect(container).toBeEmptyDOMElement()
+    })
+
+    it('opens on the current week, also in January', () => {
+        const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(300)
+        const full = vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(1060)
+        const openAt = (today) => {
+            const view = render(
+                <MemoryRouter><ShootingCalendar calendar={calendar} albums={albums} routeFor={() => '/'} today={today} /></MemoryRouter>,
+            )
+            const left = view.container.querySelector('.shooting-calendar-scroll').scrollLeft
+            view.unmount()
+            return left
+        }
+        expect(openAt(new Date(2026, 0, 2))).toBeLessThanOrEqual(0)
+        expect(openAt(new Date(2026, 6, 1))).toBe(260)
+        expect(openAt(new Date(2027, 0, 1))).toBeGreaterThanOrEqual(760)
+        width.mockRestore()
+        full.mockRestore()
     })
 })
