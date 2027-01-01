@@ -51,6 +51,12 @@ class Closed(Exception):
         self.code = code
 
 
+def encrypted(raw, name):
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context.wrap_socket(raw, server_hostname=name)
+
+
 class Line:
     """One WebSocket connection to the status desk."""
 
@@ -58,7 +64,7 @@ class Line:
         parts = urlsplit(address)
         secure = parts.scheme == "wss"
         raw = socket.create_connection((parts.hostname, parts.port or (443 if secure else 80)), timeout=20)
-        self.socket = ssl.create_default_context().wrap_socket(raw, server_hostname=parts.hostname) if secure else raw
+        self.socket = encrypted(raw, parts.hostname) if secure else raw
         self.buffer, self.heard, self.asked = b"", time.monotonic(), None
         nonce = base64.b64encode(secrets.token_bytes(16))
         try:
