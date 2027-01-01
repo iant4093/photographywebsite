@@ -1,0 +1,11 @@
+/* Live status rows: name and detail, then the state, then its button. */
+.live-status .admin-status { flex: none; min-width: 7.5rem; }
+.live-status .admin-button { flex: none; min-width: 7.2rem; margin-left: auto; }
+.live-status .admin-dot.is-busy { animation: admin-pulse 1.1s ease-in-out infinite; }
+
+@media (max-width: 40rem) {
+  .live-status > li { flex-wrap: wrap; row-gap: 0.7rem; }
+  .live-status .admin-list-main { flex: 1 0 100%; }
+  .live-status .admin-status { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .live-status .admin-dot.is-busy { animation: none; } }

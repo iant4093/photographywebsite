@@ -7,8 +7,11 @@
 // learned from a room's refusal. Until then this isolate refuses those
 // upgrades itself, costing one Worker request and no Durable Object request.
 
-import { CLOSE_CODES, LIMITED_HEADER, RESTING_HEADER, parseAllowedOrigins, resolveLimits, roomName } from './config.js'
+import {
+  CLOSE_CODES, LIMITED_HEADER, RESTING_HEADER, STATUS_NAME, STATUS_PATH, STATUS_SERVER_PATH, parseAllowedOrigins, resolveLimits, roomName,
+} from './config.js'
 import { ADDRESS_HEADER } from './museumRoomObject.js'
+import { PLACE_HEADER } from './statusDesk.js'
 
 const ROOM_INDEX = /^[1-9]\d?$/
 // What a Durable Object call throws once the account is past a free daily
@@ -81,6 +84,21 @@ export function createWorker({ protocol = {}, runtime = {} } = {}) {
     return platform.upgrade(client)
   }
 
+  // The desk learns a server's network and town, never its address.
+  async function statusDesk(request, env, url) {
+    const headers = new Headers({ upgrade: 'websocket' })
+    const key = request.headers.get('authorization')
+    if (key) headers.set('authorization', key)
+    const place = [request.cf?.asOrganization, request.cf?.city].filter(Boolean).join(', ')
+    headers.set(PLACE_HEADER, place.replace(/[^\x20-\x7e]/g, ''))
+    const stub = env.MUSEUM_ROOM.get(env.MUSEUM_ROOM.idFromName(STATUS_NAME))
+    try {
+      return await stub.fetch(new Request(`${url.origin}${url.pathname}`, { headers }))
+    } catch {
+      return refuse(CLOSE_CODES.tryAgainLater, 'unavailable')
+    }
+  }
+
   const rest = (until) => refuse(CLOSE_CODES.resting, 'resting', { type: 'resting', until })
 
   return {
@@ -100,15 +118,18 @@ export function createWorker({ protocol = {}, runtime = {} } = {}) {
         }, 200)
       }
 
-      if (url.pathname !== '/room') return respond('Not found.', 404)
+      const isServer = url.pathname === STATUS_SERVER_PATH
+      const isStatus = isServer || url.pathname === STATUS_PATH
+      if (url.pathname !== '/room' && !isStatus) return respond('Not found.', 404)
       if (request.method !== 'GET') return respond('Method not allowed.', 405, { allow: 'GET' })
       if ((request.headers.get('upgrade') || '').toLowerCase() !== 'websocket') {
         return respond('Expected a WebSocket upgrade.', 426, { upgrade: 'websocket' })
       }
       const origin = request.headers.get('origin')
-      if (!origin || !parseAllowedOrigins(env.ALLOWED_ORIGINS).has(origin)) {
+      if (!isServer && (!origin || !parseAllowedOrigins(env.ALLOWED_ORIGINS).has(origin))) {
         return respond('Origin not allowed.', 403)
       }
+      if (isStatus) return statusDesk(request, env, url)
 
       const room = url.searchParams.get('room') ?? '1'
       const index = Number(room)

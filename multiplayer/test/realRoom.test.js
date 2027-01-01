@@ -22,6 +22,50 @@ async function connect(context, address) {
   return context.runtime.pairs.at(-1)[1]
 }
 
+// What the admin dashboard does: connect, ask once without a hello, and leave.
+async function dashboardCheck(context) {
+  const socket = await connect(context, '00000000000000ff')
+  await context.object.webSocketMessage(socket, JSON.stringify({ type: 'ping', n: 1, t: 1 }))
+  const answer = messages(socket)
+  context.state.sockets.splice(context.state.sockets.findIndex((entry) => entry.socket === socket), 1)
+  await context.object.webSocketClose(socket)
+  return answer
+}
+
+describe('the dashboard check', () => {
+  it('wakes an empty room, hears that nobody is in, and lets it sleep again', async () => {
+    const context = boot()
+    expect(await dashboardCheck(context)).toEqual([{ type: 'presence', here: 0 }])
+    expect(context.state.storage.alarm).toBeNull()
+    expect(context.object.peers.size).toBe(0)
+  })
+
+  it('wakes a room asleep with one quiet visitor, who notices nothing and stays', async () => {
+    const first = boot()
+    const visitor = await connect(first, '00000000000000ad')
+    await first.object.webSocketMessage(visitor, hello())
+    visitor.tags = [visitor.attachment.tag]
+    visitor.sent = []
+    const woken = boot([visitor])
+    woken.runtime.clock.value += 120_000
+    expect(await dashboardCheck(woken)).toEqual([{ type: 'presence', here: 1 }])
+    woken.runtime.clock.value += 10_000
+    await woken.object.alarm()
+    expect(visitor.sent).toEqual([])
+    expect(visitor.closed).toBeNull()
+    expect(woken.object.room.visitorCount).toBe(1)
+  })
+
+  it('counts two visitors and tells neither about it', async () => {
+    const context = boot()
+    const visitors = [await connect(context, '00000000000000a1'), await connect(context, '00000000000000a2')]
+    for (const visitor of visitors) await context.object.webSocketMessage(visitor, hello())
+    for (const visitor of visitors) visitor.sent = []
+    expect(await dashboardCheck(context)).toEqual([{ type: 'presence', here: 2 }])
+    expect(visitors.map((visitor) => visitor.sent)).toEqual([[], []])
+  })
+})
+
 describe('worker entry with the real room core', () => {
   it('exports the Durable Object class and reports the protocol version on /health', async () => {
     expect(typeof ExportedRoom).toBe('function')

@@ -389,7 +389,9 @@ describe('museum room core', () => {
         const visitor = peer()
         room.connect(visitor)
         send(room, visitor, { type: 'ping', n: 1, t: 1 })
-        expect(visitor.take()).toEqual([{ type: 'error', code: 'hello-required' }])
+        expect(visitor.take()).toEqual([{ type: 'presence', here: 0 }])
+        send(room, visitor, { type: 'emote', id: null, t: 1 })
+        expect(visitor.take()).toEqual([{ type: 'error', code: expect.any(String) }])
         room.receive(visitor, encodeMessage({ type: 'hello', version: PROTOCOL_VERSION }))
         const welcome = visitor.last('welcome')
         clock.time += 2000

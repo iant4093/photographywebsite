@@ -284,6 +284,8 @@ jobs:
         if: steps.scope.outputs.deploy_required == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          COGNITO_USER_POOL_ID: ${{ vars.VITE_COGNITO_USER_POOL_ID }}
+          COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID }}
         run: python3 ops/ci/multiplayer_release.py deploy --release release/multiplayer --release-sha "$GITHUB_SHA"
       - name: Smoke the live room
         env:

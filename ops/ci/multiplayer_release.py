@@ -46,6 +46,8 @@ SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 ACCOUNT = re.compile(r"[0-9a-f]{32}")
 TOKEN = re.compile(r"[A-Za-z0-9_-]{32,200}")
+POOL = re.compile(r"([a-z]{2}-[a-z]+-\d)_[A-Za-z0-9]{1,55}")
+CLIENT = re.compile(r"[A-Za-z0-9]{1,128}")
 HOST = re.compile(r"^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$")
 
 
@@ -252,12 +254,22 @@ def wrangler_environment(token: str, account_id: str, base: dict | None = None) 
     return environment
 
 
-def deploy(release: Path, wrangler: Path, release_sha: str, account_id: str, *, secret_id: str = SECRET_NAME,
+def sign_in_settings(pool_id: str, client_id: str) -> list[str]:
+    """Public settings with which the Worker checks who may read the status desk."""
+    pool = POOL.fullmatch(pool_id)
+    if not pool or not CLIENT.fullmatch(client_id):
+        raise ReleaseError("the Cognito user pool and client IDs are missing or invalid")
+    issuer = f"https://cognito-idp.{pool.group(1)}.amazonaws.com/{pool_id}"
+    return ["--var", f"COGNITO_ISSUER:{issuer}", "--var", f"COGNITO_CLIENT_ID:{client_id}"]
+
+
+def deploy(release: Path, wrangler: Path, release_sha: str, account_id: str, *, user_pool_id: str, client_id: str, secret_id: str = SECRET_NAME,
            region: str = "us-west-2", client_factory=None, run=None, emit=print) -> int:
     if not SHA.fullmatch(release_sha):
         raise ReleaseError("release SHA must be exact")
     if not ACCOUNT.fullmatch(account_id):
         raise ReleaseError("CLOUDFLARE_ACCOUNT_ID must be the 32-character account ID")
+    sign_in = sign_in_settings(user_pool_id, client_id)
     if not wrangler.is_file():
         raise ReleaseError("the pinned Wrangler executable is missing; run npm ci in multiplayer/")
     digest = verified_digest(release)
@@ -272,6 +284,7 @@ def deploy(release: Path, wrangler: Path, release_sha: str, account_id: str, *, 
             str(wrangler.resolve()), "deploy", "--config", "wrangler.json",
             "--var", f"RELEASE_SHA:{release_sha}",
             "--var", f"ARTIFACT_SHA256:{digest}",
+            *sign_in,
             "--message", f"release {release_sha[:12]} artifact {digest[:12]}",
         ]
         try:
@@ -331,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
             return deploy(
                 args.release, args.wrangler, args.release_sha,
                 os.environ.get("CLOUDFLARE_ACCOUNT_ID", ""), region=args.region,
+                user_pool_id=os.environ.get("COGNITO_USER_POOL_ID", ""), client_id=os.environ.get("COGNITO_CLIENT_ID", ""),
             )
     except ReleaseError as error:
         print(f"multiplayer release failed: {error}", file=sys.stderr)

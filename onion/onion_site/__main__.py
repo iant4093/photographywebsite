@@ -4,9 +4,10 @@ import hashlib
 import logging
 import shutil
 import sys
+import time
 from pathlib import Path
 
-from . import build, check, config, render, store, sync, traffic, update, web
+from . import build, check, config, render, report, store, sync, traffic, update, web
 
 SYSTEM_MARK = Path("/etc/onion/system-files")  # Written by the setup command.
 
@@ -89,7 +90,11 @@ def main(arguments):
         return web.run()
     if command in ("update", "first-install"):
         # The web server starts after the first install, so there is no front page to ask yet.
-        return update.run(check_front=command == "update")
+        started = time.time()
+        code = update.run(check_front=command == "update")
+        if command == "update" and config.release_id() != "development":
+            report.run(update.run, started)
+        return code
     if command == "system-mark":
         print(system_mark())
         return 0

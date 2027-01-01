@@ -15,6 +15,9 @@ INSTALL = Path(os.environ.get("ONION_INSTALL", "/opt/onion"))
 WEB_PORT = int(os.environ.get("ONION_WEB_PORT", "8081"))
 FRONT_URL = os.environ.get("ONION_FRONT_URL", "http://127.0.0.1:8080")
 
+# Where this server says how it is. Only the admin dashboard can read it there.
+STATUS_DESK = os.environ.get("ONION_STATUS_DESK", "wss://ian-photography-museum.iant4093.workers.dev/status/server")
+
 GB = 1000 ** 3
 # Web-size copies leave AWS inside CloudFront's monthly free allowance. This
 # server cannot see that allowance, so it stops itself: 10 GB is $0.85 at worst.

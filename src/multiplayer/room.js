@@ -593,6 +593,8 @@ export function createMuseumRoom({
         }
         if (!state.welcomed) {
             if (message.type === 'hello') handleHello(peer, state, message, time)
+            // The admin dashboard asks whether the room answers and how many are in, without joining.
+            else if (message.type === 'ping') send(peer, { type: 'presence', here: visitorCount() })
             else sendError(peer, state, 'hello-required', time)
             return
         }
