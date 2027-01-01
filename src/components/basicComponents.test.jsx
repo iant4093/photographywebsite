@@ -7,6 +7,7 @@ import ManageUsers from '../pages/ManageUsers'
 import NotFound from '../pages/NotFound'
 import Privacy from '../pages/Privacy'
 import Footer from './Footer'
+import { isOnionAddress, ONION_ADDRESS } from '../utils/onionAddress'
 import ProtectedRoute from './ProtectedRoute'
 import SkeletonGrid from './SkeletonGrid'
 import RouteScrollRestoration from './RouteScrollRestoration'
@@ -64,6 +65,35 @@ describe('small presentational and routing components', () => {
     expect(screen.getByText(`© ${new Date().getFullYear()} Ian Truong`)).toBeInTheDocument()
     expect(container.querySelector('.linen-footer-identity')).not.toBeInTheDocument()
     expect(container.querySelector('.linen-footer-mark')).not.toBeInTheDocument()
+  })
+
+  it('shows no onion address until there is a real one', () => {
+    const { container, rerender } = routed(<Footer />)
+    expect(ONION_ADDRESS === '' || isOnionAddress(ONION_ADDRESS)).toBe(true)
+    for (const address of ['', 'soon.onion', `${'a'.repeat(56)}.onion.example.com`]) {
+      rerender(<MemoryRouter><Footer onion={address} /></MemoryRouter>)
+      expect(container.querySelector('.linen-closing-onion')).not.toBeInTheDocument()
+    }
+  })
+
+  it('links the onion address after the source code and copies it from the keyboard', async () => {
+    const address = `${'sample'.repeat(9)}ab.onion`
+    const writeText = vi.fn().mockResolvedValueOnce().mockRejectedValueOnce(new Error('blocked'))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    routed(<Footer onion={address} />)
+    const link = screen.getByRole('link', { name: `Onion site for Tor Browser: ${address}` })
+    expect(link).toHaveAttribute('href', `http://${address}`)
+    expect(link).toHaveTextContent('samplesa….onion')
+    expect(screen.getByRole('link', { name: 'Source Code' }).compareDocumentPosition(link)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    const button = screen.getByRole('button', { name: 'Copy the onion address' })
+    button.focus()
+    expect(button).toHaveFocus()
+    fireEvent.click(button)
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith(`http://${address}`)
+    fireEvent.click(button)
+    expect(await screen.findByText('Couldn’t copy')).toBeInTheDocument()
+    delete navigator.clipboard
   })
 
   it('renders static navigation pages and the clients page', () => {

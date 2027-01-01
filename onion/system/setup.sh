@@ -5,10 +5,19 @@ set -euo pipefail
 
 REPOSITORY=iant4093/photographywebsite
 TOR_KEY=A3C4F0F979CAA22CDBA8F512EE8CBC9E886DDD89
-export DEBIAN_FRONTEND=noninteractive
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 
 say() { printf '\n== %s\n' "$*"; }
 fail() { printf '\nSetup stopped: %s\n' "$*" >&2; exit 1; }
+
+apt() { # A new server installs its own updates at first, so this waits for its turn.
+  for _ in $(seq 40); do
+    dpkg --configure -a && apt-get -o DPkg::Lock::Timeout=300 -o APT::Update::Error-Mode=any "$@" && return 0
+    echo "Waiting for the server's other installs, or for the network"
+    sleep 15
+  done
+  fail "couldn't install from Ubuntu or the Tor Project."
+}
 
 [[ $EUID -eq 0 ]] || fail "run it with sudo."
 # shellcheck source=/dev/null
@@ -19,7 +28,7 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "${work:?}"' EXIT
 
 say "Adding 2 GB of swap, because the server has little memory"
-if ! swapon --show=NAME --noheadings | grep -q .; then
+if ! swapon --show=NAME --noheadings | grep . > /dev/null; then
   fallocate -l 2G /swapfile
   chmod 600 /swapfile
   mkswap /swapfile >/dev/null
@@ -28,11 +37,11 @@ if ! swapon --show=NAME --noheadings | grep -q .; then
 fi
 
 say "Installing nginx, ffmpeg and Tor"
-apt-get update -q
-apt-get install -qy ca-certificates curl gnupg python3 nginx ffmpeg unattended-upgrades
+apt update -q
+apt install -qy ca-certificates curl gnupg python3 nginx ffmpeg unattended-upgrades
 if [[ ! -s /usr/share/keyrings/deb.torproject.org-keyring.gpg ]]; then
   curl -fsS --retry 3 -o "$work/tor.asc" "https://deb.torproject.org/torproject.org/$TOR_KEY.asc"
-  GNUPGHOME="$work" gpg --batch --quiet --show-keys --with-colons "$work/tor.asc" | grep -q "^fpr:::::::::$TOR_KEY:" \
+  GNUPGHOME="$work" gpg --batch --quiet --show-keys --with-colons "$work/tor.asc" | grep "^fpr:::::::::$TOR_KEY:" > /dev/null \
     || fail "the Tor Project's signing key isn't the expected one."
   gpg --batch --dearmor < "$work/tor.asc" > /usr/share/keyrings/deb.torproject.org-keyring.gpg
 fi
@@ -43,8 +52,8 @@ Suites: $VERSION_CODENAME
 Components: main
 Signed-By: /usr/share/keyrings/deb.torproject.org-keyring.gpg
 EOF
-apt-get update -q
-apt-get install -qy tor deb.torproject.org-keyring
+apt update -q
+apt install -qy tor deb.torproject.org-keyring
 
 say "Getting the onion site"
 mkdir "$work/source"
@@ -79,7 +88,7 @@ install -m 644 "$files/nginx.conf" /etc/nginx/conf.d/onion.conf
 nginx -t -q
 
 install -m 644 "$files/torrc" "$work/torrc"
-if tor --list-modules 2>/dev/null | grep -q '^pow: yes'; then
+if tor --list-modules 2>/dev/null | grep '^pow: yes' > /dev/null; then
   # Visitors solve a small puzzle only while the site is under attack.
   printf 'HiddenServicePoWDefensesEnabled 1\n' >> "$work/torrc"
 fi

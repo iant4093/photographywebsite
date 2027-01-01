@@ -63,9 +63,9 @@ expect /nothing-here 404 'Page not found'
 expect /../data/search.json 404 'Page not found'
 expect /m/ 403 '403'
 [[ "$(curl -s -o /dev/null -w '%{redirect_url}' "$front/random")" == "$front/album/"* ]]
-curl -sI "$front/" | grep -qi "content-security-policy: default-src 'none'"
+curl -sI "$front/" | grep -i "content-security-policy: default-src 'none'" > /dev/null
 [[ "$(curl -s -o /dev/null -w '%{redirect_url}' "$front/random?section=wildlife")" =~ /album/(snow-geese-cranes|herons-of-the-delta)/ ]]
-curl -sI "$front/" | grep -qi '^cache-control: no-cache'
+curl -sI "$front/" | grep -i '^cache-control: no-cache' > /dev/null
 
 # Light and dark, with scripts off: a link, one cookie and every page after it.
 expect / 200 '<html lang="en" data-theme="light"'
@@ -82,7 +82,7 @@ for address in / '/search?q=geese' /stats /nothing-here; do
     exit 1
   fi
 done
-curl -s -b 'theme=dark"><script>' "$front/" | grep -q '<html lang="en" data-theme="light"'
+curl -s -b 'theme=dark"><script>' "$front/" | grep '<html lang="en" data-theme="light"' > /dev/null
 
 film="$(curl -s "$front/video/coast-road" | grep -o '/video/coast-road/[0-9a-f]\{24\}' | head -1)"
 video="$(curl -s "$front$film" | grep -o '/m/[a-z0-9-]*\.mp4' | head -1)"
@@ -156,31 +156,66 @@ count
 tor_is inactive "the count failed"
 echo "The monthly stop covers Tor's traffic, holds after a restart and lifts in a new month."
 
-mkdir -p "$pictures"
-profile="$(mktemp -d)"
-printf 'user_pref("javascript.enabled", false);\nuser_pref("ui.systemUsesDarkTheme", 0);\nuser_pref("privacy.clearOnShutdown.cookies", false);\n' > "$profile/user.js"
-picture() { # name, width, address
-  timeout 60 firefox --headless --profile "$profile" --window-size "$2" --screenshot "$pictures/$1.png" "$front$3" 2>/dev/null
-  [[ -s "$pictures/$1.png" ]]
-}
-picture home 1280 /
-picture home-phone 420 /
-picture album 1280 /album/smith-rock
-picture photo 1280 "$photo"
-picture photo-phone 420 "$photo"
-picture videos 1280 /videos
-picture video 1280 "$film"
-picture search 1280 '/search?q=a'
-picture explore 1280 /explore
-picture lens 1280 /explore/lenses
-picture quiz 1280 /explore/guess-settings
-picture stats 1280 /stats
-picture apps 1280 /apps
-picture app 1280 /apps/truongphoto
-picture section 1280 /sections/photo/wildlife
-picture about 1280 /about
-# One visit to the dark link, and the pages after it stay dark.
-picture home-dark 1280 /theme/dark/
-picture album-dark 1280 /album/smith-rock
-picture stats-dark 1280 /stats
+if command -v firefox >/dev/null; then
+  mkdir -p "$pictures"
+  profile="$(mktemp -d)"
+  printf 'user_pref("javascript.enabled", false);\nuser_pref("ui.systemUsesDarkTheme", 0);\nuser_pref("privacy.clearOnShutdown.cookies", false);\n' > "$profile/user.js"
+  picture() { # name, width, address
+    timeout 60 firefox --headless --profile "$profile" --window-size "$2" --screenshot "$pictures/$1.png" "$front$3" 2>/dev/null
+    [[ -s "$pictures/$1.png" ]]
+  }
+  picture home 1280 /
+  picture home-phone 420 /
+  picture album 1280 /album/smith-rock
+  picture photo 1280 "$photo"
+  picture photo-phone 420 "$photo"
+  picture videos 1280 /videos
+  picture video 1280 "$film"
+  picture search 1280 '/search?q=a'
+  picture explore 1280 /explore
+  picture lens 1280 /explore/lenses
+  picture quiz 1280 /explore/guess-settings
+  picture stats 1280 /stats
+  picture apps 1280 /apps
+  picture app 1280 /apps/truongphoto
+  picture section 1280 /sections/photo/wildlife
+  picture about 1280 /about
+  # One visit to the dark link, and the pages after it stay dark.
+  picture home-dark 1280 /theme/dark/
+  picture album-dark 1280 /album/smith-rock
+  picture stats-dark 1280 /stats
+fi
+
+# The first start of a new server, as Oracle runs it: with the memory of the real
+# one, while the server's own updates hold the installer, and cut off once.
+console="$(mktemp -p "$HOME")"
+printf '[Service]\nEnvironment=ONION_SOURCE_SITE=http://127.0.0.1:9900\n' | sudo tee /etc/systemd/system/onion-traffic.service.d/check.conf >/dev/null
+sudo systemctl unmask --quiet tor.service
+printf '%s\n' '[Service]' "ExecStart=/bin/sh -c 'mkdir -p /var/lib/tor/photography; echo a-made-up-address-for-the-tests.onion > /var/lib/tor/photography/hostname; echo Bootstrapped 100%% \"(done): Done\"; exec sleep infinity'" \
+  '[Install]' 'WantedBy=multi-user.target' | sudo tee /etc/systemd/system/tor@default.service >/dev/null
+sudo mkdir -p /etc/systemd/system/onion-first-boot.service.d
+printf '%s\n' '[Service]' 'RestartSec=2' 'MemoryMax=600M' 'MemorySwapMax=2G' "Environment=ONION_SETUP_URL=file://$source_dir/onion/system/setup.sh ONION_SOURCE_DIR=$source_dir ONION_CONSOLES=$console ONION_REPEAT=1" \
+  | sudo tee /etc/systemd/system/onion-first-boot.service.d/check.conf >/dev/null
+sudo python3 -c "
+import fcntl, time
+lock = open('/var/lib/dpkg/lock-frontend', 'w')
+fcntl.lockf(lock, fcntl.LOCK_EX)
+time.sleep(25)" &
+sleep 1
+sudo bash "$source_dir/onion/oracle/first-boot.sh"
+sleep 8
+sudo systemctl kill --signal=KILL onion-first-boot.service
+for _ in $(seq 60); do
+  ! grep -q '^ONION-SITE: READY' "$console" || break
+  sleep 5
+done
+cat "$console"
+if ! grep -qE '^ONION-SITE: READY http://[a-z0-9.-]+\.onion It has 8 albums' "$console"; then
+  sudo journalctl --no-pager -u onion-first-boot | tail -80
+  exit 1
+fi
+[[ "$(grep -c 'Started installing' "$console")" == 2 ]]
+sudo journalctl --no-pager -q -u onion-first-boot | grep "Waiting for the server's other installs" >/dev/null
+systemctl show onion-first-boot -p MemoryPeak
+systemctl is-active nginx onion-web tor@default onion-sync.timer onion-update.timer onion-traffic.timer
 echo "The server settings, pages, downloads and limits all work."
