@@ -196,7 +196,7 @@ class BackendScopeTests(unittest.TestCase):
                                 subprocess.CompletedProcess([], diff, paths, b'')])
 
     def test_only_frontend_paths_skip_and_actual_deployed_revision_is_used(self):
-        git = self.git(b'src/page.jsx\0package-lock.json\0index.html\0multiplayer/src/worker.js\0')
+        git = self.git(b'src/page.jsx\0package-lock.json\0index.html\0multiplayer/src/worker.js\0onion/onion_site/build.py\0.github/workflows/onion.yml\0')
         self.assertFalse(backend_scope.requires_backend(A, B, git=git))
         self.assertEqual(git.call_args.args[0][-3:], [A, B, '--'])
         for path in ['backend/tests/test_handler.py', 'ops/tests/test_waf.py', 'README.md', 'ops/CI_CD.md',

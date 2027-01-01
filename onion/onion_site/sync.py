@@ -234,8 +234,9 @@ def copy_files(source, plan, files, seconds=config.COPY_SECONDS_PER_RUN):
 
 
 def clear_leftovers():
-    for path in config.DATA.glob("copy-*"):
-        shutil.rmtree(path, ignore_errors=True)
+    for pattern in ("copy-*", "check-*"):
+        for path in config.DATA.glob(pattern):
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def run():
