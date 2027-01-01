@@ -4,6 +4,7 @@ import datetime as dt
 import logging
 
 from github_analytics import (
+    MAX_REPORTS_PER_RUN,
     REPOSITORIES,
     SCHEDULED_REFRESH_EVENT,
     build_report,
@@ -14,8 +15,6 @@ from github_analytics import (
 )
 
 logger = logging.getLogger("photography_api.github_analytics_refresh")
-# A report takes at most eight REST requests against GitHub's limit of 60 per hour.
-MAX_REPORTS_PER_RUN = 7
 
 
 def _already_refreshed(report, slot):
