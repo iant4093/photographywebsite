@@ -206,20 +206,36 @@ def stop_tor(tor):
         tor.wait()
 
 
+def socks_connect(line, name):
+    """Have Tor connect this line to port 80 of that address. Reads Tor's whole answer, so the site's starts right after it."""
+    def read(size):
+        data = b""
+        while len(data) < size:
+            chunk = line.recv(size - len(data))
+            if not chunk:
+                raise OSError("Tor hung up")
+            data += chunk
+        return data
+
+    line.sendall(b"\x05\x01\x00")
+    if read(2) != b"\x05\x00":
+        raise OSError("Tor refused")
+    line.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + struct.pack("!H", 80))
+    _, problem, _, kind = read(4)
+    if problem:
+        raise OSError("no answer")
+    # An address nobody needs, in one of three lengths, and a port. Tor gives an IPv6 one for onion sites.
+    read({1: 4, 4: 16}.get(kind) or read(1)[0])
+    read(2)
+
+
 def ask_onion(folder, address):
     """(answer, milliseconds) for the site's version file, through Tor. Raises OSError when nothing answers."""
     started = time.monotonic()
     with socket.socket(socket.AF_UNIX) as line:
         line.settimeout(TOR_ANSWER)
         line.connect(f"{folder}/socks")
-        line.sendall(b"\x05\x01\x00")
-        name = address.encode()
-        if line.recv(2) != b"\x05\x00":
-            raise OSError("Tor refused")
-        line.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + struct.pack("!H", 80))
-        reply = line.recv(10)
-        if len(reply) < 2 or reply[1]:
-            raise OSError("no answer")
+        socks_connect(line, address.encode())
         connection = http.client.HTTPConnection(address, timeout=TOR_ANSWER)
         connection.sock = line
         try:
