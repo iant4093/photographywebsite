@@ -1,0 +1,41 @@
+name: Temporary pictures
+on:
+  push:
+    branches: [analytics-pictures]
+permissions: {}
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Real reports through the real collector
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 .pictures/reports.py
+      - name: Build
+        env:
+          VITE_API_BASE_URL: /api
+          VITE_CLOUDFRONT_DOMAIN: media.example.invalid
+          VITE_COGNITO_USER_POOL_ID: us-west-2_EXAMPLE
+          VITE_COGNITO_CLIENT_ID: example-client-id
+          VITE_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+        run: |
+          npx vitest run src/pages/GitHubAnalytics.test.jsx
+          npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: node .pictures/shoot.mjs
+      - name: Hand over
+        run: |
+          mkdir out && cp *.png summary.json out/ && cd out
+          git init -q -b analytics-pictures-out
+          git config user.name pictures && git config user.email pictures@example.invalid
+          git add . && git commit -qm pictures
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" analytics-pictures-out
