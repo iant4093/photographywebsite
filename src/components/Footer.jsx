@@ -1,4 +1,7 @@
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { isOnionAddress, ONION_ADDRESS } from '../utils/onionAddress'
+import { copyText } from '../utils/share'
 import './LegalPage.css'
 import './Footer.css'
 
@@ -18,7 +21,49 @@ function PolicyLinks() {
     )
 }
 
-function ContactLinks() {
+function OnionLink({ address }) {
+    const [status, setStatus] = useState('')
+    const resetRef = useRef(null)
+
+    useEffect(() => () => window.clearTimeout(resetRef.current), [])
+
+    const handleCopy = async () => {
+        window.clearTimeout(resetRef.current)
+        try {
+            await copyText(`http://${address}`)
+            setStatus('Copied')
+        } catch {
+            setStatus('Couldn’t copy')
+        }
+        resetRef.current = window.setTimeout(() => setStatus(''), 2200)
+    }
+
+    return (
+        <span className="linen-closing-onion">
+            <a href={`http://${address}`} rel="noopener noreferrer" title={`${address} (opens in Tor Browser)`} aria-label={`Onion site for Tor Browser: ${address}`}>
+                <svg fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 4.5C11.4 7.4 4.5 9 4.5 14.3c0 4 3.3 6.4 7.5 6.4s7.5-2.4 7.5-6.4C19.5 9 12.6 7.4 12 4.5Z" />
+                    <path d="M12 8.8c-2.3 1.9-3.5 3.5-3.5 5.7 0 2.5 1.4 4.7 3.5 6.2 2.1-1.5 3.5-3.7 3.5-6.2 0-2.2-1.2-3.8-3.5-5.7Z" />
+                    <path d="M12 4.5c0-1.4-.7-2.3-1.8-2.9M12 4.5c0-1.4.7-2.3 1.8-2.9M12 20.7v2" />
+                </svg>
+                {address.slice(0, 8)}….onion
+            </a>
+            <button type="button" onClick={handleCopy} title="Copy the onion address" aria-label="Copy the onion address">
+                <svg fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                    {status === 'Copied' ? <path d="m4 12.5 5 5L20 6.5" /> : (
+                        <>
+                            <rect x="9" y="9" width="11" height="11" rx="1.5" />
+                            <path d="M5.5 15H4.8A.8.8 0 0 1 4 14.2V4.8A.8.8 0 0 1 4.8 4h9.4a.8.8 0 0 1 .8.8v.7" />
+                        </>
+                    )}
+                </svg>
+            </button>
+            <span className="linen-closing-onion-status" role="status">{status}</span>
+        </span>
+    )
+}
+
+function ContactLinks({ onion }) {
     return (
         <nav className="linen-closing-contact" aria-label="Contact and social links">
             <Link to="/contact">
@@ -40,11 +85,12 @@ function ContactLinks() {
                 </svg>
                 Source Code
             </a>
+            {isOnionAddress(onion) ? <OnionLink address={onion} /> : null}
         </nav>
     )
 }
 
-function Footer({ editorial = true }) {
+function Footer({ editorial = true, onion = ONION_ADDRESS }) {
     const year = new Date().getFullYear()
 
     return (
@@ -76,7 +122,7 @@ function Footer({ editorial = true }) {
                         {editorial ? `© ${year} — Photography archive` : `© ${year} Ian Truong`}
                     </p>
                     <PolicyLinks />
-                    <ContactLinks />
+                    <ContactLinks onion={onion} />
                 </div>
             </div>
         </footer>

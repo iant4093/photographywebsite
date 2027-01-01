@@ -1,0 +1,6 @@
+.linen-site .onion-all { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--color-amber-dark); }
+.linen-site .shooting-calendar-day { display: none; scroll-margin-top: 50vh; }
+.linen-site .shooting-calendar-day:target { display: block; }
+.linen-site .shooting-calendar-day:target ~ .onion-hint { display: none; }
+.linen-site .shooting-calendar-day a { grid-template-columns: minmax(0, 1fr); }
+.linen-site .photo-stats-timeline-progressive-image { height: 100%; }

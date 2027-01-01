@@ -1,0 +1,67 @@
+/* Only what this site does differently: links and CSS in place of scripts. */
+html { scrollbar-color: var(--color-amber-dark) var(--color-cream-dark); scroll-behavior: smooth; scroll-padding-top: 6rem; scrollbar-gutter: auto; }
+html[data-theme="dark"] { color-scheme: dark; }
+body { margin: 0; }
+:is(a, summary, label[for]) { cursor: pointer; }
+
+/* Both icons are on the page. The one for the other theme shows. */
+.onion-to-light, html[data-theme="dark"] .onion-to-dark { display: none; }
+html[data-theme="dark"] .onion-to-light { display: block; }
+
+/* The hover menus open with the pointer or the keyboard. */
+@media (hover: hover) {
+  .linen-site .linen-nav-dropdown:is(:hover, :focus-within) .linen-nav-dropdown-panel {
+    visibility: visible; opacity: 1; transform: translate(-50%, 0);
+    transition: opacity 460ms cubic-bezier(.42, 0, .45, 1), transform 460ms cubic-bezier(.42, 0, .45, 1), visibility 0s;
+  }
+}
+.linen-site .linen-desktop-links .linen-nav-dropdown:hover > a::after { right: 0; }
+
+/* The phone menu is a checkbox with a label. */
+.linen-site .linen-menu { visibility: hidden; opacity: 0; transition: opacity .3s, visibility .3s; }
+.linen-menu-toggle span { transition: transform .3s, opacity .3s; }
+#menu:checked ~ .linen-menu { visibility: visible; opacity: 1; }
+#menu:checked ~ .linen-nav .linen-menu-toggle span:nth-child(1) { transform: translateY(8px) rotate(45deg); }
+#menu:checked ~ .linen-nav .linen-menu-toggle span:nth-child(2) { opacity: 0; }
+#menu:checked ~ .linen-nav .linen-menu-toggle span:nth-child(3) { transform: translateY(-8px) rotate(-45deg); }
+#menu:focus-visible ~ .linen-nav .linen-menu-toggle { outline: 2px solid var(--color-amber-dark); outline-offset: 3px; }
+@media (min-width: 1080px) { #menu { display: none; } .linen-site .linen-menu { display: none; } }
+@media (max-width: 400px) { .linen-brand-cluster { gap: .5rem; } .linen-nav-inner { padding-inline: 1rem !important; } }
+
+/* Menus of links, in place of the scripted ones. */
+.onion-menu { position: relative; }
+.onion-menu > summary { list-style: none; }
+.onion-menu > summary::-webkit-details-marker { display: none; }
+.onion-menu > .site-select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; }
+.onion-menu[open] > summary .site-select-chevron { transform: rotate(180deg); }
+.onion-menu > .site-select-menu { position: absolute; visibility: visible; opacity: 1; transform: none; top: calc(100% + .4rem); right: 0; z-index: 45; min-width: 100%; width: max-content; max-width: 80vw; max-height: 22rem; }
+.site-select-option:hover { background: var(--color-cream-dark); }
+.site-select-option[aria-current] { color: var(--color-amber-dark); font-weight: 600; }
+.site-select-option small { color: var(--color-warm-gray); }
+.onion-sort .site-select-control { width: 100%; }
+.linen-site .linen-section-heading-no-index > .onion-sort { grid-column: 3; }
+
+/* Rows slide sideways by themselves. Scripts only add the arrows. */
+.onion-row { align-items: stretch; mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); scroll-padding-inline: 2rem; scrollbar-width: thin; scrollbar-color: var(--color-warm-border) transparent; }
+.onion-row-box { position: relative; }
+.onion-row-arrow { position: absolute; top: calc(50% - 1.4rem); z-index: 20; display: none; place-items: center; width: 2.75rem; height: 2.75rem; border: 1px solid var(--color-warm-border); border-radius: 999px; background: var(--color-cream); box-shadow: var(--shadow-warm-lg); cursor: pointer; opacity: 0; transition: opacity .3s; }
+.onion-row-arrow:hover { color: var(--color-amber-dark); }
+@media (hover: hover) and (min-width: 768px) { .onion-row-arrow { display: grid; } .onion-row-box:hover .onion-row-arrow:not([hidden]), .onion-row-arrow:focus-visible { opacity: 1; } }
+.onion-more { display: grid; place-content: center; justify-items: center; gap: .75rem; width: 11rem; border: 1px solid var(--color-warm-border); color: var(--color-warm-gray); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; text-align: center; transition: color .2s, border-color .2s; }
+.onion-more:hover { color: var(--color-charcoal); border-color: var(--color-charcoal); }
+.onion-film-count { position: absolute; top: -.25rem; right: -.25rem; width: 1.25rem; height: 1.25rem; }
+.onion-pending { display: grid; place-items: center; min-height: 8rem; background: var(--color-cream-dark); color: var(--color-warm-gray); font-size: .75rem; }
+
+/* The moving covers pause under the pointer, so they are easy to pick. */
+.floating-lane { mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent); }
+.linen-site .floating-print-wall:hover .floating-loop-track { animation-play-state: paused; }
+.linen-site .home-hero-media, .linen-site .video-hero-media { height: 100%; margin-top: 0; }
+
+.onion-pager { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: 2.5rem; font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; }
+.onion-pager > * { min-width: 2.75rem; padding: .85rem 1rem; text-align: center; }
+.onion-pager a { border: 1px solid var(--color-warm-border); transition: color .2s, background-color .2s; }
+.onion-pager a[rel] { border-color: var(--color-charcoal); }
+.onion-pager a:is(:hover, [aria-current]) { color: var(--color-cream); background: var(--color-charcoal); border-color: var(--color-charcoal); }
+.onion-error { min-height: 70vh; padding-top: 74px; }
+.linen-site .pt-page { padding-top: 104px; }
+.onion-hint { margin-top: 0; }

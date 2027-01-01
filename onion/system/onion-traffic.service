@@ -1,0 +1,29 @@
+[Unit]
+Description=Count what this server sent, and stop Tor at the monthly limit
+
+[Service]
+Type=oneshot
+User=onion
+WorkingDirectory=/opt/onion/current/onion
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m onion_site.traffic
+# Runs with full rights, whatever happened above. A count that fails also stops Tor.
+ExecStopPost=+/bin/sh -c 'if [ "$SERVICE_RESULT" = success ] && [ ! -e /var/lib/onion/site-off ]; then exec systemctl start --no-block tor@default; else exec systemctl stop --no-block tor@default; fi'
+TimeoutStartSec=1min
+MemoryMax=100M
+ReadWritePaths=/var/lib/onion
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+# The onion address's secret key. Nothing here may even see that folder.
+InaccessiblePaths=-/var/lib/tor

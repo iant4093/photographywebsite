@@ -1,0 +1,3 @@
+.section-stats-lightbox { visibility: hidden; opacity: 0; transition: opacity .2s; }
+.section-stats-lightbox:target { visibility: visible; opacity: 1; }
+.linen-site .section-photo-actions > .linen-theme-toggle { display: inline-flex; }

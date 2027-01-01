@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for new public albums every half hour
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*:05,35
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

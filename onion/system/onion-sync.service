@@ -1,0 +1,30 @@
+[Unit]
+Description=Copy new public albums and rebuild the onion site's pages
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=onion
+WorkingDirectory=/opt/onion/current/onion
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m onion_site sync
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=600M
+ReadWritePaths=/var/lib/onion
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+# The onion address's secret key. Nothing here may even see that folder.
+InaccessiblePaths=-/var/lib/tor

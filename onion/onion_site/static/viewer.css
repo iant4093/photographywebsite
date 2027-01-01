@@ -1,0 +1,21 @@
+html:has(.onion-bare) { overflow: hidden; }
+.onion-bare .linen-site { min-height: 100vh; background: #2c2926; }
+.linen-lightbox { z-index: 10; background: #2c2926; }
+.onion-close { top: 1rem; right: 1rem; z-index: 11; }
+/* The photo is as large as its box allows, and keeps that space while it loads. */
+.linen-lightbox-media { container-type: size; }
+.linen-lightbox-photo { width: min(100cqw, calc(100cqh * var(--ratio))); height: auto; aspect-ratio: var(--ratio); }
+.linen-lightbox video { width: 100%; height: 100%; object-fit: contain; }
+.linen-lightbox :is(.linen-lightbox-previous, .linen-lightbox-next) { transform: translateY(-50%); }
+.onion-menu--up > .site-select-menu { top: auto; bottom: calc(100% + .5rem); right: auto; left: 50%; transform: translateX(-50%); min-width: 12rem; color: var(--color-charcoal); }
+.onion-menu--up > .onion-pill { cursor: pointer; }
+.onion-transcript { width: min(30rem, 80vw); padding: 1rem; white-space: pre-wrap; }
+@media (max-width: 720px), (orientation: landscape) and (max-height: 600px) and (max-width: 1024px) {
+  .onion-bare .linen-lightbox-action-buttons { flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 7.5rem); }
+  .onion-bare .linen-lightbox .linen-lightbox-actions { flex-direction: column; }
+  .onion-bare .linen-lightbox .linen-lightbox-actions .onion-pill { width: auto; height: 2.75rem; padding-inline: .9rem; font-size: .8rem; }
+  .onion-bare .linen-lightbox .linen-lightbox-actions .site-select-option { width: auto; height: auto; min-height: 2.9rem; padding: .55rem .7rem; }
+  .onion-bare .linen-lightbox .linen-lightbox-actions :is(.linen-lightbox-download, .site-select-option) > span { display: inline; }
+  .onion-bare .linen-lightbox .linen-lightbox-actions .linen-lightbox-print { width: 2.75rem; padding: .5rem; }
+  .onion-bare .linen-lightbox :is(.linen-lightbox-previous, .linen-lightbox-next) { transform: none; }
+}

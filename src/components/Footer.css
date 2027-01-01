@@ -111,6 +111,46 @@
     flex-shrink: 0;
 }
 
+.linen-closing-onion {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.linen-closing-contact:has(.linen-closing-onion) {
+    justify-content: flex-end;
+    gap: 14px;
+}
+
+.linen-closing-onion button {
+    display: inline-flex;
+    /* Room to press, with no change to the row's height. */
+    margin-block: -5px;
+    padding: 5px;
+    color: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.linen-closing-onion button:hover {
+    color: var(--color-amber-dark);
+}
+
+.linen-closing-onion button svg {
+    width: 12px;
+    height: 12px;
+}
+
+.linen-closing-onion-status {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 5px);
+    white-space: nowrap;
+    color: var(--color-amber-dark);
+}
+
 .linen-closing-bottom a,
 .linen-closing-back {
     transition: color 200ms ease;
@@ -124,6 +164,20 @@
 .linen-compact-footer .linen-closing-bottom {
     border-top: 0;
     padding-block: 32px;
+}
+
+/* With the onion address in it, the row needs its second line a little sooner. */
+@media (max-width: 1260px) {
+    .linen-closing-bottom:has(.linen-closing-onion) {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+    }
+
+    .linen-site .linen-closing-bottom:has(.linen-closing-onion) .linen-closing-policies {
+        order: 3;
+        width: 100%;
+    }
 }
 
 @media (max-width: 1000px) {
@@ -178,6 +232,11 @@
         margin: 0;
         justify-content: center;
         gap: 23px;
+    }
+
+    .linen-closing-contact:has(.linen-closing-onion) {
+        justify-content: center;
+        gap: 14px 23px;
     }
 
     .linen-closing-contact svg {
