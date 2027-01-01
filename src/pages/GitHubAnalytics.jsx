@@ -18,6 +18,14 @@ const REPOSITORIES = [
     { name: 'TruongStream', label: 'TruongStream' },
     { name: 'TruongPhoto', label: 'TruongPhoto' },
     { name: 'TruongSync', label: 'TruongSync' },
+    { name: 'TruongClips', label: 'TruongClips' },
+    { name: 'TruongChat', label: 'TruongChat' },
+    { name: 'TruongFiles', label: 'TruongFiles' },
+    { name: 'TruongCode', label: 'TruongCode' },
+    { name: 'TruongRadar', label: 'TruongRadar' },
+    { name: 'TruongLauncher', label: 'TruongLauncher' },
+    { name: 'TruongRoom', label: 'TruongRoom' },
+    { name: 'TruongPlusPlus', label: 'TruongPlusPlus' },
 ]
 const ALL_REPOS = 'all'
 const REPO_OPTIONS = [

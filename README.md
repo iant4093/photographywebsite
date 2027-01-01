@@ -95,7 +95,7 @@ The frontend is a React single-page app served through CloudFront. The API is a 
 - Passkey sign-in (Face ID, Touch ID or a device PIN), with password plus authenticator code as the backup
 - Direct browser-to-S3 uploads, album management, gallery ordering, scheduled publishing and a Recently Deleted bin with automatic purge
 - Videos page hero reel generated server-side with ffmpeg
-- Dashboards for AWS cost (including per-album storage and bandwidth), analytics with Core Web Vitals, site health, and the audit log. GitHub Analytics covers the website, TruongCam, TruongNoiser, TruongScaler, TruongFlix, TruongCleaner, TruongPaper, TruongStream, TruongPhoto, and TruongSync individually and in an All repos view.
+- Dashboards for AWS cost (including per-album storage and bandwidth), analytics with Core Web Vitals, site health, and the audit log. GitHub Analytics covers the website and 17 apps, individually and in an All repos view.
 
 **Tools**
 

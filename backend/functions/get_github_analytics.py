@@ -10,6 +10,7 @@ from auth_helpers import require_admin
 from front_door import verify_front_door_request
 from github_analytics import (
     OWNER,
+    REFRESH_BATCHES,
     REPOSITORIES,
     load_cached_report,
     refresh_slot,
@@ -22,19 +23,21 @@ from response_helpers import error_response, json_response
 logger = logging.getLogger("photography_api.github_analytics_api")
 logger.setLevel(logging.INFO)
 ALL_REPOSITORIES = "all"
+# One hour past a repository's regular turn.
+STALE_AFTER = dt.timedelta(hours=REFRESH_BATCHES + 1)
 
 
 def _cache_status(report):
     try:
         generated = dt.datetime.fromisoformat(report["generatedAt"].replace("Z", "+00:00"))
-        return "fresh" if dt.datetime.now(dt.timezone.utc) - generated <= dt.timedelta(hours=3) else "stale"
+        return "fresh" if dt.datetime.now(dt.timezone.utc) - generated <= STALE_AFTER else "stale"
     except (KeyError, TypeError, ValueError):
         return "stale"
 
 
 def _next_refresh(repository):
     next_slot = refresh_slot(dt.datetime.now(dt.timezone.utc)) + dt.timedelta(hours=1)
-    if repository != ALL_REPOSITORIES and repository not in repositories_for_refresh(next_slot):
+    while repository != ALL_REPOSITORIES and repository not in repositories_for_refresh(next_slot):
         next_slot += dt.timedelta(hours=1)
     return next_slot.isoformat().replace("+00:00", "Z")
 
