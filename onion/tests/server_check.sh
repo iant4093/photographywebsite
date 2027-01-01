@@ -95,6 +95,11 @@ expect "$full" 503 'Busy right now'
 expect /zip/smith-rock.zip 503 'Busy right now'
 sudo rm /var/lib/onion/downloads-off
 sudo runuser -u onion -- test ! -r /var/lib/tor
+# Tor accepts the settings of the dashboard's check. Nothing connects to Tor's network here.
+sudo runuser -u onion -- sh -c 'cd /opt/onion/current/onion && PYTHONDONTWRITEBYTECODE=1 python3 -c "
+import subprocess
+from onion_site import config, report
+subprocess.run([*report.tor_command(config.DATA / \"checker\"), \"--verify-config\"], check=True)"' | grep 'Configuration was valid' > /dev/null
 
 # The monthly stop. Sent data is counted on a real network connection, sent by
 # Tor's own account, so it covers what Tor sends and not only what nginx serves.

@@ -28,6 +28,7 @@ BOOTSTRAP = (ROOT / "ops" / "ci_bootstrap_template.yaml").read_text(encoding="ut
 BASELINE = json.loads((ROOT / "ops" / "frontend_cloudfront_baseline.json").read_text(encoding="utf-8"))
 SHA = "a" * 40
 ACCOUNT = "0" * 32
+SIGN_IN = {"user_pool_id": "us-west-2_TestPool", "client_id": "testclient1"}
 TOKEN = "T" * 40
 
 CONFIG = """
@@ -304,7 +305,7 @@ class DeployTests(unittest.TestCase):
 
         base = {"PATH": "/bin", "AWS_SECRET_ACCESS_KEY": "aws", "AWS_SESSION_TOKEN": "aws", "HOME": "/h"}
         with mock.patch.dict(release.os.environ, base, clear=True):
-            code = release.deploy(self.release, self.wrangler, SHA, ACCOUNT, client_factory=factory, run=run, emit=emitted.append)
+            code = release.deploy(self.release, self.wrangler, SHA, ACCOUNT, **SIGN_IN, client_factory=factory, run=run, emit=emitted.append)
         self.assertEqual(code, 0)
         self.assertEqual(emitted, ["Uploaded with [redacted]\n"])
         self.assertFalse(any(TOKEN in line for line in emitted))
@@ -315,6 +316,8 @@ class DeployTests(unittest.TestCase):
         self.assertEqual(command[1:4], ["deploy", "--config", "wrangler.json"])
         self.assertIn(f"RELEASE_SHA:{SHA}", command)
         self.assertIn(f"ARTIFACT_SHA256:{self.digest}", command)
+        self.assertIn("COGNITO_ISSUER:https://cognito-idp.us-west-2.amazonaws.com/us-west-2_TestPool", command)
+        self.assertIn("COGNITO_CLIENT_ID:testclient1", command)
         self.assertNotIn(TOKEN, " ".join(command))
         env = kwargs["env"]
         self.assertEqual(env["CLOUDFLARE_API_TOKEN"], TOKEN)
@@ -327,38 +330,42 @@ class DeployTests(unittest.TestCase):
             ({"release_sha": "abc"}, "exact"),
             ({"account_id": "acct"}, "32-character"),
             ({"wrangler": Path(self.folder.name) / "missing"}, "Wrangler executable"),
+            ({"user_pool_id": ""}, "Cognito"),
+            ({"client_id": "two words"}, "Cognito"),
         ]
         factory, _ = self.secrets()
         for overrides, message in cases:
-            arguments = {"release_sha": SHA, "account_id": ACCOUNT, "wrangler": self.wrangler, **overrides}
+            arguments = {"release_sha": SHA, "account_id": ACCOUNT, "wrangler": self.wrangler, **SIGN_IN, **overrides}
             with self.subTest(message=message), self.assertRaisesRegex(release.ReleaseError, message):
                 release.deploy(self.release, arguments["wrangler"], arguments["release_sha"], arguments["account_id"],
+                               user_pool_id=arguments["user_pool_id"], client_id=arguments["client_id"],
                                client_factory=factory, run=mock.Mock(), emit=mock.Mock())
         for factory, message in [(self.secrets(error=RuntimeError("arn:secret:leak"))[0], "could not be read"),
                                  (self.secrets(value="two words")[0], "single API token"),
                                  (self.secrets(value=None)[0], "single API token")]:
             with self.subTest(message=message):
                 with self.assertRaises(release.ReleaseError) as raised:
-                    release.deploy(self.release, self.wrangler, SHA, ACCOUNT, client_factory=factory, run=mock.Mock(), emit=mock.Mock())
+                    release.deploy(self.release, self.wrangler, SHA, ACCOUNT, **SIGN_IN, client_factory=factory, run=mock.Mock(), emit=mock.Mock())
                 self.assertIn(message, str(raised.exception))
                 self.assertNotIn("leak", str(raised.exception))
 
     def test_deploy_reports_wrangler_failure_timeout_and_staging_mismatch(self):
         factory, _ = self.secrets()
         failed = mock.Mock(return_value=subprocess.CompletedProcess([], 1))
-        self.assertEqual(release.deploy(self.release, self.wrangler, SHA, ACCOUNT, client_factory=factory, run=failed, emit=mock.Mock()), 1)
+        self.assertEqual(release.deploy(self.release, self.wrangler, SHA, ACCOUNT, **SIGN_IN, client_factory=factory, run=failed, emit=mock.Mock()), 1)
         timeout = mock.Mock(side_effect=subprocess.TimeoutExpired("wrangler", 600))
         with self.assertRaisesRegex(release.ReleaseError, "timed out"):
-            release.deploy(self.release, self.wrangler, SHA, ACCOUNT, client_factory=factory, run=timeout, emit=mock.Mock())
+            release.deploy(self.release, self.wrangler, SHA, ACCOUNT, **SIGN_IN, client_factory=factory, run=timeout, emit=mock.Mock())
         with mock.patch.object(release, "artifact_digest", side_effect=[self.digest, "different"]), \
                 self.assertRaisesRegex(release.ReleaseError, "staged deploy files"):
-            release.deploy(self.release, self.wrangler, SHA, ACCOUNT, client_factory=factory, run=failed, emit=mock.Mock())
+            release.deploy(self.release, self.wrangler, SHA, ACCOUNT, **SIGN_IN, client_factory=factory, run=failed, emit=mock.Mock())
 
     def test_cli_deploy_reads_account_from_environment_and_default_client(self):
         factory, _ = self.secrets()
         run = mock.Mock(return_value=subprocess.CompletedProcess([], 0))
         with mock.patch.object(release, "client", factory), mock.patch.object(release.subprocess, "run", run), \
-                mock.patch.dict(release.os.environ, {"CLOUDFLARE_ACCOUNT_ID": ACCOUNT}), \
+                mock.patch.dict(release.os.environ, {"CLOUDFLARE_ACCOUNT_ID": ACCOUNT, "COGNITO_USER_POOL_ID": SIGN_IN["user_pool_id"],
+                                                       "COGNITO_CLIENT_ID": SIGN_IN["client_id"]}), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = release.main(["deploy", "--release", str(self.release), "--wrangler", str(self.wrangler), "--release-sha", SHA])
         self.assertEqual(code, 0)
@@ -738,6 +745,9 @@ class WorkflowContractTests(unittest.TestCase):
             self.assertIn(metric, vitest)
 
     def test_production_deploys_the_attested_worker_before_the_frontend(self):
+        for workflow in (PRODUCTION, MANUAL):
+            self.assertIn("COGNITO_USER_POOL_ID: ${{ vars.VITE_COGNITO_USER_POOL_ID }}", self.job(workflow, "multiplayer-deploy"))
+            self.assertIn("COGNITO_CLIENT_ID: ${{ vars.VITE_COGNITO_CLIENT_ID }}", self.job(workflow, "multiplayer-deploy"))
         job = self.job(PRODUCTION, "multiplayer-deploy")
         self.assertIn("needs: attest", job)
         self.assertIn("if: vars.VITE_MULTIPLAYER_URL != ''", job)

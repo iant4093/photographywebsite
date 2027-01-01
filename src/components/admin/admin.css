@@ -266,6 +266,9 @@ html[data-theme="dark"] .admin-button.is-danger { color: #1b1310; }
 
 /* Cards and panels */
 .admin-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr)); gap: 1rem; }
+/* Four tiles: one row, or two by two, and never three with a gap under them. */
+.admin-stats.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 74rem) { .admin-stats.is-four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 
 .admin-stat,
 .admin-panel {

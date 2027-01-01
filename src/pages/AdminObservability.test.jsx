@@ -46,6 +46,9 @@ describe('admin observability modules', () => {
     expect(screen.getByText(/^Healthy · Checked/)).toBeInTheDocument()
     expect(screen.getByText('3 / 3')).toBeInTheDocument()
     expect(screen.getByText('17')).toBeInTheDocument()
+    const tiles = screen.getByRole('region', { name: 'Site health summary' })
+    expect(tiles.children).toHaveLength(4)
+    expect(tiles).not.toHaveTextContent('can’t be read')
     expect(screen.getByText('Public website')).toBeInTheDocument()
     expect(screen.getByText('API Server Error')).toBeInTheDocument()
     expect(screen.getByText('42 ms')).toBeInTheDocument()
@@ -56,10 +59,11 @@ describe('admin observability modules', () => {
   })
 
   it('keeps the last health report when a refresh fails and shows alarm errors', async () => {
-    api.fetchSiteHealth.mockResolvedValueOnce({ ...HEALTH, alarms: [], alarmError: 'Alarm states unavailable.' })
+    api.fetchSiteHealth.mockResolvedValueOnce({ ...HEALTH, summary: { ...HEALTH.summary, unknownAlarms: 2 }, alarms: [], alarmError: 'Alarm states unavailable.' })
     render(<MemoryRouter><SiteHealth /></MemoryRouter>)
     expect(await screen.findByText('Alarm states unavailable.')).toBeInTheDocument()
     expect(screen.queryByText('No alarms.')).toBeNull()
+    expect(screen.getByText('2 can’t be read right now')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled())
     api.fetchSiteHealth.mockRejectedValueOnce(new Error('Health service unavailable'))
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
