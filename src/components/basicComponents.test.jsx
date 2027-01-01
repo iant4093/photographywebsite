@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -76,23 +76,40 @@ describe('small presentational and routing components', () => {
     }
   })
 
-  it('links the onion address after the source code and copies it from the keyboard', async () => {
+  it('opens the onion address from a plain link after the source code', async () => {
     const address = `${'sample'.repeat(9)}ab.onion`
     const writeText = vi.fn().mockResolvedValueOnce().mockRejectedValueOnce(new Error('blocked'))
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     routed(<Footer onion={address} />)
-    const link = screen.getByRole('link', { name: `Onion site for Tor Browser: ${address}` })
-    expect(link).toHaveAttribute('href', `http://${address}`)
-    expect(link).toHaveTextContent('samplesa….onion')
-    expect(screen.getByRole('link', { name: 'Source Code' }).compareDocumentPosition(link)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-    const button = screen.getByRole('button', { name: 'Copy the onion address' })
-    button.focus()
-    expect(button).toHaveFocus()
-    fireEvent.click(button)
+    const trigger = screen.getByRole('button', { name: 'Onion' })
+    const source = screen.getByRole('link', { name: 'Source Code' })
+    expect(source.compareDocumentPosition(trigger)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText(address)).not.toBeInTheDocument()
+
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(address)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', `http://${address}`)
+    const copy = screen.getByRole('button', { name: 'Copy' })
+    fireEvent.pointerDown(copy)
+    fireEvent.click(copy)
     expect(await screen.findByText('Copied')).toBeInTheDocument()
     expect(writeText).toHaveBeenCalledWith(`http://${address}`)
-    fireEvent.click(button)
+    fireEvent.click(copy)
     expect(await screen.findByText('Couldn’t copy')).toBeInTheDocument()
+
+    copy.focus()
+    fireEvent.keyDown(copy, { key: 'Escape' })
+    expect(screen.queryByText(address)).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+
+    for (const leave of [() => fireEvent.pointerDown(document.body), () => source.focus(), () => fireEvent.click(trigger)]) {
+      fireEvent.click(trigger)
+      expect(screen.getByText(address)).toBeInTheDocument()
+      act(leave)
+      expect(screen.queryByText(address)).not.toBeInTheDocument()
+    }
     delete navigator.clipboard
   })
 
