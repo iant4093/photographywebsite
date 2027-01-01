@@ -1,0 +1,59 @@
+#!/bin/bash
+# The owner's command on the server: sudo onion <command>
+set -euo pipefail
+
+KEYS=/var/lib/tor/photography
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Run it with sudo: sudo onion ${*:-help}" >&2
+  exit 1
+fi
+
+site() {
+  cd /opt/onion/current/onion
+  runuser -u onion -- env PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m onion_site "$@"
+}
+
+case "${1:-help}" in
+  address) cat "$KEYS/hostname" ;;
+  status) site status ;;
+  full-quality) site "$@" ;;
+  sync) systemctl start --no-block onion-sync.service; echo "Started. Look with: sudo onion status" ;;
+  update) systemctl start --no-block onion-update.service; echo "Started. Look with: sudo onion status" ;;
+  logs) journalctl --no-pager -n 60 -u onion-web -u onion-sync -u onion-update -u tor@default ;;
+  show-key)
+    echo "This is the secret key of your onion address. Anyone who has it can pose as your site."
+    echo "Put it in your password manager. Don't send it to anyone, Claude included."
+    read -r -p "Type show to see it: " answer
+    [[ "$answer" == show ]] || exit 1
+    base64 -w 0 "$KEYS/hs_ed25519_secret_key"
+    echo
+    ;;
+  restore-key)
+    read -r -s -p "Paste the saved key, then press Enter: " saved
+    echo
+    folder="$(mktemp -d)"
+    trap 'rm -rf -- "${folder:?}"' EXIT
+    printf '%s' "$saved" | base64 -d > "$folder/key"
+    [[ "$(stat -c %s "$folder/key")" == 96 ]] || { echo "That isn't a whole key. Nothing changed." >&2; exit 1; }
+    systemctl stop tor@default
+    install -o debian-tor -g debian-tor -m 600 "$folder/key" "$KEYS/hs_ed25519_secret_key"
+    rm -f "$KEYS/hostname" "$KEYS/hs_ed25519_public_key"
+    systemctl start tor@default
+    sleep 3
+    cat "$KEYS/hostname"
+    ;;
+  *)
+    cat <<'HELP'
+sudo onion address            show the onion address
+sudo onion status             show copies, limits, disk and version
+sudo onion full-quality       measure the full-quality files still to copy
+sudo onion full-quality 80    allow up to 80 GB of them a month (0 turns it off)
+sudo onion sync               look for new albums now
+sudo onion update             look for a new version now
+sudo onion logs               show recent messages
+sudo onion show-key           show the address's secret key, to back it up
+sudo onion restore-key        use a backed-up key on a new server
+HELP
+    ;;
+esac

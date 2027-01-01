@@ -1,0 +1,29 @@
+[Unit]
+Description=Install the newest onion site version that passed its checks
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=onion
+WorkingDirectory=/opt/onion/current/onion
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -m onion_site update
+TimeoutStartSec=2h
+Nice=5
+MemoryMax=600M
+ReadWritePaths=/var/lib/onion /opt/onion
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+# The onion address's secret key. Nothing here may even see that folder.
+InaccessiblePaths=-/var/lib/tor
