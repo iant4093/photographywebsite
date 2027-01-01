@@ -154,7 +154,8 @@ class Source:
             if expected > self.remaining(kind) or not self.remaining(kind):
                 raise CopyLimit(kind)
             # Cleaning makes a second copy, so leave room for both.
-            if shutil.disk_usage(config.DATA).free - 2 * expected < config.DISK_RESERVE:
+            disk = shutil.disk_usage(config.DATA)
+            if disk.free - 2 * expected < min(config.DISK_RESERVE, disk.total // 10):
                 raise CopyLimit("disk")
             try:
                 with open(destination, "wb") as output:

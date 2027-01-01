@@ -136,6 +136,18 @@ class LimitTest(SiteCase):
             self.assertIn("Not copied yet", "".join(page.read_text() for page in (self.data / "current" / "www" / "album").rglob("*.html")))
             check.run()
 
+    def test_a_small_disk_keeps_a_tenth_free(self):
+        sizes = {"total": 20 * config.GB, "used": 0}
+        with mock.patch.object(config, "DISK_RESERVE", 15 * config.GB), mock.patch("onion_site.source.shutil.disk_usage") as usage:
+            usage.return_value = mock.Mock(**sizes, free=14 * config.GB)
+            sync.run()
+            copied = sum("file" in record for record in self.files().values())
+            self.assertGreater(copied, 0)
+            usage.return_value = mock.Mock(**sizes, free=1 * config.GB)
+            store.write_json("files.json", {})
+            sync.run()
+        self.assertEqual(sum("file" in record for record in self.files().values()), 0)
+
     def test_last_months_use_does_not_count(self):
         store.write_json("usage.json", {"month": "2020-01", "web": 10 ** 15, "full": 10 ** 15})
         self.assertEqual(Source().remaining("web"), config.WEB_COPY_LIMIT)
