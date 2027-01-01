@@ -1,0 +1,272 @@
+{
+ "photographywebsite": {
+  "commits": 891,
+  "30d": 64,
+  "loc": 281734,
+  "runs": {
+   "successRate": 96.7,
+   "successfulRuns": 29,
+   "completedRuns": 30,
+   "medianDurationSeconds": 598,
+   "latestConclusion": "success"
+  },
+  "weeks": 45,
+  "activity": "ready",
+  "bytes": 14497
+ },
+ "TruongCam": {
+  "commits": 21,
+  "30d": 11,
+  "loc": 73058,
+  "runs": {
+   "successRate": 93.3,
+   "successfulRuns": 28,
+   "completedRuns": 30,
+   "medianDurationSeconds": 60,
+   "latestConclusion": "success"
+  },
+  "weeks": 11,
+  "activity": "ready",
+  "bytes": 11874
+ },
+ "TruongNoiser": {
+  "commits": 15,
+  "30d": 13,
+  "loc": 64951,
+  "runs": {
+   "successRate": 93.3,
+   "successfulRuns": 28,
+   "completedRuns": 30,
+   "medianDurationSeconds": 53,
+   "latestConclusion": "success"
+  },
+  "weeks": 10,
+  "activity": "ready",
+  "bytes": 11947
+ },
+ "TruongScaler": {
+  "commits": 26,
+  "30d": 15,
+  "loc": 71294,
+  "runs": {
+   "successRate": 86.7,
+   "successfulRuns": 26,
+   "completedRuns": 30,
+   "medianDurationSeconds": 68,
+   "latestConclusion": "success"
+  },
+  "weeks": 10,
+  "activity": "ready",
+  "bytes": 11944
+ },
+ "TruongFlix": {
+  "commits": 688,
+  "30d": 415,
+  "loc": 222792,
+  "runs": {
+   "successRate": 80.0,
+   "successfulRuns": 24,
+   "completedRuns": 30,
+   "medianDurationSeconds": 76,
+   "latestConclusion": "success"
+  },
+  "weeks": 10,
+  "activity": "ready",
+  "bytes": 12370
+ },
+ "TruongCleaner": {
+  "commits": 158,
+  "30d": 23,
+  "loc": 43236,
+  "runs": {
+   "successRate": 86.7,
+   "successfulRuns": 26,
+   "completedRuns": 30,
+   "medianDurationSeconds": 394,
+   "latestConclusion": "success"
+  },
+  "weeks": 9,
+  "activity": "ready",
+  "bytes": 11452
+ },
+ "TruongPaper": {
+  "commits": 321,
+  "30d": 55,
+  "loc": 127497,
+  "runs": {
+   "successRate": 86.7,
+   "successfulRuns": 26,
+   "completedRuns": 30,
+   "medianDurationSeconds": 642,
+   "latestConclusion": "success"
+  },
+  "weeks": 8,
+  "activity": "ready",
+  "bytes": 12181
+ },
+ "TruongStream": {
+  "commits": 54,
+  "30d": 45,
+  "loc": 25669,
+  "runs": {
+   "successRate": 86.7,
+   "successfulRuns": 26,
+   "completedRuns": 30,
+   "medianDurationSeconds": 481,
+   "latestConclusion": "success"
+  },
+  "weeks": 7,
+  "activity": "ready",
+  "bytes": 11996
+ },
+ "TruongPhoto": {
+  "commits": 389,
+  "30d": 336,
+  "loc": 158905,
+  "runs": {
+   "successRate": 76.7,
+   "successfulRuns": 23,
+   "completedRuns": 30,
+   "medianDurationSeconds": 1510,
+   "latestConclusion": "success"
+  },
+  "weeks": 7,
+  "activity": "ready",
+  "bytes": 12036
+ },
+ "TruongSync": {
+  "commits": 73,
+  "30d": 53,
+  "loc": 41534,
+  "runs": {
+   "successRate": 96.7,
+   "successfulRuns": 29,
+   "completedRuns": 30,
+   "medianDurationSeconds": 84,
+   "latestConclusion": "success"
+  },
+  "weeks": 6,
+  "activity": "ready",
+  "bytes": 11953
+ },
+ "TruongClips": {
+  "commits": 148,
+  "30d": 132,
+  "loc": 92223,
+  "runs": {
+   "successRate": 90.0,
+   "successfulRuns": 27,
+   "completedRuns": 30,
+   "medianDurationSeconds": 631,
+   "latestConclusion": "success"
+  },
+  "weeks": 6,
+  "activity": "ready",
+  "bytes": 11747
+ },
+ "TruongChat": {
+  "commits": 29,
+  "30d": 29,
+  "loc": 83805,
+  "runs": {
+   "successRate": 86.7,
+   "successfulRuns": 26,
+   "completedRuns": 30,
+   "medianDurationSeconds": 468,
+   "latestConclusion": "success"
+  },
+  "weeks": 3,
+  "activity": "ready",
+  "bytes": 11367
+ },
+ "TruongFiles": {
+  "commits": 7,
+  "30d": 7,
+  "loc": 56063,
+  "runs": {
+   "successRate": 85.0,
+   "successfulRuns": 17,
+   "completedRuns": 20,
+   "medianDurationSeconds": 84,
+   "latestConclusion": "success"
+  },
+  "weeks": 1,
+  "activity": "ready",
+  "bytes": 10468
+ },
+ "TruongCode": {
+  "commits": 712,
+  "30d": 712,
+  "loc": 1447918,
+  "runs": {
+   "successRate": 90.0,
+   "successfulRuns": 27,
+   "completedRuns": 30,
+   "medianDurationSeconds": 3837,
+   "latestConclusion": "success"
+  },
+  "weeks": 3,
+  "activity": "ready",
+  "bytes": 12068
+ },
+ "TruongRadar": {
+  "commits": 76,
+  "30d": 76,
+  "loc": 11997,
+  "runs": {
+   "successRate": 93.3,
+   "successfulRuns": 28,
+   "completedRuns": 30,
+   "medianDurationSeconds": 93,
+   "latestConclusion": "success"
+  },
+  "weeks": 1,
+  "activity": "ready",
+  "bytes": 10927
+ },
+ "TruongLauncher": {
+  "commits": 41,
+  "30d": 41,
+  "loc": 14592,
+  "runs": {
+   "successRate": 93.3,
+   "successfulRuns": 28,
+   "completedRuns": 30,
+   "medianDurationSeconds": 461,
+   "latestConclusion": "success"
+  },
+  "weeks": 4,
+  "activity": "ready",
+  "bytes": 11290
+ },
+ "TruongRoom": {
+  "commits": 3,
+  "30d": 1,
+  "loc": 333784,
+  "runs": {
+   "successRate": 75.0,
+   "successfulRuns": 9,
+   "completedRuns": 12,
+   "medianDurationSeconds": 70,
+   "latestConclusion": "success"
+  },
+  "weeks": 5,
+  "activity": "ready",
+  "bytes": 8065
+ },
+ "TruongPlusPlus": {
+  "commits": 5,
+  "30d": 5,
+  "loc": 29673,
+  "runs": {
+   "successRate": 71.4,
+   "successfulRuns": 5,
+   "completedRuns": 7,
+   "medianDurationSeconds": 80,
+   "latestConclusion": "success"
+  },
+  "weeks": 1,
+  "activity": "ready",
+  "bytes": 6264
+ }
+}
