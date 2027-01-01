@@ -29,14 +29,18 @@ def ask(folder, address, path="/version.txt", wait=130):
     try:
         line.connect(f"{folder}/socks"); line.sendall(b"\x05\x01\x00"); line.recv(2)
         line.sendall(b"\x05\x01\x00\x03" + bytes([len(address)]) + address.encode() + struct.pack("!H", 80))
-        code = (line.recv(10) + b"??")[1]
+        head = line.recv(4); code = (head + b"??")[1]
+        rest = b""
+        if len(head) == 4:
+            size = {1: 4, 4: 16}.get(head[3]) or line.recv(1)[0]
+            while len(rest) < size + 2: rest += line.recv(size + 2 - len(rest))
         connected = round(time.monotonic() - begun, 1)
         if code: return f"{NAMES.get(code, hex(code))} after {connected} s"
         c = http.client.HTTPConnection(address, timeout=wait); c.sock = line
         c.request("GET", path); r = c.getresponse(); body = r.read()
         title = re.search(rb"<title>(.*?)</title>", body)
-        return f"connected {connected} s, HTTP {r.status}, {len(body)} bytes, done {time.monotonic()-begun:.1f} s, {title[1] if title else body[:60]}"
-    except OSError as error:
+        return f"reply {len(head) + len(rest)} bytes type {head[3]}, connected {connected} s, HTTP {r.status}, {len(body)} bytes, done {time.monotonic()-begun:.1f} s, {title[1] if title else body[:60]}"
+    except (OSError, http.client.HTTPException) as error:
         return f"{type(error).__name__} after {time.monotonic()-begun:.1f} s"
     finally: line.close()
 
