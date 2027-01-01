@@ -96,6 +96,7 @@ meter::-webkit-meter-optimum-value { background: var(--accent); }
 .calendar td { width: 1.05rem; min-width: 1.05rem; height: 1.05rem; padding: 0; background: var(--paper-deep); }
 .calendar .gone { background: none; }
 .calendar .l1 { background: #dcc9b0; } .calendar .l2 { background: #c09c74; } .calendar .l3 { background: #95683f; } .calendar .l4 { background: #5f3d22; }
+@media (prefers-color-scheme: dark) { .calendar .l1 { background: #5f3d22; } .calendar .l2 { background: #95683f; } .calendar .l3 { background: #c09c74; } .calendar .l4 { background: #dcc9b0; } }
 
 .search { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem; margin-bottom: 1.5rem; }
 label { display: block; font-size: .9rem; color: var(--ink-soft); }
