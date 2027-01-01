@@ -11,7 +11,7 @@ html:has(.onion-bare) { overflow: hidden; }
 .onion-menu--up > .onion-pill { cursor: pointer; }
 .onion-transcript { width: min(30rem, 80vw); padding: 1rem; white-space: pre-wrap; }
 @media (max-width: 720px), (orientation: landscape) and (max-height: 600px) and (max-width: 1024px) {
-  .onion-bare .linen-lightbox-action-buttons { flex-wrap: wrap; justify-content: center; }
+  .onion-bare .linen-lightbox-action-buttons { flex-wrap: wrap; justify-content: center; max-width: calc(100vw - 7.5rem); }
   .onion-bare .linen-lightbox .linen-lightbox-actions { flex-direction: column; }
   .onion-bare .linen-lightbox .linen-lightbox-actions .onion-pill { width: auto; height: 2.75rem; padding-inline: .9rem; font-size: .8rem; }
   .onion-bare .linen-lightbox .linen-lightbox-actions .site-select-option { width: auto; height: auto; min-height: 2.9rem; padding: .55rem .7rem; }

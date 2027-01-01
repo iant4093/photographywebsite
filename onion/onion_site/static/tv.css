@@ -9,3 +9,4 @@ html:has(.onion-bare) { overflow: hidden; }
 .tv-mode :is(.tv-top, .tv-transport) { animation: onion-rest .6s ease 4s forwards; }
 .tv-mode :is(.tv-top, .tv-transport):is(:hover, :focus-within) { animation: none; opacity: 1; }
 @keyframes onion-rest { to { opacity: .12; } }
+@media (max-width: 640px) { .tv-caption { bottom: 5.5rem; } }

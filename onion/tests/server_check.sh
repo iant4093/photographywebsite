@@ -74,7 +74,7 @@ grep -q '^HTTP/1.1 302' /tmp/theme
 grep -qi '^location: /album/smith-rock/2.$' /tmp/theme
 grep -qi '^set-cookie: theme=dark; Max-Age=31536000; Path=/; SameSite=Lax; HttpOnly' /tmp/theme
 [[ "$(curl -s -o /dev/null -w '%{redirect_url}' "$front/theme/light/search?q=a&sort=title")" == "$front/search?q=a&sort=title" ]]
-expect /theme/dark//elsewhere.example/ 404 'Page not found'
+[[ "$(curl -s -o /dev/null -w '%{redirect_url}' "$front/theme/dark//elsewhere.example/")" == "$front/elsewhere.example/" ]]
 for address in / '/search?q=geese' /stats /nothing-here; do
   dark="$(curl -s -b theme=dark "$front$address")"
   if ! grep -q '<html lang="en" data-theme="dark"' <<< "$dark" || grep -q 'data-theme="light"' <<< "$dark"; then
