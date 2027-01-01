@@ -64,6 +64,7 @@ class GitHubAnalyticsApiTests(unittest.TestCase):
         self.assertEqual(set(github_analytics.REPOSITORIES), {
             "photographywebsite", "TruongCam", "TruongNoiser", "TruongScaler",
             "TruongFlix", "TruongCleaner", "TruongPaper", "TruongStream", "TruongPhoto", "TruongSync",
+            "TruongClips", "TruongChat", "TruongFiles", "TruongCode", "TruongRadar", "TruongLauncher", "TruongRoom", "TruongPlusPlus",
         })
         for repository in github_analytics.REPOSITORIES:
             event = {**ADMIN_EVENT, "queryStringParameters": {"repo": repository}}
@@ -135,7 +136,18 @@ class GitHubAnalyticsApiTests(unittest.TestCase):
         with patch.object(get_github_analytics, "refresh_slot", return_value=current):
             self.assertEqual(get_github_analytics._next_refresh("all"), "2026-11-26T12:20:00Z")
             self.assertEqual(get_github_analytics._next_refresh("photographywebsite"), "2026-11-26T12:20:00Z")
-            self.assertEqual(get_github_analytics._next_refresh("TruongSync"), "2026-11-26T13:20:00Z")
+            waits = set()
+            for name in github_analytics.REPOSITORIES:
+                due = dt.datetime.fromisoformat(get_github_analytics._next_refresh(name))
+                self.assertIn(name, github_analytics.repositories_for_refresh(due))
+                waits.add((due - current).total_seconds() // 3600)
+            self.assertEqual(waits, {1, 2, 3})
+
+    def test_snapshots_stay_fresh_through_a_missed_hour(self):
+        now = dt.datetime.now(dt.timezone.utc)
+        for hours, status in ((3.5, "fresh"), (4.5, "stale")):
+            report = {"generatedAt": (now - dt.timedelta(hours=hours)).isoformat()}
+            self.assertEqual(get_github_analytics._cache_status(report), status)
 
 
 class GitHubAnalyticsCollectorTests(unittest.TestCase):
@@ -218,9 +230,9 @@ class GitHubAnalyticsCollectorTests(unittest.TestCase):
             ), self.assertRaises(github_analytics.ProviderContractError):
                 github_analytics._count_archive(sha, "TruongScaler")
 
-    def test_refresh_requires_the_exact_trusted_event_and_covers_both_batches(self):
+    def test_refresh_requires_the_exact_trusted_event_and_covers_every_batch(self):
         refreshed = []
-        for hour in (10, 11):
+        for hour in (10, 11, 12):
             slot = dt.datetime(2026, 11, 26, hour, 20, tzinfo=dt.timezone.utc)
             with patch.object(refresh_github_analytics, "refresh_slot", return_value=slot), patch.object(
                 refresh_github_analytics, "load_cached_report", return_value=sample_report()
@@ -233,7 +245,7 @@ class GitHubAnalyticsCollectorTests(unittest.TestCase):
             self.assertLessEqual(build.call_count * 8, 60)
             self.assertIn("photographywebsite", result["repositories"])
             refreshed.extend(result["repositories"])
-        self.assertCountEqual(refreshed, [*github_analytics.REPOSITORIES, "photographywebsite"])
+        self.assertCountEqual(refreshed, [*github_analytics.REPOSITORIES, "photographywebsite", "photographywebsite"])
         with self.assertRaises(ValueError):
             refresh_github_analytics.handler({"source": "untrusted"}, CONTEXT)
 
@@ -300,6 +312,20 @@ class GitHubAnalyticsCollectorTests(unittest.TestCase):
             self.assertEqual(github_analytics._source_area("src-tauri/src/main.rs", app), "Desktop App")
             self.assertEqual(github_analytics._source_area("crates/engine/src/lib.rs", app), "Desktop App")
             self.assertEqual(github_analytics._source_area("crates/engine/tests/source.rs", app), "Tests")
+        for app in ("TruongClips", "TruongChat", "TruongFiles", "TruongCode", "TruongLauncher"):
+            self.assertEqual(github_analytics._source_area("crates/core/src/lib.rs", app), "Desktop App" if app != "TruongCode" else "Terminal & Desktop App")
+        self.assertEqual(github_analytics._source_area("apps/desktop/src-tauri/src/main.rs", "TruongCode"), "Terminal & Desktop App")
+        self.assertEqual(github_analytics._source_area("apps/desktop/src/App.tsx", "TruongCode"), "Frontend")
+        self.assertEqual(github_analytics._source_area("src/parser.rs", "TruongPlusPlus"), "Compiler")
+        self.assertEqual(github_analytics._source_area("Packages/PhotoCore/Sources/App.swift", "TruongRoom"), "macOS App")
+        radar = github_analytics._summarize_sources("c" * 40, [
+            ("src/main.cpp", b"int main() {}\n"),
+            ("src/audio.h", b"struct Audio;\n"),
+            ("tests/audio_tests.cpp", b"int test();\n"),
+        ], "TruongRadar")
+        self.assertIn({"name": "C++", "lines": 3}, radar["languages"])
+        self.assertIn({"name": "Windows App", "lines": 2}, radar["areas"])
+        self.assertIn({"name": "Tests", "lines": 1}, radar["areas"])
         cleaner = github_analytics._summarize_sources("b" * 40, [
             ("src/TruongCleaner/App.swift", b"struct CleanerApp {}\n"),
             ("Packages/CleanerKit/Tests/CoreTests/ScanTests.swift", b"func testScan() {}\n"),

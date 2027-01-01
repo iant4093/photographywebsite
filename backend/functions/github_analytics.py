@@ -54,7 +54,19 @@ REPOSITORIES = {
     "TruongStream": {"branch": "main", "label": "TruongStream"},
     "TruongPhoto": {"branch": "main", "label": "TruongPhoto"},
     "TruongSync": {"branch": "main", "label": "TruongSync"},
+    "TruongClips": {"branch": "main", "label": "TruongClips"},
+    "TruongChat": {"branch": "main", "label": "TruongChat"},
+    "TruongFiles": {"branch": "main", "label": "TruongFiles"},
+    "TruongCode": {"branch": "main", "label": "TruongCode"},
+    "TruongRadar": {"branch": "main", "label": "TruongRadar"},
+    "TruongLauncher": {"branch": "main", "label": "TruongLauncher"},
+    "TruongRoom": {"branch": "main", "label": "TruongRoom"},
+    "TruongPlusPlus": {"branch": "main", "label": "TruongPlusPlus"},
 }
+# A report takes at most eight REST requests against GitHub's unauthenticated
+# limit of 60 per hour. The website refreshes hourly and the apps take turns.
+MAX_REPORTS_PER_RUN = 7
+REFRESH_BATCHES = -(-(len(REPOSITORIES) - 1) // (MAX_REPORTS_PER_RUN - 1))
 _NATIVE_AREAS = {
     "TruongFlix": "Desktop App",
     "TruongCleaner": "macOS App",
@@ -62,7 +74,31 @@ _NATIVE_AREAS = {
     "TruongStream": "Desktop App",
     "TruongPhoto": "Desktop App",
     "TruongSync": "Desktop App",
+    "TruongClips": "Desktop App",
+    "TruongChat": "Desktop App",
+    "TruongFiles": "Desktop App",
+    "TruongCode": "Terminal & Desktop App",
+    "TruongRadar": "Windows App",
+    "TruongLauncher": "Desktop App",
+    "TruongRoom": "macOS App",
+    "TruongPlusPlus": "Compiler",
 }
+# Folders that hold each app's native code; Swift is always native.
+_NATIVE_PREFIXES = {
+    "TruongFlix": ("src-tauri/",),
+    "TruongPaper": ("src-tauri/",),
+    "TruongStream": ("app-ui/src-tauri/", "core/", "platform-macos/", "platform-windows/"),
+    "TruongPhoto": ("crates/", "src-tauri/"),
+    "TruongSync": ("crates/", "src-tauri/"),
+    "TruongClips": ("crates/", "src-tauri/"),
+    "TruongChat": ("crates/", "src-tauri/"),
+    "TruongFiles": ("crates/", "src-tauri/"),
+    "TruongCode": ("crates/", "apps/desktop/src-tauri/"),
+    "TruongRadar": ("src/",),
+    "TruongLauncher": ("crates/", "src-tauri/"),
+    "TruongPlusPlus": ("src/",),
+}
+_FRONTEND_PREFIXES = {"TruongStream": "app-ui/src/", "TruongCode": "apps/desktop/src/"}
 API_BASE = "https://api.github.com"
 ARCHIVE_BASE = "https://codeload.github.com"
 
@@ -76,9 +112,10 @@ _SOURCE_EXTENSIONS = {
     ".scss": "SCSS", ".html": "HTML", ".sh": "Shell", ".yaml": "YAML", ".yml": "YAML",
     ".json": "JSON", ".toml": "TOML", ".swift": "Swift", ".rs": "Rust",
 }
+_EXTRA_EXTENSIONS = {"TruongRadar": {".cpp": "C++", ".h": "C++"}}
 _EXCLUDED_PARTS = {
     ".git", ".aws-sam", "node_modules", "dist", "build", "coverage", "vendor",
-    ".local-redesigns", "website_review", "__pycache__",
+    ".local-redesigns", "website_review", "__pycache__", "fixtures",
 }
 _EXCLUDED_NAMES = {
     "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
@@ -98,12 +135,9 @@ def refresh_slot(now):
 
 
 def repositories_for_refresh(slot):
-    # Each report can make eight REST requests. Keep the website hourly
-    # and alternate the app batches under GitHub's unauthenticated limit.
     apps = tuple(name for name in REPOSITORIES if name != REPOSITORY)
-    middle = (len(apps) + 1) // 2
-    batch = apps[:middle] if slot.hour % 2 == 0 else apps[middle:]
-    return (REPOSITORY, *batch)
+    turn = int(slot.timestamp() // 3600) % REFRESH_BATCHES
+    return (REPOSITORY, *apps[turn::REFRESH_BATCHES])
 
 
 def _iso(value):
@@ -303,13 +337,9 @@ def _source_area(path, repository=None):
         return "Tests"
     if normalized.endswith(".swift"):
         return _NATIVE_AREAS.get(repository, "iPhone App")
-    if repository in ("TruongPhoto", "TruongSync") and normalized.startswith(("crates/", "src-tauri/")):
+    if normalized.startswith(_NATIVE_PREFIXES.get(repository, ())):
         return _NATIVE_AREAS[repository]
-    if repository in ("TruongFlix", "TruongPaper") and normalized.startswith("src-tauri/"):
-        return _NATIVE_AREAS[repository]
-    if repository == "TruongStream" and normalized.startswith(("app-ui/src-tauri/", "core/", "platform-macos/", "platform-windows/")):
-        return _NATIVE_AREAS[repository]
-    if normalized.startswith("src/") or (repository == "TruongStream" and normalized.startswith("app-ui/src/")):
+    if normalized.startswith(("src/", _FRONTEND_PREFIXES.get(repository, "src/"))):
         return "Frontend"
     if normalized.startswith("ops/") or normalized.startswith(".github/") or normalized in {"backend/template.yaml", "backend/makefile"}:
         return "Infrastructure & Ops"
@@ -318,11 +348,11 @@ def _source_area(path, repository=None):
     return "Other"
 
 
-def _source_extension(path):
+def _source_extension(path, repository=None):
     name = path.rsplit("/", 1)[-1].lower()
     if name in _EXCLUDED_NAMES or ".min." in name:
         return None
-    for extension, language in _SOURCE_EXTENSIONS.items():
+    for extension, language in {**_SOURCE_EXTENSIONS, **_EXTRA_EXTENSIONS.get(repository, {})}.items():
         if name.endswith(extension):
             return extension, language
     return None
@@ -341,7 +371,7 @@ def _summarize_sources(sha, sources, repository):
             continue
         files += 1
         areas[_source_area(relative, repository)] += nonblank
-        language = _source_extension(relative)[1]
+        language = _source_extension(relative, repository)[1]
         languages[language] = languages.get(language, 0) + nonblank
     return {
         "revision": sha,
@@ -383,7 +413,7 @@ def _count_source_tree(sha, repository):
         size = entry.get("size")
         if isinstance(size, bool) or not isinstance(size, int) or size < 0:
             raise ProviderContractError("GitHub source size was invalid")
-        if set(path.lower().split("/")) & _EXCLUDED_PARTS or not _source_extension(path) or size > MAX_SOURCE_FILE_BYTES:
+        if set(path.lower().split("/")) & _EXCLUDED_PARTS or not _source_extension(path, repository) or size > MAX_SOURCE_FILE_BYTES:
             continue
         if not re.fullmatch(r"[0-9a-f]{40}", str(entry.get("sha", ""))):
             raise ProviderContractError("GitHub source revision was invalid")
@@ -438,7 +468,7 @@ def _count_archive(sha, repository=None):
                 continue
             relative = member.filename.split("/", 1)[-1] if "/" in member.filename else member.filename
             parts = set(relative.lower().split("/"))
-            if parts & _EXCLUDED_PARTS or not _source_extension(relative) or member.file_size > MAX_SOURCE_FILE_BYTES:
+            if parts & _EXCLUDED_PARTS or not _source_extension(relative, repository) or member.file_size > MAX_SOURCE_FILE_BYTES:
                 continue
             expanded += member.file_size
             if expanded > MAX_ARCHIVE_EXPANDED_BYTES:
