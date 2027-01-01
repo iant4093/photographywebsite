@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildYear, calendarDays, calendarYears, countLabel, formatDay, levelFor } from './shootingCalendar'
+import { buildYear, calendarDays, calendarYears, countLabel, formatDay, levelFor, weeksSoFar } from './shootingCalendar'
 
 const calendar = {
     albums: ['trip', 'walk', 'reel'],
@@ -51,6 +51,13 @@ describe('shooting calendar data', () => {
             busiest: expect.objectContaining({ date: '2026-01-03' }),
         })
         expect(buildYear(new Map(), 2024).summary).toEqual({ days: 0, photos: 0, videos: 0, longestStreak: 0, busiest: null })
+    })
+
+    it('counts the weeks of a year that have begun', () => {
+        const weeks = (year, today) => weeksSoFar(buildYear(new Map(), year, today).weeks)
+        expect(weeks(2027, new Date(2027, 0, 1))).toBe(1)
+        expect(weeks(2027, new Date(2027, 0, 3))).toBe(2)
+        expect(weeks(2026, new Date(2027, 0, 1))).toBe(53)
     })
 
     it('formats days and counts', () => {
