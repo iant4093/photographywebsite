@@ -21,6 +21,7 @@ import os
 import re
 import secrets
 import select
+import shutil
 import socket
 import ssl
 import struct
@@ -35,9 +36,10 @@ from . import config
 logger = logging.getLogger("onion.report")
 
 EVERY = 5 * 60
+AGAIN = 60  # After a check that didn't find the site up, so a hiccup doesn't stay on the dashboard.
 UPDATE_EVERY = 10 * 60
 QUIET = 45  # Seconds without a word before asking whether the connection still works.
-TOR_START, TOR_ANSWER = 60, 35
+TOR_START, TOR_ANSWER = 45, 40  # Twice both stays under the three minutes that the dashboard waits.
 RUN = 100 * 60  # The update service may run for two hours, and its timer starts it again.
 TAKEN = 4403
 ACCEPT = b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
@@ -267,21 +269,26 @@ def look():
         expected = opener.open(f"{config.FRONT_URL}/version.txt", timeout=10).read(200).decode("latin-1").strip()
     except OSError:
         return result(False, "pages")
-    folder, tor = config.DATA / "checker", None
+    folder, tor, failed = config.DATA / "checker", None, []
     try:
-        tor = start_tor(folder)
-        if not tor:
-            return result(None, "checker")
-        reason = "no_answer"
-        for _ in range(2):  # One failed path through Tor says little.
+        # Now and then one Tor can't reach a site that is fine, so the second try is a whole new visitor.
+        for again in (False, True):
+            if again:
+                shutil.rmtree(folder, ignore_errors=True)
+            tor = start_tor(folder)
+            if not tor:
+                continue
             try:
                 answer, ms = ask_onion(folder, address)
+                if answer == expected:
+                    return result(True, ms=ms)
+                failed.append("wrong_answer")
             except OSError:
-                continue
-            if answer == expected:
-                return result(True, ms=ms)
-            reason = "wrong_answer"
-        return result(False, reason)
+                failed.append("no_answer")
+            stop_tor(tor)
+            tor = None
+        # Down takes two visitors who both got through to Tor and both found no site.
+        return result(False, max(failed)) if len(failed) == 2 else result(None, "checker")
     except OSError:
         return result(None, "checker")
     finally:
@@ -300,8 +307,9 @@ def serve(line, until, update):
     while time.time() < until:
         now = time.monotonic()
         if now >= check_at:
-            line.send(look())
-            check_at = time.monotonic() + EVERY
+            found = look()
+            line.send(found)
+            check_at = time.monotonic() + (EVERY if found["up"] else AGAIN)
         elif now >= update_at:
             update()
             update_at = time.monotonic() + UPDATE_EVERY

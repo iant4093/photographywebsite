@@ -38,7 +38,8 @@ while True:
     line.recv(3); line.sendall(b"\x05\x00")
     asked = line.recv(300)
     with open(os.environ["FAKE_TOR_LOG"], "a") as log: log.write(asked[5:-2].decode() + "\n")
-    if os.environ.get("FAKE_TOR") == "unreachable":
+    with open(os.environ["FAKE_TOR_LOG"]) as log: first = len(log.readlines()) == 1
+    if os.environ.get("FAKE_TOR") == "unreachable" or os.environ.get("FAKE_TOR") == "hiccup" and first:
         line.sendall(b"\x05\x04\x00\x01" + bytes(6)); line.close(); continue
     # Tor 0.4.9 answers with an IPv6 address for onion sites. Other forms are allowed.
     line.sendall({"ipv4": b"\x05\x00\x00\x01" + bytes(6), "name": b"\x05\x00\x00\x03\x02ab" + bytes(2)}.get(
@@ -121,6 +122,19 @@ class LookTest(ReportCase):
         os.environ["FAKE_TOR"] = "unreachable"
         self.assertEqual(self.answer(), (False, "no_answer"))
         self.assertEqual((self.root / "asked").read_text().count(ADDRESS), 2)
+
+    def test_a_tor_that_cannot_reach_a_working_site_is_replaced_by_a_new_one(self):
+        os.environ["FAKE_TOR"] = "hiccup"
+        (self.data / "checker").mkdir()
+        (self.data / "checker" / "left-from-before").touch()
+        self.assertEqual(self.answer(), (True, None))
+        self.assertFalse((self.data / "checker" / "left-from-before").exists())
+
+    def test_one_visitor_without_an_answer_is_not_enough_for_down(self):
+        os.environ["FAKE_TOR"] = "unreachable"
+        start = report.start_tor
+        self.patch(report, start_tor=mock.Mock(side_effect=[start(self.data / "checker"), None]))
+        self.assertEqual(self.answer(), (None, "checker"))
 
     def test_another_answer_is_down(self):
         os.environ["FAKE_TOR_SITE"] = str(self.serve("d" * 40).server_port)
@@ -233,6 +247,12 @@ class ConnectionTest(ReportCase):
         with self.assertLogs("onion.report"):
             self.run_it([[CHECK, "read", "read", "read"]], turns=3)
         self.assertGreater(self.updates, 0)
+
+    def test_it_looks_again_soon_while_the_site_is_not_up(self):
+        self.patch(report, AGAIN=0.01, look=lambda: {"type": "report", "up": False})
+        with self.assertLogs("onion.report"):
+            desk = self.run_it([[CHECK, "read", "read", "read"]], turns=3)
+        self.assertEqual(len(desk.heard), 3)
 
     def test_a_silent_connection_is_given_up(self):
         self.patch(report, QUIET=0)
