@@ -40,7 +40,9 @@ while True:
     with open(os.environ["FAKE_TOR_LOG"], "a") as log: log.write(asked[5:-2].decode() + "\n")
     if os.environ.get("FAKE_TOR") == "unreachable":
         line.sendall(b"\x05\x04\x00\x01" + bytes(6)); line.close(); continue
-    line.sendall(b"\x05\x00\x00\x01" + bytes(6))
+    # Tor 0.4.9 answers with an IPv6 address for onion sites. Other forms are allowed.
+    line.sendall({"ipv4": b"\x05\x00\x00\x01" + bytes(6), "name": b"\x05\x00\x00\x03\x02ab" + bytes(2)}.get(
+        os.environ.get("FAKE_TOR"), b"\x05\x00\x00\x04" + bytes(18)))
     site = socket.create_connection(("127.0.0.1", int(os.environ["FAKE_TOR_SITE"])))
     threading.Thread(target=pump, args=(line, site), daemon=True).start()
     threading.Thread(target=pump, args=(site, line), daemon=True).start()
@@ -109,6 +111,11 @@ class LookTest(ReportCase):
         self.assertEqual((found["up"], found["reason"], found["albums"]), (True, None, 104))
         self.assertGreaterEqual(found["ms"], 0)
         self.assertEqual((self.root / "asked").read_text(), f"{ADDRESS}\n")
+
+    def test_every_form_of_tors_answer_is_read_to_its_end(self):
+        for form in ("ipv4", "name"):
+            os.environ["FAKE_TOR"] = form
+            self.assertEqual(self.answer(), (True, None))
 
     def test_an_address_that_does_not_open_is_down_after_two_tries(self):
         os.environ["FAKE_TOR"] = "unreachable"
