@@ -1,0 +1,31 @@
+# Temporary, on this branch only: open the onion site as a visitor would.
+name: Onion look
+on:
+  push:
+    branches: [onion-look]
+permissions: {}
+jobs:
+  look:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Install Tor the way the server does
+        run: |
+          curl -fsS --retry 3 -o tor.asc https://deb.torproject.org/torproject.org/A3C4F0F979CAA22CDBA8F512EE8CBC9E886DDD89.asc
+          gpg --dearmor < tor.asc | sudo tee /usr/share/keyrings/deb.torproject.org-keyring.gpg >/dev/null
+          echo 'deb [signed-by=/usr/share/keyrings/deb.torproject.org-keyring.gpg] https://deb.torproject.org/torproject.org/ noble main' | sudo tee /etc/apt/sources.list.d/tor.list
+          sudo apt-get update -q
+          sudo systemctl mask tor.service tor@default.service
+          sudo apt-get install -qy tor
+          tor --version
+      - name: Look
+        run: python3 .github/onion_look.py
