@@ -20,7 +20,7 @@ value() { # Like a command's answer, with Oracle's "null" and "None" as nothing.
 o() { oci --region "$region" "$@"; }
 
 work="$(mktemp -d)"
-# shellcheck disable=SC2329  # The trap below runs it.
+# shellcheck disable=SC2317,SC2329  # The trap below runs it.
 finish() {
   local status=$?
   rm -rf -- "${work:?}"
