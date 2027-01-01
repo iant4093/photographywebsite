@@ -197,14 +197,16 @@ class _Handler(BaseHTTPRequestHandler):
     def media(self, path):
         name = path.rsplit("/", 1)[-1]
         if path == "/media/site/hero/manifest.json":
-            return json.dumps({"schemaVersion": 1, "variants": {"webp": [{"width": 1280, "height": 720, "key": "site/hero/hero.png"}]}}).encode()
+            return json.dumps({"schemaVersion": 1, "variants": {"webp": [{"width": 1280, "height": 720, "key": "site/hero/hero.webp"}]}}).encode()
         if path.endswith("video/manifest.json"):
             return None
         if name.endswith((".m3u8", ".ts", ".mp4")):
             return video_files().get(name)
+        if name == "hero.webp":
+            return (Path(__file__).resolve().parents[2] / "public" / "images" / "heroes" / "photo-1280.webp").read_bytes()
         if name.endswith(".png"):
             seed = sum(name[:24].encode()) % 97
-            return png(seed, 480, 270) if "hero" in name else png(seed, 240, 360) if "thumb" not in path and seed % 7 == 0 else png(seed, 360, 240)
+            return png(seed, 240, 360) if "thumb" not in path and seed % 7 == 0 else png(seed, 360, 240)
         return None
 
 

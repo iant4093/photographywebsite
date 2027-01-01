@@ -63,6 +63,7 @@ class Site:
         self.assets, self.section_paths, self.zip_lists = {}, {}, {}
         self.seed = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         self.albums = []
+        self.stored = {f"/m/{record['file']}": record["size"] for record in files.values() if "file" in record}
         self.photos = {}  # (album id, photo id) -> (album, image, path)
         taken = set()
         for record in catalog["albums"].values():
@@ -188,7 +189,7 @@ class Site:
                 entries = grouped[name]
                 blocks.append(
                     f'<section class="section"><header><h2><a href="{e(names[name])}">{e(name)}</a></h2>'
-                    f'<a href="{e(names[name])}">All {plural(len(entries), "album")}</a></header>'
+                    f'<a href="{e(names[name])}">{plural(len(entries), "album")} →</a></header>'
                     f'{render.album_grid([self.card(entry) for entry in entries[:4]])}</section>'
                 )
             menu = render.choices("Sort sections", sorts, path)
@@ -241,8 +242,8 @@ class Site:
         for entry in self.albums:
             album, title = entry["summary"], entry["summary"].get("title") or "Untitled album"
             names = self.section_paths[entry["video"]]
-            top = heading(title, kicker=" · ".join(part for part in (entry["section"], long_date(album.get("createdAt"))) if part),
-                          detail=album.get("description") or "", back=(names[entry["section"]], entry["section"]))
+            top = heading(title, kicker=long_date(album.get("createdAt")), detail=album.get("description") or "",
+                          back=(names[entry["section"]], entry["section"]))
             if entry["video"]:
                 self.video_album(entry, title, top)
                 continue
@@ -284,7 +285,7 @@ class Site:
         for label, key in (("Large", "large"), ("Medium", "medium"), ("Small", "small")):
             if sizes.get(key) and sizes[key] not in "".join(links):
                 extension = sizes[key].rsplit(".", 1)[-1]
-                links.append(f'<a href="{sizes[key]}" download="photo-{index}-{key}.{extension}">{label}</a>')
+                links.append(f'<a href="{sizes[key]}" download="photo-{index}-{key}.{extension}">{label} ({render.file_size(self.stored[sizes[key]])})</a>')
         address = image.get("downloadUrl") or ""
         if not record and address.startswith(f"{config.SITE}/media/"):
             links.append(f'<a href="{e(address)}" rel="noopener">Full quality, from the normal site</a>')
@@ -312,7 +313,7 @@ class Site:
             f'<p class="back"><a href="{album_page}">← {e(title)}</a></p>'
             f'<div class="viewer">{shown}</div>'
             f'<nav class="steps" aria-label="Photos">{before}<span>{index + 1} of {len(images)}</span>{after}</nav>'
-            f'<h1 class="kicker">{e(alt)}</h1>'
+            f'<h1 class="caption">{e(alt)}</h1>'
             + (f'<dl class="facts">{listed}</dl>' if listed else "")
             + self.downloads(image, sizes, index + 1)
             + (f'<p class="note"><a href="{e(order)}" rel="noopener">Order a print</a> on Pictorem, outside this onion site.</p>' if order else "")
@@ -490,7 +491,7 @@ class Site:
             most = max([count for _, count in items], default=0) or 1
             rows = "".join(f'<tr><th scope="row">{e(name)}</th><td><meter min="0" max="{most}" value="{count}">{number(count)}</meter></td>'
                            f'<td class="figure">{number(count)}</td></tr>' for name, count in items)
-            return f'<div class="scroll"><table><thead><tr><th>{title}</th><th></th><th class="figure">{head}</th></tr></thead><tbody>{rows}</tbody></table></div>'
+            return f'<div class="scroll"><table class="bars"><thead><tr><th>{title}</th><th></th><th class="figure">{head}</th></tr></thead><tbody>{rows}</tbody></table></div>'
 
         years = "".join(
             f'<tr><th scope="row">{e(row.get("year"))}</th>' + "".join(f'<td class="figure">{number(row.get(key))}</td>' for key in ("photoAlbums", "photos", "videoAlbums", "videos")) + "</tr>"
@@ -501,15 +502,15 @@ class Site:
         body = (
             heading("Photography stats")
             + figures((("Photos taken", number(taken.get("photos"))), ("Videos taken", number(taken.get("videos"))),
-                       ("Photos published", number(kept.get("photos"))), ("Videos published", number(kept.get("videos")))))
-            + figures((("Photos kept", percent(kept.get("photoPercent"))), ("Videos kept", percent(kept.get("videoPercent"))),
+                       ("Photos published", number(kept.get("photos"))), ("Videos published", number(kept.get("videos"))),
+                       ("Photos kept", percent(kept.get("photoPercent"))), ("Videos kept", percent(kept.get("videoPercent"))),
                        ("Photo albums", number(albums.get("photos"))), ("Video albums", number(albums.get("videos"))),
                        ("Storage used", render.file_size((report.get("storage") or {}).get("totalBytes")))))
             + f'<section class="section"><h2>Shooting calendar</h2>{calendar((report.get("calendar") or {}).get("days") or [])}</section>'
             + '<section class="section"><h2>Output by year</h2><div class="scroll"><table><thead><tr><th>Year</th><th class="figure">Photo albums</th>'
             + f'<th class="figure">Photos</th><th class="figure">Video albums</th><th class="figure">Videos</th></tr></thead><tbody>{years}</tbody></table></div></section>'
-            + f'<section class="section"><h2>Sections</h2>{bars("Section", sections, "Photos and videos")}</section>'
-            + f'<section class="section"><h2>Gear</h2>{bars("Camera", cameras)}<br>{bars("Lens", lenses)}</section>'
+            + f'<section class="section"><h2>Sections</h2>{bars("Section", sections, "Published")}</section>'
+            + f'<section class="section"><h2>Gear</h2>{bars("Camera", cameras)}{bars("Lens", lenses)}</section>'
         )
         self.page("/stats", "Stats", body, current="/stats")
 
@@ -521,7 +522,7 @@ class Site:
                 icon = self.app_image(module["id"], "icon.png")
                 state = "Coming soon" if module.get("comingSoon") else module.get("platform", "")
                 items.append(
-                    f'<li><a href="/apps/{module["id"]}">{f"<img src={chr(34)}{icon}{chr(34)} alt={chr(34)}{chr(34)}>" if icon else "<i></i>"}'
+                    f'<li><a href="/apps/{module["id"]}">{f"<img src={chr(34)}{icon}{chr(34)} alt={chr(34)}{chr(34)}>" if icon else f"<i>{e(module["title"][:1])}</i>"}'
                     f'<strong>{e(module["title"])}</strong><span>{e(module["detail"])}</span><span><small>{e(state)}</small></span></a></li>')
                 self.app(module, details.get(module["id"]), icon, state)
             body += f'<section class="section"><header><h2>{e(group["title"])}</h2></header><ul class="app-list">{"".join(items)}</ul></section>'

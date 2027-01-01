@@ -14,11 +14,13 @@ sudo systemctl mask --quiet tor.service tor@default.service
 sudo env ONION_SETUP_ONLY_FILES=yes ONION_SOURCE_DIR="$source_dir" bash "$source_dir/onion/system/setup.sh"
 systemd-analyze verify /etc/systemd/system/onion-*.service /etc/systemd/system/onion-*.timer
 
-sudo install -d -o onion -g onion /opt/onion/releases "/opt/onion/releases/$commit"
-sudo cp -R "$source_dir"/{onion,public,src,backend} "/opt/onion/releases/$commit/"
-sudo ln -sfn "/opt/onion/releases/$commit" /opt/onion/current
+# An "older version" first, so that a real update can replace it further down.
+older=0000000000000000000000000000000000000000
+sudo install -d -o onion -g onion /opt/onion/releases "/opt/onion/releases/$older"
+sudo cp -R "$source_dir"/{onion,public,src,backend} "/opt/onion/releases/$older/"
+sudo ln -sfn "/opt/onion/releases/$older" /opt/onion/current
 sudo chown -R onion:onion /opt/onion
-for unit in onion-web onion-sync; do
+for unit in onion-web onion-sync onion-update; do
   sudo mkdir -p "/etc/systemd/system/$unit.service.d"
   printf '[Service]\nEnvironment=ONION_SOURCE_SITE=http://127.0.0.1:9900\n' | sudo tee "/etc/systemd/system/$unit.service.d/check.conf" >/dev/null
 done
@@ -30,13 +32,23 @@ sudo runuser -u onion -- sh -c 'cd /opt/onion/current/onion && python3 -m onion_
 sudo systemctl daemon-reload
 sudo systemctl start onion-sync.service || { journalctl --no-pager -u onion-sync; exit 1; }
 sudo systemctl restart onion-web.service nginx
-sleep 2
+
+# The real update, in its real sandbox, with this commit's real download.
+printf "ExecStart=\nExecStart=/usr/bin/python3 -c 'from onion_site import update; update.install(\"%s\")'\n" "$commit" \
+  | sudo tee -a /etc/systemd/system/onion-update.service.d/check.conf >/dev/null
+sudo systemctl daemon-reload
+sudo systemctl start onion-update.service || { journalctl --no-pager -u onion-update -u onion-web; exit 1; }
+[[ "$(readlink -f /opt/onion/current)" == "/opt/onion/releases/$commit" ]]
 sudo onion status
+systemctl show onion-web onion-sync onion-update nginx -p Id -p MemoryPeak
 
 front=http://127.0.0.1:8080
 expect() { # address, status, text
   answer="$(curl -s -o /tmp/answer -w '%{http_code}' "$front$1")"
-  [[ "$answer" == "$2" ]] && grep -aq -- "$3" /tmp/answer || { echo "$1 gave $answer, without: $3" >&2; exit 1; }
+  if [[ "$answer" != "$2" ]] || ! grep -aq -- "$3" /tmp/answer; then
+    echo "$1 gave $answer, without: $3" >&2
+    exit 1
+  fi
 }
 expect / 200 'Smith Rock'
 expect /album/smith-rock 200 'Download album'

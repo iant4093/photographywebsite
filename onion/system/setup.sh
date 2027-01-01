@@ -11,6 +11,7 @@ say() { printf '\n== %s\n' "$*"; }
 fail() { printf '\nSetup stopped: %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || fail "run it with sudo."
+# shellcheck source=/dev/null
 . /etc/os-release
 [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]] || fail "this needs Ubuntu 24.04, and this is $PRETTY_NAME."
 
