@@ -48,7 +48,7 @@ def refresh_catalog(source, catalog):
         images = [image for image in detail.get("images") or [] if isinstance(image, dict) and image.get("id")]
         albums[album_id] = {"summary": summary, "images": images, "checked": store.now()}
     fresh = {**catalog, "albums": albums, "updated": store.now()}
-    for name, read in (("stats", source.stats), ("heroes", lambda: _heroes(source))):
+    for name, read in (("stats", source.stats), ("heroes", lambda: _heroes(source, catalog.get("heroes") or {}))):
         try:
             fresh[name] = read()
         except (NotFound, SourceError, ValueError, KeyError, TypeError) as error:
@@ -58,13 +58,13 @@ def refresh_catalog(source, catalog):
     return fresh
 
 
-def _heroes(source):
-    found = {}
+def _heroes(source, known):
+    found = dict(known)
     for kind, path in (("photo", "site/hero/manifest.json"), ("video", "site/hero/video/manifest.json")):
         try:
             sizes = json.loads(source.document(media_address(path)))["variants"]["webp"]
-        except NotFound:
-            continue
+        except (NotFound, SourceError):
+            continue  # Keep the one in use, or the picture that comes with the site.
         best = min((item for item in sizes if item["width"] >= 1280), key=lambda item: item["width"], default=sizes[-1])
         found[kind] = media_address(best["key"])
     return found
@@ -220,9 +220,7 @@ def copy_files(source, plan, files, seconds=config.COPY_SECONDS_PER_RUN):
                 full_up.add(kind)
             except media.UnsupportedMedia:
                 files[key] = {"missing": True}  # It can't be cleaned here, so it is never published.
-            except NotFound:
-                files[key] = {"failed": store.now()}
-            except (SourceError, OSError, subprocess.SubprocessError) as error:
+            except (NotFound, SourceError, OSError, subprocess.SubprocessError) as error:
                 logger.warning("copy failed: %s", type(error).__name__)
                 files[key] = {"failed": store.now()}
                 failures += 1

@@ -43,13 +43,14 @@ def _check_address(address):
 _opener = urllib.request.build_opener(_SameSiteOnly())
 
 
-def _open(address, headers=None):
+def _open(address, headers=None, method="GET"):
     _check_address(address)
-    request = urllib.request.Request(address, headers={"User-Agent": USER_AGENT, **(headers or {})})
+    request = urllib.request.Request(address, method=method, headers={"User-Agent": USER_AGENT, **(headers or {})})
     try:
         return _opener.open(request, timeout=40)
     except urllib.error.HTTPError as error:
-        if error.code in (403, 404, 410):
+        # A 403 can also mean "slow down", so it never counts as taken down.
+        if error.code in (404, 410):
             raise NotFound(address) from None
         raise SourceError(f"the normal site answered {error.code}") from None
     except (OSError, ValueError) as error:
@@ -60,8 +61,17 @@ class Source:
     def __init__(self):
         self.pace = config.COPY_BYTES_PER_SECOND
         self.sleep = time.sleep
+        self.next_request = 0.0
         usage = store.read_json("usage.json", {})
         self.usage = usage if usage.get("month") == store.month() else {"month": store.month(), "web": 0, "full": 0}
+
+    def _open(self, address, headers=None, method="GET"):
+        """Ask for an address, no faster than the normal site is happy with."""
+        wait = self.next_request - time.monotonic()
+        if wait > 0:
+            self.sleep(wait)
+        self.next_request = time.monotonic() + 1 / config.REQUESTS_PER_SECOND
+        return _open(address, headers, method)
 
     def save(self):
         store.write_json("usage.json", self.usage)
@@ -72,7 +82,7 @@ class Source:
 
     def _get_json(self, path, query=None):
         address = f"{config.SITE}{path}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
-        with _open(address, {"Accept": "application/json", "Accept-Encoding": "gzip"}) as response:
+        with self._open(address, {"Accept": "application/json", "Accept-Encoding": "gzip"}) as response:
             try:
                 body = response.read(64 * 1024 * 1024)
                 self.usage["web"] += len(body)
@@ -131,7 +141,7 @@ class Source:
 
     def document(self, address):
         """A small public JSON or text file from the media address."""
-        with _open(address) as response:
+        with self._open(address) as response:
             body = response.read(4 * 1024 * 1024)
         self.usage["web"] += len(body)
         return body.decode("utf-8", "replace")
@@ -139,7 +149,7 @@ class Source:
     def copy(self, address, destination, kind):
         """Download one file, stopping before the month's limit or the disk reserve."""
         started, received = time.monotonic(), 0
-        with _open(address) as response:
+        with self._open(address) as response:
             expected = int(response.headers.get("Content-Length") or 0)
             if expected > self.remaining(kind) or not self.remaining(kind):
                 raise CopyLimit(kind)
@@ -165,12 +175,10 @@ class Source:
 
     def size(self, address):
         """The size of a file, without downloading it."""
-        _check_address(address)
-        request = urllib.request.Request(address, method="HEAD", headers={"User-Agent": USER_AGENT})
         try:
-            with _opener.open(request, timeout=40) as response:
+            with self._open(address, method="HEAD") as response:
                 return int(response.headers.get("Content-Length") or 0)
-        except (OSError, ValueError):
+        except (NotFound, SourceError, ValueError):
             return 0
 
 

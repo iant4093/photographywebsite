@@ -93,6 +93,23 @@ class CopyTest(SiteCase):
         self.assertEqual(self.page("/"), home)
         self.assertTrue(store.read_json("sync.json", {})["problem"])
 
+    def test_being_told_to_slow_down_never_takes_an_album_down(self):
+        sync.run()
+        store.write_json("catalog.json", {**store.read_json("catalog.json", {}), "albums": {
+            key: {**value, "checked": "2020-01-01T00:00:00Z"} for key, value in store.read_json("catalog.json", {})["albums"].items()}})
+        self.normal.refuse_albums = True
+        self.assertEqual(sync.run(), 1)
+        self.assertIn("Prague", self.page("/"))
+
+    def test_requests_are_paced(self):
+        waits = []
+        source = Source()
+        source.sleep = waits.append
+        for _ in range(3):
+            source.stats()
+        self.assertEqual(len(waits), 2)
+        self.assertTrue(all(0 < wait <= 1 / config.REQUESTS_PER_SECOND for wait in waits))
+
     def test_a_second_run_downloads_no_media(self):
         sync.run()
         self.normal.requests.clear()

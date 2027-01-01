@@ -20,6 +20,8 @@ GB = 1000 ** 3
 # server cannot see that allowance, so it stops itself: 10 GB is $0.85 at worst.
 WEB_COPY_LIMIT = 10 * GB
 COPY_BYTES_PER_SECOND = 2_000_000
+# The normal site blocks an address that asks 5,000 times in five minutes.
+REQUESTS_PER_SECOND = 8
 COPY_SECONDS_PER_RUN = 20 * 60
 # Oracle includes 10 TB a month. Large downloads stop well before it.
 MONTHLY_SEND_LIMIT = 8_000 * GB

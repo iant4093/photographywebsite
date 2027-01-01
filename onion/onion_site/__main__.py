@@ -65,7 +65,7 @@ def full_quality(arguments):
         store.write_json("settings.json", {"full_quality_gb": int(arguments[0])})
         print("Full-quality copying is off." if arguments[0] == "0" else f"Up to {arguments[0]} GB a month may be copied. It starts within half an hour.")
         return 0
-    print("Measuring, without downloading anything. This takes a few minutes.")
+    print("Measuring, without downloading anything. This takes about ten minutes.")
     count, total, unknown = sync.measure()
     print(f"{count:,} files still to copy, {render.file_size(total)} in total." + (f" {unknown:,} did not give a size." if unknown else ""))
     print("Check CloudFront on the AWS Free Tier page first: 1 TB a month is free, and your normal site's visitors use it too.")

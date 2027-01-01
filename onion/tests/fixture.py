@@ -98,7 +98,7 @@ class Site(ThreadingHTTPServer):
     def __init__(self, port=0):
         super().__init__(("127.0.0.1", port), _Handler)
         self.address = f"http://127.0.0.1:{self.server_port}"
-        self.hidden, self.broken, self.requests = set(), False, []
+        self.hidden, self.broken, self.refuse_albums, self.requests = set(), False, False, []
 
     def start(self):
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -153,6 +153,8 @@ class _Handler(BaseHTTPRequestHandler):
         self.server.requests.append(self.path)
         if self.server.broken:
             return self.send(500, b"{}")
+        if self.server.refuse_albums and path.startswith("/api/public/albums/"):
+            return self.send(403, b"{}")
         if path.startswith("/api/public/"):
             value = self.api(path.removeprefix("/api/public/"), query)
             return self.send(404 if value is None else 200, json.dumps(value or {}).encode(), "application/json")
