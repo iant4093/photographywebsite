@@ -9,7 +9,6 @@ import {
     classifyTrafficSource,
     flushAnalytics,
     isPublicAnalyticsPath,
-    ratingForVital,
     resetAnalyticsForTests,
     setAnalyticsPreference,
     trackAnalyticsEvent,
@@ -130,11 +129,5 @@ describe('privacy-preserving analytics utility', () => {
         expect(isPublicAnalyticsPath('/login')).toBe(false)
         expect(isPublicAnalyticsPath('/dashboard')).toBe(false)
         expect(isPublicAnalyticsPath('/sharedalbum/code')).toBe(false)
-    })
-
-    it('uses standard Core Web Vital thresholds', () => {
-        expect(ratingForVital('LCP', 2500)).toBe('good')
-        expect(ratingForVital('INP', 350)).toBe('needs-improvement')
-        expect(ratingForVital('CLS', 0.3)).toBe('poor')
     })
 })

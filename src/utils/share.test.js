@@ -3,7 +3,6 @@ import {
     sharePage,
     shareUrlForAlbumPhoto,
     shareUrlForAlbumVideo,
-    shareUrlForCurrentPage,
     shareUrlForPathPhoto,
     shareUrlForPathVideo,
 } from './share'
@@ -56,10 +55,13 @@ describe('native page sharing', () => {
         await expect(sharePage({ url: '' })).rejects.toThrow('shareable link')
     })
 
-    it('builds a canonical current URL without an in-page lightbox hash', () => {
+    it('shares the current page without an in-page lightbox hash', async () => {
         window.history.replaceState({}, '', '/album/abc?view=public#photo-2')
-        expect(shareUrlForCurrentPage()).toContain('/album/abc?view=public')
-        expect(shareUrlForCurrentPage()).not.toContain('#photo-2')
+        const share = vi.fn().mockResolvedValue(undefined)
+        Object.defineProperty(navigator, 'share', { configurable: true, value: share })
+        await expect(sharePage()).resolves.toBe('shared')
+        expect(share.mock.calls[0][0].url).toContain('/album/abc?view=public')
+        expect(share.mock.calls[0][0].url).not.toContain('#photo-2')
     })
 
     it('builds canonical exact-media URLs for public and protected album routes', () => {
