@@ -9,6 +9,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ALBUM_HANG_HEIGHT } from '../../../utils/museumAlbumWing'
 import { onMuseumKitRenderer } from './kitRenderer'
+import { museumTouch } from '../../../utils/museumLayers'
 import { paintingRipple } from '../../../utils/museumPaintingRipple'
 import { fitPlate } from './signFit'
 
@@ -128,6 +129,15 @@ let reliefCompiled = Promise.resolve()
 export function setKitRenderer(renderer) {
     if (kitRenderer === renderer) return
     kitRenderer = renderer
+    // (Reliefs drawn by the one before went with it: whoever left the gallery and came
+    // back, or lost the graphics side as phones do, found rooms that shone like tin.
+    // They are drawn again when asked for.)
+    reliefs.clear()
+    if (!renderer) {
+        // Left: a phone has no room to keep it all for a next time.
+        if (museumTouch()) textures.clear()
+        return
+    }
     // Link the two relief programs in the background, before any map needs them.
     const scene = new THREE.Scene()
     for (const material of reliefMaterials) {

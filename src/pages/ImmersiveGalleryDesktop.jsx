@@ -7106,6 +7106,7 @@ export default function ImmersiveGalleryDesktop() {
         gl.extensions.has('WEBGL_multi_draw')
         void kindleMuseumShaders(gl).catch(() => {})
     }, [touchMode])
+    useEffect(() => () => setMuseumKitRenderer(null), [])
     // What the speed test has to hand, as of now.
     const speedStage = useRef(null)
     useEffect(() => {

@@ -1,5 +1,9 @@
+import * as THREE from 'three'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { paintedTexture } from './kit'
+import { paintedTexture, reliefMaps, setKitRenderer } from './kit'
+
+const device = vi.hoisted(() => ({ touch: false }))
+vi.mock('../../../utils/museumLayers', async original => ({ ...await original(), museumTouch: () => device.touch }))
 
 describe('paintedTexture', () => {
     afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
@@ -28,6 +32,19 @@ describe('paintedTexture', () => {
         expect(paintedTexture('kit-painted-test', 256, draw)).toBe(texture)
     })
 
+    it('is painted anew for a phone that comes back to the gallery, and kept elsewhere', () => {
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ fillRect() {} }))
+        const paint = () => paintedTexture('kit-painted-test-3', 64, () => {})
+        const first = paint()
+        const leave = () => { setKitRenderer({ getRenderTarget: () => null, setRenderTarget() {} }); setKitRenderer(null) }
+        leave()
+        expect(paint()).toBe(first)
+        device.touch = true
+        leave()
+        expect(paint()).not.toBe(first)
+        device.touch = false
+    })
+
     it('keeps the canvas where no picture can be made of it', async () => {
         vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ fillRect() {} }))
         vi.stubGlobal('createImageBitmap', vi.fn(async () => { throw new Error('no') }))
@@ -35,5 +52,20 @@ describe('paintedTexture', () => {
         await texture.userData.ready
         expect(texture.image).toBe(texture.userData.canvas)
         expect(texture.image.width).toBe(128)
+    })
+})
+
+describe('reliefMaps', () => {
+    it('are drawn afresh for a renderer that starts again', () => {
+        const renderer = () => ({ getRenderTarget: () => null, setRenderTarget() {}, getClearColor: colour => colour, getClearAlpha: () => 1,
+            setClearColor() {}, clear() {}, render: vi.fn(), compileAsync: async () => {} })
+        const texture = new THREE.Texture({ width: 64, height: 64 })
+        const first = renderer()
+        setKitRenderer(first)
+        const maps = reliefMaps(texture)
+        setKitRenderer(first)
+        expect(reliefMaps(texture)).toBe(maps)
+        setKitRenderer(renderer())
+        expect(reliefMaps(texture).normalMap).not.toBe(maps.normalMap)
     })
 })
