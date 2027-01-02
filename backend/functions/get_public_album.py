@@ -125,6 +125,8 @@ EXPLORE_INDEX_CURSOR_PATTERN = re.compile(
     r"^[a-f0-9]{16}#[0-9a-f-]{36}#[a-f0-9]{24}$"
 )
 EXPLORE_INDEX_MAX_EVALUATED = 5000
+EXPLORE_INDEX_SPARE = 8
+EXPLORE_INDEX_MAX_ROUNDS = 3
 _index_readiness = {"ready": False, "expires_at": 0.0}
 _index_readiness_lock = threading.Lock()
 _exposure_index_readiness = {"ready": False, "expires_at": 0.0}
@@ -331,8 +333,11 @@ def _active_public_photo_album(album):
     )
 
 
-def _explore_json_response(status_code, body, **kwargs):
+def _explore_json_response(status_code, body, *, albums=None, **kwargs):
     """Add a lightweight comparison hint after checking current public access.
+
+    `albums` holds records this request already read, so they aren't read twice.
+    Never pass records kept from an earlier request: access could have changed.
 
     The comparison endpoint resolves availability and signs a single photo only
     when requested. Cached edited DTOs never contain original URLs.
@@ -350,7 +355,10 @@ def _explore_json_response(status_code, body, **kwargs):
         return json_response(status_code, body, **kwargs)
     before_by_identity = {}
     try:
-        albums = _batch_albums(item["albumId"] for item in candidates)
+        albums = dict(albums or {})
+        unread = {item["albumId"] for item in candidates} - set(albums)
+        if unread:
+            albums.update(_batch_albums(unread))
         verified = {}
         for item in candidates:
             album = albums.get(item["albumId"])
@@ -697,7 +705,8 @@ def _index_query_page(partition, *, seed, phase, after, limit):
     )
 
 
-def _indexed_media_payload(mode, value, limit, cursor_value=None, seed_value=None, total=None):
+def _indexed_media_payload(mode, value, limit, cursor_value=None, seed_value=None, total=None, seen_albums=None):
+    """One page of results. Album records it reads are added to `seen_albums`."""
     scope = f"explore:{mode}:{value.casefold()}"
     cursor = decode_cursor(cursor_value, scope)
     if cursor and "offset" in cursor:
@@ -739,9 +748,13 @@ def _indexed_media_payload(mode, value, limit, cursor_value=None, seed_value=Non
     output = []
     evaluated = 0
     next_key = None
-    fetch_limit = max(64, min(limit * 3, 144))
+    # Nearly every index entry is current, so a few spare ones fill a page.
+    # Another round makes up for more stale entries than that.
+    fetch_limit = min(limit + EXPLORE_INDEX_SPARE, 144)
+    rounds = 0
 
     while len(output) < limit and evaluated < EXPLORE_INDEX_MAX_EVALUATED:
+        rounds += 1
         response = _index_query_page(
             partition,
             seed=seed,
@@ -759,6 +772,8 @@ def _indexed_media_payload(mode, value, limit, cursor_value=None, seed_value=Non
         evaluated += len(response.get("Items", []))
         metadata = _batch_preview_metadata(references)
         albums = _batch_albums(item.get("sourceAlbumId") for item in references)
+        if seen_albums is not None:
+            seen_albums.update(albums)
         last_processed = raw_items[-1].get("mediaId") if raw_items else after
         stopped_early = False
         for reference in references:
@@ -772,6 +787,12 @@ def _indexed_media_payload(mode, value, limit, cursor_value=None, seed_value=Non
                 break
 
         has_provider_more = bool(response.get("LastEvaluatedKey"))
+        if (
+            has_provider_more and not stopped_early
+            and rounds < EXPLORE_INDEX_MAX_ROUNDS and last_processed != after
+        ):
+            after = last_processed
+            continue
         if stopped_early or has_provider_more:
             next_key = {
                 "version": str(INDEX_VERSION),
@@ -822,12 +843,14 @@ def _indexed_media_response(params):
     else:
         value = _normalized_temporal_value(mode, value)
     limit = _positive_limit(params.get("limit"))
+    albums = {}
     payload = _indexed_media_payload(
         mode,
         value,
         limit,
         params.get("cursor"),
         params.get("seed"),
+        seen_albums=albums,
     )
     if payload is None:
         if mode == "exposure":
@@ -838,6 +861,7 @@ def _indexed_media_response(params):
     return _explore_json_response(
         200,
         payload,
+        albums=albums,
         cache_control="public, max-age=60, s-maxage=3600, stale-while-revalidate=600",
     )
 
@@ -868,8 +892,9 @@ def _indexed_options_response(mode):
             key=lambda item: (-item["photos"], item["name"].casefold()),
         )
         first_value = items[0]["name"] if items else None
+    albums = {}
     initial_page = (
-        _indexed_media_payload(mode, first_value, EXPLORE_DEFAULT_LIMIT)
+        _indexed_media_payload(mode, first_value, EXPLORE_DEFAULT_LIMIT, seen_albums=albums)
         if first_value
         else {"items": [], "nextCursor": None}
     )
@@ -879,6 +904,7 @@ def _indexed_options_response(mode):
             "items": items,
             "initialPage": {"value": first_value, **initial_page},
         },
+        albums=albums,
         cache_control="public, max-age=300, s-maxage=3600, stale-while-revalidate=600",
     )
 
@@ -901,12 +927,14 @@ def _indexed_exposure_options_response():
             if first_value is None and count:
                 first_value = value
         groups.append({"id": group, "options": rows})
+    albums = {}
     initial_page = (
         _indexed_media_payload(
             "exposure",
             first_value,
             EXPLORE_DEFAULT_LIMIT,
             total=counts.get(facet_partition("exposure", first_value), 0),
+            seen_albums=albums,
         )
         if first_value
         else {"items": [], "total": 0, "nextCursor": None}
@@ -917,6 +945,7 @@ def _indexed_exposure_options_response():
             "items": groups,
             "initialPage": {"value": first_value, **initial_page},
         },
+        albums=albums,
         cache_control="public, max-age=300, s-maxage=3600, stale-while-revalidate=600",
     )
 
@@ -930,8 +959,9 @@ def _indexed_temporal_options_response(mode):
         for value in definitions
     ]
     first_value = next((item["id"] for item in items if item["photos"]), None)
+    albums = {}
     initial_page = (
-        _indexed_media_payload(mode, first_value, EXPLORE_DEFAULT_LIMIT)
+        _indexed_media_payload(mode, first_value, EXPLORE_DEFAULT_LIMIT, seen_albums=albums)
         if first_value
         else {"items": [], "nextCursor": None}
     )
@@ -941,6 +971,7 @@ def _indexed_temporal_options_response(mode):
             "items": items,
             "initialPage": {"value": first_value, **initial_page},
         },
+        albums=albums,
         cache_control="public, max-age=300, s-maxage=3600, stale-while-revalidate=600",
     )
 
