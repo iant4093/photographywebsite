@@ -723,6 +723,7 @@ python3 ops/ci/multiplayer_release.py package --output release-multiplayer
 python3 ops/ci/artifact_budget.py --output evidence/multiplayer-artifact-budget.json multiplayer --root release-multiplayer/bundle
 npm run test:browser
 npm run test:browser:visitors  # CI splits this with VISITOR_SHARD=1/3, 2/3, 3/3
+npm run check:gallery          # Not in CI: needs a real graphics chip and a quiet computer (see below)
 python3 -m venv .venv-ci
 .venv-ci/bin/pip install -r backend/requirements-dev.txt
 (cd backend && PYTHONPATH=functions ../.venv-ci/bin/coverage run --rcfile=.coveragerc -m unittest discover -s tests -p 'test_*.py')
@@ -746,6 +747,13 @@ once, and they run against the built `dist`. If a local `.env` sets an API base,
 it is built into `dist` and `test:browser` no longer matches CI's configuration.
 Coverage output is ignored by git. Do not commit reports that contain test
 fixtures or runner paths.
+
+`check:gallery` walks through the built 3D gallery by itself and fails where it
+freezes, takes too long or builds more graphics programs than before. Runners
+have no graphics chip, so their timings would mean nothing: run it locally
+before every release that touches the gallery. The same walk runs on any device
+at `/explore/immersive-gallery?speed-test` and shows its result on the page;
+nothing is sent anywhere.
 
 ## Release-intent maintenance
 

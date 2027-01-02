@@ -10,6 +10,8 @@ const STILL_M = 0.005
 const STILL_RAD = 0.006
 
 export const museumSpeedTestWanted = (search = window.location.search) => new URLSearchParams(search).has('speed-test')
+// How many kinds of photo room to step into: three, or ?speed-test=8 (npm run check:gallery).
+export const speedTestRooms = (search = window.location.search) => Number(new URLSearchParams(search).get('speed-test')) || 3
 
 const albumSize = painting => Number(painting.album?.imageCount) || 0
 // The nearest album worth walking through, seen from the entrance, and its room; with
@@ -45,7 +47,7 @@ export function speedTestWay(layout, { room, painting }) {
 }
 
 // Photographs to step into: of as many kinds of room as there are, the nearest of each.
-export function speedTestPrints(wing, themeOf, count = 3) {
+export function speedTestPrints(wing, themeOf, count) {
     const kinds = new Map()
     for (const print of wing.bays.flatMap(bay => bay.prints)) {
         const kind = themeOf(print)

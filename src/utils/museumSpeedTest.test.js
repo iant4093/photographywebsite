@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildMuseumAlbumWing } from './museumAlbumWing'
 import { developmentMuseumFixtureAlbums } from './museumFixtureAlbums'
 import { buildMuseumCatalog, buildMuseumLayout, isMuseumPositionWalkable } from './museumLayout'
-import { browserName, museumSpeedTestWanted, speedTestAlbum, speedTestPrints, speedTestReport, speedTestStand, speedTestVerdict, speedTestWay, summariseFrames } from './museumSpeedTest'
+import { browserName, museumSpeedTestWanted, speedTestAlbum, speedTestPrints, speedTestReport, speedTestRooms, speedTestStand, speedTestVerdict, speedTestWay, summariseFrames } from './museumSpeedTest'
 
 const layoutOf = kind => buildMuseumLayout(buildMuseumCatalog(developmentMuseumFixtureAlbums(kind)))
 const frame = (ms, went = 0.03, turned = 0) => ({ ms, went, turned })
@@ -13,6 +13,8 @@ describe('the gallery speed test', () => {
         expect(museumSpeedTestWanted('?speed-test')).toBe(true)
         expect(museumSpeedTestWanted('?speed-test=1')).toBe(true)
         expect(museumSpeedTestWanted('')).toBe(false)
+        expect(speedTestRooms('?speed-test')).toBe(3)
+        expect(speedTestRooms('?speed-test=8')).toBe(8)
     })
 
     it.each(['1', 'one', 'many', 'names'])('finds an album and a way to it that nothing stands in (%s)', kind => {
@@ -45,9 +47,9 @@ describe('the gallery speed test', () => {
 
     it('steps into a different kind of room each time', () => {
         const wing = buildMuseumAlbumWing({ albumId: 'any', title: 'Any' }, Array.from({ length: 12 }, () => 'picture.jpg'))
-        const prints = speedTestPrints(wing, print => ['lake', 'lake', 'hill', 'wood'][print.index % 4])
+        const prints = speedTestPrints(wing, print => ['lake', 'lake', 'hill', 'wood'][print.index % 4], 8)
         expect(prints.map(print => print.index)).toEqual([0, 2, 3])
-        expect(speedTestPrints(wing, () => 'lake')).toHaveLength(1)
+        expect(speedTestPrints(wing, print => print.index, 2)).toHaveLength(2)
     })
 
     it('counts what is seen to catch, and what nobody can see apart from it', () => {

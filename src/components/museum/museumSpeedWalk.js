@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { museumPhotoThemeFor } from '../../utils/museumPhotoRooms'
-import { speedTestAlbum, speedTestPrints, speedTestStand, speedTestWay, summariseFrames } from '../../utils/museumSpeedTest'
+import { speedTestAlbum, speedTestPrints, speedTestRooms, speedTestStand, speedTestWay, summariseFrames } from '../../utils/museumSpeedTest'
 
 // Walks through the gallery by itself, as a visitor would (MuseumSpeedTest): the same
 // pictures, doors and passages, and the camera goes where theirs would, at their pace.
@@ -132,7 +132,7 @@ export function createSpeedWalk(stage, { onPart = () => {}, signal } = {}) {
                 await walk([{ x: 0, z: end }])
                 await walk([{ x: 0, z: wing.spawn[2] - 4 }], RUN)
             })
-            const prints = speedTestPrints(wing, print => museumPhotoThemeFor(wing.album.albumId, print).id)
+            const prints = speedTestPrints(wing, print => museumPhotoThemeFor(wing.album.albumId, print).id, speedTestRooms())
             for (const [index, print] of prints.entries()) {
                 const stand = speedTestStand(print)
                 await part(`Photo room ${index + 1}`, async () => {
@@ -154,7 +154,7 @@ export function createSpeedWalk(stage, { onPart = () => {}, signal } = {}) {
             showThirdPerson(true)
             try {
                 await wait(900)
-                await walk([{ x: way.door.x, z: way.door.z }, { x: 0, z: goal.room.centerZ }], RUN)
+                await walk([...way.inside.slice(0, -1).reverse(), way.door, { x: 0, z: goal.room.centerZ }], RUN)
                 await walk([{ x: 0, z: Math.max(hall.hallBackZ + 3, goal.room.centerZ - 16) }], RUN)
             } finally {
                 showThirdPerson(own)

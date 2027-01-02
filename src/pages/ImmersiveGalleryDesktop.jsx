@@ -7027,7 +7027,7 @@ export default function ImmersiveGalleryDesktop() {
             setFocused(null)
             standMuseumCrouch(touchInput.current.crouch, true)
             setTrip({ painting, destination, phase: 'jump' })
-            if (!fixture) trackAlbumView(album.albumId)
+            if (!fixture && !speedTest) trackAlbumView(album.albumId)
         } catch {
             if (!controller.signal.aborted) setPortalError('This album could not load. Interact with its painting to try again.')
         } finally {
@@ -7036,7 +7036,7 @@ export default function ImmersiveGalleryDesktop() {
                 setLoadingAlbum(false)
             }
         }
-    }, [trip, wing, useDevelopmentFixture, getIdToken, setFocused, prepareAlbum, developmentPhotoTheme, rehearsalRoom])
+    }, [trip, wing, useDevelopmentFixture, getIdToken, setFocused, prepareAlbum, developmentPhotoTheme, rehearsalRoom, speedTest])
     // Join links: open the friend's album the normal way once the walk has
     // started; MuseumLocalVisitors then places this visitor beside them.
     useEffect(() => {
